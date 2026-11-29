@@ -5821,6 +5821,7 @@ A building of masonry, timber or steel members as rigid elements joined across e
 - **Failure**: each step every face's force and couple are read as stresses: it cracks when its edge is pulled past the tensile strength (N / A less the bending's M / S), slides when its shear and torsion pass Coulomb's c + mu sigma, crushes when its edge passes the compressive strength; a steel face holds its plastic moment f_y b t^2 / 4 as a hinge and breaks once it has turned its rotation capacity. `settle` (default 1 s) lets the building take its weight before faces are judged; `strength` scales every face for film.
 - **Builders**: `masonryWall({start, along, length, height, thickness, unit, bond, openings})` lays courses of units (default 0.45 by 0.3 m, running bond) cut around openings; `brickHouse({centre, width, depth, storeys, storeyHeight, thickness, openings, segment})` builds a pre-war British house: four solid walls with windows and a door, and a flat timber roof of joists and deck cut into `segment`-long pieces (default 1 m) so it bends and breaks.
 - **Blast** (FIRE-04): the structure publishes its envelope's faces in `structure.facesField` (a face the open air reaches: a ray out of its centre along its normal meets no other element, and it does not look down at the `ground`; a wall's inside, a ceiling or a joist's underside is not one), and a row of no area for each element with none, shielded inside, which the blast then leaves alone (`'<id>:faces'`, FIRE-04's layout: body row, centre, outward normal, area, envelope id, height, width across the blast and depth along it, the last two from `blastFrom` [x, z], the charge's place). `new BlastSolver(explosions, id, { faces: structure.facesField })` loads the bodies face by face with UFC 3-340-02's reflected, side, roof and rear-wall pressures. Add the structure before the `RigidSolver` (its bodies size the rigid world) and the blast after it, coupled staggered.
+- **Mud** (EARTH-02): `new StructureSolver(id, { flow })`, given a `GranularFlowSolver` loaded with `obstacles: true` and its `grid` and `density` in the params' `flow` (`drag` default 1), loads each sideways envelope face standing in the mud by the flow's weight above the wetted part's middle, rho g (surface - y), and its speed into the face, ½ rho C u², over the wetted area, and hands the reaction back to the flow's cell, so the flow loses the momentum the walls gain (`structure.flowImpulse`, `{total, last}` N s). The mud's mass is not blocked: it passes through the walls (`docs/limits.md`).
 - **Reading**: `bodies`, `interfaces` (each face's state, normal and shear stress and edge stress), `damage` (the share failed), `onFailure(listener)`, `faces()`, `work`.
 
 ```js
@@ -5836,6 +5837,42 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 
   .add(new RigidSolver(), { physics });
 world.advance(120); // two seconds
 console.log(wall.bodies.length, wall.damage); // 60 0: the wall stands under its own weight
+```
+
+Mud against a wall: a 1.2 m flood of mud running at 6 m/s pushes a brick wall and loses the momentum the wall gains.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { GranularFlowSolver } from '@margoengine/physics/granular-flow';
+import { masonryWall, StructureSolver } from '@margoengine/physics/structure';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
+const grid = { columns: 80, rows: 40, width: 40, depth: 20, centre: [0, 0] as const };
+const mud = await GranularFlowSolver.load({ id: 'mud', obstacles: true });
+const wall = new StructureSolver('wall', { flow: mud });
+// Mud 1.2 m deep between x = -16 and -4 m, running in +x at 6 m/s, at a wall across the channel at x = 0.
+const depth = new Float64Array(80 * 40),
+  speed = new Float64Array(80 * 40);
+for (let k = 0; k < depth.length; k++) {
+  const x = -20 + ((k % 80) + 0.5) * 0.5;
+  if (x > -16 && x < -4) [depth[k], speed[k]] = [1.2, 6];
+}
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+  .add(mud, { grid, bed: 0, depth, velocity: [speed, 0], density: 1800, friction: 0.1, poreSupport: 0.7 })
+  .add(wall, {
+    physics,
+    elements: masonryWall({ start: [0, 0, -1.5], along: 'z', length: 3, height: 2.4, thickness: 0.225 }),
+    ground: 0,
+    settle: 0.2,
+    flow: { grid, density: 1800 },
+  })
+  .add(new RigidSolver(), { physics });
+world.advance(180); // three seconds
+console.log(wall.flowImpulse.total[0] > 0, wall.damage > 0); // true true: pushed downstream and cracked
+// The flow has lost what the wall gained, but for the last step's, which reaches it at its next step.
+console.log(Math.abs(mud.obstacleMomentum[0] + wall.flowImpulse.total[0] - wall.flowImpulse.last[0]) < 1e-6); // true
 ```
 
 Validated (`tests/coupling/structure.test.js`, `structure-jarrett.test.js`): a cantilever wall cracks at its base within 5 percent of (f_t + rho g H) t^2 / (3 H^2) and a steel post hinges within 5 percent of its plastic moment; a free-standing wall falls 5 m from a 100 kg charge and stands at 150 m; and a `brickHouse` at Jarrett's (1968) category distances from a 250 kg charge, loaded by FIRE-04, takes A (89 percent of the brickwork destroyed), B (79 percent, where Jarrett's band ends at 75), Cb (the roof 60 percent and the walls 19 percent down), Ca (the roof up, 1 percent of the brickwork moved) and D (nothing moved), damage falling with distance (`docs/limits.md`).
@@ -12250,6 +12287,8 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
 world.advance(120);
 console.log(Math.round(mud.inflowBudget.volume), 'm^3 of mud in the valley');
 ```
+
+Walls standing in it: `GranularFlowSolver.load({ obstacles: true })` adds `flow.obstacleField` (`'<id>.obstacleMomentum'`, two f64 words a cell, the X and Z momentum in kg m/s that obstacles took from the cell in their last step, summed over every solver that writes it). The flow takes it out of the cell's discharge before the next step's inflows, and `flow.obstacleMomentum` gives the total taken, [X, Z]. A `StructureSolver` made with `{ flow }` writes it.
 
 Use `depositToTerrain: true` at load time to also move arrested layers into the registered `TerrainBed`. The pressure gradient and bed slope must be under the material stopping threshold. Roughness materials also require a Froude number below their steady-flow threshold. The default `deposition.stopSpeed` of 0 transfers fully stopped material. A positive speed allows a small remaining motion to be absorbed by the fixed bed. `deposition.density` defaults to the moving density and can be higher for compaction. Couple `granularFlow` before `bed` to apply the deposit on the same tick. The next flow step reads the new bed. For this accumulating world, take a checkpoint after the first complete frame so the shared sum region is present.
 

@@ -45,6 +45,13 @@ export interface GranularFlowLoadOptions {
    * it gave as `suspendedField`. Default none.
    */
   readonly suspension?: FieldDescriptor;
+  /**
+   * Take momentum from obstacles in the flow (walls, a house): other solvers accumulate into `obstacleField`, two f64 words a
+   * cell (the X and Z momentum, kg m/s, they hand the flow this step, the reaction to the push the flow gave them), and the
+   * flow takes it at its next step as discharge, Δq = Δp / (ρ A), so the momentum the obstacle gained the flow lost. Default
+   * false.
+   */
+  readonly obstacles?: boolean;
   /** Cancel loading of the optional native kernels. */
   readonly signal?: AbortSignal;
 }
@@ -201,6 +208,8 @@ interface State {
   readonly shaking?: Region;
   /** Bulk volume and mass that came in through the inflows, m^3 and kg. */
   readonly inflowLedger?: Region;
+  /** Obstacles: the momentum handed in this step, two words a cell, and the total taken so far, kg m/s. */
+  readonly obstacle?: { readonly pending: Region; readonly taken: Region };
   /** Per cell: the erodible depth left, the depth entrained so far and in the last step, m. */
   readonly erosion?: Region;
   readonly erosionTrial?: Region;
@@ -274,6 +283,8 @@ function words(state: State, region: Region): Float64Array {
 export class GranularFlowSolver implements Solver<GranularFlowOptions> {
   /** Cell-centred granular state using GRANULAR_FLOW_LAYOUT. */
   readonly flowField: FieldDescriptor;
+  /** The momentum obstacles hand the flow (with `obstacles`): two f64 words a cell, X and Z, kg m/s, accumulated. */
+  readonly obstacleField: FieldDescriptor;
   /** Layout-1 SeaSource rows describing motion of the occupied volume. */
   readonly seaSourceField: FieldDescriptor;
   /**
@@ -293,6 +304,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     private readonly groundField?: FieldDescriptor,
     private readonly inflows: readonly GranularInflow[] = [],
     private readonly suspensionField?: FieldDescriptor,
+    private readonly obstacles = false,
   ) {
     if (
       suspensionField &&
@@ -326,6 +338,13 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       quantity: 'granularSuspension',
       unit: 'm/s, m',
     });
+    this.obstacleField = Object.freeze({
+      name: `${id}.obstacleMomentum`,
+      kind: 'uniformGrid',
+      centring: 'cell',
+      quantity: 'obstacleMomentum',
+      unit: 'SI',
+    });
     this.seaSourceField = Object.freeze({
       name: `${id}.seaSource`,
       kind: 'scalarSeries',
@@ -336,6 +355,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     this.fields = [
       { field: this.flowField, access: 'write' },
       ...(marineDisplacement ? [{ field: this.seaSourceField, access: 'write' as const }] : []),
+      ...(obstacles ? [{ field: this.obstacleField, access: 'write' as const }] : []),
       ...(suspensionField
         ? [
             { field: suspensionField, access: 'read' as const },
@@ -364,6 +384,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       groundField,
       inflows,
       suspension,
+      obstacles = false,
       signal,
     } = options;
     return new GranularFlowSolver(
@@ -375,6 +396,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       groundField,
       inflows ?? [],
       suspension,
+      obstacles === true,
     );
   }
 
@@ -509,8 +531,15 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     const suspensionTrial = suspension
       ? host.allocate('granular-suspension-trial', suspension.byteLength, 'f64', GRANULAR_FLOW_LAYOUT)
       : undefined;
+    const obstacle = this.obstacles
+      ? {
+          pending: host.allocate('granular-obstacle-pending', 2 * count * amount, 'f64', GRANULAR_FLOW_LAYOUT),
+          taken: host.allocate('granular-obstacle-taken', 2 * amount, 'f64', GRANULAR_FLOW_LAYOUT),
+        }
+      : undefined;
     const regions = [state, ledger];
     if (inflowLedger) regions.push(inflowLedger);
+    if (obstacle) regions.push(obstacle.pending, obstacle.taken);
     if (erosion) regions.push(erosion);
     if (suspension) regions.push(suspension);
     if (roughness) regions.push(roughness);
@@ -537,6 +566,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       marine,
       shaking,
       inflowLedger,
+      obstacle,
       inflowCells,
       erosion,
       erosionTrial,
@@ -671,6 +701,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     work.set(words(s, s.state));
     if (this.liveTerrain) this.readBed(context, s, work);
     if (s.shaking && this.groundField) this.readGround(context, s, this.groundField, s.shaking);
+    if (s.obstacle) this.takeObstacles(s, work);
     const inflow = s.inflowLedger && this.pourIn(context, s, work, dt, s.inflowLedger);
     if (s.erosion && s.erosionTrial) words(s, s.erosionTrial).set(words(s, s.erosion));
     // A live bed this flow does not write is read fresh each step: lower it by what the flow has taken from it.
@@ -745,6 +776,24 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     for (let i = 0; i < s.count; i++) cells[2 * i] = asked ? finite(asked[i]!, 'suspension rate', 0) : 0;
     if (s.kernel.granular_suspend(s.working.byteOffset, s.suspensionTrial!.byteOffset, s.count, dt) !== 0)
       throw granularError('Invalid granular suspension. Use finite rates of 0 m/s or more.');
+  }
+
+  /** Hands each cell the momentum obstacles gave it, as discharge Δq = Δp / (ρ A), and counts it. */
+  private takeObstacles(s: State, work: Float64Array): void {
+    const pending = words(s, s.obstacle!.pending),
+      taken = words(s, s.obstacle!.taken),
+      perArea = 1 / (s.density * s.dx * s.dz);
+    for (let i = 0; i < s.count; i++) {
+      const px = pending[2 * i]!,
+        pz = pending[2 * i + 1]!;
+      if (px === 0 && pz === 0) continue;
+      const at = GRANULAR_FLOW_WORDS * i;
+      work[at + 1] = work[at + 1]! + px * perArea;
+      work[at + 2] = work[at + 2]! + pz * perArea;
+      taken[0] = taken[0]! + px;
+      taken[1] = taken[1]! + pz;
+    }
+    pending.fill(0);
   }
 
   /** Stage the incoming depth, momentum and accounting for this step. */
@@ -858,7 +907,38 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
       );
   }
 
-  importPorts(_tick: number): void {}
+  importPorts(_tick: number): void {
+    const s = this.attached();
+    if (!s.obstacle) return;
+    const pending = words(s, s.obstacle.pending),
+      sum = s.host.port(this.obstacleField.name);
+    if (!sum) {
+      pending.fill(0);
+      return;
+    }
+    const added = new Float64Array(
+      (sum.region.memory ?? s.host.memory).buffer,
+      sum.region.byteOffset,
+      sum.region.byteLength / 8,
+    );
+    if (added.length !== 2 * s.count)
+      throw granularError(
+        `Obstacle momentum for ${this.obstacleField.name} has ${added.length} words; give two (X, Z) for each of the grid's ${s.count} cells.`,
+      );
+    for (let i = 0; i < added.length; i++) {
+      if (!Number.isFinite(added[i]!))
+        throw granularError(`Obstacle momentum ${added[i]} at word ${i}; hand the flow finite kg m/s.`);
+      pending[i] = added[i]!;
+    }
+  }
+
+  /** The total X and Z momentum obstacles have handed the flow, kg m/s (with `obstacles`; else 0). */
+  get obstacleMomentum(): readonly [number, number] {
+    const s = this.attached();
+    if (!s.obstacle) return [0, 0];
+    const taken = words(s, s.obstacle.taken);
+    return [taken[0]!, taken[1]!];
+  }
 
   exportPorts(tick: number): readonly Port[] {
     const s = this.attached();

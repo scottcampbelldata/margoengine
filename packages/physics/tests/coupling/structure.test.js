@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../../dist/index.js';
 import { BlastSolver, ExplosionSolver, FACE_WORDS, facesField } from '../../dist/explosive.js';
+import { GranularFlowSolver } from '../../dist/granular-flow.js';
 import {
   brickHouse,
   masonryWall,
@@ -210,4 +211,104 @@ test("only the envelope's faces are published: no inner face, none looking down 
   world.advance(180);
   const rise = structure.bodies.reduce((s, b, i) => s + (b.position[1] - start[i]), 0) / start.length;
   assert.ok(rise < 0.1, `the house rose ${rise} m on the mean`);
+});
+
+/**
+ * A brick wall 3 m long and 2.4 m high across a 40 by 20 m flat channel, and a body of mud 1.2 m deep running at it at
+ * `speed` m/s (EARTH-02 loaded with `obstacles`), the wall's faces loaded by the mud and its reaction handed back.
+ */
+async function mudAgainstWall(speed, from = -16, to = -4) {
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    grid = { columns: 80, rows: 40, width: 40, depth: 20, centre: [0, 0] },
+    flow = await GranularFlowSolver.load({ id: 'mud', obstacles: true }),
+    structure = new StructureSolver('wall', { flow }),
+    density = 1800;
+  physics.addBody(null, {
+    type: 'fixed',
+    position: [0, -0.5, 0],
+    colliders: { shape: 'box', halfExtents: [30, 0.5, 30] },
+  });
+  // Mud 1.2 m deep from x = -16 to -4, running in +x; the wall stands at x = 0 across it, facing -x.
+  const cells = grid.columns * grid.rows,
+    depth = new Float64Array(cells),
+    u = new Float64Array(cells);
+  for (let j = 0; j < grid.rows; j++)
+    for (let i = 0; i < grid.columns; i++) {
+      const x = -20 + (i + 0.5) * 0.5;
+      if (x > from && x < to) {
+        depth[i + j * grid.columns] = 1.2;
+        u[i + j * grid.columns] = speed;
+      }
+    }
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+    .add(flow, {
+      grid,
+      bed: 0,
+      depth,
+      velocity: [u, 0],
+      density,
+      friction: 0.1,
+      poreSupport: 0.7,
+    })
+    .add(structure, {
+      physics,
+      elements: masonryWall({ start: [0, 0, -1.5], along: 'z', length: 3, height: 2.4, thickness: 0.225 }),
+      ground: 0,
+      settle: 0.2,
+      flow: { grid, density },
+    })
+    .add(new RigidSolver(), { physics });
+  return { flow, structure, world };
+}
+
+test('mud running at a wall pushes it with its stagnation and weight, and loses the momentum the wall gains', async () => {
+  const { flow, structure, world } = await mudAgainstWall(6);
+  for (let f = 1; f <= 150; f++) {
+    world.advance(f);
+    // What the wall has taken but the last step's reaction (the flow takes it at its next step) is what the flow gave up.
+    const { total, last } = structure.flowImpulse,
+      [px, pz] = flow.obstacleMomentum,
+      given = [total[0] - last[0], total[2] - last[2]];
+    assert.ok(
+      Math.abs(px + given[0]) <= 1e-9 * Math.max(1, Math.abs(given[0])),
+      `frame ${f}: x ${px} against ${given[0]}`,
+    );
+    assert.ok(
+      Math.abs(pz + given[1]) <= 1e-9 * Math.max(1, Math.abs(given[1])),
+      `frame ${f}: z ${pz} against ${given[1]}`,
+    );
+  }
+  // The mud pushed the wall downstream (+x), hard enough to break it at 6 m/s.
+  assert.ok(structure.flowImpulse.total[0] > 0, `impulse ${structure.flowImpulse.total}`);
+  assert.ok(structure.damage > 0, `the wall cracked: ${structure.damage}`);
+});
+
+test('mud against a wall pushes each wetted face by its weight, rho g (d - y), and its speed into it, ½ rho u²', async () => {
+  // Mud 1.2 m deep up to the wall's face (x = -0.1125), at rest; it begins to slump as the step starts.
+  const { flow, structure, world } = await mudAgainstWall(0, -8, -0.2);
+  world.advance(1);
+  // Each sideways face reads the flow as published this step, in its own cell: its depth and its speed into the face. The
+  // flow does not stop at the wall, so mud slumping past it wets the back faces too, which push the other way.
+  const faces = structure.faces();
+  let expected = 0,
+    wetted = 0;
+  for (let k = 0; k < faces.length; k += STRUCTURE_FACE_WORDS) {
+    const n = [faces[k + 4], faces[k + 5], faces[k + 6]];
+    if (Math.abs(n[1]) >= 0.5) continue;
+    const cell = flow.sample(Math.floor((faces[k + 1] + 20) / 0.5), Math.floor((faces[k + 3] + 10) / 0.5)),
+      d = cell.depth;
+    if (!(d > 1e-4)) continue;
+    const into = -(cell.discharge[0] * n[0] + cell.discharge[1] * n[2]) / d,
+      bottom = faces[k + 2] - 0.15,
+      wet = Math.min(1, Math.max(0, (d + cell.bedElevation - bottom) / 0.3)),
+      middle = bottom + (wet * 0.3) / 2;
+    if (wet === 0) continue;
+    wetted++;
+    const p = 1800 * 9.80665 * Math.max(0, d - middle) + (into > 0 ? 0.5 * 1800 * into * into : 0);
+    expected += -n[0] * p * faces[k + 7] * wet;
+  }
+  expected /= 60;
+  const push = structure.flowImpulse.last[0];
+  assert.ok(wetted > 20, `${wetted} faces wetted`);
+  assert.ok(Math.abs(push - expected) <= 1e-6 * expected, `push ${push} N s against ${expected}`);
 });

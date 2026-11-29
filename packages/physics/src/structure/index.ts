@@ -178,6 +178,22 @@ export interface StructureParams {
   readonly blastFrom?: readonly [number, number];
   /** The building's envelope id in the faces field, so a blast tells two buildings apart (default 0). */
   readonly envelope?: number;
+  /**
+   * A flow of mud or debris the walls stand in (EARTH-02, made with `new StructureSolver(id, { flow })`): its grid (the
+   * granular flow's own), its bulk density, kg/m^3, and the drag of a face square to the flow (default 1, the stagnation
+   * pressure: a face takes ½ ρ C u² of the flow's speed into it). Required with `flow`.
+   */
+  readonly flow?: {
+    readonly grid: {
+      readonly columns: number;
+      readonly rows: number;
+      readonly width: number;
+      readonly depth: number;
+      readonly centre: readonly [number, number];
+    };
+    readonly density: number;
+    readonly drag?: number;
+  };
 }
 
 /** One interface as it stands. */
@@ -366,9 +382,28 @@ export class StructureSolver implements Solver<StructureParams> {
   private clock?: Region;
   private listeners = new Set<(failure: StructuralFailure) => void>();
 
-  constructor(readonly id = 'structure') {
+  /** A granular flow's `flowField` and `obstacleField` the walls stand in (EARTH-02), or none. */
+  private readonly flow?: { readonly field: FieldDescriptor; readonly obstacles: FieldDescriptor };
+  /** The reaction handed the flow, two f64 words a cell, and the flow's impulse on the elements so far and in the last step. */
+  private flowOut?: Region;
+  private flowLedger?: Region;
+
+  /**
+   * @param id The structure's id (default 'structure').
+   * @param options `flow`: a `GranularFlowSolver` loaded with `obstacles` whose mud loads the walls standing in it, its
+   * `flowField` read and its `obstacleField` handed the reaction (give the flow's grid and density in the params).
+   */
+  constructor(
+    readonly id = 'structure',
+    options: { readonly flow?: { readonly flowField: FieldDescriptor; readonly obstacleField: FieldDescriptor } } = {},
+  ) {
     if (typeof id !== 'string' || !id.trim() || id !== id.trim())
       throw invalidStructure('Give the structure an id: a nonempty name without outer whitespace.');
+    if (options.flow !== undefined && !(options.flow.flowField?.name && options.flow.obstacleField?.name))
+      throw invalidStructure(
+        'Give the structure a GranularFlowSolver loaded with `obstacles`, for its flowField and obstacleField.',
+      );
+    if (options.flow) this.flow = { field: options.flow.flowField, obstacles: options.flow.obstacleField };
     // FIRE-04's faces field (`facesField(id)` of @margoengine/physics/explosive), described here so the entry loads none of it.
     this.facesField = {
       name: `${id}:faces`,
@@ -384,7 +419,15 @@ export class StructureSolver implements Solver<StructureParams> {
       id: this.id,
       rate: this.rate,
       stableRate: () => this.rate,
-      fields: [{ field: this.facesField, access: 'write' }],
+      fields: [
+        { field: this.facesField, access: 'write' },
+        ...(this.flow
+          ? [
+              { field: this.flow.field, access: 'read' as const },
+              { field: this.flow.obstacles, access: 'accumulate' as const },
+            ]
+          : []),
+      ],
     };
   }
 
@@ -515,6 +558,29 @@ export class StructureSolver implements Solver<StructureParams> {
     this.exposed(params, faces);
     this.state = host.allocate(`${this.id}:interfaces`, Math.max(1, this.items.length) * IWORDS * F64, 'f64', LAYOUT);
     this.clock = host.allocate(`${this.id}:clock`, 2 * F64, 'f64', LAYOUT);
+    if (this.flow) {
+      const g = params.flow?.grid;
+      if (
+        !g ||
+        !(
+          Number.isInteger(g.columns) &&
+          g.columns > 0 &&
+          Number.isInteger(g.rows) &&
+          g.rows > 0 &&
+          g.width > 0 &&
+          g.depth > 0
+        )
+      )
+        throw invalidStructure(
+          'Give the flow the walls stand in its grid: whole columns and rows above 0 and a width and depth above 0 m.',
+        );
+      if (!(params.flow!.density > 0 && Number.isFinite(params.flow!.density)))
+        throw invalidStructure('Give the flow its bulk density, a finite number of kg/m^3 above 0.');
+      if (params.flow!.drag !== undefined && !(params.flow!.drag >= 0 && Number.isFinite(params.flow!.drag)))
+        throw invalidStructure('A face drag is a finite number of 0 or more.');
+      this.flowOut = host.allocate(`${this.id}:flow-reaction`, 2 * g.columns * g.rows * F64, 'f64', 1);
+      this.flowLedger = host.allocate(`${this.id}:flow-impulse`, 6 * F64, 'f64', LAYOUT);
+    } else if (params.flow) throw invalidStructure('Make the structure with `{ flow }` to give it a flow to stand in.');
     this.facesRegion = host.allocate(
       `${this.id}:faces`,
       Math.max(1, this.faceRows.length) * STRUCTURE_FACE_WORDS * F64,
@@ -814,7 +880,81 @@ export class StructureSolver implements Solver<StructureParams> {
     return new Float64Array(this.host.memory.buffer, this.state.byteOffset, this.items.length * IWORDS);
   }
 
-  step(_context: StepContext, dt: number): void {
+  /**
+   * The mud's push on the walls standing in it, this step: on each envelope face that looks sideways and stands below the
+   * flow's surface, the stagnation pressure of the flow's speed into the face (½ ρ C u², the face toward the flow only) and
+   * the flow's own weight above the submerged part's middle (ρ g d), over the submerged area. Its impulse goes to the
+   * element at the submerged part's middle; the reaction goes to the flow's cell, so momentum passes from one to the other.
+   */
+  private loadByFlow(context: StepContext, dt: number): void {
+    const flow = this.params!.flow!,
+      port = context.inputs.get(this.flow!.field.name)?.region,
+      out = new Float64Array(this.host!.memory.buffer, this.flowOut!.byteOffset, this.flowOut!.byteLength / F64),
+      ledger = new Float64Array(this.host!.memory.buffer, this.flowLedger!.byteOffset, 6);
+    out.fill(0);
+    ledger[3] = ledger[4] = ledger[5] = 0;
+    if (!port) return;
+    const { grid, density } = flow,
+      drag = flow.drag ?? 1,
+      words = new Float64Array((port.memory ?? this.host!.memory).buffer, port.byteOffset, port.byteLength / F64),
+      dx = grid.width / grid.columns,
+      dz = grid.depth / grid.rows,
+      x0 = grid.centre[0] - grid.width / 2,
+      z0 = grid.centre[1] - grid.depth / 2,
+      g = 9.80665,
+      elements = this.params!.elements;
+    if (words.length < 4 * grid.columns * grid.rows)
+      throw invalidStructure(
+        `The flow ${this.flow!.field.name} is smaller than the grid given; give the granular flow's own grid.`,
+      );
+    for (const row of this.faceRows) {
+      const body = this.elementBodies[row.element]!,
+        q = body.rotation,
+        n = rotate(q, row.normal);
+      if (Math.abs(n[1]) >= 0.5) continue;
+      const c = add(body.position, rotate(q, row.local)),
+        i = Math.floor((c[0] - x0) / dx),
+        j = Math.floor((c[2] - z0) / dz);
+      if (i < 0 || j < 0 || i >= grid.columns || j >= grid.rows) continue;
+      const at = 4 * (i + j * grid.columns),
+        depth = words[at]!;
+      if (!(depth > 1e-4)) continue;
+      const surface = depth + words[at + 3]!,
+        height = 2 * elements[row.element]!.halfExtents[1]!,
+        bottom = c[1] - height / 2,
+        wet = Math.min(1, Math.max(0, (surface - bottom) / height));
+      if (wet === 0) continue;
+      const ux = words[at + 1]! / depth,
+        uz = words[at + 2]! / depth,
+        into = -(ux * n[0] + uz * n[2]),
+        middle = bottom + (wet * height) / 2,
+        pressure = (into > 0 ? 0.5 * density * drag * into * into : 0) + density * g * Math.max(0, surface - middle),
+        j1 = pressure * row.area * wet * dt,
+        jx = -n[0] * j1,
+        jz = -n[2] * j1;
+      if (!(j1 > 0)) continue;
+      body.applyImpulseAtPoint([jx, 0, jz], [c[0], middle, c[2]]);
+      out[2 * (i + j * grid.columns)] = out[2 * (i + j * grid.columns)]! - jx;
+      out[2 * (i + j * grid.columns) + 1] = out[2 * (i + j * grid.columns) + 1]! - jz;
+      ledger[0] = ledger[0]! + jx;
+      ledger[2] = ledger[2]! + jz;
+      ledger[3] = ledger[3]! + jx;
+      ledger[5] = ledger[5]! + jz;
+    }
+  }
+
+  /**
+   * The flow's impulse on the elements, N s: `total` so far and `last` in the step just taken (its reaction reaches the flow
+   * at the flow's next step), X, Y, Z. Zero without a flow.
+   */
+  get flowImpulse(): { readonly total: Vec3; readonly last: Vec3 } {
+    if (!this.flowLedger) return { total: [0, 0, 0], last: [0, 0, 0] };
+    const l = new Float64Array(this.host!.memory.buffer, this.flowLedger.byteOffset, 6);
+    return { total: [l[0]!, l[1]!, l[2]!], last: [l[3]!, l[4]!, l[5]!] };
+  }
+
+  step(context: StepContext, dt: number): void {
+    if (this.flow) this.loadByFlow(context, dt);
     const clock = this.ticks();
     clock[0] = clock[0]! + 1;
     clock[1] = clock[1]! + dt;
@@ -977,13 +1117,24 @@ export class StructureSolver implements Solver<StructureParams> {
 
   exportPorts(tick: number): readonly Port[] {
     if (!this.facesRegion) throw invalidStructure('Add the structure to a PhysicsWorld before exporting it.');
-    return [{ field: this.facesField.name, region: this.facesRegion, tick, cell: [0, 0, 0] }];
+    return [
+      { field: this.facesField.name, region: this.facesRegion, tick, cell: [0, 0, 0] },
+      ...(this.flow && this.flowOut
+        ? [{ field: this.flow.obstacles.name, region: this.flowOut, tick, cell: [0, 0, 0] as [number, number, number] }]
+        : []),
+    ];
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return this.state && this.facesRegion && this.clock ? [this.state, this.facesRegion, this.clock] : [];
+    if (!(this.state && this.facesRegion && this.clock)) return [];
+    return [
+      this.state,
+      this.facesRegion,
+      this.clock,
+      ...(this.flowOut && this.flowLedger ? [this.flowOut, this.flowLedger] : []),
+    ];
   }
 
   extraState(): readonly Region[] {

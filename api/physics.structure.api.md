@@ -101,15 +101,35 @@ export interface StructureParams {
     readonly rate?: RateLevel;
     readonly blastFrom?: readonly [number, number];
     readonly envelope?: number;
+    readonly flow?: {
+        readonly grid: {
+            readonly columns: number;
+            readonly rows: number;
+            readonly width: number;
+            readonly depth: number;
+            readonly centre: readonly [number, number];
+        };
+        readonly density: number;
+        readonly drag?: number;
+    };
 }
 
 export class StructureSolver implements Solver<StructureParams> {
     readonly id: string;
     readonly facesField: FieldDescriptor;
-    constructor(id?: string);
+    constructor(id?: string, options?: {
+        readonly flow?: {
+            readonly flowField: FieldDescriptor;
+            readonly obstacleField: FieldDescriptor;
+        };
+    });
     describe(): SolverDescription;
     init(host: SolverHost, params: StructureParams): void;
-    step(_context: StepContext, dt: number): void;
+    get flowImpulse(): {
+        readonly total: Vec3;
+        readonly last: Vec3;
+    };
+    step(context: StepContext, dt: number): void;
     onFailure(listener: (failure: StructuralFailure) => void): () => void;
     faces(): Float64Array;
     get bodies(): readonly PhysicsBody[];
@@ -1136,6 +1156,7 @@ class KernelWorld {
     snapshot(): Uint8Array;
     restore(snapshot: Uint8Array): this;
     reserve(bodies: number, colliders?: number): this;
+    reservePairs(pairs: number): this;
 }
 
 interface KernelWorldOptions {

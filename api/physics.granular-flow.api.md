@@ -28,6 +28,7 @@ export interface GranularFlowLoadOptions {
     readonly groundField?: FieldDescriptor;
     readonly inflows?: readonly GranularInflow[];
     readonly suspension?: FieldDescriptor;
+    readonly obstacles?: boolean;
     readonly signal?: AbortSignal;
 }
 
@@ -58,6 +59,7 @@ export interface GranularFlowSample {
 
 export class GranularFlowSolver implements Solver<GranularFlowOptions> {
     readonly flowField: FieldDescriptor;
+    readonly obstacleField: FieldDescriptor;
     readonly seaSourceField: FieldDescriptor;
     readonly suspendedField: FieldDescriptor;
     private constructor();
@@ -76,6 +78,7 @@ export class GranularFlowSolver implements Solver<GranularFlowOptions> {
         readonly mass: number;
     };
     importPorts(_tick: number): void;
+    get obstacleMomentum(): readonly [number, number];
     exportPorts(tick: number): readonly Port[];
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];

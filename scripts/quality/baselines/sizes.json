@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22508038,
+  "total": 22510097,
   "history": [
     {
       "date": "2026-10-24",
@@ -16938,6 +16938,12 @@
       "commit": "pending",
       "reason": "BREAK-05 metal plates: thin-layer cylindrical cavity expansion with the target's inertia and strain rate, a fast closed form fitted to it, ballisticLimit (+1,727 B; a separate entry would be loaded by every plate strike, since the solver's law reads the plate's nose factor)",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "BREAK-02 with EARTH-02: walls standing in a granular flow take its push and hand the reaction back (structure: loadByFlow and flowImpulse; granular-flow: obstacles, obstacleField and obstacleMomentum), plus the envelope-faces fix already on main, which had taken structure over its ceiling. Measured on the Mac build, gzip: structure 6,983 B before the envelope fix, 7,248 B on main with it, 8,278 B with the flow loading; granular-flow 7,313 B on main, 7,730 B with obstacles. Ceilings measured + max(3%, 256 B). The bytes are the coupling itself in the entries that run it; a split would load them back with any structure or flow that has mud against walls.",
+      "grew": 2
     }
   ],
   "items": {
@@ -17836,7 +17842,7 @@
     "@margoengine/physics/glacier": 6185,
     "@margoengine/physics/gpu-cloth": 25770,
     "@margoengine/physics/gpu-rigid": 7992,
-    "@margoengine/physics/granular-flow": 7311,
+    "@margoengine/physics/granular-flow": 7986,
     "@margoengine/physics/granular-mpm": 7245,
     "@margoengine/physics/gravity-current": 9427,
     "@margoengine/physics/groundwater": 9531,
@@ -17884,7 +17890,7 @@
     "@margoengine/physics/soft lazy soft body kernel (deflated Wasm blueprint and its column table)": 138465,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
-    "@margoengine/physics/structure": 7150,
+    "@margoengine/physics/structure": 8534,
     "@margoengine/physics/structure-elastic": 7003,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
