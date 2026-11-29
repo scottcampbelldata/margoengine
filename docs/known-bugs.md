@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a parked vehicle's chassis never falls asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
+
+- **Repro:** `Vehicle.car` on a fixed road, no input, 1,200 steps: `chassis.sleeping` stays false, and
+  `chassis.sleep()` is refused at the next step; `vehicle.counts` reads 4 casts every step. The chassis does not move
+  (its height holds to 1e-4 m over 2,400 steps), yet `chassis.linearVelocity` reads 7/16 g dt down at 8 substeps.
+- **Cause:** the vehicle pushes the chassis once at the start of a step (`beforeStep`), while the kernel adds gravity in
+  each substep. The chassis rises and falls back within the step and ends it moving down at g dt (n - 1) / (2 n), the
+  lag KB-PHYS-VEHICLEREST1 corrected for the dampers. Its kinetic energy per kilogram, 0.0026 J/kg at 60 Hz, stays above
+  the default sleep threshold of 0.0002 J/kg, so the island never sleeps. The fix belongs where the support is made: the
+  vehicle knows the chassis's mean speed over the step (zero when parked) and should let an idle, grounded, still
+  chassis sleep, or the kernel should judge a body by its mean speed over the step. Found while adding
+  `vehicle.counts` (DYN-04 point 6, `packages/physics/tests/vehicle-work.test.js`).
+
 ### Open 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
 
 - **Repro:** `node packages/ragdoll/scripts/push-sweep.mjs --bands`, Seed-san, 140 pushes a band at 0.9 to 1.1 m/s, seeds

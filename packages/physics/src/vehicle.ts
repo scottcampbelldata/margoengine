@@ -510,6 +510,7 @@ export class Vehicle implements PhysicsAttachment {
   private readonly groundReaction: boolean;
   private disposed = false;
   private lastStep = 0;
+  private readonly work = { casts: 0, tyreEvaluations: 0 };
   private readonly position = [0, 0, 0];
   private readonly quaternion = [0, 0, 0, 1];
 
@@ -780,6 +781,15 @@ export class Vehicle implements PhysicsAttachment {
     return this;
   }
 
+  /**
+   * What the last step cost the vehicle, as counts that are the same on every machine: `casts`, the ground queries (one ray or
+   * one swept cylinder a wheel, run by the kernel's bounding-volume tree), and `tyreEvaluations`, the calls of the wheels' tyre
+   * models (at most 84 a wheel: three sweeps of two 14-step bisections). Both are 0 for a step the chassis slept through.
+   */
+  get counts(): { casts: number; tyreEvaluations: number } {
+    return { ...this.work };
+  }
+
   /** Forward speed in metres per second along the chassis's forward axis (+Z unless `forward` says otherwise; negative when reversing). */
   get speed(): number {
     const v = this.chassis.linearVelocity,
@@ -917,6 +927,7 @@ export class Vehicle implements PhysicsAttachment {
 
   /** @internal casts the wheels and applies suspension, drive, brake and grip; called by the world before each step. */
   beforeStep(dt: number): void {
+    this.work.casts = this.work.tyreEvaluations = 0;
     if (this.disposed || !this.chassis.valid) return;
     this.lastStep = dt;
     const chassis = this.chassis;
@@ -1002,6 +1013,7 @@ export class Vehicle implements PhysicsAttachment {
         down = rotate(rotation, wheel.direction);
       wheel.steering = wheel.steer ? this.steering : 0;
       let hit: { point: V; normal: V; distance: number; collider: PhysicsCollider } | null;
+      this.work.casts++;
       if (wheel.cast === 'shape') {
         // A cylinder of the wheel's size, its axis along the steered axle, swept from the mount down the suspension to full droop.
         const steered = wheel.steer
@@ -1264,6 +1276,7 @@ export class Vehicle implements PhysicsAttachment {
               high = which === 0 ? Math.abs(surface) / gainForward : Math.abs(sideSpeed) / gainSide;
             if (!(high > 0)) continue;
             for (let i = 0; i < 14; i++) {
+              this.work.tyreEvaluations++;
               const mid = (low + high) / 2,
                 [kappa, alpha] = which === 0 ? slips(mid, fy) : slips(fx, mid),
                 model = tyre.forces({ slipRatio: kappa, slipAngle: alpha, load: wheel.force }),

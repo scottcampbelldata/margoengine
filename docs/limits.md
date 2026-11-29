@@ -10058,6 +10058,17 @@ locks holding, so an offset body rings at the stated frequency about the joint
 (`packages/physics/tests/joint-motor-frequency.test.js`); a driven joint's rotation motor and a motor joint keep the
 rate of their own rows.
 
+## Vehicle work counts (DYN-04 point 6, own solver)
+
+`vehicle.counts` gives the last step's work as whole numbers that are the same on every machine. `casts` is one ground
+query a wheel, a ray or a swept cylinder, run by the kernel's bounding-volume tree in Rust and Wasm. `tyreEvaluations`
+counts the calls of the wheels' tyre models, at most 84 a wheel (three sweeps of two 14-step bisections), and none
+without a tyre model or in the air. The rest of a wheel's step is a few dozen arithmetic operations in TypeScript. 64
+cars cost exactly 64 times one, each its own island, which the kernel's worker threads split. A vehicle's work is a few
+casts and at most 336 tyre calls, so it gets no SIMD lanes or GPU path; a traffic scene of 500 cars makes 2,000 casts a
+step. A vehicle works in its chassis's frame and follows the rigid solver's floating-origin cell like any body. Not
+yet: a parked car never falls asleep, so it keeps costing its casts (docs/known-bugs.md, KB-PHYS-VEHICLESLEEP1).
+
 ## Measured double pendulum (DYN-03 point 2, own solver)
 
 Two revolute joints are checked against a real double pendulum, the IBM Double Pendulum Chaotic films (400 frames a

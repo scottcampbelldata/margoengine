@@ -286,7 +286,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   approved as the high-fidelity tier behind `tyre`, the 1992 formula staying the fast tier (main's ruling of
   2026-11-29, replacing "beyond parity" above). Point 8 met 2026-11-29: docs/limits.md "Arcade car and vehicle debug
   lines" states the per-kilogram suspension, Rapier's defaults, the steep-normal cap, the uncited tyre defaults and the
-  load-sensitivity floor. Open: 1 (MF 6.x), 2 (no measured data), 5 (no extremes
+  load-sensitivity floor. Point 6 in part 2026-11-29: `vehicle.counts` records a step's casts and tyre calls, 64 cars costing exactly 64 times one in their own islands (`vehicle-work.test.js`, docs/limits.md "Vehicle work counts"); open while a parked car never sleeps (KB-PHYS-VEHICLESLEEP1). Open: 1 (MF 6.x), 2 (no measured data), 5 (no extremes
   sweep), 6 (no work counts), 7 (no placed events or targets on `Vehicle`).
 
 ### P6. SOFT-01 Cloth

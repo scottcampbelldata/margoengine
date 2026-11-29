@@ -2208,6 +2208,10 @@ export class Vehicle implements PhysicsAttachment {
     get wheelCount(): number;
     get valid(): boolean;
     setInput(input: VehicleInput): this;
+    get counts(): {
+        casts: number;
+        tyreEvaluations: number;
+    };
     get speed(): number;
     setWheelGroundTraction(index: number, traction: WheelGroundTraction): void;
     wheel(index: number): WheelState;

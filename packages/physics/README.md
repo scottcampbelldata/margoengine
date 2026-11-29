@@ -369,6 +369,8 @@ for (let i = 0; i < 120; i++) physics.step();
 console.log(car.speed.toFixed(1), 'm/s');
 ```
 
+`car.counts` reads what the last step cost, as counts that are the same on every machine: `{casts: 4, tyreEvaluations: 0}` for the car above, one ground query a wheel and no tyre-model calls (a wheel with a `tyre` calls it at most 84 times a step). Add the counts of every car for a traffic scene's vehicle work.
+
 On a page, give the chassis a mesh and the four wheels meshes of their own (children of the chassis mesh, axle along x), drive it from the keyboard, and draw `car.debugRender()` with `@margoengine/lines`: each suspension ray (blue, mount to hub; grey, hub to ground), each contact point and its normal (magenta), each tyre's push as a share of its load (green while it grips, red as it slides) and each wheel's rim.
 
 ```ts
