@@ -297,8 +297,8 @@ export interface ColliderSettings {
   activeCollisionTypes?: readonly CollisionPairKind[];
   /**
    * Shows the pairs this collider is in to the world's `contactModifier` after their friction and bounce are set and before
-   * they are solved (default false), as Rapier's `MODIFY_SOLVER_CONTACTS` hook. Only the own solver has it; Rapier's
-   * JavaScript does not.
+   * they are solved (default false), as Rapier's `MODIFY_SOLVER_CONTACTS` hook: once a step, and again at each cut of a
+   * substep while a `ccd` body strikes in the pair's island. Only the own solver has it; Rapier's JavaScript does not.
    */
   modifyContacts?: boolean;
   /**

@@ -1855,8 +1855,18 @@ both registry mirrors and the snapshot fingerprint.
 
   The 24 x 24 wall with clustering on knocked bullet 64 at 5.11 against 61.58 at 8 substeps before; it now holds the 10
   percent bar at 8 and 64 substeps for bullets 64 and 10.
-- **Still open:** modified pairs (stage 1c: islands with one solved on the world), and islands with a joint, coupling or
-  multibody (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
+- **Fixed in part (stage 1c, 2026-11-29, lane P):** pairs the contact modifier is shown take pieces. A modifier edits the
+  normal, the points and their distances, so it must see each piece's points, and a Wasm worker cannot call it
+  (`kernel-thread.ts`). `plan_islands` marks an island that takes pieces and holds such a pair (`STRIKE_ON_WORLD`, the top
+  bit of its scratch `ISLAND_LEVEL`), `solve_island` passes it by on any thread, and `step_end` solves the marked islands on
+  the world in island order, before what no island holds. After each piece finds such a pair's points it sets the pair's
+  friction, bounce and surface speed from its colliders again (`solver.rs` `pair_material`, as at the step's start) and
+  shows it to the modifier, so the calls come island by island, piece by piece, pair by pair, the same on any number of
+  threads. Bullet 64 against a free plate with a modifier that changes nothing: 60.87, 62.49, 62.22, 62.21 m/s at 8 to 64
+  substeps, the unmodified bits (before 44.25, 24.65, 10.66, 17.63 against 63.20); the modifier was shown the pair 393 times
+  in the 3 steps at 8 substeps, where it was shown it 3 times before. Contract change: a pair with a striking CCD body may be
+  shown more than once a step, and is then shown after the step's other islands solved.
+- **Still open:** islands with a joint, coupling or multibody (stage 2a). A joint on the striking bar itself has no settled fine reference yet (planner's probe: a ball 0.1 m off the bar's
   centre gives 59.8 to 46.5 m/s from 4,096 to 131,072 fine parts) and will move to its own entry.
 - **Regression (stage 1a):** `packages/physics/kernel/tests/strike.rs` (`a_bar_striking_a_sliding_kinematic_plate_is_knocked_as_on_a_fine_step`,
   `a_bar_striking_a_sliding_turning_kinematic_plate_settles`, `a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them`),
@@ -1867,6 +1877,12 @@ both registry mirrors and the snapshot fingerprint.
   `a_bar_striking_a_compound_plate_is_knocked_as_on_a_fine_step`, each with the box plate's two started events;
   `with_contact_clustering_on_the_mesh_knock_holds`), `kernel/tests/threads.rs` (bars striking a mesh wall and a compound
   of two halves, the same bits on 1, 2, 4 and 8 threads).
+- **Regression (stage 1c):** `packages/physics/kernel/tests/strike.rs` (`a_modified_pair_takes_pieces_on_the_world`,
+  `a_modified_striking_pair_is_shown_in_one_order_on_any_number_of_threads`: four islands with a modifier that puts the
+  normal on an axis, the same pairs shown in the same order on the stepping thread and the same bits on 1 and 8 threads),
+  `kernel/tests/threads.rs` (a plate shown to a modifier struck by bars, the same bits on 1, 2, 4 and 8 threads),
+  `packages/physics/tests/kernel-threads.test.js` (`stepAsync` on 4 workers with four modified striking pairs matches `step`
+  and shows the pairs in the same order).
 
 ### Open 2026-11-28: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 

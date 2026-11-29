@@ -2,7 +2,9 @@
 // is knocked sideways by the same speed as on a step fine enough to find its points again, and that speed settles as the
 // substeps rise; an island with nothing to strike steps bit for bit as before. The same holds for a plate the contact filter is
 // asked about, for a kinematic plate, sliding or turning, and for a wall of mesh triangles, height field cells or voxels and a
-// compound plate, whose parts are found again (KB-PHYS-CCDKNOCK2).
+// compound plate, whose parts are found again, and for a plate the contact modifier is shown, whose island solves on the world
+// (KB-PHYS-CCDKNOCK2).
+use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use margoengine_physics_kernel::layout::*;
 use margoengine_physics_kernel::math::*;
@@ -55,6 +57,9 @@ enum Plate {
     Voxels,
     /// Free, a compound of two boxes 6 m tall one above the other.
     Compound,
+    /// Free, shown to a contact modifier that changes nothing (`unchanged`), or that puts the normal on its nearest axis
+    /// (`to_axis`).
+    Modified { axis: bool },
 }
 
 /// The kinematic plates' slide, m/s.
@@ -67,6 +72,58 @@ fn yes(_: u32, _: u32) -> bool {
     true
 }
 
+thread_local! {
+    /// The pairs the contact modifier was shown on this thread, in the order it was shown them.
+    static SHOWN: RefCell<Vec<u32>> = const { RefCell::new(Vec::new()) };
+}
+fn unchanged(_: &mut World, row: usize) {
+    SHOWN.with(|shown| shown.borrow_mut().push(row as u32));
+}
+fn to_axis(w: &mut World, row: usize) {
+    SHOWN.with(|shown| shown.borrow_mut().push(row as u32));
+    let n = w.v(PAIR_NORMAL_X, row);
+    let axis = if n.x.abs() >= n.y.abs() && n.x.abs() >= n.z.abs() {
+        v3(n.x.signum(), 0.0, 0.0)
+    } else if n.y.abs() >= n.z.abs() {
+        v3(0.0, n.y.signum(), 0.0)
+    } else {
+        v3(0.0, 0.0, n.z.signum())
+    };
+    w.set_v(PAIR_NORMAL_X, row, axis);
+}
+/// The pairs the modifier was shown on this thread since the last call.
+fn shown() -> Vec<u32> {
+    SHOWN.with(|shown| core::mem::take(&mut *shown.borrow_mut()))
+}
+
+/// The world, shared by the threads of one step, as in `kernel/tests/threads.rs`.
+struct Shared(*const World);
+unsafe impl Sync for Shared {}
+unsafe impl Send for Shared {}
+
+/// One step with the islands split over `threads` threads in fixed runs of island numbers, each on a view of its own.
+fn step_on(w: &mut World, threads: usize) {
+    let Some(times) = w.step_begin(DT) else { return };
+    let islands = w.header().islands as usize;
+    if islands > 0 {
+        let run = islands.div_ceil(threads);
+        let shared = Shared(w as *const World);
+        std::thread::scope(|scope| {
+            for t in 0..threads {
+                let shared = &shared;
+                scope.spawn(move || {
+                    // SAFETY: the world does nothing else while the islands solve, and islands share no row a solve writes.
+                    let mut view = unsafe { &*shared.0 }.thread_view();
+                    for group in (t * run)..((t + 1) * run).min(islands) {
+                        view.solve_island(group, DT);
+                    }
+                });
+            }
+        });
+    }
+    w.step_end(DT, times);
+}
+
 /// The bullet and its plate, no gravity, at `substeps` substeps.
 fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u32, u32) {
     let mut w = World::new(4, 4).unwrap();
@@ -75,7 +132,7 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
     w.header_mut().adaptive_substeps = adaptive as u32;
     let plate = w
         .add_body(match kind {
-            Plate::Free | Plate::Filtered | Plate::Compound => DYNAMIC,
+            Plate::Free | Plate::Filtered | Plate::Compound | Plate::Modified { .. } => DYNAMIC,
             Plate::Sliding { .. } => KINEMATIC_VELOCITY,
             Plate::Targeted => KINEMATIC_POSITION,
             Plate::Mesh { .. } | Plate::HeightField | Plate::Voxels => FIXED,
@@ -93,7 +150,11 @@ fn world(index: usize, substeps: u32, adaptive: bool, kind: Plate) -> (World, u3
             x = 10.0;
         }
         _ => {
-            w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+            let c = w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+            if let Plate::Modified { axis } = kind {
+                w.set_u(COLLIDER_FLAGS, c as usize, w.uu(COLLIDER_FLAGS, c as usize) | COLLIDER_MODIFY);
+                w.modifier = Some(if axis { to_axis } else { unchanged });
+            }
             x = 10.0;
         }
     }
@@ -328,6 +389,89 @@ fn a_filtered_pair_takes_pieces_and_never_asks_the_filter_in_them() {
     assert_eq!([v.x.to_bits(), v.y.to_bits(), v.z.to_bits()], [u.x.to_bits(), u.y.to_bits(), u.z.to_bits()]);
     let (knock, reference) = (sqrt(v.y * v.y + v.z * v.z), fine(64, 3));
     assert!(near(knock, reference), "knocked at {knock} m/s against {reference} on a fine step");
+}
+
+/// The bits of body `at`'s pose, velocity and spin.
+fn bits(w: &World, at: u32) -> Vec<u32> {
+    let at = at as usize;
+    let (p, q, v, s) = (w.v(POSITION_X, at), w.q(ROTATION_X, at), w.v(LINEAR_X, at), w.v(ANGULAR_X, at));
+    [p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, s.x, s.y, s.z].iter().map(|f| f.to_bits()).collect()
+}
+
+#[test]
+fn a_modified_pair_takes_pieces_on_the_world() {
+    // Before, an island holding a pair the contact modifier is shown took no pieces: bullet 64 left at 44.25 m/s against 63.20
+    // on the fine step. Now the modifier is shown the pair again after each piece finds its points, and a modifier that
+    // changes nothing leaves the run of the unmodified plate bit for bit.
+    let (mut free, _, free_body) = world(64, 8, true, Plate::Free);
+    let (mut w, _, body) = world(64, 8, true, Plate::Modified { axis: false });
+    shown();
+    for _ in 0..3 {
+        free.step(DT);
+        w.step(DT);
+    }
+    let calls = shown().len();
+    assert_eq!(bits(&w, body), bits(&free, free_body));
+    // Once a step at the step's start, and once after each piece found the pair again.
+    assert!(calls > 3, "the modifier was shown the pair {calls} times in 3 steps");
+    let v = w.v(LINEAR_X, body as usize);
+    let (knock, reference) = (sqrt(v.y * v.y + v.z * v.z), fine(64, 3));
+    assert!(near(knock, reference), "knocked at {knock} m/s against {reference} on a fine step");
+    println!("shown {calls} times in 3 steps, knocked at {knock} m/s against {reference}");
+}
+
+/// Four bullets at four plates 20 m apart, each plate shown to `to_axis`: four islands that solve on the world.
+fn modified_scene() -> (World, Vec<u32>) {
+    let mut w = World::new(16, 16).unwrap();
+    w.header_mut().gravity = [0.0, 0.0, 0.0];
+    w.header_mut().substeps = 8;
+    w.modifier = Some(to_axis);
+    let mut bullets = vec![];
+    for (k, index) in [64usize, 10, 100, 150].into_iter().enumerate() {
+        let z = 20.0 * k as f32;
+        let plate = w.add_body(DYNAMIC).unwrap();
+        let c = w.add_collider(plate, SHAPE_BOX, [0.01, 6.0, 6.0], [0.0; 3], IDENTITY, 1e7).unwrap();
+        w.set_u(COLLIDER_FLAGS, c as usize, w.uu(COLLIDER_FLAGS, c as usize) | COLLIDER_MODIFY);
+        w.update_mass(plate);
+        w.set_pose(plate, v3(10.0, 0.0, z), Q::IDENTITY, true);
+        let (position, spin) = bullet(index);
+        let body = w.add_body(DYNAMIC).unwrap();
+        w.add_collider(body, SHAPE_BOX, [0.02, 0.02, 0.06], [0.0; 3], IDENTITY, 7800.0).unwrap();
+        w.update_mass(body);
+        w.set_u(FLAGS, body as usize, w.flags(body as usize) | CCD);
+        w.set_pose(body, position.add(v3(0.0, 0.0, z)), Q::IDENTITY, true);
+        w.set_v(LINEAR_X, body as usize, v3(300.0, 0.0, 0.0));
+        w.set_v(ANGULAR_X, body as usize, spin);
+        bullets.push(body);
+    }
+    (w, bullets)
+}
+
+#[test]
+fn a_modified_striking_pair_is_shown_in_one_order_on_any_number_of_threads() {
+    // The islands that take pieces with a modified pair solve on the world in island order, so a modifier that changes the
+    // normal is shown the same pairs in the same order, all on the thread that steps the world, and the bits are the same, on
+    // 1 and 8 threads. A call on a worker thread would be missing from this thread's list.
+    let run = |threads: usize| {
+        let (mut w, bullets) = modified_scene();
+        shown();
+        let mut most = 0;
+        for _ in 0..3 {
+            if threads == 1 {
+                w.step(DT);
+            } else {
+                step_on(&mut w, threads);
+            }
+            most = most.max(w.header().islands);
+        }
+        assert!(most >= 4, "at most {most} islands a step");
+        (shown(), bullets.iter().flat_map(|&b| bits(&w, b)).collect::<Vec<u32>>(), w.hash())
+    };
+    let (one, eight) = (run(1), run(8));
+    assert!(one.0.len() > 12, "the modifier was shown {} pairs in 3 steps of 4 islands", one.0.len());
+    assert_eq!(one.0, eight.0, "the pairs shown, in order");
+    assert_eq!(one.1, eight.1, "the bullets' bits");
+    assert_eq!(one.2, eight.2, "the state hash");
 }
 
 #[test]

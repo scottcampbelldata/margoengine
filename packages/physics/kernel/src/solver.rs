@@ -315,15 +315,8 @@ impl World {
                     self.solver_mass(body);
                 }
             }
-            let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
-            let (rules_a, rules_b) = (self.uu(COLLIDER_COMBINE, first), self.uu(COLLIDER_COMBINE, second));
-            let higher = |x: u32, y: u32| if x > y { x } else { y };
-            let friction = Self::combine(self.s(COLLIDER_FRICTION, first), self.s(COLLIDER_FRICTION, second), higher(friction_rule(rules_a), friction_rule(rules_b)));
-            let bounce = Self::combine(self.s(COLLIDER_RESTITUTION, first), self.s(COLLIDER_RESTITUTION, second), higher(restitution_rule(rules_a), restitution_rule(rules_b)));
-            self.set_s(PAIR_FRICTION, row, friction);
-            self.set_s(PAIR_RESTITUTION, row, bounce);
-            self.set_v(PAIR_SURFACE_X, row, self.moving_surface(row, first, second));
-            if (self.uu(COLLIDER_FLAGS, first) | self.uu(COLLIDER_FLAGS, second)) & COLLIDER_MODIFY != 0 {
+            self.pair_material(row);
+            if self.modified(row) {
                 self.modify_contacts(row);
             }
             // The modifier may have cleared the pair's contacts.
@@ -357,6 +350,20 @@ impl World {
         }
         // What a solve called on its own (a test of the warm start, say) works on: the pairs just listed. A step sets its own.
         self.window = self.whole_window();
+    }
+
+    /// Pair `row`'s friction and bounce from its colliders' and their combine rules, and the speed of its surface: what the step
+    /// sets before the contact modifier is shown the pair, once a step and again after each strike piece finds its points
+    /// (strike.rs).
+    pub(crate) fn pair_material(&mut self, row: usize) {
+        let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
+        let (rules_a, rules_b) = (self.uu(COLLIDER_COMBINE, first), self.uu(COLLIDER_COMBINE, second));
+        let higher = |x: u32, y: u32| if x > y { x } else { y };
+        let friction = Self::combine(self.s(COLLIDER_FRICTION, first), self.s(COLLIDER_FRICTION, second), higher(friction_rule(rules_a), friction_rule(rules_b)));
+        let bounce = Self::combine(self.s(COLLIDER_RESTITUTION, first), self.s(COLLIDER_RESTITUTION, second), higher(restitution_rule(rules_a), restitution_rule(rules_b)));
+        self.set_s(PAIR_FRICTION, row, friction);
+        self.set_s(PAIR_RESTITUTION, row, bounce);
+        self.set_v(PAIR_SURFACE_X, row, self.moving_surface(row, first, second));
     }
 
     /// Pair `row`'s tangent, and its points' arms and effective masses, from the bodies' poses now: once a step from where it

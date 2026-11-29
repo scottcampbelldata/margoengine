@@ -19,8 +19,10 @@
 // carrying what the point it continues held, scaled down to a shorter piece and kept whole going longer. An island that never
 // cuts runs its substeps exactly as before.
 //
-// Only islands whose every pair a piece can find again on its own (`refreshable`; no modified pair) and that hold no joint,
-// coupling or multibody take pieces; any other island runs its substeps whole, as before. A mesh, height field, voxel or
+// Only islands whose every pair a piece can find again on its own (`refreshable`) and that hold no joint, coupling or
+// multibody take pieces; any other island runs its substeps whole, as before. A pair the contact modifier is shown is shown
+// again after each piece finds its points, and the modifier is not on a worker thread, so an island that takes pieces and
+// holds such a pair is solved on the world after the others (`STRIKE_ON_WORLD`, KB-PHYS-CCDKNOCK2). A mesh, height field, voxel or
 // compound pair's parts are found again one by one by what each names (`collide_part`), on the island's thread: no part is
 // made or freed there, so a triangle, cell or child that held no points when the step began joins at the next step's narrow
 // phase, as a pair does that the broad phase finds (KB-PHYS-CCDKNOCK2). With contact clustering on, a piece finds each
@@ -42,11 +44,16 @@ pub const STRIKE_ARC: f32 = 0.02;
 /// again at each start. A 300 m/s bar striking a plate took 360.
 pub const STRIKE_PIECES: u32 = 512;
 
+/// The bit of `ISLAND_LEVEL` that marks an island `plan_islands` found takes strike pieces and holds a pair with a collider
+/// that asks for the contact modifier: `solve_island` passes it by and `step_end` solves it on the world, in island order,
+/// before what no island holds. The modifier sees each piece's points of such a pair, and it cannot run on a worker thread.
+pub const STRIKE_ON_WORLD: u32 = 1 << 31;
+
 impl World {
     /// The least room a strike piece allows in the island of `self.window` over a step of `dt` (`STRIKE_ARC` of its thinnest
     /// striking piece), or None when the island takes no pieces: adaptive substeps or continuous collision off, a joint, coupling
-    /// or multibody in it, a pair it could not find again on its own (`refreshable`) or a modified pair, or no pair with a body
-    /// that strikes (`strikes`).
+    /// or multibody in it, a pair it could not find again on its own (`refreshable`), or no pair with a body that strikes
+    /// (`strikes`).
     pub(crate) fn strike_bound(&self, dt: f32) -> Option<f32> {
         let header = self.header();
         if header.adaptive_substeps == 0 || header.ccd_substeps == 0 {
@@ -62,10 +69,6 @@ impl World {
             if !self.refreshable(row) {
                 return None;
             }
-            let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
-            if (self.uu(COLLIDER_FLAGS, first) | self.uu(COLLIDER_FLAGS, second)) & COLLIDER_MODIFY != 0 {
-                return None;
-            }
             let (a, b) = self.pair_bodies(row as u32);
             for body in [a, b] {
                 if self.uu(MB_ROLE, body) != 0 {
@@ -77,6 +80,17 @@ impl World {
             }
         }
         if thin.is_finite() && thin > 0.0 { Some(STRIKE_ARC * thin) } else { None }
+    }
+
+    /// Whether pair `row` has a collider that asks for the contact modifier (`COLLIDER_MODIFY`).
+    pub(crate) fn modified(&self, row: usize) -> bool {
+        let (first, second) = (self.uu(PAIR_A, row) as usize, self.uu(PAIR_B, row) as usize);
+        (self.uu(COLLIDER_FLAGS, first) | self.uu(COLLIDER_FLAGS, second)) & COLLIDER_MODIFY != 0
+    }
+
+    /// Whether the island of `self.window` holds a pair the contact modifier is shown (`modified`).
+    pub(crate) fn holds_modified(&self) -> bool {
+        (self.window.pairs.0..self.window.pairs.1).any(|i| self.modified(self.uu(SOLVE_PAIRS, i) as usize))
     }
 
     /// Whether pair `row` can be found again by a strike piece on its own (`refresh_pair`), on the island's thread: it writes
@@ -196,6 +210,13 @@ impl World {
                     for i in self.window.pairs.0..self.window.pairs.1 {
                         let row = self.uu(SOLVE_PAIRS, i) as usize;
                         self.refresh_pair(row, step_left, ratio);
+                        // The modifier sees the piece's points, with friction, bounce and surface speed as the step set them
+                        // before it was shown the pair (`pair_material`), as at the step's start. Such an island is solved on
+                        // the world (`STRIKE_ON_WORLD`), so the calls come island by island, piece by piece, pair by pair.
+                        if self.modified(row) {
+                            self.pair_material(row);
+                            self.modify_contacts(row);
+                        }
                         let (a, b) = self.pair_bodies(row as u32);
                         self.prepare_rows(row, a, b);
                     }

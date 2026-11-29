@@ -125,3 +125,48 @@ test('Physics.useThreads and stepAsync match Physics.step bit for bit with event
   serial.dispose();
   threaded.dispose();
 });
+
+test('stepAsync with workers and a striking pair the contact modifier is shown does not throw and matches step', {
+  timeout: 120_000,
+}, async () => {
+  // The island of a bar with ccd striking a plate the modifier is shown takes strike pieces and is solved on the main thread
+  // after the workers' islands (KB-PHYS-CCDKNOCK2): a worker cannot call the modifier. Four such islands, on 4 threads.
+  const build = (arena) => {
+    const calls = [];
+    const physics = new Physics(null, {
+      ...(arena ? { arena } : {}),
+      gravity: [0, 0, 0],
+      contactModifier: (contact) => {
+        calls.push(contact.first.body.position[2]);
+        contact.friction = 0.5;
+      },
+    });
+    for (let k = 0; k < 4; k++) {
+      physics.addBody(null, {
+        position: [10, 0, 20 * k],
+        colliders: { shape: 'box', halfExtents: [0.01, 6, 6], density: 1e7, modifyContacts: true },
+      });
+      physics.addBody(null, {
+        position: [2 + k * 0.3, 0.5, 20 * k + 0.2],
+        linearVelocity: [300, 0, 0],
+        angularVelocity: [30 + 5 * k, 11, 23],
+        colliders: { shape: 'box', halfExtents: [0.02, 0.02, 0.06], density: 7800 },
+        ccd: true,
+      });
+    }
+    return { physics, calls };
+  };
+  const serial = build();
+  const threaded = build(new Arena(worldMemory(true)));
+  await threaded.physics.kernel.useThreads(4);
+  for (let step = 0; step < 6; step++) {
+    serial.physics.kernel.step(1 / 60);
+    await threaded.physics.kernel.stepAsync(1 / 60);
+    assert.equal(threaded.physics.kernel.hash, serial.physics.kernel.hash, `step ${step}`);
+  }
+  // Shown more than once a step a pair: the pieces showed the pairs again, in the same order on 4 threads as on one.
+  assert.ok(serial.calls.length > 6 * 4, `shown ${serial.calls.length} times`);
+  assert.deepEqual(threaded.calls, serial.calls);
+  threaded.physics.dispose();
+  serial.physics.dispose();
+});

@@ -197,10 +197,24 @@ fn bars(w: &mut World, z: f32, k: usize) {
     }
 }
 
+/// The contact modifier of the scene's modified plate: puts the normal on its nearest axis.
+fn to_axis(w: &mut World, row: usize) {
+    let n = w.v(PAIR_NORMAL_X, row);
+    let axis = if n.x.abs() >= n.y.abs() && n.x.abs() >= n.z.abs() {
+        v3(n.x.signum(), 0.0, 0.0)
+    } else if n.y.abs() >= n.z.abs() {
+        v3(0.0, n.y.signum(), 0.0)
+    } else {
+        v3(0.0, 0.0, n.z.signum())
+    };
+    w.set_v(PAIR_NORMAL_X, row, axis);
+}
+
 /// Plates of the kinds that take strike pieces since KB-PHYS-CCDKNOCK2, each struck by bars: a kinematicVelocity plate closing
-/// at 20 m/s and turning, a kinematicPosition plate moving to a target, a fixed mesh wall of 8 by 8 quads and a free compound
-/// plate of two halves. Their islands read the plates where each piece has them (`Window::into`) and find the mesh's and the
-/// compound's parts again by what each names (`collide_part`).
+/// at 20 m/s and turning, a kinematicPosition plate moving to a target, a fixed mesh wall of 8 by 8 quads, a free compound
+/// plate of two halves and a free plate the contact modifier is shown. Their islands read the plates where each piece has them
+/// (`Window::into`), find the mesh's and the compound's parts again by what each names (`collide_part`), and the modified
+/// plate's island solves on the world (`STRIKE_ON_WORLD`).
 fn struck_plates(w: &mut World) {
     let mover = w.add_body(KINEMATIC_VELOCITY).unwrap();
     w.add_collider(mover, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 0.0).unwrap();
@@ -255,6 +269,13 @@ fn struck_plates(w: &mut World) {
     w.update_mass(halves);
     w.set_v(POSITION_X, halves as usize, v3(40.0, 4.0, -50.0));
     bars(w, -50.0, 5);
+    let shown = w.add_body(DYNAMIC).unwrap();
+    let c = w.add_collider(shown, SHAPE_BOX, [0.01, 2.0, 2.0], [0.0; 3], IDENTITY, 1e5).unwrap();
+    w.set_u(COLLIDER_FLAGS, c as usize, w.uu(COLLIDER_FLAGS, c as usize) | COLLIDER_MODIFY);
+    w.modifier = Some(to_axis);
+    w.update_mass(shown);
+    w.set_v(POSITION_X, shown as usize, v3(40.0, 4.0, -68.0));
+    bars(w, -68.0, 8);
 }
 
 #[test]

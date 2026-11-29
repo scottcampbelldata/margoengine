@@ -6,6 +6,7 @@ use crate::joints::Pass;
 use crate::layout::*;
 use crate::math::*;
 use crate::solver::{Soft, soft};
+use crate::strike::STRIKE_ON_WORLD;
 use crate::world::{NONE, Window, World};
 
 #[cfg(target_arch = "wasm32")]
@@ -248,7 +249,8 @@ impl World {
 
     /// Each island's level of substeps (`island_level`, from its own state alone) and the first multibody stamp of its walks,
     /// in island order, into ISLAND_LEVEL and ISLAND_STAMP: what lets the islands solve at once, in any order, to the bits of
-    /// one after another.
+    /// one after another. An island that takes strike pieces (`strike_bound`) and holds a pair the contact modifier is shown
+    /// is marked to solve on the world (`STRIKE_ON_WORLD`, the top bit of its level).
     fn plan_islands(&mut self, dt: f32, substeps: u32) {
         let adaptive = self.header().adaptive_substeps != 0;
         for group in 0..self.header().islands as usize {
@@ -257,7 +259,8 @@ impl World {
             // `additional_solver_iterations`), and its adaptive level cuts that count finer.
             let base = substeps.saturating_add(self.uu(ISLAND_SUBSTEPS, group));
             let level = if adaptive { self.island_level(dt, base) } else { 0 };
-            self.set_u(ISLAND_LEVEL, group, level);
+            let on_world = self.strike_bound(dt).is_some() && self.holds_modified();
+            self.set_u(ISLAND_LEVEL, group, level | if on_world { STRIKE_ON_WORLD } else { 0 });
             self.claim_stamps(base << level);
             self.set_u(ISLAND_STAMP, group, self.window.mb_call);
         }
@@ -266,10 +269,18 @@ impl World {
     /// Island `group` of the step `step_begin` began, through all its substeps at its planned level. Islands share no body a
     /// solve changes, so any number of them may solve at once, each on its own view of the world. The kinematic bodies'
     /// columns keep the pose the step began at while the islands solve, and each substep reads them through the stage it is at.
+    /// An island marked to solve on the world (`STRIKE_ON_WORLD`) is passed by: `step_end` solves it.
     pub fn solve_island(&mut self, group: usize, dt: f32) {
+        if self.uu(ISLAND_LEVEL, group) & STRIKE_ON_WORLD == 0 {
+            self.solve_group(group, dt);
+        }
+    }
+
+    /// Island `group` through all its substeps at its planned level, wherever it is solved (`solve_island`, `step_end`).
+    fn solve_group(&mut self, group: usize, dt: f32) {
         let mut inner = now();
         self.window = self.group_window(group);
-        let level = self.uu(ISLAND_LEVEL, group);
+        let level = self.uu(ISLAND_LEVEL, group) & !STRIKE_ON_WORLD;
         let extra = self.uu(ISLAND_SUBSTEPS, group);
         let count = self.header().substeps.saturating_add(extra) << level;
         let hi = dt / count as f32;
@@ -297,6 +308,13 @@ impl World {
         let hertz = if hertz * h > 0.25 { 0.25 / h } else { hertz };
         let stiffness = soft(hertz, damping, h);
         if self.island_major {
+            // The islands that take strike pieces with a pair the contact modifier is shown, on the world, as the modifier cannot
+            // run on a worker thread: in island order, so it is called in the same order on any number of threads.
+            for group in 0..self.header().islands as usize {
+                if self.uu(ISLAND_LEVEL, group) & STRIKE_ON_WORLD != 0 {
+                    self.solve_group(group, dt);
+                }
+            }
             // What no island holds (a pair or a joint of bodies that cannot move), at the world's substeps.
             self.window = self.group_window(self.header().islands as usize);
             self.window.substeps = substeps;

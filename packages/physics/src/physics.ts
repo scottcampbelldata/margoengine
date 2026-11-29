@@ -122,7 +122,9 @@ export interface PhysicsOptions {
   /**
    * Called for each touching pair that has a collider with `modifyContacts` set, after its friction and bounce are set and
    * before it is solved, each step: change its friction, restitution and normal, or clear its contacts (a one-way platform,
-   * a slippery patch). The object is reused, so keep what you need, not the object.
+   * a slippery patch). A pair with a striking `ccd` body is shown again each time its island cuts a substep and finds its
+   * points again (friction, bounce and surface speed set from its colliders first), so it may be shown more than once a
+   * step, after the step's other islands are solved. The object is reused, so keep what you need, not the object.
    */
   contactModifier?: (contact: ContactModification) => void;
   /** How far apart two shapes may be, in metres, and still have contacts made (default 0.04), Rapier's `predictionDistance`. */
