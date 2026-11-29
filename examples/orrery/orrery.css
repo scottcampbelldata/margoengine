@@ -34,7 +34,8 @@ button, select, input[type='date'] {
 }
 button { cursor: pointer; }
 button[aria-pressed='true'] { background: #3a2e1dee; border-color: #e0b866; }
-input[type='date'] { color-scheme: dark; }
+/* A fixed width: Firefox sizes the field to its text, so Georgia's uneven digits moved Play and Pause every frame. */
+input[type='date'] { color-scheme: dark; width: 11em; }
 #toggles {
   position: fixed;
   top: 14px;

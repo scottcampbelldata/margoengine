@@ -28,7 +28,14 @@ assert.ok(
 
 const port = 5194;
 const url = `http://127.0.0.1:${port}/examples/orrery/index.html`;
-const { page, close, hardware } = await openBrowser({ startPath: '/examples/orrery/index.html', port });
+// The browser opens on a page with no app: opened on the example, it was left while still starting, and Firefox
+// reported the cut-off load as that page's error (KB-FF-NAVQUIET1).
+const BLANK = '/tests/modern-game.html';
+const { page, close, hardware } = await openBrowser({
+  startPath: '/examples/orrery/index.html',
+  openPath: BLANK,
+  port,
+});
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
@@ -42,6 +49,19 @@ try {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto(`${url}?date=2026-11-13`);
   await ready();
+
+  // Ready is set as the engine starts; the first complete frame follows once its pipelines are compiled.
+  await page.evaluate(async () => {
+    const { waitForPipelines } = await import('/scripts/support/gpu-ready.js');
+    const { engine } = window.orrery;
+    await waitForPipelines(
+      async () => {
+        await new Promise((done) => requestAnimationFrame(done));
+        await engine.gpu.queue.onSubmittedWorkDone();
+      },
+      { timeoutMs: 120000 },
+    );
+  });
 
   // Not blank: the frame has light and contrast.
   const shot = await decodePNG(await page.locator('canvas').screenshot());
@@ -139,6 +159,25 @@ try {
   await page.selectOption('#speed', '365.2425');
   await page.click('#play');
   await page.waitForFunction((before) => window.orrery.jd > before + 30, before, { timeout: 30000 });
+  // Pause stays where it is while the date runs: Firefox sized the date field to its digits, so it moved every frame.
+  const places = await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const seen = new Set(),
+          dates = new Set();
+        let frames = 0;
+        const tick = () => {
+          const { x, y } = document.querySelector('#play').getBoundingClientRect();
+          seen.add(`${x},${y}`);
+          dates.add(document.querySelector('#date').value);
+          if (++frames < 30) requestAnimationFrame(tick);
+          else done({ places: [...seen], dates: dates.size });
+        };
+        requestAnimationFrame(tick);
+      }),
+  );
+  assert.ok(places.dates > 5, `the date did not run while Play was on: ${places.dates} dates in 30 frames`);
+  assert.equal(places.places.length, 1, `Pause moved while time ran: ${places.places.slice(0, 4).join(' ')}`);
   await page.click('#play');
   await page.click('#today');
   const today = await page.evaluate(() => window.orrery.jd);
@@ -148,7 +187,7 @@ try {
   await inMedia(
     { page, hardware },
     { reducedMotion: 'reduce' },
-    (media) => openBrowser({ startPath: '/examples/orrery/index.html', port: 'free', media }),
+    (media) => openBrowser({ startPath: '/examples/orrery/index.html', openPath: BLANK, port: 'free', media }),
     async (p) => {
       await p.goto(new URL('/examples/orrery/index.html', p.url()).href);
       await p.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });

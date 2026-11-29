@@ -27,7 +27,14 @@ for (const asset of ['storm-light.glb', 'boat.glb', 'headland-height.bin'])
 
 const port = 5195;
 const url = `http://127.0.0.1:${port}/examples/storm-light/index.html`;
-const { page, close, hardware } = await openBrowser({ startPath: '/examples/storm-light/index.html', port });
+// The browser opens on a page with no app: opened on the example, it was left while still starting, and Firefox
+// reported the cut-off load as that page's error (KB-FF-NAVQUIET1).
+const BLANK = '/tests/modern-game.html';
+const { page, close, hardware } = await openBrowser({
+  startPath: '/examples/storm-light/index.html',
+  openPath: BLANK,
+  port,
+});
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
@@ -111,7 +118,8 @@ try {
   await inMedia(
     { page, hardware },
     { reducedMotion: 'reduce' },
-    (media) => openBrowser({ startPath: '/examples/storm-light/index.html', port: 'free', media }),
+    (media) =>
+      openBrowser({ startPath: '/examples/storm-light/index.html', openPath: BLANK, port: 'free', media }),
     async (p) => {
       await p.goto(new URL('/examples/storm-light/index.html', p.url()).href);
       await p.waitForSelector('#viewport[data-ready="true"]', { timeout: 180000 });

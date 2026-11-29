@@ -1464,6 +1464,36 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/voxel/tests/render.test.js "the pass that runs the bundle holds no stencil aspect
   read-only".
 
+### Open 2026-11-29: the start-page wait cannot tell a quiet page from a started one (KB-FF-NAVQUIET1, scripts; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `npm run test:orrery`: 2 of 6 traced runs failed on a console error "Error" about
+  600 ms in. Traced: the first page.goto was called at 585 ms, the start page asked for `orrery.glb` at 997 ms and the
+  navigation aborted it at 1019 ms ("TypeError: Error in input stream"); in the reduced-motion browser the cut-off load
+  was a dynamic import (`gltf/dist/transmission.js`). The demo's `start().catch` logs the error.
+- **Cause:** scripts/support/start-settle.js (KB-FF-NAVIMPORT3, KB-FF-NAVFETCH1) takes 250 ms without a script or
+  download in flight as "settled". A starting page can spend longer than that on GPU work alone (adapter, device,
+  shaders) and then load more.
+- **Fixed so far:** `test:orrery` and `test:storm-light` open every browser on a page with no app
+  (`openPath: '/tests/modern-game.html'`), so nothing is left half started.
+- **Open:** a text scan finds about 120 other checks that open `openBrowser({ startPath })` on their app and navigate before any
+  wait; each can lose this race on Firefox. The fix is the same `openPath` in each, or openBrowser opening on the blank
+  page by default for them, with a check that catches a new one.
+- **Regression:** tests/start-settle.test.js "the orrery and storm-light checks open every browser on a page with no
+  app"; `test:orrery` 6 of 6 and `test:storm-light` 3 of 3 on Firefox 161.
+
+### Fixed 2026-11-29: the orrery's Pause button moved every frame while time ran on Firefox (KB-ORRERY-PAUSEJITTER1, examples/orrery; found by KB5076)
+
+- **Repro:** native Firefox 161.0, the orrery with Play on at "1 year a second": the Pause button's left edge moved
+  between 460.8 and 466.2 px, a new place in every frame; `npm run test:orrery` failed on its second `#play` click,
+  "element is not stable", for 30 s.
+- **Cause:** the page's own layout. Firefox sizes a date field to its text, Georgia's digits have different widths
+  (140.8 to 146.3 px measured), and Play follows the field in the dial's flex row. Chromium keeps the field's width.
+- **Fix:** examples/orrery/orrery.css gives the date field a fixed width (11em).
+- **Regression:** `test:orrery` watches the button over 30 frames of running time and fails if it moves.
+- **Same run:** the check's first screenshot could precede the first frame (a nearly black canvas, mean 3.2, in 1 of 5
+  runs: ready is set as the engine starts, with 2 pipelines created). It now waits with `waitForPipelines`
+  (scripts/support/gpu-ready.js) until two frames in a row leave no pipeline compiling.
+
 ### Fixed 2026-11-29: leaving a start page cut off its downloads, a page error on Firefox (KB-FF-NAVFETCH1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `npm run test:storm-light`: in 1 of 3 runs a page error "NetworkError when

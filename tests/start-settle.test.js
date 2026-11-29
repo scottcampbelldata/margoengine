@@ -114,6 +114,20 @@ test('images and media do not hold the start page', async () => {
   assert.ok(c.now() >= QUIET_MS && c.now() < 2 * QUIET_MS, `waited ${c.now()} ms`);
 });
 
+// KB-FF-NAVQUIET1: a quiet quarter second is no proof a page has started (the orrery asks for its model 400 ms in,
+// after the GPU setup), so a check that navigates at once opens on a page with no app.
+test('the orrery and storm-light checks open every browser on a page with no app', () => {
+  for (const name of ['orrery', 'storm-light']) {
+    const source = readFileSync(new URL(`../scripts/${name}-browser-test.mjs`, import.meta.url), 'utf8');
+    const calls = source.match(/openBrowser\(\{[^}]*\}\)/g);
+    assert.equal(calls.length, 2, name);
+    for (const call of calls) assert.match(call, /openPath: BLANK/, name);
+    assert.ok(source.includes("const BLANK = '/tests/modern-game.html';"), name);
+  }
+  const blank = readFileSync(new URL('modern-game.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(blank, /<script/, 'the page the checks open on has no script to cut off');
+});
+
 test('a navigation around page.goto that aborts a start-page script is recorded for close', async () => {
   const { page, request } = fakePage(),
     start = settleStartPage(page);
