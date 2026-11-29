@@ -237,10 +237,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   follow it. Built demo pages keep their old bundle until rebuilt.
 - **Regression test:** `packages/procedural/test/card-winding.test.js`: no card triangle has a reversed twin, every
   card's front faces its normals, and the same meshes with the other winding added fail both.
-- **Still open:** the conifer imposter (`generateConiferImposter`), whose normals lie in the card's plane: with the
-  conifer far-ring rework (KB-PROCEDURAL-OAKIMPOSTER1).
+- **Conifer imposter, fixed 2026-11-29 (lane C):** `generateConiferImposter` built each card with both windings and
+  normals out from the axis in the card's own plane, so no winding's front faced them; under core's double-sided draw
+  one side of every card shaded with its normals turned inward (frames, `douglas-fir` far ring, tele3 crown luma p50:
+  34.0, near black with a black stem, against the near ring's 101.5). Now one winding a card, its front toward the
+  card normal (-sin a, 0, cos a), and a baked tangent-space normal map (`normals`, default on; `ConiferImposter.normal`,
+  passed by `coniferLevels` as `textures.normal`) carries the crown's own shading normals, as the near tree shows them
+  side on, flat over the solid half. Far ring after: 105.6 on WebGPU and on the WebGL2 layer (near 100.3 there).
+  Regression test: `packages/procedural/test/card-winding.test.js` "conifer imposter cards carry one winding, front
+  toward the card normal, with a normal map of the crown" (one winding, horizontal unit normals perpendicular to each
+  card, unit normal-map texels facing out, a flat solid half; the old both-winding cards fail it).
 - **Owners (manager, 2026-11-29):** the conifer imposter's winding stays with KB-PROCEDURAL-OAKIMPOSTER1's lane (lane
   C); fir sprays and shrubs, and back-face leaf transmission in scatter, are lane E's.
+
+### Open: near conifer sprays face away from +z more on one side of the crown (KB-PROCEDURAL-SPRAYFACING1, procedural)
+
+- **Repro:** `generateConiferMesh('douglas-fir', { age: 'mature', detail: 2 })`, canopy triangles in the half nearer +z
+  bucketed by x: the share whose front faces +z is about 0.55 to 0.65 on the left of the crown and about 0.33 on the
+  right. Baked side on (the conifer imposter's normal map), the right side of the crown shades with normals turned
+  inward.
+- **Cause:** not found yet; the spray winding (`windToNormals`, face up, skirts outward) or the spray yaw is the first
+  place to look. The imposter bake is faithful to the mesh.
+- **Owner:** lane E (fir sprays and conifer canopies, manager 2026-11-29).
 
 ### Fixed 2026-11-29: tree foliage seen from the side away from the sun drew near black (KB-SCATTER-LEAFLIGHT1, scatter)
 

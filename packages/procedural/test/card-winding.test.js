@@ -5,7 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateShrubMesh, generateTreeMesh, generateTundraShrubMesh } from '../dist/index.js';
-import { CONIFER_SPECIES_IDS, generateConiferMesh } from '../dist/conifers.js';
+import { CONIFER_SPECIES_IDS, generateConiferImposter, generateConiferMesh } from '../dist/conifers.js';
 import { generateFirSprayLevels } from '../dist/fir-sprays.js';
 
 /** Triangles whose three corner positions another triangle also has, wound the other way. */
@@ -90,4 +90,43 @@ test('conifer needle sprays carry one winding, front toward the normal (KB-PROCE
   for (const species of CONIFER_SPECIES_IDS)
     for (const detail of [0, 1, 2])
       oneWinding(`${species} ${detail}`, generateConiferMesh(species, { age: 'mature', detail }).canopy);
+});
+
+test('conifer imposter cards carry one winding, front toward the card normal, with a normal map of the crown', () => {
+  // Until 2026-11-29 every imposter card carried both windings with normals out from the axis in the card's own plane:
+  // no front faced them and a double-sided draw lit one side of each card with them turned inward.
+  for (const species of CONIFER_SPECIES_IDS) {
+    const imp = generateConiferImposter(generateConiferMesh(species, { age: 'mature' }), { size: 128 }),
+      g = imp.geometry,
+      n = g.normals;
+    oneWinding(`${species} imposter`, g);
+    // Every normal is its card's own perpendicular: horizontal, at right angles to the card's span.
+    for (let k = 0; k < n.length; k += 3) {
+      assert.ok(Math.abs(n[k + 1]) < 1e-6 && Math.abs(Math.hypot(n[k], n[k + 2]) - 1) < 1e-6);
+      assert.ok(Math.abs(n[k] * g.positions[k] + n[k + 2] * g.positions[k + 2]) < 1e-4, `${species}: normal in plane`);
+    }
+    // The map holds the near tree's shading normals as its double-sided draw shows them from the card's front: every
+    // covered texel a unit normal out of the card's front or along it (blue 0 or more), not the flat normal. A
+    // tangent frame (u along the card, up, the face normal flipped on the back) turns it the same way in the world from
+    // either side.
+    const d = imp.normal.data,
+      c = imp.image.data,
+      S = 128,
+      W = S / 2;
+    let bent = 0,
+      count = 0;
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < W; x++) {
+        const o = (y * S + x) * 4;
+        if (c[o + 3] !== 255) continue;
+        const v = [0, 1, 2].map((j) => d[o + j] / 127.5 - 1);
+        assert.ok(v[2] >= -0.01 && Math.abs(Math.hypot(...v) - 1) < 0.02, `${species}: texel ${x},${y} ${v}`);
+        if (v[2] < 0.9) bent++;
+        count++;
+      }
+    assert.ok(count > 500 && bent > count / 2, `${species}: ${bent} of ${count} texels turned from the card's normal`);
+    // The solid half, which the nearer rings sample, is flat.
+    for (let y = 0; y < S; y += 9)
+      assert.deepEqual([...d.subarray((y * S + 100) * 4, (y * S + 100) * 4 + 4)], [128, 128, 255, 255]);
+  }
 });

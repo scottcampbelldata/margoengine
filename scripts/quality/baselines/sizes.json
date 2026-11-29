@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22451651,
+  "total": 22451936,
   "history": [
     {
       "date": "2026-10-24",
@@ -16776,6 +16776,12 @@
       "commit": "pending",
       "reason": "physics/crater 5,133 -> 5,222 B gzip: its rows sized once at init from the explosions or a craters capacity (KB-CRATER-MANYCHARGES1).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "procedural/conifers: generateConiferImposter bakes a tangent-space normal map of the crown (KB-PROCEDURAL-WINDING2), one winding a card; 5,981 to 6,188 B gzip measured against origin/main's source, ceiling 6159 to 6444 (measured + 256 B). The bake shares the silhouette raster loop, so a separate entry would repeat it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17824,7 +17830,7 @@
     "@margoengine/procedural/city": 42230,
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
-    "@margoengine/procedural/conifers": 6159,
+    "@margoengine/procedural/conifers": 6444,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
     "@margoengine/procedural/expression": 4718,

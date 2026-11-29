@@ -448,14 +448,24 @@ export interface ConiferImposterOptions {
   readonly bark?: readonly [number, number, number];
   /** Vertical cards, 2 to 6, evenly turned. Default 3. */
   readonly cards?: number;
+  /**
+   * Bake a tangent-space normal map of the near tree's shading normals as seen side on (glTF: red along the card's u,
+   * green up, blue out of the card's front), flat over the solid half. Default true.
+   */
+  readonly normals?: boolean;
 }
 
 /** The far level of a conifer: crossed cards, their uvs and the cut-out image they sample. */
 export interface ConiferImposter {
-  /** The cards, both faces, standing on y = 0. */
+  /**
+   * The cards standing on y = 0, one winding each, its front toward the card's normal: draw them double sided, and the
+   * back face shades with the flipped normal (core's double-sided draw).
+   */
   readonly geometry: GeometryData;
   /** sRGB colour with alpha coverage: the tree's silhouette in the left half, the needle colour solid in the right. */
   readonly image: ConiferImage;
+  /** The cards' normal map (`normals`, default on): the crown's shading normals in the left half, flat in the right. */
+  readonly normal?: ConiferImage;
   /** The uv of the solid needle colour: give it to every vertex of a nearer level that shares this image. */
   readonly solidUv: readonly [number, number];
   /** Share of the cut-out's pixels the tree covers. */
@@ -479,7 +489,8 @@ export function generateConiferImposter(
   options: ConiferImposterOptions = {},
 ): ConiferImposter {
   const size = options.size ?? 256,
-    cards = options.cards ?? 3;
+    cards = options.cards ?? 3,
+    baked = options.normals ?? true;
   if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
     throw new RangeError('size must be a power of two from 32 to 1024.');
   if (!(Number.isInteger(cards) && cards >= 2 && cards <= 6)) throw new RangeError('cards must be 2 to 6.');
@@ -499,6 +510,8 @@ export function generateConiferImposter(
     Hh = size,
     depth = new Float32Array(W * Hh).fill(-Infinity),
     color = new Float32Array(W * Hh * 3),
+    // Each texel's shading normal as the near tree shows it to a viewer on +z (the bake's u is +x, up +y, front +z).
+    shading = new Float32Array(W * Hh * 3),
     toX = (x: number) => ((x + R) / (2 * R)) * W,
     toY = (y: number) => (1 - y / top) * Hh;
   for (const [g, albedo] of [
@@ -506,7 +519,8 @@ export function generateConiferImposter(
     [mesh.canopy, needles],
   ] as const) {
     const P = g.positions,
-      I = g.indices;
+      I = g.indices,
+      N = g.normals;
     for (let t = 0; t < I.length; t += 3) {
       const ax = toX(P[I[t] * 3]),
         ay = toY(P[I[t] * 3 + 1]),
@@ -519,7 +533,10 @@ export function generateConiferImposter(
         cz = P[I[t + 2] * 3 + 2],
         area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       if (Math.abs(area) < 1e-12) continue;
-      const x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
+      // Seen from +z, a back face shades with its normal flipped, as a double-sided draw does: its front is where
+      // cross(b - a, c - a) points. Image rows run down, so a front face toward +z has a negative area here.
+      const facing = area < 0 ? 1 : -1,
+        x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
         x1 = Math.min(W - 1, Math.ceil(Math.max(ax, bx, cx))),
         y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
         y1 = Math.min(Hh - 1, Math.ceil(Math.max(ay, by, cy)));
@@ -540,14 +557,34 @@ export function generateConiferImposter(
           color[o * 3] = albedo[0] * shade;
           color[o * 3 + 1] = albedo[1] * shade;
           color[o * 3 + 2] = albedo[2] * shade;
+          for (let j = 0; j < 3; j++)
+            shading[o * 3 + j] =
+              facing * (w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j]);
         }
     }
   }
-  const data = new Uint8Array(size * size * 4);
+  const data = new Uint8Array(size * size * 4),
+    nd = baked ? new Uint8Array(size * size * 4) : undefined,
+    mean = [0, 0, 0];
+  for (let k = 0; k < W * Hh; k++)
+    if (depth[k] > -Infinity) for (let j = 0; j < 3; j++) mean[j] += shading[k * 3 + j];
   let covered = 0;
   for (let y = 0; y < Hh; y++)
     for (let x = 0; x < size; x++) {
       const o = (y * size + x) * 4;
+      // The normal map: flat on the solid half; a texel off the silhouette takes the crown's mean, so mips blend no
+      // foreign normal into its edge. Green is up (glTF): image rows run down.
+      if (nd) {
+        const k = y * W + x,
+          w = x >= W ? [0, 0, 1] : depth[k] > -Infinity ? [shading[k * 3], shading[k * 3 + 1], shading[k * 3 + 2]] : mean,
+          z = Math.max(0, w[2]),
+          l = Math.hypot(w[0], w[1], z),
+          n = l > 0 ? [w[0] / l, w[1] / l, z / l] : [0, 0, 1];
+        nd[o] = Math.round((n[0] * 0.5 + 0.5) * 255);
+        nd[o + 1] = Math.round((n[1] * 0.5 + 0.5) * 255);
+        nd[o + 2] = Math.round((n[2] * 0.5 + 0.5) * 255);
+        nd[o + 3] = 255;
+      }
       if (x >= W) {
         data[o] = toSrgb(needles[0]);
         data[o + 1] = toSrgb(needles[1]);
@@ -572,6 +609,7 @@ export function generateConiferImposter(
   const p: number[] = [],
     uv: number[] = [],
     idx: number[] = [],
+    normals: number[] = [],
     rows = 6,
     inset = 0.5 / size;
   for (let c = 0; c < cards; c++) {
@@ -585,27 +623,24 @@ export function generateConiferImposter(
         p.push(ux * R * side, y, uz * R * side);
         uv.push(side < 0 ? inset : 0.5 - inset, 1 - r / rows);
       }
+    // One winding, its front u x up = (-sin a, 0, cos a), the card's normal: (a0 b0 a1) and (a1 b0 b1) turn
+    // counter-clockwise seen from there. Until 2026-11-29 each card carried both windings with normals out from the
+    // axis, in the card's own plane: no winding's front faced them, and a double-sided draw lit one side of every card
+    // with them turned inward (KB-PROCEDURAL-WINDING2). The crown's own shading comes from the normal map, which a
+    // tangent frame turns the same way in the world from either side.
     for (let r = 0; r < rows; r++) {
       const a0 = first + r * 2,
         b0 = a0 + 1,
         a1 = a0 + 2,
         b1 = a0 + 3;
-      idx.push(a0, b0, a1, a1, b0, b1, a0, a1, b0, a1, b1, b0);
+      idx.push(a0, b0, a1, a1, b0, b1);
     }
-  }
-  const quad = computeVertexNormals(geometryData(p, new Array<number>(p.length).fill(0), uv, idx));
-  // Card normals: out from the axis and a little up, the crown's own direction, so a card lights as the crown does.
-  for (let k = 0; k < quad.positions.length; k += 3) {
-    const x = quad.positions[k],
-      z = quad.positions[k + 2],
-      l = Math.hypot(x, 0.45 * R, z) || 1;
-    quad.normals[k] = x / l;
-    quad.normals[k + 1] = (0.45 * R) / l;
-    quad.normals[k + 2] = z / l;
+    for (let r = 0; r <= rows * 2 + 1; r++) normals.push(-uz, 0, ux);
   }
   return {
-    geometry: quad,
+    geometry: geometryData(p, normals, uv, idx),
     image: { width: size, height: size, data },
+    ...(nd ? { normal: { width: size, height: size, data: nd } } : {}),
     solidUv: [0.75, 0.5],
     coverage: covered / (W * Hh),
   };
@@ -628,6 +663,8 @@ export interface ConiferLevels {
   readonly textures?: {
     readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
     readonly baseColor: ConiferImage;
+    /** The imposter cards' normal map, flat where the nearer rings sample it (their solid uv). */
+    readonly normal?: ConiferImage;
     readonly alphaCutoff: number;
   };
 }
@@ -671,6 +708,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     textures: {
       uvs: [solid(near.canopy), solid(middle.canopy), imp.geometry.uvs],
       baseColor: imp.image,
+      ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
     },
   };

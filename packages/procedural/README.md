@@ -1542,9 +1542,11 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   (bare limbs, a fire scar at the butt). A whorled species' sprays start at the stem and close round it: each one's
   inner rows cover the angle to the next spray (half the spacing plus the yaw jitter), so no sky shows between the
   bases of a whorl beside the trunk (KB-LOOK-TV-SPECKLE).
-- `generateConiferImposter(mesh, {size, needles, bark, cards})`: three crossed cards and an RGBA image of the tree's
-  silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage); the right half of the
-  image is the needle colour solid, for the nearer levels (`solidUv`).
+- `generateConiferImposter(mesh, {size, needles, bark, cards, normals})`: three crossed cards and an RGBA image of the
+  tree's silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage); the right half of
+  the image is the needle colour solid, for the nearer levels (`solidUv`). Each card has one winding, its front toward
+  the card's normal; draw them double sided. With `normals` (default true) `normal` is a tangent-space normal map of
+  the crown's shading normals seen side on (glTF, green up), flat over the solid half.
 - `coniferLevels(species, options)`: the three scatter LOD rings, near, middle and imposter, with the canopy's
   `textures` (draw the canopy white: its colour is in the image). Dead trees draw their stem at detail 0 far out.
 - `parseConiferKey(key)`: what a biome mesh key names. `@margoengine/biomes` draws `procedural:<species>`,

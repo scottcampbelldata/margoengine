@@ -43,6 +43,7 @@ export interface ConiferImage {
 export interface ConiferImposter {
     readonly geometry: GeometryData;
     readonly image: ConiferImage;
+    readonly normal?: ConiferImage;
     readonly solidUv: readonly [number, number];
     readonly coverage: number;
 }
@@ -52,6 +53,7 @@ export interface ConiferImposterOptions {
     readonly needles?: readonly [number, number, number];
     readonly bark?: readonly [number, number, number];
     readonly cards?: number;
+    readonly normals?: boolean;
 }
 
 export interface ConiferKey {
@@ -67,6 +69,7 @@ export interface ConiferLevels {
     readonly textures?: {
         readonly uvs: readonly [Float32Array, Float32Array, Float32Array];
         readonly baseColor: ConiferImage;
+        readonly normal?: ConiferImage;
         readonly alphaCutoff: number;
     };
 }
