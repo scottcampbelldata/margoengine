@@ -834,9 +834,11 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       // A little warmth under the eye, a shade in the inner corner.
       const under = gauss(my + 0.014, 0.01) * gauss(mx - 0.004, 0.018),
         corner = gauss(mx + 0.014, 0.007) * gauss(my - 0.002, 0.008);
-      r *= (1 + under * 0.075) * (1 - corner * 0.11);
-      g *= (1 - under * 0.045) * (1 - corner * 0.17);
-      b *= (1 - under * 0.055) * (1 - corner * 0.15);
+      // Under the eye the skin is thin over the orbicularis and its veins: darker and cooler, not warmer (deoxygenated
+      // blood seen through thin dermis; Jimenez et al. 2010 decompose such zones into melanin and hemoglobin).
+      r *= (1 - under * 0.085) * (1 - corner * 0.11);
+      g *= (1 - under * 0.07) * (1 - corner * 0.17);
+      b *= (1 - under * 0.025) * (1 - corner * 0.15);
       if (v > 0.3)
         for (const m of marks) {
           const dx = mx - m.x,
@@ -887,13 +889,18 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       r *= 1 - cavity * 0.85;
       g *= 1 - cavity;
       b *= 1 - cavity;
-      const phase = v * 205 + (broad - 0.5) * 8.2 + (blotch - 0.5) * 3.6,
-        lidLines = (Math.sin(phase) * 0.55 + Math.sin(phase * 2.15 + 1.3) * 0.3) * 0.38 * gauss(v - 0.31, 0.16),
-        lowerLines = Math.max(0, -su) * Math.sin(v * 110 + cu * 2.2 + (broad - 0.5) * 3.5) * 0.28 * gauss(v - 0.36, 0.13),
+      // Wrinkles are creases: narrow troughs between broad flat skin, not ripples (a sine's peaks raised to a high power
+      // leaves only its narrow tops, here turned down). Their depth fades along each line where the noise says.
+      const trough = (phase: number, sharp: number) => -((0.5 + 0.5 * Math.sin(phase)) ** sharp),
+        phase = v * 205 + (broad - 0.5) * 8.2 + (blotch - 0.5) * 3.6,
+        lidLines = (trough(phase, 10) * 0.7 + trough(phase * 2.15 + 1.3, 14) * 0.3) * 0.2 * gauss(v - 0.31, 0.16) * (0.4 + 0.6 * blotch),
+        lowerLines = Math.max(0, -su) * trough(v * 110 + cu * 2.2 + (broad - 0.5) * 3.5, 9) * 0.16 * gauss(v - 0.36, 0.13),
         outer = Math.max(0, cu) ** 2.2 * ease(unit((v - 0.21) / 0.16)) * (1 - ease(unit((v - 0.72) / 0.2))),
-        crows = Math.sin(su * 36 + (blotch - 0.5) * 3.6) * 0.38 * outer,
+        crows = trough(su * 36 + (blotch - 0.5) * 3.6, 8) * 0.24 * outer * (0.5 + 0.5 * broad),
         at = row * n + column;
-      height[at] = skinEdge * (0.28 - furrow * 0.3 * zone - pores * 0.48 + grain + lidLines + lowerLines + crows);
+      // Pores, furrows and grain are left to skin({micro})'s relief in real millimetres: at this map's texels they came
+      // out as soft blobs, the plaster look. Here only what a texel resolves: the creases and a faint unevenness.
+      height[at] = skinEdge * (0.28 + grain * 0.25 - pores * 0.06 + lidLines + lowerLines + crows);
       let roughness = 0.34 + (broad - 0.5) * 0.09 + pores * 0.22 + furrow * 0.15 - (1 - furrow) * 0.06;
       roughness = unit(mix(mix(mix(roughness, 0.09, conj), 0.14, wet * 0.9), 0.26, lid * 0.42));
       const thickness = unit(0.18 + 0.78 * ease(unit((v - 0.14) / 0.42)) + (broad - 0.5) * 0.08),

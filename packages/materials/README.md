@@ -1268,23 +1268,30 @@ const forehead = new PbrMaterial({color: [...skinColor(), 1], roughness: skinRou
 ```
 
 Micro-relief for close-ups: `micro` draws the skin's dermal relief in the shader, where no texture is fine enough at a
-few centimetres. Pores (two scales, 0.2 to 0.4 mm apart), the criss-cross furrows of the skin's surface and a soft grain
-bend the normal, darken and roughen the crevices, and a thin sebum film (`sebum`) adds a sharp second highlight on the
-plateaus only, broken into patches. The relief is laid out in millimetres of world position on the plane facing the
-surface, so it needs no UVs and keeps its size on any mesh. Sizes follow measured facial microgeometry (Graham et al.,
+few centimetres, in real millimetres: pores as round dimples 0.62 mm apart, 0.09 to 0.18 mm across and half their radius
+deep, finer follicle pits between them, and the epidermis' furrows as two families of shallow lines about 0.4 mm apart
+and 7 micrometres deep. They bend the normal, darken and roughen the crevices a little and take their share of the
+highlight away (cavity), and a thin sebum film (`sebum`) adds a sharp second highlight on the plateaus only, broken into
+patches. Relief finer than a pixel fades into a wider highlight instead of shimmering (Toksvig 2005; Olano and Baker
+2010). There is no noise grain: broad bumps between the pores are what make CG skin read as plaster. The relief is laid
+out in millimetres of world position blended over the three axis planes, so it needs no UVs, or on the rest positions
+in `uvs1` (`microSpace: 'uv1'`). Sizes follow measured facial microgeometry (Graham et al.,
 Eurographics 2013, and the microrelief review PMC4337418, as `skinDetail` does); the sebum lobe is GGX with the F0 of a
 lipid film, 0.036 (refractive index about 1.47), the second specular lobe of Donner and Jensen 2005.
 
 | Option | Meaning |
 | --- | --- |
-| `micro` | Strength of the GPU micro-relief, 0 to 2 (default 0: off). 0.6 reads as healthy skin at a few centimetres |
+| `micro` | Strength of the GPU micro-relief, 0 to 2 (default 0: off). 1 is measured facial skin |
 | `sebum` | With `micro`: weight of the sebum highlight on the plateaus, 0 to 1 (default 0.36) |
+| `fuzz` | Vellus hair (peach fuzz), 0 to 1: a Charlie sheen lobe (Estevez and Kulla 2017) that brightens the skin at grazing light and view, the soft halo along a face's outline (default 0) |
+| `fuzzColor` | Linear colour of the fuzz's sheen, three numbers 0 to 1 (default [0.95, 0.86, 0.8], pale unpigmented hair) |
+| `fuzzRoughness` | Roughness of the fuzz's sheen, above 0, at most 1 (default 0.6) |
 | `microSpace` | Where `micro` lays its relief: `'world'` (default), world position blended over the three axis planes, for any mesh; `'uv1'`, the mesh's `uvs1` holding each vertex's rest position in scene units, so the pores stay on deforming skin |
 
 ```ts
 import {PbrMaterial} from 'margoengine/materials';
 import {skin, skinColor} from 'margoengine/materials/skin';
-const lid = new PbrMaterial({color: [...skinColor(), 1], roughness: 0.48, features: [skin({micro: 0.6, sebum: 0.3})]});
+const lid = new PbrMaterial({color: [...skinColor(), 1], roughness: 0.48, features: [skin({micro: 1, sebum: 0.3, fuzz: 0.5})]});
 console.log(lid.features.length); // 1
 ```
 

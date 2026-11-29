@@ -36,7 +36,8 @@ test('skin micro is off by default and, on, adds the dermal relief after the ski
   assert.ok(micro.includes('s=margoSkinMicro(i,s);'), 'the relief runs on the surface');
   assert.ok(micro.includes('return margoSkinSebum(n,v,l)+(1-fresnel)'), 'the sebum lobe joins the light');
   // 0.064 a unit of strength, in millimetres of slope; metres to millimetres at unitsPerMeter 1.
-  assert.match(micro, /s\.n=normalize\(s\.n-slope\*3\.84\d*e-2\)/);
+  // micro 1 is measured skin: the relief's slopes in millimetres per millimetre, scaled by micro and the footprint fade.
+  assert.ok(micro.includes('s.n=normalize(s.n-slope*(6e-1*fade));'));
   assert.match(micro, /let w=i\.position\*1e\+?3;/);
   assert.deepEqual(skin({ micro: 0.6, sebum: 0.3 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, micro: 0.6, sebum: 0.3 });
   assert.throws(() => skin({ micro: 2.5 }), RangeError);
@@ -178,4 +179,37 @@ test("eye() draws scleraMap in the eye's own turning frame, so the vessels move 
   assert.deepEqual(bound.slice(-4), [136, 137, 138, 139]);
   assert.throws(() => eye({ scleraMap: {} }), TypeError);
   assert.throws(() => eye({ scleraNormalScale: 3 }), RangeError);
+});
+
+test('micro-relief is pores as dimples and shallow furrows in real millimetres, faded below a pixel, never noise grain', () => {
+  const code = skin({ micro: 1 }).shader(source, 2);
+  // Big pores 0.62 mm apart, 0.045 to 0.09 mm in radius, half their radius deep; follicle pits 0.29 mm apart.
+  assert.ok(code.includes('margoPores(mm,0.62,11.0,0.8,0.045,0.045,0.5)'));
+  assert.ok(code.includes('margoPores(mm,0.29,53.0,0.45,0.018,0.014,0.35)'));
+  assert.ok(code.includes('g+=dd*(2.0*depth*e/r);'), 'the exact slope of a Gaussian dimple');
+  assert.ok(code.includes('return vec2f(-line*0.007,line);'), 'furrows 7 micrometres deep');
+  // The grain of noise bumps that read as plaster is gone.
+  assert.ok(!code.includes('mm*18.5') && !code.includes('let grain='), 'no grain');
+  assert.ok(code.includes('let fade=1.0-smoothstep(0.02,0.1,foot);'));
+});
+
+test('pores and furrows take their share of the highlight (cavity), and plain skin keeps all of it', () => {
+  for (const options of [{}, { oil: 0.3 }, { micro: 1 }, { micro: 1, oil: 0.3 }]) {
+    const code = skin(options).shader(source, 2);
+    assert.ok(code.includes('fresnel*margoSkinCavity/max(4*nv,0.0001)'), JSON.stringify(options));
+    assert.ok(code.includes('margoSkinCavity=1.0;'), 'reset before the relief sets it');
+  }
+  assert.ok(skin({ micro: 1 }).shader(source, 2).includes('margoSkinCavity=1.0-crevice*0.55;'));
+});
+
+test('fuzz adds a Charlie sheen lobe for vellus hair, off by default', () => {
+  assert.ok(skin().shader(source, 2).includes('let fuzzed=vec3f(0.0);'));
+  const code = skin({ fuzz: 0.5, fuzzRoughness: 0.5 }).shader(source, 2);
+  // alpha = roughness^2 = 0.25: (2 + 1/alpha) sin^(1/alpha) / 2 pi, Neubelt and Pettineo's visibility.
+  assert.match(code, /let charlie=\(2\.0\+1\.0\/2\.5e-1\)\*pow\(sinh2,2e\+0\)\/6\.2831853;/);
+  assert.ok(code.includes('*charlie*nl/max(4.0*(nl+nv-nl*nv),0.0001)'));
+  assert.deepEqual(skin({ fuzz: 0.5 }).serialization(), { unitsPerMeter: 1, thickness: 0.004, fuzz: 0.5, fuzzColor: [0.95, 0.86, 0.8], fuzzRoughness: 0.6 });
+  assert.throws(() => skin({ fuzz: 2 }), RangeError);
+  assert.throws(() => skin({ fuzzRoughness: 0 }), RangeError);
+  assert.throws(() => skin({ fuzzColor: [1, 1] }), RangeError);
 });

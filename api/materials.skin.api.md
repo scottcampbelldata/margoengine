@@ -26,6 +26,9 @@ export interface SkinOptions extends SkinPhysiology {
     micro?: number;
     sebum?: number;
     microSpace?: 'world' | 'uv1';
+    fuzz?: number;
+    fuzzColor?: readonly [number, number, number];
+    fuzzRoughness?: number;
 }
 
 export interface SkinPhysiology {

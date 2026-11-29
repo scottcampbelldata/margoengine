@@ -22660,6 +22660,13 @@ packages); no engine source or companion code was read.
   lobe as a second specular lobe: Donner and Jensen, "Light Diffusion in Multi-Layered Translucent Materials", SIGGRAPH
   2005.
 
+- Skin relief in real millimetres, its fade below a pixel and the skin's highlight: M. Toksvig, "Mipmapping Normal Maps",
+  Journal of Graphics Tools 10(3), 2005; M. Olano and D. Baker, "LEAN Mapping", I3D 2010; J. Jimenez, X. Wu, A. Pesce and
+  A. Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 course (cavity specular
+  occlusion); A. Estevez and C. Kulla, "Production Friendly Microfacet Sheen BRDF", SIGGRAPH 2017 course, and D. Neubelt
+  and M. Pettineo, "Crafting a Next-Gen Material Pipeline for The Order: 1886", SIGGRAPH 2013 course (the vellus fuzz
+  sheen); T. Igarashi, K. Nishino and S. Nayar, "The Appearance of Human Skin: A Survey", Foundations and Trends in
+  Computer Graphics and Vision 3(1), 2007.
 - Relief on deforming skin and without seams: the cotangent frame from screen derivatives (C. Schuler, "Normal
   Mapping without Precomputed Tangents", ShaderX5, 2006; M. Mikkelsen, "Bump Mapping Unparametrized Surfaces on the
   GPU", JGGGT 15(1), 2010), used unnormalised as the rest coordinates' gradient; triplanar blending by the normal's

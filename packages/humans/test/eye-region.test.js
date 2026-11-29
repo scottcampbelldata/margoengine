@@ -132,3 +132,15 @@ test("the skin's second UVs hold the resting face, unchanged by a pose, and matc
     assert.ok(Math.min(du, 1 - du) < 1e-6 && Math.abs(Math.acos(z) / Math.PI - g.uvs[k * 2 + 1]) < 1e-6, `vertex ${k}`);
   }
 });
+
+test('the baked skin relief is creases only: no plaster of soft pore and grain blobs', () => {
+  // Pores and furrows belong to skin({micro}) in real millimetres; baked at map texels they read as plaster, a mean
+  // slope of 31 codes on the face. Creases alone stay low.
+  const n = 512,
+    d = eyeRegionSkinMaps({ resolution: n }).normalMap.source.data;
+  let s = 0,
+    c = 0;
+  for (let y = Math.floor(n * 0.5); y < Math.floor(n * 0.8); y++)
+    for (let x = 0; x < n; x++) (s += Math.abs(d[(y * n + x) * 4] - 127.5)), c++;
+  assert.ok(s / c < 10, `mean slope ${s / c} codes`);
+});
