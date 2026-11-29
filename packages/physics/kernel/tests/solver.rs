@@ -816,6 +816,49 @@ fn a_resting_depth_is_continuous_in_the_load_inside_and_past_the_slop() {
 }
 
 #[test]
+fn a_ball_struck_at_a_gap_of_zero_takes_its_impulse_in_the_step_wherever_it_is() {
+    // A 5 cm ball set exactly on the floor and struck down and along it leaves the step at what mechanics gives: stopped on
+    // the floor, and rolling at 5/7 of its slide once friction can bring it there, else sliding with friction 0.5 of the
+    // normal impulse taken (|vy| plus g dt). Such a point reads in the pushing pass as touching or as one unit of the last
+    // place open, by how its sums round at the place it is, and so takes the slop's row or the speculative one; the relaxing
+    // pass reads both as closed (KB-PHYS-LIGHTPLATE1) and meets the strike in the same substep, so the step's speeds do not
+    // follow the rounding. With the call moved to the rounding, and with the relaxing pass as before LIGHTPLATE1, every
+    // speed here came out the same to the bit. The bound is 16 units of the last place of the case's largest speed; the
+    // worst measured is 2.1.
+    let places = [0.0f32, 1.0, 10.0, f32::from_bits(10.0f32.to_bits() + 1), 37.7, 100.0, 270.0];
+    let (r, mu, g) = (0.05f32, 0.5f32, 9.81f32);
+    for adaptive in [0u32, 1] {
+        for substeps in [1u32, 2, 4, 8, 16] {
+            for x in places {
+                for (vx, vy) in [(5.0f32, -3.0f32), (2.0, -0.5), (0.3, -0.2), (5.0, -20.0)] {
+                    let mut w = world(2);
+                    (w.header_mut().substeps, w.header_mut().adaptive_substeps) = (substeps, adaptive);
+                    let fixed = w.add_body(FIXED).unwrap();
+                    w.add_collider(fixed, SHAPE_BOX, [20.0, 0.5, 20.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+                    w.set_pose(fixed, v3(x, -0.5, 0.0), Q::IDENTITY, false);
+                    let body = w.add_body(DYNAMIC).unwrap();
+                    w.add_collider(body, SHAPE_BALL, [r, 0.0, 0.0], [0.0; 3], IDENTITY, 1000.0).unwrap();
+                    w.update_mass(body);
+                    no_sleep(&mut w, body);
+                    w.set_pose(body, v3(x, r, 0.0), Q::IDENTITY, true);
+                    w.set_v(LINEAR_X, body as usize, v3(vx, vy, 0.0));
+                    w.step(DT);
+                    let (v, spin) = (w.v(LINEAR_X, body as usize), w.v(ANGULAR_X, body as usize));
+                    let pressed = -vy + g * DT;
+                    let rolls = 2.0 / 7.0 * vx <= mu * pressed;
+                    let slide = if rolls { 5.0 / 7.0 * vx } else { vx - mu * pressed };
+                    let turn = if rolls { slide / r } else { mu * pressed / (0.4 * r) };
+                    let bound = 16.0 * f32::EPSILON * vx.max(-vy);
+                    let case = format!("{substeps} substeps (adaptive {adaptive}) at x = {x}, struck at ({vx}, {vy})");
+                    assert!((v.x - slide).abs() <= bound && v.y.abs() <= bound && v.z.abs() <= bound, "{case}: leaves at {v:?}, mechanics gives {slide} along");
+                    assert!((spin.z + turn).abs() <= bound / r && spin.x.abs() <= bound / r && spin.y.abs() <= bound / r, "{case}: spins {spin:?}, mechanics gives -{turn} about z");
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn a_plate_held_near_its_friction_rides_a_deck_pitching_far_from_it() {
     // The smooth-path pitching deck of `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps`, the plate 60 m
     // from the axis, with friction 0.138: 1.3 times the most the pitch asks of it (its tilt, the turn's w^2 r and the swing

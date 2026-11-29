@@ -2731,6 +2731,39 @@ both registry mirrors and the snapshot fingerprint.
 - **Regression:** `packages/physics/kernel/tests/strike.rs` `a_bar_striking_a_light_free_plate_is_knocked_as_on_a_fine_step`
   (100, 1,000 and 10,000 kg/m3 plates: bullets 64, 10, 100 and 150 within 10 percent of the fine step at 8 substeps with two
   started events, bullet 64 at 16 to 64; fails before the fix at 100 kg/m3, 64 substeps, 56.72 against 63.09).
+- **The pushing pass at a gap of zero (checked 2026-11-29, lane P):** the same rounding decides, in the pushing pass, whether
+  a point its speculative row closed to the surface takes that row again (held at the surface) or the slop's row (let down to
+  the slop's depth). It cannot give a wrong speed: in that band both rows' biases are zero or more, so neither pushes the
+  bodies apart or adds energy; the relaxing pass reads the whole band as closed since the fix and meets the point in the same
+  substep, so the step's speeds are the relaxing pass's whichever row was taken; and a resting point sits at the slop plus
+  the give, well outside the band. What the call decides is the depth a point just closed reaches in that one substep. Rigs
+  (the call switched by a probe in `batch.rs` against the rows as they are, the probe not landed):
+  - A 5 cm ball set exactly on the floor and struck at (5, -3), (2, -0.5), (0.3, -0.2) and (5, -20) m/s, at x = 0, 1, 10,
+    one unit of the last place past 10, 37.7, 100 and 270 m, 1 to 16 substeps, adaptive or not: every speed and spin the same
+    to the bit with either row, and with the relaxing pass as before this fix, within 2.1 units of the last place of
+    mechanics (it stops and rolls at 5/7 of its slide, or slides with friction 0.5 of the normal impulse taken).
+  - Bullets 64, 10, 100 and 150 at the 1e7, 100 and 10,000 kg/m3 plates and the hinged plate, 8 to 64 substeps: the knock
+    moves at most 0.29 m/s (0.4 percent, bullet 100 at 64 substeps) between the call as it is and the call moved to the
+    rounding, under the fine step's own 1.4 percent from 8,192 to 131,072 parts.
+  - A ball and a box dropped 1 cm, set on the floor, or sliding at 2 to 3 m/s, on flat floors at x = 0 to 270 m and boxes
+    on floors tilted 0.3 and -0.41 rad up to 100 m from the origin, 1 to 8 substeps: no speed off the floor after the first
+    second in any; on flat floors the rest depths agree to 1e-8 m between the calls; tilted boxes rest within 1.4e-5 m (7
+    percent of the slop) of each other, inside the 2.5e-5 m the places alone spread them.
+  - The one difference: a ball rolling onto the floor at 3 m/s at 1 substep read +3.0e-8 m at x up to 10 m and was held a
+    step at the surface, and at 37.7 m and past it was not; its depth path moved by up to the slop (2.0e-4 m) and met again
+    within 50 steps, resting at 4.761e-4 m either way. Moving the call to the rounding, as the relaxing pass's, takes that
+    to 7e-7 m, but a box struck along the floor at 4 substeps then spread 9.5e-5 m over the places where it had spread
+    1.7e-6: its lifted trailing corners, a few micrometres up, round across the moved call instead. Wherever the call sits,
+    a gap that rounds across it moves that substep's depth by up to the slop, so it stays where it is; what remains is a
+    transient inside the slop, the depth the solver allows.
+  - Taking the speculative row for the whole band instead held a ball at the surface for good (resting 0 deep where it rests
+    at the slop plus the give), which `kernel/tests/solver.rs` `a_resting_depth_is_continuous_in_the_load_inside_and_past_the_slop`
+    catches.
+  - Not this call but seen in the same rigs: 100 m above the origin a ball rests 1.80e-4 m deep at 8 substeps, inside the
+    slop, against 2.17e-4 at the origin, as the slop's rounding band widens with the coordinates (KB-PHYS-POSEROUND1).
+  - Guard: `packages/physics/kernel/tests/solver.rs` `a_ball_struck_at_a_gap_of_zero_takes_its_impulse_in_the_step_wherever_it_is`.
+    Sources as above: Catto, "Solver2D" (2024), for the relaxing pass that takes back the bias; Goldberg (1991) for the
+    rounding of float32 sums.
 
 ### Open 2026-11-29: hdr-window's atrium-stats.json holds only the peak the page ships (KB-DEMO-HDRSTATS1, demos)
 
