@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: kernel source changes landed with the replay fixture naming the old sources, and no check before a push saw it (KB-PHYS-REPLAYSTALE1, physics, gates)
+
+- **Repro:** at 9f772c51b8 (after b9c1e6083f, KB-PHYS-ROD-AXIALMASS, and 9f772c51b8, KB-PHYS-RODCLAMP1, both changed
+  `packages/physics/kernel/src`), `packages/physics/tests/fixtures/replay-hash.json` recorded kernel source
+  `6418b9ed...` while the sources hashed to `34e6...`; only the native replay test and `tests/replay.test.js` in local
+  CI would have seen it. 43d5987314 regenerated the fixture.
+- **Cause:** the blueprints (`src/wasm.ts`, `wasm-scalar.ts`, `wasm-threads.ts`) and the replay fixture each record the
+  hash of the kernel sources they came from, but only package tests compared them, and the pre-push rule runs only a
+  change's own tests, so a kernel change that skipped `replay-golden.mjs` passed every check a push runs.
+- **Fix:** `scripts/check-kernel-stamps.mjs` (`npm run check:kernel-stamps`, also run by `npm run check:pinned-math`, one of
+  the three checks every push runs) compares each of the four files' recorded hash with `kernelSourceHash()` and names how
+  to make a stale one again; CPU only, under a second. Test `tests/check-kernel-stamps.test.js`; run on the tree at
+  9f772c51b8 it fails on the fixture, and on main it passes.
+
 ### Fixed 2026-11-29: a CraterSolver reading two or more explosions failed on its first step (KB-CRATER-MANYCHARGES1, EARTH-06, physics)
 
 - **Repro:** a `PhysicsWorld` with an `ExplosionSolver` of two buried charges (`[{position: [0, 0, 0], time: 0.1, mass: 2000, depth: 3}, {position: [20, 0, 0], time: 0.2, mass: 2000, depth: 3}]`), a `TerrainBed` and a `CraterSolver` over it: `world.advance(48)` throws `Field "crater:craters" was published as 352 bytes of f64 (layout 1) after 176 bytes`.

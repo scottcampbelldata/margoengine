@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { solversIn } from './check-coupling.mjs';
+import { checkKernelStamps } from './check-kernel-stamps.mjs';
 
 const root = resolve(fileURLToPath(import.meta.url), '../..');
 
@@ -88,4 +89,6 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     // It ends by its event loop with code 1, as every check does (KB-OWN-EXIT2).
     process.exitCode = 1;
   } else console.log(`check:pinned-math: ok, ${files.size} file(s) use only pinned maths.`);
+  // The kernel's generated files hold to its sources too, so a stale replay fixture fails before a push (KB-PHYS-REPLAYSTALE1).
+  if (!checkKernelStamps()) process.exitCode = 1;
 }
