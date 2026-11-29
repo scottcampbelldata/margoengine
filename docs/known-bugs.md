@@ -247,6 +247,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   does not restore the floor either. Next: bisect the three parts on all three seeds, then fix forward with the two-sole
   bound (weight and upright moment over one support polygon in split stance).
 - **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
+- **Noise floor (D2, the manager's ruling, 2026-11-29; it applies from now on):** a figure whose arithmetic stays
+  bit-identical to main is held. A cell a change touches fails only if its falls are above the floor: main's worst over
+  seeds 1, 7 and 11, taken with and without a 1e-6 step-height nudge (step height times (1 + 1e-6), 0.1 micrometre).
+  "Worse than main" in the bar is read against this floor; Seed-san's
+  middle band at 15 or better stands. The nudge alone moved 7 of the 63 cells (totals 16/29/51, 16/29/49, 16/29/52).
+- **Control row (2a144fd856, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, push-sweep bands, 140
+  pushes a band a seed):** equal to main's table: totals 16/29/51, 15/29/49, 16/29/49; Seed-san 11/20/17, 11/19/17,
+  11/19/17; RiggedFigure 5/8/17, 4/8/18, 5/8/18. Falls per figure and band, seeds 1/7/11, and the floor:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 4/3/3 | 4/3/4 | 4 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 | 4/3/4 | 4/3/4 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 0/1/1 | 1/1/1 | 1 | 5/4/3 | 4/4/5 | 5 |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 20/19/19 | 20/19/19 | 20 | 17/17/17 | 17/17/17 | 17 |
+  | RiggedFigure | 5/4/5 | 5/5/5 | 5 | 8/8/8 | 7/8/8 | 8 | 17/18/18 | 18/18/18 | 18 |
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
