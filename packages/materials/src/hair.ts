@@ -39,6 +39,8 @@ export interface HairOptions {
   /**
    * Absorption inside the fibre per fibre radius, red, green and blue, as `melaninAbsorption()` gives. Default none: it
    * comes from the material's colour (Chiang et al. 2016), so a map's blond and dark strands each glow their own colour.
+   * Given, it also sets the hair's colour, the colour that absorption makes, for the light scattered between fibres and
+   * the environment's light, so an opacity-only card (white) draws in it too.
    */
   absorption?: readonly [number, number, number];
   /** Strength of the light scattered by the fibre (R, TT, TRT and the rest). Default 1. */
@@ -235,7 +237,13 @@ export function hair(options: HairOptions = {}): MaterialFeature {
       [2, 1, 4].map((k) => float(Math.exp(-2 * (k * width) ** 2))),
     ),
     strand = axis ? 'i.margoHairAxis' : along === 'u' ? 't' : 'b',
-    statements = `  margoHairStrand=normalize(${strand}-s.n*dot(${strand},s.n)); margoHairNoise=margoHairHash(${along === 'v' || axis ? 'i.uv.x' : 'i.uv.y'}*${float(strands)});`,
+    // Given absorption, the hair takes the colour it makes (Chiang et al. 2016's fit run backwards,
+    // c = exp(-sqrt(sigma_a) s)) for every light that reads the surface's colour, the many-bounce diffuse and the
+    // environment: an opacity-only card (white) would otherwise draw white around dark highlights.
+    tint = absorption
+      ? ` s.base=vec4f(${vec3(absorption.map((a) => Math.exp(-Math.sqrt(a) * colorScale(roughness))))},s.base.a);`
+      : '',
+    statements = `  margoHairStrand=normalize(${strand}-s.n*dot(${strand},s.n)); margoHairNoise=margoHairHash(${along === 'v' || axis ? 'i.uv.x' : 'i.uv.y'}*${float(strands)});${tint}`,
     cached = new Map<string, string>(),
     follow = axis && options.follow,
     // The direction in the mesh's axes, turned by `follow`, uploaded only when it changes.

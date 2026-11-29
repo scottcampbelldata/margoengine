@@ -346,6 +346,26 @@ test('hair, eye and skin compile in only while listed, and take every light thro
   }
 });
 
+test("hair given an absorption takes that absorption's colour, for the diffuse and the environment alike", async () => {
+  // A white opacity-only lash card with dark melanin drew white: its diffuse and the environment read the white base.
+  const sigma = [0.3, 0.6, 1.2],
+    s = 5.969 - 0.215 * 0.3 + 2.532 * 0.09 - 10.73 * 0.027 + 5.574 * 0.0081 + 0.245 * 0.00243,
+    { engine, frame } = await scene(),
+    material = new PbrMaterial({ features: [hair({ absorption: sigma })] });
+  createMesh(engine, quad, material);
+  const code = modules(frame()).find((c) => c.includes('fn margoHairLight(')),
+    tint = /s\.base=vec4f\(vec3f\(([^)]*)\),s\.base\.a\);/.exec(code);
+  assert.ok(tint, 'the surface takes a constant colour');
+  const rgb = tint[1].split(',').map(Number);
+  sigma.forEach((a, c) => assert.ok(Math.abs(rgb[c] - Math.exp(-Math.sqrt(a) * s)) < 1e-5, `channel ${c}`));
+  // Without one the hair keeps the material's colour.
+  material.features = [hair()];
+  assert.doesNotMatch(
+    modules(frame()).find((c) => c.includes('fn margoHairLight(')),
+    /s\.base=vec4f\(vec3f\(/,
+  );
+});
+
 test('hair, eye and skin refuse a physical material and bad options', async () => {
   const { engine, frame } = await scene(),
     material = new PbrMaterial({ anisotropy: 0.5, features: [hair()] });
