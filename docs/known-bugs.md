@@ -10,7 +10,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 - **Repro:** a `ShipSolver` ship following a `track` while it gathers way: advance past a snapshot, restore it and advance again. The re-run's world hash differs from an uninterrupted run's. First Wake's departure replayed 2.4 µm off at 25 s.
 - **Cause:** the autopilot places its gains again whenever the speed changes by a tenth. It kept the speed it last placed them at only in a JavaScript field, outside the world's memory. A restored world then steered with the gains of the later speed.
-- **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory. A restored world places its gains at the same speed. Regression: `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way: a seek equals a continuous run".
+- **Fix:** the speed the gains were placed at is a word of the autopilot's state in world memory, so a restored world places its gains at the same speed (956bbcc004).
+- **The same class, beside a quay:** the bank force read the last step's sinkage, and the telegraph read the last step's ice resistance and waves' surge force, from the solver's status object. That object is outside world memory too, so they were stale after a restore. They are now world state (`lasts`).
+- **Regression:** `packages/physics/tests/coupling/ship.test.js`, "ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run".
 
 ### Open 2026-11-29: KVLCC2's forward bank force is predicted worse than Vantorre et al.'s regression, and its sign at h/T 1.1 (KB-SHIP-BANKBOW1, physics ship)
 

@@ -33,8 +33,10 @@ test('ShipSolver: the same track at 24, 30 and 60 frames a second', () => frameR
 test('ShipSolver: a seek equals a continuous run', () => seekEqualsContinuous(() => make()));
 
 // KB-SHIP-PILOTSEEK1: the autopilot placed its gains again as the ship gathered way, at a speed it kept outside the world,
-// so a world restored from a snapshot steered with the gains of the later speed and drifted off the run it replayed.
-test('ShipSolver on a track while gathering way: a seek equals a continuous run', () => {
+// and the bank force and the telegraph read the last step's sinkage and added resistance from outside it too, so a world
+// restored from a snapshot steered and squatted as the later run had and drifted off the run it replayed. Beside a quay
+// in shallow water, so the bank's sinkage counts.
+test('ShipSolver on a track while gathering way beside a quay: a seek equals a continuous run', () => {
   const gathering = (rate = { num: 24, den: 1 }) => {
     const physics = new Physics(null, { fixedTimestep: 1 / 60, gravity: [0, -9.81, 0] }),
       M = KVLCC2_L7,
@@ -47,7 +49,11 @@ test('ShipSolver on a track while gathering way: a seek equals a continuous run'
       ships = new ShipSolver(),
       world = new PhysicsWorld({ rate })
         .add(new RigidSolver(), { physics })
-        .add(ships, { ships: [{ row: body.row, model: M, rudderRate: 0.2 }] })
+        .add(ships, {
+          ships: [{ row: body.row, model: M, rudderRate: 0.2 }],
+          depth: 1.6 * M.draught,
+          walls: [{ from: [-10, -1.3], to: [200, -1.3] }],
+        })
         .couple(['ship', 'rigid'], 'staggered');
     ships.control(0).revolutions = 14;
     ships.control(0).track = { waypoints: [[0, 0], [40, 6], [80, 0]] };

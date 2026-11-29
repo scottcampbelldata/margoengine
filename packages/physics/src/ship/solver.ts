@@ -68,6 +68,8 @@ const SHAFT_HEIGHT = 0.52;
  * drift angle low-passed and the speed its gains were placed at (0 for none), so a restored world places the same gains.
  */
 const PILOT_WORDS = 7;
+/** f64 words of what a ship's next step reads of its last: sinkage, ice resistance and the waves' surge force. */
+const LAST_WORDS = 3;
 const THRUSTER_JET_WORDS = 8;
 /**
  * A tunnel thruster's static merit coefficient C = T^(3/2) / (P sqrt(rho A)), whose ideal for a straight duct is 2 (Beveridge,
@@ -495,6 +497,8 @@ export class ShipSolver implements Solver<ShipParams> {
     // Per ship: the autopilot's integral of its heading error, rad s, the track's leg, and its reference heading and turn
     // rate, with a flag that the reference has started.
     this.pilots = host.allocate('pilots', ships.length * PILOT_WORDS * 8, 'f64', SHIP_LAYOUT);
+    // Per ship: the last step's sinkage, ice resistance and waves' surge force, as world state so a restore replays them.
+    this.lasts = host.allocate('lasts', ships.length * LAST_WORDS * 8, 'f64', SHIP_LAYOUT);
     this.forces = host.allocate('forces', this.capacity * FORCE_WORDS * 8, 'f64', SHIP_LAYOUT);
     // What each ship's model owns of its hull, for a HullSolver on the same body.
     this.claims = host.allocate('claims', this.capacity * 8, 'f64', SHIP_LAYOUT);
@@ -506,6 +510,8 @@ export class ShipSolver implements Solver<ShipParams> {
   }
 
   private pilots!: Region;
+  /** Per ship, what the next step reads of the last: its sinkage, m, its ice resistance and the waves' surge force, N. */
+  private lasts!: Region;
 
   /**
    * The autopilot's rudder order for ship `rt` (null when it holds no heading or track): the heading ordered (a track's
@@ -628,6 +634,7 @@ export class ShipSolver implements Solver<ShipParams> {
     this.cell = [context.cell[0], context.cell[1], context.cell[2]];
     const out = regionWords(this.host.memory, this.forces) as Float64Array,
       rudders = regionWords(this.host.memory, this.rudders) as Float64Array,
+      lasts = regionWords(this.host.memory, this.lasts) as Float64Array,
       dt = 1 / rateOf(context.level);
     out.fill(0);
     const jets = this.thrusterJets && (regionWords(this.host.memory, this.thrusterJets) as Float64Array);
@@ -687,7 +694,7 @@ export class ShipSolver implements Solver<ShipParams> {
       // loses way; at the speed the trim is nothing and the balance is the model's own.
       if (control.speed !== null && control.speed !== undefined && Number.isFinite(control.speed)) {
         const target = control.speed,
-          added = Math.max(0, status.ice - status.forces.XW),
+          added = Math.max(0, lasts[LAST_WORDS * index + 1]! - lasts[LAST_WORDS * index + 2]!),
           base = target === 0 ? 0 : Math.sign(target) * mmg.selfPropulsion(Math.abs(target), added),
           scale = Math.max(Math.abs(target), 0.05 * Math.sqrt(9.81 * L)),
           error = (target - u) / scale;
@@ -732,7 +739,7 @@ export class ShipSolver implements Solver<ShipParams> {
       }
       // Suction toward a wall alongside: the return flow pressed through the gap.
       // The banks alongside (Vantorre et al. 2003), with last step's sinkage.
-      const banked = this.bank(mid, f, s, u, forces.thrust, status.sinkage, M, M.propeller.diameter);
+      const banked = this.bank(mid, f, s, u, forces.thrust, lasts[LAST_WORDS * index]!, M, M.propeller.diameter);
       Y += banked.Y;
       N += banked.N;
       // Level ice (Riska et al. 1997): breaking it resists the ship going ahead; stopped, it holds the ship up to its
@@ -748,6 +755,8 @@ export class ShipSolver implements Solver<ShipParams> {
         }
       }
       status.ice = iceDrag;
+      lasts[LAST_WORDS * index + 1] = iceDrag;
+      lasts[LAST_WORDS * index + 2] = forces.XW;
       const mass = inverseMass > 0 ? 1 / inverseMass : 0;
       if (mass === 0) return;
       // The added masses and their coupling: hold the body so it moves as eq. 4 says (its own mass and inertia from the port).
@@ -888,6 +897,7 @@ export class ShipSolver implements Solver<ShipParams> {
       status.rudder = rudders[index]!;
       status.sinkage = sinkage;
       status.trim = trim;
+      lasts[LAST_WORDS * index] = sinkage;
       status.thruster = push;
       status.suction = banked.Y;
       status.bankMoment = banked.N;
@@ -1165,7 +1175,9 @@ export class ShipSolver implements Solver<ShipParams> {
   }
 
   stateRegions(): readonly Region[] {
-    return this.thrusterJets ? [this.rudders, this.pilots, this.thrusterJets] : [this.rudders, this.pilots];
+    return this.thrusterJets
+      ? [this.rudders, this.pilots, this.lasts, this.thrusterJets]
+      : [this.rudders, this.pilots, this.lasts];
   }
 
   extraState(): readonly Region[] {
