@@ -364,6 +364,14 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      fully nonlinear and RANS models reach 1 to 3 % of H0 (the 0.1 D drop, 0.015 H0, is at the series' level). The
      work was stopped under the stop rule and is recorded in the audit; closing it needs a drag that follows the
      Keulegan-Carpenter number with its own measured data, or nonlinear radiation.
+     **Scott, 2026-11-29: stop at 7 of 8.** Kramer et al. (2021, Energies 14(2) 269, section 4) state their model
+     error as the largest deviation at troughs and crests, not root mean square: the RANS models up to 1, 2 and 4 mm
+     (up to 3 % of H0) for the three drops, the fully nonlinear potential-flow model alike at 0.1 D and 0.3 D and up to
+     8 mm (5 % of H0) at 0.5 D, and the linear potential-flow models an order of magnitude above RANS at 0.5 D. Margo's
+     floating bodies are a linear-radiation (Cummins) model with body-exact hydrostatics and Froude-Krylov; their
+     largest trough or crest deviations are 0.13 H0 at 0.3 D and 0.23 H0 at 0.5 D, within the linear class's band and
+     short of FNPF and RANS. A body-exact radiation tier (radiation baked at 9 to 12 drafts, about 11 agent hours) was
+     scoped and not built: 0.5 D might still miss, and the gain is a few percent of a 15 cm drop that no shot shows.
   3. Breadth: met.
   4. Coupling: met for every neighbour on main a film uses; heave reaches the wake both ways (`bodyWakes`). Sway,
      surge, roll and pitch do not feed the wake and bodies do not scatter waves (docs/limits.md).
