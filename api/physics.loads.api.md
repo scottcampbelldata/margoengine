@@ -515,6 +515,11 @@ export class LoadSolver implements Solver<LoadParams> {
         readonly hydrostaticShares: readonly number[];
         readonly dragRows: number;
         readonly dragShares: readonly number[];
+        readonly windRows: number;
+        readonly windSilhouettes: number;
+        readonly windRounds: number;
+        readonly windLeft: number;
+        readonly windHeights: number;
     };
     describe(): SolverDescription;
     init(host: SolverHost, params: LoadParams): void;

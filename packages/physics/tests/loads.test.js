@@ -762,6 +762,12 @@ test('SEA-12 one native wrench batch matches the reference across many rigid bod
     // The drag of the same boxes, one row each: all are in the water at the last step.
     dragRows: count,
     dragShares: [count],
+    // No wind in this scene: no windage rows.
+    windRows: 0,
+    windSilhouettes: 0,
+    windRounds: 0,
+    windLeft: 0,
+    windHeights: 0,
   });
   assert.equal(reference.loads.workCounts().batchCalls, 0);
   const snapshot = native.simulation.takeSnapshot();

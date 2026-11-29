@@ -49,24 +49,32 @@ fn sphere_drag(re: f64) -> f64 {
         + pow(r, 0.8) / 461000.0
 }
 
-struct Geometry {
-    sphere: bool,
-    cuboid: bool,
-    diameter: f64,
-    areas: V3,
-    surface_area: f64,
-    equivalent_area: f64,
-    sphericity: f64,
-    pressure_coefficient: f64,
-    spin_resistance: V3,
-    spin_radius_squared: V3,
+pub(crate) struct Geometry {
+    pub sphere: bool,
+    pub cuboid: bool,
+    pub diameter: f64,
+    pub areas: V3,
+    pub surface_area: f64,
+    pub equivalent_area: f64,
+    pub sphericity: f64,
+    pub pressure_coefficient: f64,
+    pub spin_resistance: V3,
+    pub spin_radius_squared: V3,
 }
 
-/// compact-drag.ts `compactDragArea` along principal axis `axis`. `None` where the TypeScript path throws (a sphere's
-/// Reynolds number that is not finite).
+/// compact-drag.ts `compactDragArea` on the projection `projection`: `given` is the coefficient passed in (NaN: follow
+/// the Reynolds number) and `longitudinal` the lengthwise projection of the low Reynolds number correction, which the
+/// caller takes for its direction. `None` where the TypeScript path throws (a sphere's Reynolds number that is not
+/// finite).
 #[inline]
-fn drag_area(g: &Geometry, speed: f64, viscosity: f64, axis: usize, given: f64) -> Option<f64> {
-    let projection = g.areas[axis];
+pub(crate) fn drag_area(
+    g: &Geometry,
+    speed: f64,
+    viscosity: f64,
+    projection: f64,
+    given: f64,
+    longitudinal: f64,
+) -> Option<f64> {
     if !given.is_nan() {
         return Some(given * projection);
     }
@@ -79,10 +87,6 @@ fn drag_area(g: &Geometry, speed: f64, viscosity: f64, axis: usize, given: f64) 
             return None;
         }
         return Some(sphere_drag(re) * projection);
-    }
-    let mut longitudinal = g.surface_area / 4.0;
-    if g.cuboid {
-        longitudinal = (2.0 / PI) * (g.areas[(axis + 1) % 3] + g.areas[(axis + 2) % 3]);
     }
     let inverse_longitudinal_sphericity = (g.surface_area / 2.0 - longitudinal) / g.equivalent_area;
     let viscous = (8.0 * sqrt(inverse_longitudinal_sphericity) + 16.0 / sqrt(g.sphericity)) / re;
@@ -200,7 +204,13 @@ pub fn drag_row(row: &[f64; DRAG_INPUT_WORDS], out: &mut [f64; DRAG_OUTPUT_WORDS
     let mut spin_inertia = [0.0f64; 3];
     for i in 0..3 {
         let axis = axes[i];
-        let Some(area) = drag_area(&g, speed, nu, i, row[2 + i]) else {
+        // A box's lengthwise projection is the mean of its other two faces; other shapes take Cauchy's S / 4.
+        let longitudinal = if g.cuboid {
+            (2.0 / PI) * (g.areas[(i + 1) % 3] + g.areas[(i + 2) % 3])
+        } else {
+            g.surface_area / 4.0
+        };
+        let Some(area) = drag_area(&g, speed, nu, g.areas[i], row[2 + i], longitudinal) else {
             return false;
         };
         let damping = 0.5 * rho * area * wet * speed;

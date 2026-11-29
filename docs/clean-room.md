@@ -20579,6 +20579,20 @@ kernel-common's pinned functions, the twin of `@margoengine/math/pinned`. Margo'
 body so that any split over threads gives the same bits, the table of spin corrections passed as arguments so the
 module keeps no data segment, and each body's wrench added to its rigid row in body order by the caller.
 
+## SEA-12 native windage of many bodies (`loads-kernel/src/wind.rs`, 2026-11-29)
+
+Margo's own port of Margo's own TypeScript (`loads/compact-drag.ts` `compactWindLoad`,
+`loads/compact-silhouette.ts`, `loads/capsule.ts` `capsuleSilhouette`), operation for operation, so the two give
+the same bits; no engine's or library's source was read. Its sources are theirs: A. M. Andrew, *Another efficient
+algorithm for convex hulls in two dimensions*, Information Processing Letters 9 (1979) 216-219,
+<https://doi.org/10.1016/0020-0190(79)90072-3>; I. E. Sutherland and G. W. Hodgman, *Reentrant polygon clipping*,
+Communications of the ACM 17 (1974) 32-42, <https://doi.org/10.1145/360767.360802>; *U.S. Standard Atmosphere, 1976*,
+NOAA, NASA and USAF, eq. 51 (Sutherland's viscosity); Hölzer and Sommerfeld (2008), as above. The sort is a bottom-up
+merge sort (D. E. Knuth, *The Art of Computer Programming*, vol. 3, 2nd ed., 1998, section 5.2.4), stable as
+`Array.prototype.sort` is, so equal keys keep their order on both paths. Margo's own: the rounds that stop for the
+JavaScript wind at each silhouette's centroid, each thread's scratch cut into runs with no allocator, unchecked reads
+so the module keeps no data segment, and a row left to the TypeScript path where the scratch runs out.
+
 ## SEA-12 viscous roll damping of floating bodies (`floating` `rollDamping`, `bodyRollDamping`, 2026-11-28)
 
 Margo's own design from these public sources; no engine's or library's source was read.

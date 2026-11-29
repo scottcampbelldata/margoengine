@@ -18,13 +18,13 @@ type V3 = [f64; 3];
 
 /// `Math.sqrt`: one correctly rounded instruction on wasm32 (no libm in this crate).
 #[inline(always)]
-fn sqrt(x: f64) -> f64 {
+pub(crate) fn sqrt(x: f64) -> f64 {
     use core::arch::wasm32::{f64x2_extract_lane as lane, f64x2_sqrt};
     lane::<0>(f64x2_sqrt(f64x2_splat(x)))
 }
 
 #[inline(always)]
-fn abs(x: f64) -> f64 {
+pub(crate) fn abs(x: f64) -> f64 {
     if x < 0.0 {
         -x
     } else if x == 0.0 {
@@ -36,7 +36,7 @@ fn abs(x: f64) -> f64 {
 
 /// wetted.ts `rotate`: v + w t + q x t with t = 2 q x v. The three t's and the three sums run two lanes at a time.
 #[inline]
-fn rotate(q: &[f64; 4], v: V3) -> V3 {
+pub(crate) fn rotate(q: &[f64; 4], v: V3) -> V3 {
     let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
     let left = f64x2_mul(f64x2(y, z), f64x2(v[2], v[0]));
     let right = f64x2_mul(f64x2(z, x), f64x2(v[1], v[2]));
@@ -249,7 +249,7 @@ fn ellipsoid(axes: V3, frame: &[V3; 3], half: f64, depth: f64) -> [f64; 4] {
 }
 
 /// space/angles.ts `atan2`.
-fn atan2(y: f64, x: f64) -> f64 {
+pub(crate) fn atan2(y: f64, x: f64) -> f64 {
     let (ay, ax) = (abs(y), abs(x));
     if ax == 0.0 && ay == 0.0 {
         return 0.0;
@@ -287,6 +287,7 @@ struct Piece {
     start: f64,
     width: f64,
     rounded: bool,
+    planar: bool,
     radius: f64,
     centre_depth: f64,
     rise: f64,
@@ -313,13 +314,20 @@ impl Piece {
         }
         let axial = self.centre + self.scale * t;
         if plane >= disk_support {
-            let measure = section_weight * (PI * disk_radius);
+            let measure = section_weight * (if self.planar { 2.0 } else { PI * disk_radius });
             moments[0] += measure;
             moments[1] += measure * axial;
             return;
         }
         let cutoff = plane / disk_support;
         let chord_squared = (1.0 - cutoff) * (1.0 + cutoff);
+        if self.planar {
+            let area = section_weight * (1.0 + cutoff);
+            moments[0] += area;
+            moments[1] += area * axial;
+            moments[2] -= (section_weight * disk_radius * chord_squared) / 2.0;
+            return;
+        }
         let chord = sqrt(chord_squared);
         let disk_weight = section_weight * disk_radius;
         let volume = disk_weight * disk_below(cutoff, chord);
@@ -396,14 +404,16 @@ impl Piece {
     }
 }
 
-/// capsule.ts `clippedSections` for the solid (not its projection): volume, axial and radial moments.
-fn clipped_sections(
+/// capsule.ts `clippedSections`: the measure, axial and radial moments of the solid's disk sections, or (`planar`)
+/// of the line sections of its stadium projection.
+pub(crate) fn clipped_sections(
     radius: f64,
     half_height: f64,
     rise: f64,
     across: f64,
     depth: f64,
     full: f64,
+    planar: bool,
 ) -> V3 {
     let extent = radius + half_height * rise;
     if depth <= -extent {
@@ -464,8 +474,13 @@ fn clipped_sections(
             if height <= -support {
                 continue;
             }
-            if height >= support {
-                let factor = (PI * radius * radius) * scale * width;
+            if height >= support && (!planar || !rounded) {
+                let factor = (if planar {
+                    2.0 * radius
+                } else {
+                    PI * radius * radius
+                }) * scale
+                    * width;
                 let variance = (width * width) / 12.0;
                 let volume = if rounded {
                     factor * ((1.0 - middle) * (1.0 + middle) - variance)
@@ -485,6 +500,7 @@ fn clipped_sections(
                 start,
                 width,
                 rounded,
+                planar,
                 radius,
                 centre_depth,
                 rise,
@@ -516,7 +532,7 @@ fn capsule(radius: f64, half_height: f64, axis: V3, depth: f64, full: f64) -> [f
     let rise = if up > 1.0 { 1.0 } else { up };
     let across = sqrt(axis[0] * axis[0] + axis[2] * axis[2] + 0.0 * 0.0);
     let [volume, axial_moment, radial_moment] =
-        clipped_sections(radius, half_height, rise, across, depth, full);
+        clipped_sections(radius, half_height, rise, across, depth, full, false);
     let mut offset = [0.0; 3];
     if volume > 0.0 {
         let axial = axial_moment / volume;

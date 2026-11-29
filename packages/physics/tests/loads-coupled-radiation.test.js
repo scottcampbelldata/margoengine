@@ -359,6 +359,12 @@ test('SEA-12 mixed 32-word and 41-word holds match TypeScript exactly in plain a
           // Both are in the water at the first step: a drag row each.
           dragRows: 2,
           dragShares: [2],
+          // No wind in this scene: no windage rows.
+          windRows: 0,
+          windSilhouettes: 0,
+          windRounds: 0,
+          windLeft: 0,
+          windHeights: 0,
         });
     }
     if (frame === 25) {

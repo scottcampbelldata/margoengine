@@ -6,8 +6,10 @@ use core::arch::wasm32::{f64x2, f64x2_extract_lane, f64x2_mul, memory_size, unre
 
 mod drag;
 mod hydrostatics;
+mod wind;
 use drag::{DRAG_INPUT_WORDS, DRAG_OUTPUT_WORDS, drag_row};
 use hydrostatics::{HYDRO_INPUT_WORDS, HYDRO_OUTPUT_WORDS, hydrostatics_row};
+use wind::{WIND_WORDS, wind_row};
 
 // The pinned-math crate holds optional allocating routines; this module links only its scalar arithmetic.
 struct NoAllocation;
@@ -368,18 +370,59 @@ pub unsafe extern "C" fn loads_drag(input: u32, output: u32, rows: u32, from: u3
     0
 }
 
+/// One round of the windage of rows `from` to `to` (exclusive) of `rows` rows (wind.rs), each read and written in
+/// place, with `scratch_bytes` of scratch at `scratch` for the caller alone. Rows are independent: threads take
+/// disjoint ranges, each with its own scratch. Returns zero, or -1 for the argument envelope; a row the kernel
+/// cannot take is marked as left to the TypeScript path.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn loads_wind(
+    input: u32,
+    rows: u32,
+    from: u32,
+    to: u32,
+    scratch: u32,
+    scratch_bytes: u32,
+) -> i32 {
+    if from > to || to > rows {
+        return -1;
+    }
+    if from == to {
+        return 0;
+    }
+    let arena_bytes = memory_size::<0>() as u64 * 65_536;
+    let Some(input_end) = region_end(input, rows, WIND_WORDS, 8, arena_bytes) else {
+        return -1;
+    };
+    let scratch_end = u64::from(scratch) + u64::from(scratch_bytes);
+    if scratch == 0
+        || scratch % 8 != 0
+        || scratch_end > arena_bytes
+        || (u64::from(input) < scratch_end && u64::from(scratch) < input_end)
+    {
+        return -1;
+    }
+    let input_ptr = input as *mut [f64; WIND_WORDS];
+    for index in from..to {
+        // The rectangular region was checked above; a mesh row's own addresses are checked by the row.
+        let row = unsafe { &mut *input_ptr.add(index as usize) };
+        unsafe { wind_row(row, scratch as usize, scratch_bytes as usize, arena_bytes) };
+    }
+    0
+}
+
 /// One thread's share of a batch: rows part * rows / parts to (part + 1) * rows / parts of the stage's job. The job
 /// is three u32 words a stage (the input address, the output address, the row count): stage 0 the hydrostatics,
-/// stage 1 the drag. Zero on success. Each part writes only its own output rows, so the parts run at once and any
+/// stage 1 the drag; then the wind's four (its rows' address, the first part's scratch address, the row count, the
+/// scratch bytes a part), stage 2. Zero on success. Each part writes only its own output rows, so the parts run at once and any
 /// number of them gives the same bits.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn loads_thread_phase(
-    job: *const [u32; 6],
+    job: *const [u32; 10],
     stage: u32,
     part: u32,
     parts: u32,
 ) -> u32 {
-    if stage > 1 || part >= parts {
+    if stage > 2 || part >= parts {
         return 1;
     }
     let Some(job) = (unsafe { job.as_ref() }) else {
@@ -389,7 +432,15 @@ pub unsafe extern "C" fn loads_thread_phase(
     let rows = u64::from(job[at + 2]);
     let from = (u64::from(part) * rows / u64::from(parts)) as u32;
     let to = ((u64::from(part) + 1) * rows / u64::from(parts)) as u32;
-    let status = if stage == 0 {
+    let status = if stage == 2 {
+        let Some(scratch) = job[9]
+            .checked_mul(part)
+            .and_then(|offset| job[7].checked_add(offset))
+        else {
+            return 1;
+        };
+        unsafe { loads_wind(job[6], job[8], from, to, scratch, job[9]) }
+    } else if stage == 0 {
         unsafe { loads_hydrostatics(job[at], job[at + 1], job[at + 2], from, to) }
     } else {
         unsafe { loads_drag(job[at], job[at + 1], job[at + 2], from, to) }

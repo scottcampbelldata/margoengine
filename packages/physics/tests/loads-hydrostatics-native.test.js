@@ -8,6 +8,10 @@
 // The drag is in the same kernel (loads-kernel/src/drag.rs): the water's push on the displaced and added mass, the
 // quadratic drag an axis by the Reynolds number and the spin's damping, one row a wet body, on the same threads. The
 // same scenes prove it, one of them in a current that changes in time and place.
+//
+// The windage is there too (loads-kernel/src/wind.rs): each body's silhouette above the water to its relative wind (a
+// box's hull, a mesh's union of triangles, an ellipse, a capsule's stadium) and the wind's drag on it, in rounds with
+// the air sampled between them. The scenes with a wind that veers with height and place prove it.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../dist/index.js';
@@ -36,6 +40,17 @@ const water = (wave, current, speed = 1) => ({
   },
 });
 
+/** A wind that strengthens and veers with height and place, so a silhouette's centroid turns the relative wind. */
+const WIND = {
+  cell: [0, 0, 0],
+  medium: 'air',
+  sample: (x, y, z, t) => ({
+    velocity: [6 + 0.8 * y + 0.3 * z + 0.5 * t, 0.2, 2 - 1.5 * y + 0.2 * x],
+    density: 1.225,
+    temperature: 288,
+  }),
+};
+
 /** The diamond hull of the floating tests. */
 const HULL = [
   0, 0.35, -0.6, 0, -0.35, -0.6, 0.35, 0, -0.6, -0.35, 0, -0.6, 0, 0.35, 0.6, 0, -0.35, 0.6, 0.35, 0, 0.6, -0.35, 0,
@@ -54,7 +69,10 @@ const SPECS = [
 ];
 
 /** The scene on the TypeScript path or the native one: thrown in from different heights, spinning. */
-async function scene(native, { wave = false, current = false, shared = false, options = {}, threads = 1 } = {}) {
+async function scene(
+  native,
+  { wave = false, current = false, wind = false, shared = false, options = {}, threads = 1 } = {},
+) {
   const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0], memory: worldMemory(shared) }),
     physics = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
     bodies = SPECS.map(({ colliders, turn }, k) => {
@@ -72,7 +90,11 @@ async function scene(native, { wave = false, current = false, shared = false, op
     loads = native ? await LoadSolver.load({ threads }) : new LoadSolver();
   world
     .add(new RigidSolver(), { physics })
-    .add(loads, { sea, bodies: await floating(physics, bodies, { sea, radiation: 'none', ...options }) })
+    .add(loads, {
+      sea,
+      ...(wind ? { wind: WIND } : {}),
+      bodies: await floating(physics, bodies, { sea, radiation: 'none', ...options }),
+    })
     .couple(['loads', 'rigid'], 'staggered');
   return {
     world,
@@ -91,8 +113,12 @@ test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits 
     { options: { rollDamping: false, drag: 0 } },
     { current: true },
     { wave: true, current: true, options: { drag: [0.9, 1.1, 0.7] } },
+    { wind: true },
+    { wind: true, wave: true, current: true, shared: true },
   ]) {
-    let wet = 0;
+    let wet = 0,
+      silhouettes = 0,
+      turned = 0;
     const ts = await scene(false, config),
       native = await scene(true, config);
     for (let frame = 1; frame <= 240; frame++) {
@@ -105,6 +131,15 @@ test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits 
       assert.equal(rows, ts.bodies.filter((_, k) => ts.loads.bodyLoad(k).submerged > 0).length, `frame ${frame}`);
       assert.equal(ts.loads.workCounts().dragRows, 0);
       wet += rows;
+      // The windage: a row for every body, each closed by the kernel with one to four silhouettes, none left to
+      // the TypeScript path, in five rounds at most.
+      const wind = native.loads.workCounts();
+      assert.equal(wind.windRows, config.wind ? SPECS.length : 0, `frame ${frame}`);
+      assert.equal(wind.windLeft, 0);
+      assert.ok(wind.windSilhouettes <= 4 * wind.windRows && wind.windRounds <= 5);
+      assert.equal(ts.loads.workCounts().windRows, 0);
+      silhouettes += wind.windSilhouettes;
+      if (wind.windSilhouettes > wind.windRows) turned++;
     }
     for (const [k, body] of ts.bodies.entries()) {
       assert.deepEqual(native.bodies[k].position, body.position, `body ${k} position`);
@@ -121,27 +156,46 @@ test('SEA-12 native hydrostatics: a mixed floating scene steps to the same bits 
     assert.equal(made.hydrostaticRows, 2 * SPECS.length);
     assert.equal(made.hydrostaticTriangles, 2 * meshes.reduce((sum, n) => sum + n, 0));
     assert.ok(wet > 120 * SPECS.length, `the bodies spend the run in the water (${wet} drag rows)`);
+    if (config.wind) {
+      assert.ok(silhouettes >= 240 * SPECS.length, `a silhouette or more a body a frame (${silhouettes})`);
+      assert.ok(turned > 100, `the veering wind turns silhouettes in most frames (${turned})`);
+    }
     ts.physics[Symbol.dispose]();
     native.physics[Symbol.dispose]();
   }
 });
 
 test('SEA-12 native hydrostatics on 1, 2, 4 and 8 threads gives the same bits, the rows split evenly in order', async () => {
-  const ts = await scene(false, { current: true }),
+  const ts = await scene(false, { current: true, wind: true }),
     reference = [];
+  let windWork;
   for (let frame = 1; frame <= 120; frame++) {
     ts.world.advance(frame);
     reference.push(ts.forces());
   }
   for (const threads of [1, 2, 4, 8]) {
-    const run = await scene(true, { shared: true, threads, current: true });
+    const run = await scene(true, { shared: true, threads, current: true, wind: true });
     for (let frame = 1; frame <= 120; frame++) {
       run.world.advance(frame);
       assert.deepEqual(run.forces(), reference[frame - 1], `${threads} threads, frame ${frame}`);
     }
     for (const [k, body] of ts.bodies.entries()) assert.deepEqual(run.bodies[k].position, body.position);
     // 18 rows: part p of n takes rows floor(18 p / n) to floor(18 (p + 1) / n).
-    const { hydrostaticRows, hydrostaticShares, dragRows, dragShares } = run.loads.workCounts();
+    const {
+      hydrostaticRows,
+      hydrostaticShares,
+      dragRows,
+      dragShares,
+      windRows,
+      windSilhouettes,
+      windRounds,
+      windLeft,
+    } = run.loads.workCounts();
+    // The windage's rows, silhouettes and rounds are the same at every thread count.
+    assert.equal(windRows, 9);
+    assert.equal(windLeft, 0);
+    windWork ??= [windSilhouettes, windRounds];
+    assert.deepEqual([windSilhouettes, windRounds], windWork, `${threads} threads`);
     assert.equal(hydrostaticRows, 18);
     // The drag's rows, one a wet body (one of the nine is in the air at this step), split the same way.
     assert.equal(dragRows, 8);
@@ -173,7 +227,7 @@ test('SEA-12 native hydrostatics on 1, 2, 4 and 8 threads gives the same bits, t
   plain[Symbol.dispose]();
 });
 
-test('SEA-12 native drag: a sphere in water too fast for a Reynolds number is refused as on the TypeScript path', async () => {
+test('SEA-12 native drag and wind: a row the TypeScript path refuses is refused the same way', async () => {
   for (const native of [false, true]) {
     const world = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0] }),
       physics = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
@@ -190,6 +244,25 @@ test('SEA-12 native drag: a sphere in water too fast for a Reynolds number is re
       `native ${native}`,
     );
     physics[Symbol.dispose]();
+    // Air with no temperature: the kernel leaves the row, and the TypeScript path raises its own error.
+    const windy = new PhysicsWorld({ rate: { num: RATE, den: 1 }, gravity: [0, -G, 0] }),
+      second = new Physics(null, { fixedTimestep: 1 / RATE, gravity: [0, -G, 0] }),
+      box = second.addBody(null, {
+        position: [0, 0, 0],
+        colliders: { shape: 'box', halfExtents: [0.3, 0.3, 0.3], density: 400 },
+      }),
+      still = water(false, false),
+      solver = native ? await LoadSolver.load() : new LoadSolver();
+    windy
+      .add(new RigidSolver(), { physics: second })
+      .add(solver, {
+        sea: still,
+        wind: { ...WIND, sample: () => ({ velocity: [5, 0, 0], density: 1.2, temperature: 0 }) },
+        bodies: await floating(second, [box], { sea: still, radiation: 'none' }),
+      })
+      .couple(['loads', 'rigid'], 'staggered');
+    assert.throws(() => windy.advance(1), { code: 'unsupported', message: /air temperature/ }, `native ${native}`);
+    second[Symbol.dispose]();
   }
 });
 

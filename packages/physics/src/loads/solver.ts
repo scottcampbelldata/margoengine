@@ -55,6 +55,7 @@ import {
   compactDragGeometry,
   type CompactDragGeometry,
   compactSpinTorque,
+  type CompactWindLoad,
   compactWindLoad,
 } from './compact-drag.js';
 import {
@@ -70,6 +71,7 @@ import {
   LOADS_DRAG_INPUT_WORDS,
   LOADS_DRAG_OUTPUT_WORDS,
   LOADS_HYDRO_INPUT_WORDS,
+  LOADS_WIND_WORDS,
   LOADS_HYDRO_OUTPUT_WORDS,
   LOADS_KERNEL_COUPLED_WORDS,
   LOADS_KERNEL_WORDS,
@@ -256,6 +258,8 @@ interface BodyRuntime {
   /** The body's row in the native drag batch this step (-1: none), and the water's velocity it was taken with. */
   dragRow: number;
   dragFlow: Vec3;
+  /** The body's row in the native windage batch this step (-1: none). */
+  windRow: number;
   /** A mesh body's vertices (f64) and indices (u32) in the world's memory, for the native hydrostatics. */
   nativeMesh?: { vertices: Region; indices: Region; vertexCount: number; indexCount: number };
 }
@@ -447,6 +451,13 @@ export class LoadSolver implements Solver<LoadParams> {
   /** Packed inputs and outputs of the native drag: one row a wet compact body. */
   private drag: { input: Region; output: Region } | undefined;
   private dragRows = 0;
+  /** The native windage's rows, one a body in the wind, and each thread's scratch for a mesh's silhouette. */
+  private windage: { rows: Region; scratch: Region; scratchBytes: number } | undefined;
+  private windRows = 0;
+  private windSilhouettes = 0;
+  private windRounds = 0;
+  private windLeft = 0;
+  private windHeights = 0;
   /** The native drag refused a row this step: the TypeScript path takes the step's drag and raises the coded error. */
   private dragRefused = false;
   private pool: NativePhasePool | undefined;
@@ -476,6 +487,17 @@ export class LoadSolver implements Solver<LoadParams> {
     readonly dragRows: number;
     /** The drag rows each thread took, the caller first, split as the hydrostatic rows are. */
     readonly dragShares: readonly number[];
+    /**
+     * The native windage of the last step (0 on the TypeScript path): its rows, one a body in the wind; the
+     * silhouettes taken (one to four a row, as the relative wind turns); the kernel's rounds (five at most, the air
+     * sampled between them); and the rows left to the TypeScript path (a mesh beyond the scratch, or a row it refuses).
+     */
+    readonly windRows: number;
+    readonly windSilhouettes: number;
+    readonly windRounds: number;
+    readonly windLeft: number;
+    /** The heights the meshes' silhouettes were cut at in the last step: the work of the unions of their triangles. */
+    readonly windHeights: number;
   } {
     const parts = this.pool?.count ?? 1,
       shares = (rows: number) =>
@@ -491,6 +513,11 @@ export class LoadSolver implements Solver<LoadParams> {
       hydrostaticShares: shares(this.hydroRows),
       dragRows: this.dragRows,
       dragShares: shares(this.dragRows),
+      windRows: this.windRows,
+      windSilhouettes: this.windSilhouettes,
+      windRounds: this.windRounds,
+      windLeft: this.windLeft,
+      windHeights: this.windHeights,
       scratchBytes: this.native?.scratch.byteLength ?? 0,
     };
   }
@@ -721,11 +748,30 @@ export class LoadSolver implements Solver<LoadParams> {
         input: host.allocate('drag-input', dragRows * LOADS_DRAG_INPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
         output: host.allocate('drag-output', dragRows * LOADS_DRAG_OUTPUT_WORDS * 8, 'f64', LOADS_LAYOUT),
       };
+      if (this.wind) {
+        // A thread's scratch holds the largest mesh's projected points, its triangles' edges and intervals, and the
+        // heights its edges cross at: every crossing of a small mesh, 256 a triangle of a large one (a 64-sided cylinder
+        // takes about 40 a triangle; a mesh that needs more is left to the TypeScript path and counted).
+        let vertices = 8,
+          triangles = 12;
+        for (const b of this.bodies) {
+          vertices = Math.max(vertices, b.nativeMesh?.vertexCount ?? 0);
+          triangles = Math.max(triangles, (b.nativeMesh?.indexCount ?? 0) / 3);
+        }
+        const edges = 3 * triangles,
+          heights = Math.min((edges * edges) / 2, 256 * triangles + 4096),
+          scratchBytes = 8 * Math.ceil((4096 + 64 * vertices + 512 * triangles + 16 * heights) / 8);
+        this.windage = {
+          rows: host.allocate('wind-rows', dragRows * LOADS_WIND_WORDS * 8, 'f64', LOADS_LAYOUT),
+          scratch: host.allocate('wind-scratch', (this.pool?.count ?? 1) * scratchBytes, 'f64', LOADS_LAYOUT),
+          scratchBytes,
+        };
+      }
       if (this.pool) {
         if (!(host.memory.buffer instanceof SharedArrayBuffer))
           throw invalidLoad('Use worldMemory(true) for loads threads, or threads: 1.');
-        // Three u32 words a stage: the hydrostatics, then the drag.
-        const job = host.allocate('hydrostatics-job', 24, 'u32', LOADS_LAYOUT),
+        // Three u32 words a stage for the hydrostatics, then the drag; four for the wind.
+        const job = host.allocate('hydrostatics-job', 40, 'u32', LOADS_LAYOUT),
           control = host.allocate('hydrostatics-control', this.pool.controlWords * 4, 'i32', LOADS_LAYOUT),
           stackTops = Array.from({ length: this.pool.count - 1 }, (_, part) =>
             loadsStackTop(host, `loads-worker-stack-${part + 1}`),
@@ -914,6 +960,7 @@ export class LoadSolver implements Solver<LoadParams> {
       nativeLifted: false,
       dragRow: -1,
       dragFlow: [0, 0, 0],
+      windRow: -1,
       last: {
         active: false,
         time: 0,
@@ -982,10 +1029,12 @@ export class LoadSolver implements Solver<LoadParams> {
         : undefined;
     const carried = this.carried ? (regionWords(this.host.memory, this.carried) as Float64Array) : undefined;
     this.hydroRows = this.hydroTriangles = this.dragRows = 0;
+    this.windRows = this.windSilhouettes = this.windRounds = this.windLeft = this.windHeights = 0;
     this.dragRefused = false;
     if (this.native && this.hydro && bodies) {
       this.hydrostaticsNative(bodies, t, dt);
       this.dragNative(t, dt, rho);
+      this.windNative(t);
     }
     for (const [index, b] of this.bodies.entries()) {
       b.last.active = false;
@@ -1141,8 +1190,9 @@ export class LoadSolver implements Solver<LoadParams> {
     if (!pose) return;
     const { q, cm, v, w, mass, centre, axesWorld, surface, depth, hq, hcm, hcentre, haxes, half, hdepth } = pose,
       native = b.nativeRow,
-      dragRow = b.dragRow;
-    b.nativeRow = b.dragRow = -1;
+      dragRow = b.dragRow,
+      windRow = b.windRow;
+    b.nativeRow = b.dragRow = b.windRow = -1;
     const densityGravity = rho * this.g;
     const surfacePressure = b.spec.pressureModel === 'surface';
     const force: Vec3 = [0, 0, 0];
@@ -1296,18 +1346,32 @@ export class LoadSolver implements Solver<LoadParams> {
     }
     const wind = this.wind;
     if (wind) {
-      const load = compactWindLoad(
-        b.dragGeometry,
-        axesWorld,
-        q,
-        depth,
-        v,
-        w,
-        sub(centre, cm),
-        (offset) => wind.sample(centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2], t, this.sample),
-        b.sphere,
-        b.spec.windage,
-      );
+      // The native batch closed this body's row with a force (2) or with none (3); any other body, and a row the
+      // kernel left, takes the TypeScript path.
+      const rows = windRow >= 0 ? (regionWords(this.host.memory, this.windage!.rows) as Float64Array) : undefined,
+        row = windRow * LOADS_WIND_WORDS,
+        state = rows ? rows[row]! : -1;
+      const load: CompactWindLoad | undefined =
+        rows && state === 2
+          ? {
+              force: [rows[row + 58]!, 0, rows[row + 59]!],
+              offset: [rows[row + 50]!, rows[row + 51]!, rows[row + 52]!],
+            }
+          : state === 3
+            ? undefined
+            : compactWindLoad(
+                b.dragGeometry,
+                axesWorld,
+                q,
+                depth,
+                v,
+                w,
+                sub(centre, cm),
+                (offset) =>
+                  wind.sample(centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2], t, this.sample),
+                b.sphere,
+                b.spec.windage,
+              );
       if (load) {
         const arm = cross(load.offset, load.force);
         for (let k = 0; k < 3; k++) {
@@ -1538,6 +1602,108 @@ export class LoadSolver implements Solver<LoadParams> {
       // A row the TypeScript path throws on (a sphere's Reynolds number out of range): it takes the step and throws.
       this.dragRefused = true;
       for (const b of this.bodies) b.dragRow = -1;
+    }
+  }
+
+  /**
+   * The windage of every compact body the native hydrostatics took, in rounds of one native batch
+   * (loads-kernel/src/wind.rs). A round takes each open row's silhouette above the water for its relative wind, split
+   * over the threads; the air is then sampled here at each silhouette's centroid, in body order; the next round
+   * closes a row with its force or turns its silhouette to the new relative wind, four silhouettes a row at most.
+   * The same operations in the same order as the TypeScript path (`compactWindLoad`), so the same bits.
+   */
+  private windNative(t: number): void {
+    const wind = this.wind,
+      windage = this.windage;
+    if (!wind || !windage) return;
+    const words = regionWords(this.host.memory, windage.rows) as Float64Array;
+    let rows = 0;
+    for (const b of this.bodies) {
+      b.windRow = -1;
+      const pose = b.pose,
+        geometry = b.dragGeometry;
+      if (!pose || b.nativeRow < 0 || b.spec.windage === 0) continue;
+      if (geometry.mesh && (geometry.mesh !== b.mesh || !b.nativeMesh)) continue;
+      const row = rows * LOADS_WIND_WORDS,
+        mesh = geometry.mesh ? b.nativeMesh : undefined;
+      words.fill(0, row, row + LOADS_WIND_WORDS);
+      words[row + 3] = mesh ? (geometry.box ? 1 : 0) : geometry.capsule ? 2 : 3;
+      if (mesh) {
+        words[row + 4] = mesh.vertices.byteOffset;
+        words[row + 5] = mesh.vertexCount;
+        words[row + 6] = mesh.indices.byteOffset;
+        words[row + 7] = mesh.indexCount;
+      }
+      words.set(geometry.axes, row + 8);
+      words.set(pose.axesWorld[0], row + 11);
+      words.set(pose.axesWorld[1], row + 14);
+      words.set(pose.axesWorld[2], row + 17);
+      words.set(pose.q, row + 20);
+      words[row + 24] = pose.depth;
+      words.set(pose.v, row + 25);
+      words.set(pose.w, row + 28);
+      words.set(sub(pose.centre, pose.cm), row + 31);
+      words[row + 34] = b.spec.windage ?? NaN;
+      words[row + 35] = b.sphere ? 1 : 0;
+      words[row + 36] = geometry.diameter;
+      words.set(geometry.areas, row + 37);
+      words[row + 40] = geometry.surfaceArea;
+      words[row + 41] = geometry.equivalentArea;
+      words[row + 42] = geometry.sphericity;
+      words[row + 43] = geometry.pressureCoefficient;
+      if (geometry.capsule) {
+        words[row + 44] = geometry.capsule.radius;
+        words[row + 45] = geometry.capsule.halfHeight;
+      }
+      // The relative wind of still air: against the body's own way.
+      words[row + 46] = -pose.v[0];
+      words[row + 47] = -pose.v[2];
+      words[row + 60] = geometry.box ? 1 : 0;
+      b.windRow = rows++;
+    }
+    this.windRows = rows;
+    if (rows === 0) return;
+    const kernel = this.native!.kernel,
+      job = this.hydro!.job,
+      pool = this.pool,
+      at = windage.rows.byteOffset,
+      scratch = windage.scratch.byteOffset;
+    if (job && pool)
+      (regionWords(this.host.memory, job) as Uint32Array).set([at, scratch, rows, windage.scratchBytes], 6);
+    // Four silhouettes a row at most, and the round that closes the last.
+    for (let round = 0; round < 5; round++) {
+      const result =
+        job && pool
+          ? pool.phase(2, () => kernel.loads_thread_phase(job.byteOffset, 2, 0, pool.count))
+          : kernel.loads_wind(at, rows, 0, rows, scratch, windage.scratchBytes);
+      if (result !== 0)
+        throw invalidLoad('The loads kernel refused the windage batch; rebuild the optional Wasm assets.');
+      this.windRounds++;
+      let waiting = false;
+      for (const b of this.bodies) {
+        const row = b.windRow * LOADS_WIND_WORDS;
+        if (b.windRow < 0 || words[row] !== 1) continue;
+        const { centre } = b.pose!,
+          air = wind.sample(
+            centre[0] + words[row + 50]!,
+            centre[1] + words[row + 51]!,
+            centre[2] + words[row + 52]!,
+            t,
+            this.sample,
+          );
+        if (!(Number.isFinite(air.density) && air.density >= 0 && air.velocity.every(Number.isFinite)))
+          throw invalidLoad('Invalid air field; return finite wind velocity and nonnegative density at the body.');
+        words.set(air.velocity, row + 53);
+        words[row + 56] = air.density;
+        words[row + 57] = air.temperature;
+        waiting = true;
+      }
+      if (!waiting) break;
+    }
+    for (let row = 0; row < rows * LOADS_WIND_WORDS; row += LOADS_WIND_WORDS) {
+      this.windSilhouettes += words[row + 2]!;
+      this.windHeights += words[row + 61]!;
+      if (words[row] !== 2 && words[row] !== 3) this.windLeft++;
     }
   }
 
