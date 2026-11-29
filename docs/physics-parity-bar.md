@@ -573,10 +573,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
      (Table S1, mean 0.9645 +- 2 SD 0.0347), and both tiers stay one group in free flight (fixed 2026-11-29,
      KB-FLOCK-FASTSPLIT1 and KB-FLOCK-HIGHSPLIT1, the bird high tier now StarDisplay; "GPUFlock held out: ..." and
      "GPUFlock cohesion: ..." in `packages/vfx/test/flock-cohesion.test.js`, data in
-     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost (tried 2026-11-29: with Table 1's weights the flock rings the border,
-     docs/physics-solver-audit.md LIFE-04; the setup it was validated
-     in) and the check of shape (thin along gravity, Ballerini 2008 Table 1), r_n against r1 n^(1/3) and the decay
-     of g(n) (Ballerini PNAS 2008) in it; the fast tier's rework; fish schools are not checked.
+     `packages/vfx/test/fixtures/starling-flocks.json`). Still open: StarDisplay's roost, the setup its shape was validated in, is not reproducible from
+     the published equations (its printed roll law saturates at its own Table 1 forces; the authors' 2015 coordinated
+     roll cannot turn the flock back over the roost; docs/limits.md "StarDisplay's roost and its shape check",
+     docs/physics-solver-audit.md LIFE-04), so its shape check (thin along gravity, Ballerini 2008 Table 1) is not claimed, nor are r_n against r1 n^(1/3) and the
+     decay of g(n) (Ballerini PNAS 2008) in it; the fast tier's rework; fish schools are not checked.
   3. Met: obstacles of any shape are in (`fields`, distance fields of meshes baked by `bakeSDF`, placed or carried
      by a body; "GPUFlock fields: ..." in `packages/vfx/test/flock-fields.test.js`) and the scene's lights (`lit`: the engine's sun and
      ambient, `Clustered` lights, `Shadows` sun shadows; "GPUFlock lit: ..." in `packages/vfx/test/flock-lit.test.js`);

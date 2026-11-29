@@ -3573,6 +3573,24 @@ a gain of 3 keeps it whole but is not in the paper. Not landed: a roost that rin
 step: derive a bank law from StarDisplay's that stays stable. Found on the way and fixed: the cohesion misreading
 (KB-FLOCK-SDCOH1).
 
+**StarDisplay roost retry, 2026-11-29 (approved 3 h box, then the calibration route; stopped: not reproducible):**
+Equ. 11 has no distance factor (Table 1 swaps the units of the two roost weights: 0.01 N sideways, 0.2 N per metre of
+height), so the first try's sideways pull growing with the distance outside was a misreading. The printed roll law was
+then flown as printed: a_l on the rolled wing axis, so the roost's vertical pull rolls a sinking bird back; the
+steering also applied directly (Equ. 22); flight sub-cycled at the paper's 5 ms inside a substep whose steering is
+held (its reaction time). 400 birds over the roost: mean bank 0.4 to 1.3 rad, birds inverted, vertical speeds of 4 to
+8 m/s, largest group 4 to 6% (with the bank held within 1.4 rad, 4 to 18%; with roll-in once per 50 ms reaction step,
+3 to 4%). Cause: steady sin b = 10 |a_l| saturates above 0.1 m/s^2, and Table 1's 1 N forces on 0.08 kg give several
+m/s^2. The calibration route (fit the roll law on measured bird roll data, not on shape) found the authors' own
+revision: Hemelrijk & Hildenbrandt 2015 (PLoS ONE 10, e0126913, S1 Equ. S21) roll until the lift's sideways part equals
+the steering's, at a roll control of 4 rad/s after the measured steppe eagle (Gillies et al. 2008, 2011), which is
+Margo's coordinated bank. Flown with the 2010 roost at 4 rad/s: as printed the flock leaves the roost (centre 786 m
+out at 72 s); with the distance-grown pull it splits (largest group 27 to 54%), I3/I1 12 to 20. The 2015 paper studies
+free flocks only, and Hemelrijk & Hildenbrandt 2011 report that birds that do not roll hard bend along the roost's
+edge. A roll gain between the two would be fitted to the shape it is checked against. Recorded in docs/limits.md
+("StarDisplay's roost and its shape check"); nothing landed in code. Option left to Scott: ask the authors for the roll
+law's units.
+
 ### BIO-01 Plant mechanics under wind and water (`@margoengine/physics/vegetation`, `@margoengine/scatter/plant-motion`, commits a4d123a96, f4eef9b63), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/vegetation/model.ts`, `src/vegetation.ts` (grep), `tests/vegetation.test.js`, `tests/coupling/vegetation.test.js`, docs/limits.md "Rooted plant mechanics", the audit row, the design in the work queue and the demo-review reproductions. No commit has touched the vegetation source or tests since the audit (only a comment move in f4eef9b63, before it). Under run-with-timeout: `node --test packages/physics/tests/vegetation.test.js packages/physics/tests/coupling/vegetation.test.js` 9 pass, 0 fail; `packages/scatter/test/plant-motion.test.js` 1 pass, 0 fail; `scatter/test/states.browser.mjs` ran (plant states compose, fire, ground, flood and the rest compiled, 20 WGSL modules, 0 errors; it prints no assertion count, so it checks shader compilation, not plant poses). `--compat` and the flood variants not run.
