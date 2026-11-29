@@ -9015,8 +9015,34 @@ share of the frame than in a live page at the same size: tune a shot's look at t
 1 or 4 scene samples through what core reads (`globalThis.margoLow`), which is also core's pixel-ratio cap; at the
 shot's pixel ratio of 1 the cap changes no size. Sub-frames are drawn on the page's own frame loop: a page whose
 effects keep history across frames (TAA) carries it from sub-frame to sub-frame, and a closed shutter (`shutter` 0)
-averages only what changes between draws. The resolve (mean, area filter, dither) runs on the CPU in the page, one
-pass a kept frame.
+averages only what changes between draws. The resolve (mean, Catmull-Rom filter, dither) runs on the CPU in the page,
+one pass a kept frame.
+
+The colour is taken down by Catmull-Rom (Keys 1981, `cubicWeights`, KB-SHOT-RESOLVE1, 2026-11-29), two output pixels
+either side, so a frame is equally sharp at every `supersample`; the area (box) filter it replaced blurred at a step
+that is not a whole number and folded detail above Nyquist back as lone pixels at a whole one. Masks, motion and
+nearness keep the area filter. The filter's negative lobes overshoot a straight hard edge by about 4 percent of its step,
+clipped at black and white by the encode. A step of 1.5 gives less than its sample count: with Catmull-Rom the three
+stills below read 736 ppm at 1.5x and 533 at 2x, so a shot that wants the speckle down takes 2x. Measured on the
+shallow, meadow and climb stills of Above the Treeline drawn at one sample a pixel at 1920 x 1080 (RTX A6000) and
+taken down by 1.5, 2 and 3 in Node (speckle the mean of the three, ppm), and on a 5 degree slanted edge drawn at one
+sample a canvas pixel (ISO 12233:2017, Burns 2000; MTF50 in cycles an output pixel, MTF at 0.25 cycles is detail
+kept, at 0.75 detail folded back):
+
+| Filter | 1.5x speckle | 2x speckle | 3x speckle | MTF50 at 2x | MTF at 0.25, 2x | MTF at 0.75, 2x |
+| --- | --- | --- | --- | --- | --- | --- |
+| Box (area), before | 534 | 1,062 | 628 | 0.650 | 0.92 | 0.36 |
+| Catmull-Rom (Keys 1981), chosen | 736 | 533 | 387 | 0.490 | 0.93 | 0.06 |
+| Lanczos, radius 2 | 779 | 577 | 403 | 0.495 | 0.93 | 0.04 |
+| Blackman-Harris, radius 1 (Harris 1978) | 964 | 787 | 598 | 0.615 | 0.90 | 0.32 |
+| Mitchell-Netravali, B = C = 1/3 (1988) | 193 | 145 | 89 | 0.435 | 0.83 | 0.04 |
+| Blackman-Harris, radius 1.5 | 138 | 116 | 72 | 0.440 | 0.80 | 0.11 |
+| Gaussian, radius 1.5, sigma 0.5 (pbrt-v4 default) | 48 | 37 | 18 | 0.380 | 0.74 | 0.06 |
+| Tent, radius 1 | 118 | 71 | 104 | 0.410 | 0.78 | 0.05 |
+
+Chosen by in-band sharpness first (MTF at 0.25 cycles not below the 2x box's 0.92) and folded detail second: the box's
+MTF50 above Nyquist is aliasing, not sharpness. `tests/shot-resolve.test.js` holds Catmull-Rom to at least 0.92 and at
+most 0.1 at 1.5x, 2x and 3x (measured 0.93, and 0.05 to 0.10).
 
 ## Look checks (headless/look, shorts P4, 2026-11-14)
 

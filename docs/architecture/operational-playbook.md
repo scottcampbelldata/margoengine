@@ -773,6 +773,27 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: the shot resolve takes the colour down by Catmull-Rom, not the box (tools/shot, KB-SHOT-RESOLVE1, 2026-11-29)
+
+The shot tool took each supersampled frame down to the shot's size by the area (box) filter. At a step that is not a
+whole number (the 1.5x default) every other canvas pixel straddles two output pixels and is shared between them, a
+blur; at a whole step (2x) none is, so the frame's sharpness and its lone-pixel speckle jumped with `supersample` and
+went the wrong way: Above the Treeline's shallow, meadow and climb stills read 633, 462 and 223 ppm speckle at 1.5x and
+991, 730 and 477 at 2x (one sample a pixel, RTX A6000), the speckle spread evenly from foreground to sky. The same
+one-sample canvases taken down by 1.5, 2 and 3 in Node read 837, 1,634 and 1,108 ppm (shallow): the filter, not the
+scene. The box's slanted-edge MTF at 2x is 0.69 at Nyquist and 0.36 at 0.75 cycles a pixel, above Nyquist, which is
+detail folded back as single bright or dark pixels. Seven filters compared on the three stills and a 5 degree slanted
+edge (ISO 12233, Burns 2000) at 1.5x, 2x and 3x (table in docs/limits.md, Shot tool capture): Catmull-Rom (Keys 1981; B
+= 0, C = 0.5 of Mitchell and Netravali 1988) keeps the in-band detail (0.93 at 0.25 cycles, the 2x box 0.92), folds back
+0.05 to 0.10 and halves the speckle at 2x and 3x (1,062 to 533, 628 to 387 ppm, mean of the three); Mitchell 1/3,
+Blackman-Harris and pbrt-v4's Gaussian cut speckle further by giving up in-band detail (0.83, 0.80 and 0.74), and the
+films want a hard picture. The colour now takes Catmull-Rom (`cubicWeights`); masks, motion and nearness keep the area
+filter, being shares of the footprint. Evidence: `tests/shot-resolve.test.js` (weights add to exactly 1 and are the
+identity at the same size; a flat field exact at 1.5x, 2x and 3x; speckle of sub-pixel highlights falls from 1.5x to
+2x to 3x, where the box rose from 1.5x to 2x; slanted-edge MTF at 0.25 at least 0.92 and at 0.75 at most 0.1 at each
+step, where the box read 0.858 at 1.5x). Changed: every shot's frames (sharper at 1.5x, where the box blurred).
+Missing: GPU frames of every film at the new filter; lane A moves the films to 2x with 4x MSAA.
+
 ### Section 5 evidence: the camera's parallax trails, by the reconstruction filter's depth test (headless look and shot tool, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
 With the fire off, the rail-line's mid probe read 1.359 percent shimmer, 9,359 of 11,088 off pixels beside a motion

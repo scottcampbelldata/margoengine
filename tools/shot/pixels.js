@@ -1,13 +1,19 @@
 // Pixel maths of the shot tool's capture (tools/shot/driver.js runs it in the page; tests/shot-file.test.js runs it in
-// Node): sub-frames summed in linear light, an area-filter downsample from the supersampled canvas to the shot's size,
-// and one encode to 8-bit sRGB with a blue-noise dither. The functions use no imports and nothing of this module but
-// each other, because render.mjs installs their source in the page together (pixelScript).
+// Node): sub-frames summed in linear light, a Catmull-Rom (Keys cubic) downsample of the colour from the supersampled
+// canvas to the shot's size and an area-filter one of its masks, and one encode to 8-bit sRGB with a blue-noise dither.
+// The functions use no imports and nothing of this module but each other, because render.mjs installs their source in
+// the page together (pixelScript).
 //
 // Sources: accumulation of sub-frames over the shutter, Haeberli and Akeley, "The accumulation buffer: hardware support
 // for high-quality rendering", SIGGRAPH 1990. Area (box) resampling in linear light, Wolberg, "Digital Image Warping",
-// IEEE Computer Society Press 1990, chapter 5. The sRGB transfer functions, IEC 61966-2-1:1999. Blue-noise dither
-// arrays by the void-and-cluster method, Ulichney, "The void-and-cluster method for dither array generation", Proc.
-// SPIE 1913, 1993; blue noise for dithering, Ulichney, "Dithering with blue noise", Proc. IEEE 76(1), 1988. The
+// IEEE Computer Society Press 1990, chapter 5. The colour's reconstruction filter: Keys, "Cubic Convolution
+// Interpolation for Digital Image Processing", IEEE TASSP 29(6), 1981, https://doi.org/10.1109/TASSP.1981.1163711 (a =
+// -0.5, the Catmull-Rom spline); Mitchell and Netravali, "Reconstruction Filters in Computer Graphics", SIGGRAPH 1988
+// (the B, C family it belongs to, B = 0, C = 0.5); Pharr, Jakob and Humphreys, "Physically Based Rendering", 4th ed.,
+// 2023, section 8.8 (filters over a pixel's samples); compared by ISO 12233:2017 slanted-edge MTF (Burns, "Slanted-Edge
+// MTF for Digital Camera and Scanner Analysis", PICS 2000), KB-SHOT-RESOLVE1 in docs/limits.md. The sRGB transfer
+// functions, IEC 61966-2-1:1999. Blue-noise dither arrays by the void-and-cluster method, Ulichney, "The
+// void-and-cluster method for dither array generation", Proc. SPIE 1913, 1993; blue noise for dithering, Ulichney, "Dithering with blue noise", Proc. IEEE 76(1), 1988. The
 // triangular (TPDF) dither: Lipshitz, Wannamaker and Vanderkooy, "Quantization and Dither: A Theoretical Survey", J.
 // AES 40(5), 1992; Wannamaker, Lipshitz, Vanderkooy and Wright, "A Theory of Nonsubtractive Dither", IEEE TSP 48(2),
 // 2000, https://doi.org/10.1109/78.823966; blue noise remapped to the triangular law, Wronski, "Dithering part three:
@@ -49,6 +55,52 @@ export function areaWeights(from, to) {
 }
 
 /**
+ * The colour's resolve filter from `from` pixels to `to` pixels along one axis, laid out like `areaWeights`: Keys' cubic
+ * convolution kernel with a = -0.5 (Catmull-Rom), two output pixels either side of output pixel j's centre, read at the
+ * input pixels' centres and scaled to add up to 1 (a pixel at the frame's edge loses the taps beyond it). Against the box
+ * of `areaWeights` it keeps the detail under half the Nyquist rate (slanted-edge MTF at 0.25 cycles a pixel 0.93, the
+ * box 0.92 at a 2x step) and lets almost nothing above Nyquist fold back as single bright or dark pixels (0.06 at 0.75
+ * cycles, the box 0.36), and its sharpness is the same at every step, where the box's blurs at a step that is not a
+ * whole number (KB-SHOT-RESOLVE1). At the same size it is the identity. The last weight takes what rounding leaves, so
+ * the weights summed in order are exactly 1 and a flat field stays exact.
+ */
+export function cubicWeights(from, to) {
+  const scale = from / to,
+    // Upsampling reads the input at its own spacing; downsampling stretches the kernel over the output's.
+    span = Math.max(scale, 1),
+    first = new Int32Array(to),
+    count = new Int32Array(to),
+    offset = new Int32Array(to),
+    list = [];
+  const keys = (x) => {
+    const t = Math.abs(x);
+    return t < 1 ? (1.5 * t - 2.5) * t * t + 1 : t < 2 ? ((-0.5 * t + 2.5) * t - 4) * t + 2 : 0;
+  };
+  for (let j = 0; j < to; j++) {
+    const centre = (j + 0.5) * scale,
+      start = Math.max(0, Math.ceil(centre - 2 * span - 0.5)),
+      end = Math.min(from - 1, Math.floor(centre + 2 * span - 0.5)),
+      taps = [];
+    let total = 0;
+    for (let i = start; i <= end; i++) {
+      const w = keys((i + 0.5 - centre) / span);
+      taps.push(w);
+      total += w;
+    }
+    first[j] = start;
+    offset[j] = list.length;
+    count[j] = taps.length;
+    let sum = 0;
+    for (let k = 0; k < taps.length; k++) {
+      const w = k === taps.length - 1 ? 1 - sum : taps[k] / total;
+      list.push(w);
+      sum += w;
+    }
+  }
+  return { first, count, offset, weights: Float64Array.from(list) };
+}
+
+/**
  * Adds one sub-frame to `sum` (linear RGB, three floats a pixel): 8-bit sRGB RGBA bytes through a 256-entry table, or
  * half floats (`rgba16float`, sRGB-encoded, clamped to 0 to 1) from `half` with `stride` 16-bit words a row.
  */
@@ -79,8 +131,8 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
 }
 
 /**
- * The kept frame from the summed sub-frames: the mean of `count` sub-frames, the area filter from `width` x `height`
- * to `outWidth` x `outHeight`, then one encode to 8-bit sRGB with the blue-noise dither `noise` (ranks 0 to n - 1 of a
+ * The kept frame from the summed sub-frames: the mean of `count` sub-frames, the Catmull-Rom filter (`cubicWeights`) from
+ * `width` x `height` to `outWidth` x `outHeight`, then one encode to 8-bit sRGB with the blue-noise dither `noise` (ranks 0 to n - 1 of a
  * `noiseSize` square, tiled; each channel reads it at its own offset), remapped to a triangular law two levels wide so
  * the dither's noise does not depend on where a colour falls between two codes, so the step from float to 8 bits leaves no
  * bands in slow gradients. Returns RGBA bytes, alpha 255, row 0 at the top. `precise` (a Float32Array of
@@ -90,8 +142,10 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
 export function resolveFrame({ sum, width, height, count, outWidth, outHeight, noise, noiseSize, precise }) {
   if (precise && precise.length !== outWidth * outHeight * 3)
     throw new RangeError(`precise holds ${precise.length} floats, not ${outWidth} x ${outHeight} x 3`);
-  const across = areaWeights(width, outWidth),
-    down = areaWeights(height, outHeight),
+  // The colour takes the Catmull-Rom filter (cubicWeights, KB-SHOT-RESOLVE1); its overshoot past 0 or 1 at a hard edge
+  // is clipped by the encode below. Masks, motion and nearness keep the area filter: they are shares of the footprint.
+  const across = cubicWeights(width, outWidth),
+    down = cubicWeights(height, outHeight),
     rows = new Float32Array(outWidth * height * 3);
   for (let y = 0; y < height; y++)
     for (let j = 0; j < outWidth; j++) {
