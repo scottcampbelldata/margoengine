@@ -1207,7 +1207,7 @@ class Multibody {
     pinJoint(joint: PhysicsJoint, on?: boolean, give?: {
         stiffness: number;
         damping?: number;
-    }): this;
+    }, clamp?: boolean): this;
     implicitMotors(link: PhysicsBody): boolean;
     remove(): void;
     markRemoved(): void;

@@ -9693,7 +9693,7 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
     undamped bending spring stiffer than the step resolves rings at the step's own rate instead of dying out; a damping
     time (default 0.005 s) takes such modes out.
 - By method, the ends:
-  - A clamp to `'fixed'` at the start is the tree's root and solved with its springs; any other clamp turns as a joint spring in the joint passes, which holds a light link only up to about EI / l of a few links.
+  - A clamp to `'fixed'` at the start is the tree's root and solved with its springs. Any other clamp (2026-11-29) is a pin whose turn, twice a link's bending and twisting springs, the tree solves with the rod's springs beside the pin (`pinJoint`'s clamp), so it holds as the root does at any stiffness: a clamped-clamped beam rings within 1.03 % of its closed form at 20 links and 0.41 % at 40, at 240 steps a second. A clamp to a moving body is answered by that body's inverse inertia within the step (its turn and its pin's push taken apart, without the cross terms of the arm between them).
   - A pin's gap under a load F is F h^2 / (10^6 m), m the end link's mass, and its pull is handed to the other body after the tree's solve.
   - A line pulled taut by a kinematic body stretches without end, as a kinematic body cannot be held.
 - By method, the water:

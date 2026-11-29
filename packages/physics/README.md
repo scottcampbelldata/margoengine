@@ -553,7 +553,9 @@ Rest shape and ends:
 - `rod.release('end')` casts an end off, as a line is let go from a hull.
 
 Pins are held in the tree's solve with the rod's springs. A cable pulled taut between two pins stays closed at both, and
-each pinned end stretches by its half link.
+each pinned end stretches by its half link. A clamped end's turn is held there too, so a rod clamped at both ends, or to a
+hull, is as stiff at each clamp as at its root: a beam clamped at both ends rings within 1 % of the clamped-clamped
+closed form at 20 links.
 
 `loads` puts the rod in water: `segmentLoads(sea)` from `@margoengine/physics/loads`, where `sea` is a `SpectralSea` or
 anything with `water.sample`, `elevation` and `density`. Below the surface each link then feels:
@@ -3649,9 +3651,10 @@ Two kinds of joint can be solved inside the tree's own direct solve instead of t
   stiff chain of motor springs stays stable. A joint at a time, the joint passes let a 32-link chain of 7.7 N m² run away.
   A spring on a turn is stepped by the trapezoidal rule and keeps its energy (an undamped one rings on; a plucked rod rings
   down at its own damping), a spring on a slide and every damper by backward Euler.
-- `multibody.pinJoint(joint, true, give?)` holds a joint from a tree body to a body outside the tree as a stiff spring
-  between its anchors. The outside body gets the pull back. `give` lets the pin stretch along its link as a spring, the
-  half link at a rod's pinned end.
+- `multibody.pinJoint(joint, true, give?, clamp?)` holds a joint from a tree body to a body outside the tree as a stiff
+  spring between its anchors. The outside body gets the pull back. `give` lets the pin stretch along its link as a spring,
+  the half link at a rod's pinned end. `clamp: true` also holds the joint's turning motors (force model, no cap or limit)
+  in the tree's solve, the rod's clamped end.
 
 Rods are built on both (`@margoengine/physics/rod`).
 

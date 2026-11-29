@@ -986,3 +986,52 @@ test("a rod in water rings along itself at its own axial frequency, and snaps at
     `the snap peaked at ${wet.first / hz} s, the round trip ${round} s`,
   );
 });
+
+test("a rod clamped at both ends rings at the clamped-clamped beam's frequency, its far clamp held as its root", () => {
+  // A 1 m rod of radius 2 mm (mu 0.0126 kg/m, EI 3.2 N m^2) clamped to fixed points at both ends: its first mode rings at
+  // beta^2 / (2 pi L^2) sqrt(EI / mu), beta 4.7300 (56.8 Hz). The far clamp is a pin whose turn the tree solves with the
+  // rod's springs, as its root's: held one joint at a time in the joint passes, its stiffness against a link this light
+  // (h^2 k / I of about 300 at 240 steps a second) threw the rod out past 1e15 m (KB-PHYS-RODCLAMP1). Measured -1.03 % at
+  // 20 links and -0.41 % at 40, the discrete beam's second-order convergence; held to 1.5 % and 0.6 %, and the error to fall.
+  const L = 1,
+    r = 0.002,
+    rho = 1000,
+    EI = 3.2,
+    hz = 240,
+    mu = rho * Math.PI * r * r,
+    exact = (4.730040745 ** 2 / (2 * Math.PI * L * L)) * Math.sqrt(EI / mu),
+    errors = [];
+  for (const n of [20, 40]) {
+    const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / hz });
+    const rod = new Rod(physics, {
+      start: [0, 0, 0],
+      end: [L, 0, 0],
+      segments: n,
+      radius: r,
+      density: rho,
+      bendStiffness: EI,
+      twistStiffness: EI,
+      damping: 0,
+      attachStart: 'fixed',
+      attachEnd: 'fixed',
+      clamp: 'both',
+      body: { canSleep: false },
+    });
+    const ys = [];
+    for (let i = 0; i < hz / 2; i++) {
+      physics.step();
+      ys.push(rod.points()[3 * (n / 2) + 1]);
+    }
+    physics.dispose();
+    const mean = ys.reduce((a, b) => a + b, 0) / ys.length,
+      ups = [];
+    for (let i = 1; i < ys.length; i++)
+      if (ys[i - 1] < mean && ys[i] >= mean) ups.push(i - 1 + (mean - ys[i - 1]) / (ys[i] - ys[i - 1]));
+    errors.push(((ups.length - 1) * hz) / (ups[ups.length - 1] - ups[0]) / exact - 1);
+  }
+  assert.ok(
+    Math.abs(errors[0]) < 0.015 && Math.abs(errors[1]) < 0.006,
+    `off the closed form by ${errors} at 20 and 40 links`,
+  );
+  assert.ok(Math.abs(errors[1]) < Math.abs(errors[0]), `the error ${errors} falls with the links`);
+});

@@ -377,7 +377,7 @@ export class Rod implements PhysicsAttachment {
     owner.attach(this);
   }
 
-  /** Holds an end to a body or a fixed point, pinned or clamped (a joint of its own, solved in the joint passes). */
+  /** Holds an end to a body or a fixed point, pinned or clamped: a joint of its own, held in the tree's solve with its springs. */
   private hold(
     end: RodEnd,
     target: PhysicsBody | 'fixed' | undefined,
@@ -407,19 +407,24 @@ export class Rod implements PhysicsAttachment {
       anchorA: local,
       anchorB: anchor,
     });
-    if (clamp)
-      // The rest turn of the link in the body's frame; half a link bends here, so twice a link's springs. One joint, so the
-      // joint passes hold it as the implicit spring of its two bodies.
+    if (clamp) {
+      // The rest turn of the link in the body's frame; half a link bends here, so twice a link's springs, bending about the
+      // link's X and Z and twisting about its Y, as the root's clamp, with the rod's damping. The tree holds them in its
+      // solve with the pin (`pinJoint`'s clamp), so the end holds as firmly as a clamped root.
       joint.setRotationMotor(mul(conj(r), frame), {
-        stiffness: (2 * Math.max(bend, twist)) / l,
-        damping: 0,
+        stiffness: (2 * bend) / l,
+        damping: (this.damping * 2 * bend) / l,
         model: 'force',
       });
+      const columns = this.owner.kernel.columns;
+      columns.jointStiffness4[joint.row] = (2 * twist) / l;
+      columns.jointDamping4[joint.row] = (this.damping * 2 * twist) / l;
+    }
     // The pin is held in the tree's solve with the rod's springs, so a rod pulled taut between two pins stays closed at them.
     // Its half link stretches along the link as the rest of the rod does, twice a link's axial spring.
     const { axial } = this.stiffness,
       give = axial === Infinity ? undefined : { stiffness: (2 * axial) / l, damping: (this.damping * 2 * axial) / l };
-    this.multibody.pinJoint(joint, true, give);
+    this.multibody.pinJoint(joint, true, give, clamp);
     this.ends[end].joint = joint;
   }
 

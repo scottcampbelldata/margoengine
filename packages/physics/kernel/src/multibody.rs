@@ -34,6 +34,10 @@ pub const JOINT_PIN: u32 = 1 << 6;
 /// JOINT_ELASTIC's bit for a pin that gives way along its link's own +Y axis as a spring of JOINT_STIFFNESS_1 (N/m) and
 /// JOINT_DAMPING_1 (N s/m): the half link a rod's pinned end stands for, which stretches as the rest of the rod does.
 pub const JOINT_PIN_ALONG: u32 = 1 << 7;
+/// JOINT_ELASTIC's bit for a pin that also clamps: its rotation drive's force-model motors (the turn of its link against the
+/// other body, a rod's clamped end) are held in the tree's solve beside the pin (`add_pins`), as the tree's own joints' turning
+/// springs are, not one joint at a time in the joint passes, which held a light link only to about EI / l of a few links.
+pub const JOINT_PIN_CLAMP: u32 = 1 << 8;
 /// A pin's stiffness over a substep, in its link's own mass: h^2 k = PIN_STIFFNESS m. Its gap under a load F is then
 /// F h^2 / (PIN_STIFFNESS m): a millionth of how far F moves the link alone in a substep, and the tree's matrices still hold
 /// it, a ratio of 10^6 in doubles of 16 digits.
@@ -564,6 +568,107 @@ impl World {
     /// A link's own cost with its pins over a substep of `h`: each a zero-length spring of h^2 k = PIN_STIFFNESS m between its
     /// anchors, backward Euler, the other anchor moving as it moves now: h^2 k J^T J on the mass matrix and
     /// J^T (h^2 k v_other - h k gap) on the right side, J the anchor's velocity from the link's twist.
+    /// The axes (bits 3 to 5) of a clamping pin's turning motors that its tree holds (JOINT_PIN_CLAMP): force-model motors with
+    /// no cap and no limit, while the pin joins a link of a tree that holds to a body outside it.
+    fn clamp_springs(&self, joint: usize) -> u32 {
+        let elastic = self.uu(JOINT_ELASTIC, joint);
+        let flags = self.uu(JOINT_FLAGS, joint);
+        if elastic & JOINT_PIN == 0 || flags & JOINT_ALIVE == 0 || flags & JOINT_IDLE != 0 {
+            return 0;
+        }
+        let (a, b) = (self.uu(JOINT_A, joint) as usize, self.uu(JOINT_B, joint) as usize);
+        let tree = |x: usize| {
+            let role = self.uu(MB_ROLE, x);
+            if role == 0 { NONE } else if role == 1 { x as u32 } else { self.uu(MB_ROOT, x) }
+        };
+        let (ta, tb) = (tree(a), tree(b));
+        let link = if ta != NONE && ta != tb { a } else if tb != NONE && ta != tb { b } else { return 0 };
+        let root = tree(link) as usize;
+        if self.uu(MB_HELD, root) == 0 {
+            return 0;
+        }
+        let mut held = 0;
+        for k in 3..6 {
+            let on = flags & (JOINT_MOTOR_ON << k) != 0 && flags & (JOINT_MOTOR_FORCE << k) != 0 && flags & (JOINT_LIMIT << k) == 0;
+            if on && self.s(JOINT_CAP_0 + k, joint) == f32::INFINITY {
+                held |= 1 << k;
+            }
+        }
+        held
+    }
+
+    /// A clamping pin's turning spring on `body`, its link, over a substep: the angular impulse -(C (w_body - w_other) + pull).
+    /// The axes a_k are frame A's (a ball joint's, whose rotation motor sets frame A to its target; a cone's drive target, as
+    /// `drive_rows` takes it), theta_k frame B's turn from there as a rotation vector along them; each axis's spring by the trapezoidal rule (ELASTIC) and its damper by backward Euler,
+    /// as the tree's own turning springs (`project_tree`): C = sum (h^2 k / 4 + h d) a a^T and pull = sum (s h k theta + h^2 k
+    /// qd0 / 4 - s h d speed) a, qd0 the link's turn rate against the other's along a at the substep's start and s = 1 when the
+    /// link is the joint's body B, -1 when A. A moving other body answers within the step through its inverse inertia W, as a
+    /// pin's does (`pin_terms`): C and pull through (I + C W)^-1.
+    fn clamp_terms(&self, joint: usize, body: usize, other: usize, h: f64, springs: u32) -> ([[f64; 3]; 3], D3) {
+        let on_b = self.uu(JOINT_B, joint) as usize == body;
+        let (a, b) = if on_b { (other, body) } else { (body, other) };
+        let drive = self.uu(JOINT_FLAGS, joint) & JOINT_DRIVE != 0;
+        let target = self.pose_rotation(a).mul(if drive { self.q(JOINT_DRIVE_X, joint) } else { self.q(JOINT_FRAME_A_X, joint) });
+        let frame_b = if drive { self.pose_rotation(b) } else { self.pose_rotation(b).mul(self.q(JOINT_FRAME_B_X, joint)) };
+        let mut left = target.conjugate().mul(frame_b);
+        if left.w < 0.0 {
+            left = Q { x: -left.x, y: -left.y, z: -left.z, w: -left.w };
+        }
+        let turn = d3(left.to_rotation_vector());
+        let sign = if on_b { 1.0 } else { -1.0 };
+        let began = sub(self.start_twist(body).1, self.start_twist(other).1);
+        let (mut c, mut pull) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+        for k in 3..6 {
+            if springs & (1 << k) == 0 {
+                continue;
+            }
+            let axis = d3(target.rotate(UNIT[k - 3]));
+            let (stiffness, damping) = (self.s(JOINT_STIFFNESS_0 + k, joint) as f64, self.s(JOINT_DAMPING_0 + k, joint) as f64);
+            let speed = self.s(JOINT_SPEED_0 + k, joint) as f64;
+            let spring = ELASTIC * h * h * stiffness;
+            let rate = (0..3).map(|i| began[i] * axis[i]).sum::<f64>();
+            let push = sign * h * stiffness * turn[k - 3] + spring * rate - sign * h * damping * speed;
+            for i in 0..3 {
+                for j in 0..3 {
+                    c[i][j] += (spring + h * damping) * axis[i] * axis[j];
+                }
+                pull[i] += push * axis[i];
+            }
+        }
+        if self.flags(other) & KIND != DYNAMIC {
+            return (c, pull);
+        }
+        let frame = self.pose_rotation(other).mul(self.q(INERTIA_FRAME_X, other));
+        let inverse_inertia = self.v(INVERSE_INERTIA_X, other);
+        let mut w_ = [[0.0f64; 3]; 3];
+        for j in 0..3 {
+            let column = d3(crate::integrate::apply_inverse_inertia(inverse_inertia, frame, UNIT[j]));
+            for i in 0..3 {
+                w_[i][j] = column[i];
+            }
+        }
+        let mut m = [[0.0f64; 3]; 3];
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] = if i == j { 1.0 } else { 0.0 };
+                for k in 0..3 {
+                    m[i][j] += c[i][k] * w_[k][j];
+                }
+            }
+        }
+        let inverse = invert3(m);
+        let (mut c_out, mut pull_out) = ([[0.0f64; 3]; 3], [0.0f64; 3]);
+        for i in 0..3 {
+            for j in 0..3 {
+                for k in 0..3 {
+                    c_out[i][j] += inverse[i][k] * c[k][j];
+                }
+                pull_out[i] += inverse[i][j] * pull[j];
+            }
+        }
+        (c_out, pull_out)
+    }
+
     fn add_pins(&self, body: usize, h: f64, m: &mut M6, r: &mut V6) {
         self.each_pin(body, |w, joint, other| {
             let (gap, speed, arm) = w.pin_geometry(joint, body, other);
@@ -617,6 +722,20 @@ impl World {
                         m[3 + i][3 + j] += k;
                         r[3 + i] -= k * spin[j];
                     }
+                }
+            }
+            // A clamp's turn, on the link's spin: C on its diagonal block and C w_other - pull on its right side.
+            let springs = w.clamp_springs(joint);
+            if springs != 0 {
+                let (c, pull) = w.clamp_terms(joint, body, other, h, springs);
+                let spin = d3(w.v(ANGULAR_X, other));
+                for i in 0..3 {
+                    let mut cw = 0.0;
+                    for j in 0..3 {
+                        m[3 + i][3 + j] += c[i][j];
+                        cw += c[i][j] * spin[j];
+                    }
+                    r[3 + i] += cw - pull[i];
                 }
             }
         });
@@ -713,7 +832,7 @@ impl World {
     /// Gives each pin's other body what its pin pulled on the link with, the other way: the impulse -(C (v_p - v_other) + pull)
     /// the link took in the solve with the springs (`pin_terms`), `twist` its speeds there.
     fn react_pins(&mut self, body: usize, h: f64, twist: &V6) {
-        let mut pushes: [(usize, D3, D3); 4] = [(usize::MAX, [0.0; 3], [0.0; 3]); 4];
+        let mut pushes: [(usize, D3, D3, D3); 4] = [(usize::MAX, [0.0; 3], [0.0; 3], [0.0; 3]); 4];
         let mut count = 0;
         self.each_pin(body, |w, joint, other| {
             if w.flags(other) & KIND != DYNAMIC || count == pushes.len() {
@@ -739,14 +858,29 @@ impl World {
             }
             let there = sub(d3(w.pose_center(body)), [0.0; 3]);
             let point = [there[0] + arm[0] - gap[0], there[1] + arm[1] - gap[1], there[2] + arm[2] - gap[2]];
-            pushes[count] = (other, [-on_link[0], -on_link[1], -on_link[2]], point);
+            // A clamp's turn gives the other body the link's angular impulse back.
+            let mut turned = [0.0; 3];
+            let springs = w.clamp_springs(joint);
+            if springs != 0 {
+                let (c, pull) = w.clamp_terms(joint, body, other, h, springs);
+                let spin = d3(w.v(ANGULAR_X, other));
+                for i in 0..3 {
+                    let mut cs = 0.0;
+                    for k in 0..3 {
+                        cs += c[i][k] * (twist[3 + k] - spin[k]);
+                    }
+                    turned[i] = cs + pull[i];
+                }
+            }
+            pushes[count] = (other, [-on_link[0], -on_link[1], -on_link[2]], point, turned);
             count += 1;
         });
-        for &(other, impulse, point) in pushes.iter().take(count) {
+        for &(other, impulse, point, turned) in pushes.iter().take(count) {
             let imp = v3(impulse[0] as f32, impulse[1] as f32, impulse[2] as f32);
             let arm = v3(point[0] as f32, point[1] as f32, point[2] as f32).sub(self.pose_center(other));
             let frame = self.pose_rotation(other).mul(self.q(INERTIA_FRAME_X, other));
-            let turn = crate::integrate::apply_inverse_inertia(self.v(INVERSE_INERTIA_X, other), frame, arm.cross(imp));
+            let moment = arm.cross(imp).add(v3(turned[0] as f32, turned[1] as f32, turned[2] as f32));
+            let turn = crate::integrate::apply_inverse_inertia(self.v(INVERSE_INERTIA_X, other), frame, moment);
             self.set_v(LINEAR_X, other, self.v(LINEAR_X, other).add(imp.scale(self.s(INVERSE_MASS, other))));
             self.set_v(ANGULAR_X, other, self.v(ANGULAR_X, other).add(turn));
         }
@@ -823,6 +957,9 @@ impl World {
         let elastic = self.uu(JOINT_ELASTIC, joint);
         if elastic == 0 {
             return 0;
+        }
+        if elastic & JOINT_PIN_CLAMP != 0 {
+            return self.clamp_springs(joint);
         }
         let b = self.uu(JOINT_B, joint) as usize;
         if self.uu(MB_ROLE, b) != 2 || self.uu(MB_JOINT, b) as usize != joint || self.uu(MB_HELD, self.uu(MB_ROOT, b) as usize) == 0 {

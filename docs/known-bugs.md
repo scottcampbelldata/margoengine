@@ -6223,6 +6223,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   ("a rod in water rings along itself...") and `packages/physics/tests/cosserat-rod.test.js` ("in water a rod rings and
   snaps along itself as in air...").
 
+### Fixed 2026-11-29: a clamp other than a rod's root held only as a joint spring (KB-PHYS-RODCLAMP1, physics kernel)
+
+- **Repro:** a 1 m rod of radius 2 mm (EI 3.2 N m^2) clamped to fixed points at both ends, 20 links at 240 steps a
+  second: its far clamp's turning spring, solved one joint at a time in the joint passes against so light a link (h^2 k
+  / I of about 300), threw the rod out past 1e15 m within half a second.
+- **Cause:** only the root's clamp was a joint of the tree; a clamp at the end or to a body was a rotation motor on the
+  pin joint, which the tree's solve did not hold.
+- **Fix:** a pin may also clamp (`JOINT_PIN_CLAMP`, `Multibody.pinJoint`'s `clamp`): its turning motors are springs in
+  the tree's solve beside the pin, the trapezoidal rule on their stiffness as the tree's own turning springs, a moving
+  other body answering through its inverse inertia, and the joint passes leave them to the tree. `Rod` clamps its ends so,
+  bending and twisting each with twice a link's spring and the rod's damping. Regression:
+  `packages/physics/tests/rod.test.js` ("a rod clamped at both ends rings at the clamped-clamped beam's frequency...").
+
 ### Fixed 2026-11-29: a large load on a light link of a tree went wrong at the default substep (KB-PHYS-TREELOAD1, physics kernel)
 
 - **Repro:** a `Rod` of steel (radius 5 mm, 1 m, 20 links of 31 g, E 200 GPa) clamped to a fixed root, a moment about

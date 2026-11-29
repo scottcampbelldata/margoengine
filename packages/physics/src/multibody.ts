@@ -282,11 +282,14 @@ export class Multibody {
    * hull, which the joint passes alone, a joint at a time, let open under a stiff rod's pull. The joint keeps its other locks
    * in the joint passes. The other body gets the pin's pull back; `on: false` hands the joint back to the joint passes.
    * `give` lets the pin give way along its link's own +Y axis as a spring (N/m) and damper (N s/m): the half link a rod's
-   * pinned end stands for, which stretches with the rest of the rod (default none: stiff every way).
+   * pinned end stands for, which stretches with the rest of the rod (default none: stiff every way). `clamp` also holds the
+   * joint's turning motors (a ball joint's `setRotationMotor` or axis motors, force model, no cap or limit) in the tree's
+   * solve, as springs on the link's turn against the other body: a rod's end clamped to a wall or a hull as firmly as its
+   * clamped root (default false: the joint passes drive them).
    * @throws MargoError (`state`) for a joint that does not join this tree to a body outside it, or that does not lock all
    * three of its sliding axes; RangeError for a `give` that is not positive and finite.
    */
-  pinJoint(joint: PhysicsJoint, on = true, give?: { stiffness: number; damping?: number }): this {
+  pinJoint(joint: PhysicsJoint, on = true, give?: { stiffness: number; damping?: number }, clamp = false): this {
     this.check();
     const columns = this.owner.kernel.columns,
       inTree = new Set(this.attachedBodies());
@@ -310,7 +313,10 @@ export class Multibody {
       columns.jointDamping1[joint.row] = damping;
     }
     columns.jointElastic[joint.row] =
-      (columns.jointElastic[joint.row] & ~(64 | 128)) | (on ? 64 : 0) | (on && give !== undefined ? 128 : 0);
+      (columns.jointElastic[joint.row] & ~(64 | 128 | 256)) |
+      (on ? 64 : 0) |
+      (on && give !== undefined ? 128 : 0) |
+      (on && clamp ? 256 : 0);
     this.owner.kernel.wake(joint.bodyA.row);
     this.owner.kernel.wake(joint.bodyB.row);
     return this;

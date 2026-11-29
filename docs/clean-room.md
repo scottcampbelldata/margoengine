@@ -20144,10 +20144,11 @@ was read.
   each slice over EA); a uniformly loaded cantilever's w L^4 / 8EI (Euler-Bernoulli) and its shear w L^2 / 2GA
   (Timoshenko, with the section's GA as the solver holds it).
 
-## physics rods: added mass across a link only (SOFT-02, 2026-11-29)
+## physics rods: added mass across a link only, clamps in the tree's solve (SOFT-02, 2026-11-29)
 
-Files: `packages/physics/kernel/src/layout.rs` (`ADDED_ALONG`), `packages/physics/kernel/src/multibody.rs` (`mass6`),
-`packages/physics/src/rod/index.ts`, `packages/physics/src/strands/index.ts` (the load hook only;
+Files: `packages/physics/kernel/src/layout.rs` (`ADDED_ALONG`), `packages/physics/kernel/src/multibody.rs` (`mass6`,
+`JOINT_PIN_CLAMP`, `clamp_springs`, `clamp_terms`, `add_pins`, `react_pins`, `tree_springs`), `packages/physics/src/multibody.ts`
+(`pinJoint`'s `clamp`), `packages/physics/src/rod/index.ts`, `packages/physics/src/strands/index.ts` (the load hook only;
 the strand kernel's stencil is unchanged), the tests
 in `packages/physics/tests/rod.test.js` and `cosserat-rod.test.js`. No rival engine source and no paper's companion code
 was read.
@@ -20163,6 +20164,12 @@ was read.
 - The tests' closed forms: a fixed-free bar's first axial frequency sqrt(EA / mu) / 4L and a suddenly loaded bar's
   peak, twice the static stretch at the wave's round trip 2L / c (K. F. Graff, Wave Motion in Elastic Solids, Oxford 1975,
   chapter 2, the longitudinal waves of a rod, as widely taught).
+- The clamp: the tree's own turning springs (Featherstone, Rigid Body Dynamics Algorithms, Springer 2008, section 7.2, a
+  joint spring as a term of its coordinate; Deul et al. 2018, a rod's bending as such springs; as recorded above), the
+  trapezoidal rule as for KB-PHYS-RODENERGY1, and a moving body's mobility as a pin's (`pin_terms`). The test's closed form:
+  the clamped-clamped Euler-Bernoulli beam's first frequency, beta^2 / (2 pi L^2) sqrt(EI / mu) with beta = 4.7300, the
+  first root of cos(beta) cosh(beta) = 1 (S. Timoshenko, D. H. Young and W. Weaver, Vibration Problems in Engineering,
+  4th ed., Wiley 1974, section 5.3), and the propped cantilever's midspan sag w L^4 / 192 EI.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 
