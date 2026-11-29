@@ -22965,6 +22965,10 @@ portrait's distance, so a cut drew a hard cap at the hairline and stubble as bri
   Physical Behavior of Human Hair", 5th ed., Springer 2012, chapter 1), and in a 760-pixel head-and-shoulders frame a
   pixel spans about 0.3 mm of face, so a brow strand covers part of a pixel and four samples of coverage turn it into
   white sparkle. Blended by its coverage it reads as the grey and white mix of a greying brow.
+- Hair cards a file marks BLEND (2026-11-29) take the coverage cut too: H. Nguyen and W. Donnelly, "Hair Animation
+  and Rendering in the Nalu Demo", GPU Gems 2, chapter 23, Addison-Wesley 2005 (cards drawn first opaque with an alpha
+  test, writing depth, then blended at the edges), and Wyman and McGuire 2017 above: blended cards in one mesh cannot
+  be sorted against each other or against the scalp layer under them, and depth from the coverage cut orders them.
 
 ## Sparse morph targets from file to GPU (`@margoengine/gltf` `sparseAccessor`, `@margoengine/animation` morph pass, 2026-11-29)
 

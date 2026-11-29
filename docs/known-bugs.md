@@ -6,6 +6,17 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: a Character Creator person drew a dark brown band across the top of the head over the hair (KB-HUMANS-SCALPBAND1, humans)
+
+- **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`), front view: a brown
+  dome from the hairline back, white hair only at the sides; a white disc at the temple in three-quarter view.
+- **Cause:** the hair cards (`Hair_Transparency`) are BLEND in the file and wrote no depth. Every skinned CC mesh sits
+  at the scene origin, so the blend sort by node position left file order, and the scalp base (`Hair_Clap`, blended
+  by its coverage at about 0.8 over a brown map) drew after the cards, over them.
+- **Fix:** `addPerson` cuts hair cards a file marks BLEND by sample coverage (`alphaToCoverage`, MASK 0.5), as it does
+  MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
+  Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
+
 ### Fixed 2026-11-29: a Character Creator FBX converted with its cyan vertex-colour mask as COLOR_0, so the whole character drew cyan (KB-FBX-CCCOLOR1, fbx)
 
 - **Repro:** convert the CC old man (`civ_old_man.fbx`, Character Creator 5, not kept in this repository) with

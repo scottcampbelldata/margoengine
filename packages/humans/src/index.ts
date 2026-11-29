@@ -66,9 +66,10 @@ export interface PersonMaterialNames {
   /**
    * Hair that stands for fibres finer than a pixel over the skin, a scalp base or stubble, drawn blended by its
    * coverage instead of cut at its alpha cutoff: a cut makes a hard cap at the hairline and stubble into bright
-   * specks. Each name also covers Character Creator's `<name>_Transparency`. A MASK material of the strand look not
-   * listed here (hair cards in layers) cuts by sample coverage on a multisampled target (`renderState.alphaToCoverage`),
-   * which smooths its edges in any draw order. Default `['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows']`
+   * specks. Each name also covers Character Creator's `<name>_Transparency`. A MASK or BLEND material of the strand
+   * look not listed here (hair cards in layers) cuts by sample coverage on a multisampled target
+   * (`renderState.alphaToCoverage`) and writes depth, which smooths its edges in any draw order and keeps a layer under
+   * it from covering it. Default `['Hair_Clap', 'Stubble', 'Beard', 'Brows', 'Eyebrows']`
    * (Character Creator's scalp base, stubble and brow strands: a hair is 0.05 to 0.1 mm across, under a pixel in any
    * shot wider than the eye, and four samples of coverage alias it into white sparkle). Only materials with the hair
    * look change.
@@ -585,15 +586,25 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
   // scalp base or stubble map into all or nothing per pixel, the aliasing that hashed alpha testing (Wyman and McGuire
   // 2017) and alpha to coverage exist to avoid: those layers blend by their coverage (one sheet over the skin, so the
   // order of its triangles changes little), with the alpha-weighted mip chain (`setAlphaMode`). Cards in layers keep
-  // their cut but take it by sample coverage, which needs no sorting. Both are put back on dispose.
+  // their cut but take it by sample coverage, which needs no sorting. Cards a file marks BLEND take the same cut: blended
+  // cards are drawn in one order for the whole mesh (no sort reaches the cards within it), and they write no depth, so
+  // a layer under them that draws later covers them, as Character Creator's scalp base covered the hair across the
+  // top of the head. Cut by coverage they write depth, the opaque first pass of two-pass hair (Nguyen and Donnelly
+  // 2005), and a layer beneath fails the depth test in any draw order. Both are put back on dispose.
   for (const m of new Set(model.primitives.filter((p) => looks[nameOf(p)] === 'hair').map((p) => p.material))) {
-    if (m.settings[0] !== 1) continue;
+    const mode = m.settings[0];
+    if (mode === 0) continue;
     const name = (m as { name?: string }).name ?? '',
       cutoff = m.settings[1];
     if (layerNames.some((n) => name === n || ccHairOf(name, n))) {
+      if (mode !== 1) continue;
       model.setAlphaMode(m, 'BLEND');
       cleanups.push(() => model.disposed || model.setAlphaMode(m, 'MASK', cutoff));
     } else {
+      if (mode === 2) {
+        model.setAlphaMode(m, 'MASK', 0.5);
+        cleanups.push(() => model.disposed || model.setAlphaMode(m, 'BLEND'));
+      }
       const state = m.renderState;
       m.renderState = { ...state, alphaToCoverage: true };
       cleanups.push(() => (m.renderState = state));

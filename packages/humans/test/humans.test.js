@@ -115,6 +115,18 @@ test('brow strands blend by their coverage by default, not cut', async (t) => {
   assert.deepEqual(strands.settings.slice(0, 2), [1, 0.5], 'dispose cuts them again at their own cutoff');
 });
 
+test('hair cards a file marks BLEND cut by sample coverage, so a scalp layer under them cannot cover them', async (t) => {
+  // Scott's CC old man: Hair_Transparency (the cards) is BLEND and wrote no depth; the scalp base Hair_Clap, drawn after
+  // it, laid its brown over the hair across the top of the head.
+  const cards = await scene(t, { name: 'Hair_Transparency', alphaMode: 'BLEND' }),
+    card = cards.model.primitives[0].material,
+    person = await addPerson(cards.engine, cards.model);
+  assert.deepEqual([card.settings[0], card.renderState?.alphaToCoverage], [1, true], 'cut by coverage, writing depth');
+  person.dispose();
+  assert.equal(card.settings[0], 2, 'dispose blends them again');
+  assert.equal(card.renderState, undefined);
+});
+
 test("Character Creator's hair materials (<name>_Transparency) get the hair look", () => {
   // The material names of a CC5 GLB export (Fauld civ_gypsum_b): every hair mesh's material ends in _Transparency.
   const cc = [
