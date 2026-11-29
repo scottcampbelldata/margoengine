@@ -740,6 +740,7 @@ impl World {
         self.solve_fem(h);
         self.hold_constraint_cells(h);
         self.measure_cell_gas();
+        self.measure_nodal_volumes(h);
     }
 
     /// A pass, after the vertex-block sweep.

@@ -1,3 +1,16 @@
+### Section 5 evidence: nearly incompressible soft cells do not lock (2026-11-29, KB-SOFT-LOCKING1)
+
+The soft kernel's vertex-block cells (`packages/physics/soft-kernel/src/vertex_block.rs`, `mark_nodal_cells`) held a
+nearly incompressible solid's bulk in each tetrahedron, one volume constraint a cell, more than the particles have
+freedoms, so the mesh locked: a rubber ball of Poisson's ratio 0.4998 rang about a quarter stiffer than Hertz allows, and
+Diani's viscoelastic ball near its glass transition kept too much of its bounce (88.5 C: 0.297, measured 0.204). Cells
+of lambda >= 49 mu now hold their bulk at the particles (Bonet and Burton 1998's average nodal pressure tetrahedron),
+exact in each vertex block because a particle's share of volume is linear in one particle's place. Evidence:
+`packages/physics/tests/soft-cells-locking.test.js` (the 0.4998 ball's contact time within 3% of Hertz's ratio to the
+0.45 ball's, 7.6% under before; 1 and 4 threads and a snapshot step to the same bits); the same ball at 88.5 C now
+bounces 0.223 at 8 cells across. Missing: the `rubber` and `network` laws and orthotropic cells keep their bulk in
+each cell (docs/limits.md).
+
 ### Section 5 evidence: IK limbs bend as hinges and keep their side (2026-11-27)
 
 `@margoengine/rigging/ik` (`solvePoseIK`, `solveSkeletonIK`, `addIKChain`) turned each bone by the shortest arc from its

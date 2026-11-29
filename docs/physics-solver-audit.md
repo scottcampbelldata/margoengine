@@ -1642,6 +1642,21 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2, why refining moved away: volumetric locking (Claude laptop), KB-SOFT-LOCKING1 fixed.**
+  - Checked in the coordinator's order. Contact: the floor is a hard constraint inside the passes, so there is no
+    penetration to scale with the cell. Stiffness: an elastic rubbery ball's contact time fell 11% from Poisson 0.45 to
+    0.4998 where Hertz allows 3.7%: the linear tetrahedra locked, about a quarter too stiff (the earlier lane's
+    'Poisson changes it by 0.01' read the restitution, which an elastic ball keeps whatever its stiffness). A locked
+    mesh adds elastic stiffness beside the lossy shear and so lowers the loss tangent the ball sees: worst where the
+    loss is largest, near the transition. The DMA-to-Prony fit was not the cause: the lumped viscoelastic Hertz impact
+    gives the 40 terms and the 12 refitted ones within 1e-3 (88.5 C 0.199 and 0.199; 78.1 C 0.370 and 0.370).
+  - Fix: vertex-block cells of lambda >= 49 mu hold their bulk at the particles (Bonet and Burton 1998), exact in the
+    blocks. 8 across, 1 microsecond: 88.5 C 0.297 to 0.223 (their model 0.229, measured 0.204); 78.1 C 0.513 to
+    0.408 (their model 0.461, measured 0.232). `tests/soft-cells-locking.test.js`.
+  - Mesh with the fix, 88.5 C: uniform 6, 8, 11 across 0.234, 0.223, 0.211; at 8 across with cells graded toward the
+    contact to a half and a quarter of the cell, 0.214 and 0.212: the contact settles. 78.1 C uniform 0.412, 0.408,
+    0.403. The sphere's facets do not matter (48 by 24 against 192 by 96 at 8 across: 0.2226 and 0.2228).
+
 - **2026-11-29, point 2, the cells' Prony series against the same bounce (Claude laptop): built, not yet passing.**
   - Built (43acd065a8): `CellMaterial.relaxation` takes 1 to 16 {strength, time}, every term relaxing the same
     isochoric stress (Simo 1987, eq. 3.11; Holzapfel 1996); one term steps bit for bit as before
