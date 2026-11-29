@@ -3634,6 +3634,30 @@ What holds:
 
    These soil Rn values sit well above the 0.15 used. Take Rn and Rt for soil and debris from one set, hold out the other, keep Roth's range check, and bound each by the measurements' standard deviations.
 
+## Pass 14, 2026-11-28 (`main` at d167822df)
+
+VERIFIED 1. FIRE-05 is the first row to be VERIFIED.
+
+### FIRE-05 explosive source and fragments (`@margoengine/physics/explosive`, commit d167822df), owner Claude: VERIFIED (d167822df, 2026-11-28)
+
+Only pass 13's one item and what its fix changed were checked.
+
+**Checked.** The diff of `flight.ts`, the kernel's `lib.rs` and `tests/explosive-rock.test.js`. Every `tests/explosive*.test.js` and `tests/coupling/explosive*.test.js` file: 77 tests, 77 pass (on the physics package built from d167822df).
+
+**The item, done.**
+- **Values set from the source.** `landing: 'soil'` now rebounds at Robotham, Wang and Walton's (1995) measured means for an uncovered limestone blast pile: Rn 0.315 (SD 0.064) and Rt 0.712 (SD 0.116). They are set straight from the paper, not fitted, and the TypeScript and the kernel change alike.
+- **Held-out check.** Pfeiffer and Bowen's (1989) soft soil (Rn 0.28–0.32, Rt 0.80–0.83) is held out. Each range's middle lies within one of Robotham's standard deviations and both its ends within two, a bound derived from the measurements' scatter.
+- **Roth's range check** still passes on the new soil.
+- **Sources.** Both are cited in full in the source (Trans. Instn Min. Metall. A 104, 1995, A25–A33; Bull. Assoc. Eng. Geol. 26(1), 1989, 135–146) and in `docs/clean-room.md`, read through Rocscience's restitution table. They are typed values, not a downloaded database.
+
+**Against the standard.** Every item of passes 6, 7, 10, 12 and 13 is done:
+- Each validation test asserts against a cited civil measurement or exact solution, with a bound derived from the data's scatter, and fitted values are held out.
+- The remaining limits are judged beyond the bar: fragment spin and one bounce per step, as pass 13 records.
+- Coupling to the neighbours on `main` a film uses: the terrain bed, rigid bodies, breakables, hull plates, the crater, dust and blast loading. The hot-gas field waits for FIRE-03, which is not built.
+- Errors are coded.
+- The flight kernel runs on threads to the same bits, with work counts recorded.
+- Film direction is seeded.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
