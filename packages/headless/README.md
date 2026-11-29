@@ -707,8 +707,8 @@ console.log(lookReport([{ name: 'hearth', frame, results: rows }]).markdown.spli
 | `skyClip` | % of sky pixels with a channel at 254 or more | 0.5 | the frame; the `sky` mask if there is one, else `sky-coverage` if there is one |
 | `grain` | noise standard deviation in 8-bit codes (Immerkaer's estimator, blind to ramps) | 1.5 | the frame; measured in the `sky` mask if there is one |
 | `speckle` | pixels 24 codes above or below all eight neighbours, per million | 50 | the frame |
-| `banding` | % of pixels in flat runs of 6 or more split by a step of 1.5 to 12 codes, a skipped code | 1 | the frame |
-| `flat` | % of pixels at the centre of a constant 65 x 65 window, black and white left out | 5 | the frame |
+| `banding` | % of pixels in flat runs of 6 or more split by a step of 1.5 to 12 codes, a skipped code; with the probe's `precise` frame, the worse of the frame and its pre-dither codes | 1 | the frame; `precise` to also judge the pre-dither codes |
+| `flat` | % of pixels at the centre of a constant 65 x 65 window, black and white left out; with the probe's `precise` frame, the worse of the frame and its pre-dither codes | 5 | the frame; `precise` to also judge the pre-dither codes |
 | `blocks` | % of the frame in tiles with steps repeating at the 8-pixel froxel pitch | 1 | the frame |
 | `horizonSeam` | luma step at the analytic horizon beyond its surroundings, codes (median over the columns with sky just above the line) | 6 | the camera's `viewProjection` and the `sky` mask (an interior's line runs across walls, not a horizon) |
 | `waterSeam` | the same at the water line, the top edge of the `water` mask | 6 | the `water` mask |
@@ -745,6 +745,29 @@ console.log(lookReport([{ name: 'hearth', frame, results: rows }]).markdown.spli
 | `stairs`, `colourEdges`, `chromaSmear`, `penumbra`, `penumbraPlants`, `shimmerMoving`, `motionBlur`, `silhouette`, `silhouetteShape`, `bounce`, `shadowTint`, `albedoOf(frame, masks)`, `GROUND_ALBEDO_LEVELS`, `GROUND_BLOCK`, `PARALLAX_STEP` (1.25: how much farther a surface must be for a camera-moved surface's blur to reach it), `nightLuma`, `nightPeak`, `reprojectionMotion(depth, viewProjection, nextViewProjection, width, height)`, `depthFromDistance(distance, eye, viewProjection, width, height, { water, plane, far })` (NDC depth from each pixel's distance to the eye, for `reprojectionMotion`; pixels with no distance meet the sea plane where `water` is 128 or more, or are `far` away), `detailKeptFloor(family)` (T7: 0.5, and 0.6 for `animatedFeature`, as `LOOK_FAMILY_DETAIL_KEPT`) | The clean-frame checks (below), each alone with its `bound`; `reprojectionMotion` gives the motion of every pixel of a still world seen by a moving camera. |
 | `LOOK_FAMILY_BOUNDS`, `LOOK_FAMILY_NAMES`, `familyBounds(name)` | The look families and their bounds. |
 | `luma(frame)`, `lookBound(bound)`, `LOOK_CHECKS` | BT.709 luma on 0 to 255, a bound as `[low, high]`, and each check's default bound, unit and meaning. |
+
+**Flat and banding before the dither** (KB-SHOT-DITHERMOD1, 2026-11-29). The shot tool's 8-bit encode adds a
+triangular dither two levels wide, which breaks every run of identical pixels on the delivered frame, so a flat or banded
+area of the scene shows only in the colours the encode was given. `flat` and `banding` take `codes`, the precise frame
+(RGB floats, sRGB coded 0 to 1), round it to 8-bit codes with no dither (`preDither`), run on both and give the worse
+value, with `detail.frame` and `detail.codes`; `checkProbe` passes a probe's `precise` frame as `codes`. A window left
+identical by the old rectangular dither lies within 1/8192 of one code, so flat on the codes counts every window the
+old encode counted.
+
+```ts
+import { flat, banding, preDither } from '@margoengine/headless/look';
+
+const width = 128,
+  height = 128,
+  // The colours before the encode: one grey, half a level off a code.
+  precise = { width, height, data: new Float32Array(width * height * 3).fill(120.5 / 255) },
+  frame = { width, height, data: new Uint8Array(width * height * 4) };
+// The delivered frame: 120 or 121 in a pattern, as a dither leaves it.
+for (let i = 0; i < width * height; i++) frame.data.set([120 + (i % 2), 120 + (i % 2), 120 + (i % 2), 255], i * 4);
+const row = flat(frame, { codes: precise });
+console.log(row.detail.frame, row.detail.codes, row.pass); // 0 25 false: the scene is flat
+console.log(banding(frame, { codes: precise }).value, preDither(precise).data[0]); // 0 121
+```
 
 **T6 limits that follow the light** (KB-LOOK-TV-PALL1, 2026-11-26). A probe may carry the light its frame was shaded
 with, `light: { sun: { direction, intensity, colour }, ambient }` (the shot tool records it on every probe: the sun as

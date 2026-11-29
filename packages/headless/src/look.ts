@@ -158,6 +158,37 @@ export interface BandingOptions extends RegionOptions {
   minStep?: number;
   /** Steps above this many codes are edges of things, not bands. Default 12. */
   maxStep?: number;
+  /** The frame before its dither ({@link PreciseFrame}): banding also runs on its colours rounded to 8-bit codes, and
+   * the worse of the two is the value ({@link preDither}). */
+  codes?: PreciseFrame;
+}
+
+/**
+ * The precise frame rounded to 8-bit codes with no dither, as an RGBA frame (alpha 255): the colours the scene gave
+ * the encode. A dither two levels wide (the shot tool's, KB-SHOT-DITHERMOD1) breaks every run of identical pixels on
+ * the delivered frame, so a flat or banded area of the scene shows only here. A window of identical pixels after a
+ * rectangular dither lies within 1/8192 of one code, so it rounds to one code: flat on these codes counts every window
+ * the old encode counted, and more.
+ */
+export function preDither(precise: PreciseFrame): LookImage {
+  const { width, height, data } = precise ?? ({} as PreciseFrame);
+  if (!(width > 0) || !(height > 0) || !(data instanceof Float32Array) || data.length !== width * height * 3)
+    throw rangeError('A precise frame holds three floats per pixel (RGB, sRGB coded 0 to 1)', 'headless');
+  const out = new Uint8Array(width * height * 4);
+  for (let i = 0, j = 0; i < width * height; i++, j += 3) {
+    for (let c = 0; c < 3; c++) {
+      const v = Math.round(data[j + c] * 255);
+      out[i * 4 + c] = v < 0 ? 0 : v > 255 ? 255 : v;
+    }
+    out[i * 4 + 3] = 255;
+  }
+  return { width, height, data: out };
+}
+
+/** The worse of a check on the delivered frame and on its pre-dither codes; both values in the detail. */
+function worse(final: LookResult, codes: LookResult): LookResult {
+  const take = codes.value > final.value ? codes : final;
+  return { ...take, detail: { ...take.detail, frame: final.value, codes: codes.value } };
 }
 
 /**
@@ -167,6 +198,15 @@ export interface BandingOptions extends RegionOptions {
  * in the gradient's histogram that show as bands. Dithered or textured areas have no long runs and pass.
  */
 export function banding(frame: LookImage, options: BandingOptions = {}): LookResult {
+  const { codes, ...rest } = options;
+  if (!codes) return bandingOf(frame, rest);
+  checkImage(frame);
+  const image = preDither(codes);
+  sameSize(frame, image, 'precise frame');
+  return worse(bandingOf(frame, rest), bandingOf(image, rest));
+}
+
+function bandingOf(frame: LookImage, options: Omit<BandingOptions, 'codes'>): LookResult {
   const { mask, minRun = 6, minStep = 1.5, maxStep = 12, bound } = options;
   const { width, height, data } = frame,
     y = luma(frame),
@@ -208,14 +248,24 @@ export interface FlatOptions extends RegionOptions {
   /** Half the side of the constant window: 32 is a 65 x 65 window, wider than the one-code steps of a slow 8-bit
    * gradient, so a smooth sky is not flat. Default 32. */
   radius?: number;
+  /** The frame before its dither ({@link PreciseFrame}): flat also runs on its colours rounded to 8-bit codes, and the
+   * worse of the two is the value ({@link preDither}). */
+  codes?: PreciseFrame;
 }
 
 /**
  * Percent of pixels at the centre of a window of identical pixels, leaving out black and white (the crush and clip
  * checks own those): an area with no variation at all, such as a missing texture or a fog that lost its detail.
  */
-export function flat(frame: LookImage, { mask, radius = 32, bound }: FlatOptions = {}): LookResult {
+export function flat(frame: LookImage, { codes, ...options }: FlatOptions = {}): LookResult {
   checkImage(frame);
+  if (!codes) return flatOf(frame, options);
+  const image = preDither(codes);
+  sameSize(frame, image, 'precise frame');
+  return worse(flatOf(frame, options), flatOf(image, options));
+}
+
+function flatOf(frame: LookImage, { mask, radius = 32, bound }: Omit<FlatOptions, 'codes'>): LookResult {
   const { width, height, data } = frame,
     inside = maskBits(frame, mask, 'flat'),
     W = width + 1,
@@ -1281,8 +1331,10 @@ export function checkProbe(
   }));
   run('grain', null, () => grain(frame, { mask: sky, bound: b('grain') }));
   run('speckle', null, () => speckle(frame, { bound: b('speckle') }));
-  run('banding', null, () => banding(frame, { bound: b('banding') }));
-  run('flat', null, () => flat(frame, { bound: b('flat') }));
+  // Banding and flat run on the delivered frame and, with the precise frame, on its pre-dither codes too: the worse
+  // of the two is the value (KB-SHOT-DITHERMOD1).
+  run('banding', null, () => banding(frame, { bound: b('banding'), codes: probe.precise }));
+  run('flat', null, () => flat(frame, { bound: b('flat'), codes: probe.precise }));
   run('blocks', null, () => blocks(frame, { pitch, bound: b('blocks') }));
   // The horizon is only a horizon where the sky meets it: an interior's line runs across walls (Cabin Hearth's mantel
   // measured a 15.8-code "seam"), so with no sky mask there is nothing to measure.

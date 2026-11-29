@@ -7,6 +7,7 @@ export interface BandingOptions extends RegionOptions {
     minRun?: number;
     minStep?: number;
     maxStep?: number;
+    codes?: PreciseFrame;
 }
 
 export interface BlocksOptions {
@@ -75,6 +76,7 @@ export interface EdgeOptions extends RegionOptions {
 
 export interface FlatOptions extends RegionOptions {
     radius?: number;
+    codes?: PreciseFrame;
 }
 
 export interface FlickerOptions {
@@ -414,7 +416,7 @@ export function erbsDiffuseFraction(kt: number): number;
 
 export function familyBounds(family: string): Record<string, LookBound>;
 
-export function flat(frame: LookImage, { mask, radius, bound }?: FlatOptions): LookResult;
+export function flat(frame: LookImage, { codes, ...options }?: FlatOptions): LookResult;
 
 export function flicker(frames: readonly LookImage[], { mask, bound }?: FlickerOptions): LookResult;
 
@@ -468,6 +470,8 @@ export function nightPeak(frame: LookImage, { mask, bound }?: RegionOptions): Lo
 export function penumbra(frame: LookImage, { mask, plants, bound }?: PenumbraOptions): LookResult;
 
 export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: PenumbraPlantsOptions): LookResult;
+
+export function preDither(precise: PreciseFrame): LookImage;
 
 export function reprojectionMotion(depth: Float32Array, viewProjection: ArrayLike<number>, nextViewProjection: ArrayLike<number>, width: number, height: number): LookMotion;
 

@@ -71,7 +71,10 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
 - `render.mjs`: one render (`renderOnce`) and the double render with its manifest (`shoot`). The browser opens on
   `blank.html` and loads the shot's page once, with its query (`openBrowser` `openPath`), so no load is cut short.
 - `pixels.js`: the capture maths (sub-frames summed in linear light, the area filter down from the supersampled
-  canvas, the blue-noise dither of the one 8-bit encode); `pixel-script.mjs` installs it in the page.
+  canvas, the blue-noise dither of the one 8-bit encode, remapped to a triangular law two levels wide so its noise is
+  the same, 1/4 of a level squared, wherever a colour falls between two codes; black and white stay exact,
+  KB-SHOT-DITHERMOD1); `pixel-script.mjs` installs it in the page. Each probe's precise frame (before the dither) goes
+  to the look checks, where `flat` and `banding` judge both it and the delivered frame.
 - `look.mjs`: the look checks of the probes (P4, `@margoengine/headless/look`): `look.md`, `look.json`, `look.png`.
   Each probe in manifest.json carries `light`, the light its frame was shaded with (driver.js `light()`: core's sun and
   the sky's `irradiance()` on level ground, else `lighting.ambient` x `radiance[3]`), so T6 takes its limits from it.

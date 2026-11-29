@@ -7,7 +7,12 @@
 // for high-quality rendering", SIGGRAPH 1990. Area (box) resampling in linear light, Wolberg, "Digital Image Warping",
 // IEEE Computer Society Press 1990, chapter 5. The sRGB transfer functions, IEC 61966-2-1:1999. Blue-noise dither
 // arrays by the void-and-cluster method, Ulichney, "The void-and-cluster method for dither array generation", Proc.
-// SPIE 1913, 1993; blue noise for dithering, Ulichney, "Dithering with blue noise", Proc. IEEE 76(1), 1988.
+// SPIE 1913, 1993; blue noise for dithering, Ulichney, "Dithering with blue noise", Proc. IEEE 76(1), 1988. The
+// triangular (TPDF) dither: Lipshitz, Wannamaker and Vanderkooy, "Quantization and Dither: A Theoretical Survey", J.
+// AES 40(5), 1992; Wannamaker, Lipshitz, Vanderkooy and Wright, "A Theory of Nonsubtractive Dither", IEEE TSP 48(2),
+// 2000, https://doi.org/10.1109/78.823966; blue noise remapped to the triangular law, Wronski, "Dithering part three:
+// real world 2D quantization dithering", 2016, and Gjoel and Svendsen, "Low Complexity, High Fidelity: INSIDE
+// Rendering", GDC 2016.
 
 /** sRGB-encoded 0 to 1 to linear light (IEC 61966-2-1). */
 export function srgbToLinear(v) {
@@ -76,7 +81,8 @@ export function addSubframe(sum, { width, height, rgba, half, stride }) {
 /**
  * The kept frame from the summed sub-frames: the mean of `count` sub-frames, the area filter from `width` x `height`
  * to `outWidth` x `outHeight`, then one encode to 8-bit sRGB with the blue-noise dither `noise` (ranks 0 to n - 1 of a
- * `noiseSize` square, tiled; each channel reads it at its own offset), so the step from float to 8 bits leaves no
+ * `noiseSize` square, tiled; each channel reads it at its own offset), remapped to a triangular law two levels wide so
+ * the dither's noise does not depend on where a colour falls between two codes, so the step from float to 8 bits leaves no
  * bands in slow gradients. Returns RGBA bytes, alpha 255, row 0 at the top. `precise` (a Float32Array of
  * `outWidth` x `outHeight` x 3), when given, takes the same frame before the dither and the 8 bits: RGB, sRGB coded 0 to
  * 1, for the look checks that need more than 8 bits (KB-LOOK-TV-TINTRES1).
@@ -129,8 +135,13 @@ export function resolveFrame({ sum, width, height, count, outWidth, outHeight, n
         const v = line[x * 3 + c],
           encoded = v <= 0 ? 0 : v >= 1 ? 1 : linearToSrgb(v),
           rank = noise[noiseRow[c] + ((x + shift[c][0]) % noiseSize)],
-          // A dither from -0.5 to 0.5 of a level, never reaching either, so an exact 8-bit level stays itself.
-          level = Math.round(encoded * 255 + (rank + 0.5) / levels - 0.5);
+          u = (rank + 0.5) / levels,
+          // The rank's uniform u through the inverse CDF of the triangular law on (-1, 1): a dither two levels wide
+          // whose error power is the same, 1/4 of a level squared, wherever the value falls between two codes
+          // (KB-SHOT-DITHERMOD1). A rectangular one level wide left a value on a code with no noise at all. A value
+          // clipped to 0 or 1 stays exact: it holds nothing below the code, and the crush and clip checks own it.
+          t = encoded <= 0 || encoded >= 1 ? 0 : u < 0.5 ? Math.sqrt(2 * u) - 1 : 1 - Math.sqrt(2 - 2 * u),
+          level = Math.round(encoded * 255 + t);
         out[(i * outWidth + x) * 4 + c] = level < 0 ? 0 : level > 255 ? 255 : level;
         // The dither is for the 8-bit frame only: the precise frame keeps the encoded value as it is.
         if (precise) precise[(i * outWidth + x) * 3 + c] = encoded;

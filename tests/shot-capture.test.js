@@ -84,17 +84,53 @@ test('sRGB transfer functions round-trip every 8-bit level', () => {
   assert.ok(Math.abs(linearToSrgb(1) - 1) < 1e-12);
 });
 
-test('one 8-bit sub-frame at its own size resolves to its own bytes: the dither never moves an exact level', () => {
+test('one 8-bit sub-frame at its own size resolves to within a level of its own bytes, black and white exact', () => {
   const width = 37,
     height = 23,
     rgba = new Uint8ClampedArray(width * height * 4);
   for (let i = 0; i < rgba.length; i++) rgba[i] = i % 4 === 3 ? 255 : (i * 37 + (i >> 7)) % 256;
   const sum = new Float32Array(width * height * 3);
   addSubframe(sum, { width, height, rgba });
-  assert.deepEqual(frame(sum, width, height), rgba);
   const four = new Float32Array(width * height * 3);
   for (let k = 0; k < 4; k++) addSubframe(four, { width, height, rgba });
-  assert.deepEqual(frame(four, width, height, width, height, 4), rgba, 'the mean of four equal sub-frames');
+  for (const [out, what] of [
+    [frame(sum, width, height), 'one sub-frame'],
+    [frame(four, width, height, width, height, 4), 'the mean of four equal sub-frames'],
+  ])
+    for (let i = 0; i < rgba.length; i++) {
+      if (i % 4 === 3 || rgba[i] === 0 || rgba[i] === 255) assert.equal(out[i], rgba[i], `${what}, byte ${i}`);
+      else assert.ok(Math.abs(out[i] - rgba[i]) <= 1, `${what}, byte ${i}: ${out[i]} for ${rgba[i]}`);
+    }
+});
+
+// KB-SHOT-DITHERMOD1: the rectangular dither of one level gave a value on a code no noise at all and a value half a
+// level off its full noise, so flat and banding on the 8-bit frame counted where a colour fell between two codes. The
+// triangular dither two levels wide gives the same error power, 1/4 of a level squared, at every offset.
+test('the dither noise is the same wherever a colour falls between two codes (triangular, two levels wide)', () => {
+  const side = 128,
+    stats = (code) => {
+      const sum = new Float32Array(side * side * 3).fill(srgbToLinear(code / 255)),
+        out = frame(sum, side, side),
+        encoded = linearToSrgb(srgbToLinear(code / 255)) * 255;
+      let mean = 0,
+        power = 0,
+        far = 0;
+      for (let p = 0; p < side * side; p++)
+        for (let c = 0; c < 3; c++) {
+          const e = out[p * 4 + c] - encoded;
+          mean += e;
+          power += e * e;
+          if (Math.abs(e) > 1.5) far++;
+        }
+      const n = side * side * 3;
+      return { mean: mean / n, power: power / n, far };
+    };
+  for (const offset of [0, 0.125, 0.25, 0.5, 0.75]) {
+    const { mean, power, far } = stats(120 + offset);
+    assert.ok(Math.abs(mean) < 0.01, `offset ${offset}: mean error ${mean}`);
+    assert.ok(Math.abs(power - 0.25) < 0.01, `offset ${offset}: error power ${power}, want 1/4`);
+    assert.equal(far, 0, `offset ${offset}: a code more than one level off`);
+  }
 });
 
 test('averaging and downsampling are in linear light: black and white make sRGB 188, not 128', () => {

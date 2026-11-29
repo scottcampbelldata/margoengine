@@ -4736,7 +4736,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   percent with this fix alone; with KB-SKY-HAZEHORIZON1, KB-SKY-HAZEBELOW1 and KB-SKY-FIREDAY1 banding 0 at both and mid
   flat 3.85.
 
-### Open 2026-11-27: the shot tool's 8-bit encode leaves a colour on an exact code without dither (KB-SHOT-DITHERMOD1, tools/shot; held: needs its own plan)
+### Fixed 2026-11-29: the shot tool's 8-bit encode left a colour on an exact code without dither (KB-SHOT-DITHERMOD1, tools/shot, headless)
 
 - **Repro:** `tools/shot/pixels.js` `resolveFrame` adds a blue-noise dither of (rank + 0.5) / 4096 - 0.5, inside
   plus or minus half a level (rectangular), before rounding to 8 bits. timber-valley `ridge-smoke`, `--once --seconds
@@ -4751,9 +4751,23 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   Eng. Soc. 40(5), 1992; R. A. Wannamaker, S. P. Lipshitz, J. Vanderkooy and J. N. Wright, "A Theory of Nonsubtractive
   Dither", IEEE Trans. Signal Process. 48(2), 2000, https://doi.org/10.1109/78.823966). So how many pixels of a flat area
   the look checks count depends on where its colour falls between two codes.
-- **Held:** a triangular dither changes what every look bar sees, and the flat check would need a redesign that keeps it
-  exactly as strict; that needs its own plan (manager, 2026-11-27).
-- **Seen 2026-11-27 (lane B, KB-SKY-HAZEGLOW1):** ridge-smoke early flat 7.29 to 7.60 percent (main 11.27): the whole
+- **Fix:** `resolveFrame` maps each blue-noise rank through the inverse CDF of the triangular law on (-1, 1), a dither
+  two levels wide whose error power is 1/4 of a level squared at every offset (Wronski 2016 and Gjoel and Svendsen 2016
+  for blue noise in that law; values clipped to 0 or 1 stay exact). Flat and banding now run on the delivered frame AND
+  on the probe's precise frame rounded to codes with no dither (`@margoengine/headless/look` `codes`, `preDither`), the
+  worse value counting; a window the old encode left identical lies within 1/8192 of one code, so flat on the codes
+  counts it too (manager ruling 2026-11-29: nothing moves off the final frame). No bound changed.
+- **Evidence (2026-11-29, RTX A6000, WebGPU, ridge-smoke `--once --seconds 1.1`, one render; old frame rebuilt from the
+  same precise frame with the old dither):** early flat 2.716 percent on the old 8-bit frame, 0.000 on the new one, 3.103
+  on the codes (reported 3.103); banding 0.004, 0.000, 0.009 (reported 0.009); mid flat 0.008, 0.000, 0.123. The rebuilt
+  new frame matches the probe PNG in all but 1 of 8,294,400 bytes (a float32 precise value on a rounding edge). Every
+  other 8-bit check unchanged on both probes (speckle, blocks, crush, skyClip, stairs, colourEdges, chromaSmear) except
+  grain: whole frame 0.084 to 0.415 codes early and 0.083 to 0.409 mid, sky mask 0.408 against its 0.5 bound (pass). That
+  rise is the triangular dither itself (synthetic fields read 0.40 to 0.48 codes of dither alone, against 0 to 0.48 with
+  the old one); its worst case is the same as before, but scene noise now has less room under the bound. Regressions:
+  `tests/shot-capture.test.js` (error power 1/4 at five offsets; 0 at an exact code on the parent),
+  `packages/headless/tests/look-predither.test.js`.
+- **Seen before the fix (2026-11-27, lane B, KB-SKY-HAZEGLOW1):** ridge-smoke early flat 7.29 to 7.60 percent (main 11.27): the whole
   rise is in the top-left sky (grid cells 150 to 3753 and 3187 to 5249 pixels), where the haze's fire glow leaves the
   sky within one code over about 250 rows (124, 82, 32 to 33); the smoke column's cells did not change.
 

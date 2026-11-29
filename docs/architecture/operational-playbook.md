@@ -10746,6 +10746,15 @@ lighter in albedo than its lit ground (15 pooled frames, A6000 WebGPU), under a 
 light (diffuse 0.983): bounce read 101.0 / 100.7 percent and now 99.2 / 98.6 (98.3 predicted); rail-line 94.8 / 95.3 to
 99.5 / 99.5. Regression: headless tests/look-clean.test.js (code 64 in sun, 72 in shade: 124 percent before, 98.3 after).
 
+**Triangular encode dither; flat and banding before it too (KB-SHOT-DITHERMOD1, 2026-11-29).** The shot tool's one
+8-bit encode (`tools/shot/pixels.js` `resolveFrame`) remaps its blue-noise ranks to a triangular law two levels wide
+(Lipshitz, Wannamaker and Vanderkooy 1992; Wannamaker et al. 2000): the error power is 1/4 of a level squared wherever a
+colour falls between two codes, where the old one-level rectangular dither gave a colour on a code no noise. `flat` and
+`banding` run on the delivered frame and on the probe's precise frame rounded to codes (`codes`, `preDither`), the worse
+counting; bounds unchanged. Evidence: ridge-smoke early flat 2.716 (old encode) to 3.103 percent on the codes, grain on
+the delivered frame 0.084 to 0.415 codes (the dither's own noise; sky grain 0.408 against 0.5). Regressions:
+tests/shot-capture.test.js and headless tests/look-predither.test.js. Missing: other shots' grain under the new dither.
+
 **T6 compares like surfaces (KB-LOOK-TV-TINTMATCH1, 2026-11-28).** With an albedo (`albedo-r`, `albedo-g`, `albedo-b`
 masks, `albedoOf`) `bounce` and `shadowTint` compare lit and shadowed ground within strata of like albedo (16 levels per
 sRGB channel), pooled with Cochran-Mantel-Haenszel weights; bounds unchanged. Evidence: headless tests/look-clean.test.js
