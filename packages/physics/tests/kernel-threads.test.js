@@ -126,6 +126,16 @@ test('Physics.useThreads and stepAsync match Physics.step bit for bit with event
   threaded.dispose();
 });
 
+test('dispose ends the worker threads, so a process with a disposed threaded world exits', async () => {
+  // KB-PHYS-DISPOSETHREADS1: dispose freed the world but left its workers running, so node never exited.
+  const physics = scene(new Arena(worldMemory(true)));
+  await physics.useThreads(2);
+  const kernel = physics.kernel;
+  assert.equal(kernel.threadCount, 2);
+  physics.dispose();
+  assert.equal(kernel.threadCount, 1);
+});
+
 test('stepAsync with workers and a striking pair the contact modifier is shown does not throw and matches step', {
   timeout: 120_000,
 }, async () => {

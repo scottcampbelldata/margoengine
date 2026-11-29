@@ -2581,7 +2581,10 @@ export class Physics implements EnginePlugin, BodyOwner {
     return debugLines(this.kernel, this.bodies, this.joints, options);
   }
 
-  /** Frees every body and the world. Detaches from the engine if attached. */
+  /**
+   * Frees every body and the world, and ends the worker threads {@link Physics.useThreads} started. Detaches from the
+   * engine if attached.
+   */
   dispose(): void {
     if (this.disposed) return;
     const engine = this.engine,
@@ -2602,6 +2605,8 @@ export class Physics implements EnginePlugin, BodyOwner {
     for (const joint of [...this.joints]) this.removeJoint(joint);
     for (const body of [...this.bodies]) this.removeBody(body);
     this.listeners.clear();
+    // Workers left running keep their threads alive after the world is gone, so a Node process never exits.
+    this.world?.endThreads();
     this.disposed = true;
     this.engine = null;
     this.world = null;

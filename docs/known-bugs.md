@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: Physics.dispose left the world's worker threads running, so a Node process never exited (KB-PHYS-DISPOSETHREADS1, physics)
+
+- **Repro:** `new Physics(null, {arena: new Arena(worldMemory(true))})`, `await physics.useThreads(2)`, `physics.dispose()`:
+  `threadCount` stays 2 and the process hangs after its work (`node --test` ran to its 5 minute cap after the test passed).
+- **Cause:** `dispose` freed the bodies and dropped the world but never called the kernel's `endThreads`, so each worker and
+  its stack stayed alive. The existing threads test called `endThreads()` before `dispose()`, which hid it.
+- **Fix:** `dispose` ends the threads before it drops the world (`packages/physics/src/physics.ts`).
+- **Regression:** `packages/physics/tests/kernel-threads.test.js`, "dispose ends the worker threads, so a process with a
+  disposed threaded world exits".
 ### Fixed 2026-11-29: Scatter's normal map read green down the image, so every scatter normal map leant the wrong way (KB-SCATTER-NORMALGREEN1, scatter)
 
 - **Repro:** run `scatterPerturb` (the WGSL of `mapsShader` in packages/scatter/src/maps.ts) for a board facing +z,
