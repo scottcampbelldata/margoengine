@@ -27,6 +27,7 @@ import {
   FLOCK_SCAN_BLOCKS_WGSL,
   FLOCK_SCAN_SUMS_WGSL,
   FLOCK_SCATTER_WGSL,
+  FLOCK_SIM_FIELDS_AT,
   FLOCK_SIM_FLOATS,
   FLOCK_STEP_WGSL,
   FLOCK_VELOCITY_WGSL,
@@ -46,6 +47,7 @@ import {
   sampleFlockFlow,
   stepFlockCPU,
   type FlockAttractor,
+  type FlockFieldObstacle,
   type FlockDebugOptions,
   type FlockGeometry,
   type FlockInterleavedGeometry,
@@ -73,11 +75,14 @@ export {
   hashCell,
   MAX_FLOCK_ATTRACTORS,
   MAX_FLOCK_BOIDS,
+  MAX_FLOCK_FIELD_SAMPLES,
+  MAX_FLOCK_FIELDS,
   MAX_FLOCK_MESH_TRIANGLES,
   MAX_FLOCK_OBSTACLES,
   MAX_FLOCK_PREDATORS,
   packFlockGeometry,
   resolveFlockParams,
+  sampleFlockField,
   sampleFlockFlow,
   stepFlockCPU,
 } from './flocking-sim.js';
@@ -86,7 +91,9 @@ export type {
   FlockBody,
   FlockBounds,
   FlockDebugOptions,
+  FlockDistanceField,
   FlockFidelity,
+  FlockFieldObstacle,
   FlockGeometry,
   FlockInterleavedGeometry,
   FlockObstacle,
@@ -97,6 +104,7 @@ export type {
   FlockStats,
   FlockVec3,
   GPUFlockOptions,
+  ResolvedFlockField,
   ResolvedFlockParams,
 } from './flocking-sim.js';
 
@@ -176,6 +184,10 @@ export class GPUFlock implements EnginePlugin {
   private renderUniform?: GPUBuffer;
   private debugUniform?: GPUBuffer;
   private compute?: ComputeRuntime;
+  private fieldBuf?: GPUBuffer;
+  /** The sample arrays of the fields now in fieldBuf, in order. */
+  private fieldData: ArrayLike<number>[] = [];
+  private bindStep?: () => void;
   private renderModule?: GPUShaderModule;
   private debugModule?: GPUShaderModule;
   private velocityModule?: GPUShaderModule;
@@ -293,6 +305,13 @@ export class GPUFlock implements EnginePlugin {
     this.assertAlive('setObstacles');
     resolveFlockParams({ ...this.options, obstacles }, this.count);
     this.options.obstacles = obstacles;
+  }
+
+  /** Replaces the distance-field obstacles (up to 4); a field whose `data` the flock has not seen uploads again. */
+  setFields(fields: readonly FlockFieldObstacle[]): void {
+    this.assertAlive('setFields');
+    resolveFlockParams({ ...this.options, fields }, this.count);
+    this.options.fields = fields;
   }
 
   /** Starts the flock again from `seed` (default: `options.seed`), the same state every time for a seed. */
@@ -488,11 +507,20 @@ export class GPUFlock implements EnginePlugin {
           addOffsets: pass(pipe(FLOCK_ADD_OFFSETS_WGSL), [sim, grid]),
           scatter: pass(pipe(FLOCK_SCATTER_WGSL), [sim, grid, keys]),
           rank: [pass(rank, [sim, a, grid, keys, sorted]), pass(rank, [sim, b, grid, keys, sorted])],
-          step: [
-            pass(step, [sim, a, sorted, keys, grid, b, this.debugBuf]),
-            pass(step, [sim, b, sorted, keys, grid, a, this.debugBuf]),
-          ],
+          // Bound by bindStep below.
+          step: [] as unknown as [Pass, Pass],
         };
+        // The step passes also read the field samples, whose buffer grows with them (see writeFields).
+        this.bindStep = () => {
+          const fields = this.fieldBuf!;
+          this.compute!.step = [
+            pass(step, [sim, a, sorted, keys, grid, b, this.debugBuf!, fields]),
+            pass(step, [sim, b, sorted, keys, grid, a, this.debugBuf!, fields]),
+          ];
+        };
+        this.fieldBuf = this.buffer(device, 16, STORAGE | GPUBufferUsage.COPY_DST);
+        this.fieldData = [];
+        this.bindStep();
       }
       this.needsInit = true;
       this.meshDirty = true;
@@ -553,7 +581,36 @@ export class GPUFlock implements EnginePlugin {
     p.obstacles.forEach((o, i) => f.set([...o.position, o.radius, o.strength ?? 8], 296 + i * 8));
     f.set([p.orientationRadius, p.cruiseSpeed, 1 / p.responseSeconds, p.predictionSeconds], 552);
     sampleFlockFlow(p, this.time, f.subarray(556, 556 + FLOCK_FLOW_FLOATS));
+    u[38] = p.fields.length;
+    let first = 0;
+    p.fields.forEach((g, i) => {
+      const at = FLOCK_SIM_FIELDS_AT + i * 20;
+      f.set([...g.min, first, ...g.size, g.margin, ...g.spacing, g.strength, ...g.position, 0, ...g.rotation], at);
+      first += g.data.length;
+    });
+    this.writeFields(device, p);
     device.queue.writeBuffer(this.simUniform!, 0, this.simData);
+  }
+
+  /** Uploads the field samples when the flock's fields hold other arrays than last time, growing the buffer to fit. */
+  private writeFields(device: GPUDevice, p: ResolvedFlockParams): void {
+    const data = p.fields.map((g) => g.data);
+    if (data.length === this.fieldData.length && data.every((d, i) => d === this.fieldData[i])) return;
+    const total = data.reduce((n, d) => n + d.length, 0);
+    if (total * 4 > this.fieldBuf!.size) {
+      this.fieldBuf!.destroy();
+      this.owned.splice(this.owned.indexOf(this.fieldBuf!), 1);
+      this.fieldBuf = this.buffer(device, total * 4, GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST);
+      this.bindStep!();
+    }
+    const all = new Float32Array(Math.max(total, 1));
+    let at = 0;
+    for (const d of data) {
+      all.set(d, at);
+      at += d.length;
+    }
+    device.queue.writeBuffer(this.fieldBuf!, 0, all);
+    this.fieldData = data;
   }
 
   /** Encodes `n` equal steps of `dt / n` seconds, ping-ponging the state buffers. */

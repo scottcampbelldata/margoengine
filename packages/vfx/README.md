@@ -1765,7 +1765,7 @@ console.log(battery.fired.length, battery.impacts().length, battery.hits().lengt
 
 `GPUFlock` flies thousands of boids by Reynolds's three rules, separation, alignment and cohesion, inside a vision
 cone, fleeing predators (a pointer is a predator at its world position), drawn to attractors, around sphere obstacles
-and inside a box or sphere. On WebGPU each step runs on the GPU and one instanced draw shows every bird or fish facing
+and meshes of any shape (by their distance fields) and inside a box or sphere. On WebGPU each step runs on the GPU and one instanced draw shows every bird or fish facing
 its velocity, banking into turns and flapping or swimming; nothing is read back. Quick start:
 
 ```ts
@@ -1856,6 +1856,28 @@ model.dispose();
 engine.start();
 ```
 
+**Obstacles of any shape.** `fields` takes up to 4 signed distance fields: a rock, a cliff, a ship's hull or a
+terrain, baked once from its mesh with `bakeSDF` of `@margoengine/bvh/sdf`. Within `margin` of the surface a boid
+steers along the field's outward gradient, harder the closer it is, and one that reaches the surface is put back on it
+and bounces off, as off the spheres. `position` and `rotation` place the field, or a `body` (`{ position, rotation? }`,
+a `Physics` body) moves it each frame:
+
+```ts
+import { MeshBVH } from 'margoengine/bvh';
+import { bakeSDF } from 'margoengine/bvh/sdf';
+import { Engine } from 'margoengine/core';
+import { GPUFlock } from 'margoengine/vfx/flocking';
+
+const engine = await Engine.create(document.querySelector<HTMLCanvasElement>('#viewport')!, { backend: 'webgpu' });
+// A tetrahedral rock 6 m across; any closed mesh bakes the same way.
+const rock = MeshBVH.build({
+  positions: [-3, -3, -3, 3, -3, -3, 0, 3, -3, 0, 0, 3],
+  indices: [0, 2, 1, 0, 1, 3, 1, 2, 3, 2, 0, 3],
+});
+GPUFlock.attach(engine, { count: 8192, fields: [{ field: bakeSDF(rock, { resolution: 40 }), position: [0, 0, 0] }] });
+engine.start();
+```
+
 **Debug view.** `setDebug({ enabled: true })` draws a velocity line on every boid (blue slow to red at `maxSpeed`), and
 for the inspected boid (`selectedIndex`, default 0) the bounds, its grid cell and 3 x 3 x 3 neighbourhood, its
 separation sphere, its neighbour radius as a vision cone, and arrows of its velocity (white), separation (red),
@@ -1907,6 +1929,7 @@ Options (every one but `count` can change between frames, through `flock.options
 | `attractors` | `[]` | Up to 16 `{ position, strength = 2.5, radius = 0 (everywhere) }`; `setAttractors`. |
 | `predators` | `[]` | Up to 16 `{ position, radius = 6, strength = 12, velocity = [0, 0, 0], body? }`; `setPredators`. A `body` (a `Physics` body, or any `{ position, linearVelocity? }`) is read live each frame. |
 | `obstacles` | `[]` | Up to 32 spheres `{ position, radius, strength = 8, body? }`; `setObstacles`. A `body` moves the sphere with it each frame. |
+| `fields` | `[]` | Up to 4 distance-field obstacles `{ field, position = [0, 0, 0], rotation = [0, 0, 0, 1], margin, strength = 8, body? }`, at most 1,048,576 samples in all: `field` is a `MeshSDF` (`bakeSDF` of `@margoengine/bvh/sdf`) or `{ data, size, min, max }`; `margin` defaults to the spheres' (0.6 `boundsMargin`, at least `separationRadius`). The samples upload when the flock first sees a field's `data`; placement is read each frame; `setFields`. |
 | `flow` | `null` | A `FlowField` (`@margoengine/math/fields`, a `Wind` or a current) that carries the boids: each step moves a boid by its velocity through the medium plus the flow, trilinear on a 4 x 4 x 4 lattice sampled over the bounds once each step call. |
 | `scale`, `bankStrength` | 0.42, 0.55 | Mesh size and roll into turns. |
 | `flapFrequency`, `flapAmplitude` | 5.5 Hz (bird), 7 Hz (fish); 0.45 | Flap or swim rate (faster at speed) and size. |

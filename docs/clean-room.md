@@ -16211,6 +16211,20 @@ Gemini draft on Scott's order; every shader and step was rewritten or checked li
   down-sweep exclusive scan of each 256-bucket block and of the block sums.
 - Mark Jarzynski and Marc Olano, [Hash Functions for GPU Rendering](https://jcgt.org/published/0009/03/02/) (JCGT 9(3),
   2020), on M. E. O'Neill's PCG (2014): the per-boid tint hash.
+- Craig W. Reynolds, [Steering Behaviors For Autonomous Characters](https://www.red3d.com/cwr/papers/1999/gdc99steer.pdf)
+  (Game Developers Conference 1999), "obstacle avoidance" and "containment": steer away from a surface's normal once
+  within a probe distance of it. The distance-field obstacles (`fields`, 2026-11-29) take the probe as the field's
+  `margin` and the normal as the field's gradient.
+- Sarah F. Frisken, Ronald N. Perry, Alyn P. Rockwood and Thouis R. Jones,
+  [Adaptively Sampled Distance Fields](https://doi.org/10.1145/344779.344899) (SIGGRAPH 2000), and Mark W. Jones,
+  J. Andreas Baerentzen and Milos Sramek, [3D Distance Fields: A Survey of Techniques and
+  Applications](https://doi.org/10.1109/TVCG.2006.56) (IEEE TVCG 12(4), 2006): a shape as its signed distance sampled on
+  a grid and read back trilinearly, the gradient as the surface normal, and a point projected to the surface by one
+  step of the distance along the gradient (exact on a plane or sphere). The field's grid is `MeshSDF`'s
+  (`@margoengine/bvh/sdf`); the gradient is the trilinear function's own slope, with the way out of the grid on the
+  axes a point lies outside.
+- Inigo Quilez, [distance functions](https://iquilezles.org/articles/distfunctions/) (2008 onward): the exact box
+  distance the field test bakes.
 
 Margo's own: the rank pass after the atomic scatter (each boid counts the lower indices in its bucket, so a bucket lists
 its boids in index order and the step is deterministic on one GPU and driver), counting a bucket once when two of the 27

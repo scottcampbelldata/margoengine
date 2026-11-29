@@ -14,6 +14,10 @@ export const MAX_FLOCK_ATTRACTORS = 16;
 export const MAX_FLOCK_PREDATORS = 16;
 /** Maximum live sphere obstacles supported per flock. */
 export const MAX_FLOCK_OBSTACLES = 32;
+/** Maximum distance-field obstacles (meshes, terrain) supported per flock. */
+export const MAX_FLOCK_FIELDS = 4;
+/** Most samples all of a flock's distance fields hold together (4 MiB of f32). */
+export const MAX_FLOCK_FIELD_SAMPLES = 1_048_576;
 /** Maximum triangles accepted for a custom boid mesh. */
 export const MAX_FLOCK_MESH_TRIANGLES = 16_384;
 /** Longest single integration step in seconds; a longer `dt` is split into equal steps no longer than this. */
@@ -65,6 +69,8 @@ export interface FlockBody {
   readonly position: ArrayLike<number>;
   /** World-space velocity, metres per second (read as its first three numbers). */
   readonly linearVelocity?: ArrayLike<number>;
+  /** World-space rotation quaternion `[x, y, z, w]`, read by field obstacles. */
+  readonly rotation?: ArrayLike<number>;
 }
 
 /** Floats of a sampled flow lattice: origin (vec4), spacing and an on flag (vec4), then 64 velocities (vec4). */
@@ -101,6 +107,55 @@ export interface FlockObstacle {
   strength?: number;
   /** A live body whose position replaces `position` each frame (a boat, a diver, a falling rock). */
   body?: FlockBody;
+}
+
+/**
+ * A signed distance field sampled on a grid, negative inside: `MeshSDF` from `bakeSDF` of `@margoengine/bvh/sdf` (a
+ * mesh, rock, hull or terrain baked once), or any field of the same shape. Samples sit on the cell corners from `min`
+ * to `max` inclusive, x fastest, then y, then z, and are read back trilinearly in the field's own space.
+ */
+export interface FlockDistanceField {
+  /** `size[0] * size[1] * size[2]` finite samples, world units. */
+  readonly data: ArrayLike<number>;
+  /** Samples per axis, each 2 to 512. */
+  readonly size: readonly [number, number, number];
+  /** The grid's first corner, in the field's space. */
+  readonly min: FlockVec3;
+  /** The grid's last corner, above `min` on every axis. */
+  readonly max: FlockVec3;
+}
+
+/**
+ * An obstacle of any shape, given by its distance field: boids steer off its surface within `margin` and are put back
+ * on it if they reach it. Placed by `position` and `rotation`, or by a live `body` (a ship's hull). The samples are
+ * uploaded when the flock first sees the field object; pass a new object to change them.
+ */
+export interface FlockFieldObstacle {
+  /** The shape. */
+  field: FlockDistanceField;
+  /** World position of the field's origin. Default `[0, 0, 0]`. */
+  position?: FlockVec3;
+  /** World rotation of the field, a quaternion `[x, y, z, w]` (normalized here). Default `[0, 0, 0, 1]`. */
+  rotation?: readonly [number, number, number, number];
+  /** Distance from the surface at which the boids start to steer off it, `> 0`. Default as the sphere obstacles'. */
+  margin?: number;
+  /** Avoidance steering weight, `>= 0`. Default `8`. */
+  strength?: number;
+  /** A live body whose `position` (and `rotation`, when it has one) replace the placement each frame. */
+  body?: FlockBody;
+}
+
+/** A field obstacle as the solver reads it: placement resolved, rotation normalized. */
+export interface ResolvedFlockField {
+  data: ArrayLike<number>;
+  size: readonly [number, number, number];
+  min: FlockVec3;
+  spacing: [number, number, number];
+  position: [number, number, number];
+  rotation: [number, number, number, number];
+  /** 0 means the sphere obstacles' margin. */
+  margin: number;
+  strength: number;
 }
 
 /** Custom triangle mesh for instanced boid rendering (`+Z` forward, `+Y` up, `+X` right). */
@@ -208,6 +263,11 @@ export interface GPUFlockOptions {
   /** Up to 32 live sphere obstacles read each frame. Default `[]`. */
   obstacles?: readonly FlockObstacle[];
   /**
+   * Up to 4 obstacles of any shape by their distance fields (meshes baked with `bakeSDF` of `@margoengine/bvh/sdf`,
+   * terrain, hulls), at most {@link MAX_FLOCK_FIELD_SAMPLES} samples in all; placement read each frame. Default `[]`.
+   */
+  fields?: readonly FlockFieldObstacle[];
+  /**
    * The air or water the flock flies or swims in, such as a `Wind` or a sea current (`FlowField`,
    * `@margoengine/math/fields`; its cell's origin is the flock's). Boids steer by their velocity through the medium
    * and are carried by it: each step moves a boid by its velocity plus the flow, trilinear on a 4 x 4 x 4 lattice
@@ -295,6 +355,7 @@ export interface ResolvedFlockParams {
   attractors: readonly FlockAttractor[];
   predators: readonly FlockPredator[];
   obstacles: readonly FlockObstacle[];
+  fields: readonly ResolvedFlockField[];
   flow: FlowField | null;
   debug: Required<FlockDebugOptions>;
 }
@@ -426,6 +487,119 @@ const list = <T>(value: readonly T[] | undefined, max: number, name: string): re
   });
   return items;
 };
+
+// Fields whose samples were checked finite, by the data array they held then (resolve runs every frame).
+const checkedFields = new WeakMap<FlockDistanceField, ArrayLike<number>>();
+
+function resolveFields(value: readonly FlockFieldObstacle[] | undefined): ResolvedFlockField[] {
+  const items = value ?? [];
+  if (!Array.isArray(items) || items.length > MAX_FLOCK_FIELDS)
+    throw flockError(`Flock fields must be an array of at most ${MAX_FLOCK_FIELDS} items; pass fewer.`);
+  let samples = 0;
+  return items.map((o: FlockFieldObstacle, i) => {
+    const name = `fields[${i}]`;
+    if (!o || typeof o !== 'object' || !o.field || typeof o.field !== 'object')
+      throw flockError(`Flock ${name} must be an object with a field (a MeshSDF from bakeSDF of @margoengine/bvh/sdf).`);
+    const f = o.field;
+    const size = f.size;
+    if (!size || size.length !== 3 || ![0, 1, 2].every((k) => Number.isInteger(size[k]) && size[k] >= 2 && size[k] <= 512))
+      throw flockError(`Flock ${name}.field.size must be three whole numbers from 2 to 512.`);
+    const min = vec3(f.min, `${name}.field.min`);
+    const max = vec3(f.max, `${name}.field.max`);
+    if (![0, 1, 2].every((k) => max[k] > min[k]))
+      throw flockError(`Flock ${name}.field.max must be above its min on every axis.`);
+    const n = size[0] * size[1] * size[2];
+    samples += n;
+    if (samples > MAX_FLOCK_FIELD_SAMPLES)
+      throw flockError(`Flock fields hold more than ${MAX_FLOCK_FIELD_SAMPLES} samples in all; bake a lower resolution.`);
+    if (!f.data || f.data.length !== n)
+      throw flockError(`Flock ${name}.field.data must hold size[0] * size[1] * size[2] = ${n} samples.`);
+    if (checkedFields.get(f) !== f.data) {
+      for (let k = 0; k < n; k++)
+        if (!Number.isFinite(f.data[k])) throw flockError(`Flock ${name}.field.data[${k}] is not finite; bake it again.`);
+      checkedFields.set(f, f.data);
+    }
+    const position = o.body ? bodyVec(o.body.position, `${name}.body.position`) : vec3(o.position ?? [0, 0, 0], `${name}.position`);
+    const q = o.body?.rotation ?? o.rotation ?? [0, 0, 0, 1];
+    if (!q || q.length !== 4 || ![0, 1, 2, 3].every((k) => Number.isFinite(q[k])))
+      throw flockError(`Flock ${name}.rotation must be four finite numbers [x, y, z, w].`);
+    const ql = Math.hypot(q[0], q[1], q[2], q[3]);
+    if (!(ql > 1e-6)) throw flockError(`Flock ${name}.rotation must not be zero; pass [0, 0, 0, 1].`);
+    return {
+      data: f.data,
+      size: [size[0], size[1], size[2]] as const,
+      min,
+      spacing: [0, 1, 2].map((k) => (max[k] - min[k]) / (size[k] - 1)) as [number, number, number],
+      position: [position[0], position[1], position[2]],
+      rotation: [q[0] / ql, q[1] / ql, q[2] / ql, q[3] / ql],
+      margin: o.margin === undefined ? 0 : finiteNum(o.margin, 0, `${name}.margin`, 1e-3),
+      strength: finiteNum(o.strength, 8, `${name}.strength`, 0),
+    };
+  });
+}
+
+/** Rotates `v` by the unit quaternion `q` (`s` = 1) or by its inverse (`s` = -1), into `out`. */
+function rotate(q: readonly number[], s: number, x: number, y: number, z: number, out: number[]): void {
+  const ux = q[0]! * s, uy = q[1]! * s, uz = q[2]! * s, w = q[3]!;
+  // v + 2 w (u x v) + 2 u x (u x v), with t = 2 (u x v).
+  const tx = 2 * (uy * z - uz * y), ty = 2 * (uz * x - ux * z), tz = 2 * (ux * y - uy * x);
+  out[0] = x + w * tx + (uy * tz - uz * ty);
+  out[1] = y + w * ty + (uz * tx - ux * tz);
+  out[2] = z + w * tz + (ux * ty - uy * tx);
+}
+
+/**
+ * The distance from world point (x, y, z) to a field obstacle's surface, negative inside, and its unit outward
+ * gradient in `out` (world space). Trilinear in the cell, as `MeshSDF.distance`; outside the grid it adds the way to the
+ * grid. The gradient is that function's own: the trilinear slope on the axes inside the grid, the way out on the
+ * others. The WGSL `fieldAt` is this in f32.
+ */
+export function sampleFlockField(f: ResolvedFlockField, x: number, y: number, z: number, out: number[]): number {
+  const q = fieldScratch;
+  rotate(f.rotation, -1, x - f.position[0], y - f.position[1], z - f.position[2], q);
+  const sx = f.size[0], sxy = sx * f.size[1], d = f.data;
+  let outside = 0;
+  for (let k = 0; k < 3; k++) {
+    const hi = f.min[k] + f.spacing[k] * (f.size[k] - 1);
+    const c = Math.min(Math.max(q[k]!, f.min[k]), hi);
+    fieldOut[k] = q[k]! - c;
+    outside += fieldOut[k]! * fieldOut[k]!;
+    const g = (c - f.min[k]) / f.spacing[k];
+    const at = Math.min(Math.floor(g), f.size[k] - 2);
+    fieldBase[k] = at;
+    fieldT[k] = g - at;
+  }
+  const o = fieldBase[0]! + fieldBase[1]! * sx + fieldBase[2]! * sxy;
+  const tx = fieldT[0]!, ty = fieldT[1]!, tz = fieldT[2]!;
+  const c000 = d[o]!, c100 = d[o + 1]!, c010 = d[o + sx]!, c110 = d[o + sx + 1]!;
+  const c001 = d[o + sxy]!, c101 = d[o + sxy + 1]!, c011 = d[o + sxy + sx]!, c111 = d[o + sxy + sx + 1]!;
+  const x00 = c000 + (c100 - c000) * tx, x10 = c010 + (c110 - c010) * tx;
+  const x01 = c001 + (c101 - c001) * tx, x11 = c011 + (c111 - c011) * tx;
+  const y0 = x00 + (x10 - x00) * ty, y1 = x01 + (x11 - x01) * ty;
+  const dist = y0 + (y1 - y0) * tz;
+  const out0 = Math.sqrt(outside);
+  // The slope of the trilinear value along each axis, per unit length.
+  let gx = ((1 - tz) * ((1 - ty) * (c100 - c000) + ty * (c110 - c010)) + tz * ((1 - ty) * (c101 - c001) + ty * (c111 - c011))) / f.spacing[0];
+  let gy = ((1 - tz) * (x10 - x00) + tz * (x11 - x01)) / f.spacing[1];
+  let gz = (y1 - y0) / f.spacing[2];
+  if (out0 > 0) {
+    if (fieldOut[0] !== 0) gx = fieldOut[0]! / out0;
+    if (fieldOut[1] !== 0) gy = fieldOut[1]! / out0;
+    if (fieldOut[2] !== 0) gz = fieldOut[2]! / out0;
+  }
+  const gl = Math.hypot(gx, gy, gz);
+  if (gl > 1e-12) rotate(f.rotation, 1, gx / gl, gy / gl, gz / gl, out);
+  else {
+    out[0] = 0;
+    out[1] = 1;
+    out[2] = 0;
+  }
+  return dist + out0;
+}
+const fieldScratch = [0, 0, 0];
+const fieldOut = [0, 0, 0];
+const fieldBase = [0, 0, 0];
+const fieldT = [0, 0, 0];
 
 /** Validates and resolves `GPUFlockOptions`; throws a coded `MargoError` naming the bad option. */
 export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: number): ResolvedFlockParams {
@@ -564,6 +738,7 @@ export function resolveFlockParams(options: GPUFlockOptions = {}, fixedCount?: n
     attractors,
     predators,
     obstacles,
+    fields: resolveFields(options.fields),
     flow,
     debug: {
       enabled: Boolean(dbg.enabled ?? false),
@@ -890,6 +1065,7 @@ let rankIdScratch: Uint32Array | undefined;
 
 function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number, flow?: Float32Array): void {
   const drift = [0, 0, 0];
+  const fieldGrad = [0, 0, 0];
   const { count, boids, debugData, scratch } = state;
   const { next, cellCounts, cellOffsets, cellCursor, boidCell, sortedIdx, seen, gridCells } = scratch;
   const mask = gridCells - 1;
@@ -1192,6 +1368,20 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
         dodging = true;
       }
     }
+    // A field obstacle pushes along its outward gradient within its margin of the surface, strength (1 - s / margin)^2
+    // of maxForce, full strength at and inside the surface.
+    for (const f of p.fields) {
+      const s = sampleFlockField(f, px, py, pz, fieldGrad);
+      const m = f.margin > 0 ? f.margin : obsMargin;
+      if (s < m) {
+        const t = Math.min(1, 1 - s / m);
+        const mag = f.strength * t * t * p.maxForce;
+        obsX += fieldGrad[0]! * mag;
+        obsY += fieldGrad[1]! * mag;
+        obsZ += fieldGrad[2]! * mag;
+        dodging = true;
+      }
+    }
 
     // Containment: a push that grows with the square of the depth into the margin, capped at twice the margin.
     let bndX = 0, bndY = 0, bndZ = 0;
@@ -1296,6 +1486,26 @@ function substep(state: FlockSimulationState, p: ResolvedFlockParams, h: number,
           nvy -= 1.5 * vn * ny;
           nvz -= 1.5 * vn * nz;
         }
+      }
+    }
+    // And off a field obstacle: up to three steps along the gradient to the boid's radius from the surface (one is exact
+    // on a plane or a sphere), then the same bounce.
+    for (const f of p.fields) {
+      const minD = p.scale * 0.35;
+      let s = sampleFlockField(f, npx, npy, npz, fieldGrad);
+      if (s >= minD) continue;
+      const nx = fieldGrad[0]!, ny = fieldGrad[1]!, nz = fieldGrad[2]!;
+      for (let it = 0; it < 3 && s < minD; it++) {
+        npx += fieldGrad[0]! * (minD - s);
+        npy += fieldGrad[1]! * (minD - s);
+        npz += fieldGrad[2]! * (minD - s);
+        s = sampleFlockField(f, npx, npy, npz, fieldGrad);
+      }
+      const vn = nvx * nx + nvy * ny + nvz * nz;
+      if (vn < 0) {
+        nvx -= 1.5 * vn * nx;
+        nvy -= 1.5 * vn * ny;
+        nvz -= 1.5 * vn * nz;
       }
     }
 

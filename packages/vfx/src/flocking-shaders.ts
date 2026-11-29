@@ -8,9 +8,12 @@
 
 /**
  * Floats of the simulation uniform: ten vec4 of parameters, then 32 attractor, 32 predator and 64 obstacle vec4, then
- * the high tier's vec4, then the flow lattice: origin, spacing with an on flag and 64 velocities.
+ * the high tier's vec4, then the flow lattice: origin, spacing with an on flag and 64 velocities, then 4 field
+ * obstacles of five vec4 each.
  */
-export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64) * 4;
+export const FLOCK_SIM_FLOATS = (10 + 32 + 32 + 64 + 1 + 2 + 64 + 20) * 4;
+/** First float of the field obstacles in the simulation uniform: five vec4 a field. */
+export const FLOCK_SIM_FIELDS_AT = (10 + 32 + 32 + 64 + 1 + 2 + 64) * 4;
 
 const SIM_HEADER = /* wgsl */ `
 struct Boid {
@@ -36,7 +39,7 @@ struct Sim {
   anim: vec4f,
   // attractors, predators, obstacles, tier (0 fast, 1 high)
   entities: vec4u,
-  // debug on, inspected boid, unused, unused
+  // debug on, inspected boid, field obstacles, unused
   debug: vec4u,
   // per attractor: (position, strength), (radius, 0, 0, 0)
   attractors: array<vec4f, 32>,
@@ -50,6 +53,9 @@ struct Sim {
   flowBox: vec4f,
   flowStep: vec4f,
   flow: array<vec4f, 64>,
+  // per field obstacle: (grid min, first sample), (samples per axis, margin or 0), (spacing, strength),
+  // (position, 0), rotation quaternion
+  fields: array<vec4f, 20>,
 }
 @group(0) @binding(0) var<uniform> sim: Sim;
 // The medium's velocity at p, trilinear on the lattice the CPU samples over the bounds each step call and held at
@@ -266,6 +272,60 @@ export const FLOCK_STEP_WGSL =
 @group(0) @binding(4) var<storage, read> grid: array<u32>;
 @group(0) @binding(5) var<storage, read_write> boidsOut: array<Boid>;
 @group(0) @binding(6) var<storage, read_write> debugOut: array<vec4f, 8>;
+// Every field obstacle's samples, one after another (one zero when there are none).
+@group(0) @binding(7) var<storage, read> fieldSamples: array<f32>;
+// v rotated by the unit quaternion q (s 1) or its inverse (s -1): v + w t + u x t, t = 2 u x v.
+fn rotateBy(q: vec4f, s: f32, v: vec3f) -> vec3f {
+  let u = q.xyz * s;
+  let t = 2.0 * cross(u, v);
+  return v + q.w * t + cross(u, t);
+}
+// The CPU twin's sampleFlockField: distance to field f's surface (w, negative inside) and its unit outward gradient
+// (xyz, world space); trilinear in the cell, plus the way to the grid outside it.
+fn fieldAt(f: u32, p: vec3f) -> vec4f {
+  let h0 = sim.fields[5u * f];
+  let h1 = sim.fields[5u * f + 1u];
+  let h2 = sim.fields[5u * f + 2u];
+  let place = sim.fields[5u * f + 3u];
+  let rot = sim.fields[5u * f + 4u];
+  let q = rotateBy(rot, -1.0, p - place.xyz);
+  let size = vec3u(h1.xyz);
+  let hi = h0.xyz + h2.xyz * (h1.xyz - vec3f(1.0));
+  let c = clamp(q, h0.xyz, hi);
+  let away = q - c;
+  let g = (c - h0.xyz) / h2.xyz;
+  let base = min(vec3u(floor(g)), size - vec3u(2u));
+  let t = g - vec3f(base);
+  let sx = size.x;
+  let sxy = size.x * size.y;
+  let o = u32(h0.w) + base.x + base.y * sx + base.z * sxy;
+  let c000 = fieldSamples[o];
+  let c100 = fieldSamples[o + 1u];
+  let c010 = fieldSamples[o + sx];
+  let c110 = fieldSamples[o + sx + 1u];
+  let c001 = fieldSamples[o + sxy];
+  let c101 = fieldSamples[o + sxy + 1u];
+  let c011 = fieldSamples[o + sxy + sx];
+  let c111 = fieldSamples[o + sxy + sx + 1u];
+  let x00 = c000 + (c100 - c000) * t.x;
+  let x10 = c010 + (c110 - c010) * t.x;
+  let x01 = c001 + (c101 - c001) * t.x;
+  let x11 = c011 + (c111 - c011) * t.x;
+  let y0 = x00 + (x10 - x00) * t.y;
+  let y1 = x01 + (x11 - x01) * t.y;
+  let dist = y0 + (y1 - y0) * t.z;
+  let outLen = length(away);
+  var grad = vec3f(
+    ((1.0 - t.z) * ((1.0 - t.y) * (c100 - c000) + t.y * (c110 - c010)) + t.z * ((1.0 - t.y) * (c101 - c001) + t.y * (c111 - c011))),
+    (1.0 - t.z) * (x10 - x00) + t.z * (x11 - x01),
+    y1 - y0,
+  ) / h2.xyz;
+  // Outside the grid, on the axes it is outside on, the slope is the way out.
+  if (outLen > 0.0) { grad = select(grad, away / outLen, away != vec3f(0.0)); }
+  let gl = length(grad);
+  let n = select(vec3f(0.0, 1.0, 0.0), rotateBy(rot, 1.0, grad / max(gl, 1e-12)), gl > 1e-12);
+  return vec4f(n, dist + outLen);
+}
 // The total order of kept neighbours: nearer first, then the lower index.
 fn closer(d2: f32, j: u32, otherD2: f32, otherJ: u32) -> bool {
   return d2 < otherD2 || (d2 == otherD2 && j < otherJ);
@@ -504,6 +564,16 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       dodging = true;
     }
   }
+  // A field obstacle pushes along its outward gradient within its margin, (1 - s / margin)^2, full at the surface.
+  for (var f = 0u; f < sim.debug.z; f = f + 1u) {
+    let fs = fieldAt(f, myPos);
+    let fm = select(obsMargin, sim.fields[5u * f + 1u].w, sim.fields[5u * f + 1u].w > 0.0);
+    if (fs.w < fm) {
+      let t = min(1.0, 1.0 - fs.w / fm);
+      obsF = obsF + fs.xyz * (sim.fields[5u * f + 2u].w * t * t * maxForce);
+      dodging = true;
+    }
+  }
 
   // Containment: a push that grows with the square of the depth into the margin, capped at twice the margin.
   var bndF = vec3f(0.0);
@@ -577,6 +647,18 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
       let vn = dot(nv, nrm);
       if (vn < 0.0) { nv = nv - nrm * (1.5 * vn); }
     }
+  }
+  // And off a field obstacle: up to three steps along the gradient to the boid's radius, then the same bounce.
+  for (var f = 0u; f < sim.debug.z; f = f + 1u) {
+    var fs = fieldAt(f, np);
+    if (fs.w >= boidRad) { continue; }
+    let nrm = fs.xyz;
+    for (var it = 0u; it < 3u && fs.w < boidRad; it = it + 1u) {
+      np = np + fs.xyz * (boidRad - fs.w);
+      fs = fieldAt(f, np);
+    }
+    let vn = dot(nv, nrm);
+    if (vn < 0.0) { nv = nv - nrm * (1.5 * vn); }
   }
 
   // A boid past the bounds is put back on them and bounces.

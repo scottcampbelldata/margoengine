@@ -48,6 +48,7 @@ export interface FlockAttractor {
 export interface FlockBody {
     readonly position: ArrayLike<number>;
     readonly linearVelocity?: ArrayLike<number>;
+    readonly rotation?: ArrayLike<number>;
 }
 
 export type FlockBounds = {
@@ -69,7 +70,23 @@ export interface FlockDebugOptions {
     selectedIndex?: number;
 }
 
+export interface FlockDistanceField {
+    readonly data: ArrayLike<number>;
+    readonly size: readonly [number, number, number];
+    readonly min: FlockVec3;
+    readonly max: FlockVec3;
+}
+
 export type FlockFidelity = 'fast' | 'high';
+
+export interface FlockFieldObstacle {
+    field: FlockDistanceField;
+    position?: FlockVec3;
+    rotation?: readonly [number, number, number, number];
+    margin?: number;
+    strength?: number;
+    body?: FlockBody;
+}
 
 export interface FlockGeometry {
     positions: ArrayLike<number>;
@@ -148,6 +165,7 @@ export class GPUFlock implements EnginePlugin {
     setAttractors(attractors: readonly FlockAttractor[]): void;
     setPredators(predators: readonly FlockPredator[]): void;
     setObstacles(obstacles: readonly FlockObstacle[]): void;
+    setFields(fields: readonly FlockFieldObstacle[]): void;
     reset(seed?: number): void;
     step(dt: number): void;
     snapshot(): Promise<FlockSnapshot>;
@@ -188,6 +206,7 @@ export interface GPUFlockOptions {
     attractors?: readonly FlockAttractor[];
     predators?: readonly FlockPredator[];
     obstacles?: readonly FlockObstacle[];
+    fields?: readonly FlockFieldObstacle[];
     flow?: FlowField | null;
     scale?: number;
     bankStrength?: number;
@@ -206,11 +225,26 @@ export const MAX_FLOCK_ATTRACTORS = 16;
 
 export const MAX_FLOCK_BOIDS = 262144;
 
+export const MAX_FLOCK_FIELDS = 4;
+
+export const MAX_FLOCK_FIELD_SAMPLES = 1048576;
+
 export const MAX_FLOCK_MESH_TRIANGLES = 16384;
 
 export const MAX_FLOCK_OBSTACLES = 32;
 
 export const MAX_FLOCK_PREDATORS = 16;
+
+export interface ResolvedFlockField {
+    data: ArrayLike<number>;
+    size: readonly [number, number, number];
+    min: FlockVec3;
+    spacing: [number, number, number];
+    position: [number, number, number];
+    rotation: [number, number, number, number];
+    margin: number;
+    strength: number;
+}
 
 export interface ResolvedFlockParams {
     count: number;
@@ -252,6 +286,7 @@ export interface ResolvedFlockParams {
     attractors: readonly FlockAttractor[];
     predators: readonly FlockPredator[];
     obstacles: readonly FlockObstacle[];
+    fields: readonly ResolvedFlockField[];
     flow: FlowField | null;
     debug: Required<FlockDebugOptions>;
 }
@@ -274,6 +309,8 @@ export function packFlockGeometry(geometry: FlockGeometry | FlockInterleavedGeom
 };
 
 export function resolveFlockParams(options?: GPUFlockOptions, fixedCount?: number): ResolvedFlockParams;
+
+export function sampleFlockField(f: ResolvedFlockField, x: number, y: number, z: number, out: number[]): number;
 
 export function sampleFlockFlow(p: ResolvedFlockParams, t: number, out: Float32Array): Float32Array;
 
