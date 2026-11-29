@@ -172,6 +172,8 @@ const TOOLS = {
     'plain WebGPU draw-order repro quoted by docs/known-bugs.md, not a gate: it prints differing pixels; run directly',
   'packages/text/scripts/make-readme-atlas.mjs':
     'writes the documented OFL font atlas; text test:browser fetches and renders the committed atlas, generation is not a test',
+  'packages/humans/test/skin-sheet.browser.mjs':
+    'skinning review sheet of a person model given with --model (Character Creator exports live in the asset library outside git), run by hand per model, not a gate',
   'packages/studio/scripts/rival-bench.mjs': 'contact-shadow ray reference comparison, run directly',
   'packages/sky/scripts/rival-bench.mjs': 'external sunsky radiance comparison, run directly',
   'packages/biomes/tests/gpu-region-fields-check.mjs':
