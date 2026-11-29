@@ -223,3 +223,22 @@ test('fauld-blast shares the world, holds the two releases 1.6 s apart and check
   await assert.rejects(blast.attach({}, { time: 3601 }), RangeError);
   assert.ok(scenes.some((s) => s.name === 'fauld-blast' && s.entry === '@margoengine/scenes/fauld-blast'));
 });
+
+test('regression: before the blast the ground has no crater, though the modern survey under it holds the hollow', async () => {
+  // A survey of flat ground at 120 m with today's hollow, 30 m deep and about 100 m across, at the crater's centre.
+  const { FAULD_CENTRE } = countryside,
+    dem = (e, n) => {
+      const dx = e - FAULD_CENTRE.easting,
+        dn = n - FAULD_CENTRE.northing;
+      return 120 - 30 * Math.exp(-(dx * dx + dn * dn) / (2 * 50 * 50));
+    },
+    ground = await countryside.layFauldGround({ dem, era: 'before' });
+  try {
+    for (const [x, z] of [[0, 0], [40, -30], [-90, 60], [150, 0]])
+      assert.ok(Math.abs(ground.height(x, z) - 120) < 0.5, `the ridge at ${x}, ${z}: ${ground.height(x, z)} m`);
+    // Beyond the filled disc the survey is the ground.
+    assert.ok(Math.abs(ground.height(400, 0) - dem(FAULD_CENTRE.easting + 400, FAULD_CENTRE.northing)) < 1e-3);
+  } finally {
+    ground.dispose();
+  }
+});

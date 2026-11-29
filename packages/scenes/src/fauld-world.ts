@@ -358,6 +358,28 @@ const ring = (c: readonly [number, number], r: number, k = 24) =>
       [c[0] + r * Math.cos((i / k) * 2 * Math.PI), c[1] + r * Math.sin((i / k) * 2 * Math.PI)] as [number, number],
   );
 
+/** The modern hollow's fill before the blast: its radius and where it eases back into the survey, m, and edge samples. */
+const HOLLOW = { radius: 200, blend: 160, edge: 128 };
+
+/**
+ * The harmonic surface inside a disc of `radius` m at (x, z) from its centre, from `edge` equally spaced heights round its
+ * rim (the first at +x, turning toward +z, which is south): the Poisson integral, a sum over the samples.
+ */
+function harmonicFill(edge: readonly number[], x: number, z: number, radius: number): number {
+  const r2 = x * x + z * z,
+    R2 = radius * radius,
+    n = edge.length;
+  let sum = 0;
+  for (let k = 0; k < n; k++) {
+    const a = (k / n) * 2 * Math.PI,
+      ex = radius * Math.cos(a),
+      ez = radius * Math.sin(a),
+      d2 = (x - ex) * (x - ex) + (z - ez) * (z - ez);
+    sum += ((R2 - r2) / d2) * edge[k]!;
+  }
+  return sum / n;
+}
+
 /**
  * The ground of {@link attachFauldWorld} on the CPU alone, for tools that must know where the hills, hedges and trees
  * stand without rendering them (such as keeping shot cameras clear with `@margoengine/cameras/clearance`).
@@ -383,12 +405,29 @@ export async function layFauldGround(options: FauldGroundOptions): Promise<Fauld
   }
   const lift = bowl ? rim - 44.9 : 0,
     n = FAULD_SIZE / FAULD_STEP + 1,
-    samples = new Float32Array(n * n);
+    samples = new Float32Array(n * n),
+    // Before the blast there was no crater, but OS Terrain 50 is a modern survey and holds today's hollow, about 30 m
+    // deep within 100 m of the centre. Before it, the disc out to HOLLOW.radius is filled with the harmonic surface its
+    // edge sets (the Poisson integral for a disc, HOLLOW.edge samples of the ground round it), eased back into the survey
+    // from HOLLOW.blend: the ridge as the ground about it has it, with no farm-sized pit.
+    edge =
+      era === 'before'
+        ? Array.from({ length: HOLLOW.edge }, (_, k) => {
+            const a = (k / HOLLOW.edge) * 2 * Math.PI;
+            return demAt(
+              FAULD_CENTRE.easting + HOLLOW.radius * Math.cos(a),
+              FAULD_CENTRE.northing - HOLLOW.radius * Math.sin(a),
+            );
+          })
+        : undefined;
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const x = -FAULD_SIZE / 2 + i * FAULD_STEP,
         z = -FAULD_SIZE / 2 + j * FAULD_STEP;
       let h = demAt(FAULD_CENTRE.easting + x, FAULD_CENTRE.northing - z);
+      const r = Math.hypot(x, z);
+      if (edge && r < HOLLOW.radius)
+        h = h + (harmonicFill(edge, x, z, HOLLOW.radius) - h) * (1 - smooth(HOLLOW.blend, HOLLOW.radius, r));
       if (bowl) {
         const c = bowl.at(x, z),
           w = 1 - smooth(150, 200, Math.hypot(x, z));

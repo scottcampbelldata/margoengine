@@ -299,7 +299,10 @@ lanes, mud and woodland floor from Poly Haven ground scans (CC0) at their own re
 sky, clouds and weather calibrated to photographs of the area; the haze lies in the boundary layer, thinning by e
 every 500 m over the ground round the subject (`FAULD_HAZE_SCALE_HEIGHT`, the sky fog's `scaleHeight`), so drone views
 look down through thin air. `fauld-crater` stamps the 1944 crater (`era: '1944'`, bare
-marl and gypsum) or the wooded hollow today (`era: 'today'`) into the terrain from its model's heights. Models, scans and
+marl and gypsum) or the wooded hollow today (`era: 'today'`) into the terrain from its model's heights. Before the blast
+(`era: 'before'`, the default) there is no crater: the survey is modern and holds today's hollow, so the disc 200 m round
+the centre is filled with the harmonic surface its edge sets (the Poisson integral, 128 samples of the ground round it),
+easing back into the survey from 160 m, and the farm stands on its ridge. Models, scans and
 the height grid are served from `library` (default `/asset-library/`, which holds `margo-library/fauld/` and `dem/`);
 the buildings, the fire tender, the WVS van and a grazing herd stand in their slots (`FAULD_SLOTS`, each with its eras),
 from Tripo models decimated to real size in `margo-library/fauld/buildings/`, drawn by `@margoengine/gltf/textured`

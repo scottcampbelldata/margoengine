@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22526413,
+  "total": 22526611,
   "history": [
     {
       "date": "2026-10-24",
@@ -17022,6 +17022,12 @@
       "commit": "HEAD",
       "reason": "physics/airborne 11,989 to 12,509 B gzip: the opt-in deposit field (kg/m^2 per TerrainBed vertex, its integral the deposited ledger). A split would load a second entry to read one region the solver writes. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 15,086 to 15,284 B gzip: the before ground fills the modern survey hollow with the harmonic surface of its edge (fauld-world, bundled into the blast entry). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18247,7 +18253,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 15086,
+    "@margoengine/scenes/fauld-blast": 15284,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,
