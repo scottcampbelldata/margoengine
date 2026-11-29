@@ -9483,6 +9483,21 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
   - One wake oscillator per link and the same phase start for all, so the shedding is in step along a rod.
   - Drag, flow and pins act only on links of a multibody tree (kernel FLOW_X, DRAG_ACROSS, JOINT_PIN). The water's loads come from the `loads` provider (`segmentLoads` of `@margoengine/physics/loads`).
   - The drag across the drag crisis (Re 2e5 to 5e5) is a straight line in log Re, without the crisis's dip; below Re 1 it is held at the fit's Re 1 value. KC comes from the waves' `period`; a steady current is `period: Infinity`.
+- Vortex-induced vibration against Fu et al. (2025)'s measured pipes (2026-11-29; `segmentLoads` with its defaults; the
+  paper's best published prediction per case in brackets, its CFD or VIVANA, whichever is closer):
+  - Towed pipe, uniform 1.6 m/s (calibrated): across +3.7 %, in line -0.4 %, third and fifth modes as measured.
+  - Uniform 0.4 m/s: across +2.2 % (CFD -23 %), in line +0.6 % (CFD -11 %), bow +8.7 % (CFD -5.6 %).
+  - Linear shear 0.6 m/s: across +8 % (CFD +18 %), in line +51 % (CFD +93 %), bow -24 % (CFD +28 %).
+  - Linear shear 1.0 m/s: across -42 % (CFD -4.6 %, VIVANA +22.5 %), in line -14 % (VIVANA -10 %), bow -21 % (CFD +24 %);
+    at 5.0 Hz where the pipe measured 4.5.
+  - Bidirectional shear 0.48, 0.77 and 0.99 m/s: across -42 %, -18 % and -33 % (CFD +6.5 %, -11 %, -4.7 %), in line within
+    the CFD's +80 to +93 %, bow -16 %, -27 % and -29 % (CFD +14.5 %, +0.2 %, +3.6 %); the rod swings in its second and
+    third modes (3.0, 4.5 and 4.75 Hz) where the pipe swung in its first and second (1.55, 3.45 and 3.1 Hz, from the
+    published strain records).
+  - So uniform flow and gentle shear are at or past the state of the art, and strong and bidirectional shear are not: a
+    rod's wakes pick the mode the fastest water sheds at, where a pipe picks the one whose lock-in zone is longest
+    (KB-PHYS-RODVIVSHEAR1, with what was tried: spanwise wake diffusion, Thorsen's synchronization model, the measured
+    added mass and VIVANA's zones with Venugopal's damping).
 - State: the loads provider's wake oscillators live outside the world's snapshot: take `rod.takeState()` with `physics.takeSnapshot()`. In a `PhysicsWorld`, `RigidSolver` carries them (KB-PHYS-RODSEEK1).
 - By method, the air (`segmentAirLoads`, 2026-11-27): the water's loads with no surface (one a light year up) and the standard atmosphere's density and viscosity; the air's buoyancy and added mass are kept.
 - By method, direction (2026-11-27):

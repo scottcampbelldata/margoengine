@@ -4748,6 +4748,17 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   line and +17 % on the bow (bounds 11 % and 10 %), and the bidirectional cases still pick the second and third modes
   (0.77 m/s +13 % across against the CFD's -11 %). The paper's best prediction across at 1.0 m/s is its CFD's -4.6 %
   (VIVANA +22.5 %, Fig. 12's blue curve).
+- **Tried (2026-11-29), not landed:** VIVANA's excitation zone (f D / U from 0.125 to 0.3, its default) with
+  Venugopal's damping outside it (VIVANA theory manual, section 2.1: still water (w pi rho D^2 / 2)(2 sqrt 2 / sqrt(Re_w)
+  + 0.25 (x / D)^2), low reduced velocity + 1/2 rho D U 0.36, high 1/2 rho U^2 0.4 / w), each segment's zone read from
+  its own swing's frequency, with and without the measured added mass. Started at once, the wakes' second-mode state is
+  as consistent as the first's (the fast water at the ends is in its own zone at 3 Hz), and the rod keeps it. With the flow
+  brought on over 6 s, the 0.48 m/s bidirectional pipe picks its first mode at 1.55 Hz, as measured, but only at the
+  lift the towed pipe's 1.6 m/s case is not calibrated at (-60 % across). No lift passes the towed pipe and the gentle shear
+  together: at lifts of 0.8 and 1.0 the towed pipe runs +62 % in its second mode or +23 % in its third, the gentle shear
+  +36 % or +71 %, and the modes picked jump with the lift (the strong shear to its first mode at 2.6 Hz at 0.8; -9 % at
+  4.75 Hz at 1.0). The zone alone (no measured added mass) leaves the bidirectional pipes in the second and third modes.
+  The state against the paper's predictions is recorded in `docs/limits.md` (Elastic rods, vortex-induced vibration).
 - **Open:** which mode a rod picks in shear. The measured pipes pick the mode whose lock-in zone (f D / U from about
   0.125 to 0.2) is longest, as VIVANA's zone rule does, where the rod's wakes pick the mode the fastest water sheds at,
   as the lift grows with U^2 and nothing penalises a higher mode over the rest of the span: frequency-dependent
