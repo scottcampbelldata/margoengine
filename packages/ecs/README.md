@@ -378,8 +378,10 @@ console.log(atStation.run(sources), sources[0] === a); // 1 true
 
 | Term | Default | Meaning |
 | --- | --- | --- |
-| `relations` | required | Pair terms, at least one; a source must hold a pair of every term |
-| `relations[i].relation` | required | A `Relation` of this world |
+| `relations` | none | Required pair terms; a source must hold a pair of every term. A query needs one, or a `with` component |
+| `optionalRelations` | none | Pair terms that never stop a match; an absent one gives `NO_TARGET` |
+| `withoutRelations` | none | Pair terms a source must not match |
+| `relations[i].relation` | required | A `Relation` of this world, or `'*'` for any of them |
 | `relations[i].target` | `'*'` | One target id, or `'*'` for any target |
 | `relations[i].with` | none | Components the target must have; their rows come back |
 | `with` | none | Components the source must have |
@@ -394,18 +396,64 @@ console.log(atStation.run(sources), sources[0] === a); // 1 true
 - **`run(output, targets?)`** writes one source id per combination into `output`, and with `targets`, one
   `Uint32Array` per term, the target that term picked. It returns the count and throws `RangeError`, writing
   nothing, when an array is too short or `targets` does not hold one array per term.
-- **`forEach(visit)`** calls `visit(source, rows, targets, targetRows)` per combination: `rows` holds the source's
+- **`forEach(visit)`** calls `visit(source, rows, targets, targetRows, relations)` per combination: `rows` holds the source's
   `with` rows then its `optional` rows (-1 when absent), `targets` the picked targets in term order, and `targetRows`
   each term's `with` rows, the terms one after another. The arrays are reused between calls, so copy what you keep.
   It takes the matches first and checks each one again just before its call, so `visit` may add or remove pairs,
   components and entities: a combination that stopped matching (a pair gone, an entity destroyed, a component lost)
   is passed over, and new matches wait for the next call. It returns the number of calls made.
 - **Nesting.** A query cannot run, or visit, inside its own `forEach` (MargoError `'state'`); use a second query.
-- **Errors.** No pair terms, a relation or component of another world, or a target that is neither `'*'` nor a
+- **Errors.** No required pair term and no `with` component, a relation or component of another world, or a target that is neither `'*'` nor a
   32-bit entity id throws `TypeError` at construction. An exact target that is destroyed simply matches nothing.
 
-Pair terms are all required and each names one relation: there are no negated or optional pair terms and no
-wildcard over relations (KB-ECS-RELQUERY1 in [known bugs](../../docs/known-bugs.md)).
+### Negated, optional and wildcard pair terms
+
+`withoutRelations` leaves out a source with any matching pair, `optionalRelations` adds pair terms that never stop a match, and `relation: '*'` matches a pair of any relation of the world. A query needs at least one required pair term or one `with` component, which then supplies the sources.
+
+```ts
+import {Relation, World} from 'margoengine/ecs';
+import {NO_TARGET, RelationQuery} from 'margoengine/ecs/relation-query';
+const world = new World(1024);
+const position = world.component({x: Float32Array});
+const dockedAt = new Relation(world, {exclusive: true});
+const orbits = new Relation(world);
+const station = world.create();
+const [a, b, c] = [world.create(), world.create(), world.create()];
+for (const ship of [a, b, c]) position.add(ship, {x: 0});
+dockedAt.add(a, station);
+orbits.add(c, station);
+const ids = new Uint32Array(world.capacity);
+// Ships with a position that are docked nowhere.
+const undocked = new RelationQuery(world, {with: [position], withoutRelations: [{relation: dockedAt}]});
+console.log(undocked.run(ids)); // 2: b and c
+// Anything with a pair to the station, whatever the relation; relations[0] says which one matched.
+const near = new RelationQuery(world, {relations: [{relation: '*', target: station}]});
+near.forEach((ship, rows, targets, targetRows, relations) => {
+  console.log(ship === a ? 'a' : 'c', relations[0] === dockedAt ? 'docked' : 'orbiting');
+}); // a docked, then c orbiting
+// Every ship, with its dock when it has one.
+const docks = new Uint32Array(world.capacity);
+const all = new RelationQuery(world, {with: [position], optionalRelations: [{relation: dockedAt}]});
+const n = all.run(ids, [docks]);
+for (let i = 0; i < n; i++) console.log(docks[i] === NO_TARGET ? 'undocked' : 'docked'); // docked, undocked, undocked
+```
+
+- **Columns.** `targets` columns and `targetRows` hold the required terms, then the optional ones; `termCount` is
+  their number. An optional term enumerates every matching pair like a required one; a source with none gets one
+  match with target `NO_TARGET` (0xffffffff), target rows -1 and `relations[i]` undefined.
+- **Negated terms** take the same `relation`, `target` and `with` as any pair term: a source is left out when it holds
+  a pair of that relation to that target whose target has those components. In `forEach` a source that gains such a
+  pair before its call is passed over.
+- **Relation wildcard.** `relation: '*'` reads every `Relation` made on this world and not stopped, oldest first
+  (`worldRelations(world)` from `margoengine/ecs/relations` lists them). A source with pairs of two relations to the
+  same target matches once per relation.
+
+Sources: E. F. Codd, *A relational model of data for large shared data banks*, CACM 13(6), 1970
+(https://doi.org/10.1145/362384.362685), for the join and the anti-join a negated term is; S. Abiteboul, R. Hull and
+V. Vianu, *Foundations of Databases*, Addison-Wesley 1995, chapter 15 (negation in Datalog, stratified and
+safe: a negated term only filters sources already bound by a positive one); S. Mertens, the Flecs query manual
+(https://www.flecs.dev/flecs/md_docs_2Queries.html), `Not` and `Optional` operators and `(*, target)` pairs; bitECS
+0.4 `Not`, `Pair` and `Wildcard` (https://github.com/NateTheGreatt/bitECS/blob/main/docs/Intro.md), the rival matched.
 
 ## Engine bridge
 

@@ -22,6 +22,13 @@ const copy = (set: Set<Entity> | undefined, output: Uint32Array): number => {
   return count;
 };
 
+const registry = new WeakMap<World, Set<Relation>>();
+
+/** The relations of `world` that are not stopped, oldest first; a relation wildcard in `RelationQuery` reads these. */
+export function worldRelations(world: World): readonly Relation[] {
+  return [...(registry.get(world) ?? [])];
+}
+
 /**
  * Pairs of entities with a meaning you name: `childOf`, `owns`, `targets`. A pair goes from a source to a target, and
  * both directions can be read directly. Pairs of a destroyed entity end with it.
@@ -48,6 +55,9 @@ export class Relation {
     this.cascade = cascade;
     this.acyclic = acyclic;
     world.attach(this.store);
+    let set = registry.get(world);
+    if (!set) registry.set(world, (set = new Set()));
+    set.add(this);
   }
   /**
    * Add the pair; false when it already exists. On an exclusive relation it replaces the source's old pair.
@@ -131,6 +141,7 @@ export class Relation {
   /** End every pair and stop following the world. Safe to call twice. */
   stop(): void {
     this.world.detach(this.store);
+    registry.get(this.world)?.delete(this);
     this.forward.clear();
     this.backward.clear();
     this.size = 0;

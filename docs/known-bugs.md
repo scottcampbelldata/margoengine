@@ -95,15 +95,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/react/tests/physics-rival.test.js`, "RigidBody passes castShadow, receiveShadow and layers
   to its mesh".
 
-### Open 2026-11-29: ecs relation queries have no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
+### Fixed 2026-11-29: ecs relation queries had no negated or optional pair terms and no wildcard over relations (KB-ECS-RELQUERY1, ecs relation-query)
 
 - **Repro:** "ships with a position that are docked nowhere" or "entities with any pair targeting `station`, whatever
-  the relation" cannot be written as one `RelationQuery`: every `relations` term is required and names one `Relation`.
-- **Cause:** `RelationQueryTerms` (`packages/ecs/src/relation-query.ts`) has `with`, `without` and `optional` for
-  source components only. bitECS 0.4, the most used specialised web ECS with relations, queries `Not(Pair(R, *))`,
-  optional terms and `Pair(Wildcard, target)`. A match needs `withoutRelations` and `optionalRelations` terms (an
-  optional term giving target 0xffffffff and rows of -1 when absent) and a relation wildcard over the world's
-  relations, keeping the same product, recheck and nesting rules.
+  the relation" could not be written as one `RelationQuery`: every `relations` term was required and named one
+  `Relation`.
+- **Cause:** `RelationQueryTerms` (`packages/ecs/src/relation-query.ts`) had `with`, `without` and `optional` for
+  source components only; bitECS 0.4 and Flecs query `Not(Pair(R, *))`, optional terms and `Pair(Wildcard, target)`.
+- **Fix:** `withoutRelations` and `optionalRelations` terms (an absent optional pair gives `NO_TARGET` and rows -1), a
+  `relation: '*'` wildcard over `worldRelations(world)`, sources from `with` when no pair term is required, and a
+  `relations` argument to `forEach`. Regression: `packages/ecs/test/relation-query.test.js` "negated and optional
+  pair terms and the relation wildcard".
 
 ### Open 2026-11-29: xr ar-extra has no route for the WebXR marker tracking draft's discovered markers (KB-XR-MARKERS1, xr ar-extra)
 

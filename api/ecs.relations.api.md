@@ -28,6 +28,8 @@ export interface RelationOptions {
     acyclic?: boolean;
 }
 
+export function worldRelations(world: World): readonly Relation[];
+
 // Not exported from this entry, but used by the exports above:
 
 type ArrayConstructor = {

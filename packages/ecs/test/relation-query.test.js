@@ -126,3 +126,80 @@ test('iteration snapshots tuples but resolves live rows and refuses reentrancy',
   assert.throws(() => new RelationQuery(w, { relations: [{ relation, target: -1 }] }), /Invalid/);
   assert.throws(() => new RelationQuery(w, { relations: [{ relation, with: [foreign.tag()] }] }), /Invalid/);
 });
+
+test('negated and optional pair terms and the relation wildcard (KB-ECS-RELQUERY1)', async () => {
+  const { NO_TARGET } = await import('../dist/relation-query.js');
+  const w = new World(16),
+    dockedAt = new Relation(w, { exclusive: true }),
+    orbits = new Relation(w),
+    position = w.component({ x: Float32Array }),
+    port = w.tag();
+  const s1 = w.create(),
+    s2 = w.create(),
+    s3 = w.create(),
+    station = w.create(),
+    planet = w.create();
+  for (const e of [s1, s2, s3]) position.add(e, { x: e });
+  port.add(station);
+  dockedAt.add(s1, station);
+  orbits.add(s2, planet);
+  orbits.add(s3, station);
+  const ids = new Uint32Array(16);
+  // Ships with a position that are docked nowhere: a negated pair term with only a with component as the source.
+  const undocked = new RelationQuery(w, { with: [position], withoutRelations: [{ relation: dockedAt }] });
+  assert.equal(undocked.run(ids), 2);
+  assert.deepEqual([...ids.subarray(0, 2)].sort(), [s2, s3].sort());
+  // A negated term with an exact target and target components.
+  const notAtPort = new RelationQuery(w, {
+    with: [position],
+    withoutRelations: [{ relation: '*', target: station, with: [port] }],
+  });
+  assert.equal(notAtPort.run(ids), 1);
+  assert.equal(ids[0], s2);
+  // Any pair targeting the station, whatever the relation.
+  const toStation = new RelationQuery(w, { relations: [{ relation: '*', target: station }] });
+  const seen = [];
+  assert.equal(
+    toStation.forEach((source, rows, targets, targetRows, relations) => seen.push([source, relations[0]])),
+    2,
+  );
+  assert.deepEqual(seen.sort((x, y) => x[0] - y[0]), [
+    [s1, dockedAt],
+    [s3, orbits],
+  ]);
+  // Optional pair terms: every pair enumerated, absent ones give NO_TARGET and target rows -1.
+  const docking = new RelationQuery(w, { with: [position], optionalRelations: [{ relation: dockedAt, with: [port] }] });
+  const columns = [new Uint32Array(16)];
+  assert.equal(docking.termCount, 1);
+  assert.equal(docking.run(ids, columns), 3);
+  const byShip = new Map([...ids.subarray(0, 3)].map((id, i) => [id, columns[0][i]]));
+  assert.equal(byShip.get(s1), station);
+  assert.equal(byShip.get(s2), NO_TARGET);
+  const rowsSeen = new Map();
+  docking.forEach((source, rows, targets, targetRows, relations) =>
+    rowsSeen.set(source, [targets[0], targetRows[0], relations[0]]),
+  );
+  assert.deepEqual(rowsSeen.get(s1), [station, port.index(station), dockedAt]);
+  assert.deepEqual(rowsSeen.get(s3), [NO_TARGET, -1, undefined]);
+  // Required then optional columns, and a source that gains an excluded pair mid-visit is passed over.
+  const mixed = new RelationQuery(w, {
+    relations: [{ relation: orbits }],
+    optionalRelations: [{ relation: dockedAt }],
+    withoutRelations: [{ relation: dockedAt, target: planet }],
+  });
+  const visited = [];
+  assert.equal(
+    mixed.forEach((source) => {
+      visited.push(source);
+      dockedAt.add(source === s2 ? s3 : s2, planet);
+    }),
+    1,
+  );
+  assert.equal(visited.length, 1);
+  // A stopped relation leaves the wildcard.
+  orbits.stop();
+  assert.equal(toStation.run(ids), 1);
+  assert.throws(() => new RelationQuery(w, { withoutRelations: [{ relation: dockedAt }] }), /Invalid/);
+  assert.throws(() => new RelationQuery(w, { with: [position], optionalRelations: [{ relation: 7 }] }), /Invalid/);
+  assert.throws(() => new RelationQuery(w, { relations: [{ relation: '*', target: -2 }] }), /Invalid/);
+});
