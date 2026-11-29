@@ -4217,8 +4217,16 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    04f101648f), and with it lifted the sweep runs every body down to pieces of 2 mg; the 1 g pane at 14 km/s keeps
    0.5625 of the energy given (0.98 before the kernel fix). The weld of a cell's close corners went with
    KB-HULL-MICROFACE1 (af5c738ae1).
-6. **Scale: open.** The Voronoi clip and mass properties are TypeScript, with no recorded work counts. The counts come
-   first; a Rust port only if they show the clip is hot.
+6. **Scale: open, one piece left (2026-11-29).** Work counts are recorded: every fracture result carries
+   `work` (clips, cuts, vertices visited, planes skipped), pinned at 12, 64 and 256 cells for the three patterns in
+   `tests/breakable.test.js` (uniform at 256 cells: 5,963 clips over 96,632 vertices, 59,317 of 65,280 planes
+   skipped). The clip stays TypeScript by measurement, on the coordinator's decision: it is 13 to 21 percent of a
+   break (the add, the hit and the first step) and under 1 percent of the break and the second after it, the rest
+   being the kernel (Rust/Wasm) building the hulls and stepping the pieces, so a port has no measured gain to show.
+   Open: the fracture runs on the main thread (a 256-cell break is close to a second there on a loaded laptop), and
+   a worker entry with bit-identical results is ordered and not built. Noted, not done: the radial and brick
+   patterns cull far less than uniform (38,264 and 43,259 clips at 256 cells for about 3,300 cuts), since the cull
+   is by the cell's farthest vertex and their cells are thin.
 7. **Direction: met (2026-11-29).** Seed, sites, pattern, `prefracture(point)`, `applyImpact`, `applyExplosion`,
    `onBreak`, pieces as meshes the renderer draws, and `BreakableSolver.breakAt(time, impact, { push })`: a break
    placed at a time on the world's clock and a place, kept in the solver's state. `tests/coupling/breakable.test.js`
