@@ -45,7 +45,10 @@ export interface SteadyWaveOptions {
   readonly stations?: number;
   /** Hull panel rows down the draft, 2 to 64. Default 6 (fine at the waterline). */
   readonly levels?: number;
-  /** Free-surface panel length. Default min(lambda / 12, length / 30) with lambda = 2 pi U^2 / g. */
+  /**
+   * Free-surface panel length. Default min(lambda / 12, length / 30) with lambda = 2 pi U^2 / g. The nonlinear surface
+   * refuses cells finer than half of |u_x u_z| / g at its steepest node, where its difference stops holding.
+   */
   readonly spacing?: number;
   /** Width of the first free-surface row against the hull; rows widen by 1.2 to `spacing`. Default spacing / 3. */
   readonly nearSpacing?: number;
@@ -389,6 +392,8 @@ function panelHess(p: Panel, px: number, py: number, pz: number, e: number, out:
 // the streamwise differences (upstream offsets and weights times dx): third-order upwind-biased, and second-order
 // upwind on the last station
 const U3: readonly (readonly [number, number])[] = [[-1, 1 / 3], [0, 0.5], [1, -1], [2, 1 / 6]];
+/** U3's weight on its own station, which carries the explicit part of the nonlinear surface's row (nonlinearWaves). */
+const SELF = U3.find(([off]) => off === 0)![1];
 const B2: readonly (readonly [number, number])[] = [[0, 1.5], [1, -2], [2, 0.5]];
 
 /** An LU factorization with partial pivoting, kept to precondition the next passes' solves. */
@@ -633,6 +638,15 @@ function nonlinearWaves(s: NonlinearSetup): SteadyWaves {
       for (let c = 0; c < 3; c++) { Jy[o + c] = w * jet[3 + c]; Jz[o + c] = w * jet[6 + c]; }
     }
     influences += Nf * (field ? Nh + Nf : db ? 5 * 4 * db.panels.length : 0);
+    // The u_z Phi_z part left out of the streamwise difference (above) is carried from the last pass. On the cell-size
+    // modes of the raised sources, whose vertical velocity at their own node is the largest term of the row, it acts
+    // with the gain (own-station weight of the difference) |u_x u_z| / (g dx) against the kinematic -Phi_z that holds
+    // them; at a gain of 1 nothing holds them and the passes run away (KB-SEA04-FINE1: 35 mm cells at Froude 0.316
+    // reach 1.2 by pass 18, 40 mm stay under 0.7). So the cells must be at least that weight times |u_x u_z| / g.
+    let uxz = 0;
+    for (let k = 0; k < Nf; k++) uxz = Math.max(uxz, Math.abs(u[3 * k] * u[3 * k + 2]));
+    if ((SELF * uxz) / (g * dx) >= 1)
+      throw shipWavesError(`ship-waves: cells of ${dx.toPrecision(3)} m are finer than the nonlinear surface's difference holds on these waves: the steepest node needs a spacing of at least ${((SELF * uxz) / g).toPrecision(3)} m (half of |u_x u_z| / g, ${pass > 1 ? 'pass ' + pass : 'the start'}); widen spacing, or take surface: 'linear'.`);
     // the surface's slopes: across the rows from the waterline out, along them centred
     for (let i = 0; i < nx; i++)
       for (let j = 0; j < ny; j++) {

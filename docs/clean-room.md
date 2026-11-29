@@ -22157,6 +22157,23 @@ preconditioned with the first pass's LU factors, which agrees with a fresh facto
 O(n^3) per pass into O(n^2). A stretched streamwise grid was not needed: the 40 mm square grid puts the crest
 within Raven's 11 % at both Froude numbers.
 
+KB-SEA04-FINE1, 2026-11-29: why finer cells ran away. Our own stencil analysis, on the scheme above (Raven 1996,
+chapter 7; the upwind-biased streamwise difference after Dawson, "A practical computer method for solving
+ship-wave problems", 2nd Int. Conf. on Numerical Ship Hydrodynamics, 1977). Writing u . grad Phi = u_h . grad_h Phi
++ u_z Phi_z, the iteration solves for the first part and carries the second from the last pass. For a long wave the
+carried part is O(wave slope) against the kinematic -Phi_z; for the cell-size modes of the raised sources, whose own
+source sits one cell over the node, Phi_z is the row's largest term, and the difference weighs it by its own-station
+weight w0 / dx (w0 = 1/2), so the carried part's gain against -Phi_z is w0 |u_x u_z| / (g dx). Above 1 the passes
+amplify those modes at any under-relaxation (relaxation scales the step, not the gain's sign); solving the part
+instead gives the row the diagonal 1 - w0 u_x u_z / (g dx), singular at the same point, so the limit belongs to the
+difference, not to the iteration. Instrumented runs agreed: the runaway change alternated row to row, and the gain
+was 0.68 at 40 mm, 0.53 at 35 mm and Froude 0.267, and passed 1 at pass 16 at 35 mm and 0.316 where the passes ran
+away. The solve now refuses there, naming the spacing w0 |u_x u_z| / g the steepest node needs. Tried and dropped
+first: one-sided cross-row slopes (first and second order) for H_y, which left the alternating mode as it was.
+Sclavounos and Nakos ("Stability analysis of panel methods for free-surface flows with forward speed", 17th Symp.
+on Naval Hydrodynamics, 1988) analyse the linear discrete dispersion of such schemes; the limit here is a nonlinear
+one, from the carried term, which their linear analysis does not contain.
+
 Piece (c), 2026-11-29: the hand-off. The wake grid (Tessendorf's linearized surface, eqs. 14 and 19) holds a pressure
 moving at U as the steady pattern whose transform obeys -U^2 kx^2 h / K = -g h - p / rho; read the other way round,
 p = rho h (U^2 kx^2 / K - g), a finite factor per mode, so the panel elevation gives the pressure directly (the moving

@@ -12157,9 +12157,13 @@ and 0.049 RMS over the nine bow stations and 0.029 and 0.035 over the hull (the 
 the 0.68 to 0.93 left for the wave part once the viscous pressure drag (k Cf, 0.28e-3 to 0.43e-3) and the scatter
 are taken off. What it does not do: the stem itself and the rise at 2x/L = -0.95 are late and low (0.21 against
 0.31 at Froude 0.316); at 0.267 the wave resistance, 0.77 of the measured pressure resistance, is above the 0.42 to
-0.72 the same estimate leaves; its cells must be square (the point-source lumps above); refinement is not yet
-monotone: with 35 mm cells at Froude 0.316 the waves near the Kelvin cusp steepen pass by pass and the iteration
-diverges with a coded refusal, at any relaxation tried (`docs/known-bugs.md`, KB-SEA04-FINE1); it costs 15 to 25
+0.72 the same estimate leaves; its cells must be square (the point-source lumps above); enforced: cells finer than half
+of |u_x u_z| / g at the steepest node are refused with a coded error naming that spacing, since the part of the
+condition carried from the last pass then outweighs what holds the raised sources' cell-size modes (the
+upwind-biased difference's own-station weight 1/2 times |u_x u_z| / (g dx) passes 1; `docs/known-bugs.md`,
+KB-SEA04-FINE1). On the 2.5 m Wigley at Froude 0.316 that is about 36 to 39 mm, so 35 mm cells are refused there
+(pass 16) while 40 mm converge (gain 0.68), and at 0.267 35 mm converge (gain 0.53): refinement below that limit
+needs a gentler wave, not a finer grid; it costs 15 to 25
 passes, the first a dense factorization and the rest GMRES preconditioned by it (66 s for 2,130 unknowns on a
 loaded laptop, about 268 MB at the 4,096 cap); the last half wavelength downstream and the outer tenth of a length
 abeam are absorbing edges where the surface is eased back to the still level and the condition to the uniform

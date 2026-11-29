@@ -2436,6 +2436,14 @@ The two renderers agree with each other and replay exactly; the shortfall is the
 
 The observed wave amplitudes and wake angles, free advancing hull, current gradients, delayed drop collapse and original film bindings remain open. The row stays REOPENED at four points.
 
+#### SEA-04 KB-SEA04-FINE1: the nonlinear tier's fine-cell limit (2026-11-29, Claude laptop)
+
+Cause found and refused at a derived limit (docs/known-bugs.md, docs/clean-room.md): the u_z Phi_z part carried from
+the last pass acts on the raised sources' cell-size modes with the gain 0.5 |u_x u_z| / (g dx); at 1 the passes run
+away and the solved alternative is singular, so cells finer than 0.5 |u_x u_z| / g at the steepest node are refused
+with a coded error naming that spacing. On the 2.5 m Wigley at Froude 0.316 that is 36 to 39 mm (40 mm converge,
+gain 0.68). Point 5 for the nonlinear tier waits on the coordinator's call on whether a derived refusal passes.
+
 #### SEA-04 point 3: rival check, row by row (2026-11-29, Claude laptop)
 
 Rivals are described from their public demo pages and papers; no rival source was read. "Fast" is `Ripples` /

@@ -176,6 +176,20 @@ test('the same hull and speed give the same bits', () => {
   assert.equal(Object.is(c.resistanceCoefficient, d.resistanceCoefficient), true);
 });
 
+test('KB-SEA04-FINE1: nonlinear cells finer than the difference holds are refused with the spacing they need, not run away', () => {
+  // 35 mm cells on the 2.5 m Wigley at Froude 0.316 ran away near the Kelvin cusp and then the bow on pass 18. The
+  // u_z Phi_z part carried from the last pass acts on the raised sources' cell-size modes with the gain
+  // 0.5 |u_x u_z| / (g dx) (U3's own-station weight); past 1 the passes cannot hold them, so the solve refuses there.
+  const hull = wigley(2.5), U = 0.316 * Math.sqrt(g * 2.5), dx = 0.035;
+  assert.throws(
+    () => steadyShipWaves(hull, { speed: U, gravity: g, surface: 'nonlinear', spacing: dx, upstream: 0.1, downstream: 0.1, side: 0.2, stations: 12, levels: 3 }),
+    (e) => {
+      const need = Number(/at least ([0-9.]+) m/.exec(e.message)?.[1]);
+      return e.name === 'MargoError' && e.code === 'unsupported' && e.message.includes('#ship-waves') && e.message.includes('widen spacing') && need > dx && need < 0.05;
+    },
+  );
+});
+
 test('every refusal is a coded MargoError naming its fix', () => {
   const hull = wigley(2), opts = { speed: 1.2, spacing: 0.15, upstream: 0.2, downstream: 0.2, side: 0.2, stations: 8, levels: 3 };
   const refused = (fn, text) =>

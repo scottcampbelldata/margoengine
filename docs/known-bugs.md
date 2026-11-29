@@ -58,20 +58,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   charges (Fauld's store was in several bays) dig three craters, step the same at 24, 30 and 60 frames a second, restore
   from a snapshot taken before any charge, and a CraterSolver added first digs as many as it is given and refuses more.
 
-### Open 2026-11-29: the nonlinear ship-wave surface diverges with 35 mm cells on the Wigley at Froude 0.316 (KB-SEA04-FINE1, SEA-04, physics/ship-waves)
+### Fixed 2026-11-29: the nonlinear ship-wave surface ran away with 35 mm cells on the Wigley at Froude 0.316, where it is now refused at the spacing its difference holds (KB-SEA04-FINE1, SEA-04, physics/ship-waves)
 
 - **Repro:** `steadyShipWaves(wigley, { speed: 0.316 * Math.sqrt(9.80665 * 2.5), surface: 'nonlinear', spacing:
-  0.035, upstream: 0.25, downstream: 0.3, side: 0.3 })` with the 2.5 m Wigley of `tests/ship-waves.test.js` throws
+  0.035, upstream: 0.25, downstream: 0.3, side: 0.3 })` with the 2.5 m Wigley of `tests/ship-waves.test.js` threw
   "the nonlinear surface diverged on pass 18". The same call with 40 or 50 mm cells converges in 19 and 14 passes, and
   35 mm converges at Froude 0.267.
-- **Cause (not yet pinned down):** from about pass 7 the change of wave height peaks near the Kelvin cusp, 0.15 to
-  0.2 L off the track behind midships, and swaps between neighbouring nodes there pass by pass; near pass 16 the
-  first rows at the bow take it up and run away. It is not the relaxation (0.2 and 0.4 both diverge), the side edge
-  (a 0.4 L patch diverges the same way) or the centred surface slope (an upwind slope diverges the same way). The
-  finer cells resolve shorter, steeper waves the coarser cells' upwind difference damps out.
-- **Fix:** open. The tier's test runs 40 mm cells, where it holds Raven's accuracy; `docs/limits.md` ("Steady ship
-  waves by panels") records the limit.
-
+- **Cause:** the iteration leaves the u_z Phi_z part of u . grad Phi out of the streamwise difference and carries it
+  from the last pass. On the cell-size modes of the raised sources (a change of wave height that alternates from row
+  to row: they were 1.1 to 1.5 times the change's own size near the cusp, measured) the own source's vertical
+  velocity at its node is the largest term of the row, so the carried part acts with the gain w0 |u_x u_z| / (g dx)
+  against the kinematic -Phi_z that holds them, w0 = 1/2 being the upwind-biased difference's weight on its own
+  station. Past a gain of 1 nothing holds those modes and the passes run away whatever the relaxation; taking the
+  term into the solve instead makes the same row's diagonal 1 - gain, singular at the same point, so the limit is the
+  difference's own. Measured gains: 0.65 to 0.68 at 40 mm (converges), 0.53 at 35 mm and Froude 0.267 (converges),
+  0.74 rising to 0.91 by pass 15 and 1.2 at pass 18 at 35 mm and Froude 0.316 (ran away from pass 16). The finer cells
+  resolve steeper waves and divide by a smaller dx, so the gain rises on both counts.
+- **Fix:** each pass checks the gain from the last pass's velocity and refuses at 1 with a coded `unsupported`
+  MargoError naming the spacing the steepest node needs (0.0356 m on the repro, pass 16) and the fix (wider spacing,
+  or the linear surface); `docs/limits.md` ("Steady ship waves by panels") records the limit. Regression test:
+  `packages/physics/tests/ship-waves.test.js`, "KB-SEA04-FINE1": 35 mm cells at Froude 0.316 on a smaller patch are
+  refused with a named spacing between 35 and 50 mm (before, the passes ran on to the generic divergence).
 ### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 ### Open 2026-11-29: on the old man's walk his trousers show through the cloth coat over the swinging thigh (KB-CLOTH-TROUSERSHOW1, humans cloth)
 
