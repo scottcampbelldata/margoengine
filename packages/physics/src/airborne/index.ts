@@ -84,6 +84,12 @@ export interface SpraySourceGrid {
    * Requires whitecaps and a wind field giving neutral wind 10 m above the water elevation.
    */
   readonly spume?: boolean;
+  /**
+   * Large-drop placement. 'area' uses the gridwide Andreas rate wherever the wind is eligible. 'crests' places
+   * the same gridwide mass in eligible active whitecap cells, weighted by their coverage and local flux.
+   * Default 'area'. 'crests' requires spume to be enabled.
+   */
+  readonly spumePlacement?: 'area' | 'crests';
 }
 
 /** Fields the solver declares at creation. */
@@ -180,6 +186,7 @@ interface SpumeSources {
   firstSource: number;
   windElevation: number;
   rates: Float64Array;
+  crestsOnly: boolean;
 }
 interface State {
   host: SolverHost;
@@ -485,6 +492,17 @@ export class AirborneParticles implements Solver<AirborneParams> {
       throw new MargoError('state', 'Provide the SEA-13 whitecap grid shape for its spray source.');
     if (params.spray?.spume !== undefined && typeof params.spray.spume !== 'boolean')
       throw new MargoError('state', 'Set the spume switch to true or false inside the spray grid.');
+    const spumePlacement = params.spray?.spumePlacement;
+    if (spumePlacement !== undefined && spumePlacement !== 'area' && spumePlacement !== 'crests')
+      throw new MargoError(
+        'state',
+        "Set spray.spumePlacement to 'area' or 'crests'. See https://margoengine.com/errors#state",
+      );
+    if (spumePlacement === 'crests' && !params.spray?.spume)
+      throw new MargoError(
+        'state',
+        "Set spray.spume: true to use spumePlacement: 'crests'. See https://margoengine.com/errors#state",
+      );
     if (params.spray?.spume && (!this.#options.whitecaps || !wind))
       throw new MargoError(
         'state',
@@ -543,6 +561,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
             firstSource: sources.length + 3 * spray.cells,
             windElevation: spray.windElevation,
             rates: new Float64Array(spray.cells),
+            crestsOnly: spumePlacement === 'crests',
           }
         : undefined;
     for (const source of spray?.sources ?? []) sources.push(source);
@@ -634,10 +653,12 @@ export class AirborneParticles implements Solver<AirborneParams> {
     const time = context.tick * dt;
     const spume = s.spume;
     if (spume && wind) {
-      const { rates, firstSource, windElevation } = spume;
-      // Andreas's spectrum gives droplets per total square metre of open sea. The live crests establish
-      // that the grid is breaking. The empirical law resolves no further crest-scale source positions.
+      const { rates, firstSource, windElevation, crestsOnly } = spume;
+      // Andreas's law is per total square metre of open sea. Crest placement only redistributes that
+      // area-integrated source, with active whitecap fraction and the local rate as weights.
       if (foam?.some((value, i) => i % 2 === 1 && value > 0)) {
+        let total = 0;
+        let crestTotal = 0;
         for (let i = 0; i < rates.length; i++) {
           const [x, , z] = s.sources[firstSource + i]!.position;
           const velocity = wind.sample(
@@ -652,8 +673,16 @@ export class AirborneParticles implements Solver<AirborneParams> {
               'state',
               'Spume needs a finite horizontal wind sample. Return a valid Wind velocity 10 m above the spray grid.',
             );
-          rates[i] = spumeFlux(hypot(velocity[0], velocity[2]), SPUME_REFERENCE_RADIUS_80) ?? 0;
+          const local = spumeFlux(hypot(velocity[0], velocity[2]), SPUME_REFERENCE_RADIUS_80) ?? 0;
+          if (crestsOnly) {
+            total += local;
+            const active = range(foam[2 * i + 1]!, 'active whitecap coverage', 0, 1);
+            rates[i] = local * active;
+            crestTotal += rates[i]!;
+          } else rates[i] = local;
         }
+        if (crestsOnly && crestTotal > 0)
+          for (let i = 0; i < rates.length; i++) rates[i] = total * (rates[i]! / crestTotal);
       } else rates.fill(0);
     }
     let n = count[0]!;
@@ -683,6 +712,8 @@ export class AirborneParticles implements Solver<AirborneParams> {
       const source = s.sources[i]!;
       const amount = pending[i]!;
       if (!amount || (source.terrainHeight && !terrain)) continue;
+      // Saturation can leave mass waiting from a previous crest. Start that parcel only while its cell is eligible.
+      if (source.family === 'spume' && spume?.crestsOnly && !(spume.rates[source.portIndex]! > 0)) continue;
       const elevation = source.terrainHeight
         ? terrain!.sample(source.position[0], source.position[2], ground).elevation
         : 0;

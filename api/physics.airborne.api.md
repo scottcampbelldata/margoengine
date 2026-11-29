@@ -109,6 +109,7 @@ export interface SpraySourceGrid {
     readonly releaseHeight?: number;
     readonly liftVelocity?: number;
     readonly spume?: boolean;
+    readonly spumePlacement?: 'area' | 'crests';
 }
 
 // Not exported from this entry, but used by the exports above:

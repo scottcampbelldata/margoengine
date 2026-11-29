@@ -9752,6 +9752,19 @@ matching SEA-13 grid in `spray` to turn active whitecaps into three representati
 Set `spray.spume: true` to add the three larger Andreas formation-size bands. The source uses the neutral
 10 m wind over the configured water elevation. It starts while the open-ocean grid has active breakers and
 provides flux through its supported 0–32.5 m/s wind range.
+The default `spray.spumePlacement: 'area'` distributes that rate over the eligible open-water grid. Set
+`spumePlacement: 'crests'` with `spume: true` to emit only from eligible cells with accepted active whitecaps.
+The grid's total area-integrated flux is shared among those cells in proportion to their active coverage times
+local flux, preserving each size band's bulk input. With no eligible crest the step adds no new spume. If
+capacity is full, the mass waits for its own cell to become eligible again. Match the foam grid's signed cell,
+dimensions, centre and spacing. The initial Y is still the configured water elevation plus release height.
+
+The [Andreas (1998) formation law](https://doi.org/10.1175/1520-0485%281998%29028%3C2175%3AANSSGF%3E2.0.CO%3B2)
+gives rates over total water area. The [Toffoli et al. (2011) line-scan observations](https://doi.org/10.1175/2011JTECHO827.1)
+and [Wang et al. (2022) comparison](https://doi.org/10.3389/fmars.2022.1102631) check the bulk law at 20–30 m/s.
+Placement uses the live breaking cells, following the crest origin observed by
+[Anguelova, Barber and Wu (1999)](https://magde.info/main/texts/journals/1999_JPO_Anguelovaetal_spume.pdf).
+The coupling test checks the spatial mask and mass balance.
 Supply `sources` for existing waterfall mist or mineral footstep dust. If `emissions` is enabled, an
 optional source owns one layout-1 f64 kg/s value for each row. Closed mass accounting includes the
 discrete parcels, waiting source mass, vapour, settled mass and open outflow.
@@ -9780,7 +9793,7 @@ const wind = {
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
   .add(wave, {cells: [1, 1], periodic: ['x', 'z'], start: {height: 4, period: 6, direction: 0}})
   .add(foam, {waves: wave, cells: [4, 4], cellSize: 8})
-  .add(air, {wind, capacity: 4096, spray: {rows: 4, columns: 4, centre: [0, 0], spacing: 8, spume: true}});
+  .add(air, {wind, capacity: 4096, spray: {rows: 4, columns: 4, centre: [0, 0], spacing: 8, spume: true, spumePlacement: 'crests'}});
 world.advance(48);
 console.log(air.readParticles().some(({diameter}) => diameter > 54e-6));
 ```

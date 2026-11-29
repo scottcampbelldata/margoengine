@@ -2451,9 +2451,12 @@ bubbles (3,033 B before), with no change to core or stage.
 
 With `spray.spume` enabled, AirborneParticles integrates the Andreas number and formation-volume moments
 over three disjoint radius bands. Each band uses its cube-mean formation diameter. The source uses the local
-neutral wind when the live foam port contains active breakers. It applies the open-ocean areal rate throughout
-the wholly wet receiving grid. The source positions stay at the grid centres. Crest-scale release locations
-remain unresolved. The coupling tracks injected, suspended, evaporated and deposited mass.
+neutral wind when the live foam port contains active breakers. The default applies the open-ocean areal rate
+throughout the wholly wet receiving grid. Opt in to `spumePlacement: 'crests'` to spread that same grid total
+among accepted active cells with eligible neutral wind, weighted by coverage and the local flux. With no
+eligible active cell there is no new injection. Pending mass waits for another eligible crest. This locates
+release horizontally within those grid cells, at the configured height above mean sea level. The coupling
+tracks injected, suspended, evaporated and deposited mass.
 
 The Andreas 1998 spume branch overlaps the independent Toffoli et al. 2011 line-scan bulk estimates at 20, 25 and
 30 m/s. Its bulk natural-log errors are 0.22, 0.09 and 0.38 for the large-drop band, within the 0.54 pooled

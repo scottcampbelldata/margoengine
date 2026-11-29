@@ -53,12 +53,13 @@ const setupShot = (options = {}) =>
       { BoundaryLayerWind },
       { WaveSolver },
       { SpectralSea },
-      { FoamSolver, SEA_FOAM_FIELD },
+      { FoamSolver, SEA_FOAM_FIELD, SEA_FOAM_LAYOUT },
       { SeaSprayDensityVolume },
       { VolumetricFog },
       { FilmClock },
       { Sky },
       { Water },
+      { SeaFoamSurface },
       { Tonemap },
       { waitForPipelines },
     ] = await Promise.all([
@@ -75,6 +76,7 @@ const setupShot = (options = {}) =>
       import('/packages/math/dist/clock.js'),
       import('/packages/sky/dist/index.js'),
       import('/packages/water/dist/index.js'),
+      import('/packages/water/dist/foam-surface.js'),
       import('/packages/tonemap/dist/index.js'),
       import('/scripts/support/gpu-ready.js'),
     ]);
@@ -104,13 +106,42 @@ const setupShot = (options = {}) =>
       wind,
       interval: 1,
     });
+    const sea = new SpectralSea({ waves: waves.field, seed: 42 });
+    let lastWaveTime = NaN;
+    const crestSurface = {
+      cell: sea.cell,
+      elevation(x, z, time) {
+        if (time !== lastWaveTime) {
+          sea.refresh();
+          lastWaveTime = time;
+        }
+        return sea.elevation(x, z, time);
+      },
+    };
     const foam = new FoamSolver();
-    world.add(foam, { waves: waves.field, cells: [12, 12], cellSize: 3, wind, statistics: 18 });
+    world.add(foam, {
+      waves: waves.field,
+      cells: [12, 12],
+      cellSize: 3,
+      wind,
+      statistics: 18,
+      ...(spume ? { crestSurface } : {}),
+    });
     const airborne = await AirborneParticles.load({ whitecaps: true });
+    const airStep = 1 / (60 * 2 ** airborne.describe().rate);
     world.add(airborne, {
       capacity: 2048,
       wind,
-      spray: { columns: 12, rows: 12, spacing: 3, centre: [0, 0], releaseHeight, liftVelocity: 1, spume },
+      spray: {
+        columns: 12,
+        rows: 12,
+        spacing: 3,
+        centre: [0, 0],
+        releaseHeight,
+        liftVelocity: 1,
+        spume,
+        ...(spume ? { spumePlacement: 'crests' } : {}),
+      },
       bounds: [
         [-40, 0, -40],
         [45, 10, 40],
@@ -133,7 +164,6 @@ const setupShot = (options = {}) =>
         }
       : airborne;
     const volume = new SeaSprayDensityVolume(source, { voxelSize: 0.09, cellSize: world.cellSize });
-    const sea = new SpectralSea({ waves: waves.field, seed: 42 });
     const width = 500;
     const height = 282;
     const canvas = document.createElement('canvas');
@@ -147,6 +177,27 @@ const setupShot = (options = {}) =>
     // A small angle between the view and low sun makes physically thin spindrift visible in forward scattering.
     Sky.attach(engine, { sunDirection: [-0.94, 0.075, -0.37], timeScale: 0, lighting: { intensity: 3 } });
     const water = Water.attach(engine, { sea, size: [110, 110], segments: 128, horizon: true, whitecaps: 0 });
+    const acceptedFoam = () => {
+      const port = world.fields.port(SEA_FOAM_FIELD.name);
+      if (!port || port.region.type !== 'f32' || port.region.layout !== SEA_FOAM_LAYOUT)
+        throw new Error('Use the accepted active SEA-13 whitecap grid.');
+      return regionWords(world.memory, port.region);
+    };
+    const copyFoam = (out, channel) => {
+      const rows = acceptedFoam();
+      for (let i = 0; i < out.length; i++) out[i] = rows[2 * i + channel];
+    };
+    if (spume)
+      SeaFoamSurface.attach(engine, {
+        surface: water,
+        source: {
+          cells: [12, 12],
+          origin: [-18, -18],
+          spacing: 3,
+          copyCoverage: (out) => copyFoam(out, 0),
+          copyActiveCoverage: (out) => copyFoam(out, 1),
+        },
+      });
     Tonemap.attach(engine, { exposure: -0.4 });
     const fog = VolumetricFog.attach(engine, {
       density: 0,
@@ -170,18 +221,22 @@ const setupShot = (options = {}) =>
     await settle();
 
     function receipt() {
-      const port = world.fields.port(SEA_FOAM_FIELD.name);
-      if (!port || port.region.type !== 'f32' || port.region.layout !== 1)
-        throw new Error('Use the accepted active SEA-13 whitecap grid.');
-      const foamRows = regionWords(world.memory, port.region);
+      const foamRows = acceptedFoam();
       let whitecaps = 0;
       for (let i = 1; i < foamRows.length; i += 2) whitecaps += foamRows[i];
       const parcels = source.readParticles();
       const widths = new Set();
       let area = 0;
       let centroid = 0;
-      for (const { kind, mass, diameter, materialDensity, position } of parcels) {
+      let newbornsAtCrests = 0;
+      for (const { kind, mass, diameter, materialDensity, position, age } of parcels) {
         if (kind !== 'sea-spray') throw new Error('This fixture sources sea spray exclusively from active whitecaps.');
+        if (spume && age === airStep) {
+          const x = Math.floor((position[0] + 18) / 3);
+          const z = Math.floor((position[2] + 18) / 3);
+          if (!(foamRows[2 * (z * 12 + x) + 1] > 0)) throw new Error('Newborn spume needs an accepted active crest.');
+          newbornsAtCrests++;
+        }
         const dropRadius = diameter / 2;
         const number = mass / (((4 * Math.PI) / 3) * dropRadius ** 3 * materialDensity);
         const parcelArea = number * 2 * Math.PI * dropRadius * dropRadius;
@@ -196,6 +251,7 @@ const setupShot = (options = {}) =>
         diameters: widths.size,
         largestDiameter: widths.size ? Math.max(...widths) : 0,
         whitecaps,
+        newbornsAtCrests,
         budget: airborne.budget,
       };
     }
@@ -215,9 +271,11 @@ const setupShot = (options = {}) =>
         const goal = Math.max(0, Math.min(stop - start, film.frame - start));
         if (action === 'restore') {
           world.restoreSnapshot(saved.bytes);
+          lastWaveTime = NaN;
           frame = checkpoint - start;
         } else if (goal < frame) {
           world.restoreSnapshot(initial.bytes);
+          lastWaveTime = NaN;
           frame = 0;
         }
         world.advance(goal);
@@ -353,6 +411,7 @@ try {
   const early = await render(earlyFrame);
   const late = await render(lateFrame);
   assert(early.whitecaps > 0 && early.budget.supplied > 0);
+  assert(early.newbornsAtCrests + late.newbornsAtCrests > 0, 'new large drops are born on the same accepted foam phase the shot shows');
   assert.equal(early.diameters, 3);
   assert(early.largestDiameter > 200e-6);
   const earlyPositions = new Map(early.parcels.map((p) => [p[0], p[1]]));
