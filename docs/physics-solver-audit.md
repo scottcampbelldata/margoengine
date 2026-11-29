@@ -3823,3 +3823,12 @@ Non-spherical contacts, dynamic rigid-body and terrain exchange, fracture, measu
 
 The measured repose and snow runout cases, reciprocal water and dynamic body contact, original shot placement and remaining audit points stay open. The row stays REOPENED at four points.
 
+#### FLUID-04 four-point pass
+
+- Point 5 (`3c73f5e67a`). `packages/physics/tests/coupling/smoke-flow.test.js` checks hydrostatic rest, an independent four-cell circulation, source cue overlap, exact scalar inventories, coded setup repair and a late source-driven Courant refusal that preserves every accepted field, receipt and snapshot. `packages/physics/smoke-flow-kernel/src/tests.rs` independently tests conservative exchange, separate sealed chambers and failed trial acceptance.
+- Point 6 (`3c73f5e67a`). The same coupling file advances a signed 12,288-cell chamber through the native SIMD predictor, pressure and scalar passes. It measures corrected divergence and balanced volume flux from the actual faces, bounds the work with the Krylov dimension and checks exact plain, shared and restored world bytes. The current ordered projection uses one participant.
+- Point 7 (`3c73f5e67a`). `packages/physics/tests/smoke-flow-film.browser.mjs` exposes actual density in a fixed-camera kiln cutaway. At eight seconds, 17.210 g of marker reaches the right bay, while the sealed solve leaves it at zero. Counterflows are 0.24162 m³/s each. Both renderers repeat their exact pixels and accepted world state through hold, named restore and rewind, with hash `2f71d93ae2c458ea`.
+- Point 8 (`3c73f5e67a`). The [kiln limits](limits.md#buoyant-vapour-and-kiln-draught-fluid-04) specify the incompressible and sealed chamber assumptions, first-order transport, passive visual marker and analytical evidence. Independent measured opening profiles, exterior flow, vorticity confinement, moving mechanical seals and original film integration remain open.
+
+The row stays REOPENED at four points.
+
