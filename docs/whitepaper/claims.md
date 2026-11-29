@@ -7090,6 +7090,13 @@ A dry compartment supplies no water head, including where the middle of a floor 
 
 ### SEA-15 native random walk and accepted ore plume
 
+At the measured freshwater fall deployment Wf21B-DP08, the optional equilibrium tracer tier
+settles at 0.837 mm/s. The 34 held-out camera tracks have a geometric mean of 0.830 mm/s
+and a natural-log sample standard deviation of 0.405. The archive's forecast is 0.729 mm/s.
+Site forcing comes from separate flow, water and sediment samples. The focused test conserves
+dry mass and reproduces the exact accepted state across restore. The evidence covers one freshwater deployment.
+[Coupling test](../../packages/physics/tests/coupling/tracers.test.js) · [Source field measurements](https://doi.org/10.22002/w4ave-nrg52)
+
 The Rust random stage produces the same particle values and signed-origin world state as pinned TypeScript through 1, 2 and 4 participants. Packaged Chromium starts and closes three native workers and records 107,450 paired Philox rounds. A live cargo hold drives the accepted taconite deposit and fine plume, with a sealed hold as control and exact frame replay on each renderer. Both independent submerged-jet crater volume checks miss. [Evidence and limits](../limits.md#accepted-parcels-and-independent-jet-scour-sea-15)
 
 ### FLUID-07 native film matrix and rolling-pane rain

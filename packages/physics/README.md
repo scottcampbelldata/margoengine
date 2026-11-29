@@ -5705,6 +5705,32 @@ world.advance(60);
 console.log(tracer.particlesOf().next().value!.position[1] < -1); // true
 ```
 
+When a freshwater site supplies the size distribution and water chemistry, set `freshwaterSettling`
+to use the measured-site equilibrium transport tier instead of deriving fall speed from single-floc drag.
+Aggregation and breakup continue to update the parcel's size. The site-average speed stays fixed until
+you build another solver with conditions for a different reach. The option is off by default.
+
+```ts
+import { TracerSolver } from 'margoengine/physics/tracers';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const tracer = new TracerSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+  sources: [{ material: 'silt', position: [0, -1, 0], rate: 60, stop: 1 / 60 }],
+  waterDensity: 1000, viscosity: 1e-6,
+  horizontalDiffusivity: 0, verticalDiffusivity: 0,
+  flocculation: {
+    aggregation: 0, breakup: 1, environment: { concentration: 0, shearRate: 0 },
+    freshwaterSettling: {
+      medianPrimaryDiameter: 6.36e-6, kolmogorovScale: 393e-6, mudVolumeFraction: 5.33e-6,
+      organicCoverFraction: 0.029, aluminiumSiliconRatio: 0.234, relativeChargeDensity: 1.61e-5,
+    },
+  },
+});
+world.advance(60);
+console.log(-1 - tracer.particlesOf().next().value!.position[1]); // about 0.00083 m
+```
+
 When one opening carries several grain sizes, set `breachMixes` for its rigid body row and its index in the hull's
 `openings` array. Each positive mass fraction gets its own parcel carry. Without a mixture, the port's cargo code
 selects one material. This configuration describes 12 mm pellets and fines at body row 0, opening 2.

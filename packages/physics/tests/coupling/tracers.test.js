@@ -2163,3 +2163,72 @@ test('SEA-15 fixed measured aggregate sizes improve held-out Wax Lake Delta sett
     `Predicted ${predictions.join(', ')} mm/s. RMS log speed error ${Math.sqrt(baseline / profiles.length).toFixed(3)} → ${Math.sqrt(cohesive / profiles.length).toFixed(3)}. Worst ratio ${worst.toFixed(2)}.`,
   );
 });
+
+test('SEA-15 freshwater equilibrium settling reaches the held-out Wax Lake fall tracks', (t) => {
+  // Nghiem et al. 2024, depthprofile_data.csv, Wf21B-DP08. These drivers come from the flow,
+  // sediment and water surveys. Camera displacements are held out.
+  const site = {
+    medianPrimaryDiameter: 6.36105502548805e-6,
+    kolmogorovScale: 393.077297314402e-6,
+    mudVolumeFraction: 5.33480243326983e-6,
+    organicCoverFraction: 0.028964946475139,
+    aluminiumSiliconRatio: 0.233576924918163,
+    relativeChargeDensity: 1.61365782940375e-5,
+  };
+  // All positive tracked fall speeds in floccam.csv, Wf21B-DP08-FC02, in mm/s.
+  const observed = [
+    3.70587461, 0.580658974, 0.665234287, 1.258425093, 0.728962527, 0.609308921, 0.577926915, 0.78988115,
+    0.627351738, 0.733082677, 1.352438607, 1.276182138, 1.195655235, 1.504478349, 1.562813894, 0.854223462,
+    0.988755547, 0.756620191, 0.818186647, 0.997035888, 0.481424431, 0.927971512, 0.657497106, 0.790830494,
+    0.782130241, 0.739997659, 0.805235555, 0.604647112, 0.657060757, 0.575571018, 0.659079373, 0.871588527,
+    0.565292008, 0.521723799,
+  ];
+  const grain = { density: 2650, diameter: 1.52641e-6, colour: [0.45, 0.35, 0.2] };
+  const makeWorld = (freshwaterSettling) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+    world.add(tracer, {
+      capacity: 1,
+      waterDensity: 1000,
+      viscosity: 1e-6,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      sources: [{ material: grain, position: [0, -1, 0], rate: 60, stop: 1 / 60 }],
+      flocculation: {
+        material: grain,
+        initialDiameter: 122.00899e-6,
+        aggregation: 0,
+        breakup: 1,
+        environment: { concentration: 0, shearRate: 0 },
+        freshwaterSettling,
+      },
+    });
+    const fall = () => (-1 - tracer.particlesOf().next().value.position[1]) * 1000;
+    return { tracer, world, fall };
+  };
+  const original = makeWorld();
+  original.world.advance(60);
+  const trial = makeWorld(site);
+  trial.world.advance(30);
+  const halfway = trial.world.takeSnapshot();
+  trial.world.advance(60);
+  const prediction = trial.fall();
+  assert.equal(trial.tracer.budget.water, 1);
+  assert.equal(trial.tracer.budget.released, 1);
+  const expectedState = trial.world.takeSnapshot();
+  trial.world.restoreSnapshot(halfway.bytes);
+  trial.world.advance(60);
+  assert.deepEqual(trial.world.takeSnapshot().bytes, expectedState.bytes);
+  assert.throws(() => makeWorld({ ...site, relativeChargeDensity: 0 }), { code: 'unsupported' });
+
+  const logSpeed = observed.map(Math.log);
+  const logMean = logSpeed.reduce((sum, x) => sum + x, 0) / logSpeed.length;
+  const scatter = Math.sqrt(logSpeed.reduce((sum, x) => sum + (x - logMean) ** 2, 0) / (logSpeed.length - 1));
+  // The archived authors’ prediction gives a separate comparison on the same deployment, with the same measured target.
+  const archivedPrediction = 0.728821131854742;
+  const error = (speed) => Math.abs(Math.log(speed) - logMean);
+  assert.ok(error(prediction) <= scatter);
+  assert.ok(error(prediction) <= error(archivedPrediction));
+  assert.ok(error(original.fall()) > scatter);
+  t.diagnostic(JSON.stringify({ measuredGeometricMean: Math.exp(logMean), logScatter: scatter, prediction, archivedPrediction, original: original.fall() }));
+});

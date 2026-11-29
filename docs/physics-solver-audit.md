@@ -2701,6 +2701,10 @@ Missing: measured ray or propeller lifted mass, field oil spreading, absolute en
 
 Direct lifted-mass validation, evolving jet recirculation, multi-writer bed acceptance, the open accuracy and weathering regimes, and original BB-7 and EF-11 integration remain open. The row is REOPENED at four points.
 
+#### SEA-15 full upgrade in progress
+
+- Item 2, finite-bed conservation subset, `caaa86bf36`. `packages/physics/tests/coupling/tracers.test.js` “mobile bed exchange stays inside the finite terrain and conserves returning sediment” checks zero fictitious erosion or deposition at the grid boundary, full mass closure on re-entry, and exact replay. The shared multi-writer receipt remains open.
+
 ### SEA-14 Water entry and exit (`physics/entry`, commits 89bec7f16, b890b38ad, 12b84154b, c002e262b), owner Codex: REOPENED
 
 **Checked.** Read `packages/physics/src/entry/solver.ts` (1114 lines), `slam.ts`, `cavity.ts`, `packages/physics/tests/entry.test.js`, `tests/coupling/entry.test.js`, the Water entry row in `docs/limits.md:1719`, and the audit and known-bugs entries. Ran `node --test packages/physics/tests/entry.test.js packages/physics/tests/coupling/entry.test.js` under run-with-timeout: 15 tests, 15 pass, 0 fail. The browser scripts (`water/test/splash.browser.mjs`, `hull-entry-splash.browser.mjs`) were not run; this pass is CPU tests only. The only commit since the audit date is c002e262b (hull launch observed without duplicate loads), which adds no entry physics. Nothing was changed after the audit to answer its list.

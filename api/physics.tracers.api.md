@@ -113,6 +113,16 @@ export interface TracerFlocculation {
     breakup: number;
     yieldForce?: number;
     environment: TracerFlocEnvironment;
+    freshwaterSettling?: TracerFreshwaterFlocSettling;
+}
+
+export interface TracerFreshwaterFlocSettling {
+    medianPrimaryDiameter: number;
+    kolmogorovScale: number;
+    mudVolumeFraction: number;
+    organicCoverFraction: number;
+    aluminiumSiliconRatio: number;
+    relativeChargeDensity: number;
 }
 
 export interface TracerHorizontalDispersion {

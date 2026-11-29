@@ -18,6 +18,62 @@ export type TracerFlocEnvironment =
   | TracerFlocConditions
   | ((x: number, y: number, z: number, time: number) => TracerFlocConditions);
 
+/** Independently specified freshwater conditions for the Nghiem et al. equilibrium settling model. */
+export interface TracerFreshwaterFlocSettling {
+  /** Median diameter of the primary sediment volume distribution, m. */
+  medianPrimaryDiameter: number;
+  /** Near-bed Kolmogorov microscale at 10% of the flow depth, m. */
+  kolmogorovScale: number;
+  /** Depth-averaged volume of dry mud solids per volume of water. */
+  mudVolumeFraction: number;
+  /** Fraction of the sediment grain surface covered by organic matter. */
+  organicCoverFraction: number;
+  /** Sediment aluminium to silicon molar ratio. */
+  aluminiumSiliconRatio: number;
+  /** Relative charge density of dissolved ions in water compared to the sediment. */
+  relativeChargeDensity: number;
+}
+
+export function freshwaterFlocFallSpeed(
+  options: TracerFreshwaterFlocSettling,
+  relativeDensity: number,
+  viscosity: number,
+  gravity: number,
+): number {
+  const {
+    medianPrimaryDiameter,
+    kolmogorovScale,
+    mudVolumeFraction,
+    organicCoverFraction,
+    aluminiumSiliconRatio,
+    relativeChargeDensity,
+  } = options;
+  if (
+    !(medianPrimaryDiameter > 0 && kolmogorovScale > 0 && aluminiumSiliconRatio > 0 && relativeChargeDensity > 0) ||
+    !(mudVolumeFraction > 0 && mudVolumeFraction < 1 && organicCoverFraction > 0 && organicCoverFraction < 1) ||
+    ![medianPrimaryDiameter, kolmogorovScale, aluminiumSiliconRatio, relativeChargeDensity].every(Number.isFinite)
+  )
+    throw new MargoError(
+      'unsupported',
+      'Freshwater floc settling needs finite positive diameters, microscale, Al/Si and relative charge density. Supply measured inputs and mud and organic coverage fractions between zero and one.',
+    );
+  // Nghiem et al. (2022), corrected Table 2 and Eq. 14, restated in Nghiem et al. (2024), Eq. 7b.
+  const binding = organicCoverFraction * (1 - organicCoverFraction);
+  const speed =
+    ((relativeDensity * gravity * medianPrimaryDiameter) / (20 * viscosity)) *
+    0.306 *
+    kolmogorovScale *
+    pow(mudVolumeFraction * binding * binding, 0.167) *
+    pow(aluminiumSiliconRatio, -2.15) *
+    pow(relativeChargeDensity, -0.0358);
+  if (!(speed > 0 && Number.isFinite(speed)))
+    throw new MargoError(
+      'unsupported',
+      'Freshwater floc settling falls outside numeric range. Supply physical concentrations, mineralogy and fluid properties.',
+    );
+  return speed;
+}
+
 export interface FlocKinetics {
   primary: number;
   initial: number;
@@ -25,6 +81,7 @@ export interface FlocKinetics {
   breakup: number;
   waterViscosity: number;
   stokesFactor: number;
+  equilibriumFallSpeed?: number;
   shearLimit?: { logStrengthRatio: number; maximumGrowthFactor: number };
   environment: TracerFlocEnvironment;
 }
@@ -126,6 +183,7 @@ export function flocDiameter(
 
 /** Fractal Stokes settling with the Schiller–Naumann correction in Winterwerp et al. (2006), Eq. 9. */
 export function flocFallSpeed(kinetics: FlocKinetics, diameter: number): number {
+  if (kinetics.equilibriumFallSpeed !== undefined) return kinetics.equilibriumFallSpeed;
   const stokes = kinetics.stokesFactor * diameter;
   const reScale = diameter / kinetics.waterViscosity;
   let speed = stokes;

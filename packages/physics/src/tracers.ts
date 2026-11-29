@@ -75,7 +75,9 @@ import {
   flocFallSpeed,
   flocShearLimit,
   type FlocKinetics,
+  freshwaterFlocFallSpeed,
   type TracerFlocEnvironment,
+  type TracerFreshwaterFlocSettling,
 } from './tracer-floc.js';
 import {
   oilBreaking,
@@ -112,7 +114,7 @@ export type { TracerBedWash } from './tracer-bed-wash.js';
 export type { TracerOilEvaporation } from './tracer-evaporation.js';
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
 export type { TracerOilDissolution, TracerOilSolute, TracerOilSoluteMass } from './tracer-dissolution.js';
-export type { TracerFlocConditions, TracerFlocEnvironment } from './tracer-floc.js';
+export type { TracerFlocConditions, TracerFlocEnvironment, TracerFreshwaterFlocSettling } from './tracer-floc.js';
 export type { TracerBreakerExposure, TracerOilDispersion } from './tracer-oil-dispersion.js';
 
 /** The registry field of the tracers: each particle's position (x, y, z) and mass, owned by {@link TracerSolver}. */
@@ -249,6 +251,8 @@ export interface TracerFlocculation {
   yieldForce?: number;
   /** Dry concentration and shear rate, fixed or sampled at each parcel. */
   environment: TracerFlocEnvironment;
+  /** Use the depth-averaged freshwater equilibrium fall speed from supplied site conditions. Default uses fractal drag. */
+  freshwaterSettling?: TracerFreshwaterFlocSettling;
 }
 
 /** Settings of a {@link TracerSolver}; each has a default. */
@@ -738,12 +742,13 @@ export class TracerSolver implements Solver<TracerParams> {
   }
 
   private initFlocculation(options: TracerFlocculation, capacity: number): void {
-    const { material = 'silt', aggregation, breakup, yieldForce, environment } = options;
+    const { material = 'silt', aggregation, breakup, yieldForce, environment, freshwaterSettling } = options;
     const grain: TracerMaterial = material === 'silt' ? TRACER_MATERIALS.silt : material;
     const primary = grain.diameter ?? 0;
     const initial = options.initialDiameter ?? primary;
     const { viscosity, waterDensity } = this.params;
-    const stokesFactor = ((grain.density / waterDensity - 1) * this.g * primary) / (18 * viscosity);
+    const relativeDensity = grain.density / waterDensity - 1;
+    const stokesFactor = (relativeDensity * this.g * primary) / (18 * viscosity);
     if (
       !(
         primary > 0 &&
@@ -767,6 +772,8 @@ export class TracerSolver implements Solver<TracerParams> {
       breakup,
       waterViscosity: viscosity,
       stokesFactor,
+      equilibriumFallSpeed:
+        freshwaterSettling === undefined ? undefined : freshwaterFlocFallSpeed(freshwaterSettling, relativeDensity, viscosity, this.g),
       shearLimit: yieldForce === undefined ? undefined : flocShearLimit(yieldForce, waterDensity, viscosity),
       environment: typeof environment === 'function' ? environment : { ...environment },
     };

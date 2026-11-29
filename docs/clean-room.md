@@ -15230,6 +15230,14 @@ grains to 0.854 for the aggregates. In the fall profile, the settled aggregate m
 versus 0.830 mm/s tracked. The benchmark leaves growth, permeability and high-organic composition unconstrained.
 [Nghiem et al., source data](https://doi.org/10.22002/w4ave-nrg52).
 
+Justin A. Nghiem, Woodward W. Fischer, Gen K. Li and Michael P. Lamb (2022), *A Mechanistic Model
+for Mud Flocculation in Freshwater Rivers*, corrected Table 2 and Eq. 14, gives the equilibrium
+bulk fall speed. We implement the published coefficient and exponents as restated in Nghiem et al.
+(2024), Eq. 7b. Median primary size, Kolmogorov microscale, mud volume fraction, organic cover,
+Al/Si and relative charge density come from the independent site surveys. The corrected global fit
+predates the Wax Lake Delta camera assessment. No camera track sets a driver or coefficient.
+[Global model](https://doi.org/10.1029/2021JF006392) · [Field study](https://doi.org/10.5194/esurf-12-1267-2024)
+
 The optional shear-limited closure reads R. Kuprenas, D. Tran and K. Strom,
 [“A Shear-Limited Flocculation Model for Dynamically Predicting Average Floc Size” (2018), Eqs. 1 and 9](https://doi.org/10.1029/2018JC014154).
 For two-dimensional fractal mass scaling, it multiplies the Winterwerp breakup term by
