@@ -1550,6 +1550,23 @@ both registry mirrors and the snapshot fingerprint.
   rasterised coverage of sub-pixel blades itself (the AOV pass's own sampling and whether it is resolved like the
   frame), `GrassScatter`'s own per-frame paths (screen-size rings `lodSize`, the follow grid's window), and the
   covered stage's blend.
+  Round 4 (2026-11-29, lane B, on 45f9ba5e79, renders `.lane/st/still-wind-*`, still camera): the near band is the
+  wind's sway, and the AOV score counted it because it reprojected with the camera's motion alone. The same still shot
+  in `weather: 'calm'` scores 0.008 % on the albedo-g AOV with no bin over 100 pixels, so with a still camera nothing
+  view dependent changes the grass's coverage; with wind it scores 1.680 % (8 to 16 m: 931 / 3,193 / 2,827 / 1,645 /
+  1,985). Scored as the look check scores the frame, with the shot's `velocity` and `nextVelocity` (`.lane/aovshim2.mjs`),
+  it falls to 0.803 % and the near bins to 0 / 402 / 196 / 452 / 347; what is left is spread from 10 to 38 m, most at 24
+  to 30 m (676 / 924 / 640 / 780). (a) The AOV pass is not the cause: `SceneTargets` draws unjittered with one sample,
+  and the shot tool area-filters it over the supersample and means it over the sub-frames (KB-SHOT-SHUTTERMASK1); at
+  supersample 1 the AOV scores 1.517 % and the frame 0.844 / 0.655 %, at 2 1.680 % and 0.822 / 0.583 %, so four times
+  the samples change neither. (b) Ring ends and the follow grid cannot move with a still camera: `screenRings` reads
+  only the pixel footprint and `followCamera` moves whole cells with the eye. (c) `ScatterVelocity` `coverage` 0.05 in
+  place of 0.5 (covered blades' faint edges carry their own sway): frame 0.822 / 0.583 to 0.785 / 0.551 %, AOV with
+  velocity 0.803 to 0.782 %, a small share. Still failing: the frame's shimmerMoving with a still camera in wind
+  (0.822 / 0.583, bound 0.5). Its velocity only leaves out pixels a mover's blur reaches (`blurReach`), so grass swaying
+  under about a pixel a frame, mostly 20 to 30 m away, is counted as shimmer though it is real motion. Next: whether
+  T4 should warp by the engine's velocity where it has one (a check decision for the manager), and what moves at 24 to
+  30 m.
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a
