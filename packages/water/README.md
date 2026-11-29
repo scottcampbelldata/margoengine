@@ -2400,6 +2400,15 @@ const ripples = Ripples.attach(engine, { surface: water, size: 32, followCamera:
 ripples.disturb(0, 0, 1.5, -0.2); engine.render({ delta: 1 / 60 }); console.log(ripples.sampleHeight(0, 0));
 ```
 
+- **Two tiers, and which to use:** `Ripples` is the fast tier and the default: one wave speed for every wavelength, on
+  the GPU, for ponds, puddles, pools and anything a pointer or a body pokes. The fine tier is `WakeSolver`
+  (`@margoengine/physics/sea`) drawn by `WaterWake` (`@margoengine/water/wake`, above): every wavelength at its own
+  speed (omega^2 = g k tanh(k D), with capillary waves, a current, a sloping bed and finite walls), for hull wakes,
+  harbours and anything measured. They are one model at one end: with `speed: Math.sqrt(9.81 * depth)` the fast tier
+  is the fine tier's shallow-water limit, running sqrt(k D / tanh(k D)) of its frequency, so 1.6 % fast at a
+  wavelength of 20 depths and 78 % fast at 2 depths (`test/ripple-field.test.js` times both). Use the fast tier while
+  the waves that matter are longer than about 20 depths or the look is all that matters; use the fine tier for deep
+  water, a Kelvin wake or a number someone will check. The default `speed` of 3 m/s is 0.92 m of water.
 - **Options and defaults:** `surface` (the `Water`, required), `size` (square width, 1 to 10,000 m, default 64),
   `resolution` (grid side, a whole number 16 to 512, default 128), `speed` (0.01 to 100 m/s, default 3), `damping`
   (velocity decay, 0 to 100 /s, default 0.6), `followCamera` (scroll with the camera in whole cells, default true),

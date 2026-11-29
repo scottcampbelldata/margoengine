@@ -2111,6 +2111,44 @@ Count: 3 DONE, 4 PARTIAL, 7 NOT DONE.
 
 The observed wave amplitudes and wake angles, free advancing hull, current gradients, delayed drop collapse and original film bindings remain open. The row stays REOPENED at four points.
 
+#### SEA-04 point 3: rival check, row by row (2026-11-29, Claude laptop)
+
+Rivals are described from their public demo pages and papers; no rival source was read. "Fast" is `Ripples` /
+`RippleField` (`@margoengine/water/ripples`); "fine" is `WakeSolver` (`@margoengine/physics/sea`) drawn by `WaterWake`.
+
+| Capability | Who has it | Margo | Evidence |
+|---|---|---|---|
+| GPU height field, ripples spread and fade | three.js `webgl_gpgpu_water`, `webgpu_compute_water`; Evan Wallace's WebGL Water | fast | `packages/water/test/ripple-field.test.js` (discrete dispersion, exact damping), `ripples.browser.mjs` on WebGPU and WebGL2 |
+| Pointer makes ripples | both three.js examples, WebGL Water | fast: `disturbRay`, `disturb` | `ripples.browser.mjs` |
+| Viscosity or damping control | both three.js examples | fast: `damping`; fine: kinematic viscosity | `ripple-field.test.js`, `sea-wake-modes.test.js` |
+| Objects float on the ripples | three.js (spheres, ducks) | fast: `cpu: true`, `sample`, `seaSurface` with `floating`; fine: sea `patches` | `ripples.browser.mjs`, `coupling/loads-floating-wake.test.js` |
+| Reflection off pool walls | WebGL Water (a fixed box) | fast: 32 obstacles of 4 kinds anywhere; fine: finite walls and quays | `ripple-field.test.js` (method of images), `coupling/loads-quay-wake.test.js` |
+| A body makes ripples by the water it displaces | WebGL Water (one sphere) | fast: `trackBody` `volume`; fine: `WakeBodySource`, `displacing` | `ripple-displace.test.js`, `coupling/sea04-body-displacement.test.js` |
+| Caustics under the ripples | WebGL Water | `Caustics` follows a `Water` with `Ripples` | `packages/water/test/caustics.browser.mjs` |
+| Field follows the camera | none found | fast: `followCamera` (default) | `ripples.browser.mjs` |
+| CPU query in the same frame, snapshot, replay, no-GPU field | none found (three.js reads the GPU back) | fast: `RippleField`, `snapshot`, `restore`, `stateHash` | `ripple-field.test.js` |
+| Dispersion (each wavelength at its own speed) | Jeschke et al. 2018 | fine | `sea-wake.test.js`, `sea-wake-modes.test.js` (seven tank wavelengths, 1.30 % RMS) |
+| Reflection and diffraction at obstacles | Jeschke et al. 2018 (diffraction approximate) | fine | `coupling/sea04-diffraction.test.js` (Penney-Price, MacCamy-Fuchs) |
+| Moving-boat wakes | Jeschke et al. 2018 | fine | `sea04-havelock.test.js`; the advancing hull's own boundary is open (point 1, KB-SEA04-STEM1) |
+| Rain and point disturbances | Jeschke et al. 2018 | fast: `disturb`, `WaterRain`; fine: `sea-wake-rain.test.js` | measured ring positions are open (point 2) |
+| Dissipation | Jeschke et al. 2018 | both | as above |
+| Detail independent of the grid over a large domain (amplitude in position, direction and wavenumber) | Jeschke et al. 2018 | SEA-01 wave action (`physics/waves`) carries the far field and exchanges with the SEA-04 patch | `coupling/sea04-wave-action*.test.js`: one normal bin; directional and multi-frequency exchange is open (point 4) |
+| Capillary waves, a current, a sloping bed, breaking read, two-way hull loads | none of the above | fine | `sea-wake-modes.test.js`, `coupling/sea04-bathymetry.test.js`, `sea-wake-breaking.test.js`, `coupling/sea04-hull-boundary.test.js` |
+
+Babylon.js (`WaterMaterial`) and PlayCanvas ship no interactive ripple field. No web engine or web library has a
+capability SEA-04 lacks. The one row short of its bar is the wavelet method's large-domain detail, which is not a web
+library and is the same open piece as point 4's directional exchange. Source: Stefan Jeschke, Tomas Skrivan, Matthias
+Mueller-Fischer, Nuttapong Chentanez, Miles Macklin and Chris Wojtan, "Water Surface Wavelets", ACM Transactions on
+Graphics 37(4), 2018, https://doi.org/10.1145/3197517.3201336 (paper only).
+
+The two models are two tiers by design, with the choice documented (`packages/water/README.md`, "Two tiers, and
+which to use"; `docs/limits.md`, "Ripple queries"): the fast tier is the default, and with `speed` = sqrt(g D) it is
+the fine tier's shallow-water limit. `ripple-field.test.js` ("the fast tier against the fine tier's law") times a
+standing wave at 20 depths a wavelength (1.6 % fast, as (k D)^2 / 6 predicts) and, held out, at 2 depths (78 % fast),
+each against sqrt(k D / tanh(k D)) within the stencil's derived error. There is no single switch between them: they
+live in two packages and take different inputs. The rows' evidence files were checked to exist; they were not rerun.
+**Point 3: met.**
+
 #### SEA-04 full audit evidence in progress
 
 - Eight-point standard, point 4 in part (`c85f20d118`). `coupling/sea04-dfsph-parcels.test.js` checks signed local water reservation, matching particle receipts, both horizontal mean impulses, real Doppler propagation, scalar and native agreement, and signed-cell replay. The closed basin volume and momentum residuals are 1.07e−14 m³ and 1.25e−14 kg·m/s. Varying mean transport and cross-solver failure recovery remain open.

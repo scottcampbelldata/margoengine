@@ -97,6 +97,54 @@ test('a standing wave oscillates at the dispersion relation: the discrete law ex
   assert.ok(Math.abs(omega / (c * k * Math.SQRT2) - 1) < 0.01, `omega ratio ${omega / (c * k * Math.SQRT2)}`);
 });
 
+test('the fast tier against the fine tier\'s law: speed sqrt(g D) is the dispersive wave within (k D)^2 / 6 for long waves', () => {
+  // The fine tier (WakeSolver, @margoengine/physics/sea) steps omega^2 = g k tanh(k D) exactly (Lamb, Hydrodynamics,
+  // 1932, art. 228). The fast tier steps omega = c k. With c = sqrt(g D) their ratio is sqrt(k D / tanh(k D)), which is
+  // 1 + (k D)^2 / 6 for long waves, so the fast tier is the fine tier's shallow-water limit and nothing else. A standing
+  // wave cos(k x) is timed between two zero crossings at the centre (half a period, free of the half-step start phase).
+  // Bound on the measured ratio against that prediction: the stencil runs (k dx)^2 / 24 slow in space and
+  // (omega dt)^2 / 24 fast in time (Strikwerda 2004, ch. 8), and binary32 heights round at 2^-24.
+  const g = 9.81,
+    lambda = 16,
+    k = (2 * Math.PI) / lambda,
+    dt = 1 / 120,
+    run = (D) => {
+      const c = Math.sqrt(g * D),
+        f = field({ size: 64, resolution: 128, speed: c, damping: 0 }),
+        n = f.resolution,
+        dx = f.cellSize,
+        data = new Float32Array(n * n * 2),
+        [ox] = f.origin;
+      for (let z = 0; z < n; z++) for (let x = 0; x < n; x++) data[(z * n + x) * 2] = 0.1 * Math.cos(k * (ox + (x + 0.5) * dx));
+      f.restore({ origin: f.origin, resolution: n, ticks: 0, data });
+      // The crest nearest the centre: cell n / 2 sits a quarter cell off it, which scales the trace and moves no zero.
+      const centre = ((n / 2) * n + n / 2) * 2,
+        crossings = [];
+      let last = data[centre];
+      // Three quarters of a period, and the absorbing strip 28 m away cannot reach the centre before 28 / c.
+      const steps = Math.ceil((0.8 * lambda) / c / dt);
+      assert.ok(steps * dt < 28 / c);
+      for (let step = 1; step <= steps && crossings.length < 2; step++) {
+        f.advance(dt);
+        const h = f.snapshot().data[centre];
+        if (last * h < 0) crossings.push((step - 1 + last / (last - h)) * dt);
+        last = h;
+      }
+      assert.equal(crossings.length, 2);
+      const omega = Math.PI / (crossings[1] - crossings[0]),
+        fine = Math.sqrt(g * k * Math.tanh(k * D));
+      return { ratio: omega / fine, predicted: Math.sqrt((k * D) / Math.tanh(k * D)), bound: (k * dx) ** 2 / 24 + (c * k * dt) ** 2 / 24 + 1e-5 };
+    };
+  // A wavelength of 20 depths: the fast tier is the fine tier to (k D)^2 / 6 = 1.6 %.
+  const long = run(lambda / 20);
+  assert.ok(Math.abs(long.ratio / long.predicted - 1) < long.bound, `long ${long.ratio} against ${long.predicted}, bound ${long.bound}`);
+  assert.ok(long.ratio - 1 < (k * (lambda / 20)) ** 2 / 6 + long.bound && long.ratio > 1, `long ratio ${long.ratio}`);
+  // Held out, a wavelength of 2 depths: the fast tier runs 78 % fast, so deep or mixed water needs the fine tier.
+  const deep = run(lambda / 2);
+  assert.ok(Math.abs(deep.ratio / deep.predicted - 1) < deep.bound, `deep ${deep.ratio} against ${deep.predicted}, bound ${deep.bound}`);
+  assert.ok(deep.ratio > 1.7, `deep ratio ${deep.ratio}`);
+});
+
 test('the same inputs give the same state hash, also after a snapshot and restore', () => {
   const run = (f) => {
     f.disturb(1, -2, 1.2, 0.15).wake([-4, 0], [4, 2], 1, -0.1);

@@ -379,6 +379,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   3e-6 m. A body's splash and wake are rated from its speed, not its displaced volume; PA-13, 17 and 23 (hull wakes,
   shot entry, rain) are other rows' parts.
 
+- **Score (2026-11-29, Claude laptop, under the rules of 2026-11-28): 5 of 8 met.** Points 5 to 8 stand on Codex's
+  four-point record. Point 3 met 2026-11-29: the rival check row by row and the two tiers' documented choice
+  (`docs/physics-solver-audit.md`, "SEA-04 point 3"). Open: point 1 (an advancing hull's wetted boundary,
+  KB-SEA04-STEM1; current gradients), point 2 (Wigley stem, the fast Rabaud-Moisy angle, Craeye rain rings, Briggs)
+  and point 4 (directional SEA-01 exchange, KB-LOADS-WAKEWORK, group rollback with DFSPH).
+
 ### P12. SEA-12 Buoyancy
 
 - **Floating (three.js `webgl_gpgpu_water` floats spheres):** any rigid body floats on SEA-02 or SEA-04 water with
