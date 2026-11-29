@@ -610,6 +610,8 @@ and bed validation item. Its measurement scatter and model errors apply to that 
 
 ### ATMO-06 four-point pass
 
+- FIRE-03 coupling (2026-11-29, for ATMO-06's owner): nothing in `physics/src/airborne` changed. The explosion column lifts crater dust through ATMO-06's existing inputs: `plumeWind(releases, air)` of `@margoengine/physics/plume` is a pure `Wind` given as AirborneParticles' `wind` (the ambient wind plus each thermal's updraft inside its sphere), and FIRE-05's crater dust enters through the emissions input (`new ExplosionSolver(id, {dust: airborne.emissionField})`). Test: `packages/physics/tests/coupling/plume-dust.test.js`.
+
 - Point 5. `a65111cd3a`. `airborne-acceptance.test.js` reproduces a bad Wind sample after a previous parcel was sampled and
   new source mass was staged. The solver returns a coded error and preserves accepted bytes, particles, source
   counters, work and registry receipt. A resumed step agrees exactly with the uninterrupted route. The signed

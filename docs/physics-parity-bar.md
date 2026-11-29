@@ -118,7 +118,7 @@ Closed since (2026-11-27, Claude, laptop):
 - Point 6, four-wide contact batches over colours (2026-11-28): each pair of an island takes the colour of its level in the
   listed order, the passes visit the island by colour, and four pairs of one colour and point count (or three, the last lane
   idle) solve in four SIMD lanes: friction, the normal sweeps and the exact block solve, one program that the scalar build
-  runs on arrays (PK73). The order is a function of the world's state, and it is the old sweep's: every state hash of the
+  runs on arrays (PK83). The order is a function of the world's state, and it is the old sweep's: every state hash of the
   10,000-step replay fixture is unchanged in the native, SIMD and scalar builds, so every rigid validation stands as it
   stood (rerun at both tiers: the exact-solution suite, the measured dominoes, Cross 2002, the cradles, the towers, the
   couplings). Work counts over 240 steps (`kernel/tests/lanes.rs`), rows a pass solves, the same rows before and after:
