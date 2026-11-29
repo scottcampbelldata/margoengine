@@ -5771,6 +5771,11 @@ the grains settle. Each vertex supplies its own mobile stock, so erosion can con
 Both modes are off by default. The [rendered coupling fixture](../environment/tests/swim-sediment.html)
 uses the moving bed mesh as well as the rising, drifting and settling sand.
 
+For depth-averaged tail wake transport, give `SwimSolver` and `TracerSolver` the same
+`ShallowWaterSolver.flow`. Register `SwimDragToWater.actuators()` with the same bed and density
+as the shallow water. Step the swimmer, actuator receiver, shallow water and tracer in that order
+in a staggered group. The receiver returns the swimmer's horizontal actuator impulses to the water.
+
 Give `bedJets.grains` a sinking `TracerMaterial` with a diameter in metres and density in kg/m³ to match a measured
 grain size. For clean, densely packed sand under strong forcing, set `bedJets.denseSand` to `true` (default `false`).
 This applies van Rijn et al.'s high-stress damping above a grain Shields number of one. It uses the nonlinear

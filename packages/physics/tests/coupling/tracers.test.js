@@ -2,12 +2,15 @@
 // and a seek equal to a continuous run, with a breach leaking ore and a slick drifting in a current.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TerrainBed } from '../../dist/earth.js';
+import { bedSurface, TerrainBed } from '../../dist/earth.js';
+import { ShallowWaterSolver } from '../../dist/hydro.js';
 import { Physics } from '../../dist/index.js';
+import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
+import { SwimDragToWater } from '../../dist/loads.js';
 import { SpectralSea, WakeSolver } from '../../dist/sea.js';
 import { KVLCC2_L7, ShipSolver } from '../../dist/ship.js';
 import { TracerSolver } from '../../dist/tracers.js';
-import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
+import { PhysicsWorld, regionWords, RigidSolver } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
 const water = {
@@ -33,6 +36,101 @@ const make = (rate = { num: 24, den: 1 }) =>
 
 test('TracerSolver: the same plume at 24, 30 and 60 frames a second', () => frameRateIndependent(make));
 test('TracerSolver: a seek equals a continuous run', () => seekEqualsContinuous(() => make()));
+
+test('SEA-15 real tail momentum returns through the water and carries a conservative dye parcel', async (t) => {
+  const dt = 1 / 60;
+  const density = 1000;
+  const depth = 0.5;
+  const side = 2;
+  const initialZ = -0.05;
+  const setup = async (withWake) => {
+    const bed = bedSurface(
+      { columns: 1, rows: 1, width: side, depth: side, centre: [0, 0] },
+      [-depth, -depth, -depth, -depth],
+    );
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+    const hydro = new ShallowWaterSolver();
+    const swimmer = await SwimSolver.load();
+    const tracer = new TracerSolver();
+    world.add(hydro, {
+      bed,
+      depth,
+      density,
+      roughness: 0,
+      sides: { minX: 'periodic', maxX: 'periodic', minZ: 'periodic', maxZ: 'periodic' },
+    });
+    const flow = hydro.flow;
+    world.add(swimmer, {
+      flow,
+      bodies: [{
+        position: [-0.5, -0.25, -0.3],
+        velocity: [0, 0, 0.15],
+        mass: 8,
+        volume: 8 / density,
+        length: 0.5,
+        width: 0.12,
+        height: 0.12,
+        tail: { amplitude: 0.13, span: 0.22, wavelength: 0.75 },
+        frequency: 1.6,
+        wettedArea: 0,
+        formDragArea: 0,
+        crossflowDrag: [0, 0],
+        axialAddedMassRatio: 0,
+        steering: [0, 0, 1],
+      }],
+    });
+    const order = [swimmer.id];
+    if (withWake) {
+      const receiver = SwimDragToWater.actuators();
+      world.add(receiver, { bed, density });
+      order.push(receiver.id);
+    }
+    world.add(tracer, {
+      water: flow,
+      waterDensity: density,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      capacity: 1,
+      sources: [{ material: 'dye', position: [0, -0.25, initialZ], rate: 60, stop: dt }],
+    });
+    world.couple([...order, hydro.id, tracer.id], 'staggered');
+    return { world, swimmer, tracer };
+  };
+
+  const { world, swimmer, tracer } = await setup(true);
+  let impulse = 0;
+  let expectedZ = initialZ;
+  const advance = (first, last) => {
+    for (let frame = first; frame <= last; frame++) {
+      world.advance(frame);
+      const wake = world.fields.port(SWIM_WAKE_FIELD.name);
+      assert.equal(wake.tick, frame - 1);
+      const values = regionWords(world.memory, wake.region);
+      assert.ok(values[11] === 0 && values[12] === 0 && values[13] === 0, 'The configuration has no active pectoral stroke.');
+      impulse += values[5];
+      expectedZ += (impulse * dt) / (density * depth * side * side);
+    }
+  };
+  advance(1, 16);
+  const snapshot = world.takeSnapshot();
+  advance(17, 40);
+  const [dye] = tracer.particlesOf();
+  const displacement = dye.position[2] - initialZ;
+  assert.ok(impulse < 0);
+  assert.ok(displacement < 0);
+  assert.ok(Math.abs(dye.position[2] - expectedZ) < 128 * Number.EPSILON);
+  assert.equal(tracer.budget.water, 1);
+  const end = world.takeSnapshot();
+  world.restoreSnapshot(snapshot.bytes);
+  world.advance(40);
+  assert.deepEqual(world.takeSnapshot().bytes, end.bytes);
+
+  const control = await setup(false);
+  control.world.advance(40);
+  assert.equal(control.tracer.particlesOf().next().value.position[2], initialZ);
+  assert.ok(swimmer.read(0).velocity[2] < control.swimmer.read(0).velocity[2], 'The return flow alters tail thrust.');
+  t.diagnostic(JSON.stringify({ impulse, displacement, controlDisplacement: 0 }));
+});
 
 test('SEA-15 a failed second water sample preserves accepted parcels, source balance and port bytes', () => {
   const setup = () => {
