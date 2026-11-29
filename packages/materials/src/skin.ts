@@ -284,6 +284,70 @@ export function skinTable(size = tableSize, profile: SkinDiffusion = skinPublish
   }
   return data;
 }
+// Environment light. The scene's ambient is irradiance in spherical harmonics to band 2 (Ramamoorthi and Hanrahan,
+// "An Efficient Representation for Irradiance Environment Maps", SIGGRAPH 2001). On a sphere of radius r under distant
+// light the irradiance depends only on the normal, so the light that leaves at a point is the irradiance blurred over
+// the sphere by the profile R of the chord between the points, a kernel that depends only on the angle between them.
+// By the Funk-Hecke theorem that blur scales each harmonic band l by the kernel's Legendre coefficient
+//   g_l = int R(d) P_l(mu) dA / int R(d) dA,  d = r sqrt(2 (1 - mu)),  dA = 2 pi r^2 dmu = 2 pi d dd,
+// (Basri and Jacobs, "Lambertian Reflectance and Linear Subspaces", PAMI 25(2), 2003; Sloan, "Stupid Spherical Harmonics
+// (SH) Tricks", GDC 2008, convolving SH with zonal kernels), the curved, all-directions form of Penner and Borshukov's
+// ring above. g_0 is 1, so a uniform room gives the albedo back exactly; g_1 and g_2 fall from 1 on a flat surface as
+// the curvature grows, red first. For one Gaussian of variance v the integrals close: with a = r^2 / v, g_1 is the
+// Langevin function coth a - 1/a and g_2 = 1 - 3 g_1 / a (test/skin-ambient.test.js checks the table against them).
+/**
+ * The environment light's band scales: `size` by 2 RGBA floats, row 0 the first spherical-harmonic band's scale and row
+ * 1 the second's, red, green and blue, at column x the curvature of `skinTable`'s rows (1 / radius in 1 / mm is
+ * `skinCurvature((x + 0.5) / size)`). Each is 1 on a flat surface and falls toward 0 as the profile wraps the sphere.
+ */
+export function skinAmbientBands(size = tableSize, profile: SkinDiffusion = skinPublishedProfile): Float32Array {
+  const data = new Float32Array(size * 2 * 4),
+    widths = Array.isArray(profile) ? undefined : burleyWidths(profile as SkinBurley),
+    far = widths ? 20 * Math.max(...widths) : 7,
+    n = 1024;
+  for (let column = 0; column < size; column++) {
+    const radius = 1 / skinCurvature((column + 0.5) / size),
+      reach = Math.min(2 * radius, far),
+      sum = [0, 0, 0, 0, 0, 0, 0, 0, 0];
+    // d = reach u^2 packs the samples at the middle, where the narrowest Gaussian lives; R(d) d dd stays finite at 0.
+    for (let k = 0; k < n; k++) {
+      const u = (k + 0.5) / n,
+        d = reach * u * u,
+        weight = 2 * reach * u * d,
+        mu = 1 - (d * d) / (2 * radius * radius),
+        p2 = 1.5 * mu * mu - 0.5,
+        r = skinProfile(d, profile);
+      for (let c = 0; c < 3; c++) {
+        sum[c] += r[c] * weight;
+        sum[3 + c] += r[c] * weight * mu;
+        sum[6 + c] += r[c] * weight * p2;
+      }
+    }
+    for (let c = 0; c < 3; c++) {
+      data[column * 4 + c] = sum[3 + c] / sum[c];
+      data[(size + column) * 4 + c] = sum[6 + c] / sum[c];
+    }
+    data[column * 4 + 3] = data[(size + column) * 4 + 3] = 1;
+  }
+  return data;
+}
+// The environment's spherical-harmonic irradiance through the skin: each band scaled by the profile's coefficient at
+// this curvature, each colour at its own normal as in the direct light (red near the mesh's, blue the map's).
+const ambientCode = `fn margoSkinSh(sh:array<vec4f,9>,n:vec3f,b1:vec3f,b2:vec3f)->vec3f {
+  return sh[0].rgb*0.282094792+b1*(sh[1].rgb*(0.488602512*n.y)+sh[2].rgb*(0.488602512*n.z)+sh[3].rgb*(0.488602512*n.x))
+    +b2*(sh[4].rgb*(1.092548431*n.x*n.y)+sh[5].rgb*(1.092548431*n.y*n.z)+sh[6].rgb*(0.315391565*(3.0*n.z*n.z-1.0))
+    +sh[7].rgb*(1.092548431*n.x*n.z)+sh[8].rgb*(0.546274215*(n.x*n.x-n.y*n.y)));
+}
+fn margoSkinIrradiance(sh:array<vec4f,9>,params:vec4f,n:vec3f)->vec3f {
+  let b1=textureSampleLevel(margoSkinBands,margoSkinSampler,vec2f(margoSkinCurve,0.25),0.0).rgb;
+  let b2=textureSampleLevel(margoSkinBands,margoSkinSampler,vec2f(margoSkinCurve,0.75),0.0).rgb;
+  let m=select(n,margoSkinMesh,dot(margoSkinMesh,n)>0.0);
+  let r=margoSkinSh(sh,iblRotate(normalize(mix(m,n,0.25)),params),b1,b2).r;
+  let g=margoSkinSh(sh,iblRotate(normalize(mix(m,n,0.6)),params),b1,b2).g;
+  return max(vec3f(r,g,margoSkinSh(sh,iblRotate(n,params),b1,b2).b),vec3f(0.0));
+}
+`,
+  iblDiffuse = 'let irradiance = iblIrradiance(sh, iblRotate(n, params));';
 const code = (
   group: number,
   scale: string,
@@ -294,6 +358,7 @@ const code = (
   fuzzAlpha = 0.45,
 ) => `@group(${group}) @binding(130) var margoSkinMap:texture_2d<f32>;
 @group(${group}) @binding(131) var margoSkinSampler:sampler;
+@group(${group}) @binding(132) var margoSkinBands:texture_2d<f32>;
 var<private> margoSkinMesh:vec3f;
 var<private> margoSkinCurve:f32;
 var<private> margoSkinRoughness:f32;
@@ -484,14 +549,13 @@ const through = (depth: string, profile: SkinDiffusion) =>
 }
 `;
 const statements =
-  '  _=margoSkinMap;_=margoSkinSampler;margoSkinMesh=n; margoSkinCurve=margoSkinBend(n,i.position); margoSkinRoughness=s.roughness; margoSkinCavity=1.0;';
-let published: Texture | undefined;
-const makeTable = (profile: SkinDiffusion) =>
-  mipTexture([{ data: skinTable(tableSize, profile), width: tableSize, height: tableSize }], {
-    format: 'rgba16float',
-    minFilter: 'linear',
-    magFilter: 'linear',
-  });
+  '  _=margoSkinMap;_=margoSkinSampler;_=margoSkinBands;margoSkinMesh=n; margoSkinCurve=margoSkinBend(n,i.position); margoSkinRoughness=s.roughness; margoSkinCavity=1.0;';
+let published: [Texture, Texture] | undefined;
+const float16 = { format: 'rgba16float', minFilter: 'linear', magFilter: 'linear' } as const;
+const makeTables = (profile: SkinDiffusion): [Texture, Texture] => [
+  mipTexture([{ data: skinTable(tableSize, profile), width: tableSize, height: tableSize }], float16),
+  mipTexture([{ data: skinAmbientBands(tableSize, profile), width: tableSize, height: 2 }], float16),
+];
 const wrapCall = 'direct_light(s,v,l)+margoSubsurfaceWrap(s,l)',
   sssCall = 'margoSubsurface(i,s,v,l)';
 /**
@@ -550,7 +614,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
   if (burley) burleyWidths(burley);
   else if (options.albedo !== undefined) throw new TypeError('skin albedo needs a radius; pass radius with it');
   // The published table is shared; a physiology's own lives with this feature and goes with its last material.
-  let own: Texture | undefined,
+  let own: [Texture, Texture] | undefined,
     users = 0;
   const scale = float(unitsPerMeter / 1000),
     depth = float((thickness * 1000) / unitsPerMeter),
@@ -589,13 +653,20 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       cached.set(id, out);
       return out;
     },
-    lit: (source) => localShaded(source, 'margoSkinLight'),
+    // The environment's diffuse light (EnvironmentLighting's spherical harmonics) goes through the profile too.
+    lit: (source) => {
+      const out = localShaded(source, 'margoSkinLight');
+      return out.includes(iblDiffuse)
+        ? ambientCode + out.replace(iblDiffuse, 'let irradiance = margoSkinIrradiance(sh, params, n);')
+        : out;
+    },
     bindings(device: GPUDevice) {
-      const table = physiology || burley ? (own ??= makeTable(profile)) : (published ??= makeTable(profile)),
+      const [table, bands] = physiology || burley ? (own ??= makeTables(profile)) : (published ??= makeTables(profile)),
         [view, sampler] = table.bind(device, false)!;
       const entries: GPUBindGroupEntry[] = [
         { binding: 130, resource: view },
         { binding: 131, resource: sampler },
+        { binding: 132, resource: bands.bind(device, false)![0] },
       ];
       if (poreMap) {
         const [pores, poreSampler] = poreMap.bind(device, true) ?? whiteTexture(device, '2d');
@@ -608,7 +679,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
     },
     detach() {
       if (--users > 0) return;
-      own?.dispose();
+      own?.forEach((t) => t.dispose());
       own = undefined;
     },
   };

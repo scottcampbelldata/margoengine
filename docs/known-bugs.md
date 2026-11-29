@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: an EnvironmentLighting attached to the engine lights core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
+
+- **Repro:** `EnvironmentLighting.attach(engine, environment)`, then `loadGLTF` and `addPerson` a Character Creator
+  head: the head's shader holds no `iblShade` (its `lit` text never sees the IBL), and the face is lit by the sun and
+  gltf/pbr's fixed hemisphere gradient only; `lighting.add(model)` brings the studio's light (front frame mean 73 to 99
+  of 255 in the face harness). Core meshes beside it take the IBL from the attach alone, and three.js lights every model
+  from `scene.environment`.
+- **Cause:** KB-GLTF-SCENESKY1 made a glTF model join the scene's `'sky'` plugin before each draw (`joinSceneSky` in
+  packages/gltf/src/model.ts), but nothing joins it to the scene's `environment:lighting` plugin, so a model left out of
+  `add(model)` keeps the flat ambient. The fix belongs in the same join: take the scene's EnvironmentLighting (one
+  ambient per shader, a model's own ambient still owning it) as the sky's is taken, with a test that a loaded model in
+  an attached environment composes `iblShade`. Found by the face lane while wiring skin's environment subsurface.
+
 ### Fixed 2026-11-29: a parked vehicle's chassis never fell asleep, so a parked car costs four casts a step forever (KB-PHYS-VEHICLESLEEP1, physics)
 
 - **Repro:** `Vehicle.car` on a fixed road, no input, 1,200 steps: `chassis.sleeping` stays false, and

@@ -47,6 +47,8 @@ export function diffusionReflectance(scatter: number, absorb: number, ior?: numb
 
 export function skin(options?: SkinOptions): MaterialFeature;
 
+export function skinAmbientBands(size?: number, profile?: SkinDiffusion): Float32Array;
+
 export function skinColor(physiology?: SkinPhysiology): [number, number, number];
 
 export const skinCurvature: (y: number) => number;

@@ -1736,7 +1736,16 @@ Practical Model for Subsurface Light Transport" (SIGGRAPH 2001), Figure 5(b), sk
 Subsurface Scattering" (Computer Graphics Forum 34(6), 2015, https://doi.org/10.1111/cgf.12529) for integrating a
 radial profile across one axis to a 1-D kernel; Penner and Borshukov, "Pre-Integrated Skin Shading" (GPU Pro 2, 2011)
 for the table; Abramowitz and Stegun, *Handbook of Mathematical Functions* (1964), 9.6.24, 9.8.1, 9.8.5 and 9.8.6 for
-K0. The marginal (K0(x/d) + K0(x/3d)) / (4 pi d) and the slab transmittance 0.25 e^(-t/d) + 0.75 e^(-t/3d) were derived
+K0. For skin under environment light (`skinAmbientBands`, 2026-11-29): Ramamoorthi and Hanrahan, "An Efficient
+Representation for Irradiance Environment Maps" (SIGGRAPH 2001, https://doi.org/10.1145/383259.383317), the irradiance
+as nine harmonics; Basri and Jacobs, "Lambertian Reflectance and Linear Subspaces" (IEEE PAMI 25(2), 2003,
+https://doi.org/10.1109/TPAMI.2003.1177153), the Funk-Hecke theorem, a zonal kernel scaling band l by its Legendre
+coefficient; Sloan, "Stupid Spherical Harmonics (SH) Tricks" (GDC 2008), convolving SH with zonal kernels; Pettineo,
+"An Introduction To Real-Time Subsurface Scattering" (2019, https://therealmjp.github.io/posts/sss-intro), which surveys
+pre-integration, texture-space and screen-space diffusion and names convolving SH irradiance with a profile as the open
+case; and Jimenez et al. 2015 above, whose screen-space blur of all diffuse light post's `SSS` already provides. The
+band coefficients of a profile on a sphere, and the closed form for one Gaussian (the Langevin function), were derived
+here. The marginal (K0(x/d) + K0(x/3d)) / (4 pi d) and the slab transmittance 0.25 e^(-t/d) + 0.75 e^(-t/3d) were derived
 here. Read for `packages/materials/src/eye.ts`: Savini, Barboni and Zanini, "Tear meniscus evaluation by optical
 coherence tomography" (Ophthalmic Surgery, Lasers and Imaging 37(2), 2006, PubMed 16583632), control meniscus height
 0.25 +/- 0.08 mm; Wang, Narayanaswamy, Amerasinghe et al., "Increased iris thickness and association with primary angle

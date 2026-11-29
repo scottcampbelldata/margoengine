@@ -1499,7 +1499,19 @@ the terminator on the avatar's head, where plain shading is black. The pupil's e
 on a stand-in sphere. The avatar has no eyeball, only a shallow iris plate on a sphere of about 65 mm and 6 percent off it;
 with `center` and `axis` fitted to that plate the pupil sits on the axis and opens as it should.
 
-Area lights, ambient light and environment reflections keep the plain model. A shadow map cuts skin's bleed past the
+Skin takes `EnvironmentLighting`'s diffuse light (`lighting.add(model)`) through its profile too: the scene's
+spherical-harmonic irradiance blurred over a sphere of the pixel's curvature, which scales each band by the profile's
+Legendre coefficient (`skinAmbientBands`, 1 on a flat surface; band 0 is kept, so a uniform room gives the albedo back),
+with each colour read at its own normal as the sun's light is. Hair and eyes keep the plain model for ambient light.
+
+```js
+import { skinAmbientBands } from '@margoengine/materials/skin';
+
+const bands = skinAmbientBands(); // 64 x 2 RGBA: band 1 and band 2 scales by curvature
+console.log(bands[63 * 4], bands[(64 + 63) * 4]); // red at a 1 mm radius: both well below 1
+```
+
+Area lights, light probes, hemisphere and SH ambient lights and environment reflections keep the plain model. A shadow map cuts skin's bleed past the
 terminator, because it multiplies the whole response. Light through thin skin comes from the sun only, outside its
 shadow, and its depth is the painted one, not measured from a shadow map; `Clustered` lights do not pass through. `anisotropy` and a thin film are refused at the first draw. The skin
 table's 64 columns blur the terminator by 0.016 of n.l in all three colours. Each is one more shader variant; cost not
