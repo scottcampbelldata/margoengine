@@ -17,6 +17,70 @@ Start with the scene below, then add optional controls, models and materials as 
 at the subpath named for its package; [SCENE.md](SCENE.md) lists the optional peers. For a textured,
 shadowed scene with click-to-select, follow the [React first scene guide](../../docs/guides/react-first-scene.md).
 
+## React 18 and 19, one package, no reconciler
+
+One package covers both React majors. `@margoengine/react` declares `react` and `react-dom` as peers at
+`^18.0.0 || ^19.0.0`, so there is no `@18` or `@19` build to pick and a team that upgrades React does not change its
+Margo install.
+
+- **No custom reconciler.** `<Canvas>` creates one engine, and its children are ordinary React components that edit it.
+  Nothing renders through a renderer that has to track React's internals, so there is no renderer version locked to a
+  React version. The only reconciler in the tree is `react-dom`'s, which means React DevTools, context, Suspense and
+  error boundaries behave as in any other React tree.
+- **Stable engine refs.** The components use `forwardRef` and `useImperativeHandle`, so a ref gives you the live engine
+  object (a `Mesh` ref is the engine mesh) and keeps pointing at it across re-renders, StrictMode replays and Suspense.
+- **Tree-shakeable per entry.** The package has 47 export entries (the list is in [SCENE.md](SCENE.md)) and
+  `"sideEffects": false`. The optional parts, `margoengine/react/gltf`, `/fbx`, `/animation`, `/materials`, `/shadows`
+  and the rest, load only when you import them, so a page without a model ships without the glTF loader.
+
+A glTF model in a `<Canvas>`, with a ref to a mesh and a frame callback that writes to it. `Model` has no ref of its own:
+read its nodes with `useModelParts()` (see [Models and environment](#models-and-environment)).
+
+```tsx
+import { Suspense, useRef } from 'react';
+import { Canvas, Mesh, BoxGeometry, PbrMaterial, Sun, useFrame, type MeshRef } from 'margoengine/react';
+import { Model } from 'margoengine/react/gltf';
+function Scene() {
+  const box = useRef<MeshRef>(null);
+  useFrame((_, dt) => { if (box.current) box.current.rotation.y += dt; });
+  return <>
+    <Sun direction={[2, 4, 3]} />
+    <Suspense fallback={null}><Model src="/model.glb" /></Suspense>
+    <Mesh ref={box} position={[2, 1, 0]}><BoxGeometry /><PbrMaterial /></Mesh>
+  </>;
+}
+export const App = () => <Canvas style={{ height: 400 }}><Scene /></Canvas>;
+```
+
+The same scene in React Three Fiber (R3F) with `@react-three/drei`'s `useGLTF`, shown for comparison only (the README
+checks do not run it):
+
+```jsx
+import { Suspense, useRef } from 'react';
+import { Canvas, useFrame } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
+function Scene() {
+  const box = useRef();
+  const { scene } = useGLTF('/model.glb');
+  useFrame((_, dt) => { box.current.rotation.y += dt; });
+  return <>
+    <directionalLight position={[2, 4, 3]} />
+    <primitive object={scene} />
+    <mesh ref={box} position={[2, 1, 0]}><boxGeometry /><meshStandardMaterial /></mesh>
+  </>;
+}
+export const App = () => <Canvas style={{ height: 400 }}><Suspense fallback={null}><Scene /></Suspense></Canvas>;
+```
+
+The code is close on purpose; the difference is in what you install. R3F's own documentation says
+`@react-three/fiber@8` pairs with `react@18` and `@react-three/fiber@9` pairs with `react@19`, so a React upgrade is also
+an R3F major upgrade, and R3F needs `three` alongside it. Its next major, v10, is published as pre-releases (alpha) on
+its GitHub releases page at the time of writing, and its alpha notes list React `>=19.0 <19.4`, a `three` floor of 0.185
+and a WebGPU-first renderer. Margo is a separate engine with no `three` dependency, so there is no three.js floor to line
+up with React; its `<Canvas>` uses WebGPU, and the WebGL2 compatibility layer is an opt-in fallback (`loadCompat`). The
+R3F facts are from its public documentation and release notes (checked 2026-11-29); check them again before relying on
+them. To move an R3F app over, see [Coming from React Three Fiber](../../docs/from-react-three-fiber.md).
+
 ## Install
 
 Package name: `@margoengine/react`, version `1.0.0`. **It is not on npm yet**, so `npm install @margoengine/react` does

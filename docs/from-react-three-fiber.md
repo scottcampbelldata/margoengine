@@ -5,6 +5,11 @@ bindings, the Rapier bindings, the XR bindings), to `@margoengine/react`. The co
 `Canvas`, scene components inside it, and hooks that read the engine. Every Margo name below is in the public API
 reports (`api/react*.api.md`); where Margo has no equivalent, the table says so.
 
+One package covers React 18 and 19: `@margoengine/react` takes `react` and `react-dom` at `^18.0.0 || ^19.0.0`, so a
+React upgrade does not change the Margo install, and there is no custom reconciler, so no renderer version tied to a
+React version. Entries such as `margoengine/react/gltf` load only when imported. A 15-line side-by-side of a glTF model
+and a mesh ref is in [React 18 and 19, one package, no reconciler](../packages/react/README.md#react-18-and-19-one-package-no-reconciler).
+
 One file per common task, Margo code only, is in [`examples/from-react-three-fiber/`](../examples/from-react-three-fiber/).
 They type-check against the built packages (`npm run check:examples-types -- --projects=from-react-three-fiber`).
 
