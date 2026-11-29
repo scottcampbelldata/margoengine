@@ -2376,7 +2376,10 @@ source aft by the estimated distance. The analytically predicted transition is b
 and 30° towing observations. The visibility test checks the resulting footprint, separately from regime
 validation. At fixed active crests, the engine's wind-sea render proof increases residual foam from 11.37 to
 25.09 m² and shows the change on both renderers. It checks exact hold, restore and replay through the
-signed foam field. See KB-SEA-FOAMRECEIPT1 for the direct public grid queries after restore. Stern widening is the existing jet/wake approximation. Its 150 s default decay is an authored
+signed foam field. Direct public grid queries also read the accepted field immediately after restore. The shaped
+stern uses a transverse Gaussian with the variance of the supplied stern strip. It uses the existing wake widening
+and tapers to zero at four standard deviations. This is a diffusion approximation with the width prescribed by the
+hull. Full-hull optical wake profiles remain unmeasured here. The 150 s default decay is an authored
 e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble observations cannot determine
 the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
 actual hull data for the geometry path and tune the wake's brightness in the renderer.

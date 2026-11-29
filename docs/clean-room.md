@@ -14405,6 +14405,12 @@ overlap opacity approximate attached foam appearance, with accepted time history
   Delhommeau et al., *Boundary between unsteady and overturning ship bow wave regimes* (2009),
   [JFM](https://doi.org/10.1017/S002211200800462X), separately towed a flat plate at 1.75 m/s and 0.20 m draft and
   measured surface fluctuations at each of nine angles. That comparison checks the regime transition.
+  The shaped stern's transverse foam uses the Gaussian solution of the one-dimensional diffusion closure.
+  Match its variance to the uniform width of a transom strip, W²/12, and use the existing downstream
+  widening to scale that width. Taper the source continuously at four standard deviations. This is an
+  appearance approximation. Nylund et al. (2021), [Ocean Science](https://doi.org/10.5194/os-17-1285-2021),
+  describe measured turbulence and bubble wakes. Their acoustic extent does not determine optical foam
+  opacity across a transom.
 - Ralph D. Peltzer, *A statistical study of the wakes of surface ships*,
   [NRL report](https://archive.org/details/DTIC_ADB084462), gives visible trail extents in photographs.
   Optical trail extent and acoustic bubble pings measure different things. Neither supplies an optical e-fold.

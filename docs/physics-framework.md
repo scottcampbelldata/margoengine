@@ -188,6 +188,10 @@ after checking their ranges. The world preserves field bytes, sample ticks and r
 reserves its sum region at registration, so a frame-zero snapshot includes the same sum shape as later ticks and retains
 pending contributions.
 
+A solver can read its own accepted output through `host.publishedPort(field)`. The accessor reads the retained
+registry mirror, including immediately after a snapshot restore. Use a fresh view. `host.port(field)` continues
+to give the owner its incoming accumulated values.
+
 **The scheduler** turns the graph into a static schedule. For each coupling edge it uses the scheme the physics needs:
 
 | Scheme | Use | Source |

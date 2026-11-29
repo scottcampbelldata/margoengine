@@ -736,6 +736,10 @@ export class PhysicsWorld {
         if (registered?.owner === id) return e.sums.get(field);
         return registered?.current?.port;
       },
+      publishedPort: (field) => {
+        const registered = this.fields.field(field);
+        return registered?.owner === id ? registered.current?.port : undefined;
+      },
       bodyRows: (atLeast) => {
         if (atLeast !== undefined && !(Number.isInteger(atLeast) && atLeast > 0))
           throw new RangeError(`Body rows must be a whole number above 0 (got ${atLeast}).`);

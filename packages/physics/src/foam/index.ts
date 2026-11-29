@@ -1141,21 +1141,25 @@ export class FoamSolver implements Solver<FoamParams> {
       // falling as the wake's turbulence does, (x / L + 0.07)^(-4/5) relative to the stern (Reed and Milgram 2002, eq. 26).
       const sternX = px - (fx * length) / 2,
         sternZ = pz - (fz * length) / 2;
-      this.paint(
-        foam,
-        sternX,
-        sternZ,
-        -fx,
-        -fz,
-        length,
-        (x) => {
-          const white =
-              x < 2 * sternWidth ? 1 : Math.min(1, pow((x / length + 0.07) / ((2 * sternWidth) / length + 0.07), -0.8)),
-            half = (sternWidth / 2) * pow(1 + x / length, 0.2);
-          return [half, white];
-        },
-        rate,
-      );
+      if (wave?.regime !== 'still')
+        this.paint(
+          foam,
+          sternX,
+          sternZ,
+          -fx,
+          -fz,
+          length,
+          (x) => {
+            const white =
+                x < 2 * sternWidth
+                  ? 1
+                  : Math.min(1, pow((x / length + 0.07) / ((2 * sternWidth) / length + 0.07), -0.8)),
+              half = (sternWidth / 2) * pow(1 + x / length, 0.2);
+            return [half, white];
+          },
+          rate,
+          waterline !== undefined,
+        );
       // Bow arms at Kelvin's half-angle each side, half a ship length long, a quarter beam wide.
       if (bow > 0) {
         const crest = length / 2 - (wave?.crestDistance ?? 0),
@@ -1180,10 +1184,15 @@ export class FoamSolver implements Solver<FoamParams> {
     reach: number,
     shape: (s: number) => [number, number],
     rate: number,
+    diffuse = false,
   ): void {
-    const { nx, nz, h } = this,
+    // Use a Gaussian transverse source for a known waterline. Match its variance to a uniform strip
+    // of the same width: sigma² = half² / 3. Subtract the 4-sigma tail for a continuous finite edge.
+    const width = diffuse ? 4 / Math.sqrt(3) : 1,
+      tail = diffuse ? exp(-8) : 0,
+      { nx, nz, h } = this,
       [widest] = shape(reach),
-      r = extent(reach + widest, 'Wake foam extent'),
+      r = extent(reach + width * widest, 'Wake foam extent'),
       i0 = Math.max(0, Math.floor((x - r - this.x0) / h)),
       i1 = Math.min(nx - 1, Math.floor((x + r - this.x0) / h)),
       j0 = Math.max(0, Math.floor((z - r - this.z0) / h)),
@@ -1196,11 +1205,13 @@ export class FoamSolver implements Solver<FoamParams> {
           across = Math.abs(-px * dz + pz * dx);
         if (s < 0 || s > reach) continue;
         const [half, white] = shape(s);
-        if (across > half) continue;
-        const k = i + nx * j;
-        if (white > foam[2 * k]!) {
-          foam[2 * k] = white;
-          foam[2 * k + 1] = white * rate;
+        if (across > width * half) continue;
+        const offset = across / half,
+          coverage = diffuse ? white * ((exp(-1.5 * offset * offset) - tail) / (1 - tail)) : white,
+          k = i + nx * j;
+        if (coverage > foam[2 * k]!) {
+          foam[2 * k] = coverage;
+          foam[2 * k + 1] = coverage * rate;
         }
       }
   }
@@ -1420,21 +1431,26 @@ export class FoamSolver implements Solver<FoamParams> {
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) deposit(foam, i + nx * j, whiteness, 1 / persistence);
   }
 
-  /** The foam coverage at (x, z), 0 to 1 (active whitecaps included); 0 off the grid. */
+  private coverageWords(): Float32Array {
+    const accepted = this.host.publishedPort?.(SEA_FOAM_FIELD.name);
+    return regionWords(this.host.memory, accepted?.region ?? this.published) as Float32Array;
+  }
+
+  /** The accepted foam coverage at (x, z), 0 to 1 (active whitecaps included); 0 off the grid. */
   coverage(x: number, z: number): number {
     const k = this.cellOf(x, z);
-    return k < 0 ? 0 : (regionWords(this.host.memory, this.published) as Float32Array)[2 * k]!;
+    return k < 0 ? 0 : this.coverageWords()[2 * k]!;
   }
 
   /** The active whitecap coverage at (x, z), 0 to 1 in a cell a breaker crosses now. */
   activeCoverage(x: number, z: number): number {
     const k = this.cellOf(x, z);
-    return k < 0 ? 0 : (regionWords(this.host.memory, this.published) as Float32Array)[2 * k + 1]!;
+    return k < 0 ? 0 : this.coverageWords()[2 * k + 1]!;
   }
 
   /** The mean foam coverage over the grid, 0 to 1. */
   meanCoverage(): number {
-    const p = regionWords(this.host.memory, this.published) as Float32Array;
+    const p = this.coverageWords();
     let sum = 0;
     for (let k = 0; k < this.nx * this.nz; k++) sum += p[2 * k]!;
     return sum / (this.nx * this.nz);

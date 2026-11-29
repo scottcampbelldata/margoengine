@@ -5616,7 +5616,8 @@ Its settings:
 - `ships`: `{body, length, beam}` or `{track(t), length, beam}`. For a wedge bow, pass its design `waterline:
   {draft, entrance}` with draft in metres and the half-angle in degrees. The crest moves and scales with water-relative
   speed and that geometry. `sternWidth` defaults to beam and accepts the actual width at the stern waterline.
-  `wakePersistence` is the authored e-folding time in seconds (default 150).
+  With `waterline`, the transverse stern profile has the Gaussian variance of that width's uniform strip, tapered
+  to zero at four standard deviations. `wakePersistence` is the authored e-folding time in seconds (default 150).
 - `bubbles` (default true): the air a damaged hull lets out under water (the `hullBreaches` port of a `HullSolver` with compartments, in the foam's cell) rises as a bubble plume (`bubblePlume`: the integral round plume, entraining at 0.055 with millimetre bubbles slipping at 0.23 m/s and the gas expanding as it rises) and boils at the surface, whitening the water as a propeller race does out to where its radial current (`surfaceCurrent`, Fannelop and Sjoen's, from twice the plume's radius) falls to a twentieth of `WASH_SPEED`;
 - `capacity` (breakers alive at once, default 8192) and `rate` (its rate level).
 
@@ -5626,7 +5627,8 @@ The default is one participant. `signal` cancels loading. Call `dispose()` to re
 `workCounts()` reports the latest accepted transport work and is undefined on a still or scalar tick.
 
 It publishes the field `seaFoam`: per cell, the foam coverage and the active whitecap coverage, 0 to 1, as f32.
-- `coverage(x, z)` and `activeCoverage(x, z)` read one cell; `meanCoverage()` the whole grid; `expectedCoverage(x, z)` is Leckler's law for the sea there.
+- `coverage(x, z)` and `activeCoverage(x, z)` read the accepted cell, and `meanCoverage()` reads the whole accepted
+  grid, including immediately after restore. `expectedCoverage(x, z)` returns the selected coverage model's estimate.
 - `addFoam(min, max, whiteness, persistence)` lays foam from a splash or an impact.
 - `spray(x, z, r80)` gives Gong film and jet drop flux in droplets per m^2 per s per micrometre of r80.
 - `spume(x, z, r80, t)` gives Andreas's large-drop flux with the same units, sampling the configured wind at 10 m. The

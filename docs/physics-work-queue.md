@@ -75,7 +75,7 @@ The framework (`packages/physics/src/world/`, `packages/kernel-common/`, `@margo
 `@margoengine/math/pinned`, `@margoengine/math/clock`) changes only through its owners. If a solver needs a change
 there, add a line below with the solver ID and what is needed, and build against what exists meanwhile.
 
-- **SEA-13**, KB-SEA-FOAMRECEIPT1. Expose an owner's last accepted publication, including its restored FieldRegistry mirror, via a separate `SolverHost` accessor. Keep `port()` accumulation semantics and existing snapshot regions so `FoamSolver.coverage()`, `activeCoverage()` and `meanCoverage()` can read accepted state immediately after restore.
+- **SEA-13**, KB-SEA-FOAMRECEIPT1. Resolved through the authorized `SolverHost.publishedPort` accessor. Foam reads its restored FieldRegistry mirror. The focused regression keeps existing accumulation semantics and snapshot layout.
 
 - **SEA-12 — RESOLVED in `13b6c14dd0`.** `PhysicsWorld.shiftOrigin` validates and moves both retained mirrors
   with the solver cells, preserving ticks, rates and payloads. `SolverHost.cell` exposes the live cell between steps.

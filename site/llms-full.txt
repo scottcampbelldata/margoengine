@@ -7139,7 +7139,10 @@ source aft by the estimated distance. The analytically predicted transition is b
 and 30° towing observations. The visibility test checks the resulting footprint, separately from regime
 validation. At fixed active crests, the engine's wind-sea render proof increases residual foam from 11.37 to
 25.09 m² and shows the change on both renderers. It checks exact hold, restore and replay through the
-signed foam field. See KB-SEA-FOAMRECEIPT1 for the direct public grid queries after restore. Stern widening is the existing jet/wake approximation. Its 150 s default decay is an authored
+signed foam field. Direct public grid queries also read the accepted field immediately after restore. The shaped
+stern uses a transverse Gaussian with the variance of the supplied stern strip. It uses the existing wake widening
+and tapers to zero at four standard deviations. This is a diffusion approximation with the width prescribed by the
+hull. Full-hull optical wake profiles remain unmeasured here. The 150 s default decay is an authored
 e-fold setting. Peltzer's visible trail extents and Trevorrow's acoustic bubble observations cannot determine
 the optical e-fold of that trail. The default length-only bow path retains its 0.15–0.4 visual ramp. Supply
 actual hull data for the geometry path and tune the wake's brightness in the renderer.
@@ -18019,18 +18022,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   again; the meadow check keeps running as `test:gpu:meadow-grass`.
 - **Regression:** `packages/biomes/tests/no-raw-division.test.js` and `packages/biomes/tests/gpu-chain-bound.test.js`.
 
-### Open 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
+### Fixed 2026-11-28 · Direct foam coverage after a world restore (KB-SEA-FOAMRECEIPT1)
 
-In the Water SEA-13 fixture, advance the default foam solver to tick 12, save the world, advance to tick 180,
-then restore the saved bytes and query `foam.meanCoverage()` before advancing. It returns the later tick's
-0.03712322532685423 instead of the restored measure 0.002375049845385566. The same underlying scratch region
-backs `coverage` and `activeCoverage`. The signed `seaFoam` field and its renderer already show the restored grid.
+FoamSolver's direct coverage queries had read its scratch publication after restoring an earlier snapshot. They now
+read the restored registry mirror through `SolverHost.publishedPort`. The regression restores the original layout-1,
+2,416-byte snapshot across a signed origin shift and compares all three public queries before another step. It holds
+both registry mirrors and the snapshot fingerprint.
 
-FieldRegistry snapshots its accepted publications; the owner's private publication buffer is separate scratch.
-The framework host returns the owner's accumulated inputs for this field. SEA-13 requests an accessor for the
-accepted output so the query can read the signed mirror. A second required solver region would change existing
-snapshot topology. Until the accessor is available, read the signed `world.fields.port(SEA_FOAM_FIELD.name)` for
-direct post-restore display. The expected coverage estimate already follows the restored wave field.
+[Restore regression](../packages/physics/tests/coupling/sea13-foam-receipt.test.js)
 
 ### Open 2026-11-28: a hull of two closed boxes face to face is refused as an open seam (KB-SEA-SLAMSEAM1, physics seakeeping)
 

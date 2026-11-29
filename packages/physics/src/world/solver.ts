@@ -200,6 +200,11 @@ export interface SolverHost {
    * Undefined when nothing was published or accumulated.
    */
   port(field: string): Port | undefined;
+  /**
+   * The last accepted publication of a field this solver owns, including immediately after restore.
+   * Undefined for other solvers' fields, or until the first publication. Read the region as a fresh view.
+   */
+  publishedPort?(field: string): Port | undefined;
 }
 
 /** What a solver's step is given besides its own state. */

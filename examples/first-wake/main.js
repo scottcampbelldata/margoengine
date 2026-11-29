@@ -38,8 +38,17 @@ const transport = document.querySelector('#transport');
 const seek = document.querySelector('#seek');
 const toggle = document.querySelector('#play');
 const clock = document.querySelector('#clock');
-const capture = new URLSearchParams(location.search).has('capture');
+const query = new URLSearchParams(location.search);
+const capture = query.has('capture');
+const liveFoam = query.get('foam') === '1';
 const signal = new AbortController();
+const seaWind = { speed: 4.4, direction: [0.75, 0.66], fetch: 2700 };
+const seaWaves = [
+  { direction: [0.36, -0.93], amplitude: 0.083, wavelength: 13.5, steepness: 0.32 },
+  { direction: [0.89, -0.45], amplitude: 0.043, wavelength: 6.2, steepness: 0.42 },
+  { direction: [0.58, 0.81], amplitude: 0.026, wavelength: 2.75, steepness: 0.39 },
+];
+const foamLife = 9.5;
 
 function report(error) {
   status.textContent = String(error);
@@ -144,21 +153,24 @@ async function start() {
   const { engine } = stage;
   const abort = signal.signal;
   let textures = [];
+  let foam;
   window.addEventListener(
     'pagehide',
     () => {
       signal.abort();
+      foam?.dispose();
       stage.dispose();
       for (const texture of textures) texture.dispose();
     },
     { once: true },
   );
 
-  const [source, harbor, survey, screw] = await Promise.all([
+  const [source, harbor, survey, screw, foamModule] = await Promise.all([
     loadEnvironmentImage(new URL('./assets/dawn.hdr', import.meta.url), { signal: abort }),
     makeHarbor(engine, abort),
     loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), { signal: abort }),
     loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), { signal: abort }),
+    liveFoam ? import('./foam.js') : undefined,
   ]);
   textures = harbor.textures;
   const sun = calibrateSky(source);
@@ -202,14 +214,10 @@ async function start() {
     shallowColor: [0.041, 0.094, 0.085],
     foamDistance: 0.16,
     glitterRoughness: 0.225,
-    wind: { speed: 4.4, direction: [0.75, 0.66], fetch: 2700 },
-    waves: [
-      { direction: [0.36, -0.93], amplitude: 0.083, wavelength: 13.5, steepness: 0.32 },
-      { direction: [0.89, -0.45], amplitude: 0.043, wavelength: 6.2, steepness: 0.42 },
-      { direction: [0.58, 0.81], amplitude: 0.026, wavelength: 2.75, steepness: 0.39 },
-    ],
+    wind: seaWind,
+    waves: seaWaves,
     chop: 0.61,
-    whitecaps: 0.035,
+    whitecaps: liveFoam ? 0 : 0.035,
     lights: [],
   });
   ssr.add(surface);
@@ -234,7 +242,21 @@ async function start() {
     surface,
     ships: [{ hull: surveyHull, path: waterlinePath, wake: 1.24 }],
     trail: 12,
-    look: { wakeHeight: 0.39, waterlineFoam: 0, bowWave: 0.8, turbulentWake: 0.88, foamLife: 9.5, wakeLife: 45 },
+    look: {
+      wakeHeight: 0.39,
+      waterlineFoam: 0,
+      bowWave: 0.8,
+      turbulentWake: liveFoam ? 0 : 0.88,
+      foamLife,
+      wakeLife: 45,
+    },
+  });
+  foam = await foamModule?.attachWakeFoam(engine, {
+    surface,
+    waves: seaWaves,
+    wind: seaWind,
+    wakePersistence: foamLife,
+    signal: abort,
   });
 
   const [minX, minY, minZ, maxX, maxY, maxZ] = survey.bounds;
@@ -273,7 +295,7 @@ async function start() {
   const { title, annotation, message } = attachTitle(engine);
 
   const hullRotation = new Quaternion();
-  const apply = ({ time }) => {
+  const apply = ({ time, foamVisible = true }) => {
     const t = Math.min(duration, Math.max(0, time));
     const camera = filmAt(t);
     engine.camera.position = camera.position;
@@ -287,6 +309,7 @@ async function start() {
     for (const line of harbor.moorings) line.visible = t >= 4.25 && t < 11.25;
     surface.setTime(camera.sceneTime);
     wakes.setTime(camera.vesselTime);
+    foam?.setTime(camera.vesselTime, foamVisible);
     underwater.options.enabled = camera.submerged;
     if (camera.submerged) {
       const [x, y, z] = camera.position;
@@ -338,7 +361,7 @@ async function start() {
   });
   apply({ time });
   updateTransport();
-  window.firstWake = { engine, apply };
+  window.firstWake = { engine, apply, ...(foam && { foamState: foam.read }) };
   engine.start();
 }
 

@@ -89,4 +89,20 @@ test('the source uses actual bow entrance and stern waterline, with bow flow rel
   assert.ok(blunt.coverage(-3.875, 0.875) > 0);
   assert.equal(narrowStern.coverage(-3.875, 0.875), 0);
   assert.equal(waterRelativeRest.coverage(2.875, 0.125), 0);
+  assert.equal(waterRelativeRest.coverage(-3.875, 0.125), 0);
+});
+
+test('shaped stern foam gives a continuous transverse profile with the transom width variance', () => {
+  const foam = shipFoam();
+  const along = 0.875;
+  const half = (1 + along / 6) ** 0.2;
+  const tail = Math.exp(-8);
+  const fade = Math.exp(-1 / (60 * 150));
+  // Analytic Gaussian with sigma² = half²/3, then one still-water decay step.
+  for (const z of [0.125, 0.875, 1.375, 2.125]) {
+    const expected = Math.fround(((Math.exp(-1.5 * (z / half) ** 2) - tail) / (1 - tail)) * fade);
+    assert.equal(foam.coverage(-3 - along, z), expected);
+    assert.equal(foam.coverage(-3 - along, -z), expected);
+  }
+  assert.equal(foam.coverage(-3 - along, 2.375), 0);
 });
