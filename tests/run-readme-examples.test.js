@@ -24,11 +24,13 @@ import {
   usesMinimalGLTF,
   writePageExample,
   modelWithClips,
+  unbuiltImports,
 } from '../scripts/run-readme-examples.mjs';
 import { workspacePackages } from '../scripts/check-readme-types.mjs';
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const samples = { byName: new Map(), byExtension: new Map() };
 
@@ -631,10 +633,52 @@ test('the clip model refuses a Fox.glb left as a Git LFS pointer, and names the 
   const dir = mkdtempSync(join(tmpdir(), 'readme-lfs-'));
   try {
     const pointer = join(dir, 'Fox.glb');
-    writeFileSync(pointer, 'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 162852\n');
+    writeFileSync(
+      pointer,
+      'version https://git-lfs.github.com/spec/v1\noid sha256:' + '0'.repeat(64) + '\nsize 162852\n',
+    );
     assert.throws(() => modelWithClips(join(dir, 'clips.glb'), pointer), /Git LFS pointer.*git lfs checkout/);
     assert.equal(existsSync(join(dir, 'clips.glb')), false);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a page example whose engine import is not built fails naming that import, before any browser', async () => {
+  // The umbrella's physics/ballistics entry was in its exports map but not in its dist, and the gunfire example failed
+  // only with "Failed to fetch dynamically imported module", naming the example rather than the import.
+  const code =
+    "import {Engine} from 'margoengine/core';\nimport * as b from 'margoengine/physics/ballistics';\nconst m = await import('@margoengine/vfx/gunfire');\n";
+  const files = {
+    'margoengine/core': join(tmpdir(), 'built.js'),
+    'margoengine/physics/ballistics': join(tmpdir(), 'margo-readme-never-built', 'ballistics.js'),
+    '@margoengine/vfx/gunfire': join(tmpdir(), 'built.js'),
+  };
+  writeFileSync(files['margoengine/core'], '');
+  const resolve = (specifier) => {
+    if (!files[specifier]) throw new Error(`no export ${specifier}`);
+    return pathToFileURL(files[specifier]).href;
+  };
+  const missing = unbuiltImports(code, resolve);
+  assert.equal(missing.length, 1);
+  assert.match(missing[0], /^margoengine\/physics\/ballistics \(.*ballistics\.js\)$/);
+  assert.deepEqual(unbuiltImports("import {x} from 'margoengine/nowhere';", resolve), [
+    'margoengine/nowhere (not in any exports map)',
+  ]);
+  assert.deepEqual(unbuiltImports("import {x} from 'not-margoengine/core';", resolve), []);
+  let launched = false;
+  const outcome = await runInPage(
+    {
+      id: 'x/unbuilt',
+      code: "import {nope} from 'margoengine/no-such-entry';\nEngine.create(document.querySelector('canvas'));",
+    },
+    { origin: 'http://example.test' },
+    { launch: async () => ((launched = true), {}) },
+  );
+  assert.equal(launched, false);
+  assert.equal(outcome.result, 'fail');
+  assert.match(
+    outcome.reason,
+    /^not built: margoengine\/no-such-entry \(not in any exports map\); run npm run build:packages/,
+  );
 });

@@ -516,7 +516,37 @@ async function startPages(samples, examples) {
   return { server, origin: `http://127.0.0.1:${server.httpServer.address().port}` };
 }
 
+/**
+ * The engine imports of an example (`margoengine/...` and `@margoengine/...`) whose built file is missing, each as
+ * `specifier (path)`: a package's dist that is out of date with its exports map. A page would only say "Failed to fetch
+ * dynamically imported module", naming the example rather than the import (the umbrella's `physics/ballistics` entry,
+ * added after its dist was last built, failed the gunfire example so).
+ */
+export function unbuiltImports(code, resolve = (specifier) => import.meta.resolve(specifier)) {
+  const missing = new Set();
+  for (const [, specifier] of code.matchAll(
+    /(?:\bfrom\s*|\bimport\s*\(\s*|\bimport\s+)['"]((?:@margoengine\/[^'"]+)|margoengine(?:\/[^'"]+)?)['"]/g,
+  )) {
+    let path;
+    try {
+      path = fileURLToPath(resolve(specifier));
+    } catch {
+      missing.add(`${specifier} (not in any exports map)`);
+      continue;
+    }
+    if (!existsSync(path)) missing.add(`${specifier} (${relative(root, path).replaceAll('\\', '/')})`);
+  }
+  return [...missing];
+}
+
 export async function runInPage(example, pages, { timeout = PAGE_LIMIT, launch = launchBrowser } = {}) {
+  const unbuilt = unbuiltImports(example.code);
+  if (unbuilt.length)
+    return {
+      result: 'fail',
+      place: 'page',
+      reason: `not built: ${unbuilt.join(', ')}; run npm run build:packages (or build that package) first`,
+    };
   const file = await writePageExample(example);
   const live = usesLiveLink(example.code);
   const url = `${pages.origin}/run.html?example=${encodeURIComponent(file)}&elements=${encodeURIComponent(JSON.stringify(askedElements(example.code)))}${live ? '&live' : ''}`;
