@@ -28,9 +28,18 @@ export const BOUNCE: {
     readonly soilTangential: 0.712;
 };
 
+export interface BentPath {
+    readonly length: number;
+    readonly via: Vec3;
+    readonly turn: number;
+}
+
 export interface BlastCounts {
     readonly loads: number;
     readonly faceLoads: number;
+    readonly faceWaves: number;
+    readonly shadowed: number;
+    readonly reflections: number;
     readonly impulse: number;
 }
 
@@ -46,6 +55,7 @@ export interface BlastParams {
     readonly dragCoefficient?: number;
     readonly negativePhase?: boolean;
     readonly groundHeight?: number | null;
+    readonly terrain?: (x: number, z: number) => number;
 }
 
 export interface BlastPoint {
@@ -442,6 +452,11 @@ export const MILD_STEEL_PLATE: {
 
 export const NEWTON_SPHERE_DRAG = 0.46;
 
+export interface Obstacle {
+    readonly min: Vec3;
+    readonly max: Vec3;
+}
+
 export const PROPELLANTS: {
     readonly cordite: {
         readonly name: 'cordite';
@@ -543,6 +558,13 @@ export interface SeismographBlast {
 
 export const TNT_JOULES_PER_KG = 4184000;
 
+export interface Wall {
+    readonly centre: Vec3;
+    readonly normal: Vec3;
+    readonly halfWidth: number;
+    readonly halfHeight: number;
+}
+
 export function airborneFraction(scaled: number): number;
 
 export function axialFragmentLength(u: number, v: number, spread?: number): number;
@@ -616,6 +638,10 @@ export function newtonDragCorrection(shape: FragmentShape, densityRatio: number)
 
 export function overpressureAt(point: BlastPoint, t: number, reflected?: boolean): number;
 
+export function pathOverGround(a: Vec3, b: Vec3, ground: (x: number, z: number) => number, samples?: number): BentPath | null;
+
+export function pathRoundBox(a: Vec3, b: Vec3, box: Obstacle): BentPath | null;
+
 export function perfectReflection(p: number, ambient?: number): number;
 
 export function platePerforation(diameter: number, thickness: number, span: number, shearStrength?: number, failureStrain?: number, edgeRadius?: number): PlatePerforation;
@@ -638,6 +664,8 @@ export function rockFragmentSize(q: number, xc: number, uniformity?: number): nu
 
 export function rockThrowSpeed(gurney: number, chargeToRock: number, rock?: RockType): number;
 
+export function scaleBlast(point: BlastPoint, k: number, ambient?: number): BlastPoint;
+
 export function scaledArrival(Z: number): number;
 
 export function scaledCraterRadius(scaled: number, law?: CraterLaw): number;
@@ -652,7 +680,13 @@ export function scaledOverpressure(Z: number): number;
 
 export function scaledTriplePoint(charge: number, range: number): number;
 
+export function segmentHitsBox(a: Vec3, b: Vec3, box: Obstacle, margin?: number): boolean;
+
 export function seismographShare(blast?: SeismographBlast): number;
+
+export function shadowFactor(p: number, turn: number, ambient?: number): number;
+
+export function shockDynamicsOmega(M: number): number;
 
 export function shockSpeed(p: number, ambient: number, c0: number): number;
 
@@ -665,6 +699,12 @@ export function sweepBed(bed: FlightBed, x0: number, y0: number, z0: number, x1:
 export function tntEquivalent(energy: number): number;
 
 export function triplePointHeight(energy: number, height: number, range: number): number;
+
+export function wallImage(src: Vec3, target: Vec3, wall: Wall): {
+    distance: number;
+    at: Vec3;
+    cos: number;
+} | null;
 
 // Not exported from this entry, but used by the exports above:
 

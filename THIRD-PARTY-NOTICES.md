@@ -1046,3 +1046,14 @@ Levoy and Hanrahan, SIGGRAPH 2001, Figure 5(b)). The limbal ring's darkness (0.4
 measured on "Human eye close up.jpg" by Wikimedia Commons user Qirille,
 https://commons.wikimedia.org/wiki/File:Human_eye_close_up.jpg, CC BY-SA 4.0; the photograph is not in the
 repository, only the two numbers.
+
+## Blast shielding behind a building corner (FIRE-04)
+
+- **Sources:** S. Gabriel, J. Denny, S. Chung Kim Yuen et al., "The effect of scaling building configuration blast
+  experiments on positive phase blast wave parameters", Applied Sciences 13 (2023) 5956,
+  https://doi.org/10.3390/app13105956, CC BY 4.0 (Tables 3 and 7, which also restate T. Gajewski and P. W. Sielicki's
+  field trials, Shock Waves 30 (2020) 385-394); J. W. Denny, G. S. Langdon, S. E. Rigby et al., engrXiv preprint 2112
+  (2022), Figure 1 and Table 3 (the field trials' layout and means); no data licence stated in the preprint.
+- **Taken:** the corner layout and the measured mean peak overpressure, impulse and arrival at gauges B1 to B3 for the
+  field and both lab scales, and the arrivals of gauge A's two peaks, as numbers in
+  `packages/physics/tests/explosive-shield.test.js`. Data only; no code, no figure.

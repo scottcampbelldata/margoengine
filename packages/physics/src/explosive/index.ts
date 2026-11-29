@@ -145,4 +145,16 @@ export {
   shockSpeed,
   sideDragCoefficient,
 } from './face-load.js';
+export {
+  type BentPath,
+  type Obstacle,
+  pathOverGround,
+  pathRoundBox,
+  scaleBlast,
+  segmentHitsBox,
+  shadowFactor,
+  shockDynamicsOmega,
+  type Wall,
+  wallImage,
+} from './shield.js';
 export { MILD_STEEL_PLATE, type PlatePerforation, platePerforation } from './plate.js';

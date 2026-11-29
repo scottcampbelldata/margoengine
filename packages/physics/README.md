@@ -10387,6 +10387,23 @@ The blast applies each face's inward impulse to its body at the face's centre. `
 `'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face) give its net pressure, the impulse that step, its arrival and its
 peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
 
+Buildings and terrain shield what stands behind them, and walls channel the blast. A face the charge cannot see takes the
+wave bent over the nearest edge of another envelope, or over a crest of `terrain` (a `(x, z) => height` function in the
+BlastSolver's parameters). That wave is the blast at the bent path's length, keeping the larger of two strengths: the wall
+shock of Whitham's shock dynamics for the turn, or half the incident wave (`shadowFactor`, `pathRoundBox`,
+`pathOverGround`). A wall that faces both the charge and a face in front of it reflects a second wave onto that face
+(`wallImage`). Behind a building corner this meets Gajewski and Sielicki's field trials and Gabriel et al.'s two lab
+scales of them: peaks within 24 %, impulses within 25 %, arrivals within 9 %.
+
+```js
+import { blastAt, pathRoundBox, shadowFactor } from '@margoengine/physics/explosive';
+
+const corner = { min: [-1, -1.35, 0.5], max: [0.75, 1.35, 2.25] };
+const path = pathRoundBox([0, 0, 0], [-1.35, 0, 1], corner);
+const free = blastAt(0.4 * 4.184e6, path.length);
+console.log(Math.round((shadowFactor(free.overpressure, path.turn) * free.overpressure) / 1e3)); // about 64 kPa
+```
+
 Reflection at an angle. `reflectionCoefficient(p, alpha)` is the reflected over side-on overpressure for a shock meeting a
 face at angle of incidence `alpha` (radians from the face's normal). It comes from two-shock theory where the reflection is
 regular, which matches UFC 3-340-02's chart within 5 % with nothing fitted. `machTransition(p)` is where the reflection turns

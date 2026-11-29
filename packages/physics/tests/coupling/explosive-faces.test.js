@@ -145,3 +145,34 @@ test('faces must be faces fields, and their structure goes into the world first'
     (error) => error?.code === 'unsupported' || /nobody/.test(error?.message ?? ''),
   );
 });
+
+test('a building behind another is shielded, and its front reflects a second wave onto the first one across the gap', () => {
+  // Two buildings in a row along x: the second's front is in the first's shadow.
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+  const front = physics.addBody(null, { position: [24, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const back = physics.addBody(null, { position: [44, 0, 0], colliders: { shape: 'box', halfExtents: [4, 3, 5], mass: 1e7 } });
+  const shifted = (row, dx, env) =>
+    boxFaces(row).map((f) => {
+      const g = [...f];
+      g[1] += dx;
+      g[8] = env;
+      return g;
+    });
+  const writer = new FacesWriter('row', [...shifted(front.row, 0, 0), ...shifted(back.row, 20, 1)]);
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [charge] })
+    .add(writer, {})
+    .add(blast, { physics, groundHeight: null });
+  world.advance(30);
+  assert.ok(blast.counts.shadowed > 0);
+  // The second building's front (row 5) peaks below what it would take in the open at 40 m.
+  const open = blastAt(energy, 40);
+  assert.ok(blast.faceLoad(5)[3] < 0.9 * open.reflected, `${blast.faceLoad(5)[3]} against ${open.reflected}`);
+  assert.ok(blast.faceLoad(5)[2] > 0.05 + open.arrival, 'it arrives later, round the edge');
+  // Across the gap the second building's front faces the charge and reflects a wave back onto the first one's rear wall.
+  assert.ok(blast.counts.reflections > 0);
+  assert.ok(blast.counts.faceWaves >= 10);
+});

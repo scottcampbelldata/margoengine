@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22418696,
+  "total": 22420755,
   "history": [
     {
       "date": "2026-10-24",
@@ -16686,6 +16686,12 @@
       "commit": "sss-burley-skin-oil",
       "reason": "post/sss gains falloff 'burley': each colour's kernel is the 1-D marginal of Burley's normalized diffusion, (K0(x/d) + K0(x/3d)) / d, with K0's Abramowitz and Stegun series in WGSL; 7,937 to 8,372 B gzip measured against origin/main's source, ceiling 8,628 (measured + 256 B). The series is WGSL text in the one pass's shader, which a split entry would have to inject the same way. materials/skin gains the optional oil lobe and the measured skinRoughness table, 16,144 to 16,326 B, under the ceiling raised this morning. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 shielding and channelling by buildings and terrain",
+      "grew": 1
     }
   ],
   "items": {
@@ -17571,7 +17577,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 26394,
+    "@margoengine/physics/explosive": 28453,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

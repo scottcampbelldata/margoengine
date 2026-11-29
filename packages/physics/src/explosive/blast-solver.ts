@@ -37,6 +37,16 @@ import {
 } from './blast.js';
 import { freeAirEquivalent } from './charge.js';
 import { type FaceWave, faceImpulse, facePressure, faceWave } from './face-load.js';
+import {
+  type BentPath,
+  type Obstacle,
+  pathOverGround,
+  pathRoundBox,
+  scaleBlast,
+  shadowFactor,
+  type Wall,
+  wallImage,
+} from './shield.js';
 import { invalidExplosive } from './errors.js';
 import { EXPLOSION_WORDS, type ImpactTarget } from './solver.js';
 
@@ -59,6 +69,11 @@ export interface BlastParams {
    * and as a second, reflected wave above it (default 0; null for no ground).
    */
   readonly groundHeight?: number | null;
+  /**
+   * The terrain's height at (x, z), m, for shielding by hills and ridges (default none): a face behind a crest takes the
+   * wave diffracted over it.
+   */
+  readonly terrain?: (x: number, z: number) => number;
 }
 
 /**
@@ -112,6 +127,10 @@ export interface BlastCounts {
   readonly loads: number;
   /** Face loads applied in all (one a face a charge a step that had impulse). */
   readonly faceLoads: number;
+  /** Face waves worked out in all, direct, diffracted round an obstacle, and reflected off a wall (channelling). */
+  readonly faceWaves: number;
+  readonly shadowed: number;
+  readonly reflections: number;
   /** The total impulse given to bodies so far, N s. */
   readonly impulse: number;
 }
@@ -132,6 +151,10 @@ export class BlastSolver implements Solver<BlastParams> {
   private groundHeight: number | null = 0;
   private loads = 0;
   private faceCount = 0;
+  private waveCount = 0;
+  private shadowCount = 0;
+  private reflectionCount = 0;
+  private terrain: ((x: number, z: number) => number) | null = null;
   private total = 0;
   /** The faces fields read, and the face loads written (null without faces). */
   readonly facesFields: readonly FieldDescriptor[];
@@ -218,6 +241,9 @@ export class BlastSolver implements Solver<BlastParams> {
     if (ground !== null && !Number.isFinite(ground))
       throw invalidExplosive(`Ground height must be a finite number of metres, or null for none; got ${ground}.`);
     this.groundHeight = ground;
+    if (params.terrain !== undefined && typeof params.terrain !== 'function')
+      throw invalidExplosive('terrain must be a function (x, z) => height in metres.');
+    this.terrain = params.terrain ?? null;
     // One face load row a face row of every faces field, in order.
     let faceRows = 0;
     for (const field of this.facesFields) {
@@ -313,6 +339,7 @@ export class BlastSolver implements Solver<BlastParams> {
         faceLoads[i + 1] = 0;
       }
     const tops = faceArrays.length > 0 ? BlastSolver.envelopeTops(faceArrays) : null;
+    const scene = faceArrays.length > 0 ? BlastSolver.envelopes(faceArrays, tops!) : null;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       const time = rows[o + 3]!;
       if (!(time < end) || rows[o + 5]! <= 0) continue;
@@ -323,7 +350,8 @@ export class BlastSolver implements Solver<BlastParams> {
       // Past the reach's arrival and both phases, nothing is left to apply.
       if (start - time > far.arrival + far.duration + Math.max(far.negativeDuration, far.reflectedNegativeDuration))
         continue;
-      if (faceLoads) this.loadFaces(o / EXPLOSION_WORDS, src, energy, time, start, end, faceArrays, tops!, faceLoads, bodies, impulses);
+      if (faceLoads)
+        this.loadFaces(o / EXPLOSION_WORDS, src, energy, time, start, end, faceArrays, tops!, scene!, faceLoads, bodies, impulses);
       const found = this.physics!.intersectAabb(
         [src[0] - reach, src[1] - reach, src[2] - reach],
         [src[0] + reach, src[1] + reach, src[2] + reach],
@@ -430,6 +458,67 @@ export class BlastSolver implements Solver<BlastParams> {
   }
 
   /**
+   * The envelopes as obstacles (the box of their faces' centres across, their height down from their top) and their upright
+   * faces as walls that reflect (as wide as their area over the envelope's height).
+   */
+  private static envelopes(
+    faceArrays: readonly Float64Array[],
+    tops: Map<number, number>,
+  ): { obstacles: Map<number, Obstacle>; walls: { env: number; wall: Wall }[] } {
+    const boxes = new Map<number, [number, number, number, number, number]>();
+    const walls: { env: number; wall: Wall }[] = [];
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
+        if (!(words[f]! >= 0 && words[f + 7]! > 0)) continue;
+        const env = words[f + 8]!,
+          x = words[f + 1]!,
+          z = words[f + 3]!,
+          H = words[f + 9]!;
+        const box = boxes.get(env) ?? [Infinity, -Infinity, Infinity, -Infinity, H];
+        box[0] = Math.min(box[0], x);
+        box[1] = Math.max(box[1], x);
+        box[2] = Math.min(box[2], z);
+        box[3] = Math.max(box[3], z);
+        box[4] = Math.max(box[4], H);
+        boxes.set(env, box);
+        if (Math.abs(words[f + 5]!) < 0.5 && H > 0)
+          walls.push({
+            env,
+            wall: {
+              centre: [x, words[f + 2]!, z],
+              normal: [words[f + 4]!, words[f + 5]!, words[f + 6]!],
+              halfWidth: words[f + 7]! / H / 2,
+              halfHeight: H / 2,
+            },
+          });
+      }
+    const obstacles = new Map<number, Obstacle>();
+    for (const [env, [x0, x1, z0, z1, H]] of boxes) {
+      const top = tops.get(env) ?? 0;
+      obstacles.set(env, { min: [x0, top - H, z0], max: [x1, top, z1] });
+    }
+    return { obstacles, walls };
+  }
+
+  /**
+   * The way the wave reaches `target` from `src`: null if nothing blocks it, else the longest of the bent paths round the
+   * obstacles (other than envelope `own`) and over the terrain that block it.
+   */
+  private shadowPath(src: Vec3, target: Vec3, obstacles: Map<number, Obstacle>, own: number): BentPath | null {
+    let worst: BentPath | null = null;
+    for (const [env, box] of obstacles) {
+      if (env === own) continue;
+      const path = pathRoundBox(src, target, box);
+      if (path && (!worst || path.length > worst.length)) worst = path;
+    }
+    if (this.terrain) {
+      const path = pathOverGround(src, target, this.terrain);
+      if (path && (!worst || path.length > worst.length)) worst = path;
+    }
+    return worst;
+  }
+
+  /**
    * Loads the structures' faces with charge `charge` (at `src`, of `energy` J, gone off at `time`) over the step from `start`
    * to `end`: each face's wave by face-load.ts, its impulse so far less what was delivered applied to its body inward at its
    * centre, and its row of the face loads.
@@ -443,6 +532,7 @@ export class BlastSolver implements Solver<BlastParams> {
     end: number,
     faceArrays: readonly Float64Array[],
     tops: Map<number, number>,
+    scene: { obstacles: Map<number, Obstacle>; walls: { env: number; wall: Wall }[] },
     faceLoads: Float64Array,
     bodies: Float32Array,
     impulses: Float64Array,
@@ -468,34 +558,66 @@ export class BlastSolver implements Solver<BlastParams> {
         const H = words[f + 9]!,
           W = words[f + 10]!,
           depth = words[f + 11]!;
-        const d: Vec3 = [c[0] - src[0], c[1] - src[1], c[2] - src[2]];
-        const r = hypot(d[0], d[1], d[2]);
-        if (!(r > 0)) continue;
-        const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / r;
+        const env = words[f + 8]!;
+        // Seen from the charge, or round what stands between: then the wave comes from the edge it bent at, the blast at
+        // the bent path's length, weakened by the turn.
+        const lookout: Vec3 = [c[0] + n[0] * 0.01, c[1] + n[1] * 0.01, c[2] + n[2] * 0.01];
+        const bent = this.shadowPath(src, lookout, scene.obstacles, env);
+        const from = bent ? bent.via : src;
+        const d: Vec3 = [c[0] - from[0], c[1] - from[1], c[2] - from[2]];
+        const leg = hypot(d[0], d[1], d[2]);
+        if (!(leg > 0)) continue;
+        const r = bent ? bent.length : leg;
+        const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / leg;
         // Where the face's wave starts: a face toward the charge at its centre; one along the wave at its near edge, half
         // its span nearer; one turned away (a rear wall) at the envelope's back top edge, the wave then crossing its height.
         let distance = r,
           span = 0;
         if (cos <= 0) {
-          if (cos < -0.5) {
-            const top = tops.get(words[f + 8]!) ?? c[1];
-            distance = hypot(d[0], top - src[1], d[2]);
+          if (cos < -0.5 && !bent) {
+            const top = tops.get(env) ?? c[1];
+            distance = hypot(c[0] - src[0], top - src[1], c[2] - src[2]);
             span = Math.max(0, top - c[1]) * 2;
           } else {
             span = depth;
             distance = Math.max(r - depth / 2, r * 1e-3);
           }
         }
-        const point = blastAt(energy, distance, this.air);
+        const free = blastAt(energy, distance, this.air);
+        this.waveCount++;
+        if (bent) this.shadowCount++;
+        const point = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
         if (point.overpressure < this.threshold) continue;
         const wave: FaceWave = faceWave(point, cos, H, W, span, ambient, c0);
+        // Channelling: the walls of other envelopes that face the charge and this face reflect a second wave to it.
+        const echoes: { wave: FaceWave; arrival: number }[] = [];
+        for (const { env: other, wall } of scene.walls) {
+          if (other === env) continue;
+          const image = wallImage(src, c, wall);
+          if (!image) continue;
+          this.reflectionCount++;
+          const direct = blastAt(energy, image.distance, this.air);
+          const cr = reflectionCoefficient(direct.overpressure, atan2(Math.sqrt(Math.max(0, 1 - image.cos * image.cos)), image.cos), ambient);
+          if (!(cr > 1)) continue;
+          // The reflected wave leaving the wall: the regular reflection's excess, at most the image's own blast (a rigid
+          // wall's acoustic image), which a Mach reflection's weaker reflected shock does not pass.
+          const echo = scaleBlast(direct, Math.min(cr - 1, 1), ambient);
+          if (echo.overpressure < this.threshold) continue;
+          const e: Vec3 = [c[0] - image.at[0], c[1] - image.at[1], c[2] - image.at[2]];
+          const le = hypot(e[0], e[1], e[2]);
+          if (!(le > 0)) continue;
+          const ecos = -(n[0] * e[0] + n[1] * e[1] + n[2] * e[2]) / le;
+          echoes.push({ wave: faceWave(echo, ecos, H, W, ecos <= 0 ? depth : 0, ambient, c0), arrival: echo.arrival });
+        }
         const since = end - time - point.arrival;
-        const target = area * faceImpulse(wave, since);
+        let target = area * faceImpulse(wave, since);
+        for (const echo of echoes) target += area * faceImpulse(echo.wave, end - time - echo.arrival);
         const dj = target - delivered[slot]!;
         delivered[slot] = target;
         const out = index * FACE_LOAD_WORDS;
         if (since > 0) {
-          const pressure = facePressure(wave, since);
+          let pressure = facePressure(wave, since);
+          for (const echo of echoes) pressure += facePressure(echo.wave, end - time - echo.arrival);
           faceLoads[out] = faceLoads[out]! + pressure;
           const arrived = time + point.arrival;
           if (faceLoads[out + 2]! < 0 || arrived < faceLoads[out + 2]!) faceLoads[out + 2] = arrived;
@@ -609,7 +731,14 @@ export class BlastSolver implements Solver<BlastParams> {
 
   /** The work so far. */
   get counts(): BlastCounts {
-    return { loads: this.loads, faceLoads: this.faceCount, impulse: this.total };
+    return {
+      loads: this.loads,
+      faceLoads: this.faceCount,
+      faceWaves: this.waveCount,
+      shadowed: this.shadowCount,
+      reflections: this.reflectionCount,
+      impulse: this.total,
+    };
   }
 
   /**
