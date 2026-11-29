@@ -1813,7 +1813,7 @@ export interface LightingEffect {
   shader?(source: string, group: number): string;
   bindings(): GPUBindGroupEntry[];
 }
-/** The scene's `'sky'` plugin as a model joins it (`PBRModel.sceneSky`): `@margoengine/sky`'s Sky. */
+/** The scene plugin a model joins (`PBRModel.sceneSky`): `@margoengine/environment`'s EnvironmentLighting or `@margoengine/sky`'s Sky. */
 interface SceneSky extends LightingEffect {
   pbr(group: number): PBRLighting | undefined;
   add(target: PBRModel): () => void;
@@ -2467,11 +2467,13 @@ export class PBRModel implements EnginePlugin {
   splats: readonly GLTFSplatCloud[] = [];
   private readonly lighting = new Set<LightingEffect>();
   /**
-   * Lit by the image-based light of its scene's `Sky` (`@margoengine/sky`, the scene's `'sky'` plugin): diffuse light
-   * and reflections blurred by each material's roughness, as core meshes get it, without `sky.add(model)`. It joins on
-   * the next draw once the sky has an ambient (`lighting.ambient` or `environment`) and leaves when the sky does. An
-   * ambient given to the model itself (`environment.add(model)`, light probes, another sky) takes its place, as on core
-   * meshes. Set false to keep the built-in ambient. Default true.
+   * Lit by the image-based light of its scene, as core meshes are, without `lighting.add(model)` or `sky.add(model)`:
+   * the scene's `EnvironmentLighting` (`@margoengine/environment`, the `'environment:lighting'` plugin) when it has
+   * one, else its `Sky`'s (`@margoengine/sky`, the `'sky'` plugin, with `lighting.ambient` or `environment`). Diffuse
+   * light and reflections blurred by each material's roughness. It joins on the next draw once that light is ready and
+   * leaves when it does. An ambient given to the model itself (`lighting.add(model)`, light probes, another sky) takes
+   * its place, as on core meshes. An EnvironmentLighting attached under another `name` is not joined; add it to the
+   * model. Set false to keep the built-in ambient. Default true.
    */
   sceneSky = true;
   /** The scene sky this model joined by itself (`sceneSky`), and its remover. */
@@ -3753,13 +3755,21 @@ export class PBRModel implements EnginePlugin {
   private joinSceneSky(): void {
     let sky: SceneSky | undefined;
     if (this.sceneSky !== false && !this.disposed) {
-      const found = this.engine.sceneOf?.(this)?.plugins.get('sky') as Partial<SceneSky> | undefined;
-      if (found && typeof found.add === 'function' && typeof found.pbr === 'function' && found.pbr(2)?.ambient)
-        sky = found as SceneSky;
-      // One ambient per shader: an ambient given to the model itself owns it (two do not compose).
+      const plugins = this.engine.sceneOf?.(this)?.plugins;
+      // KB-ENV-GLTFJOIN1: the scene's EnvironmentLighting first, as three.js lights every model from
+      // `scene.environment`; it owns the ambient over the sky's, as in core's shader (sky's 'sky:environment' pass).
+      for (const name of ['environment:lighting', 'sky']) {
+        const found = plugins?.get(name) as Partial<SceneSky> | undefined;
+        if (found && typeof found.add === 'function' && typeof found.pbr === 'function' && found.pbr(2)?.ambient) {
+          sky = found as SceneSky;
+          break;
+        }
+      }
+      // One ambient per shader: an ambient given to the model itself owns it (two do not compose). The scene light it
+      // joined by itself is not its own: an environment attached after the sky takes the sky's place in one draw.
       if (sky)
         for (const effect of this.lighting)
-          if (effect !== (sky as LightingEffect) && effect.pbr?.(2)?.ambient) {
+          if (effect !== (sky as LightingEffect) && effect !== this.joinedSky?.sky && effect.pbr?.(2)?.ambient) {
             sky = undefined;
             break;
           }

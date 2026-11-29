@@ -815,14 +815,28 @@ if (hair) model.setAnisotropy(hair, 16);
 [W3C WebGPU sampler descriptor](https://www.w3.org/TR/webgpu/#dictdef-gpusamplerdescriptor)
 · [Khronos glTF 2.0 texture samplers](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html#reference-sampler)
 
-### Sky light by default
+### Environment and sky light by default
 
-A model in a scene with a `Sky` from `@margoengine/sky` that lights the scene (`lighting.ambient`, or `environment`) takes
-that sky's image-based light by itself, as core meshes do: diffuse light and reflections blurred by each material's
-roughness. It joins on its next draw and leaves when the sky goes or the model is disposed; `sky.add(model)` is no longer
-needed. An ambient given to the model itself (`environment.add(model)`, `probes.add(model)`, or `sky.add(model)` with
-another sky) takes the sky's place, one ambient per shader as on core meshes. `model.sceneSky = false` keeps the built-in
-ambient (a fixed sky and ground gradient). Default true.
+A model takes its scene's image-based light by itself, as core meshes do and as three.js lights every model from
+`scene.environment`: diffuse light and reflections blurred by each material's roughness. The scene's
+`EnvironmentLighting` from `@margoengine/environment` (the `'environment:lighting'` plugin, the default name) comes first;
+without one, a `Sky` from `@margoengine/sky` that lights the scene (`lighting.ambient`, or `environment`). The model joins
+on its next draw and leaves when that light goes or the model is disposed; `lighting.add(model)` and `sky.add(model)` are
+no longer needed. An ambient given to the model itself (`lighting.add(model)`, `probes.add(model)`, or `sky.add(model)`
+with another sky) takes the scene's place, one ambient per shader as on core meshes; an EnvironmentLighting attached
+under another `name` is not joined, so add it to the model. `model.sceneSky = false` keeps the built-in ambient (a fixed
+sky and ground gradient). Default true.
+
+```ts
+import { Engine } from '@margoengine/core';
+import { EnvironmentLighting } from '@margoengine/environment';
+import { loadGLTF } from '@margoengine/gltf/pbr';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+await EnvironmentLighting.load(engine, '/examples/assets/skinning-ik-workshop.hdr');
+const lantern = await loadGLTF(engine, '/examples/assets/khronos/Lantern/Lantern.glb');
+// Lit by the workshop's light from its first frame, with no lighting.add(lantern).
+```
 
 ```ts
 import { Engine } from '@margoengine/core';
@@ -1649,7 +1663,7 @@ material lobes, passes or attributes.
 Run `node scripts/material-extension-tests.js` for the material slot's WebGPU
 checks, also included in `npm run modern:test:extensions`.
 
-Limits: triangle primitives; at most eight skin influences in the animation package; UV sets 0 to 3. Unknown required extensions still reject. Ambient fill uses fixed sky/ground colors unless the scene has a lighting `Sky` (`sceneSky`, above) or the model is given an environment; image-based lighting is a separate optional package. Bounds describe the bind pose with current node transforms; GPU picking requires the optional selection package.
+Limits: triangle primitives; at most eight skin influences in the animation package; UV sets 0 to 3. Unknown required extensions still reject. Ambient fill uses fixed sky/ground colors unless the scene has an `EnvironmentLighting` or a lighting `Sky` (`sceneSky`, above) or the model is given an environment; image-based lighting is a separate optional package. Bounds describe the bind pose with current node transforms; GPU picking requires the optional selection package.
 
 `npm run modern:test:gltf-parity` checks texture-coordinate and alpha-shadow pixel
 parity, KTX2 mip upload and worker disposal in a production Vite build, complete

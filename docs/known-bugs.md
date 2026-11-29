@@ -64,7 +64,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (frames face-v13). Regression: packages/gltf/test/materials-ext.test.js ("setAnisotropy raises one material's...")
   and packages/humans/test/humans.test.js ("hair finer than a pixel ...", the 16x level and its dispose).
 
-### Open 2026-11-29: an EnvironmentLighting attached to the engine lights core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
+### Fixed 2026-11-29: an EnvironmentLighting attached to the engine lit core meshes but not a glTF model until `lighting.add(model)` (KB-ENV-GLTFJOIN1, environment, gltf)
 
 - **Repro:** `EnvironmentLighting.attach(engine, environment)`, then `loadGLTF` and `addPerson` a Character Creator
   head: the head's shader holds no `iblShade` (its `lit` text never sees the IBL), and the face is lit by the sun and
@@ -74,8 +74,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** KB-GLTF-SCENESKY1 made a glTF model join the scene's `'sky'` plugin before each draw (`joinSceneSky` in
   packages/gltf/src/model.ts), but nothing joins it to the scene's `environment:lighting` plugin, so a model left out of
   `add(model)` keeps the flat ambient. The fix belongs in the same join: take the scene's EnvironmentLighting (one
-  ambient per shader, a model's own ambient still owning it) as the sky's is taken, with a test that a loaded model in
-  an attached environment composes `iblShade`. Found by the face lane while wiring skin's environment subsurface.
+  ambient per shader, a model's own ambient still owning it) as the sky's is taken. Found by the face lane while wiring
+  skin's environment subsurface.
+- **Fix:** the join (`PBRModel.sceneSky`, default true; false opts out) now takes the scene's `'environment:lighting'`
+  plugin first and the sky only without one, the precedence core's shader has (sky's `sky:environment` pass). It also
+  no longer counts the scene light it joined by itself as the model's own ambient, which had left a model whose sky
+  was joined first with no ambient for one draw when an environment was attached. No core bytes. Regression:
+  packages/gltf/test/scene-environment.test.js.
 
 ### Open 2026-11-29: a braked car on a tyre model creeps down a slope (KB-PHYS-TYRECREEP1, physics)
 
