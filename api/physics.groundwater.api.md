@@ -188,10 +188,16 @@ type Scalars = number | ArrayLike<number>;
 
 interface ShallowRunoffInput {
     readonly field: FieldDescriptor;
-    readonly outlets: ReadonlyArray<{
-        readonly sourceCell: number;
-        readonly position: readonly [number, number];
-    }>;
+    readonly outlets: ReadonlyArray<ShallowRunoffOutlet>;
+}
+
+interface ShallowRunoffOutlet {
+    readonly sourceCell: number;
+    readonly position: readonly [number, number];
+    readonly width?: number;
+    readonly widthWord?: number;
+    readonly direction?: readonly [number, number];
+    readonly velocityWord?: number;
 }
 
 interface Solver<Params = unknown> {

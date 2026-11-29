@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22282619,
+  "total": 22282962,
   "history": [
     {
       "date": "2026-10-24",
@@ -16380,6 +16380,12 @@
       "commit": "fluid-05-wildfire-history",
       "reason": "FIRE-01 optional wildfire-history observer starts at 2396 B gzip with a 2652 B ceiling. The immutable archive, observed age grid and atomic coverage receipt share one attachment. A split would duplicate the archived clock and bank publication. Plain and shared Wasm stay lazy at 585 and 585 B gzip. Core and Stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "20b4fff9b7",
+      "reason": "@margoengine/physics/breach 5,489 to 5,832 B gzip budget (measured 5,576): the outflow's jet (its critical-section speed and top width, published with the discharge) so the flood takes it across the breach with its momentum. Its own entry; nothing else pays for it.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17250,7 +17256,7 @@
     "@margoengine/physics/ageing": 8325,
     "@margoengine/physics/airborne": 11199,
     "@margoengine/physics/boundary-layer": 5681,
-    "@margoengine/physics/breach": 5489,
+    "@margoengine/physics/breach": 5832,
     "@margoengine/physics/breakable": 20904,
     "@margoengine/physics/bubbles": 3289,
     "@margoengine/physics/celestial": 13511,
@@ -17332,6 +17338,7 @@
     "@margoengine/physics/viscoplastic": 8812,
     "@margoengine/physics/vortices": 10511,
     "@margoengine/physics/waves": 16409,
+    "@margoengine/physics/wildfire-history": 2652,
     "@margoengine/physics/world": 18156,
     "@margoengine/physics/wrapped-rope": 5162,
     "@margoengine/physics2d": 24024,
@@ -18434,7 +18441,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/physics/wildfire-history": 2652
+    "margoengine/web": 577
   }
 }

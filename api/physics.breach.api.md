@@ -72,6 +72,8 @@ export interface BreachState {
     readonly outflowVolume: number;
     readonly eroded: number;
     readonly solidsDischarge: number;
+    readonly jetSpeed: number;
+    readonly jetWidth: number;
     readonly finalWidth: number;
     readonly formationTime: number;
 }
@@ -89,11 +91,16 @@ export class DamBreach implements Solver<DamBreachParams> {
     constructor(id?: string, options?: {
         readonly tailwater?: boolean;
     });
-    runoff(position: readonly [number, number]): {
+    runoff(position: readonly [number, number], { direction }?: {
+        readonly direction?: readonly [number, number];
+    }): {
         readonly field: FieldDescriptor;
         readonly outlets: readonly {
             readonly sourceCell: number;
             readonly position: readonly [number, number];
+            readonly direction?: readonly [number, number];
+            readonly widthWord?: number;
+            readonly velocityWord?: number;
         }[];
     };
     describe(): SolverDescription;

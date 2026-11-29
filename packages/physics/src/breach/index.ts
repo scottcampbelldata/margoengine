@@ -178,6 +178,9 @@ export interface BreachState {
   readonly outflowVolume: number;
   readonly eroded: number;
   readonly solidsDischarge: number;
+  /** The outflow's jet as it leaves the dam: its speed (m/s) and the top width it spans (m), as the flood takes them. */
+  readonly jetSpeed: number;
+  readonly jetWidth: number;
   /** The final average width, side slopes and formation time the growth law set when it started, m, h:v and s. */
   readonly finalWidth: number;
   readonly formationTime: number;
@@ -339,13 +342,37 @@ export class DamBreach implements Solver<DamBreachParams> {
   }
 
   /** The shallow water's input for this breach's outflow: `new ShallowWaterSolver('water', breach.runoff([x, z]))`. */
-  runoff(position: readonly [number, number]): {
+  runoff(
+    position: readonly [number, number],
+    { direction }: { readonly direction?: readonly [number, number] } = {},
+  ): {
     readonly field: FieldDescriptor;
-    readonly outlets: readonly { readonly sourceCell: number; readonly position: readonly [number, number] }[];
+    readonly outlets: readonly {
+      readonly sourceCell: number;
+      readonly position: readonly [number, number];
+      readonly direction?: readonly [number, number];
+      readonly widthWord?: number;
+      readonly velocityWord?: number;
+    }[];
   } {
     if (!position || position.length !== 2 || !position.every(Number.isFinite))
       throw invalidBreach('Give the outlet as [x, z], two finite metres in the water grid.');
-    return { field: this.outflowField, outlets: [{ sourceCell: 0, position: [position[0], position[1]] }] };
+    if (
+      direction !== undefined &&
+      !(direction.length === 2 && direction.every(Number.isFinite) && (direction[0] !== 0 || direction[1] !== 0))
+    )
+      throw invalidBreach('Give the outflow direction as [x, z], two finite numbers not both 0.');
+    // With a direction the flood takes the outflow across the breach's top width (word 2) with its jet speed (word 1).
+    const outlet = direction
+      ? {
+          sourceCell: 0,
+          position: [position[0], position[1]] as const,
+          direction: [direction[0], direction[1]] as const,
+          widthWord: 2,
+          velocityWord: 1,
+        }
+      : { sourceCell: 0, position: [position[0], position[1]] as const };
+    return { field: this.outflowField, outlets: [outlet] };
   }
 
   describe(): SolverDescription {
@@ -369,7 +396,7 @@ export class DamBreach implements Solver<DamBreachParams> {
     this.configure(params);
     this.gravity = gravityMagnitude(host.gravity);
     this.stateRegion = host.allocate(`${this.id}:state`, WORDS * F64, 'f64', LAYOUT);
-    this.outflow = host.allocate(`${this.id}:outflow`, F64, 'f64', LAYOUT);
+    this.outflow = host.allocate(`${this.id}:outflow`, 3 * F64, 'f64', LAYOUT);
     this.solidsOut = host.allocate(`${this.id}:solids`, F64, 'f64', LAYOUT);
     this.mudOut = host.allocate(`${this.id}:mud`, F64, 'f64', LAYOUT);
     this.host = host;
@@ -564,6 +591,8 @@ export class DamBreach implements Solver<DamBreachParams> {
       outflowVolume: w[OUT]!,
       eroded: w[ERODED]!,
       solidsDischarge: w[SOLIDS]!,
+      jetSpeed: this.jet(w).speed,
+      jetWidth: this.jet(w).width,
       finalWidth: w[FINAL_WIDTH]!,
       formationTime: w[FORMATION]!,
     };
@@ -613,12 +642,45 @@ export class DamBreach implements Solver<DamBreachParams> {
     if (this.host && this.outflow && this.solidsOut && this.mudOut) {
       const share = this.params!.mud ? (this.params!.mud.share ?? 1) : 0,
         memory = this.host.memory.buffer;
-      new Float64Array(memory, this.outflow.byteOffset, 1)[0] = (1 - share) * w[DISCHARGE]!;
+      const out = new Float64Array(memory, this.outflow.byteOffset, 3),
+        jet = this.jet(w);
+      out[0] = (1 - share) * w[DISCHARGE]!;
+      out[1] = jet.speed;
+      out[2] = jet.width;
       new Float64Array(memory, this.solidsOut.byteOffset, 1)[0] = w[SOLIDS]!;
       new Float64Array(memory, this.mudOut.byteOffset, 1)[0] = this.params!.mud
         ? share * w[DISCHARGE]! + w[SOLIDS]!
         : 0;
     }
+  }
+
+  /**
+   * The outflow's jet as it leaves the dam: its speed (the discharge over the critical-flow section, two thirds of the head
+   * over the breach's and the crest's bottoms) and the top width it spans, for the flood's momentum and spread.
+   */
+  private jet(w: Float64Array): { speed: number; width: number } {
+    const { dam } = this.params!,
+      level = this.storage!.level(w[VOLUME]!),
+      q = w[DISCHARGE]!;
+    let area = 0,
+      width = 0;
+    if (w[PHASE] === OPEN) {
+      const yc = (2 / 3) * Math.max(0, level - w[BOTTOM]!),
+        b = w[WIDTH]!,
+        z = w[SLOPE]!;
+      area += (b + z * yc) * yc;
+      width = b + 2 * z * (dam.crest - w[BOTTOM]!);
+    } else if (w[PHASE] === PIPING) {
+      area += w[PIPE]! * w[PIPE]!;
+      width = w[PIPE]!;
+    }
+    const over = level - dam.crest;
+    if (over > 0) {
+      const length = Math.max(0, dam.crestLength - width);
+      area += length * (2 / 3) * over;
+      width += length;
+    }
+    return { speed: area > 0 ? q / area : 0, width };
   }
 
   private inflow(time: number): number {
