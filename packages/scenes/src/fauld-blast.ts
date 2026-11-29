@@ -26,7 +26,7 @@ import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
-import { FAULD_BLASTS, FAULD_STORE, type FauldDig, fauldDig } from './fauld-dig.js';
+import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig } from './fauld-dig.js';
 import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
@@ -40,7 +40,7 @@ export {
 } from './fauld-surge.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
 
-export { FAULD_BLASTS, FAULD_STORE, type FauldDig, type FauldDigOptions, fauldDig } from './fauld-dig.js';
+export { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, type FauldDigOptions, fauldDig } from './fauld-dig.js';
 
 export {
   FAULD_CAMERA,
@@ -126,8 +126,8 @@ export interface FauldBlast extends FauldWorld {
 const PUFF_LIFE = 12,
   PUFF_LIMIT = 400;
 
-/** The scene's wind: 3 m/s at 10 m toward 70 degrees (0 is +Z, 90 is +X). */
-const WIND = { speed: 3, toward: 70 };
+/** The scene's wind: the day's, from the Met Office's Daily Weather Report ({@link FAULD_WIND}). */
+const WIND = FAULD_WIND;
 /** Film second a mud without the blast has its bank cut (`fauldMud`'s `at`); the scene's own bank is broken by the blast. */
 export const FAULD_MUD_AT = 20;
 /** Film second the incendiary dump on the surface catches. */

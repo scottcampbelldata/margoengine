@@ -309,8 +309,10 @@ fields as well, grey where it is thick (the terrain's `fall` event):
   wind with the day's boundary-layer turbulence.
 - `node tools/shot/fauld-dustfall.mjs` runs that for 30 minutes of film and writes `src/fauld-dustfall-grid.ts`.
 
-All of it is down or gone within 20 minutes, mostly east of the crater, down the wind. In the scene's wind, Hanbury
-upwind takes almost none. Before the blast
+The scene's wind is the day's (`FAULD_WIND`), from the Met Office's Daily Weather Report for 27 November 1944. A ridge of
+high pressure was crossing the Midlands and the night's northerly was dying. Honiley and Cranfield had N to NNW at force
+1 to 2, and Ashbourne, 19 km north, was calm at noon. The scene takes 1.5 m/s from 345 degrees, so the column drifts
+slowly south-south-east. Before the blast
 (`era: 'before'`, the default) there is no crater: the survey is modern and holds today's hollow, so the disc 200 m round
 the centre is filled with the harmonic surface its edge sets (the Poisson integral, 128 samples of the ground round it),
 easing back into the survey from 160 m, and the farm stands on its ridge. Models, scans and

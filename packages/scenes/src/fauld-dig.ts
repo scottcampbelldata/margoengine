@@ -20,6 +20,17 @@ export const FAULD_BLASTS = Object.freeze([
   { at: 1.6, at_: [55, -15] as const, tnt: 1.8e6 },
 ]);
 
+/**
+ * The surface wind at 11:11 on 27 November 1944, from the Met Office Daily Weather Reports (Air Ministry, London, Nos. 30,321
+ * and 30,322, the observations of 27 November at 06h and 12h GMT, read from the scans in the Met Office digital archive;
+ * 11:11 local was 10:11 GMT under the winter's British Summer Time). A ridge of high pressure was crossing the Midlands and
+ * the night's northerly was dying: Honiley NNW force 2 at 06h and N 1 at 12h, Cranfield NW 2 then N 2, Cranwell NNW 2 then
+ * WNW 2, and Ashbourne, 19 km north of Fauld on its hill, WSW 1 then calm. Taken between them for 10:11: from 345 degrees
+ * (north by west), 1.5 m/s (force 1 to 2), so the column drifts slowly south-south-east. `toward` is in the scene's
+ * convention, 0 toward +Z (south) and 90 toward +X (east): 180 - 165 = 15.
+ */
+export const FAULD_WIND = Object.freeze({ speed: 1.5, from: 345, toward: 15 });
+
 /** The bomb store's depth below the ground, m, and the ground it lay in (waterlogged Mercia Mudstone: wet soft rock, whose walls slump). */
 export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
 

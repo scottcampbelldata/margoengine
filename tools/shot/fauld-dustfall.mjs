@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAULD_CENTRE, layFauldGround } from '../../packages/scenes/dist/fauld-countryside.js';
-import { FAULD_BLASTS, fauldExplosion } from '../../packages/scenes/dist/fauld-blast.js';
+import { FAULD_BLASTS, FAULD_WIND, fauldExplosion } from '../../packages/scenes/dist/fauld-blast.js';
 
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -32,12 +32,12 @@ const meta = JSON.parse(readFileSync(demPath.replace(/\.f32$/, '.json'), 'utf8')
   };
 void FAULD_CENTRE;
 const ground = await layFauldGround({ dem, era: 'before' });
-// The scene's wind, 3 m/s toward 70 degrees (fauld-blast's WIND).
-const toward = (70 * Math.PI) / 180,
+// The day's wind (FAULD_WIND, the Met Office's Daily Weather Report).
+const toward = (FAULD_WIND.toward * Math.PI) / 180,
   boom = await fauldExplosion({
     height: (x, z) => ground.height(x, z),
     blasts: FAULD_BLASTS,
-    wind: [3 * Math.sin(toward), 0, 3 * Math.cos(toward)],
+    wind: [FAULD_WIND.speed * Math.sin(toward), 0, FAULD_WIND.speed * Math.cos(toward)],
     dust: true,
   });
 const t0 = performance.now();

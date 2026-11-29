@@ -178,6 +178,12 @@ export const FAULD_SURGE: Readonly<{
     size: 3200;
 }>;
 
+export const FAULD_WIND: Readonly<{
+    speed: 1.5;
+    from: 345;
+    toward: 15;
+}>;
+
 export interface FauldBlast extends FauldWorld {
     readonly blast: BlastCloud;
     readonly smoke: Clouds;

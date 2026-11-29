@@ -1313,6 +1313,15 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** two grains' sizes and fall speeds, the 0.9 factor and the fitted line, as numbers in
   `packages/physics/tests/airborne-sand.test.js` and docs/limits.md. Data only; no code, no figure.
 
+## Met Office Daily Weather Reports, 27 November 1944 (the Fauld scene's wind)
+
+- **Source:** Meteorological Office, Air Ministry, London, *Daily Weather Report*, Nos. 30,321 and 30,322 (27 and 28
+  November 1944), the British Section's observations of 27 November at 06h and 12h GMT, from the monthly scan
+  DWR_1944_11.pdf in the Met Office digital archive (https://digital.nmla.metoffice.gov.uk/).
+- **Licence:** Crown copyright, Met Office; used as measured data under the project's rule for measured data sets.
+- **Taken:** the 06h and 12h surface wind directions and Beaufort forces at Honiley, Cranfield, Cranwell and Ashbourne,
+  as the reasoning behind one constant, `FAULD_WIND` in `packages/scenes/src/fauld-dig.ts`. Data only; no figure.
+
 ## Mercia Mudstone properties for the Fauld store's rock
 
 - **Source:** A. Hobbs et al., *Engineering geology of British rocks and soils: Mudstones of the Mercia Mudstone Group*,
