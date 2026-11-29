@@ -186,6 +186,7 @@ garment over 5 mm into the body. What it does not do yet: push cloth aside at ru
 | Eyes (`@margoengine/materials/eye`), each fitted by `personEye` (centre from its vertices; a skinned eyeball follows its joint; a Character Creator eye also takes its axis, iris size and iris map) | on `EyeL`, `EyeR`, `Eye`, `Eyes`, `Std_Eye_L`, `Std_Eye_R` | `eyes: EyeOptions` or `false` (what you pass wins over the fit); names in `materials.eyes` |
 | Eye shells hidden, as the eye draws its own cornea and tear film | `Std_Cornea_L`, `Std_Cornea_R`, `Std_Tearline_L`, `Std_Tearline_R` | names in `materials.shells`; none when `eyes` is `false`; a tear line drawn by `@margoengine/fbx/character-creator` stays |
 | Strand hair (`@margoengine/materials/hair`), 1024 strands across a UV unit, running along the UVs (a direction of three numbers in `hair` follows the joint that carries most of the hair's weight) | on `Hair`, `Brows`, `Eyebrows`, `Lash`, `Lashes`, `Eyelashes`, `Moustache`, `Beard`, and Character Creator's hair materials made from them (`Hair_Transparency`, `Hair_Clap_Transparency`, `Brows_Base_Transparency`, `Lash_Fine_Transparency` ...); CC's lash strands, which carry only their opacity, take a dark brown lash colour unless `hair.absorption` is given | `hair: HairOptions` or `false`; names in `materials.hair` |
+| Hair by part: scalp hair and beard coloured apart from brows and lashes, keyed by hair name; a key covers Character Creator's materials made from it, and the longer key wins (`Hair_Clap` over `Hair`) | none: every hair material takes `hair` | `hairParts: {Hair: HairOptions, Beard: HairOptions, ...}` |
 | Hair cards (`hairCards()` from `@margoengine/materials/hair`): a BLEND lash card seen edge on darkens the lid line as a fringe of lashes does | on `Std_Eyelash`, `Lashes`, `Eyelashes` | `cards: HairCardOptions` or `false`; names in `materials.cards` |
 | Hair by coverage: a MASK hair layer finer than a pixel (a scalp base, stubble, brow and lash strands) blends by its coverage with an alpha-weighted mip chain (`model.setAlphaMode`), so the hairline has no hard cap and stubble no bright specks; other MASK or BLEND hair cards cut by sample coverage (`renderState.alphaToCoverage`, on an antialiased engine) and write depth, so their edges are smooth in any draw order and a scalp layer under them never covers them, read with 16x anisotropic filtering (`model.setAnisotropy`) so cards seen edge on keep their strands instead of drawing as flat slabs and stray pixels. Put back on dispose | layers on `Hair_Clap`, `Stubble`, `Beard`, `Brows`, `Eyebrows`, `Lash` and their `_Transparency` materials; cards on every other MASK or BLEND material with the hair look | names in `materials.layers` (`[]` keeps every cut) |
 | Animator (`@margoengine/animator`), one state per clip, named as the clip | starts on the first clip | `clip: 'name'` |
@@ -203,6 +204,20 @@ A name the model lacks is skipped, so one call serves a man with a moustache and
 ```ts
 import {personMaterials} from 'margoengine/humans';
 console.log(personMaterials(['Skin', 'EyeL', 'Hair', 'Suit'])); // {Skin: 'skin', EyeL: 'eyes', Hair: 'hair'}
+```
+
+An old man's white scalp hair and beard over grey brows and dark lashes, by `hairParts`:
+
+```ts
+import {Engine} from 'margoengine';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {addPerson} from 'margoengine/humans';
+import {colorAbsorption} from 'margoengine/materials/hair';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const model = await loadGLTF(engine, '/examples/assets/khronos/RiggedFigure/RiggedFigure.glb');
+const white = {absorption: colorAbsorption([0.62, 0.6, 0.55], 0.3)}; // linear colour, roughness
+const person = await addPerson(engine, model, {hairParts: {Hair: white, Beard: white}});
+console.log(person.clips.length); // a material named Hair or Beard (or CC's Hair_Transparency ...) is white
 ```
 
 A Character Creator 4 or 5 export (FBX, Blender preset, loaded with `loadFBX` and the `pbrMaterials` entry) needs

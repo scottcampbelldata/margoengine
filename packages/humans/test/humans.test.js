@@ -146,6 +146,28 @@ test("Character Creator's lash strands get the hair look, dark, blended by their
   });
 });
 
+test('hairParts colours scalp hair and beard apart from brows and lashes, the longer key winning', async (t) => {
+  // Scott's CC old man: a whiter `hair.absorption` whitened the brows into a pale band and the lashes white too.
+  const white = [0.0135, 0.0201, 0.0359],
+    parts = { Hair: { absorption: white }, Hair_Clap: { roughness: 0.5 }, Beard: { absorption: white } },
+    look = async (name, options) => {
+      const s = await scene(t, { name, alphaMode: 'MASK', alphaCutoff: 0.5 }),
+        person = await addPerson(s.engine, s.model, options),
+        out = s.model.primitives[0].material.shading.features.find((f) => f.name === 'hair').serialization();
+      person.dispose();
+      return out;
+    };
+  for (const name of ['Hair_Transparency', 'Hair_Clap_Transparency', 'Beard_Transparency'])
+    assert.deepEqual((await look(name, { hairParts: parts })).absorption, white, name);
+  assert.equal((await look('Hair_Clap_Transparency', { hairParts: parts })).roughness, 0.5, 'Hair_Clap over Hair');
+  assert.notEqual((await look('Hair_Transparency', { hairParts: parts })).roughness, 0.5);
+  const brows = await look('Brows_Hair_Transparency', { hair: { absorption: [0.1, 0.2, 0.3] }, hairParts: parts });
+  assert.deepEqual(brows.absorption, [0.1, 0.2, 0.3], 'brows keep hair');
+  const lash = await look('Lash_Fine_Transparency', { hairParts: parts });
+  assert.deepEqual(lash.absorption, (await look('Lash_Fine_Transparency', {})).absorption, 'lashes stay dark');
+  await assert.rejects(look('Hair_Transparency', { hairParts: [] }), TypeError);
+});
+
 test('hair cards a file marks BLEND cut by sample coverage, so a scalp layer under them cannot cover them', async (t) => {
   // Scott's CC old man: Hair_Transparency (the cards) is BLEND and wrote no depth; the scalp base Hair_Clap, drawn after
   // it, laid its brown over the hair across the top of the head.

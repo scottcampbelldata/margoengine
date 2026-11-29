@@ -142,6 +142,7 @@ interface PersonOptions {
     eyes?: EyeOptions | false;
     blink?: BlinkOptions | false;
     hair?: HairOptions | false;
+    hairParts?: Readonly<Record<string, HairOptions>>;
     cards?: HairCardOptions | false;
     materials?: PersonMaterialNames;
     clip?: string;

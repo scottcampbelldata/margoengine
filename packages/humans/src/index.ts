@@ -127,6 +127,14 @@ export interface PersonOptions {
    */
   hair?: HairOptions | false;
   /**
+   * Strand hair options for some hair materials only, over `hair`, keyed by hair name: a key covers the material of
+   * that name and Character Creator's hair materials made from it (`Hair` covers `Hair_Transparency` and
+   * `Hair_Clap_Transparency`, `Beard` covers `Beard_Transparency`, as in `materials.hair`). Where keys overlap, the
+   * longer one wins (`Hair_Clap` over `Hair`). Use it to colour scalp hair and beard apart from brows and lashes.
+   * Default none: every hair material takes `hair`.
+   */
+  hairParts?: Readonly<Record<string, HairOptions>>;
+  /**
    * Hair card options for `hairCards()` from `@margoengine/materials/hair`, on the lash cards in `materials.cards`, or
    * false for none. Default `{}`; it joins the strand hair look on a material that has both.
    */
@@ -523,12 +531,24 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
     const name = nameOf(p);
     if (looks[name] === 'eyes' && !eyes[name]) eyes[name] = await personEye(model, p);
   }
+  const parts = options.hairParts ?? {};
+  if (typeof parts !== 'object' || parts === null || Array.isArray(parts))
+    throw new TypeError('addPerson hairParts must be an object of hair options by hair name, as {Hair: {...}}');
+  // The keys that cover a material, shortest first, so the longer (more specific) key's options land last.
+  const hairPart = (name: string): HairOptions =>
+    Object.assign(
+      {},
+      ...Object.keys(parts)
+        .filter((k) => name === k || ccHairOf(name, k))
+        .sort((a, b) => a.length - b.length)
+        .map((k) => parts[k]),
+    );
   const make = {
       skin: () => [skin(options.skin || {})],
       eyes: (name: string) => [eye({ ...eyes[name], ...(options.eyes || {}) })],
       // A direction given in the mesh's axes turns with the joint that carries the hair; 'u' and 'v' read skinned tangents.
       hair: (name: string) => {
-        const own = options.hair || {},
+        const own = { ...(options.hair || {}), ...hairPart(name) },
           p = model.primitives.find((q) => nameOf(q) === name),
           follow = Array.isArray(own.direction) && !own.follow && p ? jointFollow(model, p) : undefined;
         // A CC lash strand has no colour in the file (white over its opacity): it takes the dark lash colour.
