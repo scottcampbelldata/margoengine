@@ -3865,3 +3865,12 @@ Measured load response, articulated rider motion, mount integration and producti
 
 This checkpoint covers the contact-heated solid tier. PA-58 and physical material decomposition, gas exchange, strength loss and hull response remain open.
 
+#### FIRE-02 four-point pass
+
+- Point 5 (`e4bb9dd3fa`). `packages/physics/tests/coupling/flame-emission.test.js` checks the gray radiant law against its independent fourth-power and tiny-anomaly limits, verifies dark and clear cells, and refuses late invalid or unrepresentable values without changing the accepted field. `packages/physics/flame-emission-kernel/src/tests.rs` covers mixed exponent scales, subnormal results, overlap refusal and atomic acceptance.
+- Point 6 (`e4bb9dd3fa`). The coupling test advances a signed 12,317-cell grid including the scalar tail. It visits 6,158 pairs and one remaining cell per tick. The producer retains identical heat, mass and work receipts with and without the optical observer. The full field repeats after restore and across presentation rates and memory modes. The optical update uses one SIMD participant.
+- Point 7 (`e4bb9dd3fa`). `packages/physics/tests/flame-emission-film.browser.mjs` places a hearth cue and an opening gate. At eight seconds the receiving bay carries 1.1856 W/sr of excess radiant source, against zero for the sealed grid. The centroid rises 1.100 m from its early position and shifts 0.486 m toward the gate versus sealed. Each renderer changes 4,782 upper receiving-bay pixels with the floor accent disabled. Hold, named restore and rewind repeat RGBA and accepted world state `cf08ad7962a50b08`.
+- Point 8 (`e4bb9dd3fa`). The [kiln limits](limits.md#radiant-kiln-plume-fire-02) describe the passive gray source, authored optical parameters and display color, Boussinesq range and current measurement gaps.
+
+This checkpoint covers the live radiant kiln tier. Independent measured radiance, reacting flow and original shot integration remain open.
+
