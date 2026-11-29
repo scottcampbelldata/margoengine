@@ -10077,11 +10077,15 @@ the JRC charts them below that, to the charge. They are surface-burst curves, ta
 
 A charge on the ground meets Ford et al.'s field-measured airborne impulse within 13 % from 0.05 to 2.4 m J^-1/3.
 
-It also returns the negative phase (`negativeDuration`, `negativeImpulse`, `underpressure`) and the blast wind's peak
-`dynamic` pressure, 5 p^2 / (2 (p + 7 pa)).
+It also returns the negative phase, side-on (`negativeDuration`, `negativeImpulse`, `underpressure`) and on a face square
+to the wave (`reflectedNegativeDuration`, `reflectedNegativeImpulse`, `reflectedUnderpressure`), and the blast wind's peak
+`dynamic` pressure, 5 p^2 / (2 (p + 7 pa)). Each negative phase is a cubic with UFC 3-340-02's charted depth and impulse,
+its length the one that carries that impulse (Rigby et al. 2014's recommendation). Against their wall gauges (0.3 kg
+TNT-equivalent at 4 to 10 m) its impulse is 3 to 17 % over the measured, closer at every gauge than their own cubic.
 
 `overpressureAt(point, t)` gives the wave `t` seconds after it arrives: the Friedlander positive phase, then the negative
-phase's cubic underpressure. `impulseSoFar(point, t, reflected)`, `negativeImpulseSoFar` and `dragImpulseSoFar` give
+phase's cubic underpressure (`reflected` gives a square-on face's). `impulseSoFar(point, t, reflected)`,
+`negativeImpulseSoFar(point, t, reflected)` and `dragImpulseSoFar` give
 what has arrived so far. A charge at or under the ground blasts as a free-air charge of `freeAirEquivalent(budget)` (twice
 its air energy), and that matches Ford et al.'s field-measured surface-burst impulse to 12 %.
 

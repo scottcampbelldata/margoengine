@@ -965,3 +965,14 @@ energy parameters E∞, d0 and φ of ten stones (Table 1), their fineness parame
 incomplete-beta parameter pairs of Table 2 and the σ of Fig. 17. `packages/physics/tests/breakable-energy.test.js`
 quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (granulite of 31.5 to 26.5 mm at 360 and
 9 J/kg). Numbers only, with credit; no figure, text or code is included.
+
+## Rigby et al. (2014) negative-phase wall-gauge measurements
+
+- **Source:** S. E. Rigby, A. Tyas, T. Bennett, S. D. Clarke and S. D. Fay, "The negative phase of the blast load",
+  International Journal of Protective Structures 5(1) (2014) 1-20, https://doi.org/10.1260/2041-4196.5.1.1; the open
+  copy in the White Rose repository, https://eprints.whiterose.ac.uk/78295/, Table 1.
+- **Licence:** the repository copy carries no data licence; used as measured data under the project's rule for measured
+  data sets.
+- **Taken:** the four measured reflected negative-phase impulses (52.8, 39.9, 31.1 and 27.7 kPa ms at 4, 6, 8 and 10 m from
+  0.3 kg TNT-equivalent hemispheres) and the paper's own cubic predictions, as numbers in
+  `packages/physics/tests/explosive-blast.test.js`. Data only; no code, no figure.

@@ -210,33 +210,128 @@ export interface BlastPoint {
   readonly negativeDuration: number;
   readonly negativeImpulse: number;
   readonly underpressure: number;
+  /** The negative phase on a face square to the wave: its duration, s, impulse, Pa s (a magnitude), and depth, Pa. */
+  readonly reflectedNegativeDuration: number;
+  readonly reflectedNegativeImpulse: number;
+  readonly reflectedUnderpressure: number;
   /** Peak dynamic (drag) pressure, Pa: the blast wind's 1/2 rho u^2 behind the shock (Rankine-Hugoniot, gamma 1.4). */
   readonly dynamic: number;
 }
 
 /**
- * The negative phase of a free-air blast against scaled distance Z (m kg^-1/3): duration (ms kg^-1/3) and side-on impulse
- * (MPa ms kg^-1/3), read from UFC 3-340-02's curves for spherical TNT bursts at sea level as the JRC restates them
- * (Karlos and Solomos 2013, Figure 15a), log-log between the points, 1/Z for the impulse past the last.
+ * The negative phase of a free-air blast against scaled distance Z (m kg^-1/3), from UFC 3-340-02's curves for spherical TNT
+ * bursts at sea level as the JRC restates them (Karlos and Solomos 2013, Figure 15a, read from the page's pixels by curve
+ * colour): side-on and normally reflected peak underpressure (MPa) and impulse (MPa ms kg^-1/3), log-log between the points,
+ * a power of Z past the last (the last decade's slope). The chart's own negative duration is not used: its three side-on
+ * curves fit no one pulse shape (Rigby et al. 2014 note their provenance is unknown); the duration is the cubic's that
+ * carries the charted impulse at the charted depth, 16 i / (9 p), as Rigby et al. recommend from their wall gauges.
  */
-const NEGATIVE_DURATION: readonly (readonly [number, number])[] = [
-  [0.1, 8.36],
-  [0.19, 8.3],
-  [0.41, 9.15],
-  [1, 10.26],
-  [3.1, 10.9],
-  [10, 11.2],
-  [15, 11.2],
+const NEGATIVE_SIDE_ON: readonly (readonly [number, number])[] = [
+  [0.06, 0.105],
+  [0.6, 0.102],
+  [0.7, 0.0944],
+  [0.8, 0.0873],
+  [0.9, 0.0817],
+  [1, 0.0712],
+  [1.1, 0.0617],
+  [1.2, 0.0517],
+  [1.35, 0.0401],
+  [1.5, 0.0333],
+  [1.75, 0.0251],
+  [2, 0.0205],
+  [2.5, 0.0155],
+  [3, 0.0125],
+  [3.5, 0.0107],
+  [3.75, 0.01],
+];
+const NEGATIVE_REFLECTED: readonly (readonly [number, number])[] = [
+  [0.06, 0.105],
+  [0.6, 0.103],
+  [0.7, 0.0994],
+  [0.8, 0.0958],
+  [0.9, 0.0914],
+  [1, 0.0859],
+  [1.1, 0.0774],
+  [1.2, 0.0703],
+  [1.35, 0.059],
+  [1.5, 0.0515],
+  [1.75, 0.041],
+  [2, 0.0342],
+  [2.5, 0.0263],
+  [3, 0.0214],
+  [3.5, 0.0182],
+  [4, 0.016],
+  [5, 0.013],
+  [6, 0.011],
 ];
 const NEGATIVE_IMPULSE: readonly (readonly [number, number])[] = [
-  [0.05, 0.49],
-  [0.4, 0.49],
-  [0.7, 0.35],
-  [1, 0.245],
-  [3.1, 0.1],
-  [10, 0.025],
-  [15, 0.0153],
+  [0.06, 0.485],
+  [0.3, 0.479],
+  [0.4, 0.443],
+  [0.5, 0.399],
+  [0.6, 0.349],
+  [0.7, 0.312],
+  [0.8, 0.28],
+  [0.9, 0.252],
+  [1, 0.227],
+  [1.2, 0.188],
+  [1.5, 0.146],
+  [2, 0.108],
+  [2.5, 0.0863],
+  [3, 0.0695],
+  [4, 0.0534],
+  [5, 0.0419],
+  [6, 0.0353],
+  [8, 0.0267],
+  [10, 0.0217],
+  [15, 0.0146],
 ];
+const NEGATIVE_REFLECTED_IMPULSE: readonly (readonly [number, number])[] = [
+  [0.06, 0.492],
+  [0.3, 0.492],
+  [0.4, 0.475],
+  [0.5, 0.447],
+  [0.6, 0.415],
+  [0.7, 0.389],
+  [0.8, 0.362],
+  [0.9, 0.338],
+  [1, 0.312],
+  [1.2, 0.268],
+  [1.5, 0.226],
+  [2, 0.176],
+  [2.5, 0.142],
+  [3, 0.119],
+  [4, 0.0909],
+  [5, 0.0747],
+  [6, 0.0635],
+  [8, 0.05],
+  [10, 0.0415],
+  [15, 0.0297],
+  [20, 0.0237],
+];
+
+/** The slope of a log-log table's last segment. */
+function lastSlope(table: readonly (readonly [number, number])[]): number {
+  const a = table[table.length - 2]!,
+    b = table[table.length - 1]!;
+  return ln(b[1] / a[1]) / ln(b[0] / a[0]);
+}
+const SIDE_ON_TAIL = lastSlope(NEGATIVE_SIDE_ON),
+  REFLECTED_TAIL = lastSlope(NEGATIVE_REFLECTED),
+  IMPULSE_TAIL = lastSlope(NEGATIVE_IMPULSE),
+  REFLECTED_IMPULSE_TAIL = lastSlope(NEGATIVE_REFLECTED_IMPULSE);
+
+/** The cubic negative phase's impulse over its depth times its length: the integral of (27/4) u (1 - u)^2. */
+const CUBIC_SHARE = 9 / 16;
+
+/**
+ * A negative phase from its charted depth `p` and impulse `i` (Pa, Pa s): the cubic (Granstrom 1956) whose length makes the
+ * impulse, its depth held above a vacuum `pa` (a deeper chart value keeps its impulse over a longer phase).
+ */
+function negativePhase(p: number, i: number, pa: number): readonly [depth: number, duration: number] {
+  const depth = Math.min(p, pa);
+  return [depth, i / (CUBIC_SHARE * depth)];
+}
 
 /** Log-log interpolation in a table of [x, y] points (constant before the first, `tail` power after the last). */
 function loglog(table: readonly (readonly [number, number])[], x: number, tail: number): number {
@@ -493,7 +588,7 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
   const fd = pow((pa / P0) * (T0 / T), 1 / 3),
     ft = fd * Math.sqrt(T / T0);
   // The positive phase on Kingery and Bulmash's surface-burst curves for the free-air energy over 1.8; the negative
-  // phase on UFC's free-air curves for the free-air energy itself.
+  // phase on UFC's free-air curves for the free-air energy itself, a cubic of the charted depth and impulse.
   const w = pow(energy / TNT, 1 / 3);
   const wh = pow(energy / (TNT * SURFACE_BURST_FACTOR), 1 / 3);
   const Zh = (fd * distance) / wh;
@@ -502,11 +597,16 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
   const impulse = (scaledImpulse(Zh) * pa * wh) / ft;
   const duration = (scaledDuration(Zh) * wh) / ft;
   const k = impulse / (ps * duration);
-  const negativeDuration = (loglog(NEGATIVE_DURATION, Z, 0) * 1e-3 * w) / ft;
-  const negativeImpulse = (loglog(NEGATIVE_IMPULSE, Z, -1) * 1e3 * (pa / P0) * w) / ft;
-  // The negative phase's shape is the cubic (27/4) s (1 - s)^2, whose integral is 9/16 of its depth times its length; it
-  // cannot fall below a vacuum.
-  const underpressure = Math.min(negativeImpulse / ((9 / 16) * negativeDuration), pa);
+  const sideOn = negativePhase(
+    loglog(NEGATIVE_SIDE_ON, Z, SIDE_ON_TAIL) * 1e6 * (pa / P0),
+    (loglog(NEGATIVE_IMPULSE, Z, IMPULSE_TAIL) * 1e3 * (pa / P0) * w) / ft,
+    pa,
+  );
+  const reflectedPhase = negativePhase(
+    loglog(NEGATIVE_REFLECTED, Z, REFLECTED_TAIL) * 1e6 * (pa / P0),
+    (loglog(NEGATIVE_REFLECTED_IMPULSE, Z, REFLECTED_IMPULSE_TAIL) * 1e3 * (pa / P0) * w) / ft,
+    pa,
+  );
   return {
     arrival: (scaledArrival(Zh) * wh) / ft,
     overpressure: ps,
@@ -514,9 +614,12 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
     duration,
     decay: friedlanderDecay(k),
     reflected: reflectedOverpressure(ps, pa),
-    negativeDuration,
-    negativeImpulse: underpressure * (9 / 16) * negativeDuration,
-    underpressure,
+    negativeDuration: sideOn[1],
+    negativeImpulse: sideOn[0] * CUBIC_SHARE * sideOn[1],
+    underpressure: sideOn[0],
+    reflectedNegativeDuration: reflectedPhase[1],
+    reflectedNegativeImpulse: reflectedPhase[0] * CUBIC_SHARE * reflectedPhase[1],
+    reflectedUnderpressure: reflectedPhase[0],
     dynamic: dynamicPressure(ps, pa),
   };
 }
@@ -534,7 +637,7 @@ export function impulseSoFar(point: BlastPoint, t: number, reflected = false): n
 
 /**
  * The overpressure `t` seconds after the shock arrived, Pa: the Friedlander positive phase, then the negative phase's cubic
- * underpressure (negative), then 0. `reflected` gives the normally reflected positive phase.
+ * underpressure (negative), then 0. `reflected` gives a face square to the wave: both phases normally reflected.
  */
 export function overpressureAt(point: BlastPoint, t: number, reflected = false): number {
   if (!(t >= 0)) return 0;
@@ -542,16 +645,23 @@ export function overpressureAt(point: BlastPoint, t: number, reflected = false):
     const s = t / point.duration;
     return (reflected ? point.reflected : point.overpressure) * (1 - s) * exp(-point.decay * s);
   }
-  const u = (t - point.duration) / point.negativeDuration;
+  const length = reflected ? point.reflectedNegativeDuration : point.negativeDuration;
+  const u = (t - point.duration) / length;
   if (u >= 1) return 0;
-  return -point.underpressure * (27 / 4) * u * (1 - u) * (1 - u);
+  return -(reflected ? point.reflectedUnderpressure : point.underpressure) * (27 / 4) * u * (1 - u) * (1 - u);
 }
 
-/** The negative phase's impulse so far, Pa s (a magnitude), `t` seconds after the shock arrived. */
-export function negativeImpulseSoFar(point: BlastPoint, t: number): number {
-  const u = Math.min(Math.max((t - point.duration) / point.negativeDuration, 0), 1);
+/**
+ * The negative phase's impulse so far, Pa s (a magnitude), `t` seconds after the shock arrived; `reflected` gives a face
+ * square to the wave's.
+ */
+export function negativeImpulseSoFar(point: BlastPoint, t: number, reflected = false): number {
+  const length = reflected ? point.reflectedNegativeDuration : point.negativeDuration;
+  const u = Math.min(Math.max((t - point.duration) / length, 0), 1);
   // 12 times the integral of u (1 - u)^2 from 0 to u, of a total of 1.
-  return point.negativeImpulse * (6 * u * u - 8 * u * u * u + 3 * u * u * u * u);
+  return (
+    (reflected ? point.reflectedNegativeImpulse : point.negativeImpulse) * (6 * u * u - 8 * u * u * u + 3 * u * u * u * u)
+  );
 }
 
 /**

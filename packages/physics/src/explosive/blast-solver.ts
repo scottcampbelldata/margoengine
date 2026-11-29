@@ -208,8 +208,9 @@ export class BlastSolver implements Solver<BlastParams> {
       const reach = this.reach(energy);
       const src: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!];
       const far = blastAt(energy, reach, this.air);
-      // Past the reach's arrival and positive phase, nothing is left to apply.
-      if (start - time > far.arrival + far.duration) continue;
+      // Past the reach's arrival and both phases, nothing is left to apply.
+      if (start - time > far.arrival + far.duration + Math.max(far.negativeDuration, far.reflectedNegativeDuration))
+        continue;
       const found = this.physics!.intersectAabb(
         [src[0] - reach, src[1] - reach, src[2] - reach],
         [src[0] + reach, src[1] + reach, src[2] + reach],

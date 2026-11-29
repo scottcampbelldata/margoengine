@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22302146,
+  "total": 22302595,
   "history": [
     {
       "date": "2026-10-24",
@@ -16482,6 +16482,12 @@
       "commit": "breakable-energy-tier",
       "reason": "BREAK-01 high-fidelity fracture tier (criterion: 'energy'): Tavares' measured single-particle breakage model (lognormal fracture energies with the size effect, damage under repeated hits, the t10 and incomplete-beta size curve, ten measured stones), Grady's dynamic fragment size and the region growing that realises the size curve on the cells. Measured before -> after: 20,295 -> 23,780 B gzip; the ceiling rises from 20,904 to 24,494 B. Worth it: breaks are decided and sized by measured stone data instead of a hand-set impulse. The tier lives inside the body's damage path (the same cells, bonds, snapshot and events), so a separate entry would have to re-export the whole breaker, about 20 kB twice, to save 3.5 kB for users of the fast tier.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 negative phase as a cubic of the charted depth and impulse, side-on and reflected",
+      "grew": 1
     }
   ],
   "items": {
@@ -17365,7 +17371,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 23448,
+    "@margoengine/physics/explosive": 23897,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

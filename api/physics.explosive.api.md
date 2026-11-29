@@ -53,6 +53,9 @@ export interface BlastPoint {
     readonly negativeDuration: number;
     readonly negativeImpulse: number;
     readonly underpressure: number;
+    readonly reflectedNegativeDuration: number;
+    readonly reflectedNegativeImpulse: number;
+    readonly reflectedUnderpressure: number;
     readonly dynamic: number;
 }
 
@@ -572,7 +575,7 @@ export function meanFragmentLength(density: number, strainRate: number, fracture
 
 export function metalSpeed(gurney: number, geometry: GurneyGeometry, metalToCharge: number, tamperToCharge?: number): number;
 
-export function negativeImpulseSoFar(point: BlastPoint, t: number): number;
+export function negativeImpulseSoFar(point: BlastPoint, t: number, reflected?: boolean): number;
 
 export function newtonDragCorrection(shape: FragmentShape, densityRatio: number): number;
 
