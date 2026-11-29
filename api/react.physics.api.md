@@ -40,6 +40,8 @@ export { ContactForceEvent } from "@margoengine/physics";
 
 export { ContactManifold } from "@margoengine/physics";
 
+export type ContactPairAnswer = boolean | 'noForces' | null | undefined;
+
 export const ConvexHullCollider: import("react").ForwardRefExoticComponent<ConvexHullColliderProps & import("react").RefAttributes<PhysicsCollider>>;
 
 export interface ConvexHullColliderProps extends ColliderBaseProps {
@@ -63,6 +65,8 @@ export const HeightfieldCollider: import("react").ForwardRefExoticComponent<Heig
 export interface HeightfieldColliderProps extends ColliderBaseProps {
     args: readonly [rows: number, columns: number, heights: ArrayLike<number>, scale: Triple];
 }
+
+export type IntersectionPairAnswer = boolean | null | undefined;
 
 export type JointBody = PhysicsBody | null | undefined | RefObject<PhysicsBody | null>;
 
@@ -129,6 +133,7 @@ export interface PhysicsProps extends Omit<PhysicsOptions, 'fixedTimestep'> {
     colliders?: AutomaticColliderMode | false;
     solver?: KernelSolverOptions;
     maxCcdSubsteps?: number;
+    keepPairFilter?: boolean;
 }
 
 export const RigidBody: import("react").ForwardRefExoticComponent<RigidBodyProps & import("react").RefAttributes<PhysicsBody>>;
@@ -189,6 +194,10 @@ export function quaternionToEuler(q: Quaternion): Triple;
 export function useAfterPhysicsStep(callback: (delta: number) => void): void;
 
 export function useBeforePhysicsStep(callback: (delta: number) => void): void;
+
+export function useFilterContactPair(filter: (a: PhysicsBody, b: PhysicsBody) => ContactPairAnswer): void;
+
+export function useFilterIntersectionPair(filter: (a: PhysicsBody, b: PhysicsBody) => IntersectionPairAnswer): void;
 
 export const useFixedJoint: (a: JointBody, b: JointBody, options?: JointOf<'fixed'>, events?: JointEvents) => PhysicsJoint | null;
 

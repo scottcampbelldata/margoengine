@@ -49,6 +49,17 @@ interface PhysicsState {
   colliders: AutomaticColliderMode | false;
   /** A body was made or replaced: joint hooks that follow refs look again, the independent loop wakes. */
   bodies: Set<() => void>;
+  /** The pair filters the hooks mounted, in mount order, and the call that puts the world's delegate in or takes it out. */
+  filters: PairFilters;
+}
+/** What a contact-pair filter answers: false lets the pair pass, 'noForces' finds contacts but pushes nothing, null abstains. */
+export type ContactPairAnswer = boolean | 'noForces' | null | undefined;
+/** What an intersection-pair filter answers: false keeps the sensor pair quiet, null abstains. */
+export type IntersectionPairAnswer = boolean | null | undefined;
+interface PairFilters {
+  contact: Set<{ current: (a: PhysicsBody, b: PhysicsBody) => ContactPairAnswer }>;
+  intersection: Set<{ current: (a: PhysicsBody, b: PhysicsBody) => IntersectionPairAnswer }>;
+  refresh: () => void;
 }
 const Context = /* @__PURE__ */ createContext<PhysicsState | null>(null);
 /** The longest single step of `fixedTimestep="vary"`, per allowed substep, in seconds: a stalled frame cannot blow up the solve. */
@@ -86,6 +97,14 @@ export interface PhysicsProps extends Omit<PhysicsOptions, 'fixedTimestep'> {
   solver?: KernelSolverOptions;
   /** Continuous-collision passes a step may make (`world.maxCcdSubsteps`); 0 turns CCD off for the world. */
   maxCcdSubsteps?: number;
+  /**
+   * Keep the world's pair-filter delegate installed while no filter prop or hook is mounted (default false). With no filter
+   * set the kernel asks none; a set filter costs one call per candidate pair each step and takes those pairs off the narrow
+   * phase's batched path, which changes the floating-point result even when every answer is true. So by default the
+   * delegate goes in when the first filter appears and comes out when the last one goes, without rebuilding the world;
+   * `true` keeps one path for the whole run, so a filter mounting mid-shot changes only the pairs it decides.
+   */
+  keepPairFilter?: boolean;
 }
 
 /** Own one optional physics world, loaded on mount, stepped by the engine in always and demand modes. */
@@ -102,6 +121,7 @@ export function Physics({
   colliders = 'cuboid',
   solver,
   maxCcdSubsteps,
+  keepPairFilter = false,
   ...options
 }: PhysicsProps) {
   const scene = useScene(),
@@ -109,7 +129,11 @@ export function Physics({
     margo = useContext(MargoContext),
     [world, setWorld] = useState<PhysicsWorld | null>(null),
     sync = useMemo(() => new Set<() => void>(), [engine]),
-    bodies = useMemo(() => new Set<() => void>(), [engine]);
+    bodies = useMemo(() => new Set<() => void>(), [engine]),
+    filters = useMemo<PairFilters>(
+      () => ({ contact: new Set(), intersection: new Set(), refresh: () => {} }),
+      [engine],
+    );
   const { contactFilter, intersectionFilter, contactModifier } = options,
     vary = fixedTimestep === 'vary';
   const current = {
@@ -165,9 +189,9 @@ export function Physics({
             gravity: hooks.gravity,
             paused: hooks.paused,
             timeScale: hooks.timeScale,
-            contactFilter: hooks.contactFilter && ((a, b) => latest.current.contactFilter?.(a, b) ?? true),
-            intersectionFilter:
-              hooks.intersectionFilter && ((a, b) => latest.current.intersectionFilter?.(a, b) ?? true),
+            // The pair filters go in through the delegate below, so a filter that comes or goes never rebuilds the world.
+            contactFilter: undefined,
+            intersectionFilter: undefined,
             contactModifier: hooks.contactModifier && ((contact) => latest.current.contactModifier?.(contact)),
           });
           const instance = made;
@@ -233,9 +257,7 @@ export function Physics({
       options.lengthUnit,
       options.predictionDistance,
       options.arena,
-      // Only whether a hook is given changes the world; the functions themselves are read at call time.
-      !contactFilter,
-      !intersectionFilter,
+      // Only whether a modifier is given changes the world; the function itself is read at call time.
       !contactModifier,
     ],
   );
@@ -250,12 +272,60 @@ export function Physics({
     if (solver) world.setSolver(solver);
     if (maxCcdSubsteps !== undefined) world.maxCcdSubsteps = maxCcdSubsteps;
   }, [world, valueKey(solver), maxCcdSubsteps]);
+  // The pair-filter delegate: the Physics prop first, then every mounted hook in mount order (KB-REACT-PAIRHOOKS1).
+  const delegate = useMemo(() => {
+    if (!world) return null;
+    return (a: number, b: number): boolean | 'noForces' => {
+      const first = world.colliderOf(a),
+        second = world.colliderOf(b);
+      if (!first || !second) return true;
+      const bodyA = first.body,
+        bodyB = second.body,
+        { contactFilter: contact, intersectionFilter: intersection } = latest.current;
+      // A sensor pair asks the intersection filters; with none, the contact filters decide it, as the world does.
+      if ((first.isSensor() || second.isSensor()) && (intersection || filters.intersection.size)) {
+        if (intersection && intersection(bodyA, bodyB) === false) return false;
+        for (const hook of filters.intersection) if (hook.current(bodyA, bodyB) === false) return false;
+        return true;
+      }
+      // The strictest answer wins: one false lets the pair pass, a 'noForces' keeps its contacts without pushes.
+      let answer: boolean | 'noForces' = true;
+      const own = contact?.(bodyA, bodyB);
+      if (own === false) return false;
+      if (own === 'noForces') answer = own;
+      for (const hook of filters.contact) {
+        const said = hook.current(bodyA, bodyB);
+        if (said === false) return false;
+        if (said === 'noForces') answer = said;
+      }
+      return answer;
+    };
+  }, [world, filters]);
+  const filterProps = !!contactFilter || !!intersectionFilter;
+  useCommit(() => {
+    let installed = false;
+    filters.refresh = () => {
+      if (!world || world.isDisposed || !delegate) return;
+      const wanted = keepPairFilter || filterProps || filters.contact.size > 0 || filters.intersection.size > 0;
+      if (wanted !== installed) {
+        installed = wanted;
+        world.kernel.contactFilter = wanted ? delegate : null;
+      }
+      // The answers changed: a sleeping island is not stepped, so it would never be asked again. Wake it.
+      world.wakeUpAll();
+    };
+    filters.refresh();
+    return () => {
+      filters.refresh = () => {};
+      if (installed && world && !world.isDisposed) world.kernel.contactFilter = null;
+    };
+  }, [world, delegate, filters, keepPairFilter, filterProps]);
   // Switching to the independent loop starts it at once.
   useEffect(() => {
     if (updateLoop === 'independent') for (const wake of bodies) wake();
   }, [updateLoop, world, bodies]);
   usePhysicsDebug(scene, world, debug, onError);
-  const value = useMemo(() => ({ world, sync, colliders, bodies }), [world, sync, colliders, bodies]);
+  const value = useMemo(() => ({ world, sync, colliders, bodies, filters }), [world, sync, colliders, bodies, filters]);
   return <Context.Provider value={value}>{children}</Context.Provider>;
 }
 let debugSerial = 0;
@@ -1489,6 +1559,41 @@ export const useRopeJoint = (a: JointBody, b: JointBody, options: JointOf<'rope'
 /** A damped spring pulling the anchors toward `restLength` apart. */
 export const useSpringJoint = (a: JointBody, b: JointBody, options: JointOf<'spring'>, events?: JointEvents) =>
   useJoint(a, b, { ...options, type: 'spring' } as JointOptions, events);
+function usePairFilter(
+  kind: 'contact' | 'intersection',
+  filter: (a: PhysicsBody, b: PhysicsBody) => ContactPairAnswer,
+): void {
+  const state = useContext(Context);
+  if (!state) throw fault('state', 'Pair filter hooks require <Physics>; call them inside one', 'react-usage');
+  const entry = useMemo(() => ({ current: filter }), []);
+  entry.current = filter;
+  const { filters } = state;
+  useEffect(() => {
+    const list = filters[kind] as Set<typeof entry>;
+    list.add(entry);
+    filters.refresh();
+    return () => {
+      list.delete(entry);
+      filters.refresh();
+    };
+  }, [filters, kind, entry]);
+}
+/**
+ * Decide, while this component is mounted, which candidate pairs of bodies touch: false lets a pair pass through,
+ * 'noForces' keeps its contacts and events without pushes, and true or null leaves it to the others. It runs inside the
+ * step, after the `<Physics contactFilter>` prop and the hooks mounted before it, and the strictest answer wins. Mounting
+ * and unmounting never rebuild the world. Keep it fast and pure: it is called for every candidate pair each step.
+ */
+export function useFilterContactPair(filter: (a: PhysicsBody, b: PhysicsBody) => ContactPairAnswer): void {
+  usePairFilter('contact', filter);
+}
+/**
+ * Decide, while this component is mounted, which sensor pairs report intersections: false keeps a pair quiet, true or
+ * null leaves it to the others. While no intersection filter is mounted, sensor pairs go to the contact filters.
+ */
+export function useFilterIntersectionPair(filter: (a: PhysicsBody, b: PhysicsBody) => IntersectionPairAnswer): void {
+  usePairFilter('intersection', filter);
+}
 function useStepEvent(type: 'beforestep' | 'afterstep', callback: (delta: number) => void): void {
   const world = usePhysics(),
     latest = useRef(callback);

@@ -1569,6 +1569,43 @@ export function Hinge() {
 }
 ```
 
+### Pair filters
+
+`useFilterContactPair(filter)` decides, while its component is mounted, which candidate pairs touch: `false` lets a pair
+pass through, `'noForces'` keeps its contacts and events without pushes, and `true` or `null` leaves it to the others.
+`useFilterIntersectionPair(filter)` does the same for sensor pairs (`false` keeps them quiet). The `<Physics
+contactFilter>` and `intersectionFilter` props run first, then every mounted hook in mount order, and the strictest
+answer wins. A hook mounting or unmounting never rebuilds the world or touches its bodies. With no filter mounted the
+world asks none, which is cheapest. A set filter is called for every candidate pair each step, and it takes those pairs
+off the narrow phase's batched path, which changes the floating-point result even when it answers true. So the world's
+filter goes in with the first filter and comes out with the last. `keepPairFilter` keeps it in for the whole run, so a
+recorded shot stays on one path.
+
+```tsx
+import { useState } from 'react';
+import { Canvas, Mesh, BoxGeometry } from '@margoengine/react';
+import { Physics, RigidBody, CuboidCollider, useFilterContactPair } from '@margoengine/react/physics';
+
+function Ghost() {
+  // While mounted, nothing touches the floor (its userData marks it).
+  useFilterContactPair((a, b) => (a.userData === 'floor' || b.userData === 'floor' ? false : null));
+  return null;
+}
+
+export function TrapDoor() {
+  const [open, setOpen] = useState(false);
+  return <Canvas style={{ height: 300 }}>
+    <Physics>
+      <RigidBody type="fixed" colliders={false} userData="floor">
+        <CuboidCollider args={[5, 0.5, 5]} position={[0, -0.5, 0]} />
+      </RigidBody>
+      <RigidBody position={[0, 2, 0]}><Mesh onClick={() => setOpen(!open)}><BoxGeometry /></Mesh></RigidBody>
+      {open && <Ghost />}
+    </Physics>
+  </Canvas>;
+}
+```
+
 ### Stepping and debug lines
 
 `fixedTimestep` is seconds per step (default 1/60) or `'vary'`: one step per frame, as long as the frame, at most
