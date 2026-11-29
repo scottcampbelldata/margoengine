@@ -2550,8 +2550,15 @@ impl World {
                             turn = crate::integrate::lock(turn, flags / LOCK_ANGULAR_X);
                         }
                         {
-                            // The locked part of the loads, and on the free axes the whole change the substep made: a motor's
-                            // spring or a contact moves the body by h^2 a / 2 as the loads do. A lock's impulse has no free part.
+                            // The midpoint move is -h^2 / 2 (dv + P u): dv the whole change the substep made, u the loads less dv,
+                            // and P the mass-orthogonal projector onto the span of the group's locks (Bayo and Ledesma 1996), so
+                            // a motor's spring or a contact moves the body by h^2 a / 2 as the loads do, and the loads count by the
+                            // part the group's locks hold. With locks alone dv is the loads' free part (I - P) a, and the move is
+                            // the loads' whole h^2 a / 2. Taken body by body, P was the span of that body's own lock rows, and a
+                            // welded body's or one between two joints is everything: each was lifted h^2 g / 2 a substep whatever
+                            // held it, a figure standing on a floor has no lock to the world to take that back, and its feet left
+                            // the floor every substep and it crept toward its lean, 8.3 mm in five seconds
+                            // (KB-RAGDOLL-STANDCREEP1, `a_welded_figure_stands_still_on_its_foot`).
                             // A tree's implicit springs are loads too (`note_springs`): at rest they and gravity are what the
                             // locks carry, so the locked move is the locks' own impulse and the projection takes all of it
                             // back. Left out, the move was gravity's locked part link by link, which the chain's locks
@@ -2563,16 +2570,63 @@ impl World {
                             if sv.dot(sv) + sw.dot(sw) > 0.0 {
                                 (push, turn) = (push.add(sv), turn.add(sw));
                             }
-                            (push, turn) = self.locked_part(body, push, turn);
                             let (v0, w0) = (self.v(MID_START_X, body), self.v(MID_START_SPIN_X, body));
                             let (dv, dw) = (self.v(LINEAR_X, body).sub(v0).scale(1.0 / h), self.v(ANGULAR_X, body).sub(w0).scale(1.0 / h));
-                            let (lv, lw) = self.locked_part(body, dv, dw);
-                            (push, turn) = (push.add(dv.sub(lv)), turn.add(dw.sub(lw)));
+                            // dv moves the body here; u waits in SPRING_CHANGE, read once this substep's springs are counted, for
+                            // the group's solve below.
+                            self.set_v(SPRING_CHANGE_X, body, push.sub(dv));
+                            self.set_v(SPRING_CHANGE_SPIN_X, body, turn.sub(dw));
+                            (push, turn) = (dv, dw);
                         }
                         self.nudge(body, push.scale(half), turn.scale(half), true);
                     }
                 }
             }
+        }
+        // The part of u each group's locks hold joins the move: one solve of each exact path on the rows the substep began with,
+        // as `take_back_locked` solves its own, so the move is -h^2 / 2 P u.
+        let zero = v3(0.0, 0.0, 0.0);
+        let mut first = from;
+        while first < solving {
+            let last = self.group_last(first, solving);
+            if self.uu(SOLVE_EXACT, first) == 0 {
+                first = last + 1;
+                continue;
+            }
+            let mut any = false;
+            for i in first..=last {
+                let row = self.uu(SOLVE_JOINTS, i) as usize;
+                let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));
+                let view = self.view(row);
+                let (a, b) = (self.uu(JOINT_A, row) as usize, self.uu(JOINT_B, row) as usize);
+                let (mut ua, mut ub) = (self.moving(a), self.moving(b));
+                for (at, u) in [(a, &mut ua), (b, &mut ub)] {
+                    let held = self.lock_moves(at) && self.uu(LOCK_MARK, at) == stamp;
+                    (u.linear, u.angular) = if held { (self.v(SPRING_CHANGE_X, at), self.v(SPRING_CHANGE_SPIN_X, at)) } else { (zero, zero) };
+                }
+                for r in 0..m {
+                    let k = axes[r];
+                    let ju = view.rows[k].speed(&ua, &ub);
+                    any |= ju != 0.0;
+                    self.set_s(JOINT_BEGAN_0 + k, row, view.at[k] - ju);
+                }
+            }
+            if any {
+                // RIGHT = -(J W J^T)^-1 J u / h, so the joints' gains over h sum to -P u on each body.
+                self.newton_right(first, last, 1.0 / h, JOINT_BEGAN_0, false);
+                let scale = 0.5 * h * h * h;
+                for i in first..=last {
+                    let row = self.uu(SOLVE_JOINTS, i) as usize;
+                    let [(la, aa, _), (lb, ab, _)] = self.gains(row);
+                    unsafe {
+                        let step = self.lock_step(row);
+                        (*step).moves = [la.scale(scale), aa.scale(scale), lb.scale(scale), ab.scale(scale)];
+                        (*step).given = [0.0; 6];
+                    }
+                }
+                self.move_path(first, last, 1.0, true);
+            }
+            first = last + 1;
         }
         self.take_back_locked(h);
     }
@@ -2676,75 +2730,6 @@ impl World {
             self.set_v(MID_START_X, at, self.v(LINEAR_X, at));
             self.set_v(MID_START_SPIN_X, at, self.v(ANGULAR_X, at));
         }
-    }
-
-    /// The part of a motion (`linear`, `angular`) of `body` its locks hold: its projection, in the body's mass metric, onto the
-    /// span of W j^T over the lock rows j of its joints, W the body's inverse mass and inertia. With f = j and e = W j kept in
-    /// pairs, <e, e'>_M = f . e' and <e, u>_M = f . u, so modified Gram-Schmidt needs no inverse of W.
-    fn locked_part(&self, body: usize, linear: V3, angular: V3) -> (V3, V3) {
-        let own = self.moving(body);
-        let w = |l: V3, t: V3| -> [f64; 6] {
-            let (l, t) = (v3(own.mass.x * l.x, own.mass.y * l.y, own.mass.z * l.z), own.inertia.mul(t));
-            [l.x as f64, l.y as f64, l.z as f64, t.x as f64, t.y as f64, t.z as f64]
-        };
-        let dot = |a: &[f64; 6], b: &[f64; 6]| a.iter().zip(b).map(|(x, y)| x * y).sum::<f64>();
-        // At most six: past six the span is the whole space, and a seventh row's part outside it is rounding, which the test
-        // below drops.
-        let mut basis = [([0.0f64; 6], [0.0f64; 6]); 6];
-        let mut count = 0;
-        let mut at = self.uu(FIRST_JOINT, body);
-        while at != NONE {
-            let row = at as usize;
-            let on_a = self.uu(JOINT_A, row) as usize == body;
-            at = self.uu(if on_a { JOINT_NEXT_A } else { JOINT_NEXT_B }, row);
-            let flags = self.uu(JOINT_FLAGS, row);
-            if flags & (JOINT_ALIVE | JOINT_IDLE) != JOINT_ALIVE {
-                continue;
-            }
-            let (m, axes) = lock_rows(flags);
-            if m == 0 {
-                continue;
-            }
-            let view = self.view(row);
-            for r in 0..m {
-                let j = &view.rows[axes[r]];
-                let t = if on_a { j.ta } else { j.tb };
-                let mut f = [j.d.x as f64, j.d.y as f64, j.d.z as f64, t.x as f64, t.y as f64, t.z as f64];
-                let mut e = w(j.d, t);
-                let size = dot(&f, &e);
-                if !(size > 0.0) {
-                    continue;
-                }
-                if count == basis.len() {
-                    break;
-                }
-                for _ in 0..2 {
-                    for (bf, be) in basis.iter().take(count) {
-                        let c = dot(&f, be);
-                        for i in 0..6 {
-                            f[i] -= c * bf[i];
-                            e[i] -= c * be[i];
-                        }
-                    }
-                }
-                let left = dot(&f, &e);
-                if !(left > DEPENDENT * 64.0 * size) {
-                    continue;
-                }
-                let inv = 1.0 / sqrt64(left);
-                basis[count] = (f.map(|x| x * inv), e.map(|x| x * inv));
-                count += 1;
-            }
-        }
-        let u = [linear.x as f64, linear.y as f64, linear.z as f64, angular.x as f64, angular.y as f64, angular.z as f64];
-        let mut out = [0.0f64; 6];
-        for (bf, be) in basis.iter().take(count) {
-            let c = dot(bf, &u);
-            for i in 0..6 {
-                out[i] += c * be[i];
-            }
-        }
-        (v3(out[0] as f32, out[1] as f32, out[2] as f32), v3(out[3] as f32, out[4] as f32, out[5] as f32))
     }
 
     /// Around `spring_multibodies`: with `before`, notes each awake body's velocity and spin; after, keeps what the tree's

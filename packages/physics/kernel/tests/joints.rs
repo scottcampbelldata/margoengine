@@ -1335,3 +1335,44 @@ fn a_light_hub_between_heavy_arms_holds_its_joints() {
     println!("light hub hung by an arm, swinging 3 s: worst gap {worst:.2e} m");
     assert!(worst < 5e-4, "a joint opened by {worst} m");
 }
+
+#[test]
+fn a_welded_figure_stands_still_on_its_foot() {
+    // A foot, a shin and a torso welded, the torso's centre 0.08 m forward of the foot's, on a floor with no push
+    // (KB-RAGDOLL-STANDCREEP1). The midpoint move took the locked part of the loads body by body, and a welded body's own
+    // locks span everything, so each body was lifted by h^2 g / 2 a substep that no lock to the world took back: the foot
+    // left the floor every substep, read h g = 0.020 m/s and more, and the figure crept toward its lean, 8.26 mm and 0.033
+    // m/s in frames 60 to 360. The group's projector takes the part its locks hold and leaves the floor's to the contacts.
+    let mut w = world(16);
+    let floor = w.add_body(FIXED).unwrap();
+    w.add_collider(floor, SHAPE_BOX, [20.0, 0.5, 20.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    place(&mut w, floor, v3(0.0, -0.5, 0.0));
+    let block = |w: &mut World, half: [f32; 3], at: V3| {
+        let body = w.add_body(DYNAMIC).unwrap();
+        w.add_collider(body, SHAPE_BOX, half, [0.0; 3], IDENTITY, 1000.0).unwrap();
+        place(w, body, at);
+        w.set_u(FLAGS, body as usize, w.flags(body as usize) & !CAN_SLEEP);
+        body
+    };
+    let foot = block(&mut w, [0.1, 0.05, 0.15], v3(0.0, 0.05, 0.0));
+    let shin = block(&mut w, [0.05, 0.2, 0.05], v3(0.0, 0.3, 0.0));
+    let torso = block(&mut w, [0.15, 0.25, 0.1], v3(0.0, 0.75, 0.08));
+    for (a, b, at) in [(foot, shin, v3(0.0, 0.1, 0.0)), (shin, torso, v3(0.0, 0.5, 0.0))] {
+        let joint = w.add_joint(a, b, JOINT_LOCK * 63).unwrap();
+        let (pa, pb) = (w.v(POSITION_X, a as usize), w.v(POSITION_X, b as usize));
+        set_anchor(&mut w, joint, at.sub(pa), at.sub(pb));
+    }
+    run(&mut w, 60);
+    let from = w.v(POSITION_X, foot as usize);
+    let mut fastest = 0.0f32;
+    for _ in 60..360 {
+        w.step(DT);
+        let v = w.v(LINEAR_X, foot as usize);
+        fastest = fastest.max(sqrt(v.dot(v)));
+    }
+    let moved = w.v(POSITION_X, foot as usize).sub(from);
+    let moved = sqrt(moved.dot(moved));
+    println!("welded figure: the foot moved {moved:.3e} m in frames 60 to 360, fastest {fastest:.3e} m/s");
+    assert!(moved < 1e-4, "the foot moved {moved} m");
+    assert!(fastest < 1e-3, "the foot ran at {fastest} m/s");
+}
