@@ -21300,20 +21300,21 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression:** `packages/sky/test/environment-below-check.mjs` (in `test:gpu`; passed on WebGPU and the WebGL2 layer,
   RTX A6000), which failed before with row 16 1.5 times the deck's luminance.
 
-### Open 2026-11-28: the dune coast's shore foam is drawn as long thin streaks along the shore (KB-WATER-FOAMSTREAK1, water)
+### Fixed 2026-11-29: the dune coast's residual foam formed a continuous stripe (KB-WATER-FOAMSTREAK1, water)
 
 - **Repro:** the same `surf.png`, x 300 to 700 and y 530 to 630: the surf and shoreline foam is thin bright lines
   stretched along the shore with little break-up along them, smeared rather than lacy, where foam on a surf beach
   breaks into patches and lace along each line.
-- **Cause isolated at the original camera:** disabling only the analytic coastal `surfFoam` in Water removes the
-  continuous bright strip. Disabling coast movement or the shoreline layer leaves it. Saturated cross-sections
-  join up along the crest at grazing angles.
-- **Partial fix `70319b22f8`:** break the optical roller and trail along the local crest and filter them against
-  the projected pixel footprint. In the matched 1920×1080 still, the longest connected run of foam at least
-  eight sRGB luma codes above the no-foam control drops from 400 to 237 pixels on both renderers. The long
-  remaining stripe is still visible. The residual foam taper in `73b9cbb537` reduces that run to 235 pixels
-  on both backends. `packages/water/test/surf-lull.browser.mjs` checks the grazing filter and taper, and
-  `packages/scenes/test/dune-coast-still.mjs` draws the production view.
+- **Cause:** the residual release stayed positive across adjacent crest sections where the surf saturated. A
+  shorter cross-crest taper alone still let the sections join into a stripe at the grazing camera angle.
+- **Fix `3b4f651329`:** give each release finite support at the directional-spread crest scale. Filter in the
+  projected crest coordinate and taper the trailing reach towards each end. The shader's active roller is retained.
+- **Regression:** `packages/water/test/surf-lull.browser.mjs` checks the release integral, resolved gaps,
+  directional-spread response and exact replay on WebGPU and WebGL2. At the original 1920×1080 camera
+  (`packages/scenes/test/dune-coast-still.mjs`), the longest bright run falls from 235 to 130 pixels on WebGPU
+  and from 235 to 131 on WebGL2. The isolated residual run is at most 43 pixels on each. The remaining longest
+  run comes from the active roller. Each original stripe has five interior gaps of at least three pixels.
+  Total bright surf coverage increases slightly, and the matched no-surf controls and held frames repeat byte-for-byte.
 
 ### Fixed 2026-11-28: the WaterWake README example ran out its 20 s page limit (KB-WATER-WAKEREADME1, physics solver SEA-04)
 
