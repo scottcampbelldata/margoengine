@@ -4,7 +4,9 @@
 // (Bentivoglio, Bressman, Cassetta, Carretta, Tonali and Albanese, "Analysis of blink rate patterns in normal subjects",
 // Movement Disorders 12(6), 1997). The gaps between blinks are drawn from a log-normal of that mean, the shape
 // Bentivoglio et al. fitted to blink rates across people, with a spread of 0.5 in log units, from a seeded generator, so
-// a blink falls at the same time on every run and a film seeks any frame.
+// a blink falls at the same time on every run and a film seeks any frame. The schedule comes in blocks of 60 s, each
+// drawn from the seed and the block's number alone, so the lids at any time cost two blocks at most, however far the
+// clock runs or a seek jumps, and nothing piles up on a page left open for hours.
 // The lid closes as a cosine ease and opens with an ease out, the shape of the measured lid trace (fast down, a slower
 // tail up). A blink is the orbicularis oculi closing the lid (FACS action unit 45, Ekman and Friesen 1978); the skin
 // round the eye moves with it, so the blink also lowers the brows, lifts the cheeks and raises the lower lids by small
@@ -104,6 +106,8 @@ export function blinkCurve(t: number, close = 0.1, open = 0.21): number {
   return (1 - u) * (1 - u);
 }
 
+// Seconds a schedule block covers.
+const BLOCK = 60;
 let count = 0;
 /**
  * Natural blinking for a loaded person: the lids close and open on a measured schedule, and the brows, cheeks and lower
@@ -142,34 +146,40 @@ export function blinker(model: PBRModel, options: BlinkOptions = {}): Blinker {
     cheeks = 0.1,
     squint = 0.15,
     closure = 0,
-    // Blink start times from the schedule, generated forward as far as needed; `extra` holds blinks asked for.
-    starts: number[] = [],
-    made = 0,
-    draw = random(seed),
     engine: Engine | undefined,
     disposed = false;
-  const extra: number[] = [];
-  const reschedule = () => {
+  // Blinks asked for with blink(); the scheduled ones live in `blocks`, the last two blocks drawn.
+  const extra: number[] = [],
+    blocks = new Map<number, number[]>();
+  const reschedule = () => blocks.clear();
+  // The start times in block k (seconds BLOCK k to BLOCK (k + 1)), from the seed and k alone: the first a random share
+  // of a gap in, then log-normal gaps of mean 60 / rate seconds, sigma 0.5 in log units (median mean e^(-sigma^2 / 2)).
+  const block = (k: number) => {
+    let starts = blocks.get(k);
+    if (starts) return starts;
+    const draw = random((Math.imul(seed, 0x9e3779b1) ^ Math.imul((k % 4294967296) | 0, 0x85ebca6b)) | 0),
+      gap = () => {
+        const z = Math.sqrt(-2 * Math.log(Math.max(draw(), 1e-12))) * Math.cos(2 * Math.PI * draw());
+        return Math.max((60 / rate) * Math.exp(0.5 * z - 0.125), close + open);
+      };
     starts = [];
-    made = 0;
-    draw = random(seed);
-  };
-  // The log-normal gap: mean 60 / rate seconds, sigma 0.5 in log units, so the median is mean e^(-sigma^2 / 2).
-  const gap = () => {
-    const u1 = Math.max(draw(), 1e-12),
-      u2 = draw(),
-      z = Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
-    return Math.max((60 / rate) * Math.exp(0.5 * z - 0.125), close + open);
+    const end = (k + 1) * BLOCK;
+    // At most 120 a minute and gaps of at least close + open: the cap only guards the arithmetic.
+    for (let at = k * BLOCK + draw() * gap(); at < end && starts.length < 4096; at += gap()) starts.push(at);
+    if (blocks.size >= 2) blocks.delete(blocks.keys().next().value!);
+    blocks.set(k, starts);
+    return starts;
   };
   const closureAt = (t: number) => {
-    while (made <= t) {
-      made += gap();
-      starts.push(made);
-    }
     let c = 0;
     // The blinks that may still be under way at t: those that started within close + open before it.
-    for (let k = starts.length - 1; k >= 0 && starts[k] > t - close - open; k--)
-      c = Math.max(c, blinkCurve(t - starts[k], close, open));
+    // close + open is under a block, so the window spans one block or two neighbours (listed, not counted: past 2^53
+    // seconds k + 1 would equal k).
+    const first = Math.floor((t - close - open) / BLOCK),
+      last = Math.floor(t / BLOCK);
+    for (const k of first === last ? [last] : [first, last])
+      for (const start of block(k))
+        if (start <= t && start > t - close - open) c = Math.max(c, blinkCurve(t - start, close, open));
     for (const s of extra) c = Math.max(c, blinkCurve(t - s, close, open));
     return c;
   };
@@ -236,9 +246,8 @@ export function blinker(model: PBRModel, options: BlinkOptions = {}): Blinker {
     },
     set rate(v: number) {
       rate = within(v, 0, 120, 'rate');
-      // The schedule past now is drawn again at the new rate; blinks already shown stay where they were.
-      starts = starts.filter((s) => s <= time);
-      made = starts.at(-1) ?? 0;
+      // The schedule is drawn again at the new rate: it is a function of time, seed and rate.
+      reschedule();
     },
     get brows() {
       return brows;

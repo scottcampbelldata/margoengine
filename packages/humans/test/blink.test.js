@@ -114,3 +114,29 @@ test('blink() starts one now, and the options are checked', () => {
   assert.throws(() => blinker({}), TypeError);
   assert.equal(blink.late, true, 'runs after the frame animation');
 });
+
+// Regression: the schedule was generated forward from 0 on every seek and kept, so `time = 1e15` ran for hours and a
+// page left open kept a growing list. Now any time reads two blocks of 60 s at most.
+test('any clock time costs two schedule blocks: a far seek returns at once and seeking back gives the same lids', {
+  timeout: 10000,
+}, () => {
+  const blink = blinker(face()),
+    fresh = blinker(face());
+  for (const far of [1e15, 1e300, Number.MAX_VALUE]) {
+    blink.time = far;
+    assert.ok(blink.closure >= 0 && blink.closure <= 1, `closure at ${far}`);
+  }
+  for (const t of [30, 59.95, 60.05, 3600.2, 86400.1]) {
+    blink.time = t;
+    fresh.time = t;
+    assert.equal(blink.closure, fresh.closure, `the same lids at ${t} s after a far seek`);
+  }
+  // A blink that starts just before a block's end is still seen after it: the closure over a boundary matches a fine
+  // walk of the curve, rising and falling with no jump.
+  let was = 0;
+  for (let t = 50; t < 250; t += 0.002) {
+    fresh.time = t;
+    assert.ok(Math.abs(fresh.closure - was) < 0.1, `no jump at ${t.toFixed(3)} s`);
+    was = fresh.closure;
+  }
+});
