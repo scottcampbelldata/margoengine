@@ -37,6 +37,7 @@ import {
   shadowTint,
   groundSample,
   shimmerMoving,
+  PARALLAX_STEP,
   silhouette,
   silhouetteShape,
   stairs,
@@ -1462,6 +1463,77 @@ test('T4 shimmerMoving still fails shimmer in a background a fast mover`s reach 
   });
   assert.equal(over.detail.blurred, (30 + 2) * height, `the trail behind and half a slice ahead`);
   assert.equal(over.detail.off, 0, 'over a still sky the same column is the trail');
+});
+
+test('T4 shimmerMoving leaves out the trail a near trunk smears over a far background by the camera`s parallax alone, given the distance, and a flicker past it still fails (KB-LOOK-TV-POOLFAILS1)', () => {
+  // The timber-valley rail-line, fire off, mid probe (x 1694 to 1711, y 380 to 390): the camera runs down the line, a
+  // trunk 22 m off moves 14.6 px a frame and the forest 200 m behind it 2 px. Nothing sways, so the velocity is the
+  // camera's motion everywhere, yet eight sub-frames over a 180 degree shutter smear the trunk 7 px over the forest,
+  // the same ramp on both sides. The trail behind it holds the forest's motion and is gone by the next frame, which
+  // read as shimmer: 9,359 of the probe's 11,088 off pixels lay within 4 px of such a step, 1.359 percent in all.
+  const width = 160,
+    height = 16,
+    trunk = (x) => x >= 80 && x < 90,
+    nextTrunk = (x) => x >= 94 && x < 104,
+    trail = (x) => x >= 73 && x < 80,
+    frame = image(width, height, (x) => (trunk(x) ? 40 : trail(x) ? 40 + ((80 - x) * 160) / 8 : 200)),
+    next = image(width, height, (x) => (nextTrunk(x) ? 40 : x >= 87 && x < 94 ? 40 + ((94 - x) * 160) / 8 : 200)),
+    motion = { width, height, data: new Float32Array(width * height * 2) },
+    nextVelocity = { width, height, data: new Float32Array(width * height * 2) },
+    back = { width, height, data: new Float32Array(width * height * 2) },
+    distanceOf = (near, far) => ({ width, height, data: new Float32Array(width * height).map((_, i) => (near(i % width) ? 22 : far)) });
+  for (let i = 0; i < width * height; i++) {
+    const x = i % width;
+    motion.data[i * 2] = trunk(x) ? 14 : 2;
+    nextVelocity.data[i * 2] = nextTrunk(x) ? 14 : 2;
+    back.data[i * 2] = nextTrunk(x) ? -14 : -2;
+  }
+  // The velocity is the motion: the camera moves everything here.
+  const plain = { next, motion, velocity: motion, nextVelocity, back, shutter: 180, subframes: 8 },
+    moving = { ...plain, distance: distanceOf(trunk, 200), nextDistance: distanceOf(nextTrunk, 200) },
+    row = shimmerMoving(frame, moving);
+  assert.equal(row.detail.animated, 0, 'nothing sways');
+  assert.equal(row.detail.off, 0, `the parallax trail is the shutter, not shimmer: ${JSON.stringify(row.detail)}`);
+  assert.ok(row.pass);
+  // Without the distance the check cannot tell a depth step, and the trail counts as before: 7 px behind the trunk and
+  // the 2 forest pixels that land in the next frame's trail, each row.
+  assert.equal(shimmerMoving(frame, plain).detail.off, 9 * height);
+  // Guard: a forest pixel 6 px behind the trunk's trail (column 67) and one landing 6 px ahead of its next place flash
+  // one row in two; the trail's reach must not swallow them.
+  const flash = image(width, height, (x, y) =>
+    (x === 67 || x === 108) && y % 2 === 0 ? 0 : next.data[(y * width + x) * 4],
+  );
+  const faulty = shimmerMoving(frame, { ...moving, next: flash });
+  assert.equal(faulty.detail.off, height, 'both flashing pixels still count');
+  assert.ok(!faulty.pass, `shimmer beside a parallax edge fails: ${faulty.value}`);
+  // Guard: the forest never smears over the nearer trunk. The trunk's front column (89), which the forest's own 1 px
+  // trail would reach without the depth test, flashes where it lands (103) and counts.
+  const front = image(width, height, (x, y) => (x === 103 && y % 2 === 0 ? 255 : next.data[(y * width + x) * 4]));
+  assert.equal(shimmerMoving(frame, { ...moving, next: front }).detail.off, height / 2);
+  // Guard: no depth step, no trail. With the trunk 25 m off and the forest 22 m (one sloping surface, 1.14 times as far,
+  // under PARALLAX_STEP) the same frames count the trail again.
+  const slope = { ...plain, distance: distanceOf(trunk, 25), nextDistance: distanceOf(nextTrunk, 25) };
+  assert.equal(shimmerMoving(frame, slope).detail.off, 9 * height);
+  assert.equal(PARALLAX_STEP, 1.25);
+  // Guard: under a camera pan with no depth step the whole frame moves alike, nothing is a trail, and a flash counts.
+  const pan = { width, height, data: new Float32Array(width * height * 2).map((_, k) => (k % 2 ? 0 : 2)) },
+    flat = image(width, height, () => 200),
+    flatNext = image(width, height, (x, y) => (x === 50 && y % 2 === 0 ? 0 : 200)),
+    still = distanceOf(() => false, 200),
+    panned = shimmerMoving(flat, {
+      next: flatNext,
+      motion: pan,
+      velocity: pan,
+      nextVelocity: pan,
+      back: { ...pan, data: pan.data.map((d) => -d) },
+      subframes: 8,
+      distance: still,
+      nextDistance: still,
+    });
+  assert.equal(panned.detail.blurred, 0);
+  assert.equal(panned.detail.off, height / 2);
+  for (const bad of [{ distance: { width, height, data: new Float32Array(2) } }, { nextDistance: { width: 2, height, data: new Float32Array(2 * height) } }])
+    assert.throws(() => shimmerMoving(frame, { ...moving, ...bad }), RangeError, Object.keys(bad)[0]);
 });
 
 test('T8 motionBlur fails a stepped trail: eight sharp copies over a 180 degree shutter are not a smear (KB-LOOK-TV-SUBSTEP1)', () => {

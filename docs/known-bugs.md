@@ -743,6 +743,30 @@ both registry mirrors and the snapshot fingerprint.
   but not what the surface under it does, so the allowance hid real shimmer and is reverted with its guards and the
   shot tool's `nextReactive` (0134142e0f, 469a78778f). Rail-line reads 0.62 / 1.71 again. Open: find why the rail-line
   surfaces shimmer with the fire off (whole frame, not only under the effects), in the owning package.
+- **Rail-line shimmerMoving, fire off, part 1 (fixed 2026-11-29, headless look and shot tool): the camera's parallax
+  trails.** On the fire-off mid probe 9,359 of the 11,088 off pixels lie within 4 px of a motion step over 0.5 px (off
+  rate 0.31 percent away from steps, 1.2 to 8.1 percent beside them, rising with the step), in 2 to 5 px bands on the
+  inner side of each trunk: the trailing side, as the camera runs down the line. A profile across the trunk at x 1680 to
+  1725, y 380 to 390: the trunk (22 m) moves 14.6 px a frame, the forest behind it (200 m) 2 px, and both sides of the
+  trunk ramp over 7 px, the 6 px of relative travel a 180 degree shutter smears; a TAA ghost would leave a tail on one
+  side only, and there is none. So the render is right: the trail is motion blur, the leading side's is left out as
+  covered by the forward-backward test, and the trailing side's was counted because `blurReach` took only surfaces the
+  engine moves other than the camera as movers. Letting every surface be a mover without depth was tried and refused:
+  of the 27,412 pixels it newly left out, 8,313 lay on the near side of a step and 3,183 on no step (a far surface's
+  trail over a near edge, a slope along itself). The fix is the reconstruction filter's depth test: with
+  `MovingFrames.distance` and `nextDistance` (the shot tool's `probes/<name>.distance.f32` and `next-distance.f32`), a
+  surface the camera alone moves smears only over a surface at least `PARALLAX_STEP` (1.25) times as far. Without the
+  distance nothing changes. Fire-off rail-line: early 0.921 to 0.794 percent, mid 1.359 to 0.645 (blurred 56,751 to
+  71,559, all far-side trail). Regression: `packages/headless/tests/look-clean.test.js` ("T4 shimmerMoving leaves out the
+  trail a near trunk smears over a far background by the camera`s parallax alone, given the distance", with guards: a
+  flash 6 px past the trail, the trunk's front where the forest would reach it, a 1.14 times slope, a flat pan).
+- **Rail-line shimmerMoving, fire off, part 2 (open):** what is left still fails (0.794 / 0.645, bound 0.5). Early: 3,133
+  of 7,284 off pixels at 10 to 30 m, mostly the roadside grass at x 470 to 610, y 600 to 655, whose engine velocity
+  differs from the camera's warp by 0.25 to 0.5 px (under the half pixel `animatedAt` takes as swaying) on thin blades
+  over dark ground; the grass's own velocity pass exists (`ScatterVelocity`). Mid: 1,654 of 4,426 beyond 300 m (far
+  canopy against the sky) and the near crown at the top left. Next: whether a blade's sub-pixel sway or its coverage
+  changes beyond that sway. Also to weigh: the sway reach (`moving` 1) has no depth test either, so with the distance
+  it could refuse a far swaying surface's trail over a nearer one (a stricter check, not done here).
 - **Rail-line penumbra mid (traced, 2026-11-29):** the fresh render finds 1,699 interior pixels of penumbra ground
   (bound needs 2,055). Plants cover 87,848 of the 98,853 penumbra pixels; the 11,005 on the ground are mostly far
   (median nearness 225 of 255 at scale 2,000 m: about 250 m), where a 20 m tree's penumbra is about 0.2 m wide, under a

@@ -19,6 +19,20 @@ export interface LookMotion {
   data: Float32Array;
 }
 
+/** One float per pixel: each pixel's distance from the eye, `width * height` floats, any unit. */
+export interface LookDistance {
+  width: number;
+  height: number;
+  data: Float32Array;
+}
+
+/**
+ * How much farther than a surface moved by the camera alone a pixel must be for that surface's motion blur to reach
+ * it: 1.25 times its distance, a depth step (a near trunk over the forest behind it), never the slope of one surface
+ * across the few pixels of a trail (KB-LOOK-TV-POOLFAILS1).
+ */
+export const PARALLAX_STEP = 1.25;
+
 /** A moving probe: the frame after this one and where each pixel of this one went. */
 export interface MovingFrames {
   next: LookImage;
@@ -54,6 +68,15 @@ export interface MovingFrames {
    * `shimmerMoving`'s blur reach follows (KB-SCATTER-FRINGEVEL1).
    */
   subframes?: number;
+  /**
+   * Each pixel's distance from the eye in this frame (the shot tool's `probes/<name>.distance.f32`). With it and
+   * `velocity`, a surface the camera alone moves on screen smears too: its blur over a surface at least
+   * {@link PARALLAX_STEP} times as far that moves otherwise is left out, as a near trunk's trail over the forest behind
+   * it when the camera runs past (KB-LOOK-TV-POOLFAILS1). A surface never smears over a nearer one.
+   */
+  distance?: LookDistance;
+  /** The same for `next`, with `nextVelocity` and `back`. */
+  nextDistance?: LookDistance;
 }
 
 function sampleLuma(y: Float32Array, width: number, height: number, x: number, v: number): number {
@@ -114,7 +137,18 @@ function outsideTaps(
  */
 export function shimmerMoving(
   frame: LookImage,
-  { next, motion, back, velocity, nextVelocity, shutter = 180, maxBlur = 32, subframes = 1 }: MovingFrames,
+  {
+    next,
+    motion,
+    back,
+    velocity,
+    nextVelocity,
+    shutter = 180,
+    maxBlur = 32,
+    subframes = 1,
+    distance,
+    nextDistance,
+  }: MovingFrames,
   { mask, bound, threshold = 6 }: FlickerOptions & { threshold?: number } = {},
 ): LookResult {
   const { width, height } = frame;
@@ -136,6 +170,15 @@ export function shimmerMoving(
     if (field.data.length !== width * height * 2)
       throw rangeError(`The ${name} holds two floats (x, y) per pixel`, 'headless');
   }
+  for (const [name, field] of [
+    ['distance', distance],
+    ['next distance', nextDistance],
+  ] as const) {
+    if (!field) continue;
+    sameSize(frame, field, name);
+    if (field.data.length !== width * height)
+      throw rangeError(`The ${name} holds one float per pixel`, 'headless');
+  }
   if (!(shutter > 0 && shutter <= 360))
     throw rangeError('The shutter is more than 0 and up to 360 degrees', 'headless');
   if (!(maxBlur >= 1 && maxBlur <= 128)) throw rangeError('maxBlur is 1 to 128 pixels', 'headless');
@@ -144,12 +187,19 @@ export function shimmerMoving(
   const a = luma(frame),
     b = luma(next),
     inside = maskBits(frame, mask, 'shimmerMoving'),
-    reach = velocity ? blurReach(motion, velocity, shutter / 360, maxBlur, subframes) : undefined,
+    reach = velocity ? blurReach(motion, velocity, shutter / 360, maxBlur, subframes, distance) : undefined,
     // The next frame's smear the same way, its camera motion the back motion turned round (each of its pixels moved
     // back here, so forward by the opposite): a pixel landing in a mover's trail there changes on purpose too.
     reachNext =
       nextVelocity && back
-        ? blurReach({ width, height, data: back.data.map((d) => -d) }, nextVelocity, shutter / 360, maxBlur, subframes)
+        ? blurReach(
+            { width, height, data: back.data.map((d) => -d) },
+            nextVelocity,
+            shutter / 360,
+            maxBlur,
+            subframes,
+            nextDistance,
+          )
         : undefined;
   let count = 0,
     off = 0,
@@ -212,6 +262,7 @@ function blurReach(
   share: number,
   maxBlur: number,
   subframes: number,
+  distance?: LookDistance,
 ): Uint8Array {
   const { width, height } = motion,
     n = width * height,
@@ -220,15 +271,17 @@ function blurReach(
     moving = new Uint8Array(n),
     out = new Uint8Array(n),
     v = velocity.data;
-  // Each mover's trail behind it and ahead of it, along its screen velocity.
+  // Each mover's trail behind it and ahead of it, along its screen velocity: 1 a surface the engine moves other than the
+  // camera, 2 (with the distance) one the camera alone moves on screen.
   let longest = 0;
   for (let i = 0; i < n; i++) {
     const dx = v[i * 2] - motion.data[i * 2],
-      dy = v[i * 2 + 1] - motion.data[i * 2 + 1];
-    if (!(dx * dx + dy * dy > 0.25)) continue;
+      dy = v[i * 2 + 1] - motion.data[i * 2 + 1],
+      own = dx * dx + dy * dy > 0.25;
+    if (!own && !(distance && v[i * 2] * v[i * 2] + v[i * 2 + 1] * v[i * 2 + 1] > 0)) continue;
     const travel = Math.hypot(v[i * 2], v[i * 2 + 1]) * share,
       blur = Math.min(travel / (2 * subframes), maxBlur);
-    moving[i] = 1;
+    moving[i] = own ? 1 : 2;
     ahead[i] = blur;
     behind[i] = (travel * (subframes - 1)) / subframes + blur;
     if (behind[i] > longest) longest = behind[i];
@@ -286,6 +339,9 @@ function blurReach(
           wy = v[q * 2 + 1];
         // A mover's smear over a surface moving with it changes nothing there.
         if (!((wx - px) ** 2 + (wy - py) ** 2 > 0.25)) continue;
+        // A surface the camera alone moves smears only over what lies a depth step behind it (the reconstruction
+        // filter's depth test): never over a nearer surface, nor along the slope of its own.
+        if (moving[q] === 2 && !(distance!.data[p] > distance!.data[q] * PARALLAX_STEP)) continue;
         const dx = x - qx,
           dy = y - qy,
           side = dx * wx + dy * wy <= 0 ? behind[q] : ahead[q];

@@ -44,6 +44,7 @@ async function ndcOf({ out, png, floats, waterPng, eye, viewProjection, shot }) 
   return {
     width: depth.width,
     height: depth.height,
+    distance,
     ndc: depthFromDistance(distance, eye, viewProjection, depth.width, depth.height, {
       far: SKY_DISTANCE,
       ...(water && shot.horizon ? { water: water.data.filter((_, i) => i % 4 === 0), plane: shot.horizon.y } : {}),
@@ -54,6 +55,10 @@ async function ndcOf({ out, png, floats, waterPng, eye, viewProjection, shot }) 
 const writeMotion = (out, file, motion) =>
   writeFileSync(join(out, file), Buffer.from(motion.data.buffer, motion.data.byteOffset, motion.data.byteLength));
 
+/** Each pixel's distance in metres as shimmerMoving reads it: a pixel with no geometry is the sky, SKY_DISTANCE off. */
+const writeDistance = (out, file, distance) =>
+  writeMotion(out, file, { data: distance.map((d) => (d > 0 ? d : SKY_DISTANCE)) });
+
 /**
  * Writes `probes/<name>.next.png` and `probes/<name>.motion.f32` (little-endian float32, x then y per pixel, the
  * frame's size) into the shot folder and returns the manifest's `moving` entry. With `next` (the next frame's eye and
@@ -61,6 +66,8 @@ const writeMotion = (out, file, motion) =>
  * frame's motion back to the probe, for shimmerMoving's forward-backward occlusion test. With `velocity` and
  * `next.velocity` (TAA's, as the shot tool records it) it writes `probes/<name>.velocity.f32` and
  * `probes/<name>.next-velocity.f32`, the engine's own motion of each pixel of the probe and of the next frame, in pixels.
+ * With `next` it also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`, each pixel's distance
+ * from the eye in metres (float32, SKY_DISTANCE where nothing is drawn), for shimmerMoving's parallax blur reach.
  * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number } }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
  */
 export async function writeMoving({
@@ -75,7 +82,7 @@ export async function writeMoving({
   shot,
 }) {
   const water = shot.aovs.includes('water'),
-    { ndc, width, height } = await ndcOf({
+    { ndc, width, height, distance } = await ndcOf({
       out,
       png: `probes/${name}.depth.png`,
       floats: `probes/${name}.depth.f32`,
@@ -103,7 +110,16 @@ export async function writeMoving({
     `probes/${name}.back.f32`,
     reprojectionMotion(after.ndc, nextViewProjection, viewProjection, width, height),
   );
-  const moved = { ...entry, back: `probes/${name}.back.f32` };
+  // Both frames' distances, so the blur reach takes a surface the camera alone moves as smearing only over what lies a
+  // depth step behind it (KB-LOOK-TV-POOLFAILS1).
+  writeDistance(out, `probes/${name}.distance.f32`, distance);
+  writeDistance(out, `probes/${name}.next-distance.f32`, after.distance);
+  const moved = {
+    ...entry,
+    back: `probes/${name}.back.f32`,
+    distance: `probes/${name}.distance.f32`,
+    nextDistance: `probes/${name}.next-distance.f32`,
+  };
   if (velocity?.file) {
     writeMotion(out, `probes/${name}.velocity.f32`, velocityInPixels(out, velocity, width, height));
     moved.velocity = `probes/${name}.velocity.f32`;

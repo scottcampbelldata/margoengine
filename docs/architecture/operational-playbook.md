@@ -663,6 +663,19 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: the camera's parallax trails, by the reconstruction filter's depth test (headless look and shot tool, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
+
+With the fire off, the rail-line's mid probe read 1.359 percent shimmer, 9,359 of 11,088 off pixels beside a motion
+step: the trailing side of trunks the camera runs past, a 7 px ramp on both sides of a 22 m trunk moving 14.6 px a frame
+over a 200 m forest moving 2 px, the 180 degree shutter's smear (no one-sided TAA tail). The blur reach took only
+surfaces the engine moves as movers. With the per-pixel distance the shot tool now writes (`probes/<name>.distance.f32`,
+`next-distance.f32`), a surface the camera alone moves smears only over one at least `PARALLAX_STEP` (1.25) times as
+far; without it nothing changes. A depthless version was measured and refused (11,496 of 27,412 newly left-out pixels on
+the near side of a step or on none). Evidence: `packages/headless/tests/look-clean.test.js` (fails on the old reach,
+144 against 0, with guards past the trail, on the trunk's front and on a 1.14 times slope); fire-off rail-line early
+0.921 to 0.794, mid 1.359 to 0.645. Missing: both still fail; the rest is sub-half-pixel sway on grass and far canopy
+(known-bugs, KB-LOOK-TV-POOLFAILS1 part 2), and the sway reach has no depth test yet.
+
 ### Section 5 evidence: the blur reach follows a mover's whole screen motion and its sub-frames (headless look, KB-SCATTER-FRINGEVEL1, 2026-11-28)
 
 The soft fringe of a near swaying leaf that held the sky's velocity was the leaf's own trail across the shutter: the

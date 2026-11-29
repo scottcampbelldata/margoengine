@@ -146,6 +146,12 @@ the last sub-frame step, pixels over one frame (manifest `moving.velocity`, `mov
 leaves out a pixel whose surface, or the one it lands on, the engine moved more than half a pixel other than the camera
 did (a swaying branch and the sky it leaves), counted as `animated`. The scale assumes the motion steady across one frame; a shot with sub-frames needs a shutter above 0.
 
+With the next frame's depth the tool also writes `probes/<name>.distance.f32` and `probes/<name>.next-distance.f32`
+(manifest `moving.distance`, `moving.nextDistance`): each pixel's distance from the eye in metres, little-endian
+float32 one a pixel, 5,000 m where nothing is drawn. With them `shimmerMoving` leaves out the motion blur trail of a
+surface the camera alone moves over a surface at least 1.25 times as far (`PARALLAX_STEP`), a near trunk's trail over
+the forest behind it as the camera runs past (KB-LOOK-TV-POOLFAILS1).
+
 The page draws the mask as `r32float` (a `SceneTargets` output `{wgsl, format: 'r32float'}`). On each probe the tool
 also keeps the floats, `aovs/depth/frame_NNNN.f32` and `probes/<name>.depth.f32` (little-endian float32, one per
 pixel), and the motion reads those. At the frame's size each pixel takes the nearest surface its footprint covers (the

@@ -198,6 +198,12 @@ export type LookBound = number | readonly [number, number];
 
 export type LookCheckName = 'skyClip' | 'grain' | 'speckle' | 'banding' | 'flat' | 'blocks' | 'horizonSeam' | 'waterSeam' | 'lights' | 'foamEdges' | 'crush' | 'flicker' | 'shimmer' | 'nan' | 'backends' | 'reference' | 'penumbra' | 'penumbraPlants' | 'stairs' | 'colourEdges' | 'chromaSmear' | 'shimmerMoving' | 'motionBlur' | 'silhouette' | 'silhouetteShape' | 'bounce' | 'shadowTint' | 'nightLuma' | 'nightPeak';
 
+export interface LookDistance {
+    width: number;
+    height: number;
+    data: Float32Array;
+}
+
 export type LookImage = HeadlessPixels;
 
 export interface LookLight {
@@ -285,7 +291,11 @@ export interface MovingFrames {
     shutter?: number;
     maxBlur?: number;
     subframes?: number;
+    distance?: LookDistance;
+    nextDistance?: LookDistance;
 }
+
+export const PARALLAX_STEP = 1.25;
 
 export const PENUMBRA_MIN_PIXELS: number;
 
@@ -327,6 +337,8 @@ export interface ShotManifestProbe {
         back?: string;
         velocity?: string;
         nextVelocity?: string;
+        distance?: string;
+        nextDistance?: string;
     };
     lookBounds?: Record<string, LookBound>;
     light?: LookLight;
@@ -464,7 +476,7 @@ export function shimmer(frames: readonly LookImage[], { mask, bound, threshold }
     threshold?: number;
 }): LookResult;
 
-export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
+export function shimmerMoving(frame: LookImage, { next, motion, back, velocity, nextVelocity, shutter, maxBlur, subframes, distance, nextDistance }: MovingFrames, { mask, bound, threshold }?: FlickerOptions & {
     threshold?: number;
 }): LookResult;
 

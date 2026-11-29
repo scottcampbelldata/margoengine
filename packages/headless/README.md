@@ -678,7 +678,7 @@ console.log(lookReport([{ name: 'hearth', frame, results: rows }]).markdown.spli
 | `stairs` | T3: % of strong edges (a step over 24 codes) that are one pixel stair steps: a step with no value between its two plateaus in the 3 x 4 window of its two pixels (nothing further than a tenth of the range from both ends), on an edge that is not straight along a pixel row or column | 1 | the frame |
 | `colourEdges` | T7: the same on the a* and b* planes: colour edges 4:2:0 smears | 10 | the frame |
 | `chromaSmear` | T7: percent of pixels whose colour moves by CIE76 over 6 when the frame is cut to 4:2:0 chroma (BT.709 Y'CbCr, 2 x 2 averages, bilinear read back), no encoder needed | 2 | the frame |
-| `shimmerMoving` | T4: % of pixels more than 6 codes outside the range of the four next-frame pixels their camera motion lands between (a blend of those four is resampling, the TAA neighbourhood clamp of Karis 2014); with `velocity`, what moves other than the camera and its motion blur's reach (McGuire et al. 2012 tile-max, at most `maxBlur`) are left out | 0.5 | `moving`: the next frame and each pixel's motion (`reprojectionMotion` makes it from depth and the two view-projections) |
+| `shimmerMoving` | T4: % of pixels more than 6 codes outside the range of the four next-frame pixels their camera motion lands between (a blend of those four is resampling, the TAA neighbourhood clamp of Karis 2014); with `velocity`, what moves other than the camera and its motion blur's reach (McGuire et al. 2012 tile-max, at most `maxBlur`), and with `distance` the camera's parallax trails over what lies a depth step behind, are left out | 0.5 | `moving`: the next frame and each pixel's motion (`reprojectionMotion` makes it from depth and the two view-projections) |
 | `motionBlur` | T8: % of edge centres of pixels moving over 8 pixels a frame whose edge is narrower than half the shutter's smear (`shutter` degrees, default 180, smear `shutter / 360` of the travel; `checkShot` reads the angle from `manifest.render` when the shot drew sub-frames) | 5 | `moving` |
 | `silhouette` | T5: % of the subject's outline with 15 L* or more against what is behind | [80, 100] | the `subject` mask |
 | `silhouetteShape` | T5: % of the subject (at 320 x 180, three L* values) in one value | [70, 100] | the `subject` mask |
@@ -695,7 +695,7 @@ console.log(lookReport([{ name: 'hearth', frame, results: rows }]).markdown.spli
 | `flip(test, reference, { pixelsPerDegree?, map? })` | FLIP (Andersson et al. 2020): the difference a viewer sees flipping between two frames, 0 to 1 per pixel, as `{ mean, p50, p95, p99, max }` and the per-pixel `map` with `map: true`. 67 pixels per degree is a 4K monitor at 0.7 m; a phone at 30 cm showing 1080 pixels across 6.5 cm is about 87. `difference(frame, other, 'reference' or 'backends')` is its check row. |
 | `hdrFlip(test, reference, { pixelsPerDegree?, map?, toneMapper?, startExposure?, stopExposure?, exposureMap? })` | HDR-FLIP (Andersson, Nilsson, Shirley and Akenine-Moller 2021) on two linear float frames (RGBA, Float32 or half floats): the largest FLIP error over a range of exposures, pooled as `flip`'s, with `startExposure`, `stopExposure`, `exposures` and, with `exposureMap: true`, the exposure that gave each pixel its error. See "HDR-FLIP" below. |
 | `horizonLine(viewProjection, width, height)`, `maskTopEdge(mask)` | The row per column of the horizon of horizontal planes (column-major view-projection, WebGPU clip space) and of a mask's top edge. NaN where there is none. |
-| `stairs`, `colourEdges`, `chromaSmear`, `penumbra`, `penumbraPlants`, `shimmerMoving`, `motionBlur`, `silhouette`, `silhouetteShape`, `bounce`, `shadowTint`, `albedoOf(frame, masks)`, `GROUND_ALBEDO_LEVELS`, `GROUND_BLOCK`, `nightLuma`, `nightPeak`, `reprojectionMotion(depth, viewProjection, nextViewProjection, width, height)`, `depthFromDistance(distance, eye, viewProjection, width, height, { water, plane, far })` (NDC depth from each pixel's distance to the eye, for `reprojectionMotion`; pixels with no distance meet the sea plane where `water` is 128 or more, or are `far` away), `detailKeptFloor(family)` (T7: 0.5, and 0.6 for `animatedFeature`, as `LOOK_FAMILY_DETAIL_KEPT`) | The clean-frame checks (below), each alone with its `bound`; `reprojectionMotion` gives the motion of every pixel of a still world seen by a moving camera. |
+| `stairs`, `colourEdges`, `chromaSmear`, `penumbra`, `penumbraPlants`, `shimmerMoving`, `motionBlur`, `silhouette`, `silhouetteShape`, `bounce`, `shadowTint`, `albedoOf(frame, masks)`, `GROUND_ALBEDO_LEVELS`, `GROUND_BLOCK`, `PARALLAX_STEP` (1.25: how much farther a surface must be for a camera-moved surface's blur to reach it), `nightLuma`, `nightPeak`, `reprojectionMotion(depth, viewProjection, nextViewProjection, width, height)`, `depthFromDistance(distance, eye, viewProjection, width, height, { water, plane, far })` (NDC depth from each pixel's distance to the eye, for `reprojectionMotion`; pixels with no distance meet the sea plane where `water` is 128 or more, or are `far` away), `detailKeptFloor(family)` (T7: 0.5, and 0.6 for `animatedFeature`, as `LOOK_FAMILY_DETAIL_KEPT`) | The clean-frame checks (below), each alone with its `bound`; `reprojectionMotion` gives the motion of every pixel of a still world seen by a moving camera. |
 | `LOOK_FAMILY_BOUNDS`, `LOOK_FAMILY_NAMES`, `familyBounds(name)` | The look families and their bounds. |
 | `luma(frame)`, `lookBound(bound)`, `LOOK_CHECKS` | BT.709 luma on 0 to 255, a bound as `[low, high]`, and each check's default bound, unit and meaning. |
 
@@ -858,6 +858,28 @@ for (let y = 0; y < height; y++) {
 }
 const row = shimmerMoving(image(), { next: image(), motion, velocity, subframes: 8 });
 console.log(row.detail.blurred); // 64: 30 px of trail behind the leaf and 2 px ahead, in each row
+```
+
+**T4 leaves out the camera's parallax trails, given the distance** (KB-LOOK-TV-POOLFAILS1, 2026-11-29). A camera
+running past near trunks smears each one over the far forest behind it even when nothing sways: on the timber-valley
+rail-line a trunk 22 m off moves 14.6 px a frame and the forest 200 m behind it 2 px, so a 180 degree shutter leaves a
+7 px ramp on both sides of the trunk, and the one behind it is gone by the next frame. With `MovingFrames.distance` (and
+`nextDistance` for the next frame; the shot tool writes `probes/<name>.distance.f32` and `next-distance.f32`), a
+surface the camera alone moves on screen smears too, but only over a surface at least `PARALLAX_STEP` (1.25) times as
+far: the depth test of the reconstruction filter, so a far surface never reaches over a nearer one and one sloping
+surface never reaches along itself. Without the distance nothing changes. A flash 6 px past a trail still fails.
+
+```js
+import { shimmerMoving } from '@margoengine/headless/look';
+
+const width = 64,
+  height = 2,
+  image = () => ({ width, height, data: new Uint8Array(width * height * 4).fill(128) }),
+  trunk = (i) => i % width >= 40 && i % width < 44, // a trunk 22 m off at columns 40 to 43, the forest 200 m behind
+  motion = { width, height, data: new Float32Array(width * height * 2).map((_, k) => (k % 2 ? 0 : trunk(k / 2) ? 14 : 2)) },
+  distance = { width, height, data: new Float32Array(width * height).map((_, i) => (trunk(i) ? 22 : 200)) };
+const row = shimmerMoving(image(), { next: image(), motion, velocity: motion, subframes: 8, distance });
+console.log(row.detail.animated, row.detail.blurred); // 0 14: nothing sways; 7 px of trail behind the trunk, each row
 ```
 
 **T8 fails a stepped trail** (KB-LOOK-TV-SUBSTEP1, 2026-11-28). A frame drawn as sharp copies, one per sub-frame, spans

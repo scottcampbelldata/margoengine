@@ -1636,7 +1636,17 @@ export interface ShotManifestProbe {
    * The frame after this one (a PNG) and each pixel's motion to it (raw little-endian float32, x then y per pixel, the
    * frame's size), for `shimmerMoving` and `motionBlur`.
    */
-  moving?: { next: string; motion: string; back?: string; velocity?: string; nextVelocity?: string };
+  moving?: {
+    next: string;
+    motion: string;
+    back?: string;
+    velocity?: string;
+    nextVelocity?: string;
+    /** Each pixel's distance from the eye, raw little-endian float32, one a pixel (`MovingFrames.distance`). */
+    distance?: string;
+    /** The same for the next frame (`MovingFrames.nextDistance`). */
+    nextDistance?: string;
+  };
   /**
    * This probe's own bounds, check name: bound. They replace the shot's `lookBounds` for the checks they name, on this
    * probe only (for example a lights bound for the probes that face the lamps).
@@ -1667,7 +1677,15 @@ export interface CheckShotOptions extends CheckProbeOptions, LookReportOptions {
 }
 
 async function movingFrames(
-  entry: { next: string; motion: string; back?: string; velocity?: string; nextVelocity?: string },
+  entry: {
+    next: string;
+    motion: string;
+    back?: string;
+    velocity?: string;
+    nextVelocity?: string;
+    distance?: string;
+    nextDistance?: string;
+  },
   frame: LookImage,
   read: (path: string) => Promise<Uint8Array>,
   png: (path: string) => Promise<LookImage>,
@@ -1686,15 +1704,28 @@ async function movingFrames(
     new Uint8Array(floats.buffer).set(bytes);
     return { width: frame.width, height: frame.height, data: floats };
   };
+  const floats = async (path: string | undefined): Promise<LookDistance | undefined> => {
+    if (!path) return undefined;
+    const bytes = await read(path),
+      data = new Float32Array(frame.width * frame.height);
+    if (bytes.byteLength !== data.byteLength)
+      throw rangeError(`${path} is not the frame's size in float32, one a pixel`, 'headless');
+    new Uint8Array(data.buffer).set(bytes);
+    return { width: frame.width, height: frame.height, data };
+  };
   const back = await pairs(entry.back),
     velocity = await pairs(entry.velocity),
-    nextVelocity = await pairs(entry.nextVelocity);
+    nextVelocity = await pairs(entry.nextVelocity),
+    distance = await floats(entry.distance),
+    nextDistance = await floats(entry.nextDistance);
   return {
     next: await png(entry.next),
     motion: { width: frame.width, height: frame.height, data },
     ...(back ? { back } : {}),
     ...(velocity ? { velocity } : {}),
     ...(nextVelocity ? { nextVelocity } : {}),
+    ...(distance ? { distance } : {}),
+    ...(nextDistance ? { nextDistance } : {}),
   };
 }
 
@@ -2163,12 +2194,20 @@ export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: Pe
   return result('penumbraPlants', inside.value / outside.value, use, detail);
 }
 
-import { shimmerMoving, motionBlur, type LookMotion, type MovingFrames } from './look-motion.js';
+import {
+  shimmerMoving,
+  motionBlur,
+  type LookDistance,
+  type LookMotion,
+  type MovingFrames,
+} from './look-motion.js';
 export {
   shimmerMoving,
   reprojectionMotion,
   depthFromDistance,
   motionBlur,
+  PARALLAX_STEP,
+  type LookDistance,
   type LookMotion,
   type MovingFrames,
 } from './look-motion.js';
