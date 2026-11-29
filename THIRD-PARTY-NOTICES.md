@@ -1300,6 +1300,15 @@ markers cannot be counted as separate observations. No image, author code or fit
   and Roberts's 4 to 11.5 % range as Fielder and Guest state them, as numbers in `packages/physics/src/crater/impact.ts`,
   `blocks.ts` and `packages/physics/tests/crater-secondaries.test.js`. Data only; no code, no figure.
 
+## Fall speeds of sand in air (ATMO-06 sand and fine gravel)
+
+- **Sources:** T. Börzsönyi and R. E. Ecke, Phys. Rev. E 74, 061301 (2006), arXiv:cond-mat/0611424, section II (arXiv
+  licence); D. J. Malcolm and M. R. Raupach, J. Geophys. Res. 96(D8), 15275-15286 (1991), the abstract's equivalent-sphere
+  rule; C. Farrell and D. J. Sherman, Prog. Phys. Geogr. 39(3), 361-387 (2015), their fitted line.
+- **Licence:** as given for each; used as measured data under the project's rule for measured data sets.
+- **Taken:** two grains' sizes and fall speeds, the 0.9 factor and the fitted line, as numbers in
+  `packages/physics/tests/airborne-sand.test.js` and docs/limits.md. Data only; no code, no figure.
+
 ## Mercia Mudstone properties for the Fauld store's rock
 
 - **Source:** A. Hobbs et al., *Engineering geology of British rocks and soils: Mudstones of the Mercia Mudstone Group*,

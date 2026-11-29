@@ -11469,6 +11469,13 @@ metres. Wind points translate to the Wind's origin cell. The caller samples inpu
 contact in stable order. Browser threading needs an isolated world Worker and shared memory. Work receipts
 are outside snapshots.
 
+Mineral grains run from 1 µm to fine gravel at 4 mm (63 µm before 2026-11-29; the dust of the old sizes runs as
+before, its replay hash pinned). A grain's diameter is its equivalent sphere's: a sieved natural grain falls as a sphere
+of 0.9 of its sieve size (Malcolm and Raupach 1991). Held out on Börzsönyi and Ecke's grains filmed in air (2006): 0.4 mm
+sand at 2.79 m/s against 2.7 measured; 0.2 mm sand at 1.30 m/s against 1.8, a measured miss (their sample spread 0.15 to
+0.25 mm); Farrell and Sherman's pooled line (2015) runs 40 to 60 % under spheres from 0.2 to 0.4 mm. No measured fall
+speeds of 2 to 4 mm gravel in air were found: it falls as the drag law's sphere at Cd 0.44.
+
 The drag law assumes rounded particles. The Stokes option is restricted to Re ≤ 0.1. The default has the
 Schiller–Naumann transition and a constant-drag high-Re approximation. Prescribed Wind and drag are frozen
 over each 1/240 s interval. Turbulence is homogeneous and Gaussian, with zero initial gust. Diffusion-limited
@@ -11487,7 +11494,7 @@ Beard–Pruppacher settling comparisons cover 0.1–0.5 mm. Several Gunn–Kinze
 measurement resolution and uncertainty. Ventilation, wet-bulb cooling, inhomogeneous stochastic drift, other
 materials, droplet collisions and feedback to the air remain open.
 
-The Physics entry measures 12,509 B gzip within 12,509 B (11,989 B before the deposit field). Environment density-volume measures 5,140 B gzip
+The Physics entry measures 12,510 B gzip within 12,510 B (11,989 B before the deposit field, 12,509 B before sand). Environment density-volume measures 5,140 B gzip
 within 5,396 B. Each local native image is 1,444 B raw and 918 B gzip. Core and Stage gain no bytes.
 
 ### Developmental wood growth (BIO-02)

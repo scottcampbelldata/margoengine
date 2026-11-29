@@ -10125,6 +10125,8 @@ Supply `sources` for existing waterfall mist or mineral footstep dust. If `emiss
 optional source owns one layout-1 f64 kg/s value for each row. Closed mass accounting includes the
 discrete parcels, waiting source mass, vapour, settled mass and open outflow.
 
+Mineral grains run from 1 µm dust to fine gravel at 4 mm, all settling by the same sphere drag (Stokes with slip, Schiller and Naumann's correction to Re 1,000, then Cd 0.44). Give a sieved grain as a sphere of 0.9 of its sieve size (Malcolm and Raupach 1991): 0.4 mm sand falls at 2.8 m/s, against 2.7 m/s filmed by Börzsönyi and Ecke (2006).
+
 Where the mass lands is a field of its own. With `AirborneParticles.load({ deposit: true })` over a terrain (a live `TerrainBed` with `terrain: true`, or a static `Bed` as the `terrain` parameter), `depositField` holds the mass laid on the ground in kg/m^2 at each bed vertex, in the bed's own layout, summed over the run:
 
 - Each landing parcel's mass is shared over the three vertices of the bed triangle it comes down in, by its barycentric weights, over each vertex's area. So the field's integral over the bed (`sum(field * bedVertexAreas(shape))`) is the ledger's `budget.deposited`.

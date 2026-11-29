@@ -15,7 +15,11 @@ export function parcelDensity(kind: number, diameter: number, dryDiameter: numbe
   return WATER_DENSITY + (SALT_DENSITY - WATER_DENSITY) * ratio * ratio * ratio;
 }
 export const MIN_DIAMETER = 1e-6;
-export const MAX_DIAMETER = [63e-6, 0.0005, 0.003] as const;
+/**
+ * Largest diameters, m: mineral grains to fine gravel (4 mm; sand and gravel settle as the spheres of the drag law, a
+ * sieved grain as a sphere of 0.9 of its sieve size, Malcolm and Raupach 1991), mist drops to 0.5 mm, spray to 3 mm.
+ */
+export const MAX_DIAMETER = [4e-3, 0.0005, 0.003] as const;
 export const STANDARD_TEMPERATURE = 288.15;
 export const STANDARD_DENSITY = 1.225;
 export const BYTES = 8;

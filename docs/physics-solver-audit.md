@@ -5466,3 +5466,11 @@ The checks (`packages/physics/tests/airborne-deposit.test.js`):
 
 Still open for the item: the vapour mass field, and the source flux promotion.
 
+### ATMO-06 note: sand and fine gravel, added by Physics D (2026-11-29), owner Codex
+
+Mineral grains now run to 4 mm (63 µm before), additively. The drag law is the same and the dust of the old sizes keeps its replay hash, pinned in `packages/physics/tests/airborne-sand.test.js`. A grain is its equivalent sphere (0.9 of the sieve size, Malcolm and Raupach 1991).
+
+Held out on Börzsönyi and Ecke 2006: 0.4 mm sand at 2.79 m/s against 2.7. The 0.2 mm sand reads 1.30 against 1.8, a measured miss recorded in docs/limits.md.
+
+Open: a measured check for 2 to 4 mm gravel in air (none found), and a shape factor for angular grains.
+
