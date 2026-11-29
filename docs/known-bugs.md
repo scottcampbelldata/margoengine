@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: KVLCC2's forward bank force is predicted worse than Vantorre et al.'s regression, and its sign at h/T 1.1 (KB-SHIP-BANKBOW1, physics ship)
+
+- **Repro:** in `packages/physics/tests/ship.test.js` ("banks and shallows against measurement"), KVLCC2 at FHR by a quay
+  (Van Hoydonck et al. 2019, Table 4, cases 1b to 5b, screw stopped). `bankLoads` predicts the force at the forward
+  perpendicular with R^2 0.25 over the five cases, where Vantorre et al. 2003's regression gives 0.70. At h/T 1.1 the
+  total force is a slight repulsion (Y' -0.009) where a slight attraction was measured (+0.0105).
+- **Cause:** the hull's part is Lataire's form with one constant set for every hull, fitted to Vantorre et al.'s
+  carriers D and C2; it carries the hull's shape only through C_B.
+  - Refitting all its constants on all four measured hulls gives KVLCC2 0.60, and leaving each hull out predicts it worse.
+  - Adding Delefortrie et al.'s 2024 bow term (eq. 60) does not fix it. That term is the repulsion from the Froude number
+    on the bow's running under-keel clearance, with the measured bow sinkage, a shared critical value and a shared slope.
+    It fits the carriers to 0.92 to 0.96, but held out KVLCC2 reaches only 0.48 and A01 goes to -5.1.
+  - The h/T 1.1 sign stays wrong in every variant.
+  - Delefortrie et al. fit each ship's own coefficients, critical value included (0.57 to 0.95), so the published forms
+    give no hull-form law for them.
+
 ### Open 2026-11-28: Fauld's crater comes out about twice as deep as the survey's (KB-CRATER-FAULDDEPTH1, physics crater)
 
 - **Repro:** `craterSize(2.42e6 * 4.184e6, 35, CRATER_GROUNDS.softRock, 9.81)` from `@margoengine/physics/crater`
