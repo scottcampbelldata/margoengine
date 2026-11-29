@@ -57,6 +57,7 @@ export interface StrikeRequest {
     readonly angle?: number;
     readonly gravity?: number;
     readonly air?: number;
+    readonly fidelity?: StrikeFidelity;
 }
 
 export type StrikeResult = number | Penetration | Passage;
@@ -161,6 +162,8 @@ interface Station {
     readonly vapour: number;
     readonly gas: number;
 }
+
+type StrikeFidelity = 'high' | 'fast';
 
 type Vec3 = readonly [number, number, number];
 

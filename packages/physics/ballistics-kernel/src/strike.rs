@@ -324,8 +324,8 @@ impl Plate<'_> {
         f
     }
 
-    // plate.ts crossing: Simpson over 64 panels of (m / A) u du / sigma(u).
-    fn crossing(&mut self, v1: f64, v0: f64) -> f64 {
+    // plate.ts crossing: Simpson over 64 panels of (m / A) u du / sigma(u), or with `time` of (m / A) du / sigma(u).
+    fn crossing(&mut self, v1: f64, v0: f64, time: bool) -> f64 {
         let h = (v0 - v1) / 64.0;
         let mut d = 0.0;
         for i in 0..=64u32 {
@@ -337,7 +337,7 @@ impl Plate<'_> {
             } else {
                 2.0
             };
-            d += (weight * u) / self.nose_stress(u);
+            d += (weight * if time { 1.0 } else { u }) / self.nose_stress(u);
         }
         (self.per_area * d * h) / 3.0
     }
@@ -366,13 +366,13 @@ fn plate_residual_speed(t: &Target, shot: &Shot, speed: f64, thickness: f64) -> 
     if !(speed > 0.0) {
         return Some((0.0, 0.0));
     }
-    let total = p.crossing(0.0, speed);
+    let total = p.crossing(0.0, speed, false);
     if total <= thickness {
         return Some((0.0, p.evaluations));
     }
     let (mut lo, mut hi, mut v) = (0.0, speed, speed * sqrt(1.0 - thickness / total));
     for _ in 0..40 {
-        let miss = p.crossing(v, speed) - thickness;
+        let miss = p.crossing(v, speed, false) - thickness;
         if miss > 0.0 {
             lo = v;
         } else {
@@ -387,18 +387,37 @@ fn plate_residual_speed(t: &Target, shot: &Shot, speed: f64, thickness: f64) -> 
     Some((v, p.evaluations))
 }
 
+fn plate_penetration(t: &Target, shot: &Shot, speed: f64) -> Option<(f64, f64, f64)> {
+    let mut p = load(t, shot, speed)?;
+    if !(speed > 0.0) {
+        return Some((0.0, 0.0, 0.0));
+    }
+    let depth = p.crossing(0.0, speed, false);
+    let time = p.crossing(0.0, speed, true);
+    Some((depth, time, p.evaluations))
+}
+
+fn plate_passage_time(t: &Target, shot: &Shot, speed: f64, left: f64) -> Option<(f64, f64)> {
+    let mut p = load(t, shot, speed)?;
+    if !(left > 0.0 && left <= speed) {
+        return None;
+    }
+    let time = p.crossing(left, speed, true);
+    Some((time, p.evaluations))
+}
+
 fn plate_ballistic_limit(t: &Target, shot: &Shot, thickness: f64) -> Option<(f64, f64)> {
     let mut p = load(t, shot, 0.0)?;
     if !(thickness >= 0.0 && thickness <= 10.0) {
         return None;
     }
-    if p.crossing(0.0, 2000.0) < thickness {
+    if p.crossing(0.0, 2000.0, false) < thickness {
         return Some((f64::INFINITY, p.evaluations));
     }
     let (mut lo, mut hi) = (0.0, 2000.0);
     for _ in 0..48 {
         let mid = 0.5 * (lo + hi);
-        if p.crossing(0.0, mid) < thickness {
+        if p.crossing(0.0, mid, false) < thickness {
             lo = mid;
         } else {
             hi = mid;
@@ -614,7 +633,34 @@ fn work(row: &[f64; IN_WORDS], out: &mut [f64; OUT_WORDS]) -> Option<(usize, f64
     let law = row[0];
     let law = if law >= 0.0 && law < LAWS as f64 && law == (law as u32) as f64 { law as usize } else { return None };
     *out = [0.0; OUT_WORDS];
+    // The tier (penetration.ts `fine`): 0 high, 1 fast; at high a plate's four Metz-form laws take its cavity law.
+    let fast = row[23];
+    if fast != 0.0 && fast != 1.0 {
+        return None;
+    }
+    let fine = fast == 0.0 && t.plate;
     let evaluations = match law {
+        0 if fine => {
+            let (depth, time, n) = plate_penetration(&t, &shot, args[0])?;
+            out[0] = depth;
+            out[1] = time;
+            n
+        }
+        1 | 4 if fine || law == 4 => {
+            let (v, n) = plate_residual_speed(&t, &shot, args[0], args[1])?;
+            out[0] = v;
+            n
+        }
+        2 if fine => {
+            let (v, n) = plate_passage_time(&t, &shot, args[0], args[1])?;
+            out[0] = v;
+            n
+        }
+        3 | 5 if fine || law == 5 => {
+            let (v, n) = plate_ballistic_limit(&t, &shot, args[0])?;
+            out[0] = v;
+            n
+        }
         0 => {
             let (depth, time) = penetration(&t, &shot, args[0])?;
             out[0] = depth;
@@ -632,16 +678,6 @@ fn work(row: &[f64; IN_WORDS], out: &mut [f64; OUT_WORDS]) -> Option<(usize, f64
         3 => {
             out[0] = ballistic_limit(&t, &shot, args[0])?;
             0.0
-        }
-        4 => {
-            let (v, n) = plate_residual_speed(&t, &shot, args[0], args[1])?;
-            out[0] = v;
-            n
-        }
-        5 => {
-            let (v, n) = plate_ballistic_limit(&t, &shot, args[0])?;
-            out[0] = v;
-            n
         }
         _ => {
             // ricochet(speed, angle, gravity, air) or passage(speed, angle, thickness, gravity).

@@ -79,6 +79,7 @@ export {
   POTTERS_CLAY,
   type Penetration,
   SETTLED_EARTH,
+  type StrikeFidelity,
   ballisticLimit,
   concrete,
   holeRadius,

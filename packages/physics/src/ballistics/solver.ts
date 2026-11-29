@@ -46,7 +46,8 @@ import type { Physics, RaycastHit } from '../physics.js';
 import { rateOf } from '../world/solver.js';
 import { BODIES_FIELD, BODY_IMPULSES_FIELD, BODY_WORDS, IMPULSE_WORDS } from '../world/solvers/rigid.js';
 import { ballisticsError } from './errors.js';
-import { type Medium, passageTime, penetration, residualSpeed } from './penetration.js';
+import { type Medium, type StrikeFidelity, passageTime, penetration, residualSpeed } from './penetration.js';
+import type { Plate } from './plate.js';
 import { type Passage, passage, ricochet } from './ricochet.js';
 import { type Air, FLIGHT_WORDS, type FlightModel, type Shot, airDrag, flightModel, stepFlight } from './flight.js';
 import type { BallisticsKernel } from './kernel.js';
@@ -166,6 +167,11 @@ export interface BallisticsOptions {
    * TypeScript. An `air` wind function needs a `wind` grid with it, or it is refused.
    */
   readonly kernel?: BallisticsKernel;
+  /**
+   * Which tier works every strike (`StrikeFidelity`): `'high'`, the default, each strike kind's full law (a plate's
+   * cavity law, in the kernel when the solver has one); `'fast'`, its closed form.
+   */
+  readonly fidelity?: StrikeFidelity;
 }
 
 /** What `world.add(solver, params)` takes: nothing without `impacts`; with it, the Physics and the targets. */
@@ -263,6 +269,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
   // The last step's strikes by kind (the strikes ring's 1 to 6): strikes, the law's steps and the casts, three words a kind.
   private readonly tallies = new Uint32Array(21);
   private readonly kernel: BallisticsKernel | null;
+  private readonly fidelity: StrikeFidelity;
 
   /**
    * @param id - the solver's id (default `'ballistics'`).
@@ -286,6 +293,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       strikes = 0,
       originCellSize = 4096,
       kernel,
+      fidelity = 'high',
     } = options ?? { shots: [] };
     if (typeof id !== 'string' || !id) throw ballisticsError('A BallisticsSolver needs an id: pass a name.');
     if (!Array.isArray(shots) || shots.length < 1 || shots.length > 256)
@@ -351,6 +359,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
         'The ballistics kernel reads a steady wind or the wind grid; pass air.wind as [x, y, z], or a wind grid, or leave the kernel out.',
       );
     this.kernel = kernel ?? null;
+    if (fidelity !== 'high' && fidelity !== 'fast')
+      throw ballisticsError(`fidelity is ${String(fidelity)}; pass 'high' or 'fast'.`);
+    this.fidelity = fidelity;
     // Each kind's flight law, checked once; with a wind grid the law's wind is the grid's, read at each step.
     const sample = (x: number, y: number, z: number, _time: number, out: Float64Array): void =>
       this.windAt(x, y, z, out);
@@ -735,6 +746,21 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
     rows.set([p[0]! + v[0]! * dt, p[1]! + v[1]! * dt, p[2]! + v[2]! * dt, v[0]!, v[1]!, v[2]!], o + 2);
   }
 
+  // A Metz-form law at the solver's tier: a plate's cavity law in the kernel when the solver has one (its integrals are
+  // the strike's hot loop), bit for bit the TypeScript function; every other medium's closed form here.
+  private metz(law: 'penetration', target: Medium, shot: Shot, speed: number): { depth: number; time: number };
+  private metz(law: 'residualSpeed' | 'passageTime', target: Medium, shot: Shot, speed: number, x: number): number;
+  private metz(law: 'penetration' | 'residualSpeed' | 'passageTime', target: Medium, shot: Shot, speed: number, x = 0) {
+    const fidelity = this.fidelity;
+    if (this.kernel && fidelity === 'high' && (target as Plate).cavity)
+      return this.kernel.strikes([{ law, target, shot, speed, thickness: x, left: x, fidelity }])[0];
+    return law === 'penetration'
+      ? penetration(target, shot, speed, fidelity)
+      : law === 'residualSpeed'
+        ? residualSpeed(target, shot, speed, x, fidelity)
+        : passageTime(target, shot, speed, x, fidelity);
+  }
+
   // The glance law at a surface (`thickness` Infinity) or through a plank: in the kernel when the solver has one (its
   // steps are the strike's hot loop), bit for bit the TypeScript `ricochet` and `passage`.
   private glance(
@@ -895,7 +921,7 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       place = [p[0], p[1], p[2]];
     // The stuff in its way along its line: every collider of the body, from where the ray enters each to where it
     // leaves it, as far as the shot could go in a medium with no end.
-    const deep = target.strength > 0 ? penetration(target, shot, speed) : null,
+    const deep = target.strength > 0 ? this.metz('penetration', target, shot, speed) : null,
       most = deep ? deep.depth + HAIR : 1e4,
       from: [number, number, number] = [p[0] - HAIR * u[0]!, p[1] - HAIR * u[1]!, p[2] - HAIR * u[2]!],
       line = u as unknown as [number, number, number];
@@ -953,9 +979,9 @@ export class BallisticsSolver implements Solver<BallisticsParams | undefined> {
       }
     }
     if (!bounded) {
-      out = residualSpeed(target, shot, speed, thickness);
+      out = this.metz('residualSpeed', target, shot, speed, thickness);
       if (out > 0) {
-        took = thickness > 0 ? passageTime(target, shot, speed, out) : 0;
+        took = thickness > 0 ? this.metz('passageTime', target, shot, speed, out) : 0;
         went = far;
       } else {
         ended = true;

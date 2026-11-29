@@ -42,6 +42,11 @@ const requests = [
   { law: 'ricochet', target: WATER, shot: ball, speed: 300, angle: 0.08 },
   { law: 'ricochet', target: GRAVELLY_EARTH, shot: ball, speed: 200, angle: 0.15, gravity: 9.81, air: 0.001 },
   { law: 'passage', target: OAK, shot: ball, speed: 450, angle: 0.6, thickness: 0.3 },
+  // The tiers on a plate: its cavity law at 'high' (the default), its closed form at 'fast'.
+  { law: 'penetration', target: al, shot: bullet, speed: 800, fidelity: 'fast' },
+  { law: 'residualSpeed', target: al, shot: bullet, speed: 900, thickness: 0.0254 },
+  { law: 'passageTime', target: al, shot: bullet, speed: 900, left: 300 },
+  { law: 'ballisticLimit', target: al, shot: bullet, thickness: 0.0254, fidelity: 'fast' },
 ];
 
 // The TypeScript function each strike names, with its arguments in order.
@@ -49,13 +54,13 @@ function reference(q) {
   const { target: t, shot: s } = q;
   switch (q.law) {
     case 'penetration':
-      return penetration(t, s, q.speed);
+      return penetration(t, s, q.speed, q.fidelity);
     case 'residualSpeed':
-      return residualSpeed(t, s, q.speed, q.thickness);
+      return residualSpeed(t, s, q.speed, q.thickness, q.fidelity);
     case 'passageTime':
-      return passageTime(t, s, q.speed, q.left);
+      return passageTime(t, s, q.speed, q.left, q.fidelity);
     case 'ballisticLimit':
-      return ballisticLimit(t, s, q.thickness);
+      return ballisticLimit(t, s, q.thickness, q.fidelity);
     case 'plateResidualSpeed':
       return plateResidualSpeed(t, s, q.speed, q.thickness);
     case 'plateBallisticLimit':
@@ -89,14 +94,17 @@ test('ballistics kernel strikes: every law keeps the TypeScript bits on 1, 2 and
     for (const law of STRIKE_LAWS)
       assert.equal(work.laws[law].strikes, requests.filter((q) => q.law === law).length, `${law} strikes counted`);
     // The work count: glance steps are the TypeScript steps; the plate law's cavity stresses are 16 a nose stress, 65
-    // nose stresses a crossing, and the limit's halving crosses 49 times; the closed forms take none.
+    // nose stresses a crossing, and the limit's halving crosses 49 times; the closed forms take none. A plate at 'high'
+    // is its cavity law under the Metz-form names: a depth and its time cross twice, a passage time once.
     const steps = (law) => expected.reduce((n, r, i) => n + (requests[i].law === law ? r.steps : 0), 0);
     assert.equal(work.laws.ricochet.evaluations, steps('ricochet'));
     assert.equal(work.laws.passage.evaluations, steps('passage'));
     assert.equal(work.laws.plateBallisticLimit.evaluations, 16 * 65 * 49);
     assert.ok(work.laws.plateResidualSpeed.evaluations > 16 * 65 * 2, 'Newton crosses the plate again');
-    for (const law of ['penetration', 'residualSpeed', 'passageTime', 'ballisticLimit'])
-      assert.equal(work.laws[law].evaluations, 0, `${law} is closed form`);
+    assert.equal(work.laws.penetration.evaluations, 2 * 16 * 65);
+    assert.ok(work.laws.residualSpeed.evaluations > 16 * 65 * 2, 'Newton crosses the plate again');
+    assert.equal(work.laws.passageTime.evaluations, 16 * 65);
+    assert.equal(work.laws.ballisticLimit.evaluations, 0, 'the fast tier is closed form');
     if (threads > 1)
       assert.ok(
         work.workers.every((w) => STRIKE_LAWS.some((law) => w[law].strikes > 0)),
@@ -118,6 +126,8 @@ test('ballistics kernel strikes: a strike its law refuses is refused with that l
     { law: 'ricochet', target: WATER, shot: ball, speed: 300, angle: 0.1, air: 101 },
     { law: 'passage', target: OAK, shot: ball, speed: 300, angle: 0.1, thickness: 0 },
     { law: 'penetration', target: OAK, shot: { ...ball, crh: Number.NaN }, speed: 300 },
+    { law: 'residualSpeed', target: al, shot: bullet, speed: 900, thickness: 0.01, fidelity: 'medium' },
+    { law: 'passageTime', target: al, shot: bullet, speed: 900, left: 950 },
   ];
   for (const q of refused) {
     let want;

@@ -5273,3 +5273,16 @@ and plate cavity stresses, a plate limit 50,960). `BallisticsSolver` with `kerne
 settle test squared by `**`, an engine's own pow; it squares by product now in both. Stated in docs/limits.md: strikes
 are scalar (their sums keep TypeScript's order) and one strike is not split. Still open: 1 (a second tier for each
 strike kind behind one option).
+
+2026-11-29, B5j: **point 1, first piece: the option, and the plate's two tiers behind it.** `StrikeFidelity`
+(`'high'`, the default, or `'fast'`) is the last argument of `penetration`, `residualSpeed`, `passageTime` and
+`ballisticLimit`, a `BallisticsSolver` option (every strike of the world) and a kernel strike's `fidelity` (word 23 of
+its row; strike.rs works a plate's four Metz-form laws by its cavity law at high). A plate at `'high'` is the full
+cavity law, now with its depth and time (the same Simpson crossing, of du / sigma for the time); at `'fast'` its fitted
+closed form, a depth and time within the derived bound e / (1 - e) of the full law's, e the closed form's largest force
+miss below the striking speed (0.121 for the APM2, at rest; tests/ballistics-plate.test.js). The solver works a plate's
+high tier in the kernel when it has one (tests/coupling/ballistics-impacts.test.js, a 12-pounder through 20 mm of
+6061 at both tiers; tests/ballistics-kernel-strikes.test.js, the tiers bit for bit on 1, 2 and 4 participants, a bad
+fidelity refused with the TypeScript error). Still open in point 1: a high tier for the Metz media and concrete, and a
+fast tier for the glance law (Birkhoff's critical angle 1 / sqrt(10 sigma) rad, 18.1 degrees / sqrt(sigma), falls out
+of the glance law's own element pressure in the small-angle limit: the closed form to build and bound against it).

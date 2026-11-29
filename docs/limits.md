@@ -13535,7 +13535,8 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (60 m/s pooled within thickness), and lies within 2.5% of Guo's rate-dependent curve with inertia, the best published
   model without fitted constants: at the state of the art. Its worst misses are three firings into 52 mm at 1,020 to
   1,081 m/s, 130 to 190 m/s above every model's curve and the rest of their thickness. The fast law (the plate as a
-  `Medium`: `residualSpeed`, `ballisticLimit`, a `BallisticsSolver` target) is a least-squares fit to the full law on a
+  `Medium`: `residualSpeed`, `ballisticLimit`, a `BallisticsSolver` target at `fidelity` `'fast'`; `'high'`, the
+  default, is the full law) is a least-squares fit to the full law on a
   crh 3 ogive of 4 mm radius from 25 to 1,000 m/s: within 1% of it on that bullet (69 m/s rms on the firings); on
   another calibre its rate term is the 4 mm one (the overstress goes as the cavity radius to the -0.35: 2% in strength
   between 4 and 6.35 mm). Limits: the nose stays rigid and whole (a hard core; a soft lead bullet that flattens is not
@@ -13544,6 +13545,13 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   of the elastic wave over gamma (480 m/s in 6061) the elastic term is continued analytically, not solved for a
   plastic shock. Only 6061-T6511 is shipped (`AL_6061_T6511`); any metal with measured constants may be passed.
   Strikes 0 to 2,000 m/s in the full law, to 1,000 m/s in the fast one.
+- **Strike tiers: two laws for a plate only so far (2026-11-29).** `fidelity` (`'high'`, the default, or `'fast'`)
+  picks a plate's full cavity law or its fitted closed form in `penetration`, `residualSpeed`, `passageTime`,
+  `ballisticLimit`, a `BallisticsSolver` and a kernel strike. At `'fast'` a depth and its time are within e / (1 - e)
+  of the full law's, e the closed form's largest miss of the full force below the striking speed (0.121 for the APM2,
+  at rest; measured misses 2.4% in depth and 3.6% in time at 200 m/s, under 1% from 500 m/s). The Metz media, concrete
+  and the glance law (`ricochet`, `passage`) have one law each, taken at both tiers, until their second tiers land
+  (BREAK-05 point 1).
 - **A flat or round nose into a metal plate is not modelled (2026-11-29).** A blunt nose punches a plug and bends the
   plate rather than opening a hole: Forrestal and Hanchak's flat-nosed 30 mm rods (1.56 kg and 0.52 kg) through HY-100
   plates 5.3 and 10.5 mm thick perforate at about 100, 125 and 180 m/s (SAND98-0064C, 1998), with global bending
@@ -13692,8 +13700,8 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   Rust (checked: 90 steps of 42 mixed shots in a gusty grid stepped in the next cell, every shot row the same bits and
   every step the same work count on 1 and 2 participants; the kernel took 1,440 of the solver's 10,530 counted steps,
   the rest the glance steps of shot skipping on water). Stays in TypeScript: a strike's rest of the step (passes 2 to
-  4) and tracked bodies, the kernel's rigid bodies already, except each strike's glance (below). Its download is 7,929 B
-  gzip and two 27,104 B .wasm files (4,092 B and 11,105 B before the strikes; 3,818 B and 8,855 B before the wind
+  4) and tracked bodies, the kernel's rigid bodies already, except each strike's glance (below). Its download is 8,118 B
+  gzip and two 28,293 B .wasm files (7,929 B and 27,104 B before the strike tiers; 4,092 B and 11,105 B before the strikes; 3,818 B and 8,855 B before the wind
   grid). The entry carries the TypeScript strike laws as its refusal path (a strike they refuse is refused with their
   own coded error), which an app importing `physics/ballistics` shares.
 - **Strikes in the kernel (BREAK-05 point 6, B5i).** `kernel.strikes(requests)` works penetration, the residual speed,
@@ -13725,7 +13733,7 @@ atmosphere by height, wind and the Coriolis acceleration, stepped by fourth-orde
   (tests/ballistics-debug.test.js): square through or into oak, one strike, no glance steps and two casts; a glance
   off oak or a bound off the sea takes the glance law's steps. With a kernel the glance is worked in Rust (B5i).
 - **Not built yet:** craters (above) and splinters.
-- **Size:** the entry is 25,503 B gzip (25,418 B before the glance on the kernel; 23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
+- **Size:** the entry is 25,787 B gzip (25,503 B before the strike tiers; 25,418 B before the glance on the kernel; 23,691 B before the metal plates; 23,182 B before the pointed shot and concrete; 22,779 B before the placed strikes; 20,988 B before the debug source and the strike work counts; 19,284 B before McDrag; 18,983 B before the kernel option; 18,724 B before the floating origin; 17,176 B before the station weather, banded coefficients and range cards; 14,240 B before the standard drag tables, seven tables an app that imports one of drops the rest of; 13,648 B before the dispersion; 12,526 B before the firing solution; 11,441 B before the spin drift; 11,008 B before the roll and the bounded steps; 9,259 B before the ground, the record and the turn; 7,243 B before strikes; 4,483 B before the solver). Core and Stage gain zero bytes.
 
 Light through leaves (2026-11-29). `ScatterOptions.leafTransmission` adds a Lambertian transmission lobe,
 albedo x T x 0.96 x (1 - metalness) x max(-f.l, 0) / pi, to core's direct light where the sun is behind the face seen,

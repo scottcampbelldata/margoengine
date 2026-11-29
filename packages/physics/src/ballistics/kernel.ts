@@ -13,6 +13,7 @@ import { FLIGHT_WORDS, type FlightModel, type Shot } from './flight.js';
 import {
   type Medium,
   type Penetration,
+  type StrikeFidelity,
   ballisticLimit,
   passageTime,
   penetration,
@@ -81,6 +82,8 @@ export interface StrikeRequest {
   readonly gravity?: number;
   /** The air's drag while it touches, 1/m (`ricochet`, default 0). */
   readonly air?: number;
+  /** Which tier works it (`StrikeFidelity`, default `'high'`), as the law's function takes it. */
+  readonly fidelity?: StrikeFidelity;
 }
 
 /** What a strike gives: its law's function's result, a speed or time (number), a `Penetration` or a `Passage`. */
@@ -102,16 +105,16 @@ export interface StrikeWorkCounts {
 
 // The TypeScript law a strike names: it refuses a strike the kernel refused with that law's own coded error.
 function reference(q: StrikeRequest): StrikeResult {
-  const { target: t, shot, speed, left, thickness, angle, gravity, air } = q;
+  const { target: t, shot, speed, left, thickness, angle, gravity, air, fidelity } = q;
   switch (q.law) {
     case 'penetration':
-      return penetration(t, shot, speed!);
+      return penetration(t, shot, speed!, fidelity);
     case 'residualSpeed':
-      return residualSpeed(t, shot, speed!, thickness!);
+      return residualSpeed(t, shot, speed!, thickness!, fidelity);
     case 'passageTime':
-      return passageTime(t, shot, speed!, left!);
+      return passageTime(t, shot, speed!, left!, fidelity);
     case 'ballisticLimit':
-      return ballisticLimit(t, shot, thickness!);
+      return ballisticLimit(t, shot, thickness!, fidelity);
     case 'plateResidualSpeed':
       return plateResidualSpeed(t as Plate, shot, speed!, thickness!);
     case 'plateBallisticLimit':
@@ -124,7 +127,8 @@ function reference(q: StrikeRequest): StrikeResult {
 }
 
 // A strike's row: law, the medium (strength, inertia, crater), the shot (mass, diameter, crh), the law's four
-// arguments, whether the shot has a crh, then a plate's cavity law and metal (strike.rs `ask`).
+// arguments, whether the shot has a crh, then a plate's cavity law and metal, and the tier: 0 high, 1 fast (strike.rs
+// `ask`).
 function strikeRow(q: StrikeRequest, law: number): number[] {
   const { target: t, shot } = q,
     c = (t as Plate | undefined)?.cavity,
@@ -146,7 +150,7 @@ function strikeRow(q: StrikeRequest, law: number): number[] {
   for (let i = 0; i < 4; i++) row.push(args[i]);
   row.push(shot?.crh === undefined ? 0 : 1, c ? 1 : 0);
   row.push(c?.statical, c?.front, c?.wave, c?.plastic, c?.elastic, metal?.density, rate ? 1 : 0);
-  row.push(rate?.stress, rate?.exponent, rate?.reference, 0);
+  row.push(rate?.stress, rate?.exponent, rate?.reference, q.fidelity === 'fast' ? 1 : 0);
   return row.map((x) => (typeof x === 'number' ? x : Number.NaN));
 }
 
@@ -470,6 +474,8 @@ export async function loadBallisticsKernel({
         const q = requests[i]!,
           law = STRIKE_LAWS.indexOf(q?.law);
         if (law < 0) throw ballisticsError(`Strike ${i}'s law is ${q?.law}; pass one of ${STRIKE_LAWS.join(', ')}.`);
+        if (q.fidelity !== undefined && q.fidelity !== 'high' && q.fidelity !== 'fast')
+          throw ballisticsError(`A strike's fidelity is ${String(q.fidelity)}; pass 'high' or 'fast'.`);
         laws[i] = law;
         input.set(strikeRow(q, law), i * STRIKE_IN);
       }

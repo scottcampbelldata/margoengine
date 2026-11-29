@@ -13,6 +13,8 @@ import {
   ballisticLimit,
   cavityStress,
   noseFactor,
+  passageTime,
+  penetration,
   plate,
   plateBallisticLimit,
   plateResidualSpeed,
@@ -123,13 +125,13 @@ test("plate: Ryan et al.'s APM2 firings into 6061-T6511, every one held out, wit
   const p = plate(AL_6061_T6511),
     bar = 2 * scatter(),
     fine = rms((h) => plateBallisticLimit(p, APM2, h)),
-    fast = rms((h) => ballisticLimit(p, APM2, h));
+    fast = rms((h) => ballisticLimit(p, APM2, h, 'fast'));
   assert.ok(bar > 100 && bar < 140, `scatter bar ${bar}`);
   assert.ok(fine < bar, `full law rms ${fine} against ${bar}`);
   assert.ok(fast < bar, `fast law rms ${fast} against ${bar}`);
   // The fast law is fitted to the full one, and stays within 1% of it over the firings' range.
   for (const t of [20, 40, 60]) {
-    const a = ballisticLimit(p, APM2, t / 1000),
+    const a = ballisticLimit(p, APM2, t / 1000, 'fast'),
       b = plateBallisticLimit(p, APM2, t / 1000);
     assert.ok(Math.abs(a / b - 1) < 0.01, `${t} mm: fast ${a}, full ${b}`);
   }
@@ -146,7 +148,7 @@ test('plate: the speed left is the law integrated, plate by plate, and nothing b
     two = plateResidualSpeed(p, APM2, plateResidualSpeed(p, APM2, 900, 0.01), 0.015);
   assert.ok(one > 0 && Math.abs(two / one - 1) < 1e-6, `${one} against ${two}`);
   // The fast tier's closed form agrees.
-  assert.ok(Math.abs(residualSpeed(p, APM2, 900, 0.025) / one - 1) < 0.02);
+  assert.ok(Math.abs(residualSpeed(p, APM2, 900, 0.025, 'fast') / one - 1) < 0.02);
 });
 
 test('plate: out-of-range metals and strikes are refused with a coded error naming the fix', () => {
@@ -174,5 +176,65 @@ test('plate: out-of-range metals and strikes are refused with a coded error nami
   assert.throws(
     () => plateBallisticLimit(p, { ...APM2, mass: 0 }, 0.01),
     (e) => e.code === 'unsupported',
+  );
+});
+
+// The high tier's mean stress over the APM2's ogive at striking speed v, as plate.ts integrates it (8-point
+// Gauss-Legendre on each half of the base), from the exported cavity stress.
+const GX = [-0.960289856497536, -0.7966664774136267, -0.525532409916329, -0.1834346424956498];
+const GW = [0.1012285362903763, 0.2223810344533745, 0.3137066458778873, 0.362683783378362];
+function noseStress(p, v) {
+  const R = 2 * APM2.crh;
+  let f = 0;
+  for (let half = 0; half < 2; half++)
+    for (let i = 0; i < 8; i++) {
+      const g = i < 4 ? GX[i] : -GX[7 - i],
+        x = 0.25 * (g + 1) + 0.5 * half,
+        w = x + R - 1;
+      f +=
+        0.25 *
+        GW[i < 4 ? i : 7 - i] *
+        2 *
+        x *
+        cavityStress(p, v * Math.sqrt(Math.max((R * R) / (w * w) - 1, 0)), APM2.diameter / 2);
+    }
+  return f;
+}
+
+test("plate: one option picks the tier, 'high' by default, and the fast tier keeps within its derived bound", () => {
+  const p = plate(AL_6061_T6511);
+  // 'high' (the default) is the cavity law, bit for bit.
+  assert.equal(residualSpeed(p, APM2, 900, 0.025), plateResidualSpeed(p, APM2, 900, 0.025));
+  assert.equal(ballisticLimit(p, APM2, 0.03), plateBallisticLimit(p, APM2, 0.03));
+  assert.equal(residualSpeed(p, APM2, 900, 0.025, 'high'), plateResidualSpeed(p, APM2, 900, 0.025));
+  // A depth is where the speed left reaches 0, and passage times add up along the way.
+  const deep = penetration(p, APM2, 700);
+  assert.ok(plateResidualSpeed(p, APM2, 700, 0.999 * deep.depth) > 0);
+  assert.equal(plateResidualSpeed(p, APM2, 700, 1.001 * deep.depth), 0);
+  const whole = passageTime(p, APM2, 700, 100),
+    parts = passageTime(p, APM2, 700, 350) + passageTime(p, APM2, 350, 100);
+  assert.ok(Math.abs(parts / whole - 1) < 1e-6, `${parts} against ${whole}`);
+  assert.ok(deep.time > whole);
+  // The derived bound: with the fast force within a fraction e of the full one at every speed up to V, the depth
+  // (m / A) integral of u du / sigma and the time (m / A) integral of du / sigma are within e / (1 - e) of the full
+  // law's, plus Simpson's error on 64 panels of a smooth integrand (under 1e-6 here).
+  const N = 2 * noseFactor(APM2.crh);
+  for (const V of [200, 500, 900]) {
+    let e = 0;
+    for (let k = 0; k <= 400; k++) {
+      const u = (k * V) / 400;
+      e = Math.max(e, Math.abs((p.strength + p.inertia * N * u * u) / noseStress(p, u) - 1));
+    }
+    const bound = e / (1 - e) + 1e-6,
+      fast = penetration(p, APM2, V, 'fast'),
+      full = penetration(p, APM2, V);
+    // The fit is least squares from 25 m/s up: it misses most near rest, where the rate term (u^0.348) is all curve.
+    assert.ok(e < 0.15, `${V} m/s: the fast force within ${e}`);
+    assert.ok(Math.abs(fast.depth / full.depth - 1) <= bound, `${V} m/s depth: ${fast.depth} against ${full.depth}`);
+    assert.ok(Math.abs(fast.time / full.time - 1) <= bound, `${V} m/s time: ${fast.time} against ${full.time}`);
+  }
+  assert.throws(
+    () => residualSpeed(p, APM2, 900, 0.025, 'medium'),
+    (e) => e.code === 'unsupported' && /'high' or 'fast'/.test(e.message),
   );
 });

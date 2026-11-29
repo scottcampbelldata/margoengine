@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  AL_6061_T6511,
   BallisticsSolver,
   LIMESTONE,
   OAK,
@@ -12,6 +13,7 @@ import {
   SHOT_WORDS,
   passageTime,
   penetration,
+  plate,
   residualSpeed,
   ricochet,
 } from '../../dist/ballistics.js';
@@ -50,6 +52,7 @@ function make({
   fragments = true,
   impacts = 16,
   crate = {},
+  fidelity,
 } = {}) {
   const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
   const breakables = new BreakableWorld(physics);
@@ -61,6 +64,7 @@ function make({
     impacts,
     // No gravity and next to no air (80 km up), so a speed read after a strike is the speed the strike left.
     air: { gravity: zero, altitude: 80000 },
+    ...(fidelity ? { fidelity } : {}),
     ...(fragments ? { fragments: breakable.fragmentsField } : {}),
   });
   const row = body.body.row;
@@ -129,6 +133,36 @@ test("a round shot goes through an oak wall by the Metz law, breaks it, and its 
   assert.equal(breakable.counts.impacts, 1);
   assert.ok(body.broken, 'the wall broke');
   assert.ok(solver.work >= 1);
+});
+
+test("a shot through an aluminium plate takes the solver's tier: the cavity law by default, its closed form at 'fast'", () => {
+  const al = plate(AL_6061_T6511);
+  for (const fidelity of [undefined, 'high', 'fast']) {
+    // Two cells, so the thickness along the line is 20 mm to four hairs (0.4 mm), a few m/s of speed left.
+    const { solver, world } = make({
+      size: [0.02, 2, 2],
+      medium: al,
+      density: 2710,
+      crate: { cellCount: 2 },
+      fidelity,
+    });
+    world.advance(3);
+    assert.equal(solver.strikes, 1);
+    const impact = solver.impactRows().slice(0, IMPACT_WORDS),
+      shot = solver.shotRows().slice(0, SHOT_WORDS),
+      through = Math.hypot(shot[5], shot[6], shot[7]),
+      struck = impact[6] / BALL.mass + through,
+      tier = fidelity ?? 'high',
+      low = residualSpeed(al, BALL, struck, 0.0204, tier),
+      high = residualSpeed(al, BALL, struck, 0.02, tier);
+    assert.ok(through >= low && through <= high, `${tier}: left with ${through} m/s; the law gives ${low} to ${high}`);
+  }
+  // The two ranges do not overlap: the cavity law leaves about 261 m/s, the closed form 248.
+  assert.ok(residualSpeed(al, BALL, 450, 0.0204) > residualSpeed(al, BALL, 450, 0.02, 'fast'));
+  assert.throws(
+    () => new BallisticsSolver('ballistics', { shots: [BALL], fidelity: 'medium' }),
+    (e) => e.code === 'unsupported' && /'high' or 'fast'/.test(e.message),
+  );
 });
 
 test('a shot lodges in oak thicker than the law lets it go: it stays at the depth, and block and shot hold all it had', () => {

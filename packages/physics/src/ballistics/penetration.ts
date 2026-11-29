@@ -27,7 +27,28 @@
 import { atan, atan2, exp, ln } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
-import { type Plate, noseFactor } from './plate.js';
+import {
+  type Plate,
+  noseFactor,
+  plateBallisticLimit,
+  platePassageTime,
+  platePenetration,
+  plateResidualSpeed,
+} from './plate.js';
+
+/**
+ * Which law a strike is worked by. `'high'` (the default): each strike kind's full law, a plate's cavity law
+ * (`plate`). `'fast'`: its closed form, a plate's fitted strength and speed term. Media with no second law yet (the
+ * Metz media, concrete) take their closed form at both.
+ */
+export type StrikeFidelity = 'high' | 'fast';
+
+// The high tier on a plate, or the closed form; anything but the two tiers is refused.
+function fine(target: Medium, fidelity: StrikeFidelity): boolean {
+  if (fidelity !== 'high' && fidelity !== 'fast')
+    throw ballisticsError(`A strike's fidelity is ${String(fidelity)}; pass 'high' or 'fast'.`);
+  return fidelity === 'high' && !!(target as Plate)?.cavity;
+}
 
 /**
  * A solid medium as a shot meets it: a resistance of `strength + inertia v^2` on the shot's cross-section, the
@@ -115,9 +136,16 @@ export const POTTERS_CLAY: Medium = /* @__PURE__ */ metz("potter's clay", 266000
 
 /**
  * How long a ball takes to slow from `speed` to `left` (m/s, above 0 and no more than `speed`) in a medium, s: the
- * law's dv/dt = -(A / m)(a + b v^2), integrated between the two speeds.
+ * law's dv/dt = -(A / m)(a + b v^2), integrated between the two speeds; a plate's cavity law at `fidelity` `'high'`.
  */
-export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number {
+export function passageTime(
+  target: Medium,
+  shot: Shot,
+  speed: number,
+  left: number,
+  fidelity: StrikeFidelity = 'high',
+): number {
+  if (fine(target, fidelity)) return platePassageTime(target as Plate, shot, speed, left);
   const { k, a, b, z, w2, v1 } = law(target, shot, speed);
   if (!(left > 0 && left <= speed))
     throw ballisticsError(`A speed left is ${left}; pass m/s above 0, no more than the striking speed.`);
@@ -188,9 +216,11 @@ function reach(shot: Shot, speed: number): number {
  * long it takes: depth m / (2 b A) ln(1 + b v^2 / a) and time m / (A sqrt(a b)) atan(v sqrt(b / a)), with a the
  * medium's strength, b its speed term on the shot's nose and A the shot's cross-section, after the medium's entry
  * crater (Forrestal et al.'s eq. 9). The Metz media were measured from 120 to 540 m/s with 12 and 24-pounder balls;
- * below about 150 m/s they read up to a tenth shallow in earth (Didion art. 179). Concrete: 250 to 800 m/s.
+ * below about 150 m/s they read up to a tenth shallow in earth (Didion art. 179). Concrete: 250 to 800 m/s. A plate
+ * at `fidelity` `'high'` (the default) is worked by its cavity law.
  */
-export function penetration(target: Medium, shot: Shot, speed: number): Penetration {
+export function penetration(target: Medium, shot: Shot, speed: number, fidelity: StrikeFidelity = 'high'): Penetration {
+  if (fine(target, fidelity)) return platePenetration(target as Plate, shot, speed);
   const { k, a, b, z, w2, v1 } = law(target, shot, speed);
   // A liquid (no strength) never stops a shot by this law.
   if (!(a > 0))
@@ -208,8 +238,16 @@ export function penetration(target: Medium, shot: Shot, speed: number): Penetrat
 /**
  * The speed a shot has left after `thickness` metres (0 or more) of a medium, m/s: 0 when it lodges. From the same
  * law, v^2 + a / b falls as exp(-2 b A z / m) along the path past the crater; in the crater v^2 falls as w^2 z^2.
+ * A plate at `fidelity` `'high'` (the default) is worked by its cavity law (`plateResidualSpeed`).
  */
-export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number {
+export function residualSpeed(
+  target: Medium,
+  shot: Shot,
+  speed: number,
+  thickness: number,
+  fidelity: StrikeFidelity = 'high',
+): number {
+  if (fine(target, fidelity)) return plateResidualSpeed(target as Plate, shot, speed, thickness);
   const { k, a, b, z, w2, v1 } = law(target, shot, speed);
   if (!(thickness >= 0)) throw ballisticsError(`A thickness is ${thickness}; pass metres, 0 or more.`);
   if (z > 0 && thickness <= z) {
@@ -224,10 +262,17 @@ export function residualSpeed(target: Medium, shot: Shot, speed: number, thickne
 /**
  * The slowest square strike, m/s, that gets a shot through `thickness` metres (0 or more) of a medium, by the same law
  * as `residualSpeed` (the fast tier): past the crater v1^2 = (a / b)(exp(2 b A (h - z) / m) - 1), and the crater's own
- * stiffness within it. 0 for a liquid, which never stops a shot. A plate's high-fidelity limit is `plateBallisticLimit`.
- * @throws MargoError (`unsupported`) for a shot or a thickness out of range.
+ * stiffness within it. 0 for a liquid, which never stops a shot. A plate at `fidelity` `'high'` (the default) is worked
+ * by its cavity law (`plateBallisticLimit`).
+ * @throws MargoError (`unsupported`) for a shot, a thickness or a fidelity out of range.
  */
-export function ballisticLimit(target: Medium, shot: Shot, thickness: number): number {
+export function ballisticLimit(
+  target: Medium,
+  shot: Shot,
+  thickness: number,
+  fidelity: StrikeFidelity = 'high',
+): number {
+  if (fine(target, fidelity)) return plateBallisticLimit(target as Plate, shot, thickness);
   const { k, a, b, z } = law(target, shot, 0);
   if (!(thickness >= 0 && thickness <= 1e4))
     throw ballisticsError(`A thickness is ${thickness}; pass metres, 0 to 1e4.`);
@@ -248,6 +293,7 @@ export function ballisticLimit(target: Medium, shot: Shot, thickness: number): n
 export function holeRadius(target: Medium, shot: Shot, speed: number, depth = 0): number {
   if (!(target.strength > 0))
     throw ballisticsError(`${target.name} has no strength and keeps no hole; pass a solid medium.`);
-  const left = residualSpeed(target, shot, speed, depth);
+  // Didion's hole is his law's: the speed there by the same closed form.
+  const left = residualSpeed(target, shot, speed, depth, 'fast');
   return 0.5 * shot.diameter * Math.sqrt(1 + (target.inertia * left * left) / target.strength);
 }

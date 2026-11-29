@@ -11177,7 +11177,7 @@ for (let n = 0; n < 240; n++) kernel.step(models, states, 1 / 240);
 console.log(states.subarray(0, 3), kernel.workCounts());
 ```
 
-`kernel.strikes(requests)` works a list of strikes the same way (BREAK-05): each request names a law (`'penetration'`, `'residualSpeed'`, `'passageTime'`, `'ballisticLimit'`, `'plateResidualSpeed'`, `'plateBallisticLimit'`, `'ricochet'` or `'passage'`, all `STRIKE_LAWS`) with its target, shot and that function's arguments (`speed`, `left`, `thickness`, `angle`, `gravity`, `air`, the functions' defaults), and gets what that function returns, to the same bits, the list split in order across the participants. A strike the function refuses is refused with its own coded error. `kernel.strikeWorkCounts()` gives each law's strikes and evaluations (glance steps, plate cavity stresses; the closed forms take none), each participant's share in `workers`:
+`kernel.strikes(requests)` works a list of strikes the same way (BREAK-05): each request names a law (`'penetration'`, `'residualSpeed'`, `'passageTime'`, `'ballisticLimit'`, `'plateResidualSpeed'`, `'plateBallisticLimit'`, `'ricochet'` or `'passage'`, all `STRIKE_LAWS`) with its target, shot and that function's arguments (`speed`, `left`, `thickness`, `angle`, `gravity`, `air`, `fidelity`, the functions' defaults), and gets what that function returns, to the same bits, the list split in order across the participants. A strike the function refuses is refused with its own coded error. `kernel.strikeWorkCounts()` gives each law's strikes and evaluations (glance steps, plate cavity stresses; the closed forms take none), each participant's share in `workers`:
 
 ```ts
 import { AL_6061_T6511, CONCRETE, WATER, plate } from '@margoengine/physics/ballistics';
@@ -11245,7 +11245,7 @@ console.log(penetration(concrete(97e6), shot, 600).depth.toFixed(2)); // 0.40 m 
 
 #### Metal plates and armour
 
-`plate(metal)` is a plate of a ductile metal as a pointed shot perforates it: thin layers, each pushed aside by the passing nose as a cylindrical cavity opens (Forrestal, Luk and Brar 1990; Forrestal and Warren 2009), the cavity's stress derived from the metal's yield stress, modulus, Poisson's ratio, density, hardening and strain-rate overstress, with nothing fitted to firings. `plateResidualSpeed` and `plateBallisticLimit` integrate the full law (the target's speed-dependent inertia and the metal's strain rate, layer by layer over the shot's own nose). The plate is also a `Medium` whose fast closed form (`residualSpeed`, `ballisticLimit`, a `BallisticsSolver` target) is fitted to the full law within 1%. Against Ryan et al.'s 7.62 mm APM2 firings into 6061-T6511 plates 26 to 57 mm thick (Guo 2022), all held out, the full law misses by 66 m/s root mean square and the fast one by 69, inside twice the firings' own scatter (60 m/s); the full law lies on Guo's rate-dependent curve within 2.5%. `AL_6061_T6511` holds that alloy's measured constants; pass any `Metal`. Every nose is read as an ogive of crh 1 or more: a flat or round nose plugs a plate, which this law does not model (docs/limits.md).
+`plate(metal)` is a plate of a ductile metal as a pointed shot perforates it: thin layers, each pushed aside by the passing nose as a cylindrical cavity opens (Forrestal, Luk and Brar 1990; Forrestal and Warren 2009), the cavity's stress derived from the metal's yield stress, modulus, Poisson's ratio, density, hardening and strain-rate overstress, with nothing fitted to firings. `plateResidualSpeed` and `plateBallisticLimit` integrate the full law (the target's speed-dependent inertia and the metal's strain rate, layer by layer over the shot's own nose). The plate is also a `Medium` whose fast closed form is fitted to the full law within 1% on a crh 3 bullet of 4 mm radius. One option picks the tier: `penetration`, `residualSpeed`, `passageTime` and `ballisticLimit` take a last argument `fidelity`, `'high'` (the default: the full cavity law) or `'fast'` (the closed form), and so do a `BallisticsSolver` (option `fidelity`, every strike of the world) and a kernel strike (`fidelity` on the request). At `'fast'` a depth and its time stay within e / (1 - e) of the full law's, e the closed form's largest miss of the full law's force below the striking speed (0.121 for the APM2, at rest, where the fit to 25 to 1,000 m/s misses the rate term most); the Metz media and concrete have one law so far, taken at both tiers. Against Ryan et al.'s 7.62 mm APM2 firings into 6061-T6511 plates 26 to 57 mm thick (Guo 2022), all held out, the full law misses by 66 m/s root mean square and the fast one by 69, inside twice the firings' own scatter (60 m/s); the full law lies on Guo's rate-dependent curve within 2.5%. `AL_6061_T6511` holds that alloy's measured constants; pass any `Metal`. Every nose is read as an ogive of crh 1 or more: a flat or round nose plugs a plate, which this law does not model (docs/limits.md).
 
 ```ts
 import { AL_6061_T6511, ballisticLimit, plate, plateBallisticLimit, plateResidualSpeed } from '@margoengine/physics/ballistics';
@@ -11254,7 +11254,8 @@ const armour = plate(AL_6061_T6511);
 // A 7.62 mm armour-piercing bullet: 10.8 g, crh 3.
 const apm2 = { mass: 0.0108, diameter: 0.00786, crh: 3 };
 console.log(plateBallisticLimit(armour, apm2, 0.025).toFixed(0)); // 576 m/s gets it through 25 mm
-console.log(ballisticLimit(armour, apm2, 0.025).toFixed(0)); // 574 m/s by the fast closed form
+console.log(ballisticLimit(armour, apm2, 0.025).toFixed(0)); // 576: 'high', the default, is the full law
+console.log(ballisticLimit(armour, apm2, 0.025, 'fast').toFixed(0)); // 574 m/s by the fast closed form
 console.log(plateResidualSpeed(armour, apm2, 850, 0.025).toFixed(0)); // 550 m/s left behind the plate
 ```
 
@@ -11303,7 +11304,8 @@ In a large world the solver steps in its own origin cell (`world.setCell(id, cel
 in that cell, and follows `world.shiftOrigin` without a bit of change. A wind grid stepped in another cell is read
 where it stands, through the whole-cell difference (pass `originCellSize`, the world's `cellSize`, when it is not
 the default 4,096 m); the `RigidSolver` and `BreakableSolver` whose bodies it strikes must step in its cell (another
-is refused, naming the fix).
+is refused, naming the fix). `fidelity` picks the tier every strike is worked at: `'high'` (the default) or `'fast'`,
+as the strike laws take it (a plate's full cavity law, in the kernel when the solver has one, or its closed form).
 
 ```ts
 import { BallisticsSolver, ROUND_SHOT } from '@margoengine/physics/ballistics';

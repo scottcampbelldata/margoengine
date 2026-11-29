@@ -28,7 +28,7 @@
 import { atan, exp, ln } from '@margoengine/math/pinned';
 import { ballisticsError } from './errors.js';
 import type { Shot } from './flight.js';
-import type { Medium } from './penetration.js';
+import type { Medium, Penetration } from './penetration.js';
 
 /** A metal's strain-rate overstress, alpha (rate / reference)^exponent on top of its quasi-static stress. */
 export interface MetalRate {
@@ -115,9 +115,9 @@ const between = (x: number | undefined, lo: number, hi: number): x is number => 
 /**
  * A plate of a ductile metal, as a pointed shot perforates it (cylindrical cavity expansion through thin layers,
  * Forrestal et al. 1990; Guo 2022). The `Medium` it returns is the fast law: a strength and a speed term fitted by least
- * squares to the full cavity law's force on a crh 3 ogive of 4 mm radius from 25 to 1,000 m/s, so `penetration`,
- * `residualSpeed` and a `BallisticsSolver` target take it in closed form; `plateResidualSpeed` and
- * `plateBallisticLimit` integrate the full law (the cavity's speed-dependent inertia and the metal's strain rate, layer
+ * squares to the full cavity law's force on a crh 3 ogive of 4 mm radius from 25 to 1,000 m/s, which `penetration`,
+ * `residualSpeed`, `passageTime`, `ballisticLimit` and a `BallisticsSolver` take in closed form at `fidelity` `'fast'`;
+ * at `'high'`, their default, they integrate the full law (as `plateResidualSpeed` and `plateBallisticLimit` do) (the cavity's speed-dependent inertia and the metal's strain rate, layer
  * by layer over the shot's own nose). Every nose is read as an ogive of crh 1 or more; a flat or round nose plugs a plate
  * instead, which neither law models (docs/limits.md).
  * @throws MargoError (`unsupported`) for a constant out of range.
@@ -248,8 +248,9 @@ function load(target: Plate, shot: Shot, speed: number): number {
   return mass / ((Math.PI * diameter * diameter) / 4);
 }
 
-// The plate the shot crosses slowing from v0 to v1, m: the integral of (m / A) u du / sigma(u), Simpson, 64 panels.
-function crossing(target: Plate, shot: Shot, perArea: number, v1: number, v0: number): number {
+// The plate the shot crosses slowing from v0 to v1, m: the integral of (m / A) u du / sigma(u), Simpson, 64 panels;
+// with `time`, the seconds that takes, the integral of (m / A) du / sigma(u).
+function crossing(target: Plate, shot: Shot, perArea: number, v1: number, v0: number, time = false): number {
   const crh = shot.crh ?? 0.5,
     radius = shot.diameter / 2,
     panels = 64,
@@ -257,15 +258,38 @@ function crossing(target: Plate, shot: Shot, perArea: number, v1: number, v0: nu
   let d = 0;
   for (let i = 0; i <= panels; i++) {
     const u = v1 + i * h;
-    d += ((i === 0 || i === panels ? 1 : i % 2 ? 4 : 2) * u) / noseStress(target, crh, radius, u);
+    d += ((i === 0 || i === panels ? 1 : i % 2 ? 4 : 2) * (time ? 1 : u)) / noseStress(target, crh, radius, u);
   }
   return (perArea * d * h) / 3;
 }
 
 /**
+ * How deep a pointed shot striking square at `speed` (m/s, 0 to 2,000) goes into a plate thick enough to stop it, and
+ * how long it takes, by the full cavity law (`penetration`'s high tier on a plate).
+ * @throws MargoError (`unsupported`) for a shot or a speed out of range.
+ */
+export function platePenetration(target: Plate, shot: Shot, speed: number): Penetration {
+  const perArea = load(target, shot, speed);
+  if (!(speed > 0)) return { depth: 0, time: 0 };
+  return { depth: crossing(target, shot, perArea, 0, speed), time: crossing(target, shot, perArea, 0, speed, true) };
+}
+
+/**
+ * How long a pointed shot takes to slow from `speed` to `left` (m/s, above 0 and no more than `speed`) in a plate, s,
+ * by the full cavity law (`passageTime`'s high tier on a plate).
+ * @throws MargoError (`unsupported`) for a shot or a speed out of range.
+ */
+export function platePassageTime(target: Plate, shot: Shot, speed: number, left: number): number {
+  const perArea = load(target, shot, speed);
+  if (!(left > 0 && left <= speed))
+    throw ballisticsError(`A speed left is ${left}; pass m/s above 0, no more than the striking speed.`);
+  return crossing(target, shot, perArea, left, speed, true);
+}
+
+/**
  * The speed a pointed shot striking square at `speed` (m/s, 0 to 2,000) has left after a plate `thickness` m thick, by
- * the full cavity law over its own nose (see `plate`), m/s: 0 when it lodges. The high-fidelity tier of the plate law;
- * `residualSpeed` gives the fast tier.
+ * the full cavity law over its own nose (see `plate`), m/s: 0 when it lodges. The high-fidelity tier of the plate law
+ * (`residualSpeed` at `fidelity` `'high'`); `'fast'` gives the fitted closed form.
  * @throws MargoError (`unsupported`) for a shot, a speed or a thickness out of range.
  */
 export function plateResidualSpeed(target: Plate, shot: Shot, speed: number, thickness: number): number {

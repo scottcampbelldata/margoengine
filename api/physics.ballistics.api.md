@@ -92,6 +92,7 @@ export interface BallisticsOptions {
     readonly fragments?: FieldDescriptor;
     readonly originCellSize?: number;
     readonly kernel?: BallisticsKernel;
+    readonly fidelity?: StrikeFidelity;
 }
 
 export interface BallisticsParams {
@@ -401,6 +402,8 @@ export interface StrikeAtOptions extends AimOptions {
     readonly round?: number;
 }
 
+export type StrikeFidelity = 'high' | 'fast';
+
 export interface StrikeWork {
     readonly strikes: number;
     readonly steps: number;
@@ -445,7 +448,7 @@ export function aim(f: FlightModel, from: Vec3, target: Vec3, speed: number, opt
 
 export function airDrag(f: FlightModel, s: ArrayLike<number>, out: Float64Array): number;
 
-export function ballisticLimit(target: Medium, shot: Shot, thickness: number): number;
+export function ballisticLimit(target: Medium, shot: Shot, thickness: number, fidelity?: StrikeFidelity): number;
 
 export function ballisticsError(message: string, code?: 'unsupported' | 'state'): MargoError;
 
@@ -477,9 +480,9 @@ export function noseFactor(crh: number): number;
 
 export function passage(target: Medium, shot: Shot, speed: number, angle: number, thickness: number, gravity?: number): Passage;
 
-export function passageTime(target: Medium, shot: Shot, speed: number, left: number): number;
+export function passageTime(target: Medium, shot: Shot, speed: number, left: number, fidelity?: StrikeFidelity): number;
 
-export function penetration(target: Medium, shot: Shot, speed: number): Penetration;
+export function penetration(target: Medium, shot: Shot, speed: number, fidelity?: StrikeFidelity): Penetration;
 
 export function plate(metal: Metal): Plate;
 
@@ -489,7 +492,7 @@ export function plateResidualSpeed(target: Plate, shot: Shot, speed: number, thi
 
 export function rangeCard(f: FlightModel, speed: number, ranges: readonly number[], options?: RangeCardOptions): RangeCard;
 
-export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number): number;
+export function residualSpeed(target: Medium, shot: Shot, speed: number, thickness: number, fidelity?: StrikeFidelity): number;
 
 export function ricochet(surface: Medium, shot: Shot, speed: number, angle: number, gravity?: number, air?: number): Ricochet;
 
@@ -2455,6 +2458,7 @@ interface StrikeRequest {
     readonly angle?: number;
     readonly gravity?: number;
     readonly air?: number;
+    readonly fidelity?: StrikeFidelity;
 }
 
 type StrikeResult = number | Penetration | Passage;
