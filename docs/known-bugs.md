@@ -1791,6 +1791,9 @@ both registry mirrors and the snapshot fingerprint.
   baking with the leaf atlas painted black and white) must hold the species' own bark in 8-bit sRGB, every one, and the
   alder baked as the oak fails it with every wood texel on the oak's bark (test/broadleaf-lod.test.js, "the far boards
   bake their wood in the species own bark"; alder seed 1 7,503 wood texels, oak seed 1 5,300, all exact).
+  Real GPU (packages/scatter/test/alpha-coverage.browser.mjs): a card of alpha bands 0, 64, 128, 192, 255 drawn as a
+  coverage ring covers 0.251, 0.498, 0.749 of its bands on 4 samples and 0.276, 0.566, 0.745 on 1 (hashed), the same on
+  WebGPU and the WebGL2 layer (ANGLE D3D11); the plain cut covers 0, 1, 1.
 - **Still missing against the best web foliage imposters:** an octahedral imposter (a baked grid of views over the
   hemisphere blended by view direction, with depth and normal maps for parallax and per-texel relighting) changes with
   the view where these boards are fixed and relights per texel where these light by one normal a corner; nothing is

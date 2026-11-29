@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Scatter alpha coverage check</title><style>body{margin:0}canvas{display:block;width:256px;height:256px}</style></head><body>
+<script type="module">
+// Real-GPU proof of `textures.alphaCoverage` (alpha-coverage.browser.mjs reads the canvas): one upright 4 x 4 m card in
+// the YZ plane (normal +X, toward the camera and the sun), its base colour map 20 texels along z in five bands of four,
+// alpha 0, 64, 128, 192 and 255, the colour the same white in every band. Drawn as a `ScatterTiles` record on an engine of 4 samples (alpha to
+// coverage) and of 1 sample (`antialias: false`, the hashed alpha test), with the coverage on or off (the 0.5 cut).
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {Engine,Geometry,PbrMaterial} from '/packages/core/dist/index.js';
+import {ScatterTiles} from '/packages/scatter/dist/tiles.js';
+const card=new Geometry([0,0,-2, 0,0,2, 0,4,2, 0,4,-2],[1,0,0, 1,0,0, 1,0,0, 1,0,0],[0,2,1, 0,3,2]),
+  uvs=[0,1, 1,1, 1,0, 0,0],
+  ALPHA=[0,64,128,192,255],
+  data=new Uint8Array(20*4);
+for(let i=0;i<20;i++)data.set([230,230,230,ALPHA[i>>2]],i*4);
+const base={width:20,height:1,data},
+  // One record at the tile's middle, no turn, scale 1 (as maps.html): the card faces +X.
+  record=new Uint8Array(new Uint32Array([32768|(32768<<16),128<<8]).buffer);
+let engine,scatter,canvas;
+window.check={
+  ALPHA,
+  async show(samples,coverage){
+    scatter?.dispose();engine?.dispose();canvas?.remove();
+    canvas=document.createElement('canvas');canvas.width=canvas.height=256;document.body.append(canvas);
+    const errors=[];
+    engine=await Engine.create(canvas,{camera:{position:[9,2,0],target:[0,2,0],near:0.5,far:100},...(samples===1?{antialias:false}:{})});
+    const device=engine.gpu;
+    device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+    engine.lighting.direction.set([1,0.3,0]);
+    device.pushErrorScope('validation');
+    const material=new PbrMaterial({color:[1,1,1],roughness:0.9});
+    scatter=ScatterTiles.attach(engine,card,{bounds:[-20,-20,20,20],material,lodFade:0,textures:{uvs,baseColor:base,alphaCoverage:coverage}});
+    scatter.setTile('0,0',[-20,-20],40,record);
+    await waitForPipelines(async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
+    const e=await device.popErrorScope();if(e)errors.push(e.message);
+    return errors;
+  },
+  // The canvas box (0..1) of world point [x, y, z].
+  pixel([x,y,z]){const m=engine.camera.matrix,cx=m[0]*x+m[4]*y+m[8]*z+m[12],cy=m[1]*x+m[5]*y+m[9]*z+m[13],w=m[3]*x+m[7]*y+m[11]*z+m[15];return [cx/w*0.5+0.5,0.5-cy/w*0.5];},
+};
+window.ready=true;
+</script></body></html>
