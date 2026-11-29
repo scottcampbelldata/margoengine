@@ -19050,6 +19050,10 @@
       "./foam-surface": {
         "raw": 4735,
         "gzip": 2094
+      },
+      "./exclusions": {
+        "raw": 6573,
+        "gzip": 2734
       }
     },
     "@margoengine/weather": {

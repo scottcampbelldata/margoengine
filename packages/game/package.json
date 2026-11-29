@@ -4471,6 +4471,10 @@
       "types": "./dist/water/wake.d.ts",
       "import": "./dist/water/wake.js"
     },
+    "./water/exclusions": {
+      "types": "./dist/water/exclusions.d.ts",
+      "import": "./dist/water/exclusions.js"
+    },
     "./water/flow": {
       "types": "./dist/water/flow.d.ts",
       "import": "./dist/water/flow.js"

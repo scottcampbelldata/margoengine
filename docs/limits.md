@@ -9119,6 +9119,23 @@ files of 4 GiB or more (RF64 and BW64 are rejected by name). 32-bit PCM and 64-b
 formats is exact only for samples a Float32 holds. Integer output has no dither: 1.0 writes the largest value and
 values past 1.0 clamp.
 
+### Dry volumes in the Water renderer
+
+`WaterExclusions` accepts up to eight moving convex volumes. Each is a closed local box with up to
+twelve cutting planes. Compose several volumes for a concave interior. Keep the volume inside the
+solid hull so outside foam and displaced water can reach its boundary. Its pose and points use
+float32 world metres like the water mesh. It masks the rendered surface, its depth and reflection,
+and the underwater and caustic captures. A camera inside a dry volume gets the dry view. Choose
+these volumes for open decks and cockpits. A submerged cabin with a transparent window would
+require its own optical interface. Wave queries and hydrodynamic loads keep the underlying sea.
+
+### Scatter wind at high flexibility
+
+The rooted deformation keeps the vertical derivative at or above one half. Branch flutter keeps
+the horizontal derivative along the wind at or above one quarter. Both limits bound the actual
+displacement amplitudes before their normals are evaluated. The default stiffness stays within
+both envelopes.
+
 ### glTF PBR anisotropic sampling
 
 `maxAnisotropy` accepts the integers 1 through 16. It defaults to 1. It applies to imported

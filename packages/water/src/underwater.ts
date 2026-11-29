@@ -18,6 +18,7 @@ import { fullscreen, group, render } from '../../shared/gpu.js';
 import type { Water } from './index.js';
 import type { FFTOcean } from './fft.js';
 import { queryStates } from './query-state.js';
+import { surfaceExclusions } from './surface-effects.js';
 import { surfacePass } from './surface-pass.js';
 import { SurfaceCapture } from './surface-capture.js';
 import { underwaterOptics } from './underwater-optics.js';
@@ -167,6 +168,7 @@ export class Underwater implements EnginePlugin {
   private depths: GPUTexture[] = [];
   private readonly pipelines = new Map<string, GPURenderPipeline>();
   private prepared?: GPUCommandEncoder;
+  private dryCamera = false;
   private opaque?: GPUTexture;
   private opaqueDepth?: GPUTexture;
   private sampler?: GPUSampler;
@@ -280,7 +282,8 @@ export class Underwater implements EnginePlugin {
     )
       throw fault('state', 'Underwater and its live surface must share an engine, scene and PostStack');
     this.prepared = c.encoder;
-    if (o.enabled === false) return false;
+    this.dryCamera = surfaceExclusions.get(this.surface)?.contains(c.camera.position) ?? false;
+    if (o.enabled === false || this.dryCamera) return false;
     this.textures(c);
     // Snapshot current opaque colour and depth before either Water or FFT draws.
     // In particular FFT writes scene depth, so the composite cannot use its later resolve.
@@ -362,7 +365,7 @@ export class Underwater implements EnginePlugin {
     this.validate();
     if (this.prepared !== c.encoder)
       throw fault('state', 'Render the live Underwater surface in the same scene before composition');
-    const enabled = this.options.enabled !== false && this.targets.length > 0;
+    const enabled = this.options.enabled !== false && !this.dryCamera && this.targets.length > 0;
     const premultiplied = +premultipliedCanvas(this.engine),
       key = `${output.format}:${output.multisample.count ?? 1}:${+output.hdr}:${premultiplied}`;
     let pipeline = this.pipelines.get(key);

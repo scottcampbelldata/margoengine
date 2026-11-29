@@ -1,5 +1,6 @@
 // Optional consumers rasterize the source's submitted geometry, never another simulation.
 import { queryStates, type QueryState } from './query-state.js';
+import { surfaceExclusions, type SurfaceExclusion } from './surface-effects.js';
 import { fault } from '../../shared/errors.js';
 import { applyView } from '../../shared/view-rect.js';
 import type { PassContext } from '@margoengine/core/extension';
@@ -9,6 +10,7 @@ declare const GPUBufferUsage: { STORAGE: number; COPY_DST: number };
 export class SurfaceCapture {
   private token?: GPUBuffer;
   private shader = '';
+  private excludes = false;
   private coordinates?: GPUBuffer;
   private pipelines: GPURenderPipeline[] = [];
 
@@ -19,9 +21,11 @@ export class SurfaceCapture {
         'state',
         'Surface capture needs a live Water or FFTOcean rendered on the same device before composition',
       );
-    if (this.token !== state.token || this.shader !== state.shader) {
-      this.build(c.device, state);
+    const exclusion = surfaceExclusions.get(source);
+    if (this.token !== state.token || this.shader !== state.shader || this.excludes !== !!exclusion) {
+      this.build(c.device, state, exclusion);
       this.shader = state.shader;
+      this.excludes = !!exclusion;
     }
     const resources =
       state.kind === 'water'
@@ -43,6 +47,7 @@ export class SurfaceCapture {
         entries: [
           { binding: 0, resource: { buffer: uniform } },
           ...(this.coordinates ? [{ binding: 1, resource: { buffer: this.coordinates } }] : []),
+          ...(exclusion ? [{ binding: 2, resource: exclusion.resource() }] : []),
         ],
       });
       const pass = c.encoder.beginRenderPass({
@@ -65,7 +70,7 @@ export class SurfaceCapture {
     }
   }
 
-  private build(device: GPUDevice, state: QueryState): void {
+  private build(device: GPUDevice, state: QueryState, exclusion: SurfaceExclusion | undefined): void {
     this.dispose();
     this.token = state.token;
     if (state.positions) {
@@ -80,6 +85,7 @@ export class SurfaceCapture {
     const code =
       state.shader +
       `
+${exclusion?.shader(1, 2) ?? ''}
 @group(1) @binding(0) var<uniform> capture:array<vec4f,20>;
 ${water ? '@group(1) @binding(1) var<storage,read> coords:array<f32>;' : ''}
 struct CaptureVertex { @builtin(position) clip:vec4f, @location(0) world:vec3f, @location(1) normal:vec3f, @location(2) base:vec2f }
@@ -125,6 +131,7 @@ fn rectangle(id:u32,extent:f32,resolution:f32)->FieldVertex {
 struct CaptureResult { @location(0) value:vec4f, @builtin(frag_depth) depth:f32 }
 @fragment fn maskFragment(v:CaptureVertex,@builtin(front_facing) front:bool)->CaptureResult {
  if(dry(v.base)){discard;}
+ ${exclusion ? 'if(waterExcluded(v.world)){discard;}' : ''}
  let inverse=mat4x4f(capture[4],capture[5],capture[6],capture[7]);
  let xy=(v.clip.xy-capture[14].xy)/capture[14].zw*vec2f(2,-2)+vec2f(-1,1);
  let near=inverse*vec4f(xy,1,1);let far=inverse*vec4f(xy,0.000001,1);
@@ -139,6 +146,7 @@ fn fieldSample(v:FieldVertex,xz:vec2f)->CaptureResult {
  let base=vec2f(dot(weights,vec3f(v.a.w,v.b.w,v.c.w)),dot(weights,v.baseY));
  if(dry(base)){discard;}
  let height=dot(weights,vec3f(v.a.y,v.b.y,v.c.y));
+ ${exclusion ? 'if(waterExcluded(vec3f(xz.x,height,xz.y))){discard;}' : ''}
  let normal=captureNormal(base,v.na*weights.x+v.nb*weights.y+v.nc*weights.z);
  return CaptureResult(vec4f(normal,height),0.5+atan(height-capture[8].y)/3.14159265359);
 }

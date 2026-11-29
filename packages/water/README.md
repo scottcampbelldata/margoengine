@@ -2097,6 +2097,44 @@ zeta^2)), and the slam threshold. `examples/test-pages/ships.html` runs all of i
 
 The wake is the deep-water pattern; see docs/limits.md for shallow water and the grid it needs.
 
+### Keep an open boat or submerged cavity dry
+
+`@margoengine/water/exclusions` cuts moving interior volumes out of a `Water` draw.
+Place each volume within the hull. Start with XYZ half-extents in metres and trim the
+box with local planes where the hull narrows. Each plane keeps
+`nx*x + ny*y + nz*z <= offset` with a positive offset, so the local origin stays
+inside. Include the wetline and the height range the hull may pass through.
+The world position and XYZW quaternion can follow the same pose as your hull.
+
+```ts
+import { EngineKernel } from '@margoengine/core';
+import { Water } from '@margoengine/water';
+import { WaterExclusions } from '@margoengine/water/exclusions';
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('canvas')!, { backend: 'webgpu' });
+const water = Water.attach(engine, { size: [120, 120] });
+const hull = WaterExclusions.attach(engine, {
+  surface: water,
+  volumes: [{ halfSize: [2.1, 1.2, 4], planes: [[1, 0, 0.45, 2.1], [-1, 0, 0.45, 2.1]] }],
+});
+hull.setPose(0, [0, -0.25, 4], [0, 0, 0.07, 1]);
+engine.render({ delta: 0 });
+```
+
+One effect supports up to eight overlapping convex volumes with up to twelve
+trim planes each. The enclosing box is always finite. Pose changes are explicit
+and can be replayed at the exact same time as the hull transform. A single mask
+clips the displaced water colour, foam, depth, reflection and optical captures
+on native WebGPU and the full WebGL2 compatibility renderer. Caustics skip dry
+receivers inside the volume. The underwater effect passes through the view from
+a camera inside a dry volume. An exterior seen through a window would need its
+own water path, which this camera-level bypass does not calculate.
+
+The underlying waves and height queries are still available to buoyancy and
+wake calculations. `contains([x, y, z])` queries the authored dry region
+directly. Use this entry with `Water`. The separate `FFTOcean` entry has its own draw.
+The volume intersection follows [Boyd and Vandenberghe, *Convex Optimization* (2004), §2.2.4](https://web.stanford.edu/~boyd/cvxbook/).
+The production visual reference is [Unity HDRP's Island scene and water excluder](https://unity.com/blog/engine-platform/new-hdrp-water-system-in-2022-lts-and-2023-1).
+
 ## Icebergs and sea ice
 
 `@margoengine/water/ice` floats ice on any Water: a berg at its own waterline, a field of sea ice, and the white water

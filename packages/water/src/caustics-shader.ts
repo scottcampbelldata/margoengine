@@ -7,6 +7,7 @@ import {
   type CausticSurfaceShader,
 } from '@margoengine/post/caustics';
 import type { QueryState } from './query-state.js';
+import type { SurfaceExclusion } from './surface-effects.js';
 
 export { causticCopy, causticPartials } from '@margoengine/post/caustics';
 
@@ -34,10 +35,12 @@ export function waterSurface(state: QueryState): CausticSurfaceShader {
 export const causticBeams = (state: QueryState, shadows: string): string => beams(waterSurface(state), shadows);
 export const causticRange = (state: QueryState): string => range(waterSurface(state));
 /** Receivers only under the drawn water: the wet field's coverage and surface height. */
-export const causticProject = (shadows: string): string =>
+export const causticProject = (shadows: string, exclusion?: SurfaceExclusion): string =>
   project(shadows, {
     mask: {
-      bindings: '@group(0) @binding(6) var field:texture_2d<f32>;',
-      test: 'let wet=textureLoad(field,vec2i(uv*vec2f(textureDimensions(field))),0);\n if(wet.y==0.0||p.y>=wet.w){return vec3f(0);}',
+      bindings: '@group(0) @binding(6) var field:texture_2d<f32>;' + (exclusion?.shader(0, 9) ?? ''),
+      test:
+        'let wet=textureLoad(field,vec2i(uv*vec2f(textureDimensions(field))),0);\n if(wet.y==0.0||p.y>=wet.w){return vec3f(0);}' +
+        (exclusion ? 'if(waterExcluded(p)){return vec3f(0);}' : ''),
     },
   });

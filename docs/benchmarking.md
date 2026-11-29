@@ -525,6 +525,91 @@ without touching the ledger. Fixes and causes go in `bench/parity-causes.json`. 
 cause, or `{cause, knownBug, fixes: [{commit, tradeoff, rerun}]}`. The Margo side of every scene is in
 `bench/scenes/parity/`, and the three.js side in `engine-bench/margo-bench/parity/`.
 
+## Water, atmosphere and terrain references
+
+Use public feature descriptions and frames to choose visual comparisons. Hold world scale, camera
+path, exposure, resolution and the physical inputs fixed within each comparison. Score solver
+validation against independent measurements or a derived analytic bound. Margo's timed engine
+comparisons run when the speed phase opens.
+
+### Water and the shoreline
+
+The Water Pro captures give eight distinct checks. An original Margo coast scene should keep these
+controls observable when the camera travels from a shallow bay down to the bed and back out to sea.
+
+| Reference view | What to check in Margo |
+| --- | --- |
+| Shallow-water optics | The seabed remains visible from above in shallow water. An oblique viewing angle shifts the balance toward reflection, and an increasing water path darkens the bed. |
+| Open-ocean spectrum | Long swells and short crests remain distinguishable at water level. Fine glints subside with distance and the horizon joins the atmosphere. |
+| Layered foam | Distinguish breaking crest foam, residual foam and contact foam. The same shore alternates between wave groups without filling the shallows uniformly with foam. |
+| Floating hull | A boat's pitch and roll follow the same surface the camera sees. A single-point buoy and a multi-point hull respond at their own scale. |
+| Waterline crossing | One moving camera passes through the drawn surface. At the split frame, only wet rays receive underwater attenuation. Check dry interior and outside water in the same image. |
+| Seabed caustics | Refraction concentrates light on the bed. The pattern moves with the surface, fades with depth and leaves a dry deck free of projected caustics. |
+| Moving wake | Water displacement and persistent foam follow the stern and stay outside an open deck. Crossing wakes remain separately identifiable before overlap. |
+| Sea level to aerial | Camera travel preserves the near crests and the world-anchored phases. Check the LOD boundary and horizon at several elevations. |
+
+[Water Pro product captures](https://threejsroadmap.com/assets/threejs-water-pro) ·
+[Dan Greenheck's walkthrough](https://www.youtube.com/watch?v=L7K_bfI9iZc)
+
+Water Free documents two JONSWAP bands, authored Gerstner swells, crest and shoreline foam, and
+hull samples from its CPU-evaluated wave field. Spiri0 documents a storage-buffer IFFT and a distance
+LOD ocean, with a three-band 512-sample configuration. Margo's `water/fft` provides one to four GPU
+bands, folding foam and a snapshot query. The `Water` renderer supplies the horizon grid,
+Gerstner swells, shoreline optics and wake effects. A combined proof for FFT, swells and full water
+optics needs one displaced surface for sampling, shading and foam. Compare stern displacement and
+the visible waterline against that same surface at sea level and altitude.
+[Water Free feature overview](https://baditaflorin.github.io/threejs-water-free/) ·
+[Spiri0 ocean project overview](https://github.com/Spiri0/Threejs-WebGPU-IFFT-Ocean#readme) ·
+[Margo FFT evidence](../packages/water/test/fft.browser.mjs) ·
+[Margo horizon evidence](../packages/water/test/horizon.browser.mjs)
+
+Keep wake generation and dry interior visibility independently measurable. The Margo wake test
+compares the drawn displacement with the physics surface. The dry-boat case calls for a pitched
+open hull, an unmasked exterior wave and an above-to-below camera path. The hull cavity should
+remain dry through the depth, reflection and caustics passes. A harbour case can also exercise
+crossed wakes while preserving a steady view of the original wake sources.
+[Unity HDRP dry-boat example](https://unity.com/blog/engine-platform/new-hdrp-water-system-in-2022-lts-and-2023-1) ·
+[Kass and Miller's shallow-water formulation](https://ohiostate.pressbooks.pub/app/uploads/sites/45/2017/09/kass-miller.pdf) ·
+[Margo wake agreement](../packages/water/test/wake-agreement.browser.mjs)
+
+### Atmosphere and clouds
+
+Compare equal sun angles, world altitude, atmospheric composition, terrain depth and exposure.
+Sky colour, scene aerial perspective and sky-driven reflections should agree. Include a descending
+camera with a nonzero fog start and an orbital path that crosses the aerial LUT's distance limit.
+Margo has Hillaire sky and aerial-perspective entries, plus a depth-clipped volumetric cloud pass
+and an analytic exponential height haze. Its aerial perspective currently ends at the configured
+LUT distance. The compact fog tier composites attenuated surface radiance and directional
+in-scatter. Keep the near-ray integral and the long-range LUT boundary as separate correctness cases.
+[PMNDRS Sky and haze](https://sky.docs.pmnd.rs/guides/haze) ·
+[Hillaire's atmosphere model](https://doi.org/10.1111/cgf.14050) ·
+[WebGPU sky example](https://threejs.org/examples/webgpu_sky.html) ·
+[WebGPU raymarched cloud example](https://threejs.org/examples/webgpu_volume_cloud.html) ·
+[Margo height-fog proof](../packages/sky/test/fog-height-falloff.test.js)
+
+### Land and ground cover
+
+Use one seeded ridge, one valley and a coastline across several clipmap levels. The biome
+reference describes ridged and warped noise, slope and altitude materials, and GPU height
+generation. Ensure adjacent chunks agree at shared world coordinates, slope textures stay
+continuous across LOD seams, and water and vegetation sample the same elevation. Margo has
+seeded ridge and warp functions, material triplanar sampling and deterministic terrain erosion
+on CPU and Rust/Wasm. A GPU erosion tier should prove slope relaxation, outlet flow and
+sediment mass balance before it is compared for throughput.
+[Procedural landscape project description](https://github.com/CK42BB/procedural-landscapes-threejs#what-this-skill-does) ·
+[GPU geometry clipmaps](https://hhoppe.com/proj/gpugcm/) ·
+[Mei, Decaudin and Hu's hydraulic erosion](https://www-evasion.imag.fr/Publications/2007/MDH07/FastErosion_PG07.pdf) ·
+[Margo clipmap seam evidence](../packages/terrain/test/clipmap-anchor.browser.mjs)
+
+For foliage, use a seeded population, three visible LOD bands, a camera that crosses a culling
+boundary, and a gust with fixed timing and direction. Check visible counts, rooted stems,
+normal orientation and stable shadows through the gust. Margo packs visible instances on the
+GPU and applies the deformation in WGSL. Use the same instance transforms for the
+geometry and its shadow and include flexible plants at the limits of their authoring range.
+[Instanced geometry reference](https://threejs.org/docs/pages/InstancedMesh.html) ·
+[Habel, Kusternig and Wimmer's vegetation model](https://www.cg.tuwien.ac.at/research/publications/2009/Habel_09_PGT/) ·
+[Margo wind and shadow evidence](../packages/scatter/test/plant-gust.browser.mjs)
+
 ## Adding a suite
 
 1. Create `bench/suites/<name>.mjs` with a default export:

@@ -1359,7 +1359,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,563 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,567 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -13882,6 +13882,23 @@ files of 4 GiB or more (RF64 and BW64 are rejected by name). 32-bit PCM and 64-b
 formats is exact only for samples a Float32 holds. Integer output has no dither: 1.0 writes the largest value and
 values past 1.0 clamp.
 
+### Dry volumes in the Water renderer
+
+`WaterExclusions` accepts up to eight moving convex volumes. Each is a closed local box with up to
+twelve cutting planes. Compose several volumes for a concave interior. Keep the volume inside the
+solid hull so outside foam and displaced water can reach its boundary. Its pose and points use
+float32 world metres like the water mesh. It masks the rendered surface, its depth and reflection,
+and the underwater and caustic captures. A camera inside a dry volume gets the dry view. Choose
+these volumes for open decks and cockpits. A submerged cabin with a transparent window would
+require its own optical interface. Wave queries and hydrodynamic loads keep the underlying sea.
+
+### Scatter wind at high flexibility
+
+The rooted deformation keeps the vertical derivative at or above one half. Branch flutter keeps
+the horizontal derivative along the wind at or above one quarter. Both limits bound the actual
+displacement amplitudes before their normals are evaluated. The default stiffness stays within
+both envelopes.
+
 ### glTF PBR anisotropic sampling
 
 `maxAnisotropy` accepts the integers 1 through 16. It defaults to 1. It applies to imported
@@ -18951,6 +18968,15 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   the five `src` files `node scripts/umbrella.mjs` writes; `umbrella.mjs --check` (tests/umbrella.test.js) reports it.
 - **Fix:** ac8c52c4a6: the generated files.
 - **Regression:** `tests/umbrella.test.js` (already catches it; local CI runs it).
+
+### Fixed 2026-11-29: flexible foliage inverted in a gust (KB-SCATTER-WINDFOLD1)
+
+At the allowed stiffness of 0.1, a flexible stem could turn back on itself near the tip. Branch
+flutter could also reverse the horizontal vertex order. The old shader's local derivatives were
+negative in both cases. The deformation now bounds each displacement amplitude to keep the map
+positively oriented. The fixture checks the shipped positions and normals.
+
+[Wind deformation regression](../packages/scatter/test/instances.test.js)
 
 ### Fixed 2026-11-29: sky height fog included density before its start (KB-SKY-FOGSTART1)
 

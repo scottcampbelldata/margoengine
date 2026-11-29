@@ -2067,6 +2067,10 @@
       "types": "./dist/humans/body.d.ts",
       "import": "./dist/humans/body.js"
     },
+    "./humans/blink": {
+      "types": "./dist/humans/blink.d.ts",
+      "import": "./dist/humans/blink.js"
+    },
     "./humans/crowd": {
       "types": "./dist/humans/crowd.d.ts",
       "import": "./dist/humans/crowd.js"
@@ -6822,6 +6826,10 @@
     "./water/wake": {
       "types": "./dist/water/wake.d.ts",
       "import": "./dist/water/wake.js"
+    },
+    "./water/exclusions": {
+      "types": "./dist/water/exclusions.d.ts",
+      "import": "./dist/water/exclusions.js"
     },
     "./water/flow": {
       "types": "./dist/water/flow.d.ts",

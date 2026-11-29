@@ -11,6 +11,15 @@ export interface SurfaceEffect {
   prepare(context: Context): readonly GPUBindingResource[];
 }
 export const surfaceEffects = new WeakMap<object, SurfaceEffect[]>();
+
+/** The same submitted dry volumes used by the beauty pass and optional optical captures. */
+export interface SurfaceExclusion {
+  shader(group: number, binding: number): string;
+  resource(): GPUBufferBinding;
+  contains(point: ArrayLike<number>): boolean;
+}
+export const surfaceExclusions = new WeakMap<object, SurfaceExclusion>();
+
 export function addSurfaceEffect(surface: object, effect: SurfaceEffect): () => void {
   const entries = surfaceEffects.get(surface) ?? [];
   entries.push(effect);

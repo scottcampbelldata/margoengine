@@ -188,6 +188,16 @@ and scripts/compat-units-gpu-check.js on native WebGPU and ANGLE Direct3D 11 (al
 RTX A6000. Missing: a GPU scene that needs packing on a real 16-unit device (the check's scenes fit after the shared
 bindings); other GPUs not run.
 
+### Section 5 evidence: moving dry volumes and foliage gradients
+
+The optional Water exclusion entry shares one moved volume buffer between the main water pass,
+its reflection capture, and the surface fields used by underwater optics and caustics. The
+waterline test checks the surface's depth, foam and opaque deck visibility while moving the
+volume. The shared Scatter vertex deformation bounds its position derivatives so even very
+flexible stems and branch flutter keep a positive Jacobian in the geometry and shadow passes.
+The named CPU regressions evaluate the shipped WGSL and the existing sway browser fixture
+checks both renderer paths.
+
 ### Section 5 evidence: the near distance in sky height fog
 
 Sky fog reconstructs the visible point from scene depth and integrates density beyond the chosen

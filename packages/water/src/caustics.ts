@@ -10,6 +10,7 @@ import { beamPipeline, group, layerPass, render } from '../../shared/gpu.js';
 import type { Water, WaterShadowSource } from './index.js';
 import type { FFTOcean } from './fft.js';
 import { queryStates, type QueryState } from './query-state.js';
+import { surfaceExclusions } from './surface-effects.js';
 import { surfacePass } from './surface-pass.js';
 import { SurfaceCapture } from './surface-capture.js';
 import { causticBeams, causticCopy, causticPartials, causticProject, causticRange } from './caustics-shader.js';
@@ -324,9 +325,10 @@ export class Caustics implements EnginePlugin {
     c.encoder.copyTextureToTexture({ texture: target.resolvedColor }, { texture: this.opaque! }, [c.width, c.height]);
     target.copyDepth(c.encoder, this.depth!.createView(), 1, 'depth32float');
     const shadow = o.shadows?.pbr(1).declarations ?? '';
-    const key = target.resolvedColor.format + ':' + target.samples + ':' + shadow;
+    const exclusion = surfaceExclusions.get(this.surface);
+    const key = target.resolvedColor.format + ':' + target.samples + ':' + shadow + ':' + !!exclusion;
     if (key !== this.projectKey) {
-      const module = c.device.createShaderModule({ code: causticProject(shadow) });
+      const module = c.device.createShaderModule({ code: causticProject(shadow, exclusion) });
       const blend = {
         color: { srcFactor: 'one', dstFactor: 'one', operation: 'add' },
         alpha: { srcFactor: 'zero', dstFactor: 'one', operation: 'add' },
@@ -353,6 +355,7 @@ export class Caustics implements EnginePlugin {
         this.masks[1].createView(),
         this.sampler!,
         { buffer: this.range! },
+        ...(exclusion ? [exclusion.resource()] : []),
       ]),
     );
     if (o.shadows)
