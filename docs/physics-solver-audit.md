@@ -1642,6 +1642,27 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 2, the cells' one-term arm against a measured bounce (Claude laptop): level, not past.**
+  - Data: Diani, Gilormini and Agbobada (2014), a 25 mm acrylate ball dropped at 4 m/s on granite, 20 measured
+    restitutions from 20 to 193 C, the material's 40-term Prony series (Tref 64 C) and WLF shift from DMA alone, and
+    their Abaqus model of the full series.
+  - Method: per temperature, one term matched to the WLF-shifted series' G' and G'' at the impact's frequency pi / tc,
+    with tc the half-sine pulse of the ball's own impulse and peak force, iterated to a fixed point. No restitution
+    reading is used. Ball of cells 8 across (3,480), 1 microsecond pieces, 4 passes; the elastic ball gives 0.972.
+  - Result on the 14 temperatures their model covers (42 to 145.5 C): RMS 0.151 and worst 0.242 (78.1 C), against
+    their model's 0.147 and 0.248 (72.9 C). Over all 20: RMS 0.128.
+  - Cause of the gap: one Maxwell term has no long relaxation tail, so the rubbery side (103.8 to 123.9 C) is 0.02 to
+    0.05 above their model. A lumped viscoelastic Hertz impact (Lee and Radok 1960) with one term against the 40 shows
+    it: worst 0.274 against 0.239.
+  - Ruled out along the way: an impact frequency from Hertz's |G*| (the ball's contact is 1.5 times shorter); the
+    contact time from the centre of mass (a long low-force tail sent 93.6 C to 0.47); mesh (8 to 12 across within
+    0.01), step and passes; volume locking (Poisson 0.45 to 0.4998 changes it by 0.01). A cell under a sinusoidal
+    stretch follows Holzapfel's recurrence within 2.6% of the work.
+  - Next, on the coordinator's order: a Prony series on cells (relaxation as several {strength, time} terms). Point 2
+    stays open until it is at least as close as their model at both RMS and worst point.
+  - The old-kernel check: a1dec223b0's squeeze test fails on the pre-fix kernel, 279 times the elastic pressure
+    against a bound of 1e-5.
+
 - **2026-11-29, points 3, 4 and 5 re-scored (Claude laptop):**
   - Point 3, met. The rivals are three.js `physics_ammo_volume` and Babylon's V1 soft bodies, both Ammo's `btSoftBody`;
     PlayCanvas runs the same Ammo build, and Rapier has no 3D soft bodies. Ammo's volume has pressure, volume

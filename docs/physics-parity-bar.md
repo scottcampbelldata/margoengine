@@ -343,7 +343,9 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
     and more); point 4 (rigid both ways, water loads and wind, each with a test); point 5
     (`packages/physics/tests/soft-volume-extremes.test.js`, plus the KB-SOFT-VBDEDGES1 fix); point 6 (for many-body
     scenes); points 7 and 8.
-  - Open: point 2 for the cells' relaxing arm (a measured ball, Diani et al. 2013), and KB-SOFT-F32MOMENTUM1
+  - Open: point 2 for the cells' relaxing arm: against Diani et al.'s (2014) measured ball, one term gives RMS 0.151
+    and worst 0.242 against their finite element model's 0.147 and 0.248, so a Prony series is being built; and
+    KB-SOFT-F32MOMENTUM1
     (momentum kept within 1e-3, a known bug), both being built. The row stays REOPENED until both close.
   - The audit entry (`docs/physics-solver-audit.md`, SOFT-04) has each point.
 
