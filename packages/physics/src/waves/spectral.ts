@@ -99,10 +99,16 @@ const BREAKER_INDEX = 0.73;
 const LIMITER = 0.1;
 const ALPHA_PM = 8.1e-3;
 
-/** The wavenumber of waves of frequency `f` Hz in water `depth` m deep under gravity `g`: sigma^2 = g k tanh(k d). */
-export function wavenumber(f: number, depth: number, g = gravityMagnitude(DEFAULT_GRAVITY)): number {
+/**
+ * The wavenumber of waves of frequency `f` Hz in water `depth` m deep under gravity `g`: sigma^2 = g k tanh(k d), or with
+ * `capillarity` (the surface tension over the water's density, m^3/s^2; 7.2e-5 for sea water) the capillary-gravity
+ * relation sigma^2 = (g k + capillarity k^3) tanh(k d) (Lamb, Hydrodynamics, 6th ed. 1932, art. 267). 0, the default,
+ * is gravity waves alone, exact to 1e-4 below 1 Hz.
+ */
+export function wavenumber(f: number, depth: number, g = gravityMagnitude(DEFAULT_GRAVITY), capillarity = 0): number {
   const sigma = TWO_PI * f,
     deep = (sigma * sigma) / g;
+  if (capillarity > 0) return capillaryWavenumber(sigma, depth, g, capillarity);
   if (!(depth < 1e6)) return deep;
   if (!(depth > 0)) return 0;
   // Newton on F(k) = g k tanh(k d) - sigma^2, from the larger of the deep and shallow wavenumbers, both at most the root
@@ -114,6 +120,34 @@ export function wavenumber(f: number, depth: number, g = gravityMagnitude(DEFAUL
       t = tanhOf(kd),
       f0 = g * k * t - sigma * sigma,
       df = g * t + g * kd * (1 - t * t),
+      next = k - f0 / df;
+    if (!(next > 0)) {
+      k = k / 2;
+      continue;
+    }
+    const change = next > k ? next - k : k - next;
+    k = next;
+    if (change <= 1e-15 * k) break;
+  }
+  return k;
+}
+
+// Newton on F(k) = (g k + c k^3) tanh(k d) - sigma^2, c the capillarity. F is increasing and convex for k > 0 (each factor
+// is positive, increasing and convex), so from any start Newton lands above the root after at most one step and then
+// falls to it monotonically. The start is the deep-water bound min(sigma^2 / g, (sigma^2 / c)^(1/3)), above the deep root.
+function capillaryWavenumber(sigma: number, depth: number, g: number, c: number): number {
+  if (!(depth > 0)) return 0;
+  const s2 = sigma * sigma,
+    deep = !(depth < 1e6),
+    gravity = s2 / g,
+    capillary = pow(s2 / c, 1 / 3);
+  let k = gravity < capillary ? gravity : capillary;
+  for (let i = 0; i < 100; i++) {
+    const kd = k * depth,
+      t = deep ? 1 : tanhOf(kd),
+      w = g * k + c * k * k * k,
+      f0 = w * t - s2,
+      df = (g + 3 * c * k * k) * t + (deep ? 0 : w * depth * (1 - t * t)),
       next = k - f0 / df;
     if (!(next > 0)) {
       k = k / 2;
@@ -260,6 +294,136 @@ export function jonswap(
       );
   }
   energy.set(candidate);
+  return out;
+}
+
+/** A wind sea from its wind alone, gravity waves to capillary ripples: the input of {@link elfouhaily}. */
+export interface WindSea {
+  /** Wind speed 10 m above the water, m/s, 3 to 30. */
+  wind: number;
+  /** Direction the wind blows (and the waves run) toward, radians from +x toward +z. */
+  direction: number;
+  /** Inverse wave age U10 / c_p, 0.84 (a fully developed sea, the default) to 5 (a young sea short of fetch). */
+  inverseWaveAge?: number;
+  /** Surface tension of the water, N/m, 0.01 to 0.1 (default 0.0735, sea water at 20 C). */
+  surfaceTension?: number;
+}
+
+/** Sea water's surface tension at 20 C, N/m: the default of {@link elfouhaily}. */
+export const SEA_SURFACE_TENSION = 0.0735;
+
+/**
+ * The unified directional spectrum of Elfouhaily, Chapron, Katsaros and Vandemark (1997), "A unified directional spectrum
+ * for long and short wind-driven waves", J. Geophys. Res. 102(C7), 15781-15796, doi:10.1029/97JC00467: one spectrum
+ * from the spectral peak to the gravity-capillary waves of 1.7 cm, from the wind speed and the sea's wave age, so a sea
+ * synthesised from it has the measured slopes of a wind-roughened surface (sun glitter), not only its heights. Written
+ * on the grid of `out` (its frequencies may run to capillary waves, about 300 Hz): E(f, theta) = S(k) Phi(k, theta)
+ * dk/df, the wavenumber of each frequency from the capillary-gravity dispersion relation over the spectrum's depth.
+ *
+ * The paper's equations: S(k) = k^-3 (B_l + B_h) (30); the long waves B_l = 1/2 alpha_p (c_p / c) F_p (31) with F_p =
+ * L_PM J_p exp(-Omega / sqrt(10) (sqrt(k / k_p) - 1)) (32), L_PM = exp(-5/4 (k_p / k)^2), J_p = gamma^Gamma, Gamma =
+ * exp(-(sqrt(k / k_p) - 1)^2 / (2 sigma^2)), gamma = 1.7 (Omega < 1) or 1.7 + 6 log10(Omega), sigma = 0.08 (1 + 4
+ * Omega^-3), k_p = g Omega^2 / U10^2 (2, 3), alpha_p = 6e-3 sqrt(Omega) (34); the short waves B_h = 1/2 alpha_m (c_m / c)
+ * F_m (40), F_m = L_PM exp(-1/4 (k / k_m - 1)^2) (41, with the long waves' L_PM as the paper's Figure 10b draws it: (41)
+ * alone gives B_h an elevation variance that grows without bound toward long waves), c_m = sqrt(2 g / k_m), k_m = sqrt(g
+ * / (T / rho)) (370 rad/m for sea water), alpha_m = 1e-2 (1 + ln(u* / c_m)) for u* < c_m, 1e-2 (1 + 3 ln(u* / c_m))
+ * above (44); the phase speed c = sqrt(g / k (1 + (k / k_m)^2)) (24); the spread Phi = (1 + Delta cos 2 phi) / (2 pi)
+ * (49) with Delta = tanh(ln 2 / 4 + 4 (c / c_p)^2.5 + 0.13 (u* / c_m) (c_m / c)^2.5) (57, 59). The friction velocity is u*
+ * = sqrt(C_D) U10 with Wu's drag coefficient C_D = (0.8 + 0.065 U10) 1e-3 (J. Wu, "Wind-stress coefficients over sea
+ * surface from breeze to hurricane", J. Geophys. Res. 87(C12), 1982), as the paper's section 6.3 takes it (u* = 0.38 m/s
+ * at 10 m/s, its Figure 11).
+ *
+ * The paper's spectrum is centrosymmetric: it does not say which way a wave runs. Here every wave runs into the wind's
+ * half plane, Phi doubled there (a wave across the wind split between both sides), which keeps every even moment of the
+ * surface: its heights and its slopes up and across the wind.
+ * @throws MargoError (code 'unsupported', help link wave-spectrum) for a wind, direction, wave age or surface tension out
+ * of range, or a grid that is not positive increasing frequencies with an energy word per bin.
+ */
+export function elfouhaily(
+  sea: WindSea,
+  out: WaveSpectrumSample,
+  g = gravityMagnitude(DEFAULT_GRAVITY),
+): WaveSpectrumSample {
+  const { wind, direction, inverseWaveAge = 0.84, surfaceTension = SEA_SURFACE_TENSION } = sea ?? ({} as WindSea);
+  if (!(wind >= 3 && wind <= 30))
+    throw waveError('unsupported', `Elfouhaily's spectrum takes a wind of 3 to 30 m/s at 10 m (got ${wind}).`);
+  if (!Number.isFinite(direction))
+    throw waveError('unsupported', `A wind sea's direction is finite radians (got ${direction}).`);
+  if (!(inverseWaveAge >= 0.84 && inverseWaveAge <= 5))
+    throw waveError(
+      'unsupported',
+      `Elfouhaily's inverse wave age runs from 0.84 (fully developed) to 5 (young) (got ${inverseWaveAge}).`,
+    );
+  if (!(surfaceTension >= 0.01 && surfaceTension <= 0.1))
+    throw waveError(
+      'unsupported',
+      `A surface tension is 0.01 to 0.1 N/m (got ${surfaceTension}); sea water is 0.0735.`,
+    );
+  if (!(g > 0 && Number.isFinite(g))) throw waveError('unsupported', `Gravity is finite above 0 (got ${g}).`);
+  const { frequencies: fs, directions: ds, energy, depth, density } = out ?? ({} as WaveSpectrumSample);
+  if (!(fs?.length && ds?.length && energy?.length === fs.length * ds.length && typeof energy.set === 'function'))
+    throw waveError(
+      'unsupported',
+      "Elfouhaily's spectrum needs a nonempty frequency and direction grid and an energy word per bin; pass a matching spectrum buffer.",
+    );
+  let previous = 0;
+  for (const frequency of fs)
+    if (!(frequency > previous && Number.isFinite(frequency)))
+      throw waveError(
+        'unsupported',
+        'The frequencies must increase from positive finite hertz; fix the frequency grid.',
+      );
+    else previous = frequency;
+  if (!ds.every(Number.isFinite))
+    throw waveError('unsupported', 'The directions must be finite radians; fix the direction grid.');
+  if (!(depth >= 0) || (depth > 0 && !(density > 0 && Number.isFinite(density))))
+    throw waveError(
+      'unsupported',
+      `A spectrum's depth is at least 0 and its density finite above 0 (got ${depth}, ${density}).`,
+    );
+  if (!(depth >= 1e-3)) {
+    energy.fill(0);
+    return out;
+  }
+  const nf = fs.length,
+    nd = ds.length,
+    capillarity = surfaceTension / density,
+    km = Math.sqrt(g / capillarity),
+    cm = Math.sqrt((2 * g) / km),
+    omegaAge = inverseWaveAge,
+    kp = (g * omegaAge * omegaAge) / (wind * wind),
+    phase = (k: number): number => Math.sqrt((g / k) * (1 + (k / km) * (k / km))),
+    cp = phase(kp),
+    alphaP = 6e-3 * Math.sqrt(omegaAge),
+    gamma = omegaAge <= 1 ? 1.7 : 1.7 + (6 * ln(omegaAge)) / ln(10),
+    sigma = 0.08 * (1 + 4 / (omegaAge * omegaAge * omegaAge)),
+    friction = Math.sqrt((0.8 + 0.065 * wind) * 1e-3) * wind,
+    ratio = friction / cm,
+    alphaM = 1e-2 * (ratio < 1 ? 1 + ln(ratio) : 1 + 3 * ln(ratio)),
+    deep = !(depth < 1e6);
+  for (let i = 0; i < nf; i++) {
+    const f = fs[i]!,
+      w = TWO_PI * f,
+      k = wavenumber(f, depth, g, capillarity),
+      c = phase(k),
+      root = Math.sqrt(k / kp) - 1,
+      lpm = exp(-1.25 * (kp / k) * (kp / k)),
+      jp = pow(gamma, exp(-(root * root) / (2 * sigma * sigma))),
+      bl = 0.5 * alphaP * (cp / c) * lpm * jp * exp((-omegaAge / Math.sqrt(10)) * root),
+      bh = 0.5 * alphaM * (cm / c) * lpm * exp(-0.25 * (k / km - 1) * (k / km - 1)),
+      s = (bl + bh) / (k * k * k),
+      delta = tanhOf(ln(2) / 4 + 4 * pow(c / cp, 2.5) + 0.13 * ratio * pow(cm / c, 2.5)),
+      // dk/df = 2 pi / c_g, c_g = d(w^2)/dk / (2 w), from the dispersion relation the sea itself solves.
+      t = deep ? 1 : tanhOf(k * depth),
+      slope = (g + 3 * capillarity * k * k) * t + (deep ? 0 : (g * k + capillarity * k * k * k) * depth * (1 - t * t)),
+      dkdf = (TWO_PI * 2 * w) / slope;
+    for (let j = 0; j < nd; j++) {
+      const a = ds[j]! - direction,
+        along = cos(a),
+        half = along > 1e-9 ? 2 : along < -1e-9 ? 0 : 1;
+      energy[i * nd + j] = half > 0 ? ((s * half * (1 + delta * cos(2 * a))) / TWO_PI) * dkdf : 0;
+    }
+  }
   return out;
 }
 

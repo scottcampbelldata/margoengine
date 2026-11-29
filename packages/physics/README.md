@@ -4354,6 +4354,34 @@ console.log(sea.pressure(10, -20, 0, 3.5) > 1025 * 9.81 * 19); // true: about 20
 console.log(sea.debugRender({time: 3.5, lines: 9}).vertices.length); // 1026: 144 grid segments and 9 three-segment arrows, 6 numbers each
 ```
 
+**Slopes and ripples: a wind sea to the centimetre.** `elfouhaily(windSea, spectrum)` writes the unified spectrum of
+Elfouhaily, Chapron, Katsaros and Vandemark (1997) from the wind alone: the long waves of a JONSWAP sea and the short
+gravity and capillary waves down to the 1.7 cm ripples that set a surface's sun glitter. `windSea` is `{wind, direction,
+inverseWaveAge?, surfaceTension?}`: the wind 10 m up (3 to 30 m/s) and the direction it blows toward, the inverse wave age
+U10 / c_p (default 0.84, a fully developed sea; up to 5 for a young sea) and the water's surface tension (default
+`SEA_SURFACE_TENSION`, 0.0735 N/m). Give the sea the same tension (`SpectralSea` `surfaceTension`, default 0: gravity
+waves alone), so each ripple takes the capillary-gravity wavenumber (`wavenumber(f, depth, g, T / rho)`) and its pressure
+the curved surface's. The sea's slopes then match the glitter slopes measured from space within their spread at every wind
+from 3 to 15 m/s (`tests/sea-slopes.test.js`; up the wind below 6 m/s the paper's own model reads up to 34 % high,
+`docs/limits.md`). Run the grid to about 300 Hz with some 160 log-spaced frequencies.
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {SEA_SURFACE_TENSION, elfouhaily, significantHeight} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 160}, (_, i) => 0.03 * (400 / 0.03) ** (i / 159)),
+  directions: Float64Array.from({length: 36}, (_, j) => (2 * Math.PI * j) / 36),
+  energy: new Float64Array(160 * 36),
+  depth: Infinity,
+  density: 1025,
+};
+elfouhaily({wind: 10, direction: 0}, spectrum); // a fully developed sea under a 10 m/s wind toward +x
+const sea = new SpectralSea({waves: spectrum, surfaceTension: SEA_SURFACE_TENSION});
+console.log(significantHeight(spectrum).toFixed(1)); // 2.6 (m)
+console.log(sea.waveCount > 2000); // true: from 90 m waves to centimetre ripples
+```
+
 ### Wakes: the water a hull pushes (`WakeSolver`, `@margoengine/physics/sea`)
 
 `WakeSolver` is SEA-04: the local free surface a hull disturbs, on a grid around the ship, stepped by the world. Each

@@ -25,6 +25,10 @@
 //   p = rho g (sum A cosh(k (y + D)) / cosh(k D) cos(theta) - y),
 // the hydrostatic pressure plus each wave's dynamic pressure, falling off with depth as the velocity does.
 //
+// With `surfaceTension` each wave takes the capillary-gravity relation omega^2 = (g k + T k^3 / rho) tanh(k D) (Lamb 1932,
+// art. 267) and its dynamic pressure rho omega^2 / (k tanh(k D)) = rho (g + T k^2 / rho) per unit height: the Laplace jump
+// of the curved surface is in it.
+//
 // Accepted differences, by method: linear (first-order) waves, so crests and troughs are alike (no Stokes asymmetry and no
 // breaking: SEA-13 and FLUID-03); the orbital velocity between the still-water level and a crest takes its value at the
 // still-water level (linear theory has none above it); a flat bottom under each place, at the spectrum's depth; the spectrum
@@ -101,6 +105,13 @@ export interface SpectralSeaOptions {
   /** The water's temperature, K, when no current gives one (default 288.15). */
   temperature?: number;
   /**
+   * Surface tension of the water, N/m, 0 or 0.01 to 0.1: with it each wave's wavenumber follows the capillary-gravity
+   * dispersion relation, so a spectrum that runs to ripples of centimetres (`elfouhaily` of `@margoengine/physics/waves`,
+   * pass `SEA_SURFACE_TENSION`, 0.0735) gives their true lengths, slopes and the pressure of the curved surface. Default
+   * 0: gravity waves alone, which changes a 1 Hz wave's length by 1e-4 and the sea's long waves by less.
+   */
+  surfaceTension?: number;
+  /**
    * Local surfaces added to the waves: a hull's wake ({@link WakeSolver}), or anything that samples a height, slope and
    * surface velocity at a point (default none). They add to `sample`, `elevation` and `pressure`, and to the water below
    * the surface where the patch gives its velocity there (`velocityAt`: a WakeSolver made with `waterBelow`).
@@ -158,6 +169,7 @@ export class SpectralSea implements SeaSurface {
   private readonly current?: FlowField;
   private readonly g: number;
   private readonly temperature: number;
+  private readonly tension: number;
   private spectrum!: WaveSpectrumSample;
   // One entry per wave with energy: amplitude, wavevector, its direction, frequency and phase.
   private amp = new Float64Array(0);
@@ -166,6 +178,8 @@ export class SpectralSea implements SeaSurface {
   private k = new Float64Array(0);
   private omega = new Float64Array(0);
   private phase = new Float64Array(0);
+  // Each wave's dynamic pressure over the hydrostatic, omega^2 / (g k tanh(k D)): 1 + (T / rho) k^2 / g (1 with no tension).
+  private lift = new Float64Array(0);
   private count = 0;
   // Scratch of refresh: each direction's draw and the bin's waves in their seeded order.
   private lots = new Float64Array(0);
@@ -195,6 +209,7 @@ export class SpectralSea implements SeaSurface {
       current,
       gravity = gravityMagnitude(DEFAULT_GRAVITY),
       temperature = 288.15,
+      surfaceTension = 0,
       patches = [],
     } = options ?? ({} as never);
     if (!waves || typeof waves !== 'object')
@@ -213,6 +228,10 @@ export class SpectralSea implements SeaSurface {
       throw seaError(
         `A water temperature is finite kelvin above 0 (got ${temperature}); pass kelvin such as 288.15 (15 C).`,
       );
+    if (!(surfaceTension === 0 || (surfaceTension >= 0.01 && surfaceTension <= 0.1)))
+      throw seaError(
+        `A surface tension is 0 (gravity waves alone) or 0.01 to 0.1 N/m (got ${surfaceTension}); sea water is 0.0735.`,
+      );
     if (current !== undefined && (typeof current.sample !== 'function' || current.medium !== 'water'))
       throw seaError('A current is a flow field of water (medium "water"); pass one, or none.');
     this.waves = waves;
@@ -221,6 +240,7 @@ export class SpectralSea implements SeaSurface {
     this.current = current;
     this.g = gravity;
     this.temperature = temperature;
+    this.tension = surfaceTension;
     if (!Array.isArray(patches) || patches.some((p) => typeof p?.sample !== 'function'))
       throw seaError("A sea's patches are surfaces with sample(x, z); pass WakeSolvers or none.");
     this.patches = patches;
@@ -280,7 +300,7 @@ export class SpectralSea implements SeaSurface {
       const factor = deep
         ? exp(k * level)
         : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
-      dynamic += this.amp[n]! * factor * c;
+      dynamic += this.amp[n]! * this.lift[n]! * factor * c;
     }
     // A patch (a wake) raises the surface over the point: its height adds to the pressure as water above, the first order
     // of its own dynamic pressure at depths small next to its wavelengths.
@@ -361,9 +381,11 @@ export class SpectralSea implements SeaSurface {
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
     if (this.amp.length !== nf * nd) {
-      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase'] as const) this[name] = new Float64Array(nf * nd);
+      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase', 'lift'] as const)
+        this[name] = new Float64Array(nf * nd);
     }
     const dtheta = TWO_PI / nd,
+      capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0,
       random = new Uint32Array(4),
       lots = this.lots.length >= nd ? this.lots : (this.lots = new Float64Array(nd)),
       order = this.order.length >= nd ? this.order : (this.order = new Int32Array(nd));
@@ -391,12 +413,13 @@ export class SpectralSea implements SeaSurface {
       for (let r = 0; r < m; r++) {
         const j = order[r]!,
           f = fi + df * ((r + 0.5) / m - 0.5),
-          k = wavenumber(f, s.depth, this.g);
+          k = wavenumber(f, s.depth, this.g, capillarity);
         if (!(k > 0)) continue;
         const theta = ds[j]!;
         philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
         this.amp[n] = Math.sqrt(2 * energy[i * nd + j]! * df * dtheta);
         this.k[n] = k;
+        this.lift[n] = 1 + (capillarity * k * k) / this.g;
         this.kx[n] = k * cos(theta);
         this.kz[n] = k * sin(theta);
         this.omega[n] = TWO_PI * f;

@@ -13728,6 +13728,25 @@ exercise the same public bake as imported and procedural hulls.
   in 1 - e^(-x)). The 1 mm floor of water that holds waves: J. McCowan, "On the highest wave of permanent type",
   Philosophical Magazine 38(233), 351-358, 1894, https://doi.org/10.1080/14786449408620643 (a wave is at most 0.78 of the
   depth high). `oneLessExp` is the Taylor series of 1 - e^(-u) in Horner form, own construction.
+- Slopes and capillary waves (2026-11-29, P10 point 2, `tests/sea-slopes.test.js`): `elfouhaily` of
+  `packages/physics/src/waves/spectral.ts` is written from T. Elfouhaily, B. Chapron, K. Katsaros and D. Vandemark, "A
+  unified directional spectrum for long and short wind-driven waves", J. Geophys. Res. 102(C7), 15781-15796, 1997,
+  https://doi.org/10.1029/97JC00467 (open copy https://archimer.ifremer.fr/doc/00091/20226, read: eqs. 2-3, 24, 30-34,
+  40-44, 49, 57-61, A2-A6, Figures 10 and 11; its short-wave side effect takes the long waves' L_PM as Figure 10b draws
+  it). Friction velocity: J. Wu, "Wind-stress coefficients over sea surface from breeze to hurricane", J. Geophys. Res.
+  87(C12), 9704-9706, 1982, https://doi.org/10.1029/JC087iC12p09704 (C_D = (0.8 + 0.065 U10) 1e-3, as the paper's
+  section 6.3 names it). The capillary-gravity dispersion relation and the Laplace pressure of a curved surface: H. Lamb,
+  Hydrodynamics, 6th ed., Cambridge, 1932, art. 267. Held-out slopes: C.-A. Guerin, V. Capelle and J.-M. Hartmann,
+  "Revisiting the Cox and Munk wave-slope statistics using IASI observations of the sea surface", 2023,
+  https://arxiv.org/abs/2210.05456 (CC BY 4.0, Table 1 and the spread of section 6.3), compared with C. Cox and W. Munk,
+  "Measurement of the roughness of the sea surface from photographs of the sun's glitter", J. Opt. Soc. Am. 44(11),
+  838-850, 1954 (eq. 12 of Guerin et al.), and F.-M. Breon and N. Henriot, "Spaceborne observations of ocean glint
+  reflectance and modeling of wave slope distributions", J. Geophys. Res. 111, C06005, 2006,
+  https://doi.org/10.1029/2005JC003343 (as Guerin et al. report it; the PDF host refused). Sea water's surface tension:
+  K. G. Nayar, D. Panchanathan, G. H. McKinley and J. H. Lienhard, "Surface tension of seawater", J. Phys. Chem. Ref.
+  Data 43, 043103, 2014, https://doi.org/10.1063/1.4899037 (about 73.5 mN/m at 20 C and salinity 35 g/kg). The linear
+  sea's crests were also held against the CDIP buoy's crests: 0.6 to 1.4 of their 3-hour scatter low, as a second-order
+  sea's bound harmonics raise them, so the crest check waits on point 1's second-order tier.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

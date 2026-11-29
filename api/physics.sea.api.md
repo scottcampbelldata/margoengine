@@ -62,6 +62,7 @@ export interface SpectralSeaOptions {
     current?: FlowField;
     gravity?: number;
     temperature?: number;
+    surfaceTension?: number;
     patches?: readonly SeaPatch[];
 }
 

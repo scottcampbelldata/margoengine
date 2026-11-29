@@ -7,6 +7,8 @@ import { Bed, WaveSpectrumField, WaveSpectrumSample, Wind } from "@margoengine/m
 
 export const FRESH_WATER_DENSITY = 1000;
 
+export const SEA_SURFACE_TENSION = 0.0735;
+
 export const SEA_WATER_DENSITY = 1025;
 
 export interface SeaState {
@@ -103,7 +105,16 @@ export interface WaveTransportWorkerWork {
     readonly pairedUpdates: number;
 }
 
+export interface WindSea {
+    wind: number;
+    direction: number;
+    inverseWaveAge?: number;
+    surfaceTension?: number;
+}
+
 export function bandWidth(fs: Float64Array, i: number): number;
+
+export function elfouhaily(sea: WindSea, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 
 export function groupVelocity(f: number, depth: number, g?: number): number;
 
@@ -115,7 +126,7 @@ export function significantHeight(spectrum: WaveSpectrumSample): number;
 
 export function waveActionBoundary(name: string): WaveActionBoundary;
 
-export function wavenumber(f: number, depth: number, g?: number): number;
+export function wavenumber(f: number, depth: number, g?: number, capillarity?: number): number;
 
 // Not exported from this entry, but used by the exports above:
 

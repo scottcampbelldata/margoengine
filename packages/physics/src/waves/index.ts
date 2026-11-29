@@ -6,7 +6,9 @@ export {
   WAVE_LAYOUT,
   WAVE_SPECTRUM_FIELD,
   WaveSolver,
+  SEA_SURFACE_TENSION,
   bandWidth,
+  elfouhaily,
   groupVelocity,
   jonswap,
   peakFrequency,
@@ -14,6 +16,7 @@ export {
   wavenumber,
   type SeaState,
   type WaveParams,
+  type WindSea,
   type WaveSolverNativeOptions,
 } from './spectral.js';
 export type { WaveTransportWorkerWork, WaveTransportWorkCounts } from './transport-kernel.js';
