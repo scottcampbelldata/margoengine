@@ -4200,7 +4200,7 @@ On Scott's order of 2026-11-28 both rows are built on the laptop. The first piec
 BREAK-05 is built yet. The film need is the sea battle's round shot (`vfx/gunfire`: flight, water ricochet, oak
 penetration, splinters, hull holes) and the Fauld fragments.
 
-BREAK-04, 0 of 8 met:
+BREAK-04, 2 of 8 met (points 5 and 8, and those only for the flight law that exists):
 
 1. **Tiers: open.** One model, the point mass. The modified point mass (spin drift, yaw of repose, Magnus) is not
    built, so there is no option between two.
