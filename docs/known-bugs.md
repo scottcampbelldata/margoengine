@@ -528,7 +528,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   repeat lands next to the first and is dropped. Regression test: `contacts_only_pinned_vertices_share_are_left_out_
   and_the_rest_are_the_same_with_less_work` in `packages/physics/kernel/tests/cloth.rs` (each edge pair once).
 
-### Open 2026-11-29: cloth caught between two moving bodies blows up (KB-SOFT-PINCH1, physics soft)
+### Fixed 2026-11-29: cloth caught between two moving bodies blew up (KB-SOFT-PINCH1, physics soft)
 
 - **Repro:** in Node, `new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 })`, `SoftBodies.attach`, a
   `SoftBodyDesc.cloth([-0.15, 1.3, 0], [0.025, 0, 0], [0, -0.025, 0], 13, 13)` strip with its top row pinned (particles
@@ -553,6 +553,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   is left: the exact solve needs a bound on how far one piece may move a particle for an unmet set (a proximal term on
   the move, or a trust region in place of the line search alone), and the thickness of a pinch has to agree between a
   triangle's face contacts and its corners' contacts. The coat's body stays as particle reach, not colliders, until then.
+- **Fix (2026-11-29), three causes, each found with the per-stage moves of the repro:** (1) **the thickness gives way to the
+  gap** (soft-kernel `pinch.rs`): once a piece, before any solve, two contacts of one particle with different bodies whose
+  normals face each other take `(2 r - g_a - g_b) / 2` off each one's thickness (all of it from 120 degrees apart, the part
+  `-n_a . n_b / 0.5` below that, none at a right angle), so the particle keeps half the gap each side where it stands (the
+  middle of the overlap when the two bodies overlap each other); a face contact in the pinch leaves the sheet to its corners,
+  since a triangle against a round body is nearer it than its corners by the body's sagitta and both cannot be met; (2) **the
+  contacts that gave way are made inelastic together** (Jacobi, `pinch_velocities`): one at a time, each set the particle to its
+  own body's speed, so it left toward the other body at the speed of whichever came last; (3) **a body placed with
+  `setNextPosition` moves at the speed that reaches its target over the step** (`stepMotion` in `soft.ts`): the soft step runs
+  before the rigid step works that speed out, so a kinematic body that had stopped was carried on at the last step's speed, a
+  piece at a time, into the other body (the 1.4 m/s repro's capsules were met 2.2 cm deeper than they stood). The strip now
+  stays still closed on from both sides at 0.1 to 1.4 m/s; pushed against a stopped capsule its fastest particle is the
+  pusher's speed (0.18, 0.85 and 1.40 m/s at 0.1, 0.7 and 1.4 m/s, under the derived 2 v + d sqrt(g / L)); the pinched row ends
+  in the 2 mm gap, the hold's energy never rises over a half second, and the bits are the same on 1 and 4 threads. Regression
+  test: `packages/physics/tests/soft-cloth-pinch.test.js`.
+
+### Open 2026-11-29: soft-kernel face test `a_ball_pressed_into_a_triangle_is_pushed_out_along_the_triangles_normal_with_no_spin` fails on main (KB-SOFT-FACEBALL1, physics soft)
+
+- **Repro:** `cargo test --release --test face a_ball_pressed` in `packages/physics/soft-kernel` at b2209a4d35 (sources taken
+  with `git archive`, no local change): "the gap is the thickness again: 0.006208343" against 0.01, so after one piece and one
+  pass of `apply_faces` the triangle under the 1 cm ball has opened 6.2 mm of its 10 mm. Found by the cloth lane on 2026-11-29.
+- **Cause:** not traced yet. The test runs `substep_pre` (whose exact solve, `rigid.rs`, already holds the face row) before
+  `apply_faces`; which of the two leaves the gap short is the first thing to measure.
 
 ### Open 2026-11-29: a hanging cloth of rigid edges steps 27 times slower than a falling one (KB-SOFT-PINSLOW1, physics soft)
 

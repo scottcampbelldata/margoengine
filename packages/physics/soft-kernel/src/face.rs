@@ -182,7 +182,7 @@ impl World {
             if corners.iter().any(|&k| self.linked_to(k, c)) {
                 continue;
             }
-            let d = gap - self.fc_r[f];
+            let d = gap - self.face_room(f);
             if d >= 0.0 {
                 continue;
             }
@@ -252,27 +252,12 @@ impl World {
     pub(crate) fn face_velocities(&mut self) {
         let tau = self.tau_end;
         for f in 0..self.faces {
-            if self.fc_row[f] == NONE {
-                continue;
-            }
             // Only a contact the piece pushed on (Mueller et al. 2020, section 3.6: the velocity pass is over the contacts the
-            // position pass made).
-            if self.fc_j[f] <= 0.0 {
+            // position pass made), and one that did not give way to a pinch (pinch.rs takes those first, together).
+            if self.fc_s[f] > 0.0 {
                 continue;
             }
-            let c = (self.fc_row[f] - 1) as usize;
-            let carried = [self.mx[c], self.my[c], self.mz[c]];
-            let found = [self.fc_px[f], self.fc_py[f], self.fc_pz[f]];
-            let sv = [self.fc_vx[f], self.fc_vy[f], self.fc_vz[f]];
-            let spin = [self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]];
-            let Some((corners, weights, n, q, gap)) = self.face_meet(f, c, tau, carried, spin, [0.0; 3], [0.0, 0.0, 0.0, 1.0]) else { continue };
-            if corners.iter().any(|&k| self.linked_to(k, c)) {
-                continue;
-            }
-            if gap - self.fc_r[f] > 0.002 {
-                continue;
-            }
-            let vb = self.surface_velocity(c, q, found, sv);
+            let Some((c, corners, weights, n, q, vb, wt, wb)) = self.face_velocity_row(f, tau) else { continue };
             let mut vx = [0.0f32; 3];
             for k in 0..3 {
                 let i = corners[k];
@@ -282,11 +267,6 @@ impl World {
             }
             let rel = [vx[0] - vb[0], vx[1] - vb[1], vx[2] - vb[2]];
             let vn = rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2];
-            let wt = self.face_inverse_mass(c, corners, weights);
-            let wb = self.body_inverse_mass(c, q, n);
-            if wt + wb <= 0.0 {
-                continue;
-            }
             let jn = vn / (wt + wb);
             // Only the normal: friction is the exact solve's (rigid.rs, `friction_solve`), and holding the slide here as well
             // would count each push twice.
@@ -299,22 +279,7 @@ impl World {
                     self.vz[corners[k]] -= s * j[2];
                 }
             }
-            self.jx[c] += j[0];
-            self.jy[c] += j[1];
-            self.jz[c] += j[2];
-            let moment = [q[1] * j[2] - q[2] * j[1], q[2] * j[0] - q[0] * j[2], q[0] * j[1] - q[1] * j[0]];
-            self.kx[c] += moment[0];
-            self.ky[c] += moment[1];
-            self.kz[c] += moment[2];
-            if self.wm[c] > 0.0 {
-                self.lvx[c] += j[0] * self.wm[c];
-                self.lvy[c] += j[1] * self.wm[c];
-                self.lvz[c] += j[2] * self.wm[c];
-                let (wx, wy, wz) = self.inverse_inertia(c, moment[0], moment[1], moment[2]);
-                self.avx[c] += wx;
-                self.avy[c] += wy;
-                self.avz[c] += wz;
-            }
+            self.velocity_impulse(c, j, q);
         }
         for f in 0..self.faces {
             self.fc_j[f] = 0.0;

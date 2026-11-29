@@ -11,7 +11,7 @@ import type { PhysicsBody } from './body.js';
 import type { PhysicsCollider } from './collider.js';
 import type { NativePhasePool } from './native-phase-pool.js';
 import type { ColliderSettings } from './shapes.js';
-import { checkVec, type Quat, type Vec3 } from './math.js';
+import { checkVec, multiplyQuat, type Quat, type Vec3 } from './math.js';
 import type { Physics, PhysicsAttachment } from './physics.js';
 import { planPlaneCut, type SlicePlan, TETRA_EDGES } from './soft-plane-cut.js';
 import { makeCutPieces } from './soft-plane-pieces.js';
@@ -2089,7 +2089,9 @@ export class SoftBodyDesc {
             ? Float32Array.from({ length: count * 2 }, (_, i) => vertices[((i / 2) | 0) * 20 + 12 + (i % 2)]!)
             : null;
     if (refine !== undefined && tier !== 'cells')
-      throw volumeError("refine grades the cells of the 'cells' tier; the 'surface' tier's particles are the mesh's vertices.");
+      throw volumeError(
+        "refine grades the cells of the 'cells' tier; the 'surface' tier's particles are the mesh's vertices.",
+      );
     if (tier === 'cells') {
       if (pressure !== undefined)
         throw volumeError("A gas fill needs the 'surface' tier, a hollow shell; the 'cells' tier is solid.");
@@ -6795,7 +6797,8 @@ export class SoftBodies implements PhysicsAttachment {
     if (bodies.length) this.reserve(this.particleCount, this.edgeCount, this.bodies.length, bodies.length);
     this.view = null;
     c = this.columns();
-    bodies.forEach((owner, row) => this.writeBody(c, row, owner));
+    const motions = bodies.map((owner) => stepMotion(owner, dt));
+    bodies.forEach((owner, row) => this.writeBody(c, row, owner, motions[row]!));
     live.forEach((a, k) => {
       const lever = rotate(a.body.rotation, [
         a.local[0] - a.body.centerOfMass[0],
@@ -6811,7 +6814,8 @@ export class SoftBodies implements PhysicsAttachment {
     for (const f of found) {
       const table = rows.get(key(f.body, f.soft));
       if (table === undefined) continue;
-      const k = f.row * 4 + f.slot;
+      const k = f.row * 4 + f.slot,
+        v = movedVelocity(bodies[table]!, motions[table]!, f.point, f.velocity);
       c.kc[k] = table + 1;
       c.knx[k] = f.normal[0];
       c.kny[k] = f.normal[1];
@@ -6819,9 +6823,9 @@ export class SoftBodies implements PhysicsAttachment {
       c.kpx[k] = f.point[0];
       c.kpy[k] = f.point[1];
       c.kpz[k] = f.point[2];
-      c.kvx[k] = f.velocity[0];
-      c.kvy[k] = f.velocity[1];
-      c.kvz[k] = f.velocity[2];
+      c.kvx[k] = v[0];
+      c.kvy[k] = v[1];
+      c.kvz[k] = v[2];
       c.kf[k] = f.friction ?? this.physics.colliderOf(f.collider)?.friction() ?? 0.5;
       c.kr[k] = f.curvature;
     }
@@ -6840,9 +6844,10 @@ export class SoftBodies implements PhysicsAttachment {
       c.fc_px[k] = f.point[0];
       c.fc_py[k] = f.point[1];
       c.fc_pz[k] = f.point[2];
-      c.fc_vx[k] = f.velocity[0];
-      c.fc_vy[k] = f.velocity[1];
-      c.fc_vz[k] = f.velocity[2];
+      const v = table === undefined ? f.velocity : movedVelocity(bodies[table]!, motions[table]!, f.point, f.velocity);
+      c.fc_vx[k] = v[0];
+      c.fc_vy[k] = v[1];
+      c.fc_vz[k] = v[2];
       c.fc_f[k] = f.friction ?? this.physics.colliderOf(f.collider)?.friction() ?? 0.5;
       c.fc_r[k] = f.thickness;
       c.fc_j[k] = 0;
@@ -6851,10 +6856,10 @@ export class SoftBodies implements PhysicsAttachment {
   }
 
   /** Writes what the kernel needs to share a contact with a body: where it turns, how it moves, how heavy it is. */
-  private writeBody(c: Columns, row: number, body: PhysicsBody): void {
+  private writeBody(c: Columns, row: number, body: PhysicsBody, motion: StepMotion): void {
     const r = rotate(body.rotation, body.centerOfMass),
-      lv = body.linearVelocity,
-      av = body.angularVelocity,
+      lv = motion.linear,
+      av = motion.angular,
       inverse = inverseMass(body);
     c.mx[row] = body.position[0] + r[0];
     c.my[row] = body.position[1] + r[1];
@@ -8167,6 +8172,53 @@ function rowsOf(
     return bodies;
   if (COLLIDER_COLUMN.test(name)) return colliders;
   return particles;
+}
+
+/** How a body moves over the coming step: its velocities, linear (of its centre of mass) and angular. */
+interface StepMotion {
+  readonly linear: readonly number[];
+  readonly angular: readonly number[];
+}
+
+/**
+ * How `body` moves over the coming step of `dt` seconds. A body placed by `setNextPosition` and `setNextRotation` reaches that
+ * pose by the step's end, at the velocities that take it there; the velocities it reports are the last step's until the rigid
+ * step that follows works them out, so a soft step taken before it carried the body on at its old speed (KB-SOFT-PINCH1: two
+ * kinematic bodies that had stopped were met a piece apart as if still closing, and the cloth between them as if crushed).
+ */
+function stepMotion(body: PhysicsBody, dt: number): StepMotion {
+  if (body.type !== 'kinematicPosition' || !(dt > 0))
+    return { linear: body.linearVelocity, angular: body.angularVelocity };
+  const q = body.rotation,
+    qn = body.nextRotation,
+    from = body.position,
+    to = body.nextPosition,
+    c0 = rotate(q, body.centerOfMass),
+    c1 = rotate(qn, body.centerOfMass);
+  // The turn from the pose to the next one, the shorter way round, as an angular velocity: angle over dt about its axis.
+  let d = multiplyQuat(qn, [-q[0]!, -q[1]!, -q[2]!, q[3]!]);
+  if (d[3] < 0) d = [-d[0], -d[1], -d[2], -d[3]];
+  const s = Math.hypot(d[0], d[1], d[2]),
+    k = s > 1e-12 ? (2 * atan2(s, d[3])) / (s * dt) : 2 / dt;
+  return {
+    linear: [0, 1, 2].map((j) => (to[j]! + c1[j]! - from[j]! - c0[j]!) / dt),
+    angular: [d[0] * k, d[1] * k, d[2] * k],
+  };
+}
+
+/** A contact's surface velocity at `point`, found with `body`'s reported velocities, moved to those of `motion`. */
+function movedVelocity(body: PhysicsBody, motion: StepMotion, point: readonly number[], v: readonly number[]): Vec3 {
+  if (body.type !== 'kinematicPosition') return [v[0]!, v[1]!, v[2]!];
+  const lv = body.linearVelocity,
+    av = body.angularVelocity,
+    c = body.worldCenterOfMass,
+    r = [point[0]! - c[0], point[1]! - c[1], point[2]! - c[2]],
+    w = [motion.angular[0]! - av[0], motion.angular[1]! - av[1], motion.angular[2]! - av[2]];
+  return [
+    v[0]! + motion.linear[0]! - lv[0] + w[1]! * r[2]! - w[2]! * r[1]!,
+    v[1]! + motion.linear[1]! - lv[1] + w[2]! * r[0]! - w[0]! * r[2]!,
+    v[2]! + motion.linear[2]! - lv[2] + w[0]! * r[1]! - w[1]! * r[0]!,
+  ];
 }
 
 function rotate(q: readonly number[], v: readonly number[]): Vec3 {

@@ -21,6 +21,7 @@ mod col;
 mod crack_band;
 pub mod attach;
 pub mod bend;
+mod pinch;
 mod rigid;
 pub mod collide;
 pub mod face;

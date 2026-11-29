@@ -230,6 +230,11 @@ pub struct World {
     pub a0z: Col<f32>,
     /// Per particle slot: the normal impulse this piece's corrections gave its contact, which bounds the friction impulse.
     pub kj: Col<f32>,
+    /// Per particle slot: how much of the particle's thickness gives way against that contact this piece, where two bodies
+    /// pinch it (pinch.rs).
+    pub ks: Col<f32>,
+    /// Scratch of the pinch's velocity pass: each particle's change of velocity and how many contacts make it (pinch.rs).
+    pub pdv: Col<f32>,
     /// How far into the step the last passes of contacts stood, for the velocity pass that follows.
     pub tau_end: f32,
     /// The pieces this step has begun: the solve's time into the step is the piece's length times this.
@@ -286,6 +291,8 @@ pub struct World {
     pub fc_f: Col<f32>,
     pub fc_r: Col<f32>,
     pub fc_j: Col<f32>,
+    /// How much of each face contact's thickness gives way this piece, where two bodies pinch the sheet (pinch.rs).
+    pub fc_s: Col<f32>,
     /// The collider's radius of curvature at each face contact's point, as `kr` is for a particle's.
     pub fc_k: Col<f32>,
     /// Which way each face contact's triangle normal points out of a round body this step, +1 or -1 on the triangle's own normal
@@ -729,6 +736,7 @@ impl World {
         self.fem_begin();
         self.volume_begin();
         self.rigid_begin(h);
+        self.pinch(h);
     }
 
     /// A pass, up to the vertex-block sweep.
@@ -1065,7 +1073,7 @@ impl World {
                 let spin = [self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]];
                 let turn = [self.tqx[c], self.tqy[c], self.tqz[c], self.tqw[c]];
                 let (n, q, gap) = self.meet(k, c, tau, carried, spin, dm, turn, [self.x[i], self.y[i], self.z[i]]);
-                let d = gap - self.radius[i];
+                let d = gap - self.room(i, k);
                 if d < 0.0 {
                     let friction = self.kf[k];
                     self.resolve(i, c, n, -d, v, friction, h, q, k);
@@ -1157,45 +1165,19 @@ impl World {
     /// after their positions). Friction is the exact solve's (rigid.rs, `friction_solve`).
     fn contact_velocities(&mut self) {
         let tau = self.tau_end;
+        // The contacts that gave way to a pinch first, together (pinch.rs).
+        self.pinch_velocities();
         for i in 0..self.particles {
-            if self.w[i] <= 0.0 {
-                continue;
-            }
             for s in 0..SLOTS {
                 let k = i * SLOTS + s;
-                let c = self.kc[k];
-                if c == NONE {
-                    continue;
-                }
                 // Only a contact the piece pushed on (Mueller et al. 2020, section 3.6: the velocity pass is over the contacts the
-                // position pass made).
-                if self.kj[k] <= 0.0 {
+                // position pass made), and one still touching.
+                if self.ks[k] > 0.0 {
                     continue;
                 }
-                let c = (c - 1) as usize;
-                if self.linked_to(i, c) {
-                    continue;
-                }
-                // A body the soft body dominates meets particles that do not give way: for it the particle has no inverse mass.
-                let wp = if self.dom[c] > 0.0 { 0.0 } else { self.w[i] };
-                let carried = [self.mx[c], self.my[c], self.mz[c]];
-                let spin = [self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]];
-                let (n, q, gap) = self.meet(k, c, tau, carried, spin, [0.0; 3], [0.0, 0.0, 0.0, 1.0], [self.x[i], self.y[i], self.z[i]]);
-                let d = gap - self.radius[i];
-                if d > 0.002 {
-                    continue;
-                }
-                // The body's velocity at the contact, and what the surface does besides (a deforming mesh).
-                let vb = self.surface_velocity(c, q, [self.kpx[k], self.kpy[k], self.kpz[k]], [self.kvx[k], self.kvy[k], self.kvz[k]]);
+                let Some((c, n, q, vb, wp, denominator)) = self.slot_velocity_row(i, k, tau) else { continue };
                 let rel = [self.vx[i] - vb[0], self.vy[i] - vb[1], self.vz[i] - vb[2]];
                 let vn = rel[0] * n[0] + rel[1] * n[1] + rel[2] * n[2];
-                let a = [q[1] * n[2] - q[2] * n[1], q[2] * n[0] - q[0] * n[2], q[0] * n[1] - q[1] * n[0]];
-                let (ix, iy, iz) = self.inverse_inertia(c, a[0], a[1], a[2]);
-                let wb = self.wm[c] + a[0] * ix + a[1] * iy + a[2] * iz;
-                let denominator = wp + wb;
-                if denominator <= 0.0 {
-                    continue;
-                }
                 // The contact is inelastic: whatever the relative speed along the normal (closing or separating) is taken out.
                 let jn = vn / denominator;
                 // Only the normal: friction is the exact solve's (rigid.rs, `friction_solve`), and holding the slide here as well
@@ -1205,22 +1187,7 @@ impl World {
                 self.vy[i] -= wp * j[1];
                 self.vz[i] -= wp * j[2];
                 // The body takes the same impulse the other way round.
-                self.jx[c] += j[0];
-                self.jy[c] += j[1];
-                self.jz[c] += j[2];
-                let moment = [q[1] * j[2] - q[2] * j[1], q[2] * j[0] - q[0] * j[2], q[0] * j[1] - q[1] * j[0]];
-                self.kx[c] += moment[0];
-                self.ky[c] += moment[1];
-                self.kz[c] += moment[2];
-                if self.wm[c] > 0.0 {
-                    self.lvx[c] += j[0] * self.wm[c];
-                    self.lvy[c] += j[1] * self.wm[c];
-                    self.lvz[c] += j[2] * self.wm[c];
-                    let (wx, wy, wz) = self.inverse_inertia(c, moment[0], moment[1], moment[2]);
-                    self.avx[c] += wx;
-                    self.avy[c] += wy;
-                    self.avz[c] += wz;
-                }
+                self.velocity_impulse(c, j, q);
             }
         }
         for k in 0..self.particles * SLOTS {
@@ -1468,3 +1435,4 @@ pub(crate) fn rotate(q: [f32; 4], x: f32, y: f32, z: f32) -> (f32, f32, f32) {
     let tz = 2.0 * (qx * y - qy * x);
     (x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx))
 }
+

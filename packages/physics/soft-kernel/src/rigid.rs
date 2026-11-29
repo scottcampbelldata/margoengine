@@ -273,7 +273,7 @@ impl World {
     /// The pose of body row `c` at the end of this piece as the solve has it now: its centre carried by its velocity and moved
     /// by the piece's corrections, and its turn since the step began (`sq`, the piece's own turn included) and by the
     /// corrections (`tq`).
-    fn pose(&self, c: usize, h: f32) -> ([f32; 3], [f32; 4], [f32; 3], [f32; 4]) {
+    pub(crate) fn pose(&self, c: usize, h: f32) -> ([f32; 3], [f32; 4], [f32; 3], [f32; 4]) {
         (
             [self.mx[c] + self.lvx[c] * h, self.my[c] + self.lvy[c] * h, self.mz[c] + self.lvz[c] * h],
             [self.sqx[c], self.sqy[c], self.sqz[c], self.sqw[c]],
@@ -629,7 +629,7 @@ impl World {
                 }
                 let (carried, spin, dm, turn) = self.pose(c, h);
                 let (n, q, gap) = self.meet(k, c, tau, carried, spin, dm, turn, [self.x[i], self.y[i], self.z[i]]);
-                let depth = (gap - self.radius[i]) as f64;
+                let depth = (gap - self.room(i, k)) as f64;
                 // Only a contact too deep, and one the host measured: a depth that is not a number (a contact found at no
                 // distance, where no normal is defined) is no contact, as the contact passes take it.
                 if !(depth < 0.0) {
@@ -663,7 +663,7 @@ impl World {
             if corners.iter().any(|&k| self.rg.linked[k] == c as u32) || (corners.iter().all(|&k| self.w[k] <= 0.0) && self.wm[c] <= 0.0) {
                 continue;
             }
-            let depth = (gap - self.fc_r[f]) as f64;
+            let depth = (gap - self.face_room(f)) as f64;
             if !(depth < 0.0) {
                 continue;
             }
@@ -1337,7 +1337,7 @@ impl World {
                 }
                 let (carried, spin, dm, turn) = self.pose(c, h);
                 let (n, q, gap) = self.meet(k, c, tau, carried, spin, dm, turn, [self.x[i], self.y[i], self.z[i]]);
-                if gap - self.radius[i] > 1e-4 {
+                if gap - self.room(i, k) > 1e-4 {
                     continue;
                 }
                 let surface = self.surface_velocity(c, q, [self.kpx[k], self.kpy[k], self.kpz[k]], [self.kvx[k], self.kvy[k], self.kvz[k]]);
@@ -1357,7 +1357,7 @@ impl World {
             }
             let (carried, spin, dm, turn) = self.pose(c, h);
             let Some((corners, weights, n, q, gap)) = self.face_meet(f, c, tau, carried, spin, dm, turn) else { continue };
-            if gap - self.fc_r[f] > 1e-4 || corners.iter().any(|&k| self.rg.linked[k] == c as u32) {
+            if gap - self.face_room(f) > 1e-4 || corners.iter().any(|&k| self.rg.linked[k] == c as u32) {
                 continue;
             }
             let now = self.face_point(corners, weights);

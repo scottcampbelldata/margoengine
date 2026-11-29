@@ -23243,3 +23243,29 @@ f32 keeps a far scene precise. Docs and papers only; no engine's source was read
   are exact; D. E. Knuth, The Art of Computer Programming vol. 2, the two-sum, for the exact error of each shifted word.
 - Margo's own code: `kernel/src/origin.rs` shifts every stored world place and nothing else, the origin three f64 in the
   hashed header; `KernelWorld` converts scene points in doubles at every point method; `Physics.shiftOrigin` wraps it.
+
+## Cloth pinched between two bodies (`@margoengine/physics/soft` soft kernel `pinch.rs`, host `stepMotion`, KB-SOFT-PINCH1, 2026-11-29)
+
+Written from the papers below; no other engine's source read. Every contact of a cloth keeps the sheet's whole thickness off its
+body; two bodies closer than twice that leave no place that meets both, and a solve that tries throws the cloth across the
+overlap or up the wedge. The sources agree that a thickness is not a place the solver must reach at once when the input leaves
+no room for it:
+
+- Bridson, Fedkiw and Anderson, "Robust treatment of collisions, contact and friction for cloth animation", SIGGRAPH 2002,
+  https://graphics.stanford.edu/papers/cloth-sig02/ : the thickness as a proximity that repulsions approach at a bounded rate.
+- Baraff, Witkin and Kass, "Untangling cloth", SIGGRAPH 2003, https://graphics.pixar.com/library/UntanglingCloth/paper.pdf :
+  cloth pinched by solids is a state no collision response can resolve, to be lived with rather than fought.
+- Harmon, Vouga, Tamstorf and Grinspun, "Robust treatment of simultaneous collisions", SIGGRAPH 2008,
+  https://dx.doi.org/10.1145/1360612.1360622 : contacts that share a vertex solved together, not one after another.
+- Li, Kaufman, Kim, Wang and Jiang, "Codimensional incremental potential contact", SIGGRAPH 2021: a thickness is an offset of
+  the barrier, and the input has to leave room for it.
+- Macklin, Mueller, Chentanez and Kim, "Unified particle physics for real-time applications", SIGGRAPH 2014, section 4.2:
+  constraint averaging (Jacobi), used for the velocity pass of the contacts that gave way.
+
+What Margo does with them: two facing contacts of a particle share the gap that is left (the thickness gives way by the
+shortfall, half each side), measured once a piece at the piece's end before any solve, so the set every stage meets has an
+answer where the particle stands; a face contact in the pinch leaves the sheet to its corners (a flat triangle against a round
+body cannot keep its corners' share, by the sagitta); the contacts that gave way are made inelastic together, so the particle
+leaves at the speed of the middle of its gap. The host gives a body placed with `setNextPosition` the speed that reaches its
+target over the step, since the soft step runs before the rigid step works that speed out.
+
