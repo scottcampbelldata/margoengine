@@ -9541,6 +9541,9 @@ Elastic rods (`@margoengine/physics/rod`, 2026-11-26):
 - By method, the links:
   - A rod is rigid capsule links. It bends between links, at joints EI / l apart. A link's capsule radius is cut to half its length, so keep links longer than the rod is thick.
   - Links of one rod do not touch each other unless `selfContacts` is set.
+  - Model (2026-11-29): bending and twisting are Kugelstadt and Schömer's Cosserat rod (2016), each link's energy on its
+    joint's springs. Bergou et al.'s discrete elastic rods (2008) are not built, by decision: no web rival has them, no
+    film needs a plectoneme, and the Cosserat model covers bend and twist for Margo's uses.
   - Plasticity (`rodPlasticity`, 2026-11-29): each joint's section is 96 fibres (6 Gauss rings of 16), within 0.3 % of
     the elastic-perfectly-plastic circle's moment to five times its yield curvature and 0.8 % at ten; the section is
     updated once a step after it (an elastic predictor), so a load that drives a hinge through its plateau within a step
