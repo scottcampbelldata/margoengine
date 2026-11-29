@@ -79,6 +79,72 @@ Input events arrive on `received.canvas`, as plain events with the values of the
 - `mount` from `@margoengine/stage` builds its canvas in a page. In a worker create the engine and pass it to `new Stage(engine)`.
 - Input reaches the worker one message later, and a worker stuck in a long task reads it when the task ends.
 
+## Typed calls to a worker (`@margoengine/worker/rpc`)
+
+For work that is not a scene (decoding, a navmesh build, a solver), `/rpc` turns a worker's functions into typed
+promises. `exposeRpc(handlers, endpoint)` serves named functions on a worker, a `MessagePort` or the worker's own
+global scope (the default); `RpcClient<T>` calls them by name with the argument and result types of `T`; `RpcPool<T>`
+spreads calls over a fixed number of workers. It needs no build step and no second package.
+
+```ts
+import { exposeRpc, RpcClient, rpcTransfer, type RpcHandlers } from '@margoengine/worker/rpc';
+
+interface Maths {
+  sum(values: Float64Array): number;
+  scaled(values: Float64Array, by: number): Float64Array;
+}
+// Here both ends share one page through a MessageChannel; in an app, `exposeRpc(handlers)` runs in the worker
+// and `new RpcClient<Maths>(worker)` on the page.
+const { port1, port2 } = new MessageChannel();
+const handlers: RpcHandlers<Maths> = {
+  sum: (values, { progress }) => {
+    progress('started');
+    return values.reduce((a, b) => a + b, 0);
+  },
+  scaled: (values, by) => {
+    for (let i = 0; i < values.length; i++) values[i] *= by;
+    return rpcTransfer(values, [values.buffer]); // move the buffer back instead of copying it
+  },
+};
+using server = exposeRpc(handlers, port1);
+using client = new RpcClient<Maths>(port2);
+
+console.log(await client.call('sum', [new Float64Array([1, 2, 3])], { onProgress: console.log })); // started, then 6
+const input = new Float64Array([1, 2]);
+const out = await client.call('scaled', [input, 10], { transfer: [input.buffer] });
+console.log([...out], input.length); // [10, 20] 0: the input buffer moved to the worker and back
+port1.close();
+port2.close();
+```
+
+- **Handlers.** Only the handlers object's own function properties can be called; any other name rejects with
+  MargoError code `state`. Each handler gets the call's arguments and then a context: `signal`, aborted when the
+  caller cancels or the server is disposed, and `progress(value, transfer?)`, which sends a message the caller's
+  `onProgress` receives in order before the result. A handler may return a value, a promise, or
+  `rpcTransfer(value, transferables)` to move buffers back instead of copying them. A thrown error reaches the caller
+  as an `Error` with the same `name`, `message`, `code` and `stack`; a result that cannot be cloned rejects that call
+  only.
+- **Ownership.** `RpcClient` and `exposeRpc` never take the endpoint: disposing either removes its listeners and
+  leaves the worker or port to you. Many clients can share one endpoint; their call ids never collide. `RpcPool`
+  makes its workers with the factory you give it and terminates them on `dispose()`. Input buffers move only with
+  `transfer` in the call's options, and only when the call is sent: a pooled call cancelled while it waits keeps its
+  buffers on your side.
+- **Cancellation.** `signal` in the call's options rejects with the signal's reason and tells the handler, whose
+  `signal` aborts. Cancellation is cooperative: a handler must look at its `signal` (or yield) to stop early. An
+  exception thrown by `onProgress` rejects the call and cancels it.
+- **Deadlines.** `timeout` (milliseconds, default 30,000) is a hard limit per call. A client whose call misses it is
+  closed, every pending call rejects with code `timeout`, and you make a new client: a worker that does not answer in
+  time is treated as stuck. A worker `error` or `messageerror` closes the client the same way, with code `failed`.
+- **Pool.** `new RpcPool<T>(index => new Worker(url, { type: 'module' }), { size, maxQueue })`: `size` workers
+  (default 2), first in first out, at most `maxQueue` waiting calls (default 1024; running calls do not count). A call
+  past that rejects at once with code `state`, so a producer can wait before adding more. A queued call's `timeout` counts
+  its time in the queue; one that waits too long rejects with `timeout`. A pooled worker that times out or fails
+  disposes the pool. `size` and `queued` report the pool. A cancelled running call keeps its worker busy until the
+  handler returns.
+- **Disposal.** `client.dispose()` rejects pending calls with code `state` and asks their handlers to stop; the
+  server's `dispose()` aborts its running handlers and answers them with code `state`; `pool.dispose()` rejects queued
+  and running calls and ends its workers. All three are idempotent and work with `using`.
+
 ## Browser support
 
 The worker needs `OffscreenCanvas` and WebGPU (or WebGL2) in workers and `requestAnimationFrame` in workers. Proved on Chromium (`npm run test:gpu` in this package, real GPU); other browsers follow the same standards but have not been run. Keep a page path behind `workerCanvasSupported()` for browsers without them.
