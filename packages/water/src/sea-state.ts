@@ -5,14 +5,21 @@
 // Sources: Hasselmann et al., "Measurements of wind-wave growth and swell decay during the Joint North Sea Wave Project
 // (JONSWAP)", 1973 (spectrum shape, fetch laws Hs and fp, fully developed limit fp = 0.13 g / U); Pierson and
 // Moskowitz 1964 (fully developed Hs = 0.22 U^2 / g); Horvath, "Empirical directional wave spectra for computer
-// graphics", DigiPro 2015 (directions spread wider away from the peak); Monahan and O'Muircheartaigh, J. Phys. Oceanogr.
-// 10, 1980 (whitecap coverage W = 3.84e-6 U^3.41); Tessendorf 2001 (Gerstner fold bound used by Water).
+// graphics", DigiPro 2015 (directions spread wider away from the peak); Callaghan et al. 2008 (whitecap coverage,
+// https://doi.org/10.1029/2008GL036165); Tessendorf 2001 (Gerstner fold bound used by Water).
 import type { Wave } from './index.js';
 import { fault } from '../../shared/errors.js';
 
 const G = 9.81;
 /** Most trains a Water takes. */
 const MAX_TRAINS = 8;
+const WHITECAP_ONSET = 3.7;
+const WHITECAP_FIT_LIMIT = 23.09;
+const LOW_WIND_SCALE = 3.18e-5; // Published percentage coefficient divided by 100.
+const HIGH_WIND_SCALE = 4.82e-6;
+const HIGH_WIND_OFFSET = 1.98;
+const COVERAGE_RATIO = Math.cbrt(LOW_WIND_SCALE / HIGH_WIND_SCALE);
+const COVERAGE_JOIN = (COVERAGE_RATIO * WHITECAP_ONSET + HIGH_WIND_OFFSET) / (COVERAGE_RATIO - 1);
 
 /** What `seaState` takes besides the wind speed. */
 export interface SeaStateOptions {
@@ -38,16 +45,20 @@ export interface SeaState {
   peakWavelength: number;
   /** True when the fetch is long enough that the sea has stopped growing (the fully developed limit). */
   fullyDeveloped: boolean;
-  /** Fraction of the surface covered by whitecaps (Monahan and O'Muircheartaigh 1980). */
+  /** Estimated fraction of the wind sea covered by whitecaps. */
   whitecapCoverage: number;
   /** The trains for `WaterOptions.waves`, longest first; none folds the surface. */
   waves: Wave[];
 }
 
-/** Fraction of the sea surface under whitecaps at wind speed `windSpeed` m/s at 10 m: 3.84e-6 U^3.41 (0.1% at 5, 1% at 10). */
+/**
+ * Wind-only whitecap fraction at `windSpeed` m/s at 10 m. Callaghan et al. (2008), Eqs. 1–2, joined at
+ * their crossing near 10.18 m/s. Coverage holds at the 23.09 m/s endpoint beyond the fit's domain.
+ */
 export function whitecapCoverage(windSpeed: number): number {
   check('windSpeed', windSpeed, 0, 100);
-  return Math.min(1, 3.84e-6 * windSpeed ** 3.41);
+  if (windSpeed < COVERAGE_JOIN) return LOW_WIND_SCALE * Math.max(0, windSpeed - WHITECAP_ONSET) ** 3;
+  return HIGH_WIND_SCALE * (Math.min(windSpeed, WHITECAP_FIT_LIMIT) + HIGH_WIND_OFFSET) ** 3;
 }
 
 /** The fixed wavelengths of `trains` trains, shortest first: log-spaced from 2 m to 1,500 m. */

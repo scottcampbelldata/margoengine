@@ -8,7 +8,7 @@
 // shoreline gate stays shut across the surf zone at every phase.
 // KB-WATER-FOAMSTREAK1: both the shore film and the roller and trail of a saturated surf profile have gaps along the
 // crest. A grazing pixel can resolve those gaps even when its cross-crest footprint spans several metres.
-// The cross-crest width of the trail follows its release, from the full crest profile to zero at its ends.
+// The cross-crest width of a finite trail follows its release, from the full crest profile to zero at its ends.
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -84,8 +84,21 @@ try {
         [0.5, 0.5, 0.2, 3],
         [0.4, 0, 0.2, 3],
       ],
+      apertures = [
+        [0, 0, 0, 4],
+        [0.5, 0, 0, 4],
+        [0, 0.2, 0, 4],
+        [0.5, 0.2, 0, 4],
+        [0.13, 0.2, 0, 4],
+        [0, 0.4, 0, 4],
+        [-2.87, 0.2, 0, 4],
+        [0.27, 1, 0, 4],
+      ],
+      seam = Array.from({ length: 181 }, (_, i) => [0, 0.05 * i, 3, 5]),
+      live = Array.from({ length: 128 }, (_, i) => [13, -31.75 + 0.5 * i, 0.05, 6]),
       device = engine.gpu,
-      data = new Float32Array(xs.map((x) => [x, 0, 0.5, 0]).concat(shore, grazing, trails).flat()),
+      taps = [xs.map((x) => [x, 0, 0.5, 0]), shore, grazing, trails, apertures, seam, live],
+      data = new Float32Array(taps.flat(2)),
       queries = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST }),
       results = device.createBuffer({ size: data.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC }),
       read = device.createBuffer({ size: results.size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -99,6 +112,20 @@ try {
 @group(0) @binding(9) var<storage,read_write> results:array<vec4f>;
 @compute @workgroup_size(32) fn probe(@builtin(global_invocation_id) id:vec3u){
  if(id.x>=arrayLength(&queries)){return;}let q=queries[id.x];
+ if(q.w>5.5){
+  let here=surfHere(q.xy,q.z,true);
+  let spots=surfSpots(q.xy,here.surf.heading,here.surf.foamSection,vec2f(0,0.04),vec2f(0.6,0));
+  results[id.x]=vec4f(spots*here.surf.foam,here.surf.trailProgress,here.surf.breaking);
+  return;
+ }
+ if(q.w>4.5){
+  let heading=vec2f(1,0);let px=vec2f(0,0.04);let py=vec2f(0.7,0);
+  let broad=surfSpots(q.xy,heading,vec4f(0,1.0/6.75,q.z,0.1),px,py);
+  let narrow=surfSpots(q.xy,heading,vec4f(0,1.0/13.5,q.z,0.1),px,py);
+  results[id.x]=vec4f(broad,narrow);
+  return;
+ }
+ if(q.w>3.5){results[id.x]=vec4f(surfRelease(q.x,q.y),0,0,0);return;}
  if(q.w>2.5){results[id.x]=vec4f(surfTrail(q.x,q.y,q.z),0,0,0);return;}
  if(q.w>1.5){
   let heading=vec2f(1,0);let section=vec4f(0,1.0/18.0,3.0,0.06);
@@ -150,16 +177,32 @@ try {
     let film;
     let patches;
     let taper;
+    let aperture;
+    let seams;
+    const apertureStart = taps.slice(0, 4).reduce((sum, group) => sum + group.length, 0);
+    const liveStart = (data.length / 4 - live.length) * 4;
+    let liveFirst;
+    let liveTime;
+    let liveChanged = false;
     // fixed-wait: 40 deliberate sample phases, each set by setTime (no readiness is awaited).
     for (let step = 0; step < 40; step++) {
-      water.setTime(40 + step * 1.3);
+      const time = 40 + step * 1.3;
+      water.setTime(time);
       engine.render({ delta: 0 });
       const v = await sample();
       if (!film) {
         film = shore.map((_, i) => v.slice((xs.length + i) * 4, (xs.length + i) * 4 + 3));
         patches = grazing.map((_, i) => v.slice((xs.length + shore.length + i) * 4, (xs.length + shore.length + i + 1) * 4));
         taper = trails.map((_, i) => v[(xs.length + shore.length + grazing.length + i) * 4]);
+        aperture = apertures.map((_, i) => v[(apertureStart + i) * 4]);
+        const start = (apertureStart + apertures.length) * 4;
+        seams = seam.map((_, i) => [v[start + i * 4 + 1], v[start + i * 4 + 3]]);
       }
+      if (!liveFirst && live.some((_, i) => v[liveStart + i * 4 + 1] > 0.05)) {
+        liveFirst = v.slice(liveStart);
+        liveTime = time;
+      }
+      if (liveFirst) liveChanged ||= live.some((_, i) => v[liveStart + i * 4 + 1] !== liveFirst[i * 4 + 1]);
       xs.forEach((_, i) => {
         instant[i] = [Math.min(instant[i][0], v[i * 4]), Math.max(instant[i][1], v[i * 4])];
         zone[i] = [Math.min(zone[i][0], v[i * 4 + 1]), Math.max(zone[i][1], v[i * 4 + 1])];
@@ -167,13 +210,18 @@ try {
         weight[i] = Math.min(weight[i], v[i * 4 + 3]);
       });
     }
+    water.setTime(liveTime ?? 40);
+    engine.render({ delta: 0 });
+    const liveReplayed = (await sample()).slice(liveStart);
     const validation = (await engine.gpu.popErrorScope())?.message;
     queries.destroy();
     results.destroy();
     read.destroy();
     scene.destroy();
     engine.dispose();
-    return { xs, instant, zone, gate, weight, film, patches, taper, validation };
+    return {
+      xs, instant, zone, gate, weight, film, patches, taper, aperture, seams, liveFirst, liveChanged, liveReplayed, validation,
+    };
   });
   assert.equal(result.error, undefined, result.error);
   assert.equal(result.validation, undefined, result.validation);
@@ -190,6 +238,28 @@ try {
   const expected = [0.25, 0, 0.75, 0, 1, 0.25, 0];
   for (const [i, value] of result.taper.entries())
     assert.ok(Math.abs(value - expected[i]) < 2e-6, `residual taper sample ${i}: ${value} differs from ${expected[i]}`);
+  // At a leading ramp boundary the covered triangle has height width/2 ÷ slope length, averaged over the box.
+  const ramp = 0.1 ** 2 / (2 * 0.26 * 0.2);
+  const aperture = [0, 1, 0, 1, ramp, 0.07 ** 2 / (0.26 * 0.4), ramp, 0.48];
+  result.aperture.forEach((value, i) =>
+    assert.ok(Math.abs(value - aperture[i]) < 2e-6, `filtered aperture sample ${i}: ${value} differs from ${aperture[i]}`),
+  );
+  // Same wavelength, doubled directional spread halves the nominal crest section length. A grazing line crosses
+  // more independently supported releases, with bright interiors and clear resolved gaps in every test span.
+  const countGaps = (lane) =>
+    result.seams.filter((value, i) => i > 0 && value[lane] < 0.001 && result.seams[i - 1][lane] >= 0.001).length;
+  const last = result.seams.length - 1;
+  for (let lane = 0; lane < 2; lane++) {
+    const values = result.seams.map((cell) => cell[lane]);
+    assert.ok(values.some((value) => value > 0.98), `crest width lane ${lane} keeps a bright trail interior`);
+    assert.ok(
+      values.some((value, i) => i > 0 && i < last && value < 0.001 && values[i + 1] < 0.001),
+      `crest width lane ${lane} keeps a resolved open gap`,
+    );
+  }
+  assert.ok(countGaps(0) >= 3 && countGaps(0) > countGaps(1), 'greater directional spread gives more finite releases');
+  assert.ok(result.liveFirst && result.liveChanged, 'the residual stays visible and moves with the accepted surf phase');
+  assert.deepEqual(result.liveReplayed, result.liveFirst, 'the live surf receiver reproduces the same release on rewind');
   const { xs, instant, zone, gate, weight } = result,
     depth = (x) => x / 50,
     band = (lo, hi) => xs.map((x, i) => [x, i]).filter(([x]) => depth(x) >= lo && depth(x) < hi);

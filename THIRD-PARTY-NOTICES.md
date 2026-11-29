@@ -720,8 +720,12 @@ filtered-seawater laboratory `a_data.mat` tracks (Fig. 2a) and 508 independent `
 (Fig. 2c). Its columns identify the source group and field recording date, onset-to-peak time, remaining
 observation time, peak measured area, and the trapezoidal integral of post-peak area divided by peak area.
 Recording-date blocks follow the 2008 October 28, 22 and 19 groups in Fig. 7a. The upstream Figshare v2 archive
-has SHA-256 `5f293f30a6293fb3c7058158a301f4a1dfd08b9c1e57683b979cf1c667f4cac7`. Ekofisk measurements are
-summarized as scalar comparisons.
+has SHA-256 `5f293f30a6293fb3c7058158a301f4a1dfd08b9c1e57683b979cf1c667f4cac7`.
+The Halsne and Bjørnestad Ekofisk archive is CC BY 4.0. The fixture
+`packages/physics/tests/fixtures/sea13-ekofisk-fig1c.csv` records the 271 optical `sum_area` values and camera times
+from `data_ekok22-1.0.1/data/timeseries_sum_whitecap_area_fig1c.nc`. The elapsed time is relative to the dataset's
+`Initial_time`. The source tarball SHA-256 is `d017c411b288b232a992cdd6e581d5b86d6f4770c9f3528a65fd6e861c5f6fd8`.
+The NetCDF series SHA-256 is `cbcfa99ec3f6a26cfa9337e2802dcbbb1c739ffda8d2c9e4229465ec9160441a`.
 
 ## Breaking-wave spray measurement reference (SEA-13)
 

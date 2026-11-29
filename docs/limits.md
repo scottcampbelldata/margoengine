@@ -2373,6 +2373,17 @@ processed buoy moments gives 2.195 pp RMSE. Dropping one recording date at a tim
 model's difference from that result from −0.043 to +0.190 pp. Open-boundary losses, short simulations and
 packet overlap can reduce the accepted foam grid's area relative to the infinite-sea estimate.
 
+For wind-only Water, Callaghan et al. (2008), equations 1 and 2, replace the old Monahan–O'Muircheartaigh
+target. The two continuous ranges meet at their exact intersection near 10.18 m/s. On 100 independent HiWinGS
+camera hours inside the published 3.7–23.09 m/s domain the new target gives 1.528 percentage points RMSE,
+versus 2.635 for the old target. On the 73-hour shared range it is at the state of the art among the three
+independent wind fits compared here, with 1.454 pp RMSE against 1.475 pp for Brumer's SO-GasEx fit and
+1.518 pp for Schwendeman–Thomson. The relative ordering describes these samples. The model assumes open
+water and does not resolve wave age, local spray or sea-state history. Automatic coverage holds at 7.59% above
+23.09 m/s. HiWinGS reported that hourly optical coverage leveled off at high wind and stayed below 10%.
+The upper hold is a visual extrapolation policy. [Callaghan et al.](https://doi.org/10.1029/2008GL036165) ·
+[Brumer et al.](https://doi.org/10.1175/JPO-D-17-0005.1) · [Schwendeman and Thomson](https://doi.org/10.1002/2015JC011196)
+
 The spectral seawater default estimates each breaker's residual e-folding time as 1.82044 times its formation
 time. The coefficient is the median of 20 filtered-seawater laboratory runs from Callaghan, Deane and Stokes
 (2024, Fig. 2a). Each laboratory lifetime is inferred over its actual post-peak camera window. On 508 independent

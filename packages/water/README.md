@@ -494,19 +494,23 @@ const state = seaState(25);
 console.log(state.significantHeight, state.peakPeriod, state.peakWavelength, whitecapCoverage(25));
 ```
 
-With `wind` set and `whitecaps` left out, the foam follows the wind: it covers `3.84e-6 U^3.41` of the sea (0.5% at 8 m/s,
-4% at 15, 22% at 25; none below 3), whatever the `chop`, and `setWind` moves it with the sea. In a top-down 200 m view
-the foam that is at least half white measures 0.45% at 8, 4.0% at 15 and 24% at 25, and 0.012% at 3
-(`test/whitecap-coverage.browser.mjs`, WebGPU and the WebGL2 layer). Pass `whitecaps` (0 to 1) to set the foam by hand
-instead; `whitecaps: 0` turns it off. The sun's glitter widens with the wind too: with `wind` set, the glint lobe gets the
+With `wind` set and `whitecaps` omitted, the foam coverage follows Callaghan et al. (2008). It targets 0.25% at
+8 m/s and 2.36% at 15 m/s independently of `chop`. Coverage begins at 3.7 m/s and holds at 7.59% after the
+model's upper wind speed of 23.09 m/s. `setWind` updates the coverage along with the sea. Pass `whitecaps` from 0 to 1
+to set foam by hand. A value of 0 turns it off. The sun's glitter widens with the wind too. With `wind` set, the glint lobe gets the
 rest of Cox and Munk's mean square slope `0.003 + 0.00512 U` after the swell and ripples (its half width at 2 and 12 m/s
 is within a factor 1.5 of Cox and Munk's crosswind slope, `test/glitter.browser.mjs`). The sea's body is lit by the sky it
 mirrors: a Water with no options under a night's low ambient is not brighter than the sky above the horizon
 (`test/night-sea.browser.mjs`); a clear day's sky lights it as before.
 
-`seaState(U, {fetch, direction, trains, seed})` returns the significant height, peak period and wavelength, whether the sea is
-fully developed, the whitecap coverage `3.84e-6 U^3.41` (1% at 10 m/s, 22% at 25) and the `waves` for `WaterOptions.waves`.
-Sources: Hasselmann et al. (JONSWAP) 1973; Pierson and Moskowitz 1964; Horvath, DigiPro 2015; Monahan and O'Muircheartaigh 1980.
+`seaState(U, {fetch, direction, trains, seed})` returns the significant height, peak period and wavelength, whether the sea
+is fully developed, its estimated whitecap coverage and the `waves` for `WaterOptions.waves`.
+[Wind-only whitecap fit](https://doi.org/10.1029/2008GL036165)
+
+In depth-limited surf, the residual trail has finite sections along each breaking crest. Section length follows
+the swell's directional spread. The trail fades toward each end, and the shader filters along the crest's
+projected pixel width so the gaps remain visible in grazing views. The active roller keeps its own crest profile.
+[Directional wave-basin observations](https://doi.org/10.1016/j.coastaleng.2023.104327)
 
 ### The physics sea, drawn: `sea`
 

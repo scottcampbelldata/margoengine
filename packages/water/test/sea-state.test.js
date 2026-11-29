@@ -6,7 +6,7 @@ import { seaState, seaWavelengths, whitecapCoverage } from '../dist/sea-state.js
 const refused = { name: 'MargoError', code: 'unsupported', message: /errors#ocean/ };
 
 // Plan bounds (private elements-real-plan.md, section 2, Water): Hs = 0.0016 sqrt(g F / U^2) U^2 / g, never above the
-// fully developed 0.22 U^2 / g; the sea's height is Hs; no fold at any wind from 0 to 40; whitecaps W = 3.84e-6 U^3.41.
+// fully developed 0.22 U^2 / g; the sea's height is Hs; no fold at any wind from 0 to 40.
 const G = 9.81;
 
 // Height of the Gerstner sea at random parametric points: sum of a cos(k d.x - w t + phase), variance sum a^2 / 2.
@@ -96,11 +96,49 @@ test('wind 0 is a flat sea and the trains of a gale are bigger than a breeze', (
   assert.ok(max(20) > max(10) && max(10) > max(4));
 });
 
-test('whitecap coverage is 3.84e-6 U^3.41: 0.1% at 5, 1% at 10, 4% at 15, 10.5% at 20, 22% at 25', () => {
-  for (const [u, w] of [[5, 0.001], [10, 0.01], [15, 0.04], [20, 0.105], [25, 0.22]])
-    assert.ok(Math.abs(whitecapCoverage(u) - w) / w < 0.2, `U ${u}: ${whitecapCoverage(u)}`);
-  assert.equal(whitecapCoverage(0), 0);
+test('wind-only whitecap coverage follows the published overlapping fits and holds at their upper limit', () => {
+  assert.equal(whitecapCoverage(8), 3.18e-5 * (8 - 3.7) ** 3);
+  assert.equal(whitecapCoverage(15), 4.82e-6 * (15 + 1.98) ** 3);
+  for (const speed of [0, 2.9, 3.7]) assert.equal(whitecapCoverage(speed), 0);
+  assert.equal(whitecapCoverage(25), whitecapCoverage(23.09));
+  assert.equal(whitecapCoverage(100), whitecapCoverage(23.09));
   assert.equal(seaState(10).whitecapCoverage, whitecapCoverage(10));
+  const ratio = Math.cbrt(3.18e-3 / 4.82e-4);
+  const crossing = (ratio * 3.7 + 1.98) / (ratio - 1);
+  const delta = 1e-5;
+  // The two cubics meet at the derived crossing. Over this interval the slope of each is below its upper endpoint.
+  const slope = 3 * 3.18e-5 * (crossing + delta - 3.7) ** 2;
+  assert.ok(whitecapCoverage(crossing + delta) - whitecapCoverage(crossing - delta) <= 2 * delta * slope);
+});
+
+test('the wind-only render target improves held-out optical whitecap coverage on HiWinGS', (context) => {
+  const csv = readFileSync(
+    new URL('../../physics/tests/fixtures/sea13-hiwings-hourly.csv', import.meta.url),
+    'utf8',
+  );
+  const rows = csv.trim().split(/\r?\n/).slice(1).map((line) => {
+    const [day, wind, , , , coverage] = line.split(',').map(Number);
+    return { day: Math.floor(day), wind, coverage };
+  });
+  const rms = (hours, predict) =>
+    Math.sqrt(hours.reduce((sum, row) => sum + (predict(row.wind) - row.coverage) ** 2, 0) / hours.length);
+  const newModel = (speed) => 100 * whitecapCoverage(speed);
+  const oldModel = (speed) => 3.84e-4 * speed ** 3.41;
+  const valid = rows.filter(({ wind }) => wind >= 3.7 && wind <= 23.09);
+  const common = valid.filter(({ wind }) => wind >= 5.61 && wind <= 15.82);
+  assert.equal(valid.length, 100);
+  assert.equal(common.length, 73);
+  for (const day of new Set(valid.map((row) => row.day))) {
+    const withoutDay = valid.filter((row) => row.day !== day);
+    assert.ok(rms(withoutDay, newModel) <= rms(withoutDay, oldModel));
+  }
+  const modelRmse = rms(common, newModel);
+  const brumerRmse = rms(common, (wind) => 0.0231 * (wind - 4.2) ** 2.03);
+  const pacificRmse = rms(common, (wind) => 0.00281 * (wind - 3.87) ** 2.76);
+  assert.ok(modelRmse <= Math.min(brumerRmse, pacificRmse));
+  context.diagnostic(JSON.stringify({
+    inRange: rms(valid, newModel), previous: rms(valid, oldModel), modelRmse, brumerRmse, pacificRmse,
+  }));
 });
 
 test('bad inputs are refused', () => {

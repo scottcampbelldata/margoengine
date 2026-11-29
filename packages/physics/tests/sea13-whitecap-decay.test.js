@@ -91,6 +91,47 @@ test('the lab-derived whitecap lifetime improves matched-window SPACE08 decay fr
   context.diagnostic(JSON.stringify({ filteredLabMultiplier: median, comparisons: receipt }));
 });
 
+test('Ekofisk tracks the storm breaker through its independently observed formation and residual windows', (context) => {
+  const csv = readFileSync(new URL('./fixtures/sea13-ekofisk-fig1c.csv', import.meta.url), 'utf8').replaceAll(
+    '\r\n',
+    '\n',
+  );
+  assert.equal(
+    createHash('sha256').update(csv).digest('hex'),
+    '190bd3494c60d8d481eb62a70ee025d28b2adde9493397b0ffdf82ae3672c0e4',
+  );
+  const observations = csv
+    .trimEnd()
+    .split('\n')
+    .slice(1)
+    .map((line) => {
+      const [, elapsed, area] = line.split(',');
+      return { elapsed: Number(elapsed), area: Number(area) };
+    });
+  assert.equal(observations.length, 271);
+  const peak = observations.reduce((best, row, i) => (row.area > observations[best].area ? i : best), 0);
+  const residual = (cut) => {
+    let areaTime = 0;
+    for (let i = cut + 1; i < observations.length; i++) {
+      const current = observations[i];
+      const previous = observations[i - 1];
+      areaTime += 0.5 * (current.area + previous.area) * (current.elapsed - previous.elapsed);
+    }
+    return areaTime / observations[peak].area;
+  };
+  const growth = observations[peak].elapsed;
+  const window = observations.at(-1).elapsed - growth;
+  const observed = residual(peak);
+  assert.equal(growth, 3.73993); // Source onset metadata and the maximum sample's camera timestamp.
+  assert.equal(observed.toFixed(2), '14.75');
+  context.diagnostic(JSON.stringify({
+    observed, window, growth,
+    neighboringFrames: [residual(peak + 1), residual(peak - 1)],
+    fromLocalPeriod: modeledIntegral(whitecapDecayTime(ACTIVE_PERIODS * 8), window),
+    fromObservedGrowth: modeledIntegral(whitecapDecayTime(growth), window),
+  }));
+});
+
 test('spectral foam uses each breaker formation time and preserves its own integrated residual coverage', () => {
   const frequencies = Float64Array.of(0.5, 0.8);
   const spectrum = {

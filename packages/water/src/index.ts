@@ -277,9 +277,8 @@ export interface WaterOptions {
    * Breaking whitecaps, 0-1: steep crests break white in patches, with long foam streaks down-wind toward 1 (a gale);
    * with `terrain`, foam lines ring the land and the breakers, and with `spray` the spray, grow with it; foam takes the
    * sky's light too. 0 (the default) keeps the gentle crest foam only. Live through `setWhitecaps`.
-   * With `wind` and no `whitecaps`, the foam follows the wind instead: it covers 3.84e-6 U^3.41 of the sea at U m/s
-   * (0.5% at 8, 4% at 15, 22% at 25; none below 3 m/s), whatever the chop (Monahan and O'Muircheartaigh 1980). Passing
-   * `whitecaps` sets the foam by hand (0 is none).
+   * With `wind` and no `whitecaps`, the wind sets automatic foam using the coverage model of Callaghan et al. (2008).
+   * Coverage starts at 3.7 m/s and holds beyond the model's 23.09 m/s range. Passing `whitecaps` sets the foam by hand.
    */
   whitecaps?: number;
   /**
@@ -672,25 +671,35 @@ fn foamLaceCoverage(coverage:f32,lace:f32,contrast:f32)->f32 {
 fn shorelineFilm(near:f32,lace:f32)->f32 {
  return foamLaceCoverage(0.5*smoothstep(0.04,0.3,near),lace,1.0);
 }
-// The analytic surf profile covers a cross-section. Let its luminous roller end and the foam release break into
-// smaller patches along the crest scale that already depends on directional spread. A saturated cross-section alone
-// drew an unbroken strip in the Kitty Hawk grazing shot (KB-WATER-FOAMSTREAK1). Only blur the patch contrast by the
-// pixel extent along its own directions. The long world-space footprint at grazing angles lies mostly across the
-// crest and must not wipe out breakup along it (Heckbert 1986, Survey of Texture Mapping).
+// Integral of a unit-period release footprint. It rises from .13 to .39, holds to .61 and falls to zero at .87.
+// The trapezoid keeps the former unresolved .48 mean and leaves finite gaps even where the surf profile saturates.
+fn surfReleaseArea(at:f32)->f32 {
+ let x=fract(at);
+ let lo=clamp(x-0.13,0.0,0.26);let hi=clamp(x-0.61,0.0,0.26);
+ return floor(at)*0.48+(lo*lo-hi*hi)/0.52+max(x-0.39,0.0)-max(x-0.87,0.0);
+}
+fn surfRelease(at:f32,width:f32)->f32 {
+ if(width>=1.0){return 0.48;}
+ if(width<0.001){return clamp((0.37-abs(fract(at)-0.5))/0.26,0.0,1.0);}
+ let begin=fract(at-0.5*width);
+ return clamp((surfReleaseArea(begin+width)-surfReleaseArea(begin))/width,0.0,1.0);
+}
+// The roller has its own optical pattern. Residual release needs finite crest ends: a smooth noise threshold can
+// join adjacent positive regions into one thin strip on a resolved grazing view (KB-WATER-FOAMSTREAK1). Anchor the
+// finite footprints to the directional-spread crest scale (Baker et al. 2023, doi:10.1016/j.coastaleng.2023.104327).
+// Warp edges smoothly with crest phase and filter release only along its projected coordinate (Heckbert 1986).
 fn surfSpots(xz:vec2f,heading:vec2f,section:vec4f,pixelX:vec2f,pixelY:vec2f)->vec2f {
  let alongRate=3.5*section.xy;let phaseRate=heading*(section.w*0.35);
  let dx=vec2f(dot(pixelX,alongRate),dot(pixelX,phaseRate));
  let dy=vec2f(dot(pixelY,alongRate),dot(pixelY,phaseRate));
- let detail=1.0-smoothstep(0.3,1.0,length(abs(dx)+abs(dy)));
- let mean=vec2f(0.66,0.48);
- if(detail<=0.0){return mean;}
+ let footprint=abs(dx)+abs(dy);let detail=1.0-smoothstep(0.3,1.0,length(footprint));
  let coordinates=vec2f(dot(xz,alongRate),section.z*0.35);
- let front=surfNoise(coordinates);
- let release=surfNoise(coordinates*vec2f(0.83,1.0)+vec2f(4.8,2.3));
- // The visible crest ends and residual release keep distinct shapes at the same simulation time.
- let roller=smoothstep(-0.4,0.1,front);
- let trail=smoothstep(-0.3,0.28,0.35*front+0.65*release);
- return mix(mean,vec2f(roller,trail),detail);
+ var roller=0.66;
+ if(detail>0.0){roller=mix(roller,smoothstep(-0.4,0.1,surfNoise(coordinates)),detail);}
+ let warp=0.18*surfNoise(coordinates*vec2f(0.55,1.0)+vec2f(4.8,2.3));
+ // Value noise's coordinate slope is bounded by 3 (hash endpoints differ by at most 2, smoothstep slope at most 1.5).
+ let travel=surfRelease(coordinates.x+warp,1.297*footprint.x+0.54*footprint.y);
+ return vec2f(roller,travel);
 }
 // In rectified beach photographs, residual foam behind a spilling wave fans out from its release point and the
 // trailing distance falls to zero toward the sides (Turner and Turner 2011, J. Mar. Res. 69(4)). Use the local release
@@ -1825,8 +1834,7 @@ export class Water implements EnginePlugin {
     return this;
   }
   /**
-   * Sets the foam from the wind (see `WaterOptions.whitecaps`): the fraction of the sea under foam is Monahan and
-   * O'Muircheartaigh's W = 3.84e-6 U^3.41, none below 3 m/s. A crest breaks where the swell's slope term of `whitecap()`
+   * Sets the foam from the wind (see `WaterOptions.whitecaps`). A crest breaks where the swell's slope term of `whitecap()`
    * (a sum of sines of known amplitudes) passes a threshold. With a Gaussian crest of standard deviation sigma, the
    * threshold that a share p of the sea passes is sigma x z(p) (z from Abramowitz and Stegun 26.2.23). The fragment
    * obtains sigma from the waves resolved at its pixel. The foam that

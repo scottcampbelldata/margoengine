@@ -104,7 +104,7 @@ export const WATER_SETTINGS: readonly WaterSetting[] = [
       1,
       0.01,
       '',
-      'Breaking crests, 0 none to 1 a gale with long streaks. Null lets the wind decide (3.84e-6 U^3.41 of the sea).',
+      'Breaking crests, 0 none to 1 a gale with long streaks. Null estimates coverage from the 10 m wind.',
     ),
     'wind',
   ),

@@ -29,8 +29,8 @@
 // - the bow waves' breaking along two arms 19.5 degrees off the track, by its Froude number;
 // - the stern's white water, two beams long and fully white (Reed and Milgram 2002);
 // - the turbulent wake out to one ship length, its width growing as x^(1/5).
-// It fades with `wakePersistence` (default 150 s: the bubbles of a ship's wake keep feeding its foam for minutes, about 7.5
-// minutes acoustically at 10 knots, Trevorrow, Vagle and Farmer 1994, taken as three e-foldings).
+// `wakePersistence` is an authored optical e-folding time, 150 s by default. Acoustic wake detection
+// measures submerged bubbles over a different window and cannot determine the surface foam e-folding time.
 //
 // Fields. It owns `seaFoam`: per cell, the foam coverage and the active whitecap coverage, f32, x fastest.
 // State: the foam's whiteness and decay rate per cell, the breakers alive, and the windrows' age.

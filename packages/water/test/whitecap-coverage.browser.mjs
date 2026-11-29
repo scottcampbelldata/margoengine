@@ -1,6 +1,6 @@
 // Whitecap coverage follows the wind: a top-down 200 m view of a sea from a wind of U m/s, no `whitecaps` option, shows
-// foam over W = 3.84e-6 U^3.41 of the sea (Monahan and O'Muircheartaigh 1980) within a factor 1.5 at U 3, 8, 15 and 25,
-// none below 3 m/s, and the same at any chop. Foam is counted where a pixel is at least half foam: the sea is black, the
+// the Callaghan et al. 2008 whitecap fraction within a factor 1.5 at U 8, 15 and 25, none through 3.7 m/s, and the
+// same at any chop. Foam is counted where a pixel is at least half foam: the sea is black, the
 // glints are off and the foam is lit white, so foam is the only bright thing. Each speed is measured over many wave
 // clocks, because a patch of foam is a few square metres.
 import assert from 'node:assert/strict';
@@ -17,7 +17,7 @@ const SIZE = 640,
   VIEW = 200,
   HEIGHT = VIEW / (2 * Math.tan((FOV * Math.PI) / 360)),
   FRAMES = Number(process.env.MARGO_WHITECAP_FRAMES ?? 40);
-const W = (u) => 3.84e-6 * u ** 3.41;
+const W = (u) => u < 10.18 ? 3.18e-5 * Math.max(0, u - 3.7) ** 3 : 4.82e-6 * (Math.min(u, 23.09) + 1.98) ** 3;
 const browser = await openBrowser({ startPath: '/tests/modern-game.html' }),
   { page, hardware } = browser,
   errors = [];
@@ -91,12 +91,13 @@ try {
     },
     { SIZE, HEIGHT },
   );
-  // Foam covers W of the sea within a factor 1.5 at U 3, 8, 15, 25 and at any chop, and none of it below 3 m/s.
+  // Use the published equations here to check the live Water defaults independently of its CPU helper.
   for (const [speed, chop] of [
     [0, 0],
     [2.9, 1],
     [3, 0],
     [3, 1],
+    [3.7, 1],
     [8, 0],
     [8, 1],
     [15, 0],
@@ -108,7 +109,7 @@ try {
     console.log(
       `U ${speed} chop ${chop}: foam ${(share * 100).toFixed(4)}% of the sea, W ${(W(speed) * 100).toFixed(4)}%, brightest ${brightest.toFixed(0)}`,
     );
-    if (speed < 3) assert.equal(share, 0, `foam at ${speed} m/s`);
+    if (W(speed) === 0) assert.equal(share, 0, `foam at ${speed} m/s`);
     else
       assert.ok(
         share > W(speed) / 1.5 && share < W(speed) * 1.5,
