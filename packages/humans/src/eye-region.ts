@@ -489,9 +489,11 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
           upper,
           // 6 to 8 long in the middle (Thibaut et al. 2010), shorter toward the corners, some short new growth.
           length: (0.0022 + 0.0046 * middle) * (rand(i, 24) < 0.2 ? 0.45 + 0.3 * rand(i, 25) : 0.82 + 0.3 * rand(i, 2)),
-          root: 0.000052 * (0.65 + 0.65 * rand(i, 3)) * (0.72 + 0.32 * middle),
-          curl: 0.44 + 0.28 * rand(i, 4) + clump.curl * pull,
-          splay: mix(-0.18, 0.48, a) + clump.splay * pull + (rand(i, 5) - 0.5) * 0.26,
+          // Finer than the upper lashes, and each aimed its own way: alike in curl and splay they hung as an even comb
+          // of black strokes.
+          root: 0.000038 * (0.65 + 0.65 * rand(i, 3)) * (0.72 + 0.32 * middle),
+          curl: 0.28 + 0.56 * rand(i, 4) + clump.curl * pull,
+          splay: mix(-0.22, 0.52, a) + clump.splay * pull + (rand(i, 5) - 0.5) * 0.5,
           rowY: -0.00026 - rand(i, 8) * 0.00034,
           rowZ: 0.00162 + rand(i, 9) * 0.00014,
           clumpS: clump.s,
@@ -548,7 +550,8 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
           pitchAngle = lash.upper
             ? -0.34 + tilt + f ** 1.25 * lash.curl * (1.02 - blink * 0.42)
             : -0.14 + tilt - f ** 1.15 * lash.curl * 0.72,
-          splay = lash.splay * (0.55 + 0.65 * f),
+          // A lower lash bends a little sideways along its length, one way or the other, so none is a straight rod.
+          splay = lash.splay * (0.55 + 0.65 * f) + (lash.upper ? 0 : (lash.taper - 0.99) * 1.4 * Math.sin(Math.PI * f)),
           gather = f ** 1.65,
           cx = rootX + Math.sin(splay) * along + towardX * gather,
           cy = rootY + Math.sin(pitchAngle) * along + towardY * gather,
@@ -914,9 +917,11 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       r = mix(r, 0.44, conj * 0.8);
       g = mix(g, 0.17, conj * 0.8);
       b = mix(b, 0.16, conj * 0.8);
-      r = mix(r, base[0] * 1.02 + 0.04, wet * 0.38);
-      g = mix(g, base[1] * 0.8 + 0.02, wet * 0.38);
-      b = mix(b, base[2] * 0.78 + 0.018, wet * 0.38);
+      // The margin between the lash line and the conjunctiva is moist and full of vessels, pinker and darker than the lid
+      // (the intermarginal strip); a little redder than skin it read as a pale plastic shelf.
+      r = mix(r, base[0] * 0.94 + 0.03, wet * 0.72);
+      g = mix(g, base[1] * 0.62, wet * 0.72);
+      b = mix(b, base[2] * 0.64, wet * 0.72);
       r *= (1 - lashLine * 0.28) * (1 - crease * 0.26) * (1 - below * 0.06);
       g *= (1 - lashLine * 0.4) * (1 - crease * 0.44) * (1 - below * 0.13);
       b *= (1 - lashLine * 0.44) * (1 - crease * 0.49) * (1 - below * 0.09);

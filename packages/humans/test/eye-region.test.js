@@ -180,3 +180,32 @@ test('lower lashes are 6 to 8 long in the middle, as measured, not short ticks',
   assert.ok(lengths[32] > 4.8, `median ${lengths[32]} mm`);
   assert.ok(lengths[60] > 6 && lengths[63] < 8.5, `longest ${lengths[60]} to ${lengths[63]} mm`);
 });
+
+test('lower lashes are finer than the upper and each is aimed its own way, not an even comb', () => {
+  // Alike in curl and splay, and as thick as the upper row, they hung as a comb of black strokes: neighbours' directions
+  // differed by 0.14 radians at the median and their roots were 0.69 of the upper lashes'.
+  const r = eyeRegion(),
+    L = r.lashes.positions,
+    per = 8 * 3 * 3,
+    root = (h) => {
+      const o = h * per,
+        c = [0, 1].map((k) => (L[o + k] + L[o + 3 + k] + L[o + 6 + k]) / 3);
+      return Math.hypot(L[o] - c[0], L[o + 1] - c[1]);
+    },
+    aim = (h) => {
+      const o = h * per,
+        m = o + 4 * 9;
+      return Math.atan2(L[m + 1] - L[o + 1], L[m] - L[o]);
+    },
+    mean = (from, to) => {
+      let s = 0;
+      for (let h = from; h < to; h++) s += root(h);
+      return s / (to - from);
+    },
+    turns = [];
+  for (let h = 143; h < 206; h++) turns.push(Math.abs(aim(h) - aim(h - 1)));
+  turns.sort((a, b) => a - b);
+  assert.ok(turns[turns.length >> 1] > 0.22, `median turn between neighbours ${turns[turns.length >> 1]}`);
+  const ratio = mean(142, 206) / mean(0, 142);
+  assert.ok(ratio < 0.6, `lower roots ${ratio} of the upper`);
+});

@@ -289,8 +289,8 @@ blinker: `blink()` starts one now, `time` and `playing` follow `person.time` and
 `eyeRegion()` builds everything about one eye that a macro shot shows, for a ball of `radius` at the origin looking down
 +z: the skin of the lids, socket, brow ridge, nose side and upper cheek as one sheet (a fine strip at the lid margin,
 then the face beyond), the caruncle in the inner corner, the conjunctiva behind the lids, the tear meniscus on the lower
-margin, upper and lower lashes in clumps (tapered 3-sided tubes that curl away from the eye) and brow hairs bound to the
-brow skin. `pose({blink, gaze, yaw, lag, flex})` moves them all: the upper lid follows the eye's elevation and drops in
+margin, upper and lower lashes in clumps (tapered 3-sided tubes that curl away from the eye; the lower ones finer, 6 to 8
+mm in the middle and each bent and aimed its own way) and brow hairs bound to the brow skin. `pose({blink, gaze, yaw, lag, flex})` moves them all: the upper lid follows the eye's elevation and drops in
 a blink, the lower lid rises a little, the lashes ride the margin and bend by `flex`, and the brow hairs stay on the
 skin. `lid`, `lowerLid`, `lidHeight` and `lowerLidHeight` are what `eye()` takes for its lid shadow, so the eye's
 shading follows the same lids. `eyeRegionSkinMaps()` bakes the sheet's colour, normal, roughness, thickness and pore maps
