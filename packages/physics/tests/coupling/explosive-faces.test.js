@@ -113,7 +113,7 @@ test("a structure's body loads through its faces: the impulses it took are the f
   assert.equal(blast.counts.loads, 0, 'not loaded as a box');
   assert.ok(blast.counts.faceLoads > 0);
   // Each face's total against face-load.ts on its own: the front at its centre, a side from its near edge across its span.
-  const front = blastAt(energy, x0);
+  const front = blastAt(energy, x0, {}, true);
   const frontWave = faceWave(front, 1, H, W, 0, ambient, c0);
   const frontTotal = H * W * faceImpulse(frontWave, 1);
   // The front took that, and its first wave and peak are the reflected shock's at 20 m.
@@ -169,7 +169,7 @@ test('a building behind another is shielded, and its front reflects a second wav
   world.advance(30);
   assert.ok(blast.counts.shadowed > 0);
   // The second building's front (row 5) peaks below what it would take in the open at 40 m.
-  const open = blastAt(energy, 40);
+  const open = blastAt(energy, 40, {}, true);
   assert.ok(blast.faceLoad(5)[3] < 0.9 * open.reflected, `${blast.faceLoad(5)[3]} against ${open.reflected}`);
   assert.ok(blast.faceLoad(5)[2] > 0.05 + open.arrival, 'it arrives later, round the edge');
   // Across the gap the second building's front faces the charge and reflects a wave back onto the first one's rear wall.
@@ -204,7 +204,7 @@ test('work: a face costs nothing until a wave can have reached it', () => {
   // A face is worked out once the shock could have reached it: its centre's distance less its building's height, width and
   // depth (all a bent or reflected path can save). Until then nothing is; while the shock is between the buildings only
   // the first building's five faces are.
-  const bound = (r) => blastAt(energy, Math.max(r - (6 + 10 + 8), r * 1e-3)).arrival;
+  const bound = (r) => blastAt(energy, Math.max(r - (6 + 10 + 8), r * 1e-3), {}, true).arrival;
   const near = bound(20);
   const far = Math.min(...[60, 68, 64, 64, 64].map(bound));
   let frame = 0;
@@ -229,7 +229,7 @@ test("sound and camera: the pressure behind a building is the bent wave's, and a
   const peak = (point) => Math.max(...blast.pressureSeries(point, 0.05, 0.12, 20000));
   assert.ok(peak(behind) < 0.75 * peak(open), `behind ${peak(behind)} Pa, in the open ${peak(open)} Pa`);
   // In the open the series is the free blast's.
-  assert.ok(Math.abs(peak(open) / blastAt(energy, 34).overpressure - 1) < 0.02);
+  assert.ok(Math.abs(peak(open) / blastAt(energy, 34, {}, true).overpressure - 1) < 0.02);
   const series = blast.pressureSeries(open, 0.05, 0.01, 1000);
   assert.equal(series.length, 10);
   assert.equal(series[3], Math.fround(blast.pressureAt(open, 0.05 + 3 / 1000)));

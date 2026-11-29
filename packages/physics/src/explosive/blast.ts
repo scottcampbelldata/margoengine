@@ -160,6 +160,93 @@ export function scaledArrival(Z: number): number {
 }
 
 /**
+ * Kingery and Bulmash's free-air (spherical) curves as UFC 3-340-02 charts them and the JRC restates them (Karlos and
+ * Solomos 2013, Figure 13, read from the 300 dpi page's pixels by curve colour, each node a local log-log fit to the read
+ * points, the legend box left out): [Z m kg^-1/3, side-on overpressure kPa, normally reflected kPa, side-on impulse and
+ * reflected impulse kPa ms kg^-1/3, arrival and positive duration ms kg^-1/3 (the chart charts no duration below 0.12)].
+ */
+// Its sixth row, Z 0.12, is the first with a charted duration (freeAirDuration).
+const FREE_AIR: readonly (readonly number[])[] = [
+  [0.052, 49320, 631100, 2660, 82660, 0.007614, NaN],
+  [0.06, 45630, 567700, 2127, 61840, 0.0087, NaN],
+  [0.07, 41140, 506200, 1633, 44920, 0.01013, NaN],
+  [0.08, 37120, 452400, 1240, 34470, 0.01202, NaN],
+  [0.1, 30830, 368400, 777.2, 21890, 0.01569, NaN],
+  [0.12, 26160, 303200, 534.6, 15700, 0.01953, 0.2274],
+  [0.15, 21010, 232000, 353.9, 10240, 0.02615, 0.2086],
+  [0.2, 15310, 157700, 225.8, 6203, 0.03829, 0.1886],
+  [0.25, 11520, 112600, 173.5, 4207, 0.05304, 0.181],
+  [0.3, 8987, 83320, 151.5, 3140, 0.06872, 0.1854],
+  [0.4, 5717, 48770, 137.3, 2027, 0.1076, 0.2289],
+  [0.5, 3880, 30370, 141.8, 1460, 0.1543, 0.3219],
+  [0.6, 2755, 19770, 155.7, 1125, 0.2117, 0.5031],
+  [0.7, 2011, 13410, 174.7, 901.9, 0.2781, 0.841],
+  [0.8, 1520, 9370, 192.7, 743.5, 0.3529, 1.321],
+  [1, 935.4, 5000, 173.4, 562.7, 0.52, 1.792],
+  [1.2, 619.5, 2929, 148.5, 440.3, 0.7541, 1.79],
+  [1.5, 375.3, 1505, 120.6, 334.4, 1.135, 1.68],
+  [2, 193.2, 645.2, 92.19, 236.2, 1.969, 1.857],
+  [2.5, 119.2, 346.2, 75.57, 181.3, 2.918, 2.345],
+  [3, 81.73, 215, 64.34, 147, 3.976, 2.687],
+  [4, 46.01, 111, 49.78, 106.9, 6.41, 3.067],
+  [5, 31.3, 69.98, 40.59, 83.28, 8.974, 3.338],
+  [6, 23.2, 50.48, 34.23, 68.84, 11.75, 3.556],
+  [8, 15.15, 32.05, 26.16, 50.19, 16.96, 3.928],
+  [10, 11.09, 23.23, 20.9, 39.75, 22.77, 4.201],
+  [12, 8.727, 18.55, 17.75, 32.8, 28.35, 4.436],
+  [15, 6.533, 13.33, 14.41, 25.93, 36.36, 4.738],
+  [20, 4.439, 9.024, 10.76, 19.22, 51.09, 5.143],
+  [25, 3.266, 6.605, 8.623, 15.23, 67.32, 5.476],
+  [30, 2.528, 5.101, 7.155, 12.52, 80.88, 5.739],
+  [40, 1.742, 3.502, 5.276, 9.184, 109.1, 6.148],
+];
+
+/** Free-air curve `col` at scaled distance Z: log-log between nodes, held below the first, the last segment's power past the last. */
+function freeAir(col: number, Z: number): number {
+  const first = FREE_AIR[0]!,
+    last = FREE_AIR[FREE_AIR.length - 1]!;
+  if (Z <= first[0]!) return first[col]!;
+  if (Z >= last[0]!) {
+    const prev = FREE_AIR[FREE_AIR.length - 2]!;
+    return last[col]! * pow(Z / last[0]!, ln(last[col]! / prev[col]!) / ln(last[0]! / prev[0]!));
+  }
+  let i = 0;
+  while (FREE_AIR[i + 1]![0]! < Z) i++;
+  const a = FREE_AIR[i]!,
+    b = FREE_AIR[i + 1]!;
+  return a[col]! * pow(b[col]! / a[col]!, ln(Z / a[0]!) / ln(b[0]! / a[0]!));
+}
+
+/** Side-on peak overpressure over the ambient pressure at scaled distance Z, m kg^-1/3, of a free-air burst (Kingery-Bulmash). */
+export function freeAirOverpressure(Z: number): number {
+  return (freeAir(1, Z) * 1000) / P0;
+}
+
+/** Positive-phase side-on impulse over the ambient pressure, s kg^-1/3, of a free-air burst (Kingery-Bulmash). */
+export function freeAirImpulse(Z: number): number {
+  return freeAir(3, Z) / P0;
+}
+
+/** Shock arrival, s kg^-1/3, of a free-air burst (Kingery-Bulmash; past Z 40 at the sound speed). */
+export function freeAirArrival(Z: number): number {
+  const last = FREE_AIR[FREE_AIR.length - 1]!;
+  if (Z <= last[0]!) return freeAir(5, Math.max(Z, FREE_AIR[0]![0]!)) * (Z < FREE_AIR[0]![0]! ? Z / FREE_AIR[0]![0]! : 1) / 1000;
+  return (last[5]! + ((Z - last[0]!) / Math.sqrt(GAMMA * R_AIR * T0)) * 1000) / 1000;
+}
+
+/**
+ * Positive-phase duration, s kg^-1/3, of a free-air burst (Kingery-Bulmash): the chart's from Z 0.12; below it, where none
+ * is charted, from the impulse and overpressure with the pulse's shape at 0.12.
+ */
+export function freeAirDuration(Z: number): number {
+  const row = FREE_AIR[5]!;
+  if (Z > row[0]!) return freeAir(6, Z) / 1000;
+  // k = is / (Pso td) at Z 0.12, the pulse's shape there.
+  const k = row[3]! / (row[1]! * row[6]!);
+  return freeAir(3, Z) / (k * freeAir(1, Z)) / 1000;
+}
+
+/**
  * The charge a free-air equivalent energy stands for on Kingery and Bulmash's surface-burst curves: a charge on the ground
  * blasts as a free-air one of 1.7 to 1.8 times its mass (Karlos and Solomos 2013, section 2.4; 1.8 here), so the
  * free-air energy over 1.8.
@@ -536,6 +623,55 @@ export function machTransition(p: number, ambient = P0): number {
   return lo;
 }
 
+/**
+ * UFC 3-340-02's reflection coefficients for strong shocks, as the JRC restates its chart (Karlos and Solomos 2013, Figure
+ * 6a, read from the 300 dpi page's pixels by curve colour): the side-on overpressures (MPa) of the curves read, and for
+ * each the coefficient at the angles of incidence below (degrees). Every other curve of the chart is left out of the
+ * table and checks it (0.48, 1.03, 2.07, 3.45 and 13.79 MPa). Real air dips toward the Mach transition near 40 degrees and
+ * peaks past it, at 45 to 48 degrees for the strongest shocks, which two-shock theory for a perfect gas does not do.
+ */
+const STRONG_ANGLES = [0, 5, 10, 15, 20, 25, 30, 35, 37.5, 40, 42.5, 45, 47.5, 50, 55, 60, 65, 70, 75, 80, 85, 90] as const;
+const STRONG: readonly (readonly [number, readonly number[]])[] = [
+  [0.34, [3.99, 3.9, 3.85, 3.8, 3.7, 3.64, 3.55, 3.49, 3.57, 4.04, 3.5, 2.95, 2.6, 2.26, 1.97, 1.69, 1.42, 1.29, 1.2, 1.12, 1.05, 1]],
+  [0.69, [4.99, 4.94, 4.85, 4.8, 4.65, 4.55, 4.39, 4.27, 4.28, 4.65, 4.39, 3.89, 3.57, 3.23, 2.64, 2.15, 1.81, 1.61, 1.4, 1.27, 1.14, 1]],
+  [1.38, [5.99, 5.9, 5.85, 5.74, 5.66, 5.44, 5.19, 4.92, 4.94, 5.19, 5.45, 5.2, 4.97, 4.54, 3.69, 2.74, 2.25, 1.81, 1.5, 1.35, 1.16, 1]],
+  [2.76, [6.99, 6.94, 6.85, 6.74, 6.54, 6.3, 5.99, 5.67, 5.52, 5.53, 6.09, 6.55, 6.19, 5.58, 4.17, 2.93, 1.86, 1.34, 1.07, 1.05, 0.99, 1]],
+  [6.89, [8.57, 8.43, 8.23, 7.95, 7.68, 7.3, 6.9, 6.5, 6.3, 6.14, 6.02, 6.75, 7.25, 6.7, 4.73, 2.9, 2.43, 2.15, 1.86, 1.57, 1.29, 1]],
+  [20.68, [10.79, 10.67, 10.56, 10.3, 9.94, 9.4, 8.79, 8.12, 7.81, 7.5, 7.3, 7.46, 8.53, 7.69, 5.13, 3.15, 2.36, 2.08, 1.81, 1.54, 1.27, 1]],
+  [34.47, [12.22, 12, 11.65, 11.19, 10.65, 10.04, 9.39, 8.7, 8.32, 7.96, 7.61, 7.36, 8.93, 8.31, 5.8, 3.35, 2.51, 2.21, 1.91, 1.6, 1.3, 1]],
+];
+/** Below this side-on overpressure, MPa, two-shock theory and the weak-shock Mach model; above `STRONG_FROM` the chart. */
+const STRONG_BLEND = 0.2,
+  STRONG_FROM = 0.34;
+
+/** A strong curve's coefficient at `deg` degrees, linear between the angles. */
+function strongRow(row: readonly number[], deg: number): number {
+  if (deg >= 90) return 1;
+  let i = 0;
+  while (STRONG_ANGLES[i + 1]! < deg) i++;
+  const a = STRONG_ANGLES[i]!,
+    b = STRONG_ANGLES[i + 1]!;
+  return row[i]! + ((row[i + 1]! - row[i]!) * (deg - a)) / (b - a);
+}
+
+/** The chart's coefficient at side-on overpressure `mpa` (from 0.34) and `deg` degrees: linear in log pressure between curves. */
+function strongCoefficient(mpa: number, deg: number, ambient: number): number {
+  const first = STRONG[0]!,
+    last = STRONG[STRONG.length - 1]!;
+  if (mpa <= first[0]) return strongRow(first[1], deg);
+  if (mpa >= last[0]) {
+    // Past the strongest curve its excess over 1 grows as the normal reflection's does.
+    const grow = (reflectedOverpressure(mpa * 1e6, ambient) / (mpa * 1e6) - 1) / (last[1][0]! - 1);
+    return 1 + (strongRow(last[1], deg) - 1) * grow;
+  }
+  let i = 0;
+  while (STRONG[i + 1]![0] < mpa) i++;
+  const [pa, ra] = STRONG[i]!,
+    [pb, rb] = STRONG[i + 1]!;
+  const t = ln(mpa / pa) / ln(pb / pa);
+  return strongRow(ra, deg) * (1 - t) + strongRow(rb, deg) * t;
+}
+
 /** The peak of a weak shock's Mach reflection over its side-on overpressure (UFC 3-340-02's curves, two of them fitted). */
 const WEAK_MACH_PEAK = 3.1;
 
@@ -552,6 +688,19 @@ export function reflectionCoefficient(p: number, alpha: number, ambient = P0): n
   if (!(Number.isFinite(p) && p > 0)) throw invalidExplosive(`Overpressure must be above 0 Pa; got ${p}.`);
   if (!(Number.isFinite(alpha) && alpha >= 0 && alpha <= Math.PI / 2 + 1e-9))
     throw invalidExplosive(`Angle of incidence must be from 0 to pi/2 radians; got ${alpha}.`);
+  // Strong shocks on UFC's chart; between 0.2 and 0.34 MPa blended in log pressure into the weak-shock model below.
+  const mpa = (p / 1e6) * (P0 / ambient);
+  const deg = (Math.min(alpha, Math.PI / 2) * 180) / Math.PI;
+  if (mpa >= STRONG_FROM) return strongCoefficient(mpa, deg, ambient);
+  if (mpa > STRONG_BLEND) {
+    const t = ln(mpa / STRONG_BLEND) / ln(STRONG_FROM / STRONG_BLEND);
+    return weakReflection(p, alpha, ambient) * (1 - t) + strongCoefficient(STRONG_FROM, deg, ambient) * t;
+  }
+  return weakReflection(p, alpha, ambient);
+}
+
+/** Two-shock theory to the Mach transition, then the weak-shock Mach reflection (see {@link reflectionCoefficient}). */
+function weakReflection(p: number, alpha: number, ambient: number): number {
   const transition = machTransition(p, ambient);
   // Real air reflects harder than the perfect gas of two-shock theory: its regular coefficients scaled by Kingery and
   // Bulmash's normal reflection over the perfect gas's for the shock's strength.
@@ -572,11 +721,12 @@ export function reflectionCoefficient(p: number, alpha: number, ambient = P0): n
 }
 
 /**
- * The free-air blast of `energy` joules at `distance` metres, in the given air (Sachs scaling: distances by
- * (rho / rho0)^(1/3), times by that and c / c0).
+ * The blast of `energy` joules at `distance` metres, in the given air (Sachs scaling: distances by (rho / rho0)^(1/3),
+ * times by that and c / c0). A charge in the air takes Kingery and Bulmash's free-air curves for its energy; one on the
+ * ground (`surface`), whose `energy` is its free-air equivalent, takes their surface-burst curves for that energy over 1.8.
  * @throws MargoError (`unsupported`) for an energy or distance that is not finite and above 0.
  */
-export function blastAt(energy: number, distance: number, air: Atmosphere = {}): BlastPoint {
+export function blastAt(energy: number, distance: number, air: Atmosphere = {}, surface = false): BlastPoint {
   if (!(Number.isFinite(energy) && energy > 0))
     throw invalidExplosive(`Blast energy must be a finite number of joules above 0; got ${energy}.`);
   if (!(Number.isFinite(distance) && distance > 0))
@@ -587,15 +737,16 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
     throw invalidExplosive(`The air's pressure and temperature must be above 0; got ${pa} Pa and ${T} K.`);
   const fd = pow((pa / P0) * (T0 / T), 1 / 3),
     ft = fd * Math.sqrt(T / T0);
-  // The positive phase on Kingery and Bulmash's surface-burst curves for the free-air energy over 1.8; the negative
-  // phase on UFC's free-air curves for the free-air energy itself, a cubic of the charted depth and impulse.
+  // The positive phase on Kingery and Bulmash's free-air curves, or their surface-burst curves for the free-air energy
+  // over 1.8; the negative phase on UFC's free-air curves for the free-air energy itself, a cubic of the charted depth and
+  // impulse.
   const w = pow(energy / TNT, 1 / 3);
-  const wh = pow(energy / (TNT * SURFACE_BURST_FACTOR), 1 / 3);
-  const Zh = (fd * distance) / wh;
+  const wp = surface ? pow(energy / (TNT * SURFACE_BURST_FACTOR), 1 / 3) : w;
+  const Zp = (fd * distance) / wp;
   const Z = (fd * distance) / w;
-  const ps = scaledOverpressure(Zh) * pa;
-  const impulse = (scaledImpulse(Zh) * pa * wh) / ft;
-  const duration = (scaledDuration(Zh) * wh) / ft;
+  const ps = (surface ? scaledOverpressure(Zp) : freeAirOverpressure(Zp)) * pa;
+  const impulse = ((surface ? scaledImpulse(Zp) : freeAirImpulse(Zp)) * pa * wp) / ft;
+  const duration = ((surface ? scaledDuration(Zp) : freeAirDuration(Zp)) * wp) / ft;
   const k = impulse / (ps * duration);
   const sideOn = negativePhase(
     loglog(NEGATIVE_SIDE_ON, Z, SIDE_ON_TAIL) * 1e6 * (pa / P0),
@@ -608,7 +759,7 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}):
     pa,
   );
   return {
-    arrival: (scaledArrival(Zh) * wh) / ft,
+    arrival: ((surface ? scaledArrival(Zp) : freeAirArrival(Zp)) * wp) / ft,
     overpressure: ps,
     impulse,
     duration,

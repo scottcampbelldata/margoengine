@@ -123,6 +123,10 @@ export {
   scaledOverpressure,
   scaledTriplePoint,
   SURFACE_BURST_FACTOR,
+  freeAirArrival,
+  freeAirDuration,
+  freeAirImpulse,
+  freeAirOverpressure,
   triplePointHeight,
 } from './blast.js';
 export {
@@ -147,6 +151,8 @@ export {
 } from './face-load.js';
 export {
   type BentPath,
+  echoArrival,
+  MACH_ECHO,
   type Obstacle,
   pathOverGround,
   pathRoundBox,

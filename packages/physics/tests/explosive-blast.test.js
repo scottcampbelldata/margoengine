@@ -39,11 +39,35 @@ test("a surface burst's impulse on Kingery and Bulmash's curves meets Ford et al
     for (const scaled of [0.05, 0.1, 0.3, 1, 2.4]) {
       const r = scaled * Math.cbrt(energy);
       const ford = (pa * Math.cbrt(energy) ** 2 * 1.15e-7 * 2 ** -0.1) / r;
-      const ratio = blastAt(free, r).impulse / ford;
+      const ratio = blastAt(free, r, {}, true).impulse / ford;
       assert.ok(Math.abs(ratio - 1) < 0.15, `${energy} J at ${scaled} m J^-1/3: ${ratio}`);
     }
   }
   close(airborneFraction(0), 2 ** -0.15, 'the surface air share');
+});
+
+test("a charge in the air is on Kingery and Bulmash's free-air curves; their reflected curve checks the real-air reflection", () => {
+  // UFC 3-340-02's free-air chart as the JRC restates it (Karlos and Solomos 2013, Figure 13), read by curve colour:
+  // side-on and reflected overpressure (kPa) at Z m kg^-1/3. The side-on curve is the model's table; the reflected one is
+  // not used anywhere and checks Kingery and Bulmash's real-air normal reflection, taken from the surface-burst tables,
+  // within 2 %.
+  for (const [Z, side, reflected] of [
+    [0.1, 30830, 368400],
+    [0.5, 3880, 30370],
+    [1, 935.4, 5000],
+    [2, 193.2, 645.2],
+    [10, 11.09, 23.23],
+    [40, 1.742, 3.502],
+  ]) {
+    const b = blastAt(4.184e6, Z);
+    close(b.overpressure / 1e3, side, `side-on at Z ${Z}`, 1e-3);
+    assert.ok(Math.abs(b.reflected / 1e3 / reflected - 1) < 0.02, `reflected at Z ${Z}: ${b.reflected / 1e3} against ${reflected}`);
+  }
+  // A surface burst of the same free-air energy is on the surface curves at 1/1.8 of it: within 15 % of the free-air
+  // curves near the charge, within 8 % far out, so the two differ where the ground's share of the blast does.
+  const air = blastAt(4.184e6 * 1.8, 5),
+    ground = blastAt(4.184e6 * 1.8, 5, {}, true);
+  assert.ok(air.overpressure !== ground.overpressure && Math.abs(air.overpressure / ground.overpressure - 1) < 0.08);
 });
 
 test("the blast law is Kingery and Bulmash's for a surface burst: Swisdak's printed fits, and the charted curves below them", () => {
@@ -57,7 +81,7 @@ test("the blast law is Kingery and Bulmash's for a surface burst: Swisdak's prin
   close(scaledArrival(5) * 1000, poly([-0.7402, 1.66382, 0.45234, -0.36834, 0.09271, -0.00816], 5), 'ta at Z 5', 1e-9);
   // A charge on the ground: the free-air equivalent over 1.8 is the charge itself on the curves.
   const e = 4.184e6 * 50;
-  const point = blastAt(freeAirEquivalent(energyBudget(e, 0)), 10 * Math.cbrt(50));
+  const point = blastAt(freeAirEquivalent(energyBudget(e, 0)), 10 * Math.cbrt(50), {}, true);
   close(point.overpressure, scaledOverpressure(10) * 101325, 'a 50 kg surface burst at Z 10', 2e-3);
   // Below Z 0.2 the charted near field (no clamp): the overpressure keeps rising to the charge, and it joins the fits.
   for (let z = 0.065; z < 0.2; z *= 1.05)
@@ -266,6 +290,34 @@ test("Mach reflection: closer to UFC's chart at every point than the closed form
   assert.ok(Math.abs(reflectionCoefficient(1e5, Math.PI / 2) - 1) < 1e-9);
 });
 
+// UFC 3-340-02's strong-shock reflection chart (Karlos and Solomos 2013, Figure 6a), the curves left out of the model's
+// table, read by curve colour: side-on overpressure (MPa) -> [angle of incidence (degrees), reflection coefficient].
+const STRONG_HELD_OUT = {
+  0.48: [[5, 4.39], [10, 4.34], [15, 4.25], [20, 4.15], [25, 4.10], [30, 4.00], [35, 3.85], [40, 4.29], [45, 3.35], [50, 2.69], [55, 2.22], [60, 1.90], [65, 1.66], [70, 1.45], [75, 1.26], [80, 1.19], [85, 1.11]],
+  1.03: [[25, 5.05], [30, 4.80], [35, 4.60], [40, 4.91], [45, 4.75], [70, 1.70], [75, 1.32]],
+  2.07: [[10, 6.50], [15, 6.34], [20, 6.19], [25, 5.89], [30, 5.64], [35, 5.35], [40, 5.40], [45, 5.94], [60, 2.87], [65, 1.90], [75, 1.12], [80, 1.00], [85, 0.97]],
+  3.45: [[5, 7.65], [15, 7.24], [25, 6.70], [30, 6.34], [35, 5.94], [40, 5.70], [45, 7.07], [50, 5.98], [55, 4.40], [60, 2.99]],
+  13.79: [[10, 9.80], [15, 9.54], [25, 8.74], [30, 8.19], [35, 7.63], [40, 7.05], [45, 7.23], [50, 7.36], [55, 5.10], [60, 3.17]],
+};
+
+test("strong shocks reflect on UFC's chart: the curves left out of its table sit within 7 % to 60 degrees", () => {
+  // Read to about 0.1 in the coefficient; past 60 degrees, where the curves bunch toward 1 (one dips below it, a drawing
+  // artefact), within 20 %. Two-shock theory for a perfect gas misses the chart's dip at the transition and its peak
+  // past it by up to 34 %; the cos^2 law ConWep and LS-DYNA load with misses every point from 40 to 60 degrees by more.
+  for (const [mpa, points] of Object.entries(STRONG_HELD_OUT)) {
+    const p = Number(mpa) * 1e6;
+    const cr0 = reflectedOverpressure(p) / p;
+    for (const [deg, chart] of points) {
+      const a = (deg * Math.PI) / 180;
+      const error = Math.abs(reflectionCoefficient(p, a) / chart - 1);
+      assert.ok(error < (deg <= 60 ? 0.07 : 0.2), `${mpa} MPa at ${deg}: off by ${error}`);
+      const c = Math.cos(a);
+      const closedForm = Math.abs((cr0 * c * c + 1 + c * c - 2 * c) / chart - 1);
+      if (deg >= 40 && deg <= 60) assert.ok(error < closedForm, `${mpa} MPa at ${deg}: ${error} against the closed form's ${closedForm}`);
+    }
+  }
+});
+
 test("the blast wind's dynamic pressure: Rankine-Hugoniot against UFC's chart of peak dynamic pressure", () => {
   // Karlos and Solomos 2013, Figure 11, read at 20, 100 and 1000 kPa incident.
   for (const [p, chart] of [
@@ -306,7 +358,7 @@ test("the negative phase: a cubic of UFC's charted depth and impulse meets Rigby
     [8, 31.1, 36.0],
     [10, 27.7, 29.8],
   ]) {
-    const i = blastAt(1.8 * 0.3 * 4.184e6, r).reflectedNegativeImpulse / 1e-3 / 1e3;
+    const i = blastAt(1.8 * 0.3 * 4.184e6, r, {}, true).reflectedNegativeImpulse / 1e-3 / 1e3;
     assert.ok(
       Math.abs(i / measured - 1) <= Math.abs(published / measured - 1),
       `${r} m: ${i} kPa ms against ${measured} measured, ${published} published`,

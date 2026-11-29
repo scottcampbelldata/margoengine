@@ -45,7 +45,7 @@ test('the box takes the reflected excess on its front face and the drag; the sid
   // Read it once the negative phase is over (0.15 s), before a body this slow falls asleep.
   world.advance(10);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
-  const point = blastAt(energy, 20);
+  const point = blastAt(energy, 20, {}, true);
   // The box's face toward the charge is 4 m by 4 m and clears in 4 S / ((1 + S/G) c0) = 11.8 ms, after the positive phase:
   // it keeps the whole reflected excess. The side-on pressure (positive and negative) reaches the back face a transit time
   // later and cancels the front's by the end; the drag stays.
@@ -65,7 +65,7 @@ test('the box takes the reflected excess on its front face and the drag; the sid
   );
   // The overpressure at a point: zero before the shock, the Friedlander value after.
   const at = [0, 0, 30];
-  const p30 = blastAt(energy, 30);
+  const p30 = blastAt(energy, 30, {}, true);
   assert.equal(blast.pressureAt(at, 0.05 + p30.arrival * 0.99), 0);
   const t = 0.05 + p30.arrival + 0.3 * p30.duration;
   assert.ok(Math.abs(blast.pressureAt(at, t) - overpressureAt(p30, 0.3 * p30.duration)) < 1e-9 * p30.overpressure);
@@ -76,7 +76,7 @@ test('a light box that moves away during the pulse gets the whole impulse once: 
   const { box, world } = make({ mass: 400 });
   world.advance(60);
   const energy = freeAirEquivalent(energyBudget(chargeEnergy(1), 0));
-  const point = blastAt(energy, 20);
+  const point = blastAt(energy, 20, {}, true);
   const full =
     16 * ((reflectionCoefficient(point.overpressure, 0) - 1) * point.impulse + dragImpulseSoFar(point, Infinity));
   const got = box.linearVelocity[0] * 400;

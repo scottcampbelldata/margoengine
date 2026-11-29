@@ -271,3 +271,37 @@ export function wallImage(
   const toAt = hypot(at[0] - src[0], at[1] - src[1], at[2] - src[2]);
   return { distance, at, cos: toAt > 0 ? ds / toAt : 1 };
 }
+
+/**
+ * A Mach reflection's reflected wave carries this share of a rigid wall's image (the regular reflection's excess): its
+ * incident wave mostly runs on along the wall as the stem. Calibrated on gauge A's second peak beside Gajewski and
+ * Sielicki's building corner: the middle of the span all three measured sets share (90 to 102 kPa; field mean 106, lab
+ * means 125 and 97, Gabriel et al. 2023).
+ */
+export const MACH_ECHO = 0.35;
+
+/**
+ * When a wall's reflected wave reaches `target`, s after the detonation: the incident reaches the reflection point `at`
+ * (`toWall`, s), and the reflected wave, weak, runs on at the sound speed of the air the incident shock has heated and set
+ * moving (Rankine-Hugoniot behind a shock of side-on overpressure `p`, the incident's at the target), plus that air's
+ * speed along its way. `incident` is the unit direction the incident wave travels at the target.
+ */
+export function echoArrival(
+  toWall: number,
+  at: Vec3,
+  target: Vec3,
+  incident: Vec3,
+  p: number,
+  ambient: number,
+  c0: number,
+): number {
+  const d: Vec3 = [target[0] - at[0], target[1] - at[1], target[2] - at[2]];
+  const L = hypot(d[0], d[1], d[2]);
+  if (!(L > 0)) return toWall;
+  const m2 = 1 + ((GAMMA + 1) / (2 * GAMMA)) * (Math.max(p, 0) / ambient);
+  const Ms = Math.sqrt(m2);
+  const u1 = ((2 * c0) / (GAMMA + 1)) * (Ms - 1 / Ms);
+  const c1 = c0 * Math.sqrt(((2 * GAMMA * m2 - (GAMMA - 1)) * ((GAMMA - 1) * m2 + 2)) / ((GAMMA + 1) * (GAMMA + 1) * m2));
+  const along = (d[0] * incident[0] + d[1] * incident[1] + d[2] * incident[2]) / L;
+  return toWall + L / Math.max(c1 + u1 * along, c0 * 0.1);
+}

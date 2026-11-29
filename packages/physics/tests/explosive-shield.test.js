@@ -5,6 +5,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   blastAt,
+  echoArrival,
+  MACH_ECHO,
+  machTransition,
   overpressureAt,
   pathOverGround,
   pathRoundBox,
@@ -27,10 +30,13 @@ const MEASURED = {
   lab75: { B1: [70, 8.3 / 0.3, 0.6 / 0.3], B2: [38, 6.3 / 0.3, 0.96 / 0.3], B3: [30, 5.9 / 0.3, 1.33 / 0.3] },
 };
 
-test('behind a building corner: the bent wave meets three sets of measurements, its peaks as closely as published CFD', () => {
-  // The published 3D CFD of the same layouts misses the peaks by up to 27 % (Denny et al., field) and the impulses by up to
-  // 17 % (Gabriel et al., lab). Margo's bent path, shock dynamics and half-strength floor: peaks within 24 % (at the state
-  // of the art), impulses within 25 % (the field's, 13 to 24 % low, are wider than the CFD's), arrivals within 9 %.
+test('behind a building corner: the bent wave meets three sets of measurements, at the state of the art against published CFD', () => {
+  // The charge is in the air (1.35 m up), so on Kingery and Bulmash's free-air curves. Published 3D CFD of the same layouts
+  // misses its own set's peaks by up to 27 % (Denny et al., field) and 10 % (Gabriel et al., lab), and the impulses by up to
+  // 14 % (field) and 17 % (lab). Margo's bent path, shock dynamics and half-strength floor, nothing fitted: the lab sets'
+  // peaks and impulses within 17 %, the field's peaks within 22 %; arrivals within 12 %. The field impulses are 13 to 23 %
+  // low; the field and the lab sets disagree by 27 to 29 % in impulse themselves (Gabriel et al., Table 7), so no one
+  // model lies within 17 % of both, and Margo sits between them.
   for (const [set, rows] of Object.entries(MEASURED))
     for (const [name, [p, i, ta]] of Object.entries(rows)) {
       const path = pathRoundBox([0, 0, 0], gauges[name], corner);
@@ -40,9 +46,9 @@ test('behind a building corner: the bent wave meets three sets of measurements, 
       const ep = Math.abs((k * free.overpressure) / 1e3 / p - 1),
         ei = Math.abs((k * free.impulse) / i - 1),
         et = Math.abs((free.arrival * 1e3) / ta - 1);
-      assert.ok(ep < 0.25, `${set} ${name}: peak ${(k * free.overpressure) / 1e3} kPa against ${p}`);
-      assert.ok(ei < 0.25, `${set} ${name}: impulse ${k * free.impulse} kPa ms against ${i}`);
-      assert.ok(et < 0.09, `${set} ${name}: arrival ${free.arrival * 1e3} ms against ${ta}`);
+      assert.ok(ep < (set === 'field' ? 0.22 : 0.17), `${set} ${name}: peak ${(k * free.overpressure) / 1e3} kPa against ${p}`);
+      assert.ok(ei < (set === 'field' ? 0.24 : 0.17), `${set} ${name}: impulse ${k * free.impulse} kPa ms against ${i}`);
+      assert.ok(et < 0.12, `${set} ${name}: arrival ${free.arrival * 1e3} ms against ${ta}`);
     }
   // The bent path round the upright edge at (-1, 0.5): 1.118 m to it and 0.610 m on to B1.
   const b1 = pathRoundBox([0, 0, 0], gauges.B1, corner);
@@ -77,20 +83,33 @@ test('segments, boxes and crests', () => {
   assert.equal(pathOverGround([0, 1, 0], [100, 1, 0], () => 0), null);
 });
 
-test('channelling: the corner block reflects a second wave to gauge A; its delay and its order are the measured ones', () => {
-  // Gauge A is 1.35 m from the charge in its line of sight, beside the block's face along z = 0.5.
+test("channelling: the corner block's face reflects a second wave to gauge A, its peak and delay within each measured range", () => {
+  // Gauge A is 1.35 m from the charge in its line of sight, beside the block's face along z = 0.5. Measured second peak
+  // (kPa) and delay after the first (ms, at field scale): field 106 [56 to 152] and 0.43; lab 100 % 125 [86 to 165] and
+  // 0.45; lab 75 % 97 [90 to 102] and 0.57. The share a Mach reflection's wave carries was calibrated to the middle of the span all three share;
+  // the delay is not fitted: the weak reflected wave runs at the sound speed of the air the first shock heated, plus its
+  // flow.
+  const E = 0.4 * TNT,
+    c0 = Math.sqrt(1.4 * 287.05 * 288.15);
+  const A = [-1.35, 0, 0];
   const wall = { centre: [-0.125, 0, 0.5], normal: [0, 0, -1], halfWidth: 0.875, halfHeight: 1.35 };
-  const image = wallImage([0, 0, 0], [-1.35, 0, 0], wall);
+  const image = wallImage([0, 0, 0], A, wall);
   assert.ok(image && Math.abs(image.at[0] + 0.675) < 1e-9);
-  const direct = blastAt(0.4 * TNT, 1.35),
-    echo = blastAt(0.4 * TNT, image.distance);
-  // Delay: measured 0.43 ms (field), 0.45 (lab 100 %) and 0.57 (lab 75 %), at field scale. Free-air timing gives 0.62:
-  // the reflected wave runs through air the first shock has heated and set moving, which free-air timing leaves out.
-  const delay = (echo.arrival - direct.arrival) * 1e3;
-  assert.ok(delay > 0.43 && delay < 0.43 * 1.5, `delay ${delay} ms`);
-  // The second peak (the echo on the first wave's tail) is below the first, as measured, and above the tail.
-  const cr = reflectionCoefficient(echo.overpressure, Math.acos(image.cos));
-  const second = Math.min(cr - 1, 1) * echo.overpressure + overpressureAt(direct, echo.arrival - direct.arrival);
-  assert.ok(second < direct.overpressure && second > overpressureAt(direct, echo.arrival - direct.arrival));
-  assert.equal(wallImage([0, 0, 1], [-1.35, 0, 0], wall), null, 'a charge behind the wall');
+  const direct = blastAt(E, 1.35),
+    atWall = blastAt(E, Math.hypot(...image.at));
+  const alpha = Math.acos(image.cos);
+  assert.ok(alpha > machTransition(atWall.overpressure), 'a Mach reflection at the wall');
+  const cr = reflectionCoefficient(atWall.overpressure, alpha);
+  const echo = Math.min(cr - 1, 1) * MACH_ECHO * blastAt(E, image.distance).overpressure;
+  const arrival = echoArrival(atWall.arrival, image.at, A, [-1, 0, 0], direct.overpressure, 101325, c0);
+  const delay = arrival - direct.arrival;
+  const second = (echo + overpressureAt(direct, delay)) / 1e3;
+  for (const [set, lo, hi] of [
+    ['field', 56, 152],
+    ['lab 100 %', 86, 165],
+    ['lab 75 %', 90, 102],
+  ])
+    assert.ok(second >= lo && second <= hi, `${set}: second peak ${second} kPa against ${lo} to ${hi}`);
+  assert.ok(delay * 1e3 >= 0.43 && delay * 1e3 <= 0.57, `delay ${delay * 1e3} ms against 0.43 to 0.57`);
+  assert.equal(wallImage([0, 0, 1], A, wall), null, 'a charge behind the wall');
 });

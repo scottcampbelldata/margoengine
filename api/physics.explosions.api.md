@@ -437,6 +437,8 @@ export interface ImpactTarget {
 
 export type LandingSurface = 'rock' | 'soil';
 
+export const MACH_ECHO = 0.35;
+
 export const MACH_ENTRIES: number;
 
 export const MACH_STEPS = 32;
@@ -576,7 +578,7 @@ export function bedNormal(bed: FlightBed, x: number, z: number): [number, number
 
 export function bedTop(bed: FlightBed): number;
 
-export function blastAt(energy: number, distance: number, air?: Atmosphere): BlastPoint;
+export function blastAt(energy: number, distance: number, air?: Atmosphere, surface?: boolean): BlastPoint;
 
 export function bluffness(kN: number): number;
 
@@ -589,6 +591,8 @@ export function cubeDrag(m: number): number;
 export function dragImpulseSoFar(point: BlastPoint, t: number): number;
 
 export function dynamicPressure(p: number, ambient?: number): number;
+
+export function echoArrival(toWall: number, at: Vec3, target: Vec3, incident: Vec3, p: number, ambient: number, c0: number): number;
 
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
@@ -613,7 +617,15 @@ export function fragmentDrag(airDensity: number, cd: number, d: number, m: numbe
 
 export function fragmentLength(u: number, shape?: number): number;
 
+export function freeAirArrival(Z: number): number;
+
+export function freeAirDuration(Z: number): number;
+
 export function freeAirEquivalent(budget: Pick<EnergyBudget, 'air' | 'ground'>): number;
+
+export function freeAirImpulse(Z: number): number;
+
+export function freeAirOverpressure(Z: number): number;
 
 export function friedlanderDecay(k: number): number;
 

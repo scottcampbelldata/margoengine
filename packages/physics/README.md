@@ -10369,17 +10369,24 @@ console.log(carriage.linearVelocity, battery.gun(0).recoilMomentum, battery.muzz
 
 ### Blast loading (FIRE-04)
 
-`blastAt(energy, distance, air)` is the free-air blast of `energy` joules at `distance` metres. It follows Kingery and
-Bulmash's (1984) curves, the standard of UFC 3-340-02: Swisdak's fits as the DDESB Blast Effects Computer manual prints
-them (`scaledOverpressure`, `scaledImpulse`, `scaledDuration`, `scaledArrival`) from Z 0.2 m kg^-1/3, and the curves as
-the JRC charts them below that, to the charge. They are surface-burst curves, taken at the free-air energy over
-`SURFACE_BURST_FACTOR` (1.8), and scaled by Sachs's factors to the air's `pressure` (default 101,325 Pa) and
-`temperature` (default 288.15 K). It returns:
+`blastAt(energy, distance, air, surface)` is the blast of `energy` joules at `distance` metres. It follows Kingery and
+Bulmash's (1984) curves, the standard of UFC 3-340-02. A charge in the air takes their free-air curves as UFC charts them
+(`freeAirOverpressure`, `freeAirImpulse`, `freeAirDuration`, `freeAirArrival`). A charge on the ground (`surface: true`,
+`energy` its free-air equivalent) takes their surface-burst curves at that energy over `SURFACE_BURST_FACTOR` (1.8):
+Swisdak's fits as the DDESB Blast Effects Computer manual prints them (`scaledOverpressure`, `scaledImpulse`,
+`scaledDuration`, `scaledArrival`) from Z 0.2 m kg^-1/3, and the curves as the JRC charts them below that, to the charge.
+Both are scaled by Sachs's factors to the air's `pressure` (default 101,325 Pa) and `temperature` (default 288.15 K).
+The BlastSolver takes a charge on or in the ground as a surface burst. It returns:
 
 - `overpressure` (peak side-on, Pa), `impulse` (positive phase, Pa s), `duration` (s) and `arrival` (s);
 - `decay`, the modified Friedlander wave that carries that impulse;
 - `reflected`, the normally reflected peak in real air (`reflectedOverpressure`): up to 13 times the side-on overpressure
-  next to the charge, past the 8 of a perfect gas (`perfectReflection`).
+  next to the charge, past the 8 of a perfect gas (`perfectReflection`). It meets the free-air chart's own reflected
+  curve within 2 %.
+
+`reflectionCoefficient(p, alpha)` reflects at any angle of incidence. Weak shocks use two-shock theory up to the Mach
+transition and a fitted Mach reflection past it. From 0.34 MPa it is UFC's chart of strong-shock reflection, which dips
+toward the transition and peaks past it; the chart's curves left out of the table sit within 7 % to 60 degrees.
 
 A charge on the ground meets Ford et al.'s field-measured airborne impulse within 13 % from 0.05 to 2.4 m J^-1/3.
 
@@ -10424,7 +10431,9 @@ BlastSolver's parameters). That wave is the blast at the bent path's length, kee
 shock of Whitham's shock dynamics for the turn, or half the incident wave (`shadowFactor`, `pathRoundBox`,
 `pathOverGround`). A wall that faces both the charge and a face in front of it reflects a second wave onto that face
 (`wallImage`). Behind a building corner this meets Gajewski and Sielicki's field trials and Gabriel et al.'s two lab
-scales of them: peaks within 24 %, impulses within 25 %, arrivals within 9 %.
+scales of them: on the lab sets peaks and impulses within 17 %, on the field set peaks within 22 % and impulses 13 to
+23 % low (the field and lab sets disagree by 27 to 29 % themselves), arrivals within 12 %. The wall's echo beside the
+corner arrives and peaks within each set's measured range.
 
 ```js
 import { blastAt, pathRoundBox, shadowFactor } from '@margoengine/physics/explosive';
@@ -10432,7 +10441,7 @@ import { blastAt, pathRoundBox, shadowFactor } from '@margoengine/physics/explos
 const corner = { min: [-1, -1.35, 0.5], max: [0.75, 1.35, 2.25] };
 const path = pathRoundBox([0, 0, 0], [-1.35, 0, 1], corner);
 const free = blastAt(0.4 * 4.184e6, path.length);
-console.log(Math.round((shadowFactor(free.overpressure, path.turn) * free.overpressure) / 1e3)); // about 64 kPa
+console.log(Math.round((shadowFactor(free.overpressure, path.turn) * free.overpressure) / 1e3)); // about 68 kPa
 ```
 
 Reflection at an angle. `reflectionCoefficient(p, alpha)` is the reflected over side-on overpressure for a shock meeting a

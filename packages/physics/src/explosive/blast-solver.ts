@@ -39,6 +39,8 @@ import { freeAirEquivalent } from './charge.js';
 import { type FaceWave, faceImpulse, facePressure, faceWave } from './face-load.js';
 import {
   type BentPath,
+  echoArrival,
+  MACH_ECHO,
   type Obstacle,
   pathOverGround,
   pathRoundBox,
@@ -346,12 +348,14 @@ export class BlastSolver implements Solver<BlastParams> {
       const energy = BlastSolver.energyOf(rows, o);
       const reach = this.reach(energy);
       const src: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!];
-      const far = blastAt(energy, reach, this.air);
+      // A charge on or in the ground blasts on the surface-burst curves; one in the air on the free-air curves.
+      const surface = rows[o + 6]! > 0;
+      const far = blastAt(energy, reach, this.air, surface);
       // Past the reach's arrival and both phases, nothing is left to apply.
       if (start - time > far.arrival + far.duration + Math.max(far.negativeDuration, far.reflectedNegativeDuration))
         continue;
       if (faceLoads)
-        this.loadFaces(o / EXPLOSION_WORDS, src, energy, time, start, end, faceArrays, tops!, scene!, faceLoads, bodies, impulses);
+        this.loadFaces(o / EXPLOSION_WORDS, src, energy, surface, time, start, end, faceArrays, tops!, scene!, faceLoads, bodies, impulses);
       const found = this.physics!.intersectAabb(
         [src[0] - reach, src[1] - reach, src[2] - reach],
         [src[0] + reach, src[1] + reach, src[2] + reach],
@@ -379,7 +383,7 @@ export class BlastSolver implements Solver<BlastParams> {
         if (slot + SLOTS > delivered.length) continue;
         // The waves it meets: the incident one, and for a charge in the air its reflection off the ground, merged with it
         // into a Mach stem below the triple point.
-        let incident: Wave = { point: blastAt(energy, r, this.air), direction: n, strength: 1 };
+        let incident: Wave = { point: blastAt(energy, r, this.air, surface), direction: n, strength: 1 };
         let reflectedWave: Wave | null = null;
         const height = this.groundHeight === null ? 0 : src[1] - this.groundHeight;
         if (this.groundHeight !== null && rows[o + 6]! === 0 && height > 0) {
@@ -519,6 +523,36 @@ export class BlastSolver implements Solver<BlastParams> {
   }
 
   /**
+   * The wave a wall reflects from the charge at `src` to `target` (its image found): the image's blast, as the regular
+   * reflection's excess at the reflection point up to the image's own (a rigid wall), a Mach reflection's share of it
+   * past the transition, arriving as {@link echoArrival} times it; null where the reflection adds nothing.
+   */
+  private echo(
+    src: Vec3,
+    target: Vec3,
+    image: { distance: number; at: Vec3; cos: number },
+    energy: number,
+    surface: boolean,
+    ambient: number,
+    c0: number,
+  ): BlastPoint | null {
+    const direct = blastAt(energy, image.distance, this.air, surface);
+    const toWall = hypot(image.at[0] - src[0], image.at[1] - src[1], image.at[2] - src[2]);
+    const atWall = blastAt(energy, Math.max(toWall, 1e-3), this.air, surface);
+    const c = Math.min(1, image.cos);
+    const alpha = atan2(Math.sqrt(1 - c * c), c);
+    const cr = reflectionCoefficient(atWall.overpressure, alpha, ambient);
+    if (!(cr > 1)) return null;
+    const share = Math.min(cr - 1, 1) * (alpha > machTransition(atWall.overpressure, ambient) ? MACH_ECHO : 1);
+    const reach = hypot(target[0] - src[0], target[1] - src[1], target[2] - src[2]);
+    if (!(reach > 0)) return null;
+    const incident = blastAt(energy, reach, this.air, surface);
+    const way: Vec3 = [(target[0] - src[0]) / reach, (target[1] - src[1]) / reach, (target[2] - src[2]) / reach];
+    const arrival = echoArrival(atWall.arrival, image.at, target, way, incident.overpressure, ambient, c0);
+    return { ...scaleBlast(direct, share, ambient), arrival };
+  }
+
+  /**
    * Loads the structures' faces with charge `charge` (at `src`, of `energy` J, gone off at `time`) over the step from `start`
    * to `end`: each face's wave by face-load.ts, its impulse so far less what was delivered applied to its body inward at its
    * centre, and its row of the face loads.
@@ -527,6 +561,7 @@ export class BlastSolver implements Solver<BlastParams> {
     charge: number,
     src: Vec3,
     energy: number,
+    surface: boolean,
     time: number,
     start: number,
     end: number,
@@ -563,7 +598,7 @@ export class BlastSolver implements Solver<BlastParams> {
         // reflected path is at least as long as), there is nothing to work out.
         const straight = hypot(c[0] - src[0], c[1] - src[1], c[2] - src[2]);
         const nearest = Math.max(straight - (H + W + depth), straight * 1e-3);
-        if (end - time < blastAt(energy, nearest, this.air).arrival) continue;
+        if (end - time < blastAt(energy, nearest, this.air, surface).arrival) continue;
         // Seen from the charge, or round what stands between: then the wave comes from the edge it bent at, the blast at
         // the bent path's length, weakened by the turn.
         const lookout: Vec3 = [c[0] + n[0] * 0.01, c[1] + n[1] * 0.01, c[2] + n[2] * 0.01];
@@ -588,7 +623,7 @@ export class BlastSolver implements Solver<BlastParams> {
             distance = Math.max(r - depth / 2, r * 1e-3);
           }
         }
-        const free = blastAt(energy, distance, this.air);
+        const free = blastAt(energy, distance, this.air, surface);
         this.waveCount++;
         if (bent) this.shadowCount++;
         const point = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
@@ -601,12 +636,8 @@ export class BlastSolver implements Solver<BlastParams> {
           const image = wallImage(src, c, wall);
           if (!image) continue;
           this.reflectionCount++;
-          const direct = blastAt(energy, image.distance, this.air);
-          const cr = reflectionCoefficient(direct.overpressure, atan2(Math.sqrt(Math.max(0, 1 - image.cos * image.cos)), image.cos), ambient);
-          if (!(cr > 1)) continue;
-          // The reflected wave leaving the wall: the regular reflection's excess, at most the image's own blast (a rigid
-          // wall's acoustic image), which a Mach reflection's weaker reflected shock does not pass.
-          const echo = scaleBlast(direct, Math.min(cr - 1, 1), ambient);
+          const echo = this.echo(src, c, image, energy, surface, ambient, c0);
+          if (!echo) continue;
           if (echo.overpressure < this.threshold) continue;
           const e: Vec3 = [c[0] - image.at[0], c[1] - image.at[1], c[2] - image.at[2]];
           const le = hypot(e[0], e[1], e[2]);
@@ -768,22 +799,21 @@ export class BlastSolver implements Solver<BlastParams> {
       const src: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!];
       const energy = BlastSolver.energyOf(rows, o);
       const since = time - rows[o + 3]!;
+      const surface = rows[o + 6]! > 0;
       // The direct wave, bent round what stands between and weakened by the turn.
       const bent = this.shadowPath(src, point, scene?.obstacles ?? new Map(), -1);
       const r = bent ? bent.length : hypot(point[0] - src[0], point[1] - src[1], point[2] - src[2]);
       if (!(r > 0)) continue;
-      const free = blastAt(energy, r, this.air);
+      const free = blastAt(energy, r, this.air, surface);
       const blast = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
       p += overpressureAt(blast, since - blast.arrival);
       // And the walls' reflections.
       for (const { wall } of scene?.walls ?? []) {
         const image = wallImage(src, point, wall);
         if (!image) continue;
-        const direct = blastAt(energy, image.distance, this.air);
-        const c = Math.min(1, image.cos);
-        const cr = reflectionCoefficient(direct.overpressure, atan2(Math.sqrt(1 - c * c), c), ambient);
-        if (!(cr > 1)) continue;
-        p += overpressureAt(scaleBlast(direct, Math.min(cr - 1, 1), ambient), since - direct.arrival);
+        const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
+        const echo = this.echo(src, point, image, energy, surface, ambient, c0);
+        if (echo) p += overpressureAt(echo, since - echo.arrival);
       }
     }
     return p;

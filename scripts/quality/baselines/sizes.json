@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22427973,
+  "total": 22430084,
   "history": [
     {
       "date": "2026-10-24",
@@ -16710,6 +16710,12 @@
       "commit": "pending",
       "reason": "BREAK-04 seeded shot-to-shot dispersion (disperse, M855 spreads): 13,648 to 14,240 B",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 free-air curves, strong-shock reflection, shielded impulse and the channelling echo",
+      "grew": 1
     }
   ],
   "items": {
@@ -17596,7 +17602,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 29814,
+    "@margoengine/physics/explosive": 31925,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,
