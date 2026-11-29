@@ -2161,6 +2161,19 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    points RMSE on 14 independent camera-and-buoy hours versus 2.753 for Leckler. The coupled test checks the
    shallow and opposing-sea fallback, unchanged active crests, sampling above the configured water level,
    and exact restart of the accepted estimate.
+2. `0a5e78b171`, `packages/physics/tests/sea13-bubble-rise.test.js` checks terminal rise on two independent
+   observation sets. Air volume at a breaker's birth remains open. The North Pacific data report acoustic
+   thresholds over 12-minute bursts. The Ekofisk event gives optical area and threshold depth separately.
+   Neither archive measures the injected gas volume. [North Pacific archive](https://doi.org/10.5061/dryad.d7wm37q6z)
+   · [Ekofisk archive](https://doi.org/10.5281/zenodo.15690116).
+5. `bf6af725bd`, `packages/water/test/fft.test.js` and `fft.browser.mjs` close GAP-FILM-FOAM. The native and
+   compatibility runs reproduce complete retained fields and camera bytes at 24, 30 and 60 fps through cold cuts,
+   repeated views and rewind. The maximum per-step recurrence error is 5.94e-8 on WebGPU and 6.36e-8 on WebGL2.
+   The shore-streak item remains open after the production dune-coast frame still showed the band.
+6. `bf6af725bd`, `packages/water/test/sea-foam-surface.browser.mjs` shows active and residual foam at the same
+   accepted fractions, differentiating 4,916 pixels on each renderer. `sea13-flip-whitewater.browser.mjs` shows
+   velocity-streaked spray and smaller translucent bubbles with exact shutter off/on/reset on both. The
+   production diffuse phase counts and the wave geometry of the open-sea rollers still need evidence.
 
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: REOPENED
 

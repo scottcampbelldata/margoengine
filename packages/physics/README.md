@@ -5821,6 +5821,9 @@ Above 3 m/s Langmuir windrows sweep long-lived foam into lines along the wind. T
 
 Its settings:
 - `waves`: the sea, a `WaveSolver` (its `field`, and its friction velocity for the spray) or any `WaveSpectrumField`;
+- `crestSurface`: the same pure, phase-resolving sea used to draw the carriers, such as a `SpectralSea`.
+  It locates a crest of the sampled wavelength at birth and places the roller on its forward face. Omitting it
+  uses the statistical footprints without phase information.
 - the grid: `cells` (default 128 by 128) of `cellSize` metres (default 2), about `centre`; `statistics`, the spacing at which the spectrum is read for the breakers (default 64 m);
 - `originCellSize`, the world cell size in metres (default 4,096), for relocating sampled wave, current and wind cells;
 - `wind`, a framework `Wind`, for the wind drift and the windrows; `current`, a water `FlowField` (a river's or a tide's);

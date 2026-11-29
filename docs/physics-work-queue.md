@@ -388,13 +388,13 @@ outside SEA-02.
 `docs/known-bugs.md`; not changed by lane B. Fixed 2026-11-27 by gap lane E (error classes only, no solver or draw code;
 `packages/water/test/coded-errors.test.js`).
 
-### SEA-13: a seek cannot rebuild the FFT sea's older foam (GAP-FILM-FOAM, logged by gap lane B, 2026-11-27)
+### SEA-13: exact FFT foam at a cut (GAP-FILM-FOAM, fixed in bf6af725bd)
 
-The foam of the FFT ocean (`packages/water/src/fft.ts`, a SEA-13 file) is GPU history with a lifetime of 4 s by
-default, so a film that seeks to a cut starts with no foam, and a warm-up of P seconds leaves e^(-P/lifetime) of the
-older foam out. Wanted from the SEA-13 owner: exact foam at the cut time (a warm-up run from the closed-form waves
-inside the engine). Bound until then: mean foam within 5 percent after a warm-up of three lifetimes. Not changed by
-lane B.
+The FFT sea restores the crest compression history through the accepted 60 Hz tick. A fractional shutter uses
+that history without adding to it. Set the cut time and await `ocean.settle()` for a long cut. The named CPU
+cases in `packages/water/test/fft.test.js` and the `fft.browser.mjs` cadence test cover replay. WebGPU and WebGL2
+each reproduce the same foam field and camera pixels through cold cuts, holds, rewind and 24, 30 and 60 fps
+playback. Cue changes remain part of the input history.
 
 ### SEA-08: a heeled box's roll decays 13 percent slower than measured (KB-SEA-HEELDECAY1, logged by physics lane P, 2026-11-28)
 

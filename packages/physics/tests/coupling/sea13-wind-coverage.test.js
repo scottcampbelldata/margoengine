@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { FoamSolver } from '../../dist/foam.js';
+import { SpectralSea } from '../../dist/sea.js';
 import { jonswap } from '../../dist/waves.js';
 import { PhysicsWorld } from '../../dist/world.js';
 import { seekEqualsContinuous } from './harness.js';
@@ -81,4 +82,62 @@ test('the accepted wind-sea estimate and its visual effect restore through a cha
   world.restoreSnapshot(saved.bytes);
   assert.equal(foam.expectedCoverage(0, 0), expected);
   seekEqualsContinuous(() => make({ riseAt: 1 }).world, { frames: 90, at: 20 });
+});
+
+test('spectral foam rollers follow the front face of their signed carrier crests', () => {
+  const frequency = 0.45;
+  const gravity = 9.81;
+  const wavelength = gravity / (2 * Math.PI * frequency ** 2);
+  const spacing = wavelength / 48;
+  const spectrum = {
+    frequencies: Float64Array.of(frequency),
+    directions: Float64Array.of(0),
+    energy: Float64Array.of(0.42 ** 2 / (4 * Math.PI * frequency)),
+    depth: Infinity,
+    density: 1025,
+  };
+  const sea = new SpectralSea({ waves: spectrum, gravity });
+  const offset = 32;
+  const foam = new FoamSolver();
+  const cells = [144, 72];
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, cellSize: offset, gravity: [0, -gravity, 0], seed: 42 });
+  world.add(
+    foam,
+    {
+      waves: { cell: [0, 0, 0], sample: () => spectrum },
+      crestSurface: sea,
+      cells,
+      cellSize: spacing,
+      originCellSize: offset,
+      windrows: false,
+    },
+    [1, 0, 0],
+  );
+  world.advance(180);
+  const saved = world.takeSnapshot();
+  const wave = new Float32Array(4);
+  for (const target of [210, 240, 270]) {
+    world.advance(target);
+    assert.equal(sea.waveComponents(world.time, wave), 1);
+    const [kx, , , phase] = wave;
+    let checked = 0;
+    for (let j = 0; j < cells[1]; j++)
+      for (let i = 0; i < cells[0]; i++) {
+        const x = (i + 0.5 - cells[0] / 2) * spacing;
+        const z = (j + 0.5 - cells[1] / 2) * spacing;
+        if (foam.activeCoverage(x, z) <= 0) continue;
+        const angle = kx * (x + offset) + phase;
+        const relative = angle - 2 * Math.PI * Math.round(angle / (2 * Math.PI));
+        // The published cell centres span 0 to 0.048 wavelengths ahead of the crest.
+        // Account for the binary32 wavenumber and phase reported by the rendering interface.
+        const angleRoundoff = 2 ** -23 * (Math.abs(kx * (x + offset)) + Math.abs(phase)) * 2;
+        assert.ok(relative >= -angleRoundoff && relative <= 2 * Math.PI * 0.048 + angleRoundoff, `phase ${relative}`);
+        checked++;
+      }
+    assert.ok(checked > 4, `resolved rollers at frame ${target}`);
+  }
+  const continuous = world.takeSnapshot();
+  world.restoreSnapshot(saved.bytes);
+  world.advance(270);
+  assert.deepEqual(world.takeSnapshot().bytes, continuous.bytes);
 });

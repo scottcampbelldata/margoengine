@@ -7,7 +7,8 @@
 // breaking crest length per area Lambda (Leckler et al. 2013), hence N = Lambda / (L_b tau*) breakers per area per second,
 // each a crest of length L_b = 0.3 lambda (Duncan 1981) breaking for tau* = 0.8 T (Reul and Chapron 2003, after Phillips et
 // al. 2001). The solver draws them as a Poisson process on the world's counter-based random numbers, so the same seed
-// gives the same breakers. An active breaker is a white patch, its crest across the wave and 0.048 lambda deep, moving at
+// gives the same breakers. With a phase-resolving surface, its carrier phase sets the birth position. An active breaker
+// is a white patch, its crest across the wave and 0.048 lambda deep, moving at
 // the crest speed c: over its life it sweeps a strip 0.8 lambda long. Behind it lies residual foam of whiteness d that
 // fades with e-folding time tau_e. d and tau_e are set so that, on average, the foam covers what Leckler et al.'s ST4
 // whitecap law gives, W = 0.30 integral of lambda Lambda, with Reul and Chapron's active share of 0.16:
@@ -33,8 +34,8 @@
 //
 // Fields. It owns `seaFoam`: per cell, the foam coverage and the active whitecap coverage, f32, x fastest.
 // State: the foam's whiteness and decay rate per cell, the breakers alive, and the windrows' age.
-import type { FlowField, FlowSample, WaveSpectrumField, WaveSpectrumSample, Wind } from '@margoengine/math/fields';
-import { cos, exp, pow, sin } from '@margoengine/math/pinned';
+import type { FlowField, FlowSample, SeaSurface, WaveSpectrumField, WaveSpectrumSample, Wind } from '@margoengine/math/fields';
+import { atan2, cos, exp, hypot, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream, solverNumber } from '@margoengine/math/random';
 import type { PhysicsBody } from '../body.js';
 import { regionWords } from '../world/memory.js';
@@ -165,6 +166,8 @@ export interface FoamParams {
   readonly waves:
     | WaveSpectrumField
     | { readonly field: WaveSpectrumField; frictionVelocity?(x: number, z: number): number };
+  /** Align spectral breaker births to their carriers on this pure, phase-resolving surface (default none). */
+  readonly crestSurface?: Pick<SeaSurface, 'cell' | 'elevation'>;
   /** The grid: cells along x and z (default 128 by 128). */
   readonly cells?: readonly [number, number];
   /** Cell size, m (default 2). */
@@ -211,6 +214,9 @@ export interface FoamParams {
 
 const ORIGIN: Cell = [0, 0, 0];
 const WIDTH_LIMIT = 4096;
+const DIAGONAL = Math.SQRT1_2;
+const CREST_COS = [1, DIAGONAL, 0, -DIAGONAL, -1, -DIAGONAL, 0, DIAGONAL];
+const CREST_SIN = [0, DIAGONAL, 1, DIAGONAL, 0, -DIAGONAL, -1, -DIAGONAL];
 
 function extent(value: number, label: string): number {
   if (!Number.isFinite(value))
@@ -265,6 +271,7 @@ export class FoamSolver implements Solver<FoamParams> {
   private h = 0;
   private originCellSize = 4096;
   private readonly waveOffset: [number, number, number] = [0, 0, 0];
+  private readonly crestOffset: [number, number, number] = [0, 0, 0];
   private readonly windOffset: [number, number, number] = [0, 0, 0];
   private readonly currentOffset: [number, number, number] = [0, 0, 0];
   private readonly bubbleOffset: [number, number, number] = [0, 0, 0];
@@ -274,6 +281,7 @@ export class FoamSolver implements Solver<FoamParams> {
   private sx = 0;
   private sz = 0;
   private wind: Wind | undefined;
+  private crestSurface?: FoamParams['crestSurface'];
   private coverageWaterLevel = 0;
   private acceptedCoverage?: Region;
   private nextCoverage = new Float64Array(0);
@@ -456,8 +464,11 @@ export class FoamSolver implements Solver<FoamParams> {
       throw foamError('unsupported', 'Foam wind needs a sampler. Supply a Wind field or omit wind.');
     if (params.current !== undefined && typeof params.current?.sample !== 'function')
       throw foamError('unsupported', 'Foam current needs a sampler. Supply a water FlowField or omit current.');
+    if (params.crestSurface !== undefined && typeof params.crestSurface?.elevation !== 'function')
+      throw foamError('unsupported', 'Foam crest alignment needs a surface elevation query. Pass a SeaSurface or omit crestSurface.');
     this.wind = params.wind;
     this.current = params.current;
+    this.crestSurface = params.crestSurface;
     const windSea = params.windSeaCoverage;
     const coverageModel = params.coverageModel ?? 'auto';
     this.coverageWaterLevel = windSea?.waterLevel ?? 0;
@@ -609,6 +620,7 @@ export class FoamSolver implements Solver<FoamParams> {
       time = context.tick / rateOf(context.level);
     const { nx, nz, h, active, nextFoam: foam, nextBreakers: breakers, nextClock: clock } = this;
     relocate(cell, this.field.cell, this.originCellSize, this.waveOffset);
+    if (this.crestSurface) relocate(cell, this.crestSurface.cell, this.originCellSize, this.crestOffset);
     if (this.wind) relocate(cell, this.wind.cell, this.originCellSize, this.windOffset);
     if (this.current) relocate(cell, this.current.cell, this.originCellSize, this.currentOffset);
     foam.set(this.words(this.foam));
@@ -629,7 +641,7 @@ export class FoamSolver implements Solver<FoamParams> {
     }
     const u10 = extent(Math.sqrt(ux * ux + uz * uz), 'Foam wind speed');
     clock[1] = u10 >= 3 ? extent(clock[1]! + dt, 'Windrow age') : 0;
-    this.spawn(context.tick, dt, breakers, clock);
+    this.spawn(context.tick, time, dt, breakers, clock);
     this.sweep(dt, foam, active, breakers, clock);
     this.wakes(time, dt, foam);
     if (this.wakeBreaking) this.localBreakers(context, foam, active, clock);
@@ -777,8 +789,33 @@ export class FoamSolver implements Solver<FoamParams> {
     return stats[this.tileAt(x, z)]!;
   }
 
+  /**
+   * First harmonic of eight elevations along one carrier wavelength. Its phase gives the displacement to the
+   * crest of that scale. Sampling is at birth. The event's dispersion speed then carries the roller and deposits
+   * the residual strip. A flat or unresolved profile has no preferred phase.
+   */
+  private crestDisplacement(x: number, z: number, dx: number, dz: number, lambda: number, t: number): number | undefined {
+    const surface = this.crestSurface!;
+    x = extent(x + this.crestOffset[0], 'Foam crest sample x');
+    z = extent(z + this.crestOffset[2], 'Foam crest sample z');
+    const level = extent(surface.elevation(x, z, t), 'Foam crest elevation');
+    let inPhase = 0;
+    let quadrature = 0;
+    let scale = 0;
+    for (let i = 1; i < 8; i++) {
+      const distance = ((i < 4 ? i : i - 8) * lambda) / 8;
+      const sample = extent(surface.elevation(x + dx * distance, z + dz * distance, t) - level, 'Foam crest relief');
+      inPhase += sample * CREST_COS[i]!;
+      quadrature += sample * CREST_SIN[i]!;
+      scale += Math.abs(sample);
+    }
+    const amplitude = extent(hypot(inPhase, quadrature), 'Foam carrier amplitude');
+    if (amplitude <= 16 * Number.EPSILON * extent(scale, 'Foam carrier relief')) return undefined;
+    return (atan2(quadrature, inPhase) / TWO_PI) * lambda;
+  }
+
   /** New breakers this step: a Poisson draw per statistics cell and bin, at the rate the spectrum breaks there. */
-  private spawn(tick: number, dt: number, b: Float64Array, clock: Float64Array): void {
+  private spawn(tick: number, time: number, dt: number, b: Float64Array, clock: Float64Array): void {
     const { frequencies: fs, directions: ds } = this,
       nf = fs.length,
       nd = ds.length,
@@ -794,7 +831,8 @@ export class FoamSolver implements Solver<FoamParams> {
       for (let bin = 0; bin < nf * nd; bin++) {
         if (!(stats.events[bin]! > 0)) continue;
         // Breakers born up to a sweep and a half crest beyond the grid's edges sweep in, as those of the grid sweep out.
-        const reach = 0.95 * (TWO_PI / stats.wavenumbers[(bin - (bin % nd)) / nd]!),
+        const alignmentReach = this.crestSurface ? 0.5 + ACTIVE_DEPTH / 2 : 0,
+          reach = (0.95 + alignmentReach) * (TWO_PI / stats.wavenumbers[(bin - (bin % nd)) / nd]!),
           left = si === 0 ? reach : 0,
           right = si === this.sx - 1 ? reach : 0,
           below = sj === 0 ? reach : 0,
@@ -842,6 +880,17 @@ export class FoamSolver implements Solver<FoamParams> {
           b[at + 4] = c;
           b[at + 5] = (CREST_SHARE * lambda) / 2;
           b[at + 6] = (ACTIVE_DEPTH * lambda) / 2;
+          if (this.crestSurface) {
+            const dx = b[at + 2]!,
+              dz = b[at + 3]!;
+            const shift = this.crestDisplacement(b[at]!, b[at + 1]!, dx, dz, lambda, time);
+            if (shift !== undefined) {
+              // Position the roller immediately ahead of the crest.
+              const ahead = shift + b[at + 6]!;
+              b[at] = extent(b[at]! + dx * ahead, 'Foam breaker birth x');
+              b[at + 1] = extent(b[at + 1]! + dz * ahead, 'Foam breaker birth z');
+            }
+          }
           b[at + 7] = 0;
           b[at + 8] = ACTIVE_PERIODS * period;
           b[at + 9] = whiteness;

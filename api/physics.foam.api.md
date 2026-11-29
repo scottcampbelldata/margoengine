@@ -4,7 +4,7 @@
 
 ```ts
 import { Geometry, Mesh } from "@margoengine/core";
-import { FlowField, WaveSpectrumField, WaveSpectrumSample, Wind } from "@margoengine/math/fields";
+import { FlowField, SeaSurface, WaveSpectrumField, WaveSpectrumSample, Wind } from "@margoengine/math/fields";
 
 export const ACTIVE_PERIODS = 0.8;
 
@@ -43,6 +43,7 @@ export interface FoamParams {
         readonly field: WaveSpectrumField;
         frictionVelocity?(x: number, z: number): number;
     };
+    readonly crestSurface?: Pick<SeaSurface, 'cell' | 'elevation'>;
     readonly cells?: readonly [number, number];
     readonly cellSize?: number;
     readonly originCellSize?: number;

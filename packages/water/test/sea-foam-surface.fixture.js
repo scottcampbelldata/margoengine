@@ -41,10 +41,12 @@ async function winterSea(withFoam, withWindSeaCoverage = false) {
     wind,
     interval: 1,
   });
+  const sea = new SpectralSea({ waves: waves.field, seed });
   const foam = withFoam ? await FoamSolver.load() : undefined;
   if (foam)
     world.add(foam, {
       waves: waves.field,
+      crestSurface: sea,
       cells,
       cellSize: spacing,
       wind,
@@ -52,7 +54,6 @@ async function winterSea(withFoam, withWindSeaCoverage = false) {
       windrows: false,
       ...(withWindSeaCoverage ? { windSeaCoverage: {} } : { coverageModel: 'spectral' }),
     });
-  const sea = new SpectralSea({ waves: waves.field, seed });
   const initial = world.takeSnapshot();
   return { wind, foam, sea, world, initial };
 }
