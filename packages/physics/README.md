@@ -10623,6 +10623,44 @@ for (let c = 0; c < 80; c++) if (surge.sample(c, 40).depth > 0.1) reach = Math.m
 console.log(Math.round(reach), (ledger.grains[1].settled / ledger.grains[1].released).toFixed(2)); // 463 1.00
 ```
 
+A release with a `duration` pours its volume in at an even rate over that many seconds, as a collapsing column feeds a surge or a vent a flow.
+
+Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('current', 'explosion')`, the solver reads that solver's explosions. Each buried charge that goes off (one with a ground share) pours a column out over the crater it digs, by `craterSize` in `surge.ground` (default dry soil, as the `CraterSolver`'s). The column:
+
+- stands `surge.height` crater radii tall (default 16);
+- carries `surge.dust` of the thrown mass as dust (default 0.03), split over the grain classes by `surge.shares`;
+- pours over `surge.duration` s (default 10), from the end of the step the charge goes off in.
+
+These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down, its surge's radius against time, read from Rohrer's PNE-503 Fig. 2. Measured to the dust's visible edge (optical depth 1.5 a h / r of 1), the fit is 25 percent RMS. On shots not fitted:
+
+- Alfa and Charlie, 17.7 and 20.2 m down: 14 and 27 percent;
+- Dugout's row of five 20 t charges 13.7 m apart: 16 percent over its first 44 s.
+
+The surges do not stop as sharply as the measured ones, which ran in stable air (the solver's air is neutral). Dugout's runs to about 470 m, where the report's correction to neutral air gives 403 m and its pre-shot empirical prediction 395 m.
+
+```ts
+import { CRATER_GROUNDS } from '@margoengine/physics/crater';
+import { TerrainBed } from '@margoengine/physics/earth';
+import { ExplosionSolver } from '@margoengine/physics/explosive';
+import { GravityCurrentSolver } from '@margoengine/physics/gravity-current';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+// Pre-Schooner Delta (1964): 20 t of TNT equivalent 12.7 m down in basalt. Its surge reached 228 m at 33 s.
+const bed = { columns: 96, rows: 96, width: 640, depth: 640, centre: [0, 0] as [number, number] };
+const world = new PhysicsWorld({ rate: { num: 10, den: 1 }, gravity: [0, -9.81, 0] });
+const surge = new GravityCurrentSolver('current', 'explosion');
+world.add(new ExplosionSolver(), { charges: [{ position: [0, -12.7, 0], energy: 20000 * 4.184e6, depth: 12.7 }] });
+world.add(new TerrainBed(), { ...bed, elevations: () => 0 });
+world.add(surge, { bed, grains: [{ diameter: 5e-5, density: 2700 }], surge: { ground: CRATER_GROUNDS.hardRock } });
+world.advance(330); // 33 s
+let edge = 0;
+for (let c = 48; c < 96; c++) {
+  const cell = surge.sample(c, 48);
+  if ((1.5 * cell.depth * cell.fractions[0]!) / 2.5e-5 >= 1) edge = (c - 47.5) * (640 / 96);
+}
+console.log(Math.round(edge)); // 197
+```
+
 ## Ballistics (`@margoengine/physics/ballistics`)
 
 A projectile's flight through the air (BREAK-04): round shot, balls, and any shot with a drag table. `flightModel(shot, air)` checks a shot and its air once, and `fly(model, position, velocity)` flies it to the ground and reports where it came down.

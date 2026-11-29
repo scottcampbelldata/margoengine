@@ -11,7 +11,10 @@ import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
 import { DamBreach } from "@margoengine/physics/breach";
 import { CraterSolver } from "@margoengine/physics/crater";
+import { TerrainBed } from "@margoengine/physics/earth";
+import { ExplosionSolver } from "@margoengine/physics/explosive";
 import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
+import { GravityCurrentSolver } from "@margoengine/physics/gravity-current";
 import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
@@ -154,6 +157,15 @@ export const FAULD_STORE: Readonly<{
     ground: 'wetSoftRock';
 }>;
 
+export const FAULD_SURGE: Readonly<{
+    grain: Readonly<{
+        diameter: 0.00005;
+        density: 2650;
+    }>;
+    cells: 96;
+    size: 3200;
+}>;
+
 export interface FauldBlast extends FauldWorld {
     readonly blast: BlastCloud;
     readonly smoke: Clouds;
@@ -162,6 +174,7 @@ export interface FauldBlast extends FauldWorld {
     readonly dig: FauldDig;
     readonly crater: GroundChange;
     readonly mud: FauldMudFlow | undefined;
+    readonly surge: FauldSurgeFlow | undefined;
     readonly time: number;
     seek(t: number): void;
 }
@@ -169,6 +182,7 @@ export interface FauldBlast extends FauldWorld {
 export interface FauldBlastSettings extends FauldWorldSettings {
     readonly time?: number;
     readonly mud?: boolean;
+    readonly surge?: boolean;
     readonly clock?: boolean;
     readonly puffs?: {
         readonly cap?: number;
@@ -228,6 +242,37 @@ export interface FauldMudSurface {
 
 export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night' | 'snow' | 'rain' | 'mist';
 
+export interface FauldSurgeBlast {
+    readonly at: number;
+    readonly at_: readonly [number, number];
+    readonly tnt: number;
+}
+
+export interface FauldSurgeFlow {
+    readonly world: PhysicsWorld;
+    readonly charge: ExplosionSolver;
+    readonly bed: TerrainBed;
+    readonly current: GravityCurrentSolver;
+    readonly shape: {
+        readonly columns: number;
+        readonly rows: number;
+        readonly width: number;
+        readonly depth: number;
+        readonly centre: readonly [number, number];
+    };
+    readonly time: number;
+    seek(t: number): void;
+    sample(x: number, z: number, out: FauldSurgeSample): FauldSurgeSample;
+    deposit(x: number, z: number): number;
+}
+
+export interface FauldSurgeSample {
+    depth: number;
+    dust: number;
+    velocity: [number, number];
+    opacity: number;
+}
+
 export function attach(engine: EngineKernel, settings?: FauldBlastSettings): Promise<FauldBlast>;
 
 export function fauldDig(releases: readonly {
@@ -245,6 +290,11 @@ export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
     readonly blasts?: readonly FauldMudBlast[];
     readonly pond?: readonly [number, number];
 }): Promise<FauldMudFlow>;
+
+export function fauldSurge({ height, blasts }: {
+    readonly height: (x: number, z: number) => number;
+    readonly blasts: readonly FauldSurgeBlast[];
+}): Promise<FauldSurgeFlow>;
 
 // Not exported from this entry, but used by the exports above:
 

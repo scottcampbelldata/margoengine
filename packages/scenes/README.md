@@ -367,13 +367,14 @@ dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`); the ground 
 terrain's own heightmap (`GroundChange` of `@margoengine/terrain/ground-change`, `scene.crater`), sized by the crater
 physics (`fauldDig`, below); and with `mud: true` the store's blast cracks the reservoir's bank and its mud
 pours down to the works. The mud is physics on the film clock (`fauldMud`, below). Every part is a
-function of the film time, so `seek(t)` shows the same frame in any order, the mud included, and each engine frame moves
+function of the film time, so `seek(t)` shows the same frame in any order, the mud and the surge included, and each engine frame moves
 the film on by its delta unless `clock: false`. It takes the countryside's settings (the `sky` default is `overcast`) plus:
 
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `time` | 0 | film seconds since the first explosion, 0 to 3,600; checked before the world is built |
 | `mud` | `false` | the burst reservoir's mud flows to the works |
+| `surge` | `false` | the blast's base surge runs out over the fields as physics (`scene.surge`); not drawn yet |
 | `clock` | `true` | each engine frame moves the film on; `false` leaves it where `seek` puts it (a shot tool's own clock) |
 | `puffs` | `{cap: 2040, stem: 1020}` | puffs of each cap and each stem drawn by `BlastCloud.draw` |
 
@@ -416,6 +417,25 @@ const mud = await fauldMud({
 mud.seek(120);
 mud.seek(60); // back a minute: the same mud as a straight run to 60 s
 console.log(mud.breach.read().phase, FAULD_RESERVOIR.volume); // open 27300
+```
+
+The base surge (`scene.surge`, or `fauldSurge({height, blasts})` alone) is one `PhysicsWorld` at 10 Hz:
+
+- **The charge:** the releases as one buried charge of their summed TNT at their energy-weighted centre, `FAULD_STORE.depth` down (`ExplosionSolver`, FIRE-05), as the mud and the crater take them.
+- **The surge:** a `GravityCurrentSolver` of `@margoengine/physics/gravity-current` (EARTH-03) reading that charge. When it goes off, its ejecta column falls back over the crater it digs in the wet mudstone and pours out as a dusty current over the ground, `FAULD_SURGE.size` (3.2 km) square in 96 cells. The column's height, its dust and how long it pours are the solver's defaults, calibrated on Pre-Schooner's surges and checked on Dugout's. The dust is silt (`FAULD_SURGE.grain`).
+- **The deposit:** the dust it drops lands on a `TerrainBed` through `bedChange`; `surge.deposit(x, z)` is the bed's rise.
+- **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
+- **Reading it:** `surge.sample(x, z, out)` gives the depth, dust, velocity and the dust's optical depth (1 or more reads as a dark cloud). The surge is not drawn yet.
+
+Measured on a test slope (`test/fauld-surge.test.js`): nothing moves before the store goes off; 30 s after, the surge has run more than 500 m out both ways, the bed holds exactly the dust the surge laid, and the surge at a film second is the same reached in any order. No survey of the real surge's reach or deposit is known, so neither is checked.
+
+```ts
+import { FAULD_BLASTS, fauldSurge } from 'margoengine/scenes/fauld-blast';
+
+const surge = await fauldSurge({ height: (x) => 90 - 0.02 * x, blasts: FAULD_BLASTS });
+surge.seek(30);
+const at = surge.sample(500, 0, { depth: 0, dust: 0, velocity: [0, 0], opacity: 0 });
+console.log(surge.time, at.opacity >= 1); // 30 true
 ```
 
 The crater (`scene.dig`, or `fauldDig(releases)` alone) is the releases as one charge of their summed TNT at their

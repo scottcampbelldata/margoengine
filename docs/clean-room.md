@@ -21185,9 +21185,20 @@ phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ri
 - E. F. Toro, "Riemann Solvers and Numerical Methods for Fluid Dynamics" (HLL), and E. Audusse, F. Bouchut, M.-O.
   Bristeau, R. Klein and B. Perthame 2004 (hydrostatic reconstruction), known through their standard statements; A.
   Kurganov and G. Petrova 2007 (CMS 5, 133) read for the positivity of the reconstruction.
+- R. Rohrer, "Base Surge and Cloud Formation, Project Pre-Schooner", PNE-503-F, 1964,
+  https://digital.library.unt.edu/ark:/67531/metadc1035595/ (Table I: the shots' depths and craters; Fig. 2: their surges'
+  radius against time, read from the figure to +- 5 m; Delta fitted, Alfa and Charlie used only to check, read).
+- M. D. Nordyke, "Project Dugout, Technical Director's Summary Report", PNE-600F, 1965,
+  https://digital.library.unt.edu/ark:/67531/metadc714930/ (p. 1: five 20 t charges 18 m down, 13.7 m apart; section 6.4
+  and Fig. 6.2: the surge's radius against time and its neutral-air correction; used only to check, read).
+- S. Glasstone and P. J. Dolan, "The Effects of Nuclear Weapons", 3rd ed., 1977, sections 2.96 to 2.98 (a throwout
+  crater's fallback carries air and dust down and out as a base surge, read).
 - Own: Benjamin's front resistance u^2 / (2 Fr^2) spread over each cell whose depth falls toward the ambient ahead and
   taken implicitly; the head's least Richardson number 1 / Fr^2 on the same cells; the heat mixed by heat capacity; the
-  ledger. No engine or model source read, IMEX_SfloW2D's code included.
+  ledger; a base surge's column over the crater (its height in crater radii, its dust as a share of the thrown mass and
+  its pour time, fitted to Delta) worked out afresh from the explosion each step; the pour from the end of the step the
+  charge goes off in; the visible edge at a dust optical depth of 1, 1.5 a h / r (geometric extinction, twice a grain's
+  cross-section). No engine or model source read, IMEX_SfloW2D's code included.
 
 ### Craters (EARTH-06, `@margoengine/physics/crater`, 2026-11-27)
 

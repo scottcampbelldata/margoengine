@@ -19,6 +19,7 @@ export interface CurrentRelease {
     readonly fractions: readonly number[];
     readonly temperature?: number;
     readonly time?: number;
+    readonly duration?: number;
 }
 
 export interface GrainClass {
@@ -34,6 +35,7 @@ export interface GravityCurrentParams {
     readonly ambientDepth?: number;
     readonly friction?: number;
     readonly packing?: number;
+    readonly surge?: SurgeColumn;
     readonly releases?: readonly CurrentRelease[];
     readonly open?: boolean;
     readonly rate?: RateLevel;
@@ -42,7 +44,7 @@ export interface GravityCurrentParams {
 export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     readonly id: string;
     readonly currentField: FieldDescriptor;
-    constructor(id?: string);
+    constructor(id?: string, explosions?: string);
     describe(): SolverDescription;
     init(host: SolverHost, params: GravityCurrentParams): void;
     step(context: StepContext, dt: number): void;
@@ -83,6 +85,15 @@ export const HINDERED: Readonly<{
     exponent: 4.65;
     packed: 0.62;
 }>;
+
+export interface SurgeColumn {
+    readonly ground?: CraterGround;
+    readonly height?: number;
+    readonly dust?: number;
+    readonly duration?: number;
+    readonly shares?: readonly number[];
+    readonly temperature?: number;
+}
 
 export function ambientOf(a?: CurrentAmbient): Required<CurrentAmbient>;
 
@@ -128,6 +139,19 @@ type BedShape = Omit<BedGrid, 'cell'>;
 type Cell = readonly [number, number, number];
 
 type Centring = 'cell' | 'face' | 'vertex' | 'particle';
+
+interface CraterGround {
+    readonly density: number;
+    readonly k1: number;
+    readonly mu: number;
+    readonly strength: number;
+    readonly ejected?: number;
+    readonly compaction?: number;
+    readonly bulking?: number;
+    readonly blanket?: number;
+    readonly launch?: number;
+    readonly slump?: number;
+}
 
 type ElementType = 'f32' | 'f64' | 'i32' | 'u32' | 'u8';
 

@@ -4,6 +4,8 @@
 // lighter than the air (./model.ts, after de' Michieli Vitturi, Esposti Ongaro and Engwell's IMEX_SfloW2D v2), its deposit
 // laid on the bed through `bedChange`. Every value it steps on is world state, so a snapshot replays it exactly.
 import { BED_CHANGE_FIELD, BED_FIELD, BED_LAYOUT, BedChange, type BedShape, bedVertexCount } from '../earth/bed.js';
+import { CRATER_GROUNDS, type CraterGround, checkGround, craterSize } from '../crater/law.js';
+import { EXPLOSION_WORDS } from '../explosive/solver.js';
 import { regionWords } from '../world/memory.js';
 import type {
   Cell,
@@ -17,7 +19,7 @@ import type {
   StepContext,
 } from '../world/solver.js';
 import { MargoError } from '@margoengine/math/errors';
-import { hypot } from '@margoengine/math/pinned';
+import { hypot, pow } from '@margoengine/math/pinned';
 import {
   ambientOf,
   type CurrentAmbient,
@@ -58,6 +60,31 @@ export interface CurrentRelease {
   readonly temperature?: number;
   /** When it is let go, s (default 0). */
   readonly time?: number;
+  /**
+   * Over how long it pours in, s (default 0, at once): its volume arrives at an even rate from `time`, standing on the
+   * same cells, as a collapsing column feeds a base surge or a vent a flow.
+   */
+  readonly duration?: number;
+}
+
+/**
+ * The base surge a buried charge sends out (with the solver reading an ExplosionSolver's explosions): the ejecta column
+ * over its crater falls back and pours out as a dusty current. Defaults calibrated to Pre-Schooner Delta's surge (20 t,
+ * basalt, 12.7 m down; PNE-503 Fig. 2) and checked on Alfa, Charlie and Dugout, which were not fitted.
+ */
+export interface SurgeColumn {
+  /** The ground the crater is dug in (default CRATER_GROUNDS.drySoil, as the CraterSolver's). */
+  readonly ground?: CraterGround;
+  /** The column's height in crater radii (default 16). */
+  readonly height?: number;
+  /** The share of the thrown mass that rides the surge as dust (default 0.03). */
+  readonly dust?: number;
+  /** Over how long the column pours out, s (default 10), from the end of the step in which the charge goes off. */
+  readonly duration?: number;
+  /** How the dust splits over the grain classes (default evenly). */
+  readonly shares?: readonly number[];
+  /** The column's gas temperature, K (default the ambient's). */
+  readonly temperature?: number;
 }
 
 /** What a {@link GravityCurrentSolver} is made from. */
@@ -74,6 +101,8 @@ export interface GravityCurrentParams {
   readonly friction?: number;
   /** The deposit's packed solids fraction (default 0.6): its thickness is the settled volume over it. */
   readonly packing?: number;
+  /** The base surges of the explosions it reads (constructed with an ExplosionSolver's id): their column (defaults in {@link SurgeColumn}). */
+  readonly surge?: SurgeColumn;
   /** Columns let go (default none). */
   readonly releases?: readonly CurrentRelease[];
   /** Let the current leave across the grid's edges (default true); false holds it in by walls. */
@@ -101,6 +130,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   private level: RateLevel = 0;
   private g = 9.80665;
   private releases: readonly CurrentRelease[] = [];
+  private readonly explosionsField: FieldDescriptor | null;
+  private surgeColumn!: Required<Omit<SurgeColumn, 'temperature'>> & { temperature: number };
   private cells = 0;
   private state!: Region;
   private ledger!: Region;
@@ -113,8 +144,23 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   private cell: Cell = [0, 0, 0];
   private work = { steps: 0, faces: 0 };
 
-  /** @param id The solver's id (default `'current'`). */
-  constructor(readonly id = 'current') {
+  /**
+   * @param id The solver's id (default `'current'`).
+   * @param explosions An ExplosionSolver's id whose buried charges send out base surges (default none).
+   */
+  constructor(
+    readonly id = 'current',
+    explosions?: string,
+  ) {
+    this.explosionsField = explosions
+      ? {
+          name: `${explosions}:explosions`,
+          kind: 'particleSet',
+          quantity: 'explosion source position, time, energy, air and ground energy, scaled depth, gas mass',
+          unit: 'm, s, J, m J^-1/3, kg',
+          centring: 'particle',
+        }
+      : null;
     this.currentField = {
       name: `${id}:current`,
       kind: 'uniformGrid',
@@ -131,6 +177,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       stableRate: () => this.level,
       fields: [
         { field: BED_FIELD, access: 'read' },
+        ...(this.explosionsField ? [{ field: this.explosionsField, access: 'read' as const }] : []),
         { field: BED_CHANGE_FIELD, access: 'accumulate' },
         { field: this.currentField, access: 'write' },
       ],
@@ -172,11 +219,38 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     this.open = params.open ?? true;
     this.level = params.rate ?? 0;
     this.releases = params.releases ?? [];
+    const sc = params.surge ?? {},
+      shares = sc.shares ?? grains.map(() => 1 / grains.length),
+      shareSum = shares.reduce((a, b) => a + b, 0);
+    this.surgeColumn = {
+      ground: sc.ground ?? CRATER_GROUNDS.drySoil,
+      height: sc.height ?? 16,
+      dust: sc.dust ?? 0.03,
+      duration: sc.duration ?? 10,
+      shares,
+      temperature: sc.temperature ?? this.ambient.temperature,
+    };
+    checkGround(this.surgeColumn.ground);
+    const c = this.surgeColumn;
+    if (
+      !(c.height > 0 && c.dust >= 0 && c.dust <= 1 && c.duration >= 0 && c.temperature > 0) ||
+      shares.length !== grains.length ||
+      !shares.every((v) => v >= 0) ||
+      !(Math.abs(shareSum - 1) < 1e-9)
+    )
+      throw currentError(
+        `A surge column is {height above 0 crater radii, dust 0 to 1, duration 0 or more s, shares one per grain class summing to 1, temperature above 0 K} (got ${c.height}, ${c.dust}, ${c.duration}, ${shares.length} shares summing to ${shareSum}, ${c.temperature}).`,
+      );
     for (const r of this.releases) {
       const solids = r.fractions.reduce((a, b) => a + b, 0);
-      if (r.fractions.length !== grains.length || !(solids >= 0 && solids <= 0.62) || !(r.radius > 0 && r.height > 0))
+      if (
+        r.fractions.length !== grains.length ||
+        !(solids >= 0 && solids <= 0.62) ||
+        !(r.radius > 0 && r.height > 0) ||
+        !((r.duration ?? 0) >= 0)
+      )
         throw currentError(
-          `A release is {position, radius, height, fractions} with one fraction per grain class, 0.62 in all at most, and a radius and height above 0 (got ${r.fractions.length} fractions, ${solids} in all, ${r.radius}, ${r.height}).`,
+          `A release is {position, radius, height, fractions} with one fraction per grain class, 0.62 in all at most, a radius and height above 0 and a duration of 0 or more (got ${r.fractions.length} fractions, ${solids} in all, ${r.radius}, ${r.height}, ${r.duration ?? 0}).`,
         );
     }
     this.cells = columns * rows;
@@ -213,7 +287,7 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
   step(context: StepContext, dt: number): void {
     this.cell = context.cell;
     this.change.clear();
-    const { columns, rows, width, depth, centre } = this.shape,
+    const { columns, rows, width, depth } = this.shape,
       dx = width / columns,
       dz = depth / rows,
       area = dx * dz,
@@ -231,27 +305,31 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
     const time = (context.tick + 1) * dt,
       flags = regionWords(this.host.memory, this.released) as Uint8Array,
       s = this.arrays();
-    // Columns let go this step: cells whose centres lie within each column's radius fill to its height.
+    // Columns let go this step: cells whose centres lie within each column's radius fill to its height, at once or, over
+    // a `duration`, by the share of it this step covers.
+    const shareOf = (t0: number, span: number) =>
+      span > 0 ? (Math.min(time, t0 + span) - Math.max(time - dt, t0)) / span : 1;
     this.releases.forEach((rel, i) => {
-      if (flags[i] || (rel.time ?? 0) > time) return;
-      flags[i] = 1;
-      const [px, pz] = rel.position,
-        T = rel.temperature ?? this.ambient.temperature;
-      for (let c = 0; c < columns; c++)
-        for (let r = 0; r < rows; r++) {
-          const x = centre[0] - width / 2 + (c + 0.5) * dx,
-            z = centre[1] - depth / 2 + (r + 0.5) * dz;
-          if (hypot(x - px, z - pz) > rel.radius) continue;
-          const j = c + columns * r;
-          s.h[j]! += rel.height;
-          for (let k = 0; k < K; k++) {
-            s.hs[k]![j]! += rel.fractions[k]! * rel.height;
-            ledger[LEDGER_HEAD + 4 * k]! += rel.fractions[k]! * rel.height * area;
-          }
-          s.hs[K]![j]! += T * rel.height;
-          ledger[0]! += rel.height * area;
-        }
+      const t0 = rel.time ?? 0,
+        span = rel.duration ?? 0;
+      if (flags[i] || t0 > time) return;
+      if (span <= 0 || time >= t0 + span) flags[i] = 1;
+      const share = shareOf(t0, span);
+      if (share > 0)
+        this.pour(
+          rel.position[0],
+          rel.position[1],
+          rel.radius,
+          rel.height * share,
+          rel.fractions,
+          rel.temperature ?? this.ambient.temperature,
+          s,
+          ledger,
+          area,
+        );
     });
+    // Base surges: each buried charge that has gone off pours its column out over its crater.
+    if (this.explosionsField) this.surgeStep(context, time, dt, s, ledger, area);
     // The step in stable substeps: fluxes, then the sources split after them.
     let left = dt;
     this.sources(s, 0, area, ledger);
@@ -267,6 +345,91 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       this.work.steps++;
     }
     this.work.faces = this.scratch.faces;
+  }
+
+  /** Fills the cells within `radius` of (px, pz) by `height` m of current with `fractions` at `T` K, into the ledger. */
+  private pour(
+    px: number,
+    pz: number,
+    radius: number,
+    height: number,
+    fractions: readonly number[],
+    T: number,
+    s: ReturnType<GravityCurrentSolver['arrays']>,
+    ledger: Float64Array,
+    area: number,
+  ): void {
+    const { columns, rows, width, depth, centre } = this.shape,
+      dx = width / columns,
+      dz = depth / rows,
+      K = this.grains.length;
+    for (let c = 0; c < columns; c++)
+      for (let r = 0; r < rows; r++) {
+        const x = centre[0] - width / 2 + (c + 0.5) * dx,
+          z = centre[1] - depth / 2 + (r + 0.5) * dz;
+        if (hypot(x - px, z - pz) > radius) continue;
+        const j = c + columns * r;
+        s.h[j]! += height;
+        for (let k = 0; k < K; k++) {
+          s.hs[k]![j]! += fractions[k]! * height;
+          ledger[LEDGER_HEAD + 4 * k]! += fractions[k]! * height * area;
+        }
+        s.hs[K]![j]! += T * height;
+        ledger[0]! += height * area;
+      }
+  }
+
+  /**
+   * Pours each base surge's share of this step: a buried charge that has gone off pours its column over its crater from
+   * its detonation time for the column's duration. Everything is worked out afresh from the explosion's row (time, energy,
+   * depth, place), so the surges hold no state of their own.
+   */
+  private surgeStep(
+    context: StepContext,
+    time: number,
+    dt: number,
+    s: ReturnType<GravityCurrentSolver['arrays']>,
+    ledger: Float64Array,
+    area: number,
+  ): void {
+    const port = context.inputs.get(this.explosionsField!.name);
+    if (!port) return;
+    if (port.cell.some((v, k) => v !== context.cell[k]))
+      throw currentError(
+        `The explosions are in origin cell ${port.cell} and the current's bed in ${context.cell}; keep the ExplosionSolver and the GravityCurrentSolver in one cell.`,
+      );
+    const source = regionWords(this.host.memory, port.region) as Float64Array,
+      n = Math.floor(source.length / EXPLOSION_WORDS),
+      K = this.grains.length,
+      col = this.surgeColumn,
+      fractions = new Array<number>(K);
+    for (let i = 0; i < n; i++) {
+      const e = i * EXPLOSION_WORDS,
+        t0 = source[e + 3]!;
+      if (source[e + 9] !== 1 || !(source[e + 6]! > 0) || t0 > time) continue;
+      // The pour starts at the end of this solver's step in which the charge went off, the first a reader of the
+      // explosions can see it in whichever order the solvers step; this step pours the part of [start, start + duration]
+      // in (time - dt, time], or, at once, all of it in the first step after the start.
+      const span = col.duration,
+        start = Math.ceil(t0 / dt - 1e-9) * dt,
+        from = time - dt,
+        share =
+          span > 0
+            ? (Math.min(time, start + span) - Math.max(from, start)) / span
+            : Math.abs(from - start) < 0.5 * dt
+              ? 1
+              : 0;
+      if (!(share > 0)) continue;
+      const energy = source[e + 4]!,
+        size = craterSize(energy, source[e + 7]! * pow(energy, 1 / 3), col.ground, this.g);
+      if (size.volume === 0) continue;
+      const R = size.radius,
+        H = col.height * R,
+        // The dust: a share of the thrown mass, as solids of each class's density, spread through the column.
+        dust = (col.dust * (col.ground.ejected ?? 0.6) * size.volume * col.ground.density) / (Math.PI * R * R * H);
+      for (let k = 0; k < K; k++) fractions[k] = (col.shares[k]! * dust) / this.grains[k]!.density;
+      this.pour(source[e]!, source[e + 2]!, R, H * share, fractions, col.temperature, s, ledger, area);
+    }
   }
 
   /** The sources over `dt`: settled grains to the bed as deposit, lofted and entrained volumes to the ledger. */

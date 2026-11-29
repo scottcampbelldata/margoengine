@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22449322,
+  "total": 22451562,
   "history": [
     {
       "date": "2026-10-24",
@@ -16758,6 +16758,18 @@
       "commit": "scatter-crown-light",
       "reason": "KB-SCATTER-LEAFBACKLIT1: Scatter's crownLight option, a crown's own leaves between the sun and a leaf card (ray to an ellipsoid envelope in the vertex stage, the card's own foliage mass and a per-card sunfleck sample in the fragment stage). Measured gzip on top of textures.alphaCoverage (dea12cab52, ceiling 36,066 B): scatter 36,140 B, ceiling 36,066 to 37,224 B (measured + max(3%, 256 B)); on the base before alphaCoverage it was 33,723 to 34,637 B. The stage edits the lit shader synchronously while Scatter builds its pipeline, as leafTransmission and the contact stages do, so a lazy entry would need a source object the caller imports (as states does) for one option of the biome forests' default trees. procedural/broadleaves (17,830 B) and biomes/objects (7,988 B) stay under their ceilings. Core and Stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 6,111 -> 8,142 B gzip: base surges from an ExplosionSolver's buried charges (the crater law sizes each column) and releases poured over a duration. A split would put the surge in its own entry the scenes load beside this one, for no saving.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "scenes/fauld-blast 12,365 -> 12,574 B gzip: the Fauld blast's base surge (fauldSurge, loaded with the physics only when surge: true).",
+      "grew": 1
     }
   ],
   "items": {
@@ -17656,7 +17668,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7219,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 6111,
+    "@margoengine/physics/gravity-current": 8142,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,
@@ -17978,7 +17990,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 12365,
+    "@margoengine/scenes/fauld-blast": 12574,
     "@margoengine/scenes/fauld-countryside": 8841,
     "@margoengine/scenes/fauld-crater": 8804,
     "@margoengine/scenes/fauld-tunnels": 13903,

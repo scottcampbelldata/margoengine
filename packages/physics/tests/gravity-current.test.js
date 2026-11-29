@@ -4,7 +4,9 @@
 // Huppert and M. A. Hallworth 1999, Phys. Fluids 11, Table 1, run M23/5); its volume ledger balancing to rounding.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { CRATER_GROUNDS } from '../dist/crater.js';
 import { TerrainBed } from '../dist/earth.js';
+import { ExplosionSolver } from '../dist/explosive.js';
 import { entrainmentCoefficient, frontFroude, GravityCurrentSolver, settlingSpeed } from '../dist/gravity-current.js';
 import { PhysicsWorld } from '../dist/world.js';
 
@@ -141,6 +143,13 @@ test("the closures: Parker et al.'s entrainment, Huppert and Simpson's front Fro
     { bed: shape, grains: [{ diameter: -1, density: 2500 }] },
     { bed: shape, grains: [{ diameter: 1e-4, density: 2500 }], friction: 2 },
     { bed: shape, grains: [{ diameter: 1e-4, density: 2500 }], ambientDepth: 0 },
+    { bed: shape, grains: [{ diameter: 1e-4, density: 2500 }], surge: { dust: 2 } },
+    { bed: shape, grains: [{ diameter: 1e-4, density: 2500 }], surge: { shares: [0.5] } },
+    {
+      bed: shape,
+      grains: [{ diameter: 1e-4, density: 2500 }],
+      releases: [{ position: [0, 0], radius: 1, height: 1, fractions: [0.01], duration: -1 }],
+    },
     {
       bed: shape,
       grains: [{ diameter: 1e-4, density: 2500 }],
@@ -154,4 +163,96 @@ test("the closures: Parker et al.'s entrainment, Huppert and Simpson's front Fro
       (e) => e.code === 'unsupported' && /gravity-currents/.test(e.message),
     );
   }
+});
+
+// Base surges of buried charges: Pre-Schooner's 20 t shots in basalt (R. Rohrer 1964, PNE-503, Table I and Fig. 2) and
+// Dugout's row of five (M. D. Nordyke 1965, PNE-600F, p. 1 and Fig. 6.2), 20 t TNT each as the reports scale them. The
+// surge's visible edge is where its dust's optical depth, 1.5 a h / r for grains of radius r, reaches 1.
+function surge(charges, data, { cells = 96, size = 640, axis = 'x' } = {}) {
+  const bed = { columns: cells, rows: cells, width: size, depth: size, centre: [0, 0] },
+    world = new PhysicsWorld({ rate: { num: 10, den: 1 }, gravity: [0, -g, 0] }),
+    current = new GravityCurrentSolver('current', 'explosion');
+  world.add(new ExplosionSolver(), {
+    charges: charges.map(([x, depth]) => ({ position: [x, -depth, 0], energy: 20000 * 4.184e6, depth })),
+  });
+  world.add(new TerrainBed(), { ...bed, elevations: () => 0 });
+  world.add(current, {
+    bed,
+    grains: [{ diameter: 5e-5, density: 2700 }],
+    surge: { ground: CRATER_GROUNDS.hardRock },
+  });
+  let error = 0;
+  const reached = data.map(([t, r]) => {
+    world.advance(Math.round(t * 10));
+    let edge = 0;
+    for (let i = cells / 2; i < cells; i++) {
+      const q = axis === 'x' ? current.sample(i, cells / 2) : current.sample(cells / 2, i);
+      if ((1.5 * q.depth * q.fractions[0]) / 2.5e-5 >= 1) edge = ((i + 0.5 - cells / 2) * size) / cells;
+    }
+    error += ((edge - r) / r) ** 2;
+    return Math.round(edge);
+  });
+  return { rms: Math.sqrt(error / data.length), reached, ledger: current.ledgerTotals(), held: current.holds() };
+}
+
+test("a buried charge's base surge spreads as Pre-Schooner's and Dugout's did, fitted on one shot and held to the rest", () => {
+  // Fitted: Delta, 12.7 m down (its radius against time, read from the figure to +- 5 m).
+  const delta = surge(
+    [[0, 12.7]],
+    [
+      [6, 40],
+      [9, 80],
+      [13.5, 130],
+      [18, 162],
+      [21.5, 180],
+      [27, 215],
+      [33, 228],
+    ],
+  );
+  assert.ok(delta.rms < 0.26, `Delta ${delta.rms} ${delta.reached}`);
+  // Held out: Alfa, 17.7 m down, and Charlie, 20.2 m.
+  const alfa = surge(
+    [[0, 17.7]],
+    [
+      [2, 32],
+      [5, 52],
+      [8, 70],
+      [11, 91],
+      [15, 97],
+    ],
+  );
+  const charlie = surge(
+    [[0, 20.2]],
+    [
+      [1.5, 23],
+      [6, 55],
+      [9, 79],
+      [16, 87],
+    ],
+  );
+  assert.ok(
+    alfa.rms < 0.2 && charlie.rms < 0.3,
+    `Alfa ${alfa.rms} ${alfa.reached}; Charlie ${charlie.rms} ${charlie.reached}`,
+  );
+  // Held out: Dugout's five, 18 m down and 13.7 m apart, its surge's radius across the row (feet in the report).
+  const dugout = surge(
+    [-2, -1, 0, 1, 2].map((k) => [13.7 * k, 18]),
+    [
+      [6, 330],
+      [8, 390],
+      [14, 520],
+      [27, 790],
+      [34, 910],
+      [42, 1040],
+      [44, 1060],
+    ].map(([t, ft]) => [t, ft * 0.3048]),
+    { cells: 128, size: 1024, axis: 'z' },
+  );
+  assert.ok(dugout.rms < 0.2, `Dugout ${dugout.rms} ${dugout.reached}`);
+  // What poured out balances to rounding.
+  const l = dugout.ledger;
+  assert.ok(
+    Math.abs(l.released + l.entrained - dugout.held.volume - l.lofted - l.left - l.grains[0].settled) <
+      1e-9 * l.released,
+  );
 });

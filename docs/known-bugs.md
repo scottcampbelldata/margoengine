@@ -6,6 +6,12 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a CraterSolver reading two or more explosions fails on its first step (KB-CRATER-MANYCHARGES1, EARTH-06, physics)
+
+- **Repro:** a `PhysicsWorld` with an `ExplosionSolver` of two buried charges (`[{position: [0, 0, 0], time: 0.1, mass: 2000, depth: 3}, {position: [20, 0, 0], time: 0.2, mass: 2000, depth: 3}]`), a `TerrainBed` and a `CraterSolver` over it: `world.advance(48)` throws `Field "crater:craters" was published as 352 bytes of f64 (layout 1) after 176 bytes`.
+- **Cause:** `CraterSolver` sizes its crater rows for one explosion at `init` and grows them on its first step to the explosions it reads; a port keeps its length, and a snapshot taken before the growth would not fit the grown rows either. Every scene so far merges its charges into one, so none met it.
+- **Fix (owner: Claude, EARTH-06):** size the rows before the first port is published, from a capacity the solver is given or the explosions' count, or keep no per-crater state that grows. The base surge of `GravityCurrentSolver` met the same class and keeps no per-explosion state (its tests restore from before the charge); the CraterSolver's regression test is the repro above.
+
 ### Fixed 2026-11-29: standing ragdoll figures crept with no push; Barbarian's feet slid 0.040 m in 5 s (KB-RAGDOLL-STANDCREEP1, ragdoll, physics)
 
 - **Repro:** `packages/ragdoll/tests/balance.test.js` "Barbarian settles on its own legs, whatever the rounding of its hull
