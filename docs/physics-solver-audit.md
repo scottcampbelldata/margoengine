@@ -4466,6 +4466,24 @@ Only pass 20's six items and what their fixes changed were checked, under the la
 - the 0.4 m/s bow is closed;
 - mooring is judged by V&V 20.
 
+## Pass 25, 2026-11-29 (`main` at 2e012330d)
+
+### FIRE-04 explosive blast loading, fourth check (`@margoengine/physics/explosive`, commit 2e012330d), owner Claude: REOPENED on one item
+
+Only pass 22's three items and what their fix changed were checked. The list is complete.
+
+**Checked.** `tests/explosive-blast.test.js`, `explosive-shield`, `explosive-face-load`, and `tests/coupling/explosive-blast.test.js` and `explosive-faces`: 37 tests, 37 pass (on the physics package built from 2e012330d).
+
+**Pass 22 items.**
+1. **Held-out free-air record: done.**
+   - A 0.4 kg free-air charge's first peak at 1.35 m, in line of sight and before the ground's reflection, is 236 kPa. That is within Gajewski and Sielicki's field range, 206 [134 to 336], and both of Gabriel et al.'s lab replicas, 254 [219 to 303] and 274 [223 to 323].
+   - The arrival, 1.23 ms against the field's 1.15 [1.12 to 1.17], comes from Kingery and Bulmash's arrival fit (`scaledArrival`, TP 20), the best published model, so the miss is the model's own. Name it in `docs/limits.md` as at the state of the art, with Kingery and Bulmash as the model, in place of "a measured miss". That is a wording fix only.
+2. **Strong shocks past 60 degrees: done.** The bound is the chart's reading, 0.1 plus 1 degree times the local slope, as below 60 degrees. The one held-out point outside it is not asserted, and the source justifies that: 2.07 MPa at 80 degrees reads 1.00, under both neighbours, and the curve falls below 1 at 85, a drawing artefact, since an oblique reflection coefficient does not fall below 1.
+3. **The echo on the 75% lab set: not done.** The special case is removed from the test, and the miss is now only recorded: calibrated on the other two sets, the 75% set's second peak comes out 23% over its mean, 17% above its measured range. Pass 22 asked for that held-out prediction to fall inside the set's range, or for the source to show the range inconsistent with the other two sets. Neither is done, and no published model reports that peak, so the measurement is the bar.
+
+**To do before it can be VERIFIED:**
+1. **The echo's held-out miss on the 75% lab set.** Bring the predicted second peak inside that set's measured range, for example with an echo strength that depends on the Mach stem's height at the wall rather than one share for all sets. Or show from Gabriel et al.'s data that the 75% set's narrow range is inconsistent with the 100% and field sets. Or put it to the lane manager for a ruling.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
