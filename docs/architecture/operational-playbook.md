@@ -794,6 +794,18 @@ identity at the same size; a flat field exact at 1.5x, 2x and 3x; speckle of sub
 step, where the box read 0.858 at 1.5x). Changed: every shot's frames (sharper at 1.5x, where the box blurred).
 Missing: GPU frames of every film at the new filter; lane A moves the films to 2x with 4x MSAA.
 
+### Section 5 evidence: GrassScatter repeats at 4x MSAA by alpha to coverage (scatter, KB-SCATTER-COVERREPEAT1, KB5700f, 2026-11-29)
+
+A GrassScatter meadow blended every blade's coverage by over within one draw, and NVIDIA blends fragments that overlap
+within one draw at 4x differently from render to render (KB5700f), so no 4x meadow shot repeated. `coverState`
+(`packages/scatter/src/cover.ts`) now gives a covered colour part alpha to coverage, unblended, on a multisampled
+target and over on one sample; no depth write either way, so the coverage-depth stage and the AO held depth are as
+before. Evidence: `packages/scatter/test/cover-repeat.test.js` (the state per sample count and part);
+`packages/scatter/test/grass-repeat.browser.mjs` (RTX A6000: four loads at 4x differ in 0 values, 606 with the old
+blend; 1x 0 either way); Above the Treeline's shallow, meadow and climb probes at 4x, two renders 0 pixels apart (14
+to 75 before). Changed: every multisampled frame with GrassScatter (speckle and mean luma within a few percent, blades a
+little crisper). Missing: the WebGL2 layer's GPU repeat check of the meadow page and a non-NVIDIA 4x run.
+
 ### Section 5 evidence: DOF's blur cap is a share of the frame (dof, KB-DOF-CAPSCALE1, 2026-11-29)
 
 DOF's circle-of-confusion scale follows the view's height (thin lens, pixels per metre of sensor), but `maxRadius`

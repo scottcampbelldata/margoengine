@@ -145,6 +145,7 @@
     "test:browser": "npm run build && node test/lod.browser.mjs",
     "test:browser:edges": "cd ../.. && node packages/scatter/test/edges.browser.mjs",
     "test:browser:repeat": "cd ../.. && node packages/scatter/test/repeat.browser.mjs",
+    "test:browser:grass-repeat": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/scatter/test/grass-repeat.browser.mjs",
     "test:browser:grass-pixel": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-pixel.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-pixel.browser.mjs --compat",
     "test:browser:grass-ao": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao.browser.mjs --compat",
     "test:browser:grass-ao-fringe": "cd ../.. && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao-fringe.browser.mjs && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao-fringe.browser.mjs --compat && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao-fringe.browser.mjs --effect=ssao && node scripts/run-with-timeout.mjs --max=10 -- node packages/scatter/test/grass-ao-fringe.browser.mjs --effect=ssao --compat",

@@ -9,6 +9,7 @@ import {Bloom} from '/packages/post/dist/bloom.js';
 import {waitForPipelines} from '/scripts/support/gpu-ready.js';
 import {Scatter} from '/packages/scatter/dist/index.js';
 import {ScatterTiles} from '/packages/scatter/dist/tiles.js';
+import {GrassScatter} from '/packages/scatter/dist/grass.js';
 const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:[0,9,30],target:[0,0,0],near:0.5,far:400}}),device=engine.gpu,errors=[];
 device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
 const post=Bloom.attach(engine,{strength:0,threshold:100,exposure:0});
@@ -43,6 +44,10 @@ window.check={
   const blade=new Geometry([-0.02,0,0,0.02,0,0,0,0.8,0],[0,0,1,0,0,1,0,0,1],[0,1,2]);
   const grass=Scatter.attach(engine,blade,{count:80000,area:[40,40],lod:[40,80,160],lodFade:0,material,blades:{}});
   out.blades=await repeat(frames,empty);grass.dispose();
+  // GrassScatter: every ring drawn by coverage, a dense field overlapping itself in every pixel. Blended by over at 4x,
+  // NVIDIA drew it differently from frame to frame (KB5700f); alpha to coverage repeats (KB-SCATTER-COVERREPEAT1).
+  const meadow=GrassScatter.attach(engine,{count:200000,area:[60,60],lod:[8,20,80],lodFade:0,seed:7,material});
+  out.grass=await repeat(frames,empty);meadow.dispose();
   const tiles=ScatterTiles.attach(engine,[box(0.5,2,0.5),box(0.7,1.6,0.7),box(1,1.2,1)],{bounds:[-64,-64,64,64],lod:[16,28,120],lodFade:3,material});
   for(let t=0;t<4;t++){
    const ox=(t&1)*64-64,oz=(t>>1)*64-64,records=[];

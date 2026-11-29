@@ -30,6 +30,9 @@ candidate; [docs/limits.md](../../docs/limits.md) ("Scatter cull in candidate or
 `node packages/scatter/test/repeat.browser.mjs` checks repeated frames bit for bit. A camera-following scatter that draws a
 ring by coverage (`GrassScatter`) keeps each ring far to near instead, so a blade blended over another is the nearer one:
 the order is by grid cell from the camera's cell, fixed at setup (4 B more per candidate, 64 ms for 1,000,000 cells).
+On a multisampled target those covered rings take alpha to coverage instead of blending, so a 4x meadow repeats bit for
+bit on NVIDIA too, where blending overlapping blades within one draw did not (KB-SCATTER-COVERREPEAT1, KB5700f);
+`node packages/scatter/test/grass-repeat.browser.mjs` checks four loads at 4x and at one sample.
 
 ```ts
 import {Scatter} from 'margoengine/scatter';

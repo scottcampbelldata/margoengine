@@ -69,7 +69,7 @@ import { displayShader } from '../../shared/display.js';
 import { MargoError } from '@margoengine/math/errors';
 import { applyView } from '../../shared/view-rect.js';
 import { loadCompatRoute, routeSettled } from '../../shared/compat.js';
-import { coverBlend, coverCode, coverVeil, splitDeclaration } from './cover.js';
+import { coverCode, coverState, splitDeclaration } from './cover.js';
 import { addAmbientVeil, markCover, underWanted } from '../../shared/ambient-veil.js';
 import { captureStage, type ScatterCapture } from './capture.js';
 export { coverCode, coverDeclaration, splitDeclaration } from './cover.js';
@@ -1416,6 +1416,11 @@ export class Scatter implements EnginePlugin {
    * `depth` makes a covered part's coverage-depth stage instead: the same pose, writing depth and no colour where the
    * coverage passes the pose's threshold (`coverCode` with `depth`), drawn after every blended part. `veil` makes the
    * covered part an ambient veil of that target format: the same stage and coverage, its colour black, writing no depth.
+   * On a multisampled target a covered colour part takes its coverage by alpha to coverage instead of blending
+   * (KB-SCATTER-COVERREPEAT1): each blade fills the share of a pixel's samples its coverage asks for, unblended and
+   * still writing no depth, so the coverage-depth stage and the held depth for ambient occlusion are as before. NVIDIA
+   * blends fragments that overlap within one draw at 4x differently from render to render (KB5700f), and a field of
+   * covered blades overlaps itself everywhere, so a 4x shot did not repeat; at one sample the blend stays.
    */
   private colourPipeline(
     c: ScatterPassContext,
@@ -1429,8 +1434,9 @@ export class Scatter implements EnginePlugin {
     soft = false,
   ): { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup } | undefined {
     const cover = part === 'cover' || part === 'tip',
-      blend = cover && !depth,
-      samples = soft && (c.descriptor.multisample?.count ?? 1) > 1,
+      count = c.descriptor.multisample?.count ?? 1,
+      state = coverState(cover, depth, !!veil, count),
+      samples = (soft && count > 1) || state.alphaToCoverage,
       id =
         key +
         (part === 'opaque' ? '' : ':' + part) +
@@ -1451,7 +1457,7 @@ export class Scatter implements EnginePlugin {
           targets: [
             {
               format: veil ?? c.format,
-              ...(blend ? { blend: veil ? coverVeil : coverBlend } : {}),
+              ...(state.blend ? { blend: state.blend } : {}),
               ...(depth ? { writeMask: 0 } : {}),
             },
           ],
@@ -1461,7 +1467,7 @@ export class Scatter implements EnginePlugin {
         multisample: samples ? { ...c.descriptor.multisample, alphaToCoverageEnabled: true } : c.descriptor.multisample,
         depthStencil: {
           format: c.descriptor.depthStencil!.format,
-          depthWriteEnabled: !blend,
+          depthWriteEnabled: state.depthWrite,
           depthCompare: 'greater-equal',
         },
       });

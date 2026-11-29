@@ -17,6 +17,59 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   MASK cards, so they write depth and the layer beneath fails the depth test in any order; dispose blends them again.
   Regression: `packages/humans/test/humans.test.js` "hair cards a file marks BLEND cut by sample coverage ...".
 
+### Fixed 2026-11-29: a GrassScatter meadow at 4x MSAA drew other bits from render to render (KB-SCATTER-COVERREPEAT1, KB5700f, scatter)
+
+- **Repro:** `node packages/scatter/test/grass-repeat.browser.mjs` on the RTX A6000 before the fix: four loads of
+  `grass-repeat.html` (a dense lit GrassScatter meadow, one still frame, 4x MSAA) differ in 606 of the scene's float
+  values; at one sample they match. Two 4x renders of Above the Treeline's shallow, meadow and climb probes differed in
+  14 to 75 pixels, one level each, all in the grass.
+- **Cause:** every covered ring blended each blade's coverage by over, writing no depth, and a field of blades overlaps
+  itself all through one draw; NVIDIA blends fragments that overlap within one draw at 4x differently from render to
+  render (KB5700f, docs/limits.md), which a raw-API page shows with no Margo code. KB5700f had been closed as an NVIDIA
+  limit for folded translucent surfaces; GrassScatter is drawn this way by default, so every multisampled meadow shot
+  hit it, and it is reopened for this case.
+- **Fix:** `coverState` (`packages/scatter/src/cover.ts`) chooses every colour pipeline's blend, alpha to coverage and
+  depth write: on a multisampled target a covered colour part takes alpha to coverage, unblended, each blade filling the
+  share of a pixel's samples its coverage asks for (Akeley, "Reality Engine Graphics", SIGGRAPH 1993); on one sample it
+  blends by over as before. It still writes no depth there, so the coverage-depth stage and the held depth of the AO
+  replay are unchanged (KB-SCENES-DUNE-GTAO1, KB-SCATTER-AOFRINGE1); the ambient veil keeps its blend, which only takes
+  light out. The same pipeline state serves WebGPU and the WebGL2 layer.
+- **Measured (RTX A6000, Above the Treeline at 4x):** two renders of shallow, meadow and climb now differ in 0 pixels;
+  speckle 360, 230 and 94 ppm against 362, 205 and 94 blended; grass mean luma within 0.4 codes on shallow and climb,
+  meadow 78.6 to 77.4; blades read a little crisper. Where several sub-pixel blades share a pixel their alpha to
+  coverage masks nest, so they share samples and the pixel holds the largest coverage rather than the over of all of
+  them (docs/limits.md, the grass row).
+- **KB5700f:** closed again for GrassScatter. Other translucent surfaces folded in one draw (sciviz surfaces, glTF BLEND
+  parts) keep the NVIDIA limit of docs/limits.md.
+- **Regression:** `packages/scatter/test/cover-repeat.test.js` (the state at 1, 2, 4 and 8 samples, the depth stage,
+  veil and opaque parts, and that index.ts takes them from `coverState`); the GPU proof
+  `packages/scatter/test/grass-repeat.browser.mjs` (four loads at 4x and at 1x match bit for bit; 606 values differ
+  with the old blend) and the `grass` case of `packages/scatter/test/repeat.browser.mjs` (frame to frame).
+
+### Fixed 2026-11-29: DOF's blur cap was in pixels while its blur scale follows the view, so a supersampled shot kept less near blur (KB-DOF-CAPSCALE1, dof)
+
+- **Repro:** Above the Treeline's meadow probe (DOF `maxRadius` 2.9 px) kept 1.9 output pixels of near blur at the 1.5x
+  shot default and 1.45 at 2x (`packages/dof/tests/cap-scale.test.js`).
+- **Cause:** the circle-of-confusion scale is pixels per metre of sensor, so it grows with the view's height, while
+  `maxRadius` capped the disk in canvas pixels; wherever the cap bit, a taller or supersampled canvas kept a smaller
+  share of the frame blurred.
+- **Fix:** `maxRadius` holds at `referenceHeight` (new option, default 1080, so a 1080 px view caps as before) and
+  scales with the view's height, at most 128 px; the near mip chain has six levels so a scaled cap keeps its tap
+  spacing, and a frame dispatches only the levels its cap reads (commit b9514dbf95).
+- **Regression:** `packages/dof/tests/cap-scale.test.js`.
+
+### Fixed 2026-11-29: the shot resolve's box filter doubled speckle from 1.5x to 2x supersample (KB-SHOT-RESOLVE1, tools/shot)
+
+- **Repro:** Above the Treeline at `supersample` 2 read about twice the speckle of 1.5x (shallow 633 to 991 ppm, meadow
+  462 to 730, climb 223 to 477); `tests/shot-resolve.test.js` on the box filter.
+- **Cause:** the area (box) resolve shared a straddling canvas pixel between two output pixels at a non-integer step
+  (a hidden blur at 1.5x) and none at a whole one; its slanted-edge MTF at 0.75 cycles a pixel was 0.36 at 2x, so detail
+  above Nyquist folded back as lone pixels.
+- **Fix:** the colour takes Catmull-Rom (Keys, "Cubic Convolution Interpolation for Digital Image Processing", IEEE
+  TASSP 1981), chosen against six other filters on the treeline canvases and an ISO 12233 slanted edge (table in
+  docs/limits.md); masks, motion and nearness keep the area filter (commit 2e7016710d).
+- **Regression:** `tests/shot-resolve.test.js` (fails on the box: speckle rises from 1.5x to 2x, MTF 0.858 at 1.5x).
+
 ### Fixed 2026-11-29: a Character Creator FBX converted with its cyan vertex-colour mask as COLOR_0, so the whole character drew cyan (KB-FBX-CCCOLOR1, fbx)
 
 - **Repro:** convert the CC old man (`civ_old_man.fbx`, Character Creator 5, not kept in this repository) with

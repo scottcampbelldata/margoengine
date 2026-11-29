@@ -1,7 +1,7 @@
 // Real-GPU proof (run from the repository root after building packages):
 //   node packages/scatter/test/repeat.browser.mjs
 // A still scatter scene at 4x MSAA draws the same bits every frame: lit `Scatter` boxes on three LOD meshes, thin
-// grass blades and `ScatterTiles` records, six frames each with no time step, every value of the linear HDR scene compared. Before the
+// grass blades, a GrassScatter meadow drawn by coverage (KB-SCATTER-COVERREPEAT1) and `ScatterTiles` records, six frames each with no time step, every value of the linear HDR scene compared. Before the
 // cull kept candidate order (src/order.ts), its rings held each frame's instances in the order the GPU's threads ran,
 // and an Apple M6 (Metal) drew other edge pixels every frame (docs/known-bugs.md, fixed table).
 import assert from 'node:assert/strict';
@@ -25,7 +25,7 @@ await runSuite(
     await writeFile('test-results/scatter-repeat-check.json', JSON.stringify({ hardware, result: r }, null, 1));
     assert.deepEqual(r.errors, []);
     assert.deepEqual(pageErrors, []);
-    for (const kind of ['scatter', 'blades', 'tiles']) {
+    for (const kind of ['scatter', 'blades', 'grass', 'tiles']) {
       assert.ok(r[kind].covered > 0.2, `${kind}: the instances cover the frame (${r[kind].covered})`);
       assert.equal(
         r[kind].differ,

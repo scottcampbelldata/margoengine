@@ -1,0 +1,41 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>GrassScatter 4x repeat check</title><style>body{margin:0}canvas{display:block;width:960px;height:540px}</style></head><body><canvas></canvas>
+<script type="module">
+// Real-GPU proof for grass-repeat.browser.mjs (KB-SCATTER-COVERREPEAT1): a dense GrassScatter meadow, every ring drawn
+// by coverage, at the engine's default 4x MSAA. The page draws one still frame and hands back its linear HDR scene as
+// bits; the check loads it again and again and compares. Blended by over at 4x, NVIDIA drew the overlapping blades of
+// one draw differently from load to load (KB5700f); by alpha to coverage they repeat.
+import {Engine,PbrMaterial} from '/packages/core/dist/index.js';
+import {Bloom} from '/packages/post/dist/bloom.js';
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {GrassScatter} from '/packages/scatter/dist/grass.js';
+const samples=new URLSearchParams(location.search).get('samples')==='1';
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',...(samples?{exactSize:true}:{}),camera:{position:[0,1.6,0],target:[0,0.9,-12],near:0.1,far:300}}),device=engine.gpu,errors=[];
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+engine.lighting.direction.set([0.4,0.5,-0.6,2.2]);
+const post=Bloom.attach(engine,{strength:0,threshold:100,exposure:0});
+const material=new PbrMaterial({color:[0.42,0.4,0.2],roughness:0.8});
+const module=device.createShaderModule({code:'@group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var<storage,read_write> result:array<vec4f>;@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){let s=textureDimensions(image);if(any(id.xy>=s)){return;}result[id.y*s.x+id.x]=textureLoad(image,vec2i(id.xy),0);}'});
+const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+async function read(texture){
+ const bytes=texture.width*texture.height*16,output=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}),staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+ const encoder=device.createCommandEncoder(),pass=encoder.beginComputePass();pass.setPipeline(pipeline);
+ pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView()},{binding:1,resource:{buffer:output}}]}));
+ pass.dispatchWorkgroups(Math.ceil(texture.width/8),Math.ceil(texture.height/8));pass.end();encoder.copyBufferToBuffer(output,0,staging,0,bytes);device.queue.submit([encoder.finish()]);
+ await staging.mapAsync(GPUMapMode.READ);const data=new Uint32Array(staging.getMappedRange()).slice();staging.unmap();output.destroy();staging.destroy();return data;
+}
+window.check={
+ // The still frame's linear HDR scene as bits, the share of pixels the grass covers and the sample count drawn.
+ async frame(){
+  // The empty frame first, then the meadow: covered is the share of pixels the grass changes.
+  engine.render({delta:0});await device.queue.onSubmittedWorkDone();
+  const empty=await read(post.sceneTexture);
+  GrassScatter.attach(engine,{count:400000,area:[120,120],lod:[6,20,90],lodFade:0,seed:7,material});
+  await waitForPipelines(async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();});
+  engine.render({delta:0});await device.queue.onSubmittedWorkDone();
+  const bits=await read(post.sceneTexture);let covered=0;
+  for(let k=0;k<bits.length;k+=4)if(bits[k]!==empty[k]||bits[k+1]!==empty[k+1]||bits[k+2]!==empty[k+2])covered++;
+  return {bits:Array.from(bits),covered:covered/(bits.length/4),errors:errors.splice(0)};
+ }
+};
+window.ready=true;
+</script></body></html>

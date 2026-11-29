@@ -107,3 +107,28 @@ export const coverBlend: GPUBlendState = {
   color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha', operation: 'add' },
   alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
 };
+
+/**
+ * How a ring's stage meets its target (KB-SCATTER-COVERREPEAT1): `cover` for a covered part ('cover' or 'tip'),
+ * `depth` for its coverage-depth stage, `veil` for an ambient veil, `samples` the target's sample count. A covered
+ * colour part blends its coverage by over on one sample; on more it takes alpha to coverage instead, unblended, each
+ * strip filling the share of a pixel's samples its coverage asks for (the multisample coverage mask of Akeley,
+ * "Reality Engine Graphics", SIGGRAPH 1993), because NVIDIA blends fragments that overlap within one draw at 4x
+ * differently from render to render (KB5700f) and a field of strips overlaps itself everywhere. Either way it writes
+ * no depth: its coverage-depth stage does, after every covered part (KB-SCENES-DUNE-GTAO1). A veil keeps its blend
+ * (one that only takes light out repeats). Every other stage is opaque and writes depth, except the depth stage's
+ * colour, which `writeMask` 0 keeps out.
+ */
+export function coverState(
+  cover: boolean,
+  depth: boolean,
+  veil: boolean,
+  samples: number,
+): { blend?: GPUBlendState; alphaToCoverage: boolean; depthWrite: boolean } {
+  const coloured = cover && !depth;
+  if (!coloured) return { alphaToCoverage: false, depthWrite: true };
+  if (veil) return { blend: coverVeil, alphaToCoverage: false, depthWrite: false };
+  return samples > 1
+    ? { alphaToCoverage: true, depthWrite: false }
+    : { blend: coverBlend, alphaToCoverage: false, depthWrite: false };
+}
