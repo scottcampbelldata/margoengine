@@ -61,9 +61,7 @@ const writeMotion = (out, file, motion) =>
  * frame's motion back to the probe, for shimmerMoving's forward-backward occlusion test. With `velocity` and
  * `next.velocity` (TAA's, as the shot tool records it) it writes `probes/<name>.velocity.f32` and
  * `probes/<name>.next-velocity.f32`, the engine's own motion of each pixel of the probe and of the next frame, in pixels.
- * With `next.over` (the next frame's `over` AOV, TAA's reactive mask) it copies it to `probes/<name>.next-over.png` as
- * the entry's `nextReactive`, so shimmerMoving allows a pixel landing on an effect its share there.
- * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, over?: { file: string }, velocity?: { file: string, jitter: number[], scale: number } }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
+ * @param {{ out: string, name: string, nextFile: string, next?: { eye?: number[], depth?: { file: string, exact?: string }, water?: { file: string }, velocity?: { file: string, jitter: number[], scale: number } }, velocity?: { file: string, jitter: number[], scale: number }, eye: number[], viewProjection: number[], nextViewProjection: number[], shot: { moving: { depthScale: number }, horizon: { y: number } | null, aovs: string[] } }} options
  */
 export async function writeMoving({
   out,
@@ -90,10 +88,6 @@ export async function writeMoving({
   copyFileSync(join(out, nextFile), join(out, 'probes', `${name}.next.png`));
   writeMotion(out, `probes/${name}.motion.f32`, motion);
   const entry = { next: `probes/${name}.next.png`, motion: `probes/${name}.motion.f32` };
-  if (next?.over?.file) {
-    copyFileSync(join(out, next.over.file), join(out, 'probes', `${name}.next-over.png`));
-    entry.nextReactive = `probes/${name}.next-over.png`;
-  }
   if (!next?.eye || !next.depth?.file) return entry;
   const after = await ndcOf({
     out,

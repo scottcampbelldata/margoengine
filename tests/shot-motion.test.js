@@ -94,22 +94,6 @@ test('writeMoving writes the next frame and the camera motion of a still world b
         backBytes.buffer.slice(backBytes.byteOffset, backBytes.byteOffset + backBytes.byteLength),
       );
     assert.equal(both.back, 'probes/open.back.f32');
-    assert.equal(both.nextReactive, undefined, 'no over AOV, no reactive mask');
-    // With the next frame's over AOV, it is the entry's nextReactive, a copy beside the probe (KB-LOOK-TV-POOLFAILS1).
-    writeFileSync(join(out, 'frames', 'over_0016.png'), await encodePNG(grey(width, height, (i) => (i % 3 ? 0 : 200))));
-    const reactive = await writeMoving({
-      out,
-      name: 'open',
-      nextFile: 'frames/frame_0016.png',
-      next: { eye: [0.5, 0, 0], depth: { file: 'frames/depth_0016.png' }, over: { file: 'frames/over_0016.png' } },
-      eye: [0, 0, 0],
-      viewProjection: projection,
-      nextViewProjection: moved(projection, 0.5),
-      shot,
-    });
-    assert.equal(reactive.nextReactive, 'probes/open.next-over.png');
-    assert.equal(reactive.back, 'probes/open.back.f32');
-    assert.deepEqual(readFileSync(join(out, reactive.nextReactive)), readFileSync(join(out, 'frames', 'over_0016.png')));
     assert.ok(
       Math.abs(back[centre * 2] + motion[centre * 2]) < 0.1,
       `back ${back[centre * 2]} against ${motion[centre * 2]}`,

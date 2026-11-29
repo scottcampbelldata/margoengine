@@ -812,32 +812,6 @@ const row = shimmerMoving(image(), { next: image(), motion, velocity });
 console.log(row.detail.animated); // 64: every pixel moved 1 px more than the still camera
 ```
 
-**T4 allows what an effect drawn over the surfaces changes** (KB-LOOK-TV-POOLFAILS1, 2026-11-29). Fire, smoke and
-particles change on their own every frame. `MovingFrames.reactive` and `nextReactive` are TAA's reactive mask of this
-frame and of the next (the shot tool's `over` AOV; the reactive mask of AMD FidelityFX Super Resolution 2, 2022): the
-share s of each pixel such an effect covers, 0 to 255. An effect of share s can change a pixel by at most s x 255 codes
-on its own, so `shimmerMoving` allows the pixel that much more than its threshold, the larger share of where it is and
-where it lands. Flames covering a pixel whole never count; a surface flickering under thin haze still does. Every pixel
-is still judged, and `detail.reactive` counts those the allowance spares. `checkProbe` takes the probe's `over` mask as
-`reactive`; `checkShot` reads `moving.nextReactive` when the manifest names one. Guards: a pixel landing between an
-effect and a plain surface takes the least share of the pixels it lands between, so a shimmering pixel next to flames
-borrows nothing; `detail.reactiveShare` reports the percent of judged pixels given any allowance; and a `reactive` mask
-a probe names itself must lie within its `over` AOV pixel by pixel, or shimmerMoving fails as missing.
-
-```js
-import { shimmerMoving } from '@margoengine/headless/look';
-
-const size = 8,
-  frame = { width: size, height: size, data: new Uint8Array(size * size * 4).fill(100) },
-  next = { width: size, height: size, data: new Uint8Array(size * size * 4).fill(160) },
-  motion = { width: size, height: size, data: new Float32Array(size * size * 2) },
-  // A flame over the left half, nothing over the right.
-  share = Uint8Array.from({ length: size * size }, (_, i) => (i % size < 4 ? 255 : 0)),
-  reactive = { width: size, height: size, data: share };
-const row = shimmerMoving(frame, { next, motion, reactive });
-console.log(row.detail.reactive, row.detail.off); // 32 32: the flame's half spared, the bare half off
-```
-
 **T4 leaves out what a moving surface's blur reaches** (KB-LOOK-TV-SHIMMER2, 2026-11-28). Motion blur smears a swaying
 branch over the still sky beside it, so that sky changes on purpose too. With `velocity`, `shimmerMoving` also skips a
 pixel within the blur radius of a surface the engine moves other than the camera: half that surface's motion over the open

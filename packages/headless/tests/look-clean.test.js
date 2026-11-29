@@ -340,96 +340,22 @@ test('T4 shimmerMoving: the camera motion undone leaves 0, a flickering surface 
   assert.throws(() => reprojectionMotion(depth, new Array(16).fill(0), identity, width, height), RangeError);
 });
 
-test('T4 shimmerMoving allows what TAA`s reactive mask covers its share x 255 codes, so a surface under thin haze still fails', () => {
-  // The timber-valley rail-line's mid probe read 1.70 percent, its largest share the fire wall's flame sheets, which
-  // change every frame and are drawn over the surfaces (the `over` AOV, TAA's reactive mask).
-  const width = 64,
-    height = 48,
-    still = { width, height, data: new Float32Array(width * height * 2) },
-    rand = noise(7),
-    flame = (x) => x >= 16 && x < 32,
-    surface = (x) => x >= 44 && x < 56,
-    frame = image(width, height, (x, y) => pattern(x, y)),
-    // The flames change on their own; the strip at 44 to 55 is a surface that flickers, which stays shimmer.
-    next = image(width, height, (x, y) => pattern(x, y) + (flame(x) || surface(x) ? (rand() > 0.5 ? 40 : -40) : 0)),
-    share = (f) => {
-      const m = mask(width, height, () => false);
-      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) m.data[y * width + x] = f(x);
-      return m;
-    },
-    // Flames cover their band whole; a thin haze (3 codes, under the 6-code threshold) lies over the surface strip.
-    over = share((x) => (flame(x) ? 255 : surface(x) ? 3 : 0)),
-    plain = shimmerMoving(frame, { next, motion: still }),
-    alone = (f) => shimmerMoving(frame, { next, motion: still }, { mask: mask(width, height, f) }).detail.off,
-    left = shimmerMoving(frame, { next, motion: still, reactive: over }),
-    landing = shimmerMoving(frame, { next, motion: still, nextReactive: over });
-  assert.ok(plain.value > 30, `without the mask ${plain.value}`);
-  // The flames, whole, may change by 255 codes more: none count. The hazed surface may change 3 more (9 in all) and
-  // still fails at 40.
-  assert.equal(left.detail.off, alone(surface), 'only the flickering surface under thin haze');
-  assert.equal(left.detail.reactive, alone(flame), 'the flames are spared');
-  assert.equal(left.detail.pixels, plain.detail.pixels, 'every pixel is still judged');
-  assert.ok(!left.pass);
-  assert.equal(landing.detail.off, left.detail.off);
-  // checkProbe takes the probe's `over` mask as the reactive mask.
-  const row = checkProbe({ name: 'fire', frame, masks: { over }, moving: { next, motion: still } }).find(
-    (r) => r.check === 'shimmerMoving',
-  );
-  assert.equal(row.detail.reactive, left.detail.reactive);
-  assert.ok(Math.abs(row.value - left.value) < 1e-9, `${row.value} ${left.value}`);
-});
-
-test('T4 shimmerMoving: one pixel shimmering on a plain static edge next to flames still fails, and the reactive share is reported', () => {
-  // The guard on the reactive allowance: the flames at 16 to 31 may change freely, the plain pixel at x = 32 next to
-  // them may not, here or when it lands between the flames and itself.
+test('T4 checkProbe counts a surface flickering under an effect`s coverage: the over mask spares nothing (KB-LOOK-TV-POOLFAILS1)', () => {
+  // The timber-valley rail-line surfaces shimmer with the fire off too, so a pixel under smoke or flames is judged as
+  // any other: the over AOV is not a pass for what changes beneath it.
   const width = 48,
     height = 32,
-    flame = (x) => x >= 16 && x < 32,
     frame = image(width, height, (x, y) => pattern(x, y)),
-    rand = noise(11),
-    next = image(
-      width,
-      height,
-      (x, y) => pattern(x, y) + (flame(x) ? (rand() > 0.5 ? 60 : -60) : x === 32 && y === 16 ? 40 : 0),
-    ),
-    over = mask(width, height, (x) => flame(x)),
+    next = image(width, height, (x, y) => pattern(x, y) + (x >= 16 && x < 32 ? 12 : 0)),
     still = { width, height, data: new Float32Array(width * height * 2) },
-    edge = mask(width, height, (x, y) => x === 32 && y === 16),
-    alone = shimmerMoving(frame, { next, motion: still, reactive: over, nextReactive: over }, { mask: edge });
-  assert.equal(alone.detail.off, 1, 'the plain edge pixel counts');
-  assert.equal(alone.detail.reactiveShare, 0, 'it is given no allowance');
-  // Landing 0.6 px towards the flames (31.4), between pixel 31 (flame) and 32 (plain): the least share of its taps is
-  // 0, where the nearest pixel (31) would have lent it the flame's 255.
-  const shifted = { width, height, data: new Float32Array(width * height * 2) };
-  for (let i = 0; i < width * height; i++) shifted.data[i * 2] = -0.6;
-  const between = shimmerMoving(frame, { next, motion: shifted, nextReactive: over }, { mask: edge });
-  assert.equal(between.detail.reactiveShare, 0, 'no allowance borrowed from the flame next to it');
-  const whole = shimmerMoving(frame, { next, motion: still, reactive: over });
-  assert.equal(whole.detail.off, 1, 'the frame counts its one plain pixel');
-  assert.ok(!shimmerMoving(frame, { next, motion: still, reactive: over }, { bound: [0, 0] }).pass);
-  // 16 flame columns of 48, judged whole: a third of the pixels have an allowance.
-  assert.ok(Math.abs(whole.detail.reactiveShare - (100 * 16) / 48) < 1e-9, `${whole.detail.reactiveShare}`);
-});
-
-test('T4 checkProbe: a reactive mask reaching past the page`s over AOV fails shimmerMoving as missing', () => {
-  const width = 32,
-    height = 16,
-    frame = image(width, height, (x, y) => pattern(x, y)),
-    next = image(width, height, (x, y) => pattern(x, y) + (x < 8 ? 30 : 0)),
-    still = { width, height, data: new Float32Array(width * height * 2) },
-    over = mask(width, height, (x) => x < 4),
-    wide = mask(width, height, (x) => x < 8),
-    row = (probe) => checkProbe(probe).find((r) => r.check === 'shimmerMoving');
-  // Reaching past it: missing, even with no shimmerMoving bound named.
-  const past = row({ name: 'p', frame, masks: { over }, moving: { next, motion: still, reactive: wide } });
-  assert.ok(past.missing && !past.pass && Number.isNaN(past.value), JSON.stringify(past));
-  assert.match(past.missing, /64 pixels past it; it covers 128, the over AOV 64/);
-  // No over AOV to hold it to: missing.
-  const none = row({ name: 'p', frame, moving: { next, motion: still, reactive: wide } });
-  assert.ok(none.missing && !none.pass);
-  // Within it (the over AOV itself): the check runs and reports its share.
-  const within = row({ name: 'p', frame, masks: { over }, moving: { next, motion: still, reactive: over } });
-  assert.ok(!within.missing && within.detail.reactiveShare > 0, JSON.stringify(within));
+    over = mask(width, height, (x) => x >= 16 && x < 32),
+    plain = shimmerMoving(frame, { next, motion: still }),
+    row = checkProbe({ name: 'smoke', frame, masks: { over }, moving: { next, motion: still } }).find(
+      (r) => r.check === 'shimmerMoving',
+    );
+  assert.ok(plain.detail.off > 0);
+  assert.equal(row.detail.off, plain.detail.off, 'every flickering pixel under the effect counts');
+  assert.ok(!row.pass);
 });
 
 test('T4 reprojectionMotion: a nearer pixel moves more than a farther one under a sideways camera', () => {

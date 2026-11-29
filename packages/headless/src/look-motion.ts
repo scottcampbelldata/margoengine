@@ -8,7 +8,6 @@ import {
   sameSize,
   type FlickerOptions,
   type LookImage,
-  type LookMask,
   type LookResult,
 } from './look-base.js';
 import { rangeError } from '../../shared/errors.js';
@@ -38,16 +37,6 @@ export interface MovingFrames {
   velocity?: LookMotion;
   /** The same for each pixel of `next`: `shimmerMoving` also leaves out a pixel that lands where such a surface moved. */
   nextVelocity?: LookMotion;
-  /**
-   * TAA's reactive mask of this frame (the shot tool's `over` AOV): the share of each pixel an effect drawn over the
-   * surfaces covers, fire, smoke or particles, whose look changes by itself from frame to frame (the reactive mask of
-   * AMD FidelityFX Super Resolution 2, 2022). An effect of share s changes a pixel by at most s x 255 codes on its own,
-   * so with it `shimmerMoving` allows a pixel that much more than its threshold: flames that cover a pixel whole never
-   * count, a surface under thin haze still does.
-   */
-  reactive?: LookMask;
-  /** The same of `next`: a pixel landing where an effect covers share s is allowed s x 255 codes more. */
-  nextReactive?: LookMask;
   /**
    * The shutter angle the frame was exposed with, in degrees (more than 0, up to 360), for `motionBlur`. Default 180,
    * the film standard: a frame drawn without sub-frames is still judged against a 180 degree smear.
@@ -112,53 +101,6 @@ function outsideTaps(
   return value < Math.min(t00, t10, t01, t11) - threshold || value > Math.max(t00, t10, t01, t11) + threshold;
 }
 
-/** A grey mask's value per pixel, 0 to 255 (one byte or four per pixel). */
-function shareCodes(frame: { width: number; height: number }, mask: LookMask, what: string): Uint8Array {
-  sameSize(frame, mask, `${what} mask`);
-  const count = frame.width * frame.height,
-    step = mask.data.length === count ? 1 : mask.data.length === count * 4 ? 4 : 0;
-  if (!step) throw rangeError(`The ${what} mask holds one byte or four per pixel`, 'headless');
-  const out = new Uint8Array(count);
-  for (let i = 0; i < count; i++) out[i] = mask.data[i * step];
-  return out;
-}
-
-/**
- * The least effect share of the pixels a landing point (tx, ty) reads from: a pixel landing between a flame and a plain
- * surface is allowed only the surface's share, so no surface pixel next to an effect borrows its allowance.
- */
-function leastTap(share: Uint8Array, width: number, height: number, tx: number, ty: number): number {
-  // A tap with no weight (a whole-pixel landing) is not read, as the bilinear sample does not read it.
-  const x0 = Math.floor(tx),
-    y0 = Math.floor(ty),
-    x1 = tx > x0 ? Math.min(x0 + 1, width - 1) : x0,
-    y1 = ty > y0 ? Math.min(y0 + 1, height - 1) : y0;
-  return Math.min(share[y0 * width + x0], share[y0 * width + x1], share[y1 * width + x0], share[y1 * width + x1]);
-}
-
-/**
- * The pixels where `reactive` gives a pixel more share than the page's `over` AOV does, and how many pixels each
- * covers: TAA's reactive mask is the `over` AOV, so a reactive mask reaching past it would spare surfaces that
- * shimmer. `checkProbe` fails shimmerMoving as missing when `past` is more than 0.
- */
-export function reactivePastOver(
-  frame: { width: number; height: number },
-  reactive: LookMask,
-  over: LookMask,
-): { past: number; reactive: number; over: number } {
-  const a = shareCodes(frame, reactive, 'reactive'),
-    b = shareCodes(frame, over, 'over');
-  let past = 0,
-    covered = 0,
-    real = 0;
-  for (let i = 0; i < a.length; i++) {
-    if (a[i]) covered++;
-    if (b[i]) real++;
-    if (a[i] > b[i]) past++;
-  }
-  return { past, reactive: covered, over: real };
-}
-
 /**
  * T4 while moving: frame n is warped onto n + 1 by its motion (`reprojectionMotion` makes it from the depth and the two
  * view-projections), and the percent of pixels whose luma falls more than `threshold` (6 codes) outside [min, max] of
@@ -166,27 +108,13 @@ export function reactivePastOver(
  * the warp resampling an edge, not a change). Pixels whose target leaves the frame are not counted. With `velocity`,
  * a pixel a moving surface's motion blur reaches is left out too (`blurReach`: McGuire, Hennessy, Bukowski and Osman
  * 2012 tile-max, capped at `maxBlur`), and with `nextVelocity` and `back` a pixel landing where the next frame's
- * movers smear, counted in `detail.blurred`. With `reactive` (and `nextReactive`), a pixel an effect drawn over the
- * surfaces covers with share s, here or (the least of the pixels it lands between) in the next frame, may change
- * s x 255 codes more; one spared that way is counted in `detail.reactive`, and `detail.reactiveShare` is the percent
- * of judged pixels given any such allowance.
+ * movers smear, counted in `detail.blurred`.
  * @throws RangeError for a shutter not more than 0 and up to 360 degrees, a maxBlur not 1 to 128 pixels, or subframes
  * not a whole number from 1 to 4096.
  */
 export function shimmerMoving(
   frame: LookImage,
-  {
-    next,
-    motion,
-    back,
-    velocity,
-    nextVelocity,
-    reactive,
-    nextReactive,
-    shutter = 180,
-    maxBlur = 32,
-    subframes = 1,
-  }: MovingFrames,
+  { next, motion, back, velocity, nextVelocity, shutter = 180, maxBlur = 32, subframes = 1 }: MovingFrames,
   { mask, bound, threshold = 6 }: FlickerOptions & { threshold?: number } = {},
 ): LookResult {
   const { width, height } = frame;
@@ -216,9 +144,6 @@ export function shimmerMoving(
   const a = luma(frame),
     b = luma(next),
     inside = maskBits(frame, mask, 'shimmerMoving'),
-    // The effect's share of each pixel in codes, 0 to 255: it can change the pixel by that much on its own.
-    own = reactive ? shareCodes(frame, reactive, 'reactive') : undefined,
-    after = nextReactive ? shareCodes(frame, nextReactive, 'next reactive') : undefined,
     reach = velocity ? blurReach(motion, velocity, shutter / 360, maxBlur, subframes) : undefined,
     // The next frame's smear the same way, its camera motion the back motion turned round (each of its pixels moved
     // back here, so forward by the opposite): a pixel landing in a mover's trail there changes on purpose too.
@@ -230,9 +155,7 @@ export function shimmerMoving(
     off = 0,
     occluded = 0,
     animated = 0,
-    blurred = 0,
-    effects = 0,
-    given = 0;
+    blurred = 0;
   for (let y = 0; y < height; y++)
     for (let x = 0; x < width; x++) {
       const i = y * width + x;
@@ -256,11 +179,7 @@ export function shimmerMoving(
         continue;
       }
       count++;
-      const extra = Math.max(own ? own[i] : 0, after ? leastTap(after, width, height, tx, ty) : 0);
-      if (extra) given++;
-      if (!outsideTaps(b, width, height, tx, ty, a[i], threshold)) continue;
-      if (extra && !outsideTaps(b, width, height, tx, ty, a[i], threshold + extra)) effects++;
-      else off++;
+      if (outsideTaps(b, width, height, tx, ty, a[i], threshold)) off++;
     }
   return result('shimmerMoving', percent(off, count), bound, {
     pixels: count,
@@ -268,7 +187,6 @@ export function shimmerMoving(
     ...(back ? { occluded } : {}),
     ...(velocity || nextVelocity ? { animated } : {}),
     ...(velocity ? { blurred } : {}),
-    ...(reactive || nextReactive ? { reactive: effects, reactiveShare: percent(given, count) } : {}),
   });
 }
 
