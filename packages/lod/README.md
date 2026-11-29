@@ -171,6 +171,31 @@ Imposters cast through a depth-only shader of their own, its position `@invarian
 
 Each frame of `ImposterFrames` is an atlas of its own, so the memory is `count` atlases, and objects on the same frame share a draw: a forest on 8 frames is 8 draws. `shadows` sees an imposter as a card facing the light with the surface of the view nearest the light, standing back from itself by a tile's angle over its radius so that it does not shadow its own surface: an imposter's self-shadowing below that depth is lost, and the shadow it throws on other objects stays in place. Of a lighting effect only the `direct` hook reaches imposters, which is what `Shadows` gives; clustered lights and environment light do not. Casters are not culled against the cascades. The emissive atlas is RGBA8, so baked emissive stops at 1; add more through `lod.emissive`.
 
+## Foliage imposters
+
+A crown of leaves is not one surface: inside a texel its normals scatter, and a far ring drawn from one mean normal reads dark under a high sun and flat from the side. `foliage: true` bakes and relights the atlas for that.
+
+```ts
+import {createStage} from 'margoengine';
+import {box} from 'margoengine/core';
+import {Imposter, LODSystem} from 'margoengine/lod';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+const engine = stage.engine;
+const lods = LODSystem.attach(engine);
+const crown = box(4, 6, 4); // stands in for a tree's near mesh
+const far = Imposter.bake(engine, crown, {foliage: true}); // defaults then: 22 hemi frames of 64 texels, 4 samples, 4 parallax steps
+const same = Imposter.bake(engine, crown, {foliage: true, frames: 22, frameSize: 64, samples: 4, hemisphere: true, parallaxSteps: 4});
+lods.add(engine.createMesh(), [{object: crown}, {object: far, distance: 200}]);
+same.dispose();
+```
+
+- **Soft coverage** (`samples` 2 or 4; 4 with foliage): each view renders that many times larger and a resolve pass keeps, per texel, the covered share as alpha, the colour premultiplied by it in linear light, and over the covered subsamples the mean normal, the mean depth and the mean roughness. The draw takes alpha as coverage (alpha to coverage under MSAA), so a thin twig is a faint texel instead of a whole one or none.
+- **Spread and second moment**: with `foliage` the metalness slot holds the length r of the mean normal (the spread, in 31 steps; Toksvig 2005) and the emissive atlas, always allocated, holds the mean n_y² in its alpha. The draw blends both by each texel's own alpha, so an empty texel at a leaf's edge adds nothing, and lights the pixel with `leafShade`: the mean of max(0, n · l) for n · l a Gaussian with the mean normal's cosine and the lobe's variance, n_y's own and the rest of 1 - r² shared by the two level axes (two moments a texel, as LEAN mapping keeps them; Olano and Baker 2010), its rectified mean in Page's tanh form of the normal CDF (1977). The specular widens by the lobe (a von Mises-Fisher lobe of concentration k = r(3 - r²)/(1 - r²), Banerjee et al. 2005, is about a Beckmann slope variance of 2/k, Han et al. 2007). Metalness reads 0.
+- **Hemi-octahedral views** (`hemisphere`, on with foliage): every view looks from the upper hemisphere (Brucks 2018's hemi-octahedron), so 22 frames are about as dense as 31 over the whole sphere. A view from below the horizon draws the horizon's.
+- **Parallax steps** (`parallaxSteps` 1 to 8; 4 with foliage): each view reads its depth, moves the point along the ray onto its surface, and reads again where it landed (relief mapping's fixed-point search; Policarpo, Oliveira and Comba 2005), so the three views agree on a deep, thin crown.
+
+Measured on the procedural broadleaves where biomes draws its far ring, one atlas texel a pixel (`packages/procedural/test/broadleaf-octahedral.test.js`), against the near tree turned 45 degrees: the English oak's worst coverage of 24 views is 0.90 percent (its own change 5.58), its colour 0.54 (5.03), and under an overhead, side and low sun 10.7, 20.7 and 16.6 (11.4, 178.7, 180.7). The crossed boards it replaces read 32.2, 73.9 and 90.0. The black alder misses by a hair (coverage 4.83 against 4.80, an overhead sun 13.7 against 13.2; KB-LOD-OCTFOLIAGE1 in docs/known-bugs.md). A foliage atlas at the defaults is 1408² texels: 4 bytes of colour, 8 of normal and 4 of n_y², about 37 MB with mipmaps; bake one per distinct tree, not per copy.
+
 ## Selection outlines on imposters
 
 `@margoengine/selection` outlines an object shown as an imposter like any other, x-ray included. Select its anchor or any of its levels: the outline stays through a level switch.

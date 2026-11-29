@@ -40,7 +40,7 @@ export function modelFadeShader(code: string, group: number): string;
 // Not exported from this entry, but used by the exports above:
 
 type Context = Extract<PassContext, {
-    backend: 'webgpu';
+    backend: "webgpu";
 }>;
 
 interface DeferredLevel {
@@ -51,9 +51,13 @@ interface DeferredLevel {
 class Imposter {
     readonly frames: number;
     readonly frameSize: number;
+    readonly samples: number;
+    readonly foliage: boolean;
+    readonly hemisphere: boolean;
+    readonly parallaxSteps: number;
     readonly center: MutableVec3;
     radius: number;
-    readonly shading: 'core' | 'gltf';
+    readonly shading: "core" | "gltf";
     disposed: boolean;
     color?: GPUTexture;
     normal?: GPUTexture;
@@ -75,10 +79,14 @@ interface ImposterData {
     frameSize: number;
     center: MutableVec3;
     radius: number;
-    shading: 'core' | 'gltf';
+    shading: "core" | "gltf";
     color: Uint8Array;
     normal: Uint16Array;
     emissive?: Uint8Array;
+    samples?: number;
+    foliage?: boolean;
+    hemisphere?: boolean;
+    parallaxSteps?: number;
 }
 
 class ImposterFrames {
@@ -91,7 +99,7 @@ class ImposterFrames {
     [Symbol.dispose]: () => void;
 }
 
-interface ImposterFramesOptions extends Omit<ImposterOptions, 'pose'> {
+interface ImposterFramesOptions extends Omit<ImposterOptions, "pose"> {
     count: number;
     pose(index: number): void;
     fps?: number;
@@ -112,6 +120,10 @@ interface ImposterOptions {
     emissive?: boolean;
     pose?: () => void;
     margin?: number;
+    samples?: number;
+    foliage?: boolean;
+    hemisphere?: boolean;
+    parallaxSteps?: number;
 }
 
 type ImposterSource = Geometry | Mesh | PBRModel;

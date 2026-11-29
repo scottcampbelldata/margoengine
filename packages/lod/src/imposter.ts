@@ -1,14 +1,28 @@
 /// <reference lib="esnext.disposable" preserve="true" />
-import { Geometry, PbrMaterial, type EngineKernel, type Mesh } from '@margoengine/core';
-import { engineRuntime, meshRuntime, type Engine, type PassContext } from '@margoengine/core/extension';
-import { GLTFAsset, PBRModel } from '@margoengine/gltf/pbr-model';
-import { neutralShader } from '../../shared/display.js';
-import type { MutableVec3, Vec3 } from '@margoengine/math';
-import { MargoError } from '@margoengine/math/errors';
-import { fadeTest } from './fade-pattern.js';
-import { ggxDOf, smithGCorrelatedFloat } from '../../shared/light-terms.js';
-import { normalMatrix } from './attributes.js';
-declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; MAP_READ: number };
+import {
+  Geometry,
+  PbrMaterial,
+  type EngineKernel,
+  type Mesh,
+} from "@margoengine/core";
+import {
+  engineRuntime,
+  meshRuntime,
+  type Engine,
+  type PassContext,
+} from "@margoengine/core/extension";
+import { GLTFAsset, PBRModel } from "@margoengine/gltf/pbr-model";
+import { neutralShader } from "../../shared/display.js";
+import type { MutableVec3, Vec3 } from "@margoengine/math";
+import { MargoError } from "@margoengine/math/errors";
+import { fadeTest } from "./fade-pattern.js";
+import { ggxDOf, smithGCorrelatedFloat } from "../../shared/light-terms.js";
+import { normalMatrix } from "./attributes.js";
+declare const GPUBufferUsage: {
+  UNIFORM: number;
+  COPY_DST: number;
+  MAP_READ: number;
+};
 declare const GPUTextureUsage: {
   TEXTURE_BINDING: number;
   COPY_DST: number;
@@ -35,9 +49,38 @@ export interface ImposterOptions {
   pose?: () => void;
   /** Multiplies the bounding sphere, for a pose reaching past the bind-pose bounds a skinned model reports. Default 1. */
   margin?: number;
+  /**
+   * Subsamples a texel side, 1, 2 or 4. Above 1 each view renders that many times larger and resolves to soft coverage:
+   * alpha the covered share, the colour premultiplied by it (linear light), the normal and depth the covered
+   * subsamples' mean (the mean depth tracks the near tree's colour better than the front-most leaf's). The
+   * draw then takes alpha as coverage (alpha to coverage under MSAA) instead of sharpening it. Default 1 (binary
+   * coverage), 4 with `foliage`.
+   */
+  samples?: number;
+  /**
+   * Bakes and relights a crown of leaves, whose normals scatter inside a texel: the metalness slot of the normal atlas
+   * holds the spread instead, the mean resultant length r of the covered subsamples' normals (Toksvig 2005), and the
+   * emissive atlas (always allocated) holds their mean n_y^2 in its alpha. The draw blends both by each texel's own
+   * alpha and lights the pixel with the mean clamped cosine of a lobe with those two moments ({@link leafShade}), its
+   * specular widened to the lobe. Metalness reads 0. Unless they are given, takes 22 `frames` of 64 texels, `hemisphere`,
+   * 4 `samples` and 4 `parallaxSteps`: about 37 MB of atlas with its mipmaps. Default false.
+   */
+  foliage?: boolean;
+  /**
+   * Lays the views out hemi-octahedrally, over the upper hemisphere only (a view from below the horizon draws the
+   * horizon's): for an object seen from above or level, such as a tree, 22 hemi frames are about as dense as 31 full
+   * ones. Default false, true with `foliage`.
+   */
+  hemisphere?: boolean;
+  /**
+   * Parallax steps each view takes onto its depth before it is read, 1 to 8: each further step reads the depth where
+   * the last one landed (relief mapping's fixed-point search; Policarpo, Oliveira and Comba 2005), so the three views
+   * agree on thin, deep shapes like a crown. Default 1, 4 with `foliage`.
+   */
+  parallaxSteps?: number;
 }
 /** What {@link ImposterFrames.bake} takes: an imposter's options and the frames of the animation. */
-export interface ImposterFramesOptions extends Omit<ImposterOptions, 'pose'> {
+export interface ImposterFramesOptions extends Omit<ImposterOptions, "pose"> {
   /** Animation frames, 2 or more. */
   count: number;
   /** Puts the source in frame `index`, as `animation.seek` does. */
@@ -51,17 +94,29 @@ export interface ImposterData {
   frameSize: number;
   center: MutableVec3;
   radius: number;
-  shading: 'core' | 'gltf';
+  shading: "core" | "gltf";
   color: Uint8Array;
   normal: Uint16Array;
   /** RGBA8 sRGB emissive, when baked with `emissive`. */
   emissive?: Uint8Array;
+  /** Subsamples a texel side it was baked with; above 1 the colour is premultiplied and drawn as soft coverage. Default 1. */
+  samples?: number;
+  /** Baked with `foliage`: the normal atlas holds the spread in place of metalness, `emissive` the mean n_y^2 in its alpha. Default false. */
+  foliage?: boolean;
+  /** Hemi-octahedral views. Default false. */
+  hemisphere?: boolean;
+  /** Parallax steps of the draw, 1 to 8. Default 1. */
+  parallaxSteps?: number;
 }
 
 // Octahedral directions with +y at the grid centre and -y at the corners; the sign helper keeps zero on the positive side.
 const octWGSL = `fn lod_sgn(v:vec2f)->vec2f {return select(vec2f(-1.0),vec2f(1.0),v>=vec2f(0.0));}
 fn lod_decode(e:vec2f)->vec3f {var n=vec3f(e.x,1.0-abs(e.x)-abs(e.y),e.y);if(n.y<0.0){let f=(1.0-abs(e.yx))*lod_sgn(e);n=vec3f(f.x,n.y,f.y);}return normalize(n);}
 fn lod_encode(n:vec3f)->vec2f {let p=n.xz/(abs(n.x)+abs(n.y)+abs(n.z));return select(p,(1.0-abs(p.yx))*lod_sgn(p),n.y<0.0);}
+fn lod_hdecode(e:vec2f)->vec3f {let p=vec2f(e.x+e.y,e.x-e.y)*0.5;return normalize(vec3f(p.x,1.0-abs(p.x)-abs(p.y),p.y));}
+fn lod_hencode(n:vec3f)->vec2f {let m=vec3f(n.x,max(n.y,0.0),n.z);let p=m.xz/(abs(m.x)+m.y+abs(m.z));return vec2f(p.x+p.y,p.x-p.y);}
+fn lod_tile_dir(e:vec2f,hemi:bool)->vec3f {if(hemi){return lod_hdecode(e);}return lod_decode(e);}
+fn lod_view_cell(n:vec3f,hemi:bool)->vec2f {if(hemi){return lod_hencode(n);}return lod_encode(n);}
 fn lod_basis(d:vec3f)->mat3x3f {let r=normalize(cross(select(vec3f(0.0,1.0,0.0),vec3f(0.0,0.0,1.0),abs(d.y)>0.999),d));return mat3x3f(r,cross(d,r),d);}`;
 const sgn = (v: number) => (v >= 0 ? 1 : -1),
   cross = (a: Vec3, b: Vec3): MutableVec3 => [
@@ -79,25 +134,61 @@ const sgn = (v: number) => (v >= 0 ? 1 : -1),
  */
 export function octDecode(x: number, y: number): MutableVec3 {
   const h = 1 - Math.abs(x) - Math.abs(y);
-  return unit(h < 0 ? [(1 - Math.abs(y)) * sgn(x), h, (1 - Math.abs(x)) * sgn(y)] : [x, h, y]);
+  return unit(
+    h < 0
+      ? [(1 - Math.abs(y)) * sgn(x), h, (1 - Math.abs(x)) * sgn(y)]
+      : [x, h, y],
+  );
 }
 /** Octahedral coordinates, each -1..1, of a nonzero direction `d` (any length). Inverse of {@link octDecode}. */
 export function octEncode(d: Vec3): [number, number] {
   const s = Math.abs(d[0]) + Math.abs(d[1]) + Math.abs(d[2]),
     x = d[0] / s,
     y = d[2] / s;
-  return d[1] < 0 ? [(1 - Math.abs(y)) * sgn(x), (1 - Math.abs(x)) * sgn(y)] : [x, y];
+  return d[1] < 0
+    ? [(1 - Math.abs(y)) * sgn(x), (1 - Math.abs(x)) * sgn(y)]
+    : [x, y];
 }
-/** View direction (object centre towards the camera) of atlas tile column i, row j on an n×n grid. */
-export const frameDirection = (i: number, j: number, n: number): MutableVec3 =>
-  octDecode((i / (n - 1)) * 2 - 1, (j / (n - 1)) * 2 - 1);
+/**
+ * Unit direction of hemi-octahedral coordinates (x, y), each -1..1: the upper hemisphere over the whole square, +y at
+ * the centre and the horizon on the edges (Brucks 2018). Inverse of {@link hemiEncode}; matches the WGSL `lod_hdecode`.
+ */
+export function hemiDecode(x: number, y: number): MutableVec3 {
+  const px = (x + y) / 2,
+    pz = (x - y) / 2;
+  return unit([px, 1 - Math.abs(px) - Math.abs(pz), pz]);
+}
+/** Hemi-octahedral coordinates of a nonzero direction; one below the horizon reads as the horizon. Inverse of {@link hemiDecode}. */
+export function hemiEncode(d: Vec3): [number, number] {
+  const y = Math.max(0, d[1]),
+    s = Math.abs(d[0]) + y + Math.abs(d[2]),
+    px = d[0] / s,
+    pz = d[2] / s;
+  return [px + pz, px - pz];
+}
+/** View direction (object centre towards the camera) of atlas tile column i, row j on an n×n grid, hemi-octahedral with `hemisphere`. */
+export const frameDirection = (
+  i: number,
+  j: number,
+  n: number,
+  hemisphere = false,
+): MutableVec3 =>
+  (hemisphere ? hemiDecode : octDecode)(
+    (i / (n - 1)) * 2 - 1,
+    (j / (n - 1)) * 2 - 1,
+  );
 /** Screen right and up of a view; matches the WGSL `lod_basis`. */
 export function frameBasis(d: Vec3): [MutableVec3, MutableVec3] {
   const r = unit(cross(Math.abs(d[1]) > 0.999 ? [0, 0, 1] : [0, 1, 0], d));
   return [r, cross(d, r)];
 }
 /** Orthographic clip matrix of one view of the sphere (center, radius): x right, y up, reversed-Z depth with 1 at the camera side. */
-export function frameMatrix(d: Vec3, c: Vec3, r: number, out = new Float32Array(16)): Float32Array {
+export function frameMatrix(
+  d: Vec3,
+  c: Vec3,
+  r: number,
+  out = new Float32Array(16),
+): Float32Array {
   const [x, y] = frameBasis(d),
     dot = (a: Vec3) => a[0] * c[0] + a[1] * c[1] + a[2] * c[2];
   out.fill(0);
@@ -115,14 +206,17 @@ export function frameMatrix(d: Vec3, c: Vec3, r: number, out = new Float32Array(
 /** Early return added to gltf/pbr's beauty fragment: albedo (mode 0), octahedral normal, depth and roughness*32+metalness in 31 steps each (mode 1, exact in float16), or emissive (mode 2). */
 export function bakeShader(code: string, group: number): string {
   let found = false;
-  const out = code.replace(/@fragment fn fragment\([\s\S]*?let s=surface\(i,front\);/, (head) => {
-    found = true;
-    return head + '\n  if(lod_bake.x<3.0){return lod_bake_out(s,i.clip.z);}';
-  });
+  const out = code.replace(
+    /@fragment fn fragment\([\s\S]*?let s=surface\(i,front\);/,
+    (head) => {
+      found = true;
+      return head + "\n  if(lod_bake.x<3.0){return lod_bake_out(s,i.clip.z);}";
+    },
+  );
   if (!found)
     throw new MargoError(
-      'unsupported',
-      'Imposter baking requires the gltf/pbr shader; pass the shader of a gltf/pbrModel',
+      "unsupported",
+      "Imposter baking requires the gltf/pbr shader; pass the shader of a gltf/pbrModel",
     );
   return (
     `@group(${group}) @binding(96) var<uniform> lod_bake:vec4f;\n${octWGSL}\nfn lod_bake_out(s:Surface,z:f32)->vec4f {if(lod_bake.x<0.5){return vec4f(s.base.rgb,1.0);}if(lod_bake.x>1.5){return vec4f(s.emissive,1.0);}return vec4f(lod_encode(normalize(s.n)),z*2.0-1.0,round(s.roughness*31.0)*32.0+round(s.metal*31.0));}\n` +
@@ -133,20 +227,61 @@ const mipCode = `struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f
 @vertex fn vertex(@builtin(vertex_index) i:u32)->Out {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));var o:Out;o.clip=vec4f(p[i],0,1);o.uv=p[i]*vec2f(0.5,-0.5)+0.5;return o;}
 @group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var imageSampler:sampler;
 @fragment fn fragment(i:Out)->@location(0) vec4f {return textureSample(image,imageSampler,i.uv);}`;
+/**
+ * The soft coverage resolve of a bake rendered `samples` times larger: per texel, alpha the covered share and the colour
+ * premultiplied by it (linear light, as the sRGB targets read and write), emissive the mean, and over the covered
+ * subsamples the normalised mean normal, the mean depth and the mean roughness and metalness steps. With `foliage` the
+ * metalness slot holds the mean resultant length of the normals in 31 steps instead (Toksvig 2005), and a third
+ * target (the emissive atlas, black without `emissive`) their mean n_y^2 in its alpha. A texel with no covered
+ * subsample stays clear.
+ */
+export function resolveCode(
+  samples: number,
+  foliage: boolean,
+  emissive: boolean,
+): string {
+  const glow = emissive || foliage;
+  return `${octWGSL}
+@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var normal:texture_2d<f32>;${emissive ? "@group(0) @binding(2) var glow:texture_2d<f32>;" : ""}
+struct Out {@location(0) albedo:vec4f,@location(1) normal:vec4f${glow ? ",@location(2) glow:vec4f" : ""}}
+@vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
+@fragment fn fragment(@builtin(position) p:vec4f)->Out {
+ let o=vec2u(p.xy)*${samples}u;var c=vec4f(0.0);var e=vec3f(0.0);var m=vec3f(0.0);var z=0.0;var yy=0.0;var rm=vec2f(0.0);var k=0.0;
+ for(var y=0u;y<${samples}u;y++){for(var x=0u;x<${samples}u;x++){
+  let t=vec2i(o+vec2u(x,y));let a=textureLoad(albedo,t,0);c+=vec4f(a.rgb*a.a,a.a);${emissive ? "e+=textureLoad(glow,t,0).rgb;" : ""}
+  if(a.a>0.5){let n=textureLoad(normal,t,0);let d=lod_decode(n.xy);m+=d;yy+=d.y*d.y;z+=n.z;let packed=floor(n.w/32.0);rm+=vec2f(packed,n.w-packed*32.0);k+=1.0;}
+ }}
+ let count=${samples * samples}.0;var out:Out;out.albedo=c/count;${glow ? `out.glow=vec4f(e/count,${foliage ? "yy/max(k,1.0)" : "c.a/count"});` : ""}
+ if(k<0.5){out.normal=vec4f(0.0);return out;}
+ let l=length(m);let second=${foliage ? "round(clamp(l/k,0.0,1.0)*31.0)" : "round(rm.y/k)"};
+ out.normal=vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),m/max(l,1e-20),l>1e-6)),z/k,round(rm.x/k)*32.0+second);return out;
+}`;
+}
 function mipmaps(device: GPUDevice, texture: GPUTexture): void {
   const format = texture.format,
     module = device.createShaderModule({ code: mipCode }),
     pipeline = device.createRenderPipeline({
-      layout: 'auto',
-      vertex: { module, entryPoint: 'vertex' },
-      fragment: { module, entryPoint: 'fragment', targets: [{ format }] },
+      layout: "auto",
+      vertex: { module, entryPoint: "vertex" },
+      fragment: { module, entryPoint: "fragment", targets: [{ format }] },
     });
-  const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' }),
+  const sampler = device.createSampler({
+      minFilter: "linear",
+      magFilter: "linear",
+    }),
     encoder = device.createCommandEncoder(),
-    level = (baseMipLevel: number) => texture.createView({ baseMipLevel, mipLevelCount: 1 });
+    level = (baseMipLevel: number) =>
+      texture.createView({ baseMipLevel, mipLevelCount: 1 });
   for (let i = 1; i < texture.mipLevelCount; i++) {
     const pass = encoder.beginRenderPass({
-      colorAttachments: [{ view: level(i), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+      colorAttachments: [
+        {
+          view: level(i),
+          loadOp: "clear",
+          storeOp: "store",
+          clearValue: [0, 0, 0, 0],
+        },
+      ],
     });
     pass.setPipeline(pipeline);
     pass.setBindGroup(
@@ -214,13 +349,17 @@ function coreModel(engine: Engine, parts: readonly Part[]): PBRModel {
     return { vertices: out, indices };
   });
   const doc = {
-    asset: { version: '2.0' },
+    asset: { version: "2.0" },
     nodes: [{ mesh: 0 }],
     meshes: [{ primitives: parts.map((_, material) => ({ material })) }],
     materials: parts.map(({ material }) => {
       const d = material.data;
       return {
-        pbrMetallicRoughness: { baseColorFactor: [d[0], d[1], d[2], 1], roughnessFactor: d[4], metallicFactor: d[5] },
+        pbrMetallicRoughness: {
+          baseColorFactor: [d[0], d[1], d[2], 1],
+          roughnessFactor: d[4],
+          metallicFactor: d[5],
+        },
         doubleSided: d[6] === 1,
       };
     }),
@@ -234,7 +373,7 @@ function coreModel(engine: Engine, parts: readonly Part[]): PBRModel {
   }
   return model;
 }
-const keys = ['x', 'y', 'z', 'qx', 'qy', 'qz', 'qw', 'sx', 'sy', 'sz'] as const,
+const keys = ["x", "y", "z", "qx", "qy", "qz", "qw", "sx", "sy", "sz"] as const,
   identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 /**
  * Runs `fn` with mesh `id` unparented, at the identity transform and unhidden, after a transform tick, so world matrices read
@@ -264,7 +403,11 @@ function inLocalSpace<T>(e: Engine, id: number, fn: () => T): T {
   }
 }
 /** The visible meshes with geometry in a mesh's subtree (itself included), with transforms relative to it. */
-function subtree(e: Engine, root: Mesh, material: PbrMaterial | undefined): Part[] {
+function subtree(
+  e: Engine,
+  root: Mesh,
+  material: PbrMaterial | undefined,
+): Part[] {
   const node = meshRuntime(root);
   node.check();
   const id = node.id,
@@ -275,11 +418,13 @@ function subtree(e: Engine, root: Mesh, material: PbrMaterial | undefined): Part
     for (const mesh of e.meshes.values()) {
       if (!mesh.geometry || !store.visible[mesh.id]) continue;
       let p = mesh.id;
-      for (let depth = 0; p !== id && p >= 0 && depth < 64; depth++) p = store.parents[p];
+      for (let depth = 0; p !== id && p >= 0 && depth < 64; depth++)
+        p = store.parents[p];
       if (p === id)
         parts.push({
           geometry: mesh.geometry,
-          material: mesh.id === id ? (material ?? mesh.material) : mesh.material,
+          material:
+            mesh.id === id ? (material ?? mesh.material) : mesh.material,
           matrix: mesh.matrix.slice(),
         });
     }
@@ -296,9 +441,17 @@ function subtree(e: Engine, root: Mesh, material: PbrMaterial | undefined): Part
 export class Imposter {
   readonly frames: number;
   readonly frameSize: number;
+  /** Subsamples a texel side of the bake (1: binary coverage). */
+  readonly samples: number;
+  /** Baked and relit as foliage. */
+  readonly foliage: boolean;
+  /** Hemi-octahedral views. */
+  readonly hemisphere: boolean;
+  /** Parallax steps of the draw. */
+  readonly parallaxSteps: number;
   readonly center: MutableVec3 = [0, 0, 0];
   radius = 1;
-  readonly shading: 'core' | 'gltf';
+  readonly shading: "core" | "gltf";
   disposed = false;
   /** @internal */ color?: GPUTexture; /** @internal */
   normal?: GPUTexture; /** @internal */
@@ -314,7 +467,18 @@ export class Imposter {
     private readonly engine: Engine,
     source: ImposterSource | undefined,
     data: ImposterData | undefined,
-    { frames = 12, frameSize = 128, material, emissive = false, pose, margin = 1 }: ImposterOptions,
+    {
+      foliage = false,
+      frames = foliage ? 22 : 12,
+      frameSize = foliage ? 64 : 128,
+      material,
+      emissive = false,
+      pose,
+      margin = 1,
+      samples = foliage ? 4 : 1,
+      hemisphere = foliage,
+      parallaxSteps = foliage ? 4 : 1,
+    }: ImposterOptions,
   ) {
     if (
       !Number.isInteger(frames) ||
@@ -325,29 +489,58 @@ export class Imposter {
       frameSize > 1024
     )
       throw new RangeError(
-        'Imposter frames 4-32, frameSize a power of two 16-1024; use 4 to 32 frames and a power-of-two frame size from 16 to 1024',
+        "Imposter frames 4-32, frameSize a power of two 16-1024; use 4 to 32 frames and a power-of-two frame size from 16 to 1024",
       );
-    if (material !== undefined && !(material instanceof PbrMaterial)) throw new TypeError('Expected a PbrMaterial');
+    if (material !== undefined && !(material instanceof PbrMaterial))
+      throw new TypeError("Expected a PbrMaterial");
     if (!(margin >= 1 && margin < Infinity))
-      throw new RangeError('Imposter margin must be 1 or more; pass a finite scale');
-    if (pose !== undefined && typeof pose !== 'function')
-      throw new TypeError('Imposter pose must be a function; pass one that poses the source');
-    this.emissive = !!emissive || !!data?.emissive;
+      throw new RangeError(
+        "Imposter margin must be 1 or more; pass a finite scale",
+      );
+    if (pose !== undefined && typeof pose !== "function")
+      throw new TypeError(
+        "Imposter pose must be a function; pass one that poses the source",
+      );
+    if (![1, 2, 4].includes(samples))
+      throw new RangeError("Imposter samples must be 1, 2 or 4");
+    if (
+      !Number.isInteger(parallaxSteps) ||
+      parallaxSteps < 1 ||
+      parallaxSteps > 8
+    )
+      throw new RangeError("Imposter parallaxSteps must be an integer 1 to 8");
+    this.samples = samples;
+    this.foliage = !!foliage;
+    this.hemisphere = !!hemisphere;
+    this.parallaxSteps = parallaxSteps;
+    this.emissive = !!emissive || (!!data?.emissive && !data.foliage);
     this.pose = pose;
     this.margin = margin;
     this.frames = frames;
     this.frameSize = frameSize;
     this.data = data;
-    if (source instanceof Geometry) this.source = [{ geometry: source, material: material ?? new PbrMaterial() }];
+    if (source instanceof Geometry)
+      this.source = [
+        { geometry: source, material: material ?? new PbrMaterial() },
+      ];
     else if (source instanceof PBRModel) this.source = source;
     else if (source) {
       this.source = subtree(engine, source, material);
-      if (!this.source.length) throw new TypeError('Imposter mesh needs a geometry');
-    } else if (!data) throw new TypeError('Expected an imposter source');
-    this.shading = data ? data.shading : this.source instanceof PBRModel ? 'gltf' : 'core';
+      if (!this.source.length)
+        throw new TypeError("Imposter mesh needs a geometry");
+    } else if (!data) throw new TypeError("Expected an imposter source");
+    this.shading = data
+      ? data.shading
+      : this.source instanceof PBRModel
+        ? "gltf"
+        : "core";
   }
   /** Bakes now (WebGPU). Keep the source alive, or keep `export()` data, if the device may be lost: the atlas is rebuilt from it. */
-  static bake(engine: EngineKernel, source: ImposterSource, options: ImposterOptions = {}): Imposter {
+  static bake(
+    engine: EngineKernel,
+    source: ImposterSource,
+    options: ImposterOptions = {},
+  ): Imposter {
     const i = new Imposter(engineRuntime(engine), source, undefined, options);
     i.ready();
     return i;
@@ -362,13 +555,32 @@ export class Imposter {
         data.color.length === size * size * 4 &&
         data.normal.length === size * size * 4 &&
         (data.emissive === undefined ||
-          (data.emissive instanceof Uint8Array && data.emissive.length === size * size * 4)) &&
-        ['core', 'gltf'].includes(data.shading) &&
+          (data.emissive instanceof Uint8Array &&
+            data.emissive.length === size * size * 4)) &&
+        ["core", "gltf"].includes(data.shading) &&
+        [undefined, 1, 2, 4].includes(data.samples) &&
+        [undefined, true, false].includes(data.foliage) &&
+        [undefined, true, false].includes(data.hemisphere) &&
+        (data.parallaxSteps === undefined ||
+          (Number.isInteger(data.parallaxSteps) &&
+            data.parallaxSteps >= 1 &&
+            data.parallaxSteps <= 8)) &&
+        (!data.foliage || data.emissive !== undefined) &&
         data.radius > 0 &&
         data.center?.length === 3 &&
         data.center.every(Number.isFinite);
-    if (!ok) throw new TypeError('Invalid imposter data; pass the result of Imposter.export()');
-    const i = new Imposter(engineRuntime(engine), undefined, data, { frames: data.frames, frameSize: data.frameSize });
+    if (!ok)
+      throw new TypeError(
+        "Invalid imposter data; pass the result of Imposter.export()",
+      );
+    const i = new Imposter(engineRuntime(engine), undefined, data, {
+      frames: data.frames,
+      frameSize: data.frameSize,
+      samples: data.samples ?? 1,
+      foliage: data.foliage ?? false,
+      hemisphere: data.hemisphere ?? false,
+      parallaxSteps: data.parallaxSteps ?? 1,
+    });
     i.center.splice(0, 3, ...data.center);
     i.radius = data.radius;
     i.ready();
@@ -384,14 +596,17 @@ export class Imposter {
     if (this.device === device) return !!this.color;
     this.release();
     this.device = device;
-    if (this.source instanceof PBRModel && this.source.disposed) this.source = undefined;
+    if (this.source instanceof PBRModel && this.source.disposed)
+      this.source = undefined;
     if (!this.data && !this.source) return false;
     const size = this.size;
     if (size > device.limits.maxTextureDimension2D)
-      throw new RangeError('Imposter atlas exceeds device limit; use fewer frames or a smaller frame size');
+      throw new RangeError(
+        "Imposter atlas exceeds device limit; use fewer frames or a smaller frame size",
+      );
     this.color = device.createTexture({
       size: [size, size],
-      format: 'rgba8unorm-srgb',
+      format: "rgba8unorm-srgb",
       mipLevelCount: Math.max(1, Math.log2(this.frameSize) - 2),
       usage:
         GPUTextureUsage.TEXTURE_BINDING |
@@ -401,23 +616,35 @@ export class Imposter {
     });
     this.normal = device.createTexture({
       size: [size, size],
-      format: 'rgba16float',
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+      format: "rgba16float",
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.COPY_SRC,
     });
-    this.uniform = device.createBuffer({ size: 32, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    // Without an emissive atlas the shader reads one black texel.
+    this.uniform = device.createBuffer({
+      size: 48,
+      usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+    });
+    // Without an emissive atlas the shader reads one black texel; foliage keeps its mean n_y^2 in the alpha.
+    const full = this.emissive || this.foliage;
     this.glow = device.createTexture({
-      size: this.emissive ? [size, size] : [1, 1],
-      format: 'rgba8unorm-srgb',
-      mipLevelCount: this.emissive ? this.color.mipLevelCount : 1,
+      size: full ? [size, size] : [1, 1],
+      format: "rgba8unorm-srgb",
+      mipLevelCount: full ? this.color.mipLevelCount : 1,
       usage:
         GPUTextureUsage.TEXTURE_BINDING |
         GPUTextureUsage.COPY_DST |
         GPUTextureUsage.COPY_SRC |
         GPUTextureUsage.RENDER_ATTACHMENT,
     });
-    if (!this.emissive)
-      device.queue.writeTexture({ texture: this.glow }, new Uint8Array(4), { bytesPerRow: 4 }, [1, 1]);
+    if (!full)
+      device.queue.writeTexture(
+        { texture: this.glow },
+        new Uint8Array(4),
+        { bytesPerRow: 4 },
+        [1, 1],
+      );
     if (this.data) {
       device.queue.writeTexture(
         { texture: this.color },
@@ -440,11 +667,22 @@ export class Imposter {
         );
     } else this.bake(device, this.source!);
     mipmaps(device, this.color);
-    if (this.emissive) mipmaps(device, this.glow);
+    if (full) mipmaps(device, this.glow);
     device.queue.writeBuffer(
       this.uniform,
       0,
-      new Float32Array([...this.center, this.radius, this.frames, size, +(this.shading === 'gltf'), this.frameSize]),
+      new Float32Array([
+        ...this.center,
+        this.radius,
+        this.frames,
+        size,
+        +(this.shading === "gltf"),
+        this.frameSize,
+        +(this.samples > 1),
+        +this.foliage,
+        +this.hemisphere,
+        this.parallaxSteps,
+      ]),
     );
     return true;
   }
@@ -453,6 +691,9 @@ export class Imposter {
       store = e.store,
       n = this.frames,
       fs = this.frameSize,
+      // Each view renders `samples` times larger; a soft or foliage bake resolves it to the frame size.
+      rs = fs * this.samples,
+      resolve = this.samples > 1 || this.foliage,
       temp = Array.isArray(source),
       model = Array.isArray(source) ? coreModel(e, source) : source;
     const id = meshRuntime(model.root).id,
@@ -473,7 +714,7 @@ export class Imposter {
       store.tick(false);
       if (model.prepareDeformation) {
         const encoder = device.createCommandEncoder();
-        model.prepareDeformation({ backend: 'webgpu', device, encoder });
+        model.prepareDeformation({ backend: "webgpu", device, encoder });
         device.queue.submit([encoder.finish()]);
       }
       const min = [Infinity, Infinity, Infinity],
@@ -484,7 +725,11 @@ export class Imposter {
           v = p.vertices;
         for (let i = 0; i < v.length; i += 20)
           for (let r = 0; r < 3; r++) {
-            const x = m[r] * v[i] + m[4 + r] * v[i + 1] + m[8 + r] * v[i + 2] + m[12 + r];
+            const x =
+              m[r] * v[i] +
+              m[4 + r] * v[i + 1] +
+              m[8 + r] * v[i + 2] +
+              m[12 + r];
             points.push(x);
             min[r] = Math.min(min[r], x);
             max[r] = Math.max(max[r], x);
@@ -494,25 +739,79 @@ export class Imposter {
       for (let r = 0; r < 3; r++) c[r] = (min[r] + max[r]) / 2;
       let radius = 0;
       for (let i = 0; i < points.length; i += 3)
-        radius = Math.max(radius, Math.hypot(points[i] - c[0], points[i + 1] - c[1], points[i + 2] - c[2]));
+        radius = Math.max(
+          radius,
+          Math.hypot(
+            points[i] - c[0],
+            points[i + 1] - c[1],
+            points[i + 2] - c[2],
+          ),
+        );
       this.radius = radius * 1.01 * this.margin || 1e-3;
-      const target = (format: GPUTextureFormat) => {
+      if (rs > device.limits.maxTextureDimension2D)
+        throw new RangeError(
+          "Imposter frameSize times samples exceeds device limit; use fewer samples or a smaller frame size",
+        );
+      const target = (format: GPUTextureFormat, side = rs) => {
         const texture = device.createTexture({
-          size: [fs, fs],
+          size: [side, side],
           format,
-          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+          usage:
+            GPUTextureUsage.RENDER_ATTACHMENT |
+            GPUTextureUsage.COPY_SRC |
+            (resolve && side === rs ? GPUTextureUsage.TEXTURE_BINDING : 0),
         });
         scratch.push(texture);
         return texture;
       };
-      const albedo = target('rgba8unorm-srgb'),
-        normal = target('rgba16float'),
-        depth = target('depth32float'),
-        glow = this.emissive ? target('rgba8unorm-srgb') : undefined,
+      const albedo = target("rgba8unorm-srgb"),
+        normal = target("rgba16float"),
+        depth = target("depth32float"),
+        glow = this.emissive ? target("rgba8unorm-srgb") : undefined,
         views = [albedo, normal, depth].map((texture) => texture.createView()),
         glowView = glow?.createView();
+      // The resolve: one full-screen triangle a view into frame-size targets, copied to the atlas in place of the views.
+      const out = resolve
+          ? [
+              target("rgba8unorm-srgb", fs),
+              target("rgba16float", fs),
+              ...(glow || this.foliage ? [target("rgba8unorm-srgb", fs)] : []),
+            ]
+          : [albedo, normal, ...(glow ? [glow] : [])],
+        outViews = out.map((texture) => texture.createView());
+      let resolver:
+        { pipeline: GPURenderPipeline; group: GPUBindGroup } | undefined;
+      if (resolve) {
+        const module = device.createShaderModule({
+            code: resolveCode(this.samples, this.foliage, !!glow),
+          }),
+          pipeline = device.createRenderPipeline({
+            layout: "auto",
+            vertex: { module, entryPoint: "vertex" },
+            fragment: {
+              module,
+              entryPoint: "fragment",
+              targets: out.map((texture) => ({ format: texture.format })),
+            },
+          });
+        resolver = {
+          pipeline,
+          group: device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [views[0], views[1], ...(glowView ? [glowView] : [])].map(
+              (resource, binding) => ({
+                binding,
+                resource,
+              }),
+            ),
+          }),
+        };
+      }
       const modes = [0, 1, 2].map((mode) => {
-        const buffer = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        const buffer = device.createBuffer({
+          size: 16,
+          usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+        });
         scratch.push(buffer);
         device.queue.writeBuffer(buffer, 0, new Float32Array([mode, 0, 0, 0]));
         return buffer;
@@ -525,53 +824,98 @@ export class Imposter {
       });
       // The offscreen bake supplies fields read by PBRModel.draw without the
       // engine frame's scene callback and presentation attachments.
-      const camera = { matrix: new Float32Array(16), position: [0, 0, 1], target: [0, 0, 0] },
+      const camera = {
+          matrix: new Float32Array(16),
+          position: [0, 0, 1],
+          target: [0, 0, 0],
+        },
         context = {
-          backend: 'webgpu',
+          backend: "webgpu",
           device,
           camera,
-          descriptor: { multisample: { count: 1 }, depthStencil: { format: 'depth32float' } },
-        } as unknown as Extract<PassContext, { backend: 'webgpu' }>;
-      const clearDepth = { view: views[2], depthClearValue: 0, depthLoadOp: 'clear', depthStoreOp: 'store' } as const;
+          descriptor: {
+            multisample: { count: 1 },
+            depthStencil: { format: "depth32float" },
+          },
+        } as unknown as Extract<PassContext, { backend: "webgpu" }>;
+      const clearDepth = {
+        view: views[2],
+        depthClearValue: 0,
+        depthLoadOp: "clear",
+        depthStoreOp: "store",
+      } as const;
       for (let j = 0; j < n; j++)
         for (let i = 0; i < n; i++) {
-          frameMatrix(frameDirection(i, j, n), c, this.radius, camera.matrix);
+          frameMatrix(
+            frameDirection(i, j, n, this.hemisphere),
+            c,
+            this.radius,
+            camera.matrix,
+          );
           const encoder = (context.encoder = device.createCommandEncoder());
           encoder
             .beginRenderPass({
               colorAttachments: [0, 1].map((k) => ({
                 view: views[k],
-                loadOp: 'clear',
-                storeOp: 'store',
+                loadOp: "clear",
+                storeOp: "store",
                 clearValue: [0, 0, 0, 0],
               })),
               depthStencilAttachment: clearDepth,
             })
             .end();
           mode = 0;
-          context.format = 'rgba8unorm-srgb';
-          model.draw(context, 'beauty', views[0], views[2]);
-          encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: clearDepth }).end();
+          context.format = "rgba8unorm-srgb";
+          model.draw(context, "beauty", views[0], views[2]);
+          encoder
+            .beginRenderPass({
+              colorAttachments: [],
+              depthStencilAttachment: clearDepth,
+            })
+            .end();
           mode = 1;
-          context.format = 'rgba16float';
-          model.draw(context, 'beauty', views[1], views[2]);
+          context.format = "rgba16float";
+          model.draw(context, "beauty", views[1], views[2]);
           if (glowView) {
             encoder
               .beginRenderPass({
-                colorAttachments: [{ view: glowView, loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+                colorAttachments: [
+                  {
+                    view: glowView,
+                    loadOp: "clear",
+                    storeOp: "store",
+                    clearValue: [0, 0, 0, 0],
+                  },
+                ],
                 depthStencilAttachment: clearDepth,
               })
               .end();
             mode = 2;
-            context.format = 'rgba8unorm-srgb';
-            model.draw(context, 'beauty', glowView, views[2]);
+            context.format = "rgba8unorm-srgb";
+            model.draw(context, "beauty", glowView, views[2]);
           }
-          for (const [from, to] of [
-            [albedo, this.color!],
-            [normal, this.normal!],
-            ...(glow ? [[glow, this.glow!]] : []),
-          ])
-            encoder.copyTextureToTexture({ texture: from }, { texture: to, origin: [i * fs, j * fs] }, [fs, fs]);
+          if (resolver) {
+            const pass = encoder.beginRenderPass({
+              colorAttachments: outViews.map((view) => ({
+                view,
+                loadOp: "clear",
+                storeOp: "store",
+                clearValue: [0, 0, 0, 0],
+              })),
+            });
+            pass.setPipeline(resolver.pipeline);
+            pass.setBindGroup(0, resolver.group);
+            pass.draw(3);
+            pass.end();
+          }
+          const atlas = [this.color!, this.normal!, this.glow!];
+          out.forEach((from, k) =>
+            encoder.copyTextureToTexture(
+              { texture: from },
+              { texture: atlas[k], origin: [i * fs, j * fs] },
+              [fs, fs],
+            ),
+          );
           device.queue.submit([encoder.finish()]);
         }
     } finally {
@@ -590,22 +934,32 @@ export class Imposter {
   async export(): Promise<ImposterData> {
     if (!this.ready())
       throw new MargoError(
-        this.disposed ? 'disposed' : 'state',
-        'Imposter has no atlas; bake a new one or restore it with Imposter.fromData',
+        this.disposed ? "disposed" : "state",
+        "Imposter has no atlas; bake a new one or restore it with Imposter.fromData",
       );
     const device = this.device!,
       size = this.size;
     const read = async (texture: GPUTexture, bytes: number) => {
       const row = Math.ceil((size * bytes) / 256) * 256,
-        buffer = device.createBuffer({ size: row * size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ }),
+        buffer = device.createBuffer({
+          size: row * size,
+          usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+        }),
         encoder = device.createCommandEncoder();
       try {
-        encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [size, size]);
+        encoder.copyTextureToBuffer({ texture }, { buffer, bytesPerRow: row }, [
+          size,
+          size,
+        ]);
         device.queue.submit([encoder.finish()]);
         await buffer.mapAsync(GPUMapMode.READ);
         const mapped = new Uint8Array(buffer.getMappedRange()),
           out = new Uint8Array(size * size * bytes);
-        for (let y = 0; y < size; y++) out.set(mapped.subarray(y * row, y * row + size * bytes), y * size * bytes);
+        for (let y = 0; y < size; y++)
+          out.set(
+            mapped.subarray(y * row, y * row + size * bytes),
+            y * size * bytes,
+          );
         buffer.unmap();
         return out;
       } finally {
@@ -614,13 +968,18 @@ export class Imposter {
     };
     const color = await read(this.color!, 4),
       normal = await read(this.normal!, 8),
-      emissive = this.emissive ? await read(this.glow!, 4) : undefined;
+      emissive =
+        this.emissive || this.foliage ? await read(this.glow!, 4) : undefined;
     return {
       frames: this.frames,
       frameSize: this.frameSize,
       center: [...this.center],
       radius: this.radius,
       shading: this.shading,
+      samples: this.samples,
+      foliage: this.foliage,
+      hemisphere: this.hemisphere,
+      parallaxSteps: this.parallaxSteps,
       color,
       normal: new Uint16Array(normal.buffer),
       ...(emissive ? { emissive } : {}),
@@ -656,20 +1015,41 @@ export class ImposterFrames {
     readonly imposters: readonly Imposter[],
     fps = 0,
   ) {
-    if (!(imposters?.length >= 2) || imposters.some((i) => !(i instanceof Imposter)))
-      throw new RangeError('ImposterFrames needs 2 or more imposters; pass one per frame');
+    if (
+      !(imposters?.length >= 2) ||
+      imposters.some((i) => !(i instanceof Imposter))
+    )
+      throw new RangeError(
+        "ImposterFrames needs 2 or more imposters; pass one per frame",
+      );
     if (!(fps >= 0 && fps < Infinity))
-      throw new RangeError('ImposterFrames fps must be 0 or more; pass frames a second');
+      throw new RangeError(
+        "ImposterFrames fps must be 0 or more; pass frames a second",
+      );
     this.fps = fps;
   }
   /** Bakes `count` atlases now (WebGPU). Keep the source alive if the device may be lost: the atlases rebake from it. */
-  static bake(engine: EngineKernel, source: ImposterSource, options: ImposterFramesOptions): ImposterFrames {
-    const { count, pose, fps = 0, ...rest } = options ?? ({} as ImposterFramesOptions);
-    if (!Number.isInteger(count) || count < 2) throw new RangeError('ImposterFrames needs a count of 2 or more');
-    if (typeof pose !== 'function')
-      throw new TypeError('ImposterFrames needs a pose function; pass one that puts the source in a frame');
+  static bake(
+    engine: EngineKernel,
+    source: ImposterSource,
+    options: ImposterFramesOptions,
+  ): ImposterFrames {
+    const {
+      count,
+      pose,
+      fps = 0,
+      ...rest
+    } = options ?? ({} as ImposterFramesOptions);
+    if (!Number.isInteger(count) || count < 2)
+      throw new RangeError("ImposterFrames needs a count of 2 or more");
+    if (typeof pose !== "function")
+      throw new TypeError(
+        "ImposterFrames needs a pose function; pass one that puts the source in a frame",
+      );
     return new ImposterFrames(
-      Array.from({ length: count }, (_, i) => Imposter.bake(engine, source, { ...rest, pose: () => pose(i) })),
+      Array.from({ length: count }, (_, i) =>
+        Imposter.bake(engine, source, { ...rest, pose: () => pose(i) }),
+      ),
       fps,
     );
   }
@@ -686,6 +1066,29 @@ export class ImposterFrames {
   }
 }
 
+/**
+ * The mean of max(0, n . l) over the normals of a foliage texel, from two moments: `mean` the mean normal (its length
+ * the spread r, Toksvig 2005) and `yy` the mean n_y^2. n . l is taken as a Gaussian with mean `mean . l` and the
+ * lobe's variance: n_y's own, yy - mean_y^2, and the rest of 1 - r^2 shared evenly by the two horizontal axes (two
+ * moments a texel, as LEAN mapping keeps them; Olano and Baker 2010). Its rectified mean is m Phi(m/s) + s phi(m/s),
+ * Phi by Page's tanh form (1977). r = 1 is the clamped cosine; normals spread evenly (mean 0, yy 1/3) give 0.23.
+ */
+export function leafShade(mean: Vec3, yy: number, l: Vec3): number {
+  const r = Math.min(1, Math.hypot(mean[0], mean[1], mean[2])),
+    vy = Math.max(0, yy - mean[1] * mean[1]),
+    h = Math.max(0, (1 - r * r - vy) / 2),
+    mu = mean[0] * l[0] + mean[1] * l[1] + mean[2] * l[2],
+    s = Math.sqrt(
+      Math.max(1e-8, vy * l[1] * l[1] + h * (l[0] * l[0] + l[2] * l[2])),
+    ),
+    z = Math.max(-8, Math.min(8, mu / s));
+  return (
+    mu * 0.5 * (1 + Math.tanh(0.7978845608 * (z + 0.044715 * z * z * z))) +
+    s * Math.exp(-0.5 * z * z) * 0.3989422804
+  );
+}
+const leafWGSL = `fn lod_leaf(mean:vec3f,yy:f32,l:vec3f)->f32 {let r=min(length(mean),1.0);let vy=max(yy-mean.y*mean.y,0.0);let h=max((1.0-r*r-vy)*0.5,0.0);let mu=dot(mean,l);let s=sqrt(max(vy*l.y*l.y+h*(l.x*l.x+l.z*l.z),1e-8));let z=clamp(mu/s,-8.0,8.0);return mu*0.5*(1.0+tanh(0.7978845608*(z+0.044715*z*z*z)))+s*exp(-0.5*z*z)*0.3989422804;}`;
+
 // Octahedral view grid: Praun & Hoppe 2003, Cigolle et al. 2014 (JCGT 3(2)). Dither: interleaved gradient noise
 // (Jimenez 2014). Relight: GGX (Walter et al. 2007) + Schlick, F0 0.04 (glTF 2.0 App. B); roughness floor 0.045 is
 // the minimum perceptual roughness of the Filament design document (published engine standard).
@@ -693,7 +1096,7 @@ export class ImposterFrames {
 export const imposterShader = `${neutralShader}
 ${octWGSL}
 struct Frame {camera:mat4x4f,eye:vec4f,light:vec4f,radiance:vec4f,options:vec4f}
-struct Atlas {center:vec4f,grid:vec4f}
+struct Atlas {center:vec4f,grid:vec4f,look:vec4f}
 @group(0) @binding(0) var<uniform> frame:Frame;
 struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(1) var<storage,read> instances:array<Instance>;
@@ -707,12 +1110,13 @@ struct Out {@builtin(position) clip:vec4f,@location(0) p:vec3f,@location(1) @int
 struct Pixel {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
 fn lod_cell(p:vec3f,c:vec3f,r:f32,b:mat3x3f)->vec2f {let l=(p-c)/r;return vec2f(dot(l,b[0]),-dot(l,b[1]))*0.5+0.5;}
 fn srgb(c:vec3f)->vec3f {let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(x*12.92,1.055*pow(x,vec3f(1.0/2.4))-0.055,x>=vec3f(0.0031308));}
+${leafWGSL}
 @vertex fn vertex(@builtin(vertex_index) v:u32,@builtin(instance_index) id:u32)->Out {
  let m=instances[id].m;let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;
  let c0=cross(m[1].xyz,m[2].xyz);let eye=transpose(mat3x3f(c0,cross(m[2].xyz,m[0].xyz),cross(m[0].xyz,m[1].xyz)))*(frame.eye.xyz-m[3].xyz)/dot(m[0].xyz,c0);
  // Quad on the sphere's camera-side tangent plane, half-size r: covers the projected sphere for any distance beyond it.
  let view=normalize(eye-c);let basis=lod_basis(view);let corner=vec2f(f32(v&1u),f32(v>>1u))*2.0-1.0;let p=c+view*r+(basis[0]*corner.x+basis[1]*corner.y)*r;
- let g=clamp((lod_encode(view)*0.5+0.5)*(n-1.0),vec2f(0.0),vec2f(n-1.0));let base=min(floor(g),vec2f(n-2.0));let f=g-base;
+ let g=clamp((lod_view_cell(view,atlas.look.z>0.5)*0.5+0.5)*(n-1.0),vec2f(0.0),vec2f(n-1.0));let base=min(floor(g),vec2f(n-2.0));let f=g-base;
  var o:Out;o.clip=frame.camera*(m*vec4f(p,1.0));o.p=p;o.eye=eye;o.id=id;o.b=base+vec2f(0.0,1.0);
  if(f.x+f.y<1.0){o.a=vec4f(base,base+vec2f(1.0,0.0));o.w=vec3f(1.0-f.x-f.y,f.x,f.y);}
  else{o.a=vec4f(base+vec2f(1.0),base+vec2f(1.0,0.0));o.w=vec3f(f.x+f.y-1.0,1.0-f.y,1.0-f.x);}
@@ -722,40 +1126,56 @@ fn srgb(c:vec3f)->vec3f {let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(x*12
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));let ray=i.p-i.eye;
  let tiles=array<vec2f,3>(i.a.xy,i.a.zw,i.b);let weights=array<f32,3>(i.w.x,i.w.y,i.w.z);let levels=f32(textureNumLevels(colorMap))-1.0;
  // Everything is blended by the view weights (no single "best" view), so nothing switches abruptly while the camera turns.
- var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=vec3f(0.0,1e-5,0.0);var along=0.0;var surface=vec2f(0.0);
+ let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;
  for(var k=0;k<3;k++){
   // Reproject the pixel's ray onto view k's plane through the centre.
-  let d=lod_decode(tiles[k]/(n-1.0)*2.0-1.0);let basis=lod_basis(d);let denom=select(dot(ray,d),-0.000001,abs(dot(ray,d))<0.000001);
+  let d=lod_tile_dir(tiles[k]/(n-1.0)*2.0-1.0,atlas.look.z>0.5);let basis=lod_basis(d);let denom=select(dot(ray,d),-0.000001,abs(dot(ray,d))<0.000001);
   let start=dot(c-i.eye,d)/denom;let centre=lod_cell(i.eye+ray*start,c,r,basis);
   // Mip level from that smooth coordinate; clamp half a texel of the coarser level sampled, so trilinear filtering never
   // reads a neighbouring view's texels.
   let texels=(tiles[k]+centre)/n*size;let lod=clamp(log2(max(length(dpdx(texels)),length(dpdy(texels)))),0.0,levels);let half=exp2(ceil(lod))*0.5/atlas.grid.w;
-  // One parallax step: this view's depth there moves the point along the ray onto its surface, so the three views agree.
+  // Parallax steps: this view's depth there moves the point along the ray onto its surface, so the three views agree;
+  // each further step reads the depth where the last one landed (a fixed-point search of the ray against the view's
+  // height field, as relief mapping iterates; Policarpo, Oliveira and Comba 2005).
   let first=textureLoad(normalMap,vec2i(clamp((tiles[k]+clamp(centre,vec2f(half),vec2f(1.0-half)))/n*size,vec2f(0.0),size-1.0)),0);
-  let cell=lod_cell(i.eye+ray*(start+first.z*r/denom),c,r,basis);let at=(tiles[k]+clamp(cell,vec2f(half),vec2f(1.0-half)))/n;
+  var cell=lod_cell(i.eye+ray*(start+first.z*r/denom),c,r,basis);
+  for(var step=1;step<i32(atlas.look.w);step++){let z=textureLoad(normalMap,vec2i(clamp((tiles[k]+clamp(cell,vec2f(half),vec2f(1.0-half)))/n*size,vec2f(0.0),size-1.0)),0).z;cell=lod_cell(i.eye+ray*(start+z*r/denom),c,r,basis);}
+  let at=(tiles[k]+clamp(cell,vec2f(half),vec2f(1.0-half)))/n;
   let sample=textureSampleLevel(colorMap,colorSampler,at,lod)*f32(all(abs(cell-0.5)<vec2f(0.5)));let nd=textureLoad(normalMap,vec2i(clamp(at*size,vec2f(0.0),size-1.0)),0);
-  let weight=weights[k]*sample.a;acc+=weights[k]*sample;normal+=lod_decode(nd.xy)*weight;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*f32(all(abs(cell-0.5)<vec2f(0.5)));
+  // A foliage texel's normal counts with its spread r (the metalness slot), so the blended vector is the blend's mean
+  // normal, and its mean n_y^2 (the emissive atlas's alpha) with it; both weighted by that texel's own alpha, so an
+  // empty texel at a leaf's edge adds nothing.
+  let packed=floor(nd.w/32.0);let second=nd.w-packed*32.0;let inside=f32(all(abs(cell-0.5)<vec2f(0.5)));
+  let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;
+  if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;own+=texel;}
+  else{normal+=lod_decode(nd.xy)*weight;}
   // View k's surface point on this pixel's ray (depth nd.z in radius units along d); the weights sum to alpha.
-  let packed=floor(nd.w/32.0);along+=(start+nd.z*r/denom)*weight;surface+=vec2f(packed,nd.w-packed*32.0)*weight;
+  along+=(start+nd.z*r/denom)*weight;surface+=vec2f(packed,second)*weight;
  }
  // Views that still disagree (silhouettes) cross-fade over alpha 0.25-0.75 instead of a hard cut at 0.5, where whole regions
  // would switch at once as the weights pass it: alpha-to-coverage under MSAA, a per-pixel dither threshold at 1x.
- let alpha=acc.a;let coverage=clamp((alpha-0.5)/max(fwidth(alpha),0.5)+0.5,0.0,1.0);
+ // A soft bake's alpha is its coverage already.
+ let alpha=acc.a;let coverage=select(clamp((alpha-0.5)/max(fwidth(alpha),0.5)+0.5,0.0,1.0),alpha,atlas.look.x>0.5);
  if(!lod_fade_keep(i.clip.xy,instances[i.id].color.w)){discard;}
  // Alpha 0 is no surface at all, whatever a steep neighbour does to fwidth: \`along\` holds no depth there, and the pixel would land on the eye, in front of everything.
  if(alpha<=0.000001||coverage<=select(fract(52.9829189*fract(dot(i.clip.xy,vec2f(0.06711056,0.00583715)))),0.0,frame.options.y>0.5)){discard;}
  let instance=instances[i.id];let m=instance.m;let world=(m*vec4f(i.eye+ray*(along/max(alpha,0.000001)),1.0)).xyz;let clip=frame.camera*vec4f(world,1.0);
- let albedo=acc.rgb/max(alpha,0.0001)*instance.color.rgb;let glow=emit/max(alpha,0.0001)+instance.emissive.rgb;let rm=surface/max(alpha,0.000001)/31.0;let rough=clamp(rm.x,0.045,1.0);let metal=clamp(rm.y,0.0,1.0);
+ let albedo=acc.rgb/max(alpha,0.0001)*instance.color.rgb;let glow=emit/max(alpha,0.0001)+instance.emissive.rgb;let rm=surface/max(alpha,0.000001)/31.0;let rough=clamp(rm.x,0.045,1.0);
+ let metal=select(clamp(rm.y,0.0,1.0),0.0,foliage);let mean=select(vec3f(0.0),normal/max(own,0.000001),own>0.000001);let spread=select(1.0,clamp(length(mean),0.0,1.0),foliage);
  let bent=mat3x3f(cross(m[1].xyz,m[2].xyz),cross(m[2].xyz,m[0].xyz),cross(m[0].xyz,m[1].xyz))*normalize(normal)*select(-1.0,1.0,dot(m[0].xyz,cross(m[1].xyz,m[2].xyz))>=0.0);let nn=normalize(select(vec3f(0,1,0),bent,dot(bent,bent)>0.0));
  let v=normalize(frame.eye.xyz-world);let l=frame.light.xyz;let h=(v+l)/max(length(v+l),0.0001);
  let nl=clamp(dot(nn,l),0.0,1.0);let nv=clamp(dot(nn,v),0.0001,1.0);let nh=clamp(dot(nn,h),0.0,1.0);let vh=clamp(dot(v,h),0.0,1.0);
- let a=rough*rough;let a2=a*a;let d=${/* @__PURE__ */ ggxDOf('nn', 'h')};let g=${smithGCorrelatedFloat};
- let f0=mix(vec3f(0.04),albedo,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);
- var direct=((1.0-(0.04+0.96*pow(1.0-vh,5.0)))*(1.0-metal)*albedo/3.14159265+d*g*fresnel/max(4.0*nl*nv,0.0001))*nl*frame.radiance.rgb*frame.light.w;
+ // A foliage lobe widens the specular by its spread: a von Mises-Fisher lobe of concentration k is about a Beckmann
+ // slope variance of 2/k (Han et al. 2007), k = r(3 - r^2)/(1 - r^2) (Banerjee et al. 2005); its diffuse is the
+ // lobe's mean clamped cosine from its two moments (lod_leaf, in the object's space, where n_y^2 was baked). Outside
+ // foliage the spread is 1 and both are the plain BRDF.
+ let a=rough*rough;let a2=min(a*a+2.0*(1.0-spread*spread)/max(spread*(3.0-spread*spread),0.0001),1.0);let d=${/* @__PURE__ */ ggxDOf("nn", "h")};let g=${smithGCorrelatedFloat};
+ let f0=mix(vec3f(0.04),albedo,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);let lobe=select(nl,lod_leaf(mean,select(1.0/3.0,yy/max(own,0.000001),own>0.000001),normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l)),foliage);
+ var direct=((1.0-(0.04+0.96*pow(1.0-vh,5.0)))*(1.0-metal)*albedo/3.14159265*lobe+d*g*fresnel/max(4.0*nl*nv,0.0001)*nl)*frame.radiance.rgb*frame.light.w;
  /*lod:direct*/
  var color:vec3f;
  // Match the source's renderer: gltf/pbr (hemisphere fill) or core (flat ambient), both Khronos PBR Neutral.
- if(atlas.grid.z>0.5){color=glow+direct+(albedo*(1.0-metal)+f0*0.5)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(nn.y*0.5+0.5,0.0,1.0))*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
+ if(atlas.grid.z>0.5){color=glow+direct+(albedo*(1.0-metal)+f0*0.5)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(spread*nn.y*0.5+0.5,0.0,1.0))*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
  else{color=glow+direct+albedo*(1.0-metal)*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
  return Pixel(vec4f(color,coverage),clamp(clip.z/clip.w,0.0,1.0));
 }`;
@@ -767,7 +1187,7 @@ fn srgb(c:vec3f)->vec3f {let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(x*12
  */
 export const imposterShadowShader = `${octWGSL}
 struct Cast {matrix:mat4x4f,light:vec4f}
-struct Atlas {center:vec4f,grid:vec4f}
+struct Atlas {center:vec4f,grid:vec4f,look:vec4f}
 struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(0) var<uniform> lod_cast:Cast;
 @group(0) @binding(1) var<storage,read> instances:array<Instance>;
@@ -783,11 +1203,11 @@ fn lod_cell(p:vec3f,c:vec3f,r:f32,b:mat3x3f)->vec2f {let l=(p-c)/r;return vec2f(
  let c0=cross(m[1].xyz,m[2].xyz);let toward=normalize(transpose(mat3x3f(c0,cross(m[2].xyz,m[0].xyz),cross(m[0].xyz,m[1].xyz)))*lod_cast.light.xyz/dot(m[0].xyz,c0));
  let basis=lod_basis(toward);let corner=vec2f(f32(v&1u),f32(v>>1u))*2.0-1.0;let p=c+toward*r+(basis[0]*corner.x+basis[1]*corner.y)*r;
  var o:Out;o.clip=lod_cast.matrix*(m*vec4f(p,1.0));o.p=p;o.ray=-toward;o.id=id;
- o.tile=round(clamp((lod_encode(toward)*0.5+0.5)*(n-1.0),vec2f(0.0),vec2f(n-1.0)));return o;
+ o.tile=round(clamp((lod_view_cell(toward,atlas.look.z>0.5)*0.5+0.5)*(n-1.0),vec2f(0.0),vec2f(n-1.0)));return o;
 }
 @fragment fn fragment(i:Out)->Pixel {
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));
- let d=lod_decode(i.tile/(n-1.0)*2.0-1.0);let basis=lod_basis(d);let denom=min(dot(i.ray,d),-0.000001);let start=dot(c-i.p,d)/denom;
+ let d=lod_tile_dir(i.tile/(n-1.0)*2.0-1.0,atlas.look.z>0.5);let basis=lod_basis(d);let denom=min(dot(i.ray,d),-0.000001);let start=dot(c-i.p,d)/denom;
  let first=textureLoad(normalMap,vec2i(clamp((i.tile+clamp(lod_cell(i.p+i.ray*start,c,r,basis),vec2f(0.0),vec2f(1.0)))/n*size,vec2f(0.0),size-1.0)),0);
  let cell=lod_cell(i.p+i.ray*(start+first.z*r/denom),c,r,basis);
  if(any(abs(cell-0.5)>=vec2f(0.5))){discard;}
@@ -804,6 +1224,6 @@ fn lod_cell(p:vec3f,c:vec3f,r:f32,b:mat3x3f)->vec2f {let l=(p-c)/r;return vec2f(
 
 /** The imposter as `@margoengine/selection` marks it: the same pixels at the same depth, at full strength. */
 export const imposterMaskShader = imposterShader.replace(
-  'return Pixel(vec4f(color,coverage),',
-  'return Pixel(vec4f(1.0),',
+  "return Pixel(vec4f(color,coverage),",
+  "return Pixel(vec4f(1.0),",
 );

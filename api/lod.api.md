@@ -16,9 +16,13 @@ export interface DeferredLevel {
 export class Imposter {
     readonly frames: number;
     readonly frameSize: number;
+    readonly samples: number;
+    readonly foliage: boolean;
+    readonly hemisphere: boolean;
+    readonly parallaxSteps: number;
     readonly center: MutableVec3;
     radius: number;
-    readonly shading: 'core' | 'gltf';
+    readonly shading: "core" | "gltf";
     disposed: boolean;
     color?: GPUTexture;
     normal?: GPUTexture;
@@ -40,10 +44,14 @@ export interface ImposterData {
     frameSize: number;
     center: MutableVec3;
     radius: number;
-    shading: 'core' | 'gltf';
+    shading: "core" | "gltf";
     color: Uint8Array;
     normal: Uint16Array;
     emissive?: Uint8Array;
+    samples?: number;
+    foliage?: boolean;
+    hemisphere?: boolean;
+    parallaxSteps?: number;
 }
 
 export class ImposterFrames {
@@ -56,7 +64,7 @@ export class ImposterFrames {
     [Symbol.dispose]: () => void;
 }
 
-export interface ImposterFramesOptions extends Omit<ImposterOptions, 'pose'> {
+export interface ImposterFramesOptions extends Omit<ImposterOptions, "pose"> {
     count: number;
     pose(index: number): void;
     fps?: number;
@@ -77,6 +85,10 @@ export interface ImposterOptions {
     emissive?: boolean;
     pose?: () => void;
     margin?: number;
+    samples?: number;
+    foliage?: boolean;
+    hemisphere?: boolean;
+    parallaxSteps?: number;
 }
 
 export type ImposterSource = Geometry | Mesh | PBRModel;
@@ -177,11 +189,13 @@ export function bakeShader(code: string, group: number): string;
 
 export function frameBasis(d: Vec3): [MutableVec3, MutableVec3];
 
-export const frameDirection: (i: number, j: number, n: number) => MutableVec3;
+export const frameDirection: (i: number, j: number, n: number, hemisphere?: boolean) => MutableVec3;
 
 export function frameMatrix(d: Vec3, c: Vec3, r: number, out?: Float32Array<ArrayBuffer>): Float32Array;
 
 export const imposterShader: string;
+
+export function leafShade(mean: Vec3, yy: number, l: Vec3): number;
 
 export function normalMatrix(m: ArrayLike<number>): {
     c: number[];
@@ -195,6 +209,6 @@ export function octEncode(d: Vec3): [number, number];
 // Not exported from this entry, but used by the exports above:
 
 type Context = Extract<PassContext, {
-    backend: 'webgpu';
+    backend: "webgpu";
 }>;
 ```

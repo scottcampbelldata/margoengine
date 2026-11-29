@@ -4097,6 +4097,13 @@ Imposters (`@margoengine/lod`) draw 96 bytes an instance: world matrix, colour, 
 draws, per cascade, a card facing the light per object, reprojecting the ray along the light onto the nearest atlas view with
 one parallax step, and stands the depth back by `r*(2/(frames-1)+4/frameSize)` so an imposter does not shadow itself. Evidence:
 `packages/lod/test/imposter-full-check.mjs` on the RTX A6000. Missing: other GPUs, and a measure of the cost per cascade.
+A `foliage` bake (2026-11-29) renders each view 4 times larger and resolves it in a full-screen pass to soft coverage, the
+mean depth, the mean normal with its length as the spread (metalness slot) and the mean n_y^2 (the emissive atlas's
+alpha, allocated full size); the draw blends the moments by each texel's own alpha, takes `parallaxSteps` depth reads per
+view and lights a two-moment lobe (`leafShade`), on hemi-octahedral views. Evidence: the CPU model of bake and draw
+(`packages/procedural/test/fixtures/octahedral-view.js`) against the near broadleaves in
+`packages/procedural/test/broadleaf-octahedral.test.js`, and the mock-GPU bake test in `packages/lod/test/lod.test.js`.
+Missing: a GPU run comparing the real draw with the CPU model, and the WebGL2 route.
 `@margoengine/selection` asks each engine plugin with `drawSelectionMask` to mark its own pixels; a `LODSystem` redraws the
 selected imposters with the same fragment shader at the same depth. A pixel of alpha 0 is discarded whatever `fwidth` says:
 it holds no depth, and once landed on the eye, in front of any wall. Evidence: `packages/lod/test/imposter-outline-check.mjs`

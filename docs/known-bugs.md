@@ -6,6 +6,24 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: the black alder's octahedral far ring misses the near tree's own 45 degree change by a hair (KB-LOD-OCTFOLIAGE1, lod, procedural)
+
+- **Repro:** `node --test packages/procedural/test/broadleaf-octahedral.test.js`, the black alder seed 1 case: the foliage
+  atlas at lod's defaults (22 hemi-octahedral frames of 64 texels, 4 samples, 4 parallax steps) drawn one texel a pixel
+  (100 cells over 100 R / 64) against the near tree. Worst coverage of 24 views 4.83 percent against the near tree's own
+  4.80 (seeds 2 and 3: 5.08 against 4.13, 4.75 against 4.25); under an overhead sun 13.7 against 13.2 (seed 3: 12.3
+  against 9.6; seed 2 passes, 9.7 against 16.7). The colour unlit and the side and low suns pass on all three with wide
+  margins (20 to 34 against 137 to 204), and the English oak passes everything on all three seeds. The test holds the
+  measured worst (4.84, 13.8) as its ceiling until this is fixed; the crossed boards it replaced read 20 to 34 overhead.
+- **Cause, as far as measured:** not the atlas density: 28 frames give 4.39, 4.45 and 4.24 coverage, 32 give 4.75, 5.56
+  and 4.68, so the error does not fall with more views; 80 texel frames move it with the measure's own scale. The alder's
+  crown is thinner and more see-through than the oak's, so the coverage between the three blended views differs more
+  where the parallax steps land on different leaves. Overhead, the two-moment lobe reads about 4 percent dark on every
+  tree (mean 0.95 to 0.96 of the near tree), the share of a Gaussian n . l that the bounded n_y distribution of a sparse
+  crown does not follow.
+- **Not tried yet:** a depth-weighted view blend (each view weighted by how close its surface lies to the others'), and
+  storing E[max(0, n_y)] as a third moment for a high sun.
+
 ### Fixed 2026-11-29: StarDisplay's cohesion was misread as a unit pull at half weight (KB-FLOCK-SDCOH1, LIFE-04, vfx/flocking)
 
 - **Repro:** a `fidelity: 'high'` bird, level at cruise speed, with two neighbours 2 m and 3 m straight ahead: its
