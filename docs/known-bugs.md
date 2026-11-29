@@ -2502,12 +2502,16 @@ both registry mirrors and the snapshot fingerprint.
   multibody, kinematic). The replay hashes move (`tests/fixtures/replay-hash.json`), as the relaxing pass of every contact
   reads the test; regenerated without the change they are main's to the bit.
 - **Research:** conservative advancement to the time of impact (Mirtich, "Impulse-based Dynamic Simulation of Rigid Body
-  Systems", PhD thesis, UC Berkeley, 1996; Tang, Kim and Manocha, "C2A: Controlled Conservative Advancement for Continuous
-  Collision Detection of Polygonal Models", ICRA 2009; Zhang, Redon, Lee and Kim, "Continuous Collision Detection for
-  Articulated Models using Taylor Models and Temporal Culling", SIGGRAPH 2007), speculative contacts and the soft step's
-  relaxing pass (Catto, "Continuous Collision", GDC 2013; Catto, "Solver2D", 2024), friction that turns round within an
-  impact (Stronge, "Impact Mechanics", Cambridge University Press, 2000), and the rounding of float32 sums (Goldberg, "What
-  Every Computer Scientist Should Know About Floating-Point Arithmetic", ACM Computing Surveys 23(1), 1991).
+  Systems", PhD thesis, UC Berkeley, 1996, https://people.eecs.berkeley.edu/~jfc/mirtich/impulse.html; Tang, Kim and
+  Manocha, "C2A: Controlled Conservative Advancement for Continuous Collision Detection of Polygonal Models", ICRA 2009,
+  pp. 849-854; Zhang, Redon, Lee and Kim, "Continuous Collision Detection for Articulated Models using Taylor Models and
+  Temporal Culling", ACM Transactions on Graphics 26(3), 2007 (SIGGRAPH 2007), https://doi.org/10.1145/1276377.1276396),
+  the soft step's relaxing pass (Catto, "Solver2D", Box2D blog, 5 February 2024, https://box2d.org/posts/2024/02/solver2d/)
+  and the rounding of float32 sums (Goldberg, "What Every Computer Scientist Should Know About Floating-Point Arithmetic",
+  ACM Computing Surveys 23(1), 1991). These support the background only; the fix itself (a gap within its rounding counts
+  as closed) rests on the solver's own rounding measure of KB-PHYS-RESTDEPTH1. Checked on the web 2026-11-29; two
+  citations given at landing were taken out because their claims could not be confirmed: Catto, "Continuous Collision",
+  GDC 2013, for speculative contacts, and Stronge, "Impact Mechanics", 2000, for friction that turns round within an impact.
 - **Regression:** `packages/physics/kernel/tests/strike.rs` `a_bar_striking_a_light_free_plate_is_knocked_as_on_a_fine_step`
   (100, 1,000 and 10,000 kg/m3 plates: bullets 64, 10, 100 and 150 within 10 percent of the fine step at 8 substeps with two
   started events, bullet 64 at 16 to 64; fails before the fix at 100 kg/m3, 64 substeps, 56.72 against 63.09).
