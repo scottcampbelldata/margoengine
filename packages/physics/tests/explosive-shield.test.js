@@ -12,6 +12,7 @@ import {
   pathOverGround,
   pathRoundBox,
   reflectionCoefficient,
+  scaleBlast,
   segmentHitsBox,
   shadowFactor,
   shockDynamicsOmega,
@@ -112,4 +113,15 @@ test("channelling: the corner block's face reflects a second wave to gauge A, it
     assert.ok(second >= lo && second <= hi, `${set}: second peak ${second} kPa against ${lo} to ${hi}`);
   assert.ok(delay * 1e3 >= 0.43 && delay * 1e3 <= 0.57, `delay ${delay * 1e3} ms against 0.43 to 0.57`);
   assert.equal(wallImage([0, 0, 1], A, wall), null, 'a charge behind the wall');
+});
+
+test("a scaled wave keeps its timing and scales both phases: a ground reflection's negative phase rides with it", () => {
+  const b = blastAt(TNT, 10),
+    h = scaleBlast(b, 0.5);
+  assert.equal(h.arrival, b.arrival);
+  assert.equal(h.duration, b.duration);
+  assert.equal(h.negativeDuration, b.negativeDuration);
+  assert.ok(Math.abs(h.negativeImpulse - 0.5 * b.negativeImpulse) < 1e-12 * b.negativeImpulse);
+  assert.ok(Math.abs(h.underpressure - 0.5 * b.underpressure) < 1e-12 * b.underpressure);
+  assert.ok(overpressureAt(h, b.duration + b.negativeDuration / 3) < 0);
 });

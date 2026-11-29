@@ -570,6 +570,8 @@ export interface Wall {
 
 export function airborneFraction(scaled: number): number;
 
+export function archDragShare(deg: number): number;
+
 export function axialFragmentLength(u: number, v: number, spread?: number): number;
 
 export function bedHeight(bed: FlightBed, x: number, z: number): number;

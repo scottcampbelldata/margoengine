@@ -10427,6 +10427,13 @@ The blast applies each face's inward impulse to its body at the face's centre. `
 `'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face) give its net pressure, the impulse that step, its arrival and its
 peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
 
+A rigid body that is not a structure's loads the same way, on its colliders' own faces: a box's six faces at its
+pose, a sphere's surface, a convex hull's polygons, a mesh's triangles. A plate turned to the blast is pushed sideways
+as well as away. Rigid bodies also shield and reflect the blast, for each other and for `pressureAt`. Between a face
+square on (UFC's drag 1) and edge on (UFC's side drag), the drag follows the shape of Glasstone and Dolan's drag round
+an arch (`archDragShare`). A face takes the reflected negative phase only while it has not cleared. A charge in the air
+over the ground sends its ground reflection with both phases, and below the triple point the Mach stem.
+
 Buildings and terrain shield what stands behind them, and walls channel the blast. A face the charge cannot see takes the
 wave bent over the nearest edge of another envelope, or over a crest of `terrain` (a `(x, z) => height` function in the
 BlastSolver's parameters). That wave is the blast at the bent path's length, keeping the larger of two strengths: the wall

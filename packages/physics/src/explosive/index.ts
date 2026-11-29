@@ -141,6 +141,7 @@ export {
   facesField,
 } from './blast-solver.js';
 export {
+  archDragShare,
   type FaceWave,
   faceImpulse,
   facePressure,

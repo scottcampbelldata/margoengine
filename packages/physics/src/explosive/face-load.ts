@@ -3,7 +3,7 @@
 // over the clearing time 4 S / ((1 + R) Cr) to the stagnation pressure Ps + Cd q (Cr the sound speed behind the reflected
 // shock); a face along the wave or turned from it takes the side-on pressure plus Cd q with UFC's negative roof and side
 // drag, averaged over the span the wave crosses; a rear face loads from the moment the wave passes the envelope's back top
-// edge. Every face takes the negative phase: a face toward the charge the reflected one, in the share its reflection takes.
+// edge, the drag between them following Glasstone and Dolan's arch. Every face takes the negative phase: a face toward the charge the reflected one, in the share its reflection takes.
 import { atan2, exp } from '@margoengine/math/pinned';
 
 const sqrt = Math.sqrt;
@@ -46,6 +46,38 @@ export function sideDragCoefficient(q: number): number {
   return q <= 170e3 ? -0.4 : q <= 350e3 ? -0.3 : -0.2;
 }
 
+/**
+ * Glasstone and Dolan's drag coefficient round a semicircular arch against the angle from its base, which is the angle of
+ * incidence of the blast on the surface there (The Effects of Nuclear Weapons, 1977, section 4.64 and Figure 4.64, read by
+ * eye from the page image to about 0.05): degrees and the coefficient.
+ */
+const ARCH_DRAG: readonly (readonly [number, number])[] = [
+  [0, 1],
+  [10, 0.95],
+  [20, 0.82],
+  [30, 0.68],
+  [40, 0.5],
+  [45, 0.38],
+  [50, 0.22],
+  [55, 0],
+  [60, -0.2],
+  [65, -0.36],
+  [70, -0.47],
+  [80, -0.6],
+  [90, -0.6],
+];
+
+/** The share of the way from the arch's drag edge on (-0.6 at 90 degrees) to square on (1 at 0) at `deg` degrees. */
+export function archDragShare(deg: number): number {
+  const d = Math.min(Math.max(deg, 0), 90);
+  let i = 0;
+  while (ARCH_DRAG[i + 1]![0] < d) i++;
+  const [a, ca] = ARCH_DRAG[i]!,
+    [b, cb] = ARCH_DRAG[i + 1]!;
+  const cd = ca + ((cb - ca) * (d - a)) / (b - a);
+  return (cd + 0.6) / 1.6;
+}
+
 /** The front's speed, m/s, of a shock of side-on overpressure `p` in air at `ambient` Pa with sound speed `c0`. */
 export function shockSpeed(p: number, ambient: number, c0: number): number {
   return c0 * sqrt(1 + ((GAMMA + 1) / (2 * GAMMA)) * (p / ambient));
@@ -63,7 +95,7 @@ export interface FaceWave {
   readonly cd: number;
   /** The clearing time, s (facing faces). */
   readonly clearing: number;
-  /** The share of the reflected negative phase, 0 to 1 (facing faces). */
+  /** The share of the reflected negative phase, 0 to 1 (facing faces): the reflection's, less as the face clears sooner. */
   readonly share: number;
   /** The time the wave takes to cross the face, s (faces along or turned from the wave). */
   readonly crossing: number;
@@ -89,13 +121,17 @@ export function faceWave(
     const alpha = atan2(sqrt(1 - c * c), c);
     const cr = reflectionCoefficient(ps, alpha, ambient);
     const cr0 = point.reflected / ps;
-    // UFC's front drag (1) square on, its roof and side drag edge on, between them the dynamic pressure's normal share cos^2.
+    // UFC's front drag (1) square on and its roof and side drag edge on; between them the shape of Glasstone and Dolan's
+    // drag round an arch against its angle (1977, Figure 4.64), taken from its 1 at 0 degrees to its -0.6 at 90.
     const side = sideDragCoefficient(point.dynamic);
-    const cd = side + (1 - side) * cos * cos;
+    const cd = side + (1 - side) * archDragShare((alpha * 180) / Math.PI);
     const S = Math.min(height, width / 2),
       G = Math.max(height, width / 2);
     const clearing = G > 0 ? (4 * S) / ((1 + S / G) * reflectedSoundSpeed(ps, ambient, c0)) : 0;
-    const share = cr0 > 1 ? Math.min(1, Math.max(0, (cr - 1) / (cr0 - 1))) : 0;
+    // The negative phase follows the positive's reflection while the face has not cleared: a face that clears within the
+    // positive phase takes that share of it, one that clears at once the side-on negative phase.
+    const reflects = cr0 > 1 ? Math.min(1, Math.max(0, (cr - 1) / (cr0 - 1))) : 0;
+    const share = reflects * Math.min(1, clearing / point.duration);
     return { point, facing: true, cr, cd, clearing, share, crossing: 0 };
   }
   return {

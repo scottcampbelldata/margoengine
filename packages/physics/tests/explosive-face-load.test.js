@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  archDragShare,
   blastAt,
   dragImpulseSoFar,
   faceImpulse,
@@ -80,4 +81,29 @@ test('an oblique face takes its oblique reflection, between square-on and grazin
   const point = blastAt(100 * TNT, 20);
   const at = (cos) => faceImpulse(faceWave(point, cos, 1000, 2000, 0, ambient, c0), point.duration);
   assert.ok(at(1) > at(Math.cos(Math.PI / 6)) && at(Math.cos(Math.PI / 6)) > at(0.05));
+});
+
+test("between square on and edge on the drag follows Glasstone and Dolan's arch, from UFC's front value to its side value", () => {
+  // Their Figure 4.64: 1 at 0 degrees, 0.5 at 40, 0 at 55, -0.6 from 80, as a share of the way from -0.6 to 1.
+  assert.equal(archDragShare(0), 1);
+  assert.equal(archDragShare(90), 0);
+  assert.ok(Math.abs(archDragShare(40) - 1.1 / 1.6) < 1e-12);
+  assert.ok(Math.abs(archDragShare(55) - 0.6 / 1.6) < 1e-12);
+  for (let d = 5; d <= 90; d += 5) assert.ok(archDragShare(d) <= archDragShare(d - 5));
+  const point = blastAt(100 * TNT, 20);
+  const side = sideDragCoefficient(point.dynamic);
+  const at = (deg) => faceWave(point, Math.cos((deg * Math.PI) / 180), 1000, 2000, 0, ambient, c0).cd;
+  assert.ok(Math.abs(at(0) - 1) < 1e-9);
+  assert.ok(Math.abs(at(55) - (side + (1 - side) * archDragShare(55))) < 1e-9);
+});
+
+test('a face that clears within the positive phase takes less of the reflected negative phase, one that clears at once none', () => {
+  const point = blastAt(100 * TNT, 20);
+  const wide = faceWave(point, 1, 1e5, 2e5, 0, ambient, c0),
+    small = faceWave(point, 1, 0.5, 1, 0, ambient, c0),
+    tiny = faceWave(point, 1, 1e-6, 2e-6, 0, ambient, c0);
+  assert.equal(wide.share, 1);
+  assert.ok(small.share > 0 && small.share < 1);
+  assert.ok(Math.abs(small.share - small.clearing / point.duration) < 1e-12);
+  assert.ok(tiny.share < 1e-5);
 });

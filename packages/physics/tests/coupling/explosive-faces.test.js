@@ -235,3 +235,48 @@ test("sound and camera: the pressure behind a building is the bent wave's, and a
   assert.equal(series[3], Math.fround(blast.pressureAt(open, 0.05 + 3 / 1000)));
   assert.throws(() => blast.pressureSeries(open, 0, 0), (error) => error?.code === 'unsupported');
 });
+
+function oneBody(colliders, rotation = [0, 0, 0, 1], extra = []) {
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+  const body = physics.addBody(null, { position: [20, 0, 0], rotation, colliders });
+  const others = extra.map((o) => physics.addBody(null, o));
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField);
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [charge] })
+    .add(blast, { physics, groundHeight: null })
+    .couple(['blast', 'rigid'], 'staggered');
+  world.advance(20);
+  return { body, blast, others };
+}
+
+test('a rigid body loads on its own faces: a plate turned to the blast is pushed sideways, a sphere less than its box', () => {
+  // A plate 4 m by 4 m and 0.2 m thick, turned 30 degrees about the vertical: its world-aligned box is symmetric, its
+  // faces are not, so the blast pushes it across as well as away.
+  const turn = Math.PI / 12;
+  const plate = oneBody({ shape: 'box', halfExtents: [0.1, 2, 2], mass: 1e6 }, [0, Math.sin(turn), 0, Math.cos(turn)]).body;
+  const [px, , pz] = plate.linearVelocity;
+  assert.ok(px > 0 && Math.abs(pz) > 0.05 * px, `the turned plate: ${px}, ${pz}`);
+  // A sphere 2 m across takes less than a cube 2 m across: its faces turn from the wave.
+  const sphere = oneBody({ shape: 'sphere', radius: 1, mass: 1e6 }).body.linearVelocity[0];
+  const cube = oneBody({ shape: 'box', halfExtents: [1, 1, 1], mass: 1e6 }).body.linearVelocity[0];
+  assert.ok(sphere > 0 && sphere < cube, `sphere ${sphere}, cube ${cube}`);
+});
+
+test('a rigid body shields the one behind it and reflects onto the one in front', () => {
+  const box = { shape: 'box', halfExtents: [0.5, 2, 2], mass: 1e6 };
+  const alone = oneBody(box).body.linearVelocity[0];
+  // A wall-sized body 5 m nearer the charge: the box behind it takes the bent wave.
+  const { body, blast } = oneBody(box, undefined, [
+    { type: 'dynamic', position: [15, 0, 0], colliders: { shape: 'box', halfExtents: [0.5, 4, 4], mass: 1e9 } },
+  ]);
+  assert.ok(blast.counts.shadowed > 0);
+  assert.ok(body.linearVelocity[0] < 0.8 * alone, `behind ${body.linearVelocity[0]} against ${alone} alone`);
+  // A wall-sized body 5 m beyond it faces the charge and reflects a wave back onto the box's rear.
+  const reflected = oneBody(box, undefined, [
+    { type: 'dynamic', position: [25, 0, 0], colliders: { shape: 'box', halfExtents: [0.5, 4, 4], mass: 1e9 } },
+  ]);
+  assert.ok(reflected.blast.counts.reflections > 0);
+  assert.ok(reflected.body.linearVelocity[0] < alone, 'the echo pushes back on its rear');
+});

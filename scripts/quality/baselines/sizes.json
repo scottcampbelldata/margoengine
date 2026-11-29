@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 22434871,
+  "total": 22439524,
   "history": [
     {
       "date": "2026-10-24",
@@ -16728,6 +16728,12 @@
       "commit": "scatter-alpha-coverage",
       "reason": "scatter textures.alphaCoverage (KB-PROCEDURAL-OAKIMPOSTER1): a ring draws its base alpha as coverage, alpha to coverage on MSAA and a hashed alpha test (Wyman and McGuire 2017) on one sample, in captures and shadow casters, with box-filtered mips for the texels only those rings reach; 33,617 to 35,032 B gzip measured against origin/main's source, ceiling 36066 (measured + 3%). The hashed test is WGSL text and the extra pipelines are built synchronously with the colour and shadow passes, so a lazy entry could not hold them without an await in pipeline creation.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-28",
+      "commit": "HEAD",
+      "reason": "FIRE-04 rigid bodies on their faces, shielding and reflecting; arch drag blend; ground wave negative phase",
+      "grew": 1
     }
   ],
   "items": {
@@ -17614,7 +17620,7 @@
     "@margoengine/physics/drainage-fog": 8025,
     "@margoengine/physics/earth": 3456,
     "@margoengine/physics/entry": 14608,
-    "@margoengine/physics/explosive": 31925,
+    "@margoengine/physics/explosive": 36578,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

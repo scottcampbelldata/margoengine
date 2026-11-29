@@ -220,7 +220,8 @@ test("the explosives' direct call: a blast given the solver as its breakables ad
     const taker = target === 'solver' ? solver : breakables;
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
       .add(new RigidSolver(), { physics })
-      .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 1 }] })
+      // 30 kg, so at 20 m (Z 6.4) the positive phase outweighs the charted negative one and the panel is pushed away.
+      .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 30 }] })
       .add(blast, {
         physics,
         breakables: {

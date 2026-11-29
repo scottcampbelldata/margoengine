@@ -25,16 +25,13 @@ import {
   type Atmosphere,
   type BlastPoint,
   blastAt,
-  dragImpulseSoFar,
-  impulseSoFar,
   machTransition,
-  negativeImpulseSoFar,
   overpressureAt,
-  projectedArea,
   reflectionCoefficient,
   scaledOverpressure,
   triplePointHeight,
 } from './blast.js';
+import { colliderFaces } from './body-faces.js';
 import { freeAirEquivalent } from './charge.js';
 import { type FaceWave, faceImpulse, facePressure, faceWave } from './face-load.js';
 import {
@@ -113,15 +110,37 @@ export interface BlastOptions {
   readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
 }
 
+/** One face to load: its centre and outward normal, area, the H, W and depth that set its clearing and span, the
+ * obstacle it belongs to (it does not shield itself), and its envelope's top for a rear wall (null for a free body). */
+interface FaceSpec {
+  readonly c: Vec3;
+  readonly n: Vec3;
+  readonly area: number;
+  readonly H: number;
+  readonly W: number;
+  readonly depth: number;
+  readonly own: number;
+  readonly rearTop: number | null;
+}
+
+/** A charge going off: where, its free-air energy, whether on the ground, when, and the step's span. */
+interface ChargeSpec {
+  readonly src: Vec3;
+  readonly energy: number;
+  readonly surface: boolean;
+  readonly time: number;
+  readonly start: number;
+  readonly end: number;
+}
+
+/** What stands in the blast's way: obstacles by owner (envelopes by id, bodies by -1 - row) and the walls that reflect. */
+interface Scene {
+  readonly obstacles: Map<number, Obstacle>;
+  readonly walls: { env: number; wall: Wall }[];
+}
+
 /** Slots of a charge and body's delivered impulse: a vector for the incident wave, one for the ground-reflected wave. */
 const SLOTS = 6;
-
-/** A wave a body meets: the blast at its distance, the way it travels, and its strength over the free-air blast's. */
-interface Wave {
-  readonly point: BlastPoint;
-  readonly direction: Vec3;
-  readonly strength: number;
-}
 
 /** The work a step did. */
 export interface BlastCounts {
@@ -354,90 +373,89 @@ export class BlastSolver implements Solver<BlastParams> {
       // Past the reach's arrival and both phases, nothing is left to apply.
       if (start - time > far.arrival + far.duration + Math.max(far.negativeDuration, far.reflectedNegativeDuration))
         continue;
-      if (faceLoads)
-        this.loadFaces(o / EXPLOSION_WORDS, src, energy, surface, time, start, end, faceArrays, tops!, scene!, faceLoads, bodies, impulses);
+      const spec: ChargeSpec = { src, energy, surface, time, start, end };
+      // The bodies in reach that are not a structure's: loaded on their colliders' faces, and in the way of the blast for
+      // the rest, their boxes shielding and their upright faces of a square metre or more reflecting.
       const found = this.physics!.intersectAabb(
         [src[0] - reach, src[1] - reach, src[2] - reach],
         [src[0] + reach, src[1] + reach, src[2] + reach],
       );
+      const loaded: { row: number; faces: ReturnType<typeof colliderFaces>; centre: Vec3; half: Vec3 }[] = [];
+      const obstacles = new Map<number, Obstacle>(scene?.obstacles ?? []);
+      const walls = [...(scene?.walls ?? [])];
       for (const body of found) {
         if (body.type !== 'dynamic' || body.colliders.length === 0 || faced.has(body.row)) continue;
         const row = body.row;
         if (row * BODY_WORDS + 16 >= bodies.length || !(bodies[row * BODY_WORDS + 16]! > 0)) continue;
-        const min = [Infinity, Infinity, Infinity],
-          max = [-Infinity, -Infinity, -Infinity];
+        const min: [number, number, number] = [Infinity, Infinity, Infinity],
+          max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+        const faces = [];
         for (const collider of body.colliders) {
           const box = collider.aabb();
           for (let k = 0; k < 3; k++) {
             min[k] = Math.min(min[k]!, box.min[k]!);
             max[k] = Math.max(max[k]!, box.max[k]!);
           }
+          faces.push(...colliderFaces(collider));
         }
-        const centre: Vec3 = [(min[0]! + max[0]!) / 2, (min[1]! + max[1]!) / 2, (min[2]! + max[2]!) / 2];
-        const half: Vec3 = [(max[0]! - min[0]!) / 2, (max[1]! - min[1]!) / 2, (max[2]! - min[2]!) / 2];
-        const d: Vec3 = [centre[0] - src[0], centre[1] - src[1], centre[2] - src[2]];
-        const r = hypot(d[0], d[1], d[2]);
-        if (!(r > 0) || r > reach) continue;
-        const n: Vec3 = [d[0] / r, d[1] / r, d[2] / r];
+        const centre: Vec3 = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2, (min[2] + max[2]) / 2];
+        const half: Vec3 = [(max[0] - min[0]) / 2, (max[1] - min[1]) / 2, (max[2] - min[2]) / 2];
+        if (!(hypot(centre[0] - src[0], centre[1] - src[1], centre[2] - src[2]) <= reach)) continue;
+        loaded.push({ row, faces, centre, half });
+        obstacles.set(-1 - row, { min, max });
+        for (const face of faces)
+          if (Math.abs(face.normal[1]) < 0.5 && face.area >= 1)
+            walls.push({
+              env: -1 - row,
+              wall: { centre: face.centre, normal: face.normal, halfWidth: face.a, halfHeight: face.b },
+            });
+      }
+      const world: Scene = { obstacles, walls };
+      if (faceLoads) this.loadFaces(o / EXPLOSION_WORDS, spec, faceArrays, tops!, world, faceLoads, bodies, impulses);
+      for (const { row, faces, centre } of loaded) {
         const slot = ((o / EXPLOSION_WORDS) * this.rows + row) * SLOTS;
         if (slot + SLOTS > delivered.length) continue;
-        // The waves it meets: the incident one, and for a charge in the air its reflection off the ground, merged with it
-        // into a Mach stem below the triple point.
-        let incident: Wave = { point: blastAt(energy, r, this.air, surface), direction: n, strength: 1 };
-        let reflectedWave: Wave | null = null;
-        const height = this.groundHeight === null ? 0 : src[1] - this.groundHeight;
-        if (this.groundHeight !== null && rows[o + 6]! === 0 && height > 0) {
-          const across = hypot(d[0], d[2]);
-          const toGround = hypot(across, height);
-          const onGround = blastAt(energy, toGround, this.air);
-          const alphaGround = atan2(across, height);
-          const groundCr = reflectionCoefficient(onGround.overpressure, alphaGround, this.air.pressure ?? 101325);
-          const transition = machTransition(onGround.overpressure, this.air.pressure ?? 101325);
-          const stem = alphaGround > transition ? triplePointHeight(energy, height, across) : 0;
-          if (stem > 0 && centre[1] - this.groundHeight < stem && across > 0)
-            incident = {
-              point: onGround,
-              direction: [d[0] / across, 0, d[2] / across],
-              strength: groundCr,
-            };
-          else {
-            const image: Vec3 = [centre[0] - src[0], centre[1] - (2 * this.groundHeight - src[1]), centre[2] - src[2]];
-            const ri = hypot(image[0], image[1], image[2]);
-            if (ri > 0 && groundCr > 1)
-              reflectedWave = {
-                point: blastAt(energy, ri, this.air),
-                direction: [image[0] / ri, image[1] / ri, image[2] / ri],
-                strength: groundCr - 1,
-              };
-          }
+        // Each face's impulse so far, inward at its centre, summed over the body with its moment about the body's centre
+        // of mass, less what was delivered: so a body that moves during the blast gets the whole of it once.
+        const o7 = row * BODY_WORDS;
+        const com: Vec3 = [bodies[o7 + 7]!, bodies[o7 + 8]!, bodies[o7 + 9]!];
+        const target = [0, 0, 0, 0, 0, 0];
+        for (const face of faces) {
+          const load = this.loadOn(
+            {
+              c: face.centre,
+              n: face.normal,
+              area: face.area,
+              H: face.b,
+              W: 2 * face.a,
+              depth: 2 * face.a,
+              own: -1 - row,
+              rearTop: null,
+            },
+            spec,
+            world,
+          );
+          if (!load) continue;
+          const j: Vec3 = [-face.normal[0] * load.target, -face.normal[1] * load.target, -face.normal[2] * load.target];
+          const arm: Vec3 = [face.centre[0] - com[0], face.centre[1] - com[1], face.centre[2] - com[2]];
+          target[0] += j[0];
+          target[1] += j[1];
+          target[2] += j[2];
+          target[3] += arm[1] * j[2] - arm[2] * j[1];
+          target[4] += arm[2] * j[0] - arm[0] * j[2];
+          target[5] += arm[0] * j[1] - arm[1] * j[0];
         }
-        const j = [0, 0, 0];
-        const since = end - time;
-        // Each wave's arrived impulse on the box, as a vector, less what was delivered: so a body that moves during the
-        // blast gets the whole of it once.
-        const deliver = (wave: Wave | null, base: number) => {
-          const target = wave ? this.load(wave, half, since) : [0, 0, 0];
-          for (let k = 0; k < 3; k++) {
-            j[k] = j[k]! + target[k]! - delivered[slot + base + k]!;
-            delivered[slot + base + k] = target[k]!;
-          }
-        };
-        deliver(incident, 0);
-        deliver(reflectedWave, 3);
-        if (j[0] === 0 && j[1] === 0 && j[2] === 0) continue;
-        const at = row * BODY_WORDS,
-          w = row * IMPULSE_WORDS;
-        const arm: Vec3 = [centre[0] - bodies[at + 7]!, centre[1] - bodies[at + 8]!, centre[2] - bodies[at + 9]!];
-        const [jx, jy, jz] = j as [number, number, number];
-        impulses[w] = impulses[w]! + jx;
-        impulses[w + 1] = impulses[w + 1]! + jy;
-        impulses[w + 2] = impulses[w + 2]! + jz;
-        impulses[w + 3] = impulses[w + 3]! + (arm[1] * jz - arm[2] * jy);
-        impulses[w + 4] = impulses[w + 4]! + (arm[2] * jx - arm[0] * jz);
-        impulses[w + 5] = impulses[w + 5]! + (arm[0] * jy - arm[1] * jx);
-        this.breakables?.applyImpact(centre, [jx, jy, jz]);
+        const dj = [0, 0, 0, 0, 0, 0];
+        for (let k = 0; k < 6; k++) {
+          dj[k] = target[k]! - delivered[slot + k]!;
+          delivered[slot + k] = target[k]!;
+        }
+        if (dj.every((v) => v === 0)) continue;
+        const w = row * IMPULSE_WORDS;
+        for (let k = 0; k < 6; k++) impulses[w + k] = impulses[w + k]! + dj[k]!;
+        this.breakables?.applyImpact(centre, [dj[0]!, dj[1]!, dj[2]!]);
         this.loads++;
-        this.total += hypot(jx, jy, jz);
+        this.total += hypot(dj[0]!, dj[1]!, dj[2]!);
       }
     }
   }
@@ -553,28 +571,159 @@ export class BlastSolver implements Solver<BlastParams> {
   }
 
   /**
-   * Loads the structures' faces with charge `charge` (at `src`, of `energy` J, gone off at `time`) over the step from `start`
-   * to `end`: each face's wave by face-load.ts, its impulse so far less what was delivered applied to its body inward at its
-   * centre, and its row of the face loads.
+   * The blast of one charge on one face over the step: the impulse it has pushed in so far (N s, the face's area times the
+   * waves' impulse per area), its net pressure at the step's end, when the first wave reached it and the step's highest
+   * pressure; null until a wave could have reached it. The waves: the direct one (bent round what stands between and
+   * weakened by the turn), the echoes of walls that face the charge and the face, and for a charge in the air over the
+   * ground its reflection there (a Mach stem below the triple point, merged with the direct wave), each with its negative
+   * phase.
+   */
+  private loadOn(
+    face: FaceSpec,
+    charge: ChargeSpec,
+    scene: Scene,
+  ): { target: number; pressure: number; arrival: number; peak: number } | null {
+    const { c, n, area, H, W, depth, own, rearTop } = face;
+    const { src, energy, surface, time, start, end } = charge;
+    const ambient = this.air.pressure ?? 101325;
+    const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
+    // Until the earliest any wave could reach the face (its nearest point by the straight line, which every bent or
+    // reflected path is at least as long as), there is nothing to work out.
+    const straight = hypot(c[0] - src[0], c[1] - src[1], c[2] - src[2]);
+    const nearest = Math.max(straight - (H + W + depth), straight * 1e-3);
+    if (end - time < blastAt(energy, nearest, this.air, surface).arrival) return null;
+    this.waveCount++;
+    const waves: { wave: FaceWave; arrival: number; primary: boolean }[] = [];
+    const incidence = (from: Vec3) => {
+      const d: Vec3 = [c[0] - from[0], c[1] - from[1], c[2] - from[2]];
+      const l = hypot(d[0], d[1], d[2]);
+      return l > 0 ? -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / l : 1;
+    };
+    // The ground under a charge in the air: its reflection, or below the triple point the Mach stem.
+    const height = this.groundHeight === null ? 0 : src[1] - this.groundHeight;
+    let stem: BlastPoint | null = null,
+      groundEcho: { point: BlastPoint; from: Vec3 } | null = null;
+    if (this.groundHeight !== null && !surface && height > 0) {
+      const across = hypot(c[0] - src[0], c[2] - src[2]);
+      const onGround = blastAt(energy, hypot(across, height), this.air);
+      const alphaGround = atan2(across, height);
+      const groundCr = reflectionCoefficient(onGround.overpressure, alphaGround, ambient);
+      const transition = machTransition(onGround.overpressure, ambient);
+      const tripleHeight = alphaGround > transition ? triplePointHeight(energy, height, across) : 0;
+      if (tripleHeight > 0 && c[1] - this.groundHeight < tripleHeight && across > 0) stem = scaleBlast(onGround, groundCr, ambient);
+      else if (groundCr > 1) {
+        const image: Vec3 = [src[0], 2 * this.groundHeight - src[1], src[2]];
+        const ri = hypot(c[0] - image[0], c[1] - image[1], c[2] - image[2]);
+        if (ri > 0) groundEcho = { point: scaleBlast(blastAt(energy, ri, this.air), groundCr - 1, ambient), from: image };
+      }
+    }
+    // The direct wave: seen from the charge, or round what stands between.
+    const lookout: Vec3 = [c[0] + n[0] * 0.01, c[1] + n[1] * 0.01, c[2] + n[2] * 0.01];
+    const bent = stem ? null : this.shadowPath(src, lookout, scene.obstacles, own);
+    const from: Vec3 = stem ? [src[0], c[1], src[2]] : bent ? bent.via : src;
+    const leg = hypot(c[0] - from[0], c[1] - from[1], c[2] - from[2]);
+    if (!(leg > 0)) return null;
+    const r = bent ? bent.length : straight;
+    const cos = incidence(from);
+    // Where the face's wave starts: a face toward the charge at its centre; one along the wave at its near edge, half its
+    // span nearer; a structure's rear wall at its envelope's back top edge, the wave then crossing its height.
+    let distance = r,
+      span = 0;
+    if (cos <= 0) {
+      if (cos < -0.5 && !bent && rearTop !== null) {
+        distance = hypot(c[0] - src[0], rearTop - src[1], c[2] - src[2]);
+        span = Math.max(0, rearTop - c[1]) * 2;
+      } else {
+        // The span the wave crosses: a structure's depth along it; a body face's extent times the sine of its incidence.
+        span = rearTop === null && own < 0 ? depth * Math.sqrt(Math.max(0, 1 - cos * cos)) : depth;
+        distance = Math.max(r - span / 2, r * 1e-3);
+      }
+    }
+    let point: BlastPoint;
+    if (stem) point = stem;
+    else {
+      const free = blastAt(energy, distance, this.air, surface);
+      if (bent) this.shadowCount++;
+      point = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
+    }
+    if (point.overpressure < this.threshold) return null;
+    waves.push({ wave: faceWave(this.phases(point), cos, H, W, span, ambient, c0), arrival: point.arrival, primary: true });
+    if (groundEcho && groundEcho.point.overpressure >= this.threshold) {
+      const gcos = incidence(groundEcho.from);
+      waves.push({
+        wave: faceWave(this.phases(groundEcho.point), gcos, H, W, gcos <= 0 ? depth : 0, ambient, c0),
+        arrival: groundEcho.point.arrival,
+        primary: false,
+      });
+    }
+    // Channelling: the walls of others that face the charge and this face reflect a second wave to it.
+    for (const { env: other, wall } of scene.walls) {
+      if (other === own) continue;
+      const image = wallImage(src, c, wall);
+      if (!image) continue;
+      this.reflectionCount++;
+      const echo = this.echo(src, c, image, energy, surface, ambient, c0);
+      if (!echo || echo.overpressure < this.threshold) continue;
+      const ecos = incidence(image.at);
+      waves.push({
+        wave: faceWave(this.phases(echo), ecos, H, W, ecos <= 0 ? depth : 0, ambient, c0),
+        arrival: echo.arrival,
+        primary: false,
+      });
+    }
+    let target = 0,
+      pressure = 0,
+      peak = -Infinity;
+    for (const { wave, arrival, primary } of waves) {
+      const since = end - time - arrival;
+      target += area * faceImpulse(wave, since);
+      if (since > 0) pressure += facePressure(wave, since);
+      if (primary) {
+        // The step's highest pressure: at its end, at the wave's arrival, and for a face along the wave where its span's
+        // average peaks (once the wave has crossed it, or the positive phase has passed, whichever is first), if inside.
+        const before = start - time - arrival;
+        for (const at of [0, Math.min(wave.crossing, wave.point.duration)])
+          if (at > before && at <= since) peak = Math.max(peak, facePressure(wave, at));
+      }
+    }
+    return { target, pressure, arrival: time + point.arrival, peak: Math.max(peak, pressure) };
+  }
+
+  /** The blast point as the solver applies it: without its negative phase when `negativePhase` is off. */
+  private phases(point: BlastPoint): BlastPoint {
+    if (this.negative) return point;
+    return { ...point, negativeImpulse: 0, underpressure: 0, reflectedNegativeImpulse: 0, reflectedUnderpressure: 0 };
+  }
+
+  /** Pushes `impulse` (N s, a vector) into body `row` at world point `at`. */
+  private push(impulses: Float64Array, bodies: Float32Array, row: number, at: Vec3, j: Vec3): void {
+    const o = row * BODY_WORDS,
+      w = row * IMPULSE_WORDS;
+    if (o + 9 >= bodies.length || w + 5 >= impulses.length) return;
+    const arm: Vec3 = [at[0] - bodies[o + 7]!, at[1] - bodies[o + 8]!, at[2] - bodies[o + 9]!];
+    impulses[w] = impulses[w]! + j[0];
+    impulses[w + 1] = impulses[w + 1]! + j[1];
+    impulses[w + 2] = impulses[w + 2]! + j[2];
+    impulses[w + 3] = impulses[w + 3]! + (arm[1] * j[2] - arm[2] * j[1]);
+    impulses[w + 4] = impulses[w + 4]! + (arm[2] * j[0] - arm[0] * j[2]);
+    impulses[w + 5] = impulses[w + 5]! + (arm[0] * j[1] - arm[1] * j[0]);
+  }
+
+  /**
+   * Loads the structures' faces with charge number `charge`: each face's impulse so far less what was delivered, applied to
+   * its body inward at its centre, and its row of the face loads.
    */
   private loadFaces(
     charge: number,
-    src: Vec3,
-    energy: number,
-    surface: boolean,
-    time: number,
-    start: number,
-    end: number,
+    spec: ChargeSpec,
     faceArrays: readonly Float64Array[],
     tops: Map<number, number>,
-    scene: { obstacles: Map<number, Obstacle>; walls: { env: number; wall: Wall }[] },
+    scene: Scene,
     faceLoads: Float64Array,
     bodies: Float32Array,
     impulses: Float64Array,
   ): void {
     const host = this.live();
-    const ambient = this.air.pressure ?? 101325;
-    const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
     const delivered = new Float64Array(
       host.memory.buffer,
       this.faceDelivered!.byteOffset,
@@ -588,143 +737,34 @@ export class BlastSolver implements Solver<BlastParams> {
         if (!(row >= 0 && area > 0)) continue;
         const slot = charge * this.faceRows + index;
         if (slot >= delivered.length) continue;
-        const c: Vec3 = [words[f + 1]!, words[f + 2]!, words[f + 3]!];
-        const n: Vec3 = [words[f + 4]!, words[f + 5]!, words[f + 6]!];
-        const H = words[f + 9]!,
-          W = words[f + 10]!,
-          depth = words[f + 11]!;
         const env = words[f + 8]!;
-        // Until the earliest any wave could reach the face (its nearest point by the straight line, which every bent or
-        // reflected path is at least as long as), there is nothing to work out.
-        const straight = hypot(c[0] - src[0], c[1] - src[1], c[2] - src[2]);
-        const nearest = Math.max(straight - (H + W + depth), straight * 1e-3);
-        if (end - time < blastAt(energy, nearest, this.air, surface).arrival) continue;
-        // Seen from the charge, or round what stands between: then the wave comes from the edge it bent at, the blast at
-        // the bent path's length, weakened by the turn.
-        const lookout: Vec3 = [c[0] + n[0] * 0.01, c[1] + n[1] * 0.01, c[2] + n[2] * 0.01];
-        const bent = this.shadowPath(src, lookout, scene.obstacles, env);
-        const from = bent ? bent.via : src;
-        const d: Vec3 = [c[0] - from[0], c[1] - from[1], c[2] - from[2]];
-        const leg = hypot(d[0], d[1], d[2]);
-        if (!(leg > 0)) continue;
-        const r = bent ? bent.length : leg;
-        const cos = -(n[0] * d[0] + n[1] * d[1] + n[2] * d[2]) / leg;
-        // Where the face's wave starts: a face toward the charge at its centre; one along the wave at its near edge, half
-        // its span nearer; one turned away (a rear wall) at the envelope's back top edge, the wave then crossing its height.
-        let distance = r,
-          span = 0;
-        if (cos <= 0) {
-          if (cos < -0.5 && !bent) {
-            const top = tops.get(env) ?? c[1];
-            distance = hypot(c[0] - src[0], top - src[1], c[2] - src[2]);
-            span = Math.max(0, top - c[1]) * 2;
-          } else {
-            span = depth;
-            distance = Math.max(r - depth / 2, r * 1e-3);
-          }
-        }
-        const free = blastAt(energy, distance, this.air, surface);
-        this.waveCount++;
-        if (bent) this.shadowCount++;
-        const point = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
-        if (point.overpressure < this.threshold) continue;
-        const wave: FaceWave = faceWave(point, cos, H, W, span, ambient, c0);
-        // Channelling: the walls of other envelopes that face the charge and this face reflect a second wave to it.
-        const echoes: { wave: FaceWave; arrival: number }[] = [];
-        for (const { env: other, wall } of scene.walls) {
-          if (other === env) continue;
-          const image = wallImage(src, c, wall);
-          if (!image) continue;
-          this.reflectionCount++;
-          const echo = this.echo(src, c, image, energy, surface, ambient, c0);
-          if (!echo) continue;
-          if (echo.overpressure < this.threshold) continue;
-          const e: Vec3 = [c[0] - image.at[0], c[1] - image.at[1], c[2] - image.at[2]];
-          const le = hypot(e[0], e[1], e[2]);
-          if (!(le > 0)) continue;
-          const ecos = -(n[0] * e[0] + n[1] * e[1] + n[2] * e[2]) / le;
-          echoes.push({ wave: faceWave(echo, ecos, H, W, ecos <= 0 ? depth : 0, ambient, c0), arrival: echo.arrival });
-        }
-        const since = end - time - point.arrival;
-        let target = area * faceImpulse(wave, since);
-        for (const echo of echoes) target += area * faceImpulse(echo.wave, end - time - echo.arrival);
-        const dj = target - delivered[slot]!;
-        delivered[slot] = target;
+        const face: FaceSpec = {
+          c: [words[f + 1]!, words[f + 2]!, words[f + 3]!],
+          n: [words[f + 4]!, words[f + 5]!, words[f + 6]!],
+          area,
+          H: words[f + 9]!,
+          W: words[f + 10]!,
+          depth: words[f + 11]!,
+          own: env,
+          rearTop: tops.get(env) ?? null,
+        };
+        const load = this.loadOn(face, spec, scene);
+        if (!load) continue;
+        const dj = load.target - delivered[slot]!;
+        delivered[slot] = load.target;
         const out = index * FACE_LOAD_WORDS;
-        if (since > 0) {
-          let pressure = facePressure(wave, since);
-          for (const echo of echoes) pressure += facePressure(echo.wave, end - time - echo.arrival);
-          faceLoads[out] = faceLoads[out]! + pressure;
-          const arrived = time + point.arrival;
-          if (faceLoads[out + 2]! < 0 || arrived < faceLoads[out + 2]!) faceLoads[out + 2] = arrived;
-          // The step's highest pressure: at its end, at the wave's arrival, and for a face along the wave where its span's
-          // average peaks (once the wave has crossed it, or the positive phase has passed, whichever is first), if inside.
-          let peak = pressure;
-          const from = start - time - point.arrival;
-          for (const at of [0, Math.min(wave.crossing, point.duration)])
-            if (at > from && at <= since) peak = Math.max(peak, facePressure(wave, at));
-          if (peak > faceLoads[out + 3]!) faceLoads[out + 3] = peak;
+        if (spec.end - spec.time > load.arrival - spec.time) {
+          faceLoads[out] = faceLoads[out]! + load.pressure;
+          if (faceLoads[out + 2]! < 0 || load.arrival < faceLoads[out + 2]!) faceLoads[out + 2] = load.arrival;
+          if (load.peak > faceLoads[out + 3]!) faceLoads[out + 3] = load.peak;
         }
         if (dj === 0) continue;
         faceLoads[out + 1] = faceLoads[out + 1]! + dj;
         // Pressure pushes inward, against the outward normal, at the face's centre.
-        const j: Vec3 = [-n[0] * dj, -n[1] * dj, -n[2] * dj];
-        const at = row * BODY_WORDS,
-          w = row * IMPULSE_WORDS;
-        if (at + 9 >= bodies.length || w + 5 >= impulses.length) continue;
-        const arm: Vec3 = [c[0] - bodies[at + 7]!, c[1] - bodies[at + 8]!, c[2] - bodies[at + 9]!];
-        impulses[w] = impulses[w]! + j[0];
-        impulses[w + 1] = impulses[w + 1]! + j[1];
-        impulses[w + 2] = impulses[w + 2]! + j[2];
-        impulses[w + 3] = impulses[w + 3]! + (arm[1] * j[2] - arm[2] * j[1]);
-        impulses[w + 4] = impulses[w + 4]! + (arm[2] * j[0] - arm[0] * j[2]);
-        impulses[w + 5] = impulses[w + 5]! + (arm[0] * j[1] - arm[1] * j[0]);
+        this.push(impulses, bodies, row, face.c, [-face.n[0] * dj, -face.n[1] * dj, -face.n[2] * dj]);
         this.faceCount++;
         this.total += Math.abs(dj);
       }
-  }
-
-  /**
-   * The impulse, N s, a wave has given a box of half extents `half` by `since` seconds after the detonation (diffraction and
-   * drag loading). The faces it meets take the side-on pressure (positive phase, then negative), plus the reflected excess
-   * over side-on at each face's angle of incidence until that face clears, 4 S / ((1 + S / G) c0) with S and G the smaller
-   * and larger of its half sides (UFC 3-340-02's clearing time, as the JRC restates it, eq 13); the faces behind take the
-   * same side-on pressure a transit time L / U later, pushing back; and the blast wind drags on the area it sees.
-   */
-  private load(wave: Wave, half: Vec3, since: number): number[] {
-    const { point, direction, strength } = wave;
-    const ambient = this.air.pressure ?? 101325;
-    const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
-    const t = since - point.arrival;
-    const out = [0, 0, 0];
-    if (!(t > 0)) return out;
-    const p = point.overpressure * strength;
-    const sideOn = (tt: number) =>
-      strength * (impulseSoFar(point, tt) - (this.negative ? negativeImpulseSoFar(point, tt) : 0));
-    const length =
-      2 * (Math.abs(direction[0]) * half[0] + Math.abs(direction[1]) * half[1] + Math.abs(direction[2]) * half[2]);
-    const transit = length / (c0 * Math.sqrt(1 + ((2.4 / 2.8) * p) / ambient));
-    const behind = sideOn(t - transit);
-    const front = sideOn(t);
-    for (let axis = 0; axis < 3; axis++) {
-      const c = direction[axis]!;
-      if (!(Math.abs(c) > 1e-12)) continue;
-      const a = half[(axis + 1) % 3]!,
-        b = half[(axis + 2) % 3]!;
-      const area = 4 * a * b;
-      const alpha = atan2(Math.sqrt(Math.max(0, 1 - c * c)), Math.abs(c));
-      const cr = reflectionCoefficient(p, Math.min(alpha, Math.PI / 2), ambient);
-      const S = Math.min(a, b),
-        G = Math.max(a, b);
-      const clearing = (4 * S) / ((1 + S / G) * c0);
-      const excess = (cr - 1) * strength * impulseSoFar(point, Math.min(t, clearing));
-      // The facing face pushes along the wave's travel on this axis; the one behind pushes back.
-      out[axis] = Math.sign(c) * area * (front + excess - behind);
-    }
-    const q = strength * strength * dragImpulseSoFar(point, t);
-    const drag = projectedArea(half, direction) * this.drag * q;
-    for (let k = 0; k < 3; k++) out[k] = out[k]! + direction[k]! * drag;
-    return out;
   }
 
   exportPorts(tick: number): readonly Port[] {
@@ -800,15 +840,45 @@ export class BlastSolver implements Solver<BlastParams> {
       const energy = BlastSolver.energyOf(rows, o);
       const since = time - rows[o + 3]!;
       const surface = rows[o + 6]! > 0;
+      // The rigid bodies about the line from the charge to the point stand in the way too, and their faces reflect.
+      const obstacles = new Map<number, Obstacle>(scene?.obstacles ?? []);
+      const walls = [...(scene?.walls ?? [])];
+      if (this.physics) {
+        const lo: Vec3 = [Math.min(src[0], point[0]), Math.min(src[1], point[1]), Math.min(src[2], point[2])];
+        const hi: Vec3 = [Math.max(src[0], point[0]), Math.max(src[1], point[1]), Math.max(src[2], point[2])];
+        const pad = 0.5 * hypot(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
+        for (const body of this.physics.intersectAabb(
+          [lo[0] - pad, lo[1] - pad, lo[2] - pad],
+          [hi[0] + pad, hi[1] + pad, hi[2] + pad],
+        )) {
+          if (body.colliders.length === 0) continue;
+          const min: [number, number, number] = [Infinity, Infinity, Infinity],
+            max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+          for (const collider of body.colliders) {
+            const box = collider.aabb();
+            for (let k = 0; k < 3; k++) {
+              min[k] = Math.min(min[k]!, box.min[k]!);
+              max[k] = Math.max(max[k]!, box.max[k]!);
+            }
+            for (const face of colliderFaces(collider))
+              if (Math.abs(face.normal[1]) < 0.5 && face.area >= 1)
+                walls.push({
+                  env: -1 - body.row,
+                  wall: { centre: face.centre, normal: face.normal, halfWidth: face.a, halfHeight: face.b },
+                });
+          }
+          obstacles.set(-1 - body.row, { min, max });
+        }
+      }
       // The direct wave, bent round what stands between and weakened by the turn.
-      const bent = this.shadowPath(src, point, scene?.obstacles ?? new Map(), -1);
+      const bent = this.shadowPath(src, point, obstacles, -1);
       const r = bent ? bent.length : hypot(point[0] - src[0], point[1] - src[1], point[2] - src[2]);
       if (!(r > 0)) continue;
       const free = blastAt(energy, r, this.air, surface);
       const blast = bent ? scaleBlast(free, shadowFactor(free.overpressure, bent.turn, ambient), ambient) : free;
       p += overpressureAt(blast, since - blast.arrival);
       // And the walls' reflections.
-      for (const { wall } of scene?.walls ?? []) {
+      for (const { wall } of walls) {
         const image = wallImage(src, point, wall);
         if (!image) continue;
         const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
