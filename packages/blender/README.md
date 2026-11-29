@@ -258,6 +258,34 @@ engine.start();
 
 `parseMargoComponents(engine, bytes, options)` reads local bytes. `margoComponents(decodeMargo(bytes))` gives the document with the extensions and the scripts it names, without a GPU. Physics loads `@margoengine/physics` only when an object has a collider, body or trigger (pass `physics` to add to an existing world, else one is made on the engine); point and spot lights need `clustered` (a `@margoengine/clustered` instance), and the first directional light becomes the engine's light. A tag that cannot be read (a wrong value, a tag on the wrong kind of object, a misspelt tag such as `margo:colider`) fails by object name, and so does a script name missing from `scripts`, before any GPU work. Other `margo:` properties stay plain data. Static files only: an animated file's tags are not read. On a real Blender 5.2.3 export, the real solver drops a tagged 1 m crate and a 0.5 m ball onto a tagged floor and they rest within 1 cm of where the mechanics put them (claim LIM-396).
 
+## Grading scanned colour maps to a measured albedo (`grade.py`)
+
+A photogrammetry scan's colour map holds its capture light, and its atlas leaves black gutters between the UV
+islands (a third of the image on the Poly Haven rock sets). `grade.py` in the add-on grades the map to a measured
+albedo, such as a `@margoengine/materials` measured value, over the texels the object's own triangles cover only:
+a whole-image mean counts the gutters and leaves the rock brighter than the target by their share
+(KB-TREELINE-ROCKGRADE1, 1.29 to 1.50 times). `grade_object` gives each base colour image a copy graded on this
+object's islands (an atlas shared by several scans is graded per object) and points the material at it. Options,
+with their defaults: `desaturate` 0 (blend toward each texel's luminance first), `flatten` 0 (divide out that share
+of the slow luminance changes within 1/32 of the image, so uneven capture light and blotches even out while grain
+and cracks keep their contrast), `suffix` `"graded"` (the copy is `<image>_<suffix>`). The covered mean meets the
+target to within the clip at 1. Run in Blender (background is fine) with the add-on folder on the path:
+
+```python
+import sys
+sys.path.insert(0, "tools/blender-addon")
+import bpy
+import grade
+
+for obj in bpy.context.scene.objects:
+    if obj.type == "MESH" and obj.data.uv_layers:
+        # Front Range granite (ECOSTRESS, the `granite` of @margoengine/materials), weathered to 0.75 of it.
+        print(obj.name, grade.grade_object(obj, (0.2032, 0.168, 0.1402), desaturate=0.5, flatten=0.5))
+```
+
+`uv_coverage(triangles, width, height)` and `grade_albedo(pixels, width, height, target, mask, ...)` are the same
+steps on numpy arrays in Blender's pixel order (rows from v = 0 up), with no Blender needed.
+
 ## Verification
 
 After `npm run build:packages`:
@@ -265,6 +293,7 @@ After `npm run build:packages`:
 ```sh
 npm test --workspace @margoengine/blender
 python tools/blender-addon/tests/test_format.py
+python tools/blender-addon/tests/test_grade.py
 python tools/blender-addon/tests/test_package.py
 npm run package:blender
 npm run modern:test:blender

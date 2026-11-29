@@ -683,17 +683,35 @@ both registry mirrors and the snapshot fingerprint.
 - **Owner:** AERO-01 (Codex, in flight). Found by lane P; not changed, as the row's work is in progress. The fix is the
   blueprint form the other kernels use, or the `import()` of the phase behind the entry that opts into native traction.
 
-### Open 2026-11-28: Above the Treeline's scanned rocks are 1.3 to 1.5 times too bright and blotchy (KB-TREELINE-ROCKGRADE1, film asset)
+### Fixed 2026-11-29: Above the Treeline's scanned rocks were 1.3 to 1.5 times too bright and blotchy (KB-TREELINE-ROCKGRADE1, blender add-on grade)
 
-- **Repro:** measure `showcase-films/treeline-rocks/textures/rock_moss_set_0{1,2}_granite.jpg` in the film's asset
-  library. 33.3 and 22.2 percent of the atlas texels are empty (black). Linear luma over the covered texels is 0.2596
-  and 0.2233, where the script's target (0.75 x measured granite) is 0.173, ratios 1.50 and 1.29. Luma of 16 px blocks
-  varies by a coefficient of 0.46 and 0.50 (95th over 5th percentile 4.7 and 5.0); the normal maps tilt 13.1 and 28.0
-  degrees on average (95th percentile 31.6 and 87.3).
-- **Cause:** `grade()` in the film's `build_treeline_rocks.py` scales the albedo by `target / lin.mean(axis=0)` over
-  every texel, the empty ones included, so covered texels come out brighter than the target by the empty share. The
-  blotches are the scan's own half-desaturated moss over a strong normal map on meshes cut to 3,000 triangles. The fix
-  belongs to the film's asset owner: average covered texels only and soften the albedo toward its local mean.
+- **Repro (before):** measure `showcase-films/treeline-rocks/textures/rock_moss_set_0{1,2}_granite.jpg` in the film's
+  asset library. 33.3 and 22.2 percent of the atlas texels are empty (black). Linear luma over the covered texels is
+  0.2596 and 0.2233, where the target (0.75 x measured granite) is 0.173, ratios 1.50 and 1.29. Luma of 16 px blocks
+  varies by a coefficient of 0.46 and 0.50 (95th over 5th percentile 4.7 and 5.0).
+- **Cause:** the rock build's own `grade()` scaled the albedo by `target / mean` over every texel of the atlas, the
+  empty gutters and the other scans' islands included, so the covered texels came out brighter than the target by
+  the empty share; and one graded atlas served every rock of a set, each rock covering about 6 percent of it. Nothing
+  in the engine's tools graded a scan to a measured albedo, so each asset script wrote its own. The blotches are mostly the
+  scans' uneven capture light over their half-desaturated moss.
+- **Fix:** `tools/blender-addon/grade.py`: `uv_coverage` finds the texels whose centres the object's triangles cover
+  (edge functions at texel centres, UVs repeat), `grade_albedo` takes the mean over those alone and leaves the rest,
+  solves the scale again after the clip at 1, and can `desaturate` and `flatten` (divide out a share of the slow
+  luminance changes within 1/32 of the image, homomorphic filtering, so blotches even out and grain keeps its
+  contrast); `grade_object` grades each base colour image per object into its own copy. The treeline rock build calls
+  it (desaturate 0.5, flatten 0.5) and writes one graded map per rock. README: packages/blender, "Grading scanned
+  colour maps".
+- **Evidence:** the rebuilt talus maps over each rock's own coverage (its near level's UVs): covered luma 1.000 to
+  1.004 of the target (the old maps, same coverage: 1.166, 0.998 and 1.104 for talus a, d and g); 16 px block luma
+  coefficient 0.23 to 0.37 (old 0.46, 0.26 and 0.44); 95th over 5th percentile 2.1 to 3.5 (old 4.7, 2.4 and 3.6).
+  Whole frames (`node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills`, RTX A6000,
+  WebGPU) against the 2026-11-28 round-11 stills: only the opening and shallow probes change visibly (the hero boulders
+  in the grass); they read darker and greyer, no longer chalky. Still weak: a white lichen streak on the near boulder's
+  top and a warm cast on the far one; the talus is too small to judge in the treeline and alpine probes.
+- **Regression:** `tools/blender-addon/tests/test_grade.py` (run by `packages/blender/tests/addon-python.test.js`):
+  "covered texels meet the target with a third of the atlas empty" fails on a whole-image mean (1.4 times and more).
+- **Sources:** in the module: Lagarde and de Rousiers 2014 (albedo calibrated to measured values); Meerdink et al.
+  2019 (ECOSTRESS); Oppenheim, Schafer and Stockham 1968 (homomorphic filtering); Pineda 1988 (edge functions).
 
 ### Open 2026-11-28: a biome species' `lod` changes nothing (KB-BIOMES-DEADFIELDS1, biomes)
 

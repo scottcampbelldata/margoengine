@@ -54,3 +54,32 @@ test('no test or check spawns a hard-coded python command', async () => {
     found = files.filter((file) => bare.test(readFileSync(join(root, file), 'utf8')));
   assert.deepEqual(found, [], 'start Python with findPython() from scripts/support/find-python.mjs');
 });
+
+// Regression (2026-11-29): the add-on's grade test needs numpy; the installed interpreter had none while the one on the
+// path had it, so the test failed with "No module named 'numpy'". With `modules`, every candidate is asked to import them.
+test('with modules, the first candidate that imports them is used, installed interpreters first', () => {
+  const home = mkdtempSync(join(tmpdir(), 'find-python-')),
+    folder = join(home, 'Python', 'pythoncore-3.11-64'),
+    exe = join(folder, 'python.exe');
+  try {
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(exe, '');
+    const asked = [];
+    const run = (command, args) => {
+      asked.push([command, args.join(' ')]);
+      if (command === 'python3') return refused();
+      return { status: command === 'python' ? 0 : 1 };
+    };
+    assert.equal(findPython({ run, platform: 'win32', env: { LOCALAPPDATA: home }, modules: ['numpy'] }), 'python');
+    assert.deepEqual(asked, [
+      [exe, '-I -c import numpy'],
+      ['python', '-I -c import numpy'],
+    ]);
+    assert.equal(findPython({ run: () => ({ status: 1 }), platform: 'linux', env: {}, modules: ['numpy'] }), undefined);
+    assert.throws(() => findPython({ run, platform: 'linux', env: {}, modules: ['numpy; import os'] }), TypeError);
+    // Without modules nothing changes: the installed interpreter, never probed.
+    assert.equal(findPython({ run: refused, platform: 'win32', env: { LOCALAPPDATA: home } }), exe);
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});
