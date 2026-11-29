@@ -8672,6 +8672,12 @@ The low camera check isolates the original band mechanism. The original film sti
   minute, in both broad phases (`kernel/tests/origin.rs`, `a_box_rides_a_deck_at_17_m_s_the_same_wherever_the_scene_starts`).
   The package API (`physics.shiftOrigin`, world coordinates in doubles at the boundary) follows; until it lands the bug
   stays open.
+- **Stage 2 (`KernelWorld`, 2026-11-29):** `KernelWorld.shiftOrigin(offset)` and `origin` (doubles); every method that
+  takes or gives a scene point converts in doubles (`setPose`, `setTarget`, a pulley's grounds, rays, shape casts,
+  projections, the `intersect*` queries, collider boxes, manifolds, distances, `contacts`, the soft probes), and `restore`
+  reads the snapshot's origin back. Raw `columns` are frame local. Regression `packages/physics/tests/origin-queries.test.js`:
+  a world built under a 1 km origin answers every point query as one built at home, moved by the origin, exactly, and a
+  class guard fails on any `KernelWorld` method not classed as taking scene points or none.
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run

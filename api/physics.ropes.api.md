@@ -1020,6 +1020,8 @@ class KernelWorld {
     readonly arena: Arena;
     constructor(bodies?: number, colliders?: number, options?: KernelWorldOptions);
     get columns(): Record<string, KernelColumn>;
+    get origin(): Vec3;
+    shiftOrigin(offset: readonly number[]): number;
     setContactModifier(modifier: ((row: number) => void) | null): void;
     get capacity(): number;
     get colliderCapacity(): number;

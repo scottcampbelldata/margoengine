@@ -32,6 +32,8 @@ interface KernelExports extends WebAssembly.Exports {
   world_set_iterations(iterations: number): void;
   world_iterations(): number;
   world_steps(): number;
+  world_shift_origin(dx: number, dy: number, dz: number): number;
+  world_origin(axis: number): number;
   world_step(dt: number): number;
   world_step_start(dt: number): number;
   world_broad_refresh(first: number, last: number, dt: number): number;
@@ -1110,6 +1112,13 @@ export class KernelWorld {
   private meshRows = 0;
   /** Sleepers whose kind changed: they wake before the next step, as Rapier's do. */
   private wakeAtStep: number[] = [];
+  // Where the world's zero lies in the scene, in doubles (KB-PHYS-POSEROUND1): every point method takes and gives scene
+  // coordinates and converts here, so callers never see the frame the columns are stored in. `#far` false keeps a world at
+  // the origin bit for bit as before (no add or subtract of zero, which would turn -0 into +0).
+  #ox = 0;
+  #oy = 0;
+  #oz = 0;
+  #far = false;
 
   /**
    * @param bodies Body rows to start with (default 1024); `reserve` adds more.
@@ -1176,10 +1185,57 @@ export class KernelWorld {
     return this.block.byteOffset;
   }
 
-  /** Every column by name, for example `columns.positionX[body]`; fresh views whenever the memory or the layout changed. */
+  /**
+   * Every column by name, for example `columns.positionX[body]`; fresh views whenever the memory or the layout changed. World
+   * places in them (poses, previous poses, centres, targets, boxes, list ends, contact points) are frame local: the scene
+   * point is the column plus {@link KernelWorld.origin}, which is zero until {@link KernelWorld.shiftOrigin} moves it.
+   */
   get columns(): Record<string, KernelColumn> {
     if (this.arena.memory.buffer !== this.#bound) this.bind();
     return this.#views;
+  }
+
+  /** Where the world's zero lies in the scene, in metres (doubles): the stored places are scene places minus this. */
+  get origin(): Vec3 {
+    return [this.#ox, this.#oy, this.#oz];
+  }
+  /**
+   * Moves the world's zero by `offset` metres (the new origin is the old plus it) and every stored world place by minus it,
+   * so a far scene steps in the f32 binades near zero. Nothing wakes, moves, pairs or fires. A whole multiple of a power of two
+   * at least the last place of every place that moves toward the zero is exact; a place that moves outward into a higher binade
+   * rounds once, a box outward. Call it between steps.
+   * @returns How many stored words rounded (0 for an exact shift).
+   * @throws MargoError (code `unsupported`) for an offset that is not three finite numbers, or an origin past 1e15.
+   * @throws MargoError (`state`) inside a step or while {@link KernelWorld.stepAsync} runs.
+   */
+  shiftOrigin(offset: readonly number[]): number {
+    const [dx, dy, dz] = [offset[0]!, offset[1]!, offset[2]!];
+    if (offset.length !== 3 || ![dx, dy, dz].every((v) => typeof v === 'number' && Number.isFinite(v)))
+      throw bodyInput('shiftOrigin takes three finite numbers of metres, [x, y, z].');
+    if (![this.#ox + dx, this.#oy + dy, this.#oz + dz].every((v) => Math.abs(v) <= 1e15))
+      throw bodyInput('An origin past 1e15 m leaves no numbers to step with; shift by less.');
+    if (this.stepping) throw new MargoError('state', 'shiftOrigin ran inside a step; shift between steps.');
+    const inexact = this.api.world_shift_origin(dx, dy, dz) >>> 0;
+    this.readOrigin();
+    return inexact;
+  }
+  private originAxis(axis: number): number {
+    return axis === 0 ? this.#ox : axis === 1 ? this.#oy : this.#oz;
+  }
+  private readOrigin(): void {
+    const { api } = this;
+    this.#ox = api.world_origin(0);
+    this.#oy = api.world_origin(1);
+    this.#oz = api.world_origin(2);
+    this.#far = this.#ox !== 0 || this.#oy !== 0 || this.#oz !== 0;
+  }
+  /** A scene point as the kernel stores it (scene minus origin, in doubles; the kernel rounds it to f32). */
+  private local(p: readonly number[]): [number, number, number] {
+    return this.#far ? [p[0]! - this.#ox, p[1]! - this.#oy, p[2]! - this.#oz] : [p[0]!, p[1]!, p[2]!];
+  }
+  /** A stored point as a scene point (stored plus origin, in doubles). */
+  private scene(x: number, y: number, z: number): [number, number, number] {
+    return this.#far ? [x + this.#ox, y + this.#oy, z + this.#oz] : [x, y, z];
   }
 
   private modifier: ((row: number) => void) | null = null;
@@ -1268,7 +1324,7 @@ export class KernelWorld {
       const points: KernelContactPoint[] = [];
       for (let at = row * 4; at < row * 4 + count; at++)
         points.push({
-          position: [c.contactX[at], c.contactY[at], c.contactZ[at]],
+          position: this.scene(c.contactX[at]!, c.contactY[at]!, c.contactZ[at]!),
           separation: c.contactSeparation[at],
           id: c.contactId[at],
           normalImpulse: c.contactNormalImpulse[at],
@@ -2254,10 +2310,11 @@ export class KernelWorld {
     collider: number,
     body: number,
   ): KernelRayHit | null {
+    const [ox, oy, oz] = this.local(origin);
     const found = this.api.query_ray(
-      origin[0]!,
-      origin[1]!,
-      origin[2]!,
+      ox,
+      oy,
+      oz,
       direction[0]!,
       direction[1]!,
       direction[2]!,
@@ -2286,12 +2343,13 @@ export class KernelWorld {
     collider: number,
     body: number,
   ): KernelRayHit[] {
-    const hits: KernelRayHit[] = [];
+    const hits: KernelRayHit[] = [],
+      [ox, oy, oz] = this.local(origin);
     for (let skip = 0, total = 1; skip < total; ) {
       total = this.api.query_ray_all(
-        origin[0]!,
-        origin[1]!,
-        origin[2]!,
+        ox,
+        oy,
+        oz,
         direction[0]!,
         direction[1]!,
         direction[2]!,
@@ -2427,16 +2485,8 @@ export class KernelWorld {
     collider: number,
     body: number,
   ): KernelProjection | null {
-    const found = this.api.query_project_point(
-      point[0]!,
-      point[1]!,
-      point[2]!,
-      solid ? 1 : 0,
-      flags,
-      groups,
-      collider,
-      body,
-    );
+    const [px, py, pz] = this.local(point);
+    const found = this.api.query_project_point(px, py, pz, solid ? 1 : 0, flags, groups, collider, body);
     if (found < 0) throw bodyInput(POINT_REFUSED);
     return found ? this.readProjection(0) : null;
   }
@@ -2449,19 +2499,10 @@ export class KernelWorld {
     collider: number,
     body: number,
   ): KernelProjection[] {
-    const hits: KernelProjection[] = [];
+    const hits: KernelProjection[] = [],
+      [px, py, pz] = this.local(point);
     for (let skip = 0, total = 1; skip < total; ) {
-      total = this.api.query_project_point_all(
-        point[0]!,
-        point[1]!,
-        point[2]!,
-        solid ? 1 : 0,
-        flags,
-        groups,
-        collider,
-        body,
-        skip,
-      );
+      total = this.api.query_project_point_all(px, py, pz, solid ? 1 : 0, flags, groups, collider, body, skip);
       if (total < 0) throw bodyInput(POINT_REFUSED);
       const page = total - skip < QUERY_HITS ? total - skip : QUERY_HITS;
       for (let i = 0; i < page; i++) hits.push(this.readProjection(i));
@@ -2471,8 +2512,9 @@ export class KernelWorld {
   }
   /** The collider rows that hold `point`, in row order. @throws MargoError (code `unsupported`) for a point that is not finite. */
   intersectPoint(point: readonly number[], flags: number, groups: number, collider: number, body: number): number[] {
+    const [px, py, pz] = this.local(point);
     return this.rows(
-      (skip) => this.api.query_point_all(point[0]!, point[1]!, point[2]!, flags, groups, collider, body, skip),
+      (skip) => this.api.query_point_all(px, py, pz, flags, groups, collider, body, skip),
       POINT_REFUSED,
     );
   }
@@ -2501,32 +2543,16 @@ export class KernelWorld {
     position: readonly number[],
     rotation: readonly number[],
   ): [[number, number, number], [number, number, number]] | null {
-    if (
-      !this.api.collider_aabb_at(
-        collider,
-        position[0]!,
-        position[1]!,
-        position[2]!,
-        rotation[0]!,
-        rotation[1]!,
-        rotation[2]!,
-        rotation[3]!,
-      )
-    )
+    const [px, py, pz] = this.local(position);
+    if (!this.api.collider_aabb_at(collider, px, py, pz, rotation[0]!, rotation[1]!, rotation[2]!, rotation[3]!))
       return null;
     const f = new Float32Array(this.arena.memory.buffer, this.api.query_buffer(), 6);
-    return [
-      [f[0]!, f[1]!, f[2]!],
-      [f[3]!, f[4]!, f[5]!],
-    ];
+    return [this.scene(f[0]!, f[1]!, f[2]!), this.scene(f[3]!, f[4]!, f[5]!)];
   }
   colliderAabb(collider: number): [[number, number, number], [number, number, number]] | null {
     if (!this.api.collider_aabb(collider)) return null;
     const f = new Float32Array(this.arena.memory.buffer, this.api.query_buffer(), 6);
-    return [
-      [f[0]!, f[1]!, f[2]!],
-      [f[3]!, f[4]!, f[5]!],
-    ];
+    return [this.scene(f[0]!, f[1]!, f[2]!), this.scene(f[3]!, f[4]!, f[5]!)];
   }
   /**
    * Gives a live collider another shape, as {@link KernelWorld.addCollider} takes `shape` and `size`: what it touched ends,
@@ -2603,21 +2629,10 @@ export class KernelWorld {
     collider: number,
     body: number,
   ): number[] {
+    const [lx, ly, lz] = this.local(low),
+      [hx, hy, hz] = this.local(high);
     return this.rows(
-      (skip) =>
-        this.api.query_aabb(
-          low[0]!,
-          low[1]!,
-          low[2]!,
-          high[0]!,
-          high[1]!,
-          high[2]!,
-          flags,
-          groups,
-          collider,
-          body,
-          skip,
-        ),
+      (skip) => this.api.query_aabb(lx, ly, lz, hx, hy, hz, flags, groups, collider, body, skip),
       'A box query needs finite corners with low at or under high on every axis; pass [x, y, z] corners.',
     );
   }
@@ -2629,11 +2644,12 @@ export class KernelWorld {
     max: number,
     solid: boolean,
   ): KernelRayHit | null {
+    const [ox, oy, oz] = this.local(origin);
     const found = this.api.collider_ray(
       collider,
-      origin[0]!,
-      origin[1]!,
-      origin[2]!,
+      ox,
+      oy,
+      oz,
       direction[0]!,
       direction[1]!,
       direction[2]!,
@@ -2645,7 +2661,8 @@ export class KernelWorld {
   }
   /** The point of one collider nearest `point`: null when nothing can be projected. @throws MargoError (code `unsupported`) for a point that is not finite or a collider that is gone. */
   colliderProject(collider: number, point: readonly number[], solid: boolean): KernelProjection | null {
-    const found = this.api.collider_project(collider, point[0]!, point[1]!, point[2]!, solid ? 1 : 0);
+    const [px, py, pz] = this.local(point);
+    const found = this.api.collider_project(collider, px, py, pz, solid ? 1 : 0);
     if (found < 0) throw bodyInput(`${PAIR_REFUSED} A point also needs three finite numbers.`);
     return found ? this.readProjection(0) : null;
   }
@@ -2709,8 +2726,8 @@ export class KernelWorld {
       for (let k = 0; k < words[at + 3]!; k++) {
         const p = at + 4 + 8 * k;
         points.push({
-          onA: [f[p]!, f[p + 1]!, f[p + 2]!],
-          onB: [f[p + 3]!, f[p + 4]!, f[p + 5]!],
+          onA: this.scene(f[p]!, f[p + 1]!, f[p + 2]!),
+          onB: this.scene(f[p + 3]!, f[p + 4]!, f[p + 5]!),
           separation: f[p + 6]!,
           id: words[p + 7]!,
         });
@@ -2812,7 +2829,7 @@ export class KernelWorld {
     if (found < 0) throw bodyInput(PAIR_REFUSED);
     if (!found) return null;
     const f = new Float32Array(this.arena.memory.buffer, this.api.query_buffer(), 7);
-    return { distance: f[0]!, pointA: [f[1]!, f[2]!, f[3]!], pointB: [f[4]!, f[5]!, f[6]!] };
+    return { distance: f[0]!, pointA: this.scene(f[1]!, f[2]!, f[3]!), pointB: this.scene(f[4]!, f[5]!, f[6]!) };
   }
   private rows(call: (skip: number) => number, refused: string): number[] {
     const rows: number[] = [];
@@ -2833,7 +2850,7 @@ export class KernelWorld {
   ): [number, number, number, number, number, number, number, number, number, number, number, number] {
     const s = shape.size,
       row = shape.shape === 'hull' || shape.shape === 'trimesh';
-    let [px, py, pz, qx, qy, qz, qw] = [p[0]!, p[1]!, p[2]!, q[0]!, q[1]!, q[2]!, q[3]!];
+    let [[px, py, pz], qx, qy, qz, qw] = [this.local(p), q[0]!, q[1]!, q[2]!, q[3]!];
     if (shape.placed) {
       // The shape's own frame inside the query's: its offset turned by the query's rotation, and its turn after it.
       const [ox, oy, oz] = shape.placed.offset,
@@ -2872,9 +2889,9 @@ export class KernelWorld {
     return {
       collider: words[0]!,
       distance: f[1]!,
-      point: [f[2]!, f[3]!, f[4]!],
+      point: this.scene(f[2]!, f[3]!, f[4]!),
       normal: [f[5]!, f[6]!, f[7]!],
-      queryPoint: [f[8]!, f[9]!, f[10]!],
+      queryPoint: this.scene(f[8]!, f[9]!, f[10]!),
       queryNormal: [f[11]!, f[12]!, f[13]!],
       started: words[14] === 1,
     };
@@ -2882,7 +2899,7 @@ export class KernelWorld {
   private readProjection(i: number): KernelProjection {
     const words = new Uint32Array(this.arena.memory.buffer, this.api.query_buffer() + 32 * i, 8),
       f = new Float32Array(words.buffer, words.byteOffset, 8);
-    return { collider: words[0]!, inside: words[1] === 1, point: [f[2]!, f[3]!, f[4]!], distance: f[5]! };
+    return { collider: words[0]!, inside: words[1] === 1, point: this.scene(f[2]!, f[3]!, f[4]!), distance: f[5]! };
   }
   /**
    * The contacts of a batch of soft body particles with the colliders: for each particle of radius r that moves from one
@@ -2942,8 +2959,9 @@ export class KernelWorld {
         const p = start + i,
           at = 12 * i;
         for (let axis = 0; axis < 3; axis++) {
-          input[at + axis] = from[3 * p + axis]!;
-          input[at + 3 + axis] = to[3 * p + axis]!;
+          const o = this.#far ? (axis === 0 ? this.#ox : axis === 1 ? this.#oy : this.#oz) : 0;
+          input[at + axis] = o ? from[3 * p + axis]! - o : from[3 * p + axis]!;
+          input[at + 3 + axis] = o ? to[3 * p + axis]! - o : to[3 * p + axis]!;
         }
         input[at + 6] = typeof radius === 'number' ? radius : radius[p]!;
         input[at + 7] = typeof margin === 'number' ? margin : margin[p]!;
@@ -2966,7 +2984,7 @@ export class KernelWorld {
           out.t[o] = floats[w + 2]!;
           for (let axis = 0; axis < 3; axis++) {
             out.normal[3 * o + axis] = floats[w + 3 + axis]!;
-            out.point[3 * o + axis] = floats[w + 7 + axis]!;
+            out.point[3 * o + axis] = this.#far ? floats[w + 7 + axis]! + this.originAxis(axis) : floats[w + 7 + axis]!;
             out.velocity[3 * o + axis] = floats[w + 10 + axis]!;
           }
           out.depth[o] = floats[w + 6]!;
@@ -3032,8 +3050,9 @@ export class KernelWorld {
         const p = start + i,
           at = 24 * i;
         for (let j = 0; j < 9; j++) {
-          input[at + j] = from[9 * p + j]!;
-          input[at + 9 + j] = to[9 * p + j]!;
+          const o = this.#far ? (j % 3 === 0 ? this.#ox : j % 3 === 1 ? this.#oy : this.#oz) : 0;
+          input[at + j] = o ? from[9 * p + j]! - o : from[9 * p + j]!;
+          input[at + 9 + j] = o ? to[9 * p + j]! - o : to[9 * p + j]!;
         }
         input[at + 18] = typeof thickness === 'number' ? thickness : thickness[p]!;
         input[at + 19] = typeof margin === 'number' ? margin : margin[p]!;
@@ -3057,7 +3076,7 @@ export class KernelWorld {
           out.t[o] = floats[w + 2]!;
           for (let axis = 0; axis < 3; axis++) {
             out.normal[3 * o + axis] = floats[w + 3 + axis]!;
-            out.point[3 * o + axis] = floats[w + 7 + axis]!;
+            out.point[3 * o + axis] = this.#far ? floats[w + 7 + axis]! + this.originAxis(axis) : floats[w + 7 + axis]!;
             out.velocity[3 * o + axis] = floats[w + 10 + axis]!;
             out.weights[3 * o + axis] = floats[w + 13 + axis]!;
           }
@@ -3113,7 +3132,7 @@ export class KernelWorld {
       collider: words[0]!,
       distance: floats[1]!,
       normal: [floats[2]!, floats[3]!, floats[4]!],
-      point: [floats[5]!, floats[6]!, floats[7]!],
+      point: this.scene(floats[5]!, floats[6]!, floats[7]!),
     };
   }
   private voxelDone(code: number, what: string): void {
@@ -3165,7 +3184,9 @@ export class KernelWorld {
   }
   /** Writes a coupling's field: 0 axis A, 1 axis B, 2 anchor A, 3 anchor B, 4 ground A, 5 ground B, 6 ratio, 7 total, 8 softness (hertz, damping, correction), 9 add a path point, 10 path motor (speed, force), 11 path closed (1) or open (0). */
   setCoupling(slot: number, field: number, value: readonly [number, number, number]): void {
-    this.api.coupling_set(slot, field, value[0], value[1], value[2]);
+    // A pulley's grounds (fields 4 and 5) are scene points; every other field is a body frame's or a number.
+    const [x, y, z] = field === 4 || field === 5 ? this.local(value) : value;
+    this.api.coupling_set(slot, field, x, y, z);
     // A path's points grow the store, which moves the columns.
     if (this.api.world_layout() !== this.layout) this.bind();
   }
@@ -3239,14 +3260,14 @@ export class KernelWorld {
    * @param wake False leaves a sleeper asleep at its new place.
    */
   setPose(body: number, position: Vec3, rotation: Quat, wake = true): this {
-    const [x, y, z] = position,
+    const [x, y, z] = this.local(position),
       [qx, qy, qz, qw] = rotation;
     this.api.body_set_pose(body, x, y, z, qx, qy, qz, qw, wake ? 1 : 0);
     return this;
   }
   /** The pose a `kinematicPosition` body reaches at the end of the next step. The kernel normalises the rotation. */
   setTarget(body: number, position: Vec3, rotation: Quat): this {
-    const [x, y, z] = position,
+    const [x, y, z] = this.local(position),
       [qx, qy, qz, qw] = rotation;
     this.api.body_set_target(body, x, y, z, qx, qy, qz, qw);
     return this;
@@ -3565,6 +3586,8 @@ export class KernelWorld {
     // Rows handed out, not rows of room: a collider must not name a row no hull or mesh was written to.
     this.hullRows = api.hull_count();
     this.meshRows = api.mesh_count();
+    // The origin is header state, so a snapshot carries it.
+    this.readOrigin();
     return this;
   }
   /**
