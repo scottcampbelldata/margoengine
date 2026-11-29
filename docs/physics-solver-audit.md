@@ -4319,6 +4319,27 @@ Only pass 19's seven items and what their fixes changed were checked. The list i
 2. **The strong-shock bound past 60 degrees is set by hand.** The held-out curves are held to 7% up to 60 degrees and to 20% past it, "where the curves bunch toward 1". Derive the bound past 60 degrees from the chart's reading error, 0.1 in the coefficient, as the region below 60 degrees uses. Or read the curves there finely enough to meet it.
 3. **The echo misses one held-out set, special-cased in the test.** Predicted from the other two, the 75% lab set's second peak comes out 23% over its mean, 17% above its measured range. `explosive-shield.test.js` holds that one set to a hand-set 25% (`if (held === 'lab75') ... < 0.25`), where the other two must fall inside their ranges. No published model reports that peak, so the bar is the measurement. Bring the held-out prediction inside the 75% set's range, or show from the source that its narrow range is inconsistent with the other two sets.
 
+## Pass 23, 2026-11-29 (`main` at 0c34fa51d)
+
+### BREAK-02 structural collapse, first check (`@margoengine/physics/structure`, `StructureSolver`, commit 3c3fe1e26), owner Claude: REOPENED on five items
+
+This is a complete sweep at the row's first landing. The lane manager's ruling on Jarrett's categories applies: B at 79% against ≤75%, and Ca at 1% of the bricks moved, are recorded in `docs/limits.md` and are not reopened. The list is complete.
+
+**Checked.** The FIRE-04 face and blast coupling tests (`coupling/explosive-faces.test.js`, `explosive-blast.test.js`) pass, all 13 that ran. `tests/coupling/structure.test.js` and `tests/coupling/structure-jarrett.test.js` reported no result within a 25-minute hard limit when run together with them (`scripts/run-with-timeout.mjs`, exit 124).
+
+**Validation.** Closed forms:
+- a cantilever wall cracks within 5% of (f_t + ρgH)t²/(3H²);
+- a steel post hinges within 5% of M_p.
+
+Field: Jarrett's (1968) house-damage categories under FIRE-04, with damage falling at every step out, and the two misses closed by ruling.
+
+**To do before it can be VERIFIED:**
+1. **The row's own tests must finish within a hard limit.** `structure.test.js` and `structure-jarrett.test.js` gave no result in 25 minutes; the Jarrett test runs five houses of about 1,360 bodies for 7 s at about 1.4 s a frame. Find out whether they hang or are only slow, fix the cause, and give each file a time limit it meets on a laptop.
+2. **The result depends on the element size.** `docs/limits.md` says "the result depends on it": a house of 0.9 by 0.6 m units loses over half its brickwork at Jarrett's K 56, where 0.45 by 0.3 m units lose none. Regularise failure by fracture energy, for example Bažant and Oh's crack band, so damage converges as elements shrink. Add a convergence test at two or more element sizes.
+3. **Joints are softer than the material.** A joint's stiffness is capped at a quarter of the substep's frequency, so it is "softer than the material". Make the elastic response match the material, for example by substepping or an implicit joint solve. Check a wall's or beam's elastic deflection or first frequency against its closed form.
+4. **No quantitative measured blast test.** Beyond the coarse field classes, check a masonry wall's measured blast response, its failure pressure or its displacement over time, from protective-structures tests. It must be at least as accurate as the best published model on the same test, for example UFC 3-340-02's single-degree-of-freedom method or published applied-element results.
+5. **The mud does not load walls (point 4).** The catalog's EARTH-02 → BREAK-02 coupling ("dynamic pressure fells trees and walls; obstacles take momentum from the flow") is missing. Both solvers are on `main`, and the Fauld mud scene (`scenes/src/fauld-mud.ts`) uses EARTH-02. Couple them both ways, with a coupling test that accounts for momentum.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
