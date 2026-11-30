@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25415107,
+  "total": 25420357,
   "history": [
     {
       "date": "2026-10-24",
@@ -17290,6 +17290,12 @@
       "commit": "pending",
       "reason": "water and water/sea-state: windSea, Water's own continuous far sea (KB-WATER-FARROWS1, SEA-02): 896 seeded waves of the wind's JONSWAP spectrum with a sech^2 spread, drawn in place of the eight trains on the open sea, plus the whitecap and WaveQuery sums over its rows. water root 41,658 to 42,819 B gzip, water/sea-state 1,751 to 2,617 B gzip (laptop build); ceilings measured + max(3%, 256 B). Every default Water draws it, so a split would only add a second load to every sea.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "New optional entry @margoengine/physics/hull-girder (Fitzgerald structure plan J2, sectional loads): 4994 B gzip measured, ceiling 5250 B. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18203,6 +18209,7 @@
     "@margoengine/physics/gravity-current": 9756,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
+    "@margoengine/physics/hull-girder": 5250,
     "@margoengine/physics/hydraulics": 7937,
     "@margoengine/physics/hydro": 27855,
     "@margoengine/physics/ice": 7168,

@@ -5543,6 +5543,59 @@ world.advance(15);
 console.log(hull.wakeReaction(body.row)[0]);
 ```
 
+### Shear force and bending moment along a hull (`@margoengine/physics/hull-girder`)
+
+A hull's steel carries its loads along its length as a girder: its weight and cargo pull down, the sea pushes up, and the
+difference, station by station, is the shear force and bending moment each cross-section holds. `StationLoads` cuts the
+hull into stations by planes across its length (the body's x; about 170 frame bays for a lake freighter) and every load is
+added to the station it acts in: `addWeight` (the weight curve, mass items over x ranges or at points, with the hull's
+inertia when it moves), `addSea` (the water's pressure on each station's strip of the hull, by the seakeeping entry's own
+`wettedLoads`, waves included), `addFloodWater` (each compartment's water at its level, from the HullSolver's
+`floodedCompartments`), `addDeckWater` (green water from `deckSurface`), `addSlamming` (the HullSolver's own Wagner slam
+force from `slamStations`) and `addPointLoad` (grounding and soil contact). `sectionLoads` sums them into six words an
+edge, `[N, Vy, Vz, T, My, Mz]`: the resultant of everything on the part with smaller x about a point on the edge (body
+axes, y up), so `Mz` is the vertical bending moment, hogging positive, and `Vy` the vertical shear.
+
+```ts
+import {addSea, addWeight, bodyGravity, hullStrips, SECTION_WORDS, sectionLoads, StationLoads, stationEdges} from '@margoengine/physics/hull-girder';
+
+// A box barge 100 m long, 10 m wide and 8 m deep at a 4 m draft (vertices x, y, z; triangles wound outward).
+const [L, B, D, T] = [100, 10, 8, 4];
+const xs = [-L / 2, L / 2], ys = [-T, D - T], zs = [-B / 2, B / 2];
+const vertices: number[] = [];
+for (const x of xs) for (const y of ys) for (const z of zs) vertices.push(x, y, z);
+const at = (i: number, j: number, k: number) => 4 * i + 2 * j + k;
+const quads = [
+  [at(0, 0, 0), at(0, 0, 1), at(0, 1, 1), at(0, 1, 0)], [at(1, 0, 0), at(1, 1, 0), at(1, 1, 1), at(1, 0, 1)],
+  [at(0, 0, 0), at(1, 0, 0), at(1, 0, 1), at(0, 0, 1)], [at(0, 1, 0), at(0, 1, 1), at(1, 1, 1), at(1, 1, 0)],
+  [at(0, 0, 0), at(0, 1, 0), at(1, 1, 0), at(1, 0, 0)], [at(0, 0, 1), at(1, 0, 1), at(1, 1, 1), at(0, 1, 1)],
+];
+const indices = quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]);
+const hull = {vertices, indices};
+
+const edges = stationEdges(-L / 2 - 0.5, L / 2 + 0.5, 170);
+const strips = hullStrips(hull, edges); // once: the hull's shape does not change
+const loads = new StationLoads(edges);
+const pose = {position: [0, 0, 0] as const, rotation: [0, 0, 0, 1] as const};
+addSea(loads, strips, pose, {elevation: () => 0, density: 1000}, 0);
+// Half the displacement is the hull, spread evenly; half is a cargo over the middle half: the barge sags.
+const displacement = 1000 * L * B * T;
+addWeight(loads, [{mass: displacement / 2, from: -L / 2, to: L / 2}, {mass: displacement / 2, from: -L / 4, to: L / 4}], {gravity: bodyGravity(pose.rotation)});
+const section = sectionLoads(loads);
+const middle = 85; // the edge at x = 0
+console.log('M amidships', section[SECTION_WORDS * middle + 5] / 1e6, 'MN m'); // about -120.5, sagging
+```
+
+Call the `add` functions each step for the loads in play, after `loads.clear()`. For a moving hull, pass its motion
+(`{gravity, motion: {acceleration, angularVelocity, angularAcceleration}}`, body axes): each mass then weighs
+m (g - a) at its point, so for a hull whose acceleration follows from the same loads the section at the far end comes
+back to zero, and the station loads always sum to the hull's whole wrench. Each station's masses sit at their own centres
+(a line item's rotary inertia is kept); flood water stands level across gravity in each compartment (quasi-static, as
+SEA-10 takes it); deck water weighs at half its depth over the deck. The papers: Hughes and Paik, *Ship Structural
+Analysis and Design* (SNAME, 2010), ch. 3, and Jensen, *Load and Global Response of Ships* (Elsevier, 2001), for the beam
+statement of longitudinal strength; Faltinsen, *Sea Loads on Ships and Offshore Structures* (Cambridge, 1990), for the
+pressure and slamming loads. Limits are in [docs/limits.md](../../docs/limits.md).
+
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 
 `EntrySolver` is SEA-14: bodies striking the water, going under, breaking out and falling back, a cannonball, a diver, a

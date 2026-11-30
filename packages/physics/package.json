@@ -327,6 +327,10 @@
       "types": "./dist/seakeeping/index.d.ts",
       "import": "./dist/seakeeping.js"
     },
+    "./hull-girder": {
+      "types": "./dist/hull-girder/index.d.ts",
+      "import": "./dist/hull-girder.js"
+    },
     "./celestial": {
       "types": "./dist/space/index.d.ts",
       "import": "./dist/celestial.js"
