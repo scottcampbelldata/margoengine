@@ -10,6 +10,10 @@ export const CLOUD_FLOATS = 388;
 
 export const CLOUD_LAYER_NAME = "sky:volumetric-clouds";
 
+export const CLOUD_RAIN_ASYMMETRY = 0.87;
+
+export const CLOUD_SNOW_ASYMMETRY = 0.8;
+
 export const CLOUD_SNOW_FALL: number;
 
 export interface CloudGroundLight {
@@ -188,7 +192,17 @@ export function cloudRainFall(options: VolumetricCloudOptions): number;
 
 export function cloudRainRate(options: VolumetricCloudOptions, x: number, y: number, z: number, seconds?: number): number;
 
+export function cloudRainStreakPoint(options: VolumetricCloudOptions, x: number, h: number, z: number, seconds: number): [number, number];
+
+export function cloudShaftAsymmetry(rain: CloudRain | undefined): number;
+
+export function cloudShaftBeam(layer: {
+    readonly coverage: number;
+}): number;
+
 export function cloudShaftExtinction(options: VolumetricCloudOptions, rate: number): number;
+
+export function cloudShaftLight(options: VolumetricCloudOptions, view: readonly [number, number, number], light: readonly [number, number, number], up: number): number;
 
 export function cloudTransmission(tau: number): number;
 

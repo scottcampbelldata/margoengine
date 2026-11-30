@@ -6,6 +6,42 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: a snow squall under a closed deck at night draws as an even darkening of the sky, not a hanging curtain (KB-SKY-SQUALLEDGE1, sky and weather; found by the Fitzgerald film lane, fz007)
+
+- **Repro:** `examples/fitzgerald` shot fz007 with the page's fog turned off, rendered with and without the deck's three
+  snow cells (1.5 to 6 km out, 250 to 600 m radius, 2 to 3 mm/h): the Weber contrast of the shafts against the sky with
+  no shafts is -0.10 to -0.24 in every column of the upper sky (column means, rows 5% to 45%), with no column standing
+  out as a curtain; with the fog on it falls to about -0.05.
+- **Cause (measured):** each cell is an exponential mound of rate, exp(-r / radius), as `PrecipitationField`'s
+  `RainCell`. Its tail never ends: at 1 km from a 250 m cell of 3 mm/h it still snows 0.05 mm/h, and with snow's
+  extinction (3.912 R / 800 per metre) the tails of three cells give an optical depth near 1 along a 5 km ray, so the
+  snow fills the whole view and no edge is left to read. Ruled out on the same frames: the moon's direction
+  (KB-SKY-SHAFTMOON1, fixed, column contrast -0.25 to -0.09 before and -0.24 to -0.10 after: a 97% deck passes 3% of the
+  moon as a beam) and the streaks' frame (KB-SKY-SHAFTFIBRE1, fixed, the same numbers: a 1 to 5 km ray crosses many
+  hanging streaks and averages them out).
+- **Fix (not done):** a cell footprint with an edge, from radar cell climatology (for example the HYCELL model of Feral,
+  Sauvageot, Castanet and Lemorton 2003, J. Appl. Meteor. 42, a Gaussian core with an exponential edge cut at a
+  threshold rate), in `@margoengine/weather` `PrecipitationField` and the sky's rain march together, with its CPU twin
+  test and a frame showing the curtain's edge.
+
+### Fixed 2026-11-30: rain and snow shafts drew their fall streaks fixed to the ground, flat bands in a gale (KB-SKY-SHAFTFIBRE1, sky)
+
+- **Repro:** a snow cell riding a 22 m/s wind (`velocity` equal to it): its streaks were read at p - wind tau, so they lay
+  22 to 1 off the vertical.
+- **Cause:** the streak noise was read in the ground's frame with the wind's whole drift, not in the frame of the cell
+  that carries the pattern at the rate's own (wind - velocity) tau trail.
+- **Fix:** the rain march reads the streaks at p - cell 0 - (wind - velocity) tau; `cloudRainStreakPoint` is its twin.
+  Regression: `packages/sky/test/rain-shafts.test.js` (KB-SKY-SHAFTFIBRE1 tests).
+
+### Fixed 2026-11-30: rain and snow shafts took the sun and moon isotropically at every bearing (KB-SKY-SHAFTMOON1, sky)
+
+- **Repro:** `cloudRain` in `packages/sky/src/rain-shafts.ts`: the sun and moon terms were the deck's transmittance
+  times a constant, with no dependence on the view's angle to the light.
+- **Cause:** the share of the light through the deck's gaps is still a beam, which drops scatter strongly forward.
+- **Fix:** that share (1 - coverage) is scattered by Henyey-Greenstein at g 0.87 (rain, Hansen and Travis 1974) or 0.8
+  (snow, Macke, Mueller and Raschke 1996); the diffused rest stays isotropic (`cloudShaftLight`). Regression:
+  `packages/sky/test/rain-shafts.test.js` (KB-SKY-SHAFTMOON1 tests).
+
 ### Fixed 2026-11-30: a storm sea of Beaufort 10 to 11 shows a few foam patches, not a sea streaked white (KB-WATER-STORMFOAM1, water; found by the Fitzgerald film lane, fz007 and fz008)
 
 - **Repro:** `examples/fitzgerald` shots fz007 and fz008 (night, a 24 m/s sea with `whitecaps: 1`, the Anderson's

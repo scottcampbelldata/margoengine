@@ -13,6 +13,11 @@ import {
   wantsRain,
   loadRainShafts,
   cloudShaftExtinction,
+  cloudShaftLight,
+  cloudShaftAsymmetry,
+  cloudRainStreakPoint,
+  CLOUD_SNOW_ASYMMETRY,
+  CLOUD_RAIN_ASYMMETRY,
 } from '@margoengine/sky/volumetric-clouds';
 import { Weather, rainFall, rainIntensity } from '@margoengine/sky/weather';
 
@@ -140,4 +145,52 @@ test('snow shaft options are checked', () => {
   ])
     assert.throws(() => new VolumetricClouds(deck(rain)), RangeError, JSON.stringify(rain));
   assert.doesNotThrow(() => new VolumetricClouds(deck({ cells: [], precipitation: 'snow', snowVisibility: 800 })));
+});
+
+// KB-SKY-SHAFTFIBRE1: the fall streaks were read in the ground's frame at the wind's drift, so a snow squall riding a 22
+// m/s wind drew its streaks 22 to 1 off the vertical, flat bands across the sky, never a hanging curtain.
+test('a cell riding the wind hangs its streaks upright and carries them with it (KB-SKY-SHAFTFIBRE1)', () => {
+  const o = deck({ cells: [{ x: 300, z: -200, radius: 500, rate: 2, velocity: [22, 0] }], precipitation: 'snow' }, [22, 0]);
+  const top = cloudRainStreakPoint(o, 1000, 600, 50, 0);
+  for (const h of [0, 100, 300, 500]) assert.deepEqual(cloudRainStreakPoint(o, 1000, h, 50, 0), top, `upright at ${h} m`);
+  // Ten seconds on, the pattern stands 220 m further down the wind with its cell.
+  assert.deepEqual(cloudRainStreakPoint(o, 1220, 300, 50, 10), top);
+  // A still cell in the gale: the streaks trail as the flakes do, (wind - 0) tau, the rate's own trail.
+  const still = deck({ cells: [{ x: 0, z: 0, radius: 500, rate: 2 }], precipitation: 'snow' }, [22, 0]);
+  const tau = (650 - 100) / cloudRainFall(still);
+  assert.deepEqual(cloudRainStreakPoint(still, 22 * tau, 100, 0, 0), cloudRainStreakPoint(still, 0, 650, 0, 0));
+  assert.throws(() => cloudRainStreakPoint(deck({ cells: [] }), 0, 0, 0, 0), RangeError);
+});
+test('the rain march reads its streaks and its beam as the CPU twins do (KB-SKY-SHAFTFIBRE1, KB-SKY-SHAFTMOON1)', async () => {
+  const { fns } = await loadRainShafts();
+  assert.ok(fns.includes('p.xz-clouds.rainCells[0].xy-(clouds.rain[1].xy-clouds.rainCells[1].xy)*tau'), 'streaks in cell 0 frame');
+  assert.ok(!fns.includes('p.xz-clouds.rain[1].xy*tau'), 'not in the ground frame');
+  assert.ok(fns.includes('cloudHG(dot(d,clouds.moon.xyz),g)') && fns.includes('cloudHG(dot(d,clouds.sun.xyz),g)'));
+});
+
+// KB-SKY-SHAFTMOON1: the shafts took the sun and moon through the deck isotropically, so a curtain had one light at every
+// bearing to the moon. The share through the deck's gaps is a beam the drops scatter forward.
+test('a shaft scatters the beam through the gaps of the deck forward, the diffused rest evenly (KB-SKY-SHAFTMOON1)', () => {
+  assert.equal(cloudShaftAsymmetry({ cells: [], precipitation: 'snow' }), CLOUD_SNOW_ASYMMETRY);
+  assert.equal(cloudShaftAsymmetry({ cells: [] }), CLOUD_RAIN_ASYMMETRY);
+  assert.ok(CLOUD_SNOW_ASYMMETRY >= 0.74 && CLOUD_SNOW_ASYMMETRY <= 0.85, 'Macke et al. 1996');
+  const moon = [0, Math.sin(Math.PI / 6), -Math.cos(Math.PI / 6)];
+  const o = { ...deck({ cells: [], precipitation: 'snow' }), coverage: 0.7, density: 0.05 };
+  const toward = cloudShaftLight(o, moon, moon, 0.5),
+    away = cloudShaftLight(o, [0, 0, 1], moon, 0.5);
+  assert.ok(toward > 5 * away, `toward the moon ${toward}, away ${away}`);
+  // Averaged over every view the phase keeps the light: the mean over the sphere is the deck's whole transmittance.
+  let sum = 0;
+  const n = 4000;
+  for (let i = 0; i < n; i++) {
+    const zz = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - zz * zz), a = i * 2.399963229728653;
+    sum += cloudShaftLight(o, [r * Math.cos(a), zz, r * Math.sin(a)], moon, 0.5);
+  }
+  // Square to the moon (nu 0) the beam's phase is (1 - g^2) / (1 + g^2)^1.5: take it back out for the whole.
+  const g = CLOUD_SNOW_ASYMMETRY, beam = 1 - o.coverage;
+  const whole = cloudShaftLight(o, [1, 0, 0], moon, 0.5) - beam * ((1 - g * g) / (1 + g * g) ** 1.5) + beam;
+  assert.ok(Math.abs(sum / n - whole) < 0.01 * whole, `mean ${sum / n}, whole ${whole}`);
+  // A closed deck passes no beam: the light is the same every way.
+  const closed = { ...o, coverage: 1 };
+  assert.equal(cloudShaftLight(closed, moon, moon, 0.5), cloudShaftLight(closed, [0, 0, 1], moon, 0.5));
 });

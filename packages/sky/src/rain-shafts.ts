@@ -14,8 +14,20 @@
 // 3.647e-4 R^0.63 per metre (R in mm/h); a snow shaft (`precipitation: 'snow'`) takes 3.912 R / `snowVisibility`
 // and the 1.0 m/s fall of the mean aggregate instead (`cloudShaftExtinction`, CLOUD_SNOW_FALL). The law's k and p ride
 // in cells 1 and 2's spare floats. The
-// drops scatter the light round them isotropically, as the layer's mist does: the ground's (the sky light's lower half
-// and the ground lights at the drop's own place and height) and the deck's, plus the sun and moon through the deck.
+// drops scatter the light round them as the layer's mist does, isotropically: the ground's (the sky light's lower half
+// and the ground lights at the drop's own place and height) and the deck's, and the sun's and moon's light diffused
+// through the deck, which has lost its direction (a stratus deck is tens of optical depths thick). The share of the sun
+// and moon that comes through the deck's gaps (1 - coverage) is still a beam, and the drops scatter it by their phase
+// function (KB-SKY-SHAFTMOON1; until 2026-11-30 it was isotropic too, so a curtain took one light at every bearing to
+// the moon): Henyey-Greenstein with the asymmetry of large drops, g 0.87 (geometric optics, J. E. Hansen and L. D.
+// Travis, "Light scattering in planetary atmospheres", Space Sci. Rev. 16, 1974), or of snow crystals and aggregates,
+// g 0.8 (A. Macke, J. Mueller and E. Raschke, "Single scattering properties of atmospheric ice crystals", J. Atmos.
+// Sci. 53, 1996: 0.74 to 0.85 in the visible).
+// The curtains' fall streaks (`streaks`) are a pattern the generating cell carries: a flake now at height h left the
+// base tau seconds ago where cell 0 then stood, so the pattern is read in cell 0's frame at the same (wind - cell
+// velocity) tau trail as the rate. Until 2026-11-30 (KB-SKY-SHAFTFIBRE1) it was read in the ground's frame at the wind's
+// whole drift, wind times tau: for snow falling 1 m/s in a 22 m/s wind the streaks lay 22 to 1 off the vertical, flat
+// layers across the sky, so a squall drew as banded haze and never as a hanging curtain.
 // The steps grow with distance (cloudStepPower, the cloud march's spacing) from a second step of a quarter of the
 // smallest cell or ground light radius, one stratified sample in each, and each step takes the ground lights' mean
 // along its own ground track (cloudGroundTrack, the mist's closed form), so a small lit yard under the camera is
@@ -58,14 +70,20 @@ fn cloudRain(d:vec3f,far:f32,jitter:f32)->vec4f {
  let n=u32(clouds.rain[0].y);let nf=f32(n);let span=b-a;let power=cloudStepPower(span,nf,clouds.rainCells[1].w);
  let streaks=clouds.rain[2].x;let r=clouds.rain[2].y;
  let above=textureLoad(skyLight,vec2i(0,0),0).rgb*clouds.link.z;let sky=textureLoad(skyLight,vec2i(1,0),0).rgb+clouds.look.w*above;
- let lit=clouds.sunColor.rgb*clouds.sun.w*clouds.link.x*clouds.rain[2].z+clouds.moonColor.rgb*clouds.moon.w*clouds.link.y*clouds.rain[2].w*0.15;
+ // Through the deck: rain[2].zw the whole share of the sun and moon that passes it, rainCells[7].w and [9].w the part
+ // that passes its gaps as a beam (scattered by the drops' phase, asymmetry rainCells[11].w), the rest diffuse.
+ let g=clouds.rainCells[11].w;let beamSun=clouds.rainCells[7].w;let beamMoon=clouds.rainCells[9].w;
+ let sunShare=clouds.rain[2].z-beamSun+beamSun*cloudHG(dot(d,clouds.sun.xyz),g);
+ let moonShare=clouds.rain[2].w-beamMoon+beamMoon*cloudHG(dot(d,clouds.moon.xyz),g);
+ let lit=clouds.sunColor.rgb*clouds.sun.w*clouds.link.x*sunShare+clouds.moonColor.rgb*clouds.moon.w*clouds.link.y*moonShare*0.15;
  var transmittance=1.0;var light=vec3f(0);
  for(var k=0u;k<n;k++){
   let u=f32(k)/nf;let t0=a+span*select(pow(u,power),0.0,k==0u);let t1=a+span*pow(u+1.0/nf,power);let dt=t1-t0;
   let t=a+span*pow(max((f32(k)+jitter)/nf,1e-7),power);let p=e+d*t;let h=cloudAltitude(clouds,p);
   var rate=cloudRainAt(p.xz,h);if(rate<=0.0){continue;}
   if(streaks>0.0){
-   let tau=(clouds.rain[0].z-max(h,0.0))/clouds.rain[0].w;let s=(p.xz-clouds.rain[1].xy*tau)/3000.0;
+   let tau=(clouds.rain[0].z-max(h,0.0))/clouds.rain[0].w;
+   let s=(p.xz-clouds.rainCells[0].xy-(clouds.rain[1].xy-clouds.rainCells[1].xy)*tau)/3000.0;
    let fibre=smoothstep(0.35,0.65,textureSampleLevel(erosionNoise,noiseSampler,vec3f(s.x,s.y,0.5),0.0).r);
    rate*=mix(1.0,2.0*fibre,streaks);
   }

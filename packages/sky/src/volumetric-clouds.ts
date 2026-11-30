@@ -1093,6 +1093,12 @@ function writeRain(
   // The sun and moon through the deck onto the drops; a layer under the deck has them in its link already.
   v[322] = own ? cloudDeckTransmittance(deck, Math.max(v[21], 0.1)) : 1;
   v[323] = own ? cloudDeckTransmittance(deck, Math.max(v[45], 0.1)) : 1;
+  // Of that, the share through the deck's gaps that is still a beam (cells 3 and 4's spare floats; a layer under the deck
+  // takes its light through the link, as diffuse), and the drops' phase asymmetry (cell 5's): cloudShaftLight.
+  const beam = own ? cloudShaftBeam(deck) : 0;
+  v[355] = v[21] > 0 ? beam : 0;
+  v[363] = v[45] > 0 ? beam : 0;
+  v[371] = cloudShaftAsymmetry(rain);
   rain.cells.forEach((c, i) => {
     const o = 324 + 8 * i,
       vel = c.velocity ?? [0, 0];
@@ -1110,6 +1116,62 @@ function writeRain(
   v[331] = rainNearStep(options);
   // The extinction law k R^p (cells 1 and 2's spare floats, written for any count of cells): rain or snow.
   [v[339], v[347]] = shaftExtinctionLaw(rain);
+}
+/** Henyey-Greenstein asymmetry of large raindrops (Hansen and Travis 1974, geometric optics). */
+export const CLOUD_RAIN_ASYMMETRY = 0.87;
+/** Henyey-Greenstein asymmetry of snow crystals and aggregates (Macke, Mueller and Raschke 1996: 0.74 to 0.85). */
+export const CLOUD_SNOW_ASYMMETRY = 0.8;
+/** The phase asymmetry the shafts of `rain` scatter a beam with: snow's or rain's. */
+export function cloudShaftAsymmetry(rain: CloudRain | undefined): number {
+  return rain?.precipitation === 'snow' ? CLOUD_SNOW_ASYMMETRY : CLOUD_RAIN_ASYMMETRY;
+}
+/** The share of a light that passes a deck through its gaps, still a beam: 1 - coverage (the rest is diffused). */
+export function cloudShaftBeam(layer: { readonly coverage: number }): number {
+  return Math.min(1, Math.max(0, 1 - layer.coverage));
+}
+/**
+ * The sun's or moon's light a shaft of `options.rain` scatters toward the eye along unit `view`, per unit of the light
+ * over 4 pi, for a light of unit direction `light` and elevation sine `up`, as the rain march takes it: the deck's whole
+ * transmittance, its gaps' beam share scattered by Henyey-Greenstein at the drops' asymmetry and the rest isotropic.
+ * @example cloudShaftLight({ coverage: 0.5, bottom: 400, top: 1400, density: 0.05, rain: { cells: [], precipitation: 'snow' } }, [0, 0.5, -0.87], [0, 0.5, -0.87], 0.5);
+ */
+export function cloudShaftLight(
+  options: VolumetricCloudOptions,
+  view: readonly [number, number, number],
+  light: readonly [number, number, number],
+  up: number,
+): number {
+  const deck = layerOf(options),
+    whole = cloudDeckTransmittance(deck, Math.max(up, 0.1)),
+    beam = up > 0 ? cloudShaftBeam(deck) : 0,
+    g = cloudShaftAsymmetry(options.rain),
+    nu = view[0] * light[0] + view[1] * light[1] + view[2] * light[2],
+    hg = (1 - g * g) / Math.max(1 + g * g - 2 * g * nu, 0.0001) ** 1.5;
+  return whole - beam + beam * hg;
+}
+/**
+ * The point of the shafts' streak pattern a flake at (`x`, `h`, `z`) carries at `seconds` (metres, before the pattern's
+ * 3 km scale): where it left the base, in the frame of the first cell, which carries the pattern. A cell that moves with
+ * the wind gives the same point at every height, so its curtains hang upright.
+ * @example cloudRainStreakPoint({ bottom: 400, top: 1400, wind: [20, 0], rain: { cells: [{ x: 0, z: 0, radius: 500, rate: 2, velocity: [20, 0] }] } }, 100, 50, 0, 0); // [100, 0]
+ */
+export function cloudRainStreakPoint(
+  options: VolumetricCloudOptions,
+  x: number,
+  h: number,
+  z: number,
+  seconds: number,
+): [number, number] {
+  const c = options.rain?.cells[0];
+  if (!c) throw new RangeError('cloudRainStreakPoint needs a rain cell');
+  const deck = layerOf(options),
+    wind = options.wind ?? [10, 3],
+    vel = c.velocity ?? [0, 0],
+    tau = (deck.bottom - Math.max(h, 0)) / cloudRainFall(options);
+  return [
+    x - (c.x + vel[0] * seconds) - (wind[0] - vel[0]) * tau,
+    z - (c.z + vel[1] * seconds) - (wind[1] - vel[1]) * tau,
+  ];
 }
 /**
  * The longest second step of the rain march, metres: a quarter of the smallest radius among the rain cells and the

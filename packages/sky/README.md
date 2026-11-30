@@ -620,7 +620,12 @@ the strongest cell's median drop (Marshall and Palmer sizes, the Atlas, Srivasta
 a cell above the ground (virga). The rain dims what is behind it by Marshall and Palmer's extinction, 3.647e-4 R^0.63
 per metre, over the sky and scene surfaces alike, and takes the light round it: the sky, the deck, the sun and moon
 through the deck and the ground lights at its own place, so a city lights the curtains orange from below. `streaks`
-breaks a shaft into darker hanging curtains along the fall line. A layer under the deck (`above`) draws the deck's rain
+breaks a shaft into darker hanging curtains along the fall line; the streak pattern rides with the first cell, so a cell
+that moves with the wind hangs its streaks upright (`cloudRainStreakPoint` is its CPU twin; until 2026-11-30 the streaks
+were fixed to the ground and a squall in a gale drew them as flat bands). The sun and moon light that comes through the
+deck's gaps (1 - coverage) is a beam the drops scatter forward, Henyey-Greenstein at g 0.87 for rain (Hansen and Travis
+1974) and 0.8 for snow (Macke, Mueller and Raschke 1996), so a curtain toward the moon is brighter than one away from it;
+what the deck diffuses lights the drops evenly (`cloudShaftLight`). A layer under the deck (`above`) draws the deck's rain
 in its own air band. `rainRateAt(position)` is the CPU twin, and `Weather`'s `rainFrom` reads it at the camera every
 frame, so the rain falling round the camera starts and stops as the camera passes under a shaft; `rainSource()` hands
 the same cells to a `PrecipitationField`. Only clouds with `rain` load its code (`ready`).
