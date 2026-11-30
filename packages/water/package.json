@@ -186,6 +186,7 @@
     "test:gpu:sea-bubble-light": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-bubble-light.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-bubble-light.browser.mjs --compat",
     "test:gpu:lamps": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/lamps.browser.mjs",
     "test:gpu:sea-whitewater": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-whitewater.browser.mjs",
+    "test:gpu:sea-lod": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-lod.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-lod.browser.mjs --compat",
     "test:gpu:exclusions": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/exclusions.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/exclusions.browser.mjs --compat",
     "build": "node ../../scripts/build-optional.js water",
     "test": "npm run build && node --test test/*.test.js ../../examples/package-benchmarks/proofs/package-guard.mjs",
