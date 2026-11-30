@@ -146,7 +146,8 @@ const column = (t) => {
   }
   return { top, width: 2 * spread + 100, x, z };
 };
-Object.assign(PLACES, { slope: [175, -600], dump: [-150, 95], landing: [-330, 230], front: [150, -690] });
+// dump: FAULD_DUMP of @margoengine/scenes/fauld-blast (a model choice where the thrown earth stays under 0.3 m).
+Object.assign(PLACES, { slope: [175, -600], dump: [-440, 0], landing: [-330, 230], front: [150, -690] });
 Object.assign(SIZES, { slope: 200, dump: 80, landing: 40, front: 60 });
 // The longest lens of the bands at or under `mm` (a column too tall for the row's lens is framed whole on a wider one).
 const atMost = (mm) => {

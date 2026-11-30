@@ -446,20 +446,45 @@ test('the crater fires burn their bed of incendiaries, and each fire follows a s
   // The step: made once, sized after, out on a seek back, made again on a seek forward.
   const log = [],
     make = (options) => {
-      const fire = { length: options.flameLength, out: false };
+      const fire = { length: options.flameLength, at: options.position, out: false };
       fire.setLength = (l) => (fire.length = l);
+      fire.setPosition = (p) => (fire.at = p);
       fire.dispose = () => (fire.out = true);
       log.push(fire);
       return fire;
     };
-  let fire = fauldFireStep(undefined, { flameLength: 5 }, make);
-  assert.equal(fauldFireStep(fire, { flameLength: 7 }, make), fire);
+  let fire = fauldFireStep(undefined, { flameLength: 5, position: [0, 1, 0] }, make);
+  assert.equal(fauldFireStep(fire, { flameLength: 7, position: [0, 4.7, 0] }, make), fire);
   assert.equal(fire.length, 7);
+  // Regression (KB-SCENES-FAULDSTILLS1, fr057): the step only sized a fire, so one made before the crater's thrown earth
+  // fell stayed on the ground as it was, buried 3.7 m under the new surface. It stands on the surface it is given.
+  assert.deepEqual(fire.at, [0, 4.7, 0], 'stood on the ground that second');
   assert.equal(fauldFireStep(fire, undefined, make), undefined);
   assert.ok(fire.out, 'a seek back before it caught puts it out');
-  fire = fauldFireStep(undefined, { flameLength: 3 }, make);
+  fire = fauldFireStep(undefined, { flameLength: 3, position: [0, 1, 0] }, make);
   assert.equal(log.length, 2);
   assert.equal(fauldFireStep(undefined, undefined, make), undefined);
+});
+
+// Regression (KB-SCENES-FAULDSTILLS1, fr057): the dump stood 181 m from the crater, where its thrown earth fell 3.7 m deep,
+// so its fire burned under the new ground. The record has it burn itself out, unsmothered: it stands where the blanket
+// stays under 0.3 m all film long.
+test('the incendiary dump stands where the crater throws under 0.3 m of earth on it', async () => {
+  const { FAULD_DUMP } = await import('../dist/fauld-blast.js'),
+    { resolveEvent, sampleEvent } = await import('@margoengine/terrain/ground-change'),
+    dig = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 }),
+    events = (dig.secondaries ? [dig.event, dig.secondaries] : [dig.event]).map((e, i) => resolveEvent(e, i, 0)),
+    out = new Float64Array(8),
+    rise = (x, z, t) => {
+      out.fill(0);
+      for (const e of events) sampleEvent(e, x, z, t, out[0], out);
+      return out[0];
+    };
+  for (const t of [3, 5, 30, 600]) {
+    const h = rise(FAULD_DUMP[0], FAULD_DUMP[1], t);
+    assert.ok(h >= 0 && h < 0.3, `${h.toFixed(2)} m of earth on the dump at ${t} s`);
+  }
+  assert.ok(rise(-150, 95, 30) > 3, 'its first place took over 3 m (the probe sees the blanket)');
 });
 
 // KB-SCENES-FAULDSTILLS1 (fr001): the column drew mid grey with a mauve cast, not black. Its load took 1 percent of the

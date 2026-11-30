@@ -151,8 +151,11 @@ export class Fire implements EnginePlugin {
   /** The smoke's source, on the flame tips: `setLength` moves it. */
   private readonly smokeAt?: [number, number, number];
   /** The fuel top's height and the footprint's puffing diameter, for `setLength`. */
-  private readonly base: number;
+  private base: number;
   private readonly diameter: number;
+  /** Where the fire stands now (the fuel top), for `setPosition`, and how far over it the embers are born. */
+  private readonly at: [number, number, number];
+  private readonly emberLift: number;
   private constructor(engine: EngineKernel, options: FireOptions) {
     const flameLength = options.flameLength;
     if (flameLength !== undefined && !(Number.isFinite(flameLength) && flameLength >= 0.05 && flameLength <= 1000))
@@ -187,6 +190,8 @@ export class Fire implements EnginePlugin {
     if (!length) throw new RangeError('Fire axis must be nonzero');
     const [x, y, z] = options.position;
     this.base = y;
+    this.at = [x, y, z];
+    this.emberLift = hearth.emberHeight;
     this.diameter = puffingDiameter([width, breadth]);
     const half = axis.map((v) => (v / length) * (width / 2)),
       centre = [x, y + light.height, z],
@@ -317,6 +322,39 @@ export class Fire implements EnginePlugin {
       this.smokeAt[1] = this.base + length;
       this.smoke.setHeat(CONVECTIVE * heskestadHeat(length, this.diameter));
     }
+    return this;
+  }
+  /**
+   * Moves the fire so its fuel top stands at `position`, world units: the flames, the embers over them, the smoke
+   * column's source on the flame tips and the firelight all move with it (a `steam` point stays where it was given).
+   * A fire on ground that changes under it (a crater's ejecta blanket or a slumping bank, `@margoengine/terrain`'s
+   * `GroundChange`) is set each frame to the surface that second, so it never burns under new earth or hangs over a
+   * hole. Smoke and embers already let go keep drifting from where they were. Answers from the next frame.
+   * @throws TypeError for a position that is not three finite numbers.
+   */
+  setPosition(position: Vec3): this {
+    finiteVector(position, 3, 'Fire position');
+    const [x, y, z] = position,
+      at = this.at,
+      shift = [x - at[0], y - at[1], z - at[2]];
+    at[0] = x;
+    at[1] = y;
+    at[2] = z;
+    if (this.flame) this.flame.options.position = [x, y, z];
+    const { flames, embers } = this.particles;
+    if (flames) flames.options.position = [x, y, z];
+    if (embers) embers.options.position = [x, y + this.emberLift, z];
+    // The firelight's points move in place: the flicker relights from these same points each frame.
+    for (const light of this.lights) {
+      const p = light.position as unknown as number[];
+      for (let k = 0; k < 3; k++) p[k] = p[k]! + shift[k]!;
+    }
+    if (this.smokeAt) {
+      this.smokeAt[0] = x;
+      this.smokeAt[1] = y + (this.smokeAt[1] - this.base);
+      this.smokeAt[2] = z;
+    }
+    this.base = y;
     return this;
   }
   /** Lights and particles for a fire at `options.position`; see {@link FireOptions}. */

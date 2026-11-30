@@ -346,3 +346,30 @@ test("setLength sizes a large fire's flames, its smoke's heat and its smoke's so
   assert.throws(() => hearth.setLength(1), TypeError);
   for (const f of [fire, twin, hearth]) f.dispose();
 });
+
+// Regression (KB-SCENES-FAULDSTILLS1, fr057): a fire stood where it was attached for good, so one lit on ground that a
+// crater's ejecta blanket then raised 3.7 m burned under the new earth, an orange slit from 60 m up. setPosition moves
+// every part to the surface that second: the fire is then the one a fresh attach there makes.
+test('setPosition moves the flames, embers, smoke source and firelight to the new fuel top', async (t) => {
+  const { e, groups } = await scene(t),
+    large = Fire.attach(e, { position: [0, 2, 0], flameLength: 4, width: 6, lights: groups }),
+    largeTwin = Fire.attach(e, { position: [5, 5.7, -3], flameLength: 9, width: 6, lights: groups });
+  large.setLength(9);
+  const lift = large.particles.embers.options.position[1] - 2;
+  assert.equal(large.setPosition([5, 5.7, -3]), large);
+  assert.deepEqual([...large.flame.options.position], [5, 5.7, -3]);
+  assert.deepEqual([...large.smoke.options.position], [...largeTwin.smoke.options.position], 'the source on the tips');
+  assert.deepEqual(large.particles.embers.options.position, [5, 5.7 + lift, -3], 'the embers as high over it as before');
+  assert.deepEqual(large.particles.flames, undefined, 'a flame volume, no particle flames');
+  const hearth = Fire.attach(e, { position: [1, 0.3, -2], lights: groups, steam: [1, 1, -2] }),
+    hearthTwin = Fire.attach(e, { position: [1, 3.3, -1], lights: groups });
+  hearth.setPosition([1, 3.3, -1]);
+  assert.deepEqual(hearth.particles.flames.options.position, hearthTwin.particles.flames.options.position);
+  assert.deepEqual(hearth.particles.embers.options.position, hearthTwin.particles.embers.options.position);
+  assert.deepEqual(hearth.particles.steam.options.position, [1, 1, -2], 'a steam point stays where it was given');
+  hearth.lights.forEach((l, i) =>
+    l.position.forEach((v, k) => assert.ok(Math.abs(v - hearthTwin.lights[i].position[k]) < 1e-12, 'the light moved')),
+  );
+  assert.throws(() => hearth.setPosition([0, Number.NaN, 0]), TypeError);
+  for (const f of [large, largeTwin, hearth, hearthTwin]) f.dispose();
+});

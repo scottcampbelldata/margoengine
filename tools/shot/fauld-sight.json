@@ -261,13 +261,13 @@
  },
  "fr057": {
   "distance": 400,
-  "turn": 12,
-  "lift": 0,
+  "turn": 36,
+  "lift": 2.5,
   "clear": true,
-  "subject": 0.527,
-  "foreground": 0,
-  "centre": 0,
-  "lens": null
+  "subject": 0.62,
+  "foreground": 0.015,
+  "centre": 0.034,
+  "lens": 150.602
  },
  "fr058": {
   "distance": 3000,

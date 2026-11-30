@@ -61,7 +61,7 @@ export const FAULD_CRATER_FIRE: Readonly<{
     spread: 6;
 }>;
 
-export const FAULD_DUMP: readonly [-150, 95];
+export const FAULD_DUMP: readonly [-440, 0];
 
 export const FAULD_FIREBALL_SECONDS = 6;
 
@@ -290,6 +290,7 @@ export interface FauldExplosionFlow {
 
 export interface FauldFireLike {
     setLength(length: number): unknown;
+    setPosition(position: Vec3): unknown;
     dispose(): void;
 }
 
@@ -427,6 +428,7 @@ export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
 
 export function fauldFireStep<F extends FauldFireLike, O extends {
     flameLength: number;
+    position: Vec3;
 }>(fire: F | undefined, options: O | undefined, make: (options: O) => F): F | undefined;
 
 export const fauldGypsum: (index: number) => boolean;

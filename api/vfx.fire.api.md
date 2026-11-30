@@ -22,6 +22,7 @@ export class Fire implements EnginePlugin {
     setup(engine: Engine): void;
     setWind(wind: VFXWind | undefined): this;
     setLength(length: number): this;
+    setPosition(position: Vec3): this;
     static attach(engine: EngineKernel, options: FireOptions): Fire;
     dispose(): void;
     [Symbol.dispose](): void;

@@ -1122,6 +1122,10 @@ console.log(fire.lights.length); // 2
 - `fire.setLength(metres)` (0.05 to 1,000) resizes a fire made with a `flameLength` as it grows and dies: the flames,
   the smoke column's heat (Heskestad's turned round, 70% convected, as at attach) and its source on the new flame tips;
   a `burningBed` (`@margoengine/vfx/flame`, below) gives the length over its burn. A hearth fire throws `TypeError`.
+- `fire.setPosition([x, y, z])` moves the whole fire to a new fuel top: the flames, the embers over them, the smoke
+  column's source and the firelight (a `steam` point stays put). Set it each frame for a fire on ground that changes
+  under it, such as a crater's thrown earth from `GroundChange` (`@margoengine/terrain/ground-change`):
+  `fire.setPosition([x, change.sample(x, z).height, z])`.
 - `lights`: a `LightGroups` (the fire takes a group of its own, `fire`, `fire 2`, ...) or a `Clustered`, whose whole
   list the fire then owns. With `castShadow`, its `Clustered` needs `LocalShadows` attached first: `Fire.attach` throws
   `MargoError` `'state'` otherwise. Omit `lights` for flames with no light. The fire is a plugin of its scene, so

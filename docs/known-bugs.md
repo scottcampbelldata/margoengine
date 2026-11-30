@@ -675,6 +675,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   flame from the burst itself. Still open: a sustained fire at each crater's foot, lasting minutes like the record's
   blaze (the scene's yard dump fire catches at film 3 s). Test: `packages/weather/tests/thermal.test.js` ("the fire at
   a column's foot").
+- **Fixed 2026-11-30, the buried dump fire (fr057):** fr057 showed no dump, only an orange slit from 60 m up. Root
+  cause: a `Fire` stood where it was attached for good, and the scene stood the dump on the ground as it was before the
+  blast, 181 m out (`FAULD_DUMP` -150, 95), where the crater's thrown earth fell 1.1 m by 3 s and 3.7 m by 5 s: the
+  fire burned under the new ground. vfx `Fire` gained `setPosition` (flames, embers, smoke source and firelight move
+  together), the scene's `fauldFireStep` stands every fire on the crater's surface that film second
+  (`GroundChange.sample`), and the crater fires follow it too. The record places the dump nowhere (Storrar's "open dump
+  ... allowed to burn itself out", as quoted by Wikipedia and Country Images; no place in the other accounts), and a dump
+  that burned itself out was not smothered, so it now stands, as a model choice, where the blanket stays under 0.3 m:
+  `[-440, 0]`, 442 m west (0.04 m at 3 s, 0.22 m from 5 s). Tests: `packages/vfx/test/fire.test.js` ("setPosition"),
+  `packages/scenes/test/fauld.test.js` ("the incendiary dump stands where the crater throws under 0.3 m"; the crater
+  fires' step). Its "dust curtain" was the dump's own smoke drawn as a smooth rod: the open smoke capsule below.
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

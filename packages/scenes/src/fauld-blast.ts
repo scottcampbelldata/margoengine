@@ -170,8 +170,16 @@ export const FAULD_MUD_AT = 20;
 export const FAULD_FIRE_AT = 3;
 /** Seconds the blast's fireball burns in the column (BlastCloud `fireDuration`, a model choice). */
 export const FAULD_FIREBALL_SECONDS = 6;
-/** The incendiary dump on the surface, [x, z] metres from the crater. */
-export const FAULD_DUMP = Object.freeze([-150, 95] as const);
+/**
+ * The incendiary dump on the surface, [x, z] metres from the crater: a model choice. The record places it nowhere: the
+ * commanding officer, Group Captain Storrar, reported "an open dump of incendiary bombs" that caught fire and "was allowed
+ * to burn itself out without damage or casualties" (as quoted in Wikipedia's RAF Fauld explosion and Country Images
+ * magazine's "The World's Greatest Accidental Explosion", which says only "nearby"); McCamley's history and the RAF
+ * inquiry's published summary give no place either. A dump that burned itself out was not smothered by the crater's
+ * thrown earth, so it stands where the ejecta blanket (`fauldDig`) is under 0.3 m deep: 442 m west of the crater's centre
+ * (0.21 m there), clear of fr064's landing. At its first place, 181 m out, 3.7 m of earth fell on it (fr057).
+ */
+export const FAULD_DUMP = Object.freeze([-440, 0] as const);
 
 /**
  * The burning dump's `Fire` options at film second `t` (FAULD_FIRE_AT or later) on ground `height`: its flames and
@@ -247,14 +255,16 @@ export function fauldCraterFire(position: Vec3, since: number, bed: BurningBed =
 /** What {@link fauldFireStep} needs of a fire. */
 export interface FauldFireLike {
   setLength(length: number): unknown;
+  setPosition(position: Vec3): unknown;
   dispose(): void;
 }
 /**
  * Keeps one fire in step with the film second: `options` are what should burn then (undefined for nothing). The fire is
- * made when they first come, sized to their `flameLength` while they last and put out when they go, so a seek in any
- * order (back before the fire caught included) shows the fire that second has. Returns the fire now burning.
+ * made when they first come, sized to their `flameLength` and stood at their `position` (the ground's surface that second)
+ * while they last and put out when they go, so a seek in any order (back before the fire caught included) shows the fire
+ * that second has, on the ground that second has. Returns the fire now burning.
  */
-export function fauldFireStep<F extends FauldFireLike, O extends { flameLength: number }>(
+export function fauldFireStep<F extends FauldFireLike, O extends { flameLength: number; position: Vec3 }>(
   fire: F | undefined,
   options: O | undefined,
   make: (options: O) => F,
@@ -265,6 +275,7 @@ export function fauldFireStep<F extends FauldFireLike, O extends { flameLength: 
   }
   if (!fire) return make(options);
   fire.setLength(options.flameLength);
+  fire.setPosition(options.position);
   return fire;
 }
 
@@ -479,10 +490,11 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     // The incendiaries burning on the crater floor at each release once the crater has formed (FAULD_CRATER_FIRE).
     const formed = fauldCraterFormed(dig),
       bed = fauldCraterBed(),
-      craterFires = FAULD_BLASTS.map((b) => {
-        const [x, z] = b.at_;
-        return { position: [x, crater.sample(x, z, formed).height, z] as Vec3, fire: undefined as Fire | undefined };
-      });
+      craterFires = FAULD_BLASTS.map((b) => ({ at: b.at_, fire: undefined as Fire | undefined })),
+      // Every fire stands on the ground as it is that film second: the crater's heave, bowl and thrown earth change it
+      // under them, and a fire placed on the ground before (the dump, on 3.7 m of new earth at its first place) burned
+      // under it (KB-SCENES-FAULDSTILLS1, fr057).
+      surface = (t: number) => (x: number, z: number) => crater.sample(x, z, Math.max(t, 0)).height;
     disposers.push(() => craterFires.forEach((c) => c.fire?.dispose()));
     // The mud: the reservoir's breach and the mud it lets down the slope to the works, as physics on the film clock.
     // The base surge: the store's charge pouring its column out over the ground as a dusty current, on the film clock.
@@ -564,9 +576,13 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       // The dump from FAULD_FIRE_AT on, its smoke soot black (FIRE-03's reflectance of soot alone); a seek back before it
       // caught puts it out.
       const light = (options: object) => Fire.attach(engine as never, options as never);
-      dump = fauldFireStep(dump, t >= FAULD_FIRE_AT ? fauldDumpFire(t, ground, soot) : undefined, light);
+      const now = surface(t);
+      dump = fauldFireStep(dump, t >= FAULD_FIRE_AT ? fauldDumpFire(t, now, soot) : undefined, light);
       // Each crater fire burns while its bed has flames: made when they rise, sized every frame, gone when they die.
-      for (const c of craterFires) c.fire = fauldFireStep(c.fire, fauldCraterFire(c.position, t - formed, bed), light);
+      for (const c of craterFires) {
+        const [x, z] = c.at;
+        c.fire = fauldFireStep(c.fire, fauldCraterFire([x, now(x, z), z], t - formed, bed), light);
+      }
       // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).
       if (mud) mud.seek(t);
       if (surge) {
