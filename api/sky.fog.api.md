@@ -129,6 +129,7 @@ interface SkyCloudOptions {
 interface SkyFeatures {
     preetham?: {
         readonly wgsl: string;
+        readonly level?: (elevation: number, turbidity: number) => number;
     };
     bruneton?: {
         readonly phase: string;

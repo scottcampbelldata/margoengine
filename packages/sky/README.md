@@ -2410,6 +2410,18 @@ rather than refract it. Needs WebGPU.
 
 This is a compact atmospheric approximation, not a reference-quality reproduction of the original planetary renderer: no ozone spectrum or ground-albedo irradiance feedback (physical aerial perspective is the `/aerial` entry, light shafts the `/shafts` entry and a sky with ozone the `/hillaire` entry). Single scattering is stored without its phase functions and the phases are applied per pixel (Bruneton and Neyret 2008, sec. 4), so the glow round the sun fades smoothly on the coarse table; coarse angular sampling can still band the higher orders slightly; the visible horizon uses a skyward sample to avoid a dark ground strip. Preetham is a daytime model with a night fade.
 
+Preetham's fit holds the sky's light nearly level as the sun sinks (with the sun 2 degrees up it still gives 58 percent
+of its zenith-sun light on level ground; the measured clear sky gives 11), so the sky draws the fit at `preethamLevel`:
+1 at the zenith sun, where the sky is calibrated, and below it the measured sky illuminance's fall (USNO Circular 171's
+sky term, as `twilightIlluminance`) over the fit's own fall. Its distribution and colour stay the fit's
+(KB-SKY-LOWSUNLEVEL1; Zotti, Wilkie and Purgathofer 2007 review the fit's low-sun luminance).
+
+```js
+import { preethamLevel } from '@margoengine/sky/preetham';
+preethamLevel((2 * Math.PI) / 180); // about 0.19: a 2 degree sun's sky draws at a fifth of the fit's level
+preethamLevel(Math.PI / 2); // 1: the zenith sun keeps its calibration
+```
+
 Models: [Preetham daylight notes](https://renderwonk.com/publications/s2003-course/preetham/notes-preetham.pdf), [Bruneton scattering equations](https://ebruneton.github.io/precomputed_atmospheric_scattering/atmosphere/functions.glsl.html).
 
 Apache-2.0. Optional, tree-shakable package; core peer: ^0.1.0 || ^1.0.0.

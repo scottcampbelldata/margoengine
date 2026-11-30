@@ -511,7 +511,7 @@ type Lights = { direction: Float32Array; radiance: Float32Array };
  * `{bruneton, clouds}` from `@margoengine/sky/bruneton` and `@margoengine/sky/clouds`; the shapes are internal.
  */
 export interface SkyFeatures {
-  preetham?: { readonly wgsl: string };
+  preetham?: { readonly wgsl: string; readonly level?: (elevation: number, turbidity: number) => number };
   bruneton?: {
     readonly phase: string;
     readonly tail: string;
@@ -1319,6 +1319,8 @@ export class Sky implements EnginePlugin {
     if (this.extended) this.features.look!.air(this.options, this.air);
     // The Mie asymmetry the Bruneton sky's per-pixel phase reads (clouds.w, free in the Frame): the look's, else 0.8.
     if (this.options.model === 'bruneton') this.values[39] = this.extended ? this.air[7] : 0.8;
+    // The Preetham sky's level for this sun (clouds.w, free for it): its light on the ground falls as measured (KB-SKY-LOWSUNLEVEL1).
+    else this.values[39] = this.features.preetham?.level?.(Math.asin(Math.max(-1, Math.min(1, this.sun[1]))), this.options.turbidity ?? 2) ?? 1;
     c.device.queue.writeBuffer(this.uniform!, 0, this.values as Float32Array<ArrayBuffer>);
     // The air changes the tables as turbidity does: a new value refills them.
     let air = false;

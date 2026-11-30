@@ -8,6 +8,8 @@ import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core
 
 export const preetham: NonNullable<SkyFeatures['preetham']>;
 
+export function preethamLevel(elevation: number, turbidity?: number): number;
+
 // Not exported from this entry, but used by the exports above:
 
 type Lights = {
@@ -113,6 +115,7 @@ interface SkyCloudOptions {
 interface SkyFeatures {
     preetham?: {
         readonly wgsl: string;
+        readonly level?: (elevation: number, turbidity: number) => number;
     };
     bruneton?: {
         readonly phase: string;
