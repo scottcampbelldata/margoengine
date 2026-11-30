@@ -6033,3 +6033,44 @@ Still open for the item: torsion and warping of the open deck, whipping, fatigue
 The checks: `packages/physics/tests/coupling/hull-girder-grounding.test.js` (the helper on a turned row, impulse ledger against the hull's momentum, closure of the free girder, energy ledger with the contact step's first-order loss, convergence at 60, 120 and 240 Hz, seek replay).
 
 Still open for the item: the Pedersen (1994) grounding case (inputs not in an open source), a contact patch spread along the girder instead of one resultant a row, a measured crushing curve for her bottom, and a wave-driven strike (J6).
+
+### DYN-02 2D rigid body (`@margoengine/physics2d`), owner Claude: REOPENED (4 of 8)
+
+#### DYN-02 four-point pass
+
+Four of the eight points, 2026-11-30, at 3a861cba1d. Points 5, 6, 7 and 8 stay open. Rivals: Rapier 2D, Box2D v3 (web
+builds), Planck.js and Matter.js.
+
+- **Point 1, the strongest model.** The soft step with substeps and relaxing (Catto, "Solver2D", 2024, the scheme
+  Box2D v3 adopted after comparing it with sequential impulses, XPBD and others), a block solver for two-point
+  manifolds, exact elimination of joint chains and trees (Baraff 1996) and implicit geometric stiffness (Andrews,
+  Teichmann and Kry 2017); the study of the alternatives is `docs/architecture/physics2d-solver-study.md`. The tiers
+  are the substeps behind one option, `setSolver({ substeps })`, default 4 (the fast tier) with 8 or more the fine one,
+  each validated: the large-amplitude pendulum keeps its period within 5e-4 at 4 substeps and 1.5e-4 at 8, each bound
+  derived from the integrator's (w h)^2 / 24, the joint spring's stretch and the period's read-out (3a861cba1d).
+- **Point 2, validated against exact solutions.** `tests/validation2d.test.js` (99d4e83ab9, bc0eeb4168, 29cc34f309):
+  the pendulum's period against the complete elliptic integral at 10 and 90 degrees; the double pendulum's two normal
+  modes; sliding at g (sin - mu cos) and holding where mu > tan; a head-on collision by Newton's restitution, exact to
+  1e-5; a bounce at e times the step-start speed (the soft step's restitution, at the state of the art: Box2D v3 and
+  Rapier bounce the same way, `docs/limits.md`); a disc rolling at (2/3) g sin(theta) within 3e-4 and riding on the
+  slope (a fix, bc0eeb4168: the substeps' gap turned a disc's radius with it, so a rolling disc sank 6 mm and rolled 0.5
+  percent slow); rolling resistance at (2/3) C g on the level, holding up to tan = C and rolling at (2/3) g (sin - C
+  cos) past it. The joints' and composites' tests check their own closed forms: an Atwood machine's acceleration and
+  tension at ratios 1 and 2, meshing gears through ten turns against T / (I_A + I_B / 4), a rack and pinion at 1 and
+  100 px/m, gears on a free frame conserving T t, a soft weld ringing at its hertz and sagging g / w^2, a distance
+  spring ringing at its hertz, explosions' impulses, a Newton's cradle within the arms' lift and the step's slowing.
+- **Point 3, broader than any rival.** Every capability of Rapier 2D's guide (the parity table in the package README)
+  plus Box2D's, Planck's and Matter's that Rapier lacks: joint force readback and breaking with a `jointbreak` event
+  (980db57619), target or mouse (59a0bef32f), motor and friction (b34a762d4f), wheel (644edcfbd6), pulley (2e1105575e),
+  gear and soft weld (ebb7d83b81), gear on moving carriers (5f127e5785), distance with spring, limits and motor
+  (119ec3bf8b), explosions (31f7e1373a), rolling resistance (29cc34f309), Matter's composites as the optional
+  `@margoengine/physics2d/composites` entry (089e014850), a contact's start with its normal, points and approach speed,
+  and sleep and wake events (827e672675); time scale (`timeScale`) and conveyors (`modifyContact`'s tangent speed) were
+  there already.
+- **Point 4, fully coupled.** The catalog's neighbours are tile-map colliders and sprites, both on `main` with tests
+  (`addTileMap`, sprite poses); no film in production uses the 2D body, so there is no film neighbour to couple.
+
+**Open for the full pass.** Point 5: the extremes (mass ratios, speeds, long runs) proven by tests with coded errors for
+out-of-range input. Point 6: work counts for the hot loops and large worlds. Point 7: placed events and look parameters
+for film. Point 8: the remaining honest-docs items (the limits row for the 2D body is `docs/limits.md`, "2D rigid body
+behaviour").

@@ -832,7 +832,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
 | DYN-01 | 3D rigid body and contact | B Havok; T Rapier/Ammo/Jolt | P1 | CLAIMED, 234/254 Rapier rows | PERFECT |
-| DYN-02 | 2D rigid body | none | Base | CLAIMED | MEETS |
+| DYN-02 | 2D rigid body | none | Base | REOPENED (4/8) | MEETS |
 | DYN-03 | Articulated bodies, joints, motors | B constraints; T rapier joints | P3 | DONE 2026-11-29, 8 of 8 (see P3) | PERFECT |
 | DYN-04 | Wheeled vehicles | T rapier vehicle | P5 | DONE 2026-11-29, 8 of 8 (see P5) | PERFECT |
 | DYN-05 | Rail vehicle dynamics | none | Base | REOPENED | MEETS |
