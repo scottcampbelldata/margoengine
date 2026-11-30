@@ -5223,6 +5223,81 @@ const terminal = Math.sqrt((2 * (mass - SEA_WATER * 8) * GRAVITY) / (SEA_WATER *
 console.log(Math.abs(-box.linearVelocity[1] - terminal) < 0.002 * terminal); // true
 ```
 
+#### A hull that breaks in two
+
+`splitHull(hull, body, contents, pieces)` breaks one hull into pieces at the instant of the break: each piece keeps the
+compartments it names with their accepted water, air and cargo, and moves as the whole's rigid part did there (its
+centre of mass at v + w x r, turning at w; Goldstein, Poole and Safko, *Classical Mechanics*, 3rd ed., Addison-Wesley, 2002, ch. 5). The
+pieces' masses, centres and inertias must make up the whole's within 1e-6 (the rigid kernel holds them in float32), less
+cargo already lost through a breach; it returns each piece's body and hull and a ledger of mass, water, air, cargo,
+momentum and angular momentum before and after. Remove the whole's body and `HullSolver`, make the pieces' bodies and
+hand their hulls to a new `HullSolver`:
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {HullSolver, SEA_WATER, splitHull} from 'margoengine/physics/seakeeping';
+import {PhysicsWorld, RigidSolver} from 'margoengine/physics/world';
+
+await Physics.load();
+/** A closed box mesh of `size` about `at`, wound outward. */
+const box = ([sx, sy, sz], [ox, oy, oz] = [0, 0, 0]) => {
+  const vertices = [];
+  for (const x of [-sx / 2, sx / 2]) for (const y of [-sy / 2, sy / 2]) for (const z of [-sz / 2, sz / 2]) vertices.push(x + ox, y + oy, z + oz);
+  return {
+    vertices,
+    indices: [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3],
+  };
+};
+const sea = {density: SEA_WATER, elevation: () => 0};
+const mass = SEA_WATER * 20 * 8 * 2;
+const tank = (x) => ({mesh: box([8, 4, 1.5], [x, 0, 3.25])});
+const holed = (from, x) => [
+  {from, to: 'outside', centre: [x, -1.5, 4], normal: [0, 0, 1], width: 2, height: 0.5},
+  {from, to: 'outside', centre: [x, 2, 3.25], normal: [0, 1, 0], width: 0.3, height: 0.3},
+];
+const physics = new Physics(null, {fixedTimestep: 1 / 60});
+const barge = physics.addBody(null, {colliders: {shape: 'box', halfExtents: [10, 2, 4], mass}});
+const whole = {row: barge.row, mesh: box([20, 4, 8]), compartments: [tank(-5), tank(5)], openings: [...holed(0, -5), ...holed(1, 5)]};
+const flooding = new HullSolver();
+const world = new PhysicsWorld({rate: {num: 60, den: 1}})
+  .add(new RigidSolver(), {physics})
+  .add(flooding, {hulls: [whole], sea, greenWater: false})
+  .couple(['hull', 'rigid'], 'staggered');
+let frame = 0;
+while (frame < 5 * 60) world.advance(++frame);
+
+const half = (x, from) => ({
+  mesh: box([10, 4, 8], [x, 0, 0]),
+  mass: mass / 2,
+  centerOfMass: [x, 0, 0],
+  principalInertia: [(mass / 2) * (16 + 64) / 12, (mass / 2) * (100 + 64) / 12, (mass / 2) * (100 + 16) / 12],
+  compartments: [from],
+  openings: holed(0, x),
+});
+const {pieces, ledger} = splitHull(whole, barge, flooding.floodedCompartments(barge.row), [half(-5, 0), half(5, 1)]);
+world.remove('hull');
+physics.removeBody(barge);
+const rows = pieces.map((p) => {
+  const body = physics.addBody(null, {
+    position: p.position,
+    rotation: p.rotation,
+    colliders: {shape: 'box', halfExtents: [5, 2, 4], offset: p.centerOfMass, mass: p.mass},
+  });
+  body.setMassProperties({mass: p.mass, centerOfMass: p.centerOfMass, inertia: p.principalInertia, inertiaFrame: p.inertiaFrame});
+  body.setLinearVelocity(p.linearVelocity);
+  body.setAngularVelocity(p.angularVelocity);
+  return body.row;
+});
+world
+  .add(new HullSolver(), {hulls: pieces.map((p, i) => ({row: rows[i], ...p.hull})), sea, greenWater: false})
+  .couple(['hull', 'rigid'], 'staggered');
+while (frame < 10 * 60) world.advance(++frame);
+console.log(ledger.water[0] === ledger.water[1] && ledger.air[0] === ledger.air[1]); // true
+```
+
+The pieces start from the break with no radiation memory of the whole's motion, and each compartment goes whole to one
+piece (a compartment the break cuts is split into its two parts in the model before the break).
+
 #### Three-dimensional hull panels
 
 `bakeHullPanels(mesh, options)` lazily loads a Rust Wasm solver and bakes coupled radiation and diffraction at the reference waterline. Give the returned table to `Hull.panels`. HullSolver uses its six-axis added mass and radiation kernels, and its heading-dependent diffraction with a `SpectralSea`. The hull's immersed pressure still supplies the incident-wave load. A table can be reused for identical hulls. Use a closed outward-wound mesh, 2 to 64 increasing angular frequencies in rad/s, and wetted edges at most one eighth of the shortest baked wavelength. Set `waterline` and `centre` in body coordinates. `depth`, `density` and `gravity` must match the sea and world. The default is deep water, seawater at 1025 kg/m³, gravity of 9.81 m/s², and 16 evenly spaced diffraction headings. Use `headings: 0` for radiation alone. Set `threads: 2` or `threads: 4` to bake independent frequencies in the caller and up to three workers. One participant is the default. An explicit thread count adds a `work` receipt to the table. An `AbortSignal` cancels the download and worker batch. The retained frequency order and computed coefficients are identical across participant counts.

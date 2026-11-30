@@ -77,6 +77,11 @@ export interface Compartment {
   readonly permeability?: number;
   /** The water in it at the start, m^3 (default 0), less than its free space so some air is left. */
   readonly water?: number;
+  /**
+   * The air in it at the start, kg (default the air that fills its free space less the water at the atmosphere's
+   * pressure). Pass a split piece's accepted air (`splitHull`): with it the water may fill the space when the air is 0.
+   */
+  readonly air?: number;
   /** Cargo carried in it. */
   readonly cargo?: CompartmentCargo;
 }
@@ -374,6 +379,8 @@ interface CompartmentShape {
   readonly density: number;
   readonly packing: number;
   readonly water: number;
+  /** Its air at the start, kg. */
+  readonly air: number;
   /** Its free space (its permeability times its volume), m^3. */
   readonly free: number;
 }
@@ -477,12 +484,18 @@ export class Flooding {
           'unsupported',
           `Compartment ${i}'s mesh holds no volume (${free} m^3); wind its triangles outward.`,
         );
-      if (!(water >= 0 && water < free))
+      if (!(water >= 0 && (water < free || (water === free && c.air === 0))))
         throw floodError(
           'unsupported',
           `Compartment ${i} starts with ${water} m^3 of water in ${free} m^3 of free space; pass 0 or more and less than its space (a full tank's water goes in the body's mass).`,
         );
-      return { mesh: c.mesh, permeability, cargo, grain, density, packing, water, free };
+      const air = c.air ?? AIR_DENSITY * (free - water);
+      if (!(air >= 0 && Number.isFinite(air)) || (air > 0 && !(water < free)))
+        throw floodError(
+          'unsupported',
+          `Compartment ${i} starts with ${air} kg of air; pass a finite mass of 0 or more, and 0 when its water fills it.`,
+        );
+      return { mesh: c.mesh, permeability, cargo, grain, density, packing, water, air, free };
     });
     const n = this.compartments.length;
     this.openings = (openings ?? []).map((o, i) => {
@@ -632,7 +645,7 @@ export class Flooding {
     this.checkStateLayout(state);
     this.compartments.forEach((c, i) => {
       state[i * COMPARTMENT_WORDS] = c.water;
-      state[i * COMPARTMENT_WORDS + 1] = AIR_DENSITY * (c.free - c.water);
+      state[i * COMPARTMENT_WORDS + 1] = c.air;
       state[i * COMPARTMENT_WORDS + 2] = c.cargo?.mass ?? 0;
     });
     state.fill(0, this.compartments.length * COMPARTMENT_WORDS);

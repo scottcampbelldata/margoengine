@@ -83,3 +83,11 @@ export {
 export { type HullMemory, hullMemory, type RadiationPair, stillWaterline } from './memory.js';
 export { bakeWakeWaterplane, type WakeWaterplane, type WakeWaterplaneOptions } from './wake-waterplane.js';
 export { bakeWakeAdvancePoints, type WakeAdvancePoints, type WakeAdvancePointOptions } from './wake-advance-points.js';
+export {
+  type HullPiece,
+  type HullSplit,
+  type HullSplitBody,
+  type HullSplitLedger,
+  type HullSplitPiece,
+  splitHull,
+} from './split.js';

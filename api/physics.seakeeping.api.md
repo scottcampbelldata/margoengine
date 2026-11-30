@@ -20,6 +20,7 @@ export interface Compartment {
     readonly mesh: HullMesh;
     readonly permeability?: number;
     readonly water?: number;
+    readonly air?: number;
     readonly cargo?: CompartmentCargo;
 }
 
@@ -245,6 +246,16 @@ export interface HullParams {
     readonly viscosity?: number;
 }
 
+export interface HullPiece {
+    readonly mesh: HullMesh;
+    readonly mass: number;
+    readonly centerOfMass: Vec3;
+    readonly principalInertia: Vec3;
+    readonly inertiaFrame?: Quat;
+    readonly compartments: readonly number[];
+    readonly openings?: readonly Opening[];
+}
+
 export interface HullPose {
     readonly position: Vec3;
     readonly rotation: Quat;
@@ -315,6 +326,43 @@ export class HullSolver implements Solver<HullParams> {
     deckSurface(row: number): HullDeckSurface | undefined;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+}
+
+export interface HullSplit {
+    readonly pieces: readonly HullSplitPiece[];
+    readonly ledger: HullSplitLedger;
+}
+
+export interface HullSplitBody {
+    readonly position: Vec3;
+    readonly rotation: Quat;
+    readonly linearVelocity: Vec3;
+    readonly angularVelocity: Vec3;
+    readonly mass: number;
+    readonly centerOfMass: Vec3;
+    readonly principalInertia: Vec3;
+    readonly inertiaFrame: Quat;
+}
+
+export interface HullSplitLedger {
+    readonly mass: readonly [number, number];
+    readonly water: readonly [number, number];
+    readonly air: readonly [number, number];
+    readonly cargo: readonly [number, number];
+    readonly momentum: readonly [Vec3, Vec3];
+    readonly angularMomentum: readonly [Vec3, Vec3];
+}
+
+export interface HullSplitPiece {
+    readonly hull: Omit<Hull, 'row'>;
+    readonly position: Vec3;
+    readonly rotation: Quat;
+    readonly mass: number;
+    readonly centerOfMass: Vec3;
+    readonly principalInertia: Vec3;
+    readonly inertiaFrame: Quat;
+    readonly linearVelocity: Vec3;
+    readonly angularVelocity: Vec3;
 }
 
 export interface HullWake {
@@ -512,6 +560,8 @@ export function slamSlope(station: SlamStation, h: number): number;
 
 export function slamStations(mesh: HullMesh, density: number, stations?: number, levels?: number): SlamStation[];
 
+export function splitHull(hull: Hull, body: HullSplitBody, contents: readonly HullFloodedCompartment[], pieces: readonly HullPiece[]): HullSplit;
+
 export function stepDeck(deck: Deck, water: Float64Array, gravity: readonly [number, number, number], outside: (x: number, z: number, deckHeight: number) => readonly [number, number, number], dt: number, inflow?: number[]): number;
 
 export function stillWaterline(mesh: HullMesh, mass: number, density: number): number;
@@ -536,6 +586,7 @@ interface CompartmentShape {
     readonly density: number;
     readonly packing: number;
     readonly water: number;
+    readonly air: number;
     readonly free: number;
 }
 
@@ -602,6 +653,8 @@ interface Pose {
     readonly position: Vec3;
     readonly rotation: readonly [number, number, number, number];
 }
+
+type Quat = readonly [number, number, number, number];
 
 type RateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
