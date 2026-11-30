@@ -17245,6 +17245,12 @@
     },
     {
       "date": "2026-11-29",
+      "commit": "566f494122",
+      "reason": "SEA-15 moves the scoped physics/tracers entry from 29,095 B to 31,755 B gzip. Raise its ceiling from 29,968 B to 32,708 B including three percent headroom. Fin-gap pickup, the released oil's entrainment and outflow models, and the ensemble reader share accepted parcels and the tracer ledger. Splitting releases into another entry would require another initialization path and a synchronized transfer of mass and snapshot state. Core and stage gain no bytes.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
       "commit": "HEAD",
       "reason": "scenes/fauld-blast 18,340 to 19,386 B gzip budget: the Fauld dustfall grids regenerated with every crater-dust parcel in the air in time (the airborne interval fix): sand on 588 cells and silt on 624 where the old silt grid had 15, so the data compresses less; a split would only move the same bytes. Core and stage unchanged.",
       "grew": 1
@@ -18235,7 +18241,7 @@
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
     "@margoengine/physics/tissue": 3812,
-    "@margoengine/physics/tracers": 29968,
+    "@margoengine/physics/tracers": 32708,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,

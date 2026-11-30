@@ -26,7 +26,7 @@ The core and the stage together are 25,193 bytes gzip, Wasm kernel and WebGPU ba
 
 You need git and Node.js 24.18 or newer, nothing else: no Rust, C++ compiler, Python or GPU setup (the Wasm kernel is
 checked in). Node 22.12 or newer also builds the packages and runs the examples (npm prints one engine warning), but
-the tests need 24.18. The packages are not on npm yet, so you start from a clone.
+the tests need 24.18. 1.0.0, the version these docs describe, is not on npm yet, so you start from a clone.
 
 ```sh
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/scottcampbelldata/margoengine.git
@@ -209,8 +209,9 @@ Next: [Start here](docs/start-here.md) lists a guide for each goal: [textures an
 Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22.12 or newer (tested on 22.12 and the
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
-**The packages are not on npm yet.** `npm install margoengine` gets only a name placeholder (0.0.1, no engine) today;
-1.0.0 is the first planned release.
+**1.0.0 is not on npm yet.** An earlier 0.1.0 of `margoengine` and 108 of its 109 packages (all but
+`@margoengine/optics`) was published on 2026-11-27 and predates these docs, so `npm install margoengine` gets that
+0.1.0 today. 1.0.0 is the first planned release.
 Two routes work now. Both start from a clone. The quickstart does not need the [Git LFS](https://git-lfs.com) test
 assets (about 270 MB), so skip them: if Git LFS is installed, set `GIT_LFS_SKIP_SMUDGE=1` for the clone (in PowerShell,
 `$env:GIT_LFS_SKIP_SMUDGE=1`). You need the assets only to run the tests, see [Build from source](#build-from-source).
@@ -3749,8 +3750,8 @@ npm install @margoengine/stage                   # the createStage facade plus c
 npm install margoengine                          # every feature package
 ```
 
-These commands work once 1.0.0 is published to npm; the packages are not on npm yet. Until then, build them from a
-checkout and use the routes in the [kits guide](guides/kits.md).
+These commands work once 1.0.0 is published to npm; 1.0.0 is not on npm yet (an earlier 0.1.0 is). Until then, build
+them from a checkout and use the routes in the [kits guide](guides/kits.md).
 
 ## API mapping
 
@@ -4313,8 +4314,8 @@ npm install @margoengine/stage                   # the createStage facade plus c
 npm install margoengine                          # every feature package
 ```
 
-These commands work once 1.0.0 is published to npm; the packages are not on npm yet. Until then, build them from a
-checkout and use the routes in the [kits guide](guides/kits.md).
+These commands work once 1.0.0 is published to npm; 1.0.0 is not on npm yet (an earlier 0.1.0 is). Until then, build
+them from a checkout and use the routes in the [kits guide](guides/kits.md).
 
 ## API mapping
 
@@ -17979,6 +17980,8 @@ accepted differences:
 
 ### Accepted parcels and independent jet scour (SEA-15)
 
+- After the swept-plunge update, the optional `@margoengine/physics/tracers` entry measures 31,755 B gzip under a 32,708 B ceiling. The measurement uses the shared-entry bundler with other packages external.
+
 - Geometric entrainment is **at the state of the art** for a prescribed single plunge. It transfers the product of local film thickness and newly swept area, following Zeinstra-Helfrich's experimentally motivated Mackay model. The check uses 1,113.7 mm² from separate dyed-water trials and six oil-camera groups from the 20 cm plunge at the measured thicknesses. Four predictions fall inside the repeat-frame spans plus 0.01 mL chart readout. The two remaining groups are high by 0.107 and 0.047 mL at their upper endpoints. The RMS differences from the six range midpoints are 0.072 mL for the solver and 0.075 mL for the study's regression, which was fitted to the oil data. The comparison uses five-second observed suspension as the study's proxy for the initial transfer. It checks source mass with prescribed footprint, before the effects of later resurfacing or flow-through export. Large viscosity that prevents breakup, repeated waves with uncertain coverage, and a prediction of the full five-second droplet distribution are outside the comparison. `trackEntrainment` adds one f64 per configured release when enabled and counts repeated transfers separately from live mass. [Zeinstra-Helfrich et al. (2015)](https://doi.org/10.1016/j.marpolbul.2015.04.015) · [Thesis, §3.4.3 and Fig. 3-5](https://edepot.wur.nl/389993) · [Zeinstra-Helfrich et al. (2016), §4.4.3](https://doi.org/10.1016/j.marpolbul.2016.06.063)
 - The `outflow` dispersion option applies a prescribed well-mixed water residence time. Each tick removes the exact fraction of previously suspended droplets before new entrainment, and then advects and resurfaces the remaining parcels. Use the configured volume for the water actually sampled by the circuit. Spatially selective discharge and the wave-tank entrainment distribution are outside this closure. The two-pulse regression checks the absolute exported mass, the residual suspension and exact replay. Reproducing measured effluent histories still needs wave forcing matched to each experiment. [Payne et al. (1984), §5.5.2.1](https://espis.boem.gov/Final%20Reports/1404.pdf) · [King et al. (2018), tank export and residual suspension](https://doi.org/10.3390/jmse6040128)
 
@@ -18002,7 +18005,7 @@ accepted differences:
 - Dissolved components can volatilize through a separate fixed uncovered water area. The solver integrates the vapour from both interfaces and the two other water losses from the same coupled concentrations. In the Kasitsna sensitivity check, independently reported stirred-water naphthalene half-residence at room temperature (380 ± 52 min at 0.225 m depth) implies 6.02–7.92 µm/s aqueous transfer. Applied at 2.86 m² uncovered area, this yields 9.70–9.73 µg/L RMS error, versus 9.60 using oil-air transfer alone. Concentrations are 2.89–2.92 µg/L at 4 h and 2.43–2.48 µg/L at day 12. Both still miss the triplicate tank scatter. The stirred-water laboratory inputs bound this sensitivity case. Different mixing, seawater temperature, evolving oil coverage and droplet surface area leave the field comparison open. [Klöpffer et al. (1982)](https://doi.org/10.1016/0147-6513(82)90036-7) · [Payne et al. (1984), Table 5-13](https://espis.boem.gov/Final%20Reports/1404.pdf)
 - Native parcel diffusion moves Philox counter rounds and the subsequent Box–Muller pinned transforms into optional Rust Wasm. The rest of the solver samples its normal water, bed and wind callbacks in order. TracerSolver submits no more than 4,096 active slots per batch. The packaged test drives three real helpers plus the caller, with 21,495 moving slot updates, 107,450 paired Philox rounds and 64,485 normal values. Native and TypeScript output compare bit for bit through signed-origin replay.
 - Signed cells for explicitly supplied water and wind are independent of the tracer cell. A callback returning an invalid velocity raises a code and fix link. A failed step leaves accepted particles, budgets and owned ports byte-identical. The rollback journal stores only occupied ordinary rows, the reserved slick and droplet rows, and ledgers and bed stock. Restoring a partially filled run keeps the unused rows empty. Both Wasm variants cost 6,901 B raw and 2,651 B gzip. Brotli is 2,405 B plain and 2,403 B shared. Core and stage receive zero bytes.
-- The separate taconite cutaway starts with a live cargo hold and a sealed control. The live hull released 131.09 kg through its breach field. At 4.2 s the scene draws 25.85 kg of suspended fines and 104.50 kg of settled pellets from their accepted locations. The fines move 2.43 m downstream. Each renderer replays its complete accepted state and pixels exactly. The original EF-11 edit and direct measurements of lifting by a ray remain open.
+- The separate taconite cutaway starts with a live cargo hold and a sealed control. The live hull released 131.09 kg through its breach field. At 4.2 s the scene draws 25.85 kg of suspended fines and 104.50 kg of settled pellets from their accepted locations. The fines move 2.43 m downstream. Each renderer replays its complete accepted state and pixels exactly. In a separate fully dynamic hull check, the open hold loses 105.385 kg, 105 kg reaches the plume, and the hull rises 6.54 mm relative to a sealed control. The missing fraction stays in the emitter until it can fill a 1 kg parcel. The rebuilt 18 s EF-11 ending uses the live breach to release 3,029.741 kg at the 12.7 s probe and reproduces every pixel on seek within each renderer. Its camera, dive and separation are directed for the reconstruction. The source timeline for the original edit remains unavailable.
 - The held-out final crater deficits at H/D 10 and 20 are 57.49 cm³ and 116.47 cm³. At 5 mm grid spacing the model gives 1.29 cm³ and 1.00 cm³. At 10 mm it gives 2.68 cm³ and a numerically zero deficit. Both misses exceed the radius integration, vertical resolution and observed grid sensitivity allowances. The cumulative released sediment can count repeated lifting and the source measures static post-settling geometry. Absolute mass suspended by a ray, evolving jet recirculation and the short-gap closure remain open. [Reproduce the comparison](whitepaper/reproduce.md#sea-15-parcel-diffusion-and-scour)
 - With `bedJets.finGap`, sub-diameter pectoral pickup uses a near-parallel circular fin of known bed-normal speed and clearance. Gap-averaged radial flow follows continuity, (U=-rdot h/(2h)), from Steiner et al. (2025), Eq. 6. The rim velocity is at the state of the art for that published disk model on its independent PIV trace. Eq. 7 and Margo both give 0.00774 m/s RMS error over 75 measured velocities and 0.00092 m/s through 90% of the stroke. The authors report good agreement through that time and identify a loss of PIV resolution as fewer vectors span the shrinking gap. They publish no replicate speed scatter for this trace. The wall shear uses the parallel-plate viscous limit and the separate smooth-wall numerical ratios of friction to rim speed, 0.133 for approach and 0.17 for retraction (both ±0.04). The ratio of cross-gap diffusion time to radial transport time weights the two limits. These coefficients describe the numerical wall stress. The velocity comparison leaves the erosion threshold and rate for a live flexible fin unmeasured. The plate calculation supplies sub-fin pickup. Parcels still use the configured water field after release, and the model does not resolve the starting and stopping vortex pair or the jet beyond the fin rim. [Velocity and geometry, Steiner et al. (2025)](https://doi.org/10.1103/ynxr-zmg2) · [Wall stress and erosion regimes, Steiner et al. (2026)](https://doi.org/10.1017/jfm.2026.11597) · [Reproduction](whitepaper/reproduce.md#sea-15-parcel-diffusion-and-scour)
 - The resolved-wash pickup is at the state of the art for the representative San Diego source estimate with prescribed bed shear. Its accepted 1,105.2 kg is 60.8 kg below the measured 1,166 ± 503 kg per vessel unit from five movements. The Navy's 2010 Maynord and sediment-core model gives 1,422 kg, 256 kg high. Pickup coefficients use separate 2002 in-place erosion experiments. Shear comes from the published modeled contours for a representative 15 min tug operation. The comparison covers event-integrated sediment released by the pickup law. Individual tug tracks, direct velocity generation, dynamic bed consolidation and sub-diameter fin wakes remain outside this comparison. [1996 field measurements and Navy comparator, Tables 5-5 and 5-7](https://water.waterboards.ca.gov/sandiego/water_issues/programs/shipyards_sediment/docs/sediment_cleanup/adt/updates060211/navy.pdf) · [Paleta Creek flume inputs, Table 5-28](https://clu-in.org/download/contaminantfocus/sediments/pathway-ranking-es-er-1209-voli-paleta-creek.pdf)
@@ -22493,12 +22496,15 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   own coverage, or change the case to a sky with structure (a clear preset). Either changes what the check accepts, so
   neither is done here.
 - **Decision and fix (2026-11-29, coordinator, by best practice):** the case tests whether roughness shows, and an
-  overcast sky hides a dielectric's roughness physically, so the 1,000 bar is now read under the clear noon preset
-  with its sun (`window.check.outfit(rough, off, 'noon')`); the bar is unchanged. Measured (Intel Arc 140V, WebGPU):
-  prop 1,288 and outfit 7,834 changed pixels under noon. The joined-against-left-out half stays under the overcast
-  sky (prop 1,011 against 0, outfit 7,545 against 0), because under a sun a left-out model reads its roughness too
+  overcast sky hides a dielectric's roughness physically, so the case also reads the 1,000 bar under the clear noon
+  preset with its sun (`window.check.outfit(rough, off, 'noon')`). Both halves keep the 1,000 bar: the overcast half
+  needs more than 1,000 changed pixels and more than twice the left-out count, the noon half more than 1,000.
+  Measured (Intel Arc 140V, WebGPU): noon, prop 1,288 and outfit 7,834; overcast, prop 1,011 against 0 left out and
+  outfit 7,545 against 0, the same in five runs in one browser session (no spread on this device). The joined-against-
+  left-out comparison stays under the overcast sky because under a sun a left-out model reads its roughness too
   through the sun's own highlight (noon left out: prop 1,204, outfit 6,988), so no count can tell the sky's part
-  there. No material bug: with the sun's direct light off, the clear sky's reflection alone moves 658 prop pixels,
+  there. The workstation read 992 to 993 under overcast (above), so the overcast half can still fail there: that is
+  a device difference to trace on the workstation, not a bar to lower. No material bug: with the sun's direct light off, the clear sky's reflection alone moves 658 prop pixels,
   fewer than the overcast sky's cloud texture, as a smooth sky gradient should; the sky's split-sum specular
   (`skyLighting`, Karis's analytic environment BRDF) reads roughness through both the mip level and the BRDF term.
   Regression: `node packages/humans/test/person-still.mjs` (failed before on devices reading 992 to 993).
@@ -49441,9 +49447,10 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 AI coding tools write good Margo code when they read the right pages and check what they wrote. Margo gives them
 three ways in, from least to most setup.
 
-Before 1.0.0: margoengine.com does not serve the files below yet, and the packages are not on npm. Use the copies in
-the repository ([site/llms.txt](../site/llms.txt) and [site/llms-full.txt](../site/llms-full.txt)), and run the MCP
-server from a clone after `npm run build:packages`: `node packages/mcp/bin/margoengine-mcp.js --root <your project>`.
+Before 1.0.0: margoengine.com does not serve the files below yet, and 1.0.0 is not on npm (an earlier 0.1.0 is). Use the
+copies in the repository ([site/llms.txt](../site/llms.txt) and [site/llms-full.txt](../site/llms-full.txt)), and run
+the MCP server from a clone after `npm run build:packages`:
+`node packages/mcp/bin/margoengine-mcp.js --root <your project>`.
 
 ## 1. Point the tool at llms.txt
 
@@ -49741,7 +49748,7 @@ Margo Engine in one install. The root is the stage (`createStage`, everything `@
 engine package is a subpath: `margoengine/gltf`, `margoengine/shadows`, `margoengine/physics`, `margoengine/react`,
 including their smaller entries (`margoengine/controls/orbit`, `margoengine/geometry/primitives`, ...).
 
-The packages are not on npm yet: `npm i margoengine` gets only a name placeholder (0.0.1, no engine) until 1.0.0 is published. Use the clone or local-tarball routes in the [Install](../../README.md#install) section until then.
+1.0.0 is not on npm yet: `npm i margoengine` gets 0.1.0, published on 2026-11-27 with 108 of the 109 packages (all but `@margoengine/optics`), which predates this README, until 1.0.0 is published. Use the clone or local-tarball routes in the [Install](../../README.md#install) section until then.
 
 ```ts
 import {createStage} from 'margoengine';

@@ -182,6 +182,69 @@ test('EF-11 coarse pellets settle out of a fine plume from the same active hold'
   assert.equal(world.hash(), hash);
 });
 
+test('SEA-15 released cargo lightens the live hull by the same mass transferred into the plume', (t) => {
+  const cargoMass = 4000;
+  const density = 1025;
+  const setup = (open) => {
+    const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+    const body = physics.addBody(null, {
+      colliders: { shape: 'box', halfExtents: [2, 1, 2], mass: 16 * density },
+    });
+    const hull = new HullSolver();
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+      .add(new RigidSolver(), { physics })
+      .add(hull, {
+        hulls: [
+          {
+            row: body.row,
+            mesh: cuboid([-2, -1, -2], [2, 1, 2]),
+            compartments: [
+              {
+                mesh: cuboid([-1.8, 0.2, -0.5], [1.8, 0.9, 0.5]),
+                cargo: { material: 'ironOre', mass: cargoMass, diameter: 0.012 },
+              },
+            ],
+            openings: open
+              ? [{ from: 0, to: 'outside', centre: [2, 0.31, 0], normal: [1, 0, 0], width: 0.32, height: 0.12 }]
+              : [],
+          },
+        ],
+        sea: { density, elevation: () => 0 },
+        greenWater: false,
+        addedMass: false,
+        radiation: false,
+        drag: false,
+        slamming: false,
+      })
+      .add(tracer, { particleMass: 1, bed: 4, horizontalDiffusivity: 0, verticalDiffusivity: 0 })
+      .couple(['hull', 'rigid'], 'staggered');
+    return { body, hull, tracer, world };
+  };
+  const opened = setup(true);
+  const sealed = setup(false);
+  opened.world.advance(30);
+  const checkpoint = opened.world.takeSnapshot();
+  const result = () => {
+    opened.world.advance(60);
+    const hold = opened.hull.floodedCompartments(opened.body.row)[0];
+    return { lost: cargoMass - hold.cargoMass, released: opened.tracer.budget.released, rise: opened.body.position[1] };
+  };
+  const active = result();
+  sealed.world.advance(60);
+  assert.equal(sealed.tracer.budget.released, 0);
+  assert.equal(sealed.hull.floodedCompartments(sealed.body.row)[0].cargoMass, cargoMass);
+  assert.ok(active.lost > 1 && active.lost - active.released < 1 && active.lost >= active.released);
+  assert.ok(active.rise > sealed.body.position[1], `open ${active.rise}, sealed ${sealed.body.position[1]}`);
+  t.diagnostic(
+    `${active.lost.toFixed(3)} kg leaves the hold, ${active.released} kg enters tracer parcels and the hull rises ${(1000 * (active.rise - sealed.body.position[1])).toFixed(2)} mm against its sealed control.`,
+  );
+  const hash = opened.world.hash();
+  opened.world.restoreSnapshot(checkpoint.bytes);
+  assert.deepEqual(result(), active);
+  assert.equal(opened.world.hash(), hash);
+});
+
 test('SEA-15 mixed ore from a live breach enters an independently located tracer cell', () => {
   const cell = [1, -1, -1];
   const frames = 120;
