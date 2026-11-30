@@ -6,6 +6,40 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-voxel-night-shop.shot.json --stills` (RTX A6000,
+  WebGPU, two other renders on the GPU): every still past the first seconds passes the 15 minute cap; `beat-5` (32 s)
+  timed out on main at the old 1.5x supersampling and at 2x.
+- **Measured (work count):** a still draws the warm-up and every frame up to its probe (docs/shots.md, "Stills and
+  cameras": each still is the frame a full render keeps there), 12 + 24 x t + 1 frames: 61 for `beat-1` (2 s), 781 for
+  `beat-5`, 2,077 for `beat-9`. Every frame traces the film's `resolutionScale` 0.46 of the supersampled canvas at 8
+  samples (`samplesPerFrame`; the camera moves every frame, so the 20-sample cap never holds): at 2x that is 1,766 x
+  994 x 8 = 14.0 M paths a frame, at 1x 883 x 497 x 8 = 3.5 M. `beat-1` took 421 s at 2x and 115 s at 1x, page load
+  included: about 6 s and 0.9 s a frame, so `beat-5` needs about 78 minutes at 2x and 12 at 1x, and a full 90 s
+  render (2,160 frames, then the probe check) about 7 hours at 2x.
+- **Ruled out:** dropping the film to 1x. The 2x still is visibly better (the sign's letter edges clean where 1x steps
+  and shows fireflies), so the 4x trace buys real quality.
+- **Cause, not yet found:** about 2.4 M paths a second at 2x (with the GPU shared) is the tracer's throughput on this
+  scene; it is not yet known whether that is the kernel's cost (ReSTIR candidates 5, the denoiser, the shaped-cell
+  walk) or a per-frame setup cost. Next: GPU timestamps around each pass of one frame, by work count (paths, steps a
+  path, denoiser texels), on a quiet GPU.
+
+### Fixed 2026-11-29: seven showcase films could not load their inputs from the asset library (KB-FILMS-INPUTS1, showcase films)
+
+- **Repro (before):** `node tools/shot/cli.mjs <film>.shot.json --stills` for City to Street, Horse at the Ridge,
+  Inside a Meteorite, Opening Night, The Projectionist, The Scanned Workshop and The Solar Field: each failed with an
+  HTTP 404 on its first input (for example `four-demos-inputs/solar-v2/antelope.jpg`) after loading for minutes.
+- **Cause:** the films load `four-demos-inputs/` and `showcase-12-15-inputs/` from the asset library's
+  `showcase-films` folder (README, "Assets"), but the inputs were copied on 2026-11-28 under
+  `showcase-films/inputs/`, one folder too deep. `MARGO_ASSET_LIBRARY` was not the cause: the default library path
+  resolves on this machine. Nothing checked the library before a render.
+- **Fix:** the library's `showcase-films` folder links both folders to where they sit (junctions; the copy under
+  `inputs/` stays, since the main checkout's `test-results` junctions point at it), noted in that folder's `LABEL.md`.
+  `node examples/showcase-films/check-inputs.mjs` scans the films for every library path they load and lists each
+  missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
+  "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
+
 ### Open 2026-11-29: a larch's or white pine's middle ring reads as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` with
@@ -2720,7 +2754,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the guard read the crown as doing nothing. It now pairs the same pixels (solid sprays 0.807 of the crownless leaf
   light, cut-out 0.768, bound 0.85).
 
-### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
+### Fixed 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` (RTX
   A6000, WebGPU) with `MARGO_ASSET_LIBRARY` set; the `meadow`, `shallow` and `climb` stills. Crowns are dark (meadow
@@ -2755,7 +2789,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   12.30; trees, edge, treeline, alpine, summit and credit change by under 5 percent. By eye the firs throw tree-shaped
   shadows on the meadow, shallow and climb slopes and the sunlit grass is brighter; weak spots are the speckle rise in
   the near grass and the deeper crush on shallow.
-- **Left:** the hand-set 0.2 in `film.js` (held for Scott's ruling). The entry closes when it is settled.
+- **Every film (lane A, 2026-11-29, Scott's yes):** `film.js` no longer hand-sets `lightSize: 0.2`, The Kiln Shift no
+  longer sets 0.35 and Above the Treeline drops its explicit key: each film's only shadowed light is
+  `engine.lighting.direction`, the sun or the moon (the same 0.27 degree radius; the kiln's mouth is an area light with
+  no shadow map), so all take the package's `SUN_LIGHT_SIZE`. One still per film (RTX A6000, 2x, 4x MSAA), before /
+  after: Above the Treeline, Inside a Concert Hall and Lantern Courier are byte-identical; by eye The Paper Aviary
+  gains the cranes' and rafters' shadows from the skylight, Robot Cell the fence mesh's shadow on the floor, Last
+  Tram the moon's shadows on the brick walls, The Kiln Shift and the rest change subtly. Speckle (ppm) is unchanged
+  except Last Tram 66.7 to 79.8 and The Paper Aviary 3.4 to 3.9 (crisp edges on brick and paper); crush is unchanged
+  (Observatory Dome 1.58 to 1.59, Projectionist 6.61 to 6.62). Weak spot: Last Tram's speckle rise. Test:
+  `examples/showcase-films/tests/sun-light-size.test.mjs`.
 
 ### Fixed 2026-11-29: the biomes shadows check counted sky pixels as ground (KB-BIOMES-SHADOWSLIT1, biomes test)
 
