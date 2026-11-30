@@ -141,6 +141,8 @@ export {
   criticalBlast,
   type TreeStrength,
 } from './blast-damage.js';
+export type { ObjectFate } from './objects.js';
+import type { ObjectFate } from './objects.js';
 export interface ViewTile {
   readonly x: number;
   readonly z: number;
@@ -806,7 +808,7 @@ export class BiomeView implements Disposable {
   /** The ground the objects and detail plants stand on, when it is not the terrain's own (`setObjectGround`). */
   #objectGround?: () => GPUTexture | undefined;
   /** What a blast left of each tree (`setBlastFate`). */
-  #fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
+  #fate?: (x: number, z: number, species: string, scale: number) => ObjectFate;
   #off: () => void;
   #offObjects?: () => void;
   /** With `seasons`: the CPU copy of the tint texture, its repaint (on attach and each `seasons.set`) and the remover. */
@@ -2245,12 +2247,14 @@ export class BiomeView implements Disposable {
 
   /**
    * What a blast left of each tree: `fate(x, z, species, scale)` (such as `blastFate` of ./blast-damage.ts read from a
-   * ground load, `groundLoad` of @margoengine/physics/explosive): `'broken'` draws a tree as a snag, `'uprooted'` leaves
-   * it out. The view places its objects again with it; none puts every tree back.
+   * ground load, `groundLoad` of @margoengine/physics/explosive). `'broken'` leaves the tree's stump and lays its stem
+   * down; `'uprooted'` lays the whole tree down with its root plate lifted at its foot. With `{ fate, toward }` they
+   * fall `toward` (radians from +X toward +Z, such as the ground load's wind direction), else at the tree's own turn.
+   * No felled tree vanishes. The view places its objects again with it; none puts every tree back.
    * @example
    * view.setBlastFate((x, z, species, scale) => blastFate(BLAST_TREES.ash, dynamicPressureAt(x, z), scale));
    */
-  setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
+  setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void {
     if (fate !== undefined && typeof fate !== 'function')
       throw typeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing', 'biomes');
     this.#fate = fate;

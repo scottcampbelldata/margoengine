@@ -482,7 +482,10 @@ export function fauldTreeFate(height: (x: number, z: number) => number, grid?: {
     readonly cell: number;
     readonly columns: number;
     readonly rows: number;
-}): Promise<(x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'>;
+}): Promise<(x: number, z: number, species: string, scale: number) => {
+    fate: 'standing' | 'broken' | 'uprooted';
+    toward: number;
+}>;
 
 // Not exported from this entry, but used by the exports above:
 

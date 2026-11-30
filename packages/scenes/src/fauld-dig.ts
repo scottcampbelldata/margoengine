@@ -191,20 +191,25 @@ export const FAULD_LOAD_GRID = Object.freeze({ origin: Object.freeze([-1500, -15
 /**
  * What the 1944 blast did to each Fauld tree (`@margoengine/biomes` `blastFate` on {@link fauldGroundLoad}'s peak dynamic
  * pressure, bilinear between cell centres, 0 off the grid): oak by its stem breaking, ash by its root plate or its stem,
- * whichever first; every other species stands (no open strength data, docs/limits.md). Species ids name the plant, a
- * biome prefix (`farm-wood/oak`) and a hedgerow one (`hedge-ash`) allowed. The result is a biomes view's `setBlastFate`.
+ * whichever first; every other species stands (no open strength data, docs/limits.md). A felled tree falls `toward` the
+ * way the strongest wave's wind blew over it (radians from +X toward +Z), away from its charge. Species ids name the
+ * plant, a biome prefix (`farm-wood/oak`) and a hedgerow one (`hedge-ash`) allowed. The result is a biomes view's
+ * `setBlastFate`.
  */
 export async function fauldTreeFate(
   height: (x: number, z: number) => number,
   grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number } = FAULD_LOAD_GRID,
-): Promise<(x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'> {
+): Promise<
+  (x: number, z: number, species: string, scale: number) => { fate: 'standing' | 'broken' | 'uprooted'; toward: number }
+> {
   const [load, { BLAST_TREES, blastFate }, { GROUND_LOAD_WORDS }] = await Promise.all([
       fauldGroundLoad(height, grid),
       import('@margoengine/biomes/view'),
       import('@margoengine/physics/explosive'),
     ]),
     { origin, cell, columns, rows } = grid,
-    dynamic = (x: number, z: number): number => {
+    // Word w of the field at (x, z), bilinear between cell centres, 0 off the grid.
+    at = (x: number, z: number, w: number): number => {
       const fx = Math.min(columns - 1, Math.max(0, (x - origin[0]) / cell - 0.5)),
         fz = Math.min(rows - 1, Math.max(0, (z - origin[1]) / cell - 0.5));
       if (x < origin[0] || z < origin[1] || x > origin[0] + columns * cell || z > origin[1] + rows * cell) return 0;
@@ -214,13 +219,14 @@ export async function fauldTreeFate(
         r1 = Math.min(rows - 1, r + 1),
         tx = fx - c,
         tz = fz - r,
-        q = (i: number, j: number) => load[(i + j * columns) * GROUND_LOAD_WORDS + 1]!;
+        q = (i: number, j: number) => load[(i + j * columns) * GROUND_LOAD_WORDS + w]!;
       return (q(c, r) * (1 - tx) + q(c1, r) * tx) * (1 - tz) + (q(c, r1) * (1 - tx) + q(c1, r1) * tx) * tz;
     };
   return (x, z, species, scale) => {
     const id = species.slice(species.lastIndexOf('/') + 1),
       tree = /(^|-)oak$/.test(id) ? BLAST_TREES.oak : /(^|-)ash$/.test(id) ? BLAST_TREES.ash : undefined;
-    return blastFate(tree, dynamic(x, z), scale);
+    // It falls the way the strongest wave's wind blew there, away from its charge (the field's words 5 and 6).
+    return { fate: blastFate(tree, at(x, z, 1), scale), toward: Math.atan2(at(x, z, 6), at(x, z, 5)) };
   };
 }
 

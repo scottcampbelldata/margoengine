@@ -161,15 +161,71 @@ export function generateAcaciaMesh(options?: MeshDetailOptions): TreeMesh {
 
 /** A dead standing tree: a bare trunk with a few broken limbs, no foliage (the canopy is empty). */
 export function generateSnagMesh(): TreeMesh {
+  const wood = snagWood();
+  return {
+    trunk: computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(wood)))),
+    canopy: geometryData([], [], [], []),
+  };
+}
+
+/** The snag's wood: a 7 m bare stem tapering from 0.3 m to 0.07 m with four branches up it. */
+function snagWood(): GeometryData[] {
   const wood = [trunk(7, 0.07, 0.3, 0.4, 5)];
   for (let i = 0; i < 4; i++)
     wood.push(
       placed(trunk(1.6 - i * 0.2, 0.03, 0.07, 0, 2), 0, 2.8 + i * 1.1, 0, 1, 1, 1, i * 2.1, 0.9 + (i % 2) * 0.3),
     );
+  return wood;
+}
+
+/** Height of the stump a snapped stem leaves, m: the snag's base kept below the break. */
+const STUMP = 0.8;
+
+/**
+ * A stump: the 0.8 m of a 0.3 m stem a snapped tree leaves standing, with splinters up from its broken top. Rooted at
+ * the origin, +Y up; empty canopy, like generateSnagMesh.
+ */
+export function generateStumpMesh(): TreeMesh {
+  const wood = [trunk(STUMP, 0.28, 0.3, 0, 1, 9)];
+  for (let i = 0; i < 5; i++)
+    wood.push(
+      placed(coneGeometry(0.05 + 0.02 * (i % 2), 0.35 - 0.05 * i, 4, 1), 0.2 * Math.cos(i * 1.3), STUMP + 0.12, 0.2 * Math.sin(i * 1.3)),
+    );
   return {
     trunk: computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(wood)))),
     canopy: geometryData([], [], [], []),
   };
+}
+
+/**
+ * The root plate an uprooted tree tears out, on edge: a disc of roots and soil `radius` m across its half, a third of
+ * that thick (at least 0.15 m), its axis along +X and its centre `radius` m up less a fifth (its lower edge under the
+ * ground, still in its pit), with root ends broken off round its rim. Draw it as soil at an uprooted stem's foot,
+ * the stem lying along +X. The proportions are a model choice.
+ */
+export function generateRootPlateMesh(radius = 1.4): GeometryData {
+  if (!(radius > 0 && Number.isFinite(radius))) throw new RangeError('generateRootPlateMesh: radius above 0 m.');
+  const up = radius * 0.8,
+    roots: GeometryData[] = [
+      placed(cylinderGeometry(radius, radius * 0.93, Math.max(0.15, radius / 3), 14, 1), -0.1 * radius, up, 0, 1, 1, 1, 0, Math.PI / 2),
+    ];
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * 2 * Math.PI + 0.3;
+    roots.push(
+      placed(
+        coneGeometry(0.065 * radius, 0.5 * radius, 4, 1),
+        -0.18 * radius,
+        up + 0.9 * radius * Math.sin(a),
+        0.9 * radius * Math.cos(a),
+        1,
+        1,
+        1,
+        0,
+        Math.PI / 2 + 0.4,
+      ),
+    );
+  }
+  return computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(roots))));
 }
 
 /** A columnar cactus with two arms, ribbed. */

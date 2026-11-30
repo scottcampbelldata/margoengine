@@ -77,7 +77,7 @@ export class BiomeView implements Disposable {
     draw(c: ViewPassContext, mode: 'capture', color?: GPUTextureView, depth?: GPUTextureView): void;
     get objects(): import('@margoengine/biomes/objects').BiomeObjects | undefined;
     setObjectGround(heightmap?: () => GPUTexture | undefined): void;
-    setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void;
+    setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void;
     objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
@@ -210,6 +210,11 @@ export interface MaterialLook {
     readonly image?: GroundImage;
     readonly repeat?: number;
 }
+
+export type ObjectFate = 'standing' | 'broken' | 'uprooted' | {
+    readonly fate: 'standing' | 'broken' | 'uprooted';
+    readonly toward?: number;
+};
 
 export type OverviewCorner = (s: BiomeSample, x: number, z: number, weights: Uint8Array, at: number) => void;
 

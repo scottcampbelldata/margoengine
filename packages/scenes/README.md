@@ -585,8 +585,9 @@ console.log(fauldSlumps(dig).length, FAULD_BEDS.bedDip); // 6 2
 The 1944 places fell the trees the blast's wind could. `fauldGroundLoad(height, grid)` is the blast over the ground
 (`groundLoad` of `@margoengine/physics/explosive`, open field) from the two releases, each 35 m down with Ford et al.'s
 airborne share of its energy. `fauldTreeFate(height, grid = FAULD_LOAD_GRID)` reads that field's peak dynamic pressure,
-bilinear between 25 m cells over 3 km, through `blastFate` of `@margoengine/biomes/view`. Oak breaks at a snag, ash is
-uprooted or broken, whichever comes first, and every other species stands. The result goes to the view's
+bilinear between 25 m cells over 3 km, through `blastFate` of `@margoengine/biomes/view`. Oak snaps, leaving its stump
+and laying its stem down, ash is uprooted or snapped, whichever comes first, and every other species stands. Each
+felled tree falls `toward` the way the strongest wave's wind blew over it, away from its charge. The result goes to the view's
 `setBlastFate`. On flat ground, oak breaks to about 720 m west of the first release and ash is uprooted to about
 1,330 m. The peak pressure is taken as steady, so these reaches are an upper bound (docs/limits.md):
 
@@ -594,7 +595,7 @@ uprooted or broken, whichever comes first, and every other species stands. The r
 import { fauldTreeFate } from 'margoengine/scenes/fauld-blast';
 
 const fate = await fauldTreeFate(() => 0);
-console.log(fate(-300, 10, 'hedge-oak', 1), fate(-1000, 10, 'hedge-ash', 1), fate(-1000, 10, 'hedge-oak', 1)); // broken uprooted standing
+console.log(fate(-300, 10, 'hedge-oak', 1).fate, fate(-1000, 10, 'hedge-ash', 1).fate, fate(-1000, 10, 'hedge-oak', 1).fate); // broken uprooted standing
 ```
 
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every

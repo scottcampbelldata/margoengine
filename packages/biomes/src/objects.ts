@@ -116,7 +116,7 @@ export interface BiomeObjectsOptions {
    * crown gone), `'uprooted'` leaves it out, `'standing'` draws it as it was. Read when a tile goes onto the GPU. Default
    * none: every object stands.
    */
-  readonly fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
+  readonly fate?: (x: number, z: number, species: string, scale: number) => ObjectFate;
   /**
    * Objects meet the ground they stand on: stones darken and, on damp ground, mossen at the foot, trunks take soil on
    * theirs (`ScatterOptions.base`), trees keep exp(-0.5 x stand cover) of the sky's light at the ground line, all
@@ -275,6 +275,8 @@ export function detailFits(
  * birch a lighter yellow green, palm a fresh green, conifer a darker blue green (needles).
  */
 const BARK = [0.22, 0.14, 0.08] as const,
+  // A root plate's soil, freshly torn: GroundChange's freshly cut soil (@margoengine/terrain/ground-change `soil`).
+  ROOT_PLATE = [0.3, 0.21, 0.13] as const,
   LEAF = [0.14, 0.3, 0.05] as const,
   BIRCH = [0.26, 0.36, 0.07] as const,
   PALM = [0.1, 0.32, 0.07] as const,
@@ -702,6 +704,9 @@ function partsOf(
       );
     case 'snag':
       return tree([p.generateSnagMesh()], LEAF);
+    // The stump a snapped stem leaves (BiomeObjects' fate; the stem itself is the species' own mesh laid down).
+    case 'stump':
+      return tree([p.generateStumpMesh()], LEAF);
     case 'rock':
       // Subdivided finer up close (2,880, 720 and 180 triangles), so a stone a metre or two from the lens shows no facets.
       return [
@@ -777,6 +782,76 @@ const ROCK_FORM_COUNT = 8;
  * The forms a species key draws, each a list of parts: eight seeded stones for `procedural:rock` (unless `meshes`
  * replaces it), one form for every other key.
  */
+/** Height of the stump a snapped stem leaves, m (`generateStumpMesh`): the stem lies from there. */
+const STUMP_HEIGHT = 0.8;
+/** An uprooted tree's root plate's radius over the tree's height (a model choice: 2.4 m for a 20 m oak). */
+const ROOT_PLATE_SHARE = 0.12;
+
+/**
+ * A standing geometry laid down along +X: a quarter turn about +Z (its height runs along +X, its +X points down; the
+ * turn keeps the triangles' winding and turns the normals with it), lifted `lift` m so the stem lies on the ground and
+ * moved `along` m along +X. What would reach under the ground (a branch or a crown's underside) is folded up over it,
+ * broken and lying on its side.
+ */
+function laidGeometry(g: Geometry, lift: number, along: number, make: (data: Data) => Geometry): Geometry {
+  const v = g.vertices,
+    n = v.length / 6,
+    positions = new Float32Array(n * 3),
+    normals = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) {
+    let y = lift - v[i * 6]!,
+      ny = -v[i * 6 + 3]!;
+    if (y < 0.05) {
+      y = 0.05 + (0.05 - y) * 0.3;
+      ny = -ny;
+    }
+    positions[i * 3] = v[i * 6 + 1]! + along;
+    positions[i * 3 + 1] = y;
+    positions[i * 3 + 2] = v[i * 6 + 2]!;
+    normals[i * 3] = v[i * 6 + 4]!;
+    normals[i * 3 + 1] = ny;
+    normals[i * 3 + 2] = v[i * 6 + 5]!;
+  }
+  return make({ positions, normals, uvs: new Float32Array(n * 2), indices: g.indices } as unknown as Data);
+}
+
+/**
+ * A species' form laid down as a felled tree: every part turned to lie along +X on its trunk's own base radius (the
+ * bark's widest point in its lowest 3 % of height), from the stump for a snapped stem, from its foot with its root plate
+ * (`generateRootPlateMesh`, ROOT_PLATE_SHARE of its height, soil coloured) for an uprooted one.
+ */
+function laidForm(form: Part[], lay: 'stem' | 'uprooted', p: Procedural, make: (data: Data) => Geometry): Part[] {
+  const first = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[0]! : (g as Geometry)),
+    height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
+    bark = form.find((part) => part.kind === 'bark') ?? form[0],
+    lift = (() => {
+      if (!bark) return 0.2;
+      const v = first(bark.geometry).vertices;
+      let r = 0;
+      for (let i = 0; i < v.length; i += 6)
+        if (v[i + 1]! < 0.03 * height) r = Math.max(r, Math.hypot(v[i]!, v[i + 2]!));
+      return Math.min(2, Math.max(0.05, r));
+    })(),
+    along = lay === 'stem' ? STUMP_HEIGHT : 0,
+    laid: Part[] = form.map((part) => ({
+      ...part,
+      geometry: Array.isArray(part.geometry)
+        ? ((part.geometry as readonly Geometry[]).map((g) => laidGeometry(g, lift, along, make)) as unknown as [
+            Geometry,
+            Geometry,
+            Geometry,
+          ])
+        : laidGeometry(part.geometry as Geometry, lift, along, make),
+    }));
+  if (lay === 'uprooted')
+    laid.push({
+      geometry: make(p.generateRootPlateMesh(Math.max(0.3, ROOT_PLATE_SHARE * height))),
+      color: ROOT_PLATE,
+      kind: 'stone',
+    });
+  return laid;
+}
+
 function formsOf(
   key: string,
   p: Procedural,
@@ -838,17 +913,62 @@ const NEAR_GRASS = { radius: 40, perDensity: 3, thin: 0.8, field: 0.45 } as cons
  * const objects = await BiomeObjects.attach(engine, placement, { heightmap: () => heights, bounds: world.bounds });
  * await objects.stream([-500, -500, 500, 500]);
  */
+/**
+ * What a blast left of an object: standing, its stem snapped or uprooted, alone or with `toward`, the way it fell
+ * (radians from +X toward +Z; default the object's own turn).
+ */
+export type ObjectFate =
+  | 'standing'
+  | 'broken'
+  | 'uprooted'
+  | { readonly fate: 'standing' | 'broken' | 'uprooted'; readonly toward?: number };
+
+/** A turn about +Y, radians from +X toward +Z, as a record's yaw byte (scatter turns +X to (cos a, -sin a) by a). */
+const yawByte = (toward: number): number =>
+  Math.round(((((-toward % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI)) / (2 * Math.PI)) * 256) & 255; // float: view only
+
 export class BiomeObjects implements Disposable {
   /** What a blast left of each object (`fate`, `setFate`). */
-  #fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
+  #fate?: (x: number, z: number, species: string, scale: number) => ObjectFate;
   /**
    * Sets what a blast left of each object, as the `fate` option (undefined: every object stands); tiles added from then
    * on take it, so re-add the held ones (`BiomeView.setBlastFate` does).
    */
-  setFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
+  setFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void {
     if (fate !== undefined && typeof fate !== 'function')
       throw typeError('BiomeObjects setFate takes a function (x, z, species, scale) or nothing', 'biomes');
     this.#fate = fate;
+    // The stump a snapped stem leaves, made once a blast first fells anything; each species' lying tree when it does.
+    if (fate && !this.#stumps && this.#entry) this.#stumps = this.#entry('procedural:stump', false);
+  }
+  /** Makes an entry for a mesh key, laid down for a felled tree (kept from the build, for the fallen pieces). */
+  #entry?: (key: string, near: boolean, species?: PlacedSpecies, lay?: 'stem' | 'uprooted') => SpeciesEntry;
+  /** The stumps snapped stems leave. */
+  #stumps?: SpeciesEntry;
+  /** Per species key: its trees lying, snapped (`stem`) and uprooted with their root plates (`uprooted`). */
+  readonly #laid = new Map<string, { stem: SpeciesEntry; uprooted: SpeciesEntry }>();
+  /** A species' lying trees, made the first time one of it falls. */
+  #laidOf(key: string): { stem: SpeciesEntry; uprooted: SpeciesEntry } | undefined {
+    let laid = this.#laid.get(key);
+    const species = this.#placement.species.find((s) => s.key === key);
+    if (!laid && species && this.#entry) {
+      const near = species.layer !== 1;
+      laid = {
+        stem: this.#entry(species.mesh, near, species, 'stem'),
+        uprooted: this.#entry(species.mesh, near, species, 'uprooted'),
+      };
+      this.#laid.set(key, laid);
+    }
+    return laid;
+  }
+  /** Every entry: the species', the snags', the stumps' and the lying trees'. */
+  #entries(): SpeciesEntry[] {
+    return [
+      ...this.#species.values(),
+      ...(this.#snags ? [this.#snags] : []),
+      ...(this.#stumps ? [this.#stumps] : []),
+      ...[...this.#laid.values()].flatMap((l) => [l.stem, l.uprooted]),
+    ];
   }
   readonly #engine: EngineKernel;
   readonly #placement: BiomePlacement;
@@ -1035,7 +1155,7 @@ export class BiomeObjects implements Disposable {
    */
   get gpuBytes(): number {
     let n = 0;
-    for (const entry of [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])])
+    for (const entry of this.#entries())
       for (const t of entry.tiles) n += t.gpuBytes;
     return n;
   }
@@ -1104,7 +1224,13 @@ export class BiomeObjects implements Disposable {
       side = this.#placement.tileSize,
       // Canopy trees are drawn within the full radius, smaller plants, rocks and props within `nearRadius`.
       seasons = this.#options.seasons,
-      tiles = (key: string, near: boolean, seasonal = false, species?: PlacedSpecies): SpeciesEntry => {
+      tiles = (
+        key: string,
+        near: boolean,
+        seasonal = false,
+        species?: PlacedSpecies,
+        lay?: 'stem' | 'uprooted',
+      ): SpeciesEntry => {
         const r = near ? Math.min(radius, nearRadius) : radius,
           // Room for every tile within the draw distance plus a tile: a view keeps a tile's objects until it is a whole
           // tile beyond (sized for the distance alone, a view with tiles queued ran out of slots in a frame).
@@ -1115,14 +1241,15 @@ export class BiomeObjects implements Disposable {
           heads: ScatterTiles[] = [],
           feet: (Foot | undefined)[] = [];
         let formIndex = 0;
-        for (const form of formsOf(
+        const forms = formsOf(
           key,
           this.#modules.procedural,
           this.#make,
           this.#options.meshes,
           this.#modules,
           this.#options.meshSeed,
-        )) {
+        );
+        for (const form of lay ? forms.map((f) => laidForm(f, lay, this.#modules.procedural, this.#make)) : forms) {
           const own = form.find((part) => part.lodSize)?.lodSize,
             measured = this.#options.lodPixels ? screenLod(form) : undefined,
             // The form's own ring sizes (a conifer's shoots) and, with `lodPixels`, its finest foliage: the smaller binds.
@@ -1139,7 +1266,8 @@ export class BiomeObjects implements Disposable {
               ?.ground?.some((g) => DAMP_GROUND.includes(g.material));
           // One imposter of the whole tree, drawn by its first part; the sharing parts then draw no far mesh either.
           const states = form.map((part) => this.#states(key, part.kind)),
-            imposter = seasonal || states.some((s) => s.states) ? undefined : this.#imposter(key, formIndex, form);
+            imposter =
+              lay || seasonal || states.some((s) => s.states) ? undefined : this.#imposter(key, formIndex, form);
           formIndex++;
           for (const [partIndex, part] of form.entries()) {
             const look: import('@margoengine/scatter/tiles').ScatterTilesOptions = {
@@ -1198,6 +1326,9 @@ export class BiomeObjects implements Disposable {
     for (const s of this.#placement.species)
       this.#species.set(s.key, tiles(s.mesh, s.layer !== 1, !!seasons?.isSeasonal(s.biome, s.id), s));
     this.#snags = tiles('procedural:snag', false);
+    this.#entry = (key, near, species, lay) => tiles(key, near, false, species, lay);
+    // A fate given at attach makes the fallen pieces now.
+    if (this.#fate) this.setFate(this.#fate);
     const { ground, groundCover } = this.#options;
     this.#cover = this.#modules.clearing?.clearingMap(() => ground!.mask!(), groundCover || {});
     const [x0, z0, x1, z1] = bounds,
@@ -1401,7 +1532,7 @@ export class BiomeObjects implements Disposable {
    * them to a `Shadows` as casters; detail (grass, ferns) receives shadows but does not cast.
    */
   get casters(): readonly ScatterTiles[] {
-    return [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])].flatMap((entry) => entry.tiles);
+    return this.#entries().flatMap((entry) => entry.tiles);
   }
 
   /**
@@ -1465,7 +1596,16 @@ export class BiomeObjects implements Disposable {
   add(tile: PlacedTile, distance = 0): void {
     const key = `${tile.x},${tile.z}`,
       bySpecies = new Map<number, number[]>(),
-      dead: number[] = [];
+      dead: number[] = [],
+      // A felled tree's pieces, each a record and the yaw it lies at (-1: its own); the lying trees by species.
+      stumps: [number, number][] = [],
+      stems = new Map<number, [number, number][]>(),
+      thrown = new Map<number, [number, number][]>(),
+      felled = (lists: Map<number, [number, number][]>, s: number, entry: [number, number]) => {
+        let list = lists.get(s);
+        if (!list) lists.set(s, (list = []));
+        list.push(entry);
+      };
     // A worker's groups go up in steps; with a blast's fate each object is sorted here instead.
     if (tile.groups && !this.#fate) {
       for (const step of this.steps(tile, distance)) step();
@@ -1476,18 +1616,25 @@ export class BiomeObjects implements Disposable {
     for (let k = 0; k < tile.count; k++) {
       const age = tile.instances[k * 8 + 7] >> 4,
         s = tile.instances[k * 8 + 4];
-      // The blast's fate (fate): a broken stem stands as a snag, an uprooted tree is gone.
-      const left =
-        fate && age < 2
-          ? fate(
-              tile.origin[0] + (tile.instances[k * 8] | (tile.instances[k * 8 + 1] << 8)) * side,
-              tile.origin[1] + (tile.instances[k * 8 + 2] | (tile.instances[k * 8 + 3] << 8)) * side,
-              tile.species[s]!,
-              2 ** ((tile.instances[k * 8 + 5] - 128) / 32), // float: view only
-            )
-          : 'standing';
-      if (left === 'uprooted') continue;
-      if (age >= 2 || left === 'broken') dead.push(k);
+      // The blast's fate (fate): a snapped tree leaves its stump and lays its stem down the way it fell, an uprooted
+      // one lies with its root plate lifted; none vanishes.
+      const got: ObjectFate =
+          fate && age < 2
+            ? fate(
+                tile.origin[0] + (tile.instances[k * 8] | (tile.instances[k * 8 + 1] << 8)) * side,
+                tile.origin[1] + (tile.instances[k * 8 + 2] | (tile.instances[k * 8 + 3] << 8)) * side,
+                tile.species[s]!,
+                2 ** ((tile.instances[k * 8 + 5] - 128) / 32), // float: view only
+              )
+            : 'standing',
+        left = typeof got === 'string' ? got : got.fate,
+        toward = typeof got === 'string' ? undefined : got.toward,
+        yaw = toward !== undefined && Number.isFinite(toward) ? yawByte(toward) : -1;
+      if (left === 'uprooted') felled(thrown, s, [k, yaw]);
+      else if (left === 'broken') {
+        stumps.push([k, -1]);
+        felled(stems, s, [k, yaw]);
+      } else if (age >= 2) dead.push(k);
       else {
         let list = bySpecies.get(s);
         if (!list) bySpecies.set(s, (list = []));
@@ -1512,6 +1659,22 @@ export class BiomeObjects implements Disposable {
     };
     for (const [s, list] of bySpecies) put(this.#species.get(tile.species[s]), list);
     put(this.#snags, dead);
+    // The fallen pieces, each record turned the way its tree fell.
+    const lay = (entry: SpeciesEntry | undefined, list: [number, number][]) => {
+      if (!entry || distance > entry.radius || !list.length) return;
+      const records = gather(list.map(([k]) => k));
+      list.forEach(([, yaw], i) => {
+        if (yaw >= 0) records[i * 8 + 6] = yaw;
+      });
+      for (const [f, part] of splitForms(records, entry.heads.length).entries()) {
+        const held = this.#cap(part, entry.heads[f].slotSize);
+        entry.heads[f].setTile(key, tile.origin, tile.size, held);
+        this.#press(feet, tile, held, entry.feet[f]);
+      }
+    };
+    lay(this.#stumps, stumps);
+    for (const [s, list] of stems) lay(this.#laidOf(tile.species[s]!)?.stem, list);
+    for (const [s, list] of thrown) lay(this.#laidOf(tile.species[s]!)?.uprooted, list);
     this.#options.ground?.set(key, feet);
     this.#held.set(key, tile.count);
     if (distance <= this.#detailReach) for (const d of tile.density) this.#density(tile, d);
@@ -1563,7 +1726,7 @@ export class BiomeObjects implements Disposable {
       }
     }
     const held = this.#held.has(key);
-    for (const entry of [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])])
+    for (const entry of this.#entries())
       for (const t of entry.heads) {
         const r = records.get(t);
         if (r) out.push(() => t.setTile(key, tile.origin, tile.size, r));
@@ -1651,7 +1814,7 @@ export class BiomeObjects implements Disposable {
   remove(key: string): void {
     this.#held.delete(key);
     this.#options.ground?.remove(key);
-    for (const entry of [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])])
+    for (const entry of this.#entries())
       for (const t of entry.heads) t.removeTile(key);
   }
 
@@ -1664,7 +1827,7 @@ export class BiomeObjects implements Disposable {
     this.#offSeasons?.();
     this.#far?.dispose();
     // Sharing parts first, then the part whose buffers they read.
-    for (const entry of [...this.#species.values(), ...(this.#snags ? [this.#snags] : [])])
+    for (const entry of this.#entries())
       for (const t of [...entry.tiles].reverse()) t.dispose();
     for (const imposter of this.#imposters.values()) imposter.dispose();
     this.#imposters.clear();

@@ -825,45 +825,96 @@ test('grass.cured sets the share of cured blades of the blade grass, field and n
     await assert.rejects(BiomeObjects.attach(engine, placement, { ...options, grass: { cured: bad } }), RangeError);
 });
 
-// A blast's fate per object (fate, set by the view's setBlastFate): a standing tree draws as itself, a broken stem as a
-// snag, an uprooted tree not at all; dead trees stay snags whatever the fate. The worker's grouped records take the same
-// sort, so a blast-struck tile never draws its trees from the groups as if nothing happened.
-test('fate draws broken trees as snags and leaves uprooted ones out, on the direct and the grouped path', async () => {
+// A blast's fate per object (fate, set by the view's setBlastFate): a standing tree draws as itself; a snapped one
+// leaves its stump and lays its stem down the way it fell; an uprooted one lies with its root plate lifted; dead trees
+// stay snags. No felled tree vanishes, on the direct path and the worker's grouped one.
+test('every felled tree lies where it stood, turned the way it fell: stump and stem, or stem and root plate', async () => {
   const species = [{ key: 'oak', mesh: 'procedural:broadleaf', layer: 1 }],
     placement = { tile() {}, species, details: [], tileSize: 256 },
-    instances = new Uint8Array(4 * 8),
+    instances = new Uint8Array(5 * 8),
     seen = [];
-  // Four live oaks at x 0, 64, 128 m and a dead one at 192 m, scale byte 128 (scale 1).
-  for (let k = 0; k < 4; k++) {
-    instances[k * 8 + 1] = k * 64; // x = (k * 64 << 8) * 256 / 65536 = k * 64 m
+  // Oaks at x 0, 64, 128 and 192 m, scale byte 128 (scale 1), and a dead one at 224 m.
+  for (let k = 0; k < 5; k++) {
+    instances[k * 8 + 1] = k === 4 ? 224 : k * 64;
     instances[k * 8 + 5] = 128;
+    instances[k * 8 + 6] = 7; // its own turn
   }
-  instances[3 * 8 + 7] = 2 << 4; // age 2: dead
-  const fate = (x, z, key, scale) => (seen.push([x, z, key, scale]), x < 32 ? 'standing' : x < 96 ? 'broken' : 'uprooted'),
+  instances[4 * 8 + 7] = 2 << 4; // age 2: dead
+  // Standing at 0 m; snapped toward +X at 64 m; uprooted toward +Z at 128 m; snapped with no way given at 192 m.
+  const fate = (x, z, key, scale) => (
+      seen.push([x, z, key, scale]),
+      x < 32
+        ? 'standing'
+        : x < 96
+          ? { fate: 'broken', toward: 0 }
+          : x < 160
+            ? { fate: 'uprooted', toward: Math.PI / 2 }
+            : 'broken'
+    ),
     engine = { camera: { position: [0, 0, 0] }, use() {} },
     objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
-    tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 4, instances, species: ['oak'], density: [] },
-    [trunk, , snag] = objects.casters,
+    tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 5, instances, species: ['oak'], density: [] };
+  // The stump is made with the fate; the oak's lying trees the first time one falls.
+  assert.equal(objects.casters.length, 4);
+  objects.add(tile, 10);
+  // oak trunk and crown, snag, stump; the oak laid down snapped (trunk, crown) and uprooted (trunk, crown, root plate).
+  assert.equal(objects.casters.length, 9);
+  const [trunk, , snag, stump, stem, stemCrown, thrown, thrownCrown, plate] = objects.casters,
     held = new Map(),
-    sizes = () => [held.get(trunk) ?? 0, held.get(snag) ?? 0];
-  for (const part of [trunk, snag]) {
+    x = (r, i) => r[i * 8] | (r[i * 8 + 1] << 8);
+  assert.equal(stemCrown.options.share, stem, 'the lying crown draws with its stem');
+  assert.equal(thrownCrown.options.share, thrown);
+  assert.equal(plate.options.share, thrown, 'the root plate draws with its stem');
+  // Laid down: the stem's mesh runs along +X, low on the ground; the standing trunk stands up +Y.
+  const extent = (part, a) => {
+    const v = part.geometries[0].vertices;
+    let lo = Infinity,
+      hi = -Infinity;
+    for (let i = a; i < v.length; i += 6) (lo = Math.min(lo, v[i])), (hi = Math.max(hi, v[i]));
+    return hi - lo;
+  };
+  // Laid down: the tree's height runs along +X, and it lies low, far under its standing height.
+  assert.ok(Math.abs(extent(stem, 0) - extent(trunk, 1)) < 0.05 * extent(trunk, 1), 'its height lies along +X');
+  assert.ok(extent(stem, 1) < 0.6 * extent(trunk, 1), 'it lies low');
+  for (const part of [trunk, snag, stump, stem, thrown]) {
     const setTile = part.setTile.bind(part),
       removeTile = part.removeTile.bind(part);
-    part.setTile = (key, origin, side, records) => (setTile(key, origin, side, records), held.set(part, records.length / 8));
+    part.setTile = (key, origin, side, records) => (setTile(key, origin, side, records), held.set(part, Uint8Array.from(records)));
     part.removeTile = (key) => (held.delete(part), removeTile(key));
   }
+  const check = () => {
+    const n = (part) => (held.get(part)?.length ?? 0) / 8;
+    assert.deepEqual([trunk, snag, stump, stem, thrown].map(n), [1, 1, 2, 2, 1], 'standing, dead, stumps, stems, uprooted');
+    // Every felled tree has its fallen instance where it stood: none vanished.
+    const stems = held.get(stem),
+      lying = held.get(thrown);
+    assert.deepEqual([x(stems, 0), x(stems, 1)].sort((a, b) => a - b), [64 << 8, 192 << 8]);
+    assert.equal(x(lying, 0), 128 << 8);
+    assert.deepEqual([x(held.get(stump), 0), x(held.get(stump), 1)].sort((a, b) => a - b), [64 << 8, 192 << 8]);
+    // Turned the way it fell: scatter turns +X to (cos a, -sin a) by the yaw byte's angle a, so +X (toward 0) is byte 0
+    // and +Z (toward pi/2) is byte 192; with no way given a stem keeps its own turn.
+    const yaw = (r, at) => r[[0, 1].find((i) => x(r, i) === at << 8) * 8 + 6];
+    assert.equal(yaw(stems, 64), 0);
+    assert.equal(yaw(stems, 192), 7);
+    assert.equal(lying[6], 192);
+    const a = (lying[6] * 2 * Math.PI) / 256;
+    assert.ok(Math.abs(Math.cos(a)) < 1e-9 && Math.abs(-Math.sin(a) - 1) < 1e-9, 'its +X points to +Z');
+  };
+  seen.length = 0;
   objects.add(tile, 10);
-  assert.deepEqual(sizes(), [1, 2], 'one oak stands; the broken one and the dead one are snags; the uprooted one is gone');
-  assert.deepEqual(seen, [
+  check();
+  assert.deepEqual(seen.map(([x, z, key, scale]) => [x, z, key, scale]), [
     [0, 0, 'oak', 1],
     [64, 0, 'oak', 1],
     [128, 0, 'oak', 1],
+    [192, 0, 'oak', 1],
   ]);
-  for (const step of objects.steps({ ...tile, groups: [{ species: 0, dead: false, records: instances.slice(0, 24) }] }, 10))
+  for (const step of objects.steps({ ...tile, groups: [{ species: 0, dead: false, records: instances.slice(0, 32) }] }, 10))
     step();
-  assert.deepEqual(sizes(), [1, 2], 'the grouped path is sorted by the fate too');
+  check();
   objects.setFate();
   objects.add(tile, 10);
-  assert.deepEqual(sizes(), [3, 1], 'without a fate every live tree stands');
+  assert.equal((held.get(trunk)?.length ?? 0) / 8, 4, 'without a fate every live tree stands');
+  assert.equal(held.get(stem)?.length ?? 0, 0);
   objects.dispose();
 });

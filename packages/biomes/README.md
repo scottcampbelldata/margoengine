@@ -608,8 +608,12 @@ again with the plants mud coated; the never-wet east half is within 0.3% of the 
 ## Trees a blast fells: `setBlastFate`
 
 `view.setBlastFate((x, z, species, scale) => fate)` sorts each placed tree by what a blast left of it. A tree marked
-`'broken'` draws as a snag, one marked `'uprooted'` is not drawn, and `'standing'` draws as before. Calling it again or
-with no argument redraws every tile. `blastFate(strength, q, scale)` gives that answer from a blast's peak dynamic
+`'broken'` leaves its stump and lays its stem down. One marked `'uprooted'` lies whole with its root plate lifted at
+its foot. `'standing'` draws as before. No felled tree vanishes. Return `{ fate, toward }` to say which way it fell
+(radians from +X toward +Z, such as the ground load's wind direction, words 5 and 6); without it a felled tree falls at
+its own turn. The pieces are procedural (`generateStumpMesh`, `generateFallenStemMesh`, `generateWindthrowMesh` of
+`@margoengine/procedural`) and are made the first time a fate is set. Calling it again or with no argument redraws
+every tile. `blastFate(strength, q, scale)` gives that answer from a blast's peak dynamic
 pressure `q` in Pa, such as word 1 of a cell from `groundLoad` in `@margoengine/physics/explosive`.
 
 The model is the forest wind-risk turning-moment method (Hale et al. 2015). The wind moment is 1.136 × 111.7 dbh² h u²,

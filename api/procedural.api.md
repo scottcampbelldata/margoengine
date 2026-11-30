@@ -188,6 +188,8 @@ export function generateReedMesh(stems?: number): GeometryData;
 
 export function generateRockMesh(seed?: number, form?: RockForm, options?: MeshDetailOptions): GeometryData;
 
+export function generateRootPlateMesh(radius?: number): GeometryData;
+
 export function generateSedgeMesh(): GeometryData;
 
 export function generateShrubMesh(options?: MeshDetailOptions): GeometryData;
@@ -195,6 +197,8 @@ export function generateShrubMesh(options?: MeshDetailOptions): GeometryData;
 export function generateShrubStemsMesh(options?: MeshDetailOptions): GeometryData;
 
 export function generateSnagMesh(): TreeMesh;
+
+export function generateStumpMesh(): TreeMesh;
 
 export function generateTreeMesh(kind: 'conifer' | 'broadleaf', options?: TreeMeshShapeOptions): {
     trunk: GeometryData;

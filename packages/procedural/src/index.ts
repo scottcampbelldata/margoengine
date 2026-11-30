@@ -23,8 +23,10 @@ export {
   generatePalmMesh,
   generateReedMesh,
   generateSnagMesh,
+  generateStumpMesh,
   generateTundraShrubMesh,
   generateTundraShrubStemsMesh,
+  generateRootPlateMesh,
   type TreeMesh,
 } from './plants.js';
 export { generateJettyMesh, generateBoatMesh, type JettyOptions, type BoatOptions } from './waterfront.js';
