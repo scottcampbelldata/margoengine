@@ -3393,7 +3393,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Hendren, "Taming control flow", ICCL 1994, https://doi.org/10.1109/ICCL.1994.288377). Old and new programs taking turns, 2
   rounds, minimum link: the 16 changed programs sampled 36.5 s to 21.7 s (programs 12 to 15: 17.4 s to 1.8 s); the
   others showed no change beyond the spread (6 rounds on three). Whole-scene times varied 63 to 80 s with the machine
-  busy, so no whole-scene figure is claimed. The 68-run step was not rerun.
+  busy, so no whole-scene figure is claimed. The whole step after the fix, one browser (`--lanes=1`), passed 276/276
+  pairs in 1,312 s: the 68 native runs 216 s, the 68 layer runs 1,043 s (before: 152 s and 1,070 s). The native runs,
+  whose code did not change, took 1.4 times as long as before, so the two runs' loads differ and the gain is not read
+  from these totals. The seven tracer rows still take 114 to 139 s each on the layer (1x and 4x together).
 - **Cause 2, open:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the first colour output only, and
   again at the first draw into the program's targets. On one 7-output tracer program a constant output at location 0
   (not drawn) made the link 302 to 314 ms instead of 1,668 to 2,114 ms, the first draw unchanged at about 2.1 s. The

@@ -13318,5 +13318,6 @@ RTX A6000, and Edge in 105 s. Still missing: the tracer's first-image compile co
 The GLSL back end writes a `continue` that ends a loop branch as `if`/`else`, because Direct3D 11's compiler spends far
 longer on the early exit (one program 9.2 to 11.3 s against 0.83 s, native Firefox 161.0, RTX A6000). Evidence: the
 work count in packages/webgl2-compat/test/glsl.test.js (no `continue` in eight guard shapes) and 18 loop and switch
-shapes matching a CPU reference on Edge (Direct3D 11 and Vulkan) and native Firefox (Direct3D 11). Missing: the full
-composition step and the tracer's image checks have not been rerun, and no Metal or OpenGL run.
+shapes matching a CPU reference on Edge (Direct3D 11 and Vulkan) and native Firefox (Direct3D 11), and the composition
+step's 276/276 pairs on native Firefox. Missing: the tracer's own browser checks have not been rerun, and no Metal or
+OpenGL run.
