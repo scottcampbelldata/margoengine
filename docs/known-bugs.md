@@ -6,6 +6,13 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Horse at the Ridge: a flat pale band with a straight top edge lies behind the hills (KB-FILMS-HORSEBAND1, showcase films, sky)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/horse-at-the-ridge.shot.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set, probe `walk` (seen at one sample a pixel, 2026-11-29): between the hills and the sky a
+  flat white-grey band with a ruler-straight upper edge runs across the left half of the frame.
+- **Cause:** not yet traced (the film's panorama behind the terrain's far edge is the first place to look).
+
 ### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
 
 - **Repro:** from the repository root, with `MARGO_ASSET_LIBRARY` set to the asset library,

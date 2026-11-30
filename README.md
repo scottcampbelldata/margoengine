@@ -264,6 +264,10 @@ game guides use (`examples/assets/`, both CC0, named in its `NOTICE.md`), this R
 
 ## Demos
 
+The films made with the engine are listed at [margoengine.com/examples](https://margoengine.com/examples/), with a
+picture and the source of each; the ones whose files are all in this repository run there in the browser
+([how that page is built](examples/live/README.md)).
+
 [![Orrery: a brass clockwork orrery under a glass dome, rendered live by Margo Engine](site/images/orrery.jpg)](examples/orrery/README.md)
 
 [Orrery](examples/orrery/README.md): real planet positions for any date you pick, within arcminutes, checked against

@@ -1,0 +1,58 @@
+/* margoengine.com/examples/ (examples/live/DIRECTION.md). Colours, type and the header come from ../site.css. */
+.examples main > section { padding-block: 40px; }
+.examples .opening { padding-top: 8px; }
+.opening-shot { display: block; border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+/* The opening frame is cut to a band on wide screens, so the heading and the button show without scrolling. */
+.opening-shot img { display: block; width: 100%; height: auto; max-height: 56vh; object-fit: cover; animation: settle 1.4s cubic-bezier(.2, .7, .2, 1) both; }
+@keyframes settle { from { transform: scale(1.03); } to { transform: none; } }
+.opening-copy { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px 40px; margin-top: 22px; }
+.opening-copy h1 { font-size: clamp(2rem, 4vw, 3rem); }
+.opening-copy .lede { margin-top: 10px; max-width: 62ch; }
+.opening-copy .actions { margin-top: 0; }
+.button.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+
+.finder { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px 40px; }
+.finder form { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.finder form[hidden] { display: none; }
+.finder label { font-weight: 600; }
+.finder input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--muted); border-radius: var(--radius); padding: 8px 12px; min-height: 44px; width: min(22rem, calc(100vw - 32px)); }
+.finder details { flex: 1 1 20rem; }
+.finder summary { cursor: pointer; font-weight: 600; min-height: 44px; padding-block: 8px; }
+.themes { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 20px 28px; padding-top: 12px; }
+.themes h2 { font-size: 1.05rem; }
+.themes ul { list-style: none; margin: 6px 0 0; padding: 0; }
+.themes a { display: inline-block; padding-block: 5px; }
+
+.films { list-style: none; margin: 28px 0 0; padding: 0; display: grid; gap: 36px 24px; }
+.films.large { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.films.small { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.film { position: relative; display: flex; flex-direction: column; scroll-margin-top: 16px; }
+.film[hidden] { display: none; }
+.film img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; border-radius: var(--radius); background: var(--surface); }
+.film h3 { margin-top: 12px; font-size: 1.25rem; }
+.small .film h3 { font-size: 1.05rem; }
+.film p { color: var(--muted); margin-top: 4px; }
+.film-links { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; }
+.film-links a { position: relative; z-index: 1; display: inline-block; padding-block: 6px; }
+/* A hosted film's name covers its whole card, so the picture opens it too. */
+.play { color: var(--text); text-decoration-color: var(--accent); text-decoration-thickness: 2px; }
+.play::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius); }
+.play:hover { color: var(--accent); }
+.play:focus-visible { outline: none; }
+.play:focus-visible::after { outline: 3px solid var(--accent); outline-offset: 4px; }
+.film:target img { outline: 3px solid var(--accent); outline-offset: 4px; }
+
+@media (max-width: 1000px) {
+  .films.small { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 820px) {
+  /* Four short links fit a phone's header, so none is dropped here. */
+  .examples .nav nav a:nth-child(2) { display: inline; }
+  .examples main > section { padding-block: 28px; }
+  .films.large { grid-template-columns: 1fr; }
+  .opening-shot img { max-height: none; }
+}
+@media (max-width: 520px) {
+  .films.small { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .opening-shot img { animation: none; } }

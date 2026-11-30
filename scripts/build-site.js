@@ -9,6 +9,7 @@ import { cp, rm, mkdir, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { readSizesInputs, sizesPage } from './build-sizes.js';
 import { writeSitePages } from './build-llms.mjs';
+import { buildExampleFilms } from './build-examples.mjs';
 import { buildGallery, buildVoxel, site } from './site-gallery.mjs';
 import { demoExampleFolders, demoPackageFolders, demoPages } from './support/site-routes.mjs';
 
@@ -74,6 +75,8 @@ for (const name of demoExampleFolders)
     publicDir: false,
     build: { outDir: `${out}/demos/${name}`, target: 'es2022' },
   });
+// The hosted films, beside the /examples/ page the site copy put there (scripts/build-examples.mjs).
+await buildExampleFilms(out);
 // The in-browser benchmark (bench/): the CLI's scene page and harness behind a runner page, with the models its glTF
 // scenes open (copied unhashed: the scenes name them).
 await site({

@@ -2,6 +2,7 @@
 // checks links against. A page added to the site goes here (or into site/), so the build and the link check agree.
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { films } from '../../examples/live/films.mjs';
 import { scientificPages } from './sciviz-site-pages.mjs';
 
 /** Example pages built into /demos/<name>.html. */
@@ -88,6 +89,9 @@ export function siteFiles(root) {
     ...demoPages.map((name) => `demos/${name}.html`),
     ...[...demoPackageFolders, ...demoExampleFolders, ...demoOtherFolders].map((name) => `demos/${name}/index.html`),
   ];
+  // The hosted films of /examples/ (scripts/build-examples.mjs); the page itself is in site/examples/.
+  for (const { hosted } of films)
+    if (hosted) built.push(`examples/${hosted.url.endsWith('/') ? `${hosted.url}index.html` : hosted.url}`);
   const galleryDir = join(root, 'examples/gallery');
   if (existsSync(galleryDir))
     for (const name of readdirSync(galleryDir)) if (name.endsWith('.html')) built.push(`gallery/${name}`);

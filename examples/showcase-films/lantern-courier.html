@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lantern Courier | Margo Engine</title>
+  <meta name="description" content="A pixel courier carries a lantern up to a workshop. A film rendered live with Margo Engine.">
+  <link rel="stylesheet" href="./player.css">
+</head>
+<body>
+  <div id="viewport"></div>
+  <p id="status" role="status">Preparing the film…</p>
+  <section id="controls" aria-label="Film playback" hidden>
+    <button id="play" type="button">Pause</button>
+    <input id="seek" type="range" aria-label="Film time" min="0" max="90" value="0" step="0.01">
+    <output id="clock" for="seek">0:00 / 1:30</output>
+    <a href="../">All films</a>
+  </section>
+  <script type="module">
+    import { needsWebGPU } from '../needs-webgpu.js';
+    needsWebGPU('#viewport').then(async (ok) => {
+      if (!ok) return;
+      const { openFilm } = await import('./film.js');
+      const { finalFour } = await import('./final-four.js');
+      await openFilm(await finalFour['lantern-courier']());
+    });
+  </script>
+</body>
+</html>

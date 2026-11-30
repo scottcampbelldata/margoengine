@@ -10,3 +10,5 @@ body { margin: 0; background: #10171e; color: #eee9df; font: 14px system-ui, san
 button { padding: .5rem 1rem; border: 1px solid #67645e; background: #20242a; color: inherit; font: inherit; }
 input { width: min(60vw,620px); accent-color: #e3c298; }
 output { font-variant-numeric: tabular-nums; white-space: nowrap; }
+#controls a { color: inherit; white-space: nowrap; padding-block: .5rem; }
+@media (max-width: 560px) { #controls { flex-wrap: wrap; } input { width: 100%; order: -1; } }
