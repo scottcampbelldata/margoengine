@@ -5,7 +5,9 @@
 // - V. T. Chow, "Open-Channel Hydraulics", McGraw-Hill (1959), chapters 3, 6 and 15 (specific energy, Manning's
 //   uniform flow and the jump types by approach Froude number);
 // - W. H. Hager, R. Bremen and N. Kawagoshi, "Classical hydraulic jump: length of roller", J. Hydraulic Research
-//   28(5), 591-608 (1990): L_r / y₁ = 160 tanh(F₁ / 20) - 12, for 2 < F₁ < 16 and y₁ / b < 0.1.
+//   28(5), 591-608 (1990): L_r / y₁ = 160 tanh(F₁ / 20) - 12, their design fit to four series of experiments in three
+//   channels (the relation as Hager and Li 1992 and later reviews reprint it; the paper's own Froude range was not
+//   read, so none is stated here). Below F₁ = 20 atanh(12 / 160), about 1.50, the fit is negative and gives no length.
 import { hydraulicsError } from './errors.js';
 import { exp, pow } from '@margoengine/math/pinned';
 import { cbrt, finite, GRAVITY, nonNegative, positive } from './fluid.js';
@@ -53,8 +55,13 @@ export interface HydraulicJump {
   readonly power: number;
   /** y₂ - y₁, m. */
   readonly height: number;
-  /** Roller length, m (Hager, Bremen and Kawagoshi 1990). */
+  /**
+   * Roller length, m (Hager, Bremen and Kawagoshi's 1990 fit). NaN where the fit gives no length, below F₁ about 1.50
+   * (`rollerFitted` false), where the undular jump has no developed roller.
+   */
   readonly rollerLength: number;
+  /** Whether the roller fit gives a length at this F₁ (it does from about 1.50). */
+  readonly rollerFitted: boolean;
   readonly type: JumpType;
 }
 
@@ -93,7 +100,8 @@ export function hydraulicJump(input: HydraulicJumpInput): HydraulicJump {
     loss = (height * height * height) / (4 * y1 * y2),
     x = f1 / 20,
     e2 = exp(2 * x),
-    tanh = (e2 - 1) / (e2 + 1);
+    tanh = (e2 - 1) / (e2 + 1),
+    roller = 160 * tanh - 12;
   return {
     upstreamDepth: y1,
     upstreamSpeed: v1,
@@ -108,7 +116,8 @@ export function hydraulicJump(input: HydraulicJumpInput): HydraulicJump {
     relativeLoss: loss / energy,
     power: density * g * q * width * loss,
     height,
-    rollerLength: Math.max(0, (160 * tanh - 12) * y1),
+    rollerLength: roller > 0 ? roller * y1 : Number.NaN,
+    rollerFitted: roller > 0,
     type: f1 < 1.7 ? 'undular' : f1 < 2.5 ? 'weak' : f1 < 4.5 ? 'oscillating' : f1 < 9 ? 'steady' : 'strong',
   };
 }

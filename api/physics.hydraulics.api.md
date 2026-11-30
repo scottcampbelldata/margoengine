@@ -78,6 +78,7 @@ export interface HydraulicJump {
     readonly power: number;
     readonly height: number;
     readonly rollerLength: number;
+    readonly rollerFitted: boolean;
     readonly type: JumpType;
 }
 

@@ -11030,8 +11030,9 @@ within 1e-9 m. Limits by method:
   (no sparse solver, no extended-period simulation, no tanks or pressure-driven demand).
 - `peltonRunner` is the one-dimensional momentum theory: windage, bucket entry losses and jet spread are not
   modelled beyond the bucket retention factor.
-- `hydraulicJump` is for a rectangular, horizontal, frictionless bed; the roller length is Hager's 1990 fit,
-  stated for 2.5 < F1 < 8.
+- `hydraulicJump` is for a rectangular, horizontal, frictionless bed. The roller length is Hager, Bremen and
+  Kawagoshi's 1990 fit, as later reviews reprint it. The paper's own Froude range was not read, so none is claimed.
+  Below F1 of about 1.50 the fit is negative: the length is then NaN, with `rollerFitted` false.
 - Water properties are valid from 0 to 100 degrees Celsius at atmospheric pressure.
 - The confined solve's stream function (`solveConfinedFlow`, `traceStreamlines`) exists only for a divergence-free
   flow. With sources, or fixed cells that take in or give out water inside the grid, it is NaN and tracing is refused.
