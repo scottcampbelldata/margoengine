@@ -597,6 +597,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   model's +x face) sat on the post's far face from the `drive` camera. Each drive head is now turned half a turn about
   the vertical, which keeps the slew ring on the tube's axis: the `drive` still shows the labelled box, the finned motor
   and the conduit in front of the post. Regression: `tests/showcase-film-stills.test.js`.
+- **Scrub density, measured (2026-11-30):** `@margoengine/biomes`' `desert` preset placed creosote bush at 60 a
+  hectare, one every 167 m2; measured Mojave stands hold 959 (Ackerman and Bamberg 1974, Rock Valley, Nevada, as
+  given by the USDA FEIS review), one every 10.4 m2, and Woodell, Mooney and Hill (1969) counted 1 to 100 per 93 m2
+  plot over eight Mojave localities. The preset now holds 959 (regression:
+  `packages/biomes/tests/desert-density.test.js`). The film drawing its 151 ha of open desert at that density is
+  144,777 Shrub 02 bushes of 5,200 to 9,200 triangles each; on the RTX A6000 the stills then took about 5 minutes
+  each (3 of 4 inside a 15 minute cap, where all nine stills fitted before), so the film cannot take it until
+  `TexturedScatter` draws far copies cheaper (KB-SCATTER-TEXTUREDLOD1). The film keeps 3,200 until then.
+
+### Open 2026-11-30: `TexturedScatter` draws every copy at full detail, so a measured shrub density cannot be drawn (KB-SCATTER-TEXTUREDLOD1, scatter)
+
+- **Repro:** the Solar Field with its open desert at the desert preset's 959 creosote a hectare (144,777 copies of the
+  Poly Haven Shrub 02 scans, 5,200 to 9,200 triangles each, `@margoengine/scatter/textured`): `node tools/shot/cli.mjs
+  <four probes of the-solar-field.shot.json> --stills` renders about one still every 5 minutes on an RTX A6000, about
+  a billion triangles a frame before the shadow cascades draw them again.
+- **Cause:** `TexturedScatter` (packages/scatter/src/textured.ts) writes one instance row per copy into the model's
+  own primitives and has no distance or screen-size selection: a bush 1 km out, a few pixels wide, draws every alpha
+  leaf card. The scans' leaf cards do not survive decimation (build_ground_cover.py), so a lower-detail mesh is no fix.
+- **To do:** distance or screen-size LOD in `@margoengine/scatter/textured`: full copies near the eye, an imposter of
+  the same model (as `ImposterScatter` does for procedural plants) beyond, with a cross-fade, per frame, and a test of
+  the copies drawn at each band. Owner: `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
@@ -958,6 +979,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   calls are the same to the last GL call and the difference is GPU memory left by earlier frames. Next: log the
   `stern` capture the same way in both modes (the rewind at `stern` runs before it) and find the first call that
   differs, or the texture written there that the bow reads (a history the bow's first sub-frame samples).
+- **Narrowed 2026-11-30, timing, not the rewind's calls:** the probe `.lane/wake/dump-stern.mjs` logged every WebGL2
+  and extension call from page start through `stern` and `bow` in both modes (536,065 calls a mode): identical apart
+  from fence polling (`clientWaitSync` counts) and the timing of 425 GC- or fence-timed `delete*` calls on the same
+  objects, with no use after a delete. The only inputs not hashed are 14 ImageBitmap, OffscreenCanvas and canvas
+  uploads, all during load. Then `.lane/wake/dump-idle.mjs` with `WAKE_MODES=accepted,idle WAKE_IDLE_MS=14000
+  WAKE_NODUMP=1`: a mode that loads, does not rewind, and only waits 14 s (`setTimeout`, about the bow's 13.6 s
+  rewind) before each capture draws the bow 4b2c95..., the replay's picture, and stern c121b0... as before. So the
+  difference is work that runs in event-loop turns while time passes (GC-timed deletes, fence callbacks, a deferred
+  upload or decode), below or beside Margo's GL calls, not anything the rewind sends. The same wait as a busy loop
+  (`busy`, no event-loop turns) did not finish inside its 15 min cap. Next: run `accepted` and `idle` with Chrome's
+  `--js-flags=--expose-gc` and a `gc()` before each capture (deterministic deletes); if both then draw one picture, the
+  GC-timed `delete*` calls are the cause and the fix is to delete GL objects at fixed points, not on finalization.
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 

@@ -191,7 +191,11 @@ export const presets: Readonly<Record<PresetId, BiomeDefinition>> = Object.freez
       { material: 'red-sand', moisture: [null, 0.15] },
       { material: 'rock', slope: [18, null] },
     ],
-    plants: [shrub('creosote', 'shrub', 60, 0.8), { ...shrub('cactus', 'cactus', 15, 0.5), shade: 0 }],
+    // Creosote bush at a measured Mojave stand density: 959 plants per hectare at Rock Valley, Nevada (Ackerman and
+    // Bamberg 1974, as given by the USDA Fire Effects Information System's Larrea tridentata review, Marshall 1995),
+    // one bush every 10.4 m2; Woodell, Mooney and Hill (1969, J. Ecol. 57) counted 1 to 100 per 93 m2 plot across eight
+    // Mojave localities. It was 60, one every 167 m2, sixteen times too sparse (KB-FILMS-SOLARSTILLS1).
+    plants: [shrub('creosote', 'shrub', 959, 0.8), { ...shrub('cactus', 'cactus', 15, 0.5), shade: 0 }],
     rocks: [rock(30)],
   }),
   savanna: freeze<BiomeDefinition>({

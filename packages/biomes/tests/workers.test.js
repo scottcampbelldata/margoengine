@@ -356,6 +356,9 @@ test('the worker and its part files hold one copy of each module, without the di
     'biomes-valley.js',
     'biomes-zones.js',
     'biomes.js',
+    // The plant-growth helper threads (growth-worker-pool.ts loads it), a worker of its own sharing no module with the
+    // biome worker but the protocol's slot table (added with BIO-03, 1476595e04).
+    'growth-shadow.js',
   ]);
   assert.equal(total('isqrt needs an integer'), 1, 'one copy of fixed.ts');
   assert.equal(count('isqrt needs an integer', 'biomes.js'), 1, 'in the worker');
