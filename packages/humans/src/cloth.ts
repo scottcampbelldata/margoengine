@@ -114,6 +114,13 @@ export interface WornGarment {
 const TINY = 1e-12;
 /** The share of its speed a particle keeps each step of a settle: damped to rest in about a second, without the swing. */
 const KEEP = 0.8;
+/**
+ * The speed under which a settled cloth is at rest, m/s: 2 mm/s, a fifteenth of a millimetre a frame at 30 fps. A settle
+ * keeps damping past its seconds until no particle moves faster (KB-CLOTH-SETTLEREST1).
+ */
+const SETTLE_REST_SPEED = 0.002;
+/** The most a settle damps past its seconds while the cloth is still moving, seconds. */
+const SETTLE_EXTRA = 2;
 
 /** Welds vertices at the same place (to 10 micrometres): each vertex's welded id and the welded positions. */
 function weld(positions: ArrayLike<number>): { id: Uint32Array; points: Float64Array } {
@@ -589,6 +596,12 @@ export class GarmentCloth {
   readonly colliders: readonly PhysicsBody[];
   /** Each capsule's radius, metres, in the order of `colliders`. */
   readonly colliderRadii: readonly number[];
+  /**
+   * The speed of the fastest particle at the end of the last {@link GarmentCloth.settle}, m/s (0 before one). At most
+   * 0.002 (2 mm/s) when the cloth came to rest; above it, the settle reached its cap (2 s past its seconds) with the cloth
+   * still moving.
+   */
+  settleSpeed = 0;
   private readonly worn: Worn[];
   private readonly legs: Leg[];
   private readonly bindPoints: Float64Array;
@@ -1123,8 +1136,10 @@ export class GarmentCloth {
 
   /**
    * Starts the cloth hanging at rest in the pose `skin`: it jumps there, steps the physics world `seconds` (default 1)
-   * with the pose held, and drops the speed it gathered, so the first frame shows no drop. Call it before the first frame
-   * and at a cut. Every body in the world steps with it.
+   * with the pose held, and drops the speed it gathered, so the first frame shows no drop. It goes on past `seconds`
+   * until no particle moves faster than 2 mm/s, for at most 2 s more; {@link GarmentCloth.settleSpeed} reports the speed it
+   * ended at. `seconds` 0 only poses the cloth. Call it before the first frame and at a cut. Every body in the world steps
+   * with it.
    */
   settle(skin: ArrayLike<number>, seconds = 1): this {
     this.check();
@@ -1164,15 +1179,25 @@ export class GarmentCloth {
     this.pose(steps ? at(0) : skin, { teleport: true });
     // Damped, not played: each step keeps 0.8 of its speed, so the cloth comes to where it hangs at rest in about a second
     // without swinging about it (a swing a settle leaves shows as a drop on the first frames; held still at every step a
-    // flared skirt only creeps toward hanging, g dt^2 a step).
-    for (let i = 0; i < steps; i++) {
+    // flared skirt only creeps toward hanging, g dt^2 a step). The seconds are the least the settle damps: it goes on
+    // until no particle moves faster than SETTLE_REST_SPEED, for at most SETTLE_EXTRA seconds more, and reports the speed
+    // it ended at (settleSpeed). How fast the cloth comes to rest depends on how far each step's passes take it, which
+    // depends on the solve and the mesh's order; a settle of a fixed second left a coat 6 mm/s short of rest, 2 mm of drop
+    // on its first frames, once the edges were swept in symmetric pairs (KB-CLOTH-SETTLEREST1).
+    const cap = steps ? steps + Math.ceil(SETTLE_EXTRA / this.physics.fixedTimestep) : 0;
+    this.settleSpeed = 0;
+    for (let i = 0; i < cap; i++) {
       this.pose(i < walk ? at(smoothstep(0, 1, (i + 1) / walk)) : skin);
       this.physics.step();
+      let fastest = 0;
       for (const w of this.worn)
         for (let k = 0; k < w.particles; k++) {
           const v = w.body.particleVelocity(k);
+          fastest = Math.max(fastest, Math.hypot(v[0], v[1], v[2]));
           w.body.setParticleVelocity(k, [v[0] * KEEP, v[1] * KEEP, v[2] * KEEP]);
         }
+      this.settleSpeed = fastest;
+      if (i + 1 >= steps && fastest <= SETTLE_REST_SPEED) break;
     }
     return this.sync();
   }

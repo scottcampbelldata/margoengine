@@ -56,12 +56,12 @@ const STRIDE = {
  * The overcoat as cloth over the trousers: with `layered` the trousers are cloth too (layer 0), else they keep their skin
  * and size the leg capsules (`under`). Four substeps a step keep the tests quick.
  */
-async function wear({ layered = false, skinLayer = false, ...options } = {}) {
+async function wear({ layered = false, skinLayer = false, coat = overcoat(), ...options } = {}) {
   const physics = new Physics(null),
     soft = await SoftBodies.attach(physics);
   soft.substeps = 4;
   const under = layered ? [{ ...trousers(), fit: 'close' }] : skinLayer ? [trousers()] : [];
-  const cloth = GarmentCloth.create(physics, soft, [...under, overcoat()], bones, {
+  const cloth = GarmentCloth.create(physics, soft, [...under, coat], bones, {
     spacing: 0.06,
     ...(under.length ? {} : { under: trousers().positions }),
     ...options,
@@ -155,6 +155,30 @@ test('settled cloth starts at rest: no drop on the first frames', async () => {
   const { cloth, physics } = await wear(),
     skin = poseSkin(body, {});
   cloth.settle(skin, 1);
+  const before = Float32Array.from(cloth.garment('Fauld Frieze Wool').positions);
+  let most = 0;
+  for (let f = 0; f < 10; f++) {
+    cloth.pose(skin);
+    physics.step();
+  }
+  cloth.sync();
+  const after = cloth.garment('Fauld Frieze Wool').positions;
+  for (let i = 0; i < after.length; i++) most = Math.max(most, Math.abs(after[i] - before[i]));
+  assert.ok(most < 0.002, `the settled coat moves ${(most * 1000).toFixed(2)} mm over the first 10 frames`);
+  cloth.dispose();
+  physics.dispose();
+});
+
+test('settled cloth starts at rest whatever the order of its triangles (KB-CLOTH-SETTLEREST1)', async () => {
+  // The same coat with its triangles listed hem first: a settle of a fixed second left it 2.1 mm from rest, as the
+  // modelled order left it 2.06 mm once the edges were swept in symmetric pairs. The settle damps until it is at rest.
+  const source = overcoat(),
+    n = source.indices.length / 3,
+    reversed = Uint32Array.from({ length: 3 * n }, (_, k) => source.indices[3 * (n - 1 - Math.floor(k / 3)) + (k % 3)]),
+    { cloth, physics } = await wear({ coat: { ...source, indices: reversed } }),
+    skin = poseSkin(body, {});
+  cloth.settle(skin, 1);
+  assert.ok(cloth.settleSpeed <= 0.002, `the settle ends at ${(cloth.settleSpeed * 1000).toFixed(2)} mm/s`);
   const before = Float32Array.from(cloth.garment('Fauld Frieze Wool').positions);
   let most = 0;
   for (let f = 0; f < 10; f++) {

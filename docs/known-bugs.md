@@ -1494,7 +1494,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   vertices to one panel (its own region's triangles only, or the panel its mesh path to the cloth reaches first).
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
-  fail with main's own cloth.ts and physics; the cause is not yet traced.
+  fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,
+  a deliberate and correct fix). The settle's drift is fixed by KB-CLOTH-SETTLEREST1 below; the seated hem's z is
+  traced under KB-SKIN-SKIRT1's entry.
+
+### Fixed 2026-11-29: a settled coat drops 2 mm on its first frames, by its mesh's order (KB-CLOTH-SETTLEREST1, humans cloth)
+
+- **Repro:** `packages/humans/test/cloth.test.js` "settled cloth starts at rest": after `settle(skin, 1)` the coat moved
+  2.06 mm over the first 10 frames (wants under 2), 0.94 mm before 2c7741e95d.
+- **Cause:** the settle damped for a fixed second, and how far a second takes the cloth toward rest depends on how far each
+  step's passes take it. The test coat's vertices run in rings from the collar to the hem, so the edges' forward sweep ran
+  down the load path; twice forward (the default 2 passes) suited a hanging coat by luck of the mesh's order. Swept in
+  symmetric pairs the same 2 passes are one symmetric sweep, order-blind (triangles listed hem first: 2.14 mm), and the
+  coat ended the second still moving at 6.06 mm/s. More passes or a longer settle cleared it (3 passes 0.23 mm; a 2 s
+  settle 0.19 mm), so the solve was right and the settle's second was the assumption.
+- **Fix:** `GarmentCloth.settle` damps past its seconds until no particle moves faster than 2 mm/s (a fifteenth of a
+  millimetre a frame at 30 fps), for at most 2 s more, and reports the speed it ended at in `settleSpeed`. Regression:
+  "settled cloth starts at rest whatever the order of its triangles" (the coat's triangles reversed; fails without the
+  fix at 6.06 mm/s), with "settled cloth starts at rest" (2 mm bound unchanged).
 
 ### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 

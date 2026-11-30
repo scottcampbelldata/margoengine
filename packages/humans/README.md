@@ -599,7 +599,7 @@ console.log(cloth.garments[0].particles, cloth.garments[0].positions.length / 3)
 | `legs` | true unless a `skin` layer is worn | kinematic capsules on the thighs and shins, for a coat with nothing under it to lie on |
 | `body` | `{ sex: 'male', padding: 0.01 }` | a body under the clothes for layer 1 and up: capsules on the trunk, collar bones, upper arms and forearms, sized from the ANSUR II mean girths scaled by the skeleton's ankle-to-neck height, plus `padding` for the shirt and waistcoat an export leaves out; each kept inside the garments at rest. Worn cloth round the arms and collar bones within 8 cm of it may fall the air of its ring of the body (plus 1 cm) and no further behind its skin than the body (its backstop), so sleeves hang onto the arms; the trunk's cloth keeps riding its skin; `false` turns it off |
 | `under` | the layer-0 garments (`clothPerson`: every other skinned mesh) | points that size the capsules: each the distance nine tenths of them lie within from its bone |
-| `settle` (`clothPerson`) | 1 s | how long the cloth comes to rest before the first frame; `clothed.settle()` again at a cut |
+| `settle` (`clothPerson`) | 1 s | the least the cloth settles before the first frame: it goes on until no particle moves faster than 2 mm/s, for at most 2 s more, and `cloth.settleSpeed` reports the speed it ended at; `clothed.settle()` again at a cut |
 | `physics` (`clothPerson`) | a world of its own, stepped by the person's frames | the physics world the cloth steps in |
 
 Shirts and waistcoats keep their skin by default and are not met; trousers are met as a `skin` layer. Name a garment

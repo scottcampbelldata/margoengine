@@ -32,6 +32,7 @@ export class GarmentCloth {
     readonly garments: readonly WornGarment[];
     readonly colliders: readonly PhysicsBody[];
     readonly colliderRadii: readonly number[];
+    settleSpeed: number;
     private constructor();
     static create(physics: Physics, soft: SoftBodies, garments: readonly GarmentSource[], bones: readonly RiggedBone[], options?: GarmentClothOptions): GarmentCloth;
     pose(skin: ArrayLike<number>, _arg0?: {
