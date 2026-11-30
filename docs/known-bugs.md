@@ -9390,16 +9390,30 @@ both registry mirrors and the snapshot fingerprint.
   (KB-PHYS-LOCKGRIDSLOW1's 29 m grid chased rounding without it), and the stage would still have tested the capped share;
   it also changes `joint_view`, which every joint row reads, outside the projection. Lowering LOCK_CLOSED or the band is a
   changed tolerance and was not tried. Compensated summation of the moves (Kahan 1965) was refused for KB-PHYS-POSEROUND1.
-- **Sources:** Baumgarte, "Stabilization of constraints and integrals of motion in dynamical systems", CMAME 1(1), 1972
-  (a share of the error closed a step: the error decides, the share sets the rate); Cline and Pai, "Post-stabilization for
-  rigid body simulation with contact and constraints", ICRA 2003 (the drift projected out at the pose reached, on the
-  whole constraint error); Macklin, Muller and Chentanez, "XPBD: position-based simulation of compliant constrained
-  dynamics", MIG 2016, and Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke and Muller, "Small steps in physics
-  simulation", SCA 2019 (each substep corrects the whole position error, which is what lets the step shrink); Muller,
-  Macklin, Chentanez, Jeschke and Kim, "Detailed rigid body simulation with extended position based dynamics", SCA 2020
-  (joint corrections on the full positional error each substep); Goldberg, "What every computer scientist should know
-  about floating-point arithmetic", ACM Computing Surveys 23(1), 1991, and Higham, "Accuracy and stability of numerical
-  algorithms", SIAM 2002, sections 2.1 to 2.4 (units of the last place, Sterbenz's lemma). Papers only; no engine's code.
+- **Sources** (checked against the publishers' records 2026-11-30, papers only, no engine's code):
+  - Baumgarte, J., "Stabilization of constraints and integrals of motion in dynamical systems", Computer Methods in
+    Applied Mechanics and Engineering 1(1), 1-16, 1972, https://doi.org/10.1016/0045-7825(72)90018-7 (the constraint
+    error is fed back into the accelerations with a gain, so a share of the error closes each step: the error decides,
+    the share sets the rate).
+  - Cline, M. B. and Pai, D. K., "Post-stabilization for rigid body simulation with contact and constraints", IEEE
+    International Conference on Robotics and Automation (ICRA) 2003, vol. 3, pp. 3744 onward, ISBN 0-7803-7736-2,
+    record at https://www.sciweavers.org/node/140256, thesis version "Rigid body simulation with contact and
+    constraints", University of British Columbia 2002, https://open.library.ubc.ca/collections/831/items/1.0051676
+    (the drift is projected out after the step, at the pose reached, on the whole constraint error; the paper compares it
+    with Baumgarte stabilization).
+  - Macklin, M., Muller, M. and Chentanez, N., "XPBD: position-based simulation of compliant constrained dynamics",
+    Motion in Games (MIG) 2016, pp. 49-54, https://doi.org/10.1145/2994258.2994272.
+  - Macklin, M., Storey, K., Lu, M., Terdiman, P., Chentanez, N., Jeschke, S. and Muller, M., "Small steps in physics
+    simulation", ACM SIGGRAPH / Eurographics Symposium on Computer Animation (SCA) 2019,
+    https://doi.org/10.1145/3309486.3340247 (many short substeps, each correcting the position error, which is what lets
+    the step shrink).
+  - Muller, M., Macklin, M., Chentanez, N., Jeschke, S. and Kim, T.-Y., "Detailed rigid body simulation with extended
+    position based dynamics", SCA 2020, Computer Graphics Forum 39(8), 101-112, https://doi.org/10.1111/cgf.14105
+    (joint corrections on the positional error each substep).
+  - Goldberg, D., "What every computer scientist should know about floating-point arithmetic", ACM Computing Surveys
+    23(1), 5-48, 1991, https://doi.org/10.1145/103162.103163 (rounding error, units of the last place).
+  - Higham, N. J., "Accuracy and stability of numerical algorithms", 2nd edition, SIAM 2002,
+    https://doi.org/10.1137/1.9780898718027, sections 2.1 to 2.4 (units of the last place, Sterbenz's lemma).
 - **Bits:** the native replay (`kernel/tests/replay.rs`) and the Wasm goldens hold, as no lock in the replay scene has a
   capped share under the band; `replay-hash.json` moves only `kernelSource`. The ragdoll figures' bone hashes (plan6
   harness, speeds 1 and 1.5, seed 1, frozen copies of the base and the fix) are the same for all seven figures, so the
