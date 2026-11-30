@@ -2507,6 +2507,10 @@
       "types": "./dist/tonemap/enhance.d.ts",
       "import": "./dist/tonemap/enhance.js"
     },
+    "./tonemap/night": {
+      "types": "./dist/tonemap/night.d.ts",
+      "import": "./dist/tonemap/night.js"
+    },
     "./transitions/mask": {
       "types": "./dist/transitions/mask.d.ts",
       "import": "./dist/transitions/mask.js"

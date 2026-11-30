@@ -6183,6 +6183,10 @@
       "types": "./dist/tonemap/enhance.d.ts",
       "import": "./dist/tonemap/enhance.js"
     },
+    "./tonemap/night": {
+      "types": "./dist/tonemap/night.d.ts",
+      "import": "./dist/tonemap/night.js"
+    },
     "./toon": {
       "types": "./dist/toon.d.ts",
       "import": "./dist/toon.js"

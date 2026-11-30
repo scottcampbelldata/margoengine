@@ -399,6 +399,58 @@ that reads it.
   every control alone, all together and two in a list land within 0.5 of an 8-bit level of a CPU oracle of these
   formulas; default options leave every pixel as without it.
 
+## Night vision: `NightVision`
+
+`@margoengine/tonemap/night` (its own entry) shows a night scene as a dark-adapted eye sees it: rod vision loses
+colour and takes a blue cast, blues stay bright while reds go dark (the Purkinje shift), and fine texture is lost while
+strong edges stay sharp. It is keyed to the scene's real luminance, so a day picture is left exactly as it is and a
+lamp bright enough for the cones keeps its colour in the dark. Give it to Tonemap's `extensions`; its options are read
+every frame and no value rebuilds the pipeline.
+
+```ts
+import {createStage} from 'margoengine';
+import {Tonemap} from 'margoengine/tonemap';
+import {NightVision} from 'margoengine/tonemap/night';
+const stage = await createStage('#viewport', {backend: 'webgpu'});
+// A moonlit overcast: the sky is about 0.008 in scene units and 3e-4 cd/m2 in the world, so 1 unit is 0.04 cd/m2.
+const night = new NightVision({luminance: 0.04, fov: () => stage.engine.camera.fov});
+Tonemap.attach(stage.engine, {curve: 'agx', exposure: 3, extensions: [night]});
+night.options.blue = [0.29, 0.28]; // the mean night blue of realist paintings, softer than the default
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `luminance` | `1e4` | cd/m2 of a scene value of 1 before exposure, 1e-9 to 1e9: the scene's photometric scale |
+| `blue` | `[0.25, 0.25]` | CIE xy chromaticity a fully scotopic pixel takes, each 0.01 to 0.6 |
+| `acuity` | `true` | Blur the detail the eye cannot resolve at that light |
+| `fov` | `45` | The view's vertical field of view in degrees (a number or a function read every frame), for the blur's size |
+| `edge` | `0.1` | Gradient of log10 luminance per pixel at which an edge stays fully sharp, 0.001 to 10 |
+
+- **When it acts.** The eye's adaptation is the luminance the picture shows as middle grey, `0.18 * 2^-exposure *
+  luminance` cd/m2. At or above 10^0.6 (about 4 cd/m2) the picture is daylight and every pixel is returned unchanged; a
+  pixel that bright is also unchanged at night. Below that, the rod share `1 - s` comes from the larger of the
+  adaptation and the pixel's own luminance, `s = 3t^2 - 2t^3` with `t = (log10 Y + 2) / 2.6` (fully scotopic below
+  0.01 cd/m2). The default `luminance` reads a Margo day scene (sky 0.1 to 1) as 1,000 to 10,000 cd/m2, so leaving it
+  unset changes nothing: give the scene's real scale to get night vision.
+- **Colour.** The chromaticity moves toward `blue` by `1 - s` and the luminance becomes `k (1 - s) V + s Y`, `V` the
+  scotopic luminance `Y (1.33 (1 + (Y + Z) / X) - 1.68)` and `k = 0.38869` the ratio that keeps a white field's
+  luminance (H. W. Jensen, S. Premoze, P. Shirley, W. B. Thompson, J. A. Ferwerda and M. M. Stark, "Night Rendering",
+  Utah UUCS-00-016, 2000, section 3.1, and W. B. Thompson, P. Shirley and J. A. Ferwerda, "A Spatial Post-Processing
+  Algorithm for Images of Night Scenes", J. Graphics Tools 7(1), 2002; V from G. W. Larson, H. Rushmeier and C. Piatko,
+  IEEE TVCG 3(4), 1997, eq. 13).
+- **Detail.** A Gaussian blur of `sigma0 (edge - g) / edge` (Thompson et al. 2002), `g` the pixel's gradient of log10
+  luminance, `sigma0 = 0.3894 / R` degrees so the finest grating the eye resolves, Shaler's
+  `R = 17.25 atan(1.4 log10 Y + 0.35) + 25.72` cycles per degree (Larson et al. 1997, eq. 15), is just hidden; 17
+  taps (the centre and rings at one and two sigma). The taps read the scene with exposure but not `LocalExposure`.
+- **Order.** On scene-linear colour after exposure and white balance, before the curve, like `ColorEnhance`. A white
+  balance set for lamps changes the rods' `V` a little (bluer light reads brighter to them).
+- **Not modelled.** The film-grain noise of Thompson et al. (use `grain`), glare and the slow time course of dark
+  adaptation (use `autoExposure`). A P3 or HDR `ColorOutput` keeps no colour outside sRGB in the rods' share.
+- **Checked** (`packages/tonemap/tests/night.test.js`): on the ColorChecker as a moonlit scene (0.04 cd/m2 per unit,
+  +3 stops) the saturation histogram collapses to one value (spread 0.36 to under 1e-6), blue over red luminance rises
+  6.1 times (the test holds it above 1.8), greys keep their luminance to 2%, a mesopic lamp keeps part of its colour, and a day picture is
+  unchanged bit for bit, shadows included.
+
 ## Custom curve: `CustomCurve`
 
 `@margoengine/tonemap/custom` replaces the display curve with your own, written in WGSL or as a JavaScript function.
