@@ -77,12 +77,14 @@ export interface SpoilScatterOptions {
     readonly color?: (x: number, z: number) => readonly number[];
     readonly tone?: number;
     readonly seed?: number;
+    readonly camera?: readonly [number, number, number];
 }
 
 export interface SpoilScatterResult {
     readonly drawn: number;
     readonly smallest: number;
     readonly share: number;
+    readonly detail: number;
 }
 
 export interface SpoilScatterSource {

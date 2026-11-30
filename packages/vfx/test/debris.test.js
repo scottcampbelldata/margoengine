@@ -145,7 +145,7 @@ test('spoil: each fragment breaks into 1 / breakup^3 clods of breakup its size, 
   assert.deepEqual(again.matrices, target.matrices);
 });
 
-test('spoil: a full target draws the largest clods first and thins the class that fills it', () => {
+test('spoil: a full target draws the largest clods down to the size it holds, the class it cuts by size, not thinned', () => {
   const target = instances(20),
     drawn = drawSpoil(target, SPOIL, { breakup: 0.5 });
   // The 2 large fragments make 16 clods of 1 to 2 m; the 104 small ones get the little room left.
@@ -154,6 +154,51 @@ test('spoil: a full target draws the largest clods first and thins the class tha
   assert.ok(drawn.share < 0.25 && drawn.share > 0.1, `${drawn.share}`);
   assert.throws(() => drawSpoil(target, SPOIL, { breakup: 2 }), RangeError);
   assert.throws(() => drawSpoil(target, { ...SPOIL, counts: [1] }), RangeError);
+});
+
+test("spoil: with a camera, small clods near it at the field's own count, only the large far out, within the target", () => {
+  // A 40 by 40 field of 5 m cells, every cell holding the same spoil: 400 fragments of 0.25 to 0.5 m, 40 of 0.5 to 1 m,
+  // 4 of 1 to 2 m (a mass finer than l as l^0.4 in counts), each breaking into 8 clods of half its size: 5.6 million
+  // clods, for a target of 20,000. It drew every clod of the largest bins everywhere, all 20,000 of one size round the
+  // camera, and never the small ones.
+  const columns = 40,
+    bins = 3,
+    counts = new Float64Array(columns * columns * bins);
+  for (let i = 0; i < columns * columns; i++) counts.set([400, 40, 4], i * bins);
+  const field = { columns, rows: columns, cell: 5, origin: [-100, -100], sizes: [0.25, 0.5, 1, 2], counts },
+    camera = [0, 1.7, 0],
+    target = instances(20000),
+    drawn = drawSpoil(target, field, { camera });
+  assert.ok(drawn.drawn <= 20000 && drawn.drawn > 15000, `${drawn.drawn} clods`);
+  assert.ok(drawn.detail > 0 && drawn.share < 0.01, `detail ${drawn.detail}, share ${drawn.share}`);
+  // Near the camera, where every size passes the cut (the smallest broken clod, 0.125 m, over the detail), the drawn
+  // sizes are the field's own: 8 clods per fragment in each bin, by area, within three standard deviations.
+  const reach = 0.125 / drawn.detail,
+    clods = Array.from({ length: target.count }, (_, i) => {
+      const m = target.matrices[i];
+      // Measured from where the clod stands on the ground (its centre sits 0.35 of its size down).
+      const size = Math.hypot(m[0], m[2]);
+      return { size, r: Math.hypot(m[12] - camera[0], m[13] + 0.35 * size - camera[1], m[14] - camera[2]) };
+    });
+  assert.ok(reach > 3, `every size drawn to ${reach} m`);
+  const nearDisc = Math.min(reach, 20),
+    // The ground within nearDisc across of the camera's foot, at its eye height.
+    area = Math.PI * (nearDisc * nearDisc - 1.7 * 1.7),
+    near = clods.filter((c) => c.r <= nearDisc);
+  [0.125, 0.25, 0.5].forEach((lo, k) => {
+    const got = near.filter((c) => c.size >= lo - 1e-6 && c.size < 2 * lo - 1e-6).length,
+      expected = ([400, 40, 4][k] * 8 * area) / 25;
+    assert.ok(Math.abs(got - expected) <= 3 * Math.sqrt(expected) + 2, `bin ${k}: ${got} near, field ${expected}`);
+  });
+  // Far out only the large: no clod smaller than the detail times its distance, and the far ring holds no small ones.
+  for (const c of clods) assert.ok(c.size >= drawn.detail * c.r * (1 - 1e-6), `${c.size} m at ${c.r} m`);
+  const far = clods.filter((c) => c.r > 4 * reach);
+  assert.ok(far.length > 100 && far.every((c) => c.size >= 0.5 - 1e-6), `${far.length} beyond ${4 * reach} m`);
+  // The same camera, the same clods; refused, a camera that is not a point.
+  const again = instances(20000);
+  drawSpoil(again, field, { camera });
+  assert.deepEqual(again.matrices, target.matrices);
+  assert.throws(() => drawSpoil(again, field, { camera: [0, Number.NaN, 0] }), RangeError);
 });
 
 test('spoil: the clods take the ground colour where they were thrown from, varied by their tone', () => {

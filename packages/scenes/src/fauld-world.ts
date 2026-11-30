@@ -131,7 +131,7 @@ export interface FauldWorld extends Disposable {
   /** The slot models drawn, by slot name (cattle are one model per animal). */
   readonly buildings: Readonly<Record<string, readonly Model[]>>;
   height(x: number, z: number): number;
-  /** Puts the camera at a position looking at a target (field of view in degrees). */
+  /** Puts the camera at a position looking at a target (field of view in degrees); the spoil clods are drawn for it. */
   look(position: Vec3, target: Vec3, fov?: number): void;
   advanceTime(seconds: number): void;
   settle(): Promise<void>;
@@ -441,7 +441,10 @@ export function fauldRequireTextured(model: object, file: string): void {
     );
 }
 
-/** Clods the 1944 crater's spoil is drawn with at most (the largest first): its fragments from 0.25 m, broken in half. */
+/**
+ * Clods the 1944 crater's spoil is drawn with at most: its fragments from 0.25 m, broken in half, each drawn when it is
+ * at least the detail that fits this many of its distance from the camera across (drawSpoil's level of detail).
+ */
 const FAULD_SPOIL_CLODS = 60000;
 const FAULD_SETTLED = 3600;
 
@@ -593,6 +596,9 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     signal = settings.signal,
     disposers: (() => void)[] = [],
     meshes: Mesh[] = [];
+  // The spoil's clods, redrawn for a camera (drawSpoil's level of detail), and where they were last drawn from.
+  let spoilFor: ((eye: readonly [number, number, number]) => void) | undefined,
+    spoilEye: readonly number[] | undefined;
   if (!SKY[skyName]) throw new RangeError(`fauld: unknown sky ${skyName}; pass one of ${Object.keys(SKY).join(', ')}.`);
   if (!['before', '1944', 'today'].includes(era))
     throw new RangeError(`fauld: unknown era ${era}; pass 'before', '1944' or 'today'.`);
@@ -824,7 +830,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         }
       }
       // The broken ejecta lying as clods round the crater (fauldDig's `spoil`, EARTH-06's `ejectaSpoil`), drawn by
-      // @margoengine/vfx/debris's `drawSpoil` with the same library rock, the largest first within FAULD_SPOIL_CLODS.
+      // @margoengine/vfx/debris's `drawSpoil` within FAULD_SPOIL_CLODS: from the whole size range by their size on screen
+      // once a camera looks (the small ones near it, the largest far out), by size alone before.
       if (dig.spoil) {
         // The clods are the ground they were thrown from: its cover's colour where each cell's spoil left it (the cut
         // soil the crater event lays over its bowl, GroundChange's `soil`), the red-brown mudstone where it has none.
@@ -859,15 +866,20 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           soil = change.look.soil,
           mudstone = [0.36, 0.2, 0.14],
           albedo = 0.9;
-        drawSpoil(clods, dig.spoil, {
-          height,
-          meshSize: 1.1,
-          color: (x, z) => {
-            const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
-            return [0, 1, 2].map((j) => Math.min(1, (share * soil[j]! + (1 - share) * mudstone[j]!) / albedo));
-          },
-          seed: 1944,
-        });
+        const spoil = dig.spoil,
+          draw = (camera?: readonly [number, number, number]) =>
+            drawSpoil(clods, spoil, {
+              height,
+              meshSize: 1.1,
+              color: (x, z) => {
+                const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
+                return [0, 1, 2].map((j) => Math.min(1, (share * soil[j]! + (1 - share) * mudstone[j]!) / albedo));
+              },
+              seed: 1944,
+              ...(camera ? { camera } : {}),
+            });
+        draw();
+        spoilFor = draw;
       }
     }
     // The winter haze lies in the boundary layer, not at every height: the sky fog thins by e every 500 m above the
@@ -944,6 +956,11 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       buildings,
       height,
       look(position, target, fov = 45) {
+        // The clods by their size from this camera, redrawn once it has moved a metre (a dolly's frames keep them).
+        if (spoilFor && !(spoilEye && Math.hypot(...position.map((v, k) => v - spoilEye![k]!)) < 1)) {
+          spoilFor([position[0], position[1], position[2]]);
+          spoilEye = [...position];
+        }
         engine.camera.position = [...position] as Vec3;
         engine.camera.target = [...target] as Vec3;
         engine.camera.fov = fov;

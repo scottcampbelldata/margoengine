@@ -503,19 +503,33 @@ export interface SpoilScatterOptions {
   readonly tone?: number;
   /** The layout seed, a whole number (default 1). */
   readonly seed?: number;
+  /**
+   * The viewer's position, [x, y, z] m. Given, the clods are drawn by their size on screen: every clod at least
+   * `detail` of its distance across, down to the smallest the field holds, so the small ones fill the ground near the
+   * camera and only the largest are drawn far out. Left out, by size alone: the largest down to the size the target
+   * holds. Either way each size is drawn at the field's own count wherever it is drawn, never thinned.
+   */
+  readonly camera?: readonly [number, number, number];
 }
 
-/** What {@link drawSpoil} drew: clods, the smallest size it reached, m, and the share of the spoil's clods drawn. */
+/**
+ * What {@link drawSpoil} drew: clods, the smallest size it reached, m, the share of the spoil's clods drawn, and
+ * `detail`, the smallest clod drawn over its distance from the camera (with no camera, the smallest size drawn, m; 0
+ * when every clod is drawn).
+ */
 export interface SpoilScatterResult {
   readonly drawn: number;
   readonly smallest: number;
   readonly share: number;
+  readonly detail: number;
 }
 
 /**
  * Draws a crater's spoil into `target` as clods: each fragment breaks on landing into 1 / breakup^3 clods of `breakup`
- * its size, scattered over its cell, turned and half buried. The largest are drawn first; when the target cannot hold
- * them all, the size class that fills it is thinned evenly and smaller ones are left out. Deterministic in its seed.
+ * its size, scattered over its cell, turned and half buried. When the target cannot hold them all, a clod is drawn when
+ * it is at least `detail` of its distance from the `camera` across (by its size alone with no camera), `detail` the
+ * smallest that fits the target: every size the field holds is drawn at its own count where it passes, so the drawn
+ * mass per area is the field's down to the cut, which falls with distance. Deterministic in its seed.
  * @throws RangeError for an option out of range or a source of the wrong shape.
  */
 export function drawSpoil(
@@ -547,51 +561,118 @@ export function drawSpoil(
     throw new RangeError(
       'drawSpoil: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).',
     );
-  // Expected clods in each bin over the field, largest first, and how many of each the target can hold.
+  const camera = options.camera;
+  if (camera && !(camera.length === 3 && camera.every(Number.isFinite)))
+    throw new RangeError('drawSpoil: camera is a finite [x, y, z]; pass one or leave it out.');
+  // Each bin's clods are even in the logarithm of their size between its broken edges, so the share of them at least c
+  // across is ln(b / c) / ln(b / a), clamped.
   const pieces = 1 / (breakup * breakup * breakup),
-    perBin = new Float64Array(bins);
-  for (let i = 0; i < cells; i++) for (let k = 0; k < bins; k++) perBin[k]! += source.counts[i * bins + k]! * pieces;
-  const keep = new Float64Array(bins);
-  // A little room is kept for the rounding of each cell's count.
-  let room = Math.floor(0.97 * target.capacity),
-    smallest = Number.POSITIVE_INFINITY,
-    wanted = 0,
-    kept = 0;
-  for (let k = bins - 1; k >= 0; k--) {
-    wanted += perBin[k]!;
-    keep[k] = room <= 0 ? 0 : Math.min(1, room / Math.max(perBin[k]!, 1e-12));
-    room -= perBin[k]! * keep[k]!;
-    kept += perBin[k]! * keep[k]!;
-    if (keep[k]! > 0) smallest = Math.min(smallest, breakup * source.sizes[k]!);
+    above = (k: number, c: number): number => {
+      const a = breakup * source.sizes[k]!,
+        b = breakup * source.sizes[k + 1]!;
+      return c <= a ? 1 : c >= b ? 0 : Math.log(b / c) / Math.log(b / a);
+    },
+    // Distance to the camera (1 with none, so the cut is a size), never under a centimetre.
+    distance = (x: number, z: number): number =>
+      camera ? Math.max(0.01, Math.hypot(x - camera[0], height(x, z) - camera[1], z - camera[2])) : 1,
+    // The cut in each cell, estimated at the centres of its four quarters, for the detail that fits the target.
+    quarters: number[][] = [],
+    filled: number[] = [];
+  let wanted = 0;
+  for (let i = 0; i < cells; i++) {
+    let any = 0;
+    for (let k = 0; k < bins; k++) any += source.counts[i * bins + k]!;
+    if (!(any > 0)) continue;
+    wanted += any * pieces;
+    const c = i % source.columns,
+      r = (i - c) / source.columns;
+    filled.push(i);
+    quarters.push(
+      [0.25, 0.75].flatMap((u) =>
+        [0.25, 0.75].map((v) =>
+          distance(source.origin[0] + (c + u) * source.cell, source.origin[1] + (r + v) * source.cell),
+        ),
+      ),
+    );
+  }
+  const expectedAt = (detail: number): number => {
+    let total = 0;
+    for (let f = 0; f < filled.length; f++) {
+      const i = filled[f]!,
+        d = quarters[f]!;
+      for (let k = 0; k < bins; k++) {
+        const n = source.counts[i * bins + k]!;
+        if (n > 0)
+          total +=
+            n *
+            pieces *
+            0.25 *
+            (above(k, detail * d[0]!) + above(k, detail * d[1]!) + above(k, detail * d[2]!) + above(k, detail * d[3]!));
+      }
+    }
+    return total;
+  };
+  // Room for the rounding of each cell's count and the estimate's error over each cell.
+  const room = Math.floor(0.9 * target.capacity);
+  let detail = 0;
+  if (wanted > room) {
+    let lo = Math.log(1e-9),
+      hi = Math.log(1e9);
+    for (let it = 0; it < 60; it++) {
+      const mid = 0.5 * (lo + hi);
+      if (expectedAt(Math.exp(mid)) > room) lo = mid;
+      else hi = mid;
+    }
+    detail = Math.exp(hi);
   }
   const matrix = new Float32Array(16),
     tint = [0, 0, 0, 1];
-  let n = 0;
+  let n = 0,
+    smallest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < cells && n < target.capacity; i++) {
     const c = i % source.columns,
       r = (i - c) / source.columns,
+      x0 = source.origin[0] + c * source.cell,
+      z0 = source.origin[1] + r * source.cell,
+      // The cell's nearest point to the camera, across the ground: no clod in the cell is nearer, so none smaller than
+      // detail times this distance is drawn.
+      near = camera
+        ? Math.max(
+            0.01,
+            Math.hypot(
+              Math.max(x0 - camera[0], 0, camera[0] - x0 - source.cell),
+              Math.max(z0 - camera[2], 0, camera[2] - z0 - source.cell),
+            ),
+          )
+        : 1,
+      floor = detail * near,
       lx = source.launch?.[2 * i],
-      lz = source.launch?.[2 * i + 1],
-      ground = color
+      lz = source.launch?.[2 * i + 1];
+    let ground: readonly number[] | null = null;
+    for (let k = bins - 1; k >= 0 && n < target.capacity; k--) {
+      const share = above(k, floor),
+        expected = source.counts[i * bins + k]! * pieces * share;
+      if (!(expected > 0)) continue;
+      ground ??= color
         ? color(
-            Number.isFinite(lx) ? lx! : source.origin[0] + (c + 0.5) * source.cell,
-            Number.isFinite(lz) ? lz! : source.origin[1] + (r + 0.5) * source.cell,
+            Number.isFinite(lx) ? lx! : x0 + 0.5 * source.cell,
+            Number.isFinite(lz) ? lz! : z0 + 0.5 * source.cell,
           )
         : null;
-    for (let k = bins - 1; k >= 0 && n < target.capacity; k--) {
-      const expected = source.counts[i * bins + k]! * pieces * keep[k]!;
-      if (!(expected > 0)) continue;
-      // Rounded by a hash of the cell and bin, so the expected number holds over the field.
+      // Rounded by a hash of the cell and bin, so the expected number holds over the field; sizes even in their
+      // logarithm from the floor (or the bin's low edge) to its high edge.
       const key = (Math.imul(i, 64) + k) ^ Math.imul(seed, 0x9e3779b9),
-        count = Math.min(target.capacity - n, Math.floor(expected + hash(key)));
-      for (let j = 0; j < count; j++) {
+        count = Math.floor(expected + hash(key)),
+        low = Math.max(breakup * source.sizes[k]!, Math.min(floor, breakup * source.sizes[k + 1]!)),
+        high = breakup * source.sizes[k + 1]!;
+      for (let j = 0; j < count && n < target.capacity; j++) {
         const h = Math.imul(key, 0x85ebca6b) + j,
-          x = source.origin[0] + (c + hash(h * 5 + 1)) * source.cell,
-          z = source.origin[1] + (r + hash(h * 5 + 2)) * source.cell,
-          // A size within the bin, even in its logarithm, broken to its clods.
-          low = source.sizes[k]!,
-          size = breakup * low * (source.sizes[k + 1]! / low) ** hash(h * 5 + 3),
-          turn = 2 * Math.PI * hash(h * 5 + 4),
+          x = x0 + hash(h * 5 + 1) * source.cell,
+          z = z0 + hash(h * 5 + 2) * source.cell,
+          size = low * (high / low) ** hash(h * 5 + 3);
+        // Too small for its own distance (the cell's cut is its nearest point's): left to the ground.
+        if (size < detail * distance(x, z)) continue;
+        const turn = 2 * Math.PI * hash(h * 5 + 4),
           s = size / meshSize,
           cs = Math.cos(turn),
           sn = Math.sin(turn);
@@ -613,10 +694,16 @@ export function drawSpoil(
           tint[2] = ground[2]! * shade;
           target.setColorAt?.(n, tint);
         } else target.setColorAt?.(n, colors[n % colors.length]!);
+        smallest = Math.min(smallest, size);
         n++;
       }
     }
   }
   target.count = n;
-  return { drawn: n, smallest: Number.isFinite(smallest) ? smallest : 0, share: wanted > 0 ? kept / wanted : 1 };
+  return {
+    drawn: n,
+    smallest: Number.isFinite(smallest) ? smallest : 0,
+    share: wanted > 0 && detail > 0 ? expectedAt(detail) / wanted : 1,
+    detail,
+  };
 }
