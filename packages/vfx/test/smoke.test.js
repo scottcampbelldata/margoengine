@@ -349,7 +349,8 @@ test('dilution: a puff keeps its soot as it grows, so its optical depth falls as
 // now the flames' light: a sooty flame's luminance over its Heskestad (1983) outline, a share of the noon sun's lux.
 test("the column glows from below with its flames' light, not their infrared watts; glow: 0 turns it off", () => {
   assert.equal(FLAME_LUMINANCE, 1e4);
-  assert.equal(NOON_ILLUMINANCE, 1e5);
+  // KB-SKY-NIGHTGAIN1: the sky's SUN_ILLUMINANCE (twilight.ts), so a fire's light and the sun's share one scale.
+  assert.equal(NOON_ILLUMINANCE, 133775 * Math.exp(-0.21));
   // Heskestad: 0.235 Q^(2/5) - 1.02 D, Q in kW; none where a wide, weak fire stands no flame.
   near(flameHeight(1e6, 1), 0.235 * 1000 ** 0.4 - 1.02, 1e-12, 'a 1 MW fire over 1 m: 3.5 m');
   assert.equal(flameHeight(1e6, 50), 0, 'a 1 MW fire over 50 m');
@@ -359,7 +360,7 @@ test("the column glows from below with its flames' light, not their infrared wat
   for (const [q, d] of [[7.14e6, 4], [1.3e9, 60], [3e4, 0.6]]) {
     const share = glowPower(q, d) / (4000 * Math.PI * 100),
       lux = (1e4 * 0.5 * d * flameHeight(q, d)) / 100;
-    near(share, lux / 1e5, 1e-12, `${q} W over ${d} m at 10 m`);
+    near(share, lux / NOON_ILLUMINANCE, 1e-12, `${q} W over ${d} m at 10 m`);
   }
   // The house fire: its infrared watts lit the smoke 10 m up at 1.7 noon suns; its flames' light is 0.8% of one.
   const was = ((RADIANT_FRACTION / 0.7) * 5e6) / (4000 * Math.PI * 100),

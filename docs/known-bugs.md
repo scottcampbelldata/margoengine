@@ -191,6 +191,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   night scale for every light (the moon, the twilight and the fires' light on the haze and the columns), with the
   night's exposure set from the light it then shows; it changes the night grade's design values, so it needs Scott's
   decision.
+- **Progress (2026-11-30, lane A):** the manager ruled it a units bug (one physical scale, the moon at its measured
+  share, night watchable only by metered exposure and NightVision). Step 1 landed: vfx's `NOON_ILLUMINANCE`, which a
+  fire's `glowPower` is a share of, was 10^5 lux against the sky's `SUN_ILLUMINANCE` of 108,437 (Janiczek and DeYoung
+  1987); it is now the sky's, so fires light 8% less against the sun. Still open: the moon in the scene's units, the
+  night dome in cd/m^2, metered night exposure and the kits (plan in lane A's handoff 23).
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 

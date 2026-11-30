@@ -220,12 +220,14 @@ export const RADIANT_FRACTION = 0.3;
  */
 export const FLAME_LUMINANCE = 1e4;
 /**
- * The noon sun's illuminance on the ground, lux, which the glow is a share of: about 10^5 through a clear sky with
- * the sun high (S. Darula, R. Kittler and C. A. Gueymard, "Reference luminous solar constant and solar luminance for
- * illuminance calculations", Solar Energy 79(5):559-565, 2005, https://doi.org/10.1016/j.solener.2005.01.004: 133.8 klx
- * above the air).
+ * The noon sun's illuminance on the ground, lux, which the glow is a share of: 133,775 lux above the air (S. Darula,
+ * R. Kittler and C. A. Gueymard, "Reference luminous solar constant and solar luminance for illuminance calculations",
+ * Solar Energy 79(5):559-565, 2005, https://doi.org/10.1016/j.solener.2005.01.004: 133.8 klx) times e^-0.21 through a
+ * clear sky with the sun at the zenith, 108,437 lux (Janiczek and DeYoung, USNO Circular 171, 1987): the sky's
+ * `SUN_ILLUMINANCE`, its sun light of 1 times `lighting.intensity`, so a fire's light and the sun's share one scale
+ * (KB-SKY-NIGHTGAIN1; it was 10^5, 8% under the sky's).
  */
-export const NOON_ILLUMINANCE = 1e5;
+export const NOON_ILLUMINANCE = 133775 * Math.exp(-0.21);
 /**
  * A fire's mean visible flame height, metres, from its total heat release `watts` over a source `diameter` metres:
  * 0.235 Q^(2/5) - 1.02 D with Q in kW (G. Heskestad, "Luminous heights of turbulent diffusion flames", Fire Safety

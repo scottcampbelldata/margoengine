@@ -722,11 +722,11 @@ const HEAT_OF_COMBUSTION = 18.622e6;
 export const RADIANT_SHARE = 0.3;
 /**
  * A sooty flame's luminance, cd/m^2, and the noon sun's illuminance, lux: `FLAME_LUMINANCE` and `NOON_ILLUMINANCE` of
- * `@margoengine/vfx/smoke` (10^4, Hollan 2006; 10^5, Darula, Kittler and Gueymard 2005), kept here so the front does not
- * load the smoke entry; a test pins them equal.
+ * `@margoengine/vfx/smoke` (10^4, Hollan 2006; the sky's 108,437 lux, Janiczek and DeYoung 1987), kept here so the
+ * front does not load the smoke entry; a test pins them equal.
  */
 const FLAME_LUMINANCE = 1e4,
-  NOON_ILLUMINANCE = 1e5;
+  NOON_ILLUMINANCE = 133775 * Math.exp(-0.21);
 
 // The 16 neighbours a cell spreads to: the 8 touching ones and the 8 knight moves, so the grid's own directions do not
 // show in the shape of the burn (Richards 1990 uses the continuous front; 16 directions keep its error under 2 percent).
@@ -1202,7 +1202,7 @@ export class FireFront implements EnginePlugin {
    * of {@link flames} is a source of a sooty flame's luminance (10^4 cd/m^2) over its outline A: a stretch of front is a
    * sheet as long as the stretch and as tall as its flame length, a building's flame a cone over its vent's diameter
    * (half the diameter times the flame length). Its intensity L A candela gives the irradiance P / (4 pi d^2) that
-   * matches L A / d^2 lux as a share of the noon sun's 10^5 lux of 1,000 W/m^2, so P = 4,000 pi L A / 10^5. The
+   * matches L A / d^2 lux as a share of the noon sun's 108,437 lux of 1,000 W/m^2, so P = 4,000 pi L A / 108,437. The
    * {@link radiantPower} is nearly all infrared: as sunlight it lit the haze over a burning valley at hundreds of times
    * its flames' light. 0 while nothing burns.
    */
