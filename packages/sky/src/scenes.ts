@@ -25,7 +25,7 @@ export interface ScenePreset {
   readonly bloom: { readonly strength: number; readonly threshold: number };
   /**
    * Display grade (`Tonemap` options): exposure in stops, contrast, white balance in Kelvin and vignette, and the display
-   * curve (left out, Tonemap's own default, `'neutral'`).
+   * curve (the presets give `'agx'`; left out, Tonemap's own default, `'neutral'`).
    */
   readonly tonemap: {
     readonly curve?: TonemapCurve;
@@ -40,7 +40,11 @@ export interface ScenePreset {
 // 3.912 / density metres): noon's clear air about 20 km, golden hour's haze 10 km, overcast 2 km, dawn's mist 600 m.
 // Exposure brings each scene's lit ground back near noon's on screen: the presets light it 0.2 to 0.7 times as much
 // (2.3 stops less overcast). Golden hour is warmed a little more and dawn cooled a little (white balance), and both
-// get a soft vignette and more bloom around the low sun.
+// get a soft vignette and more bloom around the low sun. Every preset draws on AgX (T. J. Sobotka et al., AgX, the
+// Blender 4.0 default view transform, 2023), not Tonemap's default Khronos PBR Neutral (Khronos Group, "PBR Neutral
+// Tone Mapping", 2024): Neutral subtracts a toe offset from each channel below 0.08, so under warm sun, fire or a warm
+// white balance the smallest channel goes to 0 (55.9 percent of non-dark pixels on a fire-lit Timber Valley frame, 0.03
+// under AgX; KB-SCENES-NEUTRALCLIP1), and a film that mixes preset and AgX shots would switch curve between them.
 const scene = (p: ScenePreset): ScenePreset =>
   Object.freeze({ ...p, bloom: Object.freeze({ ...p.bloom }), tonemap: Object.freeze({ ...p.tonemap }) });
 /** The four scene presets. Frozen; copy one with `{...SCENE_PRESETS.noon, fog: 0.001}` to make another. */
@@ -49,25 +53,25 @@ export const SCENE_PRESETS: Readonly<Record<ScenePresetName, ScenePreset>> = Obj
     day: DAY_PRESETS.noon,
     fog: 3.912 / 20000,
     bloom: { strength: 0.03, threshold: 1.5 },
-    tonemap: { exposure: 0, contrast: 1, temperature: 6500, vignette: 0 },
+    tonemap: { curve: 'agx', exposure: 0, contrast: 1, temperature: 6500, vignette: 0 },
   }),
   goldenHour: scene({
     day: DAY_PRESETS.goldenHour,
     fog: 3.912 / 10000,
     bloom: { strength: 0.08, threshold: 1 },
-    tonemap: { exposure: 1.5, contrast: 1.05, temperature: 7200, vignette: 0.15 },
+    tonemap: { curve: 'agx', exposure: 1.5, contrast: 1.05, temperature: 7200, vignette: 0.15 },
   }),
   overcast: scene({
     day: DAY_PRESETS.overcast,
     fog: 3.912 / 2000,
     bloom: { strength: 0.02, threshold: 1.5 },
-    tonemap: { exposure: 2.3, contrast: 0.95, temperature: 6500, vignette: 0 },
+    tonemap: { curve: 'agx', exposure: 2.3, contrast: 0.95, temperature: 6500, vignette: 0 },
   }),
   dawn: scene({
     day: DAY_PRESETS.dawn,
     fog: 3.912 / 600,
     bloom: { strength: 0.06, threshold: 1 },
-    tonemap: { exposure: 2.5, contrast: 1, temperature: 6000, vignette: 0.15 },
+    tonemap: { curve: 'agx', exposure: 2.5, contrast: 1, temperature: 6000, vignette: 0.15 },
   }),
 });
 
@@ -82,7 +86,13 @@ export const SCENE_PRESETS: Readonly<Record<ScenePresetName, ScenePreset>> = Obj
 // two stops of exposure leave it about 2.5 stops under, the 1.5 to 2.5 stops a day-for-night shot is held under day. The
 // white balance stays cool (5,600 K, as the snowNight kit) so moonlight reads blue and firelight orange, with the
 // golden hour's vignette and more bloom round the moon and any fire.
-const NIGHT_GRADE = Object.freeze({ exposure: 2, contrast: 1.05, temperature: 5600, vignette: 0.2 }),
+const NIGHT_GRADE = Object.freeze({
+    curve: 'agx' as const,
+    exposure: 2,
+    contrast: 1.05,
+    temperature: 5600,
+    vignette: 0.2,
+  }),
   NIGHT_BLOOM = Object.freeze({ strength: 0.08, threshold: 1 });
 
 /**

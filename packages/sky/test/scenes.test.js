@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS } from '../dist/day-presets.js';
-import { PresetScene, SCENE_PRESETS, scenePresetNames } from '../dist/scenes.js';
+import { PresetScene, SCENE_PRESETS, scenePresetNames, sunScene } from '../dist/scenes.js';
 
 test('the scene presets pair each day preset with fog, bloom and a grade, frozen', () => {
   assert.deepEqual(scenePresetNames, ['noon', 'goldenHour', 'overcast', 'dawn']);
@@ -62,8 +62,13 @@ test('KB-SCENES-NIGHTSUN1: sunScene keeps the sun where it is and gives a night 
   assert.throws(() => sunScene(Number.NaN, 0), RangeError);
 });
 
+test('every scene preset and sunScene draw on AgX, so warm light keeps its blue channel (KB-SCENES-NEUTRALCLIP1)', () => {
+  for (const name of scenePresetNames) assert.equal(SCENE_PRESETS[name].tonemap.curve, 'agx', name);
+  for (const elevation of [60, 10, -25])
+    assert.equal(sunScene(120, elevation).tonemap.curve, 'agx', `sun ${elevation}`);
+});
+
 test('a scene preset may name its display curve, checked before anything is attached (KB-SCENES-TVTONE1)', () => {
-  for (const name of scenePresetNames) assert.equal(SCENE_PRESETS[name].tonemap.curve, undefined, name);
   const engine = {
       use() {
         throw new Error('attached');

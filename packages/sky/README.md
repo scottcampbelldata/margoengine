@@ -299,7 +299,7 @@ default programs.
 
 `live` says whether a row can change every frame: true for every row but `model`, which compiles the sky, fog,
 reflection and lighting shaders again, and `tonemap.curve`, the given Tonemap's display curve (to or from a classic curve
-compiles it). `tonemap.curve` defaults to null, which leaves the Tonemap's curve as it is (its own Neutral, or the AgX a
+compiles it). `tonemap.curve` defaults to null, which leaves the Tonemap's curve as it is (its own Neutral, or the AgX a preset or a
 look family gave it), so a shot's sky rows never undo a family's curve. `SKY_LIVE_SETTINGS` lists the live rows, so a film can key them over a shot. A
 live row makes no pipeline, buffer or texture between two values away from its default (60 frames of every live row
 are counted in `features-check.mjs settings`, native and on the WebGL2 layer, and the last frame equals writing those
@@ -2481,8 +2481,9 @@ sky fog over the scene depth) and `post`, a `PostStack` from `@margoengine/post/
 own `options`, read every frame. `set(name)` switches sky, light, fog, bloom and grade without re-creating anything;
 `dispose()` (or `using`) removes both plugins. Pass a name or a `ScenePreset` object; `SCENE_PRESETS` holds the
 frozen values and `scenePresetNames` the names (those of the day presets). A `ScenePreset`'s `tonemap` may name a
-display `curve` (one of Tonemap's); the four presets leave it out, so Tonemap keeps its own default, and `set` with a
-preset that has none gives that default back. Unknown names and out-of-range values
+display `curve` (one of Tonemap's); the four presets and `sunScene` give `'agx'` (AgX keeps every channel under warm
+sun and fire, where Tonemap's default Neutral zeroes the smallest one, KB-SCENES-NEUTRALCLIP1), and `set` with a
+preset that names none gives Tonemap's own default back. Unknown names and out-of-range values
 throw `RangeError` before anything is attached; `set` after `dispose` throws `MargoError` `'disposed'`. WebGPU only.
 
 | Preset | Fog (visibility) | Bloom strength, threshold | Exposure | Contrast | White balance | Vignette |
