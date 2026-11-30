@@ -59,7 +59,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   coamings, bulwarks and freeing ports go into the physics deck (`Hull.deck`). Seeking is the world's snapshots, so a
   still at any time is exact. Until it lands the Fitzgerald's deck shots are framed not to depend on it.
 
-### Open 2026-11-30: ShipSplash spray depends on the frame cadence (KB-WATER-SPLASHCADENCE1, water/ships, Fitzgerald film gap 4)
+### Fixed 2026-11-30: ShipSplash spray depended on the frame cadence (KB-WATER-SPLASHCADENCE1, water/ships, vfx, Fitzgerald film gap 4)
 
 - **Repro:** a `ShipSplash` feeding a `VFX` drawn at 24 fps and at 60 fps over the same film seconds holds different
   particles at the same time, and a page that renders its still with `delta: 0` frames (tools/shot warm-up) draws none.
@@ -67,6 +67,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   VFX film clock (`clock: FilmClock`) makes the births tick-exact, but the emitter between ticks still follows the
   frame. Open-water spray that seeks exactly is `Spindrift` (`@margoengine/water/spindrift`, a pure function of time);
   the bow spray needs ShipSplash to evaluate the hull pose per VFX tick (a pose callback of the film time).
+- **Fix:** `VFXOptions.tick` (vfx base) is a hook a VFX on a film clock calls once a 1/120 s tick at the tick's time,
+  before that tick births, and `ShipSplash` given `hullAt(time)` sets it: each tick places the spray from the hull at
+  that tick and slams when the bow went under since the tick before, a pure function of the time. With a
+  `RideBake` (`@margoengine/physics/ship-ride`) as `hullAt` the spray is the same at 24 and 60 fps and after a seek.
+- Regression: packages/water/test/ships.test.js (ShipSplash with hullAt, 24 and 60 fps and a seek),
+  packages/vfx/test/film-clock-tick.test.js (the tick hook).
 
 ### Open 2026-11-30: two screenshots of the same WebGPU frame differ in a few pixels (KB-TEST-SHOTREPEAT1, test harness)
 

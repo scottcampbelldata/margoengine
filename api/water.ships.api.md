@@ -110,7 +110,7 @@ export interface ShipPose {
 }
 
 export class ShipSplash {
-    readonly floater: Floater;
+    floater: SplashHull;
     readonly particles: SplashParticles;
     sprayRate: number;
     slamBurst: number;
@@ -119,11 +119,14 @@ export class ShipSplash {
     constructor(options: ShipSplashOptions);
     get threshold(): number;
     update(speed: number): SplashState;
+    tick(time: number): SplashState;
 }
 
 export interface ShipSplashOptions {
-    floater: Floater;
+    floater?: SplashHull;
+    hullAt?: (time: number) => SplashHull;
     particles: SplashParticles;
+    speed?: number | ((time: number) => number);
     sprayRate?: number;
     slamBurst?: number;
     slamThreshold?: number;
@@ -180,6 +183,17 @@ export interface ShipWakesOptions {
     look?: Partial<ShipWakeLook>;
 }
 
+export interface SplashHull {
+    readonly hull: Readonly<Hull>;
+    readonly position: readonly number[];
+    readonly heading: number;
+    readonly pitch: number;
+    readonly bow: {
+        readonly clearance: number;
+        readonly relativeVelocity: number;
+    };
+}
+
 export interface SplashParticles {
     options: {
         position?: Vec3;
@@ -187,6 +201,7 @@ export interface SplashParticles {
         rate?: number;
         emissionExtent?: Vec3;
         spread?: number;
+        tick?: (time: number) => void;
     };
     burst(count: number): unknown;
 }
@@ -210,7 +225,7 @@ export class WakeShip {
     get wakeTint(): Vec3 | null;
     set wakeTint(value: Vec3 | null);
     setPose(pose: ShipPose): this;
-    follow(floater: Floater, speed: number): this;
+    follow(floater: Pick<Floater, 'position' | 'heading' | 'pitch' | 'roll'>, speed: number): this;
     clearTrail(): this;
     resetTime(): void;
     trail(time: number, span: number): TrailPoint[];

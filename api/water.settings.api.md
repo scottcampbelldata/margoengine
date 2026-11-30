@@ -927,6 +927,7 @@ interface SplashParticles {
         rate?: number;
         emissionExtent?: Vec3;
         spread?: number;
+        tick?: (time: number) => void;
     };
     burst(count: number): unknown;
 }
@@ -960,7 +961,7 @@ class WakeShip {
     get wakeTint(): Vec3 | null;
     set wakeTint(value: Vec3 | null);
     setPose(pose: ShipPose): this;
-    follow(floater: Floater, speed: number): this;
+    follow(floater: Pick<Floater, 'position' | 'heading' | 'pitch' | 'roll'>, speed: number): this;
     clearTrail(): this;
     resetTime(): void;
     trail(time: number, span: number): TrailPoint[];

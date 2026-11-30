@@ -595,3 +595,61 @@ test('ships reject bad input with coded errors', () => {
   assert.throws(() => new Floater({ hull: { length: 10, beam: 2, draft: 1 }, points: [1, 1] }), RangeError);
   assert.throws(() => new ShipSplash({ floater: {}, particles: {} }), TypeError);
 });
+
+test('ShipSplash with hullAt places the spray per film-clock tick, the same at 24 and 60 fps and after a seek (KB-WATER-SPLASHCADENCE1)', async () => {
+  const { VFX } = await import('../../vfx/dist/base.js');
+  const { FilmClock } = await import('../../math/dist/clock.js');
+  const { optionalGPU } = await import('../../../tests/support/optional-gpu.js');
+  const hull = { length: 222, beam: 22.9, draft: 8.2, entrance: 30 };
+  // A bow that heaves 3 m with a 9 s period and goes under once a cycle: a pure function of time, as a RideBake's hullAt.
+  const hullAt = (t) => {
+    const w = (2 * Math.PI) / 9,
+      y = 3 * Math.sin(w * t);
+    return {
+      hull,
+      position: [10 * t, 0, 2 * t],
+      heading: 78,
+      pitch: 0.01 * Math.sin(w * t),
+      bow: { clearance: y + 0.5, relativeVelocity: 3 * w * Math.cos(w * t) },
+    };
+  };
+  const run = (fps, seek) => {
+    const clock = new FilmClock({ fps }),
+      h = optionalGPU(),
+      vfx = new VFX({ capacity: 60000, rate: 0, lifetime: [1, 2], clock }),
+      splash = new ShipSplash({ hullAt, speed: 7, particles: vfx, sprayRate: 6000, slamBurst: 300, slamThreshold: 0.2 }),
+      steps = [];
+    h.context.delta = 1 / fps;
+    h.engine.stats = { drawCalls: 0 };
+    h.engine.gpu.createCommandEncoder = () => ({ ...h.context.encoder, finish: () => ({}) });
+    h.engine.use(vfx);
+    const simulateStep = vfx['simulateStep'];
+    vfx['simulateStep'] = function (c, tick) {
+      simulateStep.call(this, c, tick);
+      if (tick.delta > 0) steps.push({ time: tick.time, budget: tick.budget, here: Array.from(this.values.subarray(28, 31)) });
+    };
+    const frames = seek ? [0, 6 * fps, 2 * fps, ...Array.from({ length: 4 * fps + 1 }, (_, i) => 2 * fps + i)] : null;
+    for (const frame of frames ?? Array.from({ length: 6 * fps + 1 }, (_, i) => i)) {
+      clock.frame = frame;
+      h.frame();
+    }
+    assert.equal(typeof vfx.options.tick, 'function', 'ShipSplash set the tick hook');
+    return { steps: steps.filter((s) => s.time > 2 + 1e-9), splash };
+  };
+  const a = run(24),
+    b = run(60),
+    c = run(24, true);
+  assert.equal(a.steps.length, 4 * 120);
+  assert.deepEqual(a.steps, b.steps, '24 and 60 fps: the same ticks, births and places');
+  assert.deepEqual(c.steps.slice(-a.steps.length), a.steps, 'a seek forward and back gives the played ticks');
+  for (const s of a.steps) {
+    const p = hullAt(s.time),
+      bow = [p.position[0] + Math.sin((78 * Math.PI) / 180) * 111, p.position[2] + Math.cos((78 * Math.PI) / 180) * 111];
+    assert.ok(Math.abs(s.here[0] - bow[0]) < 1e-3 && Math.abs(s.here[2] - bow[1]) < 1e-3, `bow at ${s.time} s`);
+  }
+  // The bow re-enters once in 9 s faster than the threshold: one slam tick in 4 s at most, its burst in that tick's budget.
+  const slams = [];
+  for (let k = 241; k <= 720; k++) if (a.splash.tick(k / 120).slam) slams.push(k);
+  assert.equal(slams.length, 1, `slam ticks ${slams}`);
+  assert.deepEqual(a.splash.tick(slams[0] / 120), a.splash.tick(slams[0] / 120), 'a tick is a pure function of time');
+});

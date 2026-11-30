@@ -2291,6 +2291,12 @@ console.log(fronts.length, fronts[0].count, geometry.positions.length / 3, mater
     with `setPose` leaves the trail it has passed through. Either way a turning ship's wake bends with its track.
 - `ShipSplash` drives a particle emitter (a `VFX` fits). It sends bow spray where the bow wave breaks, and a burst when the
   bow re-enters the water faster than Ochi's slam threshold, 0.093 sqrt(g L).
+  Given `hullAt(time)` instead of a `floater` (a `RideBake`'s `hullAt` from `@margoengine/physics/ship-ride`, or any
+  function of film time that returns the hull) and an emitter on a film clock (a `VFX` with `clock`), it sets the
+  emitter's `tick` hook and places the spray at every 1/120 s tick from the hull at that tick, and throws a slam when the
+  bow went under between one tick and the next. So the same shot at 24 or 60 fps, or after a seek, throws the same
+  spray, and nothing is called per frame (`speed` is a number or a function of the time). `update(speed)` with a
+  `floater` keeps its per-frame behaviour.
 - `SHIP_SETTINGS` in `@margoengine/water/settings` holds the slider rows on the shared shape, all live. They are
   `wakeHeight`, `sternWaves`, `wakeLife`, `bowWave`, `waterlineFoam`, `foamLife`, `turbulentWake`, `lampRoughness`,
   `lampIntensity`, `sprayRate`, `slamBurst` and `slamThreshold`. `lampRoughness` defaults to null, which follows the

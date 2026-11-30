@@ -371,8 +371,8 @@ export class WakeShip {
     };
     return this;
   }
-  /** Takes the pose of a {@link Floater} (position, heading, pitch, roll) at a speed. */
-  follow(floater: Floater, speed: number): this {
+  /** Takes the pose of a {@link Floater} or a ride hull (position, heading, pitch, roll) at a speed. */
+  follow(floater: Pick<Floater, 'position' | 'heading' | 'pitch' | 'roll'>, speed: number): this {
     return this.setPose({
       position: floater.position,
       heading: floater.heading,
@@ -1435,13 +1435,41 @@ export function floodSurface(reading: FloodSurfaceReading, extent: FloodExtent):
 
 /** What ShipSplash drives: a particle emitter whose `options` are read every frame and that can `burst`; a `VFX` fits. */
 export interface SplashParticles {
-  options: { position?: Vec3; velocity?: Vec3; rate?: number; emissionExtent?: Vec3; spread?: number };
+  options: {
+    position?: Vec3;
+    velocity?: Vec3;
+    rate?: number;
+    emissionExtent?: Vec3;
+    spread?: number;
+    /** A per-tick hook the emitter calls under a film clock (`VFXOptions.tick`); ShipSplash sets it when given `hullAt`. */
+    tick?: (time: number) => void;
+  };
   burst(count: number): unknown;
+}
+/**
+ * The hull ShipSplash reads: a {@link Floater}, or a ship ridden by the physics (`@margoengine/physics/ship-ride`'s
+ * `RideHull`): its shape, waterline amidships, compass heading, bow-up pitch, and the bow over the water.
+ */
+export interface SplashHull {
+  readonly hull: Readonly<Hull>;
+  readonly position: readonly number[];
+  readonly heading: number;
+  readonly pitch: number;
+  readonly bow: { readonly clearance: number; readonly relativeVelocity: number };
 }
 /** Settings of a {@link ShipSplash}; the numbers are read every update. */
 export interface ShipSplashOptions {
-  floater: Floater;
+  /** The hull, read at each `update`. Give it or `hullAt`. */
+  floater?: SplashHull;
+  /**
+   * The hull at a time, s on the emitter's film clock: with it ShipSplash sets the emitter's `tick` hook and places the
+   * spray at every 1/120 s tick from the hull there (a `RideBake`'s `hullAt`, or a Floater ridden to that time), so a
+   * shot drawn at 24 or 60 fps, or seeked, throws the same spray (KB-WATER-SPLASHCADENCE1). Needs a VFX with a `clock`.
+   */
+  hullAt?: (time: number) => SplashHull;
   particles: SplashParticles;
+  /** Speed through the water, m/s, for `hullAt`'s ticks: a number or a function of the clock's time. Default 0. */
+  speed?: number | ((time: number) => number);
   /** Bow spray particles per second at full breaking, 0..1e6. Default 2,000. */
   sprayRate?: number;
   /** Particles a slam throws at its threshold, growing with the square of the excess, 0..1e6. Default 400. */
@@ -1456,70 +1484,128 @@ export interface SplashState {
   burst: number;
   relativeVelocity: number;
 }
+/** The film clock's tick ShipSplash steps on with `hullAt`: the VFX tick, 1/120 s. */
+const SPLASH_TICK = 1 / 120;
+const isSplashHull = (f: unknown): f is SplashHull => {
+  const h = f as SplashHull | undefined;
+  return (
+    !!h &&
+    typeof h.heading === 'number' &&
+    typeof h.pitch === 'number' &&
+    !!h.hull &&
+    !!h.position &&
+    typeof h.bow?.clearance === 'number'
+  );
+};
 /**
  * Bow spray and slamming spray for a floating hull: the spray sheet thrown where the bow wave breaks (its rate rising as
  * g Zb / U^2 nears the stagnation limit, from 1 to 3 m/s up), launched off the bow at the speed that reaches the bow wave's height, and a
  * burst when the bow re-enters the water faster than Ochi's threshold 0.093 sqrt(g L) after leaving it.
  */
 export class ShipSplash {
-  readonly floater: Floater;
+  /** The hull last read: the `floater` given, or `hullAt`'s at the last tick. */
+  floater: SplashHull;
   readonly particles: SplashParticles;
   sprayRate: number;
   slamBurst: number;
   slamThreshold: number;
   private emerged = false;
+  private readonly hullAt?: (time: number) => SplashHull;
+  private readonly speedAt: (time: number) => number;
   last: SplashState = { rate: 0, slam: false, burst: 0, relativeVelocity: 0 };
   constructor(options: ShipSplashOptions) {
-    if (!(options?.floater instanceof Floater)) throw typeError('ShipSplash needs a Floater', 'geometry');
+    if (options?.hullAt !== undefined && typeof options.hullAt !== 'function')
+      throw typeError('ShipSplash hullAt is a function of the clock time that returns the hull', 'geometry');
+    if (!options?.hullAt && !isSplashHull(options?.floater))
+      throw typeError('ShipSplash needs a Floater (or a ride hull) or hullAt(time)', 'geometry');
     if (
       !options.particles ||
       typeof options.particles.burst !== 'function' ||
       typeof options.particles.options !== 'object'
     )
       throw typeError('ShipSplash needs particles with options and burst(count), such as a VFX', 'geometry');
-    this.floater = options.floater;
     this.particles = options.particles;
     this.sprayRate = finite(options.sprayRate ?? 2000, 0, 1e6, 'spray rate');
     this.slamBurst = finite(options.slamBurst ?? 400, 0, 1e6, 'slam burst');
     this.slamThreshold = finite(options.slamThreshold ?? 1, 0.1, 10, 'slam threshold');
+    const speed = options.speed ?? 0;
+    if (typeof speed !== 'function') finite(speed, 0, 100, 'speed');
+    this.speedAt = typeof speed === 'function' ? speed : () => speed;
+    if (options.hullAt) {
+      this.hullAt = options.hullAt;
+      this.floater = this.read(0);
+      this.particles.options.tick = (time) => {
+        this.tick(time);
+      };
+    } else this.floater = options.floater!;
   }
   /** Ochi's slam threshold for this hull, m/s, times `slamThreshold`. */
   get threshold(): number {
     return 0.093 * Math.sqrt(G * this.floater.hull.length) * this.slamThreshold;
   }
+  private read(time: number): SplashHull {
+    const h = this.hullAt!(time);
+    if (!isSplashHull(h))
+      throw typeError('ShipSplash hullAt(time) must return a hull (a Floater or a ride hull)', 'geometry');
+    return h;
+  }
   /** Sets the emitter at the bow for a ship at `speed` m/s; call after the Floater's update each frame. */
   update(speed: number): SplashState {
     finite(speed, 0, 100, 'speed');
-    const f = this.floater,
-      h = f.hull,
+    const clearance = this.place(this.floater, speed),
+      { relativeVelocity } = this.floater.bow;
+    if (clearance > 0) this.emerged = true;
+    let slam = false,
+      burst = 0;
+    if (this.emerged && clearance <= 0 && -relativeVelocity > this.threshold) {
+      slam = true;
+      burst = this.slamCount(relativeVelocity);
+      this.particles.burst(burst);
+      this.emerged = false;
+    } else if (clearance <= 0) this.emerged = false;
+    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity };
+    return this.last;
+  }
+  /**
+   * The emitter at one film-clock tick, a pure function of `time`: the spray from the hull at `time`, and a slam burst
+   * when the bow went under between the tick before and this one faster than the threshold. The VFX calls it (`tick`).
+   */
+  tick(time: number): SplashState {
+    if (!this.hullAt) throw typeError('ShipSplash.tick needs hullAt; pass it to the constructor', 'geometry');
+    const before = this.read(time - SPLASH_TICK).bow.clearance,
+      hull = this.read(time),
+      speed = finite(this.speedAt(time), 0, 100, 'speed');
+    this.floater = hull;
+    const clearance = this.place(hull, speed),
+      { relativeVelocity } = hull.bow,
+      slam = before > 0 && clearance <= 0 && -relativeVelocity > this.threshold,
+      burst = slam ? this.slamCount(relativeVelocity) : 0;
+    if (slam) this.particles.burst(burst);
+    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity };
+    return this.last;
+  }
+  private slamCount(relativeVelocity: number): number {
+    const th = this.threshold;
+    return Math.round(this.slamBurst * ((relativeVelocity * relativeVelocity) / (th * th)));
+  }
+  /** Puts the emitter at the bow of `f` for `speed`; returns the bow's clearance. */
+  private place(f: SplashHull, speed: number): number {
+    const h = checkHull(f.hull),
       a = (f.heading * Math.PI) / 180,
-      fwd = [Math.sin(a), Math.cos(a)];
+      fwd = [Math.sin(a), Math.cos(a)] as const;
     const bw = bowWave(speed, h),
       z = speed > 0 ? (G * bw.height) / (speed * speed) : 0;
     const half = h.length / 2,
-      bowY = f.position[1] + Math.sin(f.pitch) * half;
+      bowY = f.position[1]! + Math.sin(f.pitch) * half;
     const o = this.particles.options;
-    o.position = [f.position[0] + fwd[0] * half, bowY + bw.height * 0.5, f.position[2] + fwd[1] * half];
+    o.position = [f.position[0]! + fwd[0] * half, bowY + bw.height * 0.5, f.position[2]! + fwd[1] * half];
     // Thrown outward and up off the stem at the speed that lifts water to the bow wave's height, sqrt(2 g Zb).
     const up = Math.sqrt(2 * G * Math.max(bw.height, 0));
     o.velocity = [fwd[0] * speed * 0.5, up, fwd[1] * speed * 0.5];
     o.spread = Math.max(0.2, speed * Math.sin((h.entrance * Math.PI) / 180));
     o.emissionExtent = [h.beam * 0.3, 0.1, 0.2];
     // A crawling bow has no sheet fast enough to break into drops: Margo's gate from 1 to 3 m/s.
-    const rate = this.sprayRate * smoothstep(0.3, 0.48, z) * smoothstep(1, 3, speed);
-    o.rate = rate;
-    const { clearance, relativeVelocity } = f.bow;
-    if (clearance > 0) this.emerged = true;
-    let slam = false,
-      burst = 0;
-    const th = this.threshold;
-    if (this.emerged && clearance <= 0 && -relativeVelocity > th) {
-      slam = true;
-      burst = Math.round(this.slamBurst * ((relativeVelocity * relativeVelocity) / (th * th)));
-      this.particles.burst(burst);
-      this.emerged = false;
-    } else if (clearance <= 0) this.emerged = false;
-    this.last = { rate, slam, burst, relativeVelocity };
-    return this.last;
+    o.rate = this.sprayRate * smoothstep(0.3, 0.48, z) * smoothstep(1, 3, speed);
+    return f.bow.clearance;
   }
 }

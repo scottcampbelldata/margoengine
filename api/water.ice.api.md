@@ -362,6 +362,7 @@ interface SplashParticles {
         rate?: number;
         emissionExtent?: Vec3;
         spread?: number;
+        tick?: (time: number) => void;
     };
     burst(count: number): unknown;
 }
