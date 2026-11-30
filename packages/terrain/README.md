@@ -2282,3 +2282,31 @@ a Relief Visualization Technique* (2011).
 [Max](https://cir.nii.ac.jp/crid/1573387451457112064)
 [Stewart](https://research.cs.queensu.ca/home/jstewart/papers/tvcg97.html)
 [Zakšek, Oštir and Kokalj](https://doi.org/10.3390/RS3020398)
+
+## Terrain bed mesh: `@margoengine/terrain/bed`
+
+`BedMesh` draws a terrain bed (the physics framework's `TerrainBed`, or any `Bed` from `@margoengine/math/fields`) as
+a mesh. Its vertices are the bed's vertices and its triangles the kernel's own split, so the drawn ground is the
+ground bodies, soil solvers and water stand on, heaps included. Normals are area-weighted (Max 1999). `update` takes
+the bed's current elevations and rewrites only the vertices that changed and the normals around them.
+
+```ts
+import { Engine, PbrMaterial } from '@margoengine/core';
+import { bedSurface } from '@margoengine/physics/earth';
+import { BedMesh } from '@margoengine/terrain/bed';
+
+const canvas = document.querySelector('canvas')!;
+const engine = await Engine.create(canvas);
+const shape = { columns: 32, rows: 32, width: 40, depth: 40, centre: [0, 0] as [number, number] };
+const elevations = new Float64Array(33 * 33).fill(-161);
+const bedMesh = new BedMesh(bedSurface(shape, elevations));
+const mesh = engine.createMesh().setGeometry(bedMesh.geometry()).setMaterial(new PbrMaterial({ color: '#4a3a2c' }));
+elevations[16 + 33 * 16] += 0.5; // a heap, as a slide would push up
+if (bedMesh.update(bedSurface(shape, elevations)).changed) mesh.setGeometry(bedMesh.geometry());
+```
+
+| Option or method | Meaning |
+| --- | --- |
+| `new BedMesh(bed)` | Builds positions, normals and triangles from the bed; RangeError for a bad grid or a non-finite elevation. |
+| `geometry()` | The current core `Geometry`; a new one after an update that changed something. |
+| `update(bed)` | Takes the bed's elevations; returns `{ changed, rewritten }` vertex counts. RangeError for another grid. |

@@ -155,6 +155,10 @@
     "./rock-settings": {
       "types": "./dist/rock-settings.d.ts",
       "import": "./dist/rock-settings.js"
+    },
+    "./bed": {
+      "types": "./dist/bed-mesh.d.ts",
+      "import": "./dist/bed-mesh.js"
     }
   },
   "files": [

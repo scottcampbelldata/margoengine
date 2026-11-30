@@ -5967,6 +5967,10 @@
       "types": "./dist/terrain/rock-settings.d.ts",
       "import": "./dist/terrain/rock-settings.js"
     },
+    "./terrain/bed": {
+      "types": "./dist/terrain/bed.d.ts",
+      "import": "./dist/terrain/bed.js"
+    },
     "./text": {
       "types": "./dist/text.d.ts",
       "import": "./dist/text.js"
