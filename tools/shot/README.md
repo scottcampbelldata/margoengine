@@ -75,6 +75,9 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
   the same, 1/4 of a level squared, wherever a colour falls between two codes; black and white stay exact,
   KB-SHOT-DITHERMOD1); `pixel-script.mjs` installs it in the page. Each probe's precise frame (before the dither) goes
   to the look checks, where `flat` and `banding` judge both it and the delivered frame.
+- `work-count.js`: the GPU work of each kept frame, counted as the page encodes it (draws, instances, vertices,
+  bound texels, indirect draws, bundles, dispatches), on each frame's record and each still in stills.json: a
+  deterministic before-and-after for a speed change.
 - `look.mjs`: the look checks of the probes (P4, `@margoengine/headless/look`): `look.md`, `look.json`, `look.png`.
   Each probe in manifest.json carries `light`, the light its frame was shaded with (driver.js `light()`: core's sun and
   the sky's `irradiance()` on level ground, else `lighting.ambient` x `radiance[3]`), so T6 takes its limits from it.

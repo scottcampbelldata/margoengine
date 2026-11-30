@@ -246,7 +246,10 @@ probe frame.
 
 `node tools/shot/cli.mjs <shot> --stills [--out <dir>]` renders a shot's stills: its probe frames only, as
 `<out>/<probe>.png` with `<out>/stills.json` (format `margo-shot-stills`: the shot's sha256, each probe's kept frame,
-file and frame sha256, the adapter). It is one render with the probes as its only captured frames (`shootStills` in
+file and frame sha256, the adapter, and `work`: the GPU work its last sub-frame encoded, counted by
+`tools/shot/work-count.js` as `{draws, instances, vertices, indirect, texels, bundles, dispatches, workgroups}`, with
+vertices as vertex or index counts times instances, texels as every texture bound to each draw, and indirect draws
+counted without their GPU-held sizes). It is one render with the probes as its only captured frames (`shootStills` in
 `tools/shot/stills.mjs`), so every frame up to the last probe is still drawn with its sub-frames and each still is
 the frame a full render keeps there; nothing else is written, so a stills run is never footage. A film's storyboard
 is these stills, judged and approved before any motion render (the channel-films stills gate fingerprints the shot

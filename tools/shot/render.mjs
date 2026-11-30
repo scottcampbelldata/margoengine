@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Cutscene } from '@margoengine/cutscene';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
+import { installWorkCount } from './work-count.js';
 import { pngBytes } from './png-bytes.mjs';
 import { blueNoise } from './pixels.js';
 import { pixelScript } from './pixel-script.mjs';
@@ -82,6 +83,8 @@ export async function openShotPage(file) {
     // pixel ratio of 1; the driver takes each frame down to the shot's size.
     await browser.page.setViewportSize({ width: render[0], height: render[1] });
     await browser.page.addInitScript({ content: pixelScript() });
+    // The GPU work of each kept frame (work-count.js), patched in before the page makes its device.
+    await browser.page.addInitScript(installWorkCount);
     await browser.page.addInitScript(installShotDriver, {
       seed,
       start: CLOCK_START,
@@ -230,7 +233,11 @@ export const shotStep = async ({
     const before =
       viewProjection && kept !== null && sub === subs.length - 1 ? shot.get(engine)?.camera?.matrix : undefined;
     const previous = before?.length === 16 ? Array.from(before) : undefined;
-    const ran = shot.frame(time.ms);
+    // The work this sub-frame encodes, as work-count.js counts it; the last sub-frame's goes with the kept frame.
+    const counter = globalThis.__margoWork;
+    counter?.take();
+    const ran = shot.frame(time.ms),
+      work = counter?.take();
     if (!ran) {
       if (warmup) return { idle: true };
       throw new Error('the page stopped asking for frames (its loop ended; see the page errors)');
@@ -242,6 +249,7 @@ export const shotStep = async ({
       if (masks && !done) await shot.masks({ ...masks, engine, png, sub, subs: subs.length });
       if (done) {
         result = { size, via, render, samples: shot.samples, sha256: await shot.hash() };
+        if (work) result.work = work;
         if (thumbnail !== undefined) shot.thumbnail(thumbnail);
         if (png || (expectHash && result.sha256 !== expectHash)) result.png = await shot.png();
         // The frame before its dither, for the look checks that need more than 8 bits (KB-LOOK-TV-TINTRES1).
@@ -516,6 +524,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       // The eye of the last sub-frame, the one the view-projection above is of.
       if (result.viewProjection && result.camera) record.eye = [...result.camera.position];
       if (result.camera) record.camera = result.camera;
+      if (result.work) record.work = result.work;
       capture ??= { via: result.via, render: result.render, samples: result.samples };
       if (result.aovs) {
         record.aovs = {};

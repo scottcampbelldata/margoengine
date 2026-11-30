@@ -1235,12 +1235,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   a gltf/pbr source's imposters (lod's gltf shading, `imposterLighting` with the effects of `shadows.add(scatter)`)
   in place of core's lit shader: mean 1.23, strip 12.2.
 - **Still open, why it is not the default:** the imposter rows still read greener (green 58.0 against 51.0, red
-  58.5 against 64.6 in the horizon strip). The plant is DiffuseTransmissionPlant: gltf/pbr shades a leaf as base
-  colour times (1 - transmission) plus its diffuse transmission colour on the side away from the light, and a glTF
-  imposter bake keeps only the base colour. Next: bake the diffuse transmission colour and weight into the atlas and
-  shade it in lod's gltf path, then bound the difference in the browser test, make the LOD the default, take the
-  Solar Field's draws and texels before and after as a work count, and put the film back at 959 a hectare with
-  `await scatter.ready`. Owner: `@margoengine/lod` (the bake), `@margoengine/scatter`.
+  58.5 against 64.6 in the horizon strip). The red is the plant's terracotta pots (DiffuseTransmissionPlant). Ruled
+  out, each measured on the same field: shading (with the sun at 0, ambient only, the strip still reads red 25.1
+  against 29.9, green 24.3 against 22.0), shadows (none on either side: the same gap), the pot's emission (an
+  `emissive` bake: no change), the diffuse transmission (factor 0.1 on the leaves), and the bake's resolution (32
+  frames, 128-texel frames or one sample: within 0.1 of the default). Every copy drawn as an imposter shows the big
+  leaves smeared over the pot rims and soil, so the far rows cover more of the pot than the whole plants do. Next:
+  find why the imposter's coverage spreads at grazing views (the parallax reprojection of the nearest views, or the
+  soft coverage) and bound the difference in the browser test from a match, then make the LOD the default. Owner:
+  `@margoengine/lod` (the imposter), `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 

@@ -92,6 +92,8 @@ export async function shootStills(file, { out, source, log = console.error } = {
         luma: +meanLuma(await decodePNG(png)).toFixed(4),
         // The camera as drawn: with shot.page.ground its heights are the ground's plus the shot's.
         ...(record.camera ? { camera: record.camera } : {}),
+        // The GPU work of drawing it (tools/shot/work-count.js): draws, instances, vertices, bound texels.
+        ...(record.work ? { work: record.work } : {}),
       };
     }
     const manifest = {
