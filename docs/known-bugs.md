@@ -4127,6 +4127,21 @@ both registry mirrors and the snapshot fingerprint.
   forward-scattered lobe in the smoke and haze drawn over the sky (not traced to its package yet). Real-disc run
   skyClip 0.548 percent (main without it 0.478; the sky mask shrank from 478,322 to 410,151 px, which raises the same
   patch's share). Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --seconds 1.1`.
+  Traced 2026-11-29 (main 0353667f8e, 1.1 s renders, early clipped px): not the sun and not forward scattering. The
+  sky's Mie lobe is ruled out: `atmosphere.mieAnisotropy` 0.62 (aged smoke's asymmetry, Reid et al. 2005, as weather's
+  air.ts uses) 2,193, `atmosphere.mie` 0 with the disc off 2,193, disc off alone 2,193. The fires' light on the haze
+  and pall (weather `fireLight` 0, so no `fireSpots`) 2,166. The flame volumes' glow off 2,193. Fire off 0. The smoke
+  columns' fire glow off (vfx smoke `glow` 0) 0. So the patch is a smoke-column puff over the burning slope (the `over`
+  mask is one soft round billboard there) lit from below by its fire's glow, the point source of `VFXLit.glow`
+  (vfx lit.ts) radiating 0.3 of the release. That irradiance is physical: a floor on the glow's source radius so no
+  point of it exceeds the peak radiant flux measured in crown fires, 290 kW/m² (B. W. Butler et al., "Measurements of
+  radiant emissive power and temperatures in crown fires", Canadian Journal of Forest Research 34(8), 1577-1587, 2004,
+  https://doi.org/10.1139/x04-060), changed nothing (2,190), so no puff here takes more light than a crown fire gives.
+  A puff of albedo 0.24 under up to a few hundred noon suns is far over the sky in scene light and clips. The flames
+  beside it do not, only because flame.ts passes them through a camera shoulder of their own (1 - e^(-gain c / peak)),
+  not because they are dimmer: a diffuse puff can never be brighter than the flame that lights it, and here it reads
+  white while the flames read yellow. Decision for the manager: the lit puffs take the flames' shoulder (vfx), or the
+  scene's exposure and tonemap answer for both; the check stays as it is.
 - **Rail-line bounce and blowup penumbra (traced 2026-11-29 to 7e107fda29, KB-LOOK-TV-PENUMBRAPLANTS1):** procedural
   `src` swapped to 7e107fda29^, 7e107fda29 and 190cd6eb38 with every other package at main 814370bcf7 (1.1 s renders):
   at 7e107fda29^ rail-line bounce reads 99.5 / 99.3 percent (1,078 fully shadowed ground px) and blowup penumbra 0.470 /
@@ -4137,6 +4152,29 @@ both registry mirrors and the snapshot fingerprint.
   (bound 0.7) over 36,000 ground px. Regression: `tests/shot-penumbra-plants.test.js`. Rail-line (open, a decision):
   its old umbra came from the flat opaque spray triangles 7e107fda29 removed; under needle shoots no ground pixel is in
   full shadow, so bounce and shadowTint cannot run (they need ground the shadow mask covers whole).
+  Ruled 2026-11-29: real conifer shade is partial, so the check's input must be ground in full shadow behind an opaque
+  caster (trunk, rock, building, terrain). Looked for on main 0353667f8e: the `shadow` mask (`shadedGround`, the sun
+  fully hidden, post/mrt.ts) holds about 3,000 px a frame, all one-pixel slivers between grass and behind trunks at the
+  track's edges (x 42 to 1,913, rows 257 to 662 at frame 30), and 11 to 12 interior px over the 15 pooled frames (the
+  check needs 30). The camera looks down an open, sunlit track with the sun behind it, so every trunk's shadow falls
+  away from the lens behind its own tree, and no rock, building or terrain shadow is in frame. So the shot has no
+  usable umbra; the check stays as it is and still reports "not run" with its count. Decision for the manager.
+- **Blowup mid shimmerMoving, a near conifer switching rings (traced 2026-11-29, open, KB-BIOMES-RINGPOP1):**
+  045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5; 2,281 to
+  11,987 off px): a tree about 17 m off (x 751 to 848, rows 719 to 923) draws as the middle ring in `mid` and the near
+  ring in `mid.next`. The column foliage changes each crown's fitted sprays, so `ConiferLevels.shoot` (the near ring's
+  screen-space end, scatter `lodSize`) moves: Douglas-fir 0.0245 to 0.0242 m, larch 0.0220 to 0.0210, grand fir 0.0305
+  to 0.0395. Proof: the landed build with each species' `shoot` scaled back to the parent's value reads 0.146 percent
+  (2,241 off px), the parent's figure. The defect is older than 045f7e0a41: biomes draws its object rings with a hard
+  switch (`lodFade: 0`, objects.ts), so any tree its ring end crosses while the camera moves changes mesh in one frame.
+  045f7e0a41 only moved one boundary onto the probe's two frames. A dithered cross-fade is in scatter already
+  (`lodFade`, screen-door after Mulder, Groen and van Wijk, "Pixel masks for screen-door transparency", IEEE
+  Visualization 1998; the blend problem: Giegl and Wimmer, "Unpopping: Solving the Image-Space Blend Problem for Smooth
+  Discrete LOD Transitions", Computer Graphics Forum 26(1), 2007), but biomes turned it off because it cost 1.2 ms at
+  shot 01 and 5.6 ms at shot 02 with shadows on the A6000 against a 0.5 ms limit (`packages/biomes/tests/objects.test.js`):
+  the fade's `discard` goes into every instance's pipeline, colour and shadow. Fix to decide: a scatter split that
+  draws only the instances inside the fade band with the `discard` pipeline (the rest keep early depth and back-face
+  culling), or a budget change (Scott's). Reverting 045f7e0a41 would hide this pop from the probe, not remove it.
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.
