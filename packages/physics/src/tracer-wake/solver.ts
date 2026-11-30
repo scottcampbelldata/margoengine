@@ -17,7 +17,7 @@ import {
   type SolverHost,
   type StepContext,
 } from '../world/solver.js';
-import { vortexRingVelocity } from './ring.js';
+import { vortexRingConvection, vortexRingVelocity } from './ring.js';
 
 // Active count, oldest slot, phase, pending impulse and retired impulse.
 const HEADER = 9;
@@ -151,8 +151,8 @@ export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
       const loop = next[at + 6]!;
       const oldCore = next[at + 7]!;
       const core = Math.sqrt(oldCore + 2 * viscosity * dt);
-      vortexRingVelocity(loop, core, impulse / (density * Math.PI * loop * loop), loop, 0, this.induced);
-      const advance = (this.induced[1] * dt) / impulse;
+      const circulation = impulse / (density * Math.PI * loop * loop);
+      const advance = (vortexRingConvection(loop, core, circulation, this.induced) * dt) / impulse;
       const { velocity } = this.background(rx, ry, rz, time, this.ambient);
       next[at] = rx + velocity[0] * dt + vx * advance;
       next[at + 1] = ry + velocity[1] * dt + vy * advance;

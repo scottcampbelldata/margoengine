@@ -2,6 +2,7 @@
 // and a seek equal to a continuous run, with a breach leaking ore and a slick drifting in a current.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { compareVortexRingSpeeds } from '../../scripts/sea15-vortex-ring-measured.mjs';
 import sanDiegoWash from '../data/sea15-san-diego-wash.json' with { type: 'json' };
 import { bedErosionFields, bedSurface, TerrainBed } from '../../dist/earth.js';
 import { ShallowWaterSolver } from '../../dist/hydro.js';
@@ -140,9 +141,16 @@ test('SEA-15 real tail momentum returns through the water and carries a conserva
   t.diagnostic(JSON.stringify({ impulse, displacement, controlDisplacement: 0 }));
 });
 
+test('SEA-15 thin-ring convection matches the published model error on six measured speeds', () => {
+  const { comparisons, productionRMSE, previousRMSE, publishedRMSE } = compareVortexRingSpeeds();
+  assert.equal(comparisons.length, 6);
+  assert.ok(Math.abs(productionRMSE - publishedRMSE) <= 8 * Number.EPSILON);
+  assert.ok(productionRMSE < previousRMSE);
+});
+
 test('SEA-15 a live tail sheds finite-core rings, moves dye and balances impulse through replay', async (t) => {
   const density = 1000;
-  const coreRatio = 0.5;
+  const coreRatio = 0.25;
   const dyeStart = [0, -0.25, -0.36];
   const body = {
     position: [0, -0.25, 0],

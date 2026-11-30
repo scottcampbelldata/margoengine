@@ -1,8 +1,26 @@
-import { cos, exp } from '@margoengine/math/pinned';
+import { cos, exp, ln } from '@margoengine/math/pinned';
 
 const TWO_OVER_ROOT_PI = 1.1283791670955126;
 const WEDGES = 64;
 const COSINES = Array.from({ length: WEDGES }, (_, index) => cos((Math.PI * (index + 0.5)) / WEDGES));
+// Fukumoto–Moffatt (2008), Fig. 1, ends at νt/R² = 0.05. Blend over the latter half of its range.
+const ASYMPTOTIC_LIMIT = 0.05;
+
+/** Self-convection differs from the fluid speed sampled at the centre of the Gaussian core. */
+export function vortexRingConvection(radius: number, core: number, circulation: number, out: [number, number]): number {
+  const ratio = core / radius;
+  const age = (ratio * ratio) / 4;
+  const blend = (2 * age) / ASYMPTOTIC_LIMIT - 1;
+  if (blend >= 1) {
+    vortexRingVelocity(radius, core, circulation, radius, 0, out);
+    return out[1];
+  }
+  // Eq. 53, with σ = 2√(νt). Treat the emitted finite core as a virtual diffusive age.
+  const asymptotic = (circulation / (4 * Math.PI * radius)) * (ln(8 / ratio) - 0.558 - 3.6716 * age);
+  if (blend <= 0) return asymptotic;
+  vortexRingVelocity(radius, core, circulation, radius, 0, out);
+  return asymptotic + blend * blend * (3 - 2 * blend) * (out[1] - asymptotic);
+}
 
 /**
  * Radial multiplier for a Biot–Savart kernel convolved with the normalized isotropic Gaussian.

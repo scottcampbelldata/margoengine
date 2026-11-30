@@ -451,6 +451,10 @@ first: each names its scope, its evidence file and how to reproduce it.
   changes 229 WebGPU and 235 WebGL2 pixels. Run `node packages/water/test/shallow-surface.browser.mjs` with
   and without `--compat` after building Physics and Water.
 
+- Thin Gaussian ring convection (SEA-15). The swimmer's tracer wake matches the Fukumoto–Moffatt (2008) model's
+  0.178 m/s RMS error against six independently tracked convection speeds from Jha–Govardhan (2015). The preceding
+  Gaussian core-velocity estimate gives 0.196 m/s. All six predicted speeds remain low. The measured paper reports
+  radius and circulation uncertainty, with no per-case speed scatter. [Reproduction](reproduce.md#sea-15-parcel-diffusion-and-scour)
 - Surface oil emulsification (SEA-15, 2026-11-26). The water uptake law uses measured wind and separate lab oil
   properties for Troll crude. Its last four field comparisons have 2.13 percentage points RMS error against
   2.38 points of measured scatter. The largest error is 36.74 points during early uptake. The solver accounts

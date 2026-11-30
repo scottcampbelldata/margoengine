@@ -5999,6 +5999,9 @@ core-to-ring radius ratio from 0.125 to 1. By default it retains 32 rings in sti
 kinematic viscosity 10⁻⁶ m²/s. Supply `water` to advect the rings in a separate ambient current. The ring solver
 uses the swimmer's rate, normally 60 Hz, and defaults to body row 0. Use the world's cell size, normally 4096 m.
 `momentum()` reports active, pending and retired impulse in N·s. Route the tail impulse through this receiver once.
+Thin rings advance with the viscous convection speed from Fukumoto and Moffatt (2008), Eq. 53. From a core-to-ring
+radius ratio of √0.1 to √0.2 it blends into the Gaussian core velocity for broader rings. The sampled water flow
+uses the Gaussian velocity field at every radius. [Model and measured comparison](../../docs/limits.md#accepted-parcels-and-independent-jet-scour-sea-15)
 
 ```ts
 import { SwimSolver } from 'margoengine/physics/life';
