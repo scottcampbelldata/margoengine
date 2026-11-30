@@ -29,7 +29,7 @@ import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
 import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig } from './fauld-dig.js';
 import { FAULD_ROCK, type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
-import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
+import { type FauldSurgeFlow, fauldSurge, fauldSurgeDust } from './fauld-surge.js';
 
 export {
   FAULD_SURGE,
@@ -37,6 +37,7 @@ export {
   type FauldSurgeFlow,
   type FauldSurgeSample,
   fauldSurge,
+  fauldSurgeDust,
 } from './fauld-surge.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
 
@@ -81,7 +82,7 @@ export interface FauldBlastSettings extends FauldWorldSettings {
   /**
    * Whether the blast's base surge runs (the store's charge, its column falling back over the crater and pouring out as
    * a dusty gravity current over the ground, laying its dust; EARTH-03). Default false (it costs a solver). Its physics is
-   * on the film clock and in `surge`; it is not drawn yet.
+   * on the film clock and in `surge`, drawn as dust puffs in the smoke.
    */
   readonly surge?: boolean;
   /**
@@ -355,7 +356,9 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     let dump: Fire | undefined;
     // The mud: the reservoir's breach and the mud it lets down the slope to the works, as physics on the film clock.
     // The base surge: the store's charge pouring its column out over the ground as a dusty current, on the film clock.
-    const surge = settings.surge ? await fauldSurge({ height: ground, blasts: FAULD_BLASTS }) : undefined;
+    const surge = settings.surge ? await fauldSurge({ height: ground, blasts: FAULD_BLASTS }) : undefined,
+      surgeDust = surge ? fauldSurgeDust(surge, ground) : undefined;
+    if (surgeDust) disposers.push(() => surgeDust.clear());
     let mud: FauldMudFlow | undefined, water: Water | undefined;
     if (settings.mud) {
       const [rx, rz] = FAULD_PLACES.reservoir;
@@ -446,7 +449,10 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       }
       // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).
       if (mud) mud.seek(t);
-      if (surge) surge.seek(t);
+      if (surge) {
+        surge.seek(t);
+        surgeDust!.draw(smoke);
+      }
       film = t;
     };
     show(start);

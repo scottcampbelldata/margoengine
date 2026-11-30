@@ -23,6 +23,7 @@ import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { CraterEvent, CratersEvent, GroundChange } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
+import { DustCurrent } from "@margoengine/vfx/dust-current";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
 
@@ -389,6 +390,8 @@ export function fauldSurge({ height, blasts }: {
     readonly height: (x: number, z: number) => number;
     readonly blasts: readonly FauldSurgeBlast[];
 }): Promise<FauldSurgeFlow>;
+
+export function fauldSurgeDust(surge: FauldSurgeFlow, height: (x: number, z: number) => number): DustCurrent;
 
 // Not exported from this entry, but used by the exports above:
 

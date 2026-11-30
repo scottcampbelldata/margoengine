@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25375025,
+  "total": 25376301,
   "history": [
     {
       "date": "2026-10-24",
@@ -17170,6 +17170,12 @@
       "date": "2026-11-29",
       "commit": "60f76c90b5",
       "reason": "SEA-15 three-dimensional tracer wake moves physics/tracers from 23,519 to 25,851 B gzip and the ceiling from 23,886 to 26,627 B. It consumes the current swimmer wake in the same optional tracer entry. Another entry would add a manifest and a separate flow setup for the same scene. Core and stage receive no bytes."
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "vfx/dust-current (new entry) 1,276 B gzip: a dusty ground current drawn as cloud puffs (the Fauld surge).",
+      "grew": 1
     }
   ],
   "items": {
@@ -19259,6 +19265,7 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577
+    "margoengine/web": 577,
+    "@margoengine/vfx/dust-current": 1276
   }
 }

@@ -3,7 +3,7 @@
 // at a film second is the same reached in any order, so the shot scrubs back as well as on.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { FAULD_BLASTS, FAULD_SURGE, fauldSurge } from '../dist/fauld-blast.js';
+import { FAULD_BLASTS, FAULD_SURGE, fauldSurge, fauldSurgeDust } from '../dist/fauld-blast.js';
 
 /** Fields falling gently to the east, 2 m in 100. */
 const height = (x) => 90 - 0.02 * x;
@@ -51,4 +51,23 @@ test('the surge at a film second is the same reached in any order', async () => 
   assert.equal(a.world.hash(), b.world.hash());
   assert.ok(Math.abs(a.time - 12) < 1e-12);
   assert.throws(() => a.seek(-1), RangeError);
+});
+
+test('the surge is drawn as dust standing on the ground, from its own grid at the film second', async () => {
+  const late = FAULD_BLASTS.map((b) => ({ ...b, at: b.at + 2 })),
+    surge = await fauldSurge({ height, blasts: late }),
+    dust = fauldSurgeDust(surge, height);
+  surge.seek(1.5);
+  assert.equal(dust.puffs().length, 0, 'nothing to draw before the store goes off');
+  surge.seek(20);
+  const puffs = dust.puffs();
+  assert.ok(puffs.length > 20, `${puffs.length} puffs`);
+  for (const p of puffs) {
+    const [x, y, z] = p.centre,
+      at = surge.sample(x, z, blank());
+    assert.ok(
+      y > height(x) && p.visibility > 0 && p.visibility <= 1,
+      `puff at ${y} m over ${height(x)}, depth ${at.depth}`,
+    );
+  }
 });

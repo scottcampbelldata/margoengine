@@ -407,7 +407,7 @@ the film on by its delta unless `clock: false`. It takes the countryside's setti
 | --- | --- | --- |
 | `time` | 0 | film seconds since the first explosion, 0 to 3,600; checked before the world is built |
 | `mud` | `false` | the burst reservoir's mud flows to the works |
-| `surge` | `false` | the blast's base surge runs out over the fields as physics (`scene.surge`); not drawn yet |
+| `surge` | `false` | the blast's base surge runs out over the fields as physics (`scene.surge`), drawn as dust in the smoke |
 | `clock` | `true` | each engine frame moves the film on; `false` leaves it where `seek` puts it (a shot tool's own clock) |
 | `puffs` | `{cap: 2040, stem: 1020}` | puffs of each cap and each stem drawn by `BlastCloud.draw` |
 | `rocks` | 600 | pieces of the store's thrown rock flown (FIRE-05) and drawn |
@@ -496,7 +496,8 @@ The base surge (`scene.surge`, or `fauldSurge({height, blasts})` alone) is one `
 - **The surge:** a `GravityCurrentSolver` of `@margoengine/physics/gravity-current` (EARTH-03) reading that charge. When it goes off, its ejecta column falls back over the crater it digs in the wet mudstone and pours out as a dusty current over the ground, `FAULD_SURGE.size` (3.2 km) square in 96 cells. The column's height, its dust and how long it pours are the solver's defaults, calibrated on Pre-Schooner's surges and checked on Dugout's. The dust is silt (`FAULD_SURGE.grain`).
 - **The deposit:** the dust it drops lands on a `TerrainBed` through `bedChange`; `surge.deposit(x, z)` is the bed's rise.
 - **Scrubbing:** snapshots every ten film seconds let `seek` go back as well as on.
-- **Reading it:** `surge.sample(x, z, out)` gives the depth, dust, velocity and the dust's optical depth (1 or more reads as a dark cloud). The surge is not drawn yet.
+- **Reading it:** `surge.sample(x, z, out)` gives the depth, dust, velocity and the dust's optical depth (1 or more reads as a dark cloud).
+- **Drawing:** `fauldSurgeDust(surge, height)` is a `DustCurrent` of `@margoengine/vfx/dust-current`: after each `seek`, `draw(smoke)` puts one puff in the smoke `Clouds` for each visible patch of the surge, standing on the ground as tall as it is deep, sized by the share of light its dust stops. The scene does this with `surge: true`.
 
 Measured on a test slope (`test/fauld-surge.test.js`): nothing moves before the store goes off; 30 s after, the surge has run more than 500 m out both ways, the bed holds exactly the dust the surge laid, and the surge at a film second is the same reached in any order. No survey of the real surge's reach or deposit is known, so neither is checked.
 

@@ -1570,6 +1570,34 @@ Options (all optional): `origin` ([0, 0, 0]), `radius` (30 m), `count` (300, up 
 (6 s), `puffColor`, `puffScale` (0.04 m per cube root of joule) and `seed`. `pieces(t)` gives each piece's position,
 velocity, size, state, launch and landing times; `puffs(t)` the live landing puffs.
 
+### Dusty ground currents
+
+`DustCurrent` (`@margoengine/vfx/dust-current`) draws a dusty current on the ground (a base surge, a pyroclastic current,
+a powder cloud) from a depth-averaged solver as cloud puffs in a `Clouds`: one puff for each patch of `stride` by `stride`
+cells (2) whose dust stops at least the share of light an optical depth `least` (0.1) does, standing on `ground(x, z)` as
+tall as the current is deep there and as wide as its patch. A patch's visibility is the mean of its cells'
+1 - exp(-tau) (Beer and Lambert), and it sets the puff's share of its size; the cloud's opacity is the puffs' mean. At
+most `most` (1,024) puffs: past that the patches widen. Its source gives the grid (`shape`), `sample(x, z, out)` (the
+current's depth and its dust's optical depth, as `GravityCurrentSolver` gives them) and `ground(x, z)`. Call `draw(clouds)`
+after the solver moves or seeks, and the cloud shows the current at that time; `clear()` takes it out.
+
+```ts
+import { DustCurrent } from '@margoengine/vfx/dust-current';
+
+// A surge 20 m deep and thick with dust within 40 m of its crater, on flat ground.
+const dust = new DustCurrent({
+  shape: { columns: 40, rows: 40, width: 200, depth: 200, centre: [0, 0] },
+  sample: (x, z, out) => {
+    const r = Math.hypot(x, z);
+    out.depth = r < 60 ? 20 * (1 - r / 60) : 0;
+    out.opacity = r < 40 ? 3 : 0;
+    return out;
+  },
+  ground: () => 0,
+});
+console.log(dust.puffs().length > 0); // true
+```
+
 ### Wind-blown sand
 
 `BlownSand` (`@margoengine/vfx/blown-sand`) draws sand that the wind lifts off bare ground: streaks of saltating grains

@@ -6,12 +6,14 @@
 // dust and how long it pours are the solver's defaults, calibrated on Pre-Schooner's surges and checked on Dugout's.
 // It is one PhysicsWorld with snapshots every ten film seconds, so `seek` goes back as well as on and shows the same
 // surge at a film second from any order.
+// `fauldSurgeDust` draws it as dust puffs in the scene's smoke (`DustCurrent` of @margoengine/vfx/dust-current).
 // History: witnesses saw a dark cloud roll out over the fields around the crater (channel-films Docs/fauld-reference-
 // bible.md); no survey of the surge's reach or its deposit is known, so neither is checked here.
 import type { TerrainBed } from '@margoengine/physics/earth';
 import type { ExplosionSolver } from '@margoengine/physics/explosive';
 import type { GravityCurrentSolver } from '@margoengine/physics/gravity-current';
 import type { PhysicsWorld } from '@margoengine/physics/world';
+import { DustCurrent } from '@margoengine/vfx/dust-current';
 import { FAULD_STORE } from './fauld-dig.js';
 
 /** The surge's dust and its ground: silt from the mudstone (50 micrometres, 2,650 kg/m^3, as the solver was calibrated). */
@@ -173,4 +175,30 @@ export async function fauldSurge({
       return bed.elevations()[v]! - ground0[v]!;
     },
   };
+}
+
+/**
+ * The surge drawn as dust: a `DustCurrent` of @margoengine/vfx/dust-current over its grid, a puff for each visible patch
+ * standing on `height(x, z)`. Draw it into the scene's smoke `Clouds` after each `surge.seek`.
+ * @example
+ * const dust = fauldSurgeDust(surge, world.height);
+ * surge.seek(40);
+ * dust.draw(smoke);
+ */
+export function fauldSurgeDust(surge: FauldSurgeFlow, height: (x: number, z: number) => number): DustCurrent {
+  const at: FauldSurgeSample = { depth: 0, dust: 0, velocity: [0, 0], opacity: 0 };
+  return new DustCurrent(
+    {
+      shape: surge.shape,
+      sample(x, z, out) {
+        surge.sample(x, z, at);
+        out.depth = at.depth;
+        out.opacity = at.opacity;
+        return out;
+      },
+      ground: height,
+    },
+    // The surge's dust: grey-brown mudstone and gypsum.
+    { stride: 2, color: [0.33, 0.3, 0.26] },
+  );
 }

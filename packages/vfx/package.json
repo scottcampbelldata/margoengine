@@ -157,6 +157,10 @@
       "types": "./dist/debris.d.ts",
       "import": "./dist/debris.js"
     },
+    "./dust-current": {
+      "types": "./dist/dust-current.d.ts",
+      "import": "./dist/dust-current.js"
+    },
     "./blown-sand": {
       "types": "./dist/blown-sand.d.ts",
       "import": "./dist/blown-sand.js"

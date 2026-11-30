@@ -2363,6 +2363,10 @@
       "types": "./dist/physics/cosserat-rod.d.ts",
       "import": "./dist/physics/cosserat-rod.js"
     },
+    "./physics/structure-elastic": {
+      "types": "./dist/physics/structure-elastic.d.ts",
+      "import": "./dist/physics/structure-elastic.js"
+    },
     "./physics/mooring": {
       "types": "./dist/physics/mooring.d.ts",
       "import": "./dist/physics/mooring.js"
@@ -4442,6 +4446,10 @@
     "./vfx/debris": {
       "types": "./dist/vfx/debris.d.ts",
       "import": "./dist/vfx/debris.js"
+    },
+    "./vfx/dust-current": {
+      "types": "./dist/vfx/dust-current.d.ts",
+      "import": "./dist/vfx/dust-current.js"
     },
     "./vfx/blown-sand": {
       "types": "./dist/vfx/blown-sand.d.ts",

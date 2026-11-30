@@ -21707,6 +21707,12 @@ noise, 1.1 cell reach, a 3.3 cell octave of weight 0.75) and contour terraces (a
 phase wandering by a 7 cycle noise, 2.1 radians per layer); and the fir spray ring growth factors (1.17 x 1.1 and
 2.3 x 1.3) from the near ring's spray area.
 
+### Dusty ground currents as cloud puffs (`@margoengine/vfx/dust-current`, 2026-11-29)
+
+`packages/vfx/src/dust-current.ts`, Margo's own: a puff for each visible patch of a current's grid, standing on the
+ground as tall as the current is deep, its visibility the patch's mean of 1 - exp(-tau) (Beer and Lambert's law, known
+through its standard statement), laid into a `Clouds` as `Debris` lays its landing dust. No engine or library source read.
+
 ### Foam breakup in SeaFoamSurface (`@margoengine/water/foam-surface`, 2026-11-29)
 
 `packages/water/src/foam-surface.ts` (`seaFoamBreakup`, `seaFoamPhi`, `seaFoamProbit`), written from:
