@@ -161,6 +161,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
 
+### Open 2026-11-30: a hull in a long-crested NonlinearSea stops with "A hull force exceeds the rigid columns" (KB-SEA-HULLFORCE1, physics/seakeeping; found by the Fitzgerald film lane, theory runs)
+
+- **Repro:** channel-films `Scripts/fitzgerald/theory_runs.mjs surface-break` (the Fitzgerald hull, 36,500 t, in a
+  long-crested second-order `NonlinearSea`, H_s 7.62 m, 10 s, with two NewWave crests of 0.6 H at 1905), run with
+  MARGO_ENGINE at margoengine cff2d5bc56: it throws `MargoError` (`failed`, `#ship-seakeeping`) from `HullSolver`
+  between 120 and 180 simulated seconds. The same hull in the short-crested linear sea ran 209 s without it, and the
+  short-crested `rogue` run in the same NonlinearSea is still going.
+- **Cause:** not found yet. The check fires when a hull's force or torque does not fit the rigid solver's f32 force
+  columns, so some load reached about 3.4e38 or was not finite: a blow-up, not a large but real load. Next step: rerun
+  to the last good 60 s point with `--trace` and log the hull's per-part loads (pressure, radiation, slamming, deck
+  water, diffraction) each step before the throw.
+
 ### Fixed 2026-11-30: a hull restored into new solvers ran apart from the world it was taken from (KB-PHYS-HULLBASIS1, physics/seakeeping; found by the Fitzgerald film lane, theory-run resume)
 
 - **Repro:** `tests/coupling/hull-basis-restore.test.js`: a box hull underway 1.7 km from the origin, turned and heeled,
