@@ -110,7 +110,7 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
       l.sunset,
       typeof l.moon?.color === 'string' ? undefined : l.moon?.color,
       l.ambient?.day,
-      l.ambient?.night,
+      typeof l.ambient?.night === 'string' ? undefined : l.ambient?.night,
     ])
       if (color !== undefined) {
         finiteVector(color, 3, 'Sky color');
@@ -134,6 +134,8 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
     }
     if (l.ambient && (!l.ambient.day || !l.ambient.night))
       throw new RangeError('Invalid sky ambient colors; give both ambient.day and ambient.night.');
+    if (typeof l.ambient?.night === 'string' && l.ambient.night !== 'measured')
+      throw new RangeError("Invalid sky ambient night; give linear RGB or 'measured'.");
   },
   create(d, code, entries, owned) {
     // The buffer is a copy source for Sky.irradiance(), which reads its first ten rows back.

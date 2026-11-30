@@ -165,6 +165,11 @@ fn overcastLight(day:f32)->vec3f {
  return (frame.sunlight.rgb*(${DECK_ABOVE.toFixed(6)}*max(frame.sun.y,0.0))+clearSkyLevel()*(day/deckUnits()))*T;
 }
 `;
+// The clouds' own floor of light (KB-SKY-CLOUDFLOOR1): half the fallback night's horizon, (0.006, 0.01, 0.02), times the
+// scale that horizon takes into the sky's units (twilight.w, base.ts). It was the constant alone, which on a sky lit at
+// the lux scale drew at night about 5,000 times the dark sky's light (windy-meadow's moonless ground 0.28 against the
+// dome's 2.6e-4) and lit the scene through the environment. The scale is 1 on a sky not on the lux scale.
+const CLOUD_FLOOR = 'vec3f(0.006,0.01,0.02)*frame.twilight.w';
 const deckWgsl = /* wgsl */ `// The overcast deck along ray at its hit p (km): the CIE overcast gradation of the two-stream light under the deck.
 // moonColor.w is the deck's two-stream transmission in the sky model's units: Sky sets units / (1 + 0.075 depth).
 ${overcastLightWgsl}
@@ -174,7 +179,7 @@ fn cloudDeck(ray:vec3f,p:vec2f,footprint:f32,haze:f32)->vec3f {
  let grade=(1.0+2.0*max(ray.y,0.0))/3.0;
  let shade=1.0+${DECK_VARIATION.toFixed(3)}*(2.0*cloudOctaves(p,footprint,0u,4u)-1.0)*haze;
  let moon=frame.moonColor.rgb*frame.moon.w*0.15*T;
- return (zenith*shade+moon)*grade+vec3f(0.006,0.01,0.02)*T;
+ return (zenith*shade+moon)*grade+${CLOUD_FLOOR}*T;
 }
 `;
 /** Procedural cloud layer on a curved shell, lit by the sun through the atmosphere (`clouds` option). */
@@ -228,7 +233,7 @@ fn cloudSheet(color:vec3f,backdrop:vec3f,ray:vec3f,p:vec2f,footprint:f32,slant:f
  }
  // Moonlight from the lighting moon, and the surrounding sky as ambient light.
  let moon=frame.moonColor.rgb*frame.moon.w*0.15*cloudPhase(dot(ray,frame.moon.xyz));
- return mix(color,lit+moon+backdrop*(1.0-0.4*density)+vec3f(0.006,0.01,0.02),opacity);
+ return mix(color,lit+moon+backdrop*(1.0-0.4*density)+${CLOUD_FLOOR},opacity);
 }
 ${deckWgsl}`,
   validate(c) {

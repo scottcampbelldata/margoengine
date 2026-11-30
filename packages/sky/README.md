@@ -1603,6 +1603,23 @@ Sky.attach(engine, {hours: 18.5, lighting: {
 }});
 ```
 
+On a sky that lights the scene at the lux scale (`intensity: 'auto'`), give `ambient.night: 'measured'` and the
+night's floor is the dark sky's own light, its zenith luminance (Krisciunas and Schaefer 1991, 2.5e-4 cd/m2) in the
+night's blue, at the sky's scale; the moon then lights the ground, not a colour set by eye:
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Sky} from 'margoengine/sky';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+Sky.attach(engine, {hours: 23, clouds: {coverage: 0.38}, lighting: {
+  intensity: 'auto', dayIntensity: 3, moon: {},
+  ambient: {day: [0.14, 0.19, 0.24], night: 'measured'},
+}});
+```
+
+The clouds' own floor of light, half the fallback night's horizon, takes the same scale, so night clouds on such a
+sky draw and light at the measured night's level (on any other sky it is unchanged).
+
 Give `moon: {}` and the moonlight follows the moon the sky draws, with no numbers to choose ([moonlight from the
 drawn moon](#moonlight-from-the-drawn-moon)); the example's `intensity` and `color` replace it, and `brightness` and
 `cloudCover` adjust either. Its visual preset

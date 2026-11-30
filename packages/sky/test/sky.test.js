@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sky, sunDirection, sunlight } from '../dist/index.js';
+import { Sky, SUN_ILLUMINANCE, sunDirection, sunlight } from '../dist/index.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 import { wgsl } from '../../core/src/shaders.ts';
 
@@ -542,7 +542,7 @@ test('exponential height fog with a fixed colour packs its uniform every frame',
   h.engine.use(sky);
   h.frame();
   const values = () =>
-    Array.from(new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 320).data), (v) => +v.toFixed(4));
+    Array.from(new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 336).data), (v) => +v.toFixed(4));
   assert.deepEqual(values().slice(0, 12), [0.01, 0, 1, 0.065, 0.1, 0.2, 0.3, 1, 0, 0, 0, 0]);
   assert.ok(
     values()
@@ -566,9 +566,10 @@ test('exponential height fog with a fixed colour packs its uniform every frame',
   assert.deepEqual(values().slice(12, 20), [0.5, 0.25, 0.125, 1440000, 300, 1000, -40, 0]);
   delete sky.options.fog.fireSpots;
   h.frame();
+  // Up to the aerosol row (floats 80 to 83, fog[20]), which a fog without a fixed colour writes (KB-FILMS-TREELINESTILLS1).
   assert.ok(
     values()
-      .slice(12)
+      .slice(12, 80)
       .every((v) => v === 0),
     'cleared with the spots',
   );
@@ -584,6 +585,70 @@ test('exponential height fog with a fixed colour packs its uniform every frame',
   sky.dispose();
   depth.destroy();
   assert.ok(h.resources.every((r) => r.destroyed));
+});
+
+// KB-SKY-NIGHTFLOOR1: a page's night floor was a colour set by eye (windy-meadow's [0.02, 0.04, 0.09], on the lux scale
+// about 0.28 lux of blue, over its moon). `ambient.night: 'measured'` is the dark sky's own light at the sky's scale.
+test("KB-SKY-NIGHTFLOOR1: ambient night 'measured' is the dark sky's zenith luminance at the lux scale, in the night's blue", () => {
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.18]) };
+  const sky = new Sky({
+    hours: 23,
+    timeScale: 0,
+    lighting: { intensity: 'auto', dayIntensity: 3, moon: {}, ambient: { day: [0.14, 0.19, 0.24], night: 'measured' } },
+  });
+  h.engine.use(sky);
+  h.frame = () => {
+    sky.onPreUpdate(h.context.delta);
+    h.context.shader = wgsl;
+    h.context.bindings = [];
+    h.engine.frameGraph.execute(h.context);
+  };
+  h.frame();
+  const floor = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 176).data).subarray(36, 39);
+  assert.equal(sky.nightFactor, 1);
+  assert.equal(sky.luxScale, 1, 'the night on the lux scale');
+  // 2.5147e-4 cd/m2 (Krisciunas and Schaefer 1991, eq. 2) in the hue [0.01, 0.015, 0.03].
+  const y = 0.2126 * 0.01 + 0.7152 * 0.015 + 0.0722 * 0.03,
+    want = [0.01, 0.015, 0.03].map((c) => (c * 2.5147e-4) / y);
+  floor().forEach((v, i) => assert.ok(Math.abs(v / want[i] - 1) < 1e-5, `floor ${i}: ${v}`));
+  // It follows the scale: by day, at 3 for noon, the night share is 0 and the day floor holds; at a fixed intensity
+  // of 1 the night floor is SUN_ILLUMINANCE times smaller.
+  sky.options.lighting.intensity = 1;
+  h.frame();
+  floor().forEach((v, i) => assert.ok(Math.abs((v * SUN_ILLUMINANCE) / want[i] - 1) < 1e-4, `scaled ${i}: ${v}`));
+  sky.options.lighting.ambient.night = 'dark';
+  assert.throws(() => h.frame(), /ambient night/);
+  sky.dispose();
+});
+
+// KB-SKY-CLOUDFLOOR1: the cloud sheet and the overcast deck added (0.006, 0.01, 0.02) in the sky's units at every hour,
+// which on a sky lit at the lux scale is about 5,000 times the dark night: windy-meadow's moonless ground read 0.28
+// lux under its clouds against 2.6e-4 from the clear dome. The floor takes the fallback horizon's scale (twilight.w).
+test('KB-SKY-CLOUDFLOOR1: the night clouds floor is the measured night on the lux scale and unchanged elsewhere', () => {
+  const scale = (options) => {
+    const h = optionalGPU(),
+      sky = new Sky({ hours: 23, timeScale: 0, clouds: { coverage: 0.38 }, ...options }),
+      codes = [],
+      make = h.engine.gpu.createShaderModule.bind(h.engine.gpu);
+    h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.18]) };
+    h.engine.gpu.createShaderModule = (d) => (codes.push(d.code), make(d));
+    h.engine.use(sky);
+    h.frame();
+    const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 288).data);
+    assert.match(codes.join(), /vec3f\(0\.006,0\.01,0\.02\)\*frame\.twilight\.w/);
+    const result = { value: values[67], nightScale: sky.nightScale };
+    sky.dispose();
+    return result;
+  };
+  assert.equal(scale({}).value, 1, 'a sky not on the lux scale keeps its floor');
+  assert.equal(scale({ night: {} }).value, 1, 'the stylized night keeps it too');
+  const lit = scale({ lighting: { intensity: 'auto', dayIntensity: 3, moon: {} } });
+  // Half the fallback horizon, (0.012, 0.019, 0.038), at the dark sky's horizon luminance (6.6719e-4 cd/m2,
+  // Krisciunas and Schaefer 1991) in the night's units.
+  const fallback = 0.2126 * 0.012 + 0.7152 * 0.019 + 0.0722 * 0.038;
+  assert.ok(Math.abs(lit.value / ((6.6719e-4 / fallback) * lit.nightScale) - 1) < 1e-5, `scale ${lit.value}`);
+  assert.ok(lit.value < 0.05, `about 5,000 times below the old floor in picture units: ${lit.value}`);
 });
 
 test('moonlight, ambient color and the reflected night sky share a continuous clock and restore', () => {

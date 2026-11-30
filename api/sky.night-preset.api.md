@@ -240,7 +240,7 @@ interface SkyLightingOptions {
     };
     ambient?: {
         day: Vec3;
-        night: Vec3;
+        night: Vec3 | 'measured';
     };
     ground?: number;
 }

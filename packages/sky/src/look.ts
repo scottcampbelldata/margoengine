@@ -149,15 +149,15 @@ export function extendSky(code: string, full: boolean): string {
   );
   c = swap(
     c,
-    'return mix(color,lit+moon+backdrop*(1.0-0.4*density)+vec3f(0.006,0.01,0.02),opacity);',
-    'return mix(color,(lit+moon+backdrop*(1.0-0.4*density)+vec3f(0.006,0.01,0.02))*frame.lookCloud.rgb,opacity);',
+    'return mix(color,lit+moon+backdrop*(1.0-0.4*density)+vec3f(0.006,0.01,0.02)*frame.twilight.w,opacity);',
+    'return mix(color,(lit+moon+backdrop*(1.0-0.4*density)+vec3f(0.006,0.01,0.02)*frame.twilight.w)*frame.lookCloud.rgb,opacity);',
     true,
   );
   // The overcast deck takes the cloud colour too (KB-SKY-OVERCAST1).
   c = swap(
     c,
-    'return (zenith*shade+moon)*grade+vec3f(0.006,0.01,0.02)*T;',
-    'return ((zenith*shade+moon)*grade+vec3f(0.006,0.01,0.02)*T)*frame.lookCloud.rgb;',
+    'return (zenith*shade+moon)*grade+vec3f(0.006,0.01,0.02)*frame.twilight.w*T;',
+    'return ((zenith*shade+moon)*grade+vec3f(0.006,0.01,0.02)*frame.twilight.w*T)*frame.lookCloud.rgb;',
     true,
   );
   return c + lookCode;

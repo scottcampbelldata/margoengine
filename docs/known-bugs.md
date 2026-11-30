@@ -167,7 +167,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   set no sky `lighting` and do not change. Between 4.6 and 10 degrees down the hold keeps the scene at the dusk's
   level while the Preetham dome has faded: the-night-city's dome reads 0.006 at 7.5 degrees down against 0.045 at full
   night (its night colours are about 270 times the measured dark sky), a dip a meter evens out; windy-meadow's ground
-  at night is mostly its own `ambient.night` floor (0.09 lux blue).
+  at night is mostly its own `ambient.night` floor (0.09 lux blue); see KB-SKY-NIGHTFLOOR1 and KB-SKY-CLOUDFLOOR1.
+
+### Fixed 2026-11-30: night clouds on a sky at the lux scale drew and lit about 5,000 times the dark night (KB-SKY-CLOUDFLOOR1, sky)
+
+- **Repro (before):** windy-meadow (`intensity: 'auto'`, clouds 0.38) at 23 h with the moon taken away: its ground
+  read 0.17, 0.28, 0.56 against 0.17, 0.29, 0.57 with the moon, and the clear sky's irradiance without the clouds was
+  2.6e-4. The moon did not light the meadow; the cloud sheet did.
+- **Cause:** the cloud sheet, the overcast deck and the fog under a night overcast added (0.006, 0.01, 0.02), half the
+  fallback night's horizon, in the sky's units at every hour. A sky on the lux scale draws its night at `lightScale`,
+  so that constant read as about 0.3 lux of blue light and lit the scene through the environment.
+- **Fix:** the constant takes the scale the fallback horizon takes into the sky's units (the measured horizon's share
+  times `nightScale`), written in the Frame's free `twilight.w`. It is 1 on a sky not on the lux scale, so those
+  draw as before. GPU (night-check `auto-night`, 1x): windy-meadow's ground at 23 h 0.0042, 0.0050, 0.0084 with the
+  moon against 3.8e-5, 6.0e-5, 1.6e-4 without. Regression: `packages/sky/test/sky.test.js` (KB-SKY-CLOUDFLOOR1) and
+  night-check `auto-night` (the moon lights windy-meadow's ground over 10 times its moonless floor).
+  defaults-fingerprint re-recorded: every configuration with clouds or fog changed text, none on the lux scale changed
+  a figure.
+
+### Fixed 2026-11-30: windy-meadow's night floor was a blue set by eye over its moon (KB-SKY-NIGHTFLOOR1, sky)
+
+- **Repro (before):** windy-meadow's `ambient.night` [0.02, 0.04, 0.09] is about 0.28 lux of blue on the lux scale,
+  brighter than its full moon's light on the meadow, and its exposure was a slider set by eye.
+- **Fix:** `lighting.ambient.night: 'measured'` is the dark sky's zenith luminance (Krisciunas and Schaefer 1991, eq.
+  2, 2.5147e-4 cd/m2) in the hue [0.01, 0.015, 0.03] at the sky's lux scale. windy-meadow takes it, a Tonemap (AgX)
+  after its bloom, and sky/scenes `ExposureMeter` with `NIGHT_COMPENSATION`; its exposure slider is stops from the
+  meter's reading. Regression: `packages/sky/test/sky.test.js` (KB-SKY-NIGHTFLOOR1).
 
 ### Fixed 2026-11-30: the dusk dome drew the dark night alone while twilight lit the scene from a direction (KB-SKY-DUSKDOME1, sky)
 

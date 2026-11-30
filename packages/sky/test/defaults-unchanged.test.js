@@ -108,6 +108,10 @@
 // a sky that lights the scene with lighting.twilight is in its night blend (lighting, lightingAuto and the day presets
 // whose dusk reaches it): those draw the measured twilight sky in the dome, and their engine light leaves the
 // directional twilight out.
+// Recorded again with KB-SKY-CLOUDFLOOR1 (2026-11-30): the cloud sheet, the overcast deck and the fog under a night
+// overcast take half the night horizon as their floor of light in place of the constant (0.006, 0.01, 0.02), so every
+// configuration with clouds or fog changed text. Under the fallback night they draw the same within 5%; under a sky
+// that lights the scene at the lux scale the floor is the measured night's, about 5,000 times lower.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

@@ -130,8 +130,11 @@ export interface SkyLightingOptions {
   /**
    * Lights core's PBR meshes from the sky itself (directional diffuse from spherical harmonics and sky reflections),
    * with this RGB floor by day and by night, blended by `nightFactor`, as the least diffuse light any side receives.
+   * `night: 'measured'` is the moonless clear night's own light: the dark sky's zenith luminance, 2.5147e-4 cd/m2
+   * (Krisciunas and Schaefer 1991, eq. 2), in the night's blue at the sky's lux scale ({@link Sky.luxScale}), so it
+   * follows an `'auto'` intensity and the moon, not the floor, lights a moonlit night.
    */
-  ambient?: { day: Vec3; night: Vec3 };
+  ambient?: { day: Vec3; night: Vec3 | 'measured' };
   /**
    * Albedo of the ground under the sky, 0 to 1, for the light it reflects onto surfaces facing down (with `ambient`):
    * a level Lambertian ground lit by the sky and the sun. Default 0.2, the daylight models' standard ground; about 0.3
@@ -494,7 +497,9 @@ const DEFAULT_MOON: Vec3 = [-0.3, 0.22, -1];
 const FALLBACK_NIGHT_HORIZON = [0.012, 0.019, 0.038] as const,
   FALLBACK_NIGHT_ZENITH = [0.003, 0.006, 0.02] as const,
   MEASURED_NIGHT_ZENITH = 2.5147e-4,
-  MEASURED_NIGHT_HORIZON = 6.6719e-4;
+  MEASURED_NIGHT_HORIZON = 6.6719e-4,
+  // The night floor's blue (day-presets.ts NIGHT_FLOOR_HUE), for `ambient.night: 'measured'`.
+  NIGHT_FLOOR_HUE: Vec3 = [0.01, 0.015, 0.03];
 // Where the stylized night draws its moon when it does not place one: the default in night.ts write (Margo choice).
 const NIGHT_MOON_DIRECTION: Vec3 = [0.4, 0.7, 0.5];
 /** Least diffuse light (linear RGB) the `environment` fallback gives any side, by day and by night. */
@@ -1100,10 +1105,22 @@ export class Sky implements EnginePlugin {
    * The ambient floor in force this frame: `lighting.ambient`, else the `environment` fallback, else undefined.
    */
   private ambient(): { readonly day: Vec3; readonly night: Vec3 } | undefined {
-    const o = this.options;
-    if (o.lighting?.ambient) return o.lighting.ambient;
+    const o = this.options,
+      a = o.lighting?.ambient;
+    if (a) {
+      if (a.night !== 'measured') return a as { readonly day: Vec3; readonly night: Vec3 };
+      // The dark night sky's light at this frame's scale (KB-SKY-NIGHTFLOOR1), in the day presets' night hue.
+      const s = (MEASURED_NIGHT_ZENITH * this.luxScale) / luminance(NIGHT_FLOOR_HUE);
+      for (let i = 0; i < 3; i++) this.measuredAmbient.night[i] = NIGHT_FLOOR_HUE[i]! * s;
+      this.measuredAmbient.day = a.day;
+      return this.measuredAmbient;
+    }
     return o.environment ? skyEnvironmentFloor : undefined;
   }
+  private readonly measuredAmbient: { day: Vec3; night: [number, number, number] } = {
+    day: [0, 0, 0],
+    night: [0, 0, 0],
+  };
   private validate(): void {
     const o = this.options,
       f = this.features,
@@ -1512,12 +1529,17 @@ export class Sky implements EnginePlugin {
     this.values[27] = +linearHdr(c.format);
     // Uniform layout of SkyNightOptions: zenith+twinkle, horizon+haze, moon direction+cos(size), moon colour+sin(size), phase/glow/stars/time; then the sun colour (60-62, set before update) and the enabled flag (63).
     const n = this.options.night,
-      k = this.nightScale;
+      k = this.nightScale,
+      h = this.measuredNight ? MEASURED_NIGHT_HORIZON / luminance(FALLBACK_NIGHT_HORIZON) : 1;
     this.values[63] = +!!n;
+    // The clouds' floor of light (twilight.w, KB-SKY-CLOUDFLOOR1): half the fallback night's horizon, taken into the
+    // sky's units as that horizon is, so it is 1 on a sky that is not on the lux scale and the measured night's share on
+    // one that is. It was 1 on every sky, so a sky lit at the lux scale drew its night clouds about 5,000 times too bright
+    // and lit the scene with them through the environment.
+    this.values[67] = h * k;
     if (!n) {
       // The fallback night gradient: horizon and zenith luminance, cd/m2, into the sky's units.
-      const h = this.measuredNight ? MEASURED_NIGHT_HORIZON / luminance(FALLBACK_NIGHT_HORIZON) : 1,
-        z = this.measuredNight ? MEASURED_NIGHT_ZENITH / luminance(FALLBACK_NIGHT_ZENITH) : 1;
+      const z = this.measuredNight ? MEASURED_NIGHT_ZENITH / luminance(FALLBACK_NIGHT_ZENITH) : 1;
       for (let i = 0; i < 3; i++) {
         this.values[44 + i] = FALLBACK_NIGHT_HORIZON[i] * h * k;
         this.values[40 + i] = FALLBACK_NIGHT_ZENITH[i] * z * k;

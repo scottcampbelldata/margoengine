@@ -2,12 +2,15 @@ import { createStage } from 'margoengine';
 import { GrassField } from '@margoengine/creative/grass';
 import { OrbitControls } from '@margoengine/controls';
 import { Bloom } from '@margoengine/post/bloom';
+import { PostStack } from '@margoengine/post/stack';
+import { Tonemap } from '@margoengine/tonemap';
 import { submitPrincipalScene } from '@margoengine/post/scene-fade';
 import { engineRuntime } from '@margoengine/core/extension';
 import { Sky } from '@margoengine/sky/base';
 import { bruneton } from '@margoengine/sky/bruneton';
 import { clouds } from '@margoengine/sky/clouds';
 import { lighting } from '@margoengine/sky/lighting';
+import { ExposureMeter, NIGHT_COMPENSATION } from '@margoengine/sky/scenes';
 import { sceneSamples } from '../packages/shared/quality.js';
 import { applyQualityTier, paceEngine, redrawAfterRestore, watchQuality } from '@margoengine/quality';
 import { demoStatus } from './demo-status.ts';
@@ -49,7 +52,13 @@ try {
       abort.abort();
     },
   });
-  const post = Bloom.attach(stage.engine, { strength: 0.15, threshold: 1.2, exposure: 0 });
+  // Exposed as a light meter reads the scene, not by a figure set by eye: sky/scenes ExposureMeter reads the light on
+  // level ground each frame and sets the tonemap, NIGHT_COMPENSATION (two stops) under it by night, the day-for-night
+  // practice, blended in by the sky's night factor so dusk has no step (KB-SKY-NIGHTFLOOR1). The page's exposure slider
+  // is stops from that reading.
+  const post = new Bloom({ strength: 0.15, threshold: 1.2 }),
+    tonemap = new Tonemap({ curve: 'agx' });
+  PostStack.attach(stage.engine, [post, tonemap]);
   const sky = Sky.attach(
     stage.engine,
     {
@@ -65,11 +74,14 @@ try {
         dayIntensity: 3,
         color: [1, 0.97, 0.9],
         moon: {},
-        ambient: { day: [0.14, 0.19, 0.24], night: [0.02, 0.04, 0.09] },
+        // The night's floor is the dark sky's own light (KB-SKY-NIGHTFLOOR1): the moon lights the meadow, not a blue
+        // set by eye (it was [0.02, 0.04, 0.09], about 0.28 lux, over the moon).
+        ambient: { day: [0.14, 0.19, 0.24], night: 'measured' },
       },
     },
     { bruneton, clouds, lighting },
   );
+  const meter = ExposureMeter.attach(stage.engine, sky, tonemap, { night: NIGHT_COMPENSATION });
   stage.box({ size: [60, 0.12, 60], position: [0, -0.07, 0], color: '#34451f', roughness: 1 });
   const speed = document.querySelector<HTMLInputElement>('#speed')!,
     strength = document.querySelector<HTMLInputElement>('#strength')!;
@@ -143,7 +155,7 @@ try {
     [
       'exposure',
       (value: number) => {
-        post.options.exposure = value;
+        meter.options.compensation = value;
       },
     ],
   ] as const) {
@@ -156,6 +168,8 @@ try {
         output.value =
           id === 'hours' ? `${Math.floor(input.valueAsNumber)}:${input.valueAsNumber % 1 ? '30' : '00'}` : input.value;
         render();
+        // Paused, nothing draws the frame after the meter's reading: meter the new light and draw once more.
+        if (paused) void meter.meter({ signal: abort.signal }).then(render, () => {});
       },
       { signal: abort.signal },
     );
@@ -221,6 +235,9 @@ try {
   stage.canvas.tabIndex = 0;
   stage.canvas.setAttribute('aria-describedby', 'navigation-help');
   if (import.meta.hot) import.meta.hot.dispose(() => stage.dispose());
+  // One settled reading before the first picture, so it opens metered.
+  render();
+  await meter.meter({ signal: abort.signal });
   const readiness = await submitPrincipalScene(render, engineRuntime(stage.engine).gpu!.queue, {
     signal: abort.signal,
   });

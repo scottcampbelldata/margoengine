@@ -188,6 +188,14 @@ const checks = {
           name !== 'the-night-city' || sum(p[`auto ${hours}`].dome) >= sum(p['auto 18.5'].dome),
           `${name} ${hours} h: the dusk dome dips (${show(p[`auto ${hours}`].dome)})`,
         );
+      // KB-SKY-NIGHTFLOOR1: windy-meadow's night floor is the measured dark sky ('measured'), so the moon lights its
+      // ground: with the moon the ground reads far over the moonless one (its old floor, about 0.28 lux of blue, stood
+      // over the moon).
+      console.log(`  ${name} ${samples}x moonless 23 h: dome ${show(p.moonless.dome)}, ground ${show(p.moonless.ground)}`);
+      assert.ok(
+        name !== 'windy-meadow' || sum(p['auto 23'].ground) > 10 * sum(p.moonless.ground),
+        `${name}: the moon does not light the ground over the floor (${show(p['auto 23'].ground)} against ${show(p.moonless.ground)})`,
+      );
       for (const hours of [18.5, 18.55, 18.6, 18.65])
         assert.ok(
           name !== 'windy-meadow' || sum(p[`auto ${hours}`].dome) > 10 * sum(p['auto 23'].dome),
