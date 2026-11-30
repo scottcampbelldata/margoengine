@@ -968,6 +968,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   under the 0.3 w the plume measurements give, so the column has no meanders; (3) no fine detail (a vfx `detail`
   feature for billboards is in progress). In fr057 the dump's 60 m flame front stands clear of the trees; its smoke
   reads as soft glow-lit billows with no fine lumps.
+- **Fixed 2026-11-30, smoke puffs drawn as smooth discs (KB-VFX-SMOKEROD1, part 3; fr057):** each smoke puff was a
+  plain soft disc, (1 - r^2)^2, so a column seen close (fr057's dump fire) read as smooth blurred billows with no fine
+  lumps. Root cause: vfx billboards had no detail below the particle's own size; only vfx/clouds had band-limited
+  edge noise. New vfx/detail moves any billboard's soft edge by the same noise (moved to one shared module): six
+  value-noise octaves from 8 cycles across, each kept only while a pixel can show it (Perlin 1985; Ebert et al. 2003),
+  seeded by the particle's birth angle, applied to the shape's own coverage a by detail x noise x 4 a (1 - a). Smoke
+  passes 0.6 by default. New fr057 (`.lane/rod/c-fr057`): the billows have fine lumps; high-pass over the smoke
+  (box 600,0,1900,430) r8 1.56 -> 1.66, r32 2.56 -> 3.21, r64 5.22 -> 5.88. fr058's columns, 2 km off, change little (a
+  puff a few dozen pixels across keeps only the coarse octaves, as designed). Still open: items (1) and (2) above.
+  Test: `packages/vfx/test/detail.test.js`.
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

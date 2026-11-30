@@ -208,6 +208,7 @@ interface VFXOptions {
     space?: import('./space.js').VFXSpace;
     overLife?: import('./over-life.js').VFXOverLife;
     schedule?: import('./schedule.js').VFXSchedule;
+    detail?: number;
     ribbons?: VFXRibbons;
     mesh?: VFXMeshParticles;
     events?: VFXEvents;

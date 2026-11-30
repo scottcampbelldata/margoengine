@@ -142,6 +142,7 @@ export interface VFXFeatures {
     space?: VFXExtension<import('./space.js').VFXSpace>;
     overLife?: VFXExtension<import('./over-life.js').VFXOverLife>;
     schedule?: VFXExtension<import('./schedule.js').VFXSchedule>;
+    detail?: VFXExtension<number>;
 }
 
 export interface VFXFields {
@@ -262,6 +263,7 @@ export interface VFXOptions {
     space?: import('./space.js').VFXSpace;
     overLife?: import('./over-life.js').VFXOverLife;
     schedule?: import('./schedule.js').VFXSchedule;
+    detail?: number;
     ribbons?: VFXRibbons;
     mesh?: VFXMeshParticles;
     events?: VFXEvents;

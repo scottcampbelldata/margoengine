@@ -12278,6 +12278,15 @@ https://doi.org/10.1016/0017-9310(77)90123-9 (abstract read): the axial turbulen
 0.3 of the mean. Chosen here: the puff's rise speed relaxes toward the column's at the parcel drag's 4 per second
 (Crowe et al. 2011, eq. 1.5, already used across the column), which holds the curl churn to about turbulence / 4 m/s.
 
+vfx/detail (2026-11-30, KB-VFX-SMOKEROD1 part 3): the noise of vfx/clouds `detail` (moved to one shared module,
+detail-noise.ts) applied to every soft billboard. Written from the texts only, no other engine's code read: K. Perlin,
+"An image synthesizer", SIGGRAPH 1985, https://doi.org/10.1145/325165.325247 (a sum of noise octaves, each half the
+size and amplitude of the last); D. S. Ebert, F. K. Musgrave, D. Peachey, K. Perlin and S. Worley, Texturing and
+Modeling: A Procedural Approach, 3rd ed., 2003, ch. 2 (dropping an octave a pixel cannot show); A. Schneider, "The
+real-time volumetric cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015 Advances in Real-Time Rendering (eroding a cloud's
+base shape at its edges, never in its core). Chosen here: the shape's own coverage a (the disc's, or a sprite's alpha)
+moves by detail x noise x 4 a (1 - a), seeded by the particle's birth angle.
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage

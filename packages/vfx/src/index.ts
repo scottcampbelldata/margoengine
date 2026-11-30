@@ -22,6 +22,7 @@ import { shadows } from './shadows.js';
 import { nodes } from './nodes.js';
 import { space } from './space.js';
 import { overLife } from './over-life.js';
+import { detail } from './detail.js';
 import { schedule } from './schedule.js';
 export type { VFXSchedule, VFXScheduledBurst } from './schedule.js';
 export type { VFXOverLife } from './over-life.js';
@@ -80,9 +81,10 @@ const features = {
   space,
   overLife,
   schedule,
+  detail,
 };
 /**
- * GPU particles with every optional feature (obstacles, wrap, sort, texture, curves, emitter, soft, ribbons, mesh, events, lit, depthCollide, stretch, fields, skinned, flipbook, shadows, nodes). Effects that use none of them load
+ * GPU particles with every optional feature (obstacles, wrap, sort, texture, curves, emitter, soft, ribbons, mesh, events, lit, depthCollide, stretch, fields, skinned, flipbook, shadows, nodes, space, overLife, schedule, detail). Effects that use none of them load
  * less with `VFX` from `@margoengine/vfx/base`, adding only the feature entries they use.
  */
 export class VFX extends VFXBase {

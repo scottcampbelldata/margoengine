@@ -78,6 +78,7 @@ import { nodes } from '@margoengine/vfx/nodes';
 import { schedule } from '@margoengine/vfx/schedule';
 import { obstacles } from '@margoengine/vfx/obstacles';
 import { textureFeature } from '@margoengine/vfx/texture';
+import { detail } from '@margoengine/vfx/detail';
 
 type Vec3 = readonly [number, number, number];
 
@@ -422,6 +423,11 @@ export interface SmokeOptions {
    * so it has structure across it; 1 draws each puff the column's full width. Default 0.5.
    */
   eddy?: number;
+  /**
+   * Fine lumps on each puff's soft edge, 0..1 (`detail` of `@margoengine/vfx/detail`, the clouds' band-limited noise).
+   * Read at attach. Default 0.6.
+   */
+  detail?: number;
   /** Curl-noise churn, m/s^2, 0 or more. Default 0.4 (0 for a smooth column). */
   turbulence?: number;
   /**
@@ -581,6 +587,8 @@ export class Smoke implements EnginePlugin {
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
       curves: { alpha: smokeAlphaCurve(this.lifetime) },
+      // Fine lumps on each puff's soft edge, the clouds' band-limited noise (KB-VFX-SMOKEROD1, part 3).
+      detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
       // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
       // parcel's 0.25 s, as its horizontal speed does toward the wind (KB-VFX-SMOKEROD1).
       overLife: { speed: this.speed, size: this.size, expand: true, follow: STILL_AIR_DRAG },
@@ -616,6 +624,7 @@ export class Smoke implements EnginePlugin {
       schedule,
       texture: textureFeature,
       nodes,
+      detail,
       ...(this.roof ? { obstacles } : {}),
     });
   }

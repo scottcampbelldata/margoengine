@@ -810,6 +810,31 @@ VFX.attach(engine, {
 engine.start();
 ```
 
+### Fine detail on soft particles
+
+`detail` from `@margoengine/vfx/detail` (0..1, read at attach; 0 draws as before) moves each billboard's soft edge by
+the puff clouds' band-limited noise: value-noise octaves from 8 to 256 cycles across the particle, amplitudes from 0.5,
+each kept in full while a pixel spans under a quarter of its cycle and faded to nothing at half (Perlin 1985; Ebert et
+al. 2003, ch. 2), so a particle drawn large has small lumps in its outline and over its face, and one drawn small takes
+only what it can show and never shimmers. The shape's coverage a (the disc's, or a `texture` sprite's alpha) moves by
+`detail` x noise x 4 a (1 - a): an opaque centre and a clear rim stay as they are, after Schneider's edge erosion (2015).
+Each particle's pattern is seeded by its birth angle, so it keeps it over its life and turns with it. Billboards only
+(not `mesh`); it composes with `texture`, `lit`, `softness`, fog and MSAA. `Smoke` passes 0.6 by default.
+`puffDetail(u, v, footprint, seed)` is the CPU twin of the noise.
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {VFX} from 'margoengine/vfx/base';
+import {detail} from 'margoengine/vfx/detail';
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('#viewport')!, {backend:'webgpu'});
+// Large dust puffs with ragged edges instead of smooth discs.
+VFX.attach(engine, {
+  capacity: 256, rate: 20, size: 3, lifetime: [4, 6], velocity: [0, 0.5, 0], color: [0.6, 0.55, 0.5, 0.5],
+  detail: 0.6,
+}, {detail});
+engine.start();
+```
+
 ### Moving emitters: local space, inherited velocity and distance emission
 
 `space` from `@margoengine/vfx/space` gives an emitter a moving frame. `transform` is a column-major rigid 4x4 matrix
@@ -1197,7 +1222,8 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   column's as one full-width puff would draw it), `eddy` (0.5, a puff's share of the column's width, 0.05..1),
   `turbulence` (0.4 m/s^2 of curl noise), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
   (60 s: the column is a puff's rise at that age; the capacity is rate x lifetime), `prewarm` (true, in steps of 0.1 s
-  or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `lights`,
+  or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `detail` (0.6: fine lumps on each
+  puff's soft edge, `@margoengine/vfx/detail`; 0 for plain discs), `lights`,
   `shadows` and `depth` (puffs fade 1 m before surfaces). `setHeat`, `setWind`, `setFog`, `refill` (empty the column
   and prewarm it again next frame, for a column moved to a new fire) and `dispose`; `smoke.effect` is the `VFX`.
 - In a `VolumetricFog` (`@margoengine/environment/volumetric`), add the puffs with `fog.add(smoke.effect)`: they then

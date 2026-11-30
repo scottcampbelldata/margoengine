@@ -6463,6 +6463,10 @@
       "types": "./dist/vfx/space.d.ts",
       "import": "./dist/vfx/space.js"
     },
+    "./vfx/detail": {
+      "types": "./dist/vfx/detail.d.ts",
+      "import": "./dist/vfx/detail.js"
+    },
     "./vfx/over-life": {
       "types": "./dist/vfx/over-life.d.ts",
       "import": "./dist/vfx/over-life.js"

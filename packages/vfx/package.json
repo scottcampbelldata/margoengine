@@ -121,6 +121,10 @@
       "types": "./dist/space.d.ts",
       "import": "./dist/space.js"
     },
+    "./detail": {
+      "types": "./dist/detail.d.ts",
+      "import": "./dist/detail.js"
+    },
     "./over-life": {
       "types": "./dist/over-life.d.ts",
       "import": "./dist/over-life.js"

@@ -71,6 +71,7 @@ const keys: Record<keyof VFXOptions, true> = {
   space: true,
   overLife: true,
   schedule: true,
+  detail: true,
   ribbons: true,
   mesh: true,
   events: true,

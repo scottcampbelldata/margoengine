@@ -160,6 +160,11 @@ export interface VFXOptions {
   overLife?: import('./over-life.js').VFXOverLife;
   /** Prewarm and timed burst cycles. Needs schedule from the optional /schedule entry. */
   schedule?: import('./schedule.js').VFXSchedule;
+  /**
+   * Fine lumps on each billboard's soft edge, 0..1 (read at attach; 0 draws as before): band-limited noise octaves, the
+   * clouds' `detail`. Needs `detail` from `@margoengine/vfx/detail`.
+   */
+  detail?: number;
   /** A ribbon behind each particle through its last positions, for smoke and magic trails. Needs `ribbons` from `@margoengine/vfx/ribbons`. */
   ribbons?: VFXRibbons;
   /** Draw each particle as a small lit triangle mesh instead of a billboard. Needs `mesh` from `@margoengine/vfx/mesh`. */
@@ -667,6 +672,7 @@ const extensions = [
   'space',
   'overLife',
   'schedule',
+  'detail',
 ] as const;
 /** One compute dispatch of the slot-order passes. */
 type Step = [GPUComputePipeline, GPUBindGroup];
@@ -763,6 +769,7 @@ export interface VFXFeatures {
   space?: VFXExtension<import('./space.js').VFXSpace>;
   overLife?: VFXExtension<import('./over-life.js').VFXOverLife>;
   schedule?: VFXExtension<import('./schedule.js').VFXSchedule>;
+  detail?: VFXExtension<number>;
 }
 let nextId = 0;
 /**
