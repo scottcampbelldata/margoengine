@@ -114,8 +114,9 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
       const hub = triangles(levels, generateConiferMesh(species, { age: 'mature', detail: ring === 0 ? 2 : 1 }), ring).filter(
         (t) => t.to <= 0.13,
       );
-      // A spiralled species (the cedar) builds no hub: its sprays start out along the branch.
-      assert.equal(hub.length > 0, CONIFER_SPECIES[species].whorled, `${species} ring ${ring}: hub triangles`);
+      // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch, but every
+      // species' near upright band stands from the stem into the internodes (test/conifer-column.test.js).
+      assert.equal(hub.length > 0, CONIFER_SPECIES[species].whorled || ring === 0, `${species} ring ${ring}: hub triangles`);
       for (const t of hub) assert.equal(t.share, 1, `${species} ring ${ring}: the hub is closed`);
     }
   }

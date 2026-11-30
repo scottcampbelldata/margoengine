@@ -457,7 +457,9 @@ test("a merged whorl's sprays stand at its own height, not spread over the whorl
         let n = 0,
           off = 0;
         for (let k = 0; k < uv.length; k += 2) {
-          if (uv[k] !== 0) continue;
+          // On the stem's axis the near ring's upright bands reach into the internodes (KB-LOOK-TV-SPECKLE): the cupped
+          // hub rows' edges, off the axis, still stand at their whorl.
+          if (uv[k] !== 0 || (p[(k / 2) * 3] === 0 && p[(k / 2) * 3 + 2] === 0)) continue;
           const y = p[(k / 2) * 3 + 1];
           n++;
           // Positions are float32: about 4 micrometres a step at 30 m.

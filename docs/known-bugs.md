@@ -3486,6 +3486,43 @@ both registry mirrors and the snapshot fingerprint.
   velocity and parallax fixes above, the 1.4 km hillside holds 28 to 45 off pixels and the split ring's core at 8 to
   12 m 93 to 477, against the 9,000 or more the 0.5 percent bound allows. Neither is the cause of rail-line mid's
   failure (the near grass band, part 2 above); kept here so they are not traced again.
+- **Rail-line speckle, stem column (fixed in part 2026-11-29, procedural):** seen from the side, the column round a
+  near conifer's stem between two whorls held only the stem and what the outer sprays put in front of it: the upright
+  bands began 12 percent out along their branch. Each near upright band now stands from the stem, and its hub rows
+  reach into the internodes below and above by half the share Beer-Lambert gives the column with the crown's own
+  extinction (1 - exp(-extinction x 2 inner), `inner` the sprays' first row's distance from the axis), past the band's
+  own width (`columnFoliage` in conifers.ts), after the inner crown's foliage on internodal and epicormic shoots
+  (H. Ishii and E. D. Ford, "The role of epicormic shoot production in maintaining foliage in old Pseudotsuga
+  menziesii trees", Canadian Journal of Botany 79(3), 251-264, 2001). No number is picked, and the column is not
+  closed solid (a first version that was closed the whole crown past its Beer-Lambert gap). On main 0515dd7cac (every
+  crown at its own Beer-Lambert gap, KB-PROCEDURAL-CROWNGAP1) the columns were 0.04 to 0.15 more open than their
+  Beer-Lambert gap; now a mature Douglas-fir's reads 0.307 against 0.330 (main 0.423) and every species and age is
+  within 0.1. Left open: a white pine's column stays 0.08 to 0.09 open and a mature larch's 0.08 closed (the bands'
+  side projection and the larch's short internodes, not traced); the middle ring keeps its upright bands off the stem
+  (its triangle budget). Speckle, fire on, 1.1 s renders, measured before 0515dd7cac on dfafb65b67 against the fix
+  (early / mid, ppm, bound 5): rail-line 31.0 / 11.6 to 27.6 / 10.2; creek 5.32 / 3.87 to 3.87 / 2.42 (pass); blowup
+  10.6 / 15.0 to 8.71 / 12.6. Rail-line's remaining speckles are mostly the flame wall seen through one-pixel holes:
+  22 of the 32 early ones in an earlier render are bright pixels in the flame and `over` masks, in the near undergrowth
+  (rows 498 to 560, nearness 213 to 246) and in far crowns against the fire (x 1,587 to 1,616, rows 303 to 324); which
+  plant draws the near ones is not traced yet. Regression: `packages/procedural/test/conifer-column.test.js`.
+- **Blowup mid bounce (measured 2026-11-29, not a defect):** the 100.64 percent of a 1.1 s render was its pool clamped
+  to frames 4 to 32 round the probe at frame 30. On the full 12 s render (the pool centred on the probe) mid reads
+  98.9 percent (se 0.85, 2,585 lit and 64 shadowed pixels over 15 frames) and early 96.2; shadowTint passes on both.
+- **Town-street skyClip early (traced 2026-11-29, passes on main dfafb65b67 at 0.478 percent, bound 0.5):** the
+  clipped sky is the sun's disc and nothing else: on 7acfe401ce, 2,096 of the 409,858 sky-mask pixels (0.511 percent)
+  clipped, every one within 28 px of the sun at (1454, 137). The `animatedFeature` family draws the disc at
+  `look.sunDiscSize` 2.2 x the sky's 0.014 rad, 0.031 rad, about 6.6 times the real sun's 0.00465 rad, a 40 px radius
+  at fov 45 on 1,080 rows whose soft edge (softness 0.6) leaves a clipped core of about 28 px; the `lights` row counts
+  the same disc. The sky fills 21 percent of this frame, so the one disc is near 0.5 percent of it; main now passes
+  because trees cover a little more of it. The margin stays thin while the family's sun is this large; the choice
+  between a smaller family sun (a picture-style change) and skyClip leaving out the disc `lights` already counts (a
+  change to the check) is the manager's. Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json
+  --once --seconds 1.1`.
+- **Rail-line and creek bounce, blowup penumbra (found 2026-11-29 on main dfafb65b67, open, not traced):** rail-line now
+  reads bounce and shadowTint "not run" on both probes (0 fully shadowed ground pixels left over 15 frames; 99.4 / 99.2
+  percent on 7acfe401ce), and blowup penumbra fails at 0.921 / 0.872 codes (bound 0.7; 0.461 / 0.512 on 7acfe401ce).
+  Main and the conifer column fix read the same, so the change is between 7acfe401ce and dfafb65b67 (14c5bd12fa's
+  pooled penumbra, 190cd6eb38's broadleaf crowns or dfafb65b67's foliage imposter).
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.

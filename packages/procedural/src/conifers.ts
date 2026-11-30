@@ -154,6 +154,42 @@ function crownLightOf(
 
 const BREAST = 1.37;
 
+/**
+ * Seen from the side, the column round the stem that a whorl's sprays leave (half width `inner`, the sprays' first
+ * row's distance from the axis) is crossed by a path of about 2 inner through the crown's foliage, so Beer-Lambert with
+ * the crown's own extinction (the {@link crownLightOf} of this canopy) puts foliage over 1 - exp(-extinction 2 inner)
+ * of it. Each whorl's upright band reaches half that share of the internode below and above past its own width, so
+ * each internode holds the share once (the inner crown's foliage on internodal and epicormic shoots: H. Ishii and
+ * E. D. Ford, "The role of epicormic shoot production in maintaining foliage in old Pseudotsuga menziesii trees",
+ * Canadian Journal of Botany 79(3), 251-264, 2001); the band's hub is the cut-out's whole part, so the share drawn is
+ * the share placed. Before, the upright bands began 12 percent out and the column held only the stem and what the
+ * outer sprays put in front of it (KB-LOOK-TV-SPECKLE). The bands only reach up into internodes above a whorl and down
+ * into those below the next one, so the canopy's lowest point, and with it the crown's cone, stays as it was.
+ */
+function columnFoliage(
+  canopy: Mesh,
+  column: readonly number[],
+  form: ConiferForm,
+  height: number,
+  halfWidth: number,
+  reach: (z: number) => number,
+  clumping: number,
+  spacing: number,
+): void {
+  const light = crownLightOf(
+    form,
+    { positions: canopy.p } as unknown as GeometryData,
+    height,
+    halfWidth,
+    reach,
+    clumping,
+    spacing,
+  );
+  if (!light) return;
+  for (let k = 0; k < column.length; k += 3)
+    canopy.p[column[k] * 3 + 1] += 0.5 * (1 - Math.exp(-light.extinction * 2 * column[k + 2])) * column[k + 1];
+}
+
 // Each live mesh's sprays as built, [length, widest half width] in metres: the scale its cut-out's shoots draw at.
 const spraysOf = new WeakMap<ConiferMesh, [number, number][]>();
 
@@ -359,11 +395,17 @@ function spray(
   // (KB-PROCEDURAL-SPRAYFACING1); callers alternate it from spray to spray.
   flip = false,
   upright = 0.45,
+  // The internodes below and above the whorl (0 for none), and where to record the upright band's hub vertices: each
+  // as [vertex, the internode it reaches into (negative below), inner], raised or lowered once the crown's extinction
+  // is known (KB-LOOK-TV-SPECKLE, see `columnFoliage`).
+  gap: readonly [number, number] = [0, 0],
+  column?: number[],
 ): void {
   const rows = detail === 2 ? 4 : 3,
     band = (upright: boolean, width: number) => {
       const cols = detail === 2 && !upright ? 2 : 1,
-        hub = !upright && around > 0,
+        // An upright band with an internode beside it stands from the stem too (KB-LOOK-TV-SPECKLE).
+        hub = upright ? column !== undefined && gap[0] + gap[1] > 0 : around > 0,
         inner = Math.hypot(at(0.12)[0], at(0.12)[2]);
       const first = m.p.length / 3;
       for (let i = hub ? -1 : 0; i <= rows; i++) {
@@ -372,7 +414,7 @@ function spray(
           // The hub row stands on the stem's axis, inside the trunk, so the band is a strip round the stem's surface.
           px = i < 0 ? 0 : ax,
           pz = i < 0 ? 0 : az,
-          closing = hub && i <= 0 ? 1.05 * Math.tan(Math.min(1.4, Math.PI / around + 0.2)) * inner : 0,
+          closing = hub && !upright && i <= 0 ? 1.05 * Math.tan(Math.min(1.4, Math.PI / around + 0.2)) * inner : 0,
           own = width * sprayProfile(t),
           w = Math.max(closing, own);
         for (let j = 0; j <= cols; j++) {
@@ -380,8 +422,9 @@ function spray(
             l = u * w,
             x = upright ? px : px - dz * l,
             y = upright ? py + l * 0.8 : py - 0.3 * Math.min(w, own) * u * u,
-            z = upright ? pz : pz + dx * l;
-          m.vertex(x, y, z, t, j / cols, x - cx, y - cy, z - cz);
+            z = upright ? pz : pz + dx * l,
+            v = m.vertex(x, y, z, t, j / cols, x - cx, y - cy, z - cz);
+          if (upright && hub && i <= 0) column?.push(v, u > 0 ? gap[1] : -gap[0], inner);
         }
       }
       for (let i = 0; i < rows + (hub ? 1 : 0); i++)
@@ -453,7 +496,8 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     golden = Math.PI * (3 - Math.sqrt(5)),
     halfWidth = form.crownWidth / 2,
     live = condition === 'live',
-    built: [number, number][] = [];
+    built: [number, number][] = [],
+    column: number[] = [];
   if (detail === 0 && live) {
     // Far trees: a cone skirt per whorl tier from the next tier's height down to its own reach.
     const sides = 7;
@@ -518,6 +562,9 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
             s.whorled ? count : 0,
             ((k + b) & 1) === 1,
             s.upright,
+            [k > 0 ? h - whorls[k - 1] : 0, (k + 1 < whorls.length ? whorls[k + 1] : H) - h],
+            // The near ring only: the middle ring keeps its third of the near ring's triangles.
+            detail === 2 ? column : undefined,
           );
         }
         if (detail === 2 || condition === 'burnt') {
@@ -557,6 +604,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       }
     }
   }
+  if (column.length) columnFoliage(canopy, column, form, H, halfWidth, reach, s.shootClumping, form.whorlSpacing);
   const needles = canopy.finish(0.5),
     crown = live ? crownLightOf(form, needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing) : undefined;
   const mesh: ConiferMesh = {
