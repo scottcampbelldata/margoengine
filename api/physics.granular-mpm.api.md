@@ -6,9 +6,21 @@
 import { Vec3 } from "@margoengine/core";
 import { Bed } from "@margoengine/math/fields";
 
-export const GRANULAR_MPM_LAYOUT = 1;
+export const GRANULAR_MPM_LAYOUT = 2;
 
 export const GRANULAR_MPM_WORDS: number;
+
+export interface GranularContact {
+    readonly shape: 'sphere' | 'box' | 'capsule';
+    readonly radius?: number;
+    readonly halfExtents?: Vec3;
+    readonly halfLength?: number;
+    readonly body?: number;
+    readonly offset?: Vec3;
+    readonly rotation?: readonly [number, number, number, number];
+    readonly velocity?: Vec3;
+    readonly friction?: number;
+}
 
 export interface GranularInertialRheology {
     readonly grainDiameter: number;
@@ -19,7 +31,7 @@ export interface GranularInertialRheology {
 }
 
 export interface GranularMaterial {
-    readonly kind?: 'sand' | 'snow';
+    readonly kind?: 'sand' | 'snow' | 'clay';
     readonly density?: number;
     readonly young?: number;
     readonly poisson?: number;
@@ -29,12 +41,15 @@ export interface GranularMaterial {
     readonly compressiveYield?: number;
     readonly tensileYield?: number;
     readonly hardening?: number;
+    readonly clay?: UndrainedClay;
+    readonly waterDensity?: number;
 }
 
 export interface GranularMpmLoadOptions {
     readonly id?: string;
     readonly projectBed?: boolean;
     readonly bedWakes?: boolean;
+    readonly bodies?: boolean;
     readonly signal?: AbortSignal;
 }
 
@@ -52,6 +67,7 @@ export interface GranularMpmParams {
     readonly floor?: number;
     readonly groundFriction?: number;
     readonly cellSize?: number;
+    readonly contacts?: readonly GranularContact[];
 }
 
 export interface GranularMpmSample {
@@ -61,6 +77,7 @@ export interface GranularMpmSample {
     readonly referenceVolume: number;
     readonly logPlasticVolume: number;
     readonly material: number;
+    readonly plasticShear: number;
 }
 
 export class GranularMpmSolver implements Solver<GranularMpmParams> {
@@ -81,6 +98,17 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
     sample(index: number): GranularMpmSample;
+    contactImpulse(index: number): {
+        last: {
+            linear: Vec3;
+            angular: Vec3;
+        };
+        total: {
+            linear: Vec3;
+            angular: Vec3;
+        };
+    };
+    contactCentre(index: number): Vec3;
     get wakeImpulse(): Vec3;
     get activeNodes(): number;
 }
@@ -90,6 +118,17 @@ export interface GranularPoint {
     readonly volume: number;
     readonly velocity?: Vec3;
     readonly material?: number;
+}
+
+export interface UndrainedClay {
+    readonly strength: number;
+    readonly strengthGradient?: number;
+    readonly mudline?: number;
+    readonly rateCoefficient?: number;
+    readonly referenceRate?: number;
+    readonly remoulded?: number;
+    readonly ductility?: number;
+    readonly tensionCutoff?: number;
 }
 
 // Not exported from this entry, but used by the exports above:

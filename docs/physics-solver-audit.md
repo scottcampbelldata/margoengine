@@ -5256,6 +5256,14 @@ Non-spherical contacts, dynamic rigid-body and terrain exchange, fracture, measu
 
 The measured repose and snow runout cases, reciprocal water and dynamic body contact, original shot placement and remaining audit points stay open. The row stays REOPENED at four points.
 
+#### EARTH-01 film pass (Fitzgerald, 2026-11-30)
+
+- G4 dynamic body contact: rigid spheres, boxes and capsules in two-way grid contact (`granular-mpm-kernel/src/body.rs`, `src/granular-mpm/contact.ts`), reaction through `bodyForces`. `tests/coupling/granular-clay.test.js`: soil plus body momentum drifts 1.1e-4 N s against 155 N s exchanged; the impact replays its hash from a snapshot and on both memories.
+- G5 undrained clay: von Mises (Tresca) row with depth gradient, rate gain, remoulding, submerged weight and a tension cutoff; native return-map test on the cylinder; strip footing Nc 4.75 against 5.14 at B = 10 cells.
+- G6 tall heap: `tests/coupling/granular-heap.test.js`, an 8 m heap on a 40 m bed; `layer.rs` unchanged.
+- Cost: tenth-scale bow, 110,592 points, 1,440 steps, 294 s on one thread ([limits](limits.md#granular-material-points-earth-01)).
+- Still open for the film: the held-out penetrometer or anchor-drop case, a hull mesh contact shape, and water drag on the body inside the bed. Water coupling, measured repose and runout and workers stay open for full parity.
+
 #### FLUID-04 four-point pass
 
 - Point 5 (`3c73f5e67a`). `packages/physics/tests/coupling/smoke-flow.test.js` checks hydrostatic rest, an independent four-cell circulation, source cue overlap, exact scalar inventories, coded setup repair and a late source-driven Courant refusal that preserves every accepted field, receipt and snapshot. `packages/physics/smoke-flow-kernel/src/tests.rs` independently tests conservative exchange, separate sealed chambers and failed trial acceptance.

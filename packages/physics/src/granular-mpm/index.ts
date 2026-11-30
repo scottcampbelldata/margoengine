@@ -4,6 +4,7 @@ import type { Bed, BedSample } from '@margoengine/math/fields';
 import { hypot, sin } from '@margoengine/math/pinned';
 import { BED_CHANGE_FIELD } from '../earth/bed.js';
 import { SWIM_WAKE_FIELD } from '../life/wake.js';
+import { BODIES_FIELD, BODY_FORCES_FIELD } from '../world/solvers/rigid.js';
 import { canShareMemory, MAX_MEMORY_PAGES, regionWords, STACK_BYTES } from '../world/memory.js';
 import { isRateLevel, rateOf } from '../world/solver.js';
 import type {
@@ -19,18 +20,20 @@ import type {
 } from '../world/solver.js';
 
 import { granularMpmError } from './errors.js';
+import { type GranularContact, GranularContacts } from './contact.js';
+export type { GranularContact } from './contact.js';
 import { GranularLayer, type LayerRaster } from './layer.js';
 import { GranularWake, type WakeKernel } from './wake.js';
 
 const GRID_WORDS = 6;
-const MODEL_WORDS = 11;
-const POINT_BYTES = 28 * 8;
+const MODEL_WORDS = 21;
+const POINT_BYTES = 29 * 8;
 const ZERO: Vec3 = [0, 0, 0];
 const EYE = [1, 0, 0, 0, 1, 0, 0, 0, 1];
 
 /** Layout version of the granular MPM sample records. */
-export const GRANULAR_MPM_LAYOUT = 1;
-/** f64 values per material point. Position, velocity, two column-major tensors, mass, rest volume, log plastic volume, material index. */
+export const GRANULAR_MPM_LAYOUT = 2;
+/** f64 values per material point. Position, velocity, two column-major tensors, mass, rest volume, log plastic volume, material index, cumulative plastic shear strain. */
 export const GRANULAR_MPM_WORDS = POINT_BYTES / 8;
 
 /** Dense, dry granular friction measured in an independent material test. */
@@ -48,17 +51,45 @@ export interface GranularInertialRheology {
 }
 
 /**
- * A granular material for the MPM solver: sand or snow with optional density in kg/m³, Young modulus in Pa,
+ * Undrained clay: total-stress von Mises (Tresca in shear) with undrained strength su = (strength + strengthGradient *
+ * depth below the mudline) * (1 + rateCoefficient log10(rate / referenceRate)) * (remoulded + (1 - remoulded)
+ * e^(-3ξ/ductility)), ξ the cumulative plastic shear strain (Einav and Randolph 2005). Mean tension past tensionCutoff is cut.
+ */
+export interface UndrainedClay {
+  /** Intact undrained shear strength at the mudline in Pa. */
+  readonly strength: number;
+  /** Strength rise with depth below the mudline in Pa/m. Default 0. */
+  readonly strengthGradient?: number;
+  /** Mudline elevation in the solver cell, metres. Default 0. */
+  readonly mudline?: number;
+  /** Strength rise per tenfold shear rate above referenceRate. Default 0, rate independent. */
+  readonly rateCoefficient?: number;
+  /** Shear rate in 1/s at which `strength` was measured. Default 1e-5. */
+  readonly referenceRate?: number;
+  /** Fully remoulded over intact strength, the inverse sensitivity, in (0, 1]. Default 1, no remoulding. */
+  readonly remoulded?: number;
+  /** Cumulative plastic shear strain for 95% of the remoulding. Default 10. */
+  readonly ductility?: number;
+  /**
+   * Mean tensile stress in Pa past which the clay parts (its volumetric strain is cut there, its shear strength kept).
+   * The stresses are excess over the ambient water pressure, so on a deep bed the ambient pressure is the natural
+   * cutoff. Default Infinity: pure total-stress Tresca, which never parts.
+   */
+  readonly tensionCutoff?: number;
+}
+
+/**
+ * A granular material for the MPM solver: sand, snow or undrained clay with optional density in kg/m³, Young modulus in Pa,
  * Poisson ratio, friction angle in radians, cohesion in Pa and inertial rheology. Defaults depend on the kind.
  */
 export interface GranularMaterial {
-  /** Frictional granular continuum or cohesive compressible snow. Default 'sand'. */
-  readonly kind?: 'sand' | 'snow';
-  /** Rest bulk density in kg/m³. Default 1600 for sand or 400 for snow. */
+  /** Frictional granular continuum, cohesive compressible snow or undrained clay. Default 'sand'. */
+  readonly kind?: 'sand' | 'snow' | 'clay';
+  /** Rest bulk density in kg/m³. Default 1600 for sand, 400 for snow or 1700 for clay. */
   readonly density?: number;
-  /** Young modulus in Pa. Default 110000 for sand or 140000 for snow. */
+  /** Young modulus in Pa. Default 110000 for sand, 140000 for snow or 300 times the mudline strength for clay. */
   readonly young?: number;
-  /** Poisson ratio from 0 to 0.49. Default 0.2. */
+  /** Poisson ratio from 0 to 0.49. Default 0.2, or 0.45 for clay. */
   readonly poisson?: number;
   /** Internal friction angle in radians. Default 34°. Applies to sand. */
   readonly frictionAngle?: number;
@@ -72,6 +103,10 @@ export interface GranularMaterial {
   readonly tensileYield?: number;
   /** Snow plastic hardening coefficient, default 10. */
   readonly hardening?: number;
+  /** The undrained strength of a clay. Required for kind 'clay'. */
+  readonly clay?: UndrainedClay;
+  /** Pore water density in kg/m³: the material then weighs its submerged weight. Default 0, dry. */
+  readonly waterDensity?: number;
 }
 
 /**
@@ -120,6 +155,8 @@ export interface GranularMpmParams {
   readonly groundFriction?: number;
   /** World floating-origin cell length in metres. Default 4096. */
   readonly cellSize?: number;
+  /** Rigid shapes in two-way contact with the material: rigid body rows (load with `bodies: true`) or kinematic shapes. */
+  readonly contacts?: readonly GranularContact[];
 }
 
 /**
@@ -133,6 +170,8 @@ export interface GranularMpmLoadOptions {
   readonly projectBed?: boolean;
   /** Receive real swimming wake impulses in the material layer. Also enable projectBed. Default false. */
   readonly bedWakes?: boolean;
+  /** Read rigid `bodies` and hold the contact reaction on them through `bodyForces`. Default false. */
+  readonly bodies?: boolean;
   readonly signal?: AbortSignal;
 }
 
@@ -147,6 +186,8 @@ export interface GranularMpmSample {
   readonly referenceVolume: number;
   readonly logPlasticVolume: number;
   readonly material: number;
+  /** Cumulative plastic engineering shear strain (undrained clay). */
+  readonly plasticShear: number;
 }
 
 type Native = {
@@ -179,6 +220,9 @@ type Native = {
     planes: number,
     control: number,
     dt: number,
+    shapes: number,
+    shapeCount: number,
+    impulses: number,
   ): number;
   mpm_clear(nodes: number, slots: number, active: number, used: number): void;
 };
@@ -197,6 +241,11 @@ function positive(value: number, name: string): number {
   return value;
 }
 
+function tension(value: number): number {
+  if (!(value >= 0) || Number.isNaN(value)) invalid('Pass a nonnegative tension cutoff in Pa, or Infinity.');
+  return value;
+}
+
 function vec(value: Vec3): Vec3 {
   if (value?.length !== 3 || !Number.isFinite(value[0]) || !Number.isFinite(value[1]) || !Number.isFinite(value[2]))
     invalid('Pass three finite vector coordinates.');
@@ -210,11 +259,18 @@ function xyz(values: Float64Array, at: number): Vec3 {
 function material(data: GranularMaterial) {
   if (!data || typeof data !== 'object') invalid('Supply a settings object for every granular material.');
   const kind = data.kind ?? 'sand';
-  if (kind !== 'sand' && kind !== 'snow') invalid('Choose sand or snow for the constitutive model.');
+  if (kind !== 'sand' && kind !== 'snow' && kind !== 'clay')
+    invalid('Choose sand, snow or clay for the constitutive model.');
   const snow = kind === 'snow';
-  const density = positive(data.density ?? (snow ? 400 : 1600), 'bulk density');
-  const young = positive(data.young ?? (snow ? 140000 : 110000), 'Young modulus');
-  const poisson = inRange(data.poisson ?? 0.2, 'Poisson ratio', 0, 0.49);
+  const isClay = kind === 'clay';
+  const clay = data.clay;
+  if (isClay !== Boolean(clay)) invalid('Give the undrained strength with kind clay, and only with it.');
+  const su = isClay ? positive(clay!.strength, 'undrained strength') : 0;
+  const density = positive(data.density ?? (snow ? 400 : isClay ? 1700 : 1600), 'bulk density');
+  const young = positive(data.young ?? (snow ? 140000 : isClay ? 300 * su : 110000), 'Young modulus');
+  const poisson = inRange(data.poisson ?? (isClay ? 0.45 : 0.2), 'Poisson ratio', 0, 0.49);
+  const water = inRange(data.waterDensity ?? 0, 'pore water density', 0);
+  if (water >= density) invalid('Use a pore water density below the bulk density.');
   const shear = young / (2 * (1 + poisson));
   const lambda = (young * poisson) / ((1 + poisson) * (1 - 2 * poisson));
   const theta = positive(data.frictionAngle ?? (34 * Math.PI) / 180, 'internal friction angle');
@@ -226,7 +282,7 @@ function material(data: GranularMaterial) {
   let staticFriction = 0;
   let frictionRange = 0;
   if (data.inertial) {
-    if (snow || cohesion > 0) invalid('Use inertial friction on dry sand with zero cohesion.');
+    if (snow || isClay || cohesion > 0) invalid('Use inertial friction on dry sand with zero cohesion.');
     const settings = data.inertial;
     const diameter = positive(settings.grainDiameter, 'grain diameter');
     const grainDensity = positive(settings.grainDensity, 'grain density');
@@ -248,6 +304,16 @@ function material(data: GranularMaterial) {
     staticFriction,
     frictionRange,
     inertialScale,
+    Number(isClay),
+    su,
+    isClay ? inRange(clay!.strengthGradient ?? 0, 'strength gradient', 0) : 0,
+    isClay ? inRange(clay!.mudline ?? 0, 'mudline elevation', -Infinity) : 0,
+    isClay ? inRange(clay!.rateCoefficient ?? 0, 'rate coefficient', 0) : 0,
+    isClay ? positive(clay!.referenceRate ?? 1e-5, 'reference shear rate') : 0,
+    isClay ? inRange(clay!.remoulded ?? 1, 'remoulded strength ratio', Number.MIN_VALUE, 1) : 1,
+    isClay ? positive(clay!.ductility ?? 10, 'remoulding ductility') : 0,
+    water / density,
+    isClay ? tension(clay!.tensionCutoff ?? Infinity) : 0,
   ];
   return { values, density, speed: Math.sqrt((2 * shear + lambda) / density) };
 }
@@ -296,6 +362,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   private bed: Bed | undefined;
   private layer?: GranularLayer;
   private wake?: GranularWake;
+  private contacts?: GranularContacts;
 
   private constructor(
     readonly id: string,
@@ -303,6 +370,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     private readonly shared: WebAssembly.Module | undefined,
     private readonly projectBed: boolean,
     private readonly bedWakes: boolean,
+    private readonly bodies: boolean,
   ) {
     this.field = {
       name: `${id}:materialPoints`,
@@ -326,13 +394,22 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         : undefined,
     ]);
     signal?.throwIfAborted();
-    return new GranularMpmSolver(id, plain, shared, options.projectBed ?? false, options.bedWakes ?? false);
+    return new GranularMpmSolver(
+      id,
+      plain,
+      shared,
+      options.projectBed ?? false,
+      options.bedWakes ?? false,
+      options.bodies ?? false,
+    );
   }
 
   describe() {
     const fields: FieldUse[] = [{ field: this.field, access: 'write' }];
     if (this.projectBed) fields.push({ field: BED_CHANGE_FIELD, access: 'accumulate' });
     if (this.bedWakes) fields.push({ field: SWIM_WAKE_FIELD, access: 'read' });
+    if (this.bodies)
+      fields.push({ field: BODIES_FIELD, access: 'read' }, { field: BODY_FORCES_FIELD, access: 'accumulate' });
     return { id: this.id, rate: 0 as const, stableRate: () => this.rate, fields };
   }
 
@@ -358,6 +435,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       for (const region of allocations.reverse()) host.free(region);
       this.layer = undefined;
       this.wake = undefined;
+      this.contacts = undefined;
       if (cause instanceof MargoError) throw cause;
       throw granularMpmError(
         'Use worldMemory() and finite material and bed settings within the granular arena size.',
@@ -445,6 +523,9 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
         this.pointCount,
         this.native.mpm_wake,
       );
+    if (params.contacts !== undefined && !Array.isArray(params.contacts)) invalid('Supply the contacts as an array.');
+    if (params.contacts?.length || this.bodies)
+      this.contacts = new GranularContacts(host, params.contacts ?? [], this.id, this.cellSize, this.bodies);
     this.native.__stack_pointer.value = (stack.byteOffset + stack.byteLength) & ~15;
     const words = (region: Region) => regionWords(host.memory, region) as Float64Array;
     words(this.control).set([
@@ -473,6 +554,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
           volume,
           0,
           materialId,
+          0,
         ],
         index * GRANULAR_MPM_WORDS,
       );
@@ -555,6 +637,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
     this.check(used);
     try {
       this.terrain(used, context.cell);
+      this.contacts?.prepare(context, context.cell);
       this.check(
         this.native.mpm_move(
           point,
@@ -569,12 +652,16 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
           this.planes.byteOffset,
           this.control.byteOffset,
           dt,
+          this.contacts?.shapes.byteOffset ?? this.control.byteOffset,
+          this.contacts?.count ?? 0,
+          this.contacts?.impulses.byteOffset ?? this.work.byteOffset,
         ),
       );
       const baseline = this.layer?.prepare(this.points, this.next, this.pointCount, context.cell);
       this.words(this.points).set(this.words(this.next));
       if (baseline) this.layer!.commit(baseline);
       if (delivered) this.wake?.commit(delivered);
+      this.contacts?.commit(dt);
       this.words(this.work)[0] = used;
     } finally {
       this.native.mpm_clear(node, this.slots, list, used);
@@ -596,13 +683,16 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   exportPorts(tick: number): readonly Port[] {
     const ports = [{ field: this.field.name, region: this.points, tick, cell: this.host.cell }];
     if (this.layer) ports.push(this.layer.port(tick));
+    if (this.contacts) ports.push(...this.contacts.ports(tick, this.host.cell));
     return ports;
   }
 
   importPorts(): void {}
 
   stateRegions(): readonly Region[] {
-    return [this.points, this.work, ...(this.layer?.regions() ?? []), ...(this.wake ? [this.wake.ledger] : [])];
+    return [this.points, this.work, ...(this.layer?.regions() ?? []), ...(this.wake ? [this.wake.ledger] : []),
+      ...(this.contacts?.regions() ?? []),
+    ];
   }
 
   extraState(): readonly Region[] {
@@ -621,7 +711,20 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       referenceVolume: data[at + 25]!,
       logPlasticVolume: data[at + 26]!,
       material: data[at + 27]!,
+      plasticShear: data[at + 28]!,
     };
+  }
+
+  /** Impulse contact `index` took from the material over the last step (`last`) and since the start (`total`), N s. */
+  contactImpulse(index: number): { last: { linear: Vec3; angular: Vec3 }; total: { linear: Vec3; angular: Vec3 } } {
+    if (!this.contacts) invalid('Give the granular solver contacts before reading their impulse.');
+    return { last: this.contacts.last(index), total: this.contacts.cumulative(index) };
+  }
+
+  /** Centre of contact `index` in the solver cell at the last step, metres. */
+  contactCentre(index: number): Vec3 {
+    if (!this.contacts) invalid('Give the granular solver contacts before reading their pose.');
+    return this.contacts.centre(index);
   }
 
   /** Cumulative net horizontal impulse accepted from swimming wakes, in N·s. */

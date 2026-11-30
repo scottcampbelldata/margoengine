@@ -12320,7 +12320,7 @@ The authored slab release uses 495 snow points. After 210 film frames, 62.2% of 
 16.38 kg reaches the apron and 595 grid nodes remain occupied. Rendering uses
 the accepted sample positions and plastic-volume changes over the same triangles
 as the physical support. WebGPU and WebGL2 each replay accepted state and their
-own pixels exactly. Plain and shared histories agree at final hash `e01c2624906b15e5`.
+own pixels exactly. Plain and shared histories agreed at final hash `e01c2624906b15e5` at `34f4bb1ff7`; point layout 2 (a cumulative plastic shear word, 2026-11-30) changes the hash bytes.
 The display shows separated material samples. Continuous surface reconstruction
 and validation against a surveyed snow release remain open.
 
@@ -12366,6 +12366,35 @@ grid resolution and the solver clock for the expected speed. The handoff starts
 new material at rest, with no pre-existing stress. It does not convert liquids,
 partial cells, or particles back to voxels. The voxel and physics checkpoints
 need to be restored together when rewinding across the transfer.
+
+
+Undrained clay and rigid contact (Fitzgerald film scope, 2026-11-30). Clay is total-stress von Mises with sqrt(J2)
+= su (Tresca in shear and plane strain), strength from a mudline value and a depth gradient, optional log-rate gain
+and exponential remoulding (Einav and Randolph 2005 forms; off by default, no measured Lake Superior values are
+built in), submerged weight through `waterDensity`, and an optional mean-tension cutoff. Measured:
+
+- Strip footing, smooth, weightless, plane strain between frictionless walls, B = 10 grid cells, E = 100 su: Nc =
+  4.75 against 2 + pi = 5.14 (7.6% low; the test bar is 10%). PIC transfer reads 5.2 to 5.4 on the same case. No
+  grid refinement study was run; finer grids are the open check.
+- Unconfined compression reads 1.69 su against sqrt 3 = 1.73 for von Mises (APIC); plane-strain compression 1.80
+  against 2 su. A node on a body's face counts as inside the body, and every box face within one grid spacing of the
+  nearest constrains a node: without these the footing read Nc = 2.8 (material leaked round the footing edge).
+- Momentum: a 40 kg sphere driven into clay; soil plus body momentum drifts 1.1e-4 N s against 155 N s exchanged
+  (f32 body velocities in the `bodies` port). The reaction is held over the rigid step through `bodyForces`; the
+  solver refuses a rigid solver at another rate level, where a held force would act over a different time.
+- Replay: the clay impact repeats its world hash from a snapshot and across plain and shared memory.
+- Bed projection on an 8 m sand heap slumping onto a 40 m bed: the centre fell 5.68 m and the bed there 5.86 m (within
+  one grid spacing); the bed ledger stays within 0.3% of the material volume change (the elastic part, under the
+  heap's own weight, is in the bed and not in the plastic record). `layer.rs` needed no change.
+- Cost, tenth-scale bow (10 t box 8.4 x 2.3 x 1.3 m, pitched 20 deg, 4 m/s into a 12 x 6 x 3 m bed, su 3 kPa + 1.5
+  kPa/m, rate 0.1 a decade, remoulded 0.4): 110,592 points at 0.25 m spacing, 1,440 steps (1.5 s at 960 Hz), 294 s on
+  one CPU thread (541,194 point-steps a second), bow at rest with its low corner 1.63 m under the mudline
+  (`packages/physics/scripts/measure-granular-bow-impact.mjs`). At that rate the plan's full-scale bow (about 3.8 M
+  points at 0.5 m, about 6,000 steps) is about 12 hours on one thread, and about 45 minutes at 1 m spacing.
+
+Open: the held-out free-fall penetrometer or anchor case (no published dataset with mass, impact speed, strength
+profile and embedment could be fetched from this session), contact shapes other than sphere, box and capsule (the
+hull mesh), thin-shell CPIC, water drag on the body inside the bed, and worker threads.
 
 ### Physical strand guides (SOFT-03)
 

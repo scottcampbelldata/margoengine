@@ -19294,6 +19294,21 @@ varying for fragment points, and cullers that leave row-indexed materials in pla
 
 ## Granular material points (EARTH-01)
 
+- Undrained clay and rigid contact (2026-11-30, Fitzgerald film lane). Hu et al. (2018, above), section 6 as
+  described in its abstract and the EARTH-01 record above: a grid node inside a rigid body has its velocity relative
+  to the body's surface velocity projected (no normal approach, Coulomb tangent), and the momentum it loses is the
+  body's impulse at the node. Margo holds every box face within one grid spacing of the nearest face on such a node,
+  and counts a node on the face as inside, which the strip footing measurement needed (Nc 2.8 without it, 4.75 with).
+  The full text was not reachable from this session (404 and over-size fetches); title, authors, venue and DOI were
+  confirmed through Crossref. Thin-shell colour fields (CPIC) are not built.
+- A. W. Skempton, [*The Bearing Capacity of Clays*](https://doi.org/10.1680/sposm.02050.0008) (Building Research
+  Congress 1951; reprinted in Selected Papers on Soil Mechanics, 1984): the total-stress (phi = 0) clay and the strip
+  bearing factor Nc = 2 + pi (Prandtl's value) used as the footing check.
+- Itai Einav and Mark F. Randolph, [*Combining upper bound and strain path methods for evaluating penetration
+  resistance*](https://doi.org/10.1002/nme.1350) (IJNME 63(14), 1991-2016, 2005): the logarithmic strain-rate factor
+  1 + mu log10(rate / reference) and the exponential remoulding with cumulative plastic shear strain, delta_rem +
+  (1 - delta_rem) e^(-3 xi / xi95). Metadata confirmed through Crossref; the paper is not open access and the forms
+  were taken as the paper's abstract and its citing literature state them. Defaults leave both off.
 - Yuanming Hu, Yu Fang, Ziheng Ge, Ziyin Qu, Yixin Zhu, Andre Pradhana and Chenfanfu Jiang,
   [*A Moving Least Squares Material Point Method with Displacement Discontinuity and
   Two-Way Rigid Body Coupling*](https://doi.org/10.1145/3197517.3201293) (2018),

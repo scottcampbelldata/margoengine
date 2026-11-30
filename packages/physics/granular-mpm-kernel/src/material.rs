@@ -15,6 +15,34 @@ pub(crate) struct Material {
     pub(crate) static_friction: f64,
     pub(crate) friction_range: f64,
     pub(crate) inertial_scale: f64,
+    // Undrained clay (total-stress Tresca matched to von Mises in shear): 1 selects it.
+    pub(crate) clay: f64,
+    // Intact undrained strength at the mudline in Pa, and its rise with depth in Pa/m.
+    pub(crate) strength: f64,
+    pub(crate) strength_gradient: f64,
+    // Mudline elevation in the solver cell, metres.
+    pub(crate) mudline: f64,
+    // Strength rise per decade of shear rate above the reference rate (Einav and Randolph 2005).
+    pub(crate) rate_coefficient: f64,
+    pub(crate) reference_rate: f64,
+    // Fully remoulded strength over intact strength, and the cumulative plastic shear strain for 95% remoulding.
+    pub(crate) remoulded: f64,
+    pub(crate) ductility: f64,
+    // Pore water density over bulk density: the buoyant share of gravity, so the skeleton weighs its submerged weight.
+    pub(crate) buoyancy: f64,
+    // Mean tensile Kirchhoff stress the clay can carry before it parts, Pa (infinite: pure total-stress Tresca).
+    pub(crate) tension: f64,
+}
+
+/// What an undrained clay row needs beyond the trial stretch.
+#[derive(Clone, Copy)]
+pub(crate) struct ClayState {
+    /// Equivalent shear rate sqrt(2 D':D') in 1/s.
+    pub(crate) rate: f64,
+    /// Point elevation in the solver cell, metres.
+    pub(crate) height: f64,
+    /// Cumulative plastic engineering shear strain.
+    pub(crate) sheared: f64,
 }
 
 impl Material {
@@ -66,8 +94,56 @@ impl Material {
         (static_limit + excess * (2.0 * b / denominator)) / shear_scale
     }
 
-    pub(crate) fn project(&self, trial: &Spectrum, previous_plastic: f64, dt: f64) -> (V, f64) {
-        let elastic = if self.snow != 0.0 {
+    /// Undrained strength now: the depth profile, times the rate factor, times the remoulding factor.
+    pub(crate) fn undrained_strength(&self, state: ClayState) -> f64 {
+        let intact = self.strength + self.strength_gradient * (self.mudline - state.height).max(0.0);
+        let rate = if self.rate_coefficient > 0.0 && state.rate > self.reference_rate {
+            1.0 + self.rate_coefficient * ln(state.rate / self.reference_rate) / core::f64::consts::LN_10
+        } else {
+            1.0
+        };
+        let remould = if self.ductility > 0.0 {
+            self.remoulded + (1.0 - self.remoulded) * exp(-3.0 * state.sheared / self.ductility)
+        } else {
+            1.0
+        };
+        intact * rate * remould
+    }
+
+    // Return mapping of the Hencky strain onto the von Mises cylinder sqrt(J2) = su, which in shear is the Tresca
+    // limit (Skempton 1951's total-stress clay). Plastic shear keeps the volume. Mean tension past `tension` is cut
+    // on the volumetric part only, so the clay parts from a body without losing its shear strength.
+    fn clay(&self, trial: &Spectrum, state: ClayState) -> (V, f64) {
+        let log_stretch = trial.stretch.map(ln);
+        let trace = log_stretch[0] + log_stretch[1] + log_stretch[2];
+        let bulk = self.lame + 2.0 * self.shear / 3.0;
+        let mean = trace.min(self.tension / bulk) / 3.0;
+        let mean_trial = trace / 3.0;
+        let deviator = log_stretch.map(|strain| strain - mean_trial);
+        let length = sqrt(dot(deviator, deviator));
+        // |dev tau| = 2 mu |dev e| and sqrt(J2) = |dev tau| / sqrt 2, so the elastic limit is su / (sqrt 2 mu).
+        let allowed = self.undrained_strength(state) / (core::f64::consts::SQRT_2 * self.shear);
+        if length > allowed {
+            let elastic = deviator.map(|strain| exp(mean + strain * allowed / length));
+            (elastic, core::f64::consts::SQRT_2 * (length - allowed))
+        } else {
+            (deviator.map(|strain| exp(mean + strain)), 0.0)
+        }
+    }
+
+    pub(crate) fn project(
+        &self,
+        trial: &Spectrum,
+        previous_plastic: f64,
+        dt: f64,
+        state: ClayState,
+    ) -> (V, f64, f64) {
+        let mut sheared = 0.0;
+        let elastic = if self.clay != 0.0 {
+            let (elastic, shear) = self.clay(trial, state);
+            sheared = shear;
+            elastic
+        } else if self.snow != 0.0 {
             trial
                 .stretch
                 .map(|value| value.max(1.0 - self.compression).min(1.0 + self.stretch))
@@ -97,6 +173,68 @@ impl Material {
         let plastic = ln(trial.stretch[0] / elastic[0])
             + ln(trial.stretch[1] / elastic[1])
             + ln(trial.stretch[2] / elastic[2]);
-        (elastic, plastic)
+        (elastic, plastic, sheared)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clay(strength: f64) -> Material {
+        Material {
+            shear: 1.0e6,
+            lame: 9.0e6,
+            friction: 0.0,
+            cohesion: 0.0,
+            snow: 0.0,
+            compression: 0.0,
+            stretch: 0.0,
+            hardening: 0.0,
+            static_friction: 0.0,
+            friction_range: 0.0,
+            inertial_scale: 0.0,
+            clay: 1.0,
+            strength,
+            strength_gradient: 0.0,
+            mudline: 0.0,
+            rate_coefficient: 0.0,
+            reference_rate: 1.0e-5,
+            remoulded: 1.0,
+            ductility: 10.0,
+            buoyancy: 0.0,
+            tension: f64::INFINITY,
+        }
+    }
+
+    fn diagonal(s: V) -> Spectrum {
+        Spectrum::of([[s[0], 0.0, 0.0], [0.0, s[1], 0.0], [0.0, 0.0, s[2]]]).unwrap()
+    }
+
+    fn j2_root(model: &Material, stretch: V) -> f64 {
+        let tau = model.stress(&diagonal(stretch), 0.0);
+        let diag = [tau[0][0], tau[1][1], tau[2][2]];
+        let mean = (diag[0] + diag[1] + diag[2]) / 3.0;
+        sqrt(0.5 * diag.iter().map(|d| (d - mean) * (d - mean)).sum::<f64>())
+    }
+
+    #[test]
+    fn the_clay_return_lands_on_the_von_mises_cylinder_and_keeps_the_volume() {
+        let model = clay(10_000.0);
+        let trial = [exp(0.02), exp(-0.03), exp(0.01)];
+        let state = ClayState { rate: 0.0, height: 0.0, sheared: 0.0 };
+        let (elastic, plastic, sheared) = model.project(&diagonal(trial), 0.0, 1.0e-3, state);
+        let root = j2_root(&model, elastic);
+        assert!((root - 10_000.0).abs() < 1e-6, "sqrt J2 = {root}");
+        assert!(plastic.abs() < 1e-14);
+        let volume = |s: V| s[0] * s[1] * s[2];
+        assert!((volume(elastic) - volume(trial)).abs() < 1e-14);
+        assert!(sheared > 0.0);
+        let fast = Material { rate_coefficient: 0.1, ..clay(10_000.0) };
+        let state = ClayState { rate: 1.0e-2, ..state };
+        assert!((fast.undrained_strength(state) - 13_000.0).abs() < 1e-9);
+        let soft = Material { remoulded: 0.25, ductility: 3.0, ..clay(10_000.0) };
+        let state = ClayState { sheared: 1.0e6, rate: 0.0, ..state };
+        assert!((soft.undrained_strength(state) - 2_500.0).abs() < 1e-9);
     }
 }

@@ -13182,6 +13182,64 @@ implicit μ(I) shear friction in place of the static `frictionAngle`. Use zero
 cohesion for this material. The example uses the glass-bead friction curve from
 [Jop, Forterre and Pouliquen (2006), Figure 1](https://doi.org/10.1038/nature04801).
 
+### Undrained clay and rigid bodies
+
+`kind: 'clay'` is a soft seabed clay sheared faster than it drains. Its strength is the undrained strength
+`clay.strength` (Pa) at `clay.mudline`, rising by `clay.strengthGradient` (Pa/m) below it; the yield surface is
+von Mises with sqrt(J2) = su, which in shear and plane strain is the Tresca limit, so a strip footing bears
+(2 + π) su. `rateCoefficient` raises the strength per tenfold shear rate above `referenceRate`, `remoulded` and
+`ductility` soften it with cumulative plastic shear strain (the forms of Einav and Randolph 2005), and
+`waterDensity` makes the clay weigh its submerged weight. Young modulus defaults to 300 su, Poisson ratio to 0.45,
+density to 1700 kg/m³; rate and remoulding are off until you give measured values. `tensionCutoff` (Pa, default
+Infinity) lets the clay part from a body.
+
+`contacts` are rigid spheres, boxes and capsules in two-way contact with the material. A contact with a `body` row
+follows that rigid body (load with `bodies: true`, add the `RigidSolver` first, step both at one rate level and
+couple them staggered); the material's push on it is held over the rigid step through `bodyForces`, equal and
+opposite to the momentum the grid loses (Hu et al. 2018). A contact without a body is kinematic and moves at its
+`velocity`. `contactImpulse(i)` returns the impulse it took over the last step and since the start.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const level = 5; // 1920 steps a second, for the rigid world and the clay
+const physics = new Physics(null, { fixedTimestep: 1 / (60 * 2 ** level) });
+const anchor = physics.addBody(null, {
+  position: [0, 0.4, 0],
+  linearVelocity: [0, -4, 0],
+  colliders: { shape: 'sphere', radius: 0.2, mass: 60 },
+});
+const points = [];
+for (let i = 0; i < 12; i++)
+  for (let j = 0; j < 6; j++)
+    for (let k = 0; k < 12; k++)
+      points.push({
+        position: [-0.6 + (i + 0.5) * 0.1, -0.6 + (j + 0.5) * 0.1, -0.6 + (k + 0.5) * 0.1] as [number, number, number],
+        volume: 0.001,
+      });
+const clay = await GranularMpmSolver.load({ bodies: true });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(new RigidSolver(), { physics });
+world.add(clay, {
+  points,
+  spacing: 0.2,
+  rate: level,
+  floor: -0.6,
+  materials: [{ kind: 'clay', density: 1600, waterDensity: 1000, clay: { strength: 3000, strengthGradient: 1500 } }],
+  contacts: [{ shape: 'sphere', radius: 0.2, body: anchor.row, friction: 0.2 }],
+});
+world.couple([clay.describe().id, 'rigid'], 'staggered');
+world.advance(12);
+console.log(anchor.position, clay.contactImpulse(0).total.linear);
+```
+
+[Momentum exchange, replay and the strip footing](tests/coupling/granular-clay.test.js), [the 8 m heap on the
+receiving bed](tests/coupling/granular-heap.test.js) and the [tenth-scale bow impact cost
+script](scripts/measure-granular-bow-impact.mjs).
+
 ```ts
 import { GranularMpmSolver } from '@margoengine/physics/granular-mpm';
 import { PhysicsWorld } from '@margoengine/physics/world';

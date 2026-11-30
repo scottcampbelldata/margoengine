@@ -4,6 +4,7 @@
 use core::arch::wasm32::unreachable;
 use margoengine_physics_kernel_common::pinned::exp;
 
+mod body;
 mod grid;
 mod layer;
 mod material;
@@ -28,7 +29,8 @@ fn used_prefix<T>(items: &[T], length: usize) -> &[T] {
 }
 
 use grid::Node;
-use material::Material;
+use body::{Shape, cross};
+use material::{ClayState, Material};
 use tensor::{
     M, Spectrum, V, ZERO, add, apply, determinant, dot, finite_tensor, finite_vector, scale, sqrt,
     sub,
@@ -70,6 +72,7 @@ struct Point {
     rest_volume: f64,
     plastic: f64,
     material: f64,
+    sheared: f64,
 }
 
 impl Point {
@@ -154,7 +157,11 @@ fn scatter_point(
             scale(stress[i], scale_stress),
         )
     });
-    let momentum = scale(velocity, point.mass);
+    // Pore water carries the buoyant share of the point's weight: the skeleton feels its submerged weight.
+    let momentum = scale(
+        add(velocity, scale(control.gravity, -material.buoyancy * dt)),
+        point.mass,
+    );
     if !finite_tensor(transfer) || !finite_vector(momentum) {
         return Err(NONFINITE);
     }
@@ -275,7 +282,13 @@ unsafe extern "C" fn mpm_move(
     planes: *const Plane,
     control: *const Control,
     dt: f64,
+    shapes: *const Shape,
+    shape_count: usize,
+    impulses: *mut f64,
 ) -> i32 {
+    let shapes = unsafe { core::slice::from_raw_parts(shapes, shape_count) };
+    let impulses = unsafe { core::slice::from_raw_parts_mut(impulses, 6 * shape_count) };
+    impulses.fill(0.0);
     let points = unsafe { core::slice::from_raw_parts(points, count) };
     let next = unsafe { core::slice::from_raw_parts_mut(next, count) };
     let materials = unsafe { core::slice::from_raw_parts(models, model_count) };
@@ -301,6 +314,20 @@ unsafe extern "C" fn mpm_move(
             scale(control.gravity, dt),
         );
         let position = node.coord.map(|axis| axis as f64 * control.spacing);
+        let mut velocity = velocity;
+        for (index, shape) in shapes.iter().enumerate() {
+            if let Some((next, impulse)) = shape.contact(position, velocity, node.mass, control.spacing) {
+                velocity = next;
+                let torque = cross(sub(position, shape.pivot), impulse);
+                let slot = impulses
+                    .get_mut(6 * index..6 * index + 6)
+                    .unwrap_or_else(|| unreachable());
+                for i in 0..3 {
+                    slot[i] += impulse[i];
+                    slot[3 + i] += torque[i];
+                }
+            }
+        }
         let Some(velocity) = collide(velocity, position, plane, dt, control.friction) else {
             return NONFINITE;
         };
@@ -336,17 +363,38 @@ unsafe extern "C" fn mpm_move(
             Ok(material) => material,
             Err(status) => return status,
         };
-        let (elastic, plastic) = material.project(&trial, point.plastic, dt);
+        let rate = {
+            let strain = core::array::from_fn::<V, 3, _>(|i| {
+                core::array::from_fn(|j| 0.5 * (gradient[i][j] + gradient[j][i]))
+            });
+            let mean = (strain[0][0] + strain[1][1] + strain[2][2]) / 3.0;
+            let mut sum = 0.0;
+            for i in 0..3 {
+                for j in 0..3 {
+                    let d = strain[i][j] - if i == j { mean } else { 0.0 };
+                    sum += d * d;
+                }
+            }
+            sqrt(2.0 * sum)
+        };
+        let state = ClayState {
+            rate,
+            height: position[1],
+            sheared: point.sheared,
+        };
+        let (elastic, plastic, sheared) = material.project(&trial, point.plastic, dt, state);
         let updated = Point {
             position,
             velocity,
             affine: gradient,
             elastic: trial.rebuild(elastic),
             plastic: point.plastic + plastic,
+            sheared: point.sheared + sheared,
             ..*point
         };
         if !elastic.into_iter().all(positive)
             || !updated.plastic.is_finite()
+            || !updated.sheared.is_finite()
             || !positive(updated.volume())
         {
             return NONFINITE;
@@ -379,6 +427,16 @@ mod tests {
         static_friction: 0.0,
         friction_range: 0.0,
         inertial_scale: 0.0,
+        clay: 0.0,
+        strength: 0.0,
+        strength_gradient: 0.0,
+        mudline: 0.0,
+        rate_coefficient: 0.0,
+        reference_rate: 0.0,
+        remoulded: 1.0,
+        ductility: 0.0,
+        buoyancy: 0.0,
+        tension: 0.0,
     };
     const CONTROL: Control = Control {
         gravity: ZERO,
@@ -396,6 +454,7 @@ mod tests {
         rest_volume: 0.001,
         plastic: 0.0,
         material: 0.0,
+        sheared: 0.0,
     };
 
     fn scatter(points: &[Point], nodes: &mut [Node], active: &mut [u32]) -> i32 {
@@ -474,6 +533,9 @@ mod tests {
                     planes.as_ptr(),
                     &CONTROL,
                     DT,
+                    core::ptr::null(),
+                    0,
+                    core::ptr::null_mut(),
                 )
             };
             assert_eq!(moved, expected);

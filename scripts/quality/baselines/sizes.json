@@ -16340,6 +16340,12 @@
       "grew": 1
     },
     {
+      "date": "2026-11-30",
+      "commit": "earth-01-clay-contact",
+      "reason": "EARTH-01 physics/granular-mpm grows from 6989 to 9323 B gzip, moving the 7245 B ceiling to 9603 B, for the Edmund Fitzgerald bow impact: undrained clay (rate-dependent, remoulding, submerged weight) and two-way rigid contact that reads the bodies port and holds the reaction through bodyForces. The contact table shares the accepted-step commit with the points, so splitting it into another entry would uncouple the momentum ledger from the trial it belongs to. The plain and shared SIMD assets grow from 16988 to 20473 B raw (6742 to 8102 and 8109 B gzip). Core and stage gain zero bytes.",
+      "grew": 1
+    },
+    {
       "date": "2026-11-28",
       "commit": "fluid-04-kiln-draught",
       "reason": "FLUID-04 optional physics/smoke-flow starts at 3834 B gzip under a 4090 B ceiling. Chamber input, conserved transport fields and the native acceptance path share one optional entry. Splitting these would repeat placement and state validation. Each lazy plain and shared SIMD asset is 8043 B gzip. Core and stage gain zero bytes.",
@@ -18193,7 +18199,7 @@
     "@margoengine/physics/gpu-cloth": 25770,
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7986,
-    "@margoengine/physics/granular-mpm": 7245,
+    "@margoengine/physics/granular-mpm": 9603,
     "@margoengine/physics/gravity-current": 9756,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
