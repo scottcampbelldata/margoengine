@@ -1,12 +1,14 @@
 import { Engine } from '@margoengine/core';
-import { Planet } from '@margoengine/creative/planet';
+import { Planet, PLANET_MOONLIGHT_INTENSITY } from '@margoengine/creative/planet';
 import { OrbitControls } from '@margoengine/controls/orbit';
-import { AstroSky, fetchBrightStarCatalog, subsolarPoint, sunPosition } from '@margoengine/sky/astro';
+import { AstroSky, fetchBrightStarCatalog, moonPosition, subsolarPoint, sunPosition } from '@margoengine/sky/astro';
+import { moonlight } from '@margoengine/sky/moonlight';
 import { MilkyWay } from '@margoengine/sky/milky-way';
 import { degrees, sunDirectionFrom } from '@margoengine/sky/sun';
 import { PostStack } from '@margoengine/post/stack';
 import { Bloom } from '@margoengine/post/bloom';
 import { Tonemap } from '@margoengine/tonemap';
+import { warmUp } from '@margoengine/quality/warm';
 import { demoStatus } from 'margo-demo-status';
 
 const $ = (selector) => document.querySelector(selector);
@@ -25,6 +27,10 @@ const clock = () => `${pad(Math.floor(timeInput.value / 60))}:${pad(timeInput.va
 const moment = () => new Date(`${dateInput.value || '2027-03-20'}T${clock()}:00Z`);
 const place = (value, plus, minus, digits = 1) => `${Math.abs(value).toFixed(digits)}° ${value >= 0 ? plus : minus}`;
 const turnDegrees = 180 / Math.PI;
+// Moonlight above the air (no extinction: a moon straight up through none), relative to the full moon's, so the
+// planet's moonlit night follows the real phase.
+const aboveAir = (phase) => moonlight(phase, [0, 1, 0], 0);
+const fullMoon = aboveAir(1).illuminance;
 
 function size() {
   const bounds = canvas.getBoundingClientRect(), density = Math.min(devicePixelRatio, 2);
@@ -44,6 +50,8 @@ function setTime() {
   const date = moment();
   $('#time-value').textContent = clock();
   earth.setSunDirection(sunPosition(date, pole, { refraction: false }).direction);
+  const moon = moonPosition(date, pole, { refraction: false }), light = aboveAir(2 * moon.illumination - 1);
+  earth.setMoonlight({ direction: moon.direction, color: light.color, intensity: (PLANET_MOONLIGHT_INTENSITY * light.illuminance) / fullMoon });
   astro.options.date = date;
   const sun = subsolarPoint(date);
   $('#latitude').textContent = place(sun.latitude.degrees, 'N', 'S');
@@ -104,18 +112,21 @@ async function start() {
   }
   engine.onError = fail;
   const url = (name) => new URL(`./${name}`, import.meta.url).href;
-  const [catalog, planet] = await Promise.all([
-    fetchBrightStarCatalog(url('bright-stars.gz'), { signal: lifetime.signal }),
+  // The sky and post stack attach as soon as the small star catalogue arrives, so their pipelines compile while the
+  // planet's maps are still downloading and decoding rather than after them.
+  const [planet] = await Promise.all([
     Planet.attach(engine, {
       dayMap: url('earth-day.webp'), nightMap: url('earth-night.webp'), specularRoughnessMap: url('earth-shine.webp'),
       clouds: url('earth-clouds.webp'), radius: 1, tilt: 0, atmosphere: { color: [0.32, 0.6, 1], intensity: 1.35 }, signal: lifetime.signal,
     }),
+    fetchBrightStarCatalog(url('bright-stars.gz'), { signal: lifetime.signal }).then((catalog) => {
+      // The stars and the Milky Way over the whole sphere, as seen from orbit: no horizon and no air.
+      astro = AstroSky.attach(engine, { ...pole, date: moment(), timeScale: 0, catalog, horizon: false, brightness: 8, pointSize: 1 });
+      MilkyWay.attach(engine, { astro, horizon: false, surfaceBrightness: 17.6, clouds: 1 });
+      PostStack.attach(engine, [new Bloom({ strength: 0.22 }), new Tonemap({ curve: 'agx', exposure: 0.15, contrast: 1.12, vignette: 0.25 })]);
+    }),
   ]);
   earth = planet;
-  // The stars and the Milky Way over the whole sphere, as seen from orbit: no horizon and no air.
-  astro = AstroSky.attach(engine, { ...pole, date: moment(), timeScale: 0, catalog, horizon: false, brightness: 8, pointSize: 1 });
-  MilkyWay.attach(engine, { astro, horizon: false, surfaceBrightness: 17.6, clouds: 1 });
-  PostStack.attach(engine, [new Bloom({ strength: 0.22 }), new Tonemap({ curve: 'agx', exposure: 0.15, contrast: 1.12, vignette: 0.25 })]);
   orbit = OrbitControls.attach(engine);
   Object.assign(orbit, { enableDamping: true, dampingFactor: 0.12, enablePan: false, minDistance: 1.6, maxDistance: 7, rotateSpeed: 0.6 });
   orbit.connect(canvas);
@@ -124,6 +135,8 @@ async function start() {
   orbit.update(0);
   orbit.saveState();
   setTime();
+  // Every feature's pipelines compile in parallel with the async API before the first visible frame, not on it.
+  await warmUp(engine, { signal: lifetime.signal });
   draw();
   await engine.gpu.queue.onSubmittedWorkDone();
   if (lifetime.signal.aborted) return;
