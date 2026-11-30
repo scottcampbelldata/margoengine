@@ -291,6 +291,8 @@ try {
   });
   const samplingAudit = () => {
     window.samplingAudit = { textures: [], pipelines: [] };
+    // Firefox's first blank page has no WebGPU (KB-EXTDEMO-FACE1).
+    if (typeof GPUDevice === 'undefined') return;
     for (const name of ['createTexture', 'createRenderPipeline', 'createRenderPipelineAsync']) {
       const original = GPUDevice.prototype[name];
       GPUDevice.prototype[name] = function (descriptor) {
@@ -317,6 +319,13 @@ try {
     } else {
       assert.ok((await page.locator('#clip option').count()) > 0);
       await page.locator('#clip').selectOption({ label: 'Idle' });
+      // The soft shadow noise turns on every frame whose clock moves, paused or not (KB-LOOK-TV-PENUMBRA1), and the
+      // keyboard orbit below moves the clock: hold the noise still, as the clock holds the body, so a frame compares
+      // by its camera and face alone (KB-EXTDEMO-FACE1).
+      await page.evaluate(() => {
+        const shadows = window.extensionDemo.stage.engine.plugins.get('shadows');
+        if (shadows) shadows.options.jitter = false;
+      });
       const frame = () =>
           page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))),
         sliders = page.locator('#morphs input');
@@ -428,9 +437,11 @@ try {
         { reducedMotion: 'reduce' },
         (media) => openDemo(demo, media),
         async (still) => {
+          // Reduced motion pauses playback (a page opened so starts paused; emulated, the media change lands within a
+          // frame), and switching clips keeps it paused (KB-EXTDEMO-FACE1).
+          await still.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
           const playing = still.locator('#pause');
-          if ((await playing.getAttribute('aria-pressed')) === 'true') await playing.click();
-          assert.equal(await playing.getAttribute('aria-pressed'), 'false', 'Playback did not resume');
+          assert.equal(await playing.getAttribute('aria-pressed'), 'true', 'Playback ignored reduced motion');
           await still.locator('#clip').selectOption({ label: 'Walking' });
           assert.equal(await playing.getAttribute('aria-pressed'), 'true', 'Clip switching ignored reduced motion');
           await still.locator('#expression').selectOption({ label: 'Surprised' });

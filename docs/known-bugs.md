@@ -2210,12 +2210,41 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   read neutral grey in the frame (it reads brown), or only its sun colour should be grey. Reading the frame's red over
   blue alone proves nothing, because the clear frame is brown too.
 
-### Open 2026-11-29: the extension demo check fails before its end on Edge and Firefox (KB-EXTDEMO-FACE1, scripts; found by lane D)
+### Fixed 2026-11-29: the extension demo check failed before its end on Edge (KB-EXTDEMO-FACE1, scripts; found by lane D)
 
 - **Repro:** main 1da619dbec, built, `node scripts/modern-extension-tests.js` (in `modern:test:extensions`): Edge 158
-  fails "Reset view did not restore the camera" (1 !== 0); native Firefox 161.0 fails earlier, "Neutral preset did not
-  reset the face" (1 !== 0). One run each, with other GPU work on the PC. Both are before the reduced-motion step.
-- **Cause:** not traced. Each compares two canvas screenshots byte for byte.
+  failed "Reset view did not restore the camera" (1 !== 0); past it, "Clip switching ignored reduced motion"; native
+  Firefox 161.0 also logged "GPUDevice is not defined".
+- **Cause:** the check drifted, not the demo. (1) Since 5feaab3d71 (KB-LOOK-TV-PENUMBRA1) the soft shadow noise turns
+  a step on every frame whose clock moves, paused or not, and the keyboard-orbit step moves the clock 100 ms: the
+  camera came back exactly (position and target equal to the digit) while 18,883 pixels of the robot and its shadow
+  differed, by up to 53. (2) eecdb001ca moved the reduced-motion step through `inMedia` and on the way made it resume
+  playback and expect a clip switch to pause it again, which the demo never did; the old step turned reduced motion
+  on a running page, waited a frame, and checked the switch kept it paused. (3) The sampling audit init script patched
+  `GPUDevice` in every document, and Firefox's first blank page has none.
+- **Fix:** the face and camera steps set the demo's `shadows.options.jitter = false` (a live option), as the fixed
+  clock already holds the body; the reduced-motion step waits a frame and checks playback is paused before and after
+  the clip switch; the audit returns where WebGPU is absent. Edge 158 passes to the end (RTX A6000).
+- **Regression:** scripts/modern-extension-tests.js itself, in `modern:test:extensions`.
+
+### Open 2026-11-29: Firefox canvas screenshots miss the latest frame in the extension demo check (KB-FF-CANVASSTALE1, scripts or below Margo; found by lane E)
+
+- **Repro:** native Firefox 161.0, `node scripts/modern-extension-tests.js` after KB-EXTDEMO-FACE1: 1 of 3 runs passed;
+  the others failed a different byte-exact step each ("Pausing reset the expression", "Expression did not return to
+  neutral", "Clip switching reset the expression", "Expression 1 did not change the face: 0").
+- **Measured:** the animator's clock and state were right at each failure. With a 500 ms wait before a second
+  screenshot the face steps passed 2 of 2 runs and the second picture matched the first, so the screenshot two frames
+  after a change can show an older frame. Waiting for `queue.onSubmittedWorkDone()` as well did not settle it (1 of 3).
+  Same shape as KB-FF-BUOYSEEK1.
+- **Cause:** not known: Firefox's canvas presentation or Playwright's BiDi capture timing. A fixed wait is not a fix.
+
+### Open 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core or stage; found by lane E)
+
+- **Repro:** native Firefox 161.0, `node scripts/modern-extension-tests.js`, once in six runs: an unhandled MargoError
+  "Graph executing" (reentrancy) from `examples/extension-demo.ts:37` (pagehide) through `stage.dispose`,
+  `engine.dispose`, `removePlugin`, `removeOwner` and `idle` in packages/core/dist/plugin.js.
+- **Cause:** not traced: a dispose that lands while the frame graph is executing, which should wait for the frame or
+  be refused with a usable route, not throw from a pagehide handler.
 
 ### Fixed 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, materials; found by KB5076)
 
