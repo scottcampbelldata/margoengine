@@ -5267,6 +5267,44 @@ That is the at-the-state-of-the-art claim `docs/limits.md` records, and a fix in
 - the bed's volume balances to rounding, and one crater serves FIRE-05, EARTH-03 and the dam;
 - several charges are handled, the errors are coded, and the data is in the notices.
 
+## Pass 35, 2026-11-30 (`main` at f0e7ed4d1)
+
+### EARTH-06 impact and explosion cratering, return check after a law change (`@margoengine/physics/crater`, commit 82c7f6a2d, generated files f0e7ed4d1), owner Claude: VERIFIED (82c7f6a2d, 2026-11-30)
+
+The check covers the law change, the refit, and what they touched.
+- **The law change:**
+  - one tapered launch law for the blanket, the blocks and the spoil (Housen and Holsapple 2011);
+  - a central vent that throws nothing past the reach;
+  - the mound's fallback.
+- **The refit:** Sedan's.
+- **What they touched:** the vfx debris colours and the Fauld scene.
+
+**Checked.**
+- `tests/crater.test.js`, `crater-secondaries`, and `tests/coupling/crater.test.js`, `breach-blast` and `gravity-current`, with `explosive` and `coupling/explosive`: 61 tests, 61 pass.
+- `packages/vfx/test/debris.test.js`: 9 pass. `packages/terrain/test/crater.test.js`: 8 pass. `packages/scenes/test/fauld.test.js`: 25 pass.
+- All on packages built from f0e7ed4d1.
+
+**Fitted and held out, labelled honestly.**
+- **Fitted:**
+  - `MOUND_SLOPE` 4.52, least squares on Danny Boy (true crater dug out) and Cabriolet (Toman's TENSOR estimate), with the test checking the least-squares slope to 0.02;
+  - `COHERENT_SHARE` 0.0646 and `COHERENT_EXPONENT` 1.95, on Sedan;
+  - the launch constant 1.32, unchanged, on Sedan's half within 2 radii.
+- **Held out:**
+  - Schooner's fallback, Teapot ESS's fallback, Fauld's largest secondary and its count bound, Sedan's blanket, and Sedan's largest secondary (semi-held-out), each judged below.
+
+**The points asked, judged.**
+1. **Schooner's fallback (0.456 against 0.406, +12%).** The reference is Toman's TENSOR estimate of the true crater, a published code estimate, since Schooner's true crater was never dug. The test says so and holds the law nearer than the flat share the same two craters fit. No published law for a buried burst's fallback was found, and the data support no derived scatter, so this is a held-out comparison with the best published estimate. It passes as that and no more.
+2. **Teapot ESS (0.27 against about 0.29, within ±0.1).** Nordyke's (1961) Fig. 22b is drawn from measured sand columns, and ±0.1 is the stated reading of that drawing, so the bound is the reading's own. It counts as a held-out check, a weak one, and it is the only alluvium true crater found, as `docs/limits.md` says.
+3. **`moundSpeed`, 71 m/s at Sedan.** It is not fitted: it is the fastest a launch at atan(`MOUND_SLOPE`) can leave and still land inside the crater, 1.54√(gR). Nor is it contradicted. Sedan's mound spalled at 32 to 35 m/s and was then driven up by its gas at about 26 m/s² until it vented at 2.8 s (Nordyke and Williamson 1965, section 7.3), so 71 m/s lies within the speeds the mound measured over its rise. The doc comment states this.
+4. **No ring and a monotone deposit: done.** The ground round Sedan's crater thins ring by ring over 16 quarter-radius rings from the rim. Before the taper, the thickest ring stood a quarter radius out. Nothing piles up at the reach: nothing is thrown from the vent.
+5. **The ledger closes.** dug = lifted + compacted + launched, launched = landed + left the bed, and the bed's change = −dug + lifted + landed bulk, each to 1e−9. The apparent crater is the true one less its fallback, within 26% of Scooter's measured volume.
+
+**Held-out results.**
+- Fauld's largest secondary is 8.9 to 9.4% over five seeds, inside Roberts's measured 4 to 11.5%. Its count, 68 to 80 over 5 m, sits under the "a few thousand" upper bound.
+- Sedan's blanket is 69 and 96% within 3 and 10 radii against the measured 80 and 97, nearer than Housen and Holsapple's 64 and 83 on the same datum.
+- Sedan's largest secondary is 27 m, nearer the measured 40 to 60 m than point-source scaling's 22.
+- The old 33 m/s rim-spall comparison is removed, with its reason stated: the launch now tapers to zero at the rim.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
