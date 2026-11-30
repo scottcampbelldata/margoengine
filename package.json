@@ -167,6 +167,7 @@
     "check:pinned-math": "node scripts/check-pinned-math.mjs",
     "check:kernel-stamps": "node scripts/check-kernel-stamps.mjs",
     "check:banned-terms": "node scripts/check-banned-terms.mjs",
+    "check:co-author": "node scripts/check-co-author.mjs",
     "rebase:main": "node scripts/rebase-main.mjs",
     "measure:size": "node scripts/measure-size.js",
     "proofs": "node examples/package-benchmarks/proofs/run.mjs",

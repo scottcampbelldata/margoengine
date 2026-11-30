@@ -1112,7 +1112,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fit the schools of fish", publish only density plots (Fig 3, Fig 8, no fractions), and leave out what decides the
   outcome here: radius or width, normalized or raw sums, the start, a wall rule and a length and time scale for a
   tank. So no published model with published values reaches Fig 4A's fractions; the bounds stand. Not landed.
-  Left to Scott, with the bird misses: which bar point 2 uses for the fish.
+  Open: no published model with published values reaches Fig 4A; bar unchanged (manager, 2026-11-29: lowering it to a
+  trend would loosen it).
 
 ### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
 
