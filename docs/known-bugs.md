@@ -10286,9 +10286,10 @@ The low camera check isolates the original band mechanism. The original film sti
   with the manager's go.
 - **Regression:** "a tensile seam rejects points outside its material cell and purely face-aligned triangles" in
   `packages/physics/tests/coupling/volumetric-cut.test.js`.
-- **Open for the SOFT-04 owner (KB-SOFT-FLATCELLMSG1):** `SoftBodyDesc.setCells` (`packages/physics/src/soft.ts`, the flat-cell
-  check) says "Cell N must be flat: its four particles lie in one plane." when it refuses a flat cell; it should say the
-  cell must not be flat. Not changed here: soft.ts is the laptop session's file.
+- **Fixed 2026-11-29 by the SOFT-04 owner (KB-SOFT-FLATCELLMSG1):** `SoftBodyDesc.setCells` said "Cell N must be flat: its
+  four particles lie in one plane." when it refused a flat cell; it now says "Cell N is flat: its four particles lie in one
+  plane; move one off it so the cell has a volume." Regression: "the cell builders and setters check what they are given"
+  in `packages/physics/tests/soft-cells.test.js`.
 
 ### Fixed 2026-11-28: a tracked vehicle facing along its up axis ignored every steer (KB-PHYS-TRACKEDUP1, physics)
 
@@ -29827,12 +29828,21 @@ depth-averaged effect. Its large-scale breach and soil uptake need the hydraulic
 entrainment fields before that scene consumes replayable discharge.
 Run `packages/physics/tests/coupling/viscoplastic.test.js` for the varying-inlet regression.
 
-### Open gas-shell topology and gas-field coupling (SOFT-06)
+### Fixed 2026-11-29: gas-shell topology and gas-field coupling (SOFT-06)
 
-A closed pressurized shell deforms and transfers impulses through the real rigid contact ports. Tearing an edge
-currently leaves the triangles connected, so the gas stays in its chamber. A pressure vessel that opens dynamically
-will need membrane topology changes and an opening/flow contract. Solver output exposes live recorded pressure and
-volume. A changing atmospheric field requires an application update until the shared pressure ports are available.
+A closed pressurized shell deforms and transfers impulses through the real rigid contact ports. The opening part was
+already closed: `body.openVent({particle, area})` lets the gas out through an orifice with the jet's thrust
+(src/soft-vent.ts), and a membrane given `burstStretch` tears where it is stretched past it, loses its gas and reports
+`soft.onBurst` (tests/soft-vent.test.js). The field part: the gas's ambient pressure was a fixed number, so a balloon
+near a blast or in a storm's low did not feel it. `SoftBodies.overpressure` now takes a pressure field (a function of
+point and time, or a source with `pressureAt`, such as FIRE-04's `BlastSolver`): its area-weighted mean over the faces
+is added to the gas's ambient pressure, and each face's departure from the mean pushes the face. Without a field the
+fixed ambient stays. The blast's field is closed form and takes no reaction, so the read is one-way (docs/limits.md,
+gas bodies in an air pressure field).
+
+- **Regression:** `packages/physics/tests/coupling/gas-overpressure.test.js`: a uniform field equals the higher fixed
+  ambient bit for bit, a linear field gives -grad p V of momentum, and a balloon 4 m from 1 kg of TNT reads the blast's
+  mean, is squeezed to 67% and pushed 5.7 N s away.
 
 ### Loose road surface persistence (DYN-04 / EARTH-05)
 

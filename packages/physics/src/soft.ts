@@ -2492,7 +2492,7 @@ export class SoftBodyDesc {
       if (new Set(four).size !== 4)
         throw softError(`Cell ${t} repeats a particle; a cell needs four different particles.`);
       if (!(Math.abs(tetDeterminant(this.positions, four[0]!, four[1]!, four[2]!, four[3]!)) > MIN_TET_DETERMINANT))
-        throw softError(`Cell ${t} must be flat: its four particles lie in one plane.`);
+        throw softError(`Cell ${t} is flat: its four particles lie in one plane; move one off it so the cell has a volume.`);
       next.push(...four);
     }
     this.cells = next;
@@ -2986,6 +2986,8 @@ export class SoftBody {
   /** @internal */ triangleList = new Uint32Array(0);
   /** @internal The wall of the cavity a body of cells holds its gas in, wound to face out of the gas, or null. */
   chamber: Uint32Array | null = null;
+  /** @internal The gas's own ambient pressure, Pa, that the world's overpressure field is added to (SoftBodies.overpressure). */
+  ambientBase = 0;
   /** @internal The fixed body that holds this body's surface collider, once it has one. */
   surface: PhysicsBody | null = null;
   /** @internal The settings its surface collider was made with, to make it again on a snapshot's restore. */
@@ -4268,6 +4270,17 @@ export class SoftBodies implements PhysicsAttachment {
   /** Per particle row, the water's steady acceleration this step (x, y, z), taken in each substep. */
   private waterAccel = new Float64Array(0);
   private readonly airSample: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
+  /**
+   * The air's pressure over each gas body's own ambient pressure, Pa, as a function of the point and the time or a source
+   * with `pressureAt(point, time)` such as `@margoengine/physics/explosive`'s `BlastSolver`, or null (the default: the fixed
+   * `ambientPressure` of each body's fill). It is sampled at the middle of every face of each body that holds a gas, at the
+   * middle of the step on the world's clock. Its area-weighted mean over the surface is added to the gas's ambient
+   * pressure, what the shell and its vents push against, so a balloon is squeezed as a shock passes over it; each face's
+   * departure from that mean pushes the face, -(p - mean) A n, so the shock's front pushes it away. Over a closed surface
+   * the two are the field's whole pressure load, -sum p A n. One-way: the body takes the field's load and does not change
+   * the field (docs/limits.md, soft volumes).
+   */
+  overpressure: ((point: Vec3, time: number) => number) | { pressureAt(point: Vec3, time: number): number } | null = null;
 
   /** The threads the bodies of cells are solved on ({@link SoftBodiesOptions.threads}). */
   readonly threads: number;
@@ -4955,6 +4968,7 @@ export class SoftBodies implements PhysicsAttachment {
     c.vb_on[body.handle] = body.chamber ? CELL_GAS_MODE : GAS_VOLUME_MODE;
     c.vb_target[body.handle] = gas;
     c.vb_ambient[body.handle] = ambientPressure;
+    body.ambientBase = ambientPressure;
   }
 
   /** @internal The chamber's current pressure follows its live volume. */
@@ -6113,6 +6127,7 @@ export class SoftBodies implements PhysicsAttachment {
     this.runCues(dt);
     this.clock += dt;
     this.applyForces(this.columns(), dt);
+    this.airPressure(dt);
     this.vent(dt);
     const h = dt / this.substeps,
       g = this.physics.gravity,
@@ -6998,6 +7013,76 @@ export class SoftBodies implements PhysicsAttachment {
         c.ax[i] = c.ax[i]! + force[0]! / total;
         c.ay[i] = c.ay[i]! + force[1]! / total;
         c.az[i] = c.az[i]! + force[2]! / total;
+      }
+    }
+  }
+
+  /**
+   * The air's overpressure field on each body that holds a gas (SoftBodies.overpressure): the area-weighted mean over its
+   * faces added to the gas's own ambient pressure, and each face's departure from the mean as a force on its corners, a
+   * third each, held over the step. Without a field, each gas's ambient pressure is its own again.
+   */
+  private airPressure(dt: number): void {
+    const field = this.overpressure,
+      c = this.columns(),
+      time = this.clock - dt / 2;
+    for (const body of this.bodies) {
+      const row = body.handle;
+      if (c.vb_on[row] !== GAS_VOLUME_MODE && c.vb_on[row] !== CELL_GAS_MODE) continue;
+      if (field === null) {
+        if (c.vb_ambient[row] !== Math.fround(body.ambientBase)) c.vb_ambient[row] = body.ambientBase;
+        continue;
+      }
+      const list = body.triangleList,
+        first = body.firstParticle,
+        faces = list.length / 3,
+        // Per face: its pressure, then twice its area vector along the outward normal.
+        load = new Float64Array(4 * faces);
+      let sum = 0,
+        area = 0,
+        // Whether every face reads one pressure: then that pressure is the mean, exactly.
+        even = true;
+      for (let f = 0; f < faces; f++) {
+        const a = first + list[3 * f]!,
+          b = first + list[3 * f + 1]!,
+          d = first + list[3 * f + 2]!,
+          ux = c.x[b]! - c.x[a]!,
+          uy = c.y[b]! - c.y[a]!,
+          uz = c.z[b]! - c.z[a]!,
+          vx = c.x[d]! - c.x[a]!,
+          vy = c.y[d]! - c.y[a]!,
+          vz = c.z[d]! - c.z[a]!,
+          nx = uy * vz - uz * vy,
+          ny = uz * vx - ux * vz,
+          nz = ux * vy - uy * vx,
+          middle: Vec3 = [
+            (c.x[a]! + c.x[b]! + c.x[d]!) / 3,
+            (c.y[a]! + c.y[b]! + c.y[d]!) / 3,
+            (c.z[a]! + c.z[b]! + c.z[d]!) / 3,
+          ],
+          p = typeof field === 'function' ? field(middle, time) : field.pressureAt(middle, time);
+        if (!Number.isFinite(p))
+          throw softError(`The overpressure field gave ${p} Pa at a face; give a finite pressure in Pa.`);
+        const twice = Math.sqrt(nx * nx + ny * ny + nz * nz);
+        load.set([p, nx, ny, nz], 4 * f);
+        even &&= p === load[0];
+        sum += p * twice;
+        area += twice;
+      }
+      const mean = even ? load[0] ?? 0 : area > 0 ? sum / area : 0;
+      c.vb_ambient[row] = body.ambientBase + mean;
+      for (let f = 0; f < faces; f++) {
+        // A third of -(p - mean) A n on each corner, A n half the cross product.
+        const k = -(load[4 * f]! - mean) / 6;
+        if (k === 0) continue;
+        for (let j = 0; j < 3; j++) {
+          const r = first + list[3 * f + j]!,
+            w = c.w[r]!;
+          if (w === 0) continue;
+          c.ax[r] = c.ax[r]! + k * load[4 * f + 1]! * w;
+          c.ay[r] = c.ay[r]! + k * load[4 * f + 2]! * w;
+          c.az[r] = c.az[r]! + k * load[4 * f + 3]! * w;
+        }
       }
     }
   }
@@ -8385,6 +8470,7 @@ const SNAPSHOT_SKIP = new Set([
   'femMaxLinearIterations',
   'femMaxDenseDofs',
   'airSample',
+  'overpressure',
   'bound',
 ]);
 

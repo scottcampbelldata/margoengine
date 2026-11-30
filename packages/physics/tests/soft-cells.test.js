@@ -288,7 +288,8 @@ test('the cell builders and setters check what they are given', async () => {
   const { soft } = await create();
   assert.throws(() => SoftBodyDesc.box([0, 0, 0], [1, 1, 1], [2, 2, 3]), softRefusal, 'cells are cubes');
   const flat = new SoftBodyDesc([0, 0, 0, 1, 0, 0, 0, 1, 0, 1, 1, 0]);
-  assert.throws(() => flat.setCells([0, 1, 2, 3]), /flat/);
+  // It says what is wrong with the cell, not what it must be (KB-SOFT-FLATCELLMSG1: it read 'must be flat').
+  assert.throws(() => flat.setCells([0, 1, 2, 3]), /Cell 0 is flat: .* move one off it so the cell has a volume/);
   assert.throws(() => flat.setCells([0, 1, 2, 9]), /not a particle/);
   assert.throws(() => flat.setCells([0, 1, 2]), /four/);
   assert.throws(() => SoftBodyDesc.box([0, 0, 0], [1, 1, 1], [1, 1, 1], rubber({ poissonRatio: 0.5 })), softRefusal);

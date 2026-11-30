@@ -2658,6 +2658,28 @@ console.log(ball.centerOfMass(), ball.surfaceVolume());
   for (let i = 0; i < 120; i++) physics.step();
   console.log(balloon.gasState()?.pressure, balloon.centerOfMass());
   ```
+- **A blast and other pressure fields.** `soft.overpressure` (default null: each fill's fixed `ambientPressure`) is the
+  air's pressure over that ambient, Pa: a function `(point, time) => Pa` or anything with `pressureAt(point, time)`, such as
+  the `BlastSolver` of `@margoengine/physics/explosive`. Each step it is read at the middle of every face of each body that
+  holds a gas: the faces' area-weighted mean is added to the gas's ambient pressure (what the shell and its vents push
+  against, `gasState().ambientPressure`), and each face's departure from the mean pushes that face, so a balloon near a
+  charge is squeezed as the shock passes and pushed away by its front. The read is one way: the body does not change the
+  field. A shock lasts milliseconds, so step a few times faster than it (the field is read once a step).
+
+  <!-- example:node -->
+  ```js
+  import { Physics } from '@margoengine/physics';
+  import { SoftBodies, SoftBodyDesc } from '@margoengine/physics/soft';
+
+  await Physics.load();
+  const physics = new Physics(null, { gravity: [0, 0, 0] });
+  const soft = await SoftBodies.attach(physics);
+  const balloon = soft.create(SoftBodyDesc.sphere([0, 1, 0], 0.5).setGasPressure({ pressure: 102_000 }));
+  // A pressure gradient of 40 Pa/m along x, as a passing wave front: the balloon is pushed toward -x.
+  soft.overpressure = ([x]) => 40 * x;
+  for (let i = 0; i < 60; i++) physics.step();
+  console.log(balloon.gasState()?.ambientPressure, balloon.centerOfMass());
+  ```
 - **Directing it for film.** `body.cue({at, ...})` places an event on the soft world's clock (`soft.time`, seconds): an
   `impulse` on the whole body, a `poke` (an impulse falling off from a point), a `blast` from a centre, a `vent`, a
   `closeVents` or a `target` shape, and for a cloth a `gust` (`{center, radius, velocity, duration}`: wind added to the air
