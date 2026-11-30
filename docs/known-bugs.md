@@ -2391,6 +2391,49 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   The fixed kernel adds Mage mid s11 (3 against 2). The floor is to be measured again on one pinned commit through the
   freeze guard (rulings R10 and R11), not compared against floor v2.
 
+### Open 2026-11-30: kernel commit f125479f01 moved 20 of the 63 ragdoll push cells and put Ranger's and Mage's middle bands over floor v2 (KB-RAGDOLL-DAMPKICKCELLS1, ragdoll, physics kernel)
+
+- **Owner:** physics lane P, DYN-01 (Claude (laptop) claim, docs/physics-work-queue.md), by the manager's ruling of
+  2026-11-30: a kernel commit that moves the ragdoll cells and puts main over the floor gets an Open per-figure row against
+  its owner. The commit's own entry, KB-PHYS-DAMPKICK1 (physics solver), names no ragdoll cell.
+- **Repro:** `packages/ragdoll/scripts/push-sweep.mjs --bands` (140 pushes a band a seed, seeds 1, 7 and 11), floor v2's
+  main table (main cd8ab9c3ec, before f125479f01; KB-RAGDOLL-SEEDSANMID1) against the "main" columns of the table of
+  KB-RAGDOLL-FINECONECELLS1 (main 3884dda716, which holds f125479f01 and is before 583902ec28).
+- **Attribution, isolated:** `git log cd8ab9c3ec..3884dda716` over `packages/physics/kernel/src`, the built kernel
+  (`wasm.ts`, `wasm-scalar.ts`, `wasm-threads.ts`) and `packages/ragdoll/src` lists f125479f01 alone. The ragdoll's other
+  packages (`animator`, `rigging`, `math`, `core`) did not change in the range. The other physics files that changed
+  (hull-girder, structure, crater, loads, falling, pbf, hydraulics, ship-ride, granular-mpm) are not in the 53-file import
+  graph of the `@margoengine/physics` root that the ragdoll loads (checked on 3884dda716). So the pair isolates
+  f125479f01. The two commits were not run one by one; the two tables were measured at different times on frozen copies.
+- **The 20 cells, falls before (cd8ab9c3ec) and after (3884dda716):**
+
+  | Figure | Band | Seed | Before | After |
+  | --- | --- | --- | --- | --- |
+  | Ranger | middle | 1, 7, 11 | 0, 0, 0 | 1, 1, 1 (floor v2 0) |
+  | Mage | middle | 1, 7, 11 | 2, 1, 1 | 4, 3, 2 (floor v2 2) |
+  | RiggedFigure | middle | 1, 7, 11 | 7, 7, 7 | 6, 6, 6 |
+  | Seed-san | low | 7 | 10 | 11 |
+  | Knight | high | 1, 7 | 4, 4 | 3, 3 |
+  | Barbarian | high | 7 | 1 | 0 |
+  | Ranger | high | 1, 11 | 3, 3 | 4, 4 |
+  | Mage | high | 1, 7 | 4, 3 | 3, 4 |
+  | Seed-san | high | 7, 11 | 16, 17 | 15, 16 |
+  | RiggedFigure | high | 7 | 18 | 17 |
+
+  Ten cells fell more (Ranger middle and high, Mage middle, Mage high s7, Seed-san low s7) and ten fewer. Totals low/mid/high,
+  seeds 1/7/11: before 14/24/48, 13/23/48, 14/23/49; after 14/26/47, 14/25/45, 14/24/49. The other 43 cells hold their
+  counts. Over floor v2 after the commit: Ranger middle (1 on every seed against 0) and Mage middle s1 and s7 (4 and 3
+  against 2).
+- **Cause so far:** not traced. f125479f01 splits the damping into a half before the substep's loads and a half after its
+  relaxing passes, in place of one implicit factor on the kicked speed. Which cell moves which way, and whether the new damping or the old
+  one is the truer on a standing figure pushed, is not known.
+- **Floor:** floor v3 (KB-RAGDOLL-SEEDSANMID1's bullet "Floor v3, the D2 floor on the fixed kernel", main 4ba7326d3b) now holds
+  Ranger mid 1 (v2 0) and Mage mid 4 (v2 2, the D2 table's 1). A new floor does not close this row.
+- **Done when:** a trace of one moved cell (for example Mage pushed left at 0.9 m/s, seed 1, middle band, main against
+  the kernel with the old damping, world hash and contact columns each frame) shows the movement is the right one, or
+  shows the wrong one and it is fixed in the kernel with a regression test. Only a trace closes it; no floor, table or
+  count does.
+
 ### Open 2026-11-30: since 0abfaa7eef a plate of two or four colliders slides more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
 
 - **Owner:** physics lane P, DYN-01 (Claude (laptop) claim), with KB-PHYS-FINECONE1.
