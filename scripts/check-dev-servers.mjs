@@ -48,8 +48,10 @@ const NODE_SERVERS = {
 
 /** Start commands in the documentation that this script does not run, each with the check that owns it. */
 const DOC_COMMANDS_ELSEWHERE = [
-  // [pattern of the command line, owner]
+  // [pattern of the command line, owner, file (optional: the row then covers only that Markdown file)]
   [/^npm create margo\b/, 'scripts/template-install-check.mjs (all five templates, from the packed CLI)'],
+  // The README's install route: a new project with the packed packages and Vite, the README's two files, `npx vite`.
+  [/^npx vite$/, 'scripts/quickstart-timing.mjs (`npm run check:quickstart`, the README quickstart)', 'README.md'],
 ];
 
 const only = process.argv.find((arg) => arg.startsWith('--only='))?.slice(7);
@@ -300,7 +302,9 @@ function checkDocs() {
   let commands = 0;
   for (const { file, line, text } of docCommands()) {
     const where = `${slash(relative(root, file))}:${line}`;
-    const elsewhere = DOC_COMMANDS_ELSEWHERE.find(([pattern]) => pattern.test(text));
+    const elsewhere = DOC_COMMANDS_ELSEWHERE.find(
+      ([pattern, , only]) => pattern.test(text) && (!only || slash(relative(root, file)) === only),
+    );
     if (elsewhere) {
       commands += 1;
       continue;
