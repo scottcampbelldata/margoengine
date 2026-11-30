@@ -322,8 +322,11 @@ export function snowNight(options: SnowNightOptions = {}): SnowNightKit {
         starIntensity: 0.35,
         starTwinkleIntensity: 0.6,
       },
+      // Lit in lux (KB-SKY-NIGHTGAIN1): the moon takes the sky's lux scale, so at intensity 1 it stood at 1/108,437 of
+      // its 0.2 lux; at SUN_ILLUMINANCE it gives its lux, the lamps' candela meet it on that scale, and the night's
+      // colours draw as they did (nightScale x pictureScale is 1).
       lighting: {
-        intensity: 1,
+        intensity: SUN_ILLUMINANCE,
         moon: {},
         ambient: { day: [0.03, 0.035, 0.045] as Vec3, night: nightAmbient },
       },

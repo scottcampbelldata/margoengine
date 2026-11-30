@@ -371,3 +371,9 @@ test("the window lantern's range leaves its inverse square alone where its light
   assert.ok(window(4.9) >= 0.989, `window ${window(4.9).toFixed(3)} at 4.9 m`);
   assert.ok(window(8.3) >= 0.9, `window ${window(8.3).toFixed(3)} at 8.3 m`);
 });
+
+test('KB-SKY-NIGHTGAIN1: snowNight lights its sky in lux, so the moon gives its lux and the lamps their candela', async () => {
+  const { SUN_ILLUMINANCE } = await import('../../sky/dist/index.js');
+  // At intensity 1 the moon, now on the sky's lux scale, stood at 1/108,437 of its light.
+  assert.equal(snowNight().sky.lighting.intensity, SUN_ILLUMINANCE);
+});
