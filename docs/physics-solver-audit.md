@@ -4755,6 +4755,35 @@ Only pass 27's two items and what their fix changed were checked. The list is co
 1. **A fitted case's bound was loosened.** Delta, the shot the column's constant is fitted to, was held to `delta.rms < 0.25` and is now held to `< 0.3` (`gravity-current.test.js`). The project's rules allow no loosened tolerance. Restore 0.25 and bring the fit inside it, or derive the new bound from the measurement's reading of the dust's visible edge and say so in the test.
 2. **The fitted shot is counted in the held-out comparison.** The check "over the three the solver is to be nearer on average than those predictions" averages Delta, the fitted shot, with Alfa and Charlie. Fitting to checked data never passes, so average over the held-out shots only, Alfa and Charlie. The result still holds there: about 12% against the predictions' 33%.
 
+## Pass 31, 2026-11-29 (`main` at f1ed3c74d)
+
+VERIFIED 1. EARTH-03 is the seventh row to be VERIFIED.
+
+### EARTH-03 particle-laden gravity currents and the base surge (`@margoengine/physics/gravity-current`, commit f1ed3c74d), owner Claude: VERIFIED (f1ed3c74d, 2026-11-29)
+
+Only pass 30's two test items and what their fix changed were checked.
+
+**Checked.** `tests/gravity-current.test.js` and `tests/coupling/gravity-current.test.js`: 19 tests, 19 pass. `packages/scenes/test/fauld-surge.test.js`: 3 pass. All on packages built from f1ed3c74d; vfx and scenes needed their own builds.
+
+**The two items, done.**
+1. **Delta's bound restored, by fixing the cause.** The surge had poured from the instant the charge went off, so its front ran ahead early (63 m against 40 at 6 s) and short late.
+   - A column H tall drops its dust back over √(2H/g), so the pour now starts then, with no constant added.
+   - Refitted on Delta, the fit is held to the original `delta.rms < 0.25` (0.224).
+   - The coupling and scene tests step past the column's fall before they look.
+   - The fitted case's bound is a fit quality, not a validation bound. Restoring it to its earlier value, with the cause fixed, meets the rule against loosening.
+2. **Only held-out shots in the comparison.** The comparison with Rohrer's pre-shot predictions (PNE-503 Table II) now averages Alfa and Charlie only: 15% against the predictions' 33%, and nearer on Charlie. Alfa, where the prediction is nearer, is recorded in `docs/limits.md`.
+
+Dugout's merged row now reaches about 276 m against its actual 320 m, still nearer than the report's 395 m.
+
+**Against the standard.** Every item of passes 21, 27 and 30 is closed:
+- the dense core both ways with EARTH-02;
+- the base surge from FIRE-05's vented gas, with overlapping vents merged, which the Fauld scene's two charges need;
+- lift-off to ATMO-06, and stratified air;
+- the reversing-buoyancy runs nearer than the published box model;
+- M23/5 and the volume growth at the state of the art;
+- held-out field surges against the reports' own predictions;
+- coded errors, work counts, and replay.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
