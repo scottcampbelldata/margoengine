@@ -24030,4 +24030,3 @@ against the section's own collapse envelope and shear capacity; the edge whose u
 step breaks, at that crossing; a wrench is reduced to its line of action (statics) and placed where that line meets
 the bottom; the broken section's Smith elements become the fibres of the existing GirderJointSolver seam, bent in
 the direction it broke.
-
