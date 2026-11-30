@@ -52,6 +52,23 @@ type Context = Extract<PassContext, { backend: 'webgpu' }>;
 /** Planet radius in metres, the sky's (6,360 km). */
 export const PLANET_RADIUS = 6_360_000;
 /**
+ * The sine of elevation a cloud layer `thickness` metres deep is crossed at by a light at elevation sine `up`, as the
+ * light march takes it (KB-CLOUD-LOWSUN1): `up`, but never under the layer's grazing slant sqrt(thickness / 2R), since
+ * a light at the horizon crosses a spherical shell in about sqrt(2 R H) (S. Chapman, "The absorption and ionising
+ * effect of monochromatic radiation in an atmosphere on a rotating earth", Proc. Phys. Soc. 43, 1931, the grazing
+ * Chapman function). The march's own span stops at 14.5 degrees (sine 0.25), so a lower light takes the rest of its
+ * slant at the layer's mean density. Until 2026-11-30 the slant stopped at 0.25 too, so a sun 2 degrees up lit the
+ * inside of a closed deck as a sun 14.5 degrees up does, about seven times too much of its reddened beam, and a
+ * November overcast at sunset read brown (the Fitzgerald film's fz001; overcast twilight measures grey to blue:
+ * J. Hernandez-Andres, J. Romero, J. L. Nieves and R. L. Lee, "Color and spectral analysis of daylight in southern
+ * Europe", JOSA A 18(6), 1325-1335, 2001; M. Spitschan et al., "Variation of outdoor
+ * illumination as a function of solar elevation and light pollution", Sci. Rep. 6, 26756, 2016).
+ * @example cloudSlant(1980, Math.sin((2 * Math.PI) / 180)); // 0.0349
+ */
+export function cloudSlant(thickness: number, up: number): number {
+  return Math.max(up, Math.sqrt(Math.max(thickness, 1) / (2 * PLANET_RADIUS)));
+}
+/**
  * What lights the clouds: `Sky` from `@margoengine/sky` (or `/base`) fits. Its sun, the sun's colour through its
  * atmosphere (turbidity), its backdrop exposure, its sky light (the `reflection` feature's 64 x 32 map, when the sky has
  * it) and its moon light all carry over, so the clouds match the sky they sit in. In turn the clouds give a sky with an
@@ -494,10 +511,15 @@ fn cloudDensityAt(c:Clouds,shape:texture_3d<f32>,detail:texture_3d<f32>,smp:samp
  let high=e.r*0.625+e.g*0.25+e.b*0.125;
  return clamp(cloudRemap(cloud,mix(high,1.0-high,clamp(h*4.0,0.0,1.0))*0.35*c.look.x,1.0),0.0,1.0);
 }
+fn cloudSlant(c:Clouds,y:f32)->f32 {return max(y,sqrt(max(c.layer.y-c.layer.x,1.0)/(2.0*c.eye.w)));}
 fn cloudLightDepth(c:Clouds,shape:texture_3d<f32>,detail:texture_3d<f32>,smp:sampler,p:vec3f,l:vec3f,n:u32)->f32 {
- let reach=(c.layer.y-c.layer.x)*0.75/max(l.y,0.25);var od=0.0;var previous=0.0;
+ let thick=c.layer.y-c.layer.x;let reach=thick*0.75/max(l.y,0.25);var od=0.0;var previous=0.0;
  for(var i=0u;i<n;i++){let f=(f32(i)+1.0)/f32(n);let t=reach*f*f;od+=cloudDensityAt(c,shape,detail,smp,p+l*(0.5*(t+previous)),false)*(t-previous);previous=t;}
- return od*c.layer.w;
+ // A light under 14.5 degrees crosses the layer farther than the march reaches: the rest of its slant, out to the
+ // layer's grazing path (cloudSlant), at the layer's mean density (coverage times the profile's mean 0.35, as
+ // cloudDeckTransmittance takes it), so a low sun's light into a closed deck is not counted as a 14.5 degree sun's.
+ let tail=max(thick*0.75/cloudSlant(c,l.y)-reach,0.0)*c.layer.z*0.35;
+ return (od+tail)*c.layer.w;
 }
 `;
 // Roots t of |o + t d| = R + h, o the eye from the planet centre, nearer first; (-1, -1) when the ray misses. The
@@ -643,12 +665,12 @@ fn cloudMarch(d:vec3f,start:f32,end:f32,n:u32,jitter:f32,glow:f32)->CloudLight {
    let below0=cloudColumn(p,-up,max(altitude-bottom,0.0),columnN);
    var sun=vec3f(0);var aUp=-1.0;
    if(lit){
-    let a=cloudLightDepth(clouds,shapeNoise,erosionNoise,noiseSampler,p,s,lightN);let slant=max(s.y,0.25);aUp=a*slant;
+    let a=cloudLightDepth(clouds,shapeNoise,erosionNoise,noiseSampler,p,s,lightN);let slant=cloudSlant(clouds,s.y);aUp=a*slant;
     sun=clouds.sunColor.rgb*sunW*cloudScatter(a,below0/slant,nu)+cloudSkyScatter(vec3f(0),ground,aUp,below0,nuUp);
    }
    var moon=vec3f(0);
    if(moonLit){
-    let od=cloudLightDepth(clouds,shapeNoise,erosionNoise,noiseSampler,p,m,lightN);let slant=max(m.y,0.25);
+    let od=cloudLightDepth(clouds,shapeNoise,erosionNoise,noiseSampler,p,m,lightN);let slant=cloudSlant(clouds,m.y);
     if(aUp<0.0){aUp=od*slant;}
     moon=clouds.moonColor.rgb*moonW*0.15*(cloudScatter(od,below0/slant,nuMoon)+0.5*(cloudHG(nuMoon,glow)-cloudPhaseK(nuMoon,1.0))*exp(-0.15*od));
    }

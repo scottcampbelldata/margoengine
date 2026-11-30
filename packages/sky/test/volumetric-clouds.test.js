@@ -263,7 +263,7 @@ test("the fires' light on the layer is in front of the clouds, as of the dome", 
   const c = code(h);
   assert.match(
     c,
-    /fires:array<vec4f,16>,hazeFires:array<vec4f,16>,ground:array<vec4f,16>,mist:vec4f,lift:vec4f,link:vec4f,linkGlow:vec4f,rain:array<vec4f,3>,rainCells:array<vec4f,16>\}/,
+    /fires:array<vec4f,16>,hazeFires:array<vec4f,16>,ground:array<vec4f,16>,mist:vec4f,lift:vec4f,link:vec4f,linkGlow:vec4f,rain:array<vec4f,3>,rainCells:array<vec4f,16>,rainShape:array<vec4f,8>\}/,
     'the uniform holds the spots',
   );
   assert.ok(c.includes('fn fireLayer(w:vec3f)->vec3f'), "the dome's fire term");
@@ -313,5 +313,30 @@ test("the haze's fire glow is in front of the clouds, as of the dome", () => {
     ),
     "the layer's glow through the haze, the haze's in front",
   );
+  clouds.dispose();
+});
+
+// KB-CLOUD-LOWSUN1 (2026-11-30, the Fitzgerald film's fz001): the light march's slant stopped at sine 0.25, so a sun 2
+// degrees up lit the inside of a closed deck as a sun 14.5 degrees up, seven times its reddened beam, and a November
+// overcast at sunset read brown. The slant now runs down to the layer's grazing Chapman slant, the part of the path past
+// the march's span taken at the layer's mean density.
+test('a low light crosses a deck on its own slant, down to the grazing path of the layer', async () => {
+  const { cloudSlant } = await import('@margoengine/sky/volumetric-clouds');
+  const two = Math.sin((2 * Math.PI) / 180);
+  assert.equal(cloudSlant(1980, two), two, 'a sun 2 degrees up keeps its own slant, not 0.25');
+  assert.equal(cloudSlant(1980, 0.8), 0.8);
+  const grazing = Math.sqrt(1980 / (2 * PLANET_RADIUS));
+  assert.equal(cloudSlant(1980, 0), grazing, 'at the horizon, the shell grazing path sqrt(2 R H)');
+  assert.equal(cloudSlant(1980, -0.2), grazing);
+  assert.ok(Math.abs(1980 / grazing - Math.sqrt(2 * PLANET_RADIUS * 1980)) < 1e-6);
+  const h = tracedGPU(),
+    clouds = new VolumetricClouds({ sunDirection: [1, two, 0], coverage: 0.97 });
+  h.engine.use(clouds);
+  frame(h, clouds);
+  const wgsl = code(h);
+  assert.match(wgsl, /fn cloudSlant\(c:Clouds,y:f32\)->f32 \{return max\(y,sqrt\(max\(c\.layer\.y-c\.layer\.x,1\.0\)\/\(2\.0\*c\.eye\.w\)\)\);\}/);
+  assert.match(wgsl, /let tail=max\(thick\*0\.75\/cloudSlant\(c,l\.y\)-reach,0\.0\)\*c\.layer\.z\*0\.35;/, 'the slant past the march');
+  assert.match(wgsl, /let slant=cloudSlant\(clouds,s\.y\);aUp=a\*slant;/, 'the sun\'s slant to the top and the base');
+  assert.doesNotMatch(wgsl, /max\(s\.y,0\.25\)|max\(m\.y,0\.25\)/, 'no 14.5 degree floor on the light');
   clouds.dispose();
 });
