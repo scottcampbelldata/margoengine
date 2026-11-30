@@ -10273,6 +10273,21 @@ The low camera check isolates the original band mechanism. The original film sti
   pyramid sleep late, so it was not kept. Gating the relaxing pass's cut by the impulse's direction, or by the impulse
   the pushing pass held, took the 32-substep slip from 4 cm to 2.5 mm, but let a resting chair rock and creep
   (`a_chair_rests_on_a_floor_tilted_near_its_friction` guards it, KB-PHYS-MULTIPAIRCREEP1), so neither was kept.
+- **Found 2026-11-29 (bugs-laptop lane, traced per sweep):** on `main` now 32 substeps hold (0.12 mm) and 64 slide
+  11.7 cm. The cuts come in a step's first pushing sweep, from a slide of about 1.2 mm/s while the anchors' drift is
+  only 18 um, so the anchors' pull is not what saturates. The cause is the levers: a step's rows keep the deck's lever
+  of its first pose, the deck turns 8e-4 rad in a step at its fastest, and its point 60 m out under the plate reads
+  w x (t x r), up to 2.3 mm/s, off its true speed by the step's end. The plate follows that speed and snaps back when the
+  next step makes its rows, in one substep, and friction's cone holds only mu g h a substep (1.3 mm/s at 64).
+  Turning a kinematic body's levers with it each substep, from its anchors and its staged pose (it takes no impulse, so
+  no mass or energy moves), holds the smooth-path plate within 0.09 mm at 8, 16, 32 and 64 substeps, and
+  `a_block_slides_only_above_tan_t_equal_to_mu`, `a_chair_rests_on_a_floor_tilted_near_its_friction`,
+  `a_heavy_box_stands_on_a_light_one` and `a_cube_dropped_flat_lands_flat` still pass. Not landed: it breaks
+  `a_plate_rides_a_deck_turning_about_an_axis_far_away` (one speed a step): 3.1 mm in 36 s against its 1 mm bar,
+  where it held. That plate slides at about 0.5 mm/s through each extreme of the pitch (the old levers swing it
+  0.2 mm and back), whether the levers turn after the poses or at the substep's start. Next: find why a deck whose
+  spin jumps each step loses its anchors near the extreme once its levers follow it (the stale pair normal is the
+  untested lead), then land the lever turn with the 64-substep case added to the smooth-path test.
 - **Plan:** ration the anchors' pull to the cone over the step rather than the substep, or solve the anchor and the
   relaxing take-back as one friction row. Until then, keep a world that carries loose props on a moving deck at 16
   substeps or fewer (the default is 8).
