@@ -54,17 +54,41 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`ConiferLevels.shoot`, biomes `lodSize[0]`). Tests: `test/conifer-cutout.test.js`, `test/conifers.test.js`,
   biomes `tests/objects.test.js`. The middle ring's look on larch and white pine is still open as
   KB-PROCEDURAL-MIDPLATES1.
-### Open 2026-11-29: the broadleaf far-ring bake still flips a leaf card seen from behind, and mirroring the near fix lights grey sky sheen on far boards (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 
-- **Repro:** `generateBroadleafImposter` bakes each board texel's normal as the near tree shows it, a back face with
-  its normal flipped. Since KB-SCATTER-CROWNBACK1 the near crown shades a card seen from behind with its seen face
-  blended with its way out. Mirroring that in `drawTriangle` (the stored normal mirrored about the card's face) raised
-  the oak boards' mean baked normal z from 0.583 to 0.608 (alder 0.589 to 0.618), but on the temperate meadow's tele3
-  shot at radius 250 the far crowns' p90 over the sky went from 0.183 to 0.226 against the near crowns' 0.157, and
-  grey patches of sky reflection grew on the far oak.
-- **Cause:** a far board's `crownOut` is its plane, so `scatterCrownSees` takes the board's face as the way out and
-  dims a texel's sky reflection along the board, not along the texel's own cards; texels whose baked normals lean out
-  and up then mirror the open sky. The bake change is held until the far ring's sky dimming reads each texel's way out.
+### Open 2026-11-29: far broadleaf boards mirror about 1.3 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
+
+- **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
+  is 0.00208 undimmed against the near tree's 0.00159, 0.00158 dimmed against 0.00128.
+- **Cause (suspected, not proven):** a board texel shades with one normal, the mean of the cards it holds, where a near
+  pixel averages the specular of each card; the averaged normal leans nearer the view and the sky. Normal-map
+  filtering (Toksvig 2005; Olano and Baker 2010, LEAN mapping) would widen each texel's lobe by its mean normal's
+  length, which the bake drops when it normalises; the bake should keep it (or a measured specular scale) per texel.
+
+### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
+
+- **Repro:** `generateBroadleafImposter` baked each board texel's normal as a double-sided draw shows a back face, the
+  stored normal flipped, though the near crown has shaded a card seen from behind with its seen face blended with its
+  way out since KB-SCATTER-CROWNBACK1. Mirroring that in the bake grew grey patches of sky reflection on the far alder
+  of the temperate meadow's tele3 shot (radius 250).
+- **Cause:** `scatterCrownSees` dimmed the sky's reflection by the card's own mass along reflect(-v, n), its way out
+  rebuilt from the stored normal and the face. A near card shades with n the bisector of the seen face and the way out,
+  so out . r = v . face >= 0 and the term is always 1. A far board's stored normal is its plane, so the way out was the
+  board's normal while n was the texel's baked normal: the term dimmed the far boards' sky reflection to about 0.6
+  (CPU over every baked sample of oak and alder seed 1: 0.61 and 0.63 of the near cards' 1), which hid that the boards'
+  undimmed reflection is brighter than the near crown's.
+- **Fix:** the sky ray is dimmed by the envelope's path only (`scatterCrownSees(at, turn, r)`, no own-mass term), and
+  the bake stores a leaf card's shading normal as Scatter shows it, the stored normal mirrored about the seen face.
+- **Measured after** (tele3, the tall alder left of the grey ball, x 460 to 560, y 110 to 530, the specular sky term
+  coded against a constant and unmixed from the sky behind): dimmed by the crown, far 0.60 and near 0.79 of the
+  undimmed reflection before, far 0.76 and near 0.80 after; the near crown is unchanged (mean 0.00126 to 0.00128). The
+  board's mean baked normal z goes 0.598 to 0.637 (oak), 0.604 to 0.650 (alder). Lit, the far alder reads olive like
+  the near one, without the blue-grey patches (p90 over the sky 0.349 against the near's 0.333, p50 0.150 against
+  0.137, green over red 1.33 against 1.27). Still open (KB-PROCEDURAL-BOARDSPEC1): the boards' undimmed sky reflection is 1.31 times the near
+  crown's (0.00208 against 0.00159, the same with the old bake), so the far alder's dimmed reflection is 1.23 times the
+  near's: a texel's one averaged normal against the many cards a near pixel averages (normal-map filtering, Toksvig
+  2005, "Mipmapping normal maps", Journal of Graphics Tools 10(3); Olano and Baker 2010, "LEAN mapping", I3D).
+- **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown leaf's reflected ray leaves its own
+  mass ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far bake shades a leaf card seen from behind ...").
 
 ### Fixed 2026-11-29: a crown's leaf card seen from behind shaded as if it faced into its mass (KB-SCATTER-CROWNBACK1, scatter)
 

@@ -165,19 +165,51 @@ test("a crown leaf's sky reflection is dimmed along its reflected ray through th
     code.includes(
       'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0)' +
         '-skyLighting(n,v,vec3f(0.0),0.0,surfRough,vec3f(0.04),1.0)' +
-        '*(1.0-scatterCrownSees(i.position,v,i.crownOut,i.crownAt,i.crownTurn,reflect(-v,n)));',
+        '*(1.0-scatterCrownSees(i.crownAt,i.crownTurn,reflect(-v,n)));',
     ),
     'the specular sky term is occluded along reflect(-v, n)',
   );
-  // The ray's chance through the crown is the sun's path: the envelope, then the card's own mass along the ray.
-  assert.match(
-    code,
-    /return scatterCrownSun\(scatterUnturn\(r,turn\.x,turn\.y,up\),at,material\[7\],material\[8\]\.y\)\*exp\(-material\[8\]\.x\*max\(-dot\(out,r\),0\.0\)\);/,
-  );
+  // The ray's chance through the crown is the sun's path through the envelope (KB-PROCEDURAL-BAKEBACK1: not the card's
+  // own mass, which the ray never enters).
+  assert.match(code, /return scatterCrownSun\(scatterUnturn\(r,turn\.x,turn\.y,up\),at,material\[7\],material\[8\]\.y\);/);
   assert.match(code, /@location\(\d+\) @interpolate\(flat\) crownTurn:vec4f/);
   // A single leaf (no crownLight) keeps the sky's line as it was.
   const single = lit(leaves, Scatter, shader);
   assert.ok(single.includes(sky) && !single.includes('scatterCrownSees'));
+});
+
+test("a crown leaf's reflected ray leaves its own mass, near card or far board alike (KB-PROCEDURAL-BAKEBACK1)", () => {
+  // The sky's reflection was dimmed by the card's own mass along reflect(-v, n), the way out taken as the stored
+  // normal mirrored about the face. Shaded with the seen face blended with that way out, a near card's ray never enters
+  // its mass (out . r = v . face >= 0), but a far board's way out was its own plane, so its baked texel normals lost
+  // about 0.4 of the sky the near cards keep. The term is gone: only the envelope's path dims the ray.
+  const norm = (a) => {
+      const l = Math.hypot(...a);
+      return a.map((v) => v / l);
+    },
+    dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    mirror = (a, n) => a.map((v, i) => 2 * dot(a, n) * n[i] - v),
+    reflect = (v, n) => n.map((x, i) => 2 * dot(v, n) * x - v[i]);
+  let seed = 7;
+  const rand = () => ((seed = (seed * 16807) % 2147483647) / 2147483647) * 2 - 1;
+  let board = 0;
+  for (let k = 0; k < 2000; k++) {
+    const face = norm([rand(), rand(), rand()]),
+      out = norm([rand(), rand(), rand()]),
+      v = norm([rand(), rand(), rand()]),
+      seen = dot(face, v) >= 0 ? face : face.map((x) => -x);
+    if (dot(seen, out) < -0.99) continue;
+    // The near card: the shading normal bisects the seen face and the way out (scatterCrownSide).
+    const n = norm(seen.map((x, i) => x + out[i])),
+      r = reflect(v, n);
+    assert.ok(dot(mirror(seen, n), r) >= dot(v, seen) - 1e-9 && dot(out, r) >= -1e-9, `card ${k}`);
+    // The far board seen face on: its plane as the way out, its texel normal n.
+    if (dot([0, 0, 1], reflect([0, 0, 1], n)) < 0) board++;
+  }
+  assert.ok(board > 200, `a board's plane took ${board} rays into a mass`);
+  const code = lit({ ...leaves, crownLight: crown }, Scatter, shadowed.replace('let linear=', 'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);let linear='));
+  assert.ok(!/fn scatterCrownSees[^}]*dot\(out,r\)/.test(code), 'no own-mass term on the sky ray');
+  assert.ok(!code.includes('scatterCrownSees(i.position,v,i.crownOut'), 'the sky ray does not read the stored way out');
 });
 
 test('crownLight is checked and needs the leaf light', () => {

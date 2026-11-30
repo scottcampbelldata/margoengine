@@ -198,11 +198,9 @@ fn scatterCrownSide(p:vec3f,eye:vec3f,blend:vec3f)->vec3f {
  let n=normalize(blend);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let b=face+2.0*dot(n,side)*n-side;
  return select(face,normalize(b),dot(b,b)>1e-6);
 }
-fn scatterCrownSees(p:vec3f,v:vec3f,crown:vec3f,at:vec3f,turn:vec4f,r:vec3f)->f32 {
- let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));
- let n=normalize(crown);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;
+fn scatterCrownSees(at:vec3f,turn:vec4f,r:vec3f)->f32 {
  let up=vec3f(turn.z,sqrt(max(1.0-turn.z*turn.z-turn.w*turn.w,0.0)),turn.w);
- return scatterCrownSun(scatterUnturn(r,turn.x,turn.y,up),at,material[${slot}],material[${slot + 1}].y)*exp(-material[${slot + 1}].x*max(-dot(out,r),0.0));
+ return scatterCrownSun(scatterUnturn(r,turn.x,turn.y,up),at,material[${slot}],material[${slot + 1}].y);
 }
 `;
 
@@ -220,7 +218,11 @@ fn scatterCrownSees(p:vec3f,v:vec3f,crown:vec3f,at:vec3f,turn:vec4f,r:vec3f)->f3
  *
  * The sky's reflection (`margoAmbient`, Sky's split sum) is dimmed as the sun is, along the reflected ray: a leaf
  * mirrors the sky it sees, and inside a crown that ray crosses the crown's own leaves (Beer-Lambert over the envelope's
- * path, then the card's own mass, `scatterCrownSees`). The contact stage's sky factor is the hemisphere's mean and
+ * path, `scatterCrownSees`). The card's own mass is not on that ray: the shading normal n is the bisector of the seen
+ * face and the way out, so reflect(-v, n) leaves along the way out at least as far as v meets the seen face (out . r =
+ * v . face >= 0), and a normal-mapped far board, whose texel normal is that bisector baked, shows the same; dimming it
+ * along the board's own plane instead darkened the far boards' sky reflection to about 0.6 where the near cards keep 1
+ * (KB-PROCEDURAL-BAKEBACK1). The contact stage's sky factor is the hemisphere's mean and
  * stays on both parts; the specular part (`skyLighting` with a black albedo: core's dielectric F0 and Karis's split
  * sum, exact for the metal-free leaves) loses what the ray's path keeps out (KB-SCATTER-LEAFSKYSPEC1). Specular
  * occlusion from a visibility estimate: S. Lagarde and C. de Rousiers, "Moving Frostbite to Physically Based
@@ -261,7 +263,7 @@ export function crownLightStage(code: string, location: number, slot: number): s
       .replace(
         /let margoAmbient=skyLighting\(n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
         (sky, rough: string, rest: string) =>
-          `${sky.slice(0, -1)}-skyLighting(n,v,vec3f(0.0),0.0,${rough},${rest})*(1.0-scatterCrownSees(i.position,v,i.crownOut,i.crownAt,i.crownTurn,reflect(-v,n)));`,
+          `${sky.slice(0, -1)}-skyLighting(n,v,vec3f(0.0),0.0,${rough},${rest})*(1.0-scatterCrownSees(i.crownAt,i.crownTurn,reflect(-v,n)));`,
       )
   );
 }

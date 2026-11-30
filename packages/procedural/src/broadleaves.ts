@@ -1845,20 +1845,21 @@ function drawTriangle(
   if (eps ? Math.abs(area) < 1e-12 : !area) return;
   const { W, H, depth, kind, color, normal, toward } = o,
     N = g.normals;
-  // Seen from `toward`, a back face shades with its normal flipped, as a double-sided draw does: its front is where
-  // cross(b - a, c - a) points (counter-clockwise on screen).
+  // Seen from `toward`, wood seen from behind shades with its normal flipped, as a double-sided draw does: its front is
+  // where cross(b - a, c - a) points (counter-clockwise on screen). A leaf card shades as Scatter's crownLight shows it
+  // from either side (`scatterCrownSide`): its stored normal is the even blend of its face and the way out of its mass,
+  // and the card shades with the face it shows blended with that way out, the stored normal mirrored about the face.
+  // Flipping the stored normal leaned a card seen from behind into its mass (KB-PROCEDURAL-BAKEBACK1).
   let facing = 1;
+  let seen: number[] | null = null;
   if (normal && toward) {
     const P = g.positions,
       e = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]],
-      f = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]];
-    facing =
-      (e[1] * f[2] - e[2] * f[1]) * toward[0] +
-        (e[2] * f[0] - e[0] * f[2]) * toward[1] +
-        (e[0] * f[1] - e[1] * f[0]) * toward[2] <
-      0
-        ? -1
-        : 1;
+      f = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]],
+      x = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]];
+    facing = dot3(x, toward) < 0 ? -1 : 1;
+    const l = Math.hypot(x[0], x[1], x[2]);
+    if (atlas && l > 0) seen = [(facing * x[0]) / l, (facing * x[1]) / l, (facing * x[2]) / l];
   }
   // Scatter's edge fade of a coverage ring (`Ortho.fade`): the face normal against the view.
   let fade = 1;
@@ -1940,7 +1941,15 @@ function drawTriangle(
         color[i * 3 + 1] = atlas ? toLinear(atlas.data[k + 1]) : bark[1];
         color[i * 3 + 2] = atlas ? toLinear(atlas.data[k + 2]) : bark[2];
       }
-      if (normal)
+      if (normal && seen) {
+        const m = [0, 1, 2].map((j) => w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j]),
+          ml = Math.hypot(m[0], m[1], m[2]) || 1,
+          side = dot3(seen, m) >= 0 ? 1 : -1,
+          d = (2 * side * dot3(m, seen)) / (ml * ml),
+          v = [0, 1, 2].map((j) => seen[j] + d * m[j] - side * seen[j]),
+          vl = Math.hypot(v[0], v[1], v[2]);
+        for (let j = 0; j < 3; j++) normal[i * 3 + j] = vl > 1e-3 ? v[j] / vl : seen[j];
+      } else if (normal)
         for (let j = 0; j < 3; j++)
           normal[i * 3 + j] = facing * (w0 * N[a * 3 + j] + w1 * N[b * 3 + j] + w2 * N[c * 3 + j]);
     }

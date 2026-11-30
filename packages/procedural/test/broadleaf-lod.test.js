@@ -532,6 +532,26 @@ test('the far boards carry the near shading normals per texel: sunlit, the far c
   }
 });
 
+test('the far bake shades a leaf card seen from behind with its seen face and way out, not into its mass (KB-PROCEDURAL-BAKEBACK1)', () => {
+  // The bake flipped a back face's stored normal (the blend of its face and its way out), which leans into the mass;
+  // the near crown shades it with the seen face blended with the way out (Scatter's scatterCrownSide). Mirrored, the
+  // covered oak and alder texels lean further out of their board's baked side: mean z 0.598 to 0.637 for the oak,
+  // 0.604 to 0.650 for the alder (seed 1).
+  for (const [species, least] of [
+    ['english-oak', 0.62],
+    ['black-alder', 0.63],
+  ]) {
+    const { l } = measures(species, 1),
+      n = l.textures.normal,
+      b = l.textures.baseColor;
+    let z = 0,
+      covered = 0;
+    for (let q = n.width * n.width * 4; q < n.data.length; q += 4)
+      if (b.data[q + 3] === 255) covered++, (z += (n.data[q + 2] / 255) * 2 - 1);
+    assert.ok(z / covered > least, `${species}: mean baked z ${(z / covered).toFixed(4)}`);
+  }
+});
+
 test('the far normal map is the atlas size, flat over the leaf half, and off with normals: false', () => {
   const { l } = measures('english-oak', 1),
     n = l.textures.normal,
