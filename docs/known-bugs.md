@@ -6,6 +6,16 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: ShipSplash threw no spray where a sea struck a hull's side (KB-WATER-SIDESPRAY1, water)
+
+- **Repro (before):** the Fitzgerald film's fz006 (alongside, 7 m seas on her quarter): spray only at her stem, none
+  where the faces broke against her side, which photographs of lakers in a gale always show.
+- **Cause:** ShipSplash modelled the bow's spray sheet and slam only; it never read the sea at the hull's sides.
+- **Fix:** with `hullAt` and a `sea`, each tick reads the incident sea's rise against the waterline at stations along
+  both sides and bursts where it first passes 0.093 sqrt(g B), thrown up the side at Wagner's flat-impact jet speed
+  (`sideJetSpeed`, `sideImpactThreshold`; Faltinsen 1990, Wagner 1932, Zhao and Faltinsen 1993, Peregrine 2003). The
+  Fitzgerald page gives it the drawn sea. Regression: `packages/water/test/ship-side-spray.test.js`.
+
 ### Fixed 2026-11-30: a low sun's Preetham sky lit the scene about five times too bright (KB-SKY-LOWSUNLEVEL1, sky)
 
 - **Repro (before):** integrate the Preetham sky's luminance over the hemisphere at turbidity 2 in the scene's lux

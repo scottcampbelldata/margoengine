@@ -64,3 +64,7 @@ test('dusk is exposed by the incident meter formula from the light under the dec
   assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? \(isNight \? 1\.5 : duskEv\)\)/);
   assert.doesNotMatch(page, /isNight \? 1\.5 : 0\.6/);
 });
+
+test('her spray reads the drawn sea at her sides on the ride clock', () => {
+  assert.match(page, /sea: \(x, z, t\) => water\.sample\(x, z, t \+ sprayStart \+ SEA0\)\.height,/);
+});

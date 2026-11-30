@@ -377,7 +377,17 @@ try {
     // Her own lamps light the spray thrown past them (VFX lit, lamps); the pilothouse carries no lamp and stays dark.
     lit: { lamps: lights },
   }, { lit });
-  if (bake) new ShipSplash({ hullAt: (t) => bake.hullAt(0, t + sprayStart), speed: FITZ.speed, particles: spray, sprayRate: 6000, slamBurst: 3000 });
+  // Spray where a sea face strikes her side (ShipSplash `sea`): the drawn sea's rise against her waterline at 12 stations
+  // a side, read on the same wave clock her ride and the Water use.
+  if (bake)
+    new ShipSplash({
+      hullAt: (t) => bake.hullAt(0, t + sprayStart),
+      speed: FITZ.speed,
+      particles: spray,
+      sprayRate: 6000,
+      slamBurst: 3000,
+      sea: (x, z, t) => water.sample(x, z, t + sprayStart + SEA0).height,
+    });
 
   // Rides a Floater on the drawn sea to film time `to`, deterministically: from rest 40 s before the shot starts, in
   // fixed 1/20 s steps on one grid, so the pose at T depends on T alone (a later frame carries on from the last grid

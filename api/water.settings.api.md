@@ -929,7 +929,12 @@ interface SplashParticles {
         spread?: number;
         tick?: (time: number) => void;
     };
-    burst(count: number): unknown;
+    burst(count: number, spawn?: {
+        position?: ArrayLike<number>;
+        velocity?: ArrayLike<number>;
+        spread?: number;
+        emissionExtent?: ArrayLike<number>;
+    }): unknown;
 }
 
 interface TerrainHeights {

@@ -2438,6 +2438,23 @@ console.log(fronts.length, fronts[0].count, geometry.positions.length / 3, mater
   bow went under between one tick and the next. So the same shot at 24 or 60 fps, or after a seek, throws the same
   spray, and nothing is called per frame (`speed` is a number or a function of the time). `update(speed)` with a
   `floater` keeps its per-frame behaviour.
+- With `hullAt` and a `sea(x, z, time)` (the incident sea's height on the same clock), `ShipSplash` also throws spray
+  where a wave face strikes her side: at `sideStations` (12) waterline points a side it reads the sea's rise against the
+  side (the relative motion of Faltinsen 1990) and bursts `sideBurst` (300) particles a station on the tick the rise first
+  passes `sideImpactThreshold` (0.093 sqrt(g B), Ochi's slamming form on the beam, a Margo choice) times
+  `sideThreshold` (1), growing with the square of the excess. The sheet goes up the side at `sideJetSpeed`: the rise
+  times Wagner's flat-impact factor (pi / 2) tan(alpha) for a face at alpha meeting the upright side, never less than the
+  rise, alpha held at 60 degrees (Wagner 1932; Zhao and Faltinsen 1993; Peregrine 2003). It uses the hull's `rotation`
+  when given (a ride hull's), else its heading and pitch. `last.side` counts the particles thrown at the sides.
+
+```js
+import { ShipSplash, sideJetSpeed } from '@margoengine/water/ships';
+sideJetSpeed(3, 1); // about 4.7 m/s: a 45 degree face rising at 3 m/s against her side
+const particles = { options: {}, burst() {} };
+const hull = { hull: { length: 222, beam: 22.9, draft: 8.2, entrance: 30 }, position: [0, 0, 0], heading: 90, pitch: 0, bow: { clearance: 1, relativeVelocity: 0 } };
+const splash = new ShipSplash({ hullAt: () => hull, particles, sea: (x, z, t) => (z > 0 && t > 1 ? 3 * (t - 1) : 0) });
+splash.tick(1 + 1 / 120).side; // particles thrown up her starboard side as the face rises
+```
 - `SHIP_SETTINGS` in `@margoengine/water/settings` holds the slider rows on the shared shape, all live. They are
   `wakeHeight`, `sternWaves`, `wakeLife`, `bowWave`, `waterlineFoam`, `foamLife`, `turbulentWake`, `lampRoughness`,
   `lampIntensity`, `sprayRate`, `slamBurst` and `slamThreshold`. `lampRoughness` defaults to null, which follows the

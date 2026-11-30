@@ -116,6 +116,10 @@ export class ShipSplash {
     slamBurst: number;
     slamThreshold: number;
     last: SplashState;
+    sea?: SplashSea;
+    sideBurst: number;
+    sideStations: number;
+    sideThreshold: number;
     constructor(options: ShipSplashOptions);
     get threshold(): number;
     update(speed: number): SplashState;
@@ -130,6 +134,10 @@ export interface ShipSplashOptions {
     sprayRate?: number;
     slamBurst?: number;
     slamThreshold?: number;
+    sea?: SplashSea;
+    sideBurst?: number;
+    sideStations?: number;
+    sideThreshold?: number;
 }
 
 export interface ShipWakeLook {
@@ -192,6 +200,7 @@ export interface SplashHull {
         readonly clearance: number;
         readonly relativeVelocity: number;
     };
+    readonly rotation?: readonly number[];
 }
 
 export interface SplashParticles {
@@ -203,14 +212,22 @@ export interface SplashParticles {
         spread?: number;
         tick?: (time: number) => void;
     };
-    burst(count: number): unknown;
+    burst(count: number, spawn?: {
+        position?: ArrayLike<number>;
+        velocity?: ArrayLike<number>;
+        spread?: number;
+        emissionExtent?: ArrayLike<number>;
+    }): unknown;
 }
+
+export type SplashSea = (x: number, z: number, time: number) => number;
 
 export interface SplashState {
     rate: number;
     slam: boolean;
     burst: number;
     relativeVelocity: number;
+    side: number;
 }
 
 export const TRAIL_POINTS = 64;
@@ -249,6 +266,10 @@ export function floodSurface(reading: FloodSurfaceReading, extent: FloodExtent):
 export function hullFroude(speed: number, length: number): number;
 
 export function rollPeriod(hull: Hull, metacentricHeight?: number): number;
+
+export function sideImpactThreshold(beam: number): number;
+
+export function sideJetSpeed(rise: number, slope: number): number;
 
 export function wakeAngle(froude: number): number;
 

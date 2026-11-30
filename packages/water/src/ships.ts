@@ -34,6 +34,14 @@
 //   - 0.043 L / 100; damping ratios from Lloyd, Seakeeping: Ship Behaviour in Rough Weather (1989).
 // - Slamming: Ochi, "Prediction of occurrence and severity of ship slamming at sea", 5th Symp. Naval Hydrodynamics
 //   (1964): a slam needs the bow to leave the water and re-enter faster than 0.093 sqrt(g L).
+// - Side impact spray: the relative motion of the incident sea at the hull side (O. M. Faltinsen, Sea Loads on Ships and
+//   Offshore Structures, Cambridge 1990, ch. 7 and 8, the relative vertical motion behind slamming and green water); the
+//   sheet a rising face throws up the side, at the jet speed of Wagner's flat-impact theory, V pi / (2 tan beta) for a
+//   surface meeting the body at beta (H. Wagner, "Uber Stoss- und Gleitvorgange an der Oberflache von Flussigkeiten",
+//   ZAMM 12(4), 1932; R. Zhao and O. M. Faltinsen, "Water entry of two-dimensional bodies", J. Fluid Mech. 246, 1993),
+//   where a wave face at slope alpha meets the upright side at beta = 90 - alpha; the steep, near-breaking face throws
+//   the fastest sheet (M. J. Cooker and D. H. Peregrine, "Violent motion as near-breaking waves meet a vertical wall",
+//   IUTAM 1992; D. H. Peregrine, "Water-wave impact on walls", Annu. Rev. Fluid Mech. 35, 2003).
 // - Lamp glints: Cox and Munk, "Measurement of the roughness of the sea surface from photographs of the sun's glitter",
 //   J. Opt. Soc. Am. 44 (1954); the Water's glint lobe (index.ts seaGlint): GGX D (Walter et al. 2007), Schlick-Smith G,
 //   Schlick's Fresnel with F0 = 0.02.
@@ -1447,7 +1455,7 @@ export interface SplashParticles {
     /** A per-tick hook the emitter calls under a film clock (`VFXOptions.tick`); ShipSplash sets it when given `hullAt`. */
     tick?: (time: number) => void;
   };
-  burst(count: number): unknown;
+  burst(count: number, spawn?: { position?: ArrayLike<number>; velocity?: ArrayLike<number>; spread?: number; emissionExtent?: ArrayLike<number> }): unknown;
 }
 /**
  * The hull ShipSplash reads: a {@link Floater}, or a ship ridden by the physics (`@margoengine/physics/ship-ride`'s
@@ -1459,7 +1467,14 @@ export interface SplashHull {
   readonly heading: number;
   readonly pitch: number;
   readonly bow: { readonly clearance: number; readonly relativeVelocity: number };
+  /** Rotation of the body frame (x bow, y up, z starboard) as [x, y, z, w], when known (a ride hull's); else heading and pitch. */
+  readonly rotation?: readonly number[];
 }
+/**
+ * The sea's surface height at a point and time (s on the emitter's film clock), the incident sea a hull rides: for
+ * example `(x, z, t) => water.sample(x, z, t + offset).height`.
+ */
+export type SplashSea = (x: number, z: number, time: number) => number;
 /** Settings of a {@link ShipSplash}; the numbers are read every update. */
 export interface ShipSplashOptions {
   /** The hull, read at each `update`. Give it or `hullAt`. */
@@ -1479,6 +1494,17 @@ export interface ShipSplashOptions {
   slamBurst?: number;
   /** Slam threshold as a multiple of Ochi's 0.093 sqrt(g L), 0.1..10. Default 1. */
   slamThreshold?: number;
+  /**
+   * The sea, for spray where a wave face strikes her side (with `hullAt`): each tick the incident sea's rise against the
+   * waterline at `sideStations` points a side, and a burst where it passes the side threshold. Unset: no side spray.
+   */
+  sea?: SplashSea;
+  /** Particles a side impact throws at its threshold a station, growing with the square of the excess, 0..1e6. Default 300. */
+  sideBurst?: number;
+  /** Stations along each side, 1..64. Default 12. */
+  sideStations?: number;
+  /** Side threshold as a multiple of {@link sideImpactThreshold}'s 0.093 sqrt(g B), 0.1..10. Default 1. */
+  sideThreshold?: number;
 }
 /** What the last ShipSplash update did. */
 export interface SplashState {
@@ -1486,6 +1512,30 @@ export interface SplashState {
   slam: boolean;
   burst: number;
   relativeVelocity: number;
+  /** Particles thrown at her sides this tick (0 without `sea`). */
+  side: number;
+}
+/**
+ * The speed of the sheet a wave face throws up an upright hull side, m/s: the water's `rise` against the side (m/s) times
+ * Wagner's flat-impact factor pi / (2 tan beta) with beta = 90 degrees less the face's angle, (pi / 2) tan(alpha) for the
+ * face rising toward the side at `slope` (dh / dn outboard, so a face whose water stands higher away from the hull is
+ * positive), never less than the rise itself (a level surface runs up the side at its own speed) and with alpha at most
+ * 60 degrees, where a face past it is breaking and Wagner's theory no longer holds (Zhao and Faltinsen 1993).
+ * @example sideJetSpeed(3, 1); // about 4.7: 3 m/s against a 45 degree face
+ */
+export function sideJetSpeed(rise: number, slope: number): number {
+  finite(rise, -1e3, 1e3, 'rise');
+  finite(slope, -1e3, 1e3, 'slope');
+  const alpha = Math.min(Math.atan(Math.max(slope, 0)), Math.PI / 3);
+  return Math.max(0, rise) * Math.max(1, (Math.PI / 2) * Math.tan(alpha));
+}
+/**
+ * The rise speed of the sea against a hull's side past which it throws spray, m/s: Ochi's slamming form 0.093 sqrt(g x)
+ * on the beam B instead of the length (a Margo choice: the side's own length scale), 1.39 m/s for a 22.9 m beam.
+ * @example sideImpactThreshold(22.9); // about 1.39
+ */
+export function sideImpactThreshold(beam: number): number {
+  return 0.093 * Math.sqrt(G * finite(beam, 0.1, 500, 'beam'));
 }
 /** The film clock's tick ShipSplash steps on with `hullAt`: the VFX tick, 1/120 s. */
 const SPLASH_TICK = 1 / 120;
@@ -1515,7 +1565,11 @@ export class ShipSplash {
   private emerged = false;
   private readonly hullAt?: (time: number) => SplashHull;
   private readonly speedAt: (time: number) => number;
-  last: SplashState = { rate: 0, slam: false, burst: 0, relativeVelocity: 0 };
+  last: SplashState = { rate: 0, slam: false, burst: 0, relativeVelocity: 0, side: 0 };
+  sea?: SplashSea;
+  sideBurst: number;
+  sideStations: number;
+  sideThreshold: number;
   constructor(options: ShipSplashOptions) {
     if (options?.hullAt !== undefined && typeof options.hullAt !== 'function')
       throw typeError('ShipSplash hullAt is a function of the clock time that returns the hull', 'geometry');
@@ -1531,6 +1585,12 @@ export class ShipSplash {
     this.sprayRate = finite(options.sprayRate ?? 2000, 0, 1e6, 'spray rate');
     this.slamBurst = finite(options.slamBurst ?? 400, 0, 1e6, 'slam burst');
     this.slamThreshold = finite(options.slamThreshold ?? 1, 0.1, 10, 'slam threshold');
+    if (options.sea !== undefined && typeof options.sea !== 'function')
+      throw typeError('ShipSplash sea is a function (x, z, time) that returns the surface height', 'geometry');
+    this.sea = options.sea;
+    this.sideBurst = finite(options.sideBurst ?? 300, 0, 1e6, 'side burst');
+    this.sideStations = Math.round(finite(options.sideStations ?? 12, 1, 64, 'side stations'));
+    this.sideThreshold = finite(options.sideThreshold ?? 1, 0.1, 10, 'side threshold');
     const speed = options.speed ?? 0;
     if (typeof speed !== 'function') finite(speed, 0, 100, 'speed');
     this.speedAt = typeof speed === 'function' ? speed : () => speed;
@@ -1566,7 +1626,7 @@ export class ShipSplash {
       this.particles.burst(burst);
       this.emerged = false;
     } else if (clearance <= 0) this.emerged = false;
-    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity };
+    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity, side: 0 };
     return this.last;
   }
   /**
@@ -1584,8 +1644,83 @@ export class ShipSplash {
       slam = before > 0 && clearance <= 0 && -relativeVelocity > this.threshold,
       burst = slam ? this.slamCount(relativeVelocity) : 0;
     if (slam) this.particles.burst(burst);
-    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity };
+    const side = this.sea ? this.sides(time) : 0;
+    this.last = { rate: this.particles.options.rate ?? 0, slam, burst, relativeVelocity, side };
     return this.last;
+  }
+  /**
+   * The waterline point and outward normal of side station `k` (0..stations-1 from the stern) on `side` (+1 starboard,
+   * -1 port) of hull `f`, world: through its rotation when given (body x bow, y up, z starboard), else heading and pitch.
+   */
+  private station(f: SplashHull, k: number, side: number): { p: [number, number, number]; n: [number, number] } {
+    const h = f.hull,
+      along = ((k + 0.5) / this.sideStations - 0.5) * h.length * 0.9,
+      out = (side * h.beam) / 2,
+      q = f.rotation;
+    if (q && q.length === 4) {
+      const [x, y, z, w] = q as [number, number, number, number],
+        rot = (v: readonly [number, number, number]): [number, number, number] => {
+          const tx = 2 * (y * v[2] - z * v[1]),
+            ty = 2 * (z * v[0] - x * v[2]),
+            tz = 2 * (x * v[1] - y * v[0]);
+          return [v[0] + w * tx + (y * tz - z * ty), v[1] + w * ty + (z * tx - x * tz), v[2] + w * tz + (x * ty - y * tx)];
+        };
+      const r = rot([along, 0, out]),
+        n = rot([0, 0, side]),
+        l = Math.hypot(n[0], n[2]) || 1;
+      return { p: [f.position[0]! + r[0], f.position[1]! + r[1], f.position[2]! + r[2]], n: [n[0] / l, n[2] / l] };
+    }
+    const a = (f.heading * Math.PI) / 180,
+      fx = Math.sin(a),
+      fz = Math.cos(a),
+      // starboard is forward x up in the engine's right-handed frame
+      sx = -fz,
+      sz = fx;
+    return {
+      p: [f.position[0]! + fx * along + sx * out, f.position[1]! + Math.sin(f.pitch) * along, f.position[2]! + fz * along + sz * out],
+      n: [sx * side, sz * side],
+    };
+  }
+  /** The incident sea above station k's waterline at `time` (the side's relative elevation, m). */
+  private relative(time: number, k: number, side: number): number {
+    const st = this.station(this.read(time), k, side);
+    return this.sea!(st.p[0], st.p[2], time) - st.p[1];
+  }
+  /**
+   * Side impacts at `time`, a pure function of it: at each station a burst on the tick the sea's rise against the side
+   * first passes the threshold with the water at or over the waterline, thrown up the side at {@link sideJetSpeed}.
+   */
+  private sides(time: number): number {
+    const dt = SPLASH_TICK,
+      hull = this.read(time),
+      th = sideImpactThreshold(hull.hull.beam) * this.sideThreshold,
+      spacing = (hull.hull.length * 0.9) / this.sideStations,
+      step = 2;
+    let total = 0;
+    for (const side of [1, -1])
+      for (let k = 0; k < this.sideStations; k++) {
+        const r0 = this.relative(time, k, side),
+          r1 = this.relative(time - dt, k, side),
+          r2 = this.relative(time - 2 * dt, k, side),
+          rise = (r0 - r1) / dt,
+          before = (r1 - r2) / dt;
+        if (!(rise > th && before <= th && r0 > -0.25)) continue;
+        const st = this.station(hull, k, side),
+          height = st.p[1] + r0,
+          slope = (this.sea!(st.p[0] + st.n[0] * step, st.p[2] + st.n[1] * step, time) - height) / step,
+          jet = sideJetSpeed(rise, slope),
+          count = Math.min(1e6, Math.round(this.sideBurst * ((rise * rise) / (th * th))));
+        if (count <= 0) continue;
+        // The sheet climbs the side and peels outboard as it breaks into drops.
+        this.particles.burst(count, {
+          position: [st.p[0], height, st.p[2]],
+          velocity: [st.n[0] * jet * 0.3, jet, st.n[1] * jet * 0.3],
+          spread: Math.max(0.3, jet * 0.25),
+          emissionExtent: [spacing * 0.5, 0.2, spacing * 0.5],
+        });
+        total += count;
+      }
+    return total;
   }
   private slamCount(relativeVelocity: number): number {
     const th = this.threshold;
