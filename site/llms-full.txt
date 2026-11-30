@@ -17980,7 +17980,7 @@ accepted differences:
 - In the depth-averaged tail-wake coupling test, the live swimmer transfers −6.983 N·s to a periodic water cell. The published water flow carries the same 1 kg dye parcel 1.427 mm in the opposite direction to the swimmer. The analytic displacement integrates the accepted tail impulses over the known water mass. The receiver-disabled control has zero displacement. Water feedback also changes the swimmer's speed. This path represents horizontal momentum and dilute tracer transport.
 - The optional three-dimensional tail wake gives −5.541 N·s of total signed water impulse and −23.86 mm of dye travel along the swimming axis in its coupling case. The control dye stays still. The model includes core diffusion, ambient advection and circular ring self-induction. The input core ratio is 0.125–1, with up to 256 active rings. Older rings move to the retired momentum ledger and cease inducing velocity. The test checks the analytic on-axis speed, opposite radial velocities, live feedback to the swimming body, signed origins and exact replay. The Epps–Techet swim observations use C-start rings in an evolving background. Our stationary circular calculation underpredicts both published dimensional propagation speeds. Ring interactions, physical atmospheric air entrainment, independent dimensional validation and the original film shot remain open. [Fish experiment](https://doi.org/10.1007/s00348-007-0401-4)
 - A film can supply authored swimmer kinematics before each tick and retain its stroke history and controls. The actual pectoral impulse enters the tracer field at the supplied position and orientation. The world then integrates that tick using the supplied rates. The authored track provides any forces needed to hold motion relative to the next pose. The regression moves and rotates the source through one sediment bed, requires a real lifted parcel, and confirms exact replay and atomic input validation.
-- In the original Below the Blue Line footage source, the 47 s BB-7 probe reuses the authored ray, rig and camera, with the recovered shot calling the live solver. The accepted fin impulses debit the shared seabed. The frame draws 0.389650 kg of suspended grains, with 0.036719 kg settled and 0.000341 kg in transit out of 0.426710 kg accepted. The physical totals match on both renderer paths. Camera replay is pixel-exact within each renderer. The modeled grain size and current are scenario inputs. Independent ray-plume mass and the original Fitzgerald ending integration remain open.
+- In the original Below the Blue Line footage source, the 47 s BB-7 probe reuses the authored ray, rig and camera, with the recovered shot calling the live solver. The accepted fin impulses debit the shared seabed. With the developed wall layer active the frame draws 0.449146 kg of suspended grains, with 0.043185 kg settled and 0.000355 kg in transit out of 0.492686 kg accepted. The physical totals match on both renderer paths. Camera replay is pixel-exact within each renderer. The modeled grain size and current are scenario inputs. Independent ray-plume mass and the original Fitzgerald ending integration remain open.
 - Freshwater equilibrium settling is **at the state of the art** for the Wax Lake Delta fall deployment with complete measured site inputs. The corrected Nghiem et al. (2022) law, restated in Nghiem et al. (2024), gives 0.837 mm/s versus a geometric mean of 0.830 mm/s over 34 held-out camera tracks. The measured sample standard deviation of natural-log speed is 0.405. The archived authors' forecast is 0.729 mm/s. The 2024 paper reports agreement within about a factor of two on its field comparisons. The prior isolated-fractal calculation on the same fall deployment gives 0.166 mm/s. This is one deployment and its tracks share a camera session. The option supplies a uniform freshwater site-average fall speed. It leaves transient growth, other sites, varying chemistry and saltwater accuracy outside this comparison. The default fractal drag path remains available for sites without geochemical drivers. [Global model](https://doi.org/10.1029/2021JF006392) · [Field assessment](https://doi.org/10.5194/esurf-12-1267-2024)
 - Metered waxy spreading is **at the state of the art** for the coherent 20% wax-blend repeats in the calm Brönner et al. tank. The film feeds 4 L in 120 s and advances continuously across pump shutoff. At 180 s it gives 0.798 m versus a measured mean of 0.757 m and a sample standard deviation of 0.0416 m. The published coherent Eq. 6 with its approximate profile integral gives 0.796 m, about 0.040 m above the mean. The difference between the two predictions is below half of the 1 cm table readout step. The central thickness is 5.07 mm versus 5.67 mm measured, inside the 0.74 mm sample scatter. Independently measured oil density and yield stress set the input, with nominal seawater properties. In the single fractured 30% blend run, the measured radius is 0.770 m and centre thickness is 5.70 mm. The oscillatory-rheometer input of 13.6 Pa gives 0.279 m and 41.61 mm. The alternative Bingham-fit input of 44.6 Pa gives 0.154 m and 136.47 mm. The published coherent law gives 0.278 m and 0.153 m for the same inputs. Across the two rheometry methods and half the 1 cm table step, the coherent model underpredicts the radius by 0.486–0.621 m. The single run provides no replicate scatter. The earlier instantaneous release gave about 0.214 m. The film supports positive yield stress with zero spreading coefficient and without weathering. Breakup and shear across a fixed leak remain open. The optional entry measures 23,190 B gzip, up from 22,759 B. [Tank study, Tables 1–2 and Eq. 6](https://doi.org/10.1016/j.marpolbul.2018.02.021)
 - The layer-diffusion Fingas options use an independently measured dry mass fraction distilled by 180 °C and a constant slick temperature. They omit wind or area dependence by model design and start the logarithmic curve at one minute. For five Troll Sierra field residue samples from 0.4–7.2 h, the logarithmic option gives 2.21 percentage points RMS error versus 21.05 for the area-driven Stiver–Mackay run. At 7.2 h the estimates are 12.01 and 37.79 wt% against 12.50 wt% sampled. The field data give no repeat scatter. The SINTEF OWM plot reports volume loss and the field table reports weight loss. The comparison records sensitivity to the weathering law, without a formal measurement bound or a bulk field vapour balance. [Fingas (2004)](https://pubmed.ncbi.nlm.nih.gov/15036640/) · [Field data, Task 7](https://www.boem.gov/newsroom/2005020)
@@ -18999,6 +18999,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: light hair's hashed shadow freckles the skin at the hairline in a close-up (KB-HUMANS-HAIRSHADOWDOTS1, materials, shadows)
+
+- **Repro:** the CC old man (`civ_old_man`, converted GLB) through `addPerson` with `hairParts` white hair
+  (`colorAbsorption([0.62, 0.6, 0.55], 0.3)`), light direction [0.4, 4, 1.2], `Shadows` at 2048 over 4 m, a
+  800 x 800 front view at fov 30 (Intel Arc 140V, WebGPU). The band fix of KB-HUMANS-HAIRSHADOW1 holds: the hairline
+  band reads 0.991 of the shadows-off frame (it read 0.78 before, 164 against 211). But under the fringe the skin shows
+  sharp dark dots one to two pixels across, which the shadows-off frame doesn't have. They read as freckles or dirt,
+  not as the fine shading of strands.
+- **Cause (likely):** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels,
+  each a whole opaque shadow-map cell, and the hash holds still. The hair sits millimetres above the skin, so the
+  PCSS penumbra (blocker to receiver over the light's size) is narrower than a cell, and each kept cell lands as its
+  own dot. The mean is right, but nothing averages the dots.
+- **Next:** give a hashed caster a smallest filter width of a few cells in the receiving pass, or store the share as a
+  partial occlusion (a translucent caster's transmittance) instead of a hashed cut. Then re-render the front close-up.
+
 ### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-voxel-night-shop.shot.json --stills` (RTX A6000,
@@ -19119,6 +19134,36 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
   environment BRDF and the radiance alone (lane C notes).
+
+### Open 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` and the same
+  for `timber-valley-creek.json`, `MARGO_ASSET_LIBRARY` set (RTX A6000, 1920 x 1080). In the rail `mid` still the near
+  conifers beside the line (about 10 to 20 m) show each branch as one flat pinnate frond: a rib with about 11 long
+  leaflets a side, sky between them. In the creek `mid` still the crowns at about 265 m read as stacked herringbone
+  plates.
+- **Measured (crown fill, the share of a crown's convex hull its foliage covers, each crown scaled to 150 px tall,
+  foliage where linear luminance is under 0.75 of the sky beside it; `.lane/fill.py` in lane C):** creek `mid`, the
+  two crowns clear of the hillside, 0.53 and 0.61, the open sky lying in bands right across the crown between whorls.
+  Wikimedia Commons photographs against sky: an open-grown Norway spruce ("Picea abies Beskid Żywiecki", CC BY-SA 3.0)
+  0.86; a western white pine in a stand ("Pinus monticola Idaho3", CC BY 3.0 US) 0.74; a stand-grown spruce left
+  alone on a clear-cut, half its lower crown dead ("Krenkeltal Rothaarsteig in Sauerland", CC BY-SA 4.0) 0.68. In the
+  photos the sky shows at the crown's lobed edge; inside, the foliage hangs in curtains with small, scattered holes.
+- **Cause:** the needle cut-out (`conifer-cutout.ts`) lays its shoots out in branch lengths, so one image draws a
+  1.5 m pole branch and a 3.9 m mature one alike: one order of lateral shoots in two ranks, 0.09 branch lengths apart,
+  each reaching to the spray's edge, with needles reaching 0.034 x the density branch lengths to a side. Measured on
+  each species' widest near-ring branch (`coniferLevels`, density 1.06 to 1.14): the laterals stand 0.13 to 0.35 m
+  apart and the needles reach 5.6 to 14 cm to a side, against measured needle lengths of 15 to 30 mm for Douglas-fir
+  (Flora of North America Editorial Committee, Flora of North America vol. 2, 1993; also The Gymnosperm Database,
+  https://www.conifers.org/pi/Pseudotsuga_menziesii.php) and about 2 to 5 cm for grand fir (Virginia Tech dendrology,
+  https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=183): 3 to 5 times too long on a mature tree, and
+  every branch one frond where a real branch carries laterals of the second and third order, each a short shoot system.
+  Every species and ring that draws the cut-out has it; it shows most on the near ring of mature trees. The crowns'
+  Beer gap (KB-PROCEDURAL-CROWNGAP1) is met, so the needle area is right and its layout is what reads wrong.
+- **Fix direction:** a cut-out whose shoots have a size in metres from each species' measured needle length and shoot
+  spacing (a branch drawn as a row of second-order sprays, or a shoot tile repeated along the spray by its length),
+  the density solve and `ConiferLevels.shoot` re-derived from it; judged on the rail and creek stills against these
+  photos. The middle ring's plates are KB-PROCEDURAL-MIDPLATES1 (lane E).
 
 ### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 
