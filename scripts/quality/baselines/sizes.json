@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25370904,
+  "total": 25372263,
   "history": [
     {
       "date": "2026-10-24",
@@ -17153,6 +17153,12 @@
       "commit": "pending",
       "reason": "structure-elastic: a face's interface law inside the substeps (nine fibres softening to w_c and crushing past f_c, a Mohr-Coulomb shear and twist cap, face shells), corners pressing only over their face and parting when spun apart, and no first mode for a structure nothing holds: 8,474 to 10,828 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure needs all of it; a split would load a second entry for each.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "structure-elastic: a face whose fibres are all elastic is folded, its fibres' forces, matrix products and energy from their moments (the same sums to rounding at a fifth of the work, 2.4 times fewer spring evaluations on a struck wall): 10,828 to 12,147 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure uses it; a split would load a second entry for each.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18114,7 +18120,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 8534,
-    "@margoengine/physics/structure-elastic": 11153,
+    "@margoengine/physics/structure-elastic": 12512,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

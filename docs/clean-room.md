@@ -20639,7 +20639,10 @@ Files: `packages/physics/src/structure/elastic.ts`, `packages/physics/src/struct
   6, as widely taught; Simpson's rule and two-point Gauss-Legendre quadrature (exact for the section's axial and bending
   integrals). Own: the fibres as normal-only springs of the implicit solve with their secant in its matrix and in the
   factor (kept in the state), the bond's shared shear and twist cap and its secant, the plastic shortening as the fibres'
-  and corners' origin, the cracked-through release onto the corners, and the corners' bounds and spin-off.
+  and corners' origin, the cracked-through release onto the corners, and the corners' bounds and spin-off; and the fold of
+  an elastic face: each fibre's opening alpha + n_b . B - n_a . A and its arms are affine in its anchors, so the face's
+  force, torques, frame torque, energy and J^T W J products reduce to its fibres' moments (sum k, k A, k B, k A A^T,
+  k B B^T, k A B^T), computed once at build.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 

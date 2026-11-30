@@ -6238,6 +6238,8 @@ as the step runs rather than only after it:
   then shortens for good (crushing, no spring back), so an arching wall's hinges crush at their edges.
 - `shells` (m): a face-shell bedded hollow block bears only on its two shells, its fibres on them.
 
+A face whose fibres are all elastic is solved as one, from its fibres' moments over it: the same sums to rounding at a
+fifth of the work (`work.evaluations` counts it; pass `{ fold: false }` in the options to solve every fibre on its own).
 `crack(k)` reads a face's widest crack opening so far (m). Brick in lime mortar has a characteristic length `E G_f / f_t^2`
 of about 1.9 m, far past a wall's thickness, so a struck wall's cracking spreads over a zone of joints: each joint's crack
 depends on how far apart they are, and the zone's cracks summed converge as the courses shrink.

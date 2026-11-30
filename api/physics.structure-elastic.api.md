@@ -59,6 +59,7 @@ export interface ElasticOptions {
     readonly substeps?: number;
     readonly tolerance?: number;
     readonly maxIterations?: number;
+    readonly fold?: boolean;
     readonly gravity?: readonly [number, number, number];
 }
 
@@ -103,6 +104,7 @@ export class ElasticStructure {
     readonly touching: Uint8Array;
     readonly slip: Float64Array;
     readonly reach: Float64Array;
+    springWork: number;
     iterations: number;
     totalIterations: number;
     factorizations: number;
@@ -139,6 +141,7 @@ export class ElasticStructure {
 }
 
 export interface ElasticWork {
+    readonly evaluations: number;
     readonly springs: number;
     readonly iterations: number;
     readonly factorizations: number;

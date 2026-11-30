@@ -112,6 +112,12 @@ export interface ElasticOptions {
   /** The conjugate gradient's relative residual (default 1e-10) and its most steps a substep (default 50). */
   readonly tolerance?: number;
   readonly maxIterations?: number;
+  /**
+   * Whether a lawed face whose fibres are all elastic is solved as one (default true): its fibres' forces, matrix and
+   * energy from their moments over the face, the same sums to rounding at a ninth of the work. False solves every fibre on
+   * its own, for checking.
+   */
+  readonly fold?: boolean;
   /** Gravity, m/s^2 (default [0, -9.81, 0]). */
   readonly gravity?: readonly [number, number, number];
 }
@@ -202,6 +208,20 @@ export class ElasticStructure {
   private readonly grip: Float64Array;
   /** Each contact point's grip when the preconditioner was factored, 0 where it did not press. */
   private readonly held: Float64Array;
+  /** Springs evaluated in all (a force, or a product with the solve's matrix): a folded face's fibres count once. */
+  springWork = 0;
+  /** 1 for each lawed bond whose fibres are folded now (all elastic: solved from their moments). */
+  private readonly folded: Uint8Array;
+  /**
+   * Each lawed bond's fibres' moments (34 words): sum k, sum k A (3), sum k B (3), sum k A A^T, sum k B B^T, sum k A B^T
+   * (9 each), A and B their anchors in a's and b's frames; and its fibres' damping over their stiffness (1 word, -1 where
+   * it differs between them, and the face never folds).
+   */
+  private readonly moments: Float64Array;
+  private readonly foldRatio: Float64Array;
+  /** Each fibre's lawed bond (-1 for any other spring). */
+  private readonly fibreOf: Int32Array;
+  private readonly fold: boolean;
   /** Conjugate gradient steps the last substep took, and in all. */
   iterations = 0;
   totalIterations = 0;
@@ -296,6 +316,7 @@ export class ElasticStructure {
     this.substeps = substeps;
     this.tolerance = options.tolerance ?? 1e-10;
     this.maxIterations = options.maxIterations ?? 50;
+    this.fold = options.fold ?? true;
     this.gravity = [...(options.gravity ?? [0, -9.81, 0])] as V3;
     this.state = new Float64Array(n * EWORDS);
     this.restCentre = new Float64Array(n * 3);
@@ -349,6 +370,33 @@ export class ElasticStructure {
     this.work = Array.from({ length: 6 }, () => new Float64Array(n * 6));
     this.countHolding();
     for (const spring of springs) this.damping.push([...(spring.damping ?? [0, 0, 0, 0, 0, 0])]);
+    this.folded = new Uint8Array(m);
+    this.fibreOf = new Int32Array(m).fill(-1);
+    springs.forEach((spring, k) => {
+      for (let j = k + 1; j <= k + (spring.law?.fibres ?? 0); j++) this.fibreOf[j] = k;
+    });
+    this.moments = new Float64Array(m * 34);
+    this.foldRatio = new Float64Array(m).fill(-1);
+    springs.forEach((spring, k) => {
+      if (!spring.law) return;
+      const at = k * 34,
+        M = this.moments;
+      for (let j = k + 1; j <= k + spring.law.fibres; j++) {
+        const kj = springs[j]!.stiffness[2],
+          A = this.anchorA.subarray(j * 3, j * 3 + 3),
+          B = this.anchorB.subarray(j * 3, j * 3 + 3);
+        M[at]! += kj;
+        for (let r = 0; r < 3; r++) {
+          M[at + 1 + r]! += kj * A[r]!;
+          M[at + 4 + r]! += kj * B[r]!;
+          for (let c = 0; c < 3; c++) {
+            M[at + 7 + 3 * r + c]! += kj * A[r]! * A[c]!;
+            M[at + 16 + 3 * r + c]! += kj * B[r]! * B[c]!;
+            M[at + 25 + 3 * r + c]! += kj * A[r]! * B[c]!;
+          }
+        }
+      }
+    });
     if (springs.some((spring) => spring.dampingRatio !== undefined)) {
       this.firstMode = this.lowestMode();
       springs.forEach((spring, k) => {
@@ -356,6 +404,139 @@ export class ElasticStructure {
         const beta = this.firstMode > 0 ? (2 * spring.dampingRatio) / this.firstMode : 0;
         this.damping[k] = spring.stiffness.map((x) => beta * x);
       });
+    }
+    springs.forEach((spring, k) => {
+      if (!spring.law || spring.law.fibres === 0) return;
+      let ratio = -2;
+      for (let j = k + 1; j <= k + spring.law.fibres; j++) {
+        const r = this.damping[j]![2]! / springs[j]!.stiffness[2];
+        if (ratio === -2) ratio = r;
+        else if (Math.abs(r - ratio) > 1e-12 * Math.abs(ratio)) ratio = -1;
+        for (const a of [0, 1, 3, 4, 5]) if (this.damping[j]![a] !== 0) ratio = -1;
+      }
+      this.foldRatio[k] = ratio;
+    });
+  }
+
+  /**
+   * Lawed bond k's fibres' pose (the same for each fibre): alpha, the elements' centres apart along the face's normal;
+   * the normal in a's and b's frames (n_a, n_b) and the world; and the poses. Fibre j's opening is then alpha + n_b . B_j -
+   * n_a . A_j, and its force and arms are linear in its anchors, so the face's fibres sum by their moments.
+   */
+  private facePose(k: number): {
+    alpha: number;
+    na: V3;
+    nb: V3;
+    n: V3;
+    qa: Q;
+    qb: Q;
+    gap: V3;
+  } {
+    const s = this.springs[k]!,
+      qa: Q = s.a < 0 ? [0, 0, 0, 1] : this.rotation(s.a),
+      qb = this.rotation(s.b),
+      ca: V3 = s.a < 0 ? [0, 0, 0] : this.position(s.a),
+      gap = sub(this.position(s.b), ca),
+      n = rotate(qa, this.axes.subarray(k * 9 + 6, k * 9 + 9));
+    return { alpha: dot(n, gap), na: rotate(conj(qa), n), nb: rotate(conj(qb), n), n, qa, qb, gap };
+  }
+
+  /** Lawed bond k's fibres' openings now, m (each its fibre's normal displacement), from the face's pose. */
+  private faceOpenings(k: number, pose = this.facePose(k)): Float64Array {
+    const count = this.springs[k]!.law!.fibres,
+      out = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      const j = k + 1 + i;
+      out[i] =
+        pose.alpha +
+        dot(pose.nb, this.anchorB.subarray(j * 3, j * 3 + 3)) -
+        dot(pose.na, this.anchorA.subarray(j * 3, j * 3 + 3));
+    }
+    return out;
+  }
+
+  /** Fibre k's opening now, m, from its face's pose (as its face's other fibres have theirs). */
+  private fibreOpening(k: number): number {
+    const bond = this.fibreOf[k]!;
+    return bond < 0 ? this.contactGap(k)[2] : this.faceOpenings(bond)[k - bond - 1]!;
+  }
+
+  /** M x for the 3x3 block of lawed bond k's moments at `offset` (or its transpose). */
+  private momentTimes(k: number, offset: number, x: V3, transpose = false): V3 {
+    const M = this.moments,
+      at = k * 34 + offset;
+    return [0, 1, 2].map((r) =>
+      transpose
+        ? M[at + r]! * x[0] + M[at + 3 + r]! * x[1] + M[at + 6 + r]! * x[2]
+        : M[at + 3 * r]! * x[0] + M[at + 3 * r + 1]! * x[1] + M[at + 3 * r + 2]! * x[2],
+    ) as V3;
+  }
+
+  /**
+   * A folded face's fibres' forces, from their moments: sum k delta, sum k delta A and sum k delta B (delta each fibre's
+   * opening), so its force on b (-n sum k delta), its torques about each centre and its frame's torque, all as the nine
+   * fibres' own give them, each once.
+   */
+  private faceForces(k: number, out: Float64Array): void {
+    this.springWork++;
+    const s = this.springs[k]!,
+      M = this.moments,
+      at = k * 34,
+      { alpha, na, nb, n, qa, qb, gap } = this.facePose(k),
+      kA: V3 = [M[at + 1]!, M[at + 2]!, M[at + 3]!],
+      kB: V3 = [M[at + 4]!, M[at + 5]!, M[at + 6]!],
+      S0 = M[at]! * alpha + dot(nb, kB) - dot(na, kA),
+      // sum k delta B = kB alpha + kBB n_b - kBA n_a; sum k delta A = kA alpha + kAB n_b - kAA n_a.
+      SB = sub(add(scale(kB, alpha), this.momentTimes(k, 16, nb)), this.momentTimes(k, 25, na, true)),
+      SA = sub(add(scale(kA, alpha), this.momentTimes(k, 25, nb)), this.momentTimes(k, 7, na)),
+      F = scale(n, -S0),
+      RB = rotate(qb, SB),
+      RA = rotate(qa, SA),
+      tb = scale(cross(RB, n), -1),
+      frame = scale(cross(n, add(scale(gap, S0), sub(RB, RA))), -1),
+      ta = add(cross(RA, n), frame);
+    for (let j = 0; j < 3; j++) {
+      out[s.b * 6 + j]! += F[j]!;
+      out[s.b * 6 + 3 + j]! += tb[j]!;
+      if (s.a >= 0) {
+        out[s.a * 6 + j]! -= F[j]!;
+        out[s.a * 6 + 3 + j]! += ta[j]!;
+      }
+    }
+  }
+
+  /**
+   * Adds a folded face's fibres' J^T W J x to out, W = sigma k n n^T for each fibre (sigma its weight over its stiffness):
+   * the fibres' normal speeds q = n . (v_b - v_a) + B . p_b - A . p_a, p = R^T (n x w), summed by their moments.
+   */
+  private faceApply(k: number, x: Float64Array, out: Float64Array, sigma: number): void {
+    this.springWork++;
+    const s = this.springs[k]!,
+      M = this.moments,
+      at = k * 34,
+      { n, qa, qb } = this.facePose(k),
+      vb: V3 = [x[s.b * 6]!, x[s.b * 6 + 1]!, x[s.b * 6 + 2]!],
+      wb: V3 = [x[s.b * 6 + 3]!, x[s.b * 6 + 4]!, x[s.b * 6 + 5]!],
+      va: V3 = s.a >= 0 ? [x[s.a * 6]!, x[s.a * 6 + 1]!, x[s.a * 6 + 2]!] : [0, 0, 0],
+      wa: V3 = s.a >= 0 ? [x[s.a * 6 + 3]!, x[s.a * 6 + 4]!, x[s.a * 6 + 5]!] : [0, 0, 0],
+      along = dot(n, sub(vb, va)),
+      pb = rotate(conj(qb), cross(n, wb)),
+      pa = rotate(conj(qa), cross(n, wa)),
+      kA: V3 = [M[at + 1]!, M[at + 2]!, M[at + 3]!],
+      kB: V3 = [M[at + 4]!, M[at + 5]!, M[at + 6]!],
+      Q0 = M[at]! * along + dot(kB, pb) - dot(kA, pa),
+      QB = sub(add(scale(kB, along), this.momentTimes(k, 16, pb)), this.momentTimes(k, 25, pa, true)),
+      QA = sub(add(scale(kA, along), this.momentTimes(k, 25, pb)), this.momentTimes(k, 7, pa)),
+      f = scale(n, sigma * Q0),
+      tb = scale(cross(rotate(qb, QB), n), sigma),
+      ta = scale(cross(rotate(qa, QA), n), sigma);
+    for (let j = 0; j < 3; j++) {
+      out[s.b * 6 + j]! += f[j]!;
+      out[s.b * 6 + 3 + j]! += tb[j]!;
+      if (s.a >= 0) {
+        out[s.a * 6 + j]! -= f[j]!;
+        out[s.a * 6 + 3 + j]! -= ta[j]!;
+      }
     }
   }
 
@@ -527,6 +708,9 @@ export class ElasticStructure {
     return [Math.min(st[0]!, most), Math.min(st[1]!, most), Math.min(st[2]!, most), 0, 0, 0];
   }
 
+  /** The substep the springs' matrices were last made for, s. */
+  private preparedFor = 0;
+
   /** The substep a step runs in, s (0 before the first). */
   private substepLength = 0;
 
@@ -650,11 +834,36 @@ export class ElasticStructure {
       soft = false;
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
-      if ((spring.fibre || spring.law) && this.live[k]) {
-        // A fibre past its strength or a bond sliding: its secant in the matrix, which set is soft changing as for the
-        // contact points.
-        const share = spring.fibre ? this.fibreState(k).share : this.lawShear(k).grip,
-          now = share < 1 || (spring.fibre && this.reach[k]! > this.fibreElastic(k)) ? 1 : 0;
+      if (spring.fibre) continue;
+      if (spring.law && this.live[k]) {
+        // Each fibre past its strength or crushing, and the bond sliding: its secant in the matrix, which set is soft
+        // changing as for the contact points. A face whose fibres are all elastic (never past their strength, none
+        // crushed, and none past it now) is folded: solved from its fibres' moments, the same sums at a ninth of the work.
+        const openings = this.faceOpenings(k);
+        let elastic = this.fold && this.foldRatio[k]! >= 0;
+        for (let i = 0; i < spring.law.fibres; i++) {
+          const j = k + 1 + i;
+          if (!this.live[j]) {
+            elastic = false;
+            continue;
+          }
+          const fibre = this.fibreState(j, openings[i]!),
+            stretch = this.fibreElastic(j),
+            now = fibre.share < 1 || this.reach[j]! > stretch ? 1 : 0;
+          if (now || this.plastic[2 * j] !== 0 || openings[i]! > stretch) elastic = false;
+          if (now) soft = true;
+          if (now !== this.pressed[j]) {
+            this.pressed[j] = now;
+            changed = true;
+          }
+          if (fibre.share !== this.grip[j]) {
+            this.grip[j] = fibre.share;
+            grips = true;
+          }
+        }
+        this.folded[k] = elastic ? 1 : 0;
+        const share = this.lawShear(k, openings).grip,
+          now = share < 1 ? 1 : 0;
         if (now) soft = true;
         if (now !== this.pressed[k]) {
           this.pressed[k] = now;
@@ -760,13 +969,13 @@ export class ElasticStructure {
    * until its largest opening passes its elastic stretch) and its damage, 0 to 1 (its pull's loss at its largest opening).
    * The largest opening is its `reach` or this opening, whichever is more.
    */
-  private fibreState(k: number): { opening: number; pull: number; share: number; damage: number } {
+  private fibreState(k: number, given?: number): { opening: number; pull: number; share: number; damage: number } {
     const spring = this.springs[k]!,
       { strength, opening: most } = spring.fibre!,
       stiff = spring.stiffness[2],
       elastic = strength / stiff,
       // Its opening from where its crushing has left it (its plastic shortening, 0 or less).
-      opening = this.contactGap(k)[2] - this.plastic[2 * k]!,
+      opening = (given ?? this.fibreOpening(k)) - this.plastic[2 * k]!,
       reach = Math.max(this.reach[k]!, opening),
       crush = spring.fibre!.crush;
     let damage = 0;
@@ -791,7 +1000,10 @@ export class ElasticStructure {
    * it keeps (1 within it). A joint struck hard enough to spin a joist at 1,000 rad/s lets go within the substep, where an
    * uncapped twist held it and the pair, turning 1.4 rad a substep, ran away.
    */
-  private lawShear(k: number): { fu: number; fv: number; twist: number; grip: number; trial: number } {
+  private lawShear(
+    k: number,
+    openings = this.faceOpenings(k),
+  ): { fu: number; fv: number; twist: number; grip: number; trial: number } {
     const spring = this.springs[k]!,
       law = spring.law!,
       st = spring.stiffness,
@@ -802,7 +1014,7 @@ export class ElasticStructure {
       total = 0;
     for (let j = k + 1; j <= k + law.fibres; j++) {
       if (!this.live[j]) continue;
-      const fibre = this.fibreState(j),
+      const fibre = this.fibreState(j, openings[j - k - 1]!),
         weight = this.springs[j]!.stiffness[2];
       push += Math.max(0, -fibre.pull);
       whole += weight * (1 - fibre.damage);
@@ -869,6 +1081,7 @@ export class ElasticStructure {
    * its stresses. Read after a step: the springs at the step's end.
    */
   springLoad(k: number): { force: V3; torque: V3; frameTorque: V3 } {
+    this.springWork++;
     const { translation, turn, frame } = this.displacement(k, false);
     const spring = this.springs[k]!;
     if (spring.contact) {
@@ -1035,6 +1248,7 @@ export class ElasticStructure {
 
   /** Each spring's world matrices and arms, at the poses now or at rest, for a substep of `h`. */
   private prepare(h: number, rest: boolean): void {
+    this.preparedFor = h;
     for (let k = 0; k < this.springCount; k++) {
       const { frame, armA, armB } = this.displacement(k, rest),
         st = this.stiffnessOf(k, rest),
@@ -1101,8 +1315,12 @@ export class ElasticStructure {
     }
     for (let k = 0; k < this.springCount; k++) {
       if (!which[k]) continue;
+      if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
       const s = this.springs[k]!;
       this.springApply(k, s.a, s.b, x, out, this.wt, this.wr);
+      // A folded face's fibres: h c + h^2 k / 4 each, its damping c = ratio k.
+      if (this.folded[k])
+        this.faceApply(k, x, out, this.preparedFor * this.foldRatio[k]! + (this.preparedFor * this.preparedFor) / 4);
     }
   }
 
@@ -1116,6 +1334,7 @@ export class ElasticStructure {
     wt: Float64Array,
     wr: Float64Array,
   ): void {
+    this.springWork++;
     const ra = this.armA.subarray(k * 3, k * 3 + 3),
       rb = this.armB.subarray(k * 3, k * 3 + 3);
     // Relative velocity at the anchors and relative spin.
@@ -1317,6 +1536,9 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       if (!this.acting[k]) continue;
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
+      // A folded face's fibres come in once, with its bond.
+      if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (this.folded[k]) this.faceForces(k, out);
       const s = this.springs[k]!,
         { armA, armB } = this.displacement(k, false),
         load = this.springLoad(k),
@@ -1352,6 +1574,8 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       if (!this.acting[k]) continue;
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
+      if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (this.folded[k]) this.faceApply(k, x, out, damping * h * this.foldRatio[k]! + stiffness);
       const s = this.springs[k]!,
         c = this.dampingOf(k),
         st = this.stiffnessOf(k, false),
@@ -1644,7 +1868,7 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
       if (!spring.fibre || !this.live[k]) continue;
-      const raw = this.contactGap(k)[2],
+      const raw = this.fibreOpening(k),
         crush = spring.fibre.crush;
       // Pushed past its crushing strength, it shortens for good to where it pushes just that.
       if (crush !== undefined && -spring.stiffness[2] * (raw - this.plastic[2 * k]!) > crush)
@@ -1812,6 +2036,8 @@ export function faceStiffness(face: ElasticFace): [number, number, number, numbe
 
 /** What a step of {@link ElasticBodies} did: springs solved, conjugate gradient steps and factorizations, in all. */
 export interface ElasticWork {
+  /** Springs evaluated (a force, or a product with the solve's matrix), a folded face's fibres once: the solve's work. */
+  readonly evaluations: number;
   readonly springs: number;
   readonly iterations: number;
   readonly factorizations: number;
@@ -2189,6 +2415,7 @@ export class ElasticBodies {
   /** Work done in all: springs solved (live springs times steps), conjugate gradient steps and factorizations. */
   get work(): ElasticWork {
     return {
+      evaluations: this.structure.springWork,
       springs: this.springsSolved,
       iterations: this.structure.totalIterations,
       factorizations: this.structure.factorizations,

@@ -756,7 +756,7 @@ test('a joist struck spinning against the board it holds and the joist it is joi
 });
 
 /** A column of n brick elements 0.45 by h by 0.225 m on a ground box, its bed faces under brick-lime's law. */
-function lawedColumn(n, h, { gravity = [0, -9.81, 0], law = {}, substeps = 8 } = {}) {
+function lawedColumn(n, h, { gravity = [0, -9.81, 0], law = {}, substeps = 8, fold = true } = {}) {
   const physics = new Physics(null, { gravity, fixedTimestep: 1 / 60 }),
     ground = physics.addBody(null, {
       type: 'fixed',
@@ -792,7 +792,7 @@ function lawedColumn(n, h, { gravity = [0, -9.81, 0], law = {}, substeps = 8 } =
       ...law,
     });
   }
-  return { physics, bodies, faces, structure: new ElasticBodies(physics, bodies, faces, { substeps }, ground) };
+  return { physics, bodies, faces, structure: new ElasticBodies(physics, bodies, faces, { substeps, fold }, ground) };
 }
 
 test("a face's law holds its stiffness while it is whole: a lawed wall rings as its bonds do", () => {
@@ -901,4 +901,41 @@ test("a struck wall's cracking converges as its courses shrink: its sway and its
   assert.ok(Math.abs(coarse.total / fine.total - 1) < 0.1, `cracks ${coarse.total} against ${fine.total} m`);
   assert.ok(Math.abs(coarse.total - medium.total) > Math.abs(medium.total - fine.total), 'converging');
   assert.ok(Math.abs(coarse.sway / fine.sway - 1) < 0.05, `sway ${coarse.sway} against ${fine.sway} m`);
+});
+
+test('a face whose fibres are all elastic is solved as one: the same wall at a fraction of the work', () => {
+  // The 9-course strip struck by 25 Pa s, its faces folded while their fibres are elastic and each fibre on its own:
+  // its sway and its cracks agree within 1e-9 (measured 0 and 6e-13: the same sums in another order), for 2.48 times
+  // fewer spring evaluations (1,173,060 against 2,904,360); standing still, 4.97 times fewer.
+  const run = (fold, impulse) => {
+    const n = 9,
+      h = 0.3,
+      { physics, bodies, faces, structure } = lawedColumn(n, h, { fold });
+    for (let f = 0; f < 72; f++) frame(physics, structure);
+    for (const b of bodies) b.applyImpulse([0, 0, impulse * 0.45 * h]);
+    const z0 = bodies[n - 1].position[2];
+    let sway = 0;
+    for (let f = 0; f < 120; f++) {
+      frame(physics, structure);
+      sway = Math.max(sway, bodies[n - 1].position[2] - z0);
+    }
+    const out = {
+      sway,
+      cracks: faces.reduce((sum, _, k) => sum + structure.crack(k), 0),
+      work: structure.work.evaluations,
+    };
+    physics.dispose();
+    return out;
+  };
+  const folded = run(true, 25),
+    apart = run(false, 25);
+  assert.ok(Math.abs(folded.sway / apart.sway - 1) < 1e-9, `sway ${folded.sway} against ${apart.sway}`);
+  assert.ok(
+    folded.cracks > 0 && Math.abs(folded.cracks / apart.cracks - 1) < 1e-9,
+    `cracks ${folded.cracks} against ${apart.cracks}`,
+  );
+  assert.ok(apart.work > 2.4 * folded.work, `work ${folded.work} against ${apart.work}`);
+  const still = run(true, 0),
+    stillApart = run(false, 0);
+  assert.ok(stillApart.work > 4.9 * still.work, `standing: work ${still.work} against ${stillApart.work}`);
 });
