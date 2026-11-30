@@ -13,6 +13,7 @@
 // `shipVoyage` records the body's pose every step and gives the film the same track functions the scripted departure
 // had (`shipPath`, `shipHeading`, `waterlinePath`, `shipPose`, `screwAngle`), so the wakes, foam, wet hull and tracking
 // cameras follow the ship the physics sails.
+import { atan2 } from '@margoengine/math/pinned';
 import { Physics } from '@margoengine/physics';
 import { HullSolver } from '@margoengine/physics/seakeeping';
 import { SpectralSea } from '@margoengine/physics/sea';
@@ -251,7 +252,8 @@ export function makeTrack(pose, rate, end) {
     heading = (t) => {
       const at = sample(t),
         [qx, qy, qz, qw] = [at(3), at(4), at(5), at(6)];
-      return Math.atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
+      // Pinned: Node's tools and the page's browser must read one heading from one track (KB-FILMS-WAKEHEADING1).
+      return atan2(2 * (qx * qz + qw * qy), 1 - 2 * (qx * qx + qy * qy));
     };
   return {
     end,

@@ -85,6 +85,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
   `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
 
+### Fixed 2026-11-30: First Wake's foam proof could not pass: two heading values and a disk path (KB-FILMS-WAKEHEADING1, first-wake, water)
+
+- **Repro (before):** bake the voyage (`node examples/first-wake/bake-voyage.mjs`), then
+  `node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs`: "1.7768088578253989
+  !== 1.776808857825399" at the wet hull's heading, and past that "The full scene did not load cargo-container.glb".
+  Without a baked `voyage-track.bin` the page's request for it answers 404 and the proof stops there.
+- **Cause:** the track's heading used `Math.atan2`, whose last bit differs between Node and the browser, and the proof
+  compares them exactly. And since KB-FILMS-WAKEASSETS1 the proof looked for each asset's path on disk among the paths
+  the page asked its server for.
+- **Fix:** `examples/first-wake/sea09.js` and `timeline.js` take the pinned `atan2`; the proof looks for the served
+  paths. The voyage is baked again on the current physics (cues move by up to 0.017 s). The proof passes on WebGPU and
+  the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
+  `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
+
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
 - **Repro:** `node scripts/examples-thumbnails.mjs first-wake --keep-frames <dir>` with `MARGO_ASSET_LIBRARY` set
@@ -105,8 +119,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   - `ShipWakes`' contact foam is off in the film (`waterlineFoam: 0`) and Water's is 0.16 m wide.
 - **Cause:** to be proven inside the two packages: which term of `acceptedSeaFoam` draws the slab (the active froth
   through `foamLaceCoverage` is the first suspect), and whether water close to a hull needs the planar reflection
-  (`@margoengine/water/reflector`) or a filtered rough trace in place of the mirror ray. Whether the baked seakeeping
-  voyage shows it is not checked.
+  (`@margoengine/water/reflector`) or a filtered rough trace in place of the mirror ray. The baked seakeeping voyage
+  (probe 65.98 s, re-baked 2026-11-30) shows the same slab and the same reflection.
 
 ### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
 

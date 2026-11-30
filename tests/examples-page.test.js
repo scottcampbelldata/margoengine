@@ -156,6 +156,11 @@ test('First Wake reads its files from the asset library, as its dev server and i
     join(assetLibraryRoot({ MARGO_ASSET_LIBRARY: library }), 'underwater-first-wake'),
   );
   assert.equal(wakeFolder({}), join(assetLibraryRoot({}), 'underwater-first-wake'));
+  // The foam proof looks for the paths the page asked the server for, not the files' paths on disk.
+  assert.match(
+    read('packages/water/test/first-wake-foam-proof.mjs'),
+    /watch\.loaded\.has\(`\$\{DEFAULT_ASSET_ROOT\}\$\{asset\}`\)/,
+  );
   // No module of the film names a folder beside the page, which a fresh checkout does not have.
   for (const name of readdirSync(resolve(root, 'examples/first-wake')).filter((file) => /\.m?js$/.test(file)))
     assert.doesNotMatch(read(`examples/first-wake/${name}`), /assets\/[\w-]*(?:\.\w|['"`])/, name);

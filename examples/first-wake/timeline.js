@@ -1,4 +1,5 @@
 import { CatmullRomCurve3 } from '@margoengine/geometry';
+import { atan2 } from '@margoengine/math/pinned';
 import { voyageTiming } from './voyage-timing.js';
 
 // The film was authored on a scripted departure (`shipPath` and the functions after it, of script time). The ship the
@@ -38,7 +39,7 @@ function shipHeading(t) {
   const later = shipPath(t + 0.05);
   const dx = later[0] - earlier[0];
   const dz = later[1] - earlier[1];
-  return dx > 0 ? Math.atan2(dx, dz) : Math.PI / 2;
+  return dx > 0 ? atan2(dx, dz) : Math.PI / 2;
 }
 
 export function waterlinePath(t) {

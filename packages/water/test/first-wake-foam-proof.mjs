@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { DEFAULT_ASSET_ROOT } from '../../../examples/first-wake/library.js';
 import { libraryFolder } from '../../../examples/first-wake/library-folder.mjs';
 import { makeTrack, shipVoyage } from '../../../examples/first-wake/sea09.js';
 import {
@@ -195,8 +196,9 @@ async function run(mode) {
       if (output) await writeFile(join(output, `${name}-${mode}.png`), probe.image);
       result[name] = probe;
     }
+    // `loaded` holds the served paths, not the files' paths on disk (KB-FILMS-WAKEHEADING1).
     for (const asset of assets)
-      assert(watch.loaded.has(`/${assetBase}/${asset}`), `The full scene did not load ${asset}.`);
+      assert(watch.loaded.has(`${DEFAULT_ASSET_ROOT}${asset}`), `The full scene did not load ${asset}.`);
     assert.deepEqual(watch.errors, [], 'The production scene reported errors.');
     return result;
   } finally {

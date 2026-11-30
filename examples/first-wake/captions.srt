@@ -1,13 +1,13 @@
 1
-00:00:00,163 --> 00:00:06,653
+00:00:00,170 --> 00:00:06,667
 [Water washes past the bow]
 
 2
-00:00:07,125 --> 00:00:16,646
+00:00:07,142 --> 00:00:16,663
 [Water laps against the dock]
 
 3
-00:00:19,950 --> 00:00:33,407
+00:00:19,967 --> 00:00:33,424
 [A distant ship engine idles]
 
 4
@@ -15,7 +15,7 @@
 [Wake washes past the camera]
 
 5
-00:01:27,897 --> 00:01:37,307
+00:01:27,897 --> 00:01:37,314
 [Water washes along the hull]
 
 6
@@ -23,7 +23,7 @@
 [Muffled underwater sounds]
 
 7
-00:01:50,517 --> 00:01:54,038
+00:01:50,517 --> 00:01:54,039
 [The propeller churns underwater]
 
 8
@@ -31,9 +31,9 @@
 [Distant water washes behind the ship]
 
 9
-00:02:02,721 --> 00:02:06,730
+00:02:02,734 --> 00:02:06,747
 [Water rushes past the bow]
 
 10
-00:02:08,033 --> 00:02:11,910
+00:02:08,034 --> 00:02:11,927
 [Wake softens behind the ship]

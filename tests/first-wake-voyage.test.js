@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { shipVoyage } from '../examples/first-wake/sea09.js';
+import { atan2 } from '@margoengine/math/pinned';
+import { makeTrack, shipVoyage } from '../examples/first-wake/sea09.js';
 import {
   authoredDuration,
   duration,
@@ -18,6 +19,20 @@ import { clearance } from './support/first-wake-hull.js';
 // The level-sea voyage the page sails without a baked track (a few seconds' work).
 const end = Math.ceil(vesselTimeFor(authoredDuration - 4.25)) + 2,
   voyage = await shipVoyage({ end, seakeeping: false });
+
+test('First Wake: a track reads one heading in Node and in a browser', () => {
+  // The foam proof compares the page's heading with Node's exactly; Math.atan2 differed by a last bit between the two
+  // (KB-FILMS-WAKEHEADING1).
+  const count = 2000,
+    pose = new Float64Array(8 * count);
+  for (let i = 0; i < count; i++) pose.set([0, 0, 0, 0, Math.sin(i / 1300), 0, Math.cos(i / 1300), 0], 8 * i);
+  const track = makeTrack(pose, 1, count);
+  for (let i = 0; i < count; i++) {
+    const qy = pose[8 * i + 4],
+      qw = pose[8 * i + 6];
+    assert.equal(track.shipHeading(i), atan2(2 * (qw * qy), 1 - 2 * (qy * qy)), `sample ${i}`);
+  }
+});
 
 test('First Wake: the physics ship pushes off the quay with her bow and stern thrusters and keeps the hull clear of it', () => {
   // Before the bank regression held its hull range, her propeller's bank moment turned the bow onto the quay and she
@@ -48,5 +63,8 @@ test("First Wake: the physics ship reaches the scripted departure's end, and the
   assert.equal(duration, retime(authoredDuration));
   assert.ok(duration > authoredDuration);
   const shot = JSON.parse(await readFile(new URL('../examples/first-wake/shot.json', import.meta.url), 'utf8'));
-  assert.ok(shot.shot.seconds >= duration && shot.shot.seconds - duration < 0.25, `${shot.shot.seconds} for ${duration}`);
+  assert.ok(
+    shot.shot.seconds >= duration && shot.shot.seconds - duration < 0.25,
+    `${shot.shot.seconds} for ${duration}`,
+  );
 });
