@@ -8,7 +8,15 @@
 //    -Infinity count as FLOOR (black).
 // 4. The sigmoid: on each side of grey's position X a hyperbola k h(SLOPE t / k), h(u) = u / (1 + u^POWER)^(1/POWER),
 //    with k chosen so the curve runs from (0, 0) through (X, GREY^(1/GAMMA)) to (1, 1); then the display power GAMMA.
-// 5. Hue restoration: RESTORE of the way from the formed hue back to the hue after the inset (HSV hue).
+// 5. Hue restoration: RESTORE of the way from the formed hue back to a target hue (HSV hue). The target is the hue
+//    after the inset, moved toward the Bezold-Bruecke invariant of its side as the formed colour brightens (Purdy 1931;
+//    Pridmore 1999): the eye sees a bright red or orange yellower, a bright cyan or violet bluer, with the yellow
+//    (571 nm) and blue (474 nm) invariants as attractors and the green (506 nm) and red (unique red, the complement of
+//    494 nm) invariants as the sector bounds, none of which move. A hue p between a bound b and its attractor a moves
+//    by fv^2 (a - p) (p - b) / (a - b), fv the formed value: 0 at both invariants and the strongest such shift that
+//    never reverses the order of hues (its slope 1 + (a + b - 2p) / (a - b) stays >= 0). A 100-nit display cannot
+//    show the scene luminance that makes the eye shift, so the transform carries it: a bright fire runs from orange
+//    through yellow to white, where holding the inset hue made it salmon pink (KB-POST-AGXPINK1).
 // 6. The AgX outset (inverse of an un-rotated inset) and Rec.2020 to Rec.709 as one matrix, then the guard rail with
 //    Rec.709 weights, then a clamp to 0..1.
 // packages/tonemap/tests/agx.test.js derives every matrix, weight and constant below from those definitions.
@@ -21,6 +29,17 @@ const GREY = 0.18,
   GAMMA = 2.4,
   FLOOR = 1e-10,
   RESTORE = 0.6;
+/**
+ * Bezold-Bruecke invariants as HSV hues after the inset (0..1), from the CIE 1931 2-degree chromaticities of 571, 474,
+ * 506 and 494 nm (the last complemented through white); derived in agx.test.js.
+ */
+const YELLOW = 0.15643,
+  BLUE = 0.63563,
+  GREEN = 0.40574,
+  RED = 0.98984,
+  /** The yellow sector runs from RED through 0 to GREEN: its centre and half-width. */
+  ARC = (RED + GREEN + 1) / 2 - 1,
+  HALF = (GREEN + 1 - RED) / 2;
 /** Row-major 3x3 matrices. */
 const TO2020 = [
     0.6274039, 0.32928304, 0.043313066, 0.069097289, 0.9195404, 0.011362316, 0.016391439, 0.088013308, 0.89559525,
@@ -72,7 +91,10 @@ let i=${mat(INSET)}*agxRail(${mat(TO2020)}*c,${vec(Y2020)});
 let x=clamp(log2(select(vec3f(${n(FLOOR)}),i,i>vec3f(${n(FLOOR)})))*${n(A)}+${n(B)},vec3f(0.0),vec3f(1.0));
 let d=x-${n(X)};let y=${n(Y)}+sign(d)*agxSide(abs(d),select(vec3f(${n(KT)}),vec3f(${n(KS)}),d>=vec3f(0.0)));
 var f=agxHsv(pow(max(y,vec3f(0.0)),vec3f(${n(GAMMA)})));let p=agxHsv(i);
-if(f.y>0.0&&p.y>0.0){let h=p.x-f.x;f.x=fract(f.x+${n(RESTORE)}*(h-floor(h+0.5)));}
+if(f.y>0.0&&p.y>0.0){let w=p.x-${n(ARC)};let iy=abs(w-floor(w+0.5))<=${n(HALF)};let a=select(${n(BLUE)},${n(YELLOW)},iy);
+let e=a-p.x;let b=select(${n(GREEN)},${n(RED)},(e-floor(e+0.5)>0.0)==iy);let h=p.x-f.x;let r=f.x+${n(RESTORE)}*(h-floor(h+0.5));
+let v=r-b;let q=a-b;let t=(v-floor(v+0.5))/(q-floor(q+0.5));let o=a-r;
+f.x=fract(r+select(0.0,f.z*f.z*(o-floor(o+0.5))*t,t>=0.0&&t<=1.0));}
 return clamp(agxRail(${mat(OUT)}*agxRgb(f),${vec(Y709)}),vec3f(0.0),vec3f(1.0));}
 `;
 
@@ -113,6 +135,8 @@ const channel = (offset) => {
   const k = (offset + H * 6) % 6;
   return V - V * S * Math.min(Math.max(Math.min(k, 4 - k), 0), 1);
 };
+/** The signed distance x on the hue circle, -0.5..0.5. */
+const wrap = (x) => x - Math.floor(x + 0.5);
 /** Log encoding, sigmoid and display power of one channel. */
 function curve(v) {
   const x = Math.min(Math.max(Math.log2(!(v > FLOOR) ? FLOOR : v) * A + B, 0), 1),
@@ -139,8 +163,14 @@ export function agx(c, out = [0, 0, 0]) {
     fv = V;
   hsv(ir, ig, ib);
   if (fs > 0 && S > 0) {
-    const gap = H - fh;
+    // The invariants of the colour's own side (its hue after the inset); the restored hue moves only between them.
+    const inYellow = Math.abs(wrap(H - ARC)) <= HALF,
+      a = inYellow ? YELLOW : BLUE,
+      b = wrap(a - H) > 0 === inYellow ? RED : GREEN,
+      gap = H - fh;
     H = fh + RESTORE * (gap - Math.floor(gap + 0.5));
+    const along = wrap(H - b) / wrap(a - b);
+    if (along >= 0 && along <= 1) H += fv * fv * wrap(a - H) * along;
     H -= Math.floor(H);
   } else H = fh;
   S = fs;

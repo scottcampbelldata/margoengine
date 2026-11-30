@@ -1011,6 +1011,18 @@ counts, all-zero masks leave the result byte-identical), `tests/shot-motion.test
 watched). Town-street render: early 1.605 to 0.411, mid 2.032 to 0.128. Missing: the near grass band that fails with the
 fire off (0.928 early, 1.243 calm) is a render defect still open.
 
+### Section 5 evidence: display clipping keeps hue, and AgX carries the Bezold-Bruecke shift (vfx flame, shared/agx.js, 2026-11-30)
+
+A flame drawn straight to an 8-bit target with no tone curve is scaled by its brightest channel above display white
+(hue-preserving clipping), not clipped channel by channel; float targets are untouched (KB-VFX-FLAMECHECK1). The shared
+AgX (`packages/shared/agx.js`, Tonemap, ImagePost, voxel path tracer) now moves the restored hue toward the
+Bezold-Bruecke invariant of its side as the formed colour brightens, so a bright fire grades through yellow to white
+instead of salmon pink (KB-POST-AGXPINK1). Evidence: `packages/vfx/test/flame-check.mjs` `big` (2,200 K core 255 / 152
+/ 47, 3,000 K 255 / 185 / 110, no white; the 8e7de36dd3 build fails at 255 / 228 / 73), `crown` (2.7 columns) and
+`graded` (core 250 / 228 / 196, was 254 / 220 / 197) on an RTX A6000; `packages/tonemap/tests/agx.test.js` (CPU and
+the WGSL evaluated in Node agree to 1e-9). Missing: the WebGL2 layer run of `graded`, and a fit of the shift's fv^2
+weight to Purdy's measured curves.
+
 ### Section 5 evidence: the flame volume has no tone curve of its own (vfx flame, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
 `Flame` wrote its colour through a camera shoulder of its own, peak (1 - e^(-4 c / peak)), so it never reached display

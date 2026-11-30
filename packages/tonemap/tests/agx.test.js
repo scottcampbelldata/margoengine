@@ -365,22 +365,103 @@ test('the generated WGSL, evaluated in Node, gives the same colours as agx()', (
   }
 });
 
-test('hue restoration moves saturated colours back toward their own hue', () => {
-  // The same shader with restoration switched off, evaluated in Node, for comparison.
-  const plain = wgsl(agxShader.replace(/fract\(f\.x\+0\.6\*/, 'fract(f.x+0.0*')).agx;
+// Bezold-Bruecke invariants (Purdy 1931; Pridmore 1999): CIE 1931 2-degree colour matching functions at 571, 474, 506
+// and 494 nm (CIE 015:2018, CVRL ciexyz31_1), whose hue after the inset the shader holds; unique red is the complement
+// of 494 nm through white, half the hue circle round.
+const invariant = (xyz) => {
+  const rgb = mul(inset, mul(fromRec2020, xyz.map((v) => [v]))).map(([v]) => v),
+    m = Math.max(...rgb),
+    d = m - Math.min(...rgb),
+    [r, g, b] = rgb,
+    h = (m === r ? (g - b) / d : m === g ? (b - r) / d + 2 : (r - g) / d + 4) / 6;
+  return h - Math.floor(h);
+};
+const YELLOW = invariant([0.7785432, 0.9454504, 0.002017733]),
+  BLUE = invariant([0.1522833, 0.1078846, 1.090148]),
+  GREEN = invariant([0.00292552, 0.4256299, 0.2011692]),
+  RED = (invariant([0.0175404, 0.2474812, 0.3729459]) + 0.5) % 1;
+const wrap = (x) => x - Math.floor(x + 0.5);
+/** The inset's HSV hue of a linear Rec.709 colour, and the invariant it moves toward. */
+function attractor(c) {
+  const p = invariant(mul(toXYZ(BT709), c.map((v) => [v])).map(([v]) => v));
+  return Math.abs(wrap(p - ((RED + GREEN + 1) / 2 - 1))) <= (GREEN + 1 - RED) / 2 ? YELLOW : BLUE;
+}
+// Oklab hue in degrees (Ottosson 2020), to judge the display colours as seen.
+function oklabHue([r, g, b]) {
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b),
+    m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b),
+    q = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b),
+    A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * q,
+    B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * q;
+  return ((Math.atan2(B, A) * 180) / Math.PI + 360) % 360;
+}
+const code = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055));
+
+test('the Bezold-Bruecke invariants are the CIE 1931 hues of 571, 474, 506 and the complement of 494 nm after the inset', () => {
+  for (const [v, label] of [
+    [YELLOW, 'yellow 571 nm'],
+    [BLUE, 'blue 474 nm'],
+    [GREEN, 'green 506 nm'],
+    [RED, 'unique red, 494 nm complemented'],
+  ])
+    has(v, 5e-5, label);
+  assert.ok(YELLOW > RED - 1 && YELLOW < GREEN && BLUE > GREEN && BLUE < RED, 'each attractor between its bounds');
+});
+
+test('KB-POST-AGXPINK1: a bright orange goes through yellow to white, not salmon pink', () => {
+  const fire = [1.98, 0.786, 0.188], // a 2,200 K flame
+    ramp = [0.2, 1, 4, 16].map((k) => agx(fire.map((v) => v * k)));
+  const hues = ramp.map(oklabHue);
+  for (let i = 1; i < hues.length; i++) assert.ok(hues[i] > hues[i - 1], `the hue climbs toward yellow: ${hues}`);
+  assert.ok(hues[2] >= 70, `k 4 reads yellow-white, not pink (Oklab hue ${hues[2]}, was 58)`);
+  assert.ok(ramp[2][2] / ramp[2][1] <= 0.8, `k 4: blue stays under green (${ramp[2][2] / ramp[2][1]}, was 0.83)`);
+  assert.ok(ramp[1][2] / ramp[1][1] <= 0.62, `k 1: blue under green (${ramp[1][2] / ramp[1][1]}, was 0.64)`);
+  ramp[0].map(code).forEach((c, i) => assert.ok(Math.abs(c - [164, 107, 51][i]) <= 3, `k 0.2 unchanged: ${ramp[0].map(code)}`));
+  // Guards: the shift never leaves a colour's own family.
+  for (const k of [0.2, 1, 4, 16]) {
+    const at = (c) => oklabHue(agx(c.map((v) => v * k)));
+    const blue = at([0.05, 0.15, 1]),
+      magenta = at([1, 0.05, 1]),
+      yellow = at([1, 1, 0.05]);
+    assert.ok(blue >= 255 && blue <= 280, `blue stays blue at k ${k}: ${blue}`);
+    assert.ok(magenta >= 300 && magenta <= 335, `magenta stays magenta at k ${k}: ${magenta}`);
+    assert.ok(yellow >= 98 && yellow <= 108, `yellow stays yellow at k ${k}: ${yellow}`);
+  }
+});
+
+test('hue restoration takes back most of the per-channel curve\'s skew away from each hue\'s invariant', () => {
+  // The same shader with restoration and the shift switched off (saturation is never over 2), evaluated in Node, for
+  // comparison: the formed hue.
+  const off = agxShader.replace('if(f.y>0.0&&p.y>0.0){', 'if(f.y>2.0&&p.y>0.0){');
+  assert.notEqual(off, agxShader, 'the restoration block is found');
+  const plain = wgsl(off).agx;
   assert.notEqual(plain, undefined);
   const hue = ([r, g, b]) => Math.atan2(Math.sqrt(3) * (g - b), 2 * r - g - b);
-  const gap = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
+  // How far the output hue moved from the input's, counted only AWAY from the input's invariant (the notorious-six
+  // skew toward the primaries and secondaries); moving toward it is the Bezold-Bruecke shift the transform carries.
+  const away = (out, c) => {
+    const toward = Math.sign(wrap(attractor(c) - (hue(c) / (2 * Math.PI) + 1) % 1)),
+      moved = Math.atan2(Math.sin(hue(out) - hue(c)), Math.cos(hue(out) - hue(c)));
+    return Math.max(0, -toward * moved);
+  };
   let restored = 0,
-    unrestored = 0;
-  for (let h = 0; h < 1; h += 1 / 24)
-    for (const level of [0.05, 0.5, 4]) {
-      const c = [0, 1, 2].map((i) => level * (0.05 + Math.max(0, Math.cos(2 * Math.PI * (h - i / 3)))));
-      restored += gap(hue(agx(c)), hue(c));
-      unrestored += gap(hue(plain(c)), hue(c));
+    unrestored = 0,
+    worst = 0;
+  for (const level of [0.05, 0.5, 4]) {
+    let r = 0,
+      u = 0;
+    for (let h = 0; h < 1; h += 1 / 24) {
+      const c = [0, 1, 2].map((i) => level * (0.05 + Math.max(0, Math.cos(2 * Math.PI * (h - i / 3))))),
+        a = away(agx(c), c);
+      r += a;
+      u += away(plain(c), c);
+      worst = Math.max(worst, a);
     }
-  assert.ok(
-    restored < 0.8 * unrestored,
-    `mean hue shift ${restored / 75} with restoration, ${unrestored / 75} without`,
-  );
+    // At 0.05 both are about 0.2 degrees, the inset and outset's own (no restoration reaches them): never worse.
+    assert.ok(r <= u, `level ${level}: skew away from the invariants ${r / 24} with restoration, ${u / 24} without`);
+    restored += r;
+    unrestored += u;
+  }
+  assert.ok(restored <= 0.5 * unrestored, `skew away from the invariants ${restored} with restoration, ${unrestored} without`);
+  assert.ok(worst <= (8 * Math.PI) / 180, `no hue moves more than 8 degrees away from its invariant: ${(worst * 180) / Math.PI}`);
 });

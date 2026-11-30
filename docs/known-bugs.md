@@ -778,7 +778,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
   `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
 
-### Open 2026-11-30: AgX turns an overexposed orange salmon pink on its way to white, not yellow (KB-POST-AGXPINK1, post/tonemap)
+### Fixed 2026-11-30: AgX turns an overexposed orange salmon pink on its way to white, not yellow (KB-POST-AGXPINK1, post/tonemap)
 
 - **Repro:** `agx` of `packages/shared/agx.js` (the `Tonemap` default) on a 2,200 K flame colour, linear
   [1.98, 0.786, 0.188] times k, sRGB-encoded: k 0.2 gives 164, 107, 51 (orange), k 1 gives 225, 184, 151, k 4 gives
@@ -789,6 +789,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause, not yet traced:** AgX's inset and outset matrices and its per-channel sigmoid in log2 space desaturate a
   bright saturated colour toward white along a path that is not the colour's own hue. Owner: post/tonemap; to be fixed
   there with a test, after KB-VFX-FLAMELOOK1's hotter low gas (manager's ruling, 2026-11-30).
+- **Cause (traced):** AgX's hue restoration pulls 60% of the way back to the inset hue at every exposure, holding a
+  bright colour's perceived hue constant as it desaturates; a pale 60-degree Oklab orange is peach. The eye does not
+  hold it: at high luminance reds and oranges look yellower (Bezold-Bruecke; Purdy 1931, Pridmore 1999), and a 100-nit
+  display cannot show that luminance, so the transform must carry the shift.
+- **Fixed 2026-11-30 in `packages/shared/agx.js` (step 5):** after restoration the hue moves toward the invariant of
+  its side, 571 nm yellow or 474 nm blue, by fv^2 (a - p)(p - b) / (a - b) between the bound b (506 nm or unique red,
+  about 494c per Pridmore, not 506c as first planned) and the attractor a. The fire ramp now reads Oklab hue 65, 72,
+  79, 100 (was 63, 61, 58, 83) and k 4 247, 231, 206 (blue over green 0.77, was 0.83); blue stays 258 to 264, yellow
+  102 to 106; magenta grades bluer (325 to 301) and cyan bluer (197 to 218). flame-check `graded` core 254, 220, 197
+  to 250, 228, 196. Regression: `packages/tonemap/tests/agx.test.js` 'KB-POST-AGXPINK1: ...' and the derived
+  invariants; the hue-restoration test is rewritten to count only skew away from each hue's invariant (all levels
+  0.5 times or less, no level worse, no sample over 8 degrees).
 
 ### Fixed 2026-11-30: the flame-check crown step fails on main (KB-VFX-FLAMECHECK1, vfx)
 

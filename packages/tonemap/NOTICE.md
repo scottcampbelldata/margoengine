@@ -7,10 +7,26 @@ Color transform references
   sigmoid's pivot, slope 2.4 and powers 1.5, 60% hue restoration, the lower guard rail). Steps: linear Rec.709 to
   Rec.2020 and a luminance-preserving lift of negative channels; the inset; log2 encoding; the sigmoid (a hyperbola
   t / (1 + t^p)^(1/p) on each side of grey, scaled to end at 0 and 1); the 2.4 display power; hue moved 60% back to
-  the inset colour's HSV hue; the outset; Rec.2020 to Rec.709 and the guard rail again. Rec.709/Rec.2020 matrices and
+  the inset colour's HSV hue, then moved toward the Bezold-Bruecke invariant of the colour's side as the formed colour
+  brightens (KB-POST-AGXPINK1, below); the outset; Rec.2020 to Rec.709 and the guard rail again. Rec.709/Rec.2020 matrices and
   luminance weights from the ITU-R BT.709 and BT.2020 primaries and D65. `packages/tonemap/tests/agx.test.js` derives
   every matrix, weight and curve constant from those definitions and checks the shader's numbers. One implementation,
   `packages/shared/agx.js`, serves Tonemap, ImagePost and the voxel path tracer.
+- Bezold-Bruecke hue shift (KB-POST-AGXPINK1, Margo's own addition to AgX): at high luminance the eye sees reds and
+  oranges yellower and cyans and violets bluer, with hues near 474, 506 and 571 nm and unique red (about the complement
+  of 494 nm) invariant: D. M. Purdy, "Spectral hue as a function of intensity", American Journal of Psychology 43(4),
+  541-559, 1931, https://doi.org/10.2307/1415157; R. W. Pridmore, "Bezold-Brucke hue-shift as functions of luminance
+  level, luminance ratio, interstimulus interval and adapting white for aperture and object colors", Vision Research
+  39(23), 3873-3891, 1999, https://doi.org/10.1016/S0042-6989(99)00085-1, and "Unique and binary hues as functions of
+  luminance and illuminant color temperature, and relations with invariant hues", Vision Research 39(23), 3892-3908,
+  1999 (unique hues as the B-B invariants); R. W. Pridmore, PLoS ONE 2016 (unique red at about 494c). A 100-nit display
+  cannot show the luminance that makes the eye shift, so the transform carries it: after restoration a hue between a
+  bound b (506 nm, or unique red) and its attractor a (571 nm or 474 nm) moves by fv^2 (a - p)(p - b) / (a - b), fv the
+  formed HSV value, the strongest shift that holds both invariants and never reverses hue order. The fv^2 weight and
+  that strongest-shift shape are Margo's choices, not a fit to Purdy's curves. The invariants' hues come from the CIE
+  1931 2-degree colour matching functions (CIE 015:2018; CVRL ciexyz31_1 table) at those wavelengths through the
+  inset; `packages/tonemap/tests/agx.test.js` derives them. Oklab (B. Ottosson, 2020,
+  https://bottosson.github.io/posts/oklab/) judges the display colours in that test only.
 - ACES-style fitted curve (`curve: 'acescg'`, `packages/shared/aces.js`): Margo's own fit; no published fit's
   constants. Form: a 3x3 mix in with rows summing to 1, then per channel 1.002 * (w / (w + s))^q with w = x^k (a
   scaled Dagum, or Burr type III, distribution function: 0 at black, strictly rising, reaching display white at a
