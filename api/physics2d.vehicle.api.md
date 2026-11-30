@@ -422,6 +422,14 @@ interface Described {
     seam?: boolean;
 }
 
+interface Explosion2D {
+    position: Vec2D;
+    radius: number;
+    falloff?: number;
+    impulsePerLength: number;
+    filter?: QueryFilter2D;
+}
+
 interface Exports {
     memory: WebAssembly.Memory;
     api_version(): number;
@@ -461,6 +469,7 @@ interface Exports {
     body_set_soft_ccd(world: number, body: number, distance: number): number;
     project_point(world: number): number;
     aabb_query(world: number): number;
+    explosion(world: number): number;
     contacts_of(world: number, shape: number): number;
     world_set_hooks(world: number, on: number): number;
     world_snapshot(world: number): number;
@@ -479,6 +488,8 @@ interface Exports {
     joint_remove(world: number, joint: number): number;
     joint_set_limits(world: number, joint: number, has: number, lo: number, hi: number): number;
     joint_set_motor(world: number, joint: number, has: number): number;
+    joint_force(world: number, joint: number): number;
+    joint_set_anchor_a(world: number, joint: number, x: number, y: number): number;
     events_read(world: number): number;
     force_events_read(world: number): number;
     ray_cast(world: number): number;
@@ -503,20 +514,36 @@ class Joint2D {
     readonly handle: number;
     readonly bodyA: Body2D;
     readonly bodyB: Body2D;
+    readonly spec?: JointOptions2D | undefined;
     constructor(kernel: Kernel, world: number,
-    handle: number, bodyA: Body2D, bodyB: Body2D, type: JointOptions2D['type'], unit: number, onRemove: (joint: Joint2D) => void);
+    handle: number, bodyA: Body2D, bodyB: Body2D, type: JointOptions2D['type'], unit: number, onRemove: (joint: Joint2D) => void,
+    scale?: number,
+    spec?: JointOptions2D | undefined);
+    setTarget(target: Vec2D): this;
     private get limited();
     setLimits(min: number, max: number): this;
     clearLimits(): this;
     setMotor(motor: MotorOptions2D): this;
     clearMotor(): this;
+    get force(): [number, number];
+    get torque(): number;
+    reaction(): [number, number, number];
+    get isRemoved(): boolean;
     remove(): void;
     free(): void;
+}
+
+interface JointBreakEvent2D {
+    joint: Joint2D;
+    force: [number, number];
+    torque: number;
 }
 
 type JointOptions2D = {
     anchorA?: Vec2D;
     anchorB?: Vec2D;
+    breakForce?: number;
+    breakTorque?: number;
     collide?: boolean;
     multibody?: boolean;
 } & ({
@@ -532,6 +559,10 @@ type JointOptions2D = {
     type: 'fixed';
     angleA?: number;
     angleB?: number;
+    linearHertz?: number;
+    angularHertz?: number;
+    linearDampingRatio?: number;
+    angularDampingRatio?: number;
 } | {
     type: 'generic';
     lockX?: boolean;
@@ -550,6 +581,41 @@ type JointOptions2D = {
     restLength: number;
     stiffness: number;
     damping?: number;
+} | {
+    type: 'target';
+    target: Vec2D;
+    hertz?: number;
+    damping?: number;
+    maxForce?: number;
+} | {
+    type: 'motor';
+    linearOffset?: Vec2D;
+    angularOffset?: number;
+    maxForce: number;
+    maxTorque: number;
+    correctionFactor?: number;
+} | {
+    type: 'friction';
+    maxForce: number;
+    maxTorque: number;
+} | {
+    type: 'wheel';
+    axis: Vec2D;
+    hertz?: number;
+    damping?: number;
+    limits?: readonly [number, number];
+    motor?: MotorOptions2D;
+} | {
+    type: 'pulley';
+    groundA: Vec2D;
+    groundB: Vec2D;
+    ratio?: number;
+    length?: number;
+} | {
+    type: 'gear';
+    jointA: Joint2D;
+    jointB: Joint2D;
+    ratio?: number;
 });
 
 class Kernel {
@@ -657,6 +723,7 @@ class Physics2D implements EnginePlugin, BodyOwner2D {
     set hooks(value: Physics2DHooks | null);
     retype(body: Body2D, type: BodyType2D): void;
     projectPoint(point: Vec2D, filter?: QueryFilter2D, solid?: boolean): ProjectedPoint2D | null;
+    explode(blast: Explosion2D): Collider2D[];
     intersectionsWithBox(min: Vec2D, max: Vec2D, filter?: QueryFilter2D): Body2D[];
     contactPairs(collider: Collider2D): ContactPair2D[];
     contactPair(a: Collider2D, b: Collider2D): ContactPair2D | null;
@@ -699,6 +766,7 @@ interface Physics2DEventMap {
     contactforce: ContactForceEvent2D;
     beforestep: number;
     afterstep: number;
+    jointbreak: JointBreakEvent2D;
 }
 
 interface Physics2DHooks {

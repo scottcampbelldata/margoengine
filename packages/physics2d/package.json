@@ -40,6 +40,10 @@
       "types": "./dist/outline.d.ts",
       "import": "./dist/outline.js"
     },
+    "./composites": {
+      "types": "./dist/composites.d.ts",
+      "import": "./dist/composites.js"
+    },
     "./vehicle": {
       "types": "./dist/vehicle.d.ts",
       "import": "./dist/vehicle.js"

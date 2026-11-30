@@ -80,6 +80,7 @@ Build and unit tests: npm test --workspace @margoengine/physics2d
 | Bodies | damping, gravity scale, locked rotation, can sleep, dominance, body type changes | `BodyOptions2D`, the same names as setters on `Body2D`, `setType` | full |
 | Bodies | forces, torques, impulses (at the centre or a point), forces at a point, resetting the torque or both, velocities, wake and sleep | `applyForce`, `applyForceAtPoint`, `applyTorque`, `applyImpulse`, `applyImpulseAtPoint`, `applyTorqueImpulse`, `resetForces`, `resetTorques`, and the velocity setters | full |
 | Bodies | explosions (Box2D): a radial push by the width a shape shows the blast, with a falloff and a filter | `physics.explode({position, radius, falloff, impulsePerLength, filter})`, which returns the colliders it pushed | full |
+| Tools | composites (Matter.js): stack, pyramid, chain, mesh, Newton's cradle, car, soft body, a group that moves, turns and removes as one | `@margoengine/physics2d/composites` (`stack`, `pyramid`, `chain`, `mesh`, `newtonsCradle`, `car`, `softBody`, `Composite2D`) | full |
 | Bodies | additional mass | `additionalMass` | full |
 | Bodies | locked translation axes, locked rotation after creation | `lockTranslation` (an exact joint constraint that follows teleports), `lockRotation(locked)` | full |
 | Colliders | collision types, events and the contact force threshold, changed after creation | `setActiveCollisionTypes`, `setActiveEvents`, `setContactForceEventThreshold` and their readers | full |
@@ -251,6 +252,39 @@ for (let i = 0; i < 60; i++) physics.step(); // settles on its springs
 car.setInput({ throttle: 1 });
 for (let i = 0; i < 120; i++) physics.step();
 console.log(car.speed > 2, car.wheel(0).inContact); // true true
+physics.dispose();
+```
+
+## Composites (`@margoengine/physics2d/composites`)
+
+Matter.js's `Composites`, as functions that take the world and return a `Composite2D` (its `bodies` and `joints`, which
+`translate`, `rotate` and `remove` as one; `using` removes it): `stack` (a grid of cells, each body from a callback that
+may leave a cell empty), `pyramid` (Box2D's pyramid: a base row and one fewer a row up, each half a cell in), `chain`
+(each body joined to the next at two anchors, by a revolute joint or any link), `mesh` (a full stack's neighbours joined,
+cross-braced if asked; a spring's rest length defaults to the gap), `newtonsCradle`, `car` (a box on two wheel joints with
+a suspension) and `softBody` (circle particles meshed by springs of a frequency on a particle's mass). The cradle's balls
+hang 3 cm apart by default: two shapes get a contact within 2 cm, and touching balls are solved together in one step and
+share the blow (as in Box2D and Rapier), where balls a gap apart strike one by one, as in an ideal cradle.
+
+```ts
+import { Physics2D } from '@margoengine/physics2d';
+import { newtonsCradle, pyramid, softBody } from '@margoengine/physics2d/composites';
+
+await Physics2D.load();
+const physics = new Physics2D(null, { pixelsPerMeter: 1 });
+physics.addBody(null, { type: 'fixed', position: [0, 0.5], colliders: { shape: 'box', width: 40, height: 1 } });
+pyramid(physics, {
+  position: [-5, 0],
+  base: 6,
+  cell: [0.5, 0.5],
+  body: () => ({ colliders: { shape: 'box', width: 0.5, height: 0.5 } }),
+});
+softBody(physics, { position: [5, -3], columns: 4, rows: 4, radius: 0.1 });
+const cradle = newtonsCradle(physics, { position: [0, -6], radius: 0.1, length: 2 });
+const [, first] = cradle.bodies; // bodies[0] holds the pivots
+first.teleport([-2 * Math.sin(0.5), -6 + 2 * Math.cos(0.5)], 0.5); // swing it out with its arm
+for (let i = 0; i < 120; i++) physics.step();
+console.log(cradle.bodies.length, Math.abs(cradle.bodies[5].linearVelocity[0]) > 1); // 6 true
 physics.dispose();
 ```
 

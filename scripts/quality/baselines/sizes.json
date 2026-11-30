@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25493679,
+  "total": 25499671,
   "history": [
     {
       "date": "2026-10-24",
@@ -17374,6 +17374,12 @@
       "commit": "HEAD",
       "reason": "New entries (J8, Fitzgerald cutaway and rogue sea): materials/clip-caps 42,090 B gzip measured (ceiling 43,353), the stencil-counted caps on clipped meshes; its bytes are the materials root it builds on (Material and createMesh, as materials/portal), the cap code itself is about 3 KB. water/compartment-water 1,896 B (ceiling 2,152): flooded compartment free surfaces and water faces drawn as clip caps. water/rogue-sea 3,522 B (ceiling 3,778): a NonlinearSea drawn on Water through ShallowWaterSurface. Ceilings measured + max(3%, 256 B) (workstation build). Core and stage unchanged.",
       "grew": 3
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "DYN-02 point 3: @margoengine/physics2d grows from 23,324 B to 25,228 B gzip, and its base before Physics2D.load() to 23,553 B, for the joints' force readback and breaking, the target, motor, friction, wheel, pulley and gear joints, the soft weld and explosions: Box2D's and Planck.js's joints all live on the one world object, which writes their kernel words, so a joints entry would have to reach into Physics2D's private kernel and handles. New entry @margoengine/physics2d/composites, 1,795 B gzip (Matter.js's composites, optional). Ceilings measured + max(3%, 256 B), on the Mac build.",
+      "grew": 3
     }
   ],
   "items": {
@@ -18359,9 +18365,10 @@
     "@margoengine/physics/wind-traction": 14019,
     "@margoengine/physics/world": 18156,
     "@margoengine/physics/wrapped-rope": 5162,
-    "@margoengine/physics2d": 24024,
-    "@margoengine/physics2d base (without 2D physics kernel loader JavaScript)": 22280,
+    "@margoengine/physics2d": 25985,
+    "@margoengine/physics2d base (without 2D physics kernel loader JavaScript)": 24260,
     "@margoengine/physics2d lazy 2D physics kernel loader JavaScript": 2000,
+    "@margoengine/physics2d/composites": 2051,
     "@margoengine/physics2d/outline": 2524,
     "@margoengine/physics2d/vehicle": 2636,
     "@margoengine/pixel": 4664,
