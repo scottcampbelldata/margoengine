@@ -2326,8 +2326,12 @@ impl World {
             return;
         }
         // The acceleration model's rates are per unit of what the axis moves with the joint's locks holding (refresh_paths).
-        let scale = if force || self.uu(JOINT_FLAGS, row) & JOINT_DRIVE != 0 {
+        // A driven joint (a motor joint, a cone's rotation motor) has no ease of its own, so its rates are per unit of its
+        // row's give, the same for a 1 kg body as a 100 kg one (KB-PHYS-DRIVESCALE1).
+        let scale = if force {
             1.0
+        } else if self.uu(JOINT_FLAGS, row) & JOINT_DRIVE != 0 {
+            1.0 / give
         } else {
             let ease = unsafe { *self.doubles(row).add(EASE + k) } as f32;
             1.0 / if ease > 0.0 { ease } else { give }

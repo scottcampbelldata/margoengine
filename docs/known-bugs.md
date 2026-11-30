@@ -176,7 +176,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Next:** on a multisampled target, draw the streaks' coverage by alpha to coverage, as `coverState` does for
   GrassScatter (Akeley 1993), judged against the blended streaks by eye, with a two-render repeat test.
 
-### Open 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
+### Fixed 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 
 - **Repro:** `packages/physics/tests/motor-joint.test.js` "a motor joint holds a body at its offset against gravity, sagging
   g / omega^2 whatever its mass" (`mass 100: offset 1.2628,-2.3672,-0.0751`) and `packages/physics/tests/next-cone-motor.test.js`
@@ -196,6 +196,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Owner:** DYN-03 (Claude (laptop)), `docs/physics-work-queue.md`. The DYN-03 row reads "P3 scored 8 of 8" while these
   two tests and KB-PHYS-BALLLIMITREAD1 below fail on main.
 - **Ruling (manager, 2026-11-30):** the tests are right; the code is fixed by its owner (DYN-03), not by lane P.
+- **Fix (bug lane 3, 2026-11-29):** `motor_row` scales a driven joint's rates by `1 / give` again; a force motor keeps 1, and a
+  paced motor keeps its ease about the joint (f47a927e6b's DYN-03 change). Regression: `motor-joint.test.js`,
+  `next-cone-motor.test.js` and `joint-motor-frequency.test.js`, 13 of 13 with `next-joint-limits.test.js`.
 
 ### Open 2026-11-29: limits on two turns of a ball joint read as quaternion parts no longer stop there, since its turns became exact swing and twist (KB-PHYS-BALLLIMITREAD1, physics kernel, needs a maintainer decision)
 
