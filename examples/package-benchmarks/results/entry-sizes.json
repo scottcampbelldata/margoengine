@@ -20402,6 +20402,16 @@
       "gzip": 2019,
       "brotli": 1712
     },
+    "packages/physics/dist/sea-surface-kernel.wasm": {
+      "raw": 8087,
+      "gzip": 3286,
+      "brotli": 3016
+    },
+    "packages/physics/dist/sea-surface-kernel-shared.wasm": {
+      "raw": 8087,
+      "gzip": 3286,
+      "brotli": 3016
+    },
     "packages/physics/dist/wave-transport-kernel.wasm": {
       "raw": 4150,
       "gzip": 1971,

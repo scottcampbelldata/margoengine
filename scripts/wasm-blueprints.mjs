@@ -557,6 +557,20 @@ export const BLUEPRINTS = [
     args: ['shared'],
   },
   {
+    name: 'sea-surface-kernel',
+    crate: 'packages/physics/sea-surface-kernel',
+    blueprint: 'packages/physics/src/sea/sea-surface-kernel.wasm',
+    script: 'packages/physics/scripts/build-sea-surface-kernel.mjs',
+    args: ['plain'],
+  },
+  {
+    name: 'sea-surface-kernel-shared',
+    crate: 'packages/physics/sea-surface-kernel',
+    blueprint: 'packages/physics/src/sea/sea-surface-kernel-shared.wasm',
+    script: 'packages/physics/scripts/build-sea-surface-kernel.mjs',
+    args: ['shared'],
+  },
+  {
     name: 'wave-transport-kernel',
     crate: 'packages/physics/wave-transport-kernel',
     blueprint: 'packages/physics/src/waves/wave-transport-kernel.wasm',

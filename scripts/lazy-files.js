@@ -260,6 +260,22 @@ export const LAZY_FILES = [
   },
   {
     package: '@margoengine/physics',
+    file: 'packages/physics/dist/sea-surface-kernel.wasm',
+    label: 'sea-surface-kernel.wasm',
+    kind: 'Rust SIMD sea surface sums: linear waves, choppy labels and second-order pairs',
+    measure: 'file',
+    when: 'SpectralSea.load() from the optional /sea entry',
+  },
+  {
+    package: '@margoengine/physics',
+    file: 'packages/physics/dist/sea-surface-kernel-shared.wasm',
+    label: 'sea-surface-kernel-shared.wasm',
+    kind: 'Rust SIMD sea surface sums with helper workers',
+    measure: 'file',
+    when: 'SpectralSea.load() with threads: 2 or 4 from the optional /sea entry',
+  },
+  {
+    package: '@margoengine/physics',
     file: 'packages/physics/dist/wave-transport-kernel.wasm',
     label: 'wave-transport-kernel.wasm',
     kind: 'Rust SIMD QUICKEST wave transport',

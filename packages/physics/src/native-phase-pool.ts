@@ -91,6 +91,11 @@ type NativePhaseSolver =
     }
   | { readonly subject: 'DFSPH'; readonly phaseExport: 'dfsph_thread_phase'; readonly phase: 'pressure residuals' }
   | {
+      readonly subject: 'Sea surface';
+      readonly phaseExport: 'sea_surface_thread_phase';
+      readonly phase: 'surface sums';
+    }
+  | {
       readonly subject: 'Wave pairs';
       readonly phaseExport: 'rogue_pair_thread_phase';
       readonly phase: 'second-order interactions';

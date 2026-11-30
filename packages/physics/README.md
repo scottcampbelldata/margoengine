@@ -4497,6 +4497,33 @@ sea.setLook({steepness: 0.8}); // a calmer take, the same waves
 console.log(sea.look?.steepness); // 0.8
 ```
 
+**Native sums and many places at once.** `await SpectralSea.load(options, {threads?, signal?})` makes the same sea with
+its sums in Rust/Wasm SIMD (a lazily loaded 8 KB module): the linear waves, a choppy sea's particle search and an order-2
+sea's pair sum, two pairs to an f64x2 lane. Every query gives the bits `new SpectralSea(options)` gives
+(`tests/sea-native.test.js`). `sampleMany(points, t, out?)` answers a batch of x, z places (seven numbers a place: the
+height, the normal and the surface velocity), split among `threads` participants (1, the default, 2 or 4; helpers need
+shared Wasm memory: Node, or a cross-origin isolated browser). `readNativeWork()` gives the work of the last query, per
+participant: places, linear wave terms, pair terms and the pair terms done in lanes. Dispose the sea when done (`using`).
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 4, period: 9, direction: 0}, spectrum);
+using sea = await SpectralSea.load({waves: spectrum, order: 2}, {threads: 2});
+const places = Float64Array.of(0, 0, 10, 5, -20, 3); // three x, z pairs, m
+const surface = sea.sampleMany(places, 12); // 21 numbers
+console.log(surface[0] === sea.sample(0, 0, 12).height); // true
+console.log(sea.readNativeWork()?.points); // 1: the last query was one sample
+```
+
 ### Wakes: the water a hull pushes (`WakeSolver`, `@margoengine/physics/sea`)
 
 `WakeSolver` is SEA-04: the local free surface a hull disturbs, on a grid around the ship, stepped by the world. Each

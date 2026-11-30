@@ -13895,6 +13895,18 @@ exercise the same public bake as imported and procedural hulls.
   incident wave it radiates, P = (1/2) w² B |X|² (J. N. Newman, Marine Hydrodynamics, MIT Press, 1977, section 6.18;
   J. Falnes, Ocean Waves and Oscillating Systems, Cambridge, 2002, chapters 5 and 6), and the mean drift force is second
   order in the wave height (J. N. Newman, "The drift force and moment on ships in waves", J. Ship Res. 11, 51-60, 1967).
+- The native sea (`SpectralSea.load`, `sampleMany`, the sea-surface-kernel crate, 2026-11-29, P10 point 6 piece 1,
+  `tests/sea-native.test.js`): the kernel is the TypeScript query's sums written again in Rust (surface.ts is the
+  specification), with kernel-common's pinned sin, cos and exp, the twins of `@margoengine/math/pinned`. Its one change of
+  method is the pair sum's order, fixed so lanes and scalar code agree: two running sums, the pairs at even and odd places
+  in their row, added once at the end, the fixed-order reduction of J. Demmel and H. D. Nguyen, "Parallel reproducible
+  summation", IEEE Transactions on Computers 64(7), 2015 (https://doi.org/10.1109/TC.2014.2345391), and of S. Collange,
+  D. Defour, S. Graillat and R. Iakymchuk, "Numerical reproducibility for the parallel reduction on multi- and many-core
+  architectures", Parallel Computing 49, 83-97, 2015 (https://doi.org/10.1016/j.parco.2015.09.001): a reduction whose
+  association does not depend on the lanes or threads gives the same bits on any of them. The threads split places, never
+  a place's sum, so no reduction crosses a thread. The lanes are the fixed-width SIMD of the WebAssembly Core
+  Specification 2.0 (W3C, 2024, https://www.w3.org/TR/wasm-core-2/), whose f64x2 add and multiply are IEEE 754 per lane
+  with no fused multiply-add, so a lane rounds as a scalar does. No other engine's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

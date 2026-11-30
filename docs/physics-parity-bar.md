@@ -473,6 +473,13 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   the particle's velocity, the moved surface's normal). Open for point 1: second-order velocity and dynamic pressure
   (and the drift force) and drawing an order-2 sea's bound waves, which wait for point 6's native pair sum (the reason is
   in `docs/limits.md`, "Sea surface").
+- **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
+  sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
+  linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript
+  sea's bits on every query (the pair sum's two running sums are now the TypeScript order too). `sampleMany` splits a
+  batch of places among 1, 2 or 4 participants; `readNativeWork()` counts places, wave terms, pair terms and lane terms
+  (`tests/sea-native.test.js`, near the cell and 1e8 m out in it). Open for point 6: the second-order velocity, dynamic
+  pressure and drift force on this path, which close point 1.
 - **Point 7, directable for film (2026-11-29, Claude laptop):** met. A seed picks the sea, `waveHit` of the loads places
   a NewWave, and `SpectralSea` `look` (or `setLook` live) steers the look: `steepness` scales every height at its length
   and `swell` mixes a share of the variance into a long-crested JONSWAP band (cos^(2s) spread), the height kept and every

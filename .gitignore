@@ -26,6 +26,7 @@ packages/physics/hull-slamming-kernel/target/
 packages/physics/flood-volume-kernel/target/
 packages/physics/tracer-random-kernel/target/
 packages/physics/rogue-pair-kernel/target/
+packages/physics/sea-surface-kernel/target/
 packages/physics/wave-transport-kernel/target/
 packages/physics/surf-force-kernel/target/
 packages/physics/surge-potential-kernel/target/

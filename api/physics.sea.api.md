@@ -60,6 +60,10 @@ export class SpectralSea implements SeaSurface {
     get waveCount(): number;
     get stillDepth(): number;
     get density(): number;
+    static load(options: SpectralSeaOptions, native?: SpectralSeaNativeOptions): Promise<SpectralSea>;
+    readNativeWork(): SeaNativeWork | undefined;
+    [Symbol.dispose](): void;
+    sampleMany(points: Float64Array, t: number, out?: Float64Array): Float64Array;
     elevation(x: number, z: number, t: number): number;
     pressure(x: number, y: number, z: number, t: number): number;
     waveComponents(t: number, out: Float32Array): number;
@@ -540,6 +544,18 @@ interface Region {
     readonly memory?: WebAssembly.Memory;
 }
 
+interface SeaNativeWork extends SeaNativeWorkerWork {
+    readonly threads: number;
+    readonly workers: readonly SeaNativeWorkerWork[];
+}
+
+interface SeaNativeWorkerWork {
+    readonly points: number;
+    readonly waves: number;
+    readonly pairs: number;
+    readonly lanes: number;
+}
+
 interface SeaPatch {
     sample(x: number, z: number, out?: {
         height: number;
@@ -583,6 +599,11 @@ interface SolverHost {
     bodyRows(atLeast?: number): number;
     port(field: string): Port | undefined;
     publishedPort?(field: string): Port | undefined;
+}
+
+interface SpectralSeaNativeOptions {
+    readonly threads?: 1 | 2 | 4;
+    readonly signal?: AbortSignal;
 }
 
 interface StepContext {

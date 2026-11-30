@@ -49,14 +49,22 @@ import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { cos, exp, pow, sin } from '@margoengine/math/pinned';
 import { philox } from '@margoengine/math/random';
 import { LineSink, type LoadLines } from '../loads/debug-lines.js';
-import {
-  bandWidth,
-  jonswap,
-  oneLessExp,
-  peakFrequency,
-  significantHeight,
-  wavenumber,
-} from '../waves/spectral.js';
+import { bandWidth, jonswap, oneLessExp, peakFrequency, significantHeight, wavenumber } from '../waves/spectral.js';
+import { loadSeaKernel, SEA_BATCH, SEA_OUT, type SeaKernel, type SeaNativeWork } from './surface-kernel.js';
+
+export type { SeaNativeWork, SeaNativeWorkerWork } from './surface-kernel.js';
+
+/** Options of {@link SpectralSea.load}: the native sea's participants. */
+export interface SpectralSeaNativeOptions {
+  /**
+   * Participants that split a batch ({@link SpectralSea.sampleMany}): 1 (the caller alone), 2 or 4 (the caller and
+   * helper workers, which need shared Wasm memory: Node, or a cross-origin isolated browser). Default 1. A single query
+   * always runs on the caller.
+   */
+  readonly threads?: 1 | 2 | 4;
+  /** Cancels loading, and releases the helpers on abort. */
+  readonly signal?: AbortSignal;
+}
 
 const TWO_PI = 6.283185307179586;
 /**
@@ -245,7 +253,7 @@ function checkLook(look: SeaLook | undefined): SeaLook | undefined {
     throw seaError(`A look's steepness is a finite factor of 0 or more (got ${steepness}); 1 keeps the spectrum's.`);
   if (swell === undefined) return Object.freeze({ steepness });
   if (!swell || typeof swell !== 'object')
-    throw seaError('A look\'s swell is an object {share, period, direction}; pass one or leave it out.');
+    throw seaError("A look's swell is an object {share, period, direction}; pass one or leave it out.");
   const { share, period, direction, spread = 25, peakedness = 3.3 } = swell;
   if (!(share >= 0 && share <= 1))
     throw seaError(`A swell's share of the sea's energy is 0 to 1 (got ${share}); pass a fraction such as 0.3.`);
@@ -295,6 +303,8 @@ export class SpectralSea implements SeaSurface {
   private phase = new Float64Array(0);
   // Each wave's dynamic pressure over the hydrostatic, omega^2 / (g k tanh(k D)): 1 + (T / rho) k^2 / g (1 with no tension).
   private lift = new Float64Array(0);
+  // Each wave's coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)), 1 in deep water.
+  private coth = new Float64Array(0);
   private count = 0;
   // Scratch of refresh: each direction's draw and the bin's waves in their seeded order.
   private lots = new Float64Array(0);
@@ -315,6 +325,19 @@ export class SpectralSea implements SeaSurface {
   private cosAt = new Float64Array(0);
   private sinAt = new Float64Array(0);
   private readonly second = [0, 0, 0];
+  // The native sea of SpectralSea.load (its sums are the TypeScript's, bit for bit), whether it has answered, and the
+  // sums of a TypeScript query in the native layout (see surfaceSums).
+  private native?: SeaKernel;
+  private ran = false;
+  private readonly sums = new Float64Array(SEA_OUT);
+  private readonly many: SeaSurfaceSample = {
+    height: 0,
+    normal: [0, 1, 0],
+    velocity: [0, 0, 0],
+    current: [0, 0, 0],
+    depth: 0,
+    density: 0,
+  };
   // The latest time the sea was asked about: the debug view's default time.
   private latest = 0;
   // Choppiness, and the still position of the surface particle over the place last asked (its label).
@@ -414,17 +437,145 @@ export class SpectralSea implements SeaSurface {
     return this.waterDensity;
   }
 
+  /**
+   * The same sea with its sums in Rust/Wasm SIMD (the sea-surface-kernel crate, loaded lazily): every query (`sample`,
+   * `elevation`, `pressure`, `water`, `sampleMany`) gives the bits `new SpectralSea(options)` gives, and
+   * {@link SpectralSea.sampleMany} splits its places among `threads` participants. Dispose it (`using`) when its users
+   * finish; a disposed native sea refuses queries.
+   * @throws MargoError (code 'state', help link physics-sea) for options `new SpectralSea` refuses; 'unsupported' for
+   * threads other than 1, 2 or 4 or a sea too large for Wasm memory; 'failed' when the Wasm asset or the helpers cannot
+   * start.
+   */
+  static async load(options: SpectralSeaOptions, native: SpectralSeaNativeOptions = {}): Promise<SpectralSea> {
+    native.signal?.throwIfAborted();
+    const sea = new SpectralSea(options),
+      kernel = await loadSeaKernel(native);
+    try {
+      kernel.stage(sea.kernelState());
+    } catch (error) {
+      kernel[Symbol.dispose]();
+      throw error;
+    }
+    sea.native = kernel;
+    return sea;
+  }
+
+  /**
+   * The native work of the last accepted query (a whole `sampleMany` call counts as one): places, linear wave terms,
+   * bound-wave pair terms and the pair terms done two to an f64x2 lane, per participant. Undefined for a TypeScript sea
+   * and before the first native query. Work counts, not timing, are the speed proof (`docs/limits.md`, "Sea surface").
+   */
+  readNativeWork(): SeaNativeWork | undefined {
+    return this.native && this.ran ? this.native.workCounts() : undefined;
+  }
+
+  /** Releases a native sea's memory and helpers (nothing for a TypeScript sea). */
+  [Symbol.dispose](): void {
+    this.native?.[Symbol.dispose]();
+  }
+
+  /**
+   * The surface at many places at time `t` s: `points` holds x, z pairs, m from the sea's cell; seven numbers a place go
+   * into `out` (the height, the normal's x, y and z, and the surface velocity's x, y and z, current included), as
+   * {@link SpectralSea.sample} gives them, and `out` is returned. A sea from {@link SpectralSea.load} sums the waves of
+   * up to 4096 places a call natively, split among its participants.
+   * @throws MargoError (code 'state', help link physics-sea) when `points` is not a Float64Array of x, z pairs, `out` is
+   * not a Float64Array of seven numbers a place, or a place or the time is out of range (all checked before any is
+   * answered).
+   */
+  sampleMany(points: Float64Array, t: number, out?: Float64Array): Float64Array {
+    if (!(points instanceof Float64Array && points.length % 2 === 0))
+      throw seaError('sampleMany reads a Float64Array of x, z pairs; pass one.');
+    const n = points.length / 2,
+      into = out ?? new Float64Array(7 * n);
+    if (!(into instanceof Float64Array && into.length >= 7 * n))
+      throw seaError(`sampleMany writes ${7 * n} numbers (${n} places); pass a Float64Array that long.`);
+    within(0, 0, 0, t);
+    for (let i = 0; i < n; i++) within(points[2 * i]!, 0, points[2 * i + 1]!, t);
+    if (n === 0) return into;
+    this.latest = t;
+    const s = this.many,
+      kernel = this.native;
+    for (let start = 0; start < n; start += SEA_BATCH) {
+      const m = Math.min(SEA_BATCH, n - start);
+      if (kernel) {
+        const staged = kernel.points();
+        for (let i = 0; i < m; i++) {
+          staged[3 * i] = points[2 * (start + i)]!;
+          staged[3 * i + 1] = points[2 * (start + i) + 1]!;
+          staged[3 * i + 2] = 0;
+        }
+        kernel.run(0, m, t, true, start > 0);
+        this.ran = true;
+      }
+      for (let i = 0; i < m; i++) {
+        const x = points[2 * (start + i)]!,
+          z = points[2 * (start + i) + 1]!;
+        if (kernel) this.finish(x, z, t, kernel.out(), SEA_OUT * i, s);
+        else {
+          this.surfaceSums(x, z, t, this.sums);
+          this.finish(x, z, t, this.sums, 0, s);
+        }
+        const at = 7 * (start + i);
+        into[at] = s.height;
+        into[at + 1] = s.normal[0];
+        into[at + 2] = s.normal[1];
+        into[at + 3] = s.normal[2];
+        into[at + 4] = s.velocity[0];
+        into[at + 5] = s.velocity[1];
+        into[at + 6] = s.velocity[2];
+      }
+    }
+    return into;
+  }
+
+  /** The sea's waves as the native kernel stages them. */
+  private kernelState() {
+    return {
+      amp: this.amp,
+      kx: this.kx,
+      kz: this.kz,
+      k: this.k,
+      omega: this.omega,
+      phase: this.phase,
+      coth: this.coth,
+      lift: this.lift,
+      count: this.count,
+      pairs: this.pairs,
+      bound: this.bound,
+      depth: this.depth,
+      chop: this.chop,
+    };
+  }
+
+  /** A native query of one place: stages it, runs `mode` on the caller and returns the answers (the place's at 0). */
+  private one(mode: number, x: number, z: number, y: number, t: number): Float64Array {
+    const kernel = this.native!,
+      staged = kernel.points();
+    staged[0] = x;
+    staged[1] = z;
+    staged[2] = y;
+    kernel.run(mode, 1, t, false);
+    this.ran = true;
+    return kernel.out();
+  }
+
   /** Height of the surface at (x, z) at time `t`, m: the sum of the waves alone. */
   elevation(x: number, z: number, t: number): number {
     within(x, 0, z, t);
     this.latest = t;
-    this.label(x, z, t);
-    const px = this.lx,
-      pz = this.lz;
     let h = 0;
-    for (let n = 0; n < this.count; n++)
-      h += this.amp[n]! * cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
-    h += this.boundHeight(x, z, t, false);
+    if (this.native) {
+      const o = this.one(1, x, z, 0, t);
+      h = o[2]! + o[11]!;
+    } else {
+      this.label(x, z, t);
+      const px = this.lx,
+        pz = this.lz;
+      for (let n = 0; n < this.count; n++)
+        h += this.amp[n]! * cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
+      h += this.boundHeight(x, z, t, false);
+    }
     for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
     return h;
   }
@@ -455,26 +606,35 @@ export class SpectralSea implements SeaSurface {
     const deep = !(this.depth < Infinity),
       // Below the bottom (a body dug into the sea floor) the waves' factor is the bottom's, so it stays finite.
       level = y < 0 ? (deep || y > -this.depth ? y : -this.depth) : 0;
-    this.label(x, z, t);
-    const px = this.lx,
-      pz = this.lz;
     let dynamic = 0,
-      h = 0;
-    for (let n = 0; n < this.count; n++) {
-      const k = this.k[n]!,
-        c = cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
-      h += this.amp[n]! * c;
-      const factor = deep
-        ? exp(k * level)
-        : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
-      dynamic += this.amp[n]! * this.lift[n]! * factor * c;
+      h = 0,
+      bound = 0;
+    if (this.native) {
+      const o = this.one(2, x, z, y, t);
+      h = o[2]!;
+      dynamic = o[3]!;
+      bound = o[11]!;
+    } else {
+      this.label(x, z, t);
+      const px = this.lx,
+        pz = this.lz;
+      for (let n = 0; n < this.count; n++) {
+        const k = this.k[n]!,
+          c = cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
+        h += this.amp[n]! * c;
+        const factor = deep
+          ? exp(k * level)
+          : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
+        dynamic += this.amp[n]! * this.lift[n]! * factor * c;
+      }
+      bound = this.boundHeight(x, z, t, false);
     }
     // A patch (a wake) raises the surface over the point: its height adds to the pressure as water above, the first order
     // of its own dynamic pressure at depths small next to its wavelengths.
     let local = 0;
     for (const patch of this.patches) local += patch.sample(x, z, this.local).height;
     // An order-2 sea's bound waves move the surface (its cut of the pressure); their dynamic pressure is second order.
-    if (y >= h + this.boundHeight(x, z, t, false) + local) return 0;
+    if (y >= h + bound + local) return 0;
     return this.waterDensity * this.g * (dynamic + local - y);
   }
 
@@ -516,7 +676,6 @@ export class SpectralSea implements SeaSurface {
     let px = x,
       pz = z;
     const l = this.chop,
-      deep = !(this.depth < Infinity),
       tolerance = 1e-9 + 4e-16 * (Math.abs(x) + Math.abs(z));
     for (let step = 0; l > 0 && step < LABEL_STEPS; step++) {
       let sx = 0,
@@ -529,8 +688,7 @@ export class SpectralSea implements SeaSurface {
           kz = this.kz[n]!,
           k = this.k[n]!,
           theta = turn(kx * px + kz * pz - this.omega[n]! * t + this.phase[n]!),
-          q = deep ? 1 : (1 + exp(-2 * k * this.depth)) / oneLessExp(2 * k * this.depth),
-          f = (this.amp[n]! * q) / k,
+          f = (this.amp[n]! * this.coth[n]!) / k,
           s = sin(theta),
           c = cos(theta);
         sx -= f * kx * s;
@@ -665,7 +823,7 @@ export class SpectralSea implements SeaSurface {
    * third order, Janssen 2009). Refuses, before the sea changes, more than MAX_BOUND waves below it (the pair table's
    * size) and a sea whose Ursell number Hs Lp^2 / D^3 is 40 or more (Hedges 1995).
    */
-  private boundCut(s: WaveSpectrumSample, shaped: ArrayLike<number>): number {
+  private boundCut(s: WaveSpectrumSample, shaped: ArrayLike<number>): [cut: number, waves: number] {
     const { frequencies: fs, directions: ds } = s,
       nf = fs.length,
       nd = ds.length,
@@ -682,11 +840,10 @@ export class SpectralSea implements SeaSurface {
         fp = fs[i]!;
       }
     }
-    if (!(fp > 0) || !(s.depth >= WAVE_DEPTH)) return 0;
+    if (!(fp > 0) || !(s.depth >= WAVE_DEPTH)) return [0, 0];
     const cut = BOUND_CUT * fp;
     let waves = 0;
-    for (let i = 0; i < nf && fs[i]! <= cut; i++)
-      for (let j = 0; j < nd; j++) if (shaped[i * nd + j]! > 0) waves++;
+    for (let i = 0; i < nf && fs[i]! <= cut; i++) for (let j = 0; j < nd; j++) if (shaped[i * nd + j]! > 0) waves++;
     if (waves > MAX_BOUND)
       throw seaError(
         `An order-2 sea pairs its waves up to ${BOUND_CUT} times its peak frequency, at most ${MAX_BOUND} of them (got ${waves}); pass a coarser grid there, or order 1.`,
@@ -699,10 +856,13 @@ export class SpectralSea implements SeaSurface {
           `An order-2 sea holds where Stokes theory does, an Ursell number Hs Lp^2 / D^3 under ${URSELL_LIMIT} (got ${ursell}); this water is too shallow for its waves, pass order 1.`,
         );
     }
-    return cut;
+    return [cut, waves];
   }
 
-  /** Fills the pair table of an order-2 sea from its waves (amplitudes included), with Dalzell's kernels. */
+  /**
+   * Fills the pair table of an order-2 sea from its waves (amplitudes included), with Dalzell's kernels: the sum
+   * coefficients of the pairs i <= j in row order, then their difference coefficients.
+   */
   private pairKernels(): void {
     const b = this.bound,
       size = (b * (b + 1)) / 2;
@@ -711,19 +871,18 @@ export class SpectralSea implements SeaSurface {
       this.cosAt = new Float64Array(b);
       this.sinAt = new Float64Array(b);
     }
-    const d = this.depth;
     let p = 0;
     for (let i = 0; i < b; i++)
-      for (let j = i; j < b; j++, p += 2) {
+      for (let j = i; j < b; j++, p++) {
         const aa = this.amp[i]! * this.amp[j]!;
         if (i === j) {
           // A wave with itself: half its sum kernel (the double sum counts the pair once), and no difference wave (its
           // finite-depth limit is a mean level, ambiguous for one wave: Dalzell 1999; Adcock et al. 2015 set it to 0).
           this.pairs[p] = 0.5 * aa * this.kernel(i, j, 1);
-          this.pairs[p + 1] = 0;
+          this.pairs[size + p] = 0;
         } else {
           this.pairs[p] = aa * this.kernel(i, j, 1);
-          this.pairs[p + 1] = aa * this.kernel(i, j, -1);
+          this.pairs[size + p] = aa * this.kernel(i, j, -1);
         }
       }
   }
@@ -756,51 +915,54 @@ export class SpectralSea implements SeaSurface {
       tv = deep ? 1 : tanhOf(kv * d),
       gamma = w * w + g * kv * tv,
       delta = w * w - g * kv * tv,
-      zeta = deep ? 0 : (wi * wi * wi) * inverseSinh2(ki * d) + sign * (wj * wj * wj) * inverseSinh2(kj * d);
+      zeta = deep ? 0 : wi * wi * wi * inverseSinh2(ki * d) + sign * (wj * wj * wj) * inverseSinh2(kj * d);
     return (wi * wi + wj * wj) / (2 * g) - (sign * beta * gamma) / delta + (w * zeta) / (2 * g * delta);
   }
 
   /**
    * The bound waves at the point whose waves' cos and sin are in cosAt / sinAt: the height into second[0] and, with
-   * `slope`, its x and z slopes into second[1] and second[2].
+   * `slope`, its x and z slopes into second[1] and second[2]. Two running sums each, the pairs at an even and an odd
+   * place in their row, added at the end: the native kernel's two f64x2 lanes, so both give the same bits.
    */
   private boundAt(slope: boolean): void {
     const b = this.bound,
+      size = (b * (b + 1)) / 2,
       c = this.cosAt,
       sn = this.sinAt,
       kx = this.kx,
       kz = this.kz,
-      pairs = this.pairs;
-    let h = 0,
-      dx = 0,
-      dz = 0,
-      p = 0;
+      pairs = this.pairs,
+      h = [0, 0],
+      dx = [0, 0],
+      dz = [0, 0];
+    let p = 0;
     for (let i = 0; i < b; i++) {
       const ci = c[i]!,
         si = sn[i]!,
         kxi = kx[i]!,
         kzi = kz[i]!;
-      for (let j = i; j < b; j++, p += 2) {
-        const plus = pairs[p]!,
-          minus = pairs[p + 1]!,
+      for (let j = i; j < b; j++, p++) {
+        const lane = (j - i) & 1,
+          plus = pairs[p]!,
+          minus = pairs[size + p]!,
           cc = ci * c[j]!,
           ss = si * sn[j]!;
         // cos(a + b) = cc - ss and cos(a - b) = cc + ss.
-        h += plus * (cc - ss) + minus * (cc + ss);
+        h[lane]! += plus * (cc - ss) + minus * (cc + ss);
         if (slope) {
           const sc = si * c[j]!,
             cs = ci * sn[j]!,
             // d/dx cos(a +- b) = -(kx_a +- kx_b) sin(a +- b), sin(a + b) = sc + cs, sin(a - b) = sc - cs.
             sum = plus * (sc + cs),
             difference = minus * (sc - cs);
-          dx -= sum * (kxi + kx[j]!) + difference * (kxi - kx[j]!);
-          dz -= sum * (kzi + kz[j]!) + difference * (kzi - kz[j]!);
+          dx[lane]! -= sum * (kxi + kx[j]!) + difference * (kxi - kx[j]!);
+          dz[lane]! -= sum * (kzi + kz[j]!) + difference * (kzi - kz[j]!);
         }
       }
     }
-    this.second[0] = h;
-    this.second[1] = dx;
-    this.second[2] = dz;
+    this.second[0] = h[0]! + h[1]!;
+    this.second[1] = dx[0]! + dx[1]!;
+    this.second[2] = dz[0]! + dz[1]!;
   }
 
   /**
@@ -848,12 +1010,14 @@ export class SpectralSea implements SeaSurface {
     if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
       throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
     const shaped = this.shape(s),
-      cut = this.waveOrder === 2 ? this.boundCut(s, shaped) : 0;
+      [cut, paired] = this.waveOrder === 2 ? this.boundCut(s, shaped) : [0, 0];
+    // A native sea makes its room before the sea changes, so a sea too large for Wasm memory is refused unchanged.
+    this.native?.reserve(nf * nd, paired);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
     if (this.amp.length !== nf * nd) {
-      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase', 'lift'] as const)
+      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase', 'lift', 'coth'] as const)
         this[name] = new Float64Array(nf * nd);
     }
     const dtheta = TWO_PI / nd,
@@ -893,6 +1057,8 @@ export class SpectralSea implements SeaSurface {
         this.amp[n] = Math.sqrt(2 * shaped[i * nd + j]! * df * dtheta);
         this.k[n] = k;
         this.lift[n] = 1 + (capillarity * k * k) / this.g;
+        // The denominator keeps its digits in very shallow water (oneLessExp).
+        this.coth[n] = s.depth < Infinity ? (1 + exp(-2 * k * s.depth)) / oneLessExp(2 * k * s.depth) : 1;
         this.kx[n] = k * cos(theta);
         this.kz[n] = k * sin(theta);
         this.omega[n] = TWO_PI * f;
@@ -905,15 +1071,26 @@ export class SpectralSea implements SeaSurface {
     this.count = n;
     this.bound = bound;
     if (bound > 0) this.pairKernels();
+    this.native?.stage(this.kernelState());
     return this;
   }
 
   /** The surface at (x, z) m from the sea's cell at time `t` s. Writes into `out` when given and returns it. */
   sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample {
-    const s = out ?? { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 },
-      deep = !(this.depth < Infinity);
+    const s = out ?? { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 };
     within(x, 0, z, t);
     this.latest = t;
+    if (this.native) return this.finish(x, z, t, this.one(0, x, z, 0, t), 0, s);
+    this.surfaceSums(x, z, t, this.sums);
+    return this.finish(x, z, t, this.sums, 0, s);
+  }
+
+  /**
+   * A place's sums into `v`, in the native kernel's layout: the particle's still position (lx, lz), the waves' height,
+   * slopes, surface velocity and displacement Jacobian (h, dx, dz, ux, uz, w, jxx, jxz, jzz), and the bound waves'
+   * height and slopes.
+   */
+  private surfaceSums(x: number, z: number, t: number, v: Float64Array): void {
     this.label(x, z, t);
     const px = this.lx,
       pz = this.lz;
@@ -936,9 +1113,7 @@ export class SpectralSea implements SeaSurface {
         theta = turn(kx * px + kz * pz - om * t + this.phase[n]!),
         c = cos(theta),
         sn = sin(theta),
-        // coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)); 1 in deep water. The denominator keeps its
-        // digits in very shallow water (oneLessExp).
-        q = deep ? 1 : (1 + exp(-2 * k * this.depth)) / oneLessExp(2 * k * this.depth),
+        q = this.coth[n]!,
         horizontal = (a * om * q * c) / k;
       h += a * c;
       dx -= a * kx * sn;
@@ -953,6 +1128,36 @@ export class SpectralSea implements SeaSurface {
         jzz -= f * kz * kz;
       }
     }
+    v[0] = px;
+    v[1] = pz;
+    v[2] = h;
+    v[3] = dx;
+    v[4] = dz;
+    v[5] = ux;
+    v[6] = uz;
+    v[7] = w;
+    v[8] = jxx;
+    v[9] = jxz;
+    v[10] = jzz;
+    v[11] = this.boundHeight(x, z, t, true);
+    v[12] = this.second[1]!;
+    v[13] = this.second[2]!;
+  }
+
+  /** Completes a sample from a place's sums at `v[o]`: the patches, the bound waves, the normal and the current. */
+  private finish(x: number, z: number, t: number, v: Float64Array, o: number, s: SeaSurfaceSample): SeaSurfaceSample {
+    let h = v[o + 2]!,
+      ux = v[o + 5]!,
+      uz = v[o + 6]!,
+      w = v[o + 7]!;
+    const dx = v[o + 3]!,
+      dz = v[o + 4]!,
+      jxx = v[o + 8]!,
+      jxz = v[o + 9]!,
+      jzz = v[o + 10]!,
+      boundH = v[o + 11]!,
+      boundX = v[o + 12]!,
+      boundZ = v[o + 13]!;
     // The surface's tangents along the particles' still positions, (dX/dp, dh/dp): a patch's height at the moved place
     // adds its slope times dX/dp (the chain rule). At choppiness 0 they are (1, dh/dx, 0) and (0, dh/dz, 1).
     const l = this.chop,
@@ -972,9 +1177,9 @@ export class SpectralSea implements SeaSurface {
       uz += p.velocity[2];
     }
     // An order-2 sea's bound waves (never choppy, so the tangents are unmoved).
-    h += this.boundHeight(x, z, t, true);
-    txy += this.second[1]!;
-    tzy += this.second[2]!;
+    h += boundH;
+    txy += boundX;
+    tzy += boundZ;
     // The normal is Tz x Tx (up out of the water): (-dh/dx, 1, -dh/dz) on an unmoved surface.
     const nx = tzy * txz - tzz * txy,
       ny = tzz * txx - tzx * txz,
@@ -1015,13 +1220,17 @@ export class SpectralSea implements SeaSurface {
       size = k > 0 ? (4 * TWO_PI) / k : 100;
     }
     if (!(Number.isInteger(lines) && lines >= 2 && lines <= 256))
-      throw seaError(`A sea debug view draws 2 to 256 lines a side (got ${lines}); pass a whole number or leave it out.`);
+      throw seaError(
+        `A sea debug view draws 2 to 256 lines a side (got ${lines}); pass a whole number or leave it out.`,
+      );
     if (!(exaggeration >= 1 && exaggeration <= 1000))
       throw seaError(`A sea debug exaggeration is 1 to 1000 (got ${exaggeration}); pass one or leave it out.`);
     if (!(velocity >= 0 && velocity <= 1000))
       throw seaError(`A sea debug velocity is 0 to 1000 seconds an arrow (got ${velocity}); pass one, 0 for none.`);
     if (!(size > 0 && size <= FARTHEST))
-      throw seaError(`A sea debug square's side is above 0 and at most ${FARTHEST} m (got ${size}); pass one or leave it out.`);
+      throw seaError(
+        `A sea debug square's side is above 0 and at most ${FARTHEST} m (got ${size}); pass one or leave it out.`,
+      );
     if (!(Number.isFinite(centre?.[0]) && Number.isFinite(centre?.[1])))
       throw seaError('A sea debug square has a finite centre [x, z]; pass one or leave it out.');
     const step = size / (lines - 1),
@@ -1032,7 +1241,14 @@ export class SpectralSea implements SeaSurface {
     within(x0 + size, 0, z0 + size, time);
     const height = new Float64Array(lines * lines),
       flow = new Float64Array(3 * lines * lines),
-      at: SeaSurfaceSample = { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 };
+      at: SeaSurfaceSample = {
+        height: 0,
+        normal: [0, 1, 0],
+        velocity: [0, 0, 0],
+        current: [0, 0, 0],
+        depth: 0,
+        density: 0,
+      };
     for (let j = 0; j < lines; j++)
       for (let i = 0; i < lines; i++) {
         const s = this.sample(x0 + i * step, z0 + j * step, time, at),
@@ -1043,7 +1259,11 @@ export class SpectralSea implements SeaSurface {
         flow[3 * p + 2] = s.velocity[2];
       }
     const out = new LineSink(),
-      point = (i: number, j: number): [number, number, number] => [x0 + i * step, height[i + lines * j]!, z0 + j * step],
+      point = (i: number, j: number): [number, number, number] => [
+        x0 + i * step,
+        height[i + lines * j]!,
+        z0 + j * step,
+      ],
       line = (i: number, j: number, k: number, l: number) => {
         const a = point(i, j),
           b = point(k, l);
@@ -1055,7 +1275,11 @@ export class SpectralSea implements SeaSurface {
       for (let j = 0; j < lines; j += 4)
         for (let i = 0; i < lines; i += 4) {
           const p = i + lines * j;
-          out.arrow(point(i, j), [velocity * flow[3 * p]!, velocity * flow[3 * p + 1]!, velocity * flow[3 * p + 2]!], FLOW);
+          out.arrow(
+            point(i, j),
+            [velocity * flow[3 * p]!, velocity * flow[3 * p + 1]!, velocity * flow[3 * p + 2]!],
+            FLOW,
+          );
         }
     return out.lines();
   }
@@ -1077,7 +1301,13 @@ export class SpectralSea implements SeaSurface {
     let ux = 0,
       uz = 0,
       w = 0;
-    for (let n = 0; n < this.count; n++) {
+    if (this.native) {
+      const o = this.one(3, x, z, y, t);
+      ux = o[0]!;
+      uz = o[1]!;
+      w = o[2]!;
+    }
+    for (let n = 0; !this.native && n < this.count; n++) {
       const a = this.amp[n]!,
         kx = this.kx[n]!,
         kz = this.kz[n]!,
