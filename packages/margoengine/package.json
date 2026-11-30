@@ -6959,6 +6959,10 @@
       "types": "./dist/water/spindrift.d.ts",
       "import": "./dist/water/spindrift.js"
     },
+    "./water/deck-water": {
+      "types": "./dist/water/deck-water.d.ts",
+      "import": "./dist/water/deck-water.js"
+    },
     "./water/ice": {
       "types": "./dist/water/ice.d.ts",
       "import": "./dist/water/ice.js"

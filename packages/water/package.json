@@ -122,6 +122,10 @@
       "types": "./dist/spindrift.d.ts",
       "import": "./dist/spindrift.js"
     },
+    "./deck-water": {
+      "types": "./dist/deck-water.d.ts",
+      "import": "./dist/deck-water.js"
+    },
     "./ice": {
       "types": "./dist/ice.d.ts",
       "import": "./dist/ice.js"

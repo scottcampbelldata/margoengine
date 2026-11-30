@@ -2376,6 +2376,42 @@ directly. Use this entry with `Water`. The separate `FFTOcean` entry has its own
 The volume intersection follows [Boyd and Vandenberghe, *Convex Optimization* (2004), §2.2.4](https://web.stanford.edu/~boyd/cvxbook/).
 The production visual reference is [Unity HDRP's Island scene and water excluder](https://unity.com/blog/engine-platform/new-hdrp-water-system-in-2022-lts-and-2023-1).
 
+## Green water on deck (`@margoengine/water/deck-water`)
+
+`DeckWater` draws the sea that has come aboard a ship, from the physics: the accepted deck grid of
+`HullSolver.deckSurface(row)` (`@margoengine/physics/seakeeping`, shallow water on the deck with hatch coamings, a
+bulwark and freeing ports, `hull.deck`). It runs no solver of its own. Each frame is a pure function of that grid, so a
+still at any time is exact once the world is seeked there (`world.restoreSnapshot` and `world.advance`).
+
+- The sheet is the free surface, bed plus depth at the cell centres, clipped where the depth crosses `wet` (default 1 mm),
+  drawn with `BreakingWaveMaterial`'s thin-sheet shading (UV1.x the thickness, UV1.y the whitewater).
+- Whitewater stands at a front running over a drier deck (the depth's fall over a cell against the depth, squared, times
+  `front`, default 1) and where the water falls off a step such as a coaming's edge (the step's height over the step and
+  the depth, times `step`, default 1); a level lake is clear.
+- `deckRunoff(surface)` gives the water leaving over the deck's edges as spray sources, seven words each (body x, y, z,
+  velocity, m^3/s), at the broad-crested weir's critical flow sqrt(g) (2h/3)^1.5 a metre (Henderson, *Open Channel Flow*,
+  1966).
+
+```js
+import { DeckWater, deckRunoff } from '@margoengine/water/deck-water';
+
+// engine, world, hull (a HullSolver with green water on) and body (the hull's rigid body) come from your scene.
+const deck = DeckWater.attach(engine, { look: { transmission: 0.7 } });
+function frame(tick) {
+  world.advance(tick);
+  const surface = hull.deckSurface(body.row);
+  deck.update(surface, { position: body.position, rotation: body.rotation });
+  if (surface) console.log(deckRunoff(surface).length / 7, 'runoff sources');
+}
+```
+
+Sources: Zhang and Reed, "Green water effect on ship motions and loads via dam breaking model", IWWWFB 39, 2024 (the
+physics' sheet); Buchner, *Green Water on Ship-type Offshore Structures*, PhD thesis, TU Delft, 2002; Greco, Faltinsen and
+Landrini, "Shipping of water on a two-dimensional structure", J. Fluid Mech. 525, 2005,
+[doi 10.1017/S0022112004002691](https://doi.org/10.1017/S0022112004002691) (the bore-like fronts on deck). Not yet: the
+spray is not wired to `ShipSplash` here (the ship builder takes `deckRunoff`), and the sheet's velocity is not in the
+grid the physics gives, so the whitewater reads the depth only.
+
 ## Icebergs and sea ice
 
 `@margoengine/water/ice` floats ice on any Water: a berg at its own waterline, a field of sea ice, and the white water
