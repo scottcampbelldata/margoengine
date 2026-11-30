@@ -27,6 +27,8 @@ export const BIOME_LOOKS: {
     };
 };
 
+export const BLAST_TREES: Readonly<Record<'oak' | 'ash', TreeStrength>>;
+
 export interface BiomeDisturbanceSettings extends DisturbanceStatesOptions {
     readonly history: import('./disturbance.js').Disturbance;
     readonly cell?: number;
@@ -75,6 +77,7 @@ export class BiomeView implements Disposable {
     draw(c: ViewPassContext, mode: 'capture', color?: GPUTextureView, depth?: GPUTextureView): void;
     get objects(): import('@margoengine/biomes/objects').BiomeObjects | undefined;
     setObjectGround(heightmap?: () => GPUTexture | undefined): void;
+    setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void;
     objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
@@ -154,6 +157,8 @@ export interface BiomeWetness extends WetGroundLook {
     readonly size: readonly [number, number];
 }
 
+export type BlastFate = 'standing' | 'broken' | 'uprooted';
+
 export interface GroundImage {
     readonly width: number;
     readonly height: number;
@@ -216,6 +221,16 @@ export interface OverviewWeights {
 
 export const SEA: Readonly<Required<Pick<WaterOptions, 'segments' | 'waves' | 'foamDistance' | 'color'>>>;
 
+export interface TreeStrength {
+    readonly mor: number;
+    readonly anchorage?: {
+        readonly y0: number;
+        readonly a: number;
+    };
+    readonly dbh: number;
+    readonly height: number;
+}
+
 export const VIEW_LAYERS: readonly string[];
 
 export interface ViewCapture {
@@ -232,7 +247,18 @@ export interface ViewTile {
     readonly weights: readonly Uint8Array[];
 }
 
+export function anchorageMoment(anchorage: {
+    readonly y0: number;
+    readonly a: number;
+}, dbh: number, height: number): number;
+
 export function biomeMaterials(look: BiomeLookName | BiomeLookValues, base?: Readonly<Record<string, MaterialLook>>): Record<string, LookedMaterial>;
+
+export function blastFate(strength: TreeStrength | undefined, q: number, scale?: number, knot?: number): BlastFate;
+
+export function blastTurningMoment(dbh: number, height: number, q: number): number;
+
+export function breakingMoment(mor: number, dbh: number, knot?: number): number;
 
 export function checkMaterialImage(key: string, m: MaterialLook): void;
 
@@ -241,6 +267,11 @@ export function clipmapLevels(bounds: readonly [number, number, number, number],
     readonly resolution?: number;
     readonly levels?: number;
 }): number;
+
+export function criticalBlast(strength: TreeStrength, scale?: number, knot?: number): {
+    readonly pressure: number;
+    readonly fate: Exclude<BlastFate, 'standing'>;
+};
 
 export function disturbanceResponse(key: string, kind: 'bark' | 'foliage' | 'stone', conifer?: {
     readonly crownBase: number;

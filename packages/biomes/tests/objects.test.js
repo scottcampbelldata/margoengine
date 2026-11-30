@@ -824,3 +824,46 @@ test('grass.cured sets the share of cured blades of the blade grass, field and n
   for (const bad of [-0.1, 1.5, Number.NaN, '1'])
     await assert.rejects(BiomeObjects.attach(engine, placement, { ...options, grass: { cured: bad } }), RangeError);
 });
+
+// A blast's fate per object (fate, set by the view's setBlastFate): a standing tree draws as itself, a broken stem as a
+// snag, an uprooted tree not at all; dead trees stay snags whatever the fate. The worker's grouped records take the same
+// sort, so a blast-struck tile never draws its trees from the groups as if nothing happened.
+test('fate draws broken trees as snags and leaves uprooted ones out, on the direct and the grouped path', async () => {
+  const species = [{ key: 'oak', mesh: 'procedural:broadleaf', layer: 1 }],
+    placement = { tile() {}, species, details: [], tileSize: 256 },
+    instances = new Uint8Array(4 * 8),
+    seen = [];
+  // Four live oaks at x 0, 64, 128 m and a dead one at 192 m, scale byte 128 (scale 1).
+  for (let k = 0; k < 4; k++) {
+    instances[k * 8 + 1] = k * 64; // x = (k * 64 << 8) * 256 / 65536 = k * 64 m
+    instances[k * 8 + 5] = 128;
+  }
+  instances[3 * 8 + 7] = 2 << 4; // age 2: dead
+  const fate = (x, z, key, scale) => (seen.push([x, z, key, scale]), x < 32 ? 'standing' : x < 96 ? 'broken' : 'uprooted'),
+    engine = { camera: { position: [0, 0, 0] }, use() {} },
+    objects = await BiomeObjects.attach(engine, placement, { heightmap: () => undefined, bounds: [0, 0, 512, 512], fate }),
+    tile = { x: 0, z: 0, origin: [0, 0], size: 256, count: 4, instances, species: ['oak'], density: [] },
+    [trunk, , snag] = objects.casters,
+    held = new Map(),
+    sizes = () => [held.get(trunk) ?? 0, held.get(snag) ?? 0];
+  for (const part of [trunk, snag]) {
+    const setTile = part.setTile.bind(part),
+      removeTile = part.removeTile.bind(part);
+    part.setTile = (key, origin, side, records) => (setTile(key, origin, side, records), held.set(part, records.length / 8));
+    part.removeTile = (key) => (held.delete(part), removeTile(key));
+  }
+  objects.add(tile, 10);
+  assert.deepEqual(sizes(), [1, 2], 'one oak stands; the broken one and the dead one are snags; the uprooted one is gone');
+  assert.deepEqual(seen, [
+    [0, 0, 'oak', 1],
+    [64, 0, 'oak', 1],
+    [128, 0, 'oak', 1],
+  ]);
+  for (const step of objects.steps({ ...tile, groups: [{ species: 0, dead: false, records: instances.slice(0, 24) }] }, 10))
+    step();
+  assert.deepEqual(sizes(), [1, 2], 'the grouped path is sorted by the fate too');
+  objects.setFate();
+  objects.add(tile, 10);
+  assert.deepEqual(sizes(), [3, 1], 'without a fate every live tree stands');
+  objects.dispose();
+});

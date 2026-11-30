@@ -605,6 +605,36 @@ Measured on WebGPU and the WebGL2 layer (`tests/wetness-check.mjs`): with the we
 water just now, the west half draws at 0.62 of its dry luma with the ground wet and the plants clean, and 2.6% darker
 again with the plants mud coated; the never-wet east half is within 0.3% of the view without a record.
 
+## Trees a blast fells: `setBlastFate`
+
+`view.setBlastFate((x, z, species, scale) => fate)` sorts each placed tree by what a blast left of it. A tree marked
+`'broken'` draws as a snag, one marked `'uprooted'` is not drawn, and `'standing'` draws as before. Calling it again or
+with no argument redraws every tile. `blastFate(strength, q, scale)` gives that answer from a blast's peak dynamic
+pressure `q` in Pa, such as word 1 of a cell from `groundLoad` in `@margoengine/physics/explosive`.
+
+The model is the forest wind-risk turning-moment method (Hale et al. 2015). The wind moment is 1.136 × 111.7 dbh² h u²,
+with u² = 2q / 1.2226. It is set against the stem's breaking moment, (π/32) MOR f_knot dbh³ with f_knot 0.9 by default,
+and, where measured, the root plate's anchorage. The tree falls by whichever comes first; `criticalBlast(strength, scale)`
+gives that pressure and how it falls. `BLAST_TREES` holds the two species with open data:
+
+- `oak` (Quercus robur): green MOR 61.6 MPa (Nop et al. 2024). No anchorage was found, so oak only breaks.
+- `ash` (Fraxinus excelsior): green MOR 64.5 MPa, derived from 103.6 MPa at 12 % moisture by the Wood Handbook's white
+  ash green-to-dry ratio. Its anchorage is from Detter et al. 2023's 48 winched ash.
+
+A species passed as `undefined` stands.
+
+```ts
+import { BLAST_TREES, blastFate, criticalBlast } from '@margoengine/biomes/view';
+
+const oak = criticalBlast(BLAST_TREES.oak),
+  ash = criticalBlast(BLAST_TREES.ash);
+console.log(Math.round(oak.pressure), oak.fate, Math.round(ash.pressure), ash.fate); // 745 broken 145 uprooted
+console.log(blastFate(BLAST_TREES.oak, 800), blastFate(BLAST_TREES.oak, 700), blastFate(undefined, 1e5)); // broken standing standing
+```
+
+The peak pressure is taken as steady, so the fate is an upper bound for a pulse shorter than the tree's sway. The full
+sources and limits are in `src/blast-damage.ts` and docs/limits.md.
+
 ## Larger erosion grids in Rust/Wasm
 
 The optional `@margoengine/biomes/erosion-wasm` entry supports up to 4,194,304

@@ -111,6 +111,13 @@ export interface BiomeObjectsOptions {
    */
   readonly states?: (key: string, kind: 'bark' | 'foliage' | 'stone') => ScatterStateSource | undefined;
   /**
+   * What a blast left of each object (`blastFate` of ./blast-damage.ts read from a ground load): given the object's world
+   * x and z, its species key (`'<biome>/<species>'`) and scale, `'broken'` draws it as a snag (its stem snapped, the
+   * crown gone), `'uprooted'` leaves it out, `'standing'` draws it as it was. Read when a tile goes onto the GPU. Default
+   * none: every object stands.
+   */
+  readonly fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
+  /**
    * Objects meet the ground they stand on: stones darken and, on damp ground, mossen at the foot, trunks take soil on
    * theirs (`ScatterOptions.base`), trees keep exp(-0.5 x stand cover) of the sky's light at the ground line, all
    * of it from half their height up (`ScatterOptions.skyOcclusion`), and their foliage keeps exp(-1.2) of it at the
@@ -474,6 +481,7 @@ type Optional =
   | 'seasons'
   | 'meshes'
   | 'states'
+  | 'fate'
   | 'contact'
   | 'ground'
   | 'groundCover'
@@ -831,6 +839,17 @@ const NEAR_GRASS = { radius: 40, perDensity: 3, thin: 0.8, field: 0.45 } as cons
  * await objects.stream([-500, -500, 500, 500]);
  */
 export class BiomeObjects implements Disposable {
+  /** What a blast left of each object (`fate`, `setFate`). */
+  #fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
+  /**
+   * Sets what a blast left of each object, as the `fate` option (undefined: every object stands); tiles added from then
+   * on take it, so re-add the held ones (`BiomeView.setBlastFate` does).
+   */
+  setFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
+    if (fate !== undefined && typeof fate !== 'function')
+      throw new TypeError('BiomeObjects setFate takes a function (x, z, species, scale) or nothing');
+    this.#fate = fate;
+  }
   readonly #engine: EngineKernel;
   readonly #placement: BiomePlacement;
   readonly #options: Required<Omit<BiomeObjectsOptions, Optional>> & Pick<BiomeObjectsOptions, Optional>;
@@ -870,6 +889,7 @@ export class BiomeObjects implements Disposable {
       detailBudget: DETAIL_BUDGET,
       ...options,
     };
+    if (options.fate !== undefined) this.setFate(options.fate);
     this.#modules = modules;
   }
 
@@ -1446,15 +1466,29 @@ export class BiomeObjects implements Disposable {
     const key = `${tile.x},${tile.z}`,
       bySpecies = new Map<number, number[]>(),
       dead: number[] = [];
-    if (tile.groups) {
+    // A worker's groups go up in steps; with a blast's fate each object is sorted here instead.
+    if (tile.groups && !this.#fate) {
       for (const step of this.steps(tile, distance)) step();
       return;
     }
+    const fate = this.#fate,
+      side = tile.size / 65536; // float division: metres per record unit
     for (let k = 0; k < tile.count; k++) {
-      const age = tile.instances[k * 8 + 7] >> 4;
-      if (age >= 2) dead.push(k);
+      const age = tile.instances[k * 8 + 7] >> 4,
+        s = tile.instances[k * 8 + 4];
+      // The blast's fate (fate): a broken stem stands as a snag, an uprooted tree is gone.
+      const left =
+        fate && age < 2
+          ? fate(
+              tile.origin[0] + (tile.instances[k * 8] | (tile.instances[k * 8 + 1] << 8)) * side,
+              tile.origin[1] + (tile.instances[k * 8 + 2] | (tile.instances[k * 8 + 3] << 8)) * side,
+              tile.species[s]!,
+              2 ** ((tile.instances[k * 8 + 5] - 128) / 32), // float: view only
+            )
+          : 'standing';
+      if (left === 'uprooted') continue;
+      if (age >= 2 || left === 'broken') dead.push(k);
       else {
-        const s = tile.instances[k * 8 + 4];
         let list = bySpecies.get(s);
         if (!list) bySpecies.set(s, (list = []));
         list.push(k);
@@ -1514,7 +1548,7 @@ export class BiomeObjects implements Disposable {
    * (or a tile beyond the detail radius); add the tile again when it comes closer.
    */
   steps(tile: PlacedTile, distance = 0): (() => void)[] {
-    if (!tile.groups) return [() => this.add(tile, distance)];
+    if (!tile.groups || this.#fate) return [() => this.add(tile, distance)];
     const key = `${tile.x},${tile.z}`,
       records = new Map<ScatterTiles, Uint8Array>(),
       pressed: [Uint8Array, Foot | undefined][] = [],

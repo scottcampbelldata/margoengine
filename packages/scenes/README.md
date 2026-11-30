@@ -569,6 +569,21 @@ const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: () => 0 });
 console.log(dig.blocks, dig.secondaries.craters.length, dig.event.rays.length); // 14144 14144 32
 ```
 
+The 1944 places fell the trees the blast's wind could. `fauldGroundLoad(height, grid)` is the blast over the ground
+(`groundLoad` of `@margoengine/physics/explosive`, open field) from the two releases, each 35 m down with Ford et al.'s
+airborne share of its energy. `fauldTreeFate(height, grid = FAULD_LOAD_GRID)` reads that field's peak dynamic pressure,
+bilinear between 25 m cells over 3 km, through `blastFate` of `@margoengine/biomes/view`. Oak breaks at a snag, ash is
+uprooted or broken, whichever comes first, and every other species stands. The result goes to the view's
+`setBlastFate`. On flat ground, oak breaks to about 720 m west of the first release and ash is uprooted to about
+1,330 m. The peak pressure is taken as steady, so these reaches are an upper bound (docs/limits.md):
+
+```ts
+import { fauldTreeFate } from 'margoengine/scenes/fauld-blast';
+
+const fate = await fauldTreeFate(() => 0);
+console.log(fate(-300, 10, 'hedge-oak', 1), fate(-1000, 10, 'hedge-ash', 1), fate(-1000, 10, 'hedge-oak', 1)); // broken uprooted standing
+```
+
 The blast rows of the shot list (`margo:scenes/fauld-blast`) come from the same `node tools/shot/fauld-shots.mjs`. Every
 blast camera stays over the 6.4 km world and 150 m or more under the overcast deck's base in world height; the
 generator records the OS Terrain 50 ground under each camera key in `packages/scenes/test/fauld-blast-ground.json`

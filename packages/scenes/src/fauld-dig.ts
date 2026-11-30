@@ -112,6 +112,72 @@ const SMALLEST_PIT = 0.75;
  * const dig = await fauldDig(FAULD_BLASTS);
  * GroundChange.attach(engine, view.terrain, { events: [dig.event] });
  */
+/**
+ * The blast over the ground round Fauld (FIRE-04's `groundLoad`, open field): the two releases (FAULD_BLASTS), each at
+ * its place and time in the store FAULD_STORE.depth m down, blasting the air with Ford et al.'s airborne share of its
+ * energy (`airborneFraction` of its scaled depth), on `grid` over the ground `height(x, z)`. GROUND_LOAD_WORDS numbers a
+ * cell: peak overpressure, peak dynamic pressure, its impulse, arrival and duration.
+ */
+export async function fauldGroundLoad(
+  height: (x: number, z: number) => number,
+  grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number },
+): Promise<Float64Array> {
+  const { airborneFraction, groundLoad, scaledDepth } = await import('@margoengine/physics/explosive');
+  return groundLoad(
+    FAULD_BLASTS.map((b) => {
+      const energy = b.tnt * 4.184e6,
+        air = energy * airborneFraction(scaledDepth(FAULD_STORE.depth, energy));
+      return {
+        position: [b.at_[0], height(b.at_[0], b.at_[1]) - FAULD_STORE.depth, b.at_[1]] as const,
+        time: b.at,
+        air,
+        ground: energy - air,
+      };
+    }),
+    grid,
+    height,
+  );
+}
+
+/** The cells the Fauld ground load is gathered on by default: 3 km square round the dump, 25 m cells. */
+export const FAULD_LOAD_GRID = Object.freeze({ origin: Object.freeze([-1500, -1500] as const), cell: 25, columns: 120, rows: 120 });
+
+/**
+ * What the 1944 blast did to each Fauld tree (`@margoengine/biomes` `blastFate` on {@link fauldGroundLoad}'s peak dynamic
+ * pressure, bilinear between cell centres, 0 off the grid): oak by its stem breaking, ash by its root plate or its stem,
+ * whichever first; every other species stands (no open strength data, docs/limits.md). Species ids name the plant, a
+ * biome prefix (`farm-wood/oak`) and a hedgerow one (`hedge-ash`) allowed. The result is a biomes view's `setBlastFate`.
+ */
+export async function fauldTreeFate(
+  height: (x: number, z: number) => number,
+  grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number } = FAULD_LOAD_GRID,
+): Promise<(x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'> {
+  const [load, { BLAST_TREES, blastFate }, { GROUND_LOAD_WORDS }] = await Promise.all([
+      fauldGroundLoad(height, grid),
+      import('@margoengine/biomes/view'),
+      import('@margoengine/physics/explosive'),
+    ]),
+    { origin, cell, columns, rows } = grid,
+    dynamic = (x: number, z: number): number => {
+      const fx = Math.min(columns - 1, Math.max(0, (x - origin[0]) / cell - 0.5)),
+        fz = Math.min(rows - 1, Math.max(0, (z - origin[1]) / cell - 0.5));
+      if (x < origin[0] || z < origin[1] || x > origin[0] + columns * cell || z > origin[1] + rows * cell) return 0;
+      const c = Math.min(Math.max(0, columns - 2), Math.floor(fx)),
+        r = Math.min(Math.max(0, rows - 2), Math.floor(fz)),
+        c1 = Math.min(columns - 1, c + 1),
+        r1 = Math.min(rows - 1, r + 1),
+        tx = fx - c,
+        tz = fz - r,
+        q = (i: number, j: number) => load[(i + j * columns) * GROUND_LOAD_WORDS + 1]!;
+      return (q(c, r) * (1 - tx) + q(c1, r) * tx) * (1 - tz) + (q(c, r1) * (1 - tx) + q(c1, r1) * tx) * tz;
+    };
+  return (x, z, species, scale) => {
+    const id = species.slice(species.lastIndexOf('/') + 1),
+      tree = /(^|-)oak$/.test(id) ? BLAST_TREES.oak : /(^|-)ash$/.test(id) ? BLAST_TREES.ash : undefined;
+    return blastFate(tree, dynamic(x, z), scale);
+  };
+}
+
 export async function fauldDig(
   releases: readonly { readonly at: number; readonly at_: readonly [number, number]; readonly tnt: number }[],
   gravity = 9.80665,

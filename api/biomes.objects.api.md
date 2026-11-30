@@ -25,6 +25,7 @@ export interface BiomeMeshPart {
 }
 
 export class BiomeObjects implements Disposable {
+    setFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void;
     private constructor();
     static attach(engine: EngineKernel, placement: BiomePlacement, options: BiomeObjectsOptions): Promise<BiomeObjects>;
     dropped: number;
@@ -69,6 +70,7 @@ export interface BiomeObjectsOptions {
     readonly seasons?: BiomeSeasons;
     readonly meshes?: Readonly<Record<string, readonly BiomeMeshPart[]>>;
     readonly states?: (key: string, kind: 'bark' | 'foliage' | 'stone') => ScatterStateSource | undefined;
+    readonly fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
     readonly contact?: boolean;
     readonly ground?: {
         set(key: string, footprints: ArrayLike<number>): void;

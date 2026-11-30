@@ -131,6 +131,16 @@ const weightTextures = (n: number): number => Math.max(2, (n + 3) >> 2);
  * What a view draws of one tile: heights in metres and the ground weight textures (2 to 4, 4 materials each, as many
  * as the materials need), `count` x `count` texels.
  */
+export {
+  anchorageMoment,
+  BLAST_TREES,
+  type BlastFate,
+  blastFate,
+  blastTurningMoment,
+  breakingMoment,
+  criticalBlast,
+  type TreeStrength,
+} from './blast-damage.js';
 export interface ViewTile {
   readonly x: number;
   readonly z: number;
@@ -795,6 +805,8 @@ export class BiomeView implements Disposable {
   #textures?: { device: GPUDevice; height: GPUTexture; weights: GPUTexture[]; tint?: GPUTexture };
   /** The ground the objects and detail plants stand on, when it is not the terrain's own (`setObjectGround`). */
   #objectGround?: () => GPUTexture | undefined;
+  /** What a blast left of each tree (`setBlastFate`). */
+  #fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted';
   #off: () => void;
   #offObjects?: () => void;
   /** With `seasons`: the CPU copy of the tint texture, its repaint (on attach and each `seasons.set`) and the remover. */
@@ -1298,6 +1310,7 @@ export class BiomeView implements Disposable {
         view.#objects = await held.run(() =>
           BiomeObjects.attach(engine, placement, {
             heightmap: () => view.objectGround(),
+            ...(view.#fate ? { fate: view.#fate } : {}),
             // Height texels sit on the world's grid corners: the rectangle their centres cover is half a texel wider.
             bounds,
             radius: options.radius ?? 1000,
@@ -2228,6 +2241,21 @@ export class BiomeView implements Disposable {
     if (heightmap !== undefined && typeof heightmap !== 'function')
       throw new TypeError('BiomeView setObjectGround takes a function returning the height texture, or nothing');
     this.#objectGround = heightmap;
+  }
+
+  /**
+   * What a blast left of each tree: `fate(x, z, species, scale)` (such as `blastFate` of ./blast-damage.ts read from a
+   * ground load, `groundLoad` of @margoengine/physics/explosive): `'broken'` draws a tree as a snag, `'uprooted'` leaves
+   * it out. The view places its objects again with it; none puts every tree back.
+   * @example
+   * view.setBlastFate((x, z, species, scale) => blastFate(BLAST_TREES.ash, dynamicPressureAt(x, z), scale));
+   */
+  setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
+    if (fate !== undefined && typeof fate !== 'function')
+      throw new TypeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing');
+    this.#fate = fate;
+    this.#objects?.setFate(fate);
+    if (this.#objects) this.#dirty(this.#world.bounds, 'p');
   }
 
   /** The height texture the objects and detail plants stand on this frame (`setObjectGround`, else the terrain's own). */

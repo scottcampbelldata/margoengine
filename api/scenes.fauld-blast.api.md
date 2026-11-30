@@ -72,6 +72,13 @@ export const FAULD_LOAD: Readonly<{
     ironOxide: 3;
 }>;
 
+export const FAULD_LOAD_GRID: Readonly<{
+    origin: readonly [-1500, -1500];
+    cell: 25;
+    columns: 120;
+    rows: 120;
+}>;
+
 export const FAULD_MICROPHONE: Readonly<{
     fullScale: 632;
 }>;
@@ -429,6 +436,13 @@ export function fauldFireStep<F extends FauldFireLike, O extends {
     position: Vec3;
 }>(fire: F | undefined, options: O | undefined, make: (options: O) => F): F | undefined;
 
+export function fauldGroundLoad(height: (x: number, z: number) => number, grid: {
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+}): Promise<Float64Array>;
+
 export const fauldGypsum: (index: number) => boolean;
 
 export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
@@ -447,6 +461,13 @@ export function fauldSurge({ height, blasts }: {
 }): Promise<FauldSurgeFlow>;
 
 export function fauldSurgeDust(surge: FauldSurgeFlow, height: (x: number, z: number) => number): DustCurrent;
+
+export function fauldTreeFate(height: (x: number, z: number) => number, grid?: {
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+}): Promise<(x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'>;
 
 // Not exported from this entry, but used by the exports above:
 

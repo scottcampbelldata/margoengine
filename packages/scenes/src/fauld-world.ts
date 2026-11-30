@@ -38,7 +38,7 @@ import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
 import { ContactShadows } from '@margoengine/post/contact-shadows';
 import { DOF } from '@margoengine/dof';
-import { FAULD_BLASTS, FAULD_STRATA, fauldDig, fauldGypsum } from './fauld-dig.js';
+import { FAULD_BLASTS, FAULD_STRATA, fauldDig, fauldGypsum, fauldTreeFate } from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
 import { libraryParts } from './library-parts.js';
 
@@ -795,6 +795,10 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       disposers.push(() => change.dispose());
       // The plants keep their roots where they grew: the blanket and spoil bury them by their depth.
       view.setObjectGround(change.rootGround().heightmap);
+      // And the blast's wind fells the trees it can (blastFate of @margoengine/biomes on the ground load, open field):
+      // oak by its stem breaking, ash by its root plate or stem, whichever first; other species, with no open data, stand.
+      view.setBlastFate(await fauldTreeFate(base));
+      disposers.push(() => view.setBlastFate());
       // And the plough's furrows lie under the blanket: they keep only what its cover leaves showing.
       furrows.setCover((x: number, z: number) => {
         const g = change.sample(x, z, FAULD_SETTLED);
