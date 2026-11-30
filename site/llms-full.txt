@@ -6,7 +6,7 @@
 
 # Margo Engine
 
-A WebGPU engine for the web. Core and stage are 25,193 bytes gzip (about 25 KB), and every other package is opt-in.
+A WebGPU engine for the web. Core and stage are 25,204 bytes gzip (about 25 KB), and every other package is opt-in.
 
 [Event Horizon](https://demos.margoengine.com/event-horizon/) ·
 [Newton's Cradle](https://demos.margoengine.com/newtons-cradle/) ·
@@ -20,7 +20,7 @@ A WebGPU engine for the web. Core and stage are 25,193 bytes gzip (about 25 KB),
 **[Build something in 5 minutes: a textured, lit scene with shadows and picking](#build-something-in-5-minutes)** ·
 [Start here: guides by goal](docs/start-here.md) · [Demos](#demos)
 
-The core and the stage together are 25,193 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
+The core and the stage together are 25,204 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
 (glTF, shadows, physics, post effects) is a separate package you import only if you use it.
 
 ## Build something in 5 minutes
@@ -371,12 +371,12 @@ each one compares with native WebGPU. The smaller `@margoengine/webgl2-compat/pr
 
 | Bundle | gzip | raw |
 | --- | --- | --- |
-| core + stage (`import { createStage } from 'margoengine'`) | 25,193 B | 62,010 B |
+| core + stage (`import { createStage } from 'margoengine'`) | 25,204 B | 62,044 B |
 
 Recorded in [entry-sizes.json](examples/package-benchmarks/results/entry-sizes.json), along with
 the size of every other package entry. `npm run measure:size` bundles the entry with Vite, minified the same way as
 the package build, gzips it at the default level and prints the figure for your checkout. The build fails if
-core + stage reaches 25,200 B gzip. It stops with `MEASURE_SIZE_STALE_DIST` when the core or stage dist was
+core + stage reaches 25,210 B gzip. It stops with `MEASURE_SIZE_STALE_DIST` when the core or stage dist was
 built from other sources than the ones checked out (after a rebase, say); run `npm run build:packages` first.
 
 `npm run bench` runs every benchmark suite (size, startup, rendering, loading, physics, memory and more;
@@ -593,7 +593,7 @@ AI agents write the code. Scott Campbell sets the rules in [AGENTS.md](AGENTS.md
 
 Every GPU check runs on our own machines, on real GPUs: NVIDIA RTX A6000, Intel Arc 140V, AMD Radeon 680M, and Apple silicon. Hosted runners have no GPU, so the workflows under `.github/workflows` are the CPU checks. The GPU checks run on those four machines.
 
-The [Size](#size) section states the measured core and stage gzip. The build fails at 25,200 bytes (`scripts/core-budget.js`, through `npm run build:packages` and `npm run measure:size`).
+The [Size](#size) section states the measured core and stage gzip. The build fails at 25,210 bytes (`scripts/core-budget.js`, through `npm run build:packages` and `npm run measure:size`).
 
 A bug fix comes with a regression test that fails without the fix. A commit whose subject starts with `fix` changes a test file, or names the existing test in the message. A public claim goes in the same change, with its proof, in [docs/whitepaper/claims.md](docs/whitepaper/claims.md). `npm run api:check` fails when the reports in `api/` do not match the exports. Open bugs are written up with a repro and the cause in [docs/known-bugs.md](docs/known-bugs.md).
 
@@ -5744,7 +5744,7 @@ Each limit's own row says what real-file proof it still lacks. The list as of
 skip/early-success patterns in verify; its batch-160 and held-physics exclusions remain explicit.
 It does not establish any of the pending real-file, reference-render or hardware claims.
 
-Margo is a WebGPU engine: core plus the stage facade is 25,193 B gzip (`npm run measure:size` prints the exact figure; the build fails at 25,200 bytes; core alone is 22,569 B of its 22,570 B cap (2026-11-29: core bug fix KB-DEMO-DISPOSEGRAPH1, a dispose() asked for during a frame's draw (from a pass, or a handler the browser ran inside one) waits for the draw to end instead of throwing "Graph executing" and freeing the renderer under the pass, took core from 22,544 B to 22,569 B and core + stage from 25,165 B to 25,193 B, the limit rising from 25,170 to 25,200 B; 2026-11-29: core bug fix KB-FF-DESTROYPRESENT1, a destroy() of the engine's device by anyone stops the renderer's frames on it at once, took core from 22,526 B to 22,544 B and core + stage from 25,149 B to 25,165 B, the limit rising from 25,150 to 25,170 B; 2026-11-28: core bug fix KB-BIOMES-BLACKSKY1, a background that is not a colour string refused instead of read as unset, took core from 22,525 B to 22,526 B and left core + stage at 25,149 B; 2026-11-27: core feature multi-draw took core from 22,479 B to 22,525 B and core + stage from 25,099 B to 25,149 B, the limit rising to 25,150 B; 2026-11-27: core feature snapshot rendering, Scott's "Yes to all", took core from 22,369 B to 22,479 B and core + stage from 24,989 B to 25,099 B, the limit rising from 25,000 to 25,100 B; 2026-11-27: core bug fix KB-VIEW-SRGB-ERROR1, an `-srgb` view target without `viewFormats` reported as a coded error naming the fix, took core from 22,291 B to 22,369 B and core + stage from 24,910 B to 24,989 B; 2026-11-26: core bug fix KB-VIEW-SRGB1, a view's `-srgb` target drawn through a view in its non-srgb twin format so its colour is encoded once, took core from 22,262 B to 22,291 B and core + stage from 24,892 B to 24,910 B; 2026-11-26: core bug fix KB-CLEAR-CAPTURE1, a background clears a capture's linear target (a post effect's float capture) with the colour decoded from sRGB, took core from 22,225 B to 22,262 B and core + stage from 24,846 B to 24,892 B; 2026-11-26: Scott-approved core option `antialias` (GAP-FILM-MSAA), a fixed-size backbuffer with MSAA, took core from 22,202 B to 22,225 B and core + stage from 24,820 B to 24,846 B on the workstation; 2026-11-25: core plugin option `late` (KB-PHYS-FRAMEORDER1, 3edea7a71f) took core from 22,179 B to 22,202 B and core + stage from 24,797 B to 24,820 B on the workstation; macOS and Linux builds measured about 12 B more until the compaction fix b1584af9e (KB-SIZE-PLATFORM2), which makes every platform build the same files; 2026-11-19: core bug fix KB-GLTFA B1, a zero scale is accepted by the setters and the kernel and the vertex stage keeps a finite normal at a zero determinant, took core from 22,224 B to 22,179 B and core + stage from 24,841 B to 24,797 B; 2026-11-15: core bug fix KB-FX273, pick ids written one up over a clear of 0 so Firefox picks nothing off the mesh, took core from 22,226 B to 22,224 B and core + stage from 24,843 B to 24,841 B; 2026-11-15: core bug fix, core's colour vertex declares its clip position `@invariant` so the depth-equal replays of core meshes match its depth bit for bit, took core from 22,220 B to 22,226 B and core + stage from 24,837 B to 24,843 B; 2026-11-15: nine more private Engine members compacted in the build, then core bug fixes KB-STRESS-3 (stop or dispose inside pace leaves no frame waiting), KB-STRESS-2 (dispose inside onPreUpdate ends the frame without an error) and KB-STRESS-1 (dispose stops a device restore in flight), took core from 22,218 B to 22,220 B and core + stage from 24,847 B to 24,837 B; 2026-11-15: core bug fix B3, a device lost during startup or during a restore, before the engine watched it, is restored, and one lost while its own restore was ending is restored again, took core from 22,174 B to 22,218 B and core + stage from 24,798 B to 24,847 B; 2026-11-15: core bug fix B2, a pass or plugin that throws an InvalidStateError or OperationError on a healthy device is reported like any other error instead of being taken as a device loss, took core from 22,219 B to 22,174 B and core + stage from 24,839 B to 24,798 B; 2026-11-14: core bug fix, the frame delta stays one number object, so onFrame callbacks and render no longer allocate a number each frame, took core from 22,217 B to 22,219 B and left core + stage at 24,839 B; 2026-11-14: core bug fix KB3240b, core's direct diffuse is weighted by the dielectric Fresnel of the glTF metal/dielectric mix, so part-metal core meshes are no longer too dark, took core from 22,209 B to 22,217 B and core + stage from 24,830 B to 24,839 B; 2026-11-14: core bug fix KB-G2guard, the height-correlated G2 in core's direct light divides by max(den, 1e-30) so smooth surfaces keep their specular at grazing angles, took core from 22,204 B to 22,209 B and core + stage from 24,825 B to 24,830 B; 2026-11-14: core bug fix, setParent counts the height of the moved subtree against the 64-level limit and the frame graph runs the caller's own pass objects, took core from 22,154 B to 22,204 B and core + stage from 24,778 B to 24,825 B; 2026-11-14: core bug fix, stop() then start() inside a frame callback leaves one frame loop, a disposed scene is released by the batches drawn in it and the material setter refuses a value that is not a PbrMaterial, took core from 22,148 B to 22,154 B and core + stage from 24,772 B to 24,778 B; 2026-11-14: core bug fix, a pick answers its mesh while other meshes are created or removed and a pick asked for inside a frame or inside another pick waits its turn, took core from 22,110 B to 22,148 B and core + stage from 24,732 B to 24,772 B; 2026-11-14: core writes the WebGPU usage flags as their numbers, with no behaviour change, and took core from 22,225 B to 22,110 B and core + stage from 24,844 B to 24,732 B; 2026-11-14: Scott-approved core bug fix, an uncaptured validation error fails the next frame once instead of every later frame, left core at 22,225 B and took core + stage from 24,843 B to 24,844 B; 2026-11-11: Scott-approved stage option `createStage({ background })`, which sets `engine.scene.background` once at creation, took core + stage from 24,825 B to 24,843 B and left core at 22,225 B; 2026-11-11: Scott-approved bug-sweep fix KB6016c, core's GGX D denominator written |n x h|^2 + a2 nh^2 so float32 does not cancel it on smooth surfaces, took core from 22,207 B to 22,225 B and core + stage from 24,808 B to 24,825 B; 2026-11-11: Scott-approved bug-sweep fix KB5875a, height-correlated Smith in core's direct light, a shorter expression, took core from 22,211 B to 22,207 B and core + stage from 24,812 B to 24,808 B; 2026-11-11: Scott-approved bug-sweep fix KB6434a, an out-of-memory uncaptured error reports once and rebuilds the device instead of failing every later frame, took core from 22,145 B to 22,211 B and core + stage from 24,743 B to 24,812 B; 2026-11-11: Scott-approved bug-sweep fix KB0378, `uploadRows` reads its dirty-row words 16 bits at a time so no JIT tier boxes a full word, took core from 22,125 B to 22,145 B and core + stage from 24,726 B to 24,743 B; 2026-11-11: Scott-approved core fix, evicted clear-colour buffers are destroyed after submitted work, took core from 22,083 B to 22,125 B and core + stage from 24,686 B to 24,726 B; 2026-11-10: Scott's approved core scale changes (adapter buffer limits, the 11,184,810-vertex Geometry cap and the device's backbuffer limit) took core from 22,031 B to 22,083 B and core + stage from 24,630 B to 24,726 B; 2026-11-10: Scott's approved core bug fixes (camera validate-before-publish, outward-rounded bounds, restore budget) took core from 21,828 B to 22,031 B and core + stage from 24,432 B to 24,630 B; 2026-11-10: bundling the shared helpers measures core at 21,828 B and core + stage at 24,432 B; 2026-11-09: core uploads the unit light direction so no shader normalizes that uniform-only value, core 21,553 B to 21,584 B and core + stage 23,924 B to 23,950 B; 2026-11-07: `CADCameraControls` moved to the stage, core 21,586 B to 20,672 B and core + stage 23,013 B to 23,016 B; stable instance rows with changed-row uploads then added 382 B and `Engine.writePoses` 231 B, so core + stage was 23,626 B; CSP diagnostics then added 171 B, taking it to 23,837 B); the 2026-10-30 core cleanup, which removed the view target depth copy pass, `mesh.euler` and four small duplicates, took core from 21,176 B to 20,790 B and core + stage from 22,580 B to 22,189 B; storing a caller's 4x view target depth then added 23 B to each, a package's frame in one render pass 293 B to core + stage, and `Engine.renderTarget` 44 B), and every
+Margo is a WebGPU engine: core plus the stage facade is 25,204 B gzip (`npm run measure:size` prints the exact figure; the build fails at 25,210 bytes; core alone is 22,577 B of its 22,578 B cap (2026-11-30: core bug fix KB-FF-DEVICEKEEP1, a destroyed device keeps no event listener, so Firefox can collect it and the 65th engine of a page starts, took core from 22,569 B to 22,577 B and core + stage from 25,193 B to 25,204 B, the limit rising from 25,200 to 25,210 B; 2026-11-29: core bug fix KB-DEMO-DISPOSEGRAPH1, a dispose() asked for during a frame's draw (from a pass, or a handler the browser ran inside one) waits for the draw to end instead of throwing "Graph executing" and freeing the renderer under the pass, took core from 22,544 B to 22,569 B and core + stage from 25,165 B to 25,193 B, the limit rising from 25,170 to 25,200 B; 2026-11-29: core bug fix KB-FF-DESTROYPRESENT1, a destroy() of the engine's device by anyone stops the renderer's frames on it at once, took core from 22,526 B to 22,544 B and core + stage from 25,149 B to 25,165 B, the limit rising from 25,150 to 25,170 B; 2026-11-28: core bug fix KB-BIOMES-BLACKSKY1, a background that is not a colour string refused instead of read as unset, took core from 22,525 B to 22,526 B and left core + stage at 25,149 B; 2026-11-27: core feature multi-draw took core from 22,479 B to 22,525 B and core + stage from 25,099 B to 25,149 B, the limit rising to 25,150 B; 2026-11-27: core feature snapshot rendering, Scott's "Yes to all", took core from 22,369 B to 22,479 B and core + stage from 24,989 B to 25,099 B, the limit rising from 25,000 to 25,100 B; 2026-11-27: core bug fix KB-VIEW-SRGB-ERROR1, an `-srgb` view target without `viewFormats` reported as a coded error naming the fix, took core from 22,291 B to 22,369 B and core + stage from 24,910 B to 24,989 B; 2026-11-26: core bug fix KB-VIEW-SRGB1, a view's `-srgb` target drawn through a view in its non-srgb twin format so its colour is encoded once, took core from 22,262 B to 22,291 B and core + stage from 24,892 B to 24,910 B; 2026-11-26: core bug fix KB-CLEAR-CAPTURE1, a background clears a capture's linear target (a post effect's float capture) with the colour decoded from sRGB, took core from 22,225 B to 22,262 B and core + stage from 24,846 B to 24,892 B; 2026-11-26: Scott-approved core option `antialias` (GAP-FILM-MSAA), a fixed-size backbuffer with MSAA, took core from 22,202 B to 22,225 B and core + stage from 24,820 B to 24,846 B on the workstation; 2026-11-25: core plugin option `late` (KB-PHYS-FRAMEORDER1, 3edea7a71f) took core from 22,179 B to 22,202 B and core + stage from 24,797 B to 24,820 B on the workstation; macOS and Linux builds measured about 12 B more until the compaction fix b1584af9e (KB-SIZE-PLATFORM2), which makes every platform build the same files; 2026-11-19: core bug fix KB-GLTFA B1, a zero scale is accepted by the setters and the kernel and the vertex stage keeps a finite normal at a zero determinant, took core from 22,224 B to 22,179 B and core + stage from 24,841 B to 24,797 B; 2026-11-15: core bug fix KB-FX273, pick ids written one up over a clear of 0 so Firefox picks nothing off the mesh, took core from 22,226 B to 22,224 B and core + stage from 24,843 B to 24,841 B; 2026-11-15: core bug fix, core's colour vertex declares its clip position `@invariant` so the depth-equal replays of core meshes match its depth bit for bit, took core from 22,220 B to 22,226 B and core + stage from 24,837 B to 24,843 B; 2026-11-15: nine more private Engine members compacted in the build, then core bug fixes KB-STRESS-3 (stop or dispose inside pace leaves no frame waiting), KB-STRESS-2 (dispose inside onPreUpdate ends the frame without an error) and KB-STRESS-1 (dispose stops a device restore in flight), took core from 22,218 B to 22,220 B and core + stage from 24,847 B to 24,837 B; 2026-11-15: core bug fix B3, a device lost during startup or during a restore, before the engine watched it, is restored, and one lost while its own restore was ending is restored again, took core from 22,174 B to 22,218 B and core + stage from 24,798 B to 24,847 B; 2026-11-15: core bug fix B2, a pass or plugin that throws an InvalidStateError or OperationError on a healthy device is reported like any other error instead of being taken as a device loss, took core from 22,219 B to 22,174 B and core + stage from 24,839 B to 24,798 B; 2026-11-14: core bug fix, the frame delta stays one number object, so onFrame callbacks and render no longer allocate a number each frame, took core from 22,217 B to 22,219 B and left core + stage at 24,839 B; 2026-11-14: core bug fix KB3240b, core's direct diffuse is weighted by the dielectric Fresnel of the glTF metal/dielectric mix, so part-metal core meshes are no longer too dark, took core from 22,209 B to 22,217 B and core + stage from 24,830 B to 24,839 B; 2026-11-14: core bug fix KB-G2guard, the height-correlated G2 in core's direct light divides by max(den, 1e-30) so smooth surfaces keep their specular at grazing angles, took core from 22,204 B to 22,209 B and core + stage from 24,825 B to 24,830 B; 2026-11-14: core bug fix, setParent counts the height of the moved subtree against the 64-level limit and the frame graph runs the caller's own pass objects, took core from 22,154 B to 22,204 B and core + stage from 24,778 B to 24,825 B; 2026-11-14: core bug fix, stop() then start() inside a frame callback leaves one frame loop, a disposed scene is released by the batches drawn in it and the material setter refuses a value that is not a PbrMaterial, took core from 22,148 B to 22,154 B and core + stage from 24,772 B to 24,778 B; 2026-11-14: core bug fix, a pick answers its mesh while other meshes are created or removed and a pick asked for inside a frame or inside another pick waits its turn, took core from 22,110 B to 22,148 B and core + stage from 24,732 B to 24,772 B; 2026-11-14: core writes the WebGPU usage flags as their numbers, with no behaviour change, and took core from 22,225 B to 22,110 B and core + stage from 24,844 B to 24,732 B; 2026-11-14: Scott-approved core bug fix, an uncaptured validation error fails the next frame once instead of every later frame, left core at 22,225 B and took core + stage from 24,843 B to 24,844 B; 2026-11-11: Scott-approved stage option `createStage({ background })`, which sets `engine.scene.background` once at creation, took core + stage from 24,825 B to 24,843 B and left core at 22,225 B; 2026-11-11: Scott-approved bug-sweep fix KB6016c, core's GGX D denominator written |n x h|^2 + a2 nh^2 so float32 does not cancel it on smooth surfaces, took core from 22,207 B to 22,225 B and core + stage from 24,808 B to 24,825 B; 2026-11-11: Scott-approved bug-sweep fix KB5875a, height-correlated Smith in core's direct light, a shorter expression, took core from 22,211 B to 22,207 B and core + stage from 24,812 B to 24,808 B; 2026-11-11: Scott-approved bug-sweep fix KB6434a, an out-of-memory uncaptured error reports once and rebuilds the device instead of failing every later frame, took core from 22,145 B to 22,211 B and core + stage from 24,743 B to 24,812 B; 2026-11-11: Scott-approved bug-sweep fix KB0378, `uploadRows` reads its dirty-row words 16 bits at a time so no JIT tier boxes a full word, took core from 22,125 B to 22,145 B and core + stage from 24,726 B to 24,743 B; 2026-11-11: Scott-approved core fix, evicted clear-colour buffers are destroyed after submitted work, took core from 22,083 B to 22,125 B and core + stage from 24,686 B to 24,726 B; 2026-11-10: Scott's approved core scale changes (adapter buffer limits, the 11,184,810-vertex Geometry cap and the device's backbuffer limit) took core from 22,031 B to 22,083 B and core + stage from 24,630 B to 24,726 B; 2026-11-10: Scott's approved core bug fixes (camera validate-before-publish, outward-rounded bounds, restore budget) took core from 21,828 B to 22,031 B and core + stage from 24,432 B to 24,630 B; 2026-11-10: bundling the shared helpers measures core at 21,828 B and core + stage at 24,432 B; 2026-11-09: core uploads the unit light direction so no shader normalizes that uniform-only value, core 21,553 B to 21,584 B and core + stage 23,924 B to 23,950 B; 2026-11-07: `CADCameraControls` moved to the stage, core 21,586 B to 20,672 B and core + stage 23,013 B to 23,016 B; stable instance rows with changed-row uploads then added 382 B and `Engine.writePoses` 231 B, so core + stage was 23,626 B; CSP diagnostics then added 171 B, taking it to 23,837 B); the 2026-10-30 core cleanup, which removed the view target depth copy pass, `mesh.euler` and four small duplicates, took core from 21,176 B to 20,790 B and core + stage from 22,580 B to 22,189 B; storing a caller's 4x view target depth then added 23 B to each, a package's frame in one render pass 293 B to core + stage, and `Engine.renderTarget` 44 B), and every
 other capability is an optional package. That size is a decision, and so are the boundaries below. Each one exists
 for one of two reasons: it keeps core small and frozen, or it follows the limits WebGPU guarantees on every adapter
 (Margo's device requests none above them, so an app that runs on a laptop also runs on a phone). This page lists every
@@ -6154,6 +6154,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Eye layers and skin scatter radii (`@margoengine/materials/eye` `limbus`, `limbusWidth`, `veins`, `meniscus`, `stroma`, `crypts`, `lidHeight`, `lowerLidHeight`; `/skin` `skin({radius, albedo})`, `burleyScale`, `besselK0`, `skinMeanFreePath`, 2026-11-29) | Closed forms (packages/materials/test/eye-skin-shading.test.js): Burley's profile integrates to 1 within 0.001 in every colour, its 1-D marginal too for d 0.3 to 2.5 mm; K0 matches its integral within 2e-6; the slab transmittance 0.25 e^(-t/d) + 0.75 e^(-t/3d) matches the profile integrated over the back plane within 0.001 at 0.2, 1 and 3 mm; the table keeps int D dtheta = 1 within 0.02 on every curvature row checked; the cornea's refraction meets Snell's law within 1e-12 from 5 to 80 degrees. The limbal ring's default darkness and width are measured on a close-up photograph (the ring keeps 0.44 of the white's light). Rendered on this laptop's GPU through WebGPU (examples/eye-skin.html): shaders compile and draw, no device errors. | The veins and crypts are procedural (hashed spokes and blobs), not measured vessel maps; the meniscus is a strip of the eye's surface whose normal turns through 90 degrees, not geometry, so it shows no thickness in silhouette and no refraction; the deeper iris layer is the same picture darkened, seen along its own refracted ray. Burley's scale uses one albedo per colour for the whole table, not the per-pixel colour; Christensen and Burley's searchlight fit (mean free path in the volume) is the one used. | Judged against a CC BY-SA 4.0 close-up photograph (Wikimedia Commons, Human_eye_close_up.jpg): the procedural iris lacks the photograph's fine fibres and coloured collarette (pass `irisMap` for a hero eye); the white lacks the photograph's bluish shading and wet pink lid margin and caruncle (the lids are skin); no lashes in the example. No realistic head mesh is in the public repository, so the frame test is an eyeball in engine-built lids, not a face; the skin was not judged on a face. Not yet run on the WebGL2 layer. | Pass a photographed `irisMap`; add lashes with `hairCards()`; for skin, pass `radius` and `albedo` from the material's own colour. |
 | Blinking (`@margoengine/humans/blink` `blinker`, `blinkCurve`; `addPerson` `blink`, 2026-11-29) | Measured timing as defaults (0.10 s down, 0.21 s up, Casse et al. 2007; 17 a minute at rest, Bentivoglio et al. 1997); packages/humans/test/blink.test.js: 145 to 195 blinks in 10 minutes at 17 a minute, identical on two runs, a full blink shuts every lid target and moves brows 0.15, cheeks 0.1, lower lids 0.15, a clip's weight w becomes w + (1 - w) b and is restored on dispose, the eye's lid shading reaches the lower margin. | Both eyes blink together and fully; no partial blinks (common in real spontaneous blinking), no saccade-linked blinks, and the lid's nasal sweep (2.7 mm, Casse et al.) is whatever the blink target holds. The brow, cheek and lower-lid shares are look values, not measured: a spontaneous blink (FACS action unit 45) moves the brows very little, and a firm one (with AU 6 and 7) more. Not rendered on a real face in this change: no rigged realistic head is in the public repository. Morph targets only: a face with no blink target (a Blender re-export that dropped the shape keys, as Scott's CC old man of 2026-11-29, whose only 30 targets are on the overcoat) does not blink; `blink.lids` reads 0. | Set `rate` for the scene (26 talking, 4.5 reading); raise `brows`, `cheeks` and `squint` for a tired or squeezed blink. |
 | Pupil light reflex (`@margoengine/humans/pupil` `pupil`, `pupilDiameter`, 2026-11-30) | Watson and Yellott 2012 unified formula for the settled size (7.1 mm at 0.01 cd/m², 2.9 mm at 100, 2.2 mm at 5000, 60 degree field, both eyes); latency 0.22 s (Bergamin and Kardon 2003), constriction time constant 0.12 s, dilation 1.1 s; packages/humans/test/pupil.test.js: the formula against a hand calculation, nothing moves before the latency, at least 90% of the constriction by 0.55 s, under 40% of the dilation back in the same time, one long step equals many short ones. | The latency is fixed, not shorter for brighter flashes as measured; the follower is first order each way, so it has no early overshoot (the measured constriction dips and partly recovers, the escape); the hippus is three seeded sines, not measured noise; luminance is what the caller passes, not read from the rendered scene. The example demo (examples/human-eye) drives it from its Light slider. | Pass the scene's luminance at the eye each frame; set `age` for an older face. |
+| Skin relief in the diffuse light (`@margoengine/materials/skin` `skinReliefShares`, `skin({ micro })`, 2026-11-30) | packages/materials/test/skin-micro-eye-maps.test.js: each family's share of slope is the root-mean-square slope of its periodic cross-section after the profile's line spread over the slope's before it; a one-term profile gives the closed form (a / (a + v))^(3/4) within 0.005; shares rise red to blue; secondary lines keep under 10% and pores under 20% of their slope in blue for the default profile; the WGSL takes the full slope for the highlight and each colour's share for the diffuse normal. Frames of the human-eye example beside CC0 and CC BY-SA photographs: the crackle-glaze network on the cheek is gone. | The blur is applied to each family's slope as one number per colour, from one cross-section per family (a pore as a 1-D Gaussian 0.04 mm wide, 0.6 mm apart; a secondary line 0.028 mm wide, 0.42 apart; a primary line with its domes, 0.95 apart), not a true convolution of the drawn relief; the measured shapes vary along each line. The colour darkening in the crevices takes the same shares. The specular cavity weights were swapped between pores and lines in 13a1c31a6b and are fixed here. | Raise `micro` above 1 for older, rougher skin; the shares follow the material's profile, so a `radius` or physiology profile blurs by its own widths. |
 | Skin oil lobe, measured face roughness and Burley SSS (`@margoengine/materials/skin` `oil`, `oilRoughness`, `skinRoughness`; `@margoengine/post/sss` `falloff: 'burley'`, 2026-11-29) | Closed forms: the shipped WGSL K0 matches its integral form within 2e-6 and the Burley kernel integrates to 1 within 0.001 for widths 1 to 10 mm (packages/post/test/sss-burley.test.js); `skinRoughness` squared is Ghosh et al. 2008's region m exactly; the oil lobe is a convex mix of two GGX lobes, so the highlight's energy is that of the lobes (packages/materials/test/eye-skin-shading.test.js). | One roughness per material: the region values are a table to pick from, not a map over the face. The oil lobe's weight and roughness are look values (Weyrich et al. 2006 report that oil and sweat raise the highlight, without a fitted second lobe); its index is skin's. The separable Burley kernel is the marginal in each pass, so the 2-D kernel it makes is the product of marginals, not the radial profile (exact only in total light). The SSS falloff was not rendered on a GPU in this change. | Paint roughness per region in `roughnessMap` from `skinRoughness`; set `oil` per material (forehead and nose higher). |
 | OBJ, STL and PLY of a loaded model (2026-11-06) | By method: the shape at the nodes' current pose, four skin influences. OBJ holds one UV set and the base color image only; `textures: true` throws on a live `Material`, and an image in WebP, AVIF, KTX2, DDS or beside the `.gltf` waits in `undecoded` until `await writeTextures(result)` (AVIF through `@margoengine/decoders/avif`, tested in `packages/exporters/tests/obj-held-textures.test.js`). USDZ and DAE of a loaded model: an untextured one exports from the engine; a textured one goes through `exportModel(model, {binary: true})`, whose GLB `exportUSDZ` takes and `exportDAEOfGLB` writes with its PNG or JPEG images (`packages/exporters/tests/loaded-usdz-dae.test.js`). `Kd` is written sRGB and `map_Kd` is meant to multiply it. | OBJ has no other maps, and `exportOBJ` is synchronous, so it can write bytes it holds but not encode pixels. MTL names no colour space. | Blender reads `Kd` as linear, so a flat colour shows lighter there, and drops `Kd` once `map_Kd` is linked, so a tinted texture shows untinted: SheenChair's orange velvet is white. Three.js-style readers multiply. | `exportModel` keeps everything. `upAxis: 'z'` keeps STL and PLY coordinates as they are; `parseSTL` and `parsePLY` read a file as written, so a default export reads back on its back. |
 | Plugin lines and point clouds (`@margoengine/exporters`, 2026-11-15, line batches 2026-11-26) | By method: every scene writer reads the lines of a `@margoengine/lines` `Lines` plugin (`lines`), the batches of its `LineBatches` plugin (`batches`, each a LINES list with its 8-bit sRGB colours decoded and left out when all white) and the clouds of a `@margoengine/points` `PointsPlugin` (`pointClouds`) through `engine.plugins`, by their public fields, so exporters imports neither package. A line or cloud that follows a mesh (`mesh` or `attach`) goes into that mesh's node after its triangles, hidden with it; one that follows none is a node of its own at its `matrix` in a whole-scene export (left out of a `root` export), its points baked in world space under an identity node when the matrix is sheared. A line is its centre polyline as a LINES list (segments as pairs, a strip's run, a loop closed); a cloud is a POINTS list of its finite points (the cloud draws non-finite points nowhere). Colours are linear (sRGB cloud bytes decoded, IEC 61966-2-1), `vertexColors: false` leaves them out, the material is the plugin's colour and opacity, unlit (`KHR_materials_unlit`) except sphere-shaded points, BLEND when opacity or a vertex alpha is below 1. Checked with the Khronos glTF validator (no errors, no warnings) and read back by gltf/pbr, `@margoengine/usdz` `curves()`, `parseOBJ` (`packages/exporters/tests/plugin-lines-points.test.js`); Godot 4.7.2 keeps the modes (row above). | glTF 2.0 section 3.9.7 defines no size for points or lines and recommends 1 px, so the width goes in the primitive's `extras`: `lineWidth` with `lineWidthUnits` and `pointSize` (diameter) with `pointSizeUnits`, each `'pixels'` (CSS pixels) or `'world'`, and a `Stroke`'s `widths` or a cloud's `sizes` as a per-vertex `_WIDTH` multiplier (an application-specific attribute, glTF 2.0 section 5.24.1). USD writes world-unit widths as `widths` in the prim's space (divided by the node's mean scale), per vertex with multipliers; pixel widths have no USD form, so they keep `lineWidth` (0.01). Rivals, docs only: three.js `GLTFExporter` documents no Line, Points or fat-line export (https://threejs.org/docs/pages/GLTFExporter.html), and a three.js forum report has `Line2` arrive as a plane (https://discourse.threejs.org/t/line2-becomes-a-weird-plane-when-exporting-scene-to-glb/58223); Babylon's forum answer for GreasedLine is a custom exporter (https://forum.babylonjs.com/t/greasedline-export-to-gltf-obj/55819). Khronos has no point size or line width extension (open issue https://github.com/KhronosGroup/glTF/issues/2437). Bentley's draft vendor extensions `BENTLEY_materials_line_style` (`width`) and `BENTLEY_materials_point_style` (`diameter`), whole screen pixels, drafts for CesiumJS (CesiumGS/glTF pull requests 89 and 91, https://github.com/CesiumGS/glTF/pull/91; Cesium blog, 2026-07-09, https://cesium.com/blog/2026/07/09/introducing-cad-style-workflow-extensions-for-gltf/) are written only with `styleExtensions: true` (2026-11-27): the Khronos validator warns (MULTIPLE_EXTENSIONS) on any extension beside `KHR_materials_unlit`, which these lines and points need. They hold whole screen or CSS pixels only (rounded, at least 1), so world-unit widths and `_WIDTH` multipliers have no form there; the line extension's dash `pattern` (16 bits, one a screen pixel; still a draft) is not written, as Margo's dashes are world lengths, which no screen-pixel pattern holds. Its cumulative-distance attribute serves only that pattern, and the Khronos validator (gltf-validator 2.0.0-dev.3.10) reports its semantic, `BENTLEY_materials_line_style:CUMULATIVE_DISTANCE`, as an error (`MESH_PRIMITIVE_INVALID_ATTRIBUTE`), so no primitive carries it. Not read back by gltf/pbr, and not tried in iTwin.js. Drawn by CesiumJS 1.147.0 (2026-11-27; npm `cesium`, Apache-2.0, run from its own folder outside the repository; headless Chromium, WebGL, an 800 by 500 frame of `exportGLB` output): with `styleExtensions` a 24 px point cloud draws as 24 px discs (1 px squares without), but lines asking 12, 8 and 4 px draw 1 px wide, with or without it, and a dashed line draws solid, also with a `pattern` of 0xF0F0 added to its style by hand (without the cumulative-distance attribute). CesiumJS's change log gives the line style's width to mesh edges, which these exports do not write. | gltf/pbr draws the extras widths back (`@margoengine/gltf/strokes`, 2026-11-27); no other glTF reader known here does, so another viewer shows 1 px lines and points. A line's join, cap, miter limit, dashes (world units), `onTop`, `antialias`, `depthWrite`, `depthBias`, `behind`, `alphaToCoverage` and `fog`, and a batch's square ends, `onTop` and `antialias`, are `extras` too, where they differ from a `Line`'s defaults; gltf/strokes draws them back and other viewers ignore them. USD gets none of them. A cloud's shape, pixel clamps, eye-dome lighting, adaptive size, alpha test, blending, depth and fog settings travel the same way (`pointShape` and its neighbours). A line's clipping planes and selection mask, a stroke's `progress`, a cloud's clipping planes, dither fade and point texture (`map`, with its filter and mip settings) are not written. Only the `Lines`, `LineBatches` and `PointsPlugin` plugins are read: `DebugLines` (one frame's debug drawing, left out on purpose), sprite batches and splats are not; each splat cloud left out of a whole-scene export is named in an `onWarning` (2026-11-27; `exportGaussianGLB` writes its data). Formats without a point or line form (STL, 3MF, Roblox, COLLADA points) warn once per mesh with its items and once per free item (`node: null`, `item`). | Read `lineWidth`, `pointSize` and `_WIDTH` from the primitive in the importing app. |
@@ -14156,7 +14157,9 @@ stage stays 24,859 B gzip (61,056 B raw before and after).
 
 ### Core plus the glTF root below 30 KiB gzip (2026-11-27)
 
-A full build stops when core plus the `@margoengine/gltf` root reaches 30 KiB (30,720 B) gzip, a gate never raised.
+A full build stops when core plus the `@margoengine/gltf` root reaches 30,736 B gzip. The gate was 30 KiB (30,720 B)
+until 2026-11-30, when Scott raised it ("Yes, raise it") for the core bug fix KB-FF-DEVICEKEEP1: core 22,569 to
+22,577 B, the pair 30,717 to 30,725 B. Without that fix a Firefox page's 65th `Engine.create` fails.
 Core's snapshot rendering and multi-draw (+156 B, 22,369 to 22,525 B) took the pair to 30,848 B. The glTF root now
 takes the shared error helpers from `@margoengine/core/extension` (it is on `SHARED_HELPERS`) and throws coded errors
 with `margoError` instead of bundling math's `MargoError` class: 8,323 to 8,191 B, so the pair is 30,716 B. Errors keep
@@ -19169,6 +19172,18 @@ The sizes gate (local CI on 8a6464b603, and again on the newer base of this chan
 
 The eye in close-up, sclera bake and skin relief entries (d872182137), the sclera turning with the eye (ca89ec2d82), relief in millimetres with cavity highlight and vellus fuzz (eae246f6b9), pores by region and measured roughness (ca9cb5c320), hair colour from absorption (539465189e), the tear film and iris picture fixes (fef079ce42, d7163ebecc) and the shade of the upper lashes on the white (7acfe401ce). Serialization and settings grow because they carry every material option. The three new entries are their own split: a page that draws no close-up eye loads none of them. humans/eye-region loads materials, skin and the glTF models because it builds those materials on a loaded head, as the humans root entry already does.
 
+### Raised again 2026-11-30: skin colour and relief shares
+
+The skin colour fit (5a2473e34b, 0053ff4a16) grew `materials/skin` after the sweep above without raising its ceiling; skinReliefShares adds about 1.1 KB. Measured with scripts/measure-size.js as the sizes gate does: Before on 13a1c31a6b, After on this change.
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `materials/skin` | 25,541 | 26,630 | 27,429 |
+| `materials/eye` | 7,417 | 7,417 | 7,673 |
+| `materials/iris` | 15,211 | 15,222 | 15,679 |
+| `materials/serialization` | 59,931 | 61,027 | 62,858 |
+| `materials/settings` | 33,244 | 34,280 | 35,309 |
+
 ### hair and garments
 
 | Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
@@ -19340,6 +19355,38 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: night vision drew a one-pixel rim beside every strong edge (KB-TONEMAP-NIGHTHALO1, tonemap)
+
+- **Repro (before):** `packages/tonemap/tests/night-halo-browser.mjs`: a scotopic field (0.04 cd/m2 a unit, fov 10
+  degrees) with a 0.6 decade step: walking across it each row fell 41 code values beside the step. In the Fitzgerald
+  film (fz008 end, ev 1.5) every whitecap and streak edge was outlined in a bright line.
+- **Cause:** NightVision's loss of detail blurs by a sigma that is 0 where the pixel's own gradient is strong (Thompson
+  et al. 2002), so the edge pixels stayed sharp, but its taps were plain Gaussian ones: pixels a step or two away, whose
+  own gradient is 0, blurred across the edge and were pulled toward the other side, leaving the sharp edge pixel standing
+  out as a rim.
+- **Fix:** each tap carries a bilateral range weight in log10 luminance with sigma `edge` (Tomasi and Manduchi 1998;
+  Durand and Dorsey 2002), so taps across a strong edge are left out (`packages/tonemap/src/night.ts`). The step now
+  rises monotonically (no fall) on WebGPU and the WebGL2 layer.
+  Regression: `packages/tonemap/tests/night-halo-browser.mjs`.
+
+### Fixed 2026-11-30: a gale sea's whitecaps drew as flat, hard-edged discs near the camera (KB-WATER-FOAMDISCS1, water)
+
+- **Repro (before):** the Fitzgerald film's fz008 end (channel-films `Renders/fitzgerald/stills/test-frames-ungated/
+  fz008-r11-ev15-end.png`): flat pale ovals with hard rims on the near sea; `whitecaps: 0` removed them, Spindrift and
+  the snow did not. `packages/water/test/sea-foam-discs.browser.mjs`: over streaks at cover 0.3, adding `whitecaps: 1`
+  darkened 19.08% of the pixels it changed; a close view's edge share was 0.294.
+- **Cause:** three, each made the disc. (1) Where a whitecap lay over the wind's streaks, the combined layer took the
+  whitecap's optical depth alone (`(f d_f + (1 - f) s d_s) / (f + s - f s)`), so a full patch hid the streak under it and
+  drew as a flat disc darker than the streak foam round it. (2) The breaking test is a smooth contour of the summed slope
+  that saturates the patch's cover within about 0.2 m, so the Dupuy and Bruneton field tears only that thin rim and a
+  near patch is a smooth oval. (3) NightVision's rim on every edge (KB-TONEMAP-NIGHTHALO1).
+- **Fix:** the layers stack, `(f d_f + s d_s) / (f + s - f s)`; the breaking test is read at a point moved by a
+  fractional Brownian field (`foamWarp`, Hurst 0.77, four octaves from 2 m, about 0.35 m at the coarsest; Raizer,
+  Novikov and Bocharova 1994 measured foam edges of dimension about 1.23, Mandelbrot 1982 gives 2 - H for such a
+  graph), stationary and blind to the sea, so the cover holds (9.31% to 9.50% in the close view). After: 0.00% darker,
+  edge share 0.372.
+  Regression: `packages/water/test/sea-foam-discs.browser.mjs`.
+
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
 - **Repro:** `penumbraPlants` on the timber-valley town-street `early` and `mid` stills (`tools/shot/cli.mjs
@@ -19494,6 +19541,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   uniform) and `packages/water/test/whitecap-coverage.browser.mjs` (drawn cover at 25, 30 and 36 m/s, streaks alone and
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
+
+### Open 2026-11-30: a hull in a long-crested NonlinearSea stops with "A hull force exceeds the rigid columns" (KB-SEA-HULLFORCE1, physics/seakeeping; found by the Fitzgerald film lane, theory runs)
+
+- **Repro:** channel-films `Scripts/fitzgerald/theory_runs.mjs surface-break` (the Fitzgerald hull, 36,500 t, in a
+  long-crested second-order `NonlinearSea`, H_s 7.62 m, 10 s, with two NewWave crests of 0.6 H at 1905), run with
+  MARGO_ENGINE at margoengine cff2d5bc56: it throws `MargoError` (`failed`, `#ship-seakeeping`) from `HullSolver`
+  between 120 and 180 simulated seconds. The same hull in the short-crested linear sea ran 209 s without it, and the
+  short-crested `rogue` run in the same NonlinearSea is still going.
+- **Cause:** not found yet. The check fires when a hull's force or torque does not fit the rigid solver's f32 force
+  columns, so some load reached about 3.4e38 or was not finite: a blow-up, not a large but real load. Next step: rerun
+  to the last good 60 s point with `--trace` and log the hull's per-part loads (pressure, radiation, slamming, deck
+  water, diffraction) each step before the throw.
 
 ### Fixed 2026-11-30: a hull restored into new solvers ran apart from the world it was taken from (KB-PHYS-HULLBASIS1, physics/seakeeping; found by the Fitzgerald film lane, theory-run resume)
 
@@ -19706,6 +19765,46 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sciviz/tests/write-box.test.js, and packages/sciviz/tests/bricks-browser.mjs "a small budget
   holds" on Firefox.
 
+### Fixed 2026-11-30: on native Firefox the 65th engine of a page could not start (KB-FF-DEVICEKEEP1, core; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000: create and dispose 64 sciviz figures (or engines) on one page; the next
+  `Engine.create` rejected with `OperationError: Not enough memory left` from `requestDevice`. `sciviz test:browser`
+  "removing a bricked layer from the figure frees it" is that 65th figure. Edge 158 collects every one.
+- **Cause:** Firefox 161 makes at most 64 `GPUDevice` objects a page and frees a place only when the object is
+  collected, not on `destroy()`; it never collects a device that has an event listener (24 of 24 dropped devices with
+  an `uncapturederror` listener stayed through forced collections, 0 of 24 without one or with it removed). Core's
+  renderer added that listener and never removed it. A canvas still configured with a device keeps it too.
+- **Fix:** core's renderer removes its listener when its device is destroyed (its own dispose, a restore, or
+  `engine.gpu.destroy()`), by the listener's `signal`. Why core: the listener is private to core's renderer, so no
+  package can remove it. Core 22,569 to 22,577 B gzip, core + stage 25,193 to 25,204 B, core + the glTF root 30,717 to
+  30,725 B (gate raised from 30,720 to 30,736 B, Scott: "Yes, raise it"). All 16 brick checks then pass on Firefox, and
+  24 of 24 dropped engines and figures are collected.
+- **Application code:** a listener an application adds to `engine.gpu` keeps that device the same way until it is
+  removed.
+- **Regression:** tests/deep-core-allocation-failure.test.js "a destroyed device keeps no uncapturederror listener,
+  whoever destroys it"; packages/sciviz/tests/bricks-browser.js on Firefox (its own listeners now go with their
+  figures).
+
+### Open 2026-11-30: `scenes test:gpu` cannot finish in its 600 s limit (KB-SCENES-TVSLOW1, vfx and scenes; found by lane D)
+
+- **Repro:** `node scripts/gpu-package-tests.mjs --serial --no-build --select="scenes test:gpu"`: killed as hung after
+  600 s, in `timber-valley-still.mjs`. It is not hung: each step prints as it goes.
+- **Cause:** the script is four checks under the one 600 s package limit, two of them with limits of their own of 600 s
+  and 1,500 s. `timber-valley-still.mjs` draws 12 stills, each building the valley again. One `view=town` still, RTX
+  A6000 shared with other GPU work: Edge 158 builds it in 65 to 69 s and draws its 60 frames in 43 to 53 s; Firefox 161
+  in 65 to 68 s and 30 to 35 s. About 48 s of the build is the fire burning its 1,800 s on the CPU, in
+  packages/vfx/src/fire-front.ts (sampled self time: `advance` 21 to 25 s, `carryOn` 13 to 15 s, `exposeStructures`
+  8 s). The frames wait on the GPU queue (`writeTexture` blocks behind it; 1,024 row writes alone cost 7 ms).
+- **Fix:** not made. The fire's burn-in is the CPU loop to make faster (Rust and Wasm, same output).
+
+### Open 2026-11-30: a native Firefox close once passed its 30 s budget and nothing ended the browser (KB-FF-SLOWCLOSE1, scripts; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node packages/vfx/test/lit-check.mjs`, once: every check passed, then
+  `SHUTDOWN_TIMEOUT`, "still open: browser". Two later runs with the GPU idle closed in time (17 s and 16 s a run).
+- **Cause:** why the close was slow is not known. `withBoundedClose` (scripts/lib/browser.mjs) ends a browser's
+  process tree at its limit only for one launched through its host; Playwright's `launch()` gives no process id for
+  Firefox, so that browser is left running.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -19714,11 +19813,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   "removing a bricked layer from the figure frees it", then fails: `Figure.create` for the 64th figure of the page
   rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
   destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
+  Fixed: KB-FF-DEVICEKEEP1 above.
 - **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
   in it fails on Firefox past that point is not known.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
   the same (KB-VFX-FLAMECHECK1).
-- **Cause:** not established.
+- **Cause:** not established for sky and vfx.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
 
@@ -20029,6 +20129,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
   approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
   `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
+- **Traced 2026-11-30, the blob clouds in `credit`:** not the film's `density`. The same `credit` still at the deck's
+  0.024 per m and at 0.06 (the middle of cumulus' 0.02 to 0.1) differs only in brighter tops and slightly firmer
+  outlines; both draw smooth lumps with edges blurred over hundreds of metres. The cause is the density field in
+  `@margoengine/sky/volumetric-clouds` (`cloudDensityAt`): the base shape rises from 0 to full over a remap band
+  (`(r - 0.67) / 0.21`, then the coverage remap), so every cloud has a wide thin fringe, and the only finer detail is
+  the erosion noise at an eighth of `scale` (1.76 km for the film's 14,100 m), far coarser than cumulus billows of 50
+  to 300 m. To do in the package, from the papers (Schneider 2015 and 2017, Hillaire 2016): a cumulus-type edge that
+  reaches its liquid water within tens of metres (a steeper remap of the base by height-dependent coverage) and a
+  billow octave at 100 to 300 m, with a test on the edge's density gradient; then judge `credit` again.
+- **Traced 2026-11-30, the flat far plain in `credit`:** it is `@margoengine/biomes`' horizon ring
+  (`horizonHeights`, packages/biomes/src/horizon.ts), not the elevation grid's edge: the same still with the view's
+  `horizon: false` loses both the far ranges and the plain on the left under them (sky shows there instead), and the
+  world's own ground is unchanged. So past the 8 km world's edge on that side the ring carries the edge's averaged
+  profile flat for kilometres before its mountains rise. Next: evaluate `horizonHeights` on the film's grid along the
+  `credit` camera's left bearing (CPU, no GPU) to see whether the edge mean (`HORIZON_SPREAD`) or the 3 km fade to the
+  mountains leaves it level, and fix it in the package with a test on the profile's relief.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
@@ -20953,6 +21069,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: the conifer cut-out checks read the middle ring as no ring draws it (KB-PROCEDURAL-CUTOUTREAD1, procedural)
+
+- **Repro:** `node --test packages/procedural/test/conifer-cutout.test.js` on 639657be63 or later: three checks red,
+  "far crowns keep the gap ..." (western white pine far gap 0.917 at share 0.041 against Beer 0.504), "every live
+  crown ..." (white pine pole ring 1 gap 0.995 against 0.525) and "a near conifer spray ..." (solid sprays pass).
+  Found by `git bisect` over the procedural commits: 639657be63 (KB-PROCEDURAL-SHOOTSCALE3) is the first red.
+- **Cause:** the checks' CPU raster, not the engine. SHOOTSCALE3 gave the middle ring a repeated tile (`textures.repeat`)
+  inside the spray outline (`textures.outline`), its uvs in copies (0 to 3 by 0 to 6 on a white pine), and stacked the
+  tile and outline square under the imposter's square (256 by 512). The checks still read the middle ring's uvs straight
+  into the image, so 96 percent of its boughs landed on empty texels, and their solid stand-in texel (0.75, 15/16) of
+  the old square image now lies in the empty part of the lower square. The engine's own gap solve
+  (`conifer-midplates.test.js`, middle against near gap within 0.004) already read the tile times the outline.
+- **Fix:** the checks read a ring's alpha as scatter does (the tile at fract(uv) times the outline over `copies`) and
+  take the solid texel from the image's height. Now white pine far gap 0.500 at share 0.532 against Beer 0.504, every species within 0.018.
+  Regression: the three checks above.
+
 ### Fixed 2026-11-30: far conifers drew denser than the near ring at 150 m (KB-PROCEDURAL-CONIFERDENSE1, procedural)
 
 - **Repro:** lane C `T=cf6 bash .lane/oak/cf5.sh` and `.lane/oak/cfm5.py` (tele3 over a meadow of pole Douglas-firs and
@@ -20970,9 +21102,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
 - **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on); the far
   crown is darker per covered pixel: direct light 0.0106 against 0.0190 (n . l 0.41 against 0.61) and no leaf
-  transmission (`DBG=tr` 0 against 0.003). Found on the way and already red on main before this change:
-  `packages/procedural/test/conifer-cutout.test.js` "far crowns keep the gap ..." (western white pine far gap 0.917 at
-  share 0.041 against Beer 0.504).
+  transmission (`DBG=tr` 0 against 0.003). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
 
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
 
@@ -24164,7 +24294,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the usage path does not call.
 - **Regression:** tests/process-exit-check.test.js (the owed-list case, and the usage run in "the part 3 scripts end by
   their event loop with the code they set").
-### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
+### Fixed 2026-11-30: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
   fog grey brown: {clear: null, black: null}". With that assertion replaced, the next block fails: "the ash fog is a
@@ -24173,6 +24303,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the load itself; the check still reads the colour. Open question for the fix: whether ash under such a sky should
   read neutral grey in the frame (it reads brown), or only its sun colour should be grey. Reading the frame's red over
   blue alone proves nothing, because the clear frame is brown too.
+- **Fixed 2026-11-30 (manager's ruling: the measured ash, not a bound that passes by construction):** the check reads the
+  load's colour where it now lives, the glow the sky draws (`atmosphere.scatteredLight`), and asserts the fog colour
+  is unset there. Smoke passed against it (black day red over blue). Ash failed neutral grey: 0.0195, 0.0228, 0.0267,
+  blue, since a thick layer amplifies `ASH_ALBEDO`'s slope, 0.94, 0.945, 0.95 at 670, 550, 440 nm (Toledano et al.
+  2012, an aged plume over Spain), which ran the wrong way for fresh ash: Derimian et al. 2012 (0.81 at 440 nm, 0.92 at
+  670), Waquet et al. 2014 (lowest 0.92 at 490, 0.96 at 670) and Rocha-Lima et al. 2014 (laboratory k rises below
+  500 nm) all have it absorbing more in the blue. `ASH_ALBEDO` is now their mean, 0.94, 0.90, 0.865; thick ash is
+  brown or tan, as ash clouds look in satellite true colour. The neutral-grey bounds became red over green over blue
+  (the sky rows under the ash fall now 21, 9, 2; the volume 0.436, 0.347, 0.295); the old build fails them (glow and pigment blue over
+  red). Regression: `packages/weather/tests/air-load.test.js` 'KB-WEATHER-SETTINGSFOG1: ...' (the old build fails the
+  pinned 0.409588, 0.315897, 0.261843 with 0.4254 at 550 nm) and `packages/weather/tests/settings-check.mjs` (passes
+  on Edge, RTX A6000).
 
 ### Fixed 2026-11-29: the extension demo check failed before its end on Edge (KB-EXTDEMO-FACE1, scripts; found by lane D)
 
@@ -24200,7 +24342,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   screenshot the face steps passed 2 of 2 runs and the second picture matched the first, so the screenshot two frames
   after a change can show an older frame. Waiting for `queue.onSubmittedWorkDone()` as well did not settle it (1 of 3).
   Same shape as KB-FF-BUOYSEEK1.
-- **Cause:** not known: Firefox's canvas presentation or Playwright's BiDi capture timing. A fixed wait is not a fix.
+- **No Margo code (2026-11-30):** a raw WebGPU page whose animation loop clears its 256 x 256 canvas to the current
+  value, after 4 or 16 full-screen passes into another texture: with the GPU 82% busy, a screenshot two animation
+  frames after a new value showed an older one 23 of 300 times (4 passes) and 30 of 300 (16), mostly the value of two
+  changes before, though every frame since had drawn newer ones. WebGL2 on the same page: 0 of 300. With the GPU 4% busy:
+  1 of 60 and 1 of 60. A canvas drawn once per change showed it in 1 of 60 in one run and 0 of 700 in others.
+- **Cause:** below Margo: Firefox 161's WebGPU canvas, in what it presents or what BiDi capture reads of it (not
+  separated; no screen was filmed). A fixed wait is not a fix; a check can read the canvas in the page instead.
 
 ### Fixed 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core; found by lane E)
 
@@ -24304,7 +24452,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   seek did not.
 - **Measured since:** on a fresh build of main 1da619dbec the check passed 3 of 3 times; a probe saw the picture follow
   the seek within 2 frames (78 ms, 776,354 pixels changed), while the first 2 frames after ready took 5 s.
-- **Cause:** not known. Not reproduced.
+- **Cause:** not reproduced in Margo. A screenshot of a looping WebGPU canvas on Firefox can show an older frame with
+  no Margo code (KB-FF-CANVASSTALE1, 2026-11-30), which fits this check.
 
 ### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
 
@@ -52577,7 +52726,7 @@ This package is built from source alongside the engine. See the [package catalog
 
 Apps using Stage load this facade and its shared core, then only the feature entries they use and those features' required dependencies. Apps using the Engine API directly can load core without Stage. Choose specific feature imports and load heavier features on demand; keep one matching core version across the app.
 
-The build requires the combined core and stage facade, with every base export retained, to stay strictly below 25,200 bytes gzip. It writes measurements to `test-results/modern-bundle-sizes.json`; `npm run measure:size` repeats the gate against the built artifacts. Lazy features and application bootstrap/chunk overhead are measured separately; this is not the complete page download size.
+The build requires the combined core and stage facade, with every base export retained, to stay strictly below 25,210 bytes gzip. It writes measurements to `test-results/modern-bundle-sizes.json`; `npm run measure:size` repeats the gate against the built artifacts. Lazy features and application bootstrap/chunk overhead are measured separately; this is not the complete page download size.
 
 Give the container a height, for example `<div id="scene" style="height:400px"></div>`:
 
@@ -52797,7 +52946,7 @@ stage.onTick((delta) => {
 `margoengine/<name>` is a one-line re-export of `@margoengine/<name>`, the same module with the same classes, and
 every file is free of side effects. An app that imports `margoengine/shadows` bundles exactly the bytes it would bundle
 from `@margoengine/shadows` (`tests/umbrella.test.js` compares the two bundles); the other packages are installed but
-never loaded. `import {createStage} from 'margoengine'` is core + stage alone, 25,193 B gzip.
+never loaded. `import {createStage} from 'margoengine'` is core + stage alone, 25,204 B gzip.
 
 Use either name; they are interchangeable. Each package also has its own name (`@margoengine/shadows`) for
 apps that want a smaller install.

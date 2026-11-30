@@ -416,19 +416,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sciviz/tests/write-box.test.js, and packages/sciviz/tests/bricks-browser.mjs "a small budget
   holds" on Firefox.
 
-### Open 2026-11-30: on native Firefox the 65th engine of a page cannot start (KB-FF-DEVICEKEEP1, core; found by lane D)
+### Fixed 2026-11-30: on native Firefox the 65th engine of a page could not start (KB-FF-DEVICEKEEP1, core; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000: create and dispose 64 sciviz figures (or engines) on one page; the next
-  `Engine.create` rejects with `OperationError: Not enough memory left` from `requestDevice`. `sciviz test:browser`
+  `Engine.create` rejected with `OperationError: Not enough memory left` from `requestDevice`. `sciviz test:browser`
   "removing a bricked layer from the figure frees it" is that 65th figure. Edge 158 collects every one.
 - **Cause:** Firefox 161 makes at most 64 `GPUDevice` objects a page and frees a place only when the object is
   collected, not on `destroy()`; it never collects a device that has an event listener (24 of 24 dropped devices with
   an `uncapturederror` listener stayed through forced collections, 0 of 24 without one or with it removed). Core's
-  renderer adds that listener and never removes it. A canvas still configured with a device keeps it too.
-- **Fix:** written and checked, waiting on a size gate decision: core removes the listener when its device is destroyed
-  (+8 B in core, which passes the core + glTF gate of 30,720 B by 6 B). With it all 16 brick checks pass on Firefox.
+  renderer added that listener and never removed it. A canvas still configured with a device keeps it too.
+- **Fix:** core's renderer removes its listener when its device is destroyed (its own dispose, a restore, or
+  `engine.gpu.destroy()`), by the listener's `signal`. Why core: the listener is private to core's renderer, so no
+  package can remove it. Core 22,569 to 22,577 B gzip, core + stage 25,193 to 25,204 B, core + the glTF root 30,717 to
+  30,725 B (gate raised from 30,720 to 30,736 B, Scott: "Yes, raise it"). All 16 brick checks then pass on Firefox, and
+  24 of 24 dropped engines and figures are collected.
 - **Application code:** a listener an application adds to `engine.gpu` keeps that device the same way until it is
   removed.
+- **Regression:** tests/deep-core-allocation-failure.test.js "a destroyed device keeps no uncapturederror listener,
+  whoever destroys it"; packages/sciviz/tests/bricks-browser.js on Firefox (its own listeners now go with their
+  figures).
 
 ### Open 2026-11-30: `scenes test:gpu` cannot finish in its 600 s limit (KB-SCENES-TVSLOW1, vfx and scenes; found by lane D)
 
@@ -458,7 +464,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   "removing a bricked layer from the figure frees it", then fails: `Figure.create` for the 64th figure of the page
   rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
   destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
-  Cause found: KB-FF-DEVICEKEEP1 above.
+  Fixed: KB-FF-DEVICEKEEP1 above.
 - **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
   in it fails on Firefox past that point is not known.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives

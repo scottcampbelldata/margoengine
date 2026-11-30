@@ -397,9 +397,14 @@ async function sizeRecords() {
   // 2026-11-29, core bug fix KB-DEMO-DISPOSEGRAPH1: a dispose() asked for during a frame's draw waits for the draw to
   // end, so no pass's dispose throws "Graph executing" or frees the renderer under the running pass: core 22,544 ->
   // 22,569 B (+25 B). Strict ceiling one byte above it.
-  const CORE_ONLY_CEILING = 22_570;
+  // 2026-11-30, core bug fix KB-FF-DEVICEKEEP1: the renderer removes its uncapturederror listener when its device is
+  // destroyed, or Firefox keeps every disposed engine's device and the 65th Engine.create of a page fails: core 22,569
+  // -> 22,577 B (+8 B). Strict ceiling one byte above it.
+  const CORE_ONLY_CEILING = 22_578;
   assert.ok(sizes.core.gzip < CORE_ONLY_CEILING, `Core exceeds ${CORE_ONLY_CEILING} B gzip: ${sizes.core.gzip}`);
-  assert.ok(sizes.core.gzip + sizes.gltf.gzip < 30 * 1024, 'Core + glTF exceed 30 KiB gzip');
+  // 30 KiB (30,720 B) until 2026-11-30, when Scott raised it to 30,736 B for that fix ("Yes, raise it"): core + the
+  // glTF root 30,717 -> 30,725 B.
+  assert.ok(sizes.core.gzip + sizes.gltf.gzip < 30_736, 'Core + glTF reach 30,736 B gzip');
   const { modules, ...baseSize } = await measureCoreStage();
   sizes.base = baseSize;
   assert.ok(

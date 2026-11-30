@@ -47,7 +47,7 @@ to be written.
 - **WebGPU.** The engine draws with WebGPU. Chrome and Edge on desktop are the most tested browsers; Firefox is partly
   tested. Where WebGPU is missing, the optional `@margoengine/webgl2-compat` layer runs the same scene on WebGL2. See
   [Browser support](../README.md#browser-support).
-- **Core and stage, then optional packages.** The core and the stage together are 25,193 bytes gzip (about 25 KB). That
+- **Core and stage, then optional packages.** The core and the stage together are 25,204 bytes gzip (about 25 KB). That
   is what you load before any optional package: React, models and the other packages add to it (see [limits](limits.md)).
   Shadows, glTF, physics and the rest are packages you import when you need them:
   `import { Shadows } from 'margoengine/shadows'`.

@@ -3,9 +3,9 @@
   "dirty": false,
   "method": "vite minify es2022 + compactOutput (as build-modern), bare imports external, gzip default level",
   "coreStage": {
-    "raw": 62010,
-    "gzip": 25193,
-    "limit": 25200
+    "raw": 62044,
+    "gzip": 25204,
+    "limit": 25210
   },
   "packages": {
     "@margoengine/animation": {
@@ -1002,12 +1002,12 @@
     },
     "@margoengine/core": {
       ".": {
-        "raw": 54147,
-        "gzip": 22569
+        "raw": 54181,
+        "gzip": 22577
       },
       "./extension": {
-        "raw": 54426,
-        "gzip": 22696
+        "raw": 54460,
+        "gzip": 22706
       }
     },
     "@margoengine/creative": {

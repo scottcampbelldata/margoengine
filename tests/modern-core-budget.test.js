@@ -27,13 +27,14 @@ test('core + stage gate rejects the ceiling and any excess', async () => {
     );
 });
 
-// build-modern's size records stop a full build at Core + glTF 30 KiB gzip, a gate never raised. A full build is the
-// only other place it ran, so core growth (snapshot and multi-draw, +156 B) passed every test and stopped the build.
-test('core + the glTF root stay below the 30 KiB gzip gate of build-modern', async () => {
+// build-modern's size records stop a full build when Core + glTF reaches 30,736 B gzip (30 KiB until 2026-11-30, raised
+// by Scott for KB-FF-DEVICEKEEP1). A full build is the only other place it ran, so core growth (snapshot and
+// multi-draw, +156 B) passed every test and stopped the build.
+test('core + the glTF root stay below the 30,736 B gzip gate of build-modern', async () => {
   const gzip = async (name) =>
     gzipSync(await bundleBytes(resolve(import.meta.dirname, '..', 'packages', name, 'dist', 'index.js'), external))
       .length;
   const core = await gzip('core'),
     gltf = await gzip('gltf');
-  assert.ok(core + gltf < 30 * 1024, `core ${core} B + glTF ${gltf} B gzip is not below ${30 * 1024} B`);
+  assert.ok(core + gltf < 30_736, `core ${core} B + glTF ${gltf} B gzip is not below 30,736 B`);
 });

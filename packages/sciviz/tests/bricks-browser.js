@@ -14,7 +14,7 @@ async function figureOn(width, height, camera, filterMode = 0, filterSeed = 0) {
   document.querySelector('#host').append(canvas);
   const figure = await Figure.create(canvas, { controls: false, axes: false });
   figure.engine.stop?.();
-  figure.renderer.device.addEventListener('uncapturederror', (event) => errors.push(event.error.message));
+  listen(figure);
   if (filterMode) setFilterMode(figure.renderer.device, filterMode, filterSeed);
   place(figure, camera);
   return figure;
@@ -105,8 +105,18 @@ function place(figure, camera = [1.9, 1.3, 2.1]) {
   figure.engine.camera.up = [0, 1, 0];
 }
 
+// Firefox keeps a device that has a listener for the life of the page, 64 of them at most (KB-FF-DEVICEKEEP1), so
+// every listener the page adds goes with its figure.
+const listeners = new WeakMap();
+function listen(figure) {
+  const listening = new AbortController();
+  listeners.set(figure, listening);
+  figure.renderer.device.addEventListener('uncapturederror', (event) => errors.push(event.error.message), listening);
+}
+
 function gone(figure) {
   const canvas = figure.engine.canvas;
+  listeners.get(figure)?.abort();
   figure.dispose();
   canvas.remove();
 }

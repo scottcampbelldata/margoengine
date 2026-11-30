@@ -453,9 +453,14 @@ export class GPURenderer implements Renderer {
     // Firefox 161 stops every requestAnimationFrame of the page for good once a canvas presents two frames from a
     // destroyed device, and device.lost resolves frames after destroy() (KB-FF-DESTROYPRESENT1): whoever destroys this
     // device, the renderer draws no more frames on it from that call on.
+    // It never collects a device that has an event listener either, destroyed or not, and makes at most 64 devices a
+    // page: the listener below goes when the device is destroyed, or the 65th engine of a page cannot start
+    // (KB-FF-DEVICEKEEP1). The controller serves as the listener's options: aborting its signal removes it.
     const destroy = device.destroy.bind(device);
+    const listening = new AbortController();
     device.destroy = () => {
       this.deviceLost = true;
+      listening.abort();
       destroy();
     };
     device.addEventListener('uncapturederror', ({ error }) => {
@@ -467,7 +472,7 @@ export class GPURenderer implements Renderer {
         this.deviceLost = true;
         device.destroy();
       } else this.failure ??= fault('failed', error.message, 'gpu-lost');
-    });
+    }, listening);
   }
 
   /** Moves the canvas to this device. It has no way back, so a restore does it after everything that can fail. */

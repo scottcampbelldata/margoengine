@@ -31,6 +31,7 @@ const fakeContext = () => {
 /** `losable`: destroy() loses the device (its `lost` promise resolves) and `gpu.fire(error)` raises `uncapturederror`. */
 function makeGpu({ losable = false } = {}) {
   const gpu = { live: new Set(), draws: [], throwOn: 0, limits: { maxBufferSize: ROOMY }, context: fakeContext() };
+  gpu.listeners = new Set();
   let lose = () => {};
   const bound = (buffer) => assert.ok(gpu.live.has(buffer), 'a draw binds a destroyed buffer');
   const pass = {
@@ -49,8 +50,14 @@ function makeGpu({ losable = false } = {}) {
     }),
     features: new Set(),
     limits: gpu.limits,
-    addEventListener(type, listener) {
-      if (type === 'uncapturederror') gpu.fire = (error) => listener({ error });
+    addEventListener(type, listener, options) {
+      if (type !== 'uncapturederror') return;
+      gpu.fire = (error) => listener({ error });
+      gpu.listeners.add(listener);
+      options?.signal?.addEventListener('abort', () => gpu.listeners.delete(listener));
+    },
+    removeEventListener(type, listener) {
+      if (type === 'uncapturederror') gpu.listeners.delete(listener);
     },
     destroyed: false,
     destroy() {
@@ -678,4 +685,34 @@ test('the frame loop reports an uncaptured validation error once, and start() dr
     globalThis.requestAnimationFrame = raf;
     globalThis.cancelAnimationFrame = caf;
   }
+});
+
+// KB-FF-DEVICEKEEP1: Firefox 161 never collects a device that still has an event listener, destroyed or not, and
+// makes at most 64 devices a page. Core's listener stayed on every disposed engine's device, so the 65th
+// Engine.create of a page failed with "Not enough memory left".
+test('a destroyed device keeps no uncapturederror listener, whoever destroys it', async () => {
+  const gpu = makeGpu({ losable: true }),
+    engine = new Engine(canvas(gpu.context), await TransformStore.create(16), gpu.renderer, undefined, null);
+  assert.equal(gpu.listeners.size, 1, 'a live device is listened to');
+  engine.dispose();
+  assert.equal(gpu.listeners.size, 0, 'engine.dispose() leaves no listener');
+
+  const other = makeGpu({ losable: true }),
+    next = makeGpu(),
+    rebooted = new Engine(canvas(other.context), await TransformStore.create(16), other.renderer, undefined, null);
+  try {
+    await rebooting(
+      async () => next.renderer,
+      async () => {
+        other.device.destroy();
+        assert.equal(other.listeners.size, 0, 'device.destroy() through engine.gpu leaves no listener');
+        for (let i = 0; i < 50 && rebooted.gpu !== next.device; i++)
+          await new Promise((resolve) => setTimeout(resolve, 0));
+      },
+    );
+    assert.equal(next.listeners.size, 1, 'the new device is listened to');
+  } finally {
+    rebooted.dispose();
+  }
+  assert.equal(next.listeners.size, 0);
 });
