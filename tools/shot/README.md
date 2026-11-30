@@ -97,7 +97,11 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
 Any page of the repository that draws with an engine works as it is. The shot names the page and its URL options,
 CSS that hides the page's text and controls and lets the canvas fill the window, and a dotted path to the engine
 (`stormLight.engine`). For scene changes beyond the camera, the page may expose a function, named by `page.apply`,
-that takes the evaluated cutscene state. For masks (`shot.aovs`), it exposes a function named by `page.aovs` that
+that takes the evaluated cutscene state. A `shot.aovs` name in `LIGHT_AOVS` (`radiance`) is a light image, not a mask:
+the page gives a linear colour texture (a sky's `fogInput` with `fog.keepInput`), read as its luminance, unclamped, the
+shutter's mean, area filtered to the frame's size, and written as floats on probe and pooled frames
+(`probes/<name>.radiance.f32`, the manifest probe's `radiance`), where T6 bounce reads the ground's light from it
+(KB-LOOK-TV-HAZEBOUNCE1). For masks (`shot.aovs`), it exposes a function named by `page.aovs` that
 returns `{device, textures: {name: GPUTexture}}`, for example `SceneTargets` outputs; the tool works out `sky` and
 `water` itself from `geometry` and `shot.horizon`. A page must draw from its frame loop and the clock it is given: anything
 timed by `setTimeout`, workers or other sources the tool does not control fails the determinism check.

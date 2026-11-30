@@ -22,6 +22,7 @@ export interface BounceOptions {
     albedo?: LookImage;
     over?: LookMask;
     precise?: PreciseFrame;
+    radiance?: RadianceFrame;
     pool?: (GroundFrame | GroundSample)[];
     bound?: LookBound;
 }
@@ -128,6 +129,7 @@ export interface GrainSums {
 export interface GroundFrame {
     frame?: LookImage;
     precise?: PreciseFrame;
+    radiance?: RadianceFrame;
     lit: LookMask;
     shadow: LookMask;
     albedo?: LookImage;
@@ -137,6 +139,7 @@ export interface GroundFrame {
 export interface GroundSample {
     readonly strata: ReadonlyMap<number, Readonly<GroundStratum>>;
     readonly covered?: number;
+    readonly radiance?: boolean;
 }
 
 export interface GroundStratum {
@@ -248,9 +251,11 @@ export interface LookProbe {
     moving?: MovingFrames;
     light?: LookLight;
     precise?: PreciseFrame;
+    radiance?: RadianceFrame;
     pool?: ({
         frame?: LookImage;
         precise?: PreciseFrame;
+        radiance?: RadianceFrame;
         masks: Record<string, LookMask>;
     } | GroundSample)[];
     penumbraPool?: GrainSums[];
@@ -337,6 +342,12 @@ export interface PreciseFrame {
     data: Float32Array;
 }
 
+export interface RadianceFrame {
+    width: number;
+    height: number;
+    data: Float32Array;
+}
+
 export interface RegionOptions {
     mask?: LookMask;
     bound?: LookBound;
@@ -364,9 +375,11 @@ export interface ShotManifestProbe {
     lookBounds?: Record<string, LookBound>;
     light?: LookLight;
     precise?: string;
+    radiance?: string;
     pool?: {
         frame: number;
         precise: string;
+        radiance?: string;
         file?: string;
         aovs?: Record<string, string>;
     }[];

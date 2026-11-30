@@ -21,6 +21,11 @@ const settings={};
 // scene keeps its own default, film.
 for(const [k,spec] of Object.entries(info.settings)){const v=q.get(k);if(v===null||k==='quality')continue;settings[k]=typeof spec.default==='number'?Number(v):v;}
 const scene=await attach(engine,settings);
+// The sky keeps the scene's colour before its haze and tone map (fog.keepInput), the `radiance` light image T6 reads the
+// ground's light from, so the airlight the haze adds alike to lit and shadowed ground does not count as bounce light
+// (KB-LOOK-TV-HAZEBOUNCE1). Asked again before each frame, since a preset change gives the sky a new fog.
+const sky=scene.parts.preset.sky,keep=()=>{if(sky.options.fog)sky.options.fog.keepInput=true;};
+keep();
 scene.view(scene.views[0],45);
 const targets=SceneTargets.attach(engine,{outputs:{
   geometry:{wgsl:'vec4f(1, 0, 0, 1)',format:'r8unorm'},
@@ -67,17 +72,19 @@ const waterSurface=()=>scene.parts.view.water?.surfaceTexture??none();
 // (KB-LOOK-TV-FLAMEMASK1). Black in a frame no flame drew.
 const flames=watchFlameCoverage(engine);
 const flame=()=>flames.texture??none();
+const radiance=()=>sky.fogInput??none();
 globalThis.timberShot={
   engine,scene,
   // `velocity` (asked for by the shot's moving.velocity): TAA's rg16float velocity and its jitter difference, the
   // engine's own motion of each pixel, so the moving shimmer check leaves out what sways or burns (KB-LOOK-TV-SHIMMER2).
   aovs:({vectors=[]}={})=>{
-    const textures={...Object.fromEntries(['geometry','depth','penumbra','subject','lit','shadow','plants'].map(n=>[n,targets.texture(n)])),...Object.fromEntries(['r','g','b'].map(c=>['albedo-'+c,surface.texture('albedo'+c.toUpperCase())])),over:over(),'water-surface':waterSurface(),flame:flame()};
+    const textures={...Object.fromEntries(['geometry','depth','penumbra','subject','lit','shadow','plants'].map(n=>[n,targets.texture(n)])),...Object.fromEntries(['r','g','b'].map(c=>['albedo-'+c,surface.texture('albedo'+c.toUpperCase())])),over:over(),'water-surface':waterSurface(),flame:flame(),radiance:radiance()};
     if(!vectors.includes('velocity'))return{device:engine.gpu,textures};
     const v=scene.parts.taa?.velocity;if(!v)throw new Error('moving.velocity needs TAA velocity from the scene, and this frame has none');
     return{device:engine.gpu,textures:{...textures,velocity:v.texture},jitter:{velocity:[v.jitter[0],v.jitter[1]]}};
   },
   async apply(state,{time}){
+    keep();
     const now=clocks();
     if(first===null){first={time,...now};return;}
     const shot=time-first.time;

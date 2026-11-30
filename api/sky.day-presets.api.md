@@ -92,6 +92,7 @@ interface SkyFogOptions {
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
     rayleigh?: Vec3;
+    keepInput?: boolean;
 }
 
 interface SkyGradientStop {

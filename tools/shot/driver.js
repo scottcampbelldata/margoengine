@@ -222,11 +222,12 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     if (found) return found;
     // `sum` makes the shutter's pipeline: the value as grey reads it (NaN and below 0 as 0, above 1 as 1) added into
     // an r16float target with the blend constant 1 / sub-frames, so the target ends as the shutter's mean.
-    const make = (sampleType, type, load, sum = false, vector = false) => {
+    // `clamp` false (a light image's luminance) keeps a sum's values above 1.
+    const make = (sampleType, type, load, sum = false, vector = false, clamp = true) => {
       const layout = device.createBindGroupLayout({
           entries: [{ binding: 0, visibility: 2, texture: { sampleType } }],
         }),
-        value = sum ? `min(select(0.0,v,v>0.0),1.0)` : 'v',
+        value = sum ? (clamp ? `min(select(0.0,v,v>0.0),1.0)` : 'select(0.0,v,v>0.0)') : 'v',
         module = device.createShaderModule({
           code: `@group(0) @binding(0) var source:${type};
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{let p=vec2f(f32((i<<1u)&2u),f32(i&2u));return vec4f(p*2.0-1.0,0.0,1.0);}
@@ -250,8 +251,16 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       return { layout, pipeline };
     };
     const colour = ['unfilterable-float', 'texture_2d<f32>', 'textureLoad(source,vec2i(p.xy),0).r'],
-      depth = ['depth', 'texture_depth_2d', 'textureLoad(source,vec2i(p.xy),0)'];
+      depth = ['depth', 'texture_depth_2d', 'textureLoad(source,vec2i(p.xy),0)'],
+      // A light image (`linear`): the Rec. 709 luminance of a linear colour texture, NaN and below 0 as 0.
+      luma = [
+        'unfilterable-float',
+        'texture_2d<f32>',
+        'max(dot(textureLoad(source,vec2i(p.xy),0).rgb,vec3f(0.2126729,0.7151522,0.072175)),0.0)',
+      ];
     found = {
+      luma: make(...luma),
+      sumLuma: make(...luma, true, false, false),
       color: make(...colour),
       depth: make(...depth),
       sumColor: make(...colour, true),
@@ -281,11 +290,11 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
    * Adds sub-frame `sub` of `subs` of a mask into its shutter target, which ends as the mean of the `subs` sub-frames
    * (sub-frame 0 clears it). Resolves the target.
    */
-  const sumMask = async (device, name, texture, sub, subs) => {
+  const sumMask = async (device, name, texture, sub, subs, linear = false) => {
     checkMask(name, texture);
     const { width, height } = texture,
       depth = texture.format.startsWith('depth'),
-      { layout, pipeline } = reader(device)[depth ? 'sumDepth' : 'sumColor'];
+      { layout, pipeline } = reader(device)[linear ? 'sumLuma' : depth ? 'sumDepth' : 'sumColor'];
     let target = shutter.get(name);
     if (sub === 0 || !target || target.width !== width || target.height !== height || target.device !== device) {
       target?.texture.destroy();
@@ -330,10 +339,11 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
     target.count++;
     return target.texture;
   };
-  const readMask = async (device, name, texture, exact) => {
+  // `linear`: the texture is a light image's colour, read as its luminance (a shutter's sum is that already).
+  const readMask = async (device, name, texture, exact, linear = false) => {
     checkMask(name, texture);
     const depth = texture.format.startsWith('depth'),
-      { layout, pipeline } = reader(device)[depth ? 'depth' : 'color'],
+      { layout, pipeline } = reader(device)[linear ? 'luma' : depth ? 'depth' : 'color'],
       { width, height } = texture,
       bytesPerRow = Math.ceil((width * 4) / 256) * 256;
     device.pushErrorScope('validation');
@@ -475,13 +485,15 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
       for (let i = 0; i < grey.length; i++) sum += grey[i];
       result[name] = { sha256: await hex(grey), mean: sum / (255 * grey.length) };
       if (read[name].value) {
-        const value = globalThis.__margoShotPixels.resampleNearness({
+        // A light image is the mean light of each pixel's footprint; a nearness mask its nearest surface.
+        const value = globalThis.__margoShotPixels[read[name].linear ? 'resampleLight' : 'resampleNearness']({
           ...read[name],
           outWidth: width,
           outHeight: height,
         });
         result[name].exact = base64(new Uint8Array(value.buffer, value.byteOffset, value.byteLength));
         result[name].format = read[name].format;
+        if (read[name].linear) result[name].linear = true;
       }
       if (png) {
         if (maskCanvas.width !== width || maskCanvas.height !== height) {
@@ -674,9 +686,23 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
      * The shot's masks after a frame: `hook` (a page function) gives {device, textures: {name: GPUTexture}} for the
      * masks the page draws; `derived` names sky and water, worked out from `geometry` and the engine's camera with
      * the plane y = `horizon.y`. Resolves name: {sha256 of the grey bytes, mean 0 to 1, png in base64 when `png`};
-     * a page mask named in `exact` also has `exact` (its floats in base64) and `format`.
+     * a page mask named in `exact` also has `exact` (its floats in base64) and `format`. A page texture named in
+     * `linear` is a light image (a linear colour, such as the sky's pre-haze scene colour): read as its luminance,
+     * unclamped, the shutter's mean, area filtered to the frame's size, in `exact` with `linear` true.
      */
-    async masks({ hook, names, derived, horizon, engine, png, exact = [], vectors = [], sub = 0, subs = 1 }) {
+    async masks({
+      hook,
+      names,
+      derived,
+      horizon,
+      engine,
+      png,
+      exact = [],
+      vectors = [],
+      linear = [],
+      sub = 0,
+      subs = 1,
+    }) {
       const give = get(hook);
       if (typeof give !== 'function') throw new Error(`${hook} is not a function in the page`);
       const given = await give({ names: names.filter((name) => !derived.includes(name)), vectors });
@@ -690,10 +716,17 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
         // sub-frame's, the one the probe's view-projection is of.
         const sums = {};
         for (const name of names)
-          if (!derived.includes(name)) sums[name] = await sumMask(given.device, name, given.textures[name], sub, subs);
+          if (!derived.includes(name))
+            sums[name] = await sumMask(given.device, name, given.textures[name], sub, subs, linear.includes(name));
         if (sub < subs - 1) return null;
         for (const name of names) {
           if (derived.includes(name)) continue;
+          if (linear.includes(name)) {
+            // A light image's floats are the shutter's mean, as the frame is.
+            const mean = await readMask(given.device, name, sums[name], true);
+            read[name] = { ...mean, format: given.textures[name].format, linear: true };
+            continue;
+          }
           read[name] = await readMask(given.device, name, sums[name], false);
           if (exact.includes(name)) {
             const last = await readMask(given.device, name, given.textures[name], true);
@@ -702,8 +735,11 @@ export function installShotDriver({ seed, start, epoch, cell, cells, out, msaa, 
         }
       } else
         for (const name of names)
-          if (!derived.includes(name))
-            read[name] = await readMask(given.device, name, given.textures[name], exact.includes(name));
+          if (!derived.includes(name)) {
+            const light = linear.includes(name);
+            read[name] = await readMask(given.device, name, given.textures[name], light || exact.includes(name), light);
+            if (light) read[name].linear = true;
+          }
       if (derived.length) {
         const camera = get(engine)?.camera;
         if (!camera) throw new Error(`no engine camera at ${engine} for the sky and water masks`);

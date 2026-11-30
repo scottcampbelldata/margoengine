@@ -58,3 +58,18 @@ test('sky/reflection allocates its 64x32 environment only when first read', () =
   assert.match(code(h), /reflectSky/);
   sky.dispose();
 });
+
+test('sky/fog keepInput is a boolean and needs a scene capture; unset, nothing is kept (KB-LOOK-TV-HAZEBOUNCE1)', () => {
+  assert.doesNotThrow(() => fog.validate({ keepInput: true }));
+  assert.doesNotThrow(() => fog.validate({ keepInput: false }));
+  assert.throws(() => fog.validate({ keepInput: 'yes' }), /keepInput/);
+  const pass = fog.create(''),
+    c = { encoder: {}, device: {}, descriptor: {}, color: {}, depth: {} };
+  // No capture: without keepInput the fog has no depth and draws nothing; with it there is no colour to keep.
+  assert.doesNotThrow(() => pass.draw(c, {}, []));
+  assert.equal(pass.input, undefined);
+  assert.throws(() => pass.draw(c, { keepInput: true }, []), /keepInput needs a scene capture/);
+  pass.release();
+  const sky = new Sky({}, { preetham, fog });
+  assert.equal(sky.fogInput, undefined, 'no texture before a frame');
+});

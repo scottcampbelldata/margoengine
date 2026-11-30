@@ -5,7 +5,7 @@ import { perSample, sceneTarget } from '../../shared/msaa.js';
 import { applyView } from '../../shared/view-rect.js';
 import { checkFireSpots, fireTrackWgsl, writeFireSpots } from './fire-spots.js';
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
-declare const GPUTextureUsage: { TEXTURE_BINDING: number };
+declare const GPUTextureUsage: { TEXTURE_BINDING: number; RENDER_ATTACHMENT: number };
 // Exponential and EXP2 distance fog beyond `start` as the OpenGL fog equations; the height boost
 // (1 + max(-y, 0) h) is Margo's. Under a cloud cover the haze takes the light of the cloud's underside by the cover's
 // share (cloudHaze), not the clear sky behind the cloud: a low sun under an overcast no longer tints it gold.
@@ -219,6 +219,8 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       throw new RangeError(
         'Invalid sky fog; give an optional depth function, falloff "exp" or "exp2", height, start and scaleHeight of 0 or more, a finite base, and density from 0 to 1.',
       );
+    if (fog.keepInput !== undefined && typeof fog.keepInput !== 'boolean')
+      throw new RangeError('Invalid sky fog keepInput; give true or false.');
   },
   create(code) {
     // The deck's light (clouds.ts overcastLight): the sky's own when it draws the clouds, else compiled in here.
@@ -234,14 +236,77 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       values = new Float32Array(80),
       attachment: GPURenderPassColorAttachment = { view: undefined!, loadOp: 'load', storeOp: 'store' },
       descriptor: GPURenderPassDescriptor = { colorAttachments: [attachment] };
+    // keepInput: the scene's colour as this pass finds it, before its haze (and so before the tone map), copied into
+    // `input` each frame (KB-LOOK-TV-HAZEBOUNCE1).
+    let input: GPUTexture | undefined,
+      copy: { format: GPUTextureFormat; pipeline: GPURenderPipeline } | undefined,
+      copyGroup: GPUBindGroup | undefined,
+      copied: GPUTexture | undefined;
+    const keep = (c: Parameters<typeof sceneTarget>[0], target: ReturnType<typeof sceneTarget>) => {
+      if (!target)
+        throw new RangeError('Sky fog keepInput needs a scene capture: a PostStack or another effect that captures the scene.');
+      // The capture's own 1x colour is left as it is (passes after this one may read it); `input` takes a resolve of
+      // the 4x samples, or with one sample a copy of the colour.
+      const source: GPUTexture = target.resolvedColor;
+      if (input?.width !== source.width || input.height !== source.height || input.format !== source.format) {
+        input?.destroy();
+        input = c.device.createTexture({
+          label: 'sky fog input',
+          size: [source.width, source.height],
+          format: source.format,
+          usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING,
+        });
+      }
+      if (target.samples !== 1) {
+        c.encoder
+          .beginRenderPass({
+            colorAttachments: [
+              { view: target.color, resolveTarget: input.createView(), loadOp: 'load', storeOp: 'store' },
+            ],
+          })
+          .end();
+        return;
+      }
+      if (copy?.format !== source.format) {
+        const module = c.device.createShaderModule({
+          code: '@group(0) @binding(0) var s:texture_2d<f32>;@vertex fn v(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return vec4f(f32(i&1u)*4.0-1.0,f32(i&2u)*2.0-1.0,0.0,1.0);}@fragment fn f(@builtin(position) p:vec4f)->@location(0) vec4f{return textureLoad(s,vec2i(p.xy),0);}',
+        });
+        copy = {
+          format: source.format,
+          pipeline: c.device.createRenderPipeline({
+            layout: 'auto',
+            vertex: { module, entryPoint: 'v' },
+            fragment: { module, entryPoint: 'f', targets: [{ format: source.format }] },
+          }),
+        };
+        copied = undefined;
+      }
+      if (copied !== source)
+        copyGroup = c.device.createBindGroup({
+          layout: copy.pipeline.getBindGroupLayout(0),
+          entries: [{ binding: 0, resource: source.createView() }],
+        });
+      copied = source;
+      const pass = c.encoder.beginRenderPass({
+        colorAttachments: [{ view: input.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 0] }],
+      });
+      pass.setPipeline(copy.pipeline);
+      pass.setBindGroup(0, copyGroup!);
+      pass.draw(3);
+      pass.end();
+    };
     let uniform: GPUBuffer | undefined,
       pipelines: GPURenderPipeline[] = [],
       binds: GPUBindGroup[] = [],
       bound: GPUTextureView | GPUTexture | undefined,
       key = '';
     return {
+      get input() {
+        return input;
+      },
       draw(c, fog, entries) {
         const target = sceneTarget(c);
+        if (fog.keepInput) keep(c, target);
         const depth = fog.depth ? fog.depth() : target?.resolvedDepth;
         if (!depth || (fog.density ?? 0.01) === 0) return;
         const samples = c.descriptor.multisample?.count ?? 1;
@@ -337,6 +402,8 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       },
       release() {
         uniform?.destroy();
+        input?.destroy();
+        input = copied = undefined;
       },
     };
   },

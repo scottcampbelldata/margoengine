@@ -281,6 +281,7 @@ class Sky implements EnginePlugin {
     static attach(engine: EngineKernel, options?: SkyOptions, features?: SkyFeatures): Sky;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
+    get fogInput(): GPUTexture | undefined;
     get time(): number;
     resetTime(): void;
     advanceTime(delta: number): void;
@@ -341,6 +342,7 @@ interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
+            readonly input?: GPUTexture;
             draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
             release(): void;
         };
@@ -393,6 +395,7 @@ interface SkyFogOptions {
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
     rayleigh?: Vec3;
+    keepInput?: boolean;
 }
 
 interface SkyGradientStop {

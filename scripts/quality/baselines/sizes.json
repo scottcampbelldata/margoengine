@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25432048,
+  "total": 25432679,
   "history": [
     {
       "date": "2026-10-24",
@@ -17326,6 +17326,12 @@
       "commit": "HEAD",
       "reason": "vfx/lit and the vfx root: lit particles scatter the scene's Clustered lamps (lit.lamps, KB-VFX-LAMPSPRAY1) with the spray's two-lobe Henyey-Greenstein phase and the lamps' falloff from shared/lamp-scatter.js, as Weather's lamp-lit snow. vfx/lit 2,551 to 2,955 B gzip, vfx root 40,019 to 40,419 B gzip (laptop build); ceilings measured + max(3%, 256 B). The bytes are the option's checks, the uniform slot and one shader line inside the lit pipeline the entry already builds; a split would add a second load and pipeline variant for every lamp-lit effect. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "@margoengine/sky/fog grows from 4,981 to 5,433 B gzip with fog.keepInput: the scene colour before the haze and tone map, resolved from a 4x capture or copied from a 1x one into Sky.fogInput, so T6 bounce reads ground light without the airlight (KB-LOOK-TV-HAZEBOUNCE1). The ceiling is measured + 256 B. A lazy split would leave the first frame with no input, since fog.create is synchronous.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18717,7 +18723,7 @@
     "@margoengine/sky/compat-clouds lazy storm field, scud shape and rain shafts": 5926,
     "@margoengine/sky/day-presets": 1757,
     "@margoengine/sky/ephemeris": 2235,
-    "@margoengine/sky/fog": 5058,
+    "@margoengine/sky/fog": 5689,
     "@margoengine/sky/hillaire": 10843,
     "@margoengine/sky/hurricane": 2851,
     "@margoengine/sky/lighting": 5135,

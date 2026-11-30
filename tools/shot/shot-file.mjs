@@ -51,6 +51,13 @@ export const SHOT_DEFAULTS = Object.freeze({
  */
 export const DERIVED_AOVS = Object.freeze(['sky', 'water']);
 
+/**
+ * Page textures that are light images, not masks: `radiance`, the scene's linear colour before its haze and tone map
+ * (a sky's `fogInput` with `fog.keepInput`), which the tool reads as luminance floats on probe and pooled frames
+ * (`probes/<name>.radiance.f32`) and T6 reads the ground's light from (KB-LOOK-TV-HAZEBOUNCE1).
+ */
+export const LIGHT_AOVS = Object.freeze(['radiance']);
+
 /** Tiers a shot may force on the page, through `?quality=` of @margoengine/quality. */
 export const SHOT_TIERS = Object.freeze(['high', 'low']);
 

@@ -1301,11 +1301,17 @@ export interface LookProbe {
   light?: LookLight;
   /** The frame before its 8 bits, which `bounce` and `shadowTint` read in its place. */
   precise?: PreciseFrame;
+  /** The scene's light before its haze and tone map ({@link RadianceFrame}): `bounce` reads the ground's light from it. */
+  radiance?: RadianceFrame;
   /**
    * More frames whose ground `bounce` and `shadowTint` pool with this one's: each its precise frame (or frame) and its
    * masks, or its {@link groundSample} made with this probe's choice of albedo (with one only if the probe has one).
+   * With the probe's `radiance`, each needs its own.
    */
-  pool?: ({ frame?: LookImage; precise?: PreciseFrame; masks: Record<string, LookMask> } | GroundSample)[];
+  pool?: (
+    | { frame?: LookImage; precise?: PreciseFrame; radiance?: RadianceFrame; masks: Record<string, LookMask> }
+    | GroundSample
+  )[];
   /**
    * The pooled frames' penumbra ground as {@link penumbraSample}s (what `checkShot` reads of the shot's `probePool`);
    * `penumbra` pools these and every `pool` frame that holds its 8-bit frame and a `penumbra` mask.
@@ -1456,17 +1462,26 @@ export function checkProbe(
     // The precise frames and the pooled frames (KB-LOOK-TV-TINTRES1); a pooled frame's albedo from its own masks.
     pool = probe.pool?.map((one) => {
       if ('strata' in one) return one;
-      const { frame: f, precise, masks: m } = one;
+      const { frame: f, precise, radiance, masks: m } = one;
       return {
         frame: f,
         precise,
+        radiance,
         lit: m.lit,
         shadow: m.shadow,
         albedo: albedo && albedoOf((precise ?? f)!, m),
         over: m.over,
       };
     }),
-    ground6 = { lit: masks.lit, shadow: masks.shadow, albedo, over: masks.over, precise: probe.precise, pool };
+    ground6 = {
+      lit: masks.lit,
+      shadow: masks.shadow,
+      albedo,
+      over: masks.over,
+      precise: probe.precise,
+      radiance: probe.radiance,
+      pool,
+    };
   run('bounce', ground, () => asked('bounce', noted(bounce(frame, { ...ground6, bound: followed('bounce') }))));
   run('shadowTint', ground, () =>
     asked('shadowTint', noted(shadowTint(frame, { ...ground6, bound: followed('shadowTint') }))),
@@ -1767,10 +1782,15 @@ export interface ShotManifestProbe {
   /** The frame before its 8 bits, raw little-endian RGB float32 rows, sRGB coded 0 to 1 (`.rgb32f`). */
   precise?: string;
   /**
-   * More frames whose ground T6 and penumbra pool with this one's (the shot's `probePool`): each its precise frame, its
-   * 8-bit frame (`file`, which `penumbra` reads) and masks.
+   * The scene's light before its haze and tone map, one little-endian float32 of linear luminance a pixel at the frame's
+   * size (`.radiance.f32`, the shot tool's `radiance` light image), which T6 `bounce` reads the ground's light from.
    */
-  pool?: { frame: number; precise: string; file?: string; aovs?: Record<string, string> }[];
+  radiance?: string;
+  /**
+   * More frames whose ground T6 and penumbra pool with this one's (the shot's `probePool`): each its precise frame, its
+   * 8-bit frame (`file`, which `penumbra` reads), masks and, with the probe's, its `radiance`.
+   */
+  pool?: { frame: number; precise: string; radiance?: string; file?: string; aovs?: Record<string, string> }[];
 }
 
 /** What {@link checkShot} reads. */
@@ -1893,6 +1913,14 @@ export async function checkShot({
       new Uint8Array(data.buffer).set(bytes);
       return { width: frame.width, height: frame.height, data };
     };
+    const radiance = async (path: string): Promise<RadianceFrame> => {
+      const bytes = await read(path),
+        data = new Float32Array(frame.width * frame.height);
+      if (bytes.byteLength !== data.byteLength)
+        throw rangeError(`${path} is not the frame's size in float32 luminance`, 'headless');
+      new Uint8Array(data.buffer).set(bytes);
+      return { width: frame.width, height: frame.height, data };
+    };
     // Each pooled frame is cut to its ground strata as it is read, so a pool of hundreds of frames holds a few numbers
     // each, not its 25 MB frame and masks; with an albedo only when the probe has one, as checkProbe would.
     const pool: GroundSample[] = [],
@@ -1916,6 +1944,7 @@ export async function checkShot({
       pool.push(
         groundSample({
           precise: p,
+          radiance: one.radiance ? await radiance(one.radiance) : undefined,
           lit: m.lit,
           shadow: m.shadow,
           albedo: withAlbedo ? albedoOf(p, m) : undefined,
@@ -1929,6 +1958,7 @@ export async function checkShot({
       masks,
       hdr,
       precise: entry.precise ? await precise(entry.precise) : undefined,
+      radiance: entry.radiance ? await radiance(entry.radiance) : undefined,
       pool: pool.length ? pool : undefined,
       penumbraPool: penumbraPool.length ? penumbraPool : undefined,
       reference: entry.reference ? await png(entry.reference) : undefined,
@@ -2419,6 +2449,13 @@ export interface BounceOptions {
   /** The frame's colours before its 8 bits, read in its place ({@link PreciseFrame}). */
   precise?: PreciseFrame;
   /**
+   * The scene's light before its haze and tone map ({@link RadianceFrame}): each pixel's luminance is read from it in
+   * place of the frame's, so the airlight a haze adds alike to the lit and the shadowed ground, and the tone curve, no
+   * longer lift the shadowed side's share (KB-LOOK-TV-HAZEBOUNCE1). The frame still gives b* for `shadowTint`. Every
+   * pooled frame then needs its own. Unset, the luminance is the frame's.
+   */
+  radiance?: RadianceFrame;
+  /**
    * More frames of the shot whose ground is pooled with this one's, for shadow interiors too small in one frame; the
    * result's detail then gives `frames`, and `se` follows them ({@link GroundFrame}).
    */
@@ -2564,6 +2601,16 @@ export interface PreciseFrame {
 }
 
 /**
+ * The scene's light before its haze and tone map: one float a pixel, its linear luminance at any one scale (the shot
+ * tool's `radiance` light image, from a sky's `fogInput` with `fog.keepInput`), row 0 at the top.
+ */
+export interface RadianceFrame {
+  width: number;
+  height: number;
+  data: Float32Array;
+}
+
+/**
  * A frame's ground reduced to its albedo strata ({@link groundSample}): what {@link bounce} and {@link shadowTint} read of
  * a pooled frame, a few numbers in place of its frame and masks.
  */
@@ -2571,6 +2618,8 @@ export interface GroundSample {
   readonly strata: ReadonlyMap<number, Readonly<GroundStratum>>;
   /** Ground interior pixels its `over` mask left out; undefined without one. */
   readonly covered?: number;
+  /** True where its luminance came from a {@link RadianceFrame}. */
+  readonly radiance?: boolean;
 }
 
 /** One more frame of a shot whose ground {@link bounce} and {@link shadowTint} pool with the probe's. */
@@ -2578,6 +2627,8 @@ export interface GroundFrame {
   /** The frame, 8-bit; unused where `precise` is given. */
   frame?: LookImage;
   precise?: PreciseFrame;
+  /** The scene's light before its haze and tone map ({@link BounceOptions.radiance}). */
+  radiance?: RadianceFrame;
   lit: LookMask;
   shadow: LookMask;
   albedo?: LookImage;
@@ -2590,15 +2641,21 @@ export function groundSample(frame: GroundFrame): GroundSample {
   return groundStrata(frame);
 }
 
-function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame): {
+function groundStrata({ frame, precise, radiance, lit, shadow, albedo, over }: GroundFrame): {
   strata: Map<number, GroundStratum>;
   covered?: number;
+  radiance?: boolean;
 } {
   const size = precise ?? frame;
   if (!size) throw typeError('A ground frame needs its frame or its precise frame', 'headless');
   if (precise && precise.data?.length !== precise.width * precise.height * 3)
     throw rangeError('A precise frame holds three floats per pixel (RGB, sRGB coded 0 to 1)', 'headless');
   if (precise && frame) sameSize(frame, precise, 'precise frame');
+  if (radiance) {
+    sameSize(size, radiance, 'radiance');
+    if (radiance.data?.length !== radiance.width * radiance.height)
+      throw rangeError('A radiance frame holds one float per pixel (linear luminance)', 'headless');
+  }
   const r = Math.max(1, Math.round(Math.min(size.width, size.height) * GROUND_INSET)),
     // Only pixels the mask covers whole (255): the shot tool's masks are the share of each pixel's area and of the
     // open shutter they cover, and a pixel part lit, part shaded mixes both sides (KB-SHOT-SHUTTERMASK1).
@@ -2649,7 +2706,10 @@ function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame
     const [R, G, B] = precise
         ? [precise.data[i * 3] * 255, precise.data[i * 3 + 1] * 255, precise.data[i * 3 + 2] * 255]
         : [frame!.data[j], frame!.data[j + 1], frame!.data[j + 2]],
-      Y = 0.2126729 * srgbToLinear(R) + 0.7151522 * srgbToLinear(G) + 0.072175 * srgbToLinear(B),
+      // The light before the haze and tone map where it is given (KB-LOOK-TV-HAZEBOUNCE1), else the frame's.
+      Y = radiance
+        ? Math.max(0, radiance.data[i] || 0)
+        : 0.2126729 * srgbToLinear(R) + 0.7151522 * srgbToLinear(G) + 0.072175 * srgbToLinear(B),
       b = lab(R, G, B)[2],
       // The surface's own luminance, which the side's light is read over (KB-LOOK-TV-POOLFAILS1); 1 with no albedo.
       A = albedo
@@ -2666,7 +2726,10 @@ function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame
     at.A2[side] += A * A;
     at.YA[side] += Y * A;
   }
-  return over ? { strata, covered } : { strata };
+  const out: { strata: Map<number, GroundStratum>; covered?: number; radiance?: boolean } = { strata };
+  if (over) out.covered = covered;
+  if (radiance) out.radiance = true;
+  return out;
 }
 
 const GROUND_FIELDS = ['n', 'Y', 'b', 'Y2', 'b2', 'A', 'A2', 'YA'] as const;
@@ -2748,10 +2811,19 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
     each: number[] = [];
   let covered = 0,
     overGiven = false;
+  const light = !!options.radiance;
   for (const one of frames) {
     const sample = 'strata' in one ? one : groundStrata(one),
       strata = sample.strata,
       own = poolStrata(strata.values(), value, variance).value;
+    // One scale of light across the pool: one frame's tone-mapped luminance and another's scene radiance do not add.
+    if (!!sample.radiance !== light)
+      throw rangeError(
+        light
+          ? 'Every pooled ground frame needs its radiance when the probe has one'
+          : 'A pooled ground frame has a radiance the probe lacks',
+        'headless',
+      );
     covered += sample.covered ?? 0;
     overGiven ||= 'strata' in one ? one.covered !== undefined : !!one.over;
     if (Number.isFinite(own)) each.push(own);
@@ -2783,6 +2855,8 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
     : { lit: p.lit, shadow: p.shadow };
   if (Number.isFinite(se)) detail.se = Math.round(se * 1e4) / 1e4;
   if (frames.length > 1) detail.frames = frames.length;
+  // 1: the light was read before the haze and tone map (KB-LOOK-TV-HAZEBOUNCE1).
+  if (light) detail.radiance = 1;
   // The share of the ground interior an effect was drawn over and left out (KB-LOOK-TV-TINTRES1), percent.
   if (overGiven) {
     const ground = p.lit + p.shadow + covered;

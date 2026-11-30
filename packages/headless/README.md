@@ -858,6 +858,32 @@ const row = bounce(frame, { lit: mask((x) => x % 6 < 3), shadow: mask((x) => x %
 console.log(Math.round(row.value), row.pass); // 31 true (the shade's light is 30 percent; luminance alone reads 39)
 ```
 
+**T6 bounce reads the light before the haze** (KB-LOOK-TV-HAZEBOUNCE1, 2026-11-30). A haze adds the same airlight to lit
+and shadowed ground, and the tone curve bends both, so a frame's luminance lifts the shadowed side's share: under a smoke
+pall, where the sun is 1 percent of the ground's light, the timber-valley blowup read 101.6 percent. `radiance` (a
+`RadianceFrame`, one float of linear luminance a pixel at any one scale) gives each pixel's light before the haze and
+tone map; `bounce` reads it in place of the frame's luminance and `detail.radiance` is 1. The frame still gives b* for
+`shadowTint`. Every pooled frame then needs its own, since a frame's luminance and another's radiance do not add. The
+shot tool writes it as the `radiance` light image (`probes/<name>.radiance.f32`, from a sky's `fogInput` with
+`fog.keepInput`) and `checkShot` reads it.
+
+```js
+import { bounce } from '@margoengine/headless/look';
+
+const size = 64,
+  light = (x) => (x < 32 ? 0.5 : 0.1), // the ground's own light: shade 20 percent of the sun
+  code = Math.round(255 * (1.055 * (0.1 + 0.3) ** (1 / 2.4) - 0.055)),
+  frame = { width: size, height: size, data: new Uint8Array(size * size * 4) },
+  mask = (inside) => ({ width: size, height: size, data: Uint8Array.from({ length: size * size }, (_, i) => (inside(i % size) ? 255 : 0)) }),
+  radiance = { width: size, height: size, data: Float32Array.from({ length: size * size }, (_, i) => light(i % size)) };
+for (let i = 0; i < size * size; i++) {
+  const c = i % size < 32 ? Math.round(255 * (1.055 * (0.5 + 0.3) ** (1 / 2.4) - 0.055)) : code; // 0.3 airlight on both
+  frame.data.set([c, c, c, 255], i * 4);
+}
+const options = { lit: mask((x) => x < 32), shadow: mask((x) => x >= 32) };
+console.log(Math.round(bounce(frame, options).value), Math.round(bounce(frame, { ...options, radiance }).value)); // 50 20
+```
+
 **T4 leaves out what the next frame covers** (KB-LOOK-TV-SHIMMER2, 2026-11-28). `MovingFrames.back`, each pixel of the
 next frame moved back to this one, makes `shimmerMoving` skip a pixel whose motion and the motion back from where it
 lands do not cancel, |f + b|^2 > 0.01 (|f|^2 + |b|^2) + 0.5 pixels (the forward-backward test, Sundaram, Brox and Keutzer

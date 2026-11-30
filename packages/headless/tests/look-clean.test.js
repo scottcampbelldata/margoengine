@@ -1933,3 +1933,34 @@ test('T4 shimmerMoving takes no velocity that does not match the pixel: aimed, r
   const flash = image(size, size, (x) => shade(x));
   assert.ok(shimmerMoving(frame, { next: flash, motion, velocity: steady, nextVelocity: steady }).value > 0.5);
 });
+
+test('T6 bounce reads the light before the haze from a radiance frame, so airlight on both sides is not bounce (KB-LOOK-TV-HAZEBOUNCE1)', () => {
+  const size = 64,
+    lit = mask(size, size, (x) => x < 32),
+    shadow = mask(size, size, (x) => x >= 32),
+    // The ground's own light: shadow 20 percent of the sun's. A haze then adds the same airlight to both sides.
+    light = (x) => (x < 32 ? 0.5 : 0.1),
+    air = 0.3,
+    code = (v) => Math.round(255 * (v <= 0.0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - 0.055)),
+    hazed = image(size, size, (x) => {
+      const c = code(light(x) + air);
+      return [c, c, c];
+    }),
+    radiance = { width: size, height: size, data: Float32Array.from({ length: size * size }, (_, i) => light(i % size)) };
+  const frameOnly = bounce(hazed, { lit, shadow }),
+    before = bounce(hazed, { lit, shadow, radiance });
+  // Without it the airlight lifts the shadowed side's share: (0.1 + 0.3) / (0.5 + 0.3) is 50 percent, not 20.
+  assert.ok(frameOnly.value > 45, `frame only ${frameOnly.value}`);
+  assert.ok(Math.abs(before.value - 20) < 1e-6, `radiance ${before.value}`);
+  assert.equal(before.detail.radiance, 1);
+  // Any one scale of light: the ratio is the same at ten times the radiance.
+  const scaled = { ...radiance, data: radiance.data.map((v) => v * 10) };
+  assert.ok(Math.abs(bounce(hazed, { lit, shadow, radiance: scaled }).value - 20) < 1e-6);
+  // A pool cannot mix a frame's luminance with another frame's radiance.
+  assert.throws(() => bounce(hazed, { lit, shadow, radiance, pool: [{ frame: hazed, lit, shadow }] }), /radiance/);
+  assert.throws(
+    () => bounce(hazed, { lit, shadow, pool: [groundSample({ frame: hazed, radiance, lit, shadow })] }),
+    /radiance the probe lacks/,
+  );
+  assert.throws(() => bounce(hazed, { lit, shadow, radiance: { width: 2, height: 2, data: new Float32Array(4) } }));
+});

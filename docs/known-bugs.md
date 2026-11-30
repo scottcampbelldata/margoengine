@@ -160,6 +160,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** not traced. Suspects to prove: the hero rows and the instanced field rows draw the panel with different
   materials or levels of detail (`examples/showcase-films` solar module and its scatter, then the owning package), the
   ground material at aerial distance (`@margoengine/terrain`), and the tracker parts' models.
+### Open 2026-11-30: the timber-valley blowup's mid bounce reads over 100 percent: airlight taken out, 0.5 points left (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, tools/shot)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1 --out <dir>` with
+  every package built at the commit: mid T6 bounce 101.65 percent (bound 29.7 to 100; diffuse 0.990, so the sun is
+  1 percent of the ground's light and about 99 is expected).
+- **Bisected:** with packages and tools at each commit and every package rebuilt, 995ee2b3a5 reads 97.7 and 5bd6eb148c
+  100.9 (KB-SCENES-TVTONE1, -FAMILYEXPOSURE1, -SHOTROWS1: the valley's look family reached its Tonemap, AgX with the
+  scene's own exposure and sun kept). That commit touches no fog code and no extinction; the brighter haze in the frame
+  is that correct look, so the haze is right. An earlier 96.1 render (rp-blowup, 2026-11-29 23:19) was of stale package
+  builds, not of any one commit.
+- **Cause, part 1 (fixed):** T6 read the tone-mapped frame, where the haze's airlight is added alike to lit and
+  shadowed ground and the tone curve bends both, so the shadowed side's share rose. Now the sky's fog keeps the scene's
+  colour before its haze (`fog.keepInput`, `Sky.fogInput`), the shot tool reads it as the `radiance` light image, and
+  `bounce` reads each pixel's light from it (`BounceOptions.radiance`). The frame is byte-identical with and without
+  `keepInput` (same probe hash). Mid bounce 101.65 to 100.54 (se 0.55, 610 lit and 410 shadowed pixels over 15
+  frames); early 99.59 to 97.97. Regression: `packages/headless/tests/look-clean.test.js` (KB-LOOK-TV-HAZEBOUNCE1),
+  `packages/sky/test/entries.test.js`, `tests/shot-light-aov.test.js`.
+- **Open, part 2:** 100.54 is still about 1.5 points over the 99 the light gives. Not traced: light other than the sun
+  and sky on the shadowed ground (the fires), or the albedo AOV against the albedo the ground is shaded with. Before
+  the haze the GTAO pass is not in the light either. The bound stays at 100.
 
 ### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 

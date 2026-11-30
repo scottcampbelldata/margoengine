@@ -101,7 +101,8 @@
       "over",
       "sky",
       "water-surface",
-      "flame"
+      "flame",
+      "radiance"
     ],
     "horizon": {
       "y": -500

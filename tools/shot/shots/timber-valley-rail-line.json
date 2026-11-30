@@ -95,7 +95,8 @@
       "sky",
       "plants",
       "water-surface",
-      "flame"
+      "flame",
+      "radiance"
     ],
     "horizon": {
       "y": -500

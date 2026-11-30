@@ -16,6 +16,7 @@ import { checkShotFileSettings, shotKeyedValuesAt, shotValuesAt } from './scene-
 import { writeMoving } from './motion.mjs';
 import {
   DERIVED_AOVS,
+  LIGHT_AOVS,
   compareRenders,
   frameName,
   probeFrames,
@@ -484,15 +485,21 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         masks:
           skip || pass || kept === null || !masks
             ? null
-            : write && shot.moving && (probes.has(kept) || nextProbes.has(kept))
-              ? {
-                  ...masks,
-                  exact: ['depth'],
-                  // A probe and the frame after it also give the engine's own motion, TAA's velocity
-                  // (shot.moving.velocity).
-                  ...(shot.moving.velocity ? { vectors: ['velocity'] } : {}),
-                }
-              : masks,
+            : {
+                ...(write && shot.moving && (probes.has(kept) || nextProbes.has(kept))
+                  ? {
+                      ...masks,
+                      exact: ['depth'],
+                      // A probe and the frame after it also give the engine's own motion, TAA's velocity
+                      // (shot.moving.velocity).
+                      ...(shot.moving.velocity ? { vectors: ['velocity'] } : {}),
+                    }
+                  : masks),
+                // A light image's floats on the frames T6 reads (a probe and its pool), where they are kept.
+                ...(write && (probes.has(kept) || pooled.has(kept))
+                  ? { linear: shot.aovs.filter((name) => LIGHT_AOVS.includes(name)) }
+                  : {}),
+              },
         viewProjection: write && !skip && !pass && (probes.has(kept) || nextProbes.has(kept)),
         light: write && !skip && !pass && probes.has(kept),
         skyCoverage: recordSky && !skip && !pass && probes.has(kept),
@@ -532,7 +539,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
           if (!mask.exact) continue;
           record.aovs[name].exact = record.aovs[name].file.replace(/png$/, 'f32');
           writeFileSync(join(out, record.aovs[name].exact), Buffer.from(mask.exact, 'base64'));
-          if (!mask.format.includes('32float'))
+          if (!mask.linear && !mask.format.includes('32float'))
             log(
               `warning: the page's ${name} mask is ${mask.format}; make it r32float, or near ground has no distance in the moving evidence`,
             );
@@ -682,6 +689,8 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
               precise: frame.precise,
               file: frame.file,
               aovs: Object.fromEntries(Object.entries(frame.aovs ?? {}).map(([aov, mask]) => [aov, mask.file])),
+              // Its light image's floats (LIGHT_AOVS), which T6 reads the ground's light from.
+              ...(frame.aovs?.radiance?.exact ? { radiance: frame.aovs.radiance.exact } : {}),
             })),
           // The probe's own look bounds (shot.probeLookBounds), which replace the shot's for the checks they name.
           lookBounds = file.shot.probeLookBounds?.[name];
@@ -695,6 +704,8 @@ export async function shoot(file, { out, output, source, runs = 2, check = 'ever
             ...(light ? { light } : {}),
             ...(lookBounds ? { lookBounds } : {}),
             ...(precise ? { precise } : {}),
+            // The light image's floats the aovs copy above wrote (LIGHT_AOVS), for T6.
+            ...(record?.aovs?.radiance?.exact ? { radiance: `probes/${name}.radiance.f32` } : {}),
             ...(pool.length ? { pool } : {}),
           },
         ];

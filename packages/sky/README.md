@@ -1364,6 +1364,20 @@ sky's. With the sky-coloured haze (no `color`) that fill meets the sky without a
 (KB-SKY-BARECLOUD1). A fixed `color` is drawn as given, so pick the sky's own horizon colour or leave it out: any
 other colour ends in a straight edge at the horizon wherever the scene stops short of it.
 
+`fog.keepInput: true` keeps the scene's colour as the fog pass finds it, before its haze and so before the tone map, in
+`sky.fogInput`: a texture of the scene capture's colour format and size, linear light, written each frame (a resolve of a
+4x capture's samples, or a copy of a 1x capture's colour; the capture's own textures are left as they are, so the frame
+is the same with or without it). A check of the ground's own light reads it there: the shot tool's T6 bounce does
+(`radiance`, KB-LOOK-TV-HAZEBOUNCE1), since haze adds the same airlight to lit and shadowed ground and lifts the shadowed
+side's share. It needs a scene capture (a PostStack or another effect that captures the scene). Default false: nothing is
+kept and nothing extra is drawn.
+
+```js
+import { fog } from '@margoengine/sky/fog';
+
+fog.validate({ density: 0.0001, keepInput: true }); // sky.fogInput then holds each frame's colour before the haze
+```
+
 A sky-coloured haze (no `color`) holds the clear air's own Rayleigh scattering, `rayleigh` (red, green and blue per
 metre at sea level, default `[5.802e-6, 1.3558e-5, 3.31e-5]`, Hillaire 2020 Table 1, thinning by e every 8 km of the
 eye's height): at an optical depth x each channel's in-scatter is the sky's colour times

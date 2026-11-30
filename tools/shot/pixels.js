@@ -313,6 +313,29 @@ export function resampleVector({ vector, width, height, outWidth, outHeight }) {
 }
 
 /**
+ * A light image (one float a pixel: linear luminance, any scale) from `width` x `height` to `outWidth` x `outHeight`,
+ * each output pixel the area-weighted mean of its footprint, as the frame's own resolve mixes the light it shows.
+ */
+export function resampleLight({ value, width, height, outWidth, outHeight }) {
+  if (width === outWidth && height === outHeight) return value;
+  const across = areaWeights(width, outWidth),
+    down = areaWeights(height, outHeight),
+    out = new Float32Array(outWidth * outHeight);
+  for (let i = 0; i < outHeight; i++)
+    for (let j = 0; j < outWidth; j++) {
+      let v = 0;
+      for (let a = 0; a < down.count[i]; a++)
+        for (let b = 0; b < across.count[j]; b++)
+          v +=
+            value[(down.first[i] + a) * width + across.first[j] + b] *
+            down.weights[down.offset[i] + a] *
+            across.weights[across.offset[j] + b];
+      out[i * outWidth + j] = v;
+    }
+  return out;
+}
+
+/**
  * A nearness mask (a larger value is a nearer surface, 0 is nothing drawn) from `width` x `height` to `outWidth` x
  * `outHeight`: each output pixel takes the largest value its footprint covers, so a silhouette pixel holds the nearest
  * surface's own distance and never a mix with the background's, which is no distance at all.

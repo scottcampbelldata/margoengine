@@ -904,6 +904,18 @@ ceiling, 7 compute passes to 62 px and 9 at 128). The CPU and GPU DOF tests meas
 `referenceHeight` to that canvas's height. Changed: any page whose view is not 1080 px tall and whose blur reaches the
 cap. Missing: a GPU frame at a cap over 62 px.
 
+### Section 5 evidence: T6 bounce reads the light before the haze (headless look, sky fog, shot tool, KB-LOOK-TV-HAZEBOUNCE1, 2026-11-30)
+
+T6 bounce used to read the tone-mapped frame, where a haze's airlight is added to lit and shadowed ground alike and
+lifts the shadowed side's share. The sky's fog now keeps the scene's colour before its haze (`fog.keepInput`,
+`Sky.fogInput`: a resolve of a 4x capture's samples into its own texture, or a copy of a 1x colour; the capture's
+textures are untouched, and the frame is byte-identical with it on or off). The shot tool reads it as a light image
+(`LIGHT_AOVS`: luminance, unclamped, the shutter's mean, area filtered) and `bounce` reads the ground's light from it.
+Evidence: the timber-valley blowup mid 101.65 to 100.54 percent, early 99.59 to 97.97; tests in
+`packages/headless/tests/look-clean.test.js`, `packages/sky/test/entries.test.js`, `tests/shot-light-aov.test.js`.
+Missing: the mid probe still reads 0.5 points over its bound (known-bugs, KB-LOOK-TV-HAZEBOUNCE1 part 2); the light
+before the haze also leaves out GTAO, which is drawn after it; WebGL2 has no scene capture for it.
+
 ### Section 5 evidence: the camera's parallax trails, by the reconstruction filter's depth test (headless look and shot tool, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
 With the fire off, the rail-line's mid probe read 1.359 percent shimmer, 9,359 of 11,088 off pixels beside a motion
