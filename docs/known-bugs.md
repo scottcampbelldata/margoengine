@@ -22,20 +22,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   drawn as long down-wind streaks over the whole surface (lit by the sky as the whitecaps are), with a test of its
   cover against wind speed and a real-GPU frame against the NWS force 10 and 11 pages.
 
-### Open 2026-11-30: the hull girder's sea load costs five times the hull's own (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
+### Fixed 2026-11-30: the hull girder's sea load asked the sea the same heights about five times over (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 
 - **Repro:** a 222.5 m laker hull of 1,150 triangles (48 rings of 12), cut by `hullStrips` into 122 stations (1.83 m),
   on a `SpectralSea.load` JONSWAP sea of 24 frequencies by 12 directions (H_s 7.62 m, 10 s): `addSea` takes about
   0.29 s a call on the workstation, where the `HullSolver` step on the same hull and sea takes about 0.05 s; at frame
   bays (243 stations) and 34 by 24 components, 1.45 s a call. A 3.75 h storm at 60 Hz is then about 100 hours of wall
   time, so the film's theory runs stop at windows (channel-films `Docs/fitzgerald-theory-runs.md`).
-- **Cause:** `addSea` calls `wettedLoads` once a strip, and each strip's clipped and fanned triangles query the sea one
-  point at a time (`elevation`, then `pressure` at each quadrature point), so the cut multiplies the triangles about
-  five times and none of the queries uses the native sea's batched `sampleMany`. The load is right (its tests hold);
-  the work is not shared with the hull's own pass over the same wetted surface.
-- **Fix (not done):** batch the strips' sea queries through `sampleMany` (and the pair kernel for `NonlinearSea`), or
-  take the strips' loads from the HullSolver's own wetted pass, with identical output. Speed work waits on
-  `scripts/speed-phase.json`; the output must stay bit-identical, proved by the existing `tests/hull-girder-loads.test.js`.
+- **Cause (measured by counting the sea's answers on that repro):** one `addSea` call asked the sea 23,696 heights and
+  24,456 pressures, where `wettedLoads` on the uncut hull asks 1,258 and 4,404. The heights were mostly repeats:
+  `hullStrips` gives every strip triangle its own three corners, a station plane's cut points belong to the strips on
+  both sides of it, and the two triangles on a waterline-cut edge make the same two secant steps along it, so the 23,696
+  heights fell on 5,103 distinct places. Each native answer is the sum over the sea's waves (about 4 us a height and
+  6 us a pressure for 288 waves), so the repeats were a third of the call. Batching does not help: a single native
+  query's own overhead is about 0.25 us (measured on a one-wave sea), and `sampleMany` costs the same per place.
+- **Fix:** `addSea` keeps a table of the heights it has asked for, keyed by the bits of x and z, one table a
+  `StationLoads` reused step after step (open addressing, emptied by a generation stamp), and hands `wettedLoads` a sea
+  that answers a repeated place from it. A repeat gets the very number the sea gave, so the station loads keep their
+  bits: equal, word for word, to the strip-by-strip sum over 24 poses and times at 122 and 243 stations on the repro
+  hull, and every existing test in `tests/hull-girder-loads.test.js` holds unchanged. Work: heights 23,696 to 5,103 a
+  call at 122 stations and 42,804 to 9,130 at 243 (pressures unchanged, 24,456 and 43,842). Paired A/B in one process,
+  old and new taking turns, per-round minimums of 9 on the loaded workstation: 235 to 175 ms at 122 stations (1.35x),
+  426 to 287 ms at 243 (1.48x). What is left is the pressure quadrature itself: six points on each wetted piece of
+  each strip, about 5.5 times the uncut hull's pieces, which no change with the same output can remove (`docs/limits.md`,
+  hull-girder loads).
+- **Regression:** `packages/physics/tests/hull-girder-loads.test.js` ("addSea asks the sea for each place's height
+  once"): the loads equal the strip-by-strip `wettedLoads` sum bit for bit on a fresh and a reused table and after the
+  table grows mid-call, no place is asked twice, and the places asked stay under a quarter of the strips' queries.
 
 ### Fixed 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
 

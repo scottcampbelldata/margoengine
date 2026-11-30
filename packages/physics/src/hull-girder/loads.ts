@@ -340,8 +340,118 @@ export function hullStrips(mesh: HullMesh, edges: ArrayLike<number>): HullMesh[]
 }
 
 /**
+ * The sea's surface heights at one time, each place asked once (KB-PHYS-ADDSEACOST1). The strips repeat the hull's
+ * vertices (every strip triangle carries its own corners, and a station plane's cut points belong to the strips on both
+ * sides of it) and two triangles sharing a waterline-cut edge make the same secant steps along it, so `wettedLoads` over
+ * the strips asked the sea about 5.7 times for each distinct place. The table keys a place by the bits of its x and z, so
+ * a repeat gets the very number the sea gave the first time and the loads keep their bits. Open addressing with linear
+ * probing; a generation stamp empties it between calls without clearing.
+ */
+class SurfaceHeights {
+  // Four 32-bit words a slot: the bits of x, then of z.
+  private keys = new Uint32Array(0);
+  private values = new Float64Array(0);
+  private stamps = new Uint32Array(0);
+  private mask = -1;
+  private generation = 0;
+  private filled = 0;
+  private readonly pair = new Float64Array(2);
+  private readonly bits = new Uint32Array(this.pair.buffer);
+
+  /** Empties the table for a new time, with room for about `places` places before it grows. */
+  start(places: number): void {
+    if (4 * places > 3 * (this.mask + 1)) this.allocate(places);
+    this.generation = (this.generation + 1) >>> 0;
+    if (this.generation === 0) {
+      this.stamps.fill(0);
+      this.generation = 1;
+    }
+    this.filled = 0;
+  }
+
+  private allocate(places: number): void {
+    let size = 1024;
+    while (3 * size < 4 * places) size *= 2;
+    this.keys = new Uint32Array(4 * size);
+    this.values = new Float64Array(size);
+    this.stamps = new Uint32Array(size);
+    this.mask = size - 1;
+    this.generation = 1;
+    this.filled = 0;
+  }
+
+  // The first slot to probe for the place whose bits are in `bits`.
+  private home(): number {
+    const w = this.bits,
+      h = Math.imul(
+        w[0]! ^ Math.imul(w[1]!, 0x9e3779b1) ^ Math.imul(w[2]!, 0x85ebca77) ^ Math.imul(w[3]!, 0xc2b2ae3d),
+        0x27d4eb2f,
+      );
+    return (h ^ (h >>> 15)) & this.mask;
+  }
+
+  // Writes the place in `bits` with height `h` into the free slot it probes to (the place is not in the table).
+  private insert(h: number): void {
+    const w = this.bits;
+    let slot = this.home();
+    while (this.stamps[slot] === this.generation) slot = (slot + 1) & this.mask;
+    const k = 4 * slot;
+    this.keys[k] = w[0]!;
+    this.keys[k + 1] = w[1]!;
+    this.keys[k + 2] = w[2]!;
+    this.keys[k + 3] = w[3]!;
+    this.stamps[slot] = this.generation;
+    this.values[slot] = h;
+    this.filled++;
+  }
+
+  /** The surface's height over (x, z) at `t`: the stored one when this place was asked before, else `sea`'s. */
+  height(sea: SeaQuery, x: number, z: number, t: number): number {
+    const p = this.pair,
+      w = this.bits;
+    p[0] = x;
+    p[1] = z;
+    const keys = this.keys,
+      now = this.generation;
+    for (let slot = this.home(); this.stamps[slot] === now; slot = (slot + 1) & this.mask) {
+      const k = 4 * slot;
+      if (keys[k] === w[0] && keys[k + 1] === w[1] && keys[k + 2] === w[2] && keys[k + 3] === w[3])
+        return this.values[slot]!;
+    }
+    const h = sea.elevation(x, z, t);
+    if (4 * (this.filled + 1) > 3 * (this.mask + 1)) this.grow();
+    // A grow reuses `pair` for the places it moves: put this one back before inserting it.
+    p[0] = x;
+    p[1] = z;
+    this.insert(h);
+    return h;
+  }
+
+  // Moves every stored place into a table twice the size.
+  private grow(): void {
+    const { keys, values, stamps, generation } = this,
+      size = this.mask + 1,
+      w = this.bits;
+    this.allocate(2 * size);
+    for (let s = 0; s < size; s++) {
+      if (stamps[s] !== generation) continue;
+      w[0] = keys[4 * s]!;
+      w[1] = keys[4 * s + 1]!;
+      w[2] = keys[4 * s + 2]!;
+      w[3] = keys[4 * s + 3]!;
+      this.insert(values[s]!);
+    }
+  }
+}
+
+// Each StationLoads keeps its own height table, reused step after step.
+const heightTables = new WeakMap<StationLoads, SurfaceHeights>();
+
+/**
  * Adds the sea's load on each strip (`hullStrips`) of a hull at `pose` in `sea` at time `t`, by `wettedLoads` (with its
- * form `drag` when given), turned into body axes about the body's origin.
+ * form `drag` when given), turned into body axes about the body's origin. The sea's height is asked once for each
+ * distinct place in the call (the strips share their cut points and waterline edges), so `sea.elevation` must be a
+ * function of the place and the time alone, as every sea in the engine is.
  */
 export function addSea(
   loads: StationLoads,
@@ -355,10 +465,24 @@ export function addSea(
     throw new RangeError(
       `${strips.length} strips do not match ${loads.edges.length + 1} station buckets. Build them with hullStrips on the same edges.`,
     );
+  let heights = heightTables.get(loads);
+  if (!heights) heightTables.set(loads, (heights = new SurfaceHeights()));
+  let corners = 0;
+  for (const strip of strips) corners += strip.vertices.length / 3;
+  heights.start(corners);
+  const table = heights,
+    density = sea.density,
+    remembered: SeaQuery = sea.pressure
+      ? {
+          density,
+          elevation: (x, z, time) => table.height(sea, x, z, time),
+          pressure: (x, y, z, time) => sea.pressure!(x, y, z, time),
+        }
+      : { density, elevation: (x, z, time) => table.height(sea, x, z, time) };
   const out: WettedLoads = { force: [0, 0, 0], torque: [0, 0, 0], area: 0 };
   strips.forEach((strip, b) => {
     if (strip.indices.length === 0) return;
-    wettedLoads(strip, pose, sea, t, pose.position, out, drag);
+    wettedLoads(strip, pose, remembered, t, pose.position, out, drag);
     const f = unrotate(pose.rotation, out.force),
       m = unrotate(pose.rotation, out.torque);
     for (let i = 0; i < 3; i++) {

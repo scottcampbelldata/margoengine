@@ -5556,7 +5556,8 @@ difference, station by station, is the shear force and bending moment each cross
 hull into stations by planes across its length (the body's x; about 170 frame bays for a lake freighter) and every load is
 added to the station it acts in: `addWeight` (the weight curve, mass items over x ranges or at points, with the hull's
 inertia when it moves), `addSea` (the water's pressure on each station's strip of the hull, by the seakeeping entry's own
-`wettedLoads`, waves included), `addFloodWater` (each compartment's water at its level, from the HullSolver's
+`wettedLoads`, waves included; it asks the sea's height once for each distinct place in a call, so the sea's
+`elevation` must depend on the place and the time alone), `addFloodWater` (each compartment's water at its level, from the HullSolver's
 `floodedCompartments`), `addDeckWater` (green water from `deckSurface`), `addSlamming` (the HullSolver's own Wagner slam
 force from `slamStations`) and `addPointLoad` (grounding and soil contact). `sectionLoads` sums them into six words an
 edge, `[N, Vy, Vz, T, My, Mz]`: the resultant of everything on the part with smaller x about a point on the edge (body

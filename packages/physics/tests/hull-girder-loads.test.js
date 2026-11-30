@@ -435,6 +435,89 @@ test('V and M close to zero at both ends of a hull in balance, still and moving'
   }
 });
 
+test('addSea asks the sea for each place’s height once and keeps the loads’ bits (KB-PHYS-ADDSEACOST1)', () => {
+  // A curved hull heeled in a short-crested sea, cut finer than its triangles: every strip triangle carries its own
+  // corners, the station planes' cut points belong to two strips, and the waterline edges are cut by two triangles each.
+  const hull = ellipsoid([40, 5, 6], [0, -1, 0]),
+    edges = stationEdges(-42, 42, 120),
+    strips = hullStrips(hull, edges),
+    rotation = [0.04, 0.02, 0.03, 1],
+    n = Math.hypot(...rotation),
+    pose = { position: [1.5, 0.4, -0.7], rotation: rotation.map((q) => q / n) },
+    eta = (x, z, t) =>
+      1.1 * Math.cos(0.09 * x + 0.04 * z - 0.8 * t) + 0.4 * Math.cos(0.05 * x - 0.13 * z - 0.6 * t + 1),
+    asked = new Map(),
+    sea = {
+      elevation: (x, z, t) => {
+        const key = `${x},${z}`;
+        asked.set(key, (asked.get(key) ?? 0) + 1);
+        return eta(x, z, t);
+      },
+      pressure: (x, y, z, t) => {
+        const depth = eta(x, z, t) - y;
+        return depth > 0 ? RHO * GRAVITY * depth * (1 + 0.01 * Math.sin(x)) : 0;
+      },
+      density: RHO,
+    },
+    t = 3.25;
+  // The reference: wettedLoads on each strip in turn, every height asked of the sea (the cost before the fix).
+  const reference = new StationLoads(edges),
+    out = { force: [0, 0, 0], torque: [0, 0, 0], area: 0 };
+  let direct = 0;
+  const counted = { ...sea, elevation: (x, z, time) => (direct++, eta(x, z, time)) };
+  strips.forEach((strip, b) => {
+    if (strip.indices.length === 0) return;
+    wettedLoads(strip, pose, counted, t, pose.position, out);
+    const f = toBody(pose.rotation, out.force),
+      m = toBody(pose.rotation, out.torque);
+    for (let i = 0; i < 3; i++) {
+      reference.force[3 * b + i] += f[i];
+      reference.torque[3 * b + i] += m[i];
+    }
+  });
+  const loads = new StationLoads(edges);
+  for (const step of [0, 1]) {
+    asked.clear();
+    loads.clear();
+    addSea(loads, strips, pose, sea, t);
+    // The same bits as the strip-by-strip sum, on a fresh table and on the reused one.
+    for (let i = 0; i < loads.force.length; i++) {
+      assert.ok(Object.is(loads.force[i], reference.force[i]), `step ${step} force word ${i}`);
+      assert.ok(Object.is(loads.torque[i], reference.torque[i]), `step ${step} moment word ${i}`);
+    }
+    // No place is asked twice.
+    for (const [key, count] of asked) assert.equal(count, 1, `the height at ${key} was asked ${count} times`);
+  }
+  // The cost class: before the fix the strips asked about five times as many heights as there are places.
+  assert.ok(direct > 4 * asked.size, `the reference asked ${direct} heights for ${asked.size} places`);
+  assert.ok(asked.size < 0.25 * direct, `addSea asked ${asked.size} heights where the strips hold ${direct} queries`);
+
+  // Places past the table's first room (each of 600 separate waterline triangles: 3 corners and 4 secant steps), so the
+  // table grows mid-call and keeps every height it held.
+  const vertices = [],
+    indices = [];
+  for (let i = 0; i < 600; i++) {
+    const x = -30 + 0.1 * i,
+      z = 0.37 * (i % 11);
+    vertices.push(x, -3, z, x + 0.05, 3, z, x + 0.02, 3.1, z + 0.2);
+    indices.push(3 * i, 3 * i + 1, 3 * i + 2);
+  }
+  const soup = { vertices: Float64Array.from(vertices), indices: Uint32Array.from(indices) },
+    one = [-40, 40],
+    level = { position: [0, 0, 0], rotation: identity },
+    grown = new StationLoads(one),
+    empty = { vertices: new Float64Array(0), indices: new Uint32Array(0) };
+  asked.clear();
+  addSea(grown, [empty, soup, empty], level, sea, t);
+  const alone = wettedLoads(soup, level, { ...sea, elevation: eta }, t, level.position);
+  for (let i = 0; i < 3; i++) {
+    assert.ok(Object.is(grown.force[3 + i], alone.force[i]), `grown table force ${i}`);
+    assert.ok(Object.is(grown.torque[3 + i], alone.torque[i]), `grown table moment ${i}`);
+  }
+  assert.ok(asked.size > 3072, `${asked.size} places, past the first table's 3,072`);
+  for (const [key, count] of asked) assert.equal(count, 1, `the height at ${key} was asked ${count} times`);
+});
+
 test('bad stations and buffers are refused', () => {
   assert.throws(() => new StationLoads([0]), RangeError);
   assert.throws(() => new StationLoads([0, 1, 1]), RangeError);
