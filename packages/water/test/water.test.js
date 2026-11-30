@@ -716,3 +716,28 @@ test('a Water with Ripples attached declares each WGSL function once', async () 
     assert.deepEqual(twice, []);
   }
 });
+
+// KB-WATER-QUERYLOOPS1: WaveQuery probes the surface with the surface code up to `struct Output` (the query state's
+// shader). seaDetail, above that cut, called waterLoops, defined below it, so every WaveQuery shader failed to compile
+// ("unresolved call target 'waterLoops'", storm-light). Every function the cut calls must be defined inside it.
+test('the surface code WaveQuery cuts at struct Output defines every function it calls (KB-WATER-QUERYLOOPS1)', () => {
+  const h = optionalGPU(),
+    water = new Water({ segments: 4, chop: 0.5 });
+  h.engine.use(water);
+  h.frame();
+  const code = h.pipelines.find((p) => p.fragment?.module.code.includes('fn seaDetail(')).fragment.module.code,
+    // Comments name functions too ("24 copies of noise()"): only code counts.
+    cut = code.slice(0, code.indexOf('struct Output')).replace(/\/\/.*$/gm, ''),
+    defined = (text) => new Set([...text.matchAll(/\bfn\s+(\w+)\s*\(/g)].map((m) => m[1])),
+    all = defined(code),
+    own = defined(cut),
+    called = new Set([...cut.matchAll(/\b(\w+)\s*\(/g)].map((m) => m[1]).filter((name) => all.has(name)));
+  assert.ok(code.indexOf('struct Output') > 0);
+  assert.ok(called.has('waterLoops'), 'the cut loops over the sea waves');
+  assert.deepEqual(
+    [...called].filter((name) => !own.has(name)),
+    [],
+    'functions called above struct Output and defined only below it',
+  );
+  water.dispose();
+});

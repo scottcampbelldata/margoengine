@@ -625,6 +625,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Reeves 1986). Regression: `packages/water/test/sea-choppiness.test.js` (agreement with the sea's query within 2 mm,
   the Gerstner mean level -lambda sum k A^2 / 2).
 
+### Fixed 2026-11-30: every WaveQuery shader failed to compile on a Water with the sea detail (KB-WATER-QUERYLOOPS1, water; found by lane A, storm-light stills)
+
+- **Repro (before):** `node tools/shot/cli.mjs tools/shot/shots/storm-light-hours.json --stills`: the page's
+  `WaveQuery` capture failed with WGSL "unresolved call target 'waterLoops'" at `seaDetail`.
+- **Cause:** `WaveQuery` builds its probe from the surface code up to `struct Output` (the query state's `shader`).
+  KB-WATER-SEALOD1 (3793f07f84) put `seaDetail`, which loops with `waterLoops`, above that cut, while `waterLoops`
+  (KB-WATER-GL2LINK1) stayed below it, so the query's program called a function it did not hold.
+- **Fix:** `waterLoops` and its note sit above `seaDetail`, inside the cut. Regression:
+  `packages/water/test/water.test.js` (KB-WATER-QUERYLOOPS1): every function the code above `struct Output` calls is
+  defined there, so a helper moved below the cut fails the test, whichever it is.
+
 ### Fixed 2026-11-30: a sea's waves vanished from the picture past about a kilometre, and half its slope near the camera (KB-WATER-SEALOD1, water; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` fz007 (camera 5 m up, a 6.7 m, 10.9 s JONSWAP sea, `size` 1400, `segments` 512,

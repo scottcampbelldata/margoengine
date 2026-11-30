@@ -615,6 +615,25 @@ fn surface(xz:vec2f,sampleWidth:f32)->Surface {
  }
  return Surface(p,normalize(cross(binormal,tangent)),crest);
 }
+// One compiled copy of each repeated term (KB-WATER-GL2LINK1). A shader compiler inlines every call (HLSL has no real
+// calls), and Direct3D's compiler unrolls a loop whose bound it can count, so the ripple layers, capillary octaves,
+// whitecap, surf and foam noise and the sky taps, written as separate calls, compiled as 24 copies of noise() and 26 of
+// skyTap(): the WebGL2 layer's program took 4.5 to 8.8 s to link on ANGLE over Direct3D 11 (ANGLE compiles the HLSL
+// with D3DCompile inside the link). Each repeated call now sits once in a loop over an array of its arguments, every
+// argument written out as before, and the loop's bound comes from waterLoops(), which reads the frame uniform, so no
+// compiler can count it and the loop stays one copy. The sums around the calls are the ones written out before, in the
+// same order, so every value is the same.
+// Sources: Microsoft, "for statement (HLSL)" ([unroll] and [loop]: without either the compiler chooses),
+// https://learn.microsoft.com/windows/win32/direct3dhlsl/dx-graphics-hlsl-for; ANGLE, UnrollFlatten_test.cpp (ANGLE
+// marks [loop] only on loops holding a gradient operation), https://chromium.googlesource.com/angle/angle.git/+/HEAD/src/tests/compiler_tests/UnrollFlatten_test.cpp;
+// ANGLE, "Solving slow compilation of long loops with texture sampling" (FXC unrolling dominates long compiles),
+// https://groups.google.com/g/angleproject/c/0zfeMdGzzyQ; Dawn, "HLSL: force FXC to never unroll loops" and its revert
+// (a blanket [loop] miscompiles some loops, so the bound is made opaque per loop instead),
+// https://dawn.googlesource.com/tint/+/11d09f2fe7c006b78f7319e876e4ced43f0c1a60. The link times were measured here.
+// n, as a bound no shader compiler can count: frame.sea.z is a lane of the frame uniform Water always leaves 0 (SEA_ZERO_AT).
+// It sits above the Output struct, where WaveQuery cuts the surface code for its probes, since seaDetail calls it
+// (KB-WATER-QUERYLOOPS1).
+fn waterLoops(n:u32)->u32 {return n+u32(frame.sea.z);}
 // The sea's waves the mesh is too coarse to carry (their swellFilter at the vertex's sample width, i.width), as a
 // height gradient in the pixel's normal (KB-WATER-SEALOD1): a wave fades out of the mesh at 2 to 4 samples a
 // wavelength, and without this its slope, half the sea's slope variance near a low camera and all of it past about a
@@ -883,23 +902,6 @@ fn shortOctaveSlope(o:NoiseLayer,k:f32,friction:f32,noise:vec2f)->vec3f {
  let n=noise*o.scale;
  return vec3f((o.basis*n)*(h*o.detail),variance*o.detail*o.detail);
 }
-// One compiled copy of each repeated term (KB-WATER-GL2LINK1). A shader compiler inlines every call (HLSL has no real
-// calls), and Direct3D's compiler unrolls a loop whose bound it can count, so the ripple layers, capillary octaves,
-// whitecap, surf and foam noise and the sky taps, written as separate calls, compiled as 24 copies of noise() and 26 of
-// skyTap(): the WebGL2 layer's program took 4.5 to 8.8 s to link on ANGLE over Direct3D 11 (ANGLE compiles the HLSL
-// with D3DCompile inside the link). Each repeated call now sits once in a loop over an array of its arguments, every
-// argument written out as before, and the loop's bound comes from waterLoops(), which reads the frame uniform, so no
-// compiler can count it and the loop stays one copy. The sums around the calls are the ones written out before, in the
-// same order, so every value is the same.
-// Sources: Microsoft, "for statement (HLSL)" ([unroll] and [loop]: without either the compiler chooses),
-// https://learn.microsoft.com/windows/win32/direct3dhlsl/dx-graphics-hlsl-for; ANGLE, UnrollFlatten_test.cpp (ANGLE
-// marks [loop] only on loops holding a gradient operation), https://chromium.googlesource.com/angle/angle.git/+/HEAD/src/tests/compiler_tests/UnrollFlatten_test.cpp;
-// ANGLE, "Solving slow compilation of long loops with texture sampling" (FXC unrolling dominates long compiles),
-// https://groups.google.com/g/angleproject/c/0zfeMdGzzyQ; Dawn, "HLSL: force FXC to never unroll loops" and its revert
-// (a blanket [loop] miscompiles some loops, so the bound is made opaque per loop instead),
-// https://dawn.googlesource.com/tint/+/11d09f2fe7c006b78f7319e876e4ced43f0c1a60. The link times were measured here.
-// n, as a bound no shader compiler can count: frame.sea.z is a lane of the frame uniform Water always leaves 0 (SEA_ZERO_AT).
-fn waterLoops(n:u32)->u32 {return n+u32(frame.sea.z);}
 fn fresnel(cosine:f32)->f32 {return 0.02+0.98*pow(1.0-clamp(cosine,0.0,1.0),5.0);}
 fn landNearby(xz:vec2f)->f32 {
  let size=vec2f(textureDimensions(coast));var land=0.0;
