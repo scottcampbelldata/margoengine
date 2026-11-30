@@ -6430,8 +6430,15 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   path. The lead: the box-against-hull contact may take the normal of a hull facet (0.94 degrees a facet at 64 points)
   where the wall's own normal is exact, so four contacts push a little sideways as the facets pass. Physics lane.
 
-### Open 2026-11-28: a Sarrus linkage's loop error grows as it moves and stays when it stops (KB-PHYS-SARRUSLOOP1, physics solver)
+### Fixed 2026-11-29: a Sarrus linkage's loop error grew as it moved and stayed when it stopped (KB-PHYS-SARRUSLOOP1, physics solver)
 
+- **Fixed by:** 4ebf2be3a0 (2026-11-28, KB-RAGDOLL-LIMPDRAW1), which replaced the `carried` hand-off below with a sum of
+  every joint's gain on each body of the path (`LOCK_SUM_*`), the same correction found here, without closing this entry.
+  Rechecked 2026-11-29 with `packages/physics/kernel/tests/sarrus_loop.rs`
+  (`a_sarrus_linkage_keeps_its_deck_on_the_line_driven_and_at_rest`: a position-driven crank and four 1 kg point links of
+  radius 0.02 m on five hinges, links 0.8 m, no gravity, 48 to 74 degrees, down to 30 and back to 48 at 2 degrees a 60 Hz
+  step, then 300 steps at rest): the deck's gap from `sarrusPose` is at worst 1.3e-6 m driven and 8.4e-7 m at rest on
+  `main`, and 3.5e-3 m both ways on the kernel before 4ebf2be3a0 (bars 1e-4 and 1e-5 m). The history follows.
 - **Repro:** the parked rig `sarrus-rig.ts` (links 0.8 m, four 1 kg point links of radius 0.02 m, five hinges from a
   fixed base and a position-driven crank, no gravity, 2 degree 60 Hz steps from 48 degrees). The deck's gap from
   `sarrusPose` reads 2.2e-5 m at 49 degrees, 3.4e-4 at 56, 2.1e-3 after 73 and back to 30, 3.4e-3 back at 48, and holds
@@ -6473,7 +6480,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 ### Open 2026-11-28: an island's substep level and its spin feed each other (KB-PHYS-LEVELSPIN1, physics solver)
 
 - **Repro:** the replay scene (`kernel/tests/replay.rs`) with `adaptive_substeps` on and `push_share` summing a shared
-  body's gains rightly (the fix of KB-PHYS-SARRUSLOOP1 above, not on `main`). Fixture seed, sweeps: the fastest spin is
+  body's gains rightly (the fix of KB-PHYS-SARRUSLOOP1 above, on `main` since 4ebf2be3a0 in the form of KB-RAGDOLL-LIMPDRAW1's
+  sum; whether the run-away still shows there was not rechecked on 2026-11-29). Fixture seed, sweeps: the fastest spin is
   67 rad/s at step 1900 with its island at level 1, 528 at step 1920 (level 4), 2,226 at 1937 (level 6), 33,845 at 1940
   (level 6), 4.4e8 at 1948 (level 7), then not a number. Seed 3, block solver: 6.6e8 rad/s at step 509. On `main` the
   same scene reaches 4,431 rad/s (sweeps) and 4,660 (block, seed 1) with levels on.
@@ -6516,7 +6524,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   is no load, and a joint's own push is the one thing the joints do not remember); the spin rule's own cause, the
   inverse inertia the contacts' relaxing pass reads at the turned pose, taken from the rows' pose so the level need not
   answer spin at all; a level held where the last raise did not lower the turn a substep.
-- **For:** the physics lane. KB-PHYS-SARRUSLOOP1's fix waits on this.
+- **For:** the physics lane. KB-PHYS-SARRUSLOOP1 no longer waits on this (fixed 2026-11-29, above).
 
 ### Open 2026-11-28: a ball on a spinning hinge settles off its balance in proportion to its inertia (KB-PHYS-SPINBIAS1, physics solver)
 
