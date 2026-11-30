@@ -335,6 +335,14 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       if (offline && capture) return film.prepareFrame?.();
     };
 
+    // A film whose parts settle over frames (a scatter's distance LOD bakes its imposter on first need) hands back
+    // `ready`; the page is ready once it has settled and five frames have drawn.
+    let settled = !film.ready,
+      shown = false;
+    film.ready?.then(
+      () => (settled = true),
+      (error) => report(error),
+    );
     let time = 0,
       frames = 0,
       playing = !offline && !matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -361,7 +369,8 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
         apply({ time });
         readout();
       }
-      if (++frames === 5 && !page.failed) {
+      if (++frames >= 5 && settled && !shown && !page.failed) {
+        shown = true;
         status.hidden = true;
         document.querySelector('#controls').hidden = offline;
         page.ready();

@@ -3825,3 +3825,13 @@ running. Old and new builds taking turns.
 Every pair was faster, by 13.9 to 26.2 s on Firefox. Work count (Chrome trace, Edge): 19 programs with several colour
 targets compiled their outputs 38 times before and 19 times after. The layer is still 4.6 times native on Firefox
 (medians) and 7.7 times on Edge; the causes are in docs/known-bugs.md.
+
+## TexturedScatter distance LOD on the Solar Field: work counts (2026-11-30, KB-SCATTER-TEXTUREDLOD1)
+
+The Solar Field film at the measured creosote density (959 a hectare, 144,777 Poly Haven Shrub 02 bushes of 5,200 to
+9,200 triangles), four probe stills (`node tools/shot/cli.mjs <the-solar-field.shot.json with probes hook, rows-level,
+array, warm> --stills`, RTX A6000), the GPU work count each still records in `stills.json` (`work`), with the cover
+scatters' LOD off (`{lod: false}`) and on (the default). Vertices a frame: 14,968,155,210 whole in every probe; with LOD
+60,575,255 (`hook`), 71,038,865 (`rows-level`), 117,956,042 (`array`), 467,603,849 (`warm`), 32 to 247 times fewer.
+Draws 712 to 742, bound texels +7.9 percent (the imposter atlases), instances within 2.8 percent. A work count, not a
+time: no timed run occurred. The far bushes' look gap is open as KB-SCATTER-FARSPECK1.

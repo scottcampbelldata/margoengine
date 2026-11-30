@@ -53,3 +53,19 @@ test("the Solar Field turns each drive head so its controller box faces the driv
   // about the vertical that keeps the slew ring on the tube's axis.
   assert.deepEqual(m.slice(0, 11).map(Number), [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1]);
 });
+
+// The Solar Field drew 3,200 bushes on 151 ha of open desert, one every 470 m2, where the desert preset's measured
+// creosote stand is 959 a hectare; TexturedScatter could not draw that many until its distance LOD
+// (KB-FILMS-SOLARSTILLS1, KB-SCATTER-TEXTUREDLOD1). The film takes the preset's density, every cover scatter's
+// imposters cast, and the page is ready only once every scatter's LOD has drawn.
+test('the Solar Field draws its open desert at the preset creosote density, with imposter shadows and a ready gate', () => {
+  const source = film('the-solar-field.js'),
+    page = film('film.js');
+  assert.match(source, /presets\.desert\.plants\.find\(\(p\) => p\.id === 'creosote'\)\.density/);
+  assert.match(source, /count = Math\.round\(\(openDesert \/ 1e4\) \* creosote\)/);
+  assert.doesNotMatch(source, /n < 3200/, 'a fixed bush count is back');
+  assert.doesNotMatch(source, /lod: false/, 'the cover scatters draw every copy whole again');
+  assert.match(source, /shadows\.add\(scatter\); \/\/ the imposters/);
+  assert.match(source, /ready: Promise\.all\(scatters\.map\(\(scatter\) => scatter\.ready\)\)/);
+  assert.match(page, /if \(\+\+frames >= 5 && settled && !shown && !page\.failed\)/, 'the page is ready before the film settles');
+});

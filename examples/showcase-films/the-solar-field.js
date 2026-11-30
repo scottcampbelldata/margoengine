@@ -1,3 +1,4 @@
+import { presets } from '@margoengine/biomes/presets';
 import { applyMatrix4, boxGeometry, mergeGeometries } from '@margoengine/geometry';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { Material, createInstancedMesh } from '@margoengine/materials';
@@ -185,9 +186,12 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   };
   const scrubSets = [[], [], [], []];
   const bush = (x, z, size) => scrubSets[Math.floor(random() * 4) % 4].push(...place(x, z, size, random() * Math.PI * 2, 0.05));
-  // Outside the fence: the open desert, about one bush every 250 m2 (creosote flats run one every 10 to 40 m2 near the
-  // camera's ground shots; the belt is seen from the air, where this reads as scattered scrub).
-  for (let n = 0; n < 3200; ) {
+  // Outside the fence: the open desert at the desert preset's measured creosote stand, 959 a hectare (Rock Valley,
+  // Nevada; @margoengine/biomes/presets), over the ground less the array: 144,777 bushes. Far ones draw as imposters
+  // (TexturedScatter's distance LOD, KB-SCATTER-TEXTUREDLOD1).
+  const openDesert = 1300 * 1330 - 494 * 444,
+    creosote = presets.desert.plants.find((p) => p.id === 'creosote').density;
+  for (let n = 0, count = Math.round((openDesert / 1e4) * creosote); n < count; ) {
     const x = mix(-620, 680, random()),
       z = mix(-640, 690, random());
     if (inArray(x, z)) continue;
@@ -231,7 +235,8 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   const coverPlaces = [...scrubSets, rockPlaces, pebblePlaces, drives];
   const scatters = cover.map((model, i) => {
     const scatter = TexturedScatter.attach(engine, model, new Float32Array(coverPlaces[i]));
-    shadows.add(scatter.model);
+    shadows.add(scatter.model); // the copies drawn whole
+    shadows.add(scatter); // the imposters
     return scatter;
   });
 
@@ -373,6 +378,8 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
     apply,
     cues,
     models: [...banks, posts],
+    // Settles once every scatter's LOD has drawn (its imposter baked): the page is ready only then.
+    ready: Promise.all(scatters.map((scatter) => scatter.ready)),
     dispose() {
       terrain.dispose();
       clouds.dispose();

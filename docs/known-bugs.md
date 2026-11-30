@@ -1333,7 +1333,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/biomes/tests/desert-density.test.js`). The film drawing its 151 ha of open desert at that density is
   144,777 Shrub 02 bushes of 5,200 to 9,200 triangles each; on the RTX A6000 the stills then took about 5 minutes
   each (3 of 4 inside a 15 minute cap, where all nine stills fitted before), so the film cannot take it until
-  `TexturedScatter` draws far copies cheaper (KB-SCATTER-TEXTUREDLOD1). The film keeps 3,200 until then.
+  `TexturedScatter` draws far copies cheaper (KB-SCATTER-TEXTUREDLOD1). Since 2026-11-30 it does, by default, and the
+  film draws all 144,777 (`Math.round(openDesert / 1e4 * creosote)` from the preset), every scatter's imposters cast
+  through `shadows.add(scatter)`, and the page reports ready once every scatter's LOD has drawn (`film.ready`).
 
 ### Fixed 2026-11-30: the Unity companion's concave collider guard never found its Rigidbody, and bundles passed bounds only Unity checked (exporters audit, Unity C#)
 
@@ -1371,7 +1373,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Clip rate:** the sidecar's `fps` is read by `JsonUtility` as a float and the GLB's `extras.fps` as a double cast to
   float; for some decimals the two may round apart and a clip be refused. Writing `Math.fround(fps)` would settle it.
 
-### Open 2026-11-30: `TexturedScatter` draws every copy at full detail, so a measured shrub density cannot be drawn (KB-SCATTER-TEXTUREDLOD1, scatter)
+### Fixed 2026-11-30: `TexturedScatter` drew every copy at full detail, so a measured shrub density could not be drawn (KB-SCATTER-TEXTUREDLOD1, scatter)
 
 - **Repro:** the Solar Field with its open desert at the desert preset's 959 creosote a hectare (144,777 copies of the
   Poly Haven Shrub 02 scans, 5,200 to 9,200 triangles each, `@margoengine/scatter/textured`): `node tools/shot/cli.mjs
@@ -1409,9 +1411,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scored 11.64 on the strip. The browser test now asserts the LOD is at least as close to the supersampled field as
   whole copies are, and `TexturedScatter` draws with LOD by default from `minCount` (256) copies (`lod: false` keeps
   every copy whole). Tests: packages/lod/test/imposter-transmit.test.js, packages/scatter/test/textured.browser.mjs,
-  packages/scatter/test/textured-lod.test.js ("LOD is the default"). Left: the Solar Field back at 959 a hectare with
-  its work count before and after (this row closes then). Owner: `@margoengine/lod` (the imposter), `@margoengine/scatter`.
+  packages/scatter/test/textured-lod.test.js ("LOD is the default").
+- **The Solar Field at 959 a hectare, work counted (2026-11-30):** four probes (`hook`, `rows-level`, `array`,
+  `warm`) of the-solar-field.shot.json, `--stills` on the RTX A6000, the GPU work counter of tools/shot
+  (`stills.json` `work`), LOD off then on: vertices a frame 14,968,155,210 to 60,575,255 (`hook`), 71,038,865
+  (`rows-level`), 117,956,042 (`array`) and 467,603,849 (`warm`), 32 to 247 times fewer; draws 712 to 742; bound
+  texels 3,078,678,572 to 3,321,686,076 (+7.9 percent, the imposter atlases); instances within 2.8 percent. The near
+  shots match by eye (`hook`: the stones, rocks and aisle scrub the same); over the horizon band the means agree within
+  0.6 levels (`array`, `rows-level`). One look difference stays open as KB-SCATTER-FARSPECK1. Owner: `@margoengine/lod` (the imposter), `@margoengine/scatter`.
 
+
+### Open 2026-11-30: far imposter bushes in the Solar Field read a little fainter than whole ones (KB-SCATTER-FARSPECK1, scatter, lod)
+
+- **Repro:** the `warm` still of the-solar-field.shot.json with LOD on and with `{lod: false}` on the cover scatters
+  (KB-SCATTER-TEXTUREDLOD1's work-count runs): over the open desert beyond the array (rows 420 to 540, columns 1150 to
+  1700 of the 1920 x 1080 still) the mean reads red 116.9 against 115.0, and 15,722 pixels darker than 110 red against
+  18,610. The bushes there are one to three pixels: drawn whole they are hard dark specks, as imposters softer ones.
+- **Cause:** not yet found. Suspects, in order: the far imposters' shadows on the ground (whole bushes cast at every
+  distance the cascades reach; the imposter caster's reach and size there are unmeasured), and the soft coverage of a
+  one-pixel imposter (mean coverage kept, its contrast spread). Next: the same probe with shadows off on both, then a
+  supersampled whole render as truth, as the textured field's bound does. Owner: `@margoengine/scatter`,
+  `@margoengine/lod`.
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1 --out <dir>` with
