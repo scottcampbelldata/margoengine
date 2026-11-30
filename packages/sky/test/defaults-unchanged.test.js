@@ -57,7 +57,8 @@
 // Recorded again 2026-11-30 for bb0f7cac50 (height fog integrated from its near distance, 2026-11-29), which changed the
 // fog WGSL text and the meaning of its scaleHeight float without recording: built from that commit's parent fog.ts the
 // old figures pass. Only fog and fogColour moved; with no scaleHeight (both here) the float is 0 as before and the
-// optical depth is the same expression, so neither draws differently.
+// optical depth is the same expression, so neither draws differently (measured: bit-identical HDR pixels, docs/known-bugs.md
+// KB-SKY-FOGSTART1).
 // Recorded again with KB-SKY-BARECLOUD1 (2026-11-30): under a cloud sheet the fog's fill below the horizon takes the
 // sheet at the horizon and not the cloud underside's share, so the fog WGSL moved; the same commands and uploads, and
 // only bare pixels below the horizon under a sky-coloured haze draw differently.

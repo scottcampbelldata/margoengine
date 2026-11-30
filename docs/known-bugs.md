@@ -4133,6 +4133,12 @@ product of an underflow and an overflow on a steep descent through a thin layer.
 
 [Analytic regression](../packages/sky/test/fog-height-falloff.test.js)
 
+Measured 2026-11-30 for the defaults fingerprint re-recorded in 2ab0aabad1: the sky package built from this
+fix's parent and from main 23838f9c75 drew the defaults' `fog` (density 0.02, start 10, height 0.5, exp) and
+`fogColour` configurations, and no fog, over a ground and twelve boxes (320 x 240, Bloom's HDR scene capture
+at exposure 0, NVIDIA Ampere). Every one of the 230,400 channel values was bit-identical in all three, while
+the fog itself changed 48,041 and 45,070 of the 76,800 pixels: with no scaleHeight neither draws differently.
+
 ### Fixed 2026-11-28: a scene warmed with warmUp drew aerial perspective from empty atmosphere tables, so far hills had no haze (KB-SKY-TABLESKEY1, sky)
 
 - **Repro:** `scripts/web-demos/still-frame.mjs ten-thousand-trees` on main 4469d88656 (it calls `warmUp` of
