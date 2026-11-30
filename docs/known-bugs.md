@@ -332,7 +332,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `rows-level`, the tracks read down the hero aisle, and `drive` shows the slew ring and flanges on the post. Still
   open: the scrub barely reads at film distance, and the controller box is on the post's far face from the `drive`
   camera.
-### Open 2026-11-30: the timber-valley blowup's mid bounce reads over 100 percent: airlight taken out, 0.5 points left (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, tools/shot)
+
+### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1 --out <dir>` with
   every package built at the commit: mid T6 bounce 101.65 percent (bound 29.7 to 100; diffuse 0.990, so the sun is
@@ -349,7 +350,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `keepInput` (same probe hash). Mid bounce 101.65 to 100.54 (se 0.55, 610 lit and 410 shadowed pixels over 15
   frames); early 99.59 to 97.97. Regression: `packages/headless/tests/look-clean.test.js` (KB-LOOK-TV-HAZEBOUNCE1),
   `packages/sky/test/entries.test.js`, `tests/shot-light-aov.test.js`.
-- **Open, part 2:** 100.54 is still about 1.5 points over the 99 the light gives. Not traced: light other than the sun
+- **Part 2, as it stood:** 100.54 was still about 1.5 points over the 99 the light gives. Not traced: light other than the sun
   and sky on the shadowed ground (the fires), or the albedo AOV against the albedo the ground is shaded with. Before
   the haze the GTAO pass is not in the light either. The bound stays at 100.
 - **Ruled out (2026-11-30):** the fires' light on the ground. With every flame volume's ground glow off (the timber
@@ -358,6 +359,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the light with it (diffuse falls, bound 10 to 35), bounce 10.2, so that is no A/B. Next: the albedo AOV against the
   albedo the terrain shades with (wet, burnt and detail layers), and the sky light each mask's ground sees (normals,
   open sky).
+- **Cause, part 2 (fixed 2026-11-30):** the shot page coded each albedo mask with a 1/2.2 power, and `albedoOf` and
+  `bounce` decode the masks with the sRGB curve of IEC 61966-2-1: dark ground read 7 percent bright at albedo 0.05 and
+  1.5 percent dark at 0.2, so lit and shadowed ground of one stratum were divided by the wrong albedos. The terrain's
+  capture itself is right (its `base` is the lit shader's `terrainColor`, wet and contact layers included).
+  `SceneTargets` now declares `targetSrgb` for output expressions and the page codes its masks with it. Mid bounce
+  100.54 to 99.87 (se 0.26, 1344 lit and 235 shadowed pixels, 15 frames), early 97.97 to 99.36 (se 0.99); diffuse
+  0.990, so about 99 is expected. Every look check of the blowup passes (`.lane` render hbsrgb, RTX A6000). Regression:
+  `packages/post/test/scene-targets.test.js` (targetSrgb), `packages/scenes/test/timber-shot-albedo.test.js`.
 
 ### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
