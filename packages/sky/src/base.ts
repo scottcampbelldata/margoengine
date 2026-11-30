@@ -225,7 +225,10 @@ export interface SkyFireSpot {
 export interface SkyNightOptions {
   zenithColor?: Vec3;
   horizonColor?: Vec3;
-  /** The moon disc's colour and radiance, linear RGB. Default [6.4, 7.6, 9.6]: brighter than the cloud it lights. */
+  /**
+   * The moon disc's colour and radiance, linear RGB. Default [6.4, 7.6, 9.6] on a backdrop; on a sky that lights the
+   * scene, cd/m2, by default the moon's lux through the air spread over the disc drawn (KB-SKY-NIGHTGAIN1).
+   */
   moonColor?: Vec3;
   moonDirection?: Vec3;
   /** Angular radius in radians, between 0 and PI / 2 (exclusive). Default 0.038. */
@@ -446,9 +449,13 @@ const luminance = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.07
 const UNLIT_MOON_COLOR: Vec3 = [0.25, 0.45, 0.75];
 // The lighting moon's direction when no stylized night is set (Margo choice).
 const DEFAULT_MOON: Vec3 = [-0.3, 0.22, -1];
-// The fallback night gradient (no `night` option), cd/m2: Margo design values, a moonlit blue darkening to the zenith.
+// The fallback night gradient (no `night` option): Margo design values, a moonlit blue darkening to the zenith, for a
+// backdrop sky. A sky that lights the scene draws the measured dark sky in cd/m2 (night.ts DARK_SKY, Krisciunas and
+// Schaefer 1991 eq. 2: 2.515e-4 at the zenith, 2.65 times that on the horizon) in these hues (KB-SKY-NIGHTGAIN1).
 const FALLBACK_NIGHT_HORIZON = [0.012, 0.019, 0.038] as const,
-  FALLBACK_NIGHT_ZENITH = [0.003, 0.006, 0.02] as const;
+  FALLBACK_NIGHT_ZENITH = [0.003, 0.006, 0.02] as const,
+  MEASURED_NIGHT_ZENITH = 2.5147e-4,
+  MEASURED_NIGHT_HORIZON = 6.6719e-4;
 // Where the stylized night draws its moon when it does not place one: the default in night.ts write (Margo choice).
 const NIGHT_MOON_DIRECTION: Vec3 = [0.4, 0.7, 0.5];
 /** Least diffuse light (linear RGB) the `environment` fallback gives any side, by day and by night. */
@@ -546,7 +553,8 @@ export interface SkyFeatures {
   night?: {
     readonly wgsl: string;
     validate(night: SkyNightOptions): void;
-    write(values: Float32Array, night: SkyNightOptions, time: number): void;
+    /** `measured`: the sky lights the scene, so the defaults are the measured night in cd/m2 (KB-SKY-NIGHTGAIN1). */
+    write(values: Float32Array, night: SkyNightOptions, time: number, measured?: boolean): void;
   };
   fog?: {
     validate(fog: SkyFogOptions): void;
@@ -735,6 +743,8 @@ export class Sky implements EnginePlugin {
    * that only draws a backdrop draws its night colours as they are.
    */
   nightScale = 1;
+  // The sky lights the scene with balance: its night defaults are the measured night in cd/m2 (KB-SKY-NIGHTGAIN1).
+  private measuredNight = false;
   /**
    * The share of a light at elevation sine `up` a cloud deck passes, set by `VolumetricClouds` (its `dimLight`, on by
    * default) and cleared when they go: the sun's engine light (`lights[0]`) and the moonlight under the cloud
@@ -1308,6 +1318,7 @@ export class Sky implements EnginePlugin {
       balanced = lights && this.options.balance !== false && this.lightScale > 0;
     this.pictureScale = balanced ? this.lightScale : 1;
     this.nightScale = balanced ? this.luxScale / this.lightScale : 1;
+    this.measuredNight = balanced;
     // The moon's strength in the sky's units: what the picture draws at pictureScale meets lights[1] in engine units.
     this.values[31] = this.lights[1].direction[3] / (this.pictureScale || 1);
     if (lights)
@@ -1372,13 +1383,15 @@ export class Sky implements EnginePlugin {
       k = this.nightScale;
     this.values[63] = +!!n;
     if (!n) {
-      // The fallback night gradient: horizon and zenith luminance, cd/m2 (Margo design values), into the sky's units.
+      // The fallback night gradient: horizon and zenith luminance, cd/m2, into the sky's units.
+      const h = this.measuredNight ? MEASURED_NIGHT_HORIZON / luminance(FALLBACK_NIGHT_HORIZON) : 1,
+        z = this.measuredNight ? MEASURED_NIGHT_ZENITH / luminance(FALLBACK_NIGHT_ZENITH) : 1;
       for (let i = 0; i < 3; i++) {
-        this.values[44 + i] = FALLBACK_NIGHT_HORIZON[i] * k;
-        this.values[40 + i] = FALLBACK_NIGHT_ZENITH[i] * k;
+        this.values[44 + i] = FALLBACK_NIGHT_HORIZON[i] * h * k;
+        this.values[40 + i] = FALLBACK_NIGHT_ZENITH[i] * z * k;
       }
     } else {
-      this.features.night!.write(this.values, n, this.seconds);
+      this.features.night!.write(this.values, n, this.seconds, this.measuredNight);
       // cd/m2 into the sky's units (KB-SKY-NIGHTGAIN1): the dome, the disc and the stars. The glow takes the disc's tint
       // at no more than its own level in cd/m2 (night.ts), so its strength carries the factor the scaled tint loses.
       const top = Math.max(this.values[52], this.values[53], this.values[54]);
@@ -1387,7 +1400,8 @@ export class Sky implements EnginePlugin {
         this.values[44 + i] *= k;
         this.values[52 + i] *= k;
       }
-      this.values[57] *= Math.max(1, top * k) / Math.max(1, top);
+      // A measured moonlit sky (negative, cd/m2) takes nightScale as the dome does.
+      this.values[57] *= this.values[57] < 0 ? k : Math.max(1, top * k) / Math.max(1, top);
       this.values[58] *= k;
       // The moon presets of lighting.moon (moonLook) change the disc the night draws: its colour and its width.
       const look = this.disc;

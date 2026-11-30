@@ -1350,6 +1350,16 @@ replaces the separate preset moon; leave `lighting.moon` unset with it. The shad
 while `night` is set: setting or clearing `sky.options.night` compiles the sky, fog, reflection and lighting
 shaders again on the next frame, as a model switch does; editing its fields recompiles nothing.
 
+Those defaults are for a backdrop sky. A sky that lights the scene (`lighting`, balanced) reads its night colours as
+luminance in cd/m2 and draws them at its lux scale, and its unset colours are the measured night instead
+(KB-SKY-NIGHTGAIN1): the dark sky of Krisciunas and Schaefer (PASP 103, 1991, eq. 2 and 3), 79 nL (2.5e-4 cd/m2) at
+the zenith and `DARK_SKY.horizon`, 2.65 times that, on the horizon with `hazeDensity` 1.84 so the gradient follows their
+airmass curve; the moonlit sky of their eq. 15 and 21 (Rayleigh and aerosol scattering of the moon's light, about
+3e-3 cd/m2 a quarter of the sky from a full moon) in place of the stylized glow, `glowIntensity` (default 1) a factor
+on it; and a disc whose luminance carries the moon's lux through the air over the disc drawn and its lit share
+(`moonSize` 0.038 spreads a full moon's 0.27 lux over a disc 8.4 times as wide as the real one). Set colours stay as
+given. The hues are the stylized ones; at these levels `NightVision` (`@margoengine/tonemap/night`) shows rod blue.
+
 ### Moon presets
 
 Call a moon by name. `night.moonPhase` takes a phase name, and `lighting.moon` takes `brightness` and `color`

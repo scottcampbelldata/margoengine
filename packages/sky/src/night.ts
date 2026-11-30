@@ -15,6 +15,35 @@ import { moonPhase, moonWaning } from './moon-phase.js';
 // disc went to this radiance the glow went with it, eight times brighter, and drew a white halo some 14 degrees round
 // (KB-GPUMAIN1, the Vite starter's moon check). A colour up to 1 draws the glow as before.
 const NIGHT_MOON_COLOR = [6.4, 7.6, 9.6] as const;
+// The measured night of a sky that lights the scene (KB-SKY-NIGHTGAIN1 step 4), in cd/m2; the sky takes it into its
+// own units with nightScale, so it draws and lights at the lux scale. K. Krisciunas and B. E. Schaefer, "A model of the
+// brightness of moonlight", PASP 103:1033-1039, 1991, doi:10.1086/132921: the dark sky at the zenith is 79 nL in V
+// (their B_zen, 21.587 mag/arcsec^2; Leinert et al., "The 1997 reference of diffuse night sky brightness", A&AS 127,
+// 1998, give 1.7e-4 cd/m2 for the darkest sites) and away from it B_zen 10^(-0.4 k (X - 1)) X (their eq. 2), X the
+// airmass (1 - 0.96 sin^2 z)^(-1/2) (eq. 3), k 0.172 the V extinction they use: 2.65 times the zenith at the horizon.
+// The moonlit sky adds f(rho) I* 10^(-0.4 k X_moon) (1 - 10^(-0.4 k X)) nL (eq. 15), the scattering function
+// f(rho) = 10^5.36 (1.06 + cos^2 rho) + 10^(6.15 - rho / 40) (eq. 21; under 10 degrees the aureole 6.2e7 rho^-2,
+// taken where it is the larger so the two join), I* the moon above the air in foot-candles (eq. 20). One nanolambert
+// is 1e-9 x 10^4 / pi cd/m2. The disc's luminance is the moon's lux through the air spread over the disc drawn (a disc
+// drawn wider than the real 0.259 degrees keeps the moon's light, not its 4,880 cd/m2 surface) and its lit share. The
+// hues stay the stylized night's: at these levels night vision (NightVision) shows rod blue whatever the hue.
+const NANOLAMBERT = 1e-5 / Math.PI,
+  DARK_ZENITH = 79 * NANOLAMBERT,
+  EXTINCTION = 0.172,
+  airmass = (up: number) => 1 / Math.sqrt(1 - 0.96 * (1 - up * up)),
+  darkSky = (x: number) => DARK_ZENITH * 10 ** (-0.4 * EXTINCTION * (x - 1)) * x,
+  luminance = (c: readonly number[]) => 0.2126 * c[0]! + 0.7152 * c[1]! + 0.0722 * c[2]!,
+  hue = (c: readonly number[], y: number) => c.map((v) => (v * y) / luminance(c)),
+  ZENITH_HUE = [0.015, 0.025, 0.065],
+  HORIZON_HUE = [0.08, 0.09, 0.15],
+  // The haze the stylized gradient mix(zenith, horizon, (1 - y)^(2.5 / haze)) takes to follow eq. 2 between the two:
+  // within 0.1 of it at every elevation (0.095 at 11.5 degrees, 0.002 at 30).
+  MEASURED_HAZE = 1.84;
+/**
+ * The dark night sky's luminance in cd/m2 at the zenith and on the horizon (Krisciunas and Schaefer 1991, eq. 2 and 3):
+ * what a lit sky's night draws by default.
+ */
+export const DARK_SKY = Object.freeze({ zenith: darkSky(1), horizon: darkSky(airmass(0)) });
 /** Stylized night (`night` option): gradient, twinkling stars and a phased moon with glow. */
 export const night: NonNullable<SkyFeatures['night']> = {
   wgsl: `// Star-cell hash: the PCG hash (M. O'Neill, PCG, 2014; GPU form in Jarzynski and Olano, "Hash Functions for GPU
@@ -60,6 +89,12 @@ fn stylizedNight(r:vec3f,footprint:f32)->vec3f {
   let earthshine=0.02*(1.0-params.x);
   color=mix(color,gradient,cover)+frame.nightMoonColor.rgb*(0.8+0.2*limb)*(smoothstep(0.0,0.02,lit)+earthshine)*cover;
  }
+ if(params.y<0.0){
+  // Measured moonlit sky (a lit sky): -params.y is I* 10^(-0.4 k X_moon) in cd/m2 a nanolambert of f, in sky units.
+  let rho=max(degrees(acos(cosine)),0.25);let up=max(r.y,0.0);let x=inverseSqrt(1.0-0.96*(1.0-up*up));
+  let f=pow(10.0,5.36)*(1.06+cosine*cosine)+max(pow(10.0,6.15-rho/40.0),6.2e7/(rho*rho));
+  let tint=frame.nightMoonColor.rgb;return color+tint/max(dot(tint,vec3f(0.2126,0.7152,0.0722)),1e-30)*(-params.y)*f*(1.0-pow(10.0,-0.0688*x));
+ }
  let glow=frame.nightMoonColor.rgb;return color+glow/max(1.0,max(glow.r,max(glow.g,glow.b)))*pow(max(cosine,0.0),32.0)*params.y*0.35;
 }
 `,
@@ -83,21 +118,34 @@ fn stylizedNight(r:vec3f,footprint:f32)->vec3f {
     if (n.moonSize !== undefined && !(Math.fround(n.moonSize) > 0 && Math.fround(n.moonSize) < Math.PI / 2))
       throw new RangeError('Moon size must be between 0 and PI / 2');
   },
-  write(v, n, time) {
+  write(v, n, time, measured) {
     // The default must equal base.ts NIGHT_MOON_DIRECTION, which the lighting moon takes (pinned in sky.test.js).
     const d = n.moonDirection ?? [0.4, 0.7, 0.5],
       length = Math.hypot(d[0], d[1], d[2]),
-      size = n.moonSize ?? 0.038;
-    v.set(n.zenithColor ?? [0.015, 0.025, 0.065], 40);
+      size = n.moonSize ?? 0.038,
+      phase = moonPhase(n.moonPhase ?? 0.85);
+    v.set(n.zenithColor ?? (measured ? hue(ZENITH_HUE, DARK_SKY.zenith) : ZENITH_HUE), 40);
     v[43] = Math.max(0, n.starTwinkleIntensity ?? 1);
-    v.set(n.horizonColor ?? [0.08, 0.09, 0.15], 44);
-    v[47] = Math.max(0, n.hazeDensity ?? 1);
+    v.set(n.horizonColor ?? (measured ? hue(HORIZON_HUE, DARK_SKY.horizon) : HORIZON_HUE), 44);
+    v[47] = Math.max(0, n.hazeDensity ?? (measured ? MEASURED_HAZE : 1));
     for (let i = 0; i < 3; i++) v[48 + i] = d[i] / length;
     v[51] = Math.cos(size);
-    v.set(n.moonColor ?? NIGHT_MOON_COLOR, 52);
     v[55] = Math.sin(size);
-    v[56] = moonPhase(n.moonPhase ?? 0.85);
-    v[57] = Math.max(0, n.glowIntensity ?? 1.2);
+    v[56] = phase;
+    if (measured) {
+      // The moon above the air (eq. 20, foot-candles) and through the air toward it; 0 with the moon set.
+      const a = (Math.acos(phase) * 180) / Math.PI,
+        up = d[1] / length,
+        through = up > 0 ? 10 ** (-0.4 * (3.84 + 0.026 * a + 4e-9 * a ** 4) - 0.4 * EXTINCTION * airmass(up)) : 0,
+        lux = through * 10.7639,
+        disc = lux / (Math.PI * Math.sin(size) ** 2 * Math.max(0.01, (phase + 1) / 2));
+      v.set(n.moonColor ?? hue(NIGHT_MOON_COLOR, disc), 52);
+      // Negative: the shader draws the measured moonlit sky, this factor on f(rho) (1 - 10^(-0.4 k X)).
+      v[57] = -Math.max(0, n.glowIntensity ?? 1) * through * NANOLAMBERT;
+    } else {
+      v.set(n.moonColor ?? NIGHT_MOON_COLOR, 52);
+      v[57] = Math.max(0, n.glowIntensity ?? 1.2);
+    }
     v[58] = Math.max(0, n.starIntensity ?? 0.8);
     v[59] = time;
     // Flags: 2 turns the lit limb toward the sun; 3 lights the left limb, for a waning phase name.

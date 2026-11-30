@@ -13,7 +13,7 @@ import {
 } from '../dist/index.js';
 import { Sky as SkyBase, SUN_ILLUMINANCE } from '../dist/base.js';
 import { bruneton } from '../dist/bruneton.js';
-import { night } from '../dist/night.js';
+import { DARK_SKY, night } from '../dist/night.js';
 import { translateWGSL } from '../../webgl2-compat/dist/glsl.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
@@ -223,10 +223,15 @@ test('bright and dim: a supermoon 1.164 times as bright with a disc 1.079 times 
   h.frame();
   const base = lux(),
     v0 = uniforms(h);
-  // The disc's colour is a luminance in cd/m2, taken into the sky's units by nightScale (KB-SKY-NIGHTGAIN1).
+  // The disc's colour is a luminance in cd/m2, taken into the sky's units by nightScale (KB-SKY-NIGHTGAIN1): the
+  // moon's lux through the air over the disc drawn (step 4).
   assert.ok(sky.nightScale > 0 && sky.nightScale < 1e-3, `nightScale ${sky.nightScale}`);
+  const disc = ks(1, UP) / (Math.PI * Math.sin(0.038) ** 2);
   [6.4, 7.6, 9.6].forEach((c, i) =>
-    assert.ok(Math.abs(v0[52 + i] / Math.fround(c * sky.nightScale) - 1) < 1e-6, 'no preset: the night colour'),
+    assert.ok(
+      Math.abs(v0[52 + i] / ((c / luminance([6.4, 7.6, 9.6])) * disc * sky.nightScale) - 1) < 1e-5,
+      'no preset: the measured disc',
+    ),
   );
   sky.options.lighting.moon = { brightness: 'bright' };
   h.frame();
@@ -325,4 +330,52 @@ test('KB-SKY-NIGHTGAIN1: the full moon at the zenith is 2.467e-6 of the noon sun
     assert.equal(sky.lights[1].direction[3], 0.5);
     sky.dispose();
   }
+});
+
+// KB-SKY-NIGHTGAIN1 step 4: a lit sky's night defaults were design values read as cd/m2 (zenith about 0.026, the disc
+// 9.6 against the real moon's light). They are now measured: the dark sky of Krisciunas and Schaefer 1991 (eq. 2 and 3,
+// 79 nL at the zenith), the moonlit sky (eq. 15 and 21) and the disc carrying the moon's lux. A backdrop keeps its look.
+test('KB-SKY-NIGHTGAIN1: a lit sky draws the measured night: dark sky, moonlit sky and a disc carrying the moon\'s lux', () => {
+  const nl = 1e-5 / Math.PI,
+    X = (up) => 1 / Math.sqrt(1 - 0.96 * (1 - up * up));
+  assert.ok(Math.abs(DARK_SKY.zenith / (79 * nl) - 1) < 1e-12, '79 nL at the zenith');
+  assert.ok(Math.abs(DARK_SKY.zenith - 2.5146e-4) < 1e-8, 'within the 1.7e-4 to 3e-4 cd/m2 measured at dark sites');
+  assert.ok(Math.abs(DARK_SKY.horizon / DARK_SKY.zenith - 10 ** (-0.4 * 0.172 * (X(0) - 1)) * X(0)) < 1e-12);
+  assert.ok(Object.isFrozen(DARK_SKY));
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
+  const sky = new Sky({ hours: 23, timeScale: 0, night: { moonDirection: [-0.45, 0.42, -1], moonPhase: 'full' }, lighting: { intensity: LUX, moon: {} } });
+  h.engine.use(sky);
+  h.frame();
+  const v = uniforms(h),
+    k = sky.nightScale;
+  assert.ok(Math.abs(k - 1 / sky.pictureScale) < 1e-6 * k, 'on the lux scale the night draws at 1');
+  assert.ok(Math.abs(luminance(v.slice(40, 43)) / (DARK_SKY.zenith * k) - 1) < 1e-5, 'the zenith');
+  assert.ok(Math.abs(luminance(v.slice(44, 47)) / (DARK_SKY.horizon * k) - 1) < 1e-5, 'the horizon');
+  assert.equal(v[47], Math.fround(1.84), 'the gradient follows eq. 2');
+  // The moonlit sky: -v[57] is I* 10^(-0.4 k X_moon) in cd/m2 a nanolambert, in the sky's units.
+  const through = ks(1, UP) / 10.7639;
+  assert.ok(Math.abs(-v[57] / (through * nl * k) - 1) < 1e-5, 'the moonlit sky');
+  // 90 degrees from a full moon at the zenith, overhead air: about 2.9e-3 cd/m2, a dozen times the dark sky.
+  const f = 10 ** 5.36 * 1.06 + 10 ** (6.15 - 90 / 40),
+    lit90 = f * (ks(1, 1) / 10.7639) * nl * (1 - 10 ** (-0.4 * 0.172));
+  assert.ok(lit90 > 2.5e-3 && lit90 < 3.2e-3, `moonlit sky ${lit90}`);
+  assert.ok(Math.abs(luminance(v.slice(52, 55)) / ((ks(1, UP) / (Math.PI * Math.sin(0.038) ** 2)) * k) - 1) < 1e-5, 'the disc');
+  // A set value stays the page's; glowIntensity is a factor on the measured moonlit sky.
+  sky.options.night = { ...sky.options.night, zenithColor: [0.001, 0.002, 0.003], glowIntensity: 0.5 };
+  h.frame();
+  const w = uniforms(h);
+  assert.ok(Math.abs(w[41] / (0.002 * k) - 1) < 1e-5);
+  assert.ok(Math.abs(w[57] / v[57] - 0.5) < 1e-5);
+  // A backdrop (no lighting) draws the design night as before, and its glow is the stylized one.
+  const b = optionalGPU(),
+    backdrop = new Sky({ hours: 23, timeScale: 0, night: {} });
+  b.engine.use(backdrop);
+  b.frame();
+  const u = uniforms(b);
+  assert.deepEqual([...u.slice(40, 43)], [0.015, 0.025, 0.065].map(Math.fround));
+  assert.equal(u[57], Math.fround(1.2));
+  // The shader draws the moonlit sky only for the measured night (a negative glow).
+  assert.ok(night.wgsl.includes('if(params.y<0.0){'));
+  assert.ok(night.wgsl.includes('max(pow(10.0,6.15-rho/40.0),6.2e7/(rho*rho))'));
 });

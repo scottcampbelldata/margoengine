@@ -98,7 +98,7 @@ export interface SkyFeatures {
     night?: {
         readonly wgsl: string;
         validate(night: SkyNightOptions): void;
-        write(values: Float32Array, night: SkyNightOptions, time: number): void;
+        write(values: Float32Array, night: SkyNightOptions, time: number, measured?: boolean): void;
     };
     fog?: {
         validate(fog: SkyFogOptions): void;

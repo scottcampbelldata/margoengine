@@ -88,6 +88,11 @@
 // sky as before (nightScale 1), and only its environment's ground below the horizon at night differs.
 // Recorded again with KB-SKY-DAWNFLOOR1 (2026-11-30): day-goldenHour and day-dawn upload their lower diffuse floors
 // (lighting.ambient.day) in the light buffer; no WGSL changed and every other configuration is unchanged.
+// Recorded again with KB-SKY-NIGHTGAIN1 step 4 (2026-11-30): a sky that lights the scene draws the measured night
+// (Krisciunas and Schaefer 1991: the dark sky, the moonlit sky and a disc carrying the moon's lux) where it was given
+// design colours, so `lighting` and the day presets upload new night colours and glow in their night frames, and the
+// stylized night's WGSL gained the moonlit-sky branch, so every configuration with the night entry (night, skyMoon and
+// the day presets) changed text. A backdrop's night (night, skyMoon) uploads and draws as before.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

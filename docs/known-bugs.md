@@ -248,6 +248,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   on the lux scale (9529257e72); their sky `exposure` and hand night colours wait for step 4's measured dome.
   Stills to judge again, the night look changed: Timber Valley ridge, town and fire-line at hour 22, every `sunScene`
   night, Fitzgerald fz007 and fz008, Fauld fr117, snowNight, whiteout, and every SkyMoon, Milky Way or aurora shot.
+  Step 4, the dome: a sky that lights the scene draws the measured night where it took design colours read as cd/m2
+  (zenith 0.026, the disc 9.6): Krisciunas and Schaefer's dark sky (79 nL, 2.5e-4 cd/m2 at the zenith, 2.65 times on
+  the horizon, eq. 2 and 3; `DARK_SKY` of `@margoengine/sky/night`, and the fallback gradient), their moonlit sky
+  (eq. 15 and 21) in place of the stylized glow, and a disc carrying the moon's lux through the air over the disc
+  drawn (`packages/sky/test/moonlight.test.js`). A backdrop sky keeps its design night. Still open in step 4: the
+  stylized stars' measured magnitudes, the Milky Way, aurora and `AstroSky` on the lux scale, Hillaire's baked night,
+  the fog's night constant (fog.ts) and the night floors (`skyEnvironmentFloor.night`, day-presets NIGHT_FLOOR, sun.ts,
+  snowNight's ambient); the snowNight and whiteout kits' hand colours and sky `exposure`. Open beside it: day/night
+  pages lit at intensity 1 to 6 (the-night-city, storm-light, voxel-sandbox, windy-meadow, gameplay-sandbox,
+  mountain-day, night-storm-sky, the-sky-clock) now draw their night dome at their own scale, black against their
+  hand-set moons; how a day/night cycle crosses to the lux scale is with the manager.
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 

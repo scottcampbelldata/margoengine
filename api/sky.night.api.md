@@ -6,6 +6,11 @@
 import { EngineKernel, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 
+export const DARK_SKY: Readonly<{
+    zenith: number;
+    horizon: number;
+}>;
+
 export const night: NonNullable<SkyFeatures['night']>;
 
 // Not exported from this entry, but used by the exports above:
@@ -137,7 +142,7 @@ interface SkyFeatures {
     night?: {
         readonly wgsl: string;
         validate(night: SkyNightOptions): void;
-        write(values: Float32Array, night: SkyNightOptions, time: number): void;
+        write(values: Float32Array, night: SkyNightOptions, time: number, measured?: boolean): void;
     };
     fog?: {
         validate(fog: SkyFogOptions): void;
