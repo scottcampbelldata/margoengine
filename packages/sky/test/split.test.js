@@ -1,6 +1,9 @@
 // Recorded again with KB-SKY-BARECLOUD1 (2026-11-30): under a cloud sheet the fog's fill below the horizon takes the
 // sheet at the horizon and not the cloud underside's share, so the fog WGSL moved; the same commands and uploads, and
 // only bare pixels below the horizon under a sky-coloured haze draw differently.
+// Recorded again with KB-FILMS-TREELINESTILLS1 (2026-11-30): the fog's uniform gained the aerosol row (fog[20]) and its
+// WGSL the haze's own light (hazeOwn), so every trace with fog (night-fog, stage-sky, afterlight, meadow, preetham and
+// preetham-clouds-fog) changed text and uploads; a sky-coloured haze under its own aerosol light draws differently.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

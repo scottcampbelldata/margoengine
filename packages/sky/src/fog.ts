@@ -31,7 +31,17 @@ const CLEAR_FILL = 'color=skyRadiance(normalize(vec3f(ray.x,max(0.0001,ray.y),ra
       .replace(UNDERSIDE, 'if(!bare&&frame.moonColor.w>0.0&&frame.clouds.x>0.0){');
 const fragment = `
 @group(0) @binding(3) var sceneDepth:texture_depth_2d;
-@group(0) @binding(4) var<uniform> fog:array<vec4f,20>;
+@group(0) @binding(4) var<uniform> fog:array<vec4f,21>;
+// The aerosol's own light (fog[20], KB-FILMS-TREELINESTILLS1): g, D (1 - albedo ambient), D albedo zenithSun and the
+// air's green Rayleigh per density. A share m of the haze is aerosol, whose source is the sky's ambient share plus the
+// sun times its Cornette-Shanks phase; the source rises linearly in optical depth to the value that makes an unblocked
+// ray the horizon sky, so the haze colour is L - m w max(L - S, 0), w = x e^-x / (1 - e^-x): exactly L at full opacity.
+fn hazeOwn(c:vec3f,ray:vec3f,x:f32)->vec3f {
+ let h=fog[20];let g=h.x;let nu=dot(ray,frame.sun.xyz);let q=max(1.0+g*g-2.0*g*nu,0.01);
+ let own=c*(1.0-h.y)+h.z*frame.sunlight.rgb*(0.1193662*(1.0-g*g)*(1.0+nu*nu)/((2.0+g*g)*q*sqrt(q)));
+ var w=1.0-0.5*x;if(x>=1e-3){w=x*exp(-x)/(1.0-exp(-x));}
+ return c-(1.0-clamp(h.w*exp(-max(frame.eye.y,0.0)/8000.0),0.0,1.0))*w*max(c-own,vec3f(0.0));
+}
 // The haze's light below the eye (fog.lightDecay in fog[19].xyz, KB-SKY-HAZEBELOW1): a ray going down at sine down
 // meets haze lit less than the haze at the eye, by e^(-k tau) at a vertical optical depth tau under it (the two-stream
 // diffusion mode). In a layer the same in every horizontal direction the vertical optical depth to a point is down
@@ -69,6 +79,7 @@ ${fireTrackWgsl('fireHaze', (part) => `fog[${part ? 4 : 3}u+2u*i]`)}@fragment fn
  // shortcut: homogeneous distance haze, use volumetric scattering for local weather and light shafts.
  // A zero footprint takes the sky's gradient without the stylized night's stars and moon.
  let ray=offset/max(distance,0.0001);var color=fog[1].rgb;if(fog[1].w<0.5){color=skyRadiance(normalize(vec3f(ray.x,max(0.0001,ray.y),ray.z)),0.0);
+ if(fog[20].y+fog[20].z>0.0){color=hazeOwn(color,ray,x);}
  if(frame.moonColor.w>0.0&&frame.clouds.x>0.0){let under=(overcastLight(1.0)*(${(9 / 7).toFixed(6)}*(1.0+2.0*max(ray.y,0.0))/3.0)+vec3f(0.006,0.01,0.02)*frame.moonColor.w)*(1.0-clamp(frame.sun.w,0.0,1.0));color=mix(color,under,clamp(frame.clouds.x,0.0,1.0));}
 
  // The clear air's blue-weighted share of the haze (fog.rayleigh, KB-SKY-HAZETINT1): per channel the in-scatter of
@@ -186,6 +197,86 @@ export function fogAirLight(
   }) as [number, number, number];
 }
 
+const HAZE_RANGES = [
+  ['asymmetry', -0.99, 0.99],
+  ['albedo', 0, 1],
+  ['ambient', 0, 1],
+] as const;
+/** The scale height, metres, of the haze's light path when the fog has no `scaleHeight`: the sky's own haze layer. */
+const HAZE_HEIGHT = 1200;
+
+/** The aerosol options of a sky-coloured fog (`SkyFogOptions`). */
+interface FogHazeOptions {
+  asymmetry?: number;
+  albedo?: number;
+  ambient?: number;
+  airlight?: 'haze' | 'horizon';
+}
+
+/**
+ * The fog uniform's aerosol row (fog[20]) for `fog` and the zenith sun `zenithSun` in sky units (`Sky.zenithSun`): the
+ * asymmetry g, D (1 - albedo ambient), D albedo zenithSun and the air's green Rayleigh scattering per unit density, with
+ * D = e^(-density H) the share of single-scattered light (H the `scaleHeight`, or 1,200 m). All 0 for a fixed `color`
+ * or `airlight: 'horizon'`, which draw the horizon's colour as before.
+ */
+function fogHazeUniform(
+  fog: { density?: number; scaleHeight?: number; color?: unknown; rayleigh?: readonly number[] } & FogHazeOptions,
+  zenithSun: number,
+): [number, number, number, number] {
+  if (fog.color || fog.airlight === 'horizon') return [0, 0, 0, 0];
+  const density = fog.density ?? 0.01,
+    D = Math.exp(-density * (fog.scaleHeight || HAZE_HEIGHT)),
+    albedo = fog.albedo ?? 0.9;
+  return [
+    fog.asymmetry ?? 0.8,
+    D * (1 - albedo * (fog.ambient ?? 0.45)),
+    D * albedo * zenithSun,
+    (fog.rayleigh ?? FOG_RAYLEIGH)[1] / Math.max(density, 1e-9), // float division: per unit of the haze's density
+  ];
+}
+
+/**
+ * The sky fog's colour along a ray, red, green and blue in sky units before the exposure, as the fog shader computes it
+ * before its cloud, tint and below-the-eye factors (KB-FILMS-TREELINESTILLS1): `horizon` is the sky's colour toward the
+ * ray at the horizon (`skyRadiance`), `sun` the sun in sky units (the sky's sunlight times `Sky.zenithSun`), `nu` the
+ * cosine from the ray to the sun, `eyeY` the eye's height and `x` the fog's exponent (opacity 1 - e^(-x)).
+ *
+ * The haze's extinction is `density`; the clear air's green Rayleigh scattering at the eye's height is its share a and
+ * keeps the horizon's light, as Koschmieder's law has it (H. Koschmieder, "Theorie der horizontalen Sichtweite", 1924).
+ * The rest, m = 1 - a, is aerosol, whose light is its own source (S. Q. Duntley, "The reduction of apparent contrast by
+ * the atmosphere", JOSA 1948, https://doi.org/10.1364/JOSA.38.000179): the sun times albedo times the Cornette-Shanks
+ * phase at `asymmetry` (W. M. Cornette and J. G. Shanks, Applied Optics 1992, https://doi.org/10.1364/AO.31.003152), as
+ * N. Hoffman and A. J. Preetham's in-scatter takes it ("Rendering Outdoor Light Scattering in Real Time", GDC 2002; A. J.
+ * Preetham, P. Shirley and B. Smits, SIGGRAPH 1999, https://doi.org/10.1145/311535.311545), plus the sky's light
+ * scattered more than once, `ambient` times albedo of the horizon's (the isotropic multiple-scattering term of S.
+ * Hillaire, EGSR 2020, https://doi.org/10.1111/cgf.14050). D = e^(-density H) weighs it against a thick fog, whose
+ * light is diffused to the horizon's (H the `scaleHeight` or 1,200 m). Along the ray the source rises linearly in
+ * optical depth to the value at which an unblocked ray is the horizon sky (E. Bruneton and F. Neyret's boundary, EGSR
+ * 2008, https://doi.org/10.1111/j.1467-8659.2008.01245.x), so the haze colour is horizon - m w max(horizon - S, 0) with
+ * w = x e^(-x) / (1 - e^(-x)): the local source for a short ray, the horizon exactly at full opacity, and never brighter
+ * than the horizon. A fixed `color` or `airlight: 'horizon'` returns `horizon`.
+ * @example fogHazeLight({ density: 6e-5 }, [0.45, 0.8, 1.1], [3, 3, 2.8], -0.93, 3870, 0.46); // darker than the horizon away from the sun
+ */
+export function fogHazeLight(
+  fog: { density?: number; scaleHeight?: number; color?: unknown; rayleigh?: readonly number[] } & FogHazeOptions,
+  horizon: readonly number[],
+  sun: readonly number[],
+  nu: number,
+  eyeY: number,
+  x: number,
+): [number, number, number] {
+  const [g, keep, lit, air] = fogHazeUniform(fog, 1);
+  if (!(keep + lit > 0)) return [horizon[0], horizon[1], horizon[2]];
+  const q = Math.max(1 + g * g - 2 * g * nu, 0.01),
+    phase = ((3 / (8 * Math.PI)) * (1 - g * g) * (1 + nu * nu)) / ((2 + g * g) * q * Math.sqrt(q)),
+    w = x < 1e-3 ? 1 - 0.5 * x : (x * Math.exp(-x)) / (1 - Math.exp(-x)), // float division
+    m = 1 - Math.min(1, Math.max(0, air * Math.exp(-Math.max(eyeY, 0) / 8000))); // float division: the air's scale height
+  return [0, 1, 2].map((i) => {
+    const own = horizon[i] * (1 - keep) + lit * sun[i] * phase;
+    return horizon[i] - m * w * Math.max(horizon[i] - own, 0);
+  }) as [number, number, number];
+}
+
 /** Distance and height fog over the scene depth (`fog` option), in the sky's colour or a fixed one. */
 export const fog: NonNullable<SkyFeatures['fog']> = {
   validate(fog) {
@@ -201,6 +292,13 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       if (fog.lightDecay.some((k) => !(Math.fround(k) >= 0) || !Number.isFinite(Math.fround(k))))
         throw new RangeError('Invalid sky fog lightDecay; give three finite numbers of 0 or more.');
     }
+    for (const [key, lo, hi] of HAZE_RANGES) {
+      const v = fog?.[key];
+      if (v !== undefined && !(typeof v === 'number' && v >= lo && v <= hi))
+        throw new RangeError(`Invalid sky fog ${key}; give a number from ${lo} to ${hi}.`);
+    }
+    if (fog?.airlight !== undefined && fog.airlight !== 'haze' && fog.airlight !== 'horizon')
+      throw new RangeError('Invalid sky fog airlight; give "haze" or "horizon".');
     if (
       typeof fog !== 'object' ||
       fog === null ||
@@ -235,7 +333,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         (code.includes('fn cloudSheet(')
           ? cloudedFill(hazed, code.includes('fn cloudSkyAbove(') ? 'cloudSkyAbove' : 'cloudSky')
           : hazed),
-      values = new Float32Array(80),
+      values = new Float32Array(84),
       attachment: GPURenderPassColorAttachment = { view: undefined!, loadOp: 'load', storeOp: 'store' },
       descriptor: GPURenderPassDescriptor = { colorAttachments: [attachment] };
     let uniform: GPUBuffer | undefined,
@@ -244,7 +342,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       bound: GPUTextureView | GPUTexture | undefined,
       key = '';
     return {
-      draw(c, fog, entries) {
+      draw(c, fog, entries, zenithSun = 0) {
         const target = sceneTarget(c);
         fog.keepInput?.keep(c);
         const depth = fog.depth ? fog.depth() : target?.resolvedDepth;
@@ -265,7 +363,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         const live = target?.samples === 4 && target.resolvedDepth === depth ? target.depthSource : undefined,
           depthSamples = live ? 4 : depth.sampleCount,
           next = c.format + ':' + samples + ':' + depthSamples;
-        uniform ??= c.device.createBuffer({ size: 320, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+        uniform ??= c.device.createBuffer({ size: 336, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
         if (key !== next) {
           // Per sample over multisampled depth: one draw reading sample_index, or at the compatibility level, which has
           // no sample_index, one masked draw per sample.
@@ -329,6 +427,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         values[11] = (air[2] - air[1]) * per;
         writeFireSpots(values, 12, fog.fireSpots);
         values.set(fog.lightDecay ?? [0, 0, 0], 76);
+        values.set(fogHazeUniform(fog, zenithSun), 80);
         c.device.queue.writeBuffer(uniform, 0, values as Float32Array<ArrayBuffer>);
         attachment.view = c.color;
         const pass = c.encoder.beginRenderPass(descriptor);

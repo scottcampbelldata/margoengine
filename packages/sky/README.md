@@ -1525,6 +1525,29 @@ const near = fogBelowLight(smoke, -0.37, 0.01); // a few metres of haze: about 1
 console.log(far[2] < far[0], near[1] > 0.99);
 ```
 
+`airlight` (default `'haze'`) says where a sky-coloured haze's light comes from. Only the clear air's share of
+`density` (its green Rayleigh scattering at the eye's height) keeps the horizon sky's light, as Koschmieder's law has
+it. The rest is aerosol with its own light: the sun times `albedo` (default 0.9) times the Cornette-Shanks phase at
+`asymmetry` (default 0.8), plus `ambient` (default 0.45) times `albedo` of the horizon's light for the sky and ground
+around it (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020). That source rises along the ray to the value at
+which an unblocked ray is the horizon sky (Bruneton and Neyret 2008), so the haze colour is
+`horizon - m w max(horizon - S, 0)` with `w = x e^(-x) / (1 - e^(-x))`. A thin haze looking away from the sun is
+darker than the sky behind the ridge it veils, and toward the sun it is no brighter than the horizon. Full opacity
+(and every pixel nothing was drawn on) gives the horizon exactly. A thick fog (density times its `scaleHeight`, or
+1,200 m, of several) keeps the horizon's light as before. `'horizon'` gives every distance the horizon's light, the
+law before 2026-11-30 (KB-FILMS-TREELINESTILLS1). A fixed `color` ignores all four options. `fogHazeLight(fog,
+horizon, sun, nu, eyeY, x)` returns the colour on the CPU, `sun` in sky units (the sky's sunlight times
+`Sky.zenithSun`) and `nu` the cosine from the ray to the sun:
+
+```ts
+import { fogHazeLight } from 'margoengine/sky';
+const horizon = [0.45, 0.8, 1.1];
+// The plain 8 km under a 6e-5 per m haze at 3,870 m, looking away from a low sun.
+const plain = fogHazeLight({ density: 6e-5 }, horizon, [3, 3, 2.8], -0.93, 3870, 0.46);
+const old = fogHazeLight({ density: 6e-5, airlight: 'horizon' }, horizon, [3, 3, 2.8], -0.93, 3870, 0.46);
+console.log(plain[1] < 0.75 * horizon[1], old[1] === horizon[1]); // true true
+```
+
 ### Fires in the haze and on the smoke over them
 
 `fog.fireSpots` adds each fire's colour to the haze round it, and `atmosphere.fireSpots` lights the smoke layer over it

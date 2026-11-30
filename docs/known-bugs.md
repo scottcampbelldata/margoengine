@@ -76,6 +76,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the first shot frame. Test: `tests/fitzgerald-page.test.js` (dusk is metered on the drawn scene light by the package
   meter).
 
+### Open 2026-11-30: on the WebGL2 layer the sky fog's distance runs long, 0.75 percent at 3 km to 7.8 percent at 27 km (KB-COMPAT-FOGDEPTH1, webgl2-compat or sky fog)
+
+- **Repro:** `MARGO_COMPAT=1 node scripts/run-with-timeout.mjs -- node packages/sky/test/fog-airlight-check.mjs` (RTX
+  A6000, ANGLE D3D11): a black ground 300 m under an eye 3,870 m up, camera near 1 m and far 80 km, fog 6e-5 per m
+  ('exp', from 145 m). A white fog colour's frame gives each pixel's opacity as the shader drew it; its optical depth
+  against density times (distance - 145) is 0.1745 for 0.1732 at 3 km, 0.7835 for 0.7576 at 12 km and 1.736 for
+  1.611 at 27 km, the check's `optical depth off` 7.9e-2. Native WebGPU on the same GPU: 2.3e-3 (the far edge).
+- **Cause (not yet found):** the excess grows about as distance squared, as a constant offset of about 2.8e-6 in the
+  stored depth would (dz = z^2 dd / near). The airlight itself matches its CPU mirror there (1.6e-3), so the fault is
+  in the distance the fog reconstructs from the WebGL2 layer's scene depth: its depth format, the resolve of a 4x
+  depth, or the inverse projection under EXT_clip_control. A GPU hunt; the check's extinction line fails on the layer
+  until it is fixed.
+
+### Open 2026-11-30: the sky fog does not see the volumetric clouds, so haze under a deck is lit as under a clear sky (KB-SKY-HAZEUNDERDECK1, sky)
+
+- **Repro:** the Above the Treeline `credit` still: a 47 percent `VolumetricClouds` deck over the ranges, while the
+  sky fog's haze below the horizon takes the clear sky's horizon light and the sun's, unshaded.
+- **Cause:** the fog shades its haze by the sky's own cloud sheet (`clouds`, `cloudHaze`) but knows nothing of
+  `@margoengine/sky/volumetric-clouds`, which draws after it. Found by the planner of KB-FILMS-TREELINESTILLS1; not part
+  of that fix. Next: research how a deck's cover and transmittance should reach a haze under it, then give the fog the
+  deck's mean cover and shadow.
+
 ### Fixed 2026-11-30: push:main let a commit with an empty committer email reach main (KB-OPS-EMPTYEMAIL1, scripts)
 
 - **Repro (before):** commit with `GIT_COMMITTER_EMAIL` set to the empty string, then `npm run push:main`: it pushes.
@@ -1460,6 +1482,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   that haze, not the grazing ray above it. Next: research and fix the fog's below-horizon airlight in `fog.ts` (a test:
   a ray down to ground at distance d under a given sky takes no more than the horizon sky's light at T(d)), then judge
   `credit` again.
+- **Corrected 2026-11-30, the comparison above:** the pixels 1.6 to 2.4 degrees up in the plain's columns are the
+  volumetric cloud bank, not clear sky (lit cloud at 3 degrees). Clear sky in the same columns 3.5 to 4.5 degrees up is
+  0.45, 0.81, 1.13, so the airlight was about 1.1 times the clear sky, not twice: the grazing ray is not the fault.
+  The fault is the source: the fog gave all its extinction the horizon sky's light (Koschmieder's law, exact for the
+  air that makes the horizon), but at 6e-5 per m and 3,870 m only 14 percent of it is clear air (Rayleigh green); 86
+  percent is aerosol, which sends little light back away from a 21 degree sun (cosine -0.93 here).
+- **Fixed in the package, the haze's airlight (2026-11-30):** `@margoengine/sky`'s fog gives the aerosol share its own
+  light by default (`fog.airlight` 'haze'): the sun times `albedo` times its Cornette-Shanks phase at `asymmetry`, plus
+  `ambient` times `albedo` of the horizon's light, weighed against a thick fog by D = e^(-density H), rising along the
+  ray to the horizon sky at full opacity, never above it (`fogHazeLight`; Duntley 1948, Hoffman and Preetham 2002,
+  Bruneton and Neyret 2008, Hillaire 2020). 'horizon' keeps the old law; the extinction is untouched. `credit`
+  re-rendered in linear light (lane E `.lane/clouds/hdr2-lin` and `hdr2-lin-nofog`, `.lane/horizon/hdr2.mjs`): fog
+  off L0 0.157, 0.138, 0.098 as before; fog on L 0.229, 0.302, 0.365 (0.288, 0.413, 0.529 before); airlight A 0.35,
+  0.58, 0.82 (0.51, 0.88, 1.26), 0.72 to 0.78 of the clear sky above, and the plain now under the cloud bank above the
+  ridge in every channel; luma contrast 0.75 of the fog-off frame (0.63 by T alone). By eye (graded still, A/B in
+  `.lane/clouds/credit-plain-ab.png`): the far ranges and the plain stand darker than the sky between them and step
+  lighter toward the horizon; the plain still reads as a broad, low-relief slope, and the haze under the deck is lit as
+  under a clear sky (KB-SKY-HAZEUNDERDECK1). Regression: `packages/sky/test/fog-airlight.test.js` (the credit geometry
+  at or under 0.75 of the horizon; the closed form against a 200,000-step integral) and
+  `packages/sky/test/fog-airlight-check.mjs` (the plain's haze 0.66 to 0.72 of the clear sky 2 degrees up on an RTX
+  A6000, 0.98 to 1.10 with the old law; every pixel within 1.9e-3 of the CPU mirror). Films and scenes whose thin
+  sky-coloured haze changes, to rejudge: above-the-treeline, the-solar-field (1.18e-4 per m), horse-at-the-ridge
+  (1.1e-3, D 0.27), `@margoengine/scenes` timber-valley (9.8e-5), dune-coast (3.912 / visibility), fauld-world (the
+  weather's 3.5e-4 to 6.4e-4, partly under its own overcast) and fauld-tunnels (1.3e-3), the sky's `scenes.ts`
+  presets and every `WeatherDrive` haze (the Fitzgerald storm). A fixed `fog.color` and a thick fog (density 0.01) draw
+  as before.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of

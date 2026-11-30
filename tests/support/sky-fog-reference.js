@@ -133,9 +133,12 @@ const branch = (decision, yes, no, merge = union) =>
 
 /**
  * The fog uniform's values the pass writes (fog.ts draw), as f32: density, start, exp flag, height, colour, colour
- * flag, scaleHeight, base, the two rayleigh tints, light decay. Fire spots are not modelled (the test has none).
+ * flag, scaleHeight, base, the two rayleigh tints, light decay and the aerosol row (fog[20]: asymmetry, D (1 - albedo
+ * ambient), D albedo zenithSun and the air's green Rayleigh per density, D = e^(-density H) with H the scaleHeight or
+ * 1,200 m; all 0 for a fixed colour or airlight 'horizon'). `zenithSun` is the sky's (Sky.zenithSun). Fire spots are
+ * not modelled (the test has none).
  */
-export function fogUniform(fog, FOG_RAYLEIGH) {
+export function fogUniform(fog, FOG_RAYLEIGH, zenithSun = 0) {
   const density = Math.fround(fog.density ?? 0.01),
     air = fog.color ? [0, 0, 0] : (fog.rayleigh ?? FOG_RAYLEIGH),
     per = 1 / Math.max(density, 1e-9);
@@ -151,7 +154,21 @@ export function fogUniform(fog, FOG_RAYLEIGH) {
     base: Math.fround(fog.base ?? 0),
     tint: [Math.fround((air[0] - air[1]) * per), Math.fround((air[2] - air[1]) * per)],
     decay: (fog.lightDecay ?? [0, 0, 0]).map(Math.fround),
+    haze: hazeRow(fog, FOG_RAYLEIGH, zenithSun).map(Math.fround),
   };
+}
+
+function hazeRow(fog, FOG_RAYLEIGH, zenithSun) {
+  if (fog.color || fog.airlight === 'horizon') return [0, 0, 0, 0];
+  const density = fog.density ?? 0.01,
+    D = Math.exp(-density * (fog.scaleHeight || 1200)),
+    albedo = fog.albedo ?? 0.9;
+  return [
+    fog.asymmetry ?? 0.8,
+    D * (1 - albedo * (fog.ambient ?? 0.45)),
+    D * albedo * zenithSun,
+    (fog.rayleigh ?? FOG_RAYLEIGH)[1] / Math.max(density, 1e-9),
+  ];
 }
 
 /**
@@ -223,6 +240,8 @@ export function fogColour(frame, fog, geometry, sky) {
   if (fog.useColor) color = fog.color.map(exact);
   else {
     color = sky.map(({ v, e }) => ({ v, e }));
+    // if(fog[20].y+fog[20].z>0.0){color=hazeOwn(color,ray,x);}: the uniform's floats are exact, so the branch is exact.
+    if (fog.haze[1] + fog.haze[2] > 0) color = hazeOwn(frame, fog.haze, color, ray, x);
     if (frame[35] > 0 && frame[36] > 0) throw new RangeError('sky fog reference: cloud cover is not modelled');
     if (fog.tint[0] !== 0 || fog.tint[1] !== 0) {
       const thin = exp(div(neg(max(exact(frame[17]), exact(0))), exact(8000)));
@@ -256,6 +275,37 @@ export function fogColour(frame, fog, geometry, sky) {
   };
   color = branch(less(ray[1], 0), below, () => color, unionVec);
   return color;
+}
+
+/**
+ * The aerosol's own light (fog.ts hazeOwn): own = c (1 - h.y) + h.z sunlight phase(nu), phase Cornette-Shanks at g with
+ * q = max(1 + g g - 2 g nu, 0.01), w = 1 - 0.5 x under 1e-3 else x e^-x / (1 - e^-x), and
+ * c - (1 - clamp(h.w e^(-max(eye.y, 0) / 8000), 0, 1)) w max(c - own, 0), operation by operation in the shader's order.
+ */
+function hazeOwn(frame, h, color, ray, x) {
+  const g = exact(h[0]),
+    sun = [exact(frame[20]), exact(frame[21]), exact(frame[22])],
+    sunlight = [exact(frame[60]), exact(frame[61]), exact(frame[62])],
+    one = exact(1),
+    nu = dot(ray, sun),
+    gg = mul(g, g),
+    q = max(sub(add(one, gg), mul(mul(exact(2), g), nu)), exact(0.01)),
+    phase = div(
+      mul(mul(exact(0.1193662), sub(one, gg)), add(one, mul(nu, nu))),
+      mul(mul(add(exact(2), gg), q), sqrt(q)),
+    ),
+    keep = sub(one, exact(h[1])),
+    w = branch(
+      less(x, 1e-3),
+      () => sub(one, mul(exact(0.5), x)),
+      () => div(mul(x, exp(neg(x))), sub(one, exp(neg(x)))),
+    ),
+    air = clamp(mul(exact(h[3]), exp(div(neg(max(exact(frame[17]), exact(0))), exact(8000)))), 0, 1),
+    share = mul(sub(one, air), w);
+  return color.map((c, i) => {
+    const own = add(mul(c, keep), mul(mul(exact(h[2]), sunlight[i]), phase));
+    return sub(c, mul(share, max(sub(c, own), exact(0))));
+  });
 }
 
 /** src-alpha / one-minus-src-alpha blending of one channel onto an exact f16 destination, at f16 precision (step 7). */

@@ -103,7 +103,7 @@ export interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
-            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
+            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
             release(): void;
         };
     };
@@ -158,6 +158,10 @@ export interface SkyFogOptions {
     color?: Vec3;
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
+    airlight?: 'haze' | 'horizon';
+    asymmetry?: number;
+    albedo?: number;
+    ambient?: number;
     rayleigh?: Vec3;
     keepInput?: SkyFogInput;
 }
@@ -269,6 +273,13 @@ export function fogAirLight(rayleigh: readonly number[], density: number, eyeY: 
 
 export function fogBelowLight(decay: readonly number[], rayY: number, optical: number): [number, number, number];
 
+export function fogHazeLight(fog: {
+    density?: number;
+    scaleHeight?: number;
+    color?: unknown;
+    rayleigh?: readonly number[];
+} & FogHazeOptions, horizon: readonly number[], sun: readonly number[], nu: number, eyeY: number, x: number): [number, number, number];
+
 export function fogOpticalDepth(fog: {
     density?: number;
     start?: number;
@@ -319,6 +330,13 @@ export function twilightSkyLuminance(illuminance: number, depression: number, al
 export function twilightSkyShape(depression: number, out?: [number, number, number, number, number]): [number, number, number, number, number];
 
 // Not exported from this entry, but used by the exports above:
+
+interface FogHazeOptions {
+    asymmetry?: number;
+    albedo?: number;
+    ambient?: number;
+    airlight?: 'haze' | 'horizon';
+}
 
 type Lights = {
     direction: Float32Array;

@@ -1,0 +1,43 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Sky fog airlight</title><style>body{margin:0}canvas{display:block;width:320px;height:240px}</style></head><body><canvas></canvas>
+<script type="module">
+// KB-FILMS-TREELINESTILLS1: the Above the Treeline credit's plain under its haze. Bruneton sky at turbidity 2.8, the
+// film's sun, an eye 3,870 m up looking away from the sun over a black ground 300 m below it, fog 6e-5 per m ('exp',
+// from 145 m). The ground's own sheen through the haze (its fog-off light times the transmittance) is taken off each
+// pixel, leaving the haze's light times its opacity; a white fog colour's frame gives that opacity as the shader drew
+// it. Driven by fog-airlight-check.mjs.
+import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
+import {Bloom} from '/packages/post/dist/bloom.js';
+import {Sky} from '/packages/sky/dist/index.js';
+import {isCompatDevice} from '/packages/webgl2-compat/dist/device.js';
+const sun=[0.72,0.36,-0.6],away=[-0.72/Math.hypot(0.72,0.6),0,0.6/Math.hypot(0.72,0.6)];
+const eye=[0,3870,0],target=[away[0]*8000,3870-280,away[2]*8000],fov=30;
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:eye,target,fov,near:1,far:80000}}),device=engine.gpu,errors=[];
+engine.stop();
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const post=Bloom.attach(engine,{strength:0,threshold:1,exposure:0});
+engine.createMesh().setGeometry(box(120000,1,120000)).setMaterial(new PbrMaterial({color:[0,0,0],roughness:1})).setPosition([0,3570-0.5,0]);
+const sky=Sky.attach(engine,{model:'bruneton',turbidity:2.8,sunDirection:sun,hours:7.35,timeScale:0,fog:{density:6e-5,start:145,falloff:'exp'}});
+await sky.ready;
+const module=device.createShaderModule({code:'@group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var<storage,read_write> result:array<vec4f>;@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){let s=textureDimensions(image);if(any(id.xy>=s)){return;}result[id.y*s.x+id.x]=textureLoad(image,vec2i(id.xy),0);}'});
+const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+async function read(texture){
+ const bytes=texture.width*texture.height*16,output=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}),staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+ const encoder=device.createCommandEncoder(),pass=encoder.beginComputePass();pass.setPipeline(pipeline);
+ pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView()},{binding:1,resource:{buffer:output}}]}));
+ pass.dispatchWorkgroups(Math.ceil(texture.width/8),Math.ceil(texture.height/8));pass.end();encoder.copyBufferToBuffer(output,0,staging,0,bytes);device.queue.submit([encoder.finish()]);
+ await staging.mapAsync(GPUMapMode.READ);const data=new Float32Array(staging.getMappedRange()).slice();staging.unmap();output.destroy();staging.destroy();return data;
+}
+const frame=async()=>{engine.render({delta:0});await device.queue.onSubmittedWorkDone();return read(post.sceneTexture);};
+window.check={async run(){
+ device.pushErrorScope('validation');
+ sky.options.fog.airlight='horizon';await frame();const horizon=await frame();
+ sky.options.fog.airlight=undefined;await frame();const haze=await frame();
+ sky.options.fog.density=0;await frame();const ground=await frame();sky.options.fog.density=6e-5;
+ sky.options.fog.color=[1,1,1];await frame();const white=await frame();sky.options.fog.color=undefined;
+ const error=await device.popErrorScope(),values=sky.values;
+ return {compat:isCompatDevice(device),error:error?.message??null,errors:errors.splice(0),width:post.sceneTexture.width,height:post.sceneTexture.height,
+  horizon:Array.from(horizon),haze:Array.from(haze),ground:Array.from(ground),white:Array.from(white),exposure:values[25],sunlight:Array.from(values.subarray(60,63)),sun:Array.from(values.subarray(20,23)),
+  zenithSun:sky.zenithSun,camera:{eye,target,fov,aspect:post.sceneTexture.width/post.sceneTexture.height}};
+}};
+window.ready=true;
+</script></body></html>

@@ -5,7 +5,7 @@ import { bruneton } from './bruneton.js';
 import { clouds } from './clouds.js';
 import { night } from './night.js';
 import { fog } from './fog.js';
-export { cloudHaze, fogAirLight, fogBelowLight, fogOpticalDepth, FOG_RAYLEIGH } from './fog.js';
+export { cloudHaze, fogAirLight, fogBelowLight, fogHazeLight, fogOpticalDepth, FOG_RAYLEIGH } from './fog.js';
 export { SUN_ANGULAR_RADIUS } from './sun-size.js';
 import { reflection } from './reflection.js';
 import { lighting } from './lighting.js';

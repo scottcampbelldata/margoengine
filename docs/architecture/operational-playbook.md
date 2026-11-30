@@ -285,6 +285,24 @@ CPU reference and the shared WGSL path. Named tests check the ascending and desc
 against their antiderivatives, their sum against the whole ray, and a steep descent through a thin layer.
 [Analytic tests](../../packages/sky/test/fog-height-falloff.test.js)
 
+### Section 5 evidence: the sky fog's airlight on rays to the ground (KB-FILMS-TREELINESTILLS1, 2026-11-30)
+
+A sky-coloured haze no longer takes the horizon sky's light at every distance. The clear air's share of its
+extinction (green Rayleigh scattering at the eye's height over `density`) keeps the horizon's light (Koschmieder 1924);
+the rest is aerosol whose source is the sun times albedo times the Cornette-Shanks phase plus an ambient share of the
+horizon's light (Duntley 1948; Hoffman and Preetham 2002; Hillaire 2020), weighed by D = e^(-density H) against a thick
+fog. Along the ray that source rises linearly in optical depth to the value at which an unblocked ray is the horizon sky
+(Bruneton and Neyret 2008), so the colour is `horizon - m w max(horizon - S, 0)`, w = x e^-x / (1 - e^-x): exact at full
+opacity and bare pixels, never above the horizon. One closed form a pixel, one more uniform vec4 (fog[20]); the
+extinction and the 65 km visual range are untouched. The linear rise, D and the 0.45 ambient are Margo's closures, not
+a paper's, and are judged on frames. Evidence: the closed form against a 200,000-step integral, the limits and the
+extinction ([CPU tests](../../packages/sky/test/fog-airlight.test.js)); on an RTX A6000, native WebGPU and the WebGL2
+layer, every ground pixel of the credit geometry within 1.9e-3 of the CPU mirror `fogHazeLight` and the plain's haze
+0.66 to 0.72 of the clear sky 2 degrees up (0.98 to 1.10 before) ([GPU check](../../packages/sky/test/fog-airlight-check.mjs));
+the float64 reference with derived error bounds holds every sample and sees the old law in all 45 samples of its
+height-fog case (`npm run modern:test:sky`). Missing: the fog does not see `VolumetricClouds`, so haze under a deck is
+unshaded (KB-SKY-HAZEUNDERDECK1); on the WebGL2 layer the fog's distance runs long (KB-COMPAT-FOGDEPTH1).
+
 ### Section 5 evidence: glTF PBR sampler quality
 
 The glTF asset retains its anisotropy request across uploads and device restoration. The ordinary

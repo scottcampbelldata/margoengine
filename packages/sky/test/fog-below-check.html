@@ -36,13 +36,14 @@ window.check={async run(decay){
 }};
 // KB-SKY-HAZETINT1 (Above the Treeline look round 6): a thin sky-coloured haze holds the clear air's blue-weighted
 // Rayleigh share, so over a black ground (the pixel is the haze's light alone) each channel is the plain haze's times
-// fogAirLight of its optical depth. Run before bare(), which moves the ground away.
+// fogAirLight of its optical depth, with the horizon's light (airlight 'horizon': the aerosol's own light, which takes
+// the air's share from fog.rayleigh, is fog-airlight-check's). Run before bare(), which moves the ground away.
 window.check.air=async(density)=>{
  device.pushErrorScope('validation');
  const keep={...sky.options.fog};groundMaterial.set({color:[0,0,0],roughness:1});
- Object.assign(sky.options.fog,{density,start:0,lightDecay:[0,0,0],rayleigh:[0,0,0]});await frame();const plain=await frame();
+ Object.assign(sky.options.fog,{density,start:0,lightDecay:[0,0,0],rayleigh:[0,0,0],airlight:'horizon'});await frame();const plain=await frame();
  sky.options.fog.rayleigh=undefined;await frame();const tinted=await frame();
- Object.assign(sky.options.fog,keep);sky.options.fog.rayleigh=undefined;groundMaterial.set({color:'#4a5a3a',roughness:0.9});
+ Object.assign(sky.options.fog,keep);sky.options.fog.rayleigh=undefined;sky.options.fog.airlight=undefined;groundMaterial.set({color:'#4a5a3a',roughness:0.9});
  const error=await device.popErrorScope();
  return {error:error?.message??null,errors:errors.splice(0),plain:Array.from(plain),tinted:Array.from(tinted)};
 };

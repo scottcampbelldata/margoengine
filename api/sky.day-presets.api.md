@@ -96,6 +96,10 @@ interface SkyFogOptions {
     color?: Vec3;
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
+    airlight?: 'haze' | 'horizon';
+    asymmetry?: number;
+    albedo?: number;
+    ambient?: number;
     rayleigh?: Vec3;
     keepInput?: SkyFogInput;
 }

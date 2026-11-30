@@ -485,7 +485,7 @@ try {
             singleDepth = await render(4, { singleDepth: true });
           const frame = sky.values.slice(),
             options = { ...sky.options.fog },
-            uniform = reference.fogUniform(options, FOG_RAYLEIGH);
+            uniform = reference.fogUniform(options, FOG_RAYLEIGH, sky.zenithSun);
           // The samples: per-sample depth for the 4x render, each pixel's deepest sample for the 1x depth renders.
           const uvAt = (x, s) => [covered.probe[(x * 4 + s) * 4], covered.probe[(x * 4 + s) * 4 + 1]],
             depthAt = (x, s) => covered.probe[(x * 4 + s) * 4 + 2],
@@ -554,13 +554,16 @@ try {
             'Fog-start fixture did not exercise distinct near/far layers',
           );
           // Guards: each wrong model must put some sample outside its bound, or the bound could not see it.
-          const wrong = (change) => reference.fogUniform({ ...options, ...change }, FOG_RAYLEIGH);
+          const wrong = (change) => reference.fogUniform({ ...options, ...change }, FOG_RAYLEIGH, sky.zenithSun);
           const guards = {
             density: run(expect(wrong({ density: options.density * 1.01 })), 'density +1%'),
             ...(fog.scaleHeight
               ? {
                   meanless: run(expect(uniform, 'meanless'), 'no segment mean'),
                   scaleHeight: run(expect(wrong({ scaleHeight: options.scaleHeight * 1.1 })), 'scale height +10%'),
+                  // The aerosol's own light (KB-FILMS-TREELINESTILLS1): over 30 m scale heights D is 0.79, so the
+                  // horizon's light for every distance is far outside the bound.
+                  airlight: run(expect(wrong({ airlight: 'horizon' })), 'horizon airlight'),
                 }
               : {
                   falloff: run(expect(wrong({ falloff: 'exp' })), 'exp for exp2'),

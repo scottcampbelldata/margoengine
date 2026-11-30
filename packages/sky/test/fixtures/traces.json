@@ -1,31 +1,31 @@
 {
  "night-fog": {
-  "digest": "3dc2e0cc744f4421",
+  "digest": "aa79950147212913",
   "created": 62,
   "commands": 58
  },
  "stage-sky": {
-  "digest": "b0a76204949edc46",
+  "digest": "f9a8253131e6ce4e",
   "created": 54,
   "commands": 34
  },
  "afterlight": {
-  "digest": "63bc9c9e7181f27d",
+  "digest": "c8e03785510edbf2",
   "created": 92,
   "commands": 399
  },
  "meadow": {
-  "digest": "38457e5628db580a",
+  "digest": "06441c31fda40429",
   "created": 78,
   "commands": 250
  },
  "preetham": {
-  "digest": "e28e06f72a3f7ed0",
+  "digest": "e4820d5ab3046fa7",
   "created": 60,
   "commands": 70
  },
  "preetham-clouds-fog": {
-  "digest": "4b4f0f4963867d60",
+  "digest": "79ed14e26df4a872",
   "created": 62,
   "commands": 58
  }

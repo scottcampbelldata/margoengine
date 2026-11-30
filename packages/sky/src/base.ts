@@ -203,6 +203,25 @@ export interface SkyFogOptions {
    */
   lightDecay?: Vec3;
   /**
+   * Where a sky-coloured haze's light comes from (KB-FILMS-TREELINESTILLS1, `fogHazeLight`). 'haze' (default): the share
+   * of `density` that is not the clear air's Rayleigh scattering is aerosol with its own light, the sun times `albedo`
+   * times its phase at `asymmetry` plus `ambient` times `albedo` of the horizon sky's, rising along the ray to the
+   * horizon's colour at full opacity (Duntley 1948; Hoffman and Preetham 2002; Bruneton and Neyret 2008), so a thin haze
+   * seen away from the sun is darker than the sky behind the ridge and toward it no brighter than the horizon. A thick
+   * fog (density times `scaleHeight`, or 1,200 m, of several) keeps the horizon's light. 'horizon': every distance takes
+   * the horizon's colour (Koschmieder 1924), as before 2026-11-30. A fixed `color` is unchanged by all four options.
+   */
+  airlight?: 'haze' | 'horizon';
+  /** The haze aerosol's Cornette-Shanks asymmetry g, -0.99 to 0.99, with `airlight: 'haze'`. Default 0.8 (the sky's Mie). */
+  asymmetry?: number;
+  /** The haze aerosol's single-scattering albedo, 0 to 1, with `airlight: 'haze'`. Default 0.9 (Bruneton and Neyret's Mie). */
+  albedo?: number;
+  /**
+   * The share of the horizon sky's light that the haze aerosol takes as light scattered more than once, 0 to 1, with
+   * `airlight: 'haze'`: the sky dome's half by the CIE clear-sky gradation and a darker ground half. Default 0.45.
+   */
+  ambient?: number;
+  /**
    * The clear air's Rayleigh scattering inside the haze, red, green and blue, per metre at sea level (thinning by e every
    * 8 km of the eye's height), used when the fog takes the sky's colour (no `color`; KB-SKY-HAZETINT1). The haze's
    * total extinction is `density`; this much of it is the air's own blue-weighted share, so at a short or moderate
@@ -596,7 +615,7 @@ export interface SkyFeatures {
   fog?: {
     validate(fog: SkyFogOptions): void;
     create(code: string): {
-      draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
+      draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
       release(): void;
     };
   };
@@ -1235,7 +1254,12 @@ export class Sky implements EnginePlugin {
         order: 5,
         execute: (c) => {
           if (c.backend === 'webgpu' && this.options.fog)
-            (this.fogPass ??= this.features.fog!.create(this.code)).draw(c, this.options.fog, this.entries);
+            (this.fogPass ??= this.features.fog!.create(this.code)).draw(
+              c,
+              this.options.fog,
+              this.entries,
+              this.zenithSun,
+            );
         },
       });
   }

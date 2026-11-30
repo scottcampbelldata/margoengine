@@ -88,6 +88,9 @@
 // sky as before (nightScale 1), and only its environment's ground below the horizon at night differs.
 // Recorded again with KB-SKY-DAWNFLOOR1 (2026-11-30): day-goldenHour and day-dawn upload their lower diffuse floors
 // (lighting.ambient.day) in the light buffer; no WGSL changed and every other configuration is unchanged.
+// Recorded again with KB-FILMS-TREELINESTILLS1 (2026-11-30): the fog's uniform gained the aerosol row (fog[20], 336 B)
+// and its WGSL the haze's own light, so fog and fogColour changed; fogColour writes zeros there and draws as before, and
+// fog at its density of 0.01 per metre (D = e^-12) moves each channel by under 1e-5. Nothing else changed.
 // Recorded again with KB-SKY-NIGHTGAIN1 step 4 (2026-11-30): a sky that lights the scene draws the measured night
 // (Krisciunas and Schaefer 1991: the dark sky, the moonlit sky and a disc carrying the moon's lux) where it was given
 // design colours, so `lighting` and the day presets upload new night colours and glow in their night frames, and the

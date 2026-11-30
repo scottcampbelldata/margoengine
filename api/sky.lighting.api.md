@@ -145,7 +145,7 @@ interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
-            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
+            draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[], zenithSun?: number): void;
             release(): void;
         };
     };
@@ -200,6 +200,10 @@ interface SkyFogOptions {
     color?: Vec3;
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
+    airlight?: 'haze' | 'horizon';
+    asymmetry?: number;
+    albedo?: number;
+    ambient?: number;
     rayleigh?: Vec3;
     keepInput?: SkyFogInput;
 }
