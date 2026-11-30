@@ -17,6 +17,25 @@ const alphaAt = (image, u, v) => {
     y = Math.min(image.height - 1, Math.max(0, Math.floor(v * image.height)));
   return image.data[(y * image.width + x) * 4 + 3];
 };
+// The alpha a ring draws at its uv (u, v), as scatter reads it: a ring with a `repeat` region (the middle ring's
+// boughs, KB-PROCEDURAL-SHOOTSCALE3) reads the region's texel at fract(uv) times its outline's alpha read once over
+// `copies` (scatter `textures.outline`), every other ring the image at the uv. Reading the middle ring's uvs straight
+// into the image (they run 0 to `copies`) drew almost none of it (KB-PROCEDURAL-CUTOUTREAD1).
+const ringAlpha = (levels, ring, u, v) => {
+  const { baseColor: img, repeat, outline } = levels.textures,
+    r = repeat?.[ring];
+  if (!r) return alphaAt(img, u, v);
+  const fu = u - Math.floor(u),
+    fv = v - Math.floor(v),
+    tile = alphaAt(img, r[0] + fu * (r[2] - r[0]), r[1] + fv * (r[3] - r[1])),
+    o = outline?.[ring];
+  if (!o) return tile;
+  const [ou0, ov0, ou1, ov1] = o.region;
+  return (tile * alphaAt(img, ou0 + (u / o.copies[0]) * (ou1 - ou0), ov0 + (v / o.copies[1]) * (ov1 - ov0))) / 255;
+};
+// The atlas's solid hub texel: the imposter's square stands at the top of the image (the middle ring's tile and
+// outline square below it), so a solid row 15/16 down that square sits at 15/16 of its height.
+const solidUv = (levels) => [0.75, ((15 / 16) * levels.textures.baseColor.width) / levels.textures.baseColor.height];
 // Each canopy triangle as its area, the share of it the image draws at the cut-off, and where along its branch it lies
 // (the mesh's own u), sampled at the centres of N^2 equal sub-triangles (400 by default; a frond's single triangle
 // spans the whole shoot pattern, which 400 alias, so its check takes 40,000, once a uv triple).
@@ -42,7 +61,7 @@ function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, 
             wa = 1 - wb - wc,
             at = (k) => wa * uv[a * 2 + k] + wb * uv[b * 2 + k] + wc * uv[c * 2 + k];
           n++;
-          if (alphaAt(levels.textures.baseColor, at(0), at(1)) >= cut) drawn++;
+          if ((uv === levels.textures.uvs[ring] ? ringAlpha(levels, ring, at(0), at(1)) : alphaAt(levels.textures.baseColor, at(0), at(1))) >= cut) drawn++;
         }
     seen.set(tag, [drawn, n]);
     const along = [a, b, c].map((i) => (mesh.canopy ?? mesh).uvs[i * 2]);
@@ -141,7 +160,7 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
     assert.equal(solid.length, 0, `${species}: ${solid.length} large spray triangles drawn solid`);
     // The guard fails what it is for: whole sprays over the cap's share, the thinned cut-out under the crown's.
     const whole = new Float32Array(levels.textures.uvs[0].length);
-    for (let k = 0; k < whole.length; k += 2) [whole[k], whole[k + 1]] = [0.75, 15 / 16];
+    for (let k = 0; k < whole.length; k += 2) [whole[k], whole[k + 1]] = solidUv(levels);
     assert.ok(frondShare(levels, undefined, whole).drawn > most, `${species}: solid sprays pass`);
     assert.ok(frondShare(levels, 240).drawn < least, `${species}: a thinned cut-out passes`);
     // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole, in both rings.
@@ -224,7 +243,7 @@ function crownGap(levels, uvs = levels.textures.uvs[0], cut = 128, ring = 0) {
           if (w0 < 0 || w1 < 0 || w2 < 0) continue;
           const u = w0 * uvs[v[0] * 2] + w1 * uvs[v[1] * 2] + w2 * uvs[v[2] * 2],
             vv = w0 * uvs[v[0] * 2 + 1] + w1 * uvs[v[1] * 2 + 1] + w2 * uvs[v[2] * 2 + 1];
-          if (alphaAt(img, u, vv) >= cut) drawn[o] = 1;
+          if ((uvs === levels.textures.uvs[ring] ? ringAlpha(levels, ring, u, vv) : alphaAt(img, u, vv)) >= cut) drawn[o] = 1;
         }
     }
     for (let yy = 0; yy < H; yy++)
@@ -261,7 +280,7 @@ test('the crown gap guard still fails the defects it is for', () => {
   const levels = coniferLevels('douglas-fir', { age: 'mature' }),
     { beer } = crownGap(levels),
     solid = new Float32Array(levels.textures.uvs[0].length);
-  for (let k = 0; k < solid.length; k += 2) [solid[k], solid[k + 1]] = [0.75, 15 / 16];
+  for (let k = 0; k < solid.length; k += 2) [solid[k], solid[k + 1]] = solidUv(levels);
   const blades = crownGap(levels, solid).gap,
     thin = crownGap(levels, undefined, 240).gap;
   assert.ok(Math.abs(blades - beer) > 0.03, `solid sprays ${blades.toFixed(3)}, Beer ${beer.toFixed(3)}`);

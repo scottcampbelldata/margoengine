@@ -1714,6 +1714,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: the conifer cut-out checks read the middle ring as no ring draws it (KB-PROCEDURAL-CUTOUTREAD1, procedural)
+
+- **Repro:** `node --test packages/procedural/test/conifer-cutout.test.js` on 639657be63 or later: three checks red,
+  "far crowns keep the gap ..." (western white pine far gap 0.917 at share 0.041 against Beer 0.504), "every live
+  crown ..." (white pine pole ring 1 gap 0.995 against 0.525) and "a near conifer spray ..." (solid sprays pass).
+  Found by `git bisect` over the procedural commits: 639657be63 (KB-PROCEDURAL-SHOOTSCALE3) is the first red.
+- **Cause:** the checks' CPU raster, not the engine. SHOOTSCALE3 gave the middle ring a repeated tile (`textures.repeat`)
+  inside the spray outline (`textures.outline`), its uvs in copies (0 to 3 by 0 to 6 on a white pine), and stacked the
+  tile and outline square under the imposter's square (256 by 512). The checks still read the middle ring's uvs straight
+  into the image, so 96 percent of its boughs landed on empty texels, and their solid stand-in texel (0.75, 15/16) of
+  the old square image now lies in the empty part of the lower square. The engine's own gap solve
+  (`conifer-midplates.test.js`, middle against near gap within 0.004) already read the tile times the outline.
+- **Fix:** the checks read a ring's alpha as scatter does (the tile at fract(uv) times the outline over `copies`) and
+  take the solid texel from the image's height. Now white pine far gap 0.500 at share 0.532 against Beer 0.504, every species within 0.018.
+  Regression: the three checks above.
+
 ### Fixed 2026-11-30: far conifers drew denser than the near ring at 150 m (KB-PROCEDURAL-CONIFERDENSE1, procedural)
 
 - **Repro:** lane C `T=cf6 bash .lane/oak/cf5.sh` and `.lane/oak/cfm5.py` (tele3 over a meadow of pole Douglas-firs and
@@ -1731,9 +1747,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
 - **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on); the far
   crown is darker per covered pixel: direct light 0.0106 against 0.0190 (n . l 0.41 against 0.61) and no leaf
-  transmission (`DBG=tr` 0 against 0.003). Found on the way and already red on main before this change:
-  `packages/procedural/test/conifer-cutout.test.js` "far crowns keep the gap ..." (western white pine far gap 0.917 at
-  share 0.041 against Beer 0.504).
+  transmission (`DBG=tr` 0 against 0.003). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
 
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
 
