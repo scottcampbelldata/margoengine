@@ -2246,7 +2246,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`BROWSER_EXECUTABLE=<firefox 161>`, `MARGO_BROWSER=firefox-native`, `node scripts/gpu-package-tests.mjs --serial
   --keep-going --no-build --select=<step>`). One run each; none has been compared with Edge unless stated. The chunk of
   shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
-- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu".
+- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu". Fixed (KB-FF-COMPATLEG1).
 - **procedural test:gpu:** "In-flight lost bake did not fail with a code".
 - **react test:browser:extras:** "the lowercase tag hint prints, got Error" (wrap console.error to read the text).
 - **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
@@ -2261,7 +2261,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **root test:composition:browser:** "Expected 5 scene draws, got 6".
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
-  overrides (the KB-FF-CONSTLET1 class, from the shader package's normal decoding; not yet traced to its line).
+  overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3).
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869.
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
@@ -2308,6 +2308,50 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   be wrong.
 - **Cause:** not traced to a pass or a draw; it needs the forest shot alone on the GPU, with passes turned off one at
   a time.
+
+### Fixed 2026-11-29: the node builder bound a constant vector with `let`, which Firefox fails (KB-FF-CONSTLET3, shader; found by lane D)
+
+- **Repro:** native Firefox 161.0 and Edge, `shader/test:gpu` `utils-check.mjs`: the WGSL guard rejects four modules,
+  `let nd2 = (vec3f(0.5, 1.0, 0.5) * 2.0) - 1.0;` read by component under an override.
+- **Cause:** `Builder.expr` (`packages/shader/src/node.ts`) bound every shared value with `let`, a constant vector from
+  `normalMap` of a constant colour included (KB-FF-CONSTLET1's shape).
+- **Fix:** a shared vector or matrix built from constructors, literals, constant builtins and other such values is a
+  typed `const`. `utils-check.mjs` passes on Edge 158.
+- **Regression:** packages/shader/test/constant-bindings.test.js.
+
+### Fixed 2026-11-29: screen-space reflections and bounce light ignored every surface without a normal (KB-POST-SSRUNCAPTURED1, post; found by lane D)
+
+- **Repro:** Edge 158 (RTX A6000), `node packages/shader/test/raw-check.mjs`: "the raw floor reflects the red wall:
+  33,33,33 against 33,33,33". A raw mesh without a capture entry no longer showed in a mirror, though docs/limits.md
+  says custom shaders are reflected.
+- **Cause:** 48e76a057a (KB-POST-SSRSTREET1) counts a hit only where the captured normal faces the ray. A pixel the
+  replay did not draw holds the cleared normal, near zero, whose sign decided the hit.
+- **Fix:** `facing` (packages/post/src/hiz.ts) takes a normal shorter than 0.1 as facing any ray. Floor 241,48,48
+  with SSR, 33,33,33 without; the bounce check 249 against 111; ssr-street-browser.mjs's numbers unchanged on Edge
+  158 and native Firefox 161.0.
+- **Regression:** packages/shader/test/raw-check.mjs.
+
+### Fixed 2026-11-29: open water failed to build at the WebGPU compatibility level (KB-WATER-COMPATBLEND1, water; found by lane D)
+
+- **Repro:** Edge 158, `node packages/webgl2-compat/test/adapter-browser.mjs`, case "water spray 4x": "targets[0].blend
+  has a blend state but targets[1].blend does not. While validating targets in compatibility mode."
+- **Cause:** 80f84a3ee8 (KB-WATER-UNDERGREY1) blended the surface's colour target alone; the level takes one blend state
+  for all targets.
+- **Fix:** the three masks take the same blend. Their output alpha is always 1, under which (one, one-minus-src-alpha)
+  writes the value as before, so no pixel changes at either level.
+- **Regression:** packages/water/test/capture.test.js "the surface's targets share one blend state"; the adapter check
+  passes on Edge 158.
+
+### Fixed 2026-11-29: the traced compatibility legs failed on a browser with no compatibility level (KB-FF-COMPATLEG1, post tests; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node packages/post/test/rt-reflections-browser.mjs --mode=compatibility`: assertion
+  "webgpu".
+- **Cause:** Firefox answers a compatibility request with a full device, which WebGPU allows; the leg required the
+  level of every browser.
+- **Fix:** packages/post/test/traced-leg.js: where the browser has no level (Firefox, WebKit), the compatibility and
+  short legs ask for it and must trace on the full device; Chromium must still give the level. The short-device fallback
+  stays proven on Chromium and in traced-fallback.test.js.
+- **Regression:** packages/post/test/traced-leg.test.js; both GPU checks pass these legs on native Firefox 161.0.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 

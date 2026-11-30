@@ -1050,7 +1050,14 @@ export const sameEntries = (a: readonly GPUBindGroupEntry[], b: readonly GPUBind
       (x === y || (!!x?.buffer && x.buffer === y?.buffer && x.offset === y.offset && x.size === y.size))
     );
   });
-/** Emits one stage. Expressions referenced more than once become `let ndN`; everything else is inlined. */
+const NUMBERS = /(?<![\w.])(?:0[xX][\da-fA-F]+[iuh]?|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?[fhiu]?)/g,
+  // Type constructors, literals and builtins WGSL evaluates at compile time.
+  CONSTANT_WORDS =
+    /^(?:vec[234][fhiu]?|mat[234]x[234][fh]?|f32|f16|i32|u32|bool|true|false|abs|acos|asin|atan|atan2|ceil|clamp|cos|cosh|cross|degrees|determinant|distance|dot|exp|exp2|floor|fract|inverseSqrt|length|log|log2|max|min|mix|normalize|pow|radians|reflect|round|saturate|sign|sin|sinh|smoothstep|sqrt|step|tan|tanh|transpose|trunc)$/;
+/** True when `code` names nothing but constant words and `consts`, so WGSL builds it at compile time. */
+const isConstant = (code: string, consts: Set<string>): boolean =>
+  (code.replace(NUMBERS, ' ').match(/[A-Za-z_]\w*/g) ?? []).every((w) => CONSTANT_WORDS.test(w) || consts.has(w));
+/** Emits one stage. Expressions referenced more than once become `let ndN` (`const ndN` for a constant vector or matrix); everything else is inlined. */
 export class Builder {
   inFn = false;
   /** Counts assignments and loop entries: a mutable value kept from an earlier epoch is stale. */
@@ -1058,6 +1065,7 @@ export class Builder {
   private scopes: string[][] = [[]];
   private readonly memo = new Map<Node, { name: string; scope: string[]; epoch: number }>();
   private readonly params = new Map<Node, string>();
+  private readonly consts = new Set<string>();
   constructor(
     readonly program: Program,
     readonly stage: ShaderStage,
@@ -1077,7 +1085,12 @@ export class Builder {
     }
     if (c.flags & LEAF || !this.program.shared(c)) return code;
     const name = this.program.name();
-    this.line(`let ${name} = ${code};`);
+    // Firefox fails a pipeline with overrides when a `let` holds a constant composite read by component, so such a value
+    // is a `const` of the same type (KB-FF-CONSTLET3).
+    if ((sizeOf(c.type) > 1 || isMatrix(c.type)) && isConstant(code, this.consts)) {
+      this.consts.add(name);
+      this.line(`const ${name}: ${c.type} = ${code};`);
+    } else this.line(`let ${name} = ${code};`);
     this.memo.set(c, { name, scope, epoch });
     return name;
   }

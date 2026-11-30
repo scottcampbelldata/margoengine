@@ -5,7 +5,9 @@
 // at or behind that cell's closest depth, so the test could only descend again (the "crossed cell boundary" rule of
 // Uludag's traversal, kept per level; N. Hofmann, P. Bogendoerfer, M. Stamminger, K. Selgrad, "Hierarchical Multi-Layer
 // Screen-Space Ray Tracing", HPG 2017, https://doi.org/10.1145/3105762.3105781, on the cost of long rays near surfaces).
-// Hits count only on surfaces facing the ray (KB-POST-SSRSTREET1).
+// Hits count only on surfaces facing the ray (KB-POST-SSRSTREET1). A pixel the material replay did not draw (a raw mesh
+// without a capture entry, any other uncaptured surface) holds the cleared normal, near zero: it faces any ray, since
+// its side is not known and the reflection of it is wanted (KB-POST-SSRUNCAPTURED1).
 // SSR's composite is assembled from these pieces, so its shader text is what it was before they moved here.
 import { group as bind } from '../../shared/gpu.js';
 import { compatibilityLevel } from '../../shared/compat.js';
@@ -105,7 +107,7 @@ export const downsampleShader =
  * Hi-Z levels, -)), `depth` (texture_depth_2d), `hiz` (the reduced levels) and `normals` (world normal * 0.5 + 0.5). */
 export const traceFunctions = `fn world(q:vec2f,d:f32)->vec3f {let w=u.inverse*vec4f(q.x/u.a.x*2.0-1.0,1.0-q.y/u.a.y*2.0,d,1.0);return w.xyz/w.w;}
 fn screen(p:vec4f)->vec3f {let n=p.xyz/p.w;return vec3f((n.x*0.5+0.5)*u.a.x,(0.5-n.y*0.5)*u.a.y,n.z);}
-fn facing(cell:vec2i,r:vec3f)->bool {return dot(textureLoad(normals,cell,0).xyz*2.0-1.0,r)<0.0;}
+fn facing(cell:vec2i,r:vec3f)->bool {let n=textureLoad(normals,cell,0).xyz*2.0-1.0;return dot(n,r)<0.0||dot(n,n)<0.01;}
 fn closest(cell:vec2i,level:i32)->f32 {
 if(level==0){return textureLoad(depth,cell,0);}
 return textureLoad(hiz,min(cell,vec2i(textureDimensions(hiz,level-1))-1),level-1).r;

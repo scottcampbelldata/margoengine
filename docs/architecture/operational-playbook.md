@@ -285,7 +285,9 @@ materials-ext.test.js) and the `shared` variant of compat-units-gpu-check.js on 
 
 The Hi-Z march shared by SSR, its rough trace and SSGI (packages/post/src/hiz.ts) no longer re-tests a cell that sent
 the ray down while the ray is inside it and its depth falls (one bit per level, cleared for the cells a step leaves),
-which gives the same hits with fewer iterations, and it counts hits only on surfaces facing the ray. SSR's default
+which gives the same hits with fewer iterations, and it counts hits only on surfaces facing the ray (since
+2026-11-29 a pixel holding no normal, one the material replay did not draw, faces any ray, KB-POST-SSRUNCAPTURED1;
+`packages/shader/test/raw-check.mjs` proves it). SSR's default
 `steps` went from 64 to 128. Evidence: real frames of The Night City's avenue (streaks gone at 96 steps or more; the
 demo's own 56 still leaves speckled misses near the frame's bottom) and `packages/post/test/ssr-street-browser.mjs`
 on WebGPU and the WebGL2 layer (28 steps: 3.1 luminance steps from the 256-step frame before, 1.2 after). Missing:

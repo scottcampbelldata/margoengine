@@ -2402,13 +2402,13 @@ export class Water implements EnginePlugin {
         fragment: {
           module,
           entryPoint: 'fragment',
-          // Premultiplied over: alpha 1 (a scene colour, deep water) writes the colour alone, as before.
-          targets: [
-            { format: c.format, blend: blends ? SEE_THROUGH : undefined },
-            { format: 'r8unorm' },
-            { format: 'r8unorm' },
-            { format: 'r8unorm' },
-          ],
+          // Premultiplied over: alpha 1 (a scene colour, deep water) writes the colour alone, as before. The three
+          // masks take the same blend, since the compatibility level allows one for every target (KB-WATER-COMPATBLEND1);
+          // their alpha is always 1, so it writes them as they are.
+          targets: [c.format, 'r8unorm' as const, 'r8unorm' as const, 'r8unorm' as const].map((format) => ({
+            format,
+            blend: blends ? SEE_THROUGH : undefined,
+          })),
         },
         primitive: { cullMode: 'none' },
         depthStencil: { format: depth.format, depthCompare: 'greater-equal', depthWriteEnabled: true },
@@ -2781,12 +2781,10 @@ export class Water implements EnginePlugin {
           c.device.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
             entries: [
-              ...resources
-                .slice(0, 8)
-                .map((resource, binding) => ({
-                  binding,
-                  resource: binding === 0 ? { buffer: this.captureUniform! } : resource,
-                })),
+              ...resources.slice(0, 8).map((resource, binding) => ({
+                binding,
+                resource: binding === 0 ? { buffer: this.captureUniform! } : resource,
+              })),
               ...this.effectBindings,
             ],
           }),

@@ -187,3 +187,23 @@ test('a capture before the surface draws binds the scene depth of this frame, no
   );
   assert.equal(depthViews(r.gpu.record(() => r.water.draw(r.view.c, 'capture'))), 0, 'once');
 });
+
+// KB-WATER-COMPATBLEND1: the see-through blend went on the colour target alone, which the compatibility level refuses
+// ("targets[0].blend has a blend state but targets[1].blend does not").
+test("the surface's targets share one blend state, as the compatibility level requires, and the masks stay as drawn", () => {
+  const r = rig(),
+    log = r.gpu.record(() => r.frame()),
+    surface = log
+      .filter((e) => e[0] === 'renderPipeline')
+      .map((e) => e[2])
+      .find((p) => p.fragment.targets.length === 4);
+  assert.ok(surface, 'the frame built the surface pipeline');
+  const [color, ...masks] = surface.fragment.targets;
+  assert.ok(color.blend, 'the water shows the frame under it');
+  for (const mask of masks) assert.deepEqual(mask.blend, color.blend);
+  // Alpha 1 under (one, one-minus-src-alpha) is a plain write, so each mask output must keep it.
+  const code = modules(log).find((c) => c.includes('struct Result'));
+  const returns = code.match(/return Result\(.*\);/g);
+  assert.equal(returns.length, 1);
+  assert.match(returns[0], /,vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\),vec4f\(1,0,0,1\)\);$/);
+});

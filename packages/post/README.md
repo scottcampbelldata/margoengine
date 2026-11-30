@@ -302,7 +302,8 @@ ssr.enabled = false; // pass-through, no recompiles
   `thickness` (scene units) a ray may pass behind a surface. Pixel x/y and NDC depth are linear along the projected
   ray for perspective and orthographic (`@margoengine/cameras`) projections alike. A cell that already sent the ray
   down is not tested again while the ray is inside it (its depth only falls along the ray, so it stays behind that
-  cell), and a hit counts only on a surface facing the ray. A ray still marching when `steps` (default 128) run out is
+  cell), and a hit counts only on a surface facing the ray; a surface that holds no normal (a custom shader without a
+  capture entry) counts from either side, so it is still reflected. A ray still marching when `steps` (default 128) run out is
   a miss: too few for the view shows as streaks where neighbouring pixels finish on either side of the budget. Rays
   reflected low over a street (road, kerbs, lamp posts) are the costly case: a 1045x631 street view needed about 96
   (`test/ssr-street-browser.mjs`; until 2026-11-27 the march re-tested those cells and needed about 128, and the old

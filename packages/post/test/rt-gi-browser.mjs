@@ -14,6 +14,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser } from '../../../scripts/lib/browser.mjs';
 import { pbrNeutral } from '../../shared/display.js';
 import { postBrowser } from './post-browser.mjs';
+import { assertLegDevice, tracedLeg } from './traced-leg.js';
 
 const mode = process.argv.find((arg) => arg.startsWith('--mode='))?.slice(7);
 const E = 0.5,
@@ -41,6 +42,7 @@ await postBrowser(
   5406,
   () => launchBrowser({ headless: true }),
   async (page, shot) => {
+    const leg = tracedLeg(mode, page.context().browser().browserType().name());
     await page.evaluate(
       async ({ E, height, maxDistance, mode }) => {
         const { tracedDevice, legDevice } = await import('/packages/post/test/traced-device.js'),
@@ -86,7 +88,7 @@ await postBrowser(
           },
         };
       },
-      { E, height, maxDistance, mode },
+      { E, height, maxDistance, mode: leg.page },
     );
     const frames = async (n, code = '') => {
       await page.evaluate(`${code}; window.t.frames(${n})`);
@@ -126,7 +128,7 @@ await postBrowser(
       plain: median(plain),
     };
     console.log(JSON.stringify(result));
-    if (mode === 'short') {
+    if (mode === 'short' && !leg.full) {
       assert.ok(device.includes('fragment storage buffers 4'), device);
       assert.equal(warnings.length, 1, 'one warning');
       assert.equal(warnings[0].code, 'unsupported');
@@ -135,7 +137,7 @@ await postBrowser(
         assert.ok(result[key] <= 2, `${key}: runs as SSGI, nothing on screen to bounce`);
       return;
     }
-    if (mode) assert.ok(device.includes(mode === 'half-float' ? '(half-float)' : 'compatibility level'), device);
+    assertLegDevice(assert, leg, mode, device);
     assert.equal(warnings.length, 0, 'no warning');
     assert.ok(Math.abs(result.one - expected) <= 0.02 * expected, 'one traced bounce matches albedo x E within 2%');
     assert.ok(Math.abs(result.multi - result.one) <= 1, 'a black ceiling adds no second bounce');

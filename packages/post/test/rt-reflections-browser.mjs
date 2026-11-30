@@ -17,6 +17,7 @@ import assert from 'node:assert/strict';
 import { launchBrowser } from '../../../scripts/lib/browser.mjs';
 import { pbrNeutral } from '../../shared/display.js';
 import { postBrowser } from './post-browser.mjs';
+import { assertLegDevice, tracedLeg } from './traced-leg.js';
 
 const mode = process.argv.find((arg) => arg.startsWith('--mode='))?.slice(7);
 const albedo = [1, 0, 0],
@@ -37,6 +38,7 @@ await postBrowser(
   5404,
   () => launchBrowser({ headless: true }),
   async (page, shot) => {
+    const leg = tracedLeg(mode, page.context().browser().browserType().name());
     await page.evaluate(
       async ({ albedo, emissive, mode }) => {
         const { tracedDevice, legDevice } = await import('/packages/post/test/traced-device.js'),
@@ -89,7 +91,7 @@ await postBrowser(
           },
         };
       },
-      { albedo, emissive, mode },
+      { albedo, emissive, mode: leg.page },
     );
     const frames = async (n, code = '') => {
       await page.evaluate(`${code}; window.t.frames(${n})`);
@@ -162,7 +164,7 @@ await postBrowser(
       plainBrightest: Math.max(...mask.map((i) => plain.data[i])),
     };
     console.log(JSON.stringify(result));
-    if (mode) assert.ok(device.includes(mode === 'half-float' ? '(half-float)' : 'compatibility level'), device);
+    assertLegDevice(assert, leg, mode, device);
     assert.equal(warnings.length, 0, 'no warning');
     assert.ok(result.pixels > 300, 'the off-screen box shows in the mirror floor');
     assert.ok(
