@@ -1833,6 +1833,12 @@ only: no timings.
   composites a `premultiplyAlpha: 'none'` bitmap as premultiplied, and the layer tells a straight bitmap from a
   premultiplied one by such a draw, so partly transparent straight bitmaps are copied wrong
   ([known-bugs.md](known-bugs.md), KB-WEBKIT-BITMAPALPHA1). Safari 27.2 on macOS kept both copy rules on 2026-11-15.
+### Premultiplied bitmap copies on native Firefox (2026-11-30, RTX A6000, Firefox 161.0)
+
+- Accepted difference: Firefox's native `copyExternalImageToTexture` rounds colour x alpha down; the layer stores the
+  GPU's own conversion of it, as Edge's native copy does. 511 premultiplied bytes of the feature check's matrix differ,
+  all lower on Firefox, by less than one step (known-bugs.md, KB-FF-PREMULTRUNC1).
+
 ### Rerun 2026-11-27, later (Windows 11, packages built at 48cc31cce9)
 
 | Browser | Rows | Bugs |

@@ -22,8 +22,11 @@
 // later per-pixel branch (ANGLE Direct3D 11 moved them into it and read 0; the layer pins them into its outputs).
 // In that last case the layer must return the exact differences (derivative-check.mjs) on every GPU, and native is
 // reported, since an AMD driver's native answer is wrong for the helper-function form (KB-AMD-HELPERDERIV1).
+// On native Firefox the premultiplied bitmap copies are held to a native shader draw of the same product
+// (bitmap-check.mjs), since Firefox's own copy truncates it (KB-FF-PREMULTRUNC1); native is reported.
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
+import { bitmapExpected, checkRounded } from './bitmap-check.mjs';
 import { classifyBlend, compressedFailures } from './blend-check.mjs';
 import { derivativeExpected } from './derivative-check.mjs';
 import { stencilRefused } from './stencil-refusal.js';
@@ -228,6 +231,15 @@ try {
       const wrong = Object.keys(exact).filter((k) => differences(exact[k], native.result[k]).length);
       lines.push(
         `${name}: the layer returns the exact differences and native's samples; native ${wrong.length ? `is wrong in ${wrong.join(', ')}` : 'agrees'}`,
+      );
+    } else if (name === 'bitmapCopies' && context.hardware.browserName === 'firefox') {
+      const drawn = await page.evaluate(() => window.check.premultipliedByDraw());
+      assert.deepEqual([drawn.thrown, drawn.errors, drawn.gl], [null, [], 0], `${name}: the reference draw`);
+      const held = checkRounded(drawn.result['none/1/whole/up/premultiplied']),
+        { want, differ, lower } = bitmapExpected(native.result, drawn.result);
+      assert.deepEqual(differences(want, compat.result), [], `${name}: compat differs from its reference`);
+      lines.push(
+        `${name}: the premultiplied copies equal a native draw of colour x alpha (${held} of 140 bytes held to the rounded value), the rest native; native's own copy differs in ${differ} premultiplied bytes, ${lower} of them lower`,
       );
     } else {
       const diff = differences(native.result, compat.result);
