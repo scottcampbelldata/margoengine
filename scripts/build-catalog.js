@@ -135,6 +135,9 @@ const layers = {
 const order = Object.values(layers).flat(),
   categoryOf = (id) => Object.keys(layers).find((name) => layers[name].includes(id));
 const entries = [];
+// Registry answers stay keyed by package id. entries are sorted into layer order afterwards, so a parallel array
+// would name the wrong package.
+const registryOf = new Map();
 for (const id of await readdir('packages')) {
   let manifest;
   try {
@@ -153,9 +156,14 @@ for (const id of await readdir('packages')) {
     !response || response.ok || response.status === 404,
     `${manifest.name}: registry returned ${response?.status}`,
   );
-  const published = response
-    ? response.ok && !!(await response.json()).versions?.[manifest.version]
-    : (previous?.published ?? false);
+  let published = previous?.published ?? false;
+  let registry = 'offline';
+  if (response?.ok) {
+    const body = await response.json();
+    published = !!body.versions?.[manifest.version];
+    registry = Object.keys(body.versions ?? {}).length ? 'found' : 'missing';
+  } else if (response) registry = 'missing';
+  registryOf.set(id, registry);
   const core = manifest.peerDependencies?.['@margoengine/core'],
     category = categoryOf(id);
   assert.ok(category, `${manifest.name} has no layer: add it to the layers in scripts/build-catalog.js`);
@@ -199,6 +207,12 @@ for (const file of packageCountFiles(resolve('.'))) {
     after = restatePackageCount(before, entries.length);
   if (after !== before) await writeFile(file, after);
 }
+const atThisVersion = entries.filter((entry) => entry.published).length;
+const namesOnNpm = entries.filter((entry) => registryOf.get(entry.id) === 'found').length;
+const notOnNpm = entries.filter((entry) => registryOf.get(entry.id) === 'missing').map((entry) => entry.package);
+const offline = entries.filter((entry) => registryOf.get(entry.id) === 'offline').length;
 console.log(
-  `Catalog: ${entries.length} packages, ${entries.filter((entry) => entry.published).length} published on npm.`,
+  offline === entries.length
+    ? `Catalog: ${entries.length} packages, ${atThisVersion} at this version on npm (registry unreachable, kept the saved flags).`
+    : `Catalog: ${entries.length} packages, ${namesOnNpm} published on npm, ${atThisVersion} at this version${notOnNpm.length ? ` (${notOnNpm.join(', ')} not on npm)` : ''}.`,
 );

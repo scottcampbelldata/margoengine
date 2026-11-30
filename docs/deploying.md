@@ -281,3 +281,7 @@ script-src 'self' 'wasm-unsafe-eval' 'unsafe-inline' https://cdn.jsdelivr.net ht
 
 Workers cannot start from another origin, so packages that use workers must be served from your own origin, not a CDN.
 margoengine.com's `site/_headers` leaves those example pages without a CSP and gives every other page the policy above.
+Pages under `/demos/` use the same policy as demos.margoengine.com for `connect-src` and `worker-src` (`data:` and `blob:`
+on `connect-src`, `blob:` on `worker-src`). A built demo fetches Vite-inlined files under 4 KB as `data:` URLs, and
+Storm Light's scene description is one of them. A top-level link to a PDF is ordinary navigation. `object-src 'none'`
+does not apply to it.

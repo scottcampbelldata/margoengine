@@ -93,16 +93,6 @@
   {
    "build": "site",
    "ok": true,
-   "path": "/night-citadel/",
-   "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
-   "result": {
-    "ok": true
-   },
-   "problems": []
-  },
-  {
-   "build": "site",
-   "ok": true,
    "path": "/gameplay-sandbox/",
    "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
    "result": {
@@ -144,16 +134,6 @@
    "build": "site",
    "ok": true,
    "path": "/demos/windy-meadow.html",
-   "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
-   "result": {
-    "ok": true
-   },
-   "problems": []
-  },
-  {
-   "build": "site",
-   "ok": true,
-   "path": "/demos/tokyo-diorama.html",
    "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'",
    "result": {
     "ok": true

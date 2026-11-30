@@ -453,7 +453,7 @@ public work up to 2026-11-14 and also restructured the repository.
   - `net` to `netcode`
   - `transitions` GLSL to `shader/glsl`
   - the kits `react-kit`/`viz`/`web` to `kit-react`/`kit-viz`/`kit-web`
-- Removals: the GPU lock tooling (Scott 2026-11-16: "I want it gone") and the Night Citadel and Tokyo demos.
+- Removals: the GPU lock tooling (Scott 2026-11-16: "I want it gone") and two retired demos.
 
 Of the 600 public commits checked, 492 survived (80% or more of their lines are in `e2177dc6e`) and 28 had nothing to
 check. 83 have some lines missing, and each of those was read:

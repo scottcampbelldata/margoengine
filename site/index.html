@@ -3,20 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Margo Engine: a small WebGPU engine for web apps</title>
+  <title>Margo Engine: a WebGPU engine for web apps</title>
   <meta name="description" content="Margo Engine is an Apache-2.0 licensed 3D engine for the web: a Rust and Wasm kernel, WebGPU rendering with an optional WebGL2 fallback, and optional packs for glTF, React and effects.">
   <link rel="canonical" href="https://margoengine.com/">
   <meta name="theme-color" content="#0b1020">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Margo Engine">
-  <meta property="og:description" content="A small Rust and Wasm 3D engine for web apps, with WebGPU rendering, an optional WebGL2 fallback and optional packs.">
+  <meta property="og:description" content="A Rust and Wasm 3D engine for web apps. Core and stage are 25,193 bytes gzip, and the other packages are opt-in. WebGPU rendering, an optional WebGL2 fallback.">
   <meta property="og:url" content="https://margoengine.com/">
   <meta property="og:image" content="https://margoengine.com/images/orrery.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./favicon.ico" sizes="32x32">
   <link rel="preload" href="./fonts/SourceSans3-latin.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./site.css">
-  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Margo Engine","description":"A small Rust and Wasm 3D engine for web apps, with WebGPU rendering, an optional WebGL2 fallback and optional domain packs.","url":"https://margoengine.com/","programmingLanguage":["TypeScript","Rust","WGSL"],"license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@type":"Person","name":"Scott Campbell"}}</script>
+  <script type="application/ld+json">{"@context":"https://schema.org","@type":"SoftwareSourceCode","name":"Margo Engine","description":"A Rust and Wasm 3D engine for web apps. Core and stage are 25,193 bytes gzip, and the other packages are opt-in. WebGPU rendering, an optional WebGL2 fallback and optional domain packs.","url":"https://margoengine.com/","programmingLanguage":["TypeScript","Rust","WGSL"],"license":"https://www.apache.org/licenses/LICENSE-2.0","author":{"@type":"Person","name":"Scott Campbell"}}</script>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -139,7 +139,7 @@ window.addEventListener('pagehide', () => app.dispose(), {once: true});</code></
       <p class="more"><a href="./gallery/">Harrow Head gallery</a> · Live pages by feature: <a href="./gallery/khronos.html">Khronos sample models</a> · <a href="./voxel/">Voxel sandbox</a></p>
       <p class="more">Several views of one engine: <a href="./demos/split-screen.html">Split-screen two players</a> · <a href="./demos/minimap.html">Minimap</a> · <a href="./demos/hud-preview.html">HUD and item preview</a></p>
       <p class="more">Feature demos: <a href="./demos/batched-mesh.html">Batched mesh</a> · <a href="./demos/clipping-planes.html">Clipping planes</a> · <a href="./demos/scene-targets.html">Scene targets</a> · <a href="./demos/depth-texture.html">Depth texture</a> · <a href="./demos/animation-formats.html">Collada and animation pointers</a> · <a href="./demos/texture-formats.html">Texture formats</a> · <a href="./demos/weather.html">Weather</a></p>
-      <p class="more">Data and science: <a href="./demos/compute-lab.html">GPU data lab</a> (<code>@margoengine/compute</code>) · <a href="./demos/sciviz-head.html">MRI head volume</a> · <a href="./demos/sciviz-stars.html">Star catalogue</a> · <a href="./demos/sciviz-wind.html">Wind field</a> · <a href="./demos/sciviz-moving-flow.html">Moving wind</a> · <a href="./demos/sciviz-surface.html">Surface plot</a> (<code>@margoengine/sciviz</code>)</p>
+      <p class="more">Data and science: <a href="./demos/compute-lab.html">GPU data lab</a> (<code>@margoengine/compute</code>) · <a href="./demos/sciviz-head.html">MRI head volume</a> · <a href="./demos/sciviz-stars.html">Star catalogue</a> · <a href="./demos/sciviz-wind.html">Wind field</a> · <a href="./demos/sciviz-moving-flow.html">Moving wind</a> · <a href="./demos/sciviz-surface.html">Surface plot</a> (<code>@margoengine/sciviz</code>) · <a href="./manuals/sciviz-compute.pdf">Scientific visualization and GPU compute manual</a> (PDF)</p>
       <p class="more">Game interface: <a href="./demos/ui-game.html">Menus, a health bar, an inventory and dialogs</a> (<code>@margoengine/ui</code>) · drawn in the engine, with keyboard, gamepad and screen reader support</p>
       <p class="more"><a href="./demos/animator/">CCD reach</a> · A skinned ten-joint tentacle reaching for a target you drag, with joint limits.</p>
       <p class="more"><a href="./catalog/">Browse the packages and their runnable examples</a></p>
@@ -154,7 +154,7 @@ window.addEventListener('pagehide', () => app.dispose(), {once: true});</code></
 
   <footer>
     <p>Built with precision, named with love. For Margie.</p>
-    <p><a href="./examples/">Films</a> <a href="./catalog/">Catalog</a> <a href="./whitepaper/engine.html">Whitepaper</a> <a href="./errors.html">Error help</a> <a href="./demos/assets/ATTRIBUTION.md">Demo asset credits</a></p>
+    <p><a href="./examples/">Films</a> <a href="./catalog/">Catalog</a> <a href="./whitepaper/engine.html">Whitepaper</a> <a href="./manuals/sciviz-compute.pdf">Sciviz and compute manual</a> <a href="./errors.html">Error help</a> <a href="./demos/assets/ATTRIBUTION.md">Demo asset credits</a></p>
   </footer>
 </body>
 </html>

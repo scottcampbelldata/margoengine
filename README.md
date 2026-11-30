@@ -1,60 +1,46 @@
 # Margo Engine
 
-A small WebGPU engine for the web, with a Rust/Wasm core.
+A WebGPU engine for the web. Core and stage are 25,193 bytes gzip (about 25 KB), and every other package is opt-in.
 
-[![CI](https://github.com/scottcampbelldata/margoengine/actions/workflows/ci.yml/badge.svg)](https://github.com/scottcampbelldata/margoengine/actions/workflows/ci.yml)
+[Event Horizon](https://demos.margoengine.com/event-horizon/) ·
+[Newton's cradle](https://demos.margoengine.com/newtons-cradle/) ·
+[Bullet through paper](https://demos.margoengine.com/bullet-through-paper/) ·
+[Gallery](https://margoengine.com/gallery/)
+
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 ![A textured crate and a ball with shadows on a checkered floor, rendered by Margo Engine](docs/images/quickstart.webp)
 
 **[Build something in 5 minutes: a textured, lit scene with shadows and picking](#build-something-in-5-minutes)** ·
-[Start here: guides by goal](docs/start-here.md) · [Demos](#demos) ·
-[Coming from three.js](docs/from-threejs.md) ·
-[Coming from Babylon.js](docs/from-babylon.md) ·
-[Coming from PlayCanvas](docs/from-playcanvas.md)
+[Start here: guides by goal](docs/start-here.md) · [Demos](#demos)
 
 The core and the stage together are 25,193 bytes gzip, Wasm kernel and WebGPU backend included. Everything else
 (glTF, shadows, physics, post effects) is a separate package you import only if you use it.
 
 ## Build something in 5 minutes
 
-You need git and Node.js 24.18 or newer, nothing else: no Rust, C++ compiler, Python or GPU setup (the Wasm kernel is
-checked in). Node 22.12 or newer also builds the packages and runs the examples (npm prints one engine warning), but
-the tests need 24.18. 1.0.0, the version these docs describe, is not on npm yet, so you start from a clone.
+You need Node.js 22.12 or newer. In an empty folder:
 
 ```sh
-GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/scottcampbelldata/margoengine.git
-cd margoengine
-npm ci
-npm run build:packages
-npm run dev:examples
+npm install margoengine vite
 ```
 
-In PowerShell:
+That installs the published 0.1.0 release: `margoengine` and 108 of the 109 packages. `@margoengine/optics` is not on
+npm. The source in this repository is 1.0.0, which is not published yet. To build that source, use
+[From a clone](#from-a-clone).
 
-```powershell
-$env:GIT_LFS_SKIP_SMUDGE=1
-git clone --depth 1 https://github.com/scottcampbelldata/margoengine.git
-cd margoengine
-npm ci
-npm run build:packages
-npm run dev:examples
+Save the two files in [Quickstart](#quickstart), then start Vite:
+
+```sh
+npx vite
 ```
 
-`GIT_LFS_SKIP_SMUDGE=1` skips about 270 MB of test assets if you have Git LFS. If PowerShell refuses to run `npm.ps1`,
-type `npm.cmd` instead of `npm`.
+Open the page Vite prints. Drag to orbit, scroll to zoom, click the crate. No WebGPU in the browser? The quickstart
+loads the WebGL2 layer and draws the same scene.
 
-1. Open <http://127.0.0.1:5173/>. It goes to the quickstart page: a textured floor, a crate and a ball with soft
-   shadows. Drag to orbit, scroll to zoom, click the crate.
-2. Open `examples/quickstart/main.ts` in your editor, change the ball's colour `'#84d6bd'` to `'#e0402a'` and save. The
-   page reloads with a red ball. Nothing to rebuild.
-3. No WebGPU in your browser? The page loads the WebGL2 layer and draws the same scene.
-
-Measured on a Windows 11 mini PC (Radeon 680M): clone 27 s, `npm ci` 40 s with an empty npm cache,
-`npm run build:packages` 72 to 98 s, server ready in 5 s. Under 3 minutes from the first command to the page.
-
-Next: [Quickstart](#quickstart) explains every line of that page, [Start here](docs/start-here.md) lists a guide for
-each goal, and Route 2 under [Install](#install) puts the packages in a project of your own.
+Next: [Quickstart](#quickstart) explains every line, [Start here](docs/start-here.md) lists a guide for each goal, and
+the scientific visualization and GPU compute manual is
+[margoengine.com/manuals/sciviz-compute.pdf](https://margoengine.com/manuals/sciviz-compute.pdf).
 
 ## Quickstart
 
@@ -203,27 +189,50 @@ Next: [Start here](docs/start-here.md) lists a guide for each goal: [textures an
 Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22.12 or newer (tested on 22.12 and the
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
-**1.0.0 is not on npm yet.** An earlier 0.1.0 of `margoengine` and 108 of its 109 packages (all but
-`@margoengine/optics`) was published on 2026-11-27 and predates these docs, so `npm install margoengine` gets that
-0.1.0 today. 1.0.0 is the first planned release.
-Two routes work now. Both start from a clone. The quickstart does not need the [Git LFS](https://git-lfs.com) test
-assets (about 270 MB), so skip them: if Git LFS is installed, set `GIT_LFS_SKIP_SMUDGE=1` for the clone (in PowerShell,
-`$env:GIT_LFS_SKIP_SMUDGE=1`). You need the assets only to run the tests, see [Build from source](#build-from-source).
+**npm.** `npm install margoengine vite` in a new folder installs the published 0.1.0 release (2026-11-27): `margoengine`
+and 108 of the 109 packages. `@margoengine/optics` is not on npm. The 1.0.0 source in this repository is not published
+yet. Then follow the [Quickstart](#quickstart). When 1.0.0 is published, the same command installs it.
+
+### From a clone
+
+Contributors, and anyone who wants the 1.0.0 source, start here. You need git and Node.js 24.18 or newer, nothing else:
+no Rust, C++ compiler, Python or GPU setup (the Wasm kernel is checked in). Node 22.12 or newer also builds the
+packages and runs the examples (npm prints one engine warning), but the tests need 24.18. The quickstart does not need
+the [Git LFS](https://git-lfs.com) test assets (about 270 MB), so skip them: if Git LFS is installed, set
+`GIT_LFS_SKIP_SMUDGE=1` for the clone (in PowerShell, `$env:GIT_LFS_SKIP_SMUDGE=1`). You need the assets only to run
+the tests, see [Build from source](#build-from-source).
 
 ```sh
 GIT_LFS_SKIP_SMUDGE=1 git clone --depth 1 https://github.com/scottcampbelldata/margoengine.git
 cd margoengine
 npm ci
-```
-
-**Route 1: run the quickstart inside the clone.** Nothing to install in a project of your own.
-
-```sh
 npm run build:packages
 npm run dev:examples
 ```
 
-Open <http://127.0.0.1:5173/examples/quickstart/>. That page is the quickstart above, saved as
+In PowerShell:
+
+```powershell
+$env:GIT_LFS_SKIP_SMUDGE=1
+git clone --depth 1 https://github.com/scottcampbelldata/margoengine.git
+cd margoengine
+npm ci
+npm run build:packages
+npm run dev:examples
+```
+
+`GIT_LFS_SKIP_SMUDGE=1` skips about 270 MB of test assets if you have Git LFS. If PowerShell refuses to run `npm.ps1`,
+type `npm.cmd` instead of `npm`.
+
+1. Open <http://127.0.0.1:5173/>. It goes to the quickstart page: a textured floor, a crate and a ball with soft
+   shadows. Drag to orbit, scroll to zoom, click the crate.
+2. Open `examples/quickstart/main.ts` in your editor, change the ball's colour `'#84d6bd'` to `'#e0402a'` and save. The
+   page reloads with a red ball. Nothing to rebuild.
+3. No WebGPU in your browser? The page loads the WebGL2 layer and draws the same scene.
+
+Measured on a Windows 11 mini PC (Radeon 680M): clone 27 s, `npm ci` 40 s with an empty npm cache,
+`npm run build:packages` 72 to 98 s, server ready in 5 s. Under 3 minutes from the first command to the page.
+The page at <http://127.0.0.1:5173/examples/quickstart/> is the quickstart above, saved as
 [examples/quickstart/](examples/quickstart).
 
 **Route 2: use the packages in your own project from local tarballs.** `npm run pack:packages` builds every package and
@@ -260,7 +269,7 @@ game guides use (`examples/assets/`, both CC0, named in its `NOTICE.md`), this R
 `my-scene`, it replaces `../margoengine/test-results/` in the install lines above with
 `../margo-student-kit/margo-packages/`.
 
-**After 1.0.0 is published,** `npm install margoengine vite` in a new folder replaces Route 2 and nothing else changes.
+When 1.0.0 is published, `npm install margoengine vite` in a new folder installs that release and Route 2 is unnecessary.
 
 ## Demos
 

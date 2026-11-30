@@ -82,7 +82,7 @@ test('every core + stage size in the public docs equals what measure:size prints
   }
   // docs/limits.md and the claims table keep dated history; only the lines that state the current figure are held to it.
   for (const [file, pattern] of [
-    ['docs/limits.md', /^Margo is a small WebGPU engine/],
+    ['docs/limits.md', /^Margo is a WebGPU engine/],
     ['docs/whitepaper/claims.md', /^\| LIM-001 \|/],
     ['docs/whitepaper/claims.md', /^\| Core \+ stage is /],
     ['docs/whitepaper/claims.md', /^\| Core \+ stage is /],
