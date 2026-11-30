@@ -1780,8 +1780,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   draws the far ring as coverage (`alphaCoverage` `[true, true, true]`), so three wedges of a third of the optical depth
   pass light as the crown does (Beer). Frames: 22,134 against 25,772 (0.86). Regression:
   `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
-- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on). The darker far
-  crown per covered pixel is KB-PROCEDURAL-CONIFERBAKEBACK1 and KB-SCATTER-BAKEDLEAF1 (fixed). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
+- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on). Cause: the
+  edge-on card's wedge holds the needles along the line of sight, which project onto the crown's middle band, and the
+  card draws them as a line. Measured with lane C `.lane/cg/slab.mjs` and `blend.mjs` (CPU, whole crown width, far
+  over near, views 0 to 60 degrees): wedges 0.71 to 0.98; a 1 / |n . v| slab depth 0.73 at 30 degrees; 4 cards 0.84
+  to 0.86, 6 cards 0.76 to 0.82; whole-crown cards blended by view weight (alpha 1 - (1 - a)^w, w = |cos phi_i| over
+  the sum for all cards; Jakulin 2000, "Interactive Vegetation Rendering with Slicing and Blending", Eurographics short
+  papers) 0.95 to 1.02, 0.87 at 30 degrees (each card's width times cos 30). That needs a Scatter option (vertical
+  cards evenly spaced about the up axis, weighted in the colour, coverage, hashed, capture and shadow-caster alpha,
+  the light's direction in the casters) and a whole-crown bake for it. The darker far crown per covered pixel is
+  KB-PROCEDURAL-CONIFERBAKEBACK1 and KB-SCATTER-BAKEDLEAF1 (fixed). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
 
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
 
