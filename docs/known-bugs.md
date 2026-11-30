@@ -4948,7 +4948,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   screenshot the face steps passed 2 of 2 runs and the second picture matched the first, so the screenshot two frames
   after a change can show an older frame. Waiting for `queue.onSubmittedWorkDone()` as well did not settle it (1 of 3).
   Same shape as KB-FF-BUOYSEEK1.
-- **Cause:** not known: Firefox's canvas presentation or Playwright's BiDi capture timing. A fixed wait is not a fix.
+- **No Margo code (2026-11-30):** a raw WebGPU page whose animation loop clears its 256 x 256 canvas to the current
+  value, after 4 or 16 full-screen passes into another texture: with the GPU 82% busy, a screenshot two animation
+  frames after a new value showed an older one 23 of 300 times (4 passes) and 30 of 300 (16), mostly the value of two
+  changes before, though every frame since had drawn newer ones. WebGL2 on the same page: 0 of 300. With the GPU 4% busy:
+  1 of 60 and 1 of 60. A canvas drawn once per change showed it in 1 of 60 in one run and 0 of 700 in others.
+- **Cause:** below Margo: Firefox 161's WebGPU canvas, in what it presents or what BiDi capture reads of it (not
+  separated; no screen was filmed). A fixed wait is not a fix; a check can read the canvas in the page instead.
 
 ### Fixed 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core; found by lane E)
 
@@ -5052,7 +5058,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   seek did not.
 - **Measured since:** on a fresh build of main 1da619dbec the check passed 3 of 3 times; a probe saw the picture follow
   the seek within 2 frames (78 ms, 776,354 pixels changed), while the first 2 frames after ready took 5 s.
-- **Cause:** not known. Not reproduced.
+- **Cause:** not reproduced in Margo. A screenshot of a looping WebGPU canvas on Firefox can show an older frame with
+  no Margo code (KB-FF-CANVASSTALE1, 2026-11-30), which fits this check.
 
 ### Fixed 2026-11-29: the viewcube check read the Home view mid-animation (KB-VIEWCUBE-SETTLE1, viewcube test; found by KB5076)
 
