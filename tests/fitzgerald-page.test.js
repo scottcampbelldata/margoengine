@@ -64,21 +64,20 @@ test('the page takes the sun and moon in astro\'s frame, unturned, now that its 
   assert.match(page, /sun = sunPosition\(when, observer\),/);
 });
 
-// KB-FITZ-DUSKEV1: dusk was exposed at 0.6, set by eye while the sun was 1 and not lux, so after the lux switch every
-// dusk frame stood about 13 stops over. Dusk is now exposed by an incident meter's reading of the light under the deck,
-// from the packages (sky/base groundIlluminance, clustered/units ev100FromIlluminance and exposureStopsFromEV100).
-test('dusk is exposed by the incident meter formula from the light under the deck', () => {
-  assert.match(page, /duskLux = groundIlluminance\(sun\.elevation\.radians, \{ cloudCover: 1 \}\)/);
-  assert.match(page, /duskEv = exposureStopsFromEV100\(ev100FromIlluminance\(duskLux\)\)/);
-  assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? duskEv\)/);
-  assert.doesNotMatch(page, /isNight \? 1\.5 : 0\.6/);
+// KB-FITZ-DUSKEV1 then KB-FITZ-DUSKWHITE1: dusk was first set by eye, then by a reading of the measured daylight table
+// (about 480 lux) while the drawn scene lit level ground with about 7,800 lux, so every dusk frame stood white. Dusk is
+// now metered on the drawn light by the package meter (sky/scenes ExposureMeter), DUSK_STOPS under, before any frame.
+test('dusk is metered on the drawn scene light by the package meter, not a daylight table', () => {
+  assert.doesNotMatch(page, /groundIlluminance|duskEv|duskLux/);
+  assert.match(page, /const DUSK_STOPS = Number\(q\.get\('duskStops'\) \?\? -2\);/);
+  assert.match(page, /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: [^}]+\} : \{ compensation: DUSK_STOPS \}/);
+  assert.match(page, /const meter = q\.has\('ev'\)\s+\? null\s+: ExposureMeter\.attach\(/);
+  assert.match(page, /await sky\.ready;\s+engine\.render\(\{ delta: 0 \}\);\s+const stops = await meter\.meter\(\);[\s\S]*window\.fitz = \{/);
 });
 
-// KB-SKY-NIGHTGAIN1 step 5: the night took ev 1.5 by eye, the sky 0.6 stops down and night vision at 0.04 cd/m2 a unit by
-// hand. On the lux scale a unit is a cd/m2 and the night is metered from the light there, two stops under.
 test('the night is metered from the light under the deck, two under, with no sky gain or hand-set nits', () => {
-  assert.match(page, /ExposureMeter\.attach\(engine, sky, tonemap, \{ compensation: NIGHT_COMPENSATION,/);
-  assert.match(page, /if \(isNight && !q\.has\('ev'\)\)/);
+  assert.match(page, /isNight \? \{ compensation: NIGHT_COMPENSATION, nightVision: q\.has\('nits'\) \? undefined : nightVision \}/);
+  assert.match(page, /const meter = q\.has\('ev'\)\s+\? null/);
   assert.match(page, /luminance: Number\(q\.get\('nits'\) \?\? 1\)/);
   assert.doesNotMatch(page, /isNight \? 1\.5/);
   assert.doesNotMatch(page, /isNight \? -0\.6/);

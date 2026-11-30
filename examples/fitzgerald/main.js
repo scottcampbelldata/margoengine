@@ -11,7 +11,7 @@ import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
 import { NightVision } from '@margoengine/tonemap/night';
 import { TAA } from '@margoengine/taa';
-import { Sky, SUN_ILLUMINANCE, groundIlluminance } from '@margoengine/sky/base';
+import { Sky, SUN_ILLUMINANCE } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
 import { ExposureMeter, NIGHT_COMPENSATION } from '@margoengine/sky/scenes';
@@ -22,7 +22,6 @@ import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { sunPosition, moonPosition } from '@margoengine/sky/astro';
 import { degrees } from '@margoengine/sky/sun';
 import { Clustered } from '@margoengine/clustered';
-import { ev100FromIlluminance, exposureStopsFromEV100 } from '@margoengine/clustered/units';
 import { VolumetricFog } from '@margoengine/environment/volumetric';
 import { Water } from '@margoengine/water';
 import { streakCoverage } from '@margoengine/water/sea-state';
@@ -70,13 +69,15 @@ const when = new Date(state.date),
   sun = sunPosition(when, observer),
   moon = moonPosition(when, observer);
 const isNight = sun.elevation.degrees < -6;
-// Dusk is exposed as a camera metered by an incident meter would expose it (KB-FITZ-DUSKEV1): the light on level ground
-// under the deck (sky/base groundIlluminance: the USNO clear sky and the beam the air passes at this sun, times Kasten
-// and Czeplak's share under 8 oktas), about 480 lux at 2.1 degrees, read as EV100 = log2(E S / C) with S 100 and the
-// flat receptor's C 250 (ISO 2720), and the tonemap's exposure -log2(1.2) - EV100 (clustered/units: the
-// saturation-based sensor, ISO 12232). Until round 14 dusk took 0.6, set by eye when the sun was 1, not lux: 13 stops over.
-const duskLux = groundIlluminance(sun.elevation.radians, { cloudCover: 1 }),
-  duskEv = exposureStopsFromEV100(ev100FromIlluminance(duskLux));
+// Dusk is metered as night is, by sky/scenes ExposureMeter: an incident reading of the light the drawn frame was shaded
+// with on level ground (the sky's diffuse light under the deck plus the sun's beam), the meter the scene presets use.
+// Round 14 metered the measured daylight table instead (about 480 lux at 2.1 degrees, USNO and Kasten and Czeplak)
+// while the drawn turbidity-8 sky and sun lit level ground with about 7,800 lux (KB-SKY-TURBIDLEVEL1): every dusk frame
+// stood about four stops over and the storm read as a white haze (KB-FITZ-DUSKWHITE1). An incident meter also keys an
+// overcast dusk to a mid grey, so the film's dusk is printed DUSK_STOPS under it, as dusk and night exteriors are shot
+// under the meter so they read dark and keep their shapes (American Cinematographer Manual, day-for-night; the night's
+// NIGHT_COMPENSATION is the same practice): a stated choice, judged on fz001 to fz006 (round 15).
+const DUSK_STOPS = Number(q.get('duskStops') ?? -2);
 const lampScale = Number(q.get('lamps') ?? 1);
 // Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
 // console stamps them with the wall clock (where a slow load spends its time).
@@ -110,7 +111,7 @@ try {
     nightVision = new NightVision({ luminance: Number(q.get('nits') ?? 1), blue: q.get('blue')?.split(',').map(Number), fov: () => engine.camera.fov }),
     tonemap = new Tonemap({
       curve: 'agx',
-      exposure: Number(q.get('ev') ?? duskEv),
+      exposure: Number(q.get('ev') ?? 0), // metered before the first frame unless `ev` holds it
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
       // What the eye sees at that light (@margoengine/tonemap/night: Jensen et al. 2000, Thompson, Shirley and Ferwerda
@@ -147,9 +148,15 @@ try {
     },
     { preetham, night, reflection, lighting },
   );
-  // The night's meter, before every frame (an `ev` in the address holds the exposure instead, and `nits` night vision).
-  if (isNight && !q.has('ev'))
-    ExposureMeter.attach(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision });
+  // The meter, before every frame (an `ev` in the address holds the exposure instead, and `nits` night vision).
+  const meter = q.has('ev')
+    ? null
+    : ExposureMeter.attach(
+        engine,
+        sky,
+        tonemap,
+        isNight ? { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision } : { compensation: DUSK_STOPS },
+      );
   // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
   // to 400 m visibility inside them), each falling off over 250 to 600 m and ending at 1 mm/h, riding the 22 m/s wind of the deck.
   function squalls() {
@@ -511,7 +518,16 @@ try {
     engine.camera.target = c.target;
     await apply(null, { time: mid });
   }
+  // One settled reading before the first shot frame, so no still is drawn at the starting exposure.
+  if (meter) {
+    for (let i = 0; i < 3; i++) engine.render({ delta: 0 });
+    await sky.ready;
+    engine.render({ delta: 0 });
+    const stops = await meter.meter();
+    mark(`metered exposure ${stops?.toFixed(2)}`);
+  }
   window.fitz = {
+    exposure: () => ({ applied: tonemap.options.exposure, metered: meter !== null }),
     engine,
     apply,
     errors,

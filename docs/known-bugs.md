@@ -6,6 +6,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: a shot's measure never carried its ships record (KB-SHOT-KEELSTATIONS1, tools/shot)
+
+- **Repro**: any shot file with `page.ships`: the measure failed with "KEEL_STATIONS is not defined".
+- **Cause**: `readShips` read the module's `KEEL_STATIONS`, but page.evaluate sends the function's source alone.
+- **Fix**: the stations are written inside the function. Test: `tests/shot-ships-record.test.js` (readShips runs from
+  its source alone).
+
+### Open: a turbid low-sun Preetham sky is anchored to its own turbidity's zenith, so it reads several times the measured sky (KB-SKY-TURBIDLEVEL1, sky)
+
+- **Repro**: `preethamLevel(2.1 degrees, 8)` is 2.11 while turbidity 2 gives 0.196; the Preetham zenith luminance with
+  the sun overhead is 4.42 times higher at turbidity 8 than at 2, so the Fitzgerald dusk sky (turbidity 8, sun 2.1
+  degrees up) lights level ground with about 2,400 lux clear (1,216 under its 0.97 deck) against the 480 lux measured
+  (USNO, Kasten and Czeplak).
+- **Cause**: KB-SKY-LOWSUNLEVEL1 scales each turbidity's sky by the measured fall with sun height, anchored to that
+  turbidity's own overhead-sun value, so a hazy sky keeps the haze's overhead gain at every height. Anchoring to one
+  measured zenith would change the day presets (turbidity 2.2, 3, 6 and 2.6), whose stored metered exposures must then be
+  re-read on the GPU (`day-presets-check.html`). Needs a maintainer decision; pages that meter the drawn light
+  (`ExposureMeter`) expose correctly meanwhile.
+
+### Fixed 2026-11-30: the Fitzgerald dusk stood white, metered on daylight the scene did not draw (KB-FITZ-DUSKWHITE1, examples)
+
+- **Repro**: `node tools/shot/cli.mjs tools/shot/shots/fitzgerald-fz001.json --stills` before this fix: exposure -7.85
+  stops, mean frame 0.16 or more, a white haze with no horizon.
+- **Cause**: the page metered the measured daylight table (sky/base `groundIlluminance`, about 480 lux) while the drawn
+  turbidity-8 sky and sun lit level ground with about 7,800 lux (KB-SKY-TURBIDLEVEL1), four stops over; an incident
+  meter also keys an overcast dusk to a mid grey.
+- **Fix**: the page meters dusk as it meters night, with sky/scenes `ExposureMeter` (the drawn sky's diffuse light and
+  the sun's beam on level ground), DUSK_STOPS (-2) under as day-for-night practice does, with one settled reading before
+  the first shot frame. Test: `tests/fitzgerald-page.test.js` (dusk is metered on the drawn scene light by the package
+  meter).
+
 ### Fixed 2026-11-30: push:main let a commit with an empty committer email reach main (KB-OPS-EMPTYEMAIL1, scripts)
 
 - **Repro (before):** commit with `GIT_COMMITTER_EMAIL` set to the empty string, then `npm run push:main`: it pushes.
