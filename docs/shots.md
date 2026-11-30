@@ -258,6 +258,13 @@ roll}]}`, the camera track read at each frame's clock time as a render reads it,
 first kept frame, `fov` in degrees and `roll` in radians. A film pipeline's camera checks read it instead of a
 render. `--stills`, `--cameras` and `--measure` each stand alone: with another mode (or each other) the tool exits 2.
 
+Each still in `stills.json` carries its `luma`, the mean display luma of the PNG (Rec. 709 luma of the coded sRGB
+values, 0 to 1; ITU-R BT.709-6). A shot that names `shot.stillLuma: [low, high]` (default null) is the range its time
+of day's stills must land in: a still outside it is a broken exposure, so the run writes every still and `stills.json`
+(with `faults`, one line a still) and then fails, exit 1, before anyone judges a picture (`stillLumaFaults` in
+`tools/shot/stills.mjs`). The Fitzgerald shots set dusk 0.06 to 0.40 and night 0.03 to 0.30
+(`examples/fitzgerald/shots.mjs`); its round 14 dusk stood white at 0.86 to 0.92 (KB-FITZ-DUSKWHITE1).
+
 `stills.json` also names, as `loaded`, every file the page loaded from its own origin while it rendered (URL paths:
 repository files and `/asset-library/` models and maps), so a film pipeline can tell when a model, map or module a
 still depends on changed after the still was made.

@@ -4,8 +4,45 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { decodePNG } from '@margoengine/headless/compare';
 import { openShotPage, renderOnce } from './render.mjs';
 import { probeFrames } from './shot-file.mjs';
+
+/** A stills render whose stills fail a guard: `faults` names each. */
+export class StillsFault extends Error {
+  constructor(id, faults) {
+    super(`stills of ${id} fail their guards:\n  ${faults.join('\n  ')}`);
+    this.name = 'StillsFault';
+    this.faults = faults;
+  }
+}
+
+/**
+ * The mean display luma of an 8-bit sRGB still (decodePNG's RGBA), 0 to 1: Rec. 709 luma, 0.2126 R' + 0.7152 G' +
+ * 0.0722 B' of the coded values (ITU-R BT.709-6, item 3.2), the display luma a colourist's waveform reads and the
+ * channel-films frame audit measures.
+ */
+export function meanLuma({ width, height, data }) {
+  const n = width * height;
+  if (!(n > 0) || !(data?.length >= n * 4)) throw new TypeError('meanLuma needs {width, height, data} RGBA pixels');
+  let sum = 0;
+  for (let i = 0; i < n * 4; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  return sum / (n * 255);
+}
+
+/**
+ * The stills outside the shot's `stillLuma` range, one line each (`probe: mean luma x outside [low, high]`), from a
+ * stills manifest's `stills` (each with its `luma`). None for a shot with no range. A still far too bright or too dark
+ * for its time of day is a broken picture (the Fitzgerald dusk stood white at 0.9, KB-FITZ-DUSKWHITE1), and it fails
+ * before anyone judges it.
+ */
+export function stillLumaFaults(stills, range) {
+  if (range == null) return [];
+  const [low, high] = range;
+  return Object.entries(stills)
+    .filter(([, still]) => !(still.luma >= low && still.luma <= high))
+    .map(([name, still]) => `${name}: mean luma ${Number(still.luma).toFixed(3)} outside [${low}, ${high}]`);
+}
 
 const sha256 = (text) => createHash('sha256').update(text).digest('hex');
 const describeAdapter = (hardware) =>
@@ -46,11 +83,13 @@ export async function shootStills(file, { out, source, log = console.error } = {
     for (const [name, index] of Object.entries(probes)) {
       const record = a.frames.find((frame) => frame.index === index);
       if (!record?.file) throw new Error(`the stills render kept no frame ${index} for probe ${name}`);
-      writeFileSync(join(out, `${name}.png`), readFileSync(join(work, record.file)));
+      const png = readFileSync(join(work, record.file));
+      writeFileSync(join(out, `${name}.png`), png);
       stills[name] = {
         frame: index,
         file: `${name}.png`,
         sha256: record.sha256,
+        luma: +meanLuma(await decodePNG(png)).toFixed(4),
         // The camera as drawn: with shot.page.ground its heights are the ground's plus the shot's.
         ...(record.camera ? { camera: record.camera } : {}),
       };
@@ -69,8 +108,12 @@ export async function shootStills(file, { out, source, log = console.error } = {
       // pipeline can tell when a still's models, maps or modules changed after it was rendered.
       ...(a.loaded ? { loaded: a.loaded } : {}),
     };
+    // The guards a still must pass before anyone judges it; the stills stay on disk to look at when one fails.
+    const faults = stillLumaFaults(stills, file.shot.stillLuma);
+    if (faults.length) manifest.faults = faults;
     writeFileSync(join(out, 'stills.json'), `${JSON.stringify(manifest, null, 2)}\n`);
     rmSync(work, { recursive: true, force: true });
+    if (faults.length) throw new StillsFault(file.shot.id, faults);
     return manifest;
   } finally {
     await browser?.close();

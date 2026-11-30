@@ -5,6 +5,13 @@ import { writeFile } from 'node:fs/promises';
 import { SHOTS, fov } from './course.js';
 
 const round = (v) => v.map((x) => +x.toFixed(3));
+// The mean display luma each time of day's stills must land in (shot.stillLuma, tools/shot/stills.mjs). The page meters
+// both by an incident reading and prints them two stops under it (main.js DUSK_STOPS, sky/scenes NIGHT_COMPENSATION),
+// so an 18% card sits two stops under AgX's middle grey (display 0.46): about display 0.2. The range is a stop and a
+// half either side of that on the dark storm scene and its bright foam: dusk 0.06 to 0.40, the night a stop darker at
+// the bottom. A still out of it is a broken exposure, as the round 14 dusk stood white at 0.86 to 0.92
+// (KB-FITZ-DUSKWHITE1), and fails before it is judged.
+const STILL_LUMA = { dusk: [0.06, 0.4], night: [0.03, 0.3] };
 for (const s0 of SHOTS) {
   // the shot on whole frames at 24 fps (the shot list's lengths are rounded to the nearest frame)
   const s = { ...s0, length: Math.round(s0.length * 24) / 24 };
@@ -45,6 +52,7 @@ for (const s0 of SHOTS) {
       fps: 24,
       shutter: 180,
       probes: { open: 0, end: (Math.round(s.length * 24) - 1) / 24 },
+      stillLuma: STILL_LUMA[s.state],
     },
   };
   await writeFile(`tools/shot/shots/fitzgerald-${s.id}.json`, `${JSON.stringify(file, null, 2)}\n`);

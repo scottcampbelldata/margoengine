@@ -43,6 +43,7 @@ export const SHOT_DEFAULTS = Object.freeze({
   moving: null,
   probePool: null,
   subject: null,
+  stillLuma: null,
 });
 
 /**
@@ -166,6 +167,18 @@ export function validateShot(input) {
           add(`${at('probes')}.${name}`, 'must be a time in seconds inside the shot, from 0 to before seconds');
       }
   }
+  // The mean display luma a still must land in (tools/shot/stills.mjs, stillLumaFaults): [low, high] from 0 to 1.
+  if (
+    'stillLuma' in shot &&
+    shot.stillLuma !== null &&
+    !(
+      Array.isArray(shot.stillLuma) &&
+      shot.stillLuma.length === 2 &&
+      shot.stillLuma.every((v) => finite(v) && v >= 0 && v <= 1) &&
+      shot.stillLuma[0] < shot.stillLuma[1]
+    )
+  )
+    add(at('stillLuma'), 'must be [low, high], the mean display luma (0 to 1) every still must land in, or null');
   const bounds = (path, value) => {
     if (!isRecord(value)) add(path, 'must be an object of check name: bound');
     else
