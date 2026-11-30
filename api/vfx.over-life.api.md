@@ -14,6 +14,8 @@ export interface VFXOverLife {
     velocityLimit?: number | readonly number[];
     expand?: boolean;
     follow?: number;
+    turbulence?: readonly number[];
+    frequency?: readonly number[];
 }
 
 export function followStep(velocity: [number, number, number], birth: readonly [number, number, number], speedNow: number, rate: number, dt: number): [number, number, number];

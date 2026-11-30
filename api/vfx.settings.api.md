@@ -155,7 +155,6 @@ export const SMOKE_LOOKS: {
         readonly rate: 12;
         readonly color: readonly [0.42, 0.41, 0.4];
         readonly opacity: 0.35;
-        readonly turbulence: 0.6;
     };
     readonly houseFire: {
         readonly heat: 5000000;
@@ -172,7 +171,6 @@ export const SMOKE_LOOKS: {
         readonly stability: 0.0003;
         readonly color: readonly [0.33, 0.29, 0.25];
         readonly opacity: 0.6;
-        readonly turbulence: 1;
     };
     readonly oil: {
         readonly heat: 20000000;

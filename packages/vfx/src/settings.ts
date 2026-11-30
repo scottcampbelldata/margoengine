@@ -567,7 +567,16 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     '',
     'How much a puff thins as it grows: 1 keeps its soot as the plume entrains clear air, so the column thins with height (Morton, Taylor and Turner 1956); 0 holds its opacity.',
   ),
-  mn('turbulence', 'look', 0.4, 0, 20, 0.01, 'm/s2', 'Curl-noise churn; 0 is a smooth column.'),
+  mn(
+    'turbulence',
+    'look',
+    1,
+    0,
+    5,
+    0.01,
+    '',
+    "The churn as a share of a plume's measured turbulence (0.24 of the rise speed, Shabbir and George 1994) in eddies a puff wide that grow with the column: 1 meanders as a plume does; 0 is a smooth column.",
+  ),
   mn(
     'glow',
     'look',
@@ -593,7 +602,7 @@ export const SMOKE_LOOKS = {
   /** Today's defaults: every row at its default, as the smoke draws with no settings. */
   natural: {},
   /** A wood hearth or camp fire: a thin pale column. */
-  campfire: { heat: 20000, radius: 0.3, rate: 12, color: [0.42, 0.41, 0.4], opacity: 0.35, turbulence: 0.6 },
+  campfire: { heat: 20000, radius: 0.3, rate: 12, color: [0.42, 0.41, 0.4], opacity: 0.35 },
   /** A burning house: a thick grey-brown column. */
   houseFire: { heat: 5e6, radius: 3, rate: 20, color: [0.22, 0.2, 0.18], opacity: 0.6 },
   /** A wildfire head: a broad column that tops out in the stable air above the mixed layer. */
@@ -605,7 +614,6 @@ export const SMOKE_LOOKS = {
     stability: 0.0003,
     color: [0.33, 0.29, 0.25],
     opacity: 0.6,
-    turbulence: 1,
   },
   /** Burning oil or tyres: black. */
   oil: { heat: 2e7, radius: 4, rate: 25, color: [0.03, 0.03, 0.03], opacity: 0.8 },

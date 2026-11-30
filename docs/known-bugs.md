@@ -1115,6 +1115,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   45.3 -> 4.4, the rows below nearly unchanged. Weak spot, honestly: fr057's near dump smoke is thinner and hazier high up,
   with less billow contrast (high-pass r32 3.21 -> 3.00, r64 5.88 -> 5.33). Still open: item (2), no meanders, and the
   60 s life still ends every puff at one height. Test: `packages/vfx/test/smoke.test.js` ("dilution").
+- **Fixed 2026-11-30, smoke columns with no meanders (KB-VFX-SMOKEMEANDER1; fr058):** item (2) of the part 2 entry: a
+  smoke column rose as a smooth straight cone. Root cause in vfx/smoke and vfx/over-life: the churn was one fixed curl
+  noise, 0.4 m/s^2 (2.5 in the Fauld scenes) in eddies 8 source radii across, so it moved a puff about 0.02 of a 330 MW
+  plume's rise speed where the plume measures 0.24 (0.32 along the rise, 0.19 across; Shabbir and George 1994), and
+  its eddies did not grow with the column. vfx/over-life gains `turbulence` and `frequency` curves (the churn and its
+  eddies over the life, sampled along the launch at the phase a particle has crossed, in time at its birth slice plus
+  that phase); Smoke sets the churn to 0.24 of the rise speed at each age in eddies a puff wide (`turbulence` is now a
+  share of that, default 1; the Fauld scenes' 2.5 overrides are gone). A CPU twin of the shader: u' = 0.22 w at every
+  height and an rms spread of 0.5 of the column's radius (the plume law's width) for a 20 kW, a 5 MW and a 330 MW fire;
+  the old churn gave 0.02 to 0.2 w. New fr058 (`.lane/rod/m-fr058`): the dump's brown column is a ragged wandering
+  billow instead of a smooth cone, and the two white crater columns lean as one lumpy cloud with a broken edge instead
+  of two smooth cones. Weak spots, honestly: the white smoke is still bright and soft inside, and its top still ends
+  where the 60 s life runs out (the next item: the life from dilution needs the ambient air's turbulence, since a
+  plume's own dilution alone leaves a calm 5 MW column visible for 50 minutes and 3.6 km). Tests:
+  `packages/vfx/test/smoke.test.js` and `packages/vfx/test/over-life.test.js` (KB-VFX-SMOKEMEANDER1).
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

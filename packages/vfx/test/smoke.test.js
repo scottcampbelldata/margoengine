@@ -18,6 +18,7 @@ import {
   smokeAlphaCurve,
   ceilingJetSpeed,
   dilutedOpacity,
+  PLUME_TURBULENCE,
 } from '../dist/smoke.js';
 import { evaluateNodes } from '../dist/nodes.js';
 import { followStep } from '../dist/over-life.js';
@@ -855,5 +856,93 @@ test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no 
   assert.ok(before > 300, `without follow the churn walks puffs ${before.toFixed(0)} m off the rise`);
   assert.ok(after < 40, `with it at most ${after.toFixed(0)} m off a ${smoke.column(60).rise.toFixed(0)} m rise`);
   smoke.dispose();
+  h.cleanup();
+});
+
+test("KB-VFX-SMOKEMEANDER1: the churn is the plume's measured turbulence in eddies a puff wide, so the column meanders at every height", () => {
+  // A CPU twin of the churn (shader.ts curlNoise with over-life's turbulence and frequency curves): across the rise the
+  // noise is sampled at the puff's offset times the frequency now, along it at the phase crossed, in time at the slice
+  // it was born into plus that phase; the 0.25 s drag across, follow along.
+  const curl = (p, born, f0, amp, phase) => {
+    const c = [0, 0, 0];
+    for (let o = 0, f = f0, a = 1, g = 1; o < 3; o++, f *= 2.03, a *= 0.5, g *= 2.03) {
+      const q = p.map((v, j) => (j === 1 ? phase * g : v * f) + (born * 0.3 + phase) * g ** (2 / 3) * 2 ** (j / 3));
+      c[0] += (-Math.sin(q[1]) - Math.cos(q[2])) * a;
+      c[1] += (-Math.sin(q[2]) - Math.cos(q[0])) * a;
+      c[2] += (-Math.sin(q[0]) - Math.cos(q[1])) * a;
+    }
+    return c.map((v) => v * amp);
+  };
+  const at = (c, a) => {
+    const x = Math.min(1, Math.max(0, a)) * (c.length - 1),
+      k = Math.min(Math.floor(x), c.length - 2);
+    return c[k] + (c[k + 1] - c[k]) * (x - k);
+  };
+  const h = optionalGPU();
+  for (const [heat, radius] of [
+    [3.3e8, 15], // a Fauld crater fire
+    [2e4, 0.3], // a hearth
+  ]) {
+    const smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat, prewarm: false });
+    h.frame();
+    const o = smoke.effect.options,
+      L = o.overLife,
+      w0 = o.velocity[1],
+      life = 60;
+    // The curves: the churn falls with the rise speed, the eddies grow with the puff.
+    assert.deepEqual(L.turbulence, L.speed);
+    L.size.forEach((s, k) => near(L.frequency[k], 1 / s, 1e-9, `eddies ${k}`));
+    near(o.turbulence, (4 * PLUME_TURBULENCE * w0) / (Math.sqrt(21) / 4), 1e-9, 'churn at the source');
+    near(o.frequency, PLUME_TURBULENCE / (2 * radius * 0.5), 1e-9, 'eddy frequency at the source');
+    near(PLUME_TURBULENCE, 0.2412, 1e-3, 'Shabbir and George 1994');
+    const phase = (age) => {
+      let s = 0;
+      for (let k = 0; k < 31; k++) {
+        const a = k / 31;
+        if (a >= age) break;
+        const b = Math.min(age, (k + 1) / 31);
+        s += ((at(L.speed, a) * at(L.frequency, a) + at(L.speed, b) * at(L.frequency, b)) * (b - a)) / 2;
+      }
+      return o.frequency * w0 * life * s;
+    };
+    const ages = [0.3, 0.6, 0.9],
+      sums = ages.map(() => [0, 0]),
+      n = 160,
+      dt = 0.1;
+    for (let s = 0; s < n; s++) {
+      const r = radius * 0.5 * Math.sqrt((s * 0.618) % 1),
+        th = s * 2.4,
+        birth = [r * Math.cos(th), 0, r * Math.sin(th)],
+        p = [0, 0, 0],
+        v = [0, w0, 0];
+      for (let i = 1; i <= life / dt; i++) {
+        const a = (i * dt) / life,
+          grown = at(L.size, a),
+          c = curl([p[0] + birth[0] * grown, p[1], p[2] + birth[2] * grown], s * 7.3, o.frequency * at(L.frequency, a), o.turbulence * at(L.turbulence, a), phase(a));
+        for (let k = 0; k < 3; k++) v[k] += c[k] * dt;
+        v[1] += w0 * (at(L.speed, a) - at(L.speed, a - dt / life));
+        v[0] *= Math.exp(-4 * dt);
+        v[2] *= Math.exp(-4 * dt);
+        followStep(v, [0, w0, 0], at(L.speed, a), 4, dt);
+        for (let k = 0; k < 3; k++) p[k] += v[k] * dt;
+        ages.forEach((age, j) => {
+          if (i !== Math.round((age * life) / dt)) return;
+          const w = w0 * at(L.speed, age),
+            R = radius * at(L.size, age);
+          sums[j][0] += (v[0] / w) ** 2;
+          sums[j][1] += ((p[0] + birth[0] * at(L.size, age)) / R) ** 2;
+        });
+      }
+    }
+    sums.forEach(([u, x], j) => {
+      const intensity = Math.sqrt(u / n),
+        spread = Math.sqrt(x / n);
+      // The measured 0.24 of the rise speed (0.22 here: the drag lags a changing push), at every height.
+      assert.ok(intensity > 0.17 && intensity < 0.3, `${heat} W at ${ages[j]} of the life: u' ${intensity.toFixed(3)} w`);
+      // Puffs stray about their own width, so the column's rms spread is a top-hat's half radius: the plume law's width.
+      assert.ok(spread > 0.35 && spread < 0.65, `${heat} W at ${ages[j]}: rms spread ${spread.toFixed(2)} of the radius`);
+    });
+    smoke.dispose();
+  }
   h.cleanup();
 });

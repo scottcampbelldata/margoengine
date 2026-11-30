@@ -793,7 +793,13 @@ each birth out from the emitter with the size curve: a particle born `o` from th
 `emissionExtent` widens with its particles (a plume's cross-section; `Smoke` uses it). `follow` (per second, 0..1000, read at attach,
 needs `speed`, default 0) relaxes the velocity's component along the birth velocity toward the speed curve's (birth
 velocity x `speed(age)`) at that rate, so forces and turbulence along the launch leave a bounded wobble about the curve
-instead of adding up over the life, while across it they act in full (`followStep` is its CPU twin). The spin is applied where the angle is drawn: the drawn
+instead of adding up over the life, while across it they act in full (`followStep` is its CPU twin). `turbulence`
+multiplies the curl churn over the life and `frequency` its spatial frequency (each 0..1000, default 1), for a churn
+that rides on the flow, as a plume's turbulence falls with its rise speed and its eddies grow with its width: across
+the launch the noise is sampled at the particle's offset from the emitter times the frequency, along it at the phase
+the particle has crossed (the frequency integrated over the distance `speed` carried it), and in time at the slice it
+was born into plus that phase, so it meets eddies at their own spacing and they change only as it crosses them (an
+eddy turns over in about the time a particle takes to cross it); particles of one age stray together. The spin is applied where the angle is drawn: the drawn
 angle is birth angle + angular velocity x age + initial life x the spin curve's integral over the life lived, and the
 stored birth angle never moves, so ribbons, random atlas frames and mesh tumble axes stay with their particle.
 
@@ -1216,6 +1222,14 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   smoke along the ground and over the camera. Measured on an RTX A6000, WebGPU and the WebGL2 layer
   (`packages/vfx/test/smoke-check.mjs`): puff heights within 0.6% of the law after their first second (bound 7%), the
   same particle bytes on every run, and 60 frames of every live setting make no pipeline, buffer or texture.
+- Meanders (`turbulence`, default 1): the churn is the plume's own turbulence. A round plume's centreline turbulence is
+  0.32 of its rise speed along the rise and 0.19 across it (Shabbir and George 1994), 0.24 as the three components' rms,
+  so each puff is stirred by 0.24 of the column's rise speed at its height (`overLife` `turbulence`, the speed curve),
+  in eddies a puff wide that grow with the column (`overLife` `frequency`, 1 / size): an eddy turns over in the time
+  a puff takes to cross it, L / u' (Tennekes and Lumley 1972), so the noise's frequency is 0.24 / L. The puffs then
+  stray about their own width and puffs of one height stray together: the column meanders and its top is ragged, and
+  the rms spread of the puffs stays the plume law's width (a top-hat's half radius) at every height
+  (`smoke.test.js` KB-VFX-SMOKEMEANDER1). `turbulence` scales it; 0 is a smooth column.
 - Wind: a `wind` of its own (`[x, z]` m/s or a field) overrides the weather; without one, a `WeatherDrive` in the scene
   writes the weather's wind on the puffs and the column bends with it, the rule of `Fire`. `fire`: stand the column on
   a `Fire` (`Smoke.attach(engine, {fire})`): it takes the flames' position and their wind, 20 kW and a 0.3 m source by
@@ -1224,7 +1238,7 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   `stability` (0, neutral), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5, the
   column's as one full-width puff would draw it), `eddy` (0.5, a puff's share of the column's width, 0.05..1),
   `dilution` (1, how much a puff thins as it grows, 0..1),
-  `turbulence` (0.4 m/s^2 of curl noise), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
+  `turbulence` (1: the churn as a share of a plume's measured turbulence, see Meanders below), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
   (60 s: the column is a puff's rise at that age; the capacity is rate x lifetime), `prewarm` (true, in steps of 0.1 s
   or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `detail` (0.6: fine lumps on each
   puff's soft edge, `@margoengine/vfx/detail`; 0 for plain discs), `lights`,

@@ -22,11 +22,11 @@ test('over-life validates growth, signed spin, zero speed and animated limits', 
   );
   h.engine.use(effect);
   h.frame();
-  const curve = h.resources.find((r) => r.size === 528),
-    counts = new Uint32Array(curve.data, 0, 4),
+  const curve = h.resources.find((r) => r.size === 800),
+    counts = new Uint32Array(curve.data, 0, 8),
     values = new Float32Array(curve.data);
-  assert.deepEqual([...counts], [2, 2, 2, 2]);
-  assert.deepEqual([...values.slice(68, 70)], [0, 4]);
+  assert.deepEqual([...counts], [2, 2, 2, 2, 0, 0, 0, 0]);
+  assert.deepEqual([...values.slice(72, 74)], [0, 4]);
   assert.equal(h.resources.filter((r) => r.size === 512).length, 1);
   effect.dispose();
   assert.ok(h.resources.every((r) => r.destroyed));
@@ -131,4 +131,50 @@ test('overLife follow holds the velocity along the launch to the speed curve, an
   assert.ok(Math.abs(held[1] - 2.5 - 3 / 4) < 0.25, `held at about a / rate: ${held[1]}`);
   assert.equal(held[0], free[0], 'across the launch the push acts in full');
   assert.deepEqual(followStep([1, 2, 3], [0, 0, 0], 1, 4, 0.1), [1, 2, 3], 'no launch, nothing to follow');
+});
+
+test('overLife turbulence and frequency scale the curl churn over life, along the launch by the phase crossed (KB-VFX-SMOKEMEANDER1)', async () => {
+  const { nodes } = await import('../dist/nodes.js');
+  assert.throws(() => new VFX({ overLife: { turbulence: [1] } }, { overLife }), /overLife/);
+  assert.throws(() => new VFX({ overLife: { frequency: [1, -1] } }, { overLife }), /overLife/);
+  const run = (overLifeValue, features = { overLife }) => {
+    const h = optionalGPU();
+    h.engine.stats = { drawCalls: 0 };
+    const effect = new VFX(
+      {
+        capacity: 16,
+        velocity: [0, 3, 0],
+        overLife: overLifeValue,
+        ...(features.nodes ? { nodes: { graph: [{ op: 'const', value: [0, 1, 0] }, { op: 'force', inputs: [0] }] } } : {}),
+      },
+      features,
+    );
+    h.engine.use(effect);
+    h.frame();
+    const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
+      curve = h.resources.find((r) => r.size === 800);
+    const out = { simulation, counts: [...new Uint32Array(curve.data, 0, 8)], values: new Float32Array(curve.data) };
+    effect.dispose();
+    h.cleanup();
+    return out;
+  };
+  // The stock churn is untouched without the curves.
+  const plain = run({ size: [1, 2] }, { overLife, nodes });
+  assert.ok(plain.simulation.includes('let q=p*frequency+f.emitterTime.w*0.3;'));
+  assert.ok(!plain.simulation.includes('churnAt('));
+  const churned = run({ speed: [1, 0.5], turbulence: [1, 0.5], frequency: [1, 0.25] }, { overLife, nodes });
+  assert.deepEqual(churned.counts, [0, 2, 0, 0, 2, 2, 0, 0]);
+  assert.deepEqual([...churned.values.slice(136, 138)], [1, 0.5], 'the turbulence curve is channel 4');
+  assert.deepEqual([...churned.values.slice(168, 170)], [1, 0.25], 'the frequency curve is channel 5');
+  // Every force line that calls the noise gets the curves (nodes rewrites the force line, not the noise).
+  assert.ok(churned.simulation.includes('return curl*f.physics.x*lifeValue(4u,churnAge);'));
+  assert.ok(churned.simulation.includes('var frequency=f.physics.y*lifeValue(5u,churnAge);'));
+  assert.ok(churned.simulation.includes('(churnBorn*0.3+churnPhase)*pow(k,0.6666667)'));
+  const kernels = churned.simulation.split('fn churnAt(').length - 1;
+  assert.ok(kernels > 0);
+  assert.equal(churned.simulation.split('churnAt(').length - 1, 3 * kernels, 'declared, set at the load and at birth');
+  // Turbulence alone scales the strength and keeps the stock field.
+  const strength = run({ turbulence: [2, 1] });
+  assert.ok(strength.simulation.includes('return curl*f.physics.x*lifeValue(4u,churnAge);'));
+  assert.ok(strength.simulation.includes('let q=p*frequency+f.emitterTime.w*0.3;'));
 });

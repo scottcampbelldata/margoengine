@@ -58,6 +58,22 @@
 // axisymmetric buoyant plume", Int. J. Heat Mass Transfer 20(11), 1145-1154, 1977,
 // https://doi.org/10.1016/0017-9310(77)90123-9), which a churn of a few m/s^2 on a rise of several m/s matches.
 //
+// Meanders (`turbulence`, now a share of the measured churn, default 1). The churn was one fixed 0.4 m/s^2 in eddies
+// 8 source radii across: a wobble of 0.1 m/s on a rise of 10 m/s, and eddies that did not grow with the column, so a
+// big column rose as a smooth straight rod with a flat top (Fauld fr058). A plume's turbulence is a share of its rise
+// speed at every height and its large eddies are about a puff wide, growing with it, so the churn now follows both:
+// - Strength: the rms of the three components at the centreline, sqrt((u'^2 + 2 v'^2) / 3) = 0.24 of the mean rise
+//   speed, from 0.32 along the rise and 0.19 across it (A. Shabbir and W. K. George, "Experiments on a round turbulent
+//   buoyant plume", J. Fluid Mech. 275, 1-32, 1994, https://doi.org/10.1017/S0022112094002260; NASA TM 105955,
+//   https://ntrs.nasa.gov/citations/19930007195). The 0.25 s drag holds a puff's velocity at the churn / 4, and the
+//   noise's three octaves have an rms of sqrt(21) / 4 per unit, so the churn is 4 x 0.24 x w / (sqrt(21) / 4), with w
+//   the rise speed at the puff's age (`overLife.turbulence`).
+// - Size: a puff crosses the frozen noise at the rise speed w, meeting a new eddy every 1 / (w f) seconds; a real eddy
+//   of size L carries it for its turnover time L / u' (H. Tennekes and J. L. Lumley, "A First Course in Turbulence",
+//   MIT Press, 1972, ch. 1 and 8), so f = u' / (w L) = 0.24 / L, with L a puff's width, growing with the column
+//   (`overLife.frequency`, 1 / size). A puff then strays about its own width (u' x L / u'), and puffs at one height
+//   stray together: the column meanders, and its top, where puffs of one age stray apart, is ragged.
+//
 // Dilution (`dilution`, default 1). Every puff drew at its birth opacity however large it grew, while the number of
 // puffs a sight line crosses rises with height (rate / w of them a metre, each wider), so a column drew as dark at its
 // top as at its foot and ended flat where its puffs' life ran out (Fauld fr058). The plume entrains clear air (MTT
@@ -110,6 +126,14 @@ const GRAVITY = 9.81,
   AIR_HEAT = 1005;
 /** A puff's width as a share of the column's: about half in a heated plume (Bhat and Narasimha 1996). */
 export const DEFAULT_EDDY = 0.5;
+/**
+ * A round plume's turbulence at its centreline as a share of the mean rise speed, the three components' rms
+ * sqrt((u'^2 + 2 v'^2) / 3) of Shabbir and George's 0.32 along the rise and 0.19 across it (1994; George, Alpert and
+ * Tamanini 1977 measured 0.28 along it).
+ */
+export const PLUME_TURBULENCE = Math.sqrt((0.32 ** 2 + 2 * 0.19 ** 2) / 3);
+/** The rms of one component of the simulation's three-octave curl noise per unit of `turbulence`: sqrt(1 + 1/4 + 1/16). */
+const CURL_RMS = Math.sqrt(21) / 4;
 
 /** Half the size of the box that stands for the roof, metres: past any distance a puff travels in its life. */
 const ROOF_HALF = 1e5;
@@ -456,7 +480,11 @@ export interface SmokeOptions {
    * Read at attach. Default 0.6.
    */
   detail?: number;
-  /** Curl-noise churn, m/s^2, 0 or more. Default 0.4 (0 for a smooth column). */
+  /**
+   * The churn, as a share of a plume's measured turbulence, 0 or more: 1 stirs each puff by about 0.24 of the column's
+   * rise speed at its height ({@link PLUME_TURBULENCE}, Shabbir and George 1994) in eddies a puff wide that grow with
+   * the column, so it meanders and its top is ragged; 0 is a smooth column. Default 1.
+   */
   turbulence?: number;
   /**
    * Fill the column before the first frame: true to its full height (simulated in steps of 0.1 s, or a 600th of a long
@@ -550,6 +578,9 @@ export class Smoke implements EnginePlugin {
   private readonly lifetime: number;
   private readonly speed: number[] = new Array(SAMPLES).fill(1);
   private readonly size: number[] = new Array(SAMPLES).fill(1);
+  /** The churn's strength over life (the rise speed's share of the source's) and its eddies' frequency (1 / size). */
+  private readonly churn: number[] = new Array(SAMPLES).fill(1);
+  private readonly eddies: number[] = new Array(SAMPLES).fill(1);
   /** The life's fade ({@link smokeAlphaCurve}) and the curve drawn: the fade times each age's dilution. */
   private readonly fade: number[];
   private readonly alpha: number[];
@@ -613,8 +644,8 @@ export class Smoke implements EnginePlugin {
       size: 2 * this.radius() * this.eddy(),
       lifetime: [this.lifetime, this.lifetime],
       ground: -1e9,
-      turbulence: this.options.turbulence ?? 0.4,
-      frequency: 1 / (8 * this.radius()),
+      turbulence: this.turbulence(),
+      frequency: this.frequency(),
       emissionExtent: [...this.extent],
       angularVelocity: 0.05,
       ...(options.wind ? { wind: options.wind } : {}),
@@ -624,7 +655,15 @@ export class Smoke implements EnginePlugin {
       detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
       // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
       // parcel's 0.25 s, as its horizontal speed does toward the wind (KB-VFX-SMOKEROD1).
-      overLife: { speed: this.speed, size: this.size, expand: true, follow: STILL_AIR_DRAG },
+      // The churn is the plume's own turbulence: a share of the rise speed in eddies the size of a puff (meanders).
+      overLife: {
+        speed: this.speed,
+        size: this.size,
+        expand: true,
+        follow: STILL_AIR_DRAG,
+        turbulence: this.churn,
+        frequency: this.eddies,
+      },
       lit: this.lit,
       ...(options.depth ? { softness: 1, depth: options.depth } : {}),
       ...((options.prewarm ?? true)
@@ -685,6 +724,24 @@ export class Smoke implements EnginePlugin {
   private eddy(): number {
     return this.options.eddy ?? DEFAULT_EDDY;
   }
+  /**
+   * The curl noise's strength at the source, m/s^2: the drag (0.25 s along the rise and across it) holds a puff's
+   * velocity at about the churn / 4, so a churn of 4 x {@link PLUME_TURBULENCE} x w / {@link CURL_RMS} gives the
+   * measured turbulence of the rise speed w; the `churn` curve carries it down as the rise slows.
+   */
+  private turbulence(): number {
+    return (
+      ((this.options.turbulence ?? 1) * STILL_AIR_DRAG * PLUME_TURBULENCE * Math.max(0, this.velocity[1])) / CURL_RMS
+    );
+  }
+  /**
+   * The curl noise's frequency at the source, per metre: a puff rising through it at w meets a new eddy every
+   * 1 / (w f) seconds, and an eddy of size L turns over in L / u' (Tennekes and Lumley 1972), so f = u' / (w L) =
+   * {@link PLUME_TURBULENCE} / L with L a puff's width; the `eddies` curve grows the eddies with the column.
+   */
+  private frequency(): number {
+    return PLUME_TURBULENCE / (2 * this.radius() * this.eddy());
+  }
   /** Checks every frame-read option and copies the source, colour and extent into place (no allocation). */
   private check(): void {
     const o = this.options,
@@ -703,7 +760,7 @@ export class Smoke implements EnginePlugin {
     if (o.gallery !== undefined && !this.roof?.walls)
       throw new TypeError('Smoke gallery is chosen at attach; attach the smoke with a gallery to move it later');
     unit(o.rate ?? 20, 'rate', 0, 100000, true);
-    unit(o.turbulence ?? 0.4, 'turbulence', 0, 1000);
+    unit(o.turbulence ?? 1, 'turbulence', 0, 1000);
     unit(o.dilution ?? 1, 'dilution', 0, 1);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
       eddy = unit(this.eddy(), 'eddy', 0.05, 1),
@@ -843,6 +900,8 @@ export class Smoke implements EnginePlugin {
       const stopped = roof !== undefined && k > 0 && p.rise >= roof.rise;
       this.speed[k] = stopped ? this.speed[k - 1]! : w0 > 0 ? Math.min(1000, p.speed / w0) : 0;
       this.size[k] = Math.min(1000, (roof ? Math.min(p.radius, roof.radius) : p.radius) / radius);
+      this.churn[k] = this.speed[k]!;
+      this.eddies[k] = Math.min(1000, 1 / Math.max(this.size[k]!, 1e-3));
     }
     // A puff keeps its soot as it grows (dilutedOpacity): the life's fade times its opacity at that size over its
     // opacity at birth, which the colour's alpha carries.
@@ -907,9 +966,9 @@ export class Smoke implements EnginePlugin {
     eo.emissionExtent = this.extent;
     eo.color = this.rgba;
     eo.size = 2 * radius * this.eddy();
-    eo.frequency = 1 / (8 * radius);
+    eo.frequency = this.frequency();
     eo.rate = o.rate ?? 20;
-    eo.turbulence = o.turbulence ?? 0.4;
+    eo.turbulence = this.turbulence();
   }
   /**
    * Back to time 0, as a fresh column with the same options (GAP-FILM-RESET): its clock and its puffs' effect (particles,

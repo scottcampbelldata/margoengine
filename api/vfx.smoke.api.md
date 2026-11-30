@@ -14,6 +14,8 @@ export const DEFAULT_EDDY = 0.5;
 
 export const PLUME_ENTRAINMENT = 0.093;
 
+export const PLUME_TURBULENCE: number;
+
 export interface PlumePoint {
     rise: number;
     speed: number;

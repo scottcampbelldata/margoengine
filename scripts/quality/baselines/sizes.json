@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25523475,
+  "total": 25524230,
   "history": [
     {
       "date": "2026-10-24",
@@ -17482,6 +17482,12 @@
       "commit": "pending",
       "reason": "KB-SKY-MIPLOBE1: the sky light map's mips 1 to 3 are prefiltered with the GGX lobe of roughness 1/3, 2/3 and 1 (sky/src/prefilter.ts, one compute program) so a rough reflection blurs as far as its lobe. sky/lighting 4,948 to 5,198 B gzip (ceiling 5,135 to 5,454), sky/scenes 28,991 to 29,248 B (ceiling 29,087 to 30,125); sky root 27,549 to 27,841 B, inside its 28,081 ceiling. The program runs every frame the sky lights the scene, so a lazy split would only add an import() to the first ambient frame. Core and stage unchanged.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/over-life 2,327 to 2,823 B gzip (ceiling 2,583 to 3,079): KB-VFX-SMOKEMEANDER1, the turbulence and frequency curves (two more uniform channels, the churn age set at the slot load and at birth, the phase crossed integrated over the speed and frequency curves, and the noise sampled across the launch by offset and along it by that phase); vfx/smoke 4,737 to 4,863 B (ceiling 4,860 to 5,119): the churn set from the measured plume turbulence and its curves. Both are WGSL added only when the curves are set, editing the same curl noise and slot load as the rest of the entry, so a split would need a second entry sharing those edits inside the same synchronous attach. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19128,14 +19134,14 @@
     "@margoengine/vfx/node-system": 4959,
     "@margoengine/vfx/nodes": 3349,
     "@margoengine/vfx/obstacles": 1311,
-    "@margoengine/vfx/over-life": 2583,
+    "@margoengine/vfx/over-life": 3079,
     "@margoengine/vfx/ribbons": 3539,
     "@margoengine/vfx/schedule": 1197,
     "@margoengine/vfx/settings": 10383,
     "@margoengine/vfx/shadows": 3061,
     "@margoengine/vfx/shapes": 3848,
     "@margoengine/vfx/skinned": 2314,
-    "@margoengine/vfx/smoke": 4860,
+    "@margoengine/vfx/smoke": 5119,
     "@margoengine/vfx/soft": 1493,
     "@margoengine/vfx/solid": 3969,
     "@margoengine/vfx/sort": 1280,

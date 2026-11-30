@@ -26,6 +26,20 @@ export interface VFXOverLife {
    * `speed`. Read at attach. Default 0 (off).
    */
   follow?: number;
+  /**
+   * Multiplier of the curl churn (`VFXOptions.turbulence`) over life, 2..32 samples, each 0..1000: a churn that follows
+   * the flow it rides on, such as a plume's turbulence, which is a share of its rise speed and so falls as the puff
+   * slows. Default 1 throughout.
+   */
+  turbulence?: readonly number[];
+  /**
+   * Multiplier of the churn's spatial frequency (`VFXOptions.frequency`) over life, 2..32 samples, each 0..1000: the
+   * churn's eddies grow (below 1) or shrink with the particle, as a plume's eddies grow with its width. Across the
+   * launch the noise is sampled at the particle's offset from the emitter times the frequency; along it, at the phase
+   * the particle has crossed (the frequency integrated over the distance the `speed` curve carried it), so it meets
+   * eddies that grow with it at their own spacing and particles of one age stray together. Default 1 throughout.
+   */
+  frequency?: readonly number[];
 }
 
 /** The CPU twin of one step of `follow`: `velocity` (changed in place) after `dt` seconds toward `birth x speedNow`. */
@@ -57,10 +71,10 @@ const once = (code: string, from: string, to: string): string => {
   return code.replace(from, to);
 };
 /** The curves uniform at `binding` and the piecewise-linear sample of a channel at normalized life t. */
-const curves = (binding: number) => `struct OverLife {counts:vec4u,values:array<vec4f,32>}
+const curves = (binding: number) => `struct OverLife {counts:vec4u,more:vec4u,values:array<vec4f,48>}
 @group(0) @binding(${binding}) var<uniform> lifeCurves:OverLife;
 fn lifeValue(channel:u32,t:f32)->f32 {
- let n=lifeCurves.counts[channel];if(n==0u){return select(1.0,0.0,channel==0u);}
+ var n=0u;if(channel<4u){n=lifeCurves.counts[channel];}else{n=lifeCurves.more[channel-4u];}if(n==0u){return select(1.0,0.0,channel==0u);}
  let x=clamp(t,0.0,1.0)*f32(n-1u);let k=min(u32(x),n-2u);let base=channel*8u;
  let a=lifeCurves.values[base+k/4u][k%4u];let j=k+1u;let b=lifeCurves.values[base+j/4u][j%4u];return mix(a,b,x-f32(k));
 }
@@ -70,6 +84,8 @@ ${curves(27)}`;
 /** A WGSL float literal of a finite number. */
 const wgslFloat = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 /** With `expand` each slot keeps two vec4s: its birth velocity and size, then its birth offset from the emitter. */
+/** The six curves in the uniform's channel order. */
+const CHANNELS = ['spin', 'speed', 'size', 'velocityLimit', 'turbulence', 'frequency'] as const;
 const BIRTH = 'lifeBirth[i]',
   BIRTH_EXPAND = 'lifeBirth[2u*i]';
 /**
@@ -91,7 +107,7 @@ export const overLife: VFXExtension<VFXOverLife> = {
     if (
       !value ||
       typeof value !== 'object' ||
-      !Object.keys(value).some((k) => ['spin', 'speed', 'size', 'velocityLimit'].includes(k))
+      !Object.keys(value).some((k) => (CHANNELS as readonly string[]).includes(k))
     )
       throw new TypeError('VFX overLife needs a curve or velocityLimit; pass {size: [1, 2]}');
     if (value.expand !== undefined && typeof value.expand !== 'boolean')
@@ -103,7 +119,7 @@ export const overLife: VFXExtension<VFXOverLife> = {
       if (value.follow > 0 && !value.speed)
         throw new TypeError('VFX overLife follow needs a speed curve; pass {speed, follow}');
     }
-    for (const key of ['spin', 'speed', 'size', 'velocityLimit'] as const) {
+    for (const key of CHANNELS) {
       const v = value[key];
       if (v === undefined) continue;
       const min = key === 'spin' ? -1000 : 0,
@@ -116,6 +132,48 @@ export const overLife: VFXExtension<VFXOverLife> = {
     }
   },
   simulation(code, value) {
+    // The churn's curves scale the curl noise itself, so every force line that calls it (fields, nodes, obstacles)
+    // gets them, at the slot's age at its load (a frame behind, a frame's share of the life; 0 at birth). With
+    // `frequency` the noise across the launch is sampled at the particle's offset from the emitter times the frequency
+    // now, and along it at the phase the particle has crossed: the integral of the frequency over the distance the
+    // speed curve has carried it. A particle then meets eddies that grow with it at their own spacing, and particles of
+    // one age (one height of a plume) share a phase along the launch, so they stray together; the offset times the
+    // frequency now would give every particle far out the same phase (the offset grows as fast as the eddies).
+    // In time the noise is the slice the particle was born into (the stock drift of 0.3 radians a second, frozen at its
+    // birth) plus that phase: an eddy turns over in about the time a particle takes to cross it, L / u' (Tennekes and
+    // Lumley 1972), so a particle sees its eddies change only as it crosses them, and a large slow eddy holds it long
+    // enough to carry it its own width. Smaller octaves turn over faster, as (L / l)^(2/3) (Kolmogorov 1941), and the
+    // three components drift at 1, 2^(1/3) and 2^(2/3) of the rate, so near the launch axis, where the offsets are
+    // small, the sines and cosines of one octave do not move in lockstep (with one rate, a particle of some ages saw
+    // almost no churn and of others nearly twice the mean).
+    const churn = value.turbulence !== undefined || value.frequency !== undefined;
+    if (churn) {
+      const along = value.frequency !== undefined;
+      if (along)
+        code = once(
+          code,
+          'let q=p*frequency+f.emitterTime.w*0.3;',
+          'let d=p-f.emitterTime.xyz;let k=frequency/churnBase;let q=(d-churnAlong*dot(d,churnAlong))*frequency+churnAlong*churnPhase*k+f.emitterTime.xyz*f.physics.y+(churnBorn*0.3+churnPhase)*pow(k,0.6666667)*vec3f(1.0,1.259921,1.587401);',
+        );
+      code = once(
+        code,
+        'var frequency=f.physics.y;',
+        along ? 'var frequency=f.physics.y*lifeValue(5u,churnAge);let churnBase=max(frequency,1e-30);' : 'var frequency=f.physics.y;',
+      );
+      if (value.turbulence)
+        code = once(code, 'return curl*f.physics.x;', 'return curl*f.physics.x*lifeValue(4u,churnAge);');
+      code = once(
+        code,
+        'fn curlNoise(',
+        `var<private> churnAge:f32;var<private> churnAlong:vec3f;var<private> churnPhase:f32;var<private> churnBorn:f32;
+fn churnAt(age:f32,birth:vec3f,life:f32){churnAge=age;${
+          along
+            ? 'let n=length(birth);churnAlong=select(vec3f(0),birth/max(n,1e-30),n>0.0);var s=0.0;for(var k=0u;k<31u;k++){let a=f32(k)/31.0;if(a>=age){break;}let b=min(age,f32(k+1u)/31.0);s+=(lifeValue(1u,a)*lifeValue(5u,a)+lifeValue(1u,b)*lifeValue(5u,b))*(b-a)*0.5;}churnPhase=f.physics.y*n*life*s;churnBorn=f.emitterTime.w-age*life;'
+            : ''
+        }}
+fn curlNoise(`,
+      );
+    }
     const follow = value.follow ?? 0,
       expand = value.expand === true,
       at = expand ? BIRTH_EXPAND : BIRTH;
@@ -128,7 +186,10 @@ export const overLife: VFXExtension<VFXOverLife> = {
     code = once(
       code,
       load,
-      load + `var coldLife=particles[cold+1].z;var birthNow=${at};` + (expand ? 'var birthOffset=lifeBirth[2u*i+1u];' : ''),
+      load +
+        `var coldLife=particles[cold+1].z;var birthNow=${at};` +
+        (expand ? 'var birthOffset=lifeBirth[2u*i+1u];' : '') +
+        (churn ? 'churnAt(select(0.0,clamp(1.0-p.positionLife.w/coldLife,0.0,1.0),coldLife>0.0),birthNow.xyz,coldLife);' : ''),
     );
     if (code.includes('var<uniform> space:Space;'))
       code = once(
@@ -144,6 +205,8 @@ export const overLife: VFXExtension<VFXOverLife> = {
       code,
       '    particles[cold]=p.color;particles[cold+1]=p.rotation;',
       `    ${at}=p.velocitySize;birthNow=p.velocitySize;coldLife=p.rotation.z;${
+        churn ? 'churnAt(0.0,p.velocitySize.xyz,coldLife);' : ''
+      }${
         expand
           ? 'birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'
           : ''
@@ -180,10 +243,10 @@ export const overLife: VFXExtension<VFXOverLife> = {
   create(state, value, owned) {
     const birth = state.device.createBuffer({ size: state.capacity * (value.expand ? 32 : 16), usage: 0x88 });
     owned.push(birth);
-    const buffer = state.device.createBuffer({ size: 528, usage: 0x48 });
+    const buffer = state.device.createBuffer({ size: 800, usage: 0x48 });
     owned.push(buffer);
-    const values = new Float32Array(132),
-      counts = new Uint32Array(values.buffer, 0, 4);
+    const values = new Float32Array(200),
+      counts = new Uint32Array(values.buffer, 0, 8);
     const entry = { binding: SPIN_BINDING, resource: { buffer } };
     state.spin = { code: drawnSpin, entry };
     return {
@@ -195,12 +258,12 @@ export const overLife: VFXExtension<VFXOverLife> = {
       write(c) {
         const v = state.options.overLife ?? {};
         values.fill(0);
-        for (const [i, key] of (['spin', 'speed', 'size', 'velocityLimit'] as const).entries()) {
+        for (const [i, key] of CHANNELS.entries()) {
           const value = v[key],
             list = typeof value === 'number' ? [value, value] : value;
           if (list) {
             counts[i] = list.length;
-            values.set(list, 4 + i * 32);
+            values.set(list, 8 + i * 32);
           }
         }
         c.device.queue.writeBuffer(buffer, 0, values);

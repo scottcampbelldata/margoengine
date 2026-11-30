@@ -198,7 +198,6 @@ export function fauldDumpFire(t: number, height: (x: number, z: number) => numbe
     smoke: {
       prewarm: Math.max(0, t - FAULD_FIRE_AT),
       color: [soot[0]!, soot[1]!, soot[2]!] as Vec3,
-      turbulence: 2.5,
     },
   };
 }
@@ -248,7 +247,7 @@ export function fauldCraterFire(position: Vec3, since: number, bed: BurningBed =
     width: bed.diameter,
     breadth: bed.diameter,
     wind: [WIND.speed * Math.sin(toward), WIND.speed * Math.cos(toward)] as [number, number],
-    smoke: { prewarm: since, color: [...INCENDIARY_4LB.smoke] as Vec3, turbulence: 2.5 },
+    smoke: { prewarm: since, color: [...INCENDIARY_4LB.smoke] as Vec3 },
   };
 }
 

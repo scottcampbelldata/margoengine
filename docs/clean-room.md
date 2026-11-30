@@ -12300,6 +12300,21 @@ concentration decay along the axis). Chosen here: a puff is a parcel that keeps 
 as 1 / size^2 (opacity 1 - (1 - opacity)^(size^-2)); summed over the puffs a sight line crosses (rate / w of them a
 metre, each size^2 of the birth area, over a width ~ size) it gives the column's c x b ~ z^(-2/3).
 
+vfx/smoke meanders and vfx/over-life `turbulence` / `frequency` (2026-11-30, KB-VFX-SMOKEMEANDER1): written from the
+texts only. A. Shabbir and W. K. George, "Experiments on a round turbulent buoyant plume", J. Fluid Mech. 275, 1-32,
+1994, https://doi.org/10.1017/S0022112094002260, and its preprint NASA TM 105955, 1992,
+https://ntrs.nasa.gov/citations/19930007195 (centreline turbulence about 0.32 of the mean rise speed along the rise,
+compared there with George, Alpert and Tamanini's 0.28, and about 0.19 across it); H. Tennekes and J. L. Lumley, "A
+First Course in Turbulence", MIT Press, 1972 (an eddy of size L turns over in about L / u'); A. N. Kolmogorov, "The
+local structure of turbulence in incompressible viscous fluid for very large Reynolds numbers", Dokl. Akad. Nauk SSSR
+30, 299-303, 1941 (an eddy of size l turns over in a time ~ l^(2/3) in the inertial range); Bhat and Narasimha 1996
+(cited above) for the eddy a puff stands for. Chosen here: the
+churn is 0.24 (the three components' rms) of the rise speed at each age; its noise frequency is 0.24 / L for eddies a
+puff wide (a puff crosses the frozen noise at w and should meet a new eddy every L / u'); along the launch the noise is
+sampled at the phase the puff has crossed, and in time at its birth slice plus that phase, so a puff's eddies change
+as it crosses them. A CPU twin of the shader (smoke.test.js) shows u' = 0.22 w at every height and an rms spread of
+0.5 of the column's radius (the plume law's top-hat width) for a 20 kW, a 5 MW and a 330 MW fire.
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage
