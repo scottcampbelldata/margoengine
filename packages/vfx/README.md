@@ -1254,8 +1254,10 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   grow as rate x b / |v|, which drew an even haze; a real plume's large eddies merge and stay few, dense and sharp-edged
   (Brown and Roshko 1974, Winant and Browand 1974, Corrsin and Kistler 1955). So puffs retire at random (`curves`
   `survive`) once a column-width stretch of path holds more than fill it once, 1.5 / eddy^3 (12 at eddy 0.5), and the
-  survivors carry the retired puffs' soot: the column's mean optical depth, rise and width are unchanged (`retire`,
-  default 1; 0 keeps every puff).
+  survivors carry the retired puffs' cover: puffs lie at random, so the light a column lets through on average is
+  exp(-lambda alpha) for lambda puffs of opacity alpha crossing a sight line, and a survivor drawn at alpha / s keeps
+  it, with no more retired than opaque survivors can cover (an opaque column retires none, KB-VFX-SMOKEORDER1). Rise
+  and width are unchanged (`retire`, default 1; 0 keeps every puff).
 
   ```js
   import {smokeLifetime, breakupAge, buoyancyFlux, windTurbulence} from 'margoengine/vfx/smoke';

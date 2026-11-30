@@ -125,7 +125,9 @@
 // J. Fluid Mech. 63(2), 237-255, 1974, https://doi.org/10.1017/S0022112074001121), so the eddies in a stretch of
 // column as long as it is wide stay about as many as fill it once: (2 b x pi b^2) / ((4/3) pi (eddy b)^3) =
 // 1.5 / eddy^3 (12 at eddy 0.5), a model choice. So puffs retire at random past that count (`curves.survive`) and the
-// survivors take the retired puffs' soot: the column's mean optical depth is unchanged, its rise and size curves too.
+// survivors take the retired puffs' cover: a survivor's opacity is the puff's over the share drawn, so the light a
+// column lets through on average is unchanged (the Poisson mean exp(-lambda alpha)), its rise and size curves too, and
+// no more puffs retire than opaque survivors can cover (KB-VFX-SMOKEORDER1).
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { finiteVector } from '@margoengine/math/validate';
@@ -1188,20 +1190,24 @@ export class Smoke implements EnginePlugin {
       // The share still drawn: the filling count over the puffs a column width of path holds, rate x 2 b / |v|, never
       // rising with age (a retired puff stays retired). Under a roof the layer keeps every puff.
       // Puffs that do not move along the path (a calm layer levelled off) hold the share they had.
+      // A survivor carries the retired puffs' share of the column's cover (below), so the share never falls under the
+      // puff's own opacity: past it a survivor would have to be more than opaque, and the column would open holes.
       const along = Math.hypot(p.speed, wind),
         before = k > 0 ? this.survive[k - 1]! : 1,
         share =
           roof || retire <= 0 ? 1 : along > 0 ? Math.min(1, (fill * along) / (rate * 2 * this.size[k]! * radius)) ** retire : before;
-      this.survive[k] = Math.min(before, share);
+      this.survive[k] = Math.min(before, Math.max(share, dilutedOpacity(this.born, this.size[k]! / this.size[0]!, dilution)));
     }
-    // A puff keeps its soot as it grows (dilutedOpacity), and a survivor takes the retired puffs' too: its optical
-    // depth is the birth's times size^(-2 dilution) / survive. The colour's alpha carries the most opaque age (the
-    // birth's unless survivors grow darker), the curve the life's fade times each age's opacity over that.
+    // A puff keeps its soot as it grows (dilutedOpacity), and a survivor takes the retired puffs' cover: puffs lie at
+    // random, so the share of a sight line's light let through is exp(-lambda alpha) for lambda puffs crossing it on
+    // average, each of opacity alpha (the mean of (1 - alpha)^N over Poisson N), and s lambda survivors keep it at
+    // alpha / s (KB-VFX-SMOKEORDER1: 1 - (1 - alpha)^(1 / s), one fixed sight line's law, let an opaque column's light
+    // through its gaps). The colour's alpha carries the most opaque age (the birth's unless survivors grow darker), the
+    // curve the life's fade times each age's opacity over that.
     const born = this.born;
     let peak = born;
     for (let k = 0; k < SAMPLES; k++) {
-      const depth = Math.pow(this.size[k]! / this.size[0]!, -2 * dilution) / this.survive[k]!,
-        opacity = born >= 1 ? 1 : 1 - Math.pow(1 - born, depth);
+      const opacity = Math.min(1, dilutedOpacity(born, this.size[k]! / this.size[0]!, dilution) / this.survive[k]!);
       this.alpha[k] = opacity;
       peak = Math.max(peak, this.fade[k]! * opacity);
     }

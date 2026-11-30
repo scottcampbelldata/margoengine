@@ -182,11 +182,14 @@ test('Smoke rewrites its curves in place when the wind or heat changes, and make
   assert.equal(smoke.effect.options.overLife.speed, speed, 'the same array');
   assert.equal(smoke.effect.options.overLife.size, size, 'the same array');
   assert.notDeepEqual([...speed], before, 'the wind bent the column');
-  assert.deepEqual(
-    smoke.effect.options.color.map((c) => +c.toFixed(6)),
-    // 0.595 for the column: a half-width puff carries it on a quarter of the area, 1 - 0.405^4.
-    [0.495, 0.2, 0.2, +(1 - 0.405 ** 4).toFixed(6)],
-  );
+  // The colour is the last one set; its alpha the most opaque age's: the puffs born at 1 - 0.405^4 (0.595 for the column,
+  // a half-width puff carries it on a quarter of the area), and survivors high up carrying the retired puffs' cover,
+  // the puff's opacity over the share drawn, which reaches opaque where no more can retire (KB-VFX-SMOKEORDER1).
+  const { alpha, survive } = smoke.effect.options.curves;
+  assert.deepEqual(smoke.effect.options.color.slice(0, 3).map((c) => +c.toFixed(6)), [0.495, 0.2, 0.2]);
+  assert.ok(smoke.effect.options.color[3] >= 1 - 0.405 ** 4, 'at least the birth opacity');
+  assert.ok(survive.some((share, k) => share < 1 && alpha[k] === 1), 'opaque survivors set it');
+  assert.equal(smoke.effect.options.color[3], 1);
   smoke.dispose();
 });
 
@@ -1099,6 +1102,27 @@ test('KB-VFX-SMOKELIFE1: a puff lives until the column fades to 2% contrast acro
   h.cleanup();
 });
 
+// KB-VFX-SMOKEORDER1 (flame-check order): a survivor took the retired puffs' soot as 1 - (1 - alpha)^(1 / s), one
+// fixed sight line's law; puffs lie at random, so it let the light through the gaps, and an opaque column (opacity 1)
+// that retired puffs lost their cover outright: a dark column in front of a flame hid 24% of it, not 44%.
+test("KB-VFX-SMOKEORDER1: survivors keep the column's cover, alpha / s, and an opaque column retires no puffs", () => {
+  const h = optionalGPU(),
+    opaque = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, heat: 5e6, radius: 4, lifetime: 6, opacity: 1 });
+  assert.deepEqual([...opaque.effect.options.curves.survive], new Array(32).fill(1), 'opaque survivors cannot cover more');
+  // A thin column high up: the share falls to the puff's own opacity and no lower, and share x opacity is the puff's.
+  const thin = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, heat: 50e6, radius: 3, lifetime: 300, opacity: 0.2 }),
+    { alpha, survive } = thin.effect.options.curves,
+    size = thin.effect.options.overLife.size,
+    peak = thin.effect.options.color[3];
+  assert.ok(survive.at(-1) < 0.5, `puffs retire: ${survive.at(-1)}`);
+  for (let k = 0; k < 32; k++) {
+    const own = dilutedOpacity(thin.born, size[k] / size[0]);
+    assert.ok(survive[k] >= own - 1e-12, `a survivor need not be more than opaque at sample ${k}`);
+    const fade = smokeAlphaCurve(300)[k];
+    if (fade > 0.01) near(((alpha[k] * peak) / fade) * survive[k], own, 1e-6, `cover at sample ${k}`);
+  }
+});
+
 // KB-VFX-SMOKEHAZE1 (fr057): high up a column the puffs a sight line crossed grew as rate x b / |v| (z^(4/3)), each
 // fainter, so the top drew as the mean of many faint puffs, an even haze. A plume's large eddies merge and stay few and
 // dense with clear air between them (Brown and Roshko 1974; Corrsin and Kistler 1955).
@@ -1116,13 +1140,14 @@ test('KB-VFX-SMOKEHAZE1: puffs retire as the column grows, a column width of pat
   for (let k = 0; k < 32; k++) {
     const p = plumeRise((k / 31) ** smokeSpacing(300) * 300, F, 0, 3),
       crowd = (20 * 2 * p.radius) / p.speed;
-    near(survive[k], Math.min(1, fill / crowd), 1e-9, `the share at age sample ${k}`);
+    const own = dilutedOpacity(born, size[k] / size[0]);
+    near(survive[k], Math.min(1, Math.max(fill / crowd, own)), 1e-9, `the share at age sample ${k}`);
     if (k) assert.ok(survive[k] <= survive[k - 1], 'a retired puff stays retired');
-    // Soot kept: a survivor's optical depth times the share drawn is the diluted puff's.
-    const tau = -Math.log(1 - (alpha[k] * peak) / smokeAlphaCurve(300)[k]);
+    // Cover kept (KB-VFX-SMOKEORDER1): a survivor's opacity times the share drawn is the diluted puff's, so the mean
+    // light through the column, exp(-lambda alpha) over Poisson crossings, is unchanged.
+    const opacity = (alpha[k] * peak) / smokeAlphaCurve(300)[k];
     assert.equal(smoke.effect.options.curves.spacing, smokeSpacing(300));
-    if (smokeAlphaCurve(300)[k] > 0.01)
-      near(tau * survive[k], -Math.log(1 - dilutedOpacity(born, size[k] / size[0])), 1e-6, `soot at sample ${k}`);
+    if (smokeAlphaCurve(300)[k] > 0.01) near(opacity * survive[k], own, 1e-6, `cover at sample ${k}`);
   }
   assert.ok(survive.at(-1) < 0.1, `most retire high up: ${survive.at(-1)}`);
   assert.ok(peak >= born && peak <= 1);

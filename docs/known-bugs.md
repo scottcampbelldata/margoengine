@@ -112,6 +112,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the high lumps are still one size with little inside them (KB-VFX-PUFFSIZES1). Test:
   `packages/vfx/test/smoke.test.js` "the column glows from below with its flames' light".
 
+### Fixed 2026-11-30: a dark smoke column in front of a flame let it show through its gaps (KB-VFX-SMOKEORDER1, vfx/smoke)
+
+- **Repro (before):** `node packages/vfx/test/flame-check.mjs --only order`: a dark column (opacity 1) between the
+  camera and an 8 m flame left 1,797 of the flame's 2,371 pixels (bound 0.7 of them); with `retire: 0` it left 1,328.
+- **Cause:** KB-VFX-SMOKEHAZE1's survivors took the retired puffs' soot as 1 - (1 - alpha)^(1 / s), the law of one
+  sight line crossing a fixed number of puffs. Puffs lie at random, so the light a column lets through on average is
+  the Poisson mean exp(-lambda alpha) for lambda crossings of opacity alpha: fewer puffs at that law let more light
+  through, and an opaque column (alpha 1) that retired puffs lost their cover outright.
+- **Fix:** a survivor's opacity is the puff's over the share drawn, alpha / s, which keeps exp(-lambda alpha), and the
+  share never falls under the puff's own opacity (past it a survivor would have to be more than opaque): an opaque
+  column retires no puffs. The order step: 2,221 clear, 1,129 behind a column in front (bound 1,555), 2,218 with one
+  behind. Fauld fr057 (`.lane` stills): the column over the dump fire covers more and fewer embers show through it;
+  its inside is a more even dark mass, so the one-size puffs (KB-VFX-PUFFSIZES1) show more.
+- **Regression:** `packages/vfx/test/smoke.test.js` (KB-VFX-SMOKEORDER1: an opaque column retires none, a thin one
+  keeps share x opacity; KB-VFX-SMOKEHAZE1's cover kept) and the flame check's `order` step.
+
 ### Open 2026-11-30: at night the moon lights the scene on a lux scale and a fire on the sun's, so a fire-lit haze reads dimmer than the moon's (KB-SKY-NIGHTGAIN1, sky and scenes)
 
 - **Repro:** `node packages/scenes/test/timber-valley-still.mjs --views=ridge --query=hour=22 --out=<folder>`: the
