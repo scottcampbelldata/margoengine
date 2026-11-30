@@ -6,7 +6,7 @@ import type { Kernel, KernelWasmSource } from './kernel.js';
 import { Body2D, Collider2D, type BodyOptions2D, type BodyOwner2D, type BodyType2D, type SpriteLike } from './body.js';
 import { Articulation2D, type ArticulationLink2D } from './articulation.js';
 import { CharacterController2D, type CharacterOptions2D } from './character.js';
-import { Joint2D, writeJoint, type JointOptions2D } from './joint.js';
+import { Joint2D, localTo, writeJoint, type JointOptions2D } from './joint.js';
 import {
   describeShape,
   describeShapes,
@@ -1345,12 +1345,25 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     this.live();
     if (!this.bodies.has(bodyA) || !this.bodies.has(bodyB))
       throw new MargoError('state', 'Both joint bodies must belong to this Physics2D and not be removed.');
-    const unit = writeJoint(this.kernel, options, this.scale);
+    // A target joint holds its target as body A's anchor, in A's frame.
+    const written =
+      options.type === 'target'
+        ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
+        : options;
+    const unit = writeJoint(this.kernel, written, this.scale);
     const handle = this.kernel.ok(
       this.kernel.exports.joint_create(this.handle, bodyA.handle, bodyB.handle, options.collide === true ? 1 : 0),
     );
-    const joint = new Joint2D(this.kernel, this.handle, handle, bodyA, bodyB, options.type, unit, (j) =>
-      this.removeJoint(j),
+    const joint = new Joint2D(
+      this.kernel,
+      this.handle,
+      handle,
+      bodyA,
+      bodyB,
+      options.type,
+      unit,
+      (j) => this.removeJoint(j),
+      this.scale,
     );
     this.joints.add(joint);
     const breakForce = options.breakForce ?? Infinity,

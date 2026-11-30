@@ -2078,6 +2078,11 @@ fn validate_joint_def(def: &JointDef) -> Result<(), PhysicsError> {
         }
         JointKind::Rope { length } => nonnegative(&[length]),
         JointKind::Spring { rest_length, stiffness, damping } => nonnegative(&[rest_length, stiffness, damping]),
+        JointKind::Target { hertz, damping, max_force } => {
+            nonnegative(&[hertz, damping])?;
+            // Positive infinity is an unbounded pull, as a motor's.
+            if max_force.is_nan() || max_force < 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
+        }
     }
 }
 

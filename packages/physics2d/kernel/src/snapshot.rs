@@ -314,6 +314,12 @@ impl World {
                         w.f32(v);
                     }
                 }
+                JointKind::Target { hertz, damping, max_force } => {
+                    w.u8(6);
+                    for v in [hertz, damping, max_force] {
+                        w.f32(v);
+                    }
+                }
             }
             for v in [j.lock[0], j.lock[1], j.lock[2], j.lower, j.upper, j.motor] {
                 w.f32(v);
@@ -520,6 +526,7 @@ impl World {
                 }
                 3 => JointKind::Rope { length: r.f32()? },
                 4 => JointKind::Spring { rest_length: r.f32()?, stiffness: r.f32()?, damping: r.f32()? },
+                6 => JointKind::Target { hertz: r.f32()?, damping: r.f32()?, max_force: r.f32()? },
                 _ => return Err(PhysicsError::InvalidParameter),
             };
             let mut joint = Joint::new(JointDef { kind, a, b, anchor_a, anchor_b, collide });

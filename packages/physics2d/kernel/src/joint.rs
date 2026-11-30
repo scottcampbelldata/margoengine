@@ -73,6 +73,9 @@ pub enum JointKind {
     Generic { lock_x: bool, lock_y: bool, lock_angle: bool, frame_a: Rot, frame_b: Rot },
     Rope { length: f32 },
     Spring { rest_length: f32, stiffness: f32, damping: f32 },
+    /// B's anchor pulled to A's (the target, `anchor_a`, in A's frame) by a spring of `hertz` and damping ratio `damping`,
+    /// its pull capped at `max_force` as a vector (Box2D's mouse joint): a soft point, not a lock.
+    Target { hertz: f32, damping: f32, max_force: f32 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -142,6 +145,10 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
         JointKind::Fixed { .. } | JointKind::Generic { .. } => {}
         JointKind::Rope { .. } => add(pair.along(pair.separation().normalize().0), -joint.upper),
         JointKind::Spring { .. } => add(pair.along(pair.separation().normalize().0), joint.motor),
+        JointKind::Target { .. } => {
+            add(pair.along(v2(1.0, 0.0)), joint.lower);
+            add(pair.along(v2(0.0, 1.0)), joint.upper);
+        }
     }
     (force.scale(1.0 / joint.h), torque / joint.h)
 }
@@ -319,14 +326,16 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
             }
             l
         }
-        JointKind::Rope { .. } | JointKind::Spring { .. } => Locks { n: 0, rows: [none; 3], error: [0.0; 3], point: false },
+        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } => {
+            Locks { n: 0, rows: [none; 3], error: [0.0; 3], point: false }
+        }
     }
 }
 
 /// Whether a joint of this kind has locked rows.
 #[inline]
 fn locked(kind: &JointKind) -> bool {
-    !matches!(kind, JointKind::Rope { .. } | JointKind::Spring { .. })
+    !matches!(kind, JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. })
 }
 
 /// The speed each lock should reach: 0 relaxing, minus the spring's pull biased, a point's pull capped as a vector.
@@ -478,7 +487,38 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             let (u, _) = pair.separation().normalize();
             pair.push(pair.along(u), joint.motor);
         }
+        JointKind::Target { .. } => {
+            pair.push(pair.along(v2(1.0, 0.0)), joint.lower);
+            pair.push(pair.along(v2(0.0, 1.0)), joint.upper);
+        }
     }
+}
+
+/// A target joint's pass: the two rows of its point solved together as a soft spring (the soft step's form, so it is the
+/// same spring however heavy the body), the impulse capped at `max_force` h as a vector and kept for the warm start.
+fn target_rows(joint: &mut Joint, pair: &mut Pair, hertz: f32, damping: f32, max_force: f32, h: f32) {
+    let (rx, ry) = (pair.along(v2(1.0, 0.0)), pair.along(v2(0.0, 1.0)));
+    let (k11, k12, k22) = (pair.product(rx, rx), pair.product(rx, ry), pair.product(ry, ry));
+    let det = k11 * k22 - k12 * k12;
+    if !(det > 0.0) {
+        return;
+    }
+    let soft = joint_spring(hertz, damping, h);
+    let c = pair.separation();
+    let (bx, by) = (pair.speed(rx) + soft.bias_rate * c.x, pair.speed(ry) + soft.bias_rate * c.y);
+    // K^-1 (v + bias), in f64 as the locks' solves are.
+    let (ix, iy) = (((k22 * bx as f64 - k12 * by as f64) / det) as f32, ((k11 * by as f64 - k12 * bx as f64) / det) as f32);
+    let old = v2(joint.lower, joint.upper);
+    let mut total = old.sub(v2(ix, iy).scale(soft.mass_scale)).sub(old.scale(soft.impulse_scale));
+    let most = max_force * h;
+    let size = crate::math::sqrt(total.length_squared());
+    if size > most {
+        total = total.scale(most / size);
+    }
+    let delta = total.sub(old);
+    (joint.lower, joint.upper) = (total.x, total.y);
+    pair.push(rx, delta.x);
+    pair.push(ry, delta.y);
 }
 
 /// One pass over a joint's motor, limits, rope or spring: everything but its locks, each row coupled to the locks.
@@ -530,6 +570,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
                 motor_row(pair, &row, distance, &m, &mut joint.motor, &mut lock, pass.h);
             }
         }
+        JointKind::Target { hertz, damping, max_force } => target_rows(joint, pair, hertz, damping, max_force, pass.h),
     }
     joint.lock = lock;
 }

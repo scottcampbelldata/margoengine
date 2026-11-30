@@ -604,6 +604,7 @@ pub extern "C" fn joint_create(handle: i32, a: u32, b: u32, collide: u32) -> i32
             }
             3 => JointKind::Rope { length: f(20) },
             4 => JointKind::Spring { rest_length: f(20), stiffness: f(21), damping: f(22) },
+            6 => JointKind::Target { hertz: f(20), damping: f(21), max_force: f(22) },
             _ => return Err(PhysicsError::InvalidParameter),
         };
         w.create_joint(&JointDef { kind, a, b, anchor_a: point(1), anchor_b: point(3), collide: collide != 0 }).map(|id| id as i32)
@@ -625,6 +626,12 @@ pub extern "C" fn joint_set_motor(handle: i32, joint: u32, has: u32) -> i32 {
         let motor = (has != 0).then(|| Motor { target_position: f(0), target_velocity: f(1), stiffness: f(2), damping: f(3), max_force: f(4), per_mass: f(5) });
         w.set_joint_motor(joint, motor).map(|()| 0)
     })
+}
+
+/// Moves a joint's anchor on body A (a target joint's target), in A's frame, and wakes its bodies.
+#[unsafe(no_mangle)]
+pub extern "C" fn joint_set_anchor_a(handle: i32, joint: u32, x: f32, y: f32) -> i32 {
+    with_world!(handle, |w| w.set_joint_anchor_a(joint, crate::math::v2(x, y)).map(|()| 0))
 }
 
 /// io: the force (x, y, N) and the torque (N m, about B's centre of mass) the joint put on its body B in its last substep.

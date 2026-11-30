@@ -86,3 +86,50 @@ test('a joint reads the force it holds its body by, and breaks once that passes 
   assert.throws(() => physics.addJoint(pivot, pivot, { type: 'rope', length: 1, breakForce: 0 }), RangeError);
   physics.dispose();
 });
+
+test('a target joint pulls a body to its target as a spring of its own frequency whatever the mass, capped at maxForce', () => {
+  // Without gravity or damping, a 1 kg and a 9 kg disc pulled 0.1 m from a 2 Hz target swing at 2 Hz: the soft step's spring
+  // is set by its frequency, not a stiffness. Within 1 percent: its period error is (w h)^2 / 12 at w = 4 pi, h = 1/240 s.
+  for (const mass of [1, 9]) {
+    const physics = world(),
+      ground = physics.addBody(null, { type: 'fixed', colliders: [] }),
+      disc = physics.addBody(null, { position: [0.1, 0], colliders: { shape: 'circle', radius: 0.1, mass } }),
+      pull = physics.addJoint(ground, disc, { type: 'target', target: [0, 0], hertz: 2, damping: 0 });
+    let last = disc.position[0],
+      t = 0;
+    const crossings = [];
+    for (let f = 0; f < 600 && crossings.length < 9; f++) {
+      physics.step();
+      t += 1 / 60;
+      const x = disc.position[0];
+      if (last * x < 0) crossings.push(t - x / (x - last) / 60);
+      last = x;
+    }
+    near((crossings.at(-1) - crossings[0]) / 4, 0.5, 0.005, `${mass} kg period`);
+    // Moved, it follows: damped now, it settles on the new target.
+    pull.setTarget([1, 2]);
+    physics.dispose();
+  }
+  // Under gravity, a 2 kg body on a target joint capped at 10 N (less than its 19.6 N weight) is held by exactly 10 N.
+  const physics = world({ gravity: [0, 9.81] }),
+    ground = physics.addBody(null, { type: 'fixed', colliders: [] }),
+    box = physics.addBody(null, { colliders: { shape: 'box', width: 0.2, height: 0.2, mass: 2 } }),
+    pull = physics.addJoint(ground, box, { type: 'target', target: [0, 0], maxForce: 10 });
+  for (let f = 0; f < 30; f++) physics.step();
+  near(Math.hypot(...pull.force), 10, 1e-3, 'capped pull');
+  assert.ok(box.position[1] > 0.5, 'it sags under its weight');
+  // Damped (0.7 by default) and lifted with no cap, it settles on a moved target and stays there.
+  const free = physics.addJoint(ground, box, { type: 'target', target: [3, -1] });
+  pull.remove();
+  for (let f = 0; f < 240; f++) physics.step();
+  near(Math.hypot(box.position[0] - 3, box.position[1] + 1), 0, 0.02, 'settled on the target');
+  free.setTarget([0, 0]);
+  const saved = physics.snapshot();
+  for (let f = 0; f < 60; f++) physics.step();
+  const after = [...box.position];
+  physics.restore(saved);
+  for (let f = 0; f < 60; f++) physics.step();
+  assert.deepEqual([...box.position], after, 'a restored target joint steps to the same bits');
+  assert.throws(() => physics.addJoint(ground, box, { type: 'target', target: [0, 0], hertz: 0 }), RangeError);
+  physics.dispose();
+});

@@ -66,6 +66,19 @@ export type JointOptions2D = {
     }
   | { type: 'rope'; length: number }
   | { type: 'spring'; restLength: number; stiffness: number; damping?: number }
+  | {
+      /**
+       * Pulls body B's anchor to `target` (world units, a point in the world) by a spring of `hertz` (default 5) and damping
+       * ratio `damping` (default 0.7), its pull capped at `maxForce` N (default no cap): Box2D's and Planck's mouse joint,
+       * Matter's mouse constraint, for dragging a body. Body A only holds the target (a fixed body); move it with
+       * `joint.setTarget`. `anchorA` is ignored.
+       */
+      type: 'target';
+      target: Vec2D;
+      hertz?: number;
+      damping?: number;
+      maxForce?: number;
+    }
 );
 
 const finite = (value: number, what: string): number => {
@@ -140,9 +153,19 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f[21] = finite(o.stiffness, 'spring stiffness');
       io.f[22] = finite(o.damping ?? 0, 'spring damping');
       break;
+    case 'target': {
+      io.u[0] = 6;
+      const hertz = finite(o.hertz ?? 5, 'target hertz'),
+        damping = finite(o.damping ?? 0.7, 'target damping'),
+        most = o.maxForce ?? Infinity;
+      if (!(hertz > 0) || damping < 0 || !(most > 0))
+        throw new RangeError('A target joint has hertz above 0, damping of 0 or more and maxForce above 0.');
+      io.f.set([hertz, damping, most], 20);
+      break;
+    }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope or spring.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring or target.`,
       );
   }
   return unit;
@@ -177,7 +200,17 @@ export class Joint2D {
     private readonly type: JointOptions2D['type'],
     private readonly unit: number,
     private readonly onRemove: (joint: Joint2D) => void,
+    /** Kernel metres a world unit. @internal */
+    private readonly scale = 1,
   ) {}
+  /** A target joint's target: moves where it pulls body B's anchor to (world units), and wakes the bodies. */
+  setTarget(target: Vec2D): this {
+    if (this.type !== 'target') throw new TypeError('Only a target joint has a target; add one with {type: "target"}.');
+    if (this.removed) throw new MargoError('state', 'Joint2D was removed; add a new joint with Physics2D.addJoint.');
+    const [x, y] = localTo(this.bodyA, finite(target[0], 'target x'), finite(target[1], 'target y'));
+    this.kernel.ok(this.kernel.exports.joint_set_anchor_a(this.world, this.handle, x * this.scale, y * this.scale));
+    return this;
+  }
   private get limited(): boolean {
     if (this.type !== 'revolute' && this.type !== 'prismatic')
       throw new TypeError('Only revolute and prismatic joints have limits and motors; use one of those types.');
@@ -253,4 +286,13 @@ export class Joint2D {
     this.removed = true;
     this.kernel.exports.joint_remove(this.world, this.handle);
   }
+}
+
+/** A world point in `body`'s own frame, from its origin (world units). */
+export function localTo(body: Body2D, x: number, y: number): [number, number] {
+  const [px, py] = body.position,
+    r = body.rotation,
+    dx = x - px,
+    dy = y - py;
+  return [Math.cos(r) * dx + Math.sin(r) * dy, -Math.sin(r) * dx + Math.cos(r) * dy];
 }

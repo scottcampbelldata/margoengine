@@ -1,6 +1,7 @@
 // Changes to shapes and joints that already exist: material, filtering and mass of a shape; limits and motor of a joint.
 use crate::error::PhysicsError;
 use crate::joint::{JointKind, Motor};
+use crate::math::V2;
 use crate::world::{ACTIVE_ALL, ShapeDef, World};
 
 impl World {
@@ -33,6 +34,19 @@ impl World {
     }
 
     /// Sets or clears a revolute or prismatic joint's limits; the angle or distance range is `lo..=hi`.
+    /// Moves joint `id`'s anchor on body A (in A's frame): a target joint's target. Wakes the joint's bodies.
+    pub fn set_joint_anchor_a(&mut self, id: u32, anchor: V2) -> Result<(), PhysicsError> {
+        if !anchor.x.is_finite() || !anchor.y.is_finite() {
+            return Err(PhysicsError::NotFinite);
+        }
+        let index = self.joint_index(id).ok_or(PhysicsError::InvalidHandle)?;
+        let (a, b) = (self.joints[index].def.a, self.joints[index].def.b);
+        self.joints[index].def.anchor_a = anchor;
+        self.wake(a)?;
+        self.wake(b)?;
+        Ok(())
+    }
+
     pub fn set_joint_limits(&mut self, id: u32, limits: Option<(f32, f32)>) -> Result<(), PhysicsError> {
         if let Some((lo, hi)) = limits {
             if !lo.is_finite() || !hi.is_finite() {
