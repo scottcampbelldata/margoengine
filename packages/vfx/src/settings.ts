@@ -1059,6 +1059,16 @@ export const FLAME_SETTINGS: readonly FlameSetting[] = [
     "Haze of the air around a flame volume as a multiple of its own (a Flame 0.0005 per metre, a FireFront's flames 0.003): thicker haze glows more round the fire.",
   ),
   fl(
+    'flames.absorption',
+    'flames',
+    1,
+    0.05,
+    10,
+    0.01,
+    'x',
+    'Absorption of a flame volume as a multiple of its own (2.5 per metre, soot in visible light; Dalzell and Sarofim 1969): more shows a denser, more opaque flame with a brighter core.',
+  ),
+  fl(
     'embers.size',
     'embers',
     1,

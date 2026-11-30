@@ -561,6 +561,7 @@ interface FlameOptions extends FlameRampOptions {
     slope?: readonly [number, number];
     relief?: ArrayLike<number>;
     glow?: number;
+    absorption?: number;
     haze?: number;
     groundAlbedo?: number;
     glowRadius?: number;

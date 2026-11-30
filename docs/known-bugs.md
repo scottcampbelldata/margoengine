@@ -594,6 +594,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
   `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
 
+### Open 2026-11-30: three flame-check steps fail on main (KB-VFX-FLAMECHECK1, vfx)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/vfx/test/flame-check.mjs --only big,front,crown`
+  (RTX A6000; the same with `--dist` of the 45e959d42e build, so none comes from the flame colour change).
+- **Seen:** `big` brightest 255 against a limit of 188 at peak 0.5; `front` throws FireFront's "stepped with
+  advanceTime between engine frames" guard; `crown` 1.0 to 1.3 separate columns low down, not the 2 or more it asks.
+- **Cause, as far as traced:** `big`'s limit is peak times radiance on a display-white scale, written before
+  KB-VFX-FLAMEHEAT1 made the core's radiance the heat release's (above 1 for an 8 m flame), so the step's bound no longer
+  matches what the flame is meant to show; `front`'s page steps its FireFront by hand while the engine also steps it,
+  which the newer guard refuses. `crown` not traced.
+
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --stills --out <dir>` (RTX A6000,
@@ -613,9 +624,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   band of uncovered ground. Such a ray now marches nothing (`rayOf` in `src/flame.ts`). Proof:
   `test/flame-check.mjs` step `buried` (847 flame pixels under the ground line before, 0 after).
 - **The cut itself** is where the ray meets the flame's ground in the box: the foot of a flame on a plane or relief.
-- **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
-  scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
-  emission integrated along the ray.
+- **Colour, ray integration: fixed (2026-11-30).** The gas absorbed 18 per flame length, so an opaque ray saw only
+  the outer twentieth of the flame, its cool skin, and `flame()` divided the ray's emission by its opacity (the mean
+  over the gas). The gas now absorbs `absorption` per metre (2.5, visible-light soot: Dalzell and Sarofim 1969) and the
+  ray keeps its emission (Max 1995), with the gas's radiance over the flame's emissivity (`flameEmissivity`, Hottel's
+  mean beam length) so the mean light is unchanged. A flame thin enough to see into now reaches its hot gas (a 2.5 m
+  flame's middle reads green over red 0.278, against 0.231 before; 2,200 K is 0.31). Proof: `test/flame.test.js` "Flame
+  colour" and `test/flame-check.mjs` step `core`. No per-flame white balance: Tonemap's `temperature` balances the frame.
+- **Colour, still open:** a large flame (8 m and up, the town-street's 34 m front) is opaque, so a ray shows its
+  surface either way and its colour is the skin's, deep orange (raw 2,200 K is green over red 0.31). Its core and rim
+  read the same before and after (core over rim luminance 2.41 and 2.54 on the `core` scene; 8 m: hue ratio 1.26 and
+  1.25). A yellow-white core on a large fire needs either hotter gas at the surface low in the flame (the heat field of
+  `zone()`) or the frame's path to white (handoff 84: AgX turns an overexposed saturated orange pink, not yellow).
 
 ### Open 2026-11-30: SEA-13 paints a ship's stern fully white at any speed, so a slow ship's wetted transom lays a solid foam sheet (KB-SEA13-STERNWHITE1, SEA-13, physics/foam)
 

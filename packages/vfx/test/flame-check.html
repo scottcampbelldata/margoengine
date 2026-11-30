@@ -329,6 +329,35 @@ window.check.buried=async function(){
  for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(m[y*w+x]>0){if(y>line+1){below++;lowest=Math.max(lowest,y);}else above++;}
  const out={above,below,line,lowest,errors:s.errs};cov.dispose();flame.dispose?.();s.e.dispose();return out;
 };
+// - core (KB-VFX-FLAMELOOK1, colour): a 2.5 m flame on a 1.5 m square (a campfire, thin enough that a ray's length shows), still (flicker 0), no glow, at night with no tonemap,
+//   its peak set so the core's radiance is 0.8 (nothing clips). Across rows 0.15 to 0.3 L, the middle fifth of the
+//   silhouette and the bands 10 to 20 percent in from each edge, 30 frames, linear: `midGreen` is the middle's green
+//   over red. The gas absorbed 18 per flame length, so a ray saw only the cool skin; at 2.5 per metre it reaches the
+//   hot gas inside and reads nearer the core's blackbody colour (0.31 at 2,200 K): 0.231 before (--dist of 45e959d42e),
+//   0.278 after. `ratio` (luminance) and `hue` (middle over rim) follow the flame zone's heat field and barely moved
+//   (2.41 and 1.09 before, 2.54 and 1.09 after); an 8 m flame is opaque and shows its surface either way.
+window.check.core=async function(){
+ const w=384,h=288,L=2.5,cy=0.22*L,dist=12,s=await bigScene({position:[0,cy,dist],target:[0,cy,0]},w,h,true),
+  flame=Big.attach(s.e,{position:[0,0,0],length:L,footprint:[1.5,1.5],flicker:0,glow:0});
+ await frames(s,2);
+ Looks.applyFlameSettings(flame,{'flames.peak':0.8/flame.peakRadiance});
+ await frames(s,10);
+ const f=1/Math.tan(Math.PI/6),row=(y)=>Math.round((1-((y-cy)/(dist-0.75))*f)/2*h),lin=(v)=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;};
+ const top=row(0.3*L),bottom=row(0.15*L),mid=[0,0,0],rim=[0,0,0];let rows=0;
+ await frames(s,30,null,()=>{
+  const d=pixels(s);
+  for(let y=top;y<=bottom;y++){
+   const px=[],lum=[];for(let x=0;x<w;x++){const p=(y*w+x)*4,c=[lin(d[p]),lin(d[p+1]),lin(d[p+2])];px.push(c);lum.push(0.2126*c[0]+0.7152*c[1]+0.0722*c[2]);}
+   const bg=Math.max(lum[0],lum[w-1]);let x0=-1,x1=-1;
+   for(let x=0;x<w;x++)if(lum[x]>bg+0.01){if(x0<0)x0=x;x1=x;}
+   if(x0<0||x1-x0<40)continue;
+   const span=x1-x0,add=(to,a,b,k)=>{for(let x=Math.round(a);x<=Math.round(b);x++)for(let c=0;c<3;c++)to[c]+=k*px[x][c];};
+   add(mid,x0+0.4*span,x0+0.6*span,1);add(rim,x0+0.1*span,x0+0.2*span,0.5);add(rim,x1-0.2*span,x1-0.1*span,0.5);rows++;
+  }
+ });
+ const Y=(c)=>0.2126*c[0]+0.7152*c[1]+0.0722*c[2];
+ const out={ratio:Y(mid)/Y(rim),hue:(mid[1]/mid[0])/(rim[1]/rim[0]),midGreen:mid[1]/mid[0],rimGreen:rim[1]/rim[0],rows,top,bottom,errors:s.errs};s.e.dispose();return out;
+};
 // - scene: a flame over the scene's own captured depth (PostStack.depthTexture) and in fog draws with no GPU error, its
 //   depth pass included (KB-SCENES-TUNNELGPU1), and a wall between the camera and the flame still hides it.
 window.check.scene=async function(){

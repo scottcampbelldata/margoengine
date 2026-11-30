@@ -1345,6 +1345,16 @@ sigma T^4), sees it at the core's luminous efficacy, and refers it to the noon s
 metre across radiates about 55 kW/m^2 there, as Shokri and Beyler's measured pool-fire emissive power gives. A `Flame`
 reads its release from `heat`, else `intensity` along its footprint, else Heskestad's for its length (`heatRelease`);
 `FireFront` gives each flame its segment's heat and its own `noon`. `flames.peak` and `flames.radiance` scale it.
+The gas absorbs and emits as a grey body, `absorption` per metre (default `FLAME_ABSORPTION`, 2.5, soot in visible
+light: Dalzell and Sarofim 1969; the `flames.absorption` row scales it), and each ray keeps the light it
+collects, every step's emission times the transmittance in front of it (Max 1995), with no division by its opacity:
+a flame thin enough to see into shows the hot gas inside it, not only its cooler skin, and lets the scene through
+where it is thin, while a house fire is opaque and shows its luminous surface. Its brightest parts go toward white
+only through the frame's exposure and display curve (KB-VFX-FLAMELOOK1). The gas's own radiance is the surface's over the flame's emissivity,
+`flameEmissivity(absorption, length, footprint)`, 1 - e^(-absorption Lm) over Hottel's mean beam length Lm = 3.6 V / A
+(`flameBeamLength`; `flameCoreRadiance`'s `emissivity` option), so a mean ray shows the measured emissive power; the
+flame's lights keep the surface's (`peakRadiance`, which embers read, is the gas's). No white balance of the flame's
+own: `Tonemap`'s `temperature` balances the whole frame, the flame with the light it throws.
 The luminous surface is thin, as the reaction zone of a diffusion flame is (Turns 2012, ch. 9): density rises over a
 short step of the field, fine streaks a quarter and an eighth of a tongue across, drawn up with the flow, tear the
 edge into wisps, and coverage follows 1 - T^2, so tongues keep crisp edges. The march steps at most 0.03 flame lengths
@@ -1378,7 +1388,7 @@ in a `PostStack` bends the light through it, and `() => front.flameVolumes` does
 import {Engine} from 'margoengine/core';
 import {Clustered} from 'margoengine/clustered';
 import {LightGroups} from 'margoengine/clustered/groups';
-import {Flame, FLAME_RELIEF, byramFlameLength, flameCoreRadiance, flameLuminousFlux, flameReliefAt} from 'margoengine/vfx/flame';
+import {Flame, FLAME_RELIEF, byramFlameLength, flameCoreRadiance, flameEmissivity, flameLuminousFlux, flameReliefAt} from 'margoengine/vfx/flame';
 import {FLAME_LOOKS, applyFlameSettings} from 'margoengine/vfx/settings';
 
 const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
@@ -1397,6 +1407,7 @@ house.options.footprint = [8, 6]; // it spreads; the same uniform, rewritten in 
 console.log(byramFlameLength(10000).toFixed(1), house.puffing.toFixed(2)); // 5.4 0.54
 console.log(Math.round(flameLuminousFlux(1e6, 1760))); // about 150,000 lm from a 1 MW wood fire
 console.log(flameCoreRadiance({heat: 1e6, area: 5.57, kelvin: 2200}).toFixed(1)); // 4.5: a sunlit white card is 1
+console.log(flameEmissivity(2.5, 1, [0.5, 0.5]).toFixed(2)); // 0.59: a metre-tall flame lets the scene through
 console.log(house.heatRelease, house.peakRadiance > crown.peakRadiance / 100); // 20000000 true
 ```
 

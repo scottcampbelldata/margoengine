@@ -12171,6 +12171,24 @@ circle of the footprint's area, at most twice its narrower side), the lights (up
 the silhouette times the peak radiance), the default core 2,200 K and edge 1,000 K, the building's vent share 0.1 of its
 floor, and a building's heat as its fuel load over its burn time. The rise speed constant 0.5 stays.
 
+Added 2026-11-30 (KB-VFX-FLAMELOOK1, the flame colour; the absorption 9, later 18, per flame length is replaced):
+- N. Max, "Optical models for direct volume rendering", IEEE TVCG 1(2), 99-108, 1995, https://doi.org/10.1109/2945.468400.
+  Used: the emission-absorption model, each step's emission times the transmittance in front of it, summed with no
+  division by the opacity.
+- V. Pegoraro and S. G. Parker, "Physically-Based Realistic Fire Rendering", EG Workshop on Natural Phenomena 2006, 51-59,
+  https://doi.org/10.2312/NPH/NPH06/051-059. Used: soot absorbs and emits per unit length, so radiance grows with the
+  optical depth of hot gas crossed.
+- W. H. Dalzell and A. F. Sarofim, "Optical constants of soot and their application to heat-flux calculations", J. Heat
+  Transfer 91(1), 100-104, 1969, https://doi.org/10.1115/1.3580063; M. F. Modest, Radiative Heat Transfer, 3rd ed., 2013,
+  ch. 11. Used: soot absorbs about 5 to 7 fv / lambda (Rayleigh limit), 1 to 13 per metre at 550 nm for fv 1e-7 to
+  1e-6; J. M. Johnston, M. J. Wooster and T. J. Lynham, Int. J. Wildland Fire 23(4), 463-479, 2014,
+  https://doi.org/10.1071/WF12197, for the infrared figure (about 0.7 per metre), which is lower.
+- H. C. Hottel and A. F. Sarofim, Radiative Transfer, McGraw-Hill, 1967. Used: emissivity 1 - e^(-k Lm) over the mean
+  beam length Lm = 3.6 V / A.
+Chosen here: the default 2.5 per metre inside that range (an 8 m flame keeps the crisp luminous surface of the 18 per
+flame length it replaces: flame-check `edges`), the flame zone's volume as half its footprint times its length (the wedge `flameArea` assumes), and no
+white balance of the flame's own (Tonemap's `temperature` balances the frame).
+
 Added 2026-11-17 (KB-FLAME-FRONTEMBERS1, the front flames' look against USFS photos):
 
 - B. Sun, R. Ramamoorthi, S. G. Narasimhan and S. K. Nayar, "A Practical Analytic Single Scattering Model for Real Time

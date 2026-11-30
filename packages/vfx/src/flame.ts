@@ -31,6 +31,21 @@
 // - S. Chandrasekhar, Radiative Transfer, Dover, 1960 (emission and absorption in local thermodynamic equilibrium): a
 //   ray through a glowing medium of absorption sigma and source B(T) collects the integral of sigma B e^(-tau), never
 //   more than the hottest B along it.
+// - N. Max, "Optical models for direct volume rendering", IEEE Trans. Visualization and Computer Graphics 1(2), 99-108,
+//   1995, https://doi.org/10.1109/2945.468400: the emission-absorption model; a ray's radiance is the sum of each step's
+//   emission times the transmittance in front of it, with no division by the opacity, so a ray that crosses more hot gas
+//   is brighter than one that grazes the cool skin.
+// - V. Pegoraro and S. G. Parker, "Physically-Based Realistic Fire Rendering", Eurographics Workshop on Natural Phenomena
+//   2006, 51-59, https://doi.org/10.2312/NPH/NPH06/051-059: a flame's soot absorbs and emits per unit length, so its
+//   radiance grows with the optical depth of hot gas the ray crosses, and the core shows brighter than the rim.
+// - W. H. Dalzell and A. F. Sarofim, "Optical constants of soot and their application to heat-flux calculations",
+//   J. Heat Transfer 91(1), 100-104, 1969, https://doi.org/10.1115/1.3580063, and M. F. Modest, Radiative Heat
+//   Transfer, 3rd ed., Academic Press, 2013, ch. 11: soot absorbs about 5 to 7 fv / lambda per metre (Rayleigh limit),
+//   so in visible light (550 nm) a soot volume fraction fv of 1e-7 to 1e-6 absorbs about 1 to 13 per metre, several
+//   times its infrared absorption (vegetation fire flames about 0.7 per metre in the MWIR and LWIR: J. M. Johnston,
+//   M. J. Wooster and T. J. Lynham, Int. J. Wildland Fire 23(4), 463-479, 2014, https://doi.org/10.1071/WF12197).
+// - H. C. Hottel and A. F. Sarofim, Radiative Transfer, McGraw-Hill, 1967: a grey flame's emissivity 1 - e^(-k Lm) over
+//   its mean beam length Lm = 3.6 V / A (volume over bounding area).
 //
 // - B. Sun, R. Ramamoorthi, S. G. Narasimhan and S. K. Nayar, "A Practical Analytic Single Scattering Model for Real
 //   Time Rendering", ACM Trans. Graph. 24(3) (SIGGRAPH 2005), 1040-1049, https://doi.org/10.1145/1073204.1073309: the
@@ -258,8 +273,6 @@ const DEPTH_AT = 0.5;
 const TOP = 1.35;
 /** The volume's box height over the flame length (room for the tips of the tongues). */
 const BOX_TOP = 2;
-/** Absorption of the flame zone at full density, per flame length. */
-const EXTINCTION = 18;
 /** Fewest ray steps through the box (a short ray). */
 const STEPS = 64;
 /** Most ray steps: a grazing ray along a long front steps {@link STEP_LENGTH} at a time, two through empty air. */
@@ -292,6 +305,33 @@ export const FLAME_LIGHT_FILL = 0.5;
  * Experimental Results", NBSIR 79-1910, 1979).
  */
 export const FLAME_RADIANT_FRACTION = 0.3;
+/**
+ * Absorption of the flame zone at full density and heat, per metre, in visible light: 2.5, chosen inside the 1 to 13
+ * per metre that soot volume fractions of 1e-7 to 1e-6 give at 550 nm (Dalzell and Sarofim 1969; Modest 2013), where an
+ * 8 m flame keeps the crisp luminous surface of the 18 per flame length it replaces. A flame a metre tall lets much of
+ * the scene through, as real small flames do.
+ */
+export const FLAME_ABSORPTION = 2.5;
+/**
+ * A flame zone's mean beam length, metres: 3.6 V / A (Hottel and Sarofim 1967), with V the wedge the flame zone fills
+ * over its footprint (half the footprint times `length`) and A its surface ({@link flameArea}).
+ */
+export function flameBeamLength(length: number, footprint: readonly [number, number]): number {
+  return (3.6 * (0.5 * footprint[0] * footprint[1] * length)) / flameArea(length, footprint);
+}
+/**
+ * A grey flame's emissivity, 1 - e^(-absorption Lm), over its mean beam length Lm ({@link flameBeamLength}): the share
+ * of a blackbody's radiance a mean ray through it shows.
+ * @throws RangeError for an absorption out of 0 to 1,000 per metre or a length or footprint out of range.
+ * @example flameEmissivity(2.5, 1, [0.5, 0.5]); // about 0.59 (a campfire flame a metre tall)
+ */
+export function flameEmissivity(absorption: number, length: number, footprint: readonly [number, number]): number {
+  rampIn(absorption, 'absorption', 0, 1000);
+  if (!(Number.isFinite(length) && length > 0)) throw new RangeError('Flame length must be a finite number of metres above 0');
+  if (!(footprint[0] > 0 && footprint[1] > 0 && Number.isFinite(footprint[0]) && Number.isFinite(footprint[1])))
+    throw new RangeError('Flame footprint must be two finite numbers of metres above 0');
+  return 1 - Math.exp(-absorption * flameBeamLength(length, footprint));
+}
 
 /**
  * The luminous flux of a fire, lumens: the radiated share of its heat release (`radiantFraction` of `heat` watts) times
@@ -340,6 +380,12 @@ export interface FlameRadianceOptions {
   noon?: number;
   /** The share of the heat release radiated, 0 to 1. Default {@link FLAME_RADIANT_FRACTION}. */
   radiantFraction?: number;
+  /**
+   * The flame's emissivity, above 0 to 1 ({@link flameEmissivity}): the radiance returned is the gas's own (its source
+   * function), exitance / emissivity, so a mean ray through a grey flame shows the measured emissive power. Default 1
+   * (the surface's radiance).
+   */
+  emissivity?: number;
 }
 /**
  * A flame's core radiance in its brightest channel, scene-linear, from its heat release: the radiated share
@@ -357,7 +403,8 @@ export interface FlameRadianceOptions {
 export function flameCoreRadiance(options: FlameRadianceOptions): number {
   const { heat, area, kelvin } = options,
     noon = options.noon ?? Math.PI,
-    chi = options.radiantFraction ?? FLAME_RADIANT_FRACTION;
+    chi = options.radiantFraction ?? FLAME_RADIANT_FRACTION,
+    e = options.emissivity ?? 1;
   if (!(Number.isFinite(heat) && heat >= 0))
     throw new RangeError('Flame heat must be a finite number of watts, 0 or more');
   if (!(Number.isFinite(area) && area > 0))
@@ -369,7 +416,9 @@ export function flameCoreRadiance(options: FlameRadianceOptions): number {
     );
   if (!(Number.isFinite(chi) && chi >= 0 && chi <= 1))
     throw new RangeError('Radiant fraction must be a number from 0 to 1');
-  const exitance = Math.min((chi * heat) / area, STEFAN_BOLTZMANN * kelvin ** 4),
+  if (!(Number.isFinite(e) && e > 0 && e <= 1)) throw new RangeError('Flame emissivity must be a number above 0 to 1');
+  // A grey flame of emissivity e radiates e sigma T^4 at most; its gas's own radiance is the exitance over e.
+  const exitance = Math.min((chi * heat) / area, e * STEFAN_BOLTZMANN * kelvin ** 4) / e,
     luminance = (exitance * blackbodyLuminousEfficacy(kelvin)) / Math.PI,
     [r, g, b] = blackbodyColor(kelvin);
   return (luminance * noon) / (NOON_IRRADIANCE * SUN_EFFICACY) / (0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
@@ -446,6 +495,13 @@ export interface FlameOptions extends FlameRampOptions {
    * behind them. 0 turns it off. Default 1.
    */
   glow?: number;
+  /**
+   * Absorption of the flame zone at full density and heat, per metre, 0.01 to 20 ({@link FLAME_ABSORPTION}, the soot
+   * of a luminous flame in visible light). The ray collects the gas's emission through it (no mean over its opacity), so
+   * a thin flame lets the scene through and a thick one shows its luminous surface. The core radiance follows
+   * (flameEmissivity), so the mean light stays the heat release's. Default 2.5.
+   */
+  absorption?: number;
   /** Scattering coefficient of the air around the flames, per metre, 0 to 1 (a light haze 0.0005, smoke-filled air at a wildfire about 0.003 to 0.01, a clear night 0.0001). Default 0.0005. */
   haze?: number;
   /** Reflectance of the ground the glow lights, 0 to 1 (forest litter about 0.15). Default 0.15; 0 when `lights` is given (the point lights light the scene). */
@@ -844,7 +900,7 @@ fn march(o:vec3f,d:vec3f,t0:f32,t1:f32,pixel:vec2f,stopAt:f32)->March {
   // sub-frames, TAA) converge to the exact march.
   let px=pixel+${IGN_FRAME_SHIFT}*u.extra.x;let dither=fract(52.9829189*fract(0.06711056*px.x+0.00583715*px.y));
   var t=t0+dt*dither;
-  let k=u.box.w/u.base.w;
+  let k=u.box.w;
   var last=t;var entered=false;
   for(var n=0;n<${MAX_STEPS};n++){
     if(t>t1){break;}
@@ -910,9 +966,11 @@ fn flame(i:Out)->vec4f {
   // Coverage through a steeper curve: a ray that grazes the luminous surface shows it, so tongues keep crisp edges.
   let alpha=(1.0-m.trans*m.trans)*u.motion.w;
   if(alpha<=0.0){discard;}
-  // The radiance the ray collected over its opacity: the mean of the gas it crossed, at most the core's peak radiance
-  // (u.look.x, peak times radiance). No curve of its own: the frame's exposure and display curve map it (KB-LOOK-TV-POOLFAILS1).
-  var c=u.look.x*m.glow/max(1.0-m.trans,1e-5);
+  // The radiance the ray collected (Max 1995): each step's emission times the transmittance in front of it, never
+  // divided by the opacity, so a ray through more hot gas is brighter and the core outshines the rim; at most the gas's
+  // own peak radiance (u.look.x). Straight here (alpha taken out), premultiplied below. No curve of its own: the frame's
+  // exposure and display curve map it (KB-LOOK-TV-POOLFAILS1, KB-VFX-FLAMELOOK1).
+  var c=u.look.x*m.glow*u.motion.w/alpha;
   ${fogged ? 'c=mix(c,margoFog.color.rgb,fogAmount(u.eye.xyz+r.rd*m.middle));' : ''}
   ${encode ? 'c=encodeSrgb(max(c,vec3f(0.0)));' : ''}
   return vec4f(c*alpha,alpha);
@@ -1064,6 +1122,7 @@ export class Flame implements EnginePlugin {
     }
     if (o.relief !== undefined) checkRelief(o.relief);
     rampIn(o.glow ?? 1, 'glow', 0, 8);
+    rampIn(o.absorption ?? FLAME_ABSORPTION, 'absorption', 0.01, 20);
     if (o.castShadow !== undefined && typeof o.castShadow !== 'boolean')
       throw new TypeError('Flame castShadow must be true or false; pass a boolean');
     if (o.reactive !== undefined && typeof o.reactive !== 'boolean')
@@ -1096,6 +1155,7 @@ export class Flame implements EnginePlugin {
       ramp: lv('flames.ramp', 0),
       glow: lv('flames.glow', 1) * (o.glow ?? 1),
       haze: lv('flames.haze', 1) * (o.haze ?? DEFAULT_HAZE),
+      absorption: lv('flames.absorption', 1) * (o.absorption ?? FLAME_ABSORPTION),
       edgeColor,
     };
   }
@@ -1147,7 +1207,7 @@ export class Flame implements EnginePlugin {
    */
   get peakRadiance(): number {
     const look = this.lookOf();
-    return look.peak * look.radiance * this.coreRadiance(look);
+    return look.peak * look.radiance * this.coreRadiance(look, true);
   }
   /**
    * The heat release now, watts: `heat`, else the fireline `intensity` along the footprint's x side, else Heskestad's
@@ -1160,8 +1220,11 @@ export class Flame implements EnginePlugin {
     if (o.intensity !== undefined) return o.intensity * 1000 * fx;
     return heskestadHeat(this.length(), Math.sqrt((4 * fx * fz) / Math.PI));
   }
-  /** The core's radiance at peak 1 and radiance 1: {@link flameCoreRadiance} of the heat release over the drawn flame. */
-  private coreRadiance(l: ReturnType<Flame['lookOf']>): number {
+  /**
+   * The core's radiance at peak 1 and radiance 1: {@link flameCoreRadiance} of the heat release over the drawn flame;
+   * `gas` the gas's own radiance (over the drawn flame's emissivity, what the march emits), else the surface's (lights).
+   */
+  private coreRadiance(l: ReturnType<Flame['lookOf']>, gas = false): number {
     const o = this.options,
       L = Math.max(this.length(), 1e-3),
       fp = o.footprint ?? [0.5 * L, 0.5 * L],
@@ -1171,6 +1234,7 @@ export class Flame implements EnginePlugin {
       area: flameArea(L, drawn),
       kelvin: rampIn(l.core, 'core', 800, 3000),
       ...(o.noon === undefined ? {} : { noon: o.noon }),
+      ...(gas && l.absorption > 0 ? { emissivity: Math.max(flameEmissivity(l.absorption, L, drawn), 1e-4) } : {}),
     });
   }
   /**
@@ -1306,7 +1370,7 @@ export class Flame implements EnginePlugin {
     u[35] = clamp01(l.opacity);
     // The core's radiance in its brightest channel, the heat release's (flameCoreRadiance); the frame's exposure and
     // display curve take it from here.
-    const core = l.peak * l.radiance * this.coreRadiance(l);
+    const core = l.peak * l.radiance * this.coreRadiance(l, true);
     u[36] = core;
     u[37] = 0;
     u[38] = diameter;
@@ -1314,7 +1378,8 @@ export class Flame implements EnginePlugin {
     u[40] = 0.2 * L + 0.3 * Math.min(fp[0], fp[1]);
     u[41] = BOX_TOP * L;
     u[42] = (o.crowns ? -0.46 : -0.16) * L;
-    u[43] = length > 0 ? EXTINCTION : 0;
+    // Absorption per metre (the march's steps are metres).
+    u[43] = length > 0 ? l.absorption : 0;
     // The ground under the footprint over the plane: its range sizes the boxes, its grid the shader reads.
     const relief = o.relief;
     let lo = 0,

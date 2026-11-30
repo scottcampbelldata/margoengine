@@ -18,7 +18,10 @@ import {
   flameRamp,
   FLAME_LIGHT_FILL,
   FLAME_RADIANT_FRACTION,
+  FLAME_ABSORPTION,
   flameArea,
+  flameBeamLength,
+  flameEmissivity,
   flameCoreRadiance,
   flameLuminousFlux,
   heskestadFlameLength,
@@ -626,8 +629,53 @@ test('Flame has no tone curve of its own: the core shows peak times radiance, li
     assert.equal(flame.values[36], Math.fround(flame.peakRadiance), 'the embers and lights read the same peak');
   }
   const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
-  assert.match(code, /var c=u\.look\.x\*m\.glow\/max\(1\.0-m\.trans,1e-5\);/, 'the mean radiance of the gas, linear');
+  assert.match(code, /var c=u\.look\.x\*m\.glow\*u\.motion\.w\/alpha;/, 'the radiance the ray collected, linear');
   assert.doesNotMatch(code, /exp\(-u\.look\.y/, 'no shoulder');
+});
+
+test('Flame colour: the ray integrates emission per metre with no division by its opacity, so the core outshines the rim (KB-VFX-FLAMELOOK1)', () => {
+  // Every ray was one flat colour: absorption was 18 per flame length, so an opaque ray only saw the cool skin, and the
+  // march's sum was divided by the opacity (the mean over the gas). Now the gas absorbs FLAME_ABSORPTION per metre
+  // (visible-light soot, Dalzell and Sarofim 1969) and the ray keeps the sum (Max 1995), with the gas's radiance over
+  // the flame's emissivity.
+  assert.equal(FLAME_ABSORPTION, 2.5);
+  const Lm = (3.6 * (0.5 * 14 * 8 * 8)) / flameArea(8, [14, 8]);
+  near(flameBeamLength(8, [14, 8]), Lm, 1e-12, 'Hottel mean beam length 3.6 V / A');
+  near(flameEmissivity(0.7, 8, [14, 8]), 1 - Math.exp(-0.7 * Lm), 1e-12, 'grey emissivity');
+  assert.ok(flameEmissivity(2.5, 1, [0.5, 0.5]) < 0.7, 'a metre-tall flame lets the scene through');
+  assert.ok(flameEmissivity(2.5, 8, [14, 8]) > 0.99, 'an 8 m house fire is opaque');
+  assert.throws(() => flameEmissivity(-1, 8, [14, 8]), RangeError);
+  const area = flameArea(8, [14, 8]),
+    e = flameEmissivity(0.7, 8, [14, 8]);
+  near(
+    flameCoreRadiance({ heat: 1e6, area, kelvin: 2200, emissivity: e }),
+    flameCoreRadiance({ heat: 1e6, area, kelvin: 2200 }) / e,
+    1e-12,
+    "the gas's radiance is the surface's over the emissivity",
+  );
+  near(
+    flameCoreRadiance({ heat: 1e15, area: 1, kelvin: 2200, emissivity: 0.5 }),
+    flameCoreRadiance({ heat: 1e15, area: 1, kelvin: 2200 }),
+    1e-12,
+    'never above the blackbody: a grey flame radiates e sigma T^4 at most',
+  );
+  assert.throws(() => flameCoreRadiance({ heat: 1, area, kelvin: 2200, emissivity: 0 }), RangeError);
+  const h = optionalGPU(),
+    flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 1, footprint: [0.5, 0.5] }),
+    thick = Flame.attach(h.engine, { position: [0, 0, 0], length: 1, footprint: [0.5, 0.5], absorption: 7 });
+  h.frame();
+  near(flame.values[43], 2.5, 1e-6, 'absorption per metre reaches the march (was 18 per flame length)');
+  near(thick.values[43], 7, 1e-6);
+  const surface = flameCoreRadiance({ heat: flame.heatRelease, area: flameArea(1, [0.5, 0.5]), kelvin: 2200 });
+  near(flame.values[36], Math.fround((FLAME_PEAK * surface) / flameEmissivity(2.5, 1, [0.5, 0.5])), 1e-5, 'gas radiance');
+  assert.ok(thick.values[36] < flame.values[36], 'a denser flame needs less radiance per unit gas');
+  applyFlameSettings(flame, { 'flames.absorption': 2 });
+  h.frame();
+  near(flame.values[43], 5, 1e-6, 'the flames.absorption row scales it');
+  const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
+  assert.match(code, /let k=u\.box\.w;/, 'per metre: the march steps in metres');
+  assert.doesNotMatch(code, /max\(1\.0-m\.trans/, 'no mean over the opacity');
+  assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 1, absorption: 0 }), RangeError);
 });
 
 test('Flame slope and glow: the base follows the ground plane, the glow sources, haze and box reach the shader, and the depth pass follows the colour (KB-FLAME-FRONTEMBERS1)', () => {

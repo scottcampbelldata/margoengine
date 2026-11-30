@@ -24,6 +24,8 @@ export interface BurningBedOptions {
     spread?: number;
 }
 
+export const FLAME_ABSORPTION = 2.5;
+
 export const FLAME_FROUDE = 0.5;
 
 export const FLAME_LIGHT_FILL = 0.5;
@@ -76,6 +78,7 @@ export interface FlameOptions extends FlameRampOptions {
     slope?: readonly [number, number];
     relief?: ArrayLike<number>;
     glow?: number;
+    absorption?: number;
     haze?: number;
     groundAlbedo?: number;
     glowRadius?: number;
@@ -108,6 +111,7 @@ export interface FlameRadianceOptions {
     kelvin: number;
     noon?: number;
     radiantFraction?: number;
+    emissivity?: number;
 }
 
 export interface FlameRampOptions {
@@ -150,7 +154,11 @@ export function byramIntensity(length: number): number;
 
 export function flameArea(length: number, footprint: readonly [number, number]): number;
 
+export function flameBeamLength(length: number, footprint: readonly [number, number]): number;
+
 export function flameCoreRadiance(options: FlameRadianceOptions): number;
+
+export function flameEmissivity(absorption: number, length: number, footprint: readonly [number, number]): number;
 
 export function flameLuminousFlux(heat: number, kelvin: number, radiantFraction?: number): number;
 

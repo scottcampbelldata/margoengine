@@ -17,6 +17,8 @@ page.on('pageerror', (e) => pageErrors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error') pageErrors.push(m.text());
 });
+// The core step's bound sits between the build before KB-VFX-FLAMELOOK1's colour fix (--dist of 45e959d42e) and this one.
+const CORE_GREEN = 0.255;
 const near = (measured, expected, share) => Math.abs(measured - expected) <= share * expected;
 async function step(name, run) {
   if (only && !only.includes(name)) return;
@@ -194,6 +196,19 @@ try {
     );
     console.log(
       `ok flame edges: ${e.width.toFixed(2)} px from 10% to 60%, detail ${e.detail.toFixed(3)} (${e.crossings} crossings)`,
+    );
+  });
+  await step('core', async () => {
+    const c = await page.evaluate(() => window.check.core());
+    assert.deepEqual(c.errors, []);
+    assert.ok(c.rows > 200, `the band has flame rows to measure: ${JSON.stringify(c)}`);
+    console.log(`flame core measured: ${JSON.stringify(c)}`);
+    assert.ok(
+      c.midGreen >= CORE_GREEN,
+      `the middle reaches the hot gas: its green over red at least ${CORE_GREEN} (the skin alone read 0.231): ${JSON.stringify(c)}`,
+    );
+    console.log(
+      `ok flame core: green over red ${c.midGreen.toFixed(3)} in the middle, ${c.rimGreen.toFixed(3)} at the rim (${c.hue.toFixed(3)}); luminance ${c.ratio.toFixed(3)} (${c.rows} rows)`,
     );
   });
   await step('grazing', async () => {
