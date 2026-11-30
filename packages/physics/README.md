@@ -7037,6 +7037,7 @@ A building of masonry, timber or steel members as rigid elements joined across e
 - **Failure**: each step every face's force and couple are read as stresses: it cracks when its edge is pulled past the tensile strength (N / A less the bending's M / S), slides when its shear and torsion pass Coulomb's c + mu sigma, crushes when its edge passes the compressive strength; a steel face holds its plastic moment f_y b t^2 / 4 as a hinge and breaks once it has turned its rotation capacity. `settle` (default 1 s) lets the building take its weight before faces are judged; `strength` scales every face for film.
 - **Builders**: `masonryWall({start, along, length, height, thickness, unit, bond, openings})` lays courses of units (default 0.45 by 0.3 m, running bond) cut around openings; `brickHouse({centre, width, depth, storeys, storeyHeight, thickness, openings, segment})` builds a pre-war British house: four solid walls with windows under timber lintels, timber floors whose joists bear on wall plates along the long walls (joists and boards stopping 10 mm short of the walls), and a flat timber roof of joists and deck on wall plates along the wall tops, its members cut into `segment`-long pieces (default 1 m) so it bends and breaks. It stands under its own weight with no interface failed.
 - **Blast** (FIRE-04): the structure publishes its envelope's faces in `structure.facesField` (a face the open air reaches: a ray out of its centre along its normal meets no other element, and it does not look down at the `ground`; a wall's inside, a ceiling or a joist's underside is not one), and a row of no area for each element with none, shielded inside, which the blast then leaves alone (`'<id>:faces'`, FIRE-04's layout 2: body row, the centre's offset and the outward normal in the element's body frame, area, envelope id, height, width across the blast and depth along it, the last two from `blastFrom` [x, z], the charge's place; `structure.faces()` gives them in world axes where the elements stand now). `new BlastSolver(explosions, id, { faces: structure.facesField })` loads the bodies face by face with UFC 3-340-02's reflected, side, roof and rear-wall pressures. Add the structure before the `RigidSolver` (its bodies size the rigid world) and the blast after it, coupled staggered.
+- **Rooms** (FIRE-04's leakage): give the params an `enclosure` (`brickHouseEnclosure(options)` for a `brickHouse` of the same options: the box inside its walls, its volume and its windows as vents) and the structure writes its room to `structure.envelopesField` (`'<id>:envelopes'`: envelope id, volume, vent count) and its openings to `structure.ventsField` (`'<id>:vents'`: envelope id, the body row it rides, its centre and outward normal in that body's frame, its open area), and publishes its walls' inner faces as the room's (envelope id -1 - id). A window is glazed by the pane `brickHouse` puts in it (`glazing`, default `STRUCTURAL_MATERIALS.glassAnnealed`, 8.07 kPa across a 1.2 m pane of 4 mm annealed glass; `false` leaves the windows open): its vent opens when the push its frame holds it against passes its breaking pressure over its area. Each envelope element is a breach too, open once it has been thrown its own size or has let go of all its faces. `new BlastSolver(explosions, id, { faces, rooms: true })` then fills the room through the open vents and pushes the inner faces out by its pressure. `structure.room()` and `structure.ventRows()` read the rows.
 - **Mud** (EARTH-02): `new StructureSolver(id, { flow })`, given a `GranularFlowSolver` loaded with `obstacles: true` and its `grid` and `density` in the params' `flow` (`drag` default 1), loads each sideways envelope face standing in the mud by the flow's weight above the wetted part's middle, rho g (surface - y), and its speed into the face, ½ rho C u², over the wetted area, and hands the reaction back to the flow's cell, so the flow loses the momentum the walls gain (`structure.flowImpulse`, `{total, last}` N s). The mud's mass is not blocked: it passes through the walls (`docs/limits.md`).
 - **Reading**: `bodies`, `interfaces` (each face's state, normal and shear stress and edge stress), `damage` (the share failed), `onFailure(listener)`, `faces()`, `work`.
 
@@ -7053,6 +7054,25 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 
   .add(new RigidSolver(), { physics });
 world.advance(120); // two seconds
 console.log(wall.bodies.length, wall.damage); // 60 0: the wall stands under its own weight
+```
+
+A house with its room: the walls publish their inner faces and the windows' panes stand shut until a blast breaks them.
+
+```js
+import { Physics } from '@margoengine/physics';
+import { brickHouse, brickHouseEnclosure, StructureSolver } from '@margoengine/physics/structure';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
+const house = { centre: [0, 0, 0], width: 5, depth: 4, storeys: 1 };
+const structure = new StructureSolver('house');
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+  .add(structure, { physics, elements: brickHouse(house), ground: 0, enclosure: brickHouseEnclosure(house) })
+  .add(new RigidSolver(), { physics });
+world.advance(60);
+const [, volume, vents] = structure.room();
+console.log(volume.toFixed(1), vents, structure.ventRows()[8]); // 43.6 392 0: the room, its 4 windows and 388 breaches, the first pane shut
 ```
 
 Mud against a wall: a 1.2 m flood of mud running at 6 m/s pushes a brick wall and loses the momentum the wall gains.

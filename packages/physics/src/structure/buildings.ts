@@ -3,7 +3,13 @@
 // share, so a wall's bond, its openings and the floors bearing on it carry load the way they would.
 import type { Vec3 } from '../math.js';
 import { invalidStructure } from './errors.js';
-import { STRUCTURAL_MATERIALS, type StructuralElement, type StructuralMaterial } from './index.js';
+import {
+  STRUCTURAL_MATERIALS,
+  type StructuralElement,
+  type StructuralMaterial,
+  type StructureEnclosure,
+  type StructureVent,
+} from './index.js';
 
 /** An opening in a wall (a window or a door): from and to along the wall from its start, its sill and head over the base, m. */
 export interface WallOpening {
@@ -104,8 +110,10 @@ export interface BrickHouseOptions {
   readonly storeyHeight?: number;
   /** Wall thickness, m (default 0.225: one brick, solid, as pre-war British houses). */
   readonly thickness?: number;
-  /** Windows a storey on each long wall and one door (default true). */
+  /** Two windows a storey on each long wall, 1.2 by 1.2 m (default true). */
   readonly openings?: boolean;
+  /** Glaze the windows with panes that break at their breaking pressure (default `STRUCTURAL_MATERIALS.glassAnnealed`); false leaves them open. */
+  readonly glazing?: StructuralMaterial | false;
   readonly unit?: readonly [number, number];
   readonly masonry?: StructuralMaterial;
   readonly timber?: StructuralMaterial;
@@ -139,6 +147,7 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
     y0 = centre[1],
     out: StructuralElement[] = [];
   // The long walls (along x) run the full width; the end walls (along z) fit between them.
+  const glass = options.glazing === false ? undefined : (options.glazing ?? STRUCTURAL_MATERIALS.glassAnnealed);
   const windows = (length: number): WallOpening[] => {
     if (options.openings === false) return [];
     const list: WallOpening[] = [];
@@ -196,6 +205,15 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
         halfExtents: [(l.to - l.from) / 2, (l.top - l.bottom) / 2, t / 2],
         material: timber,
       });
+  // A pane in each window, at the wall's middle, its edges against the opening's sides.
+  if (glass)
+    for (const z of [z0 + t / 2, z0 + depth - t / 2])
+      for (const o of windows(width))
+        out.push({
+          position: [x0 + (o.from + o.to) / 2, y0 + (o.bottom + o.top) / 2, z],
+          halfExtents: [(o.to - o.from) / 2, (o.top - o.bottom) / 2, PANE / 2],
+          material: glass,
+        });
   for (const x of [x0 + t / 2, x0 + width - t / 2])
     out.push(
       ...masonryWall({
@@ -317,3 +335,43 @@ const WALL_PLATE = 0.075;
 
 /** The gap a floor's joists and boards stop short of the walls by, m. */
 const GAP = 0.01;
+
+/** A house's pane thickness, m (4 mm float glass). */
+const PANE = 0.004;
+
+/**
+ * The room a `brickHouse` of the same options encloses, for a blast to fill through its windows (UFC 3-340-02's leakage): the
+ * box inside its walls from the ground to the walls' top (one room, its floors' boards no partition), its volume, and its
+ * windows as vents on the walls' outer faces, each glazed by the pane `brickHouse` puts in it unless `glazing` is false.
+ */
+export function brickHouseEnclosure(options: BrickHouseOptions): StructureEnclosure {
+  const { centre } = options,
+    width = options.width ?? 8,
+    depth = options.depth ?? 6,
+    storeys = options.storeys ?? 2,
+    storeyHeight = options.storeyHeight ?? 2.7,
+    t = options.thickness ?? 0.225,
+    x0 = centre[0] - width / 2,
+    z0 = centre[2] - depth / 2,
+    y0 = centre[1],
+    height = storeys * storeyHeight,
+    vents: StructureVent[] = [];
+  if (options.openings !== false)
+    for (const [z, nz] of [
+      [z0, -1],
+      [z0 + depth, 1],
+    ] as const)
+      for (let s = 0; s < storeys; s++)
+        for (const at of [0.25, 0.75])
+          vents.push({
+            centre: [x0 + at * width, y0 + s * storeyHeight + 1.5, z],
+            normal: [0, 0, nz],
+            width: 1.2,
+            height: 1.2,
+          });
+  return {
+    interior: { min: [x0 + t, y0, z0 + t], max: [x0 + width - t, y0 + height, z0 + depth - t] },
+    volume: (width - 2 * t) * (depth - 2 * t) * height,
+    vents,
+  };
+}

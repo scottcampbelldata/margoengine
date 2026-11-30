@@ -15,6 +15,7 @@ export interface BrickHouseOptions {
     readonly storeyHeight?: number;
     readonly thickness?: number;
     readonly openings?: boolean;
+    readonly glazing?: StructuralMaterial | false;
     readonly unit?: readonly [number, number];
     readonly masonry?: StructuralMaterial;
     readonly timber?: StructuralMaterial;
@@ -158,9 +159,14 @@ export const STRUCTURAL_MATERIALS: Readonly<{
     timberC24: Readonly<StructuralMaterial>;
     timberJoint: Readonly<StructuralMaterial>;
     steelS275: Readonly<StructuralMaterial>;
+    glassAnnealed: Readonly<StructuralMaterial>;
 }>;
 
+export const STRUCTURE_ENVELOPE_WORDS = 3;
+
 export const STRUCTURE_FACE_WORDS = 12;
+
+export const STRUCTURE_VENT_WORDS = 9;
 
 export interface StructuralConnection {
     readonly a: number;
@@ -209,6 +215,9 @@ export interface StructuralMaterial {
     readonly compressive: number;
     readonly yield?: number;
     readonly rotationCapacity?: number;
+    readonly glazing?: {
+        readonly breaks: number;
+    };
     readonly damping?: number;
     readonly source: string;
 }
@@ -220,6 +229,15 @@ export interface StructuralSection {
     readonly plastic: readonly [number, number];
     readonly shearArea?: number;
     readonly torsion?: number;
+}
+
+export interface StructureEnclosure {
+    readonly interior: {
+        readonly min: Vec3;
+        readonly max: Vec3;
+    };
+    readonly volume: number;
+    readonly vents: readonly StructureVent[];
 }
 
 export interface StructureParams {
@@ -234,6 +252,7 @@ export interface StructureParams {
     readonly rate?: RateLevel;
     readonly blastFrom?: readonly [number, number];
     readonly envelope?: number;
+    readonly enclosure?: StructureEnclosure;
     readonly flow?: {
         readonly grid: {
             readonly columns: number;
@@ -250,6 +269,8 @@ export interface StructureParams {
 export class StructureSolver implements Solver<StructureParams> {
     readonly id: string;
     readonly facesField: FieldDescriptor;
+    readonly envelopesField: FieldDescriptor;
+    readonly ventsField: FieldDescriptor;
     constructor(id?: string, options?: {
         readonly flow?: {
             readonly flowField: FieldDescriptor;
@@ -258,6 +279,8 @@ export class StructureSolver implements Solver<StructureParams> {
     });
     describe(): SolverDescription;
     init(host: SolverHost, params: StructureParams): void;
+    room(): Float64Array;
+    ventRows(): Float64Array;
     get flowImpulse(): {
         readonly total: Vec3;
         readonly last: Vec3;
@@ -280,6 +303,13 @@ export class StructureSolver implements Solver<StructureParams> {
     extraState(): readonly Region[];
 }
 
+export interface StructureVent {
+    readonly centre: Vec3;
+    readonly normal: Vec3;
+    readonly width: number;
+    readonly height: number;
+}
+
 export interface WallOpening {
     readonly from: number;
     readonly to: number;
@@ -288,6 +318,8 @@ export interface WallOpening {
 }
 
 export function brickHouse(options: BrickHouseOptions): StructuralElement[];
+
+export function brickHouseEnclosure(options: BrickHouseOptions): StructureEnclosure;
 
 export function deckWaterPressure(read: (t: number) => DeckWaterGrid | undefined, centre: readonly [number, number], density?: number, gravity?: number): LateralPressure;
 

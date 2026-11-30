@@ -31,11 +31,13 @@ import {
 } from '../world/solver.js';
 import { hypot } from '@margoengine/math/pinned';
 import { invalidStructure } from './errors.js';
+import { envelopesField, ventsField } from '../explosive/room.js';
 
 export { invalidStructure } from './errors.js';
 export {
   type BrickHouseOptions,
   brickHouse,
+  brickHouseEnclosure,
   type MasonryWallOptions,
   masonryWall,
   type WallOpening,
@@ -85,6 +87,11 @@ export interface StructuralMaterial {
   /** For a ductile member (steel): the yield stress, Pa, and the rotation a plastic hinge takes before it breaks, rad. Omit for brittle. */
   readonly yield?: number;
   readonly rotationCapacity?: number;
+  /**
+   * For a window pane: the pressure it breaks at, Pa, across its face (the push its edges take over its area). A pane that
+   * breaks lets go of its frame and opens its vent (`StructureEnclosure.vents`) for the blast to fill the room through.
+   */
+  readonly glazing?: { readonly breaks: number };
   /** The joints' damping ratio (default 0.05). */
   readonly damping?: number;
   /** Where the values come from. */
@@ -151,6 +158,25 @@ export const STRUCTURAL_MATERIALS = Object.freeze({
     damping: 0.02,
     source:
       'EN 10025-2 (S275 yield 275 MPa, tensile 430 MPa); EN 1993-1-1 plastic hinge rotation capacity of class 1 sections',
+  }),
+  /**
+   * A house's window pane: annealed float glass 4 mm thick (soda-lime, 2,500 kg/m^3, 70 GPa), 1.2 by 1.2 m, breaking at its
+   * mean (half the panes) pressure across it. That is Reed's (1992) window survey of the Medina accidental explosion in
+   * Gilbert's probit, Y = -4.77 + 1.09 ln p_e, scaled to the pane's area and thickness, p_e = p (A / 0.372 m^2) / (t / 2 mm):
+   * 4.0 kPa side-on for this pane, so 8.1 kPa across a pane facing the blast, whose reflected pressure is twice the side-on
+   * below 10 kPa. Its frame's joints are the glass's own, held far past it: the pane goes by its pressure, not its putty.
+   */
+  glassAnnealed: Object.freeze<StructuralMaterial>({
+    name: 'annealed float glass, 4 mm',
+    density: 2500,
+    youngs: 70e9,
+    tensile: 40e6,
+    cohesion: 40e6,
+    friction: 0.5,
+    compressive: 1e9,
+    glazing: { breaks: 8070 },
+    source:
+      'Reed (1992) and Gilbert (1994) via Gi, Brown and Aftosmis (2018), arXiv:1802.07299; Baker et al. (1977) NASA CR-134906 3-1.1',
   }),
 });
 
@@ -228,6 +254,12 @@ export interface StructureParams {
   /** The building's envelope id in the faces field, so a blast tells two buildings apart (default 0). */
   readonly envelope?: number;
   /**
+   * The room the walls enclose, for a blast to fill through its openings (UFC 3-340-02's leakage): the box inside the walls
+   * (an inner face whose centre looks into it is published as the room's), its volume and its vents. Default none: only the
+   * envelope's outer faces are loaded.
+   */
+  readonly enclosure?: StructureEnclosure;
+  /**
    * A flow of mud or debris the walls stand in (EARTH-02, made with `new StructureSolver(id, { flow })`): its grid (the
    * granular flow's own), its bulk density, kg/m^3, and the drag of a face square to the flow (default 1, the stagnation
    * pressure: a face takes Ãƒâ€šÃ‚Â½ ÃƒÂÃ‚Â C uÃƒâ€šÃ‚Â² of the flow's speed into it). Required with `flow`.
@@ -246,6 +278,29 @@ export interface StructureParams {
 }
 
 /** One interface as it stands. */
+/** An opening in a structure's envelope: its centre on the outer face, its outward normal and its size, m. */
+export interface StructureVent {
+  readonly centre: Vec3;
+  readonly normal: Vec3;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** A room a structure encloses: the box inside its walls, its volume, m^3, and its openings. */
+export interface StructureEnclosure {
+  readonly interior: { readonly min: Vec3; readonly max: Vec3 };
+  readonly volume: number;
+  readonly vents: readonly StructureVent[];
+}
+
+/** Words of a row of a structure's `envelopesField`: envelope id, the room's volume, its vent count. */
+export const STRUCTURE_ENVELOPE_WORDS = 3;
+/**
+ * Words of a row of a structure's `ventsField`: envelope id, the body row it moves with (-1: fixed in the world), its centre
+ * and outward normal in that body's frame (the world's for -1), its open area now.
+ */
+export const STRUCTURE_VENT_WORDS = 9;
+
 export interface StructuralInterface {
   readonly a: number;
   /** The other element, or -1 for the ground. */
@@ -478,6 +533,9 @@ function checkMaterial(m: StructuralMaterial, at: string): void {
 }
 
 const weaker = (a: StructuralMaterial, b: StructuralMaterial): StructuralMaterial => (a.tensile <= b.tensile ? a : b);
+/** A face's material: a pane's own where it meets its frame (it breaks by its pressure, not its joints), else the weaker. */
+const framed = (a: StructuralMaterial, b: StructuralMaterial): StructuralMaterial =>
+  a.glazing ? a : b.glazing ? b : weaker(a, b);
 
 /**
  * A building as rigid elements joined by the applied element method's springs, a framework solver: add it to the world
@@ -496,7 +554,29 @@ export class StructureSolver implements Solver<StructureParams> {
   private items: Interface[] = [];
   private elementBodies: PhysicsBody[] = [];
   private groundBody?: PhysicsBody;
-  private faceRows: { element: number; local: Vec3; normal: Vec3; area: number }[] = [];
+  /** Each face row: its element, its centre and normal in the element's frame, its area, and whether it faces into the room. */
+  private faceRows: { element: number; local: Vec3; normal: Vec3; area: number; inside: boolean }[] = [];
+  /** The room's openings: their geometry and the pane that glazes each (-1 for an open one). */
+  /**
+   * The room's vents: a window (its frame element, its centre and normal in that element's frame, its area, the pane that
+   * glazes it or -1) or a breach (an envelope element's place in the world, open once it has failed or been thrown).
+   */
+  private ventList: {
+    body: number;
+    local: Vec3;
+    normal: Vec3;
+    area: number;
+    pane: number;
+    breach: number;
+  }[] = [];
+  /** Each element's interfaces, by index. */
+  private elementFaces: number[][] = [];
+  private envelopesRegion?: Region;
+  private ventsRegion?: Region;
+  /** The structure's room (`enclosure`): its volume and open vent area, one row of {@link STRUCTURE_ENVELOPE_WORDS} words. */
+  readonly envelopesField: FieldDescriptor;
+  /** The room's openings, {@link STRUCTURE_VENT_WORDS} words each, a pane's open area 0 until it breaks. */
+  readonly ventsField: FieldDescriptor;
   /** The envelope's id, height, width across the blast and depth along it, m, as the faces field gives them. */
   private envelope: [number, number, number, number] = [0, 0, 0, 0];
   /** The structure's clock, in the snapshot: its steps and its seconds (the settling time is measured on it). */
@@ -529,10 +609,13 @@ export class StructureSolver implements Solver<StructureParams> {
     this.facesField = {
       name: `${id}:faces`,
       kind: 'surfaceSampleSet',
-      quantity: 'face body row, centre, outward normal, area, envelope id, height, width and depth',
+      quantity:
+        "face body row, centre and outward normal in the body's frame, area, envelope id (-1 - id facing into its room), height, width and depth",
       unit: '1, m, 1, m^2, 1, m, m, m',
       centring: 'particle',
     };
+    this.envelopesField = envelopesField(id);
+    this.ventsField = ventsField(id);
   }
 
   describe(): SolverDescription {
@@ -542,6 +625,8 @@ export class StructureSolver implements Solver<StructureParams> {
       stableRate: () => this.rate,
       fields: [
         { field: this.facesField, access: 'write' },
+        { field: this.envelopesField, access: 'write' },
+        { field: this.ventsField, access: 'write' },
         ...(this.flow
           ? [
               { field: this.flow.field, access: 'read' as const },
@@ -603,7 +688,7 @@ export class StructureSolver implements Solver<StructureParams> {
     );
     const faces = findInterfaces(params.elements, tolerance).map((f) => ({
       ...f,
-      material: weaker(params.elements[f.a]!.material, params.elements[f.b]!.material),
+      material: framed(params.elements[f.a]!.material, params.elements[f.b]!.material),
     }));
     for (const c of params.connections ?? []) {
       if (
@@ -722,6 +807,70 @@ export class StructureSolver implements Solver<StructureParams> {
       w.set(rel, i * IWORDS + 5);
     });
     this.publishFaces();
+    this.elementFaces = params.elements.map(() => []);
+    this.items.forEach((it, k) => {
+      if (it.a >= 0) this.elementFaces[it.a]!.push(k);
+      this.elementFaces[it.b]!.push(k);
+    });
+    // The room's vents: its windows, each moving with the wall element it is cut in and glazed by the pane standing in it, and
+    // a breach where each element of its envelope stands, open once that element has failed or been thrown.
+    const enclosure = params.enclosure;
+    if (enclosure) {
+      if (!(enclosure.volume > 0 && Number.isFinite(enclosure.volume)))
+        throw invalidStructure("Give the enclosure's volume, a finite number of m^3 above 0.");
+      for (const vent of enclosure.vents) {
+        if (!(vent.width > 0 && vent.height > 0 && vent.centre?.length === 3 && vent.normal?.length === 3))
+          throw invalidStructure('A vent has a centre, an outward normal and a width and height above 0 m.');
+        const reach = Math.max(vent.width, vent.height) / 2 + 0.5,
+          pane = params.elements.findIndex(
+            (e) => e.material.glazing !== undefined && hypot(...sub(e.position, vent.centre)) < reach,
+          );
+        let frame = -1,
+          nearest = Infinity;
+        params.elements.forEach((e, i) => {
+          const d = hypot(...sub(e.position, vent.centre));
+          if (e.material.glazing === undefined && d < nearest) [frame, nearest] = [i, d];
+        });
+        const body = frame >= 0 ? this.elementBodies[frame]! : undefined,
+          q = body ? conjugate(body.rotation) : IDENTITY;
+        this.ventList.push({
+          body: frame,
+          local: body ? rotate(q, sub(vent.centre, body.position)) : [...vent.centre],
+          normal: body ? rotate(q, vent.normal) : [...vent.normal],
+          area: vent.width * vent.height,
+          pane,
+          breach: -1,
+        });
+      }
+      params.elements.forEach((e, i) => {
+        if (e.material.glazing) return;
+        const rows = this.faceRows.filter((r) => r.element === i && !r.inside && r.area > 0);
+        if (rows.length === 0) return;
+        const q = e.rotation ?? IDENTITY,
+          area = rows.reduce((sum, r) => sum + r.area, 0),
+          centre = rows.reduce((c, r) => add(c, scale(add(e.position, rotate(q, r.local)), r.area / area)), [
+            0, 0, 0,
+          ] as Vec3),
+          sum = rows.reduce((n, r) => add(n, scale(rotate(q, r.normal), r.area)), [0, 0, 0] as Vec3),
+          size = hypot(...sum);
+        this.ventList.push({
+          body: -1,
+          local: centre,
+          normal: size > 0 ? scale(sum, 1 / size) : rotate(q, rows[0]!.normal),
+          area,
+          pane: -1,
+          breach: i,
+        });
+      });
+    }
+    this.envelopesRegion = host.allocate(`${this.id}:envelopes`, STRUCTURE_ENVELOPE_WORDS * F64, 'f64', LAYOUT);
+    this.ventsRegion = host.allocate(
+      `${this.id}:vents`,
+      Math.max(1, this.ventList.length) * STRUCTURE_VENT_WORDS * F64,
+      'f64',
+      LAYOUT,
+    );
+    this.publishVents();
   }
 
   /** Joins two elements (or one and the ground) across a face by a compliant fixed joint of the face's stiffness. */
@@ -913,6 +1062,9 @@ export class StructureSolver implements Solver<StructureParams> {
       }
       return true;
     };
+    // The room's inner faces: those the open air does not reach whose centre looks into the room's box.
+    const room = params.enclosure?.interior,
+      inRoom = (p: Vec3) => !!room && [0, 1, 2].every((k) => p[k]! > room.min[k]! && p[k]! < room.max[k]!);
     this.faceRows = [];
     params.elements.forEach((e, i) => {
       const q = e.rotation ?? IDENTITY;
@@ -925,16 +1077,20 @@ export class StructureSolver implements Solver<StructureParams> {
             whole = 4 * e.halfExtents[i1]! * e.halfExtents[i2]!,
             open = whole - (covered.get(faceKey(i, normal)) ?? 0);
           if (!(open > 1e-6 * whole)) continue;
-          const local = scale(normal, e.halfExtents[k]!);
-          if (!outside(i, add(e.position, rotate(q, local)), rotate(q, normal))) continue;
-          this.faceRows.push({ element: i, local, normal, area: open });
+          const local = scale(normal, e.halfExtents[k]!),
+            centre = add(e.position, rotate(q, local)),
+            world = rotate(q, normal);
+          if (outside(i, centre, world)) this.faceRows.push({ element: i, local, normal, area: open, inside: false });
+          else if (room && inRoom(add(centre, scale(world, 0.01))))
+            this.faceRows.push({ element: i, local, normal, area: open, inside: true });
         }
     });
     // An element with no face on the envelope (a joist, a floorboard, an inner course) still has a row, of no area: it says
     // the element is the structure's, shielded, so a blast loads it through no face and not as a bare box either.
     const faced = new Set(this.faceRows.map((r) => r.element));
     params.elements.forEach((_, i) => {
-      if (!faced.has(i)) this.faceRows.push({ element: i, local: [0, 0, 0], normal: [0, 1, 0], area: 0 });
+      if (!faced.has(i))
+        this.faceRows.push({ element: i, local: [0, 0, 0], normal: [0, 1, 0], area: 0, inside: false });
     });
   }
 
@@ -980,7 +1136,11 @@ export class StructureSolver implements Solver<StructureParams> {
     ];
   }
 
-  /** Writes the exposed faces, each in its element's body frame. */
+  /**
+   * Writes the face rows (FIRE-04's faces layout 2): each face's centre and outward normal in its element's own frame, so a
+   * blast places it from the element's pose as it reads it, and the moment of its push is about that same pose. A row facing
+   * into the room carries -1 - the envelope id and no envelope sizes. The rows do not change as the elements move.
+   */
   private publishFaces(): void {
     if (!this.host || !this.facesRegion) return;
     const out = new Float64Array(
@@ -990,25 +1150,74 @@ export class StructureSolver implements Solver<StructureParams> {
       ),
       [id, height, width, depth] = this.envelope;
     this.faceRows.forEach((row, k) => {
-      const body = this.elementBodies[row.element]!;
       out.set(
         [
-          body.row,
-          row.local[0],
-          row.local[1],
-          row.local[2],
-          row.normal[0],
-          row.normal[1],
-          row.normal[2],
+          this.elementBodies[row.element]!.row,
+          ...row.local,
+          ...row.normal,
           row.area,
-          id,
-          height,
-          width,
-          depth,
+          row.inside ? -1 - id : id,
+          row.inside ? 0 : height,
+          row.inside ? 0 : width,
+          row.inside ? 0 : depth,
         ],
         k * STRUCTURE_FACE_WORDS,
       );
     });
+  }
+
+  /** Writes the room's row and its vents' open areas: a pane's 0 until it breaks, a breach's 0 until its element goes. */
+  private publishVents(): void {
+    if (!this.host || !this.envelopesRegion || !this.ventsRegion) return;
+    const env = new Float64Array(this.host.memory.buffer, this.envelopesRegion.byteOffset, STRUCTURE_ENVELOPE_WORDS),
+      rows = new Float64Array(
+        this.host.memory.buffer,
+        this.ventsRegion.byteOffset,
+        Math.max(1, this.ventList.length) * STRUCTURE_VENT_WORDS,
+      ),
+      id = this.envelope[0],
+      w = this.words();
+    this.ventList.forEach((v, k) => {
+      const open = v.breach >= 0 ? this.breached(v.breach, w) : v.pane < 0 || this.paneBroken(v.pane, w);
+      rows.set(
+        [id, v.body >= 0 ? this.elementBodies[v.body]!.row : -1, ...v.local, ...v.normal, open ? v.area : 0],
+        k * STRUCTURE_VENT_WORDS,
+      );
+    });
+    env.set([id, this.params?.enclosure?.volume ?? 0, this.ventList.length]);
+  }
+
+  /** True once an element of the envelope leaves a hole: nothing holds it any more, or it has moved its own size from its place. */
+  private breached(i: number, w: Float64Array): boolean {
+    const e = this.params!.elements[i]!,
+      moved = hypot(...sub(this.elementBodies[i]!.position, e.position));
+    if (moved > Math.max(...e.halfExtents)) return true;
+    const faces = this.elementFaces[i]!;
+    return faces.length > 0 && faces.every((k) => w[k * IWORDS] !== INTACT && w[k * IWORDS] !== HINGE);
+  }
+
+  /** True once a pane has let go of its frame: every face it has is failed. */
+  private paneBroken(pane: number, w: Float64Array): boolean {
+    const faces = this.elementFaces[pane]!;
+    return faces.length > 0 && faces.every((k) => w[k * IWORDS] !== INTACT);
+  }
+
+  /** The room's row as published (a copy): {@link STRUCTURE_ENVELOPE_WORDS} words, its volume 0 without an `enclosure`. */
+  room(): Float64Array {
+    if (!this.host || !this.envelopesRegion)
+      throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
+    return new Float64Array(this.host.memory.buffer, this.envelopesRegion.byteOffset, STRUCTURE_ENVELOPE_WORDS).slice();
+  }
+
+  /** The room's vents as published (a copy): {@link STRUCTURE_VENT_WORDS} words a vent. */
+  ventRows(): Float64Array {
+    if (!this.host || !this.ventsRegion)
+      throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
+    return new Float64Array(
+      this.host.memory.buffer,
+      this.ventsRegion.byteOffset,
+      this.ventList.length * STRUCTURE_VENT_WORDS,
+    ).slice();
   }
 
   private ticks(): Float64Array {
@@ -1128,7 +1337,8 @@ export class StructureSolver implements Solver<StructureParams> {
       w[at + 2] = shear + torsion;
       w[at + 3] = edge;
       w[at + 9] = hypot(dot(torque, u), dot(torque, v));
-      if (!checking) continue;
+      // A pane's edges hold until its pressure breaks it (below): a 4 mm section's own bending stress says nothing of that.
+      if (!checking || it.material.glazing) continue;
       if (m.yield !== undefined) {
         // A plastic hinge: yielding once its moment reaches the cap (the motor's), broken once it has turned its capacity.
         const plastic = m.yield * it.plastic,
@@ -1148,7 +1358,24 @@ export class StructureSolver implements Solver<StructureParams> {
       else if (shear + torsion > m.cohesion + m.friction * Math.max(0, compression)) this.fail(i, SLID, 'slid');
       else if (peak > m.compressive) this.fail(i, CRUSHED, 'crushed');
     }
-    this.publishFaces();
+    // A pane breaks when the push its frame holds it against, along the vent's normal, passes its breaking pressure over its
+    // area; it lets go of its frame and its vent opens.
+    for (const v of this.ventList) {
+      const pane = v.pane,
+        breaks = pane >= 0 ? this.params!.elements[pane]!.material.glazing?.breaks : undefined;
+      if (breaks === undefined || !checking || this.paneBroken(pane, w)) continue;
+      const q = this.elementBodies[v.body]?.rotation ?? IDENTITY,
+        normal = rotate(q, v.normal);
+      let push = 0;
+      for (const k of this.elementFaces[pane]!) {
+        const it = this.items[k]!;
+        if (w[k * IWORDS] !== INTACT || it.joint.broken) continue;
+        push += (it.b === pane ? 1 : -1) * dot(it.joint.force, normal);
+      }
+      if (!(Math.abs(push) > breaks * v.area)) continue;
+      for (const k of this.elementFaces[pane]!) if (w[k * IWORDS] === INTACT) this.fail(k, CRACKED, 'cracked');
+    }
+    this.publishVents();
   }
 
   /** How far a ductile interface has turned from how it was built, rad. */
@@ -1269,9 +1496,12 @@ export class StructureSolver implements Solver<StructureParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    if (!this.facesRegion) throw invalidStructure('Add the structure to a PhysicsWorld before exporting it.');
+    if (!this.facesRegion || !this.envelopesRegion || !this.ventsRegion)
+      throw invalidStructure('Add the structure to a PhysicsWorld before exporting it.');
     return [
       { field: this.facesField.name, region: this.facesRegion, tick, cell: [0, 0, 0] },
+      { field: this.envelopesField.name, region: this.envelopesRegion, tick, cell: [0, 0, 0] },
+      { field: this.ventsField.name, region: this.ventsRegion, tick, cell: [0, 0, 0] },
       ...(this.flow && this.flowOut
         ? [{ field: this.flow.obstacles.name, region: this.flowOut, tick, cell: [0, 0, 0] as [number, number, number] }]
         : []),
@@ -1286,6 +1516,7 @@ export class StructureSolver implements Solver<StructureParams> {
       this.state,
       this.facesRegion,
       this.clock,
+      ...(this.envelopesRegion && this.ventsRegion ? [this.envelopesRegion, this.ventsRegion] : []),
       ...(this.flowOut && this.flowLedger ? [this.flowOut, this.flowLedger] : []),
     ];
   }
