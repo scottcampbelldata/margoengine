@@ -5598,6 +5598,88 @@ Response of Ships*](https://shop.elsevier.com/books/load-and-global-response-of-
 Faltinsen, [*Sea Loads on Ships and Offshore Structures*](https://assets.cambridge.org/97805214/58702/description/9780521458702_description.htm)
 (Cambridge, 1990), chapters 3 and 9, for the wave pressure and slamming loads. Limits are in [docs/limits.md](../../docs/limits.md).
 
+### Hull girder strength: sections and Smith collapse (`@margoengine/physics/hull-girder`)
+
+A ship's hull bends as one long thin-walled beam. Describe a midship cross section as straight strakes of plating,
+each with its thickness, yield stress, framing and longitudinal stiffeners, and the entry gives its elastic and
+plastic properties, its shear strength and its ultimate hogging, sagging and horizontal moments by Smith's
+progressive collapse method, in the incremental-iterative form of IACS UR S11A Annex 3.
+
+- `sectionProperties(section)`: area, elastic neutral axis, second moments, deck, bottom and side section moduli
+  (taken at the plate mid-thickness lines; set `deck` to measure the deck modulus at the strength deck below a
+  coaming), first-yield moments, full plastic moments and plastic axes, and the shear capacity.
+- `hullElements(section)`: the Smith elements. Hard corners (20 t, or half a stiffener space on a stiffened panel)
+  are elasto-plastic. A stiffener with its attached plate takes the lowest of beam-column buckling, flexural-torsional
+  buckling and web local buckling. A plate strip follows plate buckling (2.25/beta - 1.25/beta^2 loaded on its short
+  edges, the transversely stiffened form loaded on its long edges). Tension is elasto-plastic.
+- `hullCollapse(section, { direction })`: imposes curvature in steps and balances each step with `resolveGirder`
+  from `@margoengine/physics/crush`, continuing from the previous axial strain through softening. Directions are
+  `'hogging'` (deck in tension), `'sagging'`, `'port'`, `'starboard'` or any angle.
+- `ultimateMoments(section)`: the four principal ultimate moments. `interactionEnvelope` runs a path in every
+  direction and keeps each peak, so combined vertical and horizontal bending is computed, not fitted;
+  `bendingUtilisation` and `checkSection` measure a demand against it and against the shear capacity.
+- Shear: each panel carries its ultimate shear stress (plate shear buckling, k = 5.34 + 4 (b/a)^2, with the
+  Johnson-Ostenfeld correction) over its projected depth. Pass `shear` to the curve options to bend the section while
+  it carries shear: each plate's yield falls to sqrt(sigma_y^2 - 3 tau^2) for its share.
+
+Every panel carries a `source` (`measured`, `stated`, `derived` or `proxy`, with a note), so a section built from
+rule minimums can be swapped for a real midship drawing later and no proxy reads as measured.
+
+Moments are in N m about the section's own centroid. The vertical moment is positive in hogging, the same sign as the
+`Mz` of the hull-girder loads; the horizontal moment is the integral of stress times `z`, positive with the port
+side (+z) in tension.
+
+```ts
+import { sectionProperties, ultimateMoments, type HullPanel } from '@margoengine/physics/hull-girder';
+
+// Nishihara's MST-3 box girder: 720 mm square, 3.05 mm plating, 50 mm flat bars at 180 mm, 540 mm frames.
+const source = { kind: 'stated', note: 'Nishihara 1984 MST-3, after Downes et al. 2017 Table 1' } as const;
+const h = 0.36;
+const corners: [number, number][] = [[-h, -h], [h, -h], [h, h], [-h, h]];
+const panels: HullPanel[] = corners.map((start, i) => ({
+  name: `side ${i}`,
+  start,
+  end: corners[(i + 1) % 4]!,
+  thickness: 0.00305,
+  stiffener: { kind: 'flat', webHeight: 0.05, webThickness: 0.00305 },
+  spacing: 0.18,
+  source,
+}));
+const section = { young: 207e9, poisson: 0.277, yield: 287.3e6, frameSpacing: 0.54, panels };
+
+const elastic = sectionProperties(section);
+const { sagging } = ultimateMoments(section);
+// About 649 kN m against the 588 kN m Nishihara measured; buckling keeps it below the plastic moment.
+if (!(sagging > 5e5 && sagging < elastic.plasticMoment.vertical)) throw new Error('Expected a buckling-limited peak');
+```
+
+Proof (`tests/hull-girder-section.test.js`): a thin-walled box and a stiffened plate match the closed-form area,
+neutral axis, second moment, section moduli, first-yield and full plastic moments; a stocky box rises at E I of its
+elements and levels off within 1 % of its plastic moment, the same in hogging and sagging; Nishihara's MST-3, held out
+and never used to tune, collapses at 1.10 of its test, inside the ISSC 2000 spread of 0.89 to 1.19 of the Dow frigate
+test; the shear capacity matches the plate shear buckling closed form and shear lowers the bending peak; the
+interaction envelope passes through the four principal ultimate moments.
+
+Not yet: the Dow (1991) one-third scale frigate is not run because its girth coordinates are not in any open source
+found (its scantlings are in Downes et al. 2017, Table 5); torsion and warping, lateral pressure on the panels and
+the degree of fixation of tripping stiffeners (taken as 1, the conservative end) are not modelled. Limits:
+[docs/limits.md](../../docs/limits.md).
+
+Sources: IACS UR S11A (2015), Annex 3 "Hull girder ultimate bending capacity" and Annex 2, 4.4.4, read in the Russian
+Maritime Register Rules Part XIX, ND 2-020101-087-E (2016), which reproduces the UR text
+(https://rs-class.org/upload/iblock/555/28054d54be595bcead7c0100f106d86f.pdf). Smith, C.S. (1977), "Influence of local
+compressive failure on ultimate longitudinal strength of a ship's hull", PRADS, Tokyo, pp. 73-79, the origin of the
+method (not read; the rule text was). Nishihara, S. (1983), J. Soc. Nav. Archit. Japan 154, pp. 367-375, and (1984),
+Nav. Archit. Ocean Eng. 22, pp. 200-214, the box girder tests, with the MST-3 properties from Downes, J., Tayyar,
+G.T., Kvan, I., Choung, J. (2017), "A new procedure for load-shortening and -elongation data for progressive collapse
+method", Int. J. Nav. Archit. Ocean Eng. 9(6), pp. 705-719, https://doi.org/10.1016/j.ijnaoe.2016.10.005, and the
+measured peak from Shi, G.-J., Wang, D.-Y., Wang, F.-H., Cai, S.-J. (2023), "Analysis of Dynamic Response and
+Ultimate Strength for Box Girder under Bending Moment", J. Mar. Sci. Eng. 11, 373. The ISSC spread is from Olmez, H.,
+Bayraktarkatal, E. (2016), "Effects of Key Factors on Hull Girder Ultimate Strength Estimation by Progressive
+Collapse Calculations", Lat. Am. J. Solids Struct. 13, https://doi.org/10.1590/1679-78252509, Table 4, quoting Yao
+et al. (2000), ISSC Special Task Committee VI.2, and Dow, R.S. (1991), "Testing and analysis of a 1/3-scale welded
+steel frigate model", Advances in Marine Structures 2, pp. 749-773.
+
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 
 `EntrySolver` is SEA-14: bodies striking the water, going under, breaking out and falling back, a cannonball, a diver, a

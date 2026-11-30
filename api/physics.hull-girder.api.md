@@ -25,9 +25,210 @@ export interface FloodSpace {
     readonly permeability?: number;
 }
 
+export interface GirderSample {
+    readonly strain: number;
+    readonly stress: number;
+}
+
+export interface HullCheck {
+    readonly bending: number;
+    readonly shear: number;
+    readonly governing: 'bending' | 'shear';
+    readonly utilisation: number;
+}
+
+export interface HullCollapse {
+    readonly angle: number;
+    readonly points: readonly HullCollapsePoint[];
+    readonly ultimate: HullCollapsePoint;
+    readonly peaked: boolean;
+}
+
+export interface HullCollapseOptions extends HullCurveOptions {
+    readonly direction?: number | 'hogging' | 'sagging' | 'port' | 'starboard';
+    readonly steps?: number;
+    readonly limit?: number;
+    readonly elements?: readonly HullElement[];
+}
+
+export interface HullCollapsePoint {
+    readonly curvature: number;
+    readonly vertical: number;
+    readonly horizontal: number;
+    readonly moment: number;
+}
+
+export interface HullCurveOptions {
+    readonly stripWidth?: number;
+    readonly shear?: {
+        readonly vertical?: number;
+        readonly horizontal?: number;
+    };
+    readonly samples?: readonly number[];
+}
+
+export interface HullElement {
+    readonly kind: HullElementKind;
+    readonly panel: number;
+    readonly z: number;
+    readonly y: number;
+    readonly area: number;
+    readonly plateArea: number;
+    readonly stiffenerArea: number;
+    readonly yield: number;
+    readonly yieldStrain: number;
+    readonly curve: readonly GirderSample[];
+}
+
+export type HullElementKind = 'hard-corner' | 'stiffener' | 'plate';
+
+export interface HullEnvelope {
+    readonly points: readonly {
+        readonly vertical: number;
+        readonly horizontal: number;
+    }[];
+}
+
+export interface HullPanel {
+    readonly name: string;
+    readonly start: readonly [number, number];
+    readonly end: readonly [number, number];
+    readonly thickness: number;
+    readonly yield?: number;
+    readonly framing?: 'longitudinal' | 'transverse';
+    readonly stiffener?: HullStiffener;
+    readonly spacing?: number;
+    readonly stiffenerSide?: 1 | -1;
+    readonly corners?: {
+        readonly start?: boolean;
+        readonly end?: boolean;
+    };
+    readonly source: HullSource;
+}
+
+export interface HullSection {
+    readonly panels: readonly HullPanel[];
+    readonly young?: number;
+    readonly poisson?: number;
+    readonly yield?: number;
+    readonly frameSpacing: number;
+    readonly deck?: number;
+    readonly mirror?: boolean;
+    readonly source?: HullSource;
+}
+
+export interface HullSectionProperties {
+    readonly area: number;
+    readonly neutralAxis: number;
+    readonly centreline: number;
+    readonly inertia: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly modulus: {
+        readonly deck: number;
+        readonly bottom: number;
+        readonly side: number;
+    };
+    readonly extremes: {
+        readonly top: number;
+        readonly deck: number;
+        readonly bottom: number;
+        readonly side: number;
+    };
+    readonly yieldMoment: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly plasticMoment: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly plasticAxis: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly shear: HullShearCapacity;
+}
+
+export interface HullSegment {
+    readonly panel: number;
+    readonly role: 'plate' | 'web' | 'flange';
+    readonly a: readonly [number, number];
+    readonly b: readonly [number, number];
+    readonly thickness: number;
+    readonly yield: number;
+}
+
+export interface HullShearCapacity {
+    readonly vertical: number;
+    readonly horizontal: number;
+    readonly panels: readonly number[];
+}
+
+export interface HullSource {
+    readonly kind: HullSourceKind;
+    readonly note: string;
+}
+
+export type HullSourceKind = 'measured' | 'stated' | 'derived' | 'proxy';
+
+export interface HullStiffener {
+    readonly kind?: 'flat' | 'angle' | 'tee';
+    readonly webHeight: number;
+    readonly webThickness: number;
+    readonly flangeWidth?: number;
+    readonly flangeThickness?: number;
+    readonly yield?: number;
+}
+
+export interface HullStiffenerProfile {
+    readonly kind: 'flat' | 'angle' | 'tee';
+    readonly t: number;
+    readonly s: number;
+    readonly hw: number;
+    readonly tw: number;
+    readonly bf: number;
+    readonly tf: number;
+    readonly plateYield: number;
+    readonly stiffenerYield: number;
+    readonly span: number;
+}
+
+export interface HullUltimate {
+    readonly hogging: number;
+    readonly sagging: number;
+    readonly port: number;
+    readonly starboard: number;
+    readonly properties: HullSectionProperties;
+}
+
 export interface LoadFrame {
     readonly gravity: Vec3;
     readonly motion?: BodyMotion;
+}
+
+export interface ResolvedPanel {
+    readonly index: number;
+    readonly name: string;
+    readonly start: readonly [number, number];
+    readonly end: readonly [number, number];
+    readonly length: number;
+    readonly thickness: number;
+    readonly yield: number;
+    readonly framing: 'longitudinal' | 'transverse';
+    readonly stiffener?: Required<Omit<HullStiffener, 'yield'>> & {
+        readonly yield: number;
+    };
+    readonly count: number;
+    readonly pitch: number;
+    readonly side: 1 | -1;
+    readonly corners: {
+        readonly start: boolean;
+        readonly end: boolean;
+    };
+    readonly source: HullSource;
+    readonly mirrored: boolean;
 }
 
 export const SECTION_WORDS = 6;
@@ -67,20 +268,67 @@ export function addSlamming(loads: StationLoads, stations: readonly SlamStation[
 
 export function addWeight(loads: StationLoads, items: readonly WeightItem[], frame: LoadFrame): void;
 
+export function bendingUtilisation(envelope: HullEnvelope, vertical: number, horizontal: number): number;
+
 export function bodyGravity(rotation: Quat, g?: number): [number, number, number];
+
+export function checkSection(envelope: HullEnvelope, capacity: {
+    readonly vertical: number;
+    readonly horizontal: number;
+}, demand: {
+    readonly vertical: number;
+    readonly horizontal?: number;
+    readonly shearVertical?: number;
+    readonly shearHorizontal?: number;
+}): HullCheck;
 
 export function floodLevel(mesh: HullMesh, up: Vec3, water: number, permeability?: number): number;
 
+export function hullCollapse(section: HullSection, options?: HullCollapseOptions): HullCollapse;
+
+export function hullElements(section: HullSection, options?: HullCurveOptions): HullElement[];
+
 export function hullStrips(mesh: HullMesh, edges: ArrayLike<number>): HullMesh[];
+
+export function interactionEnvelope(section: HullSection, options?: HullCurveOptions & {
+    readonly count?: number;
+    readonly steps?: number;
+}): HullEnvelope;
+
+export function plateShearStrength(thickness: number, short: number, long: number, yieldStress: number, young: number, poisson: number): number;
+
+export function plateStress(relative: number, thickness: number, width: number, length: number, yieldStress: number, young: number): number;
+
+export function resolvePanels(section: HullSection): ResolvedPanel[];
 
 export function sectionLoads(loads: StationLoads, y?: number, z?: number, out?: Float64Array): Float64Array;
 
+export function sectionMaterial(section: HullSection): {
+    young: number;
+    poisson: number;
+    yield: number;
+};
+
+export function sectionProperties(section: HullSection): HullSectionProperties;
+
+export function sectionSegments(panels: readonly ResolvedPanel[]): HullSegment[];
+
+export function shearCapacity(section: HullSection, panels?: ResolvedPanel[]): HullShearCapacity;
+
 export function stationEdges(from: number, to: number, count: number): Float64Array;
+
+export function stiffenerStress(p: HullStiffenerProfile, relative: number, young: number): number;
 
 export function totalLoad(loads: StationLoads): {
     force: [number, number, number];
     torque: [number, number, number];
 };
+
+export function trippingStress(p: HullStiffenerProfile, young: number): number;
+
+export function ultimateMoments(section: HullSection, options?: HullCurveOptions & {
+    steps?: number;
+}): HullUltimate;
 
 // Not exported from this entry, but used by the exports above:
 
