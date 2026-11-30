@@ -1776,7 +1776,18 @@ INT-305); Alexander 1985 (8th Conf. Fire and Forest Meteorology); Key and Benson
 - A field is `{ outline, furrow, spacing, depth }`: its [x, z] outline, the furrows' direction (radians from +x toward +z, as farmland's `Field.furrow` of `margoengine/biomes/farmland` gives it), their spacing (default 0.35 m, a plough's turned slice) and their contrast (default 0.25).
 - The fields are rasterised once into a small texture (`texel`, default 4 m, over `origin` and `size`, default their extent). Its lighting effect lays a raised cosine across the furrows over the terrain's colour.
 - The lands a field was ploughed in show as bands of 40 furrows at half that contrast.
-- Stripes narrower than about four screen pixels fade out, so a far field is its mean colour and never aliases.
+- Stripes narrower than about four screen pixels fade out, so a far field is its mean colour and never aliases. The
+  width is measured across the stripes on the ground a pixel covers: a pixel's footprint stretches along the view by
+  one over the sine of the angle it meets the ground at, so furrows across a low view fade where a fade by distance
+  alone drew them into moiré. `furrowFade(spacing, distance, pixelAngle, elevation, angle)` gives the share drawn:
+
+  ```ts
+  import { furrowFade } from '@margoengine/terrain/furrows';
+
+  const pixel = (2 * Math.tan((32.5 * Math.PI) / 360)) / 720;
+  // 0.35 m furrows 30 m off, seen 4 degrees above the ground: across the view they fade, along it they draw.
+  console.log(furrowFade(0.35, 30, pixel, 0.07, Math.PI / 2), furrowFade(0.35, 30, pixel, 0.07, 0)); // 0 1
+  ```
 - `furrows.setCover(cover)` hides them under ground laid over them: `cover(x, z)` is the share hidden (0 to 1), such as
   the strongest of a `GroundChange`'s soil, mud and ash at a point (`change.sample(x, z)`), a share that rises with the
   deposit's depth; each texel keeps 1 - cover of its contrast, so a crater's blanket shows spoil and not the field it

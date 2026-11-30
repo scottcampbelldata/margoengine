@@ -110,3 +110,21 @@ test("furrows yield to the ground laid over them: a crater's blanket hides them 
   assert.throws(() => furrows.setCover(5), RangeError);
   assert.throws(() => furrows.setCover(() => Number.NaN), RangeError);
 });
+
+test("furrows fade by a pixel's footprint across them on the ground, so a low view does not draw them into moiré", async () => {
+  // fr066 (a camera 2 m up, 32.5 degrees over 720 px): the 0.35 m furrows running across the view 30 m off drew as
+  // moiré arcs, faded only by distance (0.35 m over 30 m of a 0.8 mrad pixel is 14 pixels). Met at 4 degrees, a pixel's
+  // footprint along the view is 14 times longer, the stripes under 1.5 pixels: they fade to the field's mean.
+  const { furrowFade } = await import('../dist/furrows.js'),
+    pixel = (2 * Math.tan((32.5 * Math.PI) / 360)) / 720,
+    low = (4 * Math.PI) / 180;
+  assert.equal(furrowFade(0.35, 30, pixel, low, Math.PI / 2), 0, 'across a low view: faded');
+  assert.equal(furrowFade(0.35, 30, pixel, low, 0), 1, 'along it: each stripe 14 pixels wide, drawn');
+  assert.equal(furrowFade(0.35, 30, pixel, Math.PI / 2, Math.PI / 2), 1, 'from straight above: drawn');
+  // Only falls as the view lowers, the stripes turn across it, or the distance grows.
+  for (let e = 0.05; e < 1.5; e += 0.05)
+    assert.ok(furrowFade(0.35, 30, pixel, e, 1) <= furrowFade(0.35, 30, pixel, e + 0.05, 1) + 1e-12);
+  for (let a = 0; a < 1.5; a += 0.05)
+    assert.ok(furrowFade(0.35, 30, pixel, 0.2, a + 0.05) <= furrowFade(0.35, 30, pixel, 0.2, a) + 1e-12);
+  for (let d = 5; d < 300; d += 5) assert.ok(furrowFade(0.35, d + 5, pixel, 0.3, 0.7) <= furrowFade(0.35, d, pixel, 0.3, 0.7));
+});

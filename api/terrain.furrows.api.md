@@ -45,6 +45,8 @@ export interface FurrowField {
     readonly depth?: number;
 }
 
+export function furrowFade(spacing: number, distance: number, pixelAngle: number, elevation: number, angle: number): number;
+
 export function rasterise(fields: readonly FurrowField[], origin: Pair, size: Pair, texels: Pair): Uint8Array;
 
 // Not exported from this entry, but used by the exports above:

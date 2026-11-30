@@ -5,8 +5,9 @@
 // 60 m). The fields are rasterised once into a small texture over their extent: per texel the furrows' direction, their
 // contrast and their spacing. A furrow's profile is a raised cosine across it: the turned slice lit on its crest and the
 // trench dark (a model choice); the lands the field was ploughed in show as broader bands at half that contrast (LANDS).
-// Stripes narrower than about four screen pixels fade out (fully below one and a half),
-// so a field far off is its mean colour and never aliases.
+// Stripes narrower than about four screen pixels fade out (fully below one and a half), measured across them on the
+// ground a pixel covers: a pixel's footprint on the ground stretches along the view by one over the sine of the angle
+// it meets the ground at, so a field seen low or far off is its mean colour and never aliases into moiré.
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { MargoError } from '@margoengine/math/errors';
@@ -266,7 +267,11 @@ fn furrowAt${s}(p:vec3f)->f32 {
  let n=vec2i(textureDimensions(furrowField${s}));let t=textureLoad(furrowField${s},min(vec2i(uv*vec2f(n)),n-1),0);
  if(t.b<=0.0){return 1.0;}
  let dir=t.rg*2.0-1.0;let across=vec2f(-dir.y,dir.x);let spacing=max(t.a*${MAX_SPACING.toFixed(1)},0.05);
- let foot=distance(frame.eye.xyz,p)*L[1].x;let seen=smoothstep(1.5,4.0,spacing/max(foot,1e-6));
+ // The pixel's footprint across the stripes: its width (distance times the pixel's angle) across the view, stretched by
+ // one over the grazing sine along it (furrowFade).
+ let view=p-frame.eye.xyz;let range=max(length(view),1e-6);let flat=view.xz/max(length(view.xz),1e-6);
+ let along=dot(across,flat)/max(abs(view.y)/range,0.01);let side=dot(across,vec2f(-flat.y,flat.x));
+ let foot=range*L[1].x*sqrt(along*along+side*side);let seen=smoothstep(1.5,4.0,spacing/max(foot,1e-6));
  let w=dot(local+L[1].yz,across);let land=spacing*${LANDS.toFixed(1)};
  let wide=smoothstep(1.5,4.0,land/max(foot,1e-6));
  return 1.0+t.b*(seen*cos(6.2831853*w/spacing)+0.5*wide*cos(6.2831853*w/land));
@@ -308,6 +313,30 @@ fn furrowAt${s}(p:vec3f)->f32 {
  * scanline) holds the field's direction as cos, sin in [0, 1], its contrast and its spacing over MAX_SPACING; a later
  * field wins where outlines overlap.
  */
+/**
+ * How much of a field's stripes `spacing` m apart still draw, seen `distance` m off where a screen pixel spans
+ * `pixelAngle` radians, looking down at the ground at `elevation` radians (0 grazing, pi/2 straight down) with the
+ * stripes running `angle` radians from the view's direction on the ground: 1 from 4 pixels a stripe, 0 under 1.5,
+ * smooth between, as the shader takes it. The pixel's footprint across the stripes is its width across the view and
+ * its width over sin(elevation) along it (at least 1/100), so stripes across a low view fade where a fade by distance
+ * alone drew them into moiré.
+ * @example furrowFade(0.35, 30, (2 * Math.tan((32.5 * Math.PI) / 360)) / 720, 0.1, Math.PI / 2); // 0: across a low view
+ */
+export function furrowFade(
+  spacing: number,
+  distance: number,
+  pixelAngle: number,
+  elevation: number,
+  angle: number,
+): number {
+  // The stripes' across direction against the view's direction on the ground.
+  const along = Math.sin(angle) / Math.max(Math.abs(Math.sin(elevation)), 0.01),
+    side = Math.cos(angle),
+    foot = distance * pixelAngle * Math.hypot(along, side),
+    t = Math.min(1, Math.max(0, (spacing / Math.max(foot, 1e-6) - 1.5) / 2.5));
+  return t * t * (3 - 2 * t);
+}
+
 export function rasterise(fields: readonly FurrowField[], origin: Pair, size: Pair, texels: Pair): Uint8Array {
   const [w, h] = texels,
     out = new Uint8Array(w * h * 4),
