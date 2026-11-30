@@ -1115,6 +1115,17 @@ const spreadShader =
  * unwidened and 1.10 split (KB-PROCEDURAL-BOARDSPEC1). The dielectric reflection is rescaled; a metal texel keeps its
  * own roughness.
  */
+/**
+ * Core's direct GGX normal distribution (Walter, Marschner, Li and Torrance 2007, in the |n x h|^2 form of KB6016c) and
+ * the same over a texel whose normals spread: alpha^2 widened to surfLobe^4, the vMF lobe of `spreadShader`. The sun's
+ * highlight on a board is the sum of its leaves' highlights, each leaf's facets about its own normal, so its normal
+ * distribution is the leaves' D convolved with their spread (Han, Sun, Ramamoorthi and Grinspun 2007; Toksvig 2005);
+ * each facet keeps its own masking and Fresnel. Unwidened, a far board's sun glint was as sharp as one leaf's.
+ */
+const directGgx = 'let q=max(dot(k,k),step(nh,0.0))+a2*nh*nh;let d=a2/(3.14159265*q*q);';
+const directLobe =
+  'let surfLa2=surfLobe*surfLobe*surfLobe*surfLobe;let q=max(dot(k,k),step(nh,0.0))+surfLa2*nh*nh;let d=surfLa2/(3.14159265*q*q);';
+
 const skyLobeShader = `fn scatterSkyLobe(lobe:f32,n:vec3f,v:vec3f,base:vec3f,metal:f32,rough:f32,f0:vec3f,f90:f32)->vec3f {
  let r=reflect(-v,n);let s=skyLighting(n,v,vec3f(0.0),0.0,rough,f0,f90);
  return skyLighting(n,v,base,metal,rough,f0,f90)+s*(1.0-metal)*(skyRadiance(r,lobe)/max(skyRadiance(r,clamp(rough,0.0,1.0)),vec3f(1e-6))-1.0);
@@ -1190,6 +1201,9 @@ export function texturedFragment(
   // A baked ring reads Sky's reflection through its texels' spread (`skyLobeShader`).
   const lobe = spread && code.includes('fn skyRadiance(') && rest.includes('let margoAmbient=skyLighting(');
   if (lobe) rest = rest.replace('let margoAmbient=skyLighting(', 'let margoAmbient=scatterSkyLobe(surfLobe,');
+  // ... and the sun's highlight through it: core's direct GGX D reads the widened alpha^2 (surfLobe^4), its Smith
+  // masking and Fresnel the texel's roughness, as the sky's split does (`directLobe`).
+  if (spread && rest.includes(directGgx)) rest = rest.replace(directGgx, directLobe);
   return (
     (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\n' : '') +
     head +

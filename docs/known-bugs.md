@@ -1597,8 +1597,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   than the GGX lobe each level stands for, so the widened lobe reached a level still sharp enough to keep the sky's
   gradient. With GGX-prefiltered mips the boards mirror 1.016 times the near crown's sky (0.00114 against 0.00112,
   tele3, linear curve, `DBG=sz` over a frame drawing 1, `.lane/oak/bs9.sh`), from 1.096.
-- **Still open:** the sun's direct specular on the boards
-  keeps the texel's roughness (core's direct GGX is not widened by the spread). The far conifer cards face away on
+- **Fixed 2026-11-30:** the sun's direct specular on the boards kept the texel's roughness. Core's direct GGX D on a
+  baked ring now reads the spread-widened alpha^2 (surfLobe^4), its Smith masking and Fresnel the texel's (Han et al.
+  2007; Toksvig 2005). Tele3, `DBG=dir` over a frame drawing 1, alder box: the boards' mean direct light 0.0161 to
+  0.0162 (near 0.0176), their brightest 1 percent of pixels 0.0536 to 0.0473 (near 0.0627). Regression:
+  `packages/scatter/test/leaf-transmission.test.js` "a baked ring reads Sky's reflection ...". Repro:
+  `T=bs10 bash .lane/oak/bs10.sh`, `.lane/oak/mm10.py`.
+- **Still open:** the far conifer cards face away on
   11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
 

@@ -230,6 +230,16 @@ test("a baked ring reads Sky's reflection through its texels' spread, its BRDF a
     // The BRDF keeps the texel's roughness; only the sky's blur reads the lobe.
     assert.match(board[0], /skyRadiance\(r,lobe\)\/max\(skyRadiance\(r,clamp\(rough,0\.0,1\.0\)\),vec3f\(1e-6\)\)/);
     assert.ok(!/;surfRough=/.test(board[0]), 'surfRough is not widened');
+    // The sun's highlight reads the widened lobe in its D alone; masking keeps the texel's alpha^2.
+    assert.ok(
+      board[0].includes(
+        'let surfLa2=surfLobe*surfLobe*surfLobe*surfLobe;let q=max(dot(k,k),step(nh,0.0))+surfLa2*nh*nh;let d=surfLa2/(3.14159265*q*q);',
+      ),
+      "the board's direct GGX D is widened by the spread (KB-PROCEDURAL-BOARDSPEC1, the sun)",
+    );
+    assert.match(board[0], /let g=2\.0\*nl\*nv\/max\(nl\*sqrt\(a2\+/);
+    for (const near of codes.filter((c) => !c.includes('fn scatterSkyLobe(') && c.includes('let d=')))
+      assert.ok(!near.includes('surfLa2'), 'a ring without baked normals keeps its D');
     assert.ok(
       board[0].includes(
         crownLight

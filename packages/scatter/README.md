@@ -692,7 +692,9 @@ board's baked map turned 30 percent of a far broadleaf's board pixels away from 
 near crown's sky (KB-PROCEDURAL-BOARDSPEC1). Such a map's length is the mean resultant length of the normals each
 texel averages (1 where they agree), and the ring, with or without `crownLight`, reads Sky's reflection through the
 lobe that spread widens (Toksvig 2005; Han et al. 2007) with its environment BRDF at the texel's own roughness, so a
-board mirrors the sky over the spread of the leaves it stands for. It needs a `normal` map.
+board mirrors the sky over the spread of the leaves it stands for. The sun's highlight on such a ring widens the same
+way: core's direct GGX distribution reads the widened lobe while its masking and Fresnel keep the texel's roughness.
+It needs a `normal` map.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
