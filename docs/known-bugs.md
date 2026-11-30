@@ -5481,8 +5481,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
 - **sky test:gpu:** features-check.mjs:1259, "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}". Fixed
   (KB-SKY-RAYLEIGHROW1).
-- **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Candidate cause, not yet proven:
-  `withBoundedClose` in scripts/lib/browser.mjs kills the process tree only for a hosted Chromium.
+- **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Fixed (KB-FF-SLOWCLOSE1: a close
+  past its budget now ends the launched browser's tree); the step's own failures on Firefox are KB-FF-ROW3.
 - **Not rerun here:** physics volumetric-solids (the physics owner's).
 - **Passed since the earlier run:** sky night and planet, stats, transitions, vfx parity, the three voxel steps and
   sciviz export-vector, fallback and limits.
