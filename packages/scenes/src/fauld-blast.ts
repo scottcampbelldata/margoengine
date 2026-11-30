@@ -27,7 +27,7 @@ import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
 import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig } from './fauld-dig.js';
-import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
+import { FAULD_ROCK, type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge } from './fauld-surge.js';
 
@@ -122,6 +122,24 @@ export interface FauldBlast extends FauldWorld {
   soundtrack(start: number, seconds: number, at?: Vec3): FauldSound;
 }
 
+/**
+ * What the column carries, for its colour (FIRE-03's `plumeAlbedo`): the share of the crater's mass lofted as fine dust,
+ * and that dust's free iron oxide, mass percent. Neither was measured at Fauld. The dust share is a model choice: 1
+ * percent gives a grey-brown cloud, 0.1 percent a near-black one and 10 percent a pale brown one (docs/limits.md, Plumes);
+ * the witnesses' black columns bound it from above. The iron oxide is that of a red-brown mudstone with minor
+ * disseminated haematite (BGS RR/01/02, section 3), taken at 3 percent, about the mean of Di Biagio et al.'s 19 dusts.
+ * All the TNT's soot is kept (a charge 35 m down vents into little air; Ornellas's yield before any afterburn).
+ */
+export const FAULD_LOAD = Object.freeze({ dust: 0.01, ironOxide: 3 });
+
+/**
+ * The column's light (vfx Clouds' `ambient` and `lightColor`): the overcast sky's and the weak sun's through the deck, in
+ * the Clouds' own units, scaled so a white puff's top renders at the overcast sky's radiance at the horizon (no matte
+ * surface under an even sky reflects more). The scene's Clouds had 0.75 and 0.55, a gain of about 3.7 on a puff's
+ * colour against the sky's 0.73 (linear): a fifth of each.
+ */
+const CLOUD_LIGHT = Object.freeze({ sky: 0.15, sun: 0.11 });
+
 /** Seconds a landing's dust puff shows, and the most puffs drawn at once (the latest). */
 const PUFF_LIFE = 12,
   PUFF_LIMIT = 400;
@@ -161,12 +179,16 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     const fire = Clouds.attach(engine, { limit: 400, shading: 'unlit' });
     disposers.push(() => fire.dispose());
     // Overcast light: a weak, white sun through the deck and a strong sky light.
+    // Lit so a puff's colour is its reflectance (the column's, from its soot and dust load, below): under an even overcast
+    // sky a white matte surface reflects the sky's own radiance and no more, so the light is scaled until a white puff's
+    // top matches the overcast sky at the horizon (CLOUD_LIGHT, calibrated on the rendered frames; the weak sun through
+    // the deck keeps its fifth of it).
     const smoke = Clouds.attach(engine, {
       limit: 16000,
       relief: 1,
       lightDirection: sun,
-      lightColor: [0.55, 0.55, 0.56],
-      ambient: 0.75,
+      lightColor: [CLOUD_LIGHT.sun, CLOUD_LIGHT.sun, CLOUD_LIGHT.sun * 1.02],
+      ambient: CLOUD_LIGHT.sky,
       density: 0.35,
     });
     disposers.push(() => smoke.dispose());
@@ -180,9 +202,23 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       });
     // The drawn column takes FIRE-05's heat and fireball and FIRE-03's entrainment: the store's air share (Ford et al.'s
     // for a charge 35 m down), the fireball's radius at its 5,000 K, and the thermal's spread and added mass.
-    const [{ chargeEnergy, energyBudget, fireball, tntEquivalent, FIREBALL_TEMPERATURE }] = await Promise.all([
+    const [
+      { chargeEnergy, energyBudget, fireball, tntEquivalent, FIREBALL_TEMPERATURE },
+      { plumeAlbedo, TNT_SOOT_YIELD },
+      tinted,
+    ] = await Promise.all([
       import('@margoengine/physics/explosive'),
+      import('@margoengine/physics/plume'),
+      fauldDig(FAULD_BLASTS),
     ]);
+    // The column's colour from its load (FIRE-03's plumeAlbedo): all the TNT's soot and FAULD_LOAD's share of the
+    // crater's mass as red-brown dust.
+    const tnt = FAULD_BLASTS.reduce((sum, b) => sum + b.tnt, 0),
+      tint = plumeAlbedo({
+        soot: TNT_SOOT_YIELD * tnt,
+        dust: FAULD_LOAD.dust * tinted.volume * FAULD_ROCK.density,
+        ironOxide: FAULD_LOAD.ironOxide,
+      });
     const shares = FAULD_BLASTS.map((b) => {
       const energy = chargeEnergy(b.tnt),
         budget = energyBudget(energy, FAULD_STORE.depth);
@@ -204,6 +240,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       wind: WIND.speed,
       windDirection: WIND.toward,
       fireDuration: 6,
+      color: tint,
+      stemColor: tint,
       seed: 1944,
     });
     disposers.push(() => blast.clear());

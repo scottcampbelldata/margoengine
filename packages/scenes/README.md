@@ -309,6 +309,12 @@ fields as well, grey where it is thick (the terrain's `fall` event):
   wind with the day's boundary-layer turbulence.
 - `node tools/shot/fauld-dustfall.mjs` runs that for 30 minutes of film and writes `src/fauld-dustfall-grid.ts`.
 
+The column's colour comes from its load. FIRE-03's `plumeAlbedo` takes all the TNT's soot (Ornellas's yield) and
+`FAULD_LOAD`'s share of the crater's mass as red-brown dust (1 %, iron oxide 3 %, both unmeasured model choices; see
+docs/limits.md, Plumes), giving a grey-brown cloud. It is lit so that a puff's colour is its reflectance: a white puff's
+top matches the overcast sky at the horizon and no more, as a matte surface under an even sky does (the Clouds' light at a
+fifth of the scene's old setting). So the column reads darker than the sky, as the witnesses' smoke did.
+
 The scene's wind is the day's (`FAULD_WIND`), from the Met Office's Daily Weather Report for 27 November 1944. A ridge of
 high pressure was crossing the Midlands and the night's northerly was dying. Honiley and Cranfield had N to NNW at force
 1 to 2, and Ashbourne, 19 km north, was calm at noon. The scene takes 1.5 m/s from 345 degrees, so the column drifts

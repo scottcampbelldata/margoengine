@@ -57,6 +57,11 @@ export const FAULD_DUMP: readonly [-150, 95];
 
 export const FAULD_FIRE_AT = 3;
 
+export const FAULD_LOAD: Readonly<{
+    dust: 0.01;
+    ironOxide: 3;
+}>;
+
 export const FAULD_MICROPHONE: Readonly<{
     fullScale: 632;
 }>;
