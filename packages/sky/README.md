@@ -2021,6 +2021,24 @@ weather.options.lens = false; // every flake sharp
 weather.options.snowfallRate = 3; // heavier snow, larger flakes
 ```
 
+Snow is lit by the scene (`light: 'scene'`, the default for snow when the engine has a light): each flake reflects
+`color` x `brightness` (default 0.9, fresh snow's visible albedo; Warren, "Optical properties of snow", Rev. Geophys.
+20(1), 1982) of the engine light scattered toward the camera by the snow's two-lobe phase (pi times the phase, a quarter
+of the irradiance for an isotropic flake) plus core's ambient term, `snowRadiance(lighting, forward, reflectance)`. So
+at night the snow is as dark as the moon makes it and only lamps (`lamps`) make it glow; `light: 'color'` keeps the old
+fixed radiance. `turbulence` (default 0.12, the sea-surface intensity 1 / ln(z / z0) at 5 m, Panofsky and Dutton,
+"Atmospheric Turbulence", 1984, over Charnock's 1955 roughness) moves the flakes with four coherent eddies carried by
+the mean wind, their energy falling as Kolmogorov's k^(-2/3) per log band, so a gale's streaks do not share one velocity.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Weather, snowRadiance} from 'margoengine/sky/weather';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+Weather.attach(engine, {precipitation: 'snow', intensity: 0.6, wind: [18, -12], exposure: 1 / 48, turbulence: 0.12});
+const moon = {direction: [0, 0.5, -0.87, 0.05], radiance: [0.6, 0.68, 0.9, 0.006]};
+console.log(snowRadiance(moon, [0, 0, -1], [0.9, 0.9, 0.9])); // a moonlit flake under a closed deck: about 0.02
+```
+
 Rain takes its fall from its rate. The drops that carry the water have the median volume diameter of Marshall and
 Palmer's (1948) size law, `D0 = 0.895 R^0.21` mm (`rainDropDiameter(rate)`: 1.6 mm at 17 mm/h, 2.2 mm at 80), and fall at
 the terminal speed Gunn and Kinzer (1949) measured, fitted by Atlas, Srivastava and Sekhon (1973) as

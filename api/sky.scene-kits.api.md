@@ -439,6 +439,8 @@ interface WeatherOptions {
     opacity?: number;
     reactive?: boolean;
     exposure?: number;
+    light?: 'scene' | 'color';
+    turbulence?: number;
     lens?: WeatherLensOptions | false;
     lamps?: WeatherLamps;
     lampAlbedo?: number;

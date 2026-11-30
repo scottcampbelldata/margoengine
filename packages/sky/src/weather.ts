@@ -11,7 +11,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { finiteVector } from '@margoengine/math/validate';
 import type { Vec3 } from '@margoengine/math';
 import { cloudLayerFor, isCloudLayerName, type MutableCloudLayer } from './cloud-types.js';
-import { SNOW_PHASE } from '../../shared/lamp-scatter.js';
+import { SNOW_PHASE, particlePhase } from '../../shared/lamp-scatter.js';
 import { ParticleOverlay } from '../../shared/particle-overlay.js';
 import { sceneTarget } from '../../shared/msaa.js';
 import { fullscreen } from '../../shared/gpu.js';
@@ -307,6 +307,24 @@ export interface WeatherOptions {
    */
   exposure?: number;
   /**
+   * How the snow is lit (KB-SNOW-NIGHTGLOW1). `'scene'`: each flake reflects the scene's light, the engine light
+   * (sun or moon, `engine.lighting`) scattered toward the camera by the snow's two-lobe phase and the ambient light
+   * core gives every diffuse surface, with `color` x `brightness` as its reflectance (default 0.9, fresh snow's visible
+   * albedo, Warren 1982), so at night it is as dark as everything else the moon lights and only a lamp makes it glow.
+   * `'color'`: the flakes show `color` x `brightness` as a fixed radiance, whatever the light (the old behaviour).
+   * Default `'scene'` for snow when the engine has a light, else `'color'`. Rain always takes `'color'`.
+   */
+  light?: 'scene' | 'color';
+  /**
+   * The gale's turbulence intensity carried by the snow, 0 to 1: the standard deviation of the wind's speed over its mean
+   * speed. Each flake then moves with a coherent eddy field advected by the mean wind (Taylor's frozen turbulence) of
+   * four modes whose energy falls as Kolmogorov's k^(-2/3) per log band, so neighbouring flakes move together but no two
+   * parts of the frame share one velocity, and the streaks of a downwind camera do not all point at one vanishing point.
+   * Default 0.12, the sea-surface value 1 / ln(z / z0) at 5 m over a Charnock roughness of about 1 mm (Panofsky and
+   * Dutton 1984; Charnock 1955). Snow only.
+   */
+  turbulence?: number;
+  /**
    * The lens the snow is seen through. A flake off the focal plane draws as its blur disc, the thin lens's circle of
    * confusion added to its own size in quadrature, with its light spread over that disc (Potmesil and Chakravarty
    * 1981), so a flake right in front of the camera shows as the faint, soft disc a real lens makes of it, not as a
@@ -588,6 +606,11 @@ interface Active {
 // Marshall's exponential by its inverse, cut to the drawn range, and turned into its largest dimension by Locatelli
 // and Hobbs's aggregate mass, D = (pi m^3 / (6 * 0.073))^(1 / 1.4) mm. Its light is opacity times its true area: a
 // flake under a pixel is drawn a pixel wide with alpha sharp^2, so it keeps its light without being drawn larger.
+// Snow eddies (blur.y the turbulent speed sigma in m/s, blur.z the eddy clock; `turbulence`): four divergence-free
+// plane waves in the frame the mean wind carries (the flake's start plus the box drift, wrapped as the box wraps it, no
+// eye in it, so a moving camera does not move them), each a whole number of turns of the box on each axis so the field
+// wraps with the flakes, energy shares falling as k^(-2/3) per log band (Kolmogorov) with rms 1 over the four, turning
+// over at |k| sigma: a flake moves share / |k| and its velocity, which the streak takes, by share sigma.
 // Snow exposure (screen.w, seconds; kept out of the shader text, whose comments ship until KB-WGSL1 strips sky): the
 // vertex stage draws each flake as the capsule it sweeps over that time, from where it was (the tail) to where it is,
 // at its velocity: wind, fall and the sway's own rate. Exposure 0 leaves the disc. The fragment shades the time average
@@ -619,6 +642,16 @@ fn flakeSize(ii:u32)->f32 {
 }
 fn dropSize(ii:u32)->f32 {return w.rain.z-log(1.0-rnd(ii,3u)*w.rain.y)/w.rain.x;}
 fn dropFall(d:f32)->f32 {return max(0.1,9.65-10.3*exp(-0.6*d))*w.rain.w;}
+// One eddy mode: wavevector (xyz, its across-box components whole turns of the box; w the turnover rate per m/s and
+// per rad/m), unit direction across it, energy share (sqrt of k^(-2/3) per log band, normalised) and phase.
+struct Eddy {k:vec3f,dir:vec3f,share:f32,phase:f32}
+fn eddyMode(m:u32,box:vec3f)->Eddy {
+ let turns=array<vec3f,4>(vec3f(3,1,-2),vec3f(-7,2,5),vec3f(12,-3,9),vec3f(-19,4,-14));
+ let dirs=array<vec3f,4>(vec3f(0.55,0.45,0.70),vec3f(0.62,-0.54,0.57),vec3f(-0.48,0.71,0.52),vec3f(0.58,0.62,0.53));
+ let shares=array<f32,4>(1.10,0.75,0.53,0.38);
+ let k=turns[m]*6.2831853/box;let d=normalize(dirs[m]-k*dot(dirs[m],k)/dot(k,k));
+ return Eddy(k,d,shares[m],f32(m)*2.39996);
+}
 const corners=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1));
 const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0,vec3f(0));
 @vertex fn vertex(@builtin(vertex_index) vi:u32,@builtin(instance_index) ii:u32)->Out {
@@ -649,6 +682,15 @@ const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0,vec3f(0));
  let ph=pcg(pcg(ii*4u+3u+bitcast<u32>(w.params.z)));
  let phase=vec2f(f32(ph&0xffffu),f32(ph>>16u))*9.5873799e-5;
  if(snow){q+=vec3f(sin(w.drift.w+phase.x),0.0,cos(w.drift.w*0.8+phase.y))*0.35;}
+ var eddy=vec3f(0);
+ if(snow&&w.blur.y>0.0){
+  let xi=fract((start+vec3f(w.drift.x,fallen,w.drift.z))/size)*size;
+  for(var m=0u;m<4u;m++){
+   let e=eddyMode(m,size);let kk=length(e.k);
+   let theta=dot(e.k,xi)+kk*w.blur.y*w.blur.z+e.phase;
+   q+=e.dir*(e.share/kk)*sin(theta);eddy+=e.dir*(e.share*w.blur.y)*cos(theta);
+  }
+ }
  let edge=max(max(abs(rel.x),abs(rel.z)),abs(rel.y));
  let nearDistance=length(q-w.eye.xyz);
  let fade=(1.0-smoothstep(0.7,1.0,edge*2.0))*smoothstep(w.lens.z,w.lens.w,nearDistance);
@@ -661,7 +703,7 @@ const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0,vec3f(0));
   let coc=min(w.lens.x*abs(c.w-w.lens.y)/(c.w*w.eye.w),w.blur.x);
   let px=max(sqrt(sharp*sharp+coc*coc),1.0);
   let sway=vec3f(cos(w.drift.w+phase.x)*1.3,0.0,-sin(w.drift.w*0.8+phase.y)*1.04)*0.35;
-  let velocity=vec3f(w.extra.x,-fall,w.extra.z)+sway;
+  let velocity=vec3f(w.extra.x,-fall,w.extra.z)+sway+eddy;
   var t=w.camera*vec4f(q-velocity*w.screen.w,1);
   if(t.w<0.1){t=c;}
   let pa=c.xy/c.w*vp*0.5;
@@ -756,6 +798,45 @@ const flashShader = `${fullscreen}
  let sheet=0.7+0.3*(1.0-i.uv.y);
  return vec4f(flash.rgb*sheet,0.0);
 }`;
+
+/** Fresh snow's visible reflectance (Warren 1982, "Optical properties of snow", Rev. Geophys. 20(1)): about 0.9. */
+export const SNOW_ALBEDO: Vec3 = Object.freeze([0.9, 0.9, 0.9]) as unknown as Vec3;
+/** The part of `engine.lighting` snow reads: the light's direction (toward it) and strength, its radiance and ambient. */
+export interface SnowLighting {
+  readonly direction: ArrayLike<number>;
+  readonly radiance: ArrayLike<number>;
+  readonly ambient?: ArrayLike<number>;
+}
+/** The camera's forward from a view-projection matrix (column-major): the clip w row, normalised. */
+export function cameraForward(m: ArrayLike<number>): Vec3 {
+  const x = m[3]!,
+    y = m[7]!,
+    z = m[11]!,
+    n = Math.hypot(x, y, z) || 1;
+  return [x / n, y / n, z / n];
+}
+/**
+ * The radiance a snow flake shows lit by the scene (`Weather` `light: 'scene'`, KB-SNOW-NIGHTGLOW1): reflectance times
+ * the engine light's irradiance scattered toward a camera looking along `forward` (pi times the snow's two-lobe phase at
+ * the scattering angle, so an isotropic flake shows a quarter of the irradiance, about a Lambertian sphere's 2 / (3 pi)),
+ * plus core's ambient term for a diffuse surface (`radiance[3]` x `ambient`). Every flake in view takes the camera's
+ * forward as its view direction.
+ */
+export function snowRadiance(
+  lighting: SnowLighting,
+  forward: readonly [number, number, number],
+  reflectance: readonly [number, number, number],
+  phase: { forward: number; back: number; backWeight: number } = SNOW_PHASE,
+): Vec3 {
+  const d = lighting.direction,
+    r = lighting.radiance,
+    a = lighting.ambient,
+    cos = Math.max(-1, Math.min(1, d[0]! * forward[0] + d[1]! * forward[1] + d[2]! * forward[2])),
+    direct = (d[3] ?? 1) * Math.PI * particlePhase(cos, phase),
+    ambient = r[3] ?? 0;
+  const out = (i: number) => reflectance[i]! * (r[i]! * direct + ambient * (a ? a[i]! : 1));
+  return [out(0), out(1), out(2)] as unknown as Vec3;
+}
 
 /** The fall speed in m/s of rain with no `rainRate`: 9, a drop of about 4 mm. */
 export const RAIN_FALL_DEFAULT = 9;
@@ -931,6 +1012,9 @@ function validate(o: WeatherOptions): void {
   if (o.brightness !== undefined) number(o.brightness, 'brightness', 0, 1e6);
   if (o.opacity !== undefined) number(o.opacity, 'opacity', 0, 1);
   if (o.exposure !== undefined) number(o.exposure, 'exposure', 0, 1);
+  if (o.turbulence !== undefined) number(o.turbulence, 'turbulence', 0, 1);
+  if (o.light !== undefined && o.light !== 'scene' && o.light !== 'color')
+    throw new RangeError("Weather light is 'scene' or 'color'; pass one of them");
   if (o.rainVariation !== undefined) number(o.rainVariation, 'rainVariation', 0, 1);
   if (o.gusts !== undefined) number(o.gusts, 'gusts', 0, 1);
   if (o.dropSizes !== undefined) {
@@ -1781,7 +1865,21 @@ export class Weather implements EnginePlugin {
     v[26] = wrap(this.drift[1], radius * 2);
     // Snow sways with sin(phase) and cos(0.8 phase): the phase wraps at 10 pi, a whole turn of both.
     v[27] = (this.seconds * 1.3) % (Math.PI * 10);
-    for (let i = 0; i < 3; i++) v[28 + i] = color[i] * brightness;
+    const lighting = (this.engine as { lighting?: SnowLighting } | undefined)?.lighting;
+    if (snow && lighting && (o.light ?? 'scene') === 'scene') {
+      const m = c.camera.matrix as ArrayLike<number>,
+        // The camera's forward in world space: the inverse view-projection is not at hand, so take it from the eye to
+        // the point the view projects to the screen's centre (the third row of the view-projection, w = 1 plane).
+        forward = cameraForward(m),
+        lit = snowRadiance(lighting, forward, (o.color ?? SNOW_ALBEDO).map((x) => x * brightness) as unknown as Vec3, {
+          ...SNOW_PHASE,
+          ...o.lampPhase,
+        });
+      for (let i = 0; i < 3; i++) v[28 + i] = lit[i];
+    } else for (let i = 0; i < 3; i++) v[28 + i] = color[i] * brightness;
+    // blur.y: the snow's turbulent speed (m/s, intensity times the mean wind); blur.z: the eddy clock (s).
+    v[61] = snow ? (o.turbulence ?? 0.12) * Math.hypot(wind[0], wind[1]) : 0;
+    v[62] = this.seconds % 3600;
     v[31] = o.opacity ?? d.opacity;
     // screen: viewport pixels and the focal length in pixels. params: snow flag, the flake sizes' slope per mm of melted
     // diameter (`snowflakeSizeLaw`) or rain streak seconds, the hash seed (as bits) and the lightning lift of the

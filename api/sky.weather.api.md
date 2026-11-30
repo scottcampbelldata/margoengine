@@ -76,6 +76,14 @@ export const SNOWFLAKE_FALL_EXPONENT = 0.16;
 
 export const SNOWFLAKE_MASS_COEFFICIENT = 0.073;
 
+export const SNOW_ALBEDO: Vec3;
+
+export interface SnowLighting {
+    readonly direction: ArrayLike<number>;
+    readonly radiance: ArrayLike<number>;
+    readonly ambient?: ArrayLike<number>;
+}
+
 export interface StrikeOptions {
     distance?: number;
     azimuth?: number;
@@ -203,6 +211,8 @@ export interface WeatherOptions {
     opacity?: number;
     reactive?: boolean;
     exposure?: number;
+    light?: 'scene' | 'color';
+    turbulence?: number;
     lens?: WeatherLensOptions | false;
     lamps?: WeatherLamps;
     lampAlbedo?: number;
@@ -217,6 +227,8 @@ export interface WeatherOptions {
     gusts?: number;
     lightning?: WeatherLightningOptions;
 }
+
+export function cameraForward(m: ArrayLike<number>): Vec3;
 
 export function lightningCloudShare(base: number): number;
 
@@ -249,6 +261,12 @@ export function rainSlant(wind: readonly [number, number], fall: number): number
 export function rainStreakMean(rainRate: number, sizes?: readonly [number, number]): number;
 
 export function rainStreakWeight(diameter: number): number;
+
+export function snowRadiance(lighting: SnowLighting, forward: readonly [number, number, number], reflectance: readonly [number, number, number], phase?: {
+    forward: number;
+    back: number;
+    backWeight: number;
+}): Vec3;
 
 export function snowflakeBokeh(pixels: number, depth: number, lens: {
     scale: number;
