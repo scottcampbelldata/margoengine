@@ -35,6 +35,7 @@ import {
   vesselTimeFor,
   waterlineOffset,
 } from './timeline.js';
+import { demoStatus } from '../demo-status.ts';
 
 const viewport = document.querySelector('#viewport');
 const status = document.querySelector('#status');
@@ -56,10 +57,11 @@ const seaWaves = [
 ];
 const foamLife = 9.5;
 
+const page = demoStatus(viewport, status);
+
 function report(error) {
-  status.textContent = String(error);
   status.hidden = false;
-  viewport.dataset.error = String(error);
+  page.error(error);
 }
 
 function calibrateSky({ data, width, height }) {
@@ -407,10 +409,10 @@ async function start() {
       apply({ time });
       updateTransport();
     }
-    if (++frameCount === 5 && !viewport.dataset.error) {
+    if (++frameCount === 5 && !page.failed) {
       status.hidden = true;
       transport.hidden = capture;
-      viewport.dataset.ready = 'true';
+      page.ready();
     }
   });
   apply({ time });

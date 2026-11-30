@@ -13,6 +13,7 @@ import { Tonemap } from '@margoengine/tonemap';
 import { Grade } from '@margoengine/tonemap/grade';
 import { LocalExposure } from '@margoengine/tonemap/local';
 import { Label, Panel, Ui, UiRenderer } from '@margoengine/ui';
+import { demoStatus } from '../demo-status.ts';
 
 export const clamp = (x) => Math.max(0, Math.min(1, x));
 export const mix = (a, b, t) => a + (b - a) * t;
@@ -207,6 +208,7 @@ export function shotAt(shots, time) {
 export async function openFilm({ title, build, night = false, far = 75, camera, look = {} }) {
   const viewport = document.querySelector('#viewport');
   const status = document.querySelector('#status');
+  const page = demoStatus(viewport, status);
   const seek = document.querySelector('#seek');
   const play = document.querySelector('#play');
   const stamp = document.querySelector('#clock');
@@ -222,8 +224,7 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
   }
   const report = (error) => {
     status.hidden = false;
-    status.textContent = String(error);
-    viewport.dataset.error = String(error);
+    page.error(error);
     console.error(error);
   };
   try {
@@ -360,10 +361,10 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
         apply({ time });
         readout();
       }
-      if (++frames === 5 && !viewport.dataset.error) {
+      if (++frames === 5 && !page.failed) {
         status.hidden = true;
         document.querySelector('#controls').hidden = offline;
-        viewport.dataset.ready = 'true';
+        page.ready();
       }
     });
     window.addEventListener(
