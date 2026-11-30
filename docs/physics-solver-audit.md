@@ -5167,6 +5167,26 @@ Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2,
 - **Point 6.** A sparse solver, Wasm for the characteristic loop, and work counts.
 - **Point 7.** Placed events stepped in a `PhysicsWorld`.
 
+## Pass 33, 2026-11-30 (`main` at 393bbef6c)
+
+### EARTH-06 impact and explosion cratering, second check (`@margoengine/physics/crater`, commits 0443744f1 and dbf36bba8), owner Claude: REOPENED on one test item
+
+Only pass 32's four items and what their fixes changed were checked. The list is complete.
+
+**Checked.** `tests/crater.test.js`, `crater-secondaries`, and `tests/coupling/crater.test.js`, `breach-blast` and `gravity-current`: 36 tests, 36 pass. `packages/scenes/test/fauld.test.js`: 21 pass. All on packages built from 393bbef6c.
+
+**Pass 32 items.**
+1. **Fauld's depth: done.** It is held inside DNA-EM-1's own prediction: the Fig. 2-82 wet soft rock volume read to ±0.03 of a decade, with D_a = 0.5 V_a^(1/3), gives 42.4 to 44.4 m. The bound comes from the chart's reading, and the depth is at the state of the art.
+2. **Stagecoach 1: done.** DNA-EM-1's law for deep-buried bursts misses its depth by +132% even given the measured volume. The solver's +115% is asserted to be at least as close, so it is at the state of the art.
+3. **Sedan's blanket: done.** The held-out shares (73 and 92% within 3 and 10 radii, against 80 and 97) are asserted at least as close as Housen and Holsapple's (2011) dry-sand ejecta scaling with its constant set on the same datum, which gives 64 and 83%.
+4. **The secondaries: done, but for one test line.**
+   - Secondary pits now follow Uehara et al.'s (2003) low-speed crater law, and the coherent missiles' share, reach and exponent are named as fitted to Sedan (Nordyke and Williamson 1965).
+   - **Held out, Fauld:** the largest secondary is 7.2% of the primary over five seeds, inside Roberts's measured 4 to 11.5%, the measurement as the bound. The count, about 110 over 5 m across, is stated honestly as checked only against an upper bound, Fielder and Guest's "a few thousand", which includes craters dug by live bombs that no model makes.
+   - **Sedan's largest secondary:** 21 m against the measured 40 to 60 m. `docs/limits.md` records it as at the state of the art: no published model predicting it was found, and Holsapple's point-source scaling, the alternative, gives pits narrower than their blocks there.
+
+**To do before it can be VERIFIED:**
+1. **Sedan's largest secondary is pinned below the measurement.** `crater-secondaries.test.js` asserts `largest > B && largest < 40`, which holds the model's 21 m under the measured 40 to 60 m. A future fix that brought it into the measured range would fail the test. Assert what the record claims instead: the solver's largest secondary is at least as close to the measured range as Holsapple's point-source scaling gives for the same block and landing, and wider than its block.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
