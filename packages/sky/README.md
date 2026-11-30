@@ -1700,6 +1700,17 @@ console.log(cloudTransmittance(0.75).toFixed(3), 'of the moonlight reaches the s
   engine's tone mapping has no scotopic stage, so the light carries the shift, for Y = illuminance / pi (white paper
   facing the moon): a half moon gives the full night blue, a full moon high up nearly its own colour.
 - Until 2026-11-16 the moonlight was a tenth of the sun's whatever the phase, in a fixed blue (KB-CABIN-MOON1).
+- Units: the lux take the sky's `luxScale` (`lighting.intensity / SUN_ILLUMINANCE`, engine units a lux), as the
+  twilight's do, so the moon stands at its measured share of the noon sun, a full moon at the zenith 2.467e-6 of it,
+  at any `intensity`; with `intensity: SUN_ILLUMINANCE` one unit is a lux. A set `moon.intensity` is in engine units.
+  `sky.lights[1]` and `moonUnderClouds` are in engine units; the drawn disc takes the same strength through the sky's
+  `pictureScale`, which is `lightScale` by night as by day. The night's own colours (`night` `zenithColor`,
+  `horizonColor`, `moonColor`, `starIntensity`, and the fallback gradient) are luminances in cd/m2 while the sky lights
+  the scene: `sky.nightScale` (`luxScale / lightScale`) takes them into the sky's units, so they draw and light at
+  `luxScale` engine units a cd/m2 (as given, one to one, with `intensity: SUN_ILLUMINANCE`; a sky that only draws a
+  backdrop keeps them as they are). Until 2026-11-30 the moon was in lux at every intensity, about 21,700 times too
+  bright against a sun of 5, and the night drew its dome at 1 while its light map kept `lightScale`, so on the lux
+  scale the dome lit the scene 15,689 times brighter than it drew (KB-SKY-NIGHTGAIN1).
 
 With `ambient`, the sky lights the scene itself. Each frame it renders a 64 × 32
 environment (the same sky water reflects, clouds and moon included, the sun's disc

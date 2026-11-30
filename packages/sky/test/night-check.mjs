@@ -122,6 +122,7 @@ const checks = {
     assert.ok(Math.abs(Math.log2(1 / ny) - 2 - n.read) < 1e-3, `two stops under the level light ${nl}`);
     assert.ok(n.first && Math.abs(n.luminance - 1) < 1e-9 && n.intensity > 1e5, 'night vision first, on the lux scale');
     assert.ok(n.day.extensions === 0 && n.day.metering, 'set(noon) removes night vision and the meter');
+    assert.equal(n.dark, 16, 'a night with no light holds the widest exposure Tonemap takes');
     // set() switches a running scene to the picture of one attached fresh, and dispose removes every plugin it added.
     r.switched.ground.forEach((x, i) =>
       assert.ok(Math.abs(x - r.dawn.ground[i]) <= 2, `switched ${r.switched.ground} against ${r.dawn.ground}`),

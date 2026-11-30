@@ -33,8 +33,10 @@ class Sky implements EnginePlugin {
     environmentLayer: GPUTexture | undefined;
     environmentLightLayer: GPUTexture | undefined;
     lightScale: number;
+    get luxScale(): number;
     zenithSun: number;
     pictureScale: number;
+    nightScale: number;
     deck: ((up: number) => number) | undefined;
     get airControls(): boolean;
     readonly sun: Float32Array<ArrayBuffer>;

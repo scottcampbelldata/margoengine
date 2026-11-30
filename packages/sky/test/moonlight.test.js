@@ -11,13 +11,15 @@ import {
   moonPhase,
   moonWaning,
 } from '../dist/index.js';
-import { Sky as SkyBase } from '../dist/base.js';
+import { Sky as SkyBase, SUN_ILLUMINANCE } from '../dist/base.js';
 import { bruneton } from '../dist/bruneton.js';
 import { night } from '../dist/night.js';
 import { translateWGSL } from '../../webgl2-compat/dist/glsl.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 const luminance = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+// The sky's lighting.intensity defaults to 1, the noon sun: SUN_ILLUMINANCE lux an engine unit (KB-SKY-NIGHTGAIN1).
+const LUX = SUN_ILLUMINANCE;
 // Krisciunas and Schaefer (PASP 103, 1991), written out here: eq. 20 above the air (foot-candles, 10.7639 lux each),
 // eq. 3 for the airmass, 10^(-0.4 k X) through it.
 const ks = (phase, up, k = 0.172) => {
@@ -74,7 +76,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   for (const phase of [0.75, 1, 0, -0.9]) {
     sky.options.night.moonPhase = phase;
     h.frame();
-    const lux = sky.lights[1].direction[3] * luminance(sky.lights[1].radiance),
+    const lux = sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX,
       want = ks(phase, 0.42 / Math.hypot(...moonDirection));
     assert.ok(Math.abs(lux / want - 1) < 1e-4, `phase ${phase}: ${lux} lux against ${want}`);
     assert.deepEqual([...sky.lights[1].radiance], moonlight(phase, moonDirection).color.map(Math.fround));
@@ -83,7 +85,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   sky.options.lighting.moon.color = [1, 1, 1];
   h.frame();
   assert.ok(
-    Math.abs(sky.lights[1].direction[3] - ks(0.75, 0.42 / Math.hypot(...moonDirection))) < 1e-6,
+    Math.abs((sky.lights[1].direction[3] * LUX) / ks(0.75, 0.42 / Math.hypot(...moonDirection)) - 1) < 1e-5,
     'a set colour keeps the lux',
   );
   sky.options.lighting.moon = { intensity: 0.5 };
@@ -94,7 +96,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   h.frame();
   const up = sky.moon[1];
   assert.ok(
-    Math.abs((sky.lights[1].direction[3] * luminance(sky.lights[1].radiance)) / ks(1, up) - 1) < 1e-4,
+    Math.abs((sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX) / ks(1, up) - 1) < 1e-4,
     'without a night the moon is full',
   );
   sky.options.lighting.moon = { extinction: 3 };
@@ -115,7 +117,7 @@ test('cloud cover dims the scene moonlight by Kasten and Czeplak and takes it bl
   const moonDirection = [-0.45, 0.42, -1],
     sky = new Sky({ hours: 23, timeScale: 0, night: { moonDirection, moonPhase: 1 }, lighting: { moon: {} } });
   h.engine.use(sky);
-  const lux = (light) => light.direction[3] * luminance(light.radiance);
+  const lux = (light) => light.direction[3] * luminance(light.radiance) * LUX;
   h.frame();
   const clear = lux(sky.lights[1]);
   assert.ok(Math.abs(lux(sky.moonUnderClouds) / clear - 1) < 1e-6, 'a clear sky passes all of it');
@@ -162,7 +164,7 @@ const presetSky = (night) => {
     lighting: { moon: {} },
   });
   h.engine.use(sky);
-  return { h, sky, lux: () => sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) };
+  return { h, sky, lux: () => sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX };
 };
 const UP = 0.42 / Math.hypot(-0.45, 0.42, -1);
 
@@ -221,7 +223,11 @@ test('bright and dim: a supermoon 1.164 times as bright with a disc 1.079 times 
   h.frame();
   const base = lux(),
     v0 = uniforms(h);
-  assert.deepEqual([...v0.slice(52, 55)], [6.4, 7.6, 9.6].map(Math.fround), 'no preset: the night colour');
+  // The disc's colour is a luminance in cd/m2, taken into the sky's units by nightScale (KB-SKY-NIGHTGAIN1).
+  assert.ok(sky.nightScale > 0 && sky.nightScale < 1e-3, `nightScale ${sky.nightScale}`);
+  [6.4, 7.6, 9.6].forEach((c, i) =>
+    assert.ok(Math.abs(v0[52 + i] / Math.fround(c * sky.nightScale) - 1) < 1e-6, 'no preset: the night colour'),
+  );
   sky.options.lighting.moon = { brightness: 'bright' };
   h.frame();
   let v = uniforms(h);
@@ -286,4 +292,37 @@ test('red moons: the eclipsed blood moon at 1.06e-4 of the light and the low red
   assert.ok(Math.abs(lux() / base / (eclipse * (384400 / 356375) ** 2) - 1) < 1e-4, 'presets combine');
   sky.options.lighting.moon = { color: 'purple' };
   assert.throws(() => h.frame(), RangeError);
+});
+
+// KB-SKY-NIGHTGAIN1: the moon was given in lux at every lighting.intensity, so against a sun of intensity 5 (10^5 lux)
+// it stood about 21,700 times too bright. It now takes the sky's luxScale, as the twilight does: a full moon at the
+// zenith gives Krisciunas and Schaefer's 0.2675 lux, 2.467e-6 of the noon sun, at any intensity.
+test('KB-SKY-NIGHTGAIN1: the full moon at the zenith is 2.467e-6 of the noon sun at any intensity', () => {
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
+  for (const intensity of [1, Math.PI, 5, SUN_ILLUMINANCE]) {
+    const sky = new Sky({
+      hours: 23,
+      timeScale: 0,
+      night: { moonDirection: [0, 1, 0], moonPhase: 1 },
+      lighting: { intensity, moon: {} },
+    });
+    h.engine.use(sky);
+    h.frame();
+    assert.equal(sky.luxScale, intensity / SUN_ILLUMINANCE);
+    const ratio = (sky.lights[1].direction[3] * luminance(sky.lights[1].radiance)) / intensity;
+    assert.ok(Math.abs(ratio / (ks(1, 1) / SUN_ILLUMINANCE) - 1) < 1e-4, `intensity ${intensity}: ${ratio}`);
+    assert.ok(Math.abs(ratio / 2.467e-6 - 1) < 1e-3, `intensity ${intensity}: ${ratio} of the noon sun`);
+    // A clear sky passes it whole to the engine light, which the moon takes.
+    assert.ok(Math.abs(luminance(sky.moonUnderClouds.radiance) * sky.moonUnderClouds.direction[3] / intensity / ratio - 1) < 1e-5);
+    assert.equal(h.engine.lighting.direction[3], sky.moonUnderClouds.direction[3]);
+    // The disc and the clouds' moonlight draw in the sky's units, at pictureScale: the engine light's strength.
+    const drawn = sky['values'][31] * sky.pictureScale;
+    assert.ok(Math.abs(drawn / sky.lights[1].direction[3] - 1) < 1e-6, `drawn ${drawn}`);
+    // A set intensity stays in engine units.
+    sky.options.lighting.moon = { intensity: 0.5 };
+    h.frame();
+    assert.equal(sky.lights[1].direction[3], 0.5);
+    sky.dispose();
+  }
 });

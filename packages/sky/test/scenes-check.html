@@ -77,7 +77,10 @@ window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
    for(let i=0;i<4;i++){await frame();await device.queue.onSubmittedWorkDone();await new Promise(r=>setTimeout(r,0));}
    const auto=scene.tonemap.options.exposure,read=await scene.meter(),light={d:Array.from(engine.lighting.direction),c:Array.from(engine.lighting.radiance),sky:await scene.sky.irradiance()};
    const ext=scene.tonemap.options.extensions??[],withMeter=plugins();
-   out.night={auto,read,light,ground:(await frame())(64,48),first:ext[0]===scene.nightVision,luminance:scene.nightVision.options.luminance,intensity:scene.sky.options.lighting.intensity,stored:sunScene(180,-30).tonemap.exposure};
+   const nh=await hdr(scene);out.night={auto,read,light,hdr:nh.at(nh.w>>1,nh.h>>1),floor:Array.from(scene.sky.options.lighting.ambient?.night??[]),noVision:await (async()=>{const e=scene.tonemap.options.extensions;scene.tonemap.options.extensions=[];await frame();const g=(await frame())(64,48);scene.tonemap.options.extensions=e;return g;})(),ground:(await frame())(64,48),first:ext[0]===scene.nightVision,luminance:scene.nightVision.options.luminance,intensity:scene.sky.options.lighting.intensity,stored:sunScene(180,-30).tonemap.exposure};
+   // No light at all (moon and dome off) holds Tonemap's widest exposure instead of throwing every frame.
+   {const L=scene.sky.options.lighting,n=scene.sky.options.night,m=L.moon,am=L.ambient;L.moon={intensity:0};L.ambient={day:am.day,night:[0,0,0]};scene.sky.options.night={...n,zenithColor:[0,0,0],horizonColor:[0,0,0],starIntensity:0,glowIntensity:0,moonColor:[0,0,0]};
+    for(let i=0;i<3;i++){await frame();await device.queue.onSubmittedWorkDone();}out.night.dark=await scene.sky.irradiance().then(()=>scene.meter());L.moon=m;L.ambient=am;scene.sky.options.night=n;}
    scene.set('noon');
    out.night.day={extensions:(scene.tonemap.options.extensions??[]).length,metering:plugins()<withMeter};
   }

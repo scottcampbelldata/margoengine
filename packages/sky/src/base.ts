@@ -446,6 +446,9 @@ const luminance = (c: ArrayLike<number>) => 0.2126 * c[0] + 0.7152 * c[1] + 0.07
 const UNLIT_MOON_COLOR: Vec3 = [0.25, 0.45, 0.75];
 // The lighting moon's direction when no stylized night is set (Margo choice).
 const DEFAULT_MOON: Vec3 = [-0.3, 0.22, -1];
+// The fallback night gradient (no `night` option), cd/m2: Margo design values, a moonlit blue darkening to the zenith.
+const FALLBACK_NIGHT_HORIZON = [0.012, 0.019, 0.038] as const,
+  FALLBACK_NIGHT_ZENITH = [0.003, 0.006, 0.02] as const;
 // Where the stylized night draws its moon when it does not place one: the default in night.ts write (Margo choice).
 const NIGHT_MOON_DIRECTION: Vec3 = [0.4, 0.7, 0.5];
 /** Least diffuse light (linear RGB) the `environment` fallback gives any side, by day and by night. */
@@ -634,7 +637,7 @@ fn nightSky(w:vec3f,footprint:f32)->vec3f {
         ? ` if(frame.sunlight.w>0.5){return stylizedNight(w,footprint);}
 `
         : '') +
-      ` return mix(vec3f(0.012,0.019,0.038),vec3f(0.003,0.006,0.02),sqrt(max(0.0,w.y)));
+      ` return mix(frame.nightHorizon.rgb,frame.nightZenith.rgb,sqrt(max(0.0,w.y)));
 }
 ` +
       (f.preetham?.wgsl ?? '') +
@@ -701,6 +704,16 @@ export class Sky implements EnginePlugin {
    */
   lightScale = 0;
   /**
+   * Engine light units a lux: `lighting.intensity` over {@link SUN_ILLUMINANCE} (the clear noon sun's lux), 1 with
+   * `intensity: SUN_ILLUMINANCE`. The moon's and the twilight's measured lux take it, so every light shares the sun's
+   * scale; give a lamp in lux or candela times it.
+   * @example
+   * const lamp = 800 * sky.luxScale; // an 800 lm-class lamp's candela in this sky's units
+   */
+  get luxScale(): number {
+    return (this.options.lighting?.intensity ?? 1) / SUN_ILLUMINANCE;
+  }
+  /**
    * The zenith sun on level ground in the sky's own units this frame, set each update (4 pi x 0.55 for Preetham; 20
    * times the zenith transmittance down to the eye for Bruneton): the unit of `atmosphere.scatteredLight`, so a layer
    * drawn over the sky (`VolumetricClouds`) can take the same haze glow in front of it. 0 before the first update.
@@ -708,12 +721,20 @@ export class Sky implements EnginePlugin {
   zenithSun = 0;
   /**
    * The factor everything the sky draws takes from its own units into the engine light's, besides its `exposure`, set
-   * each update: {@link Sky.lightScale} by day while the sky lights the scene with `balance` (the default), fading to 1
-   * with the night blend; 1 with `balance: false`, for a sky that only draws a backdrop, and before the first update.
+   * each update: {@link Sky.lightScale} while the sky lights the scene with `balance` (the default), by day and at
+   * night alike; 1 with `balance: false`, for a sky that only draws a backdrop, and before the first update.
    * Its backdrop, fog, reflection map and light map are drawn at 2^exposure times this, and a layer drawn over the sky in sky units (`VolumetricClouds`, `AerialPerspective`, light
    * shafts) takes the same factor, so all of them meet the ground in one unit (KB-SKY-SANDGREY1).
    */
   pictureScale = 1;
+  /**
+   * The sky's units per cd/m2 of its night, set each update: the night's dome, stars and moon disc (`night` colours,
+   * the fallback gradient) are luminances in cd/m2 and take this factor, so drawn at {@link Sky.pictureScale} they are
+   * {@link Sky.luxScale} engine units a cd/m2, the scale the moon and the twilight light the scene at
+   * (KB-SKY-NIGHTGAIN1). `luxScale / lightScale` while the sky lights the scene with `balance`; 1 otherwise, so a sky
+   * that only draws a backdrop draws its night colours as they are.
+   */
+  nightScale = 1;
   /**
    * The share of a light at elevation sine `up` a cloud deck passes, set by `VolumetricClouds` (its `dimLight`, on by
    * default) and cleared when they go: the sun's engine light (`lights[0]`) and the moonlight under the cloud
@@ -1191,16 +1212,25 @@ export class Sky implements EnginePlugin {
       set = typeof l?.moon?.color === 'object' ? l.moon.color : undefined,
       moonColor =
         set ?? (lit ? moonlightColor(lit.illuminance * brightness, this.aboveColor, look!.source) : UNLIT_MOON_COLOR),
-      moonIntensity = l?.moon ? (l.moon.intensity ?? lit!.illuminance / (luminance(moonColor) || 1)) * brightness : 0;
+      // The moon's measured lux in the sun's units, as the twilight's (KB-SKY-NIGHTGAIN1): luxScale engine units a lux,
+      // so a scene lit at any intensity keeps the moon at its measured 2.47e-6 of the noon sun (Krisciunas and
+      // Schaefer 1991). Until 2026-11-30 it was lux at every intensity, about 21,700 times too bright at intensity 5.
+      // A set `intensity` stays in engine units.
+      luxScale = this.luxScale,
+      moonIntensity = l?.moon
+        ? (l.moon.intensity ?? (lit!.illuminance / (luminance(moonColor) || 1)) * luxScale) * brightness
+        : 0;
     this.disc = look;
-    // Under the cloud: Kasten and Czeplak's share of the illuminance, its colour for that level (moonlight.ts).
+    // Under the cloud: Kasten and Czeplak's share of the illuminance, its colour for that level (moonlight.ts), which
+    // takes lux.
     const cover = l?.moon?.cloudCover ?? (this.options.clouds ? (this.options.clouds.coverage ?? 0.45) : 0),
       belowLux =
-        moonIntensity * luminance(moonColor) * (this.deck ? this.deck(this.moon[1]) : cloudTransmittance(cover)),
+        ((moonIntensity * luminance(moonColor)) / (luxScale || 1)) *
+        (this.deck ? this.deck(this.moon[1]) : cloudTransmittance(cover)),
       belowColor = set ?? (l?.moon ? moonlightColor(belowLux, this.belowColor, look!.source) : UNLIT_MOON_COLOR);
     this.values[23] = night;
     this.values.set(this.moon, 28);
-    this.values[31] = moonIntensity * moonVisibility;
+    // values[31] (the disc, the glints, the clouds' moonlight) is set in sky units once lightScale is known, below.
     this.values.set(moonColor, 32);
     // The sun's strength and colour come from the atmosphere's transmittance (the sky's own model), relative to noon.
     // Surfaces add their own N.L, so no further elevation factor: the low sun is dimmed and warmed once, by the air.
@@ -1228,10 +1258,10 @@ export class Sky implements EnginePlugin {
       : 0;
     for (let i = 0; i < 3; i++) this.lights[0].radiance[i] = (l?.color?.[i] ?? 1) * (peak > 0 ? s[i] / peak : 1);
     this.lights[1].direction.set(this.moon);
-    this.lights[1].direction[3] = this.values[31];
+    this.lights[1].direction[3] = moonIntensity * moonVisibility;
     this.lights[1].radiance.set(moonColor);
     this.moonUnderClouds.direction.set(this.moon);
-    this.moonUnderClouds.direction[3] = (belowLux / (luminance(belowColor) || 1)) * moonVisibility;
+    this.moonUnderClouds.direction[3] = ((belowLux * luxScale) / (luminance(belowColor) || 1)) * moonVisibility;
     this.moonUnderClouds.radiance.set(belowColor);
     // Twilight (twilight.ts): the USNO sky illuminance from the sun's side 45 degrees up, cross-faded with the day
     // sky by the same night blend: the environment (SH and reflections) draws the day sky times 1 - night
@@ -1252,7 +1282,7 @@ export class Sky implements EnginePlugin {
       t2[0] = flat > 0 ? this.sun[0] / flat : 0;
       t2[1] = flat > 0 ? Math.SQRT1_2 : 1;
       t2[2] = flat > 0 ? this.sun[2] / flat : 0;
-      t2[3] = ((lux / SUN_ILLUMINANCE) * (l!.intensity ?? 1)) / t2[1] / (luminance(c) || 1);
+      t2[3] = (lux * this.luxScale) / t2[1] / (luminance(c) || 1);
       this.twilightLight.radiance.set(c);
     }
     // The light map is in the sky's own units; the engine's sun is lighting.intensity times its share of the zenith
@@ -1268,13 +1298,18 @@ export class Sky implements EnginePlugin {
         : PREETHAM_SUN;
     this.zenithSun = zenith;
     this.lightScale = zenith > 0 ? (l ? (l.intensity ?? 1) : (this.engine?.lighting?.direction[3] ?? 0)) / zenith : 0;
-    // The day sky drawn in the same units (KB-SKY-SANDGREY1): the picture, fog and maps take lightScale by day through
-    // the exposure uniform, so the light map takes only what is left of it. The night keeps its own look.
-    const lights = !!this.lit && !!(l || this.options.environment);
-    this.pictureScale =
-      lights && this.options.balance !== false && this.lightScale > 0
-        ? this.lightScale + (1 - this.lightScale) * night
-        : 1;
+    // The sky drawn in the same units (KB-SKY-SANDGREY1): the picture, fog and maps take lightScale through the
+    // exposure uniform, so the light map takes only what is left of it, by day and at night alike. The night's dome,
+    // stars and disc are given in cd/m2 and take nightScale into the sky's units, so they draw and light at luxScale
+    // (KB-SKY-NIGHTGAIN1: until 2026-11-30 the night faded the picture to 1 while its light map kept lightScale, so on
+    // the lux scale the night dome lit the scene 15,689 times brighter than it drew, and at intensity 5 drew 21,700
+    // times too bright).
+    const lights = !!this.lit && !!(l || this.options.environment),
+      balanced = lights && this.options.balance !== false && this.lightScale > 0;
+    this.pictureScale = balanced ? this.lightScale : 1;
+    this.nightScale = balanced ? this.luxScale / this.lightScale : 1;
+    // The moon's strength in the sky's units: what the picture draws at pictureScale meets lights[1] in engine units.
+    this.values[31] = this.lights[1].direction[3] / (this.pictureScale || 1);
     if (lights)
       this.lit!.update(this.engine!.lighting, this, l, this.ambient(), night, this.lightScale / this.pictureScale);
     if (l) this.checkUnits(l.intensity ?? 1);
@@ -1333,10 +1368,27 @@ export class Sky implements EnginePlugin {
     this.values[35] = this.options.clouds ? units / (1 + (this.options.clouds.depth ?? 20) * 0.075) : 0;
     this.values[27] = +linearHdr(c.format);
     // Uniform layout of SkyNightOptions: zenith+twinkle, horizon+haze, moon direction+cos(size), moon colour+sin(size), phase/glow/stars/time; then the sun colour (60-62, set before update) and the enabled flag (63).
-    const n = this.options.night;
+    const n = this.options.night,
+      k = this.nightScale;
     this.values[63] = +!!n;
-    if (n) {
+    if (!n) {
+      // The fallback night gradient: horizon and zenith luminance, cd/m2 (Margo design values), into the sky's units.
+      for (let i = 0; i < 3; i++) {
+        this.values[44 + i] = FALLBACK_NIGHT_HORIZON[i] * k;
+        this.values[40 + i] = FALLBACK_NIGHT_ZENITH[i] * k;
+      }
+    } else {
       this.features.night!.write(this.values, n, this.seconds);
+      // cd/m2 into the sky's units (KB-SKY-NIGHTGAIN1): the dome, the disc and the stars. The glow takes the disc's tint
+      // at no more than its own level in cd/m2 (night.ts), so its strength carries the factor the scaled tint loses.
+      const top = Math.max(this.values[52], this.values[53], this.values[54]);
+      for (let i = 0; i < 3; i++) {
+        this.values[40 + i] *= k;
+        this.values[44 + i] *= k;
+        this.values[52 + i] *= k;
+      }
+      this.values[57] *= Math.max(1, top * k) / Math.max(1, top);
+      this.values[58] *= k;
       // The moon presets of lighting.moon (moonLook) change the disc the night draws: its colour and its width.
       const look = this.disc;
       if (look) {

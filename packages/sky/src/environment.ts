@@ -1,6 +1,10 @@
 // The sky as surroundings: what water reflects and what lights the scene. Shared by the reflection and lighting
 // features; both compile it after the sky's own WGSL (`code`), which supplies daySky, nightSky, moonRadiance and cloudSky.
-// The below-horizon ground colour (0.015, 0.018, 0.012) is a Margo choice.
+// The below-horizon ground colour (0.015, 0.018, 0.012) by day is a Margo choice, in the sky's units. At night the
+// ground takes a fifth of the night horizon's luminance (Margo choice: ground of albedo about 0.2 under the dome's and
+// the moon's light reads about that share of the horizon sky), already in the sky's units through Sky.nightScale, so it
+// follows the night's cd/m2 scale: the fixed day colour drawn at night at lightScale stood 15,689 times too bright on
+// the lux scale and lit every reflecting surface (KB-SKY-NIGHTGAIN1).
 export const environment = /* wgsl */ `
 // Radiance arriving from direction w, without the sun's disc (the engine light carries the sun). footprint is the
 // sample's angular size in radians.
@@ -11,7 +15,8 @@ fn skyEnvironment(w:vec3f,footprint:f32)->vec3f {
  let ray=normalize(vec3f(w.x,max(0.001,w.y),w.z));var color=daySky(ray);
  color=mix(color,nightSky(w,footprint),frame.sun.w);
  let sky=color;color+=frame.moonColor.rgb*frame.moon.w*moonRadiance(w,frame.moon.xyz,footprint)*f32(frame.sunlight.w<0.5);
- color=mix(vec3f(0.015,0.018,0.012),cloudSky(color,sky,ray,footprint),smoothstep(-0.2,0.02,w.y));
+ let ground=mix(vec3f(0.015,0.018,0.012),frame.nightHorizon.rgb*0.2,frame.sun.w);
+ color=mix(ground,cloudSky(color,sky,ray,footprint),smoothstep(-0.2,0.02,w.y));
  return color*exp2(frame.settings.y);
 }
 // Equirectangular layout shared with Water: u turns around +Y from -X, v runs from the zenith down.

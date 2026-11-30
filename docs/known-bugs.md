@@ -215,6 +215,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Not right yet: on the lux scale the night dome's own light reads 836 lux/pi on level ground against the moon's 0.2,
   so until step 4 puts the dome in cd/m^2 the night is lit by its sky. Night shots whose look changes and are judged
   again after steps 3 to 5: Timber Valley ridge, town and fire-line at hour 22, every `sunScene` night.
+  Step 3 landed: the moon takes `Sky.luxScale` (a full moon at the zenith is 2.467e-6 of the noon sun at any
+  intensity); the night is drawn at `pictureScale = lightScale` and its colours (cd/m2) take `Sky.nightScale`, so the
+  dome draws and lights at one scale; the environment's ground below the horizon takes a fifth of the night horizon at
+  night (the fixed day colour drawn at lightScale gave every reflecting surface about 235 units of light on the lux
+  scale); `PresetScene.meter` holds Tonemap's -16 to 16 stops. Measured (night-check scenes, sun 30 degrees down, lux
+  scale): level ground 0.25 lux (moon 0.21, dome 0.05), ground HDR 0.014 to 0.034 for albedo 0.216, metered 1.63.
+  Still open: step 4 (the dome's defaults from Krisciunas and Schaefer's dark and moonlit sky, the disc's real
+  luminance, star magnitudes, Milky Way and aurora on the lux scale) and step 5 (scene kits).
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 

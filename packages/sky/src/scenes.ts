@@ -341,8 +341,8 @@ export class PresetScene implements Disposable {
    * `tonemap.options.exposure` to it (see {@link meteredExposure}) plus the preset's `meter.compensation` (two stops
    * under at a `sunScene` night, 0 otherwise). Call it after the scene's sun is set and a frame is
    * drawn, and again when the sun or the weather moves, or attach with `meter: true`; the presets' own exposures are
-   * this reading at their own sun. Resolves the exposure in stops, or undefined (exposure unchanged) before the sky's
-   * first lit frame.
+   * this reading at their own sun. Resolves the exposure in stops, held within Tonemap's -16 to 16 (16 with no light
+   * at all), or undefined (exposure unchanged) before the sky's first lit frame.
    * @throws MargoError `'disposed'` after `dispose()`; the signal's reason when aborted.
    * @example
    * const day = { ...DAY_PRESETS.overcast, elevation: 14 };
@@ -357,8 +357,11 @@ export class PresetScene implements Disposable {
     const { direction: d, radiance: c } = this.engine.lighting,
       length = Math.hypot(d[0], d[1], d[2]),
       beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
-      exposure =
-        meteredExposure([sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]]) + this.compensation;
+      level = [sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]] as [number, number, number],
+      // Tonemap takes -16 to 16 stops: a scene with no light (a moonless night with its dome turned off) holds the
+      // widest, as a meter at the end of its range, instead of throwing every frame.
+      y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2],
+      exposure = Math.max(-16, Math.min(16, (y > 0 ? meteredExposure(level) : Infinity) + this.compensation));
     this.tonemap.options.exposure = exposure;
     return exposure;
   }

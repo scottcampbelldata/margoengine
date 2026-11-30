@@ -79,6 +79,13 @@
 // Bruneton's phaseSky reads the cone the deck's quadrature sets, so every configuration but skyMoon changed text; no
 // buffer write changed. Only the deck and the fog under it draw differently, under Bruneton (Preetham's hooks do
 // nothing): its clear-sky light no longer reads the haze's peak at a node.
+// Recorded again with KB-SKY-NIGHTGAIN1 step 3 (2026-11-30): the moon takes the sky's lux scale, the night is drawn at
+// pictureScale = lightScale as the day is, and the night's colours (cd/m2) take Sky.nightScale into the sky's units, so
+// the configurations whose dusk reaches night with lighting (lighting, day-dawn) upload a different moon strength,
+// exposure float and night colours in their night frames. The fallback night gradient moved from WGSL constants to the
+// night uniforms it shares with the stylized night, and the environment's ground below the horizon takes a fifth of
+// the night horizon at night, so every configuration changed text; a sky that only draws a backdrop draws its night
+// sky as before (nightScale 1), and only its environment's ground below the horizon at night differs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

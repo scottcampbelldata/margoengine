@@ -71,7 +71,11 @@ test('retained reflection lights track actual sun and moon directions through du
     assert.equal(lights[0].direction[3], Math.fround(6 * Math.max(...sunlight(sky.sun[1], 0.001, 2))));
     if (sky.sun[1] < -0.02) assert.equal(lights[0].direction[3], 0, 'No sun once its disc has set');
     const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
-    assert.equal(lights[1].direction[3], values[31], 'Moon disc, environment and direct glints share one strength');
+    // values[31] is in the sky's units: drawn at pictureScale it is the engine light's (KB-SKY-NIGHTGAIN1).
+    assert.ok(
+      Math.abs(values[31] * sky.pictureScale - lights[1].direction[3]) <= 1e-6 * lights[1].direction[3],
+      'Moon disc, environment and direct glints share one strength',
+    );
     if (sky.sun[1] >= 0) assert.equal(lights[1].direction[3], 0, 'No moon reflection before sunset');
     else if (sky.sun[1] <= -0.12) assert.equal(lights[1].direction[3], Math.fround(0.6));
     else assert.ok(lights[1].direction[3] > 0 && lights[1].direction[3] < 0.6);
@@ -1332,6 +1336,7 @@ test('a sky that lights the scene draws in the engine light units, the light map
       result = {
         lightScale: sky.lightScale,
         pictureScale: sky.pictureScale,
+        nightScale: sky.nightScale,
         exposure: sky['values'][25],
         map: light ? new Float32Array(light.data)[39] : undefined,
       };
@@ -1351,10 +1356,16 @@ test('a sky that lights the scene draws in the engine light units, the light map
   }
   // Preetham at a sun of 5: 5 / (4 pi 0.55), the picture 0.72 of what it drew before.
   assert.ok(Math.abs(run(lit).pictureScale - 5 / (4 * Math.PI * 0.55)) < 1e-6);
-  // The night keeps its look: the factor fades to 1 with the night blend (sun 15 degrees down at hour 1).
+  // The night is drawn in the units it lights with (KB-SKY-NIGHTGAIN1, sun 15 degrees down at hour 1): until
+  // 2026-11-30 its picture faded to 1 while the map kept lightScale, so on the lux scale the dome lit the scene 15,689
+  // times brighter than it drew.
+  // The night takes lightScale too and its dome, given in cd/m2, takes nightScale = luxScale / lightScale into the
+  // sky's units, so it draws and lights at luxScale, intensity / SUN_ILLUMINANCE engine units a cd/m2.
   const night = run(lit, 1);
-  assert.equal(night.pictureScale, 1, 'the night is drawn as before');
-  assert.equal(night.map, Math.fround(night.lightScale));
+  assert.ok(Math.abs(night.pictureScale - night.lightScale) < 1e-9, 'the night picture takes lightScale too');
+  assert.ok(Math.abs((night.nightScale * night.pictureScale) / (5 / 108435.9075) - 1) < 1e-6, 'the dome in lux');
+  assert.equal(night.map, 1, 'the night map is not scaled twice');
+  assert.equal(run({}, 1).nightScale, 1, 'a backdrop draws its night colours as they are');
   // A sky that only draws a backdrop does not light the scene, so nothing ties its units to the engine's.
   const backdrop = run({});
   assert.equal(backdrop.pictureScale, 1);
