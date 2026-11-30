@@ -743,6 +743,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `[-440, 0]`, 442 m west (0.04 m at 3 s, 0.22 m from 5 s). Tests: `packages/vfx/test/fire.test.js` ("setPosition"),
   `packages/scenes/test/fauld.test.js` ("the incendiary dump stands where the crater throws under 0.3 m"; the crater
   fires' step). Its "dust curtain" was the dump's own smoke drawn as a smooth rod: the open smoke capsule below.
+- **Fixed 2026-11-30, the smoke rod (KB-VFX-SMOKEROD1; fr057, fr058):** the dump's smoke drew a flat brown wall over
+  fr057 and a solid rod in fr058. Root cause in vfx/smoke: every puff was the column's full width at every age
+  (`size` 2 r0 times the column radius over r0), born within 0.7 r0 of the axis and never spread, so about 1,200 puffs
+  lay on top of each other as one smooth rod with no structure across it. A puff is now one large eddy, `eddy` (default
+  0.5) of the column's width (Bhat and Narasimha 1996: about half the width in a heated plume; Turner 1973), born within
+  (1 - eddy) r0 and carried out as the column widens by vfx/over-life's new `expand` (each birth's offset from the
+  emitter grows with the size curve, a displacement the wind's drag leaves whole), with the optical depth of a
+  full-width puff's smoke on its smaller area. New stills (lane-A `.lane/rod/`): fr057's smoke billows and is lit
+  in lumps by the dump's glow; its high-pass detail over the smoke (box 600,0 to 1900,430) went from 0.54 to 1.92 at
+  a 32 px blur and 0.67 to 3.41 at 64 px; fr058's dump column is a lumpy widening column, not a rod. Still open, worst
+  first: (1) fr058's crater fires' white MgO column reads as a bright smooth rod with a straight left edge (untraced:
+  likely the 470 MW glow lighting white puffs to one flat value; KB-VFX-WHITEROD1); (2) the smoke has no fine detail
+  (unchanged at an 8 px blur, 0.50 to 0.55): its puffs are plain soft discs, without the clouds' `detail` noise;
+  (3) fr058's glowing foot shows concentric arcs (the young puffs lit from the source); (4) fr057's smoke still fills
+  the upper 60% of the frame with a soft vertical edge on its left. Tests: `packages/vfx/test/smoke.test.js`
+  (KB-VFX-SMOKEROD1), `packages/vfx/test/over-life.test.js` ("overLife expand").
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

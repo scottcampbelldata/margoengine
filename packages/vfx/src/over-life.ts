@@ -11,6 +11,13 @@ export interface VFXOverLife {
   size?: readonly number[];
   /** Maximum world speed, 0..1,000,000 units/second, or 2..32 samples in that range. Default no limit. */
   velocityLimit?: number | readonly number[];
+  /**
+   * Births spread from the emitter as they grow: a particle born `o` from the emitter's position is carried a further
+   * `o x (size(age) - size(0))` with the `size` curve, so a cloud born over `emissionExtent` widens with its particles
+   * (a plume's cross-section, whose eddies and width grow together). It is a displacement, not a velocity, so wind,
+   * drag and forces leave it whole. Needs `size`. Read at attach. Default false.
+   */
+  expand?: boolean;
 }
 /** The draw stages' binding of the curves uniform. */
 const SPIN_BINDING = 27;
@@ -32,6 +39,9 @@ fn lifeValue(channel:u32,t:f32)->f32 {
 `;
 const declarations = `@group(0) @binding(26) var<storage,read_write> lifeBirth:array<vec4f>;
 ${curves(27)}`;
+/** With `expand` each slot keeps two vec4s: its birth velocity and size, then its birth offset from the emitter. */
+const BIRTH = 'lifeBirth[i]',
+  BIRTH_EXPAND = 'lifeBirth[2u*i]';
 /**
  * The spin curve's angle, added where the angle is drawn: the curve integrated over the life lived, times the initial
  * life (the curve is over normalized life, its samples radians per second). The particle's `rotation.x` stays its birth
@@ -54,6 +64,9 @@ export const overLife: VFXExtension<VFXOverLife> = {
       !Object.keys(value).some((k) => ['spin', 'speed', 'size', 'velocityLimit'].includes(k))
     )
       throw new TypeError('VFX overLife needs a curve or velocityLimit; pass {size: [1, 2]}');
+    if (value.expand !== undefined && typeof value.expand !== 'boolean')
+      throw new TypeError('VFX overLife expand must be true or false');
+    if (value.expand && !value.size) throw new TypeError('VFX overLife expand needs a size curve; pass {size, expand}');
     for (const key of ['spin', 'speed', 'size', 'velocityLimit'] as const) {
       const v = value[key];
       if (v === undefined) continue;
@@ -66,26 +79,38 @@ export const overLife: VFXExtension<VFXOverLife> = {
         throw new RangeError(`VFX overLife ${key} samples must be ${min}..${max}; pass finite values in range`);
     }
   },
-  simulation(code) {
+  simulation(code, value) {
+    const expand = value.expand === true,
+      at = expand ? BIRTH_EXPAND : BIRTH;
     // The slot's stored life and birth velocity are read once, before this slot stores anything: a kernel that reads a
     // buffer back after storing to it runs on the WebGL2 layer's CPU tier, 95 s over the embers of one FireFront
     // (KB-VFX-EMBERCPU1). The locals follow the stores below, so the values are the ones the read-back gave.
     // `nodes` loads the particle's cold half in the same statement when its graph reads it, before or after this
     // patch, so the locals follow the statement whatever it loads (KB-VFX-NODESLIFE1).
     const load = SLOT_LOAD.exec(code)?.[0] ?? '';
-    code = once(code, load, load + 'var coldLife=particles[cold+1].z;var birthNow=lifeBirth[i];');
+    code = once(
+      code,
+      load,
+      load + `var coldLife=particles[cold+1].z;var birthNow=${at};` + (expand ? 'var birthOffset=lifeBirth[2u*i+1u];' : ''),
+    );
     if (code.includes('var<uniform> space:Space;'))
       code = once(
         code,
         '  p.positionLife.w-=dt;',
-        `  if(p.positionLife.w>0 && space.births.w>0){birthNow=vec4f((space.delta*vec4f(birthNow.xyz,0)).xyz,birthNow.w);lifeBirth[i]=birthNow;}
+        `  if(p.positionLife.w>0 && space.births.w>0){birthNow=vec4f((space.delta*vec4f(birthNow.xyz,0)).xyz,birthNow.w);${at}=birthNow;${
+          expand ? 'birthOffset=vec4f((space.delta*vec4f(birthOffset.xyz,0)).xyz,0);lifeBirth[2u*i+1u]=birthOffset;' : ''
+        }}
   p.positionLife.w-=dt;`,
       );
     code = code.replace('fn update(', declarations + 'fn update(');
     code = once(
       code,
       '    particles[cold]=p.color;particles[cold+1]=p.rotation;',
-      `    lifeBirth[i]=p.velocitySize;birthNow=p.velocitySize;coldLife=p.rotation.z;
+      `    ${at}=p.velocitySize;birthNow=p.velocitySize;coldLife=p.rotation.z;${
+        expand
+          ? 'birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'
+          : ''
+      }
     p.velocitySize=vec4f(p.velocitySize.xyz*lifeValue(1u,0.0),p.velocitySize.w);
     particles[cold]=p.color;particles[cold+1]=p.rotation;`,
     );
@@ -98,7 +123,9 @@ export const overLife: VFXExtension<VFXOverLife> = {
   let cap=lifeValue(3u,age);let speed=length(velocity);
   if(lifeCurves.counts.w>0u && speed>cap){velocity*=cap/max(speed,1e-20);}
   p.velocitySize=vec4f(velocity,birth.w*lifeValue(2u,age));
-  p.positionLife=vec4f(p.positionLife.xyz+p.velocitySize.xyz*dt,p.positionLife.w);`,
+  p.positionLife=vec4f(p.positionLife.xyz+p.velocitySize.xyz*dt${
+    expand ? '+birthOffset.xyz*(lifeValue(2u,age)-lifeValue(2u,previousAge))' : ''
+  },p.positionLife.w);`,
     );
   },
   billboard(code) {
@@ -108,8 +135,8 @@ export const overLife: VFXExtension<VFXOverLife> = {
       .replace(BILLBOARD_ANGLE, BILLBOARD_ANGLE.replace(';', '+drawnSpin(p.rotation.z,p.positionLife.w);'))
       .replace('@vertex fn vertex(', drawnSpin + '@vertex fn vertex(');
   },
-  create(state, _value, owned) {
-    const birth = state.device.createBuffer({ size: state.capacity * 16, usage: 0x88 });
+  create(state, value, owned) {
+    const birth = state.device.createBuffer({ size: state.capacity * (value.expand ? 32 : 16), usage: 0x88 });
     owned.push(birth);
     const buffer = state.device.createBuffer({ size: 528, usage: 0x48 });
     owned.push(buffer);

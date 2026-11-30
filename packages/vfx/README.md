@@ -787,7 +787,10 @@ engine.start();
 `overLife` from `@margoengine/vfx/over-life` shapes each particle over its normalized life with 2 to 32 evenly spaced
 samples per curve: `spin` adds radians per second to `angularVelocity` (each -1000..1000), `speed` multiplies the birth
 velocity (forces stay additive), `size` multiplies the birth size (growth beyond 1 allowed) and `velocityLimit` caps the
-world speed (a number or a curve). Curves are read every frame. The spin is applied where the angle is drawn: the drawn
+world speed (a number or a curve). Curves are read every frame. `expand: true` (read at attach, needs `size`) carries
+each birth out from the emitter with the size curve: a particle born `o` from the emitter's position moves a further
+`o x (size(age) - size(0))`, a displacement that wind, drag and forces leave whole, so a cloud born over
+`emissionExtent` widens with its particles (a plume's cross-section; `Smoke` uses it). The spin is applied where the angle is drawn: the drawn
 angle is birth angle + angular velocity x age + initial life x the spin curve's integral over the life lived, and the
 stored birth angle never moves, so ribbons, random atlas frames and mesh tumble axes stay with their particle.
 
@@ -1169,7 +1172,10 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   `smoke.column(t)` gives it for the smoke's own heat, wind and air.
 - How it is drawn: each puff is a `VFX` particle (`lit`: shaded as a ball by the sun, ambient and optional `lights` and
   `shadows`; `curves`: fading in and out; `overLife`: its speed follows the column's rise speed and its size the
-  column's width; prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
+  column's width; a puff is one large eddy, `eddy` (0.5) of the column's width (Bhat and Narasimha 1996: about half
+  in a heated plume; Turner 1973), born within (1 - eddy) of the source radius and carried out as the column widens
+  (`overLife` `expand`), so the column has structure across it and its puffs' edges stay at its radius, and each puff
+  takes the smoke a full-width puff would on its smaller area (opacity 1 - (1 - opacity)^(1 / eddy^2); KB-VFX-SMOKEROD1); prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
   source has burned, so a still or a seek partway up its rise shows only what has grown: `prewarm: 12`). The puffs' wind pulls their horizontal speed
   toward U (see Wind above), so the column leans atan(U / w); in calm air the same 0.25 s drag pulls it toward rest,
   so the curl-noise churn stirs the column and never adds up over a puff's minute of life into a walk that lays the
@@ -1181,7 +1187,8 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   a `Fire` (`Smoke.attach(engine, {fire})`): it takes the flames' position and their wind, 20 kW and a 0.3 m source by
   default (a wood hearth).
 - Options, read every frame: `position`, `heat` (default 5 MW), `radius` (2 m), `airTemperature` (288.15 K),
-  `stability` (0, neutral), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5),
+  `stability` (0, neutral), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5, the
+  column's as one full-width puff would draw it), `eddy` (0.5, a puff's share of the column's width, 0.05..1),
   `turbulence` (0.4 m/s^2 of curl noise), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
   (60 s: the column is a puff's rise at that age; the capacity is rate x lifetime), `prewarm` (true, in steps of 0.1 s
   or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `lights`,

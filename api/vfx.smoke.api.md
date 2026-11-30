@@ -10,6 +10,8 @@ import { FilmClock } from "@margoengine/math/clock";
 
 export const BENT_PLUME_RADIUS = 0.5;
 
+export const DEFAULT_EDDY = 0.5;
+
 export const PLUME_ENTRAINMENT = 0.093;
 
 export interface PlumePoint {
@@ -68,6 +70,7 @@ export interface SmokeOptions {
     rate?: number;
     color?: Vec3;
     opacity?: number;
+    eddy?: number;
     turbulence?: number;
     prewarm?: boolean | number;
     glow?: number;

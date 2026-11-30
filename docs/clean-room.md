@@ -12236,6 +12236,24 @@ Added 2026-11-27, a layer between two walls (KB-VFX-ROOFDOTS1):
   own simplifications: the channel flow keeps Alpert's radial speed at the half width (no further decay, no density
   jump), and a fan of 0.35 across to along fills the width.
 
+Added 2026-11-30, a puff is a large eddy (KB-VFX-SMOKEROD1), read as text (abstracts and citing summaries; no code):
+
+- J. S. Turner, Buoyancy Effects in Fluids, Cambridge University Press, 1973, chapter 6: a plume's largest eddies are
+  comparable to its local width and grow with it (the basis of self-similar entrainment).
+- G. S. Bhat and R. Narasimha, "A volumetrically heated jet: large-eddy structure and entrainment characteristics",
+  J. Fluid Mech. 325, 303-330, 1996, https://doi.org/10.1017/S0022112096008130, as summarised in arXiv:1911.10828
+  (https://arxiv.org/abs/1911.10828): coherent structures of the order of the local width in an unheated jet, about
+  half of it where the flow is heated. Used: the default puff width, half the column's (`eddy` 0.5).
+- S. B. Chandrasekhara and B. R. Ramaprian (plane plume, hot-wire; as summarised in the search results, not read in
+  full): buoyancy makes the integral scale about 15% larger than a jet's and the edge intermittency bell-shaped.
+- P. N. Papanicolaou and E. J. List, "Investigations of round vertical turbulent buoyant jets", J. Fluid Mech. 195,
+  341-391, 1988, https://doi.org/10.1017/S0022112088002447 (abstract read): Gaussian mean profiles across the plume.
+
+Chosen here, not from the sources: births uniform over a square of half side (1 - eddy) r0 (the soft puffs
+overlapping at random give the bell-shaped mean edge), carried out by the size curve so the puffs' edges stay at the
+column radius (vfx/over-life `expand`, a displacement so the wind's drag leaves it whole), and a puff's opacity
+1 - (1 - opacity)^(1 / eddy^2), the optical depth of a full-width puff's smoke on eddy^2 of its area.
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage

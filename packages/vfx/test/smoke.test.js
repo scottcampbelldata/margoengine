@@ -139,7 +139,7 @@ test("Smoke writes the plume as its puffs' speed and size curves, within 7% of t
     // The size curve is the column's radius over the source radius.
     const { size } = smoke.effect.options.overLife;
     near(size.at(-1), smoke.column(60).radius / 2, 1e-9, 'size at the top');
-    assert.equal(smoke.effect.options.size, 4, 'born at the source width');
+    assert.equal(smoke.effect.options.size, 2, 'born an eddy wide: half the source width');
     smoke.dispose();
   }
 });
@@ -165,7 +165,8 @@ test('Smoke rewrites its curves in place when the wind or heat changes, and make
   assert.notDeepEqual([...speed], before, 'the wind bent the column');
   assert.deepEqual(
     smoke.effect.options.color.map((c) => +c.toFixed(6)),
-    [0.495, 0.2, 0.2, 0.595],
+    // 0.595 for the column: a half-width puff carries it on a quarter of the area, 1 - 0.405^4.
+    [0.495, 0.2, 0.2, +(1 - 0.405 ** 4).toFixed(6)],
   );
   smoke.dispose();
 });
@@ -532,8 +533,12 @@ test('a gallery turns the layer along its two walls and keeps it between them (D
     layer = smoke.column(60).radius;
   near(low.center[2] + low.halfSize[2], -3, 1e-9, 'the first wall ends at z -3');
   near(high.center[2] - high.halfSize[2], 0.2, 1e-9, 'the second wall starts at z 0.2');
-  near(o.emissionExtent[0], layer, 1e-12, 'born as wide along the gallery as the layer');
-  near(o.emissionExtent[2], 0.28, 1e-12, 'across it as before');
+  // Born within half the source radius each way and spread with the column (overLife expand), so at the roof the
+  // births span half the layer along the gallery and the layer leaves both ways.
+  assert.equal(o.overLife.expand, true);
+  near(o.emissionExtent[0], 0.2, 1e-12, 'along the gallery');
+  near(o.emissionExtent[2], 0.2, 1e-12, 'and across it');
+  near(o.emissionExtent[0] * Math.max(...o.overLife.size), layer / 2, 1e-12, 'half the layer at the roof');
   const at = (x, z) =>
       evaluateNodes(o.nodes.graph, {
         position: [x, 3.2 - layer, z],
@@ -553,7 +558,8 @@ test('a gallery turns the layer along its two walls and keeps it between them (D
   smoke.options.gallery = { axis: 'z', walls: [3.6, 4.5] };
   h.frame();
   near(o.obstacles[1].center[0] + o.obstacles[1].halfSize[0], 3.6, 1e-9, 'turned to run along z');
-  near(Math.max(...o.overLife.size) * 0.4, 0.45, 1e-12, 'no puff wider than the gallery');
+  // A puff's centre is at most 0.2 x size out and its half width 0.2 x size: its edge reaches the wall, no further.
+  near((o.emissionExtent[2] + o.size / 2) * Math.max(...o.overLife.size), 0.45, 1e-12, 'no puff past the walls');
   near(smoke.column(60).radius, 0.45, 1e-12, 'nor the column');
   assert.ok(Math.abs(at(4.1, 3)[2]) > 10 * Math.abs(at(4.1, 3)[0]), 'pushed along z');
   for (const walls of [[1, 1], [2, 1], [0, NaN], [0]]) {
@@ -707,4 +713,51 @@ test('prewarm as seconds burned fills only what the column has grown since: a st
       () => Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: bad }),
       /prewarm must be true, false or the seconds/,
     );
+});
+
+test('KB-VFX-SMOKEROD1: a puff is a large eddy, half the column wide, and the puffs spread across the column as it widens', () => {
+  // The old puffs were the column's full width at every age, born within 0.7 of the source radius and never spread,
+  // so about 1,200 of them drew one smooth rod with no structure across it (the Fauld dump's flat brown wall in fr057,
+  // the yard smoke's solid rod in fr058). Bhat and Narasimha 1996: a heated plume's large eddies are about half its
+  // width; Turner 1973: they grow with it.
+  for (const radius of [0.3, 2, 9]) {
+    const h = optionalGPU(),
+      smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat: 4e6, prewarm: false });
+    h.frame();
+    const o = smoke.effect.options,
+      { size, expand } = o.overLife;
+    assert.equal(expand, true, 'births spread with the column');
+    near(o.size, radius, 1e-12, 'a puff half the source width');
+    near(o.emissionExtent[0], radius / 2, 1e-12, 'born within half the source radius');
+    near(o.emissionExtent[2], radius / 2, 1e-12, 'both ways');
+    assert.equal(o.emissionExtent[1], 0);
+    for (let k = 0; k < size.length; k++) {
+      const column = size[k] * radius;
+      // Spread and grown by the same curve: centres out to half the column radius, edges at the radius.
+      near((o.emissionExtent[0] + o.size / 2) * size[k], column, 1e-12, `edge at the column radius, sample ${k}`);
+      near(o.size * size[k], column, 1e-12, `a puff half the column width, sample ${k}`);
+    }
+    // The simulation carries each birth's offset out with the size curve.
+    const code = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code);
+    assert.ok(code.some((c) => c.includes('+birthOffset.xyz*(lifeValue(2u,age)-lifeValue(2u,previousAge))')));
+    smoke.dispose();
+    h.cleanup();
+  }
+  // eddy is an option: 1 is a full-width puff with the column's own opacity, born on the axis.
+  const h = optionalGPU(),
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], eddy: 1, opacity: 0.3, prewarm: false });
+  h.frame();
+  assert.equal(smoke.effect.options.size, 4);
+  assert.equal(smoke.effect.options.emissionExtent[0], 0);
+  near(smoke.effect.options.color[3], 0.3, 1e-12, 'the opacity as set');
+  smoke.options.eddy = 0.25;
+  h.frame();
+  near(smoke.effect.options.size, 1, 1e-12, 'read every frame');
+  near(smoke.effect.options.color[3], 1 - 0.7 ** 16, 1e-12, 'optical depth 1 / eddy^2 times');
+  for (const eddy of [0, 0.01, 1.5, NaN]) {
+    smoke.options.eddy = eddy;
+    assert.throws(() => h.frame(), RangeError, `eddy ${eddy}`);
+  }
+  smoke.dispose();
+  h.cleanup();
 });

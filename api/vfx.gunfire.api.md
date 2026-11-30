@@ -663,6 +663,7 @@ interface SmokeOptions {
     rate?: number;
     color?: Vec3;
     opacity?: number;
+    eddy?: number;
     turbulence?: number;
     prewarm?: boolean | number;
     glow?: number;

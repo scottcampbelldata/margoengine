@@ -23,12 +23,31 @@
 // a source of radius r0) and the bent-over plume (Briggs, x = U t, from the virtual origin where gamma z = r0), capped
 // at the stable final rise: a plume rises straight off its source, bends over as the wind takes it and levels off
 // where it is no lighter than the air. Each puff is a `VFX` particle; its speed over life follows the column's rise
-// speed and its size the column's radius (`overLife`), so the column of puffs is the plume. The horizontal velocity
+// speed and its size grows with the column's radius (`overLife`), so the column of puffs is the plume. The horizontal velocity
 // relaxes toward the wind (`VFXOptions.wind`), so the column leans atan(U / w). A puff is a parcel of air, so in calm
 // air too its horizontal velocity relaxes, toward rest, with the same 0.25 s time constant (Crowe et al., Multiphase
 // Flows with Droplets and Particles, 2nd ed., CRC 2011, eq. 1.5): the curl-noise churn then stirs the column instead
 // of adding up, over a minute's life, into a walk of hundreds of metres that laid the smoke along the ground and over
 // the camera as a dark veil (KB-FIRE-SMOKEVEIL1).
+//
+// A puff is one of the plume's large eddies, not the whole column (KB-VFX-SMOKEROD1: puffs the column's full width,
+// about 1,200 of them on top of each other, drew a smooth rod with no structure across it). Sources:
+// - J. S. Turner, Buoyancy Effects in Fluids, Cambridge University Press, 1973, ch. 6: the largest eddies of a plume
+//   are comparable to its local width and grow with it, which is what makes its entrainment self-similar.
+// - G. S. Bhat and R. Narasimha, "A volumetrically heated jet: large-eddy structure and entrainment characteristics",
+//   J. Fluid Mech. 325, 303-330, 1996, https://doi.org/10.1017/S0022112096008130: the coherent structures are of the
+//   order of the local width in an unheated jet and about half of it where the flow is heated (as summarised by
+//   arXiv:1911.10828, https://arxiv.org/abs/1911.10828).
+// - S. B. Chandrasekhara and B. R. Ramaprian, plane plume measurements (as summarised in the same search): buoyancy
+//   makes the integral scale about 15% larger than a jet's and the edge intermittency bell-shaped, not top-hat.
+// - MTT 1956 and P. N. Papanicolaou and E. J. List, "Investigations of round vertical turbulent buoyant jets",
+//   J. Fluid Mech. 195, 341-391, 1988, https://doi.org/10.1017/S0022112088002447: the mean profile across a plume is
+//   Gaussian, so the column fades at its edge rather than ending at a wall.
+// So a puff is `eddy` (default 0.5) of the column's width, born over the source's cross-section within (1 - eddy) of
+// its radius, and carried out with the column as it widens (`overLife.expand`): at every age the puffs' centres span
+// the column and their edges reach its radius, and the soft puffs overlapping at random give the bell-shaped mean
+// edge. A puff carries the smoke a full-width puff would, on eddy^2 of its area, so its optical depth is 1 / eddy^2
+// times as much (opacity 1 - (1 - opacity)^(1 / eddy^2)) and the column's mean darkness stays what `opacity` set.
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { finiteVector } from '@margoengine/math/validate';
@@ -71,6 +90,9 @@ export const STABLE_WIND_RISE = 2.9;
 const GRAVITY = 9.81,
   AIR_DENSITY = 1.225,
   AIR_HEAT = 1005;
+/** A puff's width as a share of the column's: about half in a heated plume (Bhat and Narasimha 1996). */
+export const DEFAULT_EDDY = 0.5;
+
 /** Half the size of the box that stands for the roof, metres: past any distance a puff travels in its life. */
 const ROOF_HALF = 1e5;
 /**
@@ -380,8 +402,17 @@ export interface SmokeOptions {
   rate?: number;
   /** Smoke colour, linear RGB 0..1. Default [0.3, 0.29, 0.28] (wood smoke grey). */
   color?: Vec3;
-  /** Opacity of a puff, 0..1. Default 0.5. */
+  /**
+   * Opacity of the column, 0..1, as one puff its full width would draw it; each eddy-sized puff carries that smoke on
+   * its smaller area (see {@link SmokeOptions.eddy}). Default 0.5.
+   */
   opacity?: number;
+  /**
+   * A puff's width as a share of the column's width at the same age, 0.05..1: the plume's large eddies (about half the
+   * width in a heated plume, Bhat and Narasimha 1996; Turner 1973). The puffs spread across the column as it widens,
+   * so it has structure across it; 1 draws each puff the column's full width. Default 0.5.
+   */
+  eddy?: number;
   /** Curl-noise churn, m/s^2, 0 or more. Default 0.4 (0 for a smooth column). */
   turbulence?: number;
   /**
@@ -531,7 +562,7 @@ export class Smoke implements EnginePlugin {
       spread: 0,
       gravity: [0, 0, 0],
       color: [...this.rgba],
-      size: 2 * this.radius(),
+      size: 2 * this.radius() * this.eddy(),
       lifetime: [this.lifetime, this.lifetime],
       ground: -1e9,
       turbulence: this.options.turbulence ?? 0.4,
@@ -541,7 +572,7 @@ export class Smoke implements EnginePlugin {
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
       curves: { alpha: smokeAlphaCurve(this.lifetime) },
-      overLife: { speed: this.speed, size: this.size },
+      overLife: { speed: this.speed, size: this.size, expand: true },
       lit: this.lit,
       ...(options.depth ? { softness: 1, depth: options.depth } : {}),
       ...((options.prewarm ?? true)
@@ -597,6 +628,10 @@ export class Smoke implements EnginePlugin {
   private radius(): number {
     return this.options.radius ?? (this.options.fire ? 0.3 : 2);
   }
+  /** A puff's width as a share of the column's (see {@link SmokeOptions.eddy}). */
+  private eddy(): number {
+    return this.options.eddy ?? DEFAULT_EDDY;
+  }
   /** Checks every frame-read option and copies the source, colour and extent into place (no allocation). */
   private check(): void {
     const o = this.options,
@@ -617,18 +652,15 @@ export class Smoke implements EnginePlugin {
     unit(o.rate ?? 20, 'rate', 0, 100000, true);
     unit(o.turbulence ?? 0.4, 'turbulence', 0, 1000);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
+      eddy = unit(this.eddy(), 'eddy', 0.05, 1),
       color = o.color ?? [0.3, 0.29, 0.28];
     finiteVector(color, 3, 'Smoke color');
     for (let i = 0; i < 3; i++) this.rgba[i] = unit(color[i], 'color channel', 0, 1);
-    this.rgba[3] = opacity;
-    this.extent[0] = this.extent[2] = radius * 0.7;
-    // In a gallery the puffs are born as wide along it as the plume is at the roof, so the layer leaves both ways
-    // whatever the churn does to the rising column.
-    if (this.roof?.walls) {
-      const along = o.gallery?.axis === 'x' ? 0 : 2,
-        layer = underRoof(this.roof.box.center[1] - ROOF_HALF - this.at[1], radius, this.halfWidth());
-      this.extent[along] = Math.max(this.extent[along], layer.radius);
-    }
+    // The smoke of a full-width puff on eddy^2 of its area: optical depth 1 / eddy^2 times a full-width puff's.
+    this.rgba[3] = opacity >= 1 ? 1 : 1 - Math.pow(1 - opacity, 1 / (eddy * eddy));
+    // Born within (1 - eddy) of the source radius, so a puff's edge reaches the column's radius and no further; the
+    // births spread with the column (overLife expand), in a gallery along it too, so the layer leaves both ways.
+    this.extent[0] = this.extent[2] = radius * (1 - eddy);
     const glow = unit(o.glow ?? 1, 'glow', 0, 10);
     // The glow: a point at the source radiating RADIANT_FRACTION of the release (heat is its convective 0.7).
     if (glow > 0) {
@@ -809,7 +841,7 @@ export class Smoke implements EnginePlugin {
     eo.velocity = this.velocity;
     eo.emissionExtent = this.extent;
     eo.color = this.rgba;
-    eo.size = 2 * radius;
+    eo.size = 2 * radius * this.eddy();
     eo.frequency = 1 / (8 * radius);
     eo.rate = o.rate ?? 20;
     eo.turbulence = o.turbulence ?? 0.4;

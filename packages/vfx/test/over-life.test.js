@@ -73,3 +73,28 @@ test('the spin curve turns the drawn billboard and mesh, and the simulation leav
     'the mesh group binds the curves',
   );
 });
+
+test('overLife expand carries each birth out from the emitter with the size curve, past wind and drag (KB-VFX-SMOKEROD1)', () => {
+  for (const v of [{ speed: [1, 1], expand: true }, { size: [1, 2], expand: 1 }])
+    assert.throws(() => new VFX({ overLife: v }, { overLife }), TypeError);
+  const run = (expand) => {
+    const h = optionalGPU();
+    h.engine.stats = { drawCalls: 0 };
+    const effect = new VFX({ capacity: 32, overLife: { size: [1, 3], ...(expand ? { expand } : {}) } }, { overLife });
+    h.engine.use(effect);
+    h.frame();
+    const code = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|'),
+      birth = h.resources.filter((r) => r.size === 32 * 16 || r.size === 32 * 32).map((r) => r.size);
+    effect.dispose();
+    h.cleanup();
+    return { code, birth };
+  };
+  const on = run(true),
+    off = run(false);
+  // The offset from the emitter is kept at birth and moved by the size curve's change: a displacement, not a velocity.
+  assert.ok(on.code.includes('birthOffset=vec4f(p.positionLife.xyz-f.emitterTime.xyz,0);lifeBirth[2u*i+1u]=birthOffset;'));
+  assert.ok(on.code.includes('p.positionLife.xyz+p.velocitySize.xyz*dt+birthOffset.xyz*(lifeValue(2u,age)-lifeValue(2u,previousAge))'));
+  assert.ok(on.birth.includes(32 * 32), 'two vec4s a slot');
+  assert.ok(!off.code.includes('birthOffset'), 'left out, the kernel is as before');
+  assert.ok(off.code.includes('var birthNow=lifeBirth[i];'));
+});

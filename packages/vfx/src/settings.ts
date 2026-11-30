@@ -546,7 +546,17 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     'wind',
   ) as SmokeSetting,
   colorSetting('color', 'look', [0.3, 0.29, 0.28], 0, 1, 'Smoke colour, linear RGB.') as SmokeSetting,
-  mn('opacity', 'look', 0.5, 0, 1, 0.01, '', 'Opacity of a puff.'),
+  mn('opacity', 'look', 0.5, 0, 1, 0.01, '', 'Opacity of the column, as one puff its full width would draw it.'),
+  mn(
+    'eddy',
+    'look',
+    0.5,
+    0.05,
+    1,
+    0.01,
+    '',
+    "A puff's width as a share of the column's: its large eddies, about half in a heated plume (Bhat and Narasimha 1996). 1 is one full-width puff.",
+  ),
   mn('turbulence', 'look', 0.4, 0, 20, 0.01, 'm/s2', 'Curl-noise churn; 0 is a smooth column.'),
   mn(
     'glow',
@@ -614,6 +624,7 @@ const SMOKE_NUMBERS = [
   'airTemperature',
   'stability',
   'opacity',
+  'eddy',
   'turbulence',
   'glow',
 ] as const;
@@ -678,6 +689,7 @@ export function smokeSettingValues(target: VfxSettingTarget): Record<string, Vfx
     'airTemperature',
     'stability',
     'opacity',
+    'eddy',
     'turbulence',
     'glow',
   ])
