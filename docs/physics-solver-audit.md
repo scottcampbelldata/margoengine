@@ -5016,6 +5016,16 @@ af034a800e: `tests/tracers.test.js`, `tests/coupling/tracers.test.js`, `tests/co
 6. **Direction.** Add placed events (valve and pump schedules, pipe bursts) to the extended-period and transient
    solvers. Step them in a `PhysicsWorld`, so their state lives in world regions and seeks bit for bit.
 
+**Five more items from a second sweep (2026-11-30).** These are defects in what is built, not missing capabilities. They are baseline items under the row's parity verdict (Base, MEETS), so they are required whatever is decided about items 1 to 6. Each was reproduced on the physics package built from `8a081b4c8d`.
+
+7. **The confined stream function is wrong when flow crosses a z side.** `solveConfinedFlow` builds `streamFunction` by summing x-face flows up each column from zero on the minZ side. That is a stream function only when nothing crosses minZ. A 4 by 4 grid fed through minZ and drained through maxX gives corners whose differences miss the z-face flows by the whole inflow, 1.0 m³/s, with no warning. `traceStreamlines` then draws dye lines on that field.
+   - Build ψ along the boundary from both face sets.
+   - Where sources make the flow divergent and ψ does not exist, refuse the request with a coded error.
+8. **An invalid `tolerance` or `maxIterations` returns an unsolved field.** `solveConfinedFlow({ ..., tolerance: NaN })` stops after 0 iterations with a residual of 1 and returns its starting guess as the answer. Check both options.
+9. **The jump's roller length is used outside its fit, and its stated range disagrees.** `hydraulicJump` applies Hager, Bremen and Kawagoshi's roller law at any F₁ above 1. It returns 0 m at F₁ 1.3, where the formula goes negative and is clamped, and 11 m for a 0.1 m approach at F₁ 20. The code comment states the fit as 2 < F₁ < 16; `docs/limits.md` states 2.5 < F₁ < 8. Use the paper's own range, and outside it refuse the length or state what is returned, in the code and in `docs/limits.md` alike.
+10. **The network's Newton slope depends on how the friction law is named.** `solveNetwork` takes the laminar slope r|q| only when `friction` is not the string `'churchill'`. So the default (Churchill, left unset) uses it, but an explicit `'churchill'` takes 2r|q|. On a two-pipe laminar network the same law then converges in 2 or in 14 iterations, with flows equal to 1e-12. Take the slope from the regime, for every law.
+11. **No determinism test for the hydraulics entry.** The confined solve has one (the repeated solve in `groundwater-confined.test.js`). `HydraulicRam` (a stateful integration) and `solveNetwork` (an iterative solve) have none.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
