@@ -456,8 +456,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   about 25 bushes inside the fence, and its placement sank each model by a fraction of its scale in world metres,
   burying the 7 cm stones. Judged on the ten stills: stones and rock clusters read in `hook`, `rows-east` and
   `rows-level`, the tracks read down the hero aisle, and `drive` shows the slew ring and flanges on the post. Still
-  open: the scrub barely reads at film distance, and the controller box is on the post's far face from the `drive`
-  camera.
+  open: the scrub barely reads at film distance (outside the fence about one bush every 470 m2, where creosote flats run one
+  every 10 to 40 m2, and the Shrub 02 scan is open twigs, so in the aerials it is a sparse speckle).
+- **Fixed, the drive head facing (2026-11-30):** the film placed every hero drive unturned, so the controller box (the
+  model's +x face) sat on the post's far face from the `drive` camera. Each drive head is now turned half a turn about
+  the vertical, which keeps the slew ring on the tube's axis: the `drive` still shows the labelled box, the finned motor
+  and the conduit in front of the post. Regression: `tests/showcase-film-stills.test.js`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
@@ -541,7 +545,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ground filled the view the repeat drew as a grid. `@margoengine/terrain` now hex-tiles every layer by default
   (`TerrainLayer.tiling`, three reads at per-cell offsets; Heitz and Neyret 2018, Mikkelsen 2022), colour, bump relief
   and `TerrainMaterials` maps alike. Regression: `packages/terrain/test/hex.browser.mjs` (correlation one repeat over
-  0.997 on the grid, 0.033 hex). The Treeline stills are not re-rendered yet: check `treeline` and `alpine` first.
+  0.997 on the grid, 0.033 hex). Re-rendered all ten probes with hex (2026-11-30, lane E `.lane/tl/hex`, not
+  approved): on `treeline` the near turf's diagonal weave is gone (79 percent of the foreground pixels change, mean 22
+  levels; the turf reads random at a little less contrast, as the hex blend averages three reads); on `alpine` the
+  near rock shows no lattice before or after, only the gravel texture's own fine even speckle, which stays.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 

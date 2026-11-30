@@ -141,7 +141,9 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
           const top = v === 0 ? -0.31 : -0.12;
           box([0.33, top - localGround, 0.23], metal, [0, (localGround + top) / 2, v], undefined, support, 0.025);
           box([0.58, 0.18, 0.53], base, [0, localGround + 0.04, v], undefined, support, 0.05);
-          if (v === 0) drives.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1);
+          // Turned half a turn about the vertical, so the controller box (the model's +x face) faces the aisle the
+          // `drive` camera looks from; the slew ring stays on the tube's axis either way.
+          if (v === 0) drives.push(-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, x, y, z, 1);
           else ring([0.185, 0.185, 0.24], motor, [0, 0, v], [Math.PI / 2, 0, 0], support, 24);
         }
         continue;

@@ -3,6 +3,8 @@
 //   every azimuth, so a taupe band showed between the clouds (KB-FILMS-TREELINESTILLS1, KB-SKY-PREETHAMHORIZON1).
 // - The Solar Field drew its hero trackers with the textured module and its field trackers with one flat dark box per
 //   module, so the hero rows stood out as a lighter island with a cell grid (KB-FILMS-SOLARSTILLS1).
+// - The Solar Field placed its drive heads unturned, so the controller box (the model's +x face) sat on the post's far
+//   face from the `drive` camera, which looks at the hero drive from world -x (KB-FILMS-SOLARSTILLS1).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -40,4 +42,14 @@ test("the Solar Field's field trackers carry the hero trackers' module materials
       f = new RegExp(`\\[modules\\(${layer}, [\\d.]+\\), (\\w+)\\]`).exec(source);
     assert.ok(h && f && h[1] === f[1], `the field rows' module layer ${layer} differs from the hero rows'`);
   }
+});
+
+test("the Solar Field turns each drive head so its controller box faces the drive camera's aisle", () => {
+  const source = film('the-solar-field.js');
+  const push = /drives\.push\(([^)]*)\)/.exec(source);
+  assert.ok(push, 'the drive head placement is no longer found in the film');
+  const m = push[1].split(',').map((word) => word.trim());
+  // Column-major: the model's x axis (m[0..2]) maps to world -x and its z axis (m[8..10]) to world -z, a half turn
+  // about the vertical that keeps the slew ring on the tube's axis.
+  assert.deepEqual(m.slice(0, 11).map(Number), [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1]);
 });
