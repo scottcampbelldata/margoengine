@@ -121,3 +121,53 @@ test('FireFront: a stretch over a rise and a hollow stands on the ground under i
   assert.ok(checked > 0, 'some volume burns');
   front.dispose();
 });
+
+test("FireFront: a burning building's flames stand on the ground under its lot, not on its centre's height (town-street strip)", async () => {
+  const h = optionalGPU(),
+    // A lot on a 1 in 4 slope: 8.4 m wide, the ground 2 m lower on its downhill side than its centre.
+    ground = (x, z) => 0.25 * x + 0.5 * Math.sin(z / 3),
+    front = FireFront.attach(h.engine, {
+      size: [200, 200],
+      origin: [-100, -100],
+      cell: 4,
+      fuel: 'FM4',
+      moisture: 0.05,
+      wind: [0, 2],
+      spotting: 0,
+      columns: 0,
+      flames: 0,
+      buildingFlames: 2,
+      flameEmbers: false,
+      ground,
+      structures: [{ at: [0, 0], radius: 6 }],
+      structureExposure: 5,
+      ignitions: [{ at: [0, 0], radius: 3 }],
+    });
+  await front.ready;
+  for (let i = 0; i < 10; i++) front.advanceTime(2);
+  h.frame();
+  let checked = 0;
+  for (const flame of front.buildingFlameVolumes) {
+    const o = flame.options;
+    if (!(o.length > 0)) continue;
+    assert.equal(o.relief?.length, N * N, 'a building volume carries a relief grid');
+    const c = Math.cos(o.yaw),
+      s = Math.sin(o.yaw),
+      [hx, hz] = [o.footprint[0] / 2, o.footprint[1] / 2];
+    let planeOff = 0;
+    for (const [u, w] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0], [1, 0]]) {
+      const dx = c * u * hx + s * w * hz,
+        dz = -s * u * hx + c * w * hz,
+        plane = o.position[1] + o.slope[0] * dx + o.slope[1] * dz,
+        g = ground(o.position[0] + dx, o.position[2] + dz);
+      planeOff = Math.max(planeOff, Math.abs(g - plane));
+      // The grid spans the drawn footprint (the building's share of its lot), so it is exact on its corners.
+      if (Math.abs(u) === 1 && Math.abs(w) === 1)
+        assert.ok(Math.abs(g - plane - flameReliefAt(o.relief, u, w)) < 1e-3, `exact on a corner: ${g - plane} m`);
+    }
+    assert.ok(planeOff > 0.5, `the centre's height alone misses the ground by ${planeOff} m`);
+    checked++;
+  }
+  assert.ok(checked > 0, 'the building burns');
+  front.dispose();
+});

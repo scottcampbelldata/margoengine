@@ -267,6 +267,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open, part 2:** 100.54 is still about 1.5 points over the 99 the light gives. Not traced: light other than the sun
   and sky on the shadowed ground (the fires), or the albedo AOV against the albedo the ground is shaded with. Before
   the haze the GTAO pass is not in the light either. The bound stays at 100.
+- **Ruled out (2026-11-30):** the fires' light on the ground. With every flame volume's ground glow off (the timber
+  page with `groundAlbedo` 0 on each volume, one render) mid reads 100.08 and early 99.5, against 100.54 and 97.97
+  with it: within the 0.55 standard error, and early moves up, not down. With `fire: 'none'` the smoke goes and
+  the light with it (diffuse falls, bound 10 to 35), bounce 10.2, so that is no A/B. Next: the albedo AOV against the
+  albedo the terrain shades with (wet, burnt and detail layers), and the sky light each mask's ground sees (normals,
+  open sky).
 
 ### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
@@ -408,8 +414,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   lengths (`test/flame-relief.test.js`).
 - **Cause of the cut: open.** The town-street still with `relief` keeps the cut and the strip (a flat band with slanted
   ends, in the flame coverage mask, below a band of uncovered ground). The volume that draws it is not yet named: the
-  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. Next: dump
-  the page's `fireFront.flameVolumes` (position, footprint, kind, relief) in the shot page and the ground under each.
+  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. The page's
+  dump of every volume (0.95 s) puts the left flame on the house flame at (-1374, 878.1, 58), 19 to 27 m from the
+  camera. Building flames had no `relief` (their base on the lot centre's height); they now take it too, over the
+  share of the lot they burn on (`test/flame-relief.test.js`, burning building). The strip stays: the ground under
+  it is 14 to 15 m away and smooth (the `distance` probe has no step between the cut and the strip), nearer than any
+  house volume, and it stays with the flames' ground glow off. So something draws flame over ground nearer than the
+  volume: a second, offset draw of the same flame, or a ray end read from a different depth. Next: the strip's
+  rows in a still with the camera held, the flame pass's depth source and viewport against the scene's.
 - **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.

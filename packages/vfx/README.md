@@ -1430,8 +1430,8 @@ console.log(coverage.texture?.format); // 'r8unorm'
   building's heat over its vent (`structureVent`, 0.1 of the floor). `flame: {lights}` lights the land, smoke and
   buildings from every volume (a bare `Clustered` is shared through a `LightGroups`). They are a fixed pool: the volumes
   move between stretches and no GPU object is made as the fire spreads. `front.flames()` lists what is drawn, with the
-  ground's `slope` across each stretch, which the volume stands on, and gives each front volume the ground's `relief`
-  over that plane under its footprint, so it stands on the ground itself. Each front volume throws embers (`flameEmbers`,
+  ground's `slope` across each stretch, which the volume stands on, and gives each volume, a building's too, the
+  ground's `relief` over that plane under its footprint, so it stands on the ground itself. Each front volume throws embers (`flameEmbers`,
   default true; `front.flameEmbers` lists the effects): the hearth kit's embers scaled to a 20 m flame, born over the
   footprint a third of the flame up, their rate and launch speed growing as sqrt(L / 20) (embers loft with the plume,
   Sardoy et al. 2007), carried ahead of the front by the open wind; the ember rows of `FLAME_SETTINGS` scale them.

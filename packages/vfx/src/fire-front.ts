@@ -2276,7 +2276,9 @@ export class FireFront implements EnginePlugin {
       if (noon !== undefined) fo.noon = noon;
       else delete fo.noon;
       fo.slope = f.slope;
-      fo.relief = f.kind === 'front' ? this.reliefOf(f, (fo.relief as Float32Array | undefined) ?? new Float32Array(RELIEF_POINTS ** 2)) : undefined;
+      // A building's flames stand on the ground under its lot as a front's do: on its centre's height alone a lot on a
+      // slope buried their foot uphill and floated it downhill, its foot showing past a rise as a strip (town-street).
+      fo.relief = this.reliefOf(f, share, (fo.relief as Float32Array | undefined) ?? new Float32Array(RELIEF_POINTS ** 2));
       // Burning crowns draw as torching trees (the flame's `crowns` tree spacing) unless the scene set its own spacing.
       if (f.kind === 'front') fo.crowns = this.options.flame?.crowns ?? (f.crown >= 0.25 ? CROWN_SPACING : 0);
       this.windAt(f.x, f.z, this.midflame);
@@ -2285,17 +2287,17 @@ export class FireFront implements EnginePlugin {
     }
   }
   /**
-   * The ground under a stretch of front over its plane (`slope` through its centre) at `Flame` `relief`'s grid of
+   * The ground under a stretch of front or a burning building over its plane (`slope` through its centre) at `Flame` `relief`'s grid of
    * points over its footprint, into `out`: a stretch is up to a few flame lengths long and the ground under it rises
    * and falls by up to 0.7 flame lengths off any one plane (the timber-valley town fire), so on the plane alone the
    * flames were buried in the rises and floated over the hollows, a hard cut along their foot (KB-VFX-FLAMELOOK1).
    */
-  private reliefOf(f: FireFlame, out: Float32Array): Float32Array {
+  private reliefOf(f: FireFlame, share: number, out: Float32Array): Float32Array {
     const ground = this.options.ground ?? (() => 0),
       c = Math.cos(f.yaw),
       s = Math.sin(f.yaw),
-      hx = f.footprint[0] / 2,
-      hz = f.footprint[1] / 2,
+      hx = (f.footprint[0] * share) / 2,
+      hz = (f.footprint[1] * share) / 2,
       n = RELIEF_POINTS - 1;
     for (let j = 0; j < RELIEF_POINTS; j++)
       for (let i = 0; i < RELIEF_POINTS; i++) {
