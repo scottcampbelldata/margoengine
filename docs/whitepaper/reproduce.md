@@ -5143,6 +5143,16 @@ A separate tilted mount receives an off-centre normal impulse. The oracle uses t
 drop momentum, the lever arm in world axes and the box's analytic moment of inertia.
 The test checks the live body's response, de-duplication of the pulse and exact replay.
 
+### SEA-08 rebuilt Fitzgerald exterior
+
+Extract the supplied editable exterior insert under `test-results/fitzgerald-exterior` in a built Margo
+checkout. Run `node scripts/run-with-timeout.mjs --max=5 -- node test-results/fitzgerald-exterior/verify.mjs --4k`
+for the 4K WebGPU control and `node scripts/run-with-timeout.mjs --max=5 -- node test-results/fitzgerald-exterior/verify.mjs --compat`
+for WebGL2. Each run tests the same accepted hull at 3 s and 12 s, compares the 12 s pose with a level draw,
+and checks exact rewind and the effect of detaching the drawn wake. The visible ship, wave field and camera
+are editable. The historical report supplies the loaded draft and last reported course. The weather and
+wave phase assumptions are in the supplied source README.
+
 ### SEA-08 forward viscous roll damping
 
 Build Physics and run `node --test --test-name-pattern "forward speed roll" packages/physics/tests/coupling/seakeeping.test.js`. The case derives the prismatic roll stiffness from the waterplane moment, computes lift, eddy and friction with the ITTC equations, and checks their held moment through the coupled added-mass solve. Run `node scripts/run-with-timeout.mjs -- node packages/water/test/wake-agreement.browser.mjs --forward-course` for the moving hull capture. Repeat with `MARGO_COMPAT=1`.
