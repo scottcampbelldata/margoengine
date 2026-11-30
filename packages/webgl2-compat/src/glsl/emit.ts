@@ -39,6 +39,7 @@ import {
   typeName,
   vector,
 } from '../wgsl/types.js';
+import { structureContinues } from './continue.js';
 import { HELPERS } from './helpers.js';
 
 /** Thrown for WGSL the layer cannot translate (yet): coded `unsupported`, naming what and the milestone. */
@@ -995,8 +996,9 @@ export class StageEmitter {
         return;
       }
       case 'loop':
-        return this.loop(s.body, s.continuing, s.breakIf);
+        return this.loop(structureContinues(s.body), s.continuing, s.breakIf);
       case 'for': {
+        const body = structureContinues(s.body);
         // A GLSL for: its update runs on `continue` as WGSL's continuing does. A declared loop variable stays in the
         // header, the shape shader compilers recognise as a counted loop.
         let init = '';
@@ -1013,17 +1015,17 @@ export class StageEmitter {
         }
         const condition = s.condition ? this.value(s.condition) : '';
         const update = s.update ? this.expressionStatement(s.update) : '';
-        if (splitsHeader(init, condition, update) && nestedContinue(s.body)) {
+        if (splitsHeader(init, condition, update) && nestedContinue(body)) {
           this.line('{');
           this.depth++;
           if (init) this.line(`${init};`);
-          this.headerless(condition, s.body, update);
+          this.headerless(condition, body, update);
           this.depth--;
           this.line('}');
         } else {
           this.line(`for (${init}; ${condition}; ${update}) {`);
           this.breakable.push({ kind: 'loop' });
-          this.block(s.body);
+          this.block(body);
           this.breakable.pop();
           this.line('}');
         }
@@ -1034,11 +1036,12 @@ export class StageEmitter {
         return;
       }
       case 'while': {
-        const condition = this.value(s.condition);
-        if (splitsHeader('', condition, '') && nestedContinue(s.body)) return this.headerless(condition, s.body, '');
+        const condition = this.value(s.condition),
+          body = structureContinues(s.body);
+        if (splitsHeader('', condition, '') && nestedContinue(body)) return this.headerless(condition, body, '');
         this.line(`while (${condition}) {`);
         this.breakable.push({ kind: 'loop' });
-        this.block(s.body);
+        this.block(body);
         this.breakable.pop();
         this.line('}');
         return;
@@ -1104,7 +1107,8 @@ export class StageEmitter {
   /**
    * `loop { body continuing { c break if x } }`. With a continuing block, the body runs inside `do { } while (false)`
    * so a WGSL `continue` (a GLSL `continue` there) still reaches the continuing statements, and a WGSL `break` sets a
-   * flag that leaves the outer loop after it.
+   * flag that leaves the outer loop after it. A continuing block may read what the body declares, which the `do` would
+   * hide, so the body's own declarations come before it and the body only assigns them (KB-COMPAT-CONTINUINGSCOPE1).
    */
   private loop(body: readonly IRStmt[], continuing?: readonly IRStmt[], breakIf?: IRExpr): void {
     if (!continuing?.length && !breakIf) {
@@ -1119,9 +1123,26 @@ export class StageEmitter {
     this.line('while (true) {');
     this.depth++;
     this.line(`bool ${flag} = false;`);
+    // A pointer `let` is an alias with no GLSL declaration, so it stays where it is.
+    const outer = new Set(body.filter((s) => s.kind === 'decl' && s.local.type.kind !== 'ptr'));
+    for (const s of outer) {
+      const d = (s as Extract<IRStmt, { kind: 'decl' }>).local;
+      if (d.kind === 'local-const') this.declaration(d);
+      else this.line(`${this.decl(d.type, this.localName(d))};`);
+    }
     this.line('do {');
     this.breakable.push({ kind: 'continuing', flag });
-    this.block(body);
+    this.depth++;
+    for (const s of body) {
+      if (s.kind !== 'decl' || !outer.has(s)) this.statement(s);
+      else if (s.local.kind !== 'local-const') {
+        const d = s.local;
+        if (d.init) this.markHoists([d.init]);
+        const value = d.init ? this.value(d.init) : this.zero(d.type);
+        this.line(`${this.localName(d)} = ${value};`);
+      }
+    }
+    this.depth--;
     this.breakable.pop();
     this.line('} while (false);');
     this.line(`if (${flag}) break;`);
@@ -1537,7 +1558,6 @@ export class StageEmitter {
     const current = compound ? `${this.helper(`_vi${tag}`)}(${base.code}, ${c})` : '';
     return `${this.helper(`_vw${tag}`)}(${base.code}, ${c}, ${value(current)})`;
   }
-
 
   /** A dynamic index clamped into [0, n): WGSL keeps out-of-bounds accesses inside the array. */
   private clampedIndex(index: IRExpr, n: string, stable: boolean): string {

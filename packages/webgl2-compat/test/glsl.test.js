@@ -228,7 +228,10 @@ test('runtime vector component reads pick by selects; constant ones and arrays k
   for (const name of ['_vif2', '_vif3', '_vif4', '_vii3', '_viu3', '_vib3'])
     assert.ok(glsl.includes(`${name}(`), `${name} is used`);
   assert.match(glsl, /float _vif3\(vec3 v, int c\) \{ return \(c < 1 \? v\.x : \(c < 2 \? v\.y : v\.z\)\); \}/);
-  assert.match(glsl, /float _vif4\(vec4 v, int c\) \{ return \(c < 1 \? v\.x : \(c < 2 \? v\.y : \(c < 3 \? v\.z : v\.w\)\)\); \}/);
+  assert.match(
+    glsl,
+    /float _vif4\(vec4 v, int c\) \{ return \(c < 1 \? v\.x : \(c < 2 \? v\.y : \(c < 3 \? v\.z : v\.w\)\)\); \}/,
+  );
   assert.match(glsl, /bool _vib3\(bvec3 v, int c\)/);
   assert.match(glsl, /_vif3\(\(\w+ \* 2\.0\), int\(min\(/, 'an expression object is an argument, evaluated once');
   assert.match(glsl, /_vif3\(lw_\d+, int\(min\(/, 'a vector variable read picks too');
@@ -274,7 +277,8 @@ test('every vector write helper sets exactly component c and keeps the others bi
     for (let c = 0; c < n; c++) {
       const out = write(values.slice(0, n), c, x);
       assert.equal(out.length, n, name);
-      for (let k = 0; k < n; k++) assert.ok(Object.is(out[k], k === c ? x : values[k]), `${name} at ${c}, component ${k}`);
+      for (let k = 0; k < n; k++)
+        assert.ok(Object.is(out[k], k === c ? x : values[k]), `${name} at ${c}, component ${k}`);
     }
   }
   assert.equal(Object.keys(GLSL_HELPERS).filter((k) => /^_vw/.test(k)).length, 12);
@@ -299,8 +303,74 @@ test('loops: for keeps its header; a continuing block runs on continue and break
     'var n = 0u; for (var i = 0u; i < 8u; i++) { if (i == 2u) { continue; } n += i; } loop { n++; if (n > 40u) { continue; } continuing { n += 2u; break if n > 50u; } } return vec4u(n);',
   );
   assert.match(glsl, /for \(uint li_\d+ = 0u; \(li_\d+ < 8u\); li_\d+\+\+\)/);
-  assert.match(glsl, /do \{[\s\S]*continue;[\s\S]*\} while \(false\);/);
+  // The `continue` that ends the loop's only branch is the end of the body, so none is written (KB-FF-COMPOSETIME1).
+  assert.match(glsl, /do \{[\s\S]*\} while \(false\);/);
+  assert.equal(glsl.match(/continue;/g), null);
   assert.match(glsl, /if \(\(ln_\d+ > 50u\)\) break;/);
+});
+
+test('a continuing block reads what the body declares: the declarations come before the do (KB-COMPAT-CONTINUINGSCOPE1)', () => {
+  // The body runs inside `do { } while (false)`, a scope the continuing statements are outside of: WebGL2 refused the
+  // program with "undeclared identifier".
+  const glsl = frag(
+    '',
+    'var n = 0u; var f = 0u; loop { let two = f * 2u; var more: u32; const five = array<u32, 2>(5u, 6u); more = two + 1u; if (two > 4u) { continue; } n += two; continuing { f++; n += two + more + five[1]; break if two > 8u; } } return vec4u(n);',
+  );
+  const body = glsl.indexOf('do {');
+  for (const declaration of [
+    /uint ltwo_\d+;/,
+    /uint lmore_\d+;/,
+    /const uint lfive_\d+\[2\]|const uint\[2\] lfive_\d+/,
+  ])
+    assert.ok(
+      glsl.search(declaration) >= 0 && glsl.search(declaration) < body,
+      `${declaration}
+${glsl}`,
+    );
+  assert.match(glsl, /do \{\s*ltwo_\d+ = \(lf_\d+ \* 2u\);\s*lmore_\d+ = 0u;/);
+});
+
+test('a continue that ends a branch is written as if/else, so a loop holds none (KB-FF-COMPOSETIME1)', () => {
+  // Direct3D 11's compiler took 9.2 to 11.3 s to link one denoiser loop with its guard clause's `continue` and 0.83 s
+  // without it (native Firefox 161.0, ANGLE Direct3D 11). The count of `continue` statements is the work count: each
+  // loop below runs the same statements with none (test/d3d11-control-flow-browser.mjs runs these shapes on a GPU).
+  const shapes = {
+    thenBranch: 'if (i == 2u) { n += 1u; continue; } n += i;',
+    elseBranch: 'if (i != 2u) { n += 1u; } else { continue; } n += i;',
+    bothBranches: 'if (i == 2u) { continue; } else { n += 1u; continue; }',
+    chain: 'if (i == 1u) { continue; } let a = i + 1u; if (a == 4u) { continue; } n += a;',
+    nested: 'if (i > 1u) { if (i == 2u) { n += 1u; continue; } n += 2u; continue; } n += i;',
+    tail: 'n += i; if (i > 3u) { n += 1u; } else { n += 2u; continue; }',
+    block: 'n += 1u; { n += i; if (i == 3u) { continue; } n += 2u; }',
+    last: 'n += i; continue;',
+  };
+  for (const [name, body] of Object.entries(shapes))
+    for (const loop of [
+      `for (var i = 0u; i < 8u; i++) { ${body} }`,
+      `var i = 0u; while (i < 8u) { i++; ${body} }`,
+      `var i = 0u; loop { i++; if (i > 8u) { break; } ${body} }`,
+    ]) {
+      const glsl = frag('', `var n = 0u; ${loop} return vec4u(n);`);
+      assert.equal(
+        glsl.match(/continue;/g),
+        null,
+        `${name}: ${loop}
+${glsl}`,
+      );
+    }
+  // What follows the guard moves under its other branch, once.
+  const glsl = frag(
+    '',
+    'var n = 0u; for (var i = 0u; i < 8u; i++) { if (i == 2u) { continue; } n += 77u; } return vec4u(n);',
+  );
+  assert.match(glsl, /if \(\(li_\d+ == 2u\)\) \{\s*\} else \{\s*ln_\d+ \+= 77u;\s*\}/);
+  assert.equal(glsl.match(/77u/g).length, 1);
+  // A `continue` that does not end a branch of the body stays: moving what follows it would mean writing it twice.
+  const kept = frag(
+    '',
+    'var n = 0u; for (var i = 0u; i < 8u; i++) { if (i > 1u) { if (i == 2u) { continue; } n += 2u; } n += i; } return vec4u(n);',
+  );
+  assert.equal(kept.match(/continue;/g).length, 1);
 });
 
 test('switch clauses are scoped blocks that end in break; uint selectors take uint labels', () => {

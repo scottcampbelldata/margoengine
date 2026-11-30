@@ -3287,7 +3287,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
-### Fixed 2026-11-30: the composition step ran past its 600 s limit on Firefox (KB-FF-COMPOSETIME1, scripts; found by lane D)
+### Open 2026-11-30: the WebGL2 layer takes 7 times native Firefox's time for the composition scenes, nearly all in shader compiles (KB-FF-COMPOSETIME1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
   --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
@@ -3299,7 +3299,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   has no KHR_parallel_shader_compile and keeps no compiled program from one device to the next (the 1x and the 4x run
   of a row, with the same GLSL, took 66 and 76 s), so one browser compiled the tracer fourteen times in a row on its
   one GPU thread. An ordinary row (c2-001) took 1.2 to 1.3 s.
-- **Fix:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
+- **Still open:** the layer's 68 runs took 1,070 s where the 68 native runs took 152 s. One c2-013 run at 4x: native
+  9.7 s with 10 pipelines, the layer 65.5 s with 60 programs.
+- **Cause 1, fixed in webgl2-compat:** Direct3D 11's compiler took 9.2 to 11.3 s for one denoiser program whose 7 x 7
+  loop left an iteration with `continue`, 0.83 s with the same statements as `if`/`else`. A `continue` that ends a
+  branch is now written that way (packages/webgl2-compat/src/glsl/continue.ts; goto elimination after Erosa and
+  Hendren, "Taming control flow", ICCL 1994, https://doi.org/10.1109/ICCL.1994.288377). Old and new programs taking turns, 2
+  rounds, minimum link: the 16 changed programs sampled 36.5 s to 21.7 s (programs 12 to 15: 17.4 s to 1.8 s); the
+  others showed no change beyond the spread (6 rounds on three). Whole-scene times varied 63 to 80 s with the machine
+  busy, so no whole-scene figure is claimed. The 68-run step was not rerun.
+- **Cause 2, open:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the first colour output only, and
+  again at the first draw into the program's targets. On one 7-output tracer program a constant output at location 0
+  (not drawn) made the link 302 to 314 ms instead of 1,668 to 2,114 ms, the first draw unchanged at about 2.1 s. The
+  layer has about 15 such programs a tracer scene. WebGL2 ties location i to attachment i, so using this means moving
+  such a pipeline's attachments up by one in the layer; not built.
+- **Cause 3, open:** KB-VPT-COLDWASTE1 below.
+- **Runner change, not a fix of the above:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
   once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
   GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
   150 s scene limit are unchanged. Measured with the fix, the whole step: 276/276 pairs on native Firefox 161.0 in 436 s while other GPU work held the A6000 at 89 to 97 percent, and on Edge 158 in 105 s.
@@ -3308,6 +3323,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
   every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
   browser whose close fails (a WGSL error) fails the run".
+
+### Fixed 2026-11-30: a loop whose `continuing` read a body declaration did not compile on the WebGL2 layer (KB-COMPAT-CONTINUINGSCOPE1, webgl2-compat; found by lane D)
+
+- **Repro:** `loop { let two = f * 2u; ... continuing { n += two; f++; break if f >= 6u; } }`: "'ltwo' : undeclared
+  identifier".
+- **Cause:** the body is written inside `do { } while (false)` and the continuing statements after it, so the body's
+  declarations were out of their scope.
+- **Fix:** packages/webgl2-compat/src/glsl/emit.ts declares them before the `do`; the body assigns them.
+- **Not covered:** a pointer `let` of the body whose index the emitter puts in a temporary, read by `continuing`.
+- **Regression:** packages/webgl2-compat/test/glsl.test.js "a continuing block reads what the body declares";
+  test/d3d11-control-flow-browser.mjs shape `guardContinuing`.
+
+### Open (below Margo) 2026-11-30: native Firefox 161 reads a body `let` anew in `continuing` after its input changed (KB-FF-NAGALET1, browser; found by lane D)
+
+- **Repro:** native Firefox 161.0 WebGPU, RTX A6000: `var f=0u; loop { let two=f*2u; ... continuing { f++; acc+=two;
+  break if f>=6u; } }` adds `(f+1)*2` where WGSL gives `f*2` (three variants each 12 too high; Edge's native WebGPU and
+  the WebGL2 layer on both browsers are right). With `acc+=two` before `f++` it is right.
+- **Cause:** not traced inside the browser; the values fit the `let`'s expression being evaluated where it is used.
 
 ### Open 2026-11-30: the voxel path tracer compiles programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
 
@@ -3319,6 +3352,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   link compiles a pixel shader for one output: a 7-output staged program compiles again at its first draw (1.8 s to
   link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
   target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox.
+- **Since KB-FF-COMPOSETIME1's cause 1 (2026-11-30):** the denoiser's share is lower (its slowest kernel links in 0.9 s,
+  not 9.9 to 11.7 s); they still compile when unused.
 - **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for
   the frames before they are ready); look for a program layout whose link-time pixel shader is cheap.
 

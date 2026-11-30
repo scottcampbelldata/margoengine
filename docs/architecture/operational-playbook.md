@@ -13301,3 +13301,11 @@ and cones are unchanged; the replay hashes were regenerated.
 native Firefox 161 compiled the voxel path tracer fourteen times in a row (no KHR_parallel_shader_compile, no program
 kept between devices) and passed the 600 s limit at 1,245 s; three browsers pass 276/276 pairs in 436 s on a loaded
 RTX A6000, and Edge in 105 s. Still missing: the tracer's first-image compile cost (KB-L5a-10, KB-VPT-COLDWASTE1).
+
+## Loop exits on the WebGL2 layer (section 5 evidence, KB-FF-COMPOSETIME1 and KB-COMPAT-CONTINUINGSCOPE1, 2026-11-30)
+
+The GLSL back end writes a `continue` that ends a loop branch as `if`/`else`, because Direct3D 11's compiler spends far
+longer on the early exit (one program 9.2 to 11.3 s against 0.83 s, native Firefox 161.0, RTX A6000). Evidence: the
+work count in packages/webgl2-compat/test/glsl.test.js (no `continue` in eight guard shapes) and 18 loop and switch
+shapes matching a CPU reference on Edge (Direct3D 11 and Vulkan) and native Firefox (Direct3D 11). Missing: the full
+composition step and the tracer's image checks have not been rerun, and no Metal or OpenGL run.
