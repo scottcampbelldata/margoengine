@@ -1665,6 +1665,11 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 5, KB-SOFT-CRACKRES1 closed (Claude laptop).** The same failure as KB-SOFT-LADDERCRACKS1,
+  logged twice on 2026-11-28 and fixed by 8fa00a0154 (the test nucleates at the derived cell strain at rest). The case
+  passes with 18 cracks in 18 frames before and after afe9eb6e65. Diani point 2 rerun after afe9eb6e65, group by group:
+  RMS 0.120 and worst 0.192 (72.9 C) against the finite element model's 0.147 and 0.248, still met. Open for the row:
+  KB-SOFT-STIFFMODE1 (surface tier, point 5).
 - **2026-11-29, point 5, KB-SOFT-NODALBLOWUP1 fixed: blocks of cells at 0.4998 no longer gain energy (Claude laptop).**
   - Before: a free block of 0.4998 cells nudged at one corner gained kinetic energy every piece and went NaN at 1 to 16
     pieces of 1 to 50 passes; four landing boxes went NaN about 10 steps after landing.

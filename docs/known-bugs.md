@@ -5010,12 +5010,17 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   and treated them as individual sheets. The pass now requires a triangle body without tetrahedral cells.
   The original sliding test uses the same model, input and rounding bound after the fix.
 
-### Open 2026-11-28: a volumetric rung stops cracking under continued remeshing (KB-SOFT-CRACKRES1, physics soft volumetric)
+### Fixed 2026-11-28: a volumetric rung stops cracking under continued remeshing (KB-SOFT-CRACKRES1, physics soft volumetric)
 
 - **Repro:** `node --test --test-name-pattern="automatic cracks remain finite" packages/physics/tests/coupling/volumetric-solids.test.js`:
   the tensile ladder at strain rate 0.005 makes 8 cracks or fewer in 18 steps, where the test asks for more than 8 ("the
   rung keeps fracturing past its earlier resolution failure"). Red on main at bfb7d64cd8.
-- **Cause:** not traced yet.
+- **Cause:** the same failure as KB-SOFT-LADDERCRACKS1, logged twice the same day: the test nucleated at 0.005 ("strain
+  rate 0.005" is `tensileLadder(0, 0.005)`'s opening strain), which the rung's cells reach only in the dynamic overshoot of
+  the first steps, since a linear tetrahedron half a section deep reads half the outer fibre's strain.
+- **Fix:** 8fa00a0154 (KB-SOFT-LADDERCRACKS1): the test nucleates at the derived cell strain at rest, 0.0028. Checked
+  2026-11-29 on the kernel before KB-SOFT-NODALBLOWUP1's fix (afe9eb6e65's parent) and on afe9eb6e65: the case passes,
+  18 cracks in 18 frames, one a frame, with the rung's centre at rest 1.10 mm down on both. Regression: the case itself.
 
 ### Fixed 2026-11-28: next-hull's exact-predicate test could not load the hull source (KB-PHYS-HULLTESTLOAD1, physics tests)
 

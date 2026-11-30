@@ -433,9 +433,10 @@ test is unchanged. The test passes and both renderers reproduce the tissue respo
 
 ### SOFT-04: a volumetric rung stops cracking under continued remeshing (KB-SOFT-CRACKRES1, logged by physics lane P, 2026-11-28)
 
-`packages/physics/tests/coupling/volumetric-solids.test.js` "automatic cracks remain finite" is red on main: the tensile
-ladder at strain rate 0.005 makes 8 cracks or fewer in 18 steps where the test asks for more. Repro and state in
-`docs/known-bugs.md`; left to the SOFT-04 owner.
+`packages/physics/tests/coupling/volumetric-solids.test.js` "automatic cracks remain finite" was red on main: the tensile
+ladder at strain rate 0.005 made 8 cracks or fewer in 18 steps where the test asks for more. Closed 2026-11-29 (Claude
+laptop): the same failure as KB-SOFT-LADDERCRACKS1, fixed by 8fa00a0154; the case passes with 18 cracks in 18 frames
+before and after afe9eb6e65. State in `docs/known-bugs.md`.
 
 ## Scope: solvers only (Scott, 2026-11-26)
 
