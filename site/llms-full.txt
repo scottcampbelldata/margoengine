@@ -17555,6 +17555,14 @@ published scale and scatter without tuning to the elevations. It is a fixed-trim
 Advance in incident waves, the exact stem and a freely pitching Wigley are separate cases.
 [Park, Lee and Kim](https://doi.org/10.3744/SNAK.2014.51.5.396) · [Kajitani et al.](https://archive.org/details/DTIC_ADP003037) · [Raven, 1996](https://resolver.tudelft.nl/uuid:e407e639-2a0e-476c-bc8d-446525756f16)
 
+On the measured Wigley III head-sea case at Froude 0.30 and λ/L = 1.25, the live rigid hull gives
+heave 1.393 and pitch 1.605. The measured ratios are 1.379 and 1.749. Sigmund's computed RANS
+comparison gives 1.819 and 2.018, respectively. The current strip solution matches the published
+accuracy at this condition. The plot gives individual measurements without replicate scatter. The
+comparison uses the reported 1.01 m computed wave height at the 100 m scale, converted by Froude
+similarity to a 15.15 mm amplitude for the 3 m model. Shorter-wave and zero-speed motion cases remain open.
+[Sigmund, Table 6 and Fig. 34](https://duepublico2.uni-due.de/servlets/MCRFileNodeServlet/duepublico_derivate_00070031/Sigmund_Diss.pdf)
+
 For the S175 head-sea run at Froude 0.25, Daley's offset table supplies the independent hull geometry, and
 Fonseca and Guedes Soares supply the motion targets through Tezdogan et al. Fig. 2. On the approaching
 resonance shoulder, heave is 1.062 and 1.224 against 1.048 and 1.201 measured. The published VERES

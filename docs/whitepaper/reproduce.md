@@ -5186,6 +5186,13 @@ window supplies the heave-amplitude and pitch-slope ratios against independently
 published model and the measurements are read at the same abscissae. The heave peak and the descending
 branch residuals are recorded in `docs/limits.md`.
 
+### SEA-08 the advancing Wigley III model in head seas
+
+Build Physics and run `node --test --test-name-pattern "Wigley III measured head-sea" packages/physics/tests/coupling/wigley-motion.test.js`.
+A 3 m closed analytic Wigley III hull is towed at Froude 0.30 with heave and pitch free. The wave is
+1.25 hull lengths long. In the last five encounters the motion ratios are compared with the measured
+markers and the published RANS values at that abscissa, using normalization by wave amplitude and slope.
+
 ### SEA-08 independently measured roll decay
 
 Build Physics and run `node --test --test-name-pattern "held-out Irkal BK10" packages/physics/tests/coupling/seakeeping.test.js`. The recorded mass, shape and bearings are inputs, then the test recovers decay from five positive peaks at 120 and 240 Hz. It checks both against the published repeat standard deviation. Natural-period and bare-damping residuals are recorded alongside the comparison.

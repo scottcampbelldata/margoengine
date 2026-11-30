@@ -1276,6 +1276,16 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   numbers, printed page 23), in `packages/physics/tests/fixtures/kajitani-wigley-1983.js`. Data only; no text, figure
   or code.
 
+## Wigley III measured head-wave motion (SEA-08)
+
+- **Source:** J. M. J. Journée, *Experiments and Calculations on Four Wigley Hullforms*, 1992,
+  TU Delft report 0909, measured markers reproduced in Sebastian Sigmund, *Performance of Ships in Waves*,
+  University of Duisburg-Essen, 2018, [Fig. 34, printed p. 80](https://duepublico2.uni-due.de/servlets/MCRFileNodeServlet/duepublico_derivate_00070031/Sigmund_Diss.pdf).
+- **Taken:** The two measured ratios and the computed comparison ratios at λ/L = 1.25 and Froude 0.30,
+  read from the PDF's vector coordinates. Table 6 and Eqs. 2.5–2.6 supply the wave height and ratio
+  definitions. The reproduction states no separate licence for the measurements. Only numerical facts
+  are present in `packages/physics/tests/coupling/wigley-motion.test.js`.
+
 ## S175 container ship offsets and measured head-wave motion (SEA-08)
 
 - **Geometry:** Claude Daley, *Ship Structures*, Memorial University of Newfoundland, 2019, printed p. 52,
