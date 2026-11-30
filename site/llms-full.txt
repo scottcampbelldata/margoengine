@@ -288,10 +288,10 @@ picture and the source of each; the ones whose files are all in this repository 
 [Orrery](examples/orrery/README.md): real planet positions for any date you pick, within arcminutes, checked against
 JPL Horizons. Brass, walnut and glass under a dome, built with Margo Engine and Blender only.
 
-[![Storm Light: a lighthouse on a headland in a night storm, rendered live by Margo Engine](site/images/storm-light.jpg)](examples/storm-light/README.md)
+[![Event Horizon: a spinning black hole with its disk, bent light and jet, rendered live by Margo Engine](site/images/event-horizon.jpg)](examples/event-horizon/README.md)
 
-[Storm Light](examples/storm-light/README.md): a lighthouse in a night storm, its beam sweeping through volumetric fog
-and rain over the ocean, with lightning. Built with Margo Engine and Blender only.
+[Event Horizon](examples/event-horizon/README.md): a spinning black hole with its accretion disk, bent light and jet,
+traced through Kerr spacetime.
 
 | | | |
 | --- | --- | --- |
@@ -26348,8 +26348,44 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   answer spin at all; a level held where the last raise did not lower the turn a substep.
 - **For:** the physics lane. KB-PHYS-SARRUSLOOP1 no longer waits on this (fixed 2026-11-29, above).
 
-### Open 2026-11-28: a ball on a spinning hinge settles off its balance in proportion to its inertia (KB-PHYS-SPINBIAS1, physics solver)
+### Open 2026-11-28: a ball on a spinning hinge settles off its balance under the hinge's drag (KB-PHYS-SPINBIAS1, physics solver)
 
+- **Measured again 2026-11-30 (laptop lane), on `main` at dbcfa16e29:** a native probe (a 68 rpm `KINEMATIC_POSITION`
+  spindle turned by `set_target` each 60 Hz step, a 1 kg ball 0.292 m out on a hinge about the spindle's tangent, started on
+  Maxwell's balance with w x r and w z, an axis-3 force motor of damping 2 N m s, `adaptive_substeps` 0, 600 steps) settles
+  3.46 degrees past the balance at I = 1e-6, 3.43 at 1e-4, 3.29 at 1e-3 and 2.52 at 1e-2 (8 substeps), and at I = 1e-2
+  1.22, 0.59 and 0.29 at 16, 32 and 64: first order, larger than the figures below and largest for a light ball now. With
+  no drag it sits within 0.001 degrees of the balance. The drag of the ball's own speed (`linearDamping`) has a cause of
+  its own, KB-PHYS-DAMPKICK1 below.
+- **Tried 2026-11-30, none landed (each moved closed-form tests the wrong way):** the locks' velocity-product term J' v, the
+  second derivative of each lock's measure along the poses' straight move (an anchor arm's w x (w x r); a sliding lock's
+  e'' . s + 2 e' . u + e . g''; a distance lock's (|u|^2 - (e . u)^2) / |g|; a turning lock's (wA x t) . w_rel), added to the
+  lock rows' speed ask in the settling and pushing passes (`path_right_capped`), never in the relaxing pass, the
+  projection or a strike's probe. (a) Series h J' v / 2 (RATTLE's half): halves the offset (1.30 degrees at I = 1e-2, 0.15
+  at 64 substeps). The whole substep h is what the midpoint rule of the locked poses (PK68) asks: (b) series h J' v from the
+  kicked speeds puts the ball on the balance (-0.0011 degrees at every I at 8 substeps, -0.0005 at 16) and passes
+  `tests/joints.rs` once read from the speeds the substep began with (`MID_START`; from the kicked speeds the swinging
+  chain of fifty ran to 6e5 m), but fails `stability.rs` `a_joint_does_not_turn_its_drift_into_speed` (the bead on a rail
+  turned 1.287 rad a step overshoots its r0 w sqrt(cosh 2 w t)), `a_web_of_joints_gains_no_more_than_its_kinematic_bodies_give_it`
+  and `a_cut_push_still_takes_back_the_speed_along_the_locks`, `multibody_chain.rs`
+  `a_long_slender_chain_falls_with_no_more_energy_than_it_had`, and `couplings.rs`
+  `a_coupling_three_levels_down_a_turning_arm_holds_its_coordinates` and `a_coordinates_coupling_holds_for_ten_minutes_of_turning`.
+  (c) The rows turned with their bodies, J(x + h v) v - J(x) v at the start speeds (bounded where the series lengthens a
+  speed by (h w)^2): the ball as (b) (-0.0008 degrees), the slender chain and the cut push pass, but the web gains 1.05e16 J
+  of its kinematic bodies' 2.2e16 J at 8 substeps and the bead still overshoots: when a kinematic body spins up the start
+  speeds do not satisfy the start rows, so J(x + h v) v - J(x) v is no small turn. (d) As (c), solved as a second stage of
+  each pass on the speeds the locks were just solved to: the ball as (b), but the web runs to not a number at 1 substep.
+- **Where it stands:** the term is right where h w is small (the ball, chains, `joints.rs` all hold) and wrong past a
+  radian a substep, where the projection's nonlinear close is what holds the bead and the webs today; and a sliding lock on a
+  turning body carries a Coriolis part 2 e' . u that the existing projection and `lock_speeds` already give in part, which
+  (b) to (d) may count twice (not proven). Next: measure the bead's gap after the move and the projection's shift with and
+  without the term at 8 substeps, to see whether its Coriolis part is counted twice; then a term limited by the validity of
+  its own expansion only if that is derived, not set by trial. The probe and the four variants are described above in full.
+  Papers for the next lane: Ryckaert, Ciccotti and Berendsen 1977 (SHAKE, https://doi.org/10.1016/0021-9991(77)90098-5);
+  Andersen 1983 (RATTLE, https://doi.org/10.1016/0021-9991(83)90014-1); Baumgarte 1972 (the acceleration-level constraint
+  J v' = -J' v, https://doi.org/10.1016/0045-7825(72)90018-7); Macklin et al. 2019, "Small steps in physics simulation"
+  (https://doi.org/10.1145/3309486.3340247); Muller and Terze 2014, Lie group integration of constrained rigid bodies
+  (https://doi.org/10.1016/j.cam.2013.10.039), whose SE(3) screw move follows a hinge's circle but bends a free body's path.
 - **Repro:** a position-driven spindle turned about z at 68 rpm (`setNextRotation` each 60 Hz step), gravity -9.80665 z, a
   1 kg ball 0.292 m below the pivot on a `revolute` hinge about the spindle's tangent (anchor at the pivot) with
   `setDamping(2)`, and an isotropic inertia I from `setMassProperties`. After 10 s the arm settles past Maxwell's balance
@@ -26383,6 +26419,19 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   The Watt governor rig of `@margoengine/machinery/rigs` uses point-mass balls (I = 1e-5 m L^2) and 32 substeps, which
   settle within 0.001 degrees.
   Physics lane.
+
+### Open 2026-11-30: a body's linear damping cuts the kick the loads just gave, so a ball on a spinning hinge settles off its balance (KB-PHYS-DAMPKICK1, physics solver)
+
+- **Repro:** KB-PHYS-SPINBIAS1's native probe (68 rpm spindle, a 1 kg ball 0.292 m out on a hinge, I = 1e-2, no hinge drag) with
+  `LINEAR_DAMPING` 6 on the ball: it settles 0.621 degrees past Maxwell's balance at 8 substeps, 0.157 at 32 (the same at
+  I = 1e-6; KB-PHYS-SPINBIAS1's tried locks term leaves it at 0.621). The true drag is along the ball's path, which
+  the hinge takes, and shifts no balance.
+- **Cause (measured):** `integrate_velocities` takes damping as implicit Euler of the whole kicked speed, (v + h g) / (1 + c h),
+  before the passes give the swing its centripetal pull. At the balance the swing's speed after the kick is gravity's
+  pull alone, so the factor cuts gravity's swing pull by 1 / (1 + c h) and the arm settles where w^2 L cos(a) = g / (1 + c h):
+  da = c h cot(a) = 0.633 degrees at c = 6 / s, h = 1 / 480 s, against 0.621 measured, first order in h.
+- **Not done yet:** the damping read with the pull the substep's constraints give (after the warm start, or inside the
+  passes as a row of its own), which moves every damped body's figures; for the physics lane.
 
 ### Open 2026-11-28: the Arms-wide walk's elbows sit past straight on every frame, so the take is held off the stage (KB-RIG-ARMS2, demo take, rigging)
 
