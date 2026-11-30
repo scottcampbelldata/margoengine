@@ -21,7 +21,7 @@ export const kilnLook = {
   environment: 0.41,
   exposure: 0.11,
   bloom: 0.17,
-  shadows: { resolution: 2048, distance: 12, normalBias: 0.0031, lightSize: 0.35 },
+  shadows: { resolution: 2048, distance: 12, normalBias: 0.0031 },
 };
 
 function extrude(points, depth, bevel, holes = []) {

@@ -250,7 +250,6 @@ export async function openFilm({ title, build, night = false, far = 75, camera, 
       resolution: night ? 1536 : 2048,
       distance: night ? 55 : 9.5,
       normalBias: night ? 0.012 : 0.003,
-      lightSize: 0.2,
       ...look.shadows,
     });
     const clustered = Clustered.attach(engine, { maxLights: 32 });
