@@ -225,3 +225,50 @@ test("linen's warp is outside the band because FAST and KES-FB2 disagree on it, 
   assert.ok(Math.abs(angle - exact) <= (1 / 10.5) ** 2 * exact, `with FAST's B: ${angle} degrees against ${exact}`);
   assert.ok(Math.abs(exact - SLOPE) < 0.6, `FAST's B puts the elastica on the slope: ${exact}`);
 });
+
+test('a trimesh given a fabric and then one spring for its threads (as clothPerson makes a garment) bends by the fabric', async () => {
+  // KB-CLOTH-BENDREAD1: setSoftness replaced the whole material, so a fabric set before it lost its measured bending and the
+  // garment bent by its bend edges at the threads' spring instead: doubling or quadrupling the coat's B changed nothing. The
+  // strip is flannel's warp as above, a trimesh of the same cells, its fabric set and then one spring for its threads, held
+  // rigid here (0 Hz) so the inextensible elastica is exact for it (before the fix its bend edges went rigid too and it stood
+  // level); at B and at 2B it must settle on the elastica of that B, to the (d / L)^2 the solve is second order in.
+  const length = 0.0462,
+    segments = 10,
+    across = 3,
+    d = length / (segments + 0.5),
+    density = 0.282,
+    bound = (1 / (segments + 0.5)) ** 2;
+  const angles = [];
+  for (const scale of [1, 2]) {
+    const physics = new Physics(null);
+    physics.gravity = [0, -G, 0];
+    const soft = await SoftBodies.attach(physics),
+      vertices = [],
+      triangles = [];
+    for (let i = 0; i < segments + 2; i++) for (let j = 0; j < across; j++) vertices.push(-d / 2 + i * d, 0, j * d);
+    for (let i = 0; i + 1 < segments + 2; i++)
+      for (let j = 0; j + 1 < across; j++) {
+        const a = i * across + j,
+          b = a + across;
+        triangles.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    const fabric = { ...FABRICS.woolGabardine, arealDensity: density, bending: { warp: 0.288 * scale, weft: 0.288 * scale } },
+      body = soft
+        .create(
+          SoftBodyDesc.trimesh(vertices, triangles)
+            .setShapeMatching(false)
+            .setFabric(fabric)
+            .setSoftness(0, 1)
+            .setPinnedParticles(Array.from({ length: 2 * across }, (_, i) => i)),
+        )
+        .setLinearDamping(5);
+    for (let i = 0; i < 240; i++) physics.step();
+    const p = body.particlePositions(),
+      tip = (segments + 1) * across + 1,
+      angle = (Math.atan2(-p[3 * tip + 1], p[3 * tip]) * 180) / Math.PI,
+      exact = elastica(length, fabricBendingRigidity(0.288 * scale), density * G);
+    assert.ok(Math.abs(angle - exact) <= bound * exact, `B x${scale}: ${angle} degrees against ${exact}`);
+    angles.push(angle);
+  }
+  assert.ok(angles[1] < angles[0], `twice the rigidity droops less: ${angles}`);
+});

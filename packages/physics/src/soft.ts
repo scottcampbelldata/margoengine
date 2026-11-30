@@ -2782,10 +2782,17 @@ export class SoftBodyDesc {
     this.radius = radius;
     return this;
   }
-  /** Edge and bend edge stiffness as one spring, Rapier's `setSoftness`. */
+  /**
+   * Edge and bend edge stiffness as one spring, Rapier's `setSoftness`. A measured bending set before it ({@link setFabric},
+   * {@link SoftBodyMaterial.bending}) is kept: such a body bends by its bending elements and its bend edges rest, so the
+   * spring is its threads' alone (KB-CLOTH-BENDREAD1: replacing it bent a garment by 240 Hz bend edges, whatever its B).
+   */
   setSoftness(naturalFrequency: number, dampingRatio: number): this {
     return this.setMaterial(
-      Object.assign(SoftBodyMaterial.uniform(naturalFrequency, dampingRatio), { tearStrain: this.material.tearStrain }),
+      Object.assign(SoftBodyMaterial.uniform(naturalFrequency, dampingRatio), {
+        tearStrain: this.material.tearStrain,
+        bending: this.material.bending,
+      }),
     );
   }
   /** Replaces the material (copied). */
