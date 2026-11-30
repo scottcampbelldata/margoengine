@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25566693,
+  "total": 25568496,
   "history": [
     {
       "date": "2026-10-24",
@@ -17620,6 +17620,12 @@
       "commit": "pending",
       "reason": "View-blended whole-crown cards (KB-PROCEDURAL-CONIFERDENSE1): @margoengine/scatter 43,046 to 43,955 B gzip (ceiling 43,257 to 45,274 B), the blended ring's card turn, its per-sample share and coverage mask, the pixel and shadow-caster shares and the shell crown term; @margoengine/procedural/conifers 12,973 to 12,998 B (ceiling 12,987 to 13,388 B), the whole-crown bake and coniferLevels' four blended cards. Both measured on the workstation against the parent (origin/main 0a53f6b3f7). The card stages are a few hundred bytes of WGSL template inside the ring's own stage builder; a separate entry would need a second copy of the stage plumbing and a cross-entry import, larger than the code it holds. Ceiling measured + max(3%, 256 B).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "Two budgets main had passed, measured on the workstation per commit with the package source of each parent and child. @margoengine/ui 32,996 to 33,919 B gzip (ceiling 33,896 to 34,937 B): 32,996 to 33,917 B for UiRenderer.renderLayer and its layer option (a995acb8a3, KB-SHOT-RESOLVE3a: captions and end cards laid over the frame after the shot resolve, WebGPU and WebGL2 routes), then 33,919 B for its two coded errors (a3514ded03, KB-ERRPAGE-MAIN1). renderLayer draws with the renderer's own painters and laid-out frame, so a separate entry would have to reach into its private state. @margoengine/biomes/view 18,300 to 18,665 B (ceiling 18,463 to 19,225 B): 18,300 to 18,583 B for the horizon ring carrying the edge roughness (a0267e7477, KB-FILMS-TREELINESTILLS1), then 18,665 B for plants keeping their roots where they grew under a crater blanket (140724c475); both are WGSL and options of the view's own ring and scatter setup. Ceiling measured + max(3%, 256 B).",
+      "grew": 2
     }
   ],
   "items": {
@@ -17736,7 +17742,7 @@
     "@margoengine/biomes/toolkit": 3176,
     "@margoengine/biomes/treeline": 4663,
     "@margoengine/biomes/valley": 5060,
-    "@margoengine/biomes/view": 18463,
+    "@margoengine/biomes/view": 19225,
     "@margoengine/biomes/workers": 3188,
     "@margoengine/biomes/zones": 3875,
     "@margoengine/blender": 4905,
@@ -19216,7 +19222,7 @@
     "@margoengine/tween/scroll-pin": 2361,
     "@margoengine/tween/stagger": 1435,
     "@margoengine/tween/timeline": 3440,
-    "@margoengine/ui": 33896,
+    "@margoengine/ui": 34937,
     "@margoengine/ui/curved": 1692,
     "@margoengine/ui/dom": 8526,
     "@margoengine/ui/editor": 4906,
