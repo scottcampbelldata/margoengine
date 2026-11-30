@@ -58,10 +58,12 @@ export const FAULD_CLOUD_DECK: Readonly<{
 export const FAULD_CRATER_FIRE: Readonly<{
     bombs: 20000;
     area: 700;
-    spread: 60;
+    spread: 6;
 }>;
 
 export const FAULD_DUMP: readonly [-150, 95];
+
+export const FAULD_FIREBALL_SECONDS = 6;
 
 export const FAULD_FIRE_AT = 3;
 
@@ -394,6 +396,8 @@ export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed)
         turbulence: number;
     };
 } | undefined;
+
+export function fauldCraterFormed(dig: FauldDig): number;
 
 export function fauldDig(releases: readonly {
     readonly at: number;

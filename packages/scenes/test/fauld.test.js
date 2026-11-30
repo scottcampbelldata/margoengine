@@ -436,6 +436,13 @@ test('the crater fires burn their bed of incendiaries, and each fire follows a s
   assert.equal(o.width, bed.diameter);
   assert.deepEqual(o.smoke.color, [...INCENDIARY_4LB.smoke], 'white MgO smoke');
   assert.equal(o.smoke.prewarm, 300);
+  // Lit by the blast's own fire, the bed burns from the moment the crater forms: fr060 (film 8.5 s) shows fire at the
+  // columns' foot once the burst's fireball is out.
+  const { FAULD_FIREBALL_SECONDS, fauldCraterFormed } = await import('../dist/fauld-blast.js'),
+    formed = fauldCraterFormed(await blast.fauldDig(blast.FAULD_BLASTS));
+  assert.equal(FAULD_CRATER_FIRE.spread, FAULD_FIREBALL_SECONDS);
+  assert.ok(formed > 2 && formed < 8, `formed at ${formed} s`);
+  assert.ok(fauldCraterFire([0, 90, 0], 8.5 - formed)?.flameLength > 5, 'flames at the foot at film 8.5 s');
   // The step: made once, sized after, out on a seek back, made again on a seek forward.
   const log = [],
     make = (options) => {

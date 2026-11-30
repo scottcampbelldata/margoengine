@@ -162,6 +162,8 @@ const WIND = FAULD_WIND;
 export const FAULD_MUD_AT = 20;
 /** Film second the incendiary dump on the surface catches. */
 export const FAULD_FIRE_AT = 3;
+/** Seconds the blast's fireball burns in the column (BlastCloud `fireDuration`, a model choice). */
+export const FAULD_FIREBALL_SECONDS = 6;
 /** The incendiary dump on the surface, [x, z] metres from the crater. */
 export const FAULD_DUMP = Object.freeze([-150, 95] as const);
 
@@ -192,11 +194,20 @@ export function fauldDumpFire(t: number, height: (x: number, z: number) => numbe
  * "a blaze at the foot of the column" (21 MU / Andricks leaflet, MI-AB-0050), and rescuers fought flames in the broken
  * tunnels that day; the burst's own fire lasts seconds. The record gives no size or duration, so each bed is a model
  * choice: `bombs` 4 lb magnesium incendiaries (`INCENDIARY_4LB` of @margoengine/vfx/flame, ten minutes each, War
- * Department TM 3-330, 1942) over `area` m^2 of crater floor, catching evenly over `spread` seconds from the moment the
- * crater has formed. 20,000 bombs (11 t of magnesium) over 700 m^2: about 470 MW and 13 m flames while every bomb burns,
- * eleven minutes in all, under the bombs' own white MgO smoke.
+ * Department TM 3-330, 1942) over `area` m^2 of crater floor, lit by the blast's own fire and so catching evenly over its
+ * `spread` ({@link FAULD_FIREBALL_SECONDS}) from the moment the crater has formed. 20,000 bombs (11 t of magnesium) over
+ * 700 m^2: about 470 MW and 13 m flames while every bomb burns, ten minutes in all, under the bombs' own white MgO smoke.
  */
-export const FAULD_CRATER_FIRE = Object.freeze({ bombs: 20000, area: 700, spread: 60 });
+export const FAULD_CRATER_FIRE = Object.freeze({ bombs: 20000, area: 700, spread: FAULD_FIREBALL_SECONDS });
+
+/**
+ * The film second the crater has formed, when its fires' beds begin: its dome risen (the event's default, 0.4 of the
+ * depth) and its bowl opened.
+ */
+export function fauldCraterFormed(dig: FauldDig): number {
+  // fauldDig sets the event's start and duration.
+  return (dig.event.start ?? 0) + Math.sqrt((2 * 0.4 * dig.depth) / 9.80665) + (dig.event.duration ?? 0);
+}
 
 /** One crater fire's bed: the heat release and flame length over its burn ({@link FAULD_CRATER_FIRE}). */
 export function fauldCraterBed(): BurningBed {
@@ -343,7 +354,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       addedMass: 0.5,
       wind: WIND.speed,
       windDirection: WIND.toward,
-      fireDuration: 6,
+      fireDuration: FAULD_FIREBALL_SECONDS,
       color: tint,
       stemColor: tint,
       seed: 1944,
@@ -458,8 +469,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     let dump: Fire | undefined;
     disposers.push(() => dump?.dispose());
     // The incendiaries burning on the crater floor at each release once the crater has formed (FAULD_CRATER_FIRE).
-    // The crater has formed once its dome has risen (the event's default, 0.4 of the depth) and its bowl opened.
-    const formed = (dig.event.start ?? 0) + Math.sqrt((2 * 0.4 * dig.depth) / 9.80665) + (dig.event.duration ?? 0),
+    const formed = fauldCraterFormed(dig),
       bed = fauldCraterBed(),
       craterFires = FAULD_BLASTS.map((b) => {
         const [x, z] = b.at_;

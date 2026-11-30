@@ -415,8 +415,8 @@ apart (`FAULD_BLASTS`, 4,000 t of TNT equivalent split 55 / 45) rise as one merg
 `Clouds`), its heat FIRE-05's air share for the store's depth, its fireball FIRE-05's and its spread FIRE-03's. The
 store's rock flies and lands as physics, and the blast shakes the camera (`shake`, default true) and is the film's sound
 (`scene.explosion`, below). The incendiary dump catches at `FAULD_FIRE_AT` (`Fire` of `@margoengine/vfx/fire`), and once the crater has formed
-a bed of the store's magnesium incendiaries burns on its floor at each release for eleven minutes (`FAULD_CRATER_FIRE`,
-a model choice: 20,000 4 lb bombs over 700 m^2 catching over a minute, `burningBed` and `INCENDIARY_4LB` of
+a bed of the store's magnesium incendiaries burns on its floor at each release for ten minutes (`FAULD_CRATER_FIRE`,
+a model choice: 20,000 4 lb bombs over 700 m^2 lit by the blast's 6 s fire, `burningBed` and `INCENDIARY_4LB` of
 `@margoengine/vfx/flame`; about 13 m flames under white MgO smoke at full burn; `fauldCraterFire`), each fire following
 any seek (`fauldFireStep`); the ground heaves and the crater opens in the
 terrain's own heightmap (`GroundChange` of `@margoengine/terrain/ground-change`, `scene.crater`), sized by the crater
