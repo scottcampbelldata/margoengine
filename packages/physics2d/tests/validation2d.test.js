@@ -35,11 +35,18 @@ function period(physics, x, periods) {
   return (crossings.at(-1) - crossings[0]) / periods;
 }
 
-test('a pendulum swings at the period of its amplitude: 4 sqrt(L/g) K(sin(theta0 / 2))', () => {
-  // A disc of radius r on an arm L: a compound pendulum of length (L^2 + r^2 / 2) / L. At 10 and 90 degrees within 0.05
-  // percent: the integrator's (w h)^2 / 24 is 2e-5, the joint spring's stretch g / (L (2 pi 60 Hz)^2) 7e-5, the crossings'
-  // interpolation (w dt)^2 / 8 of a frame over four periods 3e-5.
-  for (const degrees of [10, 90]) {
+test('a pendulum swings at the period of its amplitude: 4 sqrt(L/g) K(sin(theta0 / 2)), at the default and the fine tier', () => {
+  // A disc of radius r on an arm L: a compound pendulum of length (L^2 + r^2 / 2) / L. At 10 and 90 degrees, at the
+  // default 4 substeps within 0.05 percent: the integrator's (w h)^2 / 24 is 2e-5, the joint spring's stretch
+  // g / (L (2 pi 60 Hz)^2) 7e-5, the crossings' interpolation (w dt)^2 / 8 of a frame over four periods 3e-5. At 8
+  // substeps (the fine tier, `setSolver({ substeps })`) the integrator's term falls to 5e-6 and the rest stay: within
+  // 1.5e-4.
+  for (const [substeps, bound, degrees] of [
+    [4, 5e-4, 10],
+    [4, 5e-4, 90],
+    [8, 1.5e-4, 10],
+    [8, 1.5e-4, 90],
+  ]) {
     const physics = world(),
       L = 1,
       r = 0.02,
@@ -54,10 +61,11 @@ test('a pendulum swings at the period of its amplitude: 4 sqrt(L/g) K(sin(theta0
       anchorA: [0, 0],
       anchorB: [-L * Math.sin(theta), -L * Math.cos(theta)],
     });
+    physics.setSolver({ substeps });
     const length = (L * L + (r * r) / 2) / L,
       exact = 4 * Math.sqrt(length / g) * ellipticK(Math.sin(theta / 2)),
       measured = period(physics, () => bob.position[0], 4);
-    assert.ok(Math.abs(measured / exact - 1) < 5e-4, `${degrees} degrees: ${measured} s against ${exact} s`);
+    assert.ok(Math.abs(measured / exact - 1) < bound, `${substeps} substeps, ${degrees} degrees: ${measured} s against ${exact} s`);
     physics.dispose();
   }
 });
