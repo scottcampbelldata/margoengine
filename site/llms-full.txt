@@ -6601,6 +6601,12 @@ only: no timings.
   composites a `premultiplyAlpha: 'none'` bitmap as premultiplied, and the layer tells a straight bitmap from a
   premultiplied one by such a draw, so partly transparent straight bitmaps are copied wrong
   ([known-bugs.md](known-bugs.md), KB-WEBKIT-BITMAPALPHA1). Safari 27.2 on macOS kept both copy rules on 2026-11-15.
+### Premultiplied bitmap copies on native Firefox (2026-11-30, RTX A6000, Firefox 161.0)
+
+- Accepted difference: Firefox's native `copyExternalImageToTexture` rounds colour x alpha down; the layer stores the
+  GPU's own conversion of it, as Edge's native copy does. 511 premultiplied bytes of the feature check's matrix differ,
+  all lower on Firefox, by less than one step (known-bugs.md, KB-FF-PREMULTRUNC1).
+
 ### Rerun 2026-11-27, later (Windows 11, packages built at 48cc31cce9)
 
 | Browser | Rows | Bugs |
@@ -19191,6 +19197,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crater floor (fr005, fr063, fr074, fr077, fr089) reads pale grey-white; the tunnel yard fire (fr090, `yard_fire`)
   is a near-black frame with only a faint glow at the portal. Also seen: fr001's cold open shows a bright fireball where the
   shot list asks for a dark dome of earth and a black column.
+- **Fixed 2026-11-30, the buried blast (fr001, fr002):** `BlastCloud` drew every burst at the surface. A source now
+  takes `depth` (metres of earth over it) and `dust` (kilograms of fine earth its cloud carries). A buried burst heaves
+  up a dark dome of earth (a footprint a depth in radius, rising at Sedan's measured 32 m/s) and holds its gas and fire
+  under it until it vents at `buriedVent(depth).vent`, Sedan's 3.8 s at 194 m in proportion to the depth (0.69 s for
+  Fauld's 35 m; a model choice from cube-root scaling and the Sandia jet breakthrough times, SC-4675(RR), 1963, whose
+  coefficients are not in hand). The vented cloud's fire is seen through its dust by Beer-Lambert (`fireSeen`, mineral
+  dust 0.6 m^2/g, Hand and Malm 2007): Fauld's crater load (FAULD_LOAD, about 1e7 kg) hides it entirely, so the column
+  shows no fire (fr001 remade: a grey dust column and jets, no fireball; the column still reads mid grey with a
+  mauve cast, not black, and its puffs as soft balls: open). Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+- **Fixed 2026-11-30, the crater floor colour (fr005):** the `crater-marl` ground look was a pale grey 0.55, 0.5, 0.44
+  (luminance 0.5). The spoil is red-brown Mercia Mudstone: it takes the measured reddish brown soil of the materials
+  library (ECOSTRESS 87P1087, 87P473; linear 0.27, 0.17, 0.11). Test: `packages/scenes/test/fauld.test.js`.
 - **Cause, traced so far (2026-11-29):**
   - Brown rod (fr058 to fr060): the burning dump's `Fire` smoke column (`fauld-blast` `FAULD_DUMP`). The scene gave
     the Fire no wind, so the column stood straight up the frame instead of bending over and widening in the day's
@@ -21858,15 +21876,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the layer refuses with code `unsupported`, and prints the case as not run on the layer.
 - **Regression:** packages/webgl2-compat/test/stencil-refusal.test.js.
 
-### Open 2026-11-29: native Firefox truncates when a bitmap copy premultiplies (KB-FF-PREMULTRUNC1, below Margo, webgl2-compat test; found by lane D)
+### Fixed 2026-11-30: the compat feature check held the layer to Firefox's truncating premultiply (KB-FF-PREMULTRUNC1, webgl2-compat test; the truncation is below Margo; found by lane D)
 
 - **Repro:** native Firefox 161.0, `node packages/webgl2-compat/test/features-browser.mjs`: "bitmapCopies: compat differs
   from native", e.g. `none/1/whole/up/premultiplied[76]`: native 42, compat 43.
-- **Measured:** that byte is source 85 at alpha 128: 85 x 128 / 255 = 42.67. Byte 88 is 196 at alpha 1 (0.77): native
-  0, compat 1. The layer rounds to nearest; Firefox's native copy gives the truncated value. Only these first eight
-  differences were read.
-- **Open:** the check needs an exact oracle for this conversion (as `derivativeBranch` has), holding the layer to the
-  rounded value everywhere and reporting native; the cases after `bitmapCopies` are unrun on Firefox until then.
+- **Measured (RTX A6000, driver 617.42, every byte of the 48 bitmap cases of features.html):** that byte is source 85
+  at alpha 128: 85 x 128 / 255 = 42.67. In the premultiplied copies native Firefox stores the value rounded down every
+  time (1,128 of 1,128 bytes per bitmap kind equal the floor; 270 of them are not the rounded value; byte 196 at alpha 1,
+  0.77, becomes 0). Straight copies, and canvas, sRGB, BGRA and float straight copies, are identical to the layer. Edge
+  158's native copy and the layer are identical in all 56 cases on the same GPU.
+- **Which is right:** the WebGPU specification (copyExternalImageToTexture,
+  https://gpuweb.github.io/gpuweb/#dom-gpuqueue-copyexternalimagetotexture) stores "an equivalent texel representation"
+  of the premultiplied colour and names no rounding for a value the format cannot hold. The layer stores what the GPU's
+  own conversion stores (round to nearest, within the 0.6 of a step Direct3D permits: Direct3D 11.3 Functional
+  Specification 3.2.3.6, https://microsoft.github.io/DirectX-Specs/d3d/archive/D3D11_3_FunctionalSpec.htm; on this GPU
+  30 of 1,128 bytes store the neighbour of the rounded value, e.g. 0 for 0.50 and 0.55, in Edge's native copy too).
+  Firefox's values are at most one step of the stored format (unorm8, sRGB or half) below those. The layer is
+  unchanged.
+- **Fix (the check):** on native Firefox the 27 premultiplied cases are held, byte for byte, to a native WebGPU draw of
+  straight colour x alpha into the destination format with no external image copy (features.html
+  `premultipliedByDraw`); its rgba8unorm bytes are checked against the rounded float64 value. Every other case is still
+  held to native, and native's own difference is printed (511 premultiplied bytes, all lower). No tolerance on the layer.
+- **Regression:** packages/webgl2-compat/test/bitmap-check.test.js and the `bitmapCopies` case of
+  `features-browser.mjs`; the whole step passes on native Firefox 161 and Edge 158.
+
+### Open 2026-11-30: native WebGPU reads zero from a `textureLoad` whose i32 row falls as the pixel's y rises (KB-NVD3D12-LOADFLIP1, below Margo; found by lane D)
+
+- **Repro (RTX A6000, driver 617.42, Edge 158 and native Firefox 161, both Direct3D 12):** a 7 x 5 rgba8unorm texture
+  written by `writeTexture`, a full-screen triangle with the scissor on x 1..7, y 2..6, and the fragment
+  `return textureLoad(t, vec2i(i32(p.x) - 1, 6 - i32(p.y)), 0);`. Every pixel reads zero. The rows
+  `i32(7.0 - p.y)`, `abs(6 - i32(p.y))`, `clamp(6 - i32(p.y), 0, 4)` and the unflipped `i32(p.y) - 2` read the right
+  texels, and the WebGL2 layer (ANGLE Direct3D 11) reads them with `6 - i32(p.y)` too.
+- **Cause:** not established. Two WGSL compilers (Chromium's and Firefox's) fail the same way on one driver, which
+  points below them (the Direct3D 12 shader compiler or the driver); not run on another GPU or on Vulkan. No Margo
+  package source was found to load a row this way (a search of packages/*/src for an i32 pixel y subtracted from a
+  size); that search does not cover a row computed through other names.
+- **Next:** run the repro on the AMD GPU of this workstation and on Vulkan, and compare the compiled DXIL of the failing
+  and the working row.
 
 ### Fixed 2026-11-30: the rapier parity count refused a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 
