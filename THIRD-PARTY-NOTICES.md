@@ -421,6 +421,21 @@ Changed: the source records sampled every 4 nm from 380 to 780 nm (the model) an
 test), rounded to five significant figures. The sampled tables are shared under the same licence. No program code is
 included.
 
+## Measured column-separation traces and a ball valve's flow coefficients (physics hydraulics, 2026-11-30)
+
+packages/physics/scripts/data/bergant2005-adelaide-traces.json holds heads at the valve and the midpoint every 2 ms,
+read from the vector paths of Figs. 4 and 6 of A. Bergant, U. Karadzic, J. Vitkovsky, I. Vusanovic and A. R. Simpson,
+"A discrete gas-cavity model that considers the frictional effects of unsteady pipe flow", Strojniski vestnik - Journal
+of Mechanical Engineering 51(11), 692-710 (2005), https://www.sv-jme.eu/ , retrieved 2026-11-30. Taken: the measured
+heads of the Adelaide column-separation apparatus at 0.30 and 1.40 m/s, and the authors' two model results drawn beside
+them. Measured and published data only, for comparison; a script's data file, never shipped in a package tarball.
+
+packages/physics/src/hydraulics/transient.ts (`ballValveOpening`, shipped in @margoengine/physics) holds ten numbers:
+the 1 inch column of the table "Full Bore Ball Valve Cv vs Angle for Different Diameters" (Cv at 0 to 90 degrees open)
+in AVK Southern Africa, "IPV Full Bore Ball Valve, Customer Information Document, Series 6142",
+https://www.avkvalves.co.za/ , retrieved 2026-11-30. Measured manufacturer data only, divided by the fully open value;
+no program code is included.
+
 ## Measured tennis-ball bounces (physics rigid validation, 2026-11-27)
 
 packages/physics/tests/rigid-materials.test.js holds, as test data, measured values from R. Cross, "Measurements of the

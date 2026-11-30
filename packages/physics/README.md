@@ -10361,13 +10361,17 @@ links [its help](https://margoengine.com/errors#pipe-hydraulics).
   model, void fraction 1e-7 by default), so a column parts where the pressure falls to the vapour pressure and its
   collapse makes the surge, and quasi-steady Darcy friction plus, by default, Vardy and Brown's unsteady friction.
   `friction: 'quasi-steady'` and `cavitation: 'none'` are the faster tiers; `momentumCorrection` carries the
-  velocity profile's inertia. It returns the head at the valve and the midpoint, the valve's flow and its cavity,
-  each step.
+  velocity profile's inertia. The valve is an orifice by default (`valve: 'orifice'`): its flow follows the head across
+  its opening, and the opening follows a full-bore ball valve turned at a steady rate over `closeTime`
+  (`ballValveOpening`, from a manufacturer's measured flow coefficient against angle), with `valveLoss` its open loss
+  in velocity heads (default 0.1). Such a valve passes nearly all the flow until it is nearly shut. `closure` takes any
+  opening against time, and `valve: 'flow'` prescribes the flow itself, for the textbook exact solutions. It returns the
+  head at the valve and the midpoint, the valve's flow and its cavity, each step.
 
 ```ts
-import { pipeTransient } from '@margoengine/physics/hydraulics';
+import { ballValveOpening, pipeTransient } from '@margoengine/physics/hydraulics';
 
-// A 37 m copper line rising 2 m to a valve shut in 9 ms, fed at 22 m of head at 1.4 m/s.
+// A 37 m copper line rising 2 m to a ball valve shut in 9 ms, fed at 22 m of head at 1.4 m/s.
 const run = pipeTransient(
   {
     length: 37.23, diameter: 0.0221, waveSpeed: 1319, roughness: 1.5e-6, elevation: [0, 2.03],
@@ -10377,6 +10381,7 @@ const run = pipeTransient(
 );
 const peak = Math.max(...run.valveHead);
 console.log(peak > 200, Math.min(...run.valveHead) < -8); // true true: the hammer, then the column parts
+console.log(ballValveOpening(0.5).toFixed(3)); // 0.211: half turned, a ball valve passes a fifth of its open flow
 ```
 
 These are functions with no `PhysicsWorld` solver wrapper, and the network is steady; see `docs/limits.md`.

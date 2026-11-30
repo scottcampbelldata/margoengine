@@ -86,11 +86,13 @@ export {
   solveNetwork,
 } from './network.js';
 export {
+  ballValveOpening,
   inverseRootExponentials,
   type PipeTransientInput,
   type PipeTransientRun,
   pipeTransient,
   type TransientCavitation,
   type TransientFriction,
+  type TransientValve,
   vardyBrownDecay,
 } from './transient.js';

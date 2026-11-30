@@ -3,14 +3,21 @@
 // cavity model is built on, and the range it refuses.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { inverseRootExponentials, pipeTransient, vardyBrownDecay, WATER } from '@margoengine/physics/hydraulics';
+import {
+  ballValveOpening,
+  inverseRootExponentials,
+  pipeTransient,
+  vardyBrownDecay,
+  WATER,
+} from '@margoengine/physics/hydraulics';
 
 const g = 9.81;
 const refused = (error) =>
   error?.name === 'MargoError' && error.code === 'unsupported' && error.message.includes('errors#pipe-hydraulics');
 
-/** A long steel line far above its vapour pressure, shut fast: water hammer with no cavity. */
+/** A long steel line far above its vapour pressure, its flow stopped fast: water hammer with no cavity. */
 const LINE = {
+  valve: 'flow',
   length: 600,
   diameter: 0.5,
   waveSpeed: 1200,
@@ -106,6 +113,7 @@ test("the unsteady friction's head behind a valve shut at once is the closed for
       closeTime: 1e-4,
       cavitation: 'none',
       reaches: 160,
+      valve: 'flow',
     },
     unsteady = pipeTransient({ ...pipe, friction: 'unsteady' }, 0.17),
     quasi = pipeTransient({ ...pipe, friction: 'quasi-steady' }, 0.17),
@@ -152,6 +160,41 @@ test('unsteady friction damps the hammer faster than quasi-steady friction, and 
   );
 });
 
+test("an orifice shut part way at once passes what the head behind Joukowsky's jump drives through it", () => {
+  // Wylie and Streeter (1993), section 3.4: an orifice of effective opening tau passes V = tau sqrt(2 g (H - Hd) / K),
+  // and the head behind the wave is H0 + (a / g)(v0 - V). Together, (K / 2 g tau^2) V^2 + (a / g) V - (K v0^2 / 2 g +
+  // a v0 / g) = 0. Open, it passes the steady flow and nothing moves.
+  const line = { ...LINE, valve: 'orifice', valveLoss: 0.2 },
+    open = pipeTransient({ ...line, closure: () => 1 }, 1);
+  for (const h of open.valveHead) assert.ok(Math.abs(h - open.valveHead[0]) < 1e-9, `the open valve's head ${h}`);
+  for (const tau of [0.05, 0.3]) {
+    const run = pipeTransient({ ...line, closure: (t) => (t > 0 ? tau : 1) }, 0.9),
+      a = LINE.waveSpeed,
+      v0 = LINE.velocity,
+      k = line.valveLoss,
+      p2 = k / (2 * g * tau * tau),
+      p1 = a / g,
+      p0 = -((k * v0 * v0) / (2 * g) + (a * v0) / g),
+      v = (-p1 + Math.sqrt(p1 * p1 - 4 * p2 * p0)) / (2 * p2),
+      jump = (a * (v0 - v)) / g,
+      at = run.valveHead[Math.round(0.5 / run.step)] - run.valveHead[0];
+    assert.ok(Math.abs(at - jump) < 2e-3 * jump, `tau ${tau}: the head rose ${at} m, the closed form ${jump} m`);
+  }
+});
+
+test("a full-bore ball valve's opening is AVK's measured flow coefficient against its angle", () => {
+  // AVK IPV series 6142, 1 inch: 0, 3, 5, 9, 15, 23, 35, 58, 77 and 90 Cv at 0 to 90 degrees open.
+  const cv = [0, 3, 5, 9, 15, 23, 35, 58, 77, 90];
+  for (let k = 0; k <= 9; k++) assert.ok(Math.abs(ballValveOpening(k / 9) - cv[k] / 90) < 1e-12, `${10 * k} degrees`);
+  assert.ok(Math.abs(ballValveOpening(0.5) - (15 + (23 - 15) * 0.5) / 90) < 1e-12, 'between rows, linearly');
+  assert.equal(ballValveOpening(-1), 0);
+  assert.equal(ballValveOpening(2), 1);
+  // Driven through the stroke, the valve holds most of the flow until late: the head rises in the last third of the 9 ms.
+  const run = pipeTransient({ ...LINE, valve: 'orifice', closeTime: 0.009, reaches: 2000 }, 0.012),
+    rise = (t) => run.valveHead[Math.round(t / run.step)] - run.valveHead[0];
+  assert.ok(rise(0.006) < 0.5 * rise(0.0115), `at 6 ms ${rise(0.006)} m of ${rise(0.0115)} m`);
+});
+
 test('a run is finite and bit for bit repeatable across its range, and out of it is refused with a coded error', () => {
   const runs = [
     { ...LINE, velocity: 10, reservoirHead: 50, friction: 'unsteady', cavitation: 'gas' },
@@ -174,6 +217,8 @@ test('a run is finite and bit for bit repeatable across its range, and out of it
     { ...LINE, waveSpeed: -1 },
     { ...LINE, reservoirHead: -20, velocity: 0.1 },
     { ...LINE, closure: () => 2 },
+    { ...LINE, valve: 'ball' },
+    { ...LINE, valve: 'orifice', valveLoss: 0 },
   ];
   for (const input of bad) assert.throws(() => pipeTransient(input, 1), refused, JSON.stringify(input));
   assert.throws(() => pipeTransient(LINE, 0), refused);

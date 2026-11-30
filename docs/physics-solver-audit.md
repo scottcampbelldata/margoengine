@@ -5199,7 +5199,7 @@ Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2,
   range...").
 - **Point 8, honest.** The limits entry states the transient's scope and the measured shortfall below.
 
-**Open for the full pass.**
+**Open for the full pass.** (Point 2 was met later the same day: see [the five-point pass](#hydro-07-five-point-pass).)
 - **Point 2.** On the Adelaide apparatus, with nothing fitted
   (`packages/physics/scripts/hydro07-column-separation-measured.mjs`):
   - the 0.30 m/s collapse peak is 98.46 m against 95.6 m measured;
@@ -5221,6 +5221,41 @@ Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2,
   networks.
 - **Point 6.** A sparse solver, Wasm for the characteristic loop, and work counts.
 - **Point 7.** Placed events stepped in a `PhysicsWorld`.
+
+#### HYDRO-07 five-point pass
+
+Five of the eight points, 2026-11-30: points 1, 2, 4, 5 and 8. Points 3, 6 and 7 stay open, as listed above.
+
+- **Point 2, measured.** The valve is now an orifice: its flow follows the head across it.
+  - Its default opening is a full-bore ball valve's measured flow coefficient against angle, from AVK's IPV series
+    6142 table, turned at a steady rate over the closing time.
+  - The Adelaide run takes AVK's 1 inch valve's open loss (90 Cv) and every input of Bergant et al. (2005) as stated;
+    nothing is fitted.
+  - The measured traces and the authors' model traces are read from the vector paths of their Figs. 4 and 6
+    (`packages/physics/scripts/data/bergant2005-adelaide-traces.json`, every 2 ms).
+  - With unsteady friction, against the measurement:
+
+    | | Collapse pulses at the valve | RMS, valve | RMS, midpoint |
+    |---|---|---|---|
+    | 1.40 m/s, this model | 0.396, 0.733, 1.029 s | 22.2 m | 21.1 m |
+    | 1.40 m/s, measured | 0.392, 0.734, 1.036 s | | |
+    | 1.40 m/s, the authors' model | 0.400, 0.738, 1.034 s | 26.6 m | 24.7 m |
+    | 0.30 m/s, this model | | 11.9 m | 8.9 m |
+    | 0.30 m/s, the authors' model | | 12.8 m | 9.1 m |
+
+    The transient is at least as close to the measurement as the published model, on every trace.
+  - Tests (`tests/hydraulics-transient.test.js`):
+    - an orifice shut part way at once against Wylie and Streeter's closed form, within 2e-3;
+    - the open orifice holding its steady flow to 1e-9;
+    - `ballValveOpening` against AVK's table;
+    - refusals of an unknown valve and a zero loss.
+  - The exact solutions keep `valve: 'flow'`.
+- **What is still off** (in `docs/limits.md`):
+  - the 1.40 m/s first cavity, 0.329 s against 0.318 s;
+  - its first plateau, 215.5 m against 210.9 m, 2.2% high;
+  - the 0.30 m/s collapse peak, 99.2 m against 95.6 m;
+  - the quasi-steady tier, further from the measurement than the authors' quasi-steady model.
+- The row's other regimes (friction, ram, jump, meters, Pelton, Hele-Shaw) still rest on exact solutions.
 
 ## Pass 33, 2026-11-30 (`main` at 393bbef6c)
 

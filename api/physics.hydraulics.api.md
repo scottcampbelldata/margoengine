@@ -288,8 +288,10 @@ export interface PipeTransientInput {
     readonly elevation?: readonly [number, number];
     readonly reservoirHead: number;
     readonly velocity: number;
+    readonly valve?: TransientValve;
     readonly closure?: (time: number) => number;
     readonly closeTime?: number;
+    readonly valveLoss?: number;
     readonly reaches?: number;
     readonly friction?: TransientFriction;
     readonly cavitation?: TransientCavitation;
@@ -387,6 +389,8 @@ export type TransientCavitation = 'gas' | 'none';
 
 export type TransientFriction = 'quasi-steady' | 'unsteady';
 
+export type TransientValve = 'orifice' | 'flow';
+
 export interface UniformChannel {
     readonly discharge: number;
     readonly bottomWidth: number;
@@ -417,6 +421,8 @@ export const WATER: Water;
 export interface Water extends Liquid {
     readonly temperature: number;
 }
+
+export function ballValveOpening(open: number): number;
 
 export function criticalDepth(unitDischarge: number, gravity?: number): number;
 

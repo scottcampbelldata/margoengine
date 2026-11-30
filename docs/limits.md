@@ -11063,25 +11063,32 @@ within 1e-9 m. Limits by method:
 - Pipe and channel flow are steady, except `pipeTransient`: water hammer and column separation in one
   reservoir-pipe-valve line by the method of characteristics (a staggered grid at Courant number one) with a discrete
   gas cavity at every section and Vardy-Brown unsteady friction. It covers a single uniform pipe with a reservoir at
-  one end and a closing valve at the other: no networks, branches, pumps or air valves in a transient, no
-  fluid-structure interaction, and the valve's flow is prescribed through its closure (it does not respond to the
-  head). `siphon` reports `cavitates` but does not model the broken column.
+  one end and a closing valve at the other: no networks, branches, pumps or air valves in a transient, and no
+  fluid-structure interaction. The valve is an orifice (its flow follows the head across it) into a downstream head
+  held constant. Its default opening is one full-bore ball valve's measured flow coefficient against angle (AVK IPV
+  series 6142, read linearly between 10 degree rows), turned at a steady rate. Other valves need their own `closure`.
+  `siphon` reports `cavitates` but does not model the broken column.
 - Measured: the Adelaide apparatus of Bergant et al. (2005), run as `packages/physics/scripts/hydro07-column-separation-measured.mjs`
-  with their stated inputs (37.23 m copper pipe, 1319 m/s, 9 ms closure, 22 m tank, void fraction 1e-7, their
-  momentum correction factors), nothing fitted. At 0.30 m/s the maximum valve head is 98.46 m with unsteady friction
-  and 100.09 m quasi-steady, against 95.6 m measured (transducers +-0.7%) and 95.1 m and 99.6 m for the authors'
-  own discrete gas cavity model. At 1.40 m/s the first cavity at the valve lasts 0.308 s with unsteady friction and
-  0.316 s quasi-steady, against 0.318 s measured and 0.325 s and 0.331 s for theirs. The maximum head is 216.7 m
-  (unsteady) and 212.1 m (quasi-steady) against 210.9 m measured. The unsteady friction is checked against a closed
-  form of the convolution (within 2% at 160 reaches) and lowers the 0.30 m/s collapse peak by 1.6 m. The authors'
-  text gives 95.1 m for their model, but their own figures read 97.0 m (32 reaches) and 97.9 m (128 reaches). Their
-  model lowers the peak by 2.3 m at 128 reaches. Over the whole 0.30 m/s trace at 128 reaches, the unsteady run is
-  closer to the measurement than theirs: valve RMS 9.6 m against their 12.4 m, midpoint 8.2 m against 8.9 m. At
-  1.40 m/s every collapse pulse comes early: 0.371 s against 0.392 s for the second, 62 ms by the fourth. The cause is
-  the valve's prescribed flow. It falls linearly from the start of the 9 ms stroke, so the head rises 5 ms before the
-  measured head, and the first cavity is 10 ms short. A closure that holds the flow until late in the stroke, as
-  flow through a closing ball valve does, puts the pulses at 0.392, 0.727 and 1.019 s against 0.392, 0.733 and
-  1.036 s measured. A valve whose flow follows the head is not built.
+  with their stated inputs (37.23 m copper pipe, 1319 m/s, a ball valve closed in 9 ms, 22 m tank, void fraction 1e-7,
+  their momentum correction factors). The valve has the default ball-valve opening and AVK's 1 inch valve's open loss,
+  90 Cv; nothing is fitted. The measured and the authors' traces were read from the vector paths of their Figs. 4 and 6
+  (`scripts/data/bergant2005-adelaide-traces.json`, every 2 ms). The results, with unsteady friction (the default):
+  - At 1.40 m/s, the collapse pulses at the valve arrive at 0.396, 0.733 and 1.029 s, against 0.392, 0.734 and 1.036 s
+    measured and 0.400, 0.738 and 1.034 s for the authors' model with unsteady friction.
+  - Over the whole record, the RMS against the measurement is 22.2 m at the valve and 21.1 m at the midpoint. The
+    authors' model gives 26.6 m and 24.7 m.
+  - At 0.30 m/s the RMS is 11.9 m and 8.9 m, against their 12.8 m and 9.1 m.
+  - The unsteady friction is checked against a closed form of the convolution (within 2% at 160 reaches).
+- What is still off, with unsteady friction:
+  - The 1.40 m/s first cavity lasts 0.329 s, against 0.318 s measured (0.325 s for the authors' model).
+  - Its first plateau peaks at 215.5 m, against 210.9 m measured (210.6 m for theirs): 2.2% high, past the
+    transducers' 0.7%.
+  - The 0.30 m/s collapse peak is 99.2 m, against 95.6 m measured. The authors' text gives 95.1 m for their model, but
+    their figures read 97.0 m (32 reaches) and 97.9 m (128 reaches).
+- Quasi-steady friction (the faster tier) is further from the measurement than the authors' quasi-steady model: valve
+  RMS 22.0 m against 14.1 m at 0.30 m/s, and 75.2 m against 69.8 m at 1.40 m/s.
+- With a valve whose flow is prescribed (`valve: 'flow'`) and falls linearly from the start of the stroke, the head
+  rose 5 ms early and every collapse pulse came early, 21 ms by the second at 1.40 m/s and 62 ms by the fourth.
 - Minor losses are single K values; Venturi and orifice coefficients are inputs with handbook defaults (ISO 5167-4
   machined Venturi 0.995, sharp orifice 0.61).
 - `HydraulicRam` is one lumped drive line (inertance, compliance and resistance) with an air vessel under a

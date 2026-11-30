@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25559638,
+  "total": 25560130,
   "history": [
     {
       "date": "2026-10-24",
@@ -17548,6 +17548,12 @@
       "commit": "pending",
       "reason": "Lane B KB-VFX-FLAMELOOK1 skin spread and ragged foot: vfx/flame 18,781 to 19,410 B gzip (ceiling 19,345 to 19,992, measured + 3%). WGSL in the flame shader's zone(): a second noise at the tongue scale for the skin's temperature spread (Riggan et al. 2004) and a gap noise lifting the foot. It is on the synchronous draw path of every flame; a split behind import() would delay the first frame drawn with it. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "physics/hydraulics: pipeTransient's valve becomes an orifice whose flow follows the head, with a full-bore ball valve's measured opening (ballValveOpening) and its cavity solve, and the unsteady friction keeps its whole weight: 9,418 to 9,896 B gzip on the Mac build, ceiling 9,701 to 10,193 B (measured + max(3%, 256 B)). The valve is the transient's boundary and shares its loop; a split entry would load the loop twice.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18465,7 +18471,7 @@
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
     "@margoengine/physics/hull-girder": 13727,
-    "@margoengine/physics/hydraulics": 9701,
+    "@margoengine/physics/hydraulics": 10193,
     "@margoengine/physics/hydro": 27855,
     "@margoengine/physics/ice": 7168,
     "@margoengine/physics/iceberg": 7192,

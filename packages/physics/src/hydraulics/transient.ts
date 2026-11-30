@@ -29,6 +29,32 @@ export type TransientFriction = 'quasi-steady' | 'unsteady';
 /** How low pressure is modelled: a free-gas cavity at each section (column separation), or a liquid that never parts. */
 export type TransientCavitation = 'gas' | 'none';
 
+/**
+ * How the valve's flow is set as it closes: 'orifice', its flow follows the head across its opening (Q = tau Cq
+ * sqrt(H - H_downstream), Wylie and Streeter 1993, section 3.4), or 'flow', its flow is prescribed as a share of the
+ * initial flow whatever the head (the textbook instantaneous or linear closure of the exact solutions).
+ */
+export type TransientValve = 'orifice' | 'flow';
+
+/**
+ * A full-bore ball valve's effective opening tau (its flow coefficient over the fully open one) at a fraction of its
+ * stroke open, 0 (shut) to 1 (open, the ball turned 90 degrees): the AVK IPV series 6142 full-bore ball valve's Cv
+ * against angle (AVK Southern Africa, "IPV Full Bore Ball Valve, Customer Information Document, Series 6142", the table
+ * "Full Bore Ball Valve Cv vs Angle for Different Diameters", the 1 inch column over its 90 Cv fully open), read linearly
+ * between its 10 degree rows. The opening stays small for most of the stroke: a third of full flow coefficient at 55
+ * degrees, a tenth at 30.
+ */
+export function ballValveOpening(open: number): number {
+  finite('open', open);
+  const x = open <= 0 ? 0 : open >= 1 ? 1 : open;
+  const at = x * 9,
+    k = Math.min(8, Math.floor(at));
+  return BALL_VALVE[k]! + (BALL_VALVE[k + 1]! - BALL_VALVE[k]!) * (at - k);
+}
+
+/** The AVK table's 1 inch full-bore ball valve Cv at 0, 10, ..., 90 degrees open, over its 90 fully open. */
+const BALL_VALVE = [0, 3, 5, 9, 15, 23, 35, 58, 77, 90].map((cv) => cv / 90);
+
 /** A reservoir at one end of a pipe, a valve at the other, and the valve's closure. */
 export interface PipeTransientInput {
   /** Pipe length, m. */
@@ -46,12 +72,24 @@ export interface PipeTransientInput {
   /** Initial steady velocity towards the valve, m/s. */
   readonly velocity: number;
   /**
-   * The valve's closure: its flow as a fraction of the initial flow against time, s (default a linear closure over
-   * `closeTime`). Called once a step; it must fall from 1 at t = 0.
+   * How the valve's flow is set (default 'orifice': it follows the head across the opening, as a real valve's does).
+   * 'flow' prescribes it, for the exact solutions of an instantaneous or a linear flow closure.
+   */
+  readonly valve?: TransientValve;
+  /**
+   * The valve's closure against time, s, from 1 at t = 0 to 0 shut, called once a step: for 'orifice' its effective
+   * opening tau (its flow coefficient over the open one), by default a full-bore ball valve turned at a steady rate over
+   * `closeTime` (`ballValveOpening`); for 'flow' its flow as a fraction of the initial flow, by default falling linearly
+   * over `closeTime`.
    */
   readonly closure?: (time: number) => number;
-  /** Time for a linear closure, s (default 0.009, used when `closure` is not given). */
+  /** Time the valve takes to close when `closure` is not given, s (default 0.009). */
   readonly closeTime?: number;
+  /**
+   * For 'orifice': the open valve's loss, in velocity heads of the pipe (default 0.1, the AVK 1 inch full-bore ball
+   * valve's 90 Cv on its own 25 mm bore). The head downstream is what passes the initial flow through it.
+   */
+  readonly valveLoss?: number;
   /** Computational reaches along the pipe (default 64): the step is length / (reaches * waveSpeed). */
   readonly reaches?: number;
   /** Friction model (default 'unsteady'). */
@@ -167,8 +205,15 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
     throw hydraulicsError(`A momentum correction factor lies from 1 (a flat profile) to 4/3 (laminar); got ${beta}.`);
   if (!(alpha > 0 && alpha < 1e-2))
     throw hydraulicsError(`A gas fraction is above 0 and below 0.01 (the model's dilute range); got ${alpha}.`);
-  const closeTime = input.closeTime ?? 0.009;
-  const closure = input.closure ?? ((t: number) => (t >= closeTime ? 0 : 1 - t / positive('closeTime', closeTime)));
+  const closeTime = input.closeTime ?? 0.009,
+    valve = input.valve ?? 'orifice',
+    valveLoss = input.valveLoss ?? 0.1;
+  if (valve !== 'orifice' && valve !== 'flow')
+    throw hydraulicsError(`Valve '${String(valve)}' is unknown; use 'orifice' or 'flow'.`);
+  positive('valveLoss', valveLoss);
+  const orifice = valve === 'orifice',
+    stroke = (t: number) => (t >= closeTime ? 0 : 1 - t / positive('closeTime', closeTime)),
+    closure = input.closure ?? (orifice ? (t: number) => ballValveOpening(stroke(t)) : stroke);
   const A = circleArea(D),
     dx = L / N,
     rootBeta = Math.sqrt(beta),
@@ -182,6 +227,10 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
     R = (f * dx) / (2 * g * D * A * A),
     // Gauge pressure head at which the liquid boils, m: the vapour pressure below the atmosphere.
     vapour = (liquid.vaporPressure - atmosphere) / (liquid.density * g),
+    // The orifice: open, it passes Q = Cq sqrt(H - Hd) with Cq = A sqrt(2 g / K); the head downstream is the valve's
+    // initial head less the open valve's loss at the initial flow.
+    passes = A * Math.sqrt((2 * g) / valveLoss),
+    Hd = H0 - R * Q0 * Math.abs(Q0) * N - (valveLoss * V0 * Math.abs(V0)) / (2 * g),
     z = new Float64Array(N + 1),
     H = new Float64Array(N + 1),
     Qu = new Float64Array(N + 1),
@@ -257,7 +306,7 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
     const t = s * dt,
       share = closure(t);
     if (!(share >= 0 && share <= 1))
-      throw hydraulicsError(`A closure gives the valve's share of its initial flow, 0 to 1; got ${share} at ${t} s.`);
+      throw hydraulicsError(`A closure gives the valve's opening or flow share, 0 to 1; got ${share} at ${t} s.`);
     // The staggered grid (Wylie and Streeter 1993; Bergant and Simpson 1999): at step s the sections with i + s even,
     // each from its neighbours computed at the step before, C+ along the flow from i - 1 and C- from i + 1.
     for (let i = (s & 1) === 0 ? 0 : 1; i <= N; i += 2) {
@@ -277,9 +326,50 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
         gasP[0] = gas[0]!;
         continue;
       }
+      if (i === N && orifice && share > 0) {
+        // The orifice passes tau Cq sqrt(H - Hd), signed, with Cq = A sqrt(2 g / K) so the open valve passes the initial
+        // flow at its loss (Wylie and Streeter 1993, eqs. 3.4.4 to 3.4.7). Without a cavity the valve's head is the
+        // root of (CP - H) / B = Qv(H), closed form in sqrt|H - Hd|.
+        const tauCq = share * passes,
+          flowAt = (h: number) => (h >= Hd ? tauCq * Math.sqrt(h - Hd) : -tauCq * Math.sqrt(Hd - h));
+        if (!cavity) {
+          const c = CP - Hd,
+            bq = B * tauCq,
+            u = (2 * Math.abs(c)) / (bq + Math.sqrt(bq * bq + 4 * Math.abs(c)));
+          HP[N] = Hd + (c >= 0 ? u * u : -u * u);
+          QuP[N] = (CP - HP[N]!) / B;
+          QdP[N] = QuP[N]!;
+          gasP[N] = 0;
+          continue;
+        }
+        // With a cavity: its gas law, its continuity over 2 dt and the orifice give one equation in the head,
+        // C3 / (H - z - vapour) - V - 2dt (Qv(H) - (CP - H) / B) = 0, falling strictly in H; bisected to rounding.
+        const floor = z[N]! + vapour,
+          f = (h: number) => C3[N]! / (h - floor) - gas[N]! - lap * (flowAt(h) - (CP - h) / B);
+        let lo = floor,
+          hi = Math.max(CP, Hd, floor) + 1,
+          reach = 1;
+        while (f(hi) > 0) {
+          reach *= 2;
+          hi = Math.max(CP, Hd, floor) + reach;
+        }
+        for (let k = 0; k < 200; k++) {
+          const mid = 0.5 * (lo + hi);
+          if (mid <= lo || mid >= hi) break;
+          if (mid > floor && f(mid) > 0) lo = mid;
+          else hi = mid;
+        }
+        const h = hi;
+        HP[N] = h;
+        QuP[N] = (CP - h) / B;
+        QdP[N] = flowAt(h);
+        gasP[N] = C3[N]! / (h - floor);
+        continue;
+      }
       if (i === N) {
-        // The valve passes its share of the initial flow; a cavity at the valve takes the difference.
-        const Qv = share * Q0;
+        // A shut orifice, or a prescribed flow: the valve passes its share of the initial flow; a cavity at the valve
+        // takes the difference.
+        const Qv = orifice ? 0 : share * Q0;
         if (!cavity) {
           QuP[N] = Qv;
           QdP[N] = Qv;

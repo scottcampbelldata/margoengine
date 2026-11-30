@@ -18272,7 +18272,14 @@ conservation and a closed stream function around an obstacle, and a well, all ag
   derived here from Zielke's convolution: behind a valve shut at once the C+ characteristic reaching the valve at t
   crosses a column at rest for ages 0 to t, so the valve's head gains (2 a v0 / g) ∫₀^τ W, which for Vardy and
   Brown's weight is (2 a v0 / g) erf(√(B* τ)) / (2 √B*). The 2005 paper's Figs. 3, 4 and 6 were read as data from
-  the vector paths of the published PDF (kept outside the tree): the measured traces and the authors' model traces.
+  the vector paths of the published PDF (the PDF kept outside the tree): the measured traces and the authors' model
+  traces, in `packages/physics/scripts/data/bergant2005-adelaide-traces.json`.
+  The valve (2026-11-30): Wylie and Streeter 1993, section 3.4, the orifice boundary, Q = tau Cq sqrt(H - Hd) with
+  the open loss setting Cq, solved with the C+ characteristic in closed form in sqrt|H - Hd|, and with a gas cavity
+  as one equation in the head that falls strictly, bisected (own); the instantaneous partial closure's closed form in
+  the test follows from the same orifice law and Joukowsky's jump. The ball valve's opening is the AVK IPV series 6142
+  full-bore table (Cv against angle, 1 inch), measured data, divided by its open value. No valve or transient code
+  was read.
 - Hydraulic ram: G. O. Lungudi, S. Cohen, S. Nasraoui, C. Dupont, S. G. Salinas-Rodriguez, M. Kennedy and D. Ferras,
   [Numerical and experimental analyses of hydraulic rams](https://doi.org/10.1080/00221686.2024.2401899), 2024, for the
   cycle's phases (acceleration, waste closure, delivery, recoil); the d'Aubuisson (1840) and Rankine (1872)
