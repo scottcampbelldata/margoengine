@@ -18080,7 +18080,13 @@ conservation and a closed stream function around an obstacle, and a well, all ag
   W. Zielke, [Frequency-dependent friction in transient pipe flow](https://doi.org/10.1115/1.3605049), 1968, the
   convolution; A. E. Vardy and J. M. B. Brown, [Transient turbulent friction in smooth pipe flows](https://doi.org/10.1016/S0022-460X(02)01404-7),
   2003, the turbulent weight; J. P. Vítkovský et al., 2004, the recursive sum of exponentials, as described. Own:
-  the exponential sum from the trapezoidal rule on 1/√τ = (1/√π) ∫ s^½ e^(−sτ) d(ln s).
+  the exponential sum from the trapezoidal rule on 1/√τ = (1/√π) ∫ s^½ e^(−sτ) d(ln s), its slow nodes below the
+  range summed as one geometric constant, and each step's velocity change weighted by the term's mean over the step
+  (2026-11-30, the fix for a weight 1.1% low at the run's end and a first step 2.5% short). The test's closed form is
+  derived here from Zielke's convolution: behind a valve shut at once the C+ characteristic reaching the valve at t
+  crosses a column at rest for ages 0 to t, so the valve's head gains (2 a v0 / g) ∫₀^τ W, which for Vardy and
+  Brown's weight is (2 a v0 / g) erf(√(B* τ)) / (2 √B*). The 2005 paper's Figs. 3, 4 and 6 were read as data from
+  the vector paths of the published PDF (kept outside the tree): the measured traces and the authors' model traces.
 - Hydraulic ram: G. O. Lungudi, S. Cohen, S. Nasraoui, C. Dupont, S. G. Salinas-Rodriguez, M. Kennedy and D. Ferras,
   [Numerical and experimental analyses of hydraulic rams](https://doi.org/10.1080/00221686.2024.2401899), 2024, for the
   cycle's phases (acceleration, waste closure, delivery, recoil); the d'Aubuisson (1840) and Rankine (1872)

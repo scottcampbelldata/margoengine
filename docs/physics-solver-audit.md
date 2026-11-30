@@ -5135,7 +5135,8 @@ Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2,
   compares against (Bergant et al. 2005). Quasi-steady friction and `cavitation: 'none'` are the faster tiers of the
   same call, and the lumped `HydraulicRam` stays the ram's fast model.
   - Tests: `tests/hydraulics-transient.test.js` checks Joukowsky's jump and the 4L/a period exactly, the cavity's
-    volume balance, the weighting function within 1.2%, and convergence with the reaches.
+    volume balance, the weighting function within 1e-5 with its singular start, the unsteady head against a closed form
+    of Zielke's convolution within 2%, and convergence with the reaches.
 - **Point 4, fully coupled.** No film in production uses the entry, so there is no film neighbour to couple.
 - **Point 5, robust.** Every refusal is a coded error with a help link (d358b09664). The transient refuses its range
   with codes and stops a diverging run with a coded `'failed'`. It runs finite and bit for bit repeatable from
@@ -5146,9 +5147,19 @@ Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2,
 **Open for the full pass.**
 - **Point 2.** On the Adelaide apparatus, with nothing fitted
   (`packages/physics/scripts/hydro07-column-separation-measured.mjs`):
-  - the 0.30 m/s collapse peak is 98.54 m against 95.6 m measured and 95.1 m for the authors' model;
-  - the 1.40 m/s first cavity lasts 0.308 s against 0.318 s and 0.325 s;
-  - the unsteady friction lowers the peak by 1.5 m where theirs lowers it by 4.5 m, a cause not yet found.
+  - the 0.30 m/s collapse peak is 98.46 m against 95.6 m measured;
+  - the 1.40 m/s first cavity lasts 0.308 s against 0.318 s measured and 0.325 s for the authors' model.
+  - The unsteady-friction gap is resolved (2026-11-30), with two findings:
+    - The convolution lost part of its weight. The sum was cut off at both ends, and each step's change was weighted
+      at the step's midpoint. The unsteady head was 3.6% to 5.8% short of a closed form at 160 reaches, and 25% short
+      at 40. This is fixed, with a closed-form regression test.
+    - The "factor of 3" came from the authors' text value of 95.1 m. Their figures, read from the PDF's vector paths,
+      show 97.0 m at 32 reaches and 97.9 m at 128, so their model lowers the peak by 2.3 m and this one by 1.6 m.
+    - Over the whole 0.30 m/s trace, this model is closer to the measurement than theirs: valve RMS 9.6 m against
+      12.4 m.
+  - What still fails point 2 is the 1.40 m/s timing. Every collapse pulse comes early: 21 ms by the second and 62 ms by
+    the fourth. The cause is the valve boundary: the flow falls linearly over the stroke and does not follow the head.
+    A closure that holds the flow until late in the stroke puts the pulses within 17 ms of the measured times.
   - Every other regime still has only exact-solution checks: friction, ram, jump, meters, Pelton and the Hele-Shaw
     cell.
 - **Point 3.** The EPANET breadth: extended-period runs, tanks, controls, the valve set, water quality and large

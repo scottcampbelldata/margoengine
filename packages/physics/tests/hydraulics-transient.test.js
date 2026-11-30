@@ -69,18 +69,69 @@ test('a column parts at the valve at the vapour pressure, and its cavity holds t
   );
 });
 
-test('the unsteady friction weight is exp(-B* tau) / 2 sqrt(pi tau) to a part in a hundred over the run', () => {
+test('the unsteady friction weight is exp(-B* tau) / 2 sqrt(pi tau) to a part in 10^5, and keeps its singular start', () => {
   // The sum of exponentials against the exact weight across the dimensionless times a run spans.
-  const { m, n } = inverseRootExponentials(1e-6, 1e-2);
-  for (const tau of [1e-6, 1e-5, 1e-4, 1e-3, 1e-2]) {
+  const tauMin = 1e-6,
+    tauMax = 1e-2,
+    { m, n } = inverseRootExponentials(tauMin, tauMax);
+  for (const tau of [1e-6, 1e-5, 1e-4, 1e-3, 3e-3, 1e-2]) {
     let sum = 0;
     for (let k = 0; k < m.length; k++) sum += m[k] * Math.exp(-n[k] * tau);
-    assert.ok(Math.abs(sum * Math.sqrt(Math.PI * tau) - 1) < 0.012, `at tau ${tau}: ${sum * Math.sqrt(Math.PI * tau)}`);
+    assert.ok(Math.abs(sum * Math.sqrt(Math.PI * tau) - 1) < 1e-5, `at tau ${tau}: ${sum * Math.sqrt(Math.PI * tau)}`);
   }
+  // The weight's integral over a run's first step from 0, where it is singular: 2 sqrt(T / pi). A sum cut off at
+  // tauMin lost a fortieth of it, and at tauMax its slow tail, 1.1% of the weight.
+  const T = 2 * tauMin;
+  let first = 0;
+  for (let k = 0; k < m.length; k++) first += n[k] > 0 ? (m[k] * (1 - Math.exp(-n[k] * T))) / n[k] : m[k] * T;
+  assert.ok(Math.abs(first / (2 * Math.sqrt(T / Math.PI)) - 1) < 1e-3, `the first step's integral is ${first}`);
   // Vardy and Brown (2003): B* = Re^kappa / 12.86, kappa = log10(15.29 / Re^0.0567).
   const re = 1e4,
     kappa = Math.log10(15.29 / re ** 0.0567);
   assert.ok(Math.abs(vardyBrownDecay(re) / (re ** kappa / 12.86) - 1) < 1e-12);
+});
+
+test("the unsteady friction's head behind a valve shut at once is the closed form of Zielke's convolution", () => {
+  // A valve shut at once stops the column behind the wave. Along the C+ characteristic that reaches the valve at t, the
+  // column it crosses has been at rest from 0 to t, so the convolution adds 16 nu / (g D^2) v0 W(age) per metre and
+  // the valve's head rises above the quasi-steady run's by (2 a v0 / g) int_0^tau W, with tau = 4 nu t / D^2. For
+  // Vardy and Brown's W = exp(-B* s) / 2 sqrt(pi s) that is (2 a v0 / g) erf(sqrt(B* tau)) / (2 sqrt(B*)). A wide
+  // pipe keeps the unsteady head small, so the creep it gives the stopped column (left out of the closed form) is too.
+  const pipe = {
+      length: 100,
+      diameter: 0.2,
+      waveSpeed: 1200,
+      reservoirHead: 300,
+      velocity: 0.1,
+      closeTime: 1e-4,
+      cavitation: 'none',
+      reaches: 160,
+    },
+    unsteady = pipeTransient({ ...pipe, friction: 'unsteady' }, 0.17),
+    quasi = pipeTransient({ ...pipe, friction: 'quasi-steady' }, 0.17),
+    nu = (pipe.velocity * pipe.diameter) / unsteady.reynolds,
+    decay = vardyBrownDecay(unsteady.reynolds);
+  const erf = (x) => {
+    // Maclaurin series, to rounding for the x < 1 used here.
+    let sum = 0,
+      term = x;
+    for (let k = 0; Math.abs(term) > 1e-17; k++) {
+      sum += term / (2 * k + 1);
+      term *= (-x * x) / (k + 1);
+    }
+    return (2 / Math.sqrt(Math.PI)) * sum;
+  };
+  for (const time of [0.05, 0.1, 0.15]) {
+    const i = Math.round(time / unsteady.step),
+      tau = (4 * nu * unsteady.times[i]) / pipe.diameter ** 2,
+      exact = ((2 * pipe.waveSpeed * pipe.velocity) / 9.81) * (erf(Math.sqrt(decay * tau)) / (2 * Math.sqrt(decay))),
+      got = unsteady.valveHead[i] - quasi.valveHead[i];
+    // The weight at a step's midpoint, from a sum cut off at both ends, gave 3.6% to 5.8% less.
+    assert.ok(
+      Math.abs(got / exact - 1) < 0.02,
+      `at ${time} s the unsteady head is ${got} m, the closed form ${exact} m`,
+    );
+  }
 });
 
 test('unsteady friction damps the hammer faster than quasi-steady friction, and both converge with the reaches', () => {

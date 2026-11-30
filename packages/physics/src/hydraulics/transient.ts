@@ -98,23 +98,30 @@ export interface PipeTransientRun {
 
 /**
  * Weights and rates of a sum of exponentials for 1 / sqrt(pi tau) over tau in [tauMin, tauMax]: 1/sqrt(pi tau) =
- * sum m_k exp(-n_k tau). From (1/pi) int_R e^(u/2) exp(-e^u tau) du by the trapezoidal rule in u.
+ * sum m_k exp(-n_k tau), within a part in 10^5. From (1/pi) int_R e^(u/2) exp(-e^u tau) du by the trapezoidal rule in u.
+ * The slow terms below the range are summed into one constant (rate 0) and the fast terms reach far enough above it
+ * that the integral of the weight from 0, where it is singular, is kept too: a truncated sum loses both, the weight
+ * falling short as sqrt(tau) towards tauMax and its first step's share by a fortieth.
  */
 export function inverseRootExponentials(tauMin: number, tauMax: number): { m: Float64Array; n: Float64Array } {
   positive('tauMin', tauMin);
   positive('tauMax', tauMax);
-  // e^u from well below 1/tauMax (the long tail) to well above 1/tauMin (the short tail), half a unit apart in u.
+  // e^u from below 1/tauMax (the long tail) to well above 1/tauMin (the short tail), half a unit apart in u.
   const low = ln(1 / tauMax) - 9,
-    high = ln(1 / tauMin) + 5,
+    high = ln(1 / tauMin) + 16,
     h = 0.5,
     count = Math.ceil((high - low) / h) + 1,
-    m = new Float64Array(count),
-    n = new Float64Array(count);
+    m = new Float64Array(count + 1),
+    n = new Float64Array(count + 1);
   for (let k = 0; k < count; k++) {
     const u = low + k * h;
     n[k] = exp(u);
     m[k] = (h / Math.PI) * exp(u / 2);
   }
+  // The nodes below low, u = low - j h for j >= 1, are flat over the range (exp(-e^u tau) > 1 - e^-9): their geometric
+  // sum is one constant.
+  m[count] = ((h / Math.PI) * exp((low - h) / 2)) / (1 - exp(-h / 2));
+  n[count] = 0;
   return { m, n };
 }
 
@@ -214,7 +221,10 @@ export function pipeTransient(input: PipeTransientInput, duration: number): Pipe
     const rate = sum.n[k]! + decay;
     weight[k] = sum.m[k]! / 2;
     fall[k] = exp(-2 * rate * dtau);
-    half[k] = exp(-rate * dtau);
+    // A step's change of velocity happens over the 2 dt since the section was last computed: its weight is the term's
+    // mean over that interval, (1 - e^(-2 r dtau)) / (2 r dtau), which keeps the integrable singular start of the
+    // weight (the value at the interval's midpoint loses most of the terms faster than 1 / dtau).
+    half[k] = rate > 0 ? (1 - fall[k]!) / (2 * rate * dtau) : 1;
   }
   const history = new Float64Array(unsteady ? (N + 1) * terms : 0),
     velocity = new Float64Array(N + 1).fill(V0),

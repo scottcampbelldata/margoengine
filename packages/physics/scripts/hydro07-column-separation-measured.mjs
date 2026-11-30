@@ -8,6 +8,8 @@
 // Measured: the maximum head at the valve, 95.6 m at 0.30 m/s and 210.9 m at 1.40 m/s; the first cavity at the valve
 // lasting 0.318 s at 1.40 m/s. Their discrete gas cavity model gives 99.6 m and 95.1 m (quasi-steady and unsteady
 // friction) at 0.30 m/s and 0.331 s and 0.325 s for the cavity. Transducers +-0.7%, valve timing +-0.1 ms.
+// Their figures (read from the PDF's vector paths) put their unsteady model's 0.30 m/s peak at 97.0 m (Fig. 3, 32
+// reaches) and 97.9 m (Fig. 4, 128 reaches), and their quasi-steady one at 99.7 m and 100.2 m.
 import { pipeTransient, water } from '../dist/hydraulics.js';
 
 const length = 37.23;

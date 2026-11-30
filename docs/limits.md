@@ -11034,13 +11034,20 @@ within 1e-9 m. Limits by method:
   head). `siphon` reports `cavitates` but does not model the broken column.
 - Measured: the Adelaide apparatus of Bergant et al. (2005), run as `packages/physics/scripts/hydro07-column-separation-measured.mjs`
   with their stated inputs (37.23 m copper pipe, 1319 m/s, 9 ms closure, 22 m tank, void fraction 1e-7, their
-  momentum correction factors), nothing fitted. At 0.30 m/s the maximum valve head is 98.54 m with unsteady friction
+  momentum correction factors), nothing fitted. At 0.30 m/s the maximum valve head is 98.46 m with unsteady friction
   and 100.09 m quasi-steady, against 95.6 m measured (transducers +-0.7%) and 95.1 m and 99.6 m for the authors'
   own discrete gas cavity model. At 1.40 m/s the first cavity at the valve lasts 0.308 s with unsteady friction and
-  0.316 s quasi-steady, against 0.318 s measured and 0.325 s and 0.331 s for theirs. The maximum head is 215.6 m
-  (unsteady) and 212.1 m (quasi-steady) against 210.9 m measured. The unsteady friction implemented from the
-  published weighting function lowers the 0.30 m/s collapse peak by 1.5 m where the authors' lowers it by 4.5 m, so
-  the peak is not yet at the state of the art: the cause of that difference is not found.
+  0.316 s quasi-steady, against 0.318 s measured and 0.325 s and 0.331 s for theirs. The maximum head is 216.7 m
+  (unsteady) and 212.1 m (quasi-steady) against 210.9 m measured. The unsteady friction is checked against a closed
+  form of the convolution (within 2% at 160 reaches) and lowers the 0.30 m/s collapse peak by 1.6 m. The authors'
+  text gives 95.1 m for their model, but their own figures read 97.0 m (32 reaches) and 97.9 m (128 reaches). Their
+  model lowers the peak by 2.3 m at 128 reaches. Over the whole 0.30 m/s trace at 128 reaches, the unsteady run is
+  closer to the measurement than theirs: valve RMS 9.6 m against their 12.4 m, midpoint 8.2 m against 8.9 m. At
+  1.40 m/s every collapse pulse comes early: 0.371 s against 0.392 s for the second, 62 ms by the fourth. The cause is
+  the valve's prescribed flow. It falls linearly from the start of the 9 ms stroke, so the head rises 5 ms before the
+  measured head, and the first cavity is 10 ms short. A closure that holds the flow until late in the stroke, as
+  flow through a closing ball valve does, puts the pulses at 0.392, 0.727 and 1.019 s against 0.392, 0.733 and
+  1.036 s measured. A valve whose flow follows the head is not built.
 - Minor losses are single K values; Venturi and orifice coefficients are inputs with handbook defaults (ISO 5167-4
   machined Venturi 0.995, sharp orifice 0.61).
 - `HydraulicRam` is one lumped drive line (inertance, compliance and resistance) with an air vessel under a
