@@ -117,16 +117,16 @@ test('SEA-15 the developing wall layer recovers the secondary shear rise of subm
     const height = ratio * diameter;
     const jet = { height, diameter, viscosity, density, speed };
     const normalize = (Math.sqrt(reynolds) * ratio * ratio) / (density * speed * speed);
-    const sample = (x, turbulentTransition) =>
-      normalize * tracersEntry.submergedJetWallShear({ ...jet, turbulentTransition }, height * fromX(x));
+    const sample = (x, nozzle = jet) => normalize * tracersEntry.submergedJetWallShear(nozzle, height * fromX(x));
     for (const [x, y] of observations) {
       // Apply the same plotted marker bounds as the downstream wall-jet test, including both axes.
-      const values = [sample(x - 8, true), sample(x, true), sample(x + 8, true)];
+      const values = [sample(x - 8), sample(x), sample(x + 8)];
       assert.ok(
         Math.min(...values) <= fromY(y - 10) && Math.max(...values) >= fromY(y + 10),
         `${ratio}D marker ${x}, ${y}`,
       );
-      baselineResidual += Math.log(sample(x, false) / fromY(y)) ** 2;
+      assert.equal(values[1], sample(x, { ...jet, turbulentTransition: true }));
+      baselineResidual += Math.log(sample(x, { ...jet, turbulentTransition: false }) / fromY(y)) ** 2;
       residual += Math.log(values[1] / fromY(y)) ** 2;
       count++;
     }

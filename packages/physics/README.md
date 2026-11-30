@@ -6012,16 +6012,17 @@ Fin wakes can cross origin cells before lifting grains from the live bed. For cu
 On terrain, the fin jet projects its pickup annuli onto the local bed plane and uses the impulse along the bed normal.
 
 Use `submergedJetWallShear` to sample the steady flat-bed stress from a known nozzle. Its arguments use SI units.
-Set `turbulentTransition: true` on the nozzle probe or in `bedJets` to include the secondary shear rise at
-clearances between two and four nozzle diameters. The default keeps the core and outer wall-jet model.
+The wall jet includes the measured secondary shear rise between two and four nozzle diameters by default.
+Set `turbulentTransition: false` on the nozzle probe or in `bedJets` to use the core and outer wall-jet model
+alone.
 
 ```ts
 import { submergedJetWallShear } from 'margoengine/physics/tracers';
 
 const jet = { height: 0.2, diameter: 0.1, speed: 0.426, density: 1000, viscosity: 1e-6 };
 console.log(submergedJetWallShear(jet, 0), submergedJetWallShear(jet, 0.4) > 0); // 0 true
-const developed = submergedJetWallShear({ ...jet, turbulentTransition: true }, 0.185);
-console.log(developed > submergedJetWallShear(jet, 0.185)); // true
+const core = submergedJetWallShear({ ...jet, turbulentTransition: false }, 0.185);
+console.log(submergedJetWallShear(jet, 0.185) > core); // true
 ```
 
 #### Bedrock shared by several sediment writers

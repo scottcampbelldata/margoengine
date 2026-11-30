@@ -409,7 +409,7 @@ test('BB-7 the live pectoral wall jet integrates annular pickup and replays its 
   assert.equal(exposed.jetErosion, 0);
 });
 
-test('SEA-15 the native pectoral jet can lift sand in the secondary shear layer', async () => {
+test('SEA-15 the native pectoral jet lifts sand in the secondary shear layer by default', async () => {
   const ray = {
     ...coast,
     position: [0, -0.2, 0],
@@ -437,7 +437,9 @@ test('SEA-15 the native pectoral jet can lift sand in the secondary shear layer'
     assert.equal(world.hash(), result);
     return mass;
   };
-  assert.ok((await release(true)) > (await release(false)));
+  const developed = await release();
+  assert.equal(developed, await release(true));
+  assert.ok(developed > (await release(false)));
 });
 
 test('SEA-15 a native fin jet lifts and debits the same terrain across three origin-cell axes', async () => {

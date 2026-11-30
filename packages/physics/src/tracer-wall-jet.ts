@@ -14,7 +14,7 @@ export interface SubmergedJet {
   density: number;
   /** Kinematic viscosity in square metres per second. */
   viscosity: number;
-  /** Resolve the developing turbulent wall layer past the pressure plateau at H/D from 2 through 4. Default false. */
+  /** Resolve the developing turbulent wall layer past the pressure plateau at H/D from 2 through 4. Default true. */
   turbulentTransition?: boolean;
 }
 
@@ -110,7 +110,7 @@ export function wallJetProfile(
   speed: number,
   density: number,
   viscosity: number,
-  turbulentTransition = false,
+  turbulentTransition = true,
 ): WallJetProfile {
   const ratio = height / diameter;
   const reynolds = (speed * diameter) / viscosity;
@@ -173,7 +173,7 @@ export function evaluateWallJet(jet: WallJetProfile, rOverHeight: number): numbe
 
 /** Steady wall shear in pascals at a radial distance from a submerged jet's stagnation point. */
 export function submergedJetWallShear(jet: SubmergedJet, radius: number): number {
-  const { height, diameter, speed, density, viscosity, turbulentTransition = false } = jet;
+  const { height, diameter, speed, density, viscosity, turbulentTransition = true } = jet;
   if (
     typeof turbulentTransition !== 'boolean' ||
     ![height, diameter, speed, density, viscosity, radius].every(Number.isFinite) ||

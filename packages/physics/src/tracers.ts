@@ -204,7 +204,7 @@ export interface TracerBedJets {
   grains?: TracerMaterial;
   /** Wall stress model. Default 'wall-jet', with 'footprint' for clearances below one jet diameter. */
   shear?: 'wall-jet' | 'footprint';
-  /** Resolve the developing turbulent wall layer for normal jet clearances of two to four diameters. Default false. */
+  /** Resolve the developing turbulent wall layer between two and four diameters. Defaults to true for wall-jet shear. */
   turbulentTransition?: boolean;
   /** Half the bedform height or the equivalent roughness height, m. The fin-jet default and minimum are 1% of local water depth. */
   suspensionReferenceHeight?: number;
@@ -730,7 +730,7 @@ export class TracerSolver implements Solver<TracerParams> {
         material = 'sand',
         grains: customGrains,
         shear = 'wall-jet',
-        turbulentTransition = false,
+        turbulentTransition = shear === 'wall-jet',
         suspensionReferenceHeight = 0,
         criticalShields,
         erodibility,
