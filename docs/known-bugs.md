@@ -31696,3 +31696,10 @@ The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comp
 - **Cause:** the thin lens's circle of confusion `A f |d - S| / (d (S - f))` grows as 1 over the flake's depth `d` with no bound, and the quad was sized by it; the near fade only scaled opacity from 0.4 m. A flake at the fade's start has a blur radius several times that of one 2 m out whatever its own size, and a lamp's light on it (inverse square) makes that disc the brightest thing near the lamp.
 - **Fix:** `lens.maxBlur` (default 1.2 percent of the frame's longer side) caps the circle of confusion in the vertex stage; the alpha follows the drawn size, so the flake keeps its light. Not confirmed on a rendered fz005 frame yet.
 - **Regression:** `packages/sky/test/weather-lamps.test.js` ("the circle of confusion is capped") and the shader text in `packages/sky/test/weather.test.js`.
+
+### Fixed: spray flying past a ship's lamps at night stayed dark (KB-VFX-LAMPSPRAY1, vfx/lit)
+
+- **Repro:** a lit `VFX` of white spray beside a `Clustered` deck lamp at night (the Fitzgerald storm, J2b): the spray took the sun, the ambient and, through `lit.lights`, a Lambert ball's share of the lamp, so drops between the camera and the lamp, which a real lamp lights brightest, stayed dark beside Weather's lamp-lit snow.
+- **Cause:** lit particles had no scattering path: `lights` shades each billboard as an opaque ball with the clustered BRDF, which sends almost nothing toward an eye looking into the light, while water drops scatter in a sharp forward Mie peak.
+- **Fix:** `lit.lamps` takes the `Clustered` and adds `lampScatter` of `shared/lamp-scatter.js` per pixel, the two-lobe Henyey-Greenstein phase and the lamps' falloff and cones used for snow, with `lampPhase` (default `SPRAY_PHASE`) and `lampAlbedo` (default 1) read every frame. Not yet judged on a rendered Fitzgerald frame.
+- **Regression:** `packages/vfx/test/lit-lamps.test.js`, and the lamp rows of `packages/vfx/test/lit-check.mjs` (real GPU).

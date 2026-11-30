@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25430355,
+  "total": 25432048,
   "history": [
     {
       "date": "2026-10-24",
@@ -17320,6 +17320,12 @@
       "commit": "pending",
       "reason": "@margoengine/physics/hull-girder gains section properties and Smith progressive-collapse curves (Fitzgerald structure plan J1): 4994 to 10,782 B min+gzip (scripts/quality/sizes.js method, workstation build), ceiling 5250 to 11,106 B (measured + 3%). The collapse curves reuse crush/girder resolveGirder, which the entry now bundles; a separate entry would load the same girder balance a second time for a hull that needs both its loads and its strength. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "vfx/lit and the vfx root: lit particles scatter the scene's Clustered lamps (lit.lamps, KB-VFX-LAMPSPRAY1) with the spray's two-lobe Henyey-Greenstein phase and the lamps' falloff from shared/lamp-scatter.js, as Weather's lamp-lit snow. vfx/lit 2,551 to 2,955 B gzip, vfx root 40,019 to 40,419 B gzip (laptop build); ceilings measured + max(3%, 256 B). The bytes are the option's checks, the uniform slot and one shader line inside the lit pipeline the entry already builds; a split would add a second load and pipeline variant for every lamp-lit effect. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18938,7 +18944,7 @@
     "@margoengine/usdz/skel": 4372,
     "@margoengine/usdz/subdiv": 4929,
     "@margoengine/usdz/worker": 16231,
-    "@margoengine/vfx": 40343,
+    "@margoengine/vfx": 41632,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,
     "@margoengine/vfx/clouds": 8867,
@@ -18956,7 +18962,7 @@
     "@margoengine/vfx/flocking": 27650,
     "@margoengine/vfx/gunfire": 12657,
     "@margoengine/vfx/json": 2860,
-    "@margoengine/vfx/lit": 2807,
+    "@margoengine/vfx/lit": 3211,
     "@margoengine/vfx/mesh": 4221,
     "@margoengine/vfx/node-system": 4959,
     "@margoengine/vfx/nodes": 3349,

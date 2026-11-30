@@ -530,6 +530,39 @@ with the ambient from above and the air's light from below at the defaults and a
 `node packages/vfx/test/lit-check.mjs` checks a real engine's clustered point light, a shadow caster and both again
 in an `ExactOIT` pass against the same light computed on the CPU.
 
+#### Lamp-lit spray
+
+Spray, spindrift and other small scatterers flying past a lamp at night glow round it, brightest looking toward the
+lamp: give `lit` the scene's `Clustered` as `lamps` (in place of `lights`). Each pixel then adds the light the lamps
+scatter toward the camera, `colour * lampAlbedo * colour_lamp * intensity * falloff * cone * phase`, with the lamps'
+own falloff and cones and a forward-peaked two-lobe Henyey-Greenstein phase (Henyey and Greenstein 1941; Sun et al.
+2005; Jendersie and d'Eon 2023). It is the same function Weather's `lamps` give falling snow (`shared/lamp-scatter.js`),
+so snow and spray round one lamp agree. `lampPhase` (default `SPRAY_PHASE`, forward 0.9, back -0.3, back share 0.1) and
+`lampAlbedo` (default 1) are read every frame; `lamps` is fixed at attach. The light depends only on where each
+particle is, so a seek or a replay at any frame rate draws the same glow. A `ShipSplash` (`@margoengine/water/ships`)
+drives a VFX made this way unchanged.
+
+```ts
+import {EngineKernel} from 'margoengine/core';
+import {VFX} from 'margoengine/vfx/base';
+import {lit} from 'margoengine/vfx/lit';
+import {Clustered} from 'margoengine/clustered';
+const engine = await EngineKernel.create(document.querySelector<HTMLCanvasElement>('#viewport')!, {backend:'webgpu'});
+const lamps = Clustered.attach(engine);
+// A deck lamp, warm white, 30 m reach.
+lamps.setLights([{position: [0, 6, 0], range: 30, color: [1, 0.85, 0.6], intensity: 40}]);
+// White spray thrown up past it.
+const spray = VFX.attach(engine, {
+  capacity: 8192, rate: 1500, position: [0, 1, 4], velocity: [0, 6, -2], spread: 2, gravity: [0, -9.81, 0],
+  size: 0.08, lifetime: [0.8, 1.6], color: [0.9, 0.93, 0.95, 0.6], lit: {lamps, lampAlbedo: 1},
+}, {lit});
+engine.start();
+```
+
+`lit-check.mjs` also draws a particle with a lamp behind it at 3 m and at 8 m and compares the pixels with
+`lampRadiance` on the CPU; `test/lit-lamps.test.js` checks the shader, the uniform, the bind group and that without
+`lamps` nothing changes.
+
 ### Depth buffer collision
 
 `depthCollide` makes particles bounce off anything drawn on screen, with no colliders to set up: each frame, before
