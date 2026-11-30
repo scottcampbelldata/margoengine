@@ -2334,7 +2334,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     first hashed caster arrives.
   - Proof: the crop's speck count near 0 against `-off`, and the band mean held at 0.99.
 
-### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
+### Open 2026-11-29, speed phase: a still of The Voxel Night Shop takes over an hour on a shared GPU, and its late stills over 20 minutes on an idle one (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-voxel-night-shop.shot.json --stills` (RTX A6000,
   WebGPU, two other renders on the GPU): every still past the first seconds passes the 15 minute cap; `beat-5` (32 s)
@@ -2352,6 +2352,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scene; it is not yet known whether that is the kernel's cost (ReSTIR candidates 5, the denoiser, the shaped-cell
   walk) or a per-frame setup cost. Next: GPU timestamps around each pass of one frame, by work count (paths, steps a
   path, denoiser texels), on a quiet GPU.
+- **Cause (2026-11-30, lane D, idle RTX A6000, Edge, main 813732f8a7):** the trace kernel's own cost, with no setup
+  cost beside it. GPU timestamps around every pass of eight steady frames at 3840 x 2160 with the camera moving
+  (`.lane/vstill/ts.mjs` in lane D, a `timestamp-query` wrapper of the page's passes): 668 ms a frame, of which the
+  `voxel-pathtracer trace` kernel's 35 dispatches take 618 ms, the denoiser's prepare and five a-trous passes 28 ms and
+  everything else 35 ms. A CPU profile of ten frames shows the page idle 98 percent of the time. The first frames after
+  load take 11.1, 6.5, 4.6, 3.2 and 1.9 s and are steady by the seventh (pipelines warming). Samples a frame cost
+  230 ms at 1, 497 at 2 and 669 to 797 at 4 and 8 (denoiser on and off within the spread). So 14.0 M paths with 5
+  candidates each take 0.62 s, about 22.7 M paths a second; the measured 6 s a frame was this cost with two other
+  renders on the GPU. On an idle GPU a still costs about 0.67 s a frame drawn: `beat-1` about 70 s with the warm-up,
+  `beat-5` about 9 minutes, `beat-9` about 23 minutes, a full render about 25 minutes a pass.
+- **Still open, speed phase:** the stills past about 60 s of film and a full render need more than 15 minutes on the
+  idle GPU, and several times that beside other renders. Making the kernel cheaper per path is speed work, deferred by
+  `scripts/speed-phase.json` and listed in the speed-phase work list; until then this film's stills run with the GPU to
+  themselves.
 
 ### Fixed 2026-11-29: seven showcase films could not load their inputs from the asset library (KB-FILMS-INPUTS1, showcase films)
 
