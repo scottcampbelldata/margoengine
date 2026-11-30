@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: the shot tool wrote different PNG bytes for the same pixels on Firefox (KB-FF-PNGDEBG1, tools/shot; found by lane D)
+
+- **Repro:** native Firefox 161.0, `root/test:shot`: determinism-check.mjs "stills are the probe frames only" failed at
+  `start`. The two files had the same size and 0 differing decoded values; 20 and 19 bytes differed, all inside a
+  `deBG` chunk before `IEND`.
+- **Cause:** below Margo: Firefox's `canvas.toBlob` adds that private chunk with bytes that change between encodes. The
+  shot tool wrote the page's PNG bytes as they came.
+- **Fix:** tools/shot/png-bytes.mjs leaves the `deBG` chunk out of every PNG the render writes (frames, masks,
+  mismatches, the contact sheet). Pixels and every other chunk are unchanged.
+- **Checked:** the two files of the failing Firefox run are equal once the chunk is left out. The whole
+  determinism check ran 300 s there without ending (steps 1 to 5 passed), so step 8 was not rerun on Firefox.
+- **Regression:** tests/shot-png-bytes.test.js.
+
 ### Fixed 2026-11-30: a double click on native Firefox never reached a dblclick handler (KB-FF-DBLCLICK1, scripts; found by lane D)
 
 - **Repro:** native Firefox 161.0, `sciviz/test:browser:chart-polish`: a legend's double click left the other trace
@@ -28,6 +41,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (tests/export-media-browser.mjs).
 - **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
   188): the brightest is 255", and the step passed its 600 s limit.
+- **sky test:gpu** (not yet run on Edge in this pass): "the mask keeps the streaks TAA averages away": plain
+  1.36, masked 2.45.
 - **Cause:** not established.
 
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)

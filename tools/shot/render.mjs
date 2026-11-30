@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { Cutscene } from '@margoengine/cutscene';
 import { openBrowser } from '../../scripts/browser.js';
 import { installShotDriver } from './driver.js';
+import { pngBytes } from './png-bytes.mjs';
 import { blueNoise } from './pixels.js';
 import { pixelScript } from './pixel-script.mjs';
 import { checkShotFileSettings, shotKeyedValuesAt, shotValuesAt } from './scene-settings.mjs';
@@ -527,7 +528,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
           if (!write) continue;
           mkdirSync(join(out, 'aovs', name), { recursive: true });
           record.aovs[name].file = `aovs/${name}/${frameName(kept)}`;
-          writeFileSync(join(out, record.aovs[name].file), Buffer.from(mask.png, 'base64'));
+          writeFileSync(join(out, record.aovs[name].file), pngBytes(mask.png));
           if (!mask.exact) continue;
           record.aovs[name].exact = record.aovs[name].file.replace(/png$/, 'f32');
           writeFileSync(join(out, record.aovs[name].exact), Buffer.from(mask.exact, 'base64'));
@@ -539,7 +540,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
       }
       if (write) {
         record.file = `frames/${frameName(kept)}`;
-        writeFileSync(join(out, record.file), Buffer.from(result.png, 'base64'));
+        writeFileSync(join(out, record.file), pngBytes(result.png));
         if (result.precise) {
           record.precise = record.file.replace(/png$/, 'rgb32f');
           writeFileSync(join(out, record.precise), Buffer.from(result.precise, 'base64'));
@@ -549,7 +550,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
         if (written < MISMATCH_FILES && result.png) {
           mkdirSync(join(out, 'mismatch'), { recursive: true });
           record.mismatch = `mismatch/${frameName(kept).replace('.png', `.${label}.png`)}`;
-          writeFileSync(join(out, record.mismatch), Buffer.from(result.png, 'base64'));
+          writeFileSync(join(out, record.mismatch), pngBytes(result.png));
         }
       }
       done.push(record);
@@ -558,7 +559,7 @@ export async function renderOnce(browser, file, { out, label, write, expect, onl
     }
     if (write) {
       const contact = await page.evaluate(() => globalThis.__margoShot.sheet());
-      if (contact) writeFileSync(join(out, 'contact.png'), Buffer.from(contact, 'base64'));
+      if (contact) writeFileSync(join(out, 'contact.png'), pngBytes(contact));
     }
     if (errors.length) throw new Error(`the page reported errors:\n  ${errors.slice(0, 10).join('\n  ')}`);
     if (capture && shot.msaa && capture.samples !== shot.msaa)
