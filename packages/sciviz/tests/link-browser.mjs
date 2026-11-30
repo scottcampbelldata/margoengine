@@ -11,6 +11,14 @@ for (const compat of [false, true]) {
   browser.page.setDefaultTimeout(120000);
   try {
     await browser.page.waitForFunction(() => document.querySelector('#viewport').dataset.ready === 'true');
+    // The pointer events built below carry the real mouse's id: setPointerCapture takes only an active pointer's, and
+    // the mouse's is 1 in Chromium and 0 in Firefox (KB-SCIVIZ-FFPOINTERID1).
+    await browser.page.evaluate(() =>
+      addEventListener('pointermove', (e) => (window.mousePointerId = e.pointerId), { capture: true }),
+    );
+    await browser.page.mouse.move(1, 1);
+    await browser.page.mouse.move(2, 2);
+    await browser.page.waitForFunction(() => window.mousePointerId !== undefined);
     const result = await browser.page.evaluate(async () => {
       const demo = await import('/examples/sciviz-stars.ts');
       const { SelectionStore, bindSelection } = await import('/packages/sciviz/dist/link.js');
@@ -78,7 +86,14 @@ for (const compat of [false, true]) {
         check(at, 'a histogram bin is under the pointer somewhere');
         const fire = (type, x, y) =>
           host.dispatchEvent(
-            new PointerEvent(type, { clientX: x, clientY: y, button: 0, pointerId: 1, bubbles: true, cancelable: true }),
+            new PointerEvent(type, {
+              clientX: x,
+              clientY: y,
+              button: 0,
+              pointerId: window.mousePointerId,
+              bubbles: true,
+              cancelable: true,
+            }),
           );
         const press = (from, to) => {
           fire('pointerdown', from.x, from.y);

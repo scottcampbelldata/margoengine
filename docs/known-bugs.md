@@ -2594,6 +2594,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   pixel darkened, none leaked. The cascade page's numbers do not move with the light size and it is unchanged.
 - **Regression:** the same command, in `shadows`' `test:gpu:virtual-filters`.
 
+### Fixed 2026-11-30: the cinematic check waited for the queue after every sample and timed out on Firefox (KB-FF-DONEPOLL1, sciviz test; the wait's length is below Margo; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node scripts/browser-root.mjs tests/cinematic-browser.mjs` in packages/sciviz:
+  "Cinematic accumulation timed out" (256 samples, a 20 s limit).
+- **Measured (RTX A6000, no engine code, 50 empty submits each):** `queue.onSubmittedWorkDone()` takes 100.38 ms on
+  Firefox 161 and 0.21 ms on Edge 158; `mapAsync` after a submit 100.3 ms against 0.14 ms. Firefox answers on a tick of
+  about 100 ms, so 256 waits take 25.6 s whatever is drawn. Any loop that waits once per frame runs at about 10 frames
+  a second there, which is worth knowing for exports and readbacks (not measured in this change).
+- **Fix:** the check waits once per 16 frames. The same frames are rendered and every assertion is unchanged; Edge's
+  results are identical to before, and the check passes on Firefox within the same limit.
+- **Regression:** packages/sciviz/tests/cinematic-browser.mjs (`sciviz test:browser:2`).
+
+### Fixed 2026-11-30: the link check pressed with a pointer id only Chromium holds (KB-SCIVIZ-FFPOINTERID1, sciviz test; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node scripts/browser-root.mjs tests/link-browser.mjs`: four page errors,
+  "Element.setPointerCapture: Invalid pointer id" and the same for `releasePointerCapture`.
+- **Cause:** the check built its `PointerEvent`s with `pointerId: 1`. Capture takes only an active pointer's id (Pointer
+  Events, "Setting pointer capture", https://www.w3.org/TR/pointerevents3/#setting-pointer-capture); the mouse's is 1
+  in Chromium and 0 in Firefox. A real event's id is always active, so the package is unchanged.
+- **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
+- **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
+
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
 - **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
@@ -2604,7 +2626,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **procedural test:gpu:** "In-flight lost bake did not fail with a code". Fixed (KB-FF-BAKELOSS1); the step passes.
 - **react test:browser:extras:** "the lowercase tag hint prints, got Error". Fixed (KB-FF-HINTTEXT1).
 - **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
-- **sciviz test:browser:2:** "Cinematic accumulation timed out".
+- **sciviz test:browser:2:** "Cinematic accumulation timed out". Fixed (KB-FF-DONEPOLL1); the step then failed in
+  link-browser.mjs. Fixed (KB-SCIVIZ-FFPOINTERID1); each of its eleven checks then passed there.
 - **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
 - **sciviz test:browser:export-media:** "mp4 dimensions and deterministic duration".
 - **webgl2-compat test:gpu:** features-browser.mjs:131, "msaaAspects (compat) threw": this Firefox's WebGL2 has no

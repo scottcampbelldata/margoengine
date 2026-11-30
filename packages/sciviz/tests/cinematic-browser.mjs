@@ -51,11 +51,13 @@ for (const compat of [false, true]) {
       });
       const c = cinematicVolume(f, volume, { ambient: [1, 1, 1], light: [0, 0, 0] });
       await f.ready();
+      // The queue is waited for once per 16 frames, not each: Firefox answers a wait on its next 100 ms tick, so 256
+      // waits alone pass the limit (KB-FF-DONEPOLL1). A frame adds at most one sample, as before.
       async function accumulate(samples) {
         const deadline = performance.now() + 20000;
         while (c.samples < samples) {
           if (performance.now() >= deadline) throw Error('Cinematic accumulation timed out');
-          f.engine.render();
+          for (let i = 0; i < 16 && c.samples < samples; i++) f.engine.render();
           await f.renderer.device.queue.onSubmittedWorkDone();
         }
       }
