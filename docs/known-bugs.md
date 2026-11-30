@@ -3486,12 +3486,15 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   own coverage, or change the case to a sky with structure (a clear preset). Either changes what the check accepts, so
   neither is done here.
 - **Decision and fix (2026-11-29, coordinator, by best practice):** the case tests whether roughness shows, and an
-  overcast sky hides a dielectric's roughness physically, so the 1,000 bar is now read under the clear noon preset
-  with its sun (`window.check.outfit(rough, off, 'noon')`); the bar is unchanged. Measured (Intel Arc 140V, WebGPU):
-  prop 1,288 and outfit 7,834 changed pixels under noon. The joined-against-left-out half stays under the overcast
-  sky (prop 1,011 against 0, outfit 7,545 against 0), because under a sun a left-out model reads its roughness too
+  overcast sky hides a dielectric's roughness physically, so the case also reads the 1,000 bar under the clear noon
+  preset with its sun (`window.check.outfit(rough, off, 'noon')`). Both halves keep the 1,000 bar: the overcast half
+  needs more than 1,000 changed pixels and more than twice the left-out count, the noon half more than 1,000.
+  Measured (Intel Arc 140V, WebGPU): noon, prop 1,288 and outfit 7,834; overcast, prop 1,011 against 0 left out and
+  outfit 7,545 against 0, the same in five runs in one browser session (no spread on this device). The joined-against-
+  left-out comparison stays under the overcast sky because under a sun a left-out model reads its roughness too
   through the sun's own highlight (noon left out: prop 1,204, outfit 6,988), so no count can tell the sky's part
-  there. No material bug: with the sun's direct light off, the clear sky's reflection alone moves 658 prop pixels,
+  there. The workstation read 992 to 993 under overcast (above), so the overcast half can still fail there: that is
+  a device difference to trace on the workstation, not a bar to lower. No material bug: with the sun's direct light off, the clear sky's reflection alone moves 658 prop pixels,
   fewer than the overcast sky's cloud texture, as a smooth sky gradient should; the sky's split-sum specular
   (`skyLighting`, Karis's analytic environment BRDF) reads roughness through both the mip level and the BRDF term.
   Regression: `node packages/humans/test/person-still.mjs` (failed before on devices reading 992 to 993).

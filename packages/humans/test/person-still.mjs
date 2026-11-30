@@ -77,11 +77,11 @@ try {
   // KB-GLTF-SCENESKY1: the person's outfit (a second glTF on the right) and a prop (Lantern, on the left) given no
   // sky.add are lit by the scene's sky all the same, so their roughness reads under the overcast sky as the skin's
   // does. Left out (model.sceneSky false) they had the flat built-in ambient: the two roughnesses drew alike.
-  // KB-HUMANS-PROPSKY1: whether roughness shows at all (more than 1,000 changed pixels) is read under the clear noon
-  // sky and its sun: the overcast sky's even radiance hides a dielectric's roughness physically, and the 0.7 m Lantern
-  // covers only about 1,326 pixels (overcast: 1,011 change, 320 by more than 3 levels). Under the sun the left-out
-  // model reads its roughness too, through the sun's own highlight, so the sky's part (joined against left out) stays
-  // under the overcast sky, which has no direct light.
+  // KB-HUMANS-PROPSKY1: roughness must also show under the clear noon sky and its sun, where a dielectric's roughness
+  // reads best (the overcast sky's even radiance hides much of it: the 0.7 m Lantern covers about 1,326 pixels, 1,011
+  // change, 320 by more than 3 levels). Both halves keep the 1,000 bar. Under the sun the left-out model reads its
+  // roughness too, through the sun's own highlight, so the sky's part (joined against left out) stays under the
+  // overcast sky, which has no direct light.
   const dressed = {};
   for (const [key, rough, off, preset] of [
     ['smooth', 0.3, false],
@@ -128,7 +128,10 @@ try {
     ['prop', prop],
     ['outfit', outfit],
   ]) {
-    assert.ok(v.lit > v.off * 2, `the sky reflection on the ${name} reads its roughness, left out it does not`);
+    assert.ok(
+      v.lit > v.off * 2 && v.lit > 1000,
+      `the sky reflection on the ${name} reads its roughness, left out it does not`,
+    );
     assert.ok(v.sun > 1000, `under a clear sky and its sun the ${name}'s roughness shows`);
   }
   // Skin colour in sun: the person's skin against the same figure drawn by the plain PBR shader under the same noon sky
