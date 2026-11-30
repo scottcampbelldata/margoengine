@@ -1461,14 +1461,17 @@ console.log(red < green && green < blue, green.toFixed(2));
   crosswind width of 2 km (`smokeWidth`) and the 2 km layer. `smokeFromFire: false` turns it off, and a smoke the state
   holds itself is never lowered. The drive also hands each front its wind every frame (`setWind`, the 10 m wind at the
   front), so a fire given as `fires` spreads in the weather's wind (KB-FIRE-DRIVEWIND1).
-- **The fire lights its smoke from below.** A front also reports its flames' `radiantPower` in watts (the radiant 0.3
-  of its heat release, the share its smoke columns glow with); the light on the sky fog gains
-  `fireHazeLight(watts, smokeWidth)`: half that power going up, the share an isotropic source on the ground sends through
+- **The fire lights its smoke from below.** A front also reports its flames' light, `glowPower`: the watts of noon
+  sunlight that would light as much, a sooty flame's luminance (10^4 cd/m^2) over the outline of its flames, as the
+  smoke columns' glow takes it (`glowPower` of `@margoengine/vfx/smoke`). It is not the fire's radiant watts, which are
+  nearly all infrared and as sunlight lit the haze at hundreds of times the flames' light (KB-WEATHER-FIREHAZELUX1).
+  The light on the sky fog gains `fireHazeLight(glowPower, smokeWidth)`: half that power going up, the share an isotropic source on the ground sends through
   a disc of the box's area (`smokeWidth` squared) at the middle of the 2 km layer, spread over it, as a share of the noon
   sun's 1,000 W/m^2 in the flames' orange (`FIRE_LIGHT_COLOR`). So a valley burning under its smoke pall glows orange at
-  night instead of going black, and the moon's light adds to it (KB-WEATHER-FIREHAZE1). A 45 GW blowup (a smoke of
-  about 0.6 in a 5 m/s wind) lights the haze at 0.56, 0.24, 0.07 of the noon sun. `fireLight` scales it (default 1, 0
-  off); a fire that reports no `radiantPower` gives the haze no light. A front that takes a `noon` (`FireFront.noon`)
+  night instead of going black, and the moon's light adds to it (KB-WEATHER-FIREHAZE1). A 45 GW blowup's crown fire
+  (900 m of front under 36 m flames) lights the haze at 1.7e-3, 7.2e-4, 2.1e-4 of the noon sun: about 170 lux, far
+  over the full moon's 0.25 and far under daylight, so the night exposure shows it. `fireLight` scales it (default 1,
+  0 off); a fire that reports no `glowPower` gives the haze no light. A front that takes a `noon` (`FireFront.noon`)
   is given the sky's `lighting.intensity` each frame, so its columns' glow is referred to the same noon sun as the haze
   (KB-VFX-GLOWUNITS1). A front that takes an `air` (`FireFront.air`) is given the fires' light on the pall over it, the
   spots' light below at its heat-weighted centre plus the even light, so its smoke columns glow with the pall round
@@ -1477,7 +1480,7 @@ console.log(red < green && green < blue, green.toFixed(2));
   light from below and the pall's share of it from above (KB-VFX-SMOKEFLAT1).
 - **The glow is brightest over the fires.** A fire that also says where it burns (`segments()`, as `FireFront` has:
   `x`, `y`, `z` and `heat` each) lights the sky and the haze as spots over its sources instead of evenly
-  (KB-SKY-PALLFALLOFF1). The drive shares each fire's `radiantPower` among its segments by heat and clusters all of
+  (KB-SKY-PALLFALLOFF1). The drive shares each fire's `glowPower` among its segments by heat and clusters all of
   them into at most eight sources by weighted k-means (Lloyd, IEEE Trans. Inf. Theory 28(2), 1982,
   https://doi.org/10.1109/TIT.1982.1056489), seeded by power times squared distance (the D^2 weighting of Arthur and
   Vassilvitskii, "k-means++", SODA 2007, taken at its maximum, as the farthest-point traversal of Gonzalez, Theoretical
@@ -1491,18 +1494,22 @@ console.log(red < green && green < blue, green.toFixed(2));
 ```js
 import { fireLayerLight } from 'margoengine/weather';
 
-// A 3 GW stretch of front spread 350 m: the light on the smoke over it and 3 km away, red channel.
-const over = fireLayerLight(3e9, 350)[0], away = fireLayerLight(3e9, 350, 3000)[0];
-console.log(over.toFixed(3), away.toFixed(4), 'of the noon sun');
+// 300 m of front under 10 m flames (light power 4,000 pi 10^4 x 3,000 m^2 / 10^5 lux), spread 350 m: the light on
+// the smoke over it and 3 km away, red channel.
+const power = (4000 * Math.PI * 1e4 * 300 * 10) / 1e5;
+const over = fireLayerLight(power, 350)[0], away = fireLayerLight(power, 350, 3000)[0];
+console.log(over.toExponential(2), away.toExponential(2), 'of the noon sun'); // 2.52e-4 9.32e-6
 ```
 
 ```js
 import { WeatherMachine, fireHazeLight } from 'margoengine/weather';
 import { WeatherDrive } from 'margoengine/weather/drive';
 
-// The haze over a 45 GW blowup: the light on it, red green blue, as a share of the noon sun.
-console.log(fireHazeLight(1.34e10).map((t) => t.toFixed(2)).join(' '), 'of the noon sun on the smoke');
-const fire = { options: {}, smokeEmission: 36000, radiantPower: 1.34e10 };
+// The haze over a 45 GW blowup's crown fire, 900 m of front under 36 m flames: the light on it, red green blue, as a
+// share of the noon sun.
+const glowPower = (4000 * Math.PI * 1e4 * 900 * 36) / 1e5;
+console.log(fireHazeLight(glowPower).map((t) => t.toExponential(1)).join(' '), 'of the noon sun on the smoke');
+const fire = { options: {}, smokeEmission: 36000, glowPower };
 const drive = new WeatherDrive({ weather: new WeatherMachine('clear'), fires: fire, fireLight: 1 });
 console.log(drive.update(0).smoke.toFixed(2), 'smoke');
 ```

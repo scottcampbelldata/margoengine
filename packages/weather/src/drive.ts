@@ -131,8 +131,12 @@ export interface SkyTarget {
 export interface FireTarget {
   readonly options: object;
   readonly smokeEmission: number;
-  /** The flames' radiant power now, watts (`FireFront.radiantPower`): it lights the smoke haze from below. None gives no light. */
-  readonly radiantPower?: number;
+  /**
+   * The flames' light now, as the watts of noon sunlight that would light as much (`FireFront.glowPower`): it lights the
+   * smoke haze from below. Not the fire's radiant watts, which are nearly all infrared (KB-WEATHER-FIREHAZELUX1). None
+   * gives no light.
+   */
+  readonly glowPower?: number;
   /**
    * The noon sun its smoke's glow is referred to (`FireFront.noon`, KB-VFX-GLOWUNITS1): the drive writes its sky's
    * `lighting.intensity` here each frame, so the columns over a fire take the same share of the noon light as the haze.
@@ -152,7 +156,7 @@ export interface FireTarget {
   airReflectance?: readonly [number, number, number];
   /**
    * Its burning segments (`FireFront.segments()`): world metres on the ground and convective heat, watts. A fire that
-   * has them lights the sky's pall and haze as spots over where it burns (KB-SKY-PALLFALLOFF1), its radiant power
+   * has them lights the sky's pall and haze as spots over where it burns (KB-SKY-PALLFALLOFF1), its light
    * shared among them by their heat; one that has none lights them evenly (`fireHazeLight`).
    */
   segments?(): readonly { readonly x: number; readonly y: number; readonly z: number; readonly heat: number }[];
@@ -301,7 +305,7 @@ export interface DriveOptions {
   smokeWidth?: number;
   /**
    * Light of the fires on the smoke haze (KB-WEATHER-FIREHAZE1): the light on the sky fog gains the fires' summed
-   * `radiantPower` as `fireHazeLight` gives it over `smokeWidth`, times this, so a valley burning under its smoke glows
+   * `glowPower` as `fireHazeLight` gives it over `smokeWidth`, times this, so a valley burning under its smoke glows
    * orange from below, at night with no other light. 0 turns it off. Default 1.
    */
   fireLight?: number;
@@ -706,14 +710,14 @@ export class WeatherDrive {
       const noon = litSky.options.lighting?.intensity ?? 1;
       if (noon > 0) for (const fire of fires) if ('noon' in fire && fire.noon !== noon) fire.noon = noon;
     }
-    // The flames' light on the haze over them (KB-WEATHER-FIREHAZE1), from the fronts that report their radiant power.
+    // The flames' light on the haze over them (KB-WEATHER-FIREHAZE1), from the fronts that report their flames' light.
     // Fires that say where they burn light the sky's pall and haze brightest over their sources and less away from them
     // (`fireLayerLight`, KB-SKY-PALLFALLOFF1); the power of the others lights them evenly (`fireHazeLight`).
     const scale = o.fireLight ?? 1,
       burning: FirePoint[] = [];
     let even = 0;
     for (const fire of scale > 0 ? fires : []) {
-      const p = fire.radiantPower;
+      const p = fire.glowPower;
       if (!(typeof p === 'number' && Number.isFinite(p) && p > 0)) continue;
       const placed = fire.segments?.().filter(isPlaced) ?? [];
       let heat = 0;

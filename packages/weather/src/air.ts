@@ -681,10 +681,13 @@ export const FIRE_LIGHT_COLOR: readonly [number, number, number] = [1, 0.42, 0.1
 export const NOON_IRRADIANCE = 1000;
 
 /**
- * The share of the noon sun's light ({@link NOON_IRRADIANCE}) that fires radiating `radiantPower` watts (a fire front's
- * `radiantPower`: the radiant 0.3 of its release, Drysdale 2011) put on the smoke haze over them, red, green and blue,
- * the flames' colour ({@link FIRE_LIGHT_COLOR}) times E / 1,000 W/m^2. E is the box model's light as
- * {@link smokeFromEmission} is its smoke: the upward half of the radiant power, the share of it an isotropic source
+ * The share of the noon sun's light ({@link NOON_IRRADIANCE}) that fires whose flames give `glowPower` put on the smoke
+ * haze over them, red, green and blue, the flames' colour ({@link FIRE_LIGHT_COLOR}) times E / 1,000 W/m^2.
+ * `glowPower` is the flames' light as the watts of noon sunlight that would light as much (a fire front's `glowPower`:
+ * a sooty flame's luminance over the flames' outline, as `glowPower` of `@margoengine/vfx/smoke`). It is not the fire's
+ * radiant watts: those are nearly all infrared, and as sunlight they lit the haze at hundreds of times the flames' light
+ * (KB-WEATHER-FIREHAZELUX1). E is the box model's light as {@link smokeFromEmission} is its smoke: the upward half of
+ * the power, the share of it an isotropic source
  * on the ground sends through a disc of the box's area (`width` squared, radius rho = width / sqrt(pi)) at the middle
  * of the smoke layer (h = {@link SMOKE_LAYER_DEPTH} / 2), 1 - h / sqrt(h^2 + rho^2) (the point-to-disc view factor,
  * M. F. Modest, "Radiative Heat Transfer", 3rd ed., Academic Press, 2013, ch. 4), spread over that area. The haze's
@@ -692,47 +695,47 @@ export const NOON_IRRADIANCE = 1000;
  * at night glows orange from below (the night fire light that VIIRS's day/night band images, J. Wang, Y. Zhou and
  * others, "Detecting nighttime fire combustion phase by hybrid application of visible and infrared radiation from
  * Suomi NPP VIIRS", Remote Sens. Environ. 237, 111466, 2020, https://doi.org/10.1016/j.rse.2019.111466). Exactly
- * [0, 0, 0] for no radiant power.
+ * [0, 0, 0] for no light.
  * @throws RangeError for a negative or non-finite power, or a width that is not above 0.
  */
-export function fireHazeLight(radiantPower: number, width = 2000): [number, number, number] {
-  if (typeof radiantPower !== 'number' || !Number.isFinite(radiantPower) || radiantPower < 0)
-    throw new RangeError('Fire radiant power must be a finite number of watts, 0 or more; got ' + String(radiantPower));
+export function fireHazeLight(glowPower: number, width = 2000): [number, number, number] {
+  if (typeof glowPower !== 'number' || !Number.isFinite(glowPower) || glowPower < 0)
+    throw new RangeError('Fire light power must be a finite number of watts, 0 or more; got ' + String(glowPower));
   if (typeof width !== 'number' || !Number.isFinite(width) || !(width > 0))
     throw new RangeError('Smoke width must be a finite number of metres above 0; got ' + String(width));
-  if (radiantPower === 0) return [0, 0, 0];
+  if (glowPower === 0) return [0, 0, 0];
   const h = SMOKE_LAYER_DEPTH / 2,
     rho2 = (width * width) / Math.PI,
     through = 1 - h / Math.sqrt(h * h + rho2),
-    e = (0.5 * radiantPower * through) / (width * width),
+    e = (0.5 * glowPower * through) / (width * width),
     share = e / NOON_IRRADIANCE;
   return [FIRE_LIGHT_COLOR[0] * share, FIRE_LIGHT_COLOR[1] * share, FIRE_LIGHT_COLOR[2] * share];
 }
 
 /**
- * The share of the noon sun's light ({@link NOON_IRRADIANCE}) that fires radiating `radiantPower` watts put on the smoke
- * layer at a point `distance` metres across from straight over them, red, green and blue in the flames' colour
+ * The share of the noon sun's light ({@link NOON_IRRADIANCE}) that fires whose flames give `glowPower` (the watts of
+ * noon sunlight that would light as much, as {@link fireHazeLight} takes) put on the smoke layer at a point `distance` metres across from straight over them, red, green and blue in the flames' colour
  * ({@link FIRE_LIGHT_COLOR}) (KB-SKY-PALLFALLOFF1). The upward half of the power leaves the fire as an isotropic source
  * of intensity P / (4 pi) W/sr, and a horizontal plane h = {@link SMOKE_LAYER_DEPTH} / 2 above it takes
  * E = P h / (4 pi (h^2 + s^2 + r^2)^1.5) (the cosine law over the squared distance, M. F. Modest, "Radiative Heat
  * Transfer", 3rd ed., Academic Press, 2013, ch. 1 and 4), the source softened by the fire's `spread` s (its RMS radius).
  * Over the whole plane it gives P / 2, and with no spread its mean over the box of {@link fireHazeLight} is that
  * function's value, so the pall glows brightest over each fire and falls off with distance from it. Several fires, or
- * the clusters of one front (`FireFront.radiantSources`), add. Exactly [0, 0, 0] for no power.
+ * the clusters of one front's segments (`FireFront.segments`), add. Exactly [0, 0, 0] for no power.
  * @throws RangeError for a negative or non-finite power, spread or distance.
  */
-export function fireLayerLight(radiantPower: number, spread = 0, distance = 0): [number, number, number] {
+export function fireLayerLight(glowPower: number, spread = 0, distance = 0): [number, number, number] {
   for (const [v, name] of [
-    [radiantPower, 'Fire radiant power'],
+    [glowPower, 'Fire light power'],
     [spread, 'Fire spread'],
     [distance, 'Distance'],
   ] as const)
     if (typeof v !== 'number' || !Number.isFinite(v) || v < 0)
       throw new RangeError(name + ' must be a finite number, 0 or more; got ' + String(v));
-  if (radiantPower === 0) return [0, 0, 0];
+  if (glowPower === 0) return [0, 0, 0];
   const h = SMOKE_LAYER_DEPTH / 2,
     share =
-      (radiantPower * h) / (4 * Math.PI * (h * h + spread * spread + distance * distance) ** 1.5) / NOON_IRRADIANCE;
+      (glowPower * h) / (4 * Math.PI * (h * h + spread * spread + distance * distance) ** 1.5) / NOON_IRRADIANCE;
   return [FIRE_LIGHT_COLOR[0] * share, FIRE_LIGHT_COLOR[1] * share, FIRE_LIGHT_COLOR[2] * share];
 }
 

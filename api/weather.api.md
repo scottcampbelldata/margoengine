@@ -254,9 +254,9 @@ export function dustVisibility(pm10: number): number;
 
 export function equilibriumMoisture(humidity: number, temperature: number): number;
 
-export function fireHazeLight(radiantPower: number, width?: number): [number, number, number];
+export function fireHazeLight(glowPower: number, width?: number): [number, number, number];
 
-export function fireLayerLight(radiantPower: number, spread?: number, distance?: number): [number, number, number];
+export function fireLayerLight(glowPower: number, spread?: number, distance?: number): [number, number, number];
 
 export function fogDensity(state: WeatherState): number;
 

@@ -509,7 +509,7 @@ test('at night under a pall the sky takes the layer transmittance and its moonli
     moon = Math.asin(0.5),
     moonUnderClouds = { direction: new Float32Array([0, 0.5, Math.cos(moon), 0.3]), radiance: [0.8, 0.85, 1] },
     sky = { name: 'sky', options: { lighting: { intensity: 2 } }, sun, airControls: true, moonUnderClouds },
-    fire = { options: {}, smokeEmission: 0, radiantPower: 4e9 },
+    fire = { options: {}, smokeEmission: 0, glowPower: 4e9 },
     machine = new WeatherMachine('clear', { seed: 8 }),
     engine = engineOf(sky),
     drive = WeatherDrive.attach(engine, { weather: machine, advance: false, fires: fire, smokeFromFire: false });
@@ -614,8 +614,8 @@ test('fires that say where they burn light the pall and haze as a spot over each
     ],
     west = { x: -4600 / 3, y: 50, z: -1200, spread: 0, power: 3e9 },
     east = { x: 1400, y: 80, z: -600, spread: 0, power: 2e9 },
-    placed = { options: {}, smokeEmission: 0, radiantPower: 5e9, segments: () => segments },
-    unplaced = { options: {}, smokeEmission: 0, radiantPower: 1e9 },
+    placed = { options: {}, smokeEmission: 0, glowPower: 5e9, segments: () => segments },
+    unplaced = { options: {}, smokeEmission: 0, glowPower: 1e9 },
     machine = new WeatherMachine('clear', { seed: 8 }),
     engine = engineOf(sky),
     drive = WeatherDrive.attach(engine, {
@@ -658,7 +658,7 @@ test('fires that say where they burn light the pall and haze as a spot over each
   const at = (x) => ({ x, y: 0, z: 0, heat: 1e9 }),
     long = Array.from({ length: 9 }, (_, i) => at(i * 1000));
   placed.segments = () => long;
-  placed.radiantPower = 9e9;
+  placed.glowPower = 9e9;
   unplaced.segments = () => [at(8100)];
   drive.update(0);
   assert.equal(a.fireSpots.length, 8);
@@ -698,9 +698,9 @@ test("the drive writes the firelit pall's light on each front's smoke air", asyn
       { x: 0, y: 0, z: 0, heat: 6e8 },
       { x: 30, y: 0, z: 0, heat: 4e8 },
     ],
-    front = { options: {}, smokeEmission: 0, radiantPower: 2e9, air: undefined, segments: () => segs },
-    even = { options: {}, smokeEmission: 0, radiantPower: 1e9, air: undefined },
-    plain = { options: {}, smokeEmission: 0, radiantPower: 1e9 },
+    front = { options: {}, smokeEmission: 0, glowPower: 2e9, air: undefined, segments: () => segs },
+    even = { options: {}, smokeEmission: 0, glowPower: 1e9, air: undefined },
+    plain = { options: {}, smokeEmission: 0, glowPower: 1e9 },
     machine = new WeatherMachine('clear', { seed: 8 }),
     engine = engineOf(sky),
     drive = WeatherDrive.attach(engine, { weather: machine, advance: false, fires: [front, even, plain] });
@@ -715,9 +715,9 @@ test("the drive writes the firelit pall's light on each front's smoke air", asyn
   for (let i = 0; i < 3; i++)
     assert.ok(Math.abs(even.air[i] - flat[i]) <= flat[i] * 1e-9, 'a fire with no segments takes the even light alone');
   assert.ok(!('air' in plain), 'a fire without the setter is left alone');
-  front.radiantPower = 0;
-  even.radiantPower = 0;
-  plain.radiantPower = 0;
+  front.glowPower = 0;
+  even.glowPower = 0;
+  plain.glowPower = 0;
   drive.update(0);
   assert.equal(front.air, undefined, 'no fire, no light');
 });
@@ -728,8 +728,8 @@ test("the drive writes the firelit pall's light on each front's smoke air", asyn
 test("the drive writes its haze's reflectance on each front's smoke with the air", async () => {
   const { hazeReflectance } = await import('../dist/index.js'),
     sky = { name: 'sky', options: { lighting: { intensity: 5 } }, sun: new Float32Array([0, 1, 0]), airControls: true },
-    front = { options: {}, smokeEmission: 0, radiantPower: 2e9, air: undefined, airReflectance: undefined },
-    plain = { options: {}, smokeEmission: 0, radiantPower: 1e9, air: undefined },
+    front = { options: {}, smokeEmission: 0, glowPower: 2e9, air: undefined, airReflectance: undefined },
+    plain = { options: {}, smokeEmission: 0, glowPower: 1e9, air: undefined },
     machine = new WeatherMachine('clear', { seed: 8 }),
     engine = engineOf(sky),
     drive = WeatherDrive.attach(engine, { weather: machine, advance: false, fires: [front, plain] });
@@ -740,8 +740,8 @@ test("the drive writes its haze's reflectance on each front's smoke with the air
   assert.ok(front.air && want[1] > 0.2, 'a smoky pall reflects');
   assert.deepEqual(front.airReflectance, want);
   assert.ok(!('airReflectance' in plain), 'a fire without the setter is left alone');
-  front.radiantPower = 0;
-  plain.radiantPower = 0;
+  front.glowPower = 0;
+  plain.glowPower = 0;
   drive.update(0);
   assert.equal(front.airReflectance, undefined, 'no light, no reflectance');
 });
@@ -760,7 +760,7 @@ test("the fires' sight is the sky fog's own 2 / density, for 'exp2' and 'exp' al
       front = {
         options: {},
         smokeEmission: 0,
-        radiantPower: 5e9,
+        glowPower: 5e9,
         segments: () => [{ x: 0, y: 40, z: 0, heat: 1e9 }],
       },
       machine = new WeatherMachine('clear', { seed: 8 }),

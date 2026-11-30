@@ -720,6 +720,13 @@ const HEAT_OF_COMBUSTION = 18.622e6;
  * 0.4; NISTIR 6546: about 0.3), kept here so the front does not load the smoke entry; a test pins the two equal.
  */
 export const RADIANT_SHARE = 0.3;
+/**
+ * A sooty flame's luminance, cd/m^2, and the noon sun's illuminance, lux: `FLAME_LUMINANCE` and `NOON_ILLUMINANCE` of
+ * `@margoengine/vfx/smoke` (10^4, Hollan 2006; 10^5, Darula, Kittler and Gueymard 2005), kept here so the front does not
+ * load the smoke entry; a test pins them equal.
+ */
+const FLAME_LUMINANCE = 1e4,
+  NOON_ILLUMINANCE = 1e5;
 
 // The 16 neighbours a cell spreads to: the 8 touching ones and the 8 knight moves, so the grid's own directions do not
 // show in the shape of the burn (Richards 1990 uses the continuous front; 16 directions keep its error under 2 percent).
@@ -1181,13 +1188,33 @@ export class FireFront implements EnginePlugin {
   }
   /**
    * The flames' radiant power now, watts: the share of the front's heat release it radiates, {@link RADIANT_SHARE} (the
-   * `RADIANT_FRACTION` of `@margoengine/vfx/smoke` its smoke columns glow with), over the convective 0.7 of the heat it
-   * releases. `WeatherDrive` lights the smoke haze from below with it (KB-WEATHER-FIREHAZE1). 0 while nothing burns.
+   * `RADIANT_FRACTION` of `@margoengine/vfx/smoke`), over the convective 0.7 of the heat it releases: the heat its flames
+   * radiate, nearly all infrared. Their light is {@link glowPower}. 0 while nothing burns.
    */
   get radiantPower(): number {
     let convective = 0;
     for (const s of this.segs.values()) convective += s.heat;
     return (RADIANT_SHARE / 0.7) * convective;
+  }
+  /**
+   * The flames' light now, as the watts of noon sunlight that would light as much: what `WeatherDrive` lights the smoke
+   * haze from below with (KB-WEATHER-FIREHAZELUX1), in the units of `glowPower` of `@margoengine/vfx/smoke`. Each flame
+   * of {@link flames} is a source of a sooty flame's luminance (10^4 cd/m^2) over its outline A: a stretch of front is a
+   * sheet as long as the stretch and as tall as its flame length, a building's flame a cone over its vent's diameter
+   * (half the diameter times the flame length). Its intensity L A candela gives the irradiance P / (4 pi d^2) that
+   * matches L A / d^2 lux as a share of the noon sun's 10^5 lux of 1,000 W/m^2, so P = 4,000 pi L A / 10^5. The
+   * {@link radiantPower} is nearly all infrared: as sunlight it lit the haze over a burning valley at hundreds of times
+   * its flames' light. 0 while nothing burns.
+   */
+  get glowPower(): number {
+    const vent = this.options.structureVent ?? 0.1;
+    let area = 0;
+    for (const f of this.flames())
+      area +=
+        f.kind === 'front'
+          ? f.footprint[0] * f.flameLength
+          : 0.5 * Math.sqrt((4 * vent * f.cells * this.cell * this.cell) / Math.PI) * f.flameLength;
+    return (4000 * Math.PI * FLAME_LUMINANCE * area) / NOON_ILLUMINANCE;
   }
   /**
    * The engine sun intensity of the scene's noon sun its smoke columns' glow and its flames' radiance are referred to (`SmokeOptions.noon`, `FlameOptions.noon`,

@@ -96,7 +96,7 @@ export interface EruptionTarget {
 export interface FireTarget {
     readonly options: object;
     readonly smokeEmission: number;
-    readonly radiantPower?: number;
+    readonly glowPower?: number;
     noon?: number;
     air?: readonly [number, number, number];
     airReflectance?: readonly [number, number, number];

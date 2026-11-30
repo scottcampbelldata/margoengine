@@ -94,6 +94,7 @@ export class FireFront implements EnginePlugin {
     get smokeColumns(): readonly Smoke[];
     get smokeEmission(): number;
     get radiantPower(): number;
+    get glowPower(): number;
     get noon(): number | undefined;
     set noon(value: number | undefined);
     get air(): readonly [number, number, number] | undefined;

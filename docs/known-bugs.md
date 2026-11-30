@@ -37,6 +37,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   graph), stationary and blind to the sea, so the cover holds (9.31% to 9.50% in the close view). After: 0.00% darker,
   edge share 0.372.
   Regression: `packages/water/test/sea-foam-discs.browser.mjs`.
+
 ### Fixed 2026-11-30: a fire's glow lit its smoke column with its infrared watts as if they were sunlight (KB-VFX-GLOWLUX1, vfx/smoke; Fauld fr057)
 
 - **Repro:** fr057 (`tools/shot/cli.mjs tools/shot/shots/fauld-fr057.json --stills`, `.lane/rod/t-fr057` in the lane
@@ -54,13 +55,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the high lumps are still one size with little inside them (KB-VFX-PUFFSIZES1). Test:
   `packages/vfx/test/smoke.test.js` "the column glows from below with its flames' light".
 
-### Open 2026-11-30: the fire haze over a front takes its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather/air)
+### Open 2026-11-30: at night the moon lights the scene on a lux scale and a fire on the sun's, so a fire-lit haze reads dimmer than the moon's (KB-SKY-NIGHTGAIN1, sky and scenes)
 
-- **Repro:** `fireHazeLight(radiantPower)` of `@margoengine/weather/air` and `FireFront.radiantPower` of vfx/fire-front:
-  the haze over a front is lit by 0.3 of the fires' release as a share of the noon sun's irradiance.
-- **Cause:** the same as KB-VFX-GLOWLUX1: radiant watts are nearly all infrared, so as sunlight they overstate the
-  light by orders of magnitude. The fix is the flames' light (their luminance over their outline, as `glowPower`), with
-  the scenes that tuned around the old light (timber valley, KB-WEATHER-FIREHAZE1) checked on stills.
+- **Repro:** `node packages/scenes/test/timber-valley-still.mjs --views=ridge --query=hour=22 --out=<folder>`: the
+  blowup's haze is flat brown (mean 61.6, sd 7.4; the still's structure check wants sd over 8), lit mostly by the moon,
+  where a valley burning under its pall glows orange over the fires and is dark away from them.
+- **Cause:** the sky gives the moon's light in lux (`moonUnderClouds`, about 0.2 lux two days past full) against a
+  sun of `lighting.intensity` 5 for the noon's 10^5 lux, so the night carries a gain of about 21,700 on the moon alone
+  (the night grade's design values of KB-SCENES-NIGHTSUN1). The fires' light on the haze (`fireHazeLight`,
+  `fireLayerLight`) is referred to the noon sun with no such gain: a 45 GW crown fire's 170 lux on the haze, 700 times
+  the moon's in reality, draws at a thirtieth of it. Before KB-WEATHER-FIREHAZELUX1 the fire took its radiant watts,
+  about 100 times its light, and the ridge was a flat bright peach veil instead (mean 174.4, sd 4.2). The fix is one
+  night scale for every light (the moon, the twilight and the fires' light on the haze and the columns), with the
+  night's exposure set from the light it then shows; it changes the night grade's design values, so it needs Scott's
+  decision.
+
+### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
+
+- **Repro (before):** `fireHazeLight(radiantPower)` and `fireLayerLight` of `@margoengine/weather/air`, fed
+  `FireFront.radiantPower` by `WeatherDrive`: the haze over a front was lit by 0.3 of the fires' release as a share of
+  the noon sun's irradiance. An FM1 grass front a minute after ignition radiated 9.0 MW against flames whose light is
+  that of 89 kW of sunlight; the timber-valley ridge at 22:00 was an even peach veil (mean 174.4, sd 4.2).
+- **Cause:** the same as KB-VFX-GLOWLUX1: a flame's radiant watts are nearly all infrared, so as sunlight they
+  overstate its light about a hundredfold.
+- **Fix:** `FireFront.glowPower` (vfx) is the flames' light in the units of the smoke entry's `glowPower`: a sooty
+  flame's 10^4 cd/m^2 over each flame's outline (a stretch of front a sheet as long as the stretch and as tall as its
+  flame length, a building's flame a cone over its vent), 4,000 pi L A / 10^5 lux. `WeatherDrive` reads
+  `FireTarget.glowPower` (it replaces `radiantPower` there) and `fireHazeLight` and `fireLayerLight` take it.
+  `FireFront.radiantPower` stays: the radiated heat. A 45 GW blowup's crown fire now lights the haze at 1.7e-3 of the
+  noon sun (about 170 lux) where its radiant watts gave 2.5%. The ridge still at 22:00 is brown (mean 61.6, sd 7.4):
+  the moon now outshines the fire there, the separate scale fault KB-SKY-NIGHTGAIN1. The real-frame numbers of
+  KB-WEATHER-FIREHAZE1 (ridge lower half 82.8, 47.9, 5.7) were made with the radiant watts and no longer hold.
+- **Regression:** `packages/vfx/test/fire-front.test.js` (`glowPower`: the flames' light over their outlines, the
+  smoke entry's constants, a hundredth of the radiant watts) and `packages/weather/tests/smoke.test.js` (the blowup
+  lights the haze far over the moon and under 1% of noon; its radiant watts as sunlight were hundreds of times more).
 
 ### Open 2026-11-30: smoke puffs are all one size, so a big column's interior is plain (KB-VFX-PUFFSIZES1, vfx/smoke and vfx/clouds; Fauld fr057, fr060)
 

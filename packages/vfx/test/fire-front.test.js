@@ -19,7 +19,7 @@ import {
   windFactor,
   RADIANT_SHARE,
 } from '../dist/fire-front.js';
-import { RADIANT_FRACTION } from '../dist/smoke.js';
+import { RADIANT_FRACTION, FLAME_LUMINANCE, NOON_ILLUMINANCE, glowPower, flameHeight } from '../dist/smoke.js';
 
 const MPH = 0.44704,
   CHAIN_H = 20.1168 / 3600; // m/s per chain/hour
@@ -624,6 +624,34 @@ test('radiantPower: 0 before ignition, then the radiant 0.3 of the heat release,
   near(front.radiantPower, 0.3 * watts, 1e-9, 'watts');
   // The same fuel burned: the smoke and the light are two shares of one release.
   near(front.radiantPower / front.smokeEmission, (0.3 * 18.622e6) / 15, 1e-9, 'watts per gram of smoke');
+});
+
+// KB-WEATHER-FIREHAZELUX1: the haze over a front was lit by its radiant watts taken as sunlight; they are nearly all
+// infrared. FireFront.glowPower is its flames' light in the smoke entry's glowPower units: a sooty flame's luminance over each outline.
+test("glowPower: the flames' light over their outlines, in glowPower's units, not the radiant watts", () => {
+  const front = FireFront.create({
+    size: [400, 400],
+    cell: 4,
+    fuel: 'FM1',
+    wind: [5, 0],
+    spotting: 0,
+    ignitions: [{ at: [-100, 0], radius: 6 }],
+  });
+  assert.equal(front.glowPower, 0, 'nothing burns before the first step');
+  front.advanceTime(60);
+  const flames = front.flames();
+  assert.ok(flames.length > 0 && flames.every((f) => f.kind === 'front'));
+  const area = flames.reduce((a, f) => a + f.footprint[0] * f.flameLength, 0);
+  near(front.glowPower, (4000 * Math.PI * FLAME_LUMINANCE * area) / NOON_ILLUMINANCE, 1e-12, 'L A over the sheets');
+  // The same law as the smoke columns' glow: a cone 2 m across under 3 m of flame, by glowPower and by the sheet sum.
+  const d = 2,
+    h = flameHeight(2e6, d);
+  near(glowPower(2e6, d), (4000 * Math.PI * FLAME_LUMINANCE * 0.5 * d * h) / NOON_ILLUMINANCE, 1e-12, 'one law');
+  // The radiant watts are hundreds of times the light: as sunlight they made the haze a low sun.
+  assert.ok(
+    front.radiantPower > 100 * front.glowPower,
+    `radiant ${front.radiantPower} W against light ${front.glowPower} W`,
+  );
 });
 
 // KB-FIRE-CROWN1: crown fire. Van Wagner 1977's initiation and active criteria, Rothermel 1991's crown rate, the crown

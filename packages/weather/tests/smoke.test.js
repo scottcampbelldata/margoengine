@@ -456,8 +456,8 @@ test('the smoke haze hands its sunlight over to the moon and twilight at night, 
   assert.deepEqual(sky.options.fog.color, dustColor());
 });
 
-test('fires light the smoke haze from below by their radiant power, so a burning valley glows at night (KB-WEATHER-FIREHAZE1)', () => {
-  // The box: half the radiant power upward, the share through a disc of the box's area at the layer's middle, over it.
+test("fires light the smoke haze from below by their flames' light, so a burning valley glows at night (KB-WEATHER-FIREHAZE1, KB-WEATHER-FIREHAZELUX1)", () => {
+  // The box: half the light power upward, the share through a disc of the box's area at the layer's middle, over it.
   const h = SMOKE_LAYER_DEPTH / 2,
     rho = 2000 / Math.sqrt(Math.PI),
     share = (0.5 * 1e10 * (1 - h / Math.hypot(h, rho))) / (2000 * 2000) / NOON_IRRADIANCE;
@@ -484,14 +484,22 @@ test('fires light the smoke haze from below by their radiant power, so a burning
   drive.setup(engine);
   drive.update(0);
   assert.deepEqual(sky.options.fog.color, [0, 0, 0]);
-  // The same fire reporting its radiant power (the 0.3 of the release that made the smoke, FireFront.radiantPower):
-  // the haze is the smoke colour times the flames' light on it, orange and bright enough to see.
-  fire.radiantPower = (0.3 * 36000 * 18.622e6) / 15;
+  // The same fire reporting its flames' light (FireFront.glowPower): a 45 GW blowup's crown fire, a front 900 m long
+  // (50 MW/m) under 36 m flames (Thomas's 0.0266 I^(2/3)), a sheet of sooty flame at 10^4 cd/m^2 as glowPower takes
+  // it. The haze is the smoke colour times the flames' light on it: orange, far over the full moon's 0.25 lux (2.5e-6
+  // of the noon sun's 10^5) and far under daylight. Its radiant watts, 0.3 of the release, are nearly all infrared:
+  // taken as sunlight they lit it at 2.5% of the noon sun (KB-WEATHER-FIREHAZELUX1).
+  fire.glowPower = (4000 * Math.PI * 1e4 * 900 * 36) / 1e5;
   drive.update(0);
-  const glow = fireHazeLight(fire.radiantPower),
+  const glow = fireHazeLight(fire.glowPower),
     lit = sky.options.fog.color;
   for (let i = 0; i < 3; i++) near(lit[i], smokeColor()[i] * glow[i], 1e-12);
-  assert.ok(lit[0] > 0.02, `a 45 GW blowup lights the haze to ${lit[0]} of the noon haze's white`);
+  assert.ok(lit[0] > 100 * 2.5e-6, `the blowup lights the haze to ${lit[0]} of the noon haze's white, over the moon's`);
+  assert.ok(lit[0] < 0.01, `the flames light the haze to ${lit[0]} of the noon haze's white, not as a low sun`);
+  assert.ok(
+    fireHazeLight((0.3 * 36000 * 18.622e6) / 15)[0] > 100 * glow[0],
+    "the radiant watts as sunlight are hundreds of times the flames' light",
+  );
   assert.ok(lit[0] > 2 * lit[1] && lit[1] > 2 * lit[2], `orange: ${lit}`);
   // fireLight scales it and 0 turns it off; moonlight adds to it.
   const half = WeatherDrive.attach(engine, { weather: machine, advance: false, fireLight: 0.5 });
