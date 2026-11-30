@@ -268,6 +268,31 @@ a second scene's plugin `setup` (or any code running while that scene is set up)
 that scene; start it anywhere else and they belong to the default scene. If the scene is disposed while the load runs,
 the load rejects with a `TypeError` and nothing is left in the default scene. An abort leaves nothing in either scene.
 
+### Loads attach in the order you call them
+
+`loadGLTF`, `parseGLTFAsync`, `loadGLTFInWorker` and `parseGLTFInWorker` on one engine attach their models in the
+order they were called, whatever order the downloads finish. Every model draws in a frame-graph pass of the same
+order, and passes of equal order run in the order they joined, so attaching on arrival made the draw order follow the
+network: two models with coplanar faces could swap which one wins the depth tie at their seam from one page load to the
+next (KB-FILMS-WAKEREPLAY1). The downloads and decodes still run at the same time; only the attach waits for the calls
+before it. A load that fails or aborts releases its turn at once, and a load whose `signal` aborts while it waits
+rejects at once.
+
+```ts
+import { createStage } from 'margoengine';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+
+const stage = await createStage('#viewport', { backend: 'webgpu' });
+// The quay draws before the bollard on every run, even when the bollard's file arrives first.
+const [quay, bollard] = await Promise.all([
+  loadGLTF(stage.engine, '/quay.glb'),
+  loadGLTF(stage.engine, '/bollard.glb'),
+]);
+console.log([...stage.engine.plugins.keys()].indexOf(quay.name) < [...stage.engine.plugins.keys()].indexOf(bollard.name)); // true
+```
+
+A load you await on its own waits for the loads called before it to attach or fail; start a load you need first first.
+
 ### A report without a GPU (`@margoengine/gltf/report`)
 
 `reportGLTF(bytes, options)` reads a GLB (or glTF JSON with embedded buffers) in Node or a browser with no GPU and no

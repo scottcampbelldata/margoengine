@@ -24,6 +24,7 @@ import { splitNodeMatrix } from './node-matrix.js';
 import { notePipeline, pipelineGroup } from './group.js';
 import { viewMatrix } from '../../shared/view.js';
 import { captureScene, type SceneScope } from '../../shared/scene-scope.js';
+import { inCallOrder } from './call-order.js';
 import { applyView, inView } from '../../shared/view-rect.js';
 import { attenuationPower } from '../../shared/attenuation.js';
 import { beginDraw, currentFrame, endDraw, recording, retire } from '../../shared/frame-resources.js';
@@ -6357,23 +6358,26 @@ export async function loadGLTF(
   options: GLTFLoadOptions = {},
 ): Promise<PBRModel> {
   const scope = captureScene(instance);
-  return withSplats(
-    instance,
-    await loadAsset(
-      url,
-      {
-        ...options,
-        decoders: {
-          ...options.decoders,
-          ...(options.draco ? { draco: options.draco } : {}),
-          ...(options.ktx2 ? { ktx2: options.ktx2 } : {}),
+  return inCallOrder(instance, options.signal, async (turn) =>
+    withSplats(
+      instance,
+      await loadAsset(
+        url,
+        {
+          ...options,
+          decoders: {
+            ...options.decoders,
+            ...(options.draco ? { draco: options.draco } : {}),
+            ...(options.ktx2 ? { ktx2: options.ktx2 } : {}),
+          },
         },
-      },
-      undefined,
-      { device: engineRuntime(instance).gpu ?? undefined, ktx2: options.ktx2 },
+        undefined,
+        { device: engineRuntime(instance).gpu ?? undefined, ktx2: options.ktx2 },
+      ),
+      options.signal,
+      scope,
+      turn,
     ),
-    options.signal,
-    scope,
   );
 }
 /**
@@ -6392,25 +6396,41 @@ export async function parseGLTFAsync(
   const scope = captureScene(instance);
   if (!Array.isArray(buffersOrOptions)) {
     const config = buffersOrOptions;
-    return withSplats(
-      instance,
-      await loadAsset(
-        undefined,
-        {
-          ...config,
-          decoders: {
-            ...config.decoders,
-            ...(config.draco ? { draco: config.draco } : {}),
-            ...(config.ktx2 ? { ktx2: config.ktx2 } : {}),
+    return inCallOrder(instance, config.signal, async (turn) =>
+      withSplats(
+        instance,
+        await loadAsset(
+          undefined,
+          {
+            ...config,
+            decoders: {
+              ...config.decoders,
+              ...(config.draco ? { draco: config.draco } : {}),
+              ...(config.ktx2 ? { ktx2: config.ktx2 } : {}),
+            },
           },
-        },
-        input,
-        { device: engineRuntime(instance).gpu ?? undefined, ktx2: config.ktx2 },
+          input,
+          { device: engineRuntime(instance).gpu ?? undefined, ktx2: config.ktx2 },
+        ),
+        config.signal,
+        scope,
+        turn,
       ),
-      config.signal,
-      scope,
     );
   }
+  const buffers = buffersOrOptions;
+  return inCallOrder(instance, options.signal, (turn) => parsePositional(instance, input, buffers, images, options, scope, turn));
+}
+/** `parseGLTFAsync`'s positional buffers/images overload, in its call-order turn. */
+async function parsePositional(
+  instance: EngineKernel,
+  input: string | object | ArrayBuffer | ArrayBufferView,
+  buffersOrOptions: Array<ArrayBuffer | ArrayBufferView>,
+  images: readonly GLTFImage[],
+  options: GLTFLoadOptions,
+  scope: SceneScope,
+  turn: () => Promise<void>,
+): Promise<PBRModel> {
   // The call takes positional `images`: a failure before the model holds them closes them (KB-GLTFA A9).
   let asset: GLTFAsset, decodedImages: GLTFImage[];
   try {
@@ -6446,7 +6466,7 @@ export async function parseGLTFAsync(
     closeImages(images ?? []);
     throw error;
   }
-  return withSplats(instance, { asset, images: decodedImages }, options.signal, scope);
+  return withSplats(instance, { asset, images: decodedImages }, options.signal, scope, turn);
 }
 const importedSun = new WeakMap<
   Engine,
@@ -6554,9 +6574,12 @@ async function withSplats(
   loaded: { asset: GLTFAsset; images: GLTFImage[] },
   signal: AbortSignal | undefined,
   scope: SceneScope,
+  turn: () => Promise<void>,
 ): Promise<PBRModel> {
   try {
     await addTransmission(loaded.asset);
+    // Loads of one engine attach in the order they were called, whatever order they finish (KB-FILMS-WAKEREPLAY1).
+    await turn();
   } catch (error) {
     closeImages(loaded.images); // no model holds them yet (KB-GLTFA A9)
     throw error;

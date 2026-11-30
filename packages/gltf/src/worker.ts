@@ -4,6 +4,7 @@ import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
 import { canUseWorker, movable, runWorker } from '../../shared/worker.js';
 import { captureScene, type SceneScope } from '../../shared/scene-scope.js';
+import { inCallOrder } from './call-order.js';
 import {
   GLTFAsset,
   assetAnisotropy,
@@ -87,6 +88,7 @@ async function finishPrepared(
   options: GLTFLoadOptions,
   scope: SceneScope,
   maxAnisotropy: number,
+  turn: () => Promise<void>,
 ): Promise<PBRModel> {
   if (prepared.deferred) {
     const { asset, images } = await loadAsset(
@@ -99,6 +101,7 @@ async function finishPrepared(
     );
     // Splats are not vertices: the file loads as loadGLTF does, on this thread.
     if (asset.hooks.splats) {
+      await attachTurn(turn, images);
       const model = scope.run(() => new PBRModel(instance, asset, images));
       try {
         scope.run(() => engineRuntime(instance).use(model));
@@ -122,13 +125,23 @@ async function finishPrepared(
     decoders =
       given.strokes === undefined && hasStrokes(prepared.doc)
         ? { ...given, strokes: (await import('./strokes.js')).wideStrokes }
-        : given,
-    model = scope.run(() => preparedModel(instance, prepared, options.signal, decoders, maxAnisotropy));
+        : given;
+  await attachTurn(turn, prepared.images);
+  const model = scope.run(() => preparedModel(instance, prepared, options.signal, decoders, maxAnisotropy));
   try {
     await scope.run(() => model.attachStrokes(options.signal));
     return model;
   } catch (error) {
     model.dispose();
+    throw error;
+  }
+}
+/** Waits for the load's call-order turn (`inCallOrder`); closes `images`, which no model holds yet, if it aborts. */
+async function attachTurn(turn: () => Promise<void>, images: PreparedGLTF['images']): Promise<void> {
+  try {
+    await turn();
+  } catch (error) {
+    closeImages(images);
     throw error;
   }
 }
@@ -145,22 +158,25 @@ export async function loadGLTFInWorker(
   if (!canUseWorker() || decoding(options) || options.optimize) return loadGLTF(instance, url, options);
   const maxAnisotropy = checkMaxAnisotropy(options.maxAnisotropy);
   const scope = captureScene(instance);
-  return finishPrepared(
-    instance,
-    await runWorker<PreparedGLTF>(
-      workerURL(),
-      {
-        url: new URL(url, globalThis.location.href).href,
-        maxDownloadBytes: options.maxDownloadBytes,
-        maxNodes: options.maxNodes,
-        allowedURLs: options.allowedURLs,
-        maxPartVertices: options.maxPartVertices,
-      },
-      options.signal,
+  return inCallOrder(instance, options.signal, async (turn) =>
+    finishPrepared(
+      instance,
+      await runWorker<PreparedGLTF>(
+        workerURL(),
+        {
+          url: new URL(url, globalThis.location.href).href,
+          maxDownloadBytes: options.maxDownloadBytes,
+          maxNodes: options.maxNodes,
+          allowedURLs: options.allowedURLs,
+          maxPartVertices: options.maxPartVertices,
+        },
+        options.signal,
+      ),
+      options,
+      scope,
+      maxAnisotropy,
+      turn,
     ),
-    options,
-    scope,
-    maxAnisotropy,
   );
 }
 /**
@@ -187,11 +203,14 @@ export async function parseGLTFInWorker(
       allowedURLs: options.allowedURLs,
       maxPartVertices: options.maxPartVertices,
     };
-  return finishPrepared(
-    instance,
-    await runWorker<PreparedGLTF>(workerURL(), message, options.signal),
-    options,
-    scope,
-    maxAnisotropy,
+  return inCallOrder(instance, options.signal, async (turn) =>
+    finishPrepared(
+      instance,
+      await runWorker<PreparedGLTF>(workerURL(), message, options.signal),
+      options,
+      scope,
+      maxAnisotropy,
+      turn,
+    ),
   );
 }
