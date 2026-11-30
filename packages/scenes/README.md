@@ -525,7 +525,7 @@ const dig = await fauldDig(FAULD_BLASTS);
 console.log(Math.round(2 * dig.lip), dig.event.kind, Math.round(dig.launch)); // 288 crater 28
 ```
 
-Given the ground (`fauldDig(releases, gravity, { height })`, as the scene does), the crater throws its blocks too (EARTH-06's `ejectaBlocks`, 2 m and up). Each lands on that ground (`blockLanding`) and digs a secondary crater where it strikes the wet soil (`impactCrater`). They make `dig.secondaries`, one terrain `craters` event. The crater's blanket takes its `rays` from the mass that landed in each of 32 sectors, leaving its noise pits to the real secondaries:
+Given the ground (`fauldDig(releases, gravity, { height })`, as the scene does), the crater throws its blocks too (EARTH-06's `ejectaBlocks`, 2 m and up). Each lands on that ground (`blockLanding`) and digs a secondary crater where it strikes the wet soil (`impactCrater`). They make `dig.secondaries`, one terrain `craters` event. The crater's blanket takes its `rays` from the mass that landed in each of 32 sectors, leaving its noise pits and blocks to the real ones. `dig.landed` gives where each block came to rest, and the 1944 places draw them there as library rocks, half buried, a fifth of them white gypsum:
 
 ```ts
 import { fauldDig, FAULD_BLASTS } from 'margoengine/scenes/fauld-blast';

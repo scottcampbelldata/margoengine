@@ -73,6 +73,7 @@ interface CraterEvent extends Timed {
     ejecta?: number;
     rays?: readonly number[];
     pits?: boolean;
+    blocks?: boolean;
 }
 
 interface CratersEvent extends Timed {

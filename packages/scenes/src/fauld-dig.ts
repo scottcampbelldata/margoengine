@@ -50,6 +50,12 @@ export interface FauldDig {
   readonly secondaries: CratersEvent | null;
   /** How many blocks were thrown (with the ground given; else 0). */
   readonly blocks: number;
+  /** Where each block came to rest: [x, z], the ground's height there and its size, m (with the ground given; else empty). */
+  readonly landed: readonly {
+    readonly at: readonly [number, number];
+    readonly height: number;
+    readonly diameter: number;
+  }[];
 }
 
 /** Options for {@link fauldDig}. */
@@ -97,6 +103,7 @@ export async function fauldDig(
   // The blocks leave as the dome vents (the crater event's default dome, 0.4 of the depth, at sqrt(2 H / g)), land on the
   // ground and dig their pits; the blanket's rays are the mass landed in each sector round the centre.
   let secondaries: CratersEvent | null = null,
+    landed: FauldDig['landed'] = [],
     rays: number[] | undefined,
     thrown = 0;
   if (options.height) {
@@ -104,13 +111,15 @@ export async function fauldDig(
       vent = start + Math.sqrt((2 * 0.4 * size.depth) / gravity),
       blocks = ejectaBlocks(size, ground, { smallest: options.smallest ?? 2, seed: 1944, gravity }),
       mass = new Array<number>(RAY_SECTORS).fill(0),
-      pits: CratersEvent['craters'][number][] = [];
+      pits: CratersEvent['craters'][number][] = [],
+      rest: { at: readonly [number, number]; height: number; diameter: number }[] = [];
     thrown = blocks.length;
     for (const block of blocks) {
       const land = blockLanding(block, centre, height, gravity),
         pit = impactCrater(block.mass, land.speed, land.angle, IMPACT_GROUNDS.wetSoil, ground.density, gravity),
         turn = Math.atan2(land.at[1] - centre[1], land.at[0] - centre[0]) / (2 * Math.PI);
       mass[((Math.round(turn * RAY_SECTORS) % RAY_SECTORS) + RAY_SECTORS) % RAY_SECTORS]! += block.mass;
+      rest.push({ at: land.at, height: land.height, diameter: block.diameter });
       if (pit.radius >= SMALLEST_PIT)
         pits.push({
           center: land.at,
@@ -121,6 +130,7 @@ export async function fauldDig(
         });
     }
     rays = mass;
+    landed = rest;
     if (pits.length) secondaries = Object.freeze({ kind: 'craters', craters: pits, seed: 1944 }) as CratersEvent;
   }
   return Object.freeze({
@@ -133,10 +143,11 @@ export async function fauldDig(
       depth: size.depth,
       ejecta,
       seed: 1944,
-      ...(rays ? { rays, pits: false } : {}),
+      ...(rays ? { rays, pits: false, blocks: false } : {}),
     }) as CraterEvent,
     secondaries,
     blocks: thrown,
+    landed,
     launch: (ground.launch ?? 0.78) * Math.sqrt(gravity * size.radius),
     radius: size.radius,
     depth: size.depth,

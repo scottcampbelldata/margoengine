@@ -1468,7 +1468,8 @@ engine.start();
     `{kind: 'crater', center: [0, 0], radius: 120, depth: 30, heave: 20, start: 2}`.
     `rays` (3 to 360 weights, one per equal sector from +X toward +Z, such as the mass a crater's blocks landed with
     in each) shapes the blanket by direction in place of noise rays, keeping its volume; `pits: false` leaves out the
-    noise secondary pits when the real ones are a `craters` event of their own.
+    noise secondary pits when the real ones are a `craters` event of their own, and `blocks: false` the noise blocks of
+    cap rock when the real blocks are drawn as rocks of their own.
   - `craters` (`craters`: 1 to 200,000 `{center, start, radius, depth, duration}`, `ejecta` 0.8): a field of small
     craters, each opening at its own time as a `crater` without its dome (a paraboloid bowl, its lip and a blanket to
     5 R), such as the secondaries a crater's blocks dig where they land (`impactCrater` of each `blockLanding` in

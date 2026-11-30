@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25376301,
+  "total": 25376330,
   "history": [
     {
       "date": "2026-10-24",
@@ -17176,6 +17176,12 @@
       "commit": "pending",
       "reason": "vfx/dust-current (new entry) 1,276 B gzip: a dusty ground current drawn as cloud puffs (the Fauld surge).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "terrain/ground-change 17,351 to 17,380 B gzip: the crater event blocks option. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18672,7 +18678,7 @@
     "@margoengine/terrain/displace": 4701,
     "@margoengine/terrain/dunes": 2250,
     "@margoengine/terrain/far": 3798,
-    "@margoengine/terrain/ground-change": 17351,
+    "@margoengine/terrain/ground-change": 17380,
     "@margoengine/terrain/ground-change-settings": 2159,
     "@margoengine/terrain/ground-contact": 3564,
     "@margoengine/terrain/ground-contact-settings": 1438,

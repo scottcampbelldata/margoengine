@@ -201,6 +201,11 @@ test("given the ground, fauld-blast's crater throws its blocks: secondaries wher
   assert.equal(dig.event.rays.length, 32);
   assert.ok(dig.event.rays.every((m) => m > 0));
   assert.equal(dig.event.pits, false);
+  // Its noise blocks too: the real ones lie where they came to rest, every block thrown.
+  assert.equal(dig.event.blocks, false);
+  assert.equal(dig.landed.length, dig.blocks);
+  for (const b of dig.landed)
+    assert.ok(b.diameter >= 2 && Number.isFinite(b.height) && Math.hypot(...b.at) > 0.5 * dig.radius);
   // The same ground for the same releases (seeded).
   const again = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 });
   assert.deepEqual(again.secondaries.craters, pits);

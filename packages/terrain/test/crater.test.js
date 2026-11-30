@@ -180,3 +180,24 @@ test('craters: each small crater is the crater event without its dome, and the b
       RangeError,
     );
 });
+
+test('blocks: false leaves out the noise blocks of cap rock and changes nothing else', () => {
+  const rough = { ...crater, roughness: 0.35, seed: 3 },
+    a = new GroundChange({ grid: grid(400, 400), events: [rough] }),
+    b = new GroundChange({ grid: grid(400, 400), events: [{ ...rough, blocks: false }] }),
+    c = new GroundChange({ grid: grid(400, 400), events: [{ ...rough, blocks: true }] });
+  for (const g of [a, b, c]) {
+    g.setTime(1000);
+    g.update();
+  }
+  assert.deepEqual(Array.from(c.change), Array.from(a.change), 'the default is true');
+  let differ = 0,
+    higher = 0;
+  for (let k = 0; k < a.change.length; k++)
+    if (a.change[k] !== b.change[k]) {
+      differ++;
+      if (a.change[k] > b.change[k]) higher++;
+    }
+  assert.ok(differ > 0 && higher === differ, 'the blocks were there, and only ever raised the ground');
+  assert.throws(() => new GroundChange({ grid: grid(100, 10), events: [{ ...crater, blocks: 0 }] }), RangeError);
+});

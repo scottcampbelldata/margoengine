@@ -48,6 +48,7 @@ export interface CraterEvent extends Timed {
     ejecta?: number;
     rays?: readonly number[];
     pits?: boolean;
+    blocks?: boolean;
 }
 
 export interface CraterField {

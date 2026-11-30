@@ -678,6 +678,41 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         });
       disposers.push(() => change.dispose());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
+      // The thrown blocks where they came to rest (fauldDig's `landed`), as library rocks (Poly Haven rock_07, CC0, about
+      // 0.25 m across, scaled to each block), half buried as Fielder and Guest found them, a fifth of them the white gypsum
+      // of the store's beds and the rest red-brown mudstone (as the blast's flying rock).
+      const [{ loadGLTF: loadPBR }, { PBRInstances }] = await Promise.all([
+          import('@margoengine/gltf/pbr'),
+          import('@margoengine/gltf/pbr-instancing'),
+        ]),
+        rock = await loadPBR(
+          engine,
+          join(library, 'big-burn-1910/rocks/rock_07/rock_07_2k.gltf'),
+          signal ? { signal } : {},
+        ),
+        rocks = new PBRInstances(dig.landed.length),
+        matrix = new Float32Array(16);
+      for (const p of (rock as unknown as { primitives: { instances?: unknown }[] }).primitives) p.instances = rocks;
+      disposers.push(() => (rock as unknown as { dispose(): void }).dispose());
+      rocks.count = dig.landed.length;
+      for (const [i, block] of dig.landed.entries()) {
+        const turn = i * 2.399963,
+          c = Math.cos(turn),
+          sn = Math.sin(turn),
+          k = 4 * block.diameter;
+        matrix.fill(0);
+        matrix[0] = k * c;
+        matrix[2] = -k * sn;
+        matrix[5] = k;
+        matrix[8] = k * sn;
+        matrix[10] = k * c;
+        matrix[12] = block.at[0];
+        matrix[13] = height(block.at[0], block.at[1]) - 0.35 * block.diameter;
+        matrix[14] = block.at[1];
+        matrix[15] = 1;
+        rocks.setMatrixAt(i, matrix);
+        rocks.setColorAt(i, i % 5 === 0 ? [0.78, 0.76, 0.7, 1] : [0.36, 0.2, 0.14, 1]);
+      }
     }
     // The winter haze lies in the boundary layer, not at every height: the sky fog thins by e every 500 m above the
     // ground round the subject (a stable November boundary layer is 100 to 500 m deep; Stull, "An Introduction to

@@ -270,6 +270,11 @@ export interface CraterEvent extends Timed {
    * as when the secondaries come from the blocks' strikes). Default true.
    */
   pits?: boolean;
+  /**
+   * Whether to raise noise blocks of thrown-back cap rock on the floor, walls and rim (true), or leave the blocks to be
+   * drawn as rocks of their own (false, as when they come from the crater's thrown blocks). Default true.
+   */
+  blocks?: boolean;
 }
 /** One crater of a {@link CratersEvent}. */
 export interface SmallCrater {
@@ -730,6 +735,8 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       o.ejecta = number(e, 'ejecta', 0.7, 0, 1.5);
       if (e.pits !== undefined && typeof e.pits !== 'boolean') bad(kind, 'pits must be true or false.');
       o.pits = e.pits === false ? 0 : 1;
+      if (e.blocks !== undefined && typeof e.blocks !== 'boolean') bad(kind, 'blocks must be true or false.');
+      o.blocks = e.blocks === false ? 0 : 1;
       let rays: Float64Array | undefined;
       if (e.rays !== undefined) {
         const r = e.rays as unknown;
@@ -1172,7 +1179,7 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
         if (k > 0 && rho < 4 && o.pits) dh += q * Math.min(k, 1) * craterPits(x, z, o.radius, o.seed);
       }
       // Blocks and rubble on the floor, the walls and the rim: thrown-back slabs of the cap rock (a model choice).
-      if (k > 0 && rho < 1.6)
+      if (k > 0 && rho < 1.6 && o.blocks)
         dh += q * Math.min(k, 1) * craterBlocks(x, z, o.radius, o.seed) * (rho < 1 ? 1 : smooth(1.6, 1, rho));
       out[0] += dh;
       cover(out, 'soil', soil);

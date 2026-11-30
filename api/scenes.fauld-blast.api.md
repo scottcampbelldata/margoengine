@@ -226,6 +226,11 @@ export interface FauldDig {
     readonly lip: number;
     readonly secondaries: CratersEvent | null;
     readonly blocks: number;
+    readonly landed: readonly {
+        readonly at: readonly [number, number];
+        readonly height: number;
+        readonly diameter: number;
+    }[];
 }
 
 export interface FauldDigOptions {
