@@ -189,6 +189,15 @@ export const entries = [
     fix: "Pass the value the message names, in SI units (joules, metres, seconds, kelvin, pascals): heat and a radius above 0 (FIRE-05's hot gas gives both), air within the ranges named, `new PlumeSolver(source.hotGasField)` added after its ExplosionSolver, and a thermal index from 0 to one less than the charges and guns.",
   },
   {
+    id: 'gravity-currents',
+    title: '@margoengine/physics/gravity-current: dusty currents over terrain',
+    kind: 'family',
+    messages: [],
+    cause:
+      "The gravity-current entry was given something it cannot use: a solver added without its terrain bed's grid, a count of grain classes outside 1 to 8, a grain class with a negative diameter or a density that is not above 0, a bed drag outside 0 to 1, a deposit packing that is not above 0 and at most 1, a world with no gravity, a lapse rate that is not finite or is beyond 0.1 K/m either way, an ambient depth that is not above 0 m, a surge column or release setting out of range (one share or fraction per grain class, shares summing to 1, fractions of 0.62 in all at most), a core grid with no `core` settings or settings out of range, explosions in another origin cell than the current's bed, a dense core on another grid than the current's, or a cell outside the grid (code state).",
+    fix: "Add the solver with `world.add(solver, {bed, grains})` and give the world gravity, pass each setting within the range the message names, in SI units (metres, seconds, kelvin, kg/m^3), keep the ExplosionSolver and the GravityCurrentSolver in one origin cell, give the dense core and the current the same terrain bed grid, and read cells from 0 to one less than the grid's columns and rows.",
+  },
+  {
     id: 'ship-waves',
     title: '@margoengine/physics/ship-waves: the steady wave pattern of a hull under way',
     kind: 'family',
