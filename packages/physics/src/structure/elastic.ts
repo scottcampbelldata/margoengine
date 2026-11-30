@@ -244,6 +244,22 @@ export class ElasticStructure {
   private readonly restCentre: Float64Array;
   // The preconditioner: the envelope LDL^T of the rest system, its order and its row starts.
   private order = new Int32Array(0);
+  /** The factor's parts (its element graph's connected parts): each one's ranks [from, to), and each element's part. */
+  private parts: [number, number][] = [];
+  private partOf = new Int32Array(0);
+  /**
+   * The substep's islands, the connected parts of the springs that act or that the factor holds (each a whole part of the
+   * factor, so its preconditioner keeps to it): each element's island, how many, and which touch a contact point.
+   */
+  private islandOf = new Int32Array(0);
+  private islandCount = 0;
+  private islandTouching = new Uint8Array(0);
+  /** The elements whose springs this pass of the solve takes (null: all). */
+  private only: Uint8Array | null = null;
+  /** Per island, from the last `press(true)`: which points' set changed, a grip moved, or something is soft. */
+  private islandChanged = new Uint8Array(0);
+  private islandGrips = new Uint8Array(0);
+  private islandSoft = new Uint8Array(0);
   private rank = new Int32Array(0);
   private first = new Int32Array(0);
   private rowStart = new Int32Array(0);
@@ -863,67 +879,92 @@ export class ElasticStructure {
     let changed = false,
       grips = false,
       soft = false;
+    const only = this.only,
+      island = this.islandOf.length === this.count ? this.islandOf : undefined;
+    this.islandChanged.fill(0);
+    this.islandGrips.fill(0);
+    this.islandSoft.fill(0);
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
       if (spring.fibre) continue;
-      if (spring.law && this.live[k]) {
-        // Each fibre past its strength or crushing, and the bond sliding: its secant in the matrix, which set is soft
-        // changing as for the contact points. A face whose fibres are all elastic (never past their strength, none
-        // crushed, and none past it now) is folded: solved from its fibres' moments, the same sums at a ninth of the work.
-        const openings = this.faceOpenings(k);
-        let elastic = this.fold && this.foldRatio[k]! >= 0;
-        for (let i = 0; i < spring.law.fibres; i++) {
-          const j = k + 1 + i;
-          if (!this.live[j]) {
-            elastic = false;
-            continue;
-          }
-          const fibre = this.fibreState(j, openings[i]!),
-            stretch = this.fibreElastic(j),
-            now = fibre.share < 1 || this.reach[j]! > stretch ? 1 : 0;
-          if (now || this.plastic[2 * j] !== 0 || openings[i]! > stretch) elastic = false;
-          if (now) soft = true;
-          if (now !== this.pressed[j]) {
-            this.pressed[j] = now;
-            changed = true;
-          }
-          if (fibre.share !== this.grip[j]) {
-            this.grip[j] = fibre.share;
-            grips = true;
-          }
+      if (only && !only[spring.b]) continue;
+      // What this spring changed, for its island too.
+      const one = this.pressOne(k, spring);
+      if (island) {
+        const at = island[spring.b]!;
+        if (one.changed) this.islandChanged[at] = 1;
+        if (one.grips) this.islandGrips[at] = 1;
+        if (one.soft) this.islandSoft[at] = 1;
+      }
+      changed ||= one.changed;
+      grips ||= one.grips;
+      soft ||= one.soft;
+    }
+    return { changed, grips, soft };
+  }
+
+  /** Spring k's part of `press` (a lawed bond with its fibres, or a contact point): what it changed, through `out`. */
+  private pressOne(k: number, spring: ElasticSpring): { changed: boolean; grips: boolean; soft: boolean } {
+    let changed = false,
+      grips = false,
+      soft = false;
+    if (spring.law && this.live[k]) {
+      // Each fibre past its strength or crushing, and the bond sliding: its secant in the matrix, which set is soft
+      // changing as for the contact points. A face whose fibres are all elastic (never past their strength, none
+      // crushed, and none past it now) is folded: solved from its fibres' moments, the same sums at a ninth of the work.
+      const openings = this.faceOpenings(k);
+      let elastic = this.fold && this.foldRatio[k]! >= 0;
+      for (let i = 0; i < spring.law.fibres; i++) {
+        const j = k + 1 + i;
+        if (!this.live[j]) {
+          elastic = false;
+          continue;
         }
-        this.folded[k] = elastic ? 1 : 0;
-        const share = this.lawShear(k, openings).grip,
-          now = share < 1 ? 1 : 0;
+        const fibre = this.fibreState(j, openings[i]!),
+          stretch = this.fibreElastic(j),
+          now = fibre.share < 1 || this.reach[j]! > stretch ? 1 : 0;
+        if (now || this.plastic[2 * j] !== 0 || openings[i]! > stretch) elastic = false;
         if (now) soft = true;
-        if (now !== this.pressed[k]) {
-          this.pressed[k] = now;
+        if (now !== this.pressed[j]) {
+          this.pressed[j] = now;
           changed = true;
         }
-        if (share !== this.grip[k]) {
-          this.grip[k] = share;
+        if (fibre.share !== this.grip[j]) {
+          this.grip[j] = fibre.share;
           grips = true;
         }
-        continue;
       }
-      if (!spring.contact) continue;
-      const g = this.touching[k] ? this.bearing(k) : ([0, 0, 0] as V3),
-        now = this.touching[k] && this.presses(k, g) ? 1 : 0;
+      this.folded[k] = elastic ? 1 : 0;
+      const share = this.lawShear(k, openings).grip,
+        now = share < 1 ? 1 : 0;
+      if (now) soft = true;
       if (now !== this.pressed[k]) {
         this.pressed[k] = now;
         changed = true;
       }
-      let grip = 1;
-      if (now) {
-        const st = this.contactStiffness(k),
-          trial = hypot(st[0]! * (g[0] - this.slip[2 * k]!), st[1]! * (g[1] - this.slip[2 * k + 1]!), 0),
-          most = spring.contact.friction * this.contactPush(k, g);
-        if (trial > most) grip = most / trial;
-      }
-      if (grip !== this.grip[k]) {
-        this.grip[k] = grip;
+      if (share !== this.grip[k]) {
+        this.grip[k] = share;
         grips = true;
       }
+      return { changed, grips, soft };
+    }
+    if (!spring.contact) return { changed, grips, soft };
+    const g = this.touching[k] ? this.bearing(k) : ([0, 0, 0] as V3),
+      now = this.touching[k] && this.presses(k, g) ? 1 : 0;
+    if (now !== this.pressed[k]) {
+      this.pressed[k] = now;
+      changed = true;
+    }
+    let grip = 1;
+    if (now) {
+      const st = this.contactStiffness(k),
+        trial = hypot(st[0]! * (g[0] - this.slip[2 * k]!), st[1]! * (g[1] - this.slip[2 * k + 1]!), 0),
+        most = spring.contact.friction * this.contactPush(k, g);
+      if (trial > most) grip = most / trial;
+    }
+    if (grip !== this.grip[k]) {
+      this.grip[k] = grip;
+      grips = true;
     }
     return { changed, grips, soft };
   }
@@ -1284,7 +1325,7 @@ export class ElasticStructure {
       // Only the springs the solve's matrix holds: those that act (the factor's: those it is factored for), a folded face's
       // fibres coming in through their bond.
       if (rest ? !this.factored[k] : !this.acting[k]) continue;
-      if (!rest && this.idle(k)) continue;
+      if (!rest && (this.idle(k) || (this.only && !this.only[this.springs[k]!.b]))) continue;
       this.springWork++;
       const { frame, armA, armB } = this.displacement(k, rest),
         st = this.stiffnessOf(k, rest),
@@ -1355,8 +1396,10 @@ export class ElasticStructure {
       for (let r = 0; r < 3; r++)
         out[o + 3 + r] = I[p + 3 * r]! * x[o + 3]! + I[p + 3 * r + 1]! * x[o + 4]! + I[p + 3 * r + 2]! * x[o + 5]!;
     }
+    const only = this.only;
     for (let k = 0; k < this.springCount; k++) {
       if (!which[k] || this.idle(k)) continue;
+      if (only && !only[this.springs[k]!.b]) continue;
       const s = this.springs[k]!;
       this.springApply(k, s.a, s.b, x, out, this.wt, this.wr);
       // A folded face's fibres: h c + h^2 k / 4 each, its damping c = ratio k.
@@ -1439,8 +1482,10 @@ export class ElasticStructure {
     for (let i = 0; i < n; i++) neighbours[i] = [...new Set(neighbours[i]!)].sort((x, y) => x - y);
     // Reverse Cuthill-McKee from a least-connected element of each part, its neighbours in order of degree.
     const seen = new Uint8Array(n),
-      sequence: number[] = [];
+      sequence: number[] = [],
+      starts: number[] = [];
     while (sequence.length < n) {
+      starts.push(sequence.length);
       let start = -1;
       for (let i = 0; i < n; i++)
         if (!seen[i] && (start < 0 || neighbours[i]!.length < neighbours[start]!.length)) start = i;
@@ -1459,6 +1504,12 @@ export class ElasticStructure {
       }
     }
     sequence.reverse();
+    // Each part's ranks, contiguous (the order runs part by part, reversed): its envelope rows reach no other part.
+    this.parts = starts.map((s, p) => [n - (starts[p + 1] ?? n), n - s] as [number, number]).reverse();
+    this.partOf = new Int32Array(n);
+    this.parts.forEach(([from, to], p) => {
+      for (let r = from; r < to; r++) this.partOf[sequence[r]!] = p;
+    });
     this.order = Int32Array.from(sequence);
     this.rank = new Int32Array(n);
     sequence.forEach((element, r) => {
@@ -1545,30 +1596,38 @@ export class ElasticStructure {
 
   /** z = P^-1 r with the factor (in the elements' order). */
   private precondition(r: Float64Array, z: Float64Array): void {
-    const N = 6 * this.count,
-      y = this.work[5]!,
+    const y = this.work[5]!,
       L = this.envelope,
       D = this.diagonal,
       start = this.rowStart,
-      first = this.first;
-    for (let element = 0; element < this.count; element++)
-      for (let d = 0; d < 6; d++) y[6 * this.rank[element]! + d] = r[element * 6 + d]!;
-    for (let i = 0; i < N; i++) {
-      const fi = first[i]!,
-        ri = start[i]! - fi;
-      let sum = y[i]!;
-      for (let k = fi; k < i; k++) sum -= L[ri + k]! * y[k]!;
-      y[i] = sum;
+      first = this.first,
+      only = this.only;
+    // Part by part: only the parts of the elements in play (each part's rows reach only its own).
+    for (const [from, to] of this.parts) {
+      if (only && !only[this.order[from]!]) continue;
+      for (let r0 = from; r0 < to; r0++) {
+        const element = this.order[r0]!;
+        for (let d = 0; d < 6; d++) y[6 * r0 + d] = r[element * 6 + d]!;
+      }
+      for (let i = 6 * from; i < 6 * to; i++) {
+        const fi = first[i]!,
+          ri = start[i]! - fi;
+        let sum = y[i]!;
+        for (let k = fi; k < i; k++) sum -= L[ri + k]! * y[k]!;
+        y[i] = sum;
+      }
+      for (let i = 6 * from; i < 6 * to; i++) y[i] = y[i]! / D[i]!;
+      for (let i = 6 * to - 1; i >= 6 * from; i--) {
+        const fi = first[i]!,
+          ri = start[i]! - fi,
+          yi = y[i]!;
+        for (let k = fi; k < i; k++) y[k] = y[k]! - L[ri + k]! * yi;
+      }
+      for (let r0 = from; r0 < to; r0++) {
+        const element = this.order[r0]!;
+        for (let d = 0; d < 6; d++) z[element * 6 + d] = y[6 * r0 + d]!;
+      }
     }
-    for (let i = 0; i < N; i++) y[i] = y[i]! / D[i]!;
-    for (let i = N - 1; i >= 0; i--) {
-      const fi = first[i]!,
-        ri = start[i]! - fi,
-        yi = y[i]!;
-      for (let k = fi; k < i; k++) y[k] = y[k]! - L[ri + k]! * yi;
-    }
-    for (let element = 0; element < this.count; element++)
-      for (let d = 0; d < 6; d++) z[element * 6 + d] = y[6 * this.rank[element]! + d]!;
   }
 
   /** out = the springs' generalized force at the poses now: each live spring's force and torque on b, and back on a. */
@@ -1579,6 +1638,7 @@ export class ElasticStructure {
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
       // A folded face's fibres come in once, with its bond.
       if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (this.only && !this.only[this.springs[k]!.b]) continue;
       if (this.folded[k]) this.faceForces(k, out);
       const s = this.springs[k]!,
         { armA, armB } = this.displacement(k, false),
@@ -1616,6 +1676,7 @@ export class ElasticStructure {
       if (!this.acting[k]) continue;
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
       if (this.idle(k)) continue;
+      if (this.only && !this.only[this.springs[k]!.b]) continue;
       if (this.folded[k]) this.faceApply(k, x, out, damping * h * this.foldRatio[k]! + stiffness);
       // Its blocks as `prepare` made them, at the poses now (the substep's start, where every caller has them).
       const s = this.springs[k]!,
@@ -1630,43 +1691,141 @@ export class ElasticStructure {
 
   /** Solves A x = rhs by conjugate gradients preconditioned by the rest factor, from x as it is; returns its steps. */
   private solve(rhs: Float64Array, x: Float64Array): number {
-    const N = 6 * this.count,
+    const n = this.count,
+      N = 6 * n,
       r = this.work[4]!,
       z = new Float64Array(N),
       pdir = new Float64Array(N),
-      Ap = new Float64Array(N);
+      Ap = new Float64Array(N),
+      count = this.islandCount,
+      of = this.islandOf,
+      outer = this.only,
+      norm = new Float64Array(count),
+      rz = new Float64Array(count),
+      rr = new Float64Array(count),
+      pAp = new Float64Array(count),
+      next = new Float64Array(count),
+      done = new Uint8Array(count),
+      active = new Uint8Array(n);
+    // Each island its own conjugate gradients, all in one loop: its own step lengths and its own goal (the tolerance on
+    // its own right-hand side), its products and preconditioning only while it has not met it. Islands share no spring
+    // and no part of the factor, so each is solved exactly as alone.
     this.apply(x, Ap, this.acting);
-    let norm = 0;
-    for (let i = 0; i < N; i++) {
-      r[i] = rhs[i]! - Ap[i]!;
-      norm += rhs[i]! * rhs[i]!;
+    for (let e = 0; e < n; e++) {
+      if (outer && !outer[e]) continue;
+      const i = of[e]!;
+      for (let d = 0; d < 6; d++) {
+        const at = e * 6 + d;
+        r[at] = rhs[at]! - Ap[at]!;
+        norm[i]! += rhs[at]! * rhs[at]!;
+      }
     }
-    const goal = this.tolerance * this.tolerance * norm;
+    const goal = norm.map((v) => this.tolerance * this.tolerance * v);
     this.precondition(r, z);
-    pdir.set(z);
-    let rz = 0;
-    for (let i = 0; i < N; i++) rz += r[i]! * z[i]!;
+    for (let e = 0; e < n; e++) {
+      if (outer && !outer[e]) continue;
+      const i = of[e]!;
+      for (let d = 0; d < 6; d++) {
+        const at = e * 6 + d;
+        pdir[at] = z[at]!;
+        rz[i]! += r[at]! * z[at]!;
+      }
+    }
     let steps = 0;
     for (; steps < this.maxIterations; steps++) {
-      let rr = 0;
-      for (let i = 0; i < N; i++) rr += r[i]! * r[i]!;
-      if (rr <= goal) break;
+      rr.fill(0);
+      for (let e = 0; e < n; e++) {
+        if (outer && !outer[e]) continue;
+        const i = of[e]!;
+        if (done[i]) continue;
+        for (let d = 0; d < 6; d++) rr[i]! += r[e * 6 + d]! * r[e * 6 + d]!;
+      }
+      let any = false;
+      for (let e = 0; e < n; e++) {
+        const i = of[e]!;
+        if (outer && !outer[e]) {
+          active[e] = 0;
+          continue;
+        }
+        if (!done[i] && rr[i]! <= goal[i]!) done[i] = 1;
+        active[e] = done[i] ? 0 : 1;
+        if (active[e]) any = true;
+      }
+      if (!any) break;
+      this.only = active;
       this.apply(pdir, Ap, this.acting);
-      let pAp = 0;
-      for (let i = 0; i < N; i++) pAp += pdir[i]! * Ap[i]!;
-      const alpha = rz / pAp;
-      for (let i = 0; i < N; i++) {
-        x[i] = x[i]! + alpha * pdir[i]!;
-        r[i] = r[i]! - alpha * Ap[i]!;
+      pAp.fill(0);
+      for (let e = 0; e < n; e++) {
+        if (!active[e]) continue;
+        const i = of[e]!;
+        for (let d = 0; d < 6; d++) pAp[i]! += pdir[e * 6 + d]! * Ap[e * 6 + d]!;
+      }
+      for (let e = 0; e < n; e++) {
+        if (!active[e]) continue;
+        const alpha = rz[of[e]!]! / pAp[of[e]!]!;
+        for (let d = 0; d < 6; d++) {
+          const at = e * 6 + d;
+          x[at] = x[at]! + alpha * pdir[at]!;
+          r[at] = r[at]! - alpha * Ap[at]!;
+        }
       }
       this.precondition(r, z);
-      let next = 0;
-      for (let i = 0; i < N; i++) next += r[i]! * z[i]!;
-      const beta = next / rz;
-      rz = next;
-      for (let i = 0; i < N; i++) pdir[i] = z[i]! + beta * pdir[i]!;
+      next.fill(0);
+      for (let e = 0; e < n; e++) {
+        if (!active[e]) continue;
+        const i = of[e]!;
+        for (let d = 0; d < 6; d++) next[i]! += r[e * 6 + d]! * z[e * 6 + d]!;
+      }
+      for (let e = 0; e < n; e++) {
+        if (!active[e]) continue;
+        const i = of[e]!,
+          beta = next[i]! / rz[i]!;
+        for (let d = 0; d < 6; d++) pdir[e * 6 + d] = z[e * 6 + d]! + beta * pdir[e * 6 + d]!;
+      }
+      for (let i = 0; i < count; i++) if (!done[i] && next[i] !== 0) rz[i] = next[i]!;
+      this.only = outer;
     }
+    this.only = outer;
     return steps;
+  }
+
+  /**
+   * The substep's islands, from the springs that act or that the factor holds (both from the state): each element's
+   * island by union-find over their elements, and which islands touch a contact point.
+   */
+  private findIslands(): void {
+    const n = this.count,
+      root = new Int32Array(n);
+    for (let i = 0; i < n; i++) root[i] = i;
+    const find = (i: number): number => {
+      while (root[i] !== i) {
+        root[i] = root[root[i]!]!;
+        i = root[i]!;
+      }
+      return i;
+    };
+    for (let k = 0; k < this.springCount; k++) {
+      const s = this.springs[k]!;
+      if (s.a < 0 || !(this.acting[k] || this.factored[k])) continue;
+      const a = find(s.a),
+        b = find(s.b);
+      if (a !== b) root[Math.max(a, b)] = Math.min(a, b);
+    }
+    const index = new Int32Array(n).fill(-1);
+    let count = 0;
+    this.islandOf = new Int32Array(n);
+    for (let i = 0; i < n; i++) {
+      const top = find(i);
+      if (index[top]! < 0) index[top] = count++;
+      this.islandOf[i] = index[top]!;
+    }
+    this.islandCount = count;
+    this.islandTouching = new Uint8Array(count);
+    for (let k = 0; k < this.springCount; k++)
+      if (this.touching[k]) this.islandTouching[this.islandOf[this.springs[k]!.b]!] = 1;
+    this.islandChanged = new Uint8Array(count);
+    this.islandGrips = new Uint8Array(count);
+    this.islandSoft = new Uint8Array(count);
   }
 
   /**
@@ -1681,7 +1840,11 @@ export class ElasticStructure {
     // again where it stands, for what acts and presses now.
     if (steps < this.maxIterations) return steps;
     this.refactor(h);
+    // The factor made every spring's blocks at rest: every island's again, not only those in play.
+    const only = this.only;
+    this.only = null;
     this.prepare(h, false);
+    this.only = only;
     x.set(start);
     steps += this.solve(rhs, x);
     return steps;
@@ -1750,6 +1913,7 @@ export class ElasticStructure {
     // add up to the most a solve may take, about what factoring costs. A standing house factored before it settled took 8
     // steps a solve where a fresh factor takes 3.
     if (this.factoredFor === h && this.baseline >= 0 && this.excess > this.maxIterations) this.refactor(h);
+    this.findIslands();
     this.prepare(h, false);
     const vp = this.work[0]!,
       rhs = this.work[1]!,
@@ -1815,41 +1979,85 @@ export class ElasticStructure {
       accepted = v.slice();
     this.springForces(f0Bond, 'bond');
     this.applyWeighted(vp, Mv, h, 0, 0);
-    let best = Number.POSITIVE_INFINITY,
-      reach = 1,
-      trial = false;
+    // Island by island: each its own rounds and line search, an island done once its own step has converged (its set
+    // of pressing points unchanged after a round, or nothing in it soft and nothing touching), so a standing wall beside
+    // churning rubble takes one Newton step while the rubble takes its rounds.
+    const islands = this.islandCount,
+      of = this.islandOf,
+      best = new Float64Array(islands).fill(Number.POSITIVE_INFINITY),
+      reach = new Float64Array(islands).fill(1),
+      trial = new Uint8Array(islands),
+      going = new Uint8Array(islands).fill(1),
+      solving = new Uint8Array(islands),
+      size = new Float64Array(islands),
+      mask = new Uint8Array(n);
+    const inPlay = (which: Uint8Array) => {
+      for (let e = 0; e < n; e++) mask[e] = which[of[e]!]!;
+      this.only = mask;
+    };
     for (let round = 0; round < ROUNDS; round++) {
+      if (!going.some((g) => g === 1)) break;
+      inPlay(going);
       this.move(h, v0, v, false);
-      const { changed, grips, soft } = this.press();
+      const { changed, grips } = this.press();
       this.springForces(f1, 'bond');
       this.springForces(f1Contact, 'contact');
       x.set(kept);
       if (changed || grips) this.prepare(h, false);
       this.applyWeighted(v, residual, h, 1, 0);
-      let size = 0;
-      for (let i = 0; i < N; i++) {
-        rhs[i] = -(residual[i]! - Mv[i]! - (h * (f0Bond[i]! + f1[i]!)) / 2 - h * f1Contact[i]!);
-        size += rhs[i]! * rhs[i]!;
+      size.fill(0);
+      for (let e = 0; e < n; e++) {
+        if (!mask[e]) continue;
+        const i = of[e]!;
+        for (let d = 0; d < 6; d++) {
+          const at = e * 6 + d;
+          rhs[at] = -(residual[at]! - Mv[at]! - (h * (f0Bond[at]! + f1[at]!)) / 2 - h * f1Contact[at]!);
+          size[i]! += rhs[at]! * rhs[at]!;
+        }
       }
-      trial = false;
-      if (!(size <= best)) {
-        // Worse than the last accepted point: back along the same step, by half.
-        reach /= 2;
-        for (let i = 0; i < N; i++) v[i] = accepted[i]! + reach * delta[i]!;
-        trial = true;
-        continue;
+      solving.fill(0);
+      for (let i = 0; i < islands; i++) {
+        if (!going[i]) continue;
+        trial[i] = 0;
+        if (!(size[i]! <= best[i]!)) {
+          // Worse than its last accepted point: back along the same step, by half.
+          reach[i] = reach[i]! / 2;
+          trial[i] = 1;
+        } else {
+          best[i] = size[i]!;
+          reach[i] = 1;
+          solving[i] = 1;
+        }
       }
-      best = size;
-      accepted.set(v);
-      reach = 1;
-      delta.fill(0);
+      for (let e = 0; e < n; e++) {
+        if (!mask[e]) continue;
+        const i = of[e]!;
+        for (let d = 0; d < 6; d++) {
+          const at = e * 6 + d;
+          if (trial[i]) v[at] = accepted[at]! + reach[i]! * delta[at]!;
+          else {
+            accepted[at] = v[at]!;
+            delta[at] = 0;
+          }
+        }
+      }
+      if (!solving.some((g) => g === 1)) continue;
+      inPlay(solving);
       steps += this.solveFresh(rhs, delta, h);
-      for (let i = 0; i < N; i++) v[i] = v[i]! + delta[i]!;
-      if (round > 0 && !changed) break;
-      if (!soft && !this.touching.some((t) => t === 1)) break;
+      for (let e = 0; e < n; e++) {
+        if (!mask[e]) continue;
+        for (let d = 0; d < 6; d++) v[e * 6 + d] = v[e * 6 + d]! + delta[e * 6 + d]!;
+      }
+      for (let i = 0; i < islands; i++) {
+        if (!solving[i]) continue;
+        if (round > 0 && !this.islandChanged[i]) going[i] = 0;
+        else if (!this.islandSoft[i] && !this.islandTouching[i]) going[i] = 0;
+      }
     }
-    // Out of rounds on a halved step not yet weighed: the last point that lowered the residual.
-    if (trial) v.set(accepted);
+    this.only = null;
+    // Out of rounds on a halved step not yet weighed: the last point that lowered its residual.
+    for (let e = 0; e < n; e++)
+      if (going[of[e]!] && trial[of[e]!]) for (let d = 0; d < 6; d++) v[e * 6 + d] = accepted[e * 6 + d]!;
     this.iterations = steps;
     // The first substep after a factor sets what it should take; past it, the extra steps add up.
     if (this.baseline < 0) this.baseline = steps;

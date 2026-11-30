@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25403503,
+  "total": 25404728,
   "history": [
     {
       "date": "2026-10-24",
@@ -17260,6 +17260,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-crater 11,856 to 12,690 B gzip budget: the Fauld dustfall grids regenerated with every crater-dust parcel in the air in time (the airborne interval fix): sand on 588 cells and silt on 624 where the old silt grid had 15, so the data compresses less; a split would only move the same bytes. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "structure-elastic: each island of a structure solved apart (union-find islands, per-island conjugate gradients, Newton rounds and line search, part-by-part preconditioning): 12,331 to 13,336 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every structure that fails needs it; a split would load a second entry for each.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18221,7 +18227,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 8534,
-    "@margoengine/physics/structure-elastic": 12512,
+    "@margoengine/physics/structure-elastic": 13737,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

@@ -960,3 +960,100 @@ test('a factor gone stale is made again: a column cracked by a standing push tak
   assert.ok(Math.abs(sway / 0.0030674864538013935 - 1) < 1e-6, `it swayed ${sway} m`);
   physics.dispose();
 });
+
+test('a block rocking on its corners beside a standing wall is solved apart from it: each island its own solve', () => {
+  // A 6 by 8 brick-lime wall on lawed faces and, 3 m off, a 0.2 by 1 m concrete block rocking on its released base: two
+  // islands of one structure. Each is solved alone (its own conjugate gradients and Newton rounds), so the wall takes its
+  // one Newton step a substep while the block's corners land and lift: 3,321,464 spring evaluations over 2 s (measured)
+  // where one solve of both took 4,923,338, the block's rock and the wall's top the same to every printed digit.
+  const law = { youngs: 4e9, tensile: 0.15e6, cohesion: 0.22e6, friction: 0.75, fractureEnergy: 10.8 },
+    physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 }),
+    ground = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.5, 0],
+      colliders: [{ shape: 'box', halfExtents: [20, 0.5, 20] }],
+    }),
+    cols = 6,
+    rows = 8,
+    ux = 0.45,
+    uy = 0.3,
+    t = 0.225,
+    bodies = [],
+    faces = [],
+    id = (i, j) => j * cols + i;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++)
+      bodies.push(
+        physics.addBody(null, {
+          type: 'dynamic',
+          position: [(i + 0.5) * ux, (j + 0.5) * uy, 0],
+          canSleep: false,
+          colliders: [{ shape: 'box', halfExtents: [ux / 2, uy / 2, t / 2], density: 1800 }],
+        }),
+      );
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      if (i + 1 < cols)
+        faces.push({
+          a: id(i, j),
+          b: id(i + 1, j),
+          point: [(i + 1) * ux, (j + 0.5) * uy, 0],
+          normal: [1, 0, 0],
+          u: [0, 1, 0],
+          v: [0, 0, 1],
+          sizeU: uy,
+          sizeV: t,
+          length: ux,
+          ...law,
+        });
+      faces.push({
+        a: j === 0 ? -1 : id(i, j - 1),
+        b: id(i, j),
+        point: [(i + 0.5) * ux, j * uy, 0],
+        normal: [0, 1, 0],
+        u: [1, 0, 0],
+        v: [0, 0, 1],
+        sizeU: ux,
+        sizeV: t,
+        length: j === 0 ? uy / 2 : uy,
+        ...law,
+      });
+    }
+  const bh = 0.1,
+    hh = 0.5,
+    block = physics.addBody(null, {
+      type: 'dynamic',
+      position: [-3, hh, 0],
+      canSleep: false,
+      colliders: [{ shape: 'box', halfExtents: [bh, hh, 0.1], density: 2400 }],
+    });
+  bodies.push(block);
+  faces.push({
+    a: -1,
+    b: bodies.length - 1,
+    point: [-3, 0, 0],
+    normal: [0, 1, 0],
+    u: [1, 0, 0],
+    v: [0, 0, 1],
+    sizeU: 2 * bh,
+    sizeV: 0.2,
+    length: hh,
+    youngs: 3e10,
+    friction: 0.8,
+  });
+  const structure = new ElasticBodies(physics, bodies, faces, {}, ground);
+  structure.release(faces.length - 1);
+  const alpha = Math.atan(bh / hh),
+    R = Math.hypot(bh, hh),
+    tilt = alpha / 2,
+    centre = [-3 + bh - R * Math.sin(alpha - tilt), R * Math.cos(alpha - tilt), 0],
+    rotation = [0, 0, -Math.sin(tilt / 2), Math.cos(tilt / 2)];
+  block.setPosition(centre, false);
+  block.setRotation(rotation, false);
+  structure.structure.setElement(bodies.length - 1, centre, rotation, [0, 0, 0], [0, 0, 0]);
+  for (let f = 0; f < 120; f++) frame(physics, structure);
+  assert.ok(structure.work.evaluations < 4e6, `${structure.work.evaluations} spring evaluations`);
+  assert.ok(Math.abs(block.rotation[2] / -0.011569365859031677 - 1) < 1e-9, `the block rocked to ${block.rotation}`);
+  assert.ok(Math.abs(bodies[id(5, 7)].position[1] - 2.2499873638153076) < 1e-9, 'the wall stands');
+  physics.dispose();
+});
