@@ -7834,7 +7834,8 @@ The solver now uses the actual wetted area and resets the motion history before 
   over at one substep) and the distance is the midpoint rule's. Regression: `kernel/tests/damping_order.rs`, the changed
   `damping_decays_by_the_exact_exponential_at_any_substep_count` (`kernel/tests/integrate.rs`). Accepted difference
   (docs/limits.md): a body at its terminal speed under drag and a steady force moves c h / 2 faster between substeps than
-  F / (m c), where its reported speed is F / (m c) to second order.
+  F / (m c), where its reported speed is F / (m c) to second order. The phi-function position update that would make
+  that drift exact was tried and refused (hinge 0.31 degrees off, a carried crate slipping 6 mm in 3 s; docs/clean-room.md).
 - **As found:**
 
 - **Repro:** KB-PHYS-SPINBIAS1's native probe (68 rpm spindle, a 1 kg ball 0.292 m out on a hinge, I = 1e-2, no hinge drag) with

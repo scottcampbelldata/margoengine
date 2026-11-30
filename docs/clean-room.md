@@ -24026,6 +24026,17 @@ only if h (s + h p) - h^2 p_c = 0; together s = 0 and p = p_c, the balance, for 
 the relaxing pass gives p / (1 + c h) = p_c instead, c h cot(a) off. The split's remaining error is of order (c h)^2, the
 bound of `kernel/tests/damping_order.rs`.
 
+Weighed and refused on 2026-11-30, the terminal drift: under drag c and a steady force F the split moves a body at
+(F / (m c)) (1 + c h / 2) between substeps. Hochbruck and Ostermann's position update, x += h phi1(c h) v with
+phi1(z) = (1 - e^-z) / z, the whole decay taken at the substep's end, makes that drift exact (measured -0.006 percent) and
+the free decay's distance exact, but it moves every damped body slower than the speed its constraints just gave it: the
+hinge ball settled 0.31 degrees off its balance ((c h / 2) cot a), a damped crate slipped 6 mm in 3 s on a deck moving at
+1 m/s, and the reported terminal speed fell 0.42 percent. Algebra over weights k1 on the carried speed and k2 on the kick
+(pose move h (k1 v + k2 h a)) shows why no weights do better here: exact free decay fixes k1 = phi1 e^(z/2) and exact drift
+then needs k2 = 1 / z - 1 / (e^z - 1), which is 1 / 2 at c = 0 where the kernel's semi-implicit Euler moves by the whole
+kick; k1 other than 1 makes a carried body creep, and k2 other than 1 brings the hinge offset back. The drift is that
+integrator's own constant-force term, g h / 2 of speed, which undamped free fall carries too.
+
 ## The hull girder that breaks by its steel (`@margoengine/physics/hull-girder` `HullGirderSolver`, Fitzgerald structure plan J3, 2026-11-30)
 
 Written from the texts below and the entry's own J1 and J2 code; no other project's source read.
