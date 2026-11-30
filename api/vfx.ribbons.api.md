@@ -94,6 +94,13 @@ interface VFXFields {
 interface VFXFlipbook {
 }
 
+interface VFXLamps {
+    lamps(group: number): {
+        readonly declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
+}
+
 interface VFXLightSource {
     pbr(group: number): {
         readonly declarations: string;
@@ -103,6 +110,13 @@ interface VFXLightSource {
 
 interface VFXLit {
     lights?: VFXLightSource;
+    lamps?: VFXLamps;
+    lampAlbedo?: number;
+    lampPhase?: {
+        forward?: number;
+        back?: number;
+        backWeight?: number;
+    };
     shadows?: VFXLightSource;
     wrap?: number;
     ambient?: readonly [number, number, number];

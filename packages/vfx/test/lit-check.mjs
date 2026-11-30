@@ -6,10 +6,13 @@
 //   on the ball's normal and surface point, computed here;
 // - lit by the sun from +x through Shadows, the wrap-lit sun term when the caster is far away, and nothing where a slab
 //   at x = 3 stands between the sun and the ball;
+// - lit by a Clustered lamp behind it through lit.lamps, the scattered closed form of shared/lamp-scatter.js, at two
+//   distances (the falloff);
 // - both together in an ExactOIT pass, the same as without it (the pass's group 1, the lights' group 2).
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
 import { compatRun } from '../../../scripts/support/compat-shim.js';
+import { SPRAY_PHASE, lampRadiance } from '../../shared/lamp-scatter.js';
 
 const context = await openBrowser({ startPath: '/packages/vfx/test/lit-check.html', port: 5291 }),
   { page } = context,
@@ -46,6 +49,19 @@ const pointLight = ({ n, alpha }) => {
     light = (((1 - F) * base) / Math.PI + (D * G * F) / Math.max(4 * nl * nv, 1e-4)) * nl * 2 * (fade / d ** 2);
   return 255 * Math.min(1, light) * alpha;
 };
+// A lamp behind the particle at `at` (on the axis), scattered toward the eye (lit.lamps, KB-VFX-LAMPSPRAY1): the
+// drop's colour times lampRadiance (shared/lamp-scatter.js) at the ball's surface point, the spray phase, albedo 1.
+const lamp =
+  (at) =>
+  ({ n, alpha }) => {
+    const delta = [-n[0], -n[1], at - n[2]],
+      d = Math.hypot(...delta),
+      l = delta.map((x) => x / d),
+      v = unit([-n[0], -n[1], 10 - n[2]]),
+      cosTheta = -dot(l, v),
+      [r] = lampRadiance({ distance: d, cosTheta, intensity: 1.5, range: 20, albedo: 1, phase: SPRAY_PHASE });
+    return 255 * Math.min(1, base * r) * alpha;
+  };
 // The sun from +x at intensity pi, wrap 0.5: base x max(0, (n.x + 0.5) / 1.5).
 const sun = ({ n, alpha }) => 255 * base * Math.max(0, (n[0] + 0.5) / 1.5) * alpha;
 try {
@@ -70,6 +86,8 @@ try {
     [{ ambient: 1 }, ({ alpha }) => 255 * base * alpha],
     [{ lights: true }, pointLight],
     [{ shadows: true, caster: 'away' }, sun],
+    [{ lamps: [0, 0, -3] }, lamp(-3)],
+    [{ lamps: [0, 0, -8] }, lamp(-8)],
     [{ shadows: true, caster: 'slab' }, () => 0],
     [{ lights: true, shadows: true, caster: 'slab' }, pointLight],
     [{ lights: true, shadows: true, caster: 'slab', oit: compatRun() ? 'weighted' : true }, pointLight],

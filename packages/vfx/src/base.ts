@@ -368,6 +368,10 @@ export interface VFXLightSource {
   pbr(group: number): { readonly declarations: string };
   bindings(): GPUBindGroupEntry[];
 }
+/** What `VFXLit.lamps` takes: `Clustered.lamps` of `@margoengine/clustered`. */
+export interface VFXLamps {
+  lamps(group: number): { readonly declarations: string; bindings(): GPUBindGroupEntry[] };
+}
 /**
  * Lighting for the billboards: each one is shaded as a ball (its normal from where the pixel lies on the disc) in its
  * own colour, by the engine's sun with wrap lighting, the ambient light, and optionally clustered lights and sun
@@ -377,6 +381,22 @@ export interface VFXLightSource {
 export interface VFXLit {
   /** Point and spot lights: `Clustered` from `@margoengine/clustered`. Fixed at attach. */
   lights?: VFXLightSource;
+  /**
+   * Point and spot lamps the particles scatter instead of shading as balls: pass the `Clustered` the scene is lit by.
+   * Each pixel adds `colour * lampAlbedo * lamp irradiance * phase`, the lamps' own falloff and cones with a
+   * forward-peaked two-lobe Henyey-Greenstein phase (`lampPhase`), the same light Weather's `lamps` give snow
+   * (`shared/lamp-scatter.js`), so spray and spindrift glow round a ship's lamps at night and brightest looking toward
+   * them. A function of each particle's position alone, so it seeks and replays. Lamp shadows are not read. Takes the
+   * place of `lights` (give one or the other). Fixed at attach. Default none.
+   */
+  lamps?: VFXLamps;
+  /** Albedo of a particle to the lamps' light, 0 to 1, read every frame. Default 1 (water drops absorb almost nothing in the visible). */
+  lampAlbedo?: number;
+  /**
+   * The phase: forward and back Henyey-Greenstein g (-0.99 to 0.99) and the back lobe's share (0 to 1), read every
+   * frame. Default `SPRAY_PHASE`, {forward: 0.9, back: -0.3, backWeight: 0.1}.
+   */
+  lampPhase?: { forward?: number; back?: number; backWeight?: number };
   /** Sun shadows on the particles: `Shadows` from `@margoengine/shadows`. Fixed at attach. */
   shadows?: VFXLightSource;
   /** How far the sun wraps round the dark side, 0 (a hard ball) to 1 (dark only at the far pole). Default 0.5. */

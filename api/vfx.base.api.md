@@ -190,6 +190,13 @@ export interface VFXFields {
 export interface VFXFlipbook {
 }
 
+export interface VFXLamps {
+    lamps(group: number): {
+        readonly declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
+}
+
 export interface VFXLightSource {
     pbr(group: number): {
         readonly declarations: string;
@@ -199,6 +206,13 @@ export interface VFXLightSource {
 
 export interface VFXLit {
     lights?: VFXLightSource;
+    lamps?: VFXLamps;
+    lampAlbedo?: number;
+    lampPhase?: {
+        forward?: number;
+        back?: number;
+        backWeight?: number;
+    };
     shadows?: VFXLightSource;
     wrap?: number;
     ambient?: readonly [number, number, number];

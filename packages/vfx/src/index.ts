@@ -43,6 +43,7 @@ export type {
   VFXEvents,
   VFXLit,
   VFXLightSource,
+  VFXLamps,
   VFXDepthCollide,
   VFXStretch,
   VFXFields,

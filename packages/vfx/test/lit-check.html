@@ -24,7 +24,7 @@ const draw=async()=>{engine.render({delta:1/60});await engine.gpu.queue.onSubmit
  * 2 units across, with no ambient unless given.
  * Returns the RGB of the pixels at the centre and a quarter and a half of the radius to its right.
  */
-window.check=async({lights=false,shadows=false,caster,oit=false,ambient}={})=>{
+window.check=async({lights=false,lamps,shadows=false,caster,oit=false,ambient}={})=>{
  engine?.dispose();canvas?.remove();
  canvas=document.body.appendChild(document.createElement('canvas'));canvas.width=canvas.height=256;canvas.style.cssText='width:256px;height:256px;display:block';
  engine=await Engine.create(canvas,{backend:'webgpu',preserveDrawingBuffer:true,camera:{position:[0,0,10],target:[0,0,0],fov:40,near:0.1,far:100}});
@@ -33,6 +33,8 @@ window.check=async({lights=false,shadows=false,caster,oit=false,ambient}={})=>{
  engine.lighting.direction.set([1,0,0,shadows?Math.PI:0]);engine.lighting.radiance.set([1,1,1,0]);
  const lit=ambient?{ambient:[ambient,ambient,ambient]}:{};
  if(lights){lit.lights=Clustered.attach(engine);lit.lights.setLights([{position:[0,0,2],range:20,color:[1,1,1],intensity:2}]);}
+ // `lamps` [x, y, z]: a white lamp of intensity 1.5 and reach 20 there, scattered by the particle (lit.lamps).
+ if(lamps){lit.lamps=Clustered.attach(engine);lit.lamps.setLights([{position:lamps,range:20,color:[1,1,1],intensity:1.5}]);}
  if(shadows){
   lit.shadows=Shadows.attach(engine,{filter:'hard',resolution:1024});
   if(caster){const slab=createMesh(engine,boxGeometry(0.2,4,4),new Material({color:[1,1,1]}));slab.root.setPosition(caster==='away'?[3,30,0]:[3,0,0]);lit.shadows.add(slab);}
