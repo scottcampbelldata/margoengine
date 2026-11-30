@@ -27,6 +27,7 @@
 import { computeVertexNormals, geometryData, type GeometryData } from '@margoengine/geometry/utils';
 import {
   CONIFER_SPECIES,
+  coniferBranchesPerUnit,
   coniferForm,
   coniferHeightAt,
   type ConiferForm,
@@ -710,15 +711,25 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       // height, they left single-pixel sky between them near the horizon: speckle 36.3 / 24.2 ppm on the rail stills
       // against 29.0 / 10.2 standing together (KB-PROCEDURAL-CROWNGAP1).
       const perWhorl = (m: number) => (s.whorled ? s.branchesPerWhorl : Math.min(6, Math.max(1, Math.round(s.branchesPerWhorl * m)))),
-        count = perWhorl(merged),
+        // A growth unit standing alone (no merge) takes its species' measured young branches a metre of its internode,
+        // the whorl's at its top and the rest between (KB-PROCEDURAL-SAPLINGFILL1); a merged one keeps its whorl's.
+        internode = (k + 1 < whorls.length ? whorls[k + 1] : H) - whorls[k],
+        unit = (m: number) =>
+          m <= 1 && s.whorled ? coniferBranchesPerUnit(species, form.age, internode) : perWhorl(m),
+        ring = perWhorl(merged),
+        count = unit(merged),
         // A lower detail's sprays widen by the foliage its merge and count leave out against the near ring's.
-        widen = (merged * perWhorl(nearMerged)) / (nearMerged * count),
+        widen = (merged * unit(nearMerged)) / (nearMerged * count),
         phase = s.whorled ? k * golden + rand() * 0.6 : 0;
       for (let b = 0; b < count; b++) {
-        const h = whorls[k],
+        // Interwhorl branches stand evenly up the internode, on the golden angle from the whorl's.
+        const between = b >= ring,
+          h = between ? whorls[k] + ((b - ring + 1) / (count - ring + 1)) * internode : whorls[k],
           z = (h - form.crownBase) / form.crownLength,
           yaw = s.whorled
-            ? phase + (b / count) * Math.PI * 2 + (rand() - 0.5) * 0.4
+            ? between
+              ? phase + (b - ring + 0.5) * golden + (rand() - 0.5) * 0.4
+              : phase + (b / ring) * Math.PI * 2 + (rand() - 0.5) * 0.4
             : (k * count + b) * golden + rand() * 0.3,
           dx = Math.cos(yaw),
           dz = Math.sin(yaw),
@@ -747,7 +758,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
             0,
             h - halfWidth * 0.35,
             0,
-            s.whorled ? count : 0,
+            s.whorled && !between ? ring : 0,
             ((k + b) & 1) === 1,
             s.upright,
             [k > 0 ? h - whorls[k - 1] : 0, (k + 1 < whorls.length ? whorls[k + 1] : H) - h],

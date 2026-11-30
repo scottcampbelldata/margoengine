@@ -731,6 +731,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
   "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
 
+### Open 2026-11-30: a conifer's middle-ring boughs draw their shoots up to 6.8 pixels apart at the hand-over (KB-PROCEDURAL-SHOOTSCALE3, procedural, scatter)
+
+- **Repro:** a closed old or mature cedar stand at eye height (`.lane/near` in lane C): the crowns just past the near
+  ring's end draw coarse herringbone boughs, their shoots several pixels apart where the near ring's were one.
+- **Cause:** the near ring ends where its shoot gap is one pixel (`ConiferLevels.shoot`); at the cut-out's density cap
+  that gap is about one texel, so a near texel is about a pixel there. A middle-ring bough is the near frond grown g
+  times (KB-PROCEDURAL-MIDPLATES1, g up to 6.8 for an old cedar, so the ring fits 2,000 triangles) and maps the same
+  128 by 208 texel cut-out once, so its texels and shoots are g pixels at the hand-over.
+- **Ruled out (arithmetic):** ending the near ring g times further (g^2 = 46 times the near trees); more middle
+  triangles (g falls as their square root: g 2 needs a quarter of the near ring's, about 17,000 a tree); shoots drawn
+  1/g as large in the image (their spacing falls under the cap's one-texel gap, closing the sky between them) or a g
+  times larger image (g^2 the texels); splitting a bough into g x g fronds (the near ring's triangles again).
+- **Next:** repeat the cut-out across a bough, a scatter texture region wrapped in the fragment with continuous
+  derivatives (every stage that reads uv, and the CPU mip shares and gap raster), so a bough reads as rows of
+  life-size sprays. Plan: lane C notes, `lane-C-shootscale3-plan.md`; a new scatter option, so it waits for a go.
+
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 
 - **Repro:** `coniferLevels(species, { age: 'sapling' })`: the near ring's frond area over the crown's needle area
@@ -753,7 +769,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   triangles and the stand seeds stay under main's (rail early 0, 3, 9, 5, 1), but by eye every sapling turns thin and
   pale, and white pine and larch saplings read as near-bare poles: every crown opens past its Beer gap (a mature
   Douglas-fir 0.409 against 0.305). Kept in lane C's `.lane/conifers-sapling2.ts`, not landed.
-- **Next:** a measured branch count a growth unit (whorl and interwhorl) from the full texts above, set per species.
+- **Douglas-fir (2026-11-30):** Ishii and Wilson 2001 read in full (Kobe University repository,
+  https://hdl.handle.net/20.500.14094/90000778) give 8 to 21 live branches a vertical metre of main stem in 10 to
+  20 year Douglas-fir, from Maguire et al. 1994, St. Clair 1994 and Kershaw and Maguire 1995 (none of
+  the three reachable in full). `youngBranches` sets 14.5 a metre (the middle) for 10 to 20 years: a growth unit
+  stands 14.5 a metre of its internode (the species' height growth), at least its whorl's 4, the rest between. The
+  15-year sapling meets its Beer gap with 371 near fronds where it took 404 (2,927 near triangles with the new limbs,
+  was 2,620); pole and older unchanged. Regression: `packages/procedural/test/conifer-saplingfill.test.js`.
+- **Still open, no species-matched measured count (searched 2026-11-30):** white pine (nearest measured stand-in: red
+  pine, 5.37 branches a whorl over 180 whorls at 10 to 30 years, Dobesberger 1981, M.Sc. thesis, Lakehead University,
+  Table 4; Scots pine 7.2 a whorl at 1.3 m in 14 to 17 year trials, Jansons, Baumanis and Haapanen 2009, LLU Raksti
+  23:45-56); grand fir (Gilmore and Seymour 1997's balsam fir model, coefficients behind the paywall; Kershaw and
+  Maguire 1995 not reachable); larch (nothing measured found); cedar (a 35-year spacing trial at UBC found branches a
+  metre unaffected by spacing, value not found; Edelstein and Ford 2003 qualitative). Ishii, Ford and Sprugel 2003
+  count secondary axes on old-growth branches (two to three per annual increment), not stem branches. The cedar,
+  larch and white pine saplings still stack their fronds (the repro above).
+- **Next:** measured counts for those four from the sources named (library access for Maguire et al. 1994, Gilmore and
+  Seymour 1997, Kershaw and Maguire 1995).
 
 ### Fixed 2026-11-30: a conifer's middle ring read as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
 

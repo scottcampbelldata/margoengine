@@ -48,6 +48,10 @@ export interface ConiferSpeciesData {
     readonly tolerance: number;
     readonly whorled: boolean;
     readonly branchesPerWhorl: number;
+    readonly youngBranches?: {
+        readonly perMetre: number;
+        readonly ages: readonly [number, number];
+    };
     readonly branchAngle: number;
     readonly droop: number;
     readonly profile: number;
@@ -67,6 +71,8 @@ export interface ConiferSpeciesData {
 }
 
 export function coniferAgeAt(species: ConiferSpecies, height: number): number;
+
+export function coniferBranchesPerUnit(species: ConiferSpecies, age: number, internode: number): number;
 
 export function coniferCrownRatio(species: ConiferSpecies, age: number): number;
 

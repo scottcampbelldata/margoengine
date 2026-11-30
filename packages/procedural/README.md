@@ -1522,7 +1522,11 @@ at any age, live, as snags or fire-killed. Sizes are measured forestry, not gues
 Wykoff height-diameter equation, crown width Crookston's crown width equation (both with the Inland Empire coefficients
 of the Forest Vegetation Simulator), the live crown ratio falls with age and rises with shade tolerance (larch shortest,
 cedar longest), and the branches stand in annual whorls on the species' height growth curve, wide apart low on the stem
-and close at the top of an old tree (cedar spirals, its branches sweep down and up, its leader nods). Bark ridges are as
+and close at the top of an old tree (cedar spirals, its branches sweep down and up, its leader nods). Where a species'
+young branch count is measured (`youngBranches`: Douglas-fir 8 to 21 live branches a metre of stem at 10 to 20 years,
+Ishii and Wilson 2001), a growth unit stands 14.5 a metre of its internode, the whorl's at its top and the rest between
+(`coniferBranchesPerUnit(species, age, internode)`); the other species keep their whorl's count until one is measured
+(KB-PROCEDURAL-SAPLINGFILL1). Bark ridges are as
 deep as the species' bark (thick plated larch and furrowed Douglas-fir, thin white pine) and the butt flares (cedar's
 buttress most).
 
@@ -1570,7 +1574,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   `sprayLength`): a Douglas-fir's 0.62 m, a grand fir's or larch's 0.96 m, a white pine's 1.93 m (cut to a short
   branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
   band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
-  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,620 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
+  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,927 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
   ring's gap (`sprays.boughs`, KB-PROCEDURAL-MIDPLATES1). All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
   box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
   solid fronds.

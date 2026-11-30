@@ -72,6 +72,12 @@ export interface ConiferSpeciesData {
   readonly whorled: boolean;
   /** Main branches per whorl (or per year when not whorled). */
   readonly branchesPerWhorl: number;
+  /**
+   * Measured live branches per metre of stem in young trees, whorl and interwhorl together, and the ages in years the
+   * count holds for (KB-PROCEDURAL-SAPLINGFILL1). Within those ages a growth unit stands that many a metre of its own
+   * internode, at least `branchesPerWhorl`: the whorl's at its top, the rest between. Unset where no count is measured.
+   */
+  readonly youngBranches?: { readonly perMetre: number; readonly ages: readonly [number, number] };
   /** Branch insertion angle from the stem, degrees (90 horizontal). */
   readonly branchAngle: number;
   /** Tip droop as a share of branch length (cedar's J-shaped sweep, grand fir's drooping tips). */
@@ -221,6 +227,9 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     tolerance: 3,
     whorled: true,
     branchesPerWhorl: 4,
+    // 8 to 21 live branches a vertical metre of main stem at 10 to 20 years (Ishii and Wilson 2001, from Maguire et al.
+    // 1994, St. Clair 1994 and Kershaw and Maguire 1995): the middle of that range.
+    youngBranches: { perMetre: 14.5, ages: [10, 20] as const },
     branchAngle: 75,
     droop: 0.2,
     profile: 0.85,
@@ -329,6 +338,18 @@ const speciesData = (species: ConiferSpecies): ConiferSpeciesData => {
 export function coniferHeightAt(species: ConiferSpecies, age: number): number {
   const [a, k, p] = speciesData(species).growth;
   return BH + (a - BH) * (1 - Math.exp(-k * age)) ** p;
+}
+
+/**
+ * Main branches a growth unit of `internode` metres stands in a tree `age` years old (KB-PROCEDURAL-SAPLINGFILL1): the
+ * species' measured young count a metre (`youngBranches`) times the internode within its ages, at least the whorl's
+ * `branchesPerWhorl`; else `branchesPerWhorl`.
+ */
+export function coniferBranchesPerUnit(species: ConiferSpecies, age: number, internode: number): number {
+  const s = speciesData(species),
+    young = s.youngBranches;
+  if (!young || age < young.ages[0] || age > young.ages[1] || !(internode > 0)) return s.branchesPerWhorl;
+  return Math.max(s.branchesPerWhorl, Math.round(young.perMetre * internode));
 }
 
 /** Height growth in metres per year at `age` years: the whorl spacing of that year's growth unit. */
