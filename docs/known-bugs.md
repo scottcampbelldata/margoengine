@@ -6,12 +6,29 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-30: The Solar Field passes a fixed fog colour to a physical sky (KB-FILMS-SOLARFOG1, showcase films)
+### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
-- **Repro:** `examples/showcase-films/the-solar-field.js` attaches `Sky` with `fog.color` [0.47, 0.53, 0.6]. Not yet
-  rendered for this: where its ground stops short of the horizon the fill below it is that colour, the sky above it is
-  not (the edge KB-FILMS-HORSEBAND1 was).
-- **Cause:** the film's fixed haze colour, as in KB-FILMS-HORSEBAND1; confirm on its stills before changing it.
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set. Ten 1920 x 1080 stills at 4x MSAA and 2x, 2026-11-30 (RTX A6000, WebGPU), judged by eye.
+  No still shows a band or a straight edge below the horizon under the sky-coloured haze. Open faults: `alpine`,
+  `summit` and `credit` show the sky between the low clouds as a flat brown-grey, with no blue gradient to the horizon,
+  and the far ranges take that grey; the volumetric clouds read as smooth soft blobs with no edge detail; far slopes in
+  `trees`, `edge` and `treeline` carry a fine regular grain; `credit` has a flat, featureless grey-green plain at the
+  far left below the ranges.
+- **Cause:** not yet traced; each is its own hunt. Likely owners, to be proven: the clear sky near the horizon at 21
+  degrees of sun and the film's exposure (`@margoengine/sky`), the cloud shapes at 14 km scale and 54 steps
+  (`@margoengine/sky/volumetric-clouds`), the terrain's distant material filtering (`@margoengine/terrain`) and the
+  world's horizon ring (`@margoengine/biomes`).
+
+### Fixed 2026-11-30: The Solar Field drew a flat blue-grey band under its horizon (KB-FILMS-SOLARFOG1, showcase films)
+
+- **Repro (before):** `node tools/shot/cli.mjs examples/showcase-films/the-solar-field.shot.json --stills --out <dir>`
+  with `MARGO_ASSET_LIBRARY` set, probe `warm`: left of the far hill a flat band with a ruler-straight upper edge, sRGB
+  172, 177, 182 under a sky of 206, 213, 212 (1920 x 1080, 4x MSAA at 2x, RTX A6000, WebGPU).
+- **Cause:** the film gave its sky's haze a fixed colour, [0.47, 0.53, 0.6], which is also what the sky draws below
+  the horizon where the ground stops short of it (KB-SKY-BAREBELOW1), as in KB-FILMS-HORSEBAND1.
+- **Fix:** the film takes the sky-coloured haze. The same rows now read 209, 214, 212 and continue the sky; the nine
+  stills show no band. Regression: `tests/showcase-film-haze.test.js` (no showcase film fixes its sky's fog colour).
 
 ### Fixed 2026-11-30: Horse at the Ridge: a flat pale band with a straight top edge lay behind the hills (KB-FILMS-HORSEBAND1, KB-SKY-BARECLOUD1, showcase films, sky)
 
@@ -68,15 +85,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
   `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
 
-### Open 2026-11-30: First Wake's stern still shows the hull hanging above the water (KB-FILMS-WAKESTERN1, first-wake, water)
+### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
 - **Repro:** `node scripts/examples-thumbnails.mjs first-wake --keep-frames <dir>` with `MARGO_ASSET_LIBRARY` set
   (probe `stern`, 65.97 s, one sample a pixel, level-sea voyage, RTX A6000, WebGPU), judged by eye: the counter and
-  quarter end in a clean edge above the sea with no waterline, contact foam or reflection of the hull under it, so the
-  ship reads as floating; a hard-edged pale patch lies on the water at lower left.
-- **Cause:** not yet traced. To be proven: the hull's draught against the water surface (`main.js`, `timeline.js`'s
-  `waterlineOffset`), the surface's reflection and contact foam (`@margoengine/water`), and whether the baked
-  seakeeping voyage shows it too.
+  quarter end in a clean edge above the sea with no contact foam and no solid reflection of the hull under it, so the
+  ship reads as floating; a hard-edged pale patch lies on the water under the stern at lower left.
+- **Traced 2026-11-30** (the same still at 1920 x 1080 with one thing changed at a time):
+  - The draught is right. With the sea dropped 30 m the hull runs on below the waterline, red bottom paint and all, and
+    the GLB's transom bottom sits 0.8 to 1.1 m under water at the film's placement. The ship's level-sea pose at this
+    probe has no heave. The clean edge is the waterline itself.
+  - The pale patch is `SeaFoamSurface` (`@margoengine/water/foam-surface`, the page's `foam=1`) drawing the foam
+    solver's coverage. With only that coverage zeroed the patch goes and the hull's dark reflection lies under the
+    stern; with `ShipWakes` sailed elsewhere the patch is unchanged. Close to the camera the coverage draws as a flat
+    pale slab with straight edges and no froth texture.
+  - The rest of the reflection is `SSR` (`@margoengine/post`) on the rippled water: one mirror ray a pixel breaks the
+    hull's image into single-pixel dashes of bright sky. Without `SSR` the water under the hull is sky alone and the
+    ship floats entirely.
+  - `ShipWakes`' contact foam is off in the film (`waterlineFoam: 0`) and Water's is 0.16 m wide.
+- **Cause:** to be proven inside the two packages: which term of `acceptedSeaFoam` draws the slab (the active froth
+  through `foamLaceCoverage` is the first suspect), and whether water close to a hull needs the planar reflection
+  (`@margoengine/water/reflector`) or a filtered rough trace in place of the mirror ray. Whether the baked seakeeping
+  voyage shows it is not checked.
 
 ### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
 

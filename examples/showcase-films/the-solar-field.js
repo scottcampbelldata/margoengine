@@ -54,7 +54,8 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   const sky = Sky.attach(engine, {
     model: 'bruneton',
     timeScale: 0,
-    fog: { density: 0.000118, start: 145, color: [0.47, 0.53, 0.6] },
+    // The haze takes the sky's own colour, so the fill below the horizon meets the sky (KB-FILMS-SOLARFOG1).
+    fog: { density: 0.000118, start: 145 },
   });
   const clouds = VolumetricClouds.attach(engine, {
     sky,
