@@ -6,6 +6,18 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: push:main let a commit with an empty committer email reach main (KB-OPS-EMPTYEMAIL1, scripts)
+
+- **Repro (before):** commit with `GIT_COMMITTER_EMAIL` set to the empty string, then `npm run push:main`: it pushes.
+  2ef16ce54a (floor v4, docs only) reached main this way with committer `Scott Campbell <>`. Main is never
+  force-pushed, so that commit keeps its empty committer; no other address leaked.
+- **Cause:** `push:main` read `git log --format=%ae%n%ce`, one email a line, and dropped blank lines, so an empty
+  email was skipped instead of refused; the trimmed output also lost a trailing empty one.
+- **Fix:** `foreignEmails` in `scripts/push-main.mjs` reads `%ae%x00%ce`, both fields of every commit, and reports an
+  empty email as "(empty)", which refuses the push. Regression: `tests/push-main.test.js` ("a commit with an empty
+  committer email reaches no push", which pushes on the old script, and "push:main counts an empty author or committer
+  email as foreign").
+
 ### Fixed 2026-11-30: day/night pages at intensity 1 to 6 drew a black night dome (KB-SKY-AUTOSCALE1, sky, scenes, weather; the-night-city, windy-meadow, gameplay-sandbox, voxel-sandbox, storm-light)
 
 - **Repro (before):** `node packages/sky/test/night-check.mjs auto-night` with the pages' fixed intensities: at 23 h

@@ -3,7 +3,7 @@
 // runs the quick pre-push checks (whitespace, banned terms of the changed files, mass deletion, kernel stamps, browser
 // test files the GPU plan does not reach) and pushes HEAD to main.
 // Three lanes pushed from a stopped rebase on 2026-11-25; this makes that impossible rather than a rule to remember.
-// It also refuses an empty push and a commit email other than the noreply address, and after the push checks that
+// It also refuses an empty push and a commit email other than the noreply address (an empty one included), and after the push checks that
 // HEAD is on origin/main. A bare `git push` after `npm run rebase:main | tail -2 &&` once ran from a stopped rebase,
 // because the chain read the pipe's exit code (2026-11-29): land with `npm run rebase:main && npm run push:main`.
 // It refuses a commit whose message names a co-author, with check:co-author's own scan: 4b7cd02418 reached main with
@@ -17,6 +17,20 @@ import { scan as coAuthorScan } from './check-co-author.mjs';
 const git = (args, opts = {}) => execFileSync('git', args, { encoding: 'utf8', ...opts }).trim();
 const NOREPLY = '251750033+scottcampbelldata@users.noreply.github.com';
 const here = (file) => resolve(import.meta.dirname, file);
+
+/**
+ * The author and committer emails other than the noreply address in `git log --format=%ae%x00%ce` output, an empty
+ * email as '(empty)'. An empty email was once dropped as a blank line, so 2ef16ce54a reached main with an empty
+ * committer (GIT_COMMITTER_EMAIL set to '' at commit time, 2026-11-30); the NUL keeps both fields of every commit.
+ */
+export function foreignEmails(log) {
+  const found = new Set();
+  for (const line of log.split('\n')) {
+    if (!line) continue;
+    for (const email of line.split('\0')) if (email !== NOREPLY) found.add(email || '(empty)');
+  }
+  return [...found];
+}
 
 /** Why HEAD must not be pushed now, or null. `state` is injectable for tests. */
 export function blockReason(state) {
@@ -65,9 +79,7 @@ function readState() {
   }
   const dirty = git(['status', '--porcelain', '--untracked-files=no']).length > 0;
   const ahead = containsUpstream ? git(['rev-list', '--count', 'origin/main..HEAD']) !== '0' : false;
-  const emails = [...new Set(git(['log', 'origin/main..HEAD', '--format=%ae%n%ce']).split('\n'))].filter(
-    (email) => email && email !== NOREPLY,
-  );
+  const emails = foreignEmails(git(['log', 'origin/main..HEAD', '--format=%ae%x00%ce']));
   const coAuthors = ahead ? coAuthorScan(process.cwd()).bad : [];
   return { inProgress, unmerged, markers, containsUpstream, dirty, ahead, emails, coAuthors };
 }
