@@ -536,4 +536,3 @@ export function checkSection(
     ? { bending, shear, governing: 'bending', utilisation: bending }
     : { bending, shear, governing: 'shear', utilisation: shear };
 }
-
