@@ -10,7 +10,7 @@
     "surroundSource": "measured: NOAA NCEI Bathymetry of Lake Superior, 3 arc-second grid (about 90 m cells, lake datum), the cell at the sounding; 17.6 to 19.1 m within 1.4 km. The grid smooths the crest away, so it gives the plateau, not the least depth.",
     "crestRadius": 60,
     "crestRadiusSource": "stated: neither source resolves the crest's shape. The bed is the plateau with a Gaussian rise to the least depth, exp(-r^2 / (2 R^2)), R = 60 m. Replace when a survey of the crest is found.",
-    "files": "C:/Development/Assets/blender-library/edmund-fitzgerald/references/shoal/ (US2GRLBC.zip, superior_lld.geotiff.tar.gz, SOURCES.md); reference data, never in git."
+    "files": "the asset library (MARGO_ASSET_LIBRARY), edmund-fitzgerald/references/shoal/ (US2GRLBC.zip, superior_lld.geotiff.tar.gz, SOURCES.md); reference data, never in git."
   },
   "ship": {
     "lengthBetweenPerpendiculars": 216.7,
