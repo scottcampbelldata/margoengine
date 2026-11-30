@@ -2065,6 +2065,38 @@ Rendering](https://developer.nvidia.com/gpugems/gpugems3/part-i-geometry/chapter
 3, 2007), with curve frames in place of bone frames. The GPU check `npm run test:gpu:curve-flow --workspace
 packages/materials` compares every instance with `flow.deform()` on WebGPU and the WebGL2 layer.
 
+### Macro variation (`@margoengine/materials/macro`)
+
+`macroVariation()` changes a surface's colour and roughness slowly over tens of metres, so a paint or plate texture
+that repeats every few metres does not read as one stamp across a long hull, wall or deck. It is a material plugin
+(feature name `plugin:macroVariation`), so it goes in `features` on any lit material, or onto a loaded glTF model by
+material name with `install`.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { loadGLTF } from 'margoengine/gltf/pbr';
+import { install } from 'margoengine/materials';
+import { macroVariation } from 'margoengine/materials/macro';
+const canvas = document.querySelector('canvas')!;
+const engine = await Engine.create(canvas);
+const ship = await loadGLTF(engine, '/Fox.glb');
+const paint = macroVariation({ size: 40, colour: 0.15, roughness: 0.1 });
+const installed = install(ship, { features: { fox_material: [paint] } });
+paint.uniforms.colour = 0.2; // live from the next frame
+installed.dispose();
+```
+
+`size` (default 40 m, above 0) is the largest variation; octaves at a quarter and a sixteenth of it are summed with
+weights 4 : 2 : 1. The base colour is multiplied by `1 + colour x n` (`colour` default 0.15, 0 to 1) and `roughness`
+(default 0.1, 0 to 1) adds `roughness x n'` with a second, independent noise, clamped to 0.02 to 1, where n and n' run
+from -1 to 1. The noise is in world space until `follow(worldMatrix)` (16 numbers, column major) puts it in a node's
+own space: call it when the node moves, each frame for a ship at sea, so the pattern stays on the steel. The noise is
+Perlin's quintic-faded lattice noise (Perlin 2002, "Improving Noise", https://doi.org/10.1145/566654.566636) over the
+pcg3d hash (Jarzynski and Olano 2020, "Hash Functions for GPU Rendering", JCGT 9(3),
+https://jcgt.org/published/0009/03/02/), summed in octaves as in Musgrave's fBm (Ebert et al. 2003, "Texturing and
+Modeling: A Procedural Approach") and Lagae et al. 2010 ("A Survey of Procedural Noise Functions",
+https://doi.org/10.1111/j.1467-8659.2010.01827.x). A scene record lists it under the material's `features`.
+
 ### Soot and presets (`@margoengine/materials/soot`, `/presets`)
 
 `soot()` darkens a surface where a fire's smoke reaches it and returns a `layered()` layer, so firelight, shadows and

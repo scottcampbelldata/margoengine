@@ -164,6 +164,10 @@
       "types": "./dist/soot.d.ts",
       "import": "./dist/soot.js"
     },
+    "./macro": {
+      "types": "./dist/macro.d.ts",
+      "import": "./dist/macro.js"
+    },
     "./presets": {
       "types": "./dist/presets.d.ts",
       "import": "./dist/presets.js"

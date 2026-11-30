@@ -1507,6 +1507,10 @@
       "types": "./dist/materials/soot.d.ts",
       "import": "./dist/materials/soot.js"
     },
+    "./materials/macro": {
+      "types": "./dist/materials/macro.d.ts",
+      "import": "./dist/materials/macro.js"
+    },
     "./materials/presets": {
       "types": "./dist/materials/presets.d.ts",
       "import": "./dist/materials/presets.js"
