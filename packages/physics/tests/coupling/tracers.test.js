@@ -1089,6 +1089,90 @@ test('SEA-15 fixed evaporative exposure requires a finite positive reference thi
   }
 });
 
+test('SEA-15 submerged source components lose only their own mass and replay the biodegradation ledger', () => {
+  const dt = 1 / 60;
+  const material = { density: 1025, colour: [0.03, 0.03, 0.02] };
+  const source = { material, position: [0, -0.5, 0], rate: 60, stop: dt };
+  const tracer = new TracerSolver();
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+    capacity: 3,
+    horizontalDiffusivity: 0,
+    verticalDiffusivity: 0,
+    sources: [{ ...source, biodegradationHalfLife: 0.5 }, { ...source, biodegradationHalfLife: 1 }, source],
+  });
+  world.advance(12);
+  const checkpoint = world.takeSnapshot();
+  world.advance(30);
+  const masses = [...tracer.particlesOf()].map(({ mass }) => mass);
+  assert.ok(Math.abs(masses[0] - 0.5) < 64 * Number.EPSILON);
+  assert.ok(Math.abs(masses[1] - Math.SQRT1_2) < 64 * Number.EPSILON);
+  assert.equal(masses[2], 1);
+  assert.equal(tracer.budget.released, 3);
+  assert.ok(Math.abs(tracer.budget.water + tracer.biodegradedMass - 3) < 64 * Number.EPSILON);
+  assert.ok(Math.abs(tracer.budget.water - masses.reduce((sum, mass) => sum + mass, 0)) < 64 * Number.EPSILON);
+  const end = world.takeSnapshot();
+  world.restoreSnapshot(checkpoint.bytes);
+  world.advance(30);
+  assert.deepEqual(world.takeSnapshot().bytes, end.bytes);
+  for (const invalid of [0, -1, Infinity, NaN]) {
+    assert.throws(
+      () => new PhysicsWorld().add(new TracerSolver(), { sources: [{ ...source, biodegradationHalfLife: invalid }] }),
+      { code: 'unsupported', message: /positive finite half-life/ },
+    );
+  }
+  assert.throws(
+    () => new PhysicsWorld().add(new TracerSolver(), { sources: [{ ...source, material: 'oil', biodegradationHalfLife: 0.5 }] }),
+    { code: 'unsupported', message: /submerged source/ },
+  );
+});
+
+test('SEA-15 Arctic oil components improve three held-out October biodegradation observations', (t) => {
+  // McFarlin et al. (2018), Table 1, September collection calibration. Least squares on 16%,
+  // 29% and 36% loss at days 5, 10 and 28 gives a 0.37521884 decaying fraction and 0.12861086 d^-1.
+  // The reference is the paper's September rate with one decaying fraction and the measured initial mass.
+  const fraction = 0.37521884;
+  const componentRate = 0.12861086;
+  const publishedRate = 0.01;
+  const secondsPerDay = 86400;
+  const outcome = [
+    [5, 0.16, 0.046],
+    [10, 0.28, 0.031],
+    [28, 0.41, 0.0002],
+  ];
+  const material = { density: 1025, colour: [0.03, 0.03, 0.02] };
+  const advance = (days, reactive, rate) => {
+    const tracer = new TracerSolver();
+    const source = {
+      material,
+      position: [0, -0.5, 0],
+      stop: 1,
+      rate: reactive,
+      biodegradationHalfLife: (Math.LN2 * secondsPerDay) / rate,
+    };
+    new PhysicsWorld().add(tracer, {
+      capacity: reactive < 1 ? 2 : 1,
+      particleMass: reactive,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      sources: reactive < 1 ? [source, { ...source, rate: 1 - reactive, biodegradationHalfLife: undefined }] : [source],
+    });
+    // Isolate the exact laboratory reaction at the measured sample ages without 145 million transport ticks.
+    tracer.step({ tick: 0, level: 0, seed: 0, inputs: new Map(), cell: [0, 0, 0] }, days * secondsPerDay);
+    assert.equal(tracer.budget.released, 1);
+    assert.ok(Math.abs(tracer.budget.water + tracer.biodegradedMass - 1) < 8 * Number.EPSILON);
+    return tracer.biodegradedMass;
+  };
+  for (const [age, measured, scatter] of outcome) {
+    const estimated = advance(age, fraction, componentRate);
+    const reference = advance(age, 1, publishedRate);
+    const error = Math.abs(estimated - measured);
+    const publishedError = Math.abs(reference - measured);
+    assert.ok(error < publishedError, `day ${age}: ${estimated} vs one component ${reference}, measured ${measured}`);
+    if (age < 28) assert.ok(error <= scatter);
+    t.diagnostic(JSON.stringify({ age, measured, scatter, estimated, reference }));
+  }
+});
+
 test('SEA-15 soluble oil exchanges with finite water and biodegrades with the two-compartment exact solution', () => {
   const mass = 2;
   const density = 800;

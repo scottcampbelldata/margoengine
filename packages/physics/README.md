@@ -6015,6 +6015,28 @@ world.advance(1);
 console.log(writers.map((tracer) => tracer.sedimentInTransit)); // Accepted dry kilograms for each writer.
 ```
 
+#### Biodegradation of submerged source components
+
+Give a non-floating `TracerSource` a positive `biodegradationHalfLife` in seconds. The source loses mass
+while its parcels are in the water. Omit the option for a component that stays intact. Use several sources
+with their own mass shares and half-lives to represent a mixture. Aqueous losses and soluble-slick losses
+both count in `biodegradedMass`. The remaining mass stays in the usual water and bed budgets.
+
+```ts
+import { TracerSolver, type TracerMaterial, type TracerSource } from '@margoengine/physics/tracers';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const tracer = new TracerSolver();
+const dispersed: TracerMaterial = { density: 1025, colour: [0.03, 0.03, 0.02] };
+const injection: TracerSource = { material: dispersed, position: [0, -1, 0], rate: 60, stop: 1 / 60 };
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+  sources: [{ ...injection, biodegradationHalfLife: 60 }, injection],
+  horizontalDiffusivity: 0, verticalDiffusivity: 0, capacity: 2,
+});
+world.advance(60);
+console.log(tracer.budget.water, tracer.biodegradedMass); // Remaining and transformed kg.
+```
+
 ### Rivers, floods and dam breaks (`@margoengine/physics/hydro`)
 
 `ShallowWaterSolver` is the physics framework's water on the ground (HYDRO-01): conservative shallow water over the terrain bed. Water runs downhill over the world's terrain bed (or a bed of its own), wets and dries the ground as it goes, loses speed to Manning's bed friction, and takes in rivers, rain and the wind's drag; a dam breaks, a river finds its normal depth, a wave runs up a beach and leaves it dry again. The scheme is the one `@margoengine/water/flood` runs on the GPU, here on the CPU in f64: Chen and Noelle's hydrostatic reconstruction (a lake stays at rest over any bed, and depths stay at or above 0), the HLL flux with Kurganov and Petrova's speeds, WENO-Z where the water is deep and minmod at shorelines, two-stage SSP Runge-Kutta, and semi-implicit Manning friction, in as many substeps a tick as the Courant bound needs. Every face's flux leaves one cell and enters the next, so the water's volume changes only by what the inflows and rain add and the sides take: to rounding, as `budget` shows. Its settings:

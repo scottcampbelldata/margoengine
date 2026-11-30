@@ -346,6 +346,7 @@ export interface TracerSource {
     rate: number | ((time: number) => number);
     start?: number;
     stop?: number;
+    biodegradationHalfLife?: number;
 }
 
 export function loadTracerRandomKernel({ threads, signal }?: {

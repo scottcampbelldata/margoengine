@@ -32,6 +32,7 @@ import type {
 import { cos, exp, hypot, ln, pow, sin } from '@margoengine/math/pinned';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { RandomStream, solverNumber } from '@margoengine/math/random';
+import { oneMinusExp } from './ageing/processes.js';
 import { SWIM_WAKE_FIELD, SWIM_WAKE_LAYOUT, SWIM_WAKE_WORDS } from './life/wake.js';
 import { tracerError } from './tracer-errors.js';
 import type { TracerRandomKernel } from './tracer-random-kernel.js';
@@ -186,6 +187,8 @@ export interface TracerSource {
   /** When it starts and stops, s on the world clock (default from 0, never stopping). */
   start?: number;
   stop?: number;
+  /** First-order biodegradation half-life of this submerged component, seconds. Default leaves its mass intact. */
+  biodegradationHalfLife?: number;
 }
 
 /** Erodible bed material for a tracer solver with bed-jet coupling enabled. */
@@ -466,6 +469,11 @@ export class TracerSolver implements Solver<TracerParams> {
   };
   private sources: { material: number; source: TracerSource }[] = [];
   private readonly oilSpills: OilSpillState[] = [];
+  private aqueousDecay?: {
+    readonly ledger: Region;
+    readonly rates: ReadonlyMap<number, number>;
+    readonly fractions: Float64Array;
+  };
   private spillRadii?: Region;
   private spillVapour?: Region;
   private spillWater?: Region;
@@ -651,6 +659,7 @@ export class TracerSolver implements Solver<TracerParams> {
     this.water = water;
     this.wind = wind;
     this.randomKernel = params.randomKernel;
+    const aqueousRates = new Map<number, number>();
     sources.forEach((source, n) => {
       const material: TracerMaterial =
         typeof source.material === 'string' ? TRACER_MATERIALS[source.material] : source.material;
@@ -673,7 +682,20 @@ export class TracerSolver implements Solver<TracerParams> {
           'unsupported',
           `Source ${n}'s rate is a finite number of kg/s, 0 or more (got ${source.rate}); pass one.`,
         );
-      this.sources.push({ material: this.materialIndex(material), source });
+      const halfLife = source.biodegradationHalfLife;
+      if (halfLife === undefined) {
+        this.sources.push({ material: this.materialIndex(material), source });
+        return;
+      }
+      if (material.floats)
+        throw tracerError('unsupported', 'Aqueous biodegradation needs a submerged source. Use a non-floating material for this component.');
+      const rate = Math.LN2 / halfLife;
+      if (!(halfLife > 0 && Number.isFinite(halfLife) && rate > 0 && Number.isFinite(rate)))
+        throw tracerError('unsupported', 'Aqueous biodegradation needs a positive finite half-life in seconds. Set one for the component or omit it.');
+      // Give this source its own material row so its kinetics do not change other releases of the same material.
+      const index = this.materialIndex({ ...material });
+      aqueousRates.set(index, rate);
+      this.sources.push({ material: index, source });
     });
     if (this.useBedJets || this.bedWash) {
       const {
@@ -796,6 +818,13 @@ export class TracerSolver implements Solver<TracerParams> {
     // Released, in the water, on the surface, on the bed (kg), each source's mass not yet released as a particle, the
     // bed jets' and each breach's.
     this.ledger = host.allocate('ledger', ledgerWords * 8, 'f64', TRACER_LAYOUT);
+    if (aqueousRates.size) {
+      this.aqueousDecay = {
+        ledger: host.allocate('tracer-aqueous-loss', 8, 'f64', 1),
+        rates: aqueousRates,
+        fractions: new Float64Array(this.materials.length),
+      };
+    }
   }
 
   private initFlocculation(options: TracerFlocculation, capacity: number): void {
@@ -1510,6 +1539,9 @@ export class TracerSolver implements Solver<TracerParams> {
     const ordinary = this.ordinaryParcels(words);
     const liveSlots = ordinary + capacity - this.emissionCapacity;
     const slotOf = (slot: number) => slot < ordinary ? slot : slot - ordinary + this.emissionCapacity;
+    const decay = this.aqueousDecay;
+    const transformed = decay && (regionWords(this.host.memory, decay.ledger) as Float64Array);
+    if (decay) for (const [material, rate] of decay.rates) decay.fractions[material] = oneMinusExp(rate * dt);
     let normalNext = 0;
     let normalCount = 0;
     for (let cursor = 0; cursor < liveSlots; cursor++) {
@@ -1517,10 +1549,22 @@ export class TracerSolver implements Solver<TracerParams> {
         p = i * STRIDE,
         state = words[p + 5]!;
       if (state !== WATER && state !== SURFACE) continue;
+      const materialIndex = words[p + 4]!;
+      if (state === WATER && decay && transformed) {
+        const mass = words[p + 3]!;
+        const loss = mass * decay.fractions[materialIndex]!;
+        if (loss > 0) {
+          words[p + 3] = mass - loss;
+          const lost = mass - words[p + 3]!;
+          book[1]! -= lost;
+          transformed[0]! += lost;
+        }
+        if (words[p + 3] === 0) continue;
+      }
       const x = words[p]!,
         y = words[p + 1]!,
         z = words[p + 2]!,
-        material = this.materials[words[p + 4]!]!;
+        material = this.materials[materialIndex]!;
       let n0: number, n1: number, n2: number;
       if (batch && kernel) {
         while (normalNext < normalCount && batch.rows[normalNext]! < i) normalNext++;
@@ -1584,7 +1628,6 @@ export class TracerSolver implements Solver<TracerParams> {
       }
       const nx = x + ux * dt + sh * n0;
       const vertical = column ? turbulentVerticalStep(column, this.surfaceAt(x, z, time) - y, dt, n1) : sv * n1;
-      const materialIndex = words[p + 4]!;
       let settling = this.settling[materialIndex]!;
       if (flocs && diameters && materialIndex === flocs.material) {
         const previous = diameters[i] || flocs.kinetics.initial;
@@ -1848,6 +1891,7 @@ export class TracerSolver implements Solver<TracerParams> {
   stateRegions(): readonly Region[] {
     const regions = [this.particles, this.ledger];
     if (this.bedExchange) regions.push(...this.bedExchange.regions());
+    if (this.aqueousDecay) regions.push(this.aqueousDecay.ledger);
     if (this.spillRadii) regions.push(this.spillRadii);
     if (this.spillVapour) regions.push(this.spillVapour);
     if (this.spillWater) regions.push(this.spillWater);
@@ -1890,9 +1934,10 @@ export class TracerSolver implements Solver<TracerParams> {
   /** Cumulative biodegraded oil, kg. Included in `budget.released` and excluded from the liquid and bed terms. */
   get biodegradedMass(): number {
     this.requireAccepted();
-    if (!this.spillSolutes) return 0;
+    const decay = this.aqueousDecay;
+    let total = decay ? (regionWords(this.host.memory, decay.ledger) as Float64Array)[0]! : 0;
+    if (!this.spillSolutes) return total;
     const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
-    let total = 0;
     for (let i = 1; i < solutes.length; i += 2) total += solutes[i]!;
     return total;
   }
