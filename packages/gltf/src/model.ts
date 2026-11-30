@@ -1136,6 +1136,12 @@ export interface PBRMaterial extends GLTFMaterial {
    * texels equal to the opacity. The material carries it, so a shadow package bundles no hash WGSL of its own.
    */
   castHashed?: (code: string) => string;
+  /**
+   * With `castHashed`, the share of the light reaching the surface that it stops, above 0 and at most 1: the hashed
+   * caster keeps this share of the texels its opacity keeps (`@margoengine/materials` `hair()`, whose fibres pass part
+   * of the light on). Default 1: an opaque surface stops all of it.
+   */
+  castShare?: number;
   /** False when the material's colour pass reads white for vertex colours (`@margoengine/materials` `vertexColors`). */
   vertexAlpha?: boolean;
   /** Use the retained UV-transform frame layout for constructed optional materials. */
@@ -1515,8 +1521,11 @@ function fillShadow(r: DrawResource, value: ShadowCasterRecord): void {
   const animation = value.cutoff > 0 ? m.castAnimation : undefined;
   if (animation) value.animation = animation;
   else delete value.animation;
-  if (value.cutoff > 0 && m.castHashed) value.hashed = m.castHashed;
-  else delete value.hashed;
+  if (value.cutoff > 0 && m.castHashed) {
+    value.hashed = m.castHashed;
+    // The hash keeps a texel with probability alpha, so the stopped share scales it (KB-HUMANS-HAIRSHADOW1).
+    value.alpha *= m.castShare ?? 1;
+  } else delete value.hashed;
   if ((m.vertexAlpha === false || opaqueDraw(r)) && value.cutoff > 0) value.vertexAlpha = false;
   else delete value.vertexAlpha;
   // Rows 20 to 23 of `physical`: KHR_materials_diffuse_transmission's factor, then its colour. Its textures are not read.

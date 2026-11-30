@@ -445,6 +445,12 @@ export interface MaterialFeature {
    */
   castHashed?(code: string): string;
   /**
+   * With `castHashed`, the share of the light reaching the surface that it stops, above 0 and at most 1: a hashed
+   * shadow keeps this share of the texels the opacity keeps, as `hair()` does for fibres that pass part of the light on.
+   * The shares of a material's features multiply. Default 1.
+   */
+  castShare?: number;
+  /**
    * What depth passes (shadows, picking, TAA velocity) draw for a feature that moves vertices; `map` is the material's
    * own `displacementMap` record. The first feature that has one speaks for the material, after a subclass's `caster`.
    */
@@ -3353,8 +3359,10 @@ const surfaceFields: PropertyDescriptorMap = {
   surfaceClip: live((m, g) => surfaceClipOf(m, g[recordRuntime].gpu, g[recordRuntime])),
   castMask: live((m, g) => castMaskOf(m, g[recordRuntime].gpu, g[recordRuntime])),
   // alphaHash() cuts the colour pass by noise; its shadows cut by the same hash, through the feature's own caster edit
-  // (shared/alpha-hash.js hashedDepth), so only an app that imports alphaHash bundles that WGSL.
+  // (shared/alpha-hash.js hashedDepth), so only an app that imports alphaHash or hair bundles that WGSL.
   castHashed: live((m) => m.features.find((f) => f.castHashed)?.castHashed),
+  // hair() fibres pass part of the light on, so their hashed shadow keeps only the share they stop.
+  castShare: live((m) => m.features.reduce((share, f) => share * (f.castShare ?? 1), 1)),
   pickMask: live((m, g) => pickMaskOf(m, g[recordRuntime].gpu, g[recordRuntime])),
   vertexAlpha: live((m) => m.vertexColors),
   wireframe: {

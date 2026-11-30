@@ -122,7 +122,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Accuracy", SIGGRAPH 2024 Talks), not a defect; a film's curve choice is the look's.
 - **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown card seen from behind ...").
 
-### Open 2026-11-29: hair cards cast a fully opaque cut-out shadow, so light hair darkens the skin at the hairline (KB-HUMANS-HAIRSHADOW1, humans, materials, shadows)
+### Fixed 2026-11-29: hair cards cast a fully opaque cut-out shadow, so light hair darkens the skin at the hairline (KB-HUMANS-HAIRSHADOW1, humans, materials, shadows)
 
 - **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`) with white
   `hairParts` hair under the studio key light, shadows on, front view: a darker band of skin along the hairline.
@@ -133,18 +133,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   passes much of the light: for light hair the transmission lobe's attenuation A_TT is about 0.85 or more at the
   absorption `hairParts` sets, and a card stands for a sparse layer of such fibres, so its shadow should keep only
   the share of light the fibres stop.
-- **Planned fix (not started, about 2 agent hours):** an optional caster edit carried by the hair feature (humans,
-  materials/hair), never core: the shadow pass cuts each card texel by hashed alpha (`shared/alpha-hash.js`
-  `hashedDepth`) at alpha x (1 - fibre transmittance), the transmittance taken from the fibre's absorption, so the
-  shadow map keeps that share of texels and the filtered shadow reads as partial. Regression test on the caster edit:
-  a white-fibre card keeps about its stopped share of shadow texels, a black-fibre card keeps all of them.
+- **Fix:** `hair()` given an `absorption` hands its card a caster edit and a share, never core: `castHashed` (the
+  `alphaHash()` caster noise, `shared/alpha-hash.js` `hashedDepth`) and `castShare`, the share of light the fibres
+  stop, 1 - A_TT with A_TT = (1 - f)^2 exp(-2 sigma) across the fibre's middle, weighed by luminance. The material
+  record carries both (`install(model, {features})` and `Material.features`), and gltf's caster record scales the
+  hashed alpha by the share, so the shadow map keeps that share of the card's texels and the filtered shadow reads
+  partial: the README's white hair keeps about 14%, black hair all. Without `absorption` the card keeps its cut-out
+  shadow (its colour is in the map, which the depth pass does not read; docs/limits.md). The materials/hair entry
+  grew 3,979 to 4,564 B gzip for the hash WGSL. The GPU frame on the CC old man is not re-measured here: that asset is
+  not on this laptop. Regression: packages/materials/tests/model-features.test.js ("install features: a hair() card
+  casts a hashed shadow ...").
 - **Sources:** T. Kim and U. Neumann, "Opacity Shadow Maps", EGWR 2001; C. Yuksel and J. Keyser, "Deep Opacity Maps",
   Computer Graphics Forum 27(2), 2008; C. Wyman and M. McGuire, "Hashed Alpha Testing", I3D 2017; S. Marschner,
   H. W. Jensen, M. Cammarano, S. Worley and P. Hanrahan, "Light Scattering from Human Hair Fibers", SIGGRAPH 2003;
   M. J.-Y. Chiang, B. Bitterli, C. Tappan and B. Burley, "A Practical and Controllable Hair and Fur Model for
   Production Path Tracing", Computer Graphics Forum 35(2), 2016.
-- **State:** Scott accepted the face as rendered on 2026-11-29; the band stays until this fix lands.
-
 
 ### Open 2026-11-30: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, no owner yet)
 

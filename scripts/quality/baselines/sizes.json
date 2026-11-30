@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25381511,
+  "total": 25382219,
   "history": [
     {
       "date": "2026-10-24",
@@ -17212,6 +17212,12 @@
       "commit": "pending",
       "reason": "physics/gravity-current 9,739 -> 9,756 B gzip: a base surge pours once its column's dust has fallen back.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "materials/hair measured 3,979 to 4,564 B gzip (budget 4,112 to 4,820): hair given an absorption casts a hashed shadow at the share of light its fibres stop, so light hair no longer darkens the skin under it as an opaque cut-out (KB-HUMANS-HAIRSHADOW1); the bytes are shared/alpha-hash.js, the same caster noise alphaHash() carries. A split would make every hair user import and list a second feature to get a correct shadow.",
+      "grew": 1
     }
   ],
   "items": {
@@ -17921,7 +17927,7 @@
     "@margoengine/materials/eye": 7137,
     "@margoengine/materials/fake-shadows": 39249,
     "@margoengine/materials/fur": 4051,
-    "@margoengine/materials/hair": 4112,
+    "@margoengine/materials/hair": 4820,
     "@margoengine/materials/instance-attributes": 3264,
     "@margoengine/materials/instanced-curve-flow": 18882,
     "@margoengine/materials/interior-mapping": 4761,

@@ -23,6 +23,7 @@
 // the rest frame or joints a per-vertex turn would need (Scheuermann, "Practical real-time hair rendering and
 // shading", SIGGRAPH 2004 sketch, takes the strand direction from the mesh's tangents for the same reason).
 import { direction, float, localShaded, shaded, vec3, vertexFields, within } from './character-light.js';
+import { hashedDepth } from '../../shared/alpha-hash.js';
 import type { Material, MaterialFeature } from './built-material.js';
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
 
@@ -157,6 +158,20 @@ export function hairScattering(
   }
   return out;
 }
+/**
+ * The share of light a layer of fibres with absorption `sigma` stops, for its shadow (KB-HUMANS-HAIRSHADOW1). A ray
+ * that meets a fibre goes on through it by TT, A_TT = (1 - f)^2 T (Chiang et al. 2016), taken across the fibre's middle
+ * at normal incidence (T = exp(-2 sigma)) with f the Fresnel averaged over its width; R and TRT turn back toward the
+ * light, and the longer paths (under 1% of it) are counted as stopped. A card's opacity is the share of the layer the
+ * fibres cover, so the layer passes 1 - alpha (1 - A_TT): the opacity shadow of Kim and Neumann 2001 for one layer.
+ * The shadow map is one channel, so A_TT is weighed by the Rec. 709 luminance. Hair of linear colour (0.62, 0.6, 0.55)
+ * stops about 14% of the light it meets, brown (eumelanin 1.3) 83%, black (8) all of it.
+ */
+function stoppedShare(sigma: readonly number[]): number {
+  const f = meanFresnel(1),
+    tt = sigma.map((s) => (1 - f) * (1 - f) * Math.exp(-2 * s));
+  return 1 - (0.2126 * tt[0] + 0.7152 * tt[1] + 0.0722 * tt[2]);
+}
 const code = (
   shift: string,
   width: string,
@@ -198,7 +213,9 @@ fn margoHairColorSigma(c:vec3f)->vec3f {let k=log(clamp(c,vec3f(0.001),vec3f(1.0
  * Strand hair after Marschner et al. 2003: a white highlight, light through the fibre that makes backlit hair glow, and
  * a tinted second highlight, for hair cards, hair meshes and strand ribbons. Assign it through `Material.features` on a
  * `PbrMaterial`, which keeps its `color` and `map`; the fibre's own scattering replaces its `roughness` and `metalness`.
- * Works with nothing else; pair it with `alphaHash()` for soft card edges.
+ * Works with nothing else; pair it with `alphaHash()` for soft card edges. Given `absorption`, a cut-out (MASK) card's
+ * shadow cuts by hashed alpha (`alphaHash()`'s caster noise) at the share of light its fibres stop, so light hair casts
+ * a light shadow and black hair a full one; without it the card's shadow is its cut-out.
  */
 export function hair(options: HairOptions = {}): MaterialFeature {
   const {
@@ -276,6 +293,7 @@ export function hair(options: HairOptions = {}): MaterialFeature {
       jitter,
     }),
     tangentFrame: !axis,
+    ...(absorption ? { castHashed: hashedDepth, castShare: stoppedShare(absorption) } : {}),
     shader(source, group) {
       const id = (follow ? group : '') + source;
       let out = cached.get(id);

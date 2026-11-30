@@ -1210,6 +1210,20 @@ A mesh-axis direction is one direction for the whole mesh, so on skinned hair it
 rigidly to the head, as most rigs bind it. Hair that bends over several joints (a ponytail, long strands over the
 shoulders) should run along its UVs, whose tangents the skinning turns per vertex.
 
+A hair card is a sparse layer of fibres, and a fibre passes most of the light it meets on through it (TT), so a card of
+light hair should not cast an opaque shadow. Given `absorption`, a cut-out (MASK) card's shadow cuts by hashed alpha, the
+same caster noise as `alphaHash()`, at the share of light its fibres stop: `1 - A_TT`, with A_TT = (1 - f)^2 exp(-2
+sigma) across the fibre's middle (Chiang et al. 2016), weighed by luminance since the shadow map has one channel (the
+opacity shadow of one layer: Kim and Neumann 2001, "Opacity Shadow Maps"; hashed after Wyman and McGuire 2017). White hair
+stops about 14% of the light, brown (melanin 1.3) 83%, black all of it. The feature's `castShare` holds the share.
+Without `absorption` the colour comes from the map, which the shadow pass does not read, so the card casts its cut-out.
+
+```ts
+import { hair, colorAbsorption } from 'margoengine/materials/hair';
+const white = hair({ absorption: colorAbsorption([0.62, 0.6, 0.55], 0.3) });
+console.log(white.castShare?.toFixed(2)); // '0.14': its shadow keeps 14% of the texels its opacity keeps
+```
+
 ```ts
 import { hair } from 'margoengine/materials/hair';
 // Strands down the mesh's -Y, on hair skinned to a head joint: `follow` hands over the joint's skin matrix each draw.

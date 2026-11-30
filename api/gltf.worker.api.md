@@ -978,6 +978,7 @@ interface PBRMaterial extends GLTFMaterial {
         readonly sampler: GPUSampler;
     };
     castHashed?: (code: string) => string;
+    castShare?: number;
     vertexAlpha?: boolean;
     extendedFrame?: boolean;
 }

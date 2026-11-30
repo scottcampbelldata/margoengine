@@ -6,7 +6,7 @@ import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { parseGLTF } from '../../gltf/dist/pbr.js';
 import { install, PbrMaterial, createMesh, Texture } from '../dist/index.js';
 import { skin } from '../dist/skin.js';
-import { hair } from '../dist/hair.js';
+import { colorAbsorption, hair, melaninAbsorption } from '../dist/hair.js';
 import { eye } from '../dist/eye.js';
 import { alphaHash } from '../dist/alpha-hash.js';
 import { materialPlugin } from '../dist/plugins.js';
@@ -152,6 +152,33 @@ test('install composes textured surface and light plugins on an imported PBR mat
   } finally {
     s.engine.dispose();
     level.dispose();
+  }
+});
+
+test('install features: a hair() card casts a hashed shadow of the light its fibres stop, light hair light, black hair full (KB-HUMANS-HAIRSHADOW1)', async () => {
+  const s = await scene('Hair', (doc) => (doc.materials[0].alphaMode = 'MASK'));
+  try {
+    const record = s.model.primitives[0].material,
+      caster = () => s.model.shadowPrimitives[0];
+    assert.equal(caster().hashed, undefined, 'a plain MASK card casts its cut-out');
+    assert.equal(caster().alpha, 1);
+    // The README's white hair: A_TT = (1 - f)^2 exp(-2 sigma) is about 0.86, so the card stops about 14% of the light.
+    const white = hair({ absorption: colorAbsorption([0.62, 0.6, 0.55], 0.3) }),
+      installation = install(s.model, { features: { Hair: [white] } });
+    assert.equal(caster().hashed, white.castHashed, 'cut by the hash, which keeps a texel with probability alpha');
+    assert.ok(Math.abs(caster().alpha - 0.1417) < 0.001, `white hair keeps ${caster().alpha} of its shadow texels`);
+    installation.dispose();
+    assert.ok(!Object.hasOwn(record, 'castShare') && !Object.hasOwn(record, 'castHashed'), 'dispose restores');
+    assert.equal(caster().alpha, 1);
+    const black = install(s.model, { features: { Hair: [hair({ absorption: melaninAbsorption(8) })] } });
+    assert.ok(caster().alpha > 0.999, `black hair stops all the light, keeping ${caster().alpha}`);
+    black.dispose();
+    // Without absorption the colour comes from the map, which the depth pass does not read: the cut-out stays.
+    const mapped = install(s.model, { features: { Hair: [hair()] } });
+    assert.equal(caster().hashed, undefined);
+    mapped.dispose();
+  } finally {
+    s.engine.dispose();
   }
 });
 

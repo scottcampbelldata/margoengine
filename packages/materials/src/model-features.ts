@@ -110,6 +110,8 @@ export interface FeaturePlan {
   hadShading: boolean;
   castHashed: PBRMaterial['castHashed'];
   hadCastHashed: boolean;
+  castShare: PBRMaterial['castShare'];
+  hadCastShare: boolean;
 }
 
 /** Checks `features` against `model` and gives each named record its hook; throws, changing nothing, on a bad input. */
@@ -152,15 +154,20 @@ export function applyModelFeatures(model: PBRModel, features: ModelFeatures | un
   return chosen.map(([record, list]) => {
     const shading = new FeatureShading(Object.freeze(list.slice()), record.shading, record, engine),
       hashed = list.find((v) => v.castHashed)?.castHashed,
+      // The share of light the features stop, for a hashed shadow (hair() fibres pass part of it on).
+      share = list.reduce((s, v) => s * (v.castShare ?? 1), 1),
       plan: FeaturePlan = {
         record,
         shading,
         hadShading: Object.hasOwn(record, 'shading'),
         castHashed: record.castHashed,
         hadCastHashed: Object.hasOwn(record, 'castHashed'),
+        castShare: record.castShare,
+        hadCastShare: Object.hasOwn(record, 'castShare'),
       };
     record.shading = shading;
     if (hashed) record.castHashed = hashed;
+    if (share !== 1) record.castShare = share;
     for (const v of list) v.attach?.(shading.material);
     return plan;
   });
@@ -168,13 +175,15 @@ export function applyModelFeatures(model: PBRModel, features: ModelFeatures | un
 
 /** Gives each record of `plans` back its own hook and shadow cut, and lets the features go. */
 export function restoreModelFeatures(plans: readonly FeaturePlan[]): void {
-  for (const { record, shading, hadShading, castHashed, hadCastHashed } of plans) {
+  for (const { record, shading, hadShading, castHashed, hadCastHashed, castShare, hadCastShare } of plans) {
     if (record.shading === shading) {
       if (hadShading) record.shading = shading.previous;
       else delete record.shading;
     }
     if (hadCastHashed) record.castHashed = castHashed;
     else delete record.castHashed;
+    if (hadCastShare) record.castShare = castShare;
+    else delete record.castShare;
     for (const v of shading.features) v.detach?.(shading.material);
   }
 }
