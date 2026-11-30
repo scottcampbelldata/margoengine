@@ -39,6 +39,7 @@ export function towedHeadSea({
   amplitude,
   depth,
   density,
+  panels,
 }) {
   const { sea, waveNumber, encounter } = headSea(omega, { speed, amplitude, depth, density });
   const gravity = [0, -GRAVITY, 0];
@@ -58,7 +59,7 @@ export function towedHeadSea({
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity })
     .add(new RigidSolver(), { physics })
     .add(new HullSolver(), {
-      hulls: [{ row: body.row, mesh, course: { speed } }],
+      hulls: [{ row: body.row, mesh, course: { speed }, ...(panels ? { panels, panelRadiation: 'passive' } : {}) }],
       sea,
       gravity,
       memory: MEMORY,

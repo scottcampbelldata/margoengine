@@ -12821,6 +12821,13 @@ The descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.2
 points remain open. Figure 2 omission of replicate uncertainty, amplitude and depth limits comparison
 to the reported curves. The fixture uses a 6 mm incident amplitude and a 12 m deep-water approximation,
 and restores the published displacement with a 66 mm full-scale draft correction for the 12-division loft.
+[The zero-speed 3D panel tier and STF speed terms used together](../packages/physics/tests/coupling/s175-motion.test.js)
+are at the state of the art for the Froude 0.25 heave peak comparison with the published VERES curve.
+The panel result of 1.403 is 0.139 above the measured 1.264, versus the published error of 0.186.
+The comparison uses the same 6 mm assumed incident amplitude, a deep-water panel bake at 11 frequencies,
+four incident headings and the independent Daley geometry. The panel loft uses five profile intervals
+per side and subdivides immersed edges to at most one eighth of the shortest baked wavelength.
+The prototype 3D response at ω′ = 2.391 was 1.331, still outside the same published error criterion.
 [Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf)
 
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural

@@ -17598,6 +17598,13 @@ The descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.2
 points remain open. Figure 2 omission of replicate uncertainty, amplitude and depth limits comparison
 to the reported curves. The fixture uses a 6 mm incident amplitude and a 12 m deep-water approximation,
 and restores the published displacement with a 66 mm full-scale draft correction for the 12-division loft.
+[The zero-speed 3D panel tier and STF speed terms used together](../packages/physics/tests/coupling/s175-motion.test.js)
+are at the state of the art for the Froude 0.25 heave peak comparison with the published VERES curve.
+The panel result of 1.403 is 0.139 above the measured 1.264, versus the published error of 0.186.
+The comparison uses the same 6 mm assumed incident amplitude, a deep-water panel bake at 11 frequencies,
+four incident headings and the independent Daley geometry. The panel loft uses five profile intervals
+per side and subdivides immersed edges to at most one eighth of the shortest baked wavelength.
+The prototype 3D response at ω′ = 2.391 was 1.331, still outside the same published error criterion.
 [Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf)
 
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural
@@ -19095,12 +19102,29 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-30: The Solar Field passes a fixed fog colour to a physical sky (KB-FILMS-SOLARFOG1, showcase films)
+### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
-- **Repro:** `examples/showcase-films/the-solar-field.js` attaches `Sky` with `fog.color` [0.47, 0.53, 0.6]. Not yet
-  rendered for this: where its ground stops short of the horizon the fill below it is that colour, the sky above it is
-  not (the edge KB-FILMS-HORSEBAND1 was).
-- **Cause:** the film's fixed haze colour, as in KB-FILMS-HORSEBAND1; confirm on its stills before changing it.
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set. Ten 1920 x 1080 stills at 4x MSAA and 2x, 2026-11-30 (RTX A6000, WebGPU), judged by eye.
+  No still shows a band or a straight edge below the horizon under the sky-coloured haze. Open faults: `alpine`,
+  `summit` and `credit` show the sky between the low clouds as a flat brown-grey, with no blue gradient to the horizon,
+  and the far ranges take that grey; the volumetric clouds read as smooth soft blobs with no edge detail; far slopes in
+  `trees`, `edge` and `treeline` carry a fine regular grain; `credit` has a flat, featureless grey-green plain at the
+  far left below the ranges.
+- **Cause:** not yet traced; each is its own hunt. Likely owners, to be proven: the clear sky near the horizon at 21
+  degrees of sun and the film's exposure (`@margoengine/sky`), the cloud shapes at 14 km scale and 54 steps
+  (`@margoengine/sky/volumetric-clouds`), the terrain's distant material filtering (`@margoengine/terrain`) and the
+  world's horizon ring (`@margoengine/biomes`).
+
+### Fixed 2026-11-30: The Solar Field drew a flat blue-grey band under its horizon (KB-FILMS-SOLARFOG1, showcase films)
+
+- **Repro (before):** `node tools/shot/cli.mjs examples/showcase-films/the-solar-field.shot.json --stills --out <dir>`
+  with `MARGO_ASSET_LIBRARY` set, probe `warm`: left of the far hill a flat band with a ruler-straight upper edge, sRGB
+  172, 177, 182 under a sky of 206, 213, 212 (1920 x 1080, 4x MSAA at 2x, RTX A6000, WebGPU).
+- **Cause:** the film gave its sky's haze a fixed colour, [0.47, 0.53, 0.6], which is also what the sky draws below
+  the horizon where the ground stops short of it (KB-SKY-BAREBELOW1), as in KB-FILMS-HORSEBAND1.
+- **Fix:** the film takes the sky-coloured haze. The same rows now read 209, 214, 212 and continue the sky; the nine
+  stills show no band. Regression: `tests/showcase-film-haze.test.js` (no showcase film fixes its sky's fog colour).
 
 ### Fixed 2026-11-30: Horse at the Ridge: a flat pale band with a straight top edge lay behind the hills (KB-FILMS-HORSEBAND1, KB-SKY-BARECLOUD1, showcase films, sky)
 
@@ -19113,7 +19137,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   above the horizon was not, still a step of 8 levels.
 - **Fix:** the film takes the sky-coloured haze; `@margoengine/sky` fills a bare pixel below the horizon with what the
   sky draws at the horizon, cloud sheet included. The same pixels now read 204, 212, 209 above and below (RTX A6000,
-  WebGPU, one sample a pixel; WebGL2 not run). Regression: `packages/sky/test/sky.test.js`.
+  WebGPU, one sample a pixel). Checked on the WebGL2 layer on 2026-11-30: the same `walk` still differs from the WebGPU
+  one by a mean of 0.04 levels of 255 and shows no band. Regression: `packages/sky/test/sky.test.js`, and on a real GPU
+  `packages/sky/test/fog-below-check.mjs` (`MARGO_COMPAT=1` for WebGL2): under cloud covers of 0.36, 0.7 and 1 the fill
+  under the horizon is within 0.02 percent of the sky over it on both backends; the old shader steps 17 percent there
+  (measured on WebGPU).
 
 ### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
 
@@ -19153,15 +19181,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
   `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
 
-### Open 2026-11-30: First Wake's stern still shows the hull hanging above the water (KB-FILMS-WAKESTERN1, first-wake, water)
+### Fixed 2026-11-30: First Wake's foam proof could not pass: two heading values and a disk path (KB-FILMS-WAKEHEADING1, first-wake, water)
+
+- **Repro (before):** bake the voyage (`node examples/first-wake/bake-voyage.mjs`), then
+  `node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs`: "1.7768088578253989
+  !== 1.776808857825399" at the wet hull's heading, and past that "The full scene did not load cargo-container.glb".
+  Without a baked `voyage-track.bin` the page's request for it answers 404 and the proof stops there.
+- **Cause:** the track's heading used `Math.atan2`, whose last bit differs between Node and the browser, and the proof
+  compares them exactly. And since KB-FILMS-WAKEASSETS1 the proof looked for each asset's path on disk among the paths
+  the page asked its server for.
+- **Fix:** `examples/first-wake/sea09.js` and `timeline.js` take the pinned `atan2`; the proof looks for the served
+  paths. The voyage is baked again on the current physics (cues move by up to 0.017 s). The proof passes on WebGPU and
+  the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
+  `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
+
+### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
 - **Repro:** `node scripts/examples-thumbnails.mjs first-wake --keep-frames <dir>` with `MARGO_ASSET_LIBRARY` set
   (probe `stern`, 65.97 s, one sample a pixel, level-sea voyage, RTX A6000, WebGPU), judged by eye: the counter and
-  quarter end in a clean edge above the sea with no waterline, contact foam or reflection of the hull under it, so the
-  ship reads as floating; a hard-edged pale patch lies on the water at lower left.
-- **Cause:** not yet traced. To be proven: the hull's draught against the water surface (`main.js`, `timeline.js`'s
-  `waterlineOffset`), the surface's reflection and contact foam (`@margoengine/water`), and whether the baked
-  seakeeping voyage shows it too.
+  quarter end in a clean edge above the sea with no contact foam and no solid reflection of the hull under it, so the
+  ship reads as floating; a hard-edged pale patch lies on the water under the stern at lower left.
+- **Traced 2026-11-30** (the same still at 1920 x 1080 with one thing changed at a time):
+  - The draught is right. With the sea dropped 30 m the hull runs on below the waterline, red bottom paint and all, and
+    the GLB's transom bottom sits 0.8 to 1.1 m under water at the film's placement. The ship's level-sea pose at this
+    probe has no heave. The clean edge is the waterline itself.
+  - The pale patch is `SeaFoamSurface` (`@margoengine/water/foam-surface`, the page's `foam=1`) drawing the foam
+    solver's coverage. With only that coverage zeroed the patch goes and the hull's dark reflection lies under the
+    stern; with `ShipWakes` sailed elsewhere the patch is unchanged. Close to the camera the coverage draws as a flat
+    pale slab with straight edges and no froth texture.
+  - The rest of the reflection is `SSR` (`@margoengine/post`) on the rippled water: one mirror ray a pixel breaks the
+    hull's image into single-pixel dashes of bright sky. Without `SSR` the water under the hull is sky alone and the
+    ship floats entirely.
+  - `ShipWakes`' contact foam is off in the film (`waterlineFoam: 0`) and Water's is 0.16 m wide.
+- **Cause:** to be proven inside the two packages: which term of `acceptedSeaFoam` draws the slab (the active froth
+  through `foamLaceCoverage` is the first suspect), and whether water close to a hull needs the planar reflection
+  (`@margoengine/water/reflector`) or a filtered rough trace in place of the mirror ray. The baked seakeeping voyage
+  (probe 65.98 s, re-baked 2026-11-30) shows the same slab and the same reflection.
 
 ### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
 
@@ -20817,6 +20872,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fixed 2026-11-29: the coat's hem was shut by a cap (KB-CLOTH-CAP1), and two binding faults it hid
   (KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1); see their entry below.** The 30 degree stride now grows 144 drawn edges more
   than 2 cm, worst 5.9 cm (main had 2,012, worst 9.5 cm). The waist ledge and the skirt's shape stay open here.
+- **Fixed 2026-11-30 (one cause of the waist's tears): arm weights bled onto the coat's sides.** Character Creator's
+  weight transfer gave the overcoat up to 43 percent forearm and upper-arm weight on its sides at the waist and hips,
+  25 to 40 cm from the arm's bones (the arm-dominant sleeve cloth lies within 16.7 cm, its 99th percentile), so a swung
+  arm dragged the worn sides with it; the engine's own skin of the coat (`--skinned`) tears there too. `limbWeights`
+  (cloth.ts) fades each limb's weight out from its cloth's radius to 1.5 times it and lets the vertex's other weights
+  hold it (after Abdrashitov et al. 2023); a `skin` layer keeps its weights, as the engine draws it. Regression: "a coat
+  whose skin weights bled from the arm onto its waist stays whole as the arm swings" (the side moved 146.2 mm without the
+  fix, under 1 mm with it). Measured on the old man's walk at 1.2 s (node, the glb's own clip): the coat's sides at 1.02
+  to 1.12 m no longer follow the arm. **Still open:** the hole the side frame shows at the hip line is not this: 443
+  drawn edges grow more than 2 cm there, mostly at the right front (y 0.90 to 0.95 m, 252) and left back (0.95, 65),
+  where the worn band (reach 0) meets the free skirt as the thighs swing; the skin alone tears none there.
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,

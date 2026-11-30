@@ -62,3 +62,38 @@ export function s175Hull(scale = 1 / 40, levels = 12) {
   }
   return { vertices: Float64Array.from(vertices), indices: Uint32Array.from(indices) };
 }
+
+/** Split the loft's wetted triangles until every retained edge resolves the shortest baked wave. */
+export function s175PanelMesh(scale, levels, waterline, edgeLimit) {
+  const mesh = s175Hull(scale, levels);
+  const vertices = Array.from(mesh.vertices);
+  const indices = [];
+  const midpoints = new Map();
+  const distanceSquared = (a, b) =>
+    (vertices[3 * a] - vertices[3 * b]) ** 2 +
+    (vertices[3 * a + 1] - vertices[3 * b + 1]) ** 2 +
+    (vertices[3 * a + 2] - vertices[3 * b + 2]) ** 2;
+  const longestAllowed = edgeLimit ** 2;
+  const add = (a, b, c) => {
+    const ab = distanceSquared(a, b);
+    const bc = distanceSquared(b, c);
+    const ca = distanceSquared(c, a);
+    if (Math.max(ab, bc, ca) <= longestAllowed || [a, b, c].every((i) => vertices[3 * i + 1] > waterline)) {
+      indices.push(a, b, c);
+      return;
+    }
+    if (bc > ab && bc >= ca) [a, b, c] = [b, c, a];
+    else if (ca > ab && ca > bc) [a, b, c] = [c, a, b];
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    let midpoint = midpoints.get(key);
+    if (midpoint === undefined) {
+      midpoint = vertices.length / 3;
+      midpoints.set(key, midpoint);
+      for (let k = 0; k < 3; k++) vertices.push((vertices[3 * a + k] + vertices[3 * b + k]) / 2);
+    }
+    add(a, midpoint, c);
+    add(midpoint, b, c);
+  };
+  for (let k = 0; k < mesh.indices.length; k += 3) add(mesh.indices[k], mesh.indices[k + 1], mesh.indices[k + 2]);
+  return { vertices: Float64Array.from(vertices), indices: Uint32Array.from(indices) };
+}
