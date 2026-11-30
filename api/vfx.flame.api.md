@@ -24,6 +24,7 @@ export class Flame implements EnginePlugin {
     private constructor();
     setFlameLook(values: Readonly<Record<string, unknown>>): this;
     get peakRadiance(): number;
+    get heatRelease(): number;
     get plume(): FlamePlume;
     get flameLength(): number;
     get time(): number;
@@ -66,6 +67,7 @@ export interface FlameOptions extends FlameRampOptions {
     crowns?: number;
     lights?: Clustered | LightGroups;
     lightPower?: number;
+    noon?: number;
     keyDistance?: number;
     castShadow?: boolean;
     fog?: FogLike | null;
@@ -80,6 +82,14 @@ export interface FlamePlume {
     readonly yaw: number;
     readonly lean: readonly [number, number];
     readonly time: number;
+}
+
+export interface FlameRadianceOptions {
+    heat: number;
+    area: number;
+    kelvin: number;
+    noon?: number;
+    radiantFraction?: number;
 }
 
 export interface FlameRampOptions {
@@ -110,6 +120,10 @@ export function blackbodyLuminousEfficacy(kelvin: number): number;
 export function byramFlameLength(intensity: number): number;
 
 export function byramIntensity(length: number): number;
+
+export function flameArea(length: number, footprint: readonly [number, number]): number;
+
+export function flameCoreRadiance(options: FlameRadianceOptions): number;
 
 export function flameLuminousFlux(heat: number, kelvin: number, radiantFraction?: number): number;
 

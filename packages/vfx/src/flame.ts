@@ -53,7 +53,8 @@
 // frequency. Each point carries a heat, highest deep in the zone and low in the flame, whose temperature runs from the
 // edge's to the core's; its colour is the blackbody's (a 16-stop table). The ray collects emission and absorption as
 // above, so the pixel is never brighter than the hottest gas it crosses: the core's brightest channel is `peak` times
-// `radiance`, scene-linear, and the frame's own exposure and display curve (AgX by default, @margoengine/tonemap) map it
+// `radiance` times the heat release's radiance (flameCoreRadiance: the radiated 0.3 of the release over the flame's
+// surface, seen at the core's luminous efficacy and referred to the noon sun as the smoke's glow is), scene-linear, and the frame's own exposure and display curve (AgX by default, @margoengine/tonemap) map it
 // with everything the flame lights, so a lit puff of smoke and the flame beside it share one curve. (Until 2026-11-29
 // the flame went through a camera shoulder of its own, peak (1 - e^(-4 c / peak)), which kept it under display white
 // while the smoke it lit clipped: KB-LOOK-TV-POOLFAILS1, town-street skyClip.) The flame lights its surroundings with point lights over its footprint whose
@@ -233,6 +234,63 @@ export function heskestadHeat(length: number, diameter: number): number {
   return 1000 * ((length + 1.02 * diameter) / 0.235) ** 2.5;
 }
 
+/** Stefan-Boltzmann constant, W/(m^2 K^4). */
+const STEFAN_BOLTZMANN = 5.670374419e-8;
+/** The irradiance of the noon sun a scene's `noon` engine intensity stands for, W/m^2 (as `SmokeOptions.noon`). */
+const NOON_IRRADIANCE = 1000;
+/**
+ * The luminous efficacy of sunlight, lm/W: a blackbody at the Sun's effective temperature, 5,772 K (IAU 2015 Resolution
+ * B3), through the photopic curve, about 92 lm/W; Littlefair ("The luminous efficacy of daylight: a review", Lighting
+ * Research and Technology 17(4), 162-182, 1985) gives 90 to 105 lm/W measured for the direct beam.
+ */
+const SUN_EFFICACY = blackbodyLuminousEfficacy(5772);
+
+/** `flameCoreRadiance` settings: the fire and how its flame is drawn. */
+export interface FlameRadianceOptions {
+  /** The fire's heat release, watts, 0 or more. */
+  heat: number;
+  /** The flame's surface, square metres, above 0. */
+  area: number;
+  /** The temperature of the flame's core, kelvin, 800 to 3,000. */
+  kelvin: number;
+  /** The engine sun intensity of the scene's noon sun of 1,000 W/m^2, above 0. Default pi (as `SmokeOptions.noon`). */
+  noon?: number;
+  /** The share of the heat release radiated, 0 to 1. Default {@link FLAME_RADIANT_FRACTION}. */
+  radiantFraction?: number;
+}
+/**
+ * A flame's core radiance in its brightest channel, scene-linear, from its heat release: the radiated share
+ * `radiantFraction` of `heat` leaves through the flame's `area` (its surface emissive power, never above the blackbody's
+ * sigma T^4 at the core), seen as luminance E eta(T) / pi with the Planck luminous efficacy eta of the core's
+ * temperature, and referred to the noon sun as the smoke's glow is (the same radiated share of the same release lights
+ * the column): a white card under a sun of 1,000 W/m^2 (SUN_EFFICACY lm/W) shows noon / pi, so a luminance Lv shows Lv
+ * noon / (1,000 SUN_EFFICACY). The emissive power this gives matches measured fires: about 55 kW/m^2 for a 1 MW fire
+ * one metre across, where Shokri and Beyler's pool-fire correlation, 58 x 10^(-0.00823 D) kW/m^2 (Shokri and Beyler,
+ * "Radiation from large pool fires", J. Fire Protection Engineering 1(4), 141-149, 1989), gives 57; and up to a few
+ * hundred kW/m^2 in crown fires, as Butler et al. 2004 measured.
+ * @throws RangeError for a heat, area, temperature, noon or fraction out of range.
+ * @example flameCoreRadiance({ heat: 1e6, area: 5.57, kelvin: 2200 }); // about 2.7 (a sunlit white card is 1)
+ */
+export function flameCoreRadiance(options: FlameRadianceOptions): number {
+  const { heat, area, kelvin } = options,
+    noon = options.noon ?? Math.PI,
+    chi = options.radiantFraction ?? FLAME_RADIANT_FRACTION;
+  if (!(Number.isFinite(heat) && heat >= 0)) throw new RangeError('Flame heat must be a finite number of watts, 0 or more');
+  if (!(Number.isFinite(area) && area > 0)) throw new RangeError('Flame area must be a finite number of square metres above 0');
+  rampIn(kelvin, 'core', 800, 3000);
+  if (!(Number.isFinite(noon) && noon > 0 && noon <= 1e7))
+    throw new RangeError("Flame noon must be the noon sun's engine intensity, above 0 and at most 1e7; pass e.g. Math.PI");
+  if (!(Number.isFinite(chi) && chi >= 0 && chi <= 1)) throw new RangeError('Radiant fraction must be a number from 0 to 1');
+  const exitance = Math.min((chi * heat) / area, STEFAN_BOLTZMANN * kelvin ** 4),
+    luminance = (exitance * blackbodyLuminousEfficacy(kelvin)) / Math.PI,
+    [r, g, b] = blackbodyColor(kelvin);
+  return (luminance * noon) / (NOON_IRRADIANCE * SUN_EFFICACY) / (0.2126 * r! + 0.7152 * g! + 0.0722 * b!);
+}
+/** The surface of a flame zone `length` tall over a footprint: two faces tapering to a ridge along the longer side, and its base. */
+export function flameArea(length: number, footprint: readonly [number, number]): number {
+  return 2 * Math.max(footprint[0], footprint[1]) * length + footprint[0] * footprint[1];
+}
+
 // The shader's hash and value noise, and their twin here, so the light of a stretch puffs with the tongues above it.
 const hash = (n: number): number => {
   let x = (Math.imul(n >>> 0, 747796405) + 2891336453) >>> 0;
@@ -321,6 +379,12 @@ export interface FlameOptions extends FlameRampOptions {
   lights?: Clustered | LightGroups;
   /** Scales the light, 0 or more. Default 1. */
   lightPower?: number;
+  /**
+   * The engine sun intensity of the scene's noon sun of 1,000 W/m^2, which the flame's radiance is referred to (as
+   * `SmokeOptions.noon`, the sky's `lighting.intensity`): the core's radiance is the heat release's
+   * ({@link flameCoreRadiance}), so a fire is the same share of the noon light in any scene. Read every frame. Default pi.
+   */
+  noon?: number;
   /**
    * Meters the light on a white card: the distance, metres, above 0, at which a white Lambertian card facing the flame
    * reads 1 in the pre-exposed frame (luminous intensity pi d^2, from `E = I / d^2` and `L = E / pi`), before
@@ -851,6 +915,8 @@ export class Flame implements EnginePlugin {
     rampIn(o.yaw ?? 0, 'yaw', -1e3, 1e3);
     rampIn(o.lightPower ?? 1, 'lightPower', 0, 1e6);
     if (o.keyDistance !== undefined) rampIn(o.keyDistance, 'keyDistance', 0.01, 1e4);
+    if (o.noon !== undefined) rampIn(o.noon, 'noon', 1e-9, 1e7);
+    if (o.heat !== undefined) rampIn(o.heat, 'heat', 0, 1e13);
   }
   /** The look values now: the flame rows where `setFlameLook` set them, else the options. */
   private lookOf() {
@@ -917,12 +983,36 @@ export class Flame implements EnginePlugin {
     return this;
   }
   /**
-   * The brightest the flame shows in any channel, linear: its `peak` times its `radiance` as the look is now (no gas
-   * the ray crosses is brighter than the core). A `Fire`'s embers take it as their own brightest radiance.
+   * The brightest the flame shows in any channel, linear: its `peak` times its `radiance` as the look is now times the
+   * heat release's core radiance ({@link flameCoreRadiance}; no gas the ray crosses is brighter than the core). A `Fire`'s embers take it as their own brightest radiance.
    */
   get peakRadiance(): number {
     const look = this.lookOf();
-    return look.peak * look.radiance;
+    return look.peak * look.radiance * this.coreRadiance(look);
+  }
+  /**
+   * The heat release now, watts: `heat`, else the fireline `intensity` along the footprint's x side, else Heskestad's
+   * for the flame length over the footprint's diameter (the release a flame that long stands on).
+   */
+  get heatRelease(): number {
+    const o = this.options,
+      [fx, fz] = o.footprint ?? [0.5 * this.length(), 0.5 * this.length()];
+    if (o.heat !== undefined) return o.heat;
+    if (o.intensity !== undefined) return o.intensity * 1000 * fx;
+    return heskestadHeat(this.length(), Math.sqrt((4 * fx * fz) / Math.PI));
+  }
+  /** The core's radiance at peak 1 and radiance 1: {@link flameCoreRadiance} of the heat release over the drawn flame. */
+  private coreRadiance(l: ReturnType<Flame['lookOf']>): number {
+    const o = this.options,
+      L = Math.max(this.length(), 1e-3),
+      fp = o.footprint ?? [0.5 * L, 0.5 * L],
+      drawn: [number, number] = [Math.max(fp[0] * l.size, 1e-3), Math.max(fp[1] * l.size, 1e-3)];
+    return flameCoreRadiance({
+      heat: this.heatRelease,
+      area: flameArea(L, drawn),
+      kelvin: rampIn(l.core, 'core', 800, 3000),
+      ...(o.noon === undefined ? {} : { noon: o.noon }),
+    });
   }
   /**
    * The hot plume over the flame as of its last frame, for `HeatHaze` of `@margoengine/post/heat-haze` (the shimmer of
@@ -1055,8 +1145,10 @@ export class Flame implements EnginePlugin {
     u[33] = 0.22 * L * l.tongues;
     u[34] = l.flicker;
     u[35] = clamp01(l.opacity);
-    // The core's radiance in its brightest channel; the frame's exposure and display curve take it from here.
-    u[36] = l.peak * l.radiance;
+    // The core's radiance in its brightest channel, the heat release's (flameCoreRadiance); the frame's exposure and
+    // display curve take it from here.
+    const core = l.peak * l.radiance * this.coreRadiance(l);
+    u[36] = core;
     u[37] = 0;
     u[38] = diameter;
     u[39] = this.seed;
@@ -1077,7 +1169,7 @@ export class Flame implements EnginePlugin {
    */
   private lightTotal(L: number, fp: readonly [number, number], l: ReturnType<Flame['lookOf']>): number {
     const o = this.options;
-    let total = FLAME_LIGHT_FILL * l.peak * l.radiance * L * (0.5 * (fp[0] + fp[1]) + 0.24 * L);
+    let total = FLAME_LIGHT_FILL * l.peak * l.radiance * this.coreRadiance(l) * L * (0.5 * (fp[0] + fp[1]) + 0.24 * L);
     if (o.keyDistance !== undefined) {
       const [r, g, b] = blackbodyColor(Math.max(1000, Math.min(l.core * 0.8, 3000)));
       total = (Math.PI * o.keyDistance ** 2) / (0.2126 * r! + 0.7152 * g! + 0.0722 * b!);

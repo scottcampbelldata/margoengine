@@ -18,6 +18,8 @@ import {
   flameRamp,
   FLAME_LIGHT_FILL,
   FLAME_RADIANT_FRACTION,
+  flameArea,
+  flameCoreRadiance,
   flameLuminousFlux,
   heskestadFlameLength,
   heskestadHeat,
@@ -291,7 +293,7 @@ test('Flame lights: points over the footprint at a third of the height, as brigh
   const clustered = Clustered.attach(e),
     flame = Flame.attach(e, { position: [10, 0, -4], length: 4, footprint: [12, 3], lights: clustered }),
     L = 4,
-    total = FLAME_LIGHT_FILL * L * (0.5 * (12 + 3) + 0.24 * L),
+    total = FLAME_LIGHT_FILL * flame.peakRadiance * L * (0.5 * (12 + 3) + 0.24 * L),
     sums = [],
     one = [];
   for (let f = 0; f < 900; f++) {
@@ -364,12 +366,13 @@ test('Fire with a flameLength: its flames are a Flame volume of that length that
   );
   assert.ok(big.particles.embers.options.size > small.particles.embers.options.size, 'larger embers');
   assert.ok(big.particles.embers.options.rate < small.particles.embers.options.rate * 40, 'but not that many more');
-  const before = big.flame.steadyIntensities.reduce((a, b) => a + b, 0);
+  const before = big.flame.steadyIntensities.reduce((a, b) => a + b, 0),
+    peakBefore = big.flame.peakRadiance;
   applyFlameSettings(big, FLAME_LOOKS.animatedFeature);
   big.flame.onPreUpdate(1 / 30);
   near(
     big.flame.steadyIntensities.reduce((a, b) => a + b, 0),
-    before * FLAME_LOOKS.animatedFeature['flames.radiance'],
+    (before * big.flame.peakRadiance) / peakBefore,
     1e-9,
     'the flame rows reach the volume',
   );
@@ -603,7 +606,8 @@ test('Flame has no tone curve of its own: the core shows peak times radiance, li
   const h = optionalGPU(),
     flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 8, footprint: [14, 8] });
   h.frame();
-  assert.equal(flame.values[36], 1, 'the default core shows peak 1 times radiance 1');
+  const unit = flame.peakRadiance;
+  assert.equal(flame.values[36], Math.fround(unit), 'the default core shows the heat release radiance at peak 1, radiance 1');
   assert.equal(flame.values[37], 0, 'no shoulder gain');
   for (const [peak, radiance] of [
     [4, 0.75],
@@ -612,8 +616,8 @@ test('Flame has no tone curve of its own: the core shows peak times radiance, li
   ]) {
     applyFlameSettings(flame, { 'flames.peak': peak, 'flames.radiance': radiance });
     h.frame();
-    assert.equal(flame.values[36], Math.fround(peak * radiance), `peak ${peak} at radiance ${radiance}`);
-    assert.equal(flame.peakRadiance, peak * radiance, 'the embers and lights read the same peak');
+    near(flame.peakRadiance, peak * radiance * unit, 1e-12, `peak ${peak} at radiance ${radiance}`);
+    assert.equal(flame.values[36], Math.fround(flame.peakRadiance), 'the embers and lights read the same peak');
   }
   const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
   assert.match(code, /var c=u\.look\.x\*m\.glow\/max\(1\.0-m\.trans,1e-5\);/, 'the mean radiance of the gas, linear');
@@ -779,7 +783,7 @@ test('Flame over a scene depth and in fog: the depth pass writes the depth and b
     });
   h.frame();
   const code = (entry) => h.pipelines.findLast((p) => p.fragment?.entryPoint === entry).fragment.module.code;
-  for (const entry of ['fragment', 'glowFragment', 'reactiveFragment'])
+  for (const entry of ['fragment', 'glowFragment', 'reactiveFragment', 'coverageFragment'])
     assert.match(code(entry), /var sceneDepth:texture_depth/, entry + ' ends its ray at the scene depth');
   assert.doesNotMatch(code('depthFragment'), /sceneDepth|binding\(11\)/, 'the depth pass samples no depth');
   assert.match(
@@ -788,7 +792,12 @@ test('Flame over a scene depth and in fog: the depth pass writes the depth and b
     'it marches from the face the colour pass does',
   );
   const bound = h.groups.map((g) => g.entries.map((e) => e.binding).join()).sort();
-  assert.deepEqual(bound, ['0', '0,5,11,12', '0,5,11,12', '0,5,11,12'], 'the depth pass binds the uniform alone');
+  // Glow, flame, reactive mask and the coverage mask (KB-LOOK-TV-FLAMEMASK1) end their rays at the scene depth in fog.
+  assert.deepEqual(
+    bound,
+    ['0', '0,5,11,12', '0,5,11,12', '0,5,11,12', '0,5,11,12'],
+    'the depth pass binds the uniform alone',
+  );
   flame.dispose();
   depth.destroy();
 });
@@ -853,7 +862,7 @@ test('keyDistance meters the firelight: a white card that far reads 1, the flame
   const h = optionalGPU(),
     e = h.engine,
     clustered = Clustered.attach(e),
-    plain = Flame.attach(e, { position: [0, 0, 0], length: 1.6, footprint: [0.9, 0.5], flicker: 0 }),
+    plain = Flame.attach(e, { position: [0, 0, 0], length: 1.6, footprint: [1.6, 0.96], flicker: 0 }),
     keyed = Fire.attach(e, {
       position: [0, 0, 0],
       flameLength: 1.6,
@@ -878,4 +887,73 @@ test('keyDistance meters the firelight: a white card that far reads 1, the flame
   assert.throws(() => Fire.attach(e, { position: [0, 0, 0], keyDistance: 2 }), TypeError, 'a hearth has its kit light');
   keyed.dispose();
   plain.dispose();
+});
+
+// KB-VFX-FLAMEHEAT1: with the camera shoulder gone (KB-LOOK-TV-POOLFAILS1) the flame's core was a fixed peak 1 times
+// radiance whatever the fire, so the town-street fire came out a stop darker than before with no bright core, while
+// its smoke glowed with the radiated share of its heat release. The core's radiance is now that same heat release's.
+test('Flame core radiance comes from its heat release, as the smoke glow does, in scene light referred to the noon sun (KB-VFX-FLAMEHEAT1)', async () => {
+  // A 1 MW fire one metre across: Heskestad's 2.7 m flame radiates 0.3 MW over its surface, about Shokri and Beyler's
+  // measured pool-fire emissive power, 58 x 10^(-0.00823 D) kW/m^2.
+  const D = 1,
+    fp = [Math.sqrt(Math.PI) / 2, Math.sqrt(Math.PI) / 2],
+    L = heskestadFlameLength(1e6, D),
+    area = flameArea(L, fp),
+    measured = 58e3 * 10 ** (-0.00823 * D);
+  near((FLAME_RADIANT_FRACTION * 1e6) / area, measured, 0.1, 'emissive power of a 1 MW fire against Shokri and Beyler 1989');
+  const one = flameCoreRadiance({ heat: 1e6, area, kelvin: 2200 });
+  near(flameCoreRadiance({ heat: 2e6, area, kelvin: 2200 }), 2 * one, 1e-12, 'twice the heat on the same flame is twice the radiance');
+  near(flameCoreRadiance({ heat: 1e6, area, kelvin: 2200, noon: 2 * Math.PI }), 2 * one, 1e-12, 'referred to the noon sun');
+  assert.ok(flameCoreRadiance({ heat: 1e6, area, kelvin: 1500 }) < one / 10, 'a cool flame shows far less light (Planck)');
+  near(
+    flameCoreRadiance({ heat: 1e15, area: 1, kelvin: 2200 }),
+    flameCoreRadiance({ heat: 5.670374419e-8 * 2200 ** 4 / FLAME_RADIANT_FRACTION, area: 1, kelvin: 2200 }),
+    1e-12,
+    'never above the blackbody at the core',
+  );
+  assert.throws(() => flameCoreRadiance({ heat: -1, area, kelvin: 2200 }), RangeError);
+  assert.throws(() => flameCoreRadiance({ heat: 1, area: 0, kelvin: 2200 }), RangeError);
+  assert.throws(() => flameCoreRadiance({ heat: 1, area, kelvin: 2200, noon: 0 }), RangeError);
+  // A bigger fire shows a brighter core than a hearth; the hearth stays near the old peak of 1.
+  const h = optionalGPU(),
+    hearth = Flame.attach(h.engine, { position: [0, 0, 0], length: 0.25, footprint: [0.62, 0.37] }),
+    house = Flame.attach(h.engine, { position: [0, 0, 0], heat: 20e6, footprint: [8, 8] });
+  h.frame();
+  assert.ok(hearth.peakRadiance > 0.5 && hearth.peakRadiance < 2, `hearth core ${hearth.peakRadiance}`);
+  assert.ok(house.peakRadiance > 2 * hearth.peakRadiance, `a 20 MW house fire is brighter: ${house.peakRadiance}`);
+  near(house.heatRelease, 20e6, 1e-12, 'the given heat');
+  near(hearth.heatRelease, heskestadHeat(0.25, Math.sqrt((4 * 0.62 * 0.37) / Math.PI)), 1e-12, "Heskestad's for a length");
+  const line = Flame.attach(h.engine, { position: [0, 0, 0], intensity: 5000, footprint: [30, 4] });
+  near(line.heatRelease, 5000 * 1000 * 30, 1e-12, 'a fireline intensity along its stretch');
+  house.options.noon = 2 * Math.PI;
+  const was = house.values[36];
+  h.frame();
+  near(house.values[36], 2 * was, 1e-6, 'noon is read every frame');
+  for (const f of [hearth, house, line]) f.dispose();
+  // A FireFront's flames take the heat its segments give their smoke, and the noon its columns glow by.
+  const front = FireFront.attach(h.engine, {
+    size: [600, 300],
+    cell: 4,
+    fuel: 'FM4',
+    moisture: 0.05,
+    wind: [8, 0],
+    spotting: 0,
+    segment: 60,
+    columns: 0,
+    flames: 3,
+    buildingFlames: 0,
+    ignitions: [{ at: [-200, 0], radius: 10 }],
+  });
+  await front.ready;
+  front.noon = 7;
+  h.context.delta = 2.1;
+  for (let step = 0; step < 20; step++) h.frame();
+  const lit = front.flameVolumes.filter((f) => f.options.length > 0);
+  assert.ok(lit.length > 0, 'some flames burn');
+  const heats = front.flames().map((f) => f.heat / 0.7);
+  for (const f of lit) {
+    assert.equal(f.options.noon, 7, 'the front noon');
+    assert.ok(heats.some((q) => Math.abs(q - f.options.heat) <= 1e-6 * q), 'a segment heat release over 0.7');
+  }
+  front.dispose();
 });

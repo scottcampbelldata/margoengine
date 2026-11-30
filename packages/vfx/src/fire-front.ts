@@ -1188,7 +1188,7 @@ export class FireFront implements EnginePlugin {
     return (RADIANT_SHARE / 0.7) * convective;
   }
   /**
-   * The engine sun intensity of the scene's noon sun its smoke columns' glow is referred to (`SmokeOptions.noon`,
+   * The engine sun intensity of the scene's noon sun its smoke columns' glow and its flames' radiance are referred to (`SmokeOptions.noon`, `FlameOptions.noon`,
    * KB-VFX-GLOWUNITS1), written on every column now and on those made later. `WeatherDrive` sets it from its sky's
    * `lighting.intensity` each frame. Undefined: the columns' own (`smoke.noon`, default pi).
    */
@@ -2268,6 +2268,11 @@ export class FireFront implements EnginePlugin {
       fp[1] = f.footprint[1] * share;
       fo.yaw = f.yaw;
       fo.length = f.flameLength;
+      // The flames radiate the share of the release the smoke column glows with (heat is its convective 0.7).
+      fo.heat = f.heat / 0.7;
+      const noon = this.noonValue ?? this.options.smoke?.noon;
+      if (noon !== undefined) fo.noon = noon;
+      else delete fo.noon;
       fo.slope = f.slope;
       // Burning crowns draw as torching trees (the flame's `crowns` tree spacing) unless the scene set its own spacing.
       if (f.kind === 'front') fo.crowns = this.options.flame?.crowns ?? (f.crown >= 0.25 ? CROWN_SPACING : 0);

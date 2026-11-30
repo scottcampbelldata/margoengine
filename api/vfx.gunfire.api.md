@@ -528,6 +528,7 @@ class Flame implements EnginePlugin {
     private constructor();
     setFlameLook(values: Readonly<Record<string, unknown>>): this;
     get peakRadiance(): number;
+    get heatRelease(): number;
     get plume(): FlamePlume;
     get flameLength(): number;
     get time(): number;
@@ -565,6 +566,7 @@ interface FlameOptions extends FlameRampOptions {
     crowns?: number;
     lights?: Clustered | LightGroups;
     lightPower?: number;
+    noon?: number;
     keyDistance?: number;
     castShadow?: boolean;
     fog?: FogLike | null;

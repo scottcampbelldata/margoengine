@@ -1230,6 +1230,13 @@ its lumens: the radiated share of its heat release (chi_r about 0.3 for sooty fu
 luminous efficacy of blackbody radiation at its soot temperature (`blackbodyLuminousEfficacy`, Planck's law through the
 photopic curve, about 0.5 lm/W at 1,760 K and 16.5 at CIE illuminant A). `heskestadHeat(length, diameter)` turns
 Heskestad's height round to give the heat of a flame of a given length.
+The core's brightness comes from the same heat release (KB-VFX-FLAMEHEAT1): `flameCoreRadiance({heat, area, kelvin, noon})`
+spreads the radiated 0.3 of it over the flame's surface (`flameArea(length, footprint)`; never above the blackbody's
+sigma T^4), sees it at the core's luminous efficacy, and refers it to the noon sun (`noon`, the sky's
+`lighting.intensity`, default pi) as the smoke column's glow is, so a sunlit white card is noon / pi. A 1 MW fire one
+metre across radiates about 55 kW/m^2 there, as Shokri and Beyler's measured pool-fire emissive power gives. A `Flame`
+reads its release from `heat`, else `intensity` along its footprint, else Heskestad's for its length (`heatRelease`);
+`FireFront` gives each flame its segment's heat and its own `noon`. `flames.peak` and `flames.radiance` scale it.
 The luminous surface is thin, as the reaction zone of a diffusion flame is (Turns 2012, ch. 9): density rises over a
 short step of the field, fine streaks a quarter and an eighth of a tongue across, drawn up with the flow, tear the
 edge into wisps, and coverage follows 1 - T^2, so tongues keep crisp edges. The march steps at most 0.03 flame lengths
@@ -1260,7 +1267,7 @@ in a `PostStack` bends the light through it, and `() => front.flameVolumes` does
 import {Engine} from 'margoengine/core';
 import {Clustered} from 'margoengine/clustered';
 import {LightGroups} from 'margoengine/clustered/groups';
-import {Flame, byramFlameLength, flameLuminousFlux} from 'margoengine/vfx/flame';
+import {Flame, byramFlameLength, flameCoreRadiance, flameLuminousFlux} from 'margoengine/vfx/flame';
 import {FLAME_LOOKS, applyFlameSettings} from 'margoengine/vfx/settings';
 
 const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
@@ -1275,6 +1282,8 @@ applyFlameSettings(house, {...FLAME_LOOKS.animatedFeature, 'flames.core': 2400, 
 house.options.footprint = [8, 6]; // it spreads; the same uniform, rewritten in place
 console.log(byramFlameLength(10000).toFixed(1), house.puffing.toFixed(2)); // 5.4 0.54
 console.log(Math.round(flameLuminousFlux(1e6, 1760))); // about 150,000 lm from a 1 MW wood fire
+console.log(flameCoreRadiance({heat: 1e6, area: 5.57, kelvin: 2200}).toFixed(1)); // 4.5: a sunlit white card is 1
+console.log(house.heatRelease, house.peakRadiance > crown.peakRadiance / 100); // 20000000 true
 ```
 
 `watchFlameCoverage(engine)` has every flame of the engine also draw where it is drawn into a mask of its own, each
