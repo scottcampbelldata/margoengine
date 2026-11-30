@@ -4,6 +4,7 @@ import { Physics } from '@margoengine/physics';
 import { TerrainBed } from '@margoengine/physics/earth';
 import { ClaySoil, clayBearingFactor } from '@margoengine/physics/terramechanics';
 import { PhysicsWorld, RigidSolver, worldMemory } from '@margoengine/physics/world';
+import { energyNeverRises, frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
 const g = 9.81;
 const PRANDTL = 2 + Math.PI;
@@ -173,4 +174,41 @@ test("a dropped penetrator reaches True's published embedment", async () => {
   console.log(`True example: ${depth.toFixed(2)} ft against 38 ft`);
   // True's hand solution steps 5 ft at a time; his own two-sided difference is good to about a step's tenth.
   close(depth, 38, 0.1 * 38, 'embedment ft');
+});
+
+// The coupling harness (docs/physics-framework.md, section 10): the clay steps at its own fixed 1/120 s whatever the
+// presentation clock, so a plate dropped into it gives the same state at 24, 30 and 60 frames a second, replays from a
+// snapshot bit for bit, and, with no motion of the bed, its kinetic plus potential energy only falls (the clay dissipates).
+test('a plate sinking into clay meets the coupling harness', async () => {
+  await Physics.load();
+  const step = 1 / 120;
+  const model = (rate = { num: 24, den: 1 }) => {
+    const world = new PhysicsWorld({ rate, memory: worldMemory(false), gravity: [0, -g, 0] });
+    const physics = new Physics(null, { arena: world.arena, fixedTimestep: step, gravity: [0, -g, 0] });
+    const rigid = physics.addBody(null, {
+      type: 'dynamic',
+      colliders: { shape: 'box', halfExtents: plate.half, mass: 900 },
+      position: [plate.centre[0], plate.half[1], plate.centre[1]],
+      linearVelocity: [0, -2, 0],
+    });
+    const soil = new ClaySoil();
+    world
+      .add(new TerrainBed(), { ...grid, elevations: () => 0 })
+      .add(new RigidSolver(), { physics })
+      .add(soil, { terrain: grid, physics, material: uniform, bodies: [{ collider: rigid.colliders[0] }] })
+      .couple(['bed', 'rigid', soil.id], 'staggered');
+    world.plate = rigid;
+    return world;
+  };
+  frameRateIndependent(model);
+  seekEqualsContinuous(() => model(), { at: 6, frames: 24 });
+  const mass = 900;
+  energyNeverRises(
+    () => model(),
+    (world) => {
+      const v = world.plate.linearVelocity;
+      return 0.5 * mass * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) + mass * g * world.plate.position[1];
+    },
+    { frames: 24 },
+  );
 });
