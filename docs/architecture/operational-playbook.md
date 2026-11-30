@@ -4408,6 +4408,14 @@ effects multiplied it by (layer occlusion, relief sky visibility) and a hemisphe
 ambient and the sky's blue on flat ground, the same pixels on WebGPU and the WebGL2 layer, RTX A6000). Missing: other
 GPUs; the planet terrain (`@margoengine/terrain/planet`) has no sky ambient.
 
+Sky reflection blur (2026-11-30, KB-SKY-MIPLOBE1): the sky's 64 x 32 light map keeps its level 0 sharp and fills mips 1
+to 3 with the map convolved with the GGX lobe of roughness 1/3, 2/3 and 1 (`sky/src/prefilter.ts`, the split sum with
+n = v = r, every texel the weighted mean of all 2,048, 1.4 million terms a frame), after the harmonics read the
+box-filtered level 1. The level stays roughness x 3. Box mips had blurred 7.6, 15.7 and 31.7 degrees RMS against lobes
+of 18.9, 39.2 and 49.1. Evidence: `packages/sky/test/mip-lobe-gpu.mjs` (real GPU, one lit texel: 18.9, 39.3 and 50.6
+degrees, RTX A6000) and the pass order in `sky.test.js`. Missing: other GPUs; a comparison of a rough sphere against a
+path-traced sky.
+
 Terrain layer materials (`@margoengine/terrain/layers-pbr`, 2026-11-07) are a lighting effect in the same group, at
 bindings 90 to 92: they patch the layer loop (a height-blend factor on each weight, then the layer's normal and surface
 samples) and wrap the fragment so the per-pixel roughness is written into the input before any later lighting code reads

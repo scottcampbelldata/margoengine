@@ -1629,7 +1629,8 @@ console.log(cloudTransmittance(0.75).toFixed(3), 'of the moonlight reaches the s
 
 With `ambient`, the sky lights the scene itself. Each frame it renders a 64 × 32
 environment (the same sky water reflects, clouds and moon included, the sun's disc
-left to the engine light) with three box-filtered mips, projects it onto nine
+left to the engine light) with three mips prefiltered with the GGX lobe of roughness
+1/3, 2/3 and 1 (so a reflection blurs as far as its lobe spreads), projects it onto nine
 spherical harmonics (Ramamoorthi and Hanrahan 2001) on the GPU, and patches the
 standard scene shader (including scatter and mesh terrain) at group 0, bindings 8,
 10 and 11. Surfaces get directional diffuse light from the harmonics, never below

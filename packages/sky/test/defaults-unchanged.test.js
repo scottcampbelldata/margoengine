@@ -62,6 +62,10 @@
 // Recorded again with KB-SKY-BARECLOUD1 (2026-11-30): under a cloud sheet the fog's fill below the horizon takes the
 // sheet at the horizon and not the cloud underside's share, so the fog WGSL moved; the same commands and uploads, and
 // only bare pixels below the horizon under a sky-coloured haze draw differently.
+// Recorded again with KB-SKY-MIPLOBE1 (2026-11-30): the light map's mips 1 to 3 are prefiltered with the GGX lobe of
+// roughness 1/3, 2/3 and 1 (prefilter.ts) after the harmonics read the box level, so the six that light the scene
+// (lighting, environment, day-*) compile one more program and dispatch three more groups; their reflections at
+// roughness above 0 read wider blurs, and no buffer write changed. Every other configuration is unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

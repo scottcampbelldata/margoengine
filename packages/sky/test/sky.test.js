@@ -176,6 +176,56 @@ test('sky lighting registration uses native PBR hooks and restores target on dis
   sky.dispose();
   assert.equal(released, 2);
 });
+test("the light map's mips are prefiltered with their roughness's GGX lobe after the harmonics read the box level (KB-SKY-MIPLOBE1)", () => {
+  // Box-filtered mips blurred a roughness 0.53 reflection to 13 degrees RMS where its GGX lobe spreads 32; each level i
+  // now holds the map convolved with the lobe of roughness i / 3 (mip-lobe-gpu.mjs measures the blur on a real GPU).
+  const h = optionalGPU(),
+    sky = new Sky({ timeScale: 0, lighting: { ambient: { day: [0.1, 0.1, 0.1], night: [0.01, 0.01, 0.01] } } }),
+    device = h.engine.gpu,
+    create = device.createComputePipeline,
+    order = [];
+  let current;
+  device.createComputePipeline = (d) => Object.assign(create.call(device, d), { code: d.compute.module.code ?? '' });
+  const pass = {
+    setPipeline: (p) => (current = p),
+    setBindGroup() {},
+    dispatchWorkgroups: (x, y) => order.push([current?.code ?? '', x, y]),
+    end() {},
+  };
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array(4) };
+  h.engine.use(sky);
+  try {
+    sky.add({ addLighting: () => () => {} });
+    for (let i = 0; i < 2; i++) {
+      h.context.encoder = { ...h.context.encoder, beginComputePass: () => pass };
+      sky.onPreUpdate(h.context.delta);
+      h.context.shader = wgsl;
+      h.context.bindings = [];
+      h.engine.frameGraph.execute(h.context);
+    }
+    const ggx = order.filter(([code]) => /fn main[\s\S]*a2\/\(d\*d\)\*rl\*st/.test(code)),
+      projection = order.findIndex(([code]) => /var<storage,read_write>/.test(code) && /texture_2d<f32>/.test(code));
+    assert.deepEqual(
+      ggx.map(([, x, y]) => [x, y]),
+      [
+        [4, 4],
+        [2, 2],
+        [1, 1],
+        [4, 4],
+        [2, 2],
+        [1, 1],
+      ],
+      'over two frames, levels 1 to 3 (32 x 16, 16 x 8, 8 x 4) are each prefiltered once a frame',
+    );
+    assert.ok(projection >= 0 && projection < order.indexOf(ggx[0]), 'the harmonics read level 1 before it is prefiltered');
+    assert.match(ggx[0][0], /log2\(64\.0\/f32\(size\.x\)\)\/3\.0/, "each level's roughness is its index over 3");
+  } finally {
+    device.createComputePipeline = create;
+    sky.dispose();
+    h.cleanup();
+  }
+});
+
 test('clock and sky models reuse four-order scattering tables until turbidity changes', () => {
   const h = optionalGPU(),
     effect = new Sky({ model: 'bruneton', hours: 12, timeScale: 1 }),

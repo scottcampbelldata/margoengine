@@ -4235,7 +4235,7 @@ CIE match. Faces that are not parallelograms are snapped with `p2 = p1 + p3 - p0
 | S16 | shell intersection, Beer-Lambert, powder, sun march, ambient | sky/src/clouds.ts | Beer-Lambert; powder term Schneider 2015 (offset and mix are Margo's) |
 | S17 | SH projection of the 32x16 sky mip with pre-scaled coefficients | sky/src/lighting.ts | Ramamoorthi & Hanrahan 2001 (checked arithmetically) |
 | S18 | analytic environment BRDF for sky ambient | sky/src/lighting.ts | published engine standard: Karis 2014, "Physically Based Shading on Mobile" (after Lazarov 2013) |
-| S19 | sky reflection: equirect lookup, mip = roughness x 3 | sky/src/lighting.ts | Margo-own: Margo design choice |
+| S19 | sky reflection: equirect lookup, mip = roughness x 3, each mip the map convolved with that roughness's GGX lobe (n = v = r; Karis 2013, Lagarde and de Rousiers 2014, Walter et al. 2007) | sky/src/lighting.ts, sky/src/prefilter.ts | Margo-own: Margo design choice; prefilter from the published split sum |
 | S20 | post depth fog beyond `start`, exp or exp2, height boost (1 + max(-y,0) h) | sky/src/fog.ts | OpenGL fog equations; height term Margo's |
 | S21 | sun from clock (circle through east, zenith at noon), from angles; day/night blend window (sun.y+0.12)/0.2; moon intensity 0.1 x sun | sky/src/base.ts | Margo-own: not astronomical |
 | S22 | `sunPath`: day angle 2 pi (d - 1) / 365, declination and equation of time Fourier series; elevation and azimuth from the hour angle, declination and latitude | sky/src/sun.ts | Spencer, "Fourier series representation of the position of the sun", Search 2(5), 1971 (coefficients); the spherical formulas are standard positional astronomy |

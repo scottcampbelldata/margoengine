@@ -1468,6 +1468,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/sky/test/mip-lobe-gpu.mjs` (a 64 x 32 map with
+  one lit texel). With the old box-filtered chain mips 1 to 3 blurred 7.6, 15.7 and 31.7 degrees RMS where the GGX
+  split-sum lobes of roughness 1/3, 2/3 and 1 spread 18.9, 39.2 and 49.1; a roughness 0.53 leaf read 13 degrees of a
+  32 degree lobe. Rough surfaces mirrored the sky's horizon-to-zenith gradient too sharply, and a widened lobe
+  (KB-PROCEDURAL-BOARDSPEC1) reached a level that still kept it.
+- **Cause:** `skyRadiance` and `skyLighting` read level roughness x 3 of a chain of 2 x 2 box averages, whose blur
+  doubles each level from the map's 5.6 degree texel, not the lobe's width.
+- **Fix:** `sky/src/prefilter.ts` fills mips 1 to 3 with the map convolved with the lobe of roughness i / 3 (the split
+  sum with n = v = r, weight D(r . h) (r . l) dw over all 2,048 texels; Karis 2013, "Real Shading in Unreal Engine 4";
+  Lagarde and de Rousiers 2014, "Moving Frostbite to PBR"; Walter, Marschner, Li and Torrance 2007, "Microfacet Models
+  for Refraction through Rough Surfaces", EGSR), after the harmonics read the box level 1. Measured 18.9, 39.3 and
+  50.6 degrees. Regression: `packages/sky/test/sky.test.js` "the light map's mips are prefiltered ..." and
+  `mip-lobe-gpu.mjs`.
+
 ### Open 2026-11-29: far broadleaf boards mirror about 1.1 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
@@ -1538,9 +1554,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stores unit texels, so its spread is not read. Regression: `packages/procedural/test/conifers.test.js` ("a conifer's
   far cards name their normal map baked about each card ..."). Repro: lane C `.lane/oak/cf.mjs`, `.lane/oak/cf2.sh`,
   `.lane/oak/cfm.py`.
-- **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
-  times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
-  the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
+- **Fixed 2026-11-30 (KB-SKY-MIPLOBE1):** the 1.10 that was left. The sky map's box-filtered mips blurred far less
+  than the GGX lobe each level stands for, so the widened lobe reached a level still sharp enough to keep the sky's
+  gradient. With GGX-prefiltered mips the boards mirror 1.016 times the near crown's sky (0.00114 against 0.00112,
+  tele3, linear curve, `DBG=sz` over a frame drawing 1, `.lane/oak/bs9.sh`), from 1.096.
+- **Still open:** the sun's direct specular on the boards
   keeps the texel's roughness (core's direct GGX is not widened by the spread). The far conifer cards face away on
   11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).

@@ -5,9 +5,10 @@ import type { SkyFeatures } from './base.js';
 import { MargoError } from '@margoengine/math/errors';
 import { environment, environmentLayer } from './environment.js';
 import { project } from './project.js';
+import { prefilter } from './prefilter.js';
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number; COPY_SRC: number };
 declare const GPUTextureUsage: { STORAGE_BINDING: number; TEXTURE_BINDING: number };
-// The sky's light as the scene receives it: a 64 x 32 environment rendered each frame, three box-filtered mips for
+// The sky's light as the scene receives it: a 64 x 32 environment rendered each frame, three GGX-prefiltered mips for
 // rougher reflections, and nine spherical-harmonic coefficients for diffuse light.
 const renderLight = `
 @group(0) @binding(3) var lightTarget:texture_storage_2d<rgba16float,write>;
@@ -31,7 +32,7 @@ const downsample = `
  textureStore(coarser,vec2i(id.xy),(textureLoad(finer,p,0)+textureLoad(finer,p+vec2i(1,0),0)+textureLoad(finer,p+vec2i(0,1),0)+textureLoad(finer,p+vec2i(1),0))*0.25);
 }`;
 // Analytic environment BRDF in skyLighting: Karis 2014, "Physically Based Shading on Mobile" (after Lazarov 2013), a
-// published engine standard. Reflection mip = roughness x 3 is Margo's.
+// published engine standard. Reflection mip = roughness x 3, each mip prefiltered with its roughness's GGX lobe.
 // Patched into the scene shader as margoAmbient, the name SSAO looks for to occlude ambient light.
 const declarations = `@group(0) @binding(8) var<uniform> skyLight:array<vec4f,10>;
 @group(0) @binding(10) var skyLightMap:texture_2d<f32>;
@@ -129,7 +130,7 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
     // the sky's units) and the ground's albedo, which the projection (project.ts) reads.
     const floor = new Float32Array(8),
       descriptor: GPUComputePassDescriptor = {},
-      sizes = [8, 4, 4, 4, 2, 2, 1, 1, 1, 1];
+      sizes = [8, 4, 4, 4, 1, 1, 4, 4, 2, 2, 1, 1];
     let source = '',
       shader = '',
       // On the WebGL2 layer the projection moves off the CPU tier once its route has loaded. The route starts loading
@@ -160,22 +161,25 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
         render = compute(d, code + environment + renderLight, 'renderLight'),
         top = level(0),
         down = compute(d, downsample),
-        reduce = compute(d, project);
-      const pipelines = [render, down, down, down, reduce],
+        reduce = compute(d, project),
+        pre = compute(d, prefilter);
+      // The harmonics are projected from the box-filtered 32 x 16 level, as before; the GGX levels then replace it.
+      const pipelines = [render, down, reduce, pre, pre, pre],
         groups = [
           d.createBindGroup({
             layout: render.getBindGroupLayout(0),
             entries: [...entries, { binding: 3, resource: top }],
           }),
           group(d, down, [top, level(1)]),
-          group(d, down, [level(1), level(2)]),
-          group(d, down, [level(2), level(3)]),
           group(d, reduce, [level(1), { buffer }]),
+          group(d, pre, [top, level(1)]),
+          group(d, pre, [top, level(2)]),
+          group(d, pre, [top, level(3)]),
         ];
       applyRoute = () => {
         const route = compute(d, projectRoute!);
-        pipelines[4] = route;
-        groups[4] = group(d, route, [level(1), { buffer }]);
+        pipelines[2] = route;
+        groups[2] = group(d, route, [level(1), { buffer }]);
       };
       if (projectRoute) applyRoute();
       return {
@@ -331,7 +335,7 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
             });
           layered.layer = layer;
         }
-        for (let i = 0; i < 5; i++) {
+        for (let i = 0; i < 6; i++) {
           encoder.setPipeline(i === 0 && layered && layer ? layered.pipeline : g.pipelines[i]);
           encoder.setBindGroup(0, i === 0 && layered && layer ? layered.group! : g.groups[i]);
           encoder.dispatchWorkgroups(sizes[i * 2], sizes[i * 2 + 1]);
