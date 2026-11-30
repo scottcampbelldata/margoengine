@@ -17,6 +17,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { findPython } from '../../../scripts/support/find-python.mjs';
 import { RealFft2 } from '@margoengine/math/fft';
 import { WakeSolver } from '../dist/sea.js';
 import { PhysicsWorld, worldMemory } from '../dist/world.js';
@@ -71,7 +72,7 @@ def trace(axes):
 print(json.dumps([trace(Axes(*panel)) for panel in (initial if sys.argv[2]=='initial' else heldout)]))
 `;
   return JSON.parse(
-    execFileSync(process.env.PYTHON ?? 'python', ['-c', readPanels, pdf, which], {
+    execFileSync(python(), ['-c', readPanels, pdf, which], {
       encoding: 'utf8',
       timeout: 20_000,
     }),
@@ -219,4 +220,11 @@ for (const { water, coarse, fine, overlapsPositionAllowance } of results) {
       `${water} propagation must improve on holding the earlier profile fixed.`,
     );
   }
+}
+
+// The Python that reads the source: PYTHON when set, else the first interpreter that imports pymupdf and PIL.
+function python() {
+  const found = process.env.PYTHON ?? findPython({ modules: ['pymupdf', 'PIL'] });
+  if (!found) throw new Error('No Python that imports pymupdf and PIL was found; install it or set PYTHON.');
+  return found;
 }

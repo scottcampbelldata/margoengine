@@ -1211,17 +1211,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   specimen is not the surface the film shows, so none of the fresh samples replaces it. Under the corrected sun the
   hero boulders read red over blue 1.30 (opening still). Open until such a spectrum is found.
 
-### Open 2026-11-29: two physics measurement scripts start a bare python, so the find-python check is red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
+### Fixed 2026-11-29: two physics measurement scripts started a bare python, so the find-python check was red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
 - **Repro:** `node --test --test-name-pattern="hard-coded python" tests/find-python.test.js` on main (e3e7982af9)
-  fails: the check lists `packages/physics/scripts/hydro01-shallow-measured.mjs` (line 73) and
+  failed: the check listed `packages/physics/scripts/hydro01-shallow-measured.mjs` (line 73) and
   `packages/physics/scripts/sea04-rain-propagation-measured.mjs` (line 74).
-- **Cause:** both scripts, from 8d08de9d04, start Python as `process.env.PYTHON ?? 'python'`. macOS has only
-  `python3` and Windows may answer with the Store alias, so the scripts fail there; the check exists for that
+- **Cause:** both scripts, from 8d08de9d04, started Python as `process.env.PYTHON ?? 'python'`. macOS has only
+  `python3` and Windows may answer with the Store alias, so the scripts failed there; the check exists for that
   (2026-11-09, cornell-box.test.js).
-- **Fix (owner: Codex, HYDRO-01 and SEA-04):** start Python through `findPython()` from
-  `scripts/support/find-python.mjs` (with `modules` if the panel reader needs one), keeping `PYTHON` as an
-  override. The scripts are left to their owner; the existing test is the regression test.
+- **Fix:** each script starts Python through `findPython()` from `scripts/support/find-python.mjs`, asking for the
+  modules its reader imports (`xlrd` for the SPHERIC workbook, `pymupdf` and `PIL` for the rain panels), keeps
+  `PYTHON` as an override, and names the missing modules when no interpreter has them.
+- **Regression:** `tests/find-python.test.js` ("no test or check spawns a hard-coded python command") passes.
 
 ### Fixed 2026-11-29: a broadleaf card carried both windings on one set of vertices, and most cards showed their normal turned away (KB-PROCEDURAL-WINDING1, procedural)
 

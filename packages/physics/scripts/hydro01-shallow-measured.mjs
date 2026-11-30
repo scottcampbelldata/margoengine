@@ -12,6 +12,7 @@
 
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { findPython } from '../../../scripts/support/find-python.mjs';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { bedSurface } from '../dist/earth.js';
@@ -70,7 +71,7 @@ function readMeasurements() {
   assert.equal(sha256, WORKBOOK_SHA256, 'Use the original experimental workbook from SPHERIC Test 02.');
   const rows = JSON.parse(
     execFileSync(
-      process.env.PYTHON ?? 'python',
+      python(),
       [
         '-c',
         `
@@ -177,3 +178,10 @@ console.log(
     2,
   ),
 );
+
+// The Python that reads the source: PYTHON when set, else the first interpreter that imports xlrd.
+function python() {
+  const found = process.env.PYTHON ?? findPython({ modules: ['xlrd'] });
+  if (!found) throw new Error('No Python that imports xlrd was found; install it or set PYTHON.');
+  return found;
+}
