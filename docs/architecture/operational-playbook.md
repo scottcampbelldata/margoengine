@@ -5102,6 +5102,15 @@ waits for that draw to end, then frees the engine before `render()` returns; no 
 state lives in core's `rendering` field (0 idle, 1 in render, 2 drawing, 3 dispose asked), so it costs no field. Evidence:
 `packages/core/tests/pass-dispose.test.js` (one camera, and views). Missing: a run of the Firefox pagehide case itself.
 
+Core's `uncapturederror` listener goes with its device: the renderer's `destroy` wrapper aborts the signal it was added
+with (KB-FF-DEVICEKEEP1, 2026-11-30). Firefox 161 makes at most 64 devices a page and never collects one that has a
+listener, so before this the 65th `Engine.create` of a page failed. The same holds for any listener a package or an
+application adds to `engine.gpu`: remove it before the engine goes. The size gates after it: core below 22,578 B, core +
+stage below 25,210 B, core + the glTF root below 30,736 B (that last one raised from 30,720 B by Scott for this fix).
+Evidence: `tests/deep-core-allocation-failure.test.js` (a destroyed device keeps no listener) and
+`packages/sciviz/tests/bricks-browser.mjs` on native Firefox 161, which makes more than 64 figures. Missing: no check
+holds other packages to removing their own device listeners.
+
 Known rendering gaps:
 
 - WebGL preview size is stated inconsistently in older public files; current generated size records are authoritative.
