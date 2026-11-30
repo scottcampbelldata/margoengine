@@ -1031,7 +1031,8 @@ export function generateConiferImposter(
     // Each sample's shading normal as the near tree shows it to a viewer on +z (the bake's u is +x, up +y, front +z).
     shading = new Float32Array(SW * SH * 3),
     toX = (x: number) => ((x + R) / (2 * R)) * SW,
-    toY = (y: number) => (1 - y / top) * SH;
+    toY = (y: number) => (1 - y / top) * SH,
+    wedge = Math.sin(Math.PI / (2 * cards)) + 1e-9;
   for (const [g, albedo] of [
     [mesh.trunk, bark],
     [mesh.canopy, needles],
@@ -1052,6 +1053,18 @@ export function generateConiferImposter(
         cz = P[I[t + 2] * 3 + 2],
         area = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
       if (Math.abs(area) < 1e-12) continue;
+      // A billboard cloud draws each element on one card (Decoret, Durand, Sillion and Dorsey, "Billboard Clouds for
+      // Extreme Model Simplification", SIGGRAPH 2003; Fuhrmann, Mantler and Umlauf, "Extreme Model Simplification for
+      // Forest Rendering", NPH 2005): the cards share one image, so it holds the needles within pi / (2 cards) of the
+      // card's plane about the axis, the wedge that card stands for. Each card then carries a third of the crown's
+      // optical depth, and drawn as coverage the cards pass light independently, so together they keep the crown's
+      // gap, 1 - e^-t from three of 1 - e^-t/3 (Beer). With the whole crown on every card a far crown drew three
+      // (KB-PROCEDURAL-CONIFERDENSE1). The trunk, on the axis, stays whole.
+      if (g === mesh.canopy) {
+        const mx = P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3],
+          mz = az + bz + cz;
+        if (Math.abs(mz) > Math.hypot(mx, mz) * wedge) continue;
+      }
       // Seen from +z, a back face shades with its normal flipped, as a double-sided draw does: its front is where
       // cross(b - a, c - a) points. Image rows run down, so a front face toward +z has a negative area here.
       const facing = area < 0 ? 1 : -1,
@@ -1101,7 +1114,7 @@ export function generateConiferImposter(
         }
     }
   }
-  if (S > 1) resolveSamples(S, W, Hh, depth, color, shading);
+  const share = S > 1 ? resolveSamples(S, W, Hh, depth, color, shading) : undefined;
   const data = new Uint8Array(size * size * 4),
     nd = baked ? new Uint8Array(size * size * 4) : undefined,
     mean = [0, 0, 0];
@@ -1141,11 +1154,12 @@ export function generateConiferImposter(
       }
       const k = y * W + x;
       if (depth[k] > -Infinity) {
-        covered++;
+        const a = share ? share[k] : 1;
+        covered += a;
         data[o] = toSrgb(color[k * 3]);
         data[o + 1] = toSrgb(color[k * 3 + 1]);
         data[o + 2] = toSrgb(color[k * 3 + 2]);
-        data[o + 3] = 255;
+        data[o + 3] = Math.round(a * 255);
       } else {
         // Uncovered texels take the needle colour, so mip levels blend no dark fringe into the cut-out's edge.
         data[o] = toSrgb(needles[0] * 0.7);
@@ -1196,10 +1210,11 @@ export function generateConiferImposter(
   };
 }
 
-// Brings the bake's S x S samples a texel down to the first W x H entries, in place: a texel with more than half its
-// samples covered takes their nearest depth and mean colour and normal, else it is empty. Exactly half goes to every
-// other texel (a checkerboard), so the silhouette's covered share stays the samples' and thin shoots are not widened. Texel (x, y) is written at
-// y W + x, never past the first sample read for it or for any later texel.
+// Brings the bake's S x S samples a texel down to the first W x H entries, in place: a texel any sample covers takes
+// their nearest depth and mean colour and normal, and its share of covered samples is its alpha (returned), so the far
+// cards keep the partial coverage of shoots finer than a texel (KB-PROCEDURAL-CONIFERDENSE1). A texel held when most
+// of its samples were covered drew the crown's inside solid: three spray layers cover a sample nine times in ten.
+// Texel (x, y) is written at y W + x, never past the first sample read for it or for any later texel.
 function resolveSamples(
   S: number,
   W: number,
@@ -1207,8 +1222,9 @@ function resolveSamples(
   depth: Float32Array,
   color: Float32Array,
   shading: Float32Array,
-): void {
-  const sum = [0, 0, 0, 0, 0, 0];
+): Float32Array {
+  const sum = [0, 0, 0, 0, 0, 0],
+    share = new Float32Array(W * H);
   for (let y = 0; y < H; y++)
     for (let x = 0; x < W; x++) {
       let n = 0,
@@ -1226,13 +1242,15 @@ function resolveSamples(
           }
         }
       const o = y * W + x,
-        held = 2 * n > S * S || (2 * n === S * S && ((x + y) & 1) === 0);
+        held = n > 0;
+      share[o] = n / (S * S);
       depth[o] = held ? z : -Infinity;
       for (let c = 0; c < 3; c++) {
         color[o * 3 + c] = held ? sum[c] / n : 0;
         shading[o * 3 + c] = held ? sum[c + 3] / n : 0;
       }
     }
+  return share;
 }
 
 /** Options of {@link coniferLevels}. */
@@ -1405,7 +1423,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       alphaCutoff: 0.5,
       ...(region
         ? {
-            alphaCoverage: [true, true, false] as const,
+            alphaCoverage: [true, true, true] as const,
             ...(tiles && grown
               ? {
                   repeat: [undefined, tileRegion(region), undefined] as const,

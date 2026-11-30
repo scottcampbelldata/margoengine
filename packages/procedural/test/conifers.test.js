@@ -165,7 +165,9 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
     assert.ok(tris[0] > tris[1] * 3 && tris[1] > tris[2] * 3, `${sp}: triangles ${tris}`);
     // Life-size fronds, the per-tree cost derived in docs/limits.md (at most 68,482, an old cedar; KB-PROCEDURAL-SHOOTSCALE2).
     assert.ok(tris[0] < 70000, `${sp}: near tree ${tris[0]} triangles`);
-    assert.equal(l.textures.uvs[2], l.canopy[2].uvs);
+    // The far cards read the imposter's square: the top half of an image grown to twice its height (KB-PROCEDURAL-SHOOTSCALE3).
+    const k = l.textures.baseColor.width / l.textures.baseColor.height;
+    assert.deepEqual([...l.textures.uvs[2]], [...l.canopy[2].uvs].map((v, i) => (i & 1 ? v * k : v)));
     for (let r = 0; r < 3; r++) assert.equal(l.textures.uvs[r].length, (l.canopy[r].positions.length / 3) * 2);
     const near = generateConiferMesh(sp, { age: 'pole' }),
       imp = generateConiferImposter(near, { size: 128 }),
@@ -503,6 +505,77 @@ test("a conifer's far cards name their normal map baked about each card, so the 
   assert.deepEqual(levels.textures.bakedNormals, [false, false, true]);
   // The near and middle sprays keep the crown blend: only the far ring is named.
   assert.equal(coniferLevels('douglas-fir', { condition: 'burnt' }).textures?.bakedNormals, undefined);
+});
+
+test("far conifer cards keep the near crown's gap: each card a wedge of the crown, its alpha the share of samples covered (KB-PROCEDURAL-CONIFERDENSE1)", () => {
+  // Measured 2026-11-30 on the GPU (tele3 over a meadow of pole Douglas-firs and grand firs, about 150 m off): the far
+  // cards covered 1.89 times the near ring's pixels and drew the crown's inside solid. A texel was held whole when most
+  // of its 2 x 2 samples were covered (three spray layers cover a sample nine times in ten), and every card carried the
+  // whole crown. Seen orthographically over the crown's middle, the near ring as drawn (its uvs into the image, alpha
+  // tested at 0.5 on level 0, all layers) against the far cards drawn as coverage, each card passing light independently.
+  const L = coniferLevels('douglas-fir', { age: 'pole' }),
+    img = L.textures.baseColor,
+    G = 384,
+    H = 768;
+  assert.deepEqual(L.textures.alphaCoverage, [true, true, true]);
+  let R = 0,
+    top = 0;
+  for (const g of [L.trunk[0], L.canopy[0]])
+    for (let k = 0; k < g.positions.length; k += 3) {
+      R = Math.max(R, Math.hypot(g.positions[k], g.positions[k + 2]));
+      top = Math.max(top, g.positions[k + 1]);
+    }
+  const alphaAt = (u, v) =>
+    img.data[(Math.min(img.height - 1, Math.floor(v * img.height)) * img.width + Math.min(img.width - 1, Math.floor(u * img.width))) * 4 + 3] / 255;
+  const draw = (parts, th, soft) => {
+    const c = Math.cos(th),
+      s = Math.sin(th),
+      open = new Float32Array(G * H).fill(1);
+    for (const [g, uv] of parts) {
+      const P = g.positions,
+        I = g.indices;
+      for (let t = 0; t < I.length; t += 3) {
+        const X = [],
+          Y = [];
+        for (let j = 0; j < 3; j++) {
+          const v = I[t + j];
+          X.push(((P[v * 3] * c + P[v * 3 + 2] * s) / (2 * R) + 0.5) * G);
+          Y.push((1 - P[v * 3 + 1] / top) * H);
+        }
+        const area = (X[1] - X[0]) * (Y[2] - Y[0]) - (Y[1] - Y[0]) * (X[2] - X[0]);
+        if (Math.abs(area) < 1e-9) continue;
+        for (let y = Math.max(0, Math.floor(Math.min(...Y))); y <= Math.min(H - 1, Math.ceil(Math.max(...Y))); y++)
+          for (let x = Math.max(0, Math.floor(Math.min(...X))); x <= Math.min(G - 1, Math.ceil(Math.max(...X))); x++) {
+            const px = x + 0.5,
+              py = y + 0.5,
+              w0 = ((X[1] - px) * (Y[2] - py) - (Y[1] - py) * (X[2] - px)) / area,
+              w1 = ((X[2] - px) * (Y[0] - py) - (Y[2] - py) * (X[0] - px)) / area,
+              w2 = 1 - w0 - w1;
+            if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+            let a = 1;
+            if (uv) {
+              const [p, q, r] = [I[t], I[t + 1], I[t + 2]];
+              a = alphaAt(w0 * uv[p * 2] + w1 * uv[q * 2] + w2 * uv[r * 2], w0 * uv[p * 2 + 1] + w1 * uv[q * 2 + 1] + w2 * uv[r * 2 + 1]);
+            }
+            const o = y * G + x;
+            open[o] = soft ? open[o] * (1 - a) : a >= 0.5 ? 0 : open[o];
+          }
+      }
+    }
+    let sum = 0,
+      n = 0;
+    for (let y = Math.ceil(H * 0.15); y < H * 0.7; y++)
+      for (let x = Math.ceil(G * 0.35); x < G * 0.65; x++) (sum += 1 - open[y * G + x]), n++;
+    return sum / n;
+  };
+  const near = draw([[L.trunk[0]], [L.canopy[0], L.textures.uvs[0]]], 0, false);
+  for (const [th, low, high] of [
+    [0, 0.85, 1.1],
+    [Math.PI / 6, 0.65, 1.1],
+  ]) {
+    const far = draw([[L.canopy[2], L.textures.uvs[2]]], th, true);
+    assert.ok(far / near > low && far / near < high, `view ${th}: far ${far.toFixed(3)} against near ${near.toFixed(3)}`);
+  }
 });
 
 test("a conifer bake's texel length is the spread of the needle normals it averages, as the broadleaf bake's (KB-PROCEDURAL-BOARDSPEC1)", () => {

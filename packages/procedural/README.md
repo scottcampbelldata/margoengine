@@ -1592,6 +1592,11 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   `crownLight` they bend the face as drawn, not the crown blend the near sprays take, which shaded 55 percent of a far
   Douglas-fir's pixels facing away (KB-PROCEDURAL-BOARDSPEC1). Each texel's length is the mean resultant length of the
   unit normals it averages (0.84 on a pole Douglas-fir), which Scatter reads as the spread of the sprays under it.
+  The cards form a billboard cloud (Decoret et al. 2003): each card's image holds only the needles within 30 degrees of
+  its plane (with 3 cards), each texel's alpha is the share of its samples covered, and `alphaCoverage` is
+  `[true, true, true]`, so the three cards pass light independently and keep the crown's gap (Beer: three wedges of a
+  third of its optical depth each). Over a pole Douglas-fir's middle the far cards cover 0.90 of the near ring face on
+  and 0.72 between two cards; before, every card held the whole crown at full alpha, 1.89 times the near ring at 150 m.
 - `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the
   fronds by area): one cut-out texel over the frond's length, 4.4 mm on a Douglas-fir, 6.9 mm on a grand fir or larch,
   13.7 mm on a white pine, 2.7 mm on a young cedar. The near ring's shoots show as shoots only while this holds

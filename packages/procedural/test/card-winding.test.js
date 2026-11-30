@@ -118,10 +118,13 @@ test('conifer imposter cards carry one winding, front toward the card normal, wi
     for (let y = 0; y < S; y++)
       for (let x = 0; x < W; x++) {
         const o = (y * S + x) * 4;
-        if (c[o + 3] !== 255) continue;
-        const v = [0, 1, 2].map((j) => d[o + j] / 127.5 - 1);
-        assert.ok(v[2] >= -0.01 && Math.abs(Math.hypot(...v) - 1) < 0.02, `${species}: texel ${x},${y} ${v}`);
-        if (v[2] < 0.9) bent++;
+        if (c[o + 3] < 128) continue;
+        // A texel's length is the spread of the normals it averages (KB-PROCEDURAL-BOARDSPEC1): at most 1, its direction
+        // never behind the card.
+        const v = [0, 1, 2].map((j) => d[o + j] / 127.5 - 1),
+          l = Math.hypot(...v);
+        assert.ok(v[2] >= -0.01 && l < 1.02, `${species}: texel ${x},${y} ${v}`);
+        if (l > 0 && v[2] / l < 0.9) bent++;
         count++;
       }
     assert.ok(count > 500 && bent > count / 2, `${species}: ${bent} of ${count} texels turned from the card's normal`);

@@ -1592,6 +1592,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: far conifers drew denser than the near ring at 150 m (KB-PROCEDURAL-CONIFERDENSE1, procedural)
+
+- **Repro:** lane C `T=cf6 bash .lane/oak/cf5.sh` and `.lane/oak/cfm5.py` (tele3 over a meadow of pole Douglas-firs and
+  grand firs, radius 250 against 3,000, each debug output over a frame drawing 1). The far cards covered 48,649
+  pixel-equivalents of the big crown's box against the near ring's 25,793 (1.89 times), its inside solid.
+- **Cause:** `generateConiferImposter` held a texel whole when most of its 2 x 2 samples were covered (three spray
+  layers cover a sample nine times in ten), the far ring drew alpha as a cut, and every card carried the whole crown.
+  At level 0 the CPU model (the near ring's uvs into the image, alpha tested) gives the crown's middle 0.60, the old
+  cards 0.76 face on, and the GPU drew 0.97.
+- **Fix:** each card's image holds the needles within pi / (2 cards) of its plane (Decoret, Durand, Sillion and Dorsey,
+  "Billboard Clouds for Extreme Model Simplification", SIGGRAPH 2003; Fuhrmann, Mantler and Umlauf, "Extreme Model
+  Simplification for Forest Rendering", NPH 2005), a texel's alpha is its share of covered samples, and coniferLevels
+  draws the far ring as coverage (`alphaCoverage` `[true, true, true]`), so three wedges of a third of the optical depth
+  pass light as the crown does (Beer). Frames: 22,134 against 25,772 (0.86). Regression:
+  `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
+- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on); the far
+  crown is darker per covered pixel: direct light 0.0106 against 0.0190 (n . l 0.41 against 0.61) and no leaf
+  transmission (`DBG=tr` 0 against 0.003). Found on the way and already red on main before this change:
+  `packages/procedural/test/conifer-cutout.test.js` "far crowns keep the gap ..." (western white pine far gap 0.917 at
+  share 0.041 against Beer 0.504).
+
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
 
 - **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/sky/test/mip-lobe-gpu.mjs` (a 64 x 32 map with
