@@ -19,7 +19,8 @@
 // --only=physics,ragdoll). It refuses, with MARGO_DIST_STALE and that command, a dist built from other sources or a
 // physics kernel blueprint the kernel sources no longer make (scripts/measured-dist.mjs, KB-RAGDOLL-STALEDIST1). It checks the
 // dist its imports resolve to, not a folder it expects: a physics copy a harness reaches through node_modules is checked
-// against the stamp it carries (scripts/freeze-dist.mjs makes one), and a copy with no stamp is refused. A harness
+// against the commit it was frozen from (scripts/freeze-dist.mjs makes one; a rebase of the checkout does not strand
+// it), and a copy with no record or no commit is refused. A harness
 // that copies this sweep gets the check with it. A full
 // run of the matrix, 7 figures x 4 directions x 2 seeds x 3 speeds, takes some minutes; run figures in parallel with
 // --figures.

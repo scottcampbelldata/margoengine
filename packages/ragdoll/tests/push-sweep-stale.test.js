@@ -2,9 +2,11 @@
 // Each case builds a small tree in a temp folder: push-sweep.mjs and the scripts it runs before any figure (copied from
 // the repository as they are), stand-in physics and ragdoll packages, and a stand-in tests/figures.js that stands one
 // figure up without physics. The sweep must refuse every stale dist with MARGO_DIST_STALE and run on a current one.
+// The tree is a git repository of its own (a frozen copy names the commit it was frozen from, ruling R11); the
+// repository's history is never touched.
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -19,6 +21,21 @@ const put = (root, path, text) => {
   mkdirSync(dirname(join(root, path)), { recursive: true });
   writeFileSync(join(root, path), text);
 };
+
+// git in the temp tree only, with an identity of its own given on the command line (no config is written).
+const git = (root, ...args) =>
+  execFileSync(
+    'git',
+    ['-C', root, '-c', 'user.name=stale-dist-test', '-c', 'user.email=stale-dist-test@example.invalid', ...args],
+    { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] },
+  ).trim();
+
+// Commits everything in the tree, as a lane commits before it builds and freezes; returns the commit's id.
+function commit(root, message) {
+  git(root, 'add', '-A');
+  git(root, 'commit', '-q', '--allow-empty', '-m', message);
+  return git(root, 'rev-parse', 'HEAD');
+}
 
 // One figure, Seed, that stands through any push, so a sweep that gets past its check prints its totals.
 const FIGURES = `const still = () => ({ rig: { frames() {}, dispose() {} }, ragdoll: { bones: [] }, keeper: { steps: 0, state: 'standing' } });
@@ -50,6 +67,11 @@ async function tree(t) {
   put(root, 'packages/physics/kernel/Cargo.lock', '');
   put(root, 'packages/physics/kernel/src/lib.rs', 'pub fn step() {}\n');
   await blueprints(root);
+  put(root, '.gitignore', 'node_modules/\ndist/\ntest-results/\n');
+  // Line endings as the repository keeps them: LF in git, whatever the checkout holds.
+  put(root, '.gitattributes', '* text=auto\n');
+  git(root, 'init', '-q');
+  commit(root, 'the tree');
   return root;
 }
 
@@ -145,15 +167,104 @@ test('the sweep runs on a frozen physics copy that is the build of the sources i
   runs(root);
 });
 
-test('the sweep refuses a frozen physics copy whose sources changed after it was frozen, though the checkout is rebuilt', async (t) => {
+// A copy is the build of the commit it names. Before R11 it was checked against the checkout as it stood, so this test
+// asked the old question ("the checkout's sources changed, so the copy is stale"), which is the bug: the screen of
+// 2026-11-30 lost its frozen copy to a rebase of the shared worktree. The refusal it guarded stays: a copy whose recorded
+// sources are not its commit's is refused, with the same message and fix.
+test('the sweep refuses a frozen physics copy whose recorded commit does not hold the sources it was built from', async (t) => {
   const root = await tree(t);
   build(root);
   await freezeDist(root, 'physics', join(root, FROZEN));
   put(root, 'packages/physics/src/index.ts', 'export const step = 2;\n');
-  build(root); // the checkout's own dist is current again; the copy the sweep loads is not
-  const why = refusesFrozen(root, 'a frozen copy of older sources');
+  const later = commit(root, 'physics moves on');
+  build(root); // the checkout's own dist is current again; the copy is the build of the commit before
+  const file = join(root, FROZEN, 'frozen-from.json'),
+    frozen = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, JSON.stringify({ ...frozen, commit: later }));
+  const why = refusesFrozen(root, 'a frozen copy that names a commit of other sources');
   assert.match(why, /the frozen copy .*physics was built from other sources/);
   assert.match(why, /Fix: .*build-modern\.js --precompiled --only=physics, then node scripts\/freeze-dist\.mjs physics /);
+  await freezeDist(root, 'physics', join(root, FROZEN));
+  runs(root);
+});
+
+// R11 regression 1: the checkout moves after the freeze, as a rebase moves it (a source changes and is committed, then
+// another change sits uncommitted), and the checkout's own dists are built again (this sweep loads the checkout's ragdoll,
+// whose stamp holds physics's). The copy is still the build of its commit, so the sweep runs on it. Before the fix the
+// guard compared the copy's stamp with the checkout's sources now and refused it.
+test('a frozen physics copy outlives the checkout moving on, committed or not', async (t) => {
+  const root = await tree(t);
+  build(root);
+  await freezeDist(root, 'physics', join(root, FROZEN));
+  put(root, 'packages/physics/src/index.ts', 'export const step = 2;\n');
+  put(root, 'packages/physics/kernel/src/lib.rs', 'pub fn step() { let _ = 2; }\n');
+  await blueprints(root);
+  commit(root, 'a rebase brings physics changes');
+  build(root);
+  runs(root);
+  put(root, 'packages/physics/src/index.ts', 'export const step = 3;\n');
+  put(root, 'packages/physics/src/added.ts', 'export const added = 1;\n');
+  build(root);
+  runs(root);
+});
+
+// R11 regression 2: a copy's files are its own; a dist changed after the freeze (rebuilt elsewhere and copied over, or
+// edited) is no longer what was checked, and is refused. Before the fix nothing hashed the copy, and the sweep ran on it.
+test('a frozen physics copy whose dist was changed after the freeze is refused', async (t) => {
+  const root = await tree(t);
+  build(root);
+  await freezeDist(root, 'physics', join(root, FROZEN));
+  put(root, join(FROZEN, 'dist/index.js'), 'export const built = 2;\n');
+  const why = refusesFrozen(root, 'a frozen copy changed after the freeze');
+  assert.match(why, /the frozen copy .*physics was changed after it was frozen/);
+  assert.match(why, /Fix: node scripts\/freeze-dist\.mjs physics /);
+});
+
+// R11 regression 3: a copy that records no commit (frozen before R11, or its frozen-from.json edited) says nothing about
+// which sources it is the build of, and is refused. Before the fix the guard read only its stamp and the checkout.
+test('a frozen physics copy that records no commit is refused', async (t) => {
+  const root = await tree(t);
+  build(root);
+  await freezeDist(root, 'physics', join(root, FROZEN));
+  const file = join(root, FROZEN, 'frozen-from.json'),
+    frozen = JSON.parse(readFileSync(file, 'utf8'));
+  delete frozen.commit;
+  writeFileSync(file, JSON.stringify(frozen));
+  assert.match(refusesFrozen(root, 'a frozen copy with no commit'), /the frozen copy .*physics records no commit/);
+  // A commit given by a name that moves (a branch, HEAD) is no record either.
+  writeFileSync(file, JSON.stringify({ ...frozen, commit: 'HEAD' }));
+  assert.match(refusesFrozen(root, 'a frozen copy naming HEAD'), /the frozen copy .*physics records no commit/);
+});
+
+// The freeze takes the stricter path: sources the stamp reads that are not all committed are refused, not recorded as
+// "the working tree", which a rebase moves and nobody can read back.
+test('freezing refuses a build of sources that are not committed', async (t) => {
+  const root = await tree(t);
+  for (const [path, text, why] of [
+    ['packages/physics/src/index.ts', 'export const step = 2;\n', /packages\/physics\/src\/index\.ts \(changed\)/],
+    ['packages/physics/src/added.ts', 'export const added = 1;\n', /packages\/physics\/src\/added\.ts \(not committed\)/],
+  ]) {
+    put(root, path, text);
+    build(root);
+    await assert.rejects(freezeDist(root, 'physics', join(root, FROZEN)), (error) => {
+      assert.equal(error.code, 'MARGO_DIST_UNCOMMITTED');
+      assert.match(error.message, why);
+      return true;
+    });
+    commit(root, path);
+  }
+  build(root);
+  await freezeDist(root, 'physics', join(root, FROZEN));
+  runs(root);
+});
+
+// git keeps a text file's line endings as LF while a Windows checkout may hold CRLF; both are the commit's file, so a
+// build from either freezes and is checked against the commit's blobs.
+test('a checkout holding CRLF line endings freezes against its commit', async (t) => {
+  const root = await tree(t);
+  put(root, 'packages/physics/src/index.ts', 'export const step = 1;\r\nexport const next = 2;\r\n');
+  commit(root, 'CRLF in the checkout');
+  build(root);
   await freezeDist(root, 'physics', join(root, FROZEN));
   runs(root);
 });

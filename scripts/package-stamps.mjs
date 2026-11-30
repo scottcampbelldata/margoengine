@@ -17,6 +17,12 @@
 //
 // The stamp covers what decides a package's code and declarations. It does not cover data a build step reads from the
 // rest of the repository with readFile (the mcp corpus reads docs/), which the API report never looks at.
+//
+// Every function that reads sources takes `root`: a checkout's folder, or a tree from `commitTree`, the files of one
+// commit as git stores them, read from its blobs (KB-RAGDOLL-STALEDIST1, ruling R11: a frozen copy of a dist is checked
+// against the commit it was frozen from, not against a checkout that a rebase has since moved). The same walk and the
+// same hash run on either.
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join, posix } from 'node:path';
@@ -36,45 +42,142 @@ const SKIP = new Set(['node_modules', 'dist', 'test-results', 'target', '__pycac
 // A specifier built in a template literal names no fixed file, so one holding `$` is left out.
 const RELATIVE_IMPORT = /(?:\bfrom|\bimport)\s*\(?\s*['"](\.{1,2}\/[^'"\n$]+)['"]/g;
 
+/**
+ * The files of the checkout at `root` as they are on disk, as a tree: `kind(path)` is 'file', 'dir', 'other' or undefined
+ * when nothing is there (following links, as statSync does), `list(path)` the entries of a folder with their kinds (not
+ * following links, as a directory read does), `read(path)` a file's bytes. Paths are repository-relative with forward
+ * slashes.
+ */
+export function diskTree(root) {
+  const full = (path) => join(root, path);
+  const kindOf = (entry) => (entry.isDirectory() ? 'dir' : entry.isFile() ? 'file' : 'other');
+  return {
+    root,
+    commit: undefined,
+    kind: (path) => (existsSync(full(path)) ? kindOf(statSync(full(path))) : undefined),
+    list: (path) => readdirSync(full(path), { withFileTypes: true }).map((entry) => ({ name: entry.name, kind: kindOf(entry) })),
+    read: (path) => readFileSync(full(path)),
+    prefetch() {},
+  };
+}
+
+const git = (root, args, input) =>
+  execFileSync('git', ['-C', root, ...args], { input, maxBuffer: 2 ** 31 - 1, stdio: ['pipe', 'pipe', 'pipe'] });
+
+/**
+ * The files of `commit` in the git repository at `root` as git stores them (the blobs, no checkout filter), as a tree like
+ * {@link diskTree}'s, with `blob(path)`, a file's blob id. `commit` must name a commit; the tree's `commit` is its full
+ * id. Blobs are read in batches (`git cat-file --batch`): those a stamp hashes, and a file's folder with it.
+ */
+export function commitTree(root, commit) {
+  const id = git(root, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${commit}^{commit}`])
+    .toString('utf8')
+    .trim();
+  const blobs = new Map(),
+    folders = new Map([['', new Map()]]),
+    cache = new Map();
+  for (const record of git(root, ['ls-tree', '-r', '-z', '--full-tree', id]).toString('utf8').split('\0')) {
+    if (!record) continue;
+    const tab = record.indexOf('\t'),
+      [mode, type, oid] = record.slice(0, tab).split(' '),
+      path = record.slice(tab + 1);
+    // A link (120000) or a submodule (160000) is no regular file, as a directory read does not call one a file.
+    const kind = type === 'blob' && mode !== '120000' ? 'file' : 'other';
+    if (type === 'blob') blobs.set(path, oid);
+    for (let child = path, childKind = kind; ; childKind = 'dir') {
+      const slash = child.lastIndexOf('/'),
+        parent = slash < 0 ? '' : child.slice(0, slash),
+        known = folders.has(parent);
+      if (!known) folders.set(parent, new Map());
+      folders.get(parent).set(child.slice(slash + 1), childKind);
+      if (known || parent === '') break;
+      child = parent;
+    }
+  }
+  const kind = (path) => {
+    const slash = path.lastIndexOf('/');
+    return folders.get(slash < 0 ? '' : path.slice(0, slash))?.get(path.slice(slash + 1));
+  };
+  const prefetch = (paths) => {
+    const wanted = [...new Set(paths)].filter((path) => blobs.has(path) && !cache.has(path));
+    if (!wanted.length) return;
+    const out = git(root, ['cat-file', '--batch'], `${wanted.map((path) => blobs.get(path)).join('\n')}\n`);
+    let at = 0;
+    for (const path of wanted) {
+      const end = out.indexOf(10, at),
+        [oid, type, size] = out.toString('latin1', at, end).split(' ');
+      if (type !== 'blob') throw new Error(`git cat-file read ${oid} (${path}) as ${type}`);
+      cache.set(path, out.subarray(end + 1, end + 1 + Number(size)));
+      at = end + 1 + Number(size) + 1;
+    }
+  };
+  return {
+    root,
+    commit: id,
+    blob: (path) => blobs.get(path),
+    kind,
+    list: (path) => [...(folders.get(path) ?? [])].map(([name, entry]) => ({ name, kind: entry })),
+    read(path) {
+      if (!blobs.has(path)) {
+        const error = new Error(`commit ${id} holds no file ${path}`);
+        error.code = kind(path) === undefined ? 'ENOENT' : 'EISDIR';
+        throw error;
+      }
+      if (!cache.has(path)) {
+        const slash = path.lastIndexOf('/'),
+          folder = slash < 0 ? '' : path.slice(0, slash);
+        prefetch([path, ...[...(folders.get(folder) ?? [])].map(([name]) => (folder ? `${folder}/${name}` : name))]);
+      }
+      return cache.get(path);
+    },
+    prefetch,
+  };
+}
+
+/** The tree `root` names: a tree as it is, a checkout's folder as {@link diskTree}. */
+export const treeOf = (root) => (typeof root === 'string' ? diskTree(root) : root);
+
 /** Map of package directory name -> parsed package.json, in workspace order (what build-modern reads). */
 export function workspaceManifests(root) {
-  const manifests = new Map();
-  for (const dir of JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces)
-    if (dir.startsWith('packages/'))
-      manifests.set(dir.slice('packages/'.length), JSON.parse(readFileSync(join(root, dir, 'package.json'), 'utf8')));
+  const tree = treeOf(root),
+    manifests = new Map();
+  const dirs = JSON.parse(tree.read('package.json').toString('utf8')).workspaces.filter((dir) => dir.startsWith('packages/'));
+  tree.prefetch(dirs.map((dir) => `${dir}/package.json`));
+  for (const dir of dirs)
+    manifests.set(dir.slice('packages/'.length), JSON.parse(tree.read(`${dir}/package.json`).toString('utf8')));
   return manifests;
 }
 
-// Every file under the folder `path`, as sorted repository-relative paths with forward slashes.
-function files(root, path, out = []) {
-  const full = join(root, path);
-  if (!existsSync(full)) return out;
-  const entries = readdirSync(full, { withFileTypes: true });
+/** Every file under the folder `path` of `root` (a folder or a tree), as sorted repository-relative paths. */
+export function files(root, path, out = []) {
+  const tree = treeOf(root);
+  if (tree.kind(path) === undefined) return out;
+  const entries = tree.list(path);
   for (const entry of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     if (SKIP.has(entry.name)) continue;
     const child = `${path}/${entry.name}`;
-    if (entry.isDirectory()) files(root, child, out);
-    else if (entry.isFile()) out.push(child);
+    if (entry.kind === 'dir') files(tree, child, out);
+    else if (entry.kind === 'file') out.push(child);
   }
   return out;
 }
 
-function hashFiles(root, paths) {
+function hashFiles(tree, paths) {
   const hash = createHash('sha256');
+  tree.prefetch(paths);
   for (const path of paths) {
-    const full = join(root, path);
-    if (!existsSync(full)) {
+    if (tree.kind(path) === undefined) {
       hash.update(`${path}\0missing\0`);
       continue;
     }
     hash.update(`${path}\0`);
-    hash.update(readFileSync(full));
+    hash.update(tree.read(path));
     hash.update('\0');
   }
   return hash.digest('hex');
 }
 
-const isFile = (root, path) => existsSync(join(root, path)) && statSync(join(root, path)).isFile();
+const isFile = (tree, path) => tree.kind(path) === 'file';
 // The repository-relative path, or undefined when it leaves the repository or lands in build output or node_modules.
 const inRepository = (path) =>
   path.startsWith('../') || path.split('/').some((part) => SKIP.has(part)) ? undefined : path;
@@ -85,16 +188,17 @@ const inRepository = (path) =>
  * is a comment's example: a real one fails the build).
  */
 export function moduleClosure(root, starts) {
-  const seen = new Set(),
+  const tree = treeOf(root),
+    seen = new Set(),
     queue = [...starts];
   while (queue.length) {
     const path = queue.pop();
     if (seen.has(path)) continue;
     seen.add(path);
-    if (!/\.[cm]?[jt]s$/.test(path) || !isFile(root, path)) continue;
-    for (const [, specifier] of readFileSync(join(root, path), 'utf8').matchAll(RELATIVE_IMPORT)) {
+    if (!/\.[cm]?[jt]s$/.test(path) || !isFile(tree, path)) continue;
+    for (const [, specifier] of tree.read(path).toString('utf8').matchAll(RELATIVE_IMPORT)) {
       const next = inRepository(posix.normalize(posix.join(posix.dirname(path), specifier)));
-      if (next && isFile(root, next)) queue.push(next);
+      if (next && isFile(tree, next)) queue.push(next);
     }
   }
   return [...seen].sort();
@@ -102,11 +206,11 @@ export function moduleClosure(root, starts) {
 
 // packages/<dir>/tsconfig.json and the tsconfig.json files it extends, nearest first (relative `extends` only: a
 // published base config lives in node_modules, which the lock file covers).
-function tsconfigChain(root, dir) {
+function tsconfigChain(tree, dir) {
   const chain = [];
-  for (let path = `packages/${dir}/tsconfig.json`; isFile(root, path) && !chain.includes(path); ) {
+  for (let path = `packages/${dir}/tsconfig.json`; isFile(tree, path) && !chain.includes(path); ) {
     chain.push(path);
-    const extended = readFileSync(join(root, path), 'utf8').match(/"extends"\s*:\s*"(\.{1,2}\/[^"]+)"/)?.[1];
+    const extended = tree.read(path).toString('utf8').match(/"extends"\s*:\s*"(\.{1,2}\/[^"]+)"/)?.[1];
     const next = extended && inRepository(posix.normalize(posix.join(posix.dirname(path), extended)));
     if (!next) break;
     path = next.endsWith('.json') ? next : `${next}.json`;
@@ -126,16 +230,17 @@ function buildCommandScripts(dir, manifest) {
 
 /** Every file a package's build reads besides the build tools and packages/shared, sorted within each group. */
 export function packageInputs(root, dir, manifest) {
-  const paths = [];
+  const tree = treeOf(root),
+    paths = [];
   for (const input of PACKAGE_INPUTS) {
     const path = `packages/${dir}/${input}`,
-      full = join(root, path);
-    if (!existsSync(full)) continue;
-    if (statSync(full).isDirectory()) files(root, path, paths);
+      kind = tree.kind(path);
+    if (kind === undefined) continue;
+    if (kind === 'dir') files(tree, path, paths);
     else paths.push(path);
   }
   const own = new Set(paths),
-    outside = new Set([...tsconfigChain(root, dir), ...moduleClosure(root, buildCommandScripts(dir, manifest))]);
+    outside = new Set([...tsconfigChain(tree, dir), ...moduleClosure(tree, buildCommandScripts(dir, manifest))]);
   return [...paths, ...[...outside].filter((path) => !own.has(path)).sort()];
 }
 
@@ -150,12 +255,13 @@ export function buildTools(root) {
  * the full map holds, without hashing the other packages' sources (KB-TOOL-APISCOPE1).
  */
 export function packageStamps(root, manifests = workspaceManifests(root), only) {
-  const workspaces = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).workspaces;
-  const tools = buildTools(root);
+  const tree = treeOf(root);
+  const workspaces = JSON.parse(tree.read('package.json').toString('utf8')).workspaces;
+  const tools = buildTools(tree);
   const common = createHash('sha256')
     .update(JSON.stringify(workspaces))
-    .update(hashFiles(root, tools))
-    .update(hashFiles(root, files(root, 'packages/shared')))
+    .update(hashFiles(tree, tools))
+    .update(hashFiles(tree, files(tree, 'packages/shared')))
     .digest('hex');
   const dependencies = packageDependencies(manifests),
     stamps = new Map();
@@ -164,7 +270,7 @@ export function packageStamps(root, manifests = workspaceManifests(root), only) 
     if (needed && !needed.has(dir)) continue;
     const hash = createHash('sha256')
       .update(common)
-      .update(hashFiles(root, packageInputs(root, dir, manifests.get(dir))));
+      .update(hashFiles(tree, packageInputs(tree, dir, manifests.get(dir))));
     for (const dep of [...dependencies.get(dir)].sort()) hash.update(`${dep}\0${stamps.get(dep)}\0`);
     stamps.set(dir, hash.digest('hex'));
   }
