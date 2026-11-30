@@ -3788,6 +3788,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause, as far as measured:** not the lobe. With the third moment (KB-LOD-OCTFOLIAGE1) the lobe is exact per texel
   under an overhead sun, and the two-moment lobe read -5.40 there. Not measured yet: the unlit colour's and the
   coverage's mean on this seed, and the parallax steps' depth on its loose outer leaves.
+- **Measured 2026-11-30 (lane C, the test's own fixtures on main 681c5157c0):** the far ring's overhead-sun mean is
+  -2.91 percent against a bound of 1.44 (worst view 7.32 against the near tree's own 10.30). It splits into coverage,
+  -1.01 percent against a bound of 0.31 (unlit and lit alike; worst view 2.65 against its own 3.94), and colour over the
+  covered area, -1.92 against a bound of 1.33. Unlit and occluded, the colour's mean is -0.46 against 0.44, so the lit
+  shortfall is mostly in the lobe's light, not the albedo. Parallax steps are ruled out: 1, 2, 4 and 8 steps give
+  -2.77, -2.91, -2.91 and -2.91. Both parts are each about twice their bound on this seed only; next, the coverage read
+  (Catmull-Rom over soft alpha) on this seed's loose outer leaves, then the lobe per elevation (low views read 0.3 to
+  6.1 percent dark, level ones 0.8 to 3.8).
 
 ### Fixed 2026-11-29: the black alder's octahedral far ring read dark under an overhead sun (KB-LOD-OCTFOLIAGE1, lod, procedural)
 
