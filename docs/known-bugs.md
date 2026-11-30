@@ -1128,6 +1128,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   there lies beyond the first kilometre or two past the edge, where the ring is the mountains' field: next, find the
   distance out of those pixels (depth readback, or the camera's ray against the ring) and trace that field's relief
   there before changing anything.
+- **Traced 2026-11-30, where the plain lies and what it is not:** the `credit` camera (t 87 s: position 38, 3,870, 480, fov 44; lane E `.lane/horizon/credit-rays.mjs`) sends the pale slope's pixels (x 0 to
+  250, y 420 to 540) to the ring 7.0 to 8.4 km out, past the world's north-west corner (x -4,770 to -6,580, z 5,560 to
+  6,540), 1.6 to 2.4 km beyond both edges; the pixels from x 250 on and below y 540 land on the world's own ground 1.1
+  to 2 km out. The ring there is not flat (`.lane/horizon/corner.mjs`, 64 m samples): standard deviation 132 m and a
+  mean step of 26 m per 64 m, against 20 to 21 m in the world and 22 to 23 m on the W and N sides at the same distance
+  out; it rises about 1,000 m over the 3 km from the corner (2,924 to 4,119 m on the diagonal), slopes about 0.4. So the
+  heights are not the cause. Lead: the ring's material weights (`BiomeView` #horizonTerrain): near the edge each texel
+  takes the edge's mean mix (horizonEdgeMean), giving way to the world's mean at its height only as the mountains come
+  in (far.blend), and rock only above slope 0.7, which these 0.4 slopes never reach, so kilometres of ring wear one
+  mix with nothing following the relief. Next: measure the weights' spread in that corner against the world's own at
+  the same scale, then build weights that follow the ring's slope and height the way the world's painting does, with a
+  test on that spread, and judge `credit` again.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
