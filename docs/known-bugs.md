@@ -297,17 +297,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
-### Open 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
+### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 
 - **Repro:** evaluate `preetham()` (`packages/sky/src/preetham.ts`) for a sun 21 degrees up, turbidity 2.8, at 0.5 and
   3 degrees above the horizon: chromaticity x 0.326 to 0.329, y 0.341 to 0.345, linear RGB blue over red 0.78 to 0.82
   at 90 and 180 degrees from the sun (0.42 toward it). Above the Treeline drew this as a taupe band between its clouds.
-- **Cause:** the published fit (Preetham, Shirley and Smits 1999). Its x and y distributions brighten toward the
-  horizon with no blue from multiple scattering; Zotti, Wilkie and Purgathofer ("A Critical Review of the Preetham
-  Skylight Model", WSCG 2007) found its horizon and chromaticity off measured skies. The y clamp to the daylight locus
-  (already in the model) keeps it off the pink side but leaves it on the warm one. Bruneton (`model: 'bruneton'`)
-  draws the same sky pale blue at the horizon. To decide in `@margoengine/sky`: correct the fit's horizon chromaticity
-  against measured skies, or make Bruneton the default; either changes every scene on the default model.
+- **Checked against the paper (2026-11-30):** the shader carries Appendix A.2 of Preetham, Shirley and Smits 1999 as
+  printed: all 15 Perez distribution coefficients (A to E for Y, x and y) and both zenith chromaticity matrices, read
+  off the SIGGRAPH 1999 PDF. With Margo's daylight-locus floor off, a CPU twin of the paper gives the same horizon,
+  x 0.3285, y 0.3341, blue over red 0.80. The floor, Margo's only change to the chromaticity, does not cause it (blue
+  over red 0.80 either way). So the shader is right: the warm horizon is what the published fit gives. Zotti, Wilkie
+  and Purgathofer ("A Critical Review of the Preetham Skylight Model", WSCG 2007) report the same horizon fault
+  against measured skies.
+- **Ruling and close:** the ruling (2026-11-30) was that a published model must reproduce its published values and
+  that the default stays `preetham`. It does reproduce them, so the fit stays as printed. The warm horizon is recorded as an accepted
+  limit in `docs/limits.md` (Batch 168 sky radiance reference). A film that needs a pale blue horizon uses
+  `model: 'bruneton'`, as Above the Treeline does. Regression: `packages/sky/test/preetham-paper.test.js` pins every
+  distribution coefficient to the printed table and the paper fit's horizon at this sun.
 
 ### Fixed 2026-11-30: The Solar Field drew a flat blue-grey band under its horizon (KB-FILMS-SOLARFOG1, showcase films)
 
