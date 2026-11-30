@@ -5161,6 +5161,10 @@ for (let frame = 1; frame <= 30 * 60; frame++) {
 console.log(highest > 0.8); // true: it rides the swell's crests
 ```
 
+At its reference draft, `HullSolver` calculates Kato roll skin friction from the actual wetted mesh. Its
+moment arm is the distance from the body's longitudinal centre-of-mass axis to each part of the wetted
+section. A lateral or vertical centre-of-mass offset changes the friction arm with the hull geometry.
+
 #### Three-dimensional hull panels
 
 `bakeHullPanels(mesh, options)` lazily loads a Rust Wasm solver and bakes coupled radiation and diffraction at the reference waterline. Give the returned table to `Hull.panels`. HullSolver uses its six-axis added mass and radiation kernels, and its heading-dependent diffraction with a `SpectralSea`. The hull's immersed pressure still supplies the incident-wave load. A table can be reused for identical hulls. Use a closed outward-wound mesh, 2 to 64 increasing angular frequencies in rad/s, and wetted edges at most one eighth of the shortest baked wavelength. Set `waterline` and `centre` in body coordinates. `depth`, `density` and `gravity` must match the sea and world. The default is deep water, seawater at 1025 kg/m³, gravity of 9.81 m/s², and 16 evenly spaced diffraction headings. Use `headings: 0` for radiation alone. Set `threads: 2` or `threads: 4` to bake independent frequencies in the caller and up to three workers. One participant is the default. An explicit thread count adds a `work` receipt to the table. An `AbortSignal` cancels the download and worker batch. The retained frequency order and computed coefficients are identical across participant counts.

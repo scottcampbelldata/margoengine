@@ -16,8 +16,8 @@
 // save work, which a later change may do.
 import { cos, pow } from '@margoengine/math/pinned';
 import { heaveSection, lateralAddedMassInfinite, lateralSection } from './radiation.js';
-import { heaveAddedMassInfinite, hullSections, type LewisForm, lewisForm, type Section } from './strips.js';
-import { eddyRollCoefficient, FRICTION, frictionGirth } from './viscous.js';
+import { heaveAddedMassInfinite, hullSectionFriction, type LewisForm, lewisForm, type Section } from './strips.js';
+import { eddyRollCoefficient, FRICTION } from './viscous.js';
 import { GRAVITY, type HullMesh, wettedLoads } from './wetted.js';
 
 /** A coupled pair of the hull's motions (0 surge, 1 heave, 2 sway, 3 roll, 4 yaw, 5 pitch), its damping and its kernel. */
@@ -168,7 +168,8 @@ export function buildHullMemory(
   { stations = 24, count = 56, window = 20, waveResponse = false } = {},
 ): HullWaveMemory {
   const waterline = stillWaterline(mesh, mass, density),
-    sections = hullSections(mesh, waterline, stations).filter((s) => s.breadth > 0 && s.draft > 0),
+    cut = hullSectionFriction(mesh, waterline, stations, centre),
+    sections = cut.sections.filter((s) => s.breadth > 0 && s.draft > 0),
     // The centre of mass's depth under the waterline (the sections' y runs down): the roll is about it.
     pivot = waterline - centre[1];
   if (sections.length === 0)
@@ -266,13 +267,12 @@ export function buildHullMemory(
     put(4, 4, a22 * x * x * w);
   });
   // The viscous roll damping of each section about the centre of mass, summed along the hull.
-  let rollEddy = 0,
-    rollFriction = 0;
+  const rollFriction = cut.sections.reduce((total, s, k) => total + FRICTION * density * cut.friction[k]! * s.width, 0);
+  let rollEddy = 0;
   sections.forEach((s, k) => {
     const form = forms[k]!,
       d2 = s.draft * s.draft;
     rollEddy += 0.5 * density * d2 * d2 * eddyRollCoefficient(form, s.breadth, s.draft, pivot) * s.width;
-    rollFriction += FRICTION * density * frictionGirth(form, pivot) * s.width;
   });
   // The diffraction loads' sections and their forms, each form's kernels taken once.
   const formIndex = new Map<string, number>(),

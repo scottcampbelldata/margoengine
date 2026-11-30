@@ -14,6 +14,8 @@
 // zero speed). Each section's breadth, draft and area come from the mesh cut by the plane of the station (Green's theorem
 // over the cut's segments under the waterline).
 
+import { hypot } from '@margoengine/math/pinned';
+
 /**
  * A hull section: its station along the body's x, its width along x, its breadth, draft and area under the waterline, and
  * the depth of its area's centroid under the waterline.
@@ -56,11 +58,51 @@ export function hullSectionMoments(mesh: SectionMesh, waterline: number, count: 
   return { sections: measureSections(mesh, waterline, count, lateralMoments), lateralMoments };
 }
 
+/** Actual wetted girth and its mean roll radius for Kato's skin-friction term at each station. */
+export function hullSectionFriction(
+  mesh: SectionMesh,
+  waterline: number,
+  count: number,
+  centre: readonly [number, number, number],
+) {
+  const friction = new Float64Array(count);
+  const sections = measureSections(mesh, waterline, count, undefined, { centre, friction });
+  return { sections, friction };
+}
+
+const girthQuadrature = [
+  [0.1834346424956498, 0.362683783378362],
+  [0.525532409916329, 0.3137066458778873],
+  [0.7966664774136267, 0.2223810344533745],
+  [0.9602898564975363, 0.1012285362903763],
+] as const;
+
+/** Mean distance along an edge. Split at the nearest point so the rule also integrates an edge crossing the axis. */
+function meanEdgeRadius(y: number, z: number, dy: number, dz: number, length: number): number {
+  const nearest = Math.min(1, Math.max(0, -(y * (dy / length) + z * (dz / length)) / length));
+  let radius = 0;
+  for (const [lo, hi] of [
+    [0, nearest],
+    [nearest, 1],
+  ] as const) {
+    const mid = (lo + hi) / 2;
+    const half = (hi - lo) / 2;
+    if (half === 0) continue;
+    for (const [node, weight] of girthQuadrature) {
+      const p = mid - half * node;
+      const q = mid + half * node;
+      radius += half * weight * (hypot(y + p * dy, z + p * dz) + hypot(y + q * dy, z + q * dz));
+    }
+  }
+  return radius;
+}
+
 function measureSections(
   mesh: SectionMesh,
   waterline: number,
   count: number,
   lateralMoments?: Float64Array,
+  roll?: { centre: readonly [number, number, number]; friction: Float64Array },
 ): Section[] {
   const { vertices, indices } = mesh;
   let lo = Infinity,
@@ -76,6 +118,8 @@ function measureSections(
     let area = 0,
       moment = 0,
       lateralMoment = 0,
+      girth = 0,
+      radiusMoment = 0,
       zmin = Infinity,
       zmax = -Infinity,
       ymin = Infinity;
@@ -117,6 +161,16 @@ function measureSections(
       // and its first moment about y = 0, the integral of y z dy (z linear along the segment).
       moment += ((y1 - y0) * (z0 * (2 * y0 + y1) + z1 * (y0 + 2 * y1))) / 6;
       if (lateralMoments) lateralMoment += ((y1 - y0) * (z0 * z0 + z0 * z1 + z1 * z1)) / 6;
+      // The waterplane closes the area integral but is not part of the wetted skin.
+      if (roll && (y0 < waterline || y1 < waterline)) {
+        const dy = y1 - y0;
+        const dz = z1 - z0;
+        const length = hypot(dy, dz);
+        if (length > 0) {
+          girth += length;
+          radiusMoment += length * meanEdgeRadius(y0 - roll.centre[1], z0 - roll.centre[2], dy, dz, length);
+        }
+      }
       ymin = Math.min(ymin, y0, y1);
       for (const [y, z] of [
         [y0, z0],
@@ -129,6 +183,7 @@ function measureSections(
     }
     const draft = ymin < waterline ? waterline - ymin : 0;
     if (lateralMoments) lateralMoments[s] = area < 0 ? -lateralMoment : lateralMoment;
+    if (roll && girth > 0) roll.friction[s] = radiusMoment * (radiusMoment / girth);
     out.push({
       x,
       width,

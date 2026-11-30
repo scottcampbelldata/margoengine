@@ -11,6 +11,7 @@ import {
   slamStations,
   stepDeck,
   eddyRollCoefficient,
+  FRICTION,
   frictionGirth,
   GRAVITY,
   heaveAddedMassInfinite,
@@ -72,6 +73,34 @@ function box(size, n = 1) {
 
 const still = { elevation: () => 0 };
 const identity = [0, 0, 0, 1];
+
+test('roll skin friction integrates the wet mesh about the actual longitudinal axis', () => {
+  const length = 4;
+  const wetDepth = 0.25;
+  const halfBeam = 0.35;
+  const mass = SEA_WATER * length * 2 * halfBeam * wetDepth;
+  // The section is a rectangle. Integrate sqrt(s^2 + h^2) along both sides and the bottom.
+  const primitive = (s, h) =>
+    h === 0 ? (s * Math.abs(s)) / 2 : (s * Math.hypot(s, h) + h * h * Math.asinh(s / h)) / 2;
+  for (const [y, z, divisions] of [
+    [-0.4, 0.125, 1],
+    [-0.4, 0.125, 4],
+    [-0.2, halfBeam, 1],
+  ]) {
+    const radiusMoment = [-halfBeam, halfBeam].reduce(
+      (moment, side) => {
+        const h = Math.abs(side - z);
+        return moment + primitive(-y, h) - primitive(-wetDepth - y, h);
+      },
+      primitive(halfBeam - z, Math.abs(-wetDepth - y)) - primitive(-halfBeam - z, Math.abs(-wetDepth - y)),
+    );
+    const girth = 2 * (wetDepth + halfBeam);
+    const expected = (FRICTION * SEA_WATER * length * radiusMoment ** 2) / girth;
+    const mesh = box([length, 2 * wetDepth, 2 * halfBeam], divisions);
+    const actual = hullMemory(mesh, mass, [0, y, z], SEA_WATER, 1 / 60, { stations: 2, count: 8 }).rollFriction;
+    assert.ok(Math.abs(actual / expected - 1) < 3e-6, JSON.stringify({ y, z, divisions, actual, expected }));
+  }
+});
 
 test('pressure-free sway and roll inertia stay continuous across a rigid-row mass roundoff', () => {
   const length = 4;

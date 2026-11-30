@@ -17528,7 +17528,12 @@ with ordered f64x2 complex elimination and a scalar tail. Set `threads` to 1, 2 
 is the default. Parallel baking uses independent Wasm memories and completes or rejects the entire response.
 The threads do work during the bake. Runtime history integration uses the baked coefficient table.
 The linearized panels preserve one reference draft and depth and are intended for small-amplitude motion.
-The default strip solver uses deep-water sections. Lewis-form edge bounds and the roll-pivot bound still apply.
+The default radiation strip solver uses deep-water Lewis sections. The Lewis border and the Ikeda
+eddy-making pivot bounds still apply to their respective models. The separate Kato skin-friction term
+integrates the actual immersed girdles at the reference waterline about the full transverse and vertical
+centre-of-mass offset. A rectangular-section check covers an axis below the keel and an axis on the
+wetted contour. The existing measured Irkal damping and Jung box roll checks also pass.
+[ITTC Estimation of Roll Damping, 2024, §4.2.1, Eqs. 37–39](https://www.ittc.info/media/11942/75-02-07-045.pdf)
 The seakeeping entry is 45,195 B gzip. The lazy panel Wasm is 52,774 B raw and 23,275 B gzip. The lazy
 worker entry and its private binding are 630 B gzip.
 
