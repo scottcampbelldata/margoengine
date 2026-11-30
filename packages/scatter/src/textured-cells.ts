@@ -29,9 +29,21 @@ export function lodBand(
   return Math.min(1, Math.max(0, (q - 1) / band));
 }
 
-/** WGSL twin of {@link lodBand}: `fn texturedBand(distance, scale, lod)` with `lod = (radius, footprint, pixels, band)`. */
+/**
+ * How far a copy is into a distance band (`distance: [start, end]`): 0 nearer than `start`, 1 past `end`, linear
+ * between, whatever its size on screen.
+ */
+export function distanceBand(distance: number, start: number, end: number): number {
+  return Math.min(1, Math.max(0, (distance - start) / (end - start)));
+}
+
+/**
+ * WGSL twin of {@link lodBand}: `fn texturedBand(distance, scale, lod)` with `lod = (radius, footprint, pixels, band)`,
+ * or of {@link distanceBand} with `lod = (-1, start, end, 0)` (a radius is never negative).
+ */
 export const lodBandCode = /* wgsl */ `
 fn texturedBand(distance:f32,scale:f32,lod:vec4f)->f32 {
+ if(lod.x<0.0){return clamp((distance-lod.y)/(lod.z-lod.y),0.0,1.0);}
  return clamp((distance*lod.y*lod.z/(2.0*lod.x*scale)-1.0)/lod.w,0.0,1.0);
 }
 `;

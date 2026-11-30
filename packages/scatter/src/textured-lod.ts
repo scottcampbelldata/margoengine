@@ -15,7 +15,7 @@ import { unitLight } from '../../shared/unit-light.js';
 import { ImposterRing, fragmentHead, lodInstances } from './imposter-ring.js';
 import { typeError } from '../../shared/errors.js';
 import { fadeCode, pixelFootprint } from './pose.js';
-import { CellSlots, PlacementCells, bandEnd, lodBand, lodBandCode, placementOf, rowBandCode } from './textured-cells.js';
+import { CellSlots, PlacementCells, bandEnd, distanceBand, lodBand, lodBandCode, placementOf, rowBandCode } from './textured-cells.js';
 
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number };
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
@@ -26,6 +26,12 @@ export interface TexturedLodOptions {
   pixels?: number;
   /** The fade's width, as a fraction of that size ratio. Default 0.25. */
   band?: number;
+  /**
+   * World distances from the camera, in the scatter's own (model root) space: copies nearer than the first draw whole,
+   * fade to the imposter by the second and draw as imposters past it, whatever their size on screen. In place of the
+   * screen-size band (`pixels`, `band`), so not with them. Default none.
+   */
+  distance?: readonly [number, number];
   /** Fewer copies than this draw whole with no LOD. Default 256. */
   minCount?: number;
   /** The plant's imposter, or options to bake one from the model on first need. Default foliage for a MASK plant. */
@@ -189,6 +195,8 @@ export class TexturedLod {
   readonly radius: number;
   readonly band: number;
   readonly pixels: number;
+  /** The distance band, when given in place of the screen-size one. */
+  readonly distance?: readonly [number, number];
   imposter?: Imposter;
   /** Rows of each part drawn near, while active. */
   near: FadeRows[] = [];
@@ -230,6 +238,14 @@ export class TexturedLod {
     this.band = options.band ?? 0.25;
     if (!(this.pixels > 0 && this.pixels < Infinity) || !(this.band > 0 && this.band < Infinity))
       throw new RangeError('TexturedScatter lod needs pixels and band above 0; pass finite numbers');
+    const d = options.distance;
+    if (d !== undefined) {
+      if (!Array.isArray(d) || d.length !== 2 || !(d[0] >= 0 && d[1] > d[0] && d[1] < Infinity))
+        throw new RangeError('TexturedScatter lod distance is [start, end] with 0 <= start < end; pass two finite metres');
+      if (options.pixels !== undefined || options.band !== undefined)
+        throw new RangeError('TexturedScatter lod takes distance or pixels and band, not both; pass one of them');
+      this.distance = [d[0], d[1]];
+    }
     const root = invertMatrix(host.model.root.matrix) ?? new Float64Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
     this.radius = plantRadius(host.parts, root);
     this.cells = new PlacementCells(host.matrices);
@@ -262,7 +278,10 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
   bandOf(index: number): number {
     const p = placementOf(this.host.matrices, index * 16),
       e = this.eye;
-    return lodBand(Math.hypot(p[0] - e[0], p[1] - e[1], p[2] - e[2]), p[3], this.radius, this.footprint, this.pixels, this.band);
+    const distance = Math.hypot(p[0] - e[0], p[1] - e[1], p[2] - e[2]);
+    return this.distance
+      ? distanceBand(distance, this.distance[0], this.distance[1])
+      : lodBand(distance, p[3], this.radius, this.footprint, this.pixels, this.band);
   }
 
   /** A placement moved: its far row now, its cell at the next frame. */
@@ -381,8 +400,10 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
       this.slots = new CellSlots(this.cells, this.slots.capacity);
       this.grow();
     }
-    const { radius, footprint, pixels, band } = this,
-      { changed, grown } = this.slots.update(this.cells.near(e, (s) => bandEnd(s, radius, footprint, pixels, band)));
+    const { radius, footprint, pixels, band, distance } = this,
+      { changed, grown } = this.slots.update(
+        this.cells.near(e, distance ? () => distance[1] : (s) => bandEnd(s, radius, footprint, pixels, band)),
+      );
     if (grown || !this.near.length) this.grow();
     else this.writeSlots(changed);
     if (!this.active) {
@@ -398,10 +419,8 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
     v[17] = e[1];
     v[18] = e[2];
     v[19] = 1;
-    v[20] = radius;
-    v[21] = footprint;
-    v[22] = pixels;
-    v[23] = band;
+    // texturedBand's lod: a negative radius picks the distance band.
+    v.set(distance ? [-1, distance[0], distance[1], 0] : [radius, footprint, pixels, band], 20);
     c.device.queue.writeBuffer(this.rowsUniform!, 0, v as Float32Array<ArrayBuffer>);
     c.device.queue.writeBuffer(this.nearUniform!, 0, v as Float32Array<ArrayBuffer>, 16, 8);
   }

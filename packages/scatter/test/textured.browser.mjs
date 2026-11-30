@@ -98,6 +98,12 @@ await runSuite(
       `LOD as close to the supersampled field as whole copies: ${JSON.stringify({ wholeFar, lodFar, wholeHorizon, lodHorizon })}`,
     );
     assert.ok(nearHalf.mean < 0.15, `copies drawn whole are unchanged: ${JSON.stringify(nearHalf)}`);
+    // A device restore with the LOD on: the near rows, the imposter (re-baked from the model) and its far rows come back
+    // as they were.
+    const restoredField = await field({ lod: {}, restore: true }),
+      afterRestore = difference(lodded.picture, restoredField.picture);
+    console.log('textured lod restore', JSON.stringify({ bands: restoredField.bands, afterRestore }));
+    assert.ok(afterRestore.mean < 0.15, `device restoration keeps the LOD field: ${JSON.stringify(afterRestore)}`);
     assert.ok(farShadow.changed > 100, `imposters cast shadows (shadows.add(scatter)): ${JSON.stringify(farShadow)}`);
     for (const samples of [1, 4]) {
       const reference = await draw({ reference: true, samples }),

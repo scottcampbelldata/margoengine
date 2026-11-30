@@ -11,6 +11,7 @@ import { Imposter, ImposterLighting, ImposterOptions } from "@margoengine/lod";
 export interface TexturedLodOptions {
     pixels?: number;
     band?: number;
+    distance?: readonly [number, number];
     minCount?: number;
     imposter?: Imposter | ImposterOptions;
 }

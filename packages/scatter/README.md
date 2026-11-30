@@ -1009,7 +1009,9 @@ console.log(scatter.count, scatter.getMatrixAt(0)[12]); // 50 -5
   settles on the first frame the LOD draws (with an explicit `lod` option it rejects with `'unsupported'` when
   `@margoengine/lod` cannot load; every copy then stays whole); `scatter.bands()` counts the copies drawn whole, fading
   and as imposters for the last main view. Below `minCount` (default 256) copies, or with `lod: false`, there is no
-  LOD. The imposter keeps a glTF diffuse transmission colour (DiffuseTransmissionPlant's red back-lit leaves); on the
+  LOD. `distance: [start, end]` (metres from the camera, in the scatter's own space, 0 <= start < end) switches by
+  distance in place of size on screen: whole nearer than `start`, fading to `end`, imposters past it; it is not
+  given with `pixels` or `band` (`ready` rejects with a RangeError). The imposter keeps a glTF diffuse transmission colour (DiffuseTransmissionPlant's red back-lit leaves); on the
   26 x 26 field below its rows are as close to the field drawn 3 x 3 times larger as the whole copies are (mean 7.74
   against 7.92 over the band and the imposters). Far copies are not pickable.
 
@@ -1025,6 +1027,7 @@ const placements = new Float32Array(26 * 26 * 16);
 for (let k = 0; k < 26 * 26; k++)
   placements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ((k % 26) - 12.5) * 0.8, 0, Math.floor(k / 26) * 0.8, 1], k * 16);
 const field = TexturedScatter.attach(engine, plant, placements); // LOD on: 676 copies
+// or {lod: {distance: [8, 12]}}: whole within 8 m, imposters past 12 m, whatever their size on screen
 shadows.add(field.model); // the copies drawn whole
 shadows.add(field); // the imposters
 engine.start();

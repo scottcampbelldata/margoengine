@@ -14,7 +14,7 @@ import { checkWGSL } from '../../webgl2-compat/dist/wgsl.js';
 import { wgsl } from '../../core/src/shaders.ts';
 import { pbrShader } from '../../gltf/src/shader.ts';
 import { instancedShader } from '../../gltf/src/instanced-shader.ts';
-import { lodBand, bandEnd } from '../src/textured-cells.ts';
+import { lodBand, bandEnd, distanceBand, lodBandCode } from '../src/textured-cells.ts';
 import { pixelFootprint } from '../src/pose.ts';
 
 globalThis.GPUBufferUsage ??= { COPY_SRC: 4, COPY_DST: 8, INDEX: 16, VERTEX: 32, UNIFORM: 64, STORAGE: 128, INDIRECT: 256 };
@@ -218,6 +218,43 @@ test('near cells keep stable slots, bands match the closed form, the far strip d
   scatter.dispose();
   assert.equal(primitive.instances, undefined, 'the model gets its own instances back');
   assert.equal(model.lighting.size, lighting, 'the fade effect left the model');
+  imposter.dispose();
+  model.dispose();
+  engine.dispose();
+});
+
+test('distance: [start, end] bands copies by world distance in place of their size on screen', async () => {
+  const { engine, model, imposter } = await fixture();
+  const matrices = grid(20),
+    scatter = TexturedScatter.attach(engine, model, matrices, { lod: { imposter, distance: [4, 8] } });
+  await loaded(scatter);
+  const [select] = passesOf(scatter),
+    eye = [0, 1.5, -2];
+  select.execute(context(engine, eye).c);
+  await scatter.ready;
+  const lod = scatter.lod,
+    expect = { near: 0, fade: 0, far: 0 };
+  for (let k = 0; k < 400; k++) {
+    const d = Math.hypot(matrices[k * 16 + 12] - eye[0], -eye[1], matrices[k * 16 + 14] - eye[2]),
+      t = distanceBand(d, 4, 8);
+    expect[t <= 0 ? 'near' : t >= 1 ? 'far' : 'fade']++;
+    if (d < 8) assert.ok(lod.slots.slotOf[k] >= 0, `copy ${k} within 8 m has a row`);
+  }
+  assert.deepEqual(scatter.bands(), expect);
+  assert.ok(expect.near > 0 && expect.fade > 0 && expect.far > 0, JSON.stringify(expect));
+  assert.deepEqual([...lod.values.subarray(20, 24)], [-1, 4, 8, 0], 'the band uniform picks the distance band');
+  scatter.dispose();
+  // The WGSL twin reads the same band from that uniform.
+  assert.ok(lodBandCode.includes('if(lod.x<0.0){return clamp((distance-lod.y)/(lod.z-lod.y),0.0,1.0);}'));
+  assert.doesNotThrow(() => checkWGSL(lodBandCode));
+  for (const distance of [[8, 4], [-1, 2], [1, Infinity], [3]]) {
+    const bad = TexturedScatter.attach(engine, model, grid(20), { lod: { imposter, distance } });
+    await assert.rejects(bad.ready, RangeError, JSON.stringify(distance));
+    bad.dispose();
+  }
+  const both = TexturedScatter.attach(engine, model, grid(20), { lod: { imposter, distance: [4, 8], pixels: 64 } });
+  await assert.rejects(both.ready, /not both/);
+  both.dispose();
   imposter.dispose();
   model.dispose();
   engine.dispose();
