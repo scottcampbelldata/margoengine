@@ -1407,7 +1407,11 @@ starts each ray at interleaved gradient noise shifted with the flame's clock (Ji
 front shows no layers or fixed hatch, frames averaged by motion blur or TAA converge, and a frame drawn again at the
 same time is the same picture. `crowns` (tree spacing, metres) makes it a crown fire: each tree torches as its own
 tapering column that starts down in its crown and tops out at 0.6 to 1.4 flame lengths (crown flames one to two and a
-half times the stand height, Van Wagner 1977, Alexander and Cruz 2011), so the foot and crest are ragged.
+half times the stand height, Van Wagner 1977, Alexander and Cruz 2011), so the foot and crest are ragged. Each column
+starts as wide as its tree's crown (`crownWidth`, default half the spacing) and stays apart from its neighbours' up to
+the merging height Sugawa, Takahashi and Oka (1992) measured, 1.77 times the gap between crowns and not depending on the
+heat release (`crownMergeHeight(spacing, crownWidth)`), so a torching stand reads as separate trees low down and one
+fire above.
 Drawn straight to a display target (8-bit, no tone curve after it), a flame brighter than display white is scaled by its
 brightest channel, so a 2,200 K core shows its orange, not a clipped yellow-white; on a float target the frame's
 exposure and curve map it.

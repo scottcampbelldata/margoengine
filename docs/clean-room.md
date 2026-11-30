@@ -12111,6 +12111,12 @@ plume alone.
   Standards, 1979, https://doi.org/10.6028/NBS.IR.79-1910. Used: the centreline temperature rise in the continuous flame,
   intermittent flame and plume, 2 g dT / T0 = (kappa / 0.9)^2 (z / Q^(2/5))^(2 eta - 1) with (6.8, 1/2), (1.9, 0) and
   (1.1, -1/3); the least of the three is taken, which joins them without a step.
+- O. Sugawa, W. Takahashi and Y. Oka, "Flame Merging From Two Rectangular Fire Sources In Parallel Configuration",
+  Proceedings of the 1st Asia-Oceania Symposium on Fire Science and Technology, 485-490, 1992,
+  https://publications.iafss.org/publications/aofst/1/485. Used (vfx flame `crownMergeHeight`): flames from neighbouring
+  sources start to merge at a height Lm linear in their separation S and not in the heat release, eq. (2)
+  S / Lm = a [V / (Q*^(1/3) (g D)^(1/2))]^3 (1 - S / 2W) with a = 0.14, V / Q^(1/3) = 0.7 and (g D)^(1/2) = 0.44; for
+  sources with no entrainment past their ends (their panelled burners, as trees inside a stand) S / Lm = 0.565.
 - J. Morovic and M. R. Luo, "The Fundamentals of Gamut Mapping: A Survey", Journal of Imaging Science and Technology
   45(3), 283-290, 2001. Used (vfx flame, KB-VFX-FLAMECHECK1): a colour outside the display's 0 to 1 cube is clipped
   along a line that keeps its hue (here toward black, scaling by its brightest channel), not channel by channel, which

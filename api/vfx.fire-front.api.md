@@ -298,6 +298,7 @@ interface FlameOptions extends FlameRampOptions {
     flicker?: number;
     tongues?: number;
     crowns?: number;
+    crownWidth?: number;
     lights?: Clustered | LightGroups;
     lightPower?: number;
     noon?: number;

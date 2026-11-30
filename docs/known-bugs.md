@@ -787,7 +787,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   bright saturated colour toward white along a path that is not the colour's own hue. Owner: post/tonemap; to be fixed
   there with a test, after KB-VFX-FLAMELOOK1's hotter low gas (manager's ruling, 2026-11-30).
 
-### Open 2026-11-30: the flame-check crown step fails on main (KB-VFX-FLAMECHECK1, vfx)
+### Fixed 2026-11-30: the flame-check crown step fails on main (KB-VFX-FLAMECHECK1, vfx)
 
 - **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/vfx/test/flame-check.mjs --only crown`
   (RTX A6000): 1.0 separate columns low down, not the 2 or more it asks.
@@ -810,9 +810,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   colour, which above radiance 1 / green is the yellow it forbids; it is now the gas's colour at most at display white
   (the same under radiance 1). The 8e7de36dd3 build fails it (core 255, 228, 73). Regression: `test/flame.test.js`
   'KB-VFX-FLAMECHECK1: on a display target ...'.
-- **crown, manager's ruling (a), 2026-11-30:** the bound stays; torching trees read as separate flames low down and
-  merge higher, the merge height from the spacing (Sugawa, Takahashi and Oka 1992), built in vfx with a regression
-  test and judged on real frames together with the McCaffrey profile.
+- **crown: fixed (2026-11-30, manager's ruling (a), bound unchanged).** Each torching tree's column starts as wide as
+  its crown (`crownWidth`, default half the spacing) and widens into the stand's column only above the merging height
+  of Sugawa, Takahashi and Oka (1992): Lm = 1.77 times the gap between crowns, their eq. (2) for sources with no
+  entrainment past their ends (`crownMergeHeight`; 7.1 m for the check's 8 m spacing). flame-check `crown`: 1.0 columns
+  before, 2.7 after; the look shot's crown stand keeps 95.5 % of its lit pixels. Regression: `test/flame.test.js`
+  'KB-VFX-FLAMECHECK1: torching trees stand apart ...'. With `big` fixed too, the whole flame-check passes.
+- **Weak spot seen on the frames (no-tonemap pages only):** on a display target a flame above display white is now one
+  even orange (its brightest channel at 1), where the old per-channel clip showed yellow-white cores. That is the
+  check's rule (the yellow-white path belongs to the frame's curve); a scene with `Tonemap` draws to a float target and
+  is unchanged.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 

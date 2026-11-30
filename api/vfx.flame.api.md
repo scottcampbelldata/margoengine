@@ -24,6 +24,8 @@ export interface BurningBedOptions {
     spread?: number;
 }
 
+export const CROWN_MERGE_SLOPE: number;
+
 export const FLAME_ABSORPTION = 2.5;
 
 export const FLAME_FROUDE = 0.5;
@@ -86,6 +88,7 @@ export interface FlameOptions extends FlameRampOptions {
     flicker?: number;
     tongues?: number;
     crowns?: number;
+    crownWidth?: number;
     lights?: Clustered | LightGroups;
     lightPower?: number;
     noon?: number;
@@ -151,6 +154,8 @@ export function burningBed(options: BurningBedOptions): BurningBed;
 export function byramFlameLength(intensity: number): number;
 
 export function byramIntensity(length: number): number;
+
+export function crownMergeHeight(spacing: number, crownWidth: number): number;
 
 export function flameArea(length: number, footprint: readonly [number, number]): number;
 

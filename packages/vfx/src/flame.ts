@@ -279,6 +279,8 @@ const FLAME_DEPTH_ORDER = 5.96;
 const DEPTH_AT = 0.5;
 /** The default flame zone of the volume: it tapers to nothing at this many flame lengths. */
 const TOP = 1.35;
+/** How far, in spacings, a torching tree's luminous surface stands outside its column's zero (the field's 0.25 over 2.6). */
+const CROWN_SURFACE = 0.25 / 2.6;
 /** How far the heat field falls from the continuous zone to the flame's tip (see `mccaffrey` in the shader). */
 const HEAT_FALL = 1.56;
 /** The volume's box height over the flame length (room for the tips of the tongues). */
@@ -341,6 +343,25 @@ export function flameTemperatureRise(height: number): number {
   if (height <= CONTINUOUS_TOP) return 1;
   const z = height * FLAME_TIP;
   return Math.min(1, z <= FLAME_TIP ? INTERMITTENT_SHARE / z : PLUME_SHARE * z ** (-5 / 3));
+}
+
+/**
+ * How far the measured merging slope of Sugawa, Takahashi and Oka (1992) puts the start of merging over the sources:
+ * their eq. (2), S / Lm = a [V / (Q*^(1/3) (g D)^(1/2))]^3 (1 - S / 2W), with a = 0.14, V / Q^(1/3) = 0.7 and
+ * (g D)^(1/2) = 0.44 from their tests, is 0.565 for sources with no entrainment past their ends (their panelled
+ * burners, as a tree inside a stand), so Lm = 1.77 S; Lm grows with the gap S and not with the heat release.
+ */
+export const CROWN_MERGE_SLOPE = 1 / (0.14 * (0.7 / 0.44) ** 3);
+/**
+ * The height over a torching tree's flame base, metres, where its flame starts to merge with its neighbours': the gap
+ * between their crowns (`spacing` less `crownWidth`, metres) times {@link CROWN_MERGE_SLOPE} (Sugawa, Takahashi and Oka
+ * 1992). 0 where the crowns touch.
+ * @example crownMergeHeight(8, 4); // 7.1 m
+ */
+export function crownMergeHeight(spacing: number, crownWidth: number): number {
+  if (!Number.isFinite(spacing) || !Number.isFinite(crownWidth))
+    throw new RangeError('crownMergeHeight needs a finite spacing and crown width');
+  return CROWN_MERGE_SLOPE * Math.max(spacing - crownWidth, 0);
 }
 /**
  * A flame zone's mean beam length, metres: 3.6 V / A (Hottel and Sarofim 1967), with V the wedge the flame zone fills
@@ -551,6 +572,12 @@ export interface FlameOptions extends FlameRampOptions {
    * fire's foot and crest are ragged as in a torching stand. 0 is a surface fire (one zone over the footprint). Default 0.
    */
   crowns?: number;
+  /**
+   * A crown fire's tree crowns across, metres (0 to the spacing; read only with `crowns`): each torching tree's flame
+   * starts as wide as its crown and stays apart from its neighbours' up to the merging height of Sugawa, Takahashi and
+   * Oka (1992), {@link crownMergeHeight} of the gap between crowns, then joins them. Default half the spacing.
+   */
+  crownWidth?: number;
   /**
    * Where the flame's light goes: a `LightGroups` (the flame takes a group of its own, `flame`, `flame 2`, ...) or a
    * `Clustered` (the flame then owns its whole list), attached to the same scene; it lights the meshes added to that
@@ -837,8 +864,11 @@ fn trees(q:vec3f,h0:f32)->vec2f {
   let S=u.extra.y;let c=floor(q.xz/S);var best=vec2f(-9.0,h0);
   for(var j=-1;j<=1;j++){for(var i=-1;i<=1;i++){
     let id=vec2i(c)+vec2i(i,j);let at=(vec2f(id)+0.2+0.6*vec2f(hash3(vec3i(id,7)),hash3(vec3i(id,13))))*S;
-    let h=(h0+0.3*hash3(vec3i(id,29)))/(0.6+0.8*hash3(vec3i(id,41)));
-    let r=0.34*pow(clamp(1.0-h/${TOP.toFixed(2)},0.0,1.0),0.7)*smoothstep(-0.08,0.12,h);
+    let down=0.3*hash3(vec3i(id,29));let h=(h0+down)/(0.6+0.8*hash3(vec3i(id,41)));
+    // As wide as its crown at its base, apart from its neighbours up to the merging height (Sugawa, Takahashi and Oka
+    // 1992; u.forward.w metres over the tree's own base), joined into the stand's column above it.
+    let merge=select(1.0,smoothstep(0.0,1.0,(h0+down)*u.base.w/u.forward.w),u.forward.w>0.0);
+    let r=mix(u.look.y,0.34*pow(clamp(1.0-h/${TOP.toFixed(2)},0.0,1.0),0.7),merge)*smoothstep(-0.08,0.12,h);
     let v=2.6*(r-length(q.xz-at)/S);
     if(v>best.x){best=vec2f(v,h);}
   }}
@@ -1167,6 +1197,7 @@ export class Flame implements EnginePlugin {
     rampIn(o.flicker ?? 1, 'flicker', 0, 3);
     rampIn(o.tongues ?? 1, 'tongues', 0.25, 4);
     rampIn(o.crowns ?? 0, 'crowns', 0, 1000);
+    if (o.crownWidth !== undefined) rampIn(o.crownWidth, 'crownWidth', 0, Math.max(o.crowns ?? 0, 0));
     if (o.slope !== undefined) {
       finiteVector(o.slope, 2, 'Flame slope');
       rampIn(o.slope[0], 'slope x', -10, 10);
@@ -1424,7 +1455,6 @@ export class Flame implements EnginePlugin {
     // display curve take it from here.
     const core = l.peak * l.radiance * this.coreRadiance(l, true);
     u[36] = core;
-    u[37] = 0;
     u[38] = diameter;
     u[39] = this.seed;
     u[40] = 0.2 * L + 0.3 * Math.min(fp[0], fp[1]);
@@ -1450,6 +1480,12 @@ export class Flame implements EnginePlugin {
     // or motion-blur sub-frame moves it, and a frame drawn again at the same time draws the same picture.
     u[EXTRA] = Math.floor(this.clock * 240) % 4096;
     u[EXTRA + 1] = o.crowns ?? 0;
+    // A crown fire's trees: the column's radius at its base (the crown's, in spacings, less the 0.096 spacing the
+    // luminous surface stands outside the column value's zero) and the height it merges at, metres.
+    const spacing = o.crowns ?? 0,
+      crown = spacing > 0 ? Math.min(o.crownWidth ?? 0.5 * spacing, spacing) : 0;
+    u[37] = spacing > 0 ? Math.max(crown / (2 * spacing) - CROWN_SURFACE, 0) : 0;
+    u[47] = spacing > 0 ? crownMergeHeight(spacing, crown) : 0;
     this.glow(L, fp, l, rise, u);
     this.light(L, fp, f, diameter, l.flicker, u[39]!);
   }

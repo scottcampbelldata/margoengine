@@ -25,6 +25,8 @@ import {
   flameCoreRadiance,
   flameLuminousFlux,
   flameTemperatureRise,
+  crownMergeHeight,
+  CROWN_MERGE_SLOPE,
   heskestadFlameLength,
   heskestadHeat,
   INCENDIARY_4LB,
@@ -1119,4 +1121,30 @@ test('KB-VFX-FLAMECHECK1: on a display target a core above display white keeps i
   assert.ok(shown[0] === 1 && shown[1] < shown[0] && shown[2] < shown[1], `orange, not yellow-white: ${shown}`);
   near(shown[1] / shown[0], blackbodyColor(2200)[1] / blackbodyColor(2200)[0], 1e-9, 'the blackbody green over red');
   flame.dispose();
+});
+
+test("KB-VFX-FLAMECHECK1: torching trees stand apart as wide as their crowns and merge at Sugawa, Takahashi and Oka's height", () => {
+  // Their eq. (2) with a = 0.14, V / Q^(1/3) = 0.7 and (g D)^(1/2) = 0.44, no end entrainment: S / Lm = 0.565.
+  near(1 / CROWN_MERGE_SLOPE, 0.14 * (0.7 / 0.44) ** 3, 1e-12, "the panelled burners' slope");
+  near(1 / CROWN_MERGE_SLOPE, 0.565, 0.005, 'S / Lm about 0.565');
+  near(crownMergeHeight(8, 4), 1.77 * 4, 0.01, 'a 4 m gap merges about 7.1 m up');
+  assert.equal(crownMergeHeight(8, 8), 0, 'touching crowns merge at their base');
+  assert.equal(crownMergeHeight(8, 10), 0, 'never below the base');
+  near(crownMergeHeight(16, 4) / crownMergeHeight(10, 4), 2, 1e-12, 'linear in the gap, not the heat release');
+  assert.throws(() => crownMergeHeight(Number.NaN, 1), RangeError);
+  const h = optionalGPU(),
+    crown = Flame.attach(h.engine, { position: [0, 14, 0], length: 22, footprint: [44, 10], crowns: 8 }),
+    wide = Flame.attach(h.engine, { position: [0, 14, 0], length: 22, footprint: [44, 10], crowns: 8, crownWidth: 6 }),
+    surface = Flame.attach(h.engine, { position: [0, 0, 0], length: 22, footprint: [44, 10] });
+  h.frame();
+  near(crown.values[37], 0.25 - 0.25 / 2.6, 1e-6, 'the base: half the spacing across, less the surface offset');
+  near(crown.values[47], crownMergeHeight(8, 4), 1e-5, 'the merging height reaches the shader');
+  near(wide.values[47], crownMergeHeight(8, 6), 1e-5, 'wider crowns merge lower');
+  assert.ok(wide.values[37] > crown.values[37], 'and stand wider');
+  assert.equal(surface.values[37], 0, 'a surface fire has no trees');
+  assert.equal(surface.values[47], 0);
+  const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
+  assert.match(code, /let r=mix\(u\.look\.y,0\.34\*pow/, "each tree's column narrows to its crown under the merge");
+  assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 22, footprint: [44, 10], crowns: 8, crownWidth: 9 }), RangeError);
+  for (const f of [crown, wide, surface]) f.dispose();
 });
