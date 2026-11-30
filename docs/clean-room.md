@@ -12235,7 +12235,9 @@ Added 2026-11-17 (KB-FLAME-FRONTEMBERS1, the front flames' look against USFS pho
   Forest Research 34(8), 1577-1587, 2004, https://doi.org/10.1139/x04-060. Used: the emissive power peaks low in the
   flame, over the burning fuel.
 - F. A. Albini, "A model for the wind-blown flame from a line fire", Combustion and Flame 43, 155-174, 1981. Used: a
-  line fire's flame stands on the fuel bed and its tips are separate tongues around the mean length.
+  line fire's flame stands on the fuel bed and its tips are separate tongues around the mean length; a wind-blown
+  flame is a tilted plume whose gas runs along its tilted axis at the resultant of the wind and the buoyant rise, so
+  its tongues are drawn in that axis's own frame (`flowFrame`, KB-VFX-FLAMELOOK1, 2026-11-30).
 - N. A. Phillips, "A coordinate system having some special advantages for numerical forecasting", Journal of
   Meteorology 14(2), 184-185, 1957, https://doi.org/10.1175/1520-0469(1957)014<0184:ACSHSA>2.0.CO;2; T. Gal-Chen and
   R. C. J. Somerville, "On the use of a coordinate transformation for the solution of the Navier-Stokes equations",

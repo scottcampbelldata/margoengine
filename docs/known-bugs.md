@@ -1309,6 +1309,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   are still one straight edge on the ground. Likely cause (not yet proven): these crown-fire stretches lean along their
   long axis, the axis the gap noise varies along, so flame leaning in from upwind covers each trough; the gaps should
   vary across the lean. The skin patches (a quarter of a 34 m flame) are smeared into streaks by the same lean.
+- **Straight feet and streaks: roots found and fixed (2026-11-30).** The guess above was wrong. The two flames that
+  fill frame 0 are not crown-fire stretches but burning town lots (`FireFront` building flames, 8.4 m square under a
+  10.2 m flame, 24 m from the camera; 5.6 by 8.4 m under 8.8 m, 34 m away; from a dump of the fire's volumes). (1) Feet:
+  a square footprint's troughs ran along its x axis only, and the camera looks along that axis, so every trough was
+  filled by the flame behind it: the twin opens 0 of the columns seen along x (16 seeds, 4 times). A compact flame now
+  has a set of troughs along each axis, each straight through the other (`max` of the two, each weighted by the
+  footprint's side ratio, so a long front keeps its along-the-line troughs only): the lot opens 0.22 of its columns
+  seen along x and 0.16 along z; a long front seen down its line still shows a wall, as a real one does. A diagonal
+  view opens 0.03 (0 before): a straight-through gap at 45 degrees needs both sets at once. (2) Streaks: the tongue
+  noise was drawn in the local frame before the lean, so a leaning flame's tongues were sheared: (1 + lean^2) times
+  longer than wide in the world. The twin's noise correlation lengths along and across the flame axis read 6 m by
+  0.4 m at a lean of 2.5 (15 to 1) against 1.55 by 0.85 m upright (1.8 to 1). The noise is now drawn in the flow's own
+  frame (`flowFrame`: metres across, along and across the leaning axis, which the rise advects at w (1 + lean^2)^(1/2)),
+  an isometry and the identity upright: 1.84 to 1 at a lean of 2.5. Proof: `test/flame-zone.test.js` "a compact
+  fire's foot is ragged from both sides" and "a leaning flame's tongues keep their shape in the wind" (both fail on the
+  old field). Town-street frame 0 after (RTX A6000): the streaks are gone, both fronts show billowing tongues and
+  patches; the right front's foot is broken and the left lot's foot lifts at its right end (shrubs show under it), but
+  the left half of that foot is still nearly one flat edge. Still open: that flat run.
 
 ### Fixed 2026-11-30: every bounded Water with banks threw on its first frame (KB-WATER-BANKSMARK1, water; found by lane B)
 

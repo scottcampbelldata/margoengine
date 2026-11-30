@@ -1056,6 +1056,11 @@ before).
 build before (bound 0.083), median 0.263 against 0.275; core, zones, puff, height and crown unchanged within their bounds. Missing:
 a measured rms of the temperature fluctuation (Cox and Chitty 1982 not read), a measured peak spacing for the foot, a
 second GPU vendor.
+Later the same day: a compact flame (a burning lot) has troughs along both footprint axes, each straight through the
+other, since a camera looking along the only set saw a straight foot (twin: an 8.4 m lot opens 0.22 and 0.16 of its
+columns seen along x and z, 0 and 0.14 before; a diagonal view 0.03); and the tongue noise is drawn in the leaning
+flow's own frame (`flowFrame`, an isometry), so a lean of 2.5 keeps the tongues' world aspect at 1.84 to 1 instead of
+15 to 1. Evidence: the two new tests of `flame-zone.test.js` (CPU; both fail on the old field).
 
 ### Section 5 evidence: display clipping keeps hue, and AgX carries the Bezold-Bruecke shift (vfx flame, shared/agx.js, 2026-11-30)
 

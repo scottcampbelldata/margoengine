@@ -70,9 +70,16 @@ export function mccaffrey(h) {
 }
 /**
  * The uniforms `zone()` reads for an upright surface flame of length `L` (m) and footprint `fp` (m) at time `time` (s),
- * as Flame writes them with the default look (size, tongues, flicker 1) and seed `seed`.
+ * as Flame writes them with the default look (size, tongues, flicker 1) and seed `seed`, leaning `lean` ([x, z] metres
+ * across per metre up, the shader's shape.z and shape.w; q stays the point before the lean).
  */
-export function surfaceFlame({ L = 8, fp = [14, 8], time = 0, seed = 0 } = {}) {
+export function surfaceFlame({
+  L = 8,
+  fp = [14, 8],
+  time = 0,
+  seed = 0,
+  lean = [0, 0],
+} = {}) {
   const rise = 0.5 * Math.sqrt(9.81 * L),
     a = fp[0] * fp[1],
     diameter = Math.sqrt((4 * a) / Math.PI),
@@ -90,7 +97,27 @@ export function surfaceFlame({ L = 8, fp = [14, 8], time = 0, seed = 0 } = {}) {
     seed,
     time,
     boxz: -0.16 * L,
+    lean,
   };
+}
+/**
+ * The shader's flow frame: a local point q (before the lean) in metres across, along and across the leaning flame's
+ * axis (lean [x, z] per metre up), its along-axis coordinate moved back by the rise; the identity for an upright flame.
+ */
+export function flowFrame(q, lean, rise) {
+  const [lx, lz] = lean,
+    n = Math.hypot(lx, 1, lz),
+    a = [lx / n, 1 / n, lz / n],
+    m = Math.hypot(1, lx),
+    b1 = [1 / m, -lx / m, 0],
+    b2 = [
+      b1[1] * a[2] - b1[2] * a[1],
+      b1[2] * a[0] - b1[0] * a[2],
+      b1[0] * a[1] - b1[1] * a[0],
+    ],
+    w = [q[0] + lx * q[1], q[1], q[2] + lz * q[1]],
+    dot = (x, y) => x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+  return [dot(w, b1), dot(w, a) - n * rise, dot(w, b2)];
 }
 /**
  * The shader's `zone(q)` for a surface fire (no crowns): density, heat (0 to 1), and the field v and height h (flame
@@ -133,14 +160,11 @@ export function zone(q, u, heatOf) {
   if (inner < -1.2) return { density: 0, heat: 0, v: -9, h };
   const s = u.s,
     rise = u.rise * u.time;
-  const wy = (q[1] - rise) / (2.2 * s);
-  const wx = vnoise3(q[0] / s + 31.7, wy, q[2] / s + 7.3) - 0.5,
-    wz = vnoise3(q[0] / s + 2.9, wy, q[2] / s + 43.1) - 0.5;
-  const p = [
-    q[0] / s + 1.4 * wx,
-    (q[1] - rise) / (2.6 * s),
-    q[2] / s + 1.4 * wz,
-  ];
+  const f = flowFrame(q, u.lean ?? [0, 0], rise);
+  const wy = f[1] / (2.2 * s);
+  const wx = vnoise3(f[0] / s + 31.7, wy, f[2] / s + 7.3) - 0.5,
+    wz = vnoise3(f[0] / s + 2.9, wy, f[2] / s + 43.1) - 0.5;
+  const p = [f[0] / s + 1.4 * wx, f[1] / (2.6 * s), f[2] / s + 1.4 * wz];
   const n = fbm(p[0], p[1], p[2]);
   const amp = mix(0.35, 1.25, smoothstep(0, 1.1, h));
   let v = inner + amp * (n - 0.5) * 2 - 0.55 * smoothstep(0.45, 1.55, h) + 0.25;
@@ -154,19 +178,18 @@ export function zone(q, u, heatOf) {
       smoothstep(0, 0.6, h + 0.2);
   }
   const fields = { v, h, n, p, wx, wz, q, u };
-  const gap = vnoise3(
-    along / (0.25 * L) + 11.3,
-    0.5 * u.f * u.time + 4.1 * u.seed,
-    27.9,
-  );
-  const lift = u.footLift ?? FOOT_LIFT;
+  const drift = 0.5 * u.f * u.time + 4.1 * u.seed,
+    gx = vnoise3(q[0] / (0.25 * L) + 11.3, drift, 27.9),
+    gz = vnoise3(q[2] / (0.25 * L) + 11.3, drift, 61.7),
+    lift = u.footLift ?? FOOT_LIFT,
+    trough = Math.max(
+      smoothstep(0.4, 0.8, u.sx / u.sy) * (2 * gx - 1),
+      smoothstep(0.4, 0.8, u.sy / u.sx) * (2 * gz - 1),
+      0,
+    );
   const density =
     smoothstep(0, 0.03, v) *
-    smoothstep(
-      0,
-      0.08,
-      h + 0.3 * (n - 0.5) - lift * Math.max(2 * gap - 1, 0),
-    );
+    smoothstep(0, 0.08, h + 0.3 * (n - 0.5) - lift * trough);
   const skin =
     0.57 * vnoise3(p[0] + 41.3, p[1] + 5.9, p[2] + 23.7) +
     0.29 * vnoise3(p[0] * 2.03 + 8.1, p[1] * 2.03 + 29.3, p[2] * 2.03 + 3.3) +
@@ -182,7 +205,7 @@ export function zone(q, u, heatOf) {
         0,
         1,
       );
-  return { density, heat, v, h };
+  return { density, heat, v, h, n };
 }
 /** The ramp's temperature for a heat x (Flame's default table: edge 1,000 K, core 2,200 K, cooling 1.2). */
 export const rampKelvin = (x, edge = 1000, core = 2200, cooling = 1.2) =>

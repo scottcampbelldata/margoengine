@@ -899,6 +899,13 @@ fn mccaffrey(h:f32)->f32 {
   let z=h*${FLAME_TIP.toFixed(2)};
   return min(1.0,select(${PLUME_SHARE.toFixed(7)}*pow(z,-5.0/3.0),${INTERMITTENT_SHARE.toFixed(7)}/z,z<=${FLAME_TIP.toFixed(2)}));
 }
+// A local point q (before the lean) in the flow's frame: metres across, along and across the axis the lean tilts the
+// flame to, the along coordinate moved back by the rise (the axis runs w (1 + lean^2)^(1/2) where the flame rises at w).
+fn flowFrame(q:vec3f,rise:f32)->vec3f {
+  let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);
+  let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);
+  return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));
+}
 fn zone(q:vec3f)->vec2f {
   let L=u.base.w;var h=q.y/L;
   if(h<u.box.z/L||h>${BOX_TOP.toFixed(2)}){return vec2f(0.0);}
@@ -923,8 +930,13 @@ fn zone(q:vec3f)->vec2f {
   inner+=0.3*u.motion.z*puff*smoothstep(0.1,0.9,h);
   if(inner<-1.2){return vec2f(0.0);}
   let s=u.motion.y;let rise=u.motion.x*u.eye.w;
-  let warp=vec3f(vnoise3(vec3f(q.x/s,(q.y-rise)/(2.2*s),q.z/s)+vec3f(31.7,0.0,7.3)),0.0,vnoise3(vec3f(q.x/s,(q.y-rise)/(2.2*s),q.z/s)+vec3f(2.9,0.0,43.1)))-vec3f(0.5,0.0,0.5);
-  let p=vec3f(q.x/s+1.4*warp.x,(q.y-rise)/(2.6*s),q.z/s+1.4*warp.z);
+  // The tongues are drawn in the flow's own frame: metres across, along and across the leaning flame's axis (an upright
+  // flame's frame is its local one). Drawn in the local frame before the lean, a leaning flame's tongues were sheared:
+  // (1 + lean^2) times longer than wide, 15 to 1 at a lean of 2.5 against 1.8 upright, so a wind-driven front read as
+  // streaks (KB-VFX-FLAMELOOK1).
+  let f=flowFrame(q,rise);
+  let warp=vec3f(vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(31.7,0.0,7.3)),0.0,vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(2.9,0.0,43.1)))-vec3f(0.5,0.0,0.5);
+  let p=vec3f(f.x/s+1.4*warp.x,f.y/(2.6*s),f.z/s+1.4*warp.z);
   let n=fbm(p);
   let amp=mix(0.35,1.25,smoothstep(0.0,1.1,h));
   var v=inner+amp*(n-0.5)*2.0-0.55*smoothstep(0.45,1.55,h)+0.25;
@@ -940,9 +952,13 @@ fn zone(q:vec3f)->vec2f {
   // lifts off the fuel in troughs about a quarter flame length along it, up to ${FOOT_LIFT} flame lengths, through the
   // flame's whole depth, drifting at half the puffing rate: the ground shows under them, instead of one straight edge
   // along the front (KB-VFX-FLAMELOOK1). A gap that varied across the depth too was filled by the flame behind it. A crown
-  // fire's foot lifts the same way (the town-street fronts are crown fires).
-  let gap=vnoise3(vec3f(along/(0.25*L)+11.3,0.5*u.turn.z*u.eye.w+4.1*u.look.w,27.9));
-  let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*max(2.0*gap-1.0,0.0));
+  // fire's foot lifts the same way (the town-street fronts are crown fires). A compact fire (a burning lot, a square
+  // stretch) is seen through from both sides, so it has troughs along each axis, each set straight through the other
+  // axis: with one set only, a camera looking along it saw a straight foot (the town-street lots at 24 and 34 m).
+  let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;
+  let gx=vnoise3(vec3f(q.x/(0.25*L)+11.3,drift,27.9));let gz=vnoise3(vec3f(q.z/(0.25*L)+11.3,drift,61.7));
+  let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);
+  let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);
   // Hottest low in the flame, over the burning fuel: McCaffrey's continuous zone holds the core's heat up to 0.4 L and
   // the intermittent tongues and plume cool above it (McCaffrey 1979; Butler et al. 2004). The scale ${HEAT_FALL} puts
   // the heat at L and at the tip (1.35 L) where the old straight fall (0.7 h) had it, so only the low flame changes.

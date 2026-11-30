@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  flowFrame,
   surfaceFlame,
   skinSamples,
   rampKelvin,
@@ -43,8 +44,16 @@ test("the shader still writes the expressions the twin mirrors", () => {
   for (const expression of [
     "let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));",
     "let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);",
-    "let gap=vnoise3(vec3f(along/(0.25*L)+11.3,0.5*u.turn.z*u.eye.w+4.1*u.look.w,27.9));",
-    "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*max(2.0*gap-1.0,0.0));",
+    "let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;",
+    "let gx=vnoise3(vec3f(q.x/(0.25*L)+11.3,drift,27.9));let gz=vnoise3(vec3f(q.z/(0.25*L)+11.3,drift,61.7));",
+    "let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);",
+    "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);",
+    "let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);",
+    "let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);",
+    "return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));",
+    "let f=flowFrame(q,rise);",
+    "let warp=vec3f(vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(31.7,0.0,7.3)),0.0,vnoise3(vec3f(f.x/s,f.y/(2.2*s),f.z/s)+vec3f(2.9,0.0,43.1)))-vec3f(0.5,0.0,0.5);",
+    "let p=vec3f(f.x/s+1.4*warp.x,f.y/(2.6*s),f.z/s+1.4*warp.z);",
     "var v=inner+amp*(n-0.5)*2.0-0.55*smoothstep(0.45,1.55,h)+0.25;",
   ])
     assert.ok(source.includes(expression), `flame.ts writes ${expression}`);
@@ -76,31 +85,37 @@ test("an optically thick flame shows a spread of temperatures like a measured fr
   );
 });
 
-test("a front's foot is ragged: the ground shows under troughs along the line", () => {
-  // The share of columns along the front where a ray at 0.06 flame lengths, straight through the whole depth, meets no
-  // flame: the ground shows there under the flame.
-  const open = (footLift) => {
-    let gaps = 0,
-      rays = 0;
-    for (const time of [0, 0.9, 2.1, 3.4])
-      for (const seed of [0, 0.37]) {
-        const u = { ...surfaceFlame({ time, seed }), footLift },
-          L = u.L;
-        for (let i = 0; i < 80; i++) {
-          const x = -0.8 * u.sx + (1.6 * u.sx * (i + 0.5)) / 80;
-          let hit = false;
-          for (
-            let z = u.sy + 0.3 * L;
-            z > -u.sy - 0.3 * L && !hit;
-            z -= 0.02 * L
-          )
-            hit = zone([x, 0.06 * L, z], u).density > 0.5;
-          rays++;
-          if (!hit) gaps++;
-        }
+/**
+ * The share of columns where a ray at 0.06 flame lengths, straight through the whole flame along its z axis (`along`
+ * "z") or x axis ("x"), meets no flame: the ground shows there under the flame.
+ */
+function open(footLift, { fp, L, along = "z", seeds = [0, 0.37] } = {}) {
+  let gaps = 0,
+    rays = 0;
+  for (const time of [0, 0.9, 2.1, 3.4])
+    for (const seed of seeds) {
+      const u = { ...surfaceFlame({ time, seed, fp, L }), footLift },
+        across = along === "z" ? u.sx : u.sy,
+        depth = along === "z" ? u.sy : u.sx;
+      for (let i = 0; i < 80; i++) {
+        const a = -0.8 * across + (1.6 * across * (i + 0.5)) / 80;
+        let hit = false;
+        for (
+          let d = depth + 0.3 * u.L;
+          d > -depth - 0.3 * u.L && !hit;
+          d -= 0.02 * u.L
+        )
+          hit =
+            zone(along === "z" ? [a, 0.06 * u.L, d] : [d, 0.06 * u.L, a], u)
+              .density > 0.5;
+        rays++;
+        if (!hit) gaps++;
       }
-    return gaps / rays;
-  };
+    }
+  return gaps / rays;
+}
+
+test("a front's foot is ragged: the ground shows under troughs along the line", () => {
   const straight = open(0),
     ragged = open(0.25);
   assert.equal(
@@ -112,4 +127,98 @@ test("a front's foot is ragged: the ground shows under troughs along the line", 
     ragged >= 0.1 && ragged <= 0.5,
     `the ground shows under part of the front: ${ragged.toFixed(3)}`,
   );
+});
+
+test("a compact fire's foot is ragged from both sides (KB-VFX-FLAMELOOK1)", () => {
+  // A burning town lot, 8.4 m square under a 10 m flame (timber-valley town-street, 24 m from the camera). With troughs
+  // along one axis only, a camera looking along that axis saw every trough filled by the flame behind it: none of the
+  // columns open (the shot's straight foot).
+  const seeds = Array.from({ length: 16 }, (_, k) => k * 0.173),
+    lot = { fp: [8.4, 8.4], L: 10, seeds };
+  for (const along of ["x", "z"]) {
+    const share = open(0.25, { ...lot, along });
+    assert.ok(
+      share >= 0.1 && share <= 0.5,
+      `seen along ${along}, the ground shows under part of the lot's flame: ${share.toFixed(3)}`,
+    );
+  }
+  // A long front seen down its line still shows a wall, as a real one does: its troughs run across the line only.
+  assert.equal(open(0.25, { fp: [86, 23], L: 33, along: "x" }), 0);
+});
+
+/** World correlation length (m, autocorrelation 0.5) of the tongue noise along the direction d through a flame leaning lx. */
+function correlation(u, lx, d) {
+  const step = 0.05,
+    runs = [];
+  for (let c = 0; c < 40; c++) {
+    const y0 = 2 + (c % 5) * 0.6,
+      z0 = -3 + Math.floor(c / 5) * 0.8,
+      row = [];
+    for (let k = -80; k < 80; k++) {
+      const W = [lx * y0 + d[0] * k * step, y0 + d[1] * k * step, z0];
+      row.push(zone([W[0] - lx * W[1], W[1], W[2]], u).n);
+    }
+    runs.push(row);
+  }
+  const all = runs.flat().filter((x) => x !== undefined),
+    mean = all.reduce((x, y) => x + y) / all.length,
+    vr = all.reduce((x, y) => x + (y - mean) ** 2, 0) / all.length;
+  for (let l = 0; l < 120; l++) {
+    let s = 0,
+      c = 0;
+    for (const r of runs)
+      for (let k = 0; k + l < r.length; k++)
+        if (r[k] !== undefined && r[k + l] !== undefined) {
+          s += (r[k] - mean) * (r[k + l] - mean);
+          c++;
+        }
+    if (s / c / vr < 0.5) return l * step;
+  }
+  return 120 * step;
+}
+
+test("a leaning flame's tongues keep their shape in the wind (KB-VFX-FLAMELOOK1)", () => {
+  // The flow frame moves no distances: it only turns the leaning flame's world (before the yaw) onto its axis.
+  const lean = [2.5, -0.8],
+    world = (q) => [q[0] + lean[0] * q[1], q[1], q[2] + lean[1] * q[1]],
+    pts = [
+      [0.3, 2, -1.1],
+      [-2, 5.5, 0.7],
+      [1.4, 0.2, 3],
+    ];
+  for (const p of pts)
+    for (const r of pts) {
+      const wp = world(p),
+        wr = world(r),
+        fp = flowFrame(p, lean, 0),
+        fr = flowFrame(r, lean, 0);
+      assert.ok(
+        Math.abs(
+          Math.hypot(wp[0] - wr[0], wp[1] - wr[1], wp[2] - wr[2]) -
+            Math.hypot(fp[0] - fr[0], fp[1] - fr[1], fp[2] - fr[2]),
+        ) < 1e-9,
+      );
+    }
+  // Its along axis is the flame's: a point up the axis moves only along it, by the axis's length.
+  const up = flowFrame([0, 1, 0], lean, 0);
+  assert.ok(Math.abs(up[0]) < 1e-12 && Math.abs(up[2]) < 1e-12);
+  assert.ok(Math.abs(up[1] - Math.hypot(lean[0], 1, lean[1])) < 1e-12);
+  // Upright it is the local frame, so an upright flame draws as before.
+  assert.deepEqual(flowFrame([0.4, 1.3, -2], [0, 0], 0.5), [0.4, 0.8, -2]);
+  // The tongue noise's world correlation lengths along and across the axis: drawn in the local frame, a lean of 2.5
+  // made them 6 m by 0.4 m, 15 to 1 against 1.8 upright (the town-street fronts' streaks).
+  const aspect = (lx) => {
+    const u = surfaceFlame({ L: 10, fp: [8.4, 8.4], lean: [lx, 0], time: 0.7 }),
+      n = Math.hypot(lx, 1),
+      m = Math.hypot(1, lx);
+    return correlation(u, lx, [lx / n, 1 / n, 0]) / correlation(u, lx, [1 / m, -lx / m, 0]);
+  };
+  const upright = aspect(0);
+  for (const lx of [1, 2.5]) {
+    const leaning = aspect(lx);
+    assert.ok(
+      leaning <= 1.25 * upright && leaning >= 0.75 * upright,
+      `at a lean of ${lx} the tongues are ${leaning.toFixed(2)} to 1 (upright ${upright.toFixed(2)})`,
+    );
+  }
 });
