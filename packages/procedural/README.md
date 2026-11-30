@@ -1587,7 +1587,10 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   normal map then carry a second square below the imposter's for the outline (twice as tall). The gap solver reads
   the tile and the outline together. All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
   box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
-  solid fronds.
+  solid fronds. With the imposter's normal map, `textures.bakedNormals` is `[false, false, true]` (scatter
+  `textures.bakedNormals`): the far cards' map holds the near tree's shading normals baked about each card, so under
+  `crownLight` they bend the face as drawn, not the crown blend the near sprays take, which shaded 55 percent of a far
+  Douglas-fir's pixels facing away (KB-PROCEDURAL-BOARDSPEC1).
 - `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the
   fronds by area): one cut-out texel over the frond's length, 4.4 mm on a Douglas-fir, 6.9 mm on a grand fir or larch,
   13.7 mm on a white pine, 2.7 mm on a young cedar. The near ring's shoots show as shoots only while this holds

@@ -1474,10 +1474,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/scatter/test/leaf-transmission.test.js` ("a baked ring reads Sky's reflection through its texels'
   spread ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas size ...", texel
   length). The earlier "ruled out" line above tested the same lobe while n . v was still the larger cause.
+- **Conifer far ring (2026-11-30):** `coniferLevels`' far cards carry a tangent-space map baked side on about each
+  card, and under `crownLight` they too bent the near sprays' crown blend: over tele3 frames of pole Douglas-firs and
+  grand firs (radius 250 against 3,000, the big crown x 480 to 660, y 0 to 360), n . v -0.059 (54.6 percent facing
+  away) against the near ring's 0.558 (3.8 percent). `coniferLevels` now sets `textures.bakedNormals: [false, false,
+  true]`: 0.583 (p50 0.685, 11.7 percent away), the specular sky term 0.00040 against 0.00039. The conifer bake still
+  stores unit texels, so its spread is not read. Regression: `packages/procedural/test/conifers.test.js` ("a conifer's
+  far cards name their normal map baked about each card ..."). Repro: lane C `.lane/oak/cf.mjs`, `.lane/oak/cf2.sh`,
+  `.lane/oak/cfm.py`.
 - **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
   times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
   the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
-  keeps the texel's roughness (core's direct GGX is not widened by the spread). Repro tools: lane C `.lane/oak/bs8.sh`
+  keeps the texel's roughness (core's direct GGX is not widened by the spread). The far conifer cards face away on
+  11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)

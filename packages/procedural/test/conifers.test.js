@@ -492,3 +492,15 @@ test("a live conifer's levels carry its shoots' size, the near ring's end on scr
   assert.equal(coniferLevels('douglas-fir', { age: 'pole', condition: 'snag' }).shoot, undefined);
   assert.equal(coniferLevels('douglas-fir', { age: 'pole', cutout: false }).shoot, undefined);
 });
+
+test("a conifer's far cards name their normal map baked about each card, so the crown light bends the face drawn (KB-PROCEDURAL-BOARDSPEC1)", () => {
+  // Measured 2026-11-30 on the GPU (tele3 frames over a meadow of pole Douglas-firs and grand firs, radius 250 against
+  // 3,000, each debug output over a frame drawing 1): the far cards bent the near sprays' crown blend by their side-on
+  // baked normals, so 55 percent of a far Douglas-fir's pixels shaded facing away (n . v -0.06 against the near
+  // ring's 0.56). Named as baked, they read 0.58 (11.7 percent away).
+  const levels = coniferLevels('douglas-fir', { age: 'pole' });
+  assert.ok(levels.textures?.normal, 'the far cards carry a normal map');
+  assert.deepEqual(levels.textures.bakedNormals, [false, false, true]);
+  // The near and middle sprays keep the crown blend: only the far ring is named.
+  assert.equal(coniferLevels('douglas-fir', { condition: 'burnt' }).textures?.bakedNormals, undefined);
+});

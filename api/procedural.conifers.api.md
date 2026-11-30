@@ -100,6 +100,7 @@ export interface ConiferLevels {
             },
             undefined
         ];
+        readonly bakedNormals?: readonly [boolean, boolean, boolean];
     };
     readonly sprays?: ConiferSprays;
     readonly shoot?: number;

@@ -1304,6 +1304,13 @@ export interface ConiferLevels {
       { readonly region: readonly [number, number, number, number]; readonly copies: readonly [number, number] },
       undefined,
     ];
+    /**
+     * With the imposter's normal map: [false, false, true], the far cards' map holds the near tree's shading normals
+     * baked about each card's plane (scatter's `textures.bakedNormals`), so with the crown light they bend the face as
+     * drawn. Bent through the crown blend the near sprays take, 55 percent of a far Douglas-fir's pixels shaded facing
+     * away (n . v -0.06 against the near ring's 0.56; KB-PROCEDURAL-BOARDSPEC1).
+     */
+    readonly bakedNormals?: readonly [boolean, boolean, boolean];
   };
   /** A live tree's crown gap and the spray density and width solved for it. */
   readonly sprays?: ConiferSprays;
@@ -1379,7 +1386,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     textures: {
       uvs: [sprays(near.canopy), sprays(middle.canopy), far],
       baseColor: grown?.image ?? imp.image,
-      ...(imp.normal ? { normal: grown?.normal ?? imp.normal } : {}),
+      ...(imp.normal ? { normal: grown?.normal ?? imp.normal, bakedNormals: [false, false, true] as const } : {}),
       alphaCutoff: 0.5,
       ...(region
         ? {
