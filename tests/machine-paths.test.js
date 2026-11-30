@@ -42,7 +42,21 @@ test('line numbers are reported and binary buffers are skipped', () => {
   assert.ok(!machinePathAllowed('docs/limits.md'));
 });
 
-test('no tracked file names an absolute machine path, except the allowed ones', () => {
-  const found = scanRepo().filter((line) => line.includes('absolute machine path'));
+test('no tracked file names an absolute machine path, except the allowed ones', async () => {
+  const found = (await scanRepo()).filter((line) => line.includes('absolute machine path'));
   assert.deepEqual(found, []);
+});
+
+// KB-BT2: a text is matched whole before it is split, so a text with no machine path is not split at all. A path at
+// the start or end of a line, with LF or CRLF endings, is still reported on its own line, and lines that pass alone
+// still pass side by side.
+test('a whole-text pre-check keeps every line-level finding, at line starts and ends, LF and CRLF', () => {
+  const found = [`${drive}\\Users\\x`, `${drive}/Development`, '/c/Users/name', 'ALEXSM~2'];
+  for (const eol of ['\n', '\r\n'])
+    for (const line of found) {
+      assert.deepEqual(machinePathLines(Buffer.from(['a', line, 'b'].join(eol))), [2], JSON.stringify(line));
+      assert.deepEqual(machinePathLines(Buffer.from(['a', 'b', line].join(eol))), [3], JSON.stringify(line));
+    }
+  const clean = ['packages/c', 'Users.ts', '%LOCALAPPDATA%~1', 'C:', 'Users', 'git diff HEAD~1', 'c/Users/'];
+  for (const eol of ['\n', '\r\n']) assert.deepEqual(machinePathLines(Buffer.from(clean.join(eol))), []);
 });

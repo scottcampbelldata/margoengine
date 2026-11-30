@@ -50,9 +50,16 @@ export function hasMachinePath(line) {
 /** The 1-based line numbers of a text that name a machine path; empty for a binary buffer. */
 export function machinePathLines(buffer) {
   if (buffer.subarray(0, 8192).includes(0)) return [];
-  const text = buffer.toString('utf8');
+  return machinePathTextLines(buffer.toString('utf8'));
+}
+
+/** machinePathLines for a text already decoded, so a scan that also reads the text decodes it once. */
+export function machinePathTextLines(text) {
   // Every pattern needs one of these, so a text with none of them is not split and matched line by line.
   if (!NEEDED.test(text)) return [];
+  // No pattern can match across a line break, and a line break next to a match passes each look-around as a line's
+  // start or end does, so a text where no pattern matches has no such line: it is not split and matched line by line.
+  if (!hasMachinePath(text)) return [];
   const lines = [];
   text.split('\n').forEach((line, i) => {
     if (hasMachinePath(line)) lines.push(i + 1);

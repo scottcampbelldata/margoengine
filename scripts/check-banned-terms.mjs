@@ -5,16 +5,20 @@
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { open } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { inflateRawSync } from 'node:zlib';
-import { machinePathAllowed, machinePathLines } from './machine-paths.mjs';
+import { machinePathAllowed, machinePathLines, machinePathTextLines } from './machine-paths.mjs';
 import { pdfText } from './pdf-text.mjs';
 
 const root = resolve(fileURLToPath(import.meta.url), '../..');
 const LIST = JSON.parse(readFileSync(resolve(root, 'scripts/banned-terms.json'), 'utf8'));
-/** Deterministic work counts of this process, for the regression test: hashes computed. */
-export const work = { hashes: 0 };
+/**
+ * Deterministic work counts of this process, for the regression tests: hashes computed, files opened and bytes read by
+ * the default reader, bytes decoded as text, and the most reads one scan had in flight at once.
+ */
+export const work = { hashes: 0, filesRead: 0, bytesRead: 0, bytesDecoded: 0, maxInFlight: 0 };
 const hash = (word) => {
   work.hashes++;
   return createHash('sha256').update(`margo-banned:${word}`).digest('hex').slice(0, 24);
@@ -84,16 +88,20 @@ export function hitsInLine(line) {
   return found;
 }
 
+// A buffer with a NUL in its first HEAD bytes is binary: scan() and machinePathLines() look no further into it.
+const HEAD = 8192;
+const binary = (buffer) => buffer.subarray(0, HEAD).includes(0);
+
 /** Every hit in a text, as `{ line, id }`; empty for a binary buffer. */
 export function scan(buffer) {
-  if (buffer.subarray(0, 8192).includes(0)) return [];
+  return binary(buffer) ? [] : scanText(buffer.toString('utf8'));
+}
+
+function scanText(text) {
   const hits = [];
-  buffer
-    .toString('utf8')
-    .split('\n')
-    .forEach((line, i) => {
-      for (const id of hitsInLine(line)) hits.push({ line: i + 1, id });
-    });
+  text.split('\n').forEach((line, i) => {
+    for (const id of hitsInLine(line)) hits.push({ line: i + 1, id });
+  });
   return hits;
 }
 
@@ -148,54 +156,110 @@ const tracked = () =>
     .filter(Boolean);
 
 /**
- * Scans `files` (every tracked file by default), read through `read`; returns `path:line: banned term <id>` messages.
- * With `named`, a file that does not exist is a problem; in a full scan a tracked file deleted in the working tree is
- * skipped.
+ * Reads one file for the scan. A binary file (a NUL in its first HEAD bytes) is read no further than that head unless
+ * `whole` (a PDF or a demo zip, whose contents are scanned): scan() and machinePathLines() find nothing in a binary
+ * buffer whatever follows its head.
  */
-export function scanRepo(read = (path) => readFileSync(path), files = tracked(), named = false) {
-  const out = [];
-  for (const file of files) {
-    for (const id of new Set(hitsInPath(file)))
-      out.push(`${file}: banned term ${id} in the file or folder name; rename or remove it`);
-    const termsAllowed = allowed(file),
-      pathsAllowed = machinePathAllowed(file);
-    if (termsAllowed && pathsAllowed) continue;
-    let data;
-    try {
-      data = read(resolve(root, file));
-    } catch (error) {
-      // A tracked file deleted in the working tree has nothing to scan. Any other read failure (a file another process
-      // holds open mid-write, EBUSY or EPERM on Windows) would skip a file unscanned, so it fails, naming the reason.
-      if (error?.code === 'ENOENT' && !named) continue;
-      if (error?.code === 'ENOENT') {
-        out.push(`${file}: no such file; a file named on the command line must exist, fix the path`);
-        continue;
-      }
-      out.push(`${file}: could not be read (${error?.code ?? error}); rerun once the process writing it has finished`);
-      continue;
+export async function readForScan(path, whole) {
+  const handle = await open(path, 'r');
+  try {
+    work.filesRead++;
+    const head = Buffer.allocUnsafe(HEAD);
+    const { bytesRead } = await handle.read(head, 0, HEAD, 0);
+    work.bytesRead += bytesRead;
+    // A short read of a local file is its end.
+    if (bytesRead < HEAD || (!whole && head.includes(0))) return head.subarray(0, bytesRead);
+    const data = Buffer.allocUnsafe(Math.max((await handle.stat()).size, HEAD));
+    head.copy(data);
+    let at = HEAD;
+    while (at < data.length) {
+      const { bytesRead: n } = await handle.read(data, at, data.length - at, at);
+      if (!n) break;
+      at += n;
     }
-    if (file.startsWith('demos/') && file.endsWith('.zip')) {
-      if (!termsAllowed) out.push(...zipProblems(file, data));
-      continue;
-    }
-    if (file.endsWith('.pdf')) {
-      if (termsAllowed) continue;
-      const text = pdfText(data);
-      if (text === null) out.push(`${file}: no readable text; the banned-terms check must be able to read every PDF`);
-      else
-        for (const { id } of scan(Buffer.from(text)))
-          out.push(`${file}: banned term ${id} in the printed text; remove it from the page it is printed from`);
-      continue;
-    }
-    if (!pathsAllowed)
-      for (const line of machinePathLines(data))
-        out.push(
-          `${file}:${line}: absolute machine path; name a sibling checkout as ../name, a tool cache by its environment variable (see scripts/machine-paths.mjs)`,
-        );
-    if (termsAllowed) continue;
-    for (const { line, id } of scan(data))
-      out.push(`${file}:${line}: banned term ${id}; remove it from this public file (see scripts/banned-terms.json)`);
+    work.bytesRead += at - HEAD;
+    return data.subarray(0, at);
+  } finally {
+    await handle.close();
   }
+}
+
+// On Windows each open of a file costs about 1.5 ms of on-access scanning, so 33,500 opens one after another took 50 s
+// of a quiet run and past the 5-minute cap on a loaded one (KB-BT2). The reads overlap; findings keep the file order.
+const READS_IN_FLIGHT = 16;
+
+/**
+ * Scans `files` (every tracked file by default), read through `read(path, whole)` (sync or async); resolves to
+ * `path:line: banned term <id>` messages in file order. With `named`, a file that does not exist is a problem; in a
+ * full scan a tracked file deleted in the working tree is skipped.
+ */
+export async function scanRepo(read = readForScan, files = tracked(), named = false) {
+  const results = new Array(files.length);
+  let next = 0,
+    inFlight = 0;
+  const lane = async () => {
+    while (next < files.length) {
+      const i = next++;
+      work.maxInFlight = Math.max(work.maxInFlight, ++inFlight);
+      try {
+        results[i] = await scanFile(read, files[i], named);
+      } finally {
+        inFlight--;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(READS_IN_FLIGHT, files.length) }, lane));
+  return results.flat();
+}
+
+async function scanFile(read, file, named) {
+  const out = [];
+  for (const id of new Set(hitsInPath(file)))
+    out.push(`${file}: banned term ${id} in the file or folder name; rename or remove it`);
+  const termsAllowed = allowed(file),
+    pathsAllowed = machinePathAllowed(file);
+  if (termsAllowed && pathsAllowed) return out;
+  const zip = file.startsWith('demos/') && file.endsWith('.zip'),
+    pdf = file.endsWith('.pdf');
+  let data;
+  try {
+    data = await read(resolve(root, file), zip || pdf);
+  } catch (error) {
+    // A tracked file deleted in the working tree has nothing to scan. Any other read failure (a file another process
+    // holds open mid-write, EBUSY or EPERM on Windows) would skip a file unscanned, so it fails, naming the reason.
+    if (error?.code === 'ENOENT' && !named) return out;
+    if (error?.code === 'ENOENT') {
+      out.push(`${file}: no such file; a file named on the command line must exist, fix the path`);
+      return out;
+    }
+    out.push(`${file}: could not be read (${error?.code ?? error}); rerun once the process writing it has finished`);
+    return out;
+  }
+  if (zip) {
+    if (!termsAllowed) out.push(...zipProblems(file, data));
+    return out;
+  }
+  if (pdf) {
+    if (termsAllowed) return out;
+    const text = pdfText(data);
+    if (text === null) out.push(`${file}: no readable text; the banned-terms check must be able to read every PDF`);
+    else
+      for (const { id } of scan(Buffer.from(text)))
+        out.push(`${file}: banned term ${id} in the printed text; remove it from the page it is printed from`);
+    return out;
+  }
+  if (binary(data)) return out;
+  // Decoded once for both scans (each used to decode it again).
+  work.bytesDecoded += data.length;
+  const text = data.toString('utf8');
+  if (!pathsAllowed)
+    for (const line of machinePathTextLines(text))
+      out.push(
+        `${file}:${line}: absolute machine path; name a sibling checkout as ../name, a tool cache by its environment variable (see scripts/machine-paths.mjs)`,
+      );
+  if (termsAllowed) return out;
+  for (const { line, id } of scanText(text))
+    out.push(`${file}:${line}: banned term ${id}; remove it from this public file (see scripts/banned-terms.json)`);
   return out;
 }
 
@@ -205,10 +269,10 @@ export function scanRepo(read = (path) => readFileSync(path), files = tracked(),
  * the scan (git ls-files failing on a locked index, say). The exit code is set, never `process.exit`, so nothing
  * written is cut off.
  */
-export function main({ scanAll = scanRepo, log = console.log, error = console.error } = {}) {
+export async function main({ scanAll = scanRepo, log = console.log, error = console.error } = {}) {
   let problems;
   try {
-    problems = scanAll();
+    problems = await scanAll();
   } catch (failure) {
     const reason = `check:banned-terms could not finish the scan: ${failure?.stack ?? failure}`;
     error(reason);
@@ -256,5 +320,5 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (usage) {
     console.error(`check:banned-terms: ${usage.message}`);
     process.exitCode = 2;
-  } else process.exitCode = main({ scanAll: () => scanRepo(undefined, files, files !== undefined) });
+  } else process.exitCode = await main({ scanAll: () => scanRepo(undefined, files, files !== undefined) });
 }

@@ -2,7 +2,7 @@
 // its list never holds them. The words are written here in base64 or character codes, because this file is scanned too.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import test from 'node:test';
 import { deflateRawSync, deflateSync } from 'node:zlib';
 import { hitsInLine, hitsInPath, main, scan, scanRepo, selectFiles, work } from '../scripts/check-banned-terms.mjs';
@@ -131,7 +131,7 @@ test('the text a PDF shows is read through its fonts, so a banned name in a prin
 
 // PR #885 put a demo download on main whose README held a banned name: the zip is binary, so only its copy on disk was
 // reported (3eb5f2dd23).
-test("a banned name inside a demo's download zip is reported, and an unreadable zip fails", () => {
+test("a banned name inside a demo's download zip is reported, and an unreadable zip fails", async () => {
   const name = Buffer.from('source/README.md'),
     text = Buffer.from(['one', `see ${banned[1]}`].join(String.fromCharCode(10))),
     data = deflateRawSync(text),
@@ -148,14 +148,14 @@ test("a banned name inside a demo's download zip is reported, and an unreadable 
   end.writeUInt16LE(1, 10);
   end.writeUInt32LE(30 + name.length + data.length, 16);
   const zip = Buffer.concat([local, name, data, central, name, end]);
-  const found = scanRepo(() => zip, ['demos/downloads/example.zip']);
+  const found = await scanRepo(() => zip, ['demos/downloads/example.zip']);
   assert.equal(found.length, 1, found.join(' / '));
   assert.ok(found[0].startsWith('demos/downloads/example.zip!source/README.md:2: banned term '), found[0]);
-  assert.match(scanRepo(() => zip.subarray(0, 40), ['demos/downloads/example.zip'])[0], /unreadable zip/);
+  assert.match((await scanRepo(() => zip.subarray(0, 40), ['demos/downloads/example.zip']))[0], /unreadable zip/);
 });
 
-test('no tracked file, and no tracked PDF page, contains a banned term', () => {
-  assert.deepEqual(scanRepo(), []);
+test('no tracked file, and no tracked PDF page, contains a banned term', async () => {
+  assert.deepEqual(await scanRepo(), []);
 });
 
 test('the name of the block game is reported alone, possessive, and inside a hyphenated compound', () => {
@@ -169,21 +169,21 @@ test('the name of the block game is reported alone, possessive, and inside a hyp
 // KB-BT1 (2026-11-11): an L3b gate saw `check:banned-terms` exit 1 with no output, then pass on a rerun. Problems went
 // to stderr only, an error that stopped the scan had no line of the check's own, and a tracked file that could not be
 // read (another process writing it) was skipped unscanned. Every non-zero exit now names its reason on both streams.
-test('every failure of the check names its reason on stdout and stderr; an unreadable file fails, a deleted one is skipped', () => {
-  const run = (scanAll) => {
+test('every failure of the check names its reason on stdout and stderr; an unreadable file fails, a deleted one is skipped', async () => {
+  const run = async (scanAll) => {
     const log = [],
       error = [];
-    const code = main({ scanAll, log: (line) => log.push(line), error: (line) => error.push(line) });
+    const code = await main({ scanAll, log: (line) => log.push(line), error: (line) => error.push(line) });
     return { code, log: log.join('\n'), error: error.join('\n') };
   };
-  const clean = run(() => []);
+  const clean = await run(() => []);
   assert.deepEqual([clean.code, clean.error], [0, '']);
   assert.match(clean.log, /none in tracked files/);
-  const hits = run(() => ['a.md:3: banned term 0123; remove it']);
+  const hits = await run(() => ['a.md:3: banned term 0123; remove it']);
   assert.equal(hits.code, 1);
   assert.match(hits.error, /a\.md:3: banned term 0123/);
   assert.match(hits.log, /1 problem\(s\)/);
-  const stopped = run(() => {
+  const stopped = await run(() => {
     throw Object.assign(new Error('git ls-files: index.lock exists'), { code: 'EGIT' });
   });
   assert.equal(stopped.code, 1);
@@ -191,7 +191,7 @@ test('every failure of the check names its reason on stdout and stderr; an unrea
   assert.match(stopped.error, /could not finish the scan/);
   const busy = Object.assign(new Error('resource busy or locked'), { code: 'EBUSY' }),
     gone = Object.assign(new Error('no such file'), { code: 'ENOENT' });
-  const found = scanRepo(
+  const found = await scanRepo(
     (path) => {
       if (/README\.md$/.test(path)) throw busy;
       if (/LICENSE$/.test(path)) throw gone;
@@ -232,7 +232,7 @@ test('a path pair is found after a long run, after another path and next to punc
     assert.deepEqual(hitsInLine(text), alone, text.slice(-60));
 });
 
-test('--files and --changed select the files to scan; a named file with a banned name is reported', () => {
+test('--files and --changed select the files to scan; a named file with a banned name is reported', async () => {
   assert.equal(selectFiles([]), undefined);
   assert.deepEqual(selectFiles(['--files', 'a.md', 'b.md']), ['a.md', 'b.md']);
   assert.deepEqual(
@@ -244,9 +244,9 @@ test('--files and --changed select the files to scan; a named file with a banned
     ['a.md', 'c.md'],
   );
   assert.throws(() => selectFiles(['--files']), /at least one path/);
-  assert.deepEqual(scanRepo(undefined, ['package.json']), []);
+  assert.deepEqual(await scanRepo(undefined, ['package.json']), []);
   assert.notDeepEqual(
-    scanRepo(
+    await scanRepo(
       () =>
         Buffer.from(`about ${repo}
 `),
@@ -256,12 +256,12 @@ test('--files and --changed select the files to scan; a named file with a banned
   );
 });
 
-test('a file named on the command line that does not exist fails; a tracked file deleted in a full scan is skipped', () => {
+test('a file named on the command line that does not exist fails; a tracked file deleted in a full scan is skipped', async () => {
   const gone = () => {
     throw Object.assign(new Error('gone'), { code: 'ENOENT' });
   };
-  assert.deepEqual(scanRepo(gone, ['docs/deleted.md']), []);
-  const named = scanRepo(gone, ['docs/typo.md'], true);
+  assert.deepEqual(await scanRepo(gone, ['docs/deleted.md']), []);
+  const named = await scanRepo(gone, ['docs/typo.md'], true);
   assert.equal(named.length, 1);
   assert.match(named[0], /^docs\/typo\.md: no such file/);
 });
@@ -277,4 +277,58 @@ test('no tracked source file holds a NUL byte (it would make grep and scan() tre
     files.filter((f) => existsSync(f) && readFileSync(f).includes(0)),
     [],
   );
+});
+
+// KB-BT2 (2026-11-29): a full scan hit the 5-minute cap on the laptop, so lanes pushed without it. Profiled: 33,541 files
+// were opened one after another (about 1.5 ms each on Windows, 50 s of a quiet run), every binary was read whole (690 MB
+// of the 1.34 GB read) to look at its first 8 KiB, and every text was decoded twice. The reads now overlap, a binary
+// stops at its head, and a text is decoded once. The findings must not change: the default reader against a plain
+// whole-file read, on planted text, CRLF, binary, late-NUL, edge-size, PDF and empty files.
+test('the overlapped head-first reader finds exactly what a whole-file read finds, reading only the head of a binary', async () => {
+  const dir = `test-results/banned-terms-kbbt2-${process.pid}`;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  try {
+    const machine = [word(67) + ':', word(85, 115, 101, 114, 115), 'someone'].join(word(92)); // a drive path into a home folder
+    const text = (s) => Buffer.from(s);
+    const fixtures = {
+      'a.md': text(`ok\n${repo}\n`),
+      'crlf.txt': text(`one\r\nsee ${banned[0]}\r\nat ${machine}\r\n`),
+      'head.bin': Buffer.concat([Buffer.from([0]), Buffer.alloc(1 << 20, 32), text(`\n${repo}\n`)]),
+      'late.txt': Buffer.concat([
+        text(`x\n${banned[1]}\n`),
+        Buffer.alloc(9000, 32),
+        Buffer.from([0]),
+        text(`\n${repo}`),
+      ]),
+      'edge.txt': Buffer.concat([Buffer.alloc(8192 - repo.length - 1, 32), text(`\n${repo}`)]),
+      'edge-nul.txt': Buffer.concat([Buffer.alloc(8191, 32), Buffer.from([0]), text(`\n${repo}`)]),
+      'doc.pdf': pdf(`loads ${banned[1]} files`),
+      'empty.md': Buffer.alloc(0),
+    };
+    for (const [name, data] of Object.entries(fixtures)) writeFileSync(`${dir}/${name}`, data);
+    for (let i = 0; i < 40; i++) writeFileSync(`${dir}/many-${i}.md`, `line ${i}\n${i % 7 ? 'fine' : repo}\n`);
+    const files = [...Object.keys(fixtures), ...Array.from({ length: 40 }, (_, i) => `many-${i}.md`)].map(
+      (name) => `${dir}/${name}`,
+    );
+    const whole = await scanRepo((path) => readFileSync(path), files, true);
+    for (const expected of ['a.md:2: banned', 'crlf.txt:2: banned', 'crlf.txt:3: absolute', 'late.txt:2: banned'])
+      assert.ok(
+        whole.some((p) => p.includes(expected)),
+        `${expected} in ${whole.join(' / ')}`,
+      );
+    assert.ok(whole.some((p) => p.includes('edge.txt:2: banned')) && !whole.some((p) => p.includes('edge-nul.txt:')));
+    assert.ok(whole.some((p) => p.includes('doc.pdf: banned term')) && !whole.some((p) => p.includes('head.bin')));
+    work.maxInFlight = 0;
+    const read = work.bytesRead;
+    assert.deepEqual(await scanRepo(undefined, files, true), whole);
+    assert.equal(work.maxInFlight, 16);
+    const sizes = Object.entries(fixtures).map(([name, data]) =>
+      name === 'head.bin' || name === 'edge-nul.txt' ? 8192 : data.length,
+    );
+    const many = files.slice(-40).reduce((sum, path) => sum + readFileSync(path).length, 0);
+    assert.equal(work.bytesRead - read, sizes.reduce((a, b) => a + b, 0) + many);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
