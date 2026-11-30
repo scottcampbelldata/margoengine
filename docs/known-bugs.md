@@ -3274,7 +3274,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   The fixed kernel adds Mage mid s11 (3 against 2). The floor is to be measured again on one pinned commit through the
   freeze guard (rulings R10 and R11), not compared against floor v2.
 
-### Open 2026-11-30: kernel commit f125479f01 moved 20 of the 63 ragdoll push cells and put Ranger's and Mage's middle bands over floor v2 (KB-RAGDOLL-DAMPKICKCELLS1, ragdoll, physics kernel)
+### Closed 2026-11-30 by trace: kernel commit f125479f01 moved 20 of the 63 ragdoll push cells and put Ranger's and Mage's middle bands over floor v2 (KB-RAGDOLL-DAMPKICKCELLS1, ragdoll, physics kernel)
 
 - **Owner:** physics lane P, DYN-01 (Claude (laptop) claim, docs/physics-work-queue.md), by the manager's ruling of
   2026-11-30: a kernel commit that moves the ragdoll cells and puts main over the floor gets an Open per-figure row against
@@ -3307,15 +3307,79 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   seeds 1/7/11: before 14/24/48, 13/23/48, 14/23/49; after 14/26/47, 14/25/45, 14/24/49. The other 43 cells hold their
   counts. Over floor v2 after the commit: Ranger middle (1 on every seed against 0) and Mage middle s1 and s7 (4 and 3
   against 2).
-- **Cause so far:** not traced. f125479f01 splits the damping into a half before the substep's loads and a half after its
-  relaxing passes, in place of one implicit factor on the kicked speed. Which cell moves which way, and whether the new damping or the old
-  one is the truer on a standing figure pushed, is not known.
+- **Variants:** kernels built from main's kernel sources at 870347b72e (after 0a53f6b3f7) in copies outside the tree,
+  with the flags, environment and wasm-opt of `npm run build:physics-kernel`, each swapped into a copy of one frozen
+  pair of physics and ragdoll dists (scripts/freeze-dist.mjs from a clean tree on 870347b72e, guard passing): (a) main;
+  (b) main with f125479f01's damping undone in `integrate.rs` (the implicit factor 1 / (1 + c h) back on the kicked
+  speeds in `integrate_velocities`, the two `damp_speeds` halves out), nothing else. (a) steps Mage left 0.9 m/s seed 1
+  bit for bit as the committed blueprint (world hashes equal on all 360 frames), so the guarded frozen copy (stale guard
+  on) was measured as (a). Scripts and logs: `.lane/dkc-trace`. The kernels of 0239d1bf7c and of KB-PHYS-FOURPLATE1
+  (47d4d2e7a7), both after the pin, step Mage left 0.9 m/s seed 1 (and 0239d1bf7c's Knight forward 1.5 m/s seed 7) bit
+  for bit as (a), so the trace holds on them.
+- **The 20 cells, measured on the two variants** (falls of 20 pushes, the row's two tables beside them):
+
+  | Figure | Band | Seed | Before (cd8ab9c3ec) | After (3884dda716) | Old damping (b) | Main (a) |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | Ranger | middle | 1, 7, 11 | 0, 0, 0 | 1, 1, 1 | 1, 1, 1 | 1, 1, 1 |
+  | Mage | middle | 1, 7, 11 | 2, 1, 1 | 4, 3, 2 | 0, 1, 1 | 4, 3, 3 |
+  | RiggedFigure | middle | 1, 7, 11 | 7, 7, 7 | 6, 6, 6 | 7, 7, 7 | 7, 6, 6 |
+  | Seed-san | low | 7 | 10 | 11 | 11 | 11 |
+  | Knight | high | 1, 7 | 4, 4 | 3, 3 | 4, 3 | 3, 2 |
+  | Barbarian | high | 7 | 1 | 0 | 1 | 0 |
+  | Ranger | high | 1, 11 | 3, 3 | 4, 4 | 4, 4 | 4, 4 |
+  | Mage | high | 1, 7 | 4, 3 | 3, 4 | 5, 4 | 3, 3 |
+  | Seed-san | high | 7, 11 | 16, 17 | 15, 16 | 15, 16 | 15, 16 |
+  | RiggedFigure | high | 7 | 18 | 17 | 18 | 18 |
+
+  On today's kernel the damping alone moves 10 of the 20 cells: Mage middle (0/1/1 to 4/3/3, more falls), Mage high s1
+  and s7, Knight high s1 and s7, Barbarian high s7 and RiggedFigure middle s7 and s11 (fewer). The other 10 now read the
+  same on both: their moves in the row's pair came with 0abfaa7eef's anchor rule, which 583902ec28 took out
+  (KB-RAGDOLL-FINECONECELLS1), and with it Ranger middle is 1 on both dampings. Main (a) reads floor v3's main counts on
+  all 20 (0a53f6b3f7 moved none of them), so every one holds floor v3.
+
+- **Trace:** Mage pushed left at 0.9 m/s, seed 1 (main has fallen by frame 270, after 8 steps; old damping is still on
+  its feet at frame 360, 12 steps), world hash and every contact column each frame. They part at frame 1, in the settle,
+  on all 18 bodies, as every bone has damping (linear 0.05 / s, angular 0.8 / s, 8 substeps at 60 Hz): 4.8e-7 m in pose,
+  4.3e-4 rad/s in spin, foot.r point 0's normal impulse 3.202e-2 against 3.204e-2. Through the settle the gap holds at 2
+  to 4e-5 m in pose and does not grow; it is a steady offset of the stance (below), not a drift. The push at frame 121
+  starts the growth: 1.5e-4 m at frame 130, 4.3e-4 at 160, 1.6e-3 at 170, 7.5e-3 at 190, an e-fold about every 15
+  frames. The first discrete difference is a speculative floor contact of the spine at frame 123 (normal impulse 0 in
+  both); the first that matters is at frame 194, where old damping starts its second step and main does not yet; from
+  there the step timings part and main falls. The same cell with the 1e-6 step-height nudge of the floors on main's
+  kernel steps as main until a step begins (the nudge acts only in a step), is 1.4e-6 m off at frame 150, grows at the
+  same rate (1.4e-6 at 150 to 1.4e-4 at 220, 8.8e-3 at 260), and falls as main does; the damping's 3e-5 m at the push is
+  about 20 times the nudge's seed and enters 20 frames sooner, so it reaches a step decision the nudge does not. Which
+  pushes of a cell fall is that sensitive; no cell is moved by a fault.
+- **Mage middle is a draw, not a lean:** its three seeds move the hull points by up to 4 rounding steps, far less than
+  the damping's 3e-5 m, so they repeat one outcome and do not sample the cell (old damping with the nudge reads 1/1/1,
+  main with it 4/4/3). With the hull points moved by up to 4096 steps (about 1e-4 m, the size of the damping's offset),
+  12 seeds each, the pushes that differ fall as often on both: left 0.9 main 12/12, old 11/12; left 0.95 7/12 and 8/12;
+  right 0.95 3/12 and 4/12 (22 and 23 of 36). The seeds of the sweep happen to put old damping in a standing pocket of
+  left 0.9 (it falls on seed 7 only), not on the far side of a moved threshold.
+- **Why the new damping is the right one for a figure that stands:** damping v' = -c v gives no force on a body at rest,
+  so a body at rest carries all its loads on what holds it. The old step took c h / (1 + c h) off every load a substep
+  applies (gravity, forces, torques) before the contacts and joints answered, so at rest that share was held up by the
+  damping, not the floor. Measured on a 1 m box resting on the rig's floor (8 substeps at 60 Hz, no sleep), the floor's
+  normal impulse over m g h: old 0.9998958 at c = 0.05 (1 / (1 + c h) = 0.9998958) and 0.9896873 at c = 5 (0.9896907);
+  main 1.0000000 and 0.9999964. On the standing figures (frames 61 to 120, last substep): Mage 0.9997416 main against
+  0.9996485 old, Knight 1.0000288 against 0.9999061, the gaps 9.3e-5 and 1.23e-4 against c h / (1 + c h) = 1.04e-4 at
+  linear damping 0.05; by the code the balance's stance torques (`addTorque`, kicked in `integrate_velocities`) were cut
+  the same way by angular damping 0.8, 1.66e-3 of each. That is the settle's steady offset. In split form the damping's
+  own flow fixes v = 0, so a rest state of the loads and constraints is a fixed point of both halves and the split keeps
+  it exactly; a steady-state error is left only where a steady state is not a fixed point of each part (R. L. Speth, W.
+  H. Green, S. MacNamara, G. Strang, "Balanced Splitting and Rebalanced Splitting", SIAM J. Numer. Anal. 51(6), 2013,
+  https://doi.org/10.1137/120878641; G. Strang, "On the construction and comparison of difference schemes", SIAM J.
+  Numer. Anal. 5(3), 1968). The old step folds the damping into the load's kick, so its rest state is shifted by c h /
+  (1 + c h) of the load. The second half acts after the relaxing passes with linear and angular factors that differ
+  (0.05 and 0.8 / s), so the speeds a step reports stand off a joint by about (0.8 - 0.05) h / 2 = 7.8e-4 of the speed
+  the turning gives the joint's point; the next substep's solve takes that out before any pose moves, so no joint opens
+  and no pose follows it.
 - **Floor:** floor v3 (KB-RAGDOLL-SEEDSANMID1's bullet "Floor v3, the D2 floor on the fixed kernel", main 4ba7326d3b) now holds
   Ranger mid 1 (v2 0) and Mage mid 4 (v2 2, the D2 table's 1). A new floor does not close this row.
-- **Done when:** a trace of one moved cell (for example Mage pushed left at 0.9 m/s, seed 1, middle band, main against
-  the kernel with the old damping, world hash and contact columns each frame) shows the movement is the right one, or
-  shows the wrong one and it is fixed in the kernel with a regression test. Only a trace closes it; no floor, table or
-  count does.
+- **Closed by trace, no kernel change:** the movement is the right one. f125479f01 took out a damping force on bodies at
+  rest (c h / (1 + c h) of every load a substep applies), which moved every figure's stance by 2 to 4e-5 m; a push grows
+  that offset at the same rate as any other perturbation, to a different step timing and a different outcome where the
+  push is near its fall threshold. The kernel stays as it is.
 
 ### Fixed 2026-11-30: since 0abfaa7eef a plate of two or four colliders slid more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
 
