@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25372263,
+  "total": 25372284,
   "history": [
     {
       "date": "2026-10-24",
@@ -17159,6 +17159,12 @@
       "commit": "pending",
       "reason": "structure-elastic: a face whose fibres are all elastic is folded, its fibres' forces, matrix products and energy from their moments (the same sums to rounding at a fifth of the work, 2.4 times fewer spring evaluations on a struck wall): 10,828 to 12,147 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure uses it; a split would load a second entry for each.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 9,427 -> 9,739 B gzip: overlapping vents merged into one column over their craters' union.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18069,7 +18075,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7986,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 9718,
+    "@margoengine/physics/gravity-current": 9739,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
     "@margoengine/physics/hydraulics": 7937,

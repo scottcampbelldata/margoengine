@@ -539,6 +539,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       K = this.grains.length,
       col = this.surgeColumn,
       fractions = new Array<number>(K);
+    // Each charge gone off: its place, crater, column volume this step (its own pour schedule) and dust.
+    const vents: { x: number; z: number; R: number; volume: number; dust: number }[] = [];
     for (let i = 0; i < n; i++) {
       const e = i * EXPLOSION_WORDS,
         t0 = source[e + 3]!;
@@ -560,14 +562,76 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
         size = craterSize(energy, source[e + 7]! * pow(energy, 1 / 3), col.ground, this.g);
       if (size.volume === 0) continue;
       const R = size.radius,
-        // The column: what the vented gas fills at the ground's pressure, over the crater (or a fixed height if given).
-        H = col.height !== undefined ? col.height * R : (col.vented * source[e + 5]!) / (101325 * Math.PI * R * R);
+        // The column: what the vented gas fills at the ground's pressure (or a fixed height over the crater if given).
+        volume = col.height !== undefined ? col.height * R * Math.PI * R * R : (col.vented * source[e + 5]!) / 101325;
       // A charge that vents nothing (contained) raises no column.
-      if (!(H > 0)) continue;
-      const // The dust: a share of the thrown mass, as solids of each class's density, spread through the column.
-        dust = (col.dust * (col.ground.ejected ?? 0.6) * size.volume * col.ground.density) / (Math.PI * R * R * H);
-      for (let k = 0; k < K; k++) fractions[k] = (col.shares[k]! * dust) / this.grains[k]!.density;
-      this.pour(source[e]!, source[e + 2]!, R, H * share, fractions, col.temperature, s, ledger, area);
+      if (!(volume > 0)) continue;
+      vents.push({
+        x: source[e]!,
+        z: source[e + 2]!,
+        R,
+        volume: volume * share,
+        // The dust: a share of the thrown mass, m^3 of solids at the ground's density per kg of grain.
+        dust: col.dust * (col.ground.ejected ?? 0.6) * size.volume * col.ground.density * share,
+      });
+    }
+    if (!vents.length) return;
+    // Charges whose craters overlap vent as one column: the group's volume and dust over the union of its craters (a
+    // row's trench, two charges a breath apart), each charge still pouring on its own schedule.
+    const group = vents.map((_, i) => i),
+      root = (i: number): number => (group[i] === i ? i : (group[i] = root(group[i]!)));
+    for (let i = 0; i < vents.length; i++)
+      for (let j = i + 1; j < vents.length; j++) {
+        const a = vents[i]!,
+          b = vents[j]!;
+        if (hypot(a.x - b.x, a.z - b.z) < a.R + b.R) group[root(i)] = root(j);
+      }
+    const { columns, rows, width, depth, centre } = this.shape,
+      dx = width / columns,
+      dz = depth / rows;
+    for (let g = 0; g < vents.length; g++) {
+      if (root(g) !== g) continue;
+      const members = vents.filter((_, i) => root(i) === g);
+      let volume = 0,
+        dust = 0;
+      for (const m of members) {
+        volume += m.volume;
+        dust += m.dust;
+      }
+      // The footprint: every cell whose centre lies in any member's crater.
+      const cells: number[] = [];
+      for (let c = 0; c < columns; c++)
+        for (let r = 0; r < rows; r++) {
+          const x = centre[0] - width / 2 + (c + 0.5) * dx,
+            z = centre[1] - depth / 2 + (r + 0.5) * dz;
+          if (members.some((m) => hypot(x - m.x, z - m.z) <= m.R)) cells.push(c + columns * r);
+        }
+      if (!cells.length) continue;
+      const height = volume / (cells.length * area);
+      for (let k = 0; k < K; k++) fractions[k] = (col.shares[k]! * dust) / volume / this.grains[k]!.density;
+      this.pourCells(cells, height, fractions, col.temperature, s, ledger, area);
+    }
+  }
+
+  /** Fills `cells` by `height` m of current with `fractions` at `T` K, into the ledger. */
+  private pourCells(
+    cells: readonly number[],
+    height: number,
+    fractions: readonly number[],
+    T: number,
+    s: ReturnType<GravityCurrentSolver['arrays']>,
+    ledger: Float64Array,
+    area: number,
+  ): void {
+    const K = this.grains.length;
+    for (const j of cells) {
+      s.h[j]! += height;
+      for (let k = 0; k < K; k++) {
+        s.hs[k]![j]! += fractions[k]! * height;
+        ledger[LEDGER_HEAD + 4 * k]! += fractions[k]! * height * area;
+      }
+      s.hs[K]![j]! += T * height;
+      ledger[0]! += height * area;
     }
   }
 

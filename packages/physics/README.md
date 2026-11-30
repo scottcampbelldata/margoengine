@@ -11317,12 +11317,14 @@ Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('curr
 - carries `surge.dust` of the thrown mass as dust (default 0.03), split over the grain classes by `surge.shares`;
 - pours over `surge.duration` s (default 10), from the end of the step the charge goes off in.
 
-These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2 (24 percent RMS, measured to the dust's visible edge, optical depth 1.5 a h / r of 1). The furthest each surge reaches, against the measured:
+Charges whose craters overlap (a row's trench, two charges a breath apart) vent as one column: their vented volumes over the union of their craters, each still pouring on its own schedule.
 
-- Delta: 190 m, measured 228 m (fitted);
-- Alfa, 17.7 m down at 0.0178 K/m: about 110 m, measured 97 m (not fitted);
-- Charlie, 20.2 m down at 0.015 K/m: about 83 m, measured 87 m (not fitted);
-- Dugout's row of five 20 t charges 13.7 m apart, in neutral air: about 240 m, where the report corrects its surge to 403 m in neutral air (320 m measured in its morning air). Five single columns side by side do not carry a row's merged surge; the report's own W^0.3 scaling predicted 395 m.
+These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2 (24 percent RMS, measured to the dust's visible edge, optical depth 1.5 a h / r of 1). The furthest each surge reaches, against the actual radius and Rohrer's pre-shot prediction by 0.3-power scaling from Danny Boy (his Table II):
+
+- Delta (fitted): 190 m, actual 228 m, predicted 180 m;
+- Charlie, 20.2 m down at 0.015 K/m (not fitted): about 90 m, actual 86 m, predicted 36 m;
+- Alfa, 17.7 m down at 0.0178 K/m (not fitted): about 117 m, actual 98 m, predicted 90 m (the prediction nearer here);
+- Dugout's row of five 22.4 t charges 13.7 m apart (PNE-600F), one column over their trench, in neutral air (not fitted): about 268 m, actual 320 m, where the report's own neutral-air prediction was 395 m.
 
 ```ts
 import { CRATER_GROUNDS } from '@margoengine/physics/crater';

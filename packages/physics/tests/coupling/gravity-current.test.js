@@ -72,9 +72,6 @@ test("a charge's base surge restores from a snapshot taken before the charge wen
 test('a base surge pours its whole column, at once or over its duration, whichever solver steps first', () => {
   const size = craterSize(2000 * 4.184e6 * 1.09, 4, CRATER_GROUNDS.drySoil, 9.81),
     big = { columns: 64, rows: 64, width: 128, depth: 128, centre: [0, 0] };
-  let cells = 0;
-  for (let c = 0; c < 64; c++)
-    for (let r = 0; r < 64; r++) if (Math.hypot(-64 + (c + 0.5) * 2, -64 + (r + 0.5) * 2) <= size.radius) cells++;
   for (const duration of [0, 1])
     for (const first of ['explosion', 'current']) {
       const world = new PhysicsWorld({ rate: { num: 24, den: 1 }, gravity: [0, -9.81, 0] }),
@@ -94,7 +91,7 @@ test('a base surge pours its whole column, at once or over its duration, whichev
       adds[first]();
       adds[first === 'explosion' ? 'current' : 'explosion']();
       world.advance(72);
-      const column = cells * 4 * 8 * size.radius; // 8 crater radii tall, as asked
+      const column = 8 * size.radius * Math.PI * size.radius ** 2; // 8 crater radii tall over the crater, as asked
       assert.ok(
         Math.abs(current.ledgerTotals().released / column - 1) < 1e-12,
         `${duration} s, ${first} first: ${current.ledgerTotals().released} of ${column}`,
@@ -193,4 +190,27 @@ test('a dense core feeds its cloud by suspension, the same mass across both solv
 test('a dense core and its cloud: a snapshot and restore re-runs both bit for bit', async () => {
   const worlds = await Promise.all([avalanche(), avalanche()]);
   seekEqualsContinuous(() => worlds.shift().world, { frames: 300, at: 240 });
+});
+
+test('charges whose craters overlap vent as one column: their volumes over the union of their craters, none stacked', () => {
+  // Two 2 t charges 4 m down, 8 m apart (their craters overlap), at the same instant, poured at once: the bed under the
+  // pair holds one even column, their summed vented volume over the cells within either crater, where two columns side
+  // by side would stand twice as deep where the craters overlap.
+  const grid = { columns: 64, rows: 64, width: 128, depth: 128, centre: [0, 0] },
+    world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] }),
+    current = new GravityCurrentSolver('current', 'explosion'),
+    charges = new ExplosionSolver();
+  world.add(charges, {
+    charges: [-4, 4].map((x) => ({ position: [x, -4, 0], time: 0.1, mass: 2000, depth: 4 })),
+  });
+  world.add(new TerrainBed(), { ...grid, elevations: () => 0 });
+  world.add(current, { bed: grid, grains: [{ diameter: 5e-5, density: 2700 }], surge: { duration: 0 } });
+  world.advance(8);
+  const vented = (charges.charge(0).air + charges.charge(1).air) * (4 / 101325),
+    released = current.ledgerTotals().released;
+  assert.ok(Math.abs(released / vented - 1) < 1e-12, `${released} m^3 of the ${vented} m^3 vented`);
+  // The middle, inside both craters, stands no deeper than a cell inside only one.
+  const middle = current.sample(32, 32).depth,
+    side = current.sample(32 - 5, 32).depth;
+  assert.ok(middle > 0 && Math.abs(middle / side - 1) < 0.2, `middle ${middle} m, side ${side} m`);
 });
