@@ -918,7 +918,6 @@ fn flowFrame(q:vec3f,rise:f32)->vec3f {
   let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);
   return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));
 }
-// The flame's time at the pixel being marched (march sets it): the clock, spread over the shutter's slice.
 var<private> now:f32;
 fn zone(q:vec3f)->vec2f {
   let L=u.base.w;var h=q.y/L;
@@ -1026,9 +1025,7 @@ fn rayOf(i:Out,margin:f32,top:f32,glow:bool)->Ray {
 struct March {glow:vec3f,trans:f32,middle:f32,surface:f32}
 fn march(o:vec3f,d:vec3f,t0:f32,t1:f32,pixel:vec2f,stopAt:f32)->March {
   var m:March;m.glow=vec3f(0.0);m.trans=1.0;m.middle=t0;m.surface=-1.0;
-  // Each pixel draws the flame at its own time in the slice of the shutter this draw stands for (u.time.x seconds,
-  // centred on the clock): sub-frames then join into one blur of the moving tongues, not stepped copies of them
-  // (distributed ray tracing's time samples, Cook, Porter and Carpenter 1984; KB-VFX-FLAMESMEAR1). 0 draws the clock.
+  // The pixel's own time in this draw's shutter slice (KB-VFX-FLAMESMEAR1).
   now=u.eye.w+(hash3(vec3i(vec2i(pixel),i32(u.extra.x)+7919))-0.5)*u.time.x;
   // Steps no longer than STEP_LENGTH flame lengths (at least STEPS a ray), so a grazing ray shows no layers; the
   // march strides two steps through empty air and stops once the flame is opaque (MAX_STEPS at most).
@@ -1551,7 +1548,10 @@ export class Flame implements EnginePlugin {
     // or motion-blur sub-frame moves it, and a frame drawn again at the same time draws the same picture.
     u[EXTRA] = Math.floor(this.clock * 240) % 4096;
     u[EXTRA + 1] = o.crowns ?? 0;
-    // The seconds each pixel's time spreads over: `shutter` of the time since the draw before (KB-VFX-FLAMESMEAR1).
+    // The seconds each pixel's time spreads over: `shutter` of the time since the draw before. march() sets the WGSL
+    // private `now` that zone() reads to the clock plus a per-pixel hash times this, centred, so sub-frames join into one
+    // blur of the tongues, not stepped copies (distributed ray tracing's time samples, Cook, Porter and Carpenter 1984;
+    // KB-VFX-FLAMESMEAR1).
     u[TIME] = (o.shutter ?? 0) * this.since;
     // A crown fire's trees: the column's radius at its base (the crown's, in spacings, less the 0.096 spacing the
     // luminous surface stands outside the column value's zero) and the height it merges at, metres.
