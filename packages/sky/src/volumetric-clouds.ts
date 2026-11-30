@@ -22,6 +22,7 @@ import type { SkyFireSpot } from './base.js';
 import {
   CLOUD_LAYER_NAME,
   isCloudLayerName,
+  cloudDeckBeam,
   cloudDeckTransmittance,
   cloudLayerFor,
   type CloudLayer,
@@ -36,6 +37,7 @@ import type { RainShafts } from './rain-shafts.js';
 export {
   CLOUD_LAYER_NAME,
   isCloudLayerName,
+  cloudDeckBeam,
   cloudDeckTransmittance,
   cloudLayerFor,
   cloudTransmission,
@@ -121,8 +123,9 @@ export interface VolumetricCloudSky {
    */
   environmentLightLayer?: GPUTexture | undefined;
   /**
-   * Set by the clouds (`dimLight`, default on) to the share of a light at elevation sine `up` their deck passes
-   * (`Sky.deck`): the sky scales its sun light and its moonlight under the cloud by it.
+   * Set by the clouds (`dimLight`, default on) to the share of a light at elevation sine `up` their deck passes still a
+   * beam (`Sky.deck`, `cloudDeckBeam`): the sky scales its sun light and its moonlight under the cloud by it, and the
+   * deck's light map carries the rest the deck passes, scattered, as its glow.
    */
   deck?: ((up: number) => number) | undefined;
 }
@@ -199,9 +202,10 @@ export interface VolumetricCloudOptions {
    */
   stepCap?: number;
   /**
-   * Dim the sky's sun and moon light under the deck by the share of it a deck of this coverage, thickness and density
-   * passes (`cloudDeckTransmittance`: the two-stream bound 1 / (1 + tau (1 - g) / 2), g 0.85), as the engine light
-   * takes them, with no cloud shadows wired. Give `false` when `volumetricCloudShadows` already shades the scene.
+   * Dim the sky's sun and moon light under the deck to the share of it a deck of this coverage, thickness and density
+   * passes still a beam (`cloudDeckBeam`: the gaps' and exp(-tau) of the cloud's), as the engine light takes them, with
+   * no cloud shadows wired; what the deck scatters down instead lights the scene as the deck's glow in its light map,
+   * so an overcast gives soft, weak shadows. Give `false` when `volumetricCloudShadows` already shades the scene.
    * Default true; needs the `sky` option.
    */
   dimLight?: boolean;
@@ -1321,8 +1325,8 @@ export class VolumetricClouds implements EnginePlugin {
   // The upper deck's maps the linked deck pipeline's bind group reads (rebuilt when they change).
   private deckOver?: GPUTexture;
   /**
-   * The share of a light at elevation sine `up` the deck passes (`cloudDeckTransmittance` of the options' layer), or 1
-   * with `dimLight: false`. Handed to the sky as its `deck`.
+   * The share of a light at elevation sine `up` the deck passes still a beam (`cloudDeckBeam` of the options' layer),
+   * or 1 with `dimLight: false`. Handed to the sky as its `deck`.
    */
   private readonly deckOf = (up: number): number => {
     if (this.options.dimLight === false) return 1;
@@ -1333,7 +1337,7 @@ export class VolumetricClouds implements EnginePlugin {
       const p = this.engine?.camera.position ?? [0, 0, 0];
       layer.coverage *= Math.min(1, loadedStorm!.coverOver(storm, p[0], p[2], this.seconds, layer.top - layer.bottom));
     }
-    const own = cloudDeckTransmittance(layer, up),
+    const own = cloudDeckBeam(layer, up),
       upper = this.upper();
     return upper ? own * upper.deckOf(up) : own;
   };
@@ -1677,18 +1681,18 @@ export class VolumetricClouds implements EnginePlugin {
     v[55] = flash?.intensity ?? 0;
     v.set(flash?.color ?? [0.75, 0.82, 1], 56);
     v[59] = flash?.radius ?? 200;
-    // The deck's light as the scene takes it (Sky.environmentLightLayer): with dimLight the engine's sun and moon
-    // lights already carry what the deck passes of them (Sky.deck), so their part stays out; without it, their part
-    // comes in matched to the engine lights in the sky's units, which the sky's lighting takes into the engine's by
+    // The deck's light as the scene takes it (Sky.environmentLightLayer): its sun and moon part, what it scatters of
+    // them, always comes in (with dimLight the engine's sun and moon carry only the beam the deck passes, Sky.deck, so
+    // nothing is counted twice; it was left out under dimLight, so an overcast's scattered sunlight fell as a hard beam
+    // and its shadows were black), matched to the engine lights in the sky's units, which the sky's lighting takes into the engine's by
     // Sky.lightScale with the rest of the map (KB-SKY-SUNUNITS1; a sky without one takes the map as engine units): the
     // sun's zenith irradiance in sky units is the sky lighting's intensity over that scale, the moon's is the moon light
     // over it, where the clouds take 4 pi times sunIntensity and 4 pi times 0.15 of them.
-    const dim = o.dimLight !== false && !!sky,
-      k = v[23],
+    const k = v[23],
       scale = sky?.lightScale ?? 1,
       intensity = sky?.options.lighting ? (sky.options.lighting.intensity ?? 1) : 0;
-    v[61] = dim || !(k > 0) || !(scale > 0) ? 0 : intensity / scale / (4 * Math.PI * k);
-    v[62] = dim || !(scale > 0) ? 0 : 1 / (4 * Math.PI * 0.15) / scale;
+    v[61] = !(k > 0) || !(scale > 0) ? 0 : intensity / scale / (4 * Math.PI * k);
+    v[62] = !(scale > 0) ? 0 : 1 / (4 * Math.PI * 0.15) / scale;
     // The ground's albedo times the share of the light the deck passes to it (cloudDeckTransmittance at the sun's height).
     v[63] = (o.groundAlbedo ?? defaults.groundAlbedo) * cloudDeckTransmittance(layer, Math.max(v[21], 0.1));
     writeVeil(v, sky);

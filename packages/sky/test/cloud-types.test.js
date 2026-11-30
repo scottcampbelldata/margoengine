@@ -5,6 +5,7 @@ import {
   cloudLayerFor,
   cloudTypeWeights,
   cloudTransmission,
+  cloudDeckBeam,
   cloudDeckTransmittance,
 } from '@margoengine/sky/volumetric-clouds';
 
@@ -177,7 +178,34 @@ test("temporal 'auto' moves the march start only when the scene has TAA", () => 
   clouds.dispose();
 });
 
-test('the deck dims the sky sun and its moonlight under the cloud by cloudDeckTransmittance, and lets go', () => {
+test('an overcast casts soft, weak shadows: the beam falls with cover, the scattered glow takes the rest', () => {
+  // The sun's light under a deck: its beam (the gaps' and exp(-tau) of the cloud's, cloudDeckBeam) casts shadows; what
+  // the deck scatters down (cloudDeckTransmittance less the beam) and the clear sky's own diffuse light (0.15 of the
+  // clear-day total, Erbs, Klein and Duffie 1982, as the sky's Preetham light takes it) light the shadows. The shadow's
+  // contrast, (beam + diffuse) / diffuse, falls as the cover rises, to almost none under a full deck. The deck's whole
+  // transmittance went to the beam (KB-CLOUD-DECKLIGHT1's split), so a 95 percent overcast at Fauld's winter noon (the
+  // sun 14 degrees up) lit 4.5 times as bright as its shadows and drew them black.
+  const up = Math.sin((14 * Math.PI) / 180),
+    clearDiffuse = 0.15,
+    contrast = (coverage) => {
+      const layer = { ...cloudLayerFor({ cloud: 1 }), bottom: 1000, top: 1600, coverage },
+        beam = cloudDeckBeam(layer, up) * (1 - clearDiffuse),
+        diffuse = (cloudDeckTransmittance(layer, up) - cloudDeckBeam(layer, up)) * (1 - clearDiffuse) + clearDiffuse;
+      return (beam + diffuse) / diffuse;
+    },
+    covers = [0, 0.3, 0.6, 0.8, 0.95, 1],
+    each = covers.map(contrast);
+  for (let k = 1; k < each.length; k++) assert.ok(each[k] < each[k - 1], `cover ${covers[k]}: ${each.map((c) => c.toFixed(2))}`);
+  assert.ok(each[0] > 5 && each[4] < 1.5 && each[5] < 1.01, each.map((c) => c.toFixed(2)).join(' '));
+  // The beam is never more than the deck passes, and all of it with no cover.
+  for (const coverage of covers) {
+    const layer = { ...cloudLayerFor({ cloud: 1 }), coverage };
+    assert.ok(cloudDeckBeam(layer, up) <= cloudDeckTransmittance(layer, up) + 1e-12);
+  }
+  assert.equal(cloudDeckBeam({ coverage: 0, bottom: 1000, top: 1600, density: 0.05 }, up), 1);
+});
+
+test('the deck dims the sky sun and its moonlight under the cloud to the beam it passes, cloudDeckBeam, and lets go', () => {
   const plain = new Sky({ hours: 10, timeScale: 0, lighting: {} }),
     ph = tracedGPU();
   ph.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
@@ -187,8 +215,8 @@ test('the deck dims the sky sun and its moonlight under the cloud by cloudDeckTr
   const { sky, clouds, frame } = harness({ weather: { cloud: 1 } });
   assert.equal(sky.deck !== undefined, true, 'the clouds hand the sky their deck');
   frame();
-  const want = cloudDeckTransmittance(cloudLayerFor({ cloud: 1 }), sky.sun[1]);
-  assert.ok(want < 0.6 && want > 0.3, String(want));
+  const want = cloudDeckBeam(cloudLayerFor({ cloud: 1 }), sky.sun[1]);
+  assert.ok(want < 0.01, String(want));
   assert.ok(
     Math.abs(sky.lights[0].direction[3] / clear - want) < 1e-5,
     `${sky.lights[0].direction[3] / clear} vs ${want}`,

@@ -6,6 +6,7 @@ import {
   VolumetricClouds,
   CLOUD_FLOATS,
   CLOUD_LAYER_NAME,
+  cloudDeckBeam,
   cloudDeckTransmittance,
   isCloudLayerName,
   layerOf,
@@ -152,11 +153,11 @@ test("the sky's deck is the product of both layers, and the deck's own again onc
   await scud.ready;
   frame(h, sky, deck, scud);
   const both = sky.deck(0.8),
-    alone = cloudDeckTransmittance(layerOf(deck.options), 0.8) * cloudDeckTransmittance(layerOf(scud.options), 0.8);
+    alone = cloudDeckBeam(layerOf(deck.options), 0.8) * cloudDeckBeam(layerOf(scud.options), 0.8);
   assert.ok(Math.abs(both - alone) < 1e-12, `${both} against ${alone}`);
   scud.dispose();
   frame(h, sky, deck);
-  assert.ok(Math.abs(sky.deck(0.8) - cloudDeckTransmittance(layerOf(deck.options), 0.8)) < 1e-12);
+  assert.ok(Math.abs(sky.deck(0.8) - cloudDeckBeam(layerOf(deck.options), 0.8)) < 1e-12);
   deck.dispose();
   assert.equal(sky.deck, undefined);
 });

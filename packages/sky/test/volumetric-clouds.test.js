@@ -112,8 +112,10 @@ test('the deck lights the scene once: a light-only map, and the sun and moon onl
   assert.match(code(h), /var deckLight:texture_storage_2d<rgba16float,write>/);
   const v = clouds['values'];
   assert.equal(v[23], Math.fround(0.55), 'the default sun on the clouds');
-  assert.equal(v[61], 0, 'dimLight: the engine sun carries the sun under the deck');
-  assert.equal(v[62], 0, 'dimLight: the moon under the deck is the engine moon');
+  // Under dimLight the engine sun and moon carry only the beam the deck passes (cloudDeckBeam), so the map takes what
+  // the deck scatters of them, matched as without dimLight; leaving it out drew an overcast's shadows black.
+  assert.ok(Math.abs(v[61] - 1) < 1e-6, 'dimLight: the deck scatters the sun into the map');
+  assert.ok(Math.abs(v[62] - Math.fround(0.55 / (0.15 * 2))) < 1e-6, 'dimLight: and the moon');
   assert.ok(
     Math.abs(v[63] - 0.2 * cloudDeckTransmittance(layerOf(clouds.options), sky.sun[1])) < 1e-6,
     'albedo x share',

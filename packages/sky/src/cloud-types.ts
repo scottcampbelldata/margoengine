@@ -170,6 +170,19 @@ export function cloudDeckTransmittance(layer: CloudLayer, up: number): number {
   const tau = (layer.density * (layer.top - layer.bottom) * 0.35) / Math.max(0.1, Math.min(1, up));
   return 1 - layer.coverage + layer.coverage * cloudTransmission(tau);
 }
+/**
+ * The share of a light the deck passes still a beam, the direct light that casts shadows: the sky not covered passes
+ * all of it, the covered part only what crosses the cloud unscattered, exp(-tau) of the same optical depth as
+ * {@link cloudDeckTransmittance} (Beer-Lambert). The rest of what the deck passes, coverage times (cloudTransmission -
+ * exp(-tau)), comes down scattered, as the deck's glow, a diffuse light from the whole cloud base: under a full thick
+ * deck no beam is left (CIE overcast sky, type 1), so nothing casts a hard shadow.
+ * @example cloudDeckBeam({ coverage: 0.95, bottom: 1000, top: 1600, density: 0.05 }, 0.3); // 0.05
+ */
+export function cloudDeckBeam(layer: CloudLayer, up: number): number {
+  if (!(up > 0) || !(layer.coverage > 0)) return 1;
+  const tau = (layer.density * (layer.top - layer.bottom) * 0.35) / Math.max(0.1, Math.min(1, up));
+  return 1 - layer.coverage + layer.coverage * Math.exp(-tau);
+}
 /** The plugin name of a cloud layer, and the prefix (with a colon after it) every other layer's name starts with. */
 export const CLOUD_LAYER_NAME = 'sky:volumetric-clouds';
 /** Whether a plugin name is a cloud layer's: `'sky:volumetric-clouds'` or `'sky:volumetric-clouds:<anything>'`. */

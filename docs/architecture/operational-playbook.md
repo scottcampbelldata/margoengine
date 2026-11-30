@@ -11396,6 +11396,16 @@ base-shape samples per lit cloud sample (frame times diagnostic only: 373, 7.8 a
 against 354, 10.3 and 11.0 before, on a loaded machine). Missing: 3D transport (side leakage from finite clouds), a
 reference renderer or photograph, and one unit for the sky map and the engine sun (KB-SKY-SUNUNITS1).
 
+
+2026-11-30, the overcast's shadows: the engine sun under the deck carried the deck's whole two-stream share as a beam
+(Sky.deck), and the deck's light map left out the sunlight the deck scatters, so a 95 percent overcast at a low winter
+sun lit about 4.5 times as bright as its shadows and drew them black. The sun now carries only the beam the deck passes,
+`cloudDeckBeam` (the gaps' share plus exp(-tau) of the cloud's, Beer-Lambert), and the light map always takes the sun
+and moon light the deck scatters, matched to the engine lights as without `dimLight`, so each part of the light reaches
+the scene once. Evidence: CPU tests (sky cloud-types: the shadow contrast (beam + diffuse) / diffuse falls with cover,
+from above 5 clear to under 1.5 at 95 percent; the deck hook is the beam; the map's sun part is on under `dimLight`).
+Missing: a measured GPU shadow contrast under the deck; the Fauld fr065 rerender is the visual check.
+
 ## Scud under a rain deck: two linked cloud layers (section 5 evidence, 2026-11-28)
 
 GPU maths change in `packages/sky/src/volumetric-clouds.ts` and the lazy `packages/sky/src/scud-field.ts`, both

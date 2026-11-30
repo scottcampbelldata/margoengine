@@ -436,8 +436,9 @@ they march their deck from the camera into a 64 × 32 map in the sky's layout (f
 the same light, moon and flash as the view) and set it as `sky.environmentLayer`: the sky draws its reflection map
 again with the deck over it (at frame-graph order 3.5, after the clouds took their own light from the clear map and
 before Water reflects it). The scene's light takes a second map, `sky.environmentLightLayer`: the same deck holding only
-the light no engine light carries, its sky light and its flash, and with `dimLight` off its sun and moon light matched
-to the engine lights (the sky lighting's `intensity` over 4 pi `sunIntensity`), so each light reaches the scene once.
+the light no engine light carries, its sky light, its flash and the sun and moon light it scatters, matched to the
+engine lights (the sky lighting's `intensity` over 4 pi `sunIntensity`): with `dimLight` the engine sun and moon carry
+only the beam the deck passes (`cloudDeckBeam`), so each light reaches the scene once.
 The `lighting` map takes it before its mips and harmonics, so a lightning flash inside the deck lights the ground, and
 under a stratus deck (share 0.44 at noon) a grey block's sunlit top reads 0.51 of its clear level (until 2026-11-17 it
 read 0.93: the deck's sun light came in again on top of the dimmed engine sun). Coverage 0 or `dispose()` gives the sky
@@ -467,7 +468,7 @@ over the empty sky.
 | `temporal` | 'auto' | a new march start each frame, for TAA to average: `'auto'` is on when the scene has `@margoengine/taa` (a plugin named `taa`), `true` always, `false` never |
 | `erosion` | 1 | the amount of fine erosion on the cloud edges (0 to 2): 0 leaves clean rounded outlines, 2 doubles the ragged detail; live |
 | `stepCap` | 150 | the longest march step near the camera, metres (10 to 10,000): past it the steps grow with distance (below) |
-| `dimLight` | true | dim the sky's sun and moonlight under the deck by `cloudDeckTransmittance` (`Sky.deck`); `false` when `volumetricCloudShadows` already shades the scene |
+| `dimLight` | true | dim the sky's sun and moonlight under the deck to the beam it passes, `cloudDeckBeam` (`Sky.deck`), its scattered light coming from the deck's glow; `false` when `volumetricCloudShadows` already shades the scene |
 | `maxDistance` | 80,000 | longest stretch of each view ray marched inside the layer, metres, from where it enters (as Unreal's tracing max distance) |
 | `sunIntensity` | 0.55 | the sun's irradiance on the clouds over 4 pi, in the sky's units: the sun that makes the clear noon sky give 0.165 of the light on level ground, the diffuse fraction of a clear sky (Erbs, Klein and Duffie 1982); 1.6 until 2026-11-17 |
 | `groundAlbedo` | 0.2 | albedo of the ground under the clouds (fresh snow 0.8, grass 0.25, forest 0.1): it sends the share of the sun and sky the deck passes back up into the base; live (the sky's own `groundAlbedo` feeds only its Bruneton tables) |
@@ -493,9 +494,11 @@ console.log(storm.top, share.toFixed(2));
 1 / (1 + tau (1 - g) / 2) with g 0.85 (Meador and Weaver 1980; Bohren 1987): 0.73 at tau 5, 0.4 at 20, 0.14 at 80.
 `cloudDeckTransmittance(layer, up)` applies it to a layer (its optical depth along a light at elevation sine `up`,
 `density` times thickness times 0.35, the mean of the density profile, over `up`, at least 0.1) and to the share of the
-sky it covers. With `dimLight` on (the default) and a `sky`, the clouds set `sky.deck` to it: the sky scales its sun
-light (`lights[0]`) and its moonlight under the cloud (`moonUnderClouds`, in place of `lighting.moon.cloudCover`) by it,
-so a scene under an overcast deck is lit as overcast with no cloud shadows wired; the moon's own light above the deck
+sky it covers. `cloudDeckBeam(layer, up)` is the part of it still a beam, the gaps' and exp(-tau) of the cloud's: the
+direct light that casts shadows. With `dimLight` on (the default) and a `sky`, the clouds set `sky.deck` to the beam: the
+sky scales its sun light (`lights[0]`) and its moonlight under the cloud (`moonUnderClouds`, in place of
+`lighting.moon.cloudCover`) by it, and the rest the deck passes lights the scene as the deck's glow in its light map, so
+a scene under an overcast deck is lit as overcast, its shadows soft and weak, with no cloud shadows wired; the moon's own light above the deck
 (which lights the cloud tops and the disc) stays. `dispose()` or `dimLight: false` gives the sky its full sun back.
 
 **Steps that grow with distance.** A view ray's `steps` samples sit at t_k = start + L ((k + j) / n)^p, L the stretch
