@@ -1360,7 +1360,9 @@ console.log(down < level);
 A pixel below the horizon that nothing was drawn on (the scene ends before the horizon, as a terrain does past its
 far plane or its edge) takes the fog at infinity, its colour times the `lightDecay` factor for a hidden ground, so the
 world's end shows as haze, not as the sky's own horizon colour (KB-SKY-BAREBELOW1). The sky above the horizon is the
-sky's.
+sky's. With the sky-coloured haze (no `color`) that fill meets the sky without an edge, clouds included
+(KB-SKY-BARECLOUD1). A fixed `color` is drawn as given, so pick the sky's own horizon colour or leave it out: any
+other colour ends in a straight edge at the horizon wherever the scene stops short of it.
 
 A sky-coloured haze (no `color`) holds the clear air's own Rayleigh scattering, `rayleigh` (red, green and blue per
 metre at sea level, default `[5.802e-6, 1.3558e-5, 3.31e-5]`, Hillaire 2020 Table 1, thinning by e every 8 km of the

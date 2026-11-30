@@ -365,6 +365,13 @@ test('distance fog borrows scene depth, caches resources and rebinds after resiz
   // The sky above the horizon is left alone; a bare pixel below it is fogged to infinity (KB-SKY-BAREBELOW1).
   assert.match(fog().fragment.module.code, /let bare=d<=0\.0;[^]*if\(bare&&offset\.y>=0\.0\)\{discard;/);
   assert.equal(fog().fragment.targets[0].blend.color.dstFactor, 'one-minus-src-alpha');
+  // Under a cloud sheet that fill is the sky at the horizon, the sheet included, and the cloud underside's share is
+  // for surfaces only: Horse at the Ridge showed a darker band with a ruler-straight top (KB-SKY-BARECLOUD1).
+  assert.match(
+    fog().fragment.module.code,
+    /if\(bare\)\{color=cloudSky\(color,color,normalize\(vec3f\(ray\.x,0\.0001,ray\.z\)\),0\.002\);\}/,
+  );
+  assert.match(fog().fragment.module.code, /if\(!bare&&frame\.moonColor\.w>0\.0&&frame\.clouds\.x>0\.0\)\{let under=/);
   const cached = { ...h.counts };
   for (let i = 0; i < 20; i++) h.frame();
   assert.equal(h.counts.groups, cached.groups);

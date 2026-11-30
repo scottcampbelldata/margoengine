@@ -12,6 +12,22 @@ declare const GPUTextureUsage: { TEXTURE_BINDING: number };
 // The haze's sky colour before the exposure, and the same seen through a look's low layer (KB-SKY-NIGHTRIDGE1).
 const PLAIN_HAZE = ' color=color*exp2(frame.settings.y);}',
   LAYER_HAZE = ' color=hazeLayer(color,ray)*exp2(frame.settings.y);}';
+// A bare pixel below the horizon is the haze at infinity, which meets the sky at the horizon: it takes what the sky
+// draws there, the cloud sheet thinned into the distance included, and not the cloud underside's share that surfaces
+// under a cover take, which left a darker band with a ruler-straight top below the horizon (KB-SKY-BARECLOUD1). The
+// footprint, in radians, is wide enough that the sheet's grazing path filters to its mean. A look's low layer is
+// hazeLayer's, so under one the sheet is taken from above it (cloudSkyAbove).
+const CLEAR_FILL = 'color=skyRadiance(normalize(vec3f(ray.x,max(0.0001,ray.y),ray.z)),0.0);',
+  UNDERSIDE = 'if(frame.moonColor.w>0.0&&frame.clouds.x>0.0){',
+  /** The fog fragment of a sky with a cloud sheet, whose cloud function is `sheet`. */
+  cloudedFill = (code: string, sheet: string) =>
+    code
+      .replace(
+        CLEAR_FILL,
+        `${CLEAR_FILL}
+ if(bare){color=${sheet}(color,color,normalize(vec3f(ray.x,0.0001,ray.z)),0.002);}`,
+      )
+      .replace(UNDERSIDE, 'if(!bare&&frame.moonColor.w>0.0&&frame.clouds.x>0.0){');
 const fragment = `
 @group(0) @binding(3) var sceneDepth:texture_depth_2d;
 @group(0) @binding(4) var<uniform> fog:array<vec4f,20>;
@@ -208,10 +224,13 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
     // The deck's light (clouds.ts overcastLight): the sky's own when it draws the clouds, else compiled in here.
     // A sky with a look sees its haze's colour through the low layer and its glow (look.ts hazeLayer,
     // KB-SKY-NIGHTRIDGE1); without one the fog's text is as it was.
-    const shader =
+    const hazed = code.includes('fn hazeLayer(') ? fragment.replace(PLAIN_HAZE, LAYER_HAZE) : fragment,
+      shader =
         code +
         (code.includes('fn overcastLight(') ? '' : overcastLightWgsl) +
-        (code.includes('fn hazeLayer(') ? fragment.replace(PLAIN_HAZE, LAYER_HAZE) : fragment),
+        (code.includes('fn cloudSheet(')
+          ? cloudedFill(hazed, code.includes('fn cloudSkyAbove(') ? 'cloudSkyAbove' : 'cloudSky')
+          : hazed),
       values = new Float32Array(80),
       attachment: GPURenderPassColorAttachment = { view: undefined!, loadOp: 'load', storeOp: 'store' },
       descriptor: GPURenderPassDescriptor = { colorAttachments: [attachment] };

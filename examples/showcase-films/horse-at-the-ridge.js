@@ -99,7 +99,7 @@ export async function buildHorseAtTheRidge(engine, shop, _lights, shadows) {
     model: 'bruneton',
     sunDirection: sun,
     timeScale: 0.15,
-    fog: { density: 0.0011, start: 75, color: [0.49, 0.6, 0.68] },
+    fog: { density: 0.0011, start: 75 },
     clouds: { coverage: 0.36, height: 760, speed: 0.03 },
   });
   const sample = TerrainHeightmap.attach(engine, ground, { origin: [-44, -74], size: [88, 244], resolution: 256 });

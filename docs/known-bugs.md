@@ -6,12 +6,25 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: Horse at the Ridge: a flat pale band with a straight top edge lies behind the hills (KB-FILMS-HORSEBAND1, showcase films, sky)
+### Open 2026-11-30: The Solar Field passes a fixed fog colour to a physical sky (KB-FILMS-SOLARFOG1, showcase films)
 
-- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/horse-at-the-ridge.shot.json --stills --out <dir>` with
-  `MARGO_ASSET_LIBRARY` set, probe `walk` (seen at one sample a pixel, 2026-11-29): between the hills and the sky a
-  flat white-grey band with a ruler-straight upper edge runs across the left half of the frame.
-- **Cause:** not yet traced (the film's panorama behind the terrain's far edge is the first place to look).
+- **Repro:** `examples/showcase-films/the-solar-field.js` attaches `Sky` with `fog.color` [0.47, 0.53, 0.6]. Not yet
+  rendered for this: where its ground stops short of the horizon the fill below it is that colour, the sky above it is
+  not (the edge KB-FILMS-HORSEBAND1 was).
+- **Cause:** the film's fixed haze colour, as in KB-FILMS-HORSEBAND1; confirm on its stills before changing it.
+
+### Fixed 2026-11-30: Horse at the Ridge: a flat pale band with a straight top edge lay behind the hills (KB-FILMS-HORSEBAND1, KB-SKY-BARECLOUD1, showcase films, sky)
+
+- **Repro (before):** `node tools/shot/cli.mjs examples/showcase-films/horse-at-the-ridge.shot.json --stills --out
+  <dir>` with `MARGO_ASSET_LIBRARY` set, probe `walk`: between the hills and the sky a flat grey band with a
+  ruler-straight upper edge ran across the left half of the frame (sRGB 179, 188, 193 under 204, 212, 210).
+- **Cause:** two. The film's distant ground ends below the horizon, where the sky fog fills bare pixels with the haze
+  at infinity (KB-SKY-BAREBELOW1), and (1) the film gave the haze a fixed colour unlike its sky's horizon; (2) with the
+  sky-coloured haze, a sky with clouds mixed the fill toward the cloud underside's light by the cover while the sky
+  above the horizon was not, still a step of 8 levels.
+- **Fix:** the film takes the sky-coloured haze; `@margoengine/sky` fills a bare pixel below the horizon with what the
+  sky draws at the horizon, cloud sheet included. The same pixels now read 204, 212, 209 above and below (RTX A6000,
+  WebGPU, one sample a pixel; WebGL2 not run). Regression: `packages/sky/test/sky.test.js`.
 
 ### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
 

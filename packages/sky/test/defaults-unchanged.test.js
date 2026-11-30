@@ -58,6 +58,9 @@
 // fog WGSL text and the meaning of its scaleHeight float without recording: built from that commit's parent fog.ts the
 // old figures pass. Only fog and fogColour moved; with no scaleHeight (both here) the float is 0 as before and the
 // optical depth is the same expression, so neither draws differently.
+// Recorded again with KB-SKY-BARECLOUD1 (2026-11-30): under a cloud sheet the fog's fill below the horizon takes the
+// sheet at the horizon and not the cloud underside's share, so the fog WGSL moved; the same commands and uploads, and
+// only bare pixels below the horizon under a sky-coloured haze draw differently.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
