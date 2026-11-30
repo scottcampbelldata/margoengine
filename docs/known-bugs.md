@@ -161,6 +161,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
 
+### Fixed 2026-11-30: a hull restored into new solvers ran apart from the world it was taken from (KB-PHYS-HULLBASIS1, physics/seakeeping; found by the Fitzgerald film lane, theory-run resume)
+
+- **Repro:** `tests/coupling/hull-basis-restore.test.js`: a box hull underway 1.7 km from the origin, turned and heeled,
+  its centre of mass off its middle; a snapshot at tick 30 restored into a freshly built world hashes apart from the
+  straight run at tick 31. The Fitzgerald theory runs resumed at 60 s matched a straight run's hash at 60 s and parted
+  from it at the next step: the hull solver's `radiated`, `waves`, `carry` and `deckWater` regions first, then the rest.
+- **Cause:** `HullSolver` makes a hull's still-water tables (radiation memory, roll, drift, the deck they feed) at the
+  hull's first step, from the body's mass and inertia, its rotation and its centre of mass in its own frame, read back
+  from the f32 pose. They lived only in the solver object. A restore into new solvers made them again at the step after
+  it, from a pose whose rounding differs, so the restored run used slightly other tables.
+- **Fix:** the first step's inputs are kept in a `basis` state region (15 words a hull), the tables are always made from
+  them, and a restore that changes them drops the tables made from the old ones.
+- **Regression:** `packages/physics/tests/coupling/hull-basis-restore.test.js` (both cases fail without the fix): a
+  snapshot restored into new solvers, and into solvers that made their tables from another pose, runs on with the
+  straight run's hash at every step.
+
 ### Fixed 2026-11-30: the hull girder's loads did not close, so a heaving hull carried a spurious bending moment (KB-PHYS-GIRDERBALANCE1, physics/hull-girder; found by the Fitzgerald film lane, theory runs)
 
 - **Repro:** the Fitzgerald theory runs (channel-films `Scripts/fitzgerald/theory_runs.mjs`, H_s 7.62 m, 10 s) broke

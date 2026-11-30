@@ -155,6 +155,12 @@ interface SeaWaves {
 const HULL_LAYOUT = 3;
 /** f64 words a hull keeps of its last step: a flag, the body's velocity (six) and the load held (six). */
 const CARRY_WORDS = 20;
+/**
+ * Per hull, the body inputs its still-water tables (radiation memory, roll, drift, deck) were made from at its first
+ * step: 1 once set, the body's inverse mass and world inverse inertia (bodies words 16 to 22), its rotation and its
+ * centre of mass in its own frame (KB-PHYS-HULLBASIS1).
+ */
+const BASIS_WORDS = 15;
 
 /** The water's load on rigid hulls, for the rigid solver through `bodyForces`. `id` is `'hull'` unless a world holds more. */
 export class HullSolver implements Solver<HullParams> {
@@ -208,6 +214,9 @@ export class HullSolver implements Solver<HullParams> {
   /** Per hull: 1 once it has a last step, the body's velocity (linear, angular) then and the load the solver held over it. */
   private carry: Region | null = null;
   private readonly memories = new Map<Hull, HullWaveMemory>();
+  /** Per hull: the `basis` region's words its tables were made from, to make them again when a restore changes them. */
+  private readonly basisSeen = new Map<Hull, Float64Array>();
+  private basis: Region | null = null;
   private readonly panelMemories = new Map<Hull, readonly RadiationPair[]>();
   private readonly panelFits = new Map<Hull, { offset: number; modes: ReturnType<typeof panelModes> }>();
   private panelModeState: Region | null = null;
@@ -766,6 +775,8 @@ export class HullSolver implements Solver<HullParams> {
     // Internal floodwater contributes inertia even when the exterior hydrodynamic added mass is disabled.
     if (this.addedMass || hulls.some((hull) => hull.compartments?.length))
       this.carry = host.allocate('carry', hulls.length * CARRY_WORDS * 8, 'f64', HULL_LAYOUT);
+    this.basis = host.allocate('basis', hulls.length * BASIS_WORDS * 8, 'f64', HULL_LAYOUT);
+    this.basisSeen.clear();
     this.diffraction = (params.diffraction ?? true) && this.waterOf() !== null;
     this.panelScatter = (params.diffraction ?? true) && this.wavesOf() !== null;
     const seaDepth = this.wavesOf()?.stillDepth;
@@ -1027,6 +1038,7 @@ export class HullSolver implements Solver<HullParams> {
         this.radiated,
         this.panelModeState,
         this.carry,
+        this.basis,
         this.deckWater,
         this.slam,
         this.flood,
@@ -1053,6 +1065,7 @@ export class HullSolver implements Solver<HullParams> {
     records.fill(0);
     breaches.fill(0);
     out.fill(0);
+    this.forgetStaleTables();
     const wake = this.wakeSources
       ? new Float64Array(host.memory.buffer, this.wakeSources.byteOffset, this.wakeSources.byteLength / 8)
       : null;
@@ -1657,13 +1670,62 @@ export class HullSolver implements Solver<HullParams> {
     return { solve, scale: (speed / ladder) * (speed / ladder) };
   }
 
+  /**
+   * The body inputs `hull`'s still-water tables are made from: those of its first step, kept in the `basis` state region.
+   * The tables are built lazily, so without it a world restored into new solvers built them from the pose of the step
+   * after the restore, whose rounding differs, and ran on apart from the world it was taken from (KB-PHYS-HULLBASIS1).
+   */
+  private basisOf(
+    hull: Hull,
+    bodies: Float32Array,
+    at: number,
+    q: readonly [number, number, number, number],
+    local: Vec3,
+  ): { bodies: Float32Array; q: [number, number, number, number]; local: Vec3 } {
+    const words = this.basisWords(this.hulls.indexOf(hull));
+    if (words[0] !== 1) {
+      words[0] = 1;
+      for (let k = 0; k < 7; k++) words[1 + k] = bodies[at + 16 + k]!;
+      words.set(q, 8);
+      words.set(local, 12);
+    }
+    this.basisSeen.set(hull, words.slice());
+    const row = new Float32Array(23);
+    for (let k = 0; k < 7; k++) row[16 + k] = words[1 + k]!;
+    return { bodies: row, q: [words[8]!, words[9]!, words[10]!, words[11]!], local: [words[12]!, words[13]!, words[14]!] };
+  }
+
+  private basisWords(index: number): Float64Array {
+    return new Float64Array(this.host!.memory.buffer, this.basis!.byteOffset + index * BASIS_WORDS * 8, BASIS_WORDS);
+  }
+
+  /** Drops the tables of a hull whose `basis` words are no longer those they were made from (a restored snapshot's). */
+  private forgetStaleTables(): void {
+    for (const [hull, seen] of this.basisSeen) {
+      const words = this.basisWords(this.hulls.indexOf(hull));
+      let same = true;
+      for (let k = 0; k < BASIS_WORDS && same; k++) same = Object.is(words[k], seen[k]);
+      if (same) continue;
+      this.basisSeen.delete(hull);
+      for (const tables of [this.memories, this.rolls, this.drifts, this.decks, this.courseLimits, this.surgeMasses])
+        tables.delete(hull);
+    }
+  }
+
   /** The hull's radiation memory at its still-water draft, made at its first step (from its mesh and mass alone). */
-  private memoryOf(hull: Hull, bodies: Float32Array, at: number, local: Vec3, dt: number): HullWaveMemory | null {
-    const inverseMass = bodies[at + 16]!;
-    if (!(inverseMass > 0)) return null;
+  private memoryOf(
+    hull: Hull,
+    bodies: Float32Array,
+    at: number,
+    q: readonly [number, number, number, number],
+    local: Vec3,
+    dt: number,
+  ): HullWaveMemory | null {
+    if (!(bodies[at + 16]! > 0)) return null;
     let memory = this.memories.get(hull);
     if (!memory) {
-      memory = buildHullMemory(hull.mesh, 1 / inverseMass, local, this.sea!.density ?? SEA_WATER, dt, {
+      const basis = this.basisOf(hull, bodies, at, q, local);
+      memory = buildHullMemory(hull.mesh, 1 / basis.bodies[16]!, basis.local, this.sea!.density ?? SEA_WATER, dt, {
         stations: this.stations,
         window: Math.max(1, this.lags) * dt,
         waveResponse: this.diffraction && Boolean(hull.course && this.wavesOf()),
@@ -1720,7 +1782,7 @@ export class HullSolver implements Solver<HullParams> {
         centre[1] - pose.position[1],
         centre[2] - pose.position[2],
       ]),
-      memory = this.memoryOf(hull, bodies, at, local, dt),
+      memory = this.memoryOf(hull, bodies, at, q, local, dt),
       water = this.waterOf();
     if (!memory || !water || memory.strips.length === 0) return;
     const lags = this.lags,
@@ -1838,11 +1900,12 @@ export class HullSolver implements Solver<HullParams> {
         centre[1] - pose.position[1],
         centre[2] - pose.position[2],
       ]),
-      memory = this.memoryOf(hull, bodies, at, local, dt);
+      memory = this.memoryOf(hull, bodies, at, q, local, dt);
     if (!memory || memory.strips.length === 0) return;
     let table = this.drifts.get(hull);
     if (!table) {
-      table = this.driftOf(hull, bodies, at, q, local, memory);
+      const basis = this.basisOf(hull, bodies, at, q, local);
+      table = this.driftOf(hull, basis.bodies, 0, basis.q, basis.local, memory);
       this.drifts.set(hull, table);
     }
     const n = this.readWaves(sea, t),
@@ -2047,7 +2110,7 @@ export class HullSolver implements Solver<HullParams> {
         [-q[0], -q[1], -q[2], q[3]],
         [centre[0] - pose.position[0], centre[1] - pose.position[1], centre[2] - pose.position[2]],
       ),
-      memory = this.memoryOf(hull, bodies, at, local, dt),
+      memory = this.memoryOf(hull, bodies, at, q, local, dt),
       { vertices: v } = hull.mesh;
     let waterline = memory?.waterline;
     if (waterline === undefined) {
@@ -2436,7 +2499,7 @@ export class HullSolver implements Solver<HullParams> {
         centre[1] - pose.position[1],
         centre[2] - pose.position[2],
       ]),
-      memory = this.memoryOf(hull, bodies, at, local, dt);
+      memory = this.memoryOf(hull, bodies, at, q, local, dt);
     if (!memory) return;
     const roll = this.rollState(hull, bodies, at, q, local, memory);
     const p = rotate(conjugate, [bodies[at + 13]!, bodies[at + 14]!, bodies[at + 15]!])[0];
@@ -2476,7 +2539,8 @@ export class HullSolver implements Solver<HullParams> {
   ): Roll {
     let roll = this.rolls.get(hull);
     if (!roll) {
-      roll = this.rollOf(hull, bodies, at, q, local, memory);
+      const basis = this.basisOf(hull, bodies, at, q, local);
+      roll = this.rollOf(hull, basis.bodies, 0, basis.q, basis.local, memory);
       this.rolls.set(hull, roll);
     }
     return roll;
@@ -2561,7 +2625,7 @@ export class HullSolver implements Solver<HullParams> {
         centre[1] - pose.position[1],
         centre[2] - pose.position[2],
       ]),
-      memory = loads.area > 0 && (!hull.panels || hull.course) ? this.memoryOf(hull, bodies, at, local, dt) : null;
+      memory = loads.area > 0 && (!hull.panels || hull.course) ? this.memoryOf(hull, bodies, at, q, local, dt) : null;
     if (!(bodies[at + 16]! > 0)) return;
     const lags = this.lags,
       index = this.hulls.indexOf(hull),
@@ -2760,7 +2824,7 @@ export class HullSolver implements Solver<HullParams> {
             : new Float64Array(36),
       memory =
         this.addedMass && ((!hull.panels && loads.area > 0) || hull.bilgeKeels?.length)
-          ? this.memoryOf(hull, bodies, at, local, dt)
+          ? this.memoryOf(hull, bodies, at, q, local, dt)
           : null;
     if (
       hull.panels &&
@@ -2967,6 +3031,7 @@ export class HullSolver implements Solver<HullParams> {
       this.panelModeState,
       this.waves,
       this.carry,
+      this.basis,
       this.deckWater,
       this.slam,
       this.flood,
