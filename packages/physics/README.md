@@ -12305,6 +12305,17 @@ const pit = lowSpeedCrater(big.diameter, 2100, land.speed, land.angle, LOW_SPEED
 console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 257 '11.1' '16.8'
 ```
 
+`ejectaSpoil(crater, ground, options)` gives where the rest of the fragments land: those from `smallest` up that no missile takes break where they land and lie as spoil. It samples them by mass from the same sizes, launch, reach and landing (on `height`, round `centre`) and gathers them on a grid of `cell` m (R / 8) out to the reach: mass per area and the expected fragments in each of `bins` (8) log-spaced size bins, from `samples` (50,000) samples. Its `ledger` closes to rounding: ejected = coherent (the missiles as `ejectaBlocks` draws them) + spoil + fines (finer than `smallest`, the blanket's), and spoil = on the grid + `offGrid`. Draw it with `drawSpoil` of `@margoengine/vfx/debris`.
+
+```ts
+import { CRATER_GROUNDS, craterSize, ejectaSpoil } from '@margoengine/physics/crater';
+
+const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSoftRock, 9.81);
+const spoil = ejectaSpoil(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 0.25 });
+const { ejected, coherent, spoil: broken, fines } = spoil.ledger;
+console.log(Math.abs(coherent + broken + fines - ejected) < 1e-6 * ejected); // true
+```
+
 ## Gravity currents (`@margoengine/physics/gravity-current`)
 
 Dusty gravity currents on the terrain bed (EARTH-03): a base surge, a pyroclastic density current, a powder cloud's dense core, a turbidity current in water. `GravityCurrentSolver` is a depth-averaged current of up to eight grain classes in a hot gas, after de' Michieli Vitturi, Esposti Ongaro and Engwell's IMEX_SfloW2D v2 (2023):

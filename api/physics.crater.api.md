@@ -128,6 +128,14 @@ export interface EjectaBlockOptions {
     readonly gravity?: number;
 }
 
+export interface EjectaSpoilOptions extends EjectaBlockOptions {
+    readonly centre?: readonly [number, number];
+    readonly height?: (x: number, z: number) => number;
+    readonly cell?: number;
+    readonly bins?: number;
+    readonly samples?: number;
+}
+
 export const IMPACT_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'hardRock', ImpactGround>>;
 
 export interface ImpactCrater {
@@ -167,6 +175,23 @@ export interface LowSpeedGround {
     readonly repose: number;
 }
 
+export interface SpoilField {
+    readonly columns: number;
+    readonly rows: number;
+    readonly cell: number;
+    readonly origin: readonly [number, number];
+    readonly mass: Float64Array;
+    readonly sizes: readonly number[];
+    readonly counts: Float64Array;
+    readonly ledger: {
+        readonly ejected: number;
+        readonly coherent: number;
+        readonly spoil: number;
+        readonly fines: number;
+        readonly offGrid: number;
+    };
+}
+
 export const THROW_REACH: number;
 
 export function blockLanding(block: EjectaBlock, centre: readonly [number, number], height: (x: number, z: number) => number, gravity?: number, horizon?: number): BlockLanding;
@@ -180,6 +205,8 @@ export function craterError(message: string, code?: 'unsupported' | 'state'): Ma
 export function craterSize(energy: number, depth: number, ground: CraterGround, gravity?: number): CraterSize;
 
 export function ejectaBlocks(crater: CraterSize, ground: CraterGround, options?: EjectaBlockOptions): EjectaBlock[];
+
+export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options?: EjectaSpoilOptions): SpoilField;
 
 export function impactCrater(mass: number, speed: number, angle: number, ground: ImpactGround, density?: number, gravity?: number): ImpactCrater;
 

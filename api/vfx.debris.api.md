@@ -67,4 +67,30 @@ export interface DebrisPuffTarget {
     };
     remove(cloud: object): boolean;
 }
+
+export interface SpoilScatterOptions {
+    readonly height?: (x: number, z: number) => number;
+    readonly breakup?: number;
+    readonly bury?: number;
+    readonly meshSize?: number;
+    readonly colors?: readonly (readonly [number, number, number, number])[];
+    readonly seed?: number;
+}
+
+export interface SpoilScatterResult {
+    readonly drawn: number;
+    readonly smallest: number;
+    readonly share: number;
+}
+
+export interface SpoilScatterSource {
+    readonly columns: number;
+    readonly rows: number;
+    readonly cell: number;
+    readonly origin: readonly [number, number];
+    readonly sizes: readonly number[];
+    readonly counts: ArrayLike<number>;
+}
+
+export function drawSpoil(target: DebrisInstanceTarget, source: SpoilScatterSource, options?: SpoilScatterOptions): SpoilScatterResult;
 ```

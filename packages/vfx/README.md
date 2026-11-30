@@ -1644,6 +1644,23 @@ Options (all optional): `origin` ([0, 0, 0]), `radius` (30 m), `count` (300, up 
 (6 s), `puffColor`, `puffScale` (0.04 m per cube root of joule) and `seed`. `pieces(t)` gives each piece's position,
 velocity, size, state, launch and landing times; `puffs(t)` the live landing puffs.
 
+`drawSpoil(instances, spoil, options)` (`@margoengine/vfx/debris`) draws a crater's broken ejecta lying round it as
+clods, from a spoil field such as `ejectaSpoil` of `@margoengine/physics/crater` gives: per cell, the expected number
+of fragments in each size bin. Each fragment breaks where it lands into 1 / `breakup`^3 clods of `breakup` its size
+(0.5, its volume kept: a look choice, since no measurement of how ejecta clods break was found), scattered over its
+cell, turned and sunk `bury` (0.35) of their size into `height(x, z)` (flat at 0). The largest are drawn first; when
+`instances.capacity` cannot hold them all, the size class that fills it is thinned evenly and smaller ones are left
+out. `meshSize` is the mesh's own size at a scale of 1 (1 m) and `colors` the clods' colours in turn. It returns the
+clods drawn, the smallest size reached and the share of the field's clods drawn.
+
+```ts
+import { drawSpoil } from '@margoengine/vfx/debris';
+
+const instances = { capacity: 1000, count: 0, setMatrixAt() {}, setColorAt() {} };
+const spoil = { columns: 2, rows: 2, cell: 5, origin: [-5, -5], sizes: [1, 2, 4], counts: [10, 2, 0, 0, 0, 0, 3, 0] };
+console.log(drawSpoil(instances, spoil).drawn > 100); // true: 15 fragments broken into eight clods each
+```
+
 ### Dusty ground currents
 
 `DustCurrent` (`@margoengine/vfx/dust-current`) draws a dusty current on the ground (a base surge, a pyroclastic current,

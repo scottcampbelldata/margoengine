@@ -11,7 +11,7 @@ import { DOF } from "@margoengine/dof";
 import { Model } from "@margoengine/gltf";
 import { AirborneParticles } from "@margoengine/physics/airborne";
 import { DamBreach } from "@margoengine/physics/breach";
-import { CraterSolver } from "@margoengine/physics/crater";
+import { CraterSolver, SpoilField } from "@margoengine/physics/crater";
 import { TerrainBed } from "@margoengine/physics/earth";
 import { BlastSolver, ExplosionSolver, RockMass } from "@margoengine/physics/explosive";
 import { GranularFlowSolver } from "@margoengine/physics/granular-flow";
@@ -231,6 +231,7 @@ export interface FauldDig {
         readonly height: number;
         readonly diameter: number;
     }[];
+    readonly spoil: SpoilField | null;
 }
 
 export interface FauldDigOptions {

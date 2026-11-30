@@ -398,6 +398,8 @@ function dustFootprint(mass: readonly number[], columns: number, rows: number): 
 }
 
 /** Film seconds after the blast at which the 1944 crater is shown: long settled (an hour). */
+/** Clods the 1944 crater's spoil is drawn with at most (the largest first): its fragments from 0.25 m, broken in half. */
+const FAULD_SPOIL_CLODS = 60000;
 const FAULD_SETTLED = 3600;
 
 /** The modern hollow's fill before the blast: its radius and where it eases back into the survey, m, and edge samples. */
@@ -763,6 +765,29 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           instances.setMatrixAt(k, matrix);
           instances.setColorAt(k, gypsum ? [1, 1, 1, 1] : [0.36, 0.2, 0.14, 1]);
         }
+      }
+      // The broken ejecta lying as clods round the crater (fauldDig's `spoil`, EARTH-06's `ejectaSpoil`), drawn by
+      // @margoengine/vfx/debris's `drawSpoil` with the same library rock, the largest first within FAULD_SPOIL_CLODS.
+      if (dig.spoil) {
+        const [{ drawSpoil }, clod] = await Promise.all([
+            import('@margoengine/vfx/debris'),
+            loadPBR(engine, join(library, 'big-burn-1910/rocks/rock_07/rock_07_2k.gltf'), signal ? { signal } : {}),
+          ]),
+          clods = new PBRInstances(FAULD_SPOIL_CLODS);
+        for (const p of (clod as unknown as { primitives: { instances?: unknown }[] }).primitives) p.instances = clods;
+        disposers.push(() => (clod as unknown as { dispose(): void }).dispose());
+        drawSpoil(clods, dig.spoil, {
+          height,
+          meshSize: 0.25,
+          colors: [
+            [0.36, 0.2, 0.14, 1],
+            [0.33, 0.19, 0.13, 1],
+            [0.4, 0.24, 0.17, 1],
+            [0.36, 0.2, 0.14, 1],
+            [0.78, 0.76, 0.7, 1],
+          ],
+          seed: 1944,
+        });
       }
     }
     // The winter haze lies in the boundary layer, not at every height: the sky fog thins by e every 500 m above the

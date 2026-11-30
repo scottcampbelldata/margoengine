@@ -463,3 +463,128 @@ export class Debris {
     this.puff = null;
   }
 }
+
+/** A crater's spoil as `ejectaSpoil` of @margoengine/physics/crater gives it: per cell, fragments per size bin. */
+export interface SpoilScatterSource {
+  readonly columns: number;
+  readonly rows: number;
+  /** The cell's size, m, and the grid's minimum corner, [x, z] m. */
+  readonly cell: number;
+  readonly origin: readonly [number, number];
+  /** The size bins' edges, m (bins + 1). */
+  readonly sizes: readonly number[];
+  /** Expected fragments landing in each cell in each bin, at (c + r * columns) * bins + bin. */
+  readonly counts: ArrayLike<number>;
+}
+
+/** Options of {@link drawSpoil}. */
+export interface SpoilScatterOptions {
+  /** The ground's height at (x, z), m. Default flat at 0. */
+  readonly height?: (x: number, z: number) => number;
+  /**
+   * The size of the clods a fragment breaks into on landing, over its own, 0.1 to 1 (default 0.5: eight clods of half
+   * its size, its volume kept). A look choice: no measurement of how ejecta clods break was found.
+   */
+  readonly breakup?: number;
+  /** How far each clod sits in the ground, as a share of its size, 0 to 1 (default 0.35, half buried as at Fauld). */
+  readonly bury?: number;
+  /** The drawn mesh's own size at a scale of 1, m (default 1). */
+  readonly meshSize?: number;
+  /** The clods' colours, linear RGBA, each clod one of them in turn (default the red-brown mudstone of Fauld's spoil). */
+  readonly colors?: readonly (readonly [number, number, number, number])[];
+  /** The layout seed, a whole number (default 1). */
+  readonly seed?: number;
+}
+
+/** What {@link drawSpoil} drew: clods, the smallest size it reached, m, and the share of the spoil's clods drawn. */
+export interface SpoilScatterResult {
+  readonly drawn: number;
+  readonly smallest: number;
+  readonly share: number;
+}
+
+/**
+ * Draws a crater's spoil into `target` as clods: each fragment breaks on landing into 1 / breakup^3 clods of `breakup`
+ * its size, scattered over its cell, turned and half buried. The largest are drawn first; when the target cannot hold
+ * them all, the size class that fills it is thinned evenly and smaller ones are left out. Deterministic in its seed.
+ * @throws RangeError for an option out of range or a source of the wrong shape.
+ */
+export function drawSpoil(
+  target: DebrisInstanceTarget,
+  source: SpoilScatterSource,
+  options: SpoilScatterOptions = {},
+): SpoilScatterResult {
+  const height = options.height ?? (() => 0),
+    breakup = options.breakup ?? 0.5,
+    bury = options.bury ?? 0.35,
+    meshSize = options.meshSize ?? 1,
+    colors = options.colors ?? [[0.36, 0.2, 0.14, 1]],
+    seed = options.seed ?? 1,
+    bins = source.sizes.length - 1,
+    cells = source.columns * source.rows;
+  if (!(breakup >= 0.1 && breakup <= 1) || !(bury >= 0 && bury <= 1) || !(meshSize > 0) || !colors.length)
+    throw new RangeError(
+      'drawSpoil: breakup 0.1 to 1, bury 0 to 1, meshSize above 0 and one colour or more; pass them so.',
+    );
+  if (!(bins >= 1 && source.counts.length === cells * bins && source.cell > 0))
+    throw new RangeError(
+      'drawSpoil: pass a spoil field of counts per cell and bin (ejectaSpoil of @margoengine/physics/crater).',
+    );
+  // Expected clods in each bin over the field, largest first, and how many of each the target can hold.
+  const pieces = 1 / (breakup * breakup * breakup),
+    perBin = new Float64Array(bins);
+  for (let i = 0; i < cells; i++) for (let k = 0; k < bins; k++) perBin[k]! += source.counts[i * bins + k]! * pieces;
+  const keep = new Float64Array(bins);
+  // A little room is kept for the rounding of each cell's count.
+  let room = Math.floor(0.97 * target.capacity),
+    smallest = Number.POSITIVE_INFINITY,
+    wanted = 0,
+    kept = 0;
+  for (let k = bins - 1; k >= 0; k--) {
+    wanted += perBin[k]!;
+    keep[k] = room <= 0 ? 0 : Math.min(1, room / Math.max(perBin[k]!, 1e-12));
+    room -= perBin[k]! * keep[k]!;
+    kept += perBin[k]! * keep[k]!;
+    if (keep[k]! > 0) smallest = Math.min(smallest, breakup * source.sizes[k]!);
+  }
+  const matrix = new Float32Array(16);
+  let n = 0;
+  for (let i = 0; i < cells && n < target.capacity; i++) {
+    const c = i % source.columns,
+      r = (i - c) / source.columns;
+    for (let k = bins - 1; k >= 0 && n < target.capacity; k--) {
+      const expected = source.counts[i * bins + k]! * pieces * keep[k]!;
+      if (!(expected > 0)) continue;
+      // Rounded by a hash of the cell and bin, so the expected number holds over the field.
+      const key = (Math.imul(i, 64) + k) ^ Math.imul(seed, 0x9e3779b9),
+        count = Math.min(target.capacity - n, Math.floor(expected + hash(key)));
+      for (let j = 0; j < count; j++) {
+        const h = Math.imul(key, 0x85ebca6b) + j,
+          x = source.origin[0] + (c + hash(h * 5 + 1)) * source.cell,
+          z = source.origin[1] + (r + hash(h * 5 + 2)) * source.cell,
+          // A size within the bin, even in its logarithm, broken to its clods.
+          low = source.sizes[k]!,
+          size = breakup * low * (source.sizes[k + 1]! / low) ** hash(h * 5 + 3),
+          turn = 2 * Math.PI * hash(h * 5 + 4),
+          s = size / meshSize,
+          cs = Math.cos(turn),
+          sn = Math.sin(turn);
+        matrix.fill(0);
+        matrix[0] = s * cs;
+        matrix[2] = -s * sn;
+        matrix[5] = s;
+        matrix[8] = s * sn;
+        matrix[10] = s * cs;
+        matrix[12] = x;
+        matrix[13] = height(x, z) - bury * size;
+        matrix[14] = z;
+        matrix[15] = 1;
+        target.setMatrixAt(n, matrix);
+        target.setColorAt?.(n, colors[n % colors.length]!);
+        n++;
+      }
+    }
+  }
+  target.count = n;
+  return { drawn: n, smallest: Number.isFinite(smallest) ? smallest : 0, share: wanted > 0 ? kept / wanted : 1 };
+}

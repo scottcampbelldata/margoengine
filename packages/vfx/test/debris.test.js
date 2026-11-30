@@ -3,7 +3,7 @@
 // puffs it draws.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Debris } from '../dist/debris.js';
+import { Debris, drawSpoil } from '../dist/debris.js';
 
 const G = 9.80665;
 
@@ -104,4 +104,54 @@ test('validation', () => {
   assert.throws(() => new Debris({ speed: 50, maxSpeed: 10 }), RangeError);
   assert.throws(() => new Debris({ ground: 3 }), TypeError);
   assert.throws(() => new Debris().seek(-1), RangeError);
+});
+
+/** A target that keeps what it is given, like gltf's PBRInstances. */
+function instances(capacity) {
+  const matrices = [],
+    colors = [];
+  return {
+    capacity,
+    count: 0,
+    matrices,
+    colors,
+    setMatrixAt: (i, m) => (matrices[i] = Array.from(m)),
+    setColorAt: (i, c) => (colors[i] = Array.from(c)),
+  };
+}
+
+// A 2 by 2 field, bins 1-2 m and 2-4 m: 10 small and 2 large fragments in cell 0, 3 small in cell 3.
+const SPOIL = { columns: 2, rows: 2, cell: 5, origin: [-5, -5], sizes: [1, 2, 4], counts: [10, 2, 0, 0, 0, 0, 3, 0] };
+
+test('spoil: each fragment breaks into 1 / breakup^3 clods of breakup its size, in its cell, half buried', () => {
+  const target = instances(1000),
+    drawn = drawSpoil(target, SPOIL, { breakup: 0.5, height: (x, z) => 0.1 * x + 2 });
+  // 15 fragments, 8 clods each, rounded cell by cell.
+  assert.equal(drawn.drawn, target.count);
+  assert.ok(Math.abs(drawn.drawn - 120) <= 3, `${drawn.drawn} clods`);
+  assert.equal(drawn.share, 1);
+  for (const m of target.matrices.slice(0, target.count)) {
+    const size = Math.hypot(m[0], m[2]),
+      [x, y, z] = [m[12], m[13], m[14]];
+    assert.ok(size >= 0.5 - 1e-6 && size <= 2 + 1e-6, `${size} m`);
+    assert.ok(x >= -5 && x <= 5 && z >= -5 && z <= 5);
+    // Cell 0 or cell 3 only.
+    assert.ok((x < 0 && z < 0) || (x >= 0 && z >= 0));
+    assert.ok(Math.abs(y - (0.1 * x + 2 - 0.35 * size)) < 1e-5);
+  }
+  // The same field, the same clods.
+  const again = instances(1000);
+  drawSpoil(again, SPOIL, { breakup: 0.5, height: (x, z) => 0.1 * x + 2 });
+  assert.deepEqual(again.matrices, target.matrices);
+});
+
+test('spoil: a full target draws the largest clods first and thins the class that fills it', () => {
+  const target = instances(20),
+    drawn = drawSpoil(target, SPOIL, { breakup: 0.5 });
+  // The 2 large fragments make 16 clods of 1 to 2 m; the 104 small ones get the little room left.
+  const large = target.matrices.slice(0, target.count).filter((m) => Math.hypot(m[0], m[2]) >= 1 - 1e-6).length;
+  assert.ok(target.count <= 20 && large >= 15, `${large} large of ${target.count}`);
+  assert.ok(drawn.share < 0.25 && drawn.share > 0.1, `${drawn.share}`);
+  assert.throws(() => drawSpoil(target, SPOIL, { breakup: 2 }), RangeError);
+  assert.throws(() => drawSpoil(target, { ...SPOIL, counts: [1] }), RangeError);
 });

@@ -212,6 +212,10 @@ test("given the ground, fauld-blast's crater throws its blocks: secondaries wher
   assert.equal(dig.landed.length, dig.blocks);
   for (const b of dig.landed)
     assert.ok(b.diameter >= 0.25 && Number.isFinite(b.height) && Math.hypot(...b.at) > 0.5 * dig.radius);
+  // The broken ejecta's spoil round it, its ledger closed: missiles + spoil + fines = what was thrown.
+  const { ejected, coherent, spoil, fines } = dig.spoil.ledger;
+  assert.ok(spoil > 0.5 * ejected && Math.abs(coherent + spoil + fines - ejected) < 1e-9 * ejected);
+  assert.equal(plain.spoil, null);
   // The same ground for the same releases (seeded).
   const again = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 });
   assert.deepEqual(again.secondaries.craters, pits);

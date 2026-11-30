@@ -10,6 +10,7 @@
 // secondary craters (`lowSpeedCrater` into wet clay, Uehara et al.'s low-speed law). Fielder and Guest counted a few
 // thousand round Fauld, many dug by live bombs thrown out, which no model here makes; the missiles dig about a hundred
 // over 5 m. The blanket's rays follow the mass every fragment landed with.
+import type { SpoilField } from '@margoengine/physics/crater';
 import type { CraterEvent, CratersEvent } from '@margoengine/terrain/ground-change';
 
 /**
@@ -65,6 +66,12 @@ export interface FauldDig {
     readonly height: number;
     readonly diameter: number;
   }[];
+  /**
+   * The broken ejecta's spoil on a grid round the crater (EARTH-06's `ejectaSpoil`: the fragments from 0.25 m up that
+   * no missile took, landed on the ground), with the ground given; else null. Draw it with `drawSpoil` of
+   * @margoengine/vfx/debris.
+   */
+  readonly spoil: SpoilField | null;
 }
 
 /** Options for {@link fauldDig}. */
@@ -96,9 +103,8 @@ export async function fauldDig(
     throw new RangeError(
       'fauld dig: pass one or more releases, each with TNT above 0 kg and a film time of 0 or more.',
     );
-  const { craterSize, CRATER_GROUNDS, ejectaBlocks, blockLanding, lowSpeedCrater, LOW_SPEED_GROUNDS } = await import(
-    '@margoengine/physics/crater'
-  );
+  const { craterSize, CRATER_GROUNDS, ejectaBlocks, ejectaSpoil, blockLanding, lowSpeedCrater, LOW_SPEED_GROUNDS } =
+    await import('@margoengine/physics/crater');
   const ground = CRATER_GROUNDS[FAULD_STORE.ground],
     tnt = releases.reduce((s, r) => s + r.tnt, 0),
     centre: [number, number] = [
@@ -113,6 +119,7 @@ export async function fauldDig(
   // ground and dig their pits; the blanket's rays are the mass landed in each sector round the centre.
   let secondaries: CratersEvent | null = null,
     landed: FauldDig['landed'] = [],
+    spoil: SpoilField | null = null,
     rays: number[] | undefined,
     thrown = 0;
   if (options.height) {
@@ -158,6 +165,7 @@ export async function fauldDig(
     }
     rays = mass;
     landed = rest;
+    spoil = ejectaSpoil(size, ground, { smallest: 0.25, seed: 1944, gravity, centre, height });
     if (pits.length) secondaries = Object.freeze({ kind: 'craters', craters: pits, seed: 1944 }) as CratersEvent;
   }
   return Object.freeze({
@@ -175,6 +183,7 @@ export async function fauldDig(
     secondaries,
     blocks: thrown,
     landed,
+    spoil,
     launch: (ground.launch ?? 0.78) * Math.sqrt(gravity * size.radius),
     radius: size.radius,
     depth: size.depth,

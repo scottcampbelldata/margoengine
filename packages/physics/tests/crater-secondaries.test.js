@@ -11,6 +11,7 @@ import {
   CRATER_GROUNDS,
   craterSize,
   ejectaBlocks,
+  ejectaSpoil,
   IMPACT_GROUNDS,
   impactCrater,
   LOW_SPEED_GROUNDS,
@@ -179,4 +180,48 @@ test("held out, Fauld's secondaries: the largest inside Roberts's 4 to 11.5 perc
     assert.ok(largest >= 0.04 && largest <= 0.115, `seed ${seed}: the largest ${(100 * largest).toFixed(2)} %`);
     assert.ok(over5 > 0 && over5 < 10000, `seed ${seed}: ${over5} secondaries over 5 m`);
   }
+});
+
+test("a crater's spoil: what its missiles leave of the fragments lands as broken clods, and the ledger closes", () => {
+  // Ejected = coherent missiles (as ejectaBlocks draws them) + spoil (the fragments of 0.25 m and up that break where
+  // they land) + fines (finer, the blanket's), and the spoil = what lies on the grid + what lands past it, to rounding.
+  const fauld = craterSize(5.34e6 * lb * TNT, 35, CRATER_GROUNDS.wetSoftRock),
+    ground = CRATER_GROUNDS.wetSoftRock,
+    options = { smallest: 0.25, height: (x) => 0.02 * x },
+    spoil = ejectaSpoil(fauld, ground, options),
+    { ejected, coherent, spoil: broken, fines, offGrid } = spoil.ledger,
+    onGrid = spoil.mass.reduce((a, m) => a + m, 0) * spoil.cell * spoil.cell;
+  assert.ok(Math.abs(coherent + broken + fines - ejected) < 1e-12 * ejected);
+  assert.ok(Math.abs(onGrid + offGrid - broken) < 1e-9 * broken);
+  assert.equal(
+    coherent,
+    ejectaBlocks(fauld, ground, options).reduce((a, b) => a + b.mass, 0),
+  );
+  // The fines are Gault, Shoemaker and Moore's mass finer than 0.25 m: Me (l / B)^0.4.
+  const B = 0.25 * (2 * fauld.radius) ** 0.7;
+  assert.ok(Math.abs(fines / (ejected * (0.25 / B) ** 0.4) - 1) < 1e-12);
+  // The fragments in each bin weigh the cell's mass: sum over bins of count x (pi / 6) rho l^3 at the bin's sizes.
+  const bins = spoil.sizes.length - 1;
+  let heaviest = 0;
+  for (let i = 0; i < spoil.mass.length; i++) {
+    let lo = 0,
+      hi = 0;
+    for (let k = 0; k < bins; k++) {
+      const each = (l) => (Math.PI / 6) * ground.density * l ** 3;
+      lo += spoil.counts[i * bins + k] * each(spoil.sizes[k]);
+      hi += spoil.counts[i * bins + k] * each(spoil.sizes[k + 1]);
+    }
+    const kg = spoil.mass[i] * spoil.cell * spoil.cell;
+    assert.ok(kg >= lo * (1 - 1e-9) && kg <= hi * (1 + 1e-9), `cell ${i}: ${kg} kg against ${lo} to ${hi}`);
+    heaviest = Math.max(heaviest, spoil.mass[i]);
+  }
+  // On a slope some lands past the reach's square (counted off the grid); on the flat none does. The same seed gives
+  // the same field.
+  assert.ok(heaviest > 0 && offGrid > 0);
+  assert.equal(ejectaSpoil(fauld, ground, { smallest: 0.25 }).ledger.offGrid, 0);
+  assert.deepEqual(ejectaSpoil(fauld, ground, options).mass, spoil.mass);
+  assert.throws(
+    () => ejectaSpoil(fauld, ground, { cell: 0 }),
+    (e) => e.code === 'unsupported',
+  );
 });

@@ -17,6 +17,7 @@ export {
   type ImpactGround,
   impactCrater,
 } from './impact.js';
+export { type EjectaSpoilOptions, ejectaSpoil, type SpoilField } from './spoil.js';
 export { LOW_SPEED_GROUNDS, type LowSpeedCrater, type LowSpeedGround, lowSpeedCrater } from './low-speed.js';
 export { CRATER_GROUNDS, type CraterGround, type CraterSize, checkGround, craterSize } from './law.js';
 export { CRATER_LAYOUT, CRATER_WORDS, type CraterParams, CraterSolver, type CraterWork } from './solver.js';
