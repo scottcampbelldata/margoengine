@@ -183,8 +183,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the test window (0.05 to 0.08 m) reads 5.139, 5.113 and 5.402 at h = 0.1, 0.0667 and 0.05 (before the fixes on this
   geometry 5.199, 5.262, 5.496), and where a plateau forms it is 5.36 (h = 0.0667) and 5.36 to 5.45 (h = 0.05), with a
   rise of up to 13% as the footing face nears the next node row at h = 0.1. The test keeps its 10% bar; nothing was
-  loosened. Next: whether the stiffness excess shrinks with h (E = 300 and 1000 su at h = 0.0667 and 0.05), then the
-  partial hold at the footing's edges (an effective width of up to a spacing) and the face-row rise.
+  loosened. E = 300 su, Poisson 0.3: a shoulder at 5.1 then 5.38 (h = 0.0667), and 5.55 (h = 0.05), so the excess
+  does not shrink with h. In every curve the rise starts once the footing's face has moved about one spacing, past the
+  first node row under the starting surface, and the reading settles 5 to 13% higher after it. Next: the hold of nodes
+  that the moving face passes, at the footing's corners (the inner share of the side faces, an O(h) corner leak), with
+  a footing whose face starts between rows as a check.
 
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
 
