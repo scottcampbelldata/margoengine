@@ -157,18 +157,26 @@ try {
     );
     await page.waitForFunction(() => window.ready, null, { timeout: 180000 });
     assert.equal((await page.evaluate(() => window.check.run())).post[0], 'gtao', 'the occlusion pass runs first');
-    const open = await still('occlusion=0'),
+    // Both measured through the linear curve: the scene presets draw on AgX (KB-SCENES-NEUTRALCLIP1), whose shoulder
+    // presses the bright sand's levels together, so a display-level threshold would judge the curve, not the occlusion.
+    const shutLinear = await still('grass=0.5&curve=linear'),
+      open = await still('occlusion=0&curve=linear'),
       luminance = (img) => {
         let sum = 0;
         for (let i = 0; i < img.data.length; i += 4) sum += img.data[i] + img.data[i + 1] + img.data[i + 2];
         return sum / (img.data.length / 4) / 3;
       },
-      shut = luminance(grassy),
+      shut = luminance(shutLinear),
       lit = luminance(open);
     let darker = 0;
     for (let i = 0; i < open.data.length; i += 4)
       if (
-        open.data[i] + open.data[i + 1] + open.data[i + 2] - grassy.data[i] - grassy.data[i + 1] - grassy.data[i + 2] >
+        open.data[i] +
+          open.data[i + 1] +
+          open.data[i + 2] -
+          shutLinear.data[i] -
+          shutLinear.data[i + 1] -
+          shutLinear.data[i + 2] >
         24
       )
         darker++;

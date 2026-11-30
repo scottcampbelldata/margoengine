@@ -24,6 +24,9 @@ let expected=0;
 if(q.get('early')){scene.advanceTime(2.5);expected+=2.5;for(let i=0;i<3;i++){engine.render({delta:1/30});expected+=1/30;}}
 await scene.ready;
 scene.view(q.get('view')??'first-flight',Number(q.get('fov')??50));
+// curve=<name> draws through that display curve in place of the preset's (AgX): curve=linear measures light before the
+// curve's shoulder, as the occlusion check does.
+if(q.get('curve'))scene.parts.preset.tonemap.options.curve=q.get('curve');
 const nums=(k,d)=>(q.get(k)??d).split(',').map(Number);
 // cam and aim place the camera anywhere: x, metres above the sand there, z.
 if(q.get('cam')){const above=([x,up,z])=>[x,scene.height(x,z)+up,z];engine.camera.position=above(nums('cam'));engine.camera.target=above(nums('aim'));}
