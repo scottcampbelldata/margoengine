@@ -19607,6 +19607,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scale): level ground 0.25 lux (moon 0.21, dome 0.05), ground HDR 0.014 to 0.034 for albedo 0.216, metered 1.63.
   Still open: step 4 (the dome's defaults from Krisciunas and Schaefer's dark and moonlit sky, the disc's real
   luminance, star magnitudes, Milky Way and aurora on the lux scale) and step 5 (scene kits).
+  Step 5, the Fitzgerald page: `ExposureMeter` (`@margoengine/sky/scenes`, the meter `PresetScene` now uses) meters any
+  sky and grade; the page's night is metered from the light under the deck, two stops under, with night vision keyed
+  to 1 cd/m2 a unit, in place of ev 1.5 by eye, a sky `exposure` of -0.6 and 0.04 cd/m2 a unit by hand
+  (`tests/fitzgerald-page.test.js`, `packages/sky/test/scenes.test.js`). The snowNight and whiteout kits were already
+  on the lux scale (9529257e72); their sky `exposure` and hand night colours wait for step 4's measured dome.
+  Stills to judge again, the night look changed: Timber Valley ridge, town and fire-line at hour 22, every `sunScene`
+  night, Fitzgerald fz007 and fz008, Fauld fr117, snowNight, whiteout, and every SkyMoon, Milky Way or aurora shot.
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 
