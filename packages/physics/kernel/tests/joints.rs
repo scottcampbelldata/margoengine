@@ -1398,3 +1398,33 @@ fn a_joints_step_sum_is_the_impulse_it_applied_over_the_step_a_weight_steadily_a
     let blow = sum(&w) - weight;
     assert!((blow - 20.0).abs() < 0.02 * 20.0, "the blow: {blow} N s against 20");
 }
+
+#[test]
+fn a_joints_step_envelope_holds_each_rows_least_and_greatest_quarter_step_load_a_weight_alike_and_a_blow_over_its_quarter() {
+    // The hung 10 kg point: under its weight alone each of the step's n substeps holds m g h, so the row's least and greatest
+    // quarter-step mean a substep are both m g dt / n. A blow of 2 m/s along the line is stopped within one substep: the
+    // row's extreme holds its quarter's mean, m v over the quarter's n / 4 substeps, where the step's mean spreads it over n.
+    let mut w = world(4);
+    let top = anchor(&mut w);
+    let body = point(&mut w, v3(0.0, -1.0, 0.0), 10.0, 1.0);
+    let joint = spherical(&mut w, top, body, v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 0.0));
+    for _ in 0..60 {
+        w.step(DT);
+    }
+    let row = joint as usize;
+    let axis = (0..3)
+        .max_by(|&a, &b| w.s(JOINT_STEP_0 + a, row).abs().total_cmp(&w.s(JOINT_STEP_0 + b, row).abs()))
+        .unwrap();
+    let (low, high) = (w.s(JOINT_LOW_0 + axis, row) as f64, w.s(JOINT_HIGH_0 + axis, row) as f64);
+    let substeps = (w.s(JOINT_STEP_0 + axis, row) as f64 / high).round();
+    let substep = 10.0 * G * DT as f64 / substeps;
+    assert!(substeps >= 4.0, "{substeps} substeps a step");
+    for held in [low.abs(), high.abs()] {
+        assert!((held - substep).abs() < 1e-3 * substep, "a substep holds {held} N s against {substep}");
+    }
+    w.set_v(LINEAR_X, body as usize, v3(0.0, -2.0, 0.0));
+    w.step(DT);
+    let extreme = (w.s(JOINT_LOW_0 + axis, row) as f64).abs().max((w.s(JOINT_HIGH_0 + axis, row) as f64).abs());
+    let quarter = 20.0 / (substeps / 4.0) + substep;
+    assert!((extreme - quarter).abs() < 0.02 * quarter, "the blow's quarter: {extreme} N s a substep against {quarter}");
+}

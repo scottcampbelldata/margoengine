@@ -661,6 +661,28 @@ columns! {
     JOINT_STEP_3 f32 Joint,
     JOINT_STEP_4 f32 Joint,
     JOINT_STEP_5 f32 Joint,
+    // The least and greatest mean impulse a substep each row applied over a quarter of the step (`tally_step`): over the
+    // substep's length, the row's force or torque at its lowest and highest within the step, so a load that rings faster
+    // than the step is read at its peak, where the step's mean halves a ring of the step's own length.
+    JOINT_LOW_0 f32 Joint,
+    JOINT_LOW_1 f32 Joint,
+    JOINT_LOW_2 f32 Joint,
+    JOINT_LOW_3 f32 Joint,
+    JOINT_LOW_4 f32 Joint,
+    JOINT_LOW_5 f32 Joint,
+    JOINT_HIGH_0 f32 Joint,
+    JOINT_HIGH_1 f32 Joint,
+    JOINT_HIGH_2 f32 Joint,
+    JOINT_HIGH_3 f32 Joint,
+    JOINT_HIGH_4 f32 Joint,
+    JOINT_HIGH_5 f32 Joint,
+    // The impulse each row has applied so far in this quarter of the step (scratch, `tally_step`).
+    JOINT_QUARTER_0 f32 Joint,
+    JOINT_QUARTER_1 f32 Joint,
+    JOINT_QUARTER_2 f32 Joint,
+    JOINT_QUARTER_3 f32 Joint,
+    JOINT_QUARTER_4 f32 Joint,
+    JOINT_QUARTER_5 f32 Joint,
     // The angle of a joint with one free turning axis, counted past a whole turn.
     JOINT_ANGLE f32 Joint,
     // The load that breaks the joint, in newtons along its linear rows and newton metres about its angular rows; zero never.
@@ -1161,7 +1183,7 @@ pub const JOINT_IDLE: u32 = JOINT_OFF | JOINT_BROKEN | JOINT_DISABLED;
 /// solves, the impacts it found, the islands it numbered, the solving joints' scratch, which is indexed by place in
 /// their list, the rotor speeds read at each substep's start, the locks' Newton solves and what each body's speeds were and
 /// what the springs changed of them in the substep. `World::hash` leaves them out; `World::arena_hash` does not.
-pub const SCRATCH: [usize; 84] = [
+pub const SCRATCH: [usize; 90] = [
     BODY_COLOUR, PAIR_COLOUR, SOLVE_ORDER, PAIR_PLACE,
     ISLAND_LEVEL, ISLAND_STAMP, MB_HELD, ISLAND_SUBSTEPS,
     SOLVE_PAIRS, IMPACTS, ISLAND_BODIES, ISLAND_LEAD, ISLAND_START, ISLAND_COUNT, ISLAND_READY, ISLAND_PASSES, SOLVE_JOINTS,
@@ -1172,7 +1194,7 @@ pub const SCRATCH: [usize; 84] = [
     MID_START_X, MID_START_Y, MID_START_Z, MID_START_SPIN_X, MID_START_SPIN_Y, MID_START_SPIN_Z,
     SPRING_CHANGE_X, SPRING_CHANGE_Y, SPRING_CHANGE_Z, SPRING_CHANGE_SPIN_X, SPRING_CHANGE_SPIN_Y, SPRING_CHANGE_SPIN_Z,
     LOCK_SUM_0, LOCK_SUM_1, LOCK_SUM_2, LOCK_SUM_3, LOCK_SUM_4, LOCK_SUM_5, LOCK_SUM_6, LOCK_SUM_7, LOCK_SUM_8, LOCK_SUM_9,
-    LOCK_SUM_10, LOCK_SUM_11,
+    LOCK_SUM_10, LOCK_SUM_11, JOINT_QUARTER_0, JOINT_QUARTER_1, JOINT_QUARTER_2, JOINT_QUARTER_3, JOINT_QUARTER_4, JOINT_QUARTER_5,
     PAIR_PATCH_NEXT, PAIR_PATCH_TAIL, PATCH_LIST, PATCH_TEMP, PATCH_SIGN, CONTACT_CUT,
 ];
 

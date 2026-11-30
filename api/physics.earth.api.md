@@ -1689,6 +1689,10 @@ class PhysicsJoint {
     get torque(): [number, number, number];
     get stepForce(): [number, number, number];
     get stepTorque(): [number, number, number];
+    get stepPeaks(): {
+        readonly low: readonly number[];
+        readonly high: readonly number[];
+    };
     flip(): this;
     setLimits(min: number, max: number): this;
     clearLimits(): this;

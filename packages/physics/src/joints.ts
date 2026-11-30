@@ -441,6 +441,28 @@ export class PhysicsJoint {
   get stepTorque(): [number, number, number] {
     return this.load(3, true);
   }
+  /**
+   * The least and greatest load along each of the joint's six axes over the last step, each the mean over a quarter of its
+   * substeps, in its frame on `bodyA` (`bodyA`'s turn times `frameA`): rows 0 to 2 the force on `bodyB` along the frame's x,
+   * y and z (N), rows 3 to 5 the couple about them (N m). A load ringing a few times slower than the quarter, which
+   * `stepForce` averages away, is read at its peaks, and the instant spike a stiff joint's damping gives as a blow sets it
+   * moving is spread over its quarter. A rope's or spring's one row is row 0, along the line between the anchors.
+   */
+  get stepPeaks(): { readonly low: readonly number[]; readonly high: readonly number[] } {
+    this.live();
+    const { row } = this,
+      columns = this.owner.kernel.columns,
+      h = this.owner.islandSubstepLength((this.bodyA.type === 'dynamic' ? this.bodyA : this.bodyB).row),
+      low: number[] = [],
+      high: number[] = [];
+    for (let k = 0; k < 6; k++) {
+      const a = (LOAD_SIGN * columns[`jointLow${k}`][row]) / h,
+        b = (LOAD_SIGN * columns[`jointHigh${k}`][row]) / h;
+      low.push(Math.min(a, b));
+      high.push(Math.max(a, b));
+    }
+    return { low, high };
+  }
   private load(first: number, step = false): [number, number, number] {
     this.live();
     const { row } = this,

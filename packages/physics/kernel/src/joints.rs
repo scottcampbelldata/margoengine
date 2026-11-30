@@ -1740,15 +1740,37 @@ impl World {
         }
     }
 
-    /// Adds each joint of the window's impulses of this substep (its rows' own, its locks' and its motors') to its step's sum,
-    /// first clearing the sum on the step's first substep.
-    pub(crate) fn tally_step(&mut self, first: bool) {
+    /// Adds each joint of the window's impulses of this piece of substep `substep` of `substeps` (its rows' own, its locks'
+    /// and its motors') to its step's sum, cleared on the step's first; and to the sum of its quarter of the step (each of up
+    /// to four runs of whole substeps), whose mean a substep, once the quarter `ends`, widens the step's least and greatest
+    /// (`JOINT_LOW`, `JOINT_HIGH`). A quarter's mean holds a load ringing a few times slower than the step at its peak, where
+    /// one substep's would also hold the instant spike a critically damped joint's dashpot gives as a blow sets it moving.
+    pub(crate) fn tally_step(&mut self, substep: u32, substeps: u32, ends: bool) {
+        let starts = self.window.into == 0.0;
+        let quarters = substeps.clamp(1, 4);
+        let quarter = substep * quarters / substeps;
+        // The quarter's first substep, and the next one's: the least s with s * quarters / substeps at it.
+        let first = (quarter * substeps).div_ceil(quarters);
+        let next = ((quarter + 1) * substeps).div_ceil(quarters);
+        let (opens, closes) = (starts && substep == first, ends && substep + 1 == next);
         for i in self.window.joints.0..self.window.joints.1 {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
             for k in 0..6 {
                 let now = self.s(JOINT_IMPULSE_0 + k, row) + self.s(JOINT_LOCK_P_0 + k, row) + self.s(JOINT_MOTOR_0 + k, row);
-                let sum = if first { now } else { self.s(JOINT_STEP_0 + k, row) + now };
+                let sum = if starts && substep == 0 { now } else { self.s(JOINT_STEP_0 + k, row) + now };
                 self.set_s(JOINT_STEP_0 + k, row, sum);
+                let run = if opens { now } else { self.s(JOINT_QUARTER_0 + k, row) + now };
+                self.set_s(JOINT_QUARTER_0 + k, row, run);
+                if closes {
+                    let mean = run / (next - first) as f32;
+                    let (low, high) = if quarter == 0 {
+                        (mean, mean)
+                    } else {
+                        (self.s(JOINT_LOW_0 + k, row).min(mean), self.s(JOINT_HIGH_0 + k, row).max(mean))
+                    };
+                    self.set_s(JOINT_LOW_0 + k, row, low);
+                    self.set_s(JOINT_HIGH_0 + k, row, high);
+                }
             }
         }
     }
