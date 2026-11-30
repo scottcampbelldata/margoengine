@@ -60,6 +60,15 @@ export interface GroundGrid {
    */
   resolution?: number | readonly [number, number];
 }
+/** One layer a cut face shows ({@link GroundLook} `strata`): its top, m below the original ground, and its colour. */
+export interface StrataLayer {
+  readonly depth: number;
+  readonly color: Color;
+  /** Nodules spotting the layer: their colour and about the share of the face they cover, 0 to 1. Default none. */
+  readonly nodules?: { readonly color: Color; readonly share: number };
+  /** How far this layer's top wanders, metres 0 to 20. Default the look's `bedWander`. */
+  readonly wander?: number;
+}
 /** How the covers look; every field is live (`setLook`, or `applyGroundChangeSettings`). Colours are linear RGB. */
 export interface GroundLook {
   /** Freshly cut soil. Default [0.3, 0.21, 0.13]. */
@@ -93,11 +102,33 @@ export interface GroundLook {
   /**
    * The ground's layers, for the faces a change cuts: each `{depth, color}` the top of a layer in metres below the
    * original ground and its colour (linear RGB), deepest last, up to 6. A steep cut face (from about 26 degrees) shows
-   * the layer at its depth below the ground it was cut from, in beds that wander a little (value noise, about 0.6 m
-   * over 30 m) and thin laminations; shallower than the first layer it is fresh soil, and benches and floors keep the
-   * soil's (the fallback's) colour. Cut depths are kept to 128 m. Default none: cut faces are fresh soil.
+   * the layer at its depth below the ground it was cut from, and thin laminations; shallower than the first layer it is
+   * fresh soil, and benches and floors keep the soil's (the fallback's) colour. Each bed's top wanders on its own
+   * (`bedWander`, or the layer's `wander`), so beds thicken, thin and pinch out along a face. The first layer's top is
+   * the base of the cover over the beds (soil, till) and follows the ground; the beds under it dip (`bedDip`,
+   * `bedToward`) and are cut off by it, as bedrock under a cover is. A layer
+   * with `nodules` is a host rock spotted with them, such as nodular gypsum in mudstone (the British Geological
+   * Survey's Mercia Mudstone: gypsum "in nodules, nodular bands and veins", the nodules "commonly about 30 cm
+   * across"): `color` the host's, `nodules.color` theirs and `nodules.share` about the share of the face they cover,
+   * each about `noduleSize` across. Cut depths are kept to 128 m. Default none: cut faces are fresh soil.
    */
-  strata?: readonly { readonly depth: number; readonly color: Color }[];
+  strata?: readonly StrataLayer[];
+  /**
+   * How far each bed's top wanders up and down along a face, metres 0 to 20 (value noise over about 30 m and 90 m, each
+   * bed on its own, so a thin bed pinches out where its neighbours' tops cross). Default 0.6.
+   */
+  bedWander?: number;
+  /**
+   * The beds' dip, degrees 0 to 60: a layer's top lies that much deeper down-dip of `bedDatum`, every layer but the
+   * first (the cover's base, which follows the ground). Default 0 (level).
+   */
+  bedDip?: number;
+  /** The way the beds dip down, degrees 0 to 360: 0 toward +Z, 90 toward +X. Default 0. */
+  bedToward?: number;
+  /** Where the layers' tops lie at the depths `strata` gives, world [x, z]. Default [0, 0]. */
+  bedDatum?: readonly [number, number];
+  /** Size of a layer's nodules (`strata` `nodules`), metres 0.01 to 10. Default 0.3. */
+  noduleSize?: number;
   /**
    * Wetness of all cut soil, mud and ash from rain, 0 to 1, or null to follow the weather (a `WeatherDrive` writes its
    * rain here). Default null (dry until a weather drives it).
@@ -168,13 +199,20 @@ const LOOK = {
   wetDarkening: 0.55,
   wetGloss: 0.5,
   crumbs: 1,
-  strata: [] as readonly { readonly depth: number; readonly color: Color }[],
+  strata: [] as readonly StrataLayer[],
+  bedWander: 0.6,
+  bedDip: 0,
+  bedToward: 0,
+  bedDatum: [0, 0],
+  noduleSize: 0.3,
   rain: null,
 } as const;
 /** The look every option takes when left out. */
 export const GROUND_LOOK_DEFAULTS: Readonly<Required<GroundLook>> = LOOK as unknown as Required<GroundLook>;
 const COLORS = ['soil', 'mud', 'ash', 'char', 'ashen', 'lava'] as const;
 const UNITS = ['cracks', 'wetDarkening', 'wetGloss'] as const;
+const unitColor = (c: unknown): boolean =>
+  Array.isArray(c) && c.length === 3 && c.every((x: unknown) => typeof x === 'number' && x >= 0 && x <= 1);
 function checkLook(look: GroundLook): void {
   for (const k of COLORS) {
     const v = look[k];
@@ -200,15 +238,34 @@ function checkLook(look: GroundLook): void {
           Number.isFinite(l.depth) &&
           l.depth >= 0 &&
           (k === 0 || l.depth > st[k - 1]!.depth) &&
-          Array.isArray(l.color) &&
-          l.color.length === 3 &&
-          l.color.every((x: unknown) => typeof x === 'number' && x >= 0 && x <= 1),
+          unitColor(l.color) &&
+          (l.wander === undefined || (typeof l.wander === 'number' && l.wander >= 0 && l.wander <= 20)) &&
+          (l.nodules === undefined ||
+            (unitColor(l.nodules.color) &&
+              typeof l.nodules.share === 'number' &&
+              l.nodules.share >= 0 &&
+              l.nodules.share <= 1)),
       )
     )
       throw new RangeError(
-        `Invalid ground change strata; give up to ${STRATA} {depth, color}, depths 0 or more and increasing, colours three numbers 0 to 1.`,
+        `Invalid ground change strata; give up to ${STRATA} {depth, color, nodules?, wander?}, depths 0 or more and increasing, colours three numbers 0 to 1, a nodule share 0 to 1, a wander 0 to 20 m.`,
       );
   }
+  for (const [k, lo, hi] of [
+    ['bedWander', 0, 20],
+    ['bedDip', 0, 60],
+    ['bedToward', 0, 360],
+    ['noduleSize', 0.01, 10],
+  ] as const) {
+    const v = look[k];
+    if (v !== undefined && !(typeof v === 'number' && v >= lo && v <= hi))
+      throw new RangeError(`Invalid ground change ${k}; give a number from ${lo} to ${hi}.`);
+  }
+  if (
+    look.bedDatum !== undefined &&
+    !(Array.isArray(look.bedDatum) && look.bedDatum.length === 2 && look.bedDatum.every(Number.isFinite))
+  )
+    throw new RangeError('Invalid ground change bedDatum; give a world [x, z] point.');
   if (look.crumbs !== undefined && !(typeof look.crumbs === 'number' && look.crumbs >= 0 && look.crumbs <= 2))
     throw new RangeError('Invalid ground change crumbs; give a number from 0 to 2.');
   if (look.glow !== undefined && !(typeof look.glow === 'number' && look.glow >= 0 && look.glow <= 100))
@@ -228,16 +285,27 @@ function checkLook(look: GroundLook): void {
 
 /** Layers a cut face can show (`strata`). */
 const STRATA = 6;
-/** Metres of cut the cover layer's green byte spans: cut depths are kept to this. */
+/** Metres of cut the cover layer's green and blue bytes span: cut depths are kept to this. */
 const CUT_RANGE = 128;
 /**
+ * How a cut's depth below the original ground is stored for the strata (the rubble layer's green and blue bytes): 0 to
+ * 128 m in 16 bits, high byte first, about 2 mm a step. One byte (0.5 m a step) stepped each bed's top along a wall
+ * from texel to texel, a sawtooth where the cut varies slowly.
+ * @example cutDepthBytes(1.5); // [3, 0]: 1.5 m is 768 of 65,535
+ */
+export function cutDepthBytes(depth: number): [number, number] {
+  const v = Math.round(Math.min(1, Math.max(0, depth / CUT_RANGE)) * 65535);
+  return [v >> 8, v & 255];
+}
+/**
  * The colour a cut face shows `depth` m below the ground it was cut from: `soil` above the first layer, then each
- * layer of `strata` blended over 0.3 m about its top, as the shader takes it (without the beds' wander and the
- * laminations). For checking a look's layers on the CPU.
+ * layer of `strata` blended over 0.3 m about its top, a nodular layer at its mean (host and nodules by their share),
+ * as the shader takes it level at the datum (without the beds' dip, wander, nodule pattern and laminations). For
+ * checking a look's layers on the CPU.
  * @example strataColor([{depth: 2, color: [0.4, 0.2, 0.1]}], [0.3, 0.21, 0.13], 5); // [0.4, 0.2, 0.1]
  */
 export function strataColor(
-  strata: readonly { readonly depth: number; readonly color: Color }[],
+  strata: readonly StrataLayer[],
   soil: Color,
   depth: number,
 ): [number, number, number] {
@@ -245,7 +313,10 @@ export function strataColor(
   for (const layer of strata) {
     const t = Math.min(1, Math.max(0, (depth - (layer.depth - 0.15)) / 0.3)),
       w = t * t * (3 - 2 * t);
-    for (let i = 0; i < 3; i++) c[i] = c[i]! + (layer.color[i]! - c[i]!) * w;
+    // A nodular layer at its mean: the host and its nodules by the share of the face they cover.
+    const n = layer.nodules,
+      mean = (i: number) => (n ? layer.color[i]! + (n.color[i]! - layer.color[i]!) * n.share : layer.color[i]!);
+    for (let i = 0; i < 3; i++) c[i] = c[i]! + (mean(i) - c[i]!) * w;
   }
   return c;
 }
@@ -365,7 +436,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   #coverTexture?: GPUTexture;
   #heatTexture?: GPUTexture;
   #lookBuffer?: GPUBuffer;
-  #lookData = new Float32Array(64);
+  #lookData = new Float32Array(96);
   #lookDirty = true;
   #entries: GPUBindGroupEntry[] = [];
   #source = '';
@@ -615,15 +686,17 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     return (2 * Math.tan(fov / 2)) / height;
   }
 
-  /** The cut's depth below the base in the rubble layer's green byte, over `r`: what a cut face's strata read. */
+  /** The cut's depth below the base in the rubble layer's green and blue bytes (`cutDepthBytes`), over `r`. */
   #cutDepths(r: GroundRect): void {
     const nx = this.sides[0],
       d = this.#delta,
       out = this.#rubble;
     for (let j = r.z0; j <= r.z1; j++)
       for (let i = r.x0; i <= r.x1; i++) {
-        const k = j * nx + i;
-        out[k * 4 + 1] = Math.round(Math.min(1, Math.max(0, -d[k]! / CUT_RANGE)) * 255);
+        const k = j * nx + i,
+          [high, low] = cutDepthBytes(-d[k]!);
+        out[k * 4 + 1] = high;
+        out[k * 4 + 2] = low;
       }
   }
 
@@ -871,7 +944,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     this.#coverTexture = texture();
     this.#heatTexture = texture();
     this.#rubbleTexture = texture();
-    this.#lookBuffer = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#lookBuffer = device.createBuffer({ size: 384, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#lookDirty = true;
     this.#source = '';
     // The full cover goes up once; frames then send what changed.
@@ -1070,7 +1143,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    this.#lookBuffer = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#lookBuffer = device.createBuffer({ size: 384, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#lookDirty = true;
     this.#terrainEntries = [
       { binding: TERRAIN_BINDING, resource: this.#terrainTexture.createView({ dimension: '2d-array' }) },
@@ -1369,12 +1442,18 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       b = TERRAIN_BINDING;
     const own = /* wgsl */ `
 @group(${group}) @binding(${b}) var groundCover${s}:texture_2d_array<f32>;
-@group(${group}) @binding(${b + 1}) var<uniform> groundLook${s}:array<vec4f,16>;
+@group(${group}) @binding(${b + 1}) var<uniform> groundLook${s}:array<vec4f,24>;
 var<private> groundGlow${s}:vec3f;
 var<private> groundGloss${s}:f32;
 fn groundTexel${s}(f:vec2f,layer:i32)->vec4f {
  let n=vec2i(groundLook${s}[7].xy);let lo=min(vec2i(floor(f)),n);let hi=min(lo+1,n);let w=f-floor(f);
  return mix(mix(textureLoad(groundCover${s},lo,layer,0),textureLoad(groundCover${s},vec2i(hi.x,lo.y),layer,0),w.x),mix(textureLoad(groundCover${s},vec2i(lo.x,hi.y),layer,0),textureLoad(groundCover${s},hi,layer,0),w.x),w.y);
+}
+// The cut's depth, m: each texel's 16 bits (green high, blue low; cutDepthBytes) decoded, then blended.
+fn groundCutAt${s}(c:vec2i)->f32 {let t=textureLoad(groundCover${s},c,3,0);return (round(t.g*255.0)*256.0+round(t.b*255.0))*${(CUT_RANGE / 65535).toPrecision(8)};}
+fn groundCut${s}(f:vec2f)->f32 {
+ let n=vec2i(groundLook${s}[7].xy);let lo=min(vec2i(floor(f)),n);let hi=min(lo+1,n);let w=f-floor(f);
+ return mix(mix(groundCutAt${s}(lo),groundCutAt${s}(vec2i(hi.x,lo.y)),w.x),mix(groundCutAt${s}(vec2i(lo.x,hi.y)),groundCutAt${s}(hi),w.x),w.y);
 }
 fn groundDelta${s}(c:vec2i)->f32 {
  let n=vec2i(groundLook${s}[7].xy);let u=vec4u(round(textureLoad(groundCover${s},clamp(c,vec2i(0),n),2,0)*255.0));
@@ -1394,12 +1473,27 @@ fn groundCrumbSlope${s}(q:vec2f,k:f32)->vec2f {
 }
 ${rubbleCode(s)}
 // The layer a cut face shows d m below the ground it was cut from (groundLook[8..13]: colour, top depth; [14].x their
-// count): soil above the first, each layer blended over 0.3 m about its top, the beds wandering about 0.6 m over 30 m
-// and laminated every 0.4 m or so.
-fn groundStrata${s}(L:array<vec4f,16>,depth:f32,p:vec2f)->vec3f {
- let d=depth+0.6*(terrainNoise(p*0.033).x-0.5)+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
- var look=L;var c=look[0].rgb;let n=i32(look[14].x);
- for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];c=mix(c,layer.rgb,smoothstep(layer.w-0.15,layer.w+0.15,d));}
+// count, [14].yzw and [15].yzw the layers' own wanders, -1 for the look's; [16..21] their nodules' colour and share;
+// [22] the dip's depth per metre along x and z, the tops' wander and the nodules' size; [23].xy the datum): soil above
+// the first, each layer blended over 0.3 m about its top. The beds under the first (the cover's base) dip, each top
+// wanders on its own over about 30 and 90 m (so beds thicken, thin and pinch out), a nodular layer is spotted with its
+// nodules (triplanar), and the beds are laminated every 0.4 m or so.
+fn groundStrata${s}(L:array<vec4f,24>,depth:f32,pw:vec3f,nrm:vec3f)->vec3f {
+ let p=pw.xz;
+ var look=L;let bed=look[22];
+ let d=depth+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
+ // The beds dip from the datum; the first layer's top, the cover's base, follows the ground.
+ let dip=dot(p-look[23].xy,bed.xy);
+ var c=look[0].rgb;let n=i32(look[14].x);
+ // Nodules in nodule sizes, projected on the three axes and blended by the face's normal, so they stay round
+ // however the face lies.
+ let q=pw/max(bed.w,0.01);let tw=nrm*nrm/max(dot(nrm*nrm,vec3f(1.0)),1e-4);
+ for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];let o=vec2f(f32(k)*17.1,f32(k)*5.3);
+  let own=select(look[15][max(k-2,1)],look[14][min(k+1,3)],k<3);let w=select(bed.z,own,own>=0.0);
+  let top=layer.w+select(dip,0.0,k==0)+w*(0.6*(terrainNoise(p*0.033+o).x-0.5)+0.8*(terrainNoise(p*0.011+o*1.7).x-0.5));
+  let nod=look[16+k];var col=layer.rgb;
+  if(nod.w>0.0){let v=tw.x*terrainNoise(q.zy+o*3.1).x+tw.y*terrainNoise(q.xz+o*3.1).x+tw.z*terrainNoise(q.xy+o*3.1).x;col=mix(col,nod.rgb,smoothstep(0.62-0.3*nod.w,0.66-0.3*nod.w,v)*min(nod.w*4.0,1.0));}
+  c=mix(c,col,smoothstep(top-0.15,top+0.15,d));}
  return c*(1.0+0.06*sin(d*15.7)+0.04*(terrainNoise(vec2f(d*2.5,p.x*0.02)).x-0.5));
 }
 
@@ -1409,9 +1503,9 @@ fn groundShade${s}(p:vec3f,color:vec3f,nrm:vec3f)->vec3f {
  let f=uv*L[7].xy;let a=groundTexel${s}(f,0);let st=groundTexel${s}(f,1);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
- // A steep cut face shows the layer at its depth below the ground it was cut from (strata; the cover's green byte).
- let cut=groundTexel${s}(f,3).g*${CUT_RANGE.toFixed(1)};
- if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p.xz)*crumb,k);}}
+ // A steep cut face shows the layer at its depth below the ground it was cut from (strata; the rubble layer's green and blue bytes).
+ let cut=groundCut${s}(f);
+ if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p,normalize(nrm))*crumb,k);}}
  // Fine rubble (setRubble): broken stones over the cover, before the wet darkening.
  let rk=groundTexel${s}(f,3).r;
  if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)*L[15].x).x;}
@@ -1498,18 +1592,30 @@ fn groundTilt${s}(i:Output)->Output {
         const layer = l.strata[k];
         return layer ? [...layer.color, layer.depth] : [0, 0, 0, 0];
       }).flat(),
+      // How many, then the first three layers' own wanders (-1: the look's bedWander).
       l.strata.length,
-      0,
-      0,
-      0,
-      // The angle one screen pixel spans (the camera's vertical field over the drawing height): the rubble's fade.
+      ...[0, 1, 2].map((k) => l.strata[k]?.wander ?? -1),
+      // The angle one screen pixel spans (the camera's vertical field over the drawing height): the rubble's fade; then
+      // the other three layers' wanders.
       this.#pixelAngle(),
-      0,
+      ...[3, 4, 5].map((k) => l.strata[k]?.wander ?? -1),
+      // Each layer's nodules: colour and share.
+      ...Array.from({ length: STRATA }, (_, k) => {
+        const n = l.strata[k]?.nodules;
+        return n ? [...n.color, n.share] : [0, 0, 0, 0];
+      }).flat(),
+      // The beds' dip as the rise of depth per metre along x and z, their tops' wander and the nodules' size.
+      Math.tan((l.bedDip * Math.PI) / 180) * Math.sin((l.bedToward * Math.PI) / 180),
+      Math.tan((l.bedDip * Math.PI) / 180) * Math.cos((l.bedToward * Math.PI) / 180),
+      l.bedWander,
+      l.noduleSize,
+      l.bedDatum[0],
+      l.bedDatum[1],
       0,
       0,
     ];
     let same = !this.#lookDirty;
-    for (let k = 0; k < 64; k++)
+    for (let k = 0; k < 96; k++)
       if (f[k] !== Math.fround(want[k])) {
         f[k] = want[k];
         same = false;
@@ -1532,23 +1638,44 @@ fn groundTilt${s}(i:Output)->Output {
     const own = /* wgsl */ `
 @group(0) @binding(${b}) var groundSurface${s}:texture_2d<f32>;
 @group(0) @binding(${b + 1}) var groundState${s}:texture_2d<f32>;
-@group(0) @binding(${b + 2}) var<uniform> groundLook${s}:array<vec4f,16>;
+@group(0) @binding(${b + 2}) var<uniform> groundLook${s}:array<vec4f,24>;
 @group(0) @binding(${b + 3}) var groundRubbleMap${s}:texture_2d<f32>;
 var<private> groundGlow${s}:vec3f;
 ${rubbleCode(s)}
 // The layer a cut face shows d m below the ground it was cut from (groundLook[8..13]: colour, top depth; [14].x their
-// count): soil above the first, each layer blended over 0.3 m about its top, the beds wandering about 0.6 m over 30 m
-// and laminated every 0.4 m or so.
-fn groundStrata${s}(L:array<vec4f,16>,depth:f32,p:vec2f)->vec3f {
- let d=depth+0.6*(terrainNoise(p*0.033).x-0.5)+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
- var look=L;var c=look[0].rgb;let n=i32(look[14].x);
- for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];c=mix(c,layer.rgb,smoothstep(layer.w-0.15,layer.w+0.15,d));}
+// count, [14].yzw and [15].yzw the layers' own wanders, -1 for the look's; [16..21] their nodules' colour and share;
+// [22] the dip's depth per metre along x and z, the tops' wander and the nodules' size; [23].xy the datum): soil above
+// the first, each layer blended over 0.3 m about its top. The beds under the first (the cover's base) dip, each top
+// wanders on its own over about 30 and 90 m (so beds thicken, thin and pinch out), a nodular layer is spotted with its
+// nodules (triplanar), and the beds are laminated every 0.4 m or so.
+fn groundStrata${s}(L:array<vec4f,24>,depth:f32,pw:vec3f,nrm:vec3f)->vec3f {
+ let p=pw.xz;
+ var look=L;let bed=look[22];
+ let d=depth+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
+ // The beds dip from the datum; the first layer's top, the cover's base, follows the ground.
+ let dip=dot(p-look[23].xy,bed.xy);
+ var c=look[0].rgb;let n=i32(look[14].x);
+ // Nodules in nodule sizes, projected on the three axes and blended by the face's normal, so they stay round
+ // however the face lies.
+ let q=pw/max(bed.w,0.01);let tw=nrm*nrm/max(dot(nrm*nrm,vec3f(1.0)),1e-4);
+ for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];let o=vec2f(f32(k)*17.1,f32(k)*5.3);
+  let own=select(look[15][max(k-2,1)],look[14][min(k+1,3)],k<3);let w=select(bed.z,own,own>=0.0);
+  let top=layer.w+select(dip,0.0,k==0)+w*(0.6*(terrainNoise(p*0.033+o).x-0.5)+0.8*(terrainNoise(p*0.011+o*1.7).x-0.5));
+  let nod=look[16+k];var col=layer.rgb;
+  if(nod.w>0.0){let v=tw.x*terrainNoise(q.zy+o*3.1).x+tw.y*terrainNoise(q.xz+o*3.1).x+tw.z*terrainNoise(q.xy+o*3.1).x;col=mix(col,nod.rgb,smoothstep(0.62-0.3*nod.w,0.66-0.3*nod.w,v)*min(nod.w*4.0,1.0));}
+  c=mix(c,col,smoothstep(top-0.15,top+0.15,d));}
  return c*(1.0+0.06*sin(d*15.7)+0.04*(terrainNoise(vec2f(d*2.5,p.x*0.02)).x-0.5));
 }
 
 fn groundTexel${s}(t:texture_2d<f32>,f:vec2f)->vec4f {
  let n=vec2i(groundLook${s}[7].xy);let lo=vec2i(floor(f));let hi=min(lo+1,n);let w=f-floor(f);
  return mix(mix(textureLoad(t,lo,0),textureLoad(t,vec2i(hi.x,lo.y),0),w.x),mix(textureLoad(t,vec2i(lo.x,hi.y),0),textureLoad(t,hi,0),w.x),w.y);
+}
+// The cut's depth, m: each texel's 16 bits (green high, blue low; cutDepthBytes) decoded, then blended.
+fn groundCutAt${s}(c:vec2i)->f32 {let t=textureLoad(groundRubbleMap${s},c,0);return (round(t.g*255.0)*256.0+round(t.b*255.0))*${(CUT_RANGE / 65535).toPrecision(8)};}
+fn groundCut${s}(f:vec2f)->f32 {
+ let n=vec2i(groundLook${s}[7].xy);let lo=vec2i(floor(f));let hi=min(lo+1,n);let w=f-floor(f);
+ return mix(mix(groundCutAt${s}(lo),groundCutAt${s}(vec2i(hi.x,lo.y)),w.x),mix(groundCutAt${s}(vec2i(lo.x,hi.y)),groundCutAt${s}(hi),w.x),w.y);
 }
 fn groundCrumb${s}(q:vec2f,k:f32)->f32 {
  return 1.0+k*(0.22*(terrainNoise(q*1.7).x*2.0-1.0)+0.12*(terrainNoise(q*5.3+vec2f(3.1)).x*2.0-1.0));
@@ -1559,8 +1686,8 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32,nrm:vec3f)->vec4f {
  let f=uv*L[7].xy;let a=groundTexel${s}(groundSurface${s},f);let st=groundTexel${s}(groundState${s},f);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
- let cut=groundTexel${s}(groundRubbleMap${s},f).g*${CUT_RANGE.toFixed(1)};
- if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p.xz)*crumb,k);}}
+ let cut=groundCut${s}(f);
+ if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p,normalize(nrm))*crumb,k);}}
  let rk=groundTexel${s}(groundRubbleMap${s},f).r;
  if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)*L[15].x).x;}
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);

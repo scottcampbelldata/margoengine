@@ -901,3 +901,67 @@ test("rubble stones draw while they cover pixels: the fade follows the lens's pi
   assert.ok(rubbleFade(0.12, 80, pixel * 2) < rubbleFade(0.12, 80, pixel));
   for (let d = 10; d < 400; d += 10) assert.ok(rubbleFade(0.12, d + 10, pixel) <= rubbleFade(0.12, d, pixel));
 });
+
+test('beds dip, wander on their own and can be nodular: the look carries them, checked, and strataColor takes the mean', async () => {
+  // Fauld's beds drew as ruler-level stripes of one thickness and its gypsum as a white line. The Mercia Mudstone's
+  // gypsum lies "in nodules, nodular bands and veins" in the red mudstone (BGS): a nodular layer is the host spotted
+  // with nodules, its mean the two by their share.
+  const { strataColor, GROUND_LOOK_DEFAULTS } = await import('../dist/ground-change.js'),
+    soil = [0.3, 0.21, 0.13],
+    mud = [0.36, 0.2, 0.14],
+    gypsum = [0.8, 0.78, 0.74],
+    strata = [
+      { depth: 2, color: mud },
+      { depth: 25, color: mud, nodules: { color: gypsum, share: 0.25 } },
+    ],
+    near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  assert.ok(near(strataColor(strata, soil, 30), mud.map((m, i) => m + (gypsum[i] - m) * 0.25)), 'the nodular mean');
+  assert.ok(near(strataColor(strata, soil, 10), mud), 'the plain host above it');
+  assert.equal(GROUND_LOOK_DEFAULTS.bedWander, 0.6);
+  assert.equal(GROUND_LOOK_DEFAULTS.bedDip, 0);
+  assert.equal(GROUND_LOOK_DEFAULTS.noduleSize, 0.3);
+  assert.deepEqual(GROUND_LOOK_DEFAULTS.bedDatum, [0, 0]);
+  const change = new GroundChange({ grid: grid(10, 20), strata, bedDip: 2, bedToward: 180, bedWander: 3, bedDatum: [5, -5] });
+  assert.equal(change.look.bedDip, 2);
+  assert.equal(change.look.bedToward, 180);
+  assert.equal(change.look.bedWander, 3);
+  assert.deepEqual(change.look.bedDatum, [5, -5]);
+  assert.deepEqual(change.look.strata[1].nodules, { color: gypsum, share: 0.25 });
+  change.setLook({ noduleSize: 0.5 });
+  assert.equal(change.look.noduleSize, 0.5);
+  change.setLook({ strata: [{ depth: 1, color: mud, wander: 0.4 }, { depth: 3, color: mud, wander: 4 }] });
+  assert.equal(change.look.strata[1].wander, 4);
+  for (const bad of [
+    { strata: [{ depth: 1, color: mud, wander: 21 }] },
+    { strata: [{ depth: 1, color: mud, wander: -1 }] },
+    { strata: [{ depth: 1, color: mud, nodules: { color: gypsum, share: 1.5 } }] },
+    { strata: [{ depth: 1, color: mud, nodules: { color: [2, 0, 0], share: 0.2 } }] },
+    { bedDip: 61 },
+    { bedDip: -1 },
+    { bedToward: 400 },
+    { bedWander: 21 },
+    { noduleSize: 0 },
+    { bedDatum: [1] },
+    { bedDatum: [0, Number.NaN] },
+  ])
+    assert.throws(() => change.setLook(bad), RangeError, JSON.stringify(bad));
+  // The rows: live sliders for the beds.
+  applyGroundChangeSettings(change, { 'strata.dip': 4, 'strata.toward': 90, 'strata.wander': 1, 'strata.noduleSize': 0.2 });
+  assert.equal(change.look.bedDip, 4);
+  assert.equal(change.look.bedToward, 90);
+  assert.equal(change.look.bedWander, 1);
+  assert.equal(change.look.noduleSize, 0.2);
+  assert.throws(() => applyGroundChangeSettings(change, { 'strata.dip': 70 }), RangeError);
+});
+
+test('a cut depth is kept to about 2 mm for the strata, not 0.5 m (KB-TERRAIN-CUTSTEP1)', async () => {
+  // One byte over 128 m stepped each bed's top along a wall from texel to texel: Fauld's soil over the mudstone drew as
+  // a sawtooth under the rim. 16 bits keep it to 128 / 65,535 m.
+  const { cutDepthBytes } = await import('../dist/ground-change.js'),
+    decode = ([high, low]) => ((high * 256 + low) * 128) / 65535;
+  for (let d = 0; d <= 128; d += 0.37) assert.ok(Math.abs(decode(cutDepthBytes(d)) - d) <= 64 / 65535, `${d} m`);
+  assert.deepEqual(cutDepthBytes(1.5), [3, 0]);
+  assert.deepEqual(cutDepthBytes(-2), [0, 0]);
+  assert.deepEqual(cutDepthBytes(500), [255, 255]);
+  for (const b of cutDepthBytes(77.7)) assert.ok(Number.isInteger(b) && b >= 0 && b <= 255);
+});

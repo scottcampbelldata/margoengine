@@ -193,10 +193,12 @@ export interface GroundLook {
     wetDarkening?: number;
     wetGloss?: number;
     crumbs?: number;
-    strata?: readonly {
-        readonly depth: number;
-        readonly color: Color;
-    }[];
+    strata?: readonly StrataLayer[];
+    bedWander?: number;
+    bedDip?: number;
+    bedToward?: number;
+    bedDatum?: readonly [number, number];
+    noduleSize?: number;
     rain?: number | null;
 }
 
@@ -327,7 +329,19 @@ export interface SmallCrater {
     duration?: number;
 }
 
+export interface StrataLayer {
+    readonly depth: number;
+    readonly color: Color;
+    readonly nodules?: {
+        readonly color: Color;
+        readonly share: number;
+    };
+    readonly wander?: number;
+}
+
 export const crustThickness: (seconds: number) => number;
+
+export function cutDepthBytes(depth: number): [number, number];
 
 export function groundNoise(x: number, z: number, seed: number): number;
 
@@ -347,10 +361,7 @@ export const scourProgress: (p: number) => number;
 
 export function slideVolume(e: ResolvedEvent, p: number): number;
 
-export function strataColor(strata: readonly {
-    readonly depth: number;
-    readonly color: Color;
-}[], soil: Color, depth: number): [number, number, number];
+export function strataColor(strata: readonly StrataLayer[], soil: Color, depth: number): [number, number, number];
 
 // Not exported from this entry, but used by the exports above:
 

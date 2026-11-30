@@ -18,7 +18,7 @@ export interface GroundSetting extends SettingRow {
 
 export type GroundSettingColor = readonly [number, number, number];
 
-export type GroundSettingGroup = 'colors' | 'lava' | 'wet';
+export type GroundSettingGroup = 'colors' | 'lava' | 'wet' | 'strata';
 
 export type GroundSettingValue = number | GroundSettingColor | null;
 
@@ -202,10 +202,12 @@ interface GroundLook {
     wetDarkening?: number;
     wetGloss?: number;
     crumbs?: number;
-    strata?: readonly {
-        readonly depth: number;
-        readonly color: Color;
-    }[];
+    strata?: readonly StrataLayer[];
+    bedWander?: number;
+    bedDip?: number;
+    bedToward?: number;
+    bedDatum?: readonly [number, number];
+    noduleSize?: number;
     rain?: number | null;
 }
 
@@ -330,6 +332,16 @@ interface SmallCrater {
     radius: number;
     depth: number;
     duration?: number;
+}
+
+interface StrataLayer {
+    readonly depth: number;
+    readonly color: Color;
+    readonly nodules?: {
+        readonly color: Color;
+        readonly share: number;
+    };
+    readonly wander?: number;
 }
 
 class Terrain implements EnginePlugin {

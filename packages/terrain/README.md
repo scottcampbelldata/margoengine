@@ -1721,11 +1721,29 @@ engine.start();
   returns for the clods it leaves undrawn. A stone fades to its mean shade as it falls from 3 to 1 screen pixels
   across, from the camera's field of view over the drawing height (`rubbleFade(size, distance, pixelAngle)` gives the
   share drawn); `sample(x, z).rubble` reads the cover back; `null` clears it.
-- `strata` (look, default none): the ground's layers for the faces a change cuts, `{depth, color}` each, the top of a
-  layer in metres below the original ground, deepest last, up to 6. A steep cut face (from about 26 degrees) shows the
-  layer at its depth, in beds that wander about 0.6 m over 30 m with thin laminations; above the first layer it is fresh
-  soil, and benches and floors keep the soil's colour. Cut depths are kept to 128 m. `strataColor(strata, soil, depth)`
-  gives a depth's colour without the wander.
+- `strata` (look, default none): the ground's layers for the faces a change cuts, `{depth, color, nodules?}` each: the
+  top of a layer in metres below the original ground, deepest last, up to 6. A steep cut face (from about 26 degrees)
+  shows the layer at its depth, with thin laminations. Above the first layer it is fresh soil, and benches and floors
+  keep the soil's colour. Cut depths are kept to 128 m. Each bed's top wanders on its own by `bedWander` (0.6 m, over
+  about 30 and 90 m) or the layer's own `wander`, so beds thicken, thin and pinch out. The first layer's top is the base
+  of the cover over the beds (soil, till) and follows the ground; the beds under it dip `bedDip` degrees (0) toward
+  `bedToward` (0 toward +Z, 90 toward +X), lying at their given depths at `bedDatum` ([0, 0]). A layer with
+  `nodules: {color, share}`
+  is its host spotted with nodules about `noduleSize` across (0.3 m), covering about `share` of the face. This is the
+  British Geological Survey's nodular gypsum in Mercia Mudstone, "in nodules, nodular bands and veins", the nodules
+  "commonly about 30 cm across". Each is live and has a slider (`strata.wander`, `strata.dip`, `strata.toward`,
+  `strata.noduleSize`). The cut's depth is kept to 128 m in 16 bits, about 2 mm a step (`cutDepthBytes(depth)` gives
+  the two bytes), so a bed's top runs smoothly along a wall. `strataColor(strata, soil, depth)` gives a depth's colour
+  as the beds lie at the datum, a nodular layer at its mean:
+
+  ```ts
+  import { strataColor } from '@margoengine/terrain/ground-change';
+
+  const mudstone = [0.36, 0.2, 0.14] as const,
+    gypsum = [0.8, 0.78, 0.74] as const,
+    beds = [{ depth: 2, color: mudstone }, { depth: 28, color: mudstone, nodules: { color: gypsum, share: 0.25 } }];
+  console.log(strataColor(beds, [0.3, 0.21, 0.13], 30).map((v) => v.toFixed(3))); // [ '0.470', '0.345', '0.290' ]
+  ```
 
 Checked by `test/ground-change.test.js` against each law (Sumer's scour curve to 1e-9, Pyle's halving, Hon's crust,
 Alexander's length to breadth to 3%, volumes kept to 2 to 5%, the same grid whatever order the times come in) and on a

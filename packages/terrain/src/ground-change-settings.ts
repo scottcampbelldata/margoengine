@@ -23,7 +23,7 @@ export type GroundSettingValue = number | GroundSettingColor | null;
 /** Values by setting name; a name left out takes its default. */
 export type GroundSettingValues = Readonly<Record<string, GroundSettingValue>>;
 /** The panel a setting sits in. */
-export type GroundSettingGroup = 'colors' | 'lava' | 'wet';
+export type GroundSettingGroup = 'colors' | 'lava' | 'wet' | 'strata';
 /** One control: the shared row shape with the ground change's groups. */
 export interface GroundSetting extends SettingRow {
   readonly group: GroundSettingGroup;
@@ -81,6 +81,19 @@ export const GROUND_CHANGE_SETTINGS: readonly GroundSetting[] = [
     '',
     'Metre-scale crumbs in fresh soil and mud: 0 an even colour, 1 the default, 2 twice as broken.',
   ),
+  n(
+    'strata.wander',
+    'strata',
+    0.6,
+    0,
+    20,
+    0.05,
+    'm',
+    "How far each bed's top wanders up and down along a cut face, so beds thicken, thin and pinch out.",
+  ),
+  n('strata.dip', 'strata', 0, 0, 60, 0.1, 'deg', 'The beds dip by this much, deeper down-dip of their datum.'),
+  n('strata.toward', 'strata', 0, 0, 360, 1, 'deg', 'The way the beds dip down: 0 toward +Z, 90 toward +X.'),
+  n('strata.noduleSize', 'strata', 0.3, 0.01, 10, 0.01, 'm', "Size of a nodular layer's nodules (gypsum in mudstone)."),
   n('wet.darkening', 'wet', 0.55, 0, 1, 0.01, '', 'Albedo of fully wet mud, soil or ash (1 is no darkening).'),
   n('wet.gloss', 'wet', 0.5, 0, 1, 0.01, '', 'Share by which wet ground is smoother (shinier).'),
   {
@@ -119,6 +132,10 @@ const KEYS: Record<string, keyof GroundLook> = {
   'lava.glow': 'glow',
   'lava.cracks': 'cracks',
   'lava.crackSize': 'crackSize',
+  'strata.wander': 'bedWander',
+  'strata.dip': 'bedDip',
+  'strata.toward': 'bedToward',
+  'strata.noduleSize': 'noduleSize',
   'wet.darkening': 'wetDarkening',
   'wet.gloss': 'wetGloss',
   'wet.rain': 'rain',
