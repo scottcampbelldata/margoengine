@@ -17523,12 +17523,21 @@ The seakeeping entry is 45,195 B gzip. The lazy panel Wasm is 52,774 B raw and 2
 worker entry and its private binding are 630 B gzip.
 
 The independent Park, Lee and Kim (2014) short and long KVLCC2 comparisons pass at λ/L = 0.5, 1.1 and 2.
-The new physically matched Jung hinged-box regression gives 0.35051 vs 0.33271 observed and 0.89340 s vs
-0.930 s using the published geometry and inertia. The unchanged 12% and 5% intervals are regression
-tolerances. Kajitani’s Wigley surface elevations at 2x/L = −0.95 remain low on the 25 mm grid.
-The solver gives 31.49 mm and 33.05 mm at Froude 0.267 and 0.316 versus 63.80 mm and 77.89 mm measured.
-The procedure uses printed precision and does not infer a tank uncertainty band. The exact stem is also low.
-[Park, Lee and Kim](https://doi.org/10.3744/SNAK.2014.51.5.396) · [Kajitani et al.](https://archive.org/details/DTIC_ADP003037)
+The physically matched Jung hinged-box regression gives 0.35051 vs 0.33271 observed and 0.89340 s vs
+0.930 s using the published geometry and inertia. The 12% and 5% intervals are the existing regression
+tolerances. On a fixed heading the ordinary strip speed correction passes the five coupled sway, roll and
+yaw loads with a maximum relative complex error of 0.326% against the STF equations. The three-dimensional
+panel bake uses zero-speed radiation and diffraction at its specified depth. Its finite-depth hemisphere check
+resolves the bed effect and recovers the deep-water coefficients as the bed recedes.
+
+Kajitani’s fixed Wigley values at 2x/L = −0.95 are 31.90 mm and 38.94 mm at Froude 0.267 and 0.316,
+using the Table I normalization of 2gζ/U². The 25 mm linear wake gave 31.49 mm and 33.05 mm at those
+stations. For the maximum over the nine bow stations, the separate nonlinear steady tier is at the state of the
+art for the held-out fixed Wigley crest. It gives normalized crests of 0.328 and 0.296 versus 0.358 and 0.328
+measured. Raven reports about 11% low on his finest grid for Froude 0.316. The nonlinear case checks the
+published scale and scatter without tuning to the elevations. It is a fixed-trim, prescribed-speed solution.
+Advance in incident waves, the exact stem and a freely pitching Wigley are separate cases.
+[Park, Lee and Kim](https://doi.org/10.3744/SNAK.2014.51.5.396) · [Kajitani et al.](https://archive.org/details/DTIC_ADP003037) · [Raven, 1996](https://resolver.tudelft.nl/uuid:e407e639-2a0e-476c-bc8d-446525756f16)
 
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural
 16.8 m hull. It shows +0.345/−0.399 m heave, +1.16/−1.51° pitch, and 6.70° roll against 0.02° in the
