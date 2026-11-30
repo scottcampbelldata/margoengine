@@ -19,6 +19,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   tests/errors-page.test.js and packages/biomes/tests/blast-damage.test.js ('a bad blast or stem throws a coded
   RangeError that links to its help').
 
+### Fixed 2026-11-30: four flame.test.js cases failed on main after KB-VFX-FLAMELOOK1 (KB-VFX-FLAMETESTS1, vfx)
+
+- Repro: `node --test packages/vfx/test/flame.test.js` at d88f7dece0: Flame lights 47.59 against 47.94, Fire flame rows
+  134.4607 against 134.4567, hearth core 2.65 (bound 0.5 to 2), and the McCaffrey heat line.
+- Cause, three cases: 38c5181983 (emission per metre of soot) made `peakRadiance` the gas's radiance, the surface's over
+  the flame's emissivity, while the lights kept the surface's, as it intended. The three tests still read
+  `peakRadiance` as the surface: the lights' silhouette (off by the emissivity, 0.9926), the rows' ratio (the
+  animated-feature look changes the emissivity) and KB-VFX-FLAMEHEAT1's hearth bound, set for the heat release's surface
+  radiance (a 0.25 m hearth's emissivity is about 0.4, so its gas reads 2.65). Bisected: 38c5181983~1 passes, 38c5181983
+  fails.
+- Cause, the fourth: 993a078318 (skin spread) added the skin term to the shader's heat line and left the text check on
+  the old line.
+- Fix: `Flame.surfaceRadiance`, the surface's radiance the lights take (`lightTotal` reads the same value); the three
+  tests read it, bounds unchanged, and the hearth test also checks `peakRadiance` is the surface over the emissivity.
+  The heat check matches the current line. 30 of 30 pass.
+
 ### Fixed 2026-11-30: an imposter bake framed a gltf/pbr model by its nodes only, missing its own instances (KB-LOD-BAKEINSTANCES1, lod)
 
 - **Repro:** `Imposter.bake(engine, model)` of a model whose primitive carries its own instances (glTF

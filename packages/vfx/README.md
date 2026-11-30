@@ -1466,7 +1466,7 @@ where it is thin, while a house fire is opaque and shows its luminous surface. I
 only through the frame's exposure and display curve (KB-VFX-FLAMELOOK1). The gas's own radiance is the surface's over the flame's emissivity,
 `flameEmissivity(absorption, length, footprint)`, 1 - e^(-absorption Lm) over Hottel's mean beam length Lm = 3.6 V / A
 (`flameBeamLength`; `flameCoreRadiance`'s `emissivity` option), so a mean ray shows the measured emissive power; the
-flame's lights keep the surface's (`peakRadiance`, which embers read, is the gas's). No white balance of the flame's
+flame's lights keep the surface's (`surfaceRadiance`; `peakRadiance`, which embers read, is the gas's). No white balance of the flame's
 own: `Tonemap`'s `temperature` balances the whole frame, the flame with the light it throws.
 The luminous surface is thin, as the reaction zone of a diffusion flame is (Turns 2012, ch. 9): density rises over a
 short step of the field, fine streaks a quarter and an eighth of a tongue across, drawn up with the flow, tear the

@@ -1367,6 +1367,15 @@ export class Flame implements EnginePlugin {
     return look.peak * look.radiance * this.coreRadiance(look, true);
   }
   /**
+   * The radiance of the flame's luminous surface, linear: its `peak` times its `radiance` times the heat release's core
+   * radiance ({@link flameCoreRadiance} with no emissivity), what a mean ray shows. The lights' silhouette takes it
+   * ({@link FLAME_LIGHT_FILL}); `peakRadiance` is it over the flame's emissivity ({@link flameEmissivity}).
+   */
+  get surfaceRadiance(): number {
+    const look = this.lookOf();
+    return look.peak * look.radiance * this.coreRadiance(look);
+  }
+  /**
    * The heat release now, watts: `heat`, else the fireline `intensity` along the footprint's x side, else Heskestad's
    * for the flame length over the footprint's diameter (the release a flame that long stands on).
    */

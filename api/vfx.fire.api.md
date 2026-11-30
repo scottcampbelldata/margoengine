@@ -73,6 +73,7 @@ class Flame implements EnginePlugin {
     private constructor();
     setFlameLook(values: Readonly<Record<string, unknown>>): this;
     get peakRadiance(): number;
+    get surfaceRadiance(): number;
     get heatRelease(): number;
     get plume(): FlamePlume;
     get flameLength(): number;

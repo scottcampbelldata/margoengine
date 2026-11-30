@@ -301,7 +301,7 @@ test('Flame lights: points over the footprint at a third of the height, as brigh
   const clustered = Clustered.attach(e),
     flame = Flame.attach(e, { position: [10, 0, -4], length: 4, footprint: [12, 3], lights: clustered }),
     L = 4,
-    total = FLAME_LIGHT_FILL * flame.peakRadiance * L * (0.5 * (12 + 3) + 0.24 * L),
+    total = FLAME_LIGHT_FILL * flame.surfaceRadiance * L * (0.5 * (12 + 3) + 0.24 * L),
     sums = [],
     one = [];
   for (let f = 0; f < 900; f++) {
@@ -375,12 +375,12 @@ test('Fire with a flameLength: its flames are a Flame volume of that length that
   assert.ok(big.particles.embers.options.size > small.particles.embers.options.size, 'larger embers');
   assert.ok(big.particles.embers.options.rate < small.particles.embers.options.rate * 40, 'but not that many more');
   const before = big.flame.steadyIntensities.reduce((a, b) => a + b, 0),
-    peakBefore = big.flame.peakRadiance;
+    peakBefore = big.flame.surfaceRadiance;
   applyFlameSettings(big, FLAME_LOOKS.animatedFeature);
   big.flame.onPreUpdate(1 / 30);
   near(
     big.flame.steadyIntensities.reduce((a, b) => a + b, 0),
-    (before * big.flame.peakRadiance) / peakBefore,
+    (before * big.flame.surfaceRadiance) / peakBefore,
     1e-9,
     'the flame rows reach the volume',
   );
@@ -994,8 +994,17 @@ test('Flame core radiance comes from its heat release, as the smoke glow does, i
     hearth = Flame.attach(h.engine, { position: [0, 0, 0], length: 0.25, footprint: [0.62, 0.37] }),
     house = Flame.attach(h.engine, { position: [0, 0, 0], heat: 20e6, footprint: [8, 8] });
   h.frame();
-  assert.ok(hearth.peakRadiance > 0.5 && hearth.peakRadiance < 2, `hearth core ${hearth.peakRadiance}`);
-  assert.ok(house.peakRadiance > 2 * hearth.peakRadiance, `a 20 MW house fire is brighter: ${house.peakRadiance}`);
+  // The core radiance from the heat release is the surface's (no emissivity); since KB-VFX-FLAMELOOK1's emission per
+  // metre of soot, peakRadiance is the gas's, the surface's over the flame's emissivity (a thin hearth's gas is brighter
+  // than the surface it shows).
+  assert.ok(hearth.surfaceRadiance > 0.5 && hearth.surfaceRadiance < 2, `hearth core ${hearth.surfaceRadiance}`);
+  assert.ok(house.surfaceRadiance > 2 * hearth.surfaceRadiance, `a 20 MW house fire is brighter: ${house.surfaceRadiance}`);
+  near(
+    hearth.peakRadiance,
+    hearth.surfaceRadiance / flameEmissivity(FLAME_ABSORPTION, 0.25, [0.62, 0.37]),
+    1e-9,
+    "the hearth's gas is its surface over its emissivity",
+  );
   near(house.heatRelease, 20e6, 1e-12, 'the given heat');
   near(
     hearth.heatRelease,
@@ -1096,7 +1105,11 @@ test("Flame heat follows McCaffrey's three zones: continuous to 0.4 L, intermitt
   h.frame();
   const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
   assert.match(code, /fn mccaffrey\(h:f32\)->f32/, 'the shader carries the profile');
-  assert.match(code, /let heat=clamp\(2\.0\*v\+0\.55-1\.56\*\(1\.0-mccaffrey\(h\)\),0\.0,1\.0\);/, 'the heat follows it');
+  assert.match(
+    code,
+    /let heat=clamp\(2\.0\*v\+0\.55-1\.56\*\(1\.0-mccaffrey\(h\)\)\+1\*mccaffrey\(h\)\*\(smoothstep\(0\.3,0\.7,skin\)-0\.5\)\*2\.0,0\.0,1\.0\);/,
+    'the heat follows it, with the skin spread scaled by it (KB-VFX-FLAMELOOK1)',
+  );
   assert.doesNotMatch(code, /-0\.7\*h/, 'no straight fall with height');
   flame.dispose();
 });
