@@ -62,6 +62,8 @@ class Water implements EnginePlugin {
     setFog(fog: FogLike | null): this;
     setWhitecaps(amount: number | null): this;
     setStreaks(cover: number | null): this;
+    setChoppiness(lambda: number | null): this;
+    get choppiness(): number;
     get wind(): Readonly<WaterWind> | undefined;
     setColor(color: readonly [number, number, number]): this;
     setSeaLevel(y: number): this;
@@ -134,6 +136,7 @@ interface WaterOptions {
     contactFoam?: 'depth' | 'surface';
     depth?: () => GPUTexture | undefined;
     sea?: WaterSea;
+    choppiness?: number;
     clock?: WaterClock;
     terrain?: WaterTerrain;
     fill?: (x: number, z: number) => number | undefined;
@@ -160,6 +163,8 @@ interface WaterSample {
 
 interface WaterSea {
     waveComponents(t: number, out: Float32Array): number;
+    readonly choppiness?: number;
+    readonly stillDepth?: number;
 }
 
 interface WaterShadowSource {

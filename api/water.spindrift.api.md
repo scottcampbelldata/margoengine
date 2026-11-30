@@ -74,6 +74,8 @@ export interface SpindriftOptions {
 
 interface WaterSea {
     waveComponents(t: number, out: Float32Array): number;
+    readonly choppiness?: number;
+    readonly stillDepth?: number;
 }
 
 interface WaterSkyEnvironment {

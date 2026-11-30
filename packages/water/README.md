@@ -609,8 +609,17 @@ still drive a coast's surf, run-up, spray and flow, and the whitecaps break on t
 Water's time (`setTime`, or the frame clock), so a hull floating on `sea.sample` rides the waves the camera sees. Each
 frame the sea works out every wave's phase at that time in doubles and Water uploads them once as f32 (at most
 `WATER_SEA_WAVES`, 896, which holds every bin of the wave solver's default spectrum); the shader sums them as the
-physics does, height `a cos(theta)` with no sideways displacement. Waves shorter than two of the mesh's samples fade out
-of the drawn surface, as the swell's do. The wind still drives what is only seen: the shading ripples, the glints and the
+physics does, height `a cos(theta)`. `choppiness` (0 to 1, default the sea's own `choppiness`) moves each surface particle
+along its orbit as well, -lambda A coth(k D) k/|k| sin(theta) (Tessendorf, "Simulating Ocean Water", SIGGRAPH course
+notes 2001; Fournier and Reeves, "A simple model of ocean waves", SIGGRAPH 1986), so crests stand sharp and troughs
+broad, and `sample` answers for the particle over (x, z) by Newton's method, as the sea's own query does
+(`test/sea-choppiness.test.js`: within 2 mm of `sea.sample` on a 6.7 m sea; the Eulerian mean sits
+lambda sum k A^2 / 2 under the still level). Waves shorter than two of the mesh's samples fade out of the drawn surface,
+as the swell's do; their slope is not lost: the fragment draws the height gradient of every wave the mesh dropped,
+filtered again by the pixel's footprint along the wave, so a low camera keeps the short waves' relief and the far
+sea's light and dark wave faces reach the horizon (KB-WATER-SEALOD1, `test/sea-lod.browser.mjs`: the far band of a
+6.7 m sea at 2 km and beyond has 4.4 times a flat sea's luma spread; before, the same). The far silhouette is still the
+mesh's (`docs/limits.md`, "Drawn sea"). The wind still drives what is only seen: the shading ripples, the glints and the
 foam patterns, which are not part of the surface a query reads. `test/sea-agreement.browser.mjs` captures the drawn surface
 at 2,000 vertices over three times (to an hour) and checks height and normal against `sea.sample` inside the bound in
 `docs/limits.md` ("Drawn sea"), on WebGPU and the WebGL2 layer: on an Apple M6 the largest height difference is 0.002 mm.
@@ -631,7 +640,7 @@ const spectrum = {
 };
 jonswap({height: 2, period: 8, direction: 0}, spectrum);
 const sea = new SpectralSea({waves: spectrum, seed: 1});
-const water = Water.attach(engine, {size: [400, 400], segments: 512, sea});
+const water = Water.attach(engine, {size: [400, 400], segments: 512, sea, choppiness: 1});
 water.setTime(12);
 engine.render({delta: 0});
 console.log(sea.sample(0, 0, 12).height.toFixed(2)); // the height the camera sees at the origin

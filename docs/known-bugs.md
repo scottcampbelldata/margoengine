@@ -32,6 +32,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   peaks, still wrong), so the relaxing pass's second solve at the moved length feeds it; the rows are per unit of
   effective mass, so the light links carry stiffness far above the substep rate with no cap, where the joint spring
   (`joint_spring`) is held to a quarter of it.
+### Fixed 2026-11-30: a choppy sea drew as round linear swell (KB-WATER-SEACHOP1, water; found by the Fitzgerald film lane, fz007)
+
+- **Repro:** a `SpectralSea` made with `choppiness: 1` drawn by `Water` (`sea`): `water.sample(x, z, t).height` differs
+  from `sea.sample(x, z, t).height` by up to a metre on a 6.7 m sea, and the drawn crests are as round as the troughs.
+- **Cause:** Water summed the sea rows' linear heights alone (`a cos(theta)`), with no horizontal particle motion, so
+  the choppiness the sea's own query answered for never reached the picture.
+- **Fix:** `WaterOptions.choppiness` (default the sea's own) moves each surface particle -lambda A coth(k D) k/|k|
+  sin(theta) in the surface shader and in `sample`, which inverts it by Newton's method (Tessendorf 2001; Fournier and
+  Reeves 1986). Regression: `packages/water/test/sea-choppiness.test.js` (agreement with the sea's query within 2 mm,
+  the Gerstner mean level -lambda sum k A^2 / 2).
+
+### Fixed 2026-11-30: a sea's waves vanished from the picture past about a kilometre, and half its slope near the camera (KB-WATER-SEALOD1, water; found by the Fitzgerald film lane, fz007)
+
+- **Repro:** `examples/fitzgerald` fz007 (camera 5 m up, a 6.7 m, 10.9 s JONSWAP sea, `size` 1400, `segments` 512,
+  `horizon`): measured with `swellFilter` on the grid (`.fz/r9/measure-sea.mjs` in the lane worktree), the drawn
+  significant height is 6.7 m to 525 m, 4.7 m at 777 m, 0.75 m at 1.1 km and 0 past 1.7 km; near the camera the rms
+  slope kept is 0.129 of the sea's 0.183 (half the slope variance). The far sea drew flat and sky-bright to the horizon.
+- **Cause:** a wave is faded out of the mesh where its vertices sample it fewer than about four times a wavelength (no
+  aliasing), and nothing drew what the mesh dropped: the horizon rows widen geometrically to 10 km, and the near cells
+  (3.9 m across) drop every wave under about 17 m.
+- **Fix:** the fragment adds the height gradient of every sea wave the mesh filtered out (1 - its vertex filter), each
+  filtered again by the pixel's own footprint along the wave's direction, so the wave's slope (its light and dark
+  faces) is drawn wherever a pixel resolves it. The far silhouette is still the mesh's (see `docs/limits.md`).
+  Regression: the GPU frames of fz007 (`examples/fitzgerald`); a browser test is owed (`work-lists/readme-owed.md`).
+
+### Fixed 2026-11-30: snow at night glowed white whatever the light (KB-SNOW-NIGHTGLOW1, sky/weather; found by the Fitzgerald film lane, fz007)
+
+- **Repro:** `Weather` snow under a moonlit 97% overcast (fz007): every flake shows `color` x `brightness` (0.6) as a
+  fixed radiance against a sky near 0.01, so the near flakes read as a white starfield.
+- **Cause:** the snow's colour was emitted, not lit: no term took the scene's light.
+- **Fix:** `light: 'scene'` (the default for snow with an engine light): reflectance (0.9, Warren 1982) times the engine
+  light scattered by the snow's two-lobe phase plus core's ambient term. `turbulence` (default 0.12, Panofsky and Dutton
+  1984) gives each flake the gale's coherent eddies. Regression: `packages/sky/test/weather-night-snow.test.js`.
+- **Not the cause:** the streaks were already the flake's world velocity times the shutter against the current camera
+  (the camera dollies at 0.78 m/s against 19.2 m/s of wind); the wind blows 13 degrees off fz007's view axis, so a
+  downwind camera's streaks converge on the wind's vanishing point, as a real one's do.
 
 ### Fixed 2026-11-30: every shot of a storm opened dry and filled with snow over its first seconds (KB-SKY-WEATHERSTART1, sky/weather; found by the Fitzgerald film lane, fz007)
 

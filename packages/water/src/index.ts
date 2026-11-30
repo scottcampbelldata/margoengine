@@ -86,6 +86,13 @@ export interface WaterClock {
  */
 export interface WaterSea {
   waveComponents(t: number, out: Float32Array): number;
+  /**
+   * How far the sea's surface particles move with their orbits, 0 to 1 (Tessendorf's choppiness lambda; `SpectralSea`
+   * `choppiness`). Water draws it unless `WaterOptions.choppiness` is given. Default 0.
+   */
+  readonly choppiness?: number;
+  /** The still water's depth, metres (`SpectralSea` `stillDepth`): each wave's orbit is coth(k D) times its height. Default deep. */
+  readonly stillDepth?: number;
 }
 /**
  * Synchronous CPU sample of the analytical Water surface (Gerstner swell trains, `options.sea`, and incoming far-field
@@ -165,7 +172,8 @@ const FAR_AT = 144;
 // (kx, kz, amplitude, phase at the frame's time) per wave. 896 rows keep the whole uniform under the 16 KiB a uniform
 // block may hold on WebGL2 (GL_MAX_UNIFORM_BLOCK_SIZE is at least 16,384 bytes) and hold every bin of the wave solver's
 // default 34 x 24 spectrum.
-// frame.streak: x the share of the sea under wind-blown foam streaks (streakCoverage), y the wind speed they drift with.
+// frame.streak: x the share of the sea under wind-blown foam streaks (streakCoverage), y the wind speed they drift with,
+// z the sea's choppiness lambda (WaterOptions.choppiness), w its still depth in metres (0 deep).
 const STREAK_AT = FAR_AT + FAR_FLOATS;
 const SEA_AT = STREAK_AT + 4;
 const SEA_BLEND_AT = SEA_AT + 1;
@@ -249,6 +257,14 @@ export interface WaterOptions {
    * rows of crests) and the wind's eight trains for the coast; with `waves`, those trains everywhere.
    */
   sea?: WaterSea;
+  /**
+   * How far the drawn sea's surface particles move with their orbits, 0 to 1 (Tessendorf 2001's choppiness lambda): each
+   * particle sits at its still place moved lambda A coth(k D) sin(theta) against each wave's travel, so crests stand
+   * sharp and troughs broad as linear theory's own particles (the Gerstner wave, Fournier and Reeves 1986; in deep water
+   * one wave's second harmonic is Stokes's, kA^2 / 2). `sample` answers for the particle over (x, z) by Newton's method.
+   * Applies to `sea` (and Water's own wind sea). Default the sea's own `choppiness`, else 0 (heights alone).
+   */
+  choppiness?: number;
   /**
    * A film clock (`FilmClock` of `@margoengine/math/clock`). With one, the wave clock is the film clock's time, and the
    * coastal or river flow and its spray step in fixed ticks of 60 * 2^k Hz (240 for the coast's three substeps, 480 for a
@@ -515,6 +531,8 @@ fn farSea(xz:vec2f)->f32 {
  let level=dot(wet,depth+vec4f(a.y,b.y,c.y,d.y))/total;
  return incoming+(level-frame.settings.y)*min(1.0,total/dot(w,vec4f(1)))/sqrt(1.0+r/max(on.z,1.0));
 }
+// coth(k D) of the drawn sea's still depth (frame.streak.w; 0 is deep water, coth 1).
+fn seaCoth(k:f32)->f32 {let d=frame.streak.w;if(d<=0.0){return 1.0;}let e=exp(-2.0*min(k*d,20.0));return (1.0+e)/max(1.0-e,1e-6);}
 struct Surface {position:vec3f,normal:vec3f,crest:f32}
 fn surface(xz:vec2f,sampleWidth:f32)->Surface {
  let far=farSea(xz);var p=vec3f(xz.x,frame.settings.y+far,xz.y);var tangent=vec3f(1,0,0);var binormal=vec3f(0,0,1);var crest=0.0;
@@ -538,8 +556,12 @@ fn surface(xz:vec2f,sampleWidth:f32)->Surface {
  // samples it fewer than twice a wavelength (the swell's filter).
  for(var n=0u;n<u32(frame.sea.x);n++){
   let w=frame.seaWaves[n];let theta=w.x*xz.x+w.y*xz.y+w.w;let r=theta-6.2831853*round(theta*0.15915494);
-  let a=w.z*swellFilter(length(w.xy),sampleWidth);let s=sin(r);
-  p.y+=a*cos(r);tangent.y-=a*w.x*s;binormal.y-=a*w.y*s;
+  let k=length(w.xy);let a=w.z*swellFilter(k,sampleWidth);let s=sin(r);let c=cos(r);
+  p.y+=a*c;tangent.y-=a*w.x*s;binormal.y-=a*w.y*s;
+  // The particle's orbit along the wave (WaterOptions.choppiness): -lambda A coth(k D) k/|k| sin(theta).
+  let h=frame.streak.z*a*seaCoth(k)/max(k,1e-6);
+  p.x-=h*w.x*s;p.z-=h*w.y*s;
+  tangent.x-=h*w.x*w.x*c;tangent.z-=h*w.y*w.x*c;binormal.x-=h*w.x*w.y*c;binormal.z-=h*w.y*w.y*c;
  }
  if(inCoast(xz)){
   if(COAST_SURF){
@@ -569,11 +591,29 @@ fn surface(xz:vec2f,sampleWidth:f32)->Surface {
  }
  return Surface(p,normalize(cross(binormal,tangent)),crest);
 }
-struct Output {@builtin(position) clip:vec4f,@location(0) normal:vec3f,@location(1) world:vec3f,@location(2) crest:f32,@location(3) xz:vec2f}
+// The sea's waves the mesh is too coarse to carry (their swellFilter at the vertex's sample width, i.width), as a
+// height gradient in the pixel's normal (KB-WATER-SEALOD1): a wave fades out of the mesh at 2 to 4 samples a
+// wavelength, and without this its slope, half the sea's slope variance near a low camera and all of it past about a
+// kilometre on a horizon grid, went with it. Each wave is filtered again by the pixel's own footprint along its
+// direction (the same filter), so what the pixel cannot resolve is not drawn (no aliasing). Linear heights, as the mesh.
+fn seaDetail(xz:vec2f,meshWidth:f32,pixelX:vec2f,pixelY:vec2f)->vec2f {
+ var g=vec2f(0);
+ if(frame.sea.x<=0.0||meshWidth<=0.0){return g;}
+ for(var n=0u;n<waterLoops(u32(frame.sea.x));n++){
+  let w=frame.seaWaves[n];let k=length(w.xy);if(k<=0.0){continue;}
+  let lost=1.0-swellFilter(k,meshWidth);if(lost<=0.0){continue;}
+  let along=max(abs(dot(w.xy,pixelX)),abs(dot(w.xy,pixelY)))/k;
+  let weight=lost*swellFilter(k,along);if(weight<=0.0){continue;}
+  let theta=w.x*xz.x+w.y*xz.y+w.w;let r=theta-6.2831853*round(theta*0.15915494);
+  g-=w.z*weight*w.xy*sin(r);
+ }
+ return g;
+}
+struct Output {@builtin(position) clip:vec4f,@location(0) normal:vec3f,@location(1) world:vec3f,@location(2) crest:f32,@location(3) xz:vec2f,@location(4) width:f32}
 // A horizon grid follows the camera in whole cells (frame.grid.xy), so every term still reads fixed world positions.
 @vertex fn vertex(@location(0) grid:vec2f,@location(1) sampleWidth:f32)->Output {
  var xz=grid;if(HORIZON){xz+=frame.grid.xy;}
- let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz);
+ let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz,sampleWidth);
 }
 fn linear(d:f32)->f32 {return frame.cameraData.x*frame.cameraData.y/(frame.cameraData.x+d*(frame.cameraData.y-frame.cameraData.x));}
 fn refractionPixel(clip:vec4f)->vec2i {
@@ -1241,7 +1281,8 @@ ${displayShader}
  let agitated=(slope*(1.0+3.0*chop)+windSea*chop)*gain+shortWaves+capillary*gain;
  ripple=vec3f(-agitated.x,0,-agitated.y)*(1.0-shown);
  }
- let n=normalize(i.normal+ripple);
+ let detail=seaDetail(i.xz,i.width,surfDx,surfDy)*(1.0-shown);
+ let n=normalize(i.normal+ripple-vec3f(detail.x,0.0,detail.y));
  // A box pixel over a locally linear normal field has variance (dx^2 + dy^2)/12.
  // Fold it into the squared microfacet width so the sky and SSR share the same filtered lobe.
  let normalDx=dpdx(n);let normalDy=dpdy(n);
@@ -1340,7 +1381,7 @@ const captureHead = '@fragment fn fragment(i:Output)->Result{',
 // quad distinguished by negative sample width. Its depth is the sky's and it fills only beyond the original far clip.
 function horizonDepthShader(code: string): string {
   const vertex =
-    'let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz);';
+    'let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz,sampleWidth);';
   const discard = 'if(dry){discard;}';
   if (!code.includes(vertex) || !code.includes(discard))
     throw margoError(
@@ -1352,10 +1393,10 @@ function horizonDepthShader(code: string): string {
       vertex,
       `if(sampleWidth<0.0){
         let p=vec3f(xz.x,frame.settings.y,xz.y);let clip=frame.camera*vec4f(p,1);
-        return Output(vec4f(clip.xy,0.0,clip.w),vec3f(0,1,0),p,0.0,xz);
+        return Output(vec4f(clip.xy,0.0,clip.w),vec3f(0,1,0),p,0.0,xz,sampleWidth);
        }
        let v=surface(xz,sampleWidth);
-       return Output(frame.camera*vec4f(v.position,1),v.normal,v.position,v.crest,xz);`,
+       return Output(frame.camera*vec4f(v.position,1),v.normal,v.position,v.crest,xz,sampleWidth);`,
     )
     .replace(discard, `if(i.clip.z==0.0&&(frame.camera*vec4f(i.world,1)).z>0.0){discard;}\n ${discard}`);
 }
@@ -1637,6 +1678,7 @@ export class Water implements EnginePlugin {
     // rows are drawn (frame.sea.x > 0).
     if (!options.sea && !options.waves && this.windSea) this.ownSea = windSea(this.windSea.speed, this.windSea);
     this.drawnSea = options.sea ?? this.ownSea;
+    this.setChoppiness(options.choppiness ?? null);
     this.values.set([0, height, foamDistance, options.sea && !options.waves ? 0 : waves.length], 20);
     this.values[SEA_ZERO_AT] = 0;
     this.values.set(color, 24);
@@ -1934,6 +1976,22 @@ export class Water implements EnginePlugin {
     } else this.values[STREAK_AT] = unit(cover, 'streaks');
     this.values[STREAK_AT + 1] = this.windSea?.speed ?? 0;
     return this;
+  }
+  /**
+   * Sets the drawn sea's choppiness, 0-1 (see `WaterOptions.choppiness`); `null` takes the sea's own (`choppiness`, else
+   * 0). Throws MargoError `'unsupported'` outside 0-1.
+   */
+  setChoppiness(lambda: number | null): this {
+    const sea = this.drawnSea;
+    this.values[STREAK_AT + 2] = lambda === null ? unit(sea?.choppiness ?? 0, 'sea choppiness') : unit(lambda, 'choppiness');
+    const depth = sea?.stillDepth;
+    this.values[STREAK_AT + 3] = typeof depth === 'number' && depth > 0 && depth < Infinity ? depth : 0;
+    this.cpuSeaTime = NaN;
+    return this;
+  }
+  /** The drawn sea's choppiness lambda, 0-1 (`WaterOptions.choppiness`). */
+  get choppiness(): number {
+    return this.values[STREAK_AT + 2]!;
   }
   /** The wind of the sea (`speed` m/s, `fetch` m, `direction` XZ), or undefined with `options.waves`. A copy. */
   get wind(): Readonly<WaterWind> | undefined {
@@ -3257,6 +3315,48 @@ export class Water implements EnginePlugin {
         v -= (-tz * rx + tx * rz) / det;
       }
     }
+    // The drawn sea's choppiness: invert (u, v) + D_sea(u, v) = (x, z) the same way (the trains, if any, are not drawn
+    // with a sea, so the two never stack).
+    const lambda = this.drawnSea ? vals[STREAK_AT + 2]! : 0,
+      seaDepth = vals[STREAK_AT + 3]!;
+    const coth = (k: number) => (seaDepth > 0 ? 1 / Math.tanh(Math.min(k * seaDepth, 20)) : 1);
+    if (lambda > 0) {
+      this.syncCpuSea(t);
+      const seaWaves = this.cpuSeaWaves!;
+      for (let iter = 0; iter < 12; iter++) {
+        let px = u,
+          pz = v,
+          jxx = 1,
+          jxz = 0,
+          jzx = 0,
+          jzz = 1;
+        for (let n = 0; n < this.cpuSeaCount; n++) {
+          const o = n * 4,
+            kx = seaWaves[o]!,
+            kz = seaWaves[o + 1]!,
+            k = Math.hypot(kx, kz),
+            a = seaWaves[o + 2]! * cpuSwellFilter(k, width);
+          if (a === 0 || k === 0) continue;
+          const theta = kx * u + kz * v + seaWaves[o + 3]!,
+            h = (lambda * a * coth(k)) / k,
+            sn = Math.sin(theta),
+            cs = Math.cos(theta);
+          px -= h * kx * sn;
+          pz -= h * kz * sn;
+          jxx -= h * kx * kx * cs;
+          jxz -= h * kx * kz * cs;
+          jzx -= h * kz * kx * cs;
+          jzz -= h * kz * kz * cs;
+        }
+        const rx = px - x,
+          rz = pz - z;
+        if (rx * rx + rz * rz <= 1e-16) break;
+        const det = jxx * jzz - jxz * jzx;
+        if (Math.abs(det) < 1e-9) break;
+        u -= (jzz * rx - jxz * rz) / det;
+        v -= (-jzx * rx + jxx * rz) / det;
+      }
+    }
     const far = this.farIncoming(u, v);
     let py = vals[21]! + far,
       tx = 1,
@@ -3335,6 +3435,16 @@ export class Water implements EnginePlugin {
         ty -= a * kx * s;
         by -= a * kz * s;
         vy -= a * s * rates[n]!;
+        if (lambda > 0) {
+          const k = Math.hypot(kx, kz),
+            h = (lambda * a * coth(k)) / k;
+          tx -= h * kx * kx * co;
+          tz -= h * kz * kx * co;
+          bx -= h * kx * kz * co;
+          bz -= h * kz * kz * co;
+          vx -= h * kx * co * rates[n]!;
+          vz -= h * kz * co * rates[n]!;
+        }
       }
     }
     const nx = by * tz - bz * ty,
