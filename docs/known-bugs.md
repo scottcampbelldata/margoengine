@@ -7512,7 +7512,7 @@ both registry mirrors and the snapshot fingerprint.
   speckle 3.39 / 2.90 ppm, chromaSmear 0.380 / 0.286 percent, shimmerMoving 0.047 / 0.108, bounce 98.7 / 98.6,
   shadowTint 0.663 / 0.842 b*, penumbra 0.440 / 0.443; town-street passes skyClip and shimmerMoving. Of the four
   shots this row named, valley-aerial was not rendered again; the blowup has the two mid failures below.
-- **Blowup on 17adc8388f (2026-11-30, open):** speckle 0 / 1.45 ppm and shimmerMoving 0.084 / 0.091 percent pass; mid
+- **Blowup on 17adc8388f (2026-11-30, closed in headless look, KB-LOOK-TV-BOUNCETIME1):** speckle 0 / 1.45 ppm and shimmerMoving 0.084 / 0.091 percent pass; mid
   fails penumbraPlants 1.0011 (inside 0.6046, outside 0.6039 codes, 6,633 pixels) and bounce 100.56 percent (se 0.55,
   the light's diffuse share 0.991, 890 matched pixels in 7 strata). penumbraPlants is fixed by pooling (c72220585b):
   0.933 over 15 frames, 0.943 on a fresh render of 8285e40f13. Bounce, traced so far: a fresh render of current main
@@ -7521,6 +7521,14 @@ both registry mirrors and the snapshot fingerprint.
   experiment, not main), so the mid probe has sat at about 100 since the T6 haze change (e52c9f8b86, 4caf1f716d). The
   light predicts 99.1 (diffuse share 0.991); 100.56 is 2.6 standard errors over that. Next: find what lights the
   shadowed strata 1.5 percent over the prediction (the fire glow on the haze in the radiance capture, per stratum).
+  Cause, found per stratum and frame: not the light but T6's pooling. It summed every pooled frame's strata by surface
+  and block, so lit ground of one frame was compared with shadowed ground of another. The heaviest stratum's lit light
+  rose from 0.158 to 0.172 (9 percent, the fire growing) over the probe's frames, and frames 4 to 16 held its lit ground
+  alone, so its lit mean was too dark: 100.36 percent pooled, 97 to 99 in every frame that holds both sides. Each frame's
+  strata are now their own (`pooled` in `packages/headless/src/look.ts`, a Cochran-Mantel-Haenszel stratum per frame
+  and block and surface): blowup early / mid 97.25 / 98.66 (light 99.1 / 98.9), creek 97.40 / 97.36, rail-line 98.09 /
+  98.02, all pass; the bound is unchanged. Regression: `packages/headless/tests/look-clean.test.js` ("T6 compares lit
+  and shadowed ground within each frame").
 - **Town-street shimmerMoving (traced 2026-11-29; part 1 fixed in vfx flame, headless look and the shot tool, part 2
   open):** two causes. (1) The flames themselves: on early (1.605
   percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,

@@ -2856,7 +2856,13 @@ function poolStrata(strata: Iterable<GroundStratum>, value: GroundValue, varianc
 }
 
 /**
- * The probe's value with the frames of `options.pool` pooled in, every frame's strata summed as one larger frame.
+ * The probe's value with the frames of `options.pool` pooled in, every frame's strata pooled with the others' as more
+ * strata of one comparison: a stratum's lit and shadowed ground are always of one frame. The light changes over a shot
+ * (a fire grows, a pall drifts), so lit ground of one frame against shadowed ground of another reads the change as the
+ * shadow's: in the timber-valley blowup mid the lit ground's light rose 9 percent over the probe's frames and the early
+ * frames had lit ground alone, which pooled across frames read 100.56 percent bounce, more light in the shadow than in
+ * the sun, where frame by frame it reads 98.66 against the light's 98.9 (KB-LOOK-TV-BOUNCETIME1). This is the
+ * Cochran-Mantel-Haenszel design itself, each frame a further stratum (Cochran 1954; Mantel and Haenszel 1959).
  * `se` is the value's standard error: with one frame the pixels' (strata pooled with the squared weights), with more
  * the larger of that and the batch-means error, each frame one batch, the spread of the frames' own values over the
  * root of their count (B. Schmeiser, "Batch size effects in the analysis of simulation output", Operations Research
@@ -2870,7 +2876,7 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
   let covered = 0,
     overGiven = false;
   const light = !!options.radiance;
-  for (const one of frames) {
+  for (const [index, one] of frames.entries()) {
     const sample = 'strata' in one ? one : groundStrata(one),
       strata = sample.strata,
       own = poolStrata(strata.values(), value, variance).value;
@@ -2885,8 +2891,11 @@ function pooled(options: BounceOptions, frame: LookImage, value: GroundValue, va
     covered += sample.covered ?? 0;
     overGiven ||= 'strata' in one ? one.covered !== undefined : !!one.over;
     if (Number.isFinite(own)) each.push(own);
-    for (const [key, at] of strata) {
-      const to = all.get(key);
+    for (const [local, at] of strata) {
+      // Each frame's strata are its own: lit and shadowed ground are compared within one frame, never across frames,
+      // since the light changes over a shot (KB-LOOK-TV-BOUNCETIME1). Keys are under 2^32, and frames far fewer than 2^21.
+      const key = index * 2 ** 32 + local,
+        to = all.get(key);
       // A copy: a sample may be pooled again by the next check.
       if (!to)
         all.set(key, {

@@ -981,6 +981,12 @@ Evidence: the timber-valley blowup mid 101.65 to 100.54 percent, early 99.59 to 
 Missing: the mid probe still reads 0.5 points over its bound (known-bugs, KB-LOOK-TV-HAZEBOUNCE1 part 2); the light
 before the haze also leaves out GTAO, which is drawn after it; WebGL2 has no scene capture for it.
 
+Update (KB-LOOK-TV-BOUNCETIME1, 2026-11-30): the last 0.5 points were T6's pooling, not the light. Pooled frames' strata
+were summed by surface and block across frames, so lit ground of early frames (lit only, the fire still small) met
+shadowed ground of later, brighter frames. Each frame's strata are now their own; blowup early / mid read 97.25 / 98.66
+against the light's 99.1 / 98.9, creek and rail-line unchanged in verdict. Test: `look-clean.test.js` ("T6 compares lit
+and shadowed ground within each frame").
+
 ### Section 5 evidence: the camera's parallax trails, by the reconstruction filter's depth test (headless look and shot tool, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
 With the fire off, the rail-line's mid probe read 1.359 percent shimmer, 9,359 of 11,088 off pixels beside a motion

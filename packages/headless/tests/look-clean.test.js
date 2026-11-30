@@ -2027,3 +2027,27 @@ test('T6 bounce reads the light before the haze from a radiance frame, so airlig
   );
   assert.throws(() => bounce(hazed, { lit, shadow, radiance: { width: 2, height: 2, data: new Float32Array(4) } }));
 });
+
+// KB-LOOK-TV-BOUNCETIME1. T6 summed every pooled frame's strata by surface and block, so lit ground of one frame was
+// compared with shadowed ground of another. In the timber-valley blowup mid the light rose 9 percent over the probe's
+// frames and the early frames held lit ground alone: 100.56 percent bounce, more light in the shadow than in the sun.
+// Each frame's strata are now its own.
+test('regression KB-LOOK-TV-BOUNCETIME1: T6 compares lit and shadowed ground within each frame', () => {
+  const size = 60,
+    lit = mask(size, size, litStripe),
+    shadow = mask(size, size, (x) => !litStripe(x)),
+    none = mask(size, size, () => false),
+    frame = image(size, size, () => [60, 40, 20]),
+    // Scene light: the shadow holds 90 percent of the lit ground's light in every frame, and the light rises 1.5 times.
+    radiance = (light, shaded = true) => {
+      const data = new Float32Array(size * size);
+      for (let y = 0; y < size; y++)
+        for (let x = 0; x < size; x++) data[y * size + x] = light * (shaded && !litStripe(x) ? 0.9 : 1);
+      return { width: size, height: size, data };
+    },
+    // Two early, dim frames with lit ground only; the probe frame is the bright one with both sides.
+    early = [0.1, 0.1].map((light) => ({ frame, radiance: radiance(light, false), lit, shadow: none })),
+    row = bounce(frame, { lit, shadow, radiance: radiance(0.15), pool: early });
+  assert.ok(Math.abs(row.value - 90) < 1e-6, `bounce ${row.value}, the shadow's 90 percent in its own frame`);
+  assert.equal(row.detail.frames, 3);
+});
