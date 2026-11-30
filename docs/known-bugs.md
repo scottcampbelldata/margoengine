@@ -582,6 +582,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
   "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
 
+### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
+
+- **Repro:** `coniferLevels(species, { age: 'sapling' })`: the near ring's frond area over the crown's needle area
+  (its extinction over its cone's volume) is 3.7 in a white pine sapling, 11.5 in a larch, 16.3 in a cedar; a cedar
+  sapling draws 24,630 near triangles where outlines enough would need about 2,800.
+- **Cause:** a sapling already stands every annual whorl, and `branchesPerWhorl` (white pine 5, larch 4, Douglas-fir
+  4, grand fir 5, cedar 2 a year) carries no source, so its few short outlines cannot hold Beer-Lambert's gap and the
+  fronds stack in them.
+- **Research (2026-11-30), no measured count found:** Douglas-fir live branches 8 to 21 a metre of stem at 10 to 20
+  years (Ishii and Wilson 2001, Can. J. For. Res. 31(7):1250-1261, citing Maguire et al. 1994, St. Clair 1994 and
+  Kershaw and Maguire 1995, not counts a whorl); Gilmore and Seymour 1997 (Tree Physiol. 17(2):71-80,
+  https://doi.org/10.1093/treephys/17.2.71) model balsam fir branches a whorl, values not in the abstract; Edelstein
+  and Ford 2003 (Tree Physiol. 23:649-662, https://doi.org/10.1093/treephys/23.10.649) for Thuja are qualitative;
+  no larch or white pine count beyond descriptions (5 to 6 a whorl) and a cultivar patent. Still to open: Kershaw and
+  Maguire 1995 (https://doi.org/10.1139/x95-206) full text, St. Clair 1994, Ishii, Ford and Sprugel 2003 (Eurasian J.
+  For. Res. 6(2):99-109) tables.
+- **Tried, ruled out (2026-11-30):** the fallback, fronds solved to the crown's needle area (each frond its own
+  outline) in place of Beer's gap, the gap left to the fronds' clumping (Nilson 1971; drawn clumping index 0.51 to
+  0.88 against 0.4 to 0.5 measured in jack pine and black spruce stands). A cedar sapling falls to 2,890 near
+  triangles and the stand seeds stay under main's (rail early 0, 3, 9, 5, 1), but by eye every sapling turns thin and
+  pale, and white pine and larch saplings read as near-bare poles: every crown opens past its Beer gap (a mature
+  Douglas-fir 0.409 against 0.305). Kept in lane C's `.lane/conifers-sapling2.ts`, not landed.
+- **Next:** a measured branch count a growth unit (whorl and interwhorl) from the full texts above, set per species.
+
 ### Fixed 2026-11-30: a conifer's middle ring read as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` with
@@ -769,7 +793,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Measured after:** every species and age meets Beer within 0.02 with life-size fronds; an old cedar builds in about
   0.9 s against 7 to 34 s at life size with 24 whorls. Stills: see the rail and creek bars below.
 - **Not fixed here:** saplings (whorls under the cap) still stack fronds 16 to 35 times Beer's count in a cedar, white
-  pine or larch sapling (24,630 near triangles in a cedar sapling where enough outlines would need about 2,800).
+  pine or larch sapling (24,630 near triangles in a cedar sapling where enough outlines would need about 2,800):
+  KB-PROCEDURAL-SAPLINGFILL1.
 - **Tests:** `test/conifer-shootscale.test.js` (needles life size at every age a Douglas-fir and cedar has; the derived
   per-tree and per-frame costs at every species and age; an old cedar under 80,000 fronds at its gap); `test/conifers.test.js`
   (the near tree under the derived 70,000 triangles; mature whorl spacing read over five gaps, since 48 picks of a
