@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25444396,
+  "total": 25493679,
   "history": [
     {
       "date": "2026-10-24",
@@ -17368,6 +17368,12 @@
       "commit": "pending",
       "reason": "@margoengine/physics/hull-girder gains HullGirderSolver, addWrench, hullGirderJoint and HULL_STEEL_A (Fitzgerald structure plan J3): 10,782 to 13,327 B min+gzip (scripts/quality/sizes.js method, workstation build), ceiling 11,106 to 13,727 B (measured + 3%). The solver is the entry's purpose (the loads and curves exist to feed it) and adds only the world's regionWords and the girderState constants; a separate entry would load the loads and the envelope a second time. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "New entries (J8, Fitzgerald cutaway and rogue sea): materials/clip-caps 42,090 B gzip measured (ceiling 43,353), the stencil-counted caps on clipped meshes; its bytes are the materials root it builds on (Material and createMesh, as materials/portal), the cap code itself is about 3 KB. water/compartment-water 1,896 B (ceiling 2,152): flooded compartment free surfaces and water faces drawn as clip caps. water/rogue-sea 3,522 B (ceiling 3,778): a NonlinearSea drawn on Water through ShallowWaterSurface. Ceilings measured + max(3%, 256 B) (workstation build). Core and stage unchanged.",
+      "grew": 3
     }
   ],
   "items": {
@@ -18073,6 +18079,7 @@
     "@margoengine/materials/atlas": 2014,
     "@margoengine/materials/batched": 45270,
     "@margoengine/materials/batched-lod": 3846,
+    "@margoengine/materials/clip-caps": 43353,
     "@margoengine/materials/curve-flow": 16007,
     "@margoengine/materials/eye": 7137,
     "@margoengine/materials/fake-shadows": 39249,
@@ -19121,6 +19128,7 @@
     "@margoengine/water/bodies": 4379,
     "@margoengine/water/breaking": 3538,
     "@margoengine/water/caustics": 6959,
+    "@margoengine/water/compartment-water": 2152,
     "@margoengine/water/exclusions": 2990,
     "@margoengine/water/fft": 13437,
     "@margoengine/water/flood": 17569,
@@ -19134,6 +19142,7 @@
     "@margoengine/water/reflector": 3988,
     "@margoengine/water/ripples": 10831,
     "@margoengine/water/rivers": 4402,
+    "@margoengine/water/rogue-sea": 3778,
     "@margoengine/water/scatter": 2320,
     "@margoengine/water/sea-state": 2873,
     "@margoengine/water/settings": 6959,

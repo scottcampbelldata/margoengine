@@ -10,7 +10,7 @@ import { PhysicsWorld, RigidSolver, worldMemory } from '@margoengine/physics/wor
 import { Tonemap } from '@margoengine/tonemap';
 import { Water } from '@margoengine/water';
 import { WaveQuery } from '@margoengine/water/query';
-import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
+import { RogueSea } from '@margoengine/water/rogue-sea';
 import { waitForPipelines } from '../../../scripts/support/gpu-ready.js';
 import { seaMotion } from './seakeeping-film.fixture.js';
 import { launchHull } from './wave-impact-film.fixture.js';
@@ -160,17 +160,14 @@ export async function setupRogueFilm() {
   });
   let shownSea = focused.sea;
   let seconds = 0;
-  const source = {
-    shape: { columns: cells[0], rows: cells[1], width: size[0], depth: size[1], centre: [0, 0] },
-    sample(x, z, out) {
-      out.surface = shownSea.elevation(x, z, seconds);
-      out.depth = depth + out.surface;
-      // This is a film surface resample. The mirror adds no shallow-water transport.
-      out.velocity[0] = out.velocity[1] = 0;
-      return out;
-    },
-  };
-  const mirror = ShallowWaterSurface.attach(engine, { surface: water, source });
+  // The take shown switches between the focused and the plain sea; the adapter reads whichever is shown at the take's time.
+  const mirror = RogueSea.attach(engine, {
+    surface: water,
+    sea: { elevation: (x, z, t) => shownSea.elevation(x, z, t) },
+    cells,
+    depth,
+    time: () => seconds,
+  });
   const texture = gpu.createTexture({
     size: [width, height],
     format: 'rgba8unorm',

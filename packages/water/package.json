@@ -145,6 +145,14 @@
     "./marine-snow": {
       "types": "./dist/marine-snow.d.ts",
       "import": "./dist/marine-snow.js"
+    },
+    "./compartment-water": {
+      "types": "./dist/compartment-water.d.ts",
+      "import": "./dist/compartment-water.js"
+    },
+    "./rogue-sea": {
+      "types": "./dist/rogue-sea.d.ts",
+      "import": "./dist/rogue-sea.js"
     }
   },
   "files": [

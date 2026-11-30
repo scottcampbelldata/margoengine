@@ -1527,6 +1527,10 @@
       "types": "./dist/materials/portal.d.ts",
       "import": "./dist/materials/portal.js"
     },
+    "./materials/clip-caps": {
+      "types": "./dist/materials/clip-caps.d.ts",
+      "import": "./dist/materials/clip-caps.js"
+    },
     "./oit": {
       "types": "./dist/oit.d.ts",
       "import": "./dist/oit.js"

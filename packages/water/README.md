@@ -2998,3 +2998,96 @@ size classes (diameter, number per m^3, sinking m/day; Alldredge and Silver 1988
 
 Not modelled: forward-scatter blur of the direct image (Jaffe's third term), multiple scattering (it matters past a few
 attenuation lengths), the plume's shadow on clear water behind it and on surfaces, and lamp-lit snow inside the plume.
+
+## Flooded compartments: `@margoengine/water/compartment-water`
+
+`CompartmentWater` draws the water standing in a hull's flooded compartments. Each compartment's free surface is level
+at the height the flooding solver accepts (`Flooding.levelOf(i, volume)` of `@margoengine/physics/seakeeping`), cut to
+the compartment's own outline by a stencil cap (`@margoengine/materials/clip-caps`): the compartment's closed mesh,
+cut by the plane y = level, is capped with water, so any hold shape shows its true outline with no triangulation and
+the surface follows the hull's heel. With `sections` (the cut-away planes the hull's steel caps use) the surface is
+clipped to the kept side and the water's face on each section plane is drawn too, so a flooded hold seen through a
+cutaway reads as a body of water. `compartmentLevel(mesh, pose, volume, permeability)` gives the level from a volume
+alone (`HullSolver.floodedCompartments(row)[i].waterVolume`) by bisection on the mesh's exact volume below a height;
+it agrees with the solver's table level to a millimetre under heel.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `hull` | required | The hull's node; the compartment meshes are in its frame |
+| `compartments` | required | Each compartment's closed mesh `{vertices, indices}`, wound outward (the physics `Compartment.mesh`) |
+| `sections` | none | Up to 6 world cut-away planes `[a, b, c, d]`, keeping `a x + b y + c z + d >= 0` |
+| `look` | `#1f4e50`, roughness 0.06, metalness 0 | The water's `MaterialOptions` |
+| `caps` | its own `ClipCaps` | Share the hull's steel `ClipCaps` |
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Material, createMesh} from 'margoengine/materials';
+import {boxGeometry} from 'margoengine/geometry';
+import {CompartmentWater, compartmentLevel} from 'margoengine/water/compartment-water';
+const canvas = document.body.appendChild(document.createElement('canvas'));
+const engine = await Engine.create(canvas, {camera: {position: [4, 3, 5], target: [0, 0, 0]}});
+const hull = createMesh(engine, boxGeometry(4, 2, 2), new Material({color: '#6d2a20', clippingPlanes: [[0, 0, -1, 0]]}));
+const hold = {
+  vertices: [-2, -1, -1, 2, -1, -1, 2, 1, -1, -2, 1, -1, -2, -1, 1, 2, -1, 1, 2, 1, 1, -2, 1, 1],
+  indices: [0, 3, 2, 0, 2, 1, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5],
+};
+using water = CompartmentWater.attach(engine, {hull: hull.root, compartments: [hold], sections: [[0, 0, -1, 0]]});
+const pose = {position: [0, 0, 0], rotation: [Math.sin(0.15), 0, 0, Math.cos(0.15)]}; // heeled 17 degrees
+water.setLevels([compartmentLevel(hold, pose, 4.5)]); // or the solver's levelOf(i, volume) each frame
+hull.root.setQuaternion(pose.rotation);
+```
+
+The stencil count is exact while the camera is above the free surface and on the cut-away side, the usual cutaway
+view; a camera inside the flooded volume sees the parity flip. The surface is flat (no sloshing waves: the solver's
+level is a hydrostatic one) and drawn with the scene's material shading, not Water's surface shader. Checked in
+`test/compartment-water.test.js`: the upright level is volume over floor area; under 20 degrees of heel and 5 of trim
+the drawn level equals `Flooding.levelOf` within 1 mm and a level handed from the solver is the plane drawn. Sources:
+T. McReynolds and D. Blythe, Advanced Graphics Programming Using OpenGL, 2005 (stencil capping); the divergence
+theorem with the field (0, y - h, 0), zero on the cap, for the volume below a height.
+
+## Rogue seas on Water: `@margoengine/water/rogue-sea`
+
+Water's `sea` option draws linear waves; a `NonlinearSea` (`@margoengine/physics/rogue`) is second order with placed
+rogue crests, higher and sharper than any sum of linear rows. `RogueSea.attach(engine, {surface, sea, cells})` draws it
+on Water's terrain grid: every frame each cell centre takes the sea's own `elevation(x, z, t)` at Water's wave clock
+(or `time`), through `ShallowWaterSurface`, over a flat bed `depth` below still water with no current. A drawn texel
+is the sea's height to float32 precision, so the crest on screen is the crest the hull solver meets.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `surface` | required | Flowing Water with `terrain`; the grid is its origin and size |
+| `sea` | required | A `NonlinearSea`, or anything with `elevation(x, z, t)` |
+| `cells` | required | `[columns, rows]`, the terrain heightmap's dimensions |
+| `depth` | the sea's finite depth, else 50 m | Still-water depth under the drawn surface |
+| `time` | `water.time` | The sea's time for a frame, seconds |
+| `offset` | [0, 0] | Added to each cell's XZ before sampling the sea |
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+import {RogueSea} from 'margoengine/water/rogue-sea';
+import {NonlinearSea} from 'margoengine/physics/rogue';
+import {jonswap} from 'margoengine/physics/waves';
+const canvas = document.body.appendChild(document.createElement('canvas'));
+const engine = await Engine.create(canvas, {backend: 'webgpu', camera: {position: [30, 12, 40], target: [0, 0, 0]}});
+const cells: [number, number] = [129, 129];
+const heights = engine.gpu!.createTexture({size: cells, format: 'r32float', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+engine.gpu!.queue.writeTexture({texture: heights}, new Float32Array(cells[0] * cells[1]).fill(-40), {bytesPerRow: cells[0] * 4}, cells);
+const water = Water.attach(engine, {size: [200, 200], terrain: {heightmap: () => heights, origin: [-100, -100], size: [200, 200]}});
+const frequencies = Float64Array.from({length: 21}, (_, i) => 0.06 + 0.01 * i);
+const directions = Float64Array.from({length: 24}, (_, i) => -Math.PI + (i * Math.PI) / 12);
+const spectrum = jonswap({height: 7, period: 11, direction: 0.4, peakedness: 3.3},
+  {frequencies, directions, energy: new Float64Array(21 * 24), depth: 40, density: 1000}, 9.81);
+// A 12 m crest at the origin 20 s in: the large seas the Anderson reported.
+const sea = new NonlinearSea({spectrum, components: 24, seed: 11, rogues: [{position: [0, 0], time: 20, crest: 12}]});
+using rogue = RogueSea.attach(engine, {surface: water, sea, cells, depth: 40});
+```
+
+Its cost is the sea's: each frame samples every cell (a `NonlinearSea` point costs the square of its components), so
+keep the grid to the region the camera sees near and leave the far sea to Water's own `sea`, which does not join the
+grid's edge seamlessly. Checked in `test/rogue-sea.test.js` (the crest cell at four times, the rogue above 1.25 Hs, the
+float32 texel within 4e-6 m of the sea) and on the GPU by `test/rogue-film.browser.mjs`, whose film draws its focused
+sea through `RogueSea`. Sources: J. F. Dalzell 1999 (Applied Ocean Research 21) and P. S. Tromans, A. R. Anaturk and P.
+Hagemeijer 1991 (ISOPE) as `NonlinearSea` cites them; F. Fedele et al., Sci. Rep. 6, 27715, 2016,
+https://doi.org/10.1038/srep27715; S. Haver, Rogue Waves 2004 (Draupner); USCG Marine Board report 1977 and NTSB
+MAR-78/03 (the Anderson's reported seas).

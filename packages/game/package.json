@@ -2075,6 +2075,10 @@
       "types": "./dist/materials/portal.d.ts",
       "import": "./dist/materials/portal.js"
     },
+    "./materials/clip-caps": {
+      "types": "./dist/materials/clip-caps.d.ts",
+      "import": "./dist/materials/clip-caps.js"
+    },
     "./mixer": {
       "types": "./dist/mixer.d.ts",
       "import": "./dist/mixer.js"
@@ -2411,6 +2415,10 @@
       "types": "./dist/physics/gravity-current.d.ts",
       "import": "./dist/physics/gravity-current.js"
     },
+    "./physics/bed-plume": {
+      "types": "./dist/physics/bed-plume.d.ts",
+      "import": "./dist/physics/bed-plume.js"
+    },
     "./physics/ballistics": {
       "types": "./dist/physics/ballistics.d.ts",
       "import": "./dist/physics/ballistics.js"
@@ -2498,6 +2506,10 @@
     "./physics/seakeeping": {
       "types": "./dist/physics/seakeeping.d.ts",
       "import": "./dist/physics/seakeeping.js"
+    },
+    "./physics/hull-girder": {
+      "types": "./dist/physics/hull-girder.d.ts",
+      "import": "./dist/physics/hull-girder.js"
     },
     "./physics/celestial": {
       "types": "./dist/physics/celestial.d.ts",
@@ -4622,6 +4634,14 @@
     "./water/marine-snow": {
       "types": "./dist/water/marine-snow.d.ts",
       "import": "./dist/water/marine-snow.js"
+    },
+    "./water/compartment-water": {
+      "types": "./dist/water/compartment-water.d.ts",
+      "import": "./dist/water/compartment-water.js"
+    },
+    "./water/rogue-sea": {
+      "types": "./dist/water/rogue-sea.d.ts",
+      "import": "./dist/water/rogue-sea.js"
     },
     "./weather": {
       "types": "./dist/weather.d.ts",
