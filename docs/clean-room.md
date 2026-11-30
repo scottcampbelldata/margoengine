@@ -13979,6 +13979,27 @@ exercise the same public bake as imported and procedural hulls.
   Ship Research 4, 1-10, 1960, need the body's scattered waves and are not the sea's. The bound waves a renderer draws are
   the pair table's own terms, each a sinusoid at k_i +- k_j, chosen largest first by a heap (no other source). No other
   engine's or library's code was read.
+- **A spectrum that varies across the scene (`SpectralSea` `across`, 2026-11-29, Claude laptop, P10 point 3 piece 1)**:
+  written from the slowly varying wave train, in which a wave keeps one phase function and its amplitude changes over
+  distances long against its wavelength: G. B. Whitham, "A general approach to linear and non-linear dispersive waves
+  using a Lagrangian", Journal of Fluid Mechanics 22(2), 273-283, 1965 (https://doi.org/10.1017/S0022112065000745), and
+  F. P. Bretherton and C. J. R. Garrett, "Wavetrains in inhomogeneous moving media", Proceedings of the Royal Society A
+  302, 529-554, 1968 (https://doi.org/10.1098/rspa.1968.0034), whose wave action the wave solver (SEA-01) transports, so
+  the sea only reads the amplitudes it gives. The synthesis is the amplitude field of S. Jeschke, T. Skrivan,
+  M. Mueller-Fischer, N. Chentanez, M. Macklin and C. Wojtan, "Water Surface Wavelets", ACM Transactions on Graphics
+  37(4), 94, 2018 (https://doi.org/10.1145/3197517.3201336): one amplitude per wavenumber and direction stored over a grid
+  of places and interpolated between them, every place summing the same waves with the same phases, so the surface stays
+  continuous and needs no blending of separate seas. Compared and not taken: blending whole seas by place (a weighted sum
+  of seas of different spectra), which is the same at first order but at second order mixes products of different
+  places' amplitudes; and wave packets (S. Jeschke and C. Wojtan, "Water wave packets", ACM Transactions on Graphics
+  36(4), 103, 2017, https://doi.org/10.1145/3072959.3073678), which carry their own positions and suit wakes (SEA-04), not
+  a spectrum's sea. Here the grid is the wave field read at evenly spaced nodes, a wave's amplitude at a place the
+  bilinear blend of the four nodes around it, its slope d/dx (A cos theta) = A' cos theta - A k sin theta with A' the
+  blend's own, and at order 2 each pair's a_i a_j taken at the place (the pair table's coefficients times the two waves'
+  shares), consistent to leading order in the slow variation. The checks are closed forms of the method: a node's sea is
+  the sea of its own spectrum to 1e-12, a uniform field the sea with no grid, amplitudes the exact bilinear blend, and the
+  normal the central difference of the height to its derived truncation bound (`tests/sea-across.test.js`). No other
+  engine's or library's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

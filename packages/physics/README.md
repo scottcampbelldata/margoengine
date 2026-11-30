@@ -4503,6 +4503,32 @@ sea.setLook({steepness: 0.8}); // a calmer take, the same waves
 console.log(sea.look?.steepness); // 0.8
 ```
 
+**A spectrum that varies across the scene.** `across: {min, max, nodes?}` reads a wave field (the wave solver, or any
+`WaveSpectrumField`) at `nodes` (default [9, 9], 2 to 65 a side) evenly spaced from `min` to `max` [x, z] m, and blends
+each wave's amplitude bilinearly between the four nodes around a place (the nearest edge's beyond the grid), every place
+keeping every wave's wavenumber and phase (a slowly varying wave train, Whitham 1965; the amplitude field of Jeschke et
+al.'s 2018 "Water Surface Wavelets"). So a sheltered bay is calm and the open water beyond it rough on one continuous
+surface: a node's sea is its own spectrum's, the normal carries the amplitude's own slope, and the native kernel gives the
+same bits (`tests/sea-across.test.js`). `refresh()` reads every node again; `waveComponents(t, out, place)` gives the
+amplitudes at `place` (default `at`, whose depth sets the wavelengths). Limits in `docs/limits.md`, "Sea surface".
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const grid = () => ({
+  frequencies: Float64Array.from({length: 24}, (_, i) => 0.05 * 12 ** (i / 23)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(24 * 24),
+  depth: Infinity,
+  density: 1025,
+});
+// Calm in the west, 3 m seas in the east.
+const field = {cell: [0, 0, 0] as const, sample: (x: number) => jonswap({height: 1 + Math.max(0, Math.min(2, (x + 1000) / 1000)), period: 8, direction: 0}, grid())};
+const sea = new SpectralSea({waves: field, across: {min: [-1000, -1000], max: [1000, 1000], nodes: [5, 2]}});
+console.log(sea.sample(-900, 0, 2).height, sea.sample(900, 0, 2).height);
+```
+
 **Native sums and many places at once.** `await SpectralSea.load(options, {threads?, signal?})` makes the same sea with
 its sums in Rust/Wasm SIMD (a lazily loaded 8 KB module): the linear waves, a choppy sea's particle search and an order-2
 sea's pair sum, two pairs to an f64x2 lane. Every query gives the bits `new SpectralSea(options)` gives

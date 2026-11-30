@@ -59,13 +59,18 @@ struct Job {
     /// Three numbers a point: x, z and y (y read by the pressure and water queries).
     points: *const f64,
     out: *mut f64,
-    /// Per part, `2 bound` numbers: the bound waves' cos and sin at the point.
+    /// Per part, `2 bound` numbers: the bound waves' cos and sin at the point; with a grid then `4 count`: the
+    /// place's amplitudes, their shares of the waves' and their x and z slopes.
     scratch: *mut f64,
     work: *mut Work,
     count: u32,
     bound: u32,
     total: u32,
     mode: u32,
+    /// A sea's `across` grid or null: nx, nz, x0, z0, dx, dz, then each node's amplitude of each wave over the wave's
+    /// (node-major, `count` a node).
+    grid: *const f64,
+    _pad: u32,
 }
 
 /// Work one part did: points, linear wave terms (label steps included), pair terms and the pair terms done in lanes.
@@ -77,7 +82,7 @@ struct Work {
     lanes: f64,
 }
 
-const _: [(); 64] = [(); core::mem::size_of::<Job>()];
+const _: [(); 72] = [(); core::mem::size_of::<Job>()];
 const _: [(); 32] = [(); core::mem::size_of::<Work>()];
 
 /// Math.floor for the finite arguments a sea's phases reach (|x| far below 2^63); keeps -0 as JavaScript does.
@@ -128,6 +133,7 @@ impl core::ops::IndexMut<usize> for Row {
     }
 }
 
+#[derive(Clone, Copy)]
 struct Sea {
     t: f64,
     chop: f64,
@@ -149,9 +155,71 @@ struct Sea {
     difference_potential: Row,
     sum_image: Row,
     difference_image: Row,
+    /// With `across`: the waves' own amplitudes (`amp` is then the place's), the place's shares and slopes.
+    grid: bool,
+    base: Row,
+    share: Row,
+    gx: Row,
+    gz: Row,
 }
 
 impl Sea {
+    /// `across` (surface.ts `localize`): the waves' amplitudes at (x, z) into `amp`, their shares of `base` and their
+    /// x and z slopes, the bilinear blend of the four nodes around the place (the nearest edge's beyond the grid).
+    fn localize(&self, x: f64, z: f64, grid: Row) {
+        let (nx, nz) = (grid[0] as usize, grid[1] as usize);
+        let (x0, z0, dx, dz) = (grid[2], grid[3], grid[4], grid[5]);
+        let u = (x - x0) / dx;
+        let v = (z - z0) / dz;
+        let (mut ix, mut fx, mut sx) = (0usize, 0.0, 0.0);
+        let (mut iz, mut fz, mut sz) = (0usize, 0.0, 0.0);
+        if u >= (nx - 1) as f64 {
+            ix = nx - 2;
+            fx = 1.0;
+        } else if u > 0.0 {
+            let f = floor(u);
+            ix = f as usize;
+            fx = u - f;
+            sx = 1.0 / dx;
+        }
+        if v >= (nz - 1) as f64 {
+            iz = nz - 2;
+            fz = 1.0;
+        } else if v > 0.0 {
+            let f = floor(v);
+            iz = f as usize;
+            fz = v - f;
+            sz = 1.0 / dz;
+        }
+        let n = self.n;
+        let r = Row(unsafe { grid.0.add(6) });
+        let a0 = (iz * nx + ix) * n;
+        let b0 = a0 + n;
+        let c0 = a0 + nx * n;
+        let d0 = c0 + n;
+        let (mut amp, mut share, mut gx, mut gz) = (self.amp, self.share, self.gx, self.gz);
+        for i in 0..n {
+            let (a, b, c, d) = (r[a0 + i], r[b0 + i], r[c0 + i], r[d0 + i]);
+            let e0 = a + fz * (c - a);
+            let e1 = b + fz * (d - b);
+            let m = e0 + fx * (e1 - e0);
+            share[i] = m;
+            amp[i] = self.base[i] * m;
+            gx[i] = self.base[i] * ((e1 - e0) * sx);
+            gz[i] = self.base[i] * ((c - a + fx * (d - b - (c - a))) * sz);
+        }
+    }
+
+    /// With `across`, the paired waves' cos and sin carry their shares (the pair table's a_i a_j become the place's).
+    fn share_pairs(&self, mut c: Row, mut s: Row) {
+        if self.grid {
+            for i in 0..self.b {
+                c[i] *= self.share[i];
+                s[i] *= self.share[i];
+            }
+        }
+    }
+
     fn theta(&self, i: usize, x: f64, z: f64) -> f64 {
         turn(self.kx[i] * x + self.kz[i] * z - self.omega[i] * self.t + self.phase[i])
     }
@@ -403,6 +471,7 @@ impl Sea {
             out[1] = uz;
             out[2] = w;
             if self.b > 0 {
+                self.share_pairs(c, s);
                 let ([fx, fz, fw, _], lanes) = unsafe { self.flow_at(c, s, level) };
                 work.pairs += (self.b * (self.b + 1) / 2) as f64;
                 work.lanes += lanes;
@@ -435,6 +504,10 @@ impl Sea {
                 v[0] += a * cv;
                 v[1] -= a * kx * sn;
                 v[2] -= a * kz * sn;
+                if self.grid {
+                    v[1] += self.gx[i] * cv;
+                    v[2] += self.gz[i] * cv;
+                }
                 v[3] += horizontal * kx;
                 v[4] += horizontal * kz;
                 v[5] += a * om * sn;
@@ -508,6 +581,7 @@ impl Sea {
             }
             work.waves += self.b as f64;
         }
+        self.share_pairs(c, s);
         let pairs = (self.b * (self.b + 1) / 2) as f64;
         let ([h2, dx2, dz2], lanes) =
             unsafe { if mode == SURFACE { self.bound_at::<true>(c, s) } else { self.bound_at::<false>(c, s) } };
@@ -554,6 +628,11 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
     let size = b * (b + 1) / 2;
     let row = |at: usize| Row(unsafe { job.waves.add(at * n) } as *mut f64);
     let plus = Row(job.pairs as *mut f64);
+    let grid = !job.grid.is_null();
+    let stride = 2 * b + if grid { 4 * n } else { 0 };
+    let c = Row(unsafe { job.scratch.add(stride * part) });
+    let s = Row(unsafe { c.0.add(b) });
+    let local = Row(unsafe { c.0.add(2 * b) });
     let sea = Sea {
         t: job.time,
         chop: job.chop,
@@ -561,7 +640,7 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         deep: !(job.depth < f64::INFINITY),
         n,
         b,
-        amp: row(0),
+        amp: if grid { local } else { row(0) },
         kx: row(1),
         kz: row(2),
         k: row(3),
@@ -575,13 +654,23 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         difference_potential: Row(unsafe { plus.0.add(3 * size) }),
         sum_image: Row(unsafe { plus.0.add(4 * size) }),
         difference_image: Row(unsafe { plus.0.add(5 * size) }),
+        grid,
+        base: row(0),
+        share: Row(unsafe { local.0.add(n) }),
+        gx: Row(unsafe { local.0.add(2 * n) }),
+        gz: Row(unsafe { local.0.add(3 * n) }),
     };
-    let c = Row(unsafe { job.scratch.add(2 * b * part) });
-    let s = Row(unsafe { c.0.add(b) });
     let work = unsafe { &mut *job.work.add(part) };
+    let nodes = Row(job.grid as *mut f64);
+    if grid && !(nodes[0] >= 2.0 && nodes[1] >= 2.0 && nodes[4] > 0.0 && nodes[5] > 0.0) {
+        return 1;
+    }
     for at in lo..hi {
         let point = Row(unsafe { job.points.add(3 * at) } as *mut f64);
         let out = Row(unsafe { job.out.add(OUT * at) });
+        if grid {
+            sea.localize(point[0], point[1], nodes);
+        }
         unsafe { sea.point(job.mode, point[0], point[1], point[2], c, s, out, work) };
     }
     0

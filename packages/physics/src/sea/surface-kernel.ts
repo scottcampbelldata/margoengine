@@ -46,11 +46,24 @@ export interface SeaKernelState {
   readonly bound: number;
   readonly depth: number;
   readonly chop: number;
+  /** A sea's `across` grid: its corner, spacing, nodes and each node's amplitude of each wave over the wave's. */
+  readonly across?: {
+    readonly x0: number;
+    readonly z0: number;
+    readonly dx: number;
+    readonly dz: number;
+    readonly nx: number;
+    readonly nz: number;
+    readonly ratios: Float64Array;
+  };
 }
 
 export interface SeaKernel {
-  /** Makes room for a sea of up to `waves` waves and `bound` paired ones; throws before anything changes. */
-  reserve(waves: number, bound: number): void;
+  /**
+   * Makes room for a sea of up to `waves` waves, `bound` paired ones and `grid` node amplitudes (`across`); throws
+   * before anything changes.
+   */
+  reserve(waves: number, bound: number, grid?: number): void;
   stage(state: SeaKernelState): void;
   /** Three numbers a point (x, z, y), SEA_BATCH points at most. */
   readonly points: () => Float64Array;
@@ -173,10 +186,18 @@ export async function loadSeaKernel({
   let pairsAt = wavesAt,
     scratchAt = wavesAt,
     staged = false;
-  const need = (waves: number, bound: number) => wavesAt + 8 * (8 * waves + 3 * bound * (bound + 1) + 2 * bound * threads);
+  // The waves' eight rows, the pair table, a grid's header and node amplitudes, and per participant the paired waves'
+  // cos and sin (and with a grid the place's amplitudes, shares and slopes).
+  const need = (waves: number, bound: number, grid: number) =>
+    wavesAt +
+    8 *
+      (8 * waves +
+        3 * bound * (bound + 1) +
+        (grid > 0 ? 6 + grid : 0) +
+        (2 * bound + (grid > 0 ? 4 * waves : 0)) * threads);
   const kernel: SeaKernel = {
-    reserve(waves, bound) {
-      const bytes = need(waves, bound),
+    reserve(waves, bound, grid = 0) {
+      const bytes = need(waves, bound, grid),
         pages = Math.ceil(bytes / PAGE),
         have = memory.buffer.byteLength / PAGE;
       if (pages <= have) return;
@@ -189,20 +210,27 @@ export async function loadSeaKernel({
       }
     },
     stage(state) {
-      const { count: n, bound: b } = state;
-      kernel.reserve(n, b);
+      const { count: n, bound: b, across } = state,
+        nodes = across ? across.nx * across.nz : 0;
+      kernel.reserve(n, b, nodes * n);
       view();
       const rows = [state.amp, state.kx, state.kz, state.k, state.omega, state.phase, state.coth, state.lift];
       for (const [r, row] of rows.entries()) numbers.set(row.subarray(0, n), wavesAt / 8 + r * n);
       pairsAt = wavesAt + 64 * n;
       const size = (b * (b + 1)) / 2;
       numbers.set(state.pairs.subarray(0, 6 * size), pairsAt / 8);
-      scratchAt = pairsAt + 48 * size;
+      const gridAt = pairsAt + 48 * size;
+      scratchAt = gridAt;
+      if (across) {
+        numbers.set([across.nx, across.nz, across.x0, across.z0, across.dx, across.dz], gridAt / 8);
+        numbers.set(across.ratios.subarray(0, nodes * n), gridAt / 8 + 6);
+        scratchAt = gridAt + 8 * (6 + nodes * n);
+      }
       const job = JOB / 8;
       numbers[job] = 0;
       numbers[job + 1] = state.chop;
       numbers[job + 2] = state.depth;
-      words.set([wavesAt, pairsAt, pointsAt, outAt, scratchAt, WORK, n, b, 0, 0], JOB / 4 + 6);
+      words.set([wavesAt, pairsAt, pointsAt, outAt, scratchAt, WORK, n, b, 0, 0, across ? gridAt : 0, 0], JOB / 4 + 6);
       staged = true;
     },
     points: () => (view(), pointsView),

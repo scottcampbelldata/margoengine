@@ -479,6 +479,14 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (a submerged box's mean lift is the closed form to 1e-9); `waveComponents` writes the strongest bound waves into the
   room a renderer gives (all of them reproduce `elevation` to f32; Water's 896 hold 34 to 40 % of a storm sea's bound
   variance, `docs/limits.md`). The drift a body's own scattered waves make is the hull's, not the sea's.
+- **Point 3, broader than the rivals (2026-11-29, Claude laptop):** first of three pieces landed. `SpectralSea` `across:
+  {min, max, nodes}` reads the wave field at the nodes of a grid and blends each wave's amplitude bilinearly between them,
+  every place keeping every wave's wavenumber and phase (a slowly varying wave train, Whitham 1965 and Bretherton and
+  Garrett 1968; Jeschke et al. 2018's amplitude field), so one continuous sea is calm in a bay and rough beyond it, at
+  order 1 and 2, choppy or not, natively with the TypeScript bits (`tests/sea-across.test.js`: a node's sea is its own
+  spectrum's to 1e-12, a uniform field the sea with no grid, the exact bilinear amplitudes, the normal the height's
+  central difference to its derived bound). Open: currents (Doppler shift and wave-current refraction) and more spectrum
+  families (Pierson-Moskowitz, TMA, Ochi-Hubble, Torsethaugen, Bretschneider, Donelan's spread).
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript

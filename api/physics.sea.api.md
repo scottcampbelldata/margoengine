@@ -40,6 +40,12 @@ export interface SeaDebugOptions {
     readonly velocity?: number;
 }
 
+export interface SeaGrid {
+    readonly min: readonly [number, number];
+    readonly max: readonly [number, number];
+    readonly nodes?: readonly [number, number];
+}
+
 export interface SeaLook {
     readonly steepness?: number;
     readonly swell?: SeaSwell;
@@ -66,7 +72,7 @@ export class SpectralSea implements SeaSurface {
     sampleMany(points: Float64Array, t: number, out?: Float64Array): Float64Array;
     elevation(x: number, z: number, t: number): number;
     pressure(x: number, y: number, z: number, t: number): number;
-    waveComponents(t: number, out: Float32Array): number;
+    waveComponents(t: number, out: Float32Array, place?: readonly [number, number]): number;
     get choppiness(): number;
     get order(): 1 | 2;
     get boundCount(): number;
@@ -80,6 +86,7 @@ export class SpectralSea implements SeaSurface {
 export interface SpectralSeaOptions {
     waves: WaveSpectrumField | WaveSpectrumSample;
     at?: readonly [number, number];
+    across?: SeaGrid;
     seed?: number;
     current?: FlowField;
     gravity?: number;

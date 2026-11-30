@@ -32,7 +32,12 @@
 // Accepted differences, by method: linear (first-order) waves, so crests and troughs are alike (no Stokes asymmetry and no
 // breaking: SEA-13 and FLUID-03); the orbital velocity between the still-water level and a crest takes its value at the
 // still-water level (linear theory has none above it); a flat bottom under each place, at the spectrum's depth; the spectrum
-// is read at one place (`at`) and taken for the whole sea until `refresh()`. Water under 1 mm holds no waves; places
+// is read at one place (`at`) and taken for the whole sea until `refresh()`, or with `across` at the nodes of a grid, each
+// wave's amplitude blended between them (a slowly varying wave train: every place keeps every wave's wavenumber and phase,
+// G. B. Whitham, "A general approach to linear and non-linear dispersive waves using a Lagrangian", J. Fluid Mech. 22,
+// 1965; F. P. Bretherton and C. J. R. Garrett, "Wavetrains in inhomogeneous moving media", Proc. R. Soc. A 302, 1968;
+// summed as the amplitude field of S. Jeschke et al., "Water Surface Wavelets", ACM Trans. Graph. 37(4), 2018), so the
+// wavelengths are those of the depth at `at`. Water under 1 mm holds no waves; places
 // beyond 1e9 m of the cell and times beyond 1e10 s are refused (KB-SEA-EXTREMES1, tests/sea-extremes.test.js).
 import type {
   FlowCell,
@@ -127,8 +132,17 @@ export interface SeaDebugOptions {
 export interface SpectralSeaOptions {
   /** The waves: the wave solver's field (read at `at`) or one spectrum. */
   waves: WaveSpectrumField | WaveSpectrumSample;
-  /** Where the field's spectrum is read, m from its cell (default [0, 0]). */
+  /**
+   * Where the field's spectrum is read, m from its cell (default [0, 0]); with `across`, the place whose depth sets the
+   * waves' wavenumbers and whose density the water takes.
+   */
   at?: readonly [number, number];
+  /**
+   * A spectrum that varies across the scene: the field is read at the nodes of a grid and each wave's amplitude at a
+   * place is blended between the four nodes around it (see {@link SeaGrid}). Needs a field as `waves`. Default none: the
+   * spectrum at `at` everywhere.
+   */
+  across?: SeaGrid;
   /** The seed of the waves' phases: another seed is another sea of the same spectrum (default 1). */
   seed?: number;
   /** A current: a flow field of water added to the waves' motion (default none). */
@@ -229,6 +243,71 @@ export interface SeaPatch {
    * `waterBelow`). A sea adds it to its water's, so the water under a wake moves with it.
    */
   velocityAt?(x: number, y: number, z: number, out?: [number, number, number]): [number, number, number];
+}
+
+/**
+ * The grid a {@link SpectralSea} reads a varying spectrum on (`across`): the wave field is read at nodes[0] x nodes[1]
+ * nodes spaced evenly from `min` to `max` (m from the field's cell), and a wave's amplitude at a place is the bilinear
+ * blend of its amplitudes at the four nodes around it, so the surface is continuous, a node's sea is its own spectrum's,
+ * and the slopes carry the amplitude's gradient. Every place shares every wave's wavenumber and phase (a slowly varying
+ * wave train, Whitham 1965; Bretherton and Garrett 1968), and the waves are the bins that hold energy at any node, each
+ * as tall as its tallest node. Beyond the grid a place takes the nearest edge's amplitudes. `refresh()` reads every node
+ * again.
+ *
+ * ```ts
+ * const sea = new SpectralSea({waves: field, across: {min: [-2000, -2000], max: [2000, 2000], nodes: [9, 9]}});
+ * sea.sample(1500, -300, 4).height; // the sea the field's spectrum gives there
+ * ```
+ */
+export interface SeaGrid {
+  /** The grid's corner of least x and z, m from the field's cell. */
+  readonly min: readonly [number, number];
+  /** The grid's corner of greatest x and z, m from the field's cell (above `min` on both axes). */
+  readonly max: readonly [number, number];
+  /**
+   * Nodes along x and z, 2 to 65 each, at least 1 mm apart; the nodes times the sea's waves at most 4,194,304 (32 MB of
+   * amplitudes). Default [9, 9].
+   */
+  readonly nodes?: readonly [number, number];
+}
+
+/** The most node amplitudes a sea's grid holds (nodes times waves). */
+const MAX_GRID = 4_194_304;
+
+/** Refuses a spectrum that is not a finite grid of energies, or whose depth or density is out of range. */
+function checkSpectrum(s: WaveSpectrumSample): void {
+  const { frequencies: fs, directions: ds, energy } = s,
+    nf = fs?.length ?? 0,
+    nd = ds?.length ?? 0;
+  if (!(nf >= 1 && nd >= 1 && energy?.length === nf * nd))
+    throw seaError(
+      `A wave spectrum holds frequencies x directions energies (got ${nf} x ${nd} and ${energy?.length}); pass the wave solver's sample.`,
+    );
+  for (let i = 0; i < nf; i++)
+    if (!(Number.isFinite(fs[i]) && fs[i]! > 0 && (i === 0 || fs[i]! > fs[i - 1]!)))
+      throw seaError(
+        `A spectrum's frequencies are finite, above 0 and increasing (frequency ${i} is ${fs[i]} Hz); pass the wave solver's grid.`,
+      );
+  for (let j = 0; j < nd; j++)
+    if (!Number.isFinite(ds[j])) throw seaError(`A spectrum's directions are finite radians (direction ${j} is ${ds[j]}).`);
+  for (let i = 0; i < nf * nd; i++)
+    if (!(Number.isFinite(energy[i]) && energy[i]! >= 0))
+      throw seaError(
+        `A spectrum's energies are finite and at least 0 (energy ${i} is ${energy[i]} m^2/Hz/rad); pass the wave solver's sample.`,
+      );
+  // Each wave's amplitude, sqrt(2 E df dtheta), must be a finite number too (an energy near the largest double times
+  // a wide band is not).
+  for (let i = 0; i < nf; i++) {
+    const df = nf > 1 ? bandWidth(fs, i) : fs[i]!;
+    for (let j = 0; j < nd; j++)
+      if (!Number.isFinite(2 * energy[i * nd + j]! * df * (TWO_PI / nd)))
+        throw seaError(
+          `A spectrum's energy ${i * nd + j} (${energy[i * nd + j]} m^2/Hz/rad) gives a wave of no finite height; pass the wave solver's sample.`,
+        );
+  }
+  if (!(s.depth >= 0)) throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
+  if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
+    throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
 }
 
 /** A coded error of the sea, naming its fix, with the help link of margoengine.com/errors#physics-sea. */
@@ -336,6 +415,20 @@ export class SpectralSea implements SeaSurface {
   // Bernoulli's constant of an order-2 sea over the density, m^2/s^2: sum over the paired waves of w^2 A^2 / (4 sinh^2(k D))
   // (0 in deep water), so the mean level stays the still water's (the bound waves' mean level is 0).
   private bernoulli = 0;
+  // Each paired wave's share of it, w^2 A^2 / (4 sinh^2(k D)), for a place's own (`across`).
+  private bernoulliTerms = new Float64Array(0);
+  // `across`: the grid (corner, spacing, nodes), each node's amplitude of each wave over the wave's (node-major), the
+  // bin each wave came from, the latest node sample and every node's shaped energies; and a place's amplitudes (amps:
+  // amp itself with no grid), their share of amp, and their x and z slopes (set by localize).
+  private readonly grid?: { x0: number; z0: number; dx: number; dz: number; nx: number; nz: number };
+  private ratios = new Float64Array(0);
+  private bins = new Int32Array(0);
+  private nodeSample?: WaveSpectrumSample;
+  private nodeEnergies = new Float64Array(0);
+  private amps = new Float64Array(0);
+  private shares = new Float64Array(0);
+  private gradX = new Float64Array(0);
+  private gradZ = new Float64Array(0);
   // The native sea of SpectralSea.load (its sums are the TypeScript's, bit for bit), whether it has answered, and the
   // sums of a TypeScript query in the native layout (see surfaceSums).
   private native?: SeaKernel;
@@ -379,6 +472,7 @@ export class SpectralSea implements SeaSurface {
       look,
       order = 1,
       choppiness = 0,
+      across,
     } = options ?? ({} as never);
     if (!(choppiness >= 0 && choppiness <= 1))
       throw seaError(`A sea's choppiness is 0 to 1 (got ${choppiness}); 1 is linear theory's own surface particles.`);
@@ -412,6 +506,28 @@ export class SpectralSea implements SeaSurface {
       );
     if (current !== undefined && (typeof current.sample !== 'function' || current.medium !== 'water'))
       throw seaError('A current is a flow field of water (medium "water"); pass one, or none.');
+    if (across !== undefined) {
+      if (!isField(waves))
+        throw seaError(
+          'A sea reads its spectrum across a grid from a wave field; pass a WaveSpectrumField as `waves`, or leave out `across`.',
+        );
+      const { min, max, nodes = [9, 9] } = across ?? ({} as never),
+        [nx, nz] = nodes ?? [];
+      if (!(Number.isInteger(nx) && Number.isInteger(nz) && nx! >= 2 && nx! <= 65 && nz! >= 2 && nz! <= 65))
+        throw seaError(
+          `A sea's grid has 2 to 65 whole nodes along x and along z (got ${nx} x ${nz}); pass nodes such as [9, 9].`,
+        );
+      const far = (v: number | undefined): boolean => Math.abs(v as number) <= FARTHEST;
+      if (!(far(min?.[0]) && far(min?.[1]) && far(max?.[0]) && far(max?.[1])))
+        throw seaError(`A sea's grid has a finite min and max [x, z] within ${FARTHEST} m of the cell; pass them in m.`);
+      const dx = (max[0] - min[0]) / (nx! - 1),
+        dz = (max[1] - min[1]) / (nz! - 1);
+      if (!(dx >= 1e-3 && dz >= 1e-3))
+        throw seaError(
+          `A sea's grid runs from min to a max above it on both axes, its nodes at least 1 mm apart (got ${dx} by ${dz} m); pass a larger max or fewer nodes.`,
+        );
+      this.grid = { x0: min[0], z0: min[1], dx, dz, nx: nx!, nz: nz! };
+    }
     this.waves = waves;
     this.at = [at[0], at[1]];
     this.seed = seed;
@@ -556,6 +672,7 @@ export class SpectralSea implements SeaSurface {
       bound: this.bound,
       depth: this.depth,
       chop: this.chop,
+      across: this.grid ? { ...this.grid, ratios: this.ratios } : undefined,
     };
   }
 
@@ -580,11 +697,12 @@ export class SpectralSea implements SeaSurface {
       const o = this.one(1, x, z, 0, t);
       h = o[2]! + o[11]!;
     } else {
+      this.localize(x, z);
       this.label(x, z, t);
       const px = this.lx,
         pz = this.lz;
       for (let n = 0; n < this.count; n++)
-        h += this.amp[n]! * cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
+        h += this.amps[n]! * cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
       h += this.boundHeight(x, z, t, false);
     }
     for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
@@ -608,6 +726,11 @@ export class SpectralSea implements SeaSurface {
       const theta = turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!);
       this.cosAt[n] = cos(theta);
       this.sinAt[n] = sin(theta);
+      // With `across` the pair table's a_i a_j become the place's: each wave's cos and sin carry its share.
+      if (this.grid) {
+        this.cosAt[n]! *= this.shares[n]!;
+        this.sinAt[n]! *= this.shares[n]!;
+      }
     }
   }
 
@@ -626,6 +749,7 @@ export class SpectralSea implements SeaSurface {
       h = 0,
       bound = 0,
       second = 0;
+    this.localize(x, z);
     if (this.native) {
       const o = this.one(2, x, z, y, t);
       h = o[2]!;
@@ -645,11 +769,11 @@ export class SpectralSea implements SeaSurface {
         const k = this.k[n]!,
           theta = turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!),
           c = cos(theta);
-        h += this.amp[n]! * c;
+        h += this.amps[n]! * c;
         const factor = deep
           ? exp(k * level)
           : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
-        dynamic += this.amp[n]! * this.lift[n]! * factor * c;
+        dynamic += this.amps[n]! * this.lift[n]! * factor * c;
         // The second-order terms hold the paired waves alone (the bound waves' set), so the pressure at the surface
         // they make is 0 to second order.
         if (paired && n < this.bound) {
@@ -657,7 +781,7 @@ export class SpectralSea implements SeaSurface {
           ux += this.orbital[0]!;
           uz += this.orbital[1]!;
           w += this.orbital[2]!;
-          tilt += ((this.amp[n]! * this.lift[n]! * k) / this.coth[n]!) * c;
+          tilt += ((this.amps[n]! * this.lift[n]! * k) / this.coth[n]!) * c;
         }
       }
       bound = this.boundHeight(x, z, t, false);
@@ -683,12 +807,12 @@ export class SpectralSea implements SeaSurface {
    * it is 0 (tests/sea-order2-flow.test.js).
    */
   private secondPressure(y: number, rate: number, ux: number, uz: number, w: number, tilt: number): number {
-    return rate - 0.5 * (ux * ux + uz * uz + w * w) + this.bernoulli + (y > 0 ? this.g * y * tilt : 0);
+    return rate - 0.5 * (ux * ux + uz * uz + w * w) + this.bernoulliHere() + (y > 0 ? this.g * y * tilt : 0);
   }
 
   /** Wave n's orbital velocity at the level (0 or below) for its cos and sin there, into `orbital` (x, z, up). */
   private orbit(n: number, c: number, s: number, level: number): void {
-    const a = this.amp[n]!,
+    const a = this.amps[n]!,
       k = this.k[n]!,
       om = this.omega[n]!,
       rise = exp(k * level);
@@ -715,21 +839,25 @@ export class SpectralSea implements SeaSurface {
    * f32 of `out`, so a GPU summing these draws the surface `sample` gives, to f32 precision, at any time. An order-2
    * sea then writes its strongest bound waves into the room left in `out` (each pair's sum or difference wave, the
    * largest first, the same ones at every time), so the drawn crests carry the bound harmonics; with room for all of
-   * them the drawn heights are `elevation`'s.
-   * @throws MargoError (code 'state') when `out` is not a Float32Array of at least four numbers a wave, or `t` is not
-   * finite.
+   * them the drawn heights are `elevation`'s. A sea with `across` writes the amplitudes at `place` (default `at`), so
+   * a renderer drawing one set of waves draws the sea of that place.
+   * @throws MargoError (code 'state') when `out` is not a Float32Array of at least four numbers a wave, `t` is not
+   * finite, or `place` is not a finite [x, z] within the sea's range.
    */
-  waveComponents(t: number, out: Float32Array): number {
+  waveComponents(t: number, out: Float32Array, place: readonly [number, number] = this.at): number {
     const n = this.count;
     if (!(out instanceof Float32Array && out.length >= 4 * n))
       throw seaError(`waveComponents writes ${4 * n} numbers (${n} waves); pass a Float32Array that long.`);
     if (!(Math.abs(t) <= LATEST))
       throw seaError(`waveComponents takes a finite time within ${LATEST} s (got ${t}); pass seconds.`);
+    if (!(Math.abs(place?.[0]) <= FARTHEST && Math.abs(place?.[1]) <= FARTHEST))
+      throw seaError(`waveComponents draws the sea at a finite [x, z] within ${FARTHEST} m of the cell; pass one.`);
+    this.localize(place[0], place[1]);
     for (let i = 0; i < n; i++) {
       const phase = this.phase[i]! - this.omega[i]! * t;
       out[4 * i] = this.kx[i]!;
       out[4 * i + 1] = this.kz[i]!;
-      out[4 * i + 2] = this.amp[i]!;
+      out[4 * i + 2] = this.amps[i]!;
       out[4 * i + 3] = phase - TWO_PI * Math.floor(phase / TWO_PI);
     }
     const room = Math.floor(out.length / 4) - n;
@@ -741,7 +869,7 @@ export class SpectralSea implements SeaSurface {
         i = rows[2 * m]!,
         j = rows[2 * m + 1]!,
         sign = e < size ? 1 : -1,
-        a = this.pairs[e]!,
+        a = this.grid ? this.pairs[e]! * this.shares[i]! * this.shares[j]! : this.pairs[e]!,
         phase =
           this.phase[i]! + sign * this.phase[j]! - (this.omega[i]! + sign * this.omega[j]!) * t + (a < 0 ? Math.PI : 0),
         at = 4 * (n + m);
@@ -848,7 +976,7 @@ export class SpectralSea implements SeaSurface {
           kz = this.kz[n]!,
           k = this.k[n]!,
           theta = turn(kx * px + kz * pz - this.omega[n]! * t + this.phase[n]!),
-          f = (this.amp[n]! * this.coth[n]!) / k,
+          f = (this.amps[n]! * this.coth[n]!) / k,
           s = sin(theta),
           c = cos(theta);
         sx -= f * kx * s;
@@ -1051,10 +1179,12 @@ export class SpectralSea implements SeaSurface {
       }
     this.drawn = undefined;
     let constant = 0;
+    if (this.bernoulliTerms.length !== b) this.bernoulliTerms = new Float64Array(b);
+    this.bernoulliTerms.fill(0);
     if (this.depth < Infinity)
       for (let n = 0; n < b; n++) {
         const rate = this.amp[n]! * this.omega[n]!;
-        constant += 0.25 * rate * rate * inverseSinh2(this.k[n]! * this.depth);
+        constant += this.bernoulliTerms[n] = 0.25 * rate * rate * inverseSinh2(this.k[n]! * this.depth);
       }
     this.bernoulli = constant;
   }
@@ -1251,51 +1381,63 @@ export class SpectralSea implements SeaSurface {
    * would break (see {@link SeaLook}). Nothing changes when it throws.
    */
   refresh(): this {
-    const s = isField(this.waves) ? this.waves.sample(this.at[0], this.at[1], this.spectrum) : this.waves,
-      { frequencies: fs, directions: ds, energy } = s,
-      nf = fs?.length ?? 0,
-      nd = ds?.length ?? 0;
-    if (!(nf >= 1 && nd >= 1 && energy?.length === nf * nd))
-      throw seaError(
-        `A wave spectrum holds frequencies x directions energies (got ${nf} x ${nd} and ${energy?.length}); pass the wave solver's sample.`,
-      );
-    for (let i = 0; i < nf; i++)
-      if (!(Number.isFinite(fs[i]) && fs[i]! > 0 && (i === 0 || fs[i]! > fs[i - 1]!)))
-        throw seaError(
-          `A spectrum's frequencies are finite, above 0 and increasing (frequency ${i} is ${fs[i]} Hz); pass the wave solver's grid.`,
-        );
-    for (let j = 0; j < nd; j++)
-      if (!Number.isFinite(ds[j]))
-        throw seaError(`A spectrum's directions are finite radians (direction ${j} is ${ds[j]}).`);
-    for (let i = 0; i < nf * nd; i++)
-      if (!(Number.isFinite(energy[i]) && energy[i]! >= 0))
-        throw seaError(
-          `A spectrum's energies are finite and at least 0 (energy ${i} is ${energy[i]} m^2/Hz/rad); pass the wave solver's sample.`,
-        );
-    // Each wave's amplitude, sqrt(2 E df dtheta), must be a finite number too (an energy near the largest double times
-    // a wide band is not).
-    for (let i = 0; i < nf; i++) {
-      const df = nf > 1 ? bandWidth(fs, i) : fs[i]!;
-      for (let j = 0; j < nd; j++)
-        if (!Number.isFinite(2 * energy[i * nd + j]! * df * (TWO_PI / nd)))
+    const s = isField(this.waves) ? this.waves.sample(this.at[0], this.at[1], this.spectrum) : this.waves;
+    checkSpectrum(s);
+    const { frequencies: fs, directions: ds } = s,
+      nf = fs.length,
+      nd = ds.length,
+      g = this.grid;
+    let shaped = this.shape(s),
+      nodes = 0;
+    if (g) {
+      // Every node's spectrum, shaped by the look and checked as `at`'s is (land holds no waves), and the largest energy
+      // of each bin over them and `at`: the waves are the bins with energy anywhere, each its tallest node's height.
+      const nb = nf * nd,
+        most = Float64Array.from(shaped);
+      nodes = g.nx * g.nz;
+      if (this.nodeEnergies.length !== nodes * nb) this.nodeEnergies = new Float64Array(nodes * nb);
+      for (let node = 0; node < nodes; node++) {
+        const ix = node % g.nx,
+          iz = (node - ix) / g.nx,
+          e = (this.nodeSample = (this.waves as WaveSpectrumField).sample(
+            g.x0 + ix * g.dx,
+            g.z0 + iz * g.dz,
+            this.nodeSample,
+          ));
+        checkSpectrum(e);
+        let same = e.frequencies.length === nf && e.directions.length === nd;
+        for (let i = 0; same && i < nf; i++) same = e.frequencies[i] === fs[i];
+        for (let j = 0; same && j < nd; j++) same = e.directions[j] === ds[j];
+        if (!same)
           throw seaError(
-            `A spectrum's energy ${i * nd + j} (${energy[i * nd + j]} m^2/Hz/rad) gives a wave of no finite height; pass the wave solver's sample.`,
+            `A wave field's nodes share its grid of frequencies and directions (node ${ix}, ${iz} has another); pass the wave solver's field.`,
           );
+        const energy = e.depth >= WAVE_DEPTH ? this.shape(e) : undefined,
+          base = node * nb;
+        for (let b = 0; b < nb; b++) {
+          const v = energy ? energy[b]! : 0;
+          this.nodeEnergies[base + b] = v;
+          if (v > most[b]!) most[b] = v;
+        }
+      }
+      let waves = 0;
+      for (let b = 0; b < nb; b++) if (most[b]! > 0) waves++;
+      if (nodes * waves > MAX_GRID)
+        throw seaError(
+          `A sea's grid holds at most ${MAX_GRID} node amplitudes, its nodes times its waves (got ${nodes} x ${waves}); pass fewer nodes or a coarser spectrum.`,
+        );
+      shaped = most;
     }
-    if (!(s.depth >= 0))
-      throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
-    if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
-      throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
-    const shaped = this.shape(s),
-      [cut, paired] = this.waveOrder === 2 ? this.boundCut(s, shaped) : [0, 0];
+    const [cut, paired] = this.waveOrder === 2 ? this.boundCut(s, shaped) : [0, 0];
     // A native sea makes its room before the sea changes, so a sea too large for Wasm memory is refused unchanged.
-    this.native?.reserve(nf * nd, paired);
+    this.native?.reserve(nf * nd, paired, nodes * nf * nd);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
     if (this.amp.length !== nf * nd) {
       for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase', 'lift', 'coth'] as const)
         this[name] = new Float64Array(nf * nd);
+      this.bins = new Int32Array(nf * nd);
     }
     const dtheta = TWO_PI / nd,
       capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0,
@@ -1332,6 +1474,7 @@ export class SpectralSea implements SeaSurface {
         const theta = ds[j]!;
         philox(i, j, 0, 0, this.seed, PHASE_STREAM, random);
         this.amp[n] = Math.sqrt(2 * shaped[i * nd + j]! * df * dtheta);
+        this.bins[n] = i * nd + j;
         this.k[n] = k;
         this.lift[n] = 1 + (capillarity * k * k) / this.g;
         // The denominator keeps its digits in very shallow water (oneLessExp).
@@ -1347,9 +1490,85 @@ export class SpectralSea implements SeaSurface {
     }
     this.count = n;
     this.bound = bound;
+    if (g) {
+      // Each node's amplitude of each wave over the wave's own (its tallest node's), 0 to 1.
+      const nb = nf * nd;
+      if (this.ratios.length !== nodes * n) this.ratios = new Float64Array(nodes * n);
+      for (let node = 0; node < nodes; node++)
+        for (let w = 0; w < n; w++)
+          this.ratios[node * n + w] = Math.sqrt(this.nodeEnergies[node * nb + this.bins[w]!]! / shaped[this.bins[w]!]!);
+      if (this.amps.length !== n) {
+        this.amps = new Float64Array(n);
+        this.shares = new Float64Array(n);
+        this.gradX = new Float64Array(n);
+        this.gradZ = new Float64Array(n);
+      }
+    } else this.amps = this.amp;
     if (bound > 0) this.pairKernels();
     this.native?.stage(this.kernelState());
     return this;
+  }
+
+  /**
+   * With `across`, the waves' amplitudes at (x, z) into amps, their share of amp and their x and z slopes: the bilinear
+   * blend of the four nodes around the place (the nearest edge's beyond the grid, with no slope across it). Nothing
+   * without a grid, where amps is amp. The native kernel's `localize` does the same sums.
+   */
+  private localize(x: number, z: number): void {
+    const g = this.grid;
+    if (!g) return;
+    const n = this.count,
+      r = this.ratios,
+      amp = this.amp,
+      u = (x - g.x0) / g.dx,
+      v = (z - g.z0) / g.dz;
+    let ix = 0,
+      fx = 0,
+      sx = 0,
+      iz = 0,
+      fz = 0,
+      sz = 0;
+    if (u >= g.nx - 1) {
+      ix = g.nx - 2;
+      fx = 1;
+    } else if (u > 0) {
+      ix = Math.floor(u);
+      fx = u - ix;
+      sx = 1 / g.dx;
+    }
+    if (v >= g.nz - 1) {
+      iz = g.nz - 2;
+      fz = 1;
+    } else if (v > 0) {
+      iz = Math.floor(v);
+      fz = v - iz;
+      sz = 1 / g.dz;
+    }
+    const a0 = (iz * g.nx + ix) * n,
+      b0 = a0 + n,
+      c0 = a0 + g.nx * n,
+      d0 = c0 + n;
+    for (let i = 0; i < n; i++) {
+      const a = r[a0 + i]!,
+        b = r[b0 + i]!,
+        c = r[c0 + i]!,
+        d = r[d0 + i]!,
+        e0 = a + fz * (c - a),
+        e1 = b + fz * (d - b),
+        m = e0 + fx * (e1 - e0);
+      this.shares[i] = m;
+      this.amps[i] = amp[i]! * m;
+      this.gradX[i] = amp[i]! * ((e1 - e0) * sx);
+      this.gradZ[i] = amp[i]! * ((c - a + fx * (d - b - (c - a))) * sz);
+    }
+  }
+
+  /** Bernoulli's constant of an order-2 sea at the place localize last set (the sea's own without a grid). */
+  private bernoulliHere(): number {
+    if (!this.grid) return this.bernoulli;
+    let constant = 0;
+    for (let n = 0; n < this.bound; n++) constant += this.shares[n]! * this.shares[n]! * this.bernoulliTerms[n]!;
+    return constant;
   }
 
   /** The surface at (x, z) m from the sea's cell at time `t` s. Writes into `out` when given and returns it. */
@@ -1368,6 +1587,7 @@ export class SpectralSea implements SeaSurface {
    * height and slopes.
    */
   private surfaceSums(x: number, z: number, t: number, v: Float64Array): void {
+    this.localize(x, z);
     this.label(x, z, t);
     const px = this.lx,
       pz = this.lz;
@@ -1385,9 +1605,10 @@ export class SpectralSea implements SeaSurface {
       zx = 0,
       zz = 0,
       zw = 0;
-    const paired = this.bound > 0;
+    const paired = this.bound > 0,
+      grid = this.grid !== undefined;
     for (let n = 0; n < this.count; n++) {
-      const a = this.amp[n]!,
+      const a = this.amps[n]!,
         kx = this.kx[n]!,
         kz = this.kz[n]!,
         k = this.k[n]!,
@@ -1400,6 +1621,11 @@ export class SpectralSea implements SeaSurface {
       h += a * c;
       dx -= a * kx * sn;
       dz -= a * kz * sn;
+      // With `across` the amplitude's own slope: d/dx (A cos theta) = dA/dx cos theta - A kx sin theta.
+      if (grid) {
+        dx += this.gradX[n]! * c;
+        dz += this.gradZ[n]! * c;
+      }
       ux += horizontal * kx;
       uz += horizontal * kz;
       w += a * om * sn;
@@ -1622,8 +1848,9 @@ export class SpectralSea implements SeaSurface {
       let zx = 0,
         zz = 0,
         zw = 0;
+      this.localize(x, z);
       for (let n = 0; n < this.count; n++) {
-        const a = this.amp[n]!,
+        const a = this.amps[n]!,
           kx = this.kx[n]!,
           kz = this.kz[n]!,
           k = this.k[n]!,

@@ -4,6 +4,7 @@
 export {
   SpectralSea,
   type SeaDebugOptions,
+  type SeaGrid,
   type SeaLook,
   type SeaSwell,
   type SpectralSeaOptions,
