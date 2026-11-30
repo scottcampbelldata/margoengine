@@ -449,6 +449,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fr060) already set 1/8 and do not change. Test: "an unconfigured Smoke spreads its puffs an eighth to the eddy" in
   `packages/vfx/test/smoke.test.js`. Still open: fr057's flat black interior (column shading) and `Clouds`' spread.
 
+### Fixed 2026-11-30: penumbraPlants compared plants across the whole frame, so plant detail read as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS2, headless)
+
+- **Repro:** the timber-valley valley-aerial shot rendered at 1467ee185d, `penumbraPlants` early 1.022 and mid 1.013
+  against bound 1 (29,641 and 31,192 plant pixels in the penumbra over 15 frames).
+- **Cause:** the penumbra plants sit in some parts of the frame only (depth bands 4 to 6 of 8, none nearer), where the
+  canopy's own detail per pixel is higher (the near plants read 1.81 to 2.04 mean response, the far 2.08 to 2.14), and
+  the check compared them with every plant out of the penumbra. Within depth bands the ratio is 1.004 / 0.997; within
+  frame blocks and 16-level albedo (T6's strata) 1.008 / 0.991, frame-to-frame standard errors 0.007 / 0.009. Ruled out:
+  the effect coverage (`over` already left out), lit or shadowed state (the plants carry neither AOV), firelight
+  (stratifying by the `flame` AOV changes nothing).
+- **Fix:** `penumbraPlantsSample` keeps each side's sums per block of the frame (`GROUND_BLOCK`); `penumbraPlants`
+  weights the outside's grain to the inside's blocks, each frame's blocks its own, and reports the batch-means `se`.
+  Same frames: 1.0033 (se 0.0062) and 0.9971 (se 0.0069). Regression: `packages/headless/tests/look-clean.test.js`
+  'regression KB-LOOK-TV-PENUMBRAPLANTS2'.
+- **Still open:** early fails bound 1 by half a standard error. The bound has no allowance for sampling error, so a
+  penumbra that adds no grain fails it about half the time; how it should treat `se` needs a ruling (bound unchanged).
+
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
 - **Repro:** `penumbraPlants` on the timber-valley town-street `early` and `mid` stills (`tools/shot/cli.mjs

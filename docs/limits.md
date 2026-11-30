@@ -9605,8 +9605,11 @@ T1 in penumbras (2026-11-26, KB-LOOK-TV-PENUMBRA2): `penumbra` reads the ground 
 bound 1), because Immerkaer's estimator reads foliage texture detail as grain. Both need `PENUMBRA_MIN_PIXELS`, 2,055
 interior pixels (5 percent relative standard error), and report the check as missing below it. A shot without a
 `plants` mask reads the whole penumbra and does not run `penumbraPlants`; the plant check compares plants to plants, so
-a frame whose plants are all in the penumbra, or that holds plants of very different detail in and out of it, cannot
-be judged by it.
+a frame whose plants are all in the penumbra cannot be judged by it. Since 2026-11-30 (KB-LOOK-TV-PENUMBRAPLANTS2) the
+two sides are compared within each block of each frame (a tenth of the shorter side), so plants of different detail
+in different parts of the frame no longer bias it; plants of different detail within one block still can. Its bound of
+1 has no allowance for sampling error: a penumbra that adds no grain reads above 1 about half the time, by up to a few
+standard errors (`detail.se`, about 0.006 to 0.009 over a 15-frame pool of the valley-aerial shot).
 
 
 T4 `shimmerMoving` fits a local brightness gain only under a water surface mask (`waterSurface`, the shot pages'

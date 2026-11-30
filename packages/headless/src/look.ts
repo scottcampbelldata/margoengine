@@ -131,6 +131,31 @@ export function grainSums(frame: LookImage, inside: Uint8Array): GrainSums {
   return { sum, count };
 }
 
+/**
+ * {@link grainSums} of `frame` over the interior pixels of `inside`, per square block of the frame `block` pixels on a
+ * side: the summed responses at 2 k and the count at 2 k + 1 for block k, row by row.
+ */
+function grainBlocks(frame: LookImage, inside: Uint8Array, block: number): Float64Array {
+  const { width, height } = frame,
+    y = luma(frame),
+    use = interior(width, height, inside),
+    across = Math.ceil(width / block),
+    out = new Float64Array(2 * across * Math.ceil(height / block));
+  for (let row = 1; row < height - 1; row++)
+    for (let x = 1; x < width - 1; x++) {
+      const i = row * width + x;
+      if (!use[i]) continue;
+      const up = i - width,
+        down = i + width,
+        k = 2 * (Math.floor(row / block) * across + Math.floor(x / block));
+      out[k] += Math.abs(
+        y[up - 1] - 2 * y[up] + y[up + 1] - 2 * y[i - 1] + 4 * y[i] - 2 * y[i + 1] + y[down - 1] - 2 * y[down] + y[down + 1],
+      );
+      out[k + 1]++;
+    }
+  return out;
+}
+
 /** Options of {@link speckle}. */
 export interface SpeckleOptions extends RegionOptions {
   /** A pixel this many codes above the brightest, or below the darkest, of its eight neighbours is a speckle. Default 24. */
@@ -2346,6 +2371,11 @@ export interface PenumbraPlantsOptions {
 export interface PenumbraPlantsSums {
   readonly inside: GrainSums;
   readonly outside: GrainSums;
+  /**
+   * The same per block of the frame ({@link GROUND_BLOCK}): for block k, the inside sum and count at 4 k and 4 k + 1,
+   * the outside's at 4 k + 2 and 4 k + 3.
+   */
+  readonly blocks?: Float64Array;
 }
 
 /** The plants of one frame in and out of the `penumbra` mask, as {@link penumbraPlants} pools them. */
@@ -2356,10 +2386,22 @@ export function penumbraPlantsSample(
   over?: LookMask,
 ): PenumbraPlantsSums {
   // Above zero: the least coded value, 1 of 255 (the effect's own drawn coverage, no threshold chosen).
-  const covered = over ? maskBits(frame, over, 'over', 1) : undefined;
+  const covered = over ? maskBits(frame, over, 'over', 1) : undefined,
+    block = Math.max(1, Math.round(Math.min(frame.width, frame.height) * GROUND_BLOCK)),
+    inside = grainBlocks(frame, both(frame, penumbra, plants, 'penumbra', false, covered), block),
+    outside = grainBlocks(frame, both(frame, penumbra, plants, 'penumbra', true, covered), block),
+    blocks = new Float64Array(2 * inside.length),
+    total = (g: Float64Array, at: number) => g.reduce((a, v, i) => (i % 2 === at ? a + v : a), 0);
+  for (let k = 0; k < inside.length / 2; k++) {
+    blocks[4 * k] = inside[2 * k];
+    blocks[4 * k + 1] = inside[2 * k + 1];
+    blocks[4 * k + 2] = outside[2 * k];
+    blocks[4 * k + 3] = outside[2 * k + 1];
+  }
   return {
-    inside: grainSums(frame, both(frame, penumbra, plants, 'penumbra', false, covered)),
-    outside: grainSums(frame, both(frame, penumbra, plants, 'penumbra', true, covered)),
+    inside: { sum: total(inside, 0), count: total(inside, 1) },
+    outside: { sum: total(outside, 0), count: total(outside, 1) },
+    blocks,
   };
 }
 
@@ -2378,20 +2420,60 @@ export function penumbraPlants(
     sums = [penumbraPlantsSample(frame, penumbra, plants, over)];
   for (const one of pool ?? [])
     sums.push('inside' in one ? one : penumbraPlantsSample(one.frame, one.penumbra, one.plants, one.over));
-  const side = (key: 'inside' | 'outside', what: string): LookResult => {
-      const sum = sums.reduce((a, b) => a + b[key].sum, 0),
-        count = sums.reduce((a, b) => a + b[key].count, 0);
-      return tooFew(result('grain', grainOf({ sum, count }), undefined, { pixels: count }), 'penumbraPlants', what);
-    },
-    inside = side('inside', 'plants in the penumbra'),
-    outside = side('outside', 'plants out of the penumbra'),
-    detail = {
+  // Plants in and out of the penumbra are compared within each block of each frame (GROUND_BLOCK), and the outside's
+  // grain is weighted to the inside's blocks (direct standardisation), as T6 compares lit and shadowed ground beside
+  // each other (KB-LOOK-TV-PENUMBRAPLANTS2): a plant's own detail per pixel changes across a frame with its distance
+  // and kind, and a penumbra falls on some parts of a frame only. Sums without blocks are read whole, as before.
+  const blocked = sums.every((one) => one.blocks),
+    each: number[] = [];
+  let inSum = 0,
+    inCount = 0,
+    outSum = 0,
+    outCount = 0;
+  for (const one of sums) {
+    if (!blocked) {
+      inSum += one.inside.sum;
+      inCount += one.inside.count;
+      outSum += one.outside.sum;
+      outCount += one.outside.count;
+      continue;
+    }
+    const b = one.blocks!;
+    let s = 0,
+      c = 0,
+      e = 0;
+    for (let k = 0; k < b.length; k += 4) {
+      if (!b[k + 1] || !b[k + 3]) continue;
+      s += b[k];
+      c += b[k + 1];
+      e += (b[k + 1] * b[k + 2]) / b[k + 3];
+      outCount += b[k + 3];
+    }
+    inSum += s;
+    inCount += c;
+    outSum += e;
+    if (c && e) each.push(s / e);
+  }
+  const inside = tooFew(
+      result('grain', grainOf({ sum: inSum, count: inCount }), undefined, { pixels: inCount }),
+      'penumbraPlants',
+      'plants in the penumbra',
+    ),
+    // Blocked, the outside's responses are already weighted to the inside's count.
+    outsideGrain = grainOf({ sum: outSum, count: blocked ? inCount : outCount }),
+    outside = tooFew(result('grain', outsideGrain, undefined, { pixels: outCount }), 'penumbraPlants', 'plants out of the penumbra'),
+    detail: Record<string, number> = {
       inside: inside.value,
       outside: outside.value,
       pixels: inside.detail.pixels,
       outsidePixels: outside.detail.pixels,
       ...(pool?.length ? { frames: pool.length + 1 } : {}),
     };
+  // The batch-means standard error, each frame one batch, as T6 reports it (Schmeiser 1982).
+  if (each.length > 1) {
+    const mean = each.reduce((a, v) => a + v, 0) / each.length;
+    detail.se = Math.round(Math.sqrt(each.reduce((a, v) => a + (v - mean) ** 2, 0) / (each.length - 1) / each.length) * 1e4) / 1e4;
+  }
   const short = inside.missing ?? outside.missing;
   if (short || !outside.value)
     return {

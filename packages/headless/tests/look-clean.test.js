@@ -16,6 +16,7 @@ import {
   LOOK_FAMILY_BOUNDS,
   LOOK_FAMILY_NAMES,
   banding,
+  grain,
   bounce,
   checkProbe,
   checkShot,
@@ -202,25 +203,28 @@ test('T1 penumbra pools the frames of probePool when one frame holds too few int
 
 // KB-LOOK-TV-PENUMBRA2. Foliage texture detail is not shadow noise: Immerkaer's estimator reads a plant's own leaves
 // as grain, so T1 reads the penumbra on the ground (the plants mask left out) and holds the plants in the penumbra to
-// the grain of the plants out of it in the same frame. A 128 x 128 frame: flat ground on the left, plants with a fixed
-// leaf texture (+-4 codes, its grain about 2.3) on the right, the penumbra over the top half, where the light is 0.8.
+// the grain of the plants out of it in the same frame. A 192 x 192 frame: flat ground on the left, plants with a fixed
+// leaf texture (+-4 codes, its grain about 2.3) on the right, the penumbra over bands 6 rows tall across the frame,
+// every other band, where the light is 0.8: plants in and out of it share each block of the frame, which
+// penumbraPlants compares them within (KB-LOOK-TV-PENUMBRAPLANTS2).
 const leaves = (() => {
   const rand = noise(11),
-    t = new Float32Array(128 * 128);
+    t = new Float32Array(192 * 192);
   for (let i = 0; i < t.length; i++) t[i] = (rand() - 0.5) * 8;
   return t;
 })();
 const plantScene = ({ groundNoise = 0, plantNoise = 0 } = {}) => {
   const rand = noise(23);
   return {
-    frame: image(128, 128, (x, y) => {
-      const light = y < 64 ? 0.8 : 1,
+    frame: image(192, 192, (x, y) => {
+      const inside = y % 12 < 6,
+        light = inside ? 0.8 : 1,
         jitter = (rand() - 0.5) * 2;
-      if (x < 64) return Math.round(100 * light + (y < 64 ? groundNoise * jitter : 0));
-      return Math.round((100 + leaves[y * 128 + x]) * light + (y < 64 ? plantNoise * jitter : 0));
+      if (x < 96) return Math.round(100 * light + (inside ? groundNoise * jitter : 0));
+      return Math.round((100 + leaves[y * 192 + x]) * light + (inside ? plantNoise * jitter : 0));
     }),
-    penumbra: mask(128, 128, (x, y) => y < 64),
-    plants: mask(128, 128, (x) => x >= 64),
+    penumbra: mask(192, 192, (x, y) => y % 12 < 6),
+    plants: mask(192, 192, (x) => x >= 96),
   };
 };
 
@@ -260,14 +264,14 @@ test('regression KB-LOOK-TV-PENUMBRAPLANTS1: penumbraPlants leaves out the plant
   const scene = plantScene(),
     frame = { ...scene.frame, data: new Uint8Array(scene.frame.data) },
     dither = noise(41),
-    drawn = (x, y) => x >= 104 && y < 48;
-  for (let y = 0; y < 128; y++)
-    for (let x = 0; x < 128; x++)
+    drawn = (x, y) => x >= 160 && y % 12 < 6;
+  for (let y = 0; y < 192; y++)
+    for (let x = 0; x < 192; x++)
       if (drawn(x, y)) {
         const add = 20 + Math.round((dither() - 0.5) * 16);
-        for (let c = 0; c < 3; c++) frame.data[4 * (y * 128 + x) + c] = Math.min(255, frame.data[4 * (y * 128 + x) + c] + add);
+        for (let c = 0; c < 3; c++) frame.data[4 * (y * 192 + x) + c] = Math.min(255, frame.data[4 * (y * 192 + x) + c] + add);
       }
-  const over = mask(128, 128, drawn),
+  const over = mask(192, 192, drawn),
     before = penumbraPlants(frame, scene);
   assert.equal(before.pass, false, `the tongues' edges read as penumbra grain: ${before.value}`);
   const after = penumbraPlants(frame, { ...scene, over });
@@ -288,7 +292,8 @@ test('regression KB-LOOK-TV-PENUMBRAPLANTS1: penumbraPlants leaves out the plant
 // the check was not run on either probe. penumbraPlants now pools them on each side as penumbra does.
 test('regression KB-LOOK-TV-POOLFAILS1: penumbraPlants pools the shot frames as penumbra does', () => {
   const scene = plantScene(),
-    narrow = { ...scene, penumbra: mask(128, 128, (x, y) => y < 20) },
+    // Thin penumbras, 4 rows of every 19 (a block of the 192 px frame), so each block holds plants on both sides.
+    narrow = { ...scene, penumbra: mask(192, 192, (x, y) => y % 19 < 4) },
     alone = penumbraPlants(scene.frame, narrow);
   assert.equal(alone.pass, false);
   assert.ok(alone.detail.pixels < PENUMBRA_MIN_PIXELS, `one frame holds ${alone.detail.pixels}`);
@@ -313,10 +318,43 @@ test('regression KB-LOOK-TV-POOLFAILS1: penumbraPlants pools the shot frames as 
   assert.equal(row.detail.frames, 3);
 });
 
+// KB-LOOK-TV-PENUMBRAPLANTS2. A plant's own detail per pixel changes across a frame (with its distance and kind), and
+// a penumbra falls on some parts of a frame only: in the timber-valley valley-aerial shot the penumbra plants sit at the
+// far end of the depth range, where the canopy's detail per pixel is highest, and the whole-frame comparison read 1.022
+// and 1.013, while within depth bands and blocks of the frame the plants in and out of the penumbra match (1.008 and
+// 0.991 over 15 frames, standard errors 0.007 and 0.009). Here the right-hand plants have twice the leaf detail and
+// the penumbra falls on them alone; the light under it is clean, 0.8 of the sun's.
+test('regression KB-LOOK-TV-PENUMBRAPLANTS2: penumbraPlants compares plants in and out of the penumbra within blocks of the frame', () => {
+  const S = 192,
+    far = (x) => x >= 152,
+    shade = (x, y) => far(x) && y % 12 < 6,
+    frame = image(S, S, (x, y) => {
+      if (x < 96) return 100;
+      return Math.round((100 + leaves[y * 192 + x] * (far(x) ? 2 : 1)) * (shade(x, y) ? 0.8 : 1));
+    }),
+    penumbraMask = mask(S, S, shade),
+    plants = mask(S, S, (x) => x >= 96),
+    // The whole-frame comparison: every plant in the penumbra against every plant out of it.
+    whole =
+      grain(frame, { mask: mask(S, S, (x, y) => x >= 96 && shade(x, y)) }).value /
+      grain(frame, { mask: mask(S, S, (x, y) => x >= 96 && !shade(x, y)) }).value;
+  assert.ok(whole > 1.1, `the whole frame read the far plants' own detail as penumbra grain: ${whole.toFixed(3)}`);
+  const row = penumbraPlants(frame, { penumbra: penumbraMask, plants });
+  assert.ok(row.pass && Math.abs(row.value - 0.8) < 0.05, `within blocks, the light's 0.8: ${row.value} (${JSON.stringify(row.detail)})`);
+  // Shadow-filter noise on those plants still fails it.
+  const rand = noise(5),
+    noisy = image(S, S, (x, y) => {
+      if (x < 96) return 100;
+      const v = (100 + leaves[y * 192 + x] * (far(x) ? 2 : 1)) * (shade(x, y) ? 0.8 : 1);
+      return Math.round(v + (shade(x, y) ? (rand() - 0.5) * 12 : 0));
+    });
+  assert.equal(penumbraPlants(noisy, { penumbra: penumbraMask, plants }).pass, false);
+});
+
 test('T1 penumbra and penumbraPlants need PENUMBRA_MIN_PIXELS interior pixels, so a sliver cannot pass', () => {
   assert.equal(PENUMBRA_MIN_PIXELS, 2055);
   const { frame, plants } = plantScene(),
-    sliver = mask(128, 128, (x, y) => y < 6);
+    sliver = mask(192, 192, (x, y) => y < 6);
   const ground = penumbra(frame, { mask: sliver, plants });
   assert.equal(ground.pass, false);
   assert.ok(Number.isNaN(ground.value) && /2055 interior pixels/.test(ground.missing), ground.missing);

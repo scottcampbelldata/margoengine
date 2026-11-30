@@ -347,6 +347,7 @@ export interface PenumbraPlantsOptions {
 export interface PenumbraPlantsSums {
     readonly inside: GrainSums;
     readonly outside: GrainSums;
+    readonly blocks?: Float64Array;
 }
 
 export interface PreciseFrame {
