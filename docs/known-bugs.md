@@ -4883,7 +4883,6 @@ both registry mirrors and the snapshot fingerprint.
 - **Regression:** `packages/physics/kernel/tests/island_major.rs`
   (`a_tree_s_walks_are_never_skipped_by_a_stamp_left_from_the_step_before`).
 
-### Open 2026-11-28: a light free plate
 ### Fixed 2026-11-29: a light free plate struck by a spinning CCD bar is knocked 10 percent under the fine step at 64 substeps (KB-PHYS-LIGHTPLATE1, physics kernel, contacts)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, bullet 64 of seed 9, 3 steps of 1/60 s, no gravity) with
@@ -11414,17 +11413,26 @@ regression test.
   `packages/physics/tests/flip.test.js`.
 - **AERO-01, rotated bodies get the wrong panels.** **Repro:** rotate a non-box collider 45° in a steady wind.
   **Cause:** `packages/physics/src/aero.ts` builds panels from the world-axis bounding box as if it were a body-frame
-  box.
+  box. **Fixed 2026-11-28 (d4370faed2), confirmed 2026-11-29 by bug lane 3:** boxes, balls, capsules, cylinders, cones,
+  hulls and meshes take their own shape's panels, and any other shape takes the bounds the kernel gives in the collider's
+  own frame (`colliderAabbAt` with the inverse pose). Regression: "a collider fallback uses its local asymmetric bounds
+  under a rotated body and collider" in `packages/physics/tests/aero.test.js`.
 - **AERO-03, stalled panels count profile drag twice.** **Cause:** `packages/physics/src/flight.ts` adds section
   profile drag on top of the stalled-panel normal force. **Fixed 2026-11-26 (4b4f1329ea):** profile drag covers only
   the attached part of a panel; a fully separated plate or flapping panel carries the normal force alone. Regression:
   "profile drag is absent from fully separated plate and flapping panels" and "profile drag covers only the attached
   area of a wing in spatially varying flow" in `packages/physics/tests/flight.test.js`.
 - **ATMO-01, two wind-direction conventions in one package.** **Cause:** `weather/src/boundary-layer.ts` reads
-  direction 0 as +x while `weather/src/wind.ts` reads it as +Z.
+  direction 0 as +x while `weather/src/wind.ts` reads it as +Z. **Fixed 2026-11-28 (9d7dd26bc5), confirmed 2026-11-29 by
+  bug lane 3:** `BoundaryLayerWind` takes `directionConvention`, `'cartesian'` (0 along +x, its documented default)
+  or `'heading'` (0 along +Z toward +X, as `Wind`), and refuses any other. Regression: "heading convention matches
+  north at zero" in `packages/weather/tests/boundary-layer.test.js`.
 - **ATMO-01, gusts repeat with height.** **Repro:** sample the boundary-layer gust at 4 m and 260 m. **Cause:** the
   turbulence box wraps vertically every 256 m, so the vertical velocity does not vanish at the ground and the two
-  heights match.
+  heights match. **Fixed 2026-11-28 (9d7dd26bc5), confirmed 2026-11-29 by bug lane 3:** the gusts ramp to zero over one
+  cell at the roughness height and at the top of the Mann box, and above it the wind is the mean alone, so no height reads
+  another's gust. Regression: "gusts taper to the roughness height and the top of the physical box without vertical
+  repetition" in `packages/weather/tests/boundary-layer.test.js`.
 
 ### Open 2026-11-26: defects found by the physics solver audit (KB-PHYS-AUDIT1, physics)
 
@@ -11451,7 +11459,12 @@ test.
   including after the first contact. Coverage is in `packages/physics/tests/coupling/crush.test.js`.
 - **ATMO-07, a lightning leader can stall with no flash and no error.** **Repro:** a domain where the leader runs out
   of candidate cells before it reaches ground or a target. **Cause:** `packages/physics/src/lightning/index.ts` ends
-  growth silently.
+  growth silently. **Fixed 2026-11-27 (ff539d3944), confirmed 2026-11-29 by bug lane 3:** a leader with no downhill bond
+  throws MargoError `failed` naming the fix, one that runs out of grid throws `failed` ("exhausted the channel grid"),
+  and one gated by breakdown thresholds that stops below them reads `status` `'halted'` and publishes no flash.
+  Regression: "Unthresholded LightningSolver reports an electrically blocked leader with a coded correction"
+  (`tests/coupling/lightning-extremes.test.js`) and "a seeded leader can stop under the propagation threshold"
+  (`tests/coupling/lightning-breakdown.test.js`).
 - **DYN-04, host transcendentals in state-feeding vehicle code, fixed 2026-11-28 (lane P).** `tyres.ts`, `vehicle.ts`,
   `motorcycle.ts` and `tracked.ts` called `Math.atan`, `Math.sin`, `Math.exp`, `Math.hypot` and `**` in forces that feed
   the world hash (an alias `const atan = Math.atan` hid two of them), and `npm run check:pinned-math` did not scan them.
