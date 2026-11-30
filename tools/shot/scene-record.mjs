@@ -167,14 +167,21 @@ export function readSceneRecord({ engine: engineName, ground: groundName, step }
     extensions: [],
     maps: [],
   });
+  // The texture each map slot of a material binds, read from the model's draws (`resources[].maps`, beside its views):
+  // a model's `textures` holds its uploads in creation order (shared images once, 1 x 1 stand-ins too), never by glTF
+  // texture index, so a slot's own texture is the only true size and format of its map.
+  const boundMaps = (m, model) => {
+    for (const r of model?.resources ?? []) if (r?.primitive?.material === m && Array.isArray(r.maps)) return r.maps;
+    return [];
+  };
   const gltfMaterial = (m, model) => {
     const p = m.pbrMetallicRoughness ?? {},
       e = m.extensions ?? {},
-      textures = model?.textures ?? [];
+      bound = boundMaps(m, model);
     const maps = [];
     (m.maps ?? []).slice(0, 5).forEach((info, i) => {
       if (!info) return;
-      const t = textures[info.index];
+      const t = bound[i];
       const scale = info.extensions?.KHR_texture_transform?.scale;
       maps.push({
         slot: slots[i],

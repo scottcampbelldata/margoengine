@@ -1373,6 +1373,11 @@ interface DrawResource {
   copies?: Map<GPUBuffer, Map<GPUBufferBinding | undefined, Map<GPURenderPipeline, GPUBindGroup>>>;
   sectionBuffer?: GPUBuffer;
   views: GPUTextureView[];
+  /**
+   * The texture each map slot binds, beside `views` (undefined for a slot it does not own or a streamed view): what a
+   * scene record reads for a map's size and format, since `textures` holds the uploads in creation order.
+   */
+  maps?: (GPUTexture | undefined)[];
   samplers: GPUSampler[];
   packedBase?: PackedBaseTextures;
   baseSources?: BaseTextureSource[];
@@ -3370,6 +3375,7 @@ export class PBRModel implements EnginePlugin {
       r.uniform = acquireUniform(device, floats);
     }
     r.views = [];
+    r.maps = [];
     r.samplers = [];
     r.streamed = undefined;
     r.groups.clear();
@@ -3379,6 +3385,7 @@ export class PBRModel implements EnginePlugin {
     for (let i = 0; i < m.maps.length; i++) {
       if (!ownSlot(m, i, this.asset.hooks.materials || undefined)) {
         r.views.push(undefined!);
+        r.maps.push(undefined);
         r.samplers.push(undefined!);
         continue;
       }
@@ -3483,6 +3490,7 @@ export class PBRModel implements EnginePlugin {
       let view = live ?? textureViews.get(texture!);
       if (!view) textureViews.set(texture!, (view = texture!.createView()));
       r.views.push(view);
+      r.maps.push(live ? undefined : texture);
       const resident = live ? streamed?.viewSize?.() : undefined;
       const levels =
         resident?.levels ??

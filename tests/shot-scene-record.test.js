@@ -35,11 +35,18 @@ function stage() {
     disposed: false,
     asset: { baseURL: 'http://127.0.0.1:5173/asset-library/fauld/oak%20door/door.gltf' },
     lods: [{ levels: [node, lodNode] }],
+    // The uploads in creation order (a 1 x 1 stand-in first, the normal map before the base colour), never by glTF
+    // texture index: each map's size and format come from the texture its slot binds (KB-SHOT-MAPFORMAT1).
     textures: [
-      { width: 1024, height: 1024, format: 'rgba8unorm-srgb', label: 'door_basecolor.png' },
+      { width: 1, height: 1, format: 'rgba16float', label: '' },
       { width: 1000, height: 1000, format: 'rgba8unorm', label: 'door_normal_dx.png' },
+      { width: 1024, height: 1024, format: 'rgba8unorm-srgb', label: 'door_basecolor.png' },
     ],
   };
+  model.resources = [
+    { primitive: { material: { name: 'another' } }, maps: [model.textures[0]] },
+    { primitive: { material: gltf }, maps: [model.textures[2], undefined, model.textures[1]] },
+  ];
   const primitive = (tangent) => ({
     vertices: new Float32Array(40),
     indices: new Uint32Array(6),
