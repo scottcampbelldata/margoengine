@@ -7,12 +7,16 @@
 //   Display event 4101                                            "display driver stopped responding and has recovered"
 //   Windows Error Reporting LiveKernelEvent 141, 117, 1a8         the Windows watchdog (TDR) reset an engine or the GPU
 // Other platforms log no such events in a form we read, so the lookup returns no resets there and nothing is retried.
+// One NVIDIA error is not a reset (KB-GPU-FECSRESET1): event 13 "Graphics FECS Exception: Logging error" is logged by
+// the hundred while renders go on (1,138 on 2026-11-29, no run among them lost its device, no reset event that day).
 import { execFileSync } from 'node:child_process';
 
 /** Driver providers in the Windows System log whose Error entries mean the GPU (or one of its engines) was reset. */
 export const DRIVER_PROVIDERS = ['nvlddmkm', 'amdkmdag', 'amdwddmg', 'igfx', 'igfxn', 'igfxnd', 'Display'];
 /** LiveKernelEvent codes Windows Error Reporting files for a GPU watchdog reset. */
 export const WATCHDOG_CODES = ['141', '117', '1a8', '1a1'];
+/** The nvlddmkm event 13 text that reports no reset: every device stays and no reset event follows. */
+const FECS_LOGGING = /^Graphics FECS Exception: Logging error\b/i;
 
 /**
  * The PowerShell that lists driver errors and GPU watchdog reports between two times as JSON lines of
@@ -71,6 +75,7 @@ export function parseResets(text, { since, until } = {}) {
       }
     }
     if (entry.source === 'Display' && id !== '4101') continue;
+    if (entry.source === 'nvlddmkm' && id === '13' && FECS_LOGGING.test(detail)) continue;
     const t = Date.parse(at);
     if (entry.source !== 'lookup' && (t < from || t > to)) continue;
     resets.push({ at, source: entry.source, id, detail });
@@ -126,14 +131,16 @@ export const confirmed = (resets) => resets.some((r) => r.source !== 'lookup');
  * Runs a GPU check step with `run()` (resolving `{ ok, ... }`). When it fails and the event log shows a GPU driver reset
  * between its start and a few seconds after its end, the whole step runs once more, and both the reset and the rerun are
  * printed and returned in `driverReset`: a reset is never hidden, and a second failure fails the step. A failure with
- * no logged reset is not retried. `lookup` is driverResets (tests pass a stand-in); `log` prints.
+ * no logged reset is not retried. `since` is when the first run started, for a caller that ran it itself and hands its
+ * result back from the first `run()`; unset, the step starts now. `lookup` is driverResets (tests pass a stand-in);
+ * `log` prints.
  */
 export async function retryAfterDriverReset(
   label,
   run,
-  { lookup = driverResets, log = (line) => console.error(line), settleMs = 5000, now = () => new Date() } = {},
+  { since, lookup = driverResets, log = (line) => console.error(line), settleMs = 5000, now = () => new Date() } = {},
 ) {
-  const started = now();
+  const started = since === undefined ? now() : new Date(since);
   const first = await run();
   if (first.ok) return first;
   // The driver logs a reset after it recovers, a few seconds after the page saw its device go.

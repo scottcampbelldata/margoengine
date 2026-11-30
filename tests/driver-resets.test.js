@@ -144,6 +144,67 @@ test('the lookup covers the whole step, from just before it started', async () =
   assert.equal(window.until.getTime(), end.getTime());
 });
 
+// KB-GPU-RESETWINDOW1: a runner that ran the step itself called retry afterwards, so the lookup began when the step had
+// ended: a reset early in a long step was missed.
+const slowFail = async (record) => {
+  record.started ??= Date.now();
+  await new Promise((resolve) => setTimeout(resolve, 40));
+  return { ok: false, seconds: 0 };
+};
+// The real retry with a stand-in log; its clock is a minute ahead, so only the caller's `since` reaches back far enough.
+const recording = (record) => (label, attempt, options) =>
+  retryAfterDriverReset(label, attempt, {
+    ...options,
+    ...quiet,
+    now: () => new Date(Date.now() + 60_000),
+    lookup: (window) => ((record.since = window.since.getTime()), []),
+  });
+const reachesBack = ({ since, started }) =>
+  assert.ok(since <= started && started - since <= 10_100, `lookup from ${since}, first run at ${started}`);
+
+test('the lookup starts at the first run a runner made itself: serial, side by side and check:merge', async () => {
+  const { runPlan } = await import('../scripts/gpu-package-tests.mjs');
+  const { runJobs } = await import('../scripts/support/parallel-run.mjs');
+  const { runSteps } = await import('../scripts/check-merge.mjs');
+  const serial = {};
+  await runPlan([{ label: 'a' }], {
+    profile: { name: 'p' },
+    runStep: () => slowFail(serial),
+    retry: recording(serial),
+    log: () => {},
+  });
+  reachesBack(serial);
+  const beside = {};
+  await runJobs([{ id: 'a', label: 'a' }], {
+    limit: 1,
+    run: () => slowFail(beside),
+    retry: recording(beside),
+    keepGoing: true,
+  });
+  reachesBack(beside);
+  const merge = {};
+  await runSteps([{ command: 'npm run visual:check' }], {
+    profile: { name: 'p' },
+    run: () => slowFail(merge),
+    retry: recording(merge),
+    log: () => {},
+  });
+  reachesBack(merge);
+});
+
+// KB-GPU-FECSRESET1: event 13 "Graphics FECS Exception: Logging error" was read as a driver reset, so a failing test was
+// run again and reported as hit by a reset that never happened.
+test("NVIDIA's FECS logging error is no reset; every other nvlddmkm error still is", () => {
+  const at = '2026-11-30T01:35:22.885Z';
+  const fecs = line({ at, source: 'nvlddmkm', id: 13, detail: 'Graphics FECS Exception: Logging error 0x2' });
+  assert.deepEqual(parseResets(fecs), []);
+  for (const other of [
+    { at, source: 'nvlddmkm', id: 13, detail: 'Graphics Exception: ESR 0x404490=0x80000001' },
+    { at, source: 'nvlddmkm', id: 153, detail: 'Error occurred on GPUID: 100' },
+  ])
+    assert.equal(parseResets([fecs, line(other)].join('\n')).length, 1, other.detail);
+});
+
 // A run that passed only on a rerun after a reset read exactly like a clean pass (coordinator, 2026-10-28): the summary
 // now ends with a marked warning per rerun step, and both result files carry `passedAfterDriverReset`.
 test('a check:merge pass after a reset rerun is marked in the summary and the JSON flag; a clean pass is not', async () => {

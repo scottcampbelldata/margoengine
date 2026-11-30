@@ -603,10 +603,11 @@ export async function runSteps(
     // (bug 25). check:gpu-packages does this per test itself, so a reset there costs one test, not the whole step. A
     // step the heat watch ended goes back to runPlan as it is: the heat pause, not a reset, explains it.
     const withReset = async (signal) => {
-      const first = await run(command, name, signal);
+      const since = new Date(),
+        first = await run(command, name, signal);
       if (first.ok || first.aborted) return first;
       let used = false;
-      return retry(command, async () => (used ? run(command, name, signal) : ((used = true), first)));
+      return retry(command, async () => (used ? run(command, name, signal) : ((used = true), first)), { since });
     };
     let outcome;
     if (name === 'check:gpu-packages') {

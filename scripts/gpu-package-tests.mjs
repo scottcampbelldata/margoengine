@@ -716,7 +716,7 @@ export const pauseText = (p) =>
  * stop and resume temperatures, seconds waited). `runStep(step, signal)` runs one step and resolves `{ ok, seconds,
  * aborted? }`; it must end the step when `signal` aborts. `read()` gives degrees C or null (scripts/support/heat.mjs).
  * `prepare(step)` runs the step's builds first and resolves null, or a result that ends the step without running it.
- * `retry(label, attempt)` may run a failed step once more (after a GPU driver reset). A heat profile with no reading
+ * `retry(label, attempt, { since })` may run a failed step once more (after a GPU driver reset since its first start). A heat profile with no reading
  * at the start throws THERMAL_SOURCE_MISSING: a run that cannot watch its temperature does not start. `pollMs`
  * overrides the profile's sample interval (tests).
  */
@@ -797,12 +797,13 @@ export async function runPlan(
         const attempt = () => runStep(step, controller.signal);
         let run;
         try {
-          const first = await attempt();
+          const since = new Date(),
+            first = await attempt();
           let used = false;
           run =
             first.ok || first.aborted
               ? first
-              : await retry(step.label, () => (used ? attempt() : ((used = true), first)));
+              : await retry(step.label, () => (used ? attempt() : ((used = true), first)), { since });
         } catch (error) {
           watch?.stop();
           throw error;

@@ -2266,13 +2266,48 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
-- **sky test:gpu:** "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}", in a run during which the Windows
-  event log shows GPU driver resets (nvlddmkm event 13), so it proves nothing until run again.
+- **sky test:gpu:** features-check.mjs:1259, "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}", the same
+  on both runs of the step. The reset the runner named was no reset (KB-GPU-FECSRESET1), so this is a real failure.
 - **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Candidate cause, not yet proven:
   `withBoundedClose` in scripts/lib/browser.mjs kills the process tree only for a hosted Chromium.
 - **Not rerun here:** physics volumetric-solids (the physics owner's).
 - **Passed since the earlier run:** sky night and planet, stats, transitions, vfx parity, the three voxel steps and
   sciviz export-vector, fallback and limits.
+
+### Fixed 2026-11-29: an NVIDIA logging error was reported as a GPU driver reset (KB-GPU-FECSRESET1, scripts; found by lane D)
+
+- **Repro:** `node scripts/gpu-package-tests.mjs --select="sky test:gpu"` on the RTX A6000 PC while other renders ran:
+  the step failed on its own assertion and printed "GPU RESET: sky test:gpu failed during a GPU driver resets ...
+  nvlddmkm event 13", ran again and failed the same way.
+- **Measured:** the System log holds 1,138 nvlddmkm events on 2026-11-29, every one event 13 "Graphics FECS
+  Exception: Logging error 0x2"; no event 153, no Display 4101 and no watchdog report fell on any of them, and none of
+  the 78 logged GPU runs that overlapped one lost its device. The events do not follow sky's draws: the rerun drew the
+  same frames and saw two events in its first 20 s and none in the nine minutes after.
+- **Cause:** scripts/support/driver-resets.mjs read every nvlddmkm error as a reset.
+- **Fix:** that one event 13 text is no reset; every other nvlddmkm error still is, event 13 with another text too.
+- **Regression:** tests/driver-resets.test.js "NVIDIA's FECS logging error is no reset".
+
+### Fixed 2026-11-29: the reset lookup began when a failed step had already ended (KB-GPU-RESETWINDOW1, scripts; found by lane D)
+
+- **Repro:** the run above: sky test:gpu ran about ten minutes with events at 20:33:01 and 20:35:06, and the runner
+  listed only 20:35:22 and 20:35:23, those inside the last ten seconds.
+- **Cause:** runPlan (scripts/gpu-package-tests.mjs), runJobs (scripts/support/parallel-run.mjs) and check:merge's
+  serial steps run a step first and call `retryAfterDriverReset` only on its failure, which timed the lookup from its
+  own call. A reset early in a long step was not found and its step not run again.
+- **Fix:** the three callers pass the first run's start as `since`.
+- **Regression:** tests/driver-resets.test.js "the lookup starts at the first run a runner made itself".
+
+### Open 2026-11-29: forest renders fill the System log with NVIDIA FECS logging errors (KB-GPU-FECSEVENTS1, not traced; found by lane D)
+
+- **Repro:** RTX A6000, driver 617.42, render a timber-valley or above-the-treeline shot
+  (`node tools/shot/cli.mjs tools/shot/shots/timber-valley-fire-line.json --stills`) and watch the System log for
+  nvlddmkm event 13.
+- **Measured (2026-11-29):** 30 of 61 logged runs of those forest shots overlapped events, up to one a second; runs of
+  ten other shots overlapped none. One fire-line render with no other logged GPU run open saw 77 in 249 s. Other
+  sessions shared the GPU all day, so the other rates mix their work. No run lost its device and no frame is known to
+  be wrong.
+- **Cause:** not traced to a pass or a draw; it needs the forest shot alone on the GPU, with passes turned off one at
+  a time.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
