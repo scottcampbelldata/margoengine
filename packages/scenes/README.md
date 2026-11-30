@@ -569,6 +569,19 @@ const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: () => 0 });
 console.log(dig.blocks, dig.secondaries.craters.length, dig.event.rays.length); // 14144 14144 32
 ```
 
+The crater's walls show the ground the store lay in, cut and slumped. `FAULD_STRATA` are its beds: under the soil
+the red Mercia Mudstone with a green-grey band, then the gypsum bed as the mudstone spotted with pale gypsum nodules,
+a pale band and not a white line. `FAULD_BEDS` dips them gently south and lets each top wander, so the thin band comes
+and goes. `fauldSlumps(dig)` gives six slide scars crowned at the rim, sized by the ring the walls slumped back by. The talus at
+each wall's foot is the spoil's clods and rubble as `settleSpoil` heaps them at repose, drawn on the crater's profile:
+
+```ts
+import { fauldDig, fauldSlumps, FAULD_BLASTS, FAULD_BEDS } from 'margoengine/scenes/fauld-blast';
+
+const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: () => 0 });
+console.log(fauldSlumps(dig).length, FAULD_BEDS.bedDip); // 6 2
+```
+
 The 1944 places fell the trees the blast's wind could. `fauldGroundLoad(height, grid)` is the blast over the ground
 (`groundLoad` of `@margoengine/physics/explosive`, open field) from the two releases, each 35 m down with Ford et al.'s
 airborne share of its energy. `fauldTreeFate(height, grid = FAULD_LOAD_GRID)` reads that field's peak dynamic pressure,

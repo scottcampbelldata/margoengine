@@ -50,15 +50,18 @@ import {
 } from './fauld-world.js';
 
 export {
+  FAULD_BEDS,
   FAULD_BLASTS,
   FAULD_LOAD_GRID,
   FAULD_STORE,
+  FAULD_STRATA,
   FAULD_WIND,
   type FauldDig,
   type FauldDigOptions,
   fauldDig,
   fauldGroundLoad,
   fauldGypsum,
+  fauldSlumps,
   fauldTreeFate,
 } from './fauld-dig.js';
 

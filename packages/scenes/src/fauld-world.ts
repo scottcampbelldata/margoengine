@@ -38,7 +38,15 @@ import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
 import { ContactShadows } from '@margoengine/post/contact-shadows';
 import { DOF } from '@margoengine/dof';
-import { FAULD_BLASTS, FAULD_STRATA, fauldDig, fauldGypsum, fauldTreeFate } from './fauld-dig.js';
+import {
+  FAULD_BEDS,
+  FAULD_BLASTS,
+  FAULD_STRATA,
+  fauldDig,
+  fauldGypsum,
+  fauldSlumps,
+  fauldTreeFate,
+} from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
 import { libraryParts } from './library-parts.js';
 
@@ -783,14 +791,18 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           start: 0,
           duration: fallen.minutes * 60,
         })),
+        // The walls slumped at once in the wet mudstone: scars round the rim, their lobes on the benches and floor.
+        slumps = fauldSlumps(dig),
         change = GroundChange.attach(engine, view.terrain, {
-          events: dig.secondaries ? [dig.event, dig.secondaries, ...falls] : [dig.event, ...falls],
+          events: [dig.event, ...(dig.secondaries ? [dig.secondaries] : []), ...slumps, ...falls],
           clock: () => FAULD_SETTLED,
           shadows,
           // The spoil thrown over the fields is the same wet red marl as the plough, not the terrain's default dry soil.
           soil: FAULD_THROWN_SOIL,
-          // Its cut walls show the ground the store lay in, bed by bed.
+          // Its cut walls show the ground the store lay in, bed by bed, the beds dipping gently south and wandering.
           strata: FAULD_STRATA,
+          ...FAULD_BEDS,
+          bedDatum: [dig.event.center[0], dig.event.center[1]],
         });
       disposers.push(() => change.dispose());
       // The plants keep their roots where they grew: the blanket and spoil bury them by their depth.
@@ -901,10 +913,13 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         // The spoil settled on the crater as it stands: what landed on its walls steeper than wet clay's repose
         // (LOW_SPEED_GROUNDS.wetClay, 25.5 degrees, Pre-Gondola I Bravo's final wall) slid to the benches and the floor.
         const { settleSpoil, LOW_SPEED_GROUNDS } = await import('@margoengine/physics/crater'),
-          spoil = settleSpoil(dig.spoil, height, LOW_SPEED_GROUNDS.wetClay.repose),
-          // The clods under the instances' cut lie on the ground as fine rubble (GroundChange.setRubble), so the
-          // ground between the drawn clods reads as broken spoil, not smooth soil.
-          draw = (camera?: readonly [number, number, number]) => {
+          // Settled, it heaps at repose: the talus of clods and rubble at each wall's foot. The crater's own profile is
+          // the apparent crater, after its fallback came down, so the settled spoil is drawn on it, not laid again as
+          // ground (that counted the fallback twice and filled the bowl).
+          spoil = settleSpoil(dig.spoil, height, LOW_SPEED_GROUNDS.wetClay.repose);
+        // The clods under the instances' cut lie on the ground as fine rubble (GroundChange.setRubble), so the ground
+        // between the drawn clods reads as broken spoil, not smooth soil.
+        const draw = (camera?: readonly [number, number, number]) => {
             const drawn = drawSpoil(clods, spoil, {
               height,
               meshSize: 1,

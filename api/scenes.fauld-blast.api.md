@@ -21,12 +21,19 @@ import { PhysicsWorld } from "@margoengine/physics/world";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
-import { CraterEvent, CratersEvent, GroundChange } from "@margoengine/terrain/ground-change";
+import { CraterEvent, CratersEvent, GroundChange, SlideEvent, StrataLayer } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { DustCurrent } from "@margoengine/vfx/dust-current";
 import { BurningBed } from "@margoengine/vfx/flame";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
+
+export const FAULD_BEDS: Readonly<{
+    bedDip: 2;
+    bedToward: 0;
+    bedWander: 2;
+    noduleSize: 0.3;
+}>;
 
 export const FAULD_BLASTS: readonly ({
     at: number;
@@ -190,6 +197,8 @@ export const FAULD_STORE: Readonly<{
     depth: 35;
     ground: 'wetSoftRock';
 }>;
+
+export const FAULD_STRATA: readonly StrataLayer[];
 
 export const FAULD_SURGE: Readonly<{
     grain: Readonly<{
@@ -454,6 +463,8 @@ export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
     readonly blasts?: readonly FauldMudBlast[];
     readonly pond?: readonly [number, number];
 }): Promise<FauldMudFlow>;
+
+export function fauldSlumps(dig: FauldDig): SlideEvent[];
 
 export function fauldSurge({ height, blasts }: {
     readonly height: (x: number, z: number) => number;

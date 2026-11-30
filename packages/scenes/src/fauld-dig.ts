@@ -11,7 +11,7 @@
 // thousand round Fauld, many dug by live bombs thrown out, which no model here makes; the missiles dig about a hundred
 // over 5 m. The blanket's rays follow the mass every fragment landed with.
 import type { SpoilField } from '@margoengine/physics/crater';
-import type { CraterEvent, CratersEvent } from '@margoengine/terrain/ground-change';
+import type { CraterEvent, CratersEvent, SlideEvent, StrataLayer } from '@margoengine/terrain/ground-change';
 
 /**
  * The two releases: 3,700 tonnes of bombs, a share of it high explosive, given as 4,000 t of TNT equivalent split
@@ -43,17 +43,70 @@ export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as c
  * with a band of its green-grey mudstone, then the gypsum beds the mine worked, the store about 35 m down in them
  * (Waltham 2001; Fielder and Guest 1968), and red-brown mudstone under them. The British Geological Survey describes
  * the group as "mainly red and, less commonly, green and grey mudstone and siltstone" with gypsum seams mined
- * underground, the Tutbury Gypsum among them ("gypsum-stone and mudstone", BGS Lexicon). The layers' depths and the
- * colours are a model choice: no measured section of the Fauld workings was found in open sources.
+ * underground, the Tutbury Gypsum among them ("gypsum-stone and mudstone", BGS Lexicon of Named Rock Units, TUT). The
+ * green-grey comes as "small patches, streaks and occasional bands" in the red, and the gypsum at outcrop "in nodules,
+ * nodular bands and veins", the nodules "commonly about 30 cm across" (BGS Earthwise, "Mercia Mudstone Group,
+ * Permo-Triassic, Bristol and Gloucester region", after G. W. Green 1992, read). So the gypsum bed is the red mudstone
+ * spotted with pale gypsum nodules, a pale band rather than a white line. The layers' depths, the colours (the nodules' a
+ * stained pale grey-pink), the nodules' share (0.3) and the wanders are a model choice: no measured section of the Fauld workings was found in
+ * open sources.
  */
-export const FAULD_STRATA: readonly { readonly depth: number; readonly color: readonly [number, number, number] }[] =
-  Object.freeze([
-    { depth: 1.5, color: [0.36, 0.2, 0.14] },
-    { depth: 12, color: [0.3, 0.31, 0.27] },
-    { depth: 13, color: [0.36, 0.2, 0.14] },
-    { depth: 28, color: [0.78, 0.76, 0.72] },
-    { depth: 34, color: [0.36, 0.2, 0.14] },
-  ] as const);
+export const FAULD_STRATA: readonly StrataLayer[] = Object.freeze([
+  // The cover's base: soil and till over the beds, following the ground, its thickness steady.
+  { depth: 1.5, color: [0.36, 0.2, 0.14], wander: 0.4 },
+  // The green-grey band and its base wander 4 m, so the 1 m band pinches out into lenses and streaks.
+  { depth: 12, color: [0.3, 0.31, 0.27], wander: 4 },
+  { depth: 13, color: [0.36, 0.2, 0.14], wander: 4 },
+  // Gypsum nodules in the red mudstone, iron-stained and smeared with the wet mud of the cut: pale, not white.
+  { depth: 28, color: [0.36, 0.2, 0.14], nodules: { color: [0.52, 0.45, 0.4], share: 0.3 } },
+  { depth: 34, color: [0.36, 0.2, 0.14] },
+] as const);
+
+/**
+ * How the Fauld beds lie (GroundChange's `bedDip`, `bedToward`, `bedWander` and `noduleSize`): a gentle dip to the
+ * south (the Mercia Mudstones' "gentle southerly-inclined dip slopes" north of Fauld, J. I. Chisholm, T. J. Charsley and
+ * N. Aitkenhead, "Geology of the country around Ashbourne and Cheadle", Mem. Br. Geol. Surv. sheet 124, 1988, read:
+ * no angle given, 2 degrees a model choice), each bed's top wandering 2 m along a face (the green-grey band's 4 m,
+ * FAULD_STRATA), and the gypsum's nodules about 30 cm across (BGS, as FAULD_STRATA). The soil and till over the beds
+ * follow the ground. Their datum is the crater's centre.
+ */
+export const FAULD_BEDS = Object.freeze({ bedDip: 2, bedToward: 0, bedWander: 2, noduleSize: 0.3 });
+
+/** Slumps round the crater's walls (a model choice: the scallops of the rim the 1944 photographs show). */
+const FAULD_SLUMPS = 6;
+
+/**
+ * The slumps' scars on the crater's walls, as terrain `slide` events: the fresh crater's walls failed at once in the
+ * wet mudstone and the bowl widened from the fresh radius (the lip's crest over 1.25, DNA-EM-1 as `craterSize` takes
+ * it) to its slumped one (CRATER_GROUNDS.wetSoftRock's `slump`). Six slumps break that ring: each crowned at the rim,
+ * twice the ring's width across and along, a quarter of it deep, its lobe running out to the floor's edge, bulked as
+ * the ground (1.09). The count, the sizes and the places (seeded round the rim) are a model choice.
+ */
+export function fauldSlumps(dig: FauldDig): SlideEvent[] {
+  const c = dig.event.center,
+    R = dig.radius,
+    ring = Math.max(0, R - dig.lip / 1.25),
+    start = (dig.event.start ?? 0) + (dig.event.duration ?? 0);
+  if (!(ring > 0)) return [];
+  return Array.from({ length: FAULD_SLUMPS }, (_, k) => {
+    // Seeded round the rim: equal sectors, each slump somewhere in its own (a fixed hash, not a random stream).
+    const jitter = ((Math.sin((k + 1) * 12.9898) * 43758.5453) % 1 + 1) % 1,
+      angle = (2 * Math.PI * (k + 0.2 + 0.6 * jitter)) / FAULD_SLUMPS,
+      dx = Math.cos(angle),
+      dz = Math.sin(angle);
+    return {
+      kind: 'slide' as const,
+      from: [c[0] + R * dx, c[1] + R * dz] as [number, number],
+      to: [c[0] + 0.35 * R * dx, c[1] + 0.35 * R * dz] as [number, number],
+      width: 2 * ring,
+      length: 2 * ring,
+      depth: ring / 4,
+      bulking: 1.09,
+      start,
+      seed: 1944 + k,
+    };
+  });
+}
 
 /**
  * Whether the thrown block `index` (of the blast's rock, or of fauldDig's landed blocks) is the store's white gypsum: one in
@@ -105,13 +158,6 @@ const RAY_SECTORS = 32;
 /** The smallest secondary kept as ground, its bowl radius in m (a smaller one falls between the terrain's texels). */
 const SMALLEST_PIT = 0.75;
 
-/**
- * The crater the releases dig: one charge of their summed TNT (kg) at their energy-weighted centre, starting with the
- * first. Loads the physics crater entry on first use.
- * @example
- * const dig = await fauldDig(FAULD_BLASTS);
- * GroundChange.attach(engine, view.terrain, { events: [dig.event] });
- */
 /**
  * The blast over the ground round Fauld (FIRE-04's `groundLoad`, open field): the two releases (FAULD_BLASTS), each at
  * its place and time in the store FAULD_STORE.depth m down, blasting the air with Ford et al.'s airborne share of its
@@ -178,6 +224,13 @@ export async function fauldTreeFate(
   };
 }
 
+/**
+ * The crater the releases dig: one charge of their summed TNT (kg) at their energy-weighted centre, starting with the
+ * first. Loads the physics crater entry on first use.
+ * @example
+ * const dig = await fauldDig(FAULD_BLASTS);
+ * GroundChange.attach(engine, view.terrain, { events: [dig.event] });
+ */
 export async function fauldDig(
   releases: readonly { readonly at: number; readonly at_: readonly [number, number]; readonly tnt: number }[],
   gravity = 9.80665,
