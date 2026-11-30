@@ -138,10 +138,12 @@ export { SwimVortexWake, type SwimVortexWakeParams } from './tracer-wake/solver.
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
 export type { TracerOilDissolution, TracerOilSolute, TracerOilSoluteMass } from './tracer-dissolution.js';
 export type { TracerFlocConditions, TracerFlocEnvironment, TracerFreshwaterFlocSettling } from './tracer-floc.js';
-export type {
-  TracerBreakerExposure,
-  TracerLiOilDispersion,
-  TracerOilDispersion,
+export {
+  johansenOilDropMedian,
+  type TracerBreakerExposure,
+  type TracerJohansenSpectrum,
+  type TracerLiOilDispersion,
+  type TracerOilDispersion,
 } from './tracer-oil-dispersion.js';
 
 /** The registry field of the tracers: each particle's position (x, y, z) and mass, owned by {@link TracerSolver}. */

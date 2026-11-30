@@ -5883,9 +5883,13 @@ Submerged oil is included in `budget.water` and returns to its parent slick when
 
 Set `liDispersion` instead of `dispersion` to use Li's fractional entrainment rate. Supply dynamic `oilViscosity` in Pa·s,
 `oilWaterTension` in N/m, significant wave height in `breaking.height` and the breaking turnover in
-`breaking.turnover`. `breaking.energy` can be zero for this model. `maximumDiameter`, `minimumDiameter`
-and `classes` still control the Delvigne–Sweeney size distribution for both rate options.
+`breaking.turnover`. `breaking.energy` can be zero for this model. Both rate options use the Delvigne–Sweeney size
+law by default. With `liDispersion.johansen`, provide local `slickThickness` and `significantWaveHeight` in metres to
+use a lognormal volume spectrum. The width `log10Deviation` defaults to 0.38. `maximumDiameter`, `minimumDiameter`
+and `classes` set the represented size range and resolution. The Johansen spectrum stays fixed for the release.
+Pass the same conditions to `johansenOilDropMedian()` to query its volume median before starting the world.
 [Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018)
+[Johansen et al. (2015)](https://doi.org/10.1016/j.marpolbul.2015.02.026) · [Nordam et al. (2026), Table 3](https://doi.org/10.1016/j.marpolbul.2026.119812)
 
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
@@ -5894,8 +5898,9 @@ import { PhysicsWorld } from 'margoengine/physics/world';
 const oil = new TracerSolver();
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(oil, {
   oilSpills: [{ mass: 0.025, position: [0, 0], spreadingCoefficient: 0, liDispersion: {
-    oilViscosity: 0.02, oilWaterTension: 0.03, maximumDiameter: 0.0004,
+    oilViscosity: 0.02, oilWaterTension: 0.03, maximumDiameter: 0.006,
     breaking: { energy: 0, turnover: 0.5, height: 0.3 },
+    johansen: { slickThickness: 0.001, significantWaveHeight: 0.3 },
   } }],
 });
 world.advance(1);

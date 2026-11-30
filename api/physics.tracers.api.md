@@ -186,9 +186,16 @@ export interface TracerHorizontalDispersion {
     initialScale?: number;
 }
 
+export interface TracerJohansenSpectrum {
+    slickThickness: number;
+    significantWaveHeight: number;
+    log10Deviation?: number;
+}
+
 export interface TracerLiOilDispersion extends Omit<TracerOilDispersion, 'entrainmentCoefficient'> {
     oilViscosity: number;
     oilWaterTension: number;
+    johansen?: TracerJohansenSpectrum;
 }
 
 export interface TracerMaterial {
@@ -380,6 +387,8 @@ export interface TracerSource {
     stop?: number;
     biodegradationHalfLife?: number;
 }
+
+export function johansenOilDropMedian(slickThickness: number, significantWaveHeight: number, oilDensity: number, oilViscosity: number, oilWaterTension: number, gravity?: number): number;
 
 export function loadTracerRandomKernel({ threads, signal }?: {
     threads?: number;

@@ -512,6 +512,11 @@ first: each names its scope, its evidence file and how to reproduce it.
   fraction of the floating oil per second. The named regression checks dispersed mass, remaining slick mass,
   coded inputs and exact replay. [Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018)
 
+- Oil volume-median drop sizing (SEA-15). The lab-refitted Johansen law matches the published model's
+  635.79 µm RMS error against six independent North Sea camera medians. Li and Mostaani give 688.50 and
+  655.48 µm on the same images. The production bins conserve the entering oil and replay exactly.
+  [Nordam et al. (2026), Tables 2–3 and Fig. 18](https://doi.org/10.1016/j.marpolbul.2026.119812)
+
 - Sediment pickup by propeller wash (SEA-15, 2026-11-26). A live rigid ship and propeller lift the flux predicted
   by the log-layer stress and van Rijn pickup equations. The same packed volume leaves TerrainBed and snapshot
   replay is exact. A stopped screw produces zero lift. A second fixture checks the bed's true area and tangential

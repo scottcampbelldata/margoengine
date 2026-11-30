@@ -11,7 +11,7 @@ import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
 import { SwimDragToWater } from '../../dist/loads.js';
 import { SpectralSea, WakeSolver } from '../../dist/sea.js';
 import { KVLCC2_L7, ShipSolver } from '../../dist/ship.js';
-import { submergedJetWallFlow, SwimVortexWake, TracerSolver } from '../../dist/tracers.js';
+import { johansenOilDropMedian, submergedJetWallFlow, SwimVortexWake, TracerSolver } from '../../dist/tracers.js';
 import { PhysicsWorld, regionWords, RigidSolver } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
@@ -2192,6 +2192,112 @@ test('SEA-15 Poje drifter calibration improves nine held-out Cape Kennedy dye ex
   context.diagnostic(
     `RMS log extent error ${rms(constant).toFixed(3)} fixed, ${rms(scaled).toFixed(3)} scaled. Worst scale-law ratio ${Math.exp(Math.max(...scaled)).toFixed(2)}.`,
   );
+});
+
+test('SEA-15 Johansen volume sizing matches the published model on six independent North Sea camera medians', (t) => {
+  // Nordam et al. (2026), Table 2, Oseberg leading-edge transects. Thickness, properties and waves were
+  // measured separately. The two underwater targets at each station are 0.5 m and 1.5 m below the surface.
+  const transects = [
+    { thickness: 0.005, viscosity: 0.0064, density: 832, height: 1.375, observed: [1667, 394] },
+    { thickness: 0.0011, viscosity: 0.946, density: 905, height: 1.85, observed: [411, 229] },
+    { thickness: 0.0007, viscosity: 1.561, density: 908, height: 2.15, observed: [398, 452] },
+  ];
+  const tension = 0.017;
+  const gravity = 9.80665;
+  const waterDensity = 1025;
+  const errors = { engine: [], johansen: [], li: [], mostaani: [] };
+  for (const { thickness, viscosity, density, height, observed } of transects) {
+    const speed = Math.sqrt(gravity * height);
+    const we = (density * thickness * gravity * height) / tension;
+    const vi = (viscosity * speed) / tension;
+    // Table 3. Evaluate the reference independently of the implementation and the field camera values.
+    const published = 7.93 * thickness * (we ** -0.66 + 0.023 * (vi / we) ** 0.66);
+    const dRT = 4 * Math.sqrt(tension / (gravity * (waterDensity - density)));
+    const weRT = (waterDensity * dRT * gravity * height) / tension;
+    const ohRT = viscosity / Math.sqrt(density * tension * dRT);
+    const li = 1.791 * dRT * (1 + 10 * ohRT) ** 0.46 * weRT ** -0.518;
+    const mostaani = 35.37 * thickness * we ** -0.88 * vi ** 0.13;
+    const predicted = johansenOilDropMedian(thickness, height, density, viscosity, tension);
+    assert.ok(Math.abs(predicted - published) <= 3e-14 * published);
+    const spread = Math.abs(observed[0] - observed[1]);
+    assert.ok(Math.abs(predicted - published) * 1e6 < spread);
+    for (const value of observed) {
+      errors.engine.push(predicted * 1e6 - value);
+      errors.johansen.push(published * 1e6 - value);
+      errors.li.push(li * 1e6 - value);
+      errors.mostaani.push(mostaani * 1e6 - value);
+    }
+  }
+  const rms = (values) => Math.sqrt(values.reduce((sum, value) => sum + value * value, 0) / values.length);
+  assert.ok(Math.abs(rms(errors.engine) - rms(errors.johansen)) < 1e-8);
+  assert.ok(rms(errors.engine) < rms(errors.li));
+  assert.ok(rms(errors.engine) < rms(errors.mostaani));
+  t.diagnostic(
+    `Volume median RMS in µm. Engine ${rms(errors.engine).toFixed(2)}, published Johansen ${rms(errors.johansen).toFixed(2)}, Li ${rms(errors.li).toFixed(2)}, Mostaani ${rms(errors.mostaani).toFixed(2)}.`,
+  );
+});
+
+test('SEA-15 Johansen droplet bins carry the predicted median and conserved oil through replay', () => {
+  const mass = 1;
+  const density = 832;
+  const viscosity = 0.0064;
+  const tension = 0.017;
+  const thickness = 0.005;
+  const height = 1.375;
+  const classes = 96;
+  const minimum = 3e-6;
+  const maximum = 0.012;
+  const make = (log10Deviation = 0.38) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+      capacity: classes + 4,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      oilSpills: [
+        {
+          mass,
+          material: { density, colour: [0.1, 0.1, 0.1], floats: true },
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 4,
+          liDispersion: {
+            oilViscosity: viscosity,
+            oilWaterTension: tension,
+            minimumDiameter: minimum,
+            maximumDiameter: maximum,
+            classes,
+            breaking: { energy: 0, turnover: 1, height },
+            johansen: { slickThickness: thickness, significantWaveHeight: height, log10Deviation },
+          },
+        },
+      ],
+    });
+    return { world, tracer };
+  };
+  const { world, tracer } = make();
+  world.advance(1);
+  const first = world.takeSnapshot();
+  const drops = [...tracer.particlesOf()].filter(({ state }) => state === 'water');
+  const total = drops.reduce((sum, drop) => sum + drop.mass, 0);
+  let accumulated = 0;
+  let median = 0;
+  for (const drop of drops) {
+    accumulated += drop.mass;
+    if (accumulated < total / 2) continue;
+    median = tracer.materialList[drop.material].diameter;
+    break;
+  }
+  const expected = johansenOilDropMedian(thickness, height, density, viscosity, tension);
+  const binFactor = (maximum / minimum) ** (0.5 / classes);
+  assert.ok(median >= expected / binFactor && median <= expected * binFactor);
+  assert.ok(Math.abs(total + tracer.budget.surface - mass) < 8 * Number.EPSILON);
+  world.advance(20);
+  const hash = world.hash();
+  world.restoreSnapshot(first.bytes);
+  world.advance(20);
+  assert.equal(world.hash(), hash);
+  assert.throws(() => make(0), { code: 'unsupported' });
+  assert.throws(() => johansenOilDropMedian(thickness, 0, density, viscosity, tension), { code: 'unsupported' });
 });
 
 test('SEA-15 Li entrainment depletes floating oil at the published fractional rate and replays', () => {

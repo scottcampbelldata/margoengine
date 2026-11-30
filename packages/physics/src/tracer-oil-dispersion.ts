@@ -1,5 +1,5 @@
 import { MargoError } from '@margoengine/math/errors';
-import { pow } from '@margoengine/math/pinned';
+import { exp, ln, pow } from '@margoengine/math/pinned';
 
 /** Physical breaker conditions over an oil slick. */
 export interface TracerBreakerExposure {
@@ -31,6 +31,18 @@ export interface TracerLiOilDispersion extends Omit<TracerOilDispersion, 'entrai
   oilViscosity: number;
   /** Oil–water interfacial tension in N/m. */
   oilWaterTension: number;
+  /** Use a lognormal volume spectrum with the Johansen median (default Delvigne–Sweeney diameter law). */
+  johansen?: TracerJohansenSpectrum;
+}
+
+/** Prescribed leading-edge conditions for a Johansen droplet spectrum during a release. */
+export interface TracerJohansenSpectrum {
+  /** Local slick thickness in metres. */
+  slickThickness: number;
+  /** Significant wave height in metres. The breaker separately supplies time-varying entrainment. */
+  significantWaveHeight: number;
+  /** Standard deviation of log10 diameter in the volume distribution (default 0.38). */
+  log10Deviation?: number;
 }
 
 export type TracerOilDispersionOptions = TracerOilDispersion | (TracerLiOilDispersion & { model: 'li2017' });
@@ -45,6 +57,97 @@ export interface OilDispersionLaw {
   rateScale: number;
   fractional: boolean;
   breaking: TracerOilDispersion['breaking'];
+}
+
+/**
+ * Predict volume-median droplet diameter in metres from the lab-refitted Johansen law.
+ * Supply slick thickness and significant wave height in m, density in kg/m³, viscosity in Pa·s,
+ * oil–water tension in N/m and gravity in m/s² (default 9.80665).
+ */
+export function johansenOilDropMedian(
+  slickThickness: number,
+  significantWaveHeight: number,
+  oilDensity: number,
+  oilViscosity: number,
+  oilWaterTension: number,
+  gravity = 9.80665,
+): number {
+  if (
+    ![slickThickness, significantWaveHeight, oilDensity, oilViscosity, oilWaterTension, gravity].every(
+      (value) => value > 0 && Number.isFinite(value),
+    )
+  )
+    throw new MargoError(
+      'unsupported',
+      'Johansen droplet sizing requires finite positive thickness, wave height, oil density, viscosity, interfacial tension and gravity.',
+    );
+  const waveSpeed = Math.sqrt(gravity * significantWaveHeight);
+  const weber = (oilDensity * slickThickness * gravity * significantWaveHeight) / oilWaterTension;
+  const viscosityNumber = (oilViscosity * waveSpeed) / oilWaterTension;
+  // Nordam et al. (2026), Table 3. The volume coefficients come from earlier lab experiments.
+  const diameter = slickThickness * 7.93 * pow(weber, -0.66) * (1 + 0.023 * pow(viscosityNumber, 0.66));
+  if (!(diameter > 0 && Number.isFinite(diameter)))
+    throw new MargoError(
+      'unsupported',
+      'The Johansen droplet diameter exceeds numeric range. Use physical slick and wave inputs.',
+    );
+  return diameter;
+}
+
+/** Positive-axis Gaussian tail. Abramowitz and Stegun 7.1.26 avoids cancelling the upper tail. */
+function normalTail(z: number): number {
+  if (z === 0) return 0.5;
+  const x = z * Math.SQRT1_2;
+  const t = 1 / (1 + 0.3275911 * x);
+  return (
+    0.5 *
+    exp(-x * x) *
+    t *
+    (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + 1.061405429 * t))))
+  );
+}
+
+function normalInterval(low: number, high: number): number {
+  if (low >= 0) return normalTail(low) - normalTail(high);
+  if (high <= 0) return normalTail(-high) - normalTail(-low);
+  return 1 - normalTail(-low) - normalTail(high);
+}
+
+function lognormalClasses(
+  minimum: number,
+  maximum: number,
+  count: number,
+  median: number,
+  log10Deviation: number,
+): OilDropClass[] {
+  const sigma = log10Deviation * Math.LN10;
+  if (!(sigma > 0 && Number.isFinite(sigma) && median > minimum && median < maximum))
+    throw new MargoError(
+      'unsupported',
+      'Use a finite positive droplet log deviation and diameter bounds straddling the Johansen median.',
+    );
+  const medianLog = ln(median);
+  const start = ln(minimum) - medianLog;
+  const end = ln(maximum) - medianLog;
+  const step = (end - start) / count;
+  let lowLog = start;
+  const range = normalInterval(start / sigma, end / sigma);
+  const bins: OilDropClass[] = [];
+  for (let i = 0; i < count; i++) {
+    const highLog = i === count - 1 ? end : start + (i + 1) * step;
+    const share = normalInterval(lowLog / sigma, highLog / sigma) / range;
+    if (share > 0) bins.push({ diameter: exp(medianLog + (lowLog + highLog) / 2), share });
+    lowLog = highLog;
+  }
+  if (
+    bins.length < 2 ||
+    bins.some(({ share, diameter }) => !Number.isFinite(share) || !(diameter > 0 && Number.isFinite(diameter)))
+  )
+    throw new MargoError(
+      'unsupported',
+      'The Johansen droplet spectrum cannot be resolved. Use more size classes and a physical log deviation.',
+    );
+  return bins;
 }
 
 function checkExposure(exposure: TracerBreakerExposure): void {
@@ -117,6 +220,23 @@ export function oilDispersionLaw(
       'unsupported',
       'Oil droplet bins exceed numeric range; supply physical diameters and entrainment.',
     );
+  if (fractional && options.johansen) {
+    const { slickThickness, significantWaveHeight, log10Deviation = 0.38 } = options.johansen;
+    const median = johansenOilDropMedian(
+      slickThickness,
+      significantWaveHeight,
+      oilDensity,
+      options.oilViscosity,
+      options.oilWaterTension,
+      gravity,
+    );
+    return {
+      rateScale,
+      fractional,
+      classes: lognormalClasses(minimumDiameter, maximumDiameter, classes, median, log10Deviation),
+      breaking: typeof breaking === 'function' ? breaking : { ...breaking },
+    };
+  }
   const bins: OilDropClass[] = [];
   let low = minimumDiameter;
   for (let i = 0; i < classes; i++) {
