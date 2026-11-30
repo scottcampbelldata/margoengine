@@ -5714,8 +5714,10 @@ outflow with clean water at the same rate. It defaults to zero for a closed pool
 when the pool has through-flow. Dissolved oil counts in `budget.water`. Add `biodegradedMass` and
 `flushedOilMass` to the water, surface and bed terms for the full release balance. The model describes a
 fixed release with optional emulsification. A constituent may also set `oilAirTransferVelocity`, the effective
-oil-side velocity to clean air in m/s. It defaults to zero. Both interfaces use the same exchange area.
-`oilSolute` then includes `evaporated` and `evaporatedMass` includes the constituent vapour. Include this mass in
+oil-side velocity to clean air in m/s. It defaults to zero and uses the slick's exchange area.
+To let dissolved constituents volatilize through uncovered water, provide the fixed `waterAirArea` in m²
+and each constituent's optional `waterAirTransferVelocity` in m/s. The velocity defaults to zero.
+`oilSolute` reports the sum from both air interfaces as `evaporated`. Include `evaporatedMass` in
 the release balance when using air transfer. Bulk evaporation and droplet dispersion use separate oil models.
 
 ```ts
@@ -5728,10 +5730,10 @@ const world = new PhysicsWorld().add(slick, {
     mass: 5, position: [0, 0], spreadingCoefficient: 0.001,
     dissolution: {
       waterVolume: 0.5,
-      waterFlowRate: 0.00005,
+      waterFlowRate: 0.00005, waterAirArea: 0.3,
       solutes: [{
         massFraction: 0.05, oilWaterPartition: 100, transferVelocity: 1e-5,
-        biodegradationHalfLife: 3600, oilAirTransferVelocity: 1e-7,
+        biodegradationHalfLife: 3600, oilAirTransferVelocity: 1e-7, waterAirTransferVelocity: 2e-6,
       }],
     },
   }],

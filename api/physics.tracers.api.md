@@ -200,6 +200,7 @@ export interface TracerOilDispersion {
 export interface TracerOilDissolution {
     waterVolume: number;
     waterFlowRate?: number;
+    waterAirArea?: number;
     solutes: readonly TracerOilSolute[];
     transferArea?: number;
 }
@@ -231,6 +232,7 @@ export interface TracerOilSolute {
     oilWaterPartition: number;
     transferVelocity: number;
     oilAirTransferVelocity?: number;
+    waterAirTransferVelocity?: number;
     biodegradationHalfLife?: number;
 }
 

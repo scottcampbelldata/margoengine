@@ -6120,7 +6120,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | DXF multilines (`parseDXF`, 2026-11-27) | Tested in Node on drawings written for the test from the DXF group codes; not yet checked on a file written by AutoCAD or another program. | A multiline is turned into plain segments and triangles, so no new draw path is needed. | Element lines come from the entity's own vertex, miter and element values, in the entity's colour: the `MLINESTYLE` object's element colours, linetypes, end caps, joints and fill are not read, and area fill values (code 42) are ignored. | Compare a real drawing with multilines in the program that wrote it. |
 | COLLADA of a node with several primitives (`@margoengine/exporters/dae`, 2026-11-06) | By method: one `<geometry>` holds the node's parts end to end, one triangle group and one bound material each, since Godot's reader takes one `<instance_geometry>` a node. A part without UVs gets zeros and one without colours gets white, as inputs belong to the whole mesh. | The vertices of a node's parts sit in one list, and a reader that splits by material gets them back. | Static pose, as before; a textured loaded model refuses, as DAE would lose its textures. | glTF through `exportModel`, or OBJ with `textures: true`. |
 | Points and lines of a loaded model (`@margoengine/exporters`, 2026-11-15) | By method: `exportModel` writes a model's `pointsAndLines` as glTF mode 0 (POINTS) and 1 (LINES) primitives in their mesh, in source order, with their attributes and materials. LINE_LOOP and LINE_STRIP are written as LINES, and TRIANGLE_STRIP and TRIANGLE_FAN as indexed TRIANGLES: the lists gltf/pbr decodes them to, so the vertices and indices read back the same (glTF 2.0 section 3.7.2.1, mesh.primitive.mode in section 5.24.4). | glTF 2.0 keeps points and lines; the engine exporters' scene model is triangles. STL (3D Systems 1989) and core 3MF (3MF Consortium Core Specification 1.3, mesh of triangles) have no point or line form. OBJ, PLY, COLLADA and USD have one and write it (2026-11-15): OBJ `p` and `l` elements (Wavefront Technologies, "Appendix B1. Object Files (.obj)", Advanced Visualizer manual, about 1992, https://paulbourke.net/dataformats/obj/), PLY vertices and an `edge` element of `vertex1`, `vertex2` (Greg Turk, "The PLY Polygon File Format", 1994, https://paulbourke.net/dataformats/ply/), COLLADA `<lines>` (Khronos, COLLADA 1.4.1 Specification, M. Barnes and E. L. Finch, 2008, https://www.khronos.org/collada/), USD `UsdGeomPoints` and linear `UsdGeomBasisCurves` (Pixar, OpenUSD UsdGeom schema docs, https://openusd.org/release/api/usd_geom_page_front.html). COLLADA has no point primitive. Each round-trips through this repo's readers (`packages/exporters/tests/points-lines.test.js`), which now read them: `parseOBJ` `pointIndices`/`lineIndices`, `parsePLY` `lineIndices`, `parseDAE` `geometry.lines`, `@margoengine/usdz` `curves()`. | STL, 3MF and `exportRobloxGLB` leave points and lines out, and COLLADA its points; each calls `onWarning` once per mesh or data node with code `unsupported` (default `console.warn`). Since 2026-11-15 `exportGLTF` and `exportGLB` write them as mode 0 and 1 primitives after the mesh's triangles (flattened too), without NORMAL when they have none, as glTF then draws them unlit (glTF 2.0 section 3.7.2.1; Khronos glTF 2.0 Specification, https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html), checked with the Khronos glTF validator and read back by gltf/pbr; the animated USDZ writes them as `UsdGeomPoints` and `UsdGeomBasisCurves` under their animated node, unskinned (UsdSkel binds meshes); a data primitive's `mode` (glTF names or 0 to 6) reaches every writer, and `sceneOfGLB` keeps a GLB's modes. Bundles: the Godot bundle keeps the GLB's points and lines as written (Godot's `Mesh.PrimitiveType` has POINTS, LINES and LINE_STRIP, https://docs.godotengine.org/en/stable/classes/class_mesh.html). Godot 4.7.2 (official build, its own `GLTFDocument` import run headless on 2026-11-15) keeps them: a GLB from `exportGLB` with a triangle, an attached line, a free line loop and a point cloud came back as one MeshInstance3D surface each, `surface_get_primitive_type` 3 (triangles), 1 (LINES) and 0 (POINTS), the line in the triangle's mesh as surface 1, every vertex kept, `KHR_materials_unlit` read as an unshaded StandardMaterial3D, and `point_size` left at 1, as Godot reads no width from glTF. The Unity profile refuses them with code `unsupported`, as it takes one atlas-bound triangle mesh; Roblox meshes are triangles (Roblox Creator Hub, mesh specifications, https://create.roblox.com/docs/art/modeling/specifications), so `exportRobloxGLB` warns, now through the caller's `onWarning`; the Unreal script imports the GLB the caller passes. What Unreal's Interchange glTF import does with POINTS and LINES primitives has no published source: Epic's pages "Importing glTF Files into Unreal Engine" (https://dev.epicgames.com/documentation/en-us/unreal-engine/importing-gltf-files-into-unreal-engine) and "glTF File Format Support in Unreal Engine" (https://dev.epicgames.com/documentation/unreal-engine/gltf-file-format-support-in-unreal-engine), both for Unreal Engine 5.9 and read on 2026-11-15, do not mention primitive modes, and Unreal is not run here, so nothing is claimed for it. glTF has no line width (glTF 2.0 section 3.9.7); the widths of `@margoengine/lines` and the sizes of `@margoengine/points` go in primitive extras (see the plugin row below). A strip's original mode is not kept, only its segments (OBJ and USD join them back into polylines). glTF gives a point or line no size, so USD writes a constant width, `lineWidth` (default 0.01 scene units). AR Quick Look is not known to draw Points or BasisCurves; not tried on a device. The other rivals' exporters were not compared for points and lines. | `exportModel` (`@margoengine/exporters/model`) keeps them as glTF. |
-| Skin from melanin and blood (`@margoengine/materials/skin` `skinColor`, `skinReflectance`, `skinProfileOf`, `skinTones`, `skin({ melanin })`, sheet row 15, 2026-11-18; colour fixed 2026-11-29) | Measured (packages/materials/test/skin-measured.test.js; colour CIE 1931 2 degree observer under D65 from the CIE's own tables, `skinColor` within 0.012 CIELAB of the test's 5 nm sum): the diffusion code gives Jensen et al. 2001's measured skin Rd within 0.012; the least-squares physiology inside the published ranges (melanin to 0.5, blend 74% eumelanin as Del Bino et al. 2015 measure, dermal blood 0.001 to 0.1, oxygen 39 to 99.3%) comes within 0.013 to 0.020 rms of each of the five fairest NIST forearm spectra (Cooksey et al. 2017) and 0.4 to 1.0 CIELAB units of their colour; the default skin, mirror included, is L* 65.8, a* 10.6, b* 14.2 (the old default 67.4, 7.9, 12.7), 1.7 units in a* and b* from the mean of 960 Caucasian measurements (Xiao et al. 2017; old 2.2), and read through an 8 mm port 1.9 from the archive's `light` cheeks; the six `skinTones` presets, each the fit to its ITA group's mean cheek in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025, 2,511 cheeks) read through an 8 mm port, come within 0.9 to 2.2 units of it (the committed model's best 3.4 to 7.8), spectra within 0.009 rms; any melanin between the presets at the default blend, blood and oxygen lands 1.4 to 2.3 units from the measured cheeks of its ITA down to -15 (the two-layer model 1.8 to 7.2, the grey committed one 5.5 to 12.1), and a physiology halfway between two neighbouring presets lands within 2.5 of the cheeks at its ITA; every ethnic group (Caucasian, Japanese, Chinese, Thai, Iraqi, Arabian, South Asian, African; inner arm and cheek) within 0.3 to 2.5 units and 0.024 rms; dark skin is mostly eumelanin (free-blend fits take 85 to 100%) and its blue to red ratio falls with melanin to 0.11 at 0.3 (the darkest NIST forearm 0.20; the old model rose to 0.38 past melanin 0.05); the ColorChecker light-skin patch within 2.4 and the dark patch within 3.9 in range (were 5.8 and 4.7); the fitted Gaussians hold the model's multipole profile within 0.025 of the light at radii 0.05 to 3 mm for melanin 0.002 to 0.3; the published profile's red median is 1.5 times the model's for fair skin and 4.6 times at melanin 0.3; the model's median reach is within a factor of 2.5 of Christensen and Burley 2015's Monte Carlo fit for the same dermis. On the GPU (RTX A6000, WebGPU and the WebGL2 layer) a 5 mm sphere at melanin 0.3 matched its own table within an 8-bit step and 1% (run before the three-layer change, not rerun). | Three layers: melanin only in the top 0.075 mm (Sandby-Moller et al. 2003; Jonasson et al. 2023), 0.175 mm of papillary dermis with the epidermis's scattering and no blood, and the blood's dermis at half that scattering. The colour and spectrum are exact transport (adding and doubling, Henyey-Greenstein with van Gemert's anisotropy, delta-M, 10 directions); the profile and an instrument's port share are multipole diffusion, the top 0.25 mm diffusing as one slab of mean absorption (thinner than a red free path), which overstates the total light by 5 to 23% for fair skin and up to 2.9 times at melanin 0.3. `skinReflectance(p, { aperture, illuminated })` models a spectrophotometer's port: the light that leaves past the read spot is lost, about 6% of fair skin's red at 650 nm through an 8 mm port, and the archive comparisons use it (the archive's cheeks were read at 3 mm or 8 mm, not recorded per dataset; the 8 mm is assumed). Jacques's bloodless-skin baseline keeps its exponential blue term and drops its constant 0.0244 / mm (unpublished rat skin; 2 to 7 times the in vivo dermal absorption at 650 to 700 nm, Jonasson et al. 2023), replaced by measured water. No oil layer (the highlight stays GGX at index 1.4). About 40 ms a `skinColor` call and 80 ms a ported `skinReflectance` on the workstation. | Dark skin needs more blood than skin holds: below ITA -15 melanin alone at the default 1.3% blood lands 2.7 to 4.4 units from the measured cheeks, and the `dark` preset's fit takes the range limits, 10% blood at 39% oxygen (measured dermis about 1%; cause open, not the melanin exponent, a thinner epidermis or vessel packaging, all tried). The model's red runs high for pale, low-blood skin: against NIST's fair forearms it reflects 0.02 to 0.04 too much at 660 to 700 nm and 0.02 to 0.03 too little at 620 nm, and every inner-arm fit takes the lowest oxygen in range, 39% (a 3 mm port does not remove it). At the default oxygen the skin is 1.2 to 2.2 a* less red than the measured cheeks of its ITA. No open measured spectra or CIELAB of Hispanic or Latino skin were found (de Rigal et al. 2010's Mexican group is not open), so that tone is placed only by the Mexican median ITA of 15.4 (PRODER 2019), inside `tan`. The ColorChecker dark patch (ITA about -40) is reached only with 10% blood. The published profile used without the four numbers is d'Eon and Luebke's face skin; Jensen's measured forearm skin reaches about three times further. A profile is fitted once per `skin()` call (about 10 ms) and its table belongs to that feature. | Use `skinTones` for a tone, or paint redness with the material's `color` or `map` over `skinColor`; give each skin tone one `skin()` and share it across that person's materials; compute `skinColor` once per skin tone, not per frame; compare measurements with `skinReflectance` read through the instrument's port. |
+| Skin from melanin and blood (`@margoengine/materials/skin` `skinColor`, `skinReflectance`, `skinProfileOf`, `skinTones`, `skin({ melanin })`, sheet row 15, 2026-11-18; colour fixed 2026-11-29) | Measured (packages/materials/test/skin-measured.test.js; colour CIE 1931 2 degree observer under D65 from the CIE's own tables, `skinColor` within 0.012 CIELAB of the test's 5 nm sum): the diffusion code gives Jensen et al. 2001's measured skin Rd within 0.012; the physiology inside the published ranges (melanin to 0.5, blend 74% eumelanin as Del Bino et al. 2015 measure, dermal blood 0.001 to 0.1, oxygen 39 to 99.3%) fitted to spectrum and colour together comes within 0.017 to 0.025 rms of each of the five fairest NIST forearm spectra (Cooksey et al. 2017) and 0.3 to 0.8 CIELAB units of their colour; the default skin, mirror included, is L* 66.2, a* 10.3, b* 13.7, 1.6 units in a* and b* from the mean of 960 Caucasian measurements (Xiao et al. 2017), and read through an 8 mm port 2.4 from the archive's `light` cheeks; the six `skinTones` presets, each the fit to its ITA group's mean cheek spectrum and colour in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025, 2,511 cheeks) read through an 8 mm port, come within 0.1 to 0.5 units of it, spectra within 0.010 rms, at 1.5 to 2.6% dermal blood (`dark` 2.6% at 58% oxygen; it took 10% at 39% before the surface fix); any melanin at the default blend, blood and oxygen lands within 0.1 to 2.5 units of the measured cheeks of its ITA in every bin, the darkest included: 0.74, 0.14, 0.42 for the bins below -45, -45 to -30 and -30 to -15 (were 5.96, 4.07, 2.88), 0.58 to 2.48 above (were 1.35 to 2.29; the two-layer model 1.8 to 7.2, the grey committed one 5.5 to 12.1), and a physiology halfway between two neighbouring presets lands within 2.5 of the cheeks at its ITA; every ethnic group (Caucasian, Japanese, Chinese, Thai, Iraqi, Arabian, South Asian, African; inner arm and cheek) within 0.1 to 2.8 units and 0.024 rms, the African cheek at 2.8% blood (was 6.2%); dark skin is mostly eumelanin (free-blend fits take 85 to 100%) and its blue to red ratio falls with melanin to 0.11 at 0.3 (the darkest NIST forearm 0.20; the old model rose to 0.38 past melanin 0.05); the ColorChecker light-skin patch within 1.2 and the dark patch within 3.6 in range (were 5.8 and 4.7); the fitted Gaussians hold the model's multipole profile within 0.025 of the light at radii 0.05 to 3 mm for melanin 0.002 to 0.3; the published profile's red median is 1.5 times the model's for fair skin and 4.6 times at melanin 0.3; the model's median reach is within a factor of 2.5 of Christensen and Burley 2015's Monte Carlo fit for the same dermis. On the GPU (RTX A6000, WebGPU and the WebGL2 layer) a 5 mm sphere at melanin 0.3 matched its own table within an 8-bit step and 1% (run before the three-layer change, not rerun). | The surface is the stratum corneum, index 1.51 in vivo (Tearney et al. 1995), an incoherent film over the tissue's 1.4: 4.26% of a normal beam is reflected as a mirror (`skinSurfaceReflectance`; 4 to 7% is measured on skin of every colour, Scheuplein 1964, Anderson and Parrish 1981), where Donner and Jensen's 1.4 reflected 2.8%; a d/8 instrument reads it on top, and on dark skin, whose diffuse blue is 2 to 3%, the missing 1.5% had sent the fits to excess deoxygenated blood. Three layers: melanin only in the top 0.075 mm (Sandby-Moller et al. 2003; Jonasson et al. 2023), 0.175 mm of papillary dermis with the epidermis's scattering and no blood, and the blood's dermis at half that scattering. The colour and spectrum are exact transport (adding and doubling, Henyey-Greenstein with van Gemert's anisotropy, delta-M, 10 directions); the profile and an instrument's port share are multipole diffusion, the top 0.25 mm diffusing as one slab of mean absorption (thinner than a red free path), which overstates the total light by 5 to 23% for fair skin and up to 2.9 times at melanin 0.3. `skinReflectance(p, { aperture, illuminated })` models a spectrophotometer's port: the light that leaves past the read spot is lost, about 6% of fair skin's red at 650 nm through an 8 mm port, and the archive comparisons use it (the archive's cheeks were read at 3 mm or 8 mm, not recorded per dataset; the 8 mm is assumed). Jacques's bloodless-skin baseline keeps its exponential blue term and drops its constant 0.0244 / mm (unpublished rat skin; 2 to 7 times the in vivo dermal absorption at 650 to 700 nm, Jonasson et al. 2023), replaced by measured water. No oil layer; the renderer's GGX highlight takes the same surface, F0 `skinSurfaceReflectance` 0.0426. About 40 ms a `skinColor` call and 80 ms a ported `skinReflectance` on the workstation. | `intermediate` and `tan` fit at the top of the oxygen range, 99.3%, and at the default oxygen the lighter skin (ITA 0 and up) lands 1.4 to 2.5 units from the measured cheeks, 1.4 to 2.5 a* less red; blood in the papillary dermis (the upper 0.2 mm of dermis holds 1.1% in vivo, Jonasson et al. 2023) brings every bin within 1.3 at the defaults, but unpackaged its Soret band takes 0.03 to 0.06 of reflectance at 400 to 440 nm that measured skin keeps, and packaged in 5 or 10 um vessels it breaks the inner-arm fits (3.2 to 4.2 units), so it is not used. The model's red runs high for pale, low-blood skin: against NIST's fair forearms it reflects 0.02 to 0.04 too much at 660 to 700 nm and 0.02 to 0.03 too little at 620 nm, and most inner-arm fits take the lowest oxygen in range, 39% (a 3 mm port does not remove it). No open measured spectra or CIELAB of Hispanic or Latino skin were found (de Rigal et al. 2010's Mexican group is not open), so that tone is placed only by the Mexican median ITA of 15.4 (PRODER 2019), inside `tan`. The ColorChecker dark patch (ITA about -40, compared with `skinColor`, no mirror) is reached only within 3.6 and with 10% blood (the archive's measured cheeks of that ITA are reached at default blood). The published profile used without the four numbers is d'Eon and Luebke's face skin; Jensen's measured forearm skin reaches about three times further. A profile is fitted once per `skin()` call (about 10 ms) and its table belongs to that feature. | Use `skinTones` for a tone, or paint redness with the material's `color` or `map` over `skinColor`; give each skin tone one `skin()` and share it across that person's materials; compute `skinColor` once per skin tone, not per frame; compare measurements with `skinReflectance` read through the instrument's port. |
 | Measured materials library (`@margoengine/materials/presets` `metal`, `dielectric`, `surface`, `materials`, 2026-11-28) | Measured (packages/materials/test/measured-library.test.js): 81 rows, 58 measured, 22 derived, 1 art; every F0 and albedo within 0.002 of its source data through the spectral integrator, n and k within 0.1 percent, IOR within 1e-4, Abbe within 0.1. Real GPU (measured-library-browser.mjs): every row renders on a sphere on WebGPU and the WebGL2 layer. | By method: F0 at normal incidence only, so a metal's edge tint is the Schlick curve of its F0, not its n and k at grazing angles; colours under a 6504 K black body, not D65 or the scene's light; gold's red (1.025) is clamped into sRGB; surface albedo is the mean of a few lab samples, often powders or cut slabs; roughness is art for every row; core `PbrMaterial` ignores `ior` (F0 0.04), only `Material` of this package reads it. | A metal under warm or cool light is slightly off its true colour; a material's look varies more in the world (wetness, dirt, age) than one row shows. Snow and frost spectra are modelled. Missing: bronze (stand-in, art), carbon steel (iron, derived), fabric, leather, opaque plastics, paints other than black and olive, lime mortar, wet soil, weathered and oak wood. | Tint or roughen a row with the spread options; use `@margoengine/materials/skin` for skin; give glass and water transmission with `dispersion` 20 / abbe. |
 | Eye optics (`@margoengine/materials/eye`, sheet row 15, 2026-11-18) | Measured: the defaults (cornea 7.8 mm on a 12 mm globe, iris 3.6 mm behind the apex, aqueous 1.336) trace an entrance pupil 1.133 times the real one within 0.015 (Le Grand's eye, Atchison and Smith 2000; the eyeball's own sphere gave 1.07), and the frame's pupil edges match the trace within 2.5 pixels head on and at 0.4 radians, on an RTX A6000, WebGPU and the WebGL2 layer; the tear film's catchlight on the white lands within 3 pixels of the mirror point and covers fewer than 12 pixels over half its peak, where a dry white of roughness 0.5 stays below 0.01 at that pixel. | One refraction on the cornea's front with the aqueous index (the thin cornea's two faces nearly parallel), on a sphere whose apex is the mesh's: the mesh is not moved, so the cornea does not bulge in silhouette. The tear film is one smooth GGX coat (index 1.337, Craig et al. 1995) at the cornea's roughness, not a thin film with interference. | The eye's silhouette stays the mesh's sphere. | Model the corneal bulge in the mesh for profile shots. |
 | Eye layers and skin scatter radii (`@margoengine/materials/eye` `limbus`, `limbusWidth`, `veins`, `meniscus`, `stroma`, `crypts`, `lidHeight`, `lowerLidHeight`; `/skin` `skin({radius, albedo})`, `burleyScale`, `besselK0`, `skinMeanFreePath`, 2026-11-29) | Closed forms (packages/materials/test/eye-skin-shading.test.js): Burley's profile integrates to 1 within 0.001 in every colour, its 1-D marginal too for d 0.3 to 2.5 mm; K0 matches its integral within 2e-6; the slab transmittance 0.25 e^(-t/d) + 0.75 e^(-t/3d) matches the profile integrated over the back plane within 0.001 at 0.2, 1 and 3 mm; the table keeps int D dtheta = 1 within 0.02 on every curvature row checked; the cornea's refraction meets Snell's law within 1e-12 from 5 to 80 degrees. The limbal ring's default darkness and width are measured on a close-up photograph (the ring keeps 0.44 of the white's light). Rendered on this laptop's GPU through WebGPU (examples/eye-skin.html): shaders compile and draw, no device errors. | The veins and crypts are procedural (hashed spokes and blobs), not measured vessel maps; the meniscus is a strip of the eye's surface whose normal turns through 90 degrees, not geometry, so it shows no thickness in silhouette and no refraction; the deeper iris layer is the same picture darkened, seen along its own refracted ray. Burley's scale uses one albedo per colour for the whole table, not the per-pixel colour; Christensen and Burley's searchlight fit (mean free path in the volume) is the one used. | Judged against a CC BY-SA 4.0 close-up photograph (Wikimedia Commons, Human_eye_close_up.jpg): the procedural iris lacks the photograph's fine fibres and coloured collarette (pass `irisMap` for a hero eye); the white lacks the photograph's bluish shading and wet pink lid margin and caruncle (the lids are skin); no lashes in the example. No realistic head mesh is in the public repository, so the frame test is an eyeball in engine-built lids, not a face; the skin was not judged on a face. Not yet run on the WebGL2 layer. | Pass a photographed `irisMap`; add lashes with `hairCards()`; for skin, pass `radius` and `albedo` from the material's own colour. |
@@ -13778,6 +13778,8 @@ The same holds for glTF models with BLEND parts (KB1824, 2026-11-11): Khronos Gl
 
 GrassScatter no longer hits it (KB-SCATTER-COVERREPEAT1, 2026-11-29): its covered rings blended a field of blades that overlap within one draw, so every 4x meadow shot differed from render to render on NVIDIA (Above the Treeline: 14 to 75 pixels, one level, all in the grass). On a multisampled target they now take alpha to coverage, unblended, and repeat bit for bit (`packages/scatter/test/grass-repeat.browser.mjs`, 4x and 1x).
 
+Weather's rain and snow no longer hit it where a post capture is attached (KB-WEATHER-RAINREPEAT1, 2026-11-29): their streaks and flakes overlap one another in one draw, so Last Tram's roof still at 4x drew 52 pixels one level apart between two renders on the RTX A6000. On a multisampled frame with a 4x scene capture (Tonemap, Bloom, PostStack, SSAO, TAA) they now blend at one sample into an rgba16float layer of the frame's size, test depth in the shader against each of the capture's four samples (alpha scaled by the share in front), and the layer is laid over the frame by one full-screen draw; two renders of that still are the same bytes (`tests/last-tram-rain-repeat.browser.mjs`), and a raw-API page shows the method repeats where the straight blend does not (`scripts/reference-rendering/overlay-layer-repeat.html`: 17 of 23 frames differ blended into 4x, 0 of 23 through the layer). Against the straight blend the still keeps its mean luma (47.930 both) and 2,284 of 2,073,600 pixels move by more than 2 levels (215 by more than 8, at most 23), on streak edges, which the layer rasterizes at one sample. A canvas-only 4x frame with no capture has no readable depth, so its particles still blend straight in; capture at one sample there for byte-exact frames. Hail, the rain effects (`WeatherFX`) and star fields (`/astro`) draw through the same overlay and do not pass the depth yet.
+
 ## Shot tool masks (tools/shot, 2026-11-14)
 
 The `sky` and `water` masks of `tools/shot` (docs/shots.md, Masks) split the pixels with no geometry at a flat plane
@@ -17987,7 +17989,8 @@ accepted differences:
 - Submerged sources may each use a fixed first-order half-life for their own oil component. In the 2 °C, 15 mg/L McFarlin offshore experiment, a reactive fraction of 0.37521884 with a rate of 0.12861086 per day comes from a two-parameter least-squares fit to the September collection. The October collection supplies the held-out means of 16%, 28% and 41%. The solver predicts 17.80%, 27.15% and 36.50% loss at days 5, 10 and 28. RMS error is 2.84 percentage points, versus 15.71 for the paper's whole-oil first-order rate from September. The first two fall within the October triplicate standard deviations of 4.6 and 3.1 points. Day 28 misses the 0.02-point sample scatter. The closed-pool and dispersed-source losses share a ledger query. The model takes fixed rates and leaves concentration-dependent microbial growth, abiotic pathways, temperature scaling and reactions in the bed or at the surface outside this tier. [McFarlin et al. (2018), Table 1](https://doi.org/10.3389/fmicb.2018.01788) · [Nordam et al. (2020), component kinetics](https://doi.org/10.1016/j.chemosphere.2020.126836)
 - Dissolution can replace mixed water with clean water at a prescribed volumetric flow. The accepted dissolved mass drains at flow divided by pool volume. Outflow and biodegradation draw from that same concentration and are recorded separately. The two-reservoir test compares both against the exact solution and checks mass closure and replay. The pool follows the slick and uses a constant volume. Export is a cumulative mass, without downstream transport. Absolute concentrations in the Kasitsna Bay tanks depend on the interfacial transfer and concurrent oil-air loss. Those processes need separate inputs for a measured comparison. [Mackay and Leinonen (1977), dissolution](https://www.publications.gc.ca/collections/collection_2019/eccc/en42-1/En46-3-77-19-eng.pdf) · [Payne et al. (1983), flow-through experiment](https://doi.org/10.7901/2169-3358-1983-1-423)
 - Eight held-out dissolved naphthalene means from the summer Kasitsna Bay tanks give 9.62 µg/L RMS error with through-flow versus 40.39 µg/L with a closed pool. The comparison uses 2.8 m³ of water, 15.5 L/min through-flow, a 16 L release, the report's 1.6 m² nominal slick, and the separate La Jolla experiment's chamber input. The measured 4 h peak is 21.3 ± 7.6 µg/L from three tanks. The model gives 3.03 µg/L at 4 h and 8.04 µg/L using the whole physical tank area. At 12 days it gives 3.48 µg/L at nominal area versus 0.111 ± 0.14 µg/L measured. The chamber and pond rates are cross-regime sensitivity inputs. The late measured decline includes loss to air. This comparison leaves the concentration validation open. [Payne et al. (1984), Tables 5-6, 5-13 and 5-18](https://espis.boem.gov/Final%20Reports/1404.pdf)
-- Soluble components can evaporate while exchanging with water. The prescribed overall oil-side velocity assumes clean air and an initially well-mixed oil volume. It uses the same area as oil-water exchange. The two-reservoir step integrates each competing loss separately before updating the accepted mass ledger. The 3 and 21 °C La Jolla transfer inputs give 2.63 and 0.81 µg/L on day 12 in the independent Kasitsna tanks versus 0.111 ± 0.14 µg/L measured. RMS errors are 9.60 and 10.09 µg/L. The 21 °C case improves the late concentration from 2.89 µg/L with the same partition and no air loss. This is a sensitivity check across different chamber conditions. Loss from water directly to air and a water-side transfer measurement for the wave tanks remain open. [Payne et al. (1984), §§4.3, 5.4.8 and Tables 5-18, 5-24](https://espis.boem.gov/Final%20Reports/1404.pdf)
+- Soluble components can evaporate while exchanging with water. The prescribed overall oil-side velocity assumes clean air and an initially well-mixed oil volume. It uses the same area as oil-water exchange. The two-reservoir step integrates each competing loss separately before updating the accepted mass ledger. The 3 and 21 °C La Jolla transfer inputs give 2.63 and 0.81 µg/L on day 12 in the independent Kasitsna tanks versus 0.111 ± 0.14 µg/L measured. RMS errors are 9.60 and 10.09 µg/L. The 21 °C case improves the late concentration from 2.89 µg/L with the same partition and no air loss. This is a sensitivity check across different chamber conditions. The wave tanks' own water-side transfer remains unmeasured. [Payne et al. (1984), §§4.3, 5.4.8 and Tables 5-18, 5-24](https://espis.boem.gov/Final%20Reports/1404.pdf)
+- Dissolved components can volatilize through a separate fixed uncovered water area. The solver integrates the vapour from both interfaces and the two other water losses from the same coupled concentrations. In the Kasitsna sensitivity check, independently reported stirred-water naphthalene half-residence at room temperature (380 ± 52 min at 0.225 m depth) implies 6.02–7.92 µm/s aqueous transfer. Applied at 2.86 m² uncovered area, this yields 9.70–9.73 µg/L RMS error, versus 9.60 using oil-air transfer alone. Concentrations are 2.89–2.92 µg/L at 4 h and 2.43–2.48 µg/L at day 12. Both still miss the triplicate tank scatter. The stirred-water laboratory inputs bound this sensitivity case. Different mixing, seawater temperature, evolving oil coverage and droplet surface area leave the field comparison open. [Klöpffer et al. (1982)](https://doi.org/10.1016/0147-6513(82)90036-7) · [Payne et al. (1984), Table 5-13](https://espis.boem.gov/Final%20Reports/1404.pdf)
 - Native parcel diffusion moves Philox counter rounds and the subsequent Box–Muller pinned transforms into optional Rust Wasm. The rest of the solver samples its normal water, bed and wind callbacks in order. TracerSolver submits no more than 4,096 active slots per batch. The packaged test drives three real helpers plus the caller, with 21,495 moving slot updates, 107,450 paired Philox rounds and 64,485 normal values. Native and TypeScript output compare bit for bit through signed-origin replay.
 - Signed cells for explicitly supplied water and wind are independent of the tracer cell. A callback returning an invalid velocity raises a code and fix link. A failed step leaves accepted particles, budgets and owned ports byte-identical. The rollback journal stores only occupied ordinary rows, the reserved slick and droplet rows, and ledgers and bed stock. Restoring a partially filled run keeps the unused rows empty. Both Wasm variants cost 6,901 B raw and 2,651 B gzip. Brotli is 2,405 B plain and 2,403 B shared. Core and stage receive zero bytes.
 - The separate taconite cutaway starts with a live cargo hold and a sealed control. The live hull released 131.09 kg through its breach field. At 4.2 s the scene draws 25.85 kg of suspended fines and 104.50 kg of settled pellets from their accepted locations. The fines move 2.43 m downstream. Each renderer replays its complete accepted state and pixels exactly. The original EF-11 edit and direct measurements of lifting by a ray remain open.
@@ -18999,6 +19002,67 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Fauld outdoors, Dune Coast and Fauld's sky shots draw on Neutral, which zeroes the blue channel of warm-lit colour (KB-SCENES-NEUTRALCLIP1, sky, scenes)
+
+- **Repro:** `tools/shot/shots/timber-valley-rail-line.json` probe `mid` (fire and smoke light), rendered three ways:
+  the look family as shipped (AgX), with the sky row `'tonemap.curve': 'neutral'`, and with `'linear'` at
+  `tonemap.exposure` -1 and `grade.saturation` 1 (shot variants and `frames3.mjs` in the lane-A worktree's
+  `.lane/tone/`). Under Neutral 55.9 percent of the frame's non-dark pixels have a channel at 0 and 71.4 percent of the
+  fire-lit pixels have blue at 0 (flames go a flat yellow, `220,165,1`); under AgX 0.03 and 0.0 percent; in the
+  linear frame 0. Crown saturation (median, display): scene 0.69, AgX 0.82, Neutral 1.00. Applying each curve per pixel
+  to the linear frame on the CPU (`packages/shared` `pbrNeutral`, `agx`) gives the GPU frames' crown/sky luminance
+  ratio within 0.001 (AgX 0.053, Neutral 0.061, scene 0.076).
+- **Cause:** Khronos PBR Neutral subtracts a toe offset from every channel below 0.08 (up to 0.04), meant to keep a
+  product's base colour 1:1 under grey light (Khronos Group, "PBR Neutral Tone Mapping", 2024,
+  https://github.com/KhronosGroup/ToneMapping); under warm sun, fire or a warm white balance the smallest channel is
+  small everywhere, so it goes to 0 and the colour sits on the gamut edge. AgX forms colour per channel in a wider
+  working space and runs bright colour toward white (T. J. Sobotka et al., AgX, Blender 4.0 default view transform,
+  2023), so it keeps the blue. A video camera chain (ITU-R BT.709-6, 2015, OETF; ITU-R BT.1886, 2011, display;
+  R. W. G. Hunt, The Reproduction of Colour, 6th ed., 2004, ch. 6 on system gamma) also darkens crowns far more
+  (crown/sky 0.016), so neither curve is a camera, but only Neutral loses a channel.
+- **Where Neutral still reaches:** `SCENE_PRESETS` and `sunScene` name no curve, so every `PresetScene` keeps
+  Tonemap's default: `fauld-world.ts` (Fauld outdoors), `dune-coast.ts`, and `fauld-tunnels.ts`' sky branch (its
+  no-sky branch uses AgX, so one film switches curve between shots). The showcase films (film.js) and Timber Valley
+  (since KB-SCENES-TVTONE1) use AgX.
+- **Fix (waiting on a default decision):** give those presets `curve: 'agx'` (`ScenePreset.tonemap.curve`, added
+  for this), or give the three scenes AgX in their own attach. The measured weak spot of AgX here: the lit dry grass
+  reads pale grey rather than straw, so judge the grass on the next stills after the switch. Fauld shots move when their
+  stills are next made (stills gate).
+
+### Fixed 2026-11-29: Timber Valley's look family never reached its Tonemap, so the valley drew on Neutral with no vignette, dither or saturation (KB-SCENES-TVTONE1, scenes, sky)
+
+- **Repro (before):** attach Timber Valley (look `animatedFeature`, the default) and read `parts.preset.tonemap.options`:
+  no `curve` (Tonemap's default Neutral), no `vignette` or `dither`, and no Grade, so `grade.saturation` 1.12 went
+  nowhere. `TONEMAP_LOOKS.animatedFeature` names AgX, vignette 0.15, dither 1 and saturation 1.12.
+- **Cause:** the valley gave `applyLookFamily` only the `sky` target (with the Tonemap inside it); the sky rows carry no
+  curve, vignette or dither, and the family's tonemap look is written only through the `tonemap` target, which it left
+  out. The sky table also had no curve row, so a shot could not set the curve either.
+- **Fix:** `lookTargets` (exported from `@margoengine/scenes/timber-valley`) gives the family both targets, with a
+  `Grade` the valley now adds to the preset's Tonemap (`parts.grade`). The sky table gains `tonemap.curve` (null by
+  default: the Tonemap keeps its curve, so shot rows never undo the family's), and `ScenePreset.tonemap` may name a
+  curve (the four presets do not, so Fauld outdoors and Dune Coast keep Neutral until measured stills say otherwise).
+  Tests: `packages/scenes/test/timber-valley.test.js` (KB-SCENES-TVTONE1), `packages/sky/test/settings.test.js`
+  (tonemap.curve), `packages/sky/test/scenes.test.js`.
+
+### Fixed 2026-11-29: a look family put a golden-hour or night frame back at exposure 0 (KB-SCENES-FAMILYEXPOSURE1, scenes)
+
+- **Repro (before):** `PresetScene.attach(engine, sunScene(az, 10))` gives exposure 1.5 (2 at night); then
+  `applyLookFamily('animatedFeature', { sky: { sky, tonemap } })` leaves `tonemap.options.exposure` 0.
+- **Cause:** the sky and tonemap rows write every value, a row left out at its default, and no family sets
+  `tonemap.exposure`, so the default 0 replaced the scene's exposure. A family is a picture style, not an exposure.
+- **Fix:** `applyLookFamily` puts each display's exposure back after the family unless the family sets one. Test:
+  `packages/scenes/test/look-family.test.js` (KB-SCENES-FAMILYEXPOSURE1).
+
+### Fixed 2026-11-29: one shot sky row moved Timber Valley's sun to the clock's noon and undid the look family (KB-SCENES-SHOTROWS1, scenes)
+
+- **Repro (before):** a Timber Valley shot with `settings: { sky: { 'tonemap.contrast': 1.1 } }`: the sky's
+  `sunDirection` was deleted (the clock's noon lit the frame), the warm key went back to 6500 K, and the cloud layer
+  and exposure went to the row defaults. No landed shot had sky rows, so no film showed it yet.
+- **Cause:** `applySettings` wrote the shot's rows straight through `applySkySettings`, which takes every row left out
+  at its default.
+- **Fix:** `applyFamilySky(name, target, rows)` (`@margoengine/scenes/look-family`) writes rows over the family in use,
+  keeping the scene's clock, sun, cloud layer and exposure unless the rows name them; the valley's `applySettings` uses
+  it. Test: `packages/scenes/test/look-family.test.js` (KB-SCENES-SHOTROWS1).
 ### Open 2026-11-29: light hair's hashed shadow freckles the skin at the hairline in a close-up (KB-HUMANS-HAIRSHADOWDOTS1, materials, shadows)
 
 - **Repro:** the CC old man (`civ_old_man`, converted GLB) through `addPerson` with `hairParts` white hair
@@ -19130,6 +19194,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the radiance's mip moved the boards' radiance from 0.00034 to 0.00033 and the far to near ratio from 1.31 to 1.24;
   widening the environment BRDF as well gave 0.86 by losing about 17 percent of the energy each facet keeps. Neither
   touches the n . v gap, so neither landed.
+- **Measured again (2026-11-29, the same tele3 frames, alder x 460 to 560, y 110 to 530, each debug output divided by
+  a frame drawing 1.0 so auto exposure cancels):** the far boards' signed n . v averages 0.24 against the near cards'
+  0.60, and 30 percent of board pixels shade with a normal facing away from the eye (near 6 percent). 58 percent of
+  board pixels see their board from behind, where n . v averages about 0.24 against about 0.44 from the front, and the
+  baked texel normals' z averages 0.59 (about 54 degrees off the board's plane normal).
+- **Also ruled out, on the GPU:** (1) `scatterCrownSide` cancelling to a normal in the board's plane when the seen face
+  is a hair off the stored normal (its `dot(b,b)>1e-6` raised to 1e-2): far n . v 0.571 to 0.586 of the near's, sky
+  reflection far over near 1.527 to 1.528. Raised to 0.3 or 1.5 it only swaps in the board's plane. (2) the tangent
+  frame's one scale for u and v (`scatterPerturb`, Schueler 2006) on the 512 x 1024 atlas, each axis normalised on its
+  own: far over near n . v 0.580, sky 1.425 (it also moves the near crown). Neither is the cause.
 - **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
   (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
@@ -19249,16 +19323,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   phase reading two frames; or the 64-bit build (rapier-parity B-02), which has no shift at all. Until then `recenter` stays
   opt-in and `locality.test.js` passes with it off. Filing only: no owner has taken it.
 
-### Open 2026-11-29: Last Tram's rain at 4x MSAA draws other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
+### Fixed 2026-11-29: Last Tram's rain at 4x MSAA drew other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
 
 - **Repro:** Last Tram's `roof` still at `msaa` 4, `supersample` 2, rendered twice (`node tools/shot/cli.mjs <shot> --stills`,
   RTX A6000, WebGPU): 52 pixels differ by one level, every one on a rain streak (bounding box 319, 299 to 503, 439);
-  the other ten films that load on this machine repeat byte for byte at the same settings.
-- **Cause (likely, the class of KB-SCATTER-COVERREPEAT1 and KB5700f):** `@margoengine/sky/weather`'s `Weather` draws its
-  26,000 rain streaks (`opacity` 0.31) blended by over in one draw, and the streaks overlap; NVIDIA blends fragments
-  that overlap within one draw at 4x in another order from render to render. Not yet proven on a raw-API page.
-- **Held:** `last-tram.shot.json` keeps `msaa` 1 (at `supersample` 2) while this is open
-  (`tests/showcase-film-capture.test.js`).
+  reproduced again before the fix, the same 52 pixels' box.
+- **Cause:** `@margoengine/sky/weather`'s `Weather` drew its 26,000 rain streaks (`opacity` 0.31) blended by over in one
+  draw through the shared `ParticleOverlay` (`packages/shared/particle-overlay.js`), and the streaks overlap; NVIDIA
+  blends fragments that overlap within one draw at 4x differently from render to render (KB5700f). Proven on a raw-API
+  page, `scripts/reference-rendering/overlay-layer-repeat.html` (rgba16float 4x, an opaque ground, a folded blended grid
+  at alpha 0.31): blended straight into 4x, 17 of 23 frames differ; blended at one sample into a layer laid over the
+  frame once, 0 of 23; adding into integers by atomics, 0 of 23.
+- **Fix:** given the scene's depth on a multisampled frame, `ParticleOverlay` blends the particles at one sample into a
+  cleared rgba16float layer (colour by over, alpha accumulating coverage: the premultiplied over of every particle in
+  draw order), each fragment testing its depth against every depth sample in the shader and scaling its alpha by the
+  share it is in front of (`layeredShader`), then lays the layer over the frame with one full-screen draw (one, one
+  minus source alpha). Over is associative, so it is the same over in the same order (Porter and Duff, "Compositing
+  Digital Images", SIGGRAPH 1984); nothing is rounded. `Weather` passes the depth of the frame's 4x scene capture
+  (`layerDepth`). The integer-atomic route was ruled out: a fragment shader that writes storage may run its writes
+  before a late depth test fails, and over is not a sum. Alpha to coverage, GrassScatter's fix, was ruled out: a
+  streak's alpha is mostly under one sample's share at 4x, so the rain would thin out.
+- **Measured:** two renders of the roof still at 4x now differ in 0 pixels; against the straight blend the mean luma is
+  the same (47.930), 2,284 pixels of 2,073,600 move by more than 2 levels, at most 23, on streak edges (docs/limits.md).
+- **Left (docs/limits.md):** a 4x frame with no post capture has no readable depth and still blends straight in; hail,
+  `WeatherFX` and `/astro` use the same overlay without passing depth yet.
 - **Tried, not landed (2026-11-29, laptop, Intel Arc 140V, which repeats either way):** alpha to coverage as `coverState`
   does for GrassScatter (Akeley 1993), Last Tram's rain options over a dark yard at 4x MSAA and supersample 2. Plain
   alpha to coverage drops every streak under one sample's share (about half the rain and every faint tail goes). With
@@ -19267,13 +19355,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   blended ones are smooth. Rain in photographs and footage is smooth, motion-blurred streaks (Garg and Nayar 2006), so
   the dithered streaks look worse and were not landed. Grass stands this because a blade is opaque at its core; a rain
   streak is faint along its whole length.
-- **Next:** keep the blend's look but make it order independent, exactly. Every streak in the draw has the same colour,
-  so the over of n streaks is `1 - exp(-sum tau_i)` of that colour, with `tau = -ln(1 - alpha)`. Add each streak's
-  tau, rounded to a multiple of 2^-10, into a multisampled r16float target (blend one + one, depth tested as now): those
-  sums are exact in half floats up to 2 (about 86% cover), so they are the same in any order. Then one per-sample
-  full-screen pass (`@builtin(sample_index)`) lays the colour over by `1 - exp(-tau)`. The WebGL2 layer can't read
-  multisampled textures, so it keeps the blend. About 3 agent hours. The repeat proof needs the RTX A6000, so do it on
-  the workstation.
+- **Regression:** `tests/last-tram-rain-repeat.browser.mjs` (`npm run test:last-tram-rain:browser`: the roof still at 4x,
+  two renders, 0 pixels apart; 52 before the fix), `packages/sky/test/particle-layer.test.js` (the layered shader and
+  the passes it draws) and `packages/sky/test/rain-msaa-repeat-check.mjs` (in sky test:gpu: rain and sleet draw through
+  the layer at 4x and repeat over four loads). Last Tram's `msaa` stays 1 until the film lane moves it to 4
+  (`tests/showcase-film-capture.test.js`).
 
 ### Fixed 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 
@@ -20059,7 +20145,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fit the schools of fish", publish only density plots (Fig 3, Fig 8, no fractions), and leave out what decides the
   outcome here: radius or width, normalized or raw sums, the start, a wall rule and a length and time scale for a
   tank. So no published model with published values reaches Fig 4A's fractions; the bounds stand. Not landed.
-  Left to Scott, with the bird misses: which bar point 2 uses for the fish.
+  Open: no published model with published values reaches Fig 4A; bar unchanged (manager, 2026-11-29: lowering it to a
+  trend would loosen it).
 
 ### Fixed 2026-11-29: a GPUFlock fish could not turn inside a tank (KB-FLOCK-FISHTURN1, LIFE-04, vfx/flocking)
 
@@ -20218,25 +20305,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   still stand 2 to 7 cm past their 15 to 21 mm reach at 10 to 13 m/s through the stride: their skin targets lie inside
   the trousers layer as the thigh swings, and the contact keeps them outside it.
 
-### Fixed 2026-11-29: a garment's measured bending was dropped, so its cloth bent by 240 Hz bend edges whatever its fabric (KB-CLOTH-BENDREAD1, physics soft, humans cloth)
+### Open 2026-11-29: `setSoftness` drops a fabric's measured bending, so clothPerson's cloth bends by 240 Hz bend edges whatever its fabric (KB-CLOTH-BENDREAD1, physics soft, humans cloth)
 
-- **Repro (before):** `SoftBodyDesc.trimesh(...).setFabric(fabric).setSoftness(240, 1)`, as `GarmentCloth` (clothPerson)
-  makes every garment: `setSoftness` replaced the whole material with `SoftBodyMaterial.uniform`, so the fabric's KES-FB2
-  bending (and with it any `bending` the caller passed) became null and the cloth bent by its bend edges at the threads'
-  spring. Doubling or quadrupling the coat's B changed nothing (KB-CLOTH-WAIST1). A flannel strip 46.2 mm past a clamp,
-  made that way at 240 Hz, hung at 84.0 degrees against the exact heavy elastica's 46.0.
-- **Cause:** `SoftBodyDesc.setSoftness` built a fresh uniform material and kept only `tearStrain`.
-- **Fix:** `setSoftness` keeps a measured `bending` set before it: such a body bends by its bending elements (Bergou et
-  al. 2006) and its bend edges rest, so the spring is its threads' alone. A body made with no bending (every other
-  caller) is unchanged. Regression: `packages/physics/tests/soft-bending.test.js`, "a trimesh given a fabric and then one
-  spring for its threads": the strip, rigid threads, settles on the elastica of B and of 2B to (d / L)^2 (46.034 degrees
-  against 46.025 at B). At clothPerson's 240 Hz the threads of that 4.4 mm strip stretch 1.5 percent (a frequency spring
-  stretches as L g / (omega d)^2), so it hangs at 46.57; at the coat's 3.5 cm cells the stretch is 0.3 percent.
-- **On the old man's coat** (30 degree stride, drawn edges growing more than 2 cm, `test-results/p6y-stride.mjs`): with the
-  bug 2,012 (worst 9.5 cm); with the default wool gabardine's measured B now read (Luible 2008, sample 5, B 0.073 / 0.063
-  gf cm^2/cm) 3,001 (worst 13.6 cm), 800 of them at the centre of the hem ring (0, 0.5, 0). The 240 Hz bend edges on
-  3.5 cm cells had held the proxy far stiffer than wool; with the wool's own bending the two-shell proxy folds at the hem
-  more, so the hem fold (KB-CLOTH-WAIST1) is now the open cause, not the bending.
+- **Repro:** `SoftBodyDesc.trimesh(...).setFabric(fabric).setSoftness(240, 1)`, as `GarmentCloth` makes every garment:
+  `setSoftness` replaces the whole material with `SoftBodyMaterial.uniform`, keeping only `tearStrain`, so the fabric's
+  KES-FB2 bending becomes null and the cloth bends by its bend edges at the threads' spring. Doubling or quadrupling a
+  coat's B changes nothing (KB-CLOTH-WAIST1). A flannel strip 46.2 mm past a clamp made that way hangs at 84.0 degrees
+  against the exact heavy elastica's 46.0; with the bending kept it hangs at 46.03 (rigid threads) or 46.57 (240 Hz
+  threads, which stretch 1.5 percent on 4.4 mm cells).
+- **Cause:** `SoftBodyDesc.setSoftness` (packages/physics/src/soft.ts) builds a fresh uniform material.
+- **Why it is open:** the fix (keep a measured `bending` across `setSoftness`, a019e2eeb7) was landed and reverted the
+  same day: clothPerson is its only caller that sets a fabric first, and its coat was tuned on the stiff bend edges. With
+  the default wool gabardine's own B read (Luible 2008, sample 5, 0.073 / 0.063 gf cm^2/cm), two cloth tests fail: at
+  bent hips the back hem of the test coat folds under to z -0.006 m (KB-SKIN-SKIRT1 wants behind -0.05), and the coat
+  settled for 1 s still moves 6.55 mm over its first 10 frames (wants under 2); the old man's coat grows 3,001 drawn
+  edges more than 2 cm through a 30 degree stride (worst 13.6 cm) against 2,012 (9.5 cm). One gabardine layer is far
+  softer than a lined overcoat (shell, lining, canvas interlining and hem facings); scaling B by 2 to 8 did not change
+  the stride count. Needed before the fix goes back: a measured bending for a lined overcoat (KES-FB2 data for
+  overcoatings and fused or sewn interlinings), a settle that brings soft cloth to rest, and the seated drape checked
+  with it.
 
 ### Open 2026-11-29: the textured old man's coat parts at the waist, its skirt crumples and its hem shows spikes (KB-CLOTH-WAIST1, humans cloth)
 
@@ -21075,12 +21162,85 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   These checks still stop elsewhere, so not every changed step has run end to end: KB-FF-TOUCH1,
   KB-DEMO-STREAMCHECKS1 and KB-EXTDEMO-FACE1. Context options are a separate hole: KB-FF-MEDIA2.
 
-### Open 2026-11-29: the extension demo check fails before its end on Edge and Firefox (KB-EXTDEMO-FACE1, scripts; found by lane D)
+### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
+
+- **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
+  (`BROWSER_EXECUTABLE=<firefox 161>`, `MARGO_BROWSER=firefox-native`, `node scripts/gpu-package-tests.mjs --serial
+  --keep-going --no-build --select=<step>`). One run each; none has been compared with Edge unless stated. The chunk of
+  shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
+- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu".
+- **procedural test:gpu:** "In-flight lost bake did not fail with a code".
+- **react test:browser:extras:** "the lowercase tag hint prints, got Error" (wrap console.error to read the text).
+- **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
+- **sciviz test:browser:2:** "Cinematic accumulation timed out".
+- **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
+- **sciviz test:browser:export-media:** "mp4 dimensions and deterministic duration".
+- **webgl2-compat test:gpu:** features-browser.mjs:131, "msaaAspects (compat) threw": this Firefox's WebGL2 has no
+  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error.
+- **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
+  "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
+  earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
+- **root test:composition:browser:** "Expected 5 scene draws, got 6".
+- **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
+- **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
+  overrides (the KB-FF-CONSTLET1 class, from the shader package's normal decoding; not yet traced to its line).
+- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869.
+- **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
+- **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
+- **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
+- **sky test:gpu:** "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}", in a run during which the Windows
+  event log shows GPU driver resets (nvlddmkm event 13), so it proves nothing until run again.
+- **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Candidate cause, not yet proven:
+  `withBoundedClose` in scripts/lib/browser.mjs kills the process tree only for a hosted Chromium.
+- **Not rerun here:** physics volumetric-solids (the physics owner's).
+- **Passed since the earlier run:** sky night and planet, stats, transitions, vfx parity, the three voxel steps and
+  sciviz export-vector, fallback and limits.
+
+### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
+
+- **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
+  fog grey brown: {clear: null, black: null}". With that assertion replaced, the next block fails: "the ash fog is a
+  neutral grey" (fog colour unset; far haze means 22, 18, 3).
+- **Cause:** 2e2a10a637 (KB-SKY-HAZEHORIZON1) made `WeatherDrive.tintFog` delete `fog.color` under a sky that draws
+  the load itself; the check still reads the colour. Open question for the fix: whether ash under such a sky should
+  read neutral grey in the frame (it reads brown), or only its sun colour should be grey. Reading the frame's red over
+  blue alone proves nothing, because the clear frame is brown too.
+
+### Fixed 2026-11-29: the extension demo check failed before its end on Edge (KB-EXTDEMO-FACE1, scripts; found by lane D)
 
 - **Repro:** main 1da619dbec, built, `node scripts/modern-extension-tests.js` (in `modern:test:extensions`): Edge 158
-  fails "Reset view did not restore the camera" (1 !== 0); native Firefox 161.0 fails earlier, "Neutral preset did not
-  reset the face" (1 !== 0). One run each, with other GPU work on the PC. Both are before the reduced-motion step.
-- **Cause:** not traced. Each compares two canvas screenshots byte for byte.
+  failed "Reset view did not restore the camera" (1 !== 0); past it, "Clip switching ignored reduced motion"; native
+  Firefox 161.0 also logged "GPUDevice is not defined".
+- **Cause:** the check drifted, not the demo. (1) Since 5feaab3d71 (KB-LOOK-TV-PENUMBRA1) the soft shadow noise turns
+  a step on every frame whose clock moves, paused or not, and the keyboard-orbit step moves the clock 100 ms: the
+  camera came back exactly (position and target equal to the digit) while 18,883 pixels of the robot and its shadow
+  differed, by up to 53. (2) eecdb001ca moved the reduced-motion step through `inMedia` and on the way made it resume
+  playback and expect a clip switch to pause it again, which the demo never did; the old step turned reduced motion
+  on a running page, waited a frame, and checked the switch kept it paused. (3) The sampling audit init script patched
+  `GPUDevice` in every document, and Firefox's first blank page has none.
+- **Fix:** the face and camera steps set the demo's `shadows.options.jitter = false` (a live option), as the fixed
+  clock already holds the body; the reduced-motion step waits a frame and checks playback is paused before and after
+  the clip switch; the audit returns where WebGPU is absent. Edge 158 passes to the end (RTX A6000).
+- **Regression:** scripts/modern-extension-tests.js itself, in `modern:test:extensions`.
+
+### Open 2026-11-29: Firefox canvas screenshots miss the latest frame in the extension demo check (KB-FF-CANVASSTALE1, scripts or below Margo; found by lane E)
+
+- **Repro:** native Firefox 161.0, `node scripts/modern-extension-tests.js` after KB-EXTDEMO-FACE1: 1 of 3 runs passed;
+  the others failed a different byte-exact step each ("Pausing reset the expression", "Expression did not return to
+  neutral", "Clip switching reset the expression", "Expression 1 did not change the face: 0").
+- **Measured:** the animator's clock and state were right at each failure. With a 500 ms wait before a second
+  screenshot the face steps passed 2 of 2 runs and the second picture matched the first, so the screenshot two frames
+  after a change can show an older frame. Waiting for `queue.onSubmittedWorkDone()` as well did not settle it (1 of 3).
+  Same shape as KB-FF-BUOYSEEK1.
+- **Cause:** not known: Firefox's canvas presentation or Playwright's BiDi capture timing. A fixed wait is not a fix.
+
+### Open 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core or stage; found by lane E)
+
+- **Repro:** native Firefox 161.0, `node scripts/modern-extension-tests.js`, once in six runs: an unhandled MargoError
+  "Graph executing" (reentrancy) from `examples/extension-demo.ts:37` (pagehide) through `stage.dispose`,
+  `engine.dispose`, `removePlugin`, `removeOwner` and `idle` in packages/core/dist/plugin.js.
+- **Cause:** not traced: a dispose that lands while the frame graph is executing, which should wait for the frame or
+  be refused with a usable route, not throw from a pagehide handler.
 
 ### Fixed 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, materials; found by KB5076)
 
@@ -21117,18 +21277,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
   which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
 
-### Open 2026-11-29: the afterlight and earth streaming checks no longer match their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
+### Fixed 2026-11-29: the afterlight and earth streaming checks no longer matched their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
 
-- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` fails "'mobile' !== 'preview'";
-  `node scripts/test-afterlight-streaming.js` fails "'100000' !== '1000000'". With the desktop modes asking for
-  `?quality=high`, earth then fails "Atomic upgrade changed the final full-map rendering" and afterlight
-  "256 !== 64" on its water segments.
-- **Cause:** partly known: a page that has measured nothing starts on the light quality tier (@margoengine/quality),
-  and neither check asks for the full one. The two later differences are not yet traced.
-- **Also:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
+- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` failed "'mobile' !== 'preview'";
+  `node scripts/test-afterlight-streaming.js` failed "'100000' !== '1000000'", then "256 !== 64" on the phone's water
+  segments; on native Firefox both then failed on "GPUCanvasContext is not defined" from their init scripts.
+- **Cause:** the checks drifted, not the demos (earth unchanged since 2026-10-24). (1) A fresh page starts on the light
+  tier (@margoengine/quality, by design since 2026-10-14), which earth reads as its phone path and which picks 100k
+  particles, and neither check asked for the full tier its desktop modes assert. (2) The sandbox uses 256 water
+  segments on every tier since 83628bdd01 (64 segments flattened the authored waves); the check still wanted 64 on
+  phones. (3) The shared load audit (`scripts/demo-load-audit.js`) and afterlight's dispatch counter patched WebGPU
+  prototypes in every document, and Firefox's first blank page has none. (4) No package.json script named either
+  check, so no gate ran them.
+- **Fix:** the desktop modes open with `?quality=high`; the water assertion is 256 everywhere; both init scripts return
+  where WebGPU is absent; `test:earth-streaming` and `test:afterlight-streaming` are root suites in
+  `scripts/gpu-package-tests.mjs`. Both pass on Edge 158 and native Firefox 161.0 (RTX A6000). The same change
+  registers two suites the registration test found unrun: `test:last-tram-rain:browser` (5ad355064c) as a root suite
+  and water's `see-through.browser.mjs` (80f84a3ee8) as `test:gpu:see-through`.
+- **Regression:** tests/demo-streaming-checks.test.js (the audit in a document with no WebGPU; both checks registered
+  and pinning the full tier); tests/gpu-browser-registration.test.js.
+
+### Open 2026-11-29: the gameplay sandbox phone page reads the wrong pixel ratio on Firefox (KB-SANDBOX-FFDPR1, examples; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
   phone page's effective device pixel ratio (line 177); not yet run on Edge.
-- **Open:** neither streaming script is named by any package.json script, so no gate ran them (the sandbox check is
-  its package's `test:browser`). Trace the differences, then add the checks to a chain.
+- **Cause:** not traced (split from KB-DEMO-STREAMCHECKS1).
 
 ### Open 2026-11-29: the buoyancy check once saw no picture change after a seek on Firefox (KB-FF-BUOYSEEK1, water test; found by KB5076)
 
@@ -22691,11 +22864,16 @@ both registry mirrors and the snapshot fingerprint.
   forward-scattered lobe in the smoke and haze drawn over the sky (not traced to its package yet). Real-disc run
   skyClip 0.548 percent (main without it 0.478; the sky mask shrank from 478,322 to 410,151 px, which raises the same
   patch's share). Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --seconds 1.1`.
-- **Rail-line and creek bounce, blowup penumbra (found 2026-11-29 on main dfafb65b67, open, not traced):** rail-line now
-  reads bounce and shadowTint "not run" on both probes (0 fully shadowed ground pixels left over 15 frames; 99.4 / 99.2
-  percent on 7acfe401ce), and blowup penumbra fails at 0.921 / 0.872 codes (bound 0.7; 0.461 / 0.512 on 7acfe401ce).
-  Main and the conifer column fix read the same, so the change is between 7acfe401ce and dfafb65b67 (14c5bd12fa's
-  pooled penumbra, 190cd6eb38's broadleaf crowns or dfafb65b67's foliage imposter).
+- **Rail-line bounce and blowup penumbra (traced 2026-11-29 to 7e107fda29, KB-LOOK-TV-PENUMBRAPLANTS1):** procedural
+  `src` swapped to 7e107fda29^, 7e107fda29 and 190cd6eb38 with every other package at main 814370bcf7 (1.1 s renders):
+  at 7e107fda29^ rail-line bounce reads 99.5 / 99.3 percent (1,078 fully shadowed ground px) and blowup penumbra 0.470 /
+  0.472; at 7e107fda29 (near conifer sprays drawn as needle shoots, not huge flat triangles) rail-line has 0 fully
+  shadowed ground pixels and blowup penumbra 0.957 / 0.913; 190cd6eb38 reads the same as 7e107fda29 to the digit.
+  Blowup (fixed): the shot rendered no `plants` mask, so `penumbra` read the needles' own detail as shadow grain
+  (the KB-LOOK-TV-PENUMBRA2 class); every timber-valley shot now renders `plants`, and blowup reads 0.545 / 0.543
+  (bound 0.7) over 36,000 ground px. Regression: `tests/shot-penumbra-plants.test.js`. Rail-line (open, a decision):
+  its old umbra came from the flat opaque spray triangles 7e107fda29 removed; under needle shoots no ground pixel is in
+  full shadow, so bounce and shadowTint cannot run (they need ground the shadow mask covers whole).
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.

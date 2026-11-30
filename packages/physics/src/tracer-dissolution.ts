@@ -12,6 +12,8 @@ export interface TracerOilSolute {
   transferVelocity: number;
   /** Effective oil-side transfer velocity to clean air, in m/s. Default zero. */
   oilAirTransferVelocity?: number;
+  /** Effective water-side transfer velocity to clean air, in m/s. Needs waterAirArea. Default zero. */
+  waterAirTransferVelocity?: number;
   /** First-order loss half-life of dissolved oil in seconds. Default leaves the dissolved mass intact. */
   biodegradationHalfLife?: number;
 }
@@ -22,9 +24,11 @@ export interface TracerOilDissolution {
   waterVolume: number;
   /** Clean water inflow and equal well-mixed outflow, in m³/s. Default zero for a closed pool. */
   waterFlowRate?: number;
+  /** Air-exposed water area in m², excluding the area covered by oil. Required for water-air transfer. */
+  waterAirArea?: number;
   /** Constituents in output order. Unlisted oil remains insoluble. Mass fractions sum to at most one. */
   solutes: readonly TracerOilSolute[];
-  /** Override the exchange area in m² for both interfaces. Default uses the evolving Fay footprint. */
+  /** Oil-covered area in m² for oil-water and oil-air exchange. Default uses the evolving Fay footprint. */
   transferArea?: number;
 }
 
@@ -44,6 +48,7 @@ interface Solute {
   fromWater: number;
   decay: number;
   toAir: number;
+  waterToAir: number;
 }
 
 export interface OilDissolution {
@@ -62,24 +67,36 @@ export function oilDissolution(
   oilVolume: number,
   first: number,
 ): OilDissolution {
-  const { solutes, waterVolume, transferArea, waterFlowRate = 0 } = options;
+  const { solutes, waterVolume, transferArea, waterFlowRate = 0, waterAirArea = 0 } = options;
   const flushRate = waterFlowRate / waterVolume;
   if (
-    !(waterVolume > 0 && Number.isFinite(waterVolume) && solutes.length > 0) ||
+    !(waterVolume > 0 && Number.isFinite(waterVolume)) ||
+    !Array.isArray(solutes) ||
+    solutes.length === 0 ||
+    !Array.from(solutes).every((solute) => solute !== null && typeof solute === 'object') ||
     (transferArea !== undefined && !(transferArea > 0 && Number.isFinite(transferArea))) ||
+    !(Number.isFinite(waterAirArea) && waterAirArea >= 0) ||
     !(Number.isFinite(waterFlowRate) && Number.isFinite(flushRate) && (waterFlowRate === 0 || flushRate > 0))
   )
     throw new MargoError(
       'unsupported',
-      'Oil dissolution needs physical exchange geometry and constituents; pass positive finite water volume and area, non-negative water flow, and at least one solute.',
+      'Oil dissolution needs physical exchange geometry and constituents; pass positive finite water volume and area, non-negative water flow and air-exposed water area, and at least one solute.',
     );
   let fraction = 0;
   const rates = solutes.map(
-    ({ massFraction, oilWaterPartition, transferVelocity, biodegradationHalfLife, oilAirTransferVelocity = 0 }) => {
+    ({
+      massFraction,
+      oilWaterPartition,
+      transferVelocity,
+      biodegradationHalfLife,
+      oilAirTransferVelocity = 0,
+      waterAirTransferVelocity = 0,
+    }) => {
       const fromOil = transferVelocity / oilWaterPartition / oilVolume;
       const fromWater = transferVelocity / waterVolume;
       const decay = biodegradationHalfLife === undefined ? 0 : Math.LN2 / biodegradationHalfLife;
       const toAir = oilAirTransferVelocity / oilVolume;
+      const waterToAir = (waterAirTransferVelocity * waterAirArea) / waterVolume;
       fraction += massFraction;
       if (
         !(massFraction > 0 && mass * massFraction > 0 && fraction <= 1 && oilWaterPartition > 0) ||
@@ -102,11 +119,22 @@ export function oilDissolution(
           'unsupported',
           'Oil-to-air exchange is outside numeric range; pass a non-negative finite oil-side transfer velocity and a physical slick volume.',
         );
-      return { mass: mass * massFraction, fromOil, fromWater, decay, toAir };
+      if (
+        !(
+          Number.isFinite(waterAirTransferVelocity) &&
+          Number.isFinite(decay + flushRate + waterToAir) &&
+          (waterAirTransferVelocity === 0 || (waterAirTransferVelocity > 0 && waterToAir > 0))
+        )
+      )
+        throw new MargoError(
+          'unsupported',
+          'Water-to-air exchange is outside numeric range. Pass a non-negative finite water-side transfer velocity and a positive exposed water area when transfer is enabled.',
+        );
+      return { mass: mass * massFraction, fromOil, fromWater, decay, toAir, waterToAir };
     },
   );
   const flushOffset = flushRate > 0 ? 2 : 0;
-  const vapourOffset = rates.some(({ toAir }) => toAir > 0) ? (flushOffset ? 3 : 2) : 0;
+  const vapourOffset = rates.some(({ toAir, waterToAir }) => toAir > 0 || waterToAir > 0) ? (flushOffset ? 3 : 2) : 0;
   const stride = 1 + Math.max(1, flushOffset, vapourOffset);
   return { first, stride, flushOffset, vapourOffset, flushRate, transferArea, solutes: rates };
 }
@@ -140,6 +168,7 @@ function exchange(
   fromWater: number,
   decay: number,
   evaporate: number,
+  integrateWaterLoss: boolean,
 ): readonly [oil: number, water: number, vapour: number, drained: number] {
   const oilExit = fromOil + evaporate;
   const drainage = fromWater + decay;
@@ -168,7 +197,7 @@ function exchange(
   const mixing = gap > 0 ? difference / gap : fastWeight;
   const oilAfter = oil * (fastWeight + difference * oilWeight) + water * (mixing * fromWater);
   const waterAfter = water * (fastWeight + difference * (1 - oilWeight)) + oil * (mixing * fromOil);
-  if (!evaporate) return [oilAfter, waterAfter, 0, 0];
+  if (!evaporate && !integrateWaterLoss) return [oilAfter, waterAfter, 0, 0];
 
   // Integrate the same two modes over the step. Do not infer a small sink by subtracting two nearly equal masses.
   const fastAverage = meanDecay(fast);
@@ -202,9 +231,9 @@ export function advanceOilDissolution(
     const vapour = law.vapourOffset ? inventory[index + law.vapourOffset]! : 0;
     const remaining = Math.max(0, solute.mass - inventory[index + 1]! - waterExport - vapour);
     const oil = Math.max(0, remaining - water);
-    // The mixed water drains at Q/V. Both sinks draw from the same concentration, so
-    // each receives its exact rate share of the integrated loss over this step.
-    const totalSink = solute.decay + law.flushRate;
+    // The three water sinks share one dissolved concentration.
+    const decayAndFlush = solute.decay + law.flushRate;
+    const totalSink = decayAndFlush + solute.waterToAir;
     const toAir = solute.toAir * exposure;
     const [oilAfter, waterAfter, vapourStep, waterStep] = exchange(
       oil,
@@ -213,20 +242,27 @@ export function advanceOilDissolution(
       solute.fromWater * exposure,
       totalSink * dt,
       toAir,
+      solute.waterToAir > 0,
     );
-    const vapourMass = Math.min(remaining, vapourStep);
-    const loss = toAir
-      ? Math.min(remaining - vapourMass, waterStep)
-      : totalSink
-        ? Math.max(0, remaining - (oilAfter + waterAfter))
-        : 0;
-    // Subtract the smaller contribution from the loss to retain very small positive sink shares.
+    const oilVapour = Math.min(remaining, vapourStep);
+    const loss =
+      toAir || solute.waterToAir > 0
+        ? Math.min(remaining - oilVapour, waterStep)
+        : totalSink
+          ? Math.max(0, remaining - (oilAfter + waterAfter))
+          : 0;
+    // Preserve small sink contributions when the vapour and nonvolatile losses differ by many orders of magnitude.
+    const waterAirIsSmaller = solute.waterToAir <= decayAndFlush;
+    const smallerRate = Math.min(solute.waterToAir, decayAndFlush);
+    const smallerLoss = smallerRate > 0 ? loss * (smallerRate / totalSink) : 0;
+    const vapourMass = oilVapour + (waterAirIsSmaller ? smallerLoss : loss - smallerLoss);
+    const decayAndFlushLoss = waterAirIsSmaller ? loss - smallerLoss : smallerLoss;
     const flushIsSmaller = law.flushRate <= solute.decay;
     const smallRate = Math.min(solute.decay, law.flushRate);
-    const smallLoss = smallRate > 0 ? loss * (smallRate / totalSink) : 0;
-    const exportMass = flushIsSmaller ? smallLoss : loss - smallLoss;
-    const decayedMass = flushIsSmaller ? loss - smallLoss : smallLoss;
-    const nextWater = Math.min(remaining - vapourMass - loss, waterAfter);
+    const smallLoss = smallRate > 0 ? decayAndFlushLoss * (smallRate / decayAndFlush) : 0;
+    const exportMass = flushIsSmaller ? smallLoss : decayAndFlushLoss - smallLoss;
+    const decayedMass = flushIsSmaller ? decayAndFlushLoss - smallLoss : smallLoss;
+    const nextWater = Math.min(remaining - oilVapour - loss, waterAfter);
     inventory[index] = nextWater;
     inventory[index + 1]! += decayedMass;
     if (law.flushOffset) inventory[index + law.flushOffset]! += exportMass;

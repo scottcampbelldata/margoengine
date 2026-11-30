@@ -1452,6 +1452,90 @@ test('SEA-15 one soluble oil component can evaporate, flush and biodegrade with 
   );
 });
 
+test('SEA-15 open water volatilizes a dissolved constituent alongside the oil interface, flush and decay', () => {
+  const rate = 8;
+  const mass = 500;
+  const solubleMass = 100;
+  const waterAirArea = 0.75;
+  const solute = {
+    massFraction: solubleMass / mass,
+    oilWaterPartition: 1,
+    transferVelocity: 1,
+    waterAirTransferVelocity: 1 / 6,
+    biodegradationHalfLife: 4 * Math.LN2,
+  };
+  const dissolution = { waterVolume: 0.5, waterFlowRate: 0.25, transferArea: 1, waterAirArea, solutes: [solute] };
+  const oilSpill = {
+    mass,
+    material: { density: 1000, floats: true, colour: [0.1, 0.1, 0] },
+    position: [0, 0],
+    spreadingCoefficient: 0,
+    parcels: 2,
+    dissolution,
+  };
+  const checkInput = (options) =>
+    assert.throws(
+      () => new PhysicsWorld().add(new TracerSolver(), { oilSpills: [{ ...oilSpill, dissolution: options }] }),
+      (error) => error.code === 'unsupported' && /positive exposed water area/.test(error.message),
+    );
+  checkInput({ ...dissolution, waterAirArea: undefined });
+  checkInput({ ...dissolution, solutes: [{ ...solute, waterAirTransferVelocity: -0.1 }] });
+  assert.throws(
+    () =>
+      new PhysicsWorld().add(new TracerSolver(), {
+        oilSpills: [{ ...oilSpill, dissolution: { ...dissolution, solutes: [null] } }],
+      }),
+    (error) => error.code === 'unsupported' && /at least one solute/.test(error.message),
+  );
+
+  for (const oilAirTransferVelocity of [0, 0.5]) {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: rate, den: 1 } }).add(tracer, {
+      capacity: 2,
+      horizontalDiffusivity: 0,
+      oilSpills: [{ ...oilSpill, dissolution: { ...dissolution, solutes: [{ ...solute, oilAirTransferVelocity }] } }],
+    });
+    function sample(time) {
+      world.advance(time * rate);
+      // 2 s⁻¹ exchange in each direction. Water loses 1 s⁻¹, divided 1/2, 1/4 and 1/4 among
+      // flushing, biodegradation and volatilization. The optional oil surface also loses 1 s⁻¹.
+      const oilExit = 2 + 2 * oilAirTransferVelocity;
+      const shift = (oilExit + 3) / 2;
+      const delta = shift - oilExit;
+      const root = Math.hypot(delta, 2);
+      const slow = shift - root;
+      const fast = shift + root;
+      const slowWeight = Math.exp(-slow * time);
+      const fastWeight = Math.exp(-fast * time);
+      const slowIntegral = -Math.expm1(-slow * time) / slow;
+      const fastIntegral = -Math.expm1(-fast * time) / fast;
+      const dissolved = (solubleMass * (slowWeight - fastWeight)) / root;
+      const totalWaterLoss = (solubleMass * (slowIntegral - fastIntegral)) / root;
+      const vapourFromOil =
+        solubleMass * oilAirTransferVelocity * ((1 + delta / root) * slowIntegral + (1 - delta / root) * fastIntegral);
+      const accepted = tracer.oilSolute(0, 0);
+      const tolerance = 128 * Number.EPSILON * mass;
+      assert.ok(Math.abs(accepted.dissolved - dissolved) <= tolerance);
+      assert.ok(Math.abs(accepted.flushed - totalWaterLoss / 2) <= tolerance);
+      assert.ok(Math.abs(accepted.biodegraded - totalWaterLoss / 4) <= tolerance);
+      assert.ok(Math.abs(accepted.evaporated - (vapourFromOil + totalWaterLoss / 4)) <= tolerance);
+      assert.equal(tracer.evaporatedMass, accepted.evaporated);
+      const { surface, water, bed } = tracer.budget;
+      assert.ok(
+        Math.abs(mass - surface - water - bed - accepted.flushed - accepted.evaporated - accepted.biodegraded) <=
+          tolerance,
+      );
+    }
+    sample(0.5);
+    const saved = world.takeSnapshot();
+    sample(2);
+    const accepted = world.hash();
+    world.restoreSnapshot(saved.bytes);
+    sample(2);
+    assert.equal(world.hash(), accepted);
+  }
+});
+
 test('SEA-15 dissolution on the expanding Fay footprint is invariant to tick partition', () => {
   function released(rate) {
     const tracer = new TracerSolver();

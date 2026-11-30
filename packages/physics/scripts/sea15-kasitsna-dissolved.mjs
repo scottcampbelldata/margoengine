@@ -26,6 +26,11 @@ const chamberTransfer = 0.03 / 3600;
 // Section 5.5.2.1 prescribes a nominal 1 cm film. Figure 5-43 bounds its area by tank dimensions.
 const modelArea = oilVolume / 0.01;
 const fullTank = 16 * 0.3048 * 0.9144;
+// Klopffer, Kaufmann, Rippen and Poremski (1982), doi:10.1016/0147-6513(82)90036-7.
+// Their 11 warm stirred-water runs at 0.225 m depth report 380 ± 52 min half-residence.
+// Use the mean and both reported scatter limits as a sensitivity case. The stirred-water
+// apparatus does not reproduce the seawater temperature and paddle forcing at Kasitsna.
+const aqueousTransfer = (minutes) => (Math.LN2 * 0.225) / (minutes * 60);
 // The two partition endpoints are from independent equilibration in Table 5-6 at 3 and 23 °C.
 const scenarios = [
   ['closed pool', modelArea, 5570, chamberTransfer, 0],
@@ -36,10 +41,27 @@ const scenarios = [
   // Tables 5-18 and 5-24 give overall oil-side transfer at 3 and 21 °C in the separate chamber.
   ['flow-through with air loss, 3 °C chamber rate', modelArea, 5570, chamberTransfer, waterFlowRate, 9.807e-6 / 3600],
   ['flow-through with air loss, 21 °C chamber rate', modelArea, 6900, chamberTransfer, waterFlowRate, 4.474e-5 / 3600],
+  ...[432, 380, 328].map((minutes) => [
+    'flow-through, 3 °C oil-air rate and ' + minutes + ' min aqueous analogue',
+    modelArea,
+    5570,
+    chamberTransfer,
+    waterFlowRate,
+    9.807e-6 / 3600,
+    aqueousTransfer(minutes),
+  ]),
 ];
 const sampleSeconds = 900;
 const concentrationScale = 1e6 / waterVolume;
-for (const [label, transferArea, oilWaterPartition, transferVelocity, rate, oilAirTransferVelocity = 0] of scenarios) {
+for (const [
+  label,
+  transferArea,
+  oilWaterPartition,
+  transferVelocity,
+  rate,
+  oilAirTransferVelocity = 0,
+  waterAirTransferVelocity = 0,
+] of scenarios) {
   const tracer = new TracerSolver();
   new PhysicsWorld().add(tracer, {
     capacity: 2,
@@ -56,7 +78,10 @@ for (const [label, transferArea, oilWaterPartition, transferVelocity, rate, oilA
           waterVolume,
           waterFlowRate: rate,
           transferArea,
-          solutes: [{ massFraction, oilWaterPartition, transferVelocity, oilAirTransferVelocity }],
+          waterAirArea: Math.max(0, fullTank - transferArea),
+          solutes: [
+            { massFraction, oilWaterPartition, transferVelocity, oilAirTransferVelocity, waterAirTransferVelocity },
+          ],
         },
       },
     ],
