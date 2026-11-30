@@ -386,6 +386,11 @@
       <p><strong>Cause.</strong> A wetting law, film grid, wind or rain sample, moving mount, drop outlet, field layout, or implicit film solve supplied unusable data.</p>
       <p><strong>Fix.</strong> Use finite SI material values and compatible local film scales. Match the film receiver, world clock and origin cell. Use a resolved precursor depth and contact angles within the stated wetting range. Read the accepted surface between steps.</p>
     </section>
+    <section id="pipe-hydraulics">
+      <h2><a href="#pipe-hydraulics">@margoengine/physics/hydraulics pipe flow, hydraulic structures and machines</a></h2>
+      <p><strong>Cause.</strong> A pipe, fitting, network, channel, machine or water-property input lies outside its documented range, or an iterative solve did not settle.</p>
+      <p><strong>Fix.</strong> Use finite SI values: positive lengths, diameters, flows and wave speeds; water between 0 and 100 °C; unique node ids with at least one reservoir; a supercritical approach for a jump; a Venturi throat narrower than its inlet. When a network or a ram does not settle, check the pump curves and roughness, or use a smaller step.</p>
+    </section>
     <section id="water-tracers">
       <h2><a href="#water-tracers">@margoengine/physics/tracers parcel transport and sediment exchange</a></h2>
       <p><strong>Cause.</strong> A tracer source, oil spill, fluid query, bed geometry, port, or particle step supplies invalid data.</p>

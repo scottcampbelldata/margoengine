@@ -6,6 +6,7 @@
 //   uniform flow and the jump types by approach Froude number);
 // - W. H. Hager, R. Bremen and N. Kawagoshi, "Classical hydraulic jump: length of roller", J. Hydraulic Research
 //   28(5), 591-608 (1990): L_r / y₁ = 160 tanh(F₁ / 20) - 12, for 2 < F₁ < 16 and y₁ / b < 0.1.
+import { hydraulicsError } from './errors.js';
 import { exp, pow } from '@margoengine/math/pinned';
 import { cbrt, finite, GRAVITY, nonNegative, positive } from './fluid.js';
 
@@ -83,7 +84,7 @@ export function hydraulicJump(input: HydraulicJumpInput): HydraulicJump {
     density = positive('density', input.density ?? 998.2);
   const f1 = froudeNumber(v1, y1, g);
   if (!(f1 > 1))
-    throw new RangeError(`Approach Froude number ${f1} is not supercritical; a hydraulic jump needs F1 > 1.`);
+    throw hydraulicsError(`Approach Froude number ${f1} is not supercritical; a hydraulic jump needs F1 > 1.`);
   const y2 = 0.5 * y1 * (Math.sqrt(1 + 8 * f1 * f1) - 1),
     q = y1 * Math.abs(v1),
     v2 = q / y2,
@@ -133,7 +134,7 @@ export function normalDepth(channel: UniformChannel): number {
     s = positive('slope', channel.slope),
     n = positive('manningN', channel.manningN),
     z = nonNegative('sideSlope', channel.sideSlope ?? 0);
-  if (b === 0 && z === 0) throw new RangeError('A channel needs a bottom width or a side slope.');
+  if (b === 0 && z === 0) throw hydraulicsError('A channel needs a bottom width or a side slope.');
   if (q === 0) return 0;
   const conveyance = (y: number): number => {
     const area = (b + z * y) * y,

@@ -136,7 +136,11 @@ test('a well draws its own extraction from the fixed sides, and bad grids are re
   near(flow.inflow, 0.002, 1e-12);
   near(flow.outflow, 0.002, 1e-12);
   assert.ok(flow.potential[10 + 10 * nx] < 10);
-  assert.throws(() => solveConfinedFlow({ columns: 2, rows: 2, cellSize: 1, transmissivity: [1, 1, 1] }), RangeError);
+  assert.throws(() => solveConfinedFlow({ columns: 2, rows: 2, cellSize: 1, transmissivity: [1, 1, 1] }), {
+    name: 'MargoError',
+    code: 'unsupported',
+    message: /margoengine\.com\/errors#groundwater/,
+  });
   assert.throws(() => solveConfinedFlow({ columns: 2, rows: 2, cellSize: 1, transmissivity: 1 }), {
     name: 'MargoError',
     code: 'failed',

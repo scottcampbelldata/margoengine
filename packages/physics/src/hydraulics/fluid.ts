@@ -7,6 +7,7 @@
 // - vapour pressure: A. L. Buck, "New equations for computing vapor pressure and enhancement factor",
 //   J. Appl. Meteorol. 20, 1527-1532 (1981), the over-water equation.
 // Every transcendental goes through @margoengine/math/pinned, so the same temperature gives the same bits everywhere.
+import { hydraulicsError } from './errors.js';
 import { DEFAULT_GRAVITY } from '@margoengine/math/gravity';
 import { exp, pow } from '@margoengine/math/pinned';
 
@@ -39,7 +40,7 @@ export interface Water extends Liquid {
 
 function checkTemperature(celsius: number): void {
   if (!Number.isFinite(celsius) || celsius < 0 || celsius > 100)
-    throw new RangeError(`Water temperature ${celsius} °C is outside 0 to 100 °C; pass a liquid water temperature.`);
+    throw hydraulicsError(`Water temperature ${celsius} °C is outside 0 to 100 °C; pass a liquid water temperature.`);
 }
 
 /** Density of air-free liquid water at one atmosphere, kg/m³ (Kell 1975). 998.21 at 20 °C. */
@@ -102,18 +103,18 @@ export const WATER: Water = water(20);
 /** Argument checks shared by the hydraulics modules. */
 export function positive(name: string, value: number): number {
   if (!(value > 0) || !Number.isFinite(value))
-    throw new RangeError(`${name} must be a positive finite number; got ${value}.`);
+    throw hydraulicsError(`${name} must be a positive finite number; got ${value}.`);
   return value;
 }
 
 export function nonNegative(name: string, value: number): number {
   if (!(value >= 0) || !Number.isFinite(value))
-    throw new RangeError(`${name} must be zero or a positive finite number; got ${value}.`);
+    throw hydraulicsError(`${name} must be zero or a positive finite number; got ${value}.`);
   return value;
 }
 
 export function finite(name: string, value: number): number {
-  if (!Number.isFinite(value)) throw new RangeError(`${name} must be a finite number; got ${value}.`);
+  if (!Number.isFinite(value)) throw hydraulicsError(`${name} must be a finite number; got ${value}.`);
   return value;
 }
 

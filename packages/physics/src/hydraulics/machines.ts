@@ -5,6 +5,7 @@
 //   and the bucket exit angle);
 // - for the bellows, the volume swept by straight leather sides between two hinged boards, integrated exactly over the
 //   board outline (the shoelace sums give the outline's area and its first moment about the hinge).
+import { hydraulicsError } from './errors.js';
 import { cos, sin } from '@margoengine/math/pinned';
 import { circleArea, finite, GRAVITY, type Liquid, nonNegative, positive, WATER } from './fluid.js';
 
@@ -149,7 +150,7 @@ export interface Bellows {
 export function hingedBellows(input: BellowsInput): Bellows {
   const outline = input.outline,
     gap = nonNegative('gap', input.gap ?? 0);
-  if (!outline || outline.length < 3) throw new RangeError('A bellows outline needs at least three [x, z] points.');
+  if (!outline || outline.length < 3) throw hydraulicsError('A bellows outline needs at least three [x, z] points.');
   let twiceArea = 0,
     sixMoment = 0;
   for (let i = 0; i < outline.length; i++) {
@@ -163,7 +164,7 @@ export function hingedBellows(input: BellowsInput): Bellows {
   }
   const area = Math.abs(twiceArea / 2),
     firstMoment = Math.abs(sixMoment / 6);
-  if (!(area > 0)) throw new RangeError('A bellows outline must enclose an area.');
+  if (!(area > 0)) throw hydraulicsError('A bellows outline must enclose an area.');
   const volume = (angle: number): number => (area * gap * (1 + cos(angle))) / 2 + firstMoment * sin(angle);
   const rate = (angle: number, angularSpeed: number): number =>
     (firstMoment * cos(angle) - (area * gap * sin(angle)) / 2) * finite('angularSpeed', angularSpeed);

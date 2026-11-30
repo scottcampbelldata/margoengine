@@ -5,7 +5,7 @@
 // with the link flows eliminated so each step solves one symmetric positive-definite system in the junction heads
 // (here by dense Cholesky factorisation, which is exact for the network sizes a scene holds). Friction follows the
 // Darcy-Weisbach law of conduits.ts, re-evaluated at every Newton step. Clean room from the paper's equations.
-import { MargoError } from '@margoengine/math/errors';
+import { hydraulicsError } from './errors.js';
 import { pow } from '@margoengine/math/pinned';
 import { darcyFriction, type FrictionLaw } from './conduits.js';
 import { circleArea, finite, GRAVITY, type Liquid, nonNegative, positive, WATER } from './fluid.js';
@@ -104,16 +104,16 @@ export function solveNetwork(network: PipeNetwork, options: NetworkSolveOptions 
     unknown: number[] = [];
   network.nodes.forEach((node, i) => {
     if (typeof node.id !== 'string' || index.has(node.id))
-      throw new RangeError(`Network node ids must be unique strings; '${String(node.id)}' repeats or is missing.`);
+      throw hydraulicsError(`Network node ids must be unique strings; '${String(node.id)}' repeats or is missing.`);
     index.set(node.id, i);
     if (node.kind === 'reservoir') fixed.push(i);
     else if (node.kind === undefined || node.kind === 'junction') unknown.push(i);
     else
-      throw new RangeError(
+      throw hydraulicsError(
         `Network node '${node.id}' has unknown kind '${String((node as { kind: unknown }).kind)}'; use 'reservoir' or 'junction'.`,
       );
   });
-  if (fixed.length === 0) throw new RangeError('A pipe network needs at least one reservoir to fix its heads.');
+  if (fixed.length === 0) throw hydraulicsError('A pipe network needs at least one reservoir to fix its heads.');
   const n = network.nodes.length,
     row = new Int32Array(n).fill(-1);
   unknown.forEach((node, k) => (row[node] = k));
@@ -136,7 +136,7 @@ export function solveNetwork(network: PipeNetwork, options: NetworkSolveOptions 
     const a = index.get(link.from),
       b = index.get(link.to);
     if (a === undefined || b === undefined)
-      throw new RangeError(`Network link '${link.id}' joins an unknown node; check its from and to ids.`);
+      throw hydraulicsError(`Network link '${link.id}' joins an unknown node; check its from and to ids.`);
     from[l] = a;
     to[l] = b;
     if (link.kind === 'pump') {
@@ -151,7 +151,7 @@ export function solveNetwork(network: PipeNetwork, options: NetworkSolveOptions 
       positive('diameter', link.diameter);
       flow[l] = 1e-3 * circleArea(link.diameter);
     } else
-      throw new RangeError(
+      throw hydraulicsError(
         `Network link '${link.id}' has unknown kind '${String((link as { kind: unknown }).kind)}'; use 'pipe', 'valve' or 'pump'.`,
       );
   });
@@ -263,9 +263,9 @@ export function solveNetwork(network: PipeNetwork, options: NetworkSolveOptions 
     }
   }
   if (iterations >= maxIterations && continuity > tolerance * Math.max(1, m))
-    throw new MargoError(
-      'failed',
+    throw hydraulicsError(
       `The pipe network did not converge in ${maxIterations} iterations; check it is connected.`,
+      'failed',
     );
   const heads: Record<string, number> = {},
     pressureHeads: Record<string, number> = {},
@@ -290,9 +290,9 @@ function cholesky(a: Float64Array, b: Float64Array, n: number): Float64Array {
     let d = a[j * n + j]!;
     for (let k = 0; k < j; k++) d -= l[j * n + k]! * l[j * n + k]!;
     if (!(d > 0))
-      throw new MargoError(
-        'failed',
+      throw hydraulicsError(
         'A pipe network junction is not connected to any reservoir; every junction must connect to one through links.',
+        'failed',
       );
     const root = Math.sqrt(d);
     l[j * n + j] = root;

@@ -12,7 +12,7 @@
 //   differences, harmonic-mean conductances, half-cell distance to a specified-head boundary);
 // - M. R. Hestenes and E. Stiefel, "Methods of conjugate gradients for solving linear systems", J. Research NBS 49,
 //   409-436 (1952).
-import { MargoError } from '@margoengine/math/errors';
+import { groundwaterError } from './errors.js';
 
 type Scalars = number | ArrayLike<number>;
 
@@ -78,7 +78,8 @@ export interface ConfinedFlow {
 
 /** Transmissivity of a Hele-Shaw gap on the pressure: b³ / (12 μ), m³/(Pa s). */
 export function heleShawTransmissivity(gap: number, viscosity: number): number {
-  if (!(gap > 0) || !(viscosity > 0)) throw new RangeError('A Hele-Shaw gap and viscosity must both be positive.');
+  if (!(gap > 0) || !(viscosity > 0))
+    throw groundwaterError('A Hele-Shaw gap and viscosity must both be positive.', 'unsupported');
   return (gap * gap * gap) / (12 * viscosity);
 }
 
@@ -90,11 +91,12 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
   const nx = input.columns,
     nz = input.rows;
   if (!Number.isInteger(nx) || !Number.isInteger(nz) || nx < 1 || nz < 1)
-    throw new RangeError(`Grid size ${nx} x ${nz} must be positive integers.`);
+    throw groundwaterError(`Grid size ${nx} x ${nz} must be positive integers.`, 'unsupported');
   const dx = input.cellSize,
     dz = input.cellSizeZ ?? dx,
     b = input.thickness ?? 1;
-  if (!(dx > 0) || !(dz > 0) || !(b > 0)) throw new RangeError('Cell sizes and thickness must be positive.');
+  if (!(dx > 0) || !(dz > 0) || !(b > 0))
+    throw groundwaterError('Cell sizes and thickness must be positive.', 'unsupported');
   const n = nx * nz;
   for (const [name, values] of [
     ['transmissivity', input.transmissivity],
@@ -103,7 +105,7 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
     ['sources', input.sources],
   ] as const)
     if (values !== undefined && typeof values !== 'number' && values.length !== n)
-      throw new RangeError(`${name} holds ${values.length} values; the grid has ${n} cells.`);
+      throw groundwaterError(`${name} holds ${values.length} values; the grid has ${n} cells.`, 'unsupported');
   const t = new Float64Array(n),
     active = new Uint8Array(n),
     fixed = new Float64Array(n).fill(Number.NaN),
@@ -111,7 +113,8 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
   for (let i = 0; i < n; i++) {
     active[i] = at(input.active, i, 1) !== 0 ? 1 : 0;
     const ti = at(input.transmissivity, i, Number.NaN);
-    if (active[i] && !(ti > 0)) throw new RangeError(`Transmissivity at cell ${i} must be positive; got ${ti}.`);
+    if (active[i] && !(ti > 0))
+      throw groundwaterError(`Transmissivity at cell ${i} must be positive; got ${ti}.`, 'unsupported');
     t[i] = ti;
     if (input.fixed !== undefined) fixed[i] = input.fixed[i]!;
     source[i] = at(input.sources, i, 0);
@@ -208,9 +211,9 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
   }
   for (let i = 0; i < n; i++)
     if (free(i) && !reached[i])
-      throw new MargoError(
-        'failed',
+      throw groundwaterError(
         `Cell ${i} has no path to a fixed potential; open a side or fix a cell it reaches.`,
+        'failed',
       );
   const multiply = (v: Float64Array, out: Float64Array): void => {
     for (let i = 0; i < n; i++) {
@@ -253,9 +256,9 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
   const target = tolerance * Math.max(scale, Number.MIN_VALUE);
   while (norm() > target) {
     if (iterations++ >= maxIterations)
-      throw new MargoError(
-        'failed',
+      throw groundwaterError(
         `The confined flow solve did not converge in ${maxIterations} iterations; increase maxIterations.`,
+        'failed',
       );
     multiply(p, q);
     let pq = 0;
@@ -414,7 +417,7 @@ export function traceStreamlines(flow: ConfinedFlow, options: StreamlineOptions)
   const lanes: Streamline[] = [];
   for (let k = 0; k < options.seeds.length; k++) {
     const seed = options.seeds[k]!;
-    if (!(seed >= 0 && seed <= 1)) throw new RangeError(`Streamline seed ${seed} must lie in [0, 1].`);
+    if (!(seed >= 0 && seed <= 1)) throw groundwaterError(`Streamline seed ${seed} must lie in [0, 1].`, 'unsupported');
     const rowAt = seed * nz,
       below = Math.min(nz - 1, Math.floor(rowAt)) * pitch;
     const value = psi[below]! + (psi[below + pitch]! - psi[below]!) * (rowAt - Math.floor(rowAt));

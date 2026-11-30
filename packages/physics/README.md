@@ -9812,8 +9812,9 @@ Every function takes SI units and defaults to water at 20 °C (`water(t)` gives 
 and bulk modulus from Kell 1975, Kestin et al. 1978 and Buck 1981) and to the engine's 9.81 m/s² gravity; pass
 `liquid` and `gravity` to change them. Defaults: Churchill friction, a smooth wall, an orifice discharge coefficient
 of 0.61, a Venturi coefficient of 0.995 (ISO 5167-4, machined), a Pelton nozzle coefficient of 0.98 with bucket
-retention 0.9 and a 15° exit angle, and a ram vessel exponent of 1.2. Bad arguments throw `RangeError`; a solve
-that cannot finish throws `MargoError` `'failed'`.
+retention 0.9 and a 15° exit angle, and a ram vessel exponent of 1.2. An argument outside its range throws a
+`MargoError` coded `'unsupported'`, and a solve that cannot finish one coded `'failed'`; each message names the fix and
+links [its help](https://margoengine.com/errors#pipe-hydraulics).
 
 - **Pipes.** `pipeFlow` solves head = (exit + fL/D + ΣK) v²/2g to the last bit; `pipeLoss` gives the loss at a
   speed. `siphon` adds the crown pressure and `cavitates` once it reaches vapour pressure, with `crownLimit`, the

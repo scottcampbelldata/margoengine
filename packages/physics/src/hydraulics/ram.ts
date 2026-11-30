@@ -12,7 +12,7 @@
 // - W. J. M. Rankine (1872) and J. F. d'Aubuisson (1840) for the two ram efficiencies reported.
 // The integrator is the explicit midpoint rule with every flux of a step taken at its midpoint, so the water balance
 // d(C p + V_w)/dt = Q_drive - Q_waste - Q_delivered closes to rounding over a cycle. Transcendentals are pinned.
-import { MargoError } from '@margoengine/math/errors';
+import { hydraulicsError } from './errors.js';
 import { pow } from '@margoengine/math/pinned';
 import { ATMOSPHERE, circleArea, finite, GRAVITY, type Liquid, nonNegative, positive, WATER } from './fluid.js';
 
@@ -164,9 +164,9 @@ export class HydraulicRam {
     else if (params.waveSpeed !== undefined) {
       const a = positive('waveSpeed', params.waveSpeed);
       this.compliance = (area * length) / (liquid.density * a * a);
-    } else throw new RangeError('A hydraulic ram needs a junction compliance or a drive-pipe wave speed.');
+    } else throw hydraulicsError('A hydraulic ram needs a junction compliance or a drive-pipe wave speed.');
     const w = params.waste;
-    if (!w) throw new RangeError('A hydraulic ram needs a waste valve.');
+    if (!w) throw hydraulicsError('A hydraulic ram needs a waste valve.');
     nonNegative('waste.conductance', w.conductance);
     positive('waste.tripFlow', w.tripFlow);
     positive('waste.closeTime', w.closeTime);
@@ -264,9 +264,9 @@ export class HydraulicRam {
     });
     signal?.throwIfAborted();
     if (!run.stopped || !found)
-      throw new MargoError(
-        'failed',
+      throw hydraulicsError(
         `No settled ram cycle at a ${lift} m lift within ${maxSeconds} s; check the valve settings.`,
+        'failed',
       );
     return found;
   }
@@ -318,7 +318,7 @@ export class HydraulicRam {
       inPhase = 0,
       peak = p;
     if (!(water >= 0 && water < this.#vessel))
-      throw new RangeError(`Initial vessel water ${water} m³ must lie in [0, vessel volume).`);
+      throw hydraulicsError(`Initial vessel water ${water} m³ must lie in [0, vessel volume).`);
     const total = { drive: 0, waste: 0, check: 0, delivered: 0 };
     const ticks = Math.floor(seconds / step);
     for (let tick = 0; tick < ticks; tick++) {
@@ -331,7 +331,7 @@ export class HydraulicRam {
       q += gradient(midQ, midP) * step;
       water += (b.check - b.delivered) * step;
       if (!Number.isFinite(p) || !Number.isFinite(q) || !(water < this.#vessel))
-        throw new MargoError('failed', 'The ram integration diverged; use a smaller step or a larger compliance.');
+        throw hydraulicsError('The ram integration diverged; use a smaller step or a larger compliance.', 'failed');
       inPhase += step;
       total.drive += midQ * step;
       total.waste += b.waste * step;

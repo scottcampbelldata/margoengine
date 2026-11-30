@@ -33,6 +33,12 @@ import {
   waterViscosity,
 } from '@margoengine/physics/hydraulics';
 
+/** A refused input: a coded MargoError whose message links the hydraulics help. */
+const refused = (error) =>
+  error?.name === 'MargoError' &&
+  error.code === 'unsupported' &&
+  error.message.includes('margoengine.com/errors#pipe-hydraulics');
+
 const g = 9.80665;
 function near(actual, expected, tolerance, what = '') {
   assert.ok(Math.abs(actual - expected) <= tolerance, `${what} expected ${expected} ± ${tolerance}, got ${actual}`);
@@ -58,7 +64,7 @@ test('water properties match their published tables', () => {
   const w = water(20);
   assert.equal(w.kinematicViscosity, w.dynamicViscosity / w.density);
   assert.equal(WATER.density, w.density);
-  assert.throws(() => water(120), RangeError);
+  assert.throws(() => water(120), refused);
 });
 
 test('Colebrook, Haaland and Churchill friction factors agree with the Moody chart', () => {
@@ -83,7 +89,7 @@ test('Colebrook, Haaland and Churchill friction factors agree with the Moody cha
   assert.equal(darcyFriction(1000, 0.01, 'colebrook'), 0.064);
   rel(darcyFriction(500, 0, 'churchill'), 64 / 500, 1e-6);
   assert.equal(darcyFriction(0), 0);
-  assert.throws(() => darcyFriction(1e5, 0, 'blasius'), RangeError);
+  assert.throws(() => darcyFriction(1e5, 0, 'blasius'), refused);
 });
 
 test('pipe flow solves the energy equation exactly for laminar Hagen-Poiseuille flow', () => {
@@ -164,7 +170,7 @@ test('a Venturi meter obeys Bernoulli and continuity, and reads its flow back', 
   const iso = venturi({ ...meter, dischargeCoefficient: 0.995, flow: 30 / 60000 });
   rel(iso.pressureDrop, r.pressureDrop / 0.995 ** 2, 1e-12);
   rel(venturiFlow({ ...meter, dischargeCoefficient: 0.995, pressureDrop: iso.pressureDrop }).flow, 30 / 60000, 1e-12);
-  assert.throws(() => venturi({ inletDiameter: 0.02, throatDiameter: 0.03, flow: 1e-4 }), RangeError);
+  assert.throws(() => venturi({ inletDiameter: 0.02, throatDiameter: 0.03, flow: 1e-4 }), refused);
 });
 
 test('a plug-flow tracer inverts the conduit volume exactly', () => {
@@ -289,7 +295,7 @@ test('Belanger conjugate depths conserve momentum and lose the textbook energy',
   const chow = hydraulicJump({ upstreamDepth: 0.5, upstreamSpeed: 6 * Math.sqrt(g * 0.5), gravity: g });
   near(chow.downstreamDepth / 0.5, 8.0, 0.01);
   assert.equal(chow.type, 'steady');
-  assert.throws(() => hydraulicJump({ upstreamDepth: 1, upstreamSpeed: 1 }), RangeError);
+  assert.throws(() => hydraulicJump({ upstreamDepth: 1, upstreamSpeed: 1 }), refused);
   near(criticalDepth(2, g) ** 3, 4 / g, 1e-12);
   near(froudeNumber(Math.sqrt(g * 2), 2, g), 1, 1e-15);
 });
@@ -418,5 +424,26 @@ test('a pipe network meets an independent three-reservoir solution, a series pip
   });
   near(shut.flows.v, 0, 1e-8);
   near(shut.heads.J, 10, 1e-6);
-  assert.throws(() => solveNetwork({ nodes: [{ id: 'J' }], links: [] }), RangeError);
+  assert.throws(() => solveNetwork({ nodes: [{ id: 'J' }], links: [] }), refused);
+});
+
+test('every refused input is a coded error that names its fix and links the hydraulics help', () => {
+  // Each entry point's refusal of an input outside its range: a MargoError coded 'unsupported', with a help link.
+  const cases = [
+    () => water(-5),
+    () => darcyFriction(-1, 0),
+    () => darcyFriction(1e5, 0, 'blasius'),
+    () => venturi({ inletDiameter: 0.02, throatDiameter: 0.03, flow: 1e-4 }),
+    () => hydraulicJump({ upstreamDepth: 1, upstreamSpeed: 1 }),
+    () => solveNetwork({ nodes: [{ id: 'J' }], links: [] }),
+    () =>
+      hingedBellows({
+        outline: [
+          [0, 0],
+          [1, 0],
+        ],
+        gap: 0.03,
+      }),
+  ];
+  for (const attempt of cases) assert.throws(attempt, refused, attempt.toString());
 });

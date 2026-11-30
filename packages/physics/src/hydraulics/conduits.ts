@@ -12,7 +12,7 @@
 //   elastic pipes with the three restraint cases);
 // - F. M. White, "Fluid Mechanics", 7th ed., McGraw-Hill (2011), sections 3.5 (Bernoulli), 6.6-6.9 (pipe flow and
 //   minor losses) and 6.12 (flow meters), for the energy equation the solvers below close.
-import { MargoError } from '@margoengine/math/errors';
+import { hydraulicsError } from './errors.js';
 import { ln, pow } from '@margoengine/math/pinned';
 import { circleArea, finite, GRAVITY, type Liquid, LN10, nonNegative, positive, WATER, ATMOSPHERE } from './fluid.js';
 
@@ -49,7 +49,7 @@ export function darcyFriction(reynolds: number, relativeRoughness = 0, law: Fric
     return 8 * pow(pow(8 / reynolds, 12) + pow(a + b, -1.5), 1 / 12);
   }
   if (law !== 'colebrook' && law !== 'haaland')
-    throw new RangeError(`Friction law '${String(law)}' is unknown; use 'churchill', 'colebrook' or 'haaland'.`);
+    throw hydraulicsError(`Friction law '${String(law)}' is unknown; use 'churchill', 'colebrook' or 'haaland'.`);
   if (reynolds < 2000) return 64 / reynolds;
   let x = haalandX(reynolds, relativeRoughness);
   if (law === 'haaland') return 1 / (x * x);
@@ -62,9 +62,9 @@ export function darcyFriction(reynolds: number, relativeRoughness = 0, law: Fric
     x -= dx;
     if (Math.abs(dx) <= 1e-15 * x) return 1 / (x * x);
   }
-  throw new MargoError(
-    'failed',
+  throw hydraulicsError(
     `Colebrook did not converge at Re ${reynolds}; check the roughness and Reynolds number.`,
+    'failed',
   );
 }
 
@@ -147,9 +147,9 @@ export function pipeFlow(run: PipeRun & { readonly head: number; readonly exitLo
     while (total(high) < h) {
       high *= 2;
       if (!Number.isFinite(high) || high > 1e9)
-        throw new MargoError(
-          'failed',
+        throw hydraulicsError(
           'Pipe flow has no finite speed; give the run a length, an exit loss or a fitting loss.',
+          'failed',
         );
     }
     for (let i = 0; i < 200 && high - low > 1e-15 * high; i++) {
@@ -312,7 +312,7 @@ export interface VenturiReading {
 function venturiSetup(input: VenturiInput) {
   const big = positive('inletDiameter', input.inletDiameter),
     small = positive('throatDiameter', input.throatDiameter);
-  if (small >= big) throw new RangeError(`Venturi throat ${small} m must be narrower than its inlet ${big} m.`);
+  if (small >= big) throw hydraulicsError(`Venturi throat ${small} m must be narrower than its inlet ${big} m.`);
   const beta = small / big,
     cd = positive('dischargeCoefficient', input.dischargeCoefficient ?? 0.995);
   return {
@@ -371,9 +371,9 @@ export interface PlugTracer {
 export function plugTracer(areaAt: (x: number) => number, start: number, end: number, steps = 640): PlugTracer {
   finite('start', start);
   finite('end', end);
-  if (!(end > start)) throw new RangeError(`Tracer end ${end} must lie beyond its start ${start}.`);
+  if (!(end > start)) throw hydraulicsError(`Tracer end ${end} must lie beyond its start ${start}.`);
   if (!Number.isInteger(steps) || steps < 1)
-    throw new RangeError(`Tracer steps must be a positive integer; got ${steps}.`);
+    throw hydraulicsError(`Tracer steps must be a positive integer; got ${steps}.`);
   const dx = (end - start) / steps,
     area = new Float64Array(steps + 1),
     table = new Float64Array(steps + 1);
@@ -499,7 +499,7 @@ export function pipeWaveSpeed(pipe: ElasticPipe): number {
           ? 1 - nu / 2
           : NaN;
   if (Number.isNaN(c))
-    throw new RangeError(
+    throw hydraulicsError(
       `Pipe restraint '${String(restraint)}' is unknown; use 'expansion-joints', 'anchored' or 'anchored-upstream'.`,
     );
   const k = liquid.bulkModulus,
