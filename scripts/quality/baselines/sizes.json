@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25525482,
+  "total": 25534376,
   "history": [
     {
       "date": "2026-10-24",
@@ -17494,6 +17494,12 @@
       "commit": "HEAD",
       "reason": "new entry humans/pupil 996 B gzip (ceiling measured + 256 B): the pupil light reflex, Watson and Yellott's 2012 unified size formula with the reflex's latency (Bergamin and Kardon 2003) and its fast constriction and slow dilation. Its own entry, so a scene without a light-driven pupil loads none of it. humans/eye-region stays under its ceiling at 7,665 B. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "Lane B 2026-11-30, measured on dist built from 3681005419 (vfx, post fresh by their stamps; before = the size each ceiling was recorded for). vfx/flame 13,468 to 18,781 B gzip (ceiling 13,873 to 19,345; 15,168 at 8e7de36dd3): the KB-VFX-FLAMEHEAT1, KB-VFX-FLAMELOOK1 and KB-VFX-FLAMECHECK1 fixes (heat release in scene light, soot-weighted emission, per-footprint ground, McCaffrey's heat zones, the hue-preserving clip above display white, crown width and Sugawa merge height); vfx root 40,419 to 42,016 (ceiling 41,632 to 43,277), which carries flame, smoke and over-life; vfx/fire 2,290 to 2,565 (ceiling 2,546 to 2,821): flameLength and the heat-release core; vfx/debris 2,904 to 3,601 (ceiling 3,160 to 3,857): EARTH-06 spoil clods (59834e9899); post/mrt 5,149 to 5,416, post/depth 5,264 to 5,534, post/depth-downsample 7,512 to 7,780 (ceilings 5,405 to 5,672, 5,520 to 5,790, 7,768 to 8,036): SceneTargets' targetSrgb masks (28465b7010) and unjittered TAA draw (f2f994fb19), in the shared mrt chunk depth and depth-downsample import. All are WGSL and option code on the synchronous attach or draw path of the entry that uses them; a split behind import() would delay the first frame drawn with them. AgX's Bezold-Bruecke shift (0e082a1771) passed no ceiling: tonemap, post, voxel-pathtracer within budget. Core and stage unchanged.",
+      "grew": 7
     }
   ],
   "items": {
@@ -18520,8 +18526,8 @@
     "@margoengine/post/contact-shadows": 7616,
     "@margoengine/post/curvature": 11493,
     "@margoengine/post/decals": 5524,
-    "@margoengine/post/depth": 5520,
-    "@margoengine/post/depth-downsample": 7768,
+    "@margoengine/post/depth": 5790,
+    "@margoengine/post/depth-downsample": 8036,
     "@margoengine/post/filter-graph": 13850,
     "@margoengine/post/fxaa": 4804,
     "@margoengine/post/glitch": 7455,
@@ -18537,7 +18543,7 @@
     "@margoengine/post/material-decals": 9679,
     "@margoengine/post/mesh-blend": 10741,
     "@margoengine/post/motion-blur": 8883,
-    "@margoengine/post/mrt": 5405,
+    "@margoengine/post/mrt": 5672,
     "@margoengine/post/outline": 7282,
     "@margoengine/post/overlays": 11128,
     "@margoengine/post/pixelate": 11297,
@@ -19117,21 +19123,21 @@
     "@margoengine/usdz/skel": 4372,
     "@margoengine/usdz/subdiv": 4929,
     "@margoengine/usdz/worker": 16231,
-    "@margoengine/vfx": 41632,
+    "@margoengine/vfx": 43277,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,
     "@margoengine/vfx/clouds": 9804,
     "@margoengine/vfx/curves": 1816,
-    "@margoengine/vfx/debris": 3160,
+    "@margoengine/vfx/debris": 3857,
     "@margoengine/vfx/depth-collide": 2195,
     "@margoengine/vfx/detail": 1710,
     "@margoengine/vfx/dust-current": 1276,
     "@margoengine/vfx/emitter": 2656,
     "@margoengine/vfx/events": 2601,
     "@margoengine/vfx/fields": 2079,
-    "@margoengine/vfx/fire": 2546,
+    "@margoengine/vfx/fire": 2821,
     "@margoengine/vfx/fire-front": 12380,
-    "@margoengine/vfx/flame": 13873,
+    "@margoengine/vfx/flame": 19345,
     "@margoengine/vfx/flipbook": 1167,
     "@margoengine/vfx/flocking": 27650,
     "@margoengine/vfx/gunfire": 12657,

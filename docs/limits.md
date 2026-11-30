@@ -14519,3 +14519,28 @@ has them compiled twice, since no draw buffer is left to move target 0 to. Open;
 and rolling resistance already in `packages/physics2d/kernel`, so the bytes are features the source already had. Both files
 are loaded on their own by `Physics2D.load()`, so no entry grows. The build now maps the shared kernel-common sources to a
 portable path, so the bytes do not differ by system.
+
+## Size ceilings raised 2026-11-30: flames, SceneTargets and debris
+
+Measured on the dist built from 3681005419 (the vfx and post stamps fresh); before is the size each old ceiling was
+recorded for.
+
+| Entry | Before (B gzip) | After (B gzip) | New ceiling (B) |
+| --- | ---: | ---: | ---: |
+| `vfx/flame` | 13,468 | 18,781 | 19,345 |
+| `vfx` | 40,419 | 42,016 | 43,277 |
+| `vfx/fire` | 2,290 | 2,565 | 2,821 |
+| `vfx/debris` | 2,904 | 3,601 | 3,857 |
+| `post/mrt` | 5,149 | 5,416 | 5,672 |
+| `post/depth` | 5,264 | 5,534 | 5,790 |
+| `post/depth-downsample` | 7,512 | 7,780 | 8,036 |
+
+vfx/flame grew with the flame look fixes (KB-VFX-FLAMEHEAT1, KB-VFX-FLAMELOOK1, KB-VFX-FLAMECHECK1): core radiance from
+heat release in scene light, emission weighted by soot, ground under each footprint, McCaffrey's heat zones, the
+hue-preserving scale above display white and the crown width with its merge height (15,168 B at 8e7de36dd3). The vfx root
+carries flame, smoke and over-life; vfx/fire gained `flameLength` and the heat-release core; vfx/debris the EARTH-06
+spoil clods (59834e9899). post/mrt, depth and depth-downsample share the SceneTargets chunk, which gained sRGB coded
+masks (28465b7010) and the unjittered draw under TAA (f2f994fb19). Every byte is shader or option code on the
+synchronous attach or draw path of the entry that uses it, so a split behind `import()` would delay the first frame drawn
+with it. AgX's Bezold-Bruecke shift (0e082a1771) passed no ceiling: every tonemap, post and voxel-pathtracer entry is
+within budget.
