@@ -5026,6 +5026,35 @@ af034a800e: `tests/tracers.test.js`, `tests/coupling/tracers.test.js`, `tests/co
 10. **The network's Newton slope depends on how the friction law is named.** `solveNetwork` takes the laminar slope r|q| only when `friction` is not the string `'churchill'`. So the default (Churchill, left unset) uses it, but an explicit `'churchill'` takes 2r|q|. On a two-pipe laminar network the same law then converges in 2 or in 14 iterations, with flows equal to 1e-12. Take the slope from the regime, for every law.
 11. **No determinism test for the hydraulics entry.** The confined solve has one (the repeated solve in `groundwater-confined.test.js`). `HydraulicRam` (a stateful integration) and `solveNetwork` (an iterative solve) have none.
 
+## Pass 32, 2026-11-30 (`main` at 7c86f73e1)
+
+### EARTH-06 impact and explosion cratering, first check (`@margoengine/physics/crater`: `craterSize`, `CraterSolver`, `impactCrater`, `ejectaBlocks`, and the ExplosionSolver's `crater` option; commits 4458ce675, 7c98dfbd1, 2f989ae17 and 55cafc92a), owner Claude: REOPENED on four items
+
+This is a complete sweep at the row's first verification, by the eight points and the queue's two pass rules. Point 4 covers the neighbours on `main` the films use: FIRE-05's explosions, EARTH-03's base surge and the Fauld terrain. The list is complete.
+
+**Checked.**
+- `tests/crater.test.js`, `crater-secondaries`, and `tests/coupling/crater.test.js`, `breach-blast` and `gravity-current`, with `explosive` and `coupling/explosive` (the `crater` option): 54 tests, 54 pass.
+- `packages/terrain/test/crater.test.js`: 8 pass.
+- `packages/scenes/test/fauld.test.js`: 21 pass.
+- `npm run check:pinned-math`: ok, 200 files. `npm run check:coupling`: ok, 105 framework solvers.
+- All on packages built from 7c86f73e1.
+
+**What holds.**
+- **Radius:** Holsapple and Housen's point-source scaling, with the burial's effect fitted to Nordyke's Nevada alluvium HE shots, is held out on Jangle U, Teapot ESS, Sedan, Buckboard 11 and 12, Danny Boy, Schooner and Fauld. Each is within 26%, a bound derived from the scatter of identical shots (a factor of 2 in volume, Cooper 1976).
+- **Fauld's rim:** 260 m across against the survey's 220 by 270, with the lip's crest at 1.25 apparent radii (DNA-EM-1).
+- **The ledger:** the bed's volume balances to rounding (dug = lifted + compacted + thrown; thrown = landed + past the edge + in flight).
+- **One crater for every solver:** FIRE-05's `crater` option, the `CraterSolver` and a `DamBreach` agree on one crater, and EARTH-03's surge pours over it. Several charges are dug, at any frame rate and through a snapshot (KB-CRATER-MANYCHARGES1, with its regression tests).
+- **The rest:** secondaries held out on Fauld (1,560 over 5 m across against Fielder and Guest's "a few thousand"); coded refusals; data sources in `THIRD-PARTY-NOTICES.md`.
+- **Judged beyond the bar:** no hydrocode tier. The scaling laws are the published state of practice, and no film needs a resolved crater.
+
+**Fails point** 2.
+
+**To do before it can be VERIFIED:**
+1. **Fauld's depth has hand-set slack.** The slumped depth, 44 m against the survey's 30, is recorded at the state of the art against DNA-EM-1's wet soft rock curve (43 m). The test allows `Math.abs(depth - 30) <= Math.abs(43 - 30) + 3`, so it may be up to 3 m worse than the best published estimate. Hold it to at least DNA-EM-1's closeness, or derive the 3 m (from the survey's reading, say) and state it.
+2. **A fitted shot's depth misses by 115%.** `docs/limits.md`: depth is within 26% on the fitted shots "but Stagecoach 1 (the deepest, a dished crater) +115 percent". A depth law that misses one of its own fitted shots by more than double is not checked against anything. Show that the best published depth law for deep burial misses Stagecoach 1 as far, and record it as at the state of the art. Or give the deep-burial depth its own law and hold it within the shots' scatter.
+3. **Sedan's blanket beyond 2 radii has a hand-set bound.** The launch speed is calibrated to half within 2 radii. The held-out shares, 73% within 3 radii against 80, and 92% within 10 against 97, are held to `< 0.1`. Derive that bound from Nordyke and Williamson's (1965) measurement of the blanket. Or compare against Housen and Holsapple's (2011) published ejecta scaling for Sedan and hold the solver at least as close.
+4. **The largest block's record.** The largest block, 3.9% of the primary against Roberts's 4 to 11.5%, is recorded as "a measured miss". If it is Lee et al.'s law's own prediction, say so in `docs/limits.md` as at the state of the art, naming the law and its published accuracy. If not, hold it to the measured range.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
