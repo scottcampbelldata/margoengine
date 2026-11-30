@@ -7,6 +7,7 @@ import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { MargoError } from '@margoengine/math/errors';
 import type { ImposterLighting } from '@margoengine/lod';
 import type { TexturedLod, TexturedLodOptions } from './textured-lod.js';
+import { requireWebGPU } from '../../shared/require-webgpu.js';
 export type { TexturedLodOptions } from './textured-lod.js';
 
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
@@ -60,10 +61,13 @@ export class TexturedScatter implements EnginePlugin {
   /**
    * Attach with {@link TexturedScatter.attach}; matrices are affine column-major placements relative to model.root.
    * @throws RangeError for malformed, singular, non-f32 matrices or more than 1,000,000 expanded instances per node.
-   * @throws MargoError for a disposed model or one already owned by another TexturedScatter.
+   * @throws MargoError for a disposed model or one already owned by another TexturedScatter, and `unsupported` on the
+   * WebGL2 preview (no GPU device): use WebGPU or the WebGL2 compatibility layer.
    */
   constructor(engine: EngineKernel, model: PBRModel, transforms: Float32Array, options: TexturedScatterOptions = {}) {
     this.engine = engineRuntime(engine);
+    // The glTF model it instances needs a GPU device (PBRModel refuses the preview too); refuse before changing it.
+    requireWebGPU(this.engine, 'TexturedScatter');
     this.model = model;
     if (model.root.engine !== this.engine)
       throw new TypeError('Use a model loaded into the same engine as the textured scatter.');

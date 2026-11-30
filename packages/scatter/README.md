@@ -965,7 +965,9 @@ https://doi.org/10.1145/1073204.1073252); the diffuse transmission model of the 
 
 `TexturedScatter.attach(engine, model, placements)` copies a whole loaded glTF plant: every primitive of every node,
 with its textures, normal maps, material extensions and alpha MASK cut-outs, drawn by the glTF PBR renderer itself.
-Use it for a scanned or modelled plant you do not want to rebuild as scatter rings.
+Use it for a scanned or modelled plant you do not want to rebuild as scatter rings. It runs on WebGPU and the WebGL2
+compatibility layer; the WebGL2 preview (no GPU device, where the glTF PBR renderer cannot draw either) refuses it
+with an `unsupported` error before it changes the model.
 
 ```ts
 import {Engine, box, PbrMaterial} from 'margoengine/core';
