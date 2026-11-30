@@ -12245,6 +12245,15 @@ const blast = new BlastSolver(source.explosionsField, 'blast', { faces: facesFie
 console.log(blast.faceLoadsField?.name); // 'blast:faceLoads'
 ```
 
+`groundLoad(charges, grid, height)` gives the blast over the ground, open field, on a grid of `cell` m cells (`{origin, cell, columns, rows}`), at each cell's centre on the bed: peak side-on overpressure, peak dynamic pressure (Rankine-Hugoniot), the dynamic pressure's positive-phase impulse, the first arrival and the strongest wave's duration, `GROUND_LOAD_WORDS` (5) numbers a cell in the layout of the `'<id>:ground-load'` field (`groundLoadField(id)`). Charges are as the `explosions` field publishes them, `{position, time, air, ground}` (J): several take the largest peaks, the summed impulses and the first arrival. It is what crops, hedges and trees took from a blast.
+
+```js
+import { groundLoad, GROUND_LOAD_WORDS } from '@margoengine/physics/explosive';
+
+const load = groundLoad([{ position: [0, 0, 0], air: 2e9, ground: 2e9 }], { origin: [-50, -50], cell: 10, columns: 10, rows: 10 });
+console.log(load[(5 + 5 * 10) * GROUND_LOAD_WORDS + 1] > 0); // true: the dynamic pressure by the charge, Pa
+```
+
 Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) restate it:
 - A face toward the charge takes its oblique reflection, relieved over the clearing time 4 S / ((1 + R) Cr) to Ps + Cd q.
   Cr is the sound speed behind the reflected shock, from Rankine-Hugoniot (within 1.5 % of UFC's chart).

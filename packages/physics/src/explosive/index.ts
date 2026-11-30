@@ -154,6 +154,13 @@ export {
   sideDragCoefficient,
 } from './face-load.js';
 export {
+  GROUND_LOAD_WORDS,
+  type GroundLoadCharge,
+  type GroundLoadGrid,
+  groundLoad,
+  groundLoadField,
+} from './ground-load.js';
+export {
   DISCHARGE_COEFFICIENT,
   ENVELOPE_WORDS,
   envelopesField,

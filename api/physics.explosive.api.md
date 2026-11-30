@@ -379,9 +379,25 @@ export interface FragmentShape {
     readonly flatness?: number;
 }
 
+export const GROUND_LOAD_WORDS = 5;
+
 export const GUN_SAMPLES = 128;
 
 export const GURNEY_FRACTION = 0.7;
+
+export interface GroundLoadCharge {
+    readonly position: Vec3 | readonly [number, number, number];
+    readonly time?: number;
+    readonly air: number;
+    readonly ground: number;
+}
+
+export interface GroundLoadGrid {
+    readonly origin: readonly [number, number];
+    readonly cell: number;
+    readonly columns: number;
+    readonly rows: number;
+}
 
 export interface GroundOptions {
     readonly density?: number;
@@ -665,6 +681,10 @@ export function freeAirOverpressure(Z: number): number;
 export function freeAirReflectedImpulse(Z: number): number;
 
 export function friedlanderDecay(k: number): number;
+
+export function groundLoad(charges: readonly GroundLoadCharge[], grid: GroundLoadGrid, height?: (x: number, z: number) => number, air?: Atmosphere, out?: Float64Array): Float64Array;
+
+export function groundLoadField(id: string): FieldDescriptor;
 
 export function gurneyVelocity(explosive: Explosive): number;
 
