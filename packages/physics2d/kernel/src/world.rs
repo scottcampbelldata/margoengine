@@ -342,6 +342,9 @@ pub struct Shape {
     pub grid: Option<alloc::boxed::Box<crate::voxel::Grid>>,
     /// A removed shape keeps its slot until a new shape takes it.
     pub dead: bool,
+    /// Its coefficient of rolling resistance (Box2D's rolling resistance), 0 or more: a contact resists the two shapes'
+    /// relative turn with up to this times its normal force times the rolling radius (`World::set_shape_rolling_resistance`).
+    pub rolling_resistance: f32,
 }
 
 /// What a hook may change about one contact of the step: whether it pushes at all, its friction and restitution, and a
@@ -424,6 +427,8 @@ pub struct Contact {
     /// The relative tangent speed of body B against body A (along the normal's right-hand side) the contact drives toward,
     /// set by a hook: a conveyor. 0 for an ordinary contact.
     pub tangent_speed: f32,
+    /// The rolling resistance's angular impulse of the last substep, the next step's warm start.
+    pub rolling_impulse: f32,
 }
 
 /// A contact starts when its closest point is nearer than this, and stops when it is farther than `TOUCH_OFF`.
@@ -868,7 +873,7 @@ impl World {
         if def.density < 0.0 || def.friction < 0.0 || def.restitution < 0.0 || def.force_threshold.is_nan() || def.force_threshold < 0.0 || def.events > 3 || def.active_types > ACTIVE_ALL || def.friction_rule > COMBINE_LAST || def.restitution_rule > COMBINE_LAST { return Err(PhysicsError::InvalidParameter); }
         if !def.skin.is_finite() { return Err(PhysicsError::NotFinite); }
         if def.skin < 0.0 { return Err(PhysicsError::InvalidParameter); }
-        let shape = Shape { body, core, density: def.density, friction: def.friction, restitution: def.restitution, ghosts: [None; 2], seams: None, chain: false, groups: def.groups, solver_groups: def.solver_groups, sensor: def.sensor, events: def.events, active_types: def.active_types, force_threshold: def.force_threshold, one_sided: def.one_sided, hooks: def.hooks, friction_rule: def.friction_rule, restitution_rule: def.restitution_rule, skin: def.skin, mass_mode: MassMode::Density, grid: None, dead: false };
+        let shape = Shape { body, core, density: def.density, friction: def.friction, restitution: def.restitution, ghosts: [None; 2], seams: None, chain: false, groups: def.groups, solver_groups: def.solver_groups, sensor: def.sensor, events: def.events, active_types: def.active_types, force_threshold: def.force_threshold, one_sided: def.one_sided, hooks: def.hooks, friction_rule: def.friction_rule, restitution_rule: def.restitution_rule, skin: def.skin, mass_mode: MassMode::Density, grid: None, dead: false, rolling_resistance: 0.0 };
         let reused = self.free_shapes.pop();
         let id = match reused {
             Some(id) => {
@@ -1101,6 +1106,7 @@ impl World {
             contact.manifold.count = 0;
             contact.normal_impulse = [0.0; 2];
             contact.tangent_impulse = [0.0; 2];
+            contact.rolling_impulse = 0.0;
             contact.primed = false;
         }
         self.wake(body)
@@ -1177,6 +1183,7 @@ impl World {
             contact.manifold.count = 0;
             contact.normal_impulse = [0.0; 2];
             contact.tangent_impulse = [0.0; 2];
+            contact.rolling_impulse = 0.0;
             contact.primed = false;
         }
         self.wake(body)
@@ -1713,7 +1720,7 @@ impl World {
             if i < old.len() && (old[i].a, old[i].b) == (a, b) {
                 next.push(old[i]);
             } else {
-                next.push(Contact { a, b, manifold: Manifold::default(), normal_impulse: [0.0; 2], tangent_impulse: [0.0; 2], solved: true, overlap: false, primed: false, total_impulse: 0.0, friction: None, restitution: None, tangent_speed: 0.0 });
+                next.push(Contact { a, b, manifold: Manifold::default(), normal_impulse: [0.0; 2], tangent_impulse: [0.0; 2], solved: true, overlap: false, primed: false, total_impulse: 0.0, friction: None, restitution: None, tangent_speed: 0.0, rolling_impulse: 0.0 });
             }
         }
         // A pair that left the list stops touching, if it was.
@@ -1856,6 +1863,7 @@ impl World {
                 contact.manifold.count = 0;
                 contact.normal_impulse = [0.0; 2];
                 contact.tangent_impulse = [0.0; 2];
+                contact.rolling_impulse = 0.0;
             }
         }
     }

@@ -921,6 +921,24 @@ pub extern "C" fn project_point(handle: i32) -> i32 {
     })
 }
 
+/// Sets a shape's coefficient of rolling resistance (`Shape::rolling_resistance`).
+#[unsafe(no_mangle)]
+pub extern "C" fn shape_set_rolling_resistance(handle: i32, shape: u32, value: f32) -> i32 {
+    with_world!(handle, |w| w.set_shape_rolling_resistance(shape, value).map(|()| 0))
+}
+
+/// Writes a shape's coefficient of rolling resistance to io word 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn shape_rolling_resistance(handle: i32, shape: u32) -> i32 {
+    with_world!(handle, |w| {
+        let s = w.shapes.get(shape as usize).filter(|s| !s.dead).ok_or(PhysicsError::InvalidHandle)?;
+        let value = s.rolling_resistance;
+        ensure(1);
+        put(0, value);
+        Ok(0)
+    })
+}
+
 /// io: the filter, then the centre (x, y), radius, falloff and impulse per length. Writes five words a shape pushed: its
 /// handle, the impulse (x, y) and the point to apply it at (x, y); applies nothing.
 #[unsafe(no_mangle)]

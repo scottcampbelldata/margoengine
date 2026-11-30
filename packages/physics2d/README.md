@@ -79,6 +79,7 @@ Build and unit tests: npm test --workspace @margoengine/physics2d
 | Bodies | dynamic, fixed, kinematic position, kinematic velocity | `type` | full |
 | Bodies | damping, gravity scale, locked rotation, can sleep, dominance, body type changes | `BodyOptions2D`, the same names as setters on `Body2D`, `setType` | full |
 | Bodies | forces, torques, impulses (at the centre or a point), forces at a point, resetting the torque or both, velocities, wake and sleep | `applyForce`, `applyForceAtPoint`, `applyTorque`, `applyImpulse`, `applyImpulseAtPoint`, `applyTorqueImpulse`, `resetForces`, `resetTorques`, and the velocity setters | full |
+| Colliders | rolling resistance (Box2D): a contact resists the bodies' relative turn by up to a coefficient times its normal force times the rolling radius, so a rolling ball slows and stops and holds on a gentle slope | `rollingResistance` on a collider, `setRollingResistance`, `rollingResistance()`; of two colliders the larger applies | full |
 | Bodies | explosions (Box2D): a radial push by the width a shape shows the blast, with a falloff and a filter | `physics.explode({position, radius, falloff, impulsePerLength, filter})`, which returns the colliders it pushed | full |
 | Tools | composites (Matter.js): stack, pyramid, chain, mesh, Newton's cradle, car, soft body, a group that moves, turns and removes as one | `@margoengine/physics2d/composites` (`stack`, `pyramid`, `chain`, `mesh`, `newtonsCradle`, `car`, `softBody`, `Composite2D`) | full |
 | Bodies | additional mass | `additionalMass` | full |

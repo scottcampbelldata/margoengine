@@ -7,6 +7,20 @@ use crate::world::{ACTIVE_ALL, ShapeDef, World};
 impl World {
     /// Replaces a shape's density, material, filtering, sensor flag and event flags with `def`'s, works the body's mass
     /// out again and wakes it. A refused change leaves the shape as it was.
+    /// Sets a shape's coefficient of rolling resistance (`Shape::rolling_resistance`), 0 or more, and wakes its body.
+    pub fn set_shape_rolling_resistance(&mut self, id: u32, value: f32) -> Result<(), PhysicsError> {
+        let shape = self.shapes.get_mut(id as usize).filter(|s| !s.dead).ok_or(PhysicsError::InvalidHandle)?;
+        if !value.is_finite() {
+            return Err(PhysicsError::NotFinite);
+        }
+        if value < 0.0 {
+            return Err(PhysicsError::InvalidParameter);
+        }
+        shape.rolling_resistance = value;
+        let body = shape.body;
+        self.wake(body)
+    }
+
     pub fn set_shape_params(&mut self, id: u32, def: &ShapeDef) -> Result<(), PhysicsError> {
         let shape = self.shapes.get(id as usize).ok_or(PhysicsError::InvalidHandle)?;
         if shape.dead {

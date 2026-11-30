@@ -212,3 +212,80 @@ test('a disc rolls down a slope at (2/3) g sin theta and rides on it, not into i
     }
   }
 });
+
+test('rolling resistance slows a rolling disc at (2/3) C g, holds it on a slope up to tan theta = C, and lets it roll at (2/3) g (sin - C cos) past it', () => {
+  // A torque of C N r against the turn (the coefficient of rolling resistance C): a solid disc rolling without slipping
+  // decelerates at C g / (1 + I / (m r^2)) on the level and, on a slope, accelerates at (2/3) g (sin theta - C cos theta)
+  // where tan theta > C and stays where it is below. Within 2 delta / r of exact, delta the soft contact's most compression
+  // 2 g / (2 pi 60 Hz)^2 (see the rolling test above).
+  const C = 0.05,
+    delta = (2 * g) / (2 * Math.PI * 60) ** 2;
+  for (const theta of [0, 0.03, 0.2]) {
+    for (const r of [0.1, 0.5]) {
+      const physics = world(),
+        n = [Math.sin(theta), -Math.cos(theta)],
+        along = [Math.cos(theta), Math.sin(theta)];
+      physics.addBody(null, {
+        type: 'fixed',
+        position: [0, 0],
+        rotation: theta,
+        colliders: { shape: 'box', width: 400, height: 1, friction: 0.9 },
+      });
+      const disc = physics.addBody(null, {
+          position: [n[0] * (0.5 + r) - 150 * along[0], n[1] * (0.5 + r) - 150 * along[1]],
+          colliders: { shape: 'circle', radius: r, friction: 0.9, rollingResistance: C },
+        }),
+        speed = () => disc.linearVelocity[0] * along[0] + disc.linearVelocity[1] * along[1];
+      assert.equal(Math.fround(C), disc.colliders[0].rollingResistance());
+      if (theta === 0) {
+        disc.linearVelocity = [3, 0];
+        disc.angularVelocity = 3 / r;
+      }
+      for (let f = 0; f < 30; f++) physics.step();
+      const before = speed();
+      for (let f = 0; f < 60; f++) physics.step();
+      const acceleration = speed() - before,
+        exact = theta === 0 ? -(2 / 3) * C * g : (2 / 3) * g * (Math.sin(theta) - C * Math.cos(theta));
+      if (exact > 0 || theta === 0)
+        assert.ok(Math.abs(acceleration / exact - 1) < (2 * delta) / r, `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`);
+      else assert.ok(Math.abs(speed()) < 1e-6, `${theta} rad, r ${r}: it holds (${speed()} m/s)`);
+      physics.dispose();
+    }
+  }
+});
+
+test('a collider keeps its rolling resistance through a snapshot and a new outline, and refuses a negative one', () => {
+  const physics = world(),
+    ground = physics.addBody(null, { type: 'fixed', position: [0, 1], colliders: { shape: 'box', width: 40, height: 1 } }),
+    disc = physics.addBody(null, { position: [0, 0.4], colliders: { shape: 'circle', radius: 0.1, rollingResistance: 0.2 } });
+  disc.angularVelocity = 30;
+  disc.linearVelocity = [3, 0];
+  for (let f = 0; f < 10; f++) physics.step();
+  const bytes = physics.snapshot(),
+    run = () => {
+      for (let f = 0; f < 20; f++) physics.step();
+      return [...disc.position, disc.angularVelocity];
+    },
+    first = run();
+  disc.colliders[0].setRollingResistance(0);
+  physics.restore(bytes);
+  assert.equal(disc.colliders[0].rollingResistance(), Math.fround(0.2));
+  assert.deepEqual(run(), first, 'the restored world steps as the first did');
+  // A concave outline: several kernel shapes in place of one.
+  disc.colliders[0].setShape({
+    shape: 'polygon',
+    points: [
+      [0, 0],
+      [0.2, 0],
+      [0.2, 0.1],
+      [0.1, 0.1],
+      [0.1, 0.2],
+      [0, 0.2],
+    ],
+  });
+  assert.equal(disc.colliders[0].rollingResistance(), Math.fround(0.2));
+  assert.throws(() => disc.colliders[0].setRollingResistance(-1), RangeError);
+  assert.throws(() => physics.addBody(null, { colliders: { shape: 'circle', radius: 1, rollingResistance: Number.NaN } }), RangeError);
+  void ground;
+  physics.dispose();
+});

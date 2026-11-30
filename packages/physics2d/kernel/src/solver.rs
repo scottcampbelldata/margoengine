@@ -149,6 +149,33 @@ struct Bounce {
     round: [f32; 2],
 }
 
+/// A contact's rolling resistance (Box2D's): a row on the two bodies' relative turn, its angular impulse at most `arm`
+/// times the contact's normal impulse. `arm` is the coefficient times the rolling radius (the larger core radius).
+#[derive(Clone, Copy, Debug)]
+struct Roll {
+    constraint: u32,
+    arm: f32,
+    /// 1 / (inv_i_a + inv_i_b).
+    mass: f32,
+    impulse: f32,
+}
+
+/// Solves a rolling-resistance row: the relative turn held at zero, up to its arm times the normal impulse now.
+fn roll(bodies: &mut [SolverBody], c: &Constraint, r: &mut Roll) {
+    let normal: f32 = c.points[..c.count as usize].iter().map(|p| p.normal_impulse).sum();
+    let most = r.arm * normal;
+    let spin = bodies[c.b as usize].w - bodies[c.a as usize].w;
+    let total = crate::math::clamp(r.impulse - r.mass * spin, -most, most);
+    push_roll(bodies, c, total - r.impulse);
+    r.impulse = total;
+}
+
+/// Turns the two bodies of `c` against each other by angular impulse `impulse` (B forward, A back).
+fn push_roll(bodies: &mut [SolverBody], c: &Constraint, impulse: f32) {
+    bodies[c.a as usize].w -= c.inv_i_a * impulse;
+    bodies[c.b as usize].w += c.inv_i_b * impulse;
+}
+
 /// A body as the solver sees it. `moved` is how far its centre of mass has moved this step and `turn` the rotation it
 /// has turned, its rotation now times the inverse of the one at the step's start.
 #[derive(Clone, Copy, Debug)]
@@ -381,6 +408,8 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         .map_or([0.0; 2], |&id| world.bodies[id as usize].exact_center);
     let mut keys = core::mem::take(&mut world.scratch.keys);
     keys.clear();
+    // Contacts with rolling resistance (none allocates nothing).
+    let mut rolls: Vec<Roll> = Vec::new();
     for (index, contact) in world.contacts.iter().enumerate() {
         if !contact.touching() {
             continue;
@@ -512,6 +541,15 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
             (gx * (centre[0] - origin[0] + p.x as f64) + gy * (centre[1] - origin[1] + p.y as f64))
                 as f32,
         ));
+        let resistance = sa.rolling_resistance.max(sb.rolling_resistance);
+        if resistance > 0.0 && iia + iib > 0.0 {
+            rolls.push(Roll {
+                constraint: constraints.len() as u32,
+                arm: resistance * bounce.round[0].max(bounce.round[1]),
+                mass: 1.0 / (iia + iib),
+                impulse: contact.rolling_impulse * settings.warm_start,
+            });
+        }
         constraints.push(c);
         bounces.push(bounce);
     }
@@ -611,6 +649,9 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         for &i in &order[single..] {
             warm_start(&mut bodies, &constraints[i as usize]);
         }
+        for r in &rolls {
+            push_roll(&mut bodies, &constraints[r.constraint as usize], r.impulse);
+        }
         if joints {
             write_velocities(world, &bodies, &ids);
             joint::warm_start(world, &mut paths, h, settings.joint_geometric_stiffness);
@@ -654,6 +695,18 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
                 )?;
                 block += b;
                 sequential += s;
+            }
+            if !rolls.is_empty() {
+                // The rows read each contact's normal impulse now: the four-lane solve's, written back first.
+                if lanes {
+                    let mut first = 0;
+                    for k in 0..COLOURS {
+                        first += blocks.write_back(first, &mut constraints, &order[starts[k] as usize..starts[k + 1] as usize]);
+                    }
+                }
+                for r in &mut rolls {
+                    roll(&mut bodies, &constraints[r.constraint as usize], r);
+                }
             }
         }
         if extra.most > 0 {
@@ -764,6 +817,18 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
                 block += b;
                 sequential += s;
             }
+            if !rolls.is_empty() {
+                // The rows read each contact's normal impulse now: the four-lane solve's, written back first.
+                if lanes {
+                    let mut first = 0;
+                    for k in 0..COLOURS {
+                        first += blocks.write_back(first, &mut constraints, &order[starts[k] as usize..starts[k + 1] as usize]);
+                    }
+                }
+                for r in &mut rolls {
+                    roll(&mut bodies, &constraints[r.constraint as usize], r);
+                }
+            }
         }
         if extra.most > 0 {
             let sync = lanes.then_some((&mut blocks, &starts[..]));
@@ -821,6 +886,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
 
     for (index, c) in constraints.iter().enumerate() {
         let contact = &mut world.contacts[c.contact as usize];
+        contact.rolling_impulse = 0.0;
         contact.total_impulse = totals.get(index).copied().unwrap_or(0.0);
         for k in 0..c.count as usize {
             contact.normal_impulse[k] = c.points[k].normal_impulse;
@@ -830,6 +896,9 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
     }
     for &id in &ids[..moving] {
         world.bodies[id as usize].round_pose();
+    }
+    for r in &rolls {
+        world.contacts[constraints[r.constraint as usize].contact as usize].rolling_impulse = r.impulse;
     }
     world.scratch.constraints = constraints;
     world.scratch.support = support;

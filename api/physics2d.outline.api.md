@@ -55,6 +55,7 @@ interface ColliderSettings2D {
     rotation?: number;
     friction?: number;
     restitution?: number;
+    rollingResistance?: number;
     frictionCombineRule?: CoefficientCombineRule2D;
     restitutionCombineRule?: CoefficientCombineRule2D;
     density?: number;

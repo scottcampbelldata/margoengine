@@ -129,6 +129,13 @@ export interface ColliderSettings2D {
   friction?: number;
   restitution?: number;
   /**
+   * Coefficient of rolling resistance, 0 or more (default 0, none; Box2D's rolling resistance): a contact resists the
+   * two bodies' relative turn with a torque of up to this times its normal force times the rolling radius (the larger
+   * of the two shapes' core radii: a circle's or capsule's radius), so a rolling ball slows and stops. Of two colliders
+   * the larger applies. Car tyres on tarmac are about 0.01, a steel wheel on rail 0.001, a ball on grass 0.05 to 0.1.
+   */
+  rollingResistance?: number;
+  /**
    * How a contact combines this collider's friction with the other's (default `CoefficientCombineRule2D.Average`): of two
    * colliders' rules the later of Average, Min, Multiply, Max, ClampedSum, GeometricMean wins, as in Rapier.
    */

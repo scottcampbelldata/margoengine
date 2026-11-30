@@ -337,6 +337,8 @@ class Collider2D {
     setActiveHooks(hooks: ActiveHooks2D): void;
     get activeHooks(): Required<ActiveHooks2D>;
     setFriction(value: number): void;
+    setRollingResistance(value: number): void;
+    rollingResistance(): number;
     setRestitution(value: number): void;
     setFrictionCombineRule(rule: CoefficientCombineRule2D): void;
     frictionCombineRule(): CoefficientCombineRule2D;
@@ -379,6 +381,7 @@ interface ColliderSettings2D {
     rotation?: number;
     friction?: number;
     restitution?: number;
+    rollingResistance?: number;
     frictionCombineRule?: CoefficientCombineRule2D;
     restitutionCombineRule?: CoefficientCombineRule2D;
     density?: number;
@@ -523,6 +526,8 @@ interface Exports {
     shape_move(world: number, shape: number): number;
     shapes_join_seams(world: number, count: number): number;
     shape_set_mass(world: number, shape: number, mode: number): number;
+    shape_set_rolling_resistance(world: number, shape: number, value: number): number;
+    shape_rolling_resistance(world: number, shape: number): number;
     shape_mass(world: number, shape: number): number;
     shape_read(world: number, shape: number): number;
     joint_create(world: number, a: number, b: number, collide: number): number;

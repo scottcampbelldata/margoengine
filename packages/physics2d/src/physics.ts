@@ -1046,6 +1046,7 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     collider.options = options;
     // A mass given when the collider is made is its own, as a later setMass is: it holds through a new outline.
     if (options.mass !== undefined) collider.setMass(options.mass);
+    if (options.rollingResistance !== undefined) collider.setRollingResistance(options.rollingResistance);
     for (const id of ids) this.byShape.set(id, collider);
     body.colliders.push(collider);
     return collider;
@@ -1079,6 +1080,10 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
         this.touchingPairs.delete(key);
       }
     }
+    // The new outline keeps the collider's rolling resistance.
+    const rolling = collider.rollingResistance();
+    if (rolling > 0)
+      for (const id of ids) this.kernel.ok(this.kernel.exports.shape_set_rolling_resistance(this.handle, id, rolling));
     for (const oldId of collider.shapes) {
       this.byShape.delete(oldId);
       this.kernel.exports.shape_remove(this.handle, oldId);

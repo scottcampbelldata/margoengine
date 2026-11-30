@@ -205,6 +205,19 @@ export class Collider2D {
     new Float32Array(this.settings.buffer)[1] = encode(value, 'friction');
     this.push();
   }
+  /** Sets the coefficient of rolling resistance (see `ColliderSettings2D.rollingResistance`). */
+  setRollingResistance(value: number): void {
+    if (!(value >= 0 && value < Infinity))
+      throw new RangeError(`A collider's rolling resistance is a finite number of 0 or more (got ${value}); pass one.`);
+    const { kernel, handle } = this.owner;
+    for (const shape of this.shapes) kernel.ok(kernel.exports.shape_set_rolling_resistance(handle, shape, value));
+  }
+  /** The coefficient of rolling resistance. */
+  rollingResistance(): number {
+    const { kernel, handle } = this.owner;
+    kernel.ok(kernel.exports.shape_rolling_resistance(handle, this.shapes[0]));
+    return kernel.io(1).f[0];
+  }
   setRestitution(value: number): void {
     new Float32Array(this.settings.buffer)[2] = encode(value, 'restitution');
     this.push();
