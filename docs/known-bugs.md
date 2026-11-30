@@ -1794,7 +1794,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   along a spreading front's edge; behind a near-edge trough of an area fire stands more burning fuel, whose own foot
   is only a few pixels higher at this depression (4 m deeper is 12 px at 1080 lines). Options: (a) accept the V as the
   area fire's foot; (b) key the troughs to the nearest perimeter point, decaying inward, so a near-edge notch shows the
-  interior flame's base rather than ground. Not changed until ruled.
+  interior flame's base rather than ground. Ruled (b) by the manager (2026-11-30) and built in vfx: each point of the
+  foot takes the troughs of the footprint's nearest edge (Finney et al.'s spacing along that edge), fading inward over
+  0.5 to 1 wavelength in a compact fire (`FOOT_DEPTH`; a long front's troughs still run through its depth). The twin
+  now adds up opacity along each ray (flame-zone.test.js `footDepths`): on the 8.4 m lot square-on rays pass through
+  the whole lot 5 % of the time (the grid: 36 %), and along x, z and 45 degrees 43 to 55 % of rays go a quarter
+  wavelength into the flame before it turns opaque (notches showing the flame behind). On the GPU the square-on view
+  keeps narrow notches with flame behind them; at this 1.4 m eye a notch that shows flame behind lifts the foot only a
+  few pixels, so the 45 degree foot stays close to the V, as option (a) described.
 - **Right front's stepped copies: fixed in vfx (2026-11-30, lane B, KB-VFX-FLAMESMEAR1).** Every pixel of a flame was
   drawn at its sub-frame's one time, so tongues rising faster than a pixel a slice left one copy per sub-frame. `Flame`
   `shutter` spreads each pixel's time over the slice of the shutter its draw stands for (`shutter` times the time since

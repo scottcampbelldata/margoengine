@@ -17552,6 +17552,12 @@
     {
       "date": "2026-11-30",
       "commit": "pending",
+      "reason": "Lane B KB-VFX-FLAMELOOK1 foot tied to the lot's nearest edge (manager's ruling (b)): vfx/flame 20,002 to 20,036 B gzip on the workstation (main at 19,991 B on the Mac build), ceiling 19,992 to 20,637 B (measured + 3%). Six WGSL expressions in zone() pick the nearest edge's trough set and fade it inward, so a notch shows the flame behind instead of a grid of lifted posts; the explanation lives in TypeScript, not the shipped WGSL. zone() runs on every flame's synchronous draw path; a split behind import() would load a second copy of the shader text and delay the first frame drawn with it.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
       "reason": "physics/hydraulics: pipeTransient's valve becomes an orifice whose flow follows the head, with a full-bore ball valve's measured opening (ballValveOpening) and its cavity solve, and the unsteady friction keeps its whole weight: 9,418 to 9,896 B gzip on the Mac build, ceiling 9,701 to 10,193 B (measured + max(3%, 256 B)). The valve is the transient's boundary and shares its loop; a split entry would load the loop twice.",
       "grew": 1
     },
@@ -19275,7 +19281,7 @@
     "@margoengine/vfx/fields": 2079,
     "@margoengine/vfx/fire": 2821,
     "@margoengine/vfx/fire-front": 12380,
-    "@margoengine/vfx/flame": 19992,
+    "@margoengine/vfx/flame": 20637,
     "@margoengine/vfx/flipbook": 1167,
     "@margoengine/vfx/flocking": 27650,
     "@margoengine/vfx/gunfire": 12657,

@@ -10,6 +10,7 @@ import {
   skinSamples,
   rampKelvin,
   zone,
+  FOOT_DEPTH,
 } from "./flame-zone-twin.js";
 
 const source = readFileSync(
@@ -47,7 +48,11 @@ test("the shader still writes the expressions the twin mirrors", () => {
     // The twin's time is the pixel's (`now`: the clock, spread over the shutter slice, KB-VFX-FLAMESMEAR1).
     "let drift=0.5*u.turn.z*now+4.1*u.look.w;",
     "let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));",
-    "let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);",
+    "let e=vec2f(u.shape.x,u.shape.y)-abs(q.xz);",
+    "let trough=max(mix(smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0),smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(-0.15*lam,0.15*lam,e.x-e.y)),0.0)*(1.0-smoothstep(0.4,0.8,min(u.shape.x,u.shape.y)/max(u.shape.x,u.shape.y))*smoothstep(${FOOT_DEPTH[0]}*lam,${FOOT_DEPTH[1]}*lam,min(e.x,e.y)));",
+    `const FOOT_DEPTH = [${FOOT_DEPTH.map((x) => x.toFixed(1)).join(", ")}];`,
+    // footDepths adds up opacity as the march does.
+    "let a=1.0-exp(-z.x*(0.2+0.8*z.y)*k*dt);",
     "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);",
     "let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);",
     "let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);",
@@ -130,64 +135,105 @@ test("a front's foot is ragged: the ground shows under troughs along the line", 
   );
 });
 
-test("a compact fire's foot is ragged from both sides (KB-VFX-FLAMELOOK1)", () => {
-  // A burning town lot, 8.4 m square under a 10 m flame (timber-valley town-street, 24 m from the camera). With troughs
-  // along one axis only, a camera looking along that axis saw every trough filled by the flame behind it: none of the
-  // columns open (the shot's straight foot).
-  const seeds = Array.from({ length: 16 }, (_, k) => k * 0.173),
-    lot = { fp: [8.4, 8.4], L: 10, seeds };
-  for (const along of ["x", "z"]) {
-    const share = open(0.25, { ...lot, along });
+/**
+ * Per ray, how deep (m) past the flame's outer edge (the footprint and 0.12 L round it) a level ray at `h` flame lengths
+ * goes before the flame's accumulated opacity reaches one half, Infinity when it passes through: the shader's
+ * 1 - exp(-density (0.2 + 0.8 heat) k dt) per step, k the default FLAME_ABSORPTION 2.5 per metre. `az` is the ray's
+ * azimuth from the x axis in degrees; N parallel rays span the middle 80 percent of the narrower side.
+ */
+function footDepths({ fp, L, az, time, seed, footGrid, footNoise, N = 60, h = 0.06 }) {
+  const u = { ...surfaceFlame({ time, seed, fp, L }), footGrid, footNoise },
+    a = (az * Math.PI) / 180,
+    d = [Math.cos(a), Math.sin(a)],
+    ox = u.sx + 0.12 * L,
+    oz = u.sy + 0.12 * L,
+    R = Math.hypot(ox, oz) + 0.1,
+    w = Math.min(u.sx, u.sy),
+    dt = 0.02 * L,
+    out = [];
+  for (let i = 0; i < N; i++) {
+    const off = -0.8 * w + (1.6 * w * (i + 0.5)) / N;
+    let trans = 1,
+      entry = null,
+      depth = Infinity;
+    for (let t = -R; t < R; t += dt) {
+      const x = -d[1] * off + d[0] * t,
+        z = d[0] * off + d[1] * t;
+      if (Math.abs(x) > ox || Math.abs(z) > oz) continue;
+      entry ??= t;
+      const f = zone([x, h * L, z], u);
+      if (f.density > 0) trans *= Math.exp(-f.density * (0.2 + 0.8 * f.heat) * 2.5 * dt);
+      if (trans < 0.5) {
+        depth = t - entry;
+        break;
+      }
+    }
+    out.push(depth);
+  }
+  return out;
+}
+
+test("a burning lot's foot notches show the flame behind, square on and along a 45 degree ray (KB-VFX-FLAMELOOK1)", () => {
+  // The town-street lot, 8.4 m square under a 10 m flame. The foot's troughs once came from both axes everywhere
+  // (max of the x and z sets): square on, a ray passed through the whole lot under a lift; along a diagonal it met a
+  // grid of lifted and unlifted posts. Each point now takes the troughs of the lot's nearest edge, fading inward, so a
+  // notch at the edge shows the lot's flame behind it (the manager's ruling (b), 2026-11-30). Every ray adds up the
+  // flame's opacity, as the shader does, rather than asking whether one point is dense.
+  const lot = { fp: [8.4, 8.4], L: 10 },
+    lam = 0.43 * lot.L + 0.16;
+  const sample = (az, extra = {}) => {
+    const all = [];
+    for (let t = 0; t < 12; t++)
+      for (let k = 0; k < 8; k++)
+        all.push(...footDepths({ ...lot, az, time: t * 0.37, seed: k * 0.173, ...extra }));
+    return {
+      through: all.filter((x) => x === Infinity).length / all.length,
+      notched: all.filter((x) => x >= 0.25 * lam).length / all.length,
+    };
+  };
+  const grid = sample(0, { footGrid: true });
+  assert.ok(grid.through > 0.3, `the grid let a square-on ray through the whole lot: ${grid.through.toFixed(2)}`);
+  for (const az of [0, 90, 45]) {
+    const { through, notched } = sample(az);
+    assert.ok(through <= 0.08, `at ${az} degrees the flame behind a notch fills it: ${through.toFixed(3)} through`);
     assert.ok(
-      share >= 0.1 && share <= 0.5,
-      `seen along ${along}, the ground shows under part of the lot's flame: ${share.toFixed(3)}`,
+      notched >= 0.35,
+      `at ${az} degrees the foot is notched: ${notched.toFixed(2)} of rays go a quarter wavelength in before the flame`,
     );
   }
-  // A long front seen down its line still shows a wall, as a real one does: its troughs run across the line only.
-  assert.equal(open(0.25, { fp: [86, 23], L: 33, along: "x" }), 0);
 });
-
-/**
- * The longest run of closed columns (flame lengths) across a fire's middle 80 percent, seen along `along`, at each of
- * 24 times and 8 seeds: a run as wide as the scan is a foot with no trough at that moment.
- */
-function closedRuns({ fp, L, along, footNoise }) {
-  const runs = [];
-  for (let t = 0; t < 24; t++)
-    for (let k = 0; k < 8; k++) {
-      const u = { ...surfaceFlame({ time: t * 0.37, seed: k * 0.173, fp, L }), footNoise },
-        across = along === "z" ? u.sx : u.sy,
-        depth = along === "z" ? u.sy : u.sx,
-        N = 96;
-      let run = 0,
-        best = 0;
-      for (let i = 0; i < N; i++) {
-        const a = -0.8 * across + (1.6 * across * (i + 0.5)) / N;
-        let hit = false;
-        for (let d = depth + 0.3 * u.L; d > -depth - 0.3 * u.L && !hit; d -= 0.02 * u.L)
-          hit = zone(along === "z" ? [a, 0.06 * u.L, d] : [d, 0.06 * u.L, a], u).density > 0.5;
-        run = hit ? run + 1 : 0;
-        best = Math.max(best, run);
-      }
-      runs.push((best * 1.6 * across) / N / u.L);
-    }
-  return runs.sort((a, b) => a - b);
-}
 
 test("a burning lot's foot breaks every wavelength Finney et al. measured, at every moment (KB-VFX-FLAMELOOK1)", () => {
   // Peaks and troughs along a front's base repeat at lambda = 0.43 L + 0.16 m (Finney et al. 2015, PNAS 112(32),
-  // Fig. 1I, R^2 0.90). Value noise a quarter flame length across left the 8.4 m lot (L 10 m) with no trough at all
-  // across 80 percent of its width at half the moments: the town-street shot's flat foot in frame 0.
-  const lot = { fp: [8.4, 8.4], L: 10 };
-  for (const along of ["x", "z"]) {
-    const before = closedRuns({ ...lot, along, footNoise: true }),
-      after = closedRuns({ ...lot, along }),
-      median = (r) => r[r.length >> 1],
-      p90 = (r) => r[Math.floor(0.9 * (r.length - 1))];
-    assert.ok(median(before) > 0.6, `the old foot was closed across the lot at half the moments: ${median(before).toFixed(2)} L`);
+  // Fig. 1I, R^2 0.90). Value noise a quarter flame length across left the 8.4 m lot (L 10 m) closed at its edge over
+  // most of its width at many moments: the town-street shot's flat foot in frame 0. The longest run of rays that meet
+  // the flame within a quarter wavelength of its edge, at 12 times and 8 seeds, in flame lengths:
+  const lot = { fp: [8.4, 8.4], L: 10 },
+    lam = 0.43 * lot.L + 0.16,
+    width = 1.6 * 4.2;
+  const runs = (az, footNoise) => {
+    const r = [];
+    for (let t = 0; t < 12; t++)
+      for (let k = 0; k < 8; k++) {
+        const ds = footDepths({ ...lot, az, time: t * 0.37, seed: k * 0.173, footNoise });
+        let run = 0,
+          best = 0;
+        for (const x of ds) {
+          run = x < 0.25 * lam ? run + 1 : 0;
+          best = Math.max(best, run);
+        }
+        r.push((best * width) / ds.length / lot.L);
+      }
+    return r.sort((a, b) => a - b);
+  };
+  const p90 = (r) => r[Math.floor(0.9 * (r.length - 1))];
+  for (const az of [0, 90, 45]) {
+    const before = runs(az, true),
+      after = runs(az, false);
+    assert.ok(p90(before) > 0.6, `at ${az} degrees the old foot was closed across the lot: ${p90(before).toFixed(2)} L`);
     assert.ok(
-      p90(after) <= 0.5,
-      `seen along ${along}, nine moments in ten the longest closed run is under half a flame length: ${p90(after).toFixed(2)} L`,
+      p90(after) <= 0.35,
+      `at ${az} degrees, nine moments in ten the longest closed run is under 0.35 flame lengths: ${p90(after).toFixed(2)} L`,
     );
   }
 });

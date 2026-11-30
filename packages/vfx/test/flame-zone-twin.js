@@ -59,6 +59,8 @@ const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
 /** The shader's SKIN_SPREAD and FOOT_LIFT (flame.ts); a flame from `surfaceFlame` may override them as skinSpread and footLift. */
 export const SKIN_SPREAD = 1.0,
   FOOT_LIFT = 0.25;
+/** The shader's FOOT_DEPTH: the troughs reach in from the lot's nearest edge, fading over this span of wavelengths. */
+export const FOOT_DEPTH = [0.5, 1.0];
 /** McCaffrey's centreline excess temperature share at h flame lengths (the shader's `mccaffrey`). */
 export function mccaffrey(h) {
   if (h <= 0.4) return 1;
@@ -187,11 +189,16 @@ export function zone(q, u, heatOf) {
       ? vnoise3(q[2] / (0.25 * L) + 11.3, drift, 61.7)
       : 0.5 + 0.5 * Math.cos(6.2832 * (q[2] / lam + 0.5 * vnoise3((q[2] / lam) * 0.5 + 11.3, drift, 61.7))),
     lift = u.footLift ?? FOOT_LIFT,
-    trough = Math.max(
-      smoothstep(0.4, 0.8, u.sx / u.sy) * (2 * gx - 1),
-      smoothstep(0.4, 0.8, u.sy / u.sx) * (2 * gz - 1),
-      0,
-    );
+    edx = u.sx - Math.abs(q[0]),
+    edz = u.sy - Math.abs(q[2]),
+    tx = smoothstep(0.4, 0.8, u.sx / u.sy) * (2 * gx - 1),
+    tz = smoothstep(0.4, 0.8, u.sy / u.sx) * (2 * gz - 1),
+    trough = u.footGrid
+      ? Math.max(tx, tz, 0)
+      : Math.max(mix(tz, tx, smoothstep(-0.15 * lam, 0.15 * lam, edx - edz)), 0) *
+        (1 -
+          smoothstep(0.4, 0.8, Math.min(u.sx, u.sy) / Math.max(u.sx, u.sy)) *
+            smoothstep(FOOT_DEPTH[0] * lam, FOOT_DEPTH[1] * lam, Math.min(edx, edz)));
   const density =
     smoothstep(0, 0.03, v) *
     smoothstep(0, 0.08, h + 0.3 * (n - 0.5) - lift * trough);

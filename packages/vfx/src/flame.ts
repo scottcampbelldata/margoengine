@@ -304,6 +304,16 @@ const HEAT_FALL = 1.56;
 const SKIN_SPREAD = 1.0;
 /** How high, in flame lengths, the flame lifts off the fuel in the gaps of its ragged foot. */
 const FOOT_LIFT = 0.25;
+/**
+ * How far, in trough wavelengths, a compact fire's foot troughs reach in from the footprint's nearest edge: full lift
+ * out to the first, none past the second (KB-VFX-FLAMELOOK1). Each point of the foot takes the troughs of the nearest
+ * edge, spaced along that edge (Finney et al. 2015 measured them along a front), so the inside of a burning lot burns
+ * on and a notch at its edge shows the flame behind it. Taking the troughs of both axes everywhere made a grid of
+ * lifted posts that a square-on ray passed straight through and a diagonal ray added up to an opaque base. The fade
+ * scales with how compact the footprint is (min over max side, 0.4 to 0.8), so a long front's troughs still run
+ * through its depth. Margo's choice, not a measured value.
+ */
+const FOOT_DEPTH = [0.5, 1.0];
 /** The volume's box height over the flame length (room for the tips of the tongues). */
 const BOX_TOP = 2;
 /** Fewest ray steps through the box (a short ray). */
@@ -963,10 +973,11 @@ fn zone(q:vec3f)->vec2f {
   // rises from nothing to full over a short step of the field.
   // A ragged foot (KB-VFX-FLAMELOOK1): a front's base breaks into peaks and troughs a wavelength 0.43 L + 0.16 m apart
   // (Finney et al. 2015, Fig. 1I), meandering sideways; troughs lift the flame off the fuel through its whole depth, up
-  // to ${FOOT_LIFT} L, so the ground shows. A compact fire is seen from both sides, so it has troughs along each axis.
+  // to ${FOOT_LIFT} L, along the footprint's nearest edge (FOOT_DEPTH).
   let drift=0.5*u.turn.z*now+4.1*u.look.w;
   let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));
-  let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);
+  let e=vec2f(u.shape.x,u.shape.y)-abs(q.xz);
+  let trough=max(mix(smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0),smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(-0.15*lam,0.15*lam,e.x-e.y)),0.0)*(1.0-smoothstep(0.4,0.8,min(u.shape.x,u.shape.y)/max(u.shape.x,u.shape.y))*smoothstep(${FOOT_DEPTH[0]}*lam,${FOOT_DEPTH[1]}*lam,min(e.x,e.y)));
   let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);
   // Hottest low in the flame, over the burning fuel: McCaffrey's continuous zone holds the core's heat up to 0.4 L and
   // the intermittent tongues and plume cool above it (McCaffrey 1979; Butler et al. 2004). The scale ${HEAT_FALL} puts
