@@ -19195,6 +19195,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
   `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
 
+### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --stills --out <dir>` (RTX A6000,
+  1920 x 1080); the left flame of the `early` still.
+- **Seen:** the flames are one flat orange with no yellow-white core, and their foot is cut by a straight line with a
+  thin strip of flame below it on the ground.
+- **Fixed on the way (2026-11-30), not the cut itself:** a front's flame stood on one plane through its centre, and the
+  ground under a long stretch rises and falls off any plane. In a CPU replay of the fire (constant wind, no gusts) the
+  stretch nearest the town-street camera (68 by 44 m, 34 m flames) had the ground 9.3 m over its plane and 8.8 m
+  under it, and the worst of 24 drawn stretches missed by 0.71 flame lengths. `Flame` `relief` stands the zone on an 8
+  by 8 grid of the ground over the plane and `FireFront` fills it from its ground: the worst miss falls to 0.10 flame
+  lengths (`test/flame-relief.test.js`).
+- **Cause of the cut: open.** The town-street still with `relief` keeps the cut and the strip (a flat band with slanted
+  ends, in the flame coverage mask, below a band of uncovered ground). The volume that draws it is not yet named: the
+  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. Next: dump
+  the page's `fireFront.flameVolumes` (position, footprint, kind, relief) in the shot page and the ground under each.
+- **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
+  scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
+  emission integrated along the ray.
+
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
 - **Repro:** `node scripts/examples-thumbnails.mjs first-wake --keep-frames <dir>` with `MARGO_ASSET_LIBRARY` set
