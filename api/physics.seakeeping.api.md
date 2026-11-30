@@ -55,6 +55,7 @@ export interface DeckCarry {
     readonly gravity: readonly [number, number, number];
     readonly masses: ArrayLike<number>;
     readonly arms: ArrayLike<number>;
+    readonly riding?: ArrayLike<number>;
     readonly others: readonly number[];
 }
 
@@ -555,10 +556,23 @@ export function bakeWakeAdvancePoints(mesh: HullMesh, waterline: number, options
 
 export function bakeWakeWaterplane(mesh: HullMesh, waterline: number, options: WakeWaterplaneOptions): WakeWaterplane;
 
+export function deckAndWetted(mesh: {
+    readonly vertices: ArrayLike<number>;
+    readonly indices: ArrayLike<number>;
+}, waterline: number, nx?: number, nz?: number): {
+    deck: Deck;
+    wet: {
+        vertices: Float64Array;
+        indices: Uint32Array;
+    };
+};
+
 export function deckOf(mesh: {
     readonly vertices: ArrayLike<number>;
     readonly indices: ArrayLike<number>;
 }, waterline: number, nx?: number, nz?: number): Deck;
+
+export function deckPlateDepth(deck: Deck): number;
 
 export function deckWith(deck: Deck, structures: DeckStructures | undefined): Deck;
 
@@ -591,6 +605,8 @@ export function loadFloodVolumeKernel({ threads, signal }?: {
     threads?: number;
     signal?: AbortSignal;
 }): Promise<FloodVolumeKernel>;
+
+export function ridingDepth(depth: number, plate: number): number;
 
 export function scatterSection(form: LewisForm, omega: number, pivot: number, motions?: {
     readonly heave?: readonly [number, number];

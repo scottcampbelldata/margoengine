@@ -16,7 +16,7 @@
 // - substeps under the waves' speed sqrt(G h) plus the flow's (CFL 0.4).
 // The deck is the hull mesh's upward-facing top, found by casting down from a grid over the body's plan.
 
-import { hypot } from '@margoengine/math/pinned';
+import { exp, hypot } from '@margoengine/math/pinned';
 import { solve6 } from './hull-math.js';
 
 /** A deck: its grid over the body's plan (x along the hull, z across), each cell's deck height (NaN off the deck). */
@@ -131,6 +131,11 @@ export interface DeckCarry {
   readonly masses: ArrayLike<number>;
   readonly arms: ArrayLike<number>;
   /**
+   * Each wet cell's water that rides with the deck along its normal (kg; default its whole mass): the whole sheet while
+   * it is shallow, the plate's added mass under a deep sea ({@link ridingDepth}). Its weight is still the whole sheet's.
+   */
+  readonly riding?: ArrayLike<number>;
+  /**
    * Every other load on the hull this step besides its weight and the deck water's (force, then torque about the centre,
    * world): the hull solver's own loads so far, and the rest (contacts, joints, other solvers), seen in what moved the hull
    * over its last step.
@@ -148,22 +153,26 @@ export interface DeckCarry {
  * with three metres of sea over its fore deck ran away to 10^5 m/s in 18 steps; a deck 50 m down to 5459 m/s in a
  * second. Here, with J_c = [n, r_c x n] and A = sum m_c J_c^T J_c, b = sum m_c (g . n) J_c^T, the hull's (M + A) x =
  * others + M g + b gives its acceleration x, and the load is b - A x: the same as before at rest, and never late.
+ * The weight b is the whole sheet's; the riding masses in A (`riding`) are the water that moves with the deck, the whole
+ * sheet when shallow and only the plate's added mass under a deep sea: before, a deck 50 m down carried its whole 50 m
+ * column as added mass, about 66 times a 120 by 2 m deck's 0.75 m.
  * Returns six words, force then torque about the centre, world axes.
  */
 export function heldDeckLoad(carry: DeckCarry): number[] {
-  const { mass, inertia, normal: n, gravity: g, masses, arms, others } = carry,
+  const { mass, inertia, normal: n, gravity: g, masses, arms, others, riding = masses } = carry,
     a = new Float64Array(36),
     b = new Float64Array(6),
     gn = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
   for (let c = 0; c < masses.length; c++) {
     const m = masses[c]!,
+      ride = riding[c]!,
       rx = arms[3 * c]!,
       ry = arms[3 * c + 1]!,
       rz = arms[3 * c + 2]!,
       j = [n[0], n[1], n[2], ry * n[2] - rz * n[1], rz * n[0] - rx * n[2], rx * n[1] - ry * n[0]];
     for (let r = 0; r < 6; r++) {
       b[r]! += m * gn * j[r]!;
-      for (let k = 0; k < 6; k++) a[6 * r + k]! += m * j[r]! * j[k]!;
+      for (let k = 0; k < 6; k++) a[6 * r + k]! += ride * j[r]! * j[k]!;
     }
   }
   if (!(mass < Infinity)) return Array.from(b);
@@ -179,6 +188,67 @@ export function heldDeckLoad(carry: DeckCarry): number[] {
     out = Array.from(b);
   for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) out[r]! -= a[6 * r + k]! * x[k]!;
   return out;
+}
+
+/**
+ * The depth of sea that rides with a deck deep under the surface, per area (m): one side of a flat plate's added mass
+ * for motion along its normal, the deck taken as the elliptic plate of its own wet area and its grid's aspect. An
+ * elliptic plate of semi-axes p >= q in unbounded fluid carries (4/3) pi rho p q^2 / E(e), e^2 = 1 - q^2 / p^2 (Lamb,
+ * *Hydrodynamics*, 6th ed., 1932, sec. 373; the disc's (8/3) rho a^3 and the strip's rho pi a^2 a metre, Newman, *Marine
+ * Hydrodynamics*, MIT Press, 1977, sec. 4.13 and table 4.2; Korotkin, *Added Masses of Ship Structures*, Springer, 2009,
+ * ch. 1): (4/3) q / E(e) of depth over its area, half of it on each side. The hull below takes the other side. 0 for a
+ * deck with no cells.
+ */
+export function deckPlateDepth(deck: Deck): number {
+  let cells = 0;
+  for (let c = 0; c < deck.height.length; c++) if (!Number.isNaN(deck.height[c]!)) cells++;
+  const area = cells * deck.dx * deck.dz,
+    long = Math.max(deck.nx * deck.dx, deck.nz * deck.dz),
+    short = Math.min(deck.nx * deck.dx, deck.nz * deck.dz);
+  if (!(area > 0 && short > 0)) return 0;
+  const ratio = short / long,
+    q = Math.sqrt((area * ratio) / Math.PI);
+  return ((2 / 3) * q) / ellipticE(Math.sqrt(1 - ratio * ratio));
+}
+
+/**
+ * The depth of a deck's water that rides with the deck along its normal (m), for a sheet `depth` deep over a deck whose
+ * deep-water riding depth is `plate` ({@link deckPlateDepth}). A shallow sheet rides whole (the surface above it, where
+ * the pressure is the air's, cannot hold it back); under a deep sea only the plate's added mass rides, not the whole
+ * column over it. Between, the one-sided strip under a free surface held at the air's pressure (the impulsive,
+ * infinite-frequency condition of Newman 1977, sec. 6.17): `plate` f(depth / plate) with
+ * f(s) = ((1 - e^-s) + s / sqrt(1 + s^2)) / 2, which keeps within 2 percent of a finite-volume solution of that strip
+ * (packages/physics/scripts/deck-riding-reference.mjs: f = 0.283, 0.497, 0.662, 0.857, 0.911, 0.957 at s = 0.318,
+ * 0.637, 1, 1.91, 2.55, 3.82) and has f(s) -> s for a thin sheet and -> 1 deep.
+ */
+export function ridingDepth(depth: number, plate: number): number {
+  if (!(depth > 0)) return 0;
+  if (!(plate > 0)) return depth;
+  const s = depth / plate;
+  return (plate * (1 - exp(-s) + s / Math.sqrt(1 + s * s))) / 2;
+}
+
+/**
+ * The complete elliptic integral of the second kind E(k), modulus k, by the arithmetic-geometric mean (Abramowitz and
+ * Stegun, *Handbook of Mathematical Functions*, 1964, 17.6): K = pi / (2 AGM(1, sqrt(1 - k^2))) and
+ * E = K (1 - sum 2^(n-1) c_n^2).
+ */
+function ellipticE(k: number): number {
+  if (!(k < 1)) return 1;
+  let a = 1,
+    b = Math.sqrt(1 - k * k),
+    c = k,
+    weight = 0.5,
+    sum = weight * c * c;
+  for (let n = 0; n < 32 && Math.abs(c) > 1e-16; n++) {
+    c = (a - b) / 2;
+    const next = (a + b) / 2;
+    b = Math.sqrt(a * b);
+    a = next;
+    weight *= 2;
+    sum += weight * c * c;
+  }
+  return (Math.PI / (2 * a)) * (1 - sum);
 }
 
 /** The water that crossed a deck's edges over steps: aboard from the sea, overboard into the sea or the air (m^3). */
@@ -198,7 +268,85 @@ export function deckOf(
   nx = 32,
   nz = 12,
 ): Deck {
-  const { vertices: v, indices } = mesh;
+  return castDeck(mesh, waterline, nx, nz).deck;
+}
+
+/**
+ * A hull mesh's deck ({@link deckOf}) and the rest of its surface, the part the sea's pressure acts on directly (the
+ * Froude-Krylov load) while the deck carries green water instead. A face that is the deck over any cell is the deck's;
+ * where such a face lies under a higher one (a deck under an overhang, the hull's top under a mast in a joined mesh) or
+ * under the waterline, that cell's share of it, a patch of the face's plane over the cell, stays in the rest: every part
+ * of the hull's surface takes the sea's pressure once, as deck water or directly. Before, a hidden face took neither, and
+ * a box 50 m down with a mast through the surface rose on the missing pressure over the mast's foot.
+ */
+export function deckAndWetted(
+  mesh: { readonly vertices: ArrayLike<number>; readonly indices: ArrayLike<number> },
+  waterline: number,
+  nx = 32,
+  nz = 12,
+): { deck: Deck; wet: { vertices: Float64Array; indices: Uint32Array } } {
+  const { deck, covers } = castDeck(mesh, waterline, nx, nz),
+    { vertices: v, indices } = mesh,
+    { height, x0, z0, dx, dz } = deck,
+    triangles = Math.floor(indices.length / 3),
+    isDeck = new Uint8Array(triangles),
+    // A centre on the edge two of the deck's triangles share lies in both at one height: a patch only under a face
+    // clearly higher.
+    tie = 1e-6 * (1 + Math.abs(waterline)),
+    top = (c: number) => covers[c + 2]! >= height[covers[c + 1]!]! - tie && covers[c + 2]! > waterline;
+  for (let c = 0; c < covers.length; c += 3) if (top(c)) isDeck[covers[c]!] = 1;
+  const vertices = Array.from(v),
+    kept: number[] = [];
+  for (let k = 0; k < triangles; k++)
+    if (!isDeck[k]) kept.push(indices[3 * k]!, indices[3 * k + 1]!, indices[3 * k + 2]!);
+  for (let c = 0; c < covers.length; c += 3) {
+    const k = covers[c]!,
+      cell = covers[c + 1]!;
+    if (!isDeck[k] || top(c)) continue;
+    // The face's plane over the cell's square, wound upward like the face.
+    const a = 3 * indices[3 * k]!,
+      b = 3 * indices[3 * k + 1]!,
+      e = 3 * indices[3 * k + 2]!,
+      ux = v[b]! - v[a]!,
+      uy = v[b + 1]! - v[a + 1]!,
+      uz = v[b + 2]! - v[a + 2]!,
+      wx = v[e]! - v[a]!,
+      wy = v[e + 1]! - v[a + 1]!,
+      wz = v[e + 2]! - v[a + 2]!,
+      det = ux * wz - uz * wx,
+      i = cell % deck.nx,
+      j = (cell - i) / deck.nx,
+      plane = (x: number, z: number) => {
+        const px = x - v[a]!,
+          pz = z - v[a + 2]!;
+        return v[a + 1]! + ((px * wz - pz * wx) / det) * uy + ((ux * pz - uz * px) / det) * wy;
+      },
+      first = vertices.length / 3;
+    for (const [x, z] of [
+      [x0 + i * dx, z0 + j * dz],
+      [x0 + (i + 1) * dx, z0 + j * dz],
+      [x0 + (i + 1) * dx, z0 + (j + 1) * dz],
+      [x0 + i * dx, z0 + (j + 1) * dz],
+    ] as const)
+      vertices.push(x, plane(x, z), z);
+    kept.push(first, first + 2, first + 1, first, first + 3, first + 2);
+  }
+  return { deck, wet: { vertices: Float64Array.from(vertices), indices: Uint32Array.from(kept) } };
+}
+
+/**
+ * Casts down from each cell centre of the grid over the mesh's plan: the deck (the highest upward face above the
+ * waterline at each centre) and every upward face's cover, three words a centre it lies over: the triangle, the cell and
+ * the face's height there.
+ */
+function castDeck(
+  mesh: { readonly vertices: ArrayLike<number>; readonly indices: ArrayLike<number> },
+  waterline: number,
+  nx: number,
+  nz: number,
+): { deck: Deck; covers: number[] } {
+  const { vertices: v, indices } = mesh,
+    covers: number[] = [];
   let xmin = Infinity,
     xmax = -Infinity,
     zmin = Infinity,
@@ -244,10 +392,11 @@ export function deckOf(
         if (s < -1e-12 || t < -1e-12 || s + t > 1 + 1e-12) continue;
         const y = v[a + 1]! + s * uy + t * wy,
           at = j * nx + i;
+        covers.push(k / 3, at, y);
         if (y > waterline && !(height[at]! >= y)) height[at] = y;
       }
   }
-  return { nx, nz, x0: xmin, z0: zmin, dx, dz, height };
+  return { deck: { nx, nz, x0: xmin, z0: zmin, dx, dz, height }, covers };
 }
 
 /**

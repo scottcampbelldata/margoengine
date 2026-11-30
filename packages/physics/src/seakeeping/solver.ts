@@ -63,7 +63,7 @@ import { DECK_CLAIMS_FIELD, DECK_INFLOW_FIELD, DECK_INFLOW_WORDS } from '../worl
 import { addBilgeKeelInertia, bilgeKeelDamping, type RollKeel, rollKeelsOf, validateBilgeKeels } from './bilge-keel.js';
 import { courseLoad, courseSpeedLimit, courseWords, lateralCourseLoad } from './course.js';
 import { CLAIM_ADDED_MASS, CLAIM_DAMPING, MANOEUVRING_CLAIMS_FIELD } from '../world/manoeuvring.js';
-import { type Deck, deckOf, deckWith, heldDeckLoad, stepDeck } from './deck.js';
+import { type Deck, deckAndWetted, deckPlateDepth, deckWith, heldDeckLoad, ridingDepth, stepDeck } from './deck.js';
 import { courseWaveCorrection } from './excitation.js';
 import { hullError } from './errors.js';
 import { type SlamStation, slamSlope, slamStations } from './slamming.js';
@@ -242,7 +242,7 @@ export class HullSolver implements Solver<HullParams> {
   private inflow: Region | null = null;
   private inflowRecords = 0;
   /** Per hull: its deck, and its mesh without the deck's faces (for the Froude-Krylov load). */
-  private readonly decks = new Map<Hull, { deck: Deck; wet: HullMesh }>();
+  private readonly decks = new Map<Hull, { deck: Deck; wet: HullMesh; plate: number }>();
   /** Per hull with compartments: its flooding, and where its state starts in the `flood` region. */
   private readonly floods = new Map<Hull, { flooding: Flooding; at: number; record: number }>();
   private flood: Region | null = null;
@@ -2039,7 +2039,7 @@ export class HullSolver implements Solver<HullParams> {
     pose: { readonly position: Vec3; readonly rotation: readonly [number, number, number, number] },
     centre: Vec3,
     dt: number,
-  ): { deck: Deck; wet: HullMesh } {
+  ): { deck: Deck; wet: HullMesh; plate: number } {
     let found = this.decks.get(hull);
     if (found) return found;
     const q = pose.rotation,
@@ -2048,7 +2048,7 @@ export class HullSolver implements Solver<HullParams> {
         [centre[0] - pose.position[0], centre[1] - pose.position[1], centre[2] - pose.position[2]],
       ),
       memory = this.memoryOf(hull, bodies, at, local, dt),
-      { vertices: v, indices } = hull.mesh;
+      { vertices: v } = hull.mesh;
     let waterline = memory?.waterline;
     if (waterline === undefined) {
       // A body of no mass: its deck is whatever faces up above its lowest point.
@@ -2056,26 +2056,11 @@ export class HullSolver implements Solver<HullParams> {
       for (let i = 1; i < v.length; i += 3) waterline = Math.min(waterline, v[i]!);
     }
     const [nx, nz] = this.deckCells,
+      // J1 (SEA-11): the deck, and the rest of the hull with the deck's hidden parts kept in it (deckAndWetted).
+      split = deckAndWetted(hull.mesh, waterline, nx, nz),
       // J1 (SEA-11): the deck's coamings, bulwark and freeing ports.
-      deck = deckWith(deckOf(hull.mesh, waterline, nx, nz), hull.deck),
-      kept: number[] = [];
-    for (let k = 0; k + 2 < indices.length; k += 3) {
-      const a = 3 * indices[k]!,
-        b = 3 * indices[k + 1]!,
-        c = 3 * indices[k + 2]!,
-        ux = v[b]! - v[a]!,
-        uy = v[b + 1]! - v[a + 1]!,
-        uz = v[b + 2]! - v[a + 2]!,
-        wx = v[c]! - v[a]!,
-        wy = v[c + 1]! - v[a + 1]!,
-        wz = v[c + 2]! - v[a + 2]!,
-        ny = uz * wx - ux * wz,
-        length = hypot(hypot(uy * wz - uz * wy, ny), ux * wy - uy * wx),
-        lowest = Math.min(v[a + 1]!, v[b + 1]!, v[c + 1]!);
-      if (length > 0 && ny > 0.5 * length && lowest > waterline) continue;
-      kept.push(indices[k]!, indices[k + 1]!, indices[k + 2]!);
-    }
-    found = { deck, wet: { vertices: v, indices: Uint32Array.from(kept) } };
+      deck = deckWith(split.deck, hull.deck);
+    found = { deck, wet: split.wet, plate: deckPlateDepth(split.deck) };
     this.decks.set(hull, found);
     return found;
   }
@@ -2110,7 +2095,7 @@ export class HullSolver implements Solver<HullParams> {
     context: StepContext,
     loads: WettedLoads,
   ): void {
-    const { deck } = this.deckFor(hull, bodies, at, pose, centre, dt),
+    const { deck, plate } = this.deckFor(hull, bodies, at, pose, centre, dt),
       [nx, nz] = this.deckCells,
       cells = nx * nz,
       index = this.hulls.indexOf(hull),
@@ -2192,6 +2177,8 @@ export class HullSolver implements Solver<HullParams> {
       density = sea.density ?? SEA_WATER,
       area = deck.dx * deck.dz,
       masses: number[] = [],
+      // J1 (SEA-11): the water riding with the deck, the whole sheet when shallow, the plate's added mass when deep.
+      riding: number[] = [],
       arms: number[] = [];
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
@@ -2199,6 +2186,7 @@ export class HullSolver implements Solver<HullParams> {
           h = water[c]!;
         if (!(h > 0)) continue;
         masses.push(density * h * area);
+        riding.push(density * ridingDepth(h, plate) * area);
         arms.push(
           ...rotate(q, [
             deck.x0 + (i + 0.5) * deck.dx - local[0],
@@ -2232,6 +2220,7 @@ export class HullSolver implements Solver<HullParams> {
       normal: rotate(q, [0, 1, 0]),
       gravity: g,
       masses,
+      riding,
       arms,
       others,
     });

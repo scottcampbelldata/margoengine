@@ -7,7 +7,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../dist/index.js';
-import { HullSolver, SEA_WATER, deckWith, heldDeckLoad, stepDeck } from '../dist/seakeeping.js';
+import {
+  HullSolver,
+  SEA_WATER,
+  deckAndWetted,
+  deckPlateDepth,
+  deckWith,
+  heldDeckLoad,
+  ridingDepth,
+  stepDeck,
+  wettedLoads,
+} from '../dist/seakeeping.js';
 import { PhysicsWorld, RigidSolver } from '../dist/world.js';
 import { seekEqualsContinuous } from './coupling/harness.js';
 
@@ -247,15 +257,26 @@ test('J1 deck water: a long hull diving bow first, its bow 50 m down and its ste
       mesh: join(boxMesh([120, 1, 2], 8)),
       size: [60, 0.5, 1],
     });
-  let fastest = 0;
+  // It starts with its deck dry under up to 50 m of sea, a cavity: until the sea floods in, nothing presses that deck
+  // down, and the hull takes the sea's whole head over it as lift. Ritter's front, 2/3 sqrt(g H), crosses the half beam
+  // in under 0.07 s, so the kick is at most rho g (H / 2) (L B) for that time over the hull's mass; since the deck rides
+  // only its plate's added mass (not the whole column, which held the hull nearly still before) the kick shows: measured
+  // 6 m/s at 0.1 s, 9.1 m/s at most. Once the deck is flooded the speed grows no faster than the buoyancy's rise.
+  const mass = 0.9 * SEA_WATER * 240,
+    kick = (SEA_WATER * g * 25 * 240 * (1 / ((2 / 3) * Math.sqrt(g * 50)))) / mass,
+    rise = (1 / 0.9 - 1) * g * 3;
+  let fastest = 0,
+    flooded = 0;
   for (let f = 1; f <= 180; f++) {
     world.advance(f);
     const v = world.body.linearVelocity;
     assert.ok(v.every(Number.isFinite), `finite at step ${f}`);
     fastest = Math.max(fastest, Math.hypot(...v));
+    if (f === 15) flooded = Math.hypot(...v);
+    if (f > 15)
+      assert.ok(Math.hypot(...v) < flooded + rise, `step ${f}: ${Math.hypot(...v)} m/s after ${flooded} flooded`);
   }
-  const bound = (1 / 0.9 - 1) * g * 3;
-  assert.ok(fastest < bound, `the hull's fastest ${fastest} m/s against ${bound}`);
+  assert.ok(fastest < kick + rise, `the hull's fastest ${fastest} m/s against ${kick + rise}`);
   const deck = world.hull.deckSurface(world.body.row),
     q = world.body.rotation,
     p = world.body.position;
@@ -318,4 +339,107 @@ test('J1 deck water: a hull given no deck structures runs exactly as one given a
   }
   assert.equal(empty.hash(), plain.hash());
   assert.ok(plain.hull.deckSurface(plain.body.row).depth.some((h) => h > 0), 'the sea came aboard');
+});
+
+/** A box mesh with its corner ranges, wound outward (boxMesh about its own centre, moved). */
+function boxAt([sx, sy, sz], [cx, cy, cz], n = 4) {
+  const m = boxMesh([sx, sy, sz], n);
+  for (let i = 0; i < m.vertices.length; i += 3) {
+    m.vertices[i] += cx;
+    m.vertices[i + 1] += cy;
+    m.vertices[i + 2] += cz;
+  }
+  return m;
+}
+
+test('J1 deck water: a deck hidden under a mast in a joined mesh still takes the sea, once (was missing)', () => {
+  // A 4 by 1 by 2 m box, its deck 50 m down, with a 0.5 m square mast standing on it through the surface, the two
+  // joined as one mesh. The mast's top is the highest upward face over its foot, so the deck under the foot is hidden.
+  // Every part of the hull must take the sea's pressure once: the rest of the mesh's Froude-Krylov load plus the deck's
+  // water (a full head over each submerged deck cell, rho g h down) is the whole mesh's. Before, the hidden part of the
+  // deck took neither, and the hull rose on rho g 50 m over the mast's foot, about 3 times the mast's own buoyancy.
+  const mesh = join(boxAt([4, 1, 2], [0, -50.5, 0]), boxAt([0.5, 60, 0.5], [0.3, -20, 0.1], 2)),
+    sea = { density: SEA_WATER, elevation: () => 0 },
+    pose = { position: [0, 0, 0], rotation: [0, 0, 0, 1] },
+    { deck, wet } = deckAndWetted(mesh, -51, 32, 12),
+    whole = wettedLoads(mesh, pose, sea, 0, [0, -50.5, 0]),
+    rest = wettedLoads(wet, pose, sea, 0, [0, -50.5, 0]);
+  let water = 0;
+  for (const y of deck.height) if (y < 0) water += SEA_WATER * 9.81 * -y * deck.dx * deck.dz;
+  const up = rest.force[1] - water,
+    mast = SEA_WATER * 9.81 * 0.25 * 50;
+  assert.ok(
+    Math.abs(up - whole.force[1]) < 1e-6 * Math.abs(whole.force[1]),
+    `the rest and the deck's water hold ${up} N up against the whole mesh's ${whole.force[1]} N`,
+  );
+  // The whole mesh's lift is the box's and the mast's displacement.
+  const displaced = SEA_WATER * 9.81 * 8;
+  assert.ok(Math.abs(whole.force[1] - displaced - mast) < 0.01 * displaced, `${whole.force[1]} N`);
+  // Some deck cells stand under the mast's top, and patches of the hidden deck stay in the rest.
+  assert.ok(deck.height.some((y) => y > 0), 'the mast top is the deck over its foot');
+  assert.ok(wet.vertices.length > mesh.vertices.length, 'the hidden deck is kept');
+});
+
+test('J1 deck water: a sheet rides whole when shallow and as a plate’s added mass when deep', () => {
+  // The strip under a free surface held at the air's pressure, solved by finite volumes
+  // (packages/physics/scripts/deck-riding-reference.mjs, extrapolated in the grid spacing): f = riding / deep at s = h / deep.
+  const reference = [
+    [0.318, 0.283],
+    [0.637, 0.497],
+    [1, 0.662],
+    [1.91, 0.857],
+    [2.55, 0.911],
+    [3.82, 0.957],
+    [6.37, 0.984],
+  ];
+  for (const [s, f] of reference) {
+    const got = ridingDepth(s * 2, 2) / 2;
+    assert.ok(Math.abs(got - f) < 0.02 * f, `s ${s}: ${got} against ${f}`);
+  }
+  assert.ok(Math.abs(ridingDepth(0.01, 1) - 0.01) < 0.01 * 0.01, 'a thin sheet rides whole');
+  assert.ok(Math.abs(ridingDepth(1e4, 1) - 1) < 1e-6, 'a deep one rides as the plate');
+  assert.equal(ridingDepth(0, 1), 0);
+  // The plate: a square deck is the disc of its area, (8/3) rho R^3 over pi R^2, half a side: 4 R / (3 pi).
+  const square = { nx: 16, nz: 16, x0: 0, z0: 0, dx: 0.5, dz: 0.5, height: new Float64Array(256) },
+    radius = 8 / Math.sqrt(Math.PI);
+  assert.ok(Math.abs(deckPlateDepth(square) - (4 * radius) / (3 * Math.PI)) < 1e-12, `${deckPlateDepth(square)}`);
+  // A long deck tends to the strip's rho pi a^2 a metre, half a side pi a / 4 over its area (Newman 1977, table 4.2):
+  // the ellipse of the same area is 4 percent leaner.
+  const long = { nx: 60, nz: 1, x0: 0, z0: 0, dx: 2, dz: 2, height: new Float64Array(60) },
+    strip = Math.PI / 4;
+  assert.ok(Math.abs(deckPlateDepth(long) - strip) < 0.05 * strip, `${deckPlateDepth(long)} against ${strip}`);
+  // Off-deck cells take no area.
+  const half = { ...square, height: square.height.map((_, c) => (c < 128 ? 0 : Number.NaN)) };
+  assert.ok(deckPlateDepth(half) < deckPlateDepth(square));
+});
+
+test('J1 deck water: a deck 50 m down carries its plate’s added mass, not the whole column (was 66 times it)', () => {
+  // One wet patch of 240 m^2 under 50 m of sea on a 216 t hull pushed up by 3 MN beyond its weight and the water's
+  // weight. The hull accelerates by (F) / (M + m_r), with m_r the plate's riding water; the load is the water's weight
+  // less m_r times that acceleration along the normal.
+  const plate = deckPlateDepth({ nx: 60, nz: 1, x0: 0, z0: 0, dx: 2, dz: 2, height: new Float64Array(60) }),
+    area = 240,
+    weight = SEA_WATER * 50 * area,
+    riding = SEA_WATER * ridingDepth(50, plate) * area,
+    mass = 216e3,
+    push = 3e6,
+    carry = {
+      mass,
+      inertia: [1e9, 0, 0, 0, 1e9, 0, 0, 0, 1e9],
+      normal: [0, 1, 0],
+      gravity: [0, -g, 0],
+      masses: [weight],
+      riding: [riding],
+      arms: [0, 0, 0],
+      others: [0, push + mass * g + weight * g, 0, 0, 0, 0],
+    },
+    load = heldDeckLoad(carry),
+    a = push / (mass + riding);
+  assert.ok(riding < weight / 60, `${riding} kg rides of ${weight}`);
+  assert.ok(Math.abs(load[1] - (-weight * g - riding * a)) < 1e-6 * weight * g, `${load[1]} N`);
+  // The whole column as riding water (the default) gives the old, far smaller acceleration.
+  const old = heldDeckLoad({ ...carry, riding: undefined }),
+    oldA = push / (mass + weight);
+  assert.ok(Math.abs(old[1] - (-weight * g - weight * oldA)) < 1e-6 * weight * g, `${old[1]} N`);
+  assert.ok(a > 20 * oldA, `${a} against ${oldA} m/s^2`);
 });

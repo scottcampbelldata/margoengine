@@ -40,9 +40,12 @@ export {
   type DeckFreeingPort,
   type DeckLedger,
   type DeckStructures,
+  deckAndWetted,
   deckOf,
+  deckPlateDepth,
   deckWith,
   heldDeckLoad,
+  ridingDepth,
   stepDeck,
 } from './deck.js';
 export { type SlamStation, slamSlope, slamStations } from './slamming.js';
