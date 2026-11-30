@@ -69,7 +69,7 @@ export interface SmokeOptions {
     color?: Vec3;
     opacity?: number;
     turbulence?: number;
-    prewarm?: boolean;
+    prewarm?: boolean | number;
     glow?: number;
     noon?: number;
     air?: readonly [number, number, number];

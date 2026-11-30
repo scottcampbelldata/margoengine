@@ -1107,7 +1107,8 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   `smoke.column(t)` gives it for the smoke's own heat, wind and air.
 - How it is drawn: each puff is a `VFX` particle (`lit`: shaded as a ball by the sun, ambient and optional `lights` and
   `shadows`; `curves`: fading in and out; `overLife`: its speed follows the column's rise speed and its size the
-  column's width; prewarmed so the column is whole on the first frame). The puffs' wind pulls their horizontal speed
+  column's width; prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
+  source has burned, so a still or a seek partway up its rise shows only what has grown: `prewarm: 12`). The puffs' wind pulls their horizontal speed
   toward U (see Wind above), so the column leans atan(U / w); in calm air the same 0.25 s drag pulls it toward rest,
   so the curl-noise churn stirs the column and never adds up over a puff's minute of life into a walk that lays the
   smoke along the ground and over the camera. Measured on an RTX A6000, WebGPU and the WebGL2 layer

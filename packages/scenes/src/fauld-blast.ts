@@ -214,6 +214,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     // The column's colour from its load (FIRE-03's plumeAlbedo): all the TNT's soot and FAULD_LOAD's share of the
     // crater's mass as red-brown dust.
     const tnt = FAULD_BLASTS.reduce((sum, b) => sum + b.tnt, 0),
+      soot = plumeAlbedo({ soot: 1, dust: 0 }),
       tint = plumeAlbedo({
         soot: TNT_SOOT_YIELD * tnt,
         dust: FAULD_LOAD.dust * tinted.volume * FAULD_ROCK.density,
@@ -429,7 +430,18 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       }
       if (!dump && t >= FAULD_FIRE_AT) {
         const [x, z] = FAULD_DUMP;
-        dump = Fire.attach(engine as never, { position: [x, ground(x, z), z], flameLength: 14, width: 60 });
+        // Its smoke as it has grown since the dump caught (not a full column at once), soot black (FIRE-03's reflectance of
+        // soot alone), churned as a large fire's column is.
+        dump = Fire.attach(engine as never, {
+          position: [x, ground(x, z), z],
+          flameLength: 14,
+          width: 60,
+          smoke: {
+            prewarm: Math.max(0, t - FAULD_FIRE_AT),
+            color: [soot[0], soot[1], soot[2]] as Vec3,
+            turbulence: 2.5,
+          },
+        });
         disposers.push(() => dump?.dispose());
       }
       // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).

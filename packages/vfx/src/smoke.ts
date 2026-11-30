@@ -384,8 +384,12 @@ export interface SmokeOptions {
   opacity?: number;
   /** Curl-noise churn, m/s^2, 0 or more. Default 0.4 (0 for a smooth column). */
   turbulence?: number;
-  /** Fill the column before the first frame (simulated in steps of 0.1 s, or a 600th of a long life). Read at attach. Default true. */
-  prewarm?: boolean;
+  /**
+   * Fill the column before the first frame: true to its full height (simulated in steps of 0.1 s, or a 600th of a long
+   * life), or a number of seconds the source has been burning, 0 to `lifetime`, for a column that has only grown that far
+   * (a still or a seek partway up its rise). Read at attach. Default true.
+   */
+  prewarm?: boolean | number;
   /**
    * The fire's glow on the column from below: the puffs are lit by a point source at the source position radiating
    * {@link RADIANT_FRACTION} of the fire's release (0.3 / 0.7 of `heat`), over the source radius (`VFXLit.glow`), so
@@ -504,8 +508,12 @@ export class Smoke implements EnginePlugin {
             push: [0, 0, 0],
           };
     this.lifetime = unit(options.lifetime ?? 60, 'lifetime', 0, 3600, true);
-    if (options.prewarm !== undefined && typeof options.prewarm !== 'boolean')
-      throw new TypeError('Smoke prewarm must be true or false');
+    if (
+      options.prewarm !== undefined &&
+      typeof options.prewarm !== 'boolean' &&
+      !(typeof options.prewarm === 'number' && options.prewarm >= 0 && Number.isFinite(options.prewarm))
+    )
+      throw new TypeError('Smoke prewarm must be true, false or the seconds the source has burned (0 or more)');
     const rate = unit(options.rate ?? 20, 'rate', 0, 100000, true);
     this.capacity = Math.max(64, Math.ceil(rate * this.lifetime * 1.05) + 16);
     this.lit = {
@@ -537,7 +545,12 @@ export class Smoke implements EnginePlugin {
       lit: this.lit,
       ...(options.depth ? { softness: 1, depth: options.depth } : {}),
       ...((options.prewarm ?? true)
-        ? { schedule: { prewarm: this.lifetime, step: Math.max(0.1, this.lifetime / 600) } }
+        ? {
+            schedule: {
+              prewarm: typeof options.prewarm === 'number' ? Math.min(options.prewarm, this.lifetime) : this.lifetime,
+              step: Math.max(0.1, this.lifetime / 600),
+            },
+          }
         : {}),
       // A roof stops a puff dead (no bounce) and the jet under it carries it out.
       ...(this.roof ? { obstacles: [this.roof.box, ...(this.roof.walls ?? [])], bounce: 0 } : {}),

@@ -690,3 +690,21 @@ test('KB-VFX-SMOKEFLAT1: a column and a front carry the pall reflectance and the
   assert.throws(() => (front.airReflectance = [0, 0]), /FireFront airReflectance/);
   front.dispose();
 });
+
+test('prewarm as seconds burned fills only what the column has grown since: a still partway up its rise', () => {
+  const h = optionalGPU(),
+    full = Smoke.attach(h.engine, { position: [0, 0, 0], lifetime: 60 }),
+    young = Smoke.attach(h.engine, { position: [0, 0, 0], lifetime: 60, prewarm: 12 }),
+    old = Smoke.attach(h.engine, { position: [0, 0, 0], lifetime: 60, prewarm: 600 }),
+    none = Smoke.attach(h.engine, { position: [0, 0, 0], lifetime: 60, prewarm: 0 });
+  assert.equal(full.effect.options.schedule.prewarm, 60, 'true: its whole life');
+  assert.equal(young.effect.options.schedule.prewarm, 12, 'twelve seconds burned');
+  assert.equal(old.effect.options.schedule.prewarm, 60, 'never past its life');
+  assert.equal(none.effect.options.schedule, undefined, 'none burned: an empty column');
+  for (const s of [full, young, old, none]) s.dispose();
+  for (const bad of [-1, Number.NaN, 'yes'])
+    assert.throws(
+      () => Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: bad }),
+      /prewarm must be true, false or the seconds/,
+    );
+});
