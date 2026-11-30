@@ -1,5 +1,5 @@
 import { Engine } from '@margoengine/core';
-import { Sky } from '@margoengine/sky/base';
+import { Sky, SUN_ILLUMINANCE } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
 import { lighting } from '@margoengine/sky/lighting';
@@ -125,7 +125,9 @@ async function start() {
     loadMoonAlbedo(url('moon.jpg'), { signal: lifetime.signal }),
   ]);
   // The night sky lights the land with the Moon it draws; the catalogue's stars, the band and the curtains go on top.
-  const sky = Sky.attach(engine, { timeScale: 0, exposure: -2.5, turbidity: 2, night: { hazeDensity: 0.2, glowIntensity: 0.12, zenithColor: [0.002, 0.004, 0.012], horizonColor: [0.012, 0.02, 0.036] }, lighting: { moon: {} } }, { preetham, night, lighting });
+  // Lit in lux (KB-SKY-NIGHTGAIN1): the Moon's light and the night's colours take the sky's lux scale, so at the default
+  // intensity of 1 they stood at 1/108,437 of their lux and cd/m2 and the land and the sky drew black.
+  const sky = Sky.attach(engine, { timeScale: 0, exposure: -2.5, turbidity: 2, night: { hazeDensity: 0.2, glowIntensity: 0.12, zenithColor: [0.002, 0.004, 0.012], horizonColor: [0.012, 0.02, 0.036] }, lighting: { intensity: SUN_ILLUMINANCE, moon: {} } }, { preetham, night, lighting });
   astro = AstroSky.attach(engine, { ...site, date: new Date(midnight), timeScale: 0, sky, catalog, brightness: 5 });
   MilkyWay.attach(engine, { astro, clouds: 1 });
   aurora = Aurora.attach(engine, { sky, intensity: 450, brightness: 5, red: 0.5, blue: 0.35, arcs: 3, distance: 130, speed: 1 });
