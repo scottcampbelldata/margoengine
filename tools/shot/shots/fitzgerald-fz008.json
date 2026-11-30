@@ -1,0 +1,171 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 4.583333333333333,
+  "tracks": [
+    {
+      "type": "camera",
+      "id": "camera",
+      "path": "linear",
+      "keys": [
+        {
+          "time": 0,
+          "position": [
+            64.532,
+            14,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 0.5729,
+          "position": [
+            64.532,
+            13,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 1.1458,
+          "position": [
+            64.532,
+            12,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 1.7188,
+          "position": [
+            64.532,
+            11,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 2.2917,
+          "position": [
+            64.532,
+            10,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 2.8646,
+          "position": [
+            64.532,
+            9,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 3.4375,
+          "position": [
+            64.532,
+            8,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 4.0104,
+          "position": [
+            64.532,
+            7,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        },
+        {
+          "time": 4.583333333333333,
+          "position": [
+            64.532,
+            6,
+            -111.47
+          ],
+          "target": [
+            193.352,
+            -2,
+            -238.77
+          ],
+          "fov": 32.52
+        }
+      ]
+    }
+  ],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "fitzgerald-fz008",
+    "kind": "long",
+    "seconds": 4.583333333333333,
+    "about": "fz008 S1 Cold open (examples/fitzgerald, night): Empty heaving water where her lights had been; slow crane down toward the surface | 24 mm",
+    "page": {
+      "path": "examples/fitzgerald/index.html",
+      "query": {
+        "shot": "fz008"
+      },
+      "css": "#viewport{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important}#status{display:none!important}",
+      "engine": "fitz.engine",
+      "apply": "fitz.apply",
+      "canvas": "canvas",
+      "ready": "#viewport[data-ready=\"true\"]"
+    },
+    "warmup": 90,
+    "seed": 1975,
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": 24,
+    "shutter": 180,
+    "probes": {
+      "open": 0,
+      "end": 4.541666666666667
+    }
+  }
+}

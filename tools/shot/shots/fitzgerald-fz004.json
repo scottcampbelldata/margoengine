@@ -1,0 +1,171 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 3.7083333333333335,
+  "tracks": [
+    {
+      "type": "camera",
+      "id": "camera",
+      "path": "linear",
+      "keys": [
+        {
+          "time": 0,
+          "position": [
+            -4356.996,
+            3,
+            4077.449
+          ],
+          "target": [
+            -4030.595,
+            12,
+            4341.764
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 0.4635,
+          "position": [
+            -4355.188,
+            4.125,
+            4075.216
+          ],
+          "target": [
+            -4028.786,
+            12.375,
+            4339.531
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 0.9271,
+          "position": [
+            -4353.379,
+            5.25,
+            4072.982
+          ],
+          "target": [
+            -4026.978,
+            12.75,
+            4337.297
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 1.3906,
+          "position": [
+            -4351.57,
+            6.375,
+            4070.749
+          ],
+          "target": [
+            -4025.169,
+            13.125,
+            4335.064
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 1.8542,
+          "position": [
+            -4349.762,
+            7.5,
+            4068.516
+          ],
+          "target": [
+            -4023.36,
+            13.5,
+            4332.83
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 2.3177,
+          "position": [
+            -4347.953,
+            8.625,
+            4066.282
+          ],
+          "target": [
+            -4021.552,
+            13.875,
+            4330.597
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 2.7813,
+          "position": [
+            -4346.144,
+            9.75,
+            4064.049
+          ],
+          "target": [
+            -4019.743,
+            14.25,
+            4328.363
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 3.2448,
+          "position": [
+            -4344.336,
+            10.875,
+            4061.815
+          ],
+          "target": [
+            -4017.935,
+            14.625,
+            4326.13
+          ],
+          "fov": 22.62
+        },
+        {
+          "time": 3.7083333333333335,
+          "position": [
+            -4342.527,
+            12,
+            4059.582
+          ],
+          "target": [
+            -4016.126,
+            15,
+            4323.896
+          ],
+          "fov": 22.62
+        }
+      ]
+    }
+  ],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "fitzgerald-fz004",
+    "kind": "long",
+    "seconds": 3.7083333333333335,
+    "about": "fz004 S1 Cold open (examples/fitzgerald, dusk): The Arthur M. Anderson pitching into the seas, her masthead lights (lights only); crane up from wave level to deck level beside her | 35 mm",
+    "page": {
+      "path": "examples/fitzgerald/index.html",
+      "query": {
+        "shot": "fz004"
+      },
+      "css": "#viewport{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important}#status{display:none!important}",
+      "engine": "fitz.engine",
+      "apply": "fitz.apply",
+      "canvas": "canvas",
+      "ready": "#viewport[data-ready=\"true\"]"
+    },
+    "warmup": 90,
+    "seed": 1975,
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": 24,
+    "shutter": 180,
+    "probes": {
+      "open": 0,
+      "end": 3.6666666666666665
+    }
+  }
+}

@@ -1,0 +1,171 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 3.7083333333333335,
+  "tracks": [
+    {
+      "type": "camera",
+      "id": "camera",
+      "path": "linear",
+      "keys": [
+        {
+          "time": 0,
+          "position": [
+            46.043,
+            3,
+            -176.034
+          ],
+          "target": [
+            145.235,
+            7,
+            -179.35
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 0.4635,
+          "position": [
+            47.851,
+            3,
+            -178.268
+          ],
+          "target": [
+            147.043,
+            7,
+            -181.583
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 0.9271,
+          "position": [
+            49.66,
+            3,
+            -180.501
+          ],
+          "target": [
+            148.852,
+            7,
+            -183.817
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 1.3906,
+          "position": [
+            51.469,
+            3,
+            -182.735
+          ],
+          "target": [
+            150.66,
+            7,
+            -186.05
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 1.8542,
+          "position": [
+            53.277,
+            3,
+            -184.968
+          ],
+          "target": [
+            152.469,
+            7,
+            -188.284
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 2.3177,
+          "position": [
+            55.086,
+            3,
+            -187.202
+          ],
+          "target": [
+            154.278,
+            7,
+            -190.517
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 2.7813,
+          "position": [
+            56.895,
+            3,
+            -189.435
+          ],
+          "target": [
+            156.086,
+            7,
+            -192.751
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 3.2448,
+          "position": [
+            58.703,
+            3,
+            -191.669
+          ],
+          "target": [
+            157.895,
+            7,
+            -194.984
+          ],
+          "fov": 28.07
+        },
+        {
+          "time": 3.7083333333333335,
+          "position": [
+            60.512,
+            3,
+            -193.902
+          ],
+          "target": [
+            159.704,
+            7,
+            -197.218
+          ],
+          "fov": 28.07
+        }
+      ]
+    }
+  ],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "fitzgerald-fz006",
+    "kind": "long",
+    "seconds": 3.7083333333333335,
+    "about": "fz006 S1 Cold open (examples/fitzgerald, dusk): The Fitzgerald close, a sea breaking over her bow, lights steady; tracking alongside 3 m above the water | 28 mm",
+    "page": {
+      "path": "examples/fitzgerald/index.html",
+      "query": {
+        "shot": "fz006"
+      },
+      "css": "#viewport{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important}#status{display:none!important}",
+      "engine": "fitz.engine",
+      "apply": "fitz.apply",
+      "canvas": "canvas",
+      "ready": "#viewport[data-ready=\"true\"]"
+    },
+    "warmup": 90,
+    "seed": 1975,
+    "size": [
+      1920,
+      1080
+    ],
+    "fps": 24,
+    "shutter": 180,
+    "probes": {
+      "open": 0,
+      "end": 3.6666666666666665
+    }
+  }
+}
