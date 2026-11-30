@@ -4,7 +4,7 @@
 // are re-exported by @margoengine/scatter/imposter.
 import type { EngineKernel } from '@margoengine/core';
 import type { PassContext } from '@margoengine/core/extension';
-import { type Imposter, imposterShader } from '@margoengine/lod';
+import { type Imposter, type ImposterLighting, imposterLighting, imposterShader } from '@margoengine/lod';
 import { MargoError } from '@margoengine/math/errors';
 import { typeError } from '../../shared/errors.js';
 import { sameBindings, snapshotBindings } from './bindings.js';
@@ -194,7 +194,8 @@ export class ImposterRing {
    * 44 (word 1 of the third indexed command) and `align` is the scatter's alignToGround. A `lit` scatter's imposters are shaded by the
    * pass context's lit shader, as its mesh rings are ({@link imposterLitCode}); an unlit one's by lod's imposter shader.
    * `leaf` is the light through the leaves of the scatter (or its sharing group), which a lit imposter baked with leaf
-   * parts takes under the sun's shadows, as the meshes do.
+   * parts takes under the sun's shadows, as the meshes do. An unlit strip takes `effects`' direct hooks (received
+   * shadows) through lod's `imposterLighting`, their bindings at group 1, as LODSystem lights a gltf/pbr source's.
    */
   draw(
     c: Context,
@@ -205,6 +206,7 @@ export class ImposterRing {
     lit: boolean,
     leaf?: { readonly over: readonly number[]; readonly crown?: Float32Array },
     rows?: GPUBuffer,
+    effects: readonly ImposterLighting[] = [],
   ): void {
     const imp = this.imposter;
     if (!imp.ready()) return;
@@ -247,12 +249,17 @@ export class ImposterRing {
       this.#leafUniform ??= d.createBuffer({ size: 48, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       d.queue.writeBuffer(this.#leafUniform, 0, v as Float32Array<ArrayBuffer>);
     }
-    // The lit shader changes with the effects attached (and their settings): a new one is a new pipeline.
-    if (this.#key !== key || (lit && this.#shader !== c.shader)) {
+    // The lit shader changes with the effects attached (and their settings): a new one is a new pipeline. So does an
+    // unlit strip's code with its own effects' hooks.
+    const base = !lit && effects.length ? this.#code() : undefined,
+      own = base === undefined ? undefined : imposterLighting(effects, base),
+      hooked = own !== undefined && own !== base,
+      shader = lit ? c.shader : hooked ? own : undefined;
+    if (this.#key !== key || this.#shader !== shader) {
       const module = d.createShaderModule({
         code: lit
           ? imposterLitCode(c.shader, this.#code(), { leaf: leafy, crown: !!leaf?.crown })
-          : this.#code(),
+          : (shader ?? base ?? this.#code()),
       });
       this.#pipeline = d.createRenderPipeline({
         layout: 'auto',
@@ -263,7 +270,7 @@ export class ImposterRing {
         multisample: { count: samples, alphaToCoverageEnabled: samples > 1 },
       });
       this.#key = key;
-      this.#shader = lit ? c.shader : undefined;
+      this.#shader = shader;
       this.#group = this.#lighting = undefined;
     }
     const pipeline = this.#pipeline!;
@@ -296,6 +303,13 @@ export class ImposterRing {
         entries: [{ binding: 0, resource: { buffer: this.#litUniform! } }, ...c.bindings],
       });
     }
+    if (hooked) {
+      const entries = effects.flatMap((effect) => effect.bindings());
+      if (!this.#lighting || !sameBindings(this.#bindings, entries)) {
+        this.#bindings = snapshotBindings(entries);
+        this.#lighting = d.createBindGroup({ layout: pipeline.getBindGroupLayout(1), entries });
+      }
+    }
     // The far ring's instance count (word 1 of its indexed command) into a four-vertex strip's draw.
     if (typeof count !== 'number') c.encoder.copyBufferToBuffer(count, 44, this.#indirect!, 4, 4);
     this.#pass.colorAttachments[0].view = c.color;
@@ -306,7 +320,10 @@ export class ImposterRing {
     if (lit) {
       pass.setBindGroup(0, this.#lighting!);
       pass.setBindGroup(1, this.#group);
-    } else pass.setBindGroup(0, this.#group);
+    } else {
+      pass.setBindGroup(0, this.#group);
+      if (hooked) pass.setBindGroup(1, this.#lighting!);
+    }
     if (typeof count === 'number') pass.draw(4, count);
     else pass.drawIndirect(this.#indirect!, 0);
     pass.end();

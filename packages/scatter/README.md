@@ -1003,12 +1003,14 @@ console.log(scatter.count, scatter.getMatrixAt(0)[12]); // 50 -5
   instance rows only for grid cells near the camera. A copy draws whole until it is `pixels` rows tall on screen
   (default: its imposter's frame size, 64 for a MASK plant), cross-fades over `band` (default 0.25) of that size ratio
   with complementary dither masks, and past that draws only as an octahedral imposter of the whole plant, baked from the
-  model on first need (or pass `imposter`). Add `shadows.add(scatter)` so the imposters cast too. `await scatter.ready`
+  model on first need (or pass `imposter`), from one plant: the model's own glTF instances, not the field. The
+  imposters are shaded as `LODSystem` shades a glTF source's (lod's gltf shading, Khronos PBR Neutral); add
+  `shadows.add(scatter)` so they cast and receive shadows (`scatter.addLighting` takes the effect). `await scatter.ready`
   settles on the first frame the LOD draws (it rejects with `'unsupported'` when `@margoengine/lod` cannot load; every copy
   then stays whole); `scatter.bands()` counts the copies drawn whole, fading and as imposters for the last main view.
-  Below `minCount` (default 256) copies there is no LOD. The imposters are lit by the scene's lit shader rather than the
-  plant's own PBR shading, so they can read slightly greener than the whole copies (open as KB-SCATTER-TEXTUREDLOD1);
-  far copies are not pickable.
+  Below `minCount` (default 256) copies there is no LOD. The imposter bake keeps the base colour but not a glTF
+  diffuse transmission colour, so a plant whose back-lit leaves read a colour of their own (DiffuseTransmissionPlant's
+  red) reads greener far away (open as KB-SCATTER-TEXTUREDLOD1); far copies are not pickable.
 
 ```ts
 import {Engine} from 'margoengine/core';

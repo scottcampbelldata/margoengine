@@ -1226,13 +1226,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   device: stable slots, bands against the closed form, one `draw(4, copies)` strip, valid WGSL, dispose restores) and
   the field in textured.browser.mjs (26 x 26 Khronos plants: 119 whole, 87 fading, 470 imposters, 341 rows a part in
   place of 676, no GPU errors, whole copies unchanged at mean 0.076, imposter shadows 1,278 changed pixels).
-- **Still open, why it is not the default:** the imposters are lit by core's lit shader, the whole plants by gltf/pbr
-  (with the plant's diffuse transmission), so the imposter rows read greener: mean difference 3.28 over the whole
-  picture, 27.8 in the 20-row strip at the horizon (green 60.2 against 51.0), and the far silhouettes reach about a
-  pixel higher (331 lit pixels against 5 in the strip above). Next: light the strip through the model's own pbr
-  hooks (as LODSystem's lightingCode does), check the silhouette height, then make it the default, take the Solar
-  Field's draws and texels before and after as a work count, and put the film back at 959 a hectare with
-  `await scatter.ready`. Owner: `@margoengine/scatter`.
+- **Measured first:** the imposter rows read greener: mean difference 3.28 over the whole picture, 27.8 in the
+  20-row strip at the horizon (green 60.2 against 51.0), and the far silhouettes reached about a pixel higher (331
+  lit pixels against 5 in the strip above).
+- **Two causes fixed (2026-11-30):** the bake framed the plant without its own glTF instances (KB-LOD-BAKEINSTANCES1)
+  and posed it with the whole field's rows (KB-SCATTER-LODBAKEPOSE1). After both: mean 1.24, the horizon strip 12.0,
+  the strip above 8 lit pixels against 5 (the taller silhouettes gone). The strip is now shaded as LODSystem shades
+  a gltf/pbr source's imposters (lod's gltf shading, `imposterLighting` with the effects of `shadows.add(scatter)`)
+  in place of core's lit shader: mean 1.23, strip 12.2.
+- **Still open, why it is not the default:** the imposter rows still read greener (green 58.0 against 51.0, red
+  58.5 against 64.6 in the horizon strip). The plant is DiffuseTransmissionPlant: gltf/pbr shades a leaf as base
+  colour times (1 - transmission) plus its diffuse transmission colour on the side away from the light, and a glTF
+  imposter bake keeps only the base colour. Next: bake the diffuse transmission colour and weight into the atlas and
+  shade it in lod's gltf path, then bound the difference in the browser test, make the LOD the default, take the
+  Solar Field's draws and texels before and after as a work count, and put the film back at 959 a hectare with
+  `await scatter.ready`. Owner: `@margoengine/lod` (the bake), `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 

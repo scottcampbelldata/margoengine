@@ -6,7 +6,7 @@
 import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { PBRModel } from "@margoengine/gltf/pbr";
-import { Imposter, ImposterOptions } from "@margoengine/lod";
+import { Imposter, ImposterLighting, ImposterOptions } from "@margoengine/lod";
 
 export interface TexturedLodOptions {
     pixels?: number;
@@ -25,6 +25,7 @@ export class TexturedScatter implements EnginePlugin {
     static attach(engine: EngineKernel, model: PBRModel, transforms: Float32Array, options?: TexturedScatterOptions): TexturedScatter;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
+    addLighting(effect: ImposterLighting): () => void;
     drawShadow(context: {
         context: Context;
         pass: GPURenderPassEncoder;

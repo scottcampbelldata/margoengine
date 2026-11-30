@@ -22,6 +22,7 @@ import {
   leafShade,
   cubicWeights,
   imposterShader,
+  imposterLighting,
 } from "../dist/index.js";
 import { optionalGPU } from "../../../tests/support/optional-gpu.js";
 import { checkWGSL } from "../../webgl2-compat/dist/wgsl.js";
@@ -1112,4 +1113,23 @@ test("mock GPU: a gltf/pbr bake bounds every one of a primitive's own instances,
   } finally {
     s.close();
   }
+});
+
+test("imposterLighting puts the effects' direct hooks into lod's imposter shader or a strip built on it", () => {
+  const effect = {
+    pbr: (group) => ({
+      declarations: `@group(${group}) @binding(0) var<uniform> fakeShadow:vec4f;`,
+      direct: (direct) => `${direct}*fakeShadow.x*select(0.0,1.0,dot(s.n,i.position)>0.0)`,
+    }),
+    bindings: () => [],
+  };
+  assert.equal(imposterLighting([]), imposterShader, "no effect: the shader as it is");
+  assert.equal(imposterLighting([{ pbr: () => undefined, bindings: () => [] }]), imposterShader);
+  const lit = imposterLighting([effect]);
+  assert.ok(lit.startsWith("@group(1) @binding(0) var<uniform> fakeShadow:vec4f;"), "declarations at group 1");
+  assert.ok(lit.includes("direct=direct*fakeShadow.x*select(0.0,1.0,dot(nn,world)>0.0);"), "names of the imposter's fragment");
+  assert.doesNotThrow(() => checkWGSL(lit));
+  const strip = "// a strip\n" + imposterShader;
+  assert.ok(imposterLighting([effect], strip).includes("// a strip\n"));
+  assert.throws(() => imposterLighting([effect], "fn f(){}"), TypeError);
 });

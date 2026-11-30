@@ -8,7 +8,7 @@
 import type { Engine, PassContext } from '@margoengine/core/extension';
 import type { PBRModel, PBRPrimitive } from '@margoengine/gltf/pbr-model';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
-import { Imposter, imposterShader, imposterShadowShader, type ImposterOptions } from '@margoengine/lod';
+import { Imposter, imposterShader, imposterShadowShader, type ImposterLighting, type ImposterOptions } from '@margoengine/lod';
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { MargoError } from '@margoengine/math/errors';
 import { unitLight } from '../../shared/unit-light.js';
@@ -47,6 +47,8 @@ export interface LodHost {
   readonly model: PBRModel;
   readonly matrices: Float32Array;
   readonly parts: readonly LodPart[];
+  /** Lighting effects of the far imposters (`shadows.add(scatter)`), as LODSystem takes them. */
+  readonly effects: readonly ImposterLighting[];
   /** Writes copy `index` of `part` into `rows` from row `at` (all of the part's embedded copies). */
   writeCopy(index: number, part: LodPart, rows: PBRInstances, at: number): void;
 }
@@ -408,7 +410,19 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
   draw(c: Context): void {
     if (!this.active || !this.imposter?.ready()) return;
     this.farRing ??= new ImposterRing(this.imposter, () => imposterRowsCode(imposterShader));
-    this.farRing.draw(c, this.host.engine, this.rows!, this.host.matrices.length / 16, 0, true, undefined, this.rowsUniform);
+    // Shaded as the glTF plant is (lod's gltf shading, with the host's effects' direct hooks), as LODSystem draws a
+    // gltf/pbr source's imposters, not by core's lit shader (KB-SCATTER-TEXTUREDLOD1).
+    this.farRing.draw(
+      c,
+      this.host.engine,
+      this.rows!,
+      this.host.matrices.length / 16,
+      0,
+      false,
+      undefined,
+      this.rowsUniform,
+      this.host.effects,
+    );
   }
 
   /** The far copies' imposters into one shadow cascade. */

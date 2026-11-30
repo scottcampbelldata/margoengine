@@ -104,22 +104,38 @@ const loaded = async (scatter) => {
   assert.ok(scatter.lod, 'the LOD chunk loaded');
 };
 
-test('the near fade, the far rows strip (lit) and the far caster are valid WGSL on one band function', async () => {
+test('the near fade, the far rows strip (gltf-shaded, with its shadows) and the far caster are valid WGSL on one band function', async () => {
   const { engine, model, imposter } = await fixture();
   const modules = [],
     create = engine.gpu.createShaderModule;
   engine.gpu.createShaderModule = (d) => (modules.push(d.code), create(d));
   const scatter = TexturedScatter.attach(engine, model, grid(20), { lod: { imposter, pixels: 64 } });
+  // A shadow-like effect through shadows.add(scatter)'s hook: its direct wrap and binding reach the far strip.
+  const shadowBuffer = engine.gpu.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM }),
+    removeShadow = scatter.addLighting({
+      pbr: (group) => ({
+        declarations: `@group(${group}) @binding(0) var<uniform> fakeShadow:vec4f;`,
+        direct: (direct) => `(${direct})*fakeShadow.x`,
+      }),
+      bindings: () => [{ binding: 0, resource: { buffer: shadowBuffer } }],
+    });
+  assert.throws(() => scatter.addLighting({}), TypeError);
   await loaded(scatter);
   const [select, far] = passesOf(scatter),
     { c } = context(engine, [0, 1.5, -2]);
+  const groups = [];
+  c.encoder = { ...c.encoder, beginRenderPass: () => ({ ...context(engine, [0, 0, 0]).c.encoder.beginRenderPass(), draw() {}, setBindGroup: (g) => groups.push(g) }) };
   select.execute(c);
   far.execute(c);
+  assert.deepEqual(groups, [0, 1], 'the strip binds its own group and the effects at group 1');
   scatter.drawShadow({ context: c, pass: context(engine, [0, 0, 0]).c.encoder.beginRenderPass(), matrix: new Float32Array(16), cascade: 0 });
-  const strip = modules.find((code) => code.includes('fn scatterRowFade(') && code.includes('fn margoImposterLit(')),
+  const strip = modules.find((code) => code.includes('fn scatterRowFade(') && code.includes('fakeShadow')),
     caster = modules.find((code) => code.includes('scatter_rows') && code.includes('lod_cast'));
   assert.ok(strip && caster, 'the far strip and caster pipelines');
-  assert.doesNotThrow(() => checkWGSL(strip), 'far rows strip, lit');
+  assert.doesNotThrow(() => checkWGSL(strip), 'far rows strip, gltf-shaded');
+  assert.ok(!strip.includes('fn margoImposterLit('), "not core's lit shader");
+  assert.ok(strip.includes('direct=(direct)*fakeShadow.x;'), 'the effect wraps the direct light');
+  assert.ok(strip.includes('if(atlas.grid.z>0.5)'), "lod's gltf shading");
   assert.doesNotThrow(() => checkWGSL(caster), 'far caster');
   const rows = model.primitives[0].instances,
     near = rows.shader(scatter.lod.effect.shader(pbrShader, 2)),
@@ -131,9 +147,12 @@ test('the near fade, the far rows strip (lit) and the far caster are valid WGSL 
   assert.ok(near.includes('if(o.scatterFade>=1.0){o.clip=vec4f(2.0,2.0,2.0,1.0);}'), 'copies past the band collapse');
   // Complementary masks on the same row and function: near keeps t < threshold (mode 1), far t >= threshold (mode 2).
   assert.ok(near.includes('scatterBand(scatter_places['));
-  assert.ok(strip.includes('scatterBand(imposter_ring[id]') && strip.includes('vec2f(scatterRowFade(i.id),2.0)'));
+  assert.ok(strip.includes('scatterBand(ring[id]') && strip.includes('vec2f(scatterRowFade(i.id),2.0)'));
   assert.ok(strip.includes('if(scatterRowFade(id)<=0.0){o.clip=vec4f(2.0,2.0,2.0,1.0);}'), 'whole copies collapse');
   assert.ok(caster.includes('if(scatterBand(ring[id],scatter_rows.eye.xyz,scatter_rows.lod)<=0.0)'));
+  removeShadow();
+  far.execute(c);
+  assert.ok(!modules.at(-1).includes('fakeShadow'), 'a removed effect leaves the strip');
   scatter.dispose();
   imposter.dispose();
   model.dispose();

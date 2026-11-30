@@ -5,6 +5,7 @@ import type { PBRModel, PBRPrimitive, PBRRenderState } from '@margoengine/gltf/p
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { MargoError } from '@margoengine/math/errors';
+import type { ImposterLighting } from '@margoengine/lod';
 import type { TexturedLod, TexturedLodOptions } from './textured-lod.js';
 export type { TexturedLodOptions } from './textured-lod.js';
 
@@ -14,8 +15,8 @@ type Context = Extract<PassContext, { backend: 'webgpu' }>;
 export interface TexturedScatterOptions {
   /**
    * Distance LOD: copies near the camera draw whole, then cross-fade over a screen-size band into an octahedral imposter
-   * of the whole plant (needs `@margoengine/lod`), which every farther copy draws instead, casting shadows through
-   * `shadows.add(scatter)`. Off by default (and with `false`): every copy draws whole, as it does below `minCount`
+   * of the whole plant (needs `@margoengine/lod`), which every farther copy draws instead, lit as the glTF plant is
+   * (lod's gltf shading) and casting and receiving shadows through `shadows.add(scatter)`. Off by default (and with `false`): every copy draws whole, as it does below `minCount`
    * (256) copies.
    */
   lod?: false | TexturedLodOptions;
@@ -48,6 +49,7 @@ export class TexturedScatter implements EnginePlugin {
   private readonly matrices: Float32Array;
   private readonly states = new Map<PBRPrimitive['material'], { before?: PBRRenderState; after: PBRRenderState }>();
   private lod?: TexturedLod;
+  private readonly effects: ImposterLighting[] = [];
   /**
    * Settles once the distance LOD draws (its imposter baked), at once without LOD. Until then every copy draws whole.
    * Rejects with MargoError `'unsupported'` when `@margoengine/lod` cannot be loaded; every copy then stays whole.
@@ -111,9 +113,16 @@ export class TexturedScatter implements EnginePlugin {
       this.ready = import('./textured-lod.js').then(
         ({ TexturedLod }) => {
           if (this.disposed) return;
-          const { engine, model, matrices, parts } = this;
+          const { engine, model, matrices, parts, effects } = this;
           this.lod = new TexturedLod(
-            { engine, model, matrices, parts, writeCopy: (i, p, rows, at) => this.writeCopy(i, p as Part, rows, at) },
+            {
+              engine,
+              model,
+              matrices,
+              parts,
+              effects,
+              writeCopy: (i, p, rows, at) => this.writeCopy(i, p as Part, rows, at),
+            },
             lod,
           );
           return this.lod.ready;
@@ -166,6 +175,21 @@ export class TexturedScatter implements EnginePlugin {
         if (c.backend === 'webgpu') this.lod?.draw(c);
       },
     });
+  }
+
+  /**
+   * Lets `@margoengine/shadows` shade the far imposters as it shades the model's copies: `shadows.add(scatter)` calls
+   * it (add the model too, for the copies drawn whole). Returns the remover.
+   * @throws TypeError for an effect with no `bindings()`.
+   */
+  addLighting(effect: ImposterLighting): () => void {
+    if (typeof effect?.bindings !== 'function')
+      throw new TypeError('Textured scatter lighting needs an effect with bindings(); pass a Shadows');
+    if (!this.effects.includes(effect)) this.effects.push(effect);
+    return () => {
+      const at = this.effects.indexOf(effect);
+      if (at >= 0) this.effects.splice(at, 1);
+    };
   }
 
   /** Far copies cast with their imposters (`shadows.add(scatter)`); near ones cast through the model. */

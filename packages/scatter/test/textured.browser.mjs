@@ -58,8 +58,9 @@ await runSuite(
       `rows only for near cells: ${lodded.instances}`,
     );
     // The lower half holds only copies drawn whole (the band starts past it): the same pixels as without LOD. The
-    // imposters above it are lit by core's lit shader, not the plant's gltf/pbr one, and read greener: that look gap is
-    // open in docs/known-bugs.md (KB-SCATTER-TEXTUREDLOD1), logged here, and the LOD stays opt-in until it closes.
+    // imposters above it keep the plant's base colour but not its diffuse transmission colour and read greener: that
+    // look gap is open in docs/known-bugs.md (KB-SCATTER-TEXTUREDLOD1), logged here, and the LOD stays opt-in until it
+    // closes.
     const lodVsWhole = difference(whole.picture, lodded.picture),
       nearHalf = difference(whole.picture, lodded.picture, 180),
       farShadow = difference(lodded.picture, uncast.picture);

@@ -91,6 +91,33 @@ export interface ImposterLighting {
   ): { declarations: string; direct?(direct: string): string } | undefined;
   bindings(): GPUBindGroupEntry[];
 }
+/**
+ * `code` (lod's {@link imposterShader}, or a strip built on it that keeps its `lod:direct` comment) with the lighting
+ * effects' `direct` hooks in, their bindings at group 1 in the effects' order: an imposter takes the direct light its
+ * gltf/pbr source takes (received shadows), as `LODSystem` draws it. With no `direct` hook it returns `code` unchanged
+ * and the draw binds no group 1.
+ * @throws TypeError when a `direct` hook is given and `code` has no `lod:direct` comment.
+ */
+export function imposterLighting(
+  effects: Iterable<ImposterLighting>,
+  code: string = imposterShader,
+): string {
+  let declarations = "",
+    direct = "";
+  for (const effect of effects) {
+    const hooks = effect.pbr?.(1);
+    if (!hooks) continue;
+    declarations += hooks.declarations + "\n";
+    if (hooks.direct)
+      direct += `direct=${hooks.direct("direct").replaceAll("i.position", "world").replaceAll("s.n", "nn")};`;
+  }
+  if (!direct) return code;
+  if (!code.includes("/*lod:direct*/"))
+    throw new TypeError(
+      "imposterLighting takes lod's imposterShader or a strip that keeps its lod:direct comment",
+    );
+  return declarations + code.replace("/*lod:direct*/", direct);
+}
 /** `LODSystem` settings shared by every object it manages. */
 export interface LODSystemOptions {
   /** Default hysteresis per level. Default 0.1. */ hysteresis?: number;
@@ -890,18 +917,7 @@ export class LODSystem implements EnginePlugin {
   }
   /** The beauty shader with the lighting effects' hooks in, at group 1. */
   private lightingCode(): string {
-    let declarations = "",
-      direct = "";
-    for (const effect of this.effects) {
-      const hooks = effect.pbr?.(1);
-      if (!hooks) continue;
-      declarations += hooks.declarations + "\n";
-      if (hooks.direct)
-        direct += `direct=${hooks.direct("direct").replaceAll("i.position", "world").replaceAll("s.n", "nn")};`;
-    }
-    return direct
-      ? declarations + imposterShader.replace("/*lod:direct*/", direct)
-      : imposterShader;
+    return imposterLighting(this.effects);
   }
   /** Lets `@margoengine/shadows` shade imposters: `shadows.add(lods)` calls it. Returns the remover. */
   addLighting(effect: ImposterLighting): () => void {
