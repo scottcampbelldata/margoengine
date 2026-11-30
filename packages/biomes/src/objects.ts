@@ -847,7 +847,7 @@ export class BiomeObjects implements Disposable {
    */
   setFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
     if (fate !== undefined && typeof fate !== 'function')
-      throw new TypeError('BiomeObjects setFate takes a function (x, z, species, scale) or nothing');
+      throw typeError('BiomeObjects setFate takes a function (x, z, species, scale) or nothing', 'biomes');
     this.#fate = fate;
   }
   readonly #engine: EngineKernel;

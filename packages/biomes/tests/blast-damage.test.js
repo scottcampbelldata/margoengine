@@ -66,3 +66,13 @@ test('a tree falls at its critical pressure, stands just under it; a species wit
   assert.equal(blastFate(undefined, 1e6), 'standing');
   assert.throws(() => blastTurningMoment(0.3, 20, -1), RangeError);
 });
+
+test('a bad blast or stem throws a coded RangeError that links to its help (errors page)', () => {
+  for (const bad of [
+    () => blastTurningMoment(0.3, 20, -1),
+    () => blastTurningMoment(0, 20, 1000),
+    () => breakingMoment(0, 0.5),
+    () => criticalBlast(BLAST_TREES.oak, 0),
+  ])
+    assert.throws(bad, (e) => e instanceof RangeError && /margoengine\.com\/errors#biomes/.test(e.message));
+});

@@ -6,6 +6,19 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: biomes threw plain errors with no help link, and two messages were missing from the errors page (KB-ERR-BIOMES2, biomes, errors)
+
+- **Repro:** `node --test tests/errors-page.test.js` on main d88f7dece0 failed twice: packages/biomes/src/horizon.ts
+  threw 'horizonTerrainMeans needs a 2 x 2 or larger world, ...' with no entry under #biomes, and
+  packages/biomes/src/blast-damage.ts, objects.ts (`setFate`) and view.ts (`setObjectGround`, `setBlastFate`) threw
+  `new RangeError` / `new TypeError`, so the messages carried no link to margoengine.com/errors.
+- **Cause:** 0786bfaef4 (KB-FILMS-TREELINESTILLS1) and 5814b212ed (blast fates) added throws without their errors-page
+  entries; the same class as KB-C34a and KB-C34b, which `npm run hygiene` catches on the next fast gate.
+- **Fix:** the seven throws go through `rangeError` / `typeError(message, 'biomes')`, their four literal messages are
+  listed under #biomes in scripts/errors/entries.js and site/errors.html is regenerated. Regression:
+  tests/errors-page.test.js and packages/biomes/tests/blast-damage.test.js ('a bad blast or stem throws a coded
+  RangeError that links to its help').
+
 ### Fixed 2026-11-30: an imposter bake framed a gltf/pbr model by its nodes only, missing its own instances (KB-LOD-BAKEINSTANCES1, lod)
 
 - **Repro:** `Imposter.bake(engine, model)` of a model whose primitive carries its own instances (glTF

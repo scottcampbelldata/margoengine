@@ -2239,7 +2239,7 @@ export class BiomeView implements Disposable {
    */
   setObjectGround(heightmap?: () => GPUTexture | undefined): void {
     if (heightmap !== undefined && typeof heightmap !== 'function')
-      throw new TypeError('BiomeView setObjectGround takes a function returning the height texture, or nothing');
+      throw typeError('BiomeView setObjectGround takes a function returning the height texture, or nothing', 'biomes');
     this.#objectGround = heightmap;
   }
 
@@ -2252,7 +2252,7 @@ export class BiomeView implements Disposable {
    */
   setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => 'standing' | 'broken' | 'uprooted'): void {
     if (fate !== undefined && typeof fate !== 'function')
-      throw new TypeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing');
+      throw typeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing', 'biomes');
     this.#fate = fate;
     this.#objects?.setFate(fate);
     if (this.#objects) this.#dirty(this.#world.bounds, 'p');

@@ -23,6 +23,8 @@
 //   al. pulled are reported only as their mean size, so they cannot check it.
 // A tree falls by whichever of the two its moment reaches first. Species with no data stand (docs/limits.md).
 
+import { rangeError } from '../../shared/errors.js';
+
 /** Air density, kg/m^3, the wind risk model's (Hale et al. 2015). */
 const AIR = 1.2226;
 /** Hale et al.'s turning moment coefficient's constant, kg m^-3, and the crown-weight factor. */
@@ -53,14 +55,14 @@ export const BLAST_TREES: Readonly<Record<'oak' | 'ash', TreeStrength>> = Object
 /** The turning moment, N m, a steady wind of dynamic pressure `q` Pa puts at the base of a tree `dbh` m thick and `height` m tall. */
 export function blastTurningMoment(dbh: number, height: number, q: number): number {
   check(dbh, height);
-  if (!(q >= 0 && Number.isFinite(q))) throw new RangeError(`A blast's dynamic pressure is 0 or more Pa; got ${q}.`);
+  if (!(q >= 0 && Number.isFinite(q))) throw rangeError(`A blast's dynamic pressure is 0 or more Pa; got ${q}.`, 'biomes');
   return OVERHANG * TMC * dbh * dbh * height * ((2 * q) / AIR);
 }
 
 /** The moment, N m, that breaks a stem `dbh` m thick of green modulus of rupture `mor` Pa: (pi / 32) MOR f_knot dbh^3. */
 export function breakingMoment(mor: number, dbh: number, knot = 0.9): number {
   if (!(mor > 0) || !(knot >= 0.8 && knot <= 1) || !(dbh > 0))
-    throw new RangeError('A breaking moment needs a modulus of rupture above 0, a dbh above 0 and f_knot 0.8 to 1.');
+    throw rangeError('A breaking moment needs a modulus of rupture above 0, a dbh above 0 and f_knot 0.8 to 1.', 'biomes');
   return (Math.PI / 32) * mor * knot * dbh * dbh * dbh;
 }
 
@@ -82,7 +84,7 @@ export function criticalBlast(
   scale = 1,
   knot = 0.9,
 ): { readonly pressure: number; readonly fate: Exclude<BlastFate, 'standing'> } {
-  if (!(scale > 0 && Number.isFinite(scale))) throw new RangeError(`A tree's scale is above 0; got ${scale}.`);
+  if (!(scale > 0 && Number.isFinite(scale))) throw rangeError(`A tree's scale is above 0; got ${scale}.`, 'biomes');
   const dbh = strength.dbh * scale,
     height = strength.height * scale,
     perPascal = blastTurningMoment(dbh, height, 1),
@@ -100,5 +102,5 @@ export function blastFate(strength: TreeStrength | undefined, q: number, scale =
 
 function check(dbh: number, height: number): void {
   if (!(dbh > 0 && Number.isFinite(dbh)) || !(height > 0 && Number.isFinite(height)))
-    throw new RangeError(`A tree needs a dbh and a height above 0 m; got ${dbh} and ${height}.`);
+    throw rangeError(`A tree needs a dbh and a height above 0 m; got ${dbh} and ${height}.`, 'biomes');
 }
