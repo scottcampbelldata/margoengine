@@ -2642,6 +2642,12 @@ export interface BroadleafLevels {
      * `textures.edgeFade`), each board texel's keep threshold in the normal map's alpha.
      */
     readonly edgeFade?: boolean;
+    /**
+     * With `normals` (the default): [false, false, true], the far boards' normal map holds the crown's shading normals
+     * baked about each board's plane (Scatter `textures.bakedNormals`), so with the crown light they bend the face as
+     * drawn, not the near cards' crown blend (KB-PROCEDURAL-BOARDSPEC1).
+     */
+    readonly bakedNormals?: readonly [boolean, boolean, boolean];
   };
 }
 
@@ -2680,6 +2686,7 @@ export function broadleafLevels(species: BroadleafSpecies, options: BroadleafLev
       alphaCutoff: 0.5,
       ...((softAlpha ?? true) ? { alphaCoverage: [false, false, true] as const } : {}),
       ...((softAlpha ?? true) && imp.normal ? { edgeFade: true } : {}),
+      ...(imp.normal ? { bakedNormals: [false, false, true] as const } : {}),
     },
   };
 }

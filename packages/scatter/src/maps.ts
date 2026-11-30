@@ -128,6 +128,16 @@ export interface ScatterTextures {
    * Default undefined (no outline).
    */
   readonly outline?: readonly [ScatterOutline | undefined, ScatterOutline | undefined, ScatterOutline | undefined];
+  /**
+   * The rings (near, middle, far) whose `normal` map holds a crown's shading normals baked about each face's own plane,
+   * as the far boards of `broadleafLevels` carry them (a billboard cloud: each texel the mean shading normal of the
+   * cards it shows). With `ScatterOptions.crownLight`, such a ring bends the face as drawn, its normal sided toward the
+   * eye, by the map, as a ring without `crownLight` does; the other rings take each card's blend of the face the eye
+   * sees and the way out of its mass (`crownLight`). Bending that crown blend by a board's map turned 30 percent of a
+   * far broadleaf's board pixels away from the eye (n . v 0.23 against the near crown's 0.59) and mirrored 1.3 times
+   * the near crown's sky (KB-PROCEDURAL-BOARDSPEC1). Needs a `normal` map. Default false on every ring.
+   */
+  readonly bakedNormals?: readonly [boolean, boolean, boolean];
 }
 
 /** A repeating ring's outline (`ScatterTextures.outline`): the atlas region read once over `copies` of the repeat. */
@@ -262,6 +272,11 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
       'Scatter textures.outline must be three outlines or undefined (near, middle, far), each { region, copies } on a ring with a repeat region: region u0, v0, u1, v1 in 0 to 1 with u0 < u1 and v0 < v1, copies two whole numbers 1 to 4096',
       'scatter',
     );
+  const baked = t.bakedNormals;
+  if (baked !== undefined && !(Array.isArray(baked) && baked.length === 3 && baked.every((v) => typeof v === 'boolean')))
+    throw typeError('Scatter textures.bakedNormals must be three booleans (near, middle, far)', 'scatter');
+  if (baked?.some(Boolean) && !t.normal)
+    throw typeError('Scatter textures.bakedNormals names rings whose normal map is baked: set normal', 'scatter');
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
   const list =
     typeof ring === 'object' && ring !== null ? (t.uvs as readonly ArrayLike<number>[]) : [t.uvs, t.uvs, t.uvs];
@@ -279,6 +294,9 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
     return a;
   });
 }
+
+/** Which rings (near, middle, far) carry normals baked about each face (`textures.bakedNormals`). */
+export const bakedRings = (t: ScatterTextures): boolean[] => [...(t.bakedNormals ?? [false, false, false])];
 
 /** Which rings (near, middle, far) draw their alpha as coverage (`textures.alphaCoverage`). */
 export const coverageRings = (t: ScatterTextures): [boolean, boolean, boolean] => {

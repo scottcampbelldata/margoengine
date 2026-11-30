@@ -21,6 +21,7 @@ import {
   checkTextures,
   chainsOf,
   coverageRings,
+  bakedRings,
   repeatRings,
   outlineRings,
   cutoffOf,
@@ -585,6 +586,8 @@ export class Scatter implements EnginePlugin {
   private readonly repeat: readonly (ScatterRegion | undefined)[] = [undefined, undefined, undefined];
   /** Per ring: the outline over its repeat (`textures.outline`), read by the same stages; undefined without one. */
   private readonly outline: readonly (ScatterOutline | undefined)[] = [undefined, undefined, undefined];
+  /** Per ring: whether its normal map is baked about each face (`textures.bakedNormals`), read with `crownLight`. */
+  private readonly baked: readonly boolean[] = [false, false, false];
   /** Each shared colour pipeline's `colourPipeline` arguments, so a ring with a `repeat` region takes its own twin. */
   private readonly stageArgs = new WeakMap<GPURenderPipeline, Parameters<Scatter['colourPipeline']>>();
   /** The shadow stages of the rings with a `repeat` region, by ring, list and hashed test. */
@@ -787,6 +790,7 @@ export class Scatter implements EnginePlugin {
       this.edgeFade = options.textures.edgeFade ?? false;
       this.repeat = repeatRings(options.textures);
       this.outline = outlineRings(options.textures);
+      this.baked = bakedRings(options.textures);
     }
     const leaf = options.leafTransmission;
     if (
@@ -1551,6 +1555,7 @@ export class Scatter implements EnginePlugin {
         share,
         tile === undefined ? undefined : this.repeat[tile],
         tile === undefined ? undefined : this.outline[tile],
+        tile !== undefined && this.baked[tile],
       );
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
@@ -1641,6 +1646,7 @@ export class Scatter implements EnginePlugin {
     share: FadeShare = 'all',
     tile?: ScatterRegion,
     outline?: ScatterOutline,
+    baked = false,
   ): string | undefined {
     const cover = part === 'cover' || part === 'tip',
       // The band split's solid share draws like a Scatter without the fade: no fade varying, mask or discard.
@@ -1734,6 +1740,7 @@ export class Scatter implements EnginePlugin {
           code,
           freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''),
           7 + (this.contact?.length ?? 0) / 4,
+          baked,
         );
       if (cover) {
         const covered = coverCode(
@@ -1918,9 +1925,16 @@ export class Scatter implements EnginePlugin {
     }
     pass.end();
   }
-  /** Ring `i`'s twin of the colour stage `use` when the ring repeats a region (`textures.repeat`), else `use`. */
+  /**
+   * Whether ring `i` draws with its own stage: it repeats a region (`textures.repeat`) or, with `crownLight`, its
+   * normal map is baked about each face (`textures.bakedNormals`).
+   */
+  private ownStage(i: number): boolean {
+    return !!this.repeat[i] || (this.baked[i] && this.crownLight !== undefined);
+  }
+  /** Ring `i`'s twin of the colour stage `use` when the ring draws with its own stage (`ownStage`), else `use`. */
   private ringStage(i: number, use: ScatterHeldDraw[1]): ScatterHeldDraw[1] {
-    const args = this.repeat[i] && this.stageArgs.get(use.pipeline);
+    const args = this.ownStage(i) && this.stageArgs.get(use.pipeline);
     if (!args) return use;
     const [c, key, lit, culled, own, part, depth, veil, soft, share] = args;
     return this.colourPipeline(c, key, lit, culled, own, part, depth, veil, soft, share, i) ?? use;
@@ -1962,7 +1976,7 @@ export class Scatter implements EnginePlugin {
           format,
           false,
           share,
-          this.repeat[i] ? i : undefined,
+          this.ownStage(i) ? i : undefined,
         );
         if (!use) continue;
         if (!pass) {
@@ -2076,8 +2090,8 @@ export class Scatter implements EnginePlugin {
       const cover = parts[i] !== 'opaque' && !!covered,
         soft = !cover && !!softOpaque && this.soft[i],
         shared = cover ? covered! : soft ? softOpaque! : opaque,
-        // A ring repeating a region (`textures.repeat`) draws with its own stage.
-        use = this.repeat[i]
+        // A ring repeating a region (`textures.repeat`) or with baked normals draws with its own stage (`ownStage`).
+        use = this.ownStage(i)
           ? (this.capturePipeline(c, hook, key, cover ? 'cover' : 'opaque', declarations, soft, share, i) ?? shared)
           : shared;
       if (use !== current) {
@@ -2130,7 +2144,8 @@ export class Scatter implements EnginePlugin {
       soft,
       share,
       tile === undefined ? undefined : this.repeat[tile],
-        tile === undefined ? undefined : this.outline[tile],
+      tile === undefined ? undefined : this.outline[tile],
+      tile !== undefined && this.baked[tile],
     );
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });

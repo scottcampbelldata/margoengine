@@ -154,6 +154,46 @@ test('a crown card seen from behind shades with its seen face blended with its w
   }
 });
 
+test("a ring whose normal map is baked about its boards bends the face drawn, not the crown's blend (KB-PROCEDURAL-BOARDSPEC1)", () => {
+  // Measured 2026-11-30 on the GPU (tele3 frames, alder at radius 250): the far boards bent scatterCrownSide's blend by
+  // their baked texel normals, which already hold that blend about the board's plane, so 30 percent of board pixels
+  // shaded facing away (n . v 0.234 against the near cards' 0.587) and mirrored 1.3 times the near crown's sky. Sided
+  // by the face drawn they average 0.567, the near crown's; the near cards sided that way drop to 0.459, so only the
+  // board ring changes.
+  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+  h.context.shader = shadowed;
+  h.context.bindings = [];
+  const effect = new Scatter(card, {
+    count: 4,
+    material: new PbrMaterial(),
+    textures: { ...textures(0.5), normal: flat, bakedNormals: [false, false, true] },
+    crownLight: crown,
+  });
+  h.engine.use(effect);
+  h.engine.frameGraph.execute(h.context);
+  const codes = h.pipelines.filter((p) => p.fragment).map((p) => p.vertex.module.code);
+  effect.dispose();
+  const crownSided = /let n=scatterPerturb\(scatterCrownSide\(i\.position,frame\.eye\.xyz,i\.normal\),/,
+    faceSided = /let n=scatterPerturb\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),/;
+  assert.ok(codes.some((c) => crownSided.test(c)), 'the near and middle cards keep the crown blend');
+  const board = codes.filter((c) => faceSided.test(c));
+  assert.equal(board.length, 1, 'the far ring draws its own stage, its base the face drawn');
+  // The board keeps the rest of the crown light: its leaf light and the crown's sun.
+  assert.match(board[0], /scatterLeaf\(i\.position,v,l,surfColor,surfMetal,i\.crownOut,i\.crownCard,i\.crownAt\)/);
+  // Checked: three booleans, on a ring with a normal map.
+  for (const bakedNormals of [true, [true, false], [1, 0, 0]])
+    assert.throws(() => new Scatter(card, { ...leaves, textures: { ...textures(0.5), normal: flat, bakedNormals } }), {
+      name: 'TypeError',
+      message: /bakedNormals must be three booleans/,
+    });
+  assert.throws(() => new Scatter(card, { ...leaves, textures: { ...textures(0.5), bakedNormals: [false, false, true] } }), {
+    name: 'TypeError',
+    message: /bakedNormals names rings whose normal map is baked/,
+  });
+});
+
 test("a crown leaf's sky reflection is dimmed along its reflected ray through the crown (KB-SCATTER-LEAFSKYSPEC1)", () => {
   // Under an attached Sky, the ambient is its split sum. A shaded leaf inside a crown mirrored the open sky its own
   // crown hides (the contact stage's factor is the hemisphere's mean, not the reflected ray's), so shaded oak leaves

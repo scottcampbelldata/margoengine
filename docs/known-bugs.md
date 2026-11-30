@@ -1174,10 +1174,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   near crown's figures, and the CPU fixture's level-0 orthographic 0.526 to 0.560, so mip level and perspective are not
   the cause. The same swap on the near cards drops them to 0.459 (13 percent away): only the board line must side by
   the face drawn. Repro: lane C `.lane/oak/frames.mjs` with `FIXS=1`, `.lane/bs-nv.py`.
-- **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
-  (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
-  normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
-  environment BRDF and the radiance alone (lane C notes).
+- **Fixed part (2026-11-30, scatter `textures.bakedNormals`, set by `broadleafLevels` on the far ring):** a ring whose
+  normal map is baked about each board bends the face drawn, sided to the eye, and keeps its own pipeline; the near
+  and middle cards keep `scatterCrownSide`. The same tele3 frames (alder box, linear curve, each debug output over a
+  frame drawing 1): the boards' signed n . v 0.567 (p50 0.623, 6.6 percent away) against the near cards' 0.587 (p50
+  0.700, 6.7 percent away), was 0.234 and 30 percent. The undimmed sky term over the boards 0.00148 (p50 0.00100)
+  against the near 0.00124 (p50 0.00085), 1.19 times; the pre-fix frames by the same mask read 0.00198 against
+  0.00122, 1.62 times. Regression: `packages/scatter/test/leaf-transmission.test.js` ("a ring whose normal map is
+  baked about its boards ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas
+  size ...").
+- **Still open:** the boards mirror 1.19 times the near crown's sky with n . v now matched; the rest is not yet
+  traced (the radiance each reflects and the facet roughness are the next debug outputs to compare). Repro tools:
+  lane C `.lane/oak/bs3.sh` (sx, n . v and one frames) and the masked means in its notes.
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
 

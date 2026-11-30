@@ -684,6 +684,30 @@ const boards = Scatter.attach(engine, board, {
 });
 ```
 
+`bakedNormals` (default `[false, false, false]`) names the rings (near, middle, far) whose `normal` map holds a
+crown's shading normals baked about each face's own plane, as the far boards of `broadleafLevels` carry them. With
+`crownLight` those rings bend the face as drawn, sided toward the eye, by the map, and draw through their own pipeline;
+the other rings take each card's blend of the face the eye sees and the way out of its mass. Bending that blend by a
+board's baked map turned 30 percent of a far broadleaf's board pixels away from the eye and mirrored 1.3 times the
+near crown's sky (KB-PROCEDURAL-BOARDSPEC1). It needs a `normal` map.
+
+```ts
+import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
+import { Scatter } from '@margoengine/scatter';
+import { broadleafLevels } from '@margoengine/procedural/broadleaves';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const oak = broadleafLevels('english-oak', { age: 'pole' });
+// broadleafLevels sets textures.bakedNormals to [false, false, true]: the far boards' normals are baked.
+const ring = (d: (typeof oak.canopy)[number]) => new Geometry(d.positions, d.normals, d.indices);
+const crowns = Scatter.attach(engine, [ring(oak.canopy[0]), ring(oak.canopy[1]), ring(oak.canopy[2])], {
+  count: 200,
+  material: new PbrMaterial({ color: '#ffffff' }),
+  textures: oak.textures,
+  crownLight: oak.crown,
+});
+engine.start();
+```
+
 `repeat` (default undefined) repeats an atlas region across a ring's faces: one region `[u0, v0, u1, v1]` or
 undefined per ring (near, middle, far). A ring with a region gives its `uvs` in copies of the region, so uv (0, 0) to
 (3, 2) draws it three times along u and twice along v, and a face of any size keeps the region's texels at the size

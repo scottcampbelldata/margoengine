@@ -569,6 +569,9 @@ test('the far normal map is the atlas size, flat over the leaf half, and off wit
   // Without the normal map there are no edge-fade thresholds, so the one board size is solved without the fade: the
   // same boards about the same centres.
   assert.equal(off.textures.edgeFade, undefined);
+  // KB-PROCEDURAL-BOARDSPEC1: the far boards' map is baked about each board, so Scatter bends the face drawn there.
+  assert.deepEqual(l.textures.bakedNormals, [false, false, true]);
+  assert.equal(off.textures.bakedNormals, undefined);
   const P = off.canopy[2].positions,
     Q = l.canopy[2].positions;
   assert.equal(P.length, Q.length);

@@ -328,6 +328,7 @@ interface ScatterTextures {
     readonly coverageFarLevels?: readonly [number, number];
     readonly repeat?: readonly [ScatterRegion | undefined, ScatterRegion | undefined, ScatterRegion | undefined];
     readonly outline?: readonly [ScatterOutline | undefined, ScatterOutline | undefined, ScatterOutline | undefined];
+    readonly bakedNormals?: readonly [boolean, boolean, boolean];
 }
 
 interface ScatterThinningSource {

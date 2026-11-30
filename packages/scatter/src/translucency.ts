@@ -215,6 +215,9 @@ fn scatterCrownSees(at:vec3f,turn:vec4f,r:vec3f)->f32 {
  * (`scatterCrownSide`): the way out is the stored normal mirrored about its own face, as `leafStage` reads it. A double-
  * sided draw's flipped normal turned a card seen from behind into its mass, so a crown's outer cards seen from their
  * other side shaded as if they faced its centre and missed the sun that lights their side (KB-SCATTER-CROWNBACK1).
+ * With `baked` (a ring of `textures.bakedNormals`) the face as drawn stays the base normal: the ring's normal map
+ * already holds the crown's blend about each board's plane, and bending the crown blend by it again turned the far
+ * boards away from the eye (KB-PROCEDURAL-BOARDSPEC1).
  *
  * The sky's reflection (`margoAmbient`, Sky's split sum) is dimmed as the sun is, along the reflected ray: a leaf
  * mirrors the sky it sees, and inside a crown that ray crosses the crown's own leaves (Beer-Lambert over the envelope's
@@ -230,7 +233,7 @@ fn scatterCrownSees(at:vec3f,turn:vec4f,r:vec3f)->f32 {
  * Real-Time Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016 course notes; the path's optical depth is the
  * turbid crown of Norman and Welles 1983 cited above.
  */
-export function crownLightStage(code: string, location: number, slot: number): string {
+export function crownLightStage(code: string, location: number, slot: number, baked = false): string {
   const start = code.indexOf('@vertex fn vertex'),
     at = code.indexOf('@fragment fn fragment'),
     end = /return o;\s*\}/;
@@ -258,7 +261,7 @@ export function crownLightStage(code: string, location: number, slot: number): s
       .slice(at)
       .replace(
         'normalize(i.normal)*select(-1.0,1.0,facing)',
-        'scatterCrownSide(i.position,frame.eye.xyz,i.normal)',
+        baked ? 'normalize(i.normal)*select(-1.0,1.0,facing)' : 'scatterCrownSide(i.position,frame.eye.xyz,i.normal)',
       )
       .replace(
         /let margoAmbient=skyLighting\(n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
