@@ -618,6 +618,11 @@ function frondSize(s: (typeof CONIFER_SPECIES)[ConiferSpecies], density: number)
   return s.sprayLength ? (lo + hi) / 2 : (lo + hi) / 2 / sprayNeedleReach(density);
 }
 
+// The most whorls a live near ring keeps (KB-PROCEDURAL-SHOOTSCALE2): enough branch outlines that Beer-Lambert's count
+// of life-size fronds covers the crown, 0.9 to 1.7 times it on a mature or old tree (96 adds nothing: an old cedar's
+// 62,630 fronds become 63,867).
+const NEAR_WHORLS = 48;
+
 // The share of an outline's rectangle (0.12 to 1 along, the widest half width across) inside the outline.
 const OUTLINE_SHARE = (() => {
   let sum = 0;
@@ -657,7 +662,9 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   // The crown base is the lowest live branch: a whorl stands there (the shaded whorls below it have been shed).
   if (!annual.length || annual[0] - form.crownBase > 0.02) annual.unshift(form.crownBase);
   // Fewer whorls at lower detail: an even pick by index keeps the pattern of growth (wide low, close at the top).
-  const most = [6, 12, 24][detail],
+  // A live near ring keeps up to 48 whorls: at 24 an old cedar's 144 branch outlines could not cover its crown, so its
+  // life-size fronds stacked about ten deep in them, 611,667 against Beer-Lambert's 51,615 (KB-PROCEDURAL-SHOOTSCALE2).
+  const most = detail === 2 && condition === 'live' ? NEAR_WHORLS : [6, 12, 24][detail],
     picks =
       annual.length <= most
         ? annual.map((_, k) => k)
@@ -665,7 +672,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     whorls = picks.map((i) => annual[i]),
     merged = annual.length / Math.max(1, whorls.length),
     // The near ring's merge, against which a lower detail's sprays widen (KB-PROCEDURAL-CROWNGAP1).
-    nearMerged = annual.length / Math.max(1, Math.min(annual.length, 24)),
+    nearMerged = annual.length / Math.max(1, Math.min(annual.length, condition === 'live' ? NEAR_WHORLS : 24)),
     golden = Math.PI * (3 - Math.sqrt(5)),
     halfWidth = form.crownWidth / 2,
     live = condition === 'live',
@@ -1298,8 +1305,10 @@ export function coniferDensityCap(size = 256): number {
 // BREADTH_MAX times (a larch sapling's measured needles need 5.3).
 const BREADTH_MAX = 6,
   MIDDLE_SOLID = true,
-  // The near ring's triangles, stem and needles, below the 12,000 a near tree holds (docs/limits.md).
-  NEAR_TRIANGLES = 11500;
+  // The near ring's fronds stay life size: no triangle budget grows them (KB-PROCEDURAL-SHOOTSCALE2). Derived in
+  // docs/limits.md: life-size fronds cost 2,620 to 68,482 triangles a tree, and the ring ends where its shoots' sky
+  // falls under a pixel, so a frame's near ring is at most about 288,000 triangles on a 2160-row 45 degree frame.
+  NEAR_TRIANGLES = Infinity;
 
 // The breadth b at which a ring's gap g(b) meets `target`: g falls as b grows, and ln(-ln g) is near linear in ln b
 // (Beer-Lambert in the sprays' projected area), so a secant on those finds it in a few meshes. Within [0.25, 6].
@@ -1342,8 +1351,8 @@ function fitSprays(
     density = coniferDensityCap(size),
     keyed = (mesh: ConiferMesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density);
   // Three times Beer-Lambert's count of randomly lying fronds, more while even all of them leave the crown too open.
-  // Where the count Beer-Lambert asks for passes the near ring's triangle budget, the fronds grow (their count falls as
-  // their area grows) until it fits: a large old crown's fronds are larger than its species' measured shoots.
+  // Where the count passed a near ring triangle budget the fronds grew (their count falling as their area grew) until it
+  // fit; with no budget (NEAR_TRIANGLES, KB-PROCEDURAL-SHOOTSCALE2) the first pass stands and the fronds stay life size.
   let frondLength = 0,
     last: [number, number] | undefined,
     all: ConiferMesh,

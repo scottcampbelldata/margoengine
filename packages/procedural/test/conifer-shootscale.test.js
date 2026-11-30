@@ -62,27 +62,50 @@ test('the near fronds are flat and a size in metres: their needles reach the spe
       assert.ok(r >= lo && r <= hi, `${species} ${age}: needles reach ${(r * 1000).toFixed(1)} mm, measured ${lo} to ${hi} m`);
     }
   }
-  // The same size at every age that fits the near ring's triangles: a pole and a mature Douglas-fir within 12 percent
-  // (the mature crown's count passes the budget by a little, so its fronds grow by that).
-  const pole = reach(coniferLevels('douglas-fir', { age: 'pole' })),
-    mature = reach(coniferLevels('douglas-fir', { age: 'mature' }));
-  assert.ok(mature / pole > 0.99 && mature / pole < 1.12, `pole ${pole}, mature ${mature}`);
-  // The cedar's fronds are its flat scale-leaf sprays, 15 to 50 cm long measured.
-  for (const age of ['sapling', 'pole']) {
+  // The same size at every age (KB-PROCEDURAL-SHOOTSCALE2: no triangle budget grows them): a pole, a mature and an old
+  // Douglas-fir within 5 percent.
+  const pole = reach(coniferLevels('douglas-fir', { age: 'pole' }));
+  for (const age of ['mature', 'old']) {
+    const r = reach(coniferLevels('douglas-fir', { age }));
+    assert.ok(Math.abs(r / pole - 1) < 0.05, `pole ${pole}, ${age} ${r}`);
+  }
+  // The cedar's fronds are its flat scale-leaf sprays, 15 to 50 cm long measured, at every age.
+  for (const age of ['sapling', 'pole', 'mature', 'old']) {
     const all = fronds(coniferLevels('western-red-cedar', { age })),
       mid = all.map((f) => f.along).sort((a, b) => a - b)[all.length >> 1];
     assert.ok(mid >= 0.15 && mid <= 0.5, `cedar ${age}: fronds ${mid} m`);
   }
 });
 
-test('the near ring meets Beer-Lambert with fronds under 12,000 triangles at every species and age', () => {
+// The derivation in docs/limits.md (KB-PROCEDURAL-SHOOTSCALE2): the near ring ends where the sky between its shoots
+// falls under a pixel, so on a 2160-row 45 degree 16:9 frame it holds the trees within shoot / pixel of the camera, at
+// most as many as the enforced 120 m2/ha basal area or closed crowns stand, plus the one beside the camera.
+function frameTriangles(levels, rows = 2160, fov = 45) {
+  const f = levels.form,
+    tris = (levels.canopy[0].indices.length + levels.trunk[0].indices.length) / 3,
+    stems = Math.min(120 / ((Math.PI * f.dbh ** 2) / 4) / 1e4, 1 / (Math.PI * (f.crownWidth / 2) ** 2)),
+    reachOut = levels.shoot / ((fov * Math.PI) / 180 / rows),
+    wide = 2 * Math.atan((Math.tan((fov * Math.PI) / 360) * 16) / 9);
+  return { tris, frame: (stems * reachOut * reachOut * wide) / 2 * tris + tris };
+}
+
+test('life-size near fronds meet Beer-Lambert within the derived per-frame cost at every species and age', () => {
   for (const species of Object.keys(CONIFER_SPECIES))
     for (const age of ['sapling', 'pole', 'mature', 'old']) {
       const levels = coniferLevels(species, { age }),
-        tris = (levels.canopy[0].indices.length + levels.trunk[0].indices.length) / 3,
+        { tris, frame } = frameTriangles(levels),
         { beer, gap, fronds: count } = levels.sprays;
-      assert.ok(tris < 12000, `${species} ${age}: near ${tris} triangles`);
+      assert.ok(tris < 70000, `${species} ${age}: near ${tris} triangles`);
+      assert.ok(frame < 300000, `${species} ${age}: a 2160-row frame's near ring ${Math.round(frame)} triangles`);
       assert.ok(Math.abs(gap[0] - beer) < 0.02, `${species} ${age}: near gap ${gap[0]} against ${beer}`);
       assert.equal(count, fronds(levels).length, `${species} ${age}: fronds`);
     }
+});
+
+// KB-PROCEDURAL-SHOOTSCALE2: with 24 whorls an old cedar's 144 branch outlines could not cover its crown, so its
+// life-size fronds stacked about ten deep in them: 611,667 against Beer-Lambert's 51,615 for random ones.
+test('an old cedar meets its gap with life-size fronds near Beer-Lambert count, not stacked in too few outlines', () => {
+  const levels = coniferLevels('western-red-cedar', { age: 'old' });
+  assert.ok(levels.sprays.fronds < 80000, `${levels.sprays.fronds} fronds`);
+  assert.ok(Math.abs(levels.sprays.gap[0] - levels.sprays.beer) < 0.02, `gap ${levels.sprays.gap[0]}`);
 });

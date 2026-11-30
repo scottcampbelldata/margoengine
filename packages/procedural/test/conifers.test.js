@@ -149,8 +149,10 @@ test('branch whorls: one per year of height growth, wide apart low on a young tr
     assert.ok(Math.abs(gaps[gaps.length - 1] - top) / top < 0.15, `${sp}: top gap ${gaps[gaps.length - 1]} vs ${top}`);
     const old = generateConiferMesh(sp, { age: 'mature' }),
       w = old.whorls,
-      low = w[2] - w[1],
-      high = w[w.length - 1] - w[w.length - 2];
+      // Five gaps each: the near ring's 48 whorls are an even pick by index of a mature tree's annual ones, so single
+      // gaps alternate one and two years (KB-PROCEDURAL-SHOOTSCALE2).
+      low = (w[6] - w[1]) / 5,
+      high = (w[w.length - 1] - w[w.length - 6]) / 5;
     assert.ok(high < low, `${sp}: mature top whorls ${high} closer than the lowest ${low}`);
     assert.ok(old.form.whorlSpacing < f.whorlSpacing, `${sp}: height growth slows with age`);
   }
@@ -161,7 +163,8 @@ test('levels: near, middle and far fall in triangles; the far ring is an imposte
     const l = coniferLevels(sp, { age: 'pole' }),
       tris = l.canopy.map((g, i) => (g.indices.length + l.trunk[i].indices.length) / 3);
     assert.ok(tris[0] > tris[1] * 3 && tris[1] > tris[2] * 3, `${sp}: triangles ${tris}`);
-    assert.ok(tris[0] < 12000, `${sp}: near tree ${tris[0]} triangles`);
+    // Life-size fronds, the per-tree cost derived in docs/limits.md (at most 68,482, an old cedar; KB-PROCEDURAL-SHOOTSCALE2).
+    assert.ok(tris[0] < 70000, `${sp}: near tree ${tris[0]} triangles`);
     assert.equal(l.textures.uvs[2], l.canopy[2].uvs);
     for (let r = 0; r < 3; r++) assert.equal(l.textures.uvs[r].length, (l.canopy[r].positions.length / 3) * 2);
     const near = generateConiferMesh(sp, { age: 'pole' }),
