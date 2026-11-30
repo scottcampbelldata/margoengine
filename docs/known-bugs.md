@@ -6,6 +6,29 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: hair cards cast a fully opaque cut-out shadow, so light hair darkens the skin at the hairline (KB-HUMANS-HAIRSHADOW1, humans, materials, shadows)
+
+- **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`) with white
+  `hairParts` hair under the studio key light, shadows on, front view: a darker band of skin along the hairline.
+  Sampled over the band (front shot, x 300-380, y 60-72): 164, 141, 121 with shadows on; 211, 185, 160 with only the
+  hair cards' shadow casting turned off (211, 181, 156 with all shadows off).
+- **Cause:** the hair cards (`Hair_Transparency`) are cut by coverage (MASK, `alphaToCoverage`) since
+  KB-HUMANS-SCALPBAND1, so the shadow pass draws every texel the cut keeps as a fully opaque occluder. A real fibre
+  passes much of the light: for light hair the transmission lobe's attenuation A_TT is about 0.85 or more at the
+  absorption `hairParts` sets, and a card stands for a sparse layer of such fibres, so its shadow should keep only
+  the share of light the fibres stop.
+- **Planned fix (not started, about 2 agent hours):** an optional caster edit carried by the hair feature (humans,
+  materials/hair), never core: the shadow pass cuts each card texel by hashed alpha (`shared/alpha-hash.js`
+  `hashedDepth`) at alpha x (1 - fibre transmittance), the transmittance taken from the fibre's absorption, so the
+  shadow map keeps that share of texels and the filtered shadow reads as partial. Regression test on the caster edit:
+  a white-fibre card keeps about its stopped share of shadow texels, a black-fibre card keeps all of them.
+- **Sources:** T. Kim and U. Neumann, "Opacity Shadow Maps", EGWR 2001; C. Yuksel and J. Keyser, "Deep Opacity Maps",
+  Computer Graphics Forum 27(2), 2008; C. Wyman and M. McGuire, "Hashed Alpha Testing", I3D 2017; S. Marschner,
+  H. W. Jensen, M. Cammarano, S. Worley and P. Hanrahan, "Light Scattering from Human Hair Fibers", SIGGRAPH 2003;
+  M. J.-Y. Chiang, B. Bitterli, C. Tappan and B. Burley, "A Practical and Controllable Hair and Fur Model for
+  Production Path Tracing", Computer Graphics Forum 35(2), 2016.
+- **State:** Scott accepted the face as rendered on 2026-11-29; the band stays until this fix lands.
+
 ### Open 2026-11-30: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, no owner yet)
 
 - **Repro:** `packages/physics/tests/locality.test.js` geometry (boxes A and B on a floor, A pushed in one run and not in
