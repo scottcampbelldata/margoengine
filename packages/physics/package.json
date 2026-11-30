@@ -239,6 +239,10 @@
       "types": "./dist/gravity-current/index.d.ts",
       "import": "./dist/gravity-current.js"
     },
+    "./bed-plume": {
+      "types": "./dist/bed-plume/index.d.ts",
+      "import": "./dist/bed-plume.js"
+    },
     "./ballistics": {
       "types": "./dist/ballistics/index.d.ts",
       "import": "./dist/ballistics.js"

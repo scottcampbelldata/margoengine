@@ -22189,6 +22189,23 @@ through its standard statement), laid into a `Clouds` as `Debris` lays its landi
   charge goes off in; the visible edge at a dust optical depth of 1, 1.5 a h / r (geometric extinction, twice a grain's
   cross-section). No engine or model source read, IMEX_SfloW2D's code included.
 
+### Bed plume (G8, `@margoengine/physics/bed-plume`, 2026-11-30)
+
+`packages/physics/src/bed-plume/index.ts`, written from:
+- I. Eames and S. B. Dalziel, "Dust resuspension by the flow around an impacting sphere", J. Fluid Mech. 403, 305-328,
+  2000, https://doi.org/10.1017/S0022112099007120 (abstract only: an impact's flow resuspends bed material and a thick
+  enough cloud makes a particle-driven current, so a plume has a tracer outlet and a gravity-current outlet; its Shields
+  criterion is not used, the resuspended share is the `suspended` option).
+- R. T. Bonnecaze, H. E. Huppert and J. R. Lister, "Particle-driven gravity currents", J. Fluid Mech. 250, 339-369, 1993,
+  https://doi.org/10.1017/S002211209300148X (abstract only: a current's driving buoyancy is its particles'; used to
+  release the dense cloud by solids volume fraction).
+- J. C. Winterwerp, "On the flocculation and settling velocity of estuarine mud", Continental Shelf Research 22(9),
+  1339-1360, 2002 (abstract only: mud settles as flocs; the plume releases dry solids so the tracer solver's
+  flocculation option applies).
+- Own: the wet-mud to dry-solids conversion (volume x (rho_bulk - rho_water) / (rho_grain - rho_water) x rho_grain, the
+  standard phase relation of soil mechanics), the exact mean-rate source over a tracer step, the displaced and thrown
+  tests on MPM points, and the cut = water + bed ledger. No engine or model source read.
+
 ### Craters (EARTH-06, `@margoengine/physics/crater`, 2026-11-27)
 
 `packages/physics/src/crater/law.ts` and `solver.ts`, written from:

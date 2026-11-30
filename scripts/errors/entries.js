@@ -198,6 +198,15 @@ export const entries = [
     fix: "Add the solver with `world.add(solver, {bed, grains})` and give the world gravity, pass each setting within the range the message names, in SI units (metres, seconds, kelvin, kg/m^3), keep the ExplosionSolver and the GravityCurrentSolver in one origin cell, give the dense core and the current the same terrain bed grid, and read cells from 0 to one less than the grid's columns and rows.",
   },
   {
+    id: 'bed-plume',
+    title: '@margoengine/physics/bed-plume: the mud an impact throws into the water',
+    kind: 'family',
+    messages: [],
+    cause:
+      'The bed-plume entry was given something it cannot use: a share outside 0 to 1, a tracer step, slot count, duration, displacement or lift that is not above 0, mud whose densities are not in the order pore water, bulk, grains, a negative volume, grain shares that do not sum to 1, a column concentration above the packed 0.62, or a different number of mud points than at its first read.',
+    fix: 'Pass the value the message names, in SI units (metres, seconds, kg/m^3): shares from 0 to 1, positive times and distances, the same count of mud points on every read, and grain shares summing to 1.',
+  },
+  {
     id: 'ship-waves',
     title: '@margoengine/physics/ship-waves: the steady wave pattern of a hull under way',
     kind: 'family',

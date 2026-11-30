@@ -80,6 +80,7 @@ await build({
         crater: resolve(root, 'src/crater/index.ts'),
         plume: resolve(root, 'src/plume/index.ts'),
         'gravity-current': resolve(root, 'src/gravity-current/index.ts'),
+        'bed-plume': resolve(root, 'src/bed-plume/index.ts'),
         ballistics: resolve(root, 'src/ballistics/index.ts'),
         'ballistics-kernel': resolve(root, 'src/ballistics/kernel.ts'),
         'ship-waves': resolve(root, 'src/ship-waves/index.ts'),

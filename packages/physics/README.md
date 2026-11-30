@@ -12181,6 +12181,36 @@ for (let c = 48; c < 96; c++) {
 console.log(Math.round(edge)); // 190
 ```
 
+## Bed plume (`@margoengine/physics/bed-plume`)
+
+The mud a body throws up when it strikes a soft bed, handed to the water solvers (G8, the Fitzgerald film lane). `BedPlume` reads what an impact displaced and gives the share that is flung into the water to `TracerSolver` as silt sources, and, if you ask, to `GravityCurrentSolver` as dense-cloud releases. It does only arithmetic on the numbers it is handed.
+
+- `fromClay(budget, time, position)` reads `ClaySoil.budget()`. What was cut since the last read is displaced mud; the volume the soil laid nowhere (`compacted` and `exported`) is flung into the water by the `suspended` share (default 0.5), and the berm and the rest stay in the bed.
+- `fromPoints(source, count, time, bed)` reads `GranularMpmSolver` points: one that has moved `displaced` m (default 0.1) from its rest place is cut, one that then rises `lift` m (default 0.5) above the bed's rest surface `bed(x, z)` has left the bed. Those of one call make one event at their mass-weighted centre, and a point is never given twice.
+- Volumes become dry solids by the mud's densities (`mudSolids`: 1,547 bulk, 2,650 grains, 1,000 pore water by default), so the tracer solver's settling and flocculation apply to the solids alone.
+- `sources()` gives `slots` (default 8) tracer sources. Each hands the tracer solver the exact mean rate over its step (`interval`, default 1/60 s), pouring each event over `duration` s (default 2), so no mass is lost between steps. `currentReleases({ count, shares, radius, concentration })` gives gravity-current releases that the `current` share of each event fills as a column of its solids.
+- `ledger()` is the mud in kg of solids: `cut` equals `tracers + current + bed`, to rounding. The same observed states give the same events, ledger and world hash. The events live in the `BedPlume`, not in the world's snapshot: restore a world by feeding the plume the same reads.
+
+Checked: the ledger against the cut volume of a plate dropped on clay and against a ball driven into MPM clay, counted again from the points; the tracer solver's released mass against the plume's, to under one particle per slot; two runs to one hash.
+
+```ts
+import { BedPlume, mudSolids } from '@margoengine/physics/bed-plume';
+import { TracerSolver } from '@margoengine/physics/tracers';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+// A hull strikes the lake bottom at 3 s: the clay solver reports 6 m^3 cut, 2 m^3 of it laid nowhere on the grid.
+const plume = new BedPlume({ duration: 4 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+const tracers = new TracerSolver();
+world.add(tracers, { sources: plume.sources(), particleMass: 5, capacity: 5000, bed: 160 });
+world.advance(180);
+plume.fromClay({ removed: 6, deposited: 3.5, compacted: 0.5, exported: 2 }, 3, [0, -159, 0]);
+world.advance(60 * 12); // the plume pours over the next 4 s
+const { cut, tracers: flung, bed } = plume.ledger();
+console.log(Math.abs(cut - flung - bed) < 1e-9, flung.toFixed(0), mudSolids(6).toFixed(0)); // true 1098 5271
+console.log(tracers.budget.released > flung - 5); // true
+```
+
 ## Ballistics (`@margoengine/physics/ballistics`)
 
 A projectile's flight through the air (BREAK-04): round shot, balls, and any shot with a drag table. `flightModel(shot, air)` checks a shot and its air once, and `fly(model, position, velocity)` flies it to the ground and reports where it came down.

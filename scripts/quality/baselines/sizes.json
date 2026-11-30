@@ -17220,6 +17220,12 @@
       "grew": 1
     },
     {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "physics/bed-plume (new entry, G8, Fitzgerald film lane) 2,216 B gzip, ceiling 2,290 B (measured + 3%): BedPlume turns the mud an impact displaces (ClaySoil budget, MPM points leaving the bed) into TracerSolver sources and gravity-current releases with an exact mass ledger. It only does arithmetic on numbers it is handed and imports nothing at run time, so there was nothing to split. A new optional entry; core and stage unchanged.",
+      "grew": 1
+    },
+    {
       "date": "2026-11-29",
       "commit": "pending",
       "reason": "materials/hair measured 3,979 to 4,564 B gzip (budget 4,112 to 4,820): hair given an absorption casts a hashed shadow at the share of light its fibres stop, so light hair no longer darkens the skin under it as an opaque cut-out (KB-HUMANS-HAIRSHADOW1); the bytes are shared/alpha-hash.js, the same caster noise alphaHash() carries. A split would make every hair user import and list a second feature to get a correct shadow.",
@@ -18174,6 +18180,7 @@
     "@margoengine/physics/airborne": 12510,
     "@margoengine/physics/ballistics": 26228,
     "@margoengine/physics/ballistics/kernel": 8399,
+    "@margoengine/physics/bed-plume": 2290,
     "@margoengine/physics/boundary-layer": 5681,
     "@margoengine/physics/breach": 6888,
     "@margoengine/physics/breakable": 28797,
