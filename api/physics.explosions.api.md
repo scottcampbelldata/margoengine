@@ -46,6 +46,7 @@ export interface BlastCounts {
 export interface BlastOptions {
     readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
     readonly unrelieved?: readonly number[];
+    readonly rooms?: boolean;
 }
 
 export interface BlastParams {
@@ -81,10 +82,12 @@ export class BlastSolver implements Solver<BlastParams> {
     readonly id: string;
     readonly facesFields: readonly FieldDescriptor[];
     readonly faceLoadsField: FieldDescriptor | null;
+    readonly interiorField: FieldDescriptor | null;
     constructor(explosions: FieldDescriptor, id?: string, options?: BlastOptions);
     describe(): SolverDescription;
     init(host: SolverHost, params: BlastParams): void;
     step(context: StepContext, _dt: number): void;
+    interiorPressure(envelopeId: number): number;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
     stateRegions(): readonly Region[];
@@ -143,7 +146,11 @@ export interface CraterLaw {
     readonly decay: number;
 }
 
+export const DISCHARGE_COEFFICIENT: number;
+
 export const DRAG_WORDS = 3;
+
+export const ENVELOPE_WORDS = 3;
 
 export const EXPLOSION_LAYOUT = 2;
 
@@ -435,6 +442,8 @@ export const IMPACT_FRAGMENT_SHAPE: {
     readonly flatness: number;
 };
 
+export const INTERIOR_WORDS = 3;
+
 export interface ImpactTarget {
     applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
@@ -544,6 +553,18 @@ export interface RockMass {
 
 export type RockType = keyof typeof ROCK_THROW;
 
+export interface RoomStep {
+    readonly pressure: number;
+    readonly rate: number;
+    readonly impulse: number;
+}
+
+export interface RoomVent {
+    readonly area: number;
+    readonly from: number;
+    readonly to: number;
+}
+
 export const SEISMIC_COUPLING: {
     readonly competentRock: 0.01;
     readonly dryAlluvium: 0.0005;
@@ -566,6 +587,8 @@ export interface SeismographBlast {
 }
 
 export const TNT_JOULES_PER_KG = 4184000;
+
+export const VENT_WORDS = 9;
 
 export interface Wall {
     readonly centre: Vec3;
@@ -604,6 +627,8 @@ export function echoArrival(toWall: number, at: Vec3, target: Vec3, incident: Ve
 
 export function energyBudget(energy: number, depth?: number, options?: GroundOptions, aboveGround?: boolean): EnergyBudget;
 
+export function envelopesField(id: string): FieldDescriptor;
+
 export function faceImpulse(w: FaceWave, t: number): number;
 
 export function facePressure(w: FaceWave, t: number): number;
@@ -611,6 +636,8 @@ export function facePressure(w: FaceWave, t: number): number;
 export function faceWave(point: BlastPoint, cos: number, height: number, width: number, span: number, ambient: number, c0: number, sealed?: boolean): FaceWave;
 
 export function facesField(id: string): FieldDescriptor;
+
+export function fillRoom(volume: number, pressure: number, vents: readonly RoomVent[], dt: number, ambient?: number, temperature?: number): RoomStep;
 
 export function fireGun(options: GunOptions): Firing;
 
@@ -634,6 +661,8 @@ export function freeAirEquivalent(budget: Pick<EnergyBudget, 'air' | 'ground'>):
 export function freeAirImpulse(Z: number): number;
 
 export function freeAirOverpressure(Z: number): number;
+
+export function freeAirReflectedImpulse(Z: number): number;
 
 export function friedlanderDecay(k: number): number;
 
@@ -699,6 +728,8 @@ export function scaledImpulse(Z: number): number;
 
 export function scaledOverpressure(Z: number): number;
 
+export function scaledReflectedImpulse(Z: number): number;
+
 export function scaledTriplePoint(charge: number, range: number): number;
 
 export function segmentHitsBox(a: Vec3, b: Vec3, box: Obstacle, margin?: number): boolean;
@@ -720,6 +751,10 @@ export function sweepBed(bed: FlightBed, x0: number, y0: number, z0: number, x1:
 export function tntEquivalent(energy: number): number;
 
 export function triplePointHeight(energy: number, height: number, range: number): number;
+
+export function ventMassFlow(up: number, down: number, temperature: number, area: number, cd?: number): number;
+
+export function ventsField(id: string): FieldDescriptor;
 
 export function wallImage(src: Vec3, target: Vec3, wall: Wall): {
     distance: number;

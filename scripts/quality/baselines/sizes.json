@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25432679,
+  "total": 25434731,
   "history": [
     {
       "date": "2026-10-24",
@@ -17332,6 +17332,12 @@
       "commit": "HEAD",
       "reason": "@margoengine/sky/fog grows from 4,981 to 5,433 B gzip with fog.keepInput: the scene colour before the haze and tone map, resolved from a 4x capture or copied from a 1x one into Sky.fogInput, so T6 bounce reads ground light without the airlight (KB-LOOK-TV-HAZEBOUNCE1). The ceiling is measured + 256 B. A lazy split would leave the first frame with no input, since fog.create is synchronous.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/explosive 37,976 to 40,028 B gzip budget: rooms filled through their openings (room.ts: vent nozzle flow, the adiabatic room, its fields) and the blast's rooms option with inner faces. A separate entry would load the same blast solver again to drive it; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18230,7 +18236,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 37976,
+    "@margoengine/physics/explosive": 40028,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

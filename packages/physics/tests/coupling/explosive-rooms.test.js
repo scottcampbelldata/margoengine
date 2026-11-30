@@ -1,0 +1,185 @@
+// A blast filling a structure's rooms through their openings (FIRE-04, `BlastOptions.rooms`): the air through each opening
+// as isentropic nozzle flow driven by the outside load at it, the room compressed adiabatically, its inner faces pushed out;
+// checked on UFC 3-340-02's worked example and in a world, through a snapshot.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {
+  BlastSolver,
+  DISCHARGE_COEFFICIENT,
+  ENVELOPE_WORDS,
+  ExplosionSolver,
+  envelopesField,
+  FACE_LAYOUT,
+  FACE_WORDS,
+  facesField,
+  fillRoom,
+  INTERIOR_WORDS,
+  VENT_WORDS,
+  ventMassFlow,
+  ventsField,
+} from '../../dist/explosive.js';
+import { Physics } from '../../dist/index.js';
+import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
+import { seekEqualsContinuous } from './harness.js';
+
+await Physics.load();
+const zero = [0, 0, 0],
+  psi = 6894.757;
+
+test("UFC 3-340-02's worked example: 9 ft^2 into 1,000 ft^3 under 3.5 psi falling to nothing in 55 ms", () => {
+  // Example 2A-12 reads 1.41 psi inside at 27.5 to 33 ms by its leakage chart; nozzle flow at Kirchhoff's 0.611 gives
+  // 1.51 psi at 31 ms (the chart itself, stepped finely, 1.26 psi at 35 ms).
+  const area = 9 * 0.09290304,
+    volume = 1000 * 0.028316847,
+    outside = (t) => (t < 0.055 ? 3.5 * psi * (1 - t / 0.055) : 0),
+    dt = 0.0005;
+  let p = 0,
+    peak = 0,
+    at = 0;
+  for (let t = 0; t < 0.1; t += dt) {
+    p = fillRoom(volume, p, [{ area, from: outside(t), to: outside(t + dt) }], dt).pressure;
+    if (p > peak) [peak, at] = [p, t + dt];
+  }
+  assert.ok(Math.abs(peak / (1.41 * psi) - 1) < 0.1, `${peak / psi} psi against UFC's 1.41`);
+  assert.ok(at >= 0.0275 && at <= 0.035, `peak at ${1000 * at} ms against UFC's 27.5 to 33`);
+  assert.ok(Math.abs(DISCHARGE_COEFFICIENT - Math.PI / (Math.PI + 2)) < 1e-15);
+});
+
+test('the flow chokes past the critical ratio, stops when the pressures meet, and a room rises to a steady push without overshoot', () => {
+  const T = 288.15,
+    choked = ventMassFlow(5e5, 1e5, T, 1, 1),
+    // Choked: A p0 sqrt(g / (R T0)) (2 / (g + 1))^((g + 1) / (2 (g - 1))).
+    closed = 5e5 * Math.sqrt(1.4 / (287.05 * T)) * (2 / 2.4) ** 3;
+  assert.ok(Math.abs(choked / closed - 1) < 1e-12, `${choked} against ${closed}`);
+  assert.equal(ventMassFlow(5e5, 4e5, T, 1, 1) < choked, true);
+  assert.equal(ventMassFlow(1e5, 1e5, T, 1), 0);
+  assert.equal(ventMassFlow(1e5, 2e5, T, 1), 0);
+  let p = 0,
+    last = 0;
+  for (let i = 0; i < 400; i++) {
+    p = fillRoom(10, p, [{ area: 0.1, from: 20000, to: 20000 }], 0.005).pressure;
+    assert.ok(p >= last && p <= 20000 + 1e-6, `step ${i}: ${p} Pa`);
+    last = p;
+  }
+  assert.ok(Math.abs(p - 20000) < 1, `${p} Pa after 2 s`);
+  assert.throws(() => fillRoom(0, 0, [], 0.01), /volume/);
+});
+
+/**
+ * A stand-in for a structure with a room: a heavy box body 15 m from the charge, its front (toward the charge) with a 1 m^2
+ * window, a back wall whose inner face looks into the 40 m^3 room, all written once in the body's frame.
+ */
+class RoomWriter {
+  constructor(body, { window = 1 } = {}) {
+    this.id = 'house';
+    this.body = body;
+    this.window = window;
+    this.fields = [facesField('house'), envelopesField('house'), ventsField('house')];
+  }
+  describe() {
+    return {
+      id: this.id,
+      rate: 0,
+      stableRate: () => 0,
+      fields: this.fields.map((field) => ({ field, access: 'write' })),
+    };
+  }
+  init(host) {
+    const write = (name, layout, rows) => {
+      const region = host.allocate(name, rows.flat().length * 8, 'f64', layout);
+      new Float64Array(host.memory.buffer, region.byteOffset, rows.flat().length).set(rows.flat());
+      return region;
+    };
+    const r = this.body.row;
+    // [row, offset, normal, area, envelope, H, W, depth]: the front outside, the back wall's inner face (into the room, -x).
+    this.regions = [
+      write('faces', FACE_LAYOUT, [
+        [r, -2, 0, 0, -1, 0, 0, 20, 0, 4, 5, 4],
+        [r, 1.9, 0, 0, -1, 0, 0, 20, -1, 0, 0, 0],
+      ]),
+      write('rooms', 1, [[0, 40, 1]]),
+      // [envelope, body row, offset, outward normal, open area]: the window in the front.
+      write('vents', 1, [[0, r, -2, 0, 0, -1, 0, 0, this.window]]),
+    ];
+  }
+  step() {}
+  exportPorts(tick) {
+    return this.fields.map((field, i) => ({ field: field.name, region: this.regions[i], tick, cell: [0, 0, 0] }));
+  }
+  importPorts() {}
+  stateRegions() {
+    return this.regions;
+  }
+  extraState() {
+    return [];
+  }
+}
+
+function make({ window = 1, rate = 960 } = {}) {
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 960 });
+  const body = physics.addBody(null, {
+    position: [17, 0, 0],
+    colliders: { shape: 'box', halfExtents: [2, 2, 2.5], mass: 1e12 },
+  });
+  const writer = new RoomWriter(body, { window });
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.fields[0], rooms: true });
+  const world = new PhysicsWorld({ rate: { num: rate, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 80 }] })
+    .add(writer, {})
+    .add(blast, { physics, groundHeight: null })
+    .couple(['blast', 'rigid'], 'staggered');
+  return { world, blast, body };
+}
+
+test('a room fills through its window once the wave arrives, and its pressure pushes its inner face out', () => {
+  const { world, blast } = make();
+  let peak = 0,
+    peakAt = 0,
+    arrival = -1,
+    integral = 0,
+    most = 0,
+    mostIntegral = 0;
+  for (let f = 1; f <= 960 * 0.3; f++) {
+    world.advance(f);
+    const p = blast.interiorPressure(0);
+    if (arrival < 0 && blast.faceLoad(0)[2] > 0) arrival = blast.faceLoad(0)[2];
+    if (p > peak) [peak, peakAt] = [p, f / 960];
+    integral += p / 960;
+    // While the room fills the blast steps at 960 Hz, so the frames sample its pressure step by step.
+    if (blast.faceLoad(1)[1] > most) [most, mostIntegral] = [blast.faceLoad(1)[1], integral];
+  }
+  const front = blast.faceLoad(0)[3];
+  assert.ok(arrival > 0.05 && peakAt > arrival, `the room fills after the wave (${arrival} s), peaking at ${peakAt} s`);
+  // A 1 m^2 window into 40 m^3 fills a few percent of the front's reflected peak in the pulse's 14 ms.
+  assert.ok(peak > 0.01 * front && peak < 0.2 * front, `room ${peak} Pa against the front's ${front} Pa peak`);
+  // The inner face (row 1) took the room's pressure over its 20 m^2, pushing out of the room (+x): its impulse up to its
+  // most, as the room filled, is the room's overpressure integrated over that time.
+  assert.ok(Math.abs(most / (20 * mostIntegral) - 1) < 0.01, `inner face ${most} N s against ${20 * mostIntegral}`);
+  // Then the outside's negative phase draws the room down below the ambient and the push turns back.
+  assert.ok(blast.faceLoad(1)[1] < most && integral < mostIntegral);
+  // A closed room stays at the ambient.
+  const shut = make({ window: 0 });
+  shut.world.advance(960 * 0.3);
+  assert.equal(shut.blast.interiorPressure(0), 0);
+  assert.equal(INTERIOR_WORDS + ENVELOPE_WORDS + VENT_WORDS + FACE_WORDS, 27);
+});
+
+test('the rooms seek bit for bit through a snapshot', () => {
+  seekEqualsContinuous(() => make().world, { frames: 120, at: 60, cap: 100000 });
+});
+
+test('rooms need the structure to write its rooms and openings', () => {
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 }),
+    source = new ExplosionSolver('charge');
+  assert.throws(() => new BlastSolver(source.explosionsField, 'b', { rooms: true }), /faces fields/);
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [{ position: zero, time: 1, mass: 1 }] });
+  assert.throws(
+    () =>
+      world.add(new BlastSolver(source.explosionsField, 'b', { faces: facesField('none'), rooms: true }), { physics }),
+    /none:faces/,
+  );
+});

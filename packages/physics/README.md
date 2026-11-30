@@ -11961,6 +11961,26 @@ free-air chart's for air bursts), and the reflected negative phase in full. `fac
 its own. 80 kg of TNT on the ground 15 m off loads a sealed front square on with 867 Pa s, where a free wall 2.2 m by 5 m
 clears in 11.5 ms and takes 824.
 
+A house fills through its broken windows within milliseconds, so its walls and roof are pushed from inside as well as
+out. With `new BlastSolver(explosions, id, { faces, rooms: true })` each structure also writes `envelopesField(id)` (each
+room's envelope id, volume m^3 and vent count, `ENVELOPE_WORDS` 3) and `ventsField(id)` (each opening's envelope id, the
+body row it rides or -1, its centre offset and outward normal in that body's frame, and its open area, 0 until a pane
+breaks; `VENT_WORDS` 9), and marks its inner faces in the faces field with word 8 = -(envelope id + 1), the normal into the
+room. The air through each opening is isentropic nozzle flow, choked past the critical ratio (`ventMassFlow`, discharge
+coefficient pi / (pi + 2) of a sharp-edged opening), driven by the outside load at the opening; the room compresses
+adiabatically (`fillRoom`); each inner face is pushed out of the room by its overpressure. The rooms' pressures are the
+blast's `'<id>:interior'` field (`INTERIOR_WORDS` 3: envelope id, overpressure, its rate) and `blast.interiorPressure(id)`,
+in the blast's state, so a seek replays them. On UFC 3-340-02's worked example (9 ft^2 into 1,000 ft^3 under 3.5 psi
+falling to nothing in 55 ms) a room peaks at 1.51 psi at 31 ms, where UFC's leakage chart reads 1.41 psi at 27.5 to 33 ms.
+
+```js
+import { fillRoom } from '@margoengine/physics/explosive';
+
+let p = 0;
+for (let t = 0; t < 0.1; t += 0.001) p = fillRoom(28.3, p, [{ area: 0.84, from: 24000 * Math.max(0, 1 - t / 0.055), to: 24000 * Math.max(0, 1 - (t + 0.001) / 0.055) }], 0.001).pressure;
+console.log(Math.round(p)); // the room after 100 ms, Pa
+```
+
 The blast steps at the world's slowest level (60 Hz) until a wave is about to reach what it loads. From a 60th of a second
 before the wave reaches the nearest face or rigid body in reach until its phases have passed the farthest, it steps at
 the level that resolves the shortest positive phase there into eight steps: 960 Hz for 80 kg of TNT at 15 m, whose

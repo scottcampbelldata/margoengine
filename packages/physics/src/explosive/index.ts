@@ -128,6 +128,8 @@ export {
   freeAirDuration,
   freeAirImpulse,
   freeAirOverpressure,
+  freeAirReflectedImpulse,
+  scaledReflectedImpulse,
   triplePointHeight,
 } from './blast.js';
 export {
@@ -151,6 +153,18 @@ export {
   shockSpeed,
   sideDragCoefficient,
 } from './face-load.js';
+export {
+  DISCHARGE_COEFFICIENT,
+  ENVELOPE_WORDS,
+  envelopesField,
+  fillRoom,
+  INTERIOR_WORDS,
+  type RoomStep,
+  type RoomVent,
+  VENT_WORDS,
+  ventMassFlow,
+  ventsField,
+} from './room.js';
 export {
   type BentPath,
   echoArrival,
