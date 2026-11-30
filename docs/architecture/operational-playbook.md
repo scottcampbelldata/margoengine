@@ -971,6 +971,18 @@ counts, all-zero masks leave the result byte-identical), `tests/shot-motion.test
 watched). Town-street render: early 1.605 to 0.411, mid 2.032 to 0.128. Missing: the near grass band that fails with the
 fire off (0.928 early, 1.243 calm) is a render defect still open.
 
+### Section 5 evidence: the flame volume has no tone curve of its own (vfx flame, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
+
+`Flame` wrote its colour through a camera shoulder of its own, peak (1 - e^(-4 c / peak)), so it never reached display
+white while the smoke it lit, in the same frame, clipped under the frame's AgX. The shader now writes the ray's mean
+gas radiance times `peak` x `radiance` (the core's brightest channel), linear, and the frame's exposure and display
+curve map it with everything else. Evidence: `packages/vfx/test/flame.test.js` (the uniform and the shader line),
+`packages/vfx/test/flame-check.mjs` `big` on an RTX A6000 (no channel of the brightest pixel over the core gas's own
+blackbody colour: peak 1, core 252 / 149 / 45 against 255 / 151) and `graded` (AgX, peak 4: core 233 / 185 / 147, no
+white pixel). Town-street early skyClip 0.548 to 0.259 percent; its flames read about a stop darker (mean sRGB 171 / 105
+/ 33 to 128 / 70 / 27). Missing: the flame's peak metered in scene light from its heat release (the timber-valley
+flames run at a display-referred 0.75 while the smoke's glow is metered in scene light), the WebGL2 layer run.
+
 ### Section 5 evidence: screen-space LOD rings in scatter (scatter, biomes, KB-BIOMES-SCREENLOD1, 2026-11-28)
 
 Scatter's cull can end each of its first two rings where a mesh's finest feature (`lodSize`) projects under
@@ -11043,6 +11055,15 @@ test/scene-targets-shadow-browser.mjs (WebGPU and the WebGL2 layer: terrain and 
 shaded against 0.99999 lit, the frame darker inside the shaded mask, 1 everywhere with Shadows removed),
 tools/shot/test/look-masks-check.mjs (every mask check runs on a real shot). Missing: local lights' shadows in the
 visibility, core meshes as the subject.
+
+**T6 needs 30 umbra pixels to run (KB-LOOK-TV-POOLFAILS1, 2026-11-29).** `bounce` and `shadowTint` read nothing from
+fewer than `GROUND_MIN_PIXELS` (30) umbra or lit ground pixels (mask interiors, summed over the pooled frames), with or
+without the `over` mask; before, the floor held only with `over`, and a handful of umbra pixels gave a value from noise
+that could pass. Such a row is `notRun` (never `pass`, value NaN, `missing` naming the count against 30), reported by
+`checkProbe` under a family (an empty shadow mask too), printed "not run" by `lookReport` and left out of the probe's
+verdict; a shot-named bound still fails it. Evidence: `packages/headless/tests/look-clean.test.js` (25 umbra pixels not
+run with and without `over`, 36 pass, two pooled frames of 25 run); the timber-valley rail-line, which has no opaque
+caster's umbra in frame, reads not run with its count. Missing: nothing new on GPU (the masks are unchanged).
 
 **T6 compares within blocks of the frame (KB-LOOK-TV-POOLFAILS1, 2026-11-28).** `bounce` and `shadowTint` compare lit
 and shadowed ground only within blocks a tenth of the frame's shorter side (`GROUND_BLOCK`, 108 pixels at 1080p), each

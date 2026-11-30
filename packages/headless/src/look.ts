@@ -1437,7 +1437,14 @@ export function checkProbe(
   run('silhouetteShape', marked('subject'), () =>
     silhouetteShape(frame, { subject: masks.subject, bound: b('silhouetteShape') }),
   );
-  const ground = masks.lit && masks.shadow ? (marked('lit') ?? marked('shadow')) : 'the lit and shadow masks';
+  // T6 runs wherever both masks are given, empty or not: too little lit or umbra ground in them (GROUND_MIN_PIXELS) is
+  // reported as not run with what was counted, never a pass, and fails only where the shot names the bound itself.
+  const ground = masks.lit && masks.shadow ? null : 'the lit and shadow masks',
+    asked = (name: 'bounce' | 'shadowTint', row: LookResult): LookResult => {
+      if (!row.notRun || !(name in bounds)) return row;
+      const { notRun: _, ...failed } = row;
+      return failed;
+    };
   // T6 follows the light (KB-LOOK-TV-PALL1): with the probe's light, the family's or default limits move as the lights
   // predict (unchanged under a clear sun); a bound the shot names itself still wins.
   const followed = (name: 'bounce' | 'shadowTint'): LookBound | undefined =>
@@ -1460,8 +1467,10 @@ export function checkProbe(
       };
     }),
     ground6 = { lit: masks.lit, shadow: masks.shadow, albedo, over: masks.over, precise: probe.precise, pool };
-  run('bounce', ground, () => noted(bounce(frame, { ...ground6, bound: followed('bounce') })));
-  run('shadowTint', ground, () => noted(shadowTint(frame, { ...ground6, bound: followed('shadowTint') })));
+  run('bounce', ground, () => asked('bounce', noted(bounce(frame, { ...ground6, bound: followed('bounce') }))));
+  run('shadowTint', ground, () =>
+    asked('shadowTint', noted(shadowTint(frame, { ...ground6, bound: followed('shadowTint') }))),
+  );
   // A night shot names these (a daylight frame is not a failed night): no family runs them.
   if ('nightLuma' in bounds) rows.push(nightLuma(frame, { bound: bounds.nightLuma }));
   if ('nightPeak' in bounds) rows.push(nightPeak(frame, { bound: bounds.nightPeak }));
@@ -1536,28 +1545,32 @@ export function lookReport(
     const { map: _, ...rest } = row;
     return { ...rest, bound: [...rest.bound] as [number, number], detail: { ...rest.detail } };
   };
+  // A row that could not run for want of what the frame holds (`notRun`) is neither a pass nor a failure of the probe.
+  const counted = (row: LookResult) => row.pass || !!row.notRun,
+    failing = (rows: readonly LookResult[]) => rows.filter((row) => !counted(row)).length,
+    notRun = (rows: readonly LookResult[]) => rows.filter((row) => row.notRun).length;
   const json: LookReportJSON = {
     format: 'margo-look-report',
     version: 1,
-    pass: probes.every((probe) => probe.results.every((row) => row.pass)),
+    pass: probes.every((probe) => probe.results.every(counted)),
     probes: probes.map((probe) => ({
       name: probe.name,
-      pass: probe.results.every((row) => row.pass),
+      pass: probe.results.every(counted),
       results: probe.results.map(clean),
     })),
   };
   const lines = [
     `# ${title}`,
     '',
-    `${json.pass ? 'PASS' : 'FAIL'}: ${probes.length} probe${probes.length === 1 ? '' : 's'}, ${json.probes.reduce((n, p) => n + p.results.filter((r) => !r.pass).length, 0)} failing check(s).`,
+    `${json.pass ? 'PASS' : 'FAIL'}: ${probes.length} probe${probes.length === 1 ? '' : 's'}, ${json.probes.reduce((n, p) => n + failing(p.results), 0)} failing check(s)${json.probes.some((p) => notRun(p.results)) ? `, ${json.probes.reduce((n, p) => n + notRun(p.results), 0)} not run for want of what the frame holds` : ''}.`,
     '',
     '| Probe | Check | Value | Bound | Result |',
     '| --- | --- | --- | --- | --- |',
   ];
   for (const probe of json.probes)
-    for (const row of [...probe.results].sort((a, b) => Number(a.pass) - Number(b.pass)))
+    for (const row of [...probe.results].sort((a, b) => Number(counted(a)) - Number(counted(b))))
       lines.push(
-        `| ${probe.name} | ${row.check} | ${row.missing ? `not run: needs ${row.missing}` : `${formatValue(row.value)} ${row.unit}`} | ${formatBound(row.bound)} ${row.unit} | ${row.pass ? 'pass' : '**FAIL**'}${row.empty ? ` (measured ${row.empty})` : ''} |`,
+        `| ${probe.name} | ${row.check} | ${row.missing ? `not run: needs ${row.missing}` : `${formatValue(row.value)} ${row.unit}`} | ${formatBound(row.bound)} ${row.unit} | ${row.notRun ? 'not run' : row.pass ? 'pass' : '**FAIL**'}${row.empty ? ` (measured ${row.empty})` : ''} |`,
       );
   // Which mask each masked check measured inside, by probe, so a pass over the whole frame is never read as one over
   // the sky.
@@ -1672,7 +1685,7 @@ function contactSheet(probes: readonly CheckedProbe[], thumbWidth: number, colum
   tiles.forEach(({ probe, map }, index) => {
     const left = 8 + (index % across) * (tileW + 8),
       top = 8 + Math.floor(index / across) * (tileH + 8),
-      failing = probe.results.filter((row) => !row.pass).map((row) => row.check),
+      failing = probe.results.filter((row) => !row.pass && !row.notRun).map((row) => row.check),
       frame = probe.frame;
     fill(sheet, left, top, tileW, thumbHeight + 2 * border, failing.length ? [211, 47, 47] : [46, 160, 67]);
     if (map)
@@ -2784,12 +2797,14 @@ function groundCheck(
   variance: GroundValue,
 ): LookResult {
   const { value: v, detail, overGiven } = pooled(options, frame, value, variance);
-  // What `over` leaves must still be enough ground on each side to read a mean from.
-  if (overGiven && (detail.lit! < GROUND_MIN_PIXELS || detail.shadow! < GROUND_MIN_PIXELS))
+  // Each side needs enough ground to read a mean from, with or without `over` (KB-LOOK-TV-POOLFAILS1): a frame with a
+  // handful of umbra pixels gives a value from noise, which could pass. Too few is a check that cannot run, never a pass.
+  if (detail.lit! < GROUND_MIN_PIXELS || detail.shadow! < GROUND_MIN_PIXELS)
     return {
       ...result(name, Number.NaN, options.bound, detail),
       pass: false,
-      missing: `${GROUND_MIN_PIXELS} lit and shadowed ground pixels nothing is drawn over (${detail.lit} and ${detail.shadow} left, ${detail.over} % covered)`,
+      notRun: true,
+      missing: `${GROUND_MIN_PIXELS} each of lit and shadowed ground pixels, the shadowed in full umbra${overGiven ? ', nothing drawn over' : ''}: counted ${detail.shadow} umbra and ${detail.lit} lit${overGiven ? ` (${detail.over} % covered)` : ''}${detail.frames ? ` over ${detail.frames} frames` : ''}`,
     };
   if (!Number.isFinite(v))
     return {

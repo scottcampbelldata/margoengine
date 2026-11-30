@@ -596,6 +596,30 @@ test("applyFlameSettings writes a FireFront's flame volumes, the ones made later
   front.dispose();
 });
 
+test('Flame has no tone curve of its own: the core shows peak times radiance, linear, for the frame to map (KB-LOOK-TV-POOLFAILS1)', () => {
+  // The town-street skyClip: a smoke puff lit by the fire clipped while the flame beside it went through a camera
+  // shoulder of its own, peak (1 - e^(-4 c / peak)), and stayed under display white. With AgX the frame's curve maps
+  // both: the flame writes the radiance its gas has, so twice the radiance row is twice the light, never squeezed.
+  const h = optionalGPU(),
+    flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 8, footprint: [14, 8] });
+  h.frame();
+  assert.equal(flame.values[36], 1, 'the default core shows peak 1 times radiance 1');
+  assert.equal(flame.values[37], 0, 'no shoulder gain');
+  for (const [peak, radiance] of [
+    [4, 0.75],
+    [1, 4],
+    [0.5, 2],
+  ]) {
+    applyFlameSettings(flame, { 'flames.peak': peak, 'flames.radiance': radiance });
+    h.frame();
+    assert.equal(flame.values[36], Math.fround(peak * radiance), `peak ${peak} at radiance ${radiance}`);
+    assert.equal(flame.peakRadiance, peak * radiance, 'the embers and lights read the same peak');
+  }
+  const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
+  assert.match(code, /var c=u\.look\.x\*m\.glow\/max\(1\.0-m\.trans,1e-5\);/, 'the mean radiance of the gas, linear');
+  assert.doesNotMatch(code, /exp\(-u\.look\.y/, 'no shoulder');
+});
+
 test('Flame slope and glow: the base follows the ground plane, the glow sources, haze and box reach the shader, and the depth pass follows the colour (KB-FLAME-FRONTEMBERS1)', () => {
   const h = optionalGPU(),
     flame = Flame.attach(h.engine, {

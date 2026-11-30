@@ -63,7 +63,7 @@ export interface FireOptions {
   /**
    * The flame length, metres, 0.05 to 1,000: the fire's flames become a `Flame` volume of `@margoengine/vfx/flame` that
    * long (house fires, burning ships, crowns): tapering tongues that puff at the Cetegen and Ahmed frequency, a
-   * yellow-white core that cannot blow out, and, with `lights`, the flame's own light, which flickers with the puffing.
+   * core at the flame's peak radiance (the frame's tonemap grades it), and, with `lights`, the flame's own light, which flickers with the puffing.
    * The embers' size, speed and life scale by the square root of the length over the hearth's
    * ({@link HEARTH_FLAME_LENGTH}). Set it later with `fire.flame.setLength`. Read at attach. Default: the hearth's own
    * flames (billboards) and firelight.

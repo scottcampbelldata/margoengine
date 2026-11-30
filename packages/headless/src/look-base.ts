@@ -68,6 +68,14 @@ export interface LookResult {
   /** Set when the check could not run: what was missing. */
   missing?: string;
   /**
+   * Set with `missing` when the check could not run because the frame holds too little of what it measures, as
+   * counted against what it needs: T6 with fewer than 30 (`GROUND_MIN_PIXELS`) umbra or lit ground pixels (a shot whose sun
+   * casts no full shadow in frame). The row is never a pass (`pass` stays false, `value` NaN); the report shows it as
+   * "not run" with `missing`, and a probe's verdict leaves it out as it leaves out a family check with no input. A bound
+   * the shot names itself for the check turns it into a failure (KB-LOOK-TV-POOLFAILS1, rail-line).
+   */
+  notRun?: true;
+  /**
    * Set when the check ran over a mask with no pixels in it, so it measured nothing: for example `0 sky pixels` for
    * a shot with no sky in view. The row passes, and the report says what it measured, so the pass is never silent.
    */

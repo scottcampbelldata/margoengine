@@ -21,11 +21,18 @@ export async function lookShot(out, manifest, { signal } = {}) {
   return report;
 }
 
+/** One line per check that could not run for want of what the frame holds (`notRun`): `probe check: needs ...`. */
+export function lookNotRun(report) {
+  return report.json.probes.flatMap((probe) =>
+    probe.results.filter((row) => row.notRun).map((row) => `${probe.name} ${row.check}: needs ${row.missing}`),
+  );
+}
+
 /** One line per failing check, `probe check: value unit, bound low to high`, for the console. */
 export function lookFailures(report) {
   return report.json.probes.flatMap((probe) =>
     probe.results
-      .filter((row) => !row.pass)
+      .filter((row) => !row.pass && !row.notRun)
       .map(
         (row) =>
           `${probe.name} ${row.check}: ${row.missing ? `needs ${row.missing}` : `${row.value} ${row.unit}`}, bound ${row.bound.join(' to ')}`,

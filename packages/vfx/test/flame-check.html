@@ -5,7 +5,7 @@
 // applied; the animatedFeature look draws a different, still lit frame. Driven by flame-check.mjs.
 import {Engine} from '/packages/core/dist/index.js';
 import {Fire} from '/packages/vfx/dist/fire.js';
-import {Flame,FLAME_PEAK,watchFlameCoverage} from '/packages/vfx/dist/flame.js';
+import {Flame,FLAME_PEAK,blackbodyColor,watchFlameCoverage} from '/packages/vfx/dist/flame.js';
 import {FireFront} from '/packages/vfx/dist/fire-front.js';
 import {Smoke} from '/packages/vfx/dist/smoke.js';
 import {FLAME_LIVE_SETTINGS,FLAME_LOOKS,applyFlameSettings,flameSettingDefaults} from '/packages/vfx/dist/settings.js';
@@ -77,8 +77,10 @@ window.check={
 };
 // Large flames (Flame, Fire with a flameLength, the flames of a FireFront) on a real GPU. `?dist=<folder>` loads Flame
 // from another build (the proof that each bound fails on the code before it). Bounds:
-// - big: no pixel over the stated peak or white, at the default rows and at every row at its hottest; the core reaches
-//   the peak and reads yellow-white (green at least 0.75 of red, blue under red).
+// - big: no pixel over the core's radiance (peak times radiance, display white at most) or white, at the default rows
+//   and at every row at its hottest; the core reaches the peak and no channel passes the core gas's own blackbody
+//   colour: with no curve of the flame's own (KB-LOOK-TV-POOLFAILS1) a 2,200 K core on a target with no tonemap reads
+//   its orange, green at most the blackbody's share of red, where a shoulder pushed it toward yellow-white.
 // - puff: the flame's upper area pulses at Cetegen and Ahmed's 1.5 D^(-1/2) Hz (the strongest line of its periodogram).
 // - height: the height where flame shows half the time is Heskestad's 0.235 Q^(2/5) - 1.02 D (Zukoski et al. 1985).
 // - lights: the flame lights the ground through a LightGroups, and the light flickers at the puffing frequency.
@@ -117,7 +119,8 @@ window.check.big=async function(peak,rows){
  if(rows)applyFlameSettings(flame,{...hottest,'flames.peak':peak});
  let white=0,top=0;
  await frames(s,150,null,(f)=>{if(f%10===9){const st=stats(s);white+=st.white;top=Math.max(top,st.top);}});
- const out={...stats(s),white,top,limit:shade(peak),errors:s.errs,length:flame.flameLength,peak};
+ const radiance=rows?hottest['flames.radiance']:1,core=blackbodyColor(rows?hottest['flames.core']:2200);
+ const out={...stats(s),white,top,limit:shade(Math.min(1,peak*radiance)),coreLimit:core.map((c)=>shade(Math.min(1,peak*radiance*c))),errors:s.errs,length:flame.flameLength,peak};
  s.e.dispose();return out;
 };
 // The expected puffing of a footprint, written here from the paper so a build without puffingFrequency is judged too.

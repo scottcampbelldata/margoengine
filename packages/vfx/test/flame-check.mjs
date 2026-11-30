@@ -78,7 +78,12 @@ try {
       assert.ok(b.lit > 1500, `an 8 m flame fills the frame: ${JSON.stringify(b)}`);
       assert.ok(
         b.top <= b.limit + 1,
-        `no pixel over the stated peak ${peak} (channel ${b.limit}): the brightest is ${b.top}`,
+        `no pixel over the core's radiance at peak ${peak} (channel ${b.limit}): the brightest is ${b.top}`,
+      );
+      // No curve of the flame's own (KB-LOOK-TV-POOLFAILS1): the brightest pixel is the core gas's blackbody colour.
+      assert.ok(
+        b.core.every((c, i) => c <= b.coreLimit[i] + 2),
+        `no channel passes the core gas's own (${b.coreLimit}): the core is ${b.core}`,
       );
       assert.equal(
         b.white,
@@ -89,8 +94,8 @@ try {
         const [r, g, bl] = b.core;
         assert.ok(b.top >= b.limit - 16, `the core reaches the peak (channel ${b.limit}): the brightest is ${b.top}`);
         assert.ok(
-          g >= 0.75 * r && bl < r,
-          `the core reads yellow-white, not orange or white: ${JSON.stringify(b.core)}`,
+          g >= b.coreLimit[1] - 24 && bl < g && g < r,
+          `the core reads its 2,200 K blackbody colour (green ${b.coreLimit[1]}): ${JSON.stringify(b.core)}`,
         );
       }
       console.log(

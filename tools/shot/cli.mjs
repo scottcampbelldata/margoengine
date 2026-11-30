@@ -145,9 +145,10 @@ async function main() {
           : 'two renders identical';
     console.log(`shot ${manifest.id}: ${manifest.frames} frames in ${relative(root, out)}, ${verdict}`);
     if (Object.keys(manifest.probes).length) {
-      const { lookShot, lookFailures } = await import('./look.mjs');
+      const { lookShot, lookFailures, lookNotRun } = await import('./look.mjs');
       const look = await lookShot(out, manifest);
       for (const line of lookFailures(look)) console.error(`look check failed: ${line}`);
+      for (const line of lookNotRun(look)) console.log(`look check not run: ${line}`);
       console.log(`look checks ${look.pass ? 'pass' : 'FAILED'}: ${relative(root, join(out, 'look.md'))}`);
       if (!look.pass) code = 3;
     }

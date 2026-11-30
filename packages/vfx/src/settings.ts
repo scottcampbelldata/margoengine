@@ -984,7 +984,7 @@ export const FLAME_SETTINGS: readonly FlameSetting[] = [
     3000,
     10,
     'K',
-    'Temperature of the hot core (its blackbody colour, through the camera shoulder, sets the yellow-white of the core). At 2200 a hearth keeps its own colours.',
+    'Temperature of the hot core (its blackbody colour, through the tonemap of the frame, sets the colour of the core). At 2200 a hearth keeps its own colours.',
   ),
   fl(
     'flames.edge',

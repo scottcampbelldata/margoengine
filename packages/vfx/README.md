@@ -1212,9 +1212,12 @@ zone puffs (necks, sheds a bulge that rises and burns out) at Cetegen and Ahmed 
 (`puffingFrequency`, `puffingDiameter`). Each point carries a heat, highest deep in the zone and low in the flame,
 coloured by the blackbody of its temperature from `core` (2,200 K) to `edge` (1,000 K) (Planck's law through Wyman,
 Sloan and Shirley 2013's fits of the CIE observer, `blackbodyColor`); the ray collects emission and absorption, so a
-pixel is never brighter than the hottest gas it crosses, then goes through a camera's per-channel shoulder under
-`peak` (default 1, scene-linear): the core saturates red, then green, and reads yellow-white while blue stays low, so no
-pixel turns white whatever the rows ask. Give it a `length` in metres, an `intensity` in kW/m (Byram's flame length
+pixel is never brighter than the hottest gas it crosses: the core's brightest channel is `peak` (default 1,
+scene-linear) times the `flames.radiance` row, linear in both. The flame has no tone curve of its own: the frame's
+exposure and display curve (AgX in `@margoengine/tonemap`) map it with the smoke and ground it lights, so a puff the
+fire lights can never read brighter than the flame (KB-LOOK-TV-POOLFAILS1; until 2026-11-29 a camera shoulder of the
+flame's own, peak (1 - e^(-4 c / peak)), held it under display white while the smoke beside it clipped). On a target
+with no tonemap, keep `peak` times `radiance` at 1 or under, or the core clips as any emitter over display white does. Give it a `length` in metres, an `intensity` in kW/m (Byram's flame length
 0.0775 I^0.46, `byramFlameLength`) or a `heat` in watts over its footprint (Heskestad's height 0.235 Q^(2/5) - 1.02 D,
 `heskestadFlameLength`). With `lights` (a `LightGroups` or a `Clustered`) it lights the meshes added to that
 `Clustered`, and smoke lit by it, with up to four point lights over its footprint a third of the way up, as bright as

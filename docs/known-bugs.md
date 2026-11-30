@@ -4526,6 +4526,27 @@ both registry mirrors and the snapshot fingerprint.
   not because they are dimmer: a diffuse puff can never be brighter than the flame that lights it, and here it reads
   white while the flames read yellow. Decision for the manager: the lit puffs take the flames' shoulder (vfx), or the
   scene's exposure and tonemap answer for both; the check stays as it is.
+  Ruled 2026-11-29 (the manager: with AgX the default display curve, the whole frame goes through the one scene
+  curve and exposure); done in vfx flame, the check unchanged. Why the flames had a curve of their own: the volume
+  flames of 2026-11-17 (docs/clean-room.md "Flame volumes", "chosen here": shoulder gain 4, capped so the core's
+  weakest channel stays under 1 - e^(-2) of the peak) were made to read yellow-white and never blow out on a target
+  with no tonemap; the history before e2177dc6e5 (the public sync) is not in this repository. Now `Flame` writes the
+  radiance its gas has, linear: the core's brightest channel is `peak` x `radiance` (u[36]), the shoulder and its
+  gain are gone, and the frame's exposure and AgX map the flame with the puffs it lights. Measured on 1.1 s renders of
+  this tree (`.lane/st/tsb-base`, `tsb-linear` in lane B, untracked): early skyClip 0.548 percent (2,128 of 388,575
+  sky px) to 0.259 (1,007), pass at bound 0.5; mid 0 both. The clipped patch round (1454, 137) shrank but stays: the
+  white lit puff (KB above) still clips; the share that went was flame light seen through it (clipped px inside the
+  flame mask 2,022 to 993). Look, judged on the early and mid probes: worse as fire. Flame pixels (flame AOV, early)
+  mean sRGB 171 / 105 / 33 to 128 / 70 / 27, 99th percentile 223 / 182 / 92 to 186 / 129 / 108: about a stop darker,
+  with no luminous yellow core, the fronts reading as translucent orange smears, while the lit puff beside them stays
+  white, so a diffuse puff now reads far brighter than the flame that lights it. Cause: the timber-valley flames run
+  at `flames.peak` 1 x `flames.radiance` 0.75 (animatedFeature), a display-referred level from the shoulder days,
+  where the smoke's glow (vfx lit.ts) is metered from the fire's heat release in scene light. Open (decision): meter
+  the flame volume's peak radiance in scene light from its heat release, as its glow and lights are, so flame and puff
+  share one source; the flame then grades through AgX as the brightest thing in frame. Regression:
+  `packages/vfx/test/flame.test.js` ("Flame has no tone curve of its own"), `packages/vfx/test/flame-check.mjs` `big`
+  (no channel of the brightest pixel passes the core gas's own blackbody colour: peak 1 core 252 / 149 / 45 against
+  255 / 151; a shoulder put green near 220) and `graded` (AgX at peak 4: core 233 / 185 / 147, no white pixel).
 - **Rail-line bounce and blowup penumbra (traced 2026-11-29 to 7e107fda29, KB-LOOK-TV-PENUMBRAPLANTS1):** procedural
   `src` swapped to 7e107fda29^, 7e107fda29 and 190cd6eb38 with every other package at main 814370bcf7 (1.1 s renders):
   at 7e107fda29^ rail-line bounce reads 99.5 / 99.3 percent (1,078 fully shadowed ground px) and blowup penumbra 0.470 /
@@ -4543,6 +4564,21 @@ both registry mirrors and the snapshot fingerprint.
   check needs 30). The camera looks down an open, sunlit track with the sun behind it, so every trunk's shadow falls
   away from the lens behind its own tree, and no rock, building or terrain shadow is in frame. So the shot has no
   usable umbra; the check stays as it is and still reports "not run" with its count. Decision for the manager.
+  Ruled and fixed 2026-11-29 (the manager: not run with the measured reason, never a pass; bounce stays checked
+  where there is an umbra), in headless look: `bounce` and `shadowTint` need `GROUND_MIN_PIXELS` (30) umbra and lit
+  ground pixels on every probe, with or without the `over` mask. Before, the floor held only with `over`, so a probe
+  without it read a value from a handful of umbra pixels, which could pass. Too few is now a row with `notRun: true`,
+  `pass: false`, a NaN value and `missing` naming the count against the 30 needed (an empty shadow mask too, which
+  `checkProbe` used to drop without a row); `lookReport` prints it "not run", outside the probe's verdict, and the shot
+  tool prints `look check not run: ...`; a bound the shot names itself in `lookBounds` still fails it. The general rule,
+  not a rail-line case. Rail-line record (look.md / look.json of each render): early and mid bounce and shadowTint
+  "not run: needs 30 each of lit and shadowed ground pixels, the shadowed in full umbra, nothing drawn over: counted
+  24 umbra" (early) and "28 umbra" (mid) over 15 frames, on a 1.1 s render of this tree (`.lane/st/rl-umbra` in lane B,
+  untracked; the 11 to 12 above were counted on main 0353667f8e, before lane B's uncommitted scatter fade work, and a
+  render on 190cd6eb38 counted 0). Mid's 28 is two pixels under the floor: slivers between grass, not an opaque
+  caster's umbra, so a run that counts 30 of them measures what the ruling says the shot does not have. Regression: `packages/headless/tests/look-clean.test.js` ("T6 with fewer than 30 umbra pixels reports
+  not run with its count, never a pass": 25 umbra pixels with and without `over` not run and never a pass, 36 run and
+  pass, two pooled frames of 25 run; the report's verdict; a shot-named bound fails), `tests/shot-look.test.js`.
 - **Blowup mid shimmerMoving, a near conifer switching rings (fixed 2026-11-29, KB-BIOMES-RINGPOP1):**
   045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5): a tree
   about 17 m off drew as the middle ring in `mid` and the near ring in `mid.next`, because biomes drew its object rings

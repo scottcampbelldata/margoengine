@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { encodePNG } from '@margoengine/headless';
 import { decodePNG } from '@margoengine/headless/compare';
-import { LOOK_FILES, lookFailures, lookShot } from '../tools/shot/look.mjs';
+import { LOOK_FILES, lookFailures, lookNotRun, lookShot } from '../tools/shot/look.mjs';
 
 const WIDTH = 192,
   HEIGHT = 320,
@@ -207,4 +207,23 @@ test('with no sky mask, skyClip measures inside the sky coverage and look.md say
   } finally {
     rmSync(out, { recursive: true, force: true });
   }
+});
+
+test('a check that could not run for want of what the frame holds is listed as not run, not as a failure (KB-LOOK-TV-POOLFAILS1)', () => {
+  const missing = '30 each of lit and shadowed ground pixels, the shadowed in full umbra: counted 11 umbra and 9000 lit',
+    report = {
+      json: {
+        probes: [
+          {
+            name: 'mid',
+            results: [
+              { check: 'bounce', value: null, bound: [29.5, 100], pass: false, unit: '%', missing, notRun: true },
+              { check: 'speckle', value: 7, bound: [0, 5], pass: false, unit: 'ppm' },
+            ],
+          },
+        ],
+      },
+    };
+  assert.deepEqual(lookNotRun(report), [`mid bounce: needs ${missing}`]);
+  assert.deepEqual(lookFailures(report), ['mid speckle: 7 ppm, bound 0 to 5']);
 });

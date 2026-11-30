@@ -35,6 +35,7 @@ import {
   CLEAR_SUN_DIFFUSE,
   erbsDiffuseFraction,
   lightBounds,
+  lookReport,
   shadowTint,
   groundSample,
   shimmerMoving,
@@ -855,8 +856,75 @@ test('T6 leaves out ground an effect is drawn over, given the over mask (KB-LOOK
   const most = mask(size, size, (x, y) => !litStripe(x) && !(x === 40 && y < 20)),
     gone = shadowTint(frame, { lit, shadow, over: most });
   assert.equal(gone.pass, false);
-  assert.match(gone.missing, new RegExp(`^${GROUND_MIN_PIXELS} lit and shadowed ground pixels nothing is drawn over`));
+  assert.equal(gone.notRun, true);
+  assert.match(
+    gone.missing,
+    new RegExp(`^${GROUND_MIN_PIXELS} each of lit and shadowed ground pixels, the shadowed in full umbra, nothing drawn over: counted ${gone.detail.shadow} umbra`),
+  );
   assert.ok(gone.detail.over > 40, `over ${gone.detail.over} %`);
+});
+
+test('T6 with fewer than 30 umbra pixels reports not run with its count, never a pass (KB-LOOK-TV-POOLFAILS1)', () => {
+  // The timber-valley rail-line has no full shadow of an opaque caster in frame: 11 to 12 umbra pixels over its 15
+  // pooled frames. Without an `over` mask such a handful still gave a value, from noise, which could pass. Here a 7 x 7
+  // shadow (25 interior pixels) and an 8 x 8 one (36) on ground whose shadow holds a passing share of the sun's light.
+  const size = 120,
+    sun = [230, 200, 150],
+    shade = [96, 100, 118],
+    square = (side) => (x, y) => x >= 40 && x < 40 + side && y >= 40 && y < 40 + side,
+    ground = (side) => {
+      const inShadow = square(side);
+      return {
+        frame: image(size, size, (x, y) => (inShadow(x, y) ? shade : sun)),
+        lit: mask(size, size, (x, y) => !inShadow(x, y)),
+        shadow: mask(size, size, inShadow),
+      };
+    },
+    few = ground(7),
+    enough = ground(8),
+    none = mask(size, size, () => false);
+  assert.equal(GROUND_MIN_PIXELS, 30);
+  for (const check of [bounce, shadowTint]) {
+    const ran = check(enough.frame, { lit: enough.lit, shadow: enough.shadow });
+    assert.equal(ran.detail.shadow, 36);
+    assert.ok(ran.pass && !ran.notRun && !ran.missing, `${ran.check} with 36 umbra pixels runs: ${ran.value}`);
+    for (const over of [undefined, none]) {
+      const row = check(few.frame, { lit: few.lit, shadow: few.shadow, ...(over ? { over } : {}) });
+      assert.equal(row.detail.shadow, 25);
+      assert.equal(row.pass, false, `${row.check} with 25 umbra pixels is never a pass`);
+      assert.equal(row.notRun, true);
+      assert.ok(Number.isNaN(row.value));
+      assert.match(row.missing, /^30 each of lit and shadowed ground pixels, the shadowed in full umbra/);
+      assert.match(row.missing, /counted 25 umbra and \d+ lit/);
+    }
+    // The count is the pooled frames' together: two frames of 25 are 50 umbra pixels, enough.
+    const pooled = check(few.frame, { lit: few.lit, shadow: few.shadow, pool: [few] });
+    assert.equal(pooled.detail.shadow, 50);
+    assert.ok(pooled.pass && !pooled.notRun, `${pooled.check} pooled: ${pooled.value}`);
+  }
+  // In a probe the family's bound reports it as not run, outside the probe's verdict; an empty shadow mask too.
+  const rows = (one, bounds = {}) =>
+      checkProbe({ name: 'p', frame: one.frame, masks: { lit: one.lit, shadow: one.shadow } }, bounds, {
+        family: 'animatedFeature',
+      }).filter((row) => row.check === 'bounce' || row.check === 'shadowTint'),
+    notRun = rows(few);
+  assert.equal(notRun.length, 2);
+  for (const row of [...notRun, ...rows({ ...few, shadow: none })]) {
+    assert.equal(row.pass, false);
+    assert.equal(row.notRun, true);
+  }
+  const report = lookReport([{ name: 'p', frame: few.frame, results: notRun }]);
+  assert.equal(report.pass, true, 'not run is not a failure of the probe');
+  assert.equal(report.json.probes[0].results[0].pass, false, 'nor is it recorded as a pass');
+  assert.match(report.markdown, /\| p \| bounce \| not run: needs 30 each of lit and shadowed ground pixels.*counted 25 umbra.*\| not run \|/);
+  assert.match(report.markdown, /0 failing check\(s\), 2 not run for want of what the frame holds/);
+  assert.equal(lookReport([{ name: 'p', frame: few.frame, results: rows(enough) }]).pass, true);
+  // A bound the shot names itself fails as missing.
+  const named = rows(few, { bounce: [10, 35] }).find((row) => row.check === 'bounce');
+  assert.equal(named.pass, false);
+  assert.equal(named.notRun, undefined);
+  assert.match(named.missing, /counted 25 umbra/);
+  assert.equal(lookReport([{ name: 'p', frame: few.frame, results: [named] }]).pass, false);
 });
 
 test('T6 limits follow the light: a clear sun keeps 10 to 35 percent and 3 b*, a pall moves them, wrong bounce fails', () => {
@@ -1002,8 +1070,14 @@ test('checkProbe does not run a mask check on a mask that marks no pixel (KB-LOO
         { family: 'animatedFeature' },
       ),
     );
-  for (const check of ['silhouette', 'silhouetteShape', 'penumbra', 'bounce', 'shadowTint'])
+  for (const check of ['silhouette', 'silhouetteShape', 'penumbra'])
     assert.equal(rows[check], undefined, `${check} does not run on an empty mask`);
+  // T6 reports an empty shadow mask as not run, with its count, never a pass (KB-LOOK-TV-POOLFAILS1).
+  for (const check of ['bounce', 'shadowTint']) {
+    assert.equal(rows[check].pass, false, `${check} on an empty mask is not a pass`);
+    assert.equal(rows[check].notRun, true, `${check} on an empty mask is not run`);
+    assert.match(rows[check].missing, /counted 0 umbra/);
+  }
   assert.ok(rows.stairs, 'the checks with their inputs still run');
   const named = byName(checkProbe({ name: 'p', frame, masks: { subject: empty } }, { silhouette: [80, 100] }));
   assert.equal(named.silhouette.pass, false, 'a shot that names the check fails it as missing');

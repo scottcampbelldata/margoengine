@@ -52,9 +52,11 @@
 // time at L (Zukoski et al. 1985), and puffing: the zone necks and bulges in a wave that rises at the Cetegen and Ahmed
 // frequency. Each point carries a heat, highest deep in the zone and low in the flame, whose temperature runs from the
 // edge's to the core's; its colour is the blackbody's (a 16-stop table). The ray collects emission and absorption as
-// above, so the pixel is never brighter than the hottest gas it crosses, then goes through a camera's per-channel
-// shoulder, peak (1 - e^(-gain c / peak)): a hot core saturates red, then green, and reads yellow-white while blue stays
-// low, so it never blows out to white. The flame lights its surroundings with point lights over its footprint whose
+// above, so the pixel is never brighter than the hottest gas it crosses: the core's brightest channel is `peak` times
+// `radiance`, scene-linear, and the frame's own exposure and display curve (AgX by default, @margoengine/tonemap) map it
+// with everything the flame lights, so a lit puff of smoke and the flame beside it share one curve. (Until 2026-11-29
+// the flame went through a camera shoulder of its own, peak (1 - e^(-4 c / peak)), which kept it under display white
+// while the smoke it lit clipped: KB-LOOK-TV-POOLFAILS1, town-street skyClip.) The flame lights its surroundings with point lights over its footprint whose
 // intensity follows the puffing of the tongues above them. A light that casts shadows is one such point at the
 // footprint's middle: one shadow map holds all of the flame's light, so no part of it passes a wall.
 import type { EngineKernel } from '@margoengine/core';
@@ -172,8 +174,6 @@ const DEPTH_AT = 0.5;
 const TOP = 1.35;
 /** The volume's box height over the flame length (room for the tips of the tongues). */
 const BOX_TOP = 2;
-/** Shoulder gain: a flame of heat 1 (its core) shows 1 - e^(-4) = 98% of `peak` in its brightest channel. */
-const GAIN = 4;
 /** Absorption of the flame zone at full density, per flame length. */
 const EXTINCTION = 18;
 /** Fewest ray steps through the box (a short ray). */
@@ -688,8 +688,9 @@ fn flame(i:Out)->vec4f {
   // Coverage through a steeper curve: a ray that grazes the luminous surface shows it, so tongues keep crisp edges.
   let alpha=(1.0-m.trans*m.trans)*u.motion.w;
   if(alpha<=0.0){discard;}
-  // A camera's shoulder per channel: the hot core saturates toward the peak and reads yellow-white, never white.
-  var c=u.look.x*(vec3f(1.0)-exp(-u.look.y*m.glow/(max(1.0-m.trans,1e-5)*u.look.x)));
+  // The radiance the ray collected over its opacity: the mean of the gas it crossed, at most the core's peak radiance
+  // (u.look.x, peak times radiance). No curve of its own: the frame's exposure and display curve map it (KB-LOOK-TV-POOLFAILS1).
+  var c=u.look.x*m.glow/max(1.0-m.trans,1e-5);
   ${fogged ? 'c=mix(c,margoFog.color.rgb,fogAmount(u.eye.xyz+r.rd*m.middle));' : ''}
   ${encode ? 'c=encodeSrgb(max(c,vec3f(0.0)));' : ''}
   return vec4f(c*alpha,alpha);
@@ -735,7 +736,8 @@ declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
  * footprint, sized by a flame length, an intensity (Byram 1959) or a heat release (Heskestad 1983). Tall tapering
  * tongues rise at the buoyant speed and break up at the tip half the time at the flame length (Zukoski et al. 1985); the
  * zone puffs at 1.5 D^(-1/2) Hz (Cetegen and Ahmed 1993); the colour runs from the core's temperature to the edge's
- * through a camera's shoulder, so the core reads yellow-white and no pixel passes `peak` or turns white. With `lights`
+ * up to the core's, whose brightest channel is `peak` times `radiance` (scene-linear; the frame's exposure and display
+ * curve map it as they map everything else, so under a tonemap a hot bright core grades yellow-white). With `lights`
  * the flame lights the ground, smoke and anything near with point lights that flicker with its puffing. Every option
  * is read each frame and written into one uniform, so a fire that grows, moves, leans or changes its look makes no GPU
  * object after its first frame; a length of 0 puts the flames out. `applyFlameSettings` takes it as a target (the flame
@@ -770,7 +772,6 @@ export class Flame implements EnginePlugin {
   private readonly target?: Clustered | LightGroup;
   private readonly group?: LightGroup;
   private readonly steady: number[] = [];
-  private coreFloor = 0;
   /** The scene depth's samples as of this view's colour pass. */
   private samples = 0;
   private uniform?: GPUBuffer;
@@ -895,7 +896,6 @@ export class Flame implements EnginePlugin {
       exposure = rampIn(o.exposure ?? 0.3, 'exposure', 0, 1),
       top = blackbodyXYZ(core)[1],
       u = this.values;
-    this.coreFloor = Math.min(...blackbodyColor(core));
     for (let k = 0; k < TABLE; k++) {
       const x = k / (TABLE - 1),
         kelvin = edge + (core - edge) * x ** cooling,
@@ -917,8 +917,8 @@ export class Flame implements EnginePlugin {
     return this;
   }
   /**
-   * The brightest the flame shows in any channel, linear: its `peak` times its `radiance` as the look is now (the
-   * camera shoulder holds every flame channel under it). A `Fire`'s embers take it as their own brightest radiance.
+   * The brightest the flame shows in any channel, linear: its `peak` times its `radiance` as the look is now (no gas
+   * the ray crosses is brighter than the core). A `Fire`'s embers take it as their own brightest radiance.
    */
   get peakRadiance(): number {
     const look = this.lookOf();
@@ -1055,10 +1055,9 @@ export class Flame implements EnginePlugin {
     u[33] = 0.22 * L * l.tongues;
     u[34] = l.flicker;
     u[35] = clamp01(l.opacity);
-    u[36] = l.peak;
-    // However bright the rows ask for, the core's weakest channel stays under 1 - e^(-2) of the peak, so no pixel turns
-    // white: the hue of the hottest gas survives.
-    u[37] = Math.min(GAIN * l.radiance, 2 / Math.max(this.coreFloor, 1e-3));
+    // The core's radiance in its brightest channel; the frame's exposure and display curve take it from here.
+    u[36] = l.peak * l.radiance;
+    u[37] = 0;
     u[38] = diameter;
     u[39] = this.seed;
     u[40] = 0.2 * L + 0.3 * Math.min(fp[0], fp[1]);
