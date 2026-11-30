@@ -934,7 +934,8 @@ export interface ConiferImposterOptions {
   readonly cards?: number;
   /**
    * Bake a tangent-space normal map of the near tree's shading normals as seen side on (glTF: red along the card's u,
-   * green up, blue out of the card's front), flat over the right half. Default true.
+   * green up, blue out of the card's front), flat over the right half. Each texel's length is the mean resultant length
+   * of the unit normals it averages (1 where they agree), read by Scatter `textures.bakedNormals`. Default true.
    */
   readonly normals?: boolean;
   /**
@@ -1089,8 +1090,14 @@ export function generateConiferImposter(
           color[o * 3] = albedo[0] * shade;
           color[o * 3 + 1] = albedo[1] * shade;
           color[o * 3 + 2] = albedo[2] * shade;
-          for (let j = 0; j < 3; j++)
-            shading[o * 3 + j] = facing * (w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j]);
+          // A unit normal per sample: the texel's mean of them keeps their spread as its length (below).
+          let len = 0;
+          for (let j = 0; j < 3; j++) {
+            shading[o * 3 + j] = w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j];
+            len += shading[o * 3 + j] ** 2;
+          }
+          len = len > 0 ? facing / Math.sqrt(len) : 0;
+          for (let j = 0; j < 3; j++) shading[o * 3 + j] *= len;
         }
     }
   }
@@ -1098,20 +1105,28 @@ export function generateConiferImposter(
   const data = new Uint8Array(size * size * 4),
     nd = baked ? new Uint8Array(size * size * 4) : undefined,
     mean = [0, 0, 0];
-  for (let k = 0; k < W * Hh; k++) if (depth[k] > -Infinity) for (let j = 0; j < 3; j++) mean[j] += shading[k * 3 + j];
+  let all = 0;
+  for (let k = 0; k < W * Hh; k++)
+    if (depth[k] > -Infinity) {
+      all++;
+      for (let j = 0; j < 3; j++) mean[j] += shading[k * 3 + j];
+    }
   let covered = 0;
   for (let y = 0; y < Hh; y++)
     for (let x = 0; x < size; x++) {
       const o = (y * size + x) * 4;
       // The normal map: flat on the solid half; a texel off the silhouette takes the crown's mean, so mips blend no
-      // foreign normal into its edge. Green is up (glTF): image rows run down.
+      // foreign normal into its edge. Green is up (glTF): image rows run down. The stored length is the mean resultant
+      // length r of the unit normals the texel averages (1 where they agree), as the broadleaf bake keeps it, so the
+      // spread reaches the draw as roughness (Scatter `textures.bakedNormals`; Toksvig 2005).
       if (nd) {
         const k = y * W + x,
-          w =
-            x >= W ? [0, 0, 1] : depth[k] > -Infinity ? [shading[k * 3], shading[k * 3 + 1], shading[k * 3 + 2]] : mean,
+          hit = x < W && depth[k] > -Infinity,
+          w = x >= W ? [0, 0, 1] : hit ? [shading[k * 3], shading[k * 3 + 1], shading[k * 3 + 2]] : mean,
+          r = Math.min(1, Math.hypot(w[0], w[1], w[2]) / (x >= W || hit ? 1 : Math.max(1, all))),
           z = Math.max(0, w[2]),
           l = Math.hypot(w[0], w[1], z),
-          n = l > 0 ? [w[0] / l, w[1] / l, z / l] : [0, 0, 1];
+          n = l > 0 ? [(w[0] / l) * r, (w[1] / l) * r, (z / l) * r] : [0, 0, 1];
         nd[o] = Math.round((n[0] * 0.5 + 0.5) * 255);
         nd[o + 1] = Math.round((n[1] * 0.5 + 0.5) * 255);
         nd[o + 2] = Math.round((n[2] * 0.5 + 0.5) * 255);

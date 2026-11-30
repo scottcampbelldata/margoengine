@@ -1590,7 +1590,8 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   solid fronds. With the imposter's normal map, `textures.bakedNormals` is `[false, false, true]` (scatter
   `textures.bakedNormals`): the far cards' map holds the near tree's shading normals baked about each card, so under
   `crownLight` they bend the face as drawn, not the crown blend the near sprays take, which shaded 55 percent of a far
-  Douglas-fir's pixels facing away (KB-PROCEDURAL-BOARDSPEC1).
+  Douglas-fir's pixels facing away (KB-PROCEDURAL-BOARDSPEC1). Each texel's length is the mean resultant length of the
+  unit normals it averages (0.84 on a pole Douglas-fir), which Scatter reads as the spread of the sprays under it.
 - `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the
   fronds by area): one cut-out texel over the frond's length, 4.4 mm on a Douglas-fir, 6.9 mm on a grand fir or larch,
   13.7 mm on a white pine, 2.7 mm on a young cedar. The near ring's shoots show as shoots only while this holds

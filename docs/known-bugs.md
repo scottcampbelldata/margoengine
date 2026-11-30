@@ -1610,6 +1610,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.0162 (near 0.0176), their brightest 1 percent of pixels 0.0536 to 0.0473 (near 0.0627). Regression:
   `packages/scatter/test/leaf-transmission.test.js` "a baked ring reads Sky's reflection ...". Repro:
   `T=bs10 bash .lane/oak/bs10.sh`, `.lane/oak/mm10.py`.
+- **Fixed 2026-11-30:** the conifer bake stored unit texels, so the far cards' spread was lost. Each sample's normal
+  is now unit and the texel keeps their mean resultant length (pole Douglas-fir mean 0.844, p10 0.47), as the
+  broadleaf bake does. Meadow tele3, big crown: far sky term 0.00038 to 0.00037 (near 0.00039). Regression:
+  `packages/procedural/test/conifers.test.js` "a conifer bake's texel length ...". Repro: `T=cf3 bash .lane/oak/cf3.sh`,
+  `.lane/oak/cfm3.py`.
 - **Still open:** the far conifer cards face away on
   11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).

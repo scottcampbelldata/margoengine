@@ -504,3 +504,26 @@ test("a conifer's far cards name their normal map baked about each card, so the 
   // The near and middle sprays keep the crown blend: only the far ring is named.
   assert.equal(coniferLevels('douglas-fir', { condition: 'burnt' }).textures?.bakedNormals, undefined);
 });
+
+test("a conifer bake's texel length is the spread of the needle normals it averages, as the broadleaf bake's (KB-PROCEDURAL-BOARDSPEC1)", () => {
+  // Stored at unit length, a far conifer's cards lost the spread of the sprays under each texel, so Scatter's
+  // bakedNormals widened neither their sky reflection nor their sun highlight (the alder's boards had mirrored 1.19
+  // times the near crown's sky for the same reason).
+  const imp = generateConiferImposter(generateConiferMesh('douglas-fir', { age: 'pole' }), { size: 256 }),
+    n = imp.normal,
+    lengths = [];
+  assert.ok(n, 'a normal map');
+  for (let y = 0; y < n.height; y++)
+    for (let x = 0; x < n.width / 2; x++) {
+      const q = (y * n.width + x) * 4;
+      if (imp.image.data[q + 3] >= 128) lengths.push(Math.hypot(...[0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1)));
+    }
+  const mean = lengths.reduce((a, c) => a + c, 0) / lengths.length;
+  assert.ok(lengths.length > 100, `covered texels ${lengths.length}`);
+  assert.ok(Math.max(...lengths) < 1.01, `longest texel ${Math.max(...lengths)}`);
+  assert.ok(mean > 0.5 && mean < 0.97, `mean texel length ${mean}`);
+  assert.ok(lengths.some((x) => x > 0.99), 'a texel whose samples agree stays unit');
+  // The solid right half stays flat and unit.
+  const q = ((n.height - 1) * n.width + n.width - 1) * 4;
+  assert.ok(Math.abs(Math.hypot(...[0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1)) - 1) < 0.01);
+});
