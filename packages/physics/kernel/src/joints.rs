@@ -2851,11 +2851,12 @@ impl World {
     /// projection and every cut of its line search each substep; a grid of 30 by 30 balls hung 29 m wide ran 280 times slower
     /// (`a_bigger_grid_stays_together_too`). A turning lock's gap, an angle from unit quaternions, resolves to 1e-7 anywhere.
     fn widest_lock(&self, first: usize, last: usize, to: usize) -> f32 {
-        self.widest_lock_to(first, last, to, LOCK_CLOSED)
+        self.widest_lock_to(first, last, to, LOCK_CLOSED, false)
     }
 
-    /// `widest_lock`, with a sliding lock's gap read in units of what its anchors resolve where that is coarser than `closed`.
-    fn widest_lock_to(&self, first: usize, last: usize, to: usize, closed: f32) -> f32 {
+    /// `widest_lock`, with a sliding lock's gap read in units of what its anchors resolve where that is coarser than `closed`;
+    /// with `whole`, each lock's whole gap, from the closed pose, in place of its gap from column `to`.
+    fn widest_lock_to(&self, first: usize, last: usize, to: usize, closed: f32, whole: bool) -> f32 {
         let mut widest = 0.0f32;
         for i in first..=last {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
@@ -2870,7 +2871,7 @@ impl World {
             let coarse = 4.0 * f32::EPSILON * far;
             let slide = if coarse > closed { closed / coarse } else { 1.0 };
             for r in 0..m {
-                let at = view.at[axes[r]] - self.s(to + axes[r], row);
+                let at = view.at[axes[r]] - if whole { 0.0 } else { self.s(to + axes[r], row) };
                 let at = if at < 0.0 { -at } else { at };
                 let at = if axes[r] < 3 { at * slide } else { at };
                 if at > widest {
@@ -3028,6 +3029,14 @@ impl World {
             // swing (KB-PHYS-LOCKCLOSED1). So that iterate steps any gap its anchors resolve; later iterates and the stage that
             // closes old gaps keep LOCK_CLOSED.
             let closed = if counted && iterate == 0 { LOCK_RESOLVED } else { LOCK_CLOSED };
+            // The stage that closes old gaps asks each lock to close only its share of the gap, capped at h (joint_max_push +
+            // what the turning carries the anchors) (`shed_locks`): 2.6e-6 m at steps of 1/(60 x 32,768) s. Read against what
+            // the anchors resolve, 4 eps |x| (`widest_lock_to`), that share read closed past 6 m from the origin whatever the
+            // gap, so a gap pose rounding opened was never taken back: a ball joint flying at 300 m/s opened 0.3 mm a
+            // millisecond (KB-PHYS-JOINTDRIFT1). So that stage's first iterate steps a path whose locks' whole gap the anchors
+            // resolve, to the share it may close; its later iterates read the gap to that share as before. A step the poses
+            // cannot make moves nothing and gives nothing, so it ends there (KB-PHYS-LOCKSTALL1).
+            let whole = !counted && iterate == 0;
             let mut first = from;
             // Each path's step and the gap it stood at, for a backtracking line search on the gap, in its joints' LockStep.
             while first < solving {
@@ -3044,7 +3053,7 @@ impl World {
                 // taken from its bodies came back only in part. Exact and loose locks never share a body that moves: one that
                 // holds three locking joints or more is a branch and makes every path at it loose (`walk_path`).
                 let stalled = unsafe { (*self.lock_step(lead)).stepped } == LOCK_STALLED;
-                if stalled || self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock_to(first, last, to, closed) > closed) {
+                if stalled || self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock_to(first, last, to, closed, whole) > closed) {
                     if !stalled {
                         unsafe { (*self.lock_step(lead)).stepped = 0 };
                     }

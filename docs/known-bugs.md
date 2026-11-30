@@ -9315,23 +9315,73 @@ both registry mirrors and the snapshot fingerprint.
   it fails, 49.71 against 53.59) and `a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step` (the four bullets'
   pair within 5 percent at 8 substeps, the zero following the bar).
 
-### Open 2026-11-30: a ball joint between two bodies flying at 300 m/s opens by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
+### Fixed 2026-11-30: a ball joint between two bodies flying at 300 m/s opened by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
 
 - **Repro:** `kernel/tests/strike.rs` `tailed` with the ball 0.1 m behind the bar and no zero following it (bullet 64 of seed
   9, before the strike, no contact): at 1 substep of 1/(60 x 32,768) s the joint's gap holds within 3.2e-6 m to x = 6 m,
   then grows 0.3 mm a millisecond, 3.5 mm by x = 9.7 m; at 1/(60 x 65,536) s it opens from x = 3.4 m, 6.6 mm by 9.7 m; at
   1/(60 x 16,384) s and longer it stays within 5e-6 m. With the scene moved 1 km from the origin the default 8 substeps
   leave 0.37 mm at 16.7 ms, and a fine step of 1/(60 x 4,096) s opens it 4 mm by the strike.
-- **Cause, in part:** the bodies' speeds agree at the anchor (the relative speed is 0 to one unit of the last place of
-  300 m/s), but their poses part. By count, from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of the last place
-  and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls up to 0.3 units
-  (1.5e-7 m) behind a step, about 0.3 m/s against the 0.33 mm a millisecond measured. A probe of `shed_locks`
-  and `project_locks` at step 40,000 (gap 0.5 mm to 0.6 mm on each axis) shows the leave stage (`project_to` with
-  `JOINT_LEAVE_0`) asked to close 2.6e-6 m, `h (joint_max_push + arms)`, and moving nothing (`moved false`), so the old gap is
-  never taken back. Why that stage does not step (the anchors' resolution test, the line search or a stalled path) is not
-  traced: `joints.rs` holds the KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work, and lane P does not edit it without a ruling.
-- **Until then:** keep a fast jointed scene near the origin (`PhysicsOptions.recenter`, KB-PHYS-POSEROUND1); with the zero
-  following the bar the joint stays within 1e-6 m at every step length.
+- **Cause (traced 2026-11-30, lane P, on the manager's ruling to fix it in the lock projection):** two parts. (1) The
+  bodies' speeds agree at the anchor, but their poses part: from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of
+  the last place and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls
+  up to 0.3 units (1.5e-7 m) behind a step. That is f32 pose rounding (KB-PHYS-POSEROUND1) and the projection's stage that
+  closes old gaps exists to take it back. (2) That stage never stepped. `shed_locks` gives each lock a leave target
+  (`JOINT_LEAVE_0`): the gap less its share, the share capped at h (joint_max_push + what the turning carries the
+  anchors), 2.6e-6 m at 1/(60 x 32,768) s. `project_to` then steps a path only while `widest_lock_to` reads a lock open by
+  more than LOCK_CLOSED against that target, with a sliding lock's gap counted in units of what its anchors resolve, 4 eps
+  |x| (KB-PHYS-LOCKGRIDSLOW1's band, so rounding never reads open). The gap to the target is the capped share itself, and
+  2.6e-6 m reads below 4 eps |x| from 5.5 m out (2.9e-6 m at 6 m, 4.6e-6 m at 9.7 m), so the stage read closed whatever
+  the gap, 0.5 mm included, and the gap was never taken back. The cap shrinks with h, so the finer the step the nearer the
+  origin this begins: the share's size was tested where the gap's belonged. The 1 km case at 8 substeps is the band
+  itself: there the share is the whole gap (the cap, 6 mm a substep, does not bind), and 0.37 mm is under 4 eps x 1,000 m,
+  0.48 mm (7.8 units of the last place, 6.1e-5 m each), so it reads as rounding.
+- **Fix (lane P, 2026-11-30, `kernel/src/joints.rs` `project_to` and `widest_lock_to` only):** the stage that closes old
+  gaps decides on its first iterate from each lock's whole gap (`widest_lock_to` with `whole`), read against the same
+  resolution band, and steps such a path to its leave target, its share; its later iterates read the gap to the target as
+  before, so a path stepped once stops there. A step the poses cannot make (a share under a unit of the last place) moves
+  nothing and gives nothing, and the path stops at the fixed point (KB-PHYS-LOCKSTALL1). No threshold changed. With
+  joint_share 1 (the default) and the cap not binding the target is 0 and both reads are the same number, so only a path
+  whose capped share reads under the band while its gap does not, or a jointShare under 1, steps where it did not. Gaps,
+  base against fix (the `tailed` rows sampled every 4 ms):
+
+  | scene | base | fix |
+  |---|---|---|
+  | pair from x = 6 m for 12 ms, 1/(60 x 16,384) s | 6.2e-6 m | 6.2e-6 m, the same bits |
+  | the same, 1/(60 x 32,768) s | 2.19 mm | 5.5e-6 m |
+  | the same, 1/(60 x 65,536) s | 2.95 mm | 6.4e-6 m |
+  | `tailed`, 1/(60 x 32,768) s, to the strike (x = 9.7 m) | 3.5 mm | at most 5.4e-6 m |
+  | `tailed`, 1/(60 x 65,536) s, to the strike | 6.6 mm | at most 4.1e-6 m (5.0e-6 m after it) |
+  | `tailed` 1 km out, 8 substeps, at 16.7 ms | 0.37 mm | 0.37 mm, the same bits |
+  | `tailed` 1 km out, 1/(60 x 4,096) s, to the strike | 4.0 mm, 13 mm after it | 0.16 to 0.50 mm, at most 0.46 mm after it |
+  | `tailed` 1 km out, 1/(60 x 32,768) s | 4.6 mm, then 0.16 m | 0.25 to 0.66 mm |
+
+  1 km out the gap now holds at the band (4 eps |x|, 0.48 mm) at every step length; under it a gap reads as rounding, and
+  a pose there moves in 6.1e-5 m units. The remedy for that band is the floating origin (`PhysicsOptions.recenter`,
+  `physics.shiftOrigin`, KB-PHYS-POSEROUND1; docs/limits.md, floating origin), with which the joint holds within 1e-6 m.
+- **Tried and ruled out:** reading the gap in a body relative frame (the centres' difference first, exact by Sterbenz's
+  lemma for bodies within a factor of two of each other, then the arms) sharpens the read from units of the last place of
+  |x| to units of the arm, but a pose still moves only in units of the last place of |x|, so the band stays for the moves
+  (KB-PHYS-LOCKGRIDSLOW1's 29 m grid chased rounding without it), and the stage would still have tested the capped share;
+  it also changes `joint_view`, which every joint row reads, outside the projection. Lowering LOCK_CLOSED or the band is a
+  changed tolerance and was not tried. Compensated summation of the moves (Kahan 1965) was refused for KB-PHYS-POSEROUND1.
+- **Sources:** Baumgarte, "Stabilization of constraints and integrals of motion in dynamical systems", CMAME 1(1), 1972
+  (a share of the error closed a step: the error decides, the share sets the rate); Cline and Pai, "Post-stabilization for
+  rigid body simulation with contact and constraints", ICRA 2003 (the drift projected out at the pose reached, on the
+  whole constraint error); Macklin, Muller and Chentanez, "XPBD: position-based simulation of compliant constrained
+  dynamics", MIG 2016, and Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke and Muller, "Small steps in physics
+  simulation", SCA 2019 (each substep corrects the whole position error, which is what lets the step shrink); Muller,
+  Macklin, Chentanez, Jeschke and Kim, "Detailed rigid body simulation with extended position based dynamics", SCA 2020
+  (joint corrections on the full positional error each substep); Goldberg, "What every computer scientist should know
+  about floating-point arithmetic", ACM Computing Surveys 23(1), 1991, and Higham, "Accuracy and stability of numerical
+  algorithms", SIAM 2002, sections 2.1 to 2.4 (units of the last place, Sterbenz's lemma). Papers only; no engine's code.
+- **Bits:** the native replay (`kernel/tests/replay.rs`) and the Wasm goldens hold, as no lock in the replay scene has a
+  capped share under the band; `replay-hash.json` moves only `kernelSource`. The ragdoll figures' bone hashes (plan6
+  harness, speeds 1 and 1.5, seed 1, frozen copies of the base and the fix) are the same for all seven figures, so the
+  63-cell floor needs no new table.
+- **Regression:** `packages/physics/kernel/tests/strike.rs` `a_fast_ball_joint_far_from_the_origin_holds_closed_at_fine_steps`
+  (the pair from x = 6 m for 12 ms at 1/(60 x 32,768) and 1/(60 x 65,536) s within 2e-5 m; on the base kernel it opens
+  2.19 mm and fails).
 
 ### Fixed 2026-11-29: a tree's first walk of a step could pass the tree by on the stamp its own last walk left (KB-PHYS-MBSTAMP1, physics kernel, multibody)
 

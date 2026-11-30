@@ -3,7 +3,8 @@
 // substeps rise; an island with nothing to strike steps bit for bit as before. The same holds for a plate the contact filter is
 // asked about, for a kinematic plate, sliding or turning, and for a wall of mesh triangles, height field cells or voxels and a
 // compound plate, whose parts are found again, for a plate the contact modifier is shown, whose island solves on the world,
-// and for a plate hinged to a post or a multibody link, whose joint takes each piece as a substep (KB-PHYS-CCDKNOCK2).
+// and for a plate hinged to a post or a multibody link, whose joint takes each piece as a substep (KB-PHYS-CCDKNOCK2). A ball
+// joint flown at 300 m/s far from the origin holds closed at fine steps (KB-PHYS-JOINTDRIFT1).
 use core::cell::RefCell;
 use core::sync::atomic::{AtomicU32, Ordering};
 use margoengine_physics_kernel::layout::*;
@@ -702,6 +703,57 @@ fn a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step() {
         let reference = tailed(index, 0.1, DT / 32_768.0, 3 * 32_768, 1, false, true);
         let knock = tailed(index, 0.1, DT, 3, 8, true, true);
         assert!(close(knock, reference), "bullet {index}: the pair knocked at {knock} m/s against {reference}");
+    }
+}
+
+/// The bar of bullet 64 and a 2 cm steel ball on a ball joint 0.1 m behind it, both at 300 m/s, the bar spinning as the bullet
+/// does, flown from x = `from` over `steps` steps of `dt` at 1 substep with nothing to strike: the widest the joint stood open
+/// at any step, in metres, read in doubles.
+fn drift(from: f32, dt: f32, steps: usize) -> f64 {
+    let mut w = World::new(4, 4).unwrap();
+    w.header_mut().gravity = [0.0, 0.0, 0.0];
+    w.header_mut().substeps = 1;
+    w.header_mut().adaptive_substeps = 0;
+    let (position, spin) = bullet(64);
+    let position = v3(from, position.y, position.z);
+    let bar = w.add_body(DYNAMIC).unwrap();
+    w.add_collider(bar, SHAPE_BOX, [0.02, 0.02, 0.06], [0.0; 3], IDENTITY, 7800.0).unwrap();
+    w.update_mass(bar);
+    w.set_pose(bar, position, Q::IDENTITY, true);
+    w.set_v(LINEAR_X, bar as usize, v3(300.0, 0.0, 0.0));
+    w.set_v(ANGULAR_X, bar as usize, spin);
+    let ball = w.add_body(DYNAMIC).unwrap();
+    w.add_collider(ball, SHAPE_BALL, [0.02, 0.0, 0.0], [0.0; 3], IDENTITY, 7800.0).unwrap();
+    w.update_mass(ball);
+    w.set_pose(ball, position.sub(v3(0.1, 0.0, 0.0)), Q::IDENTITY, true);
+    w.set_v(LINEAR_X, ball as usize, v3(300.0, 0.0, 0.0));
+    let joint = w.add_joint(bar, ball, JOINT_LOCK * 7).unwrap();
+    w.set_v(JOINT_ANCHOR_A_X, joint as usize, v3(-0.1, 0.0, 0.0));
+    let mut widest = 0.0f64;
+    for _ in 0..steps {
+        w.step(dt);
+        let (p, q, b) = (w.pose_position(bar as usize), w.pose_rotation(bar as usize), w.pose_position(ball as usize));
+        let arm = q.rotate(v3(-0.1, 0.0, 0.0));
+        let gap = [
+            p.x as f64 + arm.x as f64 - b.x as f64,
+            p.y as f64 + arm.y as f64 - b.y as f64,
+            p.z as f64 + arm.z as f64 - b.z as f64,
+        ];
+        widest = widest.max((gap[0] * gap[0] + gap[1] * gap[1] + gap[2] * gap[2]).sqrt());
+    }
+    widest
+}
+
+#[test]
+fn a_fast_ball_joint_far_from_the_origin_holds_closed_at_fine_steps() {
+    // KB-PHYS-JOINTDRIFT1: at steps of 1/(60 x 32,768) s and shorter, the pair's poses round apart by up to 0.3 units of the last
+    // place a step from x = 4 m on, and the lock projection's stage that closes old gaps never stepped: it may close
+    // h (joint_max_push + what the turning carries the anchors) a substep, 2.6e-6 m, which read below what the anchors resolve
+    // past 6 m (4 eps |x|, 2.9e-6 m at 6 m), so the gap was never taken back and opened 0.3 mm a millisecond. Now that stage's
+    // first iterate steps a lock whose whole gap its anchors resolve, whatever share of it the substep may close.
+    for (parts, steps) in [(32_768, 23_600), (65_536, 47_200)] {
+        let widest = drift(6.0, DT / parts as f32, steps);
+        assert!(widest < 2e-5, "at 1/(60 x {parts}) s the joint opened {widest} m over 12 ms from x = 6 m");
     }
 }
 
