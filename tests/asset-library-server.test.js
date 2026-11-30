@@ -8,11 +8,25 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { startDevServer } from '../scripts/browser.js';
-import { assetLibraryRoot } from '../vite.config.mjs';
+import { assetLibraryRoot, mainCheckout } from '../vite.config.mjs';
 
 test('the asset library root is MARGO_ASSET_LIBRARY, else Assets/blender-library two folders above the checkout', () => {
   assert.equal(assetLibraryRoot({ MARGO_ASSET_LIBRARY: join(tmpdir(), 'lib') }), join(tmpdir(), 'lib'));
   assert.match(assetLibraryRoot({}).replaceAll(sep, '/'), /\/Assets\/blender-library$/);
+});
+
+test('a linked worktree measures the default library from its main checkout, not from its own deeper folder', () => {
+  const dev = mkdtempSync(join(tmpdir(), 'margo-dev-root-'));
+  const main = join(dev, 'Projects', 'engine');
+  const tree = join(main, '.claude', 'worktrees', 'lane');
+  mkdirSync(join(main, '.git', 'worktrees', 'lane'), { recursive: true });
+  mkdirSync(tree, { recursive: true });
+  writeFileSync(join(main, '.git', 'worktrees', 'lane', 'commondir'), '../..\n');
+  writeFileSync(join(tree, '.git'), `gitdir: ${join(main, '.git', 'worktrees', 'lane')}\n`);
+  assert.equal(mainCheckout(tree), main);
+  assert.equal(mainCheckout(main), main);
+  assert.equal(assetLibraryRoot({}, tree), join(dev, 'Assets', 'blender-library'));
+  assert.equal(assetLibraryRoot({}, main), join(dev, 'Assets', 'blender-library'));
 });
 
 test('a dev server serves library files at /asset-library/ and refuses paths outside it', {

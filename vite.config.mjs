@@ -4,7 +4,7 @@
 // their own scripts, never by Vite) and local test output, so the scan failed and pre-bundling was skipped for every
 // Margo page. `npm run check:dev-servers` keeps this honest.
 import { execFileSync } from 'node:child_process';
-import { createReadStream, realpathSync, statSync } from 'node:fs';
+import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
 import { extname, isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
@@ -132,7 +132,7 @@ export const rootToQuickstart = {
 /**
  * Film and example assets (Blender builds, downloaded CC0 scans) never go into git (Scott, 2026-11-16): they live in a
  * library folder beside the checkouts, `MARGO_ASSET_LIBRARY` or else `../../Assets/blender-library` from the
- * repository (the development root's Assets folder). This serves that folder read-only at
+ * main checkout (a linked worktree resolves its main checkout first) (the development root's Assets folder). This serves that folder read-only at
  * `/asset-library/` on every dev server the root config starts, the shot tool's included, so a page loads
  * `/asset-library/kitty-hawk/flyer-1903/flyer-1903.glb` without the files being copied into the repository. Paths
  * that leave the folder answer 403 and missing files 404 (never Vite's HTML fallback, which would hand a loader a page).
@@ -154,8 +154,29 @@ const ASSET_TYPES = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
-export function assetLibraryRoot(env = process.env) {
-  return resolve(env.MARGO_ASSET_LIBRARY || resolve(fileURLToPath(new URL('.', import.meta.url)), '../../Assets/blender-library'));
+/**
+ * The checkout the default library path is measured from: this one, or, in a linked worktree (its `.git` is a file
+ * naming `gitdir: <main>/.git/worktrees/<name>`), the main checkout that worktree belongs to. A worktree sits deeper
+ * (`.claude/worktrees/<name>`), so `../../Assets` from it named a folder that does not exist and every library file
+ * answered 404 (the Fitzgerald stills, 2026-11-30).
+ */
+export function mainCheckout(repo = fileURLToPath(new URL('.', import.meta.url))) {
+  let gitdir;
+  try {
+    const dotGit = resolve(repo, '.git');
+    if (!statSync(dotGit).isFile()) return resolve(repo);
+    const line = readFileSync(dotGit, 'utf8').match(/^gitdir:\s*(.+?)\s*$/m);
+    if (!line) return resolve(repo);
+    gitdir = resolve(repo, line[1]);
+    const common = resolve(gitdir, readFileSync(resolve(gitdir, 'commondir'), 'utf8').trim());
+    return resolve(common, '..');
+  } catch {
+    return resolve(repo);
+  }
+}
+
+export function assetLibraryRoot(env = process.env, repo) {
+  return resolve(env.MARGO_ASSET_LIBRARY || resolve(mainCheckout(repo), '../../Assets/blender-library'));
 }
 
 export function assetLibrary({ root = assetLibraryRoot() } = {}) {
