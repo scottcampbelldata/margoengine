@@ -1652,16 +1652,19 @@ test('a powered wheel consumes the native drawbar force and axle moment without 
 });
 
 test('a live locked wheel uses the reverse axle moment and brakes at crawl speed', async () => {
-  await withWheelReaction(0, 0.09, ({ world, vehicle, mass, inertia, wheelReaction }) => {
+  await withWheelReaction(0, 0.09, ({ world, vehicle, mass, inertia, radius, wheelReaction }) => {
     world.advance(1);
     const [normal, drawbar, torque] = regionWords(world.memory, world.fields.port(wheelReaction.name).region);
     assert.ok(normal > 0 && drawbar < 0 && torque < 0);
     const speed = vehicle.speed;
     world.advance(2);
     const wheel = vehicle.wheel(0);
-    assert.ok(wheel.forwardImpulse < 0 && wheel.spin > 0);
+    assert.ok(wheel.forwardImpulse < 0);
+    // The soil's reverse axle moment would spin the skidding wheel forward, but the brake holds the wheel as Coulomb friction
+    // through the step: a full brake grips more than the moment, so the wheel stays locked and the drawbar slows the chassis alone.
     const accepted = (60 * wheel.forwardImpulse) / drawbar;
-    close(wheel.spin, (-torque * accepted) / (60 * inertia), 2048 * eps * wheel.spin);
+    assert.ok(-torque * accepted > 0 && -torque * accepted < vehicle.maxBrakeForce * radius);
+    assert.equal(wheel.spin, 0);
     // Isolate the tangential coupling. The sloped live bed also gives the suspension impulse a z component.
     const afterSuspension = speed + (wheel.contactNormal[2] * wheel.load) / (60 * mass);
     const before = 0.5 * mass * afterSuspension ** 2;
