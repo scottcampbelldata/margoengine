@@ -7,6 +7,7 @@ import { createStage } from '@margoengine/stage';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { PostStack } from '@margoengine/post/stack';
 import { Bloom } from '@margoengine/post/bloom';
+import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
 import { TAA } from '@margoengine/taa';
 import { Sky } from '@margoengine/sky/base';
@@ -26,7 +27,8 @@ import { jonswap } from '@margoengine/physics/waves';
 import { Floater, ShipSplash, ShipWakes } from '@margoengine/water/ships';
 import { Spindrift } from '@margoengine/water/spindrift';
 import { VFX } from '@margoengine/vfx';
-import { Material, createMesh } from '@margoengine/materials';
+import { Material, createMesh, install } from '@margoengine/materials';
+import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
 import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, farLights, forward, inShip } from './course.js';
 import { demoStatus } from '../demo-status.ts';
@@ -71,7 +73,12 @@ try {
   const engine = stage.engine;
   engine.gpu?.addEventListener?.('uncapturederror', (e) => fail(e.error.message));
 
-  const bloom = new Bloom({ strength: isNight ? 0.25 : 0.12, threshold: 1.2, radius: 0.8 }),
+  // Bloom felt, not noticed: strength 0.05 is a glow of 5% of the frame's light, Unreal BloomIntensity 0.38 by the
+  // rules gate's measure (channel-films margo_audit UE_BLOOM_SHARE), under its post_bloom_max 0.4.
+  const bloom = new Bloom({ strength: 0.05, threshold: 1.2, radius: 0.8 }),
+    // A real lens: f/8 for a 222 m ship (rules section 18, f/8 to f/11 for subjects of 20 m or more), on the 14 mm
+    // gauge the shot files' focal lengths assume (fov = 2 atan(7 / mm)); apply() focuses on each frame's target.
+    dof = new DOF({ aperture: 8, focalDistance: 300, filmGauge: 14 }),
     // The camera balanced for the ships' tungsten lamps in the storm's grey light (about 4,300 K), as night film was.
     tonemap = new Tonemap({
       curve: 'agx',
@@ -79,7 +86,7 @@ try {
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
     }),
-    stack = PostStack.attach(engine, [bloom, tonemap]);
+    stack = PostStack.attach(engine, [dof, bloom, tonemap]);
   TAA.attach(engine, { depth: () => stack.depthTexture });
 
   const sky = Sky.attach(
@@ -204,6 +211,13 @@ try {
   ship.root.setParent(fitzRoot);
   ship.root.setRotation([0, Math.PI / 2, 0]); // model -X (bow) to +Z, model +Z (port) to +X: the Floater's frame
   lights.add(ship);
+  // Macro variation on the painted steel (@margoengine/materials/macro): the paint and plate maps repeat every few
+  // metres, so a 40 m, 10 m and 2.5 m change of colour (12%) and roughness (0.08) breaks the stamp along the 222 m hull.
+  // Glass, lit glow, lamp lenses, flags and the painted names keep their own look. It rides her frame (follow, below).
+  const macro = macroVariation({ size: 40, colour: 0.12, roughness: 0.08 }),
+    plain = /glow|glazing|glass|lens|lamp|flag|stencil|name/i,
+    painted = [...new Set((ship.asset?.doc?.materials ?? []).map((m) => m.name).filter((n) => n && !plain.test(n)))];
+  install(ship, { features: Object.fromEntries(painted.map((n) => [n, [macro]])) });
   const radars = ship.nodes.filter((n) => /Radar scanner .* pivot$/.test(n.name)).map((n) => ({ node: n, y: Number(n.rotation.y ?? n.rotation[1] ?? 0) }));
   const showFitz = shot.fitz !== false;
   fitzRoot.visible = showFitz;
@@ -306,6 +320,7 @@ try {
     ride(anderson, ANDERSON, T);
     const fm = fitz.matrix();
     fitzRoot.setPosition([fm[12], fm[13], fm[14]]).setQuaternion(quat(fm));
+    macro.follow(fm);
     // Radar scanners turn at about 22 rpm.
     for (const r of radars) r.node.setRotation([0, r.y + T * 2.3, 0]);
     const am = anderson.matrix();
@@ -352,6 +367,7 @@ try {
     place(filmTime, c);
     cam.position = c.position;
     cam.target = c.target;
+    dof.options.focalDistance = Math.max(1, Math.hypot(...c.target.map((v, i) => v - c.position[i])));
   };
   if (!globalThis.__margoShot) {
     const c = keysFor(shot, mid);
