@@ -635,21 +635,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
-### Open 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
+### Open 2026-11-30: Bruneton's `turbidity` reaches only a tenth of a real clear day's aerosol (KB-SKY-BRUNETONAEROSOL1, sky)
 
-- **What:** `Sky`'s default `model` is `'preetham'`, whose published fit draws a clear sky's horizon warm with a low sun
-  (KB-SKY-PREETHAMHORIZON1: sun 21 degrees up, turbidity 2.8, x 0.3285, y 0.3341, linear blue over red 0.80) and
-  which Zotti, Wilkie and Purgathofer (WSCG 2007) found off measured skies. A default known to be wrong at low sun
-  needs a measured case before it stays or changes.
-- **To do:** compare Preetham (1999), Bruneton (`model: 'bruneton'`, Bruneton and Neyret 2008) and Hosek-Wilkie
-  (2012) against measured clear-sky radiance with a cited source (for example the Kider et al. 2014 sky capture,
-  "A Framework for the Experimental Comparison of Solar and Skydome Illumination", ACM TOG 33(6), whose data are
-  public), by RMS and per-channel error over sun elevations and turbidities, horizon chromaticity included; and
-  their cost per frame on the workstation GPU (sky pass time, table build time and memory). Hosek-Wilkie's
-  coefficients are published only in the authors' source code, so it enters the comparison only through its
-  published radiance values or a clean-room fit of its own (limits.md, Batch 168). Recommend the default with the
-  numbers. This row does not switch the default; that change is a separate decision.
-- **Owner:** `@margoengine/sky`.
+- **Repro:** `docs/sky-model-comparison.md` (tools/sky-compare, Kider et al. 2014 captures): `Sky` with
+  `model: 'bruneton'` at `turbidity` 2 has an aerosol optical depth of 0.0027 at 550 nm and at 10 (the top of its
+  range) only 0.024, where Bruneton (2016) inverted 0.063 from the same clear Cornell days. The default Bruneton sky is
+  so 31 percent too blue in shape and 0.80 of the measured brightness.
+- **Cause:** the turbidity-to-aerosol mapping in `@margoengine/sky`'s Bruneton atmosphere (bruneton.ts /
+  atmosphere-luts.ts), not the model: drawn in the measured air through `atmosphere`, Bruneton scores 17.7 percent and
+  xy 0.020 over seven skies, and 7.7 percent and xy 0.012 at a 9 degree sun.
+- **To do:** map `turbidity` to aerosol optical depth by a cited relation (Linke or Angstrom turbidity against AOD),
+  so the default turbidity gives about 0.05 to 0.07, with a regression test against the Kider fixture
+  (`packages/sky/test/fixtures/kider2014/`). Owner: `@margoengine/sky`.
+
+### Closed 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
+
+- **Measured:** `docs/sky-model-comparison.md`, seven clear skies of Kider et al. 2014 (sun 9 to 68 degrees up),
+  each model read back from the GPU at the 81 measured directions and scaled to the measured mean: Preetham (default)
+  16.8 percent RMS relative luminance, xy 0.019, 2.1 to 4.1 times too bright; Bruneton defaults 28.6 percent, xy
+  0.040, 0.80 times; HillaireSky 30.8 percent, xy 0.037; Bruneton in the measured air 17.7 percent, xy 0.020, 1.18
+  times. At a 9 degree sun Preetham's horizon is 33 percent too red (xy 0.049 against Bruneton's 0.016). Hosek-Wilkie
+  is not compared: Margo has no such model and no paper prints its values per direction.
+- **Recommendation:** keep `preetham` for now; switch to `bruneton` once KB-SKY-BRUNETONAEROSOL1 is fixed and the
+  tool, rerun, shows it ahead at every sun band. The switch is a separate decision for Scott.
 
 ### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 

@@ -1,0 +1,76 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Sky model comparison</title><style>body{margin:0}canvas{display:block}</style></head><body><canvas></canvas>
+<script type="module">
+// Driven by tools/sky-compare/sky-compare.mjs. Draws Margo's day skies on the browser's WebGPU and reads the HDR scene
+// (Bloom's capture, before any tone curve) back in the sky's own units, so the numbers are what Margo draws.
+// `?w=&h=` sizes the canvas (CSS pixels at device ratio 1): 16 x 16 for radiance reads, a screen size for cost runs.
+import {Engine} from '/packages/core/dist/index.js';
+import {Bloom} from '/packages/post/dist/bloom.js';
+import {Sky} from '/packages/sky/dist/index.js';
+import {HillaireSky} from '/packages/sky/dist/hillaire.js';
+const q=new URLSearchParams(location.search),w=Number(q.get('w')??16),h=Number(q.get('h')??16),fov=Number(q.get('fov')??1);
+const canvas=document.querySelector('canvas');canvas.style.width=w+'px';canvas.style.height=h+'px';canvas.width=w;canvas.height=h;
+const position=[0,2,0];
+const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position,target:[0,2,-10],fov,near:0.1,far:1000}}),device=engine.gpu,errors=[];
+engine.stop();
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+device.lost.then(i=>errors.push('lost: '+i.message));
+const post=Bloom.attach(engine,{strength:0,threshold:100,exposure:0});
+for(let i=0;i<3;i++){engine.render({delta:0});await device.queue.onSubmittedWorkDone();}
+// One thread per dispatch: the mean of the centre 4 x 4 pixels goes to the next free slot, so a frame's read can be
+// queued right after it and all reads mapped once.
+const module=device.createShaderModule({code:`@group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var<storage,read_write> result:array<vec4f>;
+@compute @workgroup_size(1) fn main(){let s=vec2i(textureDimensions(image));let c=s/2;var sum=vec4f(0);
+ for(var y=-2;y<2;y++){for(var x=-2;x<2;x++){sum+=textureLoad(image,c+vec2i(x,y),0);}}
+ let slot=u32(result[0].x)+1u;result[slot]=sum/16.0;result[0].x=f32(slot);}`});
+const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+let current;
+/** Points the camera along `d` (a unit vector) and draws one frame. */
+function aim(d){
+ const cam=engine.camera;cam.up=Math.abs(d[1])>0.999?[0,0,-1]:[0,1,0];
+ cam.target=[position[0]+d[0]*10,position[1]+d[1]*10,position[2]+d[2]*10];engine.render({delta:0});
+}
+async function settle(n=3){for(let i=0;i<n;i++)engine.render({delta:0});await device.queue.onSubmittedWorkDone();}
+/** Makes (or reuses) the sky of `kind` ('sky' or 'hillaire') and applies `options`. */
+async function use(kind,options){
+ if(current&&current.kind!==kind){current.sky.dispose();current=undefined;}
+ if(!current){
+  const sky=kind==='hillaire'?HillaireSky.attach(engine,{timeScale:0,sunDisc:false,...options}):Sky.attach(engine,{timeScale:0,...options});
+  if(sky.ready)await sky.ready;current={kind,sky};
+ }else{
+  // Options a configuration leaves out go back to their defaults (an `atmosphere` set or cleared recompiles once).
+  if(kind==='sky')for(const k of ['atmosphere','groundAlbedo'])if(!(k in options))delete current.sky.options[k];
+  Object.assign(current.sky.options,options);
+ }
+ await settle(5);
+}
+window.compare={
+ /** The sky's linear RGB (its own units) along each unit vector of `dirs`. */
+ async measure(kind,options,dirs){
+  device.pushErrorScope('validation');await use(kind,options);
+  const bytes=(dirs.length+1)*16,out=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}),
+   staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+  const group=()=>device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:post.sceneTexture.createView()},{binding:1,resource:{buffer:out}}]});
+  for(const d of dirs){aim(d);const e=device.createCommandEncoder(),p=e.beginComputePass();p.setPipeline(pipeline);p.setBindGroup(0,group());p.dispatchWorkgroups(1);p.end();device.queue.submit([e.finish()]);}
+  const e=device.createCommandEncoder();e.copyBufferToBuffer(out,0,staging,0,bytes);device.queue.submit([e.finish()]);
+  await staging.mapAsync(GPUMapMode.READ);const v=new Float32Array(staging.getMappedRange().slice(0));staging.unmap();out.destroy();staging.destroy();
+  const error=await device.popErrorScope(),rgb=[];for(let i=0;i<dirs.length;i++)rgb.push([v[4+4*i],v[5+4*i],v[6+4*i]]);
+  return {rgb,count:v[0],error:error?.message??null,errors:errors.splice(0),size:[post.sceneTexture.width,post.sceneTexture.height]};
+ },
+ /**
+  * Indicative cost (build phase: wall clock is not a gate), looking 20 degrees up toward the horizon; kind 'none' draws
+  * the frame without a sky. `latency`: median and least ms of single frames, the GPU waited after each. `throughput`:
+  * the least, over `rounds` rounds, of the mean ms per frame of `frames` frames queued back to back with one wait at the
+  * end, so the GPU stays busy and its own time shows. `rebuild` alternates the turbidity every frame, so a Bruneton sky
+  * rebuilds its tables every frame.
+  */
+ async cost(kind,options,frames=60,rebuild=false,rounds=7){
+  if(kind==='none'){if(current){current.sky.dispose();current=undefined;}}else await use(kind,options);
+  aim([0,Math.sin(0.35),-Math.cos(0.35)]);await settle(5);const times=[],means=[];
+  const step=(i)=>{if(rebuild&&current)current.sky.options.turbidity=i%2?3:2.5;engine.render({delta:0});};
+  for(let i=0;i<frames;i++){const t=performance.now();step(i);await device.queue.onSubmittedWorkDone();times.push(performance.now()-t);}
+  for(let r=0;r<rounds;r++){await device.queue.onSubmittedWorkDone();const t=performance.now();for(let i=0;i<frames;i++)step(i);await device.queue.onSubmittedWorkDone();means.push((performance.now()-t)/frames);}
+  times.sort((a,b)=>a-b);
+  return {latency:{median:times[frames>>1],min:times[0]},throughput:Math.min(...means),size:[post.sceneTexture.width,post.sceneTexture.height],errors:errors.splice(0)};
+ }};
+window.ready=true;
+</script></body></html>
