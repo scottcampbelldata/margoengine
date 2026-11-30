@@ -146,6 +146,8 @@ unless `onlyVisible: false`.
 | dashes (world units) | `lineDash` as `[dash, gap]`, with `lineDashOffset` and `lineDashCap` | not written |
 | point style | `pointShape`, `pointMinPixelSize`, `pointMaxPixelSize`, `pointEdl`, `pointAdaptiveSize`, `pointAlphaTest`, `pointBlending`, `pointDepthTest`, `pointDepthWrite`, `pointFog` | not written |
 | line draw state | `lineOnTop`, `lineAntialias`, `lineDepthWrite`, `lineDepthBias`, `lineBehind`, `lineAlphaToCoverage`, `lineFog` | not written |
+| clipping planes | `lineClipPlanes` or `pointClipPlanes`, each `[a, b, c, d]` in the exporting scene's world space, with `lineClipIntersection` or `pointClipIntersection` | not written |
+| a `Stroke` drawn part way, a cloud's dither fade | `lineProgress` (below 1), `pointDitherFade` as `[lower, upper]` | not written |
 
 glTF gives a point or line no size and recommends 1 px (glTF 2.0 section 3.9.7), and no Khronos extension holds one,
 so another viewer draws them 1 px wide; Godot 4.7.2 keeps the POINTS and LINES surfaces unshaded with `point_size` 1.

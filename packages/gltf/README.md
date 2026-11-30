@@ -1239,7 +1239,9 @@ glTF gives a point or a line no size, and most viewers draw them 1 px wide. A PO
   `lineDashCap`, `lineOnTop`, `lineAntialias`, `lineDepthWrite`, `lineDepthBias`, `lineBehind`,
   `lineAlphaToCoverage`, `lineFog`) and a cloud's (`pointShape`, `pointMinPixelSize`, `pointMaxPixelSize`, `pointEdl`,
   `pointAdaptiveSize`, `pointAlphaTest`, `pointBlending`, `pointDepthTest`, `pointDepthWrite`, `pointFog`) are drawn
-  too, and a missing or malformed one keeps the `Line` or `PointsMaterial` default;
+  too, as are clipping planes (`lineClipPlanes` or `pointClipPlanes`, up to 6 world-space `[a, b, c, d]`, with
+  `lineClipIntersection` or `pointClipIntersection`), `lineProgress` (a line drawn part way, read as a `Stroke`) and
+  `pointDitherFade`; a missing or malformed one keeps the `Line` or `PointsMaterial` default;
 - the Bentley vendor material extensions CesiumJS reads: `BENTLEY_materials_line_style.width` and `BENTLEY_materials_point_style.diameter`, in CSS pixels, a point drawn as a disc.
 
 When a primitive has both, as `exportGLB` with `styleExtensions: true` writes them, the extras win: they hold the exact width, where the Bentley style is rounded to whole pixels.

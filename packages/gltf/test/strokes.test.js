@@ -238,6 +238,9 @@ test('a malformed line style extra keeps the Line default; the good ones beside 
                 lineDepthBias: 2,
                 lineOnTop: 'yes',
                 lineDash: [0, 1],
+                lineClipPlanes: [[0, 0, 0, 1]],
+                lineClipIntersection: true,
+                lineProgress: 2,
               },
             },
           ],
@@ -252,6 +255,9 @@ test('a malformed line style extra keeps the Line default; the good ones beside 
     [material.cap, material.join, material.miterLimit, material.depthBias, material.onTop, material.dashed],
     ['butt', 'round', 4, 0, false, false],
   );
+  // A plane with no normal is no plane: none is kept, and a progress past 1 draws the whole line as a Line.
+  assert.deepEqual([material.clippingPlanes, material.clipIntersection], [[], false]);
+  assert.equal(instance.plugins.get('gltf-lines').lines.values().next().value.progress, undefined);
   model.dispose();
 });
 
@@ -275,6 +281,8 @@ test('crossed or malformed point style extras keep the PointsMaterial defaults',
                 pointAlphaTest: 2,
                 pointEdl: 1,
                 pointFog: false,
+                pointClipPlanes: [[0, 1, 0, 'x']],
+                pointDitherFade: [0.8, 0.2],
               },
             },
           ],
@@ -289,5 +297,6 @@ test('crossed or malformed point style extras keep the PointsMaterial defaults',
     [material.shape, material.minPixelSize, material.maxPixelSize, material.alphaTest, material.edl, material.fog],
     ['square', 1, 256, 0, false, false],
   );
+  assert.deepEqual([material.clippingPlanes, material.ditherFade], [[], undefined], 'a bad plane or a crossed fade');
   model.dispose();
 });

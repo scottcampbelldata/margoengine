@@ -778,7 +778,11 @@ interface PluginLine {
     worldUnits: boolean;
     vertexColors?: boolean;
     colorMode?: string;
+    clippingPlanes?: unknown;
+    clipIntersection?: unknown;
   };
+  /** A `Stroke`'s draw-on share, 0 to 1. */
+  progress?: unknown;
 }
 /** The public style fields of a line material or batch that go in the primitive's extras. */
 interface PluginLineStyle {
@@ -818,6 +822,9 @@ interface PluginCloud {
     sizeUnits: 'pixels' | 'world';
     shading: string;
     vertexColors: boolean;
+    clippingPlanes?: unknown;
+    clipIntersection?: unknown;
+    ditherFade?: unknown;
   } & Partial<Record<keyof typeof POINT_DEFAULTS, unknown>>;
 }
 const isPluginLine = (v: unknown): v is PluginLine =>
@@ -970,7 +977,27 @@ function linePart(line: PluginLine): Part | null {
       units,
       kind: 'lines',
     }),
-    extras: { lineWidth: m.width, lineWidthUnits: units, ...lineStyle(m) },
+    extras: {
+      lineWidth: m.width,
+      lineWidthUnits: units,
+      ...lineStyle(m),
+      ...clipExtras('line', m),
+      ...(typeof line.progress === 'number' && line.progress < 1 ? { lineProgress: line.progress } : {}),
+    },
+  };
+}
+
+/**
+ * A material's clipping planes as primitive extras (glTF 2.0 section 3.12; glTF has no clipping): `<prefix>ClipPlanes`,
+ * each `[a, b, c, d]` in the exporting scene's world space as the material holds them, and `<prefix>ClipIntersection`
+ * when only what is behind every plane is cut. gltf/strokes reads them back as world planes.
+ */
+function clipExtras(prefix: string, m: { clippingPlanes?: unknown; clipIntersection?: unknown }): Record<string, unknown> {
+  const planes = m.clippingPlanes;
+  if (!Array.isArray(planes) || !planes.length) return {};
+  return {
+    [`${prefix}ClipPlanes`]: planes.map((p: ArrayLike<number>) => Array.from(p, Number)),
+    ...(m.clipIntersection === true ? { [`${prefix}ClipIntersection`]: true } : {}),
   };
 }
 
@@ -1113,7 +1140,16 @@ function cloudPart(cloud: PluginCloud): Part | null {
       kind: 'points',
     }),
     // And the rest of its style, which glTF holds no field for (section 3.12): gltf/strokes reads it back.
-    extras: { pointSize: m.size, pointSizeUnits: m.sizeUnits, ...styleExtras('point', POINT_DEFAULTS, m) },
+    extras: {
+      pointSize: m.size,
+      pointSizeUnits: m.sizeUnits,
+      ...styleExtras('point', POINT_DEFAULTS, m),
+      ...clipExtras('point', m),
+      // The screen-door coverage interval, where it is set and not the full [0, 1].
+      ...(Array.isArray(m.ditherFade) && (m.ditherFade[0] !== 0 || m.ditherFade[1] !== 1)
+        ? { pointDitherFade: [m.ditherFade[0], m.ditherFade[1]] }
+        : {}),
+    },
   };
 }
 

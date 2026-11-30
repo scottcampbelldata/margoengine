@@ -118,9 +118,32 @@ function readStyle(prefix: string, table: Record<string, (v: unknown) => boolean
   return style;
 }
 
+/**
+ * The clipping planes `<prefix>ClipPlanes` (each `[a, b, c, d]`, world space, at most 6, as the lines and points
+ * materials take) and `<prefix>ClipIntersection` that @margoengine/exporters writes. Any other value keeps no planes.
+ */
+function clipStyle(prefix: string, extras: Record<string, unknown>): Record<string, unknown> {
+  const planes = extras[`${prefix}ClipPlanes`];
+  if (
+    !Array.isArray(planes) ||
+    !planes.length ||
+    planes.length > 6 ||
+    !planes.every((p) => Array.isArray(p) && p.length === 4 && p.every((v) => Number.isFinite(v)) && p.slice(0, 3).some((v) => v !== 0))
+  )
+    return {};
+  return {
+    clippingPlanes: planes.map((p: number[]) => [...p]),
+    ...(extras[`${prefix}ClipIntersection`] === true ? { clipIntersection: true } : {}),
+  };
+}
+
 /** The `PointsMaterial` options a primitive's style extras hold; pixel clamps that cross keep the defaults. */
 function pointStyle(value: unknown): Record<string, unknown> {
-  const style = readStyle('point', POINT_STYLE, Object(value) as Record<string, unknown>);
+  const extras = Object(value) as Record<string, unknown>,
+    style = { ...readStyle('point', POINT_STYLE, extras), ...clipStyle('point', extras) },
+    fade = extras.pointDitherFade;
+  if (Array.isArray(fade) && fade.length === 2 && fade.every((v) => isLength(v) && v <= 1) && fade[0] <= fade[1])
+    style.ditherFade = [fade[0], fade[1]];
   if (Number(style.minPixelSize ?? 1) > Number(style.maxPixelSize ?? 256)) {
     delete style.minPixelSize;
     delete style.maxPixelSize;
@@ -148,7 +171,7 @@ const LINE_STYLE = {
  */
 function lineStyle(value: unknown): Record<string, unknown> {
   const extras = Object(value) as Record<string, unknown>,
-    style = readStyle('line', LINE_STYLE, extras),
+    style = { ...readStyle('line', LINE_STYLE, extras), ...clipStyle('line', extras) },
     dash = extras.lineDash;
   if (Array.isArray(dash) && dash.length === 2 && isLength(dash[0]) && dash[0] > 0 && isLength(dash[1])) {
     const { lineDashOffset: offset, lineDashCap: cap } = extras;
@@ -233,7 +256,13 @@ function draw(
         worldUnits: width.units === 'world',
         ...lineStyle(item.extras),
       },
-      line = widths ? new stroke!.Stroke({ ...options, widths }) : new lines!.Line(options);
+      // A stroke drawn on part way (`lineProgress`, 0 to 1) is a Stroke, with its multipliers or none.
+      progress = (item.extras as { lineProgress?: unknown } | undefined)?.lineProgress,
+      drawn = typeof progress === 'number' && progress >= 0 && progress < 1 ? progress : undefined,
+      line =
+        widths || drawn !== undefined
+          ? new stroke!.Stroke({ ...options, ...(widths ? { widths } : {}), ...(drawn !== undefined ? { progress: drawn } : {}) })
+          : new lines!.Line(options);
     return [{ owner, item: owner.add(line) }];
   }
   // The file's pixel sizes are CSS pixels, as the plugin's own are.

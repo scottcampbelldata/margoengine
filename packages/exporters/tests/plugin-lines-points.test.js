@@ -539,3 +539,48 @@ test('point cloud style travels in extras and gltf/pbr draws it back', async () 
   assert.deepEqual(extrasOf(again, 9), extrasOf(glb, 9));
   model.dispose();
 });
+
+// Limits row "Plugin lines and point clouds": a line's or cloud's clipping planes, a stroke's progress and a cloud's
+// dither fade were not written, so a section cut or a half-drawn stroke came back whole.
+test('clipping planes, stroke progress and dither fade travel in extras and gltf/pbr draws them back', async () => {
+  const { engine, lines, points } = await scene(),
+    planes = [
+      [0, 1, 0, -0.5],
+      [1, 0, 0, 2],
+    ];
+  lines.add(new Line({ positions: [0, 0, 0, 3, 0, 0], width: 13, clippingPlanes: planes, clipIntersection: true }));
+  lines.add(new Stroke({ positions: [0, 0, 0, 0, 3, 0], width: 17, progress: 0.25 }));
+  points.add(
+    new PointCloud({ positions: [0, 0, 0], material: { size: 11, clippingPlanes: [planes[0]], ditherFade: [0.2, 0.7] } }),
+  );
+  const glb = exportGLB(engine),
+    report = await validate(glb),
+    prims = primitivesOf(readGLB(glb).json),
+    of = (key, value) => prims.find((p) => p.extras?.[key] === value).extras;
+  assert.equal(report.errors, 0, JSON.stringify(report.messages));
+  assert.deepEqual(of('lineWidth', 13).lineClipPlanes, planes);
+  assert.equal(of('lineWidth', 13).lineClipIntersection, true);
+  assert.equal(of('lineWidth', 13).lineProgress, undefined, 'a Line has no progress');
+  assert.equal(of('lineWidth', 17).lineProgress, 0.25);
+  assert.equal(of('lineWidth', 17).lineClipPlanes, undefined, 'no planes, no extra');
+  assert.deepEqual(of('pointSize', 11).pointClipPlanes, [planes[0]]);
+  assert.equal(of('pointSize', 11).pointClipIntersection, undefined, 'union is the default');
+  assert.deepEqual(of('pointSize', 11).pointDitherFade, [0.2, 0.7]);
+  assert.equal(of('pointSize', 6).pointDitherFade, undefined, 'full coverage writes nothing');
+
+  const gpu = mockGPU(),
+    { canvas, restore } = installWebGPU(gpu),
+    other = await Engine.create(canvas, { backend: 'webgpu' });
+  restore();
+  const model = await parseGLTFAsync(other, glb),
+    drawnLines = [...other.plugins.get('gltf-lines').lines],
+    line = (w) => drawnLines.find((l) => l.material.width === w),
+    cloud = [...other.plugins.get('gltf-points').pointClouds].find((c) => c.material.size === 11);
+  assert.deepEqual(line(13).material.clippingPlanes, planes);
+  assert.equal(line(13).material.clipIntersection, true);
+  assert.ok(line(17) instanceof Stroke, 'a part-drawn line comes back a Stroke');
+  assert.equal(line(17).progress, 0.25);
+  assert.deepEqual(cloud.material.clippingPlanes, [planes[0]]);
+  assert.deepEqual(cloud.material.ditherFade, [0.2, 0.7]);
+  model.dispose();
+});
