@@ -88,6 +88,14 @@ pub enum JointKind {
     /// A rope over two pulleys fixed in the world at `ground_a` and `ground_b` (Planck.js's pulley joint): A's anchor's
     /// distance from `ground_a` plus `ratio` times B's from `ground_b` is held at `length`. Its impulse is `motor`.
     Pulley { ground_a: V2, ground_b: V2, length: f32, ratio: f32 },
+    /// Gears two joints on fixed carriers (Planck.js's gear joint): A's coordinate plus `ratio` times B's is held at
+    /// `constant`. A side's coordinate is its body's turn (`axis` zero, a revolute joint, wound past a full turn in
+    /// `wound`) or its anchor's travel along `axis` (world axes) from `ground` (a prismatic joint). Its impulse is `motor`.
+    Gear { ratio: f32, axis_a: V2, axis_b: V2, ground_a: V2, ground_b: V2, constant: f32, wound_a: f32, wound_b: f32 },
+    /// A soft weld (Box2D's weld joint): B held to A at `reference` (B's turn relative to A's) by a spring of
+    /// `linear_hertz` on the point and `angular_hertz` on the angle, each with its damping ratio; a hertz of 0 holds that
+    /// part with the joints' own stiffness. The point's impulse is `lower`, `upper`; the angle's `motor`.
+    Weld { reference: Rot, linear_hertz: f32, linear_damping: f32, angular_hertz: f32, angular_damping: f32 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -163,7 +171,7 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
             add(pair.along(v2(1.0, 0.0)), joint.lower);
             add(pair.along(v2(0.0, 1.0)), joint.upper);
         }
-        JointKind::Motor { .. } => {
+        JointKind::Motor { .. } | JointKind::Weld { .. } => {
             add(pair.along(v2(1.0, 0.0)), joint.lower);
             add(pair.along(v2(0.0, 1.0)), joint.upper);
             add(ANGLE, joint.motor);
@@ -180,6 +188,11 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
                 force = force.add(pull);
                 torque += pair.b.r.cross(pull);
             }
+        }
+        JointKind::Gear { ratio, axis_b, ground_b, wound_b, .. } => {
+            let (lb, ab, _) = gear_side(&pair.b, pair.centre_b, axis_b, ground_b, wound_b);
+            force = force.add(lb.scale(ratio * joint.motor));
+            torque += ab * ratio * joint.motor;
         }
     }
     (force.scale(1.0 / joint.h), torque / joint.h)
@@ -373,7 +386,9 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
         | JointKind::Spring { .. }
         | JointKind::Target { .. }
         | JointKind::Motor { .. }
-        | JointKind::Pulley { .. } => {
+        | JointKind::Pulley { .. }
+        | JointKind::Gear { .. }
+        | JointKind::Weld { .. } => {
             Locks { n: 0, rows: [none; 3], error: [0.0; 3], point: false }
         }
     }
@@ -384,7 +399,7 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
 fn locked(kind: &JointKind) -> bool {
     !matches!(
         kind,
-        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } | JointKind::Pulley { .. }
+        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } | JointKind::Pulley { .. } | JointKind::Gear { .. } | JointKind::Weld { .. }
     )
 }
 
@@ -541,7 +556,7 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             pair.push(pair.along(v2(1.0, 0.0)), joint.lower);
             pair.push(pair.along(v2(0.0, 1.0)), joint.upper);
         }
-        JointKind::Motor { .. } => {
+        JointKind::Motor { .. } | JointKind::Weld { .. } => {
             pair.push(pair.along(v2(1.0, 0.0)), joint.lower);
             pair.push(pair.along(v2(0.0, 1.0)), joint.upper);
             pair.push(ANGLE, joint.motor);
@@ -556,6 +571,11 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             if let Some((ua, _, ub, _)) = strands(pair, ground_a, ground_b) {
                 pulley_push(pair, ua, ub, ratio, -joint.motor);
             }
+        }
+        JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, wound_a, wound_b, .. } => {
+            let (la, aa, _) = gear_side(&pair.a, pair.centre_a, axis_a, ground_a, wound_a);
+            let (lb, ab, _) = gear_side(&pair.b, pair.centre_b, axis_b, ground_b, wound_b);
+            gear_push(pair, (la, aa), (lb, ab), ratio, joint.motor);
         }
     }
 }
@@ -600,6 +620,126 @@ fn pulley_rows(joint: &mut Joint, pair: &mut Pair, ground_a: V2, ground_b: V2, l
     joint.motor += impulse;
     // The impulse shortens the strands: positive impulse pulls along -u.
     pulley_push(pair, ua, ub, ratio, -impulse);
+}
+
+/// One side of a gear: its coordinate's row (the speed is lin . v + ang w) and its coordinate.
+fn gear_side(side: &Side, centre: [f64; 2], axis: V2, ground: V2, wound: f32) -> (V2, f32, f32) {
+    if axis.length_squared() == 0.0 {
+        return (V2::ZERO, 1.0, wound);
+    }
+    let d = v2((centre[0] - ground.x as f64) as f32 + side.r.x, (centre[1] - ground.y as f64) as f32 + side.r.y);
+    (axis, side.r.cross(axis), axis.dot(d))
+}
+
+/// `wound` carried on to the body's turn `q`: the turn since, within half a turn, added.
+fn wind(wound: f32, q: Rot) -> f32 {
+    let r = q.mul(Rot { c: Rot::from_angle(wound).c, s: -Rot::from_angle(wound).s });
+    wound + atan2(r.s, r.c)
+}
+
+/// Pushes a gear's impulse: A along its row, B along its row times `ratio`.
+fn gear_push(pair: &mut Pair, a: (V2, f32), b: (V2, f32), ratio: f32, impulse: f32) {
+    pair.a.v = pair.a.v.add(a.0.scale(impulse * pair.a.inv_mass));
+    pair.a.w += a.1 * impulse * pair.a.inv_i;
+    pair.b.v = pair.b.v.add(b.0.scale(ratio * impulse * pair.b.inv_mass));
+    pair.b.w += b.1 * ratio * impulse * pair.b.inv_i;
+}
+
+/// The gear's rows at the pair's pose, winding its revolute sides on: (A's row, B's row, its error).
+fn gear_rows(kind: &mut JointKind, pair: &Pair) -> Option<((V2, f32), (V2, f32), f32)> {
+    let JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } = kind else {
+        return None;
+    };
+    if axis_a.length_squared() == 0.0 {
+        *wound_a = wind(*wound_a, pair.a.q);
+    }
+    if axis_b.length_squared() == 0.0 {
+        *wound_b = wind(*wound_b, pair.b.q);
+    }
+    let (la, aa, ca) = gear_side(&pair.a, pair.centre_a, *axis_a, *ground_a, *wound_a);
+    let (lb, ab, cb) = gear_side(&pair.b, pair.centre_b, *axis_b, *ground_b, *wound_b);
+    Some(((la, aa), (lb, ab), ca + *ratio * cb - *constant))
+}
+
+/// A gear's pass: one row, soft in the biased pass (the joint spring) and rigid relaxing.
+fn gear_pass(joint: &mut Joint, pair: &mut Pair, ratio: f32, pass: &Pass) {
+    let Some((a, b, error)) = gear_rows(&mut joint.def.kind, pair) else {
+        return;
+    };
+    let k = pair.a.inv_mass * a.0.length_squared()
+        + pair.a.inv_i * a.1 * a.1
+        + ratio * ratio * (pair.b.inv_mass * b.0.length_squared() + pair.b.inv_i * b.1 * b.1);
+    if !(k > 0.0) {
+        return;
+    }
+    let speed = a.0.dot(pair.a.v) + a.1 * pair.a.w + ratio * (b.0.dot(pair.b.v) + b.1 * pair.b.w);
+    let (bias, ms, is) = if pass.biased {
+        (pass.spring.bias_rate * error, pass.spring.mass_scale, pass.spring.impulse_scale)
+    } else {
+        (0.0, 1.0, 0.0)
+    };
+    let impulse = -ms * (speed + bias) / k - is * joint.motor;
+    joint.motor += impulse;
+    gear_push(pair, a, b, ratio, impulse);
+}
+
+/// Sets a new gear's turns and constant from the bodies' poses now. A joint between bodies that do not exist is left for
+/// the world to refuse.
+pub fn gear_start(world: &World, def: &mut JointDef) {
+    let (Some(ba), Some(bb)) = (world.bodies.get(def.a as usize), world.bodies.get(def.b as usize)) else {
+        return;
+    };
+    if let JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } = &mut def.kind {
+        *wound_a = atan2(ba.xf.q.s, ba.xf.q.c);
+        *wound_b = atan2(bb.xf.q.s, bb.xf.q.c);
+        let (sa, sb) = (Side::of(ba, ba.inv_inertia, def.anchor_a), Side::of(bb, bb.inv_inertia, def.anchor_b));
+        let ca = gear_side(&sa, ba.exact_center, *axis_a, *ground_a, *wound_a).2;
+        let cb = gear_side(&sb, bb.exact_center, *axis_b, *ground_b, *wound_b).2;
+        *constant = ca + *ratio * cb;
+    }
+}
+
+/// The terms of a soft weld's part: its own spring at `hertz`, or the joints' own relaxed away when `hertz` is 0 (as
+/// Box2D's weld joint).
+fn weld_soft((hertz, damping): (f32, f32), pass: &Pass) -> Option<Soft> {
+    if hertz > 0.0 {
+        Some(joint_spring(hertz, damping, pass.h))
+    } else if pass.biased {
+        Some(pass.spring)
+    } else {
+        None
+    }
+}
+
+/// A soft weld's pass: the angle's row, then the point's two rows solved together.
+fn weld_rows(joint: &mut Joint, pair: &mut Pair, reference: Rot, linear: (f32, f32), angular: (f32, f32), pass: &Pass) {
+    let ka = pair.product(ANGLE, ANGLE);
+    if ka > 0.0 {
+        let (bias, ms, is) = match weld_soft(angular, pass) {
+            Some(soft) => (soft.bias_rate * pair.relative_angle(reference), soft.mass_scale, soft.impulse_scale),
+            None => (0.0, 1.0, 0.0),
+        };
+        let impulse = -ms * ((pair.speed(ANGLE) + bias) as f64 / ka) as f32 - is * joint.motor;
+        joint.motor += impulse;
+        pair.push(ANGLE, impulse);
+    }
+    let (rx, ry) = (pair.along(v2(1.0, 0.0)), pair.along(v2(0.0, 1.0)));
+    let (k11, k12, k22) = (pair.product(rx, rx), pair.product(rx, ry), pair.product(ry, ry));
+    let det = k11 * k22 - k12 * k12;
+    if !(det > 0.0) {
+        return;
+    }
+    let (rate, ms, is) = match weld_soft(linear, pass) {
+        Some(soft) => (soft.bias_rate, soft.mass_scale, soft.impulse_scale),
+        None => (0.0, 1.0, 0.0),
+    };
+    let c = pair.separation();
+    let (bx, by) = ((pair.speed(rx) + rate * c.x) as f64, (pair.speed(ry) + rate * c.y) as f64);
+    let old = v2(joint.lower, joint.upper);
+    let delta = v2(((k22 * bx - k12 * by) / det) as f32, ((k11 * by - k12 * bx) / det) as f32).scale(-ms).sub(old.scale(is));
+    (joint.lower, joint.upper) = (old.x + delta.x, old.y + delta.y);
+    pair.push(rx, delta.x);
+    pair.push(ry, delta.y);
 }
 
 /// A motor joint's pass: its angle row, then its point's two rows together, each driving the speed to the share
@@ -742,6 +882,10 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
             }
         }
         JointKind::Pulley { ground_a, ground_b, length, ratio } => pulley_rows(joint, pair, ground_a, ground_b, length, ratio, pass),
+        JointKind::Gear { ratio, .. } => gear_pass(joint, pair, ratio, pass),
+        JointKind::Weld { reference, linear_hertz, linear_damping, angular_hertz, angular_damping } => {
+            weld_rows(joint, pair, reference, (linear_hertz, linear_damping), (angular_hertz, angular_damping), pass)
+        }
     }
     joint.lock = lock;
 }

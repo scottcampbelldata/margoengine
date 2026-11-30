@@ -44,7 +44,20 @@ export type JointOptions2D = {
 } & (
   | { type: 'revolute'; limits?: readonly [number, number]; motor?: MotorOptions2D }
   | { type: 'prismatic'; axis: Vec2D; limits?: readonly [number, number]; motor?: MotorOptions2D }
-  | { type: 'fixed'; angleA?: number; angleB?: number }
+  | {
+      /**
+       * Welds B to A. `linearHertz` and `angularHertz` (default 0, rigid) make the weld a spring on the point and on the
+       * angle with damping ratios `linearDampingRatio` and `angularDampingRatio` (default 1): Box2D's soft weld, Planck's
+       * `frequencyHz`, for a bending plank or a wobbly stack of parts.
+       */
+      type: 'fixed';
+      angleA?: number;
+      angleB?: number;
+      linearHertz?: number;
+      angularHertz?: number;
+      linearDampingRatio?: number;
+      angularDampingRatio?: number;
+    }
   | {
       /**
        * Any mix of the three locks of a plane joint: `lockX` and `lockY` hold the anchors' offset along the first and the
@@ -129,6 +142,20 @@ export type JointOptions2D = {
       ratio?: number;
       length?: number;
     }
+  | {
+      /**
+       * Gears two joints together (Planck.js's gear joint): `jointA`'s coordinate plus `ratio` (default 1, below 0 to turn
+       * the same way) times `jointB`'s stays as it was when the gear was made. Each is a revolute joint (its coordinate
+       * the turn, radians, past any number of turns) or a prismatic joint (its travel, world units) from a fixed body to
+       * this joint's body: `jointA` holds body A, `jointB` body B. Two gears of radii rA and rB mesh at ratio rB / rA; a
+       * pinion of radius r on a rack at ratio 1 / r or -1 / r, the sign setting which way the
+       * rack runs. Removing either joint removes the gear. The anchors are not used.
+       */
+      type: 'gear';
+      jointA: Joint2D;
+      jointB: Joint2D;
+      ratio?: number;
+    }
 );
 
 const finite = (value: number, what: string): number => {
@@ -175,9 +202,18 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f[15] = finite(o.axis[1], 'axis y');
       break;
     case 'fixed': {
-      io.u[0] = 2;
       const [pa, pb] = [o.angleA ?? 0, o.angleB ?? 0];
       io.f.set([Math.cos(pa), Math.sin(pa), Math.cos(pb), Math.sin(pb)], 16);
+      const soft = [
+        finite(o.linearHertz ?? 0, 'linearHertz'),
+        finite(o.linearDampingRatio ?? 1, 'linearDampingRatio'),
+        finite(o.angularHertz ?? 0, 'angularHertz'),
+        finite(o.angularDampingRatio ?? 1, 'angularDampingRatio'),
+      ];
+      if (soft.some((x) => x < 0)) throw new RangeError('A weld has hertz and damping ratios of 0 or more.');
+      // A rigid weld is locked exactly; a soft one is solved as springs.
+      io.u[0] = soft[0] > 0 || soft[2] > 0 ? 11 : 2;
+      io.f.set(soft, 20);
       break;
     }
     case 'generic': {
@@ -242,6 +278,10 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f.set([length * k, ratio], 20);
       break;
     }
+    case 'gear':
+      // Written by Physics2D.addJoint, which reads the two joints' carriers.
+      io.u[0] = 10;
+      break;
     case 'motor':
     case 'friction': {
       io.u[0] = 7;
@@ -261,7 +301,7 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction, wheel or pulley.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction, wheel, pulley or gear.`,
       );
   }
   return unit;
@@ -298,6 +338,8 @@ export class Joint2D {
     private readonly onRemove: (joint: Joint2D) => void,
     /** Kernel metres a world unit. @internal */
     private readonly scale = 1,
+    /** The options it was made with (a gear reads its joints' carriers from them). @internal */
+    readonly spec?: JointOptions2D,
   ) {}
   /** A target joint's target: moves where it pulls body B's anchor to (world units), and wakes the bodies. */
   setTarget(target: Vec2D): this {

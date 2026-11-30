@@ -428,6 +428,8 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
   private readonly events: Array<[keyof Physics2DEventMap, unknown]> = [];
   /** Joints with a break threshold: force (N) and torque (N m). */
   private readonly breakable = new Map<Joint2D, [number, number]>();
+  /** Each gear with the two joints it gears. */
+  private gears: Array<[Joint2D, Joint2D, Joint2D]> = [];
   private dispatching = false;
   private syncAlpha = 1;
   private gravityValue: [number, number];
@@ -1351,8 +1353,11 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       const [x, y] = worldOf(body, anchor?.[0] ?? 0, anchor?.[1] ?? 0);
       return Math.hypot(x - ground[0], y - ground[1]);
     };
+    const gear = options.type === 'gear' ? this.gearSides(bodyA, bodyB, options.jointA, options.jointB) : undefined;
     const written =
-      options.type === 'target'
+      gear !== undefined
+        ? { ...options, anchorA: gear.anchorA, anchorB: gear.anchorB }
+        : options.type === 'target'
         ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
         : options.type === 'pulley' && options.length === undefined
           ? {
@@ -1363,6 +1368,12 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
             }
           : options;
     const unit = writeJoint(this.kernel, written, this.scale);
+    if (gear !== undefined && options.type === 'gear') {
+      const ratio = options.ratio ?? 1;
+      if (!Number.isFinite(ratio) || ratio === 0) throw new RangeError(`A gear ratio is a finite number other than 0; got ${ratio}.`);
+      // The ratio in kernel units: a prismatic side's travel is k times its world units.
+      this.kernel.io(32).f.set([...gear.axisA, ...gear.axisB, ...gear.groundA, (ratio * gear.unitA) / gear.unitB, ...gear.groundB], 14);
+    }
     const handle = this.kernel.ok(
       this.kernel.exports.joint_create(this.handle, bodyA.handle, bodyB.handle, options.collide === true ? 1 : 0),
     );
@@ -1376,8 +1387,10 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       unit,
       (j) => this.removeJoint(j),
       this.scale,
+      written,
     );
     this.joints.add(joint);
+    if (options.type === 'gear') this.gears.push([joint, options.jointA, options.jointB]);
     const breakForce = options.breakForce ?? Infinity,
       breakTorque = options.breakTorque ?? Infinity;
     if (!(breakForce > 0) || !(breakTorque > 0))
@@ -1403,6 +1416,52 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
   removeJoint(joint: Joint2D): void {
     if (!this.joints.delete(joint)) return;
     joint.free();
+    // A gear goes with either joint it gears.
+    const gone = this.gears.filter(([gear, a, b]) => gear === joint || a === joint || b === joint);
+    if (gone.length === 0) return;
+    this.gears = this.gears.filter((g) => !gone.includes(g));
+    for (const [gear] of gone) this.removeJoint(gear);
+  }
+
+  /** A gear's two sides from the joints it gears: each joint's carrier is fixed and holds this gear's body. */
+  private gearSides(bodyA: Body2D, bodyB: Body2D, jointA: Joint2D, jointB: Joint2D) {
+    const side = (joint: Joint2D, body: Body2D, name: string) => {
+      const spec = joint.spec;
+      if (!this.joints.has(joint) || spec === undefined)
+        throw new MargoError('state', `${name} must be a joint of this Physics2D and not removed.`);
+      if (spec.type !== 'revolute' && spec.type !== 'prismatic')
+        throw new TypeError(`${name} is a ${spec.type} joint; a gear gears revolute and prismatic joints.`);
+      if (joint.bodyB !== body)
+        throw new TypeError(`${name}'s body B must be the gear's own body ${name === 'jointA' ? 'A' : 'B'}.`);
+      const carrier = joint.bodyA;
+      if (carrier.type !== 'fixed')
+        throw new TypeError(`${name}'s body A (its carrier) must be a fixed body; a gear on a moving carrier is not supported.`);
+      const anchor: Vec2D = spec.anchorB ?? [0, 0],
+        k = this.scale;
+      if (spec.type === 'revolute') return { anchor, axis: [0, 0], ground: [0, 0], unit: 1 };
+      const [ax, ay] = spec.axis,
+        length = Math.hypot(ax, ay),
+        r = carrier.rotation,
+        [gx, gy] = worldOf(carrier, spec.anchorA?.[0] ?? 0, spec.anchorA?.[1] ?? 0);
+      return {
+        anchor,
+        axis: [(Math.cos(r) * ax - Math.sin(r) * ay) / length, (Math.sin(r) * ax + Math.cos(r) * ay) / length],
+        ground: [gx * k, gy * k],
+        unit: k,
+      };
+    };
+    const a = side(jointA, bodyA, 'jointA'),
+      b = side(jointB, bodyB, 'jointB');
+    return {
+      anchorA: a.anchor,
+      anchorB: b.anchor,
+      axisA: a.axis,
+      axisB: b.axis,
+      groundA: a.ground,
+      groundB: b.ground,
+      unitA: a.unit,
+      unitB: b.unit,
+    };
   }
 
   /**

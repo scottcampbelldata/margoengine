@@ -608,9 +608,17 @@ pub extern "C" fn joint_create(handle: i32, a: u32, b: u32, collide: u32) -> i32
             7 => JointKind::Motor { angle: f(20), max_force: f(21), max_torque: f(22), correction: f(23) },
             8 => JointKind::Wheel { axis: point(14), hertz: f(20), damping: f(21), limits, motor },
             9 => JointKind::Pulley { ground_a: point(14), ground_b: point(16), length: f(20), ratio: f(21) },
+            11 => {
+                let (angle_a, angle_b) = (Rot::from_pair(f(16), f(17)), Rot::from_pair(f(18), f(19)));
+                let reference = angle_a.mul(Rot { c: angle_b.c, s: -angle_b.s });
+                JointKind::Weld { reference, linear_hertz: f(20), linear_damping: f(21), angular_hertz: f(22), angular_damping: f(23) }
+            }
+            10 => JointKind::Gear { ratio: f(20), axis_a: point(14), axis_b: point(16), ground_a: point(18), ground_b: point(21), constant: 0.0, wound_a: 0.0, wound_b: 0.0 },
             _ => return Err(PhysicsError::InvalidParameter),
         };
-        w.create_joint(&JointDef { kind, a, b, anchor_a: point(1), anchor_b: point(3), collide: collide != 0 }).map(|id| id as i32)
+        let mut def = JointDef { kind, a, b, anchor_a: point(1), anchor_b: point(3), collide: collide != 0 };
+        crate::joint::gear_start(w, &mut def);
+        w.create_joint(&def).map(|id| id as i32)
     })
 }
 

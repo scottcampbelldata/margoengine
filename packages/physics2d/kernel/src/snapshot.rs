@@ -326,6 +326,26 @@ impl World {
                         w.f32(v);
                     }
                 }
+                JointKind::Weld { reference, linear_hertz, linear_damping, angular_hertz, angular_damping } => {
+                    w.u8(11);
+                    w.f32(reference.c);
+                    w.f32(reference.s);
+                    w.f32(linear_hertz);
+                    w.f32(linear_damping);
+                    w.f32(angular_hertz);
+                    w.f32(angular_damping);
+                }
+                JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } => {
+                    w.u8(10);
+                    w.f32(ratio);
+                    w.v2(axis_a);
+                    w.v2(axis_b);
+                    w.v2(ground_a);
+                    w.v2(ground_b);
+                    w.f32(constant);
+                    w.f32(wound_a);
+                    w.f32(wound_b);
+                }
                 JointKind::Pulley { ground_a, ground_b, length, ratio } => {
                     w.u8(9);
                     w.v2(ground_a);
@@ -549,6 +569,23 @@ impl World {
                 4 => JointKind::Spring { rest_length: r.f32()?, stiffness: r.f32()?, damping: r.f32()? },
                 6 => JointKind::Target { hertz: r.f32()?, damping: r.f32()?, max_force: r.f32()? },
                 7 => JointKind::Motor { angle: r.f32()?, max_force: r.f32()?, max_torque: r.f32()?, correction: r.f32()? },
+                11 => JointKind::Weld {
+                    reference: Rot { c: r.f32()?, s: r.f32()? },
+                    linear_hertz: r.f32()?,
+                    linear_damping: r.f32()?,
+                    angular_hertz: r.f32()?,
+                    angular_damping: r.f32()?,
+                },
+                10 => JointKind::Gear {
+                    ratio: r.f32()?,
+                    axis_a: r.v2()?,
+                    axis_b: r.v2()?,
+                    ground_a: r.v2()?,
+                    ground_b: r.v2()?,
+                    constant: r.f32()?,
+                    wound_a: r.f32()?,
+                    wound_b: r.f32()?,
+                },
                 9 => JointKind::Pulley { ground_a: r.v2()?, ground_b: r.v2()?, length: r.f32()?, ratio: r.f32()? },
                 8 => {
                     let (axis, hertz, damping) = (r.v2()?, r.f32()?, r.f32()?);

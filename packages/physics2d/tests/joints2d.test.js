@@ -254,3 +254,101 @@ test('a pulley is an Atwood machine: the heavier side falls at (m2 - m1) g / (m1
     physics.dispose();
   }
 });
+
+test('a gear meshes two revolute joints at rB / rA through many turns, the torque spinning the pair as one inertia', () => {
+  // Discs of radius 1 and 2 on fixed axles, ratio 2: thetaA + 2 thetaB is held, so a torque T on A turns it at
+  // T / (I_A + I_B / 4). Ten turns in, the relation still holds (the gear winds past each full turn).
+  const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
+    disc = (x, radius, mass) => {
+      const axle = physics.addBody(null, { type: 'fixed', position: [x, 0], colliders: [] }),
+        body = physics.addBody(null, {
+          position: [x, 0],
+          colliders: { shape: 'circle', radius, mass, collisionGroups: 0 },
+        });
+      return [body, physics.addJoint(axle, body, { type: 'revolute' })];
+    },
+    [a, axleA] = disc(0, 1, 2),
+    [b, axleB] = disc(3, 2, 4),
+    gear = physics.addJoint(a, b, { type: 'gear', jointA: axleA, jointB: axleB, ratio: 2 }),
+    inertia = 0.5 * 2 * 1 + (0.5 * 4 * 4) / 4,
+    torque = 6;
+  let turned = 0;
+  a.applyTorque(torque);
+  for (let f = 0; f < 60 * 8; f++) {
+    physics.step();
+    turned += a.angularVelocity / 60;
+  }
+  const alpha = a.angularVelocity / 8;
+  assert.ok(Math.abs(alpha / (torque / inertia) - 1) < 1e-3, `${alpha} against ${torque / inertia} rad/s^2`);
+  assert.ok(turned > 19 * Math.PI, `${turned / (2 * Math.PI)} turns`);
+  assert.ok(Math.abs(a.angularVelocity + 2 * b.angularVelocity) < 1e-4 * a.angularVelocity);
+  const drift = a.rotation + 2 * b.rotation;
+  assert.ok(Math.abs(Math.sin(drift)) < 1e-3 && Math.cos(drift) > 0, `thetaA + 2 thetaB drifted to ${drift} rad`);
+  // Removing a joint it gears removes the gear.
+  physics.removeJoint(axleB);
+  assert.ok(gear.isRemoved);
+  physics.dispose();
+});
+
+test('a gear on a rack and pinion: a hanging rack falls at m g / (m + I / r^2), at any pixelsPerMeter', () => {
+  for (const ppm of [1, 100]) {
+    const g = 9.81,
+      physics = new Physics2D(null, { pixelsPerMeter: ppm }),
+      r = 0.5,
+      ground = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] }),
+      pinion = physics.addBody(null, {
+        position: [0, 0],
+        colliders: { shape: 'circle', radius: r * ppm, mass: 1, collisionGroups: 0 },
+      }),
+      rack = physics.addBody(null, {
+        position: [r * ppm, 0],
+        colliders: { shape: 'box', width: 0.1 * ppm, height: 2 * ppm, mass: 2, collisionGroups: 0 },
+      }),
+      axle = physics.addJoint(ground, pinion, { type: 'revolute' }),
+      slide = physics.addJoint(ground, rack, { type: 'prismatic', axis: [0, 1], anchorA: [r * ppm, 0] });
+    physics.addJoint(pinion, rack, { type: 'gear', jointA: axle, jointB: slide, ratio: -1 / (r * ppm) });
+    for (let f = 0; f < 6; f++) physics.step();
+    const before = rack.linearVelocity[1],
+      spin = pinion.angularVelocity;
+    for (let f = 0; f < 30; f++) physics.step();
+    const accel = (rack.linearVelocity[1] - before) / 0.5 / ppm,
+      exact = (2 * g) / (2 + (0.5 * 1 * r * r) / (r * r));
+    assert.ok(Math.abs(accel / exact - 1) < 1e-3, `${ppm} px/m: ${accel} against ${exact} m/s^2`);
+    // The pinion rolls along the rack: its rim keeps the rack's speed.
+    assert.ok(Math.abs(pinion.angularVelocity * r * ppm - rack.linearVelocity[1]) < 1e-3 * rack.linearVelocity[1], `${spin}`);
+    physics.dispose();
+  }
+});
+
+test("a soft weld is a spring of its hertz: a twisted disc rings at angularHertz, a hung one sags g / (2 pi linearHertz)^2", () => {
+  // Box2D's soft weld: a hertz is the natural frequency of the spring on that part's own effective mass. The disc's anchor
+  // is its centre, so the angle and the point are apart: it rings at 2 Hz undamped (within 0.5 percent, the implicit
+  // spring's (w h)^2 / 12 shift and the crossings' interpolation) and sags to g / w^2 critically damped (within 0.1 percent).
+  const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 9.81] }),
+    holder = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] }),
+    disc = (x, rotation) =>
+      physics.addBody(null, {
+        position: [x, 0],
+        rotation,
+        colliders: { shape: 'circle', radius: 0.2, mass: 1, collisionGroups: 0 },
+      }),
+    twisted = disc(0, 0.3),
+    hung = disc(1, 0);
+  physics.addJoint(holder, twisted, { type: 'fixed', angularHertz: 2, angularDampingRatio: 0 });
+  physics.addJoint(holder, hung, { type: 'fixed', anchorA: [1, 0], linearHertz: 2, linearDampingRatio: 1 });
+  const crossings = [];
+  let last = twisted.rotation;
+  for (let f = 0; f < 240; f++) {
+    physics.step();
+    const now = twisted.rotation;
+    if (last * now < 0) crossings.push((f + 1 - now / (now - last)) / 60);
+    last = now;
+  }
+  const period = (crossings.at(-1) - crossings[0]) / ((crossings.length - 1) / 2);
+  assert.ok(Math.abs(period / 0.5 - 1) < 5e-3, `${period} s against 0.5 s`);
+  assert.ok(Math.hypot(...twisted.position) < 1e-3, 'the rigid point holds');
+  const sag = 9.81 / (4 * Math.PI) ** 2;
+  assert.ok(Math.abs(hung.position[1] / sag - 1) < 1e-3, `${hung.position[1]} m against ${sag} m`);
+  assert.ok(Math.abs(hung.rotation) < 1e-4, 'the rigid angle holds');
+  physics.dispose();
+});

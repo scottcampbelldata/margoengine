@@ -2083,6 +2083,14 @@ fn validate_joint_def(def: &JointDef) -> Result<(), PhysicsError> {
             // Positive infinity is an unbounded pull, as a motor's.
             if max_force.is_nan() || max_force < 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
         }
+        JointKind::Weld { reference, linear_hertz, linear_damping, angular_hertz, angular_damping } => {
+            if ![reference.c, reference.s, linear_hertz, linear_damping, angular_hertz, angular_damping].iter().all(|x| x.is_finite()) { return Err(PhysicsError::NotFinite); }
+            if linear_hertz < 0.0 || linear_damping < 0.0 || angular_hertz < 0.0 || angular_damping < 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
+        }
+        JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, .. } => {
+            if ![axis_a, axis_b, ground_a, ground_b].iter().all(|&p| finite_vector(p)) || !ratio.is_finite() || !constant.is_finite() { return Err(PhysicsError::NotFinite); }
+            if ratio == 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
+        }
         JointKind::Pulley { ground_a, ground_b, length, ratio } => {
             if !finite_vector(ground_a) || !finite_vector(ground_b) || !length.is_finite() || !ratio.is_finite() { return Err(PhysicsError::NotFinite); }
             if !(length > 0.0) || !(ratio > 0.0) { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
