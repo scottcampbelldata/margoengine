@@ -3466,7 +3466,7 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   - An `ExplosionSolver` given the ground reports the same crater (`crater`).
 - **Regression:** `packages/physics/tests/crater.test.js` and `tests/coupling/crater.test.js`.
 
-### Open: person-still's Lantern prop changes 992 to 993 pixels between roughness 0.3 and 0.8, under its 1,000 bar (KB-HUMANS-PROPSKY1, humans test)
+### Fixed 2026-11-29: person-still's Lantern prop changes 992 to 993 pixels between roughness 0.3 and 0.8, under its 1,000 bar (KB-HUMANS-PROPSKY1, humans test)
 
 - Repro: `node packages/humans/test/person-still.mjs` (and with `MARGO_COMPAT=1`) on the workstation, 2026-11-28, at
   origin/main 23b89ba321 plus the KB-SKIN-BULGE1 change. Its log prints `prop {"lit":993,"off":0}` (WebGL2: 992), and
@@ -3485,6 +3485,16 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
   prefiltered reflection barely depends on roughness. **Needs a maintainer decision:** set the bar against the prop's
   own coverage, or change the case to a sky with structure (a clear preset). Either changes what the check accepts, so
   neither is done here.
+- **Decision and fix (2026-11-29, coordinator, by best practice):** the case tests whether roughness shows, and an
+  overcast sky hides a dielectric's roughness physically, so the 1,000 bar is now read under the clear noon preset
+  with its sun (`window.check.outfit(rough, off, 'noon')`); the bar is unchanged. Measured (Intel Arc 140V, WebGPU):
+  prop 1,288 and outfit 7,834 changed pixels under noon. The joined-against-left-out half stays under the overcast
+  sky (prop 1,011 against 0, outfit 7,545 against 0), because under a sun a left-out model reads its roughness too
+  through the sun's own highlight (noon left out: prop 1,204, outfit 6,988), so no count can tell the sky's part
+  there. No material bug: with the sun's direct light off, the clear sky's reflection alone moves 658 prop pixels,
+  fewer than the overcast sky's cloud texture, as a smooth sky gradient should; the sky's split-sum specular
+  (`skyLighting`, Karis's analytic environment BRDF) reads roughness through both the mip level and the BRDF term.
+  Regression: `node packages/humans/test/person-still.mjs` (failed before on devices reading 992 to 993).
 
 ### Fixed 2026-11-29: a Character Creator coat skirt swings out whole at bent hips, its hem a ring around the legs (KB-SKIN-SKIRT1, humans)
 

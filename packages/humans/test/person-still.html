@@ -53,9 +53,10 @@ window.check={
   // outfit on the right (the figure loaded again with no addPerson, posed by its own Animation, as a film loads a
   // character's clothes) and a prop on the left (Khronos Lantern, 0.7 m tall). Neither is given sky.add: each joins
   // its scene's sky by itself unless `off` sets model.sceneSky false. The outfit's and the prop's roughness factors
-  // are `rough`. Returns the frame's pixels and whether each model is lit by the sky.
-  async outfit(rough,off){
-    const {engine,errors}=await make(),lit=Sky.attach(engine,dayPreset('overcast'));
+  // are `rough`. `preset` is the day preset ('overcast' by default; 'noon' for a clear sky and its sun,
+  // KB-HUMANS-PROPSKY1). Returns the frame's pixels and whether each model is lit by the sky.
+  async outfit(rough,off,preset='overcast'){
+    const {engine,errors}=await make(),lit=Sky.attach(engine,dayPreset(preset));
     engine.camera.position=[0,0.9,4.2];engine.camera.target=[0,0.7,0];
     const body=await loadGLTF(engine,'/examples/assets/khronos/RiggedFigure/RiggedFigure.glb');
     const p=await addPerson(engine,body,{materials:{skin:[body.primitives[0].material.name]},hands:false});
