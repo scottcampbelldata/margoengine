@@ -1,0 +1,74 @@
+// Checks that the asset library holds every input the films load, before a render starts. The films name their
+// library files through `libraryAsset('<path>')` (assets.js); this scans the film sources for those paths, checks
+// each one under the library's showcase-films folder (library.mjs) and, for a missing one, looks one folder down for
+// it, the misplacement that once kept seven films from rendering (the inputs copied under `inputs/`).
+//   node examples/showcase-films/check-inputs.mjs     exits 1 and lists what is missing
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { libraryRoot } from './library.mjs';
+
+const call = /\blibraryAsset\(\s*(['`])([^'`]*)\1?/g;
+
+/**
+ * The library paths one film source names: whole files (`north-yard/a.glb`), folders (`technical-films/`) and the
+ * folder before a computed part (`showcase-12-15-inputs/${name}` and `'technical-films/wood-floor-' + x` give the
+ * folder). Sorted, without repeats.
+ * @param {string} source
+ * @returns {{ path: string, folder: boolean }[]}
+ */
+export function libraryPaths(source) {
+  const found = new Map();
+  for (const [, quote, text] of source.matchAll(call)) {
+    const literal = quote === '`' ? text.split('${')[0] : text,
+      whole = !(quote === '`' && text.includes('${')) && !literal.endsWith('/') && !literal.endsWith('-'),
+      path = whole ? literal : literal.slice(0, literal.lastIndexOf('/') + 1);
+    if (!path) continue;
+    found.set(path, { path, folder: !whole });
+  }
+  return [...found.values()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/**
+ * The paths of `paths` missing under `root`, each with `elsewhere`: the subfolder of `root` that holds it instead,
+ * if one does (one level down).
+ * @param {string} root
+ * @param {{ path: string, folder: boolean }[]} paths
+ */
+export function missingInputs(root, paths) {
+  const subfolders = existsSync(root)
+    ? readdirSync(root).filter((name) => statSync(join(root, name)).isDirectory())
+    : [];
+  const holds = (base, { path, folder }) => {
+    const full = join(base, path);
+    return existsSync(full) && statSync(full).isDirectory() === folder;
+  };
+  return paths
+    .filter((p) => !holds(root, p))
+    .map((p) => ({ ...p, elsewhere: subfolders.find((name) => holds(join(root, name), p)) ?? null }));
+}
+
+/** Every film source's library paths, keyed by path, with the films that name each. */
+export function filmInputs(folder = dirname(fileURLToPath(import.meta.url))) {
+  const all = new Map();
+  for (const name of readdirSync(folder).filter((n) => n.endsWith('.js')).sort())
+    for (const p of libraryPaths(readFileSync(join(folder, name), 'utf8'))) {
+      const entry = all.get(p.path) ?? { ...p, films: [] };
+      entry.films.push(name);
+      all.set(p.path, entry);
+    }
+  return [...all.values()];
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  const root = libraryRoot(),
+    paths = filmInputs(),
+    missing = missingInputs(root, paths);
+  for (const m of missing)
+    console.error(
+      `missing ${m.path} (${m.films.join(', ')})` +
+        (m.elsewhere ? `: it is under ${m.elsewhere}/; move or link it to the library's showcase-films folder` : ''),
+    );
+  console.log(`${paths.length - missing.length} of ${paths.length} film inputs present in ${root}`);
+  process.exitCode = missing.length ? 1 : 0;
+}

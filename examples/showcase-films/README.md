@@ -135,6 +135,14 @@ The inputs each film's section below says to prepare go under the same root, kee
 section names `test-results/four-demos-inputs` or `test-results/showcase-12-15-inputs`, put those folders under the asset
 root instead (the prepare scripts take the folder as an argument).
 
+Before rendering, check that the library holds every input the films load:
+
+```sh
+node examples/showcase-films/check-inputs.mjs
+```
+
+It lists each missing path with the films that load it, and names the subfolder that holds it instead when the inputs were copied one folder too deep (as under an `inputs/` folder), and exits 1 if anything is missing.
+
 ## Running the films
 
 Build packages with `npm run build:packages` from the verified public main base. With the repository examples server running, open `/examples/showcase-films/<film>.html` using the matching `*.shot.json` filename without its extension. Add `?backend=webgl2` to run a film on the WebGL2 compatibility layer (WebGPU is the default). The interactive player is silent. The exported films have individually edited stereo mixes. Each shot file renders its canvas at twice the frame (`supersample` 2) with 4x MSAA (Last Tram one sample while KB-WEATHER-RAINREPEAT1 is open), and lays the captions and end card over the frame after the resolve (`page.overlay`, docs/shots.md).
