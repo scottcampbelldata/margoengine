@@ -175,6 +175,15 @@ const GRAVITY = 9.81,
 /** A puff's width as a share of the column's: about half in a heated plume (Bhat and Narasimha 1996). */
 export const DEFAULT_EDDY = 0.5;
 /**
+ * The smallest puff over the largest by default (`SmokeOptions.sizeRange`). A turbulent plume's billows are not one
+ * size: its edge is a fractal surface of dimension 2.36 measured in jets, wakes, mixing layers and boundary layers
+ * (K. R. Sreenivasan and C. Meneveau, "The fractal facets of turbulence", J. Fluid Mech. 173:357-386, 1986), so the
+ * count of billows goes as s^(2 - D) from the large eddies ({@link DEFAULT_EDDY} of the column) down. Below an eighth
+ * of the eddy the puff's own edge noise (`detail`) draws the finer scales, so the puffs stop there: the cut is a model
+ * choice, the law between is measured (KB-VFX-PUFFSIZES1).
+ */
+export const SMOKE_SIZE_RANGE = 1 / 8;
+/**
  * A round plume's turbulence at its centreline as a share of the mean rise speed, the three components' rms
  * sqrt((u'^2 + 2 v'^2) / 3) of Shabbir and George's 0.32 along the rise and 0.19 across it (1994; George, Alpert and
  * Tamanini 1977 measured 0.28 along it).
@@ -714,7 +723,7 @@ export interface SmokeOptions {
    * Meneveau 1986; `curves.sizeRange` of `@margoengine/vfx/curves`). The sizes are scaled so the mean puff keeps the
    * eddy's area, so `rate` puffs still cover the column as one size did and a dense column stays opaque, and each puff
    * carries soot as its size, so the column's mean darkness stays what `opacity` set. At 1/8 they run from 0.22 to 1.75
-   * times the eddy. Read every frame. Default 1 (every puff the eddy's size).
+   * times the eddy. Read every frame. Default {@link SMOKE_SIZE_RANGE} (1/8); 1 draws every puff the eddy's size.
    */
   sizeRange?: number;
   /** Smoke colour, linear RGB 0..1. Default [0.3, 0.29, 0.28] (wood smoke grey). */
@@ -947,7 +956,7 @@ export class Smoke implements EnginePlugin {
         alpha: this.alpha,
         survive: this.survive,
         spacing: smokeSpacing(this.lifetime),
-        sizeRange: options.sizeRange ?? 1,
+        sizeRange: options.sizeRange ?? SMOKE_SIZE_RANGE,
       },
       // Fine lumps on each puff's soft edge, the clouds' band-limited noise (KB-VFX-SMOKEROD1, part 3).
       detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
@@ -1059,7 +1068,7 @@ export class Smoke implements EnginePlugin {
     unit(o.turbulence ?? 1, 'turbulence', 0, 1000);
     unit(o.dilution ?? 1, 'dilution', 0, 1);
     unit(o.retire ?? 1, 'retire', 0, 1);
-    unit(o.sizeRange ?? 1, 'sizeRange', 1 / 64, 1);
+    unit(o.sizeRange ?? SMOKE_SIZE_RANGE, 'sizeRange', 1 / 64, 1);
     unit(this.ambient(), 'ambient', 0, 100);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
       eddy = unit(this.eddy(), 'eddy', 0.05, 1),
@@ -1331,7 +1340,7 @@ export class Smoke implements EnginePlugin {
     this.calm(eo.wind);
     this.write();
     // The billows' size spread, read every frame (the curves feature writes it with the curves).
-    if (eo.curves) (eo.curves as { sizeRange?: number }).sizeRange = o.sizeRange ?? 1;
+    if (eo.curves) (eo.curves as { sizeRange?: number }).sizeRange = o.sizeRange ?? SMOKE_SIZE_RANGE;
     const radius = this.radius();
     eo.position = this.at;
     eo.velocity = this.velocity;

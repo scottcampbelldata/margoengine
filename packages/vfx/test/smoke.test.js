@@ -31,6 +31,7 @@ import {
   VISIBLE_CONTRAST,
   prewarmSchedule,
   smokeSpacing,
+  SMOKE_SIZE_RANGE,
 } from '../dist/smoke.js';
 import { curves as curvesFeature } from '../dist/curves.js';
 import { evaluateNodes } from '../dist/nodes.js';
@@ -1263,5 +1264,24 @@ test('KB-VFX-PUFFSIZES1: sizeRange spreads the puffs by the billow law and keeps
   smoke.options.sizeRange = 2;
   assert.throws(() => h.frame(), /sizeRange/);
   smoke.dispose();
+  h.cleanup();
+});
+
+// KB-VFX-PUFFSIZES1, the default (manager's ruling 2026-11-30: the package owns good defaults): a column left alone
+// spreads its puffs over the billow sizes, an eighth to the eddy, and `sizeRange: 1` still gives one size.
+test('KB-VFX-PUFFSIZES1: an unconfigured Smoke spreads its puffs an eighth to the eddy; 1 keeps one size', () => {
+  assert.equal(SMOKE_SIZE_RANGE, 1 / 8);
+  const h = optionalGPU(),
+    plain = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false }),
+    one = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, sizeRange: 1 });
+  assert.equal(plain.effect.options.curves.sizeRange, 1 / 8, 'at attach');
+  h.frame();
+  assert.equal(plain.effect.options.curves.sizeRange, 1 / 8, 'every frame');
+  assert.equal(one.effect.options.curves.sizeRange, 1);
+  plain.options.sizeRange = undefined;
+  h.frame();
+  assert.equal(plain.effect.options.curves.sizeRange, 1 / 8, 'a row cleared gives the default back');
+  plain.dispose();
+  one.dispose();
   h.cleanup();
 });

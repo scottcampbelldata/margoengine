@@ -41,6 +41,8 @@ export const SMOKE_FADE_IN = 1;
 
 export const SMOKE_ROUGHNESS = 0.05;
 
+export const SMOKE_SIZE_RANGE: number;
+
 export const STABLE_CALM_RISE = 5;
 
 export const STABLE_WIND_RISE = 2.9;

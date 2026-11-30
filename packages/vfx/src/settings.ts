@@ -606,6 +606,16 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     "How much of the plume's eddy merging is kept: 1 retires puffs as the column grows and the survivors carry their soot, so it stays lumpy and dense high up; 0 keeps every puff (an even haze).",
   ),
   mn(
+    'sizeRange',
+    'look',
+    1 / 8,
+    1 / 64,
+    1,
+    0.005,
+    '',
+    "The smallest puff over the largest: the billows' sizes follow a plume's fractal edge (D 2.36, Sreenivasan and Meneveau 1986), keeping the cover and darkness. 1 draws every puff the eddy's size.",
+  ),
+  mn(
     'glow',
     'look',
     1,
@@ -675,6 +685,7 @@ const SMOKE_NUMBERS = [
   'dilution',
   'turbulence',
   'retire',
+  'sizeRange',
   'glow',
 ] as const;
 // The rows a fire front owns on each of its columns: the heat and the radius of the burning ground of its segment.

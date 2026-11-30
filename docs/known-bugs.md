@@ -405,6 +405,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   breaks into finer wisps; its inside is the same flat black either way, so fr057's plain interior comes from the
   column's dark opaque shading (no light inside or on its sunward side), not from puff size: still open. fr060's blast
   cloud is `Clouds`, byte-identical at either setting: its own spread is still open.
+- **Progress (2026-11-30, lane A, step 2, manager ruling):** `Smoke`'s default `sizeRange` is now `SMOKE_SIZE_RANGE`,
+  1/8 (the option stays; `sizeRange: 1` gives one size; cover and mean optical depth unchanged). The billow law is
+  measured (D 2.36, Sreenivasan and Meneveau 1986); the eighth, where the edge noise takes over, is a model choice. The
+  smoke settings table gains a `sizeRange` row. Shots it changes (every `Smoke` that did not set it): the Fauld tunnel
+  fires and yard smoke (fr053, fr091 to fr099, fr119, fr122, fr129), the timber-valley fire front's columns
+  (fire-line, aftermath and any stage that draws the front), the cabin hearth's chimney smoke (cabin-* shots, which
+  draw a `Fire`), and any page with a `Fire`, `FireFront` or `Gunfire` smoke column. The Fauld blast fires (fr057,
+  fr060) already set 1/8 and do not change. Test: "an unconfigured Smoke spreads its puffs an eighth to the eddy" in
+  `packages/vfx/test/smoke.test.js`. Still open: fr057's flat black interior (column shading) and `Clouds`' spread.
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 

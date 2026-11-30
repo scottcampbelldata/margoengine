@@ -82,8 +82,9 @@ the frame it must show (the shader's hash of its birth angle for `'random'`, its
   random number by a turbulent plume's billow law (count as s^(2 - D), D = 2.36: Sreenivasan and Meneveau, J. Fluid
   Mech. 173, 1986) and scaled by 1 / sqrt(<s^2>), so the mean area, and so the cover, stays what one size gave; each
   particle's opacity goes as its size (1 - (1 - alpha)^(s / <s^3>)), so the mean optical depth stays too. At 1/8 the
-  sizes run 0.22 to 1.75 times `size`. Whether it is set is read at attach, its value every frame. `Smoke`'s
-  `sizeRange` passes it (KB-VFX-PUFFSIZES1).
+  sizes run 0.22 to 1.75 times `size`. Whether it is set is read at attach, its value every frame. Left out, every
+  particle keeps one size. `Smoke`'s `sizeRange` passes it, and `Smoke` sets it by default to `SMOKE_SIZE_RANGE`
+  (1/8), so a column's puffs span its billow sizes; pass `sizeRange: 1` for one size (KB-VFX-PUFFSIZES1).
 
 Set at least one; a curve left out keeps the stock size or fade. Which curves are set is read at attach, their numbers
 every frame. The shader samples them in the billboard stage only (one 544-byte uniform), so the simulation is unchanged.
@@ -1266,10 +1267,11 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   survivors carry the retired puffs' cover: puffs lie at random, so the light a column lets through on average is
   exp(-lambda alpha) for lambda puffs of opacity alpha crossing a sight line, and a survivor drawn at alpha / s keeps
   it, with no more retired than opaque survivors can cover (an opaque column retires none, KB-VFX-SMOKEORDER1). Rise
-  and width are unchanged (`retire`, default 1; 0 keeps every puff). `sizeRange` (1/64..1, default 1) spreads the
-  puffs over a plume's billow sizes, from the eddy's 1.75 times down to its 0.22 at 1/8, keeping the column's cover,
-  its darkness and what `rate` means (`curves.sizeRange` above): a big column's inside then holds billows of every size
-  instead of equal balls.
+  and width are unchanged (`retire`, default 1; 0 keeps every puff). `sizeRange` (1/64..1, default `SMOKE_SIZE_RANGE`, 1/8)
+  spreads the puffs over a plume's billow sizes, from the eddy's 1.75 times down to its 0.22 at 1/8, keeping the
+  column's cover, its darkness and what `rate` means (`curves.sizeRange` above): a big column's inside holds billows of
+  every size instead of equal balls. The law between the sizes is measured (D 2.36); the eighth is where each puff's
+  edge noise takes over. `sizeRange: 1` draws every puff the eddy's size.
 
   ```js
   import {Engine} from 'margoengine/core';
