@@ -131,6 +131,7 @@ export interface PlacementOptions {
     readonly conflicts?: Readonly<Record<string, number>>;
     readonly exclusions?: readonly Exclusion[];
     readonly graph?: PlacementGraph;
+    readonly seed?: number;
 }
 
 // Not exported from this entry, but used by the exports above:

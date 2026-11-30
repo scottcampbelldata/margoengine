@@ -712,7 +712,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stand at an even density over each spray's outline (an R2 sequence a band, every prefix an even thinning: Cook,
   Halstead, Planck and Ryu 2007, https://doi.org/10.1145/1276377.1276476), inside the outline's lowest point, reach
   and the stem, and their count is the least whose side gap meets the crown's Beer gap (`crownGap` with a key a
-  triangle). Where that count passes 11,500 near triangles the fronds grow until it fits: a mature Douglas-fir's by
+  triangle). Where that count passed 11,500 near triangles the fronds grew until it fit (until KB-PROCEDURAL-SHOOTSCALE2): a mature Douglas-fir's by
   10 percent, an old one's 1.6 times, a mature cedar's 1.9 times and an old one's 5.1 times; a short branch cuts them
   to its outline (white pine and larch saplings). The near sprays no longer widen (`breadth[0]` 1, new
   `ConiferSprays.fronds`). The cut-out's outline takes the triangle's chord, so its density cap is 1.068 at 256 (1.138
@@ -725,12 +725,53 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   3.4 / 1.9, the same total (6 lone pixels only in main, 6 only in this): one-pixel sky slivers at the threshold where
   the middle ring's breadth re-solves against a near gap that moved by up to 0.004. Creek crown fill at 265 m 0.58 /
   0.72, unchanged: those crowns are the middle ring.
-- **Not fixed here:** the old Douglas-fir's and the cedar's grown fronds above; the middle ring's plates
+- **Not fixed here:** the old Douglas-fir's and the cedar's grown fronds above (fixed by KB-PROCEDURAL-SHOOTSCALE2); the middle ring's plates
   (KB-PROCEDURAL-MIDPLATES1).
 - **Tests:** `test/conifer-shootscale.test.js` (fronds flat, needles' reach inside the measured needle lengths, Beer
   met under 12,000 triangles at every species and age); `test/conifers.test.js` (the shoot gap the same at sapling and
   pole, replacing the lines that asserted an older tree's wider gap, the defect); `test/conifer-cutout.test.js` (the
   fronds draw the cut-out's frond triangle, the cap at 1.068).
+
+### Fixed 2026-11-30: the near conifer fronds grew past life size to fit an underived triangle budget (KB-PROCEDURAL-SHOOTSCALE2, procedural)
+
+- **Repro:** `coniferLevels('western-red-cedar', { age: 'old' })` before this fix: the near fronds stood 5.1 times the
+  cedar's measured 15 to 50 cm spray, an old Douglas-fir's 1.6 times (needles reaching 36 mm against 15 to 30 mm
+  measured), a mature cedar's 1.9 times. In the rail and creek stills the nearest crowns at about 2 to 5 m (a
+  Douglas-fir pole, a cedar pole overhead) and mature trees at 15 to 25 m drew large solid green plates where main
+  drew needle sprays (lane C stills, `.lane/near`).
+- **Cause, two parts:** (1) `fitSprays` grew the fronds until the near ring fit 11,500 triangles, a figure never
+  derived (the row's earlier ceiling, kept so the ring cost no more than before). (2) Behind the large counts that
+  budget clipped: a live near ring kept at most 24 whorls, so an old cedar's crown had 144 branch outlines that could
+  not cover it to Beer's gap; the fronds, confined to the outlines, stacked about ten deep to close it: 611,667 fronds at
+  life size against Beer-Lambert's 51,615 for randomly lying ones (`.lane/budget/cap.mjs` in lane C).
+- **Fix:** a live near ring keeps up to 48 whorls (`NEAR_WHORLS`; 96 adds nothing: 62,630 fronds become 63,867), so
+  life-size fronds meet the gap at 0.9 to 1.7 times Beer's count on mature and old trees, and no budget grows them
+  (`NEAR_TRIANGLES` Infinity). The cost that now bounds them is derived in docs/limits.md (the conifers row): 2,620 to
+  68,482 triangles a tree, and, since the ring ends where its shoots' sky falls under a pixel, at most 287,763 triangles
+  a frame on a 2160-row 45 degree frame (a mature white pine stand at the enforced basal area or closed crowns, 44 trees
+  in the ring). No instancing or in-ring LOD is needed for that cost; each mesh is built once a species and age.
+- **Measured after:** every species and age meets Beer within 0.02 with life-size fronds; an old cedar builds in about
+  0.9 s against 7 to 34 s at life size with 24 whorls. Stills: see the rail and creek bars below.
+- **Not fixed here:** saplings (whorls under the cap) still stack fronds 16 to 35 times Beer's count in a cedar, white
+  pine or larch sapling (24,630 near triangles in a cedar sapling where enough outlines would need about 2,800).
+- **Tests:** `test/conifer-shootscale.test.js` (needles life size at every age a Douglas-fir and cedar has; the derived
+  per-tree and per-frame costs at every species and age; an old cedar under 80,000 fronds at its gap); `test/conifers.test.js`
+  (the near tree under the derived 70,000 triangles; mature whorl spacing read over five gaps, since 48 picks of a
+  mature tree's annual whorls alternate one- and two-year gaps).
+
+### Fixed 2026-11-30: no seed restocked a stand on the same ground (KB-BIOMES-STANDSEED1, biomes, scenes)
+
+- **Repro:** the timber valley's rail and creek speckle bars could not measure their own spread: moving the camera by
+  1e-6 m changed 286 to 26,934 pixels by at most 10 levels and the shot seed 1 to 172 pixels, so main's spread read
+  zero; the scene's `seed` reseeds the relief, biomes and town as well, so it changes the whole shot.
+- **Cause:** placement hashed its candidates and clusters with the world's seed only, and the procedural trees' meshes
+  took seed 1.
+- **Fix:** `PlacementOptions.seed` (u32, default the world's) reseeds candidates and clusters; the stand mosaic stays on
+  the world seed (CPU `Run.standSeed`, the GPU record's field 17), so cover and fuel read the same stands.
+  `BiomeObjectsOptions.meshSeed` (default 1) reseeds the procedural conifers' meshes. `BiomeViewOptions.standSeed` sets
+  both; the timber valley's `standSeed` setting (default 0, the valley's own) passes it on.
+- **Tests:** `packages/biomes/tests/placement-seed.test.js` (the default equals the world seed; another seed stands
+  other plants in the same stands, under 5 percent strays against a reseeded world's; a u32 only).
 
 ### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 

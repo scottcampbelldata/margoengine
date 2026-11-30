@@ -1539,7 +1539,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   crownRatio, crownLength, crownBase, crownWidth, whorlSpacing, barkThickness}` in metres. `age` is years or
   `'sapling'` (15), `'pole'` (40), `'mature'` (100, the default) or `'old'` (250).
 - `generateConiferMesh(species, {age, height, basalArea, detail, condition, seed})`: `{trunk, canopy, form, whorls}`,
-  standing on y = 0. `detail` 2 (near: limbs, sprays and cross bands, at most about 12,000 triangles), 1 (middle, about
+  standing on y = 0. `detail` 2 (near: limbs, sprays and cross bands, up to 48 whorls on a live tree), 1 (middle, about
   1,000) or 0 (crown tiers). `condition` `'live'`, `'snag'` (broken top, branch stubs, no needles) or `'burnt'`
   (bare limbs, a fire scar at the butt). A whorled species' sprays start at the stem and close round it: each one's
   inner rows cover the angle to the next spray (half the spacing plus the yaw jitter), so no sky shows between the
@@ -1570,10 +1570,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   `sprayLength`): a Douglas-fir's 0.62 m, a grand fir's or larch's 0.96 m, a white pine's 1.93 m (cut to a short
   branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
   band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
-  gap Beer-Lambert gives through the cone with the crown's `extinction`. Where that count passes the near ring's
-  11,500 triangles the fronds grow until it fits: a mature Douglas-fir's by 10 percent, an old one's 1.6 times
-  (needles reaching 36 mm), a young cedar's 0.38 m (inside its measured 15 to 50 cm), a mature cedar's 0.63 m and an
-  old one's 1.7 m (KB-PROCEDURAL-SHOOTSCALE1). The middle ring's whole sprays widen or narrow until it draws the near
+  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,620 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring's whole sprays widen or narrow until it draws the near
   ring's gap. All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
   box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
   solid fronds.

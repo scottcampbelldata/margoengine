@@ -60,6 +60,11 @@ How it works, per tile and each layer in turn (rocks, canopy trees, understory, 
 | `rounds` | 6 | Luby rounds of the hard core, 1..16 |
 | `conflicts` | 0.85 / 0.3 | `{ 'oak|hazel': 0.2 }`: spacing factor on the two crown radii for a species pair |
 | `exclusions` | none | `{ kind: 'line', points, width, verge? }` or `{ kind: 'polygon', points, verge? }` in metres |
+| `seed` | the world's | u32: restocks the plants on the same ground; candidates and clusters reseed, the stand mosaic, cover and fuel stay the world's |
+
+`BiomePlacement.attach(world, { seed: 2 })` stands other trees in the same stands. `BiomeView`'s `standSeed` sets it
+and the procedural conifers' own mesh seed (`BiomeObjectsOptions.meshSeed`, default 1) together, so a shot can measure
+how much a look varies from stand to stand on fixed ground and cameras (KB-BIOMES-STANDSEED1).
 
 `placement.inspect(rect)` lists every candidate with its fate and round (for debugging and editors); `digest(x, z)` is
 the SHA-256 of a tile's palette and records; `update({ exclusions, conflicts })` and the world's edits drop the tiles

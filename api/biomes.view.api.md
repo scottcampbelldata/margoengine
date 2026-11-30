@@ -117,6 +117,7 @@ export interface BiomeViewOptions {
     readonly seasons?: BiomeSeasons;
     readonly exclusions?: readonly import('./placement.js').Exclusion[];
     readonly graph?: PlacementGraph;
+    readonly standSeed?: number;
     readonly meshes?: import('./objects.js').BiomeObjectsOptions['meshes'];
     readonly states?: import('./objects.js').BiomeObjectsOptions['states'];
     readonly contact?: boolean;

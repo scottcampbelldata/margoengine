@@ -235,6 +235,7 @@ sub-frame blurs over its own slice of the shutter and a fast near branch shows o
 | `meshes` | none | library models by species key (`BiomeViewOptions.meshes`) |
 | `quality` | `film` | `film` (2 km of objects, 4 m fire cells, temporal anti-aliasing), `preview` (1 km, 8 m, none) |
 | `seed` | 1910 | the valley, the forest, the town and the embers |
+| `standSeed` | 0 | 1 or more restocks the forest on the same valley (where trees stand and their meshes, `BiomeViewOptions.standSeed`); 0 the valley's own |
 
 Presets: `blowup` (the defaults), `calm-august` (no fire, late morning), `red-flag` (ten minutes of fire on a red-flag
 afternoon), `aftermath` (two days later, the fire burned out, under smoke). The town draws no buildings: its 1910 frame

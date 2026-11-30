@@ -110,6 +110,7 @@ export interface TimberValleySettings {
     readonly meshes?: BiomeViewOptions['meshes'];
     readonly quality?: 'film' | 'preview';
     readonly seed?: number;
+    readonly standSeed?: number;
     readonly signal?: AbortSignal;
 }
 

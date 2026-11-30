@@ -637,6 +637,7 @@ interface PlacementOptions {
     readonly conflicts?: Readonly<Record<string, number>>;
     readonly exclusions?: readonly Exclusion[];
     readonly graph?: PlacementGraph;
+    readonly seed?: number;
 }
 
 type Range = readonly [min: number | null, max: number | null];
