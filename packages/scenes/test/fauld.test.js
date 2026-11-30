@@ -336,3 +336,23 @@ test('regression: the ploughed fields are furrowed clay, not wind-rippled sand (
   assert.ok(plough.bump !== undefined && plough.bump <= 0.35);
   assert.ok(plough.color[0] > plough.color[1] && plough.color[1] > plough.color[2] && plough.color[0] < 0.35);
 });
+
+// KB-SCENES-MUDDOF1: the mud shots asked for the 1944 world, whose settled crater's GroundChange then sat under the
+// blast's own on one terrain (a shader that would not compile, and a crater dug twice). The blast digs its crater into
+// the ground as it was before: every blast shot asks for that era, and the scene refuses any other before building.
+test('every blast shot draws on the ground before the blast, and fauld-blast refuses another era', async () => {
+  const files = readdirSync(shots).filter((f) => /^fauld-fr\d{3}\.json$/.test(f));
+  let mud = 0;
+  for (const f of files) {
+    const q = new URLSearchParams(JSON.parse(readFileSync(new URL(f, shots), 'utf8')).shot.page.query);
+    if (q.get('place') !== 'blast') continue;
+    assert.equal(q.get('era'), 'before', `${f} era`);
+    mud += +(q.get('mud') === '1');
+  }
+  assert.equal(mud, 7, 'fr006 and fr078 to fr083 keep their mud');
+  for (const era of ['1944', 'today'])
+    await assert.rejects(
+      blast.attach({}, { era }),
+      (error) => error instanceof RangeError && /digs its own crater/.test(error.message),
+    );
+});

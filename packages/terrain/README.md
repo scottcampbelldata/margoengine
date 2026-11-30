@@ -1425,6 +1425,8 @@ On a clipmap `Terrain`, attach it to the terrain instead: the grid is the height
 written into the heightmap itself (so every ring, the terrain's shadows and its normals show them), and the covers lie
 over `terrainColor` as a terrain lighting effect (after the terrain's other effects that replace its shader). The
 heightmap must be `r32float` with `COPY_SRC | COPY_DST` usage; its base is read back once (`await change.ready`).
+A terrain takes one GroundChange, which holds any number of events (`add(event)`); a second on the same terrain
+throws MargoError `'attached'` until the first is disposed.
 
 ```ts
 import {Engine} from 'margoengine/core';

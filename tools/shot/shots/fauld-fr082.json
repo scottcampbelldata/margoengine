@@ -52,7 +52,7 @@
       "path": "packages/scenes/test/fauld-still.html",
       "query": {
         "place": "blast",
-        "era": "1944",
+        "era": "before",
         "sky": "overcast",
         "focus": "150,-690",
         "stop": "8",

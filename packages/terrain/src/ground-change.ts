@@ -188,6 +188,12 @@ function checkLook(look: GroundLook): void {
 
 let nextId = 0;
 /**
+ * The GroundChange that owns each terrain: it writes the terrain's heightmap from the base it read back and binds its
+ * covers at fixed slots of the lighting group, so a second one on the same terrain would fight over the heightmap and
+ * fail to compile (two `groundLook` at one binding, KB-SCENES-MUDDOF1). One change takes any number of events.
+ */
+const owners = new WeakMap<Terrain, GroundChange>();
+/**
  * Ground that changes over film time: events (gully, bank, scour, slide, mud, ash, lava, burn, crater) change a heightfield
  * mesh's or a clipmap terrain's heights and colours each frame, the same at any time however it is reached.
  * `GroundChange.attach(engine, mesh, options)` for a mesh made by `heightfieldGeometry` on the same grid;
@@ -196,7 +202,7 @@ let nextId = 0;
  * WebGL2 compatibility layer) only.
  * @throws RangeError for an option or event out of range; TypeError for a mesh that is not on the grid or a heightmap
  * of the wrong format, usage or size; MargoError `'unsupported'` on a WebGL engine, `'state'` for a terrain not yet
- * attached, `'attached'` for a target of another engine or a second attach, `'disposed'` after `dispose()`.
+ * attached, `'attached'` for a target of another engine, a second attach or a second GroundChange on one terrain, `'disposed'` after `dispose()`.
  */
 export class GroundChange implements EnginePlugin, TerrainLighting {
   readonly name = 'ground-change:' + nextId++;
@@ -823,6 +829,12 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         this.disposed ? 'disposed' : 'attached',
         "GroundChange's terrain belongs to another engine or it is already attached; attach one per terrain, to its engine",
       );
+    const owner = owners.get(terrain);
+    if (owner && owner !== this && !owner.disposed)
+      throw new MargoError(
+        'attached',
+        `This terrain already has a GroundChange (${owner.name}); add these events to it with add(event) instead of attaching a second`,
+      );
     const device = engine.gpu!,
       [nx, nz] = this.sides,
       heightmap = terrain.heightmap;
@@ -864,6 +876,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         [nx, nz],
       ),
     );
+    owners.set(terrain, this);
     this.#removeLighting ??= terrain.addLighting(this);
     this.#offDispose ??= terrain.onDispose(() => this.dispose());
     if (!this.#raw && !this.#reading && heightmap) this.#readBase(device, heightmap);
@@ -1286,6 +1299,7 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
     this.#removeLighting = undefined;
     this.#offDispose?.();
     this.#offDispose = undefined;
+    if (terrain && owners.get(terrain) === this) owners.delete(terrain);
     this.#terrain = undefined;
     this.#shaders.clear();
     const mesh = this.#mesh ? meshRuntime(this.#mesh) : undefined,

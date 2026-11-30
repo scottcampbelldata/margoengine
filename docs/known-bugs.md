@@ -6,16 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a Fauld blast shot with the mud and depth of field cannot render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, water, dof, shared)
+### Fixed 2026-11-29: a Fauld blast shot with the mud and depth of field could not render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, shared, terrain, scenes)
 
-- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also `fauld-fr078` to `fauld-fr083`, every mud shot):
-  both are `place=blast` with `mud=1` and a lens stop (`stop=8`, so the page attaches DOF). The page throws
-  MargoError `state` "Another effect owns scene capture; use its depth texture" from `packages/water/dist`, and no
-  still is written. Every other Fauld outdoor shot rendered in the same batch.
-- **Cause:** `acquireDepth` (`packages/shared/gpu.js`) refuses whenever an `ssao` or `dof` plugin is in the scene,
-  both at acquire and in its capture pass; the mud's shallow-surface Water acquires the shared scene depth, and DOF
-  owns its own capture. The two cannot share one depth, so any scene with mud and a lens stop fails. Fix belongs in
-  the shared depth ownership (one capture that DOF and Water both read), with a regression test of Water beside DOF.
+- **Repro (before):** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also
+  `fauld-fr078` to `fauld-fr083`, every mud shot): MargoError `state` "Another effect owns scene capture; use its depth
+  texture", and no still.
+- **Cause:** three faults in a row. (1) `acquireDepth` (`packages/shared/gpu.js`) refused whenever an `ssao` or `dof`
+  plugin was in the scene, a guard older than its own borrowing path: its capture pass already reads the depth of any
+  scene capture begun before it (`sceneTarget(c)`), which DOF's and SSAO's are. (2) With that gone, the lit terrain
+  shader failed to compile (`groundLook` twice at group 1 binding 113): the shot tool asked the blast for the 1944
+  world, whose settled crater's `GroundChange` then sat on the terrain beside the blast's own, and every GroundChange
+  binds its covers at 112 and 113 and writes the heightmap from its own base. (3) That also dug the crater twice and
+  laid the hour's dustfall under a blast 90 s old.
+- **Fix:** the shared depth borrows any earlier capture (`tests/shared-depth-beside-capture.test.js`: DOF and SSAO, in
+  either attachment order); a terrain takes one GroundChange and a second throws MargoError `attached`
+  (`packages/terrain/test/bindings.test.js`); `fauld-blast` draws on the `before` world and refuses another era, and
+  the seven mud shot files ask for it (`packages/scenes/test/fauld.test.js`). fr006 and fr078 to fr083 render.
 
 ### Open 2026-11-29: on AgX the Dune Coast's bright sand loses half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
 

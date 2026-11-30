@@ -80,13 +80,13 @@ export function dispatch(c, pipeline, bindGroup, x, y = 1) {
 /**
  * One scene-depth capture per scene, shared by the optional packages in it however they are bundled: found by its
  * plugin name in the scene being set up or drawn (`engine.plugins` is that scene's), because its passes draw only in
- * that scene's views. Released from the scene it was attached to.
+ * that scene's views. Released from the scene it was attached to. Where an effect already captures the scene before
+ * it (DOF, SSAO, Bloom, a PostStack, an upscaler or anti-aliasing), the lease reads that capture's depth instead of
+ * drawing the scene into a second one (KB-SCENES-MUDDOF1).
  */
 export function acquireDepth(engine) {
   if (!engine.gpu)
     throw margoError('unsupported', 'Scene depth requires WebGPU; see https://margoengine.com/errors#webgpu');
-  if (engine.hasPlugin('ssao') || engine.hasPlugin('dof'))
-    throw margoError('state', 'Another effect owns scene capture; use its depth texture');
   let value = engine.plugins.get('optional:scene-depth');
   if (!value) {
     value = {
@@ -103,8 +103,6 @@ export function acquireDepth(engine) {
           order: -15,
           execute: (c) => {
             if (c.backend !== 'webgpu') return;
-            if (engine.hasPlugin('ssao') || engine.hasPlugin('dof'))
-              throw margoError('state', 'Another effect owns scene capture; use its depth texture');
             const existing = sceneTarget(c);
             this.borrowed = !!existing;
             if (existing) {

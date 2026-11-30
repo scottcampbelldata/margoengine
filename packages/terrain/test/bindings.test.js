@@ -91,3 +91,28 @@ for (const virtual of [false, true])
       'every binding is declared and bound',
     );
   });
+
+// KB-SCENES-MUDDOF1: the Fauld mud shots put the settled 1944 crater's GroundChange and the blast's own on one terrain;
+// both bound their covers at 112 and 113 and the lit shader failed to compile. A second change is refused up front.
+test('a terrain takes one GroundChange: a second is refused with a coded error until the first is disposed', () => {
+  const { terrain, entries } = rig(false),
+    first = entries.at(-1),
+    engine = first.owner,
+    second = new GroundChange({}, terrain);
+  assert.throws(
+    () => second.setup(engine),
+    (error) => error.code === 'attached' && /already has a GroundChange/.test(error.message),
+  );
+  assert.ok(terrain.lighting.has(first) && !terrain.lighting.has(second), 'the first change keeps the terrain');
+  const code = terrain.shader(),
+    declared = [...code.matchAll(/@group\(1\) @binding\((\d+)\)/g)].map((m) => Number(m[1]));
+  assert.deepEqual(
+    declared.filter((b, i) => declared.indexOf(b) !== i),
+    [],
+  );
+  first.dispose();
+  const third = new GroundChange({}, terrain);
+  third.setup(engine);
+  assert.ok(terrain.lighting.has(third), 'a change attaches once the first is gone');
+  third.dispose();
+});

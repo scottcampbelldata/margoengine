@@ -169,7 +169,13 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
   const start = settings.time ?? 0;
   if (!(start >= 0 && start <= 3600))
     throw new RangeError(`fauld-blast time ${start} is outside 0 to 3,600 seconds; pass a film time in that range.`);
-  const world = await attachFauldWorld(engine, { era: 'before', sky: 'overcast', ...settings }),
+  // The blast digs the 1944 crater itself on the film clock, into the ground as it was before: a world of another era
+  // would lay its own settled crater (and the hour's dustfall) under the opening one (KB-SCENES-MUDDOF1).
+  if (settings.era !== undefined && settings.era !== 'before')
+    throw new RangeError(
+      `fauld-blast era '${settings.era}': the blast digs its own crater into the ground before it; leave era out or pass 'before'.`,
+    );
+  const world = await attachFauldWorld(engine, { sky: 'overcast', ...settings, era: 'before' }),
     disposers: (() => void)[] = [];
   try {
     const ground = (x: number, z: number) => world.height(x, z),

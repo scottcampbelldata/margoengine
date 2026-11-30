@@ -86,7 +86,8 @@ const SIZES = {
 // Blast rows: the film second since the first explosion at the shot's start, what the shot is about (`column`: the
 // whole cloud; `base`: the fire at its foot; or a place of PLACES), the aim's height above the ground for a place, the
 // camera's bearing from the subject when the row names where it stands (radians, 0 east, pi/2 south, -pi/2 north),
-// the distance when the visual names none, and the mud. Mud rows show the fresh crater (era 1944).
+// the distance when the visual names none, and the mud. Mud rows aim their cameras over the fresh crater (the 1944 ground);
+// the page draws every blast row on the ground as it was before, which the blast digs on the film clock.
 const BLAST = {
   fr001: { t: 0.5, what: 'column' },
   fr002: { t: 2, what: 'column' },
@@ -461,7 +462,9 @@ for (const r of parse(csv)) {
   let best = await search(steps, false);
   // Blocked from the row's distance at every turn and lift: step in towards the subject, the farthest clear one first.
   if (!best.clearance.clear) {
-    const nearer = APPROACH.map((f) => Math.round(f * dist)).filter((d) => d >= APPROACH_NEAREST && d < Math.min(...steps));
+    const nearer = APPROACH.map((f) => Math.round(f * dist)).filter(
+      (d) => d >= APPROACH_NEAREST && d < Math.min(...steps),
+    );
     const stepped = nearer.length ? await search(nearer, true) : undefined;
     if (stepped?.clearance.clear) best = stepped;
   }
@@ -486,7 +489,7 @@ for (const r of parse(csv)) {
   const place = b ? 'blast' : r.set.endsWith('crater') ? 'crater' : 'countryside',
     query = new URLSearchParams({
       place,
-      era: b ? (b.mud ? '1944' : 'before') : eraOf(r),
+      era: b ? 'before' : eraOf(r),
       sky: b ? 'overcast' : skyOf(r.look),
       focus: `${Math.round(tx)},${Math.round(tz)}`,
       stop: String(optics.stop),
