@@ -5276,6 +5276,8 @@ The focused three-dimensional tail control uses a live swimmer and a conservativ
 `node --test --test-name-pattern="live tail sheds finite-core rings" packages/physics/tests/coupling/tracers.test.js`.
 It checks the signed impulse ledger, analytic on-axis sample, dye transport, feedback, origin shift and replay.
 
+Run `node packages/physics/scripts/sea15-vortex-ring-measured.mjs` for the dimensional initial convection speed comparison against six bubble-free water rings. The script calls the same kernel that advances each ring. Jha and Govardhan (2015) derive circulation by integrating PIV velocity and obtain radii with a Lamb–Oseen profile fit. They track initial speed separately. The script reports the input sensitivity to their ±0.2 mm loop, ±0.15 mm core and ±5% circulation allowances, and repeats the bounds if the core refers to the maximum swirl radius. The Eq. 53 column uses the tabulated radius for the viscous ring's initial loop and interprets the tabulated core as its Gaussian scale. The radius mapping and the lack of per-case dimensional speed scatter limit the comparison. All inputs come from the published measurements with no fit to the tracking speeds. [Table 1 and §2](https://narsingjha.github.io/resources/interaction_vortex_bubble.pdf) · [Eq. 53](https://doi.org/10.1016/j.physd.2008.02.003) · [Swirl-peak definition](https://doi.org/10.1007/s00348-018-2575-3)
+
 ### FLUID-07 implicit film and directed rain
 
 ```sh
