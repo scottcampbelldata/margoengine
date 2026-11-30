@@ -9,6 +9,8 @@ import { Bed, BedGrid } from "@margoengine/math/fields";
 
 export const BED_CHANGE_FIELD: FieldDescriptor;
 
+export const BED_EROSION_LAYOUT = 1;
+
 export const BED_FIELD: FieldDescriptor;
 
 export const BED_LAYOUT = 1;
@@ -38,7 +40,9 @@ export interface BedColliderOptions {
 export type BedShape = Omit<BedGrid, 'cell'>;
 
 export class TerrainBed implements Solver<TerrainBedParams> {
-    constructor(id?: string);
+    constructor(id?: string, options?: {
+        sedimentWriters?: readonly string[];
+    });
     describe(): SolverDescription;
     init(host: SolverHost, params: TerrainBedParams): void;
     step(context: StepContext, _dt: number): void;
@@ -62,6 +66,11 @@ export interface TerrainBedParams extends BedShape {
     readonly elevations: ArrayLike<number> | ((x: number, z: number) => number);
     readonly bedrock?: ArrayLike<number> | ((x: number, z: number) => number);
 }
+
+export function bedErosionFields(writer: string): {
+    request: FieldDescriptor;
+    accepted: FieldDescriptor;
+};
 
 export function bedFromPort(memory: WebAssembly.Memory, port: Port, shape: BedShape): Bed;
 

@@ -2,7 +2,7 @@
 // and a seek equal to a continuous run, with a breach leaking ore and a slick drifting in a current.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bedSurface, TerrainBed } from '../../dist/earth.js';
+import { bedErosionFields, bedSurface, TerrainBed } from '../../dist/earth.js';
 import { ShallowWaterSolver } from '../../dist/hydro.js';
 import { Physics } from '../../dist/index.js';
 import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
@@ -2117,6 +2117,106 @@ test('SEA-15 mobile bed exchange stays inside the finite terrain and conserves r
   world.restoreSnapshot(lifted.bytes);
   world.advance(3);
   assert.equal(world.hash(), finalHash);
+});
+
+test('SEA-15 shared sediment writers receive only accepted bed cuts and replay pending parcels', () => {
+  const dt = 1 / 60;
+  const floor = -1;
+  const thickness = 1e-5;
+  const porosity = 0.4;
+  const grainDensity = 2650;
+  const volumeMass = grainDensity * (1 - porosity);
+  const acceptedMass = thickness * (4 / 3) * volumeMass;
+  const ids = ['tracers', 'other-sediment'];
+  const setup = (fail) => {
+    const terrain = new TerrainBed('bed', { sedimentWriters: [...ids].reverse() });
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(terrain, {
+      columns: 1,
+      rows: 1,
+      width: 2,
+      depth: 2,
+      elevations: () => floor,
+      bedrock: (x, z) => (x === 1 && z === -1 ? floor : floor - thickness),
+    });
+    const writers = ids.map((id, index) => {
+      const tracer = TracerSolver.withSharedBed(id, { porosity });
+      const water = {
+        medium: 'water',
+        cell: [0, 0, 0],
+        sample: (_x, _y, _z, time) => ({
+          velocity: [0, time > 2 * dt ? -10 : 0, 0],
+          density: 1025,
+          temperature: 285,
+        }),
+      };
+      world.add(tracer, {
+        bed: terrain.bed,
+        water,
+        horizontalDiffusivity: 0,
+        verticalDiffusivity: 0,
+        capacity: 2,
+        bedWash: {
+          water: {
+            ...water,
+            sample: (_x, _y, _z, time) => {
+              if (index === 1 && fail.value) throw new Error('wash unavailable');
+              return { velocity: [time <= dt ? 8 : 0, 0, 0], density: 1025, temperature: 285 };
+            },
+          },
+          bounds: [-0.5, -0.5, 0.5, 0.5],
+          cells: [1, 1],
+          referenceHeight: 0.04,
+          roughnessLength: 0.001,
+        },
+        bedJets: { criticalShields: 0.05, erodibility: (index + 1) * 0.01, suspensionReferenceHeight: 0.05 },
+      });
+      return tracer;
+    });
+    world.couple([...ids, 'bed'], 'staggered');
+    return { world, terrain, writers };
+  };
+  const close = (actual, expected) =>
+    assert.ok(Math.abs(actual - expected) <= 8 * Number.EPSILON * volumeMass, `${actual} vs ${expected}`);
+  const fail = { value: true };
+  const { world, terrain, writers } = setup(fail);
+  assert.throws(() => world.advance(1), /wash unavailable/);
+  assert.deepEqual(terrain.elevations(), new Float64Array(4).fill(floor));
+  assert.equal(writers[0].jetErosion + writers[1].jetErosion, 0);
+  fail.value = false;
+  world.advance(1);
+  const clean = setup({ value: false });
+  clean.world.advance(1);
+  assert.equal(world.hash(), clean.world.hash());
+
+  assert.equal(world.fields.port('tracers').tick, 0);
+  assert.equal(world.fields.port('other-sediment:tracers').tick, 0);
+  assert.equal(terrain.elevations()[2], floor);
+  assert.equal(terrain.elevations()[1], floor - thickness);
+  for (const [i, tracer] of writers.entries()) {
+    const { accepted } = bedErosionFields(ids[i]);
+    const receipt = regionWords(world.memory, world.fields.port(accepted.name).region);
+    assert.equal(receipt[2], 0);
+    close(receipt[1], ((i + 1) * thickness) / 3);
+    close(tracer.sedimentInTransit, ((i + 1) * acceptedMass) / 3);
+    assert.equal(tracer.budget.released, 0);
+  }
+  close(-terrain.volume(floor) * volumeMass, acceptedMass);
+
+  world.shiftOrigin([4, -2, 7]);
+  const pending = world.takeSnapshot();
+  world.advance(2);
+  for (const [i, tracer] of writers.entries()) {
+    close(tracer.budget.water, ((i + 1) * acceptedMass) / 3);
+    assert.equal(tracer.sedimentInTransit, 0);
+    assert.equal([...tracer.particlesOf()].length, 1);
+  }
+  world.advance(3);
+  close(terrain.volume(floor), 0);
+  close(writers[0].budget.bed + writers[1].budget.bed, acceptedMass);
+  const final = world.takeSnapshot();
+  world.restoreSnapshot(pending.bytes);
+  world.advance(3);
+  assert.deepEqual(world.takeSnapshot().bytes, final.bytes);
 });
 
 test('SEA-15 bed wash uses the true sloping bed area and the tangential flow in another origin cell', () => {

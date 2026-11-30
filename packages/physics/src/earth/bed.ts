@@ -11,6 +11,7 @@
 // - `BedChange` is what a contributor holds: a region of per-vertex changes and its port.
 // - `bedVertexAreas` and `bedVolume` give the volume a change moves, exactly for that triangulation, so a contributor that
 //   removes a volume here and puts the same volume there conserves mass to rounding.
+import { MargoError } from '@margoengine/math/errors';
 import type { Bed, BedGrid, BedSample } from '@margoengine/math/fields';
 import { regionWords } from '../world/memory.js';
 import type {
@@ -24,6 +25,7 @@ import type {
   SolverHost,
   StepContext,
 } from '../world/solver.js';
+import { BedErosion, bedErosionFields } from './bed-erosion.js';
 
 /** The registry field of the bed: vertex elevations, m, owned by {@link TerrainBed}. */
 export const BED_FIELD: FieldDescriptor = {
@@ -265,10 +267,22 @@ export class TerrainBed implements Solver<TerrainBedParams> {
   private ledger!: Region;
   private startLedger!: Region;
   private heights!: Region;
+  private erosion?: BedErosion;
+  private readonly sedimentFields: readonly ReturnType<typeof bedErosionFields>[];
 
-  /** @param id The solver's id (default `'bed'`). */
-  constructor(id = 'bed') {
+  /**
+   * @param id The solver's id (default `'bed'`).
+   * @param options Opt-in sediment writer ids on this bed. Stagger the writers before the terrain at 60 Hz.
+   */
+  constructor(id = 'bed', options: { sedimentWriters?: readonly string[] } = {}) {
     this.id = id;
+    const writers = [...(options.sedimentWriters ?? [])].sort();
+    if (new Set(writers).size !== writers.length)
+      throw new MargoError(
+        'unsupported',
+        'A bed sediment writer was listed more than once. Supply each writer id once.',
+      );
+    this.sedimentFields = writers.map(bedErosionFields);
   }
 
   describe(): SolverDescription {
@@ -277,6 +291,10 @@ export class TerrainBed implements Solver<TerrainBedParams> {
       fields: [
         { field: BED_FIELD, access: 'write' },
         { field: BED_CHANGE_FIELD, access: 'write' },
+        ...this.sedimentFields.flatMap(({ request, accepted }) => [
+          { field: request, access: 'read' as const },
+          { field: accepted, access: 'write' as const },
+        ]),
       ],
       rate: 0 as RateLevel,
       stableRate: () => 0 as RateLevel,
@@ -315,6 +333,8 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     const start = new Float64Array(count);
     evaluate(params.elevations, start, 'the elevations');
     const floor = new Float64Array(count).fill(Number.NEGATIVE_INFINITY);
+    if (this.sedimentFields.length && params.bedrock === undefined)
+      throw new MargoError('unsupported', 'Shared sediment needs a finite mobile bed. Supply bedrock below the starting elevations.');
     if (params.bedrock !== undefined) evaluate(params.bedrock, floor, 'the bedrock');
     for (let i = 0; i < count; i++)
       if (start[i]! < floor[i]!)
@@ -331,15 +351,29 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     this.words(this.elevation).set(start);
     this.words(this.bedrock).set(floor);
     this.words(this.heights).set(start);
+    if (this.sedimentFields.length) this.erosion = new BedErosion(host, this.sedimentFields, count);
   }
 
   step(context: StepContext, _dt: number): void {
+    if (this.erosion && this.host.publishedPort?.(BED_FIELD.name)?.tick === context.tick) return;
+    this.erosion?.prepare(context);
     this.words(this.start).set(this.words(this.elevation));
     this.words(this.startLedger).set(this.words(this.ledger));
-    this.apply();
+    try {
+      this.apply(this.erosion);
+      this.erosion?.commit();
+    } catch (error) {
+      this.rollback();
+      throw error;
+    }
   }
 
   iterate(context: StepContext, _dt: number): void {
+    if (this.erosion)
+      throw new MargoError(
+        'unsupported',
+        'Bed sediment receipts need a staggered exchange. Step the sediment writers before TerrainBed.',
+      );
     this.rollback();
     this.apply();
   }
@@ -373,11 +407,14 @@ export class TerrainBed implements Solver<TerrainBedParams> {
   }
 
   exportPorts(tick: number): readonly Port[] {
-    return [{ field: BED_FIELD.name, region: this.heights, tick, cell: this.host.cell }];
+    return [
+      { field: BED_FIELD.name, region: this.heights, tick, cell: this.host.cell },
+      ...(this.erosion?.ports(tick) ?? []),
+    ];
   }
 
   stateRegions(): readonly Region[] {
-    return [this.elevation, this.bedrock, this.ledger, this.heights];
+    return [this.elevation, this.bedrock, this.ledger, this.heights, ...(this.erosion?.states ?? [])];
   }
 
   extraState(): readonly Region[] {
@@ -422,7 +459,7 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     return this.words(this.ledger)[2]!;
   }
 
-  private apply(): void {
+  private apply(erosion?: BedErosion): void {
     const e = this.words(this.elevation),
       p = this.words(this.pending),
       floor = this.words(this.bedrock),
@@ -432,13 +469,28 @@ export class TerrainBed implements Solver<TerrainBedParams> {
       refused = 0,
       changed = false;
     for (let i = 0; i < this.count; i++) {
-      const delta = p[i]!;
-      if (delta === 0) continue;
+      const delta = p[i]! + (erosion?.deposit(i) ?? 0);
+      if (delta === 0 && !erosion) continue;
       requested += delta * this.area[i]!;
       let next = e[i]! + delta;
       if (next < floor[i]!) {
         refused += (floor[i]! - next) * this.area[i]!;
         next = floor[i]!;
+      }
+      if (erosion) {
+        const demand = erosion.requested(i);
+        const elevation = Math.max(next - demand, floor[i]!);
+        // Accept only the cut represented in TerrainBed's own doubles.
+        const removed = Math.min(demand, next - elevation);
+        erosion.accept(i, demand, removed);
+        next = elevation;
+        requested -= demand * this.area[i]!;
+        refused += (demand - removed) * this.area[i]!;
+        if (!Number.isFinite(next) || !Number.isFinite(Math.fround(next)))
+          throw new MargoError(
+            'unsupported',
+            'The exchanged sediment puts terrain outside numeric range. Use physical bed elevations and depths.',
+          );
       }
       if (next !== e[i]!) {
         e[i] = next;
@@ -446,8 +498,15 @@ export class TerrainBed implements Solver<TerrainBedParams> {
         changed = true;
       }
     }
-    ledger[0]! += requested;
-    ledger[1]! += refused;
+    const totalRequested = ledger[0]! + requested;
+    const totalRefused = ledger[1]! + refused;
+    if (erosion && (!Number.isFinite(totalRequested) || !Number.isFinite(totalRefused)))
+      throw new MargoError(
+        'unsupported',
+        'The bed sediment volume exceeds numeric range. Use physical areas and depths.',
+      );
+    ledger[0] = totalRequested;
+    ledger[1] = totalRefused;
     if (changed) ledger[2]! += 1;
   }
 

@@ -15,4 +15,5 @@ export {
   type BedShape,
   type TerrainBedParams,
 } from './bed.js';
+export { BED_EROSION_LAYOUT, bedErosionFields } from './bed-erosion.js';
 export { BedCollider, type BedColliderOptions } from './bed-collider.js';

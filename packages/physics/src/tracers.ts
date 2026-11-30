@@ -35,8 +35,9 @@ import { RandomStream, solverNumber } from '@margoengine/math/random';
 import { SWIM_WAKE_FIELD, SWIM_WAKE_LAYOUT, SWIM_WAKE_WORDS } from './life/wake.js';
 import { tracerError } from './tracer-errors.js';
 import type { TracerRandomKernel } from './tracer-random-kernel.js';
+import { bedErosionFields } from './earth/bed-erosion.js';
 import { BED_CHANGE_FIELD } from './earth/bed.js';
-import { TracerBedExchange } from './tracer-bed.js';
+import { SharedTracerBedExchange, TracerBedExchange } from './tracer-bed.js';
 import { type BedWashGrid, bedWashGrid, type TracerBedWash } from './tracer-bed-wash.js';
 import {
   depthDiffusivity,
@@ -436,6 +437,9 @@ export class TracerSolver implements Solver<TracerParams> {
   private readonly id: string;
   private readonly useBedJets: boolean;
   private writeBedChange = false;
+  private sharedBed?: { porosity: number; fields: ReturnType<typeof bedErosionFields> };
+  private sharedExchange?: SharedTracerBedExchange;
+  private outputField = TRACER_FIELD;
   private host!: SolverHost;
   private cell: Cell = ORIGIN;
   private params!: Required<
@@ -499,7 +503,7 @@ export class TracerSolver implements Solver<TracerParams> {
   private ledger!: Region;
   private jetBed?: JetBed;
   private bedWash?: BedWashGrid;
-  private bedExchange?: TracerBedExchange;
+  private bedExchange?: TracerBedExchange | SharedTracerBedExchange;
   /** Breaches it takes cargo from, and each breach cargo's material (by its code in BREACH_CARGO, -1 for none). */
   private breachSlots = 0;
   private breachMaterials: number[] = [];
@@ -530,13 +534,41 @@ export class TracerSolver implements Solver<TracerParams> {
     return solver;
   }
 
+  /**
+   * Exchanges sediment with the named TerrainBed writer account. The bed's actual bedrock sets
+   * the available material. Pass packed bed porosity and enable `bedJets` for swimmer wake input
+   * (default false). Supply a wash, jets, or both. Put the id in TerrainBed's `sedimentWriters`.
+   * Outputs `tracers` for id `tracers`, otherwise `<id>:tracers`.
+   */
+  static withSharedBed(
+    id: string,
+    { porosity, bedJets = false }: { porosity: number; bedJets?: boolean },
+  ): TracerSolver {
+    if (!(porosity >= 0 && porosity < 1))
+      throw tracerError(
+        'unsupported',
+        'Shared bed porosity is outside range. Supply a finite porosity from zero to less than one.',
+      );
+    const solver = new TracerSolver(id, { bedJets });
+    solver.sharedBed = { porosity, fields: bedErosionFields(id) };
+    if (id !== 'tracers') solver.outputField = { ...TRACER_FIELD, name: `${id}:tracers` };
+    return solver;
+  }
+
   describe(): SolverDescription {
+    const shared = this.sharedBed?.fields;
     return {
       id: this.id,
       fields: [
-        { field: TRACER_FIELD, access: 'write' },
+        { field: this.outputField, access: 'write' },
         ...(this.useBedJets ? [{ field: SWIM_WAKE_FIELD, access: 'read' as const }] : []),
         ...(this.writeBedChange ? [{ field: BED_CHANGE_FIELD, access: 'accumulate' as const }] : []),
+        ...(shared
+          ? [
+              { field: shared.request, access: 'write' as const },
+              { field: shared.accepted, access: 'read' as const },
+            ]
+          : []),
         // The cargo leaving damaged hulls, when a hull solver writes it.
         { field: HULL_BREACHES_FIELD, access: 'read', optional: true },
       ],
@@ -598,7 +630,7 @@ export class TracerSolver implements Solver<TracerParams> {
     const horizontalLaw =
       params.horizontalDispersion && horizontalDispersionLaw(params.horizontalDispersion, horizontalDiffusivity);
     this.bedWash = params.bedWash && bedWashGrid(params.bedWash, waterDensity);
-    if (this.writeBedChange && !this.useBedJets && !this.bedWash)
+    if ((this.writeBedChange || this.sharedBed) && !this.useBedJets && !this.bedWash)
       throw tracerError('unsupported', 'A tracer wash exchange needs a wash field; supply bedWash options.');
     this.host = host;
     const [gx, gy, gz] = host.gravity;
@@ -734,6 +766,16 @@ export class TracerSolver implements Solver<TracerParams> {
             'Tracer bed change needs a live TerrainBed and a finite positive mobile layer with porosity in [0, 1); pass both.',
           );
         this.bedExchange = new TracerBedExchange(host, bed, grains.density * (1 - layer.porosity), layer.thickness);
+      }
+      if (this.sharedBed) {
+        if (typeof bed === 'number' || params.bedJets?.mobileLayer)
+          throw tracerError(
+            'unsupported',
+            'Shared sediment uses the live bedrock floor. Pass TerrainBed.bed and put the soil depth on TerrainBed rather than in bedJets.mobileLayer.',
+          );
+        const { porosity, fields } = this.sharedBed;
+        this.sharedExchange = new SharedTracerBedExchange(host, bed, grains.density * (1 - porosity), capacity, fields);
+        this.bedExchange = this.sharedExchange;
       }
     }
     // Each breach cargo's material, registered here so a particle's material index means the same after a restore.
@@ -1308,6 +1350,7 @@ export class TracerSolver implements Solver<TracerParams> {
     this.requireAccepted();
     if (!Number.isFinite(dt) || dt <= 0)
       throw tracerError('unsupported', 'Tracer transport needs a finite positive interval. Use the PhysicsWorld step.');
+    if (this.sharedExchange?.writtenTick === context.tick) return;
     const previousCell = this.cell;
     const accepted = this.ordinaryParcels(this.words());
     const undo = (this.undo ??= this.stateRegions().map((region) => ({
@@ -1319,6 +1362,7 @@ export class TracerSolver implements Solver<TracerParams> {
     this.stepping = true;
     try {
       this.advance(context, dt);
+      this.sharedExchange?.markWritten(context.tick);
       const used = this.ordinaryParcels(this.words());
       for (const { region, stride } of undo) {
         if (region.type !== 'f64' && region.type !== 'f32') continue;
@@ -1382,13 +1426,20 @@ export class TracerSolver implements Solver<TracerParams> {
       for (let axis = 0; axis < 3; axis++) this.seaOffset[axis] = (context.cell[axis]! - sea.cell[axis]!) * cellSize;
     if (typeof bed !== 'number')
       for (let axis = 0; axis < 3; axis++) this.bedOffset[axis] = (context.cell[axis]! - bed.cell[axis]!) * cellSize;
-    this.bedExchange?.clear();
     if (this.random.seed !== context.seed) this.random = new RandomStream(context.seed, solverNumber(this.id));
     const time = (context.tick + 1) * dt,
       words = this.words(),
       book = this.book(),
       { capacity, horizontalDiffusivity: kh, verticalDiffusivity: kv, waterLevel } = this.params;
     const [seaX, seaY, seaZ] = this.seaOffset;
+    const jet = this.jetBed;
+    if (this.sharedExchange && jet) {
+      let slot = this.ordinaryParcels(words);
+      this.sharedExchange.settle(context, this.bedOffset[0], this.bedOffset[2], (x, y, z, amount) => {
+        this.emitBedParcel([x, y, z], amount, slot++, jet.material, words, book);
+      });
+    }
+    this.bedExchange?.clear();
     this.spreadOil(time, dt, context.tick, words, book);
     // Release: each source's mass this step, in particles of the set mass, the remainder carried to the next step.
     let free = 0;
@@ -1654,29 +1705,44 @@ export class TracerSolver implements Solver<TracerParams> {
   }
 
   private liftBedParcel(
-    [x, y, z]: readonly [number, number, number],
+    position: readonly [number, number, number],
     mass: number,
     free: number,
     bed: JetBed,
     words: Float64Array,
     book: Float64Array,
   ): number {
-    const lifted = 4 + this.sources.length;
-    const requested = Math.min(mass, bed.limit - book[lifted]!);
+    const shared = this.sharedExchange;
+    const requested = Math.min(mass, bed.limit - book[4 + this.sources.length]! - (shared?.proposedMass ?? 0));
     if (!(requested > 0 && Number.isFinite(requested))) return free;
-    const amount = this.bedExchange?.erode(x + this.bedOffset[0], z + this.bedOffset[2], requested) ?? requested;
+    const [x, , z] = position;
+    const [dx, , dz] = this.bedOffset;
+    if (shared) return shared.propose(position, requested, dx, dz) ? free + 1 : free;
+    const exchange = this.bedExchange as TracerBedExchange | undefined;
+    const amount = exchange?.erode(x + dx, z + dz, requested) ?? requested;
     if (!(amount > 0)) return free;
-    const at = free * STRIDE;
+    this.emitBedParcel(position, amount, free, bed.material, words, book);
+    return free + 1;
+  }
+
+  private emitBedParcel(
+    [x, y, z]: readonly [number, number, number],
+    amount: number,
+    slot: number,
+    material: number,
+    words: Float64Array,
+    book: Float64Array,
+  ): void {
+    const at = slot * STRIDE;
     words[at] = x;
     words[at + 1] = y;
     words[at + 2] = z;
     words[at + 3] = amount;
-    words[at + 4] = bed.material;
+    words[at + 4] = material;
     words[at + 5] = WATER;
-    book[lifted]! += amount;
+    book[4 + this.sources.length]! += amount;
     book[0]! += amount;
     book[1]! += amount;
-    return free + 1;
   }
 
   private entrainWash(dt: number, time: number, free: number, bed: JetBed, wash: BedWashGrid): void {
@@ -1773,7 +1839,7 @@ export class TracerSolver implements Solver<TracerParams> {
 
   exportPorts(tick: number): readonly Port[] {
     this.requireAccepted();
-    const tracer = { field: TRACER_FIELD.name, region: this.particles, tick, cell: this.cell };
+    const tracer = { field: this.outputField.name, region: this.particles, tick, cell: this.cell };
     return this.bedExchange ? [tracer, this.bedExchange.port(tick)] : [tracer];
   }
 
@@ -1794,6 +1860,12 @@ export class TracerSolver implements Solver<TracerParams> {
 
   extraState(): readonly Region[] {
     return [];
+  }
+
+  /** Accepted dry sediment, kg, already removed from the shared bed and entering parcels next tick. */
+  get sedimentInTransit(): number {
+    this.requireAccepted();
+    return this.sharedExchange?.inTransit() ?? 0;
   }
 
   /** The mass, kg: released, in the water, floating on the surface and settled on the bed. */

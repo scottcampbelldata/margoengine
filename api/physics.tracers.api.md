@@ -298,6 +298,10 @@ export class TracerSolver implements Solver<TracerParams> {
     });
     static withBedChange(id?: string): TracerSolver;
     static withBedWash(id?: string): TracerSolver;
+    static withSharedBed(id: string, { porosity, bedJets }: {
+        porosity: number;
+        bedJets?: boolean;
+    }): TracerSolver;
     describe(): SolverDescription;
     init(host: SolverHost, params?: TracerParams): void;
     step(context: StepContext, dt: number): void;
@@ -305,6 +309,7 @@ export class TracerSolver implements Solver<TracerParams> {
     importPorts(): void;
     stateRegions(): readonly Region[];
     extraState(): readonly Region[];
+    get sedimentInTransit(): number;
     get budget(): {
         released: number;
         water: number;

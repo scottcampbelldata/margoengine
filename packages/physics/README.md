@@ -5976,6 +5976,45 @@ const developed = submergedJetWallShear({ ...jet, turbulentTransition: true }, 0
 console.log(developed > submergedJetWallShear(jet, 0.185)); // true
 ```
 
+#### Bedrock shared by several sediment writers
+
+Use `TracerSolver.withSharedBed(id, { porosity })` when two sediment sources work the same terrain.
+Put their ids in `TerrainBed`'s `sedimentWriters` option and provide the floor as `bedrock`. Supply the same
+`TerrainBed.bed` to each writer. Use its `bedWash` settings or pass `bedJets: true` in `withSharedBed` options
+to connect a swimmer. The optional `bedJets` flag defaults to false. Porosity is required and
+ranges from zero to less than one. The terrain's floor replaces `bedJets.mobileLayer` in this mode.
+
+Step the sources, sediment writers and terrain at 60 Hz in that order. The terrain applies ordinary
+`bedChange` and new deposits before reserving requested erosion in proportion to each writer's demand at
+each vertex. `sedimentInTransit` reports the accepted dry mass in kg before parcels receive it on the next
+tick. The writer named `tracers` publishes the usual `tracers` field. Other writers publish `<id>:tracers`.
+Read `bedErosionFields(id).accepted` for erosion accepted per vertex in metres.
+
+```ts
+import { TerrainBed } from '@margoengine/physics/earth';
+import { TracerSolver, type TracerBedWash } from '@margoengine/physics/tracers';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+const ids = ['tracers', 'starboard'] as const;
+const terrain = new TerrainBed('bed', { sedimentWriters: ids });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(terrain, {
+  columns: 4, rows: 4, width: 4, depth: 4,
+  elevations: () => -1, bedrock: () => -1.01,
+});
+const bedWash: TracerBedWash = {
+  water: { medium: 'water', cell: [0, 0, 0], sample: () => ({ velocity: [8, 0, 0], density: 1025, temperature: 285 }) },
+  bounds: [-1, -1, 1, 1], cells: [1, 1], referenceHeight: 0.04, roughnessLength: 0.001,
+};
+const writers = ids.map((id) => {
+  const tracer = TracerSolver.withSharedBed(id, { porosity: 0.4 });
+  world.add(tracer, { bed: terrain.bed, bedWash, capacity: 8 });
+  return tracer;
+});
+world.couple([...ids, 'bed'], 'staggered');
+world.advance(1);
+console.log(writers.map((tracer) => tracer.sedimentInTransit)); // Accepted dry kilograms for each writer.
+```
+
 ### Rivers, floods and dam breaks (`@margoengine/physics/hydro`)
 
 `ShallowWaterSolver` is the physics framework's water on the ground (HYDRO-01): conservative shallow water over the terrain bed. Water runs downhill over the world's terrain bed (or a bed of its own), wets and dries the ground as it goes, loses speed to Manning's bed friction, and takes in rivers, rain and the wind's drag; a dam breaks, a river finds its normal depth, a wave runs up a beach and leaves it dry again. The scheme is the one `@margoengine/water/flood` runs on the GPU, here on the CPU in f64: Chen and Noelle's hydrostatic reconstruction (a lake stays at rest over any bed, and depths stay at or above 0), the HLL flux with Kurganov and Petrova's speeds, WENO-Z where the water is deep and minmod at shorelines, two-stage SSP Runge-Kutta, and semi-implicit Manning friction, in as many substeps a tick as the Courant bound needs. Every face's flux leaves one cell and enters the next, so the water's volume changes only by what the inflows and rain add and the sides take: to rounding, as `budget` shows. Its settings:

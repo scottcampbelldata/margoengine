@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25382219,
+  "total": 25384794,
   "history": [
     {
       "date": "2026-10-24",
@@ -17218,6 +17218,12 @@
       "commit": "pending",
       "reason": "materials/hair measured 3,979 to 4,564 B gzip (budget 4,112 to 4,820): hair given an absorption casts a hashed shadow at the share of light its fibres stop, so light hair no longer darkens the skin under it as an opaque cut-out (KB-HUMANS-HAIRSHADOW1); the bytes are shared/alpha-hash.js, the same caster noise alphaHash() carries. A split would make every hair user import and list a second feature to get a correct shadow.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "SEA-15 shared bedrock receipts: physics/earth recorded 3,200 to 4,394 B gzip, physics/tracers recorded 25,851 to 27,192 B gzip. Ceilings rise from 3,456 to 4,650 B and from 26,627 to 28,008 B. Terrain allocates actual cuts among writers and the tracer receives them in its existing transport step. A separate entry would duplicate terrain cell setup and tracer dispatch. Core and stage receive no bytes.",
+      "grew": 2
     }
   ],
   "items": {
@@ -18112,7 +18118,7 @@
     "@margoengine/physics/decomposition": 11487,
     "@margoengine/physics/dfsph": 11408,
     "@margoengine/physics/drainage-fog": 8025,
-    "@margoengine/physics/earth": 3456,
+    "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
     "@margoengine/physics/explosive": 37888,
@@ -18187,7 +18193,7 @@
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
     "@margoengine/physics/tissue": 3812,
-    "@margoengine/physics/tracers": 26627,
+    "@margoengine/physics/tracers": 28008,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,
