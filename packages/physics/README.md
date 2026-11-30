@@ -5686,6 +5686,78 @@ Collapse Calculations", Lat. Am. J. Solids Struct. 13, https://doi.org/10.1590/1
 et al. (2000), ISSC Special Task Committee VI.2, and Dow, R.S. (1991), "Testing and analysis of a 1/3-scale welded
 steel frigate model", Advances in Marine Structures 2, pp. 749-773.
 
+### Where and when a hull breaks (`HullGirderSolver`, `@margoengine/physics/hull-girder`)
+
+`HullGirderSolver` puts the loads and the strength together in a `PhysicsWorld`. Each step your `loads` function fills
+the stations (`addWeight`, `addSea`, `addFloodWater`, `addDeckWater`, `addSlamming`, `addPointLoad`, `addWrench`); the
+solver sums them into the shear, moment, axial force and torsion each edge's steel carries, about that section's own
+centroid, and checks bending against the section's collapse envelope and shear against its plating. An edge breaks
+only when its utilisation reaches 1: of the edges that reach it in a step, the one whose utilisation crossed 1
+earliest (linear inside the step) breaks, and its break time is that crossing, so a halved step gives the same station
+and time. At most one edge breaks a step; past a broken edge the sum starts again, since each part is then its own
+girder and its loads must come from its own motion.
+
+The solver publishes one `girderState` row per edge (utilisation, vertical moment, horizontal moment, vertical shear,
+horizontal shear, broken), so a `HullSolver` opening with `girderJoint: <edge>` opens when that edge breaks.
+`hullGirderJoint` turns the broken section into a `GirderJointSolver` seam between the two rigid parts: the section's
+own Smith elements bent the way it broke, carrying the softening after the peak until a fibre reaches your
+`failureStrain` and the seam lets go. `addWrench` adds a contact or soil wrench (force and moment about a point) as
+a point load where its line of action meets the hull's bottom. `HULL_STEEL_A` is ordinary hull steel grade A (IACS UR
+W11 minimums: 235 MPa yield, 400 MPa tensile, 22 % elongation, no Charpy requirement).
+
+Signs: the loads' `Mz` is the section's vertical moment (hogging positive) and their `My` its horizontal moment (port
+in tension positive). The body frame's z points to starboard and the section's z to port, so the integral of stress
+times the section's z equals `My` with no sign change; both are moved to the centroid the capacity gives.
+
+```ts
+import { addPointLoad, addWeight, HullGirderSolver, hullGirderCapacity, stationEdges } from '@margoengine/physics/hull-girder';
+import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
+
+// A 100 m box girder, 1 m deep with 20 mm plating, simply supported, its weight rising until it breaks.
+const source = { kind: 'stated', note: 'example box' } as const;
+const h = 0.5;
+const corners: [number, number][] = [[h, -h], [-h, -h], [-h, h], [h, h]];
+const section = {
+  frameSpacing: 0.9,
+  panels: corners.map((start, i) => ({ name: `side ${i}`, start, end: corners[(i + 1) % 4]!, thickness: 0.02, source })),
+};
+const capacity = hullGirderCapacity(section, { count: 8 });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0], memory: worldMemory(false) });
+const girder = new HullGirderSolver();
+world.add(girder, {
+  edges: stationEdges(-50, 50, 50),
+  capacities: [capacity],
+  loads: ({ loads, time }) => {
+    const w = 8000 * time; // N/m, rising
+    addWeight(loads, [{ mass: (w * 100) / 9.81, from: -50, to: 50 }], { gravity: [0, -9.81, 0] });
+    addPointLoad(loads, [-50, -h, 0], [0, w * 50, 0]);
+    addPointLoad(loads, [50, -h, 0], [0, w * 50, 0]);
+  },
+});
+world.advance(120);
+const [first] = girder.breaks();
+// Mid-span (edge 25) breaks first, when w L^2 / 8 reaches the sagging ultimate moment.
+if (first?.edge !== 25) throw new Error('Expected the girder to break at mid-span');
+```
+
+Proof (`tests/coupling/hull-girder.test.js`): the loads' and the section's signs agree (a hogged hull reads positive
+vertical, a hull bowed out to port positive horizontal, and a lopsided section reads its port-in-tension ultimate);
+a simply supported beam breaks at mid-span at the time w L^2 / 8 = M_u gives, to 1e-9, and not at a weaker section
+where the moment is 0.36 of it; at 0.999 of M_u nothing breaks at 60 to 480 Hz, ramped or applied at once; 60, 120
+and 480 Hz break the same edge at the same time; a grounding force and a soil wrench give the closed-form moment and
+shear jumps and the hull breaks over the rock; a `HullSolver` opening bound to the row opens once it breaks; a seek
+and every presentation rate replay the same hash; the hand-off seam's moment matches the Smith path.
+
+Not yet: torsion is reported, never checked (warping of the open deck is not modelled); axial force is carried to the
+centroid but not in the envelope; the envelope is pure bending and shear is checked on its own (the larger governs);
+the loads after a break are the caller's (the parts' own motion), not the solver's. Limits:
+[docs/limits.md](../../docs/limits.md).
+
+Sources: the beam statement and the ultimate check as in the two sections above (Hughes and Paik 2010; Jensen 2001;
+IACS UR S11A Annex 3); IACS UR W11, "Normal and higher strength hull structural steels", for grade A; Pedersen, P.T.
+(1994), "Ship grounding and hull-girder strength", Marine Structures 7, for grounding as a reaction on the girder
+(not read; the reduction of a wrench to its line of action is plain statics).
+
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 
 `EntrySolver` is SEA-14: bodies striking the water, going under, breaking out and falling back, a cannonball, a diver, a

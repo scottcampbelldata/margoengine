@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25441775,
+  "total": 25444396,
   "history": [
     {
       "date": "2026-10-24",
@@ -17362,6 +17362,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-crater 12,690 to 12,885 B gzip budget: the thrown blocks' white gypsum drawn with the library's gypsum models (fauldGypsum shared by the blast and the 1944 places), the four models loaded and instanced beside rock_07; a split would only move the same loader. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "@margoengine/physics/hull-girder gains HullGirderSolver, addWrench, hullGirderJoint and HULL_STEEL_A (Fitzgerald structure plan J3): 10,782 to 13,327 B min+gzip (scripts/quality/sizes.js method, workstation build), ceiling 11,106 to 13,727 B (measured + 3%). The solver is the entry's purpose (the loads and curves exist to feed it) and adds only the world's regionWords and the girderState constants; a separate entry would load the loads and the envelope a second time. Core and stage gain zero bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18276,7 +18282,7 @@
     "@margoengine/physics/gravity-current": 9756,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
-    "@margoengine/physics/hull-girder": 11106,
+    "@margoengine/physics/hull-girder": 13727,
     "@margoengine/physics/hydraulics": 9701,
     "@margoengine/physics/hydro": 27855,
     "@margoengine/physics/ice": 7168,

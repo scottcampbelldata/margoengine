@@ -24008,3 +24008,26 @@ centrifugal pull the relaxing pass gives), a decay D between substeps gives s' =
 only if h (s + h p) - h^2 p_c = 0; together s = 0 and p = p_c, the balance, for any D. A factor taken between the kick and
 the relaxing pass gives p / (1 + c h) = p_c instead, c h cot(a) off. The split's remaining error is of order (c h)^2, the
 bound of `kernel/tests/damping_order.rs`.
+
+## The hull girder that breaks by its steel (`@margoengine/physics/hull-girder` `HullGirderSolver`, Fitzgerald structure plan J3, 2026-11-30)
+
+Written from the texts below and the entry's own J1 and J2 code; no other project's source read.
+
+- Hughes, O.F. and Paik, J.K., *Ship Structural Analysis and Design*, SNAME 2010, ISBN 978-0-939773-78-3, hull girder
+  response: the internal shear and moment of a cut hull as the resultant of the loads on one side.
+- IACS UR S11A (2015), Annex 3, read in the Russian Maritime Register Rules Part XIX, ND 2-020101-087-E (2016),
+  https://rs-class.org/upload/iblock/555/28054d54be595bcead7c0100f106d86f.pdf : the ultimate moment as the limit a
+  hull girder's bending demand is checked against.
+- IACS UR W11, "Normal and higher strength hull structural steels": grade A minimum yield, tensile strength,
+  elongation and impact requirement.
+- Pedersen, P.T. (1994), "Ship grounding and hull-girder strength", Marine Structures 7 : grounding as a reaction on
+  the hull girder (named for the idea, not read; nothing here is taken from its equations).
+- NTSB MAR-78-3 (1978) and the USCG Marine Board report (1977) on the Edmund Fitzgerald, for the proxy section's sheer
+  strake height and deck camber.
+
+What Margo does with them: the loads' running sums are moved to each section's centroid and checked, edge by edge,
+against the section's own collapse envelope and shear capacity; the edge whose utilisation crosses 1 first inside a
+step breaks, at that crossing; a wrench is reduced to its line of action (statics) and placed where that line meets
+the bottom; the broken section's Smith elements become the fibres of the existing GirderJointSolver seam, bent in
+the direction it broke.
+

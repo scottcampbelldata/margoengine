@@ -30,6 +30,10 @@ export interface GirderSample {
     readonly stress: number;
 }
 
+export const HULL_GIRDER_STATE_WORDS = 8;
+
+export const HULL_STEEL_A: HullSteel;
+
 export interface HullCheck {
     readonly bending: number;
     readonly shear: number;
@@ -87,6 +91,99 @@ export interface HullEnvelope {
         readonly vertical: number;
         readonly horizontal: number;
     }[];
+}
+
+export interface HullGirderBreak {
+    readonly edge: number;
+    readonly x: number;
+    readonly tick: number;
+    readonly time: number;
+    readonly mode: 'bending' | 'shear';
+}
+
+export interface HullGirderCapacity {
+    readonly envelope: HullEnvelope;
+    readonly shear: {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly centroid: readonly [number, number];
+    readonly sectionCentroid: readonly [number, number];
+    readonly elements: readonly HullElement[];
+}
+
+export interface HullGirderCapacityOptions extends HullCurveOptions {
+    readonly keel?: number;
+    readonly centre?: number;
+    readonly count?: number;
+    readonly steps?: number;
+}
+
+export interface HullGirderJointOptions {
+    readonly first: GirderJointEnd;
+    readonly second: GirderJointEnd;
+    readonly direction: number | {
+        readonly vertical: number;
+        readonly horizontal: number;
+    };
+    readonly gaugeLength: number;
+    readonly anchorStiffness: number;
+    readonly failureStrain: number;
+}
+
+export interface HullGirderOptions {
+    readonly id?: string;
+    readonly rate?: RateLevel;
+    readonly reads?: readonly FieldDescriptor[];
+}
+
+export interface HullGirderParams {
+    readonly edges: ArrayLike<number>;
+    readonly capacities: readonly HullGirderCapacity[];
+    readonly sections?: ArrayLike<number>;
+    readonly loads: (step: HullGirderStep) => void;
+}
+
+export class HullGirderSolver implements Solver<HullGirderParams> {
+    readonly seamField: FieldDescriptor;
+    readonly id: string;
+    constructor(options?: HullGirderOptions);
+    describe(): SolverDescription;
+    init(host: SolverHost, params: HullGirderParams): void;
+    step(context: StepContext, h: number): void;
+    importPorts(_tick: number): void;
+    exportPorts(tick: number): readonly Port[];
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+    get edges(): number;
+    read(edge: number): HullGirderStation;
+    breaks(): HullGirderBreak[];
+}
+
+export interface HullGirderStation {
+    readonly x: number;
+    readonly utilisation: number;
+    readonly peakUtilisation: number;
+    readonly vertical: number;
+    readonly horizontal: number;
+    readonly shearVertical: number;
+    readonly shearHorizontal: number;
+    readonly axial: number;
+    readonly torsion: number;
+    readonly broken: boolean;
+    readonly tick: number;
+    readonly time: number;
+    readonly mode: 'bending' | 'shear' | undefined;
+    readonly order: number;
+}
+
+export interface HullGirderStep {
+    readonly loads: StationLoads;
+    readonly context: StepContext;
+    readonly tick: number;
+    readonly h: number;
+    readonly time: number;
+    readonly broken: ArrayLike<number>;
 }
 
 export interface HullPanel {
@@ -172,6 +269,21 @@ export interface HullSource {
 }
 
 export type HullSourceKind = 'measured' | 'stated' | 'derived' | 'proxy';
+
+export interface HullSteel {
+    readonly name: string;
+    readonly young: number;
+    readonly poisson: number;
+    readonly yield: number;
+    readonly tensile: number;
+    readonly elongation: number;
+    readonly density: number;
+    readonly impact?: {
+        readonly energy: number;
+        readonly temperature: number;
+    };
+    readonly source: string;
+}
 
 export interface HullStiffener {
     readonly kind?: 'flat' | 'angle' | 'tee';
@@ -268,6 +380,8 @@ export function addSlamming(loads: StationLoads, stations: readonly SlamStation[
 
 export function addWeight(loads: StationLoads, items: readonly WeightItem[], frame: LoadFrame): void;
 
+export function addWrench(loads: StationLoads, force: Vec3, moment: Vec3, about?: Vec3, plane?: number): void;
+
 export function bendingUtilisation(envelope: HullEnvelope, vertical: number, horizontal: number): number;
 
 export function bodyGravity(rotation: Quat, g?: number): [number, number, number];
@@ -287,6 +401,10 @@ export function floodLevel(mesh: HullMesh, up: Vec3, water: number, permeability
 export function hullCollapse(section: HullSection, options?: HullCollapseOptions): HullCollapse;
 
 export function hullElements(section: HullSection, options?: HullCurveOptions): HullElement[];
+
+export function hullGirderCapacity(section: HullSection, options?: HullGirderCapacityOptions): HullGirderCapacity;
+
+export function hullGirderJoint(capacity: HullGirderCapacity, options: HullGirderJointOptions): GirderJoint;
 
 export function hullStrips(mesh: HullMesh, edges: ArrayLike<number>): HullMesh[];
 
@@ -332,6 +450,53 @@ export function ultimateMoments(section: HullSection, options?: HullCurveOptions
 
 // Not exported from this entry, but used by the exports above:
 
+type Cell = readonly [number, number, number];
+
+type Centring = 'cell' | 'face' | 'vertex' | 'particle';
+
+type CrushVector = readonly [number, number, number];
+
+type ElementType = 'f32' | 'f64' | 'i32' | 'u32' | 'u8';
+
+type FieldAccess = 'read' | 'write' | 'accumulate';
+
+interface FieldDescriptor {
+    readonly name: string;
+    readonly kind: FieldKind;
+    readonly quantity: string;
+    readonly unit: string;
+    readonly centring: Centring;
+}
+
+type FieldKind = 'uniformGrid' | 'sparseGrid' | 'heightfield' | 'particleSet' | 'meshVertexSet' | 'surfaceSampleSet' | 'bodySet' | 'scalarSeries';
+
+interface FieldUse {
+    readonly field: FieldDescriptor;
+    readonly access: FieldAccess;
+    readonly optional?: boolean;
+}
+
+interface GirderFiber {
+    readonly offset: number;
+    readonly area: number;
+    readonly curve: readonly GirderSample[];
+}
+
+interface GirderJoint {
+    readonly first: GirderJointEnd;
+    readonly second: GirderJointEnd;
+    readonly axis: CrushVector;
+    readonly gaugeLength: number;
+    readonly anchorStiffness: number;
+    readonly failureStrain: number;
+    readonly fibers: readonly GirderFiber[];
+}
+
+interface GirderJointEnd {
+    readonly body: number;
+    readonly anchor: CrushVector;
+}
+
 interface HullMesh {
     readonly vertices: ArrayLike<number>;
     readonly indices: ArrayLike<number>;
@@ -342,7 +507,25 @@ interface HullPose {
     readonly rotation: Quat;
 }
 
+interface Port {
+    readonly field: string;
+    readonly region: Region;
+    readonly tick: number;
+    readonly cell: Cell;
+}
+
 type Quat = readonly [number, number, number, number];
+
+type RateLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
+
+interface Region {
+    readonly name: string;
+    readonly byteOffset: number;
+    readonly byteLength: number;
+    readonly type: ElementType;
+    readonly layout: number;
+    readonly memory?: WebAssembly.Memory;
+}
 
 interface SeaQuery {
     elevation(x: number, z: number, t: number): number;
@@ -357,6 +540,46 @@ interface SlamStation {
     readonly heights: Float64Array;
     readonly wetted: Float64Array;
     readonly slope: Float64Array;
+}
+
+interface Solver<Params = unknown> {
+    describe(): SolverDescription;
+    init(host: SolverHost, params: Params): void;
+    step(context: StepContext, dt: number): void;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(tick: number): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+    iterate?(context: StepContext, dt: number): void;
+    rollback?(): void;
+}
+
+interface SolverDescription {
+    readonly id: string;
+    readonly fields: readonly FieldUse[];
+    readonly rate: RateLevel;
+    stableRate(): RateLevel;
+    timeScale?(): number;
+}
+
+interface SolverHost {
+    readonly memory: WebAssembly.Memory;
+    readonly cell: Cell;
+    readonly gravity: readonly [number, number, number];
+    allocate(name: string, byteLength: number, type: ElementType, layout: number): Region;
+    resize(region: Region, byteLength: number): Region;
+    free(region: Region): void;
+    bodyRows(atLeast?: number): number;
+    port(field: string): Port | undefined;
+    publishedPort?(field: string): Port | undefined;
+}
+
+interface StepContext {
+    readonly tick: number;
+    readonly level: RateLevel;
+    readonly seed: number;
+    readonly inputs: ReadonlyMap<string, Port>;
+    readonly cell: Cell;
 }
 
 type Vec3 = readonly [number, number, number];

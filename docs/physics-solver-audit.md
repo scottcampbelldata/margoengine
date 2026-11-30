@@ -6002,3 +6002,11 @@ Held out on Börzsönyi and Ecke 2006: 0.4 mm sand at 2.79 m/s against 2.7. The 
 
 Open: a measured check for 2 to 4 mm gravel in air (none found), and a shape factor for angular grains.
 
+### BREAK-03 note: the hull girder breaks by its steel, added by the Fitzgerald film lane (2026-11-30)
+
+`HullGirderSolver` (`@margoengine/physics/hull-girder`, structure plan J3) closes S1, S5 (shear and the vertical and horizontal interaction, as a check), S7 (grounding and soil wrenches as point loads) and S8 (`HULL_STEEL_A`) of the Fitzgerald plan, additively: an edge breaks only when its loads reach the section's capacity, publishes the girderState row a HullSolver opening reads, and hands the broken section to a GirderJointSolver seam (`hullGirderJoint`). No crush file changed.
+
+The checks: `packages/physics/tests/coupling/hull-girder.test.js` (signs, break station and time against beam theory, no break below M_u at four rates, halved step, grounding, the opening, replay, the seam).
+
+Still open for the item: torsion and warping of the open deck, whipping, fatigue, automatic tearing, the live binding of crush contact rows to the girder (J5), and real Fitzgerald scantlings (the section is a proxy).
+
