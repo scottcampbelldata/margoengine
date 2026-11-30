@@ -154,6 +154,12 @@ export function readSceneRecord({ engine: engineName, ground: groundName, step }
   const materials = [],
     materialId = new Map(),
     slots = ['baseColor', 'metallicRoughness', 'normal', 'occlusion', 'emissive'];
+  // The optional features a material draws with (`@margoengine/materials`: `install(model, {features})` on a glTF
+  // material's record, or a materials mesh's `Material.features`), by feature name, such as 'plugin:macroVariation'.
+  const featuresOf = (m) => {
+    const list = m?.shading?.features ?? m?.features;
+    return Array.isArray(list) ? list.map((f) => String(f?.name ?? '')).filter(Boolean) : [];
+  };
   const coreMaterial = (m) => ({
     kind: 'core',
     name: null,
@@ -165,6 +171,7 @@ export function readSceneRecord({ engine: engineName, ground: groundName, step }
     ior: 1.5,
     specular: 1,
     extensions: [],
+    features: featuresOf(m),
     maps: [],
   });
   // The texture each map slot of a material binds, read from the model's draws (`resources[].maps`, beside its views):
@@ -206,6 +213,7 @@ export function readSceneRecord({ engine: engineName, ground: groundName, step }
       ior: finite(m.ext?.[1] ?? e.KHR_materials_ior?.ior ?? 1.5),
       specular: finite(m.physical?.[7] ?? e.KHR_materials_specular?.specularFactor ?? 1),
       extensions: Object.keys(e).sort(),
+      features: featuresOf(m),
       maps,
     };
   };

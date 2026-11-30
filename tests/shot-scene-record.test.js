@@ -29,6 +29,8 @@ function stage() {
     maps: [{ index: 0 }, undefined, { index: 1 }],
     extensions: { KHR_materials_ior: { ior: 1.45 } },
     normalTexture: { index: 1 },
+    // install(model, {features}) gives the record a shading hook that lists its features
+    shading: { features: [{ name: 'plugin:macroVariation' }] },
   };
   const model = {
     name: 'gltf/pbr:3',
@@ -201,6 +203,7 @@ test('every mesh gives its triangles, LOD levels, tangents, materials, world bou
   assert.equal(m.metalness, 0);
   assert.equal(m.ior, 1.45);
   assert.deepEqual(m.extensions, ['KHR_materials_ior']);
+  assert.deepEqual(m.features, ['plugin:macroVariation'], 'the features installed on the glTF material');
   assert.deepEqual(m.maps, [
     {
       slot: 'baseColor',
