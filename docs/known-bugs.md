@@ -4069,6 +4069,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   contact agree on that call and T leaves frames 1 to 11 as main has them. The ruling R12 line above is withdrawn for Mage.
   Under Ha with T the five Mage back pushes and the three RiggedFigure mid pushes traced all fall. The touchdown line is
   closed.
+- **Ha screened on floor v4, fails (2026-11-30, manager ruling R17):** base main 23e76789b2 frozen (`.lane/floor4`), Ha
+  rebuilt byte for byte as plan 6's. 4 of 63 cells are over floor v4: Mage high 5/5/5 against 4, Barbarian high seed 11 1
+  against 0. Guards: Barbarian R4 3 and 3 (seed 7 3 and 4) against main 3 and 4; Mage right 1 takes 1 step against the
+  guard's 4. No figure is bit-identical to main. Ha does not land and stays unlanded.
 - **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
   with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
   nothing on the two frames after.
