@@ -793,6 +793,11 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       disposers.push(() => change.dispose());
       // The plants keep their roots where they grew: the blanket and spoil bury them by their depth.
       view.setObjectGround(change.rootGround().heightmap);
+      // And the plough's furrows lie under the blanket: they keep only what its cover leaves showing.
+      furrows.setCover((x: number, z: number) => {
+        const g = change.sample(x, z, FAULD_SETTLED);
+        return Math.max(g.soil, g.mud, g.ash);
+      });
       disposers.push(() => view.setObjectGround());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
       // The thrown blocks where they came to rest (fauldDig's `landed`), half buried as Fielder and Guest found them: a

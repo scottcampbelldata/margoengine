@@ -14,6 +14,7 @@ export class FieldFurrows implements EnginePlugin, TerrainLighting, Disposable {
     readonly binding: number;
     disposed: boolean;
     constructor(terrain: Terrain, options: FieldFurrowsOptions);
+    setCover(cover: ((x: number, z: number) => number) | null): void;
     static attach(engine: EngineKernel, terrain: Terrain, options: FieldFurrowsOptions): FieldFurrows;
     at(x: number, z: number): {
         direction: Pair;

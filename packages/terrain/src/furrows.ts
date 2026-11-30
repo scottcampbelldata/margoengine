@@ -76,6 +76,8 @@ export class FieldFurrows implements EnginePlugin, TerrainLighting, Disposable {
   #texture?: GPUTexture;
   #view?: GPUTextureView;
   #pixels: Uint8Array;
+  /** The furrows as rasterised, before any cover hid them (`setCover`). */
+  readonly #plain: Uint8Array;
   #data = new Float32Array(8);
   #shaders = new Map<string, string>();
 
@@ -121,6 +123,38 @@ export class FieldFurrows implements EnginePlugin, TerrainLighting, Disposable {
     this.binding = binding;
     this.#terrain = terrain;
     this.#pixels = rasterise(fields, this.origin, this.size, this.texels);
+    this.#plain = this.#pixels.slice();
+  }
+
+  /**
+   * Hides the furrows under ground laid over them: `cover(x, z)`, 0 to 1, the share of the ground a cover hides there,
+   * such as the fresh soil, mud or ash a `GroundChange` lays (its `sample(x, z).soil`, a share that itself rises with
+   * the deposit's depth, 2 to 40 cm for rough ground): each texel's stripes keep 1 - cover of their contrast, so a
+   * crater's blanket shows its spoil, not the field it buried, and a thin dusting lets the furrows through. `null`
+   * shows them all again.
+   * @throws RangeError for a cover that is not a function or null.
+   */
+  setCover(cover: ((x: number, z: number) => number) | null): void {
+    if (cover !== null && typeof cover !== 'function')
+      throw new RangeError('FieldFurrows setCover takes a function (x, z) giving the cover share 0 to 1, or null');
+    const [w, h] = this.texels,
+      plain = this.#plain,
+      out = this.#pixels;
+    for (let j = 0; j < h; j++)
+      for (let i = 0; i < w; i++) {
+        const o = (j * w + i) * 4;
+        if (!plain[o + 2]) continue;
+        const x = this.origin[0] + ((i + 0.5) / w) * this.size[0],
+          z = this.origin[1] + ((j + 0.5) / h) * this.size[1],
+          value = cover ? cover(x, z) : 0;
+        if (!Number.isFinite(value))
+          throw new RangeError(`FieldFurrows cover gave ${value} at (${x}, ${z}); it must be a share 0 to 1`);
+        const share = Math.min(1, Math.max(0, value));
+        out[o + 2] = Math.round(plain[o + 2]! * (1 - share));
+      }
+    const device = this.#engine?.gpu;
+    if (device && this.#texture)
+      device.queue.writeTexture({ texture: this.#texture }, out as Uint8Array<ArrayBuffer>, { bytesPerRow: w * 4 }, [w, h]);
   }
 
   /** Attaches the furrows to `terrain` on `engine`. */

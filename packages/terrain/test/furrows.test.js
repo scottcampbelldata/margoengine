@@ -72,3 +72,41 @@ test('furrows it cannot lay are refused', () => {
   assert.throws(() => new FieldFurrows({}, { fields: [] }), TypeError);
   assert.throws(() => new FieldFurrows(terrain, { fields: [], texel: 0.1 }), RangeError);
 });
+
+test("furrows yield to the ground laid over them: a crater's blanket hides them by its depth", async () => {
+  // A crater 20 m across in a ploughed field: its fresh soil cover (GroundChange's `soil`, a share that rises with the
+  // blanket's depth from 2 to 40 cm on rough ground) hides the furrows under the deep blanket, thins them under a thin
+  // one and leaves the field beyond as it was. The 1944 blanket at Fauld showed the plough's stripes through it.
+  const { GroundChange } = await import('../dist/ground-change.js'),
+    change = new GroundChange({
+      grid: { size: [200, 200], resolution: 200 },
+      events: [{ kind: 'crater', center: [0, 0], radius: 10, depth: 4, rim: 2, start: 0, duration: 1, roughness: 1 }],
+    }),
+    cover = (x, z) => change.sample(x, z, 10).soil,
+    furrows = new FieldFurrows(terrain, {
+      fields: [{ outline: square(-100, -100, 200), furrow: 0, spacing: 0.35, depth: 0.25 }],
+      origin: [-100, -100],
+      size: [200, 200],
+      texel: 2,
+    });
+  furrows.setCover(cover);
+  // On the deep blanket by the rim (1.2 radii out) the cover is whole and so the furrows are gone; far out, untouched.
+  assert.equal(cover(13, 1), 1);
+  assert.equal(furrows.at(13, 1), null);
+  assert.ok(Math.abs(furrows.at(90, 90).depth - 0.25) < 0.003);
+  // Where the blanket thins the furrows come back as its cover falls: contrast times 1 - cover, to the byte.
+  let partial = 0;
+  for (let x = 14; x < 60; x += 2) {
+    const c = cover(x + 1, 1),
+      f = furrows.at(x + 1, 1);
+    if (c > 0.05 && c < 0.95) {
+      partial++;
+      assert.ok(f && Math.abs(f.depth - 0.25 * (1 - c)) < 1.5 / 255, `${x}: ${f?.depth} against ${0.25 * (1 - c)}`);
+    }
+  }
+  assert.ok(partial > 0, 'a thin blanket somewhere along the line');
+  furrows.setCover(null);
+  assert.ok(Math.abs(furrows.at(13, 1).depth - 0.25) < 0.003, 'all shown again');
+  assert.throws(() => furrows.setCover(5), RangeError);
+  assert.throws(() => furrows.setCover(() => Number.NaN), RangeError);
+});

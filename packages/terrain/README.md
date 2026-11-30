@@ -1748,6 +1748,10 @@ INT-305); Alexander 1985 (8th Conf. Fire and Forest Meteorology); Key and Benson
 - The fields are rasterised once into a small texture (`texel`, default 4 m, over `origin` and `size`, default their extent). Its lighting effect lays a raised cosine across the furrows over the terrain's colour.
 - The lands a field was ploughed in show as bands of 40 furrows at half that contrast.
 - Stripes narrower than about four screen pixels fade out, so a far field is its mean colour and never aliases.
+- `furrows.setCover(cover)` hides them under ground laid over them: `cover(x, z)` is the share hidden (0 to 1), such as
+  the strongest of a `GroundChange`'s soil, mud and ash at a point (`change.sample(x, z)`), a share that rises with the
+  deposit's depth; each texel keeps 1 - cover of its contrast, so a crater's blanket shows spoil and not the field it
+  buried. `setCover(null)` shows them all.
 
 It composes with `GroundChange`, `WetGround`, shadows and lights. `rasterise(fields, origin, size, texels)` gives the texture's bytes, and `furrows.at(x, z)` a texel:
 
