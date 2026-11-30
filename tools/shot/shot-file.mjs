@@ -347,6 +347,12 @@ export function validateShot(input) {
         'shot.page.ground',
         'must name the page function (x, z) => ground height from globalThis, for example fauldStill.height',
       );
+    if ('sea' in page && (typeof page.sea !== 'string' || !DOTTED.test(page.sea)))
+      add('shot.page.sea', 'must name the page function (x, z) => sea surface height from globalThis, for example fitz.sea');
+    if ('sea' in page && 'ground' in page)
+      add('shot.page.sea', 'is for open water with no ground; a page with a ground names only shot.page.ground');
+    if ('ships' in page && (typeof page.ships !== 'string' || !DOTTED.test(page.ships)))
+      add('shot.page.ships', 'must name the page value [{ name, floater }] (or a function returning it) from globalThis, for example fitz.ships');
     for (const key of ['ready', 'canvas'])
       if (key in page && (typeof page[key] !== 'string' || !page[key].trim()))
         add(`shot.page.${key}`, 'must be a CSS selector');
