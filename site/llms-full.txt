@@ -19632,6 +19632,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   on the lux scale (9529257e72); their sky `exposure` and hand night colours wait for step 4's measured dome.
   Stills to judge again, the night look changed: Timber Valley ridge, town and fire-line at hour 22, every `sunScene`
   night, Fitzgerald fz007 and fz008, Fauld fr117, snowNight, whiteout, and every SkyMoon, Milky Way or aurora shot.
+  Step 4, the dome: a sky that lights the scene draws the measured night where it took design colours read as cd/m2
+  (zenith 0.026, the disc 9.6): Krisciunas and Schaefer's dark sky (79 nL, 2.5e-4 cd/m2 at the zenith, 2.65 times on
+  the horizon, eq. 2 and 3; `DARK_SKY` of `@margoengine/sky/night`, and the fallback gradient), their moonlit sky
+  (eq. 15 and 21) in place of the stylized glow, and a disc carrying the moon's lux through the air over the disc
+  drawn (`packages/sky/test/moonlight.test.js`). A backdrop sky keeps its design night. Still open in step 4: the
+  stylized stars' measured magnitudes, the Milky Way, aurora and `AstroSky` on the lux scale, Hillaire's baked night,
+  the fog's night constant (fog.ts) and the night floors (`skyEnvironmentFloor.night`, sun.ts, snowNight's ambient;
+  the day presets' night floor is now the dark sky at the preset's scale, `packages/sky/test/day-presets.test.js`); the snowNight and whiteout kits' hand colours and sky `exposure`. Open beside it: day/night
+  pages lit at intensity 1 to 6 (the-night-city, storm-light, voxel-sandbox, windy-meadow, gameplay-sandbox,
+  mountain-day, night-storm-sky, the-sky-clock) now draw their night dome at their own scale, black against their
+  hand-set moons; how a day/night cycle crosses to the lux scale is with the manager.
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 
@@ -20593,6 +20604,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   mix with nothing following the relief. Next: measure the weights' spread in that corner against the world's own at
   the same scale, then build weights that follow the ring's slope and height the way the world's painting does, with a
   test on that spread, and judge `credit` again.
+- **Fixed in the package, the ring's materials (2026-11-30):** `horizonWeights` (`@margoengine/biomes/view`, used by
+  `BiomeView`) gives each ring corner the edge's mean mix on the edge and, over the 500 m its relief comes in over (or
+  the mountains' ramp where further), the world's own mean weights at its height and slope (`horizonTerrainMeans`: 64
+  height bands by slope bands 0.1 wide, read at the ring's texel). On a rolling 4 km world wearing scree above slope
+  0.3, the ring's scree 600 to 1,500 m out now correlates 0.58 with its slope (0.11 before) and spreads s.d. 120 of 255
+  against the world's 105 (34 before). Regression: `packages/biomes/tests/horizon.test.js` ("the ring's ground weights
+  follow its own slope"). `credit` to re-render and judge.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
