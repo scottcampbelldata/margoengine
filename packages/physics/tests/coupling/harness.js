@@ -68,6 +68,36 @@ export function energyNeverRises(make, energy, { frames = 24, slack = 0 } = {}) 
 }
 
 /**
+ * The mechanical energy of rigid bodies, J: their weight's potential, -m g . x, and the kinetic energy of the motion their
+ * poses made in the last physics step of `dt` seconds, summed in f64.
+ *
+ * The motion is read from the poses, not from the velocity the step reports. The kernel's Soft Step relaxes the velocity
+ * after it has moved the poses, so a body at rest reports what its contacts' f32 solve leaves over, about 1e-5 m/s here,
+ * while its f32 pose does not move by one bit: gravity's substep and the push that cancels it are both near 1e-2 m/s, so
+ * what is left is that solve's rounding, and from step to step it wanders by about 1e-4 of itself in either direction.
+ * That velocity does no work and moves nothing, so counting it made a resting body read as gaining and losing energy at
+ * random. The kernel judges rest by the same pose motion (`pose_energy`, kernel/src/island.rs). A body that truly moves
+ * moves its poses, so a real rise still shows.
+ * @param bodies the PhysicsBody list
+ * @param gravity [gx, gy, gz], m/s^2
+ * @param dt the physics step, s
+ */
+export function rigidEnergy(bodies, gravity, dt) {
+  let e = 0;
+  for (const b of bodies) {
+    const m = b.mass;
+    if (!(m > 0 && Number.isFinite(m))) continue;
+    const p = b.pose,
+      vx = (p[7] - p[0]) / dt,
+      vy = (p[8] - p[1]) / dt,
+      vz = (p[9] - p[2]) / dt,
+      x = b.position;
+    e += 0.5 * m * (vx * vx + vy * vy + vz * vz) - m * (gravity[0] * x[0] + gravity[1] * x[1] + gravity[2] * x[2]);
+  }
+  return e;
+}
+
+/**
  * Effect both ways: a push given to each side reaches the other. `make(side)` builds the world with the push on `side`
  * (0 or 1), `response(world, side)` measures the other side's response, which must differ from the unpushed world's.
  */

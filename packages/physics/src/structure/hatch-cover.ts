@@ -608,10 +608,14 @@ export class HatchCoverSolver implements Solver<HatchCoverParams> {
           const body = bodies[first + e]!,
             base = model.elements[e]!.position,
             p = pressure(base[0] - cx, base[2] - cz, t),
+            // A pressure that has not changed since the last step does not wake a cover at rest: asleep, its turn is the one
+            // it fell asleep with, so its push is the one it already holds. Waking it each step would hand it gravity's
+            // substep once more and the kinetic energy that the contacts leave in a waking body, energy no force made.
+            changed = p !== pressure(base[0] - cx, base[2] - cz, t - dt),
             [x, y, z, w] = body.rotation,
             // The body's up: its rotation applied to [0, 1, 0].
             up: Vec3 = [2 * (x * y - w * z), 1 - 2 * (x * x + z * z), 2 * (y * z + w * x)];
-          body.resetForces().addForce([-p * area * up[0], -p * area * up[1], -p * area * up[2]]);
+          body.resetForces(changed).addForce([-p * area * up[0], -p * area * up[1], -p * area * up[2]], undefined, changed);
         }
     });
     this.structure.step(context, dt);

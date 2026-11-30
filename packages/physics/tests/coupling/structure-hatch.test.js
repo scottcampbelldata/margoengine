@@ -19,7 +19,7 @@ import {
   uniformPressure,
 } from '../../dist/structure.js';
 import { PhysicsWorld, regionWords, RigidSolver, worldMemory } from '../../dist/world.js';
-import { energyNeverRises, frameRateIndependent, seekEqualsContinuous } from './harness.js';
+import { energyNeverRises, frameRateIndependent, rigidEnergy, seekEqualsContinuous } from './harness.js';
 
 await Physics.load({ threads: false });
 
@@ -328,22 +328,32 @@ test('a hatch cover meets the coupling harness', () => {
   try {
     frameRateIndependent((rate) => model(rate));
     seekEqualsContinuous(() => model(), { at: 6, frames: 24 });
+    // The full window: the cover settles onto its bearings over its first frames and then stands still, asleep once the
+    // kernel finds it at rest. Its energy is read from the motion its poses make (rigidEnergy says why).
     energyNeverRises(
       () => model(undefined, () => 0),
-      (world) => {
-        let e = 0;
-        for (const b of world.cover.structure.bodies) {
-          const v = b.linearVelocity,
-            m = b.mass ?? 1;
-          e += 0.5 * m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + m * 9.81 * b.position[1];
-        }
-        return e;
-      },
-      // The cover settles onto its bearings over its first frames, its energy falling each one; at rest it holds still to
-      // the rounding of its f32 poses, which a zero-slack check cannot tell from a rise.
-      { frames: 3 },
+      (world) => rigidEnergy(world.cover.structure.bodies, G, step),
     );
   } finally {
     for (const w of worlds) w.physics.dispose();
+  }
+});
+
+// A pressure that does not change does not wake a cover at rest. It used to: the solver pushed every element every step
+// with a wake, so the kernel put the resting cover to sleep and the next step woke it again, its contacts handing it
+// kinetic energy (7e-8 J on this strip) that no force made.
+test('a hatch cover at rest under a pressure that does not change falls asleep and stays asleep', () => {
+  const { physics, solver, world } = make([{ cover: { ...strip, edges: 'resting' }, centre: [0, 1, 0], pressure: () => 0 }]),
+    elements = solver.structure.bodies.filter((b) => b.type === 'dynamic');
+  try {
+    let asleep = 0;
+    for (let frame = 1; frame <= 180; frame++) {
+      world.advance(frame);
+      if (asleep) assert.ok(elements.every((b) => b.sleeping), `frame ${frame}: asleep since frame ${asleep}, and still`);
+      else if (elements.every((b) => b.sleeping)) asleep = frame;
+    }
+    assert.ok(asleep > 0, 'the cover falls asleep at rest');
+  } finally {
+    physics.dispose();
   }
 });
