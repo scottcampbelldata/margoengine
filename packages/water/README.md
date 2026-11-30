@@ -27,6 +27,28 @@ The default grid remains bounded and centred on the origin for ponds and finite
 surfaces. Use a size that keeps the shoreline and terrain map within 37.5% of
 `size` of the camera, where the cells are regular.
 
+Since 2026-11-30 a horizon sea also draws a far grid (`far`, default `true`): a polar
+grid round the camera laid only over the view's wedge of azimuths (512 columns,
+moved in whole column steps so it does not swim as the view turns) with 1024
+rings from the regular grid's central square out to twice the horizon of a calm
+sea from the eye. Its rings stay fine enough that a storm sea's long waves keep
+their height out there, so far crests stand against the sky instead of fading
+into a flat sheet, and the sea bends away with the earth's curve (radius
+6,371 km, refraction 0.13), so the horizon dips below eye level as a real one
+does. A camera whose far plane ends short of that reach keeps the outer rows for
+that frame. Pass `far: false` for the old rows only, or
+`{columns, rings, earthRadius, refraction}` (`earthRadius: 0` for a flat sea).
+`horizonDistance(height, radius)` gives the reach of an eye's horizon.
+
+```ts
+import {Water, horizonDistance} from 'margoengine/water';
+import {Engine} from 'margoengine/core';
+const engine = await Engine.create(document.querySelector('canvas')!);
+engine.camera.far = 30000; // past twice the 8.6 km horizon of a 5 m eye
+const sea = Water.attach(engine, {size: [1400, 1400], segments: 512, horizon: true, far: {columns: 512, rings: 1024}, wind: {speed: 23.5, direction: [1, 0]}});
+console.log(Math.round(horizonDistance(5, 6_371_000 / 0.87))); // 8557 m
+```
+
 The five ripple layers fade according to their projected screen footprint in
 the direction of each layer. A nonzero `chop` adds two short crossing wave
 bands whose crests and strength vary across travelling wind patches. This is

@@ -1,3 +1,18 @@
+### Section 5 evidence: a far grid and the earth's curve under a horizon sea (2026-11-30)
+
+A horizon `Water` draws a camera-aware far grid (`packages/water/src/far-grid.ts`, `far`, default on): 512 columns over
+the view's wedge of azimuths, read from the view-projection's rows and snapped to eighth-octave steps of the circle so
+the grid moves only in whole columns, and 1024 rings, geometric from the regular grid's central square then linear,
+out to twice the calm-sea horizon of the eye (inside 0.95 of the far plane, else the old rows draw that frame). Each
+far vertex's sample width is max(ring spacing, radius times column angle), so swellFilter keeps a wave there only where
+it is resolved. The whole sea bends by d^2 / (2 R), R = 6,371 km / (1 - 0.13) (Gauss's refraction coefficient), in
+the vertex stage and in the horizon depth shader alike. Evidence: `packages/water/test/far-grid.test.js` (CPU: the
+wedge holds the view's corners; the 10.6 s peak wave of the GLERL hindcast's 7.1 m sea keeps full height on every
+ring to 17 km from a 5 m eye, where the old rows had filtered it out by 3 km). Missing: a GPU readback of far-grid
+heights against the CPU sea, and a frame where the horizon is visible (the Fitzgerald shots hide it in 2.6 km of
+snow fog). Sources: Johanson 2004 (projected grid), Hinsinger, Neyret and Cani 2002, Bruneton, Neyret and Holzschuch
+2010; cited in the file.
+
 ### Section 5 evidence: sparse morph tables in the batched deformation pass (2026-11-29)
 
 `@margoengine/animation` GPU maths: each slot's morph data is a by-vertex sparse table (`morph-table.ts`), and the

@@ -448,6 +448,13 @@ interface WaterFarField {
     spread?: number;
 }
 
+interface WaterFarGridOptions {
+    readonly columns?: number;
+    readonly rings?: number;
+    readonly earthRadius?: number;
+    readonly refraction?: number;
+}
+
 interface WaterHeightSource {
     sample(x: number, z: number): {
         height: number;
@@ -483,6 +490,7 @@ interface WaterOptions {
     spray?: boolean;
     sprayCount?: number;
     horizon?: boolean;
+    far?: boolean | WaterFarGridOptions;
     shadows?: WaterShadowSource;
     whitecaps?: number;
     streaks?: number;

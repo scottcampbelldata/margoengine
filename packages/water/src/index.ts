@@ -19,6 +19,16 @@ import { MargoError } from '@margoengine/math/errors';
 import { checkFog, FOG_BYTES, fogWgsl, writeFog, type FogLike } from '../../shared/fog.js';
 export type { FogLike } from '../../shared/fog.js';
 import { breakerDepth, contourSegments, type TerrainHeights } from './breaker.js';
+import {
+  farGridMesh,
+  farGridSettings,
+  farReach,
+  farRings,
+  farWedge,
+  type FarGridSettings,
+  type WaterFarGridOptions,
+} from './far-grid.js';
+export { farGridSettings, farReach, farRing, farRings, farWedge, horizonDistance, type FarGridSettings, type FarRings, type FarWedge, type WaterFarGridOptions } from './far-grid.js';
 export { BREAKER_GAMMA, breakerDepth, contourSegments, type BreakerWave, type TerrainHeights } from './breaker.js';
 import { applyView, ViewStates } from '../../shared/view-rect.js';
 import { ggxDenominatorOf } from '../../shared/light-terms.js';
@@ -175,7 +185,11 @@ const FAR_AT = 144;
 // frame.streak: x the share of the sea under wind-blown foam streaks (streakCoverage), y the wind speed they drift with,
 // z the sea's choppiness lambda (WaterOptions.choppiness), w its still depth in metres (0 deep).
 const STREAK_AT = FAR_AT + FAR_FLOATS;
-const SEA_AT = STREAK_AT + 4;
+// The far grid of a horizon sea (far-grid.ts), three rows: frame.farGrid (wedge middle, width, columns, rings; rings 0
+// when the view draws none), frame.farRing (inner radius, knee radius, ln growth, knee ring), frame.farShape (linear
+// step, outer radius, 1 / (2 R) of the earth's curve, unused).
+const FAR_GRID_AT = STREAK_AT + 4;
+const SEA_AT = FAR_GRID_AT + 12;
 const SEA_BLEND_AT = SEA_AT + 1;
 // frame.sea.z: always 0. The surface shader adds it to loop bounds (waterLoops) so no compiler unrolls those loops
 // (KB-WATER-GL2LINK1); never write anything else here.
@@ -307,6 +321,15 @@ export interface WaterOptions {
   /** Open ocean: regular rows follow the camera, outer rows widen to 10 km, the last one to the horizon. Default false. */
   horizon?: boolean;
   /**
+   * With `horizon`: the far grid, a polar grid round the camera over the view's wedge only, with rings fine enough out
+   * to twice the horizon's distance that the sea's long waves keep their heights there, so far crests stand against the
+   * sky; the sea bends away with the earth's curve (refraction k 0.13), so the horizon dips below eye level (0.07
+   * degrees from 5 m) and near crests can cut it. It replaces the widening outer rows wherever the camera's far plane
+   * reaches past it. `true` (the default), `false` for the rows alone, or `{ columns: 512, rings: 1024,
+   * earthRadius: 6371000, refraction: 0.13 }`. Read at construction.
+   */
+  far?: boolean | WaterFarGridOptions;
+  /**
    * The engine light's shadow map: `Shadows` from @margoengine/shadows, attached to the same engine. Glints and foam
    * lose that light where it is blocked; without it they are lit everywhere.
    */
@@ -411,6 +434,7 @@ const shader =
   surfWaves +
   `
 const HORIZON=false;
+const FAR_INNER=vec2f(0);
 const STILL=false;
 // Whether the colour target blends (32-bit float formats need a feature to): only then is the frame under the water seen.
 const BLEND_UNDER=true;
@@ -611,9 +635,33 @@ fn seaDetail(xz:vec2f,meshWidth:f32,pixelX:vec2f,pixelY:vec2f)->vec2f {
 }
 struct Output {@builtin(position) clip:vec4f,@location(0) normal:vec3f,@location(1) world:vec3f,@location(2) crest:f32,@location(3) xz:vec2f,@location(4) width:f32}
 // A horizon grid follows the camera in whole cells (frame.grid.xy), so every term still reads fixed world positions.
+// The earth's curve (frame.farShape.z = 1 / (2 R), 0 without a far grid): the sea d metres from the eye drops d^2 / (2 R).
+fn bend(p:vec3f)->vec3f {let d=p.xz-frame.eye.xz;return vec3f(p.x,p.y-dot(d,d)*frame.farShape.z,p.z);}
+// The far grid's vertex (far-grid.ts): column fraction g.x across the view's wedge, ring fraction g.y; geometric rings
+// to the knee, then even ones. Its sample width (the larger of its ring spacing and its column's width there) filters
+// the waves it cannot carry, as the regular grid's; it goes out as -2 - width so the fragment knows the far grid.
+fn farVertex(g:vec2f)->Output {
+ if(frame.farGrid.w<=0.0){return Output(vec4f(0,0,-1,1),vec3f(0,1,0),vec3f(0),0.0,vec2f(0),-1.0);}
+ let a=frame.farGrid.x+(g.x-0.5)*frame.farGrid.y;let s=g.y*frame.farGrid.w;var r=0.0;var dr=0.0;
+ if(s<=frame.farRing.w){r=frame.farRing.x*exp(s*frame.farRing.z);dr=r*(exp(frame.farRing.z)-1.0);}
+ else{r=min(frame.farShape.y,frame.farRing.y+(s-frame.farRing.w)*frame.farShape.x);dr=frame.farShape.x;}
+ let w=max(dr,r*frame.farGrid.y/frame.farGrid.z);let xz=frame.grid.xy+r*vec2f(cos(a),sin(a));
+ let v=surface(xz,w);let at=bend(v.position);
+ return Output(frame.camera*vec4f(at,1),v.normal,at,v.crest,xz,-2.0-w);
+}
+// Where a view draws a far grid, the regular grid keeps its central square (FAR_INNER, its half extents) and the far grid
+// draws the rest; the flat quad past the far plane is not needed.
+fn farCut(xz:vec2f,width:f32)->bool {
+ if(!HORIZON||frame.farGrid.w<=0.0){return false;}
+ let inside=all(abs(xz-frame.grid.xy)<=FAR_INNER);
+ return select(!inside,inside,width<-1.5);
+}
+fn meshWidth(width:f32)->f32 {return select(width,-2.0-width,width<-1.5);}
+// A horizon grid follows the camera in whole cells (frame.grid.xy), so every term still reads fixed world positions.
 @vertex fn vertex(@location(0) grid:vec2f,@location(1) sampleWidth:f32)->Output {
+ if(HORIZON&&sampleWidth<-1.5){return farVertex(grid);}
  var xz=grid;if(HORIZON){xz+=frame.grid.xy;}
- let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz,sampleWidth);
+ let v=surface(xz,sampleWidth);let at=bend(v.position);var clip=frame.camera*vec4f(at,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,at,v.crest,xz,sampleWidth);
 }
 fn linear(d:f32)->f32 {return frame.cameraData.x*frame.cameraData.y/(frame.cameraData.x+d*(frame.cameraData.y-frame.cameraData.x));}
 fn refractionPixel(clip:vec4f)->vec2i {
@@ -1164,6 +1212,7 @@ fn skyColor(direction:vec3f,rough:f32)->vec3f {return skyColorBase(direction,rou
 struct Result {@location(0) color:vec4f,@location(1) foam:vec4f,@location(2) reactive:vec4f,@location(3) surface:vec4f}
 ${displayShader}
 @fragment fn fragment(i:Output)->Result{
+ if(farCut(i.xz,i.width)){discard;}
  let pixel=vec2i(i.clip.xy);let waterDistance=linear(i.clip.z);let sceneDepth=textureLoad(depth,pixel,0);
  var gap=50.0;if(sceneDepth>0){gap=max(0.0,linear(sceneDepth)-waterDistance)*abs(frame.eye.y-i.world.y)/max(0.0001,waterDistance);}
  var movement=i.crest;let isCoast=inCoast(i.xz);var refraction=1.0;var dry=false;var river=false;var open=1.0;
@@ -1281,7 +1330,7 @@ ${displayShader}
  let agitated=(slope*(1.0+3.0*chop)+windSea*chop)*gain+shortWaves+capillary*gain;
  ripple=vec3f(-agitated.x,0,-agitated.y)*(1.0-shown);
  }
- let detail=seaDetail(i.xz,i.width,surfDx,surfDy)*(1.0-shown);
+ let detail=seaDetail(i.xz,meshWidth(i.width),surfDx,surfDy)*(1.0-shown);
  let n=normalize(i.normal+ripple-vec3f(detail.x,0.0,detail.y));
  // A box pixel over a locally linear normal field has variance (dx^2 + dy^2)/12.
  // Fold it into the squared microfacet width so the sky and SSR share the same filtered lobe.
@@ -1381,7 +1430,7 @@ const captureHead = '@fragment fn fragment(i:Output)->Result{',
 // quad distinguished by negative sample width. Its depth is the sky's and it fills only beyond the original far clip.
 function horizonDepthShader(code: string): string {
   const vertex =
-    'let v=surface(xz,sampleWidth);var clip=frame.camera*vec4f(v.position,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,v.position,v.crest,xz,sampleWidth);';
+    'let v=surface(xz,sampleWidth);let at=bend(v.position);var clip=frame.camera*vec4f(at,1);if(HORIZON){clip.z=max(clip.z,0.000001*clip.w);}return Output(clip,v.normal,at,v.crest,xz,sampleWidth);';
   const discard = 'if(dry){discard;}';
   if (!code.includes(vertex) || !code.includes(discard))
     throw margoError(
@@ -1395,8 +1444,8 @@ function horizonDepthShader(code: string): string {
         let p=vec3f(xz.x,frame.settings.y,xz.y);let clip=frame.camera*vec4f(p,1);
         return Output(vec4f(clip.xy,0.0,clip.w),vec3f(0,1,0),p,0.0,xz,sampleWidth);
        }
-       let v=surface(xz,sampleWidth);
-       return Output(frame.camera*vec4f(v.position,1),v.normal,v.position,v.crest,xz,sampleWidth);`,
+       let v=surface(xz,sampleWidth);let at=bend(v.position);
+       return Output(frame.camera*vec4f(at,1),v.normal,at,v.crest,xz,sampleWidth);`,
     )
     .replace(discard, `if(i.clip.z==0.0&&(frame.camera*vec4f(i.world,1)).z>0.0){discard;}\n ${discard}`);
 }
@@ -1614,6 +1663,11 @@ export class Water implements EnginePlugin {
   private readonly positions: Float32Array;
   private readonly triangles: Uint32Array;
   private readonly horizon: boolean;
+  // The far grid of a horizon sea (WaterOptions.far), the regular grid's central half extents it starts from, and the
+  // first index of its vertices in the mesh.
+  private readonly far: FarGridSettings | null;
+  private farInner: [number, number] = [0, 0];
+  private farRingCache?: { key: string; rings: ReturnType<typeof farRings> };
   private readonly contactFromSurface: boolean;
   // Regular cell width and depth: the step a horizon grid follows the camera in.
   private readonly cell: readonly [number, number];
@@ -1733,6 +1787,11 @@ export class Water implements EnginePlugin {
       );
     this.validateLights();
     this.horizon = options.horizon ?? false;
+    this.far = this.horizon
+      ? farGridSettings(options.far, (what) => {
+          throw fault('unsupported', `Invalid water far grid; ${what}`, 'ocean');
+        })
+      : null;
     this.cell = [size[0] / segments, size[1] / segments];
     this.sampleWidth = Math.hypot(this.cell[0], this.cell[1]);
     this.values[98] = this.values[99] = 1;
@@ -1817,9 +1876,10 @@ export class Water implements EnginePlugin {
     }
     this.followWind();
     const vertices = (segments + 1) ** 2,
-      indices = segments ** 2 * 6;
-    this.positions = new Float32Array((vertices + (this.horizon ? 4 : 0)) * 3);
-    this.triangles = new Uint32Array(indices + (this.horizon ? 6 : 0));
+      indices = segments ** 2 * 6,
+      farMesh = this.far ? farGridMesh(this.far.columns, this.far.rings, vertices + 4) : null;
+    this.positions = new Float32Array((vertices + (this.horizon ? 4 : 0)) * 3 + (farMesh?.positions.length ?? 0));
+    this.triangles = new Uint32Array(indices + (this.horizon ? 6 : 0) + (farMesh?.triangles.length ?? 0));
     // Horizon rows: the central 75% of each axis keeps its regular cells and follows the camera (drawSurface); each
     // outer row but the last is `ratio` times wider than the one inside it, reaching 10 km past the grid's edge, so
     // waves fade over many rows instead of one. The last row lies HORIZON_REACH out, where a camera 10 km up sees the
@@ -1873,6 +1933,12 @@ export class Water implements EnginePlugin {
       this.positions.set([-reach, -reach, -1, reach, -reach, -1, -reach, reach, -1, reach, reach, -1], vertices * 3);
       this.triangles.set([vertices, vertices + 2, vertices + 1, vertices + 1, vertices + 2, vertices + 3], indices);
     }
+    if (farMesh) {
+      // The far grid takes over at the regular grid's central square (its `inner` cells each side of the middle).
+      this.farInner = [inner * (size[0] / segments), inner * (size[1] / segments)];
+      this.positions.set(farMesh.positions, (vertices + 4) * 3);
+      this.triangles.set(farMesh.triangles, indices + 6);
+    }
     this.count = this.triangles.length;
     queryStates.set(this, () =>
       this.disposed || !this.engine?.gpu || !this.uniform || !this.drawnView?.groups.length
@@ -1893,6 +1959,29 @@ export class Water implements EnginePlugin {
             still: this.shaderCode.includes('const STILL=true;'),
           },
     );
+  }
+  // The far grid's rows of the frame uniform for one view (FAR_GRID_AT): its wedge of azimuths, its rings out to twice
+  // the horizon from the view's eye, and the earth's curve; rings 0 (none drawn) where the view's far plane falls short.
+  private writeFarGrid(
+    values: Float32Array,
+    camera: { readonly matrix: ArrayLike<number>; readonly position: ArrayLike<number>; readonly far: number },
+  ): void {
+    values.fill(0, FAR_GRID_AT, FAR_GRID_AT + 12);
+    const far = this.far;
+    if (!far) return;
+    const cell = Math.max(this.cell[0], this.cell[1]),
+      inner = Math.max(cell, Math.min(this.farInner[0], this.farInner[1]) - cell),
+      height = Math.max(0.5, camera.position[1]! - values[21]!),
+      outer = farReach(height, inner, far.radius, camera.far);
+    if (outer === null) return;
+    const key = `${inner}:${outer}:${cell}:${far.rings}`;
+    if (this.farRingCache?.key !== key) this.farRingCache = { key, rings: farRings(inner, outer, cell, far.rings) };
+    const rings = this.farRingCache.rings,
+      // a column of margin each side, so the wedge's straight edges never come inside the view
+      wedge = farWedge(camera.matrix, (4 * Math.PI) / far.columns, far.columns);
+    values.set([wedge.middle, wedge.width, far.columns, far.rings], FAR_GRID_AT);
+    values.set([rings.inner, rings.knee, rings.growth, rings.kneeRing], FAR_GRID_AT + 4);
+    values.set([rings.step, rings.outer, Number.isFinite(far.radius) ? 1 / (2 * far.radius) : 0, 0], FAR_GRID_AT + 8);
   }
   static attach(engine: EngineKernel, options: WaterOptions = {}): Water {
     const effect = new Water(options);
@@ -2656,6 +2745,7 @@ export class Water implements EnginePlugin {
       let code =
         shader
           .replace('const HORIZON=false;', `const HORIZON=${this.horizon};`)
+          .replace('const FAR_INNER=vec2f(0);', `const FAR_INNER=vec2f(${this.farInner[0]},${this.farInner[1]});`)
           .replace('const STILL=false;', `const STILL=${!!this.options.still};`)
           .replace('const BLEND_UNDER=true;', `const BLEND_UNDER=${blends};`)
           .replace('const COAST_SURF=true;', `const COAST_SURF=${showSurf};`) +
@@ -2715,6 +2805,7 @@ export class Water implements EnginePlugin {
       const [x, z] = this.cell;
       this.values[128] = Math.round(c.camera.position[0] / x) * x;
       this.values[129] = Math.round(c.camera.position[2] / z) * z;
+      this.writeFarGrid(this.values, c.camera);
     }
     this.values[20] = this.seconds;
     const drawn = this.drawnSea;
@@ -3045,6 +3136,7 @@ export class Water implements EnginePlugin {
       const [x, z] = this.cell;
       values[128] = Math.round(camera.position[0] / x) * x;
       values[129] = Math.round(camera.position[2] / z) * z;
+      this.writeFarGrid(values, { ...camera, far: c.camera.far });
     }
     values[20] = this.seconds;
     values[28] = camera.near;

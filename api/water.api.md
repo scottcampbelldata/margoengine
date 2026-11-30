@@ -14,6 +14,26 @@ export interface BreakerWave {
     readonly wavenumber: number;
 }
 
+export interface FarGridSettings {
+    readonly columns: number;
+    readonly rings: number;
+    readonly radius: number;
+}
+
+export interface FarRings {
+    readonly inner: number;
+    readonly outer: number;
+    readonly knee: number;
+    readonly growth: number;
+    readonly kneeRing: number;
+    readonly step: number;
+}
+
+export interface FarWedge {
+    readonly middle: number;
+    readonly width: number;
+}
+
 export interface FogLike {
   readonly color?: ColorInput;
   readonly near?: number;
@@ -127,6 +147,13 @@ export interface WaterFarField {
     spread?: number;
 }
 
+export interface WaterFarGridOptions {
+    readonly columns?: number;
+    readonly rings?: number;
+    readonly earthRadius?: number;
+    readonly refraction?: number;
+}
+
 export interface WaterLight {
     direction: ArrayLike<number>;
     radiance: ArrayLike<number>;
@@ -155,6 +182,7 @@ export interface WaterOptions {
     spray?: boolean;
     sprayCount?: number;
     horizon?: boolean;
+    far?: boolean | WaterFarGridOptions;
     shadows?: WaterShadowSource;
     whitecaps?: number;
     streaks?: number;
@@ -211,6 +239,23 @@ export interface Wave {
 export function breakerDepth(waves: readonly BreakerWave[]): number;
 
 export function contourSegments(heights: TerrainHeights, origin: readonly [number, number], size: readonly [number, number], level: number): [number, number][][];
+
+export function farGridSettings(far: boolean | WaterFarGridOptions | undefined, fail: (what: string) => never): FarGridSettings | null;
+
+export function farReach(eyeHeight: number, inner: number, radius: number, far: number): number | null;
+
+export function farRing(r: FarRings, s: number): {
+    radius: number;
+    spacing: number;
+};
+
+export function farRings(inner: number, outer: number, cell: number, rings: number): FarRings;
+
+export function farWedge(m: ArrayLike<number>, margin: number, columns: number): FarWedge & {
+    step: number;
+};
+
+export function horizonDistance(height: number, radius: number): number;
 
 export function seaFoamState(rows: ArrayLike<number>, count: number, x: number, z: number, { decay, footprint }?: {
     decay?: number;
