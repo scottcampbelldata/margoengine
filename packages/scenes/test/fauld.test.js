@@ -310,3 +310,12 @@ test("fauld explosion's dust: the lofted sand is all on the ground, in the air o
   assert.ok(Math.abs(d.ground + d.airborne + d.outflow + budget.evaporated - supplied) < 1e-9 * supplied);
   assert.equal((await blast.fauldExplosion({ height: () => 120, blasts: blast.FAULD_BLASTS })).dustfall(), null);
 });
+
+test('regression: the ploughed fields are furrowed clay, not wind-rippled sand (fr064)', () => {
+  // At the farmland's bump 0.7 over the pale dry-mud scan the plough read as desert ripples; it takes the raked soil scan
+  // (parallel furrow lines) at half that relief, and the dark red-brown of wet Mercia clay.
+  const plough = countryside.FAULD_GROUND_LOOKS.plough;
+  assert.equal(plough.file, 'raked_dirt');
+  assert.ok(plough.bump !== undefined && plough.bump <= 0.35);
+  assert.ok(plough.color[0] > plough.color[1] && plough.color[1] > plough.color[2] && plough.color[0] < 0.35);
+});

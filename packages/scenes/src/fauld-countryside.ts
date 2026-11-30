@@ -16,6 +16,7 @@ export {
   FAULD_SLOTS,
   type FauldEra,
   type FauldSky,
+  FAULD_GROUND_LOOKS,
   FAULD_PLANT_MODELS,
   fauldDem,
   layFauldGround,

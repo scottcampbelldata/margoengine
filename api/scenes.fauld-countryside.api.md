@@ -25,6 +25,13 @@ export const FAULD_CLOUD_DECK: Readonly<{
     top: 1600;
 }>;
 
+export const FAULD_GROUND_LOOKS: Readonly<Record<string, {
+    file: string;
+    repeat: number;
+    color: readonly [number, number, number];
+    bump?: number;
+}>>;
+
 export const FAULD_HAZE_SCALE_HEIGHT = 500;
 
 export const FAULD_PLACES: Readonly<{

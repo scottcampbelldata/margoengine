@@ -217,10 +217,14 @@ export const FAULD_PLANT_MODELS: Readonly<Record<string, string>> = Object.freez
 });
 
 /** Ground scans (Poly Haven, CC0) under `margo-library/fauld/ground/`, the repeat in metres and the winter colour. */
-const GROUND: Readonly<Record<string, { file: string; repeat: number; color: readonly [number, number, number] }>> = {
+export const FAULD_GROUND_LOOKS: Readonly<
+  Record<string, { file: string; repeat: number; color: readonly [number, number, number]; bump?: number }>
+> = {
   'winter-pasture': { file: 'grass_ground', repeat: 3, color: [0.3, 0.38, 0.19] },
   'rough-meadow': { file: 'sparse_grass', repeat: 3, color: [0.36, 0.36, 0.22] },
-  plough: { file: 'brown_mud_dry', repeat: 2.5, color: [0.36, 0.25, 0.18] },
+  // November plough: wet red-brown clay laid in furrows (the raked soil scan's parallel lines), its relief from the scan
+  // and half the farmland's bump (at 0.7 over the pale dry-mud scan the field read as wind-rippled desert sand, fr064).
+  plough: { file: 'raked_dirt', repeat: 2.5, color: [0.3, 0.2, 0.14], bump: 0.35 },
   stubble: { file: 'withered_grass', repeat: 2.5, color: [0.55, 0.48, 0.33] },
   'lane-gravel': { file: 'gravel_road', repeat: 3, color: [0.42, 0.37, 0.31] },
   mud: { file: 'mud_forest', repeat: 2.5, color: [0.27, 0.21, 0.15] },
@@ -622,10 +626,11 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       },
     ];
     const materials: Record<string, MaterialLook> = { ...FARMLAND_MATERIALS };
-    for (const [key, g] of Object.entries(GROUND))
+    for (const [key, g] of Object.entries(FAULD_GROUND_LOOKS))
       materials[key] = {
         ...(FARMLAND_MATERIALS[key] ?? { detail: 0.4, bump: 0.4, macro: 0.35 }),
         color: g.color,
+        ...(g.bump !== undefined ? { bump: g.bump } : {}),
         image: await groundImage(join(library, `margo-library/fauld/ground/${g.file}_diff_2k.jpg`), signal),
         repeat: g.repeat,
       };
