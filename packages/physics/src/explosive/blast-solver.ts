@@ -48,6 +48,15 @@ import {
   wallImage,
 } from './shield.js';
 import { invalidExplosive } from './errors.js';
+import {
+  ENVELOPE_WORDS,
+  envelopesField,
+  fillRoom,
+  INTERIOR_WORDS,
+  type RoomVent,
+  VENT_WORDS,
+  ventsField,
+} from './room.js';
 import { EXPLOSION_WORDS, type ImpactTarget, pushesBodies } from './solver.js';
 
 /** What a {@link BlastSolver} is made from. */
@@ -135,6 +144,14 @@ export interface BlastOptions {
    * Default none: every front clears round its envelope's edges (UFC 3-340-02's clearing time).
    */
   readonly unrelieved?: readonly number[];
+  /**
+   * Fill the structures' rooms through their openings (default false): each faces field's structure also writes
+   * `envelopesField(id)` (its rooms' volumes) and `ventsField(id)` (its openings, open as they break), and its inner faces
+   * (word 8 of a faces row -(envelope id + 1), the normal into the room) take the room's pressure outward. The air through
+   * each opening is isentropic nozzle flow ({@link fillRoom}), driven by the outside load at it; the rooms' pressures are
+   * the blast's `'<id>:interior'` field and {@link BlastSolver.interiorPressure}.
+   */
+  readonly rooms?: boolean;
 }
 
 /** One face to load: its centre and outward normal, area, the H, W and depth that set its clearing and span, the
@@ -225,6 +242,15 @@ export class BlastSolver implements Solver<BlastParams> {
   private faceRows = 0;
   /** The envelopes whose fronts are sealed (`BlastOptions.unrelieved`). */
   private readonly unrelieved: ReadonlySet<number>;
+  /** The rooms and openings read, and the rooms' pressures written (`BlastOptions.rooms`; empty and null without). */
+  private readonly envelopeFields: readonly FieldDescriptor[];
+  private readonly ventFields: readonly FieldDescriptor[];
+  readonly interiorField: FieldDescriptor | null;
+  /** Each room's envelope id, overpressure and rate; each opening's outside overpressure at the last step's end. */
+  private interior: Region | null = null;
+  private ventOutside: Region | null = null;
+  private roomRows = 0;
+  private ventRows = 0;
   /** The world time it has stepped to, s: its step level follows from it (`stableRate`). */
   private clock: Region | null = null;
 
@@ -250,6 +276,20 @@ export class BlastSolver implements Solver<BlastParams> {
         `unrelieved is a list of envelope ids, whole numbers of 0 or more (word 8 of the faces fields); got ${JSON.stringify(options.unrelieved)}.`,
       );
     this.unrelieved = new Set(sealed);
+    if (options.rooms && faces.length === 0)
+      throw invalidExplosive('rooms fills the rooms of structures that publish faces; pass their faces fields too.');
+    const structures = options.rooms ? faces.map((f) => (f as FieldDescriptor).name.slice(0, -':faces'.length)) : [];
+    this.envelopeFields = structures.map(envelopesField);
+    this.ventFields = structures.map(ventsField);
+    this.interiorField = options.rooms
+      ? {
+          name: `${id}:interior`,
+          kind: 'surfaceSampleSet',
+          quantity: 'room envelope id, overpressure and its rate',
+          unit: '1, Pa, Pa/s',
+          centring: 'particle',
+        }
+      : null;
     this.faceLoadsField =
       faces.length > 0
         ? {
@@ -273,6 +313,8 @@ export class BlastSolver implements Solver<BlastParams> {
         { field: BODY_IMPULSES_FIELD, access: 'accumulate' },
         ...this.facesFields.map((field) => ({ field, access: 'read' as const })),
         ...(this.faceLoadsField ? [{ field: this.faceLoadsField, access: 'write' as const }] : []),
+        ...[...this.envelopeFields, ...this.ventFields].map((field) => ({ field, access: 'read' as const })),
+        ...(this.interiorField ? [{ field: this.interiorField, access: 'write' as const }] : []),
       ],
     };
   }
@@ -344,6 +386,30 @@ export class BlastSolver implements Solver<BlastParams> {
         loads[i + 3] = 0;
       }
       this.faceDelivered = host.allocate('blast-face-delivered', Math.max(1, charges * faceRows) * 8, 'f64', 1);
+    }
+    if (this.interiorField) {
+      // One interior row a room of every envelopes field, in order; one outside pressure an opening.
+      let rooms = 0,
+        vents = 0;
+      const ids: number[] = [];
+      for (const [i, field] of this.envelopeFields.entries()) {
+        const room = host.port(field.name)?.region,
+          vent = host.port(this.ventFields[i]!.name)?.region;
+        if (!room || room.type !== 'f64' || room.layout !== 1 || !vent || vent.type !== 'f64' || vent.layout !== 1)
+          throw invalidExplosive(
+            `Add the structure that writes ${field.name} and ${this.ventFields[i]!.name} (f64, layout 1) to the world before the BlastSolver, or leave rooms off.`,
+          );
+        const words = new Float64Array((room.memory ?? host.memory).buffer, room.byteOffset, room.byteLength / 8);
+        for (let r = 0; r + ENVELOPE_WORDS <= words.length; r += ENVELOPE_WORDS) ids.push(words[r]!);
+        rooms += Math.floor(words.length / ENVELOPE_WORDS);
+        vents += Math.floor(vent.byteLength / 8 / VENT_WORDS);
+      }
+      this.roomRows = rooms;
+      this.ventRows = vents;
+      this.interior = host.allocate('blast-interior', Math.max(1, rooms) * INTERIOR_WORDS * 8, 'f64', 1);
+      const rows = new Float64Array(host.memory.buffer, this.interior.byteOffset, rooms * INTERIOR_WORDS);
+      ids.forEach((id, k) => (rows[k * INTERIOR_WORDS] = id));
+      this.ventOutside = host.allocate('blast-vent-outside', Math.max(1, vents) * 8, 'f64', 1);
     }
   }
 
@@ -474,6 +540,9 @@ export class BlastSolver implements Solver<BlastParams> {
     if (faceLoads) for (let i = 0; i < faceLoads.length; i += FACE_LOAD_WORDS) faceLoads[i] = 0;
     const tops = faceArrays.length > 0 ? BlastSolver.envelopeTops(faceArrays) : null;
     const scene = faceArrays.length > 0 ? BlastSolver.envelopes(faceArrays, tops!) : null;
+    // The rooms and their openings where they stand now, and the outside pressure each opening takes this step.
+    const rooms = this.interiorField ? this.roomsNow(bodies, faceArrays, context.inputs) : null;
+    const outside = rooms ? new Float64Array(rooms.vents.length) : null;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       const time = rows[o + 3]!;
       if (!(time < end) || rows[o + 5]! <= 0) continue;
@@ -525,6 +594,25 @@ export class BlastSolver implements Solver<BlastParams> {
       }
       const world: Scene = { obstacles, walls };
       if (faceLoads) this.loadFaces(o / EXPLOSION_WORDS, spec, faceArrays, tops!, world, faceLoads, bodies, impulses);
+      if (rooms)
+        for (const [k, v] of rooms.vents.entries()) {
+          const shape = rooms.shapes.get(v.env);
+          const load = this.loadOn(
+            {
+              c: v.c,
+              n: v.n,
+              area: v.area,
+              H: shape?.[0] ?? 0,
+              W: shape?.[1] ?? 0,
+              depth: shape?.[2] ?? 0,
+              own: v.env,
+              rearTop: tops?.get(v.env) ?? null,
+            },
+            spec,
+            world,
+          );
+          if (load) outside![k] = outside![k]! + load.pressure;
+        }
       for (const { row, faces, centre } of loaded) {
         const slot = ((o / EXPLOSION_WORDS) * this.rows + row) * SLOTS;
         if (slot + SLOTS > delivered.length) continue;
@@ -571,6 +659,150 @@ export class BlastSolver implements Solver<BlastParams> {
         this.total += hypot(dj[0]!, dj[1]!, dj[2]!);
       }
     }
+    if (rooms) this.fillRooms(rooms, outside!, end - start, faceArrays, faceLoads, bodies, impulses);
+  }
+
+  /**
+   * The structures' rooms (volume by envelope id), each opening where it stands now (world centre and outward normal from
+   * its body's live pose, or as given for a fixed one) with its open area, and each envelope's H, W and depth from its
+   * outside faces (for an opening's clearing).
+   */
+  private roomsNow(
+    bodies: Float32Array,
+    faceArrays: readonly Float64Array[],
+    inputs: ReadonlyMap<string, Port>,
+  ): {
+    rooms: { env: number; volume: number }[];
+    vents: { env: number; c: Vec3; n: Vec3; area: number }[];
+    shapes: Map<number, [number, number, number]>;
+  } {
+    const host = this.live(),
+      rooms: { env: number; volume: number }[] = [],
+      vents: { env: number; c: Vec3; n: Vec3; area: number }[] = [],
+      shapes = new Map<number, [number, number, number]>();
+    const read = (field: FieldDescriptor, words: number) => {
+      const region = inputs.get(field.name)?.region;
+      if (!region || region.type !== 'f64' || region.layout !== 1)
+        throw invalidExplosive(`The blast's rooms need ${field.name} (f64, layout 1); add its structure.`);
+      const all = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
+      return all.subarray(0, Math.floor(all.length / words) * words);
+    };
+    for (const [i, field] of this.envelopeFields.entries()) {
+      const room = read(field, ENVELOPE_WORDS);
+      for (let r = 0; r < room.length; r += ENVELOPE_WORDS) rooms.push({ env: room[r]!, volume: room[r + 1]! });
+      const vent = read(this.ventFields[i]!, VENT_WORDS);
+      for (let v = 0; v < vent.length; v += VENT_WORDS) {
+        const row = vent[v + 1]!,
+          offset: Vec3 = [vent[v + 2]!, vent[v + 3]!, vent[v + 4]!],
+          normal: Vec3 = [vent[v + 5]!, vent[v + 6]!, vent[v + 7]!];
+        let c = offset,
+          n = normal;
+        if (row >= 0) {
+          const o = row * BODY_WORDS;
+          if (o + 7 > bodies.length)
+            throw invalidExplosive(
+              `Vent ${v / VENT_WORDS} of ${this.ventFields[i]!.name} names body row ${row}, which the rigid bodies field does not hold.`,
+            );
+          const q: [number, number, number, number] = [bodies[o + 3]!, bodies[o + 4]!, bodies[o + 5]!, bodies[o + 6]!],
+            t = turn(q, offset[0], offset[1], offset[2]);
+          c = [bodies[o]! + t[0], bodies[o + 1]! + t[1], bodies[o + 2]! + t[2]];
+          n = turn(q, normal[0], normal[1], normal[2]);
+        }
+        vents.push({ env: vent[v]!, c, n, area: Math.max(0, vent[v + 8]!) });
+      }
+    }
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
+        const env = words[f + 8]!;
+        if (words[f]! >= 0 && env >= 0 && words[f + 7]! > 0 && !shapes.has(env))
+          shapes.set(env, [words[f + 9]!, words[f + 10]!, words[f + 11]!]);
+      }
+    return { rooms, vents, shapes };
+  }
+
+  /**
+   * Each room's pressure over the step (fillRoom, through its openings from their outside pressures at the last step's end
+   * to this one's), and its inner faces pushed outward by it: the overpressure's integral over the step times each face's
+   * area, against the face's normal (into the room), at the face's centre.
+   */
+  private fillRooms(
+    rooms: ReturnType<BlastSolver['roomsNow']>,
+    outside: Float64Array,
+    dt: number,
+    faceArrays: readonly Float64Array[],
+    faceLoads: Float64Array | null,
+    bodies: Float32Array,
+    impulses: Float64Array,
+  ): void {
+    const host = this.live(),
+      interior = new Float64Array(host.memory.buffer, this.interior!.byteOffset, this.roomRows * INTERIOR_WORDS),
+      last = new Float64Array(host.memory.buffer, this.ventOutside!.byteOffset, this.ventRows),
+      ambient = this.air.pressure ?? 101325,
+      temperature = this.air.temperature ?? 288.15,
+      impulseOf = new Map<number, number>(),
+      pressureOf = new Map<number, number>();
+    for (const [k, room] of rooms.rooms.entries()) {
+      const o = k * INTERIOR_WORDS;
+      if (!(room.volume > 0)) {
+        interior[o] = room.env;
+        continue;
+      }
+      const vents: RoomVent[] = [];
+      for (const [v, vent] of rooms.vents.entries())
+        if (vent.env === room.env) vents.push({ area: vent.area, from: last[v]!, to: outside[v]! });
+      const next = fillRoom(room.volume, interior[o + 1]!, vents, dt, ambient, temperature);
+      interior[o] = room.env;
+      interior[o + 1] = next.pressure;
+      interior[o + 2] = next.rate;
+      impulseOf.set(room.env, next.impulse);
+      pressureOf.set(room.env, next.pressure);
+    }
+    last.set(outside.subarray(0, last.length));
+    let index = 0;
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS, index++) {
+        const row = words[f]!,
+          env = -words[f + 8]! - 1,
+          area = words[f + 7]!;
+        if (!(row >= 0 && env >= 0 && area > 0) || !impulseOf.has(env)) continue;
+        const dj = impulseOf.get(env)! * area,
+          p = pressureOf.get(env)!;
+        if (faceLoads) {
+          const out = index * FACE_LOAD_WORDS;
+          faceLoads[out] = p;
+          faceLoads[out + 1] = faceLoads[out + 1]! + dj;
+          if (faceLoads[out + 2]! < 0 && p !== 0) faceLoads[out + 2] = this.clockNow();
+          if (p > faceLoads[out + 3]!) faceLoads[out + 3] = p;
+        }
+        if (dj === 0) continue;
+        // The room's pressure pushes the face out of the room: against its normal, which points in.
+        this.push(
+          impulses,
+          bodies,
+          row,
+          [words[f + 1]!, words[f + 2]!, words[f + 3]!],
+          [-words[f + 4]! * dj, -words[f + 5]! * dj, -words[f + 6]! * dj],
+        );
+        this.faceCount++;
+        this.total += Math.abs(dj);
+      }
+  }
+
+  /** The world time the blast has stepped to, s. */
+  private clockNow(): number {
+    return new Float64Array(this.live().memory.buffer, this.clock!.byteOffset, 1)[0]!;
+  }
+
+  /**
+   * The overpressure, Pa, in the room of envelope `envelopeId` at the last step's end (0 before the blast reaches it, or
+   * for a room the solver does not fill).
+   */
+  interiorPressure(envelopeId: number): number {
+    const host = this.live();
+    if (!this.interior) return 0;
+    const rows = new Float64Array(host.memory.buffer, this.interior.byteOffset, this.roomRows * INTERIOR_WORDS);
+    for (let o = 0; o < rows.length; o += INTERIOR_WORDS) if (rows[o] === envelopeId) return rows[o + 1]!;
+    return 0;
   }
 
   /**
@@ -582,7 +814,8 @@ export class BlastSolver implements Solver<BlastParams> {
       walls = new Map<number, number>();
     for (const words of faceArrays)
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
-        if (!(words[f]! >= 0 && words[f + 7]! > 0)) continue;
+        // Inner faces (a room's, word 8 below 0) are not the envelope's.
+        if (!(words[f]! >= 0 && words[f + 7]! > 0 && words[f + 8]! >= 0)) continue;
         const env = words[f + 8]!,
           y = words[f + 2]!;
         if (words[f + 5]! > 0.5) roofs.set(env, Math.max(roofs.get(env) ?? -Infinity, y));
@@ -604,7 +837,7 @@ export class BlastSolver implements Solver<BlastParams> {
     const walls: { env: number; wall: Wall }[] = [];
     for (const words of faceArrays)
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
-        if (!(words[f]! >= 0 && words[f + 7]! > 0)) continue;
+        if (!(words[f]! >= 0 && words[f + 7]! > 0 && words[f + 8]! >= 0)) continue;
         const env = words[f + 8]!,
           x = words[f + 1]!,
           z = words[f + 3]!,
@@ -855,7 +1088,8 @@ export class BlastSolver implements Solver<BlastParams> {
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS, index++) {
         const row = words[f]!,
           area = words[f + 7]!;
-        if (!(row >= 0 && area > 0)) continue;
+        // An inner face (word 8 below 0) takes its room's pressure (fillRooms), not the blast outside.
+        if (!(row >= 0 && area > 0 && words[f + 8]! >= 0)) continue;
         const slot = charge * this.faceRows + index;
         if (slot >= delivered.length) continue;
         const env = words[f + 8]!;
@@ -893,6 +1127,8 @@ export class BlastSolver implements Solver<BlastParams> {
     const ports: Port[] = [{ field: BODY_IMPULSES_FIELD.name, region: this.impulses!, tick, cell: [0, 0, 0] }];
     if (this.faceLoadsField && this.faceLoads)
       ports.push({ field: this.faceLoadsField.name, region: this.faceLoads, tick, cell: [0, 0, 0] });
+    if (this.interiorField && this.interior)
+      ports.push({ field: this.interiorField.name, region: this.interior, tick, cell: [0, 0, 0] });
     return ports;
   }
 
@@ -906,6 +1142,7 @@ export class BlastSolver implements Solver<BlastParams> {
       this.clock!,
       ...(this.faceLoads ? [this.faceLoads] : []),
       ...(this.faceDelivered ? [this.faceDelivered] : []),
+      ...(this.interior ? [this.interior, this.ventOutside!] : []),
     ];
   }
 
