@@ -257,6 +257,15 @@ class Mesh {
   }
 }
 
+// The unit face of triangle a, b, c (cross(b - a, c - a)) turned toward +z, the bake's viewer.
+function faceToward(P: ArrayLike<number>, a: number, b: number, c: number): [number, number, number] {
+  const e = [P[b * 3] - P[a * 3], P[b * 3 + 1] - P[a * 3 + 1], P[b * 3 + 2] - P[a * 3 + 2]],
+    f = [P[c * 3] - P[a * 3], P[c * 3 + 1] - P[a * 3 + 1], P[c * 3 + 2] - P[a * 3 + 2]],
+    x = [e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]],
+    l = Math.hypot(x[0], x[1], x[2]) * (x[2] < 0 ? -1 : 1) || 1;
+  return [x[0] / l, x[1] / l, x[2] / l];
+}
+
 /** Stem radius at height z of a tree `height` tall with breast-height diameter `dbh` and butt `flare`. */
 export function coniferStemRadius(z: number, height: number, dbh: number, flare: number): number {
   const r = dbh / 2;
@@ -1068,6 +1077,12 @@ export function generateConiferImposter(
       // Seen from +z, a back face shades with its normal flipped, as a double-sided draw does: its front is where
       // cross(b - a, c - a) points. Image rows run down, so a front face toward +z has a negative area here.
       const facing = area < 0 ? 1 : -1,
+        // A needle shades as Scatter's crownLight shows it from either side (`scatterCrownSide`): its stored normal is
+        // the blend of its face and the way out of its mass, and it shades with the face it shows (`seen`, toward +z)
+        // blended with that way out, the stored normal mirrored about the face, as the broadleaf bake does
+        // (KB-PROCEDURAL-BAKEBACK1). Flipping the stored normal leaned every needle seen from behind into its mass:
+        // the far cards' n . l fell to 0.41 where the near ring's is 0.61 (KB-PROCEDURAL-CONIFERBAKEBACK1).
+        seen = g === mesh.canopy ? faceToward(P, I[t], I[t + 1], I[t + 2]) : undefined,
         x0 = Math.max(0, Math.floor(Math.min(ax, bx, cx))),
         x1 = Math.min(SW - 1, Math.ceil(Math.max(ax, bx, cx))),
         y0 = Math.max(0, Math.floor(Math.min(ay, by, cy))),
@@ -1109,7 +1124,19 @@ export function generateConiferImposter(
             shading[o * 3 + j] = w0 * N[I[t] * 3 + j] + w1 * N[I[t + 1] * 3 + j] + w2 * N[I[t + 2] * 3 + j];
             len += shading[o * 3 + j] ** 2;
           }
-          len = len > 0 ? facing / Math.sqrt(len) : 0;
+          if (seen && len > 0) {
+            const m = [shading[o * 3], shading[o * 3 + 1], shading[o * 3 + 2]],
+              ms = m[0] * seen[0] + m[1] * seen[1] + m[2] * seen[2],
+              side = ms >= 0 ? 1 : -1,
+              d = (2 * side * ms) / len;
+            len = 0;
+            for (let j = 0; j < 3; j++) {
+              shading[o * 3 + j] = seen[j] + d * m[j] - side * seen[j];
+              len += shading[o * 3 + j] ** 2;
+            }
+            if (len <= 1e-6) for (let j = 0; j < 3; j++) shading[o * 3 + j] = seen[j];
+            len = len > 1e-6 ? 1 / Math.sqrt(len) : 1;
+          } else len = len > 0 ? facing / Math.sqrt(len) : 0;
           for (let j = 0; j < 3; j++) shading[o * 3 + j] *= len;
         }
     }

@@ -137,7 +137,9 @@ export interface ScatterTextures {
    * far broadleaf's board pixels away from the eye (n . v 0.23 against the near crown's 0.59) and mirrored 1.3 times
    * the near crown's sky (KB-PROCEDURAL-BOARDSPEC1). The map's length is the mean resultant length of the normals each
    * texel averages (1 where they agree), and such a ring, with or without `crownLight`, widens its roughness by that
-   * spread (Toksvig 2005), so a board reflects the sky over the spread of the leaves it stands for. Needs a `normal`
+   * spread (Toksvig 2005), so a board reflects the sky over the spread of the leaves it stands for. With
+   * `leafTransmission` it passes the light of those leaves at every angle, (1 - v . l) / 4, not its own face's
+   * (KB-SCATTER-BAKEDLEAF1). Needs a `normal`
    * map. Default false on every ring.
    */
   readonly bakedNormals?: readonly [boolean, boolean, boolean];

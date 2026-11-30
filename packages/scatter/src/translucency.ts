@@ -49,9 +49,16 @@ export const lightSide = (code: string): string =>
  * look check's median tree luma texture fell from 0.069 to 0.054, floor 0.062). A shader without core's `direct` keeps
  * its text too.
  */
-export function leafStage(code: string, over: readonly number[], crown = false): string {
+export function leafStage(code: string, over: readonly number[], crown = false, baked = false): string {
   if (!code.includes('let direct=') || !code.includes('shadowLit(direct,')) return code;
-  const through = `vec3f(${over.map((v) => v.toFixed(6)).join(',')})`;
+  const through = `vec3f(${over.map((v) => v.toFixed(6)).join(',')})`,
+    // A ring of `textures.bakedNormals` draws boards that stand for the leaves of a slab of crown, each leaf at its own
+    // angle: the light through them is the mean of max(-f . l, 0) over leaves facing the viewer at every angle (the
+    // spherical leaf angle distribution the crown's own extinction takes), (1 - v . l) / 4, not the board's own face.
+    // Judged by the board's face, a far conifer's vertical cards lit from behind the camera passed nothing (their planes
+    // part the eye and the sun only within the 17 degrees between them about the axis) where the near ring's needles
+    // passed 0.003 (KB-SCATTER-BAKEDLEAF1).
+    lobe = baked ? '(1.0-dot(v,l))*0.25' : 'max(-dot(face,l),0.0)';
   return (
     `fn scatterLeaf(p:vec3f,v:vec3f,l:vec3f,color:vec3f,metal:f32${crown ? ',crown:vec3f,card:vec4f,at:vec3f' : ''})->vec3f {let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));` +
     (crown
@@ -59,8 +66,8 @@ export function leafStage(code: string, over: readonly number[], crown = false):
         // the face mirrored about it; a shell leaf's chord toward the sun is the diameter times -out.l. With the
         // envelope's path, the chance the card's line to the sun is open (`scatterCrownLit`).
         'let n=normalize(crown);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;' +
-        'let lobe=max(-dot(face,l),0.0)*scatterCrownLit(at,card,out,l);'
-      : 'let lobe=max(-dot(face,l),0.0);') +
+        `let lobe=${lobe}*scatterCrownLit(at,card,out,l);`
+      : `let lobe=${lobe};`) +
     `return min(color*${through},max(vec3f(1)-color,vec3f(0)))*(0.96*(1.0-metal)*lobe/3.14159265);}\n` +
     lightSide(code).replace(
       'let direct=',

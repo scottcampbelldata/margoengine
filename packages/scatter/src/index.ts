@@ -1703,7 +1703,7 @@ export class Scatter implements EnginePlugin {
               'let direct=',
               'let direct=foliageTranslucency(normalize(i.normal)*select(-1.0,1.0,facing),v,l,1.0,i.transl)*i.color+',
             );
-        if (this.leaf) code = leafStage(code, this.leaf, this.crownLight !== undefined);
+        if (this.leaf) code = leafStage(code, this.leaf, this.crownLight !== undefined, baked);
       }
       if (declarations !== undefined) {
         const captured = captureStage(code, declarations);

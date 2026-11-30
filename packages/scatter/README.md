@@ -694,7 +694,10 @@ texel averages (1 where they agree), and the ring, with or without `crownLight`,
 lobe that spread widens (Toksvig 2005; Han et al. 2007) with its environment BRDF at the texel's own roughness, so a
 board mirrors the sky over the spread of the leaves it stands for. The sun's highlight on such a ring widens the same
 way: core's direct GGX distribution reads the widened lobe while its masking and Fresnel keep the texel's roughness.
-It needs a `normal` map.
+With `leafTransmission` such a ring passes the sunlight of the leaves a board stands for, each at its own angle: the
+mean of the leaf lobe over leaves facing the viewer every way, (1 - v . l) / 4, not the board's own face, which lit
+from behind the camera passed none through a far conifer's vertical cards (KB-SCATTER-BAKEDLEAF1). It needs a
+`normal` map.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';

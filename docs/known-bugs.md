@@ -1724,6 +1724,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: far conifer cards drew darker than the near crown, their needles baked leaning into the mass and passing no sun (KB-PROCEDURAL-CONIFERBAKEBACK1, procedural; KB-SCATTER-BAKEDLEAF1, scatter)
+
+- **Repro:** lane C `T=cf7 bash .lane/oak/cf5.sh` and `.lane/oak/cfm5.py cf7` (tele3 over a meadow of pole Douglas-firs
+  and grand firs, sun behind the camera, radius 250 against 3,000, the big crown's box): per covered pixel the far ring's
+  direct light 0.0106 against the near ring's 0.0190, n . l 0.41 against 0.61, leaf transmission 0 against 0.003.
+- **Cause (procedural):** `generateConiferImposter` stored each needle's normal flipped toward the bake's viewer. The
+  near ring draws a needle with Scatter's `scatterCrownSide`: the face it shows blended with the way out of its mass,
+  the stored normal mirrored about the face. Flipping it leaned every needle seen from behind into its mass, the defect
+  KB-PROCEDURAL-BAKEBACK1 fixed in the broadleaf bake.
+- **Cause (scatter):** `leafStage` judged a baked ring's leaf light by the board's own face. A far conifer card is a
+  vertical plane through the axis; it parts the eye and the sun only when its normal falls in the 17 degrees between
+  them about the axis, so with the sun behind the camera no card passed light, where the needles it stands for face
+  every way.
+- **Fix:** the bake shades a needle as `scatterCrownSide` does (Max and Ohsaki 1995, "Rendering Trees from Precomputed
+  Z-Buffer Views"; the bake of KB-PROCEDURAL-BAKEBACK1). A `textures.bakedNormals` ring passes the mean of the leaf lobe
+  over leaves facing the viewer at every angle, (1 - v . l) / 4 (the spherical leaf angle distribution the crown's
+  extinction takes: Ross 1981, "The Radiation Regime and Architecture of Plant Stands"; Habel, Kusternig and Wimmer
+  2007 for the lobe), times the crown's sun as before. Frames (`T=cf8`): direct 0.0185 against 0.0189, n . l 0.66
+  against 0.61, transmission 0.0012 against 0.0030, the sky's reflection 0.00043 against 0.00040; the old far crown's
+  dark blotches are gone. The alder's far boards (`.lane/oak/bs10.sh`, `T=bs11`): direct 0.0162 to 0.0165 against
+  the near crown's 0.0176.
+- **Regression:** `packages/procedural/test/conifers.test.js` "a conifer bake shades a needle seen from behind ..." and
+  `packages/scatter/test/leaf-transmission.test.js` "a baked ring's boards pass the light through the leaves ...",
+  each failing without its fix.
+
 ### Fixed 2026-11-30: the conifer cut-out checks read the middle ring as no ring draws it (KB-PROCEDURAL-CUTOUTREAD1, procedural)
 
 - **Repro:** `node --test packages/procedural/test/conifer-cutout.test.js` on 639657be63 or later: three checks red,
@@ -1755,9 +1780,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   draws the far ring as coverage (`alphaCoverage` `[true, true, true]`), so three wedges of a third of the optical depth
   pass light as the crown does (Beer). Frames: 22,134 against 25,772 (0.86). Regression:
   `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
-- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on); the far
-  crown is darker per covered pixel: direct light 0.0106 against 0.0190 (n . l 0.41 against 0.61) and no leaf
-  transmission (`DBG=tr` 0 against 0.003). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
+- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on). The darker far
+  crown per covered pixel is KB-PROCEDURAL-CONIFERBAKEBACK1 and KB-SCATTER-BAKEDLEAF1 (fixed). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
 
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
 

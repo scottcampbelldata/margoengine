@@ -600,3 +600,31 @@ test("a conifer bake's texel length is the spread of the needle normals it avera
   const q = ((n.height - 1) * n.width + n.width - 1) * 4;
   assert.ok(Math.abs(Math.hypot(...[0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1)) - 1) < 0.01);
 });
+
+test('a conifer bake shades a needle seen from behind as the near ring does, its face blended with the way out (KB-PROCEDURAL-CONIFERBAKEBACK1)', () => {
+  // One needle plate in the bake's card plane, its front away from the bake's viewer (+z), its stored normal the even
+  // blend of that front and the way out of its mass (+x). Scatter's crownLight draws it with the face it shows (+z)
+  // blended with the way out, the stored normal mirrored about the face: (1, 0, 1) / sqrt 2. Flipping the stored normal
+  // gave (-1, 0, 1) / sqrt 2, into the mass, and the far cards' n . l fell to 0.41 where the near ring's is 0.61.
+  const s = Math.SQRT1_2,
+    plate = {
+      positions: new Float32Array([-1, 1, 0, 1, 1, 0, -1, 3, 0, 1, 3, 0]),
+      normals: new Float32Array([s, 0, -s, s, 0, -s, s, 0, -s, s, 0, -s]),
+      uvs: new Float32Array(8),
+      indices: new Uint32Array([0, 2, 1, 1, 2, 3]),
+    },
+    trunk = {
+      positions: new Float32Array([-0.05, 0, 0, 0.05, 0, 0, 0, 3, 0]),
+      normals: new Float32Array([0, 0, 1, 0, 0, 1, 0, 0, 1]),
+      uvs: new Float32Array(6),
+      indices: new Uint32Array([0, 1, 2]),
+    },
+    imp = generateConiferImposter({ trunk, canopy: plate }, { size: 64 }),
+    n = imp.normal,
+    W = n.width;
+  // A texel of the plate clear of the trunk: x at 3/4 of the left half, y a quarter down from the top (y = 2.25).
+  const q = (Math.floor(n.height / 4) * W + Math.floor((3 * W) / 8)) * 4,
+    v = [0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1);
+  assert.ok(imp.image.data[q + 3] >= 128, 'the plate covers the texel');
+  assert.ok(Math.abs(v[0] - s) < 0.03 && Math.abs(v[1]) < 0.03 && Math.abs(v[2] - s) < 0.03, `texel normal ${v.map((x) => x.toFixed(3))}`);
+});

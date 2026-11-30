@@ -362,3 +362,47 @@ test('light through grass blades is in the shadowed direct light too', () => {
   assert.ok(code.includes(lightSide));
   assert.equal(code.match(/let linear=([^;]+);/)[1].includes('foliageTranslucency'), false);
 });
+
+test("a baked ring's boards pass the light through the leaves they stand for, not through their own face (KB-SCATTER-BAKEDLEAF1)", () => {
+  // Measured 2026-11-30 on the GPU (tele3 frames, sun behind the camera, pole Douglas-firs at radius 250): the far
+  // conifer cards, vertical planes about the axis, part the eye and the sun only within the 17 degrees between them, so
+  // judged by their own face they passed no light (DBG=tr 0) where the near ring's needles passed 0.003. A board's
+  // leaves face every way: the mean of max(-f . l, 0) over leaves facing the viewer is (1 - v . l) / 4.
+  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+  h.context.shader = shadowed;
+  h.context.bindings = [];
+  const effect = new Scatter(card, {
+    count: 4,
+    material: new PbrMaterial(),
+    textures: { ...textures(0.5), normal: flat, bakedNormals: [false, false, true] },
+    crownLight: crown,
+  });
+  h.engine.use(effect);
+  h.engine.frameGraph.execute(h.context);
+  const codes = h.pipelines.filter((p) => p.fragment).map((p) => p.vertex.module.code);
+  effect.dispose();
+  const faceSided = /let n=scatterPerturb\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),/,
+    board = codes.filter((c) => faceSided.test(c)),
+    cards = codes.filter((c) => c.includes('fn scatterLeaf(') && !faceSided.test(c));
+  assert.equal(board.length, 1);
+  assert.ok(cards.length > 0);
+  assert.match(board[0], /let lobe=\(1\.0-dot\(v,l\)\)\*0\.25\*scatterCrownLit\(at,card,out,l\);/);
+  for (const c of cards) assert.match(c, /let lobe=max\(-dot\(face,l\),0\.0\)\*scatterCrownLit\(at,card,out,l\);/);
+  // The mean itself, over leaves facing the viewer at every angle (spherical), against the closed form.
+  let s = 0,
+    seed = 1;
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647),
+    th = 0.7,
+    l = [Math.sin(th), 0, Math.cos(th)],
+    N = 200000;
+  for (let k = 0; k < N; k++) {
+    const z = 2 * rnd() - 1,
+      p = 2 * Math.PI * rnd(),
+      r = Math.sqrt(1 - z * z),
+      f = (z >= 0 ? 1 : -1) * (r * Math.cos(p) * l[0] + z * l[2]);
+    s += Math.max(-f, 0);
+  }
+  assert.ok(Math.abs(s / N - (1 - Math.cos(th)) / 4) < 0.002, `${s / N} against ${(1 - Math.cos(th)) / 4}`);
+});
