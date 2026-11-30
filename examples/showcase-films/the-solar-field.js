@@ -1,7 +1,8 @@
-import { PbrMaterial } from '@margoengine/core';
-import { CulledParts } from '@margoengine/culling/parts';
-import { applyMatrix4, boxGeometry, mergeGeometries, toGeometry } from '@margoengine/geometry';
+import { applyMatrix4, boxGeometry, mergeGeometries } from '@margoengine/geometry';
+import { loadGLTF } from '@margoengine/gltf/pbr';
 import { Material, createInstancedMesh } from '@margoengine/materials';
+import { Decals } from '@margoengine/post/decals';
+import { TexturedScatter } from '@margoengine/scatter/textured';
 import { Sky } from '@margoengine/sky';
 import { sunPosition } from '@margoengine/sky/astro';
 import { degrees } from '@margoengine/sky/sun';
@@ -9,6 +10,7 @@ import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { ease, finishTexture, mix, ramp, rng, shotAt } from './film.js';
 import { at, brushTexture } from './environment-films.js';
 import { loadSolarLandscape } from './solar-landscape.js';
+import { asset as libraryAsset } from './assets.js';
 
 const site = { latitude: degrees(34.7805), longitude: degrees(-118.423) };
 const day = Date.parse('2026-10-04T16:05:00Z');
@@ -85,7 +87,6 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   const wiring = new Material({ color: '#24272a', roughness: 0.53 });
   const backsheet = new Material({ color: '#aeb6b7', roughness: 0.78, roughnessMap: finish });
   const orange = new Material({ color: '#ac6444', roughness: 0.56 });
-  const white = new Material({ color: '#d0cc98', roughness: 0.6, emissive: '#f1b673', emissiveIntensity: 0.35 });
   const { group, part, box, ring, beam, sign } = shop;
 
   const rows = [];
@@ -110,6 +111,8 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
     applyMatrix4(boxGeometry(0.03, 0.065, segment - 0.43), at(width / 2, 0.088, 0)),
   ]);
 
+  // The hero rows' drive heads, one placement each (solar-field/tracker-drive.glb, origin on the torque tube axis).
+  const drives = [];
   for (let row = -33; row <= 37; row++) {
     const x = row * 6.92 + 1.13;
     for (let col = -15; col <= 15; col++) {
@@ -133,31 +136,13 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
         }
         for (const v of [-4.78, 0, 4.78]) {
           const localGround = ground(x, z + v) - y;
-          box([0.33, -localGround - 0.12, 0.23], metal, [0, localGround / 2 - 0.06, v], undefined, support, 0.025);
+          // The drive post stops under the drive head's mounting plate (solar-field/tracker-drive.glb, 0.31 m below
+          // the tube); the bearing posts run up to their bearing ring.
+          const top = v === 0 ? -0.31 : -0.12;
+          box([0.33, top - localGround, 0.23], metal, [0, (localGround + top) / 2, v], undefined, support, 0.025);
           box([0.58, 0.18, 0.53], base, [0, localGround + 0.04, v], undefined, support, 0.05);
-          ring([0.185, 0.185, 0.24], motor, [0, 0, v], [Math.PI / 2, 0, 0], support, 24);
-          if (v !== 0) continue;
-          box([0.46, 0.45, 0.33], motor, [-0.09, -0.29, 0.08], undefined, support, 0.035);
-          ring([0.18, 0.18, 0.34], metal, [-0.22, -0.3, 0.1], [0, 0, Math.PI / 2], support, 28);
-          for (let k = -3; k <= 3; k++)
-            ring([0.189, 0.189, 0.012], motor, [-0.26 + k * 0.026, -0.3, 0.1], [0, 0, Math.PI / 2], support, 20);
-          ring([0.194, 0.194, 0.048], metal, [-0.409, -0.3, 0.1], [0, 0, Math.PI / 2], support, 40);
-          for (let bolt = 0; bolt < 8; bolt++) {
-            const angle = (bolt * Math.PI) / 4;
-            ring(
-              [0.02, 0.02, 0.024],
-              metal,
-              [-0.446, -0.3 + 0.15 * Math.cos(angle), 0.1 + 0.15 * Math.sin(angle)],
-              [0, 0, Math.PI / 2],
-              support,
-              6,
-            );
-          }
-          box([0.056, 0.18, 0.45], metal, [-0.155, 0.077, 0.12], undefined, support, 0.011);
-          box([0.062, 0.037, 0.266], orange, [0.14, 0.09, 0.04], undefined, pivot, 0.008);
-          box([0.2, 0.17, 0.14], orange, [0.214, -0.43, 0.145], undefined, support, 0.018);
-          box([0.02, 0.025, 0.048], white, [0.32, -0.42, 0.151], undefined, support, 0.004);
-          beam([0.22, -0.54, 0.14], [0.18, -1.59, 0.17], 0.022, wiring, support, true);
+          if (v === 0) drives.push(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, x, y, z, 1);
+          else ring([0.185, 0.185, 0.24], motor, [0, 0, v], [Math.PI / 2, 0, 0], support, 24);
         }
         continue;
       }
@@ -179,30 +164,120 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   posts.instances.count = fixed.length / 16;
   for (let i = 0; i < fixed.length / 16; i++) posts.instances.setMatrixAt(i, fixed.slice(i * 16, i * 16 + 16));
 
+  // Ground cover from the asset library (solar-field/build_ground_cover.py: Poly Haven Shrub 02, Sand Rocks Small 01 and
+  // Stone 01 scans, CC0): grey-green desert scrub thinned inside the fence and kept off the post lines, low rock
+  // clusters and loose stones, all on the surveyed ground (KB-FILMS-SOLARSTILLS1: the floor drew one sand layer).
   const random = rng(77162);
-  const dry = new PbrMaterial({ color: '#5b6350', roughness: 0.91 });
-  const bush = mergeGeometries(
-    Array.from({ length: 8 }, (_, i) => {
-      const angle = i * 2.4;
-      return applyMatrix4(
-        boxGeometry(0.04, 0.38 + random() * 0.31, 0.048),
-        at(Math.cos(angle) * 0.21, 0.18, Math.sin(angle) * 0.22, 0.63 * Math.cos(angle)),
-      );
-    }),
-  );
-  const scrub = [];
-  for (let i = 0; i < 5200; i++) {
-    const x = mix(-460, 525, random()),
-      z = mix(-490, 530, random());
-    if (Math.abs(x) < 190 && Math.abs(z) < 165 && random() > 0.06) continue;
-    const size = mix(0.48, 1.42, random());
-    const matrix = at(x, ground(x, z) + 0.06, z);
-    matrix[0] = matrix[5] = matrix[10] = size;
-    scrub.push(...matrix);
+  // sink is how far the model's own base goes under the surface, in the model's metres (the scans' heights: scrub
+  // 1.1 to 2.3 m, rock cluster 0.54 m, stone 0.072 m), so a small stone is seated, never buried.
+  const place = (x, z, size, yaw, sink = 0) => {
+    const c = Math.cos(yaw) * size,
+      s = Math.sin(yaw) * size;
+    return [c, 0, -s, 0, 0, size, 0, 0, s, 0, c, 0, x, ground(x, z) - sink * size, z, 1];
+  };
+  // Inside the array: the aisles between rows only (posts every 6.92 m in x from 1.13), a bush at least 1.6 m off a post line.
+  const inArray = (x, z) => x > -232 && x < 262 && Math.abs(z) < 222;
+  const offPosts = (x) => {
+    const u = (((x - 1.13) % 6.92) + 6.92) % 6.92;
+    return u > 1.6 && u < 6.92 - 1.6;
+  };
+  const scrubSets = [[], [], [], []];
+  const bush = (x, z, size) => scrubSets[Math.floor(random() * 4) % 4].push(...place(x, z, size, random() * Math.PI * 2, 0.05));
+  // Outside the fence: the open desert, about one bush every 250 m2 (creosote flats run one every 10 to 40 m2 near the
+  // camera's ground shots; the belt is seen from the air, where this reads as scattered scrub).
+  for (let n = 0; n < 3200; ) {
+    const x = mix(-620, 680, random()),
+      z = mix(-640, 690, random());
+    if (inArray(x, z)) continue;
+    bush(x, z, mix(0.5, 1.15, random()));
+    n++;
   }
-  const scatter = CulledParts.attach(engine, [
-    { geometry: toGeometry(bush), material: dry, transforms: new Float32Array(scrub) },
-  ]);
+  // Inside the fence: graded ground that grows back low between the rows, about one small bush every 60 m2 of aisle
+  // within 160 m of the hero rows, where the low shots look down the aisles.
+  for (let n = 0; n < 900; ) {
+    const r = 160 * Math.sqrt(random()),
+      a = random() * Math.PI * 2,
+      x = r * Math.cos(a),
+      z = r * Math.sin(a);
+    if (!inArray(x, z) || !offPosts(x)) continue;
+    bush(x, z, mix(0.3, 0.6, random()));
+    n++;
+  }
+  const rockPlaces = [],
+    pebblePlaces = [];
+  for (let i = 0; i < 520; i++) {
+    const x = mix(-620, 680, random()),
+      z = mix(-640, 690, random());
+    if (inArray(x, z) && !offPosts(x)) continue;
+    rockPlaces.push(...place(x, z, mix(0.35, 0.9, random()), random() * Math.PI * 2, 0.12));
+  }
+  // Loose stones where the camera is near the ground: the hero aisles around the origin, about one every 3 m2.
+  for (let n = 0; n < 6000; ) {
+    const r = 70 * Math.sqrt(random()),
+      a = random() * Math.PI * 2,
+      x = r * Math.cos(a),
+      z = r * Math.sin(a);
+    if (!offPosts(x + 1.0)) continue;
+    pebblePlaces.push(...place(x, z, mix(0.6, 2.4, random()), random() * Math.PI * 2, 0.025));
+    n++;
+  }
+  const cover = await Promise.all(
+    ['scrub-a', 'scrub-b', 'scrub-c', 'scrub-d', 'rocks', 'pebble', 'tracker-drive'].map((name) =>
+      loadGLTF(engine, libraryAsset('solar-field/' + name + '.glb'), { signal: AbortSignal.timeout(30_000) }),
+    ),
+  );
+  const coverPlaces = [...scrubSets, rockPlaces, pebblePlaces, drives];
+  const scatters = cover.map((model, i) => {
+    const scatter = TexturedScatter.attach(engine, model, new Float32Array(coverPlaces[i]));
+    shadows.add(scatter.model);
+    return scatter;
+  });
+
+  // Service-truck tracks pressed into the sand (solar-field/tyre-track.png, made by the same script), multiply decals
+  // 2.6 x 10.4 m laid end to end down the access lanes to the inverter stations and along the hero aisle, each pass
+  // wandering a little.
+  const trackImage = await fetch(libraryAsset('solar-field/tyre-track.png'), { signal: AbortSignal.timeout(30_000) })
+    .then((response) => {
+      if (!response.ok) throw new Error('The tyre-track decal is unavailable.');
+      return response.blob();
+    })
+    .then((blob) => createImageBitmap(blob));
+  const decals = Decals.attach(engine, { minPixels: 1 });
+  decals.setAtlas((device) => {
+    const texture = device.createTexture({
+      size: [trackImage.width, trackImage.height],
+      format: 'rgba8unorm-srgb',
+      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    device.queue.copyExternalImageToTexture({ source: trackImage }, { texture }, [trackImage.width, trackImage.height]);
+    return texture;
+  });
+  const tracks = [];
+  const lane = (from, to, fixed, alongX, passes) => {
+    for (let pass = 0; pass < passes; pass++) {
+      const offset = (pass - (passes - 1) / 2) * 1.1 + mix(-0.3, 0.3, random()),
+        phase = random() * 6.28;
+      for (let t = from; t < to; t += 9.6) {
+        const side = fixed + offset + 0.45 * Math.sin(t / 37 + phase);
+        const [x, z] = alongX ? [t, side] : [side, t];
+        tracks.push({
+          position: [x, ground(x, z), z],
+          direction: [0, -1, 0],
+          up: alongX ? [1, 0, 0] : [0, 0, 1],
+          width: 2.6,
+          height: 10.4,
+          depth: 3,
+          color: [1, 1, 1],
+        });
+      }
+    }
+  };
+  lane(-236, 266, 3 * segment, true, 2);
+  lane(-236, 266, -8 * segment, true, 2);
+  lane(-224, 224, -17 * 6.92 + 1.13, false, 1);
+  lane(-224, 224, 18 * 6.92 + 1.13, false, 2);
+  lane(-200, 210, 4.59, false, 1);
+  decals.setDecals(tracks);
 
   const stationPaint = new Material({ color: '#bbbcad', roughness: 0.58, roughnessMap: finish, metalness: 0.26 });
   const vent = new Material({ color: '#434846', roughness: 0.65, metalness: 0.23 });
@@ -303,7 +378,10 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
       finish.dispose();
       for (const bank of banks) bank.dispose();
       posts.dispose();
-      scatter.dispose();
+      for (const scatter of scatters) scatter.dispose();
+      for (const model of cover) model.dispose();
+      decals.dispose();
+      trackImage.close();
     },
     inspection: { racks: tubes.length + rows.length, modules: (tubes.length + rows.length) * moduleCount },
   };

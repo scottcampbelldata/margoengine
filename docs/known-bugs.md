@@ -316,6 +316,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Traced, the tracker parts:** the slew drive, motor and boxes under the panels are the film's own box and cylinder
   primitives (`shop.box`, `shop.ring`), with no fasteners, labels or wear. Open: a modelled tracker drive from the
   asset library (Blender, CC0), loaded like the film's other models.
+- **Ground cover, tracks and the drive head (2026-11-30):** the film now scatters the asset library's
+  `solar-field/` scans with `@margoengine/scatter/textured`: four Poly Haven Shrub 02 bushes (3,200 in the open desert,
+  900 in the aisles within 160 m of the hero rows), Sand Rocks Small 01 clusters and 6,000 Stone 01 stones in the hero
+  aisles. Service-truck tyre tracks (`tyre-track.png`, original) lie along the access lanes and the hero aisle as
+  `@margoengine/post/decals` multiply decals. Each hero drive is `solar-field/tracker-drive.glb`, an original Blender
+  model (slew ring with bolt circles, worm housing, finned gear motor, labelled controller box, conduit, wear) that
+  replaces the ring and box primitives. All of it is built by `build_ground_cover.py` and `build_tracker_drive.py` and
+  listed in the library's LABEL.md. The first pass drew no cover. That was not a package fault: the film's draw left
+  about 25 bushes inside the fence, and its placement sank each model by a fraction of its scale in world metres,
+  burying the 7 cm stones. Judged on the ten stills: stones and rock clusters read in `hook`, `rows-east` and
+  `rows-level`, the tracks read down the hero aisle, and `drive` shows the slew ring and flanges on the post. Still
+  open: the scrub barely reads at film distance, and the controller box is on the post's far face from the `drive`
+  camera.
 ### Open 2026-11-30: the timber-valley blowup's mid bounce reads over 100 percent: airlight taken out, 0.5 points left (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, tools/shot)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1 --out <dir>` with
