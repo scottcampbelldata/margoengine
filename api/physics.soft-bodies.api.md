@@ -266,6 +266,9 @@ export class SoftBodies implements PhysicsAttachment {
         readonly flow?: FlowField;
         readonly density?: number;
     } | null;
+    overpressure: ((point: Vec3, time: number) => number) | {
+        pressureAt(point: Vec3, time: number): number;
+    } | null;
     readonly threads: number;
     private constructor();
     get threadWork(): {
@@ -411,6 +414,7 @@ export class SoftBody {
     crackSides: Set<string>;
     triangleList: Uint32Array<ArrayBuffer>;
     chamber: Uint32Array | null;
+    ambientBase: number;
     surface: PhysicsBody | null;
     surfaceSettings: Omit<ColliderSettings, 'offset' | 'rotation'> | null;
     matched: boolean;
