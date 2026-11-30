@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25535707,
+  "total": 25557781,
   "history": [
     {
       "date": "2026-10-24",
@@ -17506,6 +17506,12 @@
       "commit": "pending",
       "reason": "vfx/smoke 4,863 to 5,780 B gzip (ceiling 5,119 to 5,966): KB-VFX-SMOKELIFE1 and KB-VFX-SMOKEHAZE1, the plume breakup (Briggs 1975) with Richardson spread past it, the default life where the column fades to 2% contrast, and the puff survival curve with the soot handed to survivors; vfx/settings 10,193 to 10,430 B (ceiling 10,383 to 10,743): the ambient and retire rows and the nullable lifetime row; vfx/curves 1,560 to 1,739 B (inside its 1,816 ceiling): the survive curve and the samples' spacing; vfx/over-life 2,823 to 2,951 B (inside its 3,079 ceiling): the spacing; the vfx root 42,016 to 42,327 B (ceiling 41,632 to 43,401; it was already 384 B over on main after KB-VFX-SMOKEMEANDER1, which raised the smoke and over-life ceilings but not the root's that bundles them). The breakup and life are a few closed forms and a bisection run when the column's inputs change; a split would only add an import() to the same synchronous attach. Core and stage unchanged.",
       "grew": 3
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "materials/skin 20,996 to 27,429 B gzip budget: the skin colour fit of 5a2473e34b and 0053ff4a16 (measured skin at every tone, the stratum corneum surface) grew skin to 25,541 B after the 2026-11-29 sweep without raising its ceiling, and this change adds skinReliefShares (the diffuse light sees the fine relief blurred by the profile, d'Eon and Luebke 2007), 26,630 B. The entries that load skin follow: eye 7,417 B, iris 15,211 to 15,222 B (its crypts, strands and limbal ring are numbers, not code), serialization 59,931 to 61,027 B, settings 33,244 to 34,280 B. Ceilings measured + max(3%, 256 B); figures in docs/limits.md. The shares are computed once per profile on the CPU at material creation; a split would only add a module boundary. Core and stage unchanged.",
+      "grew": 5
     }
   ],
   "items": {
@@ -18214,14 +18220,14 @@
     "@margoengine/materials/batched-lod": 3846,
     "@margoengine/materials/clip-caps": 43353,
     "@margoengine/materials/curve-flow": 16007,
-    "@margoengine/materials/eye": 7137,
+    "@margoengine/materials/eye": 7673,
     "@margoengine/materials/fake-shadows": 39249,
     "@margoengine/materials/fur": 4051,
     "@margoengine/materials/hair": 4820,
     "@margoengine/materials/instance-attributes": 3264,
     "@margoengine/materials/instanced-curve-flow": 18882,
     "@margoengine/materials/interior-mapping": 4761,
-    "@margoengine/materials/iris": 15038,
+    "@margoengine/materials/iris": 15679,
     "@margoengine/materials/layered": 3230,
     "@margoengine/materials/mips": 12353,
     "@margoengine/materials/object-normal": 950,
@@ -18230,9 +18236,9 @@
     "@margoengine/materials/prefilter": 1933,
     "@margoengine/materials/presets": 7602,
     "@margoengine/materials/retroreflection": 1855,
-    "@margoengine/materials/serialization": 55303,
-    "@margoengine/materials/settings": 28400,
-    "@margoengine/materials/skin": 20996,
+    "@margoengine/materials/serialization": 62858,
+    "@margoengine/materials/settings": 35309,
+    "@margoengine/materials/skin": 27429,
     "@margoengine/materials/skin-detail": 13862,
     "@margoengine/materials/soot": 11604,
     "@margoengine/materials/stochastic": 2802,

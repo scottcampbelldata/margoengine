@@ -1375,6 +1375,19 @@ console.log(lid.features.length); // 1
 On a mesh that deforms (a blinking lid), world-laid relief slides by the deformation; give the mesh its rest positions
 as `uvs1` and pass `microSpace: 'uv1'`, and the pores ride the skin (`@margoengine/humans/eye-region` fills `uvs1`).
 
+The highlight reflects at the surface and sees all of the relief; the diffuse light leaves after scattering under the
+skin, spread over the diffusion profile, so it shows each family of the relief blurred by that profile (d'Eon and
+Luebke, GPU Gems 3, 2007). `skinReliefShares(profile)` gives the share of each family's slope the diffuse light keeps,
+red, green and blue: for the default profile secondary lines keep 3 to 8%, pores 5 to 13% and the domes between primary
+lines 12 to 34%. Drawn at full strength in the diffuse light, the relief read as crackle glaze beside photographs.
+
+```ts
+import {skinReliefShares} from 'margoengine/materials/skin';
+const shares = skinReliefShares(); // d'Eon and Luebke's profile
+console.log(shares.line.map((v) => v.toFixed(2))); // ['0.03', '0.05', '0.08']: red blurs most
+console.log(skinReliefShares({radius: [3.67, 1.37, 0.68]}).line[0] < shares.line[0]); // true: a wider profile blurs more
+```
+
 #### Iris, sclera and skin tiles (`@margoengine/materials/iris`, `/skin-detail`)
 
 Baked on the CPU, once, into textures for close-ups of a face.

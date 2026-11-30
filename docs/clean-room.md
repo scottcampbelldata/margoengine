@@ -1838,6 +1838,17 @@ together (a CIELAB unit weighing as 0.032 of reflectance), since a spectrum-only
 3.2 units from its measured colour. No companion code or engine
 source was read.
 
+### Skin relief through the profile, and the iris's crypts and ring (materials, 2026-11-30)
+
+Read for `skinReliefShares` in `packages/materials/src/skin.ts`: d'Eon and Luebke, "Advanced Techniques for Realistic
+Real-Time Skin Rendering" (GPU Gems 3, ch. 14, 2007), the diffuse light as the irradiance convolved with the diffusion
+profile, so a normal map's fine detail is lost to it; Penner and Borshukov, "Pre-Integrated Skin Shading" (GPU Pro 2,
+2011), already cited, for per-colour normals. The line spread of a Gaussian sum and of Burley's profile (its marginal
+already in this file), the periodic cross-sections and the root-mean-square ratio are our own. For the iris in
+`packages/materials/src/iris.ts`: Lefohn, Budge, Shirley, Caruso and Reinhard 2003, already cited, for the layers; the
+crypts' count, darkness, the denser fainter trabeculae and the darker root are look values judged on frames against
+CC0 and CC BY-SA photographs (Wikimedia Commons: Liam Welch; Rapidreflex). No companion code or engine source was read.
+
 ### Pupil light reflex and lower lashes (humans, 2026-11-30)
 
 Read for `packages/humans/src/pupil.ts`: Watson and Yellott, "A unified formula for light-adapted pupil size" (Journal

@@ -198,13 +198,13 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
     Array.from({ length: count }, () => ({
       angle: random() * 2 * Math.PI,
       width: 0.4 + random() * 0.9,
-      bright: 0.4 + random() * 0.6,
+      bright: 0.3 + random() * 0.45,
       bend: (random() - 0.5) * 0.25,
       wave: random() * 6.28,
       start: random() * 0.25,
       end: 0.75 + random() * 0.25,
     }));
-  const fine = strands(420),
+  const fine = strands(900),
     coarse = strands(70);
   const wobbleNoise = polarNoise(48, 6, random),
     wobbleAt = wobbleNoise.at,
@@ -222,7 +222,7 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
       });
   put(fine, 0);
   put(coarse, 1);
-  const cryptList = Array.from({ length: Math.round(8 + 30 * crypts) }, () => {
+  const cryptList = Array.from({ length: Math.round(14 + 52 * crypts) }, () => {
     const side = random() < 0.65 ? 1 : -1;
     return {
       angle: random() * 2 * Math.PI,
@@ -239,7 +239,7 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
   }));
   const stroma = irisStromaColor(melanin, lipochrome),
     inner = irisStromaColor(Math.min(1, melanin + 0.45 * centre), Math.min(1, lipochrome + 0.7 * centre)),
-    rootColor = stroma.map((c) => c * 0.45) as [number, number, number],
+    rootColor = stroma.map((c) => c * 0.22) as [number, number, number],
     ruff = [0.035, 0.018, 0.01],
     out = [0, 0, 0],
     pixels = new Float32Array(n * n * 3);
@@ -276,7 +276,7 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
           da = ((da + Math.PI) % (2 * Math.PI)) - Math.PI;
           if (da < -Math.PI) da += 2 * Math.PI;
           // Width in radians grows a little outward (the bundles fan as the circumference grows).
-          const w = (s.width * 0.0045) / Math.max(0.35, rho);
+          const w = (s.width * 0.008) / Math.max(0.35, rho);
           const g =
             Math.exp(-((da / w) ** 2)) *
             s.bright *
@@ -287,7 +287,7 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
       }
       // Between the bundles the stroma is darker and finer grained.
       const g1 = grain(angle, r);
-      let value = 0.5 + 0.55 * fibre + 0.12 * (g1 - 0.5) + 0.15 * (patch(angle, r) - 0.5);
+      let value = 0.5 + 0.38 * fibre + 0.12 * (g1 - 0.5) + 0.15 * (patch(angle, r) - 0.5);
       // The collarette: a raised, lighter ridge; the pupillary zone's fine radial pleats.
       value += 0.35 * Math.exp(-(((r - cr) / 0.025) ** 2));
       value *= 1 - 0.12 * pupillary * (0.5 + 0.5 * Math.sin(angle * 140 + g1 * 3));
@@ -309,7 +309,7 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
         if (q < 1.6) open = Math.max(open, c.depth * (1 - smooth(0.4, 1.4, q)));
       }
       // Colour: the pupillary zone's own, the ciliary zone's, a darker root; light strands are less pigmented.
-      const rootShade = smooth(0.78, 1.0, r),
+      const rootShade = smooth(0.7, 0.97, r),
         light = Math.max(0, value - 0.5) * (1 - 0.6 * melanin);
       for (let i = 0; i < 3; i++) {
         const zone = inner[i] * pupillary + stroma[i] * (1 - pupillary),
@@ -317,7 +317,8 @@ function* irisBake(options: IrisOptions): Generator<void, IrisTexture, void> {
         out[i] = body * (1 - rootShade) + rootColor[i] * rootShade;
       }
       // Crypts show the dark pigment epithelium behind, a little brown.
-      for (let i = 0; i < 3; i++) out[i] = out[i] * (1 - 0.55 * open) + CRYPT[i] * 0.55 * open;
+      open *= 1 - 0.6 * fibre;
+      for (let i = 0; i < 3; i++) out[i] = out[i] * (1 - 0.8 * open) + CRYPT[i] * 0.4 * open;
       // Pigment spots.
       for (const s of spotList) {
         let da = angle - s.angle;

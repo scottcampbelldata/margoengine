@@ -2,7 +2,7 @@
 // skinDetail. The shader checks read the generated WGSL; the bakes are checked by their numbers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skin, skinSurfaceReflectance } from '../dist/skin.js';
+import { skin, skinReliefShares, skinSurfaceReflectance } from '../dist/skin.js';
 import { eye } from '../dist/eye.js';
 import { irisTexture, irisTextureAsync, irisStromaColor, scleraTexture } from '../dist/iris.js';
 import { skinDetailHeights } from '../dist/skin-detail.js';
@@ -241,6 +241,43 @@ test('scleraTexture defaults to a healthy eye: a clear ring round the cornea and
   assert.ok(cover(0.45, 0.6) > 0.02, 'the white toward the corners still has its vessels');
 });
 
+// Beside photographs the iris read as white hairs over a smooth blue: lone thin bright strands (the brightest 1% of
+// the ciliary zone 2.25 times its median), few faint crypts (2.7% of the band round the collarette under half its
+// median, none at all on a brown iris) and a root only 0.72 as bright as the mid iris, where the photographs show a
+// dark limbal ring.
+test('irisTexture draws a fibrous stroma with dark crypts and a dark limbal ring', () => {
+  for (const [preset, crypts] of [
+    ['blue', 0.05],
+    ['brown', 0.02],
+  ]) {
+    const n = 512,
+      pupil = 0.3,
+      { pixels } = irisTexture({ preset, resolution: n }),
+      bands = { limbus: [], mid: [], cryptBand: [], ciliary: [] };
+    for (let row = 0; row < n; row++)
+      for (let col = 0; col < n; col++) {
+        const rho = Math.hypot(((col + 0.5) / n - 0.5) * 2, ((row + 0.5) / n - 0.5) * 2),
+          r = (rho - pupil) / (1 - pupil);
+        if (r < 0 || r > 1) continue;
+        const k = (row * n + col) * 3,
+          lum = 0.2126 * pixels[k] + 0.7152 * pixels[k + 1] + 0.0722 * pixels[k + 2];
+        if (r > 0.9) bands.limbus.push(lum);
+        else if (r > 0.45 && r < 0.75) bands.mid.push(lum);
+        if (r > 0.15 && r < 0.6) bands.cryptBand.push(lum);
+        if (r > 0.5 && r < 0.85) bands.ciliary.push(lum);
+      }
+    const mean = (a) => a.reduce((t, v) => t + v, 0) / a.length,
+      at = (a, f) => [...a].sort((x, y) => x - y)[Math.floor(f * (a.length - 1))],
+      ring = mean(bands.limbus) / mean(bands.mid),
+      median = at(bands.cryptBand, 0.5),
+      dark = bands.cryptBand.filter((v) => v < 0.5 * median).length / bands.cryptBand.length,
+      strands = at(bands.ciliary, 0.99) / at(bands.ciliary, 0.5);
+    assert.ok(ring < 0.45, `${preset}: limbal ring ${ring.toFixed(3)} of the mid iris`);
+    assert.ok(dark > crypts, `${preset}: crypts ${(dark * 100).toFixed(1)}% of the collarette band`);
+    assert.ok(strands < 1.7, `${preset}: brightest strands ${strands.toFixed(2)} times the median`);
+  }
+});
+
 test('irisTexture: darker presets carry more melanin, the map is square, and options are checked', () => {
   const blue = irisTexture({ preset: 'blue', resolution: 128 }),
     brown = irisTexture({ preset: 'darkBrown', resolution: 128 });
@@ -342,11 +379,11 @@ test('micro-relief is pores as dimples and furrows in real millimetres, each sca
   // Secondary lines 7 micrometres deep and primary lines 13, the ones the eye sees, in three directions. A primary line
   // is a V floor inside plateaus domed toward it: flat plateaus cut by a narrow groove read as crackle glaze, each line
   // a thin crack with a lit rim, and only the floor, not the dome, darkens the colour.
-  assert.ok(code.includes('return vec2f(-line*0.007-primary.x*0.013,max(line,primary.y*0.35));'));
+  assert.ok(code.includes('return vec3f(-line*0.007,-primary.x*0.013,max(line,primary.y*0.35));'));
   assert.ok(code.includes('fall=1.0-t; return vec2f(0.3*core+0.7*fall*fall*fall,core);'), 'domed plateaus');
   assert.ok(code.includes('let qa=margoGroove(pa,0.8)*'));
-  // Grooves read redder and darker, not grey.
-  assert.ok(code.includes('s.base.rgb*(vec3f(1.0)-crevice*vec3f(0.04,0.09,0.08))'));
+  // Grooves read redder and darker, not grey, by the share of them the light under the skin keeps.
+  assert.ok(code.includes('s.base.rgb*(vec3f(1.0)-(c.y*0.8*rp+c.z*0.5*rl)*vec3f(0.04,0.09,0.08))'));
   assert.ok(code.includes('let pc=dot(mm,vec2f(-0.174,-0.985))/1.1'));
   // The grain of noise bumps that read as plaster is gone.
   assert.ok(!code.includes('mm*18.5') && !code.includes('let grain='), 'no grain');
@@ -441,12 +478,48 @@ test('pores and furrows take their share of the highlight (cavity), and plain sk
 // dark crack and the face read as crackle glaze beside real photographs. Their floors see most of the sky.
 test("a furrow or pore hides only the sky its measured walls block", () => {
   const code = skin({ micro: 1 }).shader(source, 2),
-    [, line, pore] = /let hidden=c\.y\*([0-9.]+)\+c\.z\*([0-9.]+);/.exec(code) ?? [];
+    [, pore, line] = /let hidden=c\.y\*([0-9.]+)\+c\.z\*([0-9.]+);/.exec(code) ?? [];
+  // The relief's shares are (0, pore, line): margoDermal puts the pore share third and the line share fourth. The
+  // first form of this check put the line's value on the pore share and the pore's on the line's.
+  assert.ok(code.includes('vec4f(gx.y,gy.y,max(big.z,small.z*0.6)*fine,f0.z)'), 'the pore share, then the line share');
+  assert.ok(code.includes('vec3f(0.0,c[1].z,c[1].w)'));
   // A secondary line's V floor, 7 micrometres deep and 14 to its edge: the floor sees cos(atan(7 / 14)) of the sky.
   assert.ok(Math.abs(Number(line) - (1 - Math.cos(Math.atan(0.5)))) < 1e-4, `line ${line}`);
   // A pore half as deep as its radius: a cylinder's floor sees r^2 / (r^2 + d^2).
   assert.ok(Math.abs(Number(pore) - 0.2) < 1e-4, `pore ${pore}`);
   assert.ok(Number(line) < 0.15 && Number(pore) < 0.25, 'no floor loses more than its geometry hides');
+});
+
+// The skin read as crackle glaze on frames beside real photographs: its relief turned the normal of the diffuse light
+// as fully as the highlight's, though light that scatters under skin leaves spread over the profile and shows little of
+// grooves a few hundredths of a millimetre wide.
+test('the diffuse light sees the fine relief blurred by the profile; the highlight sees all of it', () => {
+  const shares = skinReliefShares();
+  for (const key of ['pore', 'line', 'primary'])
+    for (const v of shares[key]) assert.ok(v > 0 && v < 1, `${key} ${v}`);
+  for (const key of ['pore', 'line', 'primary'])
+    assert.ok(shares[key][0] < shares[key][1] && shares[key][1] < shares[key][2], `${key}: red blurs most, blue least`);
+  // Secondary lines 0.028 mm wide under d'Eon and Luebke's profile, whose narrowest term spreads 0.08 mm: a few percent.
+  assert.ok(shares.line[2] < 0.1 && shares.pore[2] < 0.2, `line ${shares.line}, pore ${shares.pore}`);
+  assert.ok(shares.primary[2] > shares.line[2] * 2, 'the domes between primary lines are broad and show more');
+  // A lone Gaussian line of variance a blurred by a Gaussian of variance v keeps (a / (a + v))^(3/4) of its
+  // root-mean-square slope (its height falls by sqrt(a / (a + v)) and it widens): check a single-term profile by it.
+  const one = skinReliefShares([[0.0064, 1, 1, 1]]),
+    a = 0.028 ** 2 / 2;
+  assert.ok(Math.abs(one.line[0] - (a / (a + 0.0064)) ** 0.75) < 0.005, `one-term line ${one.line[0]}`);
+  // A wider profile (Burley's, by radius) blurs more, and the result is cached per profile.
+  const wide = skinReliefShares({ radius: [3.67, 1.37, 0.68] });
+  assert.ok(wide.line[0] < shares.line[0]);
+  assert.equal(skinReliefShares(), shares);
+  // The shader: the highlight's normal takes the whole slope; each colour's diffuse normal the families' shares of it.
+  const code = skin({ micro: 1 }).shader(source, 2);
+  assert.ok(code.includes('margoSkinUnder=s.n;') && code.includes('s.n=normalize(s.n-slope*'));
+  const [, rl] = /let rl=vec3f\(([^)]*)\)/.exec(code) ?? [];
+  assert.deepEqual(rl.split(',').map(Number).map((v) => v.toFixed(4)), shares.line.map((v) => v.toFixed(4)));
+  assert.ok(code.includes('let scattered=vec3f(margoSkinRead(margoSkinDiffuseN(n,0),l).r'));
+  assert.ok(code.includes('normalize(mix(m,under,array<f32,3>(0.25,0.6,1.0)[c])-margoSkinDiff[c])'));
+  // Without micro the diffuse normal is the shading normal, as before.
+  assert.ok(skin().shader(source, 2).includes('margoSkinUnder=vec3f(0.0);'));
 });
 
 test('fuzz adds a Charlie sheen lobe for vellus hair, off by default', () => {

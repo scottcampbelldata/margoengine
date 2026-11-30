@@ -44,6 +44,12 @@ export interface SkinPhysiology {
     oxygenation?: number;
 }
 
+export interface SkinReliefShares {
+    pore: [number, number, number];
+    line: [number, number, number];
+    primary: [number, number, number];
+}
+
 export type SkinTone = 'veryLight' | 'light' | 'intermediate' | 'tan' | 'brown' | 'dark';
 
 export function besselK0(x: number): number;
@@ -71,6 +77,8 @@ export function skinProfileOf(physiology?: SkinPhysiology): [number, number, num
 export const skinPublishedProfile: SkinGaussians;
 
 export function skinReflectance(physiology?: SkinPhysiology, instrument?: SkinInstrument): Float64Array;
+
+export function skinReliefShares(profile?: SkinDiffusion): SkinReliefShares;
 
 export const skinRoughness: {
     readonly nose: number;

@@ -27,7 +27,13 @@ import { float, localShaded, shaded, vec3, within } from './character-light.js';
 import { mipTexture } from './mips.js';
 import { whiteTexture } from '../../shared/white-texture.js';
 import type { MaterialFeature, Texture } from './built-material.js';
-import { skinColor, skinPhysiology, skinProfileOf, skinSurfaceReflectance, type SkinPhysiology } from './skin-spectrum.js';
+import {
+  skinColor,
+  skinPhysiology,
+  skinProfileOf,
+  skinSurfaceReflectance,
+  type SkinPhysiology,
+} from './skin-spectrum.js';
 export {
   diffusionReflectance,
   skinColor,
@@ -226,6 +232,80 @@ export function skinProfile(distance: number, profile: SkinDiffusion = skinPubli
   }
   return out;
 }
+/** What {@link skinReliefShares} returns: each relief family's share of slope the diffuse light keeps, red, green, blue. */
+export interface SkinReliefShares {
+  /** Pores: Gaussian dimples about 0.04 mm in radius, 0.6 mm apart. */
+  pore: [number, number, number];
+  /** Secondary lines: grooves 0.028 mm wide, 0.42 mm apart. */
+  line: [number, number, number];
+  /** Primary lines and the low domes between them, 0.95 mm apart. */
+  primary: [number, number, number];
+}
+// One family's cross-section, height against distance to its nearest line or pore (mm), and its spacing (mm).
+const reliefFamilies: Record<keyof SkinReliefShares, [(d: number) => number, number]> = {
+  pore: [(d) => Math.exp((-d * d) / 0.0016), 0.6],
+  line: [(d) => Math.exp(-((d / 0.028) ** 2)), 0.42],
+  primary: [(d) => 0.3 * Math.exp(-((d / 0.045) ** 2)) + 0.7 * (1 - Math.min(d / 0.475, 1)) ** 3, 0.95],
+};
+const reliefCache = new WeakMap<object, SkinReliefShares>();
+/**
+ * How much of the skin's fine relief its diffuse light shows. Light that enters skin leaves again spread over the
+ * diffusion profile, so what it shows of the surface's slope is that slope blurred by the profile's line spread (its
+ * marginal across a line); the specular light, reflected at the surface, sees all of it. For each family of `skin`'s
+ * `micro` relief this is the root-mean-square slope of its periodic cross-section after that blur over the slope's
+ * before it, each colour by its own profile (normalised, so only the shape blurs). Grooves and pores much narrower
+ * than the profile's narrowest term keep a few percent: they show through the highlight, as cross-polarised
+ * photographs (no surface reflection) of skin show its texture faintly (d'Eon and Luebke, "Advanced Techniques for
+ * Realistic Real-Time Skin Rendering", GPU Gems 3, ch. 14, 2007: the diffuse light is the irradiance convolved with the
+ * profile, so a normal map's detail is lost to it at the profile's scale).
+ * @example
+ * skinReliefShares().line; // about [0.03, 0.05, 0.08]: secondary lines nearly vanish from the diffuse light
+ */
+export function skinReliefShares(profile: SkinDiffusion = skinPublishedProfile): SkinReliefShares {
+  const cached = reliefCache.get(profile);
+  if (cached) return cached;
+  const burley = !Array.isArray(profile) ? burleyWidths(profile as SkinBurley) : undefined,
+    spread = (x: number, c: number) =>
+      burley
+        ? burleyMarginal(x, burley[c])
+        : (profile as SkinGaussians).reduce(
+            (t, [v, ...w]) => t + (w[c] * Math.exp((-x * x) / (2 * v))) / Math.sqrt(2 * Math.PI * v),
+            0,
+          ),
+    reach = burley ? 40 * Math.max(...burley) : 6 * Math.sqrt(Math.max(...(profile as SkinGaussians).map(([v]) => v))),
+    n = 256,
+    out = {} as SkinReliefShares;
+  for (const key of Object.keys(reliefFamilies) as (keyof SkinReliefShares)[]) {
+    const [height, period] = reliefFamilies[key],
+      dx = period / n,
+      h = Array.from({ length: n }, (_, i) => height(Math.abs((i + 0.5) * dx - period / 2))),
+      slope = h.map((_, i) => (h[(i + 1) % n] - h[(i + n - 1) % n]) / (2 * dx)),
+      rms = (a: ArrayLike<number>) => {
+        let t = 0;
+        for (let i = 0; i < n; i++) t += a[i] * a[i];
+        return Math.sqrt(t / n);
+      };
+    out[key] = [0, 1, 2].map((c) => {
+      // The line spread wrapped onto one period, sampled between points so Burley's logarithmic peak at 0 stays finite.
+      const kernel = new Float64Array(n);
+      let total = 0;
+      for (let j = -Math.ceil(reach / dx); j <= Math.ceil(reach / dx); j++) {
+        const v = spread((j + 0.5) * dx, c) * dx;
+        kernel[((j % n) + n) % n] += v;
+        total += v;
+      }
+      const blurred = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        let t = 0;
+        for (let j = 0; j < n; j++) t += kernel[j] * slope[(i - j + n) % n];
+        blurred[i] = t / total;
+      }
+      return rms(blurred) / rms(slope);
+    }) as [number, number, number];
+  }
+  reliefCache.set(profile, out);
+  return out;
+}
 /**
  * The share of light, red, green and blue, that leaves the back of a flat slab of skin `depth` millimetres thick under
  * an even irradiance on its front: the profile integrated over the back plane, sum of w e^(-depth^2 / 2v), as Jimenez et
@@ -351,10 +431,9 @@ const ambientCode = `fn margoSkinSh(sh:array<vec4f,9>,n:vec3f,b1:vec3f,b2:vec3f)
 fn margoSkinIrradiance(sh:array<vec4f,9>,params:vec4f,n:vec3f)->vec3f {
   let b1=textureSampleLevel(margoSkinBands,margoSkinSampler,vec2f(margoSkinCurve,0.25),0.0).rgb;
   let b2=textureSampleLevel(margoSkinBands,margoSkinSampler,vec2f(margoSkinCurve,0.75),0.0).rgb;
-  let m=select(n,margoSkinMesh,dot(margoSkinMesh,n)>0.0);
-  let r=margoSkinSh(sh,iblRotate(normalize(mix(m,n,0.25)),params),b1,b2).r;
-  let g=margoSkinSh(sh,iblRotate(normalize(mix(m,n,0.6)),params),b1,b2).g;
-  return max(vec3f(r,g,margoSkinSh(sh,iblRotate(n,params),b1,b2).b),vec3f(0.0));
+  let r=margoSkinSh(sh,iblRotate(margoSkinDiffuseN(n,0),params),b1,b2).r;
+  let g=margoSkinSh(sh,iblRotate(margoSkinDiffuseN(n,1),params),b1,b2).g;
+  return max(vec3f(r,g,margoSkinSh(sh,iblRotate(margoSkinDiffuseN(n,2),params),b1,b2).b),vec3f(0.0));
 }
 `,
   iblDiffuse = 'let irradiance = iblIrradiance(sh, iblRotate(n, params));';
@@ -373,12 +452,20 @@ var<private> margoSkinMesh:vec3f;
 var<private> margoSkinCurve:f32;
 var<private> margoSkinRoughness:f32;
 var<private> margoSkinCavity:f32;
+var<private> margoSkinUnder:vec3f;
+var<private> margoSkinDiff:array<vec3f,3>;
+// The normal each colour's diffuse light sees: with fine relief, the normal under it plus the share of the relief that
+// colour's scattering keeps; red nearer the mesh's (Penner and Borshukov 2011), blue the map's.
+fn margoSkinDiffuseN(n:vec3f,c:i32)->vec3f {
+  let under=select(margoSkinUnder,n,dot(margoSkinUnder,margoSkinUnder)==0.0); let m=select(under,margoSkinMesh,dot(margoSkinMesh,under)>0.0);
+  return normalize(mix(m,under,array<f32,3>(0.25,0.6,1.0)[c])-margoSkinDiff[c]);
+}
 fn margoSkinRead(n:vec3f,l:vec3f)->vec3f {return textureSampleLevel(margoSkinMap,margoSkinSampler,vec2f(dot(n,l)*0.5+0.5,margoSkinCurve),0.0).rgb;}
 fn margoSkinLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
   let h=(v+l)/max(length(v+l),0.0001); let nl=clamp(dot(n,l),0.0,1.0); let nv=clamp(dot(n,v),0.0001,1.0);
   let nh=clamp(dot(n,h),0.0,1.0); let vh=clamp(dot(v,h),0.0,1.0); let a=margoSkinRoughness*margoSkinRoughness; let a2=a*a;
   let d=${ggxD}; let g=${smithGCorrelated}; let fresnel=${skinSurfaceReflectance.toFixed(5)}+${(1 - skinSurfaceReflectance).toFixed(5)}*pow(1-vh,5.0);
-  let scattered=vec3f(margoSkinRead(normalize(mix(margoSkinMesh,n,0.25)),l).r,margoSkinRead(normalize(mix(margoSkinMesh,n,0.6)),l).g,margoSkinRead(n,l).b);
+  let scattered=vec3f(margoSkinRead(margoSkinDiffuseN(n,0),l).r,margoSkinRead(margoSkinDiffuseN(n,1),l).g,margoSkinRead(margoSkinDiffuseN(n,2),l).b);
   ${
     fuzz
       ? `let sinh2=max(1.0-nh*nh,0.0); let charlie=(2.0+1.0/${float(fuzzAlpha)})*pow(sinh2,${float(0.5 / fuzzAlpha)})/6.2831853;
@@ -410,13 +497,16 @@ function microLayout(space: 'world' | 'uv1', toMm: string) {
   let foot=max(length(c1),length(c2)); margoMicroFades(foot);
   let r1=cross(p2,s.n); let r2=cross(s.n,p1); let det=dot(p1,r1); let inv=1.0/select(det,1e-30,abs(det)<1e-30);
   let plane=margoMicroPlane(mm,(r1*c1.x+r2*c2.x)*inv/${toMm},(r1*c1.y+r2*c2.y)*inv/${toMm});
-  let slope=plane[0]-s.n*dot(plane[0],s.n); let c=plane[1];`;
+  let fam=array<vec3f,3>(plane[0]-s.n*dot(plane[0],s.n),plane[1]-s.n*dot(plane[1],s.n),plane[2]-s.n*dot(plane[2],s.n));
+  let slope=fam[0]+fam[1]+fam[2]; let c=plane[3];`;
   return `  let w=i.position*${toMm}; let foot=max(length(dpdx(w)),length(dpdy(w))); margoMicroFades(foot);
   let g=pow(abs(margoSkinMesh),vec3f(4.0)); let k=g/max(g.x+g.y+g.z,1e-6);
   let px=margoMicroPlane(w.zy,vec3f(0.0,0.0,1.0),vec3f(0.0,1.0,0.0));
   let py=margoMicroPlane(w.xz,vec3f(1.0,0.0,0.0),vec3f(0.0,0.0,1.0));
   let pz=margoMicroPlane(w.xy,vec3f(1.0,0.0,0.0),vec3f(0.0,1.0,0.0));
-  let raw=px[0]*k.x+py[0]*k.y+pz[0]*k.z; let slope=raw-s.n*dot(raw,s.n); let c=px[1]*k.x+py[1]*k.y+pz[1]*k.z;
+  var fam:array<vec3f,3>;
+  for (var f=0; f<3; f++) {let raw=px[f]*k.x+py[f]*k.y+pz[f]*k.z; fam[f]=raw-s.n*dot(raw,s.n);}
+  let slope=fam[0]+fam[1]+fam[2]; let c=px[3]*k.x+py[3]*k.y+pz[3]*k.z;
   let mm=w.xy*k.z+w.zy*k.x+w.xz*k.y;`;
 }
 const microCode = (
@@ -426,6 +516,7 @@ const microCode = (
   space: 'world' | 'uv1' = 'world',
   group = 0,
   poreMap = false,
+  relief: SkinReliefShares = skinReliefShares(),
 ) => `var<private> margoSebumWeight:f32;
 var<private> margoPoreDensity:f32;
 var<private> margoFadeFine:f32;
@@ -470,7 +561,7 @@ fn margoPores(mm:vec2f,cell:f32,seed:f32,presence:f32,rMin:f32,rSpan:f32,depth:f
 // 100 micrometres deep and secondary ones 5 to 40 (reviewed in PMC9838641 and PMC11202021); facial lines are the
 // shallowest, and at 30 the face read as cracked leather on frames, so its primaries sit below that range. Each family
 // wanders and breaks into runs. Returns the height (mm) and the line share.
-fn margoFurrows(mm:vec2f)->vec2f {
+fn margoFurrows(mm:vec2f)->vec3f {
   let wob=(margoMicroNoise(mm*1.3+vec2f(3.1,7.7))-0.5)*0.9;
   let a=dot(mm,vec2f(0.866,0.5))/0.38+wob; let b=dot(mm,vec2f(-0.342,0.94))/0.46-wob*0.8;
   let la=exp(-pow((abs(fract(a+0.5)-0.5)*0.38)/0.028,2.0)); let lb=exp(-pow((abs(fract(b+0.5)-0.5)*0.46)/0.028,2.0));
@@ -485,7 +576,7 @@ fn margoFurrows(mm:vec2f)->vec2f {
   let qb=margoGroove(pb,0.95)*smoothstep(0.3,0.7,margoMicroNoise(mm*0.9+vec2f(-7.5,1.3)));
   let qc=margoGroove(pc,1.1)*smoothstep(0.35,0.75,margoMicroNoise(mm*0.9+vec2f(2.2,8.8)));
   let primary=max(max(qa,qb),qc)*margoFadeCoarse;
-  return vec2f(-line*0.007-primary.x*0.013,max(line,primary.y*0.35));
+  return vec3f(-line*0.007,-primary.x*0.013,max(line,primary.y*0.35));
 }
 // One primary line's cross-section at x (in line spacings), spacing mm apart: a V floor about 0.09 mm wide inside a
 // plateau that falls toward it from the middle of the cell, so the plateaus between lines are low domes and the floors
@@ -500,22 +591,24 @@ fn margoGroove(x:f32,spacing:f32)->vec2f {
 // region's pore density (0 to 1). Follicle openings about 200 to 300 a square centimetre on the face, most 0.04 to 0.1
 // mm across (0.6 mm apart where present); a few enlarged pores 0.12 to 0.24 mm across, about 30 a square centimetre on
 // the cheek and fewer elsewhere (Flament et al., CCID 8, 2015: 250 micrometre openings at 10 to 90 a square
-// centimetre); finer pits 0.29 mm apart between them. Each pore is as deep as half its radius or less.
-fn margoDermal(mm:vec2f,density:f32)->vec4f {
+// centimetre); finer pits 0.29 mm apart between them. Each pore is as deep as half its radius or less. Each family's
+// slope is kept apart (pores, secondary lines, primary lines), since light under the skin blurs each by its own share.
+// Returns the pores' slope and the secondary lines', then the primary lines' slope, the pore share and the line share.
+fn margoDermal(mm:vec2f,density:f32)->array<vec4f,2> {
   let fine=density*margoFadeFine;
   let open=margoPores(mm,0.6,11.0,0.75*density,0.02,0.03,0.42*fine);
   let wide=margoPores(mm,1.7,29.0,0.85*density,0.06,0.06,0.5*fine);
   let small=margoPores(mm,0.29,53.0,0.45*density,0.018,0.014,0.3*fine);
   let big=vec3f(open.xy+wide.xy,max(open.z,wide.z));
   let e=0.006; let f0=margoFurrows(mm);
-  let fx=(margoFurrows(mm+vec2f(e,0.0)).x-f0.x)/e; let fy=(margoFurrows(mm+vec2f(0.0,e)).x-f0.x)/e;
-  return vec4f(big.xy+small.xy+vec2f(fx,fy),max(big.z,small.z*0.6)*fine,f0.y);
+  let gx=(margoFurrows(mm+vec2f(e,0.0)).xy-f0.xy)/e; let gy=(margoFurrows(mm+vec2f(0.0,e)).xy-f0.xy)/e;
+  return array<vec4f,2>(vec4f(big.xy+small.xy,gx.x,gy.x),vec4f(gx.y,gy.y,max(big.z,small.z*0.6)*fine,f0.z));
 }
-// One plane of the relief: the slope as a vector across the surface (each axis's gradient in the world given by ga and
-// gb) and the pore and furrow shares.
-fn margoMicroPlane(mm:vec2f,ga:vec3f,gb:vec3f)->array<vec3f,2> {
+// One plane of the relief: each family's slope as a vector across the surface (each axis's gradient in the world given
+// by ga and gb: pores, secondary lines, primary lines) and then (0, pore share, line share).
+fn margoMicroPlane(mm:vec2f,ga:vec3f,gb:vec3f)->array<vec3f,4> {
   let c=margoDermal(mm,margoPoreDensity);
-  return array<vec3f,2>(ga*c.x+gb*c.y,vec3f(0.0,c.z,c.w));
+  return array<vec3f,4>(ga*c[0].x+gb*c[0].y,ga*c[0].z+gb*c[0].w,ga*c[1].x+gb*c[1].y,vec3f(0.0,c[1].z,c[1].w));
 }
 fn margoSkinMicro(i:Out,under:Surface)->Surface {
   var s=under;
@@ -523,6 +616,13 @@ fn margoSkinMicro(i:Out,under:Surface)->Surface {
 ${microLayout(space, toMm)}
   // Each scale already faded with the footprint (margoMicroFades); what faded widens the highlight below.
   let fade=margoFadeFine;
+  // The specular lobe reflects at the surface and sees all of the relief; the diffuse light leaves after scattering
+  // under it, which blurs each family by the profile (skinReliefShares): red sees 3% of the secondary lines' slope.
+  margoSkinUnder=s.n;
+  let rp=vec3f(${relief.pore.map(float).join(',')}); let rl=vec3f(${relief.line.map(float).join(',')});
+  let rq=vec3f(${relief.primary.map(float).join(',')});
+  margoSkinDiff=array<vec3f,3>((fam[0]*rp.x+fam[1]*rl.x+fam[2]*rq.x)*${amplitude},(fam[0]*rp.y+fam[1]*rl.y+fam[2]*rq.y)*${amplitude},
+    (fam[0]*rp.z+fam[1]*rl.z+fam[2]*rq.z)*${amplitude});
   s.n=normalize(s.n-slope*${amplitude});
   let crevice=clamp(c.y*0.8+c.z*0.5,0.0,1.0)+0.06*(1.0-fade);
   // The light a groove's floor or a pore's floor cannot see, from their measured shapes: a furrow's floor sees cos(a)
@@ -530,10 +630,12 @@ ${microLayout(space, toMm)}
   // micrometres deep, 14 to its floor's edge) and 0.961 for a primary one (13 and 45); a pore half as deep as it is wide
   // sees r^2 / (r^2 + d^2) = 0.8. The floor shares weight them (the larger, secondary loss for any line). The highlight
   // takes that loss (margoSkinCavity); it took 0.44 of a line floor's, as from a deep cavity.
-  let hidden=c.y*${LINE_HIDDEN}+c.z*${PORE_HIDDEN};
+  let hidden=c.y*${PORE_HIDDEN}+c.z*${LINE_HIDDEN};
   // Grooves and pores scatter more of their light back through the dermis than they reflect, so they read redder and
-  // darker rather than grey (the lines of the reference macro photographs).
-  s.base=vec4f(s.base.rgb*(vec3f(1.0)-crevice*vec3f(0.04,0.09,0.08)),s.base.a);
+  // darker rather than grey (the lines of the reference macro photographs). That is diffuse light too, spread over the
+  // profile like the slopes, so each colour keeps the family's share of it: drawn at full strength it ruled the skin
+  // with a fine dark grid.
+  s.base=vec4f(s.base.rgb*(vec3f(1.0)-(c.y*0.8*rp+c.z*0.5*rl)*vec3f(0.04,0.09,0.08)),s.base.a);
   s.roughness=clamp(s.roughness+crevice*0.12+(1.0-fade)*0.04*${amplitude},0.1,0.92);
   // The relief a pixel still draws turns the normal across that pixel, and a narrow lobe then lights single pixels white
   // beside dark ones (the specks a point light showed beside the nose). The normal's screen derivatives give that spread
@@ -584,12 +686,34 @@ const through = (depth: string, profile: SkinDiffusion) =>
 }
 `;
 const statements =
-  '  _=margoSkinMap;_=margoSkinSampler;_=margoSkinBands;margoSkinMesh=n; margoSkinCurve=margoSkinBend(n,i.position); margoSkinRoughness=s.roughness; margoSkinCavity=1.0;';
+  '  _=margoSkinMap;_=margoSkinSampler;_=margoSkinBands;margoSkinMesh=n; margoSkinCurve=margoSkinBend(n,i.position); margoSkinRoughness=s.roughness; margoSkinCavity=1.0; margoSkinUnder=vec3f(0.0); margoSkinDiff=array<vec3f,3>(vec3f(0.0),vec3f(0.0),vec3f(0.0));';
 let published: [Texture, Texture] | undefined;
-const float16 = { format: 'rgba16float', minFilter: 'linear', magFilter: 'linear' } as const;
+const float16 = {
+  format: 'rgba16float',
+  minFilter: 'linear',
+  magFilter: 'linear',
+} as const;
 const makeTables = (profile: SkinDiffusion): [Texture, Texture] => [
-  mipTexture([{ data: skinTable(tableSize, profile), width: tableSize, height: tableSize }], float16),
-  mipTexture([{ data: skinAmbientBands(tableSize, profile), width: tableSize, height: 2 }], float16),
+  mipTexture(
+    [
+      {
+        data: skinTable(tableSize, profile),
+        width: tableSize,
+        height: tableSize,
+      },
+    ],
+    float16,
+  ),
+  mipTexture(
+    [
+      {
+        data: skinAmbientBands(tableSize, profile),
+        width: tableSize,
+        height: 2,
+      },
+    ],
+    float16,
+  ),
 ];
 const wrapCall = 'direct_light(s,v,l)+margoSubsurfaceWrap(s,l)',
   sssCall = 'margoSubsurface(i,s,v,l)';
@@ -650,6 +774,7 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
   else if (options.albedo !== undefined) throw new TypeError('skin albedo needs a radius; pass radius with it');
   // The published table is shared; a physiology's own lives with this feature and goes with its last material.
   let own: [Texture, Texture] | undefined,
+    relief: SkinReliefShares | undefined,
     users = 0;
   const scale = float(unitsPerMeter / 1000),
     depth = float((thickness * 1000) / unitsPerMeter),
@@ -663,14 +788,27 @@ export function skin(options: SkinOptions = {}): MaterialFeature {
       ...(oil ? { oil, oilRoughness } : {}),
       ...(micro ? { micro, sebum, ...(microSpace === 'uv1' ? { microSpace } : {}) } : {}),
       ...(fuzz ? { fuzz, fuzzColor: [...fuzzColor], fuzzRoughness } : {}),
-      ...(burley ? { radius: [...options.radius!], ...(options.albedo ? { albedo: [...options.albedo] } : {}) } : {}),
+      ...(burley
+        ? {
+            radius: [...options.radius!],
+            ...(options.albedo ? { albedo: [...options.albedo] } : {}),
+          }
+        : {}),
     }),
     shader(source, group) {
       const id = group + source;
       let out = cached.get(id);
       if (out !== undefined) return out;
       out = micro
-        ? microCode(float(1000 / unitsPerMeter), float(micro), float(sebum), microSpace, group, !!poreMap) +
+        ? microCode(
+            float(1000 / unitsPerMeter),
+            float(micro),
+            float(sebum),
+            microSpace,
+            group,
+            !!poreMap,
+            (relief ??= skinReliefShares(profile)),
+          ) +
           code(group, scale, oil, oilRoughness * oilRoughness, fuzz, fuzzColor, fuzzRoughness * fuzzRoughness).replace(
             'return (1-fresnel)',
             'return margoSkinSebum(n,v,l)+(1-fresnel)',
