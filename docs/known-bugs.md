@@ -2248,7 +2248,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
 - **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu". Fixed (KB-FF-COMPATLEG1).
 - **procedural test:gpu:** "In-flight lost bake did not fail with a code".
-- **react test:browser:extras:** "the lowercase tag hint prints, got Error" (wrap console.error to read the text).
+- **react test:browser:extras:** "the lowercase tag hint prints, got Error". Fixed (KB-FF-HINTTEXT1).
 - **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
 - **sciviz test:browser:2:** "Cinematic accumulation timed out".
 - **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
@@ -2365,6 +2365,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the GLSL entry passes its clip position as `current`. Far from the origin it still keeps the rounding of the
   user's own matrices (docs/limits.md).
 - **Regression:** packages/shader/test/glsl-material-scene.test.js; glsl-velocity-check.mjs.
+
+### Fixed 2026-11-29: the React extras check could not read Firefox's console text (KB-FF-HINTTEXT1, react test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/react/scripts/test-extras-browser.js`: "the lowercase tag hint
+  prints, got Error"; past it, React's own `<mesh>` complaint counted as a page error.
+- **Cause:** below Margo: Firefox's console text for an Error object is "Error" (Margo's hints are coded errors), and
+  it fills React's format string in where Chromium gives it with the tag appended.
+- **Fix:** the check prints each hint's message from the page and accepts React's complaint in both forms.
+- **Regression:** the check itself; it passes on native Firefox 161.0 and Edge 158.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 

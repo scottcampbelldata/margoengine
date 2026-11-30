@@ -15,8 +15,12 @@ page.on('pageerror', (error) => errors.push(error.message));
 const warnings = [];
 page.on('console', (message) => {
   if (message.type() === 'warning') warnings.push(message.text());
-  // React's own complaint about the <mesh> the hints check renders on purpose.
-  if (message.type() === 'error' && !/is unrecognized in this browser.* mesh$/.test(message.text()))
+  // React's own complaint about the <mesh> the hints check renders on purpose. Chromium gives its format text with
+  // the tag appended; Firefox gives it filled in.
+  if (
+    message.type() === 'error' &&
+    !/<mesh> is unrecognized in this browser|is unrecognized in this browser.* mesh$/.test(message.text())
+  )
     errors.push(message.text());
 });
 // Mean colour of a square of the screenshot around (x, y), in fractions of its size.
@@ -131,6 +135,16 @@ try {
 
   // The hints' guard needs no global `process`: Vite replaces the expression and defines none (the page proves it).
   assert.equal(await page.evaluate(() => typeof process), 'undefined');
+  // A hint is a coded Error object, whose console text Firefox gives as just "Error" (KB-FF-HINTTEXT1): the page
+  // prints each one's message instead.
+  await page.evaluate(() => {
+    const warn = console.warn;
+    console.warn = (...args) =>
+      warn.apply(
+        console,
+        args.map((a) => (a instanceof Error ? a.message : a)),
+      );
+  });
   await shot('hints');
   assert.ok(
     warnings.some((text) => /<mesh> is a DOM element/.test(text)),
