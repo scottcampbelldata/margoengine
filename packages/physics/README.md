@@ -5073,13 +5073,19 @@ Height is NaN off the deck. It returns undefined before a live deck update or wh
   held with the hull's motion in one solve (`heldDeckLoad`), so its water rides as added mass along the deck's normal:
   taken from the last step's acceleration, as before, it fed the motion back a step late with the gain of the water's
   mass over the hull's, the added-mass instability of [Causin, Gerbeau and Nobile 2005](https://doi.org/10.1016/j.cma.2004.12.005),
-  and a light hull diving bow first ran away to 10^5 m/s in 18 steps, a deck 50 m down to 10^4 m/s in four. A hull
+  and a light hull diving bow first ran away to 10^5 m/s in 18 steps, a deck 50 m down to 10^4 m/s in four. Only the
+  water that moves with the deck rides (`ridingDepth`): the whole sheet while it is shallow, one side of the deck's
+  plate added mass under a deep sea (`deckPlateDepth`, the elliptic plate of its wet area and aspect, Lamb,
+  *Hydrodynamics*, 1932, sec. 373; [Newman, *Marine Hydrodynamics*, 1977](https://library.oapen.org/handle/20.500.12657/26039),
+  table 4.2), not the whole column over it. An upward face hidden under a higher one (a hull's top under a mast in a
+  joined mesh) or under the waterline keeps its share of each cell in the Froude-Krylov mesh (`deckAndWetted`), so
+  every part of the hull takes the sea's pressure once. A hull
   wholly under the sea keeps its deck out of the Froude-Krylov pressure when a liquid solver owns its on-deck load, so
   the water there is counted once. Measured (`tests/deck-structures.test.js`): a dam's front at 1 percent depth runs at
   Ritter's speed within 2.8 percent at 1600 cells (first-order convergence: 11.7, 6.7 and 2.8 percent at 400, 800 and
   1600 cells); a deck drains through ports a tenth open in the weir's time within 2.1 percent; the edges' ledger closes to
   1e-9; a 120 m hull diving with its bow 50 m down floods its deck to within 6 percent of the sea's head along the
-  deck's normal and stays under its buoyancy's free rise; with coamings, bulwark and ports it seeks and replays bit for
+  deck's normal and, once flooded, rises no faster than its buoyancy; the rest of a joined hull-and-mast mesh and its deck water hold the whole mesh's lift to 1e-6; with coamings, bulwark and ports it seeks and replays bit for
   bit.
 
   ```js
