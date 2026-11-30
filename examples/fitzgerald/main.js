@@ -27,14 +27,16 @@ import { jonswap } from '@margoengine/physics/waves';
 import { Floater, ShipSplash, ShipWakes } from '@margoengine/water/ships';
 import { DeckWater } from '@margoengine/water/deck-water';
 import { Physics } from '@margoengine/physics';
-import { ShipRide, bakeRide } from '@margoengine/physics/ship-ride';
+import { ShipRide, decodeRideBake, readHull, rideBakeKey } from '@margoengine/physics/ship-ride';
 import { FilmClock } from '@margoengine/math/clock';
 import { Spindrift } from '@margoengine/water/spindrift';
 import { VFX } from '@margoengine/vfx';
+import { lit } from '@margoengine/vfx/lit';
 import { Material, createMesh, install } from '@margoengine/materials';
 import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
 import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, farLights, forward, inShip } from './course.js';
+import { RUN_UP, SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 import { demoStatus } from '../demo-status.ts';
 
 const q = new URLSearchParams(location.search),
@@ -61,9 +63,10 @@ const when = new Date(state.date),
   sun = sunPosition(when, observer),
   moon = moonPosition(when, observer);
 const isNight = sun.elevation.degrees < -6;
-// The wave clock runs an hour ahead of film time, so a ride's 40 s run-up never reads before the clock's zero.
-const SEA0 = 3600;
 const lampScale = Number(q.get('lamps') ?? 1);
+// Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
+// console stamps them with the wall clock (where a slow load spends its time).
+const mark = (name) => console.info(`fitz stage ${name}`);
 
 try {
   const stage = await createStage(viewport, {
@@ -140,15 +143,7 @@ try {
   // The waves: a short-crested JONSWAP storm sea (Hasselmann et al. 1973) of 6.7 m significant height (22 ft) and a 10 s
   // peak, spread about the wind by Donelan, Hamilton and Hui (1985), in fresh water 200 m deep. Water draws it and the
   // ships ride it (water.sample), so a hull lifts on the crest the camera sees.
-  const spectrum = {
-    frequencies: Float64Array.from({ length: 34 }, (_, i) => 0.04 * 25 ** (i / 33)),
-    directions: Float64Array.from({ length: 24 }, (_, j) => (2 * Math.PI * j) / 24),
-    energy: new Float64Array(34 * 24),
-    depth: 200,
-    density: 1000,
-  };
-  jonswap({ height: 6.7, period: 10, direction: Math.atan2(toward[2], toward[0]), spread: 'donelan' }, spectrum);
-  const lake = new SpectralSea({ waves: spectrum, seed: 1975 });
+  const lake = lakeSea({ SpectralSea, jonswap });
   const water = Water.attach(engine, {
     sea: lake,
     size: [1400, 1400],
@@ -158,8 +153,11 @@ try {
     // Lake Superior's storm water reads grey-green in the gale photographs (R1, R2): the deep colour of open water with
     // the lake's fine sediment stirred up, about twice the clear-lake value in green.
     color: [0.012, 0.035, 0.03],
-    // The wind sets the foam by Callaghan et al. (2008)'s coverage for 24 m/s, its threshold scaled to the sea's slope.
     wind: { speed: WIND.speed, fetch: WIND.fetch, direction: [toward[0], toward[2]] },
+    // Whitecaps from the record: the Anderson logged northwest winds of 50 to 60 knots that evening (25.7 to 30.9 m/s,
+    // Beaufort 10 to 11; USCG Marine Board report, 1977). Callaghan et al. (2008)'s coverage holds at its 7.6% upper
+    // value past 23 m/s, which `whitecaps` 1 draws: the storm's foam, set by the logged wind, not the 24 m/s sea.
+    whitecaps: 1,
     chop: 0.85,
     depth: () => stack.depthTexture,
     sceneColor: () => stack.sceneTexture,
@@ -171,7 +169,8 @@ try {
   const spindrift = Spindrift.attach(engine, {
     sea: lake,
     wind: { speed: WIND.speed, direction: [toward[0], toward[2]] },
-    whitecaps: 0.9,
+    whitecaps: 1, // as the Water's, so spray leaves the crests it draws breaking
+    lamps: lights, // her lamps light the spindrift flying past them
     radius: 220,
     cell: 3,
     visibility: state.visibility,
@@ -210,6 +209,7 @@ try {
   });
 
   // The Fitzgerald: the Blender model (bow toward -X, port +Z), its root posed by the physics ride below.
+  mark('glb start');
   const ship = await loadGLTF(engine, `${library}edmund-fitzgerald/${encodeURIComponent('SS Edmund Fitzgerald - exterior v2 (1971-75).glb')}`);
   lights.add(ship);
   // Macro variation on the painted steel (@margoengine/materials/macro): the paint and plate maps repeat every few
@@ -247,41 +247,38 @@ try {
   const fittingRadius = (l) => ('direction' in l ? LAMP_HEAD_RADIUS : Math.abs(l.intensity - 130) < 1 ? BULB_RADIUS : LANTERN_RADIUS);
 
   // Her motion is the physics (@margoengine/physics/ship-ride, SEA-08): the hull read off her model, floating at her
-  // 8.2 m draught on the same JONSWAP sea the Water draws, held on course and speed, from rest 40 s before the shot.
-  // The ride is baked once per shot on the film's 24 fps grid, so a frame's pose depends on its time alone; its key
-  // (MPB1 header, FNV-1a of the inputs) is a dependency of the shot's still. No list curve is given: the record has her
-  // reporting a list in the afternoon, but no measured heel against time (a gap for the shot list, not a guess here).
+  // 8.2 m draught on the same JONSWAP sea the Water draws, held on course and speed from 40 s before the shot, with her
+  // 21 hatch coamings on deck for the green water (ride.js). The ride is baked once per shot by bake-ride.mjs into the
+  // asset library (about 0.7 s a 60 Hz step on this hull, so a 45 s ride takes half an hour) and filed by its key; the
+  // page makes the same ride, works out the key without stepping it and reads that file, refusing one of other inputs.
+  // The bake holds every film frame's pose and deck water, so a still at T is that frame, bit for bit. No list curve is
+  // given: the record has her reporting a list in the afternoon, but no measured heel against time.
+  // After the sinking (fz007, fz008: `fitz: false`) she is gone: no ride, no wake, no spray.
+  let bake = null;
+  if (showFitz) {
   await Physics.load();
-  const rideStart = shot.start - 40;
-  const rideOptions = () => ({
-    physics: new Physics(null, { fixedTimestep: 1 / 60 }),
-    sea: lake,
-    ships: [{ model: ship, forward: [-1, 0, 0], draft: FITZ.hull.draft, heading: FITZ.heading, speed: FITZ.speed, position: [FITZ.start[0], FITZ.start[2]] }],
-    start: rideStart,
-    seaOffset: SEA0,
-  });
-  const bake = bakeRide(await ShipRide.create(rideOptions()), {
-    rate: { num: 24, den: 1 },
-    frames: Math.ceil((shot.length + 40) * 24) + 2,
-  });
+  mark('physics loaded');
+  const ride = await ShipRide.create(rideOptions({ Physics, readHull }, { sea: lake, model: ship, shot }));
+  mark('ShipRide.create');
+  const rideKey = rideBakeKey(ride, bakeOptions(shot)),
+    baked = await fetch(`${library}${bakePath(rideKey)}`);
+  if (!baked.ok)
+    throw new Error(
+      `No ride bake ${rideKey} for ${shot.id} in the asset library: run MARGO_ASSET_LIBRARY=<library> node examples/fitzgerald/bake-ride.mjs ${shot.id}`,
+    );
+  bake = decodeRideBake(new Uint8Array(await baked.arrayBuffer()), ride);
+  mark(`ride bake ${rideKey} read`);
+  }
   // The Anderson is lights only (no model yet): her lamps ride a Floater on the drawn sea.
   const anderson = new Floater({ hull: ANDERSON.hull, heading: ANDERSON.heading, position: [0, 0, 0] });
-  // Green water on her deck (@margoengine/water/deck-water): the hull solver's accepted deck surface at the frame's
-  // tick, drawn on her pose. The bake keeps poses only, so a second ride of the same inputs steps forward to each
-  // drawn frame (a seek back starts it again from rest); its poses are the bake's, step for step.
+  // Green water on her deck (@margoengine/water/deck-water): the hull solver's deck surface of the frame, from the bake.
   const deckWater = DeckWater.attach(engine);
-  let deckRide = null;
-  const deckAt = async (T) => {
-    if (!deckRide || deckRide.filmTime > T + 1e-9) deckRide = await ShipRide.create(rideOptions());
-    deckRide.advance(T);
-    return deckRide.hulls.deckSurface(deckRide.body(0).row);
-  };
 
   // Wakes and bow seas on the water for both ships.
   const wakes = ShipWakes.attach(engine, {
     surface: water,
     ships: [
-      { hull: FITZ.hull, path: ((track) => (t) => track(t - SEA0))(bake.path(0)) },
+      ...(bake ? [{ hull: FITZ.hull, path: ((track) => (t) => track(t - SEA0))(bake.path(0)) }] : []),
       { hull: ANDERSON.hull, path: (t) => { const p = inShip(ANDERSON, t - SEA0, 0, 0, 0); return [p[0], p[2]]; } },
     ],
   });
@@ -301,8 +298,10 @@ try {
     gravity: [0, -9.81, 0],
     turbulence: 1.5,
     wind: [toward[0] * WIND.speed, 0, toward[2] * WIND.speed],
-  });
-  new ShipSplash({ hullAt: (t) => bake.hullAt(0, t + sprayStart), speed: FITZ.speed, particles: spray, sprayRate: 6000, slamBurst: 3000 });
+    // Her own lamps light the spray thrown past them (VFX lit, lamps); the pilothouse carries no lamp and stays dark.
+    lit: { lamps: lights },
+  }, { lit });
+  if (bake) new ShipSplash({ hullAt: (t) => bake.hullAt(0, t + sprayStart), speed: FITZ.speed, particles: spray, sprayRate: 6000, slamBurst: 3000 });
 
   // Rides a Floater on the drawn sea to film time `to`, deterministically: from rest 40 s before the shot starts, in
   // fixed 1/20 s steps on one grid, so the pose at T depends on T alone (a later frame carries on from the last grid
@@ -361,10 +360,10 @@ try {
     spindrift.setTime(T + SEA0);
     wakes.advanceTime?.(T - (last < 0 ? T : last));
     ride(anderson, ANDERSON, T);
-    const pose = bake.modelPose(0, T),
-      hull = bake.hullAt(0, T);
-    ship.root.setPosition(pose.position).setQuaternion(pose.rotation);
-    macro.follow(matrixOf(pose.position, pose.rotation));
+    const pose = bake?.modelPose(0, T),
+      hull = bake?.hullAt(0, T);
+    if (pose) ship.root.setPosition(pose.position).setQuaternion(pose.rotation);
+    if (pose) macro.follow(matrixOf(pose.position, pose.rotation));
     const f = (T - sprayStart) * 24,
       whole = Math.floor(f + 1e-9);
     filmClock.at(whole, { num: Math.round((f - whole) * 1000) % 1000, den: 1000 });
@@ -403,7 +402,7 @@ try {
       camera.position = body(camera.position);
       camera.target = body(camera.target);
     }
-    if (showFitz) deckWater.update(await deckAt(T), modelBody(hull));
+    if (showFitz) deckWater.update(bake.deck(0, T), modelBody(hull));
     last = T;
   };
 
@@ -436,9 +435,9 @@ try {
     // Open water (Scott, 2026-11-30: "Sea counts as ground"): the sea's surface the measure samples under the cameras
     // and every piece (shot.page.sea), and the ships it floats (shot.page.ships).
     sea: (x, z) => water.sample(x, z).height,
-    ships: () => (showFitz ? [{ name: 'Edmund Fitzgerald', floater: bake.hullAt(0, filmTime), key: bake.data.key }] : []),
+    ships: () => (bake ? [{ name: 'Edmund Fitzgerald', floater: bake.hullAt(0, filmTime), key: bake.data.key }] : []),
     // The ride bake's key (MPB1 header, FNV-1a of its inputs): what the shot's still depends on.
-    rideKey: () => bake.data.key,
+    rideKey: () => bake?.data.key ?? null,
     async still(frames = 30) {
       engine.stop();
       for (let i = 0; i < frames; i++) {
@@ -446,8 +445,8 @@ try {
         if (i % 6 === 5) await engine.gpu.queue.onSubmittedWorkDone();
       }
       await engine.gpu.queue.onSubmittedWorkDone();
-      const h = bake.hullAt(0, filmTime);
-      return { errors, sun: sun.elevation.degrees, filmTime, pose: [...h.position], pitch: h.pitch, roll: h.roll, bake: bake.data.key };
+      const h = bake?.hullAt(0, filmTime);
+      return { errors, sun: sun.elevation.degrees, filmTime, pose: h ? [...h.position] : null, pitch: h?.pitch, roll: h?.roll, bake: bake?.data.key ?? null };
     },
   };
   status.hidden = true;
