@@ -142,6 +142,36 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
   environment BRDF and the radiance alone (lane C notes).
 
+### Open 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` and the same
+  for `timber-valley-creek.json`, `MARGO_ASSET_LIBRARY` set (RTX A6000, 1920 x 1080). In the rail `mid` still the near
+  conifers beside the line (about 10 to 20 m) show each branch as one flat pinnate frond: a rib with about 11 long
+  leaflets a side, sky between them. In the creek `mid` still the crowns at about 265 m read as stacked herringbone
+  plates.
+- **Measured (crown fill, the share of a crown's convex hull its foliage covers, each crown scaled to 150 px tall,
+  foliage where linear luminance is under 0.75 of the sky beside it; `.lane/fill.py` in lane C):** creek `mid`, the
+  two crowns clear of the hillside, 0.53 and 0.61, the open sky lying in bands right across the crown between whorls.
+  Wikimedia Commons photographs against sky: an open-grown Norway spruce ("Picea abies Beskid Żywiecki", CC BY-SA 3.0)
+  0.86; a western white pine in a stand ("Pinus monticola Idaho3", CC BY 3.0 US) 0.74; a stand-grown spruce left
+  alone on a clear-cut, half its lower crown dead ("Krenkeltal Rothaarsteig in Sauerland", CC BY-SA 4.0) 0.68. In the
+  photos the sky shows at the crown's lobed edge; inside, the foliage hangs in curtains with small, scattered holes.
+- **Cause:** the needle cut-out (`conifer-cutout.ts`) lays its shoots out in branch lengths, so one image draws a
+  1.5 m pole branch and a 3.9 m mature one alike: one order of lateral shoots in two ranks, 0.09 branch lengths apart,
+  each reaching to the spray's edge, with needles reaching 0.034 x the density branch lengths to a side. Measured on
+  each species' widest near-ring branch (`coniferLevels`, density 1.06 to 1.14): the laterals stand 0.13 to 0.35 m
+  apart and the needles reach 5.6 to 14 cm to a side, against measured needle lengths of 15 to 30 mm for Douglas-fir
+  (Flora of North America Editorial Committee, Flora of North America vol. 2, 1993; also The Gymnosperm Database,
+  https://www.conifers.org/pi/Pseudotsuga_menziesii.php) and about 2 to 5 cm for grand fir (Virginia Tech dendrology,
+  https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=183): 3 to 5 times too long on a mature tree, and
+  every branch one frond where a real branch carries laterals of the second and third order, each a short shoot system.
+  Every species and ring that draws the cut-out has it; it shows most on the near ring of mature trees. The crowns'
+  Beer gap (KB-PROCEDURAL-CROWNGAP1) is met, so the needle area is right and its layout is what reads wrong.
+- **Fix direction:** a cut-out whose shoots have a size in metres from each species' measured needle length and shoot
+  spacing (a branch drawn as a row of second-order sprays, or a shoot tile repeated along the spray by its length),
+  the density solve and `ConiferLevels.shoot` re-derived from it; judged on the rail and creek stills against these
+  photos. The middle ring's plates are KB-PROCEDURAL-MIDPLATES1 (lane E).
+
 ### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 
 - **Repro:** `generateBroadleafImposter` baked each board texel's normal as a double-sided draw shows a back face, the
