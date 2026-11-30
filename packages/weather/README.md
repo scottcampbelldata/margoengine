@@ -741,8 +741,10 @@ a depth in radius, rising at Sedan's measured 32 m/s), the fire and the gas stay
 its jets rise only once it vents, `buriedVent(depth).vent` seconds after the burst (Sedan's 3.8 s at 194 m, in
 proportion to the depth: a model choice from cube-root scaling and the Sandia jet breakthrough times). The dome rises
 on and breaks up into the column over as long again. A source's `dust` (kilograms of fine earth the cloud carries,
-default 0) dims its fire by Beer-Lambert through the cloud, `fireSeen(dust, radius)`, with mineral dust's 0.6 m^2/g
-(`DUST_EXTINCTION`, Hand and Malm 2007): a buried burst laden with its crater's earth shows a black column and no fire.
+default 0) dims its fire by Beer-Lambert through the cloud, `fireSeen(dust, radius, below)`, with mineral dust's 0.6
+m^2/g (`DUST_EXTINCTION`, Hand and Malm 2007), along the half chord at the fire's height `below` metres under the
+cloud's centre (default 0, through the centre): a buried burst laden with its crater's earth shows a black column and
+no fire while the cloud sits on it, and the blaze at its foot once the cloud has risen more than its radius off it.
 
 ```ts
 import { BlastCloud, buriedVent, fireSeen } from 'margoengine/weather/eruption';
@@ -752,6 +754,7 @@ const buried = new BlastCloud({ sources: [{ tnt: 3e6, depth: 35 }] });
 buried.seek(0.5);
 console.log(buried.thermals()[0].fire); // 0: the fire is still under the dome
 console.log(fireSeen(1.2e7, 200)); // 0: ten thousand tonnes of earth in a 200 m cloud hide the fire
+console.log(fireSeen(1.2e7, 200, 250)); // 1: a fire 250 m under the cloud's centre is out from under it
 ```
 
 Options (every one optional): `sources` (1 to 8 of `{ at, position, tnt, radius, speed, depth, dust }`; `radius` defaults

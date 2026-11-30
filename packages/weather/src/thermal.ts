@@ -106,15 +106,21 @@ export interface BlastSource {
 export const DUST_EXTINCTION = 600;
 
 /**
- * The share of a fire's light that gets out of a cloud of radius `radius` metres carrying `dust` kilograms of fine
- * earth, from its centre to its edge: exp(-k m / (4 pi b^2 / 3)), the dust's mass per area along a radius times
- * {@link DUST_EXTINCTION} (Beer-Lambert). A cloud with no dust shows all of its fire.
- * @example fireSeen(1.2e7, 200); // 0: ten thousand tonnes of earth in a 200 m cloud hide the fire
+ * The share of a fire's light that gets out sideways through a cloud of radius `radius` metres carrying `dust` kilograms
+ * of fine earth spread evenly through it, from a fire `below` metres under the cloud's centre (default 0, the centre):
+ * exp(-k m sqrt(b^2 - h^2) / (4 pi b^3 / 3)), the dust's mass per area along the half chord at the fire's height times
+ * {@link DUST_EXTINCTION} (Beer-Lambert). At the centre that is the mass per area along a radius; a fire more than a
+ * radius under the cloud (at the foot of a column whose cap has risen) is in front of none of its dust. A cloud with no
+ * dust shows all of its fire.
+ * @example fireSeen(1.2e7, 200); // 0: ten thousand tonnes of earth in a 200 m cloud hide the fire at its centre
+ * @example fireSeen(1.2e7, 200, 250); // 1: the fire at the foot, under the risen cloud, is seen
  */
-export function fireSeen(dust: number, radius: number): number {
+export function fireSeen(dust: number, radius: number, below = 0): number {
   if (!finite(dust) || dust < 0) bad('dust must be 0 or more kilograms.');
   if (!finite(radius) || radius <= 0) bad('radius must be above 0 metres.');
-  return Math.exp((-DUST_EXTINCTION * dust) / ((4 * Math.PI * radius * radius) / 3));
+  if (!finite(below)) bad('below must be a number of metres.');
+  const chord = Math.sqrt(Math.max(0, radius * radius - below * below));
+  return Math.exp((-DUST_EXTINCTION * dust * chord) / ((4 * Math.PI * radius * radius * radius) / 3));
 }
 
 /** Options of {@link BlastCloud}. Every field has a documented default; the constructor checks the ranges. */
@@ -655,8 +661,10 @@ export class BlastCloud {
         Hv = th.thickness,
         // The fire radiating a share `fire` of its first power is at hottest x fire^(1/4) (Stefan-Boltzmann).
         core = th.fire > 0 ? hottest * th.fire ** 0.25 : 0,
-        // The fire's light through the cloud's earth (Beer-Lambert): a dusty buried burst shows none.
-        seen = tr.dust > 0 ? fireSeen(tr.dust, Math.max(th.radius, 1e-3)) : 1;
+        // The fire's light through the cloud's earth (Beer-Lambert), from the fire at the foot, under the cloud's centre:
+        // a dusty buried burst hides its fire while the cloud sits on it and shows it at the column's foot once the cloud
+        // has risen off it (Fauld's witnesses: black columns with a blaze at the foot of each, KB-SCENES-FAULDSTILLS1).
+        seen = tr.dust > 0 ? fireSeen(tr.dust, Math.max(th.radius, 1e-3), cy - gy) : 1;
       // The glow of fire at `cool` (0 at the core, 1 at the cloud's edge, 12 percent cooler): the blackbody's colour,
       // as bright as its light at 555 nm against that of `fireballTemperature` (Planck's law in its Wien limit).
       const glow = (cool: number, base = core): Vec => {

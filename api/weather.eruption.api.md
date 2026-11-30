@@ -277,7 +277,7 @@ export function ashFallSpeed(d: number, rho: number, air: number, viscosity?: nu
 
 export function buriedVent(depth: number): BuriedVent;
 
-export function fireSeen(dust: number, radius: number): number;
+export function fireSeen(dust: number, radius: number, below?: number): number;
 
 export function mastinHeight(rate: number): number;
 

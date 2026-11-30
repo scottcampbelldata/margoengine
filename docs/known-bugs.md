@@ -209,6 +209,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
   `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
   soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+- **Fixed 2026-11-30, no flame at the column's foot (fr002):** the record: the 21 MU Fauld memorial leaflet describes
+  the column; the cited flame is Group Captain Storrar's incendiary dump, left to burn itself out (BBC Stoke, Rowe
+  2008; Derby Telegraph, Goddard 2014; Waltham 2001, Mercian Geologist 15(2), 123-125); Wikipedia's black columns with
+  a blaze at the foot of each is uncited. The record shows flame at the foot, so the shot list stands. Root cause in weather: `fireSeen` took the fire's light out through the cloud's
+  centre wherever the fire sat, so the fire at the ground stayed under all its earth after the cloud had risen off
+  it. It now takes `below`, the fire's depth under the centre, and uses the half chord there, sqrt(R^2 - h^2).
+  At Fauld's numbers (2.2e6 kg, 660 t of dust) the cloud clears its foot only at about 6 s, when the 6 s fireball's
+  fire ends (seen 0.92 at 1 s, 0.30 at 4 s, 0.04 at 6 s of fire under it), so fr002 at film 4 s still shows little
+  flame from the burst itself. Still open: a sustained fire at each crater's foot, lasting minutes like the record's
+  blaze (the scene's yard dump fire catches at film 3 s). Test: `packages/weather/tests/thermal.test.js` ("the fire at
+  a column's foot").
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

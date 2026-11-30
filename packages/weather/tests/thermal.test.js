@@ -424,3 +424,22 @@ test('the fire is seen through the cloud dust by Beer-Lambert, so a dusty buried
   assert.ok(drawn(dusty).smoke.every((p) => p.glow.every((g) => g === 0)), 'and no fire light in the smoke');
   assert.ok(drawn(clear).fire.length > 0, 'the same burst in clear gas shows its fire');
 });
+
+// KB-SCENES-FAULDSTILLS1 (fr002): Fauld's witnesses saw black columns with a blaze at the foot of each, but fireSeen took
+// the fire at the cloud's centre wherever it was, so the fire at the foot stayed hidden behind the cap's earth after the
+// cap had risen off it. The light leaves along the half chord at the fire's own height under the centre.
+test("the fire at a column's foot is seen once the dusty cloud has risen off it (KB-SCENES-FAULDSTILLS1)", () => {
+  const m = 1000, b = 100;
+  assert.equal(fireSeen(m, b, 0), fireSeen(m, b), 'at the centre: the mass per area along a radius');
+  assert.ok(fireSeen(m, b, 60) > fireSeen(m, b, 0) && fireSeen(m, b, -60) === fireSeen(m, b, 60), 'thinner off centre');
+  assert.ok(Math.abs(fireSeen(m, b, 60) - Math.exp((-DUST_EXTINCTION * m * 80) / ((4 * Math.PI * b ** 3) / 3))) < 1e-15);
+  assert.equal(fireSeen(1e9, b, b), 1, 'a radius under the centre, in front of none of its earth');
+  assert.throws(() => fireSeen(m, b, Number.NaN), RangeError);
+  const column = new BlastCloud({ sources: [{ tnt: 2.2e6, depth: 35, dust: 6.6e5, position: [0, 100, 0] }], fireDuration: 30 });
+  column.seek(2);
+  assert.equal(drawn(column).fire.length, 0, 'the cloud still sits on its fire');
+  column.seek(10);
+  const [th] = column.thermals();
+  assert.ok(th.centre[1] - 100 > th.radius && th.fire > 0, `the cloud has risen off its burning foot (${th.centre[1] - 100} m)`);
+  assert.ok(drawn(column).fire.length > 0, 'the blaze at the foot shows');
+});
