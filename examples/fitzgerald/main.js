@@ -11,7 +11,7 @@ import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
 import { NightVision } from '@margoengine/tonemap/night';
 import { TAA } from '@margoengine/taa';
-import { Sky } from '@margoengine/sky/base';
+import { Sky, SUN_ILLUMINANCE } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
 import { reflection } from '@margoengine/sky/reflection';
@@ -129,8 +129,11 @@ try {
         moonPhase: moon.illumination,
         starIntensity: 0,
       },
+      // Lit in lux, as her lamps are in candela and the moon in lux: the sun at noon gives SUN_ILLUMINANCE on level
+      // ground. Until round 13 the sun was 1, so at dusk her 2,500 cd deck lamps stood about 100,000 times too strong
+      // against the daylight: hard, blown pools on the hatches and a lamp-lit glow in every spray veil astern.
       lighting: {
-        intensity: 1,
+        intensity: SUN_ILLUMINANCE,
         moon: { intensity: 0.05, color: [0.6, 0.68, 0.9], cloudCover: 1 },
         ambient: { day: [0.05, 0.055, 0.06], night: [0.004, 0.0045, 0.006] },
       },
@@ -237,11 +240,13 @@ try {
   Weather.attach(engine, {
     precipitation: 'snow',
     intensity: state.snow,
-    // the package's 500,000 at intensity 1: flakes are drawn at their real size, mostly under a pixel (KB-SNOW-NEARCAM2)
-    radius: 30,
+    // Flakes at their real size and measured number, about 207 a cubic metre at the package's 1 mm/h (KB-SNOW-SPARSE1),
+    // in the 20 x 12 x 20 m round the lens where a 2 to 10 mm flake is still a tenth of a pixel or more; the snow past
+    // it is the fog's. Until round 13 a fixed 500,000 in a 60 x 30 x 60 m box, 45 times too few, and the snow barely read.
+    radius: 10,
     exposure: 1 / 48, // 24 fps at a 180 degree shutter, as the shot files: each flake streaks in the gale
     lamps: lights, // her lamps light the flakes round them
-    height: 30,
+    height: 12,
     wind: [toward[0] * WIND.speed * 0.8, toward[2] * WIND.speed * 0.8],
     // Lit by the scene (Weather `light` 'scene', the default): the moon through the deck and the overcast's ambient,
     // reflected at fresh snow's 0.9, so the flakes are as dark as the night makes them and only lamps make them glow.
@@ -412,13 +417,15 @@ try {
     p[3] * r[3] - p[0] * r[0] - p[1] * r[1] - p[2] * r[2],
   ];
 
-  let filmTime = shot.start,
-    last = -1;
+  let filmTime = shot.start;
   // The scene at film time T: sea, ships, lamps, radars. `camera` (from the shot) is ridden on the ship for ride shots.
   const place = async (T, camera) => {
     water.setTime(T + SEA0);
     spindrift.setTime(T + SEA0);
-    wakes.advanceTime?.(T - (last < 0 ? T : last));
+    // The wakes' clock is the wave clock their paths read (film time plus SEA0), set, not stepped: until round 13 the
+    // page stepped it by film deltas from 0, so each path was read an hour before the shot and her wake, waterline foam
+    // and turbulent trail were drawn where she had been, not under her.
+    wakes.setTime(T + SEA0);
     ride(anderson, ANDERSON, T);
     const pose = bake?.modelPose(0, T),
       hull = bake?.hullAt(0, T);
@@ -462,7 +469,6 @@ try {
       camera.target = body(camera.target);
     }
     if (showFitz) deckWater.update(bake.deck(0, T), modelBody(hull));
-    last = T;
   };
 
   const keysFor = (s, u) => s.camera(s.start + u, u, s.length);
