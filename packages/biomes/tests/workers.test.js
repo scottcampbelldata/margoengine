@@ -398,8 +398,13 @@ test('the worker and its part files hold one copy of each module, without the di
   // 11: firn on north-facing, lee and hollow ground): +284 B gzip and +776 B raw over 41,181 B and 109,314 B. The
   // overview weights the worker makes read every ground rule, so the shelter term goes where the rules are; a part of
   // its own would cost a fetch for 0.3 kB.
-  assert.ok(gzip <= 41_500, `worker ${gzip} B gzip`);
-  assert.ok(core.length <= 110_200, `worker ${core.length} B raw`);
+  // 41,653 B and 110,580 B raw on 2026-11-30, measured by building the worker at each commit: +94 B gzip and +257 B raw
+  // with a species' own lod rings (eaec5426b1, KB-BIOMES-DEADFIELDS1: defineBiome's check and the field placement
+  // carries), +94 B and +233 B with the stand seed (2596d6feb1, KB-BIOMES-STANDSEED1: BiomePlacement's seed, its check
+  // and the stand mosaic's own seed). Both are in define and placement, which every replica runs; a part of their own
+  // would cost a fetch for under 0.1 kB each.
+  assert.ok(gzip <= 41_700, `worker ${gzip} B gzip`);
+  assert.ok(core.length <= 110_700, `worker ${core.length} B raw`);
 });
 
 test('a worker asked for a part whose URL the page did not send rejects the job clearly', async () => {
