@@ -21,7 +21,10 @@ export interface ContactShadowsOptions {
     distance?: number;
     thickness?: number;
     strength?: number;
+    ambient?: number | (() => number | undefined);
     steps?: number;
     enabled?: boolean;
 }
+
+export function contactLightShare(intensity: number, cosine: number, ambient?: number): number;
 ```

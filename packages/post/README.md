@@ -988,7 +988,10 @@ in `render` to stay short. Release what you create in `dispose`.
 
 `@margoengine/post/contact-shadows` marches a short ray toward the light through the frame's depth, in a `PostStack`. It catches the
 small gaps where an object meets the ground. Options: `distance` (0.4), `thickness` (0.2), `strength` (0.7), `steps` (16), `enabled`
-(true). It sees only what is on screen, and it darkens ambient light too in the pixels it hits. A depth texel holds one depth
+(true), `ambient` (none). It sees only what is on screen. A contact takes away only the light it blocks: none on a surface
+turned from the light (its normal rebuilt from the depth), and given `ambient`, the sky's diffuse light on the ground as
+`Sky.irradiance()` gives it (a number, or a function returning it each frame), only the light's direct share,
+`contactLightShare(I, cos, ambient)` = I cos / pi over that plus `ambient`, so under an overcast a contact hardly shows. A depth texel holds one depth
 for its whole pixel, so a hit needs the ray behind the depth by more than 1.5 pixels' worth of the surface's depth change;
 without that, lit slopes shadowed themselves in a dither pattern. Contacts thinner than that are not drawn.
 

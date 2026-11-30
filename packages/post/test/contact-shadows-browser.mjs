@@ -1,6 +1,6 @@
 // Real-GPU check of ContactShadows, built packages.
 // A box floats just above a floor. Contact shadows darken the floor under the box's sunward side and nothing far away;
-// disabled, a far pixel keeps its value. Then the box leaves and the light grazes the bare floor: no pixel may darken.
+// disabled, a far pixel keeps its value; under an ambient that outshines the light, none darkens. Then the box leaves and the light grazes the bare floor: no pixel may darken.
 // The march once took the 1x depth's own error inside a pixel for a contact (dithered acne on every lit slope), and
 // which sample the 1x depth holds differs on the WebGL2 layer (MARGO_COMPAT=1 runs this page there), so the acne
 // differed between the two (the Orrery's `visual:compat` row).
@@ -79,6 +79,19 @@ try {
     if (d < -8) darker++;
     if (d > 8) brighter++;
   }
+  // Under a sky that outshines the light (ambient a million times its direct light), a contact takes away the light's
+  // direct share only, so nothing darkens; it darkened the whole pixel, sky light included.
+  await page.evaluate(() => {
+    window.t.effect.options.enabled = true;
+    window.t.effect.options.ambient = 1e6;
+    return window.t.frame();
+  });
+  const overcast = await shot();
+  let overcastDarker = 0;
+  for (let i = 0; i < overcast.data.length; i += 4) if (overcast.data[i] - off.data[i] < -2) overcastDarker++;
+  await page.evaluate(() => {
+    delete window.t.effect.options.ambient;
+  });
   const corner = 4 * (on.width * 8 + 8);
   console.log(JSON.stringify({ darker, brighter, corner: [on.data[corner], off.data[corner]] }));
   // The bare floor under a grazing light (about 7 degrees up), seen at a slant: nothing occludes it, so nothing darkens.
@@ -105,6 +118,7 @@ try {
   assert.equal(brighter, 0, 'contact shadows only darken');
   assert.ok(Math.abs(on.data[corner] - off.data[corner]) <= 2, 'a far pixel with no occluder is unchanged');
   assert.equal(acne, 0, `a bare floor under a grazing light keeps every pixel: ${acne} darkened`);
+  assert.equal(overcastDarker, 0, `a sky that outshines the light: ${overcastDarker} pixels darkened`);
 } finally {
   clearTimeout(timer);
   await closeAll({ browser, servers: [server] });

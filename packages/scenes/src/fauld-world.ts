@@ -650,7 +650,24 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     // Contact shadows: the shadow map's first cascade reaches about 61 m in texels of about 3 cm and its receivers sit
     // a few texels toward the light, so the last centimetres under a block or clod lie lit; a short screen-space march
     // toward the sun (half a metre, the clods' height) closes them, so thrown rock sits on the ground, not above it.
-    preset.post.addEffect(new ContactShadows({ distance: 0.5, thickness: 0.3, strength: 0.6 }), 1);
+    // A contact takes away only the sun's direct share of a pixel, so it is given the sky's diffuse light on the ground
+    // (Sky.irradiance, read back in the background, the last value used): under a grey deck it hardly shows.
+    let skyAmbient: number | undefined,
+      reading = false;
+    const ambient = () => {
+      const sky = preset.sky as { irradiance?: () => Promise<readonly number[] | undefined> };
+      if (!reading && typeof sky.irradiance === 'function') {
+        reading = true;
+        sky
+          .irradiance()
+          .then((e) => {
+            if (e) skyAmbient = 0.2126 * e[0]! + 0.7152 * e[1]! + 0.0722 * e[2]!;
+          })
+          .finally(() => (reading = false));
+      }
+      return skyAmbient;
+    };
+    preset.post.addEffect(new ContactShadows({ distance: 0.5, thickness: 0.3, strength: 0.6, ambient }), 1);
     // A real lens, never a pinhole: the film's f-stop and focus on the film pipeline's Super 35 filmback.
     const stop = settings.lens?.stop ?? 8,
       focusDistance = settings.lens?.focusDistance ?? 1000;
