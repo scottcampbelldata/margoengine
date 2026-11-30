@@ -1394,6 +1394,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   patches; the right front's foot is broken and the left lot's foot lifts at its right end (shrubs show under it), but
   the left half of that foot is still nearly one flat edge. Still open: that flat run.
 
+### Fixed 2026-11-30: sky settings.test and defaults-unchanged.test fail on main (KB-SKY-SETTINGSTEST1, sky; manager's row)
+
+- **Repro:** `node --test packages/sky/test/settings.test.js packages/sky/test/defaults-unchanged.test.js` on main at
+  800f3da5af: `tonemap.curve`, `fog.keepInput` and the default fingerprint fail.
+- **Causes, each another lane's commit, none of them a defect in the sky itself:** (1) 995ee2b3a5 added `tonemap.curve`, a
+  nullable choice row whose null keeps the Tonemap's curve, as shared/settings.js allows any nullable row; the
+  well-formed check required a choice's default to be one of its choices. (2) e52c9f8b86 and 4caf1f716d added
+  `fog.keepInput`, a check's capture object (`fogInputCapture()` of sky/aov) with no control, and the rows check wanted
+  a row for every fog field except `depth`. (3) 0bedd1500d (KB-SKY-LOWSUNLEVEL1) changed what every sky sends the GPU on
+  purpose (the Preetham level in the Frame's clouds.w, written by base.ts for every model) and did not record the
+  fingerprints: its parent's build reproduces all 17 recorded figures, its own build moves all 17.
+- **Fix:** the well-formed check takes null as a nullable choice's default; `keepInput` joins `depth` and `fireSpots` as
+  a field with no row; the fingerprints are recorded again from 0bedd1500d's build
+  (`node packages/sky/test/defaults-fingerprint.js --write`). Applying the defaults still sends exactly what a plain
+  sky sends (same SHA-256).
+
 ### Fixed 2026-11-30: every bounded Water with banks threw on its first frame (KB-WATER-BANKSMARK1, water; found by lane B)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --out <dir>` on main at

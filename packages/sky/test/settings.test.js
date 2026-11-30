@@ -40,7 +40,10 @@ test('every row is well formed and names are unique', () => {
   for (const s of SKY_SETTINGS) {
     assert.ok(typeof s.about === 'string' && s.about.length > 10, s.name);
     assert.ok(['number', 'color', 'choice', 'gradient'].includes(s.kind), s.name);
-    if (s.kind === 'choice') assert.ok(s.choices.includes(s.default), s.name);
+    // A choice's default is one of its choices, or null on a nullable row (shared/settings.js: null then leaves the
+    // target's own value, as tonemap.curve keeps the Tonemap's curve).
+    if (s.kind === 'choice')
+      assert.ok(s.default === null ? s.nullable === true : s.choices.includes(s.default), s.name);
     if (s.kind === 'number' && s.default === null)
       // A row the weather drives: null follows the weather's cloud, wind or wind direction. The two hurricane rows whose
       // default comes from maxWindRadius, and the tornado's four derived rows, are nullable with no weather: null leaves
@@ -91,7 +94,8 @@ test('every look and atmosphere field has a row, and each row default is what th
     }
   }
   for (const field of fields('SkyCloudOptions')) assert.ok(byName.has(`clouds.${field}`), `clouds.${field}`);
-  for (const field of fields('SkyFogOptions').filter((f) => f !== 'depth' && f !== 'fireSpots'))
+  // `keepInput` is a check's capture (fogInputCapture() of sky/aov), as `depth` is the scene's texture: no control.
+  for (const field of fields('SkyFogOptions').filter((f) => f !== 'depth' && f !== 'fireSpots' && f !== 'keepInput'))
     assert.ok(byName.has(`fog.${field}`), `fog.${field}`);
   for (const field of ['hours', 'timeScale', 'turbidity', 'exposure', 'model', 'groundAlbedo'])
     assert.ok(byName.has(field), field);
