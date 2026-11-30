@@ -456,3 +456,35 @@ test('SceneTargets asks for rg11b10ufloat-renderable before drawing into rg11b10
   able.engine.gpu.features = new Set(['rg11b10ufloat-renderable']);
   SceneTargets.attach(able.engine, { outputs }).dispose();
 });
+
+// KB-LOOK-TV-HAZEBOUNCE1: the timber shot coded its albedo masks with a 1/2.2 power and T6 decoded them with the sRGB
+// curve (7 percent bright at albedo 0.05). `targetSrgb` gives every output expression the curve readers decode with.
+test('SceneTargets declares targetSrgb, the IEC 61966-2-1 sRGB curve, for its output expressions', async () => {
+  const h = harness({ samples: 1 }),
+    targets = SceneTargets.attach(h.engine, {
+      outputs: { r: { wgsl: 'vec4f(targetSrgb(t.albedo.rgb).r,0,0,1)', format: 'r8unorm' } },
+    });
+  const log = h.gpu.record(() => h.frame([{ binding: 8, resource: { buffer: {} } }]));
+  const replay = modules(log).find((code) => code.includes('fn margoTargets('));
+  const helper = /fn targetSrgb\(c:vec3f\)->vec3f \{(.*?)\}\n/.exec(replay)?.[1];
+  assert.ok(helper, 'the helper is declared');
+  assert.match(replay, /o\.o0=vec4f\(vec4f\(targetSrgb\(t\.albedo\.rgb\)\.r,0,0,1\)\);/);
+  // The helper's body run as JavaScript, channel by channel, against the sRGB decode look.ts reads the masks with.
+  const encode = (x) => {
+    const c = Math.min(1, Math.max(0, x));
+    return c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
+  };
+  assert.equal(
+    helper,
+    'let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(1.055*pow(x,vec3f(1.0/2.4))-0.055,x*12.92,x<=vec3f(0.0031308));',
+  );
+  const decode = (code) => {
+    const c = code / 255;
+    return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  };
+  for (const albedo of [0.002, 0.03, 0.05, 0.2, 0.6]) {
+    const back = decode(Math.round(255 * encode(albedo)));
+    assert.ok(Math.abs(back - albedo) <= 0.012 * albedo + 2e-4, `albedo ${albedo} comes back as ${back}`);
+  }
+  targets.dispose?.();
+});

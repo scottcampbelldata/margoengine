@@ -1407,6 +1407,20 @@ const targets = SceneTargets.attach(engine, {
 targets.onResize(() => console.log(targets.texture('normal')?.width));
 ```
 
+sRGB-coded outputs. An expression may call `targetSrgb(c: vec3f) -> vec3f`, the sRGB curve of IEC 61966-2-1:1999
+(linear colour clamped to 0..1, coded): an 8-bit output a reader decodes as sRGB then gets back the linear value it
+held, one channel per `r8unorm` mask if need be. A plain `pow(x, 1/2.2)` read 7 percent bright at 0.05 and 1.5
+percent dark at 0.2 through the standard decode.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { SceneTargets } from 'margoengine/post/mrt';
+const engine = await Engine.create(document.querySelector('canvas')!);
+SceneTargets.attach(engine, {
+  outputs: { albedoR: { wgsl: 'vec4f(targetSrgb(t.albedo.rgb).r, 0, 0, 1)', format: 'r8unorm' } },
+});
+```
+
 Integer outputs. Any colour-renderable `uint` or `sint` format (`r8uint` to `rgba32sint`, `rgb10a2uint`) takes
 `wgsl` of type `vec4u` or `vec4i`; the built-in values are floats and need a float or normalised format. Its `clear`
 takes whole numbers inside the format's range (default 0). Read the texture as `texture_2d<u32>` or

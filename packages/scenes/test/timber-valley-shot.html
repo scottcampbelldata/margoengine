@@ -38,12 +38,13 @@ if(scene.parts.view.objects)targets.add(scene.parts.view.objects,{ground:false})
 // The creek's water is the surface drawn where it lies, so the depth (and every mask) holds the water, not the bed under
 // it: without it the moving checks warped the water by the bed's distance (KB-LOOK-TV-CREEKWATER1 part 2).
 if(scene.parts.view.water)targets.add(scene.parts.view.water,{ground:false});
-// The surface colour, one sRGB coded channel per mask, so T6 compares lit and shadowed ground of a like albedo
+// The surface colour, one sRGB coded channel per mask (targetSrgb of @margoengine/post/mrt, the curve look.ts decodes;
+// a 1/2.2 power read 7 percent bright at albedo 0.05 and 1.5 percent dark at 0.2, KB-LOOK-TV-HAZEBOUNCE1), so T6 compares lit and shadowed ground of a like albedo
 // (@margoengine/headless/look albedoOf, KB-LOOK-TV-TINTMATCH1). A second SceneTargets: one takes at most 7 outputs.
 const surface=SceneTargets.attach(engine,{outputs:{
-  albedoR:{wgsl:'vec4f(pow(clamp(t.albedo.r, 0.0, 1.0), 1.0 / 2.2), 0, 0, 1)',format:'r8unorm'},
-  albedoG:{wgsl:'vec4f(pow(clamp(t.albedo.g, 0.0, 1.0), 1.0 / 2.2), 0, 0, 1)',format:'r8unorm'},
-  albedoB:{wgsl:'vec4f(pow(clamp(t.albedo.b, 0.0, 1.0), 1.0 / 2.2), 0, 0, 1)',format:'r8unorm'}}});
+  albedoR:{wgsl:'vec4f(targetSrgb(t.albedo.rgb).r, 0, 0, 1)',format:'r8unorm'},
+  albedoG:{wgsl:'vec4f(targetSrgb(t.albedo.rgb).g, 0, 0, 1)',format:'r8unorm'},
+  albedoB:{wgsl:'vec4f(targetSrgb(t.albedo.rgb).b, 0, 0, 1)',format:'r8unorm'}}});
 surface.add(scene.parts.view.terrain);
 if(scene.parts.view.objects)surface.add(scene.parts.view.objects,{ground:false});
 if(scene.parts.view.water)surface.add(scene.parts.view.water,{ground:false});

@@ -62,7 +62,9 @@ export interface TargetOutput {
    * f32, metalness: f32, occlusion: f32, emissive: vec3f, eye: vec3f, shadow: f32, light: vec3f, subject: f32, ground:
    * f32}, all world space: `vec4f(t.normal.y, 0, 0, 1)`. `shadow` is the sun's visibility (1 lit, 0 hidden), `light`
    * the unit direction toward the sun, `subject` 1 on models added with `{subject: true}`, `ground` 0 on models added
-   * with `{ground: false}` (plants, props: they hide the ground and are not ground) and 1 elsewhere.
+   * with `{ground: false}` (plants, props: they hide the ground and are not ground) and 1 elsewhere. `targetSrgb(c:
+   * vec3f)->vec3f` codes linear colour (clamped to 0 to 1) with the sRGB curve of IEC 61966-2-1, for an 8-bit output a
+   * reader decodes as sRGB: `vec4f(targetSrgb(t.albedo.rgb).r, 0, 0, 1)`.
    */
   wgsl?: string;
   /**
@@ -122,8 +124,11 @@ const values: Record<TargetValue, [string, GPUTextureFormat]> = {
   shadedGround: mask(`${ground}&&t.shadow<=${L.full}`),
   subject: ['vec4f(t.subject,0,0,1)', 'r8unorm'],
 };
+// `targetSrgb`: the sRGB transfer function of IEC 61966-2-1:1999 (linear to coded), so an 8-bit output holds the code a
+// reader decodes with the standard curve (the look checks' albedo masks, KB-LOOK-TV-HAZEBOUNCE1).
 const surface =
-  'struct TargetSurface {position:vec3f,normal:vec3f,albedo:vec4f,roughness:f32,metalness:f32,occlusion:f32,emissive:vec3f,eye:vec3f,shadow:f32,light:vec3f,subject:f32,ground:f32}\n';
+  'struct TargetSurface {position:vec3f,normal:vec3f,albedo:vec4f,roughness:f32,metalness:f32,occlusion:f32,emissive:vec3f,eye:vec3f,shadow:f32,light:vec3f,subject:f32,ground:f32}\n' +
+  'fn targetSrgb(c:vec3f)->vec3f {let x=clamp(c,vec3f(0.0),vec3f(1.0));return select(1.055*pow(x,vec3f(1.0/2.4))-0.055,x*12.92,x<=vec3f(0.0031308));}\n';
 // Rec. 709 luminance: a coloured shadow (tinted glass) counts by how much light it lets through.
 const luminance = 'vec3f(0.2126,0.7152,0.0722)';
 /** The sun visibility a lit shader computes, `direct` (the light a shadow plugin wraps) set to 1; 1.0 when unshadowed. */
