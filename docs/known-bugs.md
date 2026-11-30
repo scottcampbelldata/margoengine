@@ -30,8 +30,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and the far ranges take that grey; the volumetric clouds read as smooth soft blobs with no edge detail; far slopes in
   `trees`, `edge` and `treeline` carry a fine regular grain; `credit` has a flat, featureless grey-green plain at the
   far left below the ranges.
-- **Cause:** not yet traced; each is its own hunt. Likely owners, to be proven: the clear sky near the horizon at 21
-  degrees of sun and the film's exposure (`@margoengine/sky`), the cloud shapes at 14 km scale and 54 steps
+- **Traced 2026-11-30** (probes `alpine` and `trees`, one thing changed at a time): with the cloud deck's coverage at 0
+  the clear sky itself is taupe at the horizon (alpine, x 1300, y 380: sRGB 140, 135, 129, red over blue) under a
+  grey-blue upper sky (118, 133, 147), so the brown-grey between the clouds is the clear sky, not the clouds; with the
+  fog's density at 0 every sky pixel is unchanged (the difference starts at the terrain, y 252), so it is not the
+  haze either. Owner: `@margoengine/sky`'s clear-sky radiance near the horizon at this sun, turbidity 2.8 and 3.3 km
+  (or the film's grade, to rule out next with the tonemap's neutral settings).
+- **Cause:** the rest not yet traced; each is its own hunt. Likely owners, to be proven: the clear sky near the horizon
+  (above), the cloud shapes at 14 km scale and 54 steps
   (`@margoengine/sky/volumetric-clouds`), the terrain's distant material filtering (`@margoengine/terrain`) and the
   world's horizon ring (`@margoengine/biomes`).
 
@@ -133,6 +139,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.
+
+### Open 2026-11-30: First Wake's foam proof on WebGL2 once drew a restored shot differently (KB-FILMS-WAKEREPLAY1, water, first-wake, compat)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/first-wake-foam-proof.mjs --compat`
+  with `MARGO_ASSET_LIBRARY` set, with the voyage re-baked 2026-11-30, while another WebGPU page
+  rendered on the same RTX A6000: "bow: the restored full shot changed pixels", hash e45e4711... against 3595d5ac....
+  The next run on a quieter GPU passed, and the WebGPU proof passed. A replay that depends on load is a defect.
+- **Cause:** not traced. First step: run the compat proof beside a loaded GPU several times, log each restored
+  frame's foam hash and water time, and find which input differs (a wall-clock read, an async upload finishing late,
+  or a WebGL2 query result).
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
