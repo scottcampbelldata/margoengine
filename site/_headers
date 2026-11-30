@@ -21,3 +21,7 @@
 # Cache-Control: no-cache above: browsers check every file each visit (an unchanged file costs a 304, nothing is
 # re-downloaded), so a bad copy never sticks. It also overrides the zone's 4-hour Browser Cache TTL on margoengine.com.
 # Missing files get site/404.html with no-store; scripts/site-check.mjs checks all of this after each deploy.
+
+# The Films page is kept in the tree but is not ready to share, so crawlers should skip it.
+/examples/*
+  X-Robots-Tag: noindex, nofollow

@@ -1,3 +1,4 @@
 User-agent: *
 Allow: /
 Sitemap: https://margoengine.com/sitemap.xml
+Disallow: /examples/

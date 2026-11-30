@@ -300,8 +300,7 @@ into a basin, then tap any piece to push it.
 [Earth](https://margoengine.com/demos/earth/): follow the edge of daylight. City lights come on below, and the globe
 turns on its own.
 
-There are 236 more at [demos.margoengine.com](https://demos.margoengine.com/). Films made with the engine are listed at
-[margoengine.com/examples](https://margoengine.com/examples/). More sources are in
+There are 236 more at [demos.margoengine.com](https://demos.margoengine.com/). More sources are in
 [examples/README.md](examples/README.md).
 
 ## Build from source
