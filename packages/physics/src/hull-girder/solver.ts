@@ -11,6 +11,7 @@
 // (the curves' `horizontal`, port in tension positive). Neither moment changes sign at the boundary; both are moved from
 // the loads' reference point to the section's centroid, which carries the axial force's moment.
 import { MargoError } from '@margoengine/math/errors';
+import { atan2, cos, sin } from '@margoengine/math/pinned';
 import type { GirderFiber } from '../crush/girder.js';
 import type { GirderJoint, GirderJointEnd } from '../crush/girder-joint.js';
 import { GIRDER_SEAM_BROKEN_WORD, GIRDER_SEAM_LAYOUT, GIRDER_SEAM_QUANTITY, GIRDER_SEAM_WORDS } from '../crush/port.js';
@@ -556,10 +557,10 @@ export interface HullGirderJointOptions {
  */
 export function hullGirderJoint(capacity: HullGirderCapacity, options: HullGirderJointOptions): GirderJoint {
   const d = options.direction;
-  const angle = typeof d === 'number' ? d : Math.atan2(d.horizontal, d.vertical);
+  const angle = typeof d === 'number' ? d : atan2(d.horizontal, d.vertical);
   if (!Number.isFinite(angle)) throw new MargoError('state', 'Give a finite hull girder joint direction.');
-  const c = Math.cos(angle),
-    s = Math.sin(angle);
+  const c = cos(angle),
+    s = sin(angle);
   const [cy, cz] = capacity.sectionCentroid;
   const fibers: GirderFiber[] = capacity.elements.map((e) => ({
     offset: (e.y - cy) * c + (e.z - cz) * s,
