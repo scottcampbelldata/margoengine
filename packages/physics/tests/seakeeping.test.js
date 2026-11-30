@@ -230,6 +230,61 @@ test("a section's Lewis form: the book's container section, and a half circle, w
   );
 });
 
+test("a section held to the top of Lewis's range has a finite form, the double root of eq. 7.95 (KB-SEA-HULLFORCE1)", () => {
+  // A section fuller than its waterline breadth and draft allow (a bulb, a forefoot, a heeled hull cut at its deck) is held
+  // to the range's upper end sigma = pi (10 + h0 + 1 / h0) / 32, where 9 - 2 c1 is 0 and a3 = (3 - c1) / c1. Written as
+  // 9 - 2 c1 the root rounded below 0 for about one section in fifteen and the form was NaN, so the hull's added mass was
+  // NaN and the hull solver stopped with "A hull force exceeds the rigid columns" (the Fitzgerald runs).
+  let checked = 0;
+  for (let i = 1; i < 20000; i++) {
+    const breadth = 0.5 + i * 0.0013,
+      draft = 0.2 + (i % 97) * 0.11,
+      form = lewisForm(breadth, draft, 20 * breadth * draft),
+      h0 = Math.min(100, Math.max(0.01, breadth / (2 * draft))),
+      r = (h0 - 1) / (h0 + 1),
+      s = (h0 + 10 + 1 / h0) / 8,
+      c1 = 3 + s + (1 - s) * r * r,
+      a3 = (3 - c1) / c1;
+    assert.ok(
+      Number.isFinite(form.a1) && Number.isFinite(form.a3) && Number.isFinite(form.scale),
+      `B ${breadth}, T ${draft}`,
+    );
+    assert.ok(Math.abs(form.a3 - a3) <= 1e-6, `B ${breadth}, T ${draft}: a3 ${form.a3} against ${a3}`);
+    assert.ok(Math.abs(form.a1 - r * (a3 + 1)) <= 1e-6, `B ${breadth}, T ${draft}: a1 ${form.a1}`);
+    checked++;
+  }
+  assert.equal(checked, 19999);
+  // A bulbous section from a mesh: 0.7 m wide at the waterline, 3 m at its widest, 2 m deep (sigma 3.1, held to 1.40),
+  // a breadth and draft whose root rounded to -1.8e-15. Its heave added mass is finite and positive.
+  const outline = [
+      [-2, -1],
+      [-1, -1.5],
+      [0, -0.35],
+      [1, -0.35],
+      [1, 0.35],
+      [0, 0.35],
+      [-1, 1.5],
+      [-2, 1],
+    ],
+    vertices = [],
+    indices = [];
+  for (const x of [-5, 5]) for (const [y, z] of outline) vertices.push(x, y, z);
+  const n = outline.length;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n;
+    indices.push(i, n + j, n + i, i, j, n + j);
+  }
+  const sections = hullSections({ vertices, indices }, 0, 4);
+  for (const s of sections)
+    assert.ok(
+      Math.abs(s.breadth - 0.7) < 1e-12 && Math.abs(s.draft - 2) < 1e-12 && Math.abs(s.area - 4.35) < 1e-9,
+      `section ${s.x}: ${s.breadth} by ${s.draft}, area ${s.area}`,
+    );
+  const a = addedMassInfinite(sections, [0, -1, 0], 1000);
+  assert.ok(a.every(Number.isFinite), `added mass ${[...a]}`);
+  assert.ok(a[1 * 6 + 1] > 0, `heave added mass ${a[7]}`);
+});
+
 test('a section moves the water of half its mirrored double body: in heave at high frequency, in sway under a rigid lid', () => {
   // With the potential 0 on the free surface (high frequency) a heaving section's image moves with it: a half circle of
   // radius R heaves rho pi R^2 / 2 (half the unbounded circle's rho pi R^2) and a flat plate of breadth B on the surface

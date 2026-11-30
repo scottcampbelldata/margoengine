@@ -5050,6 +5050,7 @@ Height is NaN off the deck. It returns undefined before a live deck update or wh
   - heeled, a box rights itself by the wall-sided righting arm;
   - in a small wave, a box takes the linear Froude-Krylov heave load;
   - a section's Lewis form matches the book's container section, and its added mass meets the exact limits of a half circle and of flat plates;
+  - a section fuller than Lewis's range allows (a bulb, a forefoot, a heeled hull cut at its deck) is held to the range's top and keeps a finite form there, the double root of the map, for every breadth and draft (it was NaN for about one in fifteen, KB-SEA-HULLFORCE1);
   - a heaving half circle's damping from the pressure equals that from its waves, and meets its limits at high and low frequency;
   - a swaying and rolling section's damping from the pressure equals that from its waves, its couplings are reciprocal, and a half circle rolling about its centre makes no waves;
   - driven, a box heaves within 0.6 percent of the frequency-domain answer at 60 steps a second, and let go it settles at its damping;

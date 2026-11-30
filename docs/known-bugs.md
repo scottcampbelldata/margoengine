@@ -419,24 +419,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
 
-### Open 2026-11-30: a hull in a long-crested NonlinearSea stops with "A hull force exceeds the rigid columns" (KB-SEA-HULLFORCE1, physics/seakeeping; found by the Fitzgerald film lane, theory runs)
+### Fixed 2026-11-30: a hull stopped with "A hull force exceeds the rigid columns" when a section was held to the top of Lewis's range (KB-SEA-HULLFORCE1, physics/seakeeping; found by the Fitzgerald film lane, theory runs and ride bakes)
 
-- **Repro:** channel-films `Scripts/fitzgerald/theory_runs.mjs surface-break` (the Fitzgerald hull, 36,500 t, in a
-  long-crested second-order `NonlinearSea`, H_s 7.62 m, 10 s, with two NewWave crests of 0.6 H at 1905), run with
-  MARGO_ENGINE at margoengine cff2d5bc56: it throws `MargoError` (`failed`, `#ship-seakeeping`) from `HullSolver`
-  between 120 and 180 simulated seconds. The same hull in the short-crested linear sea ran 209 s without it, and the
-  short-crested `rogue` run in the same NonlinearSea is still going.
-- **Second repro (2026-11-30, J7 runs):** the same script's `ntsb` and `uscg-hi` theories, in the short-crested linear
-  `SpectralSea` (24 frequencies by 12 directions), MARGO_ENGINE at margoengine 29d2febf08, throw the same `MargoError`
-  from `HullSolver.stepHulls` between 420 and 480 simulated seconds (15:34 to 15:35 film clock). Both have a 60 s
-  checkpoint at 420 s (`<asset library>/edmund-fitzgerald/work/theory-runs/j7/<theory>/resume-*`; `--resume` restores
-  it bit for bit), so the throw is reached in under 15 minutes of wall time from there. The earlier runs on this sea
-  never got past 209 s because their proxy hull section broke there; the section does not touch the hull's motion
-  (the hull girder only reads it until a break), so the cause is in the seakeeping, not the girder.
-- **Cause:** not found yet. The check fires when a hull's force or torque does not fit the rigid solver's f32 force
-  columns, so some load reached about 3.4e38 or was not finite: a blow-up, not a large but real load. Next step: rerun
-  to the last good 60 s point with `--trace` and log the hull's per-part loads (pressure, radiation, slamming, deck
-  water, diffraction) each step before the throw.
+- **Repro:** channel-films `Scripts/fitzgerald/theory_runs.mjs surface-break` (the Fitzgerald hull in a long-crested
+  `NonlinearSea`) threw `MargoError` (`failed`, `#ship-seakeeping`) from `HullSolver` at 133.3 s (tick 8000), and the
+  storm lane's ride bake `examples/fitzgerald/bake-ride.mjs fz006` (a `SpectralSea`) at tick 232; the J7 `ntsb` and `uscg-hi` runs
+  (short-crested `SpectralSea`) between 420 and 480 s. Every part of the
+  hull's load (pressure, radiation, roll, diffraction, drift, slamming, deck water, flooding) was finite and ordinary
+  the step it threw; the load held by `carried` was NaN, not large.
+- **Cause:** the hull's heave and pitch added mass (`addedMassInfinite`) was NaN. A section whose waterline is narrow
+  for its area (a bulb or forefoot, or the body's level cut meeting the deck of a heeled or trimmed hull) has its area
+  coefficient held to the top of Lewis's range, where the map's root sqrt(9 - 2 c1) (Journee and Massie eq. 7.95) is 0.
+  Computed as 9 - 2 c1, a difference of near-equal numbers, it rounded to about -1.8e-15 for about one breadth and draft
+  in fifteen, so a3, a1 and the section's added mass were NaN, and the 6 by 6 solve in `carried` spread it to the whole
+  wrench. The sea and the long crests were not the cause: they only brought the hull to such a cut.
+- **Fix:** `lewisForm` takes the root as (8 / pi) (1 - r^2) (sigma_high - sigma), the same value written with the range's
+  top, which is never negative. It also feeds the strip memory, the hull girder's added mass and the floating-roll loads.
+- **Regression:** `packages/physics/tests/seakeeping.test.js` "a section held to the top of Lewis's range has a finite
+  form" (19,999 breadths and drafts at the top against the closed-form double root, 1,429 of them NaN without the fix,
+  and a bulbous mesh section, 0.7 m at the waterline and 2 m deep, whose added mass was NaN). The fz006 bake runs on
+  past tick 232.
 
 ### Fixed 2026-11-30: a hull restored into new solvers ran apart from the world it was taken from (KB-PHYS-HULLBASIS1, physics/seakeeping; found by the Fitzgerald film lane, theory-run resume)
 

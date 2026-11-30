@@ -199,6 +199,13 @@ function measureSections(
 /**
  * The Lewis form of a section of breadth B, draft T and area A (Journee and Massie eqs. 7.89-7.95): the area coefficient
  * held to Lewis's range for its breadth-to-draft ratio, which keeps the map's contour from looping.
+ *
+ * The root of eq. 7.95, sqrt(9 - 2 c1), is taken in the form (8 / pi) (1 - r^2) (sigma_high - sigma), the same value
+ * written with the range's upper end: with s = 4 sigma / pi, 9 - 2 c1 = 3 - 2 r^2 - 2 s (1 - r^2), and the upper end is the
+ * sigma where that is 0, (3 - 2 r^2) / (2 (1 - r^2)) = (h0 + 10 + 1 / h0) / 8 in s. Written as 9 - 2 c1 it is a difference of
+ * near-equal numbers there, and a section held to the upper end (a full section whose waterline is narrower than its
+ * body: a bulb, a forefoot, a heeled hull cut at its deck) rounded it below 0 for about one breadth and draft in fifteen,
+ * so the root, a3, a1 and the section's added mass were NaN (KB-SEA-HULLFORCE1). sigma_high - sigma is never negative.
  */
 export function lewisForm(breadth: number, draft: number, area: number): LewisForm {
   const h0 = Math.min(100, Math.max(0.01, breadth / (2 * draft))),
@@ -207,7 +214,7 @@ export function lewisForm(breadth: number, draft: number, area: number): LewisFo
     sigma = Math.min(high, Math.max(low, area / (breadth * draft))),
     r = (h0 - 1) / (h0 + 1),
     c1 = 3 + (4 * sigma) / Math.PI + (1 - (4 * sigma) / Math.PI) * r * r,
-    a3 = (-c1 + 3 + Math.sqrt(9 - 2 * c1)) / c1,
+    a3 = (-c1 + 3 + Math.sqrt((8 / Math.PI) * (1 - r * r) * (high - sigma))) / c1,
     a1 = r * (a3 + 1);
   return { scale: breadth / 2 / (1 + a1 + a3), a1, a3, sigma };
 }
