@@ -958,6 +958,28 @@ for (let frame = 0; frame <= 48; frame++) {
 console.log(sparks.time); // 2: 240 ticks, the same particles a 60 fps render holds at 2 s
 ```
 
+A moving emitter on a film clock sets `tick`, a function the effect calls once a tick with the tick's time, before that
+tick births: set `position`, `velocity`, `rate` or any other option there and the tick's births come from them. A ship's
+bow spray placed this way (`ShipSplash` with `hullAt` in `@margoengine/water/ships`) is the same at 24 and 60 fps and
+after a seek, where options set once a frame give every tick of the frame the frame's place
+(`test/film-clock-tick.test.js`). Without `tick` nothing changes.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {VFX} from 'margoengine/vfx';
+import {FilmClock} from 'margoengine/math/clock';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+const clock = new FilmClock({fps: 24});
+const options = {capacity: 2000, rate: 600, lifetime: [1, 2] as [number, number], clock, position: [0, 0, 0] as [number, number, number],
+  tick: (t: number) => { options.position = [10 * t, 1, 0]; }}; // the emitter flies along +x at 10 m/s
+const trail = VFX.attach(engine, options);
+for (let frame = 0; frame <= 24; frame++) {
+  clock.frame = frame;
+  engine.render({delta: 1 / 24});
+}
+console.log(trail.options.position); // [10, 1, 0]: placed at the last tick, 1 s
+```
+
 `Flame` and `Smoke` are clocks too: each has `advanceTime(delta)` and `time`, and works everything it draws (the
 puffing, the light's flicker, the dither shift, the wind it samples, a smoke column's speed and size curves and its
 puffs' rate and wind) from that clock, so a seek moves them with the effects and a flame or column at a cut draws what a

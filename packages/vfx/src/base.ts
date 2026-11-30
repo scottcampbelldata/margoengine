@@ -115,6 +115,13 @@ export interface VFXOptions {
    * and `onPreUpdate` then move nothing. Read every frame. Default none: one step of the frame's delta, as before.
    */
   clock?: Pick<FilmClock, 'ticks'>;
+  /**
+   * With a `clock`: called once a tick, with the tick's time in seconds, before its births are counted. It may set
+   * `rate`, `position`, `velocity`, `spread` and `emissionExtent` here and call `burst(count)`, and that tick is born
+   * with them, so an emitter that moves (a ship's bow) births at each tick where it was then, whatever the frame rate.
+   * Default none: every tick of a frame births at the options as the frame left them.
+   */
+  tick?: (time: number) => void;
   /** Up to 64 spheres/boxes that the flow bends around and particles bounce off. Contents are read each frame; pass an array (even `[]`) before attaching. */
   obstacles?: readonly VFXObstacle[];
   /** Keep particles inside the emission box, re-entering on the opposite face (every extent must be > 0). Read at attach. */
@@ -1364,7 +1371,22 @@ export class VFX implements EnginePlugin {
   }
   private countTick(into: Tick): Tick {
     this.done++;
-    return this.countStep(1 / VFX_TICK_RATE, into, false, this.done / VFX_TICK_RATE);
+    const o = this.options,
+      at = this.done / VFX_TICK_RATE;
+    if (!o.tick) {
+      into.spawn = undefined;
+      return this.countStep(1 / VFX_TICK_RATE, into, false, at);
+    }
+    // The tick hook moves the emitter to where it is at this tick; the tick keeps that place as its own spawn.
+    o.tick(at);
+    this.countStep(1 / VFX_TICK_RATE, into, false, at);
+    into.spawn = copySpawn({
+      position: o.position ?? defaultPosition,
+      velocity: o.velocity ?? defaultVelocity,
+      spread: o.spread ?? 1,
+      emissionExtent: o.emissionExtent ?? [0, 0, 0],
+    });
+    return into;
   }
   private simulateStep(c: Context, tick: Tick): void {
     const o = this.options,

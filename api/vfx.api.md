@@ -235,6 +235,7 @@ export interface VFXOptions {
     emissionExtent?: Vec3;
     intensity?: number;
     clock?: Pick<FilmClock, 'ticks'>;
+    tick?: (time: number) => void;
     obstacles?: readonly VFXObstacle[];
     wrap?: boolean;
     sort?: boolean;

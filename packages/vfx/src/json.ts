@@ -58,6 +58,7 @@ const keys: Record<keyof VFXOptions, true> = {
   emissionExtent: true,
   intensity: true,
   clock: true,
+  tick: true,
   obstacles: true,
   wrap: true,
   sort: true,
