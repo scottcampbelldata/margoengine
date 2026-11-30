@@ -21046,14 +21046,14 @@
       "brotli": 5202
     },
     "packages/physics2d/dist/physics2d.wasm": {
-      "raw": 471440,
-      "gzip": 170798,
-      "brotli": 135927
+      "raw": 504740,
+      "gzip": 181167,
+      "brotli": 143883
     },
     "packages/physics2d/dist/physics2d-scalar.wasm": {
-      "raw": 553342,
-      "gzip": 189440,
-      "brotli": 147782
+      "raw": 587021,
+      "gzip": 200153,
+      "brotli": 155977
     },
     "packages/ifc/dist/workers/ifc.js": {
       "raw": 9078,

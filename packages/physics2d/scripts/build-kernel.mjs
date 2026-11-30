@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { copyFileSync, readFileSync } from 'node:fs';
+import { sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { endTree } from '../../../scripts/support/shutdown.mjs';
 import { blueprintRustEnv } from '../../../scripts/rust-wasm-env.mjs';
@@ -15,7 +16,9 @@ if (wanted !== 'both' && !(wanted in variants)) throw new Error(`Unknown variant
 for (const [name, { flags, file }] of Object.entries(variants)) {
   if (wanted !== 'both' && wanted !== name) continue;
   const env = blueprintRustEnv(root + 'kernel', flags);
-  env.RUSTFLAGS += ` --remap-path-prefix=${common}=physics/kernel-common`;
+  // The remapped prefix keeps the host's separator for the rest of a path (physics/kernel-common\src\sort.rs on Windows), so
+  // the shared sources' folder is mapped onto a name ending in a slash as portableRemaps does for the crate's own.
+  env.RUSTFLAGS += ` --remap-path-prefix=${common}=physics/kernel-common --remap-path-prefix=${common}${sep}src=physics/kernel-common/src/`;
   const child = spawn(
     'cargo',
     ['build', '--locked', '--release', '--target', 'wasm32-unknown-unknown', '--manifest-path', root + 'kernel/Cargo.toml'],

@@ -14496,3 +14496,11 @@ On ANGLE Direct3D 11 the layer takes 4.6 times (native Firefox 161.0) to 7.7 tim
 composition scene c2-013 at 4x on an RTX A6000, nearly all in shader compiles: the layer builds 60 programs where native
 builds 10 pipelines. A pipeline with several colour targets has its outputs compiled once; one with all 8 targets still
 has them compiled twice, since no draw buffer is left to move target 0 to. Open; see docs/known-bugs.md.
+
+## The 2D kernel Wasm files now hold their committed sources (2026-11-30, check:wasm-blueprints)
+
+`physics2d.wasm` grows from 471,440 to 504,740 B raw (170,798 to 181,167 gzip) and `physics2d-scalar.wasm` from 553,342 to
+587,021 B (189,440 to 200,153 gzip): the shipped blueprints predated the gear on moving carriers, the spring distance joint
+and rolling resistance already in `packages/physics2d/kernel`, so the bytes are features the source already had. Both files
+are loaded on their own by `Physics2D.load()`, so no entry grows. The build now maps the shared kernel-common sources to a
+portable path, so the bytes do not differ by system.
