@@ -2894,6 +2894,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   - **Rests (2026-11-30, manager rulings R9 to R13):** the frame 10 line is closed in KB-RAGDOLL-LIFTEDTOE1 (the ask is
     the catch, not the fault; candidate Hc refuted). This row rests until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy
     fix of KB-RAGDOLL-STALEDIST1 land and the floor is measured again on one pinned commit.
+  - **Rests, R15 and R16 (2026-11-30, manager rulings R14 to R16; plan 8):** the standing link is confirmed on floor v3's
+    base: Seed-san left and right 0.5, 0.55 and 0.6 fall on main at f58 to f86 and its first swing ends at f55 to f66, so a
+    swing's end cannot act on the standing phase before it. Ruling R12's premise is corrected: on Mage the foot has already
+    struck by frame 10, and main's clock end is the catch (875 of 1061 swing ends on seed 1; see KB-RAGDOLL-LIFTEDTOE1).
+    (R16) Seed-san rests. What is left is a reading, not a finding: the swing stops short because the leg is aimed from
+    `held`, and testing that touches every figure and every guard. R17 (screen candidate Ha on floor v3) is deferred until
+    the kernel rows KB-RAGDOLL-DAMPKICKCELLS1 and KB-PHYS-FOURPLATE1 land.
 - **Earlier next step (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
   must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
   m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
@@ -3102,6 +3109,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ends on its clock with the foot still off the floor and is swung again on the next call (ruling R12). Seed-san rests
   until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy fix of KB-RAGDOLL-STALEDIST1 (ruling R11) land and the floor is
   measured again on one pinned commit (ruling R10).
+- **Touchdown line closed, R12 corrected (2026-11-30, manager rulings R14 to R16; plan 8, nothing implemented, nothing
+  landed):** (R14) ending a swing on touchdown does not hold. Stage T (the swing ends in the control call in which its
+  clock has run out and `leg.load` is above 0) puts 30 of 63 cells over floor v3, totals 13/42/62, 14/42/62 and 13/43/61
+  against main's 14/27/45, 14/25/44 and 14/25/47. Barbarian high is 5/5/5 against 0 and RiggedFigure mid is 15/15/15
+  against 7/6/6. The R4 guard holds: Barbarian left 1.45 and right 1.55 take 3 and 3 steps and stand (main 3 and 4). The
+  first link under every cell is one: a swing foot that has reached its landing place is not pressed onto the floor, since
+  `driveLeg` aims the leg from where the hips should be and the hips stand 0.02 to 0.06 m over that, so the foot hangs
+  0.005 to 0.07 m up for 9 to 99 calls while no step can be called. Main's clock end is the catch: on seed 1 the landed
+  foot read 0 at the ending call on 875 of 1061 swing ends, and the clock's plant and the weight the split asks of that
+  foot are what press it down. (R15) Ruling R12's premise does not hold on Mage: at frame 10 the foot has already struck
+  (it read 0.21 to 0.22 over the step before and its lowest corner stood 0.002 m over the floor), so the clock and the
+  contact agree on that call and T leaves frames 1 to 11 as main has them. The ruling R12 line above is withdrawn for Mage.
+  Under Ha with T the five Mage back pushes and the three RiggedFigure mid pushes traced all fall. The touchdown line is
+  closed.
 - **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
   with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
   nothing on the two frames after.
