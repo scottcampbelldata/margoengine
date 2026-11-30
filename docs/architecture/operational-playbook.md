@@ -13276,3 +13276,10 @@ and cones are unchanged; the replay hashes were regenerated.
   the impulse and multibody tiers of `addJointTree`, snapshot replay bit for bit).
 - Missing evidence: a joint with two free turns keeps rotation-vector parts; the multibody's inverse kinematics does not
   hold a ball joint's axis limits.
+
+## C2 composition on several browsers (section 5 evidence, KB-FF-COMPOSETIME1, 2026-11-30)
+
+`test:composition:browser` runs its scenes on up to three browsers at once, each with a GPU process of its own. One
+native Firefox 161 compiled the voxel path tracer fourteen times in a row (no KHR_parallel_shader_compile, no program
+kept between devices) and passed the 600 s limit at 1,245 s; three browsers pass 276/276 pairs in 436 s on a loaded
+RTX A6000, and Edge in 105 s. Still missing: the tracer's first-image compile cost (KB-L5a-10, KB-VPT-COLDWASTE1).

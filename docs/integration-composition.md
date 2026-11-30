@@ -14,8 +14,11 @@ backend are common infrastructure, including when the post/FXAA adapter is absen
 
 Generated `.html` and `.ts` files live in `tests/composition/`. Regenerate with
 `node scripts/generate-composition.mjs`; the CPU test fails on stale output.
-`npm run test:composition:browser` runs one native browser and one compatibility
-browser on the layer's default ANGLE backend (Direct3D 11 on Windows), with every row at 1x and 4x MSAA. Rows with
+`npm run test:composition:browser` runs every row at 1x and 4x MSAA on native WebGPU and on the WebGL2 layer's
+default ANGLE backend (Direct3D 11 on Windows), on up to three browsers at once (`--lanes`, default 3): the layer's
+rows first, those with voxel-pathtracer before the others, then the native ones. One browser compiles on one GPU
+thread, and Firefox keeps no compiled program between devices, so one browser at a time ran past the limit there
+(KB-FF-COMPOSETIME1). Rows with
 voxel-pathtracer run there too: its staged WebGL2 route compiles on Direct3D 11 (packages/voxel-pathtracer README,
 `test:gpu:d3d11`), so the earlier routing of those rows to ANGLE Vulkan is gone. Each scene run has a 150 s limit: a scene that does not return fails with `ERR_COMPOSITION_STALL`
 naming the row, backend, sample count and the page's pending pipelines, instead of

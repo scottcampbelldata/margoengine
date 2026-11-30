@@ -2953,17 +2953,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
-### Open 2026-11-30: the composition step runs past its 600 s limit on Firefox (KB-FF-COMPOSETIME1, scripts or webgl2-compat; found by lane D)
+### Fixed 2026-11-30: the composition step ran past its 600 s limit on Firefox (KB-FF-COMPOSETIME1, scripts; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
   --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
-- **Measured:** main beebaa9a8e's build, the script itself under a 30 minute limit while other GPU checks ran beside
-  it: `C2 passed on both backends at 1x and 4x: 276/276 pairs` in 1,245 s. The 68 native runs took 152 s and the 68
-  runs on the WebGL2 layer 1,070 s (the slowest 81 s, `c2-013` at 4x).
-- **Cause:** not established. Firefox's 100 ms wait tick (KB-FF-DONEPOLL1) adds to a harness that waits per frame, but
-  it does not by itself explain the layer being seven times slower than native in the same browser.
-- **Next:** time one layer row's frames, pipeline builds and fence waits on Firefox against Edge. The limit is not
-  raised.
+  Under a 30 minute limit it passed 276/276 pairs in 1,245 s: the 68 native runs 152 s, the 68 runs on the WebGL2
+  layer 1,070 s.
+- **Cause:** shader compiles, nearly all the voxel path tracer's (7 of the 34 rows, 14 layer runs). One layer run of
+  c2-013 at 4x on a quiet browser took 72 s, and 60 programs' links (37 s) and first draws (23 s) were nearly all of
+  it, each timed by a synchronous query after the call. The same run on Edge takes 38 s the first time. Firefox 161
+  has no KHR_parallel_shader_compile and keeps no compiled program from one device to the next (the 1x and the 4x run
+  of a row, with the same GLSL, took 66 and 76 s), so one browser compiled the tracer fourteen times in a row on its
+  one GPU thread. An ordinary row (c2-001) took 1.2 to 1.3 s.
+- **Fix:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
+  once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
+  GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
+  150 s scene limit are unchanged. Measured with the fix, the whole step: 276/276 pairs on native Firefox 161.0 in 436 s while other GPU work held the A6000 at 89 to 97 percent, and on Edge 158 in 105 s.
+- **Not changed:** what one Firefox page pays for the tracer's first image on the layer (KB-L5a-10, and
+  KB-VPT-COLDWASTE1 below).
+- **Regression:** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
+  every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
+  browser whose close fails (a WGSL error) fails the run".
+
+### Open 2026-11-30: the voxel path tracer compiles programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
+
+- **Repro:** c2-013 on the WebGL2 layer, native Firefox 161.0, RTX A6000 (ANGLE Direct3D 11), `denoise: false`, each
+  program's link and first draw timed by a synchronous query after the call.
+- **Measured:** about 20 s of 60 s of compile went to programs that image never runs: the denoiser's prepare, atrous
+  and combine kernels (about 17 s, one 9.9 s) and the ids kernel (2.7 s), all compiled before `ready` whatever
+  `denoise` says (packages/voxel-pathtracer/src/tracer.ts, the `Promise.all` of `#state`). And ANGLE's Direct3D 11
+  link compiles a pixel shader for one output: a 7-output staged program compiles again at its first draw (1.8 s to
+  link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
+  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox.
+- **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for
+  the frames before they are ready); look for a program layout whose link-time pixel shader is cheap.
 
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
