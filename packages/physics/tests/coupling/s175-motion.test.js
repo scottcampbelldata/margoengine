@@ -56,6 +56,44 @@ test('S175 measured head-sea motion below resonance matches the published predic
   }
 });
 
+test('S175 ITTC head-sea motions past resonance match the published PDStrip error at Froude 0.275', (context) => {
+  // Schoop-Zipfel and Abdel-Maksoud, Figure 6. Each axis was read separately from
+  // the PDF vector markers and the PDStrip segment at the same abscissa.
+  const comparisons = [
+    ['heave', 1.0569823, 0.3799941, 0.4848616],
+    ['heave', 1.1747181, 0.0399936, 0.1223892],
+    ['pitch', 1.0567996, 0.0193211, 0.0175352],
+    ['pitch', 1.1748001, 0.0071706, 0.0090554],
+  ];
+  const fullSpeed = 0.275 * Math.sqrt(GRAVITY * (LENGTH / SCALE));
+  const mesh = s175Hull(SCALE);
+  const waterline = stillWaterline(mesh, MASS, DENSITY);
+  for (const [axis, encounter, measured, published] of comparisons) {
+    // Invert the head-sea encounter relation at full size, then scale the wave.
+    const incident = (2 * encounter) / (1 + Math.sqrt(1 + (4 * fullSpeed * encounter) / GRAVITY));
+    const omega = incident / Math.sqrt(SCALE);
+    const response = towedHeadSea({
+      omega,
+      mesh,
+      waterline,
+      length: LENGTH,
+      beam: BEAM,
+      draft: DRAFT,
+      pitchRadius: 0.24 * LENGTH,
+      mass: MASS,
+      speed: fullSpeed * Math.sqrt(SCALE),
+      amplitude: LENGTH / 100, // ITTC test condition H/Lpp = 1/50.
+      depth: DEPTH,
+      density: DENSITY,
+    });
+    // Fig. 6 reports pitch in radians per metre of full-size wave amplitude.
+    const actual = axis === 'pitch' ? (response.pitch * incident * incident) / GRAVITY : response.heave;
+    const message = `${axis} at ωe=${encounter}: Margo ${actual.toFixed(6)}, measured ${measured}, PDStrip ${published}`;
+    context.diagnostic(message);
+    assert.ok(Math.abs(actual - measured) <= Math.abs(published - measured), message);
+  }
+});
+
 test('S175 3D panels match published heave at the peak and pitch past resonance', async (context) => {
   const mesh = s175Hull(SCALE);
   const waterline = stillWaterline(mesh, MASS, DENSITY);

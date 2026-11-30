@@ -1304,6 +1304,13 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   Marker positions and the comparator's value at the same abscissa were read from the vector paths.
   The transcribed numerical values are in `packages/physics/tests/coupling/s175-motion.test.js`.
   The original measured data have no separate licence stated in the reproductions.
+- **ITTC head-sea measurements and PDStrip comparison:** J. Schoop-Zipfel and M. Abdel-Maksoud,
+  *A Numerical Model to Determine Ship Manoeuvring Motion in Regular Waves*,
+  [Fig. 6, p. 350](https://upcommons.upc.edu/bitstreams/74728bae-8a27-4cbb-8bdc-462bbdff2265/download).
+  Four original ITTC 1978 markers and companion comparison values were measured from the vector paths and
+  recorded in `packages/physics/tests/coupling/s175-motion.test.js`. The report gives no separate licence
+  for the tank data. The [PDStrip project](https://sourceforge.net/projects/pdstrip/) lists an MIT licence.
+  The ITTC conditions are reproduced in [SR200-12, Appendix 3, §2A](https://www.jstra.jp/html/PDF/SR200-12.pdf).
 
 ## A circular cylinder's measured drag through the drag crisis (SOFT-02, 2026-11-29)
 

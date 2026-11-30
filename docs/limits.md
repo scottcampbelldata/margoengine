@@ -12838,6 +12838,16 @@ At ω′ ≈ 2.395, the descending heave probe gives 1.251 at 120 Hz and 1.216 a
 and Mortola gives 1.186, so the discrepancy persists after step refinement.
 [Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf) · [Mortola, §4.2 and Figs. 4.11–4.12](https://stax.strath.ac.uk/downloads/cz30ps900?locale=en)
 
+For the separate ITTC 1978 head-sea case at Froude 0.275, the ordinary-strip tier is at the state of the art
+against the published open-source PDStrip comparison at the two tested post-resonance positions.
+Using the ITTC wave height Lpp/50, heave is 0.427 and 0.035 against 0.380 and 0.040 measured.
+PDStrip gives 0.485 and 0.122. Pitch is 0.01980 and 0.00735 rad/m against 0.01932 and 0.00717 measured.
+PDStrip gives 0.01754 and 0.00906 rad/m. The figure plots full-scale encounter frequency and
+gives no replicate scatter. The complete six-marker resonance-window probe from 0.63 to 1.18 rad/s
+gives 0.148 heave RMS error against PDStrip's 0.086 and 0.00338 rad/m pitch RMS against 0.00287.
+The resonance window remains outside the published error at this wave height.
+[Schoop-Zipfel and Abdel-Maksoud, Figure 6](https://upcommons.upc.edu/bitstreams/74728bae-8a27-4cbb-8bdc-462bbdff2265/download) · [ITTC case conditions, Appendix 3, §2A](https://www.jstra.jp/html/PDF/SR200-12.pdf)
+
 A separate zero-speed panel benchmark uses Kramer's 0.30 m, 7.056 kg sphere at the measured 0.90 m depth.
 At 8.30 rad/s, 448 wet panels give heave added mass of 2.933 kg and damping of 13.904 N s/m versus
 2.970 kg and 13.950 N s/m from WAMIT. In the live independent decay comparison from release to 6 s,
