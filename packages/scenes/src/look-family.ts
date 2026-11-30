@@ -55,11 +55,74 @@ const TIME_ROWS = ['hours', 'timeScale', 'sun.mode', 'sun.azimuth', 'sun.elevati
 // The cloud layer a scene placed: its type, cover and heights are weather and ground, never a family's.
 const CLOUD_KEYS = ['type', 'coverage', 'bottom', 'top', 'density'] as const;
 
+type SkyTarget = Parameters<typeof applySkySettings>[0];
+const checkFamily = (name: LookFamilyName) => {
+  if (!FAMILY_NAMES.includes(name))
+    throw new RangeError(`Unknown look family ${String(name)}; use one of ${LOOK_FAMILIES.join(', ')}.`);
+};
+// The family's sky rows with `rows` over them, through applySkySettings. A family is a picture style, not a time of day:
+// the sky keeps the scene's clock and sun (KB-SCENES-NIGHTSUN1; the sky rows write every value, so the family's sun at
+// 42 degrees, or the clock's noon under `natural`, lit every hour of a scene as day). The family's sun rows are left
+// out and the scene's own clock and sun direction put back, unless `rows` name a clock or sun row themselves.
+function skyPart(name: LookFamilyName, target: SkyTarget, rows: Readonly<Record<string, unknown>>): void {
+  const o = target.sky.options as Record<string, unknown>,
+    family = { ...(SKY_LOOKS as Record<string, Record<string, unknown>>)[name] };
+  for (const row of TIME_ROWS) delete family[row];
+  const values = { ...family, ...rows },
+    kept = TIME_ROWS.some((row) => row in rows) ? [] : TIME_KEYS.map((key) => [key, o[key]] as const);
+  const c = target.clouds?.options as Record<string, unknown> | undefined,
+    // A row the family or the caller sets is theirs; every other keeps what the scene gave (KB-SKY-CLOUDBLOB1).
+    layer = c ? CLOUD_KEYS.filter((key) => !(`volumetric.${key}` in values) && c[key] !== undefined) : [],
+    placed = layer.map((key) => [key, c![key]] as const);
+  applySkySettings(target, values as never);
+  for (const [key, value] of placed) c![key] = value;
+  for (const [key, value] of kept)
+    if (value === undefined) delete o[key];
+    else o[key] = Array.isArray(value) ? [...value] : value;
+}
+// The exposure of each display before `write`, put back after it unless `sets` (KB-SCENES-FAMILYEXPOSURE1).
+function keepingExposure(displays: readonly unknown[], sets: boolean, write: () => void): void {
+  const own = displays.filter(
+      (t): t is { options: { exposure?: unknown } } =>
+        typeof (t as { options?: unknown })?.options === 'object' && (t as { options: unknown }).options !== null,
+    ),
+    exposures = own.map((t) => [t.options, t.options.exposure] as const);
+  write();
+  if (sets) return;
+  for (const [o, exposure] of exposures)
+    if (exposure === undefined) delete o.exposure;
+    else o.exposure = exposure;
+}
+const familySets = (name: LookFamilyName, row: string) =>
+  row in (SKY_LOOKS as Record<string, object>)[name] || row in (TONEMAP_LOOKS as Record<string, object>)[name];
+
+/**
+ * Writes a shot's sky rows over the look family `name`: the family's sky values with `rows` on top, through
+ * `applySkySettings`, so rows left out keep the family's value (its warm key, saturation and air), not the row default.
+ * As in {@link applyLookFamily} the sky keeps the scene's clock and sun unless `rows` name a clock or sun row, the clouds
+ * keep the layer the scene placed unless `rows` name it, and the display keeps the scene's exposure unless `rows` give
+ * `tonemap.exposure`. Until 2026-11-29 a scene wrote shot rows over the row defaults, so one row moved the sun to the
+ * clock's noon and undid the family (KB-SCENES-SHOTROWS1).
+ * @throws RangeError for a family not in {@link LOOK_FAMILIES}; whatever `applySkySettings` throws for the rows.
+ * @example applyFamilySky('animatedFeature', { sky, clouds, tonemap, grade }, { 'tonemap.curve': 'linear' });
+ */
+export function applyFamilySky(
+  name: LookFamilyName,
+  target: SkyTarget,
+  rows: Readonly<Record<string, unknown>> = {},
+): void {
+  checkFamily(name);
+  keepingExposure([target.tonemap], 'tonemap.exposure' in rows || familySets(name, 'tonemap.exposure'), () =>
+    skyPart(name, target, rows),
+  );
+}
+
 /**
  * Applies the look family `name` to every part of the scene in `targets`: each part gets that family's entry of its own
  * package's LOOKS table (`natural` is every row at its default, so the part draws as it does with no settings), through
  * that package's apply function. A part left out is left alone. The sky keeps the scene's time of day: its clock
- * (`hours`, `timeScale`) and sun direction stay as the scene set them, so a family never moves the sun, and the
+ * (`hours`, `timeScale`) and sun direction stay as the scene set them, so a family never moves the sun, the display keeps
+ * the scene's exposure (a family that sets `tonemap.exposure` itself excepted), and the
  * `clouds` keep the layer's `type`, `coverage`, `bottom`, `top` and `density`. The weather part writes the family's state onto the
  * weather target, so give it only when nothing else (a recorded storm, a drive) owns the weather.
  * @throws RangeError for a family not in {@link LOOK_FAMILIES}; whatever an apply function throws for a part that cannot
@@ -67,28 +130,20 @@ const CLOUD_KEYS = ['type', 'coverage', 'bottom', 'top', 'density'] as const;
  * @example applyLookFamily('animatedFeature', { sky: { sky }, water, terrain: colors });
  */
 export function applyLookFamily(name: LookFamilyName, targets: LookFamilyTargets): void {
-  if (!FAMILY_NAMES.includes(name))
-    throw new RangeError(`Unknown look family ${String(name)}; use one of ${LOOK_FAMILIES.join(', ')}.`);
+  checkFamily(name);
+  // A family is a picture style, not an exposure: the display keeps the exposure the scene gave it (a sky preset opens
+  // golden hour 1.5 stops and the night 2 to bring the lit ground back near noon's), unless the family sets one itself.
+  // The sky and tonemap rows write every value, so until 2026-11-29 any family put a low sun's or the night's frame
+  // back at exposure 0 (KB-SCENES-FAMILYEXPOSURE1).
+  keepingExposure([targets.sky?.tonemap, targets.tonemap?.tonemap], familySets(name, 'tonemap.exposure'), () =>
+    applyParts(name, targets),
+  );
+}
+
+function applyParts(name: LookFamilyName, targets: LookFamilyTargets): void {
   // One family's values from a package's LOOKS table (every table holds both families), typed as the apply function's own values.
   const pick = <V>(table: object): V => (table as Record<string, V>)[name] as V;
-  if (targets.sky) {
-    // A family is a picture style, not a time of day: the sky keeps the scene's clock and sun (KB-SCENES-NIGHTSUN1; the
-    // sky rows write every value, so the family's sun at 42 degrees, or the clock's noon under `natural`, lit every hour
-    // of a scene as day). The family's sun rows are left out and the scene's own clock and sun direction put back.
-    const o = targets.sky.sky.options as Record<string, unknown>,
-      kept = TIME_KEYS.map((key) => [key, o[key]] as const),
-      values = { ...pick<Record<string, unknown>>(SKY_LOOKS) };
-    for (const row of TIME_ROWS) delete values[row];
-    const c = targets.sky.clouds?.options as Record<string, unknown> | undefined,
-      // A row the family itself sets is the family's; every other keeps what the scene gave (KB-SKY-CLOUDBLOB1).
-      layer = c ? CLOUD_KEYS.filter((key) => !(`volumetric.${key}` in values) && c[key] !== undefined) : [],
-      placed = layer.map((key) => [key, c![key]] as const);
-    applySkySettings(targets.sky, values as never);
-    for (const [key, value] of placed) c![key] = value;
-    for (const [key, value] of kept)
-      if (value === undefined) delete o[key];
-      else o[key] = Array.isArray(value) ? [...value] : value;
-  }
+  if (targets.sky) skyPart(name, targets.sky, {});
   if (targets.water) applyWaterSettings(targets.water, pick(WATER_LOOKS));
   if (targets.terrain) applyTerrainSettings(targets.terrain, pick(TERRAIN_LOOKS));
   if (targets.weather) applyWeatherSettings(targets.weather, pick(WEATHER_LOOKS));

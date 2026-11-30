@@ -33,5 +33,11 @@ export interface LookFamilyTargets {
     };
 }
 
+export function applyFamilySky(name: LookFamilyName, target: SkyTarget, rows?: Readonly<Record<string, unknown>>): void;
+
 export function applyLookFamily(name: LookFamilyName, targets: LookFamilyTargets): void;
+
+// Not exported from this entry, but used by the exports above:
+
+type SkyTarget = Parameters<typeof applySkySettings>[0];
 ```

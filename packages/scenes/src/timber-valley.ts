@@ -21,7 +21,6 @@ import { BiomeView, type BiomeViewOptions } from '@margoengine/biomes/view';
 import { PresetScene, sunScene } from '@margoengine/sky/scenes';
 import { degrees, sunPath } from '@margoengine/sky/sun';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
-import { applySkySettings } from '@margoengine/sky/settings';
 import { WeatherMachine, WEATHER_PRESETS, type WeatherState } from '@margoengine/weather';
 import { WeatherDrive } from '@margoengine/weather/drive';
 import { applyWeatherSettings, WEATHER_LOOKS, WEATHER_SETTINGS } from '@margoengine/weather/settings';
@@ -29,9 +28,10 @@ import { FireFront } from '@margoengine/vfx/fire-front';
 import { applyFireSettings } from '@margoengine/vfx/settings';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
+import { Grade } from '@margoengine/tonemap/grade';
 import type { TAA } from '@margoengine/taa';
 import type { MotionBlur } from '@margoengine/post/motion-blur';
-import { applyLookFamily, type LookFamilyName } from './look-family.js';
+import { applyFamilySky, applyLookFamily, type LookFamilyName, type LookFamilyTargets } from './look-family.js';
 import type { SceneShot } from './index.js';
 import { timberValleyInfo } from './timber-valley-info.js';
 import { margoError } from '../../shared/errors.js';
@@ -127,7 +127,11 @@ export interface TimberValleyScene extends Disposable {
   readonly layout: TimberValleyLayout;
   /** Applies a look family to every part. */
   applyLook(name: LookFamilyName): void;
-  /** Writes per-shot rows: `{weather: {...}, sky: {...}, fire: {...}}`, each through its package's apply function. */
+  /**
+   * Writes per-shot rows: `{weather: {...}, sky: {...}, fire: {...}}`, each through its package's apply function. The sky
+   * rows go over the look family in use (`applyFamilySky`): a row left out keeps the family's value, and the sun, the
+   * cloud layer and the exposure stay the scene's unless a row names them.
+   */
   applySettings(values: Readonly<Record<string, Readonly<Record<string, unknown>>>>): void;
   /** Moves the scene's own time on (fire, sky): use for film frames instead of wall-clock time. */
   advanceTime(seconds: number): void;
@@ -137,6 +141,8 @@ export interface TimberValleyScene extends Disposable {
     readonly world: BiomeWorld;
     readonly view: BiomeView;
     readonly preset: PresetScene;
+    /** The colour grade in the preset's Tonemap (its first extension): the look family's and the sky rows' `grade.*`. */
+    readonly grade: Grade;
     readonly clouds: VolumetricClouds;
     readonly weather: WeatherMachine;
     readonly drive: WeatherDrive;
@@ -317,6 +323,28 @@ export async function world(settings: TimberValleySettings = {}): Promise<BiomeW
 }
 
 /**
+ * What a look family writes in the valley: the sky with its clouds, the preset's Tonemap and its `grade` (the sky rows and
+ * the family's tonemap look, so the family's curve, vignette, dither and saturation reach the frame), and the water and
+ * fire where the valley has them. Until 2026-11-29 the Tonemap went only to the sky rows, which carry no curve, so every
+ * family left the valley on Tonemap's default Neutral curve with no vignette or dither (KB-SCENES-TVTONE1).
+ */
+export function lookTargets(parts: {
+  readonly preset: Pick<PresetScene, 'sky' | 'tonemap'>;
+  readonly grade: Grade;
+  readonly clouds: VolumetricClouds;
+  readonly water?: LookFamilyTargets['water'];
+  readonly fireFront?: FireFront;
+}): LookFamilyTargets {
+  const { preset, grade, clouds, water, fireFront } = parts;
+  return {
+    sky: { sky: preset.sky, clouds, tonemap: preset.tonemap, grade },
+    tonemap: { tonemap: preset.tonemap, grade },
+    ...(water ? { water } : {}),
+    ...(fireFront ? { fire: fireFront as never, smoke: fireFront } : {}),
+  };
+}
+
+/**
  * Builds the scene into `engine`: sky, clouds, weather, the valley and its forest, the town lots, and the fire.
  * @throws TypeError or RangeError for bad settings, before anything is built.
  * @example
@@ -359,6 +387,8 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
       };
     }
     disposers.push(() => preset.dispose());
+    const grade = new Grade();
+    preset.tonemap.options.extensions = [grade];
     const occlusion = new GTAO({ radius: 2, slices: film ? 3 : 2, steps: film ? 8 : 6 });
     preset.post.addEffect(occlusion, 0);
     const shadows = Shadows.attach(engine, {
@@ -461,12 +491,12 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
       rollFire(drive, fireFront, s.fireTime);
       if (s.fire === 'burnt') await burnOut(fireFront, settings.signal);
     }
-    const look = (name: LookFamilyName) =>
-      applyLookFamily(name, {
-        sky: { sky: preset.sky, clouds, tonemap: preset.tonemap },
-        ...(view.water ? { water: view.water } : {}),
-        ...(fireFront ? { fire: fireFront as never, smoke: fireFront } : {}),
-      });
+    // The family in use: a shot's sky rows are written over it (applyFamilySky), not over the row defaults.
+    let family = s.look;
+    const look = (name: LookFamilyName) => {
+      family = name;
+      applyLookFamily(name, lookTargets({ preset, grade, clouds, water: view.water, fireFront }));
+    };
     look(s.look);
     const anchors = anchorsOf(plan, height);
     const tracks: Record<string, ShotTrack[]> = {};
@@ -513,7 +543,7 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
         for (const [target, rows] of Object.entries(values)) {
           if (target === 'weather') applyWeatherSettings(weather, { ...weatherRows(weather), ...rows } as never);
           else if (target === 'sky')
-            applySkySettings({ sky: preset.sky, clouds, tonemap: preset.tonemap }, rows as never);
+            applyFamilySky(family, { sky: preset.sky, clouds, tonemap: preset.tonemap, grade }, rows);
           else if (target === 'fire') {
             if (fireFront) applyFireSettings(fireFront as never, rows as never);
           } else throw new RangeError(`timber-valley: no settings target ${target}; pass weather, sky or fire.`);
@@ -525,7 +555,21 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
         fireFront?.advanceTime(seconds);
       },
       settle: () => view.whenIdle(),
-      parts: { world: w, view, preset, clouds, weather, drive, shadows, occlusion, fuel, fireFront, taa, motionBlur },
+      parts: {
+        world: w,
+        view,
+        preset,
+        grade,
+        clouds,
+        weather,
+        drive,
+        shadows,
+        occlusion,
+        fuel,
+        fireFront,
+        taa,
+        motionBlur,
+      },
       dispose() {
         for (const d of disposers.reverse()) d();
         disposers.length = 0;

@@ -235,3 +235,29 @@ test('burnOut runs a fire until it goes out, past a day, and refuses one that ne
     (e) => e.name === 'AbortError',
   );
 });
+
+test('KB-SCENES-TVTONE1: the valley look family reaches its Tonemap and Grade, and shot sky rows keep the curve', async () => {
+  const { lookTargets } = await import('@margoengine/scenes/timber-valley'),
+    { applyLookFamily } = await import('@margoengine/scenes/look-family'),
+    { applySkySettings } = await import('@margoengine/sky/settings'),
+    { TONEMAP_LOOKS } = await import('@margoengine/tonemap/settings'),
+    { Sky } = await import('@margoengine/sky'),
+    { Tonemap } = await import('@margoengine/tonemap'),
+    { Grade } = await import('@margoengine/tonemap/grade');
+  const preset = { sky: new Sky(), tonemap: new Tonemap({ exposure: 1.5 }) },
+    grade = new Grade(),
+    clouds = { options: {} },
+    targets = lookTargets({ preset, grade, clouds });
+  applyLookFamily('animatedFeature', targets);
+  const look = TONEMAP_LOOKS.animatedFeature;
+  assert.equal(preset.tonemap.options.curve, look['tonemap.curve'], 'the family curve, not Neutral');
+  assert.equal(preset.tonemap.options.vignette, look['vignette.amount']);
+  assert.equal(preset.tonemap.options.dither, look['tonemap.dither']);
+  assert.equal(grade.options.saturation, look['grade.saturation']);
+  assert.equal(preset.tonemap.options.exposure, 1.5, "the sun's preset exposure stays");
+  // A shot's sky rows, as applySettings writes them, leave the family's curve.
+  applySkySettings(targets.sky, { 'tonemap.temperature': 6000 });
+  assert.equal(preset.tonemap.options.curve, 'agx');
+  applySkySettings(targets.sky, { 'tonemap.curve': 'linear' });
+  assert.equal(preset.tonemap.options.curve, 'linear');
+});

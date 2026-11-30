@@ -6,6 +6,40 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-29: Timber Valley's look family never reached its Tonemap, so the valley drew on Neutral with no vignette, dither or saturation (KB-SCENES-TVTONE1, scenes, sky)
+
+- **Repro (before):** attach Timber Valley (look `animatedFeature`, the default) and read `parts.preset.tonemap.options`:
+  no `curve` (Tonemap's default Neutral), no `vignette` or `dither`, and no Grade, so `grade.saturation` 1.12 went
+  nowhere. `TONEMAP_LOOKS.animatedFeature` names AgX, vignette 0.15, dither 1 and saturation 1.12.
+- **Cause:** the valley gave `applyLookFamily` only the `sky` target (with the Tonemap inside it); the sky rows carry no
+  curve, vignette or dither, and the family's tonemap look is written only through the `tonemap` target, which it left
+  out. The sky table also had no curve row, so a shot could not set the curve either.
+- **Fix:** `lookTargets` (exported from `@margoengine/scenes/timber-valley`) gives the family both targets, with a
+  `Grade` the valley now adds to the preset's Tonemap (`parts.grade`). The sky table gains `tonemap.curve` (null by
+  default: the Tonemap keeps its curve, so shot rows never undo the family's), and `ScenePreset.tonemap` may name a
+  curve (the four presets do not, so Fauld outdoors and Dune Coast keep Neutral until measured stills say otherwise).
+  Tests: `packages/scenes/test/timber-valley.test.js` (KB-SCENES-TVTONE1), `packages/sky/test/settings.test.js`
+  (tonemap.curve), `packages/sky/test/scenes.test.js`.
+
+### Fixed 2026-11-29: a look family put a golden-hour or night frame back at exposure 0 (KB-SCENES-FAMILYEXPOSURE1, scenes)
+
+- **Repro (before):** `PresetScene.attach(engine, sunScene(az, 10))` gives exposure 1.5 (2 at night); then
+  `applyLookFamily('animatedFeature', { sky: { sky, tonemap } })` leaves `tonemap.options.exposure` 0.
+- **Cause:** the sky and tonemap rows write every value, a row left out at its default, and no family sets
+  `tonemap.exposure`, so the default 0 replaced the scene's exposure. A family is a picture style, not an exposure.
+- **Fix:** `applyLookFamily` puts each display's exposure back after the family unless the family sets one. Test:
+  `packages/scenes/test/look-family.test.js` (KB-SCENES-FAMILYEXPOSURE1).
+
+### Fixed 2026-11-29: one shot sky row moved Timber Valley's sun to the clock's noon and undid the look family (KB-SCENES-SHOTROWS1, scenes)
+
+- **Repro (before):** a Timber Valley shot with `settings: { sky: { 'tonemap.contrast': 1.1 } }`: the sky's
+  `sunDirection` was deleted (the clock's noon lit the frame), the warm key went back to 6500 K, and the cloud layer
+  and exposure went to the row defaults. No landed shot had sky rows, so no film showed it yet.
+- **Cause:** `applySettings` wrote the shot's rows straight through `applySkySettings`, which takes every row left out
+  at its default.
+- **Fix:** `applyFamilySky(name, target, rows)` (`@margoengine/scenes/look-family`) writes rows over the family in use,
+  keeping the scene's clock, sun, cloud layer and exposure unless the rows name them; the valley's `applySettings` uses
+  it. Test: `packages/scenes/test/look-family.test.js` (KB-SCENES-SHOTROWS1).
 ### Open 2026-11-29: light hair's hashed shadow freckles the skin at the hairline in a close-up (KB-HUMANS-HAIRSHADOWDOTS1, materials, shadows)
 
 - **Repro:** the CC old man (`civ_old_man`, converted GLB) through `addPerson` with `hairParts` white hair

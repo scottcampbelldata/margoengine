@@ -5,17 +5,27 @@
 ```ts
 import { BiomeWorld } from "@margoengine/biomes";
 import { FuelMap } from "@margoengine/biomes/fuel";
+import { MaterialLook } from "@margoengine/biomes/settings";
 import { Settlements } from "@margoengine/biomes/settlements";
 import { BiomeView, BiomeViewOptions } from "@margoengine/biomes/view";
 import { EngineKernel, Vec3 } from "@margoengine/core";
+import { applyEnvironmentSettings } from "@margoengine/environment/settings";
 import { GTAO, MotionBlur } from "@margoengine/post";
+import { applyPostSettings } from "@margoengine/post/settings";
 import { Shadows } from "@margoengine/shadows";
 import { PresetScene } from "@margoengine/sky/scenes";
+import { applySkySettings } from "@margoengine/sky/settings";
 import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { TAA } from "@margoengine/taa";
+import { applyTerrainSettings } from "@margoengine/terrain/settings";
+import { Grade } from "@margoengine/tonemap/grade";
+import { applyTonemapSettings } from "@margoengine/tonemap/settings";
 import { FireFront } from "@margoengine/vfx/fire-front";
+import { applyFlameSettings, applySandSettings, applySmokeSettings } from "@margoengine/vfx/settings";
+import { applyWaterSettings } from "@margoengine/water/settings";
 import { WeatherMachine, WeatherState } from "@margoengine/weather";
 import { WeatherDrive } from "@margoengine/weather/drive";
+import { applyWeatherSettings } from "@margoengine/weather/settings";
 
 export interface Anchor {
     readonly position: Vec3;
@@ -71,6 +81,7 @@ export interface TimberValleyScene extends Disposable {
         readonly world: BiomeWorld;
         readonly view: BiomeView;
         readonly preset: PresetScene;
+        readonly grade: Grade;
         readonly clouds: VolumetricClouds;
         readonly weather: WeatherMachine;
         readonly drive: WeatherDrive;
@@ -114,6 +125,14 @@ export const info: import("./index.js").SceneInfo;
 
 export function layout(world: BiomeWorld, settings?: TimberValleySettings): TimberValleyLayout;
 
+export function lookTargets(parts: {
+    readonly preset: Pick<PresetScene, 'sky' | 'tonemap'>;
+    readonly grade: Grade;
+    readonly clouds: VolumetricClouds;
+    readonly water?: LookFamilyTargets['water'];
+    readonly fireFront?: FireFront;
+}): LookFamilyTargets;
+
 export function rollFire(drive: {
     update(delta?: number): unknown;
     advanceTime(seconds: number): void;
@@ -132,6 +151,22 @@ type Filled = Readonly<Required<Omit<TimberValleySettings, 'meshes' | 'signal'>>
 const LOOK_FAMILIES: readonly ['natural', 'animatedFeature'];
 
 type LookFamilyName = (typeof LOOK_FAMILIES)[number];
+
+interface LookFamilyTargets {
+    readonly sky?: Parameters<typeof applySkySettings>[0];
+    readonly water?: Parameters<typeof applyWaterSettings>[0];
+    readonly terrain?: Parameters<typeof applyTerrainSettings>[0];
+    readonly weather?: Parameters<typeof applyWeatherSettings>[0];
+    readonly environment?: Parameters<typeof applyEnvironmentSettings>[0];
+    readonly sand?: Parameters<typeof applySandSettings>[0];
+    readonly smoke?: Parameters<typeof applySmokeSettings>[0];
+    readonly fire?: Parameters<typeof applyFlameSettings>[0];
+    readonly tonemap?: Parameters<typeof applyTonemapSettings>[0];
+    readonly post?: Parameters<typeof applyPostSettings>[0];
+    readonly biomes?: {
+        materials?: Readonly<Record<string, MaterialLook>>;
+    };
+}
 
 interface SceneShot {
     readonly name: string;

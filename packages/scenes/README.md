@@ -555,7 +555,16 @@ style: a fuller zenith and warm horizon, a larger sun disc and rounder clouds in
 soft foam; larger colour masses on the ground; air at 0.6 of the clear-air visibility; soft pale sand and smoke; one warm
 grade with the saturation up 12 percent, no grain and dither on; a gentle bloom, a 180 degree shutter and GTAO and SSGI on.
 A family is a picture style for any hour, never a time of day: the sky keeps the scene's clock (`hours`, `timeScale`)
-and sun direction, so a night scene stays night and an afternoon keeps its sun under either family.
+and sun direction, so a night scene stays night and an afternoon keeps its sun under either family. Nor is it an
+exposure: the sky's and the tonemap's displays keep the exposure the scene gave them (a sky preset opens golden hour 1.5
+stops and the night 2), unless the family sets `tonemap.exposure` itself (neither does).
+
+`applyFamilySky(name, target, rows)` writes a shot's sky rows over a family: the family's sky values with `rows` on top,
+so a row left out keeps the family's value (its warm key, saturation and air) instead of the row default, the sky keeps
+the scene's clock and sun unless `rows` name a clock or sun row, the clouds keep the layer the scene placed unless
+`rows` name it, and the display keeps its exposure unless `rows` give `tonemap.exposure`. Timber Valley writes its
+shots' `sky` rows this way, and gives its look family both the sky target and the `tonemap` target with a `Grade`, so
+the family's AgX curve, vignette, dither and saturation reach its frame (`lookTargets`, KB-SCENES-TVTONE1).
 Both families live in each package's own table, `natural` (no rows: the defaults) beside `animatedFeature`
 (`SKY_LOOKS`, `WATER_LOOKS`, `TERRAIN_LOOKS`, `WEATHER_LOOKS`, `ENVIRONMENT_LOOKS`, `SAND_LOOKS`, `SMOKE_LOOKS`, `FLAME_LOOKS`
 (a `fire` target), `TONEMAP_LOOKS`, `POST_LOOKS` and the ground-material multipliers `BIOME_LOOKS`), so a page can also pick
@@ -570,7 +579,7 @@ materials are read when the view is built): its `materials` becomes `biomeMateri
 | `weather` | `applyWeatherSettings` | writes the family's state: give it only when nothing else owns the weather |
 | `environment` | `applyEnvironmentSettings` | `{ air }` (a `VolumetricFog`) and/or the scene `fog`, `environment`, `background` |
 | `sand`, `smoke`, `fire` | `applySandSettings`, `applySmokeSettings`, `applyFlameSettings` | a `BlownSand`, a `Smoke` or a `FireFront` (its smoke columns keep their heat and radius), a `Fire` or a `FireFront` |
-| `tonemap` | `applyTonemapSettings` | `{ tonemap, grade }`: the family's `grade.saturation` needs a `Grade` in `grade` |
+| `tonemap` | `applyTonemapSettings` | `{ tonemap, grade }`: the family's `grade.saturation` needs a `Grade` in `grade`; the family's display curve (`tonemap.curve`, AgX under `animatedFeature`) reaches a scene only through this target |
 | `post` | `applyPostSettings` | `{ bloom, gtao, ssgi, dof, lens, motionBlur }`: the family turns GTAO and SSGI on, so it needs both |
 | `biomes` | `biomeMaterials` | `{ materials }` of a `BiomeView` not yet attached |
 
@@ -580,11 +589,14 @@ Every part is proved on the CPU (test/look-family-parts.test.js: the family by n
 
 ```ts
 import { Sky } from '@margoengine/sky';
-import { applyLookFamily } from '@margoengine/scenes/look-family';
+import { applyFamilySky, applyLookFamily } from '@margoengine/scenes/look-family';
 
 const sky = new Sky();
 const smoke = { options: {} }; // any target with an options object, such as a Smoke
 applyLookFamily('animatedFeature', { sky: { sky }, smoke });
-console.log(sky.options.look); // { cloudDensity: 1.2, zenithStrength: 0.35, horizonStrength: 0.3, sunDiscSize: 2.2, sunDiscSoftness: 0.6 }
+console.log(sky.options.look); // { cloudDensity: 1.2, zenithStrength: 0.35, horizonStrength: 0.3, sunDiscSize: 0.33235714285714285, sunDiscSoftness: 0.6 }
+const tonemap = { options: { curve: 'agx', exposure: 1.5 } }; // a Tonemap's options
+applyFamilySky('animatedFeature', { sky, tonemap }, { 'tonemap.contrast': 1.1 });
+console.log(tonemap.options.curve, tonemap.options.exposure, tonemap.options.temperature); // agx 1.5 5800
 applyLookFamily('natural', { sky: { sky }, smoke }); // every row back at its default
 ```
