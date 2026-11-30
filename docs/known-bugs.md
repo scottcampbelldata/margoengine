@@ -6,6 +6,42 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
+
+- **Repro:** a steel hatch cover, box half extents [7.3, 0.0079, 1.75] m, 6,350 kg, rotated 0.18 rad about its long axis,
+  released at y = -10 m in still fresh water (`sea: { elevation: () => 0, density: 1000, water: <still flow> }`), a
+  `LoadSolver` body `{ row, shape: { box: [7.3, 0.0079, 1.75] } }` coupled `['loads', 'rigid']` staggered to a
+  `RigidSolver`, gravity -9.81, 60 Hz, 100 s. It keeps its first tilt (10.3 degrees) for the whole run, with no turn
+  (0.03 net turns, no reversal of its spin), and slides along its own plane at 8.3 m/s sideways while it falls at
+  1.73 m/s: 797 m across and 169 m down in 100 s. `FallingSolver` (AERO-05) given the same plate (mass 6,350, chord 3.5,
+  span 14.6, thickness 0.0158 m, fluid density 1,000, the same 0.18 rad) flutters: the pitch rate reverses 37 times in
+  90 s, net turns 0.07, drifting 13 m across and 26 m down (about 0.26 m/s on average). Andersen, Pesavento and Wang
+  (J. Fluid Mech. 541, 65-90 and 91-104, 2005) make the mass per unit of the displaced fluid cylinder the control: here
+  m / (pi a^2 span rho) is 0.045, far under the 1.1 to 1.4 where `tests/coupling/falling.test.js` has the model change
+  from flutter to tumble, so the right kind of motion is flutter.
+- **Cause:** the compact drag (`loads/compact-drag.ts`) is a force along the shape's axes plus a spin damping torque.
+  It has no lift and no moment from a centre of pressure that sits off the centre of mass (the file has neither term),
+  so nothing turns a tilted plate to or from broadside, and the push across it has a sideways part that nothing opposes
+  except the small in-plane drag, which is what sets the 8 m/s slide.
+- **Not fixed here:** a pitching moment and lift for a flat plate is a feature (the quasi-steady plate law of
+  `physics/falling`, in a compact load's frame), not a small fix. The Reynolds number here is about 4 million; the
+  Andersen model was measured at about 100 to 1,000, so even `FallingSolver`'s flutter is an extrapolation, not a
+  measured match. For the film, drive the pieces that flutter with `FallingSolver`'s pose or add the plate law to
+  `loads`; it needs a maintainer decision.
+
+### Fixed 2026-11-30: a thin plate got a negative or refused added mass (KB-LOADS-THINPLATE1, physics/loads; found by the Fitzgerald film lane, G3)
+
+- **Repro:** `new LoadSolver()` with a body `{ row, shape: { box: [7.3, 0.0079, 1.75] } }` and no `addedMass` threw "Invalid
+  hydrodynamic added mass". `ellipsoidAddedMass([7.3, t, 1.75])` for the thin half thickness `t` of 0.05, 0.02 and 0.0079
+  gave -35.7, -1.75 and -1.09 across it.
+- **Cause:** `ellipsoidAlphas` integrated Lamb's integrals on a fixed grid in x = u / (s + u), which has too few points
+  below the thinnest axis squared once that axis is under about 1/70 of the others, so the alpha across a plate
+  came out above 2 and `alpha / (2 - alpha)` went negative.
+- **Fix:** the integral is taken over ln u from 1e-10 of the thinnest axis squared to 1e10 times the thickest's, with the
+  flat head added whole, and each coefficient divides by the other two alphas' sum, so a thin axis keeps its digits. A
+  1.6 mm half thickness now gives 1,639 across, where the thin disc's 2 a / (pi b) is 1,592 for a circular plate.
+- **Regression:** tests/loads.test.js, "a thin plate keeps its added mass".
+
 ### Fixed 2026-11-30: the shot tool wrote different PNG bytes for the same pixels on Firefox (KB-FF-PNGDEBG1, tools/shot; found by lane D)
 
 - **Repro:** native Firefox 161.0, `root/test:shot`: determinism-check.mjs "stills are the probe frames only" failed at

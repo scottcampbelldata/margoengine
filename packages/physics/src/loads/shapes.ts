@@ -15,21 +15,27 @@ export function ellipsoidAlphas(axes: readonly [number, number, number]): [numbe
   const [a, b, c] = axes;
   if (!(a > 0 && b > 0 && c > 0 && Number.isFinite(a + b + c)))
     throw invalidLoad(`An ellipsoid's semi-axes are finite and above 0 (got ${axes.join(', ')}); pass three.`);
-  // u = s x / (1 - x) over x in [0, 1), Simpson's rule; the integrand falls as u^(-5/2).
-  const s = (a * a + b * b + c * c) / 3,
+  // The integrand is flat below u of the thinnest axis squared and falls as u^(-5/2) above the thickest's, so it is
+  // integrated over t = ln u by Simpson's rule from 1e-10 of the one to 1e10 times the other, with the flat head added
+  // whole: a plate 1/900 as thick as it is long keeps its alphas (a fixed grid in x = u / (s + u) lost the thin axis
+  // and returned a negative added mass, KB-LOADS-THINPLATE1).
+  const low = Math.min(a, b, c) ** 2 * 1e-10,
+    t0 = Math.log(low),
     n = 4000,
+    h = (Math.log(Math.max(a, b, c) ** 2 * 1e10) - t0) / n,
     out: [number, number, number] = [0, 0, 0];
   for (let k = 0; k <= n; k++) {
-    const x = k / n;
-    if (x >= 1) continue;
-    const u = (s * x) / (1 - x),
-      du = s / ((1 - x) * (1 - x)),
+    const u = Math.exp(t0 + k * h),
       root = Math.sqrt((a * a + u) * (b * b + u) * (c * c + u)),
-      weight = (k === 0 || k === n ? 1 : k % 2 ? 4 : 2) / (3 * n);
-    out[0] += (weight * du) / ((a * a + u) * root);
-    out[1] += (weight * du) / ((b * b + u) * root);
-    out[2] += (weight * du) / ((c * c + u) * root);
+      weight = ((k === 0 || k === n ? 1 : k % 2 ? 4 : 2) * h * u) / 3;
+    out[0] += weight / ((a * a + u) * root);
+    out[1] += weight / ((b * b + u) * root);
+    out[2] += weight / ((c * c + u) * root);
   }
+  const head = low / Math.sqrt(a * a * b * b * c * c);
+  out[0] += head / (a * a);
+  out[1] += head / (b * b);
+  out[2] += head / (c * c);
   const abc = a * b * c;
   return [out[0] * abc, out[1] * abc, out[2] * abc];
 }
@@ -37,7 +43,8 @@ export function ellipsoidAlphas(axes: readonly [number, number, number]): [numbe
 /** An ellipsoid's added-mass coefficients C_A along its three axes (of its displaced mass rho 4/3 pi abc). */
 export function ellipsoidAddedMass(axes: readonly [number, number, number]): [number, number, number] {
   const alphas = ellipsoidAlphas(axes);
-  return alphas.map((alpha) => alpha / (2 - alpha)) as [number, number, number];
+  // 2 - alpha_i is the other two alphas' sum; taken so, a plate's thin axis keeps its digits.
+  return alphas.map((alpha, i) => alpha / (alphas[(i + 1) % 3]! + alphas[(i + 2) % 3]!)) as [number, number, number];
 }
 
 /**

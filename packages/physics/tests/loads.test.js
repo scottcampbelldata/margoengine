@@ -68,6 +68,23 @@ test("Morison's coefficients follow DNV-RP-C205: C_DS by roughness, psi(KC), C_A
   assert.ok(Math.abs(at(45) - 0.0487) < 1e-4 && Math.abs(at(80) - 0.0146) < 1e-4);
 });
 
+test('a thin plate keeps its added mass: finite and positive, the disc limit across it (KB-LOADS-THINPLATE1)', () => {
+  // A hatch cover, 14.6 by 3.5 by 0.0158 m, as a box's semi-axes. The fixed grid that integrated Lamb's alphas lost its
+  // thin axis once it was under about 1/70 of the others and returned a negative added mass, which the solver refused.
+  for (const thickness of [0.5, 0.1, 0.05, 0.0158, 0.001]) {
+    const axes = [7.3, thickness / 2, 1.75],
+      alphas = ellipsoidAlphas(axes);
+    assert.ok(Math.abs(alphas[0] + alphas[1] + alphas[2] - 2) < 1e-9, `the alphas sum to 2 at ${thickness}: ${alphas}`);
+    assert.ok(alphas.every((a) => a > 0 && a < 2), `alphas ${alphas} at ${thickness}`);
+    assert.ok(ellipsoidAddedMass(axes).every((c) => c > 0 && Number.isFinite(c)), `added mass at ${thickness}`);
+  }
+  // A thin disc moved across carries 8/3 rho a^3, so 2 a / (pi b) of its displaced mass (Lamb, Art. 108; Newman 1977).
+  for (const b of [0.01, 0.001]) {
+    const across = ellipsoidAddedMass([1, b, 1])[1];
+    assert.ok(Math.abs((across * Math.PI * b) / 2 - 1) < 3 * b, `disc ${across} at ${b}`);
+  }
+});
+
 test("Lamb's ellipsoid integrals give DNV's added-mass table; a mesh's equivalent ellipsoid has its moments", () => {
   const sphere = ellipsoidAddedMass([1, 1, 1]);
   for (const c of sphere) assert.ok(Math.abs(c - 0.5) < 1e-6);
