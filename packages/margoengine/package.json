@@ -2071,6 +2071,10 @@
       "types": "./dist/humans/blink.d.ts",
       "import": "./dist/humans/blink.js"
     },
+    "./humans/pupil": {
+      "types": "./dist/humans/pupil.d.ts",
+      "import": "./dist/humans/pupil.js"
+    },
     "./humans/eye-region": {
       "types": "./dist/humans/eye-region.d.ts",
       "import": "./dist/humans/eye-region.js"

@@ -21,7 +21,7 @@ test('every part is finite, faces out of the face, and the lashes and brows have
   }
   assert.ok(meanZ(r.skin.normals) > 0.5, 'the skin faces forward');
   // Lashes and brow hairs are 3-sided tubes of 8 and 5 rings.
-  assert.equal(r.lashes.positions.length / 3, (142 + 64) * 8 * 3);
+  assert.equal(r.lashes.positions.length / 3, (142 + 78) * 8 * 3);
   assert.equal(r.brows.positions.length / 3, 960 * 5 * 3);
   const none = eyeRegion({ lashes: 0, lowerLashes: 0, brows: 0 });
   assert.equal(none.lashes.positions.length, 0);
@@ -165,20 +165,39 @@ test('poreMap leaves the lids nearly free of pores and gives the cheek most, so 
 });
 
 test('lower lashes are 6 to 8 long in the middle, as measured, not short ticks', () => {
-  // Thibaut et al. 2010: lower lashes 6 to 8 mm. At 1.4 to 3.5 they drew as evenly spaced black ticks.
+  // Thibaut et al. 2010: lower lashes 6 to 8 mm. At 1.4 to 3.5 they drew as evenly spaced black ticks; at up to 7.6,
+  // lying down the cheek, as stray hairs. 75 to 80 of them (Na et al. 2006).
   const r = eyeRegion(),
     L = r.lashes.positions,
     per = 8 * 3 * 3,
     lengths = [];
-  for (let h = 142; h < 142 + 64; h++) {
+  for (let h = 142; h < 142 + 78; h++) {
     const o = h * per,
       root = [0, 1, 2].map((c) => (L[o + c] + L[o + 3 + c] + L[o + 6 + c]) / 3),
       tip = [0, 1, 2].map((c) => (L[o + per - 9 + c] + L[o + per - 6 + c] + L[o + per - 3 + c]) / 3);
     lengths.push(Math.hypot(root[0] - tip[0], root[1] - tip[1], root[2] - tip[2]) * 1000);
   }
   lengths.sort((a, b) => a - b);
-  assert.ok(lengths[32] > 4.8, `median ${lengths[32]} mm`);
-  assert.ok(lengths[60] > 6 && lengths[63] < 8.5, `longest ${lengths[60]} to ${lengths[63]} mm`);
+  assert.ok(lengths[39] > 4.8, `median ${lengths[39]} mm`);
+  assert.ok(lengths[74] > 6 && lengths[77] < 7.2, `longest ${lengths[74]} to ${lengths[77]} mm`);
+});
+
+test('lower lashes stand out from the lid and curve down near the tip, not down the cheek', () => {
+  // Pitched down from the root, their tips fell a median 2.98 mm below their roots and the lashes read as stray hairs on
+  // the cheek; out first and curving late, a tip falls about 1.8 mm.
+  const r = eyeRegion(),
+    L = r.lashes.positions,
+    per = 8 * 3 * 3,
+    drops = [];
+  for (let h = 142; h < 142 + 78; h++) {
+    const o = h * per,
+      rootY = (L[o + 1] + L[o + 4] + L[o + 7]) / 3,
+      tipY = (L[o + per - 8] + L[o + per - 5] + L[o + per - 2]) / 3;
+    drops.push((rootY - tipY) * 1000);
+  }
+  drops.sort((a, b) => a - b);
+  assert.ok(drops[39] < 2.3, `median drop ${drops[39]} mm`);
+  assert.ok(drops[39] > 0.8, 'they still point down');
 });
 
 test('lower lashes are finer than the upper and each is aimed its own way, not an even comb', () => {
@@ -203,10 +222,10 @@ test('lower lashes are finer than the upper and each is aimed its own way, not a
       return s / (to - from);
     },
     turns = [];
-  for (let h = 143; h < 206; h++) turns.push(Math.abs(aim(h) - aim(h - 1)));
+  for (let h = 143; h < 220; h++) turns.push(Math.abs(aim(h) - aim(h - 1)));
   turns.sort((a, b) => a - b);
   assert.ok(turns[turns.length >> 1] > 0.22, `median turn between neighbours ${turns[turns.length >> 1]}`);
-  const ratio = mean(142, 206) / mean(0, 142);
+  const ratio = mean(142, 220) / mean(0, 142);
   assert.ok(ratio < 0.6, `lower roots ${ratio} of the upper`);
 });
 

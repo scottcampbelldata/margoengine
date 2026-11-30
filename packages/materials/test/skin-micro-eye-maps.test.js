@@ -434,7 +434,19 @@ test('pores and furrows take their share of the highlight (cavity), and plain sk
     assert.ok(code.includes('fresnel*margoSkinCavity/max(4*nv,0.0001)'), JSON.stringify(options));
     assert.ok(code.includes('margoSkinCavity=1.0;'), 'reset before the relief sets it');
   }
-  assert.ok(skin({ micro: 1 }).shader(source, 2).includes('margoSkinCavity=1.0-crevice*0.55;'));
+  assert.ok(skin({ micro: 1 }).shader(source, 2).includes('margoSkinCavity=1.0-hidden;'));
+});
+
+// A furrow's floor lost 0.44 of its highlight and a pore's 0.28, as deep cavities: every 13 micrometre furrow drew as a
+// dark crack and the face read as crackle glaze beside real photographs. Their floors see most of the sky.
+test("a furrow or pore hides only the sky its measured walls block", () => {
+  const code = skin({ micro: 1 }).shader(source, 2),
+    [, line, pore] = /let hidden=c\.y\*([0-9.]+)\+c\.z\*([0-9.]+);/.exec(code) ?? [];
+  // A secondary line's V floor, 7 micrometres deep and 14 to its edge: the floor sees cos(atan(7 / 14)) of the sky.
+  assert.ok(Math.abs(Number(line) - (1 - Math.cos(Math.atan(0.5)))) < 1e-4, `line ${line}`);
+  // A pore half as deep as its radius: a cylinder's floor sees r^2 / (r^2 + d^2).
+  assert.ok(Math.abs(Number(pore) - 0.2) < 1e-4, `pore ${pore}`);
+  assert.ok(Number(line) < 0.15 && Number(pore) < 0.25, 'no floor loses more than its geometry hides');
 });
 
 test('fuzz adds a Charlie sheen lobe for vellus hair, off by default', () => {

@@ -42,6 +42,10 @@ export {
   type SkinTone,
 } from './skin-spectrum.js';
 
+// The share of a cosine-weighted sky a relief floor cannot see (margoSkinMicro): a secondary furrow's V floor, walls rising
+// at atan(0.007 / 0.014) (1 - cos), and a pore half as deep as wide (1 - r^2 / (r^2 + d^2)).
+const LINE_HIDDEN = (1 - Math.cos(Math.atan(0.007 / 0.014))).toFixed(4),
+  PORE_HIDDEN = (1 - 1 / (1 + 0.5 ** 2)).toFixed(4);
 /**
  * Options of `skin()`. With any of `melanin`, `melaninBlend`, `hemoglobin` or `oxygenation` set, the profile is that of
  * skin made of them (`skinProfileOf`, Donner and Jensen 2006): melanin-rich skin keeps its light close, as the epidermis
@@ -521,6 +525,12 @@ ${microLayout(space, toMm)}
   let fade=margoFadeFine;
   s.n=normalize(s.n-slope*${amplitude});
   let crevice=clamp(c.y*0.8+c.z*0.5,0.0,1.0)+0.06*(1.0-fade);
+  // The light a groove's floor or a pore's floor cannot see, from their measured shapes: a furrow's floor sees cos(a)
+  // of a cosine-weighted sky between walls rising at a = atan(depth / half width), 0.894 for a secondary line (7
+  // micrometres deep, 14 to its floor's edge) and 0.961 for a primary one (13 and 45); a pore half as deep as it is wide
+  // sees r^2 / (r^2 + d^2) = 0.8. The floor shares weight them (the larger, secondary loss for any line). The highlight
+  // takes that loss (margoSkinCavity); it took 0.44 of a line floor's, as from a deep cavity.
+  let hidden=c.y*${LINE_HIDDEN}+c.z*${PORE_HIDDEN};
   // Grooves and pores scatter more of their light back through the dermis than they reflect, so they read redder and
   // darker rather than grey (the lines of the reference macro photographs).
   s.base=vec4f(s.base.rgb*(vec3f(1.0)-crevice*vec3f(0.04,0.09,0.08)),s.base.a);
@@ -534,7 +544,7 @@ ${microLayout(space, toMm)}
   let rough2=s.roughness*s.roughness; s.roughness=min(sqrt(sqrt(rough2*rough2+margoSkinSpread)),0.92);
   // Pores and furrows see less of the light and the room: their share of the highlight goes (cavity specular occlusion,
   // Jimenez, Wu, Pesce and Jarabo, "Practical Realtime Strategies for Accurate Indirect Occlusion", SIGGRAPH 2016).
-  margoSkinCavity=1.0-crevice*0.55;
+  margoSkinCavity=1.0-hidden;
   let oilPatch=margoMicroNoise(mm*0.38+vec2f(2.3,8.7))*0.65+margoMicroNoise(mm*1.15-vec2f(5.1,3.4))*0.35;
   margoSebumWeight=(0.45+0.55*oilPatch)*clamp(1.0-c.y*1.55-c.z*0.72,0.0,1.0)*${sebum};
   // The relief a pixel cannot draw widens the oil's narrow lobe as it widens the skin's (Toksvig 2005): the slopes'

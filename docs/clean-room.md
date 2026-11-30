@@ -1838,6 +1838,20 @@ together (a CIELAB unit weighing as 0.032 of reflectance), since a spectrum-only
 3.2 units from its measured colour. No companion code or engine
 source was read.
 
+### Pupil light reflex and lower lashes (humans, 2026-11-30)
+
+Read for `packages/humans/src/pupil.ts`: Watson and Yellott, "A unified formula for light-adapted pupil size" (Journal
+of Vision 12(10):12, 2012), the corneal flux density, Stanley and Davies's term and the age correction; Stanley and
+Davies, "The effect of field of view size on steady-state pupil diameter" (Ophthalmic and Physiological Optics 15(6),
+1995); Bergamin and Kardon, "Latency of the pupil light reflex: sample rate, stimulus intensity, and variation in normal
+subjects" (Investigative Ophthalmology and Visual Science 44(4), 2003), 0.21 to 0.29 s; Ellis, "The pupillary light
+reflex in normal subjects" (British Journal of Ophthalmology 65(11), 1981) and Loewenfeld, *The Pupil* (1999), fast
+constriction and slow dilation. The time constants, the latency queue and the hippus waves are our own choices. Read
+for the lower lashes in `packages/humans/src/eye-region.ts`: Na et al. on eyelash counts and lengths (2006,
+PubMed 17107385), 75 to 80 lower lashes; Thibaut, De
+Becker, Caisey and others, "Human eyelash characterization" (British Journal of Dermatology 162(2), 2010), 6 to 8 mm.
+No companion code or engine source was read.
+
 ### Blinking (humans, 2026-11-29)
 
 Read for `packages/humans/src/blink.ts`: Casse, Sauvage, Adenis and Robert, "Videonystagmography to assess blinking"

@@ -300,6 +300,35 @@ console.log(blink.lids); // 1: one lid target found; 0 would mean nothing blinks
 `addPerson(engine, model, {blink: {rate: 26}})` passes options, `blink: false` turns it off, and `person.blink` is the
 blinker: `blink()` starts one now, `time` and `playing` follow `person.time` and the frames.
 
+## Pupils that follow the light (`./pupil`)
+
+`pupilDiameter` gives the diameter a pupil settles to for a steady light, from Watson and Yellott's unified formula
+(2012): about 7 mm in the dark, 2.9 mm in a lit room and 2.2 mm in sunlight, and less wide in the dark with age.
+`pupil` follows a changing light the way the reflex does: it waits about 0.22 s (Bergamin and Kardon 2003), constricts
+most of the way within the next 0.35 s and dilates again over seconds, with a slow seeded drift at rest (the hippus).
+A long step gives what many short steps would, so a film can render at any frame rate.
+
+```ts
+import {pupil, pupilDiameter} from 'margoengine/humans/pupil';
+console.log(pupilDiameter(100).toFixed(1)); // 2.9 mm in a lit room
+const p = pupil({luminance: 100});
+p.luminance = 5000; // a bright light comes on
+p.update(0.6); // 0.6 s later, call it every frame with the frame's seconds
+console.log(p.diameter.toFixed(1), p.share()); // near 2.2 mm, and that as a share of an 11.6 mm iris for eye() pupil
+```
+
+| Option | Meaning |
+| --- | --- |
+| `luminance` | Luminance the eye sees, cd/m², above 0. Live: setting it starts the reflex (default 100) |
+| `age` | Years, 1 to 100; the fit holds from 20 to 83 (default 28.58) |
+| `field` | Diameter of the bright field, degrees, above 0 and at most 180 (default 60) |
+| `eyes` | Eyes that see the light, 1 or 2 (default 2) |
+| `latency` | Seconds before the reflex starts, 0 to 1 (default 0.22) |
+| `constrict` | Time constant of constriction, seconds (default 0.12) |
+| `dilate` | Time constant of dilation, seconds (default 1.1) |
+| `hippus` | Drift at rest, mm, 0 to 1. Live (default 0.12) |
+| `seed` | A whole number: pupils with different seeds drift apart (default 1) |
+
 ## An eye in close-up (`./eye-region`)
 
 `eyeRegion()` builds everything about one eye that a macro shot shows, for a ball of `radius` at the origin looking down
@@ -335,7 +364,7 @@ console.log(region.turn[9] > 0); // true: the ball's gaze (the turn's third colu
 | `radius` | Radius of the eyeball, metres, above 0 (default 0.012); everything scales with it |
 | `side` | `'left'` or `'right'`: the right eye is the left mirrored in x (default `'left'`) |
 | `lashes` | Upper lashes, an integer 0 to 400 (default 142) |
-| `lowerLashes` | Lower lashes, an integer 0 to 300 (default 64) |
+| `lowerLashes` | Lower lashes, an integer 0 to 300 (default 78, the 75 to 80 measured) |
 | `brows` | Brow hairs, an integer 0 to 4000 (default 960) |
 | `seed` | Seed of the lashes, brows and skin detail, an integer (default 1) |
 

@@ -65,7 +65,7 @@ export interface EyeRegionOptions {
   side?: 'right' | 'left';
   /** Upper lashes, how many. Default 142 (90 to 160 measured). 0 for none. */
   lashes?: number;
-  /** Lower lashes, how many. Default 64. 0 for none. */
+  /** Lower lashes, how many. Default 78 (75 to 80 measured). 0 for none. */
   lowerLashes?: number;
   /** Brow hairs, how many. Default 960. 0 for none. */
   brows?: number;
@@ -271,7 +271,7 @@ function margin(s: number, upper: boolean, blink: number, yaw: number, pitch: nu
  * skinMesh.setGeometry(region.skin);
  */
 export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
-  const { radius = BALL, side = 'left', lashes = 142, lowerLashes = 64, brows = 960, seed = 1 } = options;
+  const { radius = BALL, side = 'left', lashes = 142, lowerLashes = 78, brows = 960, seed = 1 } = options;
   check(radius, 1e-6, 1e6, 'radius');
   if (side !== 'right' && side !== 'left') throw new TypeError("eyeRegion side must be 'right' or 'left'");
   for (const [v, label, max] of [
@@ -493,14 +493,17 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
         lashList.push({
           s,
           upper,
-          // 6 to 8 long in the middle (Thibaut et al. 2010), shorter toward the corners, some short new growth.
-          length: (0.0022 + 0.0046 * middle) * (rand(i, 24) < 0.2 ? 0.45 + 0.3 * rand(i, 25) : 0.82 + 0.3 * rand(i, 2)),
+          // 6 to 8 long in the middle (Thibaut et al. 2010), shorter toward the corners, some short new growth. The
+          // longest stop near 7: at up to 7.6, lying down the cheek, they read as stray hairs.
+          length: (0.0022 + 0.004 * middle) * (rand(i, 24) < 0.2 ? 0.45 + 0.3 * rand(i, 25) : 0.84 + 0.24 * rand(i, 2)),
           // Finer than the upper lashes, and each aimed its own way: alike in curl and splay they hung as an even comb
           // of black strokes.
           root: 0.000038 * (0.65 + 0.65 * rand(i, 3)) * (0.72 + 0.32 * middle),
           curl: 0.28 + 0.56 * rand(i, 4) + clump.curl * pull,
-          splay: mix(-0.22, 0.52, a) + clump.splay * pull + (rand(i, 5) - 0.5) * 0.5,
-          rowY: -0.00026 - rand(i, 8) * 0.00034,
+          splay: mix(-0.22, 0.52, a) + clump.splay * pull + (rand(i, 5) - 0.5) * 0.3,
+          // Rooted in the lid margin's front edge, a row or two deep: rooted up to 0.6 below it, they rose from the
+          // cheek's skin.
+          rowY: -0.00008 - rand(i, 8) * 0.00016,
           rowZ: 0.00162 + rand(i, 9) * 0.00014,
           clumpS: clump.s,
           clumpCurl: clump.curl,
@@ -555,7 +558,9 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
           along = lash.length * f,
           pitchAngle = lash.upper
             ? -0.34 + tilt + f ** 1.25 * lash.curl * (1.02 - blink * 0.42)
-            : -0.14 + tilt - f ** 1.15 * lash.curl * 0.72,
+            : // Out from the lid first, then curving down near the tip, so a lash stays close to the lid's edge seen
+              // from in front (lying down the cheek from the root, each one read as a stray hair).
+              0.12 + tilt - f ** 1.8 * lash.curl * 0.9,
           // A lower lash bends a little sideways along its length, one way or the other, so none is a straight rod.
           splay = lash.splay * (0.55 + 0.65 * f) + (lash.upper ? 0 : (lash.taper - 0.99) * 1.4 * Math.sin(Math.PI * f)),
           gather = f ** 1.65,

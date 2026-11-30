@@ -4,7 +4,7 @@
 // relief, roughness and thickness; skin() lights it with a diffusion profile, its GPU micro-relief and the sebum's
 // beaded highlight; hair() lights the lashes and brows. A portrait studio's softboxes light it, with shadow maps and a
 // little bloom. The eye looks where the pointer is (or wanders on its own with saccades), blinks on its own, and the
-// pupil breathes (hippus).
+// pupil follows the Light slider with its reflex and breathes (hippus), from @margoengine/humans/pupil.
 import { Engine } from '@margoengine/core';
 import { PbrMaterial, createMesh } from '@margoengine/materials';
 import { eye } from '@margoengine/materials/eye';
@@ -13,6 +13,7 @@ import { skin, skinTones, type SkinTone } from '@margoengine/materials/skin';
 import { hair, melaninAbsorption } from '@margoengine/materials/hair';
 import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '@margoengine/humans/eye-region';
 import { blinkCurve } from '@margoengine/humans/blink';
+import { pupil as pupilReflex } from '@margoengine/humans/pupil';
 import { Environment, EnvironmentLighting } from '@margoengine/environment';
 import { studio } from '@margoengine/environment/studio';
 import { Shadows } from '@margoengine/shadows';
@@ -216,6 +217,15 @@ try {
     autoButton.textContent = `Auto Gaze: ${auto ? 'On' : 'Off'}`;
     autoButton.setAttribute('aria-pressed', String(auto));
   });
+  // The light the eye sees, 0.1 to 10,000 cd/m^2 on a log slider: the pupil follows with its reflex (humans/pupil).
+  const reflex = pupilReflex({ luminance: 100 }),
+    lightInput = document.querySelector<HTMLInputElement>('#light')!,
+    lightValue = document.querySelector<HTMLElement>('#light-value')!;
+  lightInput.addEventListener('input', () => {
+    const luminance = 10 ** Number(lightInput.value);
+    reflex.luminance = luminance;
+    lightValue.textContent = `${luminance < 10 ? luminance.toFixed(1) : Math.round(luminance)} cd/m²`;
+  });
   const slowButton = document.querySelector<HTMLButtonElement>('#btn-slow')!;
   slowButton.addEventListener('click', () => {
     slow = slow === 1 ? 0.25 : 1;
@@ -245,9 +255,17 @@ try {
     iris.lidHeight = region.lidHeight;
     iris.lowerLidHeight = region.lowerLidHeight;
   };
+  // The skin sheet reaches about 26 mm either side of the eye at the frame's top corners: a wide window narrows the
+  // view so its corners stay on skin (at 25 degrees a 16:9 window saw past the sheet's edge, a black corner).
+  const fit = () => {
+    const aspect = engine.canvas.clientWidth / Math.max(1, engine.canvas.clientHeight),
+      half = Math.min(Math.tan((12.5 * Math.PI) / 180), 0.026 / (aspect * 0.076));
+    engine.camera.fov = (2 * Math.atan(half) * 180) / Math.PI;
+  };
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000) * slow;
     last = now;
+    fit();
     if (!hold) {
       clock += dt;
       if (auto && clock > nextFix) {
@@ -263,8 +281,9 @@ try {
       yaw += (targetYaw - yaw) * step;
       pitch += (targetPitch - pitch) * step;
     }
-    // Hippus: the pupil's slow unrest, about 0.3 Hz.
-    iris.pupil = 0.3 + 0.015 * Math.sin(clock * 1.9) + 0.008 * Math.sin(clock * 0.7 + 1);
+    // The pupil's light reflex and its hippus.
+    reflex.update(dt);
+    iris.pupil = reflex.share();
     const b = hold ? shown[2] : blinkCurve(clock - blinkStart);
     if (b !== shown[2] || pitch !== shown[1] || yaw !== shown[0] || Math.abs(flex) > 1e-4) {
       pose(b, dt);

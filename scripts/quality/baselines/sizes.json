@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25524230,
+  "total": 25525482,
   "history": [
     {
       "date": "2026-10-24",
@@ -17488,6 +17488,12 @@
       "commit": "pending",
       "reason": "vfx/over-life 2,327 to 2,823 B gzip (ceiling 2,583 to 3,079): KB-VFX-SMOKEMEANDER1, the turbulence and frequency curves (two more uniform channels, the churn age set at the slot load and at birth, the phase crossed integrated over the speed and frequency curves, and the noise sampled across the launch by offset and along it by that phase); vfx/smoke 4,737 to 4,863 B (ceiling 4,860 to 5,119): the churn set from the measured plume turbulence and its curves. Both are WGSL added only when the curves are set, editing the same curl noise and slot load as the rest of the entry, so a split would need a second entry sharing those edits inside the same synchronous attach. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "new entry humans/pupil 996 B gzip (ceiling measured + 256 B): the pupil light reflex, Watson and Yellott's 2012 unified size formula with the reflex's latency (Bergamin and Kardon 2003) and its fast constriction and slow dilation. Its own entry, so a scene without a light-driven pupil loads none of it. humans/eye-region stays under its ceiling at 7,665 B. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18019,6 +18025,7 @@
     "@margoengine/humans/crowd": 1516,
     "@margoengine/humans/eye-region": 7735,
     "@margoengine/humans/fit": 32521,
+    "@margoengine/humans/pupil": 1252,
     "@margoengine/humans/wardrobe": 2784,
     "@margoengine/ifc": 3434,
     "@margoengine/ifc dist/workers/ifc-stream.js": 4259,
