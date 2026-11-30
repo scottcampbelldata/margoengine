@@ -1498,6 +1498,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the fix command. A harness that copies the sweep keeps the check. Regression: the last three tests of
   `packages/ragdoll/tests/push-sweep-stale.test.js` (a current frozen copy runs, a stale one and an unstamped one are
   refused).
+- **Third part, fixed 2026-11-30 (manager ruling R11): a rebase stranded every frozen copy.** The guard checked a frozen
+  copy against the sources of the checkout it named as they stood when the sweep ran, so a rebase of that checkout after
+  a freeze refused every copy, though each was still the build of the commit it was frozen from. On 2026-11-30 the floor
+  helper's landing rebased the shared lane P worktree a minute into plan 7's 63-cell screen, and 3 of its 27 processes
+  finished. `scripts/freeze-dist.mjs` now records the commit (HEAD's full id), `sources` (the stamp of that commit's
+  sources, computed from its blobs by `commitTree` in scripts/package-stamps.mjs: the same walk and hash as a build
+  stamp) and a hash of the copy's files, and `assertLoadedDists` checks a copy against that commit, read with
+  `git cat-file`, not against the checkout. It is as strict as before: a copy whose recorded sources are not its
+  commit's, one whose files changed after the freeze, one that records no commit (or a name that moves, such as HEAD)
+  and one whose commit git cannot read are all refused with `MARGO_DIST_STALE`; for physics the commit's kernel
+  blueprints are checked against the hash of the commit's kernel sources, by the commit's own build-kernel. A freeze of
+  sources that are not all committed is refused (`MARGO_DIST_UNCOMMITTED`, naming each changed, uncommitted or missing
+  file the stamp reads) rather than recorded as pinned to the working tree, the thing a rebase moves. The stamp is
+  taken over blobs, not the checkout's bytes, because git keeps LF while a Windows checkout may hold CRLF or LF for the
+  same file (lane P's worktree held 16 LF files among physics's and ragdoll's inputs); the freeze checks each file
+  against its blob with `git hash-object`, as `git status` does. A dist inside a checkout (`assertMeasuredDists`) is
+  checked as before. Copies frozen before this record no commit and must be frozen again. Regression:
+  `packages/ragdoll/tests/push-sweep-stale.test.js`, each case in a temp git repository: a copy outlives a committed
+  and an uncommitted move of the checkout, a copy whose dist changed after the freeze and a copy that records no commit
+  are refused (these three fail before the fix), the freeze refuses uncommitted sources, a CRLF checkout freezes, and
+  the case that asked whether the checkout had moved now asks whether the copy's commit holds the sources it was built
+  from.
 
 ### Fixed 2026-11-29: an opacity-only hair card drew as a fibre that absorbs nothing, near clipping under a studio light (KB-HAIR-WHITECARD1, materials)
 
@@ -1846,6 +1868,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     one rule for which planted foot is support, shared by `startStep` and the split. The order capture part of the pull, then
     the turn, then the pull's surplus is derived from Stephens 2011 eq. 3.15 and 3.17 and Hyon et al. 2007 eq. 30 to 32 (ruling
     R3: no single opened source states it). A builder only on a full 63-cell screen with 0 over.
+  - **Rests (2026-11-30, manager rulings R9 to R13):** the frame 10 line is closed in KB-RAGDOLL-LIFTEDTOE1 (the ask is
+    the catch, not the fault; candidate Hc refuted). This row rests until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy
+    fix of KB-RAGDOLL-STALEDIST1 land and the floor is measured again on one pinned commit.
 - **Earlier next step (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
   must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
   m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
@@ -2038,6 +2063,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   against 7), as a dropped foot keeps only its own leg's weight at its knee. H with no turn while `offSupport` (H4) still
   falls on back 1.45 seed 11 and back 1.4 seed 7 (10 and 8 steps): the load is the cause, not the share at frame 10. This
   row's order (its fix after the standing phase) cannot hold: it is one stage with KB-RAGDOLL-SEEDSANLOW1 (ruling R2).
+- **Frame 10 line closed 2026-11-30 (plan 7, manager ruling R9; nothing implemented, nothing landed):** the ask at frame 10
+  is the catch, not the fault. The split asks a just-landed foot for weight on the guards that stand too (Barbarian left
+  1.45 and right 1.55 m/s at frames 6, 12 and 24; RiggedFigure left 0.9, left 1 and right 0.95 at frames 7 and 14), so
+  plan 6's finding stands (the split commits the weight to a foot that the next frame's step takes away) and its reading,
+  that the fault is in the split, is withdrawn. Candidate Hc (plan 6's Ha plus one touchdown rule: on the call in which a
+  swing ends, the landed foot is asked for no more than the share the ground gave it over the last step,
+  `leg.load`; Lee, Hwang and Park 2016 section 7.4, Herzog et al. 2016 section 5.4, Stephens 2011 eq. 6.36) is refuted.
+  It mends frame 10, and Mage back 1.4 no longer falls on seeds 1, 7 and 11, but back 1.45 falls on all three. The R4
+  guard breaks: Barbarian left 1.45 takes 11/11/8 steps and falls, right 1.55 takes 7/7/7 (main 3 and 4), and
+  RiggedFigure falls three middle pushes on seed 1 (left 0.9, left 1, right 0.95). First failing links: Barbarian at
+  frame 25 (the touchdown of step 3: the landed foot is asked 0.25, gets nothing and is swung again) and RiggedFigure at
+  frame 14 (the touchdown of step 2). No rule at the touchdown call holds both Mage back and the guards, so H, Ha and Hc
+  stay unlanded. Hc's other 56 cells stay unrun (ruling R13). Any further pass starts from main's own link, the swing that
+  ends on its clock with the foot still off the floor and is swung again on the next call (ruling R12). Seed-san rests
+  until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy fix of KB-RAGDOLL-STALEDIST1 (ruling R11) land and the floor is
+  measured again on one pinned commit (ruling R10).
 - **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
   with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
   nothing on the two frames after.
