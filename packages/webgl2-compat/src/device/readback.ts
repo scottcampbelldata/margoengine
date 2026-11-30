@@ -176,7 +176,7 @@ function stencilInto(r: Replayer, s: TextureStorage, level: number, layer: numbe
   state.enable(gl.STENCIL_TEST, true);
   gl.stencilMask(0);
   gl.stencilOp(gl.KEEP, gl.KEEP, gl.KEEP);
-  gl.enable(gl.BLEND);
+  state.blendAll(true);
   gl.blendEquation(gl.FUNC_ADD);
   gl.blendFunc(gl.ONE, gl.ONE);
   for (let bit = 0; bit < 8; bit++) {
@@ -185,7 +185,7 @@ function stencilInto(r: Replayer, s: TextureStorage, level: number, layer: numbe
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
   // The stencil and blend state the pipelines cache was changed by hand: forget it.
-  // Every blend slot: enable(BLEND) and blendFunc above set every draw buffer's (helperState forgot the draw
+  // Every blend slot: blendAll and blendFunc above set every draw buffer's (helperState forgot the draw
   // buffers' slots already; the readback does not rely on it).
   for (let i = -1; i < 8; i++) state.forgetBlend(i);
   state.forget(S.stencilMask);

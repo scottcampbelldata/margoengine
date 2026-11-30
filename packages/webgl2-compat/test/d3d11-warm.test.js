@@ -43,6 +43,8 @@ async function device(renderer) {
     // Programs whose link status the layer asked for: a synchronous query, answered only once the GPU thread has
     // finished the work queued before it.
     queries = [],
+    // The GLSL handed to WebGL2.
+    sources = [],
     on = new Set(),
     state = { signalled: false };
   const context = {
@@ -69,6 +71,7 @@ async function device(renderer) {
     framebufferTexture2D: (_target, point) => log.push(['attach', point]),
     renderbufferStorage: (_target, format) => log.push(['renderbufferStorage', format]),
     framebufferRenderbuffer: (_target, point) => log.push(['attach', point]),
+    shaderSource: (_shader, source) => sources.push(source),
     getProgramParameter: (program, name) => {
       if (name === GL.LINK_STATUS) queries.push(program);
       return true;
@@ -81,7 +84,7 @@ async function device(renderer) {
   const d = await adapter.requestDevice();
   log.length = 0;
   queries.length = 0;
-  return { device: d, log, state, queries };
+  return { device: d, log, state, queries, sources };
 }
 
 const code = `
@@ -90,7 +93,8 @@ struct O {@location(0) a:vec4u, @location(2) b:vec4f}
 @fragment fn f()->O {var o:O; o.a=vec4u(1); o.b=vec4f(1); return o;}
 @fragment fn one()->@location(0) vec4f {return vec4f(1);}
 @fragment fn none() {}
-@fragment fn depth(@builtin(position) q:vec4f) {if (q.x > 1e9) {discard;}}`;
+@fragment fn depth(@builtin(position) q:vec4f) {if (q.x > 1e9) {discard;}}
+@fragment fn second()->@location(1) vec4f {return vec4f(1);}`;
 
 const pipeline = (d, entryPoint, targets, depthStencil) => {
   const module = d.createShaderModule({ code });
@@ -114,12 +118,13 @@ test('on ANGLE Direct3D 11 an async pipeline with two colour targets compiles it
     });
     await turns(30);
     assert.equal(resolved, false, 'the pipeline waits for the GPU to pass its warm draw');
+    // Target 0 draws into the draw buffer after the last target (KB-FF-COMPOSETIME1), as its passes attach it.
     assert.deepEqual(log, [
       ['texStorage2D', GL.RGBA8UI],
-      ['attach', GL.COLOR_ATTACHMENT0],
+      ['attach', GL.COLOR_ATTACHMENT0 + 3],
       ['texStorage2D', GL.RGBA8],
       ['attach', GL.COLOR_ATTACHMENT0 + 2],
-      ['drawBuffers', GL.COLOR_ATTACHMENT0, GL.NONE, GL.COLOR_ATTACHMENT0 + 2],
+      ['drawBuffers', GL.NONE, GL.NONE, GL.COLOR_ATTACHMENT0 + 2, GL.COLOR_ATTACHMENT0 + 3],
       ['draw', true, GL.TRIANGLES, 0, 3],
     ]);
     state.signalled = true;
@@ -228,5 +233,37 @@ test('on ANGLE Direct3D 11 a linked program makes no synchronous query while ano
     assert.notEqual(queries[0], queries[1]);
   } finally {
     d.destroy();
+  }
+});
+
+// KB-FF-COMPOSETIME1: that back end compiles at link the pixel shader of the output at location 0 alone, which a draw
+// into several targets never uses. The layer gives location 0 a constant, so the program's outputs compile once.
+const outputs = (source) =>
+  [...source.matchAll(/layout\(location = (\d)\) out (?:highp )?\w+ (\w+);/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+
+test('on ANGLE Direct3D 11 location 0 of a program with several targets holds a constant', async () => {
+  for (const [renderer, entryPoint, targets, expected] of [
+    // Target 0 moves past the last target.
+    [D3D11, 'f', [{ format: 'rgba32uint' }, null, { format: 'rgba16float' }], ['0 _lo0', '2 _o2', '3 _o0']],
+    // One target: the link's compile is the draw's, so the program stays as it is.
+    [D3D11, 'one', [{ format: 'rgba8unorm' }], ['0 _o0']],
+    // No target 0: the constant takes the free location.
+    [D3D11, 'second', [null, { format: 'rgba8unorm' }], ['0 _lo0', '1 _o1']],
+    // Eight targets leave no draw buffer to move to.
+    [D3D11, 'one', Array(8).fill({ format: 'rgba8unorm', writeMask: 0 }), ['0 _o0']],
+    // Another back end compiles once.
+    [VULKAN, 'f', [{ format: 'rgba32uint' }, null, { format: 'rgba16float' }], ['0 _o0', '2 _o2']],
+  ]) {
+    const { device: d, sources, state } = await device(renderer);
+    try {
+      state.signalled = true;
+      sources.length = 0;
+      await pipeline(d, entryPoint, targets);
+      const fragment = sources.find((s) => s.includes('out ') && outputs(s).length);
+      assert.deepEqual(outputs(fragment), expected, `${entryPoint}, ${targets.length} targets`);
+      assert.equal(fragment.includes('_lo0 = vec4(0.0);'), expected.includes('0 _lo0'), 'the constant is written');
+    } finally {
+      d.destroy();
+    }
   }
 });

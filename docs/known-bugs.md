@@ -3605,19 +3605,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   pairs in 1,312 s: the 68 native runs 216 s, the 68 layer runs 1,043 s (before: 152 s and 1,070 s). The native runs,
   whose code did not change, took 1.4 times as long as before, so the two runs' loads differ and the gain is not read
   from these totals. The seven tracer rows still take 114 to 139 s each on the layer (1x and 4x together).
-- **Cause 2, open:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the first colour output only, and
-  again at the first draw into the program's targets. On one 7-output tracer program a constant output at location 0
-  (not drawn) made the link 302 to 314 ms instead of 1,668 to 2,114 ms, the first draw unchanged at about 2.1 s. The
-  layer has about 15 such programs a tracer scene. WebGL2 ties location i to attachment i, so using this means moving
-  such a pipeline's attachments up by one in the layer; not built.
-- **Cause 3, open:** KB-VPT-COLDWASTE1 below.
+- **Cause 2, fixed in webgl2-compat:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the output at
+  location 0 only, and again at the first draw into the program's draw buffers, so a program with several targets had
+  its outputs compiled twice. On that back end the layer now keeps location 0 for a constant, leaves draw buffer 0 off
+  and moves target 0 to the draw buffer past the last target, with its attachment, blend state, clear and discard
+  (packages/webgl2-compat/src/device/link-output.ts). A target at another location keeps its place; with no target 0 the
+  constant takes the free location; 8 targets leave no draw buffer to move to and still compile twice.
+  - Work (Chrome trace, Edge 158, c2-013): 19 programs with several targets compiled their outputs 38 times before and
+    19 times after; the other 19 compiles at link now write the constant alone.
+  - Paired, old and new builds taking turns on c2-013 at 4x, RTX A6000, other GPU work running (per-program times by a
+    synchronous query after each call): native Firefox 161.0, 4 pairs, the whole scene 82.3 to 88.2 s before and 60.9
+    to 73.1 s after, each pair 13.9 to 26.2 s less; the 19 programs' links, per-program minimum of 2 rounds, 25.3 to
+    9.2 s, their first draws 36.7 and 36.8 s. Edge 158, 1 pair: 82.6 to 59.4 s, links 39.7 to 21.7 s, first draws 41.3
+    to 36.7 s.
+- **Still open: the layer is 4.6 times native on Firefox and 7.7 times on Edge** for c2-013 at 4x (Firefox: median of 7
+  layer runs 70.1 s against 5 native runs 15.1 s, GPU shared with other work, not all taken in turns; Edge: one run
+  each, 59.4 s against 7.7 s). The row's composition step still needs several browsers to pass its 600 s limit. What
+  the remaining time is:
+  - the one compile each of the several-target programs' outputs at their first draw: 36.8 s on Firefox. The layer
+    builds 60 programs where native WebGPU builds 10 pipelines (each staged kernel is one program per 7-target page);
+  - those programs' links, 9.2 s on Firefox: Direct3D's compiler still takes the whole body when only the constant is
+    written (the 19 constant compiles took 13.6 s of 59.1 s of D3DCompile on Edge). Only the browser can skip that
+    compile; the layer cannot change what it is given;
+  - single-output kernels' links, 11.2 s on Firefox, most of it kernels this image never runs (KB-VPT-COLDWASTE1
+    below, cause 3).
 - **Runner change, not a fix of the above:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
   once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
   GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
   150 s scene limit are unchanged. Measured with the fix, the whole step: 276/276 pairs on native Firefox 161.0 in 436 s while other GPU work held the A6000 at 89 to 97 percent, and on Edge 158 in 105 s.
 - **Not changed:** what one Firefox page pays for the tracer's first image on the layer (KB-L5a-10, and
   KB-VPT-COLDWASTE1 below).
-- **Regression:** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
+- **Regression (cause 2):** packages/webgl2-compat/test/mrt-slot-browser.mjs (the compile count on Direct3D 11, and
+  19 multi-target cases against native WebGPU's bytes) and test/d3d11-warm.test.js "on ANGLE Direct3D 11 location 0 of
+  a program with several targets holds a constant".
+- **Regression (runner):** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
   every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
   browser whose close fails (a WGSL error) fails the run".
 
@@ -3631,6 +3652,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not covered:** a pointer `let` of the body whose index the emitter puts in a temporary, read by `continuing`.
 - **Regression:** packages/webgl2-compat/test/glsl.test.js "a continuing block reads what the body declares";
   test/d3d11-control-flow-browser.mjs shape `guardContinuing`.
+
+### Fixed 2026-11-30: on Chromium a blend switch for all targets left a target's own switch in place on the WebGL2 layer (KB-COMPAT-BLENDALL1, webgl2-compat; found by lane D)
+
+- **Repro:** the layer on Edge 158, Direct3D 11 and Vulkan: a pipeline blending its second of two targets only, then a
+  pipeline blending neither: the second target still blended (and the reverse: left off while both should blend).
+- **Cause:** Chromium drops `gl.enable(BLEND)` or `gl.disable(BLEND)` when draw buffer 0 is already so, although
+  `enableiOES` or `disableiOES` had left another draw buffer different (OES_draw_buffers_indexed gives the all-buffer
+  call every buffer). Shown on a plain WebGL2 page with no Margo code; native Firefox 161.0 applies it to every buffer.
+- **Fix:** packages/webgl2-compat/src/device/gl.ts `blendAll`: after a per-buffer switch both calls are sent, the
+  opposite one first.
+- **Regression:** packages/webgl2-compat/test/mrt-slot-browser.mjs, cases `switchOff` and `switchOn`.
+
+### Open (below Margo) 2026-11-30: native Firefox 161 refuses a render pass with trailing empty colour attachments the pipeline lacks (KB-FF-TRAILNULL1, browser; found by lane D)
+
+- **Repro:** native Firefox 161.0 WebGPU: a pass with `colorAttachments: [a, b, null, null]` and a pipeline with two
+  targets: "Render pipeline targets are incompatible with render pass". Edge 158 and the WebGL2 layer take it; WebGPU
+  ignores trailing nulls in the attachment state.
+- **Cause:** inside the browser; not traced.
+- **Margo:** no change; packages/webgl2-compat/test/mrt-slot.html runs that case on the layer only.
 
 ### Open (below Margo) 2026-11-30: native Firefox 161 reads a body `let` anew in `continuing` after its input changed (KB-FF-NAGALET1, browser; found by lane D)
 
@@ -3646,9 +3686,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Measured:** about 20 s of 60 s of compile went to programs that image never runs: the denoiser's prepare, atrous
   and combine kernels (about 17 s, one 9.9 s) and the ids kernel (2.7 s), all compiled before `ready` whatever
   `denoise` says (packages/voxel-pathtracer/src/tracer.ts, the `Promise.all` of `#state`). And ANGLE's Direct3D 11
-  link compiles a pixel shader for one output: a 7-output staged program compiles again at its first draw (1.8 s to
+  link compiles a pixel shader for one output: a 7-output staged program compiled again at its first draw (1.8 s to
   link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
-  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox.
+  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox. The layer now
+  links such a program with a constant at location 0 (KB-FF-COMPOSETIME1 cause 2), so its outputs compile once; the
+  unused kernels remain.
 - **Since KB-FF-COMPOSETIME1's cause 1 (2026-11-30):** the denoiser's share is lower (its slowest kernel links in 0.9 s,
   not 9.9 to 11.7 s); they still compile when unused.
 - **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for

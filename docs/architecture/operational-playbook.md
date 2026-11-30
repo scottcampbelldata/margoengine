@@ -13340,3 +13340,18 @@ work count in packages/webgl2-compat/test/glsl.test.js (no `continue` in eight g
 shapes matching a CPU reference on Edge (Direct3D 11 and Vulkan) and native Firefox (Direct3D 11), and the composition
 step's 276/276 pairs on native Firefox. Missing: the tracer's own browser checks have not been rerun, and no Metal or
 OpenGL run.
+
+## One Direct3D compile for several targets (section 5 evidence, KB-FF-COMPOSETIME1 and KB-COMPAT-BLENDALL1, 2026-11-30)
+
+On ANGLE Direct3D 11 the WebGL2 layer links a pipeline with several colour targets with a constant at output location 0
+and draws target 0 into the draw buffer past the last target (packages/webgl2-compat/src/device/link-output.ts); the
+pass finds the same place from its own attachments, since a pass and the pipelines drawn in it have the same ones. Every
+index into a pass's draw buffers (attach, clear, discard, blend, write mask, warm draw) goes through `drawBufferOf`.
+The layer also switches blending for all draw buffers with both calls after a per-buffer switch (gl.ts `blendAll`),
+because Chromium drops one that leaves draw buffer 0 as it is. Evidence: packages/webgl2-compat/test/mrt-slot-browser.mjs
+(19 multi-target cases equal to native WebGPU's bytes on Edge over Direct3D 11 and Vulkan and on native Firefox; a
+Chrome trace counts one compile of a 7-target program's outputs where there were two) and the voxel path tracer's
+traversal, analytic, textures, shapes, determinism and viewport checks on the layer on Edge. Measured on c2-013 at 4x:
+old and new taking turns, 13.9 to 26.2 s less of 82 to 88 s on Firefox (4 pairs) and 82.6 to 59.4 s on Edge (1 pair);
+the layer stays 4.6 to 7.7 times native. Missing: AMD and Intel GPUs, a pipeline with 8 targets (compiled twice), and
+the link's compile of the whole body, which is the browser's.

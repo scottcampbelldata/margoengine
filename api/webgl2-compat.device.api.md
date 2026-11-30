@@ -265,6 +265,7 @@ export class CompatDevice extends EventTarget {
     readonly tapes: TapePool;
     computeRuntime: ComputeRuntime | null;
     readback: typeof import('./readback.js') | null;
+    readonly outputSlots: number;
     constructor(gl: WebGL2RenderingContext, adapter: CompatAdapter, features: ReadonlySet<string>, descriptor?: GPUDeviceDescriptor);
     held: {
         render: CompatRenderPipeline[];
@@ -447,6 +448,7 @@ export class CompatRenderPipeline {
     baseInstance: WebGLUniformLocation | null;
     readonly cache: LinkedProgram['cache'];
     readonly splits: number[][] | null;
+    readonly moved: number;
     onDraw: (() => void) | null;
     constructor(device: CompatDevice, descriptor: GPURenderPipelineDescriptor, deferLink?: boolean, prebuilt?: GLSLProgram);
     scope?: Parameters<CompatDevice['linkError']>[0];
@@ -1415,6 +1417,8 @@ class GLState {
     viewport(x: number, y: number, w: number, h: number): void;
     scissor(x: number, y: number, w: number, h: number): void;
     blendChanged(i: number, key: string): boolean;
+    blendAll(on: boolean): void;
+    blendOne(indexed: NonNullable<Extensions['indexed']>, i: number, on: boolean): void;
     forgetBlend(i: number): void;
     uniformBuffer(point: number, buffer: WebGLBuffer, id: number, offset: number, size: number): void;
     unit(index: number, target: number, texture: WebGLTexture | null, sampler: WebGLSampler | null): void;

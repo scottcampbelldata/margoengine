@@ -1,0 +1,158 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Passes with several colour targets, target 0 at another draw buffer on ANGLE Direct3D 11 (KB-FF-COMPOSETIME1)</title>
+</head>
+<body>
+<script type="module">
+// Each case draws into several colour targets and reads every one back, so a target the WebGL2 layer moved to another
+// draw buffer (device/link-output.ts) must keep its own texture, clear, load, discard, blend, write mask and resolve.
+// The same code runs on native WebGPU and on the layer; the two must give the same bytes.
+import { createCompatGPU } from '/packages/webgl2-compat/dist/device.js';
+
+const SIZE = 8;
+const BYTES = { rgba8unorm: 4, rgba32uint: 16, rg16float: 4, r32sint: 4, rg32uint: 8 };
+// What the fragment stage writes at location i, by the target's format: distinct per location and per half-column.
+const value = (format, i) =>
+  format.endsWith('uint') ? `vec4u(${10 * i + 1}u, ${10 * i + 2}u, ${10 * i + 3}u, ${10 * i + 4}u) + vec4u(u32(p.x))`
+  : format.endsWith('sint') ? `vec4i(-${10 * i + 1} - i32(p.x))`
+  : format.endsWith('float') ? `vec4f(${i + 1}.0, p.y, 0.5, 1.0)`
+  : `vec4f(${(i + 1) / 16}, ${(15 - i) / 16}, floor(p.x) / 16.0, 0.5)`;
+const type = (format) => (format.endsWith('uint') ? 'vec4u' : format.endsWith('sint') ? 'vec4i' : 'vec4f');
+
+const shader = (formats) => {
+  const used = formats.flatMap((f, i) => (f ? [[f, i]] : []));
+  return `
+struct Out {${used.map(([f, i]) => `@location(${i}) o${i}:${type(f)},`).join('')}}
+@vertex fn vs(@builtin(vertex_index) v:u32)->@builtin(position) vec4f {
+  // One triangle over the left part of the target: the clear or the load shows beside it.
+  let q = array(vec2f(-1.0,-1.0), vec2f(0.25,-1.0), vec2f(-1.0,3.0));
+  return vec4f(q[v], 0.0, 1.0);
+}
+@fragment fn fs(@builtin(position) p:vec4f)->Out {
+  var o:Out; ${used.map(([f, i]) => `o.o${i} = ${value(f, i)};`).join(' ')} return o;
+}`;
+};
+
+const add = { color: { srcFactor: 'one', dstFactor: 'one' }, alpha: { srcFactor: 'one', dstFactor: 'one' } };
+
+const CASES = {
+  four: { formats: ['rgba8unorm', 'rgba32uint', 'rg16float', 'r32sint'] },
+  blend: { formats: ['rgba8unorm', 'rgba32uint', 'rg16float'], states: [{ blend: add }, {}, { blend: add }] },
+  masks: { formats: ['rgba8unorm', 'rgba8unorm', 'rgba32uint'], states: [{ writeMask: 5 }, { writeMask: 0 }, {}] },
+  // A second pass loads what the first left and draws with only one target open.
+  load: { formats: ['rgba8unorm', 'rgba32uint', 'rg32uint'], second: [{ blend: add }, { writeMask: 0 }, { writeMask: 0 }] },
+  loadOthers: { formats: ['rgba8unorm', 'rgba8unorm', 'rg32uint'], second: [{ writeMask: 0 }, { blend: add }, {}] },
+  // Blending switched for one target, then for all of them at once (KB-COMPAT-BLENDALL1).
+  switchOff: { formats: ['rgba8unorm', 'rgba8unorm'], states: [{}, { blend: add }], second: [{}, {}] },
+  switchOn: { formats: ['rgba8unorm', 'rgba8unorm'], states: [{ blend: add }, {}], second: [{ blend: add }, { blend: add }] },
+  switchOffFirst: { formats: ['rgba8unorm', 'rgba8unorm'], states: [{ blend: add }, {}], second: [{}, {}] },
+  noFirst: { formats: [null, 'rgba8unorm', 'rg32uint'] },
+  onlySecond: { formats: [null, 'rgba8unorm'] },
+  gap: { formats: ['rgba8unorm', null, 'rgba32uint'] },
+  trailing: { formats: ['rgba8unorm', 'rgba32uint'], passExtra: 2 },
+  one: { formats: ['rgba8unorm'] },
+  seven: { formats: Array(7).fill('rgba8unorm') },
+  eight: { formats: Array(8).fill('rgba8unorm') },
+  discard: { formats: ['rgba8unorm', 'rgba8unorm'], discard: 0 },
+  discardOther: { formats: ['rgba8unorm', 'rgba8unorm'], discard: 1 },
+  msaa: { formats: ['rgba8unorm', 'rg16float', 'rgba8unorm'], samples: 4 },
+  clearOnly: { formats: ['rgba8unorm', 'rgba32uint', 'r32sint'], draw: false },
+};
+
+async function run(device, name, layerOnly) {
+  const { formats, states = [], second, discard, samples = 1, draw = true } = CASES[name],
+    // Trailing empty attachments the pipeline lacks, which WebGPU ignores; native Firefox 161 refuses them
+    // (KB-FF-TRAILNULL1), so the reference draws that case without them.
+    passExtra = (layerOnly && CASES[name].passExtra) || 0;
+  const module = device.createShaderModule({ code: shader(formats) });
+  const pipeline = (list) =>
+    device.createRenderPipelineAsync({
+      layout: 'auto',
+      vertex: { module },
+      fragment: { module, targets: formats.map((format, i) => format && { format, ...list[i] }) },
+      multisample: { count: samples },
+    });
+  const first = await pipeline(states), other = second && (await pipeline(second));
+  const size = [SIZE, SIZE];
+  const textures = formats.map((format) =>
+    format && device.createTexture({ size, format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }));
+  const multi = formats.map((format) =>
+    format && samples > 1 && device.createTexture({ size, format, sampleCount: samples, usage: GPUTextureUsage.RENDER_ATTACHMENT }));
+  const attachments = (loadOp, discarded) => [
+    ...textures.map((t, i) => t && {
+      view: (multi[i] || t).createView(),
+      ...(multi[i] ? { resolveTarget: t.createView() } : {}),
+      loadOp,
+      // Clear colours differ per target and fit every format.
+      clearValue: formats[i].endsWith('int') ? [3 + i, 4 + i, 5 + i, 6 + i] : [0.125 * (i % 4), 0.25, 0.375, 0.5],
+      storeOp: discarded === i ? 'discard' : 'store',
+    }),
+    ...Array(passExtra).fill(null),
+  ];
+  const encoder = device.createCommandEncoder();
+  const record = (loadOp, p, discarded) => {
+    const pass = encoder.beginRenderPass({ colorAttachments: attachments(loadOp, discarded) });
+    if (p) {
+      pass.setPipeline(p);
+      pass.draw(3);
+    }
+    pass.end();
+  };
+  record('clear', draw && first, discard);
+  if (second) record('load', other);
+  if (discard !== undefined) record('load');
+  const buffers = textures.map((t, i) => {
+    if (!t) return null;
+    const bytesPerRow = 256, buffer = device.createBuffer({ size: bytesPerRow * SIZE, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    encoder.copyTextureToBuffer({ texture: t }, { buffer, bytesPerRow }, size);
+    return [buffer, BYTES[formats[i]] * SIZE];
+  });
+  device.queue.submit([encoder.finish()]);
+  const out = [];
+  for (const entry of buffers) {
+    if (!entry) { out.push(null); continue; }
+    const [buffer, width] = entry;
+    await buffer.mapAsync(GPUMapMode.READ);
+    const all = new Uint8Array(buffer.getMappedRange()), bytes = [];
+    for (let y = 0; y < SIZE; y++) bytes.push(...all.slice(y * 256, y * 256 + width));
+    out.push(bytes);
+    buffer.destroy();
+  }
+  for (const t of [...textures, ...multi]) if (t) t.destroy();
+  return out;
+}
+
+async function all(gpu, layerOnly = false) {
+  const adapter = await gpu.requestAdapter();
+  const device = await adapter.requestDevice({ requiredLimits: { maxColorAttachmentBytesPerSample: adapter.limits.maxColorAttachmentBytesPerSample } });
+  const errors = [], results = {};
+  device.addEventListener('uncapturederror', (e) => errors.push(e.error.message));
+  for (const name of Object.keys(CASES)) {
+    device.pushErrorScope('validation');
+    results[name] = await run(device, name, layerOnly);
+    const error = await device.popErrorScope();
+    if (error) errors.push(`${name}: ${error.message}`);
+  }
+  device.destroy();
+  return { results, errors };
+}
+
+let layer;
+const compat = () => (layer ??= createCompatGPU());
+
+window.check = {
+  native: () => all(navigator.gpu),
+  compat: () => all(compat(), true),
+  // One program of several targets alone, for the browser's trace of its pixel shader compiles.
+  one: async (name) => {
+    const device = await (await compat().requestAdapter()).requestDevice();
+    await run(device, name);
+    device.destroy();
+  },
+};
+window.ready = true;
+</script>
+</body>
+</html>

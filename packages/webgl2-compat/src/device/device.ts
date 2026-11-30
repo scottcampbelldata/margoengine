@@ -497,6 +497,12 @@ export class CompatDevice extends EventTarget {
   readback: typeof import('./readback.js') | null = null;
   private readbackLoad: Promise<void> | null = null;
 
+  /**
+   * @internal The draw buffers a program may be given where the back end compiles its pixel shader for one output at
+   * link (ANGLE Direct3D 11, link-output.ts movedTarget); 0 on every other back end.
+   */
+  readonly outputSlots: number;
+
   constructor(
     readonly gl: WebGL2RenderingContext,
     readonly adapter: CompatAdapter,
@@ -524,6 +530,10 @@ export class CompatDevice extends EventTarget {
       maxBufferSize: raised('maxBufferSize'),
     });
     this.adapterInfo = adapter.info;
+    const { renderer, limits } = adapter.capabilities;
+    this.outputSlots = /Direct3D|D3D11/.test(renderer)
+      ? Math.min(limits.MAX_DRAW_BUFFERS, limits.MAX_COLOR_ATTACHMENTS, 8)
+      : 0;
     this.cpuWorkBudget = adapter.cpuWorkBudget;
     this.objects = new GLObjects(gl);
     this.ext = extensions(gl);

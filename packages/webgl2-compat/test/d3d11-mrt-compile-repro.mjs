@@ -10,6 +10,7 @@
 // and prints every pixel shader D3DCompile in it: its thread, time and the render targets it was compiled for.
 import { chromium } from '@playwright/test';
 import { closeAll } from '../../../scripts/support/shutdown.mjs';
+import { pixelCompiles } from './support/pixel-compiles.mjs';
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -26,23 +27,6 @@ const limit = setTimeout(() => {
   console.error('d3d11-mrt-compile-repro exceeded its 9 minute limit');
   process.exit(1); // process.exit: the watchdog ends a run that is still going past its hard limit
 }, 540_000);
-
-// The trace's pixel shader compiles (ANGLE's D3DCompile events, whose `source` argument is the HLSL): the thread each
-// ran on, its time and the render targets (SV_TARGETn) its output struct declares, in the order they ran.
-function pixelCompiles(trace) {
-  const events = JSON.parse(trace).traceEvents ?? [],
-    threads = new Map();
-  for (const e of events)
-    if (e.ph === 'M' && e.name === 'thread_name') threads.set(`${e.pid}:${e.tid}`, e.args?.name ?? '?');
-  return events
-    .filter((e) => e.ph === 'X' && e.name === 'D3DCompile' && /SV_TARGET/i.test(e.args?.source ?? ''))
-    .sort((a, b) => a.ts - b.ts)
-    .map((e) => ({
-      thread: threads.get(`${e.pid}:${e.tid}`) ?? `${e.tid}`,
-      ms: Math.round(e.dur / 1000),
-      targets: new Set(e.args.source.match(/SV_TARGET\d*/gi).map((t) => t.toUpperCase())).size,
-    }));
-}
 
 const t0 = performance.now(),
   at = () => `${((performance.now() - t0) / 1000).toFixed(1)} s`;

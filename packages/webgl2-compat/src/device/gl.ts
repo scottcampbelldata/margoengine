@@ -117,6 +117,8 @@ export class GLState {
   private ubo = new Float64Array(0);
   private readonly units: { target: number; texture: WebGLTexture | null; sampler: WebGLSampler | null }[] = [];
   private active = -1;
+  /** Whether a draw buffer's blend switch may differ from draw buffer 0's (set one buffer at a time). */
+  private blendSplit = false;
   /** State changes asked for and those the cache found already in place (no GL call made), for the hit rate. */
   readonly counts = { requests: 0, hits: 0 };
 
@@ -199,6 +201,27 @@ export class GLState {
     if (this.hit(this.blends[i + 1] === key)) return false;
     this.blends[i + 1] = key;
     return true;
+  }
+  /**
+   * Switches blending for every draw buffer. Chromium drops an enable or disable that leaves draw buffer 0's switch as
+   * it is, so after a switch of one buffer (blendOne) the other buffers would keep theirs (Chrome and Edge 158 on ANGLE
+   * Direct3D 11 and Vulkan, RTX A6000; KB-COMPAT-BLENDALL1): then both are sent, and the second always changes it.
+   */
+  blendAll(on: boolean): void {
+    const gl = this.gl;
+    if (this.blendSplit) {
+      this.blendSplit = false;
+      if (on) gl.disable(gl.BLEND);
+      else gl.enable(gl.BLEND);
+    }
+    if (on) gl.enable(gl.BLEND);
+    else gl.disable(gl.BLEND);
+  }
+  /** Switches blending for draw buffer `i` alone (OES_draw_buffers_indexed). */
+  blendOne(indexed: NonNullable<Extensions['indexed']>, i: number, on: boolean): void {
+    this.blendSplit = true;
+    if (on) indexed.enableiOES(this.gl.BLEND, i);
+    else indexed.disableiOES(this.gl.BLEND, i);
   }
   /** Drops the cached blend state of draw buffer `i` (-1 for the GL-wide one). */
   forgetBlend(i: number): void {

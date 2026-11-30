@@ -197,7 +197,10 @@ console.log(depthStencil.depthBiasClamp); // zero works without the clamp extens
   groups, render pipelines (async creation waits for `KHR_parallel_shader_compile`, and on ANGLE Direct3D 11 for one
   draw into 1 x 1 throwaway copies of a pipeline's own colour targets, or a 1 x 1 depth-stencil buffer when it has
   none: that back end compiles the pixel shader at the first draw that rasterizes, so a first frame would otherwise
-  wait for it; while one pipeline's warm draw is on the GPU, the next linked program waits to read its link status and
+  wait for it; that back end also compiles at link the pixel shader of colour output 0 alone, so a pipeline with several
+  targets keeps location 0 for a constant there and draws its target 0 into the draw buffer past the last one, which
+  compiles its outputs once (a pipeline with 8 targets has no draw buffer free and compiles them twice); while one
+  pipeline's warm draw is on the GPU, the next linked program waits to read its link status and
   bindings, synchronous calls that would hold the page's thread until the GPU thread finished that compile; a
   synchronous `createRenderPipeline` or `createComputePipeline` with that extension reads no link status in the call,
   so pipelines made together link side by side, and is checked at its first draw or dispatch, by the pop of the

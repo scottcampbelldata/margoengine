@@ -10,6 +10,7 @@ import type { CompatDevice, FramebufferRecord } from './device.js';
 import { S } from './gl.js';
 import { fence, fenceDone } from './tasks.js';
 import { drawnClear } from './fresh-clears.js';
+import { drawBufferOf, linkOutput, movedTarget } from './link-output.js';
 import { type BoundGroup, CompatComputePassEncoder, type CompatComputePipeline, layoutEntry } from './compute.js';
 import { ColorSnap, OP, Tape, type TapePool } from './tape.js';
 import {
@@ -266,13 +267,15 @@ export class LinkedProgram {
     const device = this.device,
       gl = device.gl;
     if (this.warmFence === undefined) {
-      // A target with write mask 0 has its draw buffer off at every draw (CompatRenderPipeline.splits), so off here too.
-      const colours = targets.flatMap((t, i) => (t && t.writeMask !== 0 ? [i] : []));
-      if (this.refusal !== '' || device.destroyed || !/Direct3D|D3D11/.test(device.adapter.capabilities.renderer)) {
+      // A target with write mask 0 has its draw buffer off at every draw (CompatRenderPipeline.splits), so off here
+      // too. Each target warms the draw buffer its passes give it (movedTarget).
+      const moved = movedTarget(targets, device.outputSlots),
+        colours = targets.flatMap((t, i) => (t && t.writeMask !== 0 ? [drawBufferOf(i, moved)] : []));
+      if (this.refusal !== '' || device.destroyed || !device.outputSlots) {
         this.warmFence = null;
         return true;
       }
-      this.warmFence = this.warmDraw(colours, targets.length);
+      this.warmFence = this.warmDraw(colours, Math.max(targets.length, moved && moved + 1));
       if (this.warmFence) {
         let set = warming.get(device);
         if (!set) warming.set(device, (set = new Set()));
@@ -499,6 +502,8 @@ export class CompatRenderPipeline {
    * time with only that group's draw buffers on. Null when one draw does.
    */
   readonly splits: number[][] | null = null;
+  /** @internal The draw buffer target 0 draws into when it is not its own (link-output.ts movedTarget), else 0. */
+  readonly moved: number;
   /** @internal Sets per-draw uniforms of a program the device built itself (the compute tiers). */
   onDraw: (() => void) | null = null;
   private done = false;
@@ -527,6 +532,7 @@ export class CompatRenderPipeline {
     this.targets = [...(descriptor.fragment?.targets ?? [])].map((t) =>
       t ? { blend: t.blend, writeMask: t.writeMask ?? 0xf } : null,
     );
+    this.moved = movedTarget(this.targets, device.outputSlots);
     // A src1 factor needs dual-source-blending on the device (WebGPU createRenderPipeline validation).
     const src1 = (f: string | undefined) => !!f && f.includes('src1'),
       dualMissing =
@@ -623,6 +629,9 @@ export class CompatRenderPipeline {
         },
       };
     }
+    // One Direct3D pixel shader compile for a program with several targets (link-output.ts).
+    const linked = linkOutput(this.glsl.fragment, this.targets, device.outputSlots);
+    if (linked !== this.glsl.fragment) this.glsl = { ...this.glsl, fragment: linked };
     // Each stage's texture units, counted from the translation before anything links (KB-BOUNCE-COMPATUNITS1 step 3).
     if (!prebuilt) {
       const over = programUnits(this.glsl, device.adapter.capabilities.limits).over;
@@ -1527,6 +1536,8 @@ interface PassState {
   fbo: WebGLFramebuffer;
   /** Per colour attachment: the 3D slice and the 2D stand-in drawn in its place (see Replayer.standIn), or null. */
   readonly standIns: ([Sub, Sub] | null)[];
+  /** The draw buffer colour attachment 0 is at when it is not its own (link-output.ts movedTarget), else 0. */
+  moved: number;
   width: number;
   height: number;
   pipeline: CompatRenderPipeline | null;
@@ -1571,6 +1582,7 @@ export class Replayer {
     // backing store, and the next pass of more grew a new one (KB-COMPAT-FRAMEALLOC1). Entries past a pass's
     // attachment count are not read.
     standIns: new Array<[Sub, Sub] | null>(MAX_COLORS).fill(null),
+    moved: 0,
     width: 1,
     height: 1,
     pipeline: null,
@@ -2573,8 +2585,15 @@ export class Replayer {
       const r = cs[i]?.resolveTarget;
       if (r?.texture.primary) this.prepare(r, 0);
     }
-    const fbo = this.framebuffer(colors, n, depth);
-    for (let i = 0; i < n; i++) colors[i] = null;
+    // Target 0 attached at the draw buffer the pass's pipelines write it to (link-output.ts movedTarget).
+    const moved = movedTarget(cs, this.device.outputSlots),
+      points = moved ? Math.max(n, moved + 1) : n;
+    if (moved) {
+      colors[moved] = colors[0];
+      colors[0] = null;
+    }
+    const fbo = this.framebuffer(colors, points, depth);
+    for (let i = 0; i < points; i++) colors[i] = null;
     let first = desc.depth?.view;
     for (let i = 0; i < n; i++) {
       const c = cs[i];
@@ -2587,6 +2606,7 @@ export class Replayer {
       height = first ? Math.max(1, first.texture.height >> first.baseMipLevel) : 1;
     pass.desc = desc;
     pass.fbo = fbo;
+    pass.moved = moved;
     pass.width = width;
     pass.height = height;
     pass.pipeline = pass.applied = null;
@@ -2610,21 +2630,22 @@ export class Replayer {
       if (!clear) continue;
       if (this.drawsClears(t.info, t.mipLevelCount, t.depthOrArrayLayers)) {
         // Rounded to the target's steps first: the export may narrow the float otherwise than a clear (drawnClear).
-        this.drawClear(i, drawnClear(t.format, clear), width, height, this.drawBuffersOf(cs));
+        const value = drawnClear(t.format, clear);
+        this.drawClear(drawBufferOf(i, moved), value, width, height, this.drawBuffersOf(cs));
         drew = true;
       } else if (t.info.kind === 'uint') {
         // Typed arrays convert as `>>> 0` and `| 0` do.
         const v = this.clearUint;
         for (let k = 0; k < 4; k++) v[k] = clear[k];
-        gl.clearBufferuiv(gl.COLOR, i, v);
+        gl.clearBufferuiv(gl.COLOR, drawBufferOf(i, moved), v);
       } else if (t.info.kind === 'sint') {
         const v = this.clearInt;
         for (let k = 0; k < 4; k++) v[k] = clear[k];
-        gl.clearBufferiv(gl.COLOR, i, v);
+        gl.clearBufferiv(gl.COLOR, drawBufferOf(i, moved), v);
       } else {
         const v = this.clearFloat;
         for (let k = 0; k < 4; k++) v[k] = clear[k];
-        gl.clearBufferfv(gl.COLOR, i, v);
+        gl.clearBufferfv(gl.COLOR, drawBufferOf(i, moved), v);
       }
     }
     // The clear draws keep the pass's viewport (the attachment size) but turn the scissor test off.
@@ -2648,10 +2669,20 @@ export class Replayer {
     }
   }
 
-  /** The draw buffer list of a pass's colour attachments (a closure in beginPass would cost a context per pass). */
-  private drawBuffersOf(cs: readonly (ColorAttachment | null)[]): number[] {
-    const gl = this.gl;
-    return cs.map((a, k) => (a ? gl.COLOR_ATTACHMENT0 + k : gl.NONE));
+  /**
+   * The draw buffer list of the running pass's colour attachments `cs` (those of `group` alone, when given), in the
+   * reused list: each attachment at its draw buffer (movedTarget).
+   */
+  private drawBuffersOf(cs: readonly (ColorAttachment | null)[], group?: readonly number[]): number[] {
+    const gl = this.gl,
+      moved = this.passState.moved,
+      buffers = this.drawList;
+    buffers.length = moved ? Math.max(cs.length, moved + 1) : cs.length;
+    for (let k = 0; k < buffers.length; k++) {
+      const i = drawBufferOf(k, moved);
+      buffers[k] = cs[i] && (!group || group.includes(i)) ? gl.COLOR_ATTACHMENT0 + k : gl.NONE;
+    }
+    return buffers;
   }
 
   /** Unbinds the pass's bind groups, vertex buffers and index buffer, keeping their slot objects. */
@@ -2718,7 +2749,8 @@ export class Replayer {
     // The attachments to invalidate, in attachment order, in the reused list of that length.
     const list = (this.discards[discards] ??= new Array(discards).fill(0));
     let k = 0;
-    for (let i = 0; i < cs.length; i++) if (cs[i]?.storeOp === 'discard') list[k++] = gl.COLOR_ATTACHMENT0 + i;
+    for (let i = 0; i < cs.length; i++)
+      if (cs[i]?.storeOp === 'discard') list[k++] = gl.COLOR_ATTACHMENT0 + drawBufferOf(i, pass.moved);
     if (depthPoint) list[k++] = depthPoint;
     this.device.state.bindDrawFramebuffer(pass.fbo);
     gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, list);
@@ -2970,7 +3002,7 @@ export class Replayer {
       s.forget(S.colorMaskAt, 8);
       for (let i = 0; i < 8; i++) s.forgetBlend(i);
     } else {
-      for (let i = 0; i < targets.length; i++) this.applyTarget(i, targets[i]);
+      for (let i = 0; i < targets.length; i++) this.applyTarget(drawBufferOf(i, p.moved), targets[i]);
       s.forget(S.colorMask);
       s.forgetBlend(-1);
     }
@@ -2987,11 +3019,8 @@ export class Replayer {
       else gl.colorMask(!!(m & 1), !!(m & 2), !!(m & 4), !!(m & 8));
     }
     if (!s.blendChanged(i, x.key)) return;
-    if (!indexed) {
-      if (x.blend) gl.enable(gl.BLEND);
-      else gl.disable(gl.BLEND);
-    } else if (x.blend) indexed.enableiOES(gl.BLEND, i);
-    else indexed.disableiOES(gl.BLEND, i);
+    if (!indexed) s.blendAll(x.blend);
+    else s.blendOne(indexed, i, x.blend);
     if (!x.blend) return;
     if (!indexed) {
       gl.blendEquationSeparate(x.colorOp, x.alphaOp);
@@ -3344,14 +3373,8 @@ export class Replayer {
   private splitGroup(p: CompatRenderPipeline, g: number): void {
     const pass = this.pass;
     if (!p.splits || !pass) return;
-    const gl = this.gl,
-      group = p.splits[g],
-      colors = pass.desc.colors,
-      buffers = this.drawList;
-    buffers.length = colors.length;
-    for (let i = 0; i < colors.length; i++)
-      buffers[i] = colors[i] && group.includes(i) ? gl.COLOR_ATTACHMENT0 + i : gl.NONE;
-    gl.drawBuffers(buffers);
+    const group = p.splits[g];
+    this.gl.drawBuffers(this.drawBuffersOf(pass.desc.colors, group));
     this.applyTargets(p, group[0]);
   }
 
@@ -3359,12 +3382,7 @@ export class Replayer {
   private splitEnd(p: CompatRenderPipeline): void {
     const pass = this.pass;
     if (!p.splits || !pass) return;
-    const gl = this.gl,
-      colors = pass.desc.colors,
-      buffers = this.drawList;
-    buffers.length = colors.length;
-    for (let i = 0; i < colors.length; i++) buffers[i] = colors[i] ? gl.COLOR_ATTACHMENT0 + i : gl.NONE;
-    gl.drawBuffers(buffers);
+    this.gl.drawBuffers(this.drawBuffersOf(pass.desc.colors));
     pass.applied = null;
   }
 
@@ -3462,7 +3480,7 @@ export class Replayer {
     s.enable(gl.POLYGON_OFFSET_FILL, false);
     s.enable(gl.SAMPLE_ALPHA_TO_COVERAGE, false);
     s.enable(gl.SCISSOR_TEST, false);
-    if (s.blendChanged(-1, 'off')) gl.disable(gl.BLEND);
+    if (s.blendChanged(-1, 'off')) s.blendAll(false);
     for (let i = 0; i < 8; i++) s.forgetBlend(i);
     s.viewport(0, 0, w, ht);
   }
