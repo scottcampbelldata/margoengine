@@ -4692,6 +4692,11 @@ sea's pair sum, two pairs to an f64x2 lane. Every query gives the bits `new Spec
 height, the normal and the surface velocity), split among `threads` participants (1, the default, 2 or 4; helpers need
 shared Wasm memory: Node, or a cross-origin isolated browser). `readNativeWork()` gives the work of the last query, per
 participant: places, linear wave terms, pair terms and the pair terms done in lanes. Dispose the sea when done (`using`).
+`pressures(points, count, t, out)` answers a batch of x, y, z points with `pressure`'s bits, split the same way, and
+`elevations(places, count, t, out)` a batch of x, z places with `elevation`'s; at order 1
+the kernel sums a height or pressure point's waves two to an f64x2 lane pair (pinned cos and exp lane by lane, each lane
+the scalar function's bits, the terms added in wave order), and stages each wave's 1 + e^(-2 k D) once
+(`tests/sea-pressure-batch.test.js`).
 
 ```ts
 import {SpectralSea} from 'margoengine/physics/sea';
@@ -4710,6 +4715,13 @@ const places = Float64Array.of(0, 0, 10, 5, -20, 3); // three x, z pairs, m
 const surface = sea.sampleMany(places, 12); // 21 numbers
 console.log(surface[0] === sea.sample(0, 0, 12).height); // true
 console.log(sea.readNativeWork()?.points); // 1: the last query was one sample
+const under = Float64Array.of(0, -2, 0, 10, -5, 5); // two x, y, z points, m
+const pressures = new Float64Array(2);
+sea.pressures(under, 2, 12, pressures);
+console.log(pressures[1] === sea.pressure(10, -5, 5, 12)); // true
+const heights = new Float64Array(3);
+sea.elevations(places, 3, 12, heights);
+console.log(heights[2] === sea.elevation(-20, 3, 12)); // true
 ```
 
 ### Wakes: the water a hull pushes (`WakeSolver`, `@margoengine/physics/sea`)
@@ -5037,6 +5049,11 @@ leaves the accepted loads, wake sources and histories intact.
 - **The hull** is a closed triangle mesh in the body's frame, wound outward. Each triangle is cut where the sea's surface crosses it (the linear cut, then two secant steps on the surface). The wet pieces are integrated by Dunavant's six-point rule, which is exact for the hydrostatic force and moment.
 - **The sea** is the framework's sea surface, `SpectralSea` from `@margoengine/physics/sea` (the wave solver's spectrum as a sum of waves; measured: in its long swell a box rides up and down within 0.04 percent of the frequency-domain answer), made in the hull solver's origin cell (another cell is refused, naming the fix); or anything with `elevation(x, z, t)`, and optionally `pressure(x, y, z, t)`: the hydrostatic pressure plus the waves' dynamic pressure, stretched to 0 at the surface (Wheeler). Without it, the water is still to its local surface, rho g (eta - y). The pressure over the instantaneous wetted surface is the nonlinear Froude-Krylov load. `density` is the sea's, default sea water.
 - **`wettedLoads(mesh, pose, sea, t, about)`** gives the same force, moment and wetted area for one hull at one instant.
+  It asks the sea for the height at all the corners in one call, then for each of the two secant steps of all the
+  waterline cuts in one call, when the sea has `elevations(places, count, t, out)` (x, z pairs in, one height a place
+  out, each the bits `elevation` gives it); it then cuts every wet piece and asks for the pressure at all their
+  quadrature points in one call when the sea has `pressures(points, count, t, out)` (x, y, z triples in, one pressure a
+  point out, each the bits `pressure` gives it). `SpectralSea` has both; a native sea sums each batch on its helpers.
 
 Use `bakeHullSlamming(mesh, {density, stations, levels, threads, signal})` to prepare the same Wagner section tables in
 Rust Wasm. Defaults are 1025 kg/m³, 24 stations, 48 height levels and one participant. With `threads: 2` or `4`,
@@ -5573,7 +5590,8 @@ hull into stations by planes across its length (the body's x; about 170 frame ba
 added to the station it acts in: `addWeight` (the weight curve, mass items over x ranges or at points, with the hull's
 inertia when it moves), `addSea` (the water's pressure on each station's strip of the hull, by the seakeeping entry's own
 `wettedLoads`, waves included; it asks the sea's height once for each distinct place in a call, so the sea's
-`elevation` must depend on the place and the time alone), `addFloodWater` (each compartment's water at its level, from the HullSolver's
+`elevation` must depend on the place and the time alone, the new places of a call in `elevations` batches where the
+sea has one, and the pressure at every strip's quadrature points in one `pressures` batch where the sea has one), `addFloodWater` (each compartment's water at its level, from the HullSolver's
 `floodedCompartments`), `addDeckWater` (green water from `deckSurface`), `addSlamming` (the HullSolver's own Wagner slam
 force from `slamStations`) and `addPointLoad` (grounding and soil contact). `sectionLoads` sums them into six words an
 edge, `[N, Vy, Vz, T, My, Mz]`: the resultant of everything on the part with smaller x about a point on the edge (body

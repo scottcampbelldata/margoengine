@@ -1,5 +1,24 @@
 # Performance history: losses, causes and fixes
 
+## Physics sea: a hull's water load asked the native sea one point at a time (2026-11-30, fixed)
+
+- **Loss:** the Edmund Fitzgerald theory runs (`HullSolver` plus the hull girder's `addSea` on a 160 m laker in a
+  7.62 m JONSWAP storm, `SpectralSea.load`) took about 14 s of wall time a simulated second, so a full storm of
+  13,600 s needed about two days. A CPU profile of a 5 s slice put 83 % of the time in the native sea's one-point
+  queries (pressure 75 %, height 9 %).
+- **Cause:** `wettedLoads` asked `pressure` and `elevation` once a quadrature point, corner and secant step, each a
+  separate Wasm call on the caller, and the kernel summed the waves one at a time and recomputed each wave's
+  1 + e^(-2 k D) at every point.
+- **Fix:** `SpectralSea.pressures` and `SpectralSea.elevations` answer batches on the sea's participants;
+  `wettedLoads` and `addSea` ask the heights of all corners in one batch, each of the two secant steps of all waterline
+  cuts in one batch and the pressures of all quadrature points in one batch; at order 1 the kernel sums two waves to an
+  f64x2 lane pair with pinned cos and exp lane by lane, adding the terms in wave order, and stages the bottom factor
+  once a wave. Same bits at every point (`tests/sea-pressure-batch.test.js`). Measured on the workstation with five
+  theory runs loading it, the NTSB run resumed from its 240 s checkpoint, old and new taking turns in one process,
+  2 rounds, minimums: to 245 s 67.3 to 16.8 s (4 participants; 34.4 s on 1) with pressure batching and lanes, then
+  with height batching too, to 250 s 159.7 to 33.5 s (4.8 times), with identical bakes and state hashes in every round.
+  Method in [reproduce.md](reproduce.md#fitzgerald-theory-run-slice-2026-11-30).
+
 ## WebGL2 layer: the path tracer compiled kernels its first image never ran (2026-11-30, KB-VPT-COLDWASTE1)
 
 - **Loss:** on native Firefox 161 the composition scene c2-013 at 4x spent about 20 s of 60 s of compile on the

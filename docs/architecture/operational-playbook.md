@@ -90,6 +90,19 @@ arena lists, which see the scratch columns, were regenerated. `kernel/examples/p
 kernel's own phase clock (its hand copy of the step had fallen behind and its twin check stopped every run). Missing: wall-clock
 gain, deferred to the quiet speed phase; batches across islands; joint rows in lanes.
 
+### Section 5 evidence: the sea kernel's batches and two-wave lanes (2026-11-30)
+
+The sea-surface kernel (`physics/sea-surface-kernel/src/lib.rs`, `lanes.rs`) sums an order-1 height or pressure point's
+waves two to an f64x2 lane pair: kernel-common's pinned `cos` and `exp` and surface.ts `turn`, step for step in each lane
+(no fused multiply-add in Wasm; a lane outside the plain range hands both lanes to the scalar functions), the terms added
+in wave order, and each wave's 1 + e^(-2 k D) staged once (`sea_surface_stage`; recomputed a point over a varying current).
+`SpectralSea.pressures` and `elevations` answer batches on the participants, and `wettedLoads` and the hull girder's
+`addSea` ask them a batch at a time. Evidence: `packages/physics/tests/sea-pressure-batch.test.js` (every point's bits
+against the TypeScript sea on 1, 2 and 4 participants in seven seas, the old one-point load sum's bits, batch counts),
+`tests/sea-native.test.js`, and a paired A/B of a Fitzgerald theory run slice with identical state hashes, 4.8 times
+faster (`docs/whitepaper/perf-history.md`). Missing: lanes for order 2 and for the surface and water queries; the
+`NonlinearSea` path is not batched.
+
 ### Section 5 evidence: friction through a bounce in the rigid kernel, against measured material pairs (2026-11-27)
 
 The rigid kernel's strike (`physics/kernel/src/solver.rs`, `solve_impacts` and `collide_pairwise`) now solves friction in the cone

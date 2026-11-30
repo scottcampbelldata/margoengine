@@ -37,7 +37,7 @@ import {
   type Vec3,
   type WettedDrag,
   type WettedLoads,
-  wettedLoads,
+  wettedLoadsMany,
 } from '../seakeeping/wetted.js';
 import { volumeBelow } from '../seakeeping/flooding.js';
 import { type SlamStation, slamSlope } from '../seakeeping/slamming.js';
@@ -358,6 +358,8 @@ class SurfaceHeights {
   private filled = 0;
   private readonly pair = new Float64Array(2);
   private readonly bits = new Uint32Array(this.pair.buffer);
+  private asked = new Float64Array(0);
+  private answers = new Float64Array(0);
 
   /** Empties the table for a new time, with room for about `places` places before it grows. */
   start(places: number): void {
@@ -428,6 +430,57 @@ class SurfaceHeights {
     return h;
   }
 
+  /**
+   * The surface's heights at `count` places (x, z pairs) at `t` into `out`: the stored ones where a place was asked
+   * before, the rest from `sea` in one batch (its `elevations` where it has one), each new place asked once.
+   */
+  heights(sea: SeaQuery, places: Float64Array, count: number, t: number, out: Float64Array): void {
+    if (2 * count > this.asked.length) this.asked = new Float64Array(2 * Math.max(count, this.asked.length));
+    const asked = this.asked;
+    let fresh = 0;
+    for (let i = 0; i < count; i++) {
+      const x = places[2 * i]!,
+        z = places[2 * i + 1]!,
+        slot = this.find(x, z);
+      if (slot >= 0) {
+        out[i] = this.values[slot]!;
+        continue;
+      }
+      // A new place: held with NaN until the batch answers it, so a repeat in this batch is not asked again.
+      if (4 * (this.filled + 1) > 3 * (this.mask + 1)) this.grow();
+      this.pair[0] = x;
+      this.pair[1] = z;
+      this.insert(NaN);
+      asked[2 * fresh] = x;
+      asked[2 * fresh + 1] = z;
+      fresh++;
+      out[i] = NaN;
+    }
+    if (fresh === 0) return;
+    if (fresh > this.answers.length) this.answers = new Float64Array(Math.max(fresh, 2 * this.answers.length));
+    const answers = this.answers;
+    if (sea.elevations) sea.elevations(asked, fresh, t, answers);
+    else for (let j = 0; j < fresh; j++) answers[j] = sea.elevation(asked[2 * j]!, asked[2 * j + 1]!, t);
+    for (let j = 0; j < fresh; j++) this.values[this.find(asked[2 * j]!, asked[2 * j + 1]!)] = answers[j]!;
+    for (let i = 0; i < count; i++)
+      if (Number.isNaN(out[i])) out[i] = this.values[this.find(places[2 * i]!, places[2 * i + 1]!)]!;
+  }
+
+  // The slot holding place (x, z), or -1.
+  private find(x: number, z: number): number {
+    const p = this.pair,
+      w = this.bits,
+      keys = this.keys,
+      now = this.generation;
+    p[0] = x;
+    p[1] = z;
+    for (let slot = this.home(); this.stamps[slot] === now; slot = (slot + 1) & this.mask) {
+      const k = 4 * slot;
+      if (keys[k] === w[0] && keys[k + 1] === w[1] && keys[k + 2] === w[2] && keys[k + 3] === w[3]) return slot;
+    }
+    return -1;
+  }
+
   // Moves every stored place into a table twice the size.
   private grow(): void {
     const { keys, values, stamps, generation } = this,
@@ -477,14 +530,29 @@ export function addSea(
       ? {
           density,
           elevation: (x, z, time) => table.height(sea, x, z, time),
+          elevations: (places, count, time, into) => table.heights(sea, places, count, time, into),
           pressure: (x, y, z, time) => sea.pressure!(x, y, z, time),
+          pressures: sea.pressures && ((points, count, time, into) => sea.pressures!(points, count, time, into)),
         }
-      : { density, elevation: (x, z, time) => table.height(sea, x, z, time) };
-  const out: WettedLoads = { force: [0, 0, 0], torque: [0, 0, 0], area: 0 };
+      : {
+          density,
+          elevation: (x, z, time) => table.height(sea, x, z, time),
+          elevations: (places, count, time, into) => table.heights(sea, places, count, time, into),
+        };
+  // Every strip's pieces at once, so the sea answers all their quadrature points in one batch (`wettedLoadsMany`): the
+  // same bits as one `wettedLoads` a strip.
+  const meshes: HullMesh[] = [],
+    buckets: number[] = [];
   strips.forEach((strip, b) => {
     if (strip.indices.length === 0) return;
-    wettedLoads(strip, pose, remembered, t, pose.position, out, drag);
-    const f = unrotate(pose.rotation, out.force),
+    meshes.push(strip);
+    buckets.push(b);
+  });
+  const outs = meshes.map((): WettedLoads => ({ force: [0, 0, 0], torque: [0, 0, 0], area: 0 }));
+  wettedLoadsMany(meshes, pose, remembered, t, pose.position, outs, drag);
+  outs.forEach((out, s) => {
+    const b = buckets[s]!,
+      f = unrotate(pose.rotation, out.force),
       m = unrotate(pose.rotation, out.torque);
     for (let i = 0; i < 3; i++) {
       loads.force[3 * b + i]! += f[i]!;

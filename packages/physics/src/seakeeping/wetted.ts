@@ -25,10 +25,22 @@ export interface SeaQuery {
   /** The height of the water's surface over (x, z) at time t. */
   elevation(x: number, z: number, t: number): number;
   /**
+   * The surface's height at `count` places at time t, each the bits {@link SeaQuery.elevation} gives it: `places` holds
+   * x, z pairs, `out` takes one height a place. Optional, for a sea that answers many places faster in one call (a native
+   * sea's batch); {@link wettedLoads} asks it for all of a call's corners at once, then for each secant step of its cuts.
+   */
+  elevations?(places: Float64Array, count: number, t: number, out: Float64Array): void;
+  /**
    * The gauge pressure of the water (Pa) at (x, y, z) under the surface at time t: hydrostatic plus the waves' dynamic
    * pressure, 0 at the surface. Left out, the water is still to its local surface: rho g (eta - y).
    */
   pressure?(x: number, y: number, z: number, t: number): number;
+  /**
+   * The pressure at `count` points at time t, each the bits {@link SeaQuery.pressure} gives it: `points` holds x, y, z
+   * triples, `out` takes one pressure a point. Optional, for a sea that answers many points faster in one call (a native
+   * sea's batch); {@link wettedLoads} asks it for all of a call's quadrature points at once.
+   */
+  pressures?(points: Float64Array, count: number, t: number, out: Float64Array): void;
   /** The water's density, kg/m^3 (default sea water, 1025). */
   readonly density?: number;
 }
@@ -115,88 +127,95 @@ export function wettedLoads(
   cavityNormal?: Vec3,
 ): WettedLoads {
   const loads = out ?? { force: [0, 0, 0], torque: [0, 0, 0], area: 0 };
-  loads.force[0] = loads.force[1] = loads.force[2] = 0;
-  loads.torque[0] = loads.torque[1] = loads.torque[2] = 0;
-  loads.area = 0;
-  const { vertices, indices } = hull,
-    rho = sea.density ?? SEA_WATER,
-    count = vertices.length / 3,
-    world = new Float64Array(vertices.length),
-    height = new Float64Array(count);
-  for (let i = 0; i < count; i++) {
-    const p = rotate(pose.rotation, [vertices[3 * i]!, vertices[3 * i + 1]!, vertices[3 * i + 2]!]);
-    world[3 * i] = p[0] + pose.position[0];
-    world[3 * i + 1] = p[1] + pose.position[1];
-    world[3 * i + 2] = p[2] + pose.position[2];
-    height[i] = world[3 * i + 1]! - sea.elevation(world[3 * i]!, world[3 * i + 2]!, t);
+  wettedLoadsMany([hull], pose, sea, t, about, [loads], drag, cavityNormal);
+  return loads;
+}
+
+// The pieces and quadrature points of a wettedLoadsMany call, grown as needed and reused (a call made from inside another,
+// from a sea's or a drag's callback, takes its own): each piece's three corners, each kept point (six a piece of positive
+// area) and its pressure.
+interface WettedScratch {
+  pieces: Float64Array;
+  points: Float64Array;
+  pressures: Float64Array;
+}
+const freshScratch = (): WettedScratch => ({
+  pieces: new Float64Array(9 * 256),
+  points: new Float64Array(3 * 6 * 256),
+  pressures: new Float64Array(6 * 256),
+});
+const sharedScratch = freshScratch();
+let scratchBusy = false;
+
+/**
+ * {@link wettedLoads} of several meshes at one pose, `outs[m]` taking mesh `m`'s: the same bits as one call a mesh. The
+ * pieces of every mesh are cut first and the pressure at all their quadrature points asked in one go, through the sea's
+ * `pressures` where it has one (a native sea evaluates them in one batch, split among its helpers), then each mesh's
+ * pieces are summed in their own order, each point's pressure the same bits a call a point gives.
+ */
+export function wettedLoadsMany(
+  hulls: readonly HullMesh[],
+  pose: HullPose,
+  sea: SeaQuery,
+  t: number,
+  about: Vec3,
+  outs: readonly WettedLoads[],
+  drag?: WettedDrag,
+  cavityNormal?: Vec3,
+): void {
+  const nested = scratchBusy;
+  scratchBusy = true;
+  try {
+    wettedLoadsInto(nested ? freshScratch() : sharedScratch, hulls, pose, sea, t, about, outs, drag, cavityNormal);
+  } finally {
+    scratchBusy = nested;
   }
-  if ('surfacePiercing' in loads) loads.surfacePiercing = height.some((h) => h < 0) && height.some((h) => h >= 0);
-  const pressure = sea.pressure
-    ? (x: number, y: number, z: number) => sea.pressure!(x, y, z, t)
-    : (x: number, y: number, z: number) => {
-        const below = sea.elevation(x, z, t) - y;
-        return below > 0 ? rho * GRAVITY * below : 0;
-      };
-  const at = (i: number): [number, number, number] => [world[3 * i]!, world[3 * i + 1]!, world[3 * i + 2]!],
-    moving: [number, number, number] = [0, 0, 0];
-  // Where the surface crosses the edge from wet `a` (height ha < 0) to dry `b` (hb >= 0).
-  const cut = (a: Vec3, ha: number, b: Vec3, hb: number): [number, number, number] => {
-    let lo = 0,
-      flo = ha,
-      hi = 1,
-      fhi = hb,
-      s = ha / (ha - hb);
-    for (let step = 0; step < SECANT_STEPS; step++) {
-      const x = a[0] + s * (b[0] - a[0]),
-        y = a[1] + s * (b[1] - a[1]),
-        z = a[2] + s * (b[2] - a[2]),
-        f = y - sea.elevation(x, z, t);
-      if (f < 0) {
-        lo = s;
-        flo = f;
-      } else {
-        hi = s;
-        fhi = f;
-      }
-      if (!(fhi - flo > 0)) break;
-      s = lo - (flo * (hi - lo)) / (fhi - flo);
-    }
-    return [a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1]), a[2] + s * (b[2] - a[2])];
+}
+
+function wettedLoadsInto(
+  scratch: WettedScratch,
+  hulls: readonly HullMesh[],
+  pose: HullPose,
+  sea: SeaQuery,
+  t: number,
+  about: Vec3,
+  outs: readonly WettedLoads[],
+  drag?: WettedDrag,
+  cavityNormal?: Vec3,
+): void {
+  const rho = sea.density ?? SEA_WATER,
+    ends = new Int32Array(hulls.length);
+  let pieces = 0,
+    points = 0,
+    pieceRows = scratch.pieces,
+    pointRows = scratch.points,
+    pressureRows = scratch.pressures;
+  // The sea's height at `count` places (x, z pairs), through its batch where it has one.
+  const heights = (places: Float64Array, count: number, into: Float64Array): void => {
+    if (count === 0) return;
+    if (sea.elevations) sea.elevations(places, count, t, into);
+    else for (let i = 0; i < count; i++) into[i] = sea.elevation(places[2 * i]!, places[2 * i + 1]!, t);
   };
-  const integrate = (p0: Vec3, p1: Vec3, p2: Vec3): void => {
-    // Twice the area times the outward normal.
-    const e1 = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]],
-      e2 = [p2[0] - p0[0], p2[1] - p0[1], p2[2] - p0[2]],
-      nx = e1[1]! * e2[2]! - e1[2]! * e2[1]!,
-      ny = e1[2]! * e2[0]! - e1[0]! * e2[2]!,
-      nz = e1[0]! * e2[1]! - e1[1]! * e2[0]!,
-      length = Math.sqrt(nx * nx + ny * ny + nz * nz);
-    if (!(length > 0)) return;
-    loads.area += length / 2;
-    for (const [u, v, w, weight] of RULE) {
-      const x = u * p0[0] + v * p1[0] + w * p2[0],
-        y = u * p0[1] + v * p1[1] + w * p2[1],
-        z = u * p0[2] + v * p1[2] + w * p2[2];
-      let p = pressure(x, y, z);
-      if (drag) {
-        drag.velocity(x, y, z, moving);
-        const vn = (moving[0] * nx + moving[1] * ny + moving[2] * nz) / length;
-        if (vn > 0) p += 0.5 * rho * drag.coefficient * vn * vn;
-      }
-      // -p n dA: the push of the water into the hull, half the cross product being n dA over the piece.
-      const k = (-weight * p) / 2,
-        fx = k * nx,
-        fy = k * ny,
-        fz = k * nz,
-        rx = x - about[0],
-        ry = y - about[1],
-        rz = z - about[2];
-      loads.force[0] += fx;
-      loads.force[1] += fy;
-      loads.force[2] += fz;
-      loads.torque[0] += ry * fz - rz * fy;
-      loads.torque[1] += rz * fx - rx * fz;
-      loads.torque[2] += rx * fy - ry * fx;
+  // A piece kept: its corners, and its six quadrature points when its area is above 0 (the sum skips the others).
+  const keep = (p0: Vec3, p1: Vec3, p2: Vec3): void => {
+    if (9 * (pieces + 1) > pieceRows.length) pieceRows = scratch.pieces = grown(pieceRows, 9 * (pieces + 1));
+    const at = 9 * pieces++;
+    pieceRows[at] = p0[0];
+    pieceRows[at + 1] = p0[1];
+    pieceRows[at + 2] = p0[2];
+    pieceRows[at + 3] = p1[0];
+    pieceRows[at + 4] = p1[1];
+    pieceRows[at + 5] = p1[2];
+    pieceRows[at + 6] = p2[0];
+    pieceRows[at + 7] = p2[1];
+    pieceRows[at + 8] = p2[2];
+    if (!(normal(pieceRows, at)[3] > 0)) return;
+    if (3 * (points + 6) > pointRows.length) pointRows = scratch.points = grown(pointRows, 3 * (points + 6));
+    for (const [u, v, w] of RULE) {
+      const p = 3 * points++;
+      pointRows[p] = u * p0[0] + v * p1[0] + w * p2[0];
+      pointRows[p + 1] = u * p0[1] + v * p1[1] + w * p2[1];
+      pointRows[p + 2] = u * p0[2] + v * p1[2] + w * p2[2];
     }
   };
   const piece = cavityNormal
@@ -219,40 +238,201 @@ export function wettedLoads(
           previous = vertex;
           before = after;
         }
-        for (let i = 2; i < polygon.length; i++) integrate(polygon[0]!, polygon[i - 1]!, polygon[i]!);
+        for (let i = 2; i < polygon.length; i++) keep(polygon[0]!, polygon[i - 1]!, polygon[i]!);
       }
-    : integrate;
-  for (let k = 0; k + 2 < indices.length; k += 3) {
-    const i = [indices[k]!, indices[k + 1]!, indices[k + 2]!],
-      h = [height[i[0]!]!, height[i[1]!]!, height[i[2]!]!],
-      wet = (h[0]! < 0 ? 1 : 0) + (h[1]! < 0 ? 1 : 0) + (h[2]! < 0 ? 1 : 0);
-    if (wet === 0) continue;
-    const p = [at(i[0]!), at(i[1]!), at(i[2]!)];
-    if (wet === 3) {
-      piece(p[0]!, p[1]!, p[2]!);
-      continue;
-    }
-    // Turn the corners so the odd one out comes first, keeping their order round the triangle (and so the winding).
-    let first = 0;
-    for (let c = 0; c < 3; c++) if (h[c]! < 0 === (wet === 1)) first = c;
-    const a = p[first]!,
-      b = p[(first + 1) % 3]!,
-      c = p[(first + 2) % 3]!,
-      ha = h[first]!,
-      hb = h[(first + 1) % 3]!,
-      hc = h[(first + 2) % 3]!;
-    if (wet === 1) {
-      // Only `a` is wet: the triangle a, ab, ac.
-      piece(a, cut(a, ha, b, hb), cut(a, ha, c, hc));
-    } else {
-      // Only `a` is dry: the quadrilateral ab, b, c, ca, in two triangles.
-      const ab = cut(b, hb, a, ha),
-        ca = cut(c, hc, a, ha);
-      piece(ab, b, c);
-      piece(ab, c, ca);
+    : keep;
+  // Every mesh's corners in the world and their heights over the surface, all asked in one batch.
+  let corners = 0;
+  for (const hull of hulls) corners += hull.vertices.length / 3;
+  const world = new Float64Array(3 * corners),
+    places = new Float64Array(2 * corners),
+    height = new Float64Array(corners),
+    firsts = new Int32Array(hulls.length);
+  for (let m = 0, at = 0; m < hulls.length; m++) {
+    const vertices = hulls[m]!.vertices;
+    firsts[m] = at;
+    for (let i = 0; i < vertices.length / 3; i++, at++) {
+      const p = rotate(pose.rotation, [vertices[3 * i]!, vertices[3 * i + 1]!, vertices[3 * i + 2]!]);
+      world[3 * at] = p[0] + pose.position[0];
+      world[3 * at + 1] = p[1] + pose.position[1];
+      world[3 * at + 2] = p[2] + pose.position[2];
+      places[2 * at] = world[3 * at]!;
+      places[2 * at + 1] = world[3 * at + 2]!;
     }
   }
-  return loads;
+  heights(places, corners, height);
+  for (let i = 0; i < corners; i++) height[i] = world[3 * i + 1]! - height[i]!;
+  const at = (i: number): [number, number, number] => [world[3 * i]!, world[3 * i + 1]!, world[3 * i + 2]!];
+  // Each wet triangle's plan in mesh order, and the edges the surface cuts: from wet `a` (height ha < 0) to dry `b`
+  // (hb >= 0), the linear guess and then SECANT_STEPS secant steps that ask the surface again, each step of every edge
+  // asked in one batch (an edge's steps depend on its own heights alone).
+  const plans: { mesh: number; wet: number; a: Vec3; b: Vec3; c: Vec3; cuts: [number, number] }[] = [],
+    edges: { a: Vec3; b: Vec3; lo: number; flo: number; hi: number; fhi: number; s: number; open: boolean }[] = [];
+  const cutOf = (a: Vec3, ha: number, b: Vec3, hb: number): number =>
+    edges.push({ a, b, lo: 0, flo: ha, hi: 1, fhi: hb, s: ha / (ha - hb), open: true }) - 1;
+  for (let m = 0; m < hulls.length; m++) {
+    const loads = outs[m]!;
+    loads.force[0] = loads.force[1] = loads.force[2] = 0;
+    loads.torque[0] = loads.torque[1] = loads.torque[2] = 0;
+    loads.area = 0;
+    const { indices } = hulls[m]!,
+      first = firsts[m]!,
+      own = height.subarray(first, first + hulls[m]!.vertices.length / 3);
+    if ('surfacePiercing' in loads) loads.surfacePiercing = own.some((h) => h < 0) && own.some((h) => h >= 0);
+    for (let k = 0; k + 2 < indices.length; k += 3) {
+      const i = [first + indices[k]!, first + indices[k + 1]!, first + indices[k + 2]!],
+        h = [height[i[0]!]!, height[i[1]!]!, height[i[2]!]!],
+        wet = (h[0]! < 0 ? 1 : 0) + (h[1]! < 0 ? 1 : 0) + (h[2]! < 0 ? 1 : 0);
+      if (wet === 0) continue;
+      const p = [at(i[0]!), at(i[1]!), at(i[2]!)];
+      if (wet === 3) {
+        plans.push({ mesh: m, wet, a: p[0]!, b: p[1]!, c: p[2]!, cuts: [-1, -1] });
+        continue;
+      }
+      // Turn the corners so the odd one out comes first, keeping their order round the triangle (and so the winding).
+      let odd = 0;
+      for (let c = 0; c < 3; c++) if (h[c]! < 0 === (wet === 1)) odd = c;
+      const a = p[odd]!,
+        b = p[(odd + 1) % 3]!,
+        c = p[(odd + 2) % 3]!,
+        ha = h[odd]!,
+        hb = h[(odd + 1) % 3]!,
+        hc = h[(odd + 2) % 3]!;
+      // Only `a` wet: the cuts a to b and a to c; only `a` dry: b to a and c to a.
+      const cuts: [number, number] =
+        wet === 1 ? [cutOf(a, ha, b, hb), cutOf(a, ha, c, hc)] : [cutOf(b, hb, a, ha), cutOf(c, hc, a, ha)];
+      plans.push({ mesh: m, wet, a, b, c, cuts });
+    }
+  }
+  const asked = new Float64Array(2 * edges.length),
+    answers = new Float64Array(edges.length),
+    open: number[] = [];
+  for (let step = 0; step < SECANT_STEPS; step++) {
+    open.length = 0;
+    edges.forEach((e, j) => {
+      if (!e.open) return;
+      asked[2 * open.length] = e.a[0] + e.s * (e.b[0] - e.a[0]);
+      asked[2 * open.length + 1] = e.a[2] + e.s * (e.b[2] - e.a[2]);
+      open.push(j);
+    });
+    heights(asked, open.length, answers);
+    open.forEach((j, q) => {
+      const e = edges[j]!,
+        f = e.a[1] + e.s * (e.b[1] - e.a[1]) - answers[q]!;
+      if (f < 0) {
+        e.lo = e.s;
+        e.flo = f;
+      } else {
+        e.hi = e.s;
+        e.fhi = f;
+      }
+      if (!(e.fhi - e.flo > 0)) e.open = false;
+      else e.s = e.lo - (e.flo * (e.hi - e.lo)) / (e.fhi - e.flo);
+    });
+  }
+  const cutAt = (j: number): [number, number, number] => {
+    const { a, b, s } = edges[j]!;
+    return [a[0] + s * (b[0] - a[0]), a[1] + s * (b[1] - a[1]), a[2] + s * (b[2] - a[2])];
+  };
+  // The pieces, in mesh and triangle order.
+  for (let k = 0, m = 0; m < hulls.length; m++) {
+    for (; k < plans.length && plans[k]!.mesh === m; k++) {
+      const { wet, a, b, c, cuts } = plans[k]!;
+      if (wet === 3) piece(a, b, c);
+      else if (wet === 1) piece(a, cutAt(cuts[0]), cutAt(cuts[1]));
+      else {
+        // The quadrilateral ab, b, c, ca, in two triangles.
+        const ab = cutAt(cuts[0]),
+          ca = cutAt(cuts[1]);
+        piece(ab, b, c);
+        piece(ab, c, ca);
+      }
+    }
+    ends[m] = pieces;
+  }
+  // The pressure at every kept point, in their order.
+  if (points > pressureRows.length) pressureRows = scratch.pressures = grown(pressureRows, points);
+  if (sea.pressures && points > 0) sea.pressures(pointRows, points, t, pressureRows);
+  else
+    for (let q = 0; q < points; q++) {
+      const x = pointRows[3 * q]!,
+        y = pointRows[3 * q + 1]!,
+        z = pointRows[3 * q + 2]!;
+      if (sea.pressure) pressureRows[q] = sea.pressure(x, y, z, t);
+      else {
+        const below = sea.elevation(x, z, t) - y;
+        pressureRows[q] = below > 0 ? rho * GRAVITY * below : 0;
+      }
+    }
+  // Each mesh's pieces summed in their order: -p n dA over each, its moment about `about`.
+  const moving: [number, number, number] = [0, 0, 0];
+  let q = 0;
+  for (let m = 0, from = 0; m < hulls.length; from = ends[m++]!) {
+    const loads = outs[m]!;
+    for (let k = from; k < ends[m]!; k++) {
+      // Twice the area times the outward normal.
+      const [nx, ny, nz, length] = normal(pieceRows, 9 * k);
+      if (!(length > 0)) continue;
+      loads.area += length / 2;
+      for (const [, , , weight] of RULE) {
+        const x = pointRows[3 * q]!,
+          y = pointRows[3 * q + 1]!,
+          z = pointRows[3 * q + 2]!;
+        let p = pressureRows[q++]!;
+        if (drag) {
+          drag.velocity(x, y, z, moving);
+          const vn = (moving[0] * nx + moving[1] * ny + moving[2] * nz) / length;
+          if (vn > 0) p += 0.5 * rho * drag.coefficient * vn * vn;
+        }
+        // -p n dA: the push of the water into the hull, half the cross product being n dA over the piece.
+        const f = (-weight * p) / 2,
+          fx = f * nx,
+          fy = f * ny,
+          fz = f * nz,
+          rx = x - about[0],
+          ry = y - about[1],
+          rz = z - about[2];
+        loads.force[0] += fx;
+        loads.force[1] += fy;
+        loads.force[2] += fz;
+        loads.torque[0] += ry * fz - rz * fy;
+        loads.torque[1] += rz * fx - rx * fz;
+        loads.torque[2] += rx * fy - ry * fx;
+      }
+    }
+  }
+}
+
+// The scratch of `normal`.
+const pieceNormal: [number, number, number, number] = [0, 0, 0, 0];
+
+/** The piece whose corners start at `at`: e1 x e2 (twice the area times the outward normal) and its length. */
+function normal(rows: Float64Array, at: number): [number, number, number, number] {
+  const p0x = rows[at]!,
+    p0y = rows[at + 1]!,
+    p0z = rows[at + 2]!,
+    e1x = rows[at + 3]! - p0x,
+    e1y = rows[at + 4]! - p0y,
+    e1z = rows[at + 5]! - p0z,
+    e2x = rows[at + 6]! - p0x,
+    e2y = rows[at + 7]! - p0y,
+    e2z = rows[at + 8]! - p0z,
+    nx = e1y * e2z - e1z * e2y,
+    ny = e1z * e2x - e1x * e2z,
+    nz = e1x * e2y - e1y * e2x;
+  pieceNormal[0] = nx;
+  pieceNormal[1] = ny;
+  pieceNormal[2] = nz;
+  pieceNormal[3] = Math.sqrt(nx * nx + ny * ny + nz * nz);
+  return pieceNormal;
+}
+
+function grown(rows: Float64Array, need: number): Float64Array {
+  let size = rows.length;
+  while (size < need) size *= 2;
+  const next = new Float64Array(size);
+  next.set(rows);
+  return next;
 }
 
 function planeDistance(point: Vec3, origin: Vec3, normal: Vec3): number {

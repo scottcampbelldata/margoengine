@@ -133,8 +133,8 @@ export async function loadSeaKernel({
   } catch (cause) {
     throw fault('failed', 'Run native sea helpers in Node or an isolated browser worker, or choose threads: 1.', cause);
   }
-  const { __stack_pointer: stack, sea_surface_thread_phase: phase } = exports;
-  if (!(stack instanceof WebAssembly.Global) || typeof phase !== 'function')
+  const { __stack_pointer: stack, sea_surface_thread_phase: phase, sea_surface_stage: prepare } = exports;
+  if (!(stack instanceof WebAssembly.Global) || typeof phase !== 'function' || typeof prepare !== 'function')
     throw fault('failed', 'Serve the matching native sea assets with their point evaluation export.');
   stack.value = 2 * PAGE;
   let pool: NativePhasePool | undefined;
@@ -191,14 +191,15 @@ export async function loadSeaKernel({
   let pairsAt = wavesAt,
     scratchAt = wavesAt,
     staged = false;
-  // The waves' eight rows, the pair table, a grid's header and node amplitudes, and per participant the paired waves'
-  // cos and sin (and with a grid the place's amplitudes, shares and slopes); riding a uniform current, its kind and the
-  // Doppler shifts and per participant the phases at the job's time; over a varying current with m stations, its block
-  // and per participant the place's amplitudes, shares and slopes and its kx, kz, k, sigma, coth, lift and phases.
+  // The waves' nine rows (the ninth, each wave's 1 + e^(-2 k D), written by the kernel's `sea_surface_stage`), the pair
+  // table, a grid's header and node amplitudes, and per participant the paired waves' cos and sin (and with a grid the
+  // place's amplitudes, shares and slopes); riding a uniform current, its kind and the Doppler shifts and per participant
+  // the phases at the job's time; over a varying current with m stations, its block and per participant the place's
+  // amplitudes, shares and slopes and its kx, kz, k, sigma, coth, lift and phases.
   const need = (waves: number, bound: number, grid: number, ride: number) =>
     wavesAt +
     8 *
-      (8 * waves +
+      (9 * waves +
         3 * bound * (bound + 1) +
         (grid > 0 ? 6 + grid : 0) +
         (ride === 1 ? 1 + waves : ride > 1 ? 8 + 3 * ride + 3 * waves + 3 * ride * waves : 0) +
@@ -227,7 +228,7 @@ export async function loadSeaKernel({
       view();
       const rows = [state.amp, state.kx, state.kz, state.k, state.omega, state.phase, state.coth, state.lift];
       for (const [r, row] of rows.entries()) numbers.set(row.subarray(0, n), wavesAt / 8 + r * n);
-      pairsAt = wavesAt + 64 * n;
+      pairsAt = wavesAt + 72 * n;
       const size = (b * (b + 1)) / 2;
       numbers.set(state.pairs.subarray(0, 6 * size), pairsAt / 8);
       const gridAt = pairsAt + 48 * size;
@@ -252,6 +253,8 @@ export async function loadSeaKernel({
       numbers[job + 1] = state.chop;
       numbers[job + 2] = state.depth;
       words.set([wavesAt, pairsAt, pointsAt, outAt, scratchAt, WORK, n, b, 0, 0, across ? gridAt : 0, rideAt], JOB / 4 + 6);
+      if ((prepare as (job: number) => number)(JOB) !== 0)
+        throw fault('failed', 'Use the matching native sea Wasm and staging layout.');
       staged = true;
     },
     points: () => (view(), pointsView),

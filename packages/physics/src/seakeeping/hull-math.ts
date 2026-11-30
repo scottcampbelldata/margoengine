@@ -78,6 +78,14 @@ export function checkedHullSea(sea: SeaQuery): SeaQuery {
         throw hullError('failed', 'The sea elevation is invalid. Return finite local metres for each hull query.');
       return height;
     },
+    elevations: sea.elevations
+      ? (places, count, time, out) => {
+          sea.elevations!(places, count, time, out);
+          for (let i = 0; i < count; i++)
+            if (!Number.isFinite(out[i]))
+              throw hullError('failed', 'The sea elevation is invalid. Return finite local metres for each hull query.');
+        }
+      : undefined,
     pressure:
       sea.pressure &&
       ((x, y, z, time) => {
@@ -86,6 +94,15 @@ export function checkedHullSea(sea: SeaQuery): SeaQuery {
           throw hullError('failed', 'The sea pressure is invalid. Return finite gauge pascals for each hull query.');
         return pressure;
       }),
+    pressures:
+      sea.pressure && sea.pressures
+        ? (points, count, time, out) => {
+            sea.pressures!(points, count, time, out);
+            for (let i = 0; i < count; i++)
+              if (!Number.isFinite(out[i]))
+                throw hullError('failed', 'The sea pressure is invalid. Return finite gauge pascals for each hull query.');
+          }
+        : undefined,
   };
 }
 

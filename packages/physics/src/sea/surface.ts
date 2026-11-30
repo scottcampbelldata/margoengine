@@ -844,6 +844,47 @@ export class SpectralSea implements SeaSurface {
     return h;
   }
 
+  /**
+   * The surface's height at many places at time `t`, m: `places` holds x, z pairs, `out` takes one height a place, each
+   * the bits {@link SpectralSea.elevation} gives it. A sea from {@link SpectralSea.load} sums the waves of up to 4096
+   * places a call natively, split among its participants.
+   * @throws MargoError (code 'state', help link physics-sea) when `places` is not a Float64Array of `count` pairs, `out`
+   * not a Float64Array of `count` numbers, or a place or the time is out of range (all checked before any is answered).
+   */
+  elevations(places: Float64Array, count: number, t: number, out: Float64Array): void {
+    if (!(Number.isInteger(count) && count >= 0 && places instanceof Float64Array && places.length >= 2 * count))
+      throw seaError(`elevations reads a Float64Array of ${count} x, z pairs; pass one that long.`);
+    if (!(out instanceof Float64Array && out.length >= count))
+      throw seaError(`elevations writes ${count} numbers; pass a Float64Array that long.`);
+    within(0, 0, 0, t);
+    for (let i = 0; i < count; i++) within(places[2 * i]!, 0, places[2 * i + 1]!, t);
+    const kernel = this.native;
+    if (!kernel) {
+      for (let i = 0; i < count; i++) out[i] = this.elevation(places[2 * i]!, places[2 * i + 1]!, t);
+      return;
+    }
+    this.latest = t;
+    for (let start = 0; start < count; start += SEA_BATCH) {
+      const m = Math.min(SEA_BATCH, count - start),
+        staged = kernel.points();
+      for (let i = 0; i < m; i++) {
+        staged[3 * i] = places[2 * (start + i)]!;
+        staged[3 * i + 1] = places[2 * (start + i) + 1]!;
+        staged[3 * i + 2] = 0;
+      }
+      kernel.run(1, m, t, true, start > 0);
+      this.ran = true;
+      const answers = kernel.out();
+      for (let i = 0; i < m; i++) {
+        const x = places[2 * (start + i)]!,
+          z = places[2 * (start + i) + 1]!;
+        let h = answers[SEA_OUT * i + 2]! + answers[SEA_OUT * i + 11]!;
+        for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
+        out[start + i] = h;
+      }
+    }
+  }
+
   /** An order-2 sea's bound waves at (x, z, t): their height (0 at order 1), and with `slope` their slopes in second. */
   private boundHeight(x: number, z: number, t: number, slope: boolean): number {
     if (this.bound === 0) {
@@ -885,46 +926,92 @@ export class SpectralSea implements SeaSurface {
       bound = 0,
       second = 0;
     this.localize(x, z, t);
-    if (this.native) {
-      const o = this.one(2, x, z, y, t);
-      h = o[2]!;
-      dynamic = o[3]!;
-      bound = o[11]!;
-      if (this.bound > 0) second = this.secondPressure(y, o[14]!, o[15]!, o[16]!, o[17]!, o[18]!);
-    } else {
-      this.label(x, z, t);
-      const px = this.lx,
-        pz = this.lz,
-        paired = this.bound > 0;
-      let ux = 0,
-        uz = 0,
-        w = 0,
-        tilt = 0;
-      for (let n = 0; n < this.count; n++) {
-        const k = this.k[n]!,
-          theta = turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!),
-          c = cos(theta);
-        h += this.amps[n]! * c;
-        const factor = deep
-          ? exp(k * level)
-          : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
-        dynamic += this.amps[n]! * this.lift[n]! * factor * c;
-        // The second-order terms hold the paired waves alone (the bound waves' set), so the pressure at the surface
-        // they make is 0 to second order.
-        if (paired && n < this.bound) {
-          this.orbit(n, c, sin(theta), level);
-          ux += this.orbital[0]!;
-          uz += this.orbital[1]!;
-          w += this.orbital[2]!;
-          tilt += ((this.amps[n]! * this.lift[n]! * k) / this.coth[n]!) * c;
-        }
-      }
-      bound = this.boundHeight(x, z, t, false);
-      if (paired) {
-        this.boundFlow(level);
-        second = this.secondPressure(y, this.flow2[3]!, ux, uz, w, tilt);
+    if (this.native) return this.nativePressure(x, y, z, this.one(2, x, z, y, t), 0);
+    this.label(x, z, t);
+    const px = this.lx,
+      pz = this.lz,
+      paired = this.bound > 0;
+    let ux = 0,
+      uz = 0,
+      w = 0,
+      tilt = 0;
+    for (let n = 0; n < this.count; n++) {
+      const k = this.k[n]!,
+        theta = turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!),
+        c = cos(theta);
+      h += this.amps[n]! * c;
+      const factor = deep
+        ? exp(k * level)
+        : (exp(k * level) + exp(-k * (level + 2 * this.depth))) / (1 + exp(-2 * k * this.depth));
+      dynamic += this.amps[n]! * this.lift[n]! * factor * c;
+      // The second-order terms hold the paired waves alone (the bound waves' set), so the pressure at the surface
+      // they make is 0 to second order.
+      if (paired && n < this.bound) {
+        this.orbit(n, c, sin(theta), level);
+        ux += this.orbital[0]!;
+        uz += this.orbital[1]!;
+        w += this.orbital[2]!;
+        tilt += ((this.amps[n]! * this.lift[n]! * k) / this.coth[n]!) * c;
       }
     }
+    bound = this.boundHeight(x, z, t, false);
+    if (paired) {
+      this.boundFlow(level);
+      second = this.secondPressure(y, this.flow2[3]!, ux, uz, w, tilt);
+    }
+    return this.pressureAt(x, y, z, h, dynamic, bound, second);
+  }
+
+  /**
+   * The pressure at many points at time `t`, Pa: `points` holds x, y, z triples (m from the sea's cell), `out` takes one
+   * pressure a point, each the bits {@link SpectralSea.pressure} gives it. A sea from {@link SpectralSea.load} sums the
+   * waves of up to 4096 points a call natively, split among its participants.
+   * @throws MargoError (code 'state', help link physics-sea) when `points` is not a Float64Array of `count` triples, `out`
+   * not a Float64Array of `count` numbers, or a point or the time is out of range (all checked before any is answered).
+   */
+  pressures(points: Float64Array, count: number, t: number, out: Float64Array): void {
+    if (!(Number.isInteger(count) && count >= 0 && points instanceof Float64Array && points.length >= 3 * count))
+      throw seaError(`pressures reads a Float64Array of ${count} x, y, z triples; pass one that long.`);
+    if (!(out instanceof Float64Array && out.length >= count))
+      throw seaError(`pressures writes ${count} numbers; pass a Float64Array that long.`);
+    within(0, 0, 0, t);
+    for (let i = 0; i < count; i++) within(points[3 * i]!, points[3 * i + 1]!, points[3 * i + 2]!, t);
+    const kernel = this.native;
+    if (!kernel || !(this.waterDensity > 0)) {
+      for (let i = 0; i < count; i++) out[i] = this.pressure(points[3 * i]!, points[3 * i + 1]!, points[3 * i + 2]!, t);
+      return;
+    }
+    this.latest = t;
+    for (let start = 0; start < count; start += SEA_BATCH) {
+      const m = Math.min(SEA_BATCH, count - start),
+        staged = kernel.points();
+      for (let i = 0; i < m; i++) {
+        const at = 3 * (start + i);
+        staged[3 * i] = points[at]!;
+        staged[3 * i + 1] = points[at + 2]!;
+        staged[3 * i + 2] = points[at + 1]!;
+      }
+      kernel.run(2, m, t, true, start > 0);
+      this.ran = true;
+      const answers = kernel.out();
+      for (let i = 0; i < m; i++) {
+        const at = 3 * (start + i),
+          x = points[at]!,
+          z = points[at + 2]!;
+        this.localize(x, z, t);
+        out[start + i] = this.nativePressure(x, points[at + 1]!, z, answers, SEA_OUT * i);
+      }
+    }
+  }
+
+  /** {@link SpectralSea.pressure} from a native point's answers at `at` (the place localized). */
+  private nativePressure(x: number, y: number, z: number, o: Float64Array, at: number): number {
+    const second = this.bound > 0 ? this.secondPressure(y, o[at + 14]!, o[at + 15]!, o[at + 16]!, o[at + 17]!, o[at + 18]!) : 0;
+    return this.pressureAt(x, y, z, o[at + 2]!, o[at + 3]!, o[at + 11]!, second);
+  }
+
+  /** The pressure under the surface from its sums: the height, the dynamic part, the bound height and the second order. */
+  private pressureAt(x: number, y: number, z: number, h: number, dynamic: number, bound: number, second: number): number {
     // A patch (a wake) raises the surface over the point: its height adds to the pressure as water above, the first order
     // of its own dynamic pressure at depths small next to its wavelengths.
     let local = 0;

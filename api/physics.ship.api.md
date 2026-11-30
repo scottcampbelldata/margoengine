@@ -1036,7 +1036,9 @@ interface Region {
 
 interface SeaQuery {
     elevation(x: number, z: number, t: number): number;
+    elevations?(places: Float64Array, count: number, t: number, out: Float64Array): void;
     pressure?(x: number, y: number, z: number, t: number): number;
+    pressures?(points: Float64Array, count: number, t: number, out: Float64Array): void;
     readonly density?: number;
 }
 

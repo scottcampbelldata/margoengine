@@ -1,5 +1,14 @@
 # Reproducing Margo's numbers
 
+## Fitzgerald theory run slice (2026-11-30)
+
+The bits: build Physics and run `node --test packages/physics/tests/sea-pressure-batch.test.js`. The time: copy a
+theory run's 60 s checkpoint folder (channel-films `Scripts/fitzgerald/theory_runs.mjs`, `--out` folder) twice, and in
+one Node process resume it with `--resume --seconds <end> --out <copy>` alternately on the old and the new engine
+(`MARGO_ENGINE` pointing at each build, the new one with `--sea-threads 4`), two rounds in turn, re-importing the
+script each run. Compare the wall times by their minimums and the outputs by a digest of `girder.mgb1`, `pose.mpb1`
+and the summary's state hashes; every run must give the same digest.
+
 ## BREAK-03 carried water and hull panel rupture
 
 Build Physics and run `node --test packages/physics/tests/coupling/crush-contact-inertia.test.js`.

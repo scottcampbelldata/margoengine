@@ -7,15 +7,20 @@
 // sum runs two pairs to an f64x2 lane, each lane its own accumulator, with the scalar tail of a row in lane 0, and the
 // lanes added at the end: the TypeScript sum keeps the same two accumulators. Threads split the points; a point's sums
 // never depend on the part that evaluates it. Trigonometry and exponentials are kernel-common's pinned maths, the twins
-// of `@margoengine/math/pinned`.
+// of `@margoengine/math/pinned`. At order 1 a height or pressure point's linear waves run two to a lane pair (lanes.rs:
+// the pinned cos and exp lane by lane, each lane the scalar function's bits, the terms added to the sums in wave order),
+// and each wave's 1 + e^(-2 k D) is staged once (`sea_surface_stage`) rather than summed again at every point.
 #![no_std]
 #![cfg(target_arch = "wasm32")]
 
 use core::arch::wasm32::{
-    f64x2, f64x2_add, f64x2_extract_lane, f64x2_mul, f64x2_replace_lane, f64x2_splat, f64x2_sqrt, f64x2_sub, v128,
-    v128_load,
+    f64x2, f64x2_add, f64x2_div, f64x2_extract_lane, f64x2_mul, f64x2_neg, f64x2_replace_lane, f64x2_splat, f64x2_sqrt,
+    f64x2_sub, v128, v128_load,
 };
 use margoengine_physics_kernel_common::pinned::{cos, exp, sin};
+
+mod lanes;
+use lanes::{cos2, exp2, turn2};
 
 // This optional module uses only the regions its loader stages, despite linking the pinned math crate.
 struct ArenaOnly;
@@ -51,7 +56,8 @@ struct Job {
     time: f64,
     chop: f64,
     depth: f64,
-    /// Eight rows of `count`: amplitude, kx, kz, k, omega, phase, coth(k D) and the pressure lift.
+    /// Nine rows of `count`: amplitude, kx, kz, k, omega, phase, coth(k D), the pressure lift and the depth factor's
+    /// denominator 1 + e^(-2 k D) (`sea_surface_stage` writes it; unused in deep water).
     waves: *const f64,
     /// The pair table, six rows of `bound (bound + 1) / 2` (pairs i <= j): the sum and difference height coefficients,
     /// their potentials P / (1 + E) and their bottom images E = e^(-2 kappa D).
@@ -154,6 +160,8 @@ struct Sea {
     phase: Row,
     coth: Row,
     lift: Row,
+    /// Each staged wave's 1 + e^(-2 k D), or None where the place's wavenumbers are its own (a varying current).
+    bottom: Option<Row>,
     plus: Row,
     minus: Row,
     sum_potential: Row,
@@ -623,7 +631,52 @@ impl Sea {
             }
         } else {
             let (mut h, mut dynamic) = (0.0, 0.0);
-            for i in 0..self.n {
+            let mut from = 0;
+            if self.b == 0 {
+                // Two waves to a pair of lanes (lanes.rs): each lane holds the scalar loop's term for its wave, added
+                // to the sums in wave order. The bound waves' loop below takes the rest (an odd last wave).
+                let at = |row: Row, i: usize| unsafe { v128_load(row.0.add(i) as *const v128) };
+                let (xv, zv, tv, lv) = (f64x2_splat(px), f64x2_splat(pz), f64x2_splat(self.t), f64x2_splat(level));
+                let below = f64x2_splat(level + 2.0 * self.depth);
+                while from + 1 < self.n {
+                    let i = from;
+                    let theta = turn2(f64x2_add(
+                        f64x2_sub(
+                            f64x2_add(f64x2_mul(at(self.kx, i), xv), f64x2_mul(at(self.kz, i), zv)),
+                            f64x2_mul(at(self.omega, i), tv),
+                        ),
+                        at(self.phase, i),
+                    ));
+                    let cv = cos2(theta);
+                    let amp = at(self.amp, i);
+                    let rise = f64x2_mul(amp, cv);
+                    if pressure {
+                        let k = at(self.k, i);
+                        let factor = if self.deep {
+                            exp2(f64x2_mul(k, lv))
+                        } else {
+                            let bottom = match self.bottom {
+                                Some(row) => at(row, i),
+                                None => f64x2_add(
+                                    f64x2_splat(1.0),
+                                    exp2(f64x2_mul(f64x2_mul(f64x2_splat(-2.0), k), f64x2_splat(self.depth))),
+                                ),
+                            };
+                            f64x2_div(f64x2_add(exp2(f64x2_mul(k, lv)), exp2(f64x2_mul(f64x2_neg(k), below))), bottom)
+                        };
+                        let term = f64x2_mul(f64x2_mul(f64x2_mul(amp, at(self.lift, i)), factor), cv);
+                        h += f64x2_extract_lane::<0>(rise);
+                        dynamic += f64x2_extract_lane::<0>(term);
+                        h += f64x2_extract_lane::<1>(rise);
+                        dynamic += f64x2_extract_lane::<1>(term);
+                    } else {
+                        h += f64x2_extract_lane::<0>(rise);
+                        h += f64x2_extract_lane::<1>(rise);
+                    }
+                    from += 2;
+                }
+            }
+            for i in from..self.n {
                 let theta = self.theta(i, px, pz);
                 let cv = cos(theta);
                 h += self.amp[i] * cv;
@@ -632,7 +685,11 @@ impl Sea {
                     let factor = if self.deep {
                         exp(k * level)
                     } else {
-                        (exp(k * level) + exp(-k * (level + 2.0 * self.depth))) / (1.0 + exp(-2.0 * k * self.depth))
+                        let bottom = match self.bottom {
+                            Some(row) => row[i],
+                            None => 1.0 + exp(-2.0 * k * self.depth),
+                        };
+                        (exp(k * level) + exp(-k * (level + 2.0 * self.depth))) / bottom
                     };
                     dynamic += self.amp[i] * self.lift[i] * factor * cv;
                 }
@@ -753,6 +810,7 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         phase: if uniform { phases } else if varying { place(6) } else { row(5) },
         coth: if varying { place(4) } else { row(6) },
         lift: if varying { place(5) } else { row(7) },
+        bottom: if varying { None } else { Some(row(8)) },
         plus,
         minus: Row(unsafe { plus.0.add(size) }),
         sum_potential: Row(unsafe { plus.0.add(2 * size) }),
@@ -780,6 +838,23 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
             sea.ride_at(point[0], point[1], block, row(1), row(2), row(5), grid);
         }
         unsafe { sea.point(job.mode, point[0], point[1], point[2], c, s, out, work) };
+    }
+    0
+}
+
+/// Writes the staged waves' ninth row, each wave's 1 + e^(-2 k D) (the denominator of its depth factor, the same
+/// expression the pressure sums wrote a point), once a staging instead of once a point. Safety: the loader stages the
+/// nine rows the job names.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn sea_surface_stage(job: &Job) -> u32 {
+    let n = job.count as usize;
+    if !(job.depth >= 0.0) {
+        return 1;
+    }
+    let k = Row(unsafe { job.waves.add(3 * n) } as *mut f64);
+    let mut bottom = Row(unsafe { job.waves.add(8 * n) } as *mut f64);
+    for i in 0..n {
+        bottom[i] = if job.depth < f64::INFINITY { 1.0 + exp(-2.0 * k[i] * job.depth) } else { 2.0 };
     }
     0
 }
