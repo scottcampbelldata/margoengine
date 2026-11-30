@@ -1496,7 +1496,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,
   a deliberate and correct fix). The settle's drift is fixed by KB-CLOTH-SETTLEREST1 below; the seated hem's z is
-  traced under KB-SKIN-SKIRT1's entry.
+  KB-CLOTH-SEATFLAP1 below.
+
+### Open 2026-11-29: the seated test coat has two rest states, and its back hem rests in front of KB-SKIN-SKIRT1's bound in both (KB-CLOTH-SEATFLAP1, humans cloth)
+
+- **Repro:** `packages/humans/test/cloth.test.js` "a Character Creator coat skirt hangs behind bent hips": the back hem's
+  mean z is -0.045 m after the sit (wants under -0.05). Before 2c7741e95d (KB-SOFT-STIFFMODE1) it was -0.051.
+- **Measured** (the test's coat, settle 0.25 s, 40 frames sitting down, then the seated pose held): hem z at 2, 3, 4, 6, 8,
+  16 and 32 passes is -0.044, -0.048, -0.043, -0.043, -0.046, -0.048 and -0.052. More passes do not converge it.
+  The same coat with only the solver's triangle order reversed gives -0.032 at 2 passes and -0.037 at 32. Neither
+  friction 0 (-0.048 and -0.037) nor self contact off (-0.042 and -0.031) removes the order dependence. Held 5 to 10 s
+  the two orders stay apart, -0.047 against -0.037: two rest states, not a swing still moving.
+- **Cause:** the coat's front opening (60 degrees wide below the waist) puts each front edge over a thigh, which is
+  horizontal when seated. Compared vertex by vertex, the two states differ at the left front flap (up to 24 cm at its
+  hem). In one state it drapes outside the thigh (hem at x 0.31 m); in the other it tucks under it (x 0.11 m). The right
+  flap is the same in both. A flap balanced on top of a cylinder falls to one side or the other, and the solve's order
+  of operations picks which. The back hem, joined to the flap round the hem, moves by about 1 cm with it. Both states
+  hold still (penetration not yet measured), so the physics has two rest states here. Neither meets the -0.05 bound, so the old
+  sweep's -0.051 was a bias of that sweep, not the physics. The bound is unchanged and the test fails on main.
+- **Open:** whether -0.05 is the right bound for this coat (the back panel's curve round the seat depends on its
+  bending, which KB-CLOTH-BENDREAD1 still gives as 240 Hz bend edges rather than the fabric's B), and whether the test
+  should pose a coat whose front edges do not lie on the thighs. That is a decision for the project lead; reported to
+  the coordinator.
+- Probe: the test's seated case with environment switches for passes, triangle order, friction, self contact, legs,
+  hold length and a position dump (outside the tree; the next lane rebuilds it from this entry).
 
 ### Fixed 2026-11-29: a settled coat drops 2 mm on its first frames, by its mesh's order (KB-CLOTH-SETTLEREST1, humans cloth)
 
