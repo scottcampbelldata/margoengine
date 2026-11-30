@@ -478,6 +478,13 @@ interface SwimFins {
     readonly halfSpacing?: number;
 }
 
+interface SwimKinematicPose {
+    readonly position: Vec3;
+    readonly velocity: Vec3;
+    readonly orientation: readonly [number, number, number, number];
+    readonly angularVelocity?: Vec3;
+}
+
 interface SwimOptions {
     readonly id?: string;
     readonly level?: RateLevel;
@@ -527,6 +534,7 @@ class SwimSolver implements Solver<SwimParams> {
     read(row: number, out?: SwimReading): SwimReading;
     sampleSpine(row: number, fraction: number, out?: SwimSpinePoint): SwimSpinePoint;
     setControl(row: number, control: SwimControl): void;
+    setKinematicPose(row: number, pose: SwimKinematicPose): void;
     step(context: StepContext, dt: number): void;
     get cell(): Cell;
     exportPorts(tick: number): readonly Port[];

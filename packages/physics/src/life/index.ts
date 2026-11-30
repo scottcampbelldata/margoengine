@@ -9,6 +9,7 @@ export {
   type SwimBody,
   type SwimControl,
   type SwimFins,
+  type SwimKinematicPose,
   type SwimOptions,
   type SwimParams,
   type SwimReading,

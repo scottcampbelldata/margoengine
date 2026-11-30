@@ -8514,6 +8514,29 @@ const tail = swim.sampleSpine(0, 1);
 console.log(fish.position, fish.orientation, tail.position, fish.finDisplacement, swim.workCounts());
 ```
 
+When a film already has a body path, use `setKinematicPose(row, pose)` before each step. Supply position and
+linear velocity on world axes, a body-to-world quaternion and optional body-axis angular velocity in rad/s.
+The stroke and controls keep their state. The following step evaluates fin loads and wake impulse from
+the supplied pose. A guided scene supplies the force needed to hold its path.
+
+```js
+import { SwimSolver } from '@margoengine/physics/life';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+using swim = await SwimSolver.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(swim, {
+  bodies: [{ position: [0, -2, 0], mass: 8, length: 0.5, width: 0.12, height: 0.12,
+    tail: { amplitude: 0.08, span: 0.22, wavelength: 0.75 }, frequency: 1.6 }],
+});
+for (let frame = 1; frame <= 60; frame++) {
+  swim.setKinematicPose(0, {
+    position: [0, -2, (frame - 1) / 120], velocity: [0, 0, 0.5], orientation: [0, 0, 0, 1],
+  });
+  world.advance(frame);
+}
+console.log(swim.read(0).phase);
+```
+
 Local axes are +z forward, +y dorsal and +x right. Supply a tail's one-sided excursion, full span
 and wavelength in metres. The default stroke is lateral. Set `plane: 'vertical'` for a fluke.
 `swimPropulsion(tail, frequency, throughSpeed, density?)` reports mean thrust, through-flow power,

@@ -231,6 +231,60 @@ test('SEA-15 a live tail sheds finite-core rings, moves dye and balances impulse
   t.diagnostic(JSON.stringify({ axialSpeed, tailImpulse: impulse[2], dyeDisplacement: parcel.position[2] - dyeStart[2] }));
 });
 
+test('SEA-15 an authored ray pose places the real fin wake on the moving bed path and preserves its stroke', async () => {
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+  const swim = await SwimSolver.load();
+  const terrain = new TerrainBed();
+  const tracer = TracerSolver.withBedChange();
+  world.add(terrain, { columns: 48, rows: 48, width: 6, depth: 6,
+    elevations: () => -0.5, bedrock: () => -0.55 });
+  world.add(swim, { bodies: [{
+    position: [0, -0.2, 0], mass: 8, volume: 8 / 1025, length: 1, width: 0.2, height: 0.2,
+    tail: { amplitude: 0, span: 0.16, wavelength: 0.85 },
+    steering: [0, 1, 0],
+    fins: { area: 0.05, strokeAmplitude: 0.2, strokeFrequency: 1, momentArm: 0.12 },
+  }] });
+  world.add(tracer, { bed: terrain.bed, bedJets: { mobileLayer: { thickness: 0.03, porosity: 0.4 } },
+    horizontalDiffusivity: 0, verticalDiffusivity: 0 });
+  world.couple([swim.id, 'tracers', 'bed'], 'staggered');
+  // The start pose is a 90° yaw around +y. The fin arm is along the negative local z axis.
+  const orientation = [0, 1, 0, 1];
+  const position = (frame) => [0.75 + frame / 120, -0.20, 1.0];
+  const advance = (first, last) => {
+    for (let frame = first; frame <= last; frame++) {
+      const before = swim.read(0).finDisplacement;
+      const at = position(frame);
+      swim.setKinematicPose(0, { position: at, velocity: [0.5, 0, 0], orientation });
+      assert.deepEqual(swim.read(0).position, at);
+      assert.equal(swim.read(0).finDisplacement, before);
+      world.advance(frame);
+      const wake = world.fields.port(SWIM_WAKE_FIELD.name);
+      const words = regionWords(world.memory, wake.region);
+      const tolerance = 16 * Number.EPSILON;
+      assert.ok(Math.abs(words[8] - (at[0] - 0.12)) < tolerance);
+      assert.ok(Math.abs(words[9] - at[1]) < tolerance);
+      assert.ok(Math.abs(words[10] - at[2]) < tolerance);
+      assert.ok(words[12] < 0);
+      assert.ok(Math.abs(swim.read(0).finDisplacement - 0.2 * Math.sin((2 * Math.PI * frame) / 60)) < 2e-14);
+    }
+  };
+  advance(1, 7);
+  const checkpoint = world.takeSnapshot();
+  assert.throws(
+    () => swim.setKinematicPose(0, { position: [1, 2, 3], velocity: [0, 0, 0], orientation: [0, 0, 0, 0] }),
+    /nonzero finite orientation quaternion/,
+  );
+  assert.deepEqual(world.takeSnapshot().bytes, checkpoint.bytes);
+  advance(8, 17);
+  assert.ok(tracer.jetErosion > 0);
+  assert.ok(tracer.budget.water > 0);
+  assert.ok(terrain.revisions() > 0);
+  const accepted = world.takeSnapshot().bytes;
+  world.restoreSnapshot(checkpoint.bytes);
+  advance(8, 17);
+  assert.deepEqual(world.takeSnapshot().bytes, accepted);
+});
+
 test('SEA-15 a failed second water sample preserves accepted parcels, source balance and port bytes', () => {
   const setup = () => {
     const tracer = new TracerSolver();

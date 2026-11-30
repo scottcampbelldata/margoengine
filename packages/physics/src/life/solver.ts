@@ -83,6 +83,15 @@ export interface SwimFins {
 /** A spatial target; linear velocities are on world axes. Positions use the solver's cell. */
 export type SwimTarget = { readonly position: Vec3 } | { readonly velocity: Vec3; readonly relativeToWater?: boolean };
 
+/** Authored body pose and rates at the start of a swimming tick, on world axes except for angular velocity. */
+export interface SwimKinematicPose {
+  readonly position: Vec3;
+  readonly velocity: Vec3;
+  readonly orientation: readonly [number, number, number, number];
+  /** Angular velocity on body axes, rad/s. Defaults to zero. */
+  readonly angularVelocity?: Vec3;
+}
+
 /** The initial body, dimensions and gait. Local +z is forward, +y is dorsal and +x is the right side. */
 export interface SwimBody {
   readonly position: Vec3;
@@ -208,6 +217,16 @@ interface BodyConfiguration {
   readonly targets: readonly number[];
 }
 
+function unitOrientation(orientation: SwimKinematicPose['orientation']): BodyConfiguration['orientation'] {
+  if (!orientation || orientation.length !== 4 ||
+    ![orientation[0], orientation[1], orientation[2], orientation[3]].every(Number.isFinite))
+    throw new MargoError('state', 'Pass a nonzero finite orientation quaternion for the swimmer.');
+  const norm = hypot(hypot(orientation[0], orientation[1], orientation[2]), orientation[3]);
+  if (!Number.isFinite(norm) || !(norm > 0))
+    throw new MargoError('state', 'Pass a nonzero finite orientation quaternion for the swimmer.');
+  return [orientation[0] / norm, orientation[1] / norm, orientation[2] / norm, orientation[3] / norm];
+}
+
 function configure(body: SwimBody): BodyConfiguration {
   if (!body || typeof body !== 'object')
     throw new MargoError('state', 'A swimmer body is missing. Pass dimensions, mass, position and tail.');
@@ -219,10 +238,7 @@ function configure(body: SwimBody): BodyConfiguration {
   const width = positive(body.width, 'width');
   const height = positive(body.height, 'height');
   const frontalArea = (Math.PI * width * height) / 4;
-  const orientation = body.orientation ?? [0, 0, 0, 1];
-  const norm = hypot(hypot(orientation[0], orientation[1], orientation[2]), orientation[3]);
-  if (orientation.length !== 4 || !orientation.every(Number.isFinite) || !Number.isFinite(norm) || !(norm > 0))
-    throw new MargoError('state', 'Pass a nonzero finite orientation quaternion for the swimmer.');
+  const orientation = unitOrientation(body.orientation ?? [0, 0, 0, 1]);
   const manual = finite(body.frequency ?? 0, 'frequency', 0);
   const maximum = finite(
     body.maximumFrequency ?? Math.max(manual, maximumTailFrequency(length)),
@@ -272,7 +288,7 @@ function configure(body: SwimBody): BodyConfiguration {
     ],
     position: vector(body.position, 'position'),
     velocity: vector(body.velocity ?? ZERO, 'velocity'),
-    orientation: [orientation[0] / norm, orientation[1] / norm, orientation[2] / norm, orientation[3] / norm],
+    orientation,
     angular: vector(body.angularVelocity ?? ZERO, 'angularVelocity'),
     tail: { ...tail },
     finFrequency,
@@ -634,6 +650,33 @@ export class SwimSolver implements Solver<SwimParams> {
     values[at] = effort;
     values[at + 1] = buoyancy;
     if (target) values.set(target, at + 2);
+  }
+
+  /**
+   * Place a swimmer at an authored pose between ticks. Supply the pose's world-axis linear velocity and optional
+   * body-axis angular velocity. The next tick uses them for its physical loads and wake. The stroke phase and
+   * controls persist. Sample the authored pose at each world tick to keep a kinematic animation on its rail.
+   */
+  setKinematicPose(row: number, pose: SwimKinematicPose): void {
+    if (this.disposed)
+      throw new MargoError('disposed', 'The swimmer is disposed. Load a new swimmer before setting an authored pose.');
+    const { host, lease } = this.member(row);
+    if (!pose || typeof pose !== 'object')
+      throw new MargoError('state', 'Pass an authored swimmer pose with position, velocity and orientation.');
+    const position = vector(pose.position, 'position');
+    const velocity = vector(pose.velocity, 'velocity');
+    const orientation = unitOrientation(pose.orientation);
+    const angular = vector(pose.angularVelocity ?? ZERO, 'angularVelocity');
+    const values = words(host, lease.bodies);
+    const at = row * BODY_WORDS;
+    values.set(position, at);
+    values.set(velocity, at + 3);
+    values.set(orientation, at + 6);
+    values.set(angular, at + 10);
+    const kinematics = words(host, lease.kinematics);
+    const motionAt = row * KINEMATICS_WORDS;
+    kinematics.set(position, motionAt);
+    kinematics.set(velocity, motionAt + 3);
   }
 
   private member(row: number): { host: SolverHost; lease: Lease; model: BodyConfiguration } {
