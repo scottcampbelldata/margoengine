@@ -96,22 +96,16 @@ try {
         b.core.every((c, i) => c <= b.coreLimit[i] + 2),
         `no channel passes the core gas's own (${b.coreLimit}): the core is ${b.core}`,
       );
-      // Nothing whiter than the core gas: a core whose own blackbody colour clips to white (3,000 K at peakRadiance 96,
-      // every row at its hottest, since KB-VFX-FLAMEHEAT1 made the radiance the heat release's) shows white on a target
-      // with no tonemap; any other core never does (KB-VFX-FLAMECHECK1).
-      if (Math.min(...b.coreLimit) < 250)
-        assert.equal(
-          b.white,
-          0,
-          `no pixel blows out to white (15 frames, ${rows ? 'every row at its hottest' : 'default rows'}): ${JSON.stringify(b)}`,
-        );
+      assert.equal(
+        b.white,
+        0,
+        `no pixel blows out to white (15 frames, ${rows ? 'every row at its hottest' : 'default rows'}): ${JSON.stringify(b)}`,
+      );
       if (!rows) {
         const [r, g, bl] = b.core;
         assert.ok(b.top >= b.limit - 16, `the core reaches the peak (channel ${b.limit}): the brightest is ${b.top}`);
         assert.ok(
-          // Green under red where the display can show the blackbody's own order; at a core radiance past 1 / green
-          // both clip at 255, as the core gas's own colour (coreLimit) does.
-          g >= b.coreLimit[1] - 24 && bl < g && (g < r || b.coreLimit[1] >= 255),
+          g >= b.coreLimit[1] - 24 && bl < g && g < r,
           `the core reads its 2,200 K blackbody colour (green ${b.coreLimit[1]}): ${JSON.stringify(b.core)}`,
         );
       }

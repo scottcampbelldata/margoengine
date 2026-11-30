@@ -777,12 +777,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stood apart; the step's row a fifth of the way up sat in them. Above the ground, each tree's column (0.34 of the
   spacing in radius, plus the field's 0.25 offset and noise) is about 7 m across on 8 m spacing and seen through two or
   three jittered rows, so the stand reads as one slab. Open: whether the columns narrow toward crown width low down
-  (merging height grows with spacing: Sugawa, Takahashi and Oka 1992) or the bound moves to the foot; asked of the manager.
-- **Fixed 2026-11-30 in the same row:** `big` bounds the brightest channel by the flame's own `peakRadiance` (since
-  KB-VFX-FLAMEHEAT1 the core's radiance is the heat release's, 5.8 at peak 1 for the 8 m flame), allows the core's green
-  to clip with its red where the core gas's own colour clips, and allows white only where the core gas's own colour is
-  white (3,000 K at `peakRadiance` 96); `front` lets the engine step its FireFront (a second a frame) instead of also
-  calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses. The `--shot front` picture steps it the same way.
+  (merging height grows with spacing: Sugawa, Takahashi and Oka 1992); ruled below.
+- **Fixed 2026-11-30 in the same row:** `big` measures its brightest-channel bound against the flame's own
+  `peakRadiance` (the old reference, peak times radiance, predates KB-VFX-FLAMEHEAT1, which made the core's radiance the
+  heat release's: 5.8 at peak 1 for the 8 m flame); the bound itself is unchanged. `front` lets the engine step its
+  FireFront (a second a frame) instead of also calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses.
+- **Still open in `big` (manager, 2026-11-30: no bound moves):** at peak 1 the core reads 255, 255, 106, so its green
+  is not under its red (the core gas's own colour clips both on a target with no tonemap), and with every row at its
+  hottest (3,000 K, `peakRadiance` 96) 75,754 pixels are white. The bounds stay; the cause to fix is how a core above
+  display white reaches a target with no tone curve.
+- **crown, manager's ruling (a), 2026-11-30:** the bound stays; torching trees read as separate flames low down and
+  merge higher, the merge height from the spacing (Sugawa, Takahashi and Oka 1992), built in vfx with a regression
+  test and judged on real frames together with the McCaffrey profile.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 
