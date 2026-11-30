@@ -617,7 +617,7 @@ pub extern "C" fn joint_create(handle: i32, a: u32, b: u32, collide: u32) -> i32
                 let reference = angle_a.mul(Rot { c: angle_b.c, s: -angle_b.s });
                 JointKind::Weld { reference, linear_hertz: f(20), linear_damping: f(21), angular_hertz: f(22), angular_damping: f(23) }
             }
-            10 => JointKind::Gear { ratio: f(20), axis_a: point(14), axis_b: point(16), ground_a: point(18), ground_b: point(21), constant: 0.0, wound_a: 0.0, wound_b: 0.0 },
+            10 => JointKind::Gear { ratio: f(20), carrier_a: io()[23], carrier_b: io()[24], anchor_ca: point(18), anchor_cb: point(21), axis_a: point(14), axis_b: point(16), constant: 0.0, wound_a: 0.0, wound_b: 0.0 },
             _ => return Err(PhysicsError::InvalidParameter),
         };
         let mut def = JointDef { kind, a, b, anchor_a: point(1), anchor_b: point(3), collide: collide != 0 };

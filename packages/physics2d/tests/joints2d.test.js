@@ -410,3 +410,40 @@ test("a distance joint holds its length rigidly, rings as a spring at its hertz,
   assert.ok(length(winched) >= 2.1 && length(winched) < 2.1 + give, `${length(winched)} m against 2.1 + ${give}`);
   physics.dispose();
 });
+
+test('a gear runs on moving carriers: gears on a free body keep their ratio to it, and the turning pair conserves the push', () => {
+  // Two gears (radii 1 and 2) on axles in a free, weightless frame, ratio 2: (thetaA - thetaF) + 2 (thetaB - thetaF) holds.
+  // A torque T on gear A alone is the only push on the system: its angular momentum about the frame's axis grows as T t.
+  const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
+    frame = physics.addBody(null, { position: [1.5, 0], colliders: { shape: 'box', width: 4, height: 0.2, mass: 3, collisionGroups: 0 } }),
+    disc = (x, radius, mass) => {
+      const body = physics.addBody(null, { position: [x, 0], colliders: { shape: 'circle', radius, mass, collisionGroups: 0 } });
+      return [body, physics.addJoint(frame, body, { type: 'revolute', anchorA: [x - 1.5, 0] })];
+    },
+    [a, axleA] = disc(0, 1, 2),
+    [b, axleB] = disc(3, 2, 4);
+  physics.addJoint(a, b, { type: 'gear', jointA: axleA, jointB: axleB, ratio: 2 });
+  const torque = 8;
+  a.applyTorque(torque);
+  const turned = { a: 0, b: 0, f: 0 },
+    seconds = 4;
+  for (let f = 0; f < 60 * seconds; f++) {
+    physics.step();
+    turned.a += a.angularVelocity / 60;
+    turned.b += b.angularVelocity / 60;
+    turned.f += frame.angularVelocity / 60;
+  }
+  // The gear holds the turns' relation (the wrapped rotations read it modulo a full turn).
+  const drift = a.rotation - frame.rotation + 2 * (b.rotation - frame.rotation);
+  assert.ok(Math.abs(Math.sin(drift)) < 1e-3 && Math.cos(drift) > 0, `(thetaA - thetaF) + 2 (thetaB - thetaF) drifted to ${drift} rad`);
+  assert.ok(Math.abs(turned.a - turned.f) > 4 * Math.PI, `gear A turned ${(turned.a - turned.f) / (2 * Math.PI)} times in the frame`);
+  // Angular momentum about the origin: each body's spin plus its centre's motion.
+  let momentum = 0;
+  for (const body of [frame, a, b]) {
+    const [x, y] = body.position,
+      [vx, vy] = body.linearVelocity;
+    momentum += body.inertia * body.angularVelocity + body.mass * (x * vy - y * vx);
+  }
+  assert.ok(Math.abs(momentum / (torque * seconds) - 1) < 1e-3, `${momentum} against ${torque * seconds} N m s`);
+  physics.dispose();
+});

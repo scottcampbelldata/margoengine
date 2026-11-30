@@ -347,13 +347,15 @@ impl World {
                     w.f32(angular_hertz);
                     w.f32(angular_damping);
                 }
-                JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } => {
+                JointKind::Gear { ratio, carrier_a, carrier_b, anchor_ca, anchor_cb, axis_a, axis_b, constant, wound_a, wound_b } => {
                     w.u8(10);
                     w.f32(ratio);
+                    w.u32(carrier_a);
+                    w.u32(carrier_b);
+                    w.v2(anchor_ca);
+                    w.v2(anchor_cb);
                     w.v2(axis_a);
                     w.v2(axis_b);
-                    w.v2(ground_a);
-                    w.v2(ground_b);
                     w.f32(constant);
                     w.f32(wound_a);
                     w.f32(wound_b);
@@ -601,10 +603,12 @@ impl World {
                 },
                 10 => JointKind::Gear {
                     ratio: r.f32()?,
+                    carrier_a: r.u32()?,
+                    carrier_b: r.u32()?,
+                    anchor_ca: r.v2()?,
+                    anchor_cb: r.v2()?,
                     axis_a: r.v2()?,
                     axis_b: r.v2()?,
-                    ground_a: r.v2()?,
-                    ground_b: r.v2()?,
                     constant: r.f32()?,
                     wound_a: r.f32()?,
                     wound_b: r.f32()?,
