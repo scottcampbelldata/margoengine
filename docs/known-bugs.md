@@ -490,6 +490,135 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Done when:** the gate is gone, every figure's cells are held on the D2 floor of KB-RAGDOLL-SEEDSANMID1 with
   Seed-san's middle band at 15 or better, and the regression tests there pass (Ranger forward at 1 m/s takes 1 step).
 
+### Open 2026-11-30: standing at a sole edge, Seed-san lets its trunk go and steps late (KB-RAGDOLL-SEEDSANLOW1, ragdoll)
+
+- **Under KB2208 ("A push throws RiggedFigure and Seed-san").** It holds the whole low band, 11 of 20 on every seed (backward
+  at 0.4 to 0.6 m/s, left and right at 0.5 to 0.6), and the standing phase before the first step of every backward and
+  sideways push. Control (frozen copy of 7cd0970704, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the
+  stale-dist check passing): Seed-san 11/15/16, 11/15/15, 11/15/16 on seeds 1/7/11, equal to f7270f4b22's table, and the same
+  pushes fall on every seed: backward at all 15 band speeds, left and right from 0.5 m/s up, forward only at 1.55 on seeds 1
+  and 11.
+- **Repro:** `.lane/seedsan-rest/w/harness/trace.mjs` in the lane P worktree (`V=d` is main's `balance.ts` with read-only
+  debug stores, bone for bone the same as main), Seed-san, seed 1: `DIR=b SPEED=0.4` and `DIR=l SPEED=0.5`.
+- **Trace, backward at 0.4 m/s:** at frame 3 the capture point lies 0.053 m behind both ankles, past the 0.030 and 0.040 m
+  heels, so the body is not zero-step capturable, yet `startStep` waits until `outside` passes `stepTrigger` (0.146 m), at
+  frame 35. Through those 32 frames both feet stand flat with 0.4 to 0.6 of the weight each, the upright `share` of
+  `carryWeight` is 0 on 31 of them, and the hips lean back from 0.01 to 0.34 rad. The step then fails as in
+  KB-RAGDOLL-SEEDSANBACK1.
+- **Trace, left at 0.5 m/s:** the capture point is over the left sole, so no step is called (right: zero-step capturable).
+  The right foot's share of the weight falls to 0 by frame 12, `share` is 0 from frame 3 to 49, and the trunk leans 0.27 rad
+  left. The right foot, carrying nothing, skates 0.15 m inward at up to 1.0 m/s (its plant follows it). At frame 50 it stands
+  0.147 m from its rest place, past `stepTrigger`, so `gather` swings it back out (0.28 s). In that swing its shin pitches
+  0.70 rad forward and `insideLimits` takes 0.30 rad off the level foot (the foot's 0.6 rad cone in profile.ts), so it lands
+  toe down at 0.65 rad and stays on its toes (0.46 to 1.39 rad while carrying 0.6 to 1.5 body weights). The next gather lifts
+  the other foot and the figure falls at frame 86. At 0.45 m/s the skate stops at 0.06 m, nothing gathers and it stands:
+  that is the band edge.
+- **Cause (packages/ragdoll/src/balance.ts, `carryWeight`):** standing, the upright turn is bounded foot by foot, each
+  ankle's room scaled by that foot's share of the weight (`foot = load * count * part`), and `share` is the least over the
+  two feet. A foot that carries nothing has no room, and a foot whose own weight already sits at its sole's edge has none
+  either, so `share` is 0 and the trunk is let go exactly when the body stands at a sole's edge. Seed-san's 0.030 m heel and
+  0.045 m half width put it there from 0.4 m/s. The second link is in `control`: the step waits on a fixed `stepTrigger`
+  from the line between the feet, not on the capture point leaving the base of support.
+- **Other figures:** RiggedFigure (heel 0.083 m) pushed backward and left at 0.6 m/s, seed 1: `share` 0 on every standing
+  frame, the trunk 0.22 and 0.18 rad over, the unloaded inner foot skating at 0.3 to 1.1 m/s; it falls backward and left
+  from 0.55 m/s (10 and 8 of the 15 band speeds on seed 1). The KayKit soles (heel 0.114 m, half width 0.12 m) keep the
+  capture point inside at these speeds.
+- **Probes, measured, not fixes** (Seed-san, seed 1, backward / left / right at the 15 band speeds, falls 15 / 13 / 13 on
+  main; `.lane/seedsan-rest/w/harness/mkp.py`): a step once the capture point leaves the hull of both soles 15 / 12 / 13; the
+  upright bound pooled over both soles with the turn shared by weight 15 / 13 / 13, the same pushes falling (the loaded foot
+  is at its own edge); an unloaded foot's plant held where it was last loaded 15 / 12 / 13. No lever alone changes the class.
+- **Fix direction (sources, papers only):** B. Stephens, "Push recovery control for force-controlled humanoid robots", PhD
+  thesis, CMU-RI-TR-11-15, 2011, https://www.cs.cmu.edu/~bstephe1/papers/thesis.pdf (read as the published thesis; the
+  Humanoids 2007 paper was not opened): section 3.3 gives the ankle strategy as stable only while the capture point is in the
+  base of support (eq. 3.15), and when the centre of pressure saturates at the foot's edge, the hip strategy turns the trunk
+  to move the centroidal moment pivot past that edge (eq. 3.16 to 3.26), with a step when that cannot bring the state back;
+  the trunk is driven, never let go. Section 5.2 shares the wanted force and moment over both feet under each foot's centre
+  of pressure and friction limits (eq. 5.1 to 5.12), so an unloaded foot does not zero the other's. Koolen et al., IJRR
+  2012 (KB-RAGDOLL-SEEDSANMID1) for stepping once the point leaves the base of support. A planner is needed: it changes
+  every figure and must hold the D2 floor.
+
+### Open 2026-11-30: pushed backward, Seed-san's stance knee is driven straight and its foot swept forward (KB-RAGDOLL-SEEDSANBACK1, ragdoll)
+
+- **Under KB2208.** Every backward push of every band falls on seeds 1, 7 and 11 (5 low, shared with
+  KB-RAGDOLL-SEEDSANLOW1, 5 middle, 5 high a seed): 15 of Seed-san's 41 or 42 falls a seed.
+- **Repro:** `.lane/seedsan-rest/w/harness/trace.mjs`, `V=d FIG=Seed-san DIR=b SPEED=1 SEED=1` (and `SPEED=1.5`).
+- **Trace, 1 m/s:** the capture point is 0.147 m behind the ankles at once, so the step starts at frame 1, and it takes
+  0.111 s, the shortest step (`SHORTEST_STEP` / omega): `stepDuration`'s bound for the capture point crossing the new sole
+  takes m from that sole's heel, 0.030 m, so ln(1 + 0.030 / 0.107) / 3.603 = 0.069 s. On frames 2 and 3 the stance foot
+  carries 1.37 and 3.76 body weights while its knee goes from 0.435 to 0.330 rad against a target of 0.430 and the hips rise
+  0.015 m at up to 0.34 m/s. From frame 4 the stance foot carries nothing, rises 0.049 m and is swept 0.3 m forward at up to
+  4.0 m/s as its knee reaches its stop (-0.01 rad) and its shin turns from 0.28 to -0.49 rad. The step lands with the feet
+  0.44 m apart fore and aft and the capture point at the landed heel; `gather` lifts the front foot at frame 11, both feet
+  carry nothing on frames 14 to 20, and the trunk goes from 0.15 to 1.0 rad: fallen at frame 20. At 1.5 m/s the same: step
+  at frame 1, 0.111 s, both feet unloaded on frames 5 to 14, fallen at 19.
+- **The knee is the first link:** with the step at `stepTime` (0.28 s) and its lift held to a 1 g sine (probe `tl`), the
+  stance foot keeps 0.6 to 1.0 of the weight and does not skate, but its knee still straightens from 0.435 to 0.00 rad
+  through the step against a target of 0.43 while its shin turns from 0.28 to -0.22 rad; the gather then unloads it (6.17
+  body weights, then 0) and it falls.
+- **Cause (packages/ragdoll/src/balance.ts, `carryWeight`):** the force and turn wanted at the hips become knee and ankle
+  torques by the leg's Jacobian transpose. The ankle's pitch torque is clamped to what the sole holds (`pitch =
+  inside(dot(full, side), -sole.front * foot, sole.back * foot)`); the knee's, from the same wanted force, is not (`bend =
+  dot(add(atKnee, held), axis)`, bounded only by `kneeCap`). With the centre of mass behind a 0.030 to 0.040 m heel the ankle
+  clamp bites, the knee's turn has nothing at the ankle to answer it, and the shank turns back about the ankle: the stance
+  knee is driven straight past its own target, the hips are thrown up and the foot is swept forward. The second link is the
+  shortest step for every backward push (`stepDuration`, the heel as m).
+- **Other figures:** RiggedFigure pushed backward at 0.6 m/s, seed 1: its stance knees stand at 0.12 rad and reach 0.00 in
+  the step against a target of 0.24, and it falls. Knight pushed backward at 1 m/s: its stance knee goes to 0.06 rad against
+  0.32, but its 0.114 m heel holds the point, its step takes 0.28 s and it stands.
+- **Probes, measured, not fixes** (Seed-san backward, seed 1, 15 band speeds, 15 falls on main): step time without the
+  sole-crossing bound 15; swing lift capped to a 1 g sine 15; both 15 (trace above); the knee's weight turn cut by the share
+  the clamp left the ankle 15 (at 0.4 to 0.55 m/s it then falls with no step at all); the hull trigger 15.
+- **Fix direction (sources, papers only):** Stephens 2011 (thesis above), section 5.2 and 5.4 (eq. 5.1 to 5.12 and 5.17 to
+  5.19): the contact forces are chosen first, inside each foot's centre of pressure and friction limits, and every joint
+  torque then comes from those forces through the body's dynamics, so knee and hip torques match what the ground can
+  supply; the thesis fixes the forces first so the solver cannot shift them. J. Pratt, "Virtual model control of a biped
+  walking robot", MIT AI Lab TR-1581, 1995, https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/mit/ai/aim/AITR-1581.pdf,
+  section 6.1 (eq. 6.1): the virtual force is bounded by what the joint limits allow, solved statically, and the Jacobian is
+  singular near a straight knee. Pratt et al., IJRR 2001 was not opened. The step time with the heel as m is our own bound
+  (KB2208, Khadiv et al. 2020); no source was found for it. A planner is needed: `carryWeight` carries every figure.
+
+### Open 2026-11-30: pushed sideways from 0.9 m/s, Seed-san steps the inner foot across or steps too fast, and lands on its toes (KB-RAGDOLL-SEEDSANSIDE1, ragdoll)
+
+- **Under KB2208.** Left and right at every middle and high band speed fall on seeds 1, 7 and 11 (10 middle, 10 high a
+  seed); the low band's sideways falls are KB-RAGDOLL-SEEDSANLOW1. The forward falls at 1.55 m/s on seeds 1 and 11 share
+  the toe-down landing.
+- **Repro:** `.lane/seedsan-rest/w/harness/trace.mjs`, `V=d FIG=Seed-san DIR=l SPEED=1 SEED=1`, `DIR=l SPEED=1.5`, and
+  `DIR=r SPEED=1 SEED=7`.
+- **Trace, left at 1 m/s:** for 10 frames the capture point lies 0.08 to 0.10 m left of the left ankle (its sole reaches
+  0.045 m) before `outside` passes the trigger; `share` is 0 and the trunk leans 0.23 rad. The right foot carries nothing
+  and rises 0.028 m, past `LIFTED` of the lift (0.0275 m), so `startStep` takes it first (`lifted` outranks the landing
+  check): a crossing step, which `landing` puts half a stance inside the capture point, 0.017 m left of the left foot. After
+  it the capture point is still 0.27 and 0.36 m outside the two feet; three more right-foot steps of 0.111 s each land inside
+  it; fallen at frame 41. Right at 1 m/s, seed 7: the outer foot steps first, but in 0.111 s with the stance foot unloaded
+  and skating at up to 2 m/s, and it lands 0.144 m short of the capture point; `gather` then lifts the inner foot at frame
+  17 with the trunk at 0.49 rad; fallen at 26.
+- **Trace, left at 1.5 m/s:** the step starts at frame 1 with the left foot, the right choice, but it takes 0.111 s, the
+  shortest: `stepDuration`'s sole-crossing bound takes m from half the sole's width, 0.045 m. The stance foot carries 0 to
+  0.3 of the weight and skates at 1.3 to 1.5 m/s; after the landing the capture point is still 0.29 m out; a second
+  shortest step, both feet unloaded on frames 7 to 21, fallen at 22. With the step at 0.28 s and its lift held to 1 g (probe
+  `tl`) the stance knee still straightens from 0.415 to 0.24 rad against 0.42 to 0.33 and the stance foot carries nothing on
+  frames 13 to 19 (KB-RAGDOLL-SEEDSANBACK1's knee); fallen at 19.
+- **Toe-down landings:** in gather and catching steps the swing shin pitches 0.5 to 0.8 rad forward and `insideLimits`, the
+  foot's 0.6 rad cone, takes up to 0.44 rad off `swingFoot`'s level target, so the foot lands 0.6 to 1.0 rad toe down and then
+  stands on its toes. Forward at 1.55 m/s, seed 1, the second step's foot is 0.97 rad toe down at frame 33.
+- **Cause (packages/ragdoll/src/balance.ts):** (1) where the sideways roll lifts the inner foot (left at 1 m/s, seed 1),
+  `startStep`'s `lifted` rule picks it, and `landing` puts any foot half a stance to its own side of the capture point, so
+  the inner foot lands inside it and a crossing step cannot catch a sideways fall; (2) `stepDuration` with m from half a 0.090 m wide sole gives the shortest
+  step, and the stance foot is unloaded and skates through it; (3) the stance knee of KB-RAGDOLL-SEEDSANBACK1; (4)
+  `swingFoot` and `levelFoot` keep the swing sole level only inside the ankle's cone, and with the shin 0.5 to 0.8 rad forward
+  that leaves the toes down.
+- **Other figures:** RiggedFigure falls left and right from 0.55 and 0.6 m/s on seed 1 (8 and 9 of 15), its inner foot
+  unloaded and skating as here. The KayKit figures (half width 0.12 m) stand.
+- **Probes, measured, not fixes** (Seed-san left / right, seed 1, 15 band speeds, 13 / 13 falls on main): the `lifted` rule
+  off 13 / 13; step time without the sole-crossing bound 13 / 13; lift held to 1 g 13 / 13; the hull trigger 12 / 13; the
+  unloaded foot's plant held 12 / 13; the knee cut of KB-RAGDOLL-SEEDSANBACK1 13 / 13.
+- **Fix direction (sources, papers only):** Koolen et al., IJRR 2012 (KB-RAGDOLL-SEEDSANMID1): a one-step capture needs the
+  new base of support to hold the capture point, which a foot landed inside the point cannot; Stephens 2011 (thesis above),
+  section 3.3 and 8.1 (table 8.1): his controller reckons with a smaller foot than the real one, so it steps or bends at the
+  hips before the centre of pressure reaches the edge, where the foot turns. The swing sole within the ankle cone (SIMBICON,
+  Yin, Loken and van de Panne 2007, keeps the swing foot parallel to the ground, as `swingFoot` cites) has no source for the
+  limit case. A planner is needed, with KB-RAGDOLL-SEEDSANBACK1's.
+
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
 - **Repro:** timber-valley town-street with `fire=none` and weather `calm`: shimmerMoving early 1.243 percent, mid
@@ -23176,6 +23305,12 @@ Regression: packages/gltf/test/node-images.test.js, six PNG/JPEG source cases fa
     feet from where the ground really presses, a planted foot that does not slide while lightly loaded, and `gather` choosing its
     stance foot by the sole that touches. Also: the sink is a target, and a 0.11 s step lets the hips fall at most
     g t^2 / 2 = 0.059 m, so on the shortest steps the KayKit hips still stand above it at touchdown.
+- **2026-11-30, what still throws Seed-san after KB-RAGDOLL-SEEDSANMID1 (lane P, diagnosis only, nothing landed in code):**
+  its low band (11 on every seed) and its backward, left and right falls in every band are three Open rows:
+  KB-RAGDOLL-SEEDSANLOW1 (standing at a sole edge the upright share is 0 and the step waits on `stepTrigger`),
+  KB-RAGDOLL-SEEDSANBACK1 (the stance knee driven straight past its target while the ankle is clamped at the heel, and the
+  shortest step on every backward push) and KB-RAGDOLL-SEEDSANSIDE1 (the lifted inner foot stepped across, the shortest
+  step from the sole's half width, and toe-down landings at the ankle cone). RiggedFigure shows the first two links.
 
 ### Fixed 2026-11-11: npm run verify hung once in its unit test step
 
