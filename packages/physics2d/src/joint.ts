@@ -116,6 +116,19 @@ export type JointOptions2D = {
       limits?: readonly [number, number];
       motor?: MotorOptions2D;
     }
+  | {
+      /**
+       * A rope over two pulleys fixed in the world (Box2D's and Planck.js's pulley joint): A's anchor hangs from
+       * `groundA` and B's from `groundB` (world units), and A's strand plus `ratio` (default 1) times B's stays at
+       * `length` (world units, default the two strands' lengths when the joint is made). A ratio of 2 is a block and
+       * tackle: B moves half as far as A.
+       */
+      type: 'pulley';
+      groundA: Vec2D;
+      groundB: Vec2D;
+      ratio?: number;
+      length?: number;
+    }
 );
 
 const finite = (value: number, what: string): number => {
@@ -212,6 +225,23 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f.set([hertz, damping], 20);
       break;
     }
+    case 'pulley': {
+      io.u[0] = 9;
+      const ratio = finite(o.ratio ?? 1, 'pulley ratio'),
+        length = finite(o.length ?? NaN, 'pulley length');
+      if (!(ratio > 0) || !(length > 0)) throw new RangeError('A pulley joint has a ratio and a length above 0.');
+      io.f.set(
+        [
+          finite(o.groundA[0], 'groundA x') * k,
+          finite(o.groundA[1], 'groundA y') * k,
+          finite(o.groundB[0], 'groundB x') * k,
+          finite(o.groundB[1], 'groundB y') * k,
+        ],
+        14,
+      );
+      io.f.set([length * k, ratio], 20);
+      break;
+    }
     case 'motor':
     case 'friction': {
       io.u[0] = 7;
@@ -231,7 +261,7 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction or wheel.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction, wheel or pulley.`,
       );
   }
   return unit;
@@ -356,6 +386,13 @@ export class Joint2D {
 }
 
 /** A world point in `body`'s own frame, from its origin (world units). */
+/** @internal A point in `body`'s frame, in the world. */
+export function worldOf(body: Body2D, x: number, y: number): [number, number] {
+  const [px, py] = body.position,
+    r = body.rotation;
+  return [px + Math.cos(r) * x - Math.sin(r) * y, py + Math.sin(r) * x + Math.cos(r) * y];
+}
+
 export function localTo(body: Body2D, x: number, y: number): [number, number] {
   const [px, py] = body.position,
     r = body.rotation,

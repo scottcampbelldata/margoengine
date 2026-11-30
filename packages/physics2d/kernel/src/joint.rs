@@ -85,6 +85,9 @@ pub enum JointKind {
     /// line's effective mass, so the same spring for any load; `hertz` 0 leaves it free), optional `limits` on it and a
     /// `motor` on B's turn. The spring's impulse is kept in `lock[2]`, which the one lock leaves free.
     Wheel { axis: V2, hertz: f32, damping: f32, limits: Option<(f32, f32)>, motor: Option<Motor> },
+    /// A rope over two pulleys fixed in the world at `ground_a` and `ground_b` (Planck.js's pulley joint): A's anchor's
+    /// distance from `ground_a` plus `ratio` times B's from `ground_b` is held at `length`. Its impulse is `motor`.
+    Pulley { ground_a: V2, ground_b: V2, length: f32, ratio: f32 },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -135,6 +138,8 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
         a: Side::of(ba, ba.inv_inertia, def.anchor_a),
         b: Side::of(bb, bb.inv_inertia, def.anchor_b),
         offset: bb.center_from(ba.exact_center),
+        centre_a: ba.exact_center,
+        centre_b: bb.exact_center,
     };
     let (mut force, mut torque) = (V2::ZERO, 0.0);
     let mut add = |row: Row, impulse: f32| {
@@ -167,6 +172,14 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
             let (u, d) = (pair.a.q.apply(axis), pair.separation());
             add(pair.line(u, d), joint.lower - joint.upper + joint.lock[2]);
             add(ANGLE, joint.motor);
+        }
+        JointKind::Pulley { ground_a, ground_b, ratio, .. } => {
+            // B's strand pulls it toward its ground anchor by `ratio` times the rope's tension.
+            if let Some((_, _, ub, _)) = strands(&pair, ground_a, ground_b) {
+                let pull = ub.scale(ratio * joint.motor);
+                force = force.add(pull);
+                torque += pair.b.r.cross(pull);
+            }
         }
     }
     (force.scale(1.0 / joint.h), torque / joint.h)
@@ -203,6 +216,9 @@ pub struct Pair {
     pub a: Side,
     pub b: Side,
     pub offset: V2,
+    /// The two centres of mass in the world, exactly: for a joint to a point fixed in the world (a pulley's ground anchors).
+    pub centre_a: [f64; 2],
+    pub centre_b: [f64; 2],
 }
 
 /// The terms of one pass.
@@ -230,6 +246,8 @@ impl Pair {
             a: Side::of(ba, inv_i[def.a as usize], def.anchor_a),
             b: Side::of(bb, inv_i[def.b as usize], def.anchor_b),
             offset: bb.center_from(ba.exact_center),
+            centre_a: ba.exact_center,
+            centre_b: bb.exact_center,
         }
     }
     fn store(&self, world: &mut World, def: &JointDef) {
@@ -351,7 +369,11 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
             }
             l
         }
-        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } => {
+        JointKind::Rope { .. }
+        | JointKind::Spring { .. }
+        | JointKind::Target { .. }
+        | JointKind::Motor { .. }
+        | JointKind::Pulley { .. } => {
             Locks { n: 0, rows: [none; 3], error: [0.0; 3], point: false }
         }
     }
@@ -360,7 +382,10 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
 /// Whether a joint of this kind has locked rows.
 #[inline]
 fn locked(kind: &JointKind) -> bool {
-    !matches!(kind, JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. })
+    !matches!(
+        kind,
+        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } | JointKind::Pulley { .. }
+    )
 }
 
 /// The speed each lock should reach: 0 relaxing, minus the spring's pull biased, a point's pull capped as a vector.
@@ -527,7 +552,54 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             pair.push(pair.line(u, d), joint.lower - joint.upper + joint.lock[2]);
             pair.push(ANGLE, joint.motor);
         }
+        JointKind::Pulley { ground_a, ground_b, ratio, .. } => {
+            if let Some((ua, _, ub, _)) = strands(pair, ground_a, ground_b) {
+                pulley_push(pair, ua, ub, ratio, -joint.motor);
+            }
+        }
     }
+}
+
+/// A pulley's two strands at the pair's pose: the unit vector from each ground anchor to its body's anchor and the
+/// strands' lengths. `None` when either strand has no length.
+fn strands(pair: &Pair, ground_a: V2, ground_b: V2) -> Option<(V2, f32, V2, f32)> {
+    let at = |centre: [f64; 2], r: V2, ground: V2| {
+        v2((centre[0] - ground.x as f64) as f32 + r.x, (centre[1] - ground.y as f64) as f32 + r.y).normalize()
+    };
+    let ((ua, la), (ub, lb)) = (at(pair.centre_a, pair.a.r, ground_a), at(pair.centre_b, pair.b.r, ground_b));
+    (la > 0.0 && lb > 0.0).then_some((ua, la, ub, lb))
+}
+
+/// Pushes a pulley's impulse: it shortens both strands, A's by `impulse` and B's by `ratio` times it.
+fn pulley_push(pair: &mut Pair, ua: V2, ub: V2, ratio: f32, impulse: f32) {
+    let (ja, jb) = (ua.scale(-impulse), ub.scale(-impulse * ratio));
+    pair.a.v = pair.a.v.add(ja.scale(pair.a.inv_mass));
+    pair.a.w += pair.a.inv_i * pair.a.r.cross(ja);
+    pair.b.v = pair.b.v.add(jb.scale(pair.b.inv_mass));
+    pair.b.w += pair.b.inv_i * pair.b.r.cross(jb);
+}
+
+/// A pulley's pass: the rope's length held as one row, soft in the biased pass (the joint spring) and rigid relaxing.
+fn pulley_rows(joint: &mut Joint, pair: &mut Pair, ground_a: V2, ground_b: V2, length: f32, ratio: f32, pass: &Pass) {
+    let Some((ua, la, ub, lb)) = strands(pair, ground_a, ground_b) else {
+        return;
+    };
+    let (ca, cb) = (pair.a.r.cross(ua), pair.b.r.cross(ub));
+    let k = pair.a.inv_mass + pair.a.inv_i * ca * ca + ratio * ratio * (pair.b.inv_mass + pair.b.inv_i * cb * cb);
+    if !(k > 0.0) {
+        return;
+    }
+    let speed = ua.dot(pair.a.v.add(pair.a.r.left().scale(pair.a.w))) + ratio * ub.dot(pair.b.v.add(pair.b.r.left().scale(pair.b.w)));
+    let error = la + ratio * lb - length;
+    let (bias, ms, is) = if pass.biased {
+        (pass.spring.bias_rate * error, pass.spring.mass_scale, pass.spring.impulse_scale)
+    } else {
+        (0.0, 1.0, 0.0)
+    };
+    let impulse = -ms * (speed + bias) / k - is * joint.motor;
+    joint.motor += impulse;
+    // The impulse shortens the strands: positive impulse pulls along -u.
+    pulley_push(pair, ua, ub, ratio, -impulse);
 }
 
 /// A motor joint's pass: its angle row, then its point's two rows together, each driving the speed to the share
@@ -669,6 +741,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
                 inequality(pair, &Coupled::new(pair, row.neg(), &l), hi - u.dot(d), &mut joint.upper, &mut lock, pass);
             }
         }
+        JointKind::Pulley { ground_a, ground_b, length, ratio } => pulley_rows(joint, pair, ground_a, ground_b, length, ratio, pass),
     }
     joint.lock = lock;
 }

@@ -6,7 +6,7 @@ import type { Kernel, KernelWasmSource } from './kernel.js';
 import { Body2D, Collider2D, type BodyOptions2D, type BodyOwner2D, type BodyType2D, type SpriteLike } from './body.js';
 import { Articulation2D, type ArticulationLink2D } from './articulation.js';
 import { CharacterController2D, type CharacterOptions2D } from './character.js';
-import { Joint2D, localTo, writeJoint, type JointOptions2D } from './joint.js';
+import { Joint2D, localTo, worldOf, writeJoint, type JointOptions2D } from './joint.js';
 import {
   describeShape,
   describeShapes,
@@ -1346,10 +1346,22 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     if (!this.bodies.has(bodyA) || !this.bodies.has(bodyB))
       throw new MargoError('state', 'Both joint bodies must belong to this Physics2D and not be removed.');
     // A target joint holds its target as body A's anchor, in A's frame.
+    // A pulley's length defaults to its two strands' lengths now.
+    const strand = (body: Body2D, anchor: Vec2D | undefined, ground: Vec2D) => {
+      const [x, y] = worldOf(body, anchor?.[0] ?? 0, anchor?.[1] ?? 0);
+      return Math.hypot(x - ground[0], y - ground[1]);
+    };
     const written =
       options.type === 'target'
         ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
-        : options;
+        : options.type === 'pulley' && options.length === undefined
+          ? {
+              ...options,
+              length:
+                strand(bodyA, options.anchorA, options.groundA) +
+                (options.ratio ?? 1) * strand(bodyB, options.anchorB, options.groundB),
+            }
+          : options;
     const unit = writeJoint(this.kernel, written, this.scale);
     const handle = this.kernel.ok(
       this.kernel.exports.joint_create(this.handle, bodyA.handle, bodyB.handle, options.collide === true ? 1 : 0),

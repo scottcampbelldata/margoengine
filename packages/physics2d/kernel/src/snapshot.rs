@@ -326,6 +326,13 @@ impl World {
                         w.f32(v);
                     }
                 }
+                JointKind::Pulley { ground_a, ground_b, length, ratio } => {
+                    w.u8(9);
+                    w.v2(ground_a);
+                    w.v2(ground_b);
+                    w.f32(length);
+                    w.f32(ratio);
+                }
                 JointKind::Wheel { axis, hertz, damping, limits, motor } => {
                     w.u8(8);
                     w.v2(axis);
@@ -542,6 +549,7 @@ impl World {
                 4 => JointKind::Spring { rest_length: r.f32()?, stiffness: r.f32()?, damping: r.f32()? },
                 6 => JointKind::Target { hertz: r.f32()?, damping: r.f32()?, max_force: r.f32()? },
                 7 => JointKind::Motor { angle: r.f32()?, max_force: r.f32()?, max_torque: r.f32()?, correction: r.f32()? },
+                9 => JointKind::Pulley { ground_a: r.v2()?, ground_b: r.v2()?, length: r.f32()?, ratio: r.f32()? },
                 8 => {
                     let (axis, hertz, damping) = (r.v2()?, r.f32()?, r.f32()?);
                     JointKind::Wheel { axis, hertz, damping, limits: read_limits(&mut r)?, motor: read_motor(&mut r)? }

@@ -607,6 +607,7 @@ pub extern "C" fn joint_create(handle: i32, a: u32, b: u32, collide: u32) -> i32
             6 => JointKind::Target { hertz: f(20), damping: f(21), max_force: f(22) },
             7 => JointKind::Motor { angle: f(20), max_force: f(21), max_torque: f(22), correction: f(23) },
             8 => JointKind::Wheel { axis: point(14), hertz: f(20), damping: f(21), limits, motor },
+            9 => JointKind::Pulley { ground_a: point(14), ground_b: point(16), length: f(20), ratio: f(21) },
             _ => return Err(PhysicsError::InvalidParameter),
         };
         w.create_joint(&JointDef { kind, a, b, anchor_a: point(1), anchor_b: point(3), collide: collide != 0 }).map(|id| id as i32)

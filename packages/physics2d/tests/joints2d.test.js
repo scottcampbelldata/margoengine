@@ -225,3 +225,32 @@ test('a wheel joint rides its line on a spring of its own frequency, sags g / w^
   near(wheel.position[1], 0.02, 1e-3, 'at its limit');
   physics.dispose();
 });
+
+test('a pulley is an Atwood machine: the heavier side falls at (m2 - m1) g / (m1 + m2), the rope pulling 2 m1 m2 g / (m1 + m2)', () => {
+  // Ratio 1, and ratio 2 (a block and tackle: B's strand moves half as far, a_B = (m_B - 2 m_A) g / (m_B + 4 m_A)).
+  for (const [ratio, mA, mB] of [
+    [1, 1, 3],
+    [2, 1, 1],
+  ]) {
+    const g = 9.81,
+      physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, g] }),
+      ball = (x, mass) =>
+        physics.addBody(null, { position: [x, 2], colliders: { shape: 'circle', radius: 0.1, mass, collisionGroups: 0 } }),
+      a = ball(-1, mA),
+      b = ball(1, mB),
+      joint = physics.addJoint(a, b, { type: 'pulley', groundA: [-1, 0], groundB: [1, 0], ratio });
+    for (let f = 0; f < 6; f++) physics.step();
+    const before = b.linearVelocity[1];
+    for (let f = 0; f < 30; f++) physics.step();
+    const accel = (b.linearVelocity[1] - before) / 0.5,
+      exact = ratio === 1 ? ((mB - mA) * g) / (mA + mB) : ((mB - 2 * mA) * g) / (mB + 4 * mA),
+      tension = ratio === 1 ? (2 * mA * mB * g) / (mA + mB) : mA * (g + ratio * exact);
+    assert.ok(Math.abs(accel - exact) < 1e-3 * g, `ratio ${ratio}: ${accel} against ${exact} m/s^2`);
+    // The rope keeps its length (the joint spring's stretch only).
+    const length = Math.hypot(a.position[0] + 1, a.position[1]) + ratio * Math.hypot(b.position[0] - 1, b.position[1]);
+    assert.ok(Math.abs(length - (2 + 2 * ratio)) < 1e-3, `ratio ${ratio}: length ${length}`);
+    // B's strand pulls it up by ratio times the tension.
+    assert.ok(Math.abs(-joint.force[1] - ratio * tension) < 1e-2 * tension, `ratio ${ratio}: ${joint.force} against ${ratio * tension} N`);
+    physics.dispose();
+  }
+});
