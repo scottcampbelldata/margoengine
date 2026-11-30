@@ -75,6 +75,10 @@
 // night, as a sky without the Preetham feature writes, so the eight Preetham configurations whose dusk reaches full
 // night (default, turbid, clouds, fog, fogColour, lighting, environment, night) upload 1 there in their night frames;
 // every program weights the day sky by 0 at full night, so none draws differently. The others are unchanged.
+// Recorded again with KB-SKY-DECKAUREOLE1 (2026-11-30): every full Sky compiles the deck's hooks (aureole.ts), and
+// Bruneton's phaseSky reads the cone the deck's quadrature sets, so every configuration but skyMoon changed text; no
+// buffer write changed. Only the deck and the fog under it draw differently, under Bruneton (Preetham's hooks do
+// nothing): its clear-sky light no longer reads the haze's peak at a node.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

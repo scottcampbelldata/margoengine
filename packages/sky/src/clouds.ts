@@ -1,4 +1,5 @@
 import type { SkyFeatures } from './base.js';
+import { aureoleExcess, aureolePhase } from './aureole.js';
 const field = /* wgsl */ `
 // Integer hash pcg2d (Jarzynski and Olano 2020): exact on every GPU, where sin-based hashes lose precision far out.
 fn cloudHash(p:vec2i)->f32 {
@@ -83,19 +84,33 @@ export const CLEAR_SKY_RULE: readonly (readonly [number, number, number, number]
 /**
  * E / pi of the clear sky on level ground: `radiance` (unit direction to linear RGB, the day sky without its sun disc)
  * integrated by `CLEAR_SKY_RULE` about the unit sun direction `sun`. The sky's shaders evaluate the same rule.
+ *
+ * For a sky with a haze lobe (Bruneton's single Mie scattering) give its asymmetry `g`: `radiance` is then called with
+ * the Mie phase to apply, `aureolePhase` at the rule's directions, and once more at the peak's direction with the
+ * phase `aureoleExcess` and once with 0, the difference added, as the sky's shader does (KB-SKY-DECKAUREOLE1).
+ * Without `g` the phase argument is undefined and `radiance` uses its own.
  * @example clearSkyLevel(() => [1, 1, 1], [0, 1, 0]); // [1, 1, 1]: an even sky of radiance 1 gives E / pi = 1
  */
 export function clearSkyLevel(
-  radiance: (direction: [number, number, number]) => readonly number[],
+  radiance: (direction: [number, number, number], phase?: (nu: number) => number) => readonly number[],
   sun: readonly number[],
+  g?: number,
 ): [number, number, number] {
   const flat = Math.hypot(sun[0], sun[2]),
     ax = flat > 1e-4 ? sun[0] / flat : 1,
     az = flat > 1e-4 ? sun[2] / flat : 0,
+    held = g === undefined ? undefined : (nu: number) => aureolePhase(nu, g),
     out: [number, number, number] = [0, 0, 0];
   for (const [x, y, z, w] of CLEAR_SKY_RULE) {
-    const l = radiance([x * ax - z * az, y, x * az + z * ax]);
+    const l = radiance([x * ax - z * az, y, x * az + z * ax], held);
     for (let i = 0; i < 3; i++) out[i] += w * l[i];
+  }
+  if (g !== undefined) {
+    const d = g >= 0 ? 1 : -1,
+      excess = aureoleExcess(sun[1], g),
+      lobe = radiance([sun[0] * d, sun[1] * d, sun[2] * d], () => excess),
+      rest = radiance([sun[0] * d, sun[1] * d, sun[2] * d], () => 0);
+    for (let i = 0; i < 3; i++) out[i] += lobe[i] - rest[i];
   }
   return out;
 }
@@ -139,9 +154,10 @@ fn deckUnits()->f32 {
 }
 fn clearSkyLevel()->vec3f {
  let s=frame.sun.xyz;let flat=length(s.xz);var a=vec2f(1,0);if(flat>0.0001){a=s.xz/flat;}
- var sum=vec3f(0);
+ var sum=vec3f(0);deckRule(true);
 ${CLEAR_SKY_RULE.map(([x, y, z, w]) => ` sum+=${f7(w)}*daySky(vec3f(${f7(x)}*a.x-${f7(z)}*a.y,${f7(y)},${f7(x)}*a.y+${f7(z)}*a.x));`).join('\n')}
- return sum;
+ deckRule(false);
+ return sum+deckAureole();
 }
 // day: the clear sky's share by the day and night blend (the fog fades all of its deck light by it afterwards).
 fn overcastLight(day:f32)->vec3f {

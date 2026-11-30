@@ -1,6 +1,7 @@
 import { group, compute, dispatch } from '../../shared/gpu.js';
 import { margoError } from '../../shared/errors.js';
 import { head, mid } from './atmosphere.js';
+import { aureoleWgsl } from './aureole.js';
 import type { SkyFeatures, SkyTables } from './base.js';
 declare const GPUTextureUsage: { STORAGE_BINDING: number; TEXTURE_BINDING: number };
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
@@ -135,16 +136,14 @@ const add = `
 @group(0) @binding(2) var output:texture_storage_2d<rgba16float,write>;
 @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){if(any(id.xy>=vec2u(128,256))){return;}let p=vec2i(id.xy);textureStore(output,p,textureLoad(total,p,0)+textureLoad(delta,p,0));}`;
 // The sky's read of the tables: the higher orders as stored plus single scattering with its phases at this nu. Its
-// Mie phase reads g from frame.clouds.w (a slot the sky's Frame left free; 0.8, or the look's mieAnisotropy), so the
-// plain program and the look's program evaluate it from the same uniform: a literal g folded at compile time rounds
-// one half-float step away from the uniform's on some compilers (the look check holds them pixel for pixel).
-const phaseSky = phase
-  .slice(phase.indexOf('fn phaseM('))
-  .replace('fn phaseM(', 'fn phaseSky(')
-  .replace('let g=0.8;', 'let g=frame.clouds.w;');
+// Mie phase, phaseSky (aureole.ts), reads g from frame.clouds.w (a slot the sky's Frame left free; 0.8, or the look's
+// mieAnisotropy), so the plain program and the look's program evaluate it from the same uniform: a literal g folded at
+// compile time rounds one half-float step away from the uniform's on some compilers (the look check holds them pixel for
+// pixel). The overcast deck's clear-sky quadrature holds it at a cone's edge about the sun and adds the excess apart
+// (KB-SKY-DECKAUREOLE1); everywhere else it is the plain Cornette-Shanks phase.
 const sky =
   singleRead +
-  phaseSky +
+  aureoleWgsl +
   `fn brunetonSky(t:texture_2d<f32>,r:f32,mu:f32,mus:f32,nu:f32)->vec3f {return lookup(t,r,mu,mus,nu)+lookupRow(t,256,r,mu,mus,nu)*phaseR(nu)+lookupRow(t,512,r,mu,mus,nu)*phaseSky(nu);}
 `;
 /**

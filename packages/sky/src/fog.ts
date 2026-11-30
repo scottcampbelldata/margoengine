@@ -1,6 +1,7 @@
 import { finiteVector } from '@margoengine/math/validate';
 import type { SkyFeatures } from './base.js';
 import { DECK_ABOVE, overcastLightWgsl } from './clouds.js';
+import { deckStubsWgsl } from './aureole.js';
 import { perSample, sceneTarget } from '../../shared/msaa.js';
 import { applyView } from '../../shared/view-rect.js';
 import { checkFireSpots, fireTrackWgsl, writeFireSpots } from './fire-spots.js';
@@ -230,6 +231,7 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
       shader =
         code +
         (code.includes('fn overcastLight(') ? '' : overcastLightWgsl) +
+        (code.includes('fn deckAureole(') ? '' : deckStubsWgsl) +
         (code.includes('fn cloudSheet(')
           ? cloudedFill(hazed, code.includes('fn cloudSkyAbove(') ? 'cloudSkyAbove' : 'cloudSky')
           : hazed),

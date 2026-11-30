@@ -14,7 +14,7 @@ export const DECK_DEPTH = 20;
 
 export const DECK_VARIATION = 0.12;
 
-export function clearSkyLevel(radiance: (direction: [number, number, number]) => readonly number[], sun: readonly number[]): [number, number, number];
+export function clearSkyLevel(radiance: (direction: [number, number, number], phase?: (nu: number) => number) => readonly number[], sun: readonly number[], g?: number): [number, number, number];
 
 export const clouds: NonNullable<SkyFeatures['clouds']>;
 

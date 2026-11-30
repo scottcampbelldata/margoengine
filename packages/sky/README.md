@@ -101,7 +101,12 @@ two-stream light the deck passes, T = 1 / (1 + 0.075 depth) of the light on its 
 1987), so level ground under it gets T of the light above. The light on its top is the sun on level ground plus the
 clear sky's own light there, integrated from the sky model (`clearSkyLevel`, 15 directions), so under a low sun the
 deck, the ambient it gives and the fog under it stay daylight grey instead of the sun's orange (Henderson and Hodgkiss
-1963; Hernandez-Andres et al. 2001). The sheet's shape octaves shade it within 12 percent, a
+1963; Hernandez-Andres et al. 2001). Under Bruneton the haze's forward lobe (Cornette-Shanks, g 0.8, peaking about 50
+times its mean within 10 degrees of the sun) is narrower than a cell of those 15 directions, so the quadrature holds the
+phase at its value on a 25 degree cone about the sun and integrates the excess inside it apart, in closed form against
+the clamped cosine (KB-SKY-DECKAUREOLE1): the deck no longer brightens as the sun crosses a ring of directions, and on
+the GPU at turbidity 6 with the sun 45 degrees up it reads within 2 percent of the drawn clear sky's own light, 19
+percent over it before. `clearSkyLevel(radiance, sun, g)` does the same on the CPU. The sheet's shape octaves shade it within 12 percent, a
 stratus base's soft undulations, fading into the haze with distance. The engine's sun fades out with the deck (no
 direct light under a full overcast) and the ground is lit by the sky's own picture. `overcastDeck` from
 `@margoengine/sky/clouds` is the deck's radiance on the CPU; the `clouds.depth` slider row sets the depth.
@@ -109,7 +114,7 @@ direct light under a full overcast) and the ground is lit by the sky's own pictu
 ```ts
 import {Engine} from '@margoengine/core';
 import {Sky} from '@margoengine/sky';
-import {overcastDeck} from '@margoengine/sky/clouds';
+import {clearSkyLevel, overcastDeck} from '@margoengine/sky/clouds';
 
 const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
 
@@ -118,6 +123,14 @@ const sky = Sky.attach(engine, {hours: 11, clouds: {coverage: 1, depth: 30}});
 console.log(overcastDeck([1, 1, 1], Math.SQRT1_2, 1, 30));
 // With a clear sky of E / pi 0.3 grey-blue on its top as well (clearSkyLevel gives it from any radiance function):
 console.log(overcastDeck([1, 1, 1], Math.SQRT1_2, 1, 30, 1, [0.25, 0.3, 0.4]));
+// A hazy sky shaped as Bruneton's: an even 0.1 plus single scattering 0.2 times the Mie phase. Given g, clearSkyLevel
+// hands the radiance function the phase to use and reads the forward lobe as the deck's shader does.
+const sun: [number, number, number] = [0, Math.SQRT1_2, -Math.SQRT1_2];
+const hazy = (d: [number, number, number], phase?: (nu: number) => number) => {
+  const v = 0.1 + 0.2 * (phase ? phase(d[0] * sun[0] + d[1] * sun[1] + d[2] * sun[2]) : 1 / (4 * Math.PI));
+  return [v, v, v];
+};
+console.log(clearSkyLevel(hazy, sun, 0.8));
 ```
 `@margoengine/shadows/light-function` darkens the ground under these clouds. For clouds you can fly through, see [Volumetric clouds](#volumetric-clouds).
 

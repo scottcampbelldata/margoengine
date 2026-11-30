@@ -30,6 +30,14 @@ async function scene(){
  await staging.mapAsync(GPUMapMode.READ);const v=new Float32Array(staging.getMappedRange().slice(0));staging.unmap();output.destroy();staging.destroy();return {w,h,v};
 }
 const lum=(c)=>0.2126*c[0]+0.7152*c[1]+0.0722*c[2];
+// Directions about the sun with weights whose sum of weight x radiance is E / pi on level ground: mu (the cosine to the
+// sun) by midpoints in t inside the cone c (mu = 1 - (1 - c) t^2) and in mu outside it, psi round the sun by midpoints.
+const sunRule=(sun,c)=>{const out=[];let a=[sun[1]*sun[0],sun[1]*sun[1]-1,sun[1]*sun[2]],l=Math.hypot(...a);a=a.map(v=>v/l);
+ const b=[sun[1]*a[2]-sun[2]*a[1],sun[2]*a[0]-sun[0]*a[2],sun[0]*a[1]-sun[1]*a[0]];
+ const ring=(mu,dmu,n)=>{const r=Math.sqrt(Math.max(0,1-mu*mu));for(let k=0;k<n;k++){const p=(k+0.5)/n*2*Math.PI,d=[0,1,2].map(i=>mu*sun[i]+r*(Math.cos(p)*a[i]+Math.sin(p)*b[i]));if(d[1]>0)out.push([d,dmu*(2*Math.PI/n)*d[1]/Math.PI]);}};
+ for(let i=0;i<8;i++){const t=(i+0.5)/8;ring(1-(1-c)*t*t,(1-c)*2*t/8,12);}
+ for(let i=0;i<24;i++)ring(-1+(c+1)*(i+0.5)/24,(c+1)/24,24);
+ return out;};
 // The ray through pixel (x, y) of a camera at yaw (radians from -Z toward +X) and pitch, fov 60 degrees.
 const ray=(x,y,w,h,yaw,pitch)=>{const t=Math.tan(Math.PI/6),cx=(2*(x+0.5)/w-1)*t*w/h,cy=(1-2*(y+0.5)/h)*t;
  const f=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)],r=[Math.cos(yaw),0,Math.sin(yaw)],u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
@@ -47,10 +55,23 @@ window.check={samples:sceneSamples,
   // turbidity 6 the forward peak falls by a quarter over 0.1 rad (its Cornette-Shanks phase at g 0.8:
   // (0.04 / 0.048)^1.5 = 0.76) and the stand-in read 6 percent low.
   const bare=Sky.attach(engine,{timeScale:0,sunDirection:sun,turbidity:6,model,look:{sunDiscIntensity:0},clouds:{coverage:0,...(depth===undefined?{}:{depth})}},{preetham,bruneton,clouds,look:skyLook}),seen=new Map();
-  for(const [x,y,z] of CLEAR_SKY_RULE){const f=Math.hypot(sun[0],sun[2]),a=[sun[0]/f,sun[2]/f],d=[x*a[0]-z*a[1],y,x*a[1]+z*a[0]];
-   seen.set(d.map(n=>n.toFixed(6)).join(),await look(d));}
+  // Under Bruneton the deck's quadrature holds the haze's phase at a 25 degree cone about the sun and adds the excess
+  // apart (KB-SKY-DECKAUREOLE1), which no reading of the drawn sky along the rule's directions reproduces (the held
+  // phase needs the haze's single scattering apart from the rest). There the twin takes the drawn clear sky's own E / pi:
+  // a sun-centred rule over 372 views (8 x 12 inside the cone by mu = 1 - (1 - c) t^2, 24 x 24 outside it, the
+  // directions below the horizon left out), within 0.2 percent of a 300 x 600 midpoint integral on a hazy test sky, so
+  // the deck is checked against the sky's real light, the quadrature's error included. Preetham's deck is unchanged:
+  // its twin is still the rule itself.
+  let clear;
+  if(model==='bruneton'){
+   clear=[0,0,0];
+   for(const [d,weight] of sunRule(sun,Math.cos(25*Math.PI/180))){const c=await look(d);for(let k=0;k<3;k++)clear[k]+=weight*c[k];}
+  }else{
+   for(const [x,y,z] of CLEAR_SKY_RULE){const f=Math.hypot(sun[0],sun[2]),a=[sun[0]/f,sun[2]/f],d=[x*a[0]-z*a[1],y,x*a[1]+z*a[0]];
+    seen.set(d.map(n=>n.toFixed(6)).join(),await look(d));}
+   clear=clearSkyLevel(d=>seen.get(d.map(n=>n.toFixed(6)).join()),sun);
+  }
   bare.dispose();
-  const clear=clearSkyLevel(d=>seen.get(d.map(n=>n.toFixed(6)).join()),sun);
   const sky=Sky.attach(engine,{timeScale:0,sunDirection:sun,turbidity:6,model,clouds:{coverage,...(depth===undefined?{}:{depth})}},{preetham,bruneton,clouds}),out={views:{},clear};
   for(const [name,yaw,pitch] of [['away',0.5+Math.PI,0.9],['sun',0.5,Math.PI/4],['horizon',0.5+Math.PI/2,0.35]]){
    const f=[Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),-Math.cos(yaw)*Math.cos(pitch)];

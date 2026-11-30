@@ -1180,22 +1180,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the-colour-grader, the-eclipse, the-heat-haze, the-meadow, the-million-stars, the-murmuration, the-night-city,
   the-shadow-calendar, the-sky-clock; bench/scenes; tools/shot (every channel film shot through it).
 
-### Open 2026-11-30: the overcast deck's top light jumps when the sun crosses 45 degrees in haze (KB-SKY-DECKAUREOLE1, sky)
+### Fixed 2026-11-30: the overcast deck's top light jumped when the sun crossed 45 degrees in haze (KB-SKY-DECKAUREOLE1, sky)
 
-- **Repro:** `clearSkyLevel` (packages/sky/src/clouds.ts, and the WGSL `clearSkyLevel` the deck and fog compile) takes
-  the clear sky's light on the deck's top from `CLEAR_SKY_RULE`, 15 point evaluations of `daySky`. The rule's middle
-  ring is 45 degrees up and one of its nodes lies in the sun's vertical, so with the sun 45 degrees up that node sits on
-  the sun and reads the haze's forward peak (Cornette-Shanks, g 0.8) with the weight of a 1/18 cell of the hemisphere.
-  `features-check.mjs overcast` (turbidity 6, sun 45 degrees up) shows the node on the peak; the cell's mean is
-  estimated about 2.7 times lower than its peak, so the deck's top light, and the deck and fog under it, brighten as
-  the sun passes 45 degrees (likewise 19.6 and 70.4 degrees, the other rings) and more so in thicker haze.
-- **Cause:** a point quadrature over an integrand with a sharp peak: the rule is exact for a smooth sky (within 5
-  percent of a 400 x 400 midpoint integral of Preetham, overcast.test.js) but the haze of KB-SKY-BRUNETONAEROSOL1 puts
-  a forward lobe narrower than a cell into the sky it integrates.
-- **Fix to build:** integrate the aureole apart from the smooth sky: the rule over the sky with the single-scattered
-  forward lobe taken out, plus that lobe's own integral over the hemisphere (the phase function's closed form against
-  the sun's elevation), with a regression test that sweeps the sun through 45 degrees and requires the CPU level to
-  change smoothly and to match a fine midpoint integral of the same sky.
+- **Repro (before):** `clearSkyLevel` (packages/sky/src/clouds.ts, and the WGSL `clearSkyLevel` the deck and fog
+  compile) took the clear sky's light on the deck's top from 15 point evaluations of `daySky`; with the sun on a ring of
+  nodes (19.6, 45 or 70.4 degrees up) one node sat on the haze's forward peak (Cornette-Shanks, g 0.8) with a sixteenth
+  of the hemisphere's weight. `features-check.mjs overcast` (turbidity 6, sun 45 degrees up) against the drawn clear
+  sky's own E / pi: the Bruneton deck 1.19 of it, red over blue 1.03.
+- **Cause:** a point quadrature over an integrand with a peak narrower than its cells.
+- **Fix:** subtraction of the singularity (aureole.ts): the rule reads the sky with the phase held at its value on a 25
+  degree cone about the peak, and the excess inside the cone is integrated in closed form against the clamped cosine
+  and added at the sun's direction through daySky. The deck now reads 1.019, 1.002 and 0.994 of the drawn sky's light
+  in the three views. Regression: `packages/sky/test/aureole.test.js` (within 6.5 percent of a fine integral for suns 3
+  to 89 degrees up at g 0.6 to 0.95, under 0.4 percent a degree) and features-check `overcast`.
+- **Left:** at g 0.6, a lobe broad enough for the nodes, the rule alone was slightly closer on the test sky (4.1 and 5.9
+  percent against 5.6 and 6.0); the 15 directions still read a sky that brightens toward the horizon short under a
+  sun below 10 degrees, their lowest ring being 19.6 degrees up.
 
 ### Closed 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
 

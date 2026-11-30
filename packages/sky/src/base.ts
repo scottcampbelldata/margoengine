@@ -15,6 +15,7 @@ import { margoError } from '../../shared/errors.js';
 import type { Vec3 } from '@margoengine/math';
 import { MargoError } from '@margoengine/math/errors';
 import { celestialShader } from './celestial.js';
+import { deckStubsWgsl } from './aureole.js';
 import { sunDirection } from './clock.js';
 import {
   cloudTransmittance,
@@ -622,7 +623,8 @@ fn cloudSky(color:vec3f,backdrop:vec3f,ray:vec3f,angularFootprint:f32)->vec3f {r
 @group(0) @binding(1) var scattering:texture_2d<f32>;
 @group(0) @binding(2) var transmission:texture_2d<f32>;
 ` +
-      (day ? day.sky : '') +
+      // The deck's quadrature hooks (aureole.ts): Bruneton's own with its sky, no-ops under any other day sky.
+      (day ? day.sky : f.clouds ? deckStubsWgsl : '') +
       // Margo tuning: the night fallback gradient and, below, the sun disc x60 and bloom x0.8.
       (n ? n.wgsl : '') +
       `// footprint: the sample's angular size in radians, which filters stars and the moon; 0 leaves them out (fog).

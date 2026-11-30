@@ -51,6 +51,9 @@ const pick = (names) => Object.fromEntries(names.map((name) => [name, entries[na
 // recording these, and wrote it at full night too, where a sky without the Preetham feature writes 1 (the second test
 // failed on night-fog's frame); at full night the level is now 1, never read there. WGSL text and uploads, the same
 // commands in every trace.
+// The same six recorded again with KB-SKY-DECKAUREOLE1 (2026-11-30): the deck's clear-sky quadrature holds the haze's
+// Mie phase at a 25 degree cone about the sun and adds the excess apart (aureole.ts): Bruneton's phaseSky and the
+// deck's hooks, no-op hooks under Preetham. WGSL text only, the same commands and uploads in every trace.
 test('the full Sky records exactly the GPU work, WGSL and uploads of the recorded traces', () => {
   for (const name of Object.keys(configs)) {
     const h = trace(Sky, name);

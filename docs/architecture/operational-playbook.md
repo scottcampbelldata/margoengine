@@ -958,8 +958,16 @@ for Bruneton (0.064 before) and 0.184 for Preetham inside the measured clear-sky
 1982), and features-check `aerial`, `overcast` and `look` passing; tools/sky-compare against Kider et al. (2014):
 Bruneton's default luminance RMS 28.6 to 23.6 percent, xy 0.040 to 0.023. The WebGL2 layer (MARGO_COMPAT=1, ANGLE
 D3D11 on NVIDIA Ampere, main 800f3da5af) gives the same level-plate shares as WebGPU on that commit: Bruneton 0.150,
-Preetham 0.160 (0.184 before 0bedd1500d's low-sun fall; KB-SKY-LOWSUNLEVEL1). Missing: the deck's clear-sky quadrature still evaluates the haze's forward peak at a point when the
-sun sits on its 45 degree node (KB-SKY-DECKAUREOLE1, docs/known-bugs.md); every film still to rejudge on new stills.
+Preetham 0.160 (0.184 before 0bedd1500d's low-sun fall; KB-SKY-LOWSUNLEVEL1). The deck's clear-sky quadrature
+(clouds.ts clearSkyLevel, 15 directions) no longer reads the haze's forward peak at a node (KB-SKY-DECKAUREOLE1,
+aureole.ts): under Bruneton it holds the Mie phase at its value on a 25 degree cone about the sun and adds the excess
+inside the cone apart, integrated in closed form against the clamped cosine (16 nodes, within 0.6 percent) and taken at
+the sun's direction through daySky, so the look colours it (subtraction of the singularity, Davis and Rabinowitz 1984;
+the clamped-cosine ring integral of Snyder 1996). Evidence: test/aureole.test.js on a Bruneton-shaped CPU sky, g 0.6 to
+0.95: within 6.0 percent of a fine integral for suns 3 to 89 degrees up (the rule alone 4 to 101 percent) and under
+0.4 percent a degree (3.4 to 37 before); features-check `overcast` (WebGPU and the WebGL2 layer alike, NVIDIA Ampere) now against the drawn clear
+sky's own E / pi, a 372-view sun-centred rule: the Bruneton deck's mean 1.019, 1.002 and 0.994 of its twin in the three
+views (1.19 and red over blue 1.03 with the old quadrature). Missing: every film still to rejudge on new stills.
 
 ### Section 5 evidence: T6 bounce reads the light before the haze (headless look, sky fog, shot tool, KB-LOOK-TV-HAZEBOUNCE1, 2026-11-30)
 
