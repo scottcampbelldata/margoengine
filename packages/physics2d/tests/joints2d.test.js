@@ -53,3 +53,36 @@ test('bodies a joint holds do not collide unless `collide` says so', () => {
   near(gap(false), 0.5, 0.01, 'no collision: they overlap as made');
   assert.ok(gap(true) > 0.5, 'collide: the circles push apart where the joint lets them');
 });
+
+test('a joint reads the force it holds its body by, and breaks once that passes its breakForce', () => {
+  // A 2 kg weight hanging still from a fixed pivot: the joint holds it up by m g, against gravity (y down).
+  const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 9.81] }),
+    pivot = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] }),
+    hang = (breakForce) => {
+      const weight = physics.addBody(null, {
+        position: [breakForce ? 5 : 0, 1],
+        colliders: { shape: 'circle', radius: 0.05, mass: 2, collisionGroups: 0 },
+      });
+      return physics.addJoint(pivot, weight, {
+        type: 'revolute',
+        anchorA: [breakForce ? 5 : 0, 0],
+        anchorB: [0, -1],
+        ...(breakForce ? { breakForce } : {}),
+      });
+    };
+  const holds = hang(),
+    weak = hang(2 * 9.81 * 0.9),
+    broken = [];
+  physics.on('jointbreak', (e) => broken.push(e));
+  for (let f = 0; f < 120; f++) physics.step();
+  const [fx, fy] = holds.force;
+  assert.ok(Math.abs(fx) < 1e-3 && Math.abs(fy + 2 * 9.81) < 1e-3, `held by ${fx}, ${fy} N`);
+  assert.ok(Math.abs(holds.torque) < 1e-3);
+  // The weak joint held 19.6 N against its 17.7 N limit at its first step: it broke then, once, and is gone.
+  assert.equal(broken.length, 1);
+  assert.equal(broken[0].joint, weak);
+  assert.ok(weak.isRemoved);
+  assert.ok(Math.hypot(...broken[0].force) > 2 * 9.81 * 0.9);
+  assert.throws(() => physics.addJoint(pivot, pivot, { type: 'rope', length: 1, breakForce: 0 }), RangeError);
+  physics.dispose();
+});

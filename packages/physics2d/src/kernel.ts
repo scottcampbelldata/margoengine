@@ -98,6 +98,7 @@ interface Exports {
   joint_remove(world: number, joint: number): number;
   joint_set_limits(world: number, joint: number, has: number, lo: number, hi: number): number;
   joint_set_motor(world: number, joint: number, has: number): number;
+  joint_force(world: number, joint: number): number;
   events_read(world: number): number;
   force_events_read(world: number): number;
   ray_cast(world: number): number;

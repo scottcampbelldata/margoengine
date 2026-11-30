@@ -26,6 +26,13 @@ export interface MotorOptions2D {
 export type JointOptions2D = {
   anchorA?: Vec2D;
   anchorB?: Vec2D;
+  /**
+   * Break the joint when it holds body B by more than this force, N (default none: it never breaks). It goes once a step is
+   * done, with a `jointbreak` event (Box2D's joint force threshold).
+   */
+  breakForce?: number;
+  /** Break it when it holds body B by more than this torque, N m (default none). */
+  breakTorque?: number;
   /** Let the two bodies collide with each other (default false). */
   collide?: boolean;
   /**
@@ -213,6 +220,29 @@ export class Joint2D {
     void this.limited;
     this.kernel.ok(this.kernel.exports.joint_set_motor(this.world, this.handle, 0));
     return this;
+  }
+  /**
+   * The force this joint put on body B in its last step's last substep, N (kernel units, y down): how hard it holds B. Zero
+   * before its first step and, after a `restore`, until the next step.
+   */
+  get force(): [number, number] {
+    const [x, y] = this.reaction();
+    return [x, y];
+  }
+  /** The torque this joint put on body B about B's centre of mass in its last substep, N m. */
+  get torque(): number {
+    return this.reaction()[2];
+  }
+  /** @internal */
+  reaction(): [number, number, number] {
+    if (this.removed) throw new MargoError('state', 'Joint2D was removed; add a new joint with Physics2D.addJoint.');
+    this.kernel.ok(this.kernel.exports.joint_force(this.world, this.handle));
+    const io = this.kernel.io(3);
+    return [io.f[0], io.f[1], io.f[2]];
+  }
+  /** Whether the joint was removed (by `remove`, its bodies' removal, or breaking). */
+  get isRemoved(): boolean {
+    return this.removed;
   }
   remove(): void {
     this.onRemove(this);

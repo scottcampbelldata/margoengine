@@ -98,6 +98,15 @@ export interface Physics2DEventMap {
   /** Before each fixed step, with the step length. Drive character controllers and kinematic bodies here. */
   beforestep: number;
   afterstep: number;
+  /** A joint held body B past its `breakForce` or `breakTorque` and was removed (once the step was done). */
+  jointbreak: JointBreakEvent2D;
+}
+
+/** A joint that broke: it, and the force (N) and torque (N m) it held body B by in its last substep. */
+export interface JointBreakEvent2D {
+  joint: Joint2D;
+  force: [number, number];
+  torque: number;
 }
 
 /** A closest point of a collider to a point. */
@@ -417,6 +426,8 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
   private readonly controllers = new Set<CharacterController2D>();
   private readonly listeners = new Map<keyof Physics2DEventMap, Set<(event: never) => void>>();
   private readonly events: Array<[keyof Physics2DEventMap, unknown]> = [];
+  /** Joints with a break threshold: force (N) and torque (N m). */
+  private readonly breakable = new Map<Joint2D, [number, number]>();
   private dispatching = false;
   private syncAlpha = 1;
   private gravityValue: [number, number];
@@ -739,6 +750,7 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     const outer = this.dispatching,
       events = outer ? [] : this.events;
     this.collectEvents(events);
+    this.breakJoints(events);
     this.dispatching = true;
     try {
       for (const [type, event] of events) this.emit(type, event as never);
@@ -1341,7 +1353,27 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       this.removeJoint(j),
     );
     this.joints.add(joint);
+    const breakForce = options.breakForce ?? Infinity,
+      breakTorque = options.breakTorque ?? Infinity;
+    if (!(breakForce > 0) || !(breakTorque > 0))
+      throw new RangeError('breakForce and breakTorque are above 0 (N, N m); leave them out for a joint that holds.');
+    if (breakForce < Infinity || breakTorque < Infinity) this.breakable.set(joint, [breakForce, breakTorque]);
     return joint;
+  }
+
+  /** Removes each breakable joint that held body B past its threshold this step, and reports it. */
+  private breakJoints(into: Array<[keyof Physics2DEventMap, unknown]>): void {
+    for (const [joint, [most, turn]] of this.breakable) {
+      if (joint.isRemoved) {
+        this.breakable.delete(joint);
+        continue;
+      }
+      const [fx, fy, torque] = joint.reaction();
+      if (Math.hypot(fx, fy) <= most && Math.abs(torque) <= turn) continue;
+      this.breakable.delete(joint);
+      this.removeJoint(joint);
+      into.push(['jointbreak', { joint, force: [fx, fy], torque }]);
+    }
   }
   removeJoint(joint: Joint2D): void {
     if (!this.joints.delete(joint)) return;

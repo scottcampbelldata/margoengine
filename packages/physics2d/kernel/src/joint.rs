@@ -99,12 +99,51 @@ pub struct Joint {
     pub upper: f32,
     /// The motor (revolute angle, slider line) or a spring joint's impulse.
     pub motor: f32,
+    /// The substep the impulses above were last given at, s (0 before the joint was first solved): its force is them over
+    /// it. Not part of a snapshot; a restored joint reads no force until its next step.
+    pub h: f32,
 }
 
 impl Joint {
     pub fn new(def: JointDef) -> Joint {
-        Joint { def, lock: [0.0; 3], lower: 0.0, upper: 0.0, motor: 0.0 }
+        Joint { def, lock: [0.0; 3], lower: 0.0, upper: 0.0, motor: 0.0, h: 0.0 }
     }
+}
+
+/// The force (N) and torque (N m, about B's centre of mass) joint `index` puts on body B, from the impulses of its last
+/// substep over that substep: its locks' rows and its limits', motor's, rope's or spring's, at the joints' poses now.
+pub fn reaction(world: &World, index: usize) -> (V2, f32) {
+    let joint = &world.joints[index];
+    let def = &joint.def;
+    if !(joint.h > 0.0) {
+        return (V2::ZERO, 0.0);
+    }
+    let (ba, bb) = (&world.bodies[def.a as usize], &world.bodies[def.b as usize]);
+    let pair = Pair {
+        a: Side::of(ba, ba.inv_inertia, def.anchor_a),
+        b: Side::of(bb, bb.inv_inertia, def.anchor_b),
+        offset: bb.center_from(ba.exact_center),
+    };
+    let (mut force, mut torque) = (V2::ZERO, 0.0);
+    let mut add = |row: Row, impulse: f32| {
+        force = force.add(row.lin.scale(impulse));
+        torque += row.ang_b * impulse;
+    };
+    let l = locks(def, &pair);
+    for k in 0..l.n {
+        add(l.rows[k], joint.lock[k]);
+    }
+    match def.kind {
+        JointKind::Revolute { .. } => add(ANGLE, joint.lower - joint.upper + joint.motor),
+        JointKind::Prismatic { axis, .. } => {
+            let (u, d) = (pair.a.q.apply(axis), pair.separation());
+            add(pair.line(u, d), joint.lower - joint.upper + joint.motor);
+        }
+        JointKind::Fixed { .. } | JointKind::Generic { .. } => {}
+        JointKind::Rope { .. } => add(pair.along(pair.separation().normalize().0), -joint.upper),
+        JointKind::Spring { .. } => add(pair.along(pair.separation().normalize().0), joint.motor),
+    }
+    (force.scale(1.0 / joint.h), torque / joint.h)
 }
 
 /// A body as the joint solver sees it.
@@ -896,6 +935,7 @@ pub(crate) fn solve(world: &mut World, paths: &mut Paths, pass: &Pass) {
         }
         let mut pair = Pair::of(world, &paths.inv_i, &def);
         let mut joint = world.joints[i];
+        joint.h = pass.h;
         solve_rows(&mut joint, &mut pair, pass);
         pair.store(world, &def);
         if locked(&def.kind) && !paths.in_path[i] && !paths.trees.member.get(i).copied().unwrap_or(false) {

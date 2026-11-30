@@ -627,6 +627,20 @@ pub extern "C" fn joint_set_motor(handle: i32, joint: u32, has: u32) -> i32 {
     })
 }
 
+/// io: the force (x, y, N) and the torque (N m, about B's centre of mass) the joint put on its body B in its last substep.
+#[unsafe(no_mangle)]
+pub extern "C" fn joint_force(handle: i32, joint: u32) -> i32 {
+    with_world!(handle, |w| {
+        let index = w.joint_index(joint).ok_or(PhysicsError::InvalidHandle)?;
+        let (force, torque) = crate::joint::reaction(w, index);
+        ensure(3);
+        put(0, force.x);
+        put(1, force.y);
+        put(2, torque);
+        Ok(0)
+    })
+}
+
 /// Writes the last step's events, three words each (shape a, shape b, 1 for a start and 2 for a stop, plus 4 for a
 /// sensor pair); returns how many.
 #[unsafe(no_mangle)]
