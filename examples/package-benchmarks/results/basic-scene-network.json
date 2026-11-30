@@ -1,10 +1,10 @@
 {
-  "commit": "8d0541325a",
+  "commit": "979945c207",
   "dirty": false,
   "browser": "msedge 158.0.4370.45 headless",
   "buildManifest": {
     "../../../packages/animation/dist/index.js": {
-      "file": "assets/dist-BWTnnpZ3.js",
+      "file": "assets/dist-CrHsZ-bT.js",
       "name": "dist",
       "src": "../../../packages/animation/dist/index.js",
       "isDynamicEntry": true,
@@ -13,7 +13,7 @@
         "_node-matrix-R9BipGnp-ERCK1iAW.js",
         "_errors-DkwPZuAq.js",
         "_mat4-BTlwq2yz.js",
-        "_model-n7XGHDPe-BGCjcMWq.js",
+        "_model-B54KZbRo-DWGuTtrx.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js"
       ]
     },
@@ -85,14 +85,14 @@
       "src": "../../../packages/geometry/dist/optimize.js",
       "isDynamicEntry": true
     },
-    "../../../packages/gltf/dist/compression-DRiT6OsU.js": {
-      "file": "assets/compression-DRiT6OsU-BGBMsItt.js",
-      "name": "compression-DRiT6OsU",
-      "src": "../../../packages/gltf/dist/compression-DRiT6OsU.js",
+    "../../../packages/gltf/dist/compression-CUOCmjmE.js": {
+      "file": "assets/compression-CUOCmjmE-D0t3y63T.js",
+      "name": "compression-CUOCmjmE",
+      "src": "../../../packages/gltf/dist/compression-CUOCmjmE.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
-        "_asset-D0LlgMZ5-CKaZXslZ.js"
+        "_asset-DN3ocEdY-Ds_-VQHi.js"
       ]
     },
     "../../../packages/gltf/dist/dds.js": {
@@ -129,14 +129,14 @@
       ]
     },
     "../../../packages/gltf/dist/pbr.js": {
-      "file": "assets/pbr-BnRVg6IW.js",
+      "file": "assets/pbr-CApCQ4je.js",
       "name": "pbr",
       "src": "../../../packages/gltf/dist/pbr.js",
       "isDynamicEntry": true,
       "imports": [
         "_preload-helper-CRzLMJPS.js",
-        "_model-n7XGHDPe-BGCjcMWq.js",
-        "_asset-D0LlgMZ5-CKaZXslZ.js",
+        "_model-B54KZbRo-DWGuTtrx.js",
+        "_asset-DN3ocEdY-Ds_-VQHi.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js"
       ],
       "dynamicImports": [
@@ -156,7 +156,7 @@
       ]
     },
     "../../../packages/gltf/dist/splats.js": {
-      "file": "assets/splats-F9DhyAF7.js",
+      "file": "assets/splats-OLE8ni5T.js",
       "name": "splats",
       "src": "../../../packages/gltf/dist/splats.js",
       "isDynamicEntry": true,
@@ -171,7 +171,7 @@
       ]
     },
     "../../../packages/gltf/dist/strokes.js": {
-      "file": "assets/strokes-BTxAoEX9.js",
+      "file": "assets/strokes-DFa5Sawi.js",
       "name": "strokes",
       "src": "../../../packages/gltf/dist/strokes.js",
       "isDynamicEntry": true,
@@ -179,7 +179,7 @@
         "_errors-D0VAEAiW-CZKkhVCh.js",
         "_preload-helper-CRzLMJPS.js",
         "_scene-scope-CZDEkd24-DwPzBn8G.js",
-        "_asset-D0LlgMZ5-CKaZXslZ.js"
+        "_asset-DN3ocEdY-Ds_-VQHi.js"
       ],
       "dynamicImports": [
         "../../../packages/lines/dist/index.js",
@@ -188,7 +188,7 @@
       ]
     },
     "../../../packages/gltf/dist/transmission.js": {
-      "file": "assets/transmission-2GDnNcG4.js",
+      "file": "assets/transmission-CBywpBbi.js",
       "name": "transmission",
       "src": "../../../packages/gltf/dist/transmission.js",
       "isDynamicEntry": true,
@@ -243,13 +243,13 @@
       "isDynamicEntry": true
     },
     "../../../packages/splats/dist/data.js": {
-      "file": "assets/data-CGwEQ_C3.js",
+      "file": "assets/data-B43twF8i.js",
       "name": "data",
       "src": "../../../packages/splats/dist/data.js",
       "isDynamicEntry": true,
       "imports": [
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_compressed-D8_JWt-T-B_cBhHNg.js"
+        "_compressed-Bfvhv63J-BJKgfgri.js"
       ]
     },
     "../../../packages/splats/dist/encode-BfG7xkVn.js": {
@@ -263,7 +263,7 @@
       ]
     },
     "../../../packages/splats/dist/index.js": {
-      "file": "assets/dist-D3JX9MPD.js",
+      "file": "assets/dist-DELdMYkL.js",
       "name": "dist",
       "src": "../../../packages/splats/dist/index.js",
       "isDynamicEntry": true,
@@ -274,32 +274,32 @@
         "_errors-DkwPZuAq.js",
         "_color-CMZXT1qw-Q1s-m9dW.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_compressed-D8_JWt-T-B_cBhHNg.js"
+        "_compressed-Bfvhv63J-BJKgfgri.js"
       ],
       "dynamicImports": [
         "../../../packages/splats/dist/compat-CDoDsXE8.js"
       ]
     },
-    "../../../packages/splats/dist/sog-Db_cLfxh.js": {
-      "file": "assets/sog-Db_cLfxh-jn1SEk5k.js",
-      "name": "sog-Db_cLfxh",
-      "src": "../../../packages/splats/dist/sog-Db_cLfxh.js",
+    "../../../packages/splats/dist/sog-TlM17j4y.js": {
+      "file": "assets/sog-TlM17j4y-C38DCAwr.js",
+      "name": "sog-TlM17j4y",
+      "src": "../../../packages/splats/dist/sog-TlM17j4y.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-DkwPZuAq.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_zip-DNluwYbe-BMVowjJ_.js"
+        "_zip-Cgj7EvkG-BJ9NONjS.js"
       ]
     },
-    "../../../packages/splats/dist/spz-DJR-Fz1_.js": {
-      "file": "assets/spz-DJR-Fz1_-BKNOpYki.js",
-      "name": "spz-DJR-Fz1_",
-      "src": "../../../packages/splats/dist/spz-DJR-Fz1_.js",
+    "../../../packages/splats/dist/spz-ivoWSN9h.js": {
+      "file": "assets/spz-ivoWSN9h-CTCTKFxs.js",
+      "name": "spz-ivoWSN9h",
+      "src": "../../../packages/splats/dist/spz-ivoWSN9h.js",
       "isDynamicEntry": true,
       "imports": [
         "_preload-helper-CRzLMJPS.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_zip-DNluwYbe-BMVowjJ_.js"
+        "_zip-Cgj7EvkG-BJ9NONjS.js"
       ],
       "dynamicImports": [
         "../../../packages/splats/dist/zstd-BPbUkXlY.js"
@@ -315,9 +315,9 @@
       "file": "assets/accessor-DuqjpuxI-DlX8gXVf.js",
       "name": "accessor-DuqjpuxI"
     },
-    "_asset-D0LlgMZ5-CKaZXslZ.js": {
-      "file": "assets/asset-D0LlgMZ5-CKaZXslZ.js",
-      "name": "asset-D0LlgMZ5",
+    "_asset-DN3ocEdY-Ds_-VQHi.js": {
+      "file": "assets/asset-DN3ocEdY-Ds_-VQHi.js",
+      "name": "asset-DN3ocEdY",
       "imports": [
         "_preload-helper-CRzLMJPS.js",
         "_accessor-DuqjpuxI-DlX8gXVf.js"
@@ -329,7 +329,7 @@
         "../../../packages/gltf/dist/spec-gloss.js",
         "../../../packages/gltf/dist/extended.js",
         "../../../packages/decoders/dist/meshopt.js",
-        "../../../packages/gltf/dist/compression-DRiT6OsU.js",
+        "../../../packages/gltf/dist/compression-CUOCmjmE.js",
         "../../../packages/geometry/dist/optimize.js"
       ]
     },
@@ -337,15 +337,15 @@
       "file": "assets/color-CMZXT1qw-Q1s-m9dW.js",
       "name": "color-CMZXT1qw"
     },
-    "_compressed-D8_JWt-T-B_cBhHNg.js": {
-      "file": "assets/compressed-D8_JWt-T-B_cBhHNg.js",
-      "name": "compressed-D8_JWt-T",
+    "_compressed-Bfvhv63J-BJKgfgri.js": {
+      "file": "assets/compressed-Bfvhv63J-BJKgfgri.js",
+      "name": "compressed-Bfvhv63J",
       "imports": [
         "_preload-helper-CRzLMJPS.js"
       ],
       "dynamicImports": [
-        "../../../packages/splats/dist/spz-DJR-Fz1_.js",
-        "../../../packages/splats/dist/sog-Db_cLfxh.js",
+        "../../../packages/splats/dist/spz-ivoWSN9h.js",
+        "../../../packages/splats/dist/sog-TlM17j4y.js",
         "../../../packages/splats/dist/encode-BfG7xkVn.js"
       ]
     },
@@ -416,9 +416,9 @@
         "_errors-D4ZctVpl.js"
       ]
     },
-    "_model-n7XGHDPe-BGCjcMWq.js": {
-      "file": "assets/model-n7XGHDPe-BGCjcMWq.js",
-      "name": "model-n7XGHDPe",
+    "_model-B54KZbRo-DWGuTtrx.js": {
+      "file": "assets/model-B54KZbRo-DWGuTtrx.js",
+      "name": "model-B54KZbRo",
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
         "_version-CrCGs6gQ.js",
@@ -429,14 +429,14 @@
         "_accessor-DuqjpuxI-DlX8gXVf.js",
         "_scene-scope-CZDEkd24-DwPzBn8G.js",
         "_native-glass-D85twud0-BvVs0fF5.js",
-        "_asset-D0LlgMZ5-CKaZXslZ.js",
+        "_asset-DN3ocEdY-Ds_-VQHi.js",
         "_shader-C29RtPAw-CzGBoEkS.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js",
         "_texture-BT_nk8cK.js"
       ],
       "dynamicImports": [
         "../../../packages/gltf/dist/transmission.js",
-        "../../../packages/gltf/dist/compression-DRiT6OsU.js"
+        "../../../packages/gltf/dist/compression-CUOCmjmE.js"
       ]
     },
     "_native-glass-D85twud0-BvVs0fF5.js": {
@@ -488,15 +488,15 @@
         "_errors-D0VAEAiW-CZKkhVCh.js"
       ]
     },
-    "_zip-DNluwYbe-BMVowjJ_.js": {
-      "file": "assets/zip-DNluwYbe-BMVowjJ_.js",
-      "name": "zip-DNluwYbe",
+    "_zip-Cgj7EvkG-BJ9NONjS.js": {
+      "file": "assets/zip-Cgj7EvkG-BJ9NONjS.js",
+      "name": "zip-Cgj7EvkG",
       "imports": [
         "_errors-DkwPZuAq.js"
       ]
     },
     "index.html": {
-      "file": "assets/index-DEpcSMWD.js",
+      "file": "assets/index-D0aX54zv.js",
       "name": "index",
       "src": "index.html",
       "isEntry": true,
@@ -562,13 +562,13 @@
       "brotli": 1916
     },
     {
-      "path": "assets/index-DEpcSMWD.js",
+      "path": "assets/index-D0aX54zv.js",
       "role": "Entry: core + stage + app",
       "encoding": "gzip",
-      "transferred": 27476,
-      "raw": 65845,
-      "gzip": 27094,
-      "brotli": 23934
+      "transferred": 27523,
+      "raw": 66007,
+      "gzip": 27141,
+      "brotli": 23976
     },
     {
       "path": "assets/node-matrix-R9BipGnp-ERCK1iAW.js",
@@ -627,15 +627,15 @@
   ],
   "total": {
     "requests": 12,
-    "transferred": 46915,
-    "raw": 96515,
-    "gzip": 40928,
-    "brotli": 36190
+    "transferred": 46962,
+    "raw": 96677,
+    "gzip": 40975,
+    "brotli": 36232
   },
   "notFetched": [
     {
-      "path": "assets/asset-D0LlgMZ5-CKaZXslZ.js",
-      "raw": 31660
+      "path": "assets/asset-DN3ocEdY-Ds_-VQHi.js",
+      "raw": 32838
     },
     {
       "path": "assets/basis_transcoder-DRsa3jdg.js",
@@ -654,20 +654,20 @@
       "raw": 1134
     },
     {
-      "path": "assets/compressed-D8_JWt-T-B_cBhHNg.js",
+      "path": "assets/compressed-Bfvhv63J-BJKgfgri.js",
       "raw": 1076
     },
     {
-      "path": "assets/compression-DRiT6OsU-BGBMsItt.js",
-      "raw": 4395
+      "path": "assets/compression-CUOCmjmE-D0t3y63T.js",
+      "raw": 4390
+    },
+    {
+      "path": "assets/data-B43twF8i.js",
+      "raw": 497
     },
     {
       "path": "assets/data-BDt3mxGg-DB7-SoKW.js",
       "raw": 17999
-    },
-    {
-      "path": "assets/data-CGwEQ_C3.js",
-      "raw": 497
     },
     {
       "path": "assets/dds-Z-UzhzXQ.js",
@@ -678,10 +678,6 @@
       "raw": 17774
     },
     {
-      "path": "assets/dist-BWTnnpZ3.js",
-      "raw": 80954
-    },
-    {
       "path": "assets/dist-BYTTKoCM.js",
       "raw": 8772
     },
@@ -690,11 +686,15 @@
       "raw": 74603
     },
     {
+      "path": "assets/dist-CrHsZ-bT.js",
+      "raw": 84122
+    },
+    {
       "path": "assets/dist-Ct7ePcBL.js",
       "raw": 45136
     },
     {
-      "path": "assets/dist-D3JX9MPD.js",
+      "path": "assets/dist-DELdMYkL.js",
       "raw": 27732
     },
     {
@@ -750,8 +750,8 @@
       "raw": 7513
     },
     {
-      "path": "assets/model-n7XGHDPe-BGCjcMWq.js",
-      "raw": 155186
+      "path": "assets/model-B54KZbRo-DWGuTtrx.js",
+      "raw": 156841
     },
     {
       "path": "assets/native-glass-D85twud0-BvVs0fF5.js",
@@ -762,8 +762,8 @@
       "raw": 3727
     },
     {
-      "path": "assets/pbr-BnRVg6IW.js",
-      "raw": 1058
+      "path": "assets/pbr-CApCQ4je.js",
+      "raw": 1063
     },
     {
       "path": "assets/protocol-DVNA8KK1.js",
@@ -774,7 +774,7 @@
       "raw": 44104
     },
     {
-      "path": "assets/sog-Db_cLfxh-jn1SEk5k.js",
+      "path": "assets/sog-TlM17j4y-C38DCAwr.js",
       "raw": 11588
     },
     {
@@ -782,11 +782,11 @@
       "raw": 2867
     },
     {
-      "path": "assets/splats-F9DhyAF7.js",
+      "path": "assets/splats-OLE8ni5T.js",
       "raw": 4278
     },
     {
-      "path": "assets/spz-DJR-Fz1_-BKNOpYki.js",
+      "path": "assets/spz-ivoWSN9h-CTCTKFxs.js",
       "raw": 4249
     },
     {
@@ -794,7 +794,7 @@
       "raw": 2094
     },
     {
-      "path": "assets/strokes-BTxAoEX9.js",
+      "path": "assets/strokes-DFa5Sawi.js",
       "raw": 4668
     },
     {
@@ -806,12 +806,12 @@
       "raw": 3127
     },
     {
-      "path": "assets/transmission-2GDnNcG4.js",
-      "raw": 10083
+      "path": "assets/transmission-CBywpBbi.js",
+      "raw": 9181
     },
     {
-      "path": "assets/zip-DNluwYbe-BMVowjJ_.js",
-      "raw": 2816
+      "path": "assets/zip-Cgj7EvkG-BJ9NONjS.js",
+      "raw": 2829
     },
     {
       "path": "assets/zstd-BPbUkXlY-Dl9Oy3jI.js",
