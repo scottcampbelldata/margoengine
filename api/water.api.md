@@ -26,6 +26,8 @@ export interface FogLike {
 
 export const SEA_FOAM_DECAY = 3.1;
 
+export const SEA_ROLLER_TIME: number;
+
 export interface SeaFoamState {
     readonly crest: number;
     readonly trail: number;
@@ -36,6 +38,7 @@ export interface SeaFoamState {
     readonly since: number;
     readonly crestThen: number;
     readonly residual: number;
+    readonly roller: number;
     readonly drift: readonly [number, number];
 }
 
@@ -50,6 +53,8 @@ export const WATER_FAR_SAMPLES = 64;
 export const WATER_FLOW_TICKS_PER_FRAME = 480;
 
 export const WATER_SEA_WAVES = 896;
+
+export const WHITECAP_MOST_COVER: number;
 
 export class Water implements EnginePlugin {
     readonly options: WaterOptions;
@@ -204,4 +209,6 @@ export function seaFoamState(rows: ArrayLike<number>, count: number, x: number, 
     decay?: number;
     footprint?: number;
 }): SeaFoamState;
+
+export function whitecapThreshold(rows: ArrayLike<number>, count: number, whitecaps: number): number;
 ```

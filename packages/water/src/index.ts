@@ -27,8 +27,15 @@ import { surfaceEffects } from './surface-effects.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 import { seaState, whitecapCoverage, windSea, type WindSea } from './sea-state.js';
-import { SEA_FOAM_DECAY } from './whitewater.js';
-export { SEA_FOAM_DECAY, seaFoamState, type SeaFoamState } from './whitewater.js';
+import { FOAM_NOISE, SEA_FOAM_DECAY, SEA_ROLLER_TIME, WHITECAP_MOST_COVER as MOST_COVER, thresholdScore } from './whitewater.js';
+export {
+  SEA_FOAM_DECAY,
+  SEA_ROLLER_TIME,
+  WHITECAP_MOST_COVER,
+  seaFoamState,
+  whitecapThreshold,
+  type SeaFoamState,
+} from './whitewater.js';
 import { surfaceContact } from './contact-foam.js';
 import { publishSurfaceDepth } from '../../shared/surface-depth.js';
 import { publishReactiveMask } from '../../shared/reactive-mask.js';
@@ -287,7 +294,10 @@ export interface WaterOptions {
    */
   shadows?: WaterShadowSource;
   /**
-   * Breaking whitecaps, 0-1: steep crests break white in patches, with long foam streaks down-wind toward 1 (a gale);
+   * Breaking whitecaps, 0-1: steep crests break white in patches, with long foam streaks down-wind toward 1 (a storm).
+   * The amount is the share of the most whitecap cover measured at sea, 7.6% (Callaghan et al. 2008 at 23 m/s,
+   * `WHITECAP_MOST_COVER`), rollers and residual foam together: 0.3 is about a near gale (Beaufort 7), 0.5 a gale (8), 0.8 a strong gale (9),
+   * 1 a storm sea of 23 m/s and more (Beaufort 9 to 11). Whitecaps never cover more, however strong the wind;
    * with `terrain`, foam lines ring the land and the breakers, and with `spray` the spray, grow with it; foam takes the
    * sky's light too. 0 (the default) keeps the gentle crest foam only. Live through `setWhitecaps`.
    * With `wind` and no `whitecaps`, the wind sets automatic foam using the coverage model of Callaghan et al. (2008).
@@ -300,15 +310,6 @@ export interface WaterOptions {
    */
   chop?: number;
 }
-// The foam that reaches half white covers more of the sea than the crests that pass the threshold (rollers and the
-// residual foam they leave, KB-SEA13-CRESTBAND1), so the threshold's standard score z sits above the score y of the
-// share to cover. Measured on the WebGPU path in a top-down 200 m view at U 4.5 to 25, 24 wave clocks each, by
-// bisection (test/whitecap-calibrate.browser.mjs, RTX A6000, 2026-11-30): the pairs (y, z), ascending.
-const FOAM_Y = [1.433, 1.568, 1.769, 1.985, 2.222, 2.412, 2.804, 3.051, 3.56, 4.155] as const;
-const FOAM_Z = [1.948, 2.068, 2.261, 2.471, 2.702, 2.868, 3.262, 3.531, 4.057, 4.661] as const;
-// The standard deviation of the patch noise added to the crest, the lowest wind with foam (Beaufort 2 to 3) and the three
-// components (share of the amplitude, wavenumber scale) of every swell train, as in oceanWaves.
-const FOAM_NOISE = 0.025;
 const FOAM_MIN_WIND = 3;
 // The mean square slope of Water's ripple layers at chop 0, measured on the noise they are made of.
 const GLINT_RIPPLES = 0.003;
@@ -331,27 +332,6 @@ const CPU_SWELL = [
 function cpuSwellFilter(k: number, sampleWidth: number): number {
   const t = Math.max(0, Math.min(1, (6.2831853 / (k * 1.114) / Math.max(0.0001, sampleWidth) - 2) * 0.5));
   return t * t * (3 - 2 * t);
-}
-/** The score y with a standard normal above it for a share p in (0, 1): Abramowitz and Stegun 26.2.23 (error under 5e-4). */
-function upperScore(p: number): number {
-  if (p > 0.5) return -upperScore(1 - p);
-  const t = Math.sqrt(-2 * Math.log(p));
-  return t - (2.515517 + t * (0.802853 + t * 0.010328)) / (1 + t * (1.432788 + t * (0.189269 + t * 0.001308)));
-}
-/** The threshold score z (in slope standard deviations) whose drawn foam covers `cover` of the sea: the standard score
- * y of the share, then z from the measured pairs (FOAM_Y, FOAM_Z), extended at either end by the end pair's offset. */
-function thresholdScore(cover: number): number {
-  const y = upperScore(cover);
-  let z = y - (FOAM_Y[0] - FOAM_Z[0]);
-  if (y >= FOAM_Y[FOAM_Y.length - 1]) z = y - (FOAM_Y[FOAM_Y.length - 1] - FOAM_Z[FOAM_Z.length - 1]);
-  else if (y > FOAM_Y[0])
-    for (let i = 1; i < FOAM_Y.length; i++)
-      if (y <= FOAM_Y[i]) {
-        const f = (y - FOAM_Y[i - 1]) / (FOAM_Y[i] - FOAM_Y[i - 1]);
-        z = FOAM_Z[i - 1] + f * (FOAM_Z[i] - FOAM_Z[i - 1]);
-        break;
-      }
-  return Math.max(1e-4, z);
 }
 /** The wind of a Water given neither `waves` nor `wind`, m/s at 10 m. */
 const DEFAULT_WIND = 6;
@@ -415,6 +395,10 @@ const SHORE_FOAM=0.35;
 // on average.
 const FOAM_ALBEDO=vec3f(0.84,0.86,0.87);
 const FOAM_DEPTH=8.0;
+// A whitecap layer's optical depth per unit of patch depth (seaFoamLayer): a full roller's mean patch depth of about 2
+// gives tau 0.42 and a reflectance near 0.55 over black, fresh whitecap foam's measured 0.4 to 0.55 (Whitlock, Bartlett
+// and Gurganus 1982; Koepke 1984), its cores up to about 0.65 and its edges see-through.
+const WHITECAP_TAU=0.21;
 const FOAM_OPEN=0.95;
 @group(0) @binding(1) var depth:texture_depth_2d;
 @group(0) @binding(2) var history:texture_2d<f32>;
@@ -854,9 +838,13 @@ fn seaFoamProbit(p:f32)->f32 {
 // 1994, doi:10.1007/s00585-994-1229-3); with three octaves a near edge was a smooth contour and full foam a flat sheet
 // (KB-FILMS-WAKESTERN1). The octaves are stretched along the flow, or along the coverage's contours, into streaks up to
 // four times as long as wide. Shared by whitecap() and SeaFoamSurface (@margoengine/water/foam-surface).
-fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32 {
- if(cover<=0.0){return 0.0;}
- if(cover>=1.0){return 1.0;}
+// seaFoamLayer() also gives the layer's thickness: the field's depth under the threshold, T - X, is how far a point lies
+// inside its patch (0 at the edge, most at the core), so taking it as the foam layer's local thickness makes patches
+// thick at their cores and thin, see-through lace at their edges. Over the pixel the mean depth where foam lies is
+// E[T - X | X < T] = (T - mean) + spread phi(d) / Phi(d), d = (T - mean) / spread (the truncated normal's mean).
+fn seaFoamLayer(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->vec2f {
+ if(cover<=0.0){return vec2f(0.0);}
+ let c=cover;
  let across=vec2f(-along.y,along.x);
  let q=vec2f(dot(xz,along)/stretch,dot(xz,across));
  const waves=array<f32,5>(9.0,3.1,1.07,0.369,0.127);
@@ -870,22 +858,29 @@ fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32
   unresolved+=(1.0-w*w)*weight*weight*0.04661;
  }
  let spread=sqrt(unresolved+0.0025);
- return seaFoamPhi((seaFoamProbit(cover)-mean)/spread);
+ let d=(seaFoamProbit(c)-mean)/spread;let share=seaFoamPhi(d);
+ let depth=spread*d+spread*0.39894228*exp(-0.5*d*d)/max(share,1e-4);
+ return vec2f(share,max(depth,0.0));
+}
+fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32 {
+ if(cover>=1.0){return 1.0;}
+ return seaFoamLayer(xz,cover,along,stretch,footprint).x;
 }
 // Breaking-crest whitewater (SEA-13, KB-SEA13-CRESTBAND1), every term a function of the wave clock alone, so a still at
 // any time is exact and no frame history is kept; src/whitewater.ts is the float64 twin of its physics.
-// - Stage A, the roller: where the crest passes the threshold now (Water's breaking test, which Spindrift shares), torn
-//   and aerated by the Dupuy and Bruneton threshold on a random field with the crest's excess as the cover, so the
-//   roller is solid only where the crest stands well past breaking and its leading edge breaks into tongues, lace and
-//   holes of dark water. The tongues are 1.6 times as long down the wind (the waves' way) as across.
+// - Stage A, the roller: the first SEA_ROLLER_TIME of a breaking crest's foam (a band on the forward face, KB-SEA13-SLABS1;
+//   the breaking test is Water's, which Spindrift shares through whitecapThreshold), torn and aerated by the Dupuy and
+//   Bruneton threshold on a random field with the crest's breaking strength as the cover, so its leading edge breaks
+//   into tongues, lace and holes of dark water. The tongues are 1.6 times as long down the wind (the waves' way) as across.
 // - Stage B, residual foam (Monahan 1971): the crest sum C = crest + i trail; arg C is how far the last crest has run
 //   past this point and its rate of turn the local frequency, so their ratio is the foam's age. The sea is summed again
 //   at that past instant (seaCrestThen): only a crest that passed the threshold then left foam, with the strength it had
 //   then (its patch noise read at that time too). The foam decays as e^{-age/tau}, tau ${SEA_FOAM_DECAY} s (Callaghan et
 //   al. 2012, 1.4 to 4.8 s measured), breaks up by the same threshold on a field stretched eight times down the wind
 //   (a gale's foam lies in dense streaks along the wind, WMO Beaufort 8 to 10),
-//   and its layer thins as it ages, e-folding twice as fast as its area (authored), to 0.15 of fresh foam's (aged foam reflects less: Koepke 1984 measured an effective
-//   reflectance of 0.22 against fresh foam's 0.4 to 0.55), so it reads as greying lace and streaks, not a band.
+//   and its layer is as thick as the patch is deep (seaFoamLayer), so as it ages and its patches shrink it thins to lace
+//   reflecting about 0.2 (Koepke 1984 measured an effective reflectance of 0.22 against fresh foam's 0.4 to 0.55),
+//   with the water showing through it, and reads as greying streaks, not a band.
 // - The foam rides the waves' surface Stokes drift, sum omega a^2 k: the pattern moves down-sea as material.
 // The sea's crest sum since seconds ago, each row turned back by its deep-water frequency sqrt(g k).
 fn seaCrestThen(xz:vec2f,footprint:f32,since:f32)->f32 {
@@ -905,8 +900,8 @@ fn seaCrestThen(xz:vec2f,footprint:f32,since:f32)->f32 {
  }
  return crest;
 }
-fn whitecap(xz:vec2f,footprint:f32)->f32 {
- let amount=frame.grid.z;if(amount<=0.0){return 0.0;}
+fn whitecap(xz:vec2f,footprint:f32)->vec2f {
+ let amount=frame.grid.z;if(amount<=0.0){return vec2f(0.0);}
  var crest=0.0;
  var trail=0.0;
  var variance=${FOAM_NOISE * FOAM_NOISE};
@@ -965,17 +960,29 @@ fn whitecap(xz:vec2f,footprint:f32)->f32 {
  for(var k=0u;k<waterLoops(8u);k++){layers[k]=noise(at[k]).x;}
  let patches=layers[0]+layers[1]*0.5*detail;
  let threshold=select(mix(0.42,0.16,amount),sqrt(variance)*frame.foam.x,frame.foam.x>0.0);
- // Stage A: the roller where the crest breaks now. Smoothstep grows quadratically from onset; its 5/4 power gives a
- // 5/2-power onset for foam production, using Romero et al. (2012) breaking-strength scaling as an optical approximation.
- let core=pow(smoothstep(-0.02,0.07,crest+patches*0.08-threshold),1.25);
- // Stage B: how strongly this point's last crest broke as it passed, decayed by its age.
+ // How strongly this point's last crest broke as it passed. Smoothstep grows quadratically from onset; its 5/4 power
+ // gives a 5/2-power onset for foam production, using Romero et al. (2012) breaking-strength scaling as an optical
+ // approximation.
  let broke=pow(smoothstep(-0.02,0.07,crestThen+(layers[6]+layers[7]*0.5*detail)*0.08-threshold),1.25);
+ // Stage A, the roller: the first ${SEA_ROLLER_TIME.toFixed(2)} s of a breaking crest's foam, a band riding the forward
+ // face from the breaking read to the crest top (Duncan 1981), not every point where the slope sum passes the threshold
+ // (KB-SEA13-SLABS1: that window widens with the crest's excess, to whole wave faces on a steep sea). Stage B, residual
+ // foam, follows it and decays with its age.
+ let toe=smoothstep(0.5*${SEA_ROLLER_TIME},1.5*${SEA_ROLLER_TIME},since);
+ let core=broke*(1.0-toe);
  let decay=exp(-since/${SEA_FOAM_DECAY});
- let residual=broke*smoothstep(0.0,0.5,phaseAge)*decay;
+ let residual=broke*toe*decay;
  let carried=xz-drift*t;let along=w/max(1e-6,length(w));
- let roller=seaFoamBreakup(carried,core,along,1.6,footprint);
- let left=seaFoamBreakup(carried+vec2f(37.1,11.9),residual,along,8.0,footprint)*(0.15+0.85*decay*decay);
- return roller+(1.0-roller)*left;
+ let roller=seaFoamLayer(carried,core,along,1.6,footprint);
+ let left=seaFoamLayer(carried+vec2f(37.1,11.9),residual,along,8.0,footprint);
+ // The layers' optical depths: the patch depth times WHITECAP_TAU. Aged foam thins by itself: as its cover falls the
+ // patches shrink to the field's deepest hollows and their mean depth with them (0.8 at half cover, 0.4 at 2%), so an
+ // old streak reflects about 0.2, Koepke's (1984) effective whitecap reflectance. An authored thinning on top of that
+ // made the visible foam decay at 2.1 s, not the 3.1 s set and measured (Callaghan et al. 2012 counted foam above a
+ // brightness threshold, so their decay time already holds the thinning).
+ let tauA=roller.y*WHITECAP_TAU;let tauB=left.y*WHITECAP_TAU;
+ let share=roller.x+(1.0-roller.x)*left.x;
+ return vec2f(share,(roller.x*tauA+(1.0-roller.x)*left.x*tauB)/max(share,1e-4));
 }
 // The sea's glint lobe for light arriving from unit direction l: GGX D with alpha = rough^2 widened by the waves' unresolved
 // slope variance (frame.foam.y), Schlick-Smith G and Fresnel, as radiance per unit irradiance normal to l. The sun, the
@@ -1035,7 +1042,12 @@ fn foamSky()->vec3f {
  for(var k=0u;k<8u;k++){let a=f32(k)*0.78539816;let up=select(0.5,0.8660254,(k&1u)==1u);let side=sqrt(1.0-up*up);sum+=incidentSky(vec3f(cos(a)*side,up,sin(a)*side),0.4);}
  return sum*0.125;
 }
-fn foamLight(deep:vec3f,n:vec3f,xz:vec2f,amount:f32,footprint:f32,fine:f32,sky:vec3f,sun:vec3f,toward:vec3f)->vec3f {
+// The Kubelka-Munk layer of optical depth tau (e = exp(-tau)) over Rinf: transmittance (1 - Rinf^2) sqrt(e) / (1 - Rinf^2 e),
+// the twin of foamLight()'s reflectance Rinf (1 - e) / (1 - Rinf^2 e) (Kubelka 1948, J. Opt. Soc. Am. 38(5):448-457).
+fn foamTransmit(deep:vec3f,tau:f32)->vec3f {
+ let e=exp(-tau);return (vec3f(1.0)-deep*deep)*sqrt(e)/(vec3f(1.0)-deep*deep*e);
+}
+fn foamLight(deep:vec3f,n:vec3f,xz:vec2f,amount:f32,tau:f32,footprint:f32,fine:f32,sky:vec3f,sun:vec3f,toward:vec3f)->vec3f {
  let t=frame.settings.x;
  let at=array<vec2f,2>(xz*1.9+vec2f(t*0.07,-t*0.05),xz*4.7+vec2f(-t*0.11,3.3));
  var layers:array<vec3f,2>;
@@ -1045,7 +1057,7 @@ fn foamLight(deep:vec3f,n:vec3f,xz:vec2f,amount:f32,footprint:f32,fine:f32,sky:v
  let slope=(a.yz*(1.9*0.08)+b.yz*(4.7*0.03*fine))*detail;
  let lump=normalize(n-vec3f(slope.x,0.0,slope.y));
  let seen=mix(FOAM_OPEN,clamp(FOAM_OPEN+(a.x*0.6+b.x*0.4*fine)*0.45,0.75,1.0),detail);
- let layer=exp(-FOAM_DEPTH*amount);let albedo=deep*(1.0-layer)/(vec3f(1.0)-deep*deep*layer);
+ let layer=exp(-tau);let albedo=deep*(1.0-layer)/(vec3f(1.0)-deep*deep*layer);
  return albedo*(sky*(0.5+0.5*lump.y)*seen+sun*max(dot(lump,toward),0.0)/3.14159265);
 }
 // Eight equally weighted samples in the cosine-weighted hemisphere, stratified in squared radius and azimuth.
@@ -1114,15 +1126,19 @@ ${displayShader}
  if(isCoast){shore=foamLaceCoverage(shore*0.78,coastalLace,1.0);}
  let pattern=mix(mix(0.45,1.0,frame.foam.z),1.0,grain);let caps=frame.grid.z;
  let fresh=clamp((select(shore,0.0,river)*SHORE_FOAM+movement*(0.9+0.9*caps))*pattern,0.0,1.0);
- var foam=max(fresh,surfFoam);if(frame.flow.w<0.5&&frame.sea.w>=0.0){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.sea.w*3.0)*shore);}
+ var foam=max(fresh,surfFoam);var capDepth=-1.0;if(frame.flow.w<0.5&&frame.sea.w>=0.0){foam=max(foam,textureLoad(history,pixel,0).r*exp(-frame.sea.w*3.0)*shore);}
  if(caps>0.0&&!river){
   var lines=0.0;
   // Land provides the envelope outside the breaking zone. Putting a sine on that envelope made evenly spaced,
   // shore-parallel lines with no holes (KB-WATER-FOAMSTREAK1). Break the residual film into absorbing water and lace.
   if(isCoast){lines=shorelineFilm(landNearby(i.world.xz),coastalLace)*outsideSurf;}
-  foam=max(foam,max(whitecap(i.world.xz,footprint)*open,lines*caps));
+  foam=max(foam,lines*caps);
+  let cap=whitecap(i.world.xz,footprint);
+  if(cap.x*open>foam){foam=cap.x*open;capDepth=cap.y;}
  }
  var shown=foam;if(frame.foam.z>0.0){shown=pow(foam,1.0-0.4*frame.foam.z);}
+ // The foam layer's optical depth: a whitecap's own (whitecap()), any other foam's FOAM_DEPTH times its amount.
+ let foamDepth=select(FOAM_DEPTH*shown,capDepth,capDepth>=0.0);
  var ripple=vec3f(0);
  // The coarsest layer is at least 0.075 cycles/m in any direction. Past this point all five filters are zero.
  if(footprint<13.334){
@@ -1234,10 +1250,13 @@ ${displayShader}
  var foamColor=vec3f(0);
  if(shown>0.002){
   var skyLight=vec3f(ambient);if(hdr){skyLight=max(irradiance,skyLight);}else{skyLight=max(foamSky(),skyLight);}
-  foamColor=foamLight(foamAlbedo,n,i.world.xz,shown,footprint,grainDetail,skyLight,frame.radiance.rgb*frame.sun.w*shade,frame.sun.xyz);
+  foamColor=foamLight(foamAlbedo,n,i.world.xz,shown,foamDepth,footprint,grainDetail,skyLight,frame.radiance.rgb*frame.sun.w*shade,frame.sun.xyz);
  }
  var color=mix(body,skyColor(reflect(-v,n),rough),reflection)+glint*shade;
- color=mix(color,foamColor,shown);
+ // The water under the layer still shows through it by the layer's two-way transmittance T^2 (Kubelka-Munk over a
+ // substrate, the water's own reflectance too small for the interreflection term): thin lace is grey-green, not grey.
+ let foamThrough=foamTransmit(foamAlbedo,foamDepth);
+ color=mix(color,foamColor+foamThrough*foamThrough*color,shown);
  // The share of the frame under the water that reaches the eye: through the body (its luminance-weighted transmittance)
  // and past the reflection and the foam. A display target holds encoded values, so the share is encoded too (power
  // 1 / 2.2, the sRGB curve's mean exponent): the blend scales the display value as the light scales the linear one.
@@ -1842,9 +1861,10 @@ export class Water implements EnginePlugin {
       return this;
     }
     this.values[130] = unit(amount, 'whitecaps');
-    // An amount is the wind's foam of a quarter of that share of the sea (followWind sets amount = cover / 0.25), so a
-    // hand amount covers what the calibrated tables say, rollers and residual foam together (KB-SEA13-CRESTBAND1).
-    this.values[132] = amount > 0 ? thresholdScore(Math.min(0.9, 0.25 * amount)) : 0;
+    // An amount is a share of the most whitecap cover measured at sea (followWind sets amount = cover / MOST_COVER), so
+    // a hand amount covers what the calibrated tables say, rollers and residual foam together (KB-SEA13-CRESTBAND1), and
+    // 1 is the heaviest storm sea, never more (KB-SEA13-SLABS1: amount 1 covered 25% of the sea, 3.3 times the most).
+    this.values[132] = amount > 0 ? thresholdScore(amount * MOST_COVER) : 0;
     this.foamFollowsWind = false;
     return this;
   }
@@ -2149,8 +2169,8 @@ export class Water implements EnginePlugin {
       this.values[130] = this.values[132] = 0;
       return;
     }
-    this.values[130] = Math.min(1, cover / 0.25);
-    this.values[132] = thresholdScore(Math.min(0.9, cover));
+    this.values[130] = Math.min(1, cover / MOST_COVER);
+    this.values[132] = thresholdScore(cover);
   }
   /**
    * Scales the wave spectrum so its largest configured train has this amplitude in meters; `null` gives the trains back

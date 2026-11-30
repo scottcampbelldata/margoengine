@@ -2483,6 +2483,21 @@ the shader rollers; breaker air entrainment against measurements (Deike, Melvill
 Melville 2017); decay held to per-breaker data with a size dependence; the FFT ocean's foam at a cut; the WebGL2 run of
 this change; FLIP diffuse phase against measurement; points 1, 2 and 8 as the verification lists them.
 
+Second pass, 2026-11-30 (KB-SEA13-SLABS1, KB-SEA13-SPRAYCREST1). The coordinator judged the first pass's storm frame
+as snow dunes: whole faces under flat matte white, no structure, no water through the foam. Causes found and fixed in
+`whitecap()`: `whitecaps` 1 covered 25% of the sea (now 7.6%, Callaghan et al. 2008's most,
+https://doi.org/10.1029/2008GL036165); the roller was the whole window where the slope sum passed the threshold (now
+the first 0.31 s of a breaking crest's foam, a band on the forward face: J. H. Duncan 1981,
+https://doi.org/10.1098/rspa.1981.0127; sized from E. C. Monahan and M. Lu 1990's stage A cover of about a tenth of
+stage B's, https://doi.org/10.1109/48.103530); a pixel's share was also its thickness, so all foam drew as deep foam
+(now the field's depth inside its patch, lit as a Kubelka-Munk layer that lets the water through: P. Kubelka 1948,
+https://doi.org/10.1364/JOSA.38.000448; full rollers near the measured fresh 0.4 to 0.55, aged lace near Koepke 1984's
+0.22, https://doi.org/10.1364/AO.23.001816). Spindrift breaks on the same calibrated threshold and takes the scene's
+lamps. Evidence (RTX A6000, WebGPU): `sea-storm-foam.test.js` 3/3, `spindrift-lamps.test.js` 3/3,
+`sea-whitewater.browser.mjs` (decay from frames 3.36 s, edge share 0.270, seek 0 of 3804 uniform values; `whitecap-coverage.browser.mjs` 0.25%, 2.32% and 7.59% at U 8, 15 and 25 against Callaghan's 0.25%, 2.36% and 7.59%),
+`spindrift.browser.mjs` (spray light 9 times as bright under a white sky as a black one, 4.6 times with a lamp).
+Before and after frames: channel-films `Renders/fitzgerald/review/sea13b-*`.
+
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: DONE 2026-11-29 (8 of 8, Claude laptop; see "SEA-04 KB-SEA04-FINE1" below)
 
 **Checked.** Commits for the row: 33ab69766 (WakeSolver), 10d649b5c (Water draws the wake), 4ec0717e8 (liquid box takes the wake's waves). No SEA-04 commit since the audit touches `packages/physics/src/sea/wake.ts` or `tests/sea-wake.test.js` (the last change to either is 4ec0717e8, before the audit). Read `src/sea/wake.ts` (563 lines) and `tests/sea-wake.test.js` (277 lines). Ran under run-with-timeout: `node --test packages/physics/tests/sea-wake.test.js packages/physics/tests/coupling/wake.test.js`, 14 tests, 14 pass, 0 fail. Ran `packages/water/test/wake-agreement.browser.mjs` (WebGPU on Metal): passed, drawn wake within 0.042% of the solver; the `--compat` run was not done. `wake.ts` contains no wall, quay, obstacle, reflection, current or capillary code.

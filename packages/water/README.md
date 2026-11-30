@@ -620,23 +620,33 @@ On a `sea`, every part of the whitewater is a function of the wave clock, so a s
 30 fps or after a seek, and nothing is kept from frame to frame (`test/sea-whitewater.browser.mjs` draws a frame at
 31 s directly, after 32 frames from 30 s, and after a jump to 55 s and back: the same pixels).
 
-- The roller: where the crest passes the threshold now, its excess is the cover of a five-octave random field
-  thresholded as Dupuy and Bruneton do, so the middle of a strong breaker is solid white and its leading edge breaks
+- The roller (stage A): the first `SEA_ROLLER_TIME` (0.31 s, a tenth of the residual's decay time) of a breaking
+  crest's foam, so it is a band on the forward face from the breaking read to the crest top (Duncan 1981's breaking
+  region) and covers about a tenth of what the residual foam covers, as Monahan and Lu (1990) measured at sea. Its
+  strength is the cover of a five-octave random field thresholded as Dupuy and Bruneton do, so its leading edge breaks
   into tongues (1.6 times as long down the wind as across), lace and holes. Before KB-SEA13-CRESTBAND1 the crest was
-  a solid white band with a clean leading edge.
+  a solid white band with a clean leading edge; before KB-SEA13-SLABS1 the roller was every point whose slope sum
+  passed the threshold, a window that widened with the crest's excess until whole wave faces were white.
+- The foam layer has a thickness: how far a point lies inside its patch of the random field (0 at the edge, most at the
+  core) times an optical depth of 0.21 per unit, so a full roller reflects about 0.55 over dark water (fresh whitecaps measure 0.4 to 0.55:
+  Whitlock et al. 1982, Koepke 1984) and its edges are thin and see-through. The water shows through the layer by its
+  Kubelka-Munk transmittance, so lace and old streaks are grey-green over the sea, not flat white paint.
 - The residual foam: the crest sum C = sum a k e^{-i(theta - 0.4)} gives, by its argument and its rate of turn, the
   time since the last crest passed each point. The sea is summed again at that instant, and only a crest that passed
   the threshold then leaves foam, which decays as e^{-age/tau} with tau = `SEA_FOAM_DECAY`, 3.1 s: the middle of the
   1.4 to 4.8 s effective decay times measured on 552 breakers (Callaghan, Deane, Stokes and Ward 2012, "Observed
   variation in the decay time of oceanic whitecap foam", JGR Oceans 117, C09015, https://doi.org/10.1029/2012JC008147).
   It breaks up by the same threshold on a field stretched eight times down the wind (a gale's dense streaks), and its
-  layer thins as it ages, so it reads as greying lace and streaks. A hand `whitecaps` amount a draws the foam the wind
-  would draw at a coverage of a / 4, rollers and residual foam together.
+  layer thins as it ages (its patches shrink into the field's deepest hollows, so their depth falls with their cover,
+  to a reflectance near Koepke's 0.22), so it reads as greying lace and streaks. A hand `whitecaps` amount a covers a of `WHITECAP_MOST_COVER`, 7.6% of the sea (Callaghan et al. 2008
+  at 23 m/s, the most measured), rollers and residual foam together: 0.3 is about a near gale, 1 a storm. Before
+  KB-SEA13-SLABS1 an amount a covered a / 4, so `whitecaps: 0.9` whitened 22.5% of the sea, three times any storm.
 - The foam is carried by the waves' surface Stokes drift, sum omega a^2 k, so patches move down-sea as material and
   do not slide with the crests.
 - Coverage, the rollers and the residual foam together, follows the wind as Callaghan et al. 2008 measured it
   (`test/whitecap-coverage.browser.mjs`; the thresholds come from `test/whitecap-calibrate.browser.mjs`).
-- Spray torn off the crests is `Spindrift` below, which reads the same breaking test.
+- Spray torn off the crests is `Spindrift` below, which breaks on the same calibrated threshold
+  (`whitecapThreshold(rows, count, whitecaps)`).
 
 `seaFoamState(rows, count, x, z)` is the float64 twin of the physics part (age, local frequency, the crest then,
 residual decay and drift) for a sea's rows as `waveComponents` writes them:
@@ -668,6 +678,36 @@ the spray fades to 5%), `shutter` (1/48 s), `seed` (1) and `reflection` (none): 
 (`() => sky.reflectionTexture` or an HDR Environment). With a sky, the drops scatter half the mean radiance of the
 upper sky (eight directions, as foam is lit) in place of the engine's flat ambient, so spray under a dusk overcast
 shows as the foam beside it does. Set its clock with Water's (`setTime`).
+
+Spray breaks where Water does: `whitecapThreshold`, Water's calibrated threshold for the same `whitecaps` on a Water given
+the same `sea` and no swell `waves` (before KB-SEA13-SPRAYCREST1 it broke at its own `mix(0.42, 0.16, whitecaps)` and
+threw spray off crests Water drew unbroken). `lamps` takes the scene's point and spot lamps, the `Clustered`
+(`@margoengine/clustered`) the scene is lit by: each drop adds `albedo * colour * intensity * falloff * cone * phase`
+from its own position (the lamps' falloff and cones, a forward-peaked two-lobe Henyey-Greenstein phase), so spray glows
+round a ship's deck and masthead lights at night, brightest looking toward them, and still seeks and replays;
+`lampAlbedo` (0.9) and `lampPhase` ({forward: 0.9, back: -0.3, backWeight: 0.1}) set the drop's response. Lamp
+shadows are not read.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Clustered} from 'margoengine/clustered';
+import {Spindrift} from 'margoengine/water/spindrift';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+const lights = new Clustered();
+engine.use(lights);
+lights.setLights([{position: [0, 12, 0], color: [1, 0.85, 0.6], intensity: 600, range: 80}]); // a masthead light
+const sea = {
+  waveComponents(t: number, out: Float32Array | Float64Array) {
+    const k = (2 * Math.PI) / 60;
+    out.set([-k, 0, 0.14 / k, 0.4 - Math.sqrt(9.81 * k) * t, -0.9 * k, 0.3 * k, 0.12 / k, 2 - Math.sqrt(9.81 * k) * t]);
+    return 2;
+  },
+};
+const spray = Spindrift.attach(engine, {sea, wind: {speed: 26, direction: [-1, 0]}, whitecaps: 1, lamps: lights});
+spray.setTime(30);
+engine.render({delta: 0});
+```
 
 ```ts
 import {Engine} from 'margoengine/core';

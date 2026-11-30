@@ -98,6 +98,8 @@ export function gpuHarness() {
       gpu: device,
       frameGraph: graph,
       plugins,
+      // The scene's draw counts, as Engine.stats: plugins that draw count their draws in it.
+      stats: { visible: 0, drawCalls: 0 },
       hasPlugin(name) {
         return plugins.has(name);
       },

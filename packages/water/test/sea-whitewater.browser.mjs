@@ -4,8 +4,8 @@
 // 1. decay: one long steep wave, seen from above; the foam's area fraction in a strip along the crest is followed through
 //    a period. Its e-folding time against the age seaFoamState gives must be the configured SEA_FOAM_DECAY within 25%
 //    and inside the 1.4 to 4.8 s measured by Callaghan, Deane, Stokes and Ward 2012 (JGR Oceans 117, C09015).
-// 2. coverage: on the steep wind sea of sea-whitecaps.browser.mjs, from above, `whitecaps` 0.3 must whiten 7.5% of the
-//    sea within a factor 2 (an amount is the wind's foam of a quarter of that share, the thresholds measured on wind
+// 2. coverage: on the steep wind sea of sea-whitecaps.browser.mjs, from above, `whitecaps` 1 must whiten 7.6% of the
+//    sea within a factor 2 (an amount is a share of the most cover measured, KB-SEA13-SLABS1; the thresholds measured on wind
 //    seas against Callaghan et al. 2008 by whitecap-calibrate.browser.mjs, so this checks they carry to another sea;
 //    7.5% is Callaghan et al.'s coverage at a 23 m/s gale), and the crest band is torn: the roller's whitened pixels
 //    have darker holes inside them.
@@ -125,7 +125,7 @@ const ragged = (clear, foam) => {
     }
   return { cover: white / ((WIDTH - 2) * (HEIGHT - 2)), edge: edge / Math.max(1, white) };
 };
-// Before KB-SEA13-CRESTBAND1 the same view (whitecaps 0.3) scored 0.090 at 18.1% half foam (RTX A6000, 2026-11-30).
+// Before KB-SEA13-CRESTBAND1 the same view (whitecaps 0.3, then 7.5% of the sea) scored 0.090 at 18.1% half foam (RTX A6000, 2026-11-30).
 const EDGE_MIN = 0.135;
 const TOP = { position: [0, 60, 0.001], target: [0, 0, 0] },
   WIDE = { position: [0, 90, 0.001], target: [0, 0, 0] },
@@ -150,7 +150,7 @@ try {
   if (framesOnly) {
     const r = ragged(
       await draw(null, { rows: STORM, whitecaps: 0, view: WIDE, steps: [{ time: 12.5 }] }),
-      await draw('top', { rows: STORM, whitecaps: 0.3, view: WIDE, steps: [{ time: 12.5 }] }),
+      await draw('top', { rows: STORM, whitecaps: 1, view: WIDE, steps: [{ time: 12.5 }] }),
     );
     console.log(`frames only: ${(r.cover * 100).toFixed(2)}% half foam, edge share ${r.edge.toFixed(3)}`);
     for (const t of [40, 42, 44]) await draw(`graze-${t}`, { rows: STORM, whitecaps: 1, view: GRAZE, steps: [{ time: t }] });
@@ -198,7 +198,7 @@ try {
   assert.ok(Math.abs(tau - SEA_FOAM_DECAY) < 0.25 * SEA_FOAM_DECAY, `foam decays in ${tau} s, not ${SEA_FOAM_DECAY} s`);
   // 2. Coverage and a torn roller on the storm sea from above.
   const clear = await draw(null, { rows: STORM, whitecaps: 0, view: WIDE, steps: [{ time: 12.5 }] }),
-    storm = await draw('top', { rows: STORM, whitecaps: 0.3, view: WIDE, steps: [{ time: 12.5 }] });
+    storm = await draw('top', { rows: STORM, whitecaps: 1, view: WIDE, steps: [{ time: 12.5 }] });
   // Foam counted where a pixel is at least half foam, as whitecap-calibrate.browser.mjs counts it: a lift of half the
   // brightest foam's (its 99th percentile).
   const lifts = [];

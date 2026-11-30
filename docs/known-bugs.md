@@ -157,6 +157,37 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** not found. The inputs (uniforms, rows, time) are bit-identical; suspects are the compositor's capture of
   the canvas or a pipeline compiled twice. Tests compare the drops of the CPU twin, not screenshots, until it is found.
 
+### Fixed 2026-11-30: a storm sea's whitewater drew as matte white slabs over whole wave faces (KB-SEA13-SLABS1, water, SEA-13)
+
+- **Repro (before):** `packages/water/test/sea-whitewater.browser.mjs --frames` (graze view, `whitecaps: 1`) or the
+  Fitzgerald storm lake at `whitecaps: 0.9`: whole wave faces under thick, flat, soft-edged white with no structure,
+  no thickness and no water showing through; dark water only in the troughs. Frames:
+  channel-films `Renders/fitzgerald/review/sea13b-before-graze-*.png`.
+- **Cause:** three, each in Water's `whitecap()` and its amount: (1) `whitecaps` a covered a / 4 of the sea, so 1
+  whitened 25% and the film's 0.9 22.5%, three times the most whitecap cover measured (Callaghan et al. 2008: 7.6% at
+  23 m/s and above); (2) the roller was every point whose summed slope passed the threshold, a phase window that widens
+  with the crest's excess until it is whole faces on a steep sea; (3) a foam pixel's share was also its optical
+  thickness at a depth of 8, so any full share drew as deep foam (reflectance 0.85) over the water, where measured
+  whitecaps reflect 0.4 to 0.55 fresh and about 0.2 aged (Whitlock et al. 1982, Koepke 1984), and no water showed
+  through thin foam.
+- **Fix:** an amount is a share of `WHITECAP_MOST_COVER` (7.6%); the roller is the first `SEA_ROLLER_TIME` (0.31 s, a
+  tenth of the residual's decay, after Monahan and Lu 1990's stage A to B cover) of a breaking crest's foam, a band on
+  the forward face (Duncan 1981); the layer's thickness is the random field's depth inside its patch (the truncated
+  normal's mean, `seaFoamLayer`), lit as a Kubelka-Munk layer whose transmittance lets the water show through. Coverage
+  tables measured again; whitecap-coverage at U 8, 15, 25 within 3% of Callaghan (0.25%, 2.32%, 7.59%); foam decay from frames 3.36 s
+  against 3.1 s; torn edge share 0.270 (0.141 before).
+  Regression: `packages/water/test/sea-storm-foam.test.js`, `packages/water/test/sea-whitewater.browser.mjs`.
+
+### Fixed 2026-11-30: Spindrift threw spray off crests Water drew unbroken (KB-SEA13-SPRAYCREST1, water, SEA-13)
+
+- **Repro (before):** `new Spindrift({sea, wind: {speed: 28, direction: [-1, 0]}, whitecaps: 0.9})` on one 60 m wave of
+  a k 0.3: drops fly off every crest, while Water with the same `sea` and `whitecaps` draws no foam on it.
+- **Cause:** Spindrift broke at its own `mix(0.42, 0.16, whitecaps)`, not Water's calibrated threshold (the sea's
+  slope standard deviation times a measured score).
+- **Fix:** both read `whitecapThreshold(rows, count, whitecaps)` (`packages/water/src/whitewater.ts`), so spray leaves
+  the crests Water draws breaking.
+  Regression: `packages/water/test/sea-storm-foam.test.js`.
+
 ### Fixed 2026-11-30: a storm sea's breaking crests drew as a solid white band with a clean leading edge (KB-SEA13-CRESTBAND1, water, SEA-13)
 
 - **Repro (before):** `Water.attach(engine, {sea, wind: 24, ...})` (the Fitzgerald storm lake) or the steep sea of

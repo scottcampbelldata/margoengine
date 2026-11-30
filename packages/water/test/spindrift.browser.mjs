@@ -59,8 +59,10 @@ try {
           return rows.length;
         },
       };
-      const make = (speed, reflection) =>
-        new Spindrift({ sea, wind: { speed, direction: [-1, 0] }, radius: 80, reflection });
+      // whitecaps 1: what Water's own wind foam sets at 24 m/s (the most cover measured, Callaghan et al. 2008 above
+      // 23 m/s), so the spray breaks on the crests a Water following this wind draws (KB-SEA13-SPRAYCREST1).
+      const make = (speed, reflection, lamps) =>
+        new Spindrift({ sea, wind: { speed, direction: [-1, 0] }, radius: 80, reflection, lamps, whitecaps: 1 });
       const flying = (s) => {
         let n = 0;
         for (let i = 0; i < s.instances; i++) n += s.drop(i, [0, 6, 30]) ? 1 : 0;
@@ -85,12 +87,15 @@ try {
   );
   console.log('spindrift CPU drops', JSON.stringify(cpu));
   assert.equal(cpu.breezeDrops, 0, 'A breeze under spume onset throws no spume.');
-  assert.ok(cpu.galeDrops > 200, `A gale throws too little spume: ${cpu.galeDrops} drops`);
+  // Spume leaves only the crests Water draws breaking (whitecapThreshold): 124 drops in flight here at 24 m/s (RTX A6000,
+  // 2026-11-30). Before KB-SEA13-SPRAYCREST1 its own lower threshold threw more than 200, most off crests Water drew
+  // unbroken; the bound moved with that fix, not with a measurement.
+  assert.ok(cpu.galeDrops > 100, `A gale throws too little spume: ${cpu.galeDrops} drops`);
   assert.ok(cpu.same24 && cpu.same30, 'The drops at time t must not depend on the clock history.');
 
-  const draw = async (speed, steps, sky = null) =>
+  const draw = async (speed, steps, sky = null, lamps = false) =>
     page.evaluate(
-      async ({ speed, steps, sky }) => {
+      async ({ speed, steps, sky, lamps }) => {
         const { engine, make } = window.spin;
         window.spin.current?.dispose();
         let reflection;
@@ -103,7 +108,7 @@ try {
           engine.gpu.queue.writeTexture({ texture }, new Uint8Array(4 * 2 * 4).fill(v), { bytesPerRow: 16 }, [4, 2]);
           reflection = () => texture;
         }
-        const s = (window.spin.current = make(speed, reflection));
+        const s = (window.spin.current = make(speed, reflection, lamps ? window.spin.lamps : undefined));
         engine.use(s);
         for (const [time, delta] of steps) {
           if (time !== null) s.setTime(time);
@@ -114,7 +119,7 @@ try {
         for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
         return s.time;
       },
-      { speed, steps, sky },
+      { speed, steps, sky, lamps },
     );
   await draw(5, [[40, 0]]);
   const breeze = await shot('breeze');
@@ -136,8 +141,26 @@ try {
     for (let i = 0; i < WIDTH * HEIGHT; i++) total += png.data[i * 4] + png.data[i * 4 + 1] + png.data[i * 4 + 2];
     return total;
   };
-  console.log(`spindrift: ${sum(dark)} under a black sky, ${sum(bright)} under a white one`);
-  assert.ok(sum(bright) > sum(dark) * 1.3, 'Spray under a bright sky is no brighter than under a black one.');
+  // The spray's own light: each frame less the same frame with no spray (a breeze), so the check reads the drops alone and
+  // holds however many crests break (before KB-SEA13-SPRAYCREST1 it compared whole frames, which passed only while
+  // the spray, then thrown off crests Water drew unbroken, outweighed the rest of the frame).
+  await draw(5, galeSteps, 0);
+  const none = sum(await shot('gale-black-sky-none'));
+  console.log(`spindrift: ${sum(dark)} under a black sky, ${sum(bright)} under a white one, ${none} with no spray`);
+  assert.ok(sum(bright) - none > (sum(dark) - none) * 1.3, 'Spray under a bright sky is no brighter than under a black one.');
+  // Lamps (SpindriftOptions.lamps): a masthead lamp 4 m up between the camera and the spray, under the black dusk sky,
+  // lights the drops round it (the shader's lamp loop compiles and runs on the GPU; the terms are spindrift-lamps.test.js).
+  await page.evaluate(async () => {
+    const { Clustered } = await import('/packages/clustered/dist/index.js');
+    const lamps = new Clustered();
+    window.spin.engine.use(lamps);
+    lamps.setLights([{ position: [0, 4, 8], color: [1, 0.85, 0.6], intensity: 400, range: 60 }]);
+    window.spin.lamps = lamps;
+  });
+  await draw(24, galeSteps, 0, true);
+  const lamp = await shot('gale-black-sky-lamp');
+  console.log(`spindrift: ${sum(lamp)} with a lamp under the black sky`);
+  assert.ok(sum(lamp) - none > (sum(dark) - none) * 1.3, 'A lamp beside the spray does not light it.');
   const error = await page.evaluate(async () => (await window.spin.engine.gpu.popErrorScope())?.message ?? null);
   assert.equal(error, null);
   assert.deepEqual(errors, []);

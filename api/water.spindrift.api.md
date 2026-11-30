@@ -38,6 +38,13 @@ export interface SpindriftDrop {
     readonly age: number;
 }
 
+export interface SpindriftLamps {
+    lamps(group: number): {
+        declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
+}
+
 export interface SpindriftOptions {
     readonly sea: WaterSea;
     readonly wind: {
@@ -54,6 +61,13 @@ export interface SpindriftOptions {
     readonly shutter?: number;
     readonly seed?: number;
     readonly reflection?: (() => GPUTexture | undefined) | WaterSkyEnvironment;
+    readonly lamps?: SpindriftLamps;
+    readonly lampAlbedo?: number;
+    readonly lampPhase?: {
+        readonly forward?: number;
+        readonly back?: number;
+        readonly backWeight?: number;
+    };
 }
 
 // Not exported from this entry, but used by the exports above:

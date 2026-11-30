@@ -14,7 +14,13 @@
 // - E. C. Monahan, D. E. Spiel and K. L. Davidson, "A model of marine aerosol generation via whitecaps and wave
 //   disruption", in Oceanic Whitecaps, Reidel, 1986, 167-174: the spume (wave-disruption) term next to the bubble term.
 // - The breaking test is Water's whitecap(): a crest breaks where its components' summed slope a k cos(theta - 0.4)
-//   passes a threshold that falls as `whitecaps` rises (mix(0.42, 0.16, amount)), so spray rises where Water draws caps.
+//   passes Water's calibrated threshold for the same `whitecaps` (whitecapThreshold: the slope standard deviation times
+//   the score whose drawn foam covers `whitecaps` of the most cover measured), so spray leaves the crests Water draws
+//   breaking, on the forward face where its rollers ride. Until KB-SEA13-SPRAYCREST1 Spindrift broke at its own
+//   mix(0.42, 0.16, whitecaps), which on a storm sea of rms slope near 0.3 threw spray off crests Water left dark.
+// - Lamps (`lamps`): each drop adds the single-scattered light of the scene's point and spot lamps,
+//   albedo * irradiance * two-lobe Henyey-Greenstein phase (shared/lamp-scatter.js, SPRAY_PHASE: Mie scattering of drops
+//   of 0.1 mm and more, a sharp forward peak and a weak back lobe), from its own world position, so it seeks and replays.
 // - Flight: a drop of terminal speed vt in linear drag (relaxation time tau = vt / g) relaxes to the wind U:
 //   x(a) = x0 + U a + (u0 - U) tau (1 - e^(-a / tau)), y(a) = y0 + (v0 + vt) tau (1 - e^(-a / tau)) - vt a.
 // - Rendering: W. T. Reeves, "Particle systems", ACM TOG 2(2), 1983 (particles as functions of their age); N.
@@ -31,6 +37,8 @@ import { requireWebGPU } from '../../shared/require-webgpu.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { applyView } from '../../shared/view-rect.js';
 import { skyCoordinates, skyTexture, writeSkySampling, type WaterSkyEnvironment } from './sky-radiance.js';
+import { whitecapThreshold } from './whitewater.js';
+import { SPRAY_PHASE } from '../../shared/lamp-scatter.js';
 
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; STORAGE: number };
@@ -46,7 +54,10 @@ export interface SpindriftOptions {
   readonly wind: { readonly speed: number; readonly direction: readonly [number, number] };
   /** Still-water level, metres. Default 0. */
   readonly level?: number;
-  /** Breaking amount 0-1, as Water's `whitecaps`: pass the same value so spray rises where the caps are. Default 0.9. */
+  /**
+   * Breaking amount 0-1, as Water's `whitecaps`: pass the same value so spray rises off the crests Water draws breaking
+   * (the same calibrated threshold, for a Water given this `sea` and no swell `waves`). Default 0.9.
+   */
   readonly whitecaps?: number;
   /** How far round the camera spray is drawn, metres, 10 to 2000. Default 160. */
   readonly radius?: number;
@@ -69,6 +80,22 @@ export interface SpindriftOptions {
    * under an overcast that is most of its light. Default none: the engine's ambient, as before.
    */
   readonly reflection?: (() => GPUTexture | undefined) | WaterSkyEnvironment;
+  /**
+   * The scene's point and spot lamps: pass the `Clustered` (`@margoengine/clustered`) the scene is lit by. Each drop then
+   * takes the light the lamps scatter from it toward the camera, `albedo * colour * intensity * falloff * cone * phase`,
+   * with the lamps' own falloff and cones and a forward-peaked two-lobe Henyey-Greenstein phase (`lampPhase`), so spray
+   * glows round a ship's deck and masthead lights at night, brightest looking toward them. A function of the drop's
+   * position, so it seeks and replays. Lamp shadows are not read. Needs the lamps set before the first frame. Default off.
+   */
+  readonly lamps?: SpindriftLamps;
+  /** Albedo of a drop to the lamps' light, 0 to 1. Default 0.9, as the sun's and sky's light on the spray. */
+  readonly lampAlbedo?: number;
+  /** The spray's phase: forward and back Henyey-Greenstein g (-0.99 to 0.99) and the back lobe's share (0 to 1). Default {forward: 0.9, back: -0.3, backWeight: 0.1}. */
+  readonly lampPhase?: { readonly forward?: number; readonly back?: number; readonly backWeight?: number };
+}
+/** What `SpindriftOptions.lamps` takes: `Clustered.lamps` of `@margoengine/clustered`. */
+export interface SpindriftLamps {
+  lamps(group: number): { declarations: string; bindings(): GPUBindGroupEntry[] };
 }
 
 /** One drop of the spray (the vertex shader's `drop`, in the same order); `undefined` where no drop flies. */
@@ -81,23 +108,28 @@ export interface SpindriftDrop {
 }
 
 declare const GPUTextureUsage: { TEXTURE_BINDING: number };
-const UNIFORM_FLOATS = 64;
+const UNIFORM_FLOATS = 68;
 const G = 9.81;
 
+// The lamps' light on a drop (SpindriftOptions.lamps): its screen pixel for the light clusters, from its centre.
+const LAMP_LINE =
+  'let lampClip=u.viewProj*vec4f(p.position,1.0);let lampUv=vec2f(lampClip.x/lampClip.w*0.5+0.5,0.5-lampClip.y/lampClip.w*0.5);' +
+  'out.light+=lampScatter((lampUv+clusterFrame.depth.zw)*clusterFrame.screen.xy,p.position,view,u.lamp);';
 const hashWgsl = /* wgsl */ `
 fn hash(a:u32)->u32 {var x=a;x^=x>>16u;x*=0x7feb352du;x^=x>>15u;x*=0x846ca68bu;x^=x>>16u;return x;}
 fn h01(a:u32)->f32 {return f32(hash(a)>>8u)/16777216.0;}`;
 
 // The drop of instance `ii` at time u.eye.w: its place, velocity, size and alpha (0 where none flies), shared by the
 // CPU twin below (drop()).
-const shader = (encode: boolean) => /* wgsl */ `
+const shader = (encode: boolean, lamps = '') => /* wgsl */ `
 struct U {viewProj:mat4x4f,eye:vec4f,wind:vec4f,grid:vec4f,look:vec4f,lightDir:vec4f,radiance:vec4f,ambient:vec4f,
- misc:vec4f,right:vec4f,up:vec4f,forward:vec4f,sky:vec4f}
+ misc:vec4f,right:vec4f,up:vec4f,forward:vec4f,sky:vec4f,lamp:vec4f}
 @group(0) @binding(0) var<uniform> u:U;
 @group(0) @binding(1) var<storage,read> rows:array<vec4f>;
 @group(0) @binding(2) var skyMap:texture_2d<f32>;
 @group(0) @binding(3) var skySampler:sampler;
 ${skyCoordinates}
+${lamps}
 // The mean radiance of the upper sky: two rings of four directions, 30 and 60 degrees up, turned 45 degrees from each
 // other, as Water's foamSky() (cosine-weighted quadrature with equal weights).
 fn skyMean()->vec3f {
@@ -175,6 +207,7 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) alp
  // other half the dark sea, so the in-scattered sky light is half the upper sky's mean radiance (isotropic part).
  let surround=select(u.ambient.rgb,0.5*skyMean(),u.sky.x>0.5);
  out.light=0.9*(surround+u.radiance.rgb*u.radiance.w*(0.5+0.5*hg)*max(u.lightDir.w,0.0));
+ ${lamps ? LAMP_LINE : ''}
  return out;
 }
 @fragment fn fragment(i:Out)->@location(0) vec4f {
@@ -213,7 +246,10 @@ export class Spindrift implements EnginePlugin {
   private uniform?: GPUBuffer;
   private rowsBuffer?: GPUBuffer;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private readonly groups = new Map<GPURenderPipeline, { group: GPUBindGroup; sky: GPUTexture }>();
+  private readonly groups = new Map<
+    GPURenderPipeline,
+    { group: GPUBindGroup; sky: GPUTexture; lamps?: GPUBindGroupEntry[] }
+  >();
   private blankSky?: GPUTexture;
   private skySampler?: GPUSampler;
   private readonly values = new Float32Array(UNIFORM_FLOATS);
@@ -272,6 +308,10 @@ export class Spindrift implements EnginePlugin {
     const dir = o.wind?.direction,
       length = dir ? Math.hypot(dir[0], dir[1]) : 0;
     if (!(length > 0)) throw new MargoError('unsupported', 'Spindrift wind needs a direction [x, z] other than 0');
+    if (o.lamps !== undefined && (typeof o.lamps !== 'object' || o.lamps === null || typeof o.lamps.lamps !== 'function'))
+      throw new MargoError('unsupported', 'Spindrift lamps must be a Clustered (@margoengine/clustered)');
+    if (o.lampPhase !== undefined && (typeof o.lampPhase !== 'object' || o.lampPhase === null))
+      throw new MargoError('unsupported', 'Spindrift lampPhase must be {forward, back, backWeight}');
     return {
       speed: num(o.wind.speed, 0, 0, 60, 'wind speed'),
       direction: [dir![0] / length, dir![1] / length] as const,
@@ -284,6 +324,12 @@ export class Spindrift implements EnginePlugin {
       visibility: o.visibility === Infinity ? 1e9 : num(o.visibility, 1e9, 1, 1e9, 'visibility'),
       shutter: num(o.shutter, 1 / 48, 0, 0.1, 'shutter'),
       seed: Math.round(num(o.seed, 1, 0, 2 ** 31, 'seed')),
+      lampAlbedo: num(o.lampAlbedo, 0.9, 0, 1, 'lampAlbedo'),
+      lampPhase: [
+        num(o.lampPhase?.forward, SPRAY_PHASE.forward, -0.99, 0.99, 'lampPhase.forward'),
+        num(o.lampPhase?.back, SPRAY_PHASE.back, -0.99, 0.99, 'lampPhase.back'),
+        num(o.lampPhase?.backWeight, SPRAY_PHASE.backWeight, 0, 1, 'lampPhase.backWeight'),
+      ] as const,
     };
   }
   /** The share of breaking crests that throw spume at this wind, 0 to 1 (0 under 7 m/s, 1 from 25 m/s). */
@@ -358,7 +404,7 @@ export class Spindrift implements EnginePlugin {
       crest += r[2]! * Math.hypot(r[0]!, r[1]!) * Math.cos(theta - 0.4);
       eta += r[2]! * Math.cos(theta);
     }
-    const over = crest - mix(0.42, 0.16, s.whitecaps) - h01(k ^ 0x3c6e) * 0.04;
+    const over = crest - whitecapThreshold(this.now, count, s.whitecaps) - h01(k ^ 0x3c6e) * 0.04;
     if (over <= 0) return undefined;
     const [wx, wz] = s.direction,
       speed = s.speed,
@@ -425,7 +471,8 @@ export class Spindrift implements EnginePlugin {
     u.set([s.direction[0], s.direction[1], s.speed, share], 20);
     u.set([s.radius, s.cell, side, s.slots], 24);
     const pixelScale = (c.height * Math.hypot(m[1]!, m[5]!, m[9]!)) / 2;
-    u.set([count, mix(0.42, 0.16, s.whitecaps), 0, pixelScale], 28);
+    // The breaking threshold, Water's for the same whitecaps (Infinity at 0: written as 1e9, no crest passes it).
+    u.set([count, Math.min(1e9, whitecapThreshold(this.now, count, s.whitecaps)), 0, pixelScale], 28);
     if (lighting) {
       unitLight(u, 32, lighting.direction);
       const a = lighting.radiance[3]!;
@@ -445,6 +492,9 @@ export class Spindrift implements EnginePlugin {
     writeSkySampling(source, u, 61, 62);
     u[60] = sky ? 1 : 0;
     u[63] = 0;
+    // lamp: the spray's phase (forward g, back g, back share) and albedo (0 without lamps).
+    const lamps = this.options.lamps?.lamps(0);
+    u.set([...s.lampPhase, lamps ? s.lampAlbedo : 0], 64);
     this.uniform ??= device.createBuffer({
       size: UNIFORM_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -460,10 +510,10 @@ export class Spindrift implements EnginePlugin {
     device.queue.writeBuffer(this.rowsBuffer, 0, this.rows as Float32Array<ArrayBuffer>, 0, Math.max(count, 1) * 8);
     const encode = !c.format.includes('float') && !c.format.endsWith('-srgb'),
       depthFormat = c.descriptor.depthStencil!.format,
-      key = [c.format, depthFormat, c.descriptor.multisample?.count ?? 1, encode].join(':');
+      key = [c.format, depthFormat, c.descriptor.multisample?.count ?? 1, encode, lamps?.declarations ?? ''].join(':');
     let pipeline = this.pipelines.get(key);
     if (!pipeline) {
-      const module = device.createShaderModule({ code: shader(encode) });
+      const module = device.createShaderModule({ code: shader(encode, lamps?.declarations) });
       pipeline = device.createRenderPipeline({
         layout: 'auto',
         vertex: { module, entryPoint: 'vertex' },
@@ -490,10 +540,12 @@ export class Spindrift implements EnginePlugin {
     this.blankSky ??= device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
     this.skySampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat' });
     const skyMap = sky ?? this.blankSky;
+    const lampEntries = lamps?.bindings();
     let bound = this.groups.get(pipeline);
-    if (!bound || bound.sky !== skyMap) {
+    if (!bound || bound.sky !== skyMap || bound.lamps !== lampEntries) {
       bound = {
         sky: skyMap,
+        lamps: lampEntries,
         group: device.createBindGroup({
           layout: pipeline.getBindGroupLayout(0),
           entries: [
@@ -501,6 +553,7 @@ export class Spindrift implements EnginePlugin {
             { binding: 1, resource: { buffer: this.rowsBuffer } },
             { binding: 2, resource: skyMap.createView() },
             { binding: 3, resource: this.skySampler },
+            ...(lampEntries ?? []),
           ],
         }),
       };
