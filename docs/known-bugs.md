@@ -221,8 +221,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   that overlap within one draw at 4x in another order from render to render. Not yet proven on a raw-API page.
 - **Held:** `last-tram.shot.json` keeps `msaa` 1 (at `supersample` 2) while this is open
   (`tests/showcase-film-capture.test.js`).
-- **Next:** on a multisampled target, draw the streaks' coverage by alpha to coverage, as `coverState` does for
-  GrassScatter (Akeley 1993), judged against the blended streaks by eye, with a two-render repeat test.
+- **Tried, not landed (2026-11-29, laptop, Intel Arc 140V, which repeats either way):** alpha to coverage as `coverState`
+  does for GrassScatter (Akeley 1993), Last Tram's rain options over a dark yard at 4x MSAA and supersample 2. Plain
+  alpha to coverage drops every streak under one sample's share (about half the rain and every faint tail goes). With
+  the alpha dithered to whole samples (interleaved gradient noise, Jimenez 2014) the frame's mean is kept (within 1
+  code), but a streak covers 0 to 2 of a pixel's 16 samples, so streaks show as broken, stippled dashes where the
+  blended ones are smooth. Rain in photographs and footage is smooth, motion-blurred streaks (Garg and Nayar 2006), so
+  the dithered streaks look worse and were not landed. Grass stands this because a blade is opaque at its core; a rain
+  streak is faint along its whole length.
+- **Next:** keep the blend's look but make it order independent, exactly. Every streak in the draw has the same colour,
+  so the over of n streaks is `1 - exp(-sum tau_i)` of that colour, with `tau = -ln(1 - alpha)`. Add each streak's
+  tau, rounded to a multiple of 2^-10, into a multisampled r16float target (blend one + one, depth tested as now): those
+  sums are exact in half floats up to 2 (about 86% cover), so they are the same in any order. Then one per-sample
+  full-screen pass (`@builtin(sample_index)`) lays the colour over by `1 - exp(-tau)`. The WebGL2 layer can't read
+  multisampled textures, so it keeps the blend. About 3 agent hours. The repeat proof needs the RTX A6000, so do it on
+  the workstation.
 
 ### Fixed 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 
