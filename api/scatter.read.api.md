@@ -260,6 +260,8 @@ type ScatterPassContext = Extract<PassContext, {
     backend: 'webgpu';
 }>;
 
+type ScatterRegion = readonly [number, number, number, number];
+
 interface ScatterSkyOcclusion {
     depth: number;
     height: number;
@@ -292,6 +294,7 @@ interface ScatterTextures {
     readonly edgeFade?: boolean;
     readonly coverageFar?: number | readonly [number | undefined, number | undefined, number | undefined];
     readonly coverageFarLevels?: readonly [number, number];
+    readonly repeat?: readonly [ScatterRegion | undefined, ScatterRegion | undefined, ScatterRegion | undefined];
 }
 
 interface ScatterThinningSource {

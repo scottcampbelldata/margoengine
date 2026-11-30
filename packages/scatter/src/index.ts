@@ -21,6 +21,7 @@ import {
   checkTextures,
   chainsOf,
   coverageRings,
+  repeatRings,
   cutoffOf,
   interleave,
   texturedFragment,
@@ -30,8 +31,9 @@ import {
   sampleAlpha,
   writesOneColour,
   type MipChain,
+  type ScatterRegion,
 } from './maps.js';
-export type { ScatterImage, ScatterTextures } from './maps.js';
+export type { ScatterImage, ScatterRegion, ScatterTextures } from './maps.js';
 import {
   crownLightStage,
   crownLightValues,
@@ -577,6 +579,14 @@ export class Scatter implements EnginePlugin {
   private readonly soft: readonly boolean[] = [false, false, false];
   /** Whether the coverage rings fade as their faces turn edge-on (`textures.edgeFade`). */
   private readonly edgeFade: boolean = false;
+  /** Per ring: the atlas region its uvs repeat (`textures.repeat`), drawn by its own stages; undefined maps uvs as given. */
+  private readonly repeat: readonly (ScatterRegion | undefined)[] = [undefined, undefined, undefined];
+  /** Each shared colour pipeline's `colourPipeline` arguments, so a ring with a `repeat` region takes its own twin. */
+  private readonly stageArgs = new WeakMap<GPURenderPipeline, Parameters<Scatter['colourPipeline']>>();
+  /** The shadow stages of the rings with a `repeat` region, by ring, list and hashed test. */
+  private readonly tiledShadows = new Map<string, GPURenderPipeline>();
+  /** The instance groups of those stages, by the shared stage's groups they stand in for. */
+  private readonly tiledShadowGroups = new WeakMap<GPUBindGroup[], GPUBindGroup[][]>();
   private chains?: { base: MipChain; normal: MipChain; orm: MipChain };
   private maps?: { textures: GPUTexture[]; groups: Map<GPURenderPipeline, GPUBindGroup>; sampler: GPUSampler };
   private readonly pbrValues = new Float32Array(32);
@@ -771,6 +781,7 @@ export class Scatter implements EnginePlugin {
       this.cut = cutoffOf(options.textures);
       this.soft = coverageRings(options.textures);
       this.edgeFade = options.textures.edgeFade ?? false;
+      this.repeat = repeatRings(options.textures);
     }
     const leaf = options.leafTransmission;
     if (
@@ -1509,6 +1520,7 @@ export class Scatter implements EnginePlugin {
     veil?: GPUTextureFormat,
     soft = false,
     share: FadeShare = 'all',
+    tile?: number,
   ): { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup; band?: boolean } | undefined {
     const cover = part === 'cover' || part === 'tip',
       count = c.descriptor.multisample?.count ?? 1,
@@ -1520,10 +1532,20 @@ export class Scatter implements EnginePlugin {
         (depth ? ':depth' : '') +
         (veil ? ':veil:' + veil : '') +
         (soft ? ':soft' : '') +
-        (share === 'all' ? '' : ':' + share);
+        (share === 'all' ? '' : ':' + share) +
+        (tile === undefined ? '' : ':tile' + tile);
     let pipeline = this.pipelines.get(id);
     if (!pipeline) {
-      const code = this.stageCode(c, lit, part, depth, undefined, soft, share);
+      const code = this.stageCode(
+        c,
+        lit,
+        part,
+        depth,
+        undefined,
+        soft,
+        share,
+        tile === undefined ? undefined : this.repeat[tile],
+      );
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
       pipeline = c.device.createRenderPipeline({
@@ -1555,6 +1577,7 @@ export class Scatter implements EnginePlugin {
       });
       this.pipelines.set(id, pipeline);
     }
+    if (tile === undefined) this.stageArgs.set(pipeline, [c, key, lit, culled, own, part, depth, veil, soft, share]);
     let groups = this.renderGroups.get(pipeline);
     if (!groups) this.renderGroups.set(pipeline, (groups = this.ringGroups(c, pipeline, lit, share === 'band')));
     let lighting = this.pbrGroups.get(pipeline);
@@ -1610,6 +1633,7 @@ export class Scatter implements EnginePlugin {
     declarations?: string,
     soft = false,
     share: FadeShare = 'all',
+    tile?: ScatterRegion,
   ): string | undefined {
     const cover = part === 'cover' || part === 'tip',
       // The band split's solid share draws like a Scatter without the fade: no fade varying, mask or discard.
@@ -1688,6 +1712,7 @@ export class Scatter implements EnginePlugin {
           coreNormal,
           soft ? (samples ? 'samples' : 'hashed') : undefined,
           soft && this.edgeFade,
+          tile,
         );
       if (lit && this.contact)
         code = contactStages(
@@ -1868,10 +1893,11 @@ export class Scatter implements EnginePlugin {
   private drawParts(c: ScatterPassContext, draws: ScatterHeldDraw[], lit: boolean): void {
     const pass = c.encoder.beginRenderPass(this.presentation);
     applyView(pass, c);
-    let current: ScatterHeldDraw[1] | undefined;
-    for (const [i, use] of draws) {
-      if (use !== current) {
-        current = use;
+    let current: GPURenderPipeline | undefined;
+    for (const [i, shared] of draws) {
+      const use = this.ringStage(i, shared);
+      if (use.pipeline !== current) {
+        current = use.pipeline;
         pass.setPipeline(use.pipeline);
         if (lit) pass.setBindGroup(0, use.lighting!);
         if (this.maps) pass.setBindGroup(2, this.mapGroup(c.device, use.pipeline, 2, 3));
@@ -1883,6 +1909,13 @@ export class Scatter implements EnginePlugin {
       else pass.drawIndexedIndirect(use.band ? this.band!.commands : this.colourCommands(), i * 20);
     }
     pass.end();
+  }
+  /** Ring `i`'s twin of the colour stage `use` when the ring repeats a region (`textures.repeat`), else `use`. */
+  private ringStage(i: number, use: ScatterHeldDraw[1]): ScatterHeldDraw[1] {
+    const args = this.repeat[i] && this.stageArgs.get(use.pipeline);
+    if (!args) return use;
+    const [c, key, lit, culled, own, part, depth, veil, soft, share] = args;
+    return this.colourPipeline(c, key, lit, culled, own, part, depth, veil, soft, share, i) ?? use;
   }
   /** The covered parts' depth that this frame's view held back from its colour pass (see `heldDepth`). */
   private drawHeldDepth(c: ScatterPassContext): void {
@@ -1910,7 +1943,19 @@ export class Scatter implements EnginePlugin {
       const stage = part === 'split' ? 'tip' : 'cover';
       // A veil may be recorded before this frame lists its band: its band share is marked in the vertex stage.
       for (const share of veilShares(this.splitsFade())) {
-        const use = this.colourPipeline(c, veiled.key, lit, veiled.culled, false, stage, false, format, false, share);
+        const use = this.colourPipeline(
+          c,
+          veiled.key,
+          lit,
+          veiled.culled,
+          false,
+          stage,
+          false,
+          format,
+          false,
+          share,
+          this.repeat[i] ? i : undefined,
+        );
         if (!use) continue;
         if (!pass) {
           this.attachment.view = c.color;
@@ -1992,6 +2037,7 @@ export class Scatter implements EnginePlugin {
     // stage, after its solid share, which has no dither and no discard.
     const parts = [0, 1, 2].map((i) => this.coverRing(i)),
       stages = veilShares(this.splitsFade()).map((share) => ({
+        share,
         opaque: this.capturePipeline(c, hook, key, 'opaque', declarations, false, share)!,
         softOpaque:
           this.uvs && this.soft.some(Boolean)
@@ -2017,9 +2063,15 @@ export class Scatter implements EnginePlugin {
     }
     const pass = hook.begin();
     let current: GPURenderPipeline | undefined, rings: GPUBindGroup[] | undefined;
-    for (const { opaque, softOpaque, covered } of stages)
+    for (const { share, opaque, softOpaque, covered } of stages)
     for (let i = 0; i < 3; i++) {
-      const use = parts[i] !== 'opaque' && covered ? covered : softOpaque && this.soft[i] ? softOpaque : opaque;
+      const cover = parts[i] !== 'opaque' && !!covered,
+        soft = !cover && !!softOpaque && this.soft[i],
+        shared = cover ? covered! : soft ? softOpaque! : opaque,
+        // A ring repeating a region (`textures.repeat`) draws with its own stage.
+        use = this.repeat[i]
+          ? (this.capturePipeline(c, hook, key, cover ? 'cover' : 'opaque', declarations, soft, share, i) ?? shared)
+          : shared;
       if (use !== current) {
         current = use;
         pass.setPipeline(use);
@@ -2050,11 +2102,27 @@ export class Scatter implements EnginePlugin {
     declarations: string,
     soft = false,
     share: FadeShare = 'all',
+    tile?: number,
   ): GPURenderPipeline | undefined {
-    const id = key + ':' + part + (soft ? ':soft' : '') + (share === 'all' ? '' : ':' + share);
+    const id =
+      key +
+      ':' +
+      part +
+      (soft ? ':soft' : '') +
+      (share === 'all' ? '' : ':' + share) +
+      (tile === undefined ? '' : ':tile' + tile);
     let pipeline = this.capturePipelines.get(id);
     if (pipeline) return pipeline;
-    const code = this.stageCode(c, true, part, part === 'cover', declarations, soft, share);
+    const code = this.stageCode(
+      c,
+      true,
+      part,
+      part === 'cover',
+      declarations,
+      soft,
+      share,
+      tile === undefined ? undefined : this.repeat[tile],
+    );
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });
     pipeline = c.device.createRenderPipeline({
@@ -2317,13 +2385,33 @@ export class Scatter implements EnginePlugin {
     d.queue.writeBuffer(uniform, 0, values as Float32Array<ArrayBuffer>);
     let current: GPURenderPipeline | undefined;
     for (let i = 0; i < 3; i++) {
-      const use = soft && this.soft[i] ? soft : pipeline;
+      const hashed = !!soft && this.soft[i],
+        shared = hashed ? softGroups! : groups,
+        // A ring repeating a region (`textures.repeat`) casts through its own stage where its texels are read.
+        region = this.repeat[i],
+        tile =
+          region && (this.cut > 0 || hashed)
+            ? (this.tiledShadows.get(`${i}:${culled}:${hashed}`) ??
+              this.tiledShadows
+                .set(
+                  `${i}:${culled}:${hashed}`,
+                  shadowDepth(
+                    d,
+                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region), 0, culled ? 3 : 2),
+                    true,
+                  ),
+                )
+                .get(`${i}:${culled}:${hashed}`)!)
+            : undefined,
+        use = tile ?? (hashed ? soft! : pipeline);
       if (use !== current) {
         current = use;
         pass.setPipeline(use);
-        if (this.maps && (this.cut > 0 || use === soft)) pass.setBindGroup(1, this.mapGroup(d, use, 1, 1));
+        if (this.maps && (this.cut > 0 || hashed)) pass.setBindGroup(1, this.mapGroup(d, use, 1, 1));
       }
-      pass.setBindGroup(0, use === soft ? softGroups![i] : groups[i]);
+      let twins = tile && this.tiledShadowGroups.get(shared);
+      if (tile && !twins) this.tiledShadowGroups.set(shared, (twins = []));
+      pass.setBindGroup(0, tile ? (twins![i] ??= groupsOf(tile))[i] : shared[i]);
       pass.setVertexBuffer(0, this.vertices[i]);
       pass.setIndexBuffer(this.indices[i], 'uint32');
       if (culled) pass.drawIndexedIndirect(cull!.commands!, (cascade * 3 + i) * 20);
@@ -2334,10 +2422,10 @@ export class Scatter implements EnginePlugin {
    * A shadow vertex stage for `textures`: uvs in and, with a cut-out, a fragment stage dropping cut texels (`soft`: a
    * hashed alpha test, for the rings drawing alpha as coverage).
    */
-  private shadowText(code: string, soft = false): string {
+  private shadowText(code: string, soft = false, tile?: ScatterRegion): string {
     if (!this.uvs) return code;
     return this.cut > 0 || soft
-      ? texturedShadow(code, this.cut, soft)
+      ? texturedShadow(code, this.cut, soft, tile)
       : code.replace('@location(1) n:vec3f,', '@location(1) n:vec3f,@location(2) uv:vec2f,');
   }
   /** The bind group `at` of the maps for `pipeline`: the sampler and the first `maps` maps (3 in colour, 1 in shadow). */
@@ -2413,6 +2501,7 @@ export class Scatter implements EnginePlugin {
     this.shadowUniforms = [];
     this.shadowGroups.length = this.shadowSoftGroups.length = 0;
     this.shadowPipeline = this.shadowSoft = undefined;
+    this.tiledShadows.clear();
     this.cascadeCull?.lists?.destroy();
     this.cascadeCull?.commands?.destroy();
     this.releaseBand();

@@ -684,6 +684,35 @@ const boards = Scatter.attach(engine, board, {
 });
 ```
 
+`repeat` (default undefined) repeats an atlas region across a ring's faces: one region `[u0, v0, u1, v1]` or
+undefined per ring (near, middle, far). A ring with a region gives its `uvs` in copies of the region, so uv (0, 0) to
+(3, 2) draws it three times along u and twice along v, and a face of any size keeps the region's texels at the size
+they were drawn for. Every stage reads the region's texel at `region.xy + fract(uv) * (region.zw - region.xy)` with the
+screen rate of the unbroken uv (`textureSampleGrad`), so the mip level holds across a seam where a fold read at its
+own rate would draw a line of the coarsest level, and keeps half a texel of the level it reads inside the region, so
+the filter clamps at the region's edge instead of blending in its atlas neighbour: the colour pass, coverage and the
+hashed test, `edgeFade`, the capture and the shadow casters, on WebGPU and the WebGL2 layer. `coverageFar` and the
+premultiplied coverage texels take the region. A ring with a region draws through its own pipeline.
+
+```ts
+import {Engine, Geometry, PbrMaterial} from 'margoengine';
+import {Scatter} from 'margoengine/scatter';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// A 4 by 1 atlas: one texel the card must not show, then a three-texel region (leaf, gap, leaf).
+const atlas = {width: 4, height: 1, data: new Uint8Array([200, 40, 40, 255, 60, 140, 50, 255, 60, 140, 50, 0, 60, 140, 50, 255])};
+// One upright card 3 m wide drawing the region three times along it, at its texels' own size.
+const card = new Geometry([0, 0, 0, 3, 0, 0, 3, 1, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3]);
+const hedge = Scatter.attach(engine, card, {
+  count: 200,
+  material: new PbrMaterial({color: [1, 1, 1], roughness: 0.8}),
+  textures: {
+    uvs: [0, 1, 3, 1, 3, 0, 0, 0],
+    baseColor: atlas,
+    repeat: [[0.25, 0, 1, 1], [0.25, 0, 1, 1], [0.25, 0, 1, 1]],
+  },
+});
+```
+
 ```ts
 import {Engine, Geometry, PbrMaterial} from 'margoengine';
 import {Scatter} from 'margoengine/scatter';

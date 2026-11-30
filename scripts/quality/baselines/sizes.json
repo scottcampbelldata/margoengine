@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25504609,
+  "total": 25507333,
   "history": [
     {
       "date": "2026-10-24",
@@ -17404,6 +17404,12 @@
       "commit": "pending",
       "reason": "@margoengine/physics/structure gains the hatch cover solver, lateral pressure loads and joint sections (Fitzgerald structure plan J4, BREAK-02): 12752 B gzip measured (34789 B minified), ceiling 8534 to 13135 B. The covers drive the structure solver's own joints and share its records, so a separate entry would load the solver twice. Core and stage gain zero bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "scatter-textures-repeat",
+      "reason": "scatter textures.repeat (KB-PROCEDURAL-SHOOTSCALE3): a ring repeats an atlas region across its faces, every uv stage reading the folded uv at the unbroken rate, clamped half a texel inside the region, with per-ring twins of the colour, veil, capture and shadow stages, and the region's coverage texels and outline on the CPU; 41,128 to 41,997 B gzip measured on the workstation against HEAD's source (the HEAD figure already passed 40,533 after KB-SCATTER-A2CLAYERS1), ceiling 43,257 (measured + 3%). The WGSL is only inserted for a ring with a region, so other shaders are byte for byte; the twins are chosen where the shared stages are, so a lazy entry would need an await in the draw loop.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18617,7 +18623,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 40533,
+    "@margoengine/scatter": 43257,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,

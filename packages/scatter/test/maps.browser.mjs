@@ -47,9 +47,36 @@ await runSuite(
       // Without maps the whole card casts (the plain path is unchanged).
       const plain = luma(await at(await draw(kind, undefined, 'top'), [-2.5, 0, -1]));
       assert.ok(plain < open * 0.75, `${kind}: an untextured card shadows both halves ${plain} vs ${open}`);
+      // textures.repeat (KB-PROCEDURAL-SHOOTSCALE3): the region twice along the card, its cut texel in each copy, no
+      // seam line at the copies' join (a fold read at its own rate drew the coarsest level there) and nothing of the
+      // atlas past the region (its cut texel): three runs along a row through the card, in the colour pass and in its
+      // shadow. Without the option the uvs ran over the whole atlas: four. The instance turns about y, so rows are read.
+      const runs = async (png, point, on) => {
+        const [, v] = await page.evaluate((p) => window.check.pixel(p), point),
+          y = Math.round(v * (png.height - 1));
+        let n = 0,
+          was = false;
+        for (let x = 0; x < png.width; x++) {
+          const i = (y * png.width + x) * 4,
+            is = on([png.data[i], png.data[i + 1], png.data[i + 2]]);
+          if (is && !was) n++;
+          was = is;
+        }
+        return n;
+      };
+      const green = (p) => p[1] > p[0] * 2 && p[1] > p[2] * 2;
+      for (const h of [1, 2, 3])
+        assert.equal(await runs(await draw(kind, 'repeat', 'close'), [0, h, 0], green), 3, `${kind}: repeat green runs at ${h} m`);
+      const above = await draw(kind, 'repeat', 'top');
+      for (const x of [-1.5, -2.5])
+        assert.equal(
+          await runs(above, [x, 0, 0], (p) => luma(p) < open * 0.75),
+          3,
+          `${kind}: repeat shadow runs at x ${x}`,
+        );
     }
     assert.deepEqual(errors, []);
-    console.log('scatter maps: colour cut-out, normal map and cut-out shadows hold for Scatter and ScatterTiles');
+    console.log('scatter maps: colour cut-out, normal map and cut-out shadows and repeated regions hold for Scatter and ScatterTiles');
   },
   () => browser.close(),
 );

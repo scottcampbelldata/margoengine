@@ -22,15 +22,20 @@ const card=new Geometry([0,0,-2, 0,0,2, 0,4,2, 0,4,-2],[1,0,0, 1,0,0, 1,0,0, 1,0
 const uvs=[0,1, 1,1, 1,0, 0,0];
 const base={width:4,height:1,data:new Uint8Array([40,200,40,0, 40,200,40,0, 40,200,40,255, 40,200,40,255])};
 const tilted={width:1,height:1,data:new Uint8Array([255,128,128,255])};
+// textures.repeat (KB-PROCEDURAL-SHOOTSCALE3): an atlas of a cut texel then a region of three (green, cut, green), the
+// card's uvs two copies of the region: green, cut, green, green, cut, green, three green runs. Run over the whole atlas
+// (no repeat) it is cut, green, cut, green twice: four runs; so is a seam line or the cut texel bleeding into the join.
+const atlas={width:4,height:1,data:new Uint8Array([40,200,40,0, 40,200,40,255, 40,200,40,0, 40,200,40,255])};
+const twice=[0,1, 2,1, 2,0, 0,0];
 const record=new Uint8Array(new Uint32Array([32768|(32768<<16),128<<8]).buffer);
 let scatter,remove;
 window.check={
   async show(kind,maps,view){
-    if(view==='top'){engine.camera.position=[6,30,0];engine.camera.target=[-2,0,0];}else{engine.camera.position=[14,3,0];engine.camera.target=[0,2,0];}
+    if(view==='top'){engine.camera.position=[6,30,0];engine.camera.target=[-2,0,0];}else if(view==='close'){engine.camera.position=[5,2,0];engine.camera.target=[0,2,0];}else{engine.camera.position=[14,3,0];engine.camera.target=[0,2,0];}
     remove?.();remove=undefined;scatter?.dispose();
     device.pushErrorScope('validation');
     const material=new PbrMaterial({color:[1,1,1],roughness:0.9}),
-      options={material,lodFade:0,...(maps?{textures:{uvs,baseColor:base,...(maps==='tilted'?{normal:tilted}:{})}}:{})};
+      options={material,lodFade:0,...(maps==='repeat'?{textures:{uvs:twice,baseColor:atlas,repeat:[[0.25,0,1,1],[0.25,0,1,1],[0.25,0,1,1]]}}:maps?{textures:{uvs,baseColor:base,...(maps==='tilted'?{normal:tilted}:{})}}:{})};
     if(kind==='scatter'){scatter=Scatter.attach(engine,card,{count:1,area:[0.001,0.001],scale:[1,1],...options});await scatter.ready;}
     else{scatter=ScatterTiles.attach(engine,card,{bounds:[-20,-20,20,20],...options});scatter.setTile('0,0',[-20,-20],40,record);}
     // The colour checks leave the card out of the casters, so it is lit by the sun and not by its own shadow map.
