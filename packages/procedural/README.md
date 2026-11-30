@@ -320,9 +320,11 @@ the sky between them, after the spruce habit in Weber and Penn 1995 ("Creation a
 SIGGRAPH) and Deussen and Lintermann 2005 (Digital Design of Nature, ch. 6). Its normals mix the spray's surface with
 the direction from the trunk and tilt each vertex by up to 0.3 rad, the spread of needle orientation in a shoot. The
 skirts (`branches` false, the `generateTreeMesh` default) close the crown and cost about a third of the triangles, for
-mid and far trees. `CONIFER_NEEDLES` is linear sRGB [0.0245, 0.051, 0.0215], albedo 0.044: needle reflectance and
-transmittance measured for Norway spruce and Scots pine (Lukes et al. 2013, Remote Sensing Letters 4(7)) less the light
-a shoot's needles recollide, recollision probability 0.47 (Smolander and Stenberg 2003, Remote Sensing of Environment 88).
+mid and far trees. `CONIFER_NEEDLES` is linear sRGB [0.0622, 0.09, 0.0425], albedo 0.081: needle reflectance and
+transmittance measured for 108 Norway spruce and 72 Scots pine samples (Hovi et al. 2022, Mendeley Data,
+https://doi.org/10.17632/t5f554s7cn.1, CC BY 4.0) less the light a shoot's needles recollide, recollision probability
+0.47 (Smolander and Stenberg 2003, Remote Sensing of Environment 88). The Northern Rockies species take their genus's
+measured needle reflectance (Hovi and Rautiainen 2022), the cedar its own.
 
 Seen from 1 to 30 m a spray needs its twigs, ragged needle edges and gaps, or it reads as a smooth dark blade. With
 `shoots: true` (the `createTree` default within `shootDistance`) each spray is built as the branch it stands for: a

@@ -55,6 +55,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   biomes `tests/objects.test.js`. The middle ring's look on larch and white pine is still open as
   KB-PROCEDURAL-MIDPLATES1.
 
+### Fixed 2026-11-29: conifer needles drew colours from photographs and a figure, not from measured needles (KB-PROCEDURAL-NEEDLECOLOUR1, procedural)
+
+- **Repro:** `CONIFER_SPECIES[id].needles` held photo colours (green over red 2.2 to 3.8; the white pine's blue 0.1),
+  while the same species' `transmittance` came from measured genus means; `CONIFER_NEEDLES` (the spruce or pine crown of
+  `createTree`) took about 0.09 at 550 nm from a figure, half the measured needles' 0.14 to 0.20.
+- **Cause:** no needle spectrum was wired when the colours were set.
+- **Fix:** each Northern Rockies species with a measured genus takes that genus's A-side reflectance (the
+  `needle-spectra.json` means of Hovi and Rautiainen 2022, CC BY 4.0): white pine [0.0899, 0.1238, 0.0676], larch
+  [0.0646, 0.0986, 0.0446], Douglas-fir [0.0685, 0.1024, 0.0378], grand fir [0.0589, 0.086, 0.0424]; the cedar keeps its
+  own (no Thuja measured). `CONIFER_NEEDLES` is the even mean of 108 Norway spruce and 72 Scots pine needle samples
+  (Hovi, Juola, Lukes, Homolova and Rautiainen 2022, https://doi.org/10.17632/t5f554s7cn.1, CC BY 4.0) less the shoot's
+  recollision, as before: [0.0622, 0.09, 0.0425], albedo 0.081.
+- **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
+  reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
+
 ### Open 2026-11-29: far broadleaf boards mirror about 1.3 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)

@@ -270,6 +270,33 @@ test('a conifer passes the sunlight its genus measured through needles, the ceda
   }
 });
 
+// KB-PROCEDURAL-NEEDLECOLOUR1: the needle albedos came from photographs, greener than any measured needle (green over
+// red 2.2 to 3.8, white pine's blue 0.1); each species with a measured genus now takes that genus's reflectance, the
+// same Hovi and Rautiainen 2022 means its transmittance comes from.
+test("a conifer's needle albedo is its genus's measured reflectance, the cedar's its own", async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { SpectralIntegrator } = await import('@margoengine/optics/spectrum');
+  const { groups } = JSON.parse(await readFile(new URL('./fixtures/needle-spectra.json', import.meta.url), 'utf8'));
+  const integrator = new SpectralIntegrator();
+  const colour = (spectrum) =>
+    integrator.color((nm) => {
+      const x = (Math.min(780, Math.max(380, nm)) - 380) / 10,
+        i = Math.min(39, Math.floor(x));
+      return spectrum[i] + (spectrum[i + 1] - spectrum[i]) * (x - i);
+    });
+  const genus = { 'western-white-pine': 'pine', 'western-larch': 'larch', 'douglas-fir': 'douglasFir', 'grand-fir': 'fir' };
+  for (const id of CONIFER_SPECIES_IDS) {
+    const { needles } = species.CONIFER_SPECIES[id];
+    if (!genus[id]) continue;
+    const measured = colour(groups[genus[id]].reflectance);
+    assert.ok(
+      needles.every((v, i) => Math.abs(v - measured[i]) <= 1e-4),
+      `${id}: ${needles} against ${measured.map((v) => v.toFixed(4))}`,
+    );
+    assert.ok(needles[1] / needles[0] < 1.6, `${id}: green over red ${needles[1] / needles[0]}`);
+  }
+});
+
 // KB-SCATTER-CONIFERBACKLIT1: a backlit conifer took no crownLight, so every spray on a crown's near side passed the
 // whole beam and the crown flattened. A live tree now gives its cone and the measured extinction: STAR (0.25 over the
 // genus's needle-to-shoot area ratio, ICP Forests Manual XVII Annex II) times its needle area density.

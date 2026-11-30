@@ -74,21 +74,35 @@ test('the sprays face up, lean out from the trunk and their normals vary from ve
   assert.ok(turn / count > 0.12, `mean turn between neighbours ${(turn / count).toFixed(3)} rad`);
 });
 
-test('the needle colour follows the measured needle reflectance less the light a shoot recollides', () => {
-  // Lukes et al. 2013: reflectance and transmittance of spruce and pine needles, red, green (550 nm) and blue; shoot
-  // recollision probability p = 0.47 (Smolander and Stenberg 2003): shoot reflectance = r (1 - p) / (1 - p (r + t)).
-  const needle = [
-      [0.045, 0.01],
-      [0.09, 0.05],
-      [0.04, 0.005],
-    ],
+test('the needle colour follows the measured needle reflectance less the light a shoot recollides (KB-PROCEDURAL-NEEDLECOLOUR1)', async () => {
+  // Hovi et al. 2022: Norway spruce and Scots pine needle reflectance and transmittance, integrated to linear sRGB and
+  // averaged over the two species; shoot recollision probability p = 0.47 (Smolander and Stenberg 2003): shoot
+  // reflectance = r (1 - p) / (1 - p (r + t)). The colour was half the measured needles' (albedo 0.044).
+  const { readFile } = await import('node:fs/promises');
+  const { SpectralIntegrator } = await import('@margoengine/optics/spectrum');
+  const { species } = JSON.parse(
+      await readFile(new URL('./fixtures/picea-pinus-needles.json', import.meta.url), 'utf8'),
+    ),
+    integrator = new SpectralIntegrator(),
+    colour = (s) =>
+      integrator.color((nm) => {
+        const x = (Math.min(780, Math.max(380, nm)) - 380) / 10,
+          i = Math.min(39, Math.floor(x));
+        return s[i] + (s[i + 1] - s[i]) * (x - i);
+      }),
+    both = ['picea-abies', 'pinus-sylvestris'].map((id) => [colour(species[id].reflectance), colour(species[id].transmittance)]),
     p = 0.47,
-    expected = needle.map(([r, t]) => (r * (1 - p)) / (1 - p * (r + t)));
+    expected = [0, 1, 2].map((k) => {
+      const r = (both[0][0][k] + both[1][0][k]) / 2,
+        t = (both[0][1][k] + both[1][1][k]) / 2;
+      return (r * (1 - p)) / (1 - p * (r + t));
+    });
   CONIFER_NEEDLES.forEach((c, i) =>
-    assert.ok(Math.abs(c - expected[i]) < 0.0006, `channel ${i}: ${c} against ${expected[i].toFixed(4)}`),
+    assert.ok(Math.abs(c - expected[i]) < 2e-4, `channel ${i}: ${c} against ${expected[i].toFixed(4)}`),
   );
   const y = 0.2126 * CONIFER_NEEDLES[0] + 0.7152 * CONIFER_NEEDLES[1] + 0.0722 * CONIFER_NEEDLES[2];
-  assert.ok(y > 0.04 && y < 0.05, `albedo ${y.toFixed(4)}`);
+  assert.ok(y > 0.07 && y < 0.09, `albedo ${y.toFixed(4)}`);
+  assert.ok(CONIFER_NEEDLES[1] / CONIFER_NEEDLES[0] < 1.6, `green over red ${CONIFER_NEEDLES[1] / CONIFER_NEEDLES[0]}`);
 });
 
 test('createTree places a conifer with branches, the needle colour and the height asked for', async () => {

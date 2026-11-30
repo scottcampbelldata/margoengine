@@ -43,13 +43,17 @@ export interface TreeOptions extends TreeMeshShapeOptions {
 }
 
 /**
- * A spruce or pine crown's colour, linear sRGB: measured needle reflectance (Norway spruce and Scots pine, about 0.09
- * at 550 nm, 0.045 red, 0.04 blue, with transmittance 0.05, 0.01 and 0.005; Lukes, Stenberg, Rautiainen, Mottus and
- * Vanhatalo 2013, Remote Sensing Letters 4(7)) lowered by the light a shoot's needles trade among themselves before it
- * leaves: reflectance times (1 - p) / (1 - p w), with w the needle's albedo and p = 0.47 the shoot's recollision
- * probability (Smolander and Stenberg 2003 and 2005, Remote Sensing of Environment 88 and 94). Albedo about 0.044.
+ * A spruce or pine crown's colour, linear sRGB: the measured needle reflectance and transmittance of Norway spruce
+ * (108 samples) and Scots pine (72 samples), the even mean of the two species through `@margoengine/optics`
+ * SpectralIntegrator (6504 K, CIE 1931): reflectance [0.1078, 0.1507, 0.0764], transmittance [0.064, 0.0899, 0.0218]
+ * (A. Hovi, J. Juola, P. Lukes, L. Homolova and M. Rautiainen 2022, Mendeley Data, https://doi.org/10.17632/t5f554s7cn.1,
+ * CC BY 4.0; test/fixtures/picea-pinus-needles.json), lowered by the light a shoot's needles trade among themselves
+ * before it leaves: reflectance times (1 - p) / (1 - p w), with w = reflectance + transmittance the needle's albedo and
+ * p = 0.47 the shoot's recollision probability (Smolander and Stenberg 2003 and 2005, Remote Sensing of Environment 88
+ * and 94). Albedo 0.081, green over red 1.45. The earlier [0.0245, 0.051, 0.0215] read about half these needles'
+ * measured reflectance from a figure (KB-PROCEDURAL-NEEDLECOLOUR1).
  */
-export const CONIFER_NEEDLES: readonly [number, number, number] = [0.0245, 0.051, 0.0215];
+export const CONIFER_NEEDLES: readonly [number, number, number] = [0.0622, 0.09, 0.0425];
 /**
  * A spruce's butt flare, its stem diameter at the ground over its diameter at breast height (1.3 m), and the `flare`
  * `createTree` gives a conifer: 1.25 + 2 / d (d the breast-height diameter in cm), 1.30 to 1.45 for 40 to 10 cm

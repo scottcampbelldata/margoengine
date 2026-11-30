@@ -85,7 +85,10 @@ export interface ConiferSpeciesData {
   readonly ridges: number;
   /** Bark spiral, radians of twist per metre (cedar's strips spiral). */
   readonly twist: number;
-  /** Needle albedo, linear RGB. */
+  /**
+   * Needle albedo, linear RGB: the genus's measured directional-hemispherical reflectance (Hovi and Rautiainen 2022),
+   * the cedar's from photographs.
+   */
   readonly needles: readonly [number, number, number];
   /**
    * Sunlight through a needle: its transmittance over its reflectance, linear RGB (D65 white, CIE 1931 2 degree), as
@@ -105,9 +108,12 @@ export interface ConiferSpeciesData {
 }
 
 /**
- * Every species' numbers. Bark and needle albedos are ours, from field photographs under overcast light (the Silvics
- * texts: white pine's thin grey bark checked into small squares, larch's thick cinnamon plates, cedar's thin red-brown
- * fibrous strips, Douglas-fir's thick dark brown corky furrows, grand fir's smooth grey bark with resin blisters).
+ * Every species' numbers. Needle albedos are the measured reflectance of the genus (the A side, Hovi and Rautiainen
+ * 2022, the same genus means as `transmittance`, integrated to linear sRGB through `@margoengine/optics`
+ * SpectralIntegrator; KB-PROCEDURAL-NEEDLECOLOUR1); the cedar's, whose scale leaves the data set does not hold, is ours
+ * from field photographs. Bark albedos are ours, from field photographs under overcast light (the Silvics texts: white
+ * pine's thin grey bark checked into small squares, larch's thick cinnamon plates, cedar's thin red-brown fibrous
+ * strips, Douglas-fir's thick dark brown corky furrows, grand fir's smooth grey bark with resin blisters).
  */
 export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData>> = Object.freeze({
   'western-white-pine': Object.freeze({
@@ -128,7 +134,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     flare: 1.25,
     ridges: 16,
     twist: 0,
-    needles: [0.045, 0.12, 0.1] as const,
+    needles: [0.0899, 0.1238, 0.0676] as const,
     // Measured pines (Pinus sylvestris, banksiana, contorta).
     transmittance: [0.4538, 0.4972, 0.2584] as const,
     // Shoot clumping: Pinus strobus, 1.4 and 1.9.
@@ -155,7 +161,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     flare: 1.3,
     ridges: 11,
     twist: 0,
-    needles: [0.09, 0.2, 0.05] as const,
+    needles: [0.0646, 0.0986, 0.0446] as const,
     // Measured larches (Larix sibirica, gmelinii, laricina).
     transmittance: [1.1331, 1.0301, 0.7953] as const,
     // Shoot clumping: no larch measured: 0.25 / 0.16.
@@ -205,7 +211,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     flare: 1.35,
     ridges: 9,
     twist: 0,
-    needles: [0.035, 0.12, 0.055] as const,
+    needles: [0.0685, 0.1024, 0.0378] as const,
     // Measured Douglas-fir (Pseudotsuga menziesii).
     transmittance: [0.8822, 0.866, 0.2899] as const,
     // Shoot clumping: Chen et al. 2006.
@@ -231,7 +237,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     flare: 1.3,
     ridges: 8,
     twist: 0,
-    needles: [0.03, 0.115, 0.045] as const,
+    needles: [0.0589, 0.086, 0.0424] as const,
     // Measured firs (Abies balsamea, sibirica).
     transmittance: [0.5589, 0.6134, 0.2624] as const,
     // Shoot clumping: Abies alba, amabilis and balsamea.

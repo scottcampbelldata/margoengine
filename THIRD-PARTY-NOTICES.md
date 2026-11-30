@@ -426,6 +426,15 @@ the files again.
   Lukes, L. Homolova, J. Juola and M. Rautiainen, Silva Fennica 56(2), 10683 (2022), https://doi.org/10.14214/sf.10683.
   Its integral is the default leaf albedo of `@margoengine/procedural/broadleaf-species` `black-alder`. Retrieved
   2026-11-29.
+- `packages/procedural/test/fixtures/picea-pinus-needles.json`: mean directional-hemispherical reflectance and
+  transmittance of the A side of Norway spruce (Picea abies, 108 samples, Hyytiala, Jarvselja and Bily Kriz) and Scots
+  pine (Pinus sylvestris, 72 samples, Hyytiala and Jarvselja) needles, taken every 10 nm from 380 to 780 nm of the 1 nm
+  tables, from A. Hovi, J. Juola, P. Lukes, L. Homolova and M. Rautiainen, "Tree leaf and needle spectra for three sites
+  in northern and central Europe", Mendeley Data V1 (2022), https://doi.org/10.17632/t5f554s7cn.1, files
+  reflectance_A.csv and transmittance_A.csv (species PI_AB and PI_SY), under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/); averaged and subsampled, otherwise unchanged. Reported in A. Hovi, P.
+  Lukes, L. Homolova, J. Juola and M. Rautiainen, Silva Fennica 56(2), 10683 (2022), https://doi.org/10.14214/sf.10683.
+  Its integral is the needle colour `CONIFER_NEEDLES` of `@margoengine/procedural/tree`. Retrieved 2026-11-29.
 - `packages/procedural/test/fixtures/forb-spectra.json`: petal and leaf reflectance of alpine forbs (Arnica montana,
   Gentiana acaulis and grandiflora, Aster alpinus, Bistorta vivipara, Silene acaulis and the leaves of eight alpine
   species), from FReD, the Floral Reflectance Database (S. E. J. Arnold, S. Faruq, V. Savolainen, P. W. McOwan and L.
@@ -438,7 +447,8 @@ the files again.
   for 25 boreal tree species", Mendeley Data V1 (2022), https://doi.org/10.17632/nvgjcn5nsx.1, CC BY 4.0, described in
   A. Hovi, P. Raitio and M. Rautiainen, "A spectral analysis of 25 boreal tree species", Silva Fennica 51(4), 7753
   (2017), https://doi.org/10.14214/sf.7753. Only the means are copied (the source files' SHA-256 are in the fixture);
-  the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance`. Retrieved
+  the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance` and
+  `CONIFER_SPECIES[...].needles`. Retrieved
   2026-11-29.
 - `packages/procedural/src/conifer-foliage.ts` (shipped as `coniferFoliageWeight`, `coniferNeedleArea` and
   `coniferNeedleSurface`): the live crown weight, foliage share and small-tree crown weight equations of western white
