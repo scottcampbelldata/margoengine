@@ -20,6 +20,47 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   rises monotonically (no fall) on WebGPU and the WebGL2 layer.
   Regression: `packages/tonemap/tests/night-halo-browser.mjs`.
 
+### Fixed 2026-11-30: a veil of spindrift drew as a pale flat disc with a rim (KB-SPINDRIFT-VEILDISC1, water, SEA-13)
+
+- **Repro (before):** the Fitzgerald film's fz001 open: a pale disc about 260 px across in front of her stern; the
+  bisect (`spin=0`, `snow=0`, `spray=0`) put it on Spindrift alone, not the snow's lens blur.
+- **Cause:** a veil of fine spray was one round, camera-facing Gaussian sprite of 1.4 to 8 m cut off at 5 percent of
+  its peak, so 30 m off it showed as a flat disc with a ring at its rim.
+- **Fix:** the sprite fades to exactly zero at its rim, keeping its light (`spindriftProfile`), and a veil stretches
+  along the wind by the surface layer's shear as it ages, sigma_x = Gamma sigma_z t / sqrt(3) (Csanady 1973; Smith 1965;
+  Garratt 1977's drag held at Powell, Vickery and Reinhold 2003's 2.5e-3) (`spindriftVeilStretch`).
+  Regression: `packages/water/test/spindrift-veil.test.js`.
+
+### Fixed 2026-11-30: a closed cloud deck at sunset took a 14.5 degree sun's light (KB-CLOUD-LOWSUN1, sky)
+
+- **Repro (before):** the Fitzgerald film's fz001 and fz006 (sun 2.1 degrees up under 0.97 cover): the overcast read
+  brown, about sRGB (37, 33, 28) over the sky; after the fix (28, 27, 27), grey.
+- **Cause:** the light march's span and the slant it took to the layer's top and base stopped at sine 0.25, so a sun 2
+  degrees up lit the inside of a deck about seven times too strongly with its reddened beam, swamping the blue skylight.
+- **Fix:** a lower light takes the rest of its slant past the march's span at the layer's mean density, down to the
+  layer's grazing Chapman slant sqrt(H / 2R) (`cloudSlant`, `packages/sky/src/volumetric-clouds.ts`).
+  Regression: `packages/sky/test/volumetric-clouds.test.js` ("a low light crosses a deck on its own slant").
+
+### Fixed 2026-11-30: snow drew about 45 times too few flakes (KB-SNOW-SPARSE1, sky)
+
+- **Repro (before):** the Fitzgerald film's dusk shots at `intensity: 0.75` in a 60 x 30 x 60 m box: 375,000 flakes,
+  3.5 a cubic metre, and the heavy squalls of the record barely read.
+- **Cause:** snow drew a fixed 500,000 flakes at intensity 1 whatever its box and rate, where a snowfall of 1 to 2.5
+  mm/h holds about 207 to 235 aggregates of 2 to 10 mm a cubic metre (Gunn and Marshall 1958).
+- **Fix:** with no `particles`, snow draws `snowflakeConcentration(snowfallRate, flakeSizes)` times the box's volume,
+  at most 2,000,000 (`packages/sky/src/weather.ts`). `packages/sky/test/sleet.test.js` also filtered the uniform writes
+  at 56 floats, stale since the uniform grew to 64 (6269da79db), so two of its tests read nothing; it reads 64 now.
+  Regression: `packages/sky/test/weather.test.js` ("a snowfall holds the measured number of flakes").
+
+### Fixed 2026-11-30: the Fitzgerald page drew her wake where she had been an hour before (KB-FITZ-WAKECLOCK1, examples)
+
+- **Cause:** the page stepped ShipWakes' clock by film deltas from 0 while each ship's path reads it as the wave clock
+  (film time plus SEA0), so her Kelvin wake, waterline foam and turbulent trail were drawn off her track. The page now
+  seeks the wakes with the wave clock. In the same page the sky lit in sky units (sun 1) while her lamps are in candela
+  and the moon in lux, so at dusk the deck lamps stood about 100,000 times too strong (KB-FITZ-LUXUNITS1): blown hatch
+  pools and lamp-lit spray. It lights in lux now (`intensity: SUN_ILLUMINANCE`).
+  Regression: `tests/fitzgerald-page.test.js`.
+
 ### Fixed 2026-11-30: a gale sea's whitecaps drew as flat, hard-edged discs near the camera (KB-WATER-FOAMDISCS1, water)
 
 - **Repro (before):** the Fitzgerald film's fz008 end (channel-films `Renders/fitzgerald/stills/test-frames-ungated/

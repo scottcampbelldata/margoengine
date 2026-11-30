@@ -13446,3 +13446,17 @@ traversal, analytic, textures, shapes, determinism and viewport checks on the la
 old and new taking turns, 13.9 to 26.2 s less of 82 to 88 s on Firefox (4 pairs) and 82.6 to 59.4 s on Edge (1 pair);
 the layer stays 4.6 to 7.7 times native. Missing: AMD and Intel GPUs, a pipeline with 8 targets (compiled twice), and
 the link's compile of the whole body, which is the browser's.
+
+## A low sun's slant through a cloud deck, a spindrift veil's edge, snow by measured number (section 5 evidence, KB-CLOUD-LOWSUN1, KB-SPINDRIFT-VEILDISC1 and KB-SNOW-SPARSE1, 2026-11-30)
+
+GPU maths change in `packages/sky/src/volumetric-clouds.ts`, both backends from one WGSL source: the cloud light march
+took its slant as max(sin elevation, 0.25), so a sun 2 degrees up lit the inside of a closed deck as a sun 14.5 degrees
+up does. The slant is now `cloudSlant`, max(sin elevation, sqrt(H / 2R)), the grazing path through a spherical shell
+(Chapman 1931), and the part of the slant past the march's reach is taken at the layer's mean density. Evidence:
+`packages/sky/test/volumetric-clouds.test.js` (the slant at 2 degrees, the WGSL tail term) and the Fitzgerald fz001
+still, whose overcast at sunset went from brown (37, 33, 28) to grey (28, 27, 27). `packages/water/src/spindrift.ts`
+draws each veil with a Gaussian profile that reaches zero at its rim and stretches it along the surface shear (Csanady
+1973), so a veil seen end on no longer draws as a hard disc; evidence `packages/water/test/spindrift-veil.test.js`.
+`packages/sky/src/weather.ts` sets the default snow count from `snowflakeConcentration` (Gunn and Marshall 1958);
+evidence `packages/sky/test/weather.test.js`. Missing: a photograph of overcast twilight measured against the same
+frame, and the snow count's check against a disdrometer record.
