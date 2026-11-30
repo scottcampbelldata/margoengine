@@ -9773,7 +9773,10 @@ The potential is the hydraulic head for an aquifer (transmissivity K b, m²/s) o
 (b³ / 12μ). Transmissivity may vary per cell; faces take the harmonic mean, and a fixed side sits half a cell
 from the cell centre. `fixed` holds a potential per cell (NaN for free cells) for wells and inner boundaries, and
 `sources` adds inflow per cell. A free cell with no path to a fixed potential is refused with a `MargoError`
-`'failed'`. The conjugate-gradient solve stops at a relative residual of `1e-12` (`tolerance`).
+`'failed'`. The conjugate-gradient solve stops at a relative residual of `1e-12` (`tolerance`, above 0 and below 1),
+or after `maxIterations` (default 20 per cell). The stream function exists only for a divergence-free flow: with
+`sources`, or fixed cells that take in or give out water inside the grid, every value of `streamFunction` is NaN
+and `traceStreamlines` refuses the flow with a `MargoError` `'unsupported'`, as it refuses every bad argument.
 
 ## Pipe flow, hydraulic structures and machines
 

@@ -146,3 +146,75 @@ test('a well draws its own extraction from the fixed sides, and bad grids are re
     code: 'failed',
   });
 });
+
+test('the stream function closes on every face when the flow enters through a z side', () => {
+  // Fed through minZ and drained through maxX: summing only the x faces from zero on minZ missed the z faces' flow by
+  // the whole inflow, 1 m³/s here.
+  const nx = 4,
+    nz = 4,
+    pitch = nx + 1,
+    flow = solveConfinedFlow({ columns: nx, rows: nz, cellSize: 1, transmissivity: 1, sides: { minZ: 1, maxX: 0 } });
+  const psi = flow.streamFunction,
+    scale = flow.inflow;
+  assert.ok(scale > 1);
+  for (let j = 0; j < nz; j++)
+    for (let f = 0; f <= nx; f++)
+      near(
+        psi[f + (j + 1) * pitch] - psi[f + j * pitch],
+        flow.flowX[f + j * pitch],
+        1e-12 * scale,
+        `x face ${f}, ${j}`,
+      );
+  for (let j = 0; j <= nz; j++)
+    for (let c = 0; c < nx; c++)
+      near(psi[c + 1 + j * pitch] - psi[c + j * pitch], -flow.flowZ[c + j * nx], 1e-12 * scale, `z face ${c}, ${j}`);
+  // Along minZ it falls by what enters, and up the maxX side it rises by what leaves, back to where it started.
+  near(psi[nx] - psi[0], -flow.inflow, 1e-12 * scale, 'minZ');
+  near(psi[nx + nz * pitch] - psi[0], 0, 1e-12 * scale, 'closes');
+  traceStreamlines(flow, { seeds: [0.5] });
+});
+
+test('a flow with a well has no single stream function: it is NaN and tracing is refused', () => {
+  const nx = 9,
+    nz = 5,
+    sources = new Float64Array(nx * nz);
+  sources[4 + 2 * nx] = -1e-3;
+  const flow = solveConfinedFlow({
+    columns: nx,
+    rows: nz,
+    cellSize: 1,
+    transmissivity: 1e-3,
+    sources,
+    sides: { minX: 2, maxX: 1 },
+  });
+  assert.ok(flow.streamFunction.every(Number.isNaN));
+  assert.throws(() => traceStreamlines(flow, { seeds: [0.5] }), { name: 'MargoError', code: 'unsupported' });
+  // The same grid without the well keeps its stream function.
+  const clear = solveConfinedFlow({
+    columns: nx,
+    rows: nz,
+    cellSize: 1,
+    transmissivity: 1e-3,
+    sides: { minX: 2, maxX: 1 },
+  });
+  assert.ok(clear.streamFunction.every(Number.isFinite));
+});
+
+test('a confined solve refuses a tolerance or iteration limit it cannot use, instead of returning an unsolved field', () => {
+  // A NaN tolerance stopped the solve after no iterations and returned its starting guess.
+  const grid = { columns: 8, rows: 1, cellSize: 1, transmissivity: 1, sides: { minX: 1, maxX: 0 } };
+  for (const bad of [
+    { tolerance: Number.NaN },
+    { tolerance: 0 },
+    { tolerance: 1 },
+    { maxIterations: 0 },
+    { maxIterations: 2.5 },
+  ])
+    assert.throws(
+      () => solveConfinedFlow({ ...grid, ...bad }),
+      { name: 'MargoError', code: 'unsupported' },
+      JSON.stringify(bad),
+    );
+  const solved = solveConfinedFlow(grid);
+  near(solved.potential[3], 1 - 3.5 / 8, 1e-12, 'the linear head');
+});

@@ -318,8 +318,8 @@
     </section>
     <section id="groundwater">
       <h2><a href="#groundwater">@margoengine/physics/groundwater unconfined aquifer, springs and seepage</a></h2>
-      <p><strong>Cause.</strong> Aquifer data, a recharge or terrain bank, a time step or an outlet rate exceeds the usable range.</p>
-      <p><strong>Fix.</strong> Use finite SI quantities and a grid matching its associated fields. Publish aligned arrays in their owning memory, in the aquifer origin cell. Reduce time scaling, forcing or conductivity contrast if the trial exceeds numeric range. Use one native participant or a shared-memory world with two or four.</p>
+      <p><strong>Cause.</strong> Aquifer data, a recharge or terrain bank, a time step or an outlet rate exceeds the usable range. For the confined solve (solveConfinedFlow, traceStreamlines): a grid size that is not a whole number of 1 or more, a cell size, thickness, transmissivity, Hele-Shaw gap or viscosity that is not finite and above 0, a per-cell array of the wrong length, a tolerance outside 0 to 1, a maxIterations that is not a whole number of 1 or more, a streamline seed outside 0 to 1, or streamlines asked of a flow with sources, sinks or fixed cells exchanging water inside the grid, which has no single stream function.</p>
+      <p><strong>Fix.</strong> Use finite SI quantities and a grid matching its associated fields. Publish aligned arrays in their owning memory, in the aquifer origin cell. Reduce time scaling, forcing or conductivity contrast if the trial exceeds numeric range. Use one native participant or a shared-memory world with two or four. For the confined solve, pass the value the message names, one value per cell in each array, and trace streamlines only through a flow from side to side with no sources inside.</p>
     </section>
     <section id="falling">
       <h2><a href="#falling">@margoengine/physics/falling plates, winged seeds and swept grains</a></h2>

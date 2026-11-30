@@ -11032,6 +11032,8 @@ within 1e-9 m. Limits by method:
 - `hydraulicJump` is for a rectangular, horizontal, frictionless bed; the roller length is Hager's 1990 fit,
   stated for 2.5 < F1 < 8.
 - Water properties are valid from 0 to 100 degrees Celsius at atmospheric pressure.
+- The confined solve's stream function (`solveConfinedFlow`, `traceStreamlines`) exists only for a divergence-free
+  flow. With sources, or fixed cells that take in or give out water inside the grid, it is NaN and tracing is refused.
 - These are functions, not a `PhysicsWorld` solver: nothing steps with the world or couples to the shallow water.
 
 The optional entry measures 7,681 B min+gzip and loads no Wasm. Core and stage gain zero bytes.

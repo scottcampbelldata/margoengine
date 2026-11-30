@@ -41,9 +41,9 @@ export interface ConfinedFlowInput {
   readonly sources?: Scalars;
   /** Position of the grid's minimum corner, [x, z] m, for the streamlines. Default [0, 0]. */
   readonly origin?: readonly [number, number];
-  /** Relative infinity-norm residual to stop at. Default 1e-12. */
+  /** Relative infinity-norm residual to stop at, above 0 and below 1. Default 1e-12. */
   readonly tolerance?: number;
-  /** Conjugate-gradient iterations before giving up. Default 20 × the cell count. */
+  /** Conjugate-gradient iterations before giving up, a whole number of 1 or more. Default 20 × the cell count. */
   readonly maxIterations?: number;
 }
 
@@ -62,8 +62,10 @@ export interface ConfinedFlow {
   /** Flow through each z face, m³/s, positive toward +z; columns × (rows + 1), face `column + j * columns`. */
   readonly flowZ: Float64Array;
   /**
-   * Stream function at the cell corners, m³/s: (columns + 1) × (rows + 1), corner `i + j * (columns + 1)`, zero on the
-   * minZ side and growing by each x face's flow upward. Its contours are the streamlines.
+   * Stream function at the cell corners, m³/s: (columns + 1) × (rows + 1), corner `i + j * (columns + 1)`, zero at the
+   * grid's minimum corner, growing by each x face's flow upward and falling by each z face's flow along +x. Its
+   * contours are the streamlines. A flow with sources, or with fixed cells that take in or give out water inside the
+   * grid, is not divergence-free and has no single-valued stream function: every value is then NaN.
    */
   readonly streamFunction: Float64Array;
   /** Total flow in through the fixed sides and cells and the sources, and out, m³/s. */
@@ -232,6 +234,16 @@ export function solveConfinedFlow(input: ConfinedFlowInput): ConfinedFlow {
   };
   const tolerance = input.tolerance ?? 1e-12,
     maxIterations = input.maxIterations ?? 20 * n;
+  if (!(tolerance > 0 && tolerance < 1))
+    throw groundwaterError(
+      `A confined solve's tolerance is ${tolerance}; pass a number above 0 and below 1.`,
+      'unsupported',
+    );
+  if (!(Number.isInteger(maxIterations) && maxIterations >= 1))
+    throw groundwaterError(
+      `A confined solve's maxIterations is ${maxIterations}; pass a whole number of 1 or more.`,
+      'unsupported',
+    );
   const r = new Float64Array(n),
     z = new Float64Array(n),
     p = new Float64Array(n),
@@ -332,7 +344,10 @@ function assemble(
       }
       flowZ[col + j * nx] = value;
     }
+  // The stream function: zero at the minimum corner, along the minZ side by its z faces' flows, then up each column
+  // by its x faces'. It closes on every other z face only where the flow is divergence-free.
   const psi = new Float64Array(pitch * (nz + 1));
+  for (let col = 0; col < nx; col++) psi[col + 1] = psi[col]! - flowZ[col]!;
   for (let j = 0; j < nz; j++)
     for (let f = 0; f <= nx; f++) psi[f + (j + 1) * pitch] = psi[f + j * pitch]! + flowX[f + j * pitch]!;
   let maxSpeed = 0,
@@ -368,6 +383,13 @@ function assemble(
       v = (0.5 * (south + northFlow)) / (dx * b);
     maxSpeed = Math.max(maxSpeed, Math.sqrt(u * u + v * v));
   }
+  // A z face where ψ does not close holds a source or sink below it. The cells' own imbalances, up to n × maxResidual,
+  // and rounding of the summed flows are allowed; past that the flow has no single stream function.
+  let open = 0;
+  for (let j = 1; j <= nz; j++)
+    for (let col = 0; col < nx; col++)
+      open = Math.max(open, Math.abs(psi[col + 1 + j * pitch]! - psi[col + j * pitch]! + flowZ[col + j * nx]!));
+  if (open > n * maxResidual + 1e-12 * (inflow + outflow)) psi.fill(Number.NaN);
   return {
     columns: nx,
     rows: nz,
@@ -414,6 +436,11 @@ export function traceStreamlines(flow: ConfinedFlow, options: StreamlineOptions)
     pitch = nx + 1,
     [x0, z0] = flow.origin,
     minSpeed = options.minSpeed ?? 0;
+  if (Number.isNaN(psi[0]!))
+    throw groundwaterError(
+      'This flow has sources, sinks or fixed cells exchanging water inside the grid, so it has no single stream function to trace; trace a flow without them.',
+      'unsupported',
+    );
   const lanes: Streamline[] = [];
   for (let k = 0; k < options.seeds.length; k++) {
     const seed = options.seeds[k]!;
