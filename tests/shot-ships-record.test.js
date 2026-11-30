@@ -73,3 +73,13 @@ test('shot.page.sea and shot.page.ships are dotted page names, and sea never sit
   assert.throws(() => parseShot(file({ ships: 4 })), /shot\.page\.ships/);
   assert.throws(() => parseShot(file({ sea: 'fitz.sea', ground: 'fitz.ground' })), /shot\.page\.sea/);
 });
+
+// KB-SHOT-KEELSTATIONS1: page.evaluate sends readShips' source alone, so a module binding it read (KEEL_STATIONS) threw
+// "KEEL_STATIONS is not defined" in every real page and no measure carried a ships record.
+test('readShips runs from its source alone, as page.evaluate sends it, with the exported stations', async () => {
+  const { KEEL_STATIONS } = await import('../tools/shot/ships-record.mjs');
+  const alone = new Function(`return (${readShips.toString()})`)();
+  const floater = { hull: { length: 200, beam: 20, draft: 8 }, position: [0, 0, 0], heading: 0, pitch: 0, roll: 0, aground: false };
+  const [ship] = page({ s: [{ name: 'a', floater }] }, () => alone({ ships: 's', sea: null }));
+  assert.deepEqual(ship.keel.map((k) => k.along / 200), KEEL_STATIONS);
+});

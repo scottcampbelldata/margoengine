@@ -18,6 +18,9 @@ export const KEEL_STATIONS = [0.45, 0, -0.45];
  *   pitch: number, roll: number, aground: boolean, key: string | null, keel: { along: number, point: number[], sea: number | null }[] }[]}
  */
 export function readShips({ ships: shipsName, sea: seaName }) {
+  // The stations are written here, not read from KEEL_STATIONS: page.evaluate sends this function's source alone, so a
+  // module binding is not defined in the page (KB-SHOT-KEELSTATIONS1). The test keeps the two equal.
+  const stations = [0.45, 0, -0.45];
   const driver = globalThis.__margoShot;
   let list = driver.get(shipsName);
   if (typeof list === 'function') list = list();
@@ -44,7 +47,7 @@ export function readShips({ ships: shipsName, sea: seaName }) {
     const a = (heading * Math.PI) / 180,
       fx = Math.sin(a),
       fz = Math.cos(a);
-    const keel = KEEL_STATIONS.map((share) => {
+    const keel = stations.map((share) => {
       const along = share * length,
         horizontal = along * Math.cos(pitch) + draft * Math.sin(pitch) * Math.cos(roll),
         point = [x + fx * horizontal, y + along * Math.sin(pitch) - draft * Math.cos(pitch) * Math.cos(roll), z + fz * horizontal];
