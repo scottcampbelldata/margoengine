@@ -23,9 +23,10 @@ const grain=[levels[0].map((v,k)=>k%4===3?255:Math.round(v+36*(hash((k>>2)%256,k
 for(let s=128;s>=1;s>>=1){const p=grain[grain.length-1],q=new Uint8Array(s*s*4),w=s*2;for(let y=0;y<s;y++)for(let x=0;x<s;x++)for(let c=0;c<4;c++){const a=(2*y*w+2*x)*4+c;q[(y*s+x)*4+c]=(p[a]+p[a+4]+p[a+w*4]+p[a+w*4+4]+2)>>2;}grain.push(q);}
 // `close`: 2 m off the ground, a 1.6 cm texel about two pixels. `slope`: 20 degrees off a 55 degree face, its fall line up the screen. `high`: straight down from 1.52 km, where 96 m is 14 pixels.
 // `tile`: straight down from 147 m, where the 4 m repeat spans 6 pixels.
+// `repeat`: straight down from 18.4 m, where the 4 m repeat spans about 48 pixels (hex.browser.mjs).
 // `distant`: 52 m up looking 10 degrees down at ground 300 m off, a pixel 1.2 m across and 7 m along the view there.
 // `graze`: 1.2 m off flat ground looking 3.4 degrees down, a pixel's footprint 10 to 40 times as long as it is wide.
-const views={graze:{position:[0,1.2,150],target:[0,0,130]},close:{position:[0,1.2,1.6],target:[0,0,0]},near:{position:[0,6,10],target:[0,0,0]},far:{position:[0,60,20],target:[0,0,0]},slope:{position:[24.58,-17.2,0],target:[0,0,0]},high:{position:[0,1520.3,0.01],target:[0,0,0]},tile:{position:[0,147,0.01],target:[0,0,0]},distant:{position:[0,52,295],target:[0,0,0]}};
+const views={graze:{position:[0,1.2,150],target:[0,0,130]},close:{position:[0,1.2,1.6],target:[0,0,0]},near:{position:[0,6,10],target:[0,0,0]},far:{position:[0,60,20],target:[0,0,0]},slope:{position:[24.58,-17.2,0],target:[0,0,0]},high:{position:[0,1520.3,0.01],target:[0,0,0]},tile:{position:[0,147,0.01],target:[0,0,0]},repeat:{position:[0,18.4,0.01],target:[0,0,0]},distant:{position:[0,52,295],target:[0,0,0]}};
 const SLOPE=Math.tan(55*Math.PI/180),scenes={slope:{size:400,height:(x)=>-x*SLOPE},high:{size:8000,height:()=>0},distant:{size:8000,height:()=>0}};
 window.check={
   // Attaches a terrain with `layer` options on every layer, renders it from `view` and keeps its pixels as `name`.

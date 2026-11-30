@@ -246,14 +246,21 @@ export class TerrainMaterials implements EnginePlugin, TerrainLighting {
 
 /**
  * One map's three triplanar samples, named so terrain's lighting layout sees the texture read through its filtering
- * sampler (a texture passed as a parameter reads as unfilterable there).
+ * sampler (a texture passed as a parameter reads as unfilterable there). Each projection reads the map at the colour's
+ * hex-tiling offsets and weights (`terrainHex`, `TerrainLayer.tiling`), so normals, occlusion and roughness stay on the
+ * colour they belong to.
  */
 const tri = (texture: string, name: string): string => /* wgsl */ `
+fn ${name}Hex(uv:vec2f,g1:vec2f,g2:vec2f,layer:u32)->vec4f {
+  var h=terrainHex(uv,layer);var c=vec4f(0);var total=0.0;
+  for(var j=0u;j<3u;j++){if(h.w[j]>0.0009765625){c+=h.w[j]*textureSampleGrad(${texture},terrainSampler,uv+h.at[j],i32(layer),g1,g2);total+=h.w[j];}}
+  return c/total;
+}
 fn ${name}(p:vec3f,q:vec3f,dx:vec3f,dy:vec3f,s:f32,layer:u32)->array<vec4f,3> {
   var r=array<vec4f,3>(vec4f(0),vec4f(0),vec4f(0));
-  if(q.x>0.0){r[0]=textureSampleGrad(${texture},terrainSampler,p.zy,i32(layer),dx.zy*s,dy.zy*s);}
-  if(q.y>0.0){r[1]=textureSampleGrad(${texture},terrainSampler,p.xz,i32(layer),dx.xz*s,dy.xz*s);}
-  if(q.z>0.0){r[2]=textureSampleGrad(${texture},terrainSampler,p.xy,i32(layer),dx.xy*s,dy.xy*s);}
+  if(q.x>0.0){r[0]=${name}Hex(p.zy,dx.zy*s,dy.zy*s,layer);}
+  if(q.y>0.0){r[1]=${name}Hex(p.xz,dx.xz*s,dy.xz*s,layer);}
+  if(q.z>0.0){r[2]=${name}Hex(p.xy,dx.xy*s,dy.xy*s,layer);}
   return r;
 }`;
 /**

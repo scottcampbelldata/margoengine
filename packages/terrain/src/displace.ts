@@ -396,7 +396,10 @@ export class TerrainDisplacement implements EnginePlugin, TerrainLighting {
             gradients,
             'var dx=dpdx(position);var dy=dpdy(position);if(terrainDisplaced){dx=terrainDisplaceDx;dy=terrainDisplaceDy;}',
           )
-          .replace(direct, 'let direct=terrainDisplaceShadow*(');
+          .replace(direct, 'let direct=terrainDisplaceShadow*(')
+          // The relief, its maximum mipmap and the shadow walk read each layer at one offset, so the displaced layers
+          // keep the plain repeat in colour, maps and relief alike rather than hex tiling (`TerrainLayer.tiling`).
+          .replace(/const terrainHexMask=\d+u;/, 'const terrainHexMask=0u;');
     if (this.#cache.size >= 16) this.#cache.clear();
     this.#cache.set(key, code);
     return code;

@@ -486,6 +486,57 @@ Lefebvre and F. Neyret, "Pattern Based Procedural Textures", I3D 2003, and I. Qu
 (iquilezles.org) on repetition becoming visible; J. Andersson, "Terrain Rendering in Frostbite Using Procedural Shader
 Splatting", SIGGRAPH 2007 course (detail faded with distance). Our own code from those descriptions.
 
+## Near and middle ground: hex tiling breaks the repeat
+
+A layer texture repeats every `1 / scale` metres (4 m at 0.25), and read once a spot it draws that repeat as a regular
+grid wherever a stretch of ground fills the view: a foreground meadow or rock face shows the tile lattice. By default
+(`tiling: 'hex'`) each spot reads its layer three times, at the random offsets of the three corners of the triangle it
+falls in on a lattice of cells half a repeat across, and blends them by its barycentric weights raised to the 7th
+power, so the bands where cells meet stay narrow and the texture keeps its contrast. Neighbouring cells show different
+parts of the texture and the grid is gone. The offsets come from the texture coordinates alone, so every layer, the
+`bump` relief and `TerrainMaterials`' normal, occlusion and roughness maps take the same ones; the screen gradients
+are the texture's own, so the mips and anisotropic filtering are unchanged. The pattern itself repeats every 24
+texture repeats, the steps a `floatingOrigin` rebase moves by, so a rebase draws the same picture.
+
+`tiling: 'grid'` reads the texture once, as before, for a pattern that must line up (paving, planks, tiles).
+`TerrainDisplacement` (`@margoengine/terrain/displace`) draws every layer as `'grid'`: its relief shadow walks a
+maximum mipmap of each layer at one offset.
+
+```ts
+import { Engine } from 'margoengine/core';
+import { Terrain } from 'margoengine/terrain';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+Terrain.attach(engine, {
+  size: [256, 256],
+  layers: [
+    { height: [-1e6, 1e6], slope: [0, 0.3], scale: 0.25 }, // turf: hex tiling (the default), no grid
+    { height: [-1e6, 1e6], slope: [0.3, 0.6], scale: 0.25 },
+    { height: [-1e6, 1e6], slope: [0.6, 0.9], scale: 0.25 },
+    { height: [-1e6, 1e6], slope: [0.9, 1], scale: 0.5, tiling: 'grid' }, // paving that must line up
+  ],
+  textures(device) {
+    const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST;
+    const heightmap = device.createTexture({ size: [2, 2], format: 'r32float', usage });
+    device.queue.writeTexture({ texture: heightmap }, new Float32Array(4), { bytesPerRow: 8 }, [2, 2]);
+    const layers = device.createTexture({ size: [1, 1, 4], format: 'rgba8unorm-srgb', usage });
+    const colours = [90, 100, 50, 255, 120, 115, 105, 255, 110, 100, 90, 255, 150, 150, 150, 255];
+    device.queue.writeTexture({ texture: layers }, new Uint8Array(colours), { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, 4]);
+    return { heightmap, layers };
+  },
+});
+```
+
+Straight down from 18.4 m, where a 4 m repeat spans about 48 pixels, the ground's luma correlates with itself one repeat
+over at 0.997 with `'grid'` and 0.033 with `'hex'`, and keeps 0.90 of its deviation (`test/hex.browser.mjs`, RTX
+A6000). The cost is three layer reads where one was (and three relief taps near the eye, where `bump` reads its cubic
+filter); a corner whose weight is under 1/1024 is not read.
+
+Sources: E. Heitz and F. Neyret, "High-Performance By-Example Noise using a Histogram-Preserving Blending Operator",
+HPG 2018 (the triangle lattice and three-tap blend); M. Mikkelsen, "Practical Real-Time Hex-Tiling", JCGT 11(2), 2022
+(the sharpening exponent of the blend weights); S. Lefebvre and F. Neyret, "Pattern Based Procedural Textures", I3D
+2003 (per-cell offsets). Our own code from those descriptions.
+
 ## Relief and far detail: `bump` and `macro`
 
 Past about 50 m a layer texture's mips average it to its mean colour, and the ground is lit by the vertex normal only,

@@ -471,6 +471,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
   approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
   `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
+- **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
+  near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
+  (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
+  ground filled the view the repeat drew as a grid. `@margoengine/terrain` now hex-tiles every layer by default
+  (`TerrainLayer.tiling`, three reads at per-cell offsets; Heitz and Neyret 2018, Mikkelsen 2022), colour, bump relief
+  and `TerrainMaterials` maps alike. Regression: `packages/terrain/test/hex.browser.mjs` (correlation one repeat over
+  0.997 on the grid, 0.033 hex). The Treeline stills are not re-rendered yet: check `treeline` and `alpine` first.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
@@ -648,8 +655,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   each time (first at x 1511 y 101, 1500 107, 1769 268, 1063 304). So the rewind path draws from state that differs from
   the played-through path by a rounding step, the same every run: a value accumulated frame by frame in one path and
   set directly in the other (a float time summed from deltas, a temporal history), not an async result arriving late.
-- **Cause:** not traced. Next: log every per-frame uniform the page sets (water, foam, sky, clouds, post history) at
-  the bow capture in both modes and diff them; the first that differs by an ulp is the cause.
+- **Found and fixed 2026-11-30, a second cause: models drew in network order.** `loadGLTF` attached each model when its
+  download finished, and every model is a frame-graph pass of order 1 kept in the order added, so concurrent loads
+  drew in arrival order. On one WebGL2 run the harbour's `quay-plain` and `quay-bollard` (coplanar quay pieces) swapped
+  places between the two page loads and `accepted` itself drew a different bow (924c... against the usual c32a9d...).
+  `@margoengine/gltf`'s async loaders now attach in call order (`packages/gltf/src/call-order.ts`; regression
+  `packages/gltf/test/call-order.test.js`). With it the pass lists match file for file in both modes.
+- **Narrowed 2026-11-30, the 8 pixels (still open):** with the load order fixed, `replay` still draws 4b2c... against
+  c32a9d.... A third run that loads the page again without rewinding draws c32a9d... exactly, so the rewind is the
+  cause, not the second load. Yet at the bow every buffer and texture write, every buffer created, every encoder
+  command (22,150) and every submit is identical in both modes, the rewind itself writes, creates and submits nothing,
+  no external image is copied, and the shot tool drives every frame (no idle frames between). So the bow reads state
+  that none of the hooked WebGPU calls carry: either the WebGL2 layer's own hidden state or a package drawing through
+  raw GL in compat mode. The probe `.lane/wake/dump.mjs` (lane E worktree) then logged every WebGL2 context call
+  during the bow (52,000 a mode): all identical but the shot tool's readback of the finished frame. So the bow's own
+  calls are the same to the last GL call and the difference is GPU memory left by earlier frames. Next: log the
+  `stern` capture the same way in both modes (the rewind at `stern` runs before it) and find the first call that
+  differs, or the texture written there that the bow reads (a history the bow's first sub-frame samples).
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 

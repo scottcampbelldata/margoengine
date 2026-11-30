@@ -20,6 +20,7 @@ import {
   terrainHole,
   terrainShading,
   weightedFragment,
+  hexTiling,
   originShader,
   eyeShader,
   eyeEntry,
@@ -156,6 +157,15 @@ export interface TerrainLayer {
   macro?: number;
   /** Whether the layer takes `TerrainTextures.tint` (plant cover, not rock). Ignored without a tint. Default false. */
   tint?: boolean;
+  /**
+   * How the texture covers the ground. `'hex'`: each spot reads the texture at a random offset that changes every half
+   * repeat on a hexagonal lattice, blended over narrow bands, so the repeat draws no grid however much ground is in
+   * view (hex tiling: Heitz and Neyret 2018, HPG; Mikkelsen 2022, JCGT 11(2)); three texture reads where one was, and
+   * the layer's bump relief and `TerrainMaterials` maps take the same offsets. `'grid'`: the texture repeats as is, for
+   * a pattern that must line up (paving, planks, tiles). Layers under `TerrainDisplacement` draw as `'grid'`.
+   * Default `'hex'`.
+   */
+  tiling?: 'hex' | 'grid';
 }
 /**
  * What `TerrainOptions.floatingOrigin` takes: the float64 world point at local zero and its rebase event. A
@@ -497,6 +507,8 @@ export class Terrain implements EnginePlugin {
         );
       if (![layer.bump ?? 0, layer.macro ?? 0].every((v) => typeof v === 'number' && v >= 0 && v <= 1))
         throw new RangeError('Invalid terrain layer bump or macro; give each a number from 0 to 1 (default 0).');
+      if (layer.tiling !== undefined && layer.tiling !== 'hex' && layer.tiling !== 'grid')
+        throw new RangeError("Invalid terrain layer tiling; give 'hex' or 'grid' (default 'hex').");
     }
   }
   addLighting(effect: TerrainLighting): () => void {
@@ -925,7 +937,11 @@ export class Terrain implements EnginePlugin {
             this.rockShader(),
           )
         : terrainFragment(surface, this.rockShader()));
-    return this.clip(this.options.floatingOrigin ? originShader(code) : code);
+    const tiled = hexTiling(
+      code,
+      this.options.layers.map((layer) => layer.tiling !== 'grid'),
+    );
+    return this.clip(this.options.floatingOrigin ? originShader(tiled) : tiled);
   }
   /**
    * With `TerrainTextures.holes`: declares the mask after the weights and tint and adds its test to the edge test. With

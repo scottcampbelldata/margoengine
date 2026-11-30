@@ -134,6 +134,7 @@ export interface TerrainLayer {
     bump?: number;
     macro?: number;
     tint?: boolean;
+    tiling?: 'hex' | 'grid';
 }
 
 export interface TerrainLighting {

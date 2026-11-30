@@ -231,6 +231,7 @@ interface TerrainLayer {
     bump?: number;
     macro?: number;
     tint?: boolean;
+    tiling?: 'hex' | 'grid';
 }
 
 interface TerrainLighting {

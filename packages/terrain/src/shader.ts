@@ -180,6 +180,48 @@ fn terrainToneOf(l:u32)->vec3f {return select(layerRules[l].tone.xyz,layerRules[
         .replace(/\(position\+layerRules\[layer\]\.wrap\.xyz\)/g, 'terrainTexPoint(position,layer)')
         .replace(/layerRules\[layer\]\.tone\.xyz/g, 'terrainToneOf(layer)')
         .replace(/(dpd[xy](Fine)?)\(position\)/g, '$1(terrainTexAt(position))');
+/**
+ * Hex tiling of the layer textures (`TerrainLayer.tiling`, default `'hex'`): each texture coordinate falls in a triangle
+ * of a lattice with cells half a texture repeat across, and the layer is read three times, once at each corner's own
+ * random offset into the texture, blended by the point's barycentric weights raised to the 7th power and renormalised.
+ * Neighbouring cells show different parts of the texture, so the repeat no longer draws a regular grid on the ground,
+ * while each cell keeps the texture's own detail (by-example tiling: Heitz and Neyret 2018, "High-Performance
+ * By-Example Noise using a Histogram-Preserving Blending Operator", HPG; Mikkelsen 2022, "Practical Real-Time
+ * Hex-Tiling", JCGT 11(2), whose sharpening exponent of 7 narrows the blend bands so they do not wash the texture
+ * out; Lefebvre and Neyret 2003, "Pattern Based Procedural Textures", I3D, for per-cell offsets). The weights read the
+ * coordinates alone, not the texture or the layer, so every layer at one scale takes the same offsets (a blend
+ * between layers does not average away their contrast), and the colour, the bump relief and `TerrainMaterials`' maps
+ * take the same three offsets and stay aligned. `TerrainDisplacement` sets every layer to the grid (its maximum-mipmap
+ * shadow walk reads each layer at one offset). Offsets only, no rotation: the screen gradients stay
+ * the texture's own. The lattice is the skewed grid (2u + v, 2v); its cell ids are hashed modulo 24 and 48, so the
+ * pattern repeats every 24 texture repeats, the whole repeats a floating origin's `wrap` steps by, and a rebase draws
+ * the same picture. A corner whose weight is under 1/1024 is not read, and the others are renormalised.
+ * A layer with `tiling: 'grid'` reads its texture once, as before.
+ */
+export const terrainHexFunctions = /* wgsl */ `
+const terrainHexMask=0xffffu;
+fn terrainHexOn(layer:u32)->bool {return ((terrainHexMask>>layer)&1u)==1u;}
+fn terrainHexHash(c:vec2i)->vec2f {
+  var v=vec3u(u32(((c.x%24)+24)%24),u32(((c.y%48)+48)%48),0x9e37u)*1664525u+1013904223u;
+  v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>vec3u(16u);v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;
+  return vec2f(f32(v.x>>8u),f32(v.y>>8u))/16777216.0;
+}
+struct TerrainHex {at:array<vec2f,3>,w:vec3f}
+fn terrainHex(uv:vec2f,layer:u32)->TerrainHex {
+  var h:TerrainHex;
+  if(!terrainHexOn(layer)){h.w=vec3f(1,0,0);return h;}
+  let st=vec2f(2.0*uv.x+uv.y,2.0*uv.y);let base=floor(st);let f=st-base;let b=vec2i(base);
+  var c0=b;var c1=b+vec2i(1,0);var c2=b+vec2i(0,1);var w=vec3f(1.0-f.x-f.y,f.x,f.y);
+  if(f.x+f.y>=1.0){c0=b+vec2i(1,1);c1=b+vec2i(0,1);c2=b+vec2i(1,0);w=vec3f(f.x+f.y-1.0,1.0-f.x,1.0-f.y);}
+  let s=w*w*w*w*w*w*w;h.w=s/(s.x+s.y+s.z);
+  h.at=array<vec2f,3>(terrainHexHash(c0),terrainHexHash(c1),terrainHexHash(c2));
+  return h;
+}
+fn terrainTap(uv:vec2f,g1:vec2f,g2:vec2f,layer:u32)->vec3f {
+  var h=terrainHex(uv,layer);var c=vec3f(0);var total=0.0;
+  for(var j=0u;j<3u;j++){if(h.w[j]>0.0009765625){c+=h.w[j]*textureSampleGrad(terrainLayers,terrainSampler,uv+h.at[j],i32(layer),g1,g2).rgb;total+=h.w[j];}}
+  return c/total;
+}`;
 const surfaceFunctions = /* wgsl */ `
 var<private> terrainRelief:f32;var<private> terrainRepeat:f32;
 fn terrainMacro(p:vec2f,q:vec2f,dx:vec2f,dy:vec2f,m:f32,layer:u32,top:f32,norm:f32)->f32 {
@@ -204,10 +246,15 @@ fn terrainReliefLuma(position:vec3f,projection:vec3f,layer:u32)->f32 {
   let scale=layerRules[layer].params.x;let p=position*scale;let texels=textureDimensions(terrainLayers).x;
   let level=u32(clamp(floor(log2(f32(texels)/128.0)),0.0,f32(textureNumLevels(terrainLayers)-1u)));let size=i32(texels>>level);
   var h=0.0;var total=0.0;
-  if(projection.x>0.01){h+=projection.x*terrainReliefTap(p.zy,layer,level,size);total+=projection.x;}
-  if(projection.y>0.01){h+=projection.y*terrainReliefTap(p.xz,layer,level,size);total+=projection.y;}
-  if(projection.z>0.01){h+=projection.z*terrainReliefTap(p.xy,layer,level,size);total+=projection.z;}
+  if(projection.x>0.01){h+=projection.x*terrainReliefHex(p.zy,layer,level,size);total+=projection.x;}
+  if(projection.y>0.01){h+=projection.y*terrainReliefHex(p.xz,layer,level,size);total+=projection.y;}
+  if(projection.z>0.01){h+=projection.z*terrainReliefHex(p.xy,layer,level,size);total+=projection.z;}
   return h/max(total,0.00001);
+}
+fn terrainReliefHex(uv:vec2f,layer:u32,level:u32,size:i32)->f32 {
+  var x=terrainHex(uv,layer);var h=0.0;var total=0.0;
+  for(var j=0u;j<3u;j++){if(x.w[j]>0.0009765625){h+=x.w[j]*terrainReliefTap(uv+x.at[j],layer,level,size);total+=x.w[j];}}
+  return h/total;
 }
 fn terrainReliefTint(h:f32,layer:u32)->f32 {return h;}
 fn terrainSurface(sample:vec3f,position:vec3f,projection:vec3f,dx:vec3f,dy:vec3f,layer:u32)->vec4f {
@@ -427,14 +474,14 @@ fn terrainFar(c:vec3f,dx:vec3f,dy:vec3f,scale:f32,layer:u32)->vec3f {
 export const terrainFragment = (
   surface = false,
   rock?: RockShaderOptions,
-): string => /* wgsl */ `${neutralShader}${surface ? surfaceFunctions : ''}${rock ? rockFunctions(rock) : ''}${terrainFarFunction}
+): string => /* wgsl */ `${neutralShader}${terrainHexFunctions}${surface ? surfaceFunctions : ''}${rock ? rockFunctions(rock) : ''}${terrainFarFunction}
 fn terrainColor(position:vec3f,normal:vec3f)->vec3f {
   let slope=1-clamp(normal.y,0.0,1.0);let axes=pow(abs(normal),vec3f(8));let projection=axes/max(axes.x+axes.y+axes.z,0.00001);let dx=dpdx(position);let dy=dpdy(position);var color=vec3f(0);var total=0.0;var fallback=vec3f(0);${surface ? 'var relief=0.0;var fallbackRelief=0.0;var repeat=0.0;' : ''}
   for(var layer=0u;layer<u32(frame.heights.z);layer++){
     let rule=layerRules[layer];let hs=rule.heightSlope;let scale=rule.params.x;let p=position*scale;
-    let x=textureSampleGrad(terrainLayers,terrainSampler,p.zy,i32(layer),dx.zy*scale,dy.zy*scale).rgb;
-    let y=textureSampleGrad(terrainLayers,terrainSampler,p.xz,i32(layer),dx.xz*scale,dy.xz*scale).rgb;
-    let z=textureSampleGrad(terrainLayers,terrainSampler,p.xy,i32(layer),dx.xy*scale,dy.xy*scale).rgb;
+    let x=terrainTap(p.zy,dx.zy*scale,dy.zy*scale,layer);
+    let y=terrainTap(p.xz,dx.xz*scale,dy.xz*scale,layer);
+    let z=terrainTap(p.xy,dx.xy*scale,dy.xy*scale,layer);
     ${surface ? 'let surface=terrainSurface(terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer),position,projection,dx,dy,layer);let sample=surface.rgb;if(layer==0){fallback=sample;fallbackRelief=surface.w;terrainRepeat=scale;}' : 'let sample=terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer);if(layer==0){fallback=sample;}'}
     let h=rule.params.y;let s=rule.params.z;
     let weight=smoothstep(hs.x-h,hs.x+h,position.y)*(1-smoothstep(hs.y-h,hs.y+h,position.y))*smoothstep(hs.z-s,hs.z+s,slope)*(1-smoothstep(hs.w-s,hs.w+s,slope));
@@ -457,9 +504,9 @@ fn terrainColor(position:vec3f,normal:vec3f)->vec3f {
 const layerSample = /* wgsl */ `
 fn terrainLayerSample(position:vec3f,projection:vec3f,dx:vec3f,dy:vec3f,layer:u32)->vec3f {
   let scale=layerRules[layer].params.x;let p=position*scale;
-  let x=textureSampleGrad(terrainLayers,terrainSampler,p.zy,i32(layer),dx.zy*scale,dy.zy*scale).rgb;
-  let y=textureSampleGrad(terrainLayers,terrainSampler,p.xz,i32(layer),dx.xz*scale,dy.xz*scale).rgb;
-  let z=textureSampleGrad(terrainLayers,terrainSampler,p.xy,i32(layer),dx.xy*scale,dy.xy*scale).rgb;
+  let x=terrainTap(p.zy,dx.zy*scale,dy.zy*scale,layer);
+  let y=terrainTap(p.xz,dx.xz*scale,dy.xz*scale,layer);
+  let z=terrainTap(p.xy,dx.xy*scale,dy.xy*scale,layer);
   return terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer);
 }`;
 
@@ -591,3 +638,12 @@ ${code
     'fn terrainReliefTint(h:f32,layer:u32)->f32 {return mix(h,dot(terrainTintTexel.rgb,vec3f(0.2126,0.7152,0.0722)),terrainTintTexel.a*layerRules[layer].params.w);}',
   )}`;
 };
+
+/** The terrain's shader with only the layers whose `tiling` is not `'grid'` hex-tiled (`terrainHexFunctions`). */
+export const hexTiling = (code: string, hex: readonly boolean[]): string =>
+  hex.every(Boolean)
+    ? code
+    : code.replace(
+        'const terrainHexMask=0xffffu;',
+        `const terrainHexMask=${hex.reduce((mask, on, i) => (on ? mask | (1 << i) : mask), 0)}u;`,
+      );
