@@ -65,6 +65,9 @@ pub(super) struct Block {
     k11: F4,
     k12: F4,
     k22: F4,
+    /// Each side's core radius (see `super::turned`).
+    round_a: F4,
+    round_b: F4,
     points: [PointLanes; 2],
     /// Lanes whose point k has pushed in some substep.
     pushed: [M4; 2],
@@ -122,10 +125,10 @@ impl Blocks {
         count
     }
     /// Puts `constraints[order[i]]` (one colour's, in visiting order) into blocks of four.
-    pub(super) fn push(&mut self, constraints: &[Constraint], surfaces: &[f32], order: &[u32]) {
+    pub(super) fn push(&mut self, constraints: &[Constraint], surfaces: &[f32], bounces: &[super::Bounce], order: &[u32]) {
         for group in order.chunks(4) {
             // Field by field across the lanes; empty lanes keep zeros and the last contact's bodies.
-            let mut f = [[0.0f32; 4]; 12 + 18];
+            let mut f = [[0.0f32; 4]; 12 + 18 + 2];
             let last = &constraints[group[group.len() - 1] as usize];
             let (mut a, mut b) = ([last.a; 4], [last.b; 4]);
             let (
@@ -166,6 +169,8 @@ impl Blocks {
                 for (i, &x) in head.iter().enumerate() {
                     f[i][k] = x;
                 }
+                let round = bounces.get(group[k] as usize).map_or([0.0; 2], |b| b.round);
+                (f[30][k], f[31][k]) = (round[0], round[1]);
                 for (i, p) in c.points.iter().enumerate() {
                     let row = [
                         p.anchor_a.x,
@@ -222,6 +227,8 @@ impl Blocks {
                 k11: v(7),
                 k12: v(8),
                 k22: v(9),
+                round_a: v(30),
+                round_b: v(31),
                 points: [point(0), point(1)],
                 pushed: [M4::from_bits(pushed0), M4::from_bits(pushed1)],
                 gap: [F4::splat(0.0); 2],
@@ -527,12 +534,16 @@ fn gaps(bodies: &[SolverBody], c: &Block) -> [F4; 2] {
     };
     let [amx, amy, ac, as_] = half(&c.a);
     let [bmx, bmy, bc, bs] = half(&c.b);
+    // A rounded side's contact point sits its radius out along the normal, which does not turn: its turned anchor reads
+    // the gap r (1 - cos) wider than it is (super::turned), so that much comes off.
+    let one = F4::splat(1.0);
+    let held = c.round_a * (one - ac) + c.round_b * (one - bc);
     let gap = |p: &PointLanes| {
         // turn.apply(v) = (c vx - s vy, s vx + c vy)
         let (rax, ray) = (ac * p.rax - as_ * p.ray, as_ * p.rax + ac * p.ray);
         let (rbx, rby) = (bc * p.rbx - bs * p.rby, bs * p.rbx + bc * p.rby);
         let (dx, dy) = ((bmx + rbx) - (amx + rax), (bmy + rby) - (amy + ray));
-        (c.nx * dx + c.ny * dy) + p.base
+        (c.nx * dx + c.ny * dy) + p.base - held
     };
     [gap(&c.points[0]), gap(&c.points[1])]
 }

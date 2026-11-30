@@ -18,7 +18,7 @@ fn planner_storage_fixture(n: usize) -> (World, Vec<u32>, Constraint) {
 
 fn planner_storage_edges(template: Constraint, edges: &[(usize, usize)]) -> (Vec<Constraint>, Vec<Bounce>) {
     let constraints = edges.iter().map(|&(a,b)| { let mut c=template; c.a=a as u32; c.b=b as u32; c }).collect();
-    let bounces = alloc::vec![Bounce { restitution: 0.0, approach: [0.0;2] };edges.len()];
+    let bounces = alloc::vec![Bounce { restitution: 0.0, approach: [0.0;2], round: [0.0;2] };edges.len()];
     (constraints,bounces)
 }
 

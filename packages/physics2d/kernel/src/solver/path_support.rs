@@ -1,6 +1,6 @@
 //! Coupled equilibrium stabilization on a certified supported normal-contact path.
 //! General graphs use the capped NCP. This correction makes no performance claim.
-use super::{Bounce, Constraint, Kind, Rot, Soft, SolverBody, V2, World, gap, inverse};
+use super::{Bounce, Constraint, Kind, Rot, Soft, SolverBody, V2, World, gap, inverse, turned};
 use alloc::vec::Vec;
 
 #[derive(Clone)]
@@ -237,10 +237,10 @@ impl Banded {
     }
 }
 
-fn row_at(c: &Constraint, p: usize, bodies: &[SolverBody], contact: usize) -> Row {
+fn row_at(c: &Constraint, p: usize, bodies: &[SolverBody], contact: usize, round: [f32; 2]) -> Row {
     let point = &c.points[p];
-    let ra = bodies[c.a as usize].turn.apply(point.anchor_a);
-    let rb = bodies[c.b as usize].turn.apply(point.anchor_b);
+    let ra = turned(bodies[c.a as usize].turn, point.anchor_a, c.normal, round[0]);
+    let rb = turned(bodies[c.b as usize].turn, point.anchor_b, c.normal, -round[1]);
     Row {
         a: c.a as usize,
         b: c.b as usize,
@@ -256,7 +256,7 @@ fn row_at(c: &Constraint, p: usize, bodies: &[SolverBody], contact: usize) -> Ro
         ],
         contact,
         point: p,
-        gap: gap(bodies, c, point) as f64,
+        gap: gap(bodies, c, point, round) as f64,
         target: 0.0,
     }
 }
@@ -314,7 +314,8 @@ fn component_local(
     let mut supports = alloc::vec![[0.0;2];path.len()];
     for (at, &(ci, body, parent)) in path.iter().enumerate().rev() {
         let c = &constraints[ci];
-        let rows = [row_at(c, 0, bodies, ci), row_at(c, 1, bodies, ci)];
+        let round = bounces[ci].round;
+        let rows = [row_at(c, 0, bodies, ci, round), row_at(c, 1, bodies, ci, round)];
         let jac = |row: &Row| if row.a == body { row.ja } else { row.jb };
         let arm = [jac(&rows[0])[2], jac(&rows[1])[2]];
         let direction = [jac(&rows[0])[0], jac(&rows[0])[1]];
@@ -343,7 +344,7 @@ fn component_local(
             return false;
         }
         for p in 0..c.count as usize {
-            let mut row = row_at(c, p, bodies, ci);
+            let mut row = row_at(c, p, bodies, ci, bounces[ci].round);
             // A speculative or separating row does not establish a supported elastic active set.
             if row.gap > 0.0 {
                 return false;
@@ -709,13 +710,13 @@ pub(super) struct Workspace {
 }
 impl Plan {
     /// Only candidate path rows need a pre-substep recovery budget snapshot.
-    pub(super) fn snapshot(&mut self, bodies: &[SolverBody], constraints: &[Constraint]) {
+    pub(super) fn snapshot(&mut self, bodies: &[SolverBody], constraints: &[Constraint], bounces: &[Bounce]) {
         for range in &self.ranges {
             let path = &self.paths[range.clone()];
             let gaps = &mut self.gaps[range.clone()];
             for (&(ci, _, _), value) in path.iter().zip(gaps) {
-                let c = &constraints[ci];
-                *value = [gap(bodies, c, &c.points[0]), gap(bodies, c, &c.points[1])];
+                let (c, round) = (&constraints[ci], bounces[ci].round);
+                *value = [gap(bodies, c, &c.points[0], round), gap(bodies, c, &c.points[1], round)];
             }
         }
     }
@@ -954,8 +955,8 @@ mod tests {
                         assert_eq!(actual.paths, expected.paths);
                         assert_eq!(actual.weights, expected.weights);
                         assert_eq!(actual.gaps, expected.gaps);
-                        actual.snapshot(&s.bodies, &s.constraints);
-                        expected.snapshot(&s.bodies, &s.constraints);
+                        actual.snapshot(&s.bodies, &s.constraints, &s.bounces);
+                        expected.snapshot(&s.bodies, &s.constraints, &s.bounces);
                         assert_eq!(actual.gaps, expected.gaps);
                         // The next build must clear data even when capacity and topology are unchanged.
                         actual.gaps.fill([f32::NAN; 2]);
@@ -1061,8 +1062,8 @@ mod tests {
                 assert_eq!(actual.paths, expected.paths);
                 assert_eq!(actual.weights, expected.weights);
                 assert_eq!(actual.gaps, expected.gaps);
-                expected.snapshot(&s.bodies, &s.constraints);
-                actual.snapshot(&s.bodies, &s.constraints);
+                expected.snapshot(&s.bodies, &s.constraints, &s.bounces);
+                actual.snapshot(&s.bodies, &s.constraints, &s.bounces);
                 assert_eq!(actual.gaps, expected.gaps);
                 actual.gaps.fill([f32::NAN; 2]);
             }
@@ -1119,6 +1120,7 @@ mod tests {
                 Bounce {
                     restitution: 0.0,
                     approach,
+                    round: [0.0; 2],
                 }
             })
             .collect()
@@ -1306,9 +1308,10 @@ mod tests {
             .iter()
             .map(|&(ci, _, _)| {
                 let c = &scratch.constraints[ci];
+                let round = scratch.bounces[ci].round;
                 [
-                    gap(&scratch.bodies, c, &c.points[0]),
-                    gap(&scratch.bodies, c, &c.points[1]),
+                    gap(&scratch.bodies, c, &c.points[0], round),
+                    gap(&scratch.bodies, c, &c.points[1], round),
                 ]
             })
             .collect();

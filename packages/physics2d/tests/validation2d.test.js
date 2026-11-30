@@ -171,3 +171,44 @@ test('a falling ball bounces at e times its approach speed at the start of the s
     }
   }
 });
+
+test('a disc rolls down a slope at (2/3) g sin theta and rides on it, not into it, at any speed', () => {
+  // A solid disc rolling without slipping: a = g sin(theta) / (1 + I / (m r^2)) = (2 / 3) g sin(theta). The soft contact
+  // with a fixed body (60 Hz, contactHertz) carries a weight at a compression delta of at most 2 g / w^2 = 0.14 mm (its
+  // steady state in the soft step: each substep's impulse m g h, from the spring's bias and scales), which moves the
+  // contact point in by delta: the rolling radius, and so the acceleration, within 2 delta / r of exact. A disc's contact point does not
+  // turn as the disc does, so its gap holds through the step's turn (it opened by r (1 - cos) of the turn before, and a
+  // disc at 8 m/s sank 6 mm into the slope).
+  for (const theta of [Math.PI / 6, 0.1]) {
+    for (const r of [0.1, 0.5]) {
+      const physics = world(),
+        n = [Math.sin(theta), -Math.cos(theta)],
+        along = [Math.cos(theta), Math.sin(theta)];
+      physics.addBody(null, {
+        type: 'fixed',
+        position: [0, 0],
+        rotation: theta,
+        colliders: { shape: 'box', width: 400, height: 1, friction: 0.9 },
+      });
+      const disc = physics.addBody(null, {
+          position: [n[0] * (0.5 + r) - 150 * along[0], n[1] * (0.5 + r) - 150 * along[1]],
+          colliders: { shape: 'circle', radius: r, friction: 0.9 },
+        }),
+        gap = () => disc.position[0] * n[0] + disc.position[1] * n[1] - 0.5 - r,
+        speed = () => disc.linearVelocity[0] * along[0] + disc.linearVelocity[1] * along[1];
+      for (let f = 0; f < 30; f++) physics.step();
+      const before = speed();
+      let deepest = 0;
+      for (let f = 0; f < 120; f++) {
+        physics.step();
+        deepest = Math.min(deepest, gap());
+      }
+      const acceleration = (speed() - before) / 2,
+        exact = (2 / 3) * g * Math.sin(theta),
+        most = (2 * g) / (2 * Math.PI * 60) ** 2;
+      assert.ok(deepest > -most, `${theta} rad, r ${r}: ${deepest * 1000} mm into the slope at ${speed()} m/s`);
+      assert.ok(Math.abs(acceleration / exact - 1) < (2 * -deepest) / r, `${theta} rad, r ${r}: ${acceleration} against ${exact} m/s^2`);
+      physics.dispose();
+    }
+  }
+});

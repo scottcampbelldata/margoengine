@@ -47,7 +47,7 @@ fn graph(n:usize,edges:&[(usize,usize)])->(World,Vec<u32>,Vec<Constraint>,Vec<Bo
         let ci=w.contacts.len();
         w.contacts.push(Contact{a:a as u32,b:b as u32,manifold:Default::default(),normal_impulse:[0.0;2],tangent_impulse:[0.0;2],solved:true,overlap:false,primed:true,total_impulse:0.0,friction:None,restitution:None,tangent_speed:0.0});
         cs.push(Constraint{contact:ci as u32,a:a as u32,b:b as u32,inv_mass_a:w.bodies[a].inv_mass,inv_i_a:w.bodies[a].inv_inertia,inv_mass_b:w.bodies[b].inv_mass,inv_i_b:w.bodies[b].inv_inertia,normal:v2(0.0,1.0),friction:0.5,k:[2.5,-0.5,2.5],points:[super::super::Point::default();2],count:2,block:true,spring:0,pushed:0});
-        bs.push(Bounce{restitution:0.0,approach:[0.0;2]});
+        bs.push(Bounce{restitution:0.0,approach:[0.0;2],round:[0.0;2]});
     }
     (w,ids,cs,bs)
 }
@@ -123,7 +123,7 @@ fn unchanged_pyramid_window_reports_actual_avoided_eligibility_evaluations() {
         println!("PLANNER_LAZY_COUNT frame={} eager={} lazy={} avoided={} dfs_edges={}",frame,e.domain.len(),l.domain.len(),e.domain.len()-l.domain.len(),traversed);
         eager_total+=e.domain.len();lazy_total+=l.domain.len();edges_total+=traversed;
         if let (Some(p),Some(q))=(eager_plan(&w,&s.ids,&s.constraints,&s.bounces,&mut old),plan(&w,&s.ids,&s.constraints,&s.bounces,&mut new)) {
-            p.snapshot(&s.bodies,&s.constraints);q.snapshot(&s.bodies,&s.constraints);assert_eq!(plan_bits(q),plan_bits(p));
+            p.snapshot(&s.bodies, &s.constraints, &s.bounces);q.snapshot(&s.bodies, &s.constraints, &s.bounces);assert_eq!(plan_bits(q),plan_bits(p));
         }
     }
     assert!(eager_total>lazy_total);

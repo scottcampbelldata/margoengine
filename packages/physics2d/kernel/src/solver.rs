@@ -144,6 +144,9 @@ struct Constraint {
 struct Bounce {
     restitution: f32,
     approach: [f32; 2],
+    /// Each side's core radius (A's, B's): a rounded shape's contact point sits that far out along the normal, which does
+    /// not turn with the body (see `turned`).
+    round: [f32; 2],
 }
 
 /// A body as the solver sees it. `moved` is how far its centre of mass has moved this step and `turn` the rotation it
@@ -236,14 +239,26 @@ fn speed_at(m: Motion, r: V2) -> V2 {
     m.v.add(r.left().scale(m.w))
 }
 
-/// The separation of point `p` of constraint `c` now, from how far each body moved and turned this step.
+/// Anchor `r` turned by `turn`, with its last `s` along `n` held: a rounded core's contact point is its core point
+/// turned, then its radius out along the normal, which keeps its direction. A disc's anchor does not turn at all, so a
+/// rolling disc's gap does not open by r (1 - cos) of its turn.
+#[inline(always)]
+fn turned(turn: Rot, r: V2, n: V2, s: f32) -> V2 {
+    turn.apply(r.sub(n.scale(s))).add(n.scale(s))
+}
+
+/// The separation of point `p` of constraint `c` now, from how far each body moved and turned this step. `round` is
+/// each side's core radius: A's contact point is its core's plus its radius along the normal, B's less B's.
+/// The same operations, in the same order, as the four-lane solve's `gaps`, so both give the same bits: the anchors
+/// turned whole, less what that reads too wide, r (1 - cos) of each side's turn (n . turned = n . R r + s (1 - cos)).
 #[inline]
-fn gap(bodies: &[SolverBody], c: &Constraint, p: &Point) -> f32 {
+fn gap(bodies: &[SolverBody], c: &Constraint, p: &Point, round: [f32; 2]) -> f32 {
     let (ba, bb) = (&bodies[c.a as usize], &bodies[c.b as usize]);
     let ra = ba.turn.apply(p.anchor_a);
     let rb = bb.turn.apply(p.anchor_b);
     let d = bb.moved.add(rb).sub(ba.moved.add(ra));
-    c.normal.dot(d) + p.base
+    let held = round[0] * (1.0 - ba.turn.c) + round[1] * (1.0 - bb.turn.c);
+    c.normal.dot(d) + p.base - held
 }
 
 #[inline(always)]
@@ -415,6 +430,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         let mut bounce = Bounce {
             restitution: contact.restitution.unwrap_or_else(|| crate::world::combine(sa.restitution, sa.restitution_rule, sb.restitution, sb.restitution_rule)),
             approach: [0.0; 2],
+            round: [round_of(sa), round_of(sb)],
         };
         let (ma, mb) = (
             Motion {
@@ -535,6 +551,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
             blocks.push(
                 &constraints,
                 &surfaces,
+                &bounces,
                 &order[starts[k] as usize..starts[k + 1] as usize],
             );
         }
@@ -574,7 +591,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
     for _ in 0..substeps {
         substep_pose_speed.fill(0.0);
         if let Some(plan) = &mut support_plan {
-            plan.snapshot(&bodies, &constraints);
+            plan.snapshot(&bodies, &constraints, &bounces);
         }
         for (body, &id) in bodies[..moving].iter_mut().zip(&ids) {
             let source = &world.bodies[id as usize];
@@ -629,6 +646,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
                     &mut bodies,
                     &mut constraints[i as usize],
                     surface_of(&surfaces, i),
+                    bounces[i as usize].round,
                     true,
                     inv_h,
                     max_push,
@@ -641,7 +659,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         if extra.most > 0 {
             let pass = Pass { biased: true, ..joint_pass };
             let sync = lanes.then_some((&mut blocks, &starts[..]));
-            let (b, sq) = run_extra(world, &mut paths, &mut bodies, &ids, &mut constraints, &surfaces, order, &extra, sync, &pass, max_push, &springs)?;
+            let (b, sq) = run_extra(world, &mut paths, &mut bodies, &ids, &mut constraints, &surfaces, &bounces, order, &extra, sync, &pass, max_push, &springs)?;
             block += b;
             sequential += sq;
         }
@@ -737,6 +755,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
                     &mut bodies,
                     &mut constraints[i as usize],
                     surface_of(&surfaces, i),
+                    bounces[i as usize].round,
                     false,
                     inv_h,
                     max_push,
@@ -748,7 +767,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         }
         if extra.most > 0 {
             let sync = lanes.then_some((&mut blocks, &starts[..]));
-            let (b, sq) = run_extra(world, &mut paths, &mut bodies, &ids, &mut constraints, &surfaces, order, &extra, sync, &joint_pass, max_push, &springs)?;
+            let (b, sq) = run_extra(world, &mut paths, &mut bodies, &ids, &mut constraints, &surfaces, &bounces, order, &extra, sync, &joint_pass, max_push, &springs)?;
             block += b;
             sequential += sq;
         }
@@ -838,6 +857,7 @@ fn run_extra(
     ids: &[u32],
     constraints: &mut [Constraint],
     surfaces: &[f32],
+    bounces: &[Bounce],
     order: &[u32],
     extra: &Extra,
     sync: Option<(&mut Blocks, &[u32])>,
@@ -864,7 +884,7 @@ fn run_extra(
         }
         for &i in order {
             if extra.constraints[i as usize] > k {
-                let (b, s) = solve_contact(bodies, &mut constraints[i as usize], surface_of(surfaces, i), pass.biased, pass.inv_h, max_push, springs)?;
+                let (b, s) = solve_contact(bodies, &mut constraints[i as usize], surface_of(surfaces, i), bounces[i as usize].round, pass.biased, pass.inv_h, max_push, springs)?;
                 block += b;
                 sequential += s;
             }
@@ -1005,6 +1025,11 @@ fn row(spring: &Soft, s: f32, biased: bool, inv_h: f32, _max_push: f32) -> (f32,
     }
 }
 
+/// A shape's core radius as a contact sees it: a voxel grid's cells are square, so 0.
+fn round_of(shape: &crate::world::Shape) -> f32 {
+    if shape.grid.is_some() { 0.0 } else { shape.core.radius }
+}
+
 /// The surface speed of constraint `i`: its entry in `surfaces`, or 0 when there is none.
 #[inline]
 fn surface_of(surfaces: &[f32], i: u32) -> f32 {
@@ -1016,6 +1041,7 @@ fn solve_contact(
     bodies: &mut [SolverBody],
     c: &mut Constraint,
     surface: f32,
+    round: [f32; 2],
     biased: bool,
     inv_h: f32,
     max_push: f32,
@@ -1024,7 +1050,7 @@ fn solve_contact(
     let (mut ma, mut mb) = motions(bodies, c);
     let mut gaps = [0.0f32; 2];
     for k in 0..c.count as usize {
-        gaps[k] = gap(bodies, c, &c.points[k]);
+        gaps[k] = gap(bodies, c, &c.points[k], round);
     }
     if biased {
         friction(c, &mut ma, &mut mb, surface);
