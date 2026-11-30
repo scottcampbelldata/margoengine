@@ -1382,6 +1382,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   shells sampled (main) and fixes the fold at the hem band itself, for example the hem's band and the lining's bottom
   row joined to the shell by stitch edges so the two sheets cannot part.
 
+- **Found 2026-11-29: the coat's hem is shut by a cap (KB-CLOTH-CAP1, not landed).** The old man's coat has a disc of
+  about 20,000 faces at 0.46 to 0.56 m (normals down) closing its hem across both legs; the calf bones pierce it. Both
+  shells' cloth samples it, so it ties the front hem to the back and the left leg to the right: through the 30 degree
+  stride its cloth edges stretch up to 7.8 times (288 over 30 percent), 800 of main's 2,012 growing drawn edges are at
+  the hem's centre (0, 0.5, 0), and on the frames it is the crumpled, shredded hem. Tried in the worktree (diff kept as
+  `test-results/p6y-cap.diff`): `capFaces` takes out the faces a leg's bone pierces and every face joined to them facing
+  within 60 degrees of the bone, from the cloth and from the drawing (`WornGarment.indices`); `heldOnly` drops a piece of a
+  skirt that nothing worn holds (four fringe pieces joined only through the cap fell 50 cm, their reach at the hem being
+  0.62 m), its vertices riding the nearest cloth. Two synthetic tests pass with it (a capped test coat strides bit for bit
+  as the plain one; a loose strip by the hem stays within 3 cm, 43.4 cm without `heldOnly`). The stride: 398 drawn edges
+  grow more than 2 cm (main 2,012), worst 19.8 cm (main 9.5). The worst is at the front hem's centre, where the facing
+  between the two front panels rides one panel's cloth triangle on one side of an edge and the other panel's on the
+  other (vertices 7,291 and 7,372, 2 mm apart at rest, 20 cm apart after the stride); main hid it because the cap tied
+  the panels together. The cap's own vertices, in no drawn triangle, need a unit normal to be drawn (the walk page
+  refused them); the diff gives them the normal of the cloth they ride. On the side frame at 1.2 s the hem is clean (no
+  spikes, no shreds) where main's is torn, but the skirt still stands as a lumpy bell and the waist ledge with its holes
+  remains. Stitch edges between regions that meet along the mesh but lie over 3 spacings apart along the
+  cloth found no such pair there (no change). Not landed because the worst edge is over main's; next: bind the facing's
+  vertices to one panel (its own region's triangles only, or the panel its mesh path to the cloth reaches first).
+- **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
+  behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
+  fail with main's own cloth.ts and physics; the cause is not yet traced.
+
 ### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 
 - **Repro:** the same walk: the sleeves stand as balloons round the arms. The coat's sleeve is 8.7 cm in radius round a
