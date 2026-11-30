@@ -517,6 +517,10 @@ first: each names its scope, its evidence file and how to reproduce it.
   655.48 µm on the same images. The production bins conserve the entering oil and replay exactly.
   [Nordam et al. (2026), Tables 2–3 and Fig. 18](https://doi.org/10.1016/j.marpolbul.2026.119812)
 
+- Dispersed oil outflow (SEA-15). Two breaker pulses in a mixed water volume conserve the oil released and follow
+  exact first-order flushing between pulses. The later pulse draws only from the remaining slick. The exported,
+  submerged and surface ledgers replay exactly. [Payne et al. (1984), Eqs. 5.2–5.11](https://espis.boem.gov/Final%20Reports/1404.pdf)
+
 - Sediment pickup by propeller wash (SEA-15, 2026-11-26). A live rigid ship and propeller lift the flux predicted
   by the log-layer stress and van Rijn pickup equations. The same packed volume leaves TerrainBed and snapshot
   replay is exact. A stopped screw produces zero lift. A second fixture checks the bed's true area and tangential

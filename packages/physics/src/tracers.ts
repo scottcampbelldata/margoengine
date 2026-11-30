@@ -499,6 +499,7 @@ export class TracerSolver implements Solver<TracerParams> {
   private spillRadii?: Region;
   private spillVapour?: Region;
   private spillWater?: Region;
+  private spillDropletOutflow?: Region;
   private spillEmulsion?: Region;
   private spillSolutes?: Region;
   private dropletOwners?: Map<number, number>;
@@ -1039,6 +1040,8 @@ export class TracerSolver implements Solver<TracerParams> {
       this.spillVapour = this.host.allocate('oil-spill-vapour', 8 * this.oilSpills.length, 'f64', 1);
     if (this.dropletOwners)
       this.spillWater = this.host.allocate('oil-spill-water', 8 * this.oilSpills.length, 'f64', 1);
+    if (this.oilSpills.some((spill) => (spill.drops?.law.outflowRate ?? 0) > 0))
+      this.spillDropletOutflow = this.host.allocate('oil-spill-droplet-outflow', 8 * this.oilSpills.length, 'f64', 1);
     if (this.oilSpills.some((spill) => spill.emulsification))
       this.spillEmulsion = this.host.allocate('oil-spill-emulsion', 8 * this.oilSpills.length, 'f64', 1);
     if (soluteWords > 0) this.spillSolutes = this.host.allocate('oil-spill-solutes', 8 * soluteWords, 'f64', 1);
@@ -1212,18 +1215,48 @@ export class TracerSolver implements Solver<TracerParams> {
     return tracerVelocity(sample?.velocity, field.medium);
   }
 
+  private flushDispersedOil(dt: number, words: Float64Array, book: Float64Array): void {
+    if (!this.spillDropletOutflow) return;
+    const outflow = regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array;
+    const immersed = regionWords(this.host.memory, this.spillWater!) as Float64Array;
+    for (let i = 0; i < this.oilSpills.length; i++) {
+      const drops = this.oilSpills[i]!.drops;
+      if (!drops || drops.law.outflowRate === 0 || immersed[i] === 0) continue;
+      const fraction = oneMinusExp(drops.law.outflowRate * dt);
+      let exported = 0;
+      for (let slot = drops.first; slot < drops.first + drops.law.classes.length; slot++) {
+        const at = slot * STRIDE;
+        const mass = words[at + 3]!;
+        const remaining = mass - mass * fraction;
+        words[at + 3] = remaining;
+        if (remaining === 0) words[at + 5] = FREE;
+        exported += mass - remaining;
+      }
+      immersed[i] = Math.max(0, immersed[i]! - exported);
+      outflow[i]! += exported;
+      book[1]! -= exported;
+    }
+  }
+
   private spreadOil(time: number, dt: number, tick: number, words: Float64Array, book: Float64Array): void {
     if (!this.spillRadii) return;
     const radii = regionWords(this.host.memory, this.spillRadii) as Float64Array;
     const vapour = this.spillVapour && (regionWords(this.host.memory, this.spillVapour) as Float64Array);
     const immersed = this.spillWater && (regionWords(this.host.memory, this.spillWater) as Float64Array);
+    const outflow =
+      this.spillDropletOutflow && (regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array);
     const emulsion = this.spillEmulsion && (regionWords(this.host.memory, this.spillEmulsion) as Float64Array);
     const solutes = this.spillSolutes && (regionWords(this.host.memory, this.spillSolutes) as Float64Array);
     const windFactors =
       emulsion &&
       this.oilSpills.map((spill, i) => {
         const age = time - spill.start;
-        if (!spill.emulsification || !(age > 0) || spill.mass <= (vapour?.[i] ?? 0) + (immersed?.[i] ?? 0)) return 0;
+        if (
+          !spill.emulsification ||
+          !(age > 0) ||
+          spill.mass <= (vapour?.[i] ?? 0) + (immersed?.[i] ?? 0) + (outflow?.[i] ?? 0)
+        )
+          return 0;
         if (!this.wind) return emulsionWindFactor(0);
         const [x, z] = radii[i] === 0 ? spill.position : this.oilCentre(spill, words);
         const midpoint = time - 0.5 * Math.min(age, dt);
@@ -1235,7 +1268,8 @@ export class TracerSolver implements Solver<TracerParams> {
       immersed &&
       this.oilSpills.map((spill, i) => {
         const age = time - spill.start;
-        if (!spill.drops || !(age > 0) || spill.mass <= (vapour?.[i] ?? 0) + immersed[i]!) return undefined;
+        if (!spill.drops || !(age > 0) || spill.mass <= (vapour?.[i] ?? 0) + immersed[i]! + (outflow?.[i] ?? 0))
+          return undefined;
         const centre = radii[i] === 0 ? spill.position : this.oilCentre(spill, words);
         return { centre, ...oilBreaking(spill.drops.law, centre[0], centre[1], time - 0.5 * Math.min(age, dt)) };
       });
@@ -1276,7 +1310,8 @@ export class TracerSolver implements Solver<TracerParams> {
         book[2]! += released;
       }
       const priorAge = Math.max(0, age - dt);
-      let remaining = Math.max(0, spill.mass - (vapour?.[i] ?? 0) - (immersed?.[i] ?? 0));
+      const unavailable = (immersed?.[i] ?? 0) + (outflow?.[i] ?? 0);
+      let remaining = Math.max(0, spill.mass - (vapour?.[i] ?? 0) - unavailable);
       let changed = false;
       if (solutes && spill.dissolution) {
         const areaTime =
@@ -1301,7 +1336,7 @@ export class TracerSolver implements Solver<TracerParams> {
           vapour[i] = evaporated;
           const transfer = evaporated - previousMass;
           book[2]! -= transfer;
-          remaining = Math.max(0, spill.mass - evaporated - (immersed?.[i] ?? 0));
+          remaining = Math.max(0, spill.mass - evaporated - unavailable);
           changed = true;
         }
       }
@@ -1393,6 +1428,8 @@ export class TracerSolver implements Solver<TracerParams> {
   private resurfaceOil(owner: number, p: number, words: Float64Array, book: Float64Array): void {
     const immersed = regionWords(this.host.memory, this.spillWater!) as Float64Array;
     const vapour = this.spillVapour && (regionWords(this.host.memory, this.spillVapour) as Float64Array);
+    const outflow =
+      this.spillDropletOutflow && (regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array);
     const returned = words[p + 3]!;
     const spill = this.oilSpills[owner]!;
     immersed[owner] = Math.max(0, immersed[owner]! - returned);
@@ -1402,7 +1439,7 @@ export class TracerSolver implements Solver<TracerParams> {
     words[p + 5] = FREE;
     this.setOilMass(
       spill,
-      Math.max(0, spill.mass - (vapour?.[owner] ?? 0) - immersed[owner]!),
+      Math.max(0, spill.mass - (vapour?.[owner] ?? 0) - immersed[owner]! - (outflow?.[owner] ?? 0)),
       words,
       immersed[owner]! > 0,
     );
@@ -1561,6 +1598,7 @@ export class TracerSolver implements Solver<TracerParams> {
       });
     }
     this.bedExchange?.clear();
+    this.flushDispersedOil(dt, words, book);
     this.spreadOil(time, dt, context.tick, words, book);
     // Release: each source's mass this step, in particles of the set mass, the remainder carried to the next step.
     let free = 0;
@@ -2029,6 +2067,7 @@ export class TracerSolver implements Solver<TracerParams> {
     if (this.spillRadii) regions.push(this.spillRadii);
     if (this.spillVapour) regions.push(this.spillVapour);
     if (this.spillWater) regions.push(this.spillWater);
+    if (this.spillDropletOutflow) regions.push(this.spillDropletOutflow);
     if (this.spillEmulsion) regions.push(this.spillEmulsion);
     if (this.spillSolutes) regions.push(this.spillSolutes);
     if (this.dispersionAges) regions.push(this.dispersionAges);
@@ -2074,10 +2113,13 @@ export class TracerSolver implements Solver<TracerParams> {
     return this.sumOilSoluteLoss('biodegraded', submerged);
   }
 
-  /** Cumulative dissolved oil carried out of all flow-through pools, kg. Included in `budget.released` only. */
+  /** Cumulative dissolved and dispersed oil carried out of flow-through pools, kg. Included in `budget.released` only. */
   get flushedOilMass(): number {
     this.requireAccepted();
-    return this.sumOilSoluteLoss('flushOffset');
+    const dissolved = this.sumOilSoluteLoss('flushOffset');
+    if (!this.spillDropletOutflow) return dissolved;
+    const outflow = regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array;
+    return outflow.reduce((total, mass) => total + mass, dissolved);
   }
 
   private sumOilSoluteLoss(kind: 'biodegraded' | 'flushOffset' | 'vapourOffset', initial = 0): number {

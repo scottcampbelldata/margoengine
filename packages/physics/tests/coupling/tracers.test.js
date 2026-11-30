@@ -2358,6 +2358,83 @@ test('SEA-15 Li entrainment depletes floating oil at the published fractional ra
   assert.throws(() => invalid.world.advance(1), { code: 'unsupported' });
 });
 
+test('SEA-15 a mixed wave tank exports dispersed oil without replenishing the slick through replay', () => {
+  const mass = 1.25;
+  const density = 900;
+  const waterDensity = 1025;
+  const tension = 0.019;
+  const viscosity = 0.012;
+  const waterVolume = 2;
+  const waterFlowRate = 0.5;
+  const height = 3.57;
+  const dt = 1 / 60;
+  let breakerEnergy = 0;
+  const make = (volume = waterVolume) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+      waterDensity,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      capacity: 16,
+      oilSpills: [
+        {
+          mass,
+          material: { density, colour: [0.1, 0.1, 0.1], floats: true },
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 4,
+          liDispersion: {
+            oilViscosity: viscosity,
+            oilWaterTension: tension,
+            maximumDiameter: 30e-6,
+            classes: 12,
+            outflow: { waterVolume: volume, waterFlowRate },
+            breaking: (_x, _z, time) => ({
+              energy: breakerEnergy,
+              height,
+              turnover: time < dt || (time > 1 && time < 1 + dt) ? 1 : 0,
+            }),
+          },
+        },
+      ],
+    });
+    return { tracer, world };
+  };
+  const { tracer, world } = make();
+  const gravity = 9.80665;
+  const dRT = 4 * Math.sqrt(tension / (gravity * (waterDensity - density)));
+  const weber = (waterDensity * gravity * height * dRT) / tension;
+  const ohnesorge = viscosity / Math.sqrt(density * tension * dRT);
+  const fraction = -Math.expm1(-4.604e-10 * weber ** 1.805 * ohnesorge ** -1.023 * dt);
+  const first = mass * fraction;
+  const second = (mass - first) * fraction;
+  world.advance(1);
+  const start = world.takeSnapshot();
+  assert.equal(tracer.flushedOilMass, 0);
+  assert.ok(Math.abs(tracer.budget.water - first) < 2e-15);
+  const acceptedBytes = () =>
+    tracer
+      .stateRegions()
+      .map((region) => new Uint8Array(world.memory.buffer, region.byteOffset, region.byteLength).slice());
+  const before = acceptedBytes();
+  breakerEnergy = -1;
+  assert.throws(() => world.advance(2), { code: 'unsupported' });
+  assert.deepEqual(acceptedBytes(), before);
+  assert.equal(tracer.flushedOilMass, 0);
+  breakerEnergy = 0;
+  world.advance(61);
+  const retainedFirst = first * Math.exp(-waterFlowRate / waterVolume);
+  assert.ok(Math.abs(tracer.budget.water - (retainedFirst + second)) < 2e-15);
+  assert.ok(Math.abs(tracer.flushedOilMass - (first - retainedFirst)) < 2e-15);
+  assert.ok(Math.abs(tracer.budget.surface - (mass - first - second)) < 2e-15);
+  assert.ok(Math.abs(tracer.budget.water + tracer.budget.surface + tracer.flushedOilMass - mass) < 2e-15);
+  const hash = world.hash();
+  world.restoreSnapshot(start.bytes);
+  world.advance(61);
+  assert.equal(world.hash(), hash);
+  assert.throws(() => make(0), { code: 'unsupported' });
+});
+
 test('SEA-15 a breaker entrains the Delvigne–Sweeney mass and number moments by diameter class', () => {
   const mass = 0.025;
   const dt = 1 / 60;

@@ -213,6 +213,10 @@ export interface TracerOilDispersion {
     maximumDiameter: number;
     classes?: number;
     breaking: TracerBreakerExposure | ((x: number, z: number, time: number) => TracerBreakerExposure);
+    outflow?: {
+        waterVolume: number;
+        waterFlowRate: number;
+    };
 }
 
 export interface TracerOilDissolution {

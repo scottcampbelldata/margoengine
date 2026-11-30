@@ -5915,6 +5915,10 @@ Pass the same conditions to `johansenOilDropMedian()` to query its volume median
 [Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018)
 [Johansen et al. (2015)](https://doi.org/10.1016/j.marpolbul.2015.02.026) · [Nordam et al. (2026), Table 3](https://doi.org/10.1016/j.marpolbul.2026.119812)
 
+For a well-mixed tank, set `outflow` on either dispersion option. Give `waterVolume` in m³ and `waterFlowRate` in
+m³/s. The default is closed. Exported droplets count toward `flushedOilMass`. Use that total with the remaining
+surface oil, suspended mass and other sinks when checking conservation. [Payne et al. (1984), Eqs. 5.2–5.11](https://espis.boem.gov/Final%20Reports/1404.pdf)
+
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
 import { PhysicsWorld } from 'margoengine/physics/world';
@@ -5925,10 +5929,11 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(oil, {
     oilViscosity: 0.02, oilWaterTension: 0.03, maximumDiameter: 0.006,
     breaking: { energy: 0, turnover: 0.5, height: 0.3 },
     johansen: { slickThickness: 0.001, significantWaveHeight: 0.3 },
+    outflow: { waterVolume: 2.8, waterFlowRate: 0.0155 / 60 },
   } }],
 });
-world.advance(1);
-console.log(oil.budget.water > 0); // true
+world.advance(2);
+console.log(oil.budget.water > 0, oil.flushedOilMass > 0); // true true
 ```
 
 Set `bedWash` to lift sediment below a resolved propeller or thruster flow. Give the `water` field, the x–z

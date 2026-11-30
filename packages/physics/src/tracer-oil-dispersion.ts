@@ -23,6 +23,13 @@ export interface TracerOilDispersion {
   classes?: number;
   /** Fixed conditions or time-varying conditions at the slick centre in the tracer origin cell. */
   breaking: TracerBreakerExposure | ((x: number, z: number, time: number) => TracerBreakerExposure);
+  /** Prescribed through-flow for suspended droplets in a uniformly mixed volume (default closed). */
+  outflow?: {
+    /** Mixed water volume, m³. */
+    waterVolume: number;
+    /** Replacement flow, m³/s. Zero closes the volume. */
+    waterFlowRate: number;
+  };
 }
 
 /** Li et al. (2017) fractional entrainment rate, with separately prescribed droplet size bounds. */
@@ -56,6 +63,7 @@ export interface OilDispersionLaw {
   classes: readonly OilDropClass[];
   rateScale: number;
   fractional: boolean;
+  outflowRate: number;
   breaking: TracerOilDispersion['breaking'];
 }
 
@@ -150,6 +158,19 @@ function lognormalClasses(
   return bins;
 }
 
+function dropletOutflowRate(outflow: TracerOilDispersion['outflow']): number {
+  if (outflow === undefined) return 0;
+  const volume = outflow?.waterVolume ?? 0;
+  const flow = outflow?.waterFlowRate ?? -1;
+  const rate = flow / volume;
+  if (!(volume > 0 && flow >= 0 && [volume, flow, rate].every(Number.isFinite)))
+    throw new MargoError(
+      'unsupported',
+      'Use a positive finite droplet outflow volume and a finite nonnegative flow rate.',
+    );
+  return rate;
+}
+
 function checkExposure(exposure: TracerBreakerExposure): void {
   if (
     !exposure ||
@@ -189,7 +210,7 @@ export function oilDispersionLaw(
   waterDensity: number,
   gravity: number,
 ): OilDispersionLaw {
-  const { minimumDiameter = 3e-6, maximumDiameter, classes = 24, breaking } = options;
+  const { minimumDiameter = 3e-6, maximumDiameter, classes = 24, breaking, outflow } = options;
   const fractional = 'model' in options;
   const coefficient = fractional
     ? liRateScale(options, oilDensity, waterDensity, gravity)
@@ -215,6 +236,7 @@ export function oilDispersionLaw(
   const ratio = maximumDiameter / minimumDiameter;
   const integral = (pow(maximumDiameter, 1.7) - pow(minimumDiameter, 1.7)) / 1.7;
   const rateScale = fractional ? coefficient : coefficient * integral;
+  const outflowRate = dropletOutflowRate(outflow);
   if (!(integral > 0 && Number.isFinite(rateScale) && Number.isFinite(ratio)))
     throw new MargoError(
       'unsupported',
@@ -233,6 +255,7 @@ export function oilDispersionLaw(
     return {
       rateScale,
       fractional,
+      outflowRate,
       classes: lognormalClasses(minimumDiameter, maximumDiameter, classes, median, log10Deviation),
       breaking: typeof breaking === 'function' ? breaking : { ...breaking },
     };
@@ -256,6 +279,7 @@ export function oilDispersionLaw(
   return {
     rateScale,
     fractional,
+    outflowRate,
     classes: bins,
     breaking: typeof breaking === 'function' ? breaking : { ...breaking },
   };
