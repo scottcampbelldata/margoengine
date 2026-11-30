@@ -303,7 +303,11 @@ every 500 m over the ground round the subject (`FAULD_HAZE_SCALE_HEIGHT`, the sk
 look down through thin air. `fauld-crater` shows the 1944 crater (`era: '1944'`, bare marl and gypsum) dug by physics
 into the filled ridge and settled (`fauldDig` with the ground: EARTH-06's crater, its blocks' secondaries and its
 blanket's rays, drawn by the terrain's GroundChange, cameras and props standing on the changed ground), or the wooded
-hollow today (`era: 'today'`) stamped into the terrain from its model's heights. In 1944 the column's sand lies on the
+hollow today (`era: 'today'`) stamped into the terrain from its model's heights. The blocks it threw lie where they came
+to rest, half buried: one in five the store's white gypsum (`fauldGypsum`), drawn with the library's four gypsum blocks
+scaled to each, the rest red-brown mudstone as rock_07. Shots fr062 (inside the bowl, across its floor to the far wall)
+and fr065 (the nearest small gypsum block a camera sees clear of the others) are framed on this dug crater by
+`tools/shot/fauld-shots.mjs`, not searched over the sight scene's older crater model. In 1944 the column's sand lies on the
 fields as well, grey where it is thick (the terrain's `fall` event):
 - The lofted mass is graded by the Mercia Mudstone's measured grading into four sand classes, 0.06 to 4 mm
   (`FAULD_SAND`).

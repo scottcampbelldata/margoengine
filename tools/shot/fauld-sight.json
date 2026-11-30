@@ -310,13 +310,13 @@
   "lens": 51.838
  },
  "fr062": {
-  "distance": 60,
+  "distance": 135,
   "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.867,
-  "foreground": 0,
-  "centre": 0,
+  "subject": null,
+  "foreground": null,
+  "centre": null,
   "lens": null
  },
  "fr063": {
@@ -340,13 +340,13 @@
   "lens": null
  },
  "fr065": {
-  "distance": 25,
+  "distance": 8,
   "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.867,
-  "foreground": 0,
-  "centre": 0,
+  "subject": null,
+  "foreground": null,
+  "centre": null,
   "lens": null
  },
  "fr066": {

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25441063,
+  "total": 25441775,
   "history": [
     {
       "date": "2026-10-24",
@@ -17344,6 +17344,24 @@
       "commit": "HEAD",
       "reason": "physics/explosive 37,976 to 40,028 B gzip budget: rooms filled through their openings (room.ts: vent nozzle flow, the adiabatic room, its fields) and the blast's rooms option with inner faces. A separate entry would load the same blast solver again to drive it; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 19,386 to 19,712 B gzip budget: the thrown blocks' white gypsum drawn with the library's gypsum models (fauldGypsum shared by the blast and the 1944 places), the four models loaded and instanced beside rock_07; a split would only move the same loader. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 12,739 to 12,930 B gzip budget: the thrown blocks' white gypsum drawn with the library's gypsum models (fauldGypsum shared by the blast and the 1944 places), the four models loaded and instanced beside rock_07; a split would only move the same loader. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 12,690 to 12,885 B gzip budget: the thrown blocks' white gypsum drawn with the library's gypsum models (fauldGypsum shared by the blast and the 1944 places), the four models loaded and instanced beside rock_07; a split would only move the same loader. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18587,9 +18605,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 19386,
-    "@margoengine/scenes/fauld-countryside": 12739,
-    "@margoengine/scenes/fauld-crater": 12690,
+    "@margoengine/scenes/fauld-blast": 19712,
+    "@margoengine/scenes/fauld-countryside": 12930,
+    "@margoengine/scenes/fauld-crater": 12885,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,

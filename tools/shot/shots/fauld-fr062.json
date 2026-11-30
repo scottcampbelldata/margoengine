@@ -11,28 +11,28 @@
         {
           "time": 0,
           "position": [
-            38.928,
+            28.702,
             2,
-            45.657
+            29.188
           ],
           "target": [
-            -0.795,
-            2,
-            0.678
+            -60.631,
+            10,
+            -71.964
           ],
           "fov": 15.94
         },
         {
           "time": 5.583333333333333,
           "position": [
-            35.306,
+            25.08,
             2,
-            41.409
+            24.94
           ],
           "target": [
-            0.795,
-            2,
-            -0.678
+            -57.053,
+            10,
+            -75.014
           ],
           "fov": 15.94,
           "ease": "smoothstep"
@@ -54,9 +54,9 @@
         "place": "crater",
         "era": "1944",
         "sky": "grey",
-        "focus": "0,0",
+        "focus": "-59,-73",
         "stop": "8",
-        "focusDistance": "56.3"
+        "focusDistance": "128.3"
       },
       "engine": "fauldStill.engine",
       "ground": "fauldStill.height",
@@ -76,11 +76,11 @@
     },
     "subject": {
       "target": [
-        0,
-        2,
-        0
+        -58.842,
+        10,
+        -73.489
       ],
-      "size": 30
+      "size": 60
     }
   }
 }

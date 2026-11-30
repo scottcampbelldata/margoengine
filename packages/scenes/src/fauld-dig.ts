@@ -36,6 +36,13 @@ export const FAULD_WIND = Object.freeze({ speed: 1.5, from: 345, toward: 15 });
 /** The bomb store's depth below the ground, m, and the ground it lay in (waterlogged Mercia Mudstone: wet soft rock, whose walls slump). */
 export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
 
+/**
+ * Whether the thrown block `index` (of the blast's rock, or of fauldDig's landed blocks) is the store's white gypsum: one in
+ * five, the rest the red-brown mudstone of the beds round it (a model choice: the gypsum's share of the thrown rock was not
+ * measured).
+ */
+export const fauldGypsum = (index: number): boolean => index % 5 === 0;
+
 /** The crater a set of releases digs, as the terrain's event and the ejecta's launch. */
 export interface FauldDig {
   /** The terrain's crater event (`GroundChange`), centred on the releases' energy-weighted centre. */

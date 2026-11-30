@@ -37,7 +37,7 @@ import { textured } from '@margoengine/gltf/textured';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
 import { DOF } from '@margoengine/dof';
-import { FAULD_BLASTS, fauldDig } from './fauld-dig.js';
+import { FAULD_BLASTS, fauldDig, fauldGypsum } from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
 import { libraryParts } from './library-parts.js';
 
@@ -715,40 +715,54 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         });
       disposers.push(() => change.dispose());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
-      // The thrown blocks where they came to rest (fauldDig's `landed`), as library rocks (Poly Haven rock_07, CC0, about
-      // 0.25 m across, scaled to each block), half buried as Fielder and Guest found them, a fifth of them the white gypsum
-      // of the store's beds and the rest red-brown mudstone (as the blast's flying rock).
+      // The thrown blocks where they came to rest (fauldDig's `landed`), half buried as Fielder and Guest found them: a
+      // fifth of them the white gypsum of the store's beds (fauldGypsum), as the library's four gypsum blocks
+      // (margo-library/fauld/crater/crater_gypsum_1 to 4, about 1.25 m wide, scaled to each block's width), the rest
+      // red-brown mudstone, as Poly Haven's rock_07 (CC0, about 0.25 m across, scaled to each block). A colour factor
+      // cannot lighten rock_07's dark scan to white, so the gypsum has its own models.
       const [{ loadGLTF: loadPBR }, { PBRInstances }] = await Promise.all([
           import('@margoengine/gltf/pbr'),
           import('@margoengine/gltf/pbr-instancing'),
         ]),
-        rock = await loadPBR(
-          engine,
-          join(library, 'big-burn-1910/rocks/rock_07/rock_07_2k.gltf'),
-          signal ? { signal } : {},
-        ),
-        rocks = new PBRInstances(dig.landed.length),
+        open = (file: string) => loadPBR(engine, join(library, file), signal ? { signal } : {}),
+        [rock, ...gypsums] = await Promise.all([
+          open('big-burn-1910/rocks/rock_07/rock_07_2k.gltf'),
+          ...[1, 2, 3, 4].map((n) => open(`margo-library/fauld/crater/crater_gypsum_${n}.gltf`)),
+        ]),
+        white = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [{ block, i }] : [])),
+        brown = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [] : [{ block, i }])),
+        sets = [
+          { model: rock, blocks: brown },
+          ...gypsums.map((model, g) => ({ model, blocks: white.filter((_, k) => k % gypsums.length === g) })),
+        ],
         matrix = new Float32Array(16);
-      for (const p of (rock as unknown as { primitives: { instances?: unknown }[] }).primitives) p.instances = rocks;
-      disposers.push(() => (rock as unknown as { dispose(): void }).dispose());
-      rocks.count = dig.landed.length;
-      for (const [i, block] of dig.landed.entries()) {
-        const turn = i * 2.399963,
-          c = Math.cos(turn),
-          sn = Math.sin(turn),
-          k = 4 * block.diameter;
-        matrix.fill(0);
-        matrix[0] = k * c;
-        matrix[2] = -k * sn;
-        matrix[5] = k;
-        matrix[8] = k * sn;
-        matrix[10] = k * c;
-        matrix[12] = block.at[0];
-        matrix[13] = height(block.at[0], block.at[1]) - 0.35 * block.diameter;
-        matrix[14] = block.at[1];
-        matrix[15] = 1;
-        rocks.setMatrixAt(i, matrix);
-        rocks.setColorAt(i, i % 5 === 0 ? [0.78, 0.76, 0.7, 1] : [0.36, 0.2, 0.14, 1]);
+      for (const { model, blocks } of sets) {
+        const instances = new PBRInstances(Math.max(1, blocks.length));
+        for (const p of (model as unknown as { primitives: { instances?: unknown }[] }).primitives)
+          p.instances = instances;
+        disposers.push(() => (model as unknown as { dispose(): void }).dispose());
+        instances.count = blocks.length;
+        const gypsum = model !== rock;
+        for (const [k, { block, i }] of blocks.entries()) {
+          const turn = i * 2.399963,
+            c = Math.cos(turn),
+            sn = Math.sin(turn),
+            // rock_07 about its centre, 0.25 m across; a gypsum block from its base, 1.25 m wide and 0.85 m high.
+            scale = gypsum ? block.diameter / 1.25 : 4 * block.diameter,
+            sink = gypsum ? 0.5 * 0.85 * scale : 0.35 * block.diameter;
+          matrix.fill(0);
+          matrix[0] = scale * c;
+          matrix[2] = -scale * sn;
+          matrix[5] = scale;
+          matrix[8] = scale * sn;
+          matrix[10] = scale * c;
+          matrix[12] = block.at[0];
+          matrix[13] = height(block.at[0], block.at[1]) - sink;
+          matrix[14] = block.at[1];
+          matrix[15] = 1;
+          instances.setMatrixAt(k, matrix);
+          instances.setColorAt(k, gypsum ? [1, 1, 1, 1] : [0.36, 0.2, 0.14, 1]);
+        }
       }
     }
     // The winter haze lies in the boundary layer, not at every height: the sky fog thins by e every 500 m above the

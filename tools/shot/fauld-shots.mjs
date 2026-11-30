@@ -20,7 +20,13 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAULD_CENTRE, FAULD_SIZE } from '../../packages/scenes/dist/fauld-countryside.js';
-import { FAULD_STORE, FAULD_WIND } from '../../packages/scenes/dist/fauld-blast.js';
+import {
+  FAULD_BLASTS,
+  FAULD_STORE,
+  FAULD_WIND,
+  fauldDig,
+  fauldGypsum,
+} from '../../packages/scenes/dist/fauld-blast.js';
 import { BlastCloud, buriedVent } from '../../packages/weather/dist/eruption.js';
 import { clearestShot } from '../../packages/cameras/dist/clearance.js';
 import { fauldSight } from './fauld-sight.mjs';
@@ -286,11 +292,80 @@ const TURNS = [0, ...[6, 12, 18, 24, 30, 36, 42, 48, 60, 72, 84, 96, 108, 120, 1
 // Elsewhere the subject's foot must show too: 85 percent of its points, so a bank just before it does not hide it.
 const OPEN = { subject: 0.85 };
 const WOODED = { subject: 0.2, near: 0.2, foreground: 0.25, centre: 0.15 };
-const sightReport = {};
-const blastGround = {};
+// Rows framed on the physics crater itself (fauldDig as the 1944 places dig it: its bowl and the blocks it lands), placed
+// from the dig rather than searched: the sight scene's 1944 ground is the crater model, not the dig. Each gives the aim's
+// place [x, z] and height over the ground, the camera's bearing from it (radians, 0 east, pi/2 south), its distance and
+// height, and the subject's width.
+let dug;
+const dig = async () => (dug ??= await fauldDig(FAULD_BLASTS, 9.80665, { height: (await sight('before')).ground }));
+const REAL = {
+  // Inside the bowl: from 2 m over its floor 40 m short of the centre, across the floor to its far wall at 0.725 of its
+  // radius beyond, the wall rising to the rim and the sky over it.
+  fr062: async (home) => {
+    const { center, radius } = (await dig()).event,
+      u = [Math.cos(home), Math.sin(home)],
+      far = 0.725 * radius;
+    return {
+      target: [center[0] - far * u[0], center[1] - far * u[1]],
+      aim: 10,
+      bearing: home,
+      dist: 40 + far,
+      up: 2,
+      size: 60,
+    };
+  },
+  // The gypsum where the physics lands it: the nearest white block of the least size drawn (the dig keeps blocks of 2 m
+  // and up) that a camera 3.5 of its widths off can see clear of the others: no other block within its own half width and
+  // a metre of the sight line or of the camera. The side is the first clear one turning from the crater's.
+  fr065: async () => {
+    const d = await dig(),
+      [cx, cz] = d.event.center,
+      least = Math.min(...d.landed.map((b) => b.diameter)),
+      gap = (p, a, b) => {
+        // Distance from point p to the segment a-b, in the ground plane.
+        const ab = [b[0] - a[0], b[1] - a[1]],
+          t = Math.max(0, Math.min(1, ((p[0] - a[0]) * ab[0] + (p[1] - a[1]) * ab[1]) / (ab[0] ** 2 + ab[1] ** 2)));
+        return Math.hypot(p[0] - a[0] - t * ab[0], p[1] - a[1] - t * ab[1]);
+      },
+      blocks = d.landed
+        .map((b, i) => ({ ...b, gypsum: fauldGypsum(i) }))
+        .filter((b) => b.gypsum && b.diameter <= 1.3 * least)
+        .sort((a, b) => Math.hypot(a.at[0] - cx, a.at[1] - cz) - Math.hypot(b.at[0] - cx, b.at[1] - cz));
+    for (const block of blocks) {
+      const out = Math.atan2(block.at[1] - cz, block.at[0] - cx),
+        dist = 3.5 * block.diameter;
+      for (let k = 0; k < 12; k++) {
+        const bearing = out + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6),
+          camera = [block.at[0] + dist * Math.cos(bearing), block.at[1] + dist * Math.sin(bearing)];
+        const clear = d.landed.every(
+          (o) =>
+            o === d.landed.find((b) => b.at === block.at) ||
+            (gap(o.at, camera, block.at) > o.diameter / 2 + 1 &&
+              Math.hypot(o.at[0] - camera[0], o.at[1] - camera[1]) > o.diameter / 2 + 1),
+        );
+        if (clear)
+          return {
+            target: [block.at[0], block.at[1]],
+            // The block's middle above the ground (half its height shows), from a low eye.
+            aim: 0.17 * block.diameter,
+            bearing,
+            dist,
+            up: 1.4,
+            size: Math.round(block.diameter * 10) / 10,
+          };
+      }
+    }
+    throw new Error('fr065: no gypsum block of the least size drawn stands clear of the others; widen the search.');
+  },
+};
+// --only=fr062,fr065 writes those rows alone and keeps the other rows' records.
+const only = new Set(arg('only', '').split(',').filter(Boolean));
+const sightReport = only.size ? JSON.parse(readFileSync('tools/shot/fauld-sight.json', 'utf8')) : {};
+const blastGround = only.size ? JSON.parse(readFileSync('packages/scenes/test/fauld-blast-ground.json', 'utf8')) : {};
 let n = 0;
 for (const r of parse(csv)) {
   if (!/fauld-(crater|countryside|blast)$/.test(r.set)) continue;
+  if (only.size && !only.has(r.id)) continue;
   const b = r.set.endsWith('fauld-blast') ? BLAST[r.id] : null;
   if (r.set.endsWith('fauld-blast') && !b) throw new Error(`${r.id}: a blast row with no BLAST entry; add one`);
   const cam = r.camera.toLowerCase(),
@@ -305,8 +380,9 @@ for (const r of parse(csv)) {
     whole = b?.what === 'column' || b?.what === 'base',
     what = b ? (whole ? 'crater' : b.what) : subject(r),
     col = b ? column(b.t + dur / 2) : null,
-    [tx, tz] = whole ? [col.x, col.z] : PLACES[what],
-    h0 = drone ? Number(drone[1]) : Number(up?.[1] ?? up?.[2] ?? 1.7),
+    real = REAL[r.id] ? await REAL[r.id](Math.PI * (0.25 + 0.5 * hash(r.id))) : null,
+    [tx, tz] = real ? real.target : whole ? [col.x, col.z] : PLACES[what],
+    h0 = real ? real.up : drone ? Number(drone[1]) : Number(up?.[1] ?? up?.[2] ?? 1.7),
     h1 = drone?.[2] ? Number(drone[2]) : h0;
   // Distance: named, else from the lens (a long lens stands far off), else from a drone's height.
   let dist = km
@@ -325,6 +401,7 @@ for (const r of parse(csv)) {
   if (what === 'crater' && !drone && /rim|wood|memorial|stone|path|fence|birch|leaves/.test(vis))
     dist = Math.max(dist, 150);
   if (b?.dist) dist = b.dist;
+  if (real) dist = real.dist;
   // A distance only that rule chose may step in towards the rim before the camera is lifted.
   const steps =
     what === 'crater' && !b && !drone && !km && !from && dist === 150 ? [dist, 0.85 * dist, 0.75 * dist] : [dist];
@@ -341,18 +418,20 @@ for (const r of parse(csv)) {
   }
   const fov = (2 * Math.atan(FILMBACK[1] / 2 / lens) * 180) / Math.PI;
   // Look from the south half (the low November sun behind or beside the camera), bearing by row.
-  const home = b?.bearing ?? Math.PI * (0.25 + 0.5 * hash(r.id)),
-    tgtH = b
-      ? b.what === 'column'
-        ? Math.round(col.top / 2)
-        : b.what === 'base'
-          ? 90
-          : b.aim
-      : drone
-        ? 0
-        : what === 'crater' && /floor|up the|walls/.test(vis)
-          ? 25
-          : 2;
+  const home = real?.bearing ?? b?.bearing ?? Math.PI * (0.25 + 0.5 * hash(r.id)),
+    tgtH = real
+      ? real.aim
+      : b
+        ? b.what === 'column'
+          ? Math.round(col.top / 2)
+          : b.what === 'base'
+            ? 90
+            : b.aim
+        : drone
+          ? 0
+          : what === 'crater' && /floor|up the|walls/.test(vis)
+            ? 25
+            : 2;
   const speed = Number(cam.match(/(\d+(?:\.\d+)?) m\/s/)?.[1] ?? 0.6),
     deg = Number(cam.match(/(\d+) deg/)?.[1] ?? 5) * (Math.PI / 180),
     travel = speed * dur;
@@ -402,7 +481,7 @@ for (const r of parse(csv)) {
   // among the fields frames a part of them, and a subject wider than the frame would put the camera inside it).
   const sizeAt = (d) =>
     Math.min(
-      b?.what === 'column' ? Math.round(col.width) : b?.what === 'base' ? 300 : SIZES[what],
+      real ? real.size : b?.what === 'column' ? Math.round(col.width) : b?.what === 'base' ? 300 : SIZES[what],
       Math.round(d * (FILMBACK[0] / lens)),
     );
   // The first clear camera, else the least blocked; checked at the move's start, middle and end.
@@ -461,7 +540,16 @@ for (const r of parse(csv)) {
       }
     return best;
   };
-  let best = await search(steps, false);
+  // A row placed on the physics crater keeps its place: its sight is the dig's, which the sight scene does not hold.
+  let best = real
+    ? {
+        keys: move(home, 0, dist),
+        turn: 0,
+        lift: 0,
+        distance: dist,
+        clearance: { clear: true, subject: null, foreground: null, centre: null, lens: null },
+      }
+    : await search(steps, false);
   // Blocked from the row's distance at every turn and lift: step in towards the subject, the farthest clear one first.
   if (!best.clearance.clear) {
     const nearer = APPROACH.map((f) => Math.round(f * dist)).filter(

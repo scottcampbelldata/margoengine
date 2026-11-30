@@ -215,6 +215,29 @@ test("given the ground, fauld-blast's crater throws its blocks: secondaries wher
   // The same ground for the same releases (seeded).
   const again = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 });
   assert.deepEqual(again.secondaries.craters, pits);
+  // One block in five is the store's white gypsum, drawn with the library's gypsum blocks (rock_07's dark scan cannot be
+  // tinted white).
+  const white = dig.landed.filter((_, i) => blast.fauldGypsum(i)).length;
+  assert.equal(white, Math.ceil(dig.landed.length / 5));
+});
+
+test('regression: fr062 and fr065 are framed on the physics crater, inside its bowl and at a gypsum block it landed', () => {
+  // Framed on the old crater model, fr062 looked from 2 m into the bowl's floor and fr065 at bare floor where no block lands.
+  const shot = (id) =>
+    JSON.parse(readFileSync(new URL(`../../../tools/shot/shots/fauld-${id}.json`, import.meta.url), 'utf8'));
+  const inside = shot('fr062'),
+    gypsum = shot('fr065'),
+    [p0] = inside.tracks[0].keys,
+    centre = [2.75, -1.25];
+  // The camera stands in the bowl (radius 131 m) and looks across it at its far wall, past the centre.
+  const r = (p) => Math.hypot(p[0] - centre[0], p[2] - centre[1]);
+  assert.ok(r(p0.position) < 60 && r(p0.target) > 80 && r(p0.target) < 131, `${r(p0.position)} m, ${r(p0.target)} m`);
+  // fr065 looks at a 2 to 2.6 m block about 200 m out (the dig keeps blocks of 2 m and up), from 3.5 of its widths.
+  const [g0] = gypsum.tracks[0].keys,
+    d = Math.hypot(g0.position[0] - g0.target[0], g0.position[2] - g0.target[2]);
+  assert.ok(gypsum.shot.subject.size >= 2 && gypsum.shot.subject.size <= 2.6, `${gypsum.shot.subject.size} m`);
+  assert.ok(r(gypsum.shot.subject.target) > 150 && r(gypsum.shot.subject.target) < 300);
+  assert.ok(Math.abs(d / (3.5 * gypsum.shot.subject.size) - 1) < 0.1, `${d} m off`);
 });
 
 test('fauld-blast shares the world, holds the two releases 1.6 s apart and checks its film time before building', async () => {

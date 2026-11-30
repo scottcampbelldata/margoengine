@@ -393,6 +393,8 @@ export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly dust?: boolean | 'sand' | 'fines';
 }): Promise<FauldExplosionFlow>;
 
+export const fauldGypsum: (index: number) => boolean;
+
 export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {
     readonly height: (x: number, z: number) => number;
     readonly grid: FauldMudGrid;

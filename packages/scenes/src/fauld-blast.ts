@@ -26,7 +26,7 @@ import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
-import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig } from './fauld-dig.js';
+import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig, fauldGypsum } from './fauld-dig.js';
 import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge, fauldSurgeDust } from './fauld-surge.js';
@@ -41,7 +41,15 @@ export {
 } from './fauld-surge.js';
 import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
 
-export { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, type FauldDigOptions, fauldDig } from './fauld-dig.js';
+export {
+  FAULD_BLASTS,
+  FAULD_STORE,
+  FAULD_WIND,
+  type FauldDig,
+  type FauldDigOptions,
+  fauldDig,
+  fauldGypsum,
+} from './fauld-dig.js';
 
 export {
   FAULD_CAMERA,
@@ -322,7 +330,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         matrix[14] = r.position[2];
         matrix[15] = 1;
         rocks.setMatrixAt(i, matrix);
-        const gypsum = i % 5 === 0;
+        const gypsum = fauldGypsum(i);
         rocks.setColorAt(i, gypsum ? [0.78, 0.76, 0.7, 1] : [0.36, 0.2, 0.14, 1]);
       }
     };
