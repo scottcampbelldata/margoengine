@@ -727,7 +727,9 @@ console.log(state.since.toFixed(2), state.residual.toFixed(3), SEA_FOAM_DECAY); 
 In a gale the wind tears spume off the breaking crests and carries fine spray over the sea. `Spindrift` draws it over
 open water (Water's `spray` needs `terrain`): drops leave the crests that break by Water's own test, fly down-wind in
 linear drag toward the wind's speed and fall back within a second or two (Andreas 1998; Veron 2015), drawn as streaks
-as long as a 1/48 s shutter sweeps them, and a share of the last slot rises as soft veils of spindrift. None flies
+as long as a 1/48 s shutter sweeps them, and a share of the last slot rises as soft veils of spindrift, each stretched
+along the wind by the surface layer's shear as it ages (`spindriftVeilStretch`: Csanady 1973; Smith 1965) and faded to
+zero at its rim (`spindriftProfile`), so a veil never shows as a round disc (KB-SPINDRIFT-VEILDISC1). None flies
 under 7 m/s; the share of breaking crests that throws spume grows as ((U - 7) / 18)^2 to all of them at 25 m/s. Every
 drop is a function of the wave clock and its seed, so a still at time t is the same at 24 fps, 30 fps or after a seek
 (the clock is read on a 2^-20 s grid, so summed frame deltas land on the seek's instant): `drop(i, eye)` is the vertex

@@ -29,6 +29,14 @@
 //   180 degree shutter at 24 fps sweeps them (1/48 s), each sprite a clump of spume 0.35 to 1.1 m that spreads as it
 //   flies (a crest tears off sheets and ligaments, not single drops: Veron 2015); scattering half isotropic and half a forward Henyey-Greenstein
 //   lobe of g 0.7 (L. G. Henyey and J. L. Greenstein, ApJ 93, 70-83, 1941), albedo 0.9.
+// - Veil shape (KB-SPINDRIFT-VEILDISC1): a puff of fine spray released into the wind's shear stretches along the wind,
+//   its along-wind spread growing as sigma_x = Gamma sigma_z t / sqrt(3) for a shear Gamma = du/dz (G. T. Csanady,
+//   "Turbulent Diffusion in the Environment", Reidel, 1973, ch. 6; F. B. Smith, "The role of wind shear in horizontal
+//   diffusion of ambient particles", Q. J. R. Meteorol. Soc. 91, 318-329, 1965), the surface layer's Gamma = u* / (kappa z)
+//   (von Karman 0.4) with u* = sqrt(Cd) U10 and Cd = (0.75 + 0.067 U10) 1e-3 (J. R. Garratt, "Review of drag coefficients
+//   over oceans and continents", Mon. Weather Rev. 105, 915-929, 1977), held at Powell, Vickery and Reinhold's 2.5e-3
+//   (Nature 422, 279-283, 2003). Until 2026-11-30 a veil drew as a round camera-facing Gaussian cut off at 5 percent of
+//   its peak, so a veil 30 m off showed as a pale flat disc with a rim in front of a hull (the Fitzgerald's fz001).
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, FrameGraph, PassContext } from '@margoengine/core/extension';
 import { MargoError } from '@margoengine/math/errors';
@@ -107,6 +115,30 @@ export interface SpindriftDrop {
   readonly age: number;
 }
 
+/**
+ * How much longer than wide a veil of fine spray `age` seconds old stands along a wind of `speed` m/s at `height`
+ * metres over the sea (floored at 1 m): sqrt(1 + (Gamma age)^2 / 3), the puff's along-wind spread in the surface
+ * layer's shear Gamma = u* / (0.4 z) over its vertical spread (Csanady 1973; Smith 1965), u* = sqrt(Cd) U10 with
+ * Garratt's (1977) Cd, held at 2.5e-3 (Powell, Vickery and Reinhold 2003). The vertex shader draws a veil this long
+ * along the wind as the view sees it.
+ * @example spindriftVeilStretch(24, 2, 3); // about 2.9
+ */
+export function spindriftVeilStretch(speed: number, height: number, age: number): number {
+  const z = Math.max(height, 1),
+    cd = Math.min((0.75 + 0.067 * speed) * 1e-3, 2.5e-3),
+    shear = (Math.sqrt(cd) * speed) / (0.4 * z);
+  return Math.sqrt(1 + (shear * shear * age * age) / 3);
+}
+/**
+ * The opacity profile of a spray sprite at squared radius `r2` (0 at its centre, 1 at its rim), as a share of its
+ * peak: the Gaussian exp(-3 r2) less its value at the rim, so the sprite fades to exactly zero at its edge and shows
+ * no ring, scaled by 1.1866 so it carries the light of the plain Gaussian over the disc. 0 past the rim.
+ * @example spindriftProfile(1); // 0
+ */
+export function spindriftProfile(r2: number): number {
+  return r2 > 1 ? 0 : (Math.exp(-3 * r2) - Math.exp(-3)) * 1.1866;
+}
+
 declare const GPUTextureUsage: { TEXTURE_BINDING: number };
 const UNIFORM_FLOATS = 68;
 const G = 9.81;
@@ -139,7 +171,7 @@ fn skyMean()->vec3f {
  return sum*0.125*u.sky.z;
 }
 ${hashWgsl}
-struct Drop {position:vec3f,velocity:vec3f,size:f32,alpha:f32,veil:f32}
+struct Drop {position:vec3f,velocity:vec3f,size:f32,alpha:f32,veil:f32,age:f32}
 fn drop(ii:u32)->Drop {
  var none:Drop;none.alpha=0.0;
  let side=u32(u.grid.z);let cells=side*side;let slot=ii/cells;let ci=ii%cells;let c=u.grid.y;let t=u.eye.w;
@@ -180,7 +212,7 @@ fn drop(ii:u32)->Drop {
  o.size=select(mix(0.35,1.1,h01(k^0x91u))*(1.0+0.6*age),mix(1.4,3.0,h01(k^0x91u))+0.9*age,veil);
  let fade=smoothstep(0.0,0.06,age)*(1.0-smoothstep(life*0.6,life,age))*select(smoothstep(-0.1,0.4,y-y0),1.0,veil);
  o.alpha=fade*select(0.45,0.12,veil)*u.misc.z*exp(-3.0*d/u.misc.y);
- o.veil=select(0.0,1.0,veil);
+ o.veil=select(0.0,1.0,veil);o.age=age;
  return o;
 }
 struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) alpha:f32,@location(2) light:vec3f}
@@ -195,6 +227,12 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) alp
   let v=p.velocity-view*dot(p.velocity,view);let lv=length(v);
   if(lv>1e-3){axis=v/lv;side=normalize(cross(view,axis));}
   half=vec2f(p.size*0.5,0.5*(p.size+lv*u.forward.w));
+ } else {
+  // A veil stretched along the wind by its shear (spindriftVeilStretch), seen across the view.
+  let wv=vec3f(u.wind.x,0.0,u.wind.y);let v=wv-view*dot(wv,view);let lv=length(v);
+  let z=max(p.position.y-u.misc.x,1.0);let cd=min((0.75+0.067*u.wind.z)*0.001,0.0025);let shear=sqrt(cd)*u.wind.z/(0.4*z);
+  let stretch=sqrt(1.0+shear*shear*p.age*p.age/3.0);
+  if(lv>1e-3){axis=v/lv;side=normalize(cross(view,axis));half.y=p.size*0.5*(1.0+(stretch-1.0)*lv);}
  }
  // Never under 1.5 px across: a smaller drop keeps its light as alpha.
  let px=half.x*2.0*u.look.w/dist;var alpha=p.alpha;
@@ -212,7 +250,8 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) alp
 }
 @fragment fn fragment(i:Out)->@location(0) vec4f {
  let r2=dot(i.uv,i.uv);if(r2>1.0||i.alpha<=0.0){discard;}
- let a=i.alpha*exp(-3.0*r2);
+ // spindriftProfile: the Gaussian less its value at the rim, so the sprite meets its edge at zero, scaled to keep its light.
+ let a=i.alpha*(exp(-3.0*r2)-0.049787068)*1.1866;
  var c=i.light;
  ${encode ? 'c=select(c*12.92,1.055*pow(max(c,vec3f(0.0)),vec3f(1.0/2.4))-0.055,c>vec3f(0.0031308));c=min(c,vec3f(1.0));' : ''}
  return vec4f(c*a,a);

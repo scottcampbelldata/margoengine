@@ -70,6 +70,10 @@ export interface SpindriftOptions {
     };
 }
 
+export function spindriftProfile(r2: number): number;
+
+export function spindriftVeilStretch(speed: number, height: number, age: number): number;
+
 // Not exported from this entry, but used by the exports above:
 
 interface WaterSea {
