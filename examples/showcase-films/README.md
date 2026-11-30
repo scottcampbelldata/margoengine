@@ -137,7 +137,7 @@ root instead (the prepare scripts take the folder as an argument).
 
 ## Running the films
 
-Build packages with `npm run build:packages` from the verified public main base. With the repository examples server running, open `/examples/showcase-films/<film>.html` using the matching `*.shot.json` filename without its extension. Add `?backend=webgl2` to run a film on the WebGL2 compatibility layer (WebGPU is the default). The interactive player is silent. The exported films have individually edited stereo mixes.
+Build packages with `npm run build:packages` from the verified public main base. With the repository examples server running, open `/examples/showcase-films/<film>.html` using the matching `*.shot.json` filename without its extension. Add `?backend=webgl2` to run a film on the WebGL2 compatibility layer (WebGPU is the default). The interactive player is silent. The exported films have individually edited stereo mixes. Each shot file renders its canvas at twice the frame (`supersample` 2) with 4x MSAA (Last Tram one sample while KB-WEATHER-RAINREPEAT1 is open), and lays the captions and end card over the frame after the resolve (`page.overlay`, docs/shots.md).
 
 From the repository root, build each H.264/AAC master and its phone copy. On Windows, install Chrome and put FFmpeg on PATH. The capture scripts render every frame with Margo and use the browser's H.264 encoder.
 

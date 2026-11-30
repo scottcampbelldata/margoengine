@@ -801,6 +801,17 @@ one warning over two frames; exactly the need or no limit: traced, no warning; a
 copy per level runs in order; at the full level no copy). Missing: a run on a real OpenGL ES or Direct3D 11 class
 device.
 
+### Section 5 evidence: the showcase films render at 2x with 4x MSAA (examples/showcase-films, 2026-11-29)
+
+Every showcase film's shot file sets `supersample` 2 and `msaa` 4 (Last Tram `msaa` 1 while KB-WEATHER-RAINREPEAT1 is
+open), guarded by `tests/showcase-film-capture.test.js`. One still a film, main's settings (1.5x, one sample) to 2x
+and 4x, `speckle()` ppm (RTX A6000): Above the Treeline edge 27.1 to 5.8, Inside the Concert Hall 15.5 to 1.0, Inside
+the Turbofan 3.4 to 1.0, The Paper Aviary 23.7 to 3.4, Lantern Courier, Robot Cell, The Kiln Shift, The Observatory
+Dome and The Village unchanged (0 to 1.0), Last Tram 61.9 to 66.7 (rain streaks); each of those ten repeats byte for
+byte at 2x and 4x except Last Tram. Missing: the seven films whose prepared inputs (Grant Park photographs, NASA
+meteorite scan, studio splats, Antelope Valley imagery, missing glTF downloads) are not on this machine, and The Voxel
+Night Shop, whose path-traced still passes 15 minutes on main too.
+
 ### Section 5 evidence: captions and cards are laid over the shot after its resolve (tools/shot, ui, KB-SHOT-RESOLVE3a, 2026-11-29)
 
 A film's captions and end card were `@margoengine/ui` labels drawn into the supersampled canvas, so the resolve's cubic

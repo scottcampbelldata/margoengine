@@ -121,6 +121,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   phase reading two frames; or the 64-bit build (rapier-parity B-02), which has no shift at all. Until then `recenter` stays
   opt-in and `locality.test.js` passes with it off. Filing only: no owner has taken it.
 
+### Open 2026-11-29: Last Tram's rain at 4x MSAA draws other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
+
+- **Repro:** Last Tram's `roof` still at `msaa` 4, `supersample` 2, rendered twice (`node tools/shot/cli.mjs <shot> --stills`,
+  RTX A6000, WebGPU): 52 pixels differ by one level, every one on a rain streak (bounding box 319, 299 to 503, 439);
+  the other ten films that load on this machine repeat byte for byte at the same settings.
+- **Cause (likely, the class of KB-SCATTER-COVERREPEAT1 and KB5700f):** `@margoengine/sky/weather`'s `Weather` draws its
+  26,000 rain streaks (`opacity` 0.31) blended by over in one draw, and the streaks overlap; NVIDIA blends fragments
+  that overlap within one draw at 4x in another order from render to render. Not yet proven on a raw-API page.
+- **Held:** `last-tram.shot.json` keeps `msaa` 1 (at `supersample` 2) while this is open
+  (`tests/showcase-film-capture.test.js`).
+- **Next:** on a multisampled target, draw the streaks' coverage by alpha to coverage, as `coverState` does for
+  GrassScatter (Akeley 1993), judged against the blended streaks by eye, with a two-render repeat test.
+
 ### Open 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 
 - **Repro:** `packages/physics/tests/motor-joint.test.js` "a motor joint holds a body at its offset against gravity, sagging

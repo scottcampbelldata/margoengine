@@ -16,6 +16,7 @@
     "fps": 24,
     "seconds": 90,
     "msaa": 1,
+    "supersample": 2,
     "tier": "high",
     "kit": null,
     "subframes": 1,
