@@ -30,6 +30,7 @@ export interface BodyLoad {
     readonly depth: number;
     readonly buoyancy: Vec3;
     readonly force: Vec3;
+    readonly plate?: PlateLoad;
     readonly waves?: BodyWaves;
 }
 
@@ -352,6 +353,7 @@ export interface LoadBody {
     readonly radiationResonances?: readonly LoadRadiationResonance[];
     readonly coupledRadiation?: LoadCoupledRadiationProfile;
     readonly pressureModel?: 'compact' | 'surface';
+    readonly plate?: boolean | Partial<PlateLawCoefficients>;
     readonly windage?: number;
     readonly sea?: LoadWater;
 }
@@ -555,6 +557,24 @@ export type LoadWater = Pick<SeaSurface, 'elevation' | 'water' | 'density'>;
 export interface MemberLoad {
     force: Vec3;
     lift: number;
+}
+
+export const PLATE_LAW: Readonly<PlateLawCoefficients>;
+
+export interface PlateLawCoefficients {
+    readonly translationalLift: number;
+    readonly rotationalLift: number;
+    readonly edgeDrag: number;
+    readonly faceDrag: number;
+    readonly spinDragLinear: number;
+    readonly spinDragQuadratic: number;
+}
+
+export interface PlateLoad {
+    readonly angleOfAttack: number;
+    readonly lift: number;
+    readonly centreOfPressure: number;
+    readonly power: number;
 }
 
 export class PrescribedWakeWork implements Solver<undefined> {

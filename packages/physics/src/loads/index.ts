@@ -38,6 +38,7 @@ export type { LoadRadiationMode, LoadRadiationResonance } from './radiation.js';
 export * from './shapes.js';
 export * from './segments.js';
 export * from './solver.js';
+export { PLATE_LAW, type PlateLawCoefficients } from '../falling/plate-law.js';
 export * from './surge-wake.js';
 export * from './swim-drag.js';
 export * from './taut-mooring.js';

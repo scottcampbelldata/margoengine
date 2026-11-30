@@ -6,7 +6,7 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
+### Fixed 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
 
 - **Repro:** a steel hatch cover, box half extents [7.3, 0.0079, 1.75] m, 6,350 kg, rotated 0.18 rad about its long axis,
   released at y = -10 m in still fresh water (`sea: { elevation: () => 0, density: 1000, water: <still flow> }`), a
@@ -23,11 +23,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   It has no lift and no moment from a centre of pressure that sits off the centre of mass (the file has neither term),
   so nothing turns a tilted plate to or from broadside, and the push across it has a sideways part that nothing opposes
   except the small in-plane drag, which is what sets the 8 m/s slide.
-- **Not fixed here:** a pitching moment and lift for a flat plate is a feature (the quasi-steady plate law of
-  `physics/falling`, in a compact load's frame), not a small fix. The Reynolds number here is about 4 million; the
-  Andersen model was measured at about 100 to 1,000, so even `FallingSolver`'s flutter is an extrapolation, not a
-  measured match. For the film, drive the pieces that flutter with `FallingSolver`'s pose or add the plate law to
-  `loads`; it needs a maintainer decision.
+- **Fix:** a plate law for compact bodies, `LoadBody.plate` (`true` or coefficients), in `loads/solver.ts` with the force
+  law shared with `physics/falling` in `falling/plate-law.ts` (one `PLATE_LAW` of defaults for both). In the plate's
+  chord-normal plane it takes Andersen, Pesavento and Wang's (J. Fluid Mech. 541, 65-90, 2005, Eqs. 3.7-3.9, read from
+  the paper) drag, circulation lift and pitch damping; from the body's added masses A it adds Kirchhoff's Munk couple
+  (A v) x v and the turning added mass's force -(w x A v - A (w x v)) (Lamb, "Hydrodynamics", Art. 124), which move the
+  centre of pressure with the angle of attack and do no work; the same strip law turned damps a turn about the chord
+  (without it the Munk couple of a slide along the span tumbled the plate end over end against only the viscous torque);
+  and the rotational added inertia defaults to the elliptic strip's about span and chord. The repro with `plate: true`
+  now reverses its pitch 30 times in 90 s (FallingSolver 33), makes -0.05 net turns (-0.07), drifts 14.9 m across
+  (10.3 m) and sinks 22.8 m (23.1 m); without the option it still slides 714 m. Its energy plus the drag's work holds to
+  2.6 percent over 40 s at 60 Hz. At the hatch cover's Reynolds number of about 4 million the law (fitted at about 100 to
+  1,000) is extrapolated, in both solvers: the match is of character, not of a measured fall.
+- **Regression:** `packages/physics/tests/coupling/loads-plate.test.js`.
 
 ### Fixed 2026-11-30: a thin plate got a negative or refused added mass (KB-LOADS-THINPLATE1, physics/loads; found by the Fitzgerald film lane, G3)
 

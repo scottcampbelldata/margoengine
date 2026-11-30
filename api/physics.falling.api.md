@@ -127,6 +127,17 @@ export interface FallingWorkerWork {
     readonly simdStatePairs: number;
 }
 
+export const PLATE_LAW: Readonly<PlateLawCoefficients>;
+
+export interface PlateLawCoefficients {
+    readonly translationalLift: number;
+    readonly rotationalLift: number;
+    readonly edgeDrag: number;
+    readonly faceDrag: number;
+    readonly spinDragLinear: number;
+    readonly spinDragQuadratic: number;
+}
+
 export function fallingBoundaryFromPhysics(physics: Physics, cell?: Vector): FallingBoundary;
 
 // Not exported from this entry, but used by the exports above:

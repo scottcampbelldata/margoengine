@@ -36,6 +36,7 @@ import {
 } from './world/solver.js';
 
 export { type FallingBoundary, type FallingHit, fallingBoundaryFromPhysics } from './falling/boundary.js';
+export { PLATE_LAW, type PlateLawCoefficients } from './falling/plate-law.js';
 export type { FallingWorkCounts, FallingWorkerWork } from './falling/kernel.js';
 export type {
   FallingBladeSection,

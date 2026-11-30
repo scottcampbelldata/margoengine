@@ -16,6 +16,7 @@
 // State: the wake oscillators. Couple it before the rigid solver: `world.couple(['loads', 'rigid'], 'staggered')`.
 import { pow } from '@margoengine/math/pinned';
 import { invalidLoad } from './errors.js';
+import { PLATE_LAW, type PlateLawCoefficients, type PlateLawLoad, plateLaw } from '../falling/plate-law.js';
 import type { FlowCell, FlowField, FlowSample, SeaSurface, Wind } from '@margoengine/math/fields';
 import { DEFAULT_GRAVITY, gravityMagnitude } from '@margoengine/math/gravity';
 import { type HullMesh, type WettedLoads, wettedLoads } from '../seakeeping/wetted.js';
@@ -150,6 +151,17 @@ export interface LoadBody {
   readonly coupledRadiation?: LoadCoupledRadiationProfile;
   /** 'surface' integrates incident pressure on a box or closed mesh. Default 'compact' uses a local plane and point acceleration. */
   readonly pressureModel?: 'compact' | 'surface';
+  /**
+   * A flat plate's lift and turning moment (default none): `true`, or the plate law's coefficients to change
+   * ({@link PLATE_LAW}). For a box or ellipsoid whose thinnest axis is the plate's normal, its longest the span and the
+   * other the chord. In the chord-normal plane the drag, the circulation's lift and the pitch damping are Andersen,
+   * Pesavento and Wang's (J. Fluid Mech. 541, 2005, Eqs. 3.7-3.9, the law `physics/falling` uses), and the body's added
+   * masses give the Munk couple and the force of the turning added mass, which together move the centre of pressure
+   * with the angle of attack: so a loose plate flutters or tumbles as it sinks instead of sliding along its own plane.
+   * Its pitch added inertia defaults to the elliptic section's pi rho span (a^2 - b^2)^2 / 8. The law was fitted at
+   * Reynolds numbers of about 100 to 1,000; a ship's hatch cover sinks at about 4 million, where it is extrapolated.
+   */
+  readonly plate?: boolean | Partial<PlateLawCoefficients>;
   /** The wind's drag coefficient on its emerged area. The default follows Reynolds number and shape. */
   readonly windage?: number;
   /**
@@ -252,6 +264,19 @@ interface BodyRuntime {
   readonly mesh: HullMesh | undefined;
   /** The largest waterplane the shape can show in any attitude, m², for the step's stiffness bound. */
   readonly waterplane: number;
+  /** A plate body's law: its coefficients, the shape axes of its chord, normal and span, its semi-chord and span. */
+  readonly plate:
+    | {
+        readonly law: PlateLawCoefficients;
+        readonly chord: number;
+        readonly normal: number;
+        readonly span: number;
+        readonly semiChord: number;
+        readonly length: number;
+        readonly load: PlateLawLoad;
+        last: { angleOfAttack: number; lift: number; centreOfPressure: number; power: number };
+      }
+    | undefined;
   /** What the last step found, for {@link LoadSolver.bodyLoad} and {@link LoadSolver.debugRender}. */
   readonly last: LastLoad;
   /** A closed surface to draw an analytic shape with, body frame about its centre (made on first draw). */
@@ -312,8 +337,25 @@ export interface BodyLoad {
    * acceleration on the added mass, drag and windage.
    */
   readonly force: Vec3;
+  /** A plate body's law at the last step ({@link LoadBody.plate}). */
+  readonly plate?: PlateLoad;
   /** What the body and its own waves traded, for a body with coupled radiation (`floating`'s default). */
   readonly waves?: BodyWaves;
+}
+
+/** What the plate law did at the last step, in the plate's chord-normal plane. */
+export interface PlateLoad {
+  /** The angle of attack of the plate's velocity through the water, rad, in [-pi/2, pi/2]. */
+  readonly angleOfAttack: number;
+  /** The circulation's lift, N, across the relative velocity. */
+  readonly lift: number;
+  /**
+   * Where the turning moment puts the normal force, m along the chord from the centre: the Munk couple and the turning
+   * added mass's moment over the normal force (0 when the normal force is 0).
+   */
+  readonly centreOfPressure: number;
+  /** The rate of work of the plate's drag and pitch damping on the body, W (never above 0). */
+  readonly power: number;
 }
 
 /**
@@ -885,6 +927,119 @@ export class LoadSolver implements Solver<LoadParams> {
     for (let i = 0; i < members.length; i++) wakes[2 * i] = 2;
   }
 
+  /**
+   * A plate body's law in its chord-normal plane (KB-LOADS-PLATEFALL1): the drag, lift and pitch damping of the plate law,
+   * the drag and damping held at the end-of-step velocity as the compact drag is, and from the added masses A the Munk
+   * couple (A v) x v and the turning added mass's force -(w x (A v) - A (w x v)), v the body's velocity through the water.
+   * Those two terms are Kirchhoff's for a body in potential flow (Lamb, "Hydrodynamics", Art. 124; APW 2005, Eqs. 3.1-3.3),
+   * and they do no work: with the lift (across v), the energy of body and carried water changes only by the drag's work.
+   */
+  private plateLoad(
+    b: BodyRuntime,
+    plate: NonNullable<BodyRuntime['plate']>,
+    axesWorld: readonly [Vec3, Vec3, Vec3],
+    vr: Vec3,
+    w: Vec3,
+    mass: number,
+    rho: number,
+    submerged: number,
+    wet: number,
+    dt: number,
+    force: Vec3,
+    torque: Vec3,
+    added: Vec3,
+    spinInertia: Vec3,
+  ): void {
+    const c = axesWorld[plate.chord]!,
+      n = axesWorld[plate.normal]!,
+      s = cross(c, n),
+      v: Vec3 = [-vr[0], -vr[1], -vr[2]],
+      u = dot(v, c),
+      across = dot(v, n),
+      spin = dot(w, s);
+    // The linear damping's rate U / a, U = sqrt(|m - rho V| g / (pi rho a span)), the falling kernel's time unit.
+    const a = plate.semiChord,
+      rate = Math.sqrt((Math.abs(mass - rho * submerged) * this.g) / (Math.PI * rho * plate.length * a)) / a;
+    const law = { ...plateLaw(plate.law, u, across, spin, a, plate.length, rho, rate, plate.load) },
+      drag = law.drag * wet,
+      pitch = law.torque * wet;
+    added[plate.chord]! += dt * drag;
+    added[plate.normal]! += dt * drag;
+    if (spin !== 0) spinInertia[plate.span] = (-dt * pitch) / spin;
+    // A turn about the chord swings the span broadside through the water: the same strip law turned (the span as its
+    // chord, the chord as its span) damps it. Without it the Munk couple of a slide along the span (A_n v_n v_s) turns
+    // the plate about its chord against only the viscous torque, and it tumbles end over end.
+    const half = plate.length / 2,
+      roll = dot(w, c),
+      rollRate = Math.sqrt((Math.abs(mass - rho * submerged) * this.g) / (Math.PI * rho * 2 * a * half)) / half,
+      rolled = wet * plateLaw(plate.law, 0, 0, roll, half, 2 * a, rho, rollRate, plate.load).torque;
+    if (roll !== 0) spinInertia[plate.chord] = (-dt * rolled) / roll;
+    // The water this step carries, A v, and A (w x v), in world axes.
+    const carried: Vec3 = [0, 0, 0],
+      turned: Vec3 = [0, 0, 0],
+      wv = cross(w, v);
+    for (let i = 0; i < 3; i++) {
+      const e = axesWorld[i]!,
+        A = b.addedMass[i]! * rho * submerged,
+        along = A * dot(v, e),
+        turning = A * dot(wv, e);
+      for (let k = 0; k < 3; k++) {
+        carried[k]! += along * e[k]!;
+        turned[k]! += turning * e[k]!;
+      }
+    }
+    const munk = cross(carried, v),
+      swing = cross(w, carried);
+    for (let k = 0; k < 3; k++) {
+      force[k]! += wet * (law.chord * c[k]! + law.normal * n[k]!) - swing[k]! + turned[k]!;
+      torque[k]! += pitch * s[k]! + rolled * c[k]! + munk[k]!;
+    }
+    const normal = wet * law.normal + dot(turned, n) - dot(swing, n);
+    plate.last = {
+      angleOfAttack: law.angle,
+      lift: wet * law.lift,
+      centreOfPressure: normal !== 0 ? dot(munk, s) / normal : 0,
+      power: plate.last.power - drag * (u * u + across * across) + pitch * spin + rolled * roll,
+    };
+  }
+
+  /** A plate body's law and axes ({@link LoadBody.plate}), or undefined for a body without one. */
+  private preparePlate(
+    spec: LoadBody,
+    axes: Vec3,
+    box: Vec3 | undefined,
+    mesh: HullMesh | undefined,
+    capsule: CapsuleDimensions | undefined,
+  ): BodyRuntime['plate'] {
+    const given = spec.plate;
+    if (given === undefined || given === false) return undefined;
+    if (given !== true && (typeof given !== 'object' || given === null))
+      throw invalidLoad("Invalid plate; pass true or an object of the plate law's coefficients.");
+    if (capsule || (mesh && !box))
+      throw invalidLoad('A plate is a box or an ellipsoid; give the plate a box or ellipsoid shape.');
+    if (spec.pressureModel === 'surface')
+      throw invalidLoad("A plate takes the compact pressure model; leave pressureModel out or choose 'compact'.");
+    const law: PlateLawCoefficients = { ...PLATE_LAW, ...(given === true ? {} : given) };
+    for (const key of Object.keys(PLATE_LAW) as (keyof PlateLawCoefficients)[])
+      if (!(law[key] >= 0 && Number.isFinite(law[key])))
+        throw invalidLoad(`Invalid plate ${key}; pass a finite value of 0 or more.`);
+    const half = box ?? axes,
+      order = [0, 1, 2].sort((i, j) => half[i]! - half[j]!),
+      normal = order[0]!,
+      chord = order[1]!,
+      span = order[2]!;
+    return {
+      law,
+      chord,
+      normal,
+      span,
+      semiChord: half[chord]!,
+      length: 2 * half[span]!,
+      load: { chord: 0, normal: 0, lift: 0, drag: 0, torque: 0, angle: 0 },
+      last: { angleOfAttack: 0, lift: 0, centreOfPressure: 0, power: 0 },
+    };
+  }
+
   /** A body's equivalent ellipsoid, frame and added mass. */
   private prepare(
     spec: LoadBody,
@@ -998,8 +1153,13 @@ export class LoadSolver implements Solver<LoadParams> {
       throw invalidLoad('Invalid hydrodynamic added mass; supply three finite nonnegative coefficients.');
     if (spec.addedInertia !== undefined && spec.addedInertia !== 'ellipsoid' && !Array.isArray(spec.addedInertia))
       throw invalidLoad('Invalid rotational added inertia; give three finite nonnegative m² values or use ellipsoid.');
+    const plate = this.preparePlate(spec, axes, box, mesh, capsule);
     const addedInertia =
-      spec.addedInertia === 'ellipsoid' ? ellipsoidAddedInertia(axes) : ([...(spec.addedInertia ?? [0, 0, 0])] as Vec3);
+      spec.addedInertia === 'ellipsoid'
+        ? ellipsoidAddedInertia(axes)
+        : spec.addedInertia === undefined && plate
+          ? plateAddedInertia(plate, box ?? axes, volume)
+          : ([...(spec.addedInertia ?? [0, 0, 0])] as Vec3);
     if (
       addedInertia.length !== 3 ||
       !addedInertia.every((coefficient) => coefficient >= 0 && Number.isFinite(coefficient))
@@ -1056,6 +1216,7 @@ export class LoadSolver implements Solver<LoadParams> {
       capsule,
       mesh,
       waterplane: largestWaterplane(axes, box, capsule),
+      plate,
       nativeRow: -1,
       nativeLifted: false,
       dragRow: -1,
@@ -1390,6 +1551,7 @@ export class LoadSolver implements Solver<LoadParams> {
     let added: Vec3 = [0, 0, 0];
     const spinInertia: Vec3 = [0, 0, 0];
     let flow: Vec3 = [0, 0, 0];
+    if (b.plate) b.plate.last = { angleOfAttack: 0, lift: 0, centreOfPressure: 0, power: 0 };
     if (wet > 0 && dragRow >= 0) {
       // The native batch took this body's drag (dragNative): the same operations, the spin torques added here in order.
       const out = regionWords(this.host.memory, this.drag!.output) as Float64Array,
@@ -1438,8 +1600,18 @@ export class LoadSolver implements Solver<LoadParams> {
       // Use the actual projection normal to each principal axis and the local relative speed.
       const geometry = b.dragGeometry;
       const given = b.spec.drag;
+      const plate = b.plate;
       for (let i = 0; i < 3; i++) {
         const axis = axesWorld[i]!;
+        // A plate's chord and normal drag and its pitch damping are the plate law's, below.
+        if (plate && i !== plate.span) {
+          // About the normal the compact viscous torque; about the chord the plate law's pitch damping, below.
+          const spin = dot(w, axis),
+            m = i === plate.normal ? compactSpinTorque(geometry, i, spin, wet, rho, this.nu, b.spec.spinDrag) : 0;
+          if (spin !== 0) spinInertia[i] = (-dt * m) / spin;
+          for (let k = 0; k < 3; k++) torque[k]! += m * axis[k]!;
+          continue;
+        }
         const area = compactDragArea(
           geometry,
           speed,
@@ -1452,7 +1624,8 @@ export class LoadSolver implements Solver<LoadParams> {
         const damping = 0.5 * rho * area * wet * speed;
         const spin = dot(w, axis);
         const f = damping * dot(vr, axis);
-        const m = compactSpinTorque(geometry, i, spin, wet, rho, this.nu, b.spec.spinDrag);
+        const m = plate ? 0 : compactSpinTorque(geometry, i, spin, wet, rho, this.nu, b.spec.spinDrag);
+        if (plate) plate.last.power -= damping * dot(vr, axis) * dot(vr, axis);
         // Freeze the positive slip and spin coefficients, then hold the resulting
         // drag at the end-of-step velocity. This keeps a strong drag from reversing a light body.
         added[i]! += dt * damping;
@@ -1462,6 +1635,7 @@ export class LoadSolver implements Solver<LoadParams> {
           torque[k]! += m * axis[k]!;
         }
       }
+      if (plate) this.plateLoad(b, plate, axesWorld, vr, w, mass, rho, submerged, wet, dt, force, torque, added, spinInertia);
     }
     const wind = this.wind;
     if (wind) {
@@ -1662,7 +1836,8 @@ export class LoadSolver implements Solver<LoadParams> {
     for (const b of this.bodies) {
       b.dragRow = -1;
       const pose = b.pose;
-      if (!pose || b.nativeRow < 0) continue;
+      // A plate's drag is the plate law's, taken with its lift in loadBody.
+      if (!pose || b.nativeRow < 0 || b.plate) continue;
       const submerged = this.submergedNative(b);
       if (!(submerged / b.volume > 0)) continue;
       const { v, w, cm, centre, axesWorld, surface } = pose,
@@ -2469,6 +2644,7 @@ export class LoadSolver implements Solver<LoadParams> {
       depth: l.depth,
       buoyancy: [l.buoyancy[0], l.buoyancy[1], l.buoyancy[2]],
       force: [l.force[0], l.force[1], l.force[2]],
+      ...(b.plate && { plate: { ...b.plate.last } }),
       ...(b.waves && {
         waves: {
           settled: b.waves.settled,
@@ -2540,6 +2716,21 @@ export class LoadSolver implements Solver<LoadParams> {
 }
 
 /** The largest horizontal section of the shape in any attitude, m²: an ellipsoid's or box's two largest axes, a capsule lying down. */
+/**
+ * A plate's rotational added inertia per displaced kilogram, m^2: the elliptic section's pi rho l (a^2 - b^2)^2 / 8 (APW
+ * 2005, section 3) about its span (a the semi-chord, l the span) and, the same strip turned, about its chord (a the
+ * semi-span, l the chord); none about its normal.
+ */
+function plateAddedInertia(plate: NonNullable<BodyRuntime['plate']>, half: Vec3, volume: number): Vec3 {
+  const a = half[plate.chord]!,
+    b = half[plate.normal]!,
+    l = half[plate.span]!,
+    out: Vec3 = [0, 0, 0];
+  out[plate.span] = (Math.PI * 2 * l * (a * a - b * b) * (a * a - b * b)) / (8 * volume);
+  out[plate.chord] = (Math.PI * 2 * a * (l * l - b * b) * (l * l - b * b)) / (8 * volume);
+  return out;
+}
+
 function largestWaterplane(axes: Vec3, box: Vec3 | undefined, capsule: CapsuleDimensions | undefined): number {
   if (capsule)
     return Math.max(

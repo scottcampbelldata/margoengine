@@ -7864,7 +7864,24 @@ for the righting torque and computes viscous spin drag separately from translati
   - rotational added inertia with `addedInertia: 'ellipsoid'` or three measured m² per displaced kg values along the shape axes. The default is zero. `radiation` supplies passive Cummins modes as `{axis, strength, decayTime}`. A mode contributes `strength * exp(-t / decayTime)` to the radiation kernel. `radiationResonances` supplies band-pass modes as `{axis, strength, frequency, decayRate}`. Axes 0–2 are translation and 3–5 are rotation. Both lists default to empty. Use the same fixed world rate throughout the load group and coefficients for the body and draft;
   - drag on the actual principal projections, from Morrison's sphere correlation or the Hölzer–Sommerfeld shape law, with optional `drag` coefficients. A capsule uses its circular and stadium projections for drag and its second-moment-equivalent ellipsoid for default added mass and optional rotational added inertia;
   - independent rotational viscous torque. `spinDrag` scales it, default 1;
-  - windage at the area centroid of the emerged silhouette. `windage` overrides the shape- and Reynolds-dependent coefficient.
+  - windage at the area centroid of the emerged silhouette. `windage` overrides the shape- and Reynolds-dependent coefficient;
+  - with `plate: true` (or the coefficients to change, as `PLATE_LAW`'s), a flat plate's lift and turning moment: a box or ellipsoid whose thinnest axis is the plate's normal, its longest the span and the other the chord. In the chord-normal plane the drag, the circulation's lift and the pitch damping are Andersen, Pesavento and Wang's quasi-steady law (J. Fluid Mech. 541, 2005, Eqs. 3.7-3.9, the one `FallingSolver` uses), and the added masses give the Munk couple and the force of the turning carried water, which move the centre of pressure with the angle of attack. A turn about the chord is damped by the same strip law turned. The rotational added inertia defaults to the elliptic strip's about the span and the chord. So a loose plate flutters or tumbles as it sinks instead of sliding along its own plane: the Fitzgerald film's 14.6 by 3.5 m, 6.35 t hatch cover reverses its pitch 30 times in 90 s and sinks 23 m (`FallingSolver`: 33 and 23 m), where the compact drag alone slid 714 m. `bodyLoad(i).plate` reads the angle of attack, the lift, the centre of pressure and the drag's power. The law was fitted at Reynolds numbers of about 100 to 1,000; a hatch cover sinks at about 4 million, where it is extrapolated.
+
+```js
+import { Physics } from 'margoengine/physics';
+import { LoadSolver } from 'margoengine/physics/loads';
+import { PhysicsWorld, RigidSolver } from 'margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+const half = [0.5, 0.005, 0.25]; // a 1 by 0.5 m steel sheet, its long side along x, tilted 0.2 rad
+const sheet = physics.addBody(null, { position: [0, -5, 0], rotation: [Math.sin(0.1), 0, 0, Math.cos(0.1)], colliders: { shape: 'box', halfExtents: half, mass: 39 } });
+const still = { medium: 'water', cell: [0, 0, 0], sample: (x, y, z, t, out) => (out.velocity.fill(0), (out.density = 1000), (out.temperature = 288), out) };
+const loads = new LoadSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolver(), { physics }).add(loads, { sea: { cell: [0, 0, 0], density: 1000, elevation: () => 0, water: still }, bodies: [{ row: sheet.row, shape: { box: half }, plate: true }] }).couple(['loads', 'rigid'], 'staggered');
+for (let f = 1; f <= 120; f++) world.advance(f);
+console.log(loads.bodyLoad(0).plate.power <= 0); physics[Symbol.dispose](); // true
+```
 - **Members** (`members: [{from, to, diameter, row?}]`): Morison's equation over the clipped wetted length. Set `period` to the dominant harmonic in seconds (default 8) or `Infinity` for steady water. The default `coefficients: 'dnv'` uses the peak orbital speed with DNV and White for roughness (`roughness`, default 5e-5 m) and Reynolds effects. `coefficients: 'sarpkaya-1976'` uses a smooth cylinder (roughness 0) and measured in-line coefficients over the laboratory range. A member takes Eames's tangential drag, and with `vortex: {strouhal, lift}` sheds vortices through Facchinetti's wake oscillator, its lift swinging at St U / D. A member on no `row` is fixed, a pile, and `memberLoad(i)` reports what it takes.
 - **The water** (`sea`): a `SeaSurface`, or any `{elevation, water, density}` such as a flood's (`{elevation: (x, z) => shallow.sample(x, z).surface, water: shallow.flow, density: 1000}`). Add `flows` for currents and races (`ShipSolver.water`) and `wind` for windage.
 

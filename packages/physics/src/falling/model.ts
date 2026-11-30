@@ -1,6 +1,7 @@
 import type { MargoError } from '@margoengine/math/errors';
 import { cos, hypot, sin } from '@margoengine/math/pinned';
 import { fallingError } from './errors.js';
+import { PLATE_LAW } from './plate-law.js';
 
 export type Vector = readonly [number, number, number];
 export type Rotation = readonly [number, number, number, number];
@@ -273,7 +274,7 @@ export function prepareFalling(body: FallingBody, gravity: Vector, sectionStart:
       throw fallingError(
         'Plate cross section exceeds its domain. Use positive chord and thickness no larger than the chord.',
       );
-    const edgeDrag = scalar(body.edgeDrag ?? 0.4, 'Plate edge drag', true);
+    const edgeDrag = scalar(body.edgeDrag ?? PLATE_LAW.edgeDrag, 'Plate edge drag', true);
     const crossSection = Math.PI * a * b;
     parameters.push(
       crossSection * span,
@@ -282,12 +283,12 @@ export function prepareFalling(body: FallingBody, gravity: Vector, sectionStart:
       b,
       span,
       inertia,
-      scalar(body.translationalLift ?? 1.2, 'Plate translational lift', true),
-      scalar(body.rotationalLift ?? Math.PI, 'Plate rotational lift', true),
+      scalar(body.translationalLift ?? PLATE_LAW.translationalLift, 'Plate translational lift', true),
+      scalar(body.rotationalLift ?? PLATE_LAW.rotationalLift, 'Plate rotational lift', true),
       edgeDrag,
-      scalar(body.faceDrag ?? 2.4, 'Plate face drag', true),
-      scalar(body.spinDragLinear ?? 0.2, 'Plate linear pitch damping', true),
-      scalar(body.spinDragQuadratic ?? 0.2, 'Plate quadratic pitch damping', true),
+      scalar(body.faceDrag ?? PLATE_LAW.faceDrag, 'Plate face drag', true),
+      scalar(body.spinDragLinear ?? PLATE_LAW.spinDragLinear, 'Plate linear pitch damping', true),
+      scalar(body.spinDragQuadratic ?? PLATE_LAW.spinDragQuadratic, 'Plate quadratic pitch damping', true),
     );
     angle = body.angle ?? 0;
     omega = body.angularVelocity ?? 0;
