@@ -290,6 +290,8 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   #rowScratch = new Float32Array(0);
   #shaders = new Map<string, string>();
   #scatterHeight?: GPUTexture;
+  /** The ground plants are rooted in, `rootGround`: the base, cut where the change cuts, never raised by a deposit. */
+  #rootHeight?: GPUTexture;
   #scatterDensity?: GPUTexture;
   #scatterBytes = new Uint8Array(0);
   #plantCovers?: GPUTexture;
@@ -1111,6 +1113,62 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     return [this.#scatterHeight, this.#scatterDensity];
   }
   /**
+   * The ground plants are rooted in: the base heights where the change raises the ground (a crater's blanket, a flood's
+   * mud, ash, a slide's runout, lava) and the changed ones where it cuts, in metres, an `r32float` texture over the same
+   * texels and rectangle as {@link GroundChange.scatterGround}. Plants stood on it keep their roots where they grew, so
+   * the ground laid over them buries them by its depth: a shrub under a blanket deeper than it is tall is gone, a tree
+   * shows what stands above it (`BiomeView.setObjectGround` of @margoengine/biomes stands a view's plants on it).
+   * `height(x, z)` is the same ground on the CPU. Lives while the change is attached (a new one after device restoration).
+   */
+  rootGround(): {
+    heightmap: () => GPUTexture | undefined;
+    bounds: readonly [number, number, number, number];
+    height: (x: number, z: number, t?: number) => number;
+  } {
+    const { bounds } = this.scatterGround();
+    return {
+      heightmap: () => this.#rootTexture(),
+      bounds,
+      height: (x, z, t) => {
+        const s = this.sample(x, z, t);
+        return s.height - Math.max(0, s.change);
+      },
+    };
+  }
+  #rootTexture(): GPUTexture | undefined {
+    const device = this.#engine?.gpu;
+    if (this.disposed || !device) return undefined;
+    if (!this.#rootHeight) {
+      const [nx, nz] = this.sides;
+      this.#rootHeight = device.createTexture({
+        size: [nx, nz],
+        format: 'r32float',
+        usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC,
+      });
+      this.#uploadRoot(device, { x0: 0, z0: 0, x1: nx - 1, z1: nz - 1 });
+    }
+    return this.#rootHeight;
+  }
+  /** Writes a rectangle of the root ground: base plus the change where it is a cut. */
+  #uploadRoot(device: GPUDevice, r: GroundRect): void {
+    if (!this.#rootHeight) return;
+    const nx = this.sides[0],
+      width = r.x1 - r.x0 + 1,
+      height = r.z1 - r.z0 + 1,
+      base = this.#base,
+      d = this.#delta,
+      rows = new Float32Array(width * height);
+    for (let j = 0; j < height; j++)
+      for (let i = 0; i < width; i++) {
+        const k = (r.z0 + j) * nx + r.x0 + i;
+        rows[j * width + i] = base[k] + Math.min(0, d[k]);
+      }
+    device.queue.writeTexture({ texture: this.#rootHeight, origin: [r.x0, r.z0] }, rows, { bytesPerRow: width * 4 }, [
+      width,
+      height,
+    ]);
+  }
+  /**
    * The covers plants that survive stand in, for `PlantStates` (`@margoengine/scatter/states`, its `ground` source):
    * an `rgba8unorm` texture of mud, ash, char and wetness at each grid vertex, over the same rectangle as
    * {@link GroundChange.scatterGround}, so a plant left standing at the edge of a burn scar is charred and scorched and
@@ -1162,6 +1220,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   /** Writes a rectangle of the scatter maps: heights (base plus change) and the share of plants kept. */
   #uploadScatter(device: GPUDevice, r: GroundRect): void {
     this.#uploadCovers(device, r);
+    this.#uploadRoot(device, r);
     if (!this.#scatterHeight || !this.#scatterDensity) return;
     const nx = this.sides[0],
       width = r.x1 - r.x0 + 1,
@@ -1418,6 +1477,8 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
     this.#lookBuffer?.destroy();
     this.#terrainTexture?.destroy();
     this.#scatterHeight?.destroy();
+    this.#rootHeight?.destroy();
+    this.#rootHeight = undefined;
     this.#scatterDensity?.destroy();
     this.#plantCovers?.destroy();
     this.#plantCovers = undefined;

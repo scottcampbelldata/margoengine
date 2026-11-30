@@ -791,6 +791,9 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           soil: FAULD_THROWN_SOIL,
         });
       disposers.push(() => change.dispose());
+      // The plants keep their roots where they grew: the blanket and spoil bury them by their depth.
+      view.setObjectGround(change.rootGround().heightmap);
+      disposers.push(() => view.setObjectGround());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
       // The thrown blocks where they came to rest (fauldDig's `landed`), half buried as Fielder and Guest found them: a
       // fifth of them the white gypsum of the store's beds (fauldGypsum), as the library's four gypsum blocks

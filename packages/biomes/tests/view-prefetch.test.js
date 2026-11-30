@@ -278,3 +278,16 @@ for (const started of [false, true])
     assert.equal(f.calls.length, +started, 'queued work never reaches a worker after disposal');
     assert.deepEqual(f.view.streaming, { pending: 0, arrived: 0, plans });
   });
+
+test('a view stands its objects on the ground it is given, and on the terrain again without it', async (t) => {
+  // GroundChange.rootGround's heights keep plants rooted where they grew under a blanket; on the terrain's own heights
+  // they rose onto the 1944 spoil at Fauld and stood whole in it.
+  const { view } = await fixture(t);
+  const own = view.objectGround(),
+    root = { label: 'root ground' };
+  view.setObjectGround(() => root);
+  assert.equal(view.objectGround(), root);
+  view.setObjectGround();
+  assert.equal(view.objectGround(), own);
+  assert.throws(() => view.setObjectGround(5), TypeError);
+});

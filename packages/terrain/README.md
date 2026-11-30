@@ -1676,6 +1676,11 @@ engine.start();
   before the first frame. Dispose the scatter before the change (the maps go with it). Plants left standing at the edge
   of a cover take its char, ash and mud through `change.plantCovers()` (`{covers, bounds}`, rgba8 mud, ash, char and
   wetness per grid vertex) as the `ground` source of a `PlantStates` map (`@margoengine/scatter/states`).
+- Plants buried where they grew: `change.rootGround()` (`{heightmap, bounds, height(x, z)}`) is the ground plants are
+  rooted in, the base where the change raises the ground and the cut where it cuts, in metres over the same texels.
+  Stood on it (`BiomeView.setObjectGround` of `@margoengine/biomes`), plants keep their roots while a crater's blanket,
+  mud or ash rises round them, and the terrain hides what it buries: a shrub under a blanket deeper than it is tall
+  wholly, a tree up to the blanket's depth.
 
   ```ts
   import {Engine, box} from 'margoengine/core';

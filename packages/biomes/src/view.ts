@@ -790,6 +790,8 @@ export class BiomeView implements Disposable {
   /** Distance within which small plants, rocks and props are drawn (BiomeObjects' near radius). */
   readonly #near: number;
   #textures?: { device: GPUDevice; height: GPUTexture; weights: GPUTexture[]; tint?: GPUTexture };
+  /** The ground the objects and detail plants stand on, when it is not the terrain's own (`setObjectGround`). */
+  #objectGround?: () => GPUTexture | undefined;
   #off: () => void;
   #offObjects?: () => void;
   /** With `seasons`: the CPU copy of the tint texture, its repaint (on attach and each `seasons.set`) and the remover. */
@@ -1292,7 +1294,7 @@ export class BiomeView implements Disposable {
         }
         view.#objects = await held.run(() =>
           BiomeObjects.attach(engine, placement, {
-            heightmap: () => view.#textures?.height,
+            heightmap: () => view.objectGround(),
             // Height texels sit on the world's grid corners: the rectangle their centres cover is half a texel wider.
             bounds,
             radius: options.radius ?? 1000,
@@ -2252,6 +2254,26 @@ export class BiomeView implements Disposable {
   /** The stored objects and detail the view draws (`count`, `gpuBytes`, `dropped`), or undefined with `objects: false`. */
   get objects(): import('@margoengine/biomes/objects').BiomeObjects | undefined {
     return this.#objects;
+  }
+
+  /**
+   * Stands the view's objects and detail plants on `heightmap` (metres, the terrain heightmap's texels and rectangle)
+   * instead of the terrain's own heights, or back on them with none. Given `GroundChange.rootGround().heightmap` of
+   * @margoengine/terrain/ground-change, the plants keep their roots where they grew while the ground the change lays
+   * over them (a crater's blanket, a flood's mud, ash) rises round them: the terrain hides what it buries, a shrub under a
+   * blanket deeper than it is tall wholly, a tree up to the blanket's depth.
+   * @example
+   * view.setObjectGround(change.rootGround().heightmap);
+   */
+  setObjectGround(heightmap?: () => GPUTexture | undefined): void {
+    if (heightmap !== undefined && typeof heightmap !== 'function')
+      throw new TypeError('BiomeView setObjectGround takes a function returning the height texture, or nothing');
+    this.#objectGround = heightmap;
+  }
+
+  /** The height texture the objects and detail plants stand on this frame (`setObjectGround`, else the terrain's own). */
+  objectGround(): GPUTexture | undefined {
+    return this.#objectGround?.() ?? this.#textures?.height;
   }
 
   /** Resolves when no tile is on its way or waiting to be copied in (the tiles around the camera and every dirty one). */

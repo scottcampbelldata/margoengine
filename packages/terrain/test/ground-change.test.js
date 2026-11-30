@@ -831,3 +831,31 @@ test("fine rubble lies where the spoil's undrawn clods cover the ground: setRubb
   ])
     assert.throws(() => change.setRubble(bad), RangeError);
 });
+
+test("plants keep their roots where they grew: the root ground is the base under a deposit and the cut in a cut", () => {
+  // A crater 10 m across on flat ground: its blanket raises the ground round it, its bowl cuts it. Plants stood on the
+  // changed heights rose onto the 1944 blanket at Fauld and stood whole on spoil deeper than they were tall.
+  const change = new GroundChange({
+      grid: grid(80, 160),
+      events: [{ kind: 'crater', center: [0, 0], radius: 5, depth: 2, rim: 0.8, start: 0, duration: 1, roughness: 0 }],
+    }),
+    root = change.rootGround();
+  let raised = 0,
+    cut = 0;
+  for (let x = -20; x <= 20; x += 0.5) {
+    const s = change.sample(x, 0, 10),
+      h = root.height(x, 0, 10);
+    if (s.change > 1e-6) {
+      raised++;
+      // Under the blanket the root stays on the base: the deposit's depth lies over it.
+      assert.ok(Math.abs(h - (s.height - s.change)) < 1e-9 && s.height - h > 0);
+    } else if (s.change < -1e-6) {
+      cut++;
+      // In the bowl the plant goes down with the ground it grew in.
+      assert.ok(Math.abs(h - s.height) < 1e-9);
+    }
+  }
+  assert.ok(raised > 0 && cut > 0, `${raised} raised, ${cut} cut`);
+  assert.equal(root.heightmap(), undefined, 'no texture before attach');
+  assert.deepEqual(root.bounds, change.scatterGround().bounds);
+});

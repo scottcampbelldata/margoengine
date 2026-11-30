@@ -74,6 +74,8 @@ export class BiomeView implements Disposable {
     onDispose(callback: () => void): () => void;
     draw(c: ViewPassContext, mode: 'capture', color?: GPUTextureView, depth?: GPUTextureView): void;
     get objects(): import('@margoengine/biomes/objects').BiomeObjects | undefined;
+    setObjectGround(heightmap?: () => GPUTexture | undefined): void;
+    objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
         readonly pending: number;

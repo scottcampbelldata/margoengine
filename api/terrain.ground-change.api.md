@@ -130,6 +130,11 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
     scatterGround(): GroundScatterMaps;
+    rootGround(): {
+        heightmap: () => GPUTexture | undefined;
+        bounds: readonly [number, number, number, number];
+        height: (x: number, z: number, t?: number) => number;
+    };
     plantCovers(): {
         covers: () => GPUTexture | undefined;
         bounds: readonly [number, number, number, number];

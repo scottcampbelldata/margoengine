@@ -358,6 +358,12 @@ console.log(meadow.details?.[0].mesh, meadow.rocks?.[0].mesh);
 
 ## Objects meet the ground, and the relief shades itself
 
+`view.setObjectGround(heightmap)` stands the view's objects and detail plants on other heights than the terrain's own
+(metres, the terrain heightmap's texels; `view.setObjectGround()` puts them back): given `GroundChange.rootGround()`'s
+`heightmap` (`@margoengine/terrain/ground-change`), the plants keep their roots where they grew while a crater's blanket,
+a flood's mud or ash rises round them, so the ground laid over them buries them by its depth. `view.objectGround()` is
+the height texture they stand on this frame.
+
 On by default in `BiomeView`:
 
 - A species' `sink` (metres at scale 1, more on slopes) and `alignToGround` (0-1) bed its objects into the hill.
