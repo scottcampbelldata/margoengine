@@ -43,7 +43,12 @@ export interface DayPreset {
 // grey cloud when overcast, the warm low sky at golden hour and the cool twilight sky at dawn. A floor stays under the
 // light the ground reflects onto a surface facing down (Sky `lighting.ground`, about a fifth of the level ground's), so
 // the sky's own light keeps its direction: the overcast floor was 0.26 to 0.29, above the light of the sky's zenith on
-// a winter afternoon, which lit every side alike (an eye's lower white as bright as its middle, KB-SKY-FLOOR1).
+// a winter afternoon, which lit every side alike (an eye's lower white as bright as its middle, KB-SKY-FLOOR1). The
+// bound is a fifth of the measured light on level ground (groundIlluminance: USNO Circular 171's clear sky, the sun's
+// beam, Kasten and Czeplak's cloud share) in each preset's units: 0.335 at noon, 0.055 overcast, 0.0103 at golden hour
+// and 0.0036 at dawn. Golden hour's and dawn's floors were 0.045 to 0.065, set while the low sun's sky was about five
+// times too bright; once it fell as measured (KB-SKY-LOWSUNLEVEL1) dawn's blue floor stood above all of its sky's light
+// and lit the wall facing the sun blue (KB-SKY-DAWNFLOOR1). They keep their tints at about half the bound.
 const preset = (p: DayPreset): DayPreset => Object.freeze({ ...p, ambient: Object.freeze([...p.ambient]) as Vec3 });
 /** The four day presets. Frozen; copy one with `{...DAY_PRESETS.noon, elevation: 60}` to make another. */
 export const DAY_PRESETS: Readonly<Record<DayPresetName, DayPreset>> = Object.freeze({
@@ -63,7 +68,7 @@ export const DAY_PRESETS: Readonly<Record<DayPresetName, DayPreset>> = Object.fr
     clouds: 0.2,
     exposure: 0.5,
     intensity: 5,
-    ambient: [0.06, 0.05, 0.045],
+    ambient: [0.006, 0.005, 0.0045],
   }),
   overcast: preset({
     azimuth: 20,
@@ -81,7 +86,7 @@ export const DAY_PRESETS: Readonly<Record<DayPresetName, DayPreset>> = Object.fr
     clouds: 0.1,
     exposure: 1,
     intensity: 5,
-    ambient: [0.035, 0.04, 0.065],
+    ambient: [0.0012, 0.0014, 0.0022],
   }),
 });
 

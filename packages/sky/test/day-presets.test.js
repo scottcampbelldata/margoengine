@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS, applyDayPreset, dayLight, dayPreset, dayPresetNames } from '../dist/day-presets.js';
-import { Sky } from '../dist/index.js';
+import { SUN_ILLUMINANCE, Sky, groundIlluminance } from '../dist/index.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 const close = (a, b, eps, what) =>
@@ -50,6 +50,21 @@ test('the light matches the sky: warm and dimmed low down, faint through overcas
   for (const v of overcast.ambient) assert.ok(v < 0.2 * 0.389, `overcast floor ${overcast.ambient}`);
   // Set in the west below the horizon: no direct light at all.
   assert.equal(dayLight({ ...DAY_PRESETS.goldenHour, elevation: -5 }).intensity, 0);
+});
+
+test('KB-SKY-DAWNFLOOR1: every preset floor stays under a fifth of the measured light on level ground', () => {
+  // The floor is the least light a side gets (a max with the sky's own), so above the ground's reflected light it
+  // replaces the sky's light and its direction: dawn's 0.065 blue was 3.6 times all of USNO's measured light on level
+  // ground with the sun 1 degree up (1,234 lux, 0.018 at intensity 5), so after KB-SKY-LOWSUNLEVEL1 its blue painted
+  // the wall facing the sun (red over blue 1.21, under 2x noon's) and the underside. The bound is the KB-SKY-FLOOR1
+  // rule: a fifth of the level ground's light (groundIlluminance, Janiczek and DeYoung, USNO Circular 171, 1987, with
+  // Kasten and Czeplak's cloud share), in the preset's units (intensity / SUN_ILLUMINANCE per lux), over pi.
+  for (const name of dayPresetNames) {
+    const p = DAY_PRESETS[name],
+      lux = groundIlluminance((p.elevation * Math.PI) / 180, { cloudCover: p.clouds, turbidity: p.turbidity }),
+      fifth = (0.2 * lux * p.intensity) / SUN_ILLUMINANCE / Math.PI;
+    for (const v of p.ambient) assert.ok(v < fifth, `${name} floor ${p.ambient} against ${fifth.toFixed(4)}`);
+  }
 });
 
 // The sun is set in onPreUpdate; the ambient half needs core's real PBR shader, which the GPU check covers.

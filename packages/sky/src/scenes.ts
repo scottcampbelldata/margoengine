@@ -53,8 +53,9 @@ export interface ScenePreset {
 // reflected meter's K = 12.5) gives the reflectance an incident reading places at the reflected meter's middle grey as
 // pi K / C, about 0.16, near the 18% card; the sunny-16 rule (EV 15 at ISO 100 for about 100 klux) is the same reading
 // of horizontal daylight. The values below are `meter()` at each preset's own sun on a real GPU (night-check scenes,
-// NVIDIA Ampere: level ground of albedo 1 at luminance 1.78 at noon, 0.129 golden hour, 0.374 overcast, 0.0557 dawn,
-// read again 2026-11-30 after KB-SKY-LOWSUNLEVEL1 made the low sun's sky light fall as USNO's measured sky does; the
+// NVIDIA Ampere: level ground of albedo 1 at luminance 1.78 at noon, 0.129 golden hour, 0.374 overcast, 0.0525 dawn,
+// read again 2026-11-30 after KB-SKY-LOWSUNLEVEL1 made the low sun's sky light fall as USNO's measured sky does, dawn's
+// again once its diffuse floor no longer stood above that light (KB-SKY-DAWNFLOOR1, 4.17 to 4.25); the
 // 2026-11-29 readings, 0.245, 0.43 and 0.19, put the golden hour ground 0.72 of noon's on screen and dawn's 0.55,
 // KB-SCENES-METERSTALE1), so a grey card reads the same on screen in every preset and the frame keeps its colour:
 // overcast's former +2.3, set on Neutral by eye, put sand 1.1 stops over its reading, where AgX runs bright warm colour
@@ -64,7 +65,7 @@ export interface ScenePreset {
 // Tone Mapping", 2024): Neutral subtracts a toe offset from each channel below 0.08, so under warm sun, fire or a warm
 // white balance the smallest channel goes to 0 (55.9 percent of non-dark pixels on a fire-lit Timber Valley frame, 0.03
 // under AgX; KB-SCENES-NEUTRALCLIP1), and a film that mixes preset and AgX shots would switch curve between them.
-const METERED = { noon: -0.83, goldenHour: 2.95, overcast: 1.42, dawn: 4.17 } as const;
+const METERED = { noon: -0.83, goldenHour: 2.95, overcast: 1.42, dawn: 4.25 } as const;
 // The card an incident reading is taken for and the value it lands on: 18% grey on AgX's middle grey 0.18.
 const METER_GREY = 0.18,
   METER_CARD = 0.18;

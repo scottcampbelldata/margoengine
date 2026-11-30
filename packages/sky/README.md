@@ -2656,12 +2656,17 @@ console.log(dayLight('noon').intensity); // the sun strength the sky drives into
 - `DAY_PRESETS` holds the frozen values and `dayPresetNames` the names. Copy one to make your own:
   `dayPreset({...DAY_PRESETS.noon, elevation: 50})`. Unknown names and out-of-range values throw `RangeError`.
 
-| Preset | Sun (azimuth, elevation) | Turbidity | Clouds | Sky exposure | Sun strength overhead | Sun it gives |
-| --- | --- | --- | --- | --- | --- | --- |
-| `noon` | 0 (south), 70 | 2.2 | none | 0 | 5 | 4.98, nearly white |
-| `goldenHour` | 270 (west), 5 | 3 | 0.2 | +0.5 | 5 | 3.10, (1, 0.57, 0.14) |
-| `overcast` | 20, 45 | 6 | 1 | -2.5 | 0.5 | 0.49, (1, 0.98, 0.91) |
-| `dawn` | 90 (east), 1 | 2.6 | 0.1 | +1 | 5 | 1.39, (1, 0.23, 0.005) |
+| Preset | Sun (azimuth, elevation) | Turbidity | Clouds | Sky exposure | Sun strength overhead | Sun it gives | Diffuse floor |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `noon` | 0 (south), 70 | 2.2 | none | 0 | 5 | 4.94, nearly white | 0.07, 0.08, 0.1 |
+| `goldenHour` | 270 (west), 5 | 3 | 0.2 | +0.5 | 5 | 0.362, (1, 0.57, 0.14) | 0.006, 0.005, 0.0045 |
+| `overcast` | 20, 45 | 6 | 1 | -0.6 | 5 | 0 (the deck hides the disc) | 0.03, 0.031, 0.033 |
+| `dawn` | 90 (east), 1 | 2.6 | 0.1 | +1 | 5 | 0.00147, (1, 0.23, 0.0055) | 0.0012, 0.0014, 0.0022 |
+
+The floor is the least light any side gets, so each stays under a fifth of the measured light on level ground
+(`groundIlluminance`: 0.335 at noon, 0.055 overcast, 0.0103 at golden hour, 0.0036 at dawn in these units); above it
+the floor would replace the sky's own light and its direction (KB-SKY-FLOOR1, KB-SKY-DAWNFLOOR1). At dawn the sun's
+beam through 1 degree of hazy air is almost nothing, so the sky lights the scene: warm toward the sun, blue away.
 
 Azimuth 0 is +Z, 90 is +X, as `@margoengine/sky/sun`. Overcast follows the CIE standard overcast sky: the cloud hides
 the sun's disc, and its sky is 2.5 stops darker, which also dims the light the sky gives the scene, so its ground gets

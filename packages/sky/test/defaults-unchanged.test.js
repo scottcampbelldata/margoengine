@@ -86,6 +86,8 @@
 // night uniforms it shares with the stylized night, and the environment's ground below the horizon takes a fifth of
 // the night horizon at night, so every configuration changed text; a sky that only draws a backdrop draws its night
 // sky as before (nightScale 1), and only its environment's ground below the horizon at night differs.
+// Recorded again with KB-SKY-DAWNFLOOR1 (2026-11-30): day-goldenHour and day-dawn upload their lower diffuse floors
+// (lighting.ambient.day) in the light buffer; no WGSL changed and every other configuration is unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
