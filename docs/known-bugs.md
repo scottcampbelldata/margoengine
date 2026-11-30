@@ -3868,11 +3868,16 @@ both registry mirrors and the snapshot fingerprint.
   forward-scattered lobe in the smoke and haze drawn over the sky (not traced to its package yet). Real-disc run
   skyClip 0.548 percent (main without it 0.478; the sky mask shrank from 478,322 to 410,151 px, which raises the same
   patch's share). Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --seconds 1.1`.
-- **Rail-line and creek bounce, blowup penumbra (found 2026-11-29 on main dfafb65b67, open, not traced):** rail-line now
-  reads bounce and shadowTint "not run" on both probes (0 fully shadowed ground pixels left over 15 frames; 99.4 / 99.2
-  percent on 7acfe401ce), and blowup penumbra fails at 0.921 / 0.872 codes (bound 0.7; 0.461 / 0.512 on 7acfe401ce).
-  Main and the conifer column fix read the same, so the change is between 7acfe401ce and dfafb65b67 (14c5bd12fa's
-  pooled penumbra, 190cd6eb38's broadleaf crowns or dfafb65b67's foliage imposter).
+- **Rail-line bounce and blowup penumbra (traced 2026-11-29 to 7e107fda29, KB-LOOK-TV-PENUMBRAPLANTS1):** procedural
+  `src` swapped to 7e107fda29^, 7e107fda29 and 190cd6eb38 with every other package at main 814370bcf7 (1.1 s renders):
+  at 7e107fda29^ rail-line bounce reads 99.5 / 99.3 percent (1,078 fully shadowed ground px) and blowup penumbra 0.470 /
+  0.472; at 7e107fda29 (near conifer sprays drawn as needle shoots, not huge flat triangles) rail-line has 0 fully
+  shadowed ground pixels and blowup penumbra 0.957 / 0.913; 190cd6eb38 reads the same as 7e107fda29 to the digit.
+  Blowup (fixed): the shot rendered no `plants` mask, so `penumbra` read the needles' own detail as shadow grain
+  (the KB-LOOK-TV-PENUMBRA2 class); every timber-valley shot now renders `plants`, and blowup reads 0.545 / 0.543
+  (bound 0.7) over 36,000 ground px. Regression: `tests/shot-penumbra-plants.test.js`. Rail-line (open, a decision):
+  its old umbra came from the flat opaque spray triangles 7e107fda29 removed; under needle shoots no ground pixel is in
+  full shadow, so bounce and shadowTint cannot run (they need ground the shadow mask covers whole).
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.
