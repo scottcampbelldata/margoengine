@@ -2010,6 +2010,48 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - Probe: the test's seated case with environment switches for passes, triangle order, friction, self contact, legs,
   hold length and a position dump (outside the tree; the next lane rebuilds it from this entry).
 
+### Open 2026-11-30: under a coat the trousers' hem rides the shin rigidly, and more of it sits inside the boots (KB-CLOTH-CUFF2, humans cloth)
+
+- **Repro:** `civ_old_man-clothversion.glb` in the cloth walk after KB-CLOTH-CUFF1. The trouser hem is measured against
+  the boots over the 12 s walk (CPU linear skinning against the boot surface, every eighth hem vertex the foot carried
+  in the file, 10 frames a second).
+- **Measured:** hem points more than 2 mm inside a boot: 147 of 2,501 per frame with CUFF1's weights, 102 with the
+  file's weights, 78 at the bind pose. This count got worse. The deepest point fell from 8.0 cm to 3.4 cm (3.0 cm at the
+  bind pose, where the hem's inner turn-up lies round the boot top). At toe-off the back hem ends square to the tilted
+  shin and shows its lighter inside, where a real trouser hem drops under its own weight onto the heel counter.
+- **Cause:** under a coat, clothPerson leaves the trousers as fit `skin`, a surface skinned to the bones. Skinning cannot
+  rest a hem on a shoe: carried by the foot, the hem turns with it (CUFF1); carried by the shin, the shoe moves under it.
+  Contact with the boot is one-sided, which only a simulation gives.
+- **Fix needed:** simulate the trousers under the coat (fit `close` with a free hem) with the boots as colliders, so the
+  hem drapes and breaks over the shoe. It shares GarmentCloth bind and sync with the coat lane's binding fix and starts
+  after that fix lands. Estimate and plan are in the cuff lane's handoff.
+
+### Fixed 2026-11-30: the old man's trouser hem turned with his foot and flipped up behind the heel at toe-off (KB-CLOTH-CUFF1, humans addPerson)
+
+- **Repro:** `civ_old_man-clothversion.glb` in the cloth walk (`packages/humans/test/cloth-walk.browser.mjs`, 1.2 s from
+  the side): the back foot's trouser hem flared out and floated behind the heel, ragged, and the front hem's edge was
+  soft and crumpled.
+- **Cause:** under a coat the trousers are not cloth (fit `skin`); they are drawn by their own skin. Character Creator
+  copied their weights from the nearest body point, so the hem round the ankle is carried by the foot: the lowest 3.5 cm
+  (y 0.087 to 0.12 m) is 97 to 100% `CC_Base_*_Foot`, blending to the calf by 18 cm. The walk turns a foot up to 31
+  degrees from its rest, and the hem turned rigidly with it about the ankle, up to 8.2 cm (4.2 cm mean, a bound from the
+  bind pose); the band blended between foot and calf creased. Not the cloth solver or the ride binding: GarmentCloth
+  never binds `skin` garments.
+- **Fix:** `addPerson` (option `hems`, default on) moves each foot's share of a garment that covers no toes to the lower
+  leg before the Animation is built, in the model's decoded skin, so the drawn trousers and the surface the coat meets
+  agree. A garment covers a foot when a vertex the foot carries reaches 1.25 of the way from the ankle to the toe joint
+  (the old man's boots reach 1.51, his trousers 0.94); the body's skin, eyes and hair are left alone. Regression in
+  `packages/humans/test/hems.test.js` (a trouser leg thrown about 4 cm at a 30 degree toe-off without the fix, 0 with it;
+  a shoe's weights unchanged).
+- **After:** frames 0.5 s three-quarter, 0.85 s back, 1.2 s side: neither hem flips or crumples. Against the boots over
+  the 12 s walk (CPU linear skinning, every eighth hem vertex the foot carried, 10 frames a second), the deepest hem point
+  inside a boot is 3.4 cm (8.0 cm with the file's weights; 3.0 cm already at the bind pose, where the hem's inner turn-up
+  lies round the boot top), and 147 of 2,501 sampled points per frame are inside by more than 2 mm (102 with the file's
+  weights, 78 at the bind pose); the median hem point sits 4.2 cm off the boot.
+- **Still wrong:** the hem rides the shin rigidly, and the count of hem points inside the boots rose (KB-CLOTH-CUFF2,
+  open). The pale patches along both hems
+  are in the asset's base colour texture (light "dust" charts in its atlas), not the engine.
+
 ### Fixed 2026-11-29: a coat's hem shut by a cap tore at the knees, and loose vertices rode two places at once (KB-CLOTH-CAP1, KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1, humans cloth)
 
 - **Repro:** the old man's coat (`civ_old_man-clothversion.glb`, 179,876 vertices) in a 30 degree stride from a settle,

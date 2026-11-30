@@ -150,6 +150,14 @@ export interface PersonOptions {
    * bend (Kavan et al. 2008); `'linear'` blends matrices and pinches a twisted or sharply bent joint.
    */
   skinning?: 'dual-quaternion' | 'linear';
+  /**
+   * Hems hang from the legs, not the feet. Default true: a skinned garment the feet carry but that covers no toes
+   * (trousers, breeches, a long skirt) has each foot's share of its weights moved to the lower leg, so its hem stays
+   * round the shin when the foot turns, as a real trouser hem does, instead of flipping up behind the heel at toe-off.
+   * Shoes, boots and socks reach the toes and keep their feet. This changes the model's decoded skin in place
+   * (`dispose` does not undo it); false leaves the weights as the file has them.
+   */
+  hems?: boolean;
   /** Cross-fade length in seconds for {@link Person.play}. Default 0.3. */
   fade?: number;
   /**
@@ -472,6 +480,121 @@ function jointFollow(model: PBRModel, p: Primitive): (() => ArrayLike<number>) |
   return undefined;
 }
 
+/** How far past the ball of the foot (the toe joint, 1) a garment that covers the foot reaches toward the toes. */
+const TOE_REACH = 1.25;
+
+/**
+ * Takes the feet off the hems of garments worn on the legs (KB-CLOTH-CUFF1). Character Creator copies a garment's weights
+ * from the body nearest each vertex, so a trouser hem hanging round the ankle is carried by the foot (the old man's lowest
+ * 3.5 cm wholly) and turns with it about the ankle: at a walk's toe-off the back of the hem flips up behind the heel and
+ * the blend band above it crumples. Weights copied from the nearest body point hold only where the garment lies on the
+ * body; a loose part takes them from the fitted part next to it (Abdrashitov et al. 2023). A trouser leg is carried
+ * by the shin, so each share of a foot (or a bone under it) moves to the foot's parent, the lower leg. A garment that
+ * covers the foot keeps it: one with a vertex the foot carries reaching {@link TOE_REACH} of the way from the ankle to
+ * the toe joint and beyond, as every shoe, boot and sock does (the old man's boots reach 1.51, his trousers 0.94).
+ * Primitives with a person look (`skip`: the body's skin, eyes, hair) are left as they are. The model's decoded skin is
+ * changed in place, so everything that reads it later (the Animation, `@margoengine/humans/cloth`) sees the same weights.
+ */
+async function hemsOffFeet(model: PBRModel, skip: (p: Primitive) => boolean): Promise<void> {
+  const asset = model.asset,
+    doc = asset.doc as unknown as {
+      nodes: { name?: string; children?: number[]; skin?: number }[];
+      skins?: { joints: number[]; inverseBindMatrices?: number }[];
+    },
+    // One garment a skin accessor: a primitive the loader split into parts is judged whole, and a vertex buffer that a
+    // primitive with a look shares is left alone.
+    skinOf = (p: Primitive) => (p.definition.attributes as Record<string, number | undefined> | undefined)?.JOINTS_0,
+    looked = new Set(model.primitives.filter(skip).map(skinOf)),
+    worn = [
+      ...new Map(
+        model.primitives
+          .filter((p) => {
+            const a = p.definition.attributes as Record<string, number | undefined> | undefined;
+            return doc.nodes[p.nodeIndex]?.skin !== undefined && a?.WEIGHTS_0 !== undefined && !looked.has(skinOf(p));
+          })
+          .map((p) => [skinOf(p), p]),
+      ).values(),
+    ].filter((p) => skinOf(p) !== undefined);
+  if (!worn.length) return;
+  const { detectSkeleton, humanoidBones } = await import('@margoengine/rigging/retarget');
+  const parent = new Map<number, number>();
+  doc.nodes.forEach((n, i) => n.children?.forEach((c) => parent.set(c, i)));
+  for (const p of worn) {
+    const skin = doc.skins?.[doc.nodes[p.nodeIndex]!.skin!];
+    if (!skin || skin.inverseBindMatrices === undefined) continue;
+    const names = skin.joints.map((n, i) => doc.nodes[n]?.name ?? `joint${i}`),
+      match = detectSkeleton(names);
+    if (!match) continue;
+    const human = humanoidBones(names, match.preset),
+      slot = new Map(skin.joints.map((n, i) => [n, i])),
+      binds = asset.accessor(skin.inverseBindMatrices, 'MAT4'),
+      at = (joint: number): number[] => {
+        const m = invertMatrix(binds.subarray(16 * joint, 16 * joint + 16), new Float64Array(16));
+        return m ? [m[12]!, m[13]!, m[14]!] : [NaN, NaN, NaN];
+      },
+      a = p.definition.attributes as Record<string, number>,
+      positions = asset.accessor(a.POSITION, 'VEC3'),
+      count = positions.length / 3,
+      sets = [0, 1].filter((s) => a[`JOINTS_${s}`] !== undefined && a[`WEIGHTS_${s}`] !== undefined),
+      ids = sets.map((s) => asset.accessor(a[`JOINTS_${s}`], 'VEC4')),
+      weights = sets.map((s) => asset.accessor(a[`WEIGHTS_${s}`], 'VEC4'));
+    for (const side of ['left', 'right'] as const) {
+      const foot = human.get(`${side}Foot`),
+        toes = human.get(`${side}Toes`);
+      if (foot === undefined || toes === undefined) continue;
+      // The foot's parent among the joints (the lower leg), and every joint at or under the foot.
+      let up = parent.get(skin.joints[foot]!);
+      while (up !== undefined && !slot.has(up)) up = parent.get(up);
+      if (up === undefined) continue;
+      const shin = slot.get(up)!,
+        under = skin.joints.map((n) => {
+          for (let k = n as number | undefined, guard = 0; k !== undefined && guard < 512; k = parent.get(k), guard++)
+            if (k === skin.joints[foot]) return true;
+          return false;
+        }),
+        ankle = at(foot),
+        ahead = at(toes).map((x, k) => x - ankle[k]!),
+        length2 = ahead[0]! ** 2 + ahead[1]! ** 2 + ahead[2]! ** 2;
+      if (!(length2 > 0)) continue;
+      // Does the garment cover this foot: a vertex the foot carries reaching past the ball of the foot?
+      let carried = false,
+        covers = false;
+      for (let v = 0; v < count && !covers; v++) {
+        let share = 0;
+        sets.forEach((_, s) => {
+          for (let i = 0; i < 4; i++) if (under[ids[s]![4 * v + i]!]) share += weights[s]![4 * v + i]!;
+        });
+        if (!(share > 0)) continue;
+        carried = true;
+        const reach =
+          ((positions[3 * v]! - ankle[0]!) * ahead[0]! +
+            (positions[3 * v + 1]! - ankle[1]!) * ahead[1]! +
+            (positions[3 * v + 2]! - ankle[2]!) * ahead[2]!) /
+          length2;
+        if (reach >= TOE_REACH) covers = true;
+      }
+      if (!carried || covers) continue;
+      for (let v = 0; v < count; v++) {
+        sets.forEach((_, s) => {
+          const id = ids[s]!,
+            w = weights[s]!;
+          for (let i = 0; i < 4; i++) {
+            if (!under[id[4 * v + i]!] || !(w[4 * v + i]! > 0)) continue;
+            // Onto the lower leg's own slot where the vertex has one, else this slot becomes the lower leg.
+            let to = -1;
+            for (let o = 0; o < 4; o++) if (o !== i && id[4 * v + o] === shin && w[4 * v + o]! > 0) to = o;
+            if (to < 0) id[4 * v + i] = shin;
+            else {
+              w[4 * v + to] = w[4 * v + to]! + w[4 * v + i]!;
+              w[4 * v + i] = 0;
+            }
+          }
+        });
+      }
+    }
+  }
+}
+
 const receiver = (value: unknown, what: string): PersonReceiver | undefined => {
   if (value === undefined || value === false) return undefined;
   if (!value || typeof (value as PersonReceiver).add !== 'function')
@@ -590,7 +713,14 @@ export async function addPerson(engine: Engine, model: PBRModel, options: Person
           (options.anatomy || {}).coupling === false ? null : import('@margoengine/rigging/coupling'),
         ]);
 
+  if (options.hems !== undefined && typeof options.hems !== 'boolean')
+    throw new TypeError('addPerson hems must be true or false');
   // Everything is built and checked before anything is attached, so bad options leave the model as it was.
+  if (options.hems !== false) {
+    // The body, eyes and hair by name, whether or not their looks are on.
+    const body = personMaterials(model.primitives.map(nameOf), { materials: options.materials });
+    await hemsOffFeet(model, (p) => body[nameOf(p)] !== undefined);
+  }
   const animation = new Animation(
       model,
       options.skinning === 'linear'

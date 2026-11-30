@@ -416,8 +416,12 @@ export function poseSkin(body, pose) {
   return out;
 }
 
-/** The body as a GLB: bone nodes, a skinned mesh named `body` with material `Skin`, and a clip `pose` (rest at 0 s, `pose` at 1 s). */
-export function riggedTestGLB(pose = 'T', clipPose = POSES['arms lowered, elbows bent']) {
+/**
+ * The body as a GLB: bone nodes, a skinned mesh named `body` with material `Skin`, and a clip `pose` (rest at 0 s, `pose`
+ * at 1 s). `extras` are more meshes on the same skin, each `{name, positions, indices, joints, weights}` (joints index
+ * BONES), its material named `name`.
+ */
+export function riggedTestGLB(pose = 'T', clipPose = POSES['arms lowered, elbows bent'], extras = []) {
   const body = riggedTestBody(pose),
     chunks = [],
     views = [],
@@ -463,6 +467,32 @@ export function riggedTestGLB(pose = 'T', clipPose = POSES['arms lowered, elbows
     return { name, translation: t, ...(children.length ? { children } : {}) };
   });
   nodes.push({ name: 'body', mesh: 0, skin: 0 });
+  const meshes = [{ name: 'body', primitives: [{ attributes, indices, material: 0 }] }],
+    materials = [
+      {
+        name: 'Skin',
+        pbrMetallicRoughness: { baseColorFactor: [0.9, 0.05, 0.6, 1], metallicFactor: 0, roughnessFactor: 0.6 },
+      },
+    ];
+  for (const e of extras) {
+    const count = e.positions.length / 3;
+    meshes.push({
+      name: e.name,
+      primitives: [
+        {
+          attributes: {
+            POSITION: acc(Float32Array.from(e.positions), 'VEC3', count, 5126, {}, 34962),
+            JOINTS_0: acc(Uint16Array.from(e.joints), 'VEC4', count, 5123, {}, 34962),
+            WEIGHTS_0: acc(Float32Array.from(e.weights), 'VEC4', count, 5126, {}, 34962),
+          },
+          indices: acc(Uint32Array.from(e.indices), 'SCALAR', e.indices.length, 5125, {}, 34963),
+          material: materials.length,
+        },
+      ],
+    });
+    materials.push({ name: e.name });
+    nodes.push({ name: e.name, mesh: meshes.length - 1, skin: 0 });
+  }
   const posed = Object.keys(clipPose),
     times = acc(new Float32Array([0, 1]), 'SCALAR', 2, 5126, { min: [0], max: [1] }),
     channels = [],
@@ -484,15 +514,10 @@ export function riggedTestGLB(pose = 'T', clipPose = POSES['arms lowered, elbows
   const doc = {
     asset: { version: '2.0', generator: 'humans fit test body' },
     scene: 0,
-    scenes: [{ nodes: [0, nodes.length - 1] }],
+    scenes: [{ nodes: [0, ...nodes.keys()].filter((i, k) => k === 0 || i >= BONES.length) }],
     nodes,
-    meshes: [{ name: 'body', primitives: [{ attributes, indices, material: 0 }] }],
-    materials: [
-      {
-        name: 'Skin',
-        pbrMetallicRoughness: { baseColorFactor: [0.9, 0.05, 0.6, 1], metallicFactor: 0, roughnessFactor: 0.6 },
-      },
-    ],
+    meshes,
+    materials,
     skins: [{ joints: BONES.map((_, i) => i), inverseBindMatrices: binds }],
     animations: [{ name: 'pose', channels, samplers }],
     accessors,

@@ -147,6 +147,7 @@ interface PersonOptions {
     materials?: PersonMaterialNames;
     clip?: string;
     skinning?: 'dual-quaternion' | 'linear';
+    hems?: boolean;
     fade?: number;
     shadows?: PersonReceiver | false;
     hands?: HandsOptions | false;

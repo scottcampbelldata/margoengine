@@ -1833,6 +1833,18 @@ Coding System* (1978), action units 45 (blink), 6 and 7 (cheek raiser, lid tight
 with a blink. The ease curves, the log-normal spread of 0.5, the blend w + (1 - w) b and the generator (mulberry32)
 are our own choices. No companion code or engine source was read.
 
+### Hems hang from the legs (humans addPerson `hems`, KB-CLOTH-CUFF1, 2026-11-30)
+
+Read for `hemsOffFeet` in `packages/humans/src/index.ts`: Abdrashitov, Raichstat, Monzon and Jacobson, "Robust Skin
+Weights Transfer via Weight Inpainting" (SIGGRAPH Asia 2023 Technical Communications,
+https://doi.org/10.1145/3610543.3626180): weights copied from the closest body point are right only where the garment
+lies on the body, and a loose part should take them from the fitted part next to it. A trouser hem hanging round the
+ankle is such a loose part, and the fitted part next to it is the shin. Kavan, Collins, Zara and O'Sullivan, "Geometric
+Skinning with Approximate Dual Quaternion Blending" (ACM TOG 27(4), 2008), for why a band blended between two bones that
+turn apart (the foot and the shin, 12 to 18 cm up the old man's trousers) creases. The rule (a foot's share moves to its
+parent unless the garment reaches 1.25 of the way from the ankle to the toe joint) is our own. No companion code or
+engine source was read.
+
 ### Skin highlight, face roughness and Burley SSS (materials, post, 2026-11-29)
 
 Read for `skinRoughness` and the `oil` lobe in `packages/materials/src/skin.ts`: Ghosh, Hawkins, Peers, Frederiksen and
