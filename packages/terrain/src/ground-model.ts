@@ -311,6 +311,12 @@ export interface FallEvent extends Timed {
   grid: { columns: number; rows: number; width: number; depth: number; centre: GroundPoint };
   /** kg/m^2 at each of the (columns + 1) (rows + 1) vertices, 0 or more. */
   mass: ArrayLike<number>;
+  /**
+   * kg/m^2 that left each vertex, 0 or more, as many as `mass`: a layer that moved, such as spoil that slid off a wall
+   * and heaped at its foot (`settleSpoil` of @margoengine/physics/crater, its mass after less before). The ground sinks by
+   * it over its bulk density where more left than arrived; the cover shows only where the layer grew. Default none.
+   */
+  from?: ArrayLike<number>;
   /** The laid layer's bulk density, kg/m^3, above 0. Default 1,680 (Mercia Mudstone's median dry density, BGS RR/01/02). */
   density?: number;
   /**
@@ -789,11 +795,16 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       o.depth = depth;
       o.x0 = c[0] - width / 2;
       o.z0 = c[1] - depth / 2;
+      const from = e.from as ArrayLike<number> | undefined;
+      if (from !== undefined && (!from || from.length !== mass.length))
+        bad(kind, `from must give one kg/m^2 a vertex, as mass does: ${mass.length} of them.`);
       const thickness = new Float64Array(mass.length);
       for (let k = 0; k < mass.length; k++) {
-        const m = mass[k];
+        const m = mass[k],
+          left = from ? from[k] : 0;
         if (!finite(m) || m < 0) bad(kind, `mass[${k}] must be a number of 0 or more.`);
-        thickness[k] = m / o.density;
+        if (!finite(left) || left! < 0) bad(kind, `from[${k}] must be a number of 0 or more.`);
+        thickness[k] = (m - left!) / o.density;
       }
       return make([o.x0, o.z0, o.x0 + width, o.z0 + depth], end, { thickness });
     }
@@ -1206,9 +1217,10 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
         at = (row: number, column: number) => h[row + n * column]!,
         thick =
           p * ((at(r, c) * (1 - u) + at(r, c + 1) * u) * (1 - v) + (at(r + 1, c) * (1 - u) + at(r + 1, c + 1) * u) * v);
-      if (!(thick > 0)) return;
+      // A moved layer (from) sinks the ground where more left than arrived; the cover shows where the layer grew.
+      if (!thick) return;
       out[0] += thick;
-      cover(out, o.soil ? 'soil' : 'ash', smooth(0, 0.004, thick));
+      if (thick > 0) cover(out, o.soil ? 'soil' : 'ash', smooth(0, 0.004, thick));
       return;
     }
     case 'craters': {

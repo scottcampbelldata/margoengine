@@ -43,3 +43,34 @@ test('a fall it cannot lay is refused', () => {
   ])
     assert.throws(() => new GroundChange({ grid: grid(40, 4), events: [bad] }), RangeError);
 });
+
+test("a moved layer (from) sinks the ground where it left and raises it where it arrived, its cover only where it grew", () => {
+  // A 4 x 4 cell grid 40 m across (vertex row r, column c at r + 5 c): 3.36 kg/m^2 left the middle vertex (2, 2) and
+  // arrived at the next one east (2, 3), both inside the grid.
+  const at = (r, c, kg) => Object.assign(new Array(25).fill(0), { [r + 5 * c]: kg }),
+    moved = {
+      ...fall,
+      grid: { columns: 4, rows: 4, width: 40, depth: 40, centre: [0, 0] },
+      cover: 'soil',
+      mass: at(2, 3, 3.36),
+      from: at(2, 2, 3.36),
+    },
+    change = new GroundChange({ grid: grid(40, 40), events: [moved] }),
+    left = change.sample(0, 0, 200),
+    arrived = change.sample(10, 0, 200);
+  assert.ok(Math.abs(left.change + 0.002) < 1e-12, `the middle sank 2 mm (got ${left.change})`);
+  assert.ok(Math.abs(arrived.change - 0.002) < 1e-12, `the east vertex rose 2 mm (got ${arrived.change})`);
+  assert.equal(left.soil, 0, 'no fresh cover where the layer left');
+  assert.ok(Math.abs(arrived.soil - 0.5) < 1e-9);
+  // Laid at the same steady rate, and the volume kept: what sank equals what rose.
+  assert.ok(Math.abs(change.sample(0, 0, 51).change + 0.001) < 1e-12);
+  let sum = 0;
+  for (let x = -19.5; x < 20; x += 1) for (let z = -19.5; z < 20; z += 1) sum += change.sample(x, z, 200).change;
+  assert.ok(Math.abs(sum) < 1e-12, `volume ${sum}`);
+  for (const bad of [
+    { ...moved, from: [1, 2, 3] },
+    { ...moved, from: at(2, 2, -1) },
+    { ...moved, from: at(2, 2, Number.NaN) },
+  ])
+    assert.throws(() => new GroundChange({ grid: grid(40, 4), events: [bad] }), RangeError);
+});

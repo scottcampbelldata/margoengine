@@ -1634,6 +1634,11 @@ engine.start();
     thick (fully covering at 4 mm): `'ash'` (default) grey like fallen ash, or `'soil'` the fresh soil of the earth a
     crater threw up:
     `{kind: 'fall', grid: {columns: 2, rows: 2, width: 20, depth: 20, centre: [0, 0]}, mass: [0, 0, 0, 0, 3.36, 0, 0, 0, 0]}`.
+    With `from` (kg/m^2 that left each vertex, as many as `mass`), it is a layer that moved, such as spoil that slid
+    off a crater's walls and heaped at their feet (`settleSpoil` of `@margoengine/physics/crater`: `mass` its field
+    after, `from` before). The ground rises by `(mass - from) / density` and sinks where more left than arrived, and
+    the cover shows only where the layer grew:
+    `{kind: 'fall', grid, mass: settled, from: landed, cover: 'soil'}`.
   - `slide` (`from` crown, `to` toe, `width` 20, `depth` 3, `length` 40% of the way, `bulking` 1.15): the scar fails in
     the first third and the lobe runs out as a block under friction, holding the scar's volume times `bulking`.
   - `mud` (`shore`, `land` side, `reach` 400, `thickness` 0.25, `decay` reach / 3, `drying` 1,800 s): the front slows

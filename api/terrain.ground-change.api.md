@@ -77,6 +77,7 @@ export interface FallEvent extends Timed {
         centre: GroundPoint;
     };
     mass: ArrayLike<number>;
+    from?: ArrayLike<number>;
     density?: number;
     cover?: 'ash' | 'soil';
 }
