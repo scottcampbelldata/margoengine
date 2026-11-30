@@ -893,14 +893,17 @@ test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no 
     smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius: 15, heat: 3.3e8, turbulence: 2.5, prewarm: false, lifetime: 60 });
   h.frame();
   const o = smoke.effect.options,
-    { speed } = o.overLife,
+    { speed, follow: rate } = o.overLife,
     w0 = o.velocity[1],
-    at = (a) => {
-      const x = Math.min(1, Math.max(0, a)) * (speed.length - 1),
-        k = Math.min(Math.floor(x), speed.length - 2);
-      return speed[k] + (speed[k + 1] - speed[k]) * (x - k);
-    };
-  assert.equal(o.overLife.follow, 4, "the rise relaxes with the parcel's 0.25 s");
+    curve = (c, a) => {
+      const x = Math.min(1, Math.max(0, a)) * (c.length - 1),
+        k = Math.min(Math.floor(x), c.length - 2);
+      return c[k] + (c[k + 1] - c[k]) * (x - k);
+    },
+    at = (a) => curve(speed, a);
+  // `follow` is a curve of rates over life since KB-VFX-SMOKEGPU1 (0 from a roof on); in open air it is 4 throughout.
+  assert.ok(Array.isArray(rate) && rate.length > 1, 'follow is a curve over life');
+  for (const r of rate) assert.equal(r, 4, "the rise relaxes with the parcel's 0.25 s at every age");
   const walk = (follow) => {
     let worst = 0;
     for (let s = 0; s < 64; s++) {
@@ -915,7 +918,7 @@ test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no 
         v[1] += w0 * (now - at(((i - 1) * dt) / 60));
         v[0] *= Math.exp(-4 * dt);
         v[2] *= Math.exp(-4 * dt);
-        if (follow) followStep(v, [0, w0, 0], now, follow, dt);
+        if (follow) followStep(v, [0, w0, 0], now, curve(follow, (i * dt) / 60), dt);
         for (let k = 0; k < 3; k++) p[k] += v[k] * dt;
         law += w0 * now * dt;
       }
@@ -924,7 +927,7 @@ test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no 
     return worst;
   };
   const before = walk(0),
-    after = walk(o.overLife.follow);
+    after = walk(rate);
   assert.ok(before > 300, `without follow the churn walks puffs ${before.toFixed(0)} m off the rise`);
   assert.ok(after < 40, `with it at most ${after.toFixed(0)} m off a ${smoke.column(60).rise.toFixed(0)} m rise`);
   smoke.dispose();
