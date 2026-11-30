@@ -2634,6 +2634,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
+### Open 2026-11-30: the composition step runs past its 600 s limit on Firefox (KB-FF-COMPOSETIME1, scripts or webgl2-compat; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
+  --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
+- **Measured:** main beebaa9a8e's build, the script itself under a 30 minute limit while other GPU checks ran beside
+  it: `C2 passed on both backends at 1x and 4x: 276/276 pairs` in 1,245 s. The 68 native runs took 152 s and the 68
+  runs on the WebGL2 layer 1,070 s (the slowest 81 s, `c2-013` at 4x).
+- **Cause:** not established. Firefox's 100 ms wait tick (KB-FF-DONEPOLL1) adds to a harness that waits per frame, but
+  it does not by itself explain the layer being seven times slower than native in the same browser.
+- **Next:** time one layer row's frames, pipeline builds and fence waits on Firefox against Edge. The limit is not
+  raised.
+
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
 - **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
@@ -2655,7 +2667,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
 - **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
-  not rerun on Firefox since.
+  not rerun on Firefox since. Rerun 2026-11-30: every pair passes, past the step's limit (KB-FF-COMPOSETIME1).
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
