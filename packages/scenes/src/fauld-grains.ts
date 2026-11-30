@@ -10,8 +10,8 @@
  */
 export const FAULD_SAND = Object.freeze({
   diameters: Object.freeze([0.9 * 0.089e-3, 0.9 * 0.196e-3, 0.9 * 0.444e-3, 0.9 * 1.65e-3]),
-  /** The lofted fines' share of the crater's mass (FAULD_LOAD.dust) and the sand classes' share of what is lofted. */
-  fines: 0.01,
+  /** The lofted fines' share of the crater's mass (FAULD_LOAD.dust, burstDust's 1,200 t) and the sand classes' share of what is lofted. */
+  fines: 0.0004,
   share: 0.315 / 0.64 / 4,
   /** Sources a class enters by, round the fireball. */
   ring: 8,

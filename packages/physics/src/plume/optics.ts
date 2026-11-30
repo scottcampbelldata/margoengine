@@ -15,6 +15,10 @@
 //   r0 = (1 - g) / (1 + g), g = sqrt(1 - w) (B. Hapke, "Bidirectional reflectance spectroscopy 1. Theory", J. Geophys.
 //   Res. 86(B4), 3039-3054, 1981, the diffusive reflectance). Red, green and blue are taken at 660, 520 and 470 nm, the
 //   wavelengths the dust fit gives (a model choice: display primaries are not single wavelengths).
+// - The dust a burst lofts: 0.2 to 0.5 Tg a megaton for a high-yield surface burst, 0.3 likely (National Research
+//   Council, "The Effects on the Atmosphere of a Major Nuclear Exchange", National Academies Press, 1985, chapter 4
+//   "Dust", pp. 17-35, https://doi.org/10.17226/540), so 0.3 kg a kg of TNT equivalent. Taken down to kilotons and to
+//   chemical charges as a model choice: the cloud's dust is what the burst's own heat carries up.
 import { plumeError } from './errors.js';
 
 /** Solid carbon left by TNT's detonation, kg a kg (Ornellas 1982): the soot before any burns in the air. */
@@ -25,6 +29,8 @@ export const PLUME_WAVELENGTHS: readonly [number, number, number] = Object.freez
 /** Fresh soot: absorption at 550 nm, m^2/kg, and its single-scattering albedo (Bond and Bergstrom 2006). */
 const SOOT_ABSORPTION = 7500;
 const SOOT_ALBEDO = 0.25;
+/** Dust lofted into a burst's cloud, kg a kg of TNT equivalent: NRC (1985) chapter 4's likely 0.3 Tg/Mt (0.2 to 0.5). */
+export const BURST_DUST_YIELD = 0.3;
 /** Mineral dust's extinction, m^2/kg (Adebiyi et al. 2020). */
 const DUST_EXTINCTION = 680;
 /** The fall of dust's albedo per percent of free iron oxide at 660, 520 and 470 nm (Di Biagio et al. 2019, Table 6). */
@@ -38,6 +44,20 @@ export interface PlumeLoad {
   readonly dust: number;
   /** The dust's free iron oxide, mass percent, 0 to 20 (0 for white dust, a few percent for red). Default 0. */
   readonly ironOxide?: number;
+}
+
+/**
+ * The mineral dust a burst of `tnt` kg TNT equivalent lofts into its cloud, kg: {@link BURST_DUST_YIELD} of it (NRC 1985,
+ * from surface bursts; 0.2 to 0.5 kg a kg, so within 0.67 to 1.67 times this). With its soot (TNT_SOOT_YIELD) it is the
+ * load of `plumeAlbedo`: a TNT burst's cloud is near black (Hapke albedo about 0.1), its soot outweighing its dust.
+ * @throws MargoError (`unsupported`) for a yield that is not a finite number 0 or more.
+ * @example
+ * const color = plumeAlbedo({ soot: TNT_SOOT_YIELD * 1000, dust: burstDust(1000), ironOxide: 3 }); // a tonne of TNT
+ */
+export function burstDust(tnt: number): number {
+  if (!(tnt >= 0 && Number.isFinite(tnt)))
+    throw plumeError(`A burst's yield is kilograms of TNT equivalent, 0 or more (got ${tnt}); pass it.`);
+  return BURST_DUST_YIELD * tnt;
 }
 
 /**

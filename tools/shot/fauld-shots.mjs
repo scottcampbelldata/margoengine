@@ -20,8 +20,8 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { FAULD_CENTRE, FAULD_SIZE } from '../../packages/scenes/dist/fauld-countryside.js';
-import { FAULD_WIND } from '../../packages/scenes/dist/fauld-blast.js';
-import { BlastCloud } from '../../packages/weather/dist/eruption.js';
+import { FAULD_STORE, FAULD_WIND } from '../../packages/scenes/dist/fauld-blast.js';
+import { BlastCloud, buriedVent } from '../../packages/weather/dist/eruption.js';
 import { clearestShot } from '../../packages/cameras/dist/clearance.js';
 import { fauldSight } from './fauld-sight.mjs';
 
@@ -88,6 +88,8 @@ const SIZES = {
 // camera's bearing from the subject when the row names where it stands (radians, 0 east, pi/2 south, -pi/2 north),
 // the distance when the visual names none, and the mud. Mud rows aim their cameras over the fresh crater (the 1944 ground);
 // the page draws every blast row on the ground as it was before, which the blast digs on the film clock.
+/** Film second the first release vents through the hill over the store (weather's buriedVent, Sedan scaled). */
+const VENT = buriedVent(FAULD_STORE.depth).vent;
 const BLAST = {
   fr001: { t: 0.5, what: 'column' },
   fr002: { t: 2, what: 'column' },
@@ -547,7 +549,12 @@ for (const r of parse(csv)) {
       size: [1920, 1080],
       fps: 24,
       shutter: 180,
-      probes: { mid: Math.round(dur * 12) / 24 },
+      // A shot that opens before the store vents also samples the dome heaving up, halfway to the vent, so its still is
+      // judged too (KB-SCENES-FAULDSTILLS1); the first release is at film second 0.
+      probes: {
+        ...(b && b.t < VENT ? { dome: Math.floor((VENT - b.t) * 12) / 24 } : {}),
+        mid: Math.round(dur * 12) / 24,
+      },
       // Heights are above the ground, like the camera's (`page.ground`).
       subject: { target: round([tx, tgtH, tz]), size },
     },

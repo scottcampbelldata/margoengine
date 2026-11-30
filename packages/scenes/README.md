@@ -311,8 +311,9 @@ fields as well, grey where it is thick (the terrain's `fall` event):
 - `node tools/shot/fauld-dustfall.mjs` runs that for 30 minutes of film and writes `src/fauld-dustfall-grid.ts`.
 
 The column's colour comes from its load. FIRE-03's `plumeAlbedo` takes all the TNT's soot (Ornellas's yield) and
-`FAULD_LOAD`'s share of the crater's mass as red-brown dust (1 %, iron oxide 3 %, both unmeasured model choices; see
-docs/limits.md, Plumes), giving a grey-brown cloud. It is lit so that a puff's colour is its reflectance: a white puff's
+the dust its yield lofts as red-brown dust (physics/plume `burstDust`, NRC 1985's 0.3 kg a kg: 1,200 t, `FAULD_LOAD`'s
+0.04 % of the crater's mass; iron oxide 3 %, a model choice; see docs/limits.md, Plumes), giving a near-black cloud
+(albedo about 0.1). The sand and silt that fall from it (`FAULD_SAND`, `FAULD_FINES`) are that same share. It is lit so that a puff's colour is its reflectance: a white puff's
 top matches the overcast sky at the horizon and no more, as a matte surface under an even sky does (the Clouds' light at a
 fifth of the scene's old setting). So the column reads darker than the sky, as the witnesses' smoke did.
 

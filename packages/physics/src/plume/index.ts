@@ -1,6 +1,14 @@
 // Plumes (FIRE-03): the thermal an explosion's heat lifts, rising, entraining and stopping in stable air.
 export { plumeError } from './errors.js';
-export { PLUME_WAVELENGTHS, type PlumeLoad, plumeAlbedo, plumeScattering, TNT_SOOT_YIELD } from './optics.js';
+export {
+  BURST_DUST_YIELD,
+  burstDust,
+  PLUME_WAVELENGTHS,
+  type PlumeLoad,
+  plumeAlbedo,
+  plumeScattering,
+  TNT_SOOT_YIELD,
+} from './optics.js';
 export { type PlumeParams, PlumeSolver, THERMAL_LAYOUT, THERMAL_WORDS } from './solver.js';
 export {
   airAt,

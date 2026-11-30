@@ -74,6 +74,7 @@
     "fps": 24,
     "shutter": 180,
     "probes": {
+      "dome": 0.08333333333333333,
       "mid": 2
     },
     "subject": {

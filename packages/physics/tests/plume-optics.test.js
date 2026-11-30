@@ -4,7 +4,14 @@
 // oxide) and Niger's red dust (5.8 percent), the ends of their range.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { PLUME_WAVELENGTHS, plumeAlbedo, plumeScattering, TNT_SOOT_YIELD } from '../dist/plume.js';
+import {
+  BURST_DUST_YIELD,
+  burstDust,
+  PLUME_WAVELENGTHS,
+  plumeAlbedo,
+  plumeScattering,
+  TNT_SOOT_YIELD,
+} from '../dist/plume.js';
 
 test('the channels are 660, 520 and 470 nm, and TNT leaves 0.193 of its mass as soot (Ornellas 1982)', () => {
   assert.deepEqual([...PLUME_WAVELENGTHS], [660, 520, 470]);
@@ -50,4 +57,17 @@ test('a load it cannot use is refused, naming the fix', () => {
   for (const load of [{ soot: 0, dust: 0 }, { soot: -1, dust: 1 }, { soot: 1, dust: Number.NaN }, null])
     assert.throws(() => plumeAlbedo(load), /soot and dust in kilograms.*errors#plumes/);
   assert.throws(() => plumeAlbedo({ soot: 1, dust: 1, ironOxide: 25 }), /ironOxide.*0 to 20/);
+});
+
+test("a burst lofts NRC 1985's 0.3 kg of dust a kg of yield, and a TNT burst's cloud is near black", () => {
+  assert.equal(BURST_DUST_YIELD, 0.3);
+  assert.equal(burstDust(1000), 300);
+  assert.equal(burstDust(0), 0);
+  // Fauld's 4,000 t store with all its soot (KB-SCENES-FAULDSTILLS1): 33,000 t of dust (1 percent of the crater's mass,
+  // a model choice) drew the column grey-brown, albedo 0.39; the measured lofting gives under 0.11 in every channel.
+  const tnt = 4e6,
+    albedo = plumeAlbedo({ soot: TNT_SOOT_YIELD * tnt, dust: burstDust(tnt), ironOxide: 3 });
+  for (const c of albedo) assert.ok(c > 0.072 && c < 0.11, `albedo ${albedo}`);
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY])
+    assert.throws(() => burstDust(bad), /kilograms of TNT equivalent.*errors#plumes/);
 });

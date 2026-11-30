@@ -11636,15 +11636,19 @@ The cloud's colour comes from what it carries. `plumeAlbedo({ soot, dust, ironOx
 - Dust takes out 0.68 m^2/g (Adebiyi et al. 2020). Its albedo falls with its free iron oxide (`ironOxide`, mass percent, default 0), most in the blue (Di Biagio et al. 2019), so red earth gives a warm grey-brown.
 - TNT leaves `TNT_SOOT_YIELD` (0.193) of its mass as soot before any burns (Ornellas 1982).
 - Soot alone reflects about 0.07 (black smoke) and white dust alone 1.
+- A burst lofts `burstDust(tnt)` kg of dust, `BURST_DUST_YIELD` (0.3) kg a kg of TNT equivalent: the National Research Council's likely figure for surface bursts (1985, chapter 4, 0.2 to 0.5). With all its soot, a TNT burst's own cloud is near black (about 0.1).
 
 `plumeScattering(load)` gives the single-scattering albedo behind it. Red, green and blue are taken at 660, 520 and 470 nm (`PLUME_WAVELENGTHS`).
 
 ```js
-import { plumeAlbedo, TNT_SOOT_YIELD } from '@margoengine/physics/plume';
+import { burstDust, plumeAlbedo, TNT_SOOT_YIELD } from '@margoengine/physics/plume';
 
 // A tonne of TNT and 20 t of red-brown earth in the cloud: ['0.49', '0.41', '0.38'], a grey-brown.
 const color = plumeAlbedo({ soot: TNT_SOOT_YIELD * 1000, dust: 20000, ironOxide: 3 });
 console.log(color.map((c) => c.toFixed(2)));
+// The same tonne with only the dust it lofts itself (300 kg): ['0.10', '0.09', '0.09'], near black.
+const own = plumeAlbedo({ soot: TNT_SOOT_YIELD * 1000, dust: burstDust(1000), ironOxide: 3 });
+console.log(own.map((c) => c.toFixed(2)));
 ```
 
 ## Craters (`@margoengine/physics/crater`)

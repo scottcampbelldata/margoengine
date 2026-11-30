@@ -381,3 +381,17 @@ test("the burning dump's fire and its smoke take the day's wind", async () => {
   assert.equal(o.smoke.wind, undefined, 'the column follows its fire wind (Smoke takes the fire one)');
   assert.equal(o.smoke.prewarm, 42);
 });
+
+// KB-SCENES-FAULDSTILLS1 (fr001): the column drew mid grey with a mauve cast, not black. Its load took 1 percent of the
+// crater's mass as dust (33,000 t, a model choice), 28 times NRC 1985's 0.3 kg a kg of yield (physics/plume burstDust).
+test("regression: Fauld's column carries the dust its yield lofts, and its sand and silt are that same share", async () => {
+  const { burstDust } = await import('@margoengine/physics/plume'),
+    tnt = blast.FAULD_BLASTS.reduce((sum, b) => sum + b.tnt, 0),
+    mass = (await blast.fauldDig(blast.FAULD_BLASTS)).volume * blast.FAULD_ROCK.density,
+    share = burstDust(tnt) / mass;
+  assert.ok(Math.abs(blast.FAULD_LOAD.dust / share - 1) < 0.15, `FAULD_LOAD.dust ${blast.FAULD_LOAD.dust} against ${share}`);
+  // The sand and silt that fall from it (fauld-grains.ts, data bundled into the explosion's chunk; read its source).
+  const grains = readFileSync(new URL('../src/fauld-grains.ts', import.meta.url), 'utf8');
+  assert.equal(Number(grains.match(/fines: ([\d.]+),/)[1]), blast.FAULD_LOAD.dust);
+  assert.match(grains, /fines: FAULD_SAND\.fines,/);
+});

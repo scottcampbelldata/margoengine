@@ -27,7 +27,7 @@ import type { GroundChange } from '@margoengine/terrain/ground-change';
 import { Water } from '@margoengine/water';
 import { ShallowWaterSurface } from '@margoengine/water/shallow-surface';
 import { FAULD_BLASTS, FAULD_STORE, FAULD_WIND, type FauldDig, fauldDig } from './fauld-dig.js';
-import { FAULD_ROCK, type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
+import { type FauldExplosionFlow, type FauldSound, fauldExplosion } from './fauld-explosion.js';
 import { type FauldMudFlow, fauldMud } from './fauld-mud.js';
 import { type FauldSurgeFlow, fauldSurge, fauldSurgeDust } from './fauld-surge.js';
 
@@ -124,14 +124,16 @@ export interface FauldBlast extends FauldWorld {
 }
 
 /**
- * What the column carries, for its colour (FIRE-03's `plumeAlbedo`): the share of the crater's mass lofted as fine dust,
- * and that dust's free iron oxide, mass percent. Neither was measured at Fauld. The dust share is a model choice: 1
- * percent gives a grey-brown cloud, 0.1 percent a near-black one and 10 percent a pale brown one (docs/limits.md, Plumes);
- * the witnesses' black columns bound it from above. The iron oxide is that of a red-brown mudstone with minor
- * disseminated haematite (BGS RR/01/02, section 3), taken at 3 percent, about the mean of Di Biagio et al.'s 19 dusts.
- * All the TNT's soot is kept (a charge 35 m down vents into little air; Ornellas's yield before any afterburn).
+ * What the column carries, for its colour (FIRE-03's `plumeAlbedo`): the share of the crater's mass lofted as dust, and
+ * that dust's free iron oxide, mass percent. Neither was measured at Fauld. The dust is physics/plume's `burstDust` of
+ * the store's 4,000 t (NRC 1985's 0.3 kg a kg of yield, from surface bursts): 1,200 t, 0.04 percent of the crater's
+ * 3.3e9 kg. With all the TNT's soot (772 t) the column is near black (albedo 0.10, 0.09, 0.09), as the witnesses saw it;
+ * the 1 percent taken before (a model choice, 33,000 t) drew it grey-brown (0.39, 0.32, 0.30; KB-SCENES-FAULDSTILLS1).
+ * The iron oxide is that of a red-brown mudstone with minor disseminated haematite (BGS RR/01/02, section 3), taken at 3
+ * percent, about the mean of Di Biagio et al.'s 19 dusts. All the TNT's soot is kept (a charge 35 m down vents into
+ * little air; Ornellas's yield before any afterburn).
  */
-export const FAULD_LOAD = Object.freeze({ dust: 0.01, ironOxide: 3 });
+export const FAULD_LOAD = Object.freeze({ dust: 0.0004, ironOxide: 3 });
 
 /**
  * The column's light (vfx Clouds' `ambient` and `lightColor`): the overcast sky's and the weak sun's through the deck, in
@@ -233,20 +235,15 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     // for a charge 35 m down), the fireball's radius at its 5,000 K, and the thermal's spread and added mass.
     const [
       { chargeEnergy, energyBudget, fireball, tntEquivalent, FIREBALL_TEMPERATURE },
-      { plumeAlbedo, TNT_SOOT_YIELD },
-      tinted,
-    ] = await Promise.all([
-      import('@margoengine/physics/explosive'),
-      import('@margoengine/physics/plume'),
-      fauldDig(FAULD_BLASTS),
-    ]);
-    // The column's colour from its load (FIRE-03's plumeAlbedo): all the TNT's soot and FAULD_LOAD's share of the
-    // crater's mass as red-brown dust.
+      { burstDust, plumeAlbedo, TNT_SOOT_YIELD },
+    ] = await Promise.all([import('@margoengine/physics/explosive'), import('@margoengine/physics/plume')]);
+    // The column's colour from its load (FIRE-03's plumeAlbedo): all the TNT's soot and the dust the yield lofts
+    // (burstDust, FAULD_LOAD's share of the crater's mass), red-brown.
     const tnt = FAULD_BLASTS.reduce((sum, b) => sum + b.tnt, 0),
       soot = plumeAlbedo({ soot: 1, dust: 0 }),
       tint = plumeAlbedo({
         soot: TNT_SOOT_YIELD * tnt,
-        dust: FAULD_LOAD.dust * tinted.volume * FAULD_ROCK.density,
+        dust: burstDust(tnt),
         ironOxide: FAULD_LOAD.ironOxide,
       });
     const shares = FAULD_BLASTS.map((b) => {
@@ -261,8 +258,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       position: [b.at_[0], ground(b.at_[0], b.at_[1]), b.at_[1]],
       // The store lay 35 m under the hill: the ground domes up and holds the fire until it vents (KB-SCENES-FAULDSTILLS1).
       depth: FAULD_STORE.depth,
-      // Its share of the crater's fine earth (FAULD_LOAD), which hides the fire inside the column.
-      dust: (FAULD_LOAD.dust * tinted.volume * FAULD_ROCK.density * b.tnt) / tnt,
+      // The dust its yield lofts (burstDust), which hides the fire inside the column.
+      dust: burstDust(b.tnt),
     }));
     const blast = new BlastCloud({
       sources,

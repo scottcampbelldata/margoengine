@@ -148,9 +148,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   under it until it vents at `buriedVent(depth).vent`, Sedan's 3.8 s at 194 m in proportion to the depth (0.69 s for
   Fauld's 35 m; a model choice from cube-root scaling and the Sandia jet breakthrough times, SC-4675(RR), 1963, whose
   coefficients are not in hand). The vented cloud's fire is seen through its dust by Beer-Lambert (`fireSeen`, mineral
-  dust 0.6 m^2/g, Hand and Malm 2007): Fauld's crater load (FAULD_LOAD, about 1e7 kg) hides it entirely, so the column
-  shows no fire (fr001 remade: a grey dust column and jets, no fireball; the column still reads mid grey with a
-  mauve cast, not black, and its puffs as soft balls: open). Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+  dust 0.6 m^2/g, Hand and Malm 2007): Fauld's lofted dust (about 1e6 kg) hides it entirely, so the column
+  shows no fire (fr001 remade: a grey dust column and jets, no fireball).
+- **Fixed 2026-11-30, the column's colour (fr001):** the column read mid grey with a mauve cast, not the witnesses'
+  black (sampled linear 0.30, 0.26, 0.24 against the sky's 0.42, 0.40, 0.37: the plume's albedo times the overcast
+  light, the cast only the red-brown dust against a yellow-grey sky). Root cause: its load took 1 percent of the
+  crater's mass as dust (`FAULD_LOAD`, 33,000 t, a model choice), 28 times the National Research Council's 0.3 kg of
+  dust a kg of yield for surface bursts (1985, chapter 4, https://doi.org/10.17226/540). physics/plume gained
+  `burstDust`; Fauld's column carries 1,200 t and its albedo falls from 0.39, 0.32, 0.30 to 0.10, 0.09, 0.09. Its sand
+  and silt (`FAULD_SAND`, `FAULD_FINES`) take the same share: the sand's dustfall grid was regenerated (8,470 t down
+  at 30 minutes, now 339 t) and the silt's follows in its own commit (a 240-minute run). The new fr001 still (and a
+  `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
+  `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
+  soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
 - **Fixed 2026-11-30, the crater floor colour (fr005):** the `crater-marl` ground look was a pale grey 0.55, 0.5, 0.44
   (luminance 0.5). The spoil is red-brown Mercia Mudstone: it takes the measured reddish brown soil of the materials
   library (ECOSTRESS 87P1087, 87P473; linear 0.27, 0.17, 0.11). Test: `packages/scenes/test/fauld.test.js`.

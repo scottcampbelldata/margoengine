@@ -7,6 +7,8 @@ import { Vec3 } from "@margoengine/core";
 import { MargoError } from "@margoengine/math";
 import { Wind } from "@margoengine/math/fields";
 
+export const BURST_DUST_YIELD = 0.3;
+
 export const PLUME_WAVELENGTHS: readonly [number, number, number];
 
 export interface PlumeAir {
@@ -84,6 +86,8 @@ export function airAt(height: number, air?: PlumeAir): {
     pressure: number;
     n2: number;
 };
+
+export function burstDust(tnt: number): number;
 
 export function checkPlume(air: PlumeAir, options: ThermalOptions): void;
 
