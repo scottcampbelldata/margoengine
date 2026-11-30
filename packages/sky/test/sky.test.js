@@ -12,10 +12,12 @@ const luminance = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
  * vector, which lies in the sun's vertical plane on the sun's side, and returns its elevation's sine.
  */
 function assertSolar(light, sky) {
+  // Where the dome draws the twilight (Sky.twilightDome, KB-SKY-DUSKDOME1) the environment carries it and the engine
+  // light is the beam alone.
   const sun = sky.lights[0],
     dusk = sky.twilightLight,
     e1 = sun.direction[3] * luminance(sun.radiance),
-    e2 = dusk.direction[3] * luminance(dusk.radiance),
+    e2 = sky.twilightDome ? 0 : dusk.direction[3] * luminance(dusk.radiance),
     sum = [0, 1, 2].map((i) => e1 * sun.direction[i] + e2 * dusk.direction[i]),
     length = Math.hypot(...sum),
     d = light.direction;
@@ -58,9 +60,16 @@ test('retained reflection lights track actual sun and moon directions through du
   h.frame();
   // At 17.9 h the sun is 1.5 degrees up. The sky's night blend starts with the sun 4.6 degrees up, and the twilight
   // glow carries the share of the sky's light the environment hands over (night factor 0.18 here, so 0.18 x USNO C171's
-  // 1,480 lux sky = 2.6% of the beam), so the light is the beam plus that glow, from the sun's side; no moon.
+  // 1,480 lux sky = 2.6% of the beam); no moon. The dome draws that glow (KB-SKY-DUSKDOME1), so the environment carries
+  // it and the engine light is the beam alone; without balance the engine light is the beam plus the glow, a little
+  // above the sun.
   assert.ok(sky.twilightLight.direction[3] > 0 && sky.lights[1].direction[3] === 0);
-  assert.ok(assertSolar(h.engine.lighting, sky) > sky.sun[1], 'a little above the sun, toward the glow');
+  assert.equal(sky.twilightDome, true);
+  assert.equal(assertSolar(h.engine.lighting, sky), sky.sun[1], 'the beam alone');
+  sky.options.balance = false;
+  h.frame();
+  assert.ok(assertSolar(h.engine.lighting, sky) > sky.sun[1], 'unbalanced: a little above the sun, toward the glow');
+  delete sky.options.balance;
   for (const hours of [12, 17 + 49 / 60, 17.7, 17.9, 18, 18.1, 18.3, 21, 0, 5.9, 6.1]) {
     sky.options.hours = hours;
     h.frame();
@@ -70,7 +79,7 @@ test('retained reflection lights track actual sun and moon directions through du
     // The camera sits 1 m up; the default turbidity is 2.
     assert.equal(lights[0].direction[3], Math.fround(6 * Math.max(...sunlight(sky.sun[1], 0.001, 2))));
     if (sky.sun[1] < -0.02) assert.equal(lights[0].direction[3], 0, 'No sun once its disc has set');
-    const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
+    const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 288).data);
     // values[31] is in the sky's units: drawn at pictureScale it is the engine light's (KB-SKY-NIGHTGAIN1).
     assert.ok(
       Math.abs(values[31] * sky.pictureScale - lights[1].direction[3]) <= 1e-6 * lights[1].direction[3],
@@ -119,7 +128,7 @@ test('the lighting moon is the night moon, placed or at the night default, and k
     h.frame();
     assert.deepEqual([...sky.moon], expected, 'The moon the sky lights with is the one the night draws');
     assert.deepEqual([...sky.lights[1].direction.slice(0, 3)], expected, 'Water glints use the same moon');
-    const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
+    const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 288).data);
     assert.deepEqual([...values.slice(28, 31)], expected, 'The lighting moon disc sits where the night moon is');
     if (sky.options.night)
       assert.deepEqual([...values.slice(48, 51)], expected, 'The night draws its disc and glow where the light is');
@@ -626,7 +635,7 @@ test('moonlight, ambient color and the reflected night sky share a continuous cl
   assert.ok(Math.abs(h.engine.lighting.direction[3] - 0.6) < 1e-6);
   assert.deepEqual(Array.from(h.engine.lighting.radiance.subarray(0, 3)), options.lighting.moon.color.map(Math.fround));
   assert.deepEqual(Array.from(values().subarray(0, 3)), options.lighting.ambient.night.map(Math.fround));
-  const skyValues = new Float32Array(h.resources.find((r) => r.size === 256).data);
+  const skyValues = new Float32Array(h.resources.find((r) => r.size === 288).data);
   assert.equal(sky.nightFactor, 1);
   assert.equal(skyValues[23], 1);
   assert.deepEqual(Array.from(skyValues.subarray(28, 31)), Array.from(sky.moon));
@@ -671,10 +680,12 @@ test('moonlight, ambient color and the reflected night sky share a continuous cl
     wasSolar = solar;
     assert.ok(direction.every(Number.isFinite));
   }
-  // The handover itself: the solar light (in the sun's plane every frame, assertSolar) rises from the sun's own height
-  // (7.4 degrees at 17:30) to the glow's 45 degrees. A clear-sky haze that dims the low sun as measured (Navvab et al.
-  // 1984) makes it a turn over a few minutes rather than a step as the disc sets.
-  assert.ok(lowest < 0.14 && highest > Math.SQRT1_2 - 1e-3, `the beam hands over to the glow: ${lowest} to ${highest}`);
+  // The handover itself: the solar light (in the sun's plane every frame, assertSolar) was the beam plus the glow and
+  // rose from the sun's own height (7.4 degrees at 17:30) to the glow's 45 degrees. The dome now draws the glow
+  // (KB-SKY-DUSKDOME1) and the environment lights the scene with it, so the engine light is the beam alone, at the
+  // sun's height, until the moon takes over.
+  assert.equal(sky.twilightDome, true);
+  assert.ok(lowest < 0.14 && highest < 0.14, `the beam alone, at the sun's height: ${lowest} to ${highest}`);
   assert.equal(switches, 1, 'One switch from sun to moon');
   assert.equal(h.counts.groups, created.groups);
   assert.equal(h.counts.buffers, created.buffers);
@@ -847,7 +858,7 @@ test('sky clock wraps midnight and synchronizes sun and lighting once before ren
   try {
     h.frame();
     assert.ok(Math.abs(effect.options.hours - 0.05) < 1e-8);
-    const uniform = h.resources.find((r) => r.size === 256),
+    const uniform = h.resources.find((r) => r.size === 288),
       values = new Float32Array(uniform.data);
     assert.deepEqual([...values.subarray(20, 23)], [...effect.sun]);
     assert.deepEqual([...effect.sun], [...sunDirection(effect.options.hours)]);
@@ -879,7 +890,7 @@ test('optional procedural clouds share retained frame data and night sky works w
   h.engine.use(sky);
   sky.reflectionTexture;
   h.frame();
-  const values = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data),
+  const values = () => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 288).data),
     first = values()[37];
   assert.equal(values()[23], 1);
   assert.equal(values()[36], Math.fround(0.45));

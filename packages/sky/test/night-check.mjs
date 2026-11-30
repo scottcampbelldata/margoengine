@@ -169,7 +169,7 @@ const checks = {
     const floor = 2 ** -14;
     for (const name of ['the-night-city', 'windy-meadow']) {
       const p = r[name];
-      for (const hours of [18.25, 18.5, 19, 23, 2]) {
+      for (const hours of [18.25, 18.5, 18.55, 18.6, 18.65, 19, 23, 2]) {
         const a = p[`auto ${hours}`];
         console.log(
           `  ${name} ${samples}x ${hours} h: intensity ${a.intensity.toPrecision(4)}, dome ${show(a.dome)}, ground ${show(a.ground)}`,
@@ -179,6 +179,20 @@ const checks = {
         assert.ok(sum(a.ground) > 3 * floor, `${name} ${hours} h: the ground ${show(a.ground)} not black`);
       }
       assert.ok(p['auto 23'].luxScale === 1, `${name}: the night on the lux scale`);
+      // KB-SKY-DUSKDOME1: from 6.9 degrees down (18.5 h) the dome drew the dark night alone (the-night-city 0.006 at
+      // 7.5 degrees against 0.045 at full night). It now draws the measured twilight sky: no dip while 'auto' holds the
+      // level (to 18.65 h, 10 degrees down), and on windy-meadow, whose night is the measured dark sky, far brighter
+      // than that night.
+      for (const hours of [18.55, 18.6, 18.65])
+        assert.ok(
+          name !== 'the-night-city' || sum(p[`auto ${hours}`].dome) >= sum(p['auto 18.5'].dome),
+          `${name} ${hours} h: the dusk dome dips (${show(p[`auto ${hours}`].dome)})`,
+        );
+      for (const hours of [18.5, 18.55, 18.6, 18.65])
+        assert.ok(
+          name !== 'windy-meadow' || sum(p[`auto ${hours}`].dome) > 10 * sum(p['auto 23'].dome),
+          `${name} ${hours} h: the dusk dome ${show(p[`auto ${hours}`].dome)} is the dark night's, not the twilight's`,
+        );
       console.log(
         `  ${name} ${samples}x fixed: dome ${show(p.fixed.dome)}, ground ${show(p.fixed.ground)}; day largest ${p.day.largest}`,
       );

@@ -24,7 +24,7 @@ function harness() {
   };
   return { ...h, codes, frame };
 }
-const uniform = (h) => h.resources.find((r) => !r.destroyed && r.size === 256 + LOOK_FLOATS * 4);
+const uniform = (h) => h.resources.find((r) => !r.destroyed && r.size === 288 + LOOK_FLOATS * 4);
 
 test('the rewrite reaches every anchor of the sky, its night, clouds, fog, reflection, lighting and tables', () => {
   for (const model of ['preetham', 'bruneton'])
@@ -77,7 +77,7 @@ test('setting the look recompiles once, values move live, and clearing it compil
   h.frame();
   assert.equal(h.codes.length, compiled, 'a new look value compiles nothing');
   assert.equal(h.counts.compute, before, 'and refills no table');
-  const block = new Float32Array(uniform(h).data, 256, LOOK_FLOATS);
+  const block = new Float32Array(uniform(h).data, 288, LOOK_FLOATS);
   assert.deepEqual([...block.subarray(12, 16)], [1, 0, 0, 1], 'zenith colour and strength');
   sky.options.atmosphere = { rayleigh: 2 };
   h.frame();
@@ -86,7 +86,7 @@ test('setting the look recompiles once, values move live, and clearing it compil
   h.frame();
   assert.equal(h.counts.compute, refill, 'steady air refills nothing');
   assert.deepEqual(
-    [...new Float32Array(uniform(h).data, 256, 4)],
+    [...new Float32Array(uniform(h).data, 288, 4)],
     [...EARTH_RAYLEIGH_COLOR.map((c) => Math.fround(c * 0.0331 * 2)), 0],
   );
   delete sky.options.look;
@@ -221,7 +221,7 @@ test('the haze layer light rides the look block and the day sky adds it', () => 
   h.engine.use(sky);
   h.frame();
   const u = uniform(h);
-  assert.ok(u, `the sky's uniform is 256 bytes and the ${LOOK_FLOATS} floats of the block`);
+  assert.ok(u, `the sky's uniform is 288 bytes and the ${LOOK_FLOATS} floats of the block`);
   const main = h.codes.find((c) => c.includes('fn lookSky('));
   assert.ok(
     main.includes('physicalDaySky(direction)*frame.air2.rgb+frame.air3.rgb'),
@@ -231,7 +231,7 @@ test('the haze layer light rides the look block and the day sky adds it', () => 
     main.includes('lookStops:array<vec4f,8>,air3:vec4f,air4:vec4f,fires:array<vec4f,16>,hazeFires:array<vec4f,16>}'),
     'the Frame struct ends with the layer light',
   );
-  const written = new Float32Array(u.data, 256 + 72 * 4, 3);
+  const written = new Float32Array(u.data, 288 + 72 * 4, 3);
   assert.ok(
     written[0] > 0 && written[0] === written[2],
     `the frame writes the layer light from the zenith sun: ${[...written]}`,

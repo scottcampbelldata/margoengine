@@ -1610,6 +1610,22 @@ twilight is the bluest (Spitschan et al., Scientific Reports 6, 2016). It comes 
 degrees up, in the sun's units: `intensity` 1 makes it a share of noon, `intensity: SUN_ILLUMINANCE` (108,437 lux)
 makes it lux, on the moon's scale.
 
+On a sky that lights the scene with `balance` (the default) the night dome draws the twilight sky itself, and
+`sky.twilightDome` is true. Its shape is measured: the brightness along the sun's and the anti-sun's verticals at 5500
+A from 1 to 15 degrees down (Asaad, Mikhail and Nawar 1977, tabulated by Nawar, Morcos, Tadross and Mikhail 2010,
+arXiv:1011.3024), fitted per row in 1 - sin(altitude) and blended between the two verticals by (1 + cos azimuth) / 2,
+the one model choice. It is brightest low over the set sun, 26 to 35 times the anti-sun's horizon from 3 to 12 degrees
+down, and its light on level ground is the USNO illuminance, times the night blend as it is drawn. The environment
+drawn from that dome lights the scene, so the engine light keeps the sun's beam alone; `sky.twilightLight` still
+describes the light (the weather's haze reads it). A drawn cloud sheet dims the dome as it dims the rest of the sky.
+`twilightSkyLuminance(lux, depression, altitude, azimuth)` gives the dome's luminance in cd/m2.
+
+```ts
+import {twilightIlluminance, twilightSkyLuminance} from 'margoengine/sky';
+const down = (6 * Math.PI) / 180, lux = twilightIlluminance(-down);
+console.log(twilightSkyLuminance(lux, down, 0, 0) / twilightSkyLuminance(lux, down, 0, Math.PI), 'times brighter over the set sun');
+```
+
 ```ts
 import {Engine} from 'margoengine/core';
 import {Sky, SUN_ILLUMINANCE, twilightIlluminance} from 'margoengine/sky';
@@ -1682,8 +1698,8 @@ import {SUN_ANGULAR_RADIUS} from 'margoengine/sky';
 console.log(((SUN_ANGULAR_RADIUS * 180) / Math.PI).toFixed(4), 'degrees');
 ```
 
-The twilight is one directional light, so it casts the engine light's shadows from 45 degrees, where the real
-twilight sky lights from all of it; `ambient` adds the sky's own diffuse light.
+Without the dome (`balance: false`) the twilight is one directional light, so it casts the engine light's shadows from
+45 degrees, where the real twilight sky lights from all of it; `ambient` adds the sky's own diffuse light.
 
 ### Moonlight from the drawn moon
 

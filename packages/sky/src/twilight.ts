@@ -184,3 +184,146 @@ export function twilightLightColor(
 ): [number, number, number] {
   return moonlightColor(illuminance, out, twilightColor(depression, out));
 }
+
+// The twilight sky's brightness on the sun's vertical and the anti-sun's, measured photoelectrically at 5500 A (the
+// eye's band) at Daraw, Egypt, 1977, by A. S. Asaad, J. S. Mikhail and S. Nawar, as tabulated in S. Nawar,
+// A. B. Morcos, A. L. Tadross and J. S. Mikhail, "Discontinuity in the Brightness of the Twilight Sky at Different
+// Wavelengths" (arXiv:1011.3024, 2010), Table 2, Daraw (Yellow): log10 of the brightness, for the sun 1 to 15 degrees
+// down (rows) at altitudes 0, 5, 10, 30, 50 and 70 degrees (columns). Measured data (THIRD-PARTY-NOTICES.md).
+const DOME_ALTITUDES = [0, 5, 10, 30, 50, 70];
+const DOME_SUN = [
+  [9.49, 9.33, 9.16, 8.66, 8.18, 7.94],
+  [9.29, 9.1, 8.94, 8.38, 7.9, 7.68],
+  [9.05, 8.88, 8.68, 8.04, 7.6, 7.32],
+  [8.64, 8.46, 8.28, 7.58, 7.2, 6.9],
+  [8.17, 8, 7.82, 7.1, 6.72, 6.38],
+  [7.72, 7.54, 7.34, 6.64, 6.23, 5.84],
+  [7.28, 7.08, 6.86, 6.16, 5.74, 5.3],
+  [6.83, 6.64, 6.39, 5.66, 5.28, 4.8],
+  [6.4, 6.18, 5.92, 5.2, 4.76, 4.3],
+  [5.96, 5.74, 5.46, 4.7, 4.32, 3.88],
+  [5.5, 5.28, 4.98, 4.23, 3.8, 3.52],
+  [5.05, 4.83, 4.52, 3.8, 3.48, 3.2],
+  [4.46, 4.38, 4.02, 3.52, 3.24, 2.98],
+  [4.16, 3.92, 3.7, 3.26, 3.02, 2.8],
+  [3.8, 3.6, 3.48, 3.08, 2.9, 2.7],
+];
+const DOME_ANTI = [
+  [8.6, 8.49, 8.4, 8.14, 8.22, 7.88],
+  [8.2, 8.02, 7.96, 7.78, 7.66, 7.56],
+  [7.62, 7.56, 7.5, 7.34, 7.2, 7.08],
+  [7.1, 7.06, 7.02, 6.9, 6.76, 6.62],
+  [6.68, 6.64, 6.6, 6.46, 6.34, 6.2],
+  [6.28, 6.23, 6.18, 6.04, 5.92, 5.78],
+  [5.84, 5.79, 5.74, 5.61, 5.48, 5.34],
+  [5.39, 5.38, 5.31, 5.18, 5.06, 4.92],
+  [4.97, 4.92, 4.88, 4.74, 4.62, 4.48],
+  [4.5, 4.47, 4.44, 4.32, 4.2, 4.02],
+  [4.1, 4.06, 4.02, 3.88, 3.76, 3.62],
+  [3.64, 3.61, 3.58, 3.46, 3.34, 3.18],
+  [3.2, 3.17, 3.12, 3, 2.9, 2.8],
+  [2.92, 2.89, 2.86, 2.8, 2.74, 2.64],
+  [2.76, 2.73, 2.7, 2.66, 2.58, 2.5],
+];
+// Each row fitted once, by least squares, to log10 L = z + a1 x + a2 x^2 on the anti-sun's vertical and z + s1 x +
+// s2 x^2 on the sun's, x = 1 - sin(altitude) (0 at the zenith, where both verticals meet, so the two share z): within
+// 0.11 dex of every reading from 2 to 15 degrees down (0.17 at 1 degree). A least-squares fit is linear in the data,
+// so the coefficients interpolated between rows are the fit of the interpolated readings.
+const DOME_FIT: readonly (readonly number[])[] = DOME_SUN.map((sun, row) => {
+  const anti = DOME_ANTI[row]!,
+    m = Array.from({ length: 5 }, () => [0, 0, 0, 0, 0, 0]),
+    add = (r: number[], y: number) => {
+      for (let i = 0; i < 5; i++) {
+        m[i]![5]! += r[i]! * y;
+        for (let j = 0; j < 5; j++) m[i]![j]! += r[i]! * r[j]!;
+      }
+    };
+  DOME_ALTITUDES.forEach((a, i) => {
+    const x = 1 - Math.sin((a * Math.PI) / 180);
+    add([1, x, x * x, 0, 0], anti[i]!);
+    add([1, 0, 0, x, x * x], sun[i]!);
+  });
+  for (let c = 0; c < 5; c++) {
+    let p = c;
+    for (let r = c + 1; r < 5; r++) if (Math.abs(m[r]![c]!) > Math.abs(m[p]![c]!)) p = r;
+    [m[c], m[p]] = [m[p]!, m[c]!];
+    for (let r = 0; r < 5; r++) {
+      if (r === c) continue;
+      const f = m[r]![c]! / m[c]![c]!;
+      for (let k = c; k < 6; k++) m[r]![k]! -= f * m[c]![k]!;
+    }
+  }
+  return [1, 2, 3, 4].map((i) => m[i]![5]! / m[i]![i]!);
+});
+const DOME_STEPS = 32;
+let domeDepression = NaN;
+const domeShape = [0, 0, 0, 0, 0];
+
+/**
+ * The shape of the clear twilight sky for the sun `depression` radians below the horizon, from measurements on the
+ * sun's and the anti-sun's verticals at 5500 A (Asaad, Mikhail and Nawar 1977, tabulated by Nawar, Morcos, Tadross
+ * and Mikhail 2010, arXiv:1011.3024): `[a1, a2, s1, s2, level]`, so that a sky point at `altitude` and `azimuth` from
+ * the sun's has the luminance {@link twilightSkyLuminance} gives, E x level x 10^((a1 + (s1 - a1) q) x + (a2 + (s2 - a2)
+ * q) x^2) cd/m2 under a horizontal illuminance of E lux, with x = 1 - sin(altitude) and q = (1 + cos(azimuth)) / 2.
+ * Between the two verticals the logarithm goes as q: a model choice, the measurements being on the verticals only.
+ * `level` makes the sky's light on level ground E exactly (its cosine-weighted mean luminance E / pi), so the sky that
+ * draws it lights the ground as the measured illuminance says. The sun's side is the brighter, near the horizon about
+ * 8 times the anti-sun's at 1 degree down and 26 to 35 times from 3 to 12 degrees. The depression is held to the
+ * measured 1 to 15 degrees.
+ * @throws RangeError for a non-finite depression.
+ * @example const [a1, a2, s1, s2, level] = twilightSkyShape((6 * Math.PI) / 180);
+ */
+export function twilightSkyShape(
+  depression: number,
+  out: [number, number, number, number, number] = [0, 0, 0, 0, 0],
+): [number, number, number, number, number] {
+  if (!Number.isFinite(depression)) throw new RangeError('Invalid sun depression; give finite radians.');
+  const d = Math.max(1, Math.min(15, (depression * 180) / Math.PI));
+  if (d !== domeDepression) {
+    const row = Math.min(13, Math.floor(d - 1)),
+      t = d - 1 - row,
+      lo = DOME_FIT[row]!,
+      hi = DOME_FIT[row + 1]!;
+    for (let i = 0; i < 4; i++) domeShape[i] = lo[i]! + (hi[i]! - lo[i]!) * t;
+    // The light on level ground, the integral of 10^(...) sin(altitude) over the sky: in u = sin(altitude) it is
+    // 2 int_0^1 u du int_0^pi dazimuth (the sky is mirror-symmetric about the sun's vertical), by Simpson's rule in u
+    // and the midpoint rule in azimuth (spectrally accurate for a smooth periodic integrand).
+    let sum = 0;
+    for (let i = 0; i <= DOME_STEPS; i++) {
+      const u = i / DOME_STEPS,
+        weight = i === 0 || i === DOME_STEPS ? 1 : i % 2 ? 4 : 2;
+      let ring = 0;
+      for (let j = 0; j < DOME_STEPS; j++)
+        ring += shapeAt(domeShape, 1 - u, (1 + Math.cos(((j + 0.5) / DOME_STEPS) * Math.PI)) / 2);
+      sum += weight * u * ring;
+    }
+    domeShape[4] = 1 / (sum * (2 / (3 * DOME_STEPS)) * (Math.PI / DOME_STEPS));
+    domeDepression = d;
+  }
+  for (let i = 0; i < 5; i++) out[i] = domeShape[i]!;
+  return out;
+}
+
+function shapeAt(s: ArrayLike<number>, x: number, q: number): number {
+  return 10 ** ((s[0]! + (s[2]! - s[0]!) * q) * x + (s[1]! + (s[3]! - s[1]!) * q) * x * x);
+}
+
+/**
+ * Luminance in cd/m2 of the clear twilight sky at `altitude` radians up (the horizon's below 0) and `azimuth` radians
+ * from the sun's, for the sun `depression` radians below the horizon and `illuminance` lux of it on level ground
+ * ({@link twilightIlluminance}), by the measured shape of {@link twilightSkyShape}.
+ * @throws RangeError for a non-finite argument or a negative illuminance.
+ * @example twilightSkyLuminance(twilightIlluminance(-0.1), 0.1, 0.05, 0); // low over the set sun
+ */
+export function twilightSkyLuminance(
+  illuminance: number,
+  depression: number,
+  altitude: number,
+  azimuth: number,
+): number {
+  if (!(illuminance >= 0) || !Number.isFinite(illuminance) || !Number.isFinite(altitude) || !Number.isFinite(azimuth))
+    throw new RangeError('Invalid twilight sky point; give a finite illuminance of 0 or more and finite radians.');
+  const s = twilightSkyShape(depression, scratchShape);
+  return illuminance * s[4] * shapeAt(s, 1 - Math.max(0, Math.sin(altitude)), (1 + Math.cos(azimuth)) / 2);
+}
+const scratchShape: [number, number, number, number, number] = [0, 0, 0, 0, 0];

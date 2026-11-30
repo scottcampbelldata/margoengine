@@ -31,7 +31,7 @@ import { checkFireSpots, fireSkyWgsl, writeFireSpots, writeHazeFires } from './f
 
 /** Earth's Rayleigh spectrum normalised to its blue (Hillaire 2020 Table 1): `rayleighColor`'s default. */
 export const EARTH_RAYLEIGH_COLOR: Vec3 = [0.005802 / 0.0331, 0.013558 / 0.0331, 1];
-/** Floats of the extra uniform block that follows the sky's 64 at byte 256. */
+/** Floats of the extra uniform block that follows the sky's 72 at byte 288. */
 export const LOOK_FLOATS = 208;
 // The Frame struct grows by the block; each later field is one vec4 unless noted.
 const FIELDS =
@@ -109,7 +109,7 @@ function swap(code: string, from: string | RegExp, to: string, optional = false)
  */
 export function extendSky(code: string, full: boolean): string {
   let c = swap(code, 'const BETA_R=vec3f(0.005802,0.013558,0.033100);', '');
-  c = swap(c, /sunlight:vec4f\}/, 'sunlight:vec4f' + FIELDS);
+  c = swap(c, /twilightShape:vec4f\}/, 'twilightShape:vec4f' + FIELDS);
   c = c.replace(/\bBETA_R\b/g, 'betaR()');
   c = swap(
     c,

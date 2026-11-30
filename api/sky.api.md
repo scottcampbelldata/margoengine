@@ -314,6 +314,10 @@ export function twilightIlluminance(elevation: number): number;
 
 export function twilightLightColor(depression: number, illuminance: number, out?: [number, number, number]): [number, number, number];
 
+export function twilightSkyLuminance(illuminance: number, depression: number, altitude: number, azimuth: number): number;
+
+export function twilightSkyShape(depression: number, out?: [number, number, number, number, number]): [number, number, number, number, number];
+
 // Not exported from this entry, but used by the exports above:
 
 type Lights = {
@@ -338,6 +342,7 @@ class Sky implements EnginePlugin {
     pictureScale: number;
     nightScale: number;
     measuredNight: boolean;
+    twilightDome: boolean;
     deck: ((up: number) => number) | undefined;
     get airControls(): boolean;
     readonly sun: Float32Array<ArrayBuffer>;

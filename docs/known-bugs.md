@@ -106,6 +106,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   night (its night colours are about 270 times the measured dark sky), a dip a meter evens out; windy-meadow's ground
   at night is mostly its own `ambient.night` floor (0.09 lux blue).
 
+### Fixed 2026-11-30: the dusk dome drew the dark night alone while twilight lit the scene from a direction (KB-SKY-DUSKDOME1, sky)
+
+- **Repro (before):** a `Sky` with `lighting` between 6.9 and 10 degrees of sun depression (the-night-city at
+  18.6 h): the dome read the dark night sky (the-night-city's 0.006 at 7.5 degrees against 0.045 at full night), while
+  `sky.twilightLight`, 3 lux at 6 degrees, lit the scene from 45 degrees on the sun's side.
+- **Cause:** the night blend reaches 1 at 6.9 degrees down; from there only the night dome draws, and it held the dark
+  sky alone. Nothing drew the measured twilight sky, and adding it to the night colours would have counted it twice in
+  the environment that lights the scene.
+- **Fix (manager ruling A):** the night dome draws the measured twilight sky (`twilightSkyShape`, sky/twilight.ts):
+  brightness on the sun's and the anti-sun's verticals at 5500 A from 1 to 15 degrees down (Asaad, Mikhail and Nawar
+  1977, in Nawar, Morcos, Tadross and Mikhail 2010, arXiv:1011.3024, Table 2), fitted per row in x = 1 - sin(altitude)
+  (within 0.11 dex from 2 to 15 degrees down, 0.17 at 1 degree), blended between the verticals by (1 + cos azimuth) / 2
+  (a model choice), scaled so its light on level ground is the USNO illuminance. The sky's Frame gains two vec4s (288
+  bytes); `Sky.twilightDome` says the dome carries it, and then the engine light leaves `twilightLight` out (its floor
+  still from the twilight's side). The other sources first found for the sun's side (Schaefer 1993 eq. 15c, whose
+  angular factor as printed grows away from the sun; Lee 2015; Patat et al. 2006, zenith only) were not used: the
+  Daraw table measures both verticals directly. Regression: `packages/sky/test/twilight.test.js` (the shape against
+  the readings, the ground light, the dome's cosine-weighted mean E / pi through dusk with no dip, the sun's side over
+  the anti-sun's, the engine light leaving it out), `sky.test.js`, `look.test.js`; defaults-fingerprint recorded.
+- **Still to judge:** the night-check GPU pages across dusk (the-night-city, windy-meadow), and the 'auto' pages'
+  dusk stills.
+
 ### Fixed 2026-11-30: the dawn preset lit a wall facing its sun blue, below the warmth the day-presets check holds (KB-SKY-DAWNFLOOR1, sky)
 
 - **Repro (before):** `node packages/sky/test/night-check.mjs day-presets` on main from 0bedd1500d: "dawn warmer than

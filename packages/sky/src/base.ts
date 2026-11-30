@@ -35,6 +35,7 @@ import {
   lightUnitsMismatch,
   twilightIlluminance,
   twilightLightColor,
+  twilightSkyShape,
 } from './twilight.js';
 import { head, mid, transmittance, sunlight, zenithTransmittance } from './atmosphere.js';
 import { displayShader } from '../../shared/display.js';
@@ -114,9 +115,13 @@ export interface SkyLightingOptions {
    * default `intensity` of 1 it is that share of noon. It takes over the sky's light from the environment by the sky's
    * night blend ({@link Sky.nightFactor}: 0 with the sun 4.6 degrees up, 1 at 6.9 degrees down), so it grows in
    * without a step, and the engine light is the sun's beam plus it, summed as irradiance vectors, until the moon is the
-   * stronger ({@link Sky.twilightLight}). `brightness` (0 to 10,000, default 1) scales it, `cloudCover` (0 to 1,
-   * default the `clouds` sheet's coverage, else 0) dims it by {@link cloudTransmittance}, `color` (linear RGB)
-   * replaces its colour, and `false` turns it off. Default `{}`.
+   * stronger ({@link Sky.twilightLight}). On a sky that lights the scene with `balance` (the default) the night dome
+   * draws the twilight sky itself instead, by its measured shape (brightest low over the set sun, 26 to 35 times the
+   * anti-sun's horizon from 3 to 12 degrees down: {@link twilightSkyShape}), with the same light on level ground; the
+   * environment drawn from that dome lights the scene, and the engine light keeps the sun's beam alone
+   * ({@link Sky.twilightDome}). `brightness` (0 to 10,000, default 1) scales it, `cloudCover` (0 to 1) dims it by
+   * {@link cloudTransmittance} (default: the `clouds` sheet's coverage, else 0; in the dome a drawn sheet dims it as it
+   * dims the rest of the sky), `color` (linear RGB) replaces its colour, and `false` turns it off. Default `{}`.
    * @example
    * // An overcast dusk lit in lux, the sun six degrees down:
    * const lighting = { intensity: SUN_ILLUMINANCE, twilight: { cloudCover: 1 } };
@@ -446,7 +451,9 @@ export interface SkyOptions {
 // The Preetham sky's zenith sun on the ground in its own units: 4 pi times the clouds' sunIntensity default (0.55),
 // which makes the clear noon sky give 0.165 of the light on level ground (Erbs, Klein and Duffie 1982).
 const PREETHAM_SUN = 4 * Math.PI * 0.55;
-// Floats of the look's uniform block after the 64 at byte 256 (`LOOK_FLOATS` of @margoengine/sky/look; a test pins the two).
+// Floats of the look's uniform block after the 72 at byte 288 (`LOOK_FLOATS` of @margoengine/sky/look; a test pins the two).
+// The sky's own uniform: the Frame struct of atmosphere.ts, 72 floats (the twilight dome's two vec4s last).
+const FRAME_FLOATS = 72;
 const LOOK_FLOATS = 208;
 /**
  * How much of a cloud sheet of `coverage` 0 to 1 is the overcast deck (KB-SKY-OVERCAST1): 0 up to 80 percent cover, a
@@ -485,6 +492,8 @@ export {
   twilightColor,
   twilightIlluminance,
   twilightLightColor,
+  twilightSkyLuminance,
+  twilightSkyShape,
 } from './twilight.js';
 export type { GroundIlluminanceOptions } from './twilight.js';
 export {
@@ -666,14 +675,22 @@ fn cloudSky(color:vec3f,backdrop:vec3f,ray:vec3f,angularFootprint:f32)->vec3f {r
       (day ? day.sky : f.clouds ? deckStubsWgsl : '') +
       // Margo tuning: the night fallback gradient and, below, the sun disc x60 and bloom x0.8.
       (n ? n.wgsl : '') +
-      `// footprint: the sample's angular size in radians, which filters stars and the moon; 0 leaves them out (fog).
+      `// The measured twilight sky (twilight.ts twilightSkyShape, KB-SKY-DUSKDOME1): log10 of its luminance goes as
+// (a1 + (s1 - a1) q) x + (a2 + (s2 - a2) q) x^2, x = 1 - sin(altitude), q = (1 + cos(azimuth from the sun)) / 2, at the
+// level the sky's update set (0 when it draws none).
+fn twilightSky(w:vec3f)->vec3f {
+ let x=1.0-clamp(w.y,0.0,1.0);let a=vec2f(w.x,w.z);let s=vec2f(frame.sun.x,frame.sun.z);
+ let q=0.5+0.5*dot(a,s)/max(length(a)*length(s),1e-6);let k=frame.twilightShape;
+ return frame.twilight.rgb*exp2(3.3219281*((k.x+(k.z-k.x)*q)*x+(k.y+(k.w-k.y)*q)*x*x));
+}
+// footprint: the sample's angular size in radians, which filters stars and the moon; 0 leaves them out (fog).
 fn nightSky(w:vec3f,footprint:f32)->vec3f {
 ` +
       (n
-        ? ` if(frame.sunlight.w>0.5){return stylizedNight(w,footprint);}
+        ? ` if(frame.sunlight.w>0.5){return stylizedNight(w,footprint)+twilightSky(w);}
 `
         : '') +
-      ` return mix(frame.nightHorizon.rgb,frame.nightZenith.rgb,sqrt(max(0.0,w.y)));
+      ` return mix(frame.nightHorizon.rgb,frame.nightZenith.rgb,sqrt(max(0.0,w.y)))+twilightSky(w);
 }
 ` +
       (f.preetham?.wgsl ?? '') +
@@ -802,6 +819,13 @@ export class Sky implements EnginePlugin {
    */
   measuredNight = false;
   /**
+   * True while the night dome draws the twilight sky (`lighting.twilight` on a sky that lights the scene with
+   * `balance`): its measured luminance ({@link twilightSkyShape}), brighter on the sun's side, whose light on level
+   * ground is the measured illuminance times the night blend. The engine light then leaves {@link Sky.twilightLight}
+   * out, since the environment the dome lights already carries it (KB-SKY-DUSKDOME1). Set each update.
+   */
+  twilightDome = false;
+  /**
    * The share of a light at elevation sine `up` a cloud deck passes, set by `VolumetricClouds` (its `dimLight`, on by
    * default) and cleared when they go: the sun's engine light (`lights[0]`) and the moonlight under the cloud
    * ({@link Sky.moonUnderClouds}, in place of `lighting.moon.cloudCover`) are scaled by it, so a scene under the deck is
@@ -817,7 +841,7 @@ export class Sky implements EnginePlugin {
   }
   private engine?: Engine;
   private uniform?: GPUBuffer;
-  // The 256-byte uniform of a sky without the look or air, and the 560-byte one (the look's block at 256) while they
+  // The 288-byte uniform of a sky without the look or air, and the 1,120-byte one (the look's block at 288) while they
   // are set; each made the first time it is needed and kept, so clearing the look binds the original buffer again.
   private plain?: GPUBuffer;
   private wide?: GPUBuffer;
@@ -834,8 +858,8 @@ export class Sky implements EnginePlugin {
   // The ground albedo the tables were built with, and this frame's (the fourth value flags a change).
   private readonly scatteringA = new Float64Array(3);
   private readonly albedo = new Float32Array(4);
-  private readonly values = new Float32Array(64);
-  // The look and air block written after the 64 values at byte 256 while `extended`, and the air its tables were made with.
+  private readonly values = new Float32Array(FRAME_FLOATS);
+  // The look and air block written after the 72 values at byte 288 while `extended`, and the air its tables were made with.
   private readonly extra = new Float32Array(LOOK_FLOATS);
   private readonly air = new Float32Array(9);
   private readonly computedAir = new Float32Array(9).fill(NaN);
@@ -933,11 +957,13 @@ export class Sky implements EnginePlugin {
    * The twilight sky's light once the sun has set (`lighting.twilight`): direction XYZ (toward the sun's side of the
    * sky, 45 degrees up) and intensity in the sun's units, RGB radiance, the USNO sky illuminance times the sky's
    * night blend ({@link Sky.nightFactor}), which hands the day sky's light over to it. Intensity 0 while the sun is more
-   * than 4.6 degrees up or with no
-   * `lighting`.
+   * than 4.6 degrees up or with no `lighting`. Set while the dome draws the twilight too ({@link Sky.twilightDome}),
+   * when the engine light leaves it out: the weather's haze reads it.
    */
   readonly twilightLight = { direction: new Float32Array([0, 1, 0, 0]), radiance: new Float32Array([1, 1, 1]) };
   private readonly twilightColor: [number, number, number] = [1, 1, 1];
+  private readonly domeColor: [number, number, number] = [1, 1, 1];
+  private readonly domeShape: [number, number, number, number, number] = [0, 0, 0, 0, 0];
   constructor(
     readonly options: SkyOptions = {},
     private readonly features: SkyFeatures = {},
@@ -1379,6 +1405,28 @@ export class Sky implements EnginePlugin {
     this.pictureScale = balanced ? this.lightScale : 1;
     this.nightScale = balanced ? this.luxScale / this.lightScale : 1;
     this.measuredNight = balanced;
+    // The twilight sky in the dome (KB-SKY-DUSKDOME1): the night dome drew the dark sky alone from the end of the blend
+    // (6.9 degrees down) while twilight lit the scene from a direction, so the sky read black over a lit dusk. Where
+    // the sky lights the scene in measured units the dome draws the measured twilight sky, its light on level ground
+    // the USNO illuminance (drawn times the night blend, as the directional light was), and the engine light leaves
+    // twilightLight out: the environment lighting the scene is drawn from this dome. A drawn cloud sheet dims it as it
+    // dims the rest of the sky; a set cloudCover, or a sheet the sky has no cloud feature to draw, by Kasten and Czeplak.
+    const dome = !!tw && balanced && night > 0;
+    this.twilightDome = dome;
+    this.values.fill(0, 64, 72);
+    if (dome) {
+      const below = -Math.asin(Math.max(-1, Math.min(1, this.sun[1]))),
+        sheet = this.options.clouds && !this.features.clouds ? (this.options.clouds.coverage ?? 0.45) : 0,
+        lux =
+          twilightIlluminance(-below) *
+          (tw.brightness ?? 1) *
+          cloudTransmittance(tw.cloudCover ?? sheet),
+        c = tw.color ?? twilightLightColor(below, lux, this.domeColor),
+        shape = twilightSkyShape(below, this.domeShape),
+        level = (lux * shape[4] * this.nightScale) / (luminance(c) || 1);
+      for (let i = 0; i < 3; i++) this.values[64 + i] = c[i]! * level;
+      for (let i = 0; i < 4; i++) this.values[68 + i] = shape[i]!;
+    }
     // The moon's strength in the sky's units: what the picture draws at pictureScale meets lights[1] in engine units.
     this.values[31] = this.lights[1].direction[3] / (this.pictureScale || 1);
     if (lights)
@@ -1503,7 +1551,7 @@ export class Sky implements EnginePlugin {
           ? (this.options.lighting.dayIntensity ?? 1) / this.intensity
           : 1,
       );
-      c.device.queue.writeBuffer(this.uniform!, 256, this.extra as Float32Array<ArrayBuffer>);
+      c.device.queue.writeBuffer(this.uniform!, FRAME_FLOATS * 4, this.extra as Float32Array<ArrayBuffer>);
       for (let i = 0; i < 9; i++) air ||= this.air[i] !== this.computedAir[i];
       this.computedAir.set(this.air);
     }
@@ -1552,12 +1600,12 @@ export class Sky implements EnginePlugin {
     this.reflection?.recode(this.code, this.entries);
     this.lit?.recode(this.code, this.entries);
   }
-  /** The uniform for the current program: 64 values, then the look's 72 while extended (see `plain` and `wide`). */
+  /** The uniform for the current program: 72 values, then the look's block while extended (see `plain` and `wide`). */
   private bindUniform(d: GPUDevice): GPUBufferBinding {
     let b = this.extended ? this.wide : this.plain;
     if (!b) {
       b = d.createBuffer({
-        size: this.extended ? 256 + LOOK_FLOATS * 4 : 256,
+        size: (FRAME_FLOATS + (this.extended ? LOOK_FLOATS : 0)) * 4,
         usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
       });
       if (this.extended) this.wide = b;

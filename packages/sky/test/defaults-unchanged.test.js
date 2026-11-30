@@ -99,6 +99,12 @@
 // the measured twilight curve (autoIntensity) from the day's units into the lux scale at night. Every recorded
 // configuration sets a number or lights nothing, so none changed; lightingAuto, the default 'auto' lit from dusk into
 // the night, was added and recorded.
+// Recorded again with KB-SKY-DUSKDOME1 (2026-11-30): the Frame struct gains two vec4s (twilight, twilightShape; the
+// uniform is 288 bytes and the look's block follows at 288) and nightSky adds twilightSky, so every configuration
+// changed text and uniform size. The twilight floats are 0, and nothing draws differently, except in the frames where
+// a sky that lights the scene with lighting.twilight is in its night blend (lighting, lightingAuto and the day presets
+// whose dusk reaches it): those draw the measured twilight sky in the dome, and their engine light leaves the
+// directional twilight out.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

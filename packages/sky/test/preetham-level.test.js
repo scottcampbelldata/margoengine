@@ -60,7 +60,7 @@ test('the sky writes the level into its frame and the fit draws with it', () => 
   const sky = new Sky({ hours: 17.9, timeScale: 0, lighting: { intensity: 1 } });
   h.engine.use(sky);
   h.frame();
-  const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
+  const values = new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 288).data);
   const up = Math.asin(sky.sun[1]);
   assert.ok(up > 0 && up < 5 * deg, `a low sun (${up / deg} degrees)`);
   assert.equal(values[39], Math.fround(preethamLevel(up, 2)), 'clouds.w holds the level');

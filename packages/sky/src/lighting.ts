@@ -6,6 +6,8 @@ import { MargoError } from '@margoengine/math/errors';
 import { environment, environmentLayer } from './environment.js';
 import { project } from './project.js';
 import { prefilter } from './prefilter.js';
+// A light of no strength: the twilight's place in the engine light while the dome carries it.
+const NO_LIGHT = new Float32Array(4);
 declare const GPUBufferUsage: { UNIFORM: number; STORAGE: number; COPY_DST: number; COPY_SRC: number };
 declare const GPUTextureUsage: { STORAGE_BINDING: number; TEXTURE_BINDING: number };
 // The sky's light as the scene receives it: a 64 x 32 environment rendered each frame, three GGX-prefiltered mips for
@@ -298,7 +300,11 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
           below = sky.moonUnderClouds,
           lum = (c: Float32Array) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2],
           a = sun.direction,
-          b = dusk.direction,
+          // Where the night dome draws the twilight sky, the environment it lights carries the twilight's light, so the
+          // engine light leaves it out (KB-SKY-DUSKDOME1); with no beam its floor (`minimum`) still comes from the
+          // twilight's side, never from the sun below the ground.
+          dome = sky.twilightDome,
+          b = dome ? NO_LIGHT : dusk.direction,
           wa = a[3] * lum(sun.radiance),
           wb = b[3] * lum(dusk.radiance);
         if (l.moon && moon.direction[3] > a[3] && below.direction[3] * lum(below.radiance) >= wb) {
@@ -308,9 +314,10 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
           }
           direction[3] = Math.max(l.minimum ?? 0, below.direction[3]);
         } else if (b[3] === 0) {
+          const from = dome && a[3] === 0 ? dusk : sun;
           for (let i = 0; i < 3; i++) {
-            direction[i] = a[i];
-            radiance[i] = sun.radiance[i];
+            direction[i] = from.direction[i];
+            radiance[i] = from.radiance[i];
           }
           direction[3] = Math.max(l.minimum ?? 0, a[3]);
         } else {

@@ -60,7 +60,7 @@ window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
    const sky=Sky.attach(engine,structuredClone(options));
    await waitForPipelines(()=>hdr());
    const page=out[name]={};
-   for(const hours of [18.25,18.5,19,23,2])page[`auto ${hours}`]=await look(sky,hours);
+   for(const hours of [18.25,18.5,18.55,18.6,18.65,19,23,2])page[`auto ${hours}`]=await look(sky,hours);
    // The page's old fixed intensity: the same night under the half-float floor.
    sky.options.lighting.intensity=options.lighting.dayIntensity;
    page.fixed=await look(sky,23);

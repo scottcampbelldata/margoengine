@@ -55,6 +55,7 @@ class Sky implements EnginePlugin {
     pictureScale: number;
     nightScale: number;
     measuredNight: boolean;
+    twilightDome: boolean;
     deck: ((up: number) => number) | undefined;
     get airControls(): boolean;
     readonly sun: Float32Array<ArrayBuffer>;

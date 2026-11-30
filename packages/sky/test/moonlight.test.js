@@ -153,7 +153,7 @@ test('cloud cover dims the scene moonlight by Kasten and Czeplak and takes it bl
 
 // Moon presets (KB-MOON-PRESETS1): named phases, bright and dim, and the red moons, each through the drawn disc
 // (uniform 51 to 56 and the waning flag 63) and the light (sky.lights[1]).
-const uniforms = (h) => new Float32Array(h.resources.findLast((r) => !r.destroyed && r.size === 256).data).slice();
+const uniforms = (h) => new Float32Array(h.resources.findLast((r) => !r.destroyed && r.size === 288).data).slice();
 const presetSky = (night) => {
   const h = optionalGPU();
   h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };

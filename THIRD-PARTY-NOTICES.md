@@ -1571,6 +1571,17 @@ markers cannot be counted as separate observations. No image, author code or fit
   credit. Mouw et al. 2017 Table 2: mid-depth a_CDOM(441) mean 0.102 less its SD 0.043, and the c_nw(444) minimum 0.1133
   as a check. Pope and Fry 1997: pure water absorption 0.41 per metre at 660 nm. Data only; no code.
 
+## Twilight sky brightness on the solar and anti-solar verticals (sky twilight dome, KB-SKY-DUSKDOME1, 2026-11-30)
+
+- **Source:** S. Nawar, A. B. Morcos, A. L. Tadross and J. S. Mikhail, "Discontinuity in the Brightness of the
+  Twilight Sky at Different Wavelengths", arXiv:1011.3024, 2010 (https://arxiv.org/abs/1011.3024), Table 2, Daraw
+  (Yellow): photoelectric measurements at 5500 A made at Daraw, Egypt, by A. S. Asaad, J. S. Mikhail and S. Nawar
+  (Helwan Observatory Bulletin 142, 1977).
+- **Licence:** arXiv's non-exclusive distribution licence; measured values quoted with credit.
+- **Taken:** `packages/sky/src/twilight.ts` (`twilightSkyShape`): the table's log10 brightness on the sun's and the
+  anti-sun's verticals at altitudes 0, 5, 10, 30, 50 and 70 degrees for the sun 1 to 15 degrees down (180 values), and
+  a few of them again in `packages/sky/test/twilight.test.js`. Data only; no code.
+
 ## Lake Superior bathymetry (terrain/elevation, the Edmund Fitzgerald film, J6, 2026-11-30)
 
 - **Source:** NOAA National Centers for Environmental Information, "Bathymetry of Lake Superior", 3 arc-second grid

@@ -192,7 +192,7 @@ test("KB-SKY-AUTOSCALE1: the look's glow and gradient keep the day's brightness 
     queue = h.engine.gpu.queue,
     write = queue.writeBuffer;
   queue.writeBuffer = (buffer, offset, value, ...rest) => {
-    if (offset === 256) writes.push(new Float32Array(value.buffer ?? value, value.byteOffset ?? 0, 48).slice());
+    if (offset === 288) writes.push(new Float32Array(value.buffer ?? value, value.byteOffset ?? 0, 48).slice());
     return write.call(queue, buffer, offset, value, ...rest);
   };
   h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array(4) };

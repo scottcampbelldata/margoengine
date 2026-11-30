@@ -31,6 +31,8 @@ export {
   lightUnitsMismatch,
   type GroundIlluminanceOptions,
   twilightLightColor,
+  twilightSkyLuminance,
+  twilightSkyShape,
   moonPhase,
   moonWaning,
   MOON_PHASES,

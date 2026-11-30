@@ -11,6 +11,8 @@ import {
   groundIlluminance,
   lightUnitsMismatch,
   sunlight,
+  twilightSkyShape,
+  twilightSkyLuminance,
 } from '../dist/index.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
@@ -59,7 +61,16 @@ test('the sky lights the scene through twilight: the engine light takes it once 
   assert.ok(Math.abs(horizontal() / (share * usno(elevation / r)) - 1) < 1e-5, 'the measured lux on the ground');
   assert.ok(Math.abs(tw.direction[1] - Math.SQRT1_2) < 1e-7, '45 degrees up');
   assert.ok(tw.direction[0] * sky.sun[0] > 0 && Math.abs(tw.direction[2]) < 1e-7, "from the sun's side");
-  assert.equal(h.engine.lighting.direction[3], tw.direction[3], 'the engine light takes it');
+  // The night dome draws the twilight sky and the environment drawn from it lights the scene, so the engine light
+  // leaves it out (KB-SKY-DUSKDOME1); a sky that keeps its own units (balance: false) draws no measured dome and the
+  // engine light takes it, as before.
+  assert.equal(sky.twilightDome, true);
+  assert.equal(h.engine.lighting.direction[3], 0, 'the dome carries it, not the engine light');
+  sky.options.balance = false;
+  h.frame();
+  assert.equal(sky.twilightDome, false);
+  assert.equal(h.engine.lighting.direction[3], tw.direction[3], 'unbalanced: the engine light takes it');
+  delete sky.options.balance;
   sky.options.lighting.twilight = { cloudCover: 1, brightness: 2 };
   h.frame();
   assert.ok(
@@ -181,4 +192,109 @@ test('the sky warns once when it lights a scene whose Clustered lamps are in oth
   } finally {
     console.warn = warn;
   }
+});
+
+// KB-SKY-DUSKDOME1: from the end of the night blend (6.9 degrees down) the dome drew the dark night alone while twilight
+// lit the scene from a direction, so the sky read black over a lit dusk. The dome now draws the measured twilight sky.
+// Readings at 5500 A, Daraw, log10 (Nawar, Morcos, Tadross and Mikhail 2010, arXiv:1011.3024, Table 2, Daraw Yellow):
+// [depression, sun's vertical at 0, 10, 30, 70 degrees up, anti-sun's at the same].
+const DARAW = [
+  [2, [9.29, 8.94, 8.38, 7.68], [8.2, 7.96, 7.78, 7.56]],
+  [6, [7.72, 7.34, 6.64, 5.84], [6.28, 6.18, 6.04, 5.78]],
+  [9, [6.4, 5.92, 5.2, 4.3], [4.97, 4.88, 4.74, 4.48]],
+  [12, [5.05, 4.52, 3.8, 3.2], [3.64, 3.58, 3.46, 3.18]],
+];
+test('KB-SKY-DUSKDOME1: the twilight sky takes its measured shape and lights level ground with the measured lux', () => {
+  const at = (d, alt, az) => Math.log10(twilightSkyLuminance(1, d * r, alt * r, az * r));
+  for (const [d, sun, anti] of DARAW) {
+    // The shape against the readings up to one level for the row (the level is set by the ground light, not by them).
+    const points = [0, 10, 30, 70].flatMap((alt, i) => [at(d, alt, 0) - sun[i], at(d, alt, 180) - anti[i]]),
+      base = points.reduce((s, p) => s + p, 0) / points.length;
+    [0, 10, 30, 70].forEach((alt, i) => {
+      assert.ok(Math.abs(at(d, alt, 0) - base - sun[i]) < 0.15, `sun's vertical ${alt} up at ${d} down`);
+      assert.ok(Math.abs(at(d, alt, 180) - base - anti[i]) < 0.15, `anti-sun's ${alt} up at ${d} down`);
+    });
+    // The sun's side over the anti-sun's on the horizon, by the readings' ratio (26 to 27 from 6 to 12 down).
+    const ratio = 10 ** (at(d, 0, 0) - at(d, 0, 180)),
+      measured = 10 ** (sun[0] - anti[0]);
+    assert.ok(Math.abs(ratio / measured - 1) < 0.2, `horizon ratio ${ratio} against ${measured} at ${d} down`);
+    // Its light on level ground, by a finer quadrature than the shape's own: the illuminance given, E / pi the
+    // cosine-weighted mean.
+    let e = 0;
+    const n = 400;
+    for (let i = 0; i < n; i++) {
+      const alt = ((i + 0.5) / n) * (Math.PI / 2);
+      for (let j = 0; j < n; j++)
+        e += twilightSkyLuminance(1, d * r, alt, ((j + 0.5) / n) * 2 * Math.PI) * Math.sin(alt) * Math.cos(alt);
+    }
+    e *= (Math.PI / 2 / n) * ((2 * Math.PI) / n);
+    assert.ok(Math.abs(e - 1) < 1e-3, `ground light ${e} at ${d} down`);
+  }
+  // Held to the measured 1 to 15 degrees; continuous between rows.
+  const same = (x, y, what) => x.forEach((v, i) => assert.ok(Math.abs(v - y[i]) < 1e-9 * Math.max(1, Math.abs(v)), what));
+  same(twilightSkyShape(20 * r), twilightSkyShape(15 * r), 'held at 15 degrees down');
+  same(twilightSkyShape(-1), twilightSkyShape(1 * r), 'held at 1 degree down');
+  const a = twilightSkyShape(6.999 * r),
+    b = twilightSkyShape(7.001 * r);
+  for (let i = 0; i < 5; i++) assert.ok(Math.abs(a[i] - b[i]) < 1e-2 * Math.max(1, Math.abs(a[i])), `${i}`);
+  assert.throws(() => twilightSkyShape(NaN), RangeError);
+  assert.throws(() => twilightSkyLuminance(-1, 0.1, 0, 0), RangeError);
+});
+
+test('KB-SKY-DUSKDOME1: the dome draws the measured twilight through dusk, its mean on the ground E / pi with no dip', () => {
+  const h = optionalGPU();
+  h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
+  const sky = new Sky({ hours: 18, timeScale: 0, lighting: { intensity: SUN_ILLUMINANCE } });
+  h.engine.use(sky);
+  const values = () => new Float32Array(h.resources.find((b) => !b.destroyed && b.size === 288).data);
+  // The dome's twilight as the shader draws it (base.ts twilightSky), in engine units (the picture's scale).
+  const drawn = (v, alt, az) => {
+    const x = 1 - Math.sin(alt),
+      q = (1 + Math.cos(az)) / 2,
+      k = v.subarray(68, 72);
+    return (
+      luminance(v.subarray(64, 67)) *
+      10 ** ((k[0] + (k[2] - k[0]) * q) * x + (k[1] + (k[3] - k[1]) * q) * x * x) *
+      sky.pictureScale
+    );
+  };
+  let last = Infinity,
+    seen = 0;
+  for (let i = 0; i <= 60; i++) {
+    sky.options.hours = 18.3 + i * 0.005;
+    h.frame();
+    const v = values(),
+      below = -Math.asin(sky.sun[1]) / r;
+    if (sky.nightFactor === 0) {
+      assert.equal(luminance(v.subarray(64, 67)), 0, 'none before the night blend');
+      continue;
+    }
+    assert.equal(sky.twilightDome, true);
+    // Cosine-weighted mean over the dome (midpoint rule, 48 x 48): the USNO lux on level ground over pi, in engine
+    // units; the night blend draws it in as it drew the directional light in.
+    let e = 0;
+    const n = 48;
+    for (let a = 0; a < n; a++) {
+      const alt = ((a + 0.5) / n) * (Math.PI / 2);
+      for (let z = 0; z < n; z++) e += drawn(v, alt, ((z + 0.5) / n) * 2 * Math.PI) * Math.sin(alt) * Math.cos(alt);
+    }
+    e *= (Math.PI / 2 / n) * ((2 * Math.PI) / n);
+    const want = twilightIlluminance(-below * r) * sky.luxScale;
+    assert.ok(Math.abs(e / want - 1) < 2e-3, `ground light ${e / want} of the measured at ${below.toFixed(2)} down`);
+    // No dip: the twilight the dome draws (times the blend, as it shows) falls only as the measured sky does.
+    const shown = e * sky.nightFactor;
+    if (sky.nightFactor === 1) assert.ok(shown <= last, `${below.toFixed(2)} down`);
+    last = sky.nightFactor === 1 ? shown : Infinity;
+    // The sun's side is the brighter: on the horizon by the measured ratio's order (over 10 from 2 degrees down).
+    assert.ok(drawn(v, 0, 0) > 10 * drawn(v, 0, Math.PI), `sun side at ${below.toFixed(2)} down`);
+    // Not counted twice: the engine light leaves the twilight to the environment the dome lights.
+    assert.equal(h.engine.lighting.direction[3], sky.lights[0].direction[3] > 0 ? h.engine.lighting.direction[3] : 0);
+    if (sky.nightFactor === 1 && below > 6.9 && below < 10) seen++;
+  }
+  assert.ok(seen > 10, `the dark half of the blend's range crossed (${seen} frames past 6.9 degrees)`);
+  // Off: no dome, the light as before.
+  sky.options.lighting.twilight = false;
+  h.frame();
+  assert.equal(sky.twilightDome, false);
+  assert.equal(luminance(values().subarray(64, 67)), 0);
 });
