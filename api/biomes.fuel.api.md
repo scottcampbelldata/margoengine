@@ -32,6 +32,8 @@ export type FuelPatch = Exclusion & {
 
 export function fuelMap(world: BiomeWorld, options?: FuelMapOptions): FuelMap;
 
+export function herbaceousCuring(moisture: number): number;
+
 // Not exported from this entry, but used by the exports above:
 
 interface BiomeDefinition {

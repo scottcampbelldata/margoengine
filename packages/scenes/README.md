@@ -230,6 +230,7 @@ sub-frame blurs over its own slice of the shutter and a fast near branch shows o
 | `windFrom` | 225 | 0 to 360 degrees, the compass direction the wind blows from |
 | `fire` | `running` | `none`, `running` (for `fireTime` seconds), `burnt` (run until nothing burns: `burnOut`, days of fire time; the film grid takes about 11 minutes to build) |
 | `fireTime` | 1,800 | 0 to 21,600 s |
+| `grassMoisture` | 0.3 | 0.3 to 2.5, live herbaceous fuel moisture (dry weight): the share of cured, straw blades (`herbaceousCuring` of `@margoengine/biomes/fuel`; 0.3 all cured, the 1910 drought; 1.2 and above all living) |
 | `houses` | 48 | 0 to 256 lots |
 | `meshes` | none | library models by species key (`BiomeViewOptions.meshes`) |
 | `quality` | `film` | `film` (2 km of objects, 4 m fire cells, temporal anti-aliasing), `preview` (1 km, 8 m, none) |

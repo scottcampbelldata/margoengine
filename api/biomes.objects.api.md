@@ -75,6 +75,9 @@ export interface BiomeObjectsOptions {
         mask?(): ClearingMap | undefined;
     };
     readonly groundCover?: false | ClearingMapLook;
+    readonly grass?: {
+        readonly cured?: number;
+    };
 }
 
 export const DETAIL_BUDGET = 134217728;

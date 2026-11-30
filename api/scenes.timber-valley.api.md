@@ -105,6 +105,7 @@ export interface TimberValleySettings {
     readonly windFrom?: number;
     readonly fire?: 'none' | 'running' | 'burnt';
     readonly fireTime?: number;
+    readonly grassMoisture?: number;
     readonly houses?: number;
     readonly meshes?: BiomeViewOptions['meshes'];
     readonly quality?: 'film' | 'preview';

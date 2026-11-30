@@ -155,6 +155,11 @@ export interface BiomeViewOptions {
    */
   readonly groundCover?: import('./objects.js').BiomeObjectsOptions['groundCover'];
   /**
+   * Blade grass (`BiomeObjectsOptions.grass`): `cured`, the share of cured blades, 0 to 1, as `herbaceousCuring` of
+   * `@margoengine/biomes/fuel` gives it for a live herbaceous moisture. Default GrassScatter's own 0.2.
+   */
+  readonly grass?: import('./objects.js').BiomeObjectsOptions['grass'];
+  /**
    * The ground's own relief shades it at every distance (`TerrainReliefLighting` of
    * `@margoengine/terrain/relief-lighting`, `view.relief`): ridges cast on the ground behind them and gullies keep less
    * of the sky, past the reach of `shadows` too. Rebaked when the engine's sun turns or the world's heights change.

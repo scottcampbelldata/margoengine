@@ -792,3 +792,30 @@ test('living grass and reed blades draw at their measured surface roughness; cur
   const blade = +Math.sqrt(Math.sqrt((0.46 ** 2 + 0.18 ** 2) / 2)).toFixed(4);
   assert.deepEqual(roughness, { grass: [blade], reeds: [blade], sedge: [0.85] });
 });
+
+// The 1910 fires' valley drew its late-August grass as a living sward: every GrassScatter kept its 0.2 share of cured
+// blades, so under fire light the grass read khaki, not straw (KB-BIOMES-GRASSCURED1). `grass.cured` reaches the field
+// and its near layer, and is checked.
+test('grass.cured sets the share of cured blades of the blade grass, field and near layer (KB-BIOMES-GRASSCURED1)', async () => {
+  const attached = [],
+    engine = { camera: { position: [0, 0, 0] }, use: (effect) => attached.push(effect) },
+    placement = {
+      tile() {},
+      species: [],
+      details: [{ id: 'grass', mesh: 'procedural:grass', density: 10 }],
+      tileSize: 256,
+    },
+    grassOf = () => attached.filter((e) => e.grass),
+    options = { heightmap: () => undefined, bounds: [0, 0, 512, 512] };
+  const living = await BiomeObjects.attach(engine, placement, options);
+  assert.equal(grassOf().length, 2, 'the field and its near layer');
+  for (const g of grassOf()) assert.equal(g.grass.dry, 0.2, 'without it, GrassScatter keeps its own share');
+  living.dispose();
+  attached.length = 0;
+  const cured = await BiomeObjects.attach(engine, placement, { ...options, grass: { cured: 1 } });
+  assert.equal(grassOf().length, 2);
+  for (const g of grassOf()) assert.equal(g.grass.dry, 1, 'every blade cured');
+  cured.dispose();
+  for (const bad of [-0.1, 1.5, Number.NaN, '1'])
+    await assert.rejects(BiomeObjects.attach(engine, placement, { ...options, grass: { cured: bad } }), RangeError);
+});

@@ -372,6 +372,12 @@ On by default in `BiomeView`:
   stand shorter in those soil rings, so the rings show. Live: `view.objects?.groundCover?.set({ thin: 2 })`. Grass you
   scatter yourself joins with `thinning: clearingMap(() => view.groundContact?.mask())`
   (`@margoengine/scatter/clearing-map`).
+- `grass: { cured }` (0 to 1, default GrassScatter's own 0.2): the share of cured, straw-coloured blades in the blade
+  grass (`procedural:grass` details). Grass cures as it dries; `herbaceousCuring(moisture)` of `/fuel` gives the share
+  for a live herbaceous fuel moisture (the load transfer of Scott and Burgan 2005, RMRS-GTR-153: all living at 1.2 and
+  above, half cured at 0.75, all cured at 0.3 and below), so a late-summer valley is a straw sward:
+  `BiomeView.attach(engine, world, { grass: { cured: herbaceousCuring(0.3) } })`. A value outside 0 to 1 throws
+  `RangeError`.
 - A species' `color: { hue, value }` sets the jitter of its leaf and stone parts.
 - A species' `lod: [near, mid, far]` (metres, ascending) sets where its objects change detail level and stop drawing,
   each capped at their draw radius; default `[0.15, 0.4, 1] * radius`.

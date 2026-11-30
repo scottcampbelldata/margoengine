@@ -121,6 +121,7 @@ export interface BiomeViewOptions {
     readonly states?: import('./objects.js').BiomeObjectsOptions['states'];
     readonly contact?: boolean;
     readonly groundCover?: import('./objects.js').BiomeObjectsOptions['groundCover'];
+    readonly grass?: import('./objects.js').BiomeObjectsOptions['grass'];
     readonly relief?: boolean | TerrainReliefLightingOptions;
     readonly disturbance?: import('./disturbance.js').Disturbance | BiomeDisturbanceSettings;
     readonly wetness?: BiomeWetness;

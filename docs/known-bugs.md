@@ -6,7 +6,28 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: Fauld outdoors, Dune Coast and Fauld's sky shots draw on Neutral, which zeroes the blue channel of warm-lit colour (KB-SCENES-NEUTRALCLIP1, sky, scenes)
+### Fixed 2026-11-29: the 1910 fires' valley drew its late-August grass as a living sward, khaki under fire light (KB-BIOMES-GRASSCURED1, biomes, scenes)
+
+- **Repro (before):** `tools/shot/shots/timber-valley-rail-line.json` probe `mid` on AgX: the brightest tenth of the
+  grass beside the rail reads sRGB 80,57,31 (HSV saturation 0.62) and, in the frame drawn with the linear curve, linear
+  green over red 0.63 to 0.70 and blue over red 0.31 to 0.36: living blades (`GREEN_GRASS`, green over red 1.25) under
+  orange fire and smoke light, which read khaki to pale grey beside the orange soil, where cured straw should be.
+- **Cause:** every blade-grass detail (`procedural:grass`, drawn by `GrassScatter`) kept GrassScatter's default
+  share of cured blades, 0.2 (a growing-season sward), whatever the season: biomes had no way to say the grass had
+  cured. The dry albedo itself is measured (ECOSTRESS Spectral Library 1.0, wild oat litter VH354 and VH355, linear
+  0.3476, 0.2394, 0.0983). Pinegrass is dormant by midsummer (D. G. Stout, A. McLean, B. Brooke and J. W. Hall,
+  Journal of Range Management 33(4), 1980, 286-291), and 1910 was the driest summer the northern Rockies had known
+  (Pyne 2001; Koch 1942).
+- **Fix:** `BiomeView` and `BiomeObjects` take `grass: { cured }` (0 to 1, checked), passed to the field and near
+  `GrassScatter` as `grass.dry`; `herbaceousCuring(moisture)` of `@margoengine/biomes/fuel` gives the share for a live
+  herbaceous fuel moisture by the dynamic fuel models' load transfer (J. H. Scott and R. E. Burgan, RMRS-GTR-153, 2005:
+  living at 1.2, half cured at 0.75, all cured at 0.3; NWCG PMS 437, "Live fuel moisture content"). Timber Valley's
+  new `grassMoisture` setting (default 0.3, the 1910 drought) sets it. After: the same still's brightest tenth of the
+  grass reads sRGB 93,60,30, saturation 0.68, straw gold. Tests: `packages/biomes/tests/objects.test.js`,
+  `fuel.test.js` and `packages/scenes/test/timber-valley.test.js` (`KB-BIOMES-GRASSCURED1`).
+- **Still weak, not tone:** the grass beside the rail is a soft, motion-blurred wall with little blade definition.
+
+### Fixed 2026-11-29: Fauld outdoors, Dune Coast and Fauld's sky shots draw on Neutral, which zeroes the blue channel of warm-lit colour (KB-SCENES-NEUTRALCLIP1, sky, scenes)
 
 - **Repro:** `tools/shot/shots/timber-valley-rail-line.json` probe `mid` (fire and smoke light), rendered three ways:
   the look family as shipped (AgX), with the sky row `'tonemap.curve': 'neutral'`, and with `'linear'` at
@@ -28,10 +49,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Tonemap's default: `fauld-world.ts` (Fauld outdoors), `dune-coast.ts`, and `fauld-tunnels.ts`' sky branch (its
   no-sky branch uses AgX, so one film switches curve between shots). The showcase films (film.js) and Timber Valley
   (since KB-SCENES-TVTONE1) use AgX.
-- **Fix (waiting on a default decision):** give those presets `curve: 'agx'` (`ScenePreset.tonemap.curve`, added
-  for this), or give the three scenes AgX in their own attach. The measured weak spot of AgX here: the lit dry grass
-  reads pale grey rather than straw, so judge the grass on the next stills after the switch. Fauld shots move when their
-  stills are next made (stills gate).
+- **Fix:** every `SCENE_PRESETS` preset and `sunScene` (day and night) give `tonemap.curve: 'agx'`
+  (`packages/sky/src/scenes.ts`; manager's ruling 2026-11-29), so every `PresetScene` draws on AgX and the Fauld
+  tunnel film no longer switches curve between its sky and no-sky shots. `packages/sky/test/scenes.test.js` fails
+  without it. The stills of Fauld outdoors, Dune Coast and the tunnel yard shots were made again on AgX.
+- **AgX weak spot traced (KB-BIOMES-GRASSCURED1):** the pale, khaki-grey lit grass of Timber Valley was not the curve
+  and not the dry albedo (`dryColor`, `dry-grass` and the sedge are the ECOSTRESS wild-oat litter, measured): the
+  valley's grass was a living sward, see that entry.
 
 ### Fixed 2026-11-29: Timber Valley's look family never reached its Tonemap, so the valley drew on Neutral with no vignette, dither or saturation (KB-SCENES-TVTONE1, scenes, sky)
 

@@ -37,6 +37,12 @@ export const timberValleyInfo: SceneInfo = {
       unit: 's',
       about: 'seconds the fire has burned when the scene opens',
     },
+    grassMoisture: {
+      default: 0.3,
+      range: [0.3, 2.5],
+      unit: 'fraction',
+      about: 'live moisture of the grass (dry weight): 0.3 cured straw (the 1910 drought) up to 2.5 at green-up',
+    },
     houses: {
       default: 48,
       range: [0, 256],

@@ -22,6 +22,14 @@ test('the catalogue lists timber-valley with every default in range and presets 
   }
 });
 
+test('the grass of the 1910 drought is cured straw by default, and its moisture is checked (KB-BIOMES-GRASSCURED1)', async () => {
+  const { herbaceousCuring } = await import('@margoengine/biomes/fuel');
+  assert.equal(check({}).grassMoisture, 0.3);
+  assert.equal(herbaceousCuring(check({}).grassMoisture), 1, 'every blade cured in late August 1910');
+  assert.equal(herbaceousCuring(check({ grassMoisture: 2.5 }).grassMoisture), 0, 'a spring valley is a living sward');
+  for (const bad of [0.2, 3, Number.NaN]) assert.throws(() => check({ grassMoisture: bad }), RangeError);
+});
+
 test('bad settings throw before anything is built', async () => {
   const engine = {};
   assert.throws(() => check(null), TypeError);

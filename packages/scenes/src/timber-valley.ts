@@ -14,7 +14,7 @@ import { BiomeWorld } from '@margoengine/biomes';
 import { rockiesValleyWorld } from '@margoengine/biomes/presets';
 import { createRelief } from '@margoengine/biomes/relief';
 import '@margoengine/biomes/valley';
-import { fuelMap, type FuelMap } from '@margoengine/biomes/fuel';
+import { fuelMap, herbaceousCuring, type FuelMap } from '@margoengine/biomes/fuel';
 import { layoutSettlements, type Settlements } from '@margoengine/biomes/settlements';
 import { pathExclusions } from '@margoengine/biomes/splines';
 import { BiomeView, type BiomeViewOptions } from '@margoengine/biomes/view';
@@ -62,6 +62,16 @@ export interface TimberValleySettings {
   readonly fire?: 'none' | 'running' | 'burnt';
   /** Seconds the fire has burned when the scene opens, 0 to 21,600. Default 1,800. */
   readonly fireTime?: number;
+  /**
+   * Live herbaceous fuel moisture of the grass, a fraction of dry weight, 0.3 to 2.5: it sets the share of cured,
+   * straw-coloured blades (`herbaceousCuring` of `@margoengine/biomes/fuel`, the load transfer of Scott and Burgan 2005:
+   * all living at 1.2 and above, all cured at 0.3). Default 0.3: the summer of 1910 was the driest the northern Rockies
+   * had known (Pyne 2001; Koch 1942), and pinegrass is dormant by midsummer (D. G. Stout, A. McLean, B. Brooke and J. W. Hall, Journal of Range
+   * Management 33(4), 1980, 286-291, https://doi.org/10.2307/3898075), at the 30 percent of cured herbaceous fuel
+   * (NWCG PMS 437, "Live fuel moisture content").
+   * A spring valley is near 2.5.
+   */
+  readonly grassMoisture?: number;
   /** Town lots along the rail line, 0 to 256. They are fuel and fire obstacles; no building is drawn. Default 48. */
   readonly houses?: number;
   /**
@@ -413,6 +423,8 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
       // (KB-BIOMES-RIVERSTEP1).
       clipmap: { anchor: 'camera' },
       exclusions: plan.town.exclusions,
+      // The grass cures as it dries: late August of 1910 is a straw sward, not a living one (KB-BIOMES-GRASSCURED1).
+      grass: { cured: herbaceousCuring(s.grassMoisture) },
       radius: film ? 2000 : 1000,
       ...(s.meshes ? { meshes: s.meshes } : {}),
       ...(settings.signal ? { signal: settings.signal } : {}),

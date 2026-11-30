@@ -130,6 +130,13 @@ export interface BiomeObjectsOptions {
    * False leaves the detail as it is. Needs a `ground` with a `mask()`. Default on.
    */
   readonly groundCover?: false | ClearingMapLook;
+  /**
+   * Blade grass (`procedural:grass` details drawn as `@margoengine/scatter/grass` tussocks): `cured`, the share of
+   * cured (dead, straw coloured) blades, 0 to 1. Grass cures as it dries: `herbaceousCuring` of
+   * `@margoengine/biomes/fuel` gives the share for a live herbaceous fuel moisture. Default GrassScatter's own 0.2, a
+   * living sward in the growing season.
+   */
+  readonly grass?: { readonly cured?: number };
 }
 
 /** Vertex data of a registry mesh: positions and normals (xyz per vertex, metres, y up, the base at y = 0) and triangles. */
@@ -465,6 +472,7 @@ type Optional =
   | 'contact'
   | 'ground'
   | 'groundCover'
+  | 'grass'
   | 'lodPixels'
   | 'farRing';
 /** What one form of a species presses into the ground: its radius at scale 1, and 0 a trunk or 1 a stone. */
@@ -885,6 +893,9 @@ export class BiomeObjects implements Disposable {
     if (options.meshes !== undefined) checkBiomeMeshes(options.meshes);
     if (options.farRing !== undefined && options.farRing !== 'imposter' && options.farRing !== 'boards')
       throw rangeError("BiomeObjects farRing must be 'imposter' or 'boards'", 'biomes');
+    const cured = options.grass?.cured;
+    if (cured !== undefined && !(typeof cured === 'number' && cured >= 0 && cured <= 1))
+      throw rangeError('BiomeObjects grass.cured must be a number from 0 to 1', 'biomes');
     if (options.states !== undefined && typeof options.states !== 'function')
       throw typeError(
         'BiomeObjects states must be a function (key, kind) returning a PlantStates.plant() response or undefined',
@@ -1193,9 +1204,11 @@ export class BiomeObjects implements Disposable {
           ? this.#material(GREEN_GRASS, seasonal, undefined, BLADE_ROUGHNESS)
           : this.#material(parts[0].color, seasonal, undefined, parts[0].roughness),
         nearR = Math.min(NEAR_GRASS.radius, detailRadius / 2);
+      const grass = this.#options.grass?.cured !== undefined ? { grass: { dry: this.#options.grass.cured } } : {};
       entry.scatter = blades
         ? this.#modules.grass!.GrassScatter.attach(this.#engine, {
             ...shared,
+            ...grass,
             count: Math.min(1_000_000, Math.max(1000, Math.round(d.density * area * area * NEAR_GRASS.field))),
             material,
             ...this.#states(d.mesh, 'foliage'),
@@ -1217,6 +1230,7 @@ export class BiomeObjects implements Disposable {
           edgeShrink: 0,
           edgeThin: nearR * NEAR_GRASS.thin,
           seed: 2,
+          ...grass,
           material,
           ...this.#states(d.mesh, 'foliage'),
         });

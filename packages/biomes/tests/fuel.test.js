@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { BiomeWorld, defineBiome } from '../dist/index.js';
 import { canopyCover } from '../dist/cover.js';
 
-import { FUEL_STEP, fuelMap } from '../dist/fuel.js';
+import { FUEL_STEP, fuelMap, herbaceousCuring } from '../dist/fuel.js';
 import { chaparralPresets, chaparralWorld, presets, rockiesPresets, rockiesWorld } from '../dist/presets.js';
 import { pathExclusions } from '../dist/splines.js';
 
@@ -330,4 +330,19 @@ test('the southern California presets: chaparral is model 4, sage scrub and brus
   const m = fuelMap(w, { models: FUEL_MODELS }),
     n = tally(m);
   for (const name of ['FM4', 'FM6', 'FM1']) assert.ok(n[name] > 20, `${name} burns somewhere: ${JSON.stringify(n)}`);
+});
+
+test('herbaceousCuring follows the dynamic fuel models load transfer, 120 to 30 percent (KB-BIOMES-GRASSCURED1)', () => {
+  // Scott and Burgan 2005, RMRS-GTR-153: uncured at 120 percent, 1/2 at 75, 2/3 at 60, fully cured at 30 and below.
+  for (const [m, cured] of [
+    [2.5, 0],
+    [1.2, 0],
+    [0.75, 0.5],
+    [0.6, 2 / 3],
+    [0.3, 1],
+    [0.1, 1],
+  ])
+    assert.ok(Math.abs(herbaceousCuring(m) - cured) < 1e-12, `${m}: ${herbaceousCuring(m)}`);
+  for (const bad of [-0.1, Number.NaN, Number.POSITIVE_INFINITY, '0.5'])
+    assert.throws(() => herbaceousCuring(bad), RangeError);
 });

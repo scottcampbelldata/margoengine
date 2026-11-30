@@ -129,6 +129,25 @@ const checkShape = (s: unknown, what: string): void => {
 };
 
 /**
+ * The cured share of grass and other herbaceous fuel at a live herbaceous fuel moisture (a fraction of dry weight): the
+ * dynamic fuel models' load transfer, all live at 1.2 (120 percent) and above, all cured at 0.3 and below, linear
+ * between (J. H. Scott and R. E. Burgan, "Standard Fire Behavior Fuel Models: A Comprehensive Set for Use with
+ * Rothermel's Surface Fire Spread Model", USDA Forest Service RMRS-GTR-153, 2005, p. 7; their curing table: half cured
+ * at 0.75, two thirds at 0.6). Herbaceous moisture runs from about 2.5 at green-up down to 0.3 at dormancy (NWCG, Fuels
+ * and Fuel Moisture Guide, PMS 437, "Live fuel moisture content"). A grass's look follows it: `cured` of
+ * `BiomeViewOptions.grass`. Field curing does not track moisture closely (P. L. Andrews, D. O. Anderson and S. R.
+ * Anderson, Fire Management Today 66(3), 2006), so a measured curing, where one is known, gives the share directly.
+ * @throws RangeError for a moisture that is not a finite number of 0 or more.
+ * @example const view = await BiomeView.attach(engine, world, { grass: { cured: herbaceousCuring(0.6) } }); // 2/3 cured
+ */
+export function herbaceousCuring(moisture: number): number {
+  if (!(Number.isFinite(moisture) && moisture >= 0))
+    throw rangeError('herbaceousCuring moisture must be a finite fraction of dry weight, 0 or more', 'biomes');
+  // The ends exactly: (1.2 - 0.3) / 0.9 is 0.9999999999999999 in doubles.
+  return moisture <= 0.3 ? 1 : moisture >= 1.2 ? 0 : (1.2 - moisture) / 0.9; // float division: a look share only
+}
+
+/**
  * The surface fuel of a world, from the fuel names its biomes carry. At each grid corner the biomes there (by weight)
  * give the crown share of each fuel species (density x crown area, stands and suitability, as `canopyCover`): from
  * `timber` of the ground upward the corner takes the fuel of the species with the most crown, below it the biome's

@@ -1301,6 +1301,7 @@ export class BiomeView implements Disposable {
             ...(options.contact !== undefined ? { contact: options.contact } : {}),
             ...(view.#groundContact ? { ground: view.#groundContact } : {}),
             ...(options.groundCover !== undefined ? { groundCover: options.groundCover } : {}),
+            ...(options.grass !== undefined ? { grass: options.grass } : {}),
             ...(view.#statesOf ? { states: view.#statesOf } : options.states ? { states: options.states } : {}),
             ...(view.#farEnabled && options.far !== false
               ? {
