@@ -84,7 +84,7 @@ export class SpectralSea implements SeaSurface {
     get look(): SeaLook | undefined;
     setLook(look: SeaLook | undefined): this;
     refresh(): this;
-    sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample;
+    sample(x: number, z: number, t: number, out?: SpectralSeaSample): SpectralSeaSample;
     debugRender(options?: SeaDebugOptions): LoadLines;
 }
 
@@ -102,6 +102,12 @@ export interface SpectralSeaOptions {
     look?: SeaLook;
     order?: 1 | 2;
     choppiness?: number;
+    fold?: boolean;
+}
+
+export interface SpectralSeaSample extends SeaSurfaceSample {
+    jacobian?: number;
+    foldDirection?: [number, number];
 }
 
 export interface SubmergedWakeSource {

@@ -4538,6 +4538,32 @@ console.log(sea.choppiness); // 1
 console.log(sea.sample(3, 0, 12).normal); // the moved surface's unit normal
 ```
 
+**The fold: where a choppy sea squeezes into whitecaps.** `fold: true` makes `sample` also answer `jacobian`, the
+determinant J = (1 + dDx/dx)(1 + dDz/dz) - (dDx/dz)(dDz/dx) of the surface particles' horizontal motion D (Tessendorf
+2001): 1 on an unmoved surface (always, at choppiness 0), under 1 where the surface is squeezed and 0 or less where it
+folds over itself, the whitecap onset (Dupuy and Bruneton 2012). `foldDirection` is the unit [x, z] axis it squeezes
+along (or [0, 0] where there is none). The meaning and name are `FFTOcean.sample`'s `jacobian`, so a foam pass reads
+either sea. Both come from the wave sum in closed form, natively with the same bits; `sampleMany` writes ten numbers a
+place with it (the seven, then J and the direction). One deep wave squeezes most at its crest, J = 1 - choppiness k A,
+and folds once choppiness k A passes 1 (`tests/sea-fold.test.js`). Refused with `order: 2`. Default false.
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 6, period: 9, direction: 0}, spectrum);
+const sea = new SpectralSea({waves: spectrum, choppiness: 1, fold: true});
+const {jacobian, foldDirection} = sea.sample(3, 0, 12);
+console.log(jacobian! < 0.3 ? 'whitecap foam' : 'clear water', foldDirection);
+```
+
 **The look for film: steepness and swell.** `look: {steepness?, swell?}` (or `sea.setLook(look)` live) reshapes the
 spectrum the sea sums and keeps it a sea that can be. `steepness` (default 1, 0 or more) multiplies every wave's height at
 its own length. `swell: {share, period, direction, spread?, peakedness?}` moves `share` (0 to 1) of the sea's variance into

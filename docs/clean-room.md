@@ -14100,6 +14100,25 @@ exercise the same public bake as imported and procedural hulls.
   -g / (4 omega), the Miche cap, the shear phase against a fine integral within Simpson's rule's derived bound, a
   turning point, a constant current matching `ride: true`, and the native kernel's bits
   (`tests/sea-ride-varying.test.js`). No other engine's or library's code was read.
+- **A choppy sea's fold (`SpectralSea` `fold`, 2026-11-30, Claude laptop, P10 point 3 gap 4)**: written from
+  J. Tessendorf, "Simulating Ocean Water", SIGGRAPH course notes, 2001 (revised 2004,
+  https://people.computing.clemson.edu/~jtessen/reports/papers_files/coursenotes2004.pdf; its choppy-waves section: the
+  displacement's Jacobian J = Jxx Jyy - Jxy Jyx, its eigenvalues J+ and J- with J = J+ J-, folding where J- < 0 and the
+  eigenvector of J- as the fold's direction), and J. Dupuy and E. Bruneton, "Real-time Animation and Rendering of Ocean
+  Whitecaps", SIGGRAPH Asia 2012 Technical Briefs (https://doi.org/10.1145/2407746.2407761, author copy
+  https://liris.cnrs.fr/Documents/Liris-5812.pdf; whitecaps where the Jacobian of the horizontal displacement falls
+  below a threshold, the foam source FFTOcean already uses). Here the map is the sea's own particle map X = p + lambda xi,
+  xi = -sum A coth(k D) k / |k| sin(theta), whose Jacobian sums (d xi / d p, symmetric since each wave moves its
+  particles along its k) the label solve and the normal already take in closed form in TypeScript and the Rust kernel;
+  the determinant and the smaller eigenvalue's axis are worked out from those sums by one shared 2 x 2 step, so the native
+  sea gives the same bits with no kernel change. Of the eigenvector's two forms the one without cancellation is taken.
+  Compared and not taken: finite differences of the displaced surface (Tessendorf's grid form, which a non-periodic sum
+  at one place does not need, and which the tests use only as the check), and Dupuy and Bruneton's Gaussian whitecap
+  coverage from J's mean and variance (a renderer's footprint filter, for `packages/water`). The checks: J = 1 at
+  choppiness 0, J against a central difference of the displaced places for one Gerstner wave and a mixed sea within the
+  derived truncation, f32 and tolerance bound, one deep wave's crest J = 1 - lambda k A along [1, 0] and its fold exactly
+  past lambda k A = 1, the native bits on 1 and 2 participants, and coded refusals (`tests/sea-fold.test.js`). No other
+  engine's or library's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

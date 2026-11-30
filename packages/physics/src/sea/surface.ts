@@ -200,6 +200,38 @@ export interface SpectralSeaOptions {
    * not this. Default 0.
    */
   choppiness?: number;
+  /**
+   * Whether `sample` and `sampleMany` also answer a choppy sea's fold, as {@link SpectralSeaSample}'s `jacobian` and
+   * `foldDirection` (the meaning of `FFTOcean.sample`'s `jacobian`, so a foam pass reads either): the determinant
+   * J = (1 + dDx/dx)(1 + dDz/dz) - (dDx/dz)(dDz/dx) of the surface particles' horizontal map over their still places
+   * (Tessendorf 2001), 1 on an unmoved surface, under 1 where it is squeezed and 0 or less where it folds over itself, the
+   * whitecap onset (Dupuy and Bruneton 2012), and the [x, z] axis it squeezes along. Summed from the waves in closed form,
+   * no differences. Cannot be set with order 2, whose bound waves' horizontal motion is not summed. Default false.
+   */
+  fold?: boolean;
+}
+
+/**
+ * A {@link SpectralSea}'s sample: the sea-surface sample, and with the sea's `fold` option its fold.
+ *
+ * ```ts
+ * const sea = new SpectralSea({waves, choppiness: 0.8, fold: true});
+ * const {jacobian, foldDirection} = sea.sample(12, -4, 30);
+ * if (jacobian! < 0.3) spawnFoam(foldDirection!); // squeezed toward a fold: whitecap foam
+ * ```
+ */
+export interface SpectralSeaSample extends SeaSurfaceSample {
+  /**
+   * With `fold`: the determinant of the horizontal displacement map's Jacobian at the particle there, 1 unmoved (and
+   * always 1 at choppiness 0), below 1 squeezed, 0 or less folded (a whitecap's onset).
+   */
+  jacobian?: number;
+  /**
+   * With `fold`: the unit [x, z] axis the surface squeezes along there (the eigenvector of the map's smaller eigenvalue;
+   * its sign carries no meaning and is chosen with x > 0, or z > 0 when x is 0), or [0, 0] where the squeeze has no axis
+   * (an unmoved or evenly squeezed surface).
+   */
+  foldDirection?: [number, number];
 }
 
 /**
@@ -491,7 +523,7 @@ export class SpectralSea implements SeaSurface {
   private native?: SeaKernel;
   private ran = false;
   private readonly sums = new Float64Array(SEA_OUT);
-  private readonly many: SeaSurfaceSample = {
+  private readonly many: SpectralSeaSample = {
     height: 0,
     normal: [0, 1, 0],
     velocity: [0, 0, 0],
@@ -503,6 +535,8 @@ export class SpectralSea implements SeaSurface {
   private latest = 0;
   // Choppiness, and the still position of the surface particle over the place last asked (its label).
   private readonly chop: number;
+  // Whether a sample answers the fold (SpectralSeaOptions.fold).
+  private readonly folds: boolean;
   private lx = 0;
   private lz = 0;
   private readonly local = {
@@ -531,7 +565,14 @@ export class SpectralSea implements SeaSurface {
       choppiness = 0,
       across,
       ride = false,
+      fold = false,
     } = options ?? ({} as never);
+    if (typeof fold !== 'boolean') throw seaError(`A sea's fold is true or false (got ${fold}); pass a boolean.`);
+    if (fold && order === 2)
+      throw seaError(
+        "An order-2 sea's bound waves move no surface particle sideways, so it has no fold to answer; pass order 1 with fold.",
+      );
+    this.folds = fold;
     if (typeof ride !== 'boolean' && !(ride !== null && typeof ride === 'object'))
       throw seaError(`A sea's ride is true, false or a SeaRide (got ${ride}); pass a boolean or {stations}.`);
     if (ride !== false && current === undefined)
@@ -688,20 +729,22 @@ export class SpectralSea implements SeaSurface {
 
   /**
    * The surface at many places at time `t` s: `points` holds x, z pairs, m from the sea's cell; seven numbers a place go
-   * into `out` (the height, the normal's x, y and z, and the surface velocity's x, y and z, current included), as
-   * {@link SpectralSea.sample} gives them, and `out` is returned. A sea from {@link SpectralSea.load} sums the waves of
+   * into `out` (the height, the normal's x, y and z, and the surface velocity's x, y and z, current included), ten with
+   * `fold` (then the jacobian and the fold direction's x and z), as {@link SpectralSea.sample} gives them, and `out` is
+   * returned. A sea from {@link SpectralSea.load} sums the waves of
    * up to 4096 places a call natively, split among its participants.
    * @throws MargoError (code 'state', help link physics-sea) when `points` is not a Float64Array of x, z pairs, `out` is
-   * not a Float64Array of seven numbers a place, or a place or the time is out of range (all checked before any is
+   * not a Float64Array of seven (ten with `fold`) numbers a place, or a place or the time is out of range (all checked before any is
    * answered).
    */
   sampleMany(points: Float64Array, t: number, out?: Float64Array): Float64Array {
     if (!(points instanceof Float64Array && points.length % 2 === 0))
       throw seaError('sampleMany reads a Float64Array of x, z pairs; pass one.');
     const n = points.length / 2,
-      into = out ?? new Float64Array(7 * n);
-    if (!(into instanceof Float64Array && into.length >= 7 * n))
-      throw seaError(`sampleMany writes ${7 * n} numbers (${n} places); pass a Float64Array that long.`);
+      stride = this.folds ? 10 : 7,
+      into = out ?? new Float64Array(stride * n);
+    if (!(into instanceof Float64Array && into.length >= stride * n))
+      throw seaError(`sampleMany writes ${stride * n} numbers (${n} places); pass a Float64Array that long.`);
     within(0, 0, 0, t);
     for (let i = 0; i < n; i++) within(points[2 * i]!, 0, points[2 * i + 1]!, t);
     if (n === 0) return into;
@@ -728,7 +771,7 @@ export class SpectralSea implements SeaSurface {
           this.surfaceSums(x, z, t, this.sums);
           this.finish(x, z, t, this.sums, 0, s);
         }
-        const at = 7 * (start + i);
+        const at = stride * (start + i);
         into[at] = s.height;
         into[at + 1] = s.normal[0];
         into[at + 2] = s.normal[1];
@@ -736,6 +779,11 @@ export class SpectralSea implements SeaSurface {
         into[at + 4] = s.velocity[0];
         into[at + 5] = s.velocity[1];
         into[at + 6] = s.velocity[2];
+        if (this.folds) {
+          into[at + 7] = s.jacobian!;
+          into[at + 8] = s.foldDirection![0];
+          into[at + 9] = s.foldDirection![1];
+        }
       }
     }
     return into;
@@ -1958,8 +2006,11 @@ export class SpectralSea implements SeaSurface {
     return constant;
   }
 
-  /** The surface at (x, z) m from the sea's cell at time `t` s. Writes into `out` when given and returns it. */
-  sample(x: number, z: number, t: number, out?: SeaSurfaceSample): SeaSurfaceSample {
+  /**
+   * The surface at (x, z) m from the sea's cell at time `t` s, with its fold when the sea has `fold`. Writes into `out`
+   * when given and returns it.
+   */
+  sample(x: number, z: number, t: number, out?: SpectralSeaSample): SpectralSeaSample {
     const s = out ?? { height: 0, normal: [0, 1, 0], velocity: [0, 0, 0], current: [0, 0, 0], depth: 0, density: 0 };
     within(x, 0, z, t);
     this.latest = t;
@@ -2055,7 +2106,7 @@ export class SpectralSea implements SeaSurface {
   }
 
   /** Completes a sample from a place's sums at `v[o]`: the patches, the bound waves, the normal and the current. */
-  private finish(x: number, z: number, t: number, v: Float64Array, o: number, s: SeaSurfaceSample): SeaSurfaceSample {
+  private finish(x: number, z: number, t: number, v: Float64Array, o: number, s: SpectralSeaSample): SpectralSeaSample {
     let h = v[o + 2]!,
       ux = v[o + 5]!,
       uz = v[o + 6]!,
@@ -2113,7 +2164,35 @@ export class SpectralSea implements SeaSurface {
     s.velocity[2] = uz + s.current[2];
     s.depth = this.depth;
     s.density = this.waterDensity;
+    if (this.folds) this.foldOf(txx, txz, tzz, s);
     return s;
+  }
+
+  /**
+   * A choppy sea's fold from the horizontal map's Jacobian [[txx, txz], [txz, tzz]] = I + lambda d xi / d p (symmetric:
+   * each wave moves its particles along its own k): its determinant, and the axis of its smaller eigenvalue
+   * (txx + tzz) / 2 - r, r = sqrt(((txx - tzz) / 2)^2 + txz^2), the squeeze that reaches 0 first (Tessendorf 2001). Of the
+   * eigenvector's two forms (txz, lambda - txx) and (lambda - tzz, txz) the one without cancellation is taken.
+   */
+  private foldOf(txx: number, txz: number, tzz: number, s: SpectralSeaSample): void {
+    s.jacobian = txx * tzz - txz * txz;
+    const half = 0.5 * (txx - tzz),
+      r = Math.sqrt(half * half + txz * txz),
+      d = (s.foldDirection ??= [0, 0]);
+    let ex = half >= 0 ? txz : half - r,
+      ez = half >= 0 ? -half - r : txz;
+    const length = Math.sqrt(ex * ex + ez * ez);
+    if (!(length > 0)) {
+      d[0] = 0;
+      d[1] = 0;
+      return;
+    }
+    if (ex < 0 || (ex === 0 && ez < 0)) {
+      ex = -ex;
+      ez = -ez;
+    }
+    d[0] = ex / length + 0;
+    d[1] = ez / length + 0;
   }
 
   /**

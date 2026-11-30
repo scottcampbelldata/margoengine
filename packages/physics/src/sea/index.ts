@@ -9,6 +9,7 @@ export {
   type SeaRide,
   type SeaSwell,
   type SpectralSeaOptions,
+  type SpectralSeaSample,
 } from './surface.js';
 export { bodyWakes, type BodyWakeSea, type BodyWakes, type BodyWakesOptions } from './body-wakes.js';
 export { wakeSourceDepth, type WakeHeaveResonance } from './wake-source-depth.js';
