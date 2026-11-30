@@ -3196,38 +3196,24 @@ both registry mirrors and the snapshot fingerprint.
 - **Cause:** the slam validation (`packages/physics/src/seakeeping/slamming-validation.ts`) welds vertices by position and wants every edge on exactly two triangles. The test's boxes are 4 by 4 grids a face, so the aft box's x = 0 face and the fore box's x = 0 face share vertices at z = 0 and +-0.75; those edges sit on four triangles, two of each box, wound in balance. The hull is closed (two closed shells touching), but the check counts it open.
 - **Fix to make:** accept an edge whose triangles pair up with balanced winding (count even, orientation zero), or validate each shell apart, with the test above as the regression; never reshape the test's hull to pass.
 
-### Open 2026-11-28: every app that imports physics emits the wind-traction kernel's two Wasm files (KB-PHYS-TRACTIONWASM1, physics aero)
+### Fixed 2026-11-29: every app that imports physics emitted the wind-traction kernel's two Wasm files (KB-PHYS-TRACTIONWASM1, physics aero)
 
-- **Repro:** `node --test packages/game/tests/physics-entry.test.js`, "neither the game kit root nor its physics entry
-  emits a Wasm file": an app build of `export { Physics } from '@margoengine/game/physics'` emits
+- **Repro (before):** `node --test packages/game/tests/physics-entry.test.js`, "neither the game kit root nor its physics entry
+  emits a Wasm file": an app build of `export { Physics } from '@margoengine/game/physics'` emitted
   `assets/wind-traction-kernel-*.wasm` and `assets/wind-traction-kernel-shared-*.wasm`. Red in local CI at 06d91dbf50.
 - **Cause:** `packages/physics/src/aero/traction-phase.ts` (AERO-01 native wind traction, d4370faed2) loads its kernel with
-  `new URL('./wind-traction-kernel.wasm?no-inline', import.meta.url)`, and the module is reachable from the physics root,
-  so a bundler emits both files for any app that steps a world. Every other physics kernel ships as a blueprint inside the
-  package's JavaScript, or behind its own optional entry.
-- **Owner:** AERO-01 (Codex, in flight). Found by lane P; not changed, as the row's work is in progress. The fix is the
-  blueprint form the other kernels use, or the `import()` of the phase behind the entry that opts into native traction.
-- **Two fixes, both built and tested 2026-11-29 (bugs-laptop lane); neither landed, waiting on Scott:**
-  - *Opt-in entry (preferred, AGENTS.md's Wasm rule: one .wasm per feature, loaded lazily by its optional entry with
-    `new URL(..., import.meta.url)`):* `@margoengine/physics/wind-traction` exports `createWindForce(physics, options,
-    {threads, signal})` and the traction types; `fields.ts` drops `WindForce.create` and its `import()`, keeping an
-    `@internal` `WindForce.withNative(physics, options, phase)` the entry calls (the phase is disposed with the load).
-    Only an app that imports the entry emits the two files. Cost: removing `WindForce.create` is an API break, so it
-    needs an `api/breaks.json` line with Scott's approval (`api-report --update` prints the template, hash 2c31d5bb);
-    plus the package.json export, the build.js lib entry, a size row, the README example and the AERO-01 fixture
-    (`tests/fixtures/wind-traction-world.mjs`) moved to the entry.
-  - *Blueprint in the chunk (not taken):* drop the `/* @vite-ignore */` and `?no-inline`, so the package's library
-    build inlines both committed kernels into the lazily loaded traction chunk as base64 data URLs, and `compile` decodes
-    a data URL in place (no fetch, so a CSP without `data:` holds). No API change, records unchanged. Against it: it
-    breaks the one-.wasm-per-feature convention, carries about 4/3 of the bytes as base64, and `dist` loses the two
-    files that `scripts/lazy-files.js` and the sizes page list. The patch is kept untracked in the bugs-laptop worktree
-    (`test-results/kb-phys-tractionwasm1-blueprint.patch`).
-  - *Regression test (either fix):* `packages/physics/tests/wind-traction-blueprint.test.js` (rename for the entry fix)
-    runs an app build (Vite, `write: false`, a virtual `app` input with `preserveEntrySignatures: 'strict'`) of
-    `export { Physics, WindForce } from '@margoengine/physics'` and asserts no `.wasm` in the output: it failed with both
-    files listed on the old code. For the entry fix the same build of `export { createWindForce } from
-    '@margoengine/physics/wind-traction'` must emit exactly the two files; a second case steps a native load on one and
-    two threads and checks `workCounts().probes` is 13. `packages/game/tests/physics-entry.test.js` is the original red test.
+  `new URL('./wind-traction-kernel.wasm?no-inline', import.meta.url)`, and `WindForce.create` on the physics root reached
+  it through a dynamic import, so a bundler emitted both files for any app that steps a world.
+- **Fix:** the native loader is the optional entry `@margoengine/physics/wind-traction` (`createWindForce(physics, options,
+  {threads, signal})`, the same arguments and result), per AGENTS.md's Wasm rule (one .wasm per feature, loaded lazily by
+  its optional entry with `new URL(..., import.meta.url)`). `WindForce.create` is removed from the root (Scott,
+  2026-11-29: "Yes, move it"; `api/breaks.json`), and the root holds the native phase only by type, in a private map the
+  entry fills. The game kit and `margoengine` mirror the entry (`scripts/umbrella.mjs`); the README carries a migration note.
+  Not taken: inlining the kernels into the root's lazy chunk as base64 data URLs, which kept the API but broke the
+  one-.wasm-per-feature rule and carried a third more bytes.
+- **Regression:** `packages/physics/tests/wind-traction-entry.test.js`: an app build of the physics root emits no `.wasm`
+  (failed before with both files listed), the same build of the entry emits exactly the two, and `createWindForce` steps a
+  native load on one and two threads with 13 probes; `packages/game/tests/physics-entry.test.js` is the original red test.
 
 ### Fixed 2026-11-29: Above the Treeline's scanned rocks were 1.3 to 1.5 times too bright and blotchy (KB-TREELINE-ROCKGRADE1, blender add-on grade)
 

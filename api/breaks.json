@@ -15028,5 +15028,14 @@
     "reason": "Borrowed GPU objects rule 2: the mask also takes a (device) => GPUTexture form, made once per device; every existing GPUTexture caller still compiles (KB-RESTORE-BORROWED1)",
     "date": "2026-11-20",
     "approved": "Scott 2026-11-20: \"I said widen our keep it do what's best practices\" (left widen or keep to the agent; widened per rule 2)"
+  },
+  {
+    "entry": "@margoengine/physics",
+    "symbol": "WindForce.create",
+    "change": "removed",
+    "was": "2c31d5bb",
+    "reason": "Moved to createWindForce(physics, options, native) in the optional @margoengine/physics/wind-traction entry, same arguments and result: the root reached the wind traction kernel through a dynamic import, so every app that imported physics emitted its two Wasm files (KB-PHYS-TRACTIONWASM1).",
+    "date": "2026-11-29",
+    "approved": "Scott 2026-11-29: \"Yes, move it\" (to \"Approve moving WindForce.create to its own optional entry, an API change?\", relayed by the coordinator)"
   }
 ]

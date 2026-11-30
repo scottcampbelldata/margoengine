@@ -1,5 +1,6 @@
 import { AirSolver } from '../../dist/flight.js';
 import { Physics, WindForce } from '../../dist/index.js';
+import { createWindForce } from '../../dist/wind-traction.js';
 import { PhysicsWorld, regionWords, RigidSolver } from '../../dist/world.js';
 
 function triangles(count) {
@@ -43,7 +44,7 @@ export async function tractionWorld(count, threads) {
       },
     };
     const wind =
-      threads === undefined ? new WindForce(physics, options) : await WindForce.create(physics, options, { threads });
+      threads === undefined ? new WindForce(physics, options) : await createWindForce(physics, options, { threads });
     const air = new AirSolver();
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
       .add(new RigidSolver(), { physics })

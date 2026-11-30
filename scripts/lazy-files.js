@@ -19,7 +19,7 @@ export const LAZY_FILES = [
     label: 'wind-traction-kernel.wasm',
     kind: 'Rust SIMD wind traction and torque',
     measure: 'file',
-    when: 'WindForce.create() with one thread; native panel loads for the implicit rigid-body wrench',
+    when: 'createWindForce() from the optional /wind-traction entry with one thread; native panel loads for the implicit rigid-body wrench',
   },
   {
     package: '@margoengine/physics',
@@ -27,7 +27,7 @@ export const LAZY_FILES = [
     label: 'wind-traction-kernel-shared.wasm',
     kind: 'Shared Rust SIMD wind traction and torque',
     measure: 'file',
-    when: 'WindForce.create() with multiple threads; independent native wrench probes',
+    when: 'createWindForce() from the optional /wind-traction entry with multiple threads; independent native wrench probes',
   },
   {
     package: '@margoengine/physics',

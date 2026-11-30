@@ -950,8 +950,9 @@ wind.remove();
 
 ### Native wind traction (AERO-01)
 
-The scalar constructor stays synchronous. `WindForce.create(physics, options, {threads, signal})` loads the optional native
-traction evaluator. Choose 1 (the default), 2 or 4 participants. The caller counts as one. Workers split the implicit
+The scalar constructor stays synchronous. `createWindForce(physics, options, {threads, signal})` from the optional
+`@margoengine/physics/wind-traction` entry loads the native traction evaluator; its two Wasm files are emitted only by an
+app that imports the entry. Choose 1 (the default), 2 or 4 participants. The caller counts as one. Workers split the implicit
 force-and-torque probes, which reduce in panel order. `workCounts()` gives cumulative probe, panel and SIMD pair counts
 for each participant. `remove()` and `using` release the load and its workers. An optional `AbortSignal` cancels loading.
 
@@ -961,7 +962,8 @@ from body-local world metres into the wind cell before calling the field. Positi
 stay in the rigid frame. Pass `density` when it is prescribed, or supply it with each wind sample.
 
 ```ts
-import {Physics, WindForce} from '@margoengine/physics';
+import {Physics} from '@margoengine/physics';
+import {createWindForce} from '@margoengine/physics/wind-traction';
 
 await Physics.load();
 using physics = new Physics(null);
@@ -969,10 +971,15 @@ physics.gravity = [0, 0, 0];
 const panel = physics.addBody(null, {
   colliders: {shape: 'box', halfExtents: [0.01, 0.4, 0.6], mass: 1},
 });
-using wind = await WindForce.create(physics, {velocity: [4, 0, 0], density: 1.2}, {threads: 2});
+using wind = await createWindForce(physics, {velocity: [4, 0, 0], density: 1.2}, {threads: 2});
 physics.step();
 console.log(panel.linearVelocity[0] > 0, wind.workCounts()?.probes); // true 13
 ```
+
+Migration (2026-11-29): `WindForce.create(physics, options, native)` on the physics root is now
+`createWindForce(physics, options, native)` from `@margoengine/physics/wind-traction`, with the same arguments and result.
+The root loaded the kernel through a dynamic import, so every app that imported physics emitted both Wasm files
+(KB-PHYS-TRACTIONWASM1). `new WindForce(physics, options)` is unchanged.
 
 ### Gravity fields, updrafts and vortices
 

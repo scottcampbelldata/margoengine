@@ -2574,7 +2574,6 @@ export type WindField = WindForce;
 
 export class WindForce implements PhysicsAttachment, AirLoad {
     constructor(physics: Physics, options: WindOptions);
-    static create(physics: Physics, options: WindOptions, native?: WindTractionPhaseOptions): Promise<WindForce>;
     workCounts(): WindTractionWorkCounts | undefined;
     beforeStep(dt: number): void;
     load(dt: number): void;

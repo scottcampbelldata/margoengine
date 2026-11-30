@@ -435,6 +435,10 @@
       "types": "./dist/drainage-fog/index.d.ts",
       "import": "./dist/drainage-fog.js"
     },
+    "./wind-traction": {
+      "types": "./dist/aero/index.d.ts",
+      "import": "./dist/wind-traction.js"
+    },
     "./vortices": {
       "types": "./dist/vortices/index.d.ts",
       "import": "./dist/vortices.js"

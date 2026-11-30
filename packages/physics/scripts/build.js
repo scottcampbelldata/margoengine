@@ -127,6 +127,7 @@ await build({
         landscape: resolve(root, 'src/landscape/index.ts'),
         'boundary-layer': resolve(root, 'src/boundary-layer/index.ts'),
         'drainage-fog': resolve(root, 'src/drainage-fog/index.ts'),
+        'wind-traction': resolve(root, 'src/aero/index.ts'),
         vortices: resolve(root, 'src/vortices/index.ts'),
         snowpack: resolve(root, 'src/snowpack/index.ts'),
         airborne: resolve(root, 'src/airborne/index.ts'),

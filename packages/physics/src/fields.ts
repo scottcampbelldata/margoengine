@@ -6,7 +6,7 @@ import { standardDensity } from '@margoengine/math/atmosphere';
 import { hypot } from '@margoengine/math/pinned';
 import type { FlowCell, FlowField, FlowSample } from '@margoengine/math/fields';
 import { colliderSurface, type Surface } from './aero.js';
-import type { WindTractionPhase, WindTractionPhaseOptions, WindTractionWorkCounts } from './aero/traction-phase.js';
+import type { WindTractionPhase, WindTractionWorkCounts } from './aero/traction-phase.js';
 import type { PhysicsBody } from './body.js';
 import { type AirHold, type AirLoad, airHoldOf } from './air-hold.js';
 import { implicitWrench, type Wrench } from './held.js';
@@ -105,8 +105,11 @@ export interface WindOptions {
  * The normal pressure and skin friction contribute force and torque about the centre of mass. The held RigidSolver load
  * accounts for the change in linear and angular velocity through the step.
  */
+// The native traction phase of each wind load `createWindForce` made (`@margoengine/physics/wind-traction`). The phase is
+// not imported here, so an app that never imports that entry emits none of its Wasm (KB-PHYS-TRACTIONWASM1).
+const nativeTraction = new WeakMap<WindForce, WindTractionPhase>();
+
 export class WindForce implements PhysicsAttachment, AirLoad {
-  private native?: WindTractionPhase;
   private released = false;
   private readonly hold: AirHold;
   private readonly sample: FlowSample = {
@@ -137,23 +140,9 @@ export class WindForce implements PhysicsAttachment, AirLoad {
     physics.attach(this);
   }
 
-  /** Creates a wind load with lazy Wasm SIMD traction. Set threads to 1, 2 or 4. Default 1. */
-  static async create(physics: Physics, options: WindOptions, native?: WindTractionPhaseOptions): Promise<WindForce> {
-    const { WindTractionPhase } = await import('./aero/traction-phase.js');
-    const phase = await WindTractionPhase.load(native);
-    try {
-      const wind = new WindForce(physics, options);
-      wind.native = phase;
-      return wind;
-    } catch (cause) {
-      phase.dispose();
-      throw cause;
-    }
-  }
-
   /** Traction work performed since this native load was created. Scalar loads return undefined. */
   workCounts(): WindTractionWorkCounts | undefined {
-    return this.native?.workCounts();
+    return nativeTraction.get(this)?.workCounts();
   }
 
   /** @internal Stepped alone, the Physics's step computes the load; in a world, an `AirSolver` does. */
@@ -284,7 +273,7 @@ export class WindForce implements PhysicsAttachment, AirLoad {
           [tx, ty, tz],
         ]);
       };
-      const native = this.native;
+      const native = nativeTraction.get(this);
       native?.prepare({
         arms,
         normals: outward,
@@ -364,7 +353,7 @@ export class WindForce implements PhysicsAttachment, AirLoad {
     if (this.released) return;
     this.released = true;
     this.hold.loads.delete(this);
-    this.native?.dispose();
+    nativeTraction.get(this)?.dispose();
     this.physics.detach(this);
   }
 
@@ -372,12 +361,19 @@ export class WindForce implements PhysicsAttachment, AirLoad {
   dispose(): void {
     this.released = true;
     this.hold.loads.delete(this);
-    this.native?.dispose();
+    nativeTraction.get(this)?.dispose();
   }
 
   [Symbol.dispose](): void {
     this.remove();
   }
+}
+
+/** A wind load whose panels `phase` evaluates; the load disposes the phase. `createWindForce` calls it. */
+export function nativeWindForce(physics: Physics, options: WindOptions, phase: WindTractionPhase): WindForce {
+  const wind = new WindForce(physics, options);
+  nativeTraction.set(wind, phase);
+  return wind;
 }
 
 /**

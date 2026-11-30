@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25384794,
+  "total": 25398813,
   "history": [
     {
       "date": "2026-10-24",
@@ -17224,6 +17224,12 @@
       "commit": "pending",
       "reason": "SEA-15 shared bedrock receipts: physics/earth recorded 3,200 to 4,394 B gzip, physics/tracers recorded 25,851 to 27,192 B gzip. Ceilings rise from 3,456 to 4,650 B and from 26,627 to 28,008 B. Terrain allocates actual cuts among writers and the tracer receives them in its existing transport step. A separate entry would duplicate terrain cell setup and tracer dispatch. Core and stage receive no bytes.",
       "grew": 2
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "kb-phys-tractionwasm1-entry",
+      "reason": "KB-PHYS-TRACTIONWASM1: WindForce.create moves to createWindForce in the new optional @margoengine/physics/wind-traction entry, measured at 13,610 B gzip (ceiling 14,019 B): the entry carries the wind load it builds and the traction phase that loads the two Wasm kernels, which the physics root no longer reaches. Measured with scripts/measure-size.js bundleBytes on this commit's build; the physics root measures 1,178,868 B, under its 1,211,837 B ceiling. Core and Stage gain no bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18203,6 +18209,7 @@
     "@margoengine/physics/vortices": 10511,
     "@margoengine/physics/waves": 16409,
     "@margoengine/physics/wildfire-history": 2652,
+    "@margoengine/physics/wind-traction": 14019,
     "@margoengine/physics/world": 18156,
     "@margoengine/physics/wrapped-rope": 5162,
     "@margoengine/physics2d": 24024,
