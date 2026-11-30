@@ -116,3 +116,45 @@ test('LampWater checks its options, and lampRig places two toed-in lamps across 
   assert.ok(left.direction[0] > 0 && right.direction[0] < 0, 'both toe in toward the axis');
   assert.ok(Math.abs(Math.acos(-left.direction[2]) - (10 * Math.PI) / 180) < 1e-12);
 });
+
+test('offshore deep Lake Superior is built from Hawley 2000 and sits at the clear end of Mouw et al. 2017', async () => {
+  const { lakeSuperiorOffshore, OFFSHORE_CDOM_441, CHANNEL_WAVELENGTHS } = await import('../dist/lamp-water.js');
+  const c = attenuation(lakeSuperiorOffshore);
+  assert.deepEqual(CHANNEL_WAVELENGTHS, [610, 550, 465]);
+  // Non-water attenuation at 441 nm (particles back along their slopes, plus CDOM) against the mid-depth minimum
+  // measured, 0.1133 per metre.
+  const ap441 = (lakeSuperiorOffshore.absorption[2] - PURE_WATER_ABSORPTION[2] - OFFSHORE_CDOM_441 * Math.exp(-0.014 * 24)) * Math.exp(0.0123 * 24),
+    bp441 = lakeSuperiorOffshore.particleScattering[2] * (465 / 441),
+    cnw = ap441 + bp441 + OFFSHORE_CDOM_441;
+  assert.ok(Math.abs(cnw - 0.1133) < 0.002, `c_nw(441) ${cnw}`);
+  // Green and blue carry about 9 m per attenuation length, over four times the lake-wide mean's; red is gone first.
+  assert.ok(c[1] > 0.1 && c[1] < 0.12 && c[2] > 0.1 && c[2] < 0.12, `offshore c ${c}`);
+  assert.ok(c[0] > 2.5 * c[1]);
+  assert.ok(attenuation(lakeSuperior)[1] > 4 * c[1]);
+  assert.equal(lakeSuperiorOffshore.backscatterFraction, lakeSuperior.backscatterFraction);
+});
+
+test('meterExposure keys a lamp-lit grey card to mid grey through the water, in closed form', async () => {
+  const { meterExposure, lakeSuperiorOffshore } = await import('../dist/lamp-water.js');
+  const c = attenuation(lakeSuperiorOffshore);
+  // One omnidirectional lamp at the camera, the card 6 m ahead: L = albedo / pi * I * colour * exp(-2 c D) / D^2.
+  const lamp = { position: [0, 0, 0], intensity: 500, color: [1, 0.9, 0.7] };
+  const L = [0, 1, 2].map((k) => ((0.18 / Math.PI) * 500 * lamp.color[k] * Math.exp(-2 * c[k] * 6)) / 36);
+  const expected = 0.18 / (0.2126 * L[0] + 0.7152 * L[1] + 0.0722 * L[2]);
+  const got = meterExposure([lamp], [0, 0, 0], [0, 0, -1], { distance: 6 });
+  assert.ok(Math.abs(got - expected) < 1e-12 * expected, `${got} against ${expected}`);
+  // Lamp power cancels: ten times the lamp is a tenth of the exposure, so the picture is the same.
+  assert.ok(Math.abs(meterExposure([{ ...lamp, intensity: 5000 }], [0, 0, 0], [0, 0, -1], { distance: 6 }) * 10 - got) < 1e-12 * got);
+  // Metering the veil as well sees more light, so it gives less exposure.
+  const rig = lampRig([0, 0, 0], [0, 0, -1]);
+  assert.ok(meterExposure(rig, [0, 0, 0], [0, 0, -1], { veil: true }) < meterExposure(rig, [0, 0, 0], [0, 0, -1]));
+  // A lamp aimed away lights nothing: no exposure exists.
+  assert.throws(() => meterExposure([{ position: [0, 0, 0], intensity: 1, direction: [0, 0, 1], cone: [10, 20] }], [0, 0, 0], [0, 0, -1]), RangeError);
+  assert.throws(() => meterExposure(rig, [0, 0, 0], [0, 0, -1], { distance: 0 }), RangeError);
+  assert.throws(() => new LampWater({ exposure: -1 }), RangeError);
+});
+
+test('lampRig spreads its lamps 2 m by default, the width of the CURV-III frame', () => {
+  const [left, right] = lampRig([0, -158, 0], [0, 0, -1]);
+  assert.ok(Math.abs(right.position[0] - left.position[0] - 2) < 1e-12);
+});

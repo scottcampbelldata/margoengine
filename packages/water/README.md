@@ -2871,16 +2871,26 @@ wreck. `LampWater` is an HDR PostStack stage for that. Each pixel's surface is c
 (exp(-c R) per channel, and the lamp-to-surface path too), the lamps' light single-scattered along the view ray is
 added (the backscatter veil, McGlamery 1980 and Jaffe 1990), a `TurbidVolume` adds a sediment plume's absorption and
 lamp-lit scattering, and `MarineSnow` flakes catch the beams. With no lamps the frame is black. The water is measured
-data: `lakeSuperior` is Mouw et al. 2017 (Table 2, mid-depth means) with Pope and Fry 1997 pure water absorption,
-Morel 1974 water scattering and a Fournier-Forand particle phase function solved for the measured backscatter fraction
-(Mobley, Sundman and Boss 2002). Light the surfaces with the same lamps through `@margoengine/clustered`
-(`lampLights`).
+data with Pope and Fry 1997 pure water absorption, Morel 1974 water scattering and a Fournier-Forand particle phase
+function solved for the measured backscatter fraction (Mobley, Sundman and Boss 2002). `lakeSuperiorOffshore`, the
+default, is offshore deep water: Hawley 2000 measured about 0.45 per metre at 660 nm through 75 m of water 91 m deep, so
+its particles and CDOM attenuate about 0.11 per metre at 441 nm, the clear end of Mouw et al. 2017 (total 0.31, 0.11
+and 0.11 per metre at 610, 550 and 465 nm). `lakeSuperior` is the lake-wide mid-depth mean of Mouw et al. 2017, river
+plumes included (0.65, 0.51 and 0.62 per metre): through it the lit water beside a hull 8 m away is five times brighter than the hull.
+Light the surfaces with the same lamps through `@margoengine/clustered` (`lampLights`).
+
+Lamp intensity is in the scene's own units and scales the surfaces and the veil alike, so it does not decide what the
+camera sees: the water and where the lamps sit do. `meterExposure` sets a stated exposure keyed to the subject (a grey
+card `distance` metres ahead, lit by the lamps through the water, brought to mid grey), the same for every frame of a
+shot. `lampRig` spreads two lamps 2 m apart by default, the width of the CURV-III frame that filmed the Edmund
+Fitzgerald in 1976; wider lamps light less of the water in front of the lens (Jaffe 1990): over open water the mean veil
+falls from 0.91 to 0.71, 0.36 and 0.21 (lamps 0.5, 1, 2 and 3 m apart, `lamps.browser.mjs`).
 
 ```ts
 import { EngineKernel } from '@margoengine/core';
 import { Clustered } from '@margoengine/clustered';
 import { PostStack } from '@margoengine/post/stack';
-import { LampWater, lampLights, lampRig, lakeSuperior } from '@margoengine/water/lamps';
+import { LampWater, lampLights, lampRig, meterExposure } from '@margoengine/water/lamps';
 import { TurbidVolume } from '@margoengine/water/turbid-volume';
 import { MarineSnow } from '@margoengine/water/marine-snow';
 
@@ -2891,7 +2901,8 @@ engine.lighting.ambient.fill(0);
 const lamps = lampRig([0, -158, 0], [0, -0.2, -1]);
 Clustered.attach(engine).setLights(lampLights(lamps));
 const plume = new TurbidVolume({ min: [-8, -162, -16], max: [8, -156, -4], cells: [32, 12, 24] });
-const water = new LampWater({ lamps, water: lakeSuperior, volume: plume, snow: new MarineSnow() });
+const exposure = meterExposure(lamps, [0, -158, 0], [0, -0.2, -1], { distance: 8 });
+const water = new LampWater({ lamps, exposure, volume: plume, snow: new MarineSnow() });
 PostStack.attach(engine, [water]);
 // Each frame: plume.set(tracers.concentration(min, max, cells).mass); water.options.time = filmTime;
 engine.render({ delta: 0 });
@@ -2900,7 +2911,8 @@ engine.render({ delta: 0 });
 | Option | Default | Meaning |
 | --- | --- | --- |
 | `lamps` | none | Up to 16 `{ position, direction, intensity, color, cone: [inner, outer] degrees }`; intensity is W/sr in the scene's units. |
-| `water` | `lakeSuperior` | `{ absorption, waterScattering, particleScattering, backscatterFraction }` per metre, linear RGB (610, 550, 465 nm). |
+| `water` | `lakeSuperiorOffshore` | `{ absorption, waterScattering, particleScattering, backscatterFraction }` per metre, linear RGB (610, 550, 465 nm). |
+| `exposure` | 1 | Linear gain on the whole in-water image; set it from `meterExposure(lamps, position, forward, { distance, albedo, key, water, veil })` (defaults 8 m, 0.18, 0.18, offshore, false). |
 | `steps` | 24 | Equiangular samples per lamp per pixel (Kulla and Fajardo 2012); 64 is within 0.1% of the integral, 24 within 0.6%. |
 | `maxDistance` | 200 | Path for pixels with no surface, m. |
 | `ambient` | `[0, 0, 0]` | Ambient radiance in the water; 0 is true darkness. |

@@ -75,6 +75,43 @@ export const lakeSuperior: WaterOptics = Object.freeze({
   backscatterFraction: 0.0129 / 0.511,
 });
 
+/** Pope and Fry 1997 pure water absorption at 660 nm, the red source of a Sea Tech transmissometer, m^-1. */
+export const PURE_WATER_ABSORPTION_660 = 0.41;
+/** Beam attenuation of offshore deep Lake Superior at 660 nm, m^-1, read from Hawley 2000 Fig. 2 (about 0.4 to 0.5). */
+export const OFFSHORE_BEAM_ATTENUATION_660 = 0.45;
+/** CDOM absorption at 441 nm for offshore water: Mouw et al. 2017 Table 2 mid-depth mean less one SD, 0.102 - 0.043. */
+export const OFFSHORE_CDOM_441 = 0.059;
+// Particle beam attenuation at 660 nm: the measured total less pure water (Pope and Fry 0.41, Morel 0.00088) and CDOM.
+const particles660 =
+  OFFSHORE_BEAM_ATTENUATION_660 - PURE_WATER_ABSORPTION_660 - 0.00288 * Math.pow(660 / 500, -4.32) - OFFSHORE_CDOM_441 * Math.exp(-0.014 * (660 - 441));
+// At 441 nm by the (441 / lambda)^1 particle slope; split into absorption and scattering by the Mouw et al. mid-depth
+// mean ratio a_p / c_p = 0.071 / (0.680 - 0.102).
+const particles441 = (particles660 * 660) / 441,
+  particleAbsorption441 = (particles441 * 0.071) / (0.68 - 0.102),
+  particleScattering441 = particles441 - particleAbsorption441;
+
+/**
+ * Offshore deep Lake Superior, the water over a wreck at 160 m: the default of LampWater. Built from a measured beam
+ * attenuation at depth, Hawley 2000 ("Sediment resuspension near the Keweenaw Peninsula, Lake Superior during the fall
+ * and winter 1990-1991", Journal of Great Lakes Research 26(4), 495-505, Fig. 2: about 0.45 per metre at 660 nm through
+ * 75 m of water 91 m deep, "very low from top to bottom", no bottom nepheloid layer outside the last metre; Link 1994,
+ * J. Great Lakes Res. 20(4), 667-670, found offshore deep transmission unchanged with depth). Less pure water and CDOM
+ * that leaves particle attenuation of about 0.037 per metre at 660 nm; at 441 nm the water's non-water attenuation is
+ * then 0.114 per metre, at the bottom of the range Mouw et al. 2017 measured at mid-depth (minimum 0.113), as offshore
+ * water should be. CDOM is the mid-depth mean less one standard deviation (the mean holds river-plume stations). Total
+ * attenuation about 0.31, 0.11 and 0.11 per metre (red, green, blue): blue-green light carries some 9 m per
+ * attenuation length, the way the survey footage shows the hull, and red is gone first.
+ */
+export const lakeSuperiorOffshore: WaterOptics = Object.freeze({
+  absorption: each((lambda) => {
+    const k = PURE_WATER_ABSORPTION[CHANNEL_WAVELENGTHS.indexOf(lambda)]!;
+    return k + OFFSHORE_CDOM_441 * Math.exp(-0.014 * (lambda - 441)) + particleAbsorption441 * Math.exp(-0.0123 * (lambda - 441));
+  }),
+  waterScattering: each(morel),
+  particleScattering: each((lambda) => particleScattering441 * (441 / lambda)),
+  backscatterFraction: 0.0129 / 0.511,
+});
+
 /** Fournier-Forand parameters for a backscatter fraction: relative index n and Junge slope mu. */
 export interface ForandParameters {
   readonly n: number;

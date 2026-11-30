@@ -1517,3 +1517,9 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Taken:** `packages/water/src/lake-optics.ts`: Table 2 profiled mid-depth means a_p(441) 0.071, a_CDOM(441) 0.102,
   b_bp(440) 0.0129, a_nw(441) 0.169 and c_nw(444) 0.680 per metre; pure water absorption 0.2644, 0.0565 and 0.01011 per
   metre at 610, 550 and 465 nm. Data only; no code.
+- **Offshore deep water (`lakeSuperiorOffshore`):** N. Hawley, "Sediment resuspension near the Keweenaw Peninsula, Lake
+  Superior during the fall and winter 1990-1991", Journal of Great Lakes Research 26(4), 495-505, 2000
+  (https://www.glerl.noaa.gov/pubs/fulltext/2000/20000010.pdf), Fig. 2: beam attenuation of about 0.45 per metre (Sea
+  Tech transmissometer, 0.25 m path) through 75 m of water 91 m deep, read from the figure; a measured value quoted with
+  credit. Mouw et al. 2017 Table 2: mid-depth a_CDOM(441) mean 0.102 less its SD 0.043, and the c_nw(444) minimum 0.1133
+  as a check. Pope and Fry 1997: pure water absorption 0.41 per metre at 660 nm. Data only; no code.

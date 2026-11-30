@@ -62,10 +62,25 @@ export interface LampWaterOptions {
     snow?: MarineSnow;
     time?: number;
     jitter?: boolean;
+    exposure?: number;
     enabled?: boolean;
 }
 
+export interface MeterOptions {
+    distance?: number;
+    albedo?: number;
+    key?: number;
+    water?: WaterOptics;
+    veil?: boolean;
+}
+
+export const OFFSHORE_BEAM_ATTENUATION_660 = 0.45;
+
+export const OFFSHORE_CDOM_441 = 0.059;
+
 export const PURE_WATER_ABSORPTION: Channels;
+
+export const PURE_WATER_ABSORPTION_660 = 0.41;
 
 export interface WaterLamp {
     position: Vec3;
@@ -90,11 +105,15 @@ export function forandPhase(p: ForandParameters, psi: number): number;
 
 export const lakeSuperior: WaterOptics;
 
+export const lakeSuperiorOffshore: WaterOptics;
+
 export function lampLights(lamps: readonly WaterLamp[]): LampLight[];
 
 export const lampOptics = "\nstruct Lamp {position:vec4f,direction:vec4f,color:vec4f}\n\nfn forand(cosine:f32,f:vec3f)->f32 {\n let s=max(0.5*(1.0-cosine),6.25e-8);let d=f.y*s;let dn=exp(f.x*log(d));\n return (f.x*(1.0-d)-(1.0-dn)+(d*(1.0-dn)-f.x*(1.0-d))/s)/(12.566370614*(1.0-d)*(1.0-d)*dn)+f.z*(3.0*cosine*cosine-1.0);\n}\n\nfn waterPhase(cosine:f32)->f32 {return (1.0+0.835*cosine*cosine)/(12.566370614*(1.0+0.835/3.0));}\n\n\nfn lampIntensity(lamp:Lamp,w:vec3f)->vec3f {\n let along=dot(w,lamp.direction.xyz);let lo=lamp.direction.w;let hi=lamp.color.w;\n let cone=select(select(select(0.0,1.0,along>=lo),smoothstep(lo,hi,along),hi>lo),1.0,lo< -1.5);\n return lamp.color.rgb*cone;\n}\n\n\n\n\n\nfn sinHalf(x:f32)->f32 {let y=x*x;return x*(1.0-y/6.0*(1.0-y/20.0*(1.0-y/42.0*(1.0-y/72.0*(1.0-y/110.0*(1.0-y/156.0))))));}\nfn cosHalf(x:f32)->f32 {let y=x*x;return 1.0-y/2.0*(1.0-y/12.0*(1.0-y/30.0*(1.0-y/56.0*(1.0-y/90.0*(1.0-y/132.0*(1.0-y/182.0))))));}\n\n\nfn lampSide(origin:vec3f,ray:vec3f,along:f32,h:f32,near:f32,far:f32,side:f32,lamp:Lamp,c:vec3f,bw:vec3f,bp:vec3f,f:vec3f,n:f32,jitter:f32)->vec3f {\n let g0=atan2(h,far);let g1=atan2(h,near);let step=(g1-g0)/n;var sum=vec3f(0);\n for(var i=0.0;i<n;i+=1.0){\n  let g=g0+(i+jitter)*step;let s=sinHalf(g);let t=along+side*h*cosHalf(g)/s;let d=h/s;\n  let p=origin+ray*t;let w=normalize(p-lamp.position.xyz);let cosine=dot(w,-ray);\n  sum+=(bw*waterPhase(cosine)+bp*forand(cosine,f))*lampIntensity(lamp,w)*exp(-c*(d+t));\n }\n return sum*step/h;\n}\nfn lampScatter(origin:vec3f,ray:vec3f,ta:f32,tb:f32,lamp:Lamp,c:vec3f,bw:vec3f,bp:vec3f,f:vec3f,n:f32,jitter:f32)->vec3f {\n if(tb<=ta){return vec3f(0);}\n let to=lamp.position.xyz-origin;let along=dot(to,ray);let h=max(length(to-ray*along),0.001);\n let xa=ta-along;let xb=tb-along;\n if(xa>=0.0){return lampSide(origin,ray,along,h,xa,xb,1.0,lamp,c,bw,bp,f,n,jitter);}\n if(xb<=0.0){return lampSide(origin,ray,along,h,-xb,-xa,-1.0,lamp,c,bw,bp,f,n,jitter);}\n\n let back=atan2(-xa,h);let front=atan2(xb,h);let nb=clamp(round(n*back/(back+front)),1.0,max(n-1.0,1.0));\n return lampSide(origin,ray,along,h,0.0,-xa,-1.0,lamp,c,bw,bp,f,nb,jitter)\n  +lampSide(origin,ray,along,h,0.0,xb,1.0,lamp,c,bw,bp,f,max(n-nb,1.0),jitter);\n}\n\n\nfn lampPathWeight(p:vec3f,n:vec3f,lamp:Lamp,c:vec3f,acc:ptr<function,vec4f>,att:ptr<function,vec3f>) {\n let l=lamp.position.xyz-p;let d=max(length(l),0.001);let e=lampIntensity(lamp,-l/d)*max(dot(n,l/d),0.0)/(d*d);\n *acc+=vec4f(e,0);*att+=e*exp(-c*d);\n}\n\n\nfn lambertSphere(e:vec3f,albedo:f32,cosine:f32)->vec3f {\n let g=acos(clamp(cosine,-1.0,1.0));return e*albedo*0.21220659*(sin(g)+(3.14159265-g)*cos(g))*0.31830989;\n}\n";
 
 export function lampRig(position: Vec3, forward: Vec3, up?: Vec3, options?: LampRigOptions): WaterLamp[];
+
+export function meterExposure(lamps: readonly WaterLamp[], position: Vec3, forward: Vec3, options?: MeterOptions): number;
 
 export const pureWater: WaterOptics;
 

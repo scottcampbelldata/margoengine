@@ -3,7 +3,7 @@
 // is lamps in the water, the way a survey camera sees a wreck. Each pixel's surface is carried back through the water
 // (exp(-c R) per channel, with the lamp-to-surface path attenuated too), the lamps' light single-scattered along the
 // view ray is added (the backscatter veil), a TurbidVolume adds its own absorption and lamp-lit scattering, and
-// MarineSnow flakes catch the beams. The medium is a measured lake (lakeSuperior by default). Optics and citations:
+// MarineSnow flakes catch the beams. The medium is measured water (lakeSuperiorOffshore by default). Optics and citations:
 // lamp-optics.ts, lake-optics.ts, turbid-volume.ts, marine-snow.ts and docs/clean-room.md (water lamps).
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, PassContext } from '@margoengine/core/extension';
@@ -16,7 +16,7 @@ import { fault, rangeError } from '../../shared/errors.js';
 import { applyView, viewLoadOp } from '../../shared/view-rect.js';
 import { fullscreen, group, render } from '../../shared/gpu.js';
 import { lampOptics } from './lamp-optics.js';
-import { attenuation, forandFor, lakeSuperior, validateOptics, type Channels, type WaterOptics } from './lake-optics.js';
+import { attenuation, forandFor, lakeSuperiorOffshore, validateOptics, volumeScattering, type Channels, type WaterOptics } from './lake-optics.js';
 import { TurbidVolume, turbidSampling } from './turbid-volume.js';
 import { MarineSnow, snowFlake } from './marine-snow.js';
 
@@ -26,7 +26,11 @@ export {
   forandFor,
   forandPhase,
   lakeSuperior,
+  lakeSuperiorOffshore,
+  OFFSHORE_BEAM_ATTENUATION_660,
+  OFFSHORE_CDOM_441,
   PURE_WATER_ABSORPTION,
+  PURE_WATER_ABSORPTION_660,
   pureWater,
   volumeScattering,
   waterPhase,
@@ -61,7 +65,10 @@ export interface WaterLamp {
 export interface LampWaterOptions {
   /** Up to 16 lamps. Default none: the water is black, as at 161 m with no lamp. */
   lamps?: readonly WaterLamp[];
-  /** The water's inherent optical properties. Default lakeSuperior (Mouw et al. 2017, mid-depth means). */
+  /**
+   * The water's inherent optical properties. Default lakeSuperiorOffshore (offshore deep Lake Superior, Hawley 2000 and
+   * Mouw et al. 2017); lakeSuperior is the lake-wide mid-depth mean, river plumes included.
+   */
   water?: WaterOptics;
   /** Equiangular samples per lamp along each view ray, 1..128. Default 24. */
   steps?: number;
@@ -83,13 +90,23 @@ export interface LampWaterOptions {
   time?: number;
   /** Interleaved gradient noise on the volume march start, so few steps do not band. Default true. */
   jitter?: boolean;
+  /**
+   * Camera exposure, a linear gain on the whole in-water image, 0..1e9. Default 1. Lamp intensities are in the scene's
+   * own units, so set this from {@link meterExposure} (a stated exposure keyed to the subject, as a survey camera's
+   * operator set the iris) rather than raising the lamps: lamp power scales the surface and the veil alike.
+   */
+  exposure?: number;
   /** False passes the scene through unchanged. Default true. */
   enabled?: boolean;
 }
 
 /** Options of {@link lampRig}. */
 export interface LampRigOptions {
-  /** Lamp separation across the camera, 0..20 m. Default 1.2. */
+  /**
+   * Lamp separation across the camera, 0..20 m. Default 2, the width of the CURV-III frame that surveyed the Edmund
+   * Fitzgerald in 1976 (2.0 by 2.0 by 4.6 m; Brady and Schlosser 1982). Wider lamps light less of the water in front of
+   * the lens, so the veil falls (Jaffe 1990).
+   */
   separation?: number;
   /** Toe-in of each lamp toward the axis, degrees 0..45. Default 6. */
   toe?: number;
@@ -120,7 +137,7 @@ export function lampRig(position: Vec3, forward: Vec3, up: Vec3 = [0, 1, 0], opt
     u0 = normalize(up),
     r = normalize([f[1] * u0[2] - f[2] * u0[1], f[2] * u0[0] - f[0] * u0[2], f[0] * u0[1] - f[1] * u0[0]]),
     u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]],
-    half = (options.separation ?? 1.2) / 2,
+    half = (options.separation ?? 2) / 2,
     toe = ((options.toe ?? 6) * Math.PI) / 180,
     rise = options.rise ?? 0.3;
   if (![...f, ...r].every(Number.isFinite)) throw rangeError('lampRig needs a forward not parallel to up', 'geometry');
@@ -131,6 +148,89 @@ export function lampRig(position: Vec3, forward: Vec3, up: Vec3 = [0, 1, 0], opt
     color: options.color ?? [1, 0.93, 0.8],
     cone: options.cone ?? [25, 40],
   }));
+}
+
+/** Options of {@link meterExposure}. */
+export interface MeterOptions {
+  /** Distance to the subject along the view, 0.1..1000 m. Default 8. */
+  distance?: number;
+  /** The subject's diffuse albedo, 0.01..1. Default 0.18, a grey card. */
+  albedo?: number;
+  /** The display value the subject is keyed to (linear), 0.001..1. Default 0.18, mid grey. */
+  key?: number;
+  /** The water. Default lakeSuperiorOffshore. */
+  water?: WaterOptics;
+  /** Meter the veil in front of the subject as well, as a camera's centre spot meter would. Default false. */
+  veil?: boolean;
+}
+
+const coneOf = (l: WaterLamp, w: readonly number[]): number => {
+  if (!l.cone) return 1;
+  const d = normalize(l.direction ?? [0, -1, 0]),
+    along = w[0]! * d[0] + w[1]! * d[1] + w[2]! * d[2],
+    lo = Math.cos((l.cone[1] * Math.PI) / 180),
+    hi = Math.cos((l.cone[0] * Math.PI) / 180);
+  if (!(hi > lo)) return along >= lo ? 1 : 0;
+  const x = Math.min(Math.max((along - lo) / (hi - lo), 0), 1);
+  return x * x * (3 - 2 * x);
+};
+
+/**
+ * The exposure that keys a subject `distance` metres along the view to `key` on the display: a Lambertian card of
+ * `albedo` facing the camera, lit by the lamps through the water (the same cone and attenuation as LampWater) and seen
+ * through `distance` of water, Rec. 709 luminance. A stated exposure, the same for every frame of a shot, so the picture
+ * does not pump the way an automatic iris would. With `veil`, the single-scattered lamp light between the camera and
+ * the card is metered too (a midpoint integral of 4,096 steps).
+ * ```ts
+ * water.options.exposure = meterExposure(lamps, camera.position, camera.forward, { distance: 8 });
+ * ```
+ * @throws RangeError for an option out of range, or when no lamp light reaches the subject.
+ */
+export function meterExposure(lamps: readonly WaterLamp[], position: Vec3, forward: Vec3, options: MeterOptions = {}): number {
+  const distance = options.distance ?? 8,
+    albedo = options.albedo ?? 0.18,
+    key = options.key ?? 0.18,
+    water = options.water ?? lakeSuperiorOffshore;
+  if (!(distance >= 0.1 && distance <= 1000)) throw rangeError('meterExposure distance is in 0.1..1000 m', 'geometry');
+  if (!(albedo >= 0.01 && albedo <= 1)) throw rangeError('meterExposure albedo is in 0.01..1', 'geometry');
+  if (!(key >= 0.001 && key <= 1)) throw rangeError('meterExposure key is in 0.001..1', 'geometry');
+  validateOptics(water, 'meterExposure');
+  const f = normalize(forward);
+  if (!f.every(Number.isFinite)) throw rangeError('meterExposure needs a finite non-zero forward', 'geometry');
+  const c = attenuation(water),
+    p = [0, 1, 2].map((i) => position[i]! + f[i]! * distance),
+    radiance = [0, 0, 0];
+  for (const l of lamps) {
+    const to = [0, 1, 2].map((i) => l.position[i]! - p[i]!),
+      d = Math.max(Math.hypot(to[0]!, to[1]!, to[2]!), 0.001),
+      lit = Math.max(-(to[0]! * f[0] + to[1]! * f[1] + to[2]! * f[2]) / d, 0),
+      cone = coneOf(l, [-to[0]! / d, -to[1]! / d, -to[2]! / d]),
+      color = l.color ?? [1, 0.93, 0.8];
+    for (let k = 0; k < 3; k++)
+      radiance[k] += ((albedo / Math.PI) * l.intensity * color[k]! * cone * lit * Math.exp(-c[k]! * (d + distance))) / (d * d);
+  }
+  if (options.veil) {
+    const n = 4096,
+      dt = distance / n,
+      beta = [0, 0, 0];
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) * dt,
+        x = [0, 1, 2].map((k) => position[k]! + f[k]! * t);
+      for (const l of lamps) {
+        const w = [0, 1, 2].map((k) => x[k]! - l.position[k]!),
+          d = Math.max(Math.hypot(w[0]!, w[1]!, w[2]!), 0.001),
+          u = w.map((v) => v / d),
+          cosine = -(u[0]! * f[0] + u[1]! * f[1] + u[2]! * f[2]);
+        volumeScattering(water, Math.acos(Math.min(Math.max(cosine, -1), 1)) || 5e-4, beta);
+        const cone = coneOf(l, u),
+          color = l.color ?? [1, 0.93, 0.8];
+        for (let k = 0; k < 3; k++) radiance[k] += (beta[k]! * l.intensity * color[k]! * cone * Math.exp(-c[k]! * (d + t)) * dt) / (d * d);
+      }
+    }
+  }
+  const y = 0.2126 * radiance[0]! + 0.7152 * radiance[1]! + 0.0722 * radiance[2]!;
+  if (!(y > 0)) throw rangeError('meterExposure: no lamp light reaches the subject; aim the lamps at it', 'geometry');
+  return key / y;
 }
 
 /** A light record for `@margoengine/clustered`'s `setLights`, the same lamp lighting the scene's surfaces. */
@@ -271,6 +371,7 @@ fn shadowDepth(x:vec3f,l:vec3f,ns:f32)->f32 {
   }
   rgb=snow+clear*rgb;
  }
+ rgb*=u[26].x;
  return vec4f(${encode ? 'toDisplay(rgb)' : 'rgb'},now.a);
 }`;
 
@@ -324,12 +425,13 @@ export class LampWater implements EnginePlugin {
       ['volumeSteps', 1, 512, true],
       ['shadowSteps', 0, 32, true],
       ['time', -1e7, 1e7, false],
+      ['exposure', 0, 1e9, false],
     ] as const) {
       const v = o[name];
       if (v !== undefined && (!Number.isFinite(v) || v < min || v > max || (integer && !Number.isInteger(v))))
         throw rangeError(`LampWater ${name} must be ${integer ? 'a whole number' : 'finite'} in ${min}..${max}`, 'geometry');
     }
-    validateOptics(o.water ?? lakeSuperior, 'LampWater');
+    validateOptics(o.water ?? lakeSuperiorOffshore, 'LampWater');
     const lamps = o.lamps ?? [];
     if (!Array.isArray(lamps) || lamps.length > MAX_LAMPS)
       throw rangeError(`LampWater lamps is a list of at most ${MAX_LAMPS} lamps`, 'geometry');
@@ -400,7 +502,7 @@ export class LampWater implements EnginePlugin {
   private write(c: Context): void {
     const o = this.options,
       v = this.values,
-      water = o.water ?? lakeSuperior,
+      water = o.water ?? lakeSuperiorOffshore,
       k = attenuation(water),
       f = forandFor(water.backscatterFraction),
       lamps = o.lamps ?? [];
@@ -427,6 +529,7 @@ export class LampWater implements EnginePlugin {
       v.set([fv.nu, fv.k, fv.tail], 76);
     }
     v[79] = o.enabled === false ? 2 : +(o.lampPath ?? true);
+    v[104] = o.exposure ?? 1;
     if (snow) {
       const s = snow.options;
       v.set([s.albedo ?? 0.5, s.distance ?? 8, s.sway ?? 0.15, s.swayPeriod ?? 9], 80);

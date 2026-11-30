@@ -7,7 +7,7 @@ import { openBrowser } from '../../../scripts/browser.js';
 
 // LampWater on the GPU: the production WGSL against closed forms and double-precision integrals, then the whole pass:
 // true darkness, Beer-Lambert of the direct image, the plume's optical depth, backscatter growing with turbidity, and a
-// frame reached by seeking equal to the frame reached by playing. `--frames <dir>` also writes a before and after still.
+// frame reached by seeking equal to the frame reached by playing. `--frames <dir>` also writes the J3 wreck stills (old and new water, metered exposure, lamp spacing).
 const framesAt = process.argv.includes('--frames') ? process.argv[process.argv.indexOf('--frames') + 1] : undefined;
 const browser = await openBrowser({ port: 'free', startPath: '/tests/modern-game.html' });
 const errors = [];
@@ -40,7 +40,7 @@ try {
       const { TurbidVolume, turbidSampling } = await import('/packages/water/dist/turbid-volume.js');
       const { MarineSnow } = await import('/packages/water/dist/marine-snow.js');
       const { PostStack } = await import('/packages/post/dist/stack.js');
-      const { LampWater, lampRig, lampLights, lakeSuperior, attenuation, forandFor, lampOptics } = water;
+      const { LampWater, lampRig, lampLights, lakeSuperior, lakeSuperiorOffshore, meterExposure, attenuation, forandFor, lampOptics } = water;
       const size = frames ? [640, 360] : [160, 96];
       const canvas = document.createElement('canvas');
       canvas.style.cssText = `width:${size[0]}px;height:${size[1]}px`;
@@ -236,7 +236,7 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
         .setGeometry(box(4, 4, 1))
         .setMaterial(new PbrMaterial({ color: '#d0d0d0', roughness: 1 }))
         .setPosition([0, -158, -10.5]);
-      const options = { jitter: false };
+      const options = { jitter: false, water: lakeSuperior };
       const lampWater = new LampWater(options);
       PostStack.attach(engine, [recorder('in'), lampWater, recorder('out')]);
       const frame = async () => {
@@ -277,7 +277,7 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       // d. Backscatter grows with turbidity: no surface, a lamp rig, the plume at 0, 0.0005, 0.002 and 0.008 kg/m^3 (optical depth 0 to about 10 across it).
       engine.lighting.radiance.fill(0);
       marker.setPosition([0, -400, 0]);
-      options.lamps = lampRig([0, -158, 0], [0, 0, -1]);
+      options.lamps = lampRig([0, -158, 0], [0, 0, -1], [0, 1, 0], { separation: 1.2 });
       options.shadowSteps = 6;
       options.volumeSteps = 48;
       out.backscatter = [];
@@ -307,46 +307,87 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
       let moved = 0;
       for (let i = 0; i < seek.length; i++) if (seek[i] !== later[i]) moved++;
       out.snowMoved = moved;
+      // f. Wider lamps, less veil (Jaffe 1990): offshore water, no surface, the mean veil over the frame and on the axis.
+      options.snow = undefined;
+      options.water = lakeSuperiorOffshore;
+      out.separation = [];
+      for (const separation of [0.5, 1, 2, 3]) {
+        options.lamps = lampRig([0, -158, 0], [0, 0, -1], [0, 1, 0], { separation });
+        [, output] = await frame();
+        let sum = 0;
+        for (let i = 0; i < output.data.length; i += 4) sum += output.data[i + 1];
+        out.separation.push({ separation, mean: sum / (output.data.length / 4), axis: at(output, cx, cy)[1] });
+      }
+      // g. Exposure is a gain on the whole in-water image: 2 doubles every channel exactly (a power of two).
+      const unit = (await frame())[1].data.slice();
+      options.exposure = 2;
+      const doubled = (await frame())[1].data;
+      options.exposure = undefined;
+      out.exposureOff = 0;
+      for (let i = 0; i < unit.length; i++) if (i % 4 !== 3 && doubled[i] !== 2 * unit[i]) out.exposureOff++;
       out.validation = (await d.popErrorScope())?.message ?? null;
 
-      // 3. Before and after stills: a bed, a wreck plate and a lamp rig at 161 m.
+      // 3. Stills: a wreck-sized bed, a hull-sized side 7 to 15 m away and a lamp rig at 161 m.
       if (frames) {
         const { BedMesh } = await import('/packages/terrain/dist/bed-mesh.js');
         const { bedSurface } = await import('/packages/physics/dist/earth.js');
         const { Clustered } = await import('/packages/clustered/dist/index.js');
-        const shape = { columns: 96, rows: 96, width: 48, depth: 48, centre: [0, -12] };
-        const elevations = new Float64Array(97 * 97);
-        for (let col = 0; col <= 96; col++)
-          for (let r = 0; r <= 96; r++) {
-            const x = -24 + col / 2,
-              z = -36 + r / 2;
-            elevations[r + 97 * col] = -161 + 0.25 * Math.sin(0.9 * x + 0.3 * z) * Math.cos(0.7 * z) + 0.6 * Math.exp(-((x - 1.5) ** 2 + (z + 9) ** 2) / 6);
+        // A 120 m square of bed at 1 m spacing, gentle relief, a scour trough along the hull.
+        const shape = { columns: 120, rows: 120, width: 120, depth: 120, centre: [0, -20] };
+        const elevations = new Float64Array(121 * 121);
+        const hullAt = (x, z) => Math.abs(-0.444 * (x - 4) - 0.896 * (z + 10)); // distance from the hull's plane
+        for (let col = 0; col <= 120; col++)
+          for (let r = 0; r <= 120; r++) {
+            const x = -60 + col,
+              z = -80 + r;
+            elevations[r + 121 * col] =
+              -161 +
+              0.3 * Math.sin(0.37 * x + 0.21 * z) * Math.cos(0.29 * z - 0.1 * x) +
+              0.12 * Math.sin(1.7 * x) * Math.sin(1.3 * z) -
+              0.8 * Math.exp(-((hullAt(x, z) - 1.5) ** 2) / 3);
           }
         const bed = new BedMesh(bedSurface(shape, elevations));
-        engine.createMesh().setGeometry(bed.geometry()).setMaterial(new PbrMaterial({ color: '#5a4a3a', roughness: 0.95 }));
-        engine.createMesh().setGeometry(box(6, 3, 0.4)).setMaterial(new PbrMaterial({ color: '#7a2a1c', roughness: 0.7, metalness: 0.3 }))
-          .setPosition([1.5, -159.4, -10]).setRotation([0.05, 0.38, 0.12]);
-        engine.camera.position = [0, -158.6, 0];
-        engine.camera.target = [0.5, -160.2, -10];
-        const lamps = lampRig([0, -158.6, 0], [0.05, -0.16, -1], [0, 1, 0], { intensity: 600, separation: 1.6 });
+        engine.createMesh().setGeometry(bed.geometry()).setMaterial(new PbrMaterial({ color: '#6e604c', roughness: 0.95 }));
+        // The hull side: 40 m of a 222 m hull, 11 m deep, sunk 2 m into the clay, its plane 7.2 m from the camera.
+        engine.createMesh().setGeometry(box(40, 11, 0.6)).setMaterial(new PbrMaterial({ color: '#8c6a58', roughness: 0.8, metalness: 0.2 }))
+          .setPosition([4, -157.5, -10]).setRotation([0, 0.46, 0]);
+        // Debris on the bed at 4 to 6 m: a plate and a frame.
+        engine.createMesh().setGeometry(box(1.6, 0.15, 1.1)).setMaterial(new PbrMaterial({ color: '#7a5040', roughness: 0.9 }))
+          .setPosition([-1.2, -160.95, -4.5]).setRotation([0.08, 0.6, 0.05]);
+        engine.createMesh().setGeometry(box(0.2, 1.4, 0.2)).setMaterial(new PbrMaterial({ color: '#6a5a50', roughness: 0.9 }))
+          .setPosition([1.4, -160.4, -6]).setRotation([0.3, 0, 0.4]);
+        const eye = [0, -158.6, 0],
+          ahead = [0.2, -0.17, -1];
+        engine.camera.position = eye;
+        engine.camera.target = [eye[0] + ahead[0] * 8, eye[1] + ahead[1] * 8, eye[2] + ahead[2] * 8];
         const lights = Clustered.attach(engine);
-        lights.setLights(lampLights(lamps));
-        options.lamps = lamps;
-        const silt = new TurbidVolume({ min: [-6, -161.5, -14], max: [8, -158, -6], cells: [28, 7, 16] });
-        const cloud = new Float32Array(28 * 7 * 16);
-        for (let z = 0; z < 16; z++)
-          for (let y = 0; y < 7; y++)
-            for (let x = 0; x < 28; x++)
-              cloud[x + 28 * (y + 7 * z)] = 0.02 * Math.exp(-((x - 18) ** 2 / 40 + (y - 1) ** 2 / 6 + (z - 8) ** 2 / 20));
-        silt.set(cloud);
-        options.volume = silt;
+        options.volume = undefined;
         options.snow = new MarineSnow();
         options.time = 4;
-        options.enabled = false;
-        const before = (await frame())[1];
+        out.frames = { width: size[0], height: size[1], stills: {} };
+        out.stills = {};
+        const shoot = async (name, water, rig, metered, enabled = true) => {
+          const lamps = lampRig(eye, ahead, [0, 1, 0], rig);
+          lights.setLights(lampLights(lamps));
+          options.lamps = lamps;
+          options.water = water;
+          options.exposure = metered ? meterExposure(lamps, eye, ahead, { distance: 8, water }) : 1;
+          options.enabled = enabled;
+          const image = (await frame())[1];
+          out.frames.stills[name] = Array.from(image.data);
+          // The hull at the frame's centre against the open water at the top left corner, green channel.
+          const hull = at(image, cx, cy)[1],
+            open = at(image, 8, 8)[1];
+          out.stills[name] = { exposure: options.exposure, hull, water: open, contrast: (hull - open) / Math.max(hull + open, 1e-9) };
+        };
+        // The J3 frame as first landed: the lake-wide mean water, 600 per sr lamps 1.6 m apart, exposure 1.
+        await shoot('j3-1-mean-water-unmetered', lakeSuperior, { intensity: 600, separation: 1.6 }, false);
+        await shoot('j3-2-mean-water-metered', lakeSuperior, {}, true);
+        await shoot('j3-3-offshore-metered', lakeSuperiorOffshore, {}, true);
+        await shoot('j3-4-offshore-lamps-0.5m-metered', lakeSuperiorOffshore, { separation: 0.5 }, true);
+        await shoot('j3-5-offshore-lamps-3m-narrow-metered', lakeSuperiorOffshore, { separation: 3, toe: 0, cone: [15, 30] }, true);
+        await shoot('j3-0-no-water', lakeSuperiorOffshore, {}, true, false);
         options.enabled = true;
-        const after = (await frame())[1];
-        out.frames = { width: size[0], height: size[1], before: Array.from(before.data), after: Array.from(after.data) };
       }
       return out;
 
@@ -389,10 +430,15 @@ struct Case {origin:vec4f,ray:vec4f,span:vec4f,c:vec4f,bw:vec4f,bp:vec4f,f:vec4f
   for (let i = 1; i < result.backscatter.length; i++)
     assert.ok(result.backscatter[i] > result.backscatter[i - 1], `plume backscatter does not grow: ${result.backscatter}`);
   assert.equal(result.seekDiffer, 0, 'a seek and a replay to the same time differ');
+  for (let i = 1; i < result.separation.length; i++) {
+    assert.ok(result.separation[i].mean < result.separation[i - 1].mean, `the veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`);
+    assert.ok(result.separation[i].axis < result.separation[i - 1].axis, `the axis veil does not fall as the lamps spread: ${JSON.stringify(result.separation)}`);
+  }
+  assert.equal(result.exposureOff, 0, 'exposure 2 is not exactly twice exposure 1');
   assert.ok(result.snowMoved > 0, 'the snow did not move in a second');
   if (framesAt && stills) {
     await mkdir(framesAt, { recursive: true });
-    for (const name of ['before', 'after']) await writeFile(`${framesAt}/lamps-${name}.png`, png(stills[name], stills.width, stills.height));
+    for (const [name, data] of Object.entries(stills.stills)) await writeFile(`${framesAt}/${name}.png`, png(data, stills.width, stills.height));
   }
 } finally {
   await browser.close();
