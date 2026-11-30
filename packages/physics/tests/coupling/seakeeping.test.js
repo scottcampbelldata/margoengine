@@ -847,7 +847,7 @@ test('HullSolver bilge keel damping follows measured-range drag, wet span and fo
     // Remove each inviscid force and invert the held-time impulse with that hull's inertia.
     const viscous = (held, baseline, plates) => {
       const moment = (held - baseline) / fold(plates);
-      return -moment / (rate + (dt * moment) / rollInertia);
+      return -moment / (rate + (dt * moment) / (speed ? rollInertia : inertia));
     };
     const bare = run(y, rate, undefined, speed);
     const fitted = run(y, rate, keels, speed);
@@ -887,12 +887,73 @@ test('HullSolver bilge keel damping follows measured-range drag, wet span and fo
     const inviscid = run(y, rate, undefined, 0, false);
     const coefficient = (held) => {
       const moment = held - inviscid;
-      return -moment / (rate + (dt * moment) / rollInertia);
+      return -moment / (rate + (dt * moment) / inertia);
     };
     const actual = coefficient(run(y, rate, plates)) - coefficient(run(y, rate, detached));
     assert.ok(Math.abs(actual - expected) < 1e-5 * expected, JSON.stringify({ actual, expected, rate }));
   }
   assert.throws(() => run(D / 2 - T, 0.125, [{ root: [0, -0.4, 0.7], span: [0, 0], length }]), /nonzero finite span/);
+});
+
+test('HullSolver roll damping uses the selected carried inertia', async () => {
+  const dt = 1 / 60;
+  const rate = 0.25;
+  const mesh = boxMesh([L, D, B]);
+  const waterline = Math.fround(T - D / 2);
+  const mass = SEA_WATER * L * B * T;
+  const portMass = 1 / Math.fround(1 / mass);
+  const dryInertia = 1 / Math.fround(12 / (mass * (D ** 2 + B ** 2)));
+  const memory = hullMemory(mesh, portMass, [0, 0, 0], SEA_WATER, dt);
+  const panels = await bakeHullPanels(mesh, { waterline, frequencies: [0.4, 0.8], headings: 0 });
+  const coupled = panels.infiniteMass.slice();
+  const pitchInertia = 1 / Math.fround(12 / (mass * (L ** 2 + D ** 2)));
+  const yawInertia = 1 / Math.fround(12 / (mass * (L ** 2 + B ** 2)));
+  for (const [i, own] of [portMass, portMass, portMass, dryInertia, yawInertia, pitchInertia].entries())
+    coupled[7 * i] += own;
+  // Eliminate the other axes to recover the roll moment accepted after added-mass coupling.
+  const eliminated = [0, 1, 2, 4, 5];
+  for (const [i, axis] of eliminated.entries()) {
+    const remaining = [...eliminated.slice(i + 1), 3];
+    for (const row of remaining)
+      for (const column of remaining)
+        coupled[6 * row + column] -= (coupled[6 * row + axis] * coupled[6 * axis + column]) / coupled[7 * axis];
+  }
+  const heldMoment = ({ carried, rollDamping, elevation = -waterline }) => {
+    using physics = new Physics(null, { fixedTimestep: dt, substeps: 1 });
+    const body = physics.addBody(null, {
+      position: [0, elevation, 0],
+      angularVelocity: [rate, 0, 0],
+      colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass },
+    });
+    const hull = new HullSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -GRAVITY, 0] })
+      .add(new RigidSolver(), { physics })
+      .add(hull, {
+        hulls: [{ row: body.row, mesh, panels }],
+        sea: { elevation: () => 0 },
+        radiation: false,
+        addedMass: carried,
+        rollDamping,
+        drag: false,
+        slamming: false,
+        greenWater: false,
+      })
+      .couple(['hull', 'rigid'], 'staggered');
+    world.advance(1);
+    const { region } = hull.exportPorts(1)[0];
+    return new Float64Array(world.memory.buffer, region.byteOffset, region.byteLength / 8)[body.row * FORCE_WORDS + 3];
+  };
+  const stiffness = SEA_WATER * GRAVITY * L * (B ** 3 / 12 + B * T * ((T - D) / 2));
+  for (const carried of [true, false]) {
+    const inertia = dryInertia + (carried ? panels.infiniteMass[21] : 0);
+    const natural = Math.sqrt(stiffness / inertia);
+    const damping = memory.rollEddy * rate + memory.rollFriction * Math.sqrt(2 * Math.PI * SEA_VISCOSITY * natural);
+    const expected =
+      ((-damping * rate) / (1 + (dt * damping) / inertia)) * (dryInertia / (carried ? coupled[21] : inertia));
+    const actual = heldMoment({ carried, rollDamping: true }) - heldMoment({ carried, rollDamping: false });
+    assert.ok(Math.abs(actual / expected - 1) < 2e-5, JSON.stringify({ carried, expected, actual }));
+  }
+  assert.equal(heldMoment({ carried: true, rollDamping: true, elevation: D }), 0, 'a dry hull has no water drag');
 });
 
 test('HullSolver bilge keel inertia opposes wet normal acceleration and counts baked geometry once', async () => {

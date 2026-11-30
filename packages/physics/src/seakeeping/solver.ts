@@ -1222,7 +1222,8 @@ export class HullSolver implements Solver<HullParams> {
           speed,
           loads,
         );
-      if (this.rollDamping) this.dampRoll(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), speed, loads);
+      if (this.rollDamping && loads.area > 0)
+        this.dampRoll(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), speed, loads);
       if (hull.panels?.headings && this.panelScatter) {
         if (loads.area > 0) this.diffractPanels(hull.panels, pose, t, loads);
       } else if (this.diffraction)
@@ -2414,7 +2415,9 @@ export class HullSolver implements Solver<HullParams> {
       axis = rotate(q, [1, 0, 0]);
     let own = 0;
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) own += axis[i]! * world[i * 3 + j]! * axis[j]!;
-    const inertia = own + memory.lateralInfinite[3 * 6 + 3]!,
+    const rollAxis = 3 * 6 + 3;
+    const added = this.addedMass ? (hull.panels?.infiniteMass[rollAxis] ?? memory.lateralInfinite[rollAxis]!) : 0;
+    const inertia = own + added,
       density = this.sea!.density ?? SEA_WATER,
       still = { density, elevation: () => memory.waterline },
       h = 1e-3,

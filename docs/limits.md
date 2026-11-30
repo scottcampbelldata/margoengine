@@ -12766,6 +12766,9 @@ integrates the actual immersed girdles at the reference waterline about the full
 centre-of-mass offset. A rectangular-section check covers an axis below the keel and an axis on the
 wetted contour. The existing measured Irkal damping and Jung box roll checks also pass.
 [ITTC Estimation of Roll Damping, 2024, §4.2.1, Eqs. 37–39](https://www.ittc.info/media/11942/75-02-07-045.pdf)
+The reference small-amplitude frequency and implicit roll damping use the selected inertia. With
+3D panels that is the baked roll inertia. With added mass disabled it is the dry inertia. Viscous
+roll damping is active only while the hull has wet surface area.
 The seakeeping entry is 45,195 B gzip. The lazy panel Wasm is 52,774 B raw and 23,275 B gzip. The lazy
 worker entry and its private binding are 630 B gzip.
 

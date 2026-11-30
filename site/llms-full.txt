@@ -17534,6 +17534,9 @@ integrates the actual immersed girdles at the reference waterline about the full
 centre-of-mass offset. A rectangular-section check covers an axis below the keel and an axis on the
 wetted contour. The existing measured Irkal damping and Jung box roll checks also pass.
 [ITTC Estimation of Roll Damping, 2024, §4.2.1, Eqs. 37–39](https://www.ittc.info/media/11942/75-02-07-045.pdf)
+The reference small-amplitude frequency and implicit roll damping use the selected inertia. With
+3D panels that is the baked roll inertia. With added mass disabled it is the dry inertia. Viscous
+roll damping is active only while the hull has wet surface area.
 The seakeeping entry is 45,195 B gzip. The lazy panel Wasm is 52,774 B raw and 23,275 B gzip. The lazy
 worker entry and its private binding are 630 B gzip.
 
@@ -19238,6 +19241,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
   `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
   soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+- **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
+  crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
+  cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes
+  `cover: 'ash' | 'soil'` (default 'ash'); Fauld's sand and silt fall as `'soil'`, and their mass is a 28th of what it
+  was (the column fix above). New fr005 and fr086 stills: the fields and floor are the crater's red-brown earth, no
+  white. Still open: the bowl reads as a darker disc with swirl marks, a straight sawtooth line crosses the crater
+  (fr005, fr086; untraced, likely a shadow cascade edge), and the spoil is one even tan. Test:
+  `packages/terrain/test/fall.test.js`.
 - **Fixed 2026-11-30, the crater floor colour (fr005):** the `crater-marl` ground look was a pale grey 0.55, 0.5, 0.44
   (luminance 0.5). The spoil is red-brown Mercia Mudstone: it takes the measured reddish brown soil of the materials
   library (ECOSTRESS 87P1087, 87P473; linear 0.27, 0.17, 0.11). Test: `packages/scenes/test/fauld.test.js`.
@@ -21703,6 +21714,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
+### Open 2026-11-30: the composition step runs past its 600 s limit on Firefox (KB-FF-COMPOSETIME1, scripts or webgl2-compat; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
+  --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
+- **Measured:** main beebaa9a8e's build, the script itself under a 30 minute limit while other GPU checks ran beside
+  it: `C2 passed on both backends at 1x and 4x: 276/276 pairs` in 1,245 s. The 68 native runs took 152 s and the 68
+  runs on the WebGL2 layer 1,070 s (the slowest 81 s, `c2-013` at 4x).
+- **Cause:** not established. Firefox's 100 ms wait tick (KB-FF-DONEPOLL1) adds to a harness that waits per frame, but
+  it does not by itself explain the layer being seven times slower than native in the same browser.
+- **Next:** time one layer row's frames, pipeline builds and fence waits on Firefox against Edge. The limit is not
+  raised.
+
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
 - **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
@@ -21724,7 +21747,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
 - **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
-  not rerun on Firefox since.
+  not rerun on Firefox since. Rerun 2026-11-30: every pair passes, past the step's limit (KB-FF-COMPOSETIME1).
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
