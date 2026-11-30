@@ -1,0 +1,7 @@
+# Margo Engine Web Demos
+
+> Interactive exhibits built with Margo Engine.
+
+- [Web demos](https://demos.margoengine.com/): Browse and download the exhibits.
+- [The Murmuration](https://demos.margoengine.com/the-murmuration/): An interactive starling flock above a salt marsh with live waves, sky, and clouds.
+- [Margo Engine source](https://github.com/scottcampbelldata/margoengine): Engine packages and demo source.

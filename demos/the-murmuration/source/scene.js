@@ -1,11 +1,12 @@
 import { margoError } from '@margoengine/core/extension';
 import { applyQualityTier } from '@margoengine/quality';
-import { MarshSky } from './sky-backdrop.js';
+import { createDusk, sunDirection } from './sky-look.js';
+import { createMarshWater } from './marsh-water.js';
 import { GPUFlock } from '@margoengine/vfx/flocking';
 import { autoEngine } from '@margoengine/webgl2-compat/auto';
 import { demoStatus } from 'margo-demo-status';
 import { flightOptions, flightInfluences, openingFormation, seed, starling } from './birds.js';
-import { buildMarsh } from './marsh.js';
+import { buildMarsh, waterline } from './marsh.js';
 
 let canvas = document.querySelector('#view');
 const overlay = document.querySelector('#status');
@@ -19,13 +20,12 @@ const buttons = [disturb,pause,reset];
 const controller = new AbortController();
 const {signal} = controller;
 const force = new URLSearchParams(location.search).get('backend') === 'webgl2';
-const sunDirection = [-.28,.045,-.958];
 const eyeHeight=2.9, viewHeight=4.6;
 const distance = 59;
 const predatorRadius = 9.5;
 applyQualityTier();
 
-let engine, flock, observer, frame;
+let engine, flock, sky, water, observer, frame;
 let lastTime, active = 0, pending = false, paused = false, pointerId;
 let predator, inputNumber = 0, markedNumber = 0;
 let worker, workerBusy = false, workerReady = false, workerFrame, generation = 0;
@@ -185,7 +185,10 @@ function connect() {
       workerFrame=undefined;
       worker.postMessage({reset:true});
     }
+    sky.resetTime();
+    water.setTime(0);
     active=0;
+    lastTime=undefined;
     schedule();
   },{signal});
   document.addEventListener('visibilitychange',()=>{
@@ -196,19 +199,7 @@ function connect() {
   observer.observe(canvas);
 }
 
-function decodeBackdrop(blob){
-  return createImageBitmap(blob,{premultiplyAlpha:'none',colorSpaceConversion:'none'});
-}
-
-async function loadBackdrop(){
-  const response=await fetch(new URL('./marsh-sky.webp',import.meta.url),{signal});
-  if(!response.ok)throw new Error('The marsh sky could not be loaded.');
-  const blob=await response.blob();
-  return {blob,bitmap:await decodeBackdrop(blob)};
-}
-
 async function open() {
-  const backdrop=loadBackdrop().catch(error=>({error}));
   const knownCompatibility=force || !navigator.gpu;
   const earlyCompat = knownCompatibility
     ? import('@margoengine/webgl2-compat').then(module=>({module}),error=>({error}))
@@ -232,10 +223,9 @@ async function open() {
     target.lighting.direction.set([...sunDirection,1.08]);
     target.lighting.radiance.set([1,.63,.53,.28]);
     target.lighting.ambient.set([.38,.33,.43]);
-    const image=await backdrop;
-    if(image.error)throw image.error;
-    target.scene.use(new MarshSky(image.bitmap.width?image.bitmap:await decodeBackdrop(image.blob)));
+    sky = createDusk(target);
     buildMarsh(target);
+    water = createMarshWater(target, sky, waterline);
     const fallback = target.gpu.adapterInfo?.vendor==='margo-webgl2';
     flock=GPUFlock.attach(target,{
       ...flightOptions,geometry:starling(),paused:fallback,
@@ -254,7 +244,6 @@ async function open() {
   if(flock.stats.backend==='webgl2-compat'&&!worker)startWorker();
   canvas.dataset.renderer=flock.stats.backend;
   canvas.dataset.birds=String(flock.count);
-  canvas.dataset.sky='margo-baked-dusk';
   for (const button of buttons) button.disabled=false;
   overlay.hidden=true;
   readout();

@@ -1,7 +1,7 @@
 import { box, Geometry, PbrMaterial } from '@margoengine/core';
 import { randomFrom } from './birds.js';
 
-const waterline = -11.5;
+export const waterline = -11.5;
 const material = (color, roughness = .84) => new PbrMaterial({color,roughness,metalness:0});
 const batch = () => ({points:[],normals:[],indices:[]});
 
@@ -10,15 +10,6 @@ function face(mesh,a,b,c,normal=[0,1,0]) {
   mesh.points.push(...a,...b,...c);
   mesh.normals.push(...normal,...normal,...normal);
   mesh.indices.push(start,start+1,start+2);
-}
-
-function slab(mesh,x,z,l,w,angle,y) {
-  const dx = Math.cos(angle) * l / 2, dz = Math.sin(angle) * l / 2;
-  const wx = -Math.sin(angle) * w / 2, wz = Math.cos(angle) * w / 2;
-  const a = [x-dx-wx,y,z-dz-wz], b = [x-dx+wx,y,z-dz+wz];
-  const c = [x+dx+wx,y,z+dz+wz], d = [x+dx-wx,y,z+dz-wz];
-  face(mesh,a,b,c);
-  face(mesh,a,c,d);
 }
 
 function install(engine, mesh, color, roughness) {
@@ -35,21 +26,7 @@ const banks = [
 ];
 
 export function buildMarsh(engine) {
-  const random=randomFrom(433819), water=batch();
-  slab(water,0,-167,1400,1100,0,waterline);
-  install(engine,water,'#6b606d',.48);
-
-  const channels = [batch(),batch(),batch(),batch()];
-  for (let i=0;i<970;i++) {
-    const z = 45 - 137 * random() ** 1.46;
-    const x = 150 * (random() - .5);
-    const glint = 1 - Math.min(1, Math.abs(x + 18) / 35);
-    const palette = glint > .67 && random() > .5 ? 3 : Math.floor(random()*3);
-    slab(channels[palette],x,z,.35+2.7*random(),.07+.23*random(),(.5-random())*.17,waterline+.006);
-  }
-  const ripples=['#85808a','#7b7081','#a78e93','#cb958b'];
-  for(const [i, mesh] of channels.entries()) install(engine,mesh,ripples[i],.46);
-
+  const random = randomFrom(433819);
   const mud=batch(), blades=[batch(),batch(),batch()];
   for (const bank of banks) {
     const points=[];
