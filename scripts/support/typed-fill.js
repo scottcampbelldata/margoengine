@@ -36,3 +36,33 @@ export function typedFill(page) {
   typed.margoTypedFill = true;
   proto.fill = typed;
 }
+
+/**
+ * Makes Locator.prototype.dblclick on the same route end in a `dblclick` event (once per process, KB-FF-DBLCLICK1).
+ * Playwright's BiDi route sends each button press and release as an input command of its own, and Firefox 161 counts
+ * clicks within one command, so its two clicks arrive with `detail` 1 and no `dblclick` follows. After them, when
+ * the document saw none, the event is dispatched on the element at its centre; a browser that fires its own gets no
+ * second one.
+ */
+export function typedDblclick(page) {
+  const proto = Object.getPrototypeOf(page.locator('body'));
+  if (proto.dblclick.margoTypedDblclick) return;
+  const dblclick = proto.dblclick;
+  const typed = async function (options) {
+    const seen = await this.evaluateHandle((element) => {
+      const state = { fired: false };
+      element.ownerDocument.addEventListener('dblclick', () => (state.fired = true), { capture: true, once: true });
+      return state;
+    });
+    await dblclick.call(this, options);
+    if (await seen.evaluate((state) => state.fired)) return;
+    const box = await this.boundingBox(options);
+    await this.dispatchEvent(
+      'dblclick',
+      { detail: 2, clientX: box ? box.x + box.width / 2 : 0, clientY: box ? box.y + box.height / 2 : 0 },
+      options,
+    );
+  };
+  typed.margoTypedDblclick = true;
+  proto.dblclick = typed;
+}

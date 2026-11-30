@@ -15,7 +15,7 @@ import { compatIgnoredLine, compatRun, compatShim } from './support/compat-shim.
 import { closeAll, reportLinger, traceShutdown } from './support/shutdown.mjs';
 import { watchStartupErrors } from './support/page-startup.js';
 import { windowsSession } from './support/windows-session.mjs';
-import { typedFill } from './support/typed-fill.js';
+import { typedDblclick, typedFill } from './support/typed-fill.js';
 import { settleStartPage } from './support/start-settle.js';
 import { firefoxMediaPrefs, firefoxEmulateMedia } from './support/media.js';
 
@@ -589,7 +589,8 @@ export async function openBrowser({
   try {
     if (!['chromium', 'firefox', 'webkit'].includes(browserName)) throw new TypeError('Unsupported browser');
     const firefoxRoute =
-        browserName === 'firefox' || (browserName === 'chromium' && resolveBrowser({ name: channel }).engine === 'firefox'),
+        browserName === 'firefox' ||
+        (browserName === 'chromium' && resolveBrowser({ name: channel }).engine === 'firefox'),
       launchPrefs = firefoxRoute ? { ...firefoxMediaPrefs(media), ...firefoxUserPrefs } : firefoxUserPrefs;
     if (browserName === 'chromium') {
       // MARGO_BROWSER / --browser / BROWSER_CHANNEL pick the browser (scripts/lib/browser.mjs); `channel` overrides them.
@@ -619,8 +620,10 @@ export async function openBrowser({
       await page.emulateMedia(media);
     }
     // On the shipped Firefox over WebDriver BiDi, fill replaces a field's text and commits it as on the other routes.
-    if (browser.browserType().name() === 'firefox' && resolveBrowser({ argv: [] }).name === 'firefox-native')
+    if (browser.browserType().name() === 'firefox' && resolveBrowser({ argv: [] }).name === 'firefox-native') {
       typedFill(page);
+      typedDblclick(page);
+    }
     // First, so every GPU wrapper below sees held promises: a document the tab has left runs no more of its GPU
     // continuations, which in WebKit wrote into the next document's window (support/stale-document.js, KB-L4-W1).
     await page.addInitScript(holdStaleDocumentGpu);

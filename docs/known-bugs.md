@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: a double click on native Firefox never reached a dblclick handler (KB-FF-DBLCLICK1, scripts; found by lane D)
+
+- **Repro:** native Firefox 161.0, `sciviz/test:browser:chart-polish`: a legend's double click left the other trace
+  visible. A page with one button and no Margo code: `locator.dblclick()` gives two `click` events of `detail` 1 and no
+  `dblclick`; Edge 158 gives `detail` 1, 2 and `dblclick`.
+- **Cause:** below Margo: Playwright 1.64's BiDi route sends each button press and release as an input command of its
+  own, and Firefox 161 counts clicks within one command.
+- **Fix:** on that route openBrowser's `Locator.dblclick` dispatches `dblclick` at the element's centre when its two
+  clicks gave none (scripts/support/typed-fill.js `typedDblclick`). The page's handler is checked there; the browser's
+  own double-click detection is not. `chart-polish` passes on native Firefox 161.0.
+- **Regression:** tests/typed-fill.test.js "on that route a double click ends in one dblclick event".
+
+### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
+  --no-build --select=<step>`, one run each while other GPU work ran.
+- **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
+  whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
+- **sciviz test:browser:export-media** (passes on Edge): "mp4 dimensions and deterministic duration"
+  (tests/export-media-browser.mjs).
+- **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
+  188): the brightest is 255", and the step passed its 600 s limit.
+- **Cause:** not established.
+
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
 
 - **Repro:** `examples/fitzgerald/index.html?shot=fz002` (the deck camera in a 6.7 m Hs following sea): the spar deck

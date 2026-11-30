@@ -4,7 +4,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { TEXT_TYPES, typedFill } from '../scripts/support/typed-fill.js';
+import { TEXT_TYPES, typedFill, typedDblclick } from '../scripts/support/typed-fill.js';
 
 // A Locator double: `kind` is what the page reports for the element; every call is logged.
 function fakePage() {
@@ -62,6 +62,36 @@ test('the harness swaps fill on the BiDi Firefox route only', () => {
   const source = readFileSync(new URL('../scripts/browser.js', import.meta.url), 'utf8');
   assert.match(
     source,
-    /if \(browser\.browserType\(\)\.name\(\) === 'firefox' && resolveBrowser\(\{ argv: \[\] \}\)\.name === 'firefox-native'\)\s+typedFill\(page\);/,
+    /if \(browser\.browserType\(\)\.name\(\) === 'firefox' && resolveBrowser\(\{ argv: \[\] \}\)\.name === 'firefox-native'\)\s*\{\s*typedFill\(page\);\s*typedDblclick\(page\);/,
   );
+});
+
+// Regression (KB-FF-DBLCLICK1, 2026-11-30): Locator.dblclick on the shipped Firefox gave two clicks of detail 1 and no
+// dblclick event, so a legend's double-click isolation was never run there.
+test('on that route a double click ends in one dblclick event', async () => {
+  for (const native of [false, true]) {
+    const log = [];
+    const state = { fired: false };
+    class Locator {
+      async fill() {}
+      async dblclick() {
+        log.push('clicks');
+        if (native) state.fired = true;
+      }
+      async evaluateHandle() {
+        return { evaluate: async (read) => read(state) };
+      }
+      async boundingBox() {
+        return { x: 10, y: 20, width: 30, height: 40 };
+      }
+      async dispatchEvent(type, init) {
+        log.push([type, init]);
+      }
+    }
+    const page = { locator: () => new Locator() };
+    typedDblclick(page);
+    typedDblclick(page);
+    await page.locator('b').dblclick();
+    assert.deepEqual(log, native ? ['clicks'] : ['clicks', ['dblclick', { detail: 2, clientX: 25, clientY: 40 }]]);
+  }
 });
