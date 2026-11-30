@@ -12072,7 +12072,7 @@ Optional /webrtc adapts two RTCDataChannels: reliable ordered with no retransmis
 Voxel-net /webrtc: 0 -> 6938 B min+gzip, ceiling 7194 B. Core + stage unchanged at 24,209 B.
 
 ### VFX lifetime dynamics (batch 270 job 2)
-Optional vfx/over-life supplies overLife.spin (additional radians/second), speed (birth-velocity multiplier, with forces additive), size (birth-size multiplier, including growth), velocityLimit (absolute world speed). Each curve has 2..32 evenly spaced linear samples, read each step; spin is -1000..1000, speed/size 0..1000, limit 0..1,000,000. Limit accepts a constant too. Defaults: no added spin, speed/size 1, no speed limit. Each effect adds 16 bytes per slot for birth velocity/size and a 528-byte uniform, without extra dispatches. With `expand` (2026-11-30, KB-VFX-SMOKEROD1) a slot keeps 32 bytes, its birth offset from the emitter beside them; `follow` (0..1000 per second along the birth velocity) adds no memory. Growth updates simulation size, collisions, culling and every downstream particle draw. Spin is the curve's exact integral over the life lived, times the initial life, added where the angle is drawn (billboard and mesh vertex stages) in addition to stock angularVelocity; the stored birth angle stays fixed. Speed differences preserve force contributions and recover from zero. Local-space rotation also rotates stored birth velocity. Reset/restoration regenerate birth state, and removed channels use their defaults.
+Optional vfx/over-life supplies overLife.spin (additional radians/second), speed (birth-velocity multiplier, with forces additive), size (birth-size multiplier, including growth), velocityLimit (absolute world speed). Each curve has 2..32 evenly spaced linear samples, read each step; spin is -1000..1000, speed/size 0..1000, limit 0..1,000,000. Limit accepts a constant too. Defaults: no added spin, speed/size 1, no speed limit. Each effect adds 16 bytes per slot for birth velocity/size and an 800-byte uniform (six channels since KB-VFX-SMOKEMEANDER1; 528 bytes before), without extra dispatches. With `expand` (2026-11-30, KB-VFX-SMOKEROD1) a slot keeps 32 bytes, its birth offset from the emitter beside them; `follow` (0..1000 per second along the birth velocity) adds no memory. Growth updates simulation size, collisions, culling and every downstream particle draw. Spin is the curve's exact integral over the life lived, times the initial life, added where the angle is drawn (billboard and mesh vertex stages) in addition to stock angularVelocity; the stored birth angle stays fixed. Speed differences preserve force contributions and recover from zero. Local-space rotation also rotates stored birth velocity. Reset/restoration regenerate birth state, and removed channels use their defaults.
 
 Batch 270 job 2 min+gzip: vfx/over-life 0 -> 1,575 B (new ceiling 1,831 B), root 32,530 -> 33,476 B, base 11,311 -> 11,317 B; existing root/base ceilings suffice. One entry owns birth-state and curve synchronization, avoiding an extra loader and state-sharing API. Core plus stage remains 24,209 B.
 
@@ -12081,6 +12081,8 @@ Batch 270 job 2 min+gzip: vfx/over-life 0 -> 1,575 B (new ceiling 1,831 B), root
 2026-11-30 (KB-VFX-SMOKEROD1, part 3) min+gzip: vfx/detail 0 -> 1,454 B (new entry, ceiling 1,710 B); vfx/smoke 4,572 -> 4,604 B, ceiling 4,599 -> 4,860 B (it imports detail and passes 0.6 by default); vfx/clouds 9,548 -> 9,552 B inside its 9,804 B ceiling (the noise moved to a module both share). vfx/detail is a billboard patch only: no buffer, no uniform and no extra pass; it adds a flat u32 varying (location 14) and six noise octaves a fragment while a particle is drawn large enough to show them. Billboards only (refused with `mesh`); read at attach, and a change after attach throws.
 
 2026-11-30 (KB-VFX-SMOKEROD1, the column top) min+gzip: vfx/smoke 4,604 -> 4,737 B inside its 4,860 B ceiling (`dilution`: a puff's opacity at each age follows its growth, 1 - (1 - opacity)^(size^-2), written into the alpha curve in place when the heat, wind, air or opacity change, no allocation and no GPU cost). vfx/settings 10,039 B on main (the `flames.absorption` row of 38c5181983 had taken it past its 9,979 B ceiling) -> 10,127 B with the smoke `dilution` row, ceiling 10,383 B. Why the bytes are worth it: each row is a slider with its range, default and help that every settings page shows. Split cost: a second entry that every settings page would import anyway. Limits of the model: the dilution follows the column's mean width (the size curve), not each puff's own entrainment, and is exact only where the plume is the pure MTT plume (z^(-2/3) across it); bent-over and capped columns take the same rule on their own size curves.
+
+2026-11-30 (KB-VFX-SMOKEMEANDER1) min+gzip: vfx/over-life 2,327 -> 2,823 B, ceiling 2,583 -> 3,079 B; vfx/smoke 4,737 -> 4,863 B, ceiling 4,860 -> 5,119 B. Why the bytes are worth it: `turbulence` and `frequency` curves scale the curl churn and its eddies over the life, so a smoke column's churn is the plume's measured turbulence (0.24 of the rise speed, Shabbir and George 1994) in eddies a puff wide at every height, and the column meanders instead of rising as a smooth rod (Fauld fr058; the old fixed 0.4 m/s^2 gave 0.02 of the rise speed on a 330 MW fire). Split cost: the curves are WGSL added only when set and edit the same curl noise and slot load as the rest of the entry, so a second entry would duplicate those edits inside the same synchronous attach. Run-time cost with the frequency curve: one 31-step integral of two curves a particle a step (the phase crossed); without the curves nothing. Limits of the model: the noise is frozen at a puff's birth slice, so the meanders change only as puffs cross their eddies and as new puffs are born, not as eddies drift up through the column; the 0.24 is the centreline value applied across the whole column; in a bent-over or levelled column the churn falls with the rise speed, though the ambient air's turbulence would keep stirring it.
 
 ## Batch 193 job 1: hue grading
 The optional @margoengine/tonemap/hue entry is 2,165 B min+gzip (new entry, previously absent). Grade stays 1,552 B; tonemap root stays 12,553 B and core + stage stays 24,209 B. HueGrade replaces Grade in extensions, adding hueShift in degrees (-360..360, default 0) and hueHue circular [input degrees, signed offset degrees] points (1..64, inputs strictly increasing in [0,360), offsets -360..360, default absent). It preserves HSV saturation/value, rather than luminance, after Grade's wheels, tone curves and hue saturation. Display-linear 0..1 is rotated; HDR excess passes through as in Grade. Offsets interpolate linearly including last-to-first. One uniform binding, 1,648 bytes, no extra draw or texture. Default hue controls preserve pixels. Options validate at construction and every frame.
@@ -19628,12 +19630,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the page compares with the tornado's wind held to `STATE_FIELDS.wind`'s top. The page passes on both.
 - **Regression:** packages/weather/tests/regions.test.js (the clamp) and the page's own check.
 
+### Fixed 2026-11-30: on native Firefox a brick figure over a small memory budget drew wrong bricks (KB-FF-SLICEROWS1, sciviz and materials; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, a page with no Margo code: `writeTexture` (and `copyBufferToTexture`)
+  into a 3D texture, a box of two or more slices with fewer rows than `rowsPerImage`: every slice after the first holds
+  texels from the wrong rows, or zeros. Edge 158 is right; 2D arrays, single slices and full-height boxes are right on
+  both. In Margo, `sciviz test:browser` "a small budget holds": 138 bytes of the brick page table read back other than
+  written, and 21,663 of 172,800 pixels differed.
+- **Cause:** inside the browser (not traced). `brickedVolume` writes such boxes into its page table as coarse bricks
+  arrive, and a data texture's 3D region update can (`NodeMaterial` textures' `needsUpdate` with a region).
+- **Fix:** packages/shared/write-box.js writes such a box one slice at a time; both uploads use it. The page table then
+  reads back as written on Firefox, and the bricks check passes the small budget there; all 16 pass on Edge.
+- **Not covered:** `copyBufferToTexture` has the same fault; the two Margo uses of it into 3D textures copy whole slices.
+- **Regression:** packages/sciviz/tests/write-box.test.js, and packages/sciviz/tests/bricks-browser.mjs "a small budget
+  holds" on Firefox.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
   --no-build --select=<step>`, one run each while other GPU work ran.
-- **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
-  whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
+- **sciviz test:browser** (passes on Edge): the small-budget bricks failure is fixed (KB-FF-SLICEROWS1). The next check,
+  "removing a bricked layer from the figure frees it", then fails: `Figure.create` for the 64th figure of the page
+  rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
+  destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
+- **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
+  in it fails on Firefox past that point is not known.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
   the same (KB-VFX-FLAMECHECK1).
 - **Cause:** not established.
@@ -20081,12 +20102,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stood apart; the step's row a fifth of the way up sat in them. Above the ground, each tree's column (0.34 of the
   spacing in radius, plus the field's 0.25 offset and noise) is about 7 m across on 8 m spacing and seen through two or
   three jittered rows, so the stand reads as one slab. Open: whether the columns narrow toward crown width low down
-  (merging height grows with spacing: Sugawa, Takahashi and Oka 1992) or the bound moves to the foot; asked of the manager.
-- **Fixed 2026-11-30 in the same row:** `big` bounds the brightest channel by the flame's own `peakRadiance` (since
-  KB-VFX-FLAMEHEAT1 the core's radiance is the heat release's, 5.8 at peak 1 for the 8 m flame), allows the core's green
-  to clip with its red where the core gas's own colour clips, and allows white only where the core gas's own colour is
-  white (3,000 K at `peakRadiance` 96); `front` lets the engine step its FireFront (a second a frame) instead of also
-  calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses. The `--shot front` picture steps it the same way.
+  (merging height grows with spacing: Sugawa, Takahashi and Oka 1992); ruled below.
+- **Fixed 2026-11-30 in the same row:** `big` measures its brightest-channel bound against the flame's own
+  `peakRadiance` (the old reference, peak times radiance, predates KB-VFX-FLAMEHEAT1, which made the core's radiance the
+  heat release's: 5.8 at peak 1 for the 8 m flame); the bound itself is unchanged. `front` lets the engine step its
+  FireFront (a second a frame) instead of also calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses.
+- **`big`: fixed (2026-11-30, no bound moved).** At peak 1 the core read 255, 255, 106 and with every row at its
+  hottest 75,754 pixels were white: on a display target (8-bit, no tone curve after the flame) the flame and its glow
+  were clipped channel by channel, so a core above display white (`peakRadiance` 5.8 at peak 1) had its green pushed up
+  to its red. Both are now scaled by their brightest channel there (hue-preserving clipping, Morovic and Luo 2001), so
+  a 2,200 K core reads 255, 152, 47 and a 3,000 K one 255, 185, 110, none white; a float target still gets the
+  scene-linear radiance for the frame's curve. The check's `coreLimit` was a per-channel clip of radiance times the
+  colour, which above radiance 1 / green is the yellow it forbids; it is now the gas's colour at most at display white
+  (the same under radiance 1). The 8e7de36dd3 build fails it (core 255, 228, 73). Regression: `test/flame.test.js`
+  'KB-VFX-FLAMECHECK1: on a display target ...'.
+- **crown, manager's ruling (a), 2026-11-30:** the bound stays; torching trees read as separate flames low down and
+  merge higher, the merge height from the spacing (Sugawa, Takahashi and Oka 1992), built in vfx with a regression
+  test and judged on real frames together with the McCaffrey profile.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 
@@ -20389,6 +20421,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   45.3 -> 4.4, the rows below nearly unchanged. Weak spot, honestly: fr057's near dump smoke is thinner and hazier high up,
   with less billow contrast (high-pass r32 3.21 -> 3.00, r64 5.88 -> 5.33). Still open: item (2), no meanders, and the
   60 s life still ends every puff at one height. Test: `packages/vfx/test/smoke.test.js` ("dilution").
+- **Fixed 2026-11-30, smoke columns with no meanders (KB-VFX-SMOKEMEANDER1; fr058):** item (2) of the part 2 entry: a
+  smoke column rose as a smooth straight cone. Root cause in vfx/smoke and vfx/over-life: the churn was one fixed curl
+  noise, 0.4 m/s^2 (2.5 in the Fauld scenes) in eddies 8 source radii across, so it moved a puff about 0.02 of a 330 MW
+  plume's rise speed where the plume measures 0.24 (0.32 along the rise, 0.19 across; Shabbir and George 1994), and
+  its eddies did not grow with the column. vfx/over-life gains `turbulence` and `frequency` curves (the churn and its
+  eddies over the life, sampled along the launch at the phase a particle has crossed, in time at its birth slice plus
+  that phase); Smoke sets the churn to 0.24 of the rise speed at each age in eddies a puff wide (`turbulence` is now a
+  share of that, default 1; the Fauld scenes' 2.5 overrides are gone). A CPU twin of the shader: u' = 0.22 w at every
+  height and an rms spread of 0.5 of the column's radius (the plume law's width) for a 20 kW, a 5 MW and a 330 MW fire;
+  the old churn gave 0.02 to 0.2 w. New fr058 (`.lane/rod/m-fr058`): the dump's brown column is a ragged wandering
+  billow instead of a smooth cone, and the two white crater columns lean as one lumpy cloud with a broken edge instead
+  of two smooth cones. Weak spots, honestly: the white smoke is still bright and soft inside, and its top still ends
+  where the 60 s life runs out (the next item: the life from dilution needs the ambient air's turbulence, since a
+  plume's own dilution alone leaves a calm 5 MW column visible for 50 minutes and 3.6 km). Tests:
+  `packages/vfx/test/smoke.test.js` and `packages/vfx/test/over-life.test.js` (KB-VFX-SMOKEMEANDER1).
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes
@@ -20766,6 +20813,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
+### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)
+
+- **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/sky/test/mip-lobe-gpu.mjs` (a 64 x 32 map with
+  one lit texel). With the old box-filtered chain mips 1 to 3 blurred 7.6, 15.7 and 31.7 degrees RMS where the GGX
+  split-sum lobes of roughness 1/3, 2/3 and 1 spread 18.9, 39.2 and 49.1; a roughness 0.53 leaf read 13 degrees of a
+  32 degree lobe. Rough surfaces mirrored the sky's horizon-to-zenith gradient too sharply, and a widened lobe
+  (KB-PROCEDURAL-BOARDSPEC1) reached a level that still kept it.
+- **Cause:** `skyRadiance` and `skyLighting` read level roughness x 3 of a chain of 2 x 2 box averages, whose blur
+  doubles each level from the map's 5.6 degree texel, not the lobe's width.
+- **Fix:** `sky/src/prefilter.ts` fills mips 1 to 3 with the map convolved with the lobe of roughness i / 3 (the split
+  sum with n = v = r, weight D(r . h) (r . l) dw over all 2,048 texels; Karis 2013, "Real Shading in Unreal Engine 4";
+  Lagarde and de Rousiers 2014, "Moving Frostbite to PBR"; Walter, Marschner, Li and Torrance 2007, "Microfacet Models
+  for Refraction through Rough Surfaces", EGSR), after the harmonics read the box level 1. Measured 18.9, 39.3 and
+  50.6 degrees. Regression: `packages/sky/test/sky.test.js` "the light map's mips are prefiltered ..." and
+  `mip-lobe-gpu.mjs`.
+
 ### Open 2026-11-29: far broadleaf boards mirror about 1.1 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
@@ -20836,9 +20899,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stores unit texels, so its spread is not read. Regression: `packages/procedural/test/conifers.test.js` ("a conifer's
   far cards name their normal map baked about each card ..."). Repro: lane C `.lane/oak/cf.mjs`, `.lane/oak/cf2.sh`,
   `.lane/oak/cfm.py`.
-- **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
-  times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
-  the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
+- **Fixed 2026-11-30 (KB-SKY-MIPLOBE1):** the 1.10 that was left. The sky map's box-filtered mips blurred far less
+  than the GGX lobe each level stands for, so the widened lobe reached a level still sharp enough to keep the sky's
+  gradient. With GGX-prefiltered mips the boards mirror 1.016 times the near crown's sky (0.00114 against 0.00112,
+  tele3, linear curve, `DBG=sz` over a frame drawing 1, `.lane/oak/bs9.sh`), from 1.096.
+- **Still open:** the sun's direct specular on the boards
   keeps the texel's roughness (core's direct GGX is not widened by the spread). The far conifer cards face away on
   11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
@@ -21509,6 +21574,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Totals main 14/24/48, 13/23/48, 14/23/49; nudged 14/22/50, 14/22/49, 14/23/48. Seed-san's middle band at 15 or better
   stands. Main itself is over the old table in one cell, Mage middle seed 1 (2 against 1): that is the kernel's move,
   filed as KB-RAGDOLL-FINECONECELLS1, which this floor does not close.
+- **Floor v3, the D2 floor on the fixed kernel (the manager's ruling R10, 2026-11-30; it replaces floor v2 as the floor
+  from now on, and the tables above are kept as the record):** measured once on main 4ba7326d3b, whose kernel sources
+  were last changed by 583902ec28 (KB-RAGDOLL-FINECONECELLS1). Physics and ragdoll rebuilt on that commit with a clean
+  tree and frozen with scripts/freeze-dist.mjs (main, and main with only the 1e-6 step-height nudge, made in the harness
+  copy of balance.ts so the frozen dists are identical and the guard passes on both); `check:pinned-math` passing; 140
+  pushes a band a seed, the floor the worst of the six. Falls per figure and band, seeds 1/7/11:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/2/3 | 3/3/3 | 3 (v2 4) |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 (v2 1) |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 (v2 0) | 4/3/4 | 4/3/4 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 4/3/3 | 4/4/3 | 4 (v2 2) | 3/3/4 | 3/3/3 | 4 |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 15/15/15 | 15/15/15 | 15 | 15/15/16 | 15/15/16 | 16 (v2 17) |
+  | RiggedFigure | 3/3/3 | 3/3/3 | 3 | 7/6/6 | 6/8/5 | 8 (v2 7) | 17/18/17 | 18/18/18 | 18 |
+
+  Totals main 14/27/45, 14/25/44, 14/25/47; nudged 14/26/46, 14/28/45, 14/24/47. Against floor v2: Knight high, Barbarian
+  high and Seed-san high are better; Ranger middle (1 against 0), Mage middle (4 against 2) and RiggedFigure middle (8
+  against 7, set by a nudged cell) are worse. Mage middle at 4 is over the old D2 table's 1 as well; this floor records
+  where main stands and does not close that.
 - **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
   its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
   KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
