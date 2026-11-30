@@ -16,6 +16,8 @@ import {
   vesselTimeFor,
   waterlineOffset,
 } from '../../../examples/first-wake/timeline.js';
+import { legDevice } from '../../../scripts/support/compat-shim.js';
+import { firstDifference } from '../../../tests/support/gl-stream.js';
 import { decodePNG } from '../../../tests/support/png.js';
 import {
   CLOCK_START,
@@ -92,6 +94,12 @@ await page.addInitScript(() => {
   observer.observe(document, { attributes: true, attributeFilter: ['data-error'], subtree: true });
 });
 const backend = hardware.compat ? 'webgl2' : 'webgpu';
+// On the WebGL2 layer each capture also records the WebGL2 calls and data it hands the driver (tests/support/gl-stream.js).
+// Under ANGLE Direct3D 11 on the RTX A6000 the same calls draw a few pixels one code apart depending on how long the page
+// has run, so there the restored shot is held to the accepted one's calls, and its pixels only on every other device
+// (KB-FILMS-WAKEREPLAY1, the driver defect of KB-WATER-SETTINGS-COMPAT1).
+const device = legDevice(false, hardware),
+  driverMoves = device === 'webgl2-layer on ANGLE D3D11';
 const adapter = hardware.compat ? hardware.webglRenderer : hardware.webgpu;
 const output =
   process.env.MARGO_KEEP_FIRST_WAKE_FRAMES === '1'
@@ -135,6 +143,37 @@ async function rewind(seconds, name) {
   assert.deepEqual(trace.restored, trace.start, `${name}: rewind did not recover the accepted checkpoint.`);
 }
 
+// The WebGL2 calls a capture hands the driver to draw its frame. The shot tool's readback of the finished frame
+// (capture(): a copyTextureToBuffer the layer lands with bufferSubData of the frame's own bytes) is left out: it carries
+// the picture back, so it differs wherever the pixels do and says nothing about the work that drew them.
+async function recordDrawing() {
+  const stream = (await import('/tests/support/gl-stream.js')).recordGL(),
+    shot = globalThis.__margoShot,
+    read = shot.capture.bind(shot);
+  let parts = null;
+  shot.capture = async (...args) => {
+    if (!parts) return read(...args);
+    parts.push(stream.stop());
+    try {
+      return await read(...args);
+    } finally {
+      stream.start();
+    }
+  };
+  globalThis.__wakeCalls = {
+    begin() {
+      parts = [];
+      stream.start();
+    },
+    end() {
+      parts.push(stream.stop());
+      const calls = parts.flat();
+      parts = null;
+      return calls;
+    },
+  };
+}
+
 async function capture(name, mode, watch) {
   const frame = frames[name];
   const wetHullVisible = mode !== 'dry' || name !== 'bow';
@@ -145,10 +184,12 @@ async function capture(name, mode, watch) {
       state: { time: seconds, foamVisible: mode !== 'hidden', wetHullVisible, contactLighting: mode !== 'plain' },
     };
   });
+  if (hardware.compat) await page.evaluate(() => globalThis.__wakeCalls.begin());
   const rendered = await Promise.race([
     page.evaluate(shotStep, { ...hooks, subs, kept: frame, png: true }),
     watch.failed,
   ]);
+  const calls = hardware.compat ? await page.evaluate(() => globalThis.__wakeCalls.end()) : null;
   const last = subs.at(-1).time.seconds;
   const live = await page.evaluate(() => {
     const scene = window.firstWake;
@@ -181,13 +222,14 @@ async function capture(name, mode, watch) {
   assert.equal(live.foam.tick, completed * 128, `${name}: wrong accepted world time for the authored shutter.`);
   assert.equal(live.foam.portTick, completed - 1, `${name}: wrong published foam tick for the authored shutter.`);
   assert(live.foam.area > 0 && live.foam.visibleCells > 0, `${name}: the shot had no accepted foam.`);
-  return { ...live, image: Buffer.from(rendered.png, 'base64'), hash: rendered.sha256, seconds: last };
+  return { ...live, calls, image: Buffer.from(rendered.png, 'base64'), hash: rendered.sha256, seconds: last };
 }
 
 async function run(mode) {
   const watch = watchPage(page);
   try {
     await loadShotPage(browser, mode === 'legacy' ? legacy : file, watch, hooks);
+    if (hardware.compat) await page.evaluate(recordDrawing);
     const result = {};
     // Each optical control visits both shots to match the production renderer's prior frame history.
     for (const name of cues) {
@@ -241,7 +283,20 @@ async function verifyFoam(accepted) {
     assert.deepEqual(restored[name].wet, accepted[name].wet, 'Replay changed the wetness inputs.');
     assert.deepEqual(restored[name].foam, foam, `${name}: accepted foam replay changed.`);
     assert.deepEqual(restored[name].camera, camera, `${name}: replay changed the archived camera.`);
-    assert.equal(restored[name].hash, hash, `${name}: the restored full shot changed pixels.`);
+    if (restored[name].calls) {
+      const difference = firstDifference(accepted[name].calls, restored[name].calls);
+      assert.equal(
+        difference,
+        null,
+        `${name}: the restored shot hands WebGL2 other calls: ${JSON.stringify(difference)}`,
+      );
+    }
+    if (!driverMoves) assert.equal(restored[name].hash, hash, `${name}: the restored full shot changed pixels.`);
+    else if (restored[name].hash !== hash)
+      console.log(
+        `${name} on ${device}: the same WebGL2 calls, yet ${await colorDifference(image, restored[name].image)} ` +
+          'pixels differ by the driver (docs/known-bugs.md, KB-FILMS-WAKEREPLAY1)',
+      );
     assert.deepEqual(hidden[name].foam, foam, `${name}: the draw-only switch changed accepted physics.`);
     assert.deepEqual(hidden[name].camera, camera, `${name}: the draw-only switch changed the camera.`);
     const changed = await colorDifference(image, hidden[name].image);

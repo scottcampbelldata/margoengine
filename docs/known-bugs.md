@@ -1723,7 +1723,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Blocks:** First Wake's `stern` still (KB-FILMS-WAKESTERN1): at coverage 1 the foam surface can only draw a solid
   sheet, so the still cannot be approved until this is fixed.
 
-### Open 2026-11-30: First Wake's foam proof on WebGL2 once drew a restored shot differently (KB-FILMS-WAKEREPLAY1, water, first-wake, compat)
+### Fixed 2026-11-30: First Wake's foam proof on WebGL2 once drew a restored shot differently (KB-FILMS-WAKEREPLAY1, water, first-wake, compat; driver)
 
 - **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/first-wake-foam-proof.mjs --compat`
   with `MARGO_ASSET_LIBRARY` set, with the voyage re-baked 2026-11-30, while another WebGPU page
@@ -1778,6 +1778,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   on how the browser was started, not only on the scene's inputs. Next: what a 14 s wait changes that no GL call shows,
   starting from the 6 fence syncs made between stern and bow (`clientWaitSync` polling, so a readback or upload whose
   result lands a frame earlier or later with time) and the compat layer's async readbacks and pipeline compiles.
+- **Cause, proven 2026-11-30: the Direct3D 11 driver, by time since the page loaded.** The same proof leg on ANGLE
+  Vulkan (`BROWSER_ARGS='["--use-angle=vulkan"]'`, `.lane/wake/angle-vulkan.log` in the lane E worktree) draws the bow
+  bit for bit the same with and without the 14 s wait (0afb87 both); on ANGLE Direct3D 11 the wait moves it. Reading
+  the canvas texture itself (a `copyTextureToBuffer` on the layer before the shot tool's copy) put the change in the GPU's
+  drawing, not the readback: the bow's first sub-frame differs in 39 of 4,665,600 canvas pixels, each by one code,
+  scattered over sky, hull and water; its second sub-frame and the whole stern are identical. A 14 s wait right after the
+  page loads (before the stern) gives the waited picture; a 3 s wait just before the bow does not. With the calls and
+  their data already shown identical, this is the driver behaviour of KB-WATER-SETTINGS-COMPAT1 (it compiles shaders on
+  its own schedule and may replace a binary it already runs, so one float32 rounding moves a pixel one code): Margo
+  cannot fix it, since it already hands the driver the same work.
+- **Fix:** the proof holds the restored shot as that accepted row does: on the WebGL2 layer it records the WebGL2 calls
+  and data each capture hands the driver (`tests/support/gl-stream.js`, without the shot tool's readback of the finished
+  frame, which carries the picture back) and requires them equal to the accepted shot's; it requires equal pixels on
+  WebGPU and on every layer device except ANGLE Direct3D 11, where it prints the count. A restore that changed any
+  input (state, uniform, upload) still fails there. Regression: `packages/water/test/first-wake-foam-proof.mjs
+  --compat` (RTX A6000, ANGLE Direct3D 11: failed "bow: the restored full shot changed pixels" before; passes, stern
+  and bow calls identical; ANGLE Vulkan: pixels identical).
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
