@@ -5798,4 +5798,6 @@ node packages/webgl2-compat/test/mrt-slot-browser.mjs
 
 On Edge or Chrome over Direct3D 11 the check traces a 7-target program's pixel shader compiles and prints both times.
 For the whole scene, open tests/composition/c2-013.html with the layer installed and time `window.composition.run(4)`,
-with the packages built at the commit before the change and at the change, taking turns, then without the layer.
+with the packages built at the commit before the change and at the change, taking turns, then without the layer. The
+kernels compiled only when needed (KB-VPT-COLDWASTE1) are timed the same way, on native Firefox, with
+packages/voxel-pathtracer/src/tracer.ts at f9a6244c80's parent and at f9a6244c80.

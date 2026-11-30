@@ -4302,7 +4302,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   cause 2: the layer links such a program with a constant at location 0, so its outputs compile once.
 - **Work count** (a recording device, `denoise` off): the compute pipelines asked for before the first image went from 7
   (`preview`, `trace`, `ids`, `prepare`, `atrous`, `tables`, `combine`) to 3; the WebGL2 route, which has no preview,
-  four programs fewer. Not measured: the first image's time on Firefox since this change.
+  four programs fewer.
+- **Measured 2026-11-30**, native Firefox 161.0, RTX A6000, c2-013 at 4x on the WebGL2 layer, tracer.ts before and
+  after the change taking turns, 2 rounds, other GPU work running (61 to 96 percent): the scene's run 63.5 and 59.7 s
+  before, 47.9 and 49.0 s after (each pair 15.6 and 10.7 s less); programs 60 to 52, pipelines 29 to 25; program links,
+  minimum of the 2 rounds, 19.0 to 9.8 s; first draws 31.9 to 31.1 s (inside the spread).
 - **Regression:** packages/voxel-pathtracer/tests/tracer.test.js "only the kernels the first image runs compile: no
   denoiser without denoise, no id kernel without AOVs", "with denoise on at attach, ready waits for the denoiser and
   the first image is denoised", "denoise turned on later shows the undenoised image, not converged, until the denoiser

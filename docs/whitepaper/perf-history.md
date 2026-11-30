@@ -1,5 +1,14 @@
 # Performance history: losses, causes and fixes
 
+## WebGL2 layer: the path tracer compiled kernels its first image never ran (2026-11-30, KB-VPT-COLDWASTE1)
+
+- **Loss:** on native Firefox 161 the composition scene c2-013 at 4x spent about 20 s of 60 s of compile on the
+  denoiser's and the id kernel's programs, with denoise off and no AOV asked for.
+- **Cause:** all of them compiled before `ready`.
+- **Fix:** each compiles when an image first needs it. Measured on the RTX A6000, old and new taking turns, 2 rounds,
+  other GPU work running: the scene's run 63.5 and 59.7 s to 47.9 and 49.0 s, programs 60 to 52. The layer is still
+  several times native (KB-FF-COMPOSETIME1). Method in [reproduce.md](reproduce.md#one-direct3d-compile-for-several-targets-kb-ff-composetime1).
+
 ## WebGL2 layer: staged path programs compiled every page's code (2026-11-29, in part)
 
 - **Loss:** on ANGLE Direct3D 11 every staged program of the voxel path tracer compiles again at its first draw, and
