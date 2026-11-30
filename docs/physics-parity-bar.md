@@ -566,6 +566,29 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   steepness (times tanh(k_p D), Miche 1944) is refused with a coded error naming the largest that passes
   (`tests/sea-look.test.js`: the factor exact, m0 kept to f32 rounding, the swell's mean cosine s / (s + 1), the limit at
   the derived height in deep and 10 m water).
+- **DONE 2026-11-30 (Claude laptop, on Scott's order of 2026-11-27): 8 of 8 met.**
+  1. Tiers: met. Fast linear `SpectralSea` (the default, `order: 1`) and the high-fidelity `order: 2` with its bound
+     potential, and `choppiness` (9656ae0bbd, a2e2005ca5, 9f888d46e0; `tests/sea-order2.test.js`,
+     `tests/sea-order2-flow.test.js`, `tests/sea-choppy.test.js`).
+  2. Validation: met. Held-out CDIP storm records' wave heights and, at `order: 2`, their crests within a 3-hour
+     record's scatter or no farther off than Forristall (2000) (b9ef4e18c7, c4c9c0298e, a2e2005ca5;
+     `tests/sea-measured.test.js`).
+  3. Rivals: met. A spectrum across the scene, currents riding and varying, every spectrum and spread family, the
+     row-by-row rival table above (d908c76073, a074d7279a, 67adc5492a, 0e029d578e, c3a504a2f5; `tests/sea-across.test.js`,
+     `tests/sea-ride.test.js`, `tests/sea-ride-varying.test.js`, `tests/sea-spectra.test.js`), and the choppy sea's
+     fold, its Jacobian and squeeze axis in `SpectralSea.sample` (gap 4, 2c0525d65c, `tests/sea-fold.test.js`).
+     Open as rendering, not this row: `Water`'s flat horizon (no Earth curvature, `docs/limits.md`).
+  4. Coupling: met. The trade with floating bodies accounted (81463585c2,
+     `tests/coupling/sea02-floating-exchange.test.js`).
+  5. Extremes: met (83be4a6181, KB-SEA-EXTREMES1, `tests/sea-extremes.test.js`).
+  6. Scale: met. Rust/Wasm SIMD sums with the TypeScript bits, threads and work counts (97838dc778, 9f888d46e0;
+     `tests/sea-native.test.js`).
+  7. Film: met. Seed, `waveHit`, `look` and `setLook` (bffde9ab40, `tests/sea-look.test.js`).
+  8. Honest: met. `docs/limits.md` "Sea surface" and "Drawn sea" (23838f9c75) and KB-WATER-FARROWS1 fixed: `Water`
+     draws its own continuous `windSea` on the open sea, not eight trains in rows (f5f01a6f6d,
+     `packages/water/test/far-rows.test.js`); `docs/known-bugs.md` holds no open SEA-02 entry.
+  Extras: quick start, three.js migration note, `examples/ocean.html` and the debug view (`SpectralSea.debugRender`,
+  `FFTOcean.setDebug`), as listed under "Today" above.
 
 ### P11. SEA-04 Interactive water ripples
 
@@ -865,7 +888,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
 | SEA-01 | Wave spectrum | B and T wave controls (wind, height, length) | Wind speed and direction drive the spectrum (with SEA-02) | REOPENED | MEETS when PA-16 closes |
-| SEA-02 | Ocean surface and query | T ocean, Water; B WaterMaterial | P10 | REOPENED | PERFECT |
+| SEA-02 | Ocean surface and query | T ocean, Water; B WaterMaterial | P10 | DONE (8/8, 2026-11-30) | PERFECT |
 | SEA-03 | Nonlinear and rogue waves | none | Base | REOPENED | MEETS |
 | SEA-04 | Local dispersive surface | T GPGPU water | P11 | DONE (8/8, 2026-11-29) | PERFECT |
 | SEA-05 | Surf zone | none | Base | REOPENED | MEETS |
