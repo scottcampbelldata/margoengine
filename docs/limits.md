@@ -11090,8 +11090,12 @@ within 1e-9 m. Limits by method:
 - `peltonRunner` is the one-dimensional momentum theory: windage, bucket entry losses and jet spread are not
   modelled beyond the bucket retention factor.
 - `hydraulicJump` is for a rectangular, horizontal, frictionless bed. The roller length is Hager, Bremen and
-  Kawagoshi's 1990 fit, as later reviews reprint it. The paper's own Froude range was not read, so none is claimed.
-  Below F1 of about 1.50 the fit is negative: the length is then NaN, with `rollerFitted` false.
+  Kawagoshi's 1990 fit, -12 + 8 alpha tanh(F1 / alpha) times y1, as Simoes, Schulz and Porto (2015, CC BY) reprint it:
+  alpha 20 in a wide channel (y1 / width below 0.1, and whenever no width is given), 12.5 for 0.1 to 0.7. Past 0.7,
+  outside the fit, and below F1 of about 1.50 in a wide channel, where the fit is negative, the length is NaN, with
+  `rollerFitted` false. The paper's own Froude range was found in no open source (the 1990 paper and the textbooks that
+  restate it are paywalled), so none is claimed. Held out, Hu and Chanson's (2024) roller of about 0.675 m at F1 2.6
+  (y1 0.072 m, a 0.5 m flume): the fit gives 0.61 m, 9 percent short.
 - Water properties are valid from 0 to 100 degrees Celsius at atmospheric pressure.
 - The confined solve's stream function (`solveConfinedFlow`, `traceStreamlines`) exists only for a divergence-free
   flow. With sources, or fixed cells that take in or give out water inside the grid, it is NaN and tracing is refused.

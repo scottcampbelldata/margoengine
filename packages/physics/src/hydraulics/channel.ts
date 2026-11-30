@@ -5,9 +5,14 @@
 // - V. T. Chow, "Open-Channel Hydraulics", McGraw-Hill (1959), chapters 3, 6 and 15 (specific energy, Manning's
 //   uniform flow and the jump types by approach Froude number);
 // - W. H. Hager, R. Bremen and N. Kawagoshi, "Classical hydraulic jump: length of roller", J. Hydraulic Research
-//   28(5), 591-608 (1990): L_r / y₁ = 160 tanh(F₁ / 20) - 12, their design fit to four series of experiments in three
-//   channels (the relation as Hager and Li 1992 and later reviews reprint it; the paper's own Froude range was not
-//   read, so none is stated here). Below F₁ = 20 atanh(12 / 160), about 1.50, the fit is negative and gives no length.
+//   28(5), 591-608 (1990): L_r / y₁ = -12 + 8 α tanh(F₁ / α), their design fit to four series of experiments in three
+//   channels, with α 20 for a wide channel (y₁ / B below 0.1) and 12.5 for 0.1 ≤ y₁ / B ≤ 0.7, and no fit past 0.7: as
+//   A. L. A. Simões, H. E. Schulz and R. M. Porto, "Details of hydraulic jumps for design criteria of hydraulic
+//   structures", in Hydrodynamics - Concepts and Experiments, InTech, 2015, ch. 4, Table 3 (doi:10.5772/58963, CC BY,
+//   read) reprints it. The paper's own Froude range was found in no open source, so none is stated here. Below the F₁
+//   where the fit crosses 0 (about 1.50 wide) it gives no length. Held out: J. Hu and H. Chanson, "Free-surface
+//   turbulence in hydraulic jump breaking roller at low inflow Froude number", AFMC2024-010 (2024, read), a roller of
+//   about 0.675 m at F₁ 2.6, y₁ 0.072 m in a 0.5 m flume.
 import { hydraulicsError } from './errors.js';
 import { exp, pow } from '@margoengine/math/pinned';
 import { cbrt, finite, GRAVITY, nonNegative, positive } from './fluid.js';
@@ -56,11 +61,12 @@ export interface HydraulicJump {
   /** y₂ - y₁, m. */
   readonly height: number;
   /**
-   * Roller length, m (Hager, Bremen and Kawagoshi's 1990 fit). NaN where the fit gives no length, below F₁ about 1.50
-   * (`rollerFitted` false), where the undular jump has no developed roller.
+   * Roller length, m (Hager, Bremen and Kawagoshi's 1990 fit, α 20 in a wide channel, 12.5 for 0.1 ≤ y₁ / width ≤ 0.7).
+   * NaN where the fit gives no length (`rollerFitted` false): below F₁ about 1.50 in a wide channel, where the undular
+   * jump has no developed roller, and past y₁ / width 0.7, outside the fit.
    */
   readonly rollerLength: number;
-  /** Whether the roller fit gives a length at this F₁ (it does from about 1.50). */
+  /** Whether the roller fit gives a length here (from F₁ about 1.50 in a wide channel, up to y₁ / width 0.7). */
   readonly rollerFitted: boolean;
   readonly type: JumpType;
 }
@@ -71,7 +77,10 @@ export interface HydraulicJumpInput {
   readonly upstreamDepth: number;
   /** Approach speed v₁, m/s; the flow must be supercritical (F₁ > 1). */
   readonly upstreamSpeed: number;
-  /** Channel width, m. Default 1 (per metre). */
+  /**
+   * Channel width, m. Default 1 (per metre). Given, the roller fit takes the channel's narrowness y₁ / width from it;
+   * left out, the channel is wide (y₁ / width below 0.1).
+   */
   readonly width?: number;
   /** Liquid density for the dissipated power, kg/m³. Default 998.2. */
   readonly density?: number;
@@ -98,10 +107,12 @@ export function hydraulicJump(input: HydraulicJumpInput): HydraulicJump {
     height = y2 - y1,
     energy = specificEnergy(y1, v1, g),
     loss = (height * height * height) / (4 * y1 * y2),
-    x = f1 / 20,
-    e2 = exp(2 * x),
+    // Hager, Bremen and Kawagoshi's α by the narrowness y₁ / width (wide when no width is given); no fit past 0.7.
+    narrow = input.width === undefined ? 0 : y1 / width,
+    alpha = narrow < 0.1 ? 20 : narrow <= 0.7 ? 12.5 : Number.NaN,
+    e2 = exp((2 * f1) / alpha),
     tanh = (e2 - 1) / (e2 + 1),
-    roller = 160 * tanh - 12;
+    roller = 8 * alpha * tanh - 12;
   return {
     upstreamDepth: y1,
     upstreamSpeed: v1,

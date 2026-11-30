@@ -18282,8 +18282,13 @@ conservation and a closed stream function around an obstacle, and a well, all ag
   with the flows eliminated, one symmetric positive-definite system per step.
 - Open channels: J.-B. Belanger, 1828 (print), the momentum balance across a jump; V. T. Chow, *Open-Channel
   Hydraulics*, McGraw-Hill, 1959 (print), chapters 3, 6 and 15; W. H. Hager, R. Bremen and N. Kawagoshi,
-  [Classical hydraulic jump: length of roller](https://doi.org/10.1080/00221689009499048), 1990,
-  L_r / y1 = 160 tanh(F1 / 20) - 12.
+  [Classical hydraulic jump: length of roller](https://doi.org/10.1080/00221689009499048), 1990 (paywalled, not read),
+  L_r / y1 = -12 + 8 alpha tanh(F1 / alpha), alpha 20 for y1 / B below 0.1 and 12.5 for 0.1 to 0.7, as A. L. A.
+  Simoes, H. E. Schulz and R. M. Porto, [Details of hydraulic jumps for design criteria of hydraulic
+  structures](https://doi.org/10.5772/58963), InTech, 2015, Table 3 (CC BY, read), reprint it; the paper's Froude range
+  was in no open source found. Held out: J. Hu and H. Chanson, [Free-surface turbulence in hydraulic jump breaking roller
+  at low inflow Froude number](https://doi.org/10.5281/zenodo.14213308), AFMC 2024 (read): a roller of about 0.675 m
+  at F1 2.6, y1 0.072 m, in a 0.5 m flume.
 - Machines: S. L. Dixon and C. A. Hall, *Fluid Mechanics and Thermodynamics of Turbomachinery*, 7th ed.,
   Butterworth-Heinemann, 2014 (print), chapter 10, and White 2011, section 11.6, for the Pelton momentum theory
   (peak efficiency Cv²(1 + k cos β)/2 at half the jet speed). The hinged bellows volume is derived here: the ruled

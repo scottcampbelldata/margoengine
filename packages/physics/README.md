@@ -10351,8 +10351,9 @@ links [its help](https://margoengine.com/errors#pipe-hydraulics).
   Joukowsky surge.
 - **Machines.** `peltonRunner` returns force, torque, power and efficiency at a speed, with the best and runaway
   speeds. `hingedBellows` gives the exact volume between two hinged boards and the flow through its check valves.
-- **Open channels.** `hydraulicJump` (Belanger's conjugate depth, the head lost, Hager's roller length, NaN with
-  `rollerFitted` false below F1 about 1.50 where the fit gives none, Chow's jump type), `criticalDepth`, `specificEnergy`, `froudeNumber` and Manning's `normalDepth` for rectangles and
+- **Open channels.** `hydraulicJump` (Belanger's conjugate depth, the head lost, Hager, Bremen and Kawagoshi's roller length,
+  alpha 20 in a wide channel and 12.5 for y1 / `width` 0.1 to 0.7 when a width is given, NaN with `rollerFitted` false
+  where the fit gives none: below F1 about 1.50 wide, and past y1 / `width` 0.7, Chow's jump type), `criticalDepth`, `specificEnergy`, `froudeNumber` and Manning's `normalDepth` for rectangles and
   trapezoids.
 
 - **Pipe transients.** `pipeTransient(input, seconds)` runs water hammer and column separation in a

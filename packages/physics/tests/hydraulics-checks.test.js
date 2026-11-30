@@ -24,6 +24,31 @@ test("the jump's roller length is NaN where Hager's fit gives none, not a clampe
   }
 });
 
+test("the roller fit holds only where Hager, Bremen and Kawagoshi fitted it: alpha by the channel's narrowness, none past 0.7", () => {
+  // L_r / y1 = -12 + 8 alpha tanh(F1 / alpha), alpha 20 for y1 / B < 0.1, 12.5 for 0.1 <= y1 / B <= 0.7 and no fit past
+  // 0.7 (Simoes, Schulz and Porto 2015, Table 3). It took alpha 20 at every width and gave a length past 0.7.
+  const y1 = 0.1,
+    jump = (f1, width) =>
+      hydraulicJump({ upstreamDepth: y1, upstreamSpeed: f1 * Math.sqrt(g * y1), gravity: g, ...(width ? { width } : {}) });
+  for (const [width, alpha] of [
+    [undefined, 20],
+    [1.01, 20],
+    [1, 12.5],
+    [0.5, 12.5],
+    [y1 / 0.7, 12.5],
+  ]) {
+    const j = jump(6, width);
+    assert.ok(Math.abs(j.rollerLength - (-12 + 8 * alpha * Math.tanh(6 / alpha)) * y1) < 1e-12, `width ${width}`);
+  }
+  const past = jump(6, y1 / 0.71);
+  assert.ok(Number.isNaN(past.rollerLength) && past.rollerFitted === false && past.downstreamDepth > y1);
+  // Held out: Hu and Chanson (AFMC 2024), F1 2.6, y1 0.072 m in a 0.5 m flume, a roller of about 0.675 m. The fit gives
+  // 0.61 m, 9 percent short, within twice the 8 percent error of locating a roller's end (Malik 1972, as Simoes et al.
+  // give it).
+  const hu = hydraulicJump({ upstreamDepth: 0.072, upstreamSpeed: 2.6 * Math.sqrt(g * 0.072), width: 0.5, gravity: g });
+  assert.ok(Math.abs(hu.rollerLength / 0.675 - 1) < 0.16, `${hu.rollerLength} m against 0.675 m`);
+});
+
 test("the network's Newton step is the same whether Churchill's law is named or left as the default", () => {
   // The laminar slope r|q| was taken only when friction was not the string 'churchill', so the same law converged in 2
   // iterations left unset and in 14 named.
