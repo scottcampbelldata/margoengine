@@ -408,6 +408,10 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
         .map_or([0.0; 2], |&id| world.bodies[id as usize].exact_center);
     let mut keys = core::mem::take(&mut world.scratch.keys);
     keys.clear();
+    // A contact the solver does not take this step closed at no speed.
+    for contact in &mut world.contacts {
+        contact.approach = 0.0;
+    }
     // Contacts with rolling resistance (none allocates nothing).
     let mut rolls: Vec<Roll> = Vec::new();
     for (index, contact) in world.contacts.iter().enumerate() {
@@ -887,6 +891,7 @@ pub(crate) fn solve_validated(world: &mut World, dt: f32, substeps: u32) -> Resu
     for (index, c) in constraints.iter().enumerate() {
         let contact = &mut world.contacts[c.contact as usize];
         contact.rolling_impulse = 0.0;
+        contact.approach = bounces[index].approach[..c.count as usize].iter().fold(0.0f32, |most, &a| most.max(-a));
         contact.total_impulse = totals.get(index).copied().unwrap_or(0.0);
         for k in 0..c.count as usize {
             contact.normal_impulse[k] = c.points[k].normal_impulse;

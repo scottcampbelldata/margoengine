@@ -1,6 +1,8 @@
 export { Physics2D } from './physics.js';
 export type {
   Explosion2D,
+  SleepEvent2D,
+  JointBreakEvent2D,
   Physics2DOptions,
   Physics2DSolverOptions,
   Physics2DLoadOptions,

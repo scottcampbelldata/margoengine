@@ -635,7 +635,7 @@ impl World {
             if count > 2 || a as usize >= world.shapes.len() || b as usize >= world.shapes.len() {
                 return Err(PhysicsError::InvalidParameter);
             }
-            world.contacts.push(Contact { a, b, manifold: Manifold { normal, points, count }, normal_impulse: [n0, n1], tangent_impulse: [t0, t1], solved, overlap, primed, total_impulse, friction: over[0], restitution: over[1], tangent_speed, rolling_impulse });
+            world.contacts.push(Contact { a, b, manifold: Manifold { normal, points, count }, normal_impulse: [n0, n1], tangent_impulse: [t0, t1], solved, overlap, primed, total_impulse, friction: over[0], restitution: over[1], tangent_speed, rolling_impulse, approach: 0.0 });
         }
         for which in 0..2 {
             let n = r.count(4)?;

@@ -75,6 +75,12 @@ export interface CollisionEvent2D {
   colliderB: Collider2D;
   /** True when either collider is a sensor. */
   sensor: boolean;
+  /**
+   * For `contactstart`: the contact as it began (Planck's world manifold, Matter's collision, Box2D's hit event): the
+   * normal from A to B, its points and how fast the two closed (`ContactPair2D.approachSpeed`). Absent on the other
+   * events.
+   */
+  contact?: ContactPair2D;
 }
 /** A contact pushed with more total force than a collider's `contactForceThreshold` in the last step. */
 export interface ContactForceEvent2D {
@@ -100,6 +106,15 @@ export interface Physics2DEventMap {
   afterstep: number;
   /** A joint held body B past its `breakForce` or `breakTorque` and was removed (once the step was done). */
   jointbreak: JointBreakEvent2D;
+  /** A dynamic body fell asleep this step (Matter.js's `sleepStart`); watched only while a `sleep` or `wake` listener is on. */
+  sleep: SleepEvent2D;
+  /** A sleeping dynamic body woke this step (Matter.js's `sleepEnd`), by a contact, a joint or a call. */
+  wake: SleepEvent2D;
+}
+
+/** A body that fell asleep or woke. */
+export interface SleepEvent2D {
+  body: Body2D;
 }
 
 /** A joint that broke: it, and the force (N) and torque (N m) it held body B by in its last substep. */
@@ -125,6 +140,11 @@ export interface ContactPair2D {
   normal: [number, number];
   points: Array<{ point: [number, number]; distance: number }>;
   impulse: number;
+  /**
+   * How fast the two closed along the normal when the last step began, world units a second (0 or more): a hit's
+   * strength, Box2D's hit-event approach speed, for sounds and damage. 0 for a sensor's overlap.
+   */
+  approachSpeed: number;
   solverActive: boolean;
   touching: boolean;
 }
@@ -300,6 +320,8 @@ function callListener(this: never, listener: (event: never) => void): void {
   listener(this);
 }
 const TWO_PI = Math.PI * 2;
+/** Words a contact of `contacts_of` (kernel/src/api.rs). */
+const W = 12;
 const NONE = 0xffffffff;
 
 // The kernel `Physics2D.load` loaded, shared by every world of the app. Calls during a load share it; the download is
@@ -767,6 +789,7 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
       events = outer ? [] : this.events;
     this.collectEvents(events);
     this.breakJoints(events);
+    if (this.asleep) this.sleepEvents(events);
     this.dispatching = true;
     try {
       for (const [type, event] of events) this.emit(type, event as never);
@@ -804,6 +827,7 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     sensor: boolean,
   ): void {
     const type = sensor ? (started ? 'intersectionstart' : 'intersectionend') : started ? 'contactstart' : 'contactend';
+    const contact = type === 'contactstart' ? (this.contactPair(colliderA, colliderB) ?? undefined) : undefined;
     into.push([
       type,
       {
@@ -813,6 +837,7 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
         colliderA,
         colliderB,
         sensor,
+        ...(contact ? { contact } : {}),
       },
     ]);
   }
@@ -821,7 +846,8 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     const { kernel } = this;
     const count = kernel.ok(kernel.exports.events_read(this.handle));
     if (count) {
-      const u = kernel.io(3 * count).u;
+      // A copy: a contact's start reads the world's contacts, which writes the same buffer.
+      const u = kernel.io(3 * count).u.slice(0, 3 * count);
       for (let i = 0; i < count; i++) {
         const colliderA = this.byShape.get(u[3 * i]),
           colliderB = this.byShape.get(u[3 * i + 1]);
@@ -1299,21 +1325,22 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     const k = 1 / this.scale;
     for (const shape of collider.shapes) {
       const count = this.kernel.ok(this.kernel.exports.contacts_of(this.handle, shape));
-      const { f, u } = this.kernel.io(11 * count);
+      const { f, u } = this.kernel.io(W * count);
       for (let i = 0; i < count; i++) {
-        const other = this.byShape.get(u[11 * i]);
+        const other = this.byShape.get(u[W * i]);
         if (!other || other === collider) continue;
-        const flags = u[11 * i + 1],
+        const flags = u[W * i + 1],
           n = flags >> 2,
           solverActive = (flags & 1) !== 0,
           touching = (flags & 2) !== 0,
-          impulse = f[11 * i + 10],
-          normal: [number, number] = [f[11 * i + 2], f[11 * i + 3]];
+          impulse = f[W * i + 10],
+          approachSpeed = f[W * i + 11] * k,
+          normal: [number, number] = [f[W * i + 2], f[W * i + 3]];
         const points: Array<{ point: [number, number]; distance: number }> = [];
         for (let j = 0; j < n; j++)
           points.push({
-            point: [f[11 * i + 4 + 3 * j] * k, f[11 * i + 5 + 3 * j] * k],
-            distance: f[11 * i + 6 + 3 * j] * k,
+            point: [f[W * i + 4 + 3 * j] * k, f[W * i + 5 + 3 * j] * k],
+            distance: f[W * i + 6 + 3 * j] * k,
           });
         const existing = byOther.get(other);
         if (!existing) {
@@ -1323,11 +1350,13 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
             normal,
             points,
             impulse,
+            approachSpeed,
             solverActive,
             touching,
           });
         } else {
           existing.points.push(...points);
+          existing.approachSpeed = Math.max(existing.approachSpeed, approachSpeed);
           if ((!existing.touching && touching) || (touching && impulse > existing.impulse)) existing.normal = normal;
           existing.impulse += impulse;
           existing.solverActive = existing.solverActive || solverActive;
@@ -1805,11 +1834,11 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     this.carriedPairs.clear();
     for (const [shape, collider] of this.byShape) {
       const count = this.kernel.ok(this.kernel.exports.contacts_of(this.handle, shape));
-      const { u } = this.kernel.io(11 * count);
+      const { u } = this.kernel.io(W * count);
       for (let i = 0; i < count; i++) {
-        const otherShape = u[11 * i];
+        const otherShape = u[W * i];
         if (shape >= otherShape) continue;
-        const flags = u[11 * i + 1];
+        const flags = u[W * i + 1];
         if ((flags & 2) === 0) continue;
         const other = this.byShape.get(otherShape);
         if (!other || other === collider) continue;
@@ -1882,9 +1911,32 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
     if (!set) this.listeners.set(type, (set = new Set()));
     const own = set;
     own.add(listener as (event: never) => void);
+    // Sleep is watched from the first listener on: each dynamic body's sleep now, the change from it reported.
+    if ((type === 'sleep' || type === 'wake') && !this.asleep) {
+      this.asleep = new Map();
+      for (const body of this.bodies) if (body.type === 'dynamic') this.asleep.set(body, body.sleeping);
+    }
     return () => {
       own.delete(listener as (event: never) => void);
     };
+  }
+  /** Each dynamic body's sleep as of the last step, kept while a `sleep` or `wake` listener is on (null otherwise). */
+  private asleep: Map<Body2D, boolean> | null = null;
+  /** The dynamic bodies whose sleep changed since the last step, as `sleep` and `wake` events. */
+  private sleepEvents(into: Array<[keyof Physics2DEventMap, unknown]>): void {
+    if (!this.listeners.get('sleep')?.size && !this.listeners.get('wake')?.size) {
+      this.asleep = null;
+      return;
+    }
+    const was = this.asleep!;
+    for (const body of this.bodies) {
+      if (body.type !== 'dynamic') continue;
+      const now = body.sleeping,
+        before = was.get(body);
+      if (before !== undefined && before !== now) into.push([now ? 'sleep' : 'wake', { body }]);
+      was.set(body, now);
+    }
+    for (const body of was.keys()) if (!this.bodies.has(body)) was.delete(body);
   }
   private emit<K extends keyof Physics2DEventMap>(type: K, event: Physics2DEventMap[K]): void {
     this.listeners.get(type)?.forEach(callListener, event);
