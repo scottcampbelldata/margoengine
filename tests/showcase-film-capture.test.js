@@ -13,7 +13,8 @@ import { parseShot, renderSize } from '../tools/shot/shot-file.mjs';
 const dir = resolve(import.meta.dirname, '../examples/showcase-films');
 // Films held at one sample a pixel, each by an open known-bugs row: Last Tram's rain streaks blend 26,000 overlapping
 // quads in one draw, and NVIDIA blends those at 4x MSAA in another order from render to render (KB-WEATHER-RAINREPEAT1).
-const ONE_SAMPLE = new Map([['last-tram.shot.json', 'KB-WEATHER-RAINREPEAT1']]);
+// No film is held at one sample: Last Tram took 4x MSAA once KB-WEATHER-RAINREPEAT1 was fixed (5ad355064c).
+const ONE_SAMPLE = new Map();
 
 test('every showcase film renders at 2x supersampling with 4x MSAA, but for an open known bug', () => {
   const films = readdirSync(dir).filter((name) => name.endsWith('.shot.json'));
