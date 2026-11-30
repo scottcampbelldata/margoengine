@@ -1259,25 +1259,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   still stand 2 to 7 cm past their 15 to 21 mm reach at 10 to 13 m/s through the stride: their skin targets lie inside
   the trousers layer as the thigh swings, and the contact keeps them outside it.
 
-### Fixed 2026-11-29: a garment's measured bending was dropped, so its cloth bent by 240 Hz bend edges whatever its fabric (KB-CLOTH-BENDREAD1, physics soft, humans cloth)
+### Open 2026-11-29: `setSoftness` drops a fabric's measured bending, so clothPerson's cloth bends by 240 Hz bend edges whatever its fabric (KB-CLOTH-BENDREAD1, physics soft, humans cloth)
 
-- **Repro (before):** `SoftBodyDesc.trimesh(...).setFabric(fabric).setSoftness(240, 1)`, as `GarmentCloth` (clothPerson)
-  makes every garment: `setSoftness` replaced the whole material with `SoftBodyMaterial.uniform`, so the fabric's KES-FB2
-  bending (and with it any `bending` the caller passed) became null and the cloth bent by its bend edges at the threads'
-  spring. Doubling or quadrupling the coat's B changed nothing (KB-CLOTH-WAIST1). A flannel strip 46.2 mm past a clamp,
-  made that way at 240 Hz, hung at 84.0 degrees against the exact heavy elastica's 46.0.
-- **Cause:** `SoftBodyDesc.setSoftness` built a fresh uniform material and kept only `tearStrain`.
-- **Fix:** `setSoftness` keeps a measured `bending` set before it: such a body bends by its bending elements (Bergou et
-  al. 2006) and its bend edges rest, so the spring is its threads' alone. A body made with no bending (every other
-  caller) is unchanged. Regression: `packages/physics/tests/soft-bending.test.js`, "a trimesh given a fabric and then one
-  spring for its threads": the strip, rigid threads, settles on the elastica of B and of 2B to (d / L)^2 (46.034 degrees
-  against 46.025 at B). At clothPerson's 240 Hz the threads of that 4.4 mm strip stretch 1.5 percent (a frequency spring
-  stretches as L g / (omega d)^2), so it hangs at 46.57; at the coat's 3.5 cm cells the stretch is 0.3 percent.
-- **On the old man's coat** (30 degree stride, drawn edges growing more than 2 cm, `test-results/p6y-stride.mjs`): with the
-  bug 2,012 (worst 9.5 cm); with the default wool gabardine's measured B now read (Luible 2008, sample 5, B 0.073 / 0.063
-  gf cm^2/cm) 3,001 (worst 13.6 cm), 800 of them at the centre of the hem ring (0, 0.5, 0). The 240 Hz bend edges on
-  3.5 cm cells had held the proxy far stiffer than wool; with the wool's own bending the two-shell proxy folds at the hem
-  more, so the hem fold (KB-CLOTH-WAIST1) is now the open cause, not the bending.
+- **Repro:** `SoftBodyDesc.trimesh(...).setFabric(fabric).setSoftness(240, 1)`, as `GarmentCloth` makes every garment:
+  `setSoftness` replaces the whole material with `SoftBodyMaterial.uniform`, keeping only `tearStrain`, so the fabric's
+  KES-FB2 bending becomes null and the cloth bends by its bend edges at the threads' spring. Doubling or quadrupling a
+  coat's B changes nothing (KB-CLOTH-WAIST1). A flannel strip 46.2 mm past a clamp made that way hangs at 84.0 degrees
+  against the exact heavy elastica's 46.0; with the bending kept it hangs at 46.03 (rigid threads) or 46.57 (240 Hz
+  threads, which stretch 1.5 percent on 4.4 mm cells).
+- **Cause:** `SoftBodyDesc.setSoftness` (packages/physics/src/soft.ts) builds a fresh uniform material.
+- **Why it is open:** the fix (keep a measured `bending` across `setSoftness`, a019e2eeb7) was landed and reverted the
+  same day: clothPerson is its only caller that sets a fabric first, and its coat was tuned on the stiff bend edges. With
+  the default wool gabardine's own B read (Luible 2008, sample 5, 0.073 / 0.063 gf cm^2/cm), two cloth tests fail: at
+  bent hips the back hem of the test coat folds under to z -0.006 m (KB-SKIN-SKIRT1 wants behind -0.05), and the coat
+  settled for 1 s still moves 6.55 mm over its first 10 frames (wants under 2); the old man's coat grows 3,001 drawn
+  edges more than 2 cm through a 30 degree stride (worst 13.6 cm) against 2,012 (9.5 cm). One gabardine layer is far
+  softer than a lined overcoat (shell, lining, canvas interlining and hem facings); scaling B by 2 to 8 did not change
+  the stride count. Needed before the fix goes back: a measured bending for a lined overcoat (KES-FB2 data for
+  overcoatings and fused or sewn interlinings), a settle that brings soft cloth to rest, and the seated drape checked
+  with it.
 
 ### Open 2026-11-29: the textured old man's coat parts at the waist, its skirt crumples and its hem shows spikes (KB-CLOTH-WAIST1, humans cloth)
 
