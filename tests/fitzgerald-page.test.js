@@ -70,8 +70,19 @@ test('the page takes the sun and moon in astro\'s frame, unturned, now that its 
 test('dusk is exposed by the incident meter formula from the light under the deck', () => {
   assert.match(page, /duskLux = groundIlluminance\(sun\.elevation\.radians, \{ cloudCover: 1 \}\)/);
   assert.match(page, /duskEv = exposureStopsFromEV100\(ev100FromIlluminance\(duskLux\)\)/);
-  assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? \(isNight \? 1\.5 : duskEv\)\)/);
+  assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? duskEv\)/);
   assert.doesNotMatch(page, /isNight \? 1\.5 : 0\.6/);
+});
+
+// KB-SKY-NIGHTGAIN1 step 5: the night took ev 1.5 by eye, the sky 0.6 stops down and night vision at 0.04 cd/m2 a unit by
+// hand. On the lux scale a unit is a cd/m2 and the night is metered from the light there, two stops under.
+test('the night is metered from the light under the deck, two under, with no sky gain or hand-set nits', () => {
+  assert.match(page, /ExposureMeter\.attach\(engine, sky, tonemap, \{ compensation: NIGHT_COMPENSATION,/);
+  assert.match(page, /if \(isNight && !q\.has\('ev'\)\)/);
+  assert.match(page, /luminance: Number\(q\.get\('nits'\) \?\? 1\)/);
+  assert.doesNotMatch(page, /isNight \? 1\.5/);
+  assert.doesNotMatch(page, /isNight \? -0\.6/);
+  assert.doesNotMatch(page, /\?\? 0\.04\)/);
 });
 
 test('her spray reads the drawn sea at her sides on the ride clock', () => {

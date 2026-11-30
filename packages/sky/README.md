@@ -2755,6 +2755,34 @@ const scene = PresetScene.attach(engine, sunScene(sun.azimuth.degrees, sun.eleva
 engine.start();
 ```
 
+A page with its own sky and post stack meters the same way with `ExposureMeter`: it reads the light the last frame was
+shaded with on level open ground (`sky.irradiance()` plus the engine sun's or moon's beam) and sets the tonemap's
+exposure from it, `compensation` stops (-16 to 16, default 0) from the reading. `attach` meters before every frame,
+`meter()` once, `stop()` and `start()` pause and resume it, `dispose()` (or `using`) removes it. Give it a `NightVision`
+and it keys its luminance to the sky's `lighting.intensity` before each reading (`SUN_ILLUMINANCE / intensity` cd/m2 a
+unit, 1 on the lux scale); add that extension to the tonemap yourself. A night exposed this way needs no figure set by
+eye: no fixed stops, no sky `exposure` and no hand-set night-vision luminance.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Sky, SUN_ILLUMINANCE} from 'margoengine/sky';
+import {PostStack} from 'margoengine/post/stack';
+import {Tonemap} from 'margoengine/tonemap';
+import {NightVision} from 'margoengine/tonemap/night';
+import {ExposureMeter, NIGHT_COMPENSATION} from 'margoengine/sky/scenes';
+
+const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
+const engine = await Engine.create(canvas, {backend: 'webgpu'});
+const nightVision = new NightVision({luminance: 1});
+const tonemap = new Tonemap({curve: 'agx', extensions: [nightVision]});
+PostStack.attach(engine, [tonemap]);
+// A moonlit night on the lux scale, two stops under the meter, as the scene presets' nights.
+const sky = Sky.attach(engine, {hours: 23, timeScale: 0, lighting: {intensity: SUN_ILLUMINANCE, moon: {}}});
+const meter = ExposureMeter.attach(engine, sky, tonemap, {compensation: NIGHT_COMPENSATION, nightVision});
+engine.start();
+// meter.dispose() stops it; the exposure stays at the last reading.
+```
+
 The fog is exponential from the camera, density 3.912 / visibility (the distance where an object fades to 2%
 contrast); the metered exposure brings each scene's lit ground back to noon's on screen. The fog takes the clear sky's
 colour in each direction, so under overcast a far object fades a little bluer than the cloud above it.

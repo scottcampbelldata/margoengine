@@ -187,8 +187,6 @@ export function sunScene(
   });
 }
 
-let meters = 0;
-
 /** A preset name or a {@link ScenePreset}. */
 export type ScenePresetInput = ScenePresetName | ScenePreset;
 
@@ -221,6 +219,132 @@ const resolve = (input: ScenePresetInput): ScenePreset => {
   return p;
 };
 
+let meters = 0;
+
+/** Options of {@link ExposureMeter}. */
+export interface ExposureMeterOptions {
+  /** Stops from the reading, -16 to 16, a negative value under it (default 0; a night is {@link NIGHT_COMPENSATION}). */
+  compensation?: number;
+  /**
+   * Night vision to key to the luminance a scene unit stands for, `SUN_ILLUMINANCE / lighting.intensity` cd/m2 (1 on the
+   * lux scale), before each reading. Optional; the meter does not add it to the tonemap's extensions.
+   */
+  nightVision?: NightVision;
+}
+
+/**
+ * An incident-light meter for any sky and grade: reads the light the last drawn frame was shaded with on level open
+ * ground (the sky's diffuse light, `sky.irradiance()`, plus the engine sun's or moon's beam at its height) and sets
+ * `tonemap.options.exposure` to {@link meteredExposure} of it plus `compensation`, as `PresetScene` meters its presets.
+ * `start()` meters before every frame (one reading at a time, so the exposure follows from the frame after a reading),
+ * `meter()` once. A page with its own sky and post stack exposes a night as the presets do, from the light there, not
+ * by a figure set by eye (KB-SKY-NIGHTGAIN1).
+ * @throws RangeError for a `compensation` outside -16 to 16.
+ * @example
+ * const meter = ExposureMeter.attach(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION });
+ * // ... later
+ * meter.dispose();
+ */
+export class ExposureMeter implements Disposable {
+  /** Live options; `compensation` may be changed between frames. */
+  readonly options: { compensation: number; nightVision?: NightVision };
+  private plugin?: string;
+  private reading?: Promise<unknown>;
+  private disposed = false;
+
+  constructor(
+    private readonly engine: EngineKernel,
+    private readonly sky: Sky,
+    private readonly tonemap: Tonemap,
+    { compensation = 0, nightVision }: ExposureMeterOptions = {},
+  ) {
+    if (!(typeof compensation === 'number' && compensation >= -16 && compensation <= 16))
+      throw new RangeError('Invalid ExposureMeter compensation; give stops from -16 to 16 (default 0).');
+    this.options = { compensation, nightVision };
+  }
+
+  /** A meter that meters before every frame from now on: `new ExposureMeter(...).start()`. */
+  static attach(engine: EngineKernel, sky: Sky, tonemap: Tonemap, options: ExposureMeterOptions = {}): ExposureMeter {
+    return new ExposureMeter(engine, sky, tonemap, options).start();
+  }
+
+  /** True while it meters before every frame. */
+  get running(): boolean {
+    return this.plugin !== undefined;
+  }
+
+  /**
+   * Meters before every frame until `stop()` or `dispose()`; a frame drawn while a reading is read keeps the exposure
+   * it has.
+   * @throws MargoError `'disposed'` after `dispose()`.
+   */
+  start(): this {
+    if (this.disposed) throw new MargoError('disposed', 'This ExposureMeter was disposed; attach a new one.');
+    if (this.plugin) return this;
+    const name = `exposure-meter-${++meters}`;
+    this.engine.use({
+      name,
+      setup() {},
+      onPreUpdate: () => {
+        if (this.disposed) return;
+        this.key();
+        if (this.reading) return;
+        this.reading = this.meter()
+          .catch((error: unknown) => this.engine.onError(error))
+          .finally(() => (this.reading = undefined));
+      },
+    });
+    this.plugin = name;
+    return this;
+  }
+
+  /** Stops metering before every frame; the exposure stays at the last reading. */
+  stop(): this {
+    if (this.plugin) this.engine.removePlugin(this.plugin);
+    this.plugin = undefined;
+    return this;
+  }
+
+  // Keys night vision to the luminance one scene unit stands for at the sky's lighting intensity.
+  private key(): void {
+    const v = this.options.nightVision;
+    if (v) v.options.luminance = unitLuminance(this.sky.options.lighting?.intensity ?? 1);
+  }
+
+  /**
+   * Meters once from the light the last drawn frame was shaded with and sets `tonemap.options.exposure` to the reading
+   * plus `compensation`, held within Tonemap's -16 to 16 (16 with no light at all, as a meter at the end of its range,
+   * instead of throwing every frame). Resolves the exposure in stops, or undefined (exposure unchanged) before the
+   * sky's first lit frame.
+   * @throws MargoError `'disposed'` after `dispose()`; the signal's reason when aborted.
+   */
+  async meter({ signal }: { signal?: AbortSignal } = {}): Promise<number | undefined> {
+    if (this.disposed) throw new MargoError('disposed', 'This ExposureMeter was disposed; attach a new one.');
+    this.key();
+    const sky = await this.sky.irradiance([0, 1, 0], { signal });
+    if (!sky || this.disposed) return undefined;
+    const { direction: d, radiance: c } = this.engine.lighting,
+      length = Math.hypot(d[0], d[1], d[2]),
+      beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
+      level = [sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]] as [number, number, number],
+      y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2],
+      exposure = Math.max(-16, Math.min(16, (y > 0 ? meteredExposure(level) : Infinity) + this.options.compensation));
+    this.tonemap.options.exposure = exposure;
+    return exposure;
+  }
+
+  /** Stops metering. Safe to call twice. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.stop();
+    this.disposed = true;
+  }
+
+  [Symbol.dispose](): void {
+    this.dispose();
+  }
+}
+
 /**
  * A whole look in one call: sky, sun and sky light, fog, bloom and a display grade. `PresetScene.attach(engine, name)`
  * adds a `Sky` (`sky`), and a `PostStack` (`post`) of `Bloom` (`bloom`) and `Tonemap` (`tonemap`); the sky's fog reads
@@ -242,8 +366,8 @@ export class PresetScene implements Disposable {
    */
   readonly nightVision: NightVision;
   private disposed = false;
-  private compensation = 0;
   private meterAlways = false;
+  private exposureMeter!: ExposureMeter;
 
   /**
    * Attaches the scene's sky and post stack to `engine`. With `meter: true` the scene meters its own light before
@@ -261,33 +385,11 @@ export class PresetScene implements Disposable {
     return scene;
   }
 
-  private metering?: Promise<unknown>;
-  private meterPlugin?: string;
   // Starts or stops the per-frame meter for the current preset.
   private metering0(): void {
     const on = this.meterAlways || this.preset.meter !== undefined;
-    if (on && !this.meterPlugin) this.meterEachFrame();
-    else if (!on && this.meterPlugin) {
-      this.engine.removePlugin(this.meterPlugin);
-      this.meterPlugin = undefined;
-    }
-  }
-  private meterEachFrame(): void {
-    const name = `preset-scene-meter-${++meters}`;
-    this.engine.use({
-      name,
-      setup() {},
-      onPreUpdate: () => {
-        if (this.disposed) return;
-        this.nightVision.options.luminance = unitLuminance(this.sky.options.lighting?.intensity ?? 1);
-        // One reading at a time: a frame drawn while the last is read keeps the exposure it has.
-        if (this.metering) return;
-        this.metering = this.meter()
-          .catch((error: unknown) => this.engine.onError(error))
-          .finally(() => (this.metering = undefined));
-      },
-    });
-    this.meterPlugin = name;
+    if (on && !this.exposureMeter.running) this.exposureMeter.start();
+    else if (!on && this.exposureMeter.running) this.exposureMeter.stop();
   }
 
   private constructor(
@@ -297,10 +399,13 @@ export class PresetScene implements Disposable {
     this.bloom = new Bloom({ strength: preset.bloom.strength, threshold: preset.bloom.threshold });
     this.tonemap = new Tonemap({ ...preset.tonemap });
     this.nightVision = new NightVision({ luminance: unitLuminance(preset.day.intensity), fov: () => engine.camera.fov });
-    this.compensation = preset.meter?.compensation ?? 0;
     this.night(preset);
     this.post = PostStack.attach(engine, [this.bloom, this.tonemap]);
     this.sky = Sky.attach(engine, { ...dayPreset(preset.day), fog: this.fog(preset.fog) });
+    this.exposureMeter = new ExposureMeter(engine, this.sky, this.tonemap, {
+      compensation: preset.meter?.compensation ?? 0,
+      nightVision: this.nightVision,
+    });
   }
 
   // Night vision first in the extensions while the sun is below the horizon, out of them by day; others kept.
@@ -329,7 +434,7 @@ export class PresetScene implements Disposable {
     // A preset without a curve takes Tonemap's own, not the last preset's.
     if (p.tonemap.curve === undefined) delete this.tonemap.options.curve;
     this.preset = p;
-    this.compensation = p.meter?.compensation ?? 0;
+    this.exposureMeter.options.compensation = p.meter?.compensation ?? 0;
     this.night(p);
     this.metering0();
     return this;
@@ -352,25 +457,14 @@ export class PresetScene implements Disposable {
    */
   async meter({ signal }: { signal?: AbortSignal } = {}): Promise<number | undefined> {
     if (this.disposed) throw new MargoError('disposed', 'This PresetScene was disposed; attach a new one.');
-    const sky = await this.sky.irradiance([0, 1, 0], { signal });
-    if (!sky || this.disposed) return undefined;
-    const { direction: d, radiance: c } = this.engine.lighting,
-      length = Math.hypot(d[0], d[1], d[2]),
-      beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
-      level = [sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]] as [number, number, number],
-      // Tonemap takes -16 to 16 stops: a scene with no light (a moonless night with its dome turned off) holds the
-      // widest, as a meter at the end of its range, instead of throwing every frame.
-      y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2],
-      exposure = Math.max(-16, Math.min(16, (y > 0 ? meteredExposure(level) : Infinity) + this.compensation));
-    this.tonemap.options.exposure = exposure;
-    return exposure;
+    return this.exposureMeter.meter({ signal });
   }
 
   /** Removes the sky and the post stack from the engine. Safe to call twice. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    if (this.meterPlugin) this.engine.removePlugin(this.meterPlugin);
+    this.exposureMeter.dispose();
     this.sky.dispose();
     this.post.dispose();
   }

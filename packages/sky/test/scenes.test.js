@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS } from '../dist/day-presets.js';
-import { NIGHT_COMPENSATION, PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
+import { ExposureMeter, NIGHT_COMPENSATION, PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
 import { SUN_ILLUMINANCE } from '../dist/index.js';
 
 test('the scene presets pair each day preset with fog, bloom and a grade, frozen', () => {
@@ -129,4 +129,61 @@ test('a scene preset may name its display curve, checked before anything is atta
       () => PresetScene.attach(engine, curve(c)),
       (e) => !/Invalid scene preset/.test(e.message),
     );
+});
+
+// KB-SKY-NIGHTGAIN1 step 5: a page with its own sky and grade (the Fitzgerald page) exposed its night by eye (ev 1.5, a
+// sky gain and hand-set nits). ExposureMeter meters any sky as PresetScene meters its presets.
+test('KB-SKY-NIGHTGAIN1: ExposureMeter meters any sky and grade from the light on level ground, with its compensation', async () => {
+  const plugins = new Map(),
+    moonLux = 0.05,
+    engine = {
+      use(plugin) {
+        plugins.set(plugin.name, plugin);
+      },
+      removePlugin(name) {
+        plugins.delete(name);
+      },
+      onError(error) {
+        throw error;
+      },
+      // The moon 30 degrees up: its beam on level ground is moonLux x sin 30.
+      lighting: { direction: new Float32Array([0, 0.5, Math.sqrt(0.75), moonLux]), radiance: new Float32Array([1, 1, 1]) },
+    },
+    dome = 0.002,
+    sky = { options: { lighting: { intensity: SUN_ILLUMINANCE } }, irradiance: async () => [dome, dome, dome] },
+    tonemap = { options: { exposure: 0 } },
+    nightVision = { options: { luminance: 0 } };
+  const meter = new ExposureMeter(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION, nightVision });
+  assert.equal(meter.running, false);
+  const level = dome + (moonLux * 0.5) / Math.PI,
+    want = meteredExposure([level, level, level]) - 2;
+  assert.ok(Math.abs((await meter.meter()) - want) < 1e-6);
+  assert.ok(Math.abs(tonemap.options.exposure - want) < 1e-6);
+  assert.equal(nightVision.options.luminance, 1, 'one unit is a cd/m2 on the lux scale');
+  sky.options.lighting.intensity = 5;
+  meter.start();
+  assert.equal(meter.running, true);
+  assert.equal(plugins.size, 1);
+  const [plugin] = plugins.values();
+  plugin.onPreUpdate();
+  assert.ok(Math.abs(nightVision.options.luminance - SUN_ILLUMINANCE / 5) < 1e-9);
+  meter.options.compensation = 0;
+  await meter.meter();
+  assert.ok(Math.abs(tonemap.options.exposure - (want + 2)) < 1e-6);
+  // No light at all: the meter's end of range, not a throw every frame.
+  engine.lighting.direction[3] = 0;
+  sky.irradiance = async () => [0, 0, 0];
+  assert.equal(await meter.meter(), 16);
+  meter.stop();
+  assert.equal(plugins.size, 0);
+  meter.dispose();
+  meter.dispose();
+  await assert.rejects(() => meter.meter(), /disposed/);
+  assert.throws(() => meter.start(), /disposed/);
+  for (const bad of [-17, 17, Number.NaN, '2'])
+    assert.throws(() => new ExposureMeter(engine, sky, tonemap, { compensation: bad }), /compensation/);
+  const attached = ExposureMeter.attach(engine, sky, tonemap);
+  assert.equal(attached.running, true);
+  attached.dispose();
+  assert.equal(plugins.size, 0);
 });

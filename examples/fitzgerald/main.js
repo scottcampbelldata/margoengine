@@ -14,6 +14,7 @@ import { TAA } from '@margoengine/taa';
 import { Sky, SUN_ILLUMINANCE, groundIlluminance } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
+import { ExposureMeter, NIGHT_COMPENSATION } from '@margoengine/sky/scenes';
 import { reflection } from '@margoengine/sky/reflection';
 import { lighting } from '@margoengine/sky/lighting';
 import { Weather } from '@margoengine/sky/weather';
@@ -100,22 +101,22 @@ try {
     // gauge the shot files' focal lengths assume (fov = 2 atan(7 / mm)); apply() focuses on each frame's target.
     dof = new DOF({ aperture: 8, focalDistance: 300, filmGauge: 14 }),
     // The camera balanced for the ships' tungsten lamps in the storm's grey light (about 4,300 K), as night film was.
-    // Night is exposed night for night, as night cinematography does. Exposure is a stated choice, judged by eye on fz007
-    // and fz008 (round 11): ev 1.5, a stop and a half darker than round 10. At ev 3 the sea and sky read as an even
-    // mid blue, a dusk, not a night; at 1.5 the sky goes to a deep navy, the sea's faces keep their shape, and the contrast is
-    // left to the white water, spray and her lamps. The rod blue stays NightVision's own (0.25, 0.25): the painting mean
-    // (0.29, 0.28) read lavender grey at either exposure. A real camera would not see it: at ISO 3200, f/1.4 and 1/48 s (EV100 1.5,
-    // middle grey 0.37 cd/m2) the deck under a 52% moon through thick snow cloud (about 0.001 lx, 3e-4 cd/m2) sits about
-    // 10 stops down, black but for her lamps. No daylight is faked: the light is the moon's through the deck.
+    // Night is metered as dusk is, from the light there (KB-SKY-NIGHTGAIN1): an incident reading of what lights level
+    // ground under the deck (the moon through the overcast and the dome's light, sky/scenes ExposureMeter, the meter the
+    // scene presets use), set NIGHT_COMPENSATION (two stops) under it, the day-for-night practice (American
+    // Cinematographer Manual, "Day-for-Night"). Until 2026-11-30 the night took ev 1.5 judged by eye with the sky drawn
+    // 0.6 stops down and night vision keyed to 0.04 cd/m2 a unit by hand: three figures set by eye on one picture. The rod
+    // blue stays NightVision's own (0.25, 0.25): the painting mean (0.29, 0.28) read lavender grey.
+    nightVision = new NightVision({ luminance: Number(q.get('nits') ?? 1), blue: q.get('blue')?.split(',').map(Number), fov: () => engine.camera.fov }),
     tonemap = new Tonemap({
       curve: 'agx',
-      exposure: Number(q.get('ev') ?? (isNight ? 1.5 : duskEv)),
+      exposure: Number(q.get('ev') ?? duskEv),
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
       // What the eye sees at that light (@margoengine/tonemap/night: Jensen et al. 2000, Thompson, Shirley and Ferwerda
-      // 2002): the deck's 3e-4 cd/m2 against the sky's 0.008 in scene units makes a scene value of 1 about 0.04 cd/m2,
-      // so the lake goes to rod vision (one blue, the Purkinje shift, fine texture lost) and only her lamps keep colour.
-      extensions: isNight ? [new NightVision({ luminance: Number(q.get('nits') ?? 0.04), blue: q.get('blue')?.split(',').map(Number), fov: () => engine.camera.fov })] : [],
+      // 2002), keyed to the luminance a scene unit stands for (1 cd/m2 on the lux scale): the lake under the overcast moon
+      // goes to rod vision (one blue, the Purkinje shift, fine texture lost) and only her lamps keep colour.
+      extensions: isNight ? [nightVision] : [],
     }),
     stack = PostStack.attach(engine, [dof, bloom, tonemap]);
   TAA.attach(engine, { depth: () => stack.depthTexture });
@@ -127,7 +128,6 @@ try {
       sunDirection: sun.direction,
       timeScale: 0,
       turbidity: 8,
-      exposure: isNight ? -0.6 : 0,
       night: {
         zenithColor: [0.003, 0.004, 0.007],
         horizonColor: [0.012, 0.014, 0.018],
@@ -147,6 +147,9 @@ try {
     },
     { preetham, night, reflection, lighting },
   );
+  // The night's meter, before every frame (an `ev` in the address holds the exposure instead, and `nits` night vision).
+  if (isNight && !q.has('ev'))
+    ExposureMeter.attach(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION, nightVision: q.has('nits') ? undefined : nightVision });
   // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
   // to 400 m visibility inside them), each falling off over 250 to 600 m and ending at 1 mm/h, riding the 22 m/s wind of the deck.
   function squalls() {

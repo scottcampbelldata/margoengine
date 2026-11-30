@@ -9,6 +9,28 @@ import { Bloom, PostStack } from "@margoengine/post";
 import { Tonemap, TonemapCurve } from "@margoengine/tonemap";
 import { NightVision } from "@margoengine/tonemap/night";
 
+export class ExposureMeter implements Disposable {
+    readonly options: {
+        compensation: number;
+        nightVision?: NightVision;
+    };
+    constructor(engine: EngineKernel, sky: Sky, tonemap: Tonemap, { compensation, nightVision }?: ExposureMeterOptions);
+    static attach(engine: EngineKernel, sky: Sky, tonemap: Tonemap, options?: ExposureMeterOptions): ExposureMeter;
+    get running(): boolean;
+    start(): this;
+    stop(): this;
+    meter({ signal }?: {
+        signal?: AbortSignal;
+    }): Promise<number | undefined>;
+    dispose(): void;
+    [Symbol.dispose](): void;
+}
+
+export interface ExposureMeterOptions {
+    compensation?: number;
+    nightVision?: NightVision;
+}
+
 export const NIGHT_COMPENSATION = -2;
 
 export class PresetScene implements Disposable {
