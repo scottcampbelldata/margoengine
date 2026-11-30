@@ -2212,7 +2212,7 @@ test('SEA-15 shared sediment writers receive only accepted bed cuts and replay p
   const volumeMass = grainDensity * (1 - porosity);
   const acceptedMass = thickness * (4 / 3) * volumeMass;
   const ids = ['tracers', 'other-sediment'];
-  const setup = (fail) => {
+  const setup = (fail, secondBed) => {
     const terrain = new TerrainBed('bed', { sedimentWriters: [...ids].reverse() });
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(terrain, {
       columns: 1,
@@ -2234,7 +2234,7 @@ test('SEA-15 shared sediment writers receive only accepted bed cuts and replay p
         }),
       };
       world.add(tracer, {
-        bed: terrain.bed,
+        bed: index === 1 && secondBed ? secondBed : terrain.bed,
         water,
         horizontalDiffusivity: 0,
         verticalDiffusivity: 0,
@@ -2261,6 +2261,11 @@ test('SEA-15 shared sediment writers receive only accepted bed cuts and replay p
   };
   const close = (actual, expected) =>
     assert.ok(Math.abs(actual - expected) <= 8 * Number.EPSILON * volumeMass, `${actual} vs ${expected}`);
+  const differentFootprint = bedSurface({ columns: 1, rows: 1, width: 3, depth: 2, centre: [0, 0] }, new Float32Array(4).fill(floor));
+  const incompatible = setup({ value: false }, differentFootprint);
+  assert.throws(() => incompatible.world.advance(1), { code: 'unsupported', message: /use the live TerrainBed grid/ });
+  assert.deepEqual(incompatible.terrain.elevations(), new Float64Array(4).fill(floor));
+  assert.equal(incompatible.writers[1].budget.released, 0);
   const fail = { value: true };
   const { world, terrain, writers } = setup(fail);
   assert.throws(() => world.advance(1), /wash unavailable/);

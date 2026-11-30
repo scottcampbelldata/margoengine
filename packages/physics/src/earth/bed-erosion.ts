@@ -1,9 +1,22 @@
 import { MargoError } from '@margoengine/math/errors';
+import type { BedGrid } from '@margoengine/math/fields';
 import { regionWords } from '../world/memory.js';
 import type { FieldDescriptor, Port, Region, SolverHost, StepContext } from '../world/solver.js';
 
 /** Layout of a sediment request (deposit depths then erosion depths) and its erosion receipt. */
 export const BED_EROSION_LAYOUT = 1;
+
+export const BED_EROSION_GRID_FIELD: FieldDescriptor = {
+  name: 'bedErosion:grid',
+  kind: 'scalarSeries',
+  quantity: 'terrainGrid',
+  unit: 'mixed',
+  centring: 'cell',
+};
+
+export function bedErosionGrid(shape: Omit<BedGrid, 'cell'>): number[] {
+  return [shape.columns, shape.rows, shape.width, shape.depth, ...shape.centre];
+}
 
 /**
  * The sediment writer owns the request. TerrainBed owns its receipt. Both use nonnegative metres
@@ -32,18 +45,23 @@ export class BedErosion {
   private readonly receipts: readonly Receipt[];
   private readonly deposits: Float64Array;
   private readonly demand: Float64Array;
+  private readonly grid: Region;
 
   constructor(
     private readonly host: SolverHost,
     fields: readonly ReturnType<typeof bedErosionFields>[],
     count: number,
+    shape: Omit<BedGrid, 'cell'>,
   ) {
+    const coordinates = bedErosionGrid(shape);
+    this.grid = host.allocate('bed-erosion-grid', coordinates.length * 8, 'f64', BED_EROSION_LAYOUT);
+    (regionWords(host.memory, this.grid) as Float64Array).set(coordinates);
     this.receipts = fields.map((fields) => ({
       fields,
       region: host.allocate(fields.accepted.name, count * Float64Array.BYTES_PER_ELEMENT, 'f64', BED_EROSION_LAYOUT),
       next: new Float64Array(count),
     }));
-    this.states = this.receipts.map(({ region }) => region);
+    this.states = [this.grid, ...this.receipts.map(({ region }) => region)];
     this.deposits = new Float64Array(count);
     this.demand = new Float64Array(count);
   }
@@ -103,11 +121,14 @@ export class BedErosion {
   }
 
   ports(tick: number): Port[] {
-    return this.receipts.map(({ fields, region }) => ({
+    const cell = this.host.cell;
+    const ports = this.receipts.map(({ fields, region }) => ({
       field: fields.accepted.name,
       region,
       tick,
-      cell: this.host.cell,
+      cell,
     }));
+    ports.push({ field: BED_EROSION_GRID_FIELD.name, region: this.grid, tick, cell });
+    return ports;
   }
 }

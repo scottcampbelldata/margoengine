@@ -25,7 +25,7 @@ import type {
   SolverHost,
   StepContext,
 } from '../world/solver.js';
-import { BedErosion, bedErosionFields } from './bed-erosion.js';
+import { BED_EROSION_GRID_FIELD, BedErosion, bedErosionFields } from './bed-erosion.js';
 
 /** The registry field of the bed: vertex elevations, m, owned by {@link TerrainBed}. */
 export const BED_FIELD: FieldDescriptor = {
@@ -58,23 +58,29 @@ const ORIGIN: Cell = [0, 0, 0];
 
 /**
  * The number of vertices of a grid, `(columns + 1) * (rows + 1)`.
- * @throws RangeError for a grid that is not whole cells above zero, or a size that is not finite and above zero.
+ * @throws MargoError for a grid that is not whole cells above zero, or a size that is not finite and above zero.
  */
 export function bedVertexCount(shape: BedShape): number {
   const { columns, rows, width, depth, centre } = shape;
   if (!Number.isInteger(columns) || !Number.isInteger(rows) || columns < 1 || rows < 1)
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `A bed has whole numbers of cells from 1 up along x and z (got ${columns} by ${rows}); pass both.`,
     );
   if (!(width > 0) || !(depth > 0) || !Number.isFinite(width) || !Number.isFinite(depth))
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `A bed's width and depth are finite sizes above zero in metres (got ${width} by ${depth}); pass both in metres.`,
     );
   if (!centre || centre.length !== 2 || !centre.every(Number.isFinite))
-    throw new RangeError('A bed centre is [x, z], two finite metres from its cell origin; pass [0, 0] for the middle.');
+    throw new MargoError(
+      'unsupported',
+      'A bed centre is [x, z], two finite metres from its cell origin; pass [0, 0] for the middle.',
+    );
   const count = (columns + 1) * (rows + 1);
   if (!Number.isSafeInteger(count))
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `A bed of ${columns} by ${rows} cells has more vertices than a whole number can count; use fewer cells.`,
     );
   return count;
@@ -108,7 +114,8 @@ export function bedVertexAreas(shape: BedShape): Float64Array {
 export function bedVolume(shape: BedShape, elevations: ArrayLike<number>, datum = 0): number {
   const area = bedVertexAreas(shape);
   if (elevations.length !== area.length)
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `This bed has ${area.length} vertices and got ${elevations.length} elevations; pass one each.`,
     );
   let volume = 0;
@@ -149,7 +156,7 @@ class BedSurface implements Bed {
 
   sample(x: number, z: number, out: BedSample = { elevation: 0, normal: [0, 1, 0] }): BedSample {
     if (!Number.isFinite(x) || !Number.isFinite(z))
-      throw new RangeError(`A bed is sampled at finite metres (got ${x}, ${z}); pass a point.`);
+      throw new MargoError('unsupported', `A bed is sampled at finite metres (got ${x}, ${z}); pass a point.`);
     const { columns, rows, width, depth, centre } = this,
       h = this.source(),
       // Grid coordinates, clamped onto the grid so the bed continues at its border's elevation.
@@ -188,12 +195,13 @@ class BedSurface implements Bed {
 
 /**
  * A bed over plain elevations (a `Float32Array` or an array), for a reader that holds them itself.
- * @throws RangeError for a grid that is not valid, or elevations that are not one per vertex.
+ * @throws MargoError for a grid that is not valid, or elevations that are not one per vertex.
  */
 export function bedSurface(shape: BedShape, elevations: ArrayLike<number>, cell: Cell = ORIGIN): Bed {
   const count = bedVertexCount(shape);
   if (elevations.length !== count)
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `A bed of ${shape.columns} by ${shape.rows} cells has ${count} vertices; got ${elevations.length} elevations, so pass one each.`,
     );
   return new BedSurface(shape, cell, () => elevations);
@@ -202,18 +210,20 @@ export function bedSurface(shape: BedShape, elevations: ArrayLike<number>, cell:
 /**
  * A bed over a port of the field `bed` in the world's memory, read in place. It takes a fresh view when the memory has grown,
  * so it stays valid for the life of the world, and `cell` is the port's.
- * @throws RangeError for a port that is not f32 or not one elevation per vertex, or a layout this module does not know.
+ * @throws MargoError for a port that is not f32 or not one elevation per vertex, or a layout this module does not know.
  */
 export function bedFromPort(memory: WebAssembly.Memory, port: Port, shape: BedShape): Bed {
   const count = bedVertexCount(shape);
   if (port.field !== BED_FIELD.name)
-    throw new RangeError(`Port "${port.field}" is not the bed; pass the port of field "bed".`);
+    throw new MargoError('unsupported', `Port "${port.field}" is not the bed; pass the port of field "bed".`);
   if (port.region.layout !== BED_LAYOUT)
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `The bed port has layout ${port.region.layout}; this reader knows layout ${BED_LAYOUT}, so update the reader or the bed to the same version.`,
     );
   if (port.region.type !== 'f32' || port.region.byteLength !== count * 4)
-    throw new RangeError(
+    throw new MargoError(
+      'unsupported',
       `The bed port holds ${port.region.byteLength} bytes of ${port.region.type}; a ${shape.columns} by ${shape.rows} bed is ${count} f32 elevations, so pass the shape the bed was made with.`,
     );
   return new BedSurface(shape, port.cell, bedRows(memory, port.region));
@@ -291,6 +301,7 @@ export class TerrainBed implements Solver<TerrainBedParams> {
       fields: [
         { field: BED_FIELD, access: 'write' },
         { field: BED_CHANGE_FIELD, access: 'write' },
+        ...(this.sedimentFields.length ? [{ field: BED_EROSION_GRID_FIELD, access: 'write' as const }] : []),
         ...this.sedimentFields.flatMap(({ request, accepted }) => [
           { field: request, access: 'read' as const },
           { field: accepted, access: 'write' as const },
@@ -316,7 +327,8 @@ export class TerrainBed implements Solver<TerrainBedParams> {
       what: string,
     ): void => {
       if (typeof source !== 'function' && source.length !== count)
-        throw new RangeError(
+        throw new MargoError(
+          'unsupported',
           `A ${columns} by ${rows} bed has ${count} vertices; ${what} has ${source.length} values, one each is needed.`,
         );
       for (let c = 0; c <= columns; c++)
@@ -326,7 +338,8 @@ export class TerrainBed implements Solver<TerrainBedParams> {
               typeof source === 'function'
                 ? source(centre[0] - width / 2 + (width * c) / columns, centre[1] - depth / 2 + (depth * r) / rows)
                 : source[i]!;
-          if (!Number.isFinite(value)) throw new RangeError(`${what} at vertex ${i} is ${value}; pass finite metres.`);
+          if (!Number.isFinite(value))
+            throw new MargoError('unsupported', `${what} at vertex ${i} is ${value}; pass finite metres.`);
           into[i] = value;
         }
     };
@@ -334,11 +347,15 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     evaluate(params.elevations, start, 'the elevations');
     const floor = new Float64Array(count).fill(Number.NEGATIVE_INFINITY);
     if (this.sedimentFields.length && params.bedrock === undefined)
-      throw new MargoError('unsupported', 'Shared sediment needs a finite mobile bed. Supply bedrock below the starting elevations.');
+      throw new MargoError(
+        'unsupported',
+        'Shared sediment needs a finite mobile bed. Supply bedrock below the starting elevations.',
+      );
     if (params.bedrock !== undefined) evaluate(params.bedrock, floor, 'the bedrock');
     for (let i = 0; i < count; i++)
       if (start[i]! < floor[i]!)
-        throw new RangeError(
+        throw new MargoError(
+          'unsupported',
           `The bed starts below its bedrock at vertex ${i} (${start[i]} m against ${floor[i]} m); lower the bedrock.`,
         );
     this.elevation = host.allocate('elevation', count * 8, 'f64', BED_LAYOUT);
@@ -351,7 +368,7 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     this.words(this.elevation).set(start);
     this.words(this.bedrock).set(floor);
     this.words(this.heights).set(start);
-    if (this.sedimentFields.length) this.erosion = new BedErosion(host, this.sedimentFields, count);
+    if (this.sedimentFields.length) this.erosion = new BedErosion(host, this.sedimentFields, count, shape);
   }
 
   step(context: StepContext, _dt: number): void {
@@ -396,12 +413,16 @@ export class TerrainBed implements Solver<TerrainBedParams> {
     }
     const added = regionWords(this.host.memory, sum.region);
     if (added.length !== this.count)
-      throw new RangeError(
+      throw new MargoError(
+        'unsupported',
         `Contributions to "bedChange" have ${added.length} values; this bed has ${this.count} vertices, so make each BedChange on the bed's own grid.`,
       );
     for (let i = 0; i < this.count; i++) {
       if (!Number.isFinite(added[i]!))
-        throw new RangeError(`A contribution to "bedChange" is ${added[i]} at vertex ${i}; contribute finite metres.`);
+        throw new MargoError(
+          'unsupported',
+          `A contribution to "bedChange" is ${added[i]} at vertex ${i}; contribute finite metres.`,
+        );
       pending[i] = added[i]!;
     }
   }

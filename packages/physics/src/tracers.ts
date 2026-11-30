@@ -36,7 +36,7 @@ import { oneMinusExp } from './ageing/processes.js';
 import { SWIM_WAKE_FIELD, SWIM_WAKE_LAYOUT, SWIM_WAKE_WORDS } from './life/wake.js';
 import { tracerError } from './tracer-errors.js';
 import type { TracerRandomKernel } from './tracer-random-kernel.js';
-import { bedErosionFields } from './earth/bed-erosion.js';
+import { BED_EROSION_GRID_FIELD, bedErosionFields } from './earth/bed-erosion.js';
 import { BED_CHANGE_FIELD } from './earth/bed.js';
 import { SharedTracerBedExchange, TracerBedExchange } from './tracer-bed.js';
 import { type BedWashGrid, bedWashGrid, type TracerBedWash } from './tracer-bed-wash.js';
@@ -575,6 +575,7 @@ export class TracerSolver implements Solver<TracerParams> {
           ? [
               { field: shared.request, access: 'write' as const },
               { field: shared.accepted, access: 'read' as const },
+          { field: BED_EROSION_GRID_FIELD, access: 'read' as const },
             ]
           : []),
         // The cargo leaving damaged hulls, when a hull solver writes it.

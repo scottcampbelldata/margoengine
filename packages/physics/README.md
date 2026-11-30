@@ -6014,7 +6014,8 @@ console.log(developed > submergedJetWallShear(jet, 0.185)); // true
 
 Use `TracerSolver.withSharedBed(id, { porosity })` when two sediment sources work the same terrain.
 Put their ids in `TerrainBed`'s `sedimentWriters` option and provide the floor as `bedrock`. Supply the same
-`TerrainBed.bed` to each writer. Use its `bedWash` settings or pass `bedJets: true` in `withSharedBed` options
+`TerrainBed.bed` to each writer. Requests must match that grid's dimensions, footprint and origin.
+Use its `bedWash` settings or pass `bedJets: true` in `withSharedBed` options
 to connect a swimmer. The optional `bedJets` flag defaults to false. Porosity is required and
 ranges from zero to less than one. The terrain's floor replaces `bedJets.mobileLayer` in this mode.
 

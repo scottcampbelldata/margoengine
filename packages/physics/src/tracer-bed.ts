@@ -1,5 +1,10 @@
 import type { Bed } from '@margoengine/math/fields';
-import { BED_EROSION_LAYOUT, type bedErosionFields } from './earth/bed-erosion.js';
+import {
+  BED_EROSION_GRID_FIELD,
+  BED_EROSION_LAYOUT,
+  type bedErosionFields,
+  bedErosionGrid,
+} from './earth/bed-erosion.js';
 import { BedChange, bedVertexAreas } from './earth/bed.js';
 import { tracerError } from './tracer-errors.js';
 import { regionWords } from './world/memory.js';
@@ -108,6 +113,7 @@ export class SharedTracerBedExchange extends BedFootprint {
   private readonly volumeMass: Float64Array;
   private readonly request: Region;
   private readonly pending: Region;
+  private readonly grid: readonly number[];
 
   constructor(
     private readonly host: SolverHost,
@@ -117,6 +123,7 @@ export class SharedTracerBedExchange extends BedFootprint {
     private readonly fields: ReturnType<typeof bedErosionFields>,
   ) {
     super(bed);
+    this.grid = bedErosionGrid(bed);
     this.volumeMass = bedVertexAreas(bed).map((area) => {
       const mass = bulkDensity * area;
       if (!(mass > 0 && Number.isFinite(mass)))
@@ -180,6 +187,19 @@ export class SharedTracerBedExchange extends BedFootprint {
     dz: number,
     emit: (x: number, y: number, z: number, accepted: number) => void,
   ): void {
+    const grid = context.inputs.get(BED_EROSION_GRID_FIELD.name);
+    if (
+      !grid ||
+      grid.region.type !== 'f64' ||
+      grid.region.layout !== BED_EROSION_LAYOUT ||
+      grid.region.byteLength !== this.grid.length * 8 ||
+      !grid.cell.every((value, axis) => value === this.bed.cell[axis]) ||
+      !this.words(grid.region).every((value, index) => value === this.grid[index])
+    )
+      throw tracerError(
+        'unsupported',
+        'Shared sediment must use the live TerrainBed grid. Pass that terrain’s bed to every writer.',
+      );
     if (this.writtenTick < 0) return;
     const accepted = this.accepted(context.inputs.get(this.fields.accepted.name));
     if (!accepted || this.writtenTick !== context.tick - 1)
