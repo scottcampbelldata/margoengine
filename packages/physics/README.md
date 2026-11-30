@@ -4551,6 +4551,30 @@ const sea = new SpectralSea({waves: field, across: {min: [-1000, -1000], max: [1
 console.log(sea.sample(-900, 0, 2).height, sea.sample(900, 0, 2).height);
 ```
 
+**Waves riding a current.** With `ride: true` (default false) and a `current`, the spectrum is the sea the water at `at`
+carries: each wave's frequency is its intrinsic one, and at a fixed place it runs at the Doppler-shifted omega = sigma +
+k . U (Bretherton and Garrett 1968; Jonsson 1990), U the current's horizontal velocity at `at` read by `refresh()` (50 m/s
+at most). The whole sea drifts with the water (every query is the still sea's at x - U t, order 2 and choppiness too),
+the current is in the water's velocity, an `across` grid stays where it is, and the native kernel gives the same bits
+(`tests/sea-ride.test.js`). Without `ride` a current only adds its velocity to the water's.
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = jonswap({height: 2, period: 8, direction: 0}, {
+  frequencies: Float64Array.from({length: 24}, (_, i) => 0.05 * 12 ** (i / 23)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(24 * 24),
+  depth: Infinity,
+  density: 1025,
+});
+// A 1.5 m/s tidal stream along +x.
+const current = {medium: 'water' as const, cell: [0, 0, 0] as const, sample: (x: number, y: number, z: number, t: number, out = {velocity: [0, 0, 0] as [number, number, number], density: 1025, temperature: 288.15}) => ((out.velocity[0] = 1.5), out)};
+const sea = new SpectralSea({waves: spectrum, current, ride: true});
+console.log(sea.sample(10, 0, 4).height, sea.sample(10, 0, 4).velocity);
+```
+
 **Native sums and many places at once.** `await SpectralSea.load(options, {threads?, signal?})` makes the same sea with
 its sums in Rust/Wasm SIMD (a lazily loaded 8 KB module): the linear waves, a choppy sea's particle search and an order-2
 sea's pair sum, two pairs to an f64x2 lane. Every query gives the bits `new SpectralSea(options)` gives

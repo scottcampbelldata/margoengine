@@ -14000,6 +14000,26 @@ exercise the same public bake as imported and procedural hulls.
   the sea of its own spectrum to 1e-12, a uniform field the sea with no grid, amplitudes the exact bilinear blend, and the
   normal the central difference of the height to its derived truncation bound (`tests/sea-across.test.js`). No other
   engine's or library's code was read.
+- **Waves riding a current (`SpectralSea` `ride`, 2026-11-29, Claude laptop, P10 point 3 piece 2a, a uniform current)**:
+  written from the kinematics of waves on a current, in which a wave's frequency in the water's frame, sigma, keeps the
+  dispersion relation and a fixed observer sees the Doppler-shifted omega = sigma + k . U: F. P. Bretherton and
+  C. J. R. Garrett, "Wavetrains in inhomogeneous moving media", Proceedings of the Royal Society A 302, 529-554, 1968
+  (https://doi.org/10.1098/rspa.1968.0034, eq. 2.4 and sec. 3 for a uniform medium); D. H. Peregrine, "Interaction of
+  water waves and currents", Advances in Applied Mechanics 16, 9-117, 1976 (https://doi.org/10.1016/S0065-2156(08)70087-5,
+  sec. 2, the absolute and intrinsic frequencies); I. G. Jonsson, "Wave-current interactions", in The Sea 9A (Ocean
+  Engineering Science), B. Le Mehaute and D. M. Hanes (eds.), Wiley, 65-120, 1990 (sec. 2, the uniform current). For a
+  uniform current the waves and the water move as one, so the sea in the earth's frame is the still sea at x - U t
+  (Galilean invariance of the potential flow; its second-order bound waves too, whose coefficients depend on the
+  intrinsic frequencies alone), and the orbital velocity is the intrinsic one plus U. Here each wave's phase at a time is
+  its seeded phase less (k . U) t, worked out once a query (and once a native job), so every query path, order 2 and the
+  choppy particle search included, sums the moving sea without change. Compared and not taken: putting the Doppler shift
+  in each wave's frequency row (it is also the orbital velocity's rate, which must stay sigma) and moving the query place
+  by -U t (it would carry an `across` grid away with the water). The spectrum is taken as the waves at `at` in the
+  water's frame, as a wave model on a current carries the action spectrum in intrinsic frequency (SWAN, the WAMDI
+  group's WAM, Komen et al. 1994), so a spectrum with no current is read unchanged. The varying current (refraction,
+  wave action, blocking) is piece 2b. The checks: the Galilean identity at order 1, 2 and choppy to the derived rounding
+  bound of the two phase sums, a lone wave's phase turning at sigma + k . U with, against and across the current, and the
+  native kernel's bits (`tests/sea-ride.test.js`). No other engine's or library's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

@@ -147,6 +147,15 @@ export interface SpectralSeaOptions {
   seed?: number;
   /** A current: a flow field of water added to the waves' motion (default none). */
   current?: FlowField;
+  /**
+   * The waves ride the current (default false; needs `current`): the spectrum is the sea as the water at `at` carries
+   * it, each wave's frequency its intrinsic one, sigma, and at a fixed place each wave runs at its Doppler-shifted
+   * frequency omega = sigma + k . U, U the current's horizontal velocity at `at` (read at the still-water level at t = 0
+   * by `refresh()`, 50 m/s at most). The waves drift with the water as one sea: every query is the still sea's at x - U t
+   * (Galilean, so order 2 and choppiness ride too) with U in the water's velocity, while an `across` grid stays put.
+   * Without it the current only adds its velocity to the water's.
+   */
+  ride?: boolean;
   /** Gravity's magnitude, m/s^2 (default the world's, as the wave solver uses). */
   gravity?: number;
   /** The water's temperature, K, when no current gives one (default 288.15). */
@@ -273,6 +282,8 @@ export interface SeaGrid {
 
 /** The most node amplitudes a sea's grid holds (nodes times waves). */
 const MAX_GRID = 4_194_304;
+// The fastest current a sea rides, m/s: the swiftest ocean and tidal currents run under 6 m/s (the Saltstraumen maelstrom).
+const MAX_RIDE = 50;
 
 /** Refuses a spectrum that is not a finite grid of energies, or whose depth or density is out of range. */
 function checkSpectrum(s: WaveSpectrumSample): void {
@@ -383,6 +394,11 @@ export class SpectralSea implements SeaSurface {
   private k = new Float64Array(0);
   private omega = new Float64Array(0);
   private phase = new Float64Array(0);
+  // `ride`: each wave's seeded phase and its Doppler shift k . U, rad/s; `phase` is then the phase at the time localize
+  // last set, basePhase - k . U t (basePhase itself without ride).
+  private basePhase = new Float64Array(0);
+  private doppler?: Float64Array;
+  private readonly rides: boolean;
   // Each wave's dynamic pressure over the hydrostatic, omega^2 / (g k tanh(k D)): 1 + (T / rho) k^2 / g (1 with no tension).
   private lift = new Float64Array(0);
   // Each wave's coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)), 1 in deep water.
@@ -473,7 +489,12 @@ export class SpectralSea implements SeaSurface {
       order = 1,
       choppiness = 0,
       across,
+      ride = false,
     } = options ?? ({} as never);
+    if (typeof ride !== 'boolean') throw seaError(`A sea's ride is true or false (got ${ride}); pass a boolean.`);
+    if (ride && current === undefined)
+      throw seaError('A sea rides the current it is given; pass `current` (a flow field of water), or leave out `ride`.');
+    this.rides = ride;
     if (!(choppiness >= 0 && choppiness <= 1))
       throw seaError(`A sea's choppiness is 0 to 1 (got ${choppiness}); 1 is linear theory's own surface particles.`);
     if (choppiness > 0 && order === 2)
@@ -664,7 +685,8 @@ export class SpectralSea implements SeaSurface {
       kz: this.kz,
       k: this.k,
       omega: this.omega,
-      phase: this.phase,
+      phase: this.basePhase,
+      doppler: this.doppler,
       coth: this.coth,
       lift: this.lift,
       count: this.count,
@@ -697,7 +719,7 @@ export class SpectralSea implements SeaSurface {
       const o = this.one(1, x, z, 0, t);
       h = o[2]! + o[11]!;
     } else {
-      this.localize(x, z);
+      this.localize(x, z, t);
       this.label(x, z, t);
       const px = this.lx,
         pz = this.lz;
@@ -749,7 +771,7 @@ export class SpectralSea implements SeaSurface {
       h = 0,
       bound = 0,
       second = 0;
-    this.localize(x, z);
+    this.localize(x, z, t);
     if (this.native) {
       const o = this.one(2, x, z, y, t);
       h = o[2]!;
@@ -852,7 +874,7 @@ export class SpectralSea implements SeaSurface {
       throw seaError(`waveComponents takes a finite time within ${LATEST} s (got ${t}); pass seconds.`);
     if (!(Math.abs(place?.[0]) <= FARTHEST && Math.abs(place?.[1]) <= FARTHEST))
       throw seaError(`waveComponents draws the sea at a finite [x, z] within ${FARTHEST} m of the cell; pass one.`);
-    this.localize(place[0], place[1]);
+    this.localize(place[0], place[1], t);
     for (let i = 0; i < n; i++) {
       const phase = this.phase[i]! - this.omega[i]! * t;
       out[4 * i] = this.kx[i]!;
@@ -1430,14 +1452,16 @@ export class SpectralSea implements SeaSurface {
     }
     const [cut, paired] = this.waveOrder === 2 ? this.boundCut(s, shaped) : [0, 0];
     // A native sea makes its room before the sea changes, so a sea too large for Wasm memory is refused unchanged.
-    this.native?.reserve(nf * nd, paired, nodes * nf * nd);
+    this.native?.reserve(nf * nd, paired, nodes * nf * nd, this.rides);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
     if (this.amp.length !== nf * nd) {
-      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'phase', 'lift', 'coth'] as const)
+      for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'basePhase', 'lift', 'coth'] as const)
         this[name] = new Float64Array(nf * nd);
       this.bins = new Int32Array(nf * nd);
+      this.phase = this.rides ? new Float64Array(nf * nd) : this.basePhase;
+      if (this.rides) this.doppler = new Float64Array(nf * nd);
     }
     const dtheta = TWO_PI / nd,
       capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0,
@@ -1482,7 +1506,7 @@ export class SpectralSea implements SeaSurface {
         this.kx[n] = k * cos(theta);
         this.kz[n] = k * sin(theta);
         this.omega[n] = TWO_PI * f;
-        this.phase[n] = (TWO_PI * random[0]!) / 4294967296;
+        this.basePhase[n] = (TWO_PI * random[0]!) / 4294967296;
         n++;
       }
       // The bins run up in frequency, so the waves of the bins up to the cut come first.
@@ -1490,6 +1514,17 @@ export class SpectralSea implements SeaSurface {
     }
     this.count = n;
     this.bound = bound;
+    if (this.doppler) {
+      // The current the waves ride, at `at` on the still water at t = 0: each wave's Doppler shift k . U.
+      const u = this.current!.sample(this.at[0], 0, this.at[1], 0, this.flow).velocity,
+        ux = u[0],
+        uz = u[2];
+      if (!(Math.hypot(ux, uz) <= MAX_RIDE))
+        throw seaError(
+          `A sea rides a current of at most ${MAX_RIDE} m/s across the surface (got [${ux}, ${uz}] at \`at\`); pass a current in m/s.`,
+        );
+      for (let w = 0; w < n; w++) this.doppler[w] = this.kx[w]! * ux + this.kz[w]! * uz;
+    }
     if (g) {
       // Each node's amplitude of each wave over the wave's own (its tallest node's), 0 to 1.
       const nb = nf * nd;
@@ -1510,11 +1545,16 @@ export class SpectralSea implements SeaSurface {
   }
 
   /**
-   * With `across`, the waves' amplitudes at (x, z) into amps, their share of amp and their x and z slopes: the bilinear
+   * Riding a current, the waves' phases at time t (see `ride`). With `across`, the waves' amplitudes at (x, z) into
+   * amps, their share of amp and their x and z slopes: the bilinear
    * blend of the four nodes around the place (the nearest edge's beyond the grid, with no slope across it). Nothing
    * without a grid, where amps is amp. The native kernel's `localize` does the same sums.
    */
-  private localize(x: number, z: number): void {
+  private localize(x: number, z: number, t: number): void {
+    // Riding a current, each wave's phase at t: its seeded phase less its Doppler shift's turn, so kx x + kz z - sigma t +
+    // phase is the wave's phase at the absolute frequency (the native kernel's `ride` does the same sums).
+    if (this.doppler)
+      for (let i = 0; i < this.count; i++) this.phase[i] = this.basePhase[i]! - this.doppler[i]! * t;
     const g = this.grid;
     if (!g) return;
     const n = this.count,
@@ -1587,7 +1627,7 @@ export class SpectralSea implements SeaSurface {
    * height and slopes.
    */
   private surfaceSums(x: number, z: number, t: number, v: Float64Array): void {
-    this.localize(x, z);
+    this.localize(x, z, t);
     this.label(x, z, t);
     const px = this.lx,
       pz = this.lz;
@@ -1848,7 +1888,7 @@ export class SpectralSea implements SeaSurface {
       let zx = 0,
         zz = 0,
         zw = 0;
-      this.localize(x, z);
+      this.localize(x, z, t);
       for (let n = 0; n < this.count; n++) {
         const a = this.amps[n]!,
           kx = this.kx[n]!,

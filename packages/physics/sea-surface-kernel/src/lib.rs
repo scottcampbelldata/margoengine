@@ -60,7 +60,8 @@ struct Job {
     points: *const f64,
     out: *mut f64,
     /// Per part, `2 bound` numbers: the bound waves' cos and sin at the point; with a grid then `4 count`: the
-    /// place's amplitudes, their shares of the waves' and their x and z slopes.
+    /// place's amplitudes, their shares of the waves' and their x and z slopes; riding a current then `count`: the
+    /// waves' phases at the job's time.
     scratch: *mut f64,
     work: *mut Work,
     count: u32,
@@ -70,7 +71,8 @@ struct Job {
     /// A sea's `across` grid or null: nx, nz, x0, z0, dx, dz, then each node's amplitude of each wave over the wave's
     /// (node-major, `count` a node).
     grid: *const f64,
-    _pad: u32,
+    /// A sea riding a current (surface.ts `ride`) or null: each wave's Doppler shift k . U, rad/s (`count` numbers).
+    ride: *const f64,
 }
 
 /// Work one part did: points, linear wave terms (label steps included), pair terms and the pair terms done in lanes.
@@ -629,10 +631,19 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
     let row = |at: usize| Row(unsafe { job.waves.add(at * n) } as *mut f64);
     let plus = Row(job.pairs as *mut f64);
     let grid = !job.grid.is_null();
-    let stride = 2 * b + if grid { 4 * n } else { 0 };
+    let ride = !job.ride.is_null();
+    let stride = 2 * b + if grid { 4 * n } else { 0 } + if ride { n } else { 0 };
     let c = Row(unsafe { job.scratch.add(stride * part) });
     let s = Row(unsafe { c.0.add(b) });
     let local = Row(unsafe { c.0.add(2 * b) });
+    let phases = Row(unsafe { local.0.add(if grid { 4 * n } else { 0 }) });
+    if ride {
+        // surface.ts `localize`: each wave's phase at the job's time, its seeded phase less its Doppler shift's turn.
+        let (base, shift, mut into) = (row(5), Row(job.ride as *mut f64), phases);
+        for i in 0..n {
+            into[i] = base[i] - shift[i] * job.time;
+        }
+    }
     let sea = Sea {
         t: job.time,
         chop: job.chop,
@@ -645,7 +656,7 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         kz: row(2),
         k: row(3),
         omega: row(4),
-        phase: row(5),
+        phase: if ride { phases } else { row(5) },
         coth: row(6),
         lift: row(7),
         plus,

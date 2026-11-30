@@ -89,6 +89,7 @@ export interface SpectralSeaOptions {
     across?: SeaGrid;
     seed?: number;
     current?: FlowField;
+    ride?: boolean;
     gravity?: number;
     temperature?: number;
     surfaceTension?: number;

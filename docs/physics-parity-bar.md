@@ -485,8 +485,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   Garrett 1968; Jeschke et al. 2018's amplitude field), so one continuous sea is calm in a bay and rough beyond it, at
   order 1 and 2, choppy or not, natively with the TypeScript bits (`tests/sea-across.test.js`: a node's sea is its own
   spectrum's to 1e-12, a uniform field the sea with no grid, the exact bilinear amplitudes, the normal the height's
-  central difference to its derived bound). Open: currents (Doppler shift and wave-current refraction) and more spectrum
-  families (Pierson-Moskowitz, TMA, Ochi-Hubble, Torsethaugen, Bretschneider, Donelan's spread).
+  central difference to its derived bound). Piece 2a (2026-11-29): `ride: true` makes the waves ride a uniform current,
+  each Doppler-shifted to sigma + k . U at a fixed place (Bretherton and Garrett 1968; Peregrine 1976; Jonsson 1990), the
+  sea the still sea at x - U t at order 1 and 2 and choppy, natively with the TypeScript bits (`tests/sea-ride.test.js`).
+  Open: refraction, wave action and blocking over a varying current (piece 2b) and more spectrum families
+  (Pierson-Moskowitz, TMA, Ochi-Hubble, Torsethaugen, Bretschneider, Donelan's spread).
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript
