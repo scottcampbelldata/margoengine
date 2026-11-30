@@ -193,6 +193,11 @@ fn scatterCrownLit(at:vec3f,card:vec4f,out:vec3f,l:vec3f)->f32 {
  let t=scatterCrownSun(card.xyz,at,material[${slot}],m.y)*exp(-m.x*max(-dot(out,l),0.0));
  return mix(t,select(0.0,1.0,card.w<t),smoothstep(2.0,8.0,px));
 }
+fn scatterCrownSide(p:vec3f,eye:vec3f,blend:vec3f)->vec3f {
+ let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,eye-p)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));
+ let n=normalize(blend);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let b=face+2.0*dot(n,side)*n-side;
+ return select(face,normalize(b),dot(b,b)>1e-6);
+}
 fn scatterCrownSees(p:vec3f,v:vec3f,crown:vec3f,at:vec3f,turn:vec4f,r:vec3f)->f32 {
  let c=cross(dpdx(p),dpdy(p));let face=c*(select(-1.0,1.0,dot(c,v)>=0.0)*inverseSqrt(max(dot(c,c),1e-37)));
  let n=normalize(crown);let side=face*select(-1.0,1.0,dot(face,n)>=0.0);let out=2.0*dot(n,side)*n-side;
@@ -207,6 +212,11 @@ fn scatterCrownSees(p:vec3f,v:vec3f,crown:vec3f,at:vec3f,turn:vec4f,r:vec3f)->f3
  * array is grown to hold: the card's own normal turned into the world, the sun in the instance's own frame with the
  * clump's number (one per clump cell of the vertex, the same every frame), the point in that frame, and the instance's
  * turn (its yaw's cosine and sine, its up axis's x and z). A shader without the leaf light keeps its text.
+ *
+ * A card's shading normal is the even blend of the face the viewer sees and the way out of its mass, from either side
+ * (`scatterCrownSide`): the way out is the stored normal mirrored about its own face, as `leafStage` reads it. A double-
+ * sided draw's flipped normal turned a card seen from behind into its mass, so a crown's outer cards seen from their
+ * other side shaded as if they faced its centre and missed the sun that lights their side (KB-SCATTER-CROWNBACK1).
  *
  * The sky's reflection (`margoAmbient`, Sky's split sum) is dimmed as the sun is, along the reflected ray: a leaf
  * mirrors the sky it sees, and inside a crown that ray crosses the crown's own leaves (Beer-Lambert over the envelope's
@@ -244,6 +254,10 @@ export function crownLightStage(code: string, location: number, slot: number): s
     code.slice(start, at).replace(end, line + 'return o;\n}') +
     code
       .slice(at)
+      .replace(
+        'normalize(i.normal)*select(-1.0,1.0,facing)',
+        'scatterCrownSide(i.position,frame.eye.xyz,i.normal)',
+      )
       .replace(
         /let margoAmbient=skyLighting\(n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
         (sky, rough: string, rest: string) =>

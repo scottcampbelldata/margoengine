@@ -766,6 +766,13 @@ them from the drawn tree, `ConiferLevels.crown` (`/conifers`) from the conifer's
 clumping and needle density, and the biome forests pass them. Leave it unset for single leaves, fronds and shrubs:
 they take no crown term. Needs `leafTransmission`.
 
+With `crownLight` a card shades from either side with the even blend of the face the viewer sees and the way out of
+its mass (the stored normal mirrored about its own face), as Peterson and Lee's aggregate normals ("Simplified tree
+lighting using aggregate normals", SIGGRAPH 2006 Sketches, https://doi.org/10.1145/1179849.1179908) take it for each
+leaf. A double-sided draw's flip turned a card seen from behind into its mass, so outer cards seen from their other
+side shaded as if they faced the crown's centre (KB-SCATTER-CROWNBACK1). A card whose face is its way out (a far
+board) keeps the flip.
+
 The sky a leaf mirrors is dimmed the same way. Under an attached `Sky` the ambient light is its split sum, and the
 contact stage's sky factor is the mean over the hemisphere, so a shaded leaf deep in a crown mirrored the open sky its
 own crown hides and read steel blue (KB-SCATTER-LEAFSKYSPEC1). With `crownLight` the specular part of that sum keeps

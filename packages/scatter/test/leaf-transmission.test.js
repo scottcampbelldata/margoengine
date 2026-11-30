@@ -120,6 +120,40 @@ test("a crown's own leaves between the sun and a leaf dim its leaf light, from t
   assert.doesNotMatch(lit(leaves), /crown/);
 });
 
+test('a crown card seen from behind shades with its seen face blended with its way out, not into its mass (KB-SCATTER-CROWNBACK1)', () => {
+  // Measured 2026-11-29 on the temperate meadow's 5 degree telephoto of open-grown oaks (sun behind the camera): with
+  // the double-sided flip, a card seen from behind shaded with -(face + out), turned into its mass; the near crown's
+  // median over the grey ball's sunlit pole rose from 0.0218 to 0.0242 and its p90 over the sky from 0.147 to 0.157.
+  const code = lit({ ...leaves, crownLight: crown });
+  assert.match(code, /let n=scatterPerturb\(scatterCrownSide\(i\.position,frame\.eye\.xyz,i\.normal\),/);
+  assert.doesNotMatch(code, /let n=scatterPerturb\(normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\),/);
+  assert.match(code, /let b=face\+2\.0\*dot\(n,side\)\*n-side;\n return select\(face,normalize\(b\),dot\(b,b\)>1e-6\);/);
+  // Leaf cards without a crown keep core's flip.
+  assert.match(lit(leaves), /normalize\(i\.normal\)\*select\(-1\.0,1\.0,facing\)/);
+  // The same sums on the CPU: a card's stored normal n = (front + out) / |front + out|. From the front the result is n;
+  // from behind it leans out of the mass where the flip leaned in, for cards of every turn against their way out.
+  const add = (a, b, k = 1) => a.map((v, j) => v + k * b[j]),
+    dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    unit = (a) => a.map((v) => v / Math.hypot(...a)),
+    side = (face, n) => {
+      const s = dot(face, n) >= 0 ? face : face.map((v) => -v),
+        b = add(face, add(n.map((v) => 2 * dot(n, s) * v), s, -1));
+      return dot(b, b) > 1e-6 ? unit(b) : face;
+    };
+  for (let k = 0; k < 64; k++) {
+    const a = (k * 2.399963) % (2 * Math.PI),
+      out = unit([Math.cos(a), 0.3 * Math.sin(3 * a), Math.sin(a)]),
+      front = unit([Math.cos(a + 1.3 + k / 40), 0.6 - k / 64, Math.sin(a + 1.3 + k / 40)]),
+      f = dot(front, out) >= 0 ? front : front.map((v) => -v),
+      n = unit(add(f, out)),
+      back = f.map((v) => -v);
+    assert.ok(Math.hypot(...add(side(f, n), n, -1)) < 1e-9, `card ${k}: the front keeps its normal`);
+    const seen = side(back, n);
+    assert.ok(dot(seen, out) >= -1e-9 && dot(seen, back) >= -1e-9, `card ${k}: the back leans out, toward its viewer`);
+    if (dot(f, out) < 0.999) assert.ok(dot(n.map((v) => -v), out) < 0, `card ${k}: the old flip leaned into the mass`);
+  }
+});
+
 test("a crown leaf's sky reflection is dimmed along its reflected ray through the crown (KB-SCATTER-LEAFSKYSPEC1)", () => {
   // Under an attached Sky, the ambient is its split sum. A shaded leaf inside a crown mirrored the open sky its own
   // crown hides (the contact stage's factor is the hemisphere's mean, not the reflected ray's), so shaded oak leaves
