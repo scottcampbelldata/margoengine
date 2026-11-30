@@ -12002,6 +12002,34 @@ The low camera check isolates the original band mechanism. The original film sti
   multiplier from the last substep (Catto 2005) erupts (1.65 heights in 0.5 s, with or without artificial
   pressure). Next: find the jitter source in the converged sweep (contacts' position clamp, the unilateral clamp
   near rest), then pick small steps or the sweep with a documented cost.
+- **Cause 1, measured 2026-11-30 (bugs-physics lane; not landed, the kernel is unchanged):** with both clamps off,
+  the energy of each phase was summed inside `solve_pbf` (kinetic plus m g y before and after): XSPH smoothing only
+  ever loses energy, and every gain is in the prediction, projection and velocity recovery together. On the
+  10 × 30 × 10 column the gain comes in bursts (+55 J in frames 12 to 24 after -16 J of fall, `relaxation` 3,
+  artificial pressure and XSPH off), when the column has compressed to 76% and the projection starts to undo it:
+  a correction that removes compression left over from earlier steps is turned into velocity by
+  v = (x - x_prev) / dt, so the residual of an unconverged solve acts as a spring whose energy was never paid. Two
+  separate faults feed it:
+  1. The Jacobi sum overshoots. For the lattice at support = 2 spacings the iteration's eigenvalues are
+     |S(k)|² / D with S(k) = Σ_j g_j sin(k·r_j) and D = Σ_j |g_j|² + ε; the largest is 2.82 D (at k ≈ 0.3π per
+     spacing), so with the default ε = 0.02 a mode six spacings long grows 1.82 times an iteration whatever the step
+     (the "does not shrink with the step" above). ε = 1.5 makes it convergent (1.4) and ε ≥ 2.7 overshoot-free, but
+     both still erupt, because of 2. The ℓ1-Jacobi diagonal (Baker, Falgout, Kolev and Yang 2011, "Multigrid smoothers
+     for ultraparallel computing", SIAM J. Sci. Comput. 33(5), doi:10.1137/100798806) is overshoot-free by
+     Gershgorin but here 22.9 / 4.2 = 5.4 times too slow.
+  2. Old compression becomes velocity. Correcting only the compression added this step, with the start-of-step
+     compression C0 as a per-particle floor of the unilateral constraint, and lifting C0 out first without velocity
+     (a pre-stabilization pass, as Macklin et al. 2014, "Unified Particle Physics for Real-Time Applications", do for
+     contacts), makes the projection lose energy in every frame (no gain left, Jacobi and Gauss-Seidel alike); but one
+     drift sweep a step cannot keep up and the column ratchets down to 30% (33% Jacobi, 30% to 40% Gauss-Seidel), since
+     any residual becomes the next floor. With C0 dropped (Gauss-Seidel alone, symmetric, 4 sweeps) the small
+     6 × 12 × 6 column holds 89.5% but still gains 0.24 J over 2 s.
+  So the fix is convergence each step plus no velocity from old error: per Macklin et al. 2019 ("Small Steps in
+  Physics Simulation", SCA) the per-step load g dt² falls as the square of the substep, which is why 480 Hz with one
+  sweep holds 100.2%. Next: Gauss-Seidel (ordered along gravity, as shock propagation in Guendelman, Bridson and
+  Fedkiw 2003) in substeps of one sweep, smoothing once a frame, with the C0 split, measured against the fast
+  preset's 10 neighbour passes a frame; then the clamps go. Estimate 4 to 6 agent hours with the Martin-Moyce surge,
+  energy and rest tests (`pbf.test.js`).
 
 ### Fixed 2026-11-26: Picking attached to a scene of more than 4096 gltf/pbr models stopped every frame (KB-PICK-BUDGET1, selection)
 
