@@ -1599,6 +1599,105 @@ test('SEA-15 open water volatilizes a dissolved constituent alongside the oil in
   }
 });
 
+test('SEA-15 naphthalene dissolution matches the published error on held-out stirred chambers', (t) => {
+  // Payne et al. (1984), Volume I, Figs. 5-25 and 5-31. Approximate readings of Kovat 1185
+  // markers in hours and micrograms per litre. Use only markers distinguishable from other compounds.
+  // Input geometry and material rates come separately from Tables 5-18 and 5-24.
+  const chambers = [
+    {
+      temperature: 3,
+      oilWaterPartition: 5570,
+      oilAirCmPerHour: 0.0009807,
+      publishedModes: [0.09524, 0.002966, 0.06341],
+      readings: [
+        [10, 12.1],
+        [19, 24.2],
+        [24, 20.4],
+        [48, 24.2],
+        [288, 8.9],
+      ],
+    },
+    {
+      temperature: 19,
+      oilWaterPartition: 6800,
+      oilAirCmPerHour: 0.004474,
+      publishedModes: [0.09434, 0.01342, 0.06341],
+      readings: [
+        [6, 12.3],
+        [12, 14.1],
+        [24, 3.1],
+        [46, 1.6],
+        [70, 0.2],
+      ],
+    },
+  ];
+  const waterVolume = 0.03;
+  const oilVolume = 0.0002;
+  const oilDensity = 880;
+  const area = 0.0617;
+  const secondsPerHour = 3600;
+  const toMetresPerSecond = 0.01 / secondsPerHour;
+  const mass = oilVolume * oilDensity;
+  // Table 8-4's same-lab triplicate naphthalene FID-GC analysis has 7% CV.
+  // This is the analytical scatter only. The chamber runs have no physical replicate bars.
+  const analyticalCv = 0.07;
+  const chartReadout = 0.25;
+  for (const { temperature, oilWaterPartition, oilAirCmPerHour, publishedModes, readings } of chambers) {
+    const tracer = new TracerSolver();
+    new PhysicsWorld().add(tracer, {
+      capacity: 2,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      oilSpills: [
+        {
+          mass,
+          material: { density: oilDensity, floats: true, colour: [0.1, 0.1, 0.1] },
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 2,
+          dissolution: {
+            waterVolume,
+            transferArea: area,
+            solutes: [
+              {
+                massFraction: 520e-6,
+                oilWaterPartition,
+                transferVelocity: 2.999 * toMetresPerSecond,
+                oilAirTransferVelocity: oilAirCmPerHour * toMetresPerSecond,
+              },
+            ],
+          },
+        },
+      ],
+    });
+    const [amplitude, slowDecay, fastDecay] = publishedModes;
+    const step = { tick: 0, level: 0, seed: 0, inputs: new Map(), cell: [0, 0, 0] };
+    let solverError = 0;
+    let publishedError = 0;
+    let outsideScatter = 0;
+    for (const [hour, measured] of readings) {
+      for (; step.tick < hour; step.tick++) tracer.step(step, secondsPerHour);
+      const predicted = (1e6 * tracer.oilSolute(0, 0).dissolved) / waterVolume;
+      // Eq. 5.1, with reported modes and amplitudes, converted to micrograms per litre.
+      const published = 1e3 * amplitude * (Math.exp(-slowDecay * hour) - Math.exp(-fastDecay * hour));
+      const scatter = analyticalCv * measured + chartReadout;
+      const error = Math.abs(predicted - measured);
+      outsideScatter += Number(error > scatter);
+      solverError += error ** 2;
+      publishedError += (published - measured) ** 2;
+      const excessError = (value) => Math.max(0, Math.abs(value - measured) - scatter);
+      assert.ok(excessError(predicted) <= excessError(published));
+      const { released, surface, water, bed } = tracer.budget;
+      assert.ok(Math.abs(released - surface - water - bed - tracer.evaporatedMass) <= 64 * Number.EPSILON * mass);
+    }
+    assert.ok(solverError <= publishedError);
+    const rms = (value) => Math.sqrt(value / readings.length).toFixed(2);
+    t.diagnostic(
+      `${temperature} °C: ${rms(solverError)} vs ${rms(publishedError)} µg/L RMS, ${outsideScatter}/${readings.length} outside analytical and chart scatter.`,
+    );
+  }
+});
+
 test('SEA-15 dissolution on the expanding Fay footprint is invariant to tick partition', () => {
   function released(rate) {
     const tracer = new TracerSolver();

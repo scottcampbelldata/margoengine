@@ -5273,6 +5273,8 @@ Run `node --test --test-name-pattern='Johansen' packages/physics/tests/coupling/
 the three source medians with both cameras on each leading-edge transect. It also checks the actual binned
 volume median, conserved oil and exact replay. [Independent field data](https://doi.org/10.1016/j.marpolbul.2026.119812)
 
+Run `node --test --test-name-pattern='naphthalene dissolution matches' packages/physics/tests/coupling/tracers.test.js` after building Physics. Read the plus-sign Kovat 1185 markers from the time-series axes in Figures 5-25 and 5-31. The test uses five distinguishable observations per chart. Tables 5-18 and 5-24 supply the release setup and the independent Eq. 5.1 comparator. The observation values enter only the error calculation. The interval uses the naphthalene analytical coefficient of variation from Table 8-4 and the marker readout resolution. [Payne et al. (1984), Volume I](https://espis.boem.gov/Final%20Reports/1404.pdf)
+
 Run `node --test --test-name-pattern='mixed wave tank' packages/physics/tests/coupling/tracers.test.js` for
 the analytic two-pulse dispersion and flush balance.
 
