@@ -1098,3 +1098,25 @@ test("Flame heat follows McCaffrey's three zones: continuous to 0.4 L, intermitt
   assert.doesNotMatch(code, /-0\.7\*h/, 'no straight fall with height');
   flame.dispose();
 });
+
+test('KB-VFX-FLAMECHECK1: on a display target a core above display white keeps its blackbody hue (no per-channel clip)', () => {
+  const h = optionalGPU(),
+    flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 8, footprint: [14, 8] });
+  h.frame();
+  const format = h.context.format ?? h.engine.context?.format ?? 'bgra8unorm',
+    code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
+  assert.ok(!format.includes('float'), `the harness draws to a display target (${format})`);
+  assert.ok(flame.peakRadiance > 1, `an 8 m core is above display white: ${flame.peakRadiance}`);
+  const clip = code.indexOf('c=c/max(1.0,max(c.x,max(c.y,c.z)));'),
+    written = code.indexOf('return vec4f(c*alpha,alpha);');
+  assert.ok(clip > 0 && clip < written, 'the colour is scaled by its brightest channel before it is written');
+  const glow = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'glowFragment').fragment.module.code;
+  assert.match(glow, /add=add\/max\(1\.0,max\(add\.x,max\(add\.y,add\.z\)\)\);/, 'the glow keeps its hue too');
+  // The same scale on the CPU: a 2,200 K core at its radiance reads its own orange, green under red.
+  const core = blackbodyColor(2200).map((c) => c * flame.peakRadiance),
+    top = Math.max(...core),
+    shown = core.map((c) => c / Math.max(1, top));
+  assert.ok(shown[0] === 1 && shown[1] < shown[0] && shown[2] < shown[1], `orange, not yellow-white: ${shown}`);
+  near(shown[1] / shown[0], blackbodyColor(2200)[1] / blackbodyColor(2200)[0], 1e-9, 'the blackbody green over red');
+  flame.dispose();
+});

@@ -801,10 +801,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `peakRadiance` (the old reference, peak times radiance, predates KB-VFX-FLAMEHEAT1, which made the core's radiance the
   heat release's: 5.8 at peak 1 for the 8 m flame); the bound itself is unchanged. `front` lets the engine step its
   FireFront (a second a frame) instead of also calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses.
-- **Still open in `big` (manager, 2026-11-30: no bound moves):** at peak 1 the core reads 255, 255, 106, so its green
-  is not under its red (the core gas's own colour clips both on a target with no tonemap), and with every row at its
-  hottest (3,000 K, `peakRadiance` 96) 75,754 pixels are white. The bounds stay; the cause to fix is how a core above
-  display white reaches a target with no tone curve.
+- **`big`: fixed (2026-11-30, no bound moved).** At peak 1 the core read 255, 255, 106 and with every row at its
+  hottest 75,754 pixels were white: on a display target (8-bit, no tone curve after the flame) the flame and its glow
+  were clipped channel by channel, so a core above display white (`peakRadiance` 5.8 at peak 1) had its green pushed up
+  to its red. Both are now scaled by their brightest channel there (hue-preserving clipping, Morovic and Luo 2001), so
+  a 2,200 K core reads 255, 152, 47 and a 3,000 K one 255, 185, 110, none white; a float target still gets the
+  scene-linear radiance for the frame's curve. The check's `coreLimit` was a per-channel clip of radiance times the
+  colour, which above radiance 1 / green is the yellow it forbids; it is now the gas's colour at most at display white
+  (the same under radiance 1). The 8e7de36dd3 build fails it (core 255, 228, 73). Regression: `test/flame.test.js`
+  'KB-VFX-FLAMECHECK1: on a display target ...'.
 - **crown, manager's ruling (a), 2026-11-30:** the bound stays; torching trees read as separate flames low down and
   merge higher, the merge height from the spacing (Sugawa, Takahashi and Oka 1992), built in vfx with a regression
   test and judged on real frames together with the McCaffrey profile.

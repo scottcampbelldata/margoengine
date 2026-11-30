@@ -12111,6 +12111,10 @@ plume alone.
   Standards, 1979, https://doi.org/10.6028/NBS.IR.79-1910. Used: the centreline temperature rise in the continuous flame,
   intermittent flame and plume, 2 g dT / T0 = (kappa / 0.9)^2 (z / Q^(2/5))^(2 eta - 1) with (6.8, 1/2), (1.9, 0) and
   (1.1, -1/3); the least of the three is taken, which joins them without a step.
+- J. Morovic and M. R. Luo, "The Fundamentals of Gamut Mapping: A Survey", Journal of Imaging Science and Technology
+  45(3), 283-290, 2001. Used (vfx flame, KB-VFX-FLAMECHECK1): a colour outside the display's 0 to 1 cube is clipped
+  along a line that keeps its hue (here toward black, scaling by its brightest channel), not channel by channel, which
+  turns a bright orange yellow-white.
 - G. Heskestad, "Fire Plumes, Flame Height, and Air Entrainment", SFPE Handbook of Fire Protection Engineering, 5th ed.,
   2016, and Fire Safety Journal 5(2), 103-108, 1983. Used: L = 0.235 Q^(2/5) - 1.02 D to put McCaffrey's height in flame
   lengths, the virtual origin 0.083 Q^(2/5) - 1.02 D, and the Gaussian half-width 0.12 (Tc / T0)^(1/2) (z - z0).

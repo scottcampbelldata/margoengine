@@ -1394,6 +1394,9 @@ front shows no layers or fixed hatch, frames averaged by motion blur or TAA conv
 same time is the same picture. `crowns` (tree spacing, metres) makes it a crown fire: each tree torches as its own
 tapering column that starts down in its crown and tops out at 0.6 to 1.4 flame lengths (crown flames one to two and a
 half times the stand height, Van Wagner 1977, Alexander and Cruz 2011), so the foot and crest are ragged.
+Drawn straight to a display target (8-bit, no tone curve after it), a flame brighter than display white is scaled by its
+brightest channel, so a 2,200 K core shows its orange, not a clipped yellow-white; on a float target the frame's
+exposure and curve map it.
 The flame is hottest low down, over the burning fuel: its heat follows McCaffrey's (1979, NBSIR 79-1910) measured
 centreline temperature, the core's heat through the continuous zone up to 0.4 flame lengths, falling as 1 / z through the
 intermittent tongues to about 0.39 of it at the mean flame height and as z^(-5/3) in the plume above

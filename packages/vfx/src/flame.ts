@@ -773,7 +773,14 @@ export function watchFlameCoverage(engine: EngineKernel): FlameCoverage {
 // `depth` picks the face of the box that marches (the far one over a scene depth); `clip` samples that scene depth to end
 // the ray at it. The depth pass takes no clip: it writes the very depth a `depth()` option may hand back, which WebGPU
 // refuses to sample in the same pass (KB-SCENES-TUNNELGPU1), and its depth test keeps what stands in front.
-const shader = (samples: number, fogged: boolean, encode: boolean, depth: boolean, clip = depth): string => /* wgsl */ `
+const shader = (
+  samples: number,
+  fogged: boolean,
+  encode: boolean,
+  depth: boolean,
+  clip = depth,
+  display = encode,
+): string => /* wgsl */ `
 struct F {camera:mat4x4f,eye:vec4f,base:vec4f,shape:vec4f,turn:vec4f,motion:vec4f,look:vec4f,box:vec4f,forward:vec4f,ramp:array<vec4f,${TABLE}>,extra:vec4f,ground:vec4f,glow:vec4f,outer:vec4f,relief:vec4f,grid:array<vec4f,${(FLAME_RELIEF * FLAME_RELIEF) / 4}>}
 @group(0) @binding(0) var<uniform> u:F;
 ${fogged ? fogWgsl(0, 5) : ''}
@@ -1010,6 +1017,11 @@ fn flame(i:Out)->vec4f {
   // exposure and display curve map it (KB-LOOK-TV-POOLFAILS1, KB-VFX-FLAMELOOK1).
   var c=u.look.x*m.glow*u.motion.w/alpha;
   ${fogged ? 'c=mix(c,margoFog.color.rgb,fogAmount(u.eye.xyz+r.rd*m.middle));' : ''}
+  // A display target (8-bit, no tone curve after the flame) holds 0..1: a core above display white is scaled by its
+  // brightest channel, so it keeps its blackbody hue (2,200 K stays orange) where clipping each channel on its own would
+  // push green up to red and read yellow-white (Morovic and Luo 2001, hue-preserving clipping; KB-VFX-FLAMECHECK1).
+  // Light at or under display white is untouched; a float target keeps the scene-linear radiance for the frame's curve.
+  ${display ? 'c=max(c,vec3f(0.0));c=c/max(1.0,max(c.x,max(c.y,c.z)));' : ''}
   ${encode ? 'c=encodeSrgb(max(c,vec3f(0.0)));' : ''}
   return vec4f(c*alpha,alpha);
 }
@@ -1028,6 +1040,8 @@ struct Glow {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
   var add=glowAt(u.eye.xyz,r.rd,r.span.x,r.span.y,r.span.z);
   ${fogged ? 'add*=1.0-fogAmount(u.eye.xyz+r.rd*r.span.y);' : ''}
   if(max(add.x,max(add.y,add.z))<=0.0){discard;}
+  // As the flame's colour: on a display target the glow keeps its hue, not clipped channel by channel.
+  ${display ? 'add=max(add,vec3f(0.0));add=add/max(1.0,max(add.x,max(add.y,add.z)));' : ''}
   ${encode ? 'add=encodeSrgb(max(add,vec3f(0.0)));' : ''}
   var o:Glow;o.color=vec4f(add,0.0);o.depth=1.0;
   if(r.span.x>0.0){let p=u.camera*vec4f(u.eye.xyz+r.rd*r.span.x,1.0);o.depth=clamp(p.z/p.w,0.0,1.0);}
@@ -1565,7 +1579,8 @@ export class Flame implements EnginePlugin {
     }
     if (!this.uniform) return;
     const fog = checkFog(o.fog ?? null),
-      encode = !c.format.includes('float') && !c.format.endsWith('-srgb');
+      display = !c.format.includes('float'),
+      encode = display && !c.format.endsWith('-srgb');
     if (fog && !depthPass) {
       writeFog(fog, c.camera.position, this.fogData);
       this.fogBuffer ??= device.createBuffer({
@@ -1593,9 +1608,9 @@ export class Flame implements EnginePlugin {
     if (!shared) PIPELINES.set(device, (shared = new Map()));
     let set = shared.get(key);
     if (!set) {
-      const module = device.createShaderModule({ code: shader(samples, !!fog, encode, !!depth) }),
+      const module = device.createShaderModule({ code: shader(samples, !!fog, encode, !!depth, !!depth, display) }),
         // The depth pass's own: over a scene depth it must not sample it (it writes the depth).
-        written = depth ? device.createShaderModule({ code: shader(samples, !!fog, encode, true, false) }) : module,
+        written = depth ? device.createShaderModule({ code: shader(samples, !!fog, encode, true, false, display) }) : module,
         // Premultiplied over (Porter and Duff 1984): the flame covers what is behind it by its opacity; the glow (alpha 0) adds.
         blend: GPUBlendState = {
           color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },

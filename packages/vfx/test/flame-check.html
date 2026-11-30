@@ -121,8 +121,11 @@ window.check.big=async function(peak,rows){
  await frames(s,150,null,(f)=>{if(f%10===9){const st=stats(s);white+=st.white;top=Math.max(top,st.top);}});
  // The brightest channel is the flame's own peakRadiance: peak times radiance times the heat release's core radiance
  // (KB-VFX-FLAMEHEAT1), above 1 for an 8 m flame; a bound of peak times radiance alone predates it (KB-VFX-FLAMECHECK1).
+ // The core gas's own colour on a display target is its blackbody colour at most at display white (brightest channel
+ // 1): clipping each channel of radiance times the colour on its own, the old reference, made green reach red above
+ // radiance 1 / green (3.2 at 2,200 K), a yellow-white no 2,200 K gas is; under radiance 1 the two are the same.
  const radiance=flame.peakRadiance,core=blackbodyColor(rows?hottest['flames.core']:2200);
- const out={...stats(s),white,top,limit:shade(Math.min(1,radiance)),coreLimit:core.map((c)=>shade(Math.min(1,radiance*c))),radiance,errors:s.errs,length:flame.flameLength,peak};
+ const out={...stats(s),white,top,limit:shade(Math.min(1,radiance)),coreLimit:core.map((c)=>shade(Math.min(1,radiance)*c)),radiance,errors:s.errs,length:flame.flameLength,peak};
  s.e.dispose();return out;
 };
 // The expected puffing of a footprint, written here from the paper so a build without puffingFrequency is judged too.
