@@ -366,6 +366,15 @@ export async function startHost(settings, { spawnProcess = spawn, hostPath = HOS
 }
 
 /**
+ * The process of a browser this process launched itself, which Playwright's in-process server holds (the handle its own
+ * `ElectronApplication.process()` reads the same way), or undefined for a browser only connected to. Read right after
+ * the launch: a disconnected browser has no server object to ask.
+ */
+export function launchedProcess(browser) {
+  return browser?._connection?.toImpl?.(browser)?.options?.browserProcess?.process;
+}
+
+/**
  * Makes `browser.close()` a bounded teardown (bug 70): it throws `SHUTDOWN_TIMEOUT` naming the step still open if the
  * close has not finished within the shared budget (scripts/support/shutdown.mjs), instead of leaving a suite that has
  * passed every assertion hanging on its cleanup. A Chromium-family browser's processes are ended first (see
@@ -382,12 +391,17 @@ export async function startHost(settings, { spawnProcess = spawn, hostPath = HOS
  * the budget threw but left the host and its browser running and the host's pipes referenced, so a caller that went on
  * after the error (scripts/visual-regression.js does) could never exit: the host waits for an end request that never
  * comes, and the suite waits for the host.
+ *
+ * A browser launched without a host (Firefox, WebKit) closes the ordinary way. One still closing when the budget runs
+ * out has the process Playwright started (`launched`) killed with its tree, and the close throws the same
+ * `SHUTDOWN_TIMEOUT` with `killed` and `survivors` (KB-FF-SLOWCLOSE1: it used to be left running).
  */
 export function withBoundedClose(
   browser,
   {
     end = endTree,
     host = ownedHosts.get(browser),
+    launched = host ? undefined : launchedProcess(browser),
     graceMs = TEARDOWN_GRACE_MS,
     listMs = LIST_PROCESSES_MS,
     budgetMs = host ? CLOSE_LIMIT_MS : SHUTDOWN_BUDGET_MS,
@@ -436,25 +450,38 @@ export function withBoundedClose(
           } catch (error) {
             failed = { error };
           }
-          await close(...args);
+          try {
+            await close(...args);
+          } finally {
+            finished = true;
+          }
           if (failed) throw failed.error;
         },
       },
     });
-    if (!host) return closing;
+    if (!host && !launched) return closing;
     return closing.catch(async (error) => {
       if (finished) throw error;
-      const pids = [host.process?.pid, host.pid].filter((pid) => Number.isInteger(pid) && pid > 0);
+      // A launched process that has already exited has no pid left to end (Windows may have handed it to another).
+      const running = launched?.exitCode === null && launched.signalCode === null;
+      const pids = (host ? [host.process?.pid, host.pid] : running ? [launched.pid] : []).filter(
+        (pid) => Number.isInteger(pid) && pid > 0,
+      );
       let survivors;
       try {
         survivors = await kill(pids, killMs);
       } finally {
-        host.release();
+        host?.release();
       }
       const open = error.open ?? [];
+      const ended = host
+        ? `killed browser host ${host.process?.pid} and browser ${host.pid} with their process trees`
+        : pids.length
+          ? `killed browser ${pids[0]} with its process tree`
+          : 'its process had already exited';
       throw Object.assign(
         new Error(
-          `browser close passed its ${budgetMs} ms limit (still open: ${open.join(', ') || 'unknown'}); killed browser host ${host.process?.pid} and browser ${host.pid} with their process trees${survivors.length ? `, but ${survivors.join(', ')} still ran ${killMs} ms later` : ''}; see ${CLOSE_LIMIT_HELP}`,
+          `browser close passed its ${budgetMs} ms limit (still open: ${open.join(', ') || 'unknown'}); ${ended}${survivors.length ? `, but ${survivors.join(', ')} still ran ${killMs} ms later` : ''}; see ${CLOSE_LIMIT_HELP}`,
           { cause: error },
         ),
         { code: 'SHUTDOWN_TIMEOUT', open, killed: pids, survivors },

@@ -448,13 +448,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   8 s). The frames wait on the GPU queue (`writeTexture` blocks behind it; 1,024 row writes alone cost 7 ms).
 - **Fix:** not made. The fire's burn-in is the CPU loop to make faster (Rust and Wasm, same output).
 
-### Open 2026-11-30: a native Firefox close once passed its 30 s budget and nothing ended the browser (KB-FF-SLOWCLOSE1, scripts; found by lane D)
+### Fixed 2026-11-30: a native Firefox close once passed its 30 s budget and nothing ended the browser (KB-FF-SLOWCLOSE1, scripts; found by lane D)
 
 - **Repro:** native Firefox 161.0, `node packages/vfx/test/lit-check.mjs`, once: every check passed, then
   `SHUTDOWN_TIMEOUT`, "still open: browser". Two later runs with the GPU idle closed in time (17 s and 16 s a run).
-- **Cause:** why the close was slow is not known. `withBoundedClose` (scripts/lib/browser.mjs) ends a browser's
-  process tree at its limit only for one launched through its host; Playwright's `launch()` gives no process id for
-  Firefox, so that browser is left running.
+- **Cause:** `withBoundedClose` (scripts/lib/browser.mjs) ended a browser's process tree at its limit only for one
+  launched through its host, so a Firefox or WebKit launched directly was left running. Why that one close was slow is
+  not known.
+- **Fix:** a close past its budget kills the tree of the process Playwright started (`launchedProcess`) and fails with
+  `SHUTDOWN_TIMEOUT`, `killed` and `survivors`. Seen on native Firefox 161 with a close made to hang: the process
+  was gone and the close failed after 3.7 s of a 3 s budget.
+- **Regression:** tests/browser-teardown.test.js 'KB-FF-SLOWCLOSE1: ...' and 'a real launched browser: ...'.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 

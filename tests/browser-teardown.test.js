@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawn } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { chromium } from '@playwright/test';
 import { createServer, request } from 'node:http';
 import { fileURLToPath } from 'node:url';
 import {
@@ -14,6 +15,7 @@ import {
   CLOSE_LIMIT_HELP,
   CLOSE_LIMIT_MS,
   launchBrowser,
+  launchedProcess,
   withBoundedClose,
 } from '../scripts/lib/browser.mjs';
 import {
@@ -379,6 +381,46 @@ test('Firefox and a browser already gone close the ordinary way', async () => {
     await withBoundedClose(fake, { end: () => assert.fail('nothing to end') }).close();
     assert.equal(closed, true);
   }
+});
+
+test('KB-FF-SLOWCLOSE1: a launched browser whose close passes the budget has its process tree killed', async () => {
+  const launched = { pid: 4321, exitCode: null, signalCode: null };
+  const connection = { toImpl: () => ({ options: { browserProcess: { process: launched } } }) };
+  const killed = [];
+  const kill = async (pids) => (killed.push(pids), []);
+  const hung = () => ({
+    browserType: () => ({ name: () => 'firefox' }),
+    isConnected: () => true,
+    _connection: connection,
+    close: () => new Promise(() => {}),
+  });
+  await assert.rejects(withBoundedClose(hung(), { budgetMs: 50, kill }).close(), (error) => {
+    assert.equal(error.code, 'SHUTDOWN_TIMEOUT');
+    assert.deepEqual(error.killed, [4321]);
+    assert.match(error.message, /still open: browser\); killed browser 4321 with its process tree/);
+    return true;
+  });
+  assert.deepEqual(killed, [[4321]]);
+  // A process that exited on its own is not killed by its old pid.
+  launched.exitCode = 0;
+  await assert.rejects(withBoundedClose(hung(), { budgetMs: 50, kill }).close(), /its process had already exited/);
+  assert.deepEqual(killed[1], []);
+  // A close that fails on its own, inside the budget, keeps its error and kills nothing.
+  const refused = { ...hung(), close: async () => Promise.reject(new Error('client refused')) };
+  await assert.rejects(withBoundedClose(refused, { budgetMs: 2000, kill }).close(), { message: 'client refused' });
+  assert.equal(killed.length, 2);
+});
+
+test('a real launched browser: Playwright hands over the process the close would kill', {
+  timeout: 60_000,
+}, async () => {
+  const browser = await chromium.launch({
+    headless: true,
+    channel: process.platform === 'win32' ? 'msedge' : undefined,
+  });
+  const owned = launchedProcess(browser);
+  await closeAll({ browser: withBoundedClose(browser) });
+  assert.ok(Number.isInteger(owned?.pid) && owned.pid > 0, `a pid, got ${owned?.pid}`);
 });
 
 test('a Chromium browser whose processes cannot be ended still closes the ordinary way, then the close fails', async () => {
