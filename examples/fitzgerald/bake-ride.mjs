@@ -7,9 +7,9 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { Physics } from '@margoengine/physics';
 import { SpectralSea } from '@margoengine/physics/sea';
-import { jonswap } from '@margoengine/physics/waves';
+import { jonswap, tobaPeriod } from '@margoengine/physics/waves';
 import { ShipRide, bakeRide, encodeRideBake, readHull, rideBakeKey } from '@margoengine/physics/ship-ride';
-import { SHOTS } from './course.js';
+import { SHOTS, STATES } from './course.js';
 import { bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 
 const MODEL = 'edmund-fitzgerald/SS Edmund Fitzgerald - exterior v2 (1971-75).glb';
@@ -74,10 +74,11 @@ const ids = process.argv.slice(2);
 if (!ids.length) throw new Error('Name the shots to bake, such as fz001.');
 await Physics.load();
 const model = { primitives: glbPrimitives(readFileSync(join(library, MODEL))) };
-const sea = lakeSea({ SpectralSea, jonswap });
 for (const id of ids) {
   const shot = SHOTS.find((s) => s.id === id);
   if (!shot) throw new Error(`No shot ${id} in examples/fitzgerald/course.js.`);
+  // The hindcast's sea for the shot's hour (ride.js lakeSea).
+  const sea = lakeSea({ SpectralSea, jonswap, tobaPeriod }, STATES[shot.state].date);
   const ride = await ShipRide.create(rideOptions({ Physics, readHull }, { sea, model, shot })),
     options = bakeOptions(shot),
     key = rideBakeKey(ride, options),

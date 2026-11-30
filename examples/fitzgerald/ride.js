@@ -2,7 +2,7 @@
 // ride baker (bake-ride.mjs), so the bake the baker files and the ride the page makes have one set of inputs and so
 // one key (@margoengine/physics/ship-ride rideBakeKey). Engine packages are passed in, so Node and the browser each
 // bring their own build.
-import { FITZ, WIND, forward, shipAt } from './course.js';
+import { FITZ, forward, hindcastAt, shipAt } from './course.js';
 
 /** Seconds of ride before a shot starts: she rides the sea from her course and speed that long before frame 0. */
 export const RUN_UP = 40;
@@ -12,12 +12,15 @@ export const SEA0 = 3600;
 export const RATE = { num: 24, den: 1 };
 
 /**
- * The storm sea: a short-crested JONSWAP sea (Hasselmann et al. 1973) of 6.7 m significant height (22 ft) and a 10 s
- * peak, spread about the wind by Donelan, Hamilton and Hui (1985), in fresh water 200 m deep. The Water draws it and
- * the ships ride it.
+ * The storm sea at a UTC time: a short-crested JONSWAP sea (Hasselmann et al. 1973) of the hindcast's significant height
+ * for that hour along her track (course.js HINDCAST: Hultquist, Dutter and Schwab 2006), with the period Toba's 3/2 law
+ * gives for that height and wind, running the hindcast's way and spread about it by Donelan, Hamilton and Hui (1985), in
+ * fresh water 200 m deep. The Water draws it and the ships ride it. At 0010 UTC (the night shots) that is 7.1 m and
+ * about 10.6 s, running toward the east.
  */
-export function lakeSea({ SpectralSea, jonswap }) {
-  const toward = forward(WIND.toward);
+export function lakeSea({ SpectralSea, jonswap, tobaPeriod }, when) {
+  const { height, wind, toward: bearing } = hindcastAt(when),
+    toward = forward(bearing);
   const spectrum = {
     frequencies: Float64Array.from({ length: 34 }, (_, i) => 0.04 * 25 ** (i / 33)),
     directions: Float64Array.from({ length: 24 }, (_, j) => (2 * Math.PI * j) / 24),
@@ -25,7 +28,7 @@ export function lakeSea({ SpectralSea, jonswap }) {
     depth: 200,
     density: 1000,
   };
-  jonswap({ height: 6.7, period: 10, direction: Math.atan2(toward[2], toward[0]), spread: 'donelan' }, spectrum);
+  jonswap({ height, period: tobaPeriod(height, wind), direction: Math.atan2(toward[2], toward[0]), spread: 'donelan' }, spectrum);
   return new SpectralSea({ waves: spectrum, seed: 1975 });
 }
 

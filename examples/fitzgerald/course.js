@@ -15,10 +15,45 @@ export const STATES = {
 };
 
 // The storm: NW gale of about 50 knots (the Anderson logged NW 43 to 52 knots that afternoon; NWS Marquette, "The
-// Edmund Fitzgerald Storm"), over a fetch of about 300 km of open lake from the NW shore. The Water's JONSWAP sea for
-// 24 m/s over 300 km is about 6.9 m significant height (about 23 ft), inside the 16 to 25 ft of the brief and the
-// Anderson's reports of 12 to 25 ft seas.
+// Edmund Fitzgerald Storm"), over a fetch of about 300 km of open lake from the NW shore. `speed` drives the blowing
+// snow, the bow spray and the fog's drift; the sea and the spray off its crests follow HINDCAST below.
 export const WIND = { speed: 24, fetch: 300000, toward: 135 };
+
+// The sea along her track by the hour, from the published hindcast: T. R. Hultquist, M. R. Dutter and D. J. Schwab,
+// "Reexamination of the 9-10 November 1975 'Edmund Fitzgerald' storm using today's technology", Bull. Amer. Meteor.
+// Soc. 87(5), 607-622, 2006 (NOAA NWS and GLERL; https://www.glerl.noaa.gov/pubs/fulltext/2006/20060016.pdf), the
+// GLERL-Donelan wave model driven by RAMS winds, read in southeast Lake Superior where she ran (pp. 616-617):
+//   1800 UTC 10 Nov: waves building, approaching 4 m; northwest winds 25 to 30 kt (12.5 to 15 m/s) near the ships.
+//   2100 UTC: approaching 6 m; northwest cores over 45 kt (22.5 m/s) spreading into the area she was heading for.
+//   0000 UTC 11 Nov: over 7 m, waves running essentially west to east; the model's wind at the Anderson about 47 kt
+//   (23.5 m/s; she logged northwest 50 kt).
+//   0100 UTC: over 7.5 m (7.8 m the most in the raw output); no wind given at the ships for this hour.
+// `height` is the significant wave height (m), `wind` the 10 m wind (m/s), `toward` the compass bearing the waves run
+// toward. Each figure is the paper's bound ("approaching", "over"), not a value raised for a look. The paper gives no
+// period: the sea's period is Toba's 3/2 law for that height and wind (@margoengine/physics/waves tobaPeriod). Between
+// hours the values run linearly; past the last hour the last holds.
+export const HINDCAST = [
+  { at: '1975-11-10T18:00:00Z', height: 4.0, wind: 13.75, toward: 135 },
+  { at: '1975-11-10T21:00:00Z', height: 6.0, wind: 22.5, toward: 135 },
+  { at: '1975-11-11T00:00:00Z', height: 7.0, wind: 23.5, toward: 90 },
+  { at: '1975-11-11T01:00:00Z', height: 7.5, wind: 23.5, toward: 90 },
+];
+/** The hindcast's sea at a UTC time (ISO string or Date): {height, wind, toward}, linear between its hours. */
+export function hindcastAt(when) {
+  const t = +new Date(when),
+    rows = HINDCAST.map((r) => ({ ...r, t: +new Date(r.at) }));
+  if (t <= rows[0].t) return { height: rows[0].height, wind: rows[0].wind, toward: rows[0].toward };
+  for (let i = 1; i < rows.length; i++)
+    if (t <= rows[i].t) {
+      const a = rows[i - 1],
+        b = rows[i],
+        u = (t - a.t) / (b.t - a.t),
+        mix = (k) => a[k] + (b[k] - a[k]) * u;
+      return { height: mix('height'), wind: mix('wind'), toward: mix('toward') };
+    }
+  const z = rows[rows.length - 1];
+  return { height: z.height, wind: z.wind, toward: z.toward };
+}
 
 /** SS Edmund Fitzgerald, 1975 as built and loaded: 729 ft long, 75 ft beam, about 27 ft draft with taconite. */
 export const FITZ = {

@@ -25,7 +25,7 @@ import { VolumetricFog } from '@margoengine/environment/volumetric';
 import { Water } from '@margoengine/water';
 import { streakCoverage } from '@margoengine/water/sea-state';
 import { SpectralSea } from '@margoengine/physics/sea';
-import { jonswap } from '@margoengine/physics/waves';
+import { jonswap, tobaPeriod } from '@margoengine/physics/waves';
 import { Floater, ShipSplash, ShipWakes } from '@margoengine/water/ships';
 import { DeckWater } from '@margoengine/water/deck-water';
 import { Physics } from '@margoengine/physics';
@@ -37,7 +37,7 @@ import { lit } from '@margoengine/vfx/lit';
 import { Material, createMesh, install } from '@margoengine/materials';
 import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
-import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, inShip } from './course.js';
+import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, hindcastAt, inShip } from './course.js';
 import { RUN_UP, SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 import { demoStatus } from '../demo-status.ts';
 
@@ -93,19 +93,22 @@ try {
     // gauge the shot files' focal lengths assume (fov = 2 atan(7 / mm)); apply() focuses on each frame's target.
     dof = new DOF({ aperture: 8, focalDistance: 300, filmGauge: 14 }),
     // The camera balanced for the ships' tungsten lamps in the storm's grey light (about 4,300 K), as night film was.
-    // Night is exposed night for night, as night cinematography does: the moonlit overcast about 3 stops under middle
-    // grey (ev 3, read off the fz007 frames). A real camera would not see it: at ISO 3200, f/1.4 and 1/48 s (EV100 1.5,
+    // Night is exposed night for night, as night cinematography does. Exposure is a stated choice, judged by eye on fz007
+    // and fz008 (round 11): ev 1.5, a stop and a half darker than round 10. At ev 3 the sea and sky read as an even
+    // mid blue, a dusk, not a night; at 1.5 the sky goes to a deep navy, the sea's faces keep their shape, and the contrast is
+    // left to the white water, spray and her lamps. The rod blue stays NightVision's own (0.25, 0.25): the painting mean
+    // (0.29, 0.28) read lavender grey at either exposure. A real camera would not see it: at ISO 3200, f/1.4 and 1/48 s (EV100 1.5,
     // middle grey 0.37 cd/m2) the deck under a 52% moon through thick snow cloud (about 0.001 lx, 3e-4 cd/m2) sits about
     // 10 stops down, black but for her lamps. No daylight is faked: the light is the moon's through the deck.
     tonemap = new Tonemap({
       curve: 'agx',
-      exposure: Number(q.get('ev') ?? (isNight ? 3 : 0.6)),
+      exposure: Number(q.get('ev') ?? (isNight ? 1.5 : 0.6)),
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
       // What the eye sees at that light (@margoengine/tonemap/night: Jensen et al. 2000, Thompson, Shirley and Ferwerda
       // 2002): the deck's 3e-4 cd/m2 against the sky's 0.008 in scene units makes a scene value of 1 about 0.04 cd/m2,
       // so the lake goes to rod vision (one blue, the Purkinje shift, fine texture lost) and only her lamps keep colour.
-      extensions: isNight ? [new NightVision({ luminance: Number(q.get('nits') ?? 0.04), fov: () => engine.camera.fov })] : [],
+      extensions: isNight ? [new NightVision({ luminance: Number(q.get('nits') ?? 0.04), blue: q.get('blue')?.split(',').map(Number), fov: () => engine.camera.fov })] : [],
     }),
     stack = PostStack.attach(engine, [dof, bloom, tonemap]);
   TAA.attach(engine, { depth: () => stack.depthTexture });
@@ -135,7 +138,7 @@ try {
     { preetham, night, reflection, lighting },
   );
   // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
-  // to 400 m visibility inside them), each falling off over 250 to 600 m so the lake between them stays clear, riding the 22 m/s wind of the deck.
+  // to 400 m visibility inside them), each falling off over 250 to 600 m and ending at 1 mm/h, riding the 22 m/s wind of the deck.
   function squalls() {
     const c0 = shot.camera(shot.start, 0, shot.length),
       d = [c0.target[0] - c0.position[0], c0.target[2] - c0.position[2]],
@@ -147,7 +150,17 @@ try {
       [1500, -500, 250, 3],
       [3500, 1200, 400, 2.5],
       [6000, -2200, 600, 2],
-    ].map(([a, b, radius, rate]) => ({ x: c0.position[0] + f[0] * a + r[0] * b, z: c0.position[2] + f[1] * a + r[1] * b, radius, rate, velocity: v }));
+    ].map(([a, b, radius, rate]) => ({
+      x: c0.position[0] + f[0] * a + r[0] * b,
+      z: c0.position[2] + f[1] * a + r[1] * b,
+      radius,
+      rate,
+      velocity: v,
+      // HYCELL cells (Feral et al. 2003): a Gaussian core as wide as the edge's e-fold and no snow under 1 mm/h, the
+      // lowest rate its radar fits describe, so each squall hangs as a curtain with an edge and the lake between is clear.
+      core: radius,
+      edge: 1,
+    }));
   }
   // A low November overcast, nearly closed: stratocumulus base about 400 m, snow showers under it.
   VolumetricClouds.attach(engine, {
@@ -172,10 +185,13 @@ try {
 
   // The sea: the Water's fetch-limited JONSWAP sea of the gale, a gale's foam streaks and chop.
   const toward = forward(WIND.toward);
-  // The waves: a short-crested JONSWAP storm sea (Hasselmann et al. 1973) of 6.7 m significant height (22 ft) and a 10 s
-  // peak, spread about the wind by Donelan, Hamilton and Hui (1985), in fresh water 200 m deep. Water draws it and the
-  // ships ride it (water.sample), so a hull lifts on the crest the camera sees.
-  const lake = lakeSea({ SpectralSea, jonswap });
+  // The waves: the published hindcast's sea for the shot's hour along her track (course.js HINDCAST: Hultquist, Dutter
+  // and Schwab 2006, GLERL), a short-crested JONSWAP sea of that significant height with Toba's period for it (ride.js
+  // lakeSea): at 0010 UTC 7.1 m and about 10.6 s, running east. Water draws it and the ships ride it (water.sample), so
+  // a hull lifts on the crest the camera sees. The height is the record's, never raised for a look: whether a crest
+  // cuts the horizon from a 5 m camera is what that sea does.
+  const hindcast = hindcastAt(state.date),
+    lake = lakeSea({ SpectralSea, jonswap, tobaPeriod }, state.date);
   const water = Water.attach(engine, {
     sea: lake,
     size: [1400, 1400],
@@ -207,7 +223,8 @@ try {
   // Spume and spindrift torn off the breaking crests by the gale, a function of the wave clock (seeks exactly).
   const spindrift = Spindrift.attach(engine, {
     sea: lake,
-    wind: { speed: WIND.speed, direction: [toward[0], toward[2]] },
+    // the hindcast's wind at the hour (23.5 m/s at 0000 UTC): spume leaves the crests at the record's wind
+    wind: { speed: hindcast.wind, direction: [toward[0], toward[2]] },
     whitecaps: 1, // as the Water's, so spray leaves the crests it draws breaking
     lamps: lights, // her lamps light the spindrift flying past them
     radius: 220,
