@@ -497,6 +497,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   was gone and the close failed after 3.7 s of a 3 s budget.
 - **Regression:** tests/browser-teardown.test.js 'KB-FF-SLOWCLOSE1: ...' and 'a real launched browser: ...'.
 
+### Fixed 2026-11-30: sky's test:gpu passed its 10 minute step limit on native Firefox (KB-FF-SKYSTEP1, sky; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, `sky test:gpu`: killed at 601.7 s (Edge 158 passed it in 457 s). Timed one
+  command at a time, all 20 passed, 898 s in all: features-check weather volumetric cloud-shadows 200 s,
+  cloud-bounds lightning-link lightning-bolt 96 s, look settings rain-shaft 87 s, seek 77 s, rain-frames 69 s,
+  browser-check 66 s, the other 14 between 2 and 43 s.
+- **Cause:** one script held every check, so the step's time was the sum of 20 browser starts and checks
+  (the KB-FF-TERRAINSTEP1 class). No single command is near the limit.
+- **Fix:** packages/sky/package.json splits the same commands, in the same order, into `test:gpu` (the 11 checks that
+  are not features checks, about 338 s of the times above), `test:gpu:features` (3 groups, about 312 s) and
+  `test:gpu:features-2` (6 groups, about 248 s). Every check still runs, with the 10 minute limit unchanged.
+- **Regression:** packages/sky/test/features-groups.test.js (every feature check once across the three steps) and the
+  runner's coverage guard (scripts/gpu-package-tests.mjs).
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -506,11 +520,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
   destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
   Fixed: KB-FF-DEVICEKEEP1 above.
-- **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
-  in it fails on Firefox past that point is not known.
+- **sky test:gpu** passed its 600 s limit. Fixed: KB-FF-SKYSTEP1 above; every one of its checks passes.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
   the same (KB-VFX-FLAMECHECK1).
-- **Cause:** not established for sky and vfx.
+- **Cause:** not established for vfx.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
 
