@@ -7498,7 +7498,9 @@ the MMG manoeuvring model holds the heading and speed asked for.
   `depth` (1.5 times `draft`) into an offset table, and closes it into the hull mesh the solver integrates the water's
   pressure over. The model is triangle lists (`{vertices, indices, stride?, matrix?}`, stride 3 by default) or a loaded
   glTF model's `primitives` (stride 20, node matrices applied; `parts` keeps the nodes whose name matches). `forward`
-  and `up` name the model's bow and up axes (default `[1, 0, 0]` and `[0, 1, 0]`).
+  and `up` name the model's bow and up axes (default `[1, 0, 0]` and `[0, 1, 0]`). A station with no breadth low
+  down (a cut-up stern, the aperture before a rudder, a raked stem) starts its section at its own keel, as a lines
+  plan's profile does, so the mesh stays closed with two faces on every edge and none on the centre plane.
 - **Mass and inertia from the hull.** The displacement is the exact volume under the still waterline (signed
   tetrahedra of the closed mesh), the mass is rho times it, and the centre of gravity sits `metacentricHeight` (default
   0.05 B) below the transverse metacentre KB + BM. Roll, pitch and yaw inertia come from the gyradii `gyration`
@@ -7568,7 +7570,8 @@ rebakes when any input changes. `decodePoseBake` rejects another magic, a newer 
 error, and `bakedPose(bake, body, t)` reads any body of any MPB1 bake. The format holds any posed body, not ships
 alone.
 
-`tests/ship-ride.test.js` holds a 222 m by 22.9 m laker (8.2 m draught) to these: the hull read gives a closed mesh, a
+`tests/ship-ride.test.js` holds a 222 m by 22.9 m laker (8.2 m draught) to these: the hull read gives a closed mesh (also
+with a stern aperture, a rudder aft of it and an overhanging bow, where the slam tables build), a
 block coefficient of 0.8 to 0.95 and BM within the box's B^2/12T; in still water it floats at its draught; a roll
 decay's period lies between the dry closed form 2 pi sqrt(I / (rho g V GM)) and that with 30 percent added inertia
 (17.1 s measured against 15.9 s dry), and heave's between the closed form with 10 percent added mass and twice that

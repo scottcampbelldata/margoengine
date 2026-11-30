@@ -52,6 +52,39 @@ export function lakerModel({ stations = 48, around = 24 } = {}) {
   };
 }
 
+/** A closed box from `min` to `max` (x, y, z), as a stride-3 model part. */
+function box(min, max) {
+  const vertices = [];
+  for (let c = 0; c < 8; c++) vertices.push(c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2]);
+  // Each face's corners, wound outward.
+  const quads = [
+    [0, 4, 6, 2],
+    [1, 3, 7, 5],
+    [0, 1, 5, 4],
+    [2, 6, 7, 3],
+    [0, 2, 3, 1],
+    [4, 5, 7, 6],
+  ];
+  const indices = quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d]);
+  return { vertices: Float64Array.from(vertices), indices: Uint32Array.from(indices) };
+}
+
+/**
+ * A laker's hull with the stern of a real model (bow +X, up +Y, keel at 0, 8.2 m draught): a 210 m box hull, a counter
+ * that overhangs its stern from 6 m up, a thin rudder hung under the counter behind an open aperture, and a forecastle
+ * that overhangs the bow above the waterline. Read at 32 stations, the station through the aperture has no breadth from
+ * the keel to 5 m while the rudder's station aft of it and the hull's forward of it do, and the bow's last station has
+ * none below the forecastle.
+ */
+export function aperturedModel() {
+  return [
+    box([-105, 0, -11.45], [105, 11.9, 11.45]),
+    box([-117, 6, -10], [-105, 11.9, 10]),
+    box([-116, 1, -0.15], [-112, 6, 0.15]),
+    box([105, 10, -6], [111, 11.9, 6]),
+  ];
+}
+
 /** A SpectralSea of one regular wave: amplitude a (m), frequency f (Hz, the nearest bin), toward `direction` (rad from +X toward +Z). */
 export function regularSea(SpectralSea, { amplitude, frequency, direction = 0, depth = Infinity, density = 1025 }) {
   const n = 64,

@@ -248,7 +248,18 @@ export function readHull(model: RideModel, options: HullReadOptions): HullOffset
   };
 }
 
-/** The closed mesh of an offsets table: a ring a station, rings joined by quads, the end stations capped by fans. */
+/**
+ * The closed mesh of an offsets table: a ring a station, rings joined by quads, the end stations capped by fans.
+ *
+ * A half-breadth of 0 puts a station's starboard and port points on the centre plane together, so they are one vertex.
+ * A station with no breadth from the keel up (a cut-up stern, an aperture, a raked stem) starts its section at its own
+ * keel, the highest of those levels at or below the design waterline: the zero levels under it close to that one point,
+ * as a lines plan's profile closes the section. Without it the two sides would meet in a line where they have no
+ * breadth, and a station between two that are wider down there (a rudder aft of the aperture) would pinch the hull into
+ * two bodies touching along that line, its edges shared by four faces. Faces left wholly on the centre plane are each
+ * covered twice, by a side and its mirror wound the other way, and hold no volume, so neither is kept. What is left is
+ * closed: every edge has two faces, wound opposite ways. No face crosses the design waterline (y = 0).
+ */
 export function offsetMesh(offsets: { x: Float64Array; y: Float64Array; b: Float64Array }): {
   vertices: Float64Array;
   indices: Uint32Array;
@@ -257,35 +268,62 @@ export function offsetMesh(offsets: { x: Float64Array; y: Float64Array; b: Float
     nx = x.length,
     ny = y.length,
     ring = 2 * ny;
-  // Ring k: starboard up from the keel (k = j), then port down to the keel (k = ny + (ny - 1 - j)).
-  const vertices = new Float64Array((nx * ring + 2) * 3);
-  for (let i = 0; i < nx; i++)
+  // The highest level at or below the design waterline: a station's keel closes no higher, so no face crosses y = 0.
+  let wet = -1;
+  for (let j = 0; j < ny; j++) if (y[j]! <= 0) wet = j;
+  // Ring k: starboard up from the keel (k = j), then port down to the keel (k = ny + (ny - 1 - j)). `at` maps a ring
+  // vertex to the one that stands for it: a level with no breadth is its starboard vertex, a level of the station's
+  // bottom run of zero breadth at or below its keel is the keel's.
+  const vertices = new Float64Array((nx * ring + 2) * 3),
+    at = new Uint32Array(nx * ring);
+  for (let i = 0; i < nx; i++) {
+    let run = 0;
+    while (run < ny && b[i * ny + run] === 0) run++;
+    const keel = Math.min(run - 1, wet);
     for (let j = 0; j < ny; j++) {
       const w = b[i * ny + j]!,
-        sb = (i * ring + j) * 3,
-        pt = (i * ring + ring - 1 - j) * 3;
-      vertices.set([x[i]!, y[j]!, w], sb);
-      vertices.set([x[i]!, y[j]!, -w], pt);
+        sb = i * ring + j,
+        pt = i * ring + ring - 1 - j,
+        level = j <= keel ? keel : j;
+      vertices.set([x[i]!, y[level]!, w], sb * 3);
+      vertices.set([x[i]!, y[level]!, -w], pt * 3);
+      at[sb] = w === 0 ? i * ring + level : sb;
+      at[pt] = w === 0 ? i * ring + level : pt;
     }
-  // The caps' centres, on the design waterline (y = 0), so no cap triangle crosses it.
+  }
+  // The caps' centres, on the design waterline (y = 0), so no cap triangle crosses it. An end station with no breadth
+  // there (a raked stem, a counter) has its section wholly above, from the top of its run of zero breadth: that vertex
+  // is the centre, so the cap closes the section and leaves the centre-plane line below it to the faces either side.
   const ym = 0,
-    aft = nx * ring,
-    fore = aft + 1;
-  vertices.set([x[0]!, ym, 0], aft * 3);
-  vertices.set([x[nx - 1]!, ym, 0], fore * 3);
+    centre = (i: number, own: number) => {
+      let run = 0;
+      while (run < ny && b[i * ny + run] === 0) run++;
+      return wet >= 0 && run > wet ? at[i * ring + run - 1]! : own;
+    },
+    aft = centre(0, nx * ring),
+    fore = centre(nx - 1, nx * ring + 1);
+  vertices.set([x[0]!, ym, 0], nx * ring * 3);
+  vertices.set([x[nx - 1]!, ym, 0], (nx * ring + 1) * 3);
   const indices: number[] = [];
+  const face = (p: number, q: number, r: number) => {
+    if (p === q || q === r || r === p) return;
+    // On the centre plane, a face and its mirror cover each other: keep neither.
+    if (vertices[p * 3 + 2] === 0 && vertices[q * 3 + 2] === 0 && vertices[r * 3 + 2] === 0) return;
+    indices.push(p, q, r);
+  };
   for (let i = 0; i + 1 < nx; i++)
     for (let k = 0; k < ring; k++) {
-      const p = i * ring + k,
-        q = i * ring + ((k + 1) % ring),
-        p1 = p + ring,
-        q1 = q + ring;
-      indices.push(p, q, q1, p, q1, p1);
+      const p = at[i * ring + k]!,
+        q = at[i * ring + ((k + 1) % ring)]!,
+        p1 = at[(i + 1) * ring + k]!,
+        q1 = at[(i + 1) * ring + ((k + 1) % ring)]!;
+      face(p, q, q1);
+      face(p, q1, p1);
     }
   for (let k = 0; k < ring; k++) {
     const k1 = (k + 1) % ring;
-    indices.push(aft, k1, k);
-    indices.push(fore, (nx - 1) * ring + k, (nx - 1) * ring + k1);
+    face(aft, at[k1]!, at[k]!);
+    face(fore, at[(nx - 1) * ring + k]!, at[(nx - 1) * ring + k1]!);
   }
   const ix = Uint32Array.from(indices);
   // Wind outward: the divergence theorem's volume comes out positive.

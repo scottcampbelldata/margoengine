@@ -17,7 +17,8 @@ import {
   headingRotation,
   readHull,
 } from '../dist/ship-ride.js';
-import { LAKER, lakerModel, regularSea } from './ship-ride-hull.js';
+import { slamStations } from '../dist/seakeeping.js';
+import { LAKER, aperturedModel, lakerModel, regularSea } from './ship-ride-hull.js';
 
 await Physics.load();
 const G = 9.80665,
@@ -93,6 +94,49 @@ test('the hull read off the model: the laker’s particulars, a closed outward m
       edges.set(key, (edges.get(key) ?? 0) + 1);
     }
   assert.ok([...edges.values()].every((n) => n === 2), 'closed');
+});
+
+test('a stern aperture and a raked bow: the hull mesh stays closed, with no face on the centre plane, and slams', () => {
+  // The Edmund Fitzgerald's model threw "The slam hull has an open or inconsistently wound seam": a station through the
+  // aperture between her sternpost and rudder had no breadth low down, so the mesh's two sides met in a line there,
+  // shared with the rudder's station aft and the hull's forward (four faces an edge), and the zero-breadth levels of the
+  // bow's last station laid each centre-plane face twice.
+  const h = readHull(aperturedModel(), { draft: LAKER.draft }),
+    ny = h.y.length,
+    wl = h.y.indexOf(0),
+    at = (i, j) => h.b[i * ny + j];
+  // The table holds the features: no breadth at station 1 from the keel to 5 m, where the rudder's station 0 and the
+  // hull's station 2 have it; none at the last station up to the waterline and beyond.
+  for (let j = 1; j <= 4; j++) {
+    assert.equal(at(1, j), 0, `aperture level ${j}`);
+    assert.ok(at(0, j) > 0 && at(2, j) > 0, `rudder and hull at level ${j}`);
+  }
+  for (let j = 0; j <= wl + 1; j++) assert.equal(at(h.x.length - 1, j), 0, `bow level ${j}`);
+  // Every edge has two faces wound opposite ways, and no face lies on the centre plane (each would be laid twice).
+  const { vertices: v, indices: ix } = h.mesh,
+    edges = new Map();
+  for (let t = 0; t < ix.length; t += 3) {
+    assert.ok([0, 1, 2].some((e) => v[ix[t + e] * 3 + 2] !== 0), `face ${t / 3} on the centre plane`);
+    for (let e = 0; e < 3; e++) {
+      const a = ix[t + e],
+        b = ix[t + ((e + 1) % 3)],
+        key = a < b ? `${a},${b}` : `${b},${a}`,
+        edge = edges.get(key) ?? { count: 0, turn: 0 };
+      edge.count++;
+      edge.turn += a < b ? 1 : -1;
+      edges.set(key, edge);
+    }
+  }
+  assert.ok([...edges.values()].every(({ count, turn }) => count === 2 && turn === 0), 'closed and wound one way');
+  // No face crosses the design waterline, so the hydrostatics stay exact; the box and its tapered ends displace near 210 m of box.
+  for (let t = 0; t < ix.length; t += 3) {
+    const ys = [0, 1, 2].map((e) => v[ix[t + e] * 3 + 1]);
+    assert.ok(Math.min(...ys) >= 0 || Math.max(...ys) <= 0, `face ${t / 3} crosses the waterline`);
+  }
+  const box = 210 * 22.9 * LAKER.draft;
+  assert.ok(h.hydrostatics.volume > 0.95 * box && h.hydrostatics.volume < 1.02 * box, `volume ${h.hydrostatics.volume}`);
+  // The slam solver's seam check takes it: its tables are built at every station.
+  assert.equal(slamStations(h.mesh, 1025, 24, 48).length, 24);
 });
 
 test('at rest she floats at her draught, level; her roll and heave decay at the closed-form natural periods', async () => {
