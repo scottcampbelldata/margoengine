@@ -76,7 +76,13 @@ export const terrainOutside = /* wgsl */ `if(any(i.position.xz<frame.map.xy)||an
  * `terrainMacro` is the layer at 1/24 of its scale, whose one repeat tiled into a grid a kilometre away (luma correlated
  * 0.999 at the 96 m lag, test/bump.browser.mjs). A smooth coarse mip of the layer at a repeat 3.31 times longer varies the
  * tone slowly and picks an offset for the repeat, two blended by its fraction: Quilez, "Texture Repetition", technique 3.
- * Warping the coordinates instead drew wood grain, a finer second sample left the grid.
+ * Warping the coordinates instead drew wood grain, a finer second sample left the grid. The two samples keep only the
+ * macro repeat's coarse octave, at most 16 texels a repeat (6 m at a 96 m repeat), at the level of the pixel's longer
+ * side on the ground, as a mip chain picks its level (Williams 1983, "Pyramidal Parametrics", SIGGRAPH; Heckbert 1989,
+ * "Fundamentals of Texture Mapping and Image Warping", section 3.5): the layer's fine features blown up 24 times
+ * (rock scales, 0.4 m and 1.5 m octaves) and kept sharp across the view by the anisotropic filter drew streaks on
+ * slopes 1 to 3 km off (KB-TREELINE-FARGRAIN1, test/bump.browser.mjs `distant`: 0.53 to 0.28). The layer's own colour
+ * sample carries the fine detail near the eye.
  * `terrainBump` is Mikkelsen 2010, "Bump Mapping Unparametrized Surfaces on the GPU" (JGT 15(1)), listing 1: the
  * surface gradient of that height from its screen-space derivatives and the position's, no extra texture samples. Each
  * screen axis is first divided by its position derivative's length (the formula is homogeneous in each axis), so det
@@ -178,9 +184,10 @@ const surfaceFunctions = /* wgsl */ `
 var<private> terrainRelief:f32;var<private> terrainRepeat:f32;
 fn terrainMacro(p:vec2f,q:vec2f,dx:vec2f,dy:vec2f,m:f32,layer:u32,top:f32,norm:f32)->f32 {
   let luma=vec3f(0.2126,0.7152,0.0722);let w=dot(textureSampleLevel(terrainLayers,terrainSampler,q,i32(layer),max(top-3.0,0.0)).rgb,luma)*norm;
-  let k=w*16.0;let i=floor(k);let t=smoothstep(0.2,0.8,k-i);
-  let a=textureSampleGrad(terrainLayers,terrainSampler,p+sin(vec2f(3,7)*i),i32(layer),dx*m,dy*m).rgb;
-  let b=textureSampleGrad(terrainLayers,terrainSampler,p+sin(vec2f(3,7)*(i+1.0)),i32(layer),dx*m,dy*m).rgb;
+  let k=w*16.0;let i=floor(k);let t=smoothstep(0.2,0.8,k-i);let texels=f32(textureDimensions(terrainLayers).x);
+  let lod=max(log2(max(max(length(dx),length(dy))*m*texels,1e-8)),log2(max(texels/16.0,1.0)));
+  let a=textureSampleLevel(terrainLayers,terrainSampler,p+sin(vec2f(3,7)*i),i32(layer),lod).rgb;
+  let b=textureSampleLevel(terrainLayers,terrainSampler,p+sin(vec2f(3,7)*(i+1.0)),i32(layer),lod).rgb;
   return dot(mix(a,b,t),luma)*norm*w;
 }
 fn terrainReliefTap(p:vec2f,layer:u32,level:u32,size:i32)->f32 {

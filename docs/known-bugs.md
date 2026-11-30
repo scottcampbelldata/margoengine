@@ -344,6 +344,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the same. Still open. Lead: the macro tone (`macro` 0.61 on rock, 0.42 on gravel) samples the same texture at 1/24 of
   its scale with every octave, so at 1 to 3 km its 1.5 m and 0.4 m octaves draw as stretched scales. Next: one `trees`
   probe with rock and gravel `macro` 0, then keep only the coarse octave in `terrainMacro` (a minimum mip) if that is it.
+- **Fixed, the far-slope streaks (2026-11-30, KB-TREELINE-FARGRAIN1):** proven on `trees` first: rock and gravel
+  `macro` 0 took the slope band's high-pass from 5.6 to 2.0 and the streaks with it. `terrainMacro` now keeps only a
+  macro repeat's coarse octave (16 texels a repeat) at the level of the pixel's longer side: the band is 2.8 with the
+  broad light and dark kept, and `packages/terrain/test/bump.browser.mjs` (`distant`, 300 m at 10 degrees) holds the
+  detail across the view under 0.4 (0.53 before, 0.28 after).
 - **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
   approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
   `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.

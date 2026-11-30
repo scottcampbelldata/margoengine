@@ -1141,6 +1141,14 @@ WebGL2 layer runs the same shader text but was not measured). `macro` and `patch
 far slope's high-pass deviation fell only from 6.4 to 5.6 (2.8 with `detail` 0): most of its streaks are the macro
 tone, which samples the same texture at 24 times the scale, and stay open. Evidence missing: no measured far slope
 against a photograph.
+The macro tone, same day: with rock and gravel `macro` 0 the `trees` slope band's high-pass fell from 5.6 to 2.0 and
+the streaks went, so the cause is the macro sample, which read the layer at 1/24 of its scale with every octave and
+the anisotropic filter's sharpness across the view. `terrainMacro` now reads only a macro repeat's coarse octave (16
+texels a repeat at most) at the level of the pixel's longer side (Williams 1983; Heckbert 1989): the film's band falls
+to 2.8 with its broad light and dark kept (deviation 7.7 against 6.1 without macro), and from 300 m at 10 degrees the
+detail across the view falls from 0.53 to 0.28 sRGB levels (`packages/terrain/test/bump.browser.mjs` `distant`, RTX
+A6000, WebGPU only; the WebGL2 layer runs the same text, not measured). Macro block spread from 60 m stays x9.6
+(bound 4). Mid-distance ground loses the macro's fine mottle; the layer's own sample still draws it near the eye.
 
 ### Section 5 evidence: suspended sediment in the flood (water/flood FG-13, 2026-11-24)
 

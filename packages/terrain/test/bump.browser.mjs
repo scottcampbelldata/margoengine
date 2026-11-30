@@ -18,6 +18,12 @@
 // the luma spread over the unbumped one must stay under 1.6 times. The same view guards against streaks down the fall
 // line: the correlation 8 pixels along it stays within 1.3 times the one across (main passed this too: the bump never
 // drew those streaks; they are the relief's gullies, which flat colour without bump draws as well).
+// KB-TREELINE-FARGRAIN1. The macro tone read the layer at 1/24 of its scale with every octave the mips kept, so a slope 1
+// to 3 km off drew the texture's fine features (rock scales, the noise's 64-cell octave) blown up 24 times and kept
+// sharp across the view by the anisotropic filter: streaks. It now keeps a macro repeat's coarse octave only (16
+// texels a repeat at most) at the level of the pixel's long side. From 300 m at 10 degrees (`distant`, a pixel 1.2 m
+// across), macro 1 must keep the pixel detail across the view, rows 112 to 191, under 0.4 sRGB levels: 0.53 before,
+// 0.28 after (RTX A6000; the ground without macro, faded to its mean, 0.02).
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowser } from '../../../scripts/browser.js';
@@ -47,6 +53,7 @@ await runSuite(
       ['slopeBumpWeighted', { bump: 1 }, 'slope', true],
       ['high', { macro: 1 }, 'high'],
       ['highWeighted', { macro: 1 }, 'high', true],
+      ['distantMacro', { macro: 1 }, 'distant'],
       ['smoothOff', {}, 'close'],
       ['smoothBump', { bump: 0.35 }, 'close'],
       ['grainOff', {}, 'close', false, true],
@@ -83,6 +90,7 @@ await runSuite(
             window.check.correlation(n, 0, 14),
           ]),
         ),
+        distant: await page.evaluate(() => window.check.across('distantMacro', 112, 192)),
         stats,
         fine: await page.evaluate(() =>
           Object.fromEntries(
@@ -124,6 +132,10 @@ await runSuite(
       result.fallLine[0] <= 1.3 * Math.max(result.fallLine[1], 0.05),
       `no streaks down the fall line: correlation 8 px along ${result.fallLine[0].toFixed(3)}, across ${result.fallLine[1].toFixed(3)}`,
     );
+    assert.ok(
+      result.distant < 0.4,
+      `macro 1 from 300 m keeps only its coarse octave: detail across the view ${result.distant.toFixed(3)} (under 0.4)`,
+    );
     // Bounds between what the shader before the fix drew on an RTX A6000 (6.26 and 28.88) and after (3.75 and 8.49).
     const bounds = { smoothBump: 5, grainBump: 12, grainBumpWeighted: 12 };
     for (const [name, bound] of Object.entries(bounds)) {
@@ -139,7 +151,7 @@ await runSuite(
       );
     }
     console.log(
-      `ok terrain bump and macro: bump x${result.bumpRatio.toFixed(2)}, macro block spread x${result.macroRatio.toFixed(2)}, tile ${Math.max(...result.tile).toFixed(3)}, slope x${result.slopeRatio.toFixed(2)}`,
+      `ok terrain bump and macro: bump x${result.bumpRatio.toFixed(2)}, macro block spread x${result.macroRatio.toFixed(2)}, distant ${result.distant.toFixed(3)}, tile ${Math.max(...result.tile).toFixed(3)}, slope x${result.slopeRatio.toFixed(2)}`,
     );
   },
   () => context.close(),

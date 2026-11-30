@@ -504,7 +504,10 @@ readable:
   `1 - macro + macro * luma / mean`, where `mean` is the luma of the layer's top mip, so the average colour stays and far
   slopes keep a pattern. A much larger, smooth sample of the layer (about 318 m at 0.25, four mips below the top) adds
   slow variation and picks the repeat's offset, two offsets blended at a time (after Quilez's "Texture Repetition"), so
-  the 96 m repeat never lines up into a grid. Give the layers texture a full mip chain for a true mean.
+  the 96 m repeat never lines up into a grid. The macro sample keeps only the repeat's coarse octave (16 texels a
+  repeat, 6 m at 0.25), read isotropically at the pixel's longer side, so a slope a few kilometres off shows broad
+  light and dark, not the layer's fine features blown up and streaked across the view. Give the layers texture a full
+  mip chain for a true mean.
 
 ```ts
 import {EngineKernel} from 'margoengine/core';
