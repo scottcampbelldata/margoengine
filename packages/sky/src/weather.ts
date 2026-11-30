@@ -12,6 +12,7 @@ import { finiteVector } from '@margoengine/math/validate';
 import type { Vec3 } from '@margoengine/math';
 import { cloudLayerFor, isCloudLayerName, type MutableCloudLayer } from './cloud-types.js';
 import { ParticleOverlay } from '../../shared/particle-overlay.js';
+import { sceneTarget } from '../../shared/msaa.js';
 import { fullscreen } from '../../shared/gpu.js';
 import { applyView, viewSize } from '../../shared/view-rect.js';
 import { publishReactiveMask, reactiveMaskWanted } from '../../shared/reactive-mask.js';
@@ -1017,6 +1018,30 @@ function validate(o: WeatherOptions): void {
  * @throws TypeError / RangeError on invalid options; MargoError `'unsupported'` on a WebGL engine, `'disposed'` after
  * `dispose()`, `'state'` when a listener changes the weather it is called from.
  */
+/**
+ * The scene depth a multisampled frame's rain and snow are drawn against in a layer (KB-WEATHER-RAINREPEAT1): the
+ * multisampled depth of the frame's 4x scene capture (a post effect: Tonemap, Bloom, PostStack, SSAO, TAA), when it is
+ * the frame's size. Blended straight into a multisampled target, particles that overlap one another in one draw blend
+ * differently from render to render on NVIDIA (KB5700f); drawn into a one-sample layer laid over the frame once, they
+ * repeat. Undefined on one sample or without such a capture, where the particles blend straight into the frame.
+ */
+function layerDepth(c: {
+  color: GPUTextureView;
+  depth: GPUTextureView;
+  width: number;
+  height: number;
+  descriptor: { multisample?: GPUMultisampleState };
+}): { resource: GPUTextureView; samples: number } | undefined {
+  if ((c.descriptor.multisample?.count ?? 1) === 1) return undefined;
+  const target = sceneTarget(c as Parameters<typeof sceneTarget>[0]);
+  return target?.samples === 4 &&
+    target.depthSource &&
+    target.resolvedDepth.width === c.width &&
+    target.resolvedDepth.height === c.height
+    ? { resource: target.depthSource, samples: 4 }
+    : undefined;
+}
+
 export class Weather implements EnginePlugin {
   readonly name: string = 'weather';
   /**
@@ -1730,10 +1755,10 @@ export class Weather implements EnginePlugin {
           { binding: 2, resource: cover.view },
         ];
       const code = cover.shader(shader);
-      overlay.draw(c, code, uniform, v as Float32Array<ArrayBuffer>, count, this.coverEntries);
+      overlay.draw(c, code, uniform, v as Float32Array<ArrayBuffer>, count, this.coverEntries, layerDepth(c));
       if (masked) this.drawMask(c, code, uniform, count, this.coverEntries);
     } else {
-      overlay.draw(c, shader, uniform, v as Float32Array<ArrayBuffer>, count);
+      overlay.draw(c, shader, uniform, v as Float32Array<ArrayBuffer>, count, undefined, layerDepth(c));
       if (masked) this.drawMask(c, shader, uniform, count);
     }
   }

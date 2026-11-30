@@ -1816,6 +1816,14 @@ for it. Rain streaks or snow flakes fall in a box that follows the camera (25 m 
 Each particle is placed by an integer hash and moved by the wind with no per-frame upload, drawn depth-tested over the
 scene (nearer geometry hides it) after the sky and fog. Defaults: 24,000 rain streaks or 500,000 flakes at intensity 1.
 
+On a multisampled frame drawn through a post capture (Tonemap, Bloom, PostStack, SSAO or TAA attached), the
+particles blend into a one-sample layer, testing their depth against each of the capture's depth samples, and the layer
+is laid over the frame by one full-screen draw: the same over of the particles in the same order, which draws the same
+bits on every render. Blended straight into a 4x target, particles that overlap one another in one draw differ by a
+level from render to render on NVIDIA (KB-WEATHER-RAINREPEAT1, KB5700f). Without a capture, or at one sample, they
+blend straight into the frame. The layer is an rgba16float texture of the frame's size per particle draw (rain, and
+sleet's snow), made on the first such frame.
+
 ```ts
 import {Engine} from 'margoengine/core';
 import {Sky} from 'margoengine/sky';

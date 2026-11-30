@@ -290,16 +290,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   phase reading two frames; or the 64-bit build (rapier-parity B-02), which has no shift at all. Until then `recenter` stays
   opt-in and `locality.test.js` passes with it off. Filing only: no owner has taken it.
 
-### Open 2026-11-29: Last Tram's rain at 4x MSAA draws other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
+### Fixed 2026-11-29: Last Tram's rain at 4x MSAA drew other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
 
 - **Repro:** Last Tram's `roof` still at `msaa` 4, `supersample` 2, rendered twice (`node tools/shot/cli.mjs <shot> --stills`,
   RTX A6000, WebGPU): 52 pixels differ by one level, every one on a rain streak (bounding box 319, 299 to 503, 439);
-  the other ten films that load on this machine repeat byte for byte at the same settings.
-- **Cause (likely, the class of KB-SCATTER-COVERREPEAT1 and KB5700f):** `@margoengine/sky/weather`'s `Weather` draws its
-  26,000 rain streaks (`opacity` 0.31) blended by over in one draw, and the streaks overlap; NVIDIA blends fragments
-  that overlap within one draw at 4x in another order from render to render. Not yet proven on a raw-API page.
-- **Held:** `last-tram.shot.json` keeps `msaa` 1 (at `supersample` 2) while this is open
-  (`tests/showcase-film-capture.test.js`).
+  reproduced again before the fix, the same 52 pixels' box.
+- **Cause:** `@margoengine/sky/weather`'s `Weather` drew its 26,000 rain streaks (`opacity` 0.31) blended by over in one
+  draw through the shared `ParticleOverlay` (`packages/shared/particle-overlay.js`), and the streaks overlap; NVIDIA
+  blends fragments that overlap within one draw at 4x differently from render to render (KB5700f). Proven on a raw-API
+  page, `scripts/reference-rendering/overlay-layer-repeat.html` (rgba16float 4x, an opaque ground, a folded blended grid
+  at alpha 0.31): blended straight into 4x, 17 of 23 frames differ; blended at one sample into a layer laid over the
+  frame once, 0 of 23; adding into integers by atomics, 0 of 23.
+- **Fix:** given the scene's depth on a multisampled frame, `ParticleOverlay` blends the particles at one sample into a
+  cleared rgba16float layer (colour by over, alpha accumulating coverage: the premultiplied over of every particle in
+  draw order), each fragment testing its depth against every depth sample in the shader and scaling its alpha by the
+  share it is in front of (`layeredShader`), then lays the layer over the frame with one full-screen draw (one, one
+  minus source alpha). Over is associative, so it is the same over in the same order (Porter and Duff, "Compositing
+  Digital Images", SIGGRAPH 1984); nothing is rounded. `Weather` passes the depth of the frame's 4x scene capture
+  (`layerDepth`). The integer-atomic route was ruled out: a fragment shader that writes storage may run its writes
+  before a late depth test fails, and over is not a sum. Alpha to coverage, GrassScatter's fix, was ruled out: a
+  streak's alpha is mostly under one sample's share at 4x, so the rain would thin out.
+- **Measured:** two renders of the roof still at 4x now differ in 0 pixels; against the straight blend the mean luma is
+  the same (47.930), 2,284 pixels of 2,073,600 move by more than 2 levels, at most 23, on streak edges (docs/limits.md).
+- **Left (docs/limits.md):** a 4x frame with no post capture has no readable depth and still blends straight in; hail,
+  `WeatherFX` and `/astro` use the same overlay without passing depth yet.
 - **Tried, not landed (2026-11-29, laptop, Intel Arc 140V, which repeats either way):** alpha to coverage as `coverState`
   does for GrassScatter (Akeley 1993), Last Tram's rain options over a dark yard at 4x MSAA and supersample 2. Plain
   alpha to coverage drops every streak under one sample's share (about half the rain and every faint tail goes). With
@@ -308,13 +322,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   blended ones are smooth. Rain in photographs and footage is smooth, motion-blurred streaks (Garg and Nayar 2006), so
   the dithered streaks look worse and were not landed. Grass stands this because a blade is opaque at its core; a rain
   streak is faint along its whole length.
-- **Next:** keep the blend's look but make it order independent, exactly. Every streak in the draw has the same colour,
-  so the over of n streaks is `1 - exp(-sum tau_i)` of that colour, with `tau = -ln(1 - alpha)`. Add each streak's
-  tau, rounded to a multiple of 2^-10, into a multisampled r16float target (blend one + one, depth tested as now): those
-  sums are exact in half floats up to 2 (about 86% cover), so they are the same in any order. Then one per-sample
-  full-screen pass (`@builtin(sample_index)`) lays the colour over by `1 - exp(-tau)`. The WebGL2 layer can't read
-  multisampled textures, so it keeps the blend. About 3 agent hours. The repeat proof needs the RTX A6000, so do it on
-  the workstation.
+- **Regression:** `tests/last-tram-rain-repeat.browser.mjs` (`npm run test:last-tram-rain:browser`: the roof still at 4x,
+  two renders, 0 pixels apart; 52 before the fix), `packages/sky/test/particle-layer.test.js` (the layered shader and
+  the passes it draws) and `packages/sky/test/rain-msaa-repeat-check.mjs` (in sky test:gpu: rain and sleet draw through
+  the layer at 4x and repeat over four loads). Last Tram's `msaa` stays 1 until the film lane moves it to 4
+  (`tests/showcase-film-capture.test.js`).
 
 ### Fixed 2026-11-29: a driven joint's motor lost its rate per unit of give, so a motor joint sags by its mass and a cone motor's twist runs past its limit (KB-PHYS-DRIVESCALE1, physics kernel)
 

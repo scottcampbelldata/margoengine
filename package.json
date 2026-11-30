@@ -244,6 +244,7 @@
     "test:all": "npm run build:packages && node --experimental-test-module-mocks --test --test-concurrency=4 tests/*.test.js packages/*/tests/*.test.js packages/*/tests/coupling/*.test.js packages/*/test/*.test.js",
     "test:modules:browser": "node scripts/margo-module-tests.js",
     "test:catalog:browser": "node --test tests/browser/catalog.test.js",
+    "test:last-tram-rain:browser": "node scripts/run-with-timeout.mjs --max=10 -- node tests/last-tram-rain-repeat.browser.mjs",
     "test:lifecycle:browser": "node scripts/lifecycle-browser-tests.mjs",
     "test:composition:browser": "node scripts/composition-browser-tests.mjs",
     "test:python:browser": "node python/build-frontend.mjs && node python/tests/jupyter-browser.mjs",

@@ -1,0 +1,135 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Raw API overlay layer repeat</title></head><body><script>
+// KB-WEATHER-RAINREPEAT1: raw WebGPU, no engine. A 4x multisampled rgba16float frame holds an opaque ground (depth
+// written), then a self-overlapping blended draw (the folded grid of fold-blend-repeat.html, alpha 0.31, depth read only)
+// is drawn over it in one of three ways, and the resolved frame is read back `frames` times:
+// - direct: blended straight into the 4x frame (KB5700f's failing case);
+// - layer: blended at one sample into a cleared rgba16float layer (premultiplied over: colour src-alpha /
+//   one-minus-src-alpha, alpha one / one-minus-src-alpha), depth tested against a 1x copy of the frame's depth (the
+//   nearest of its samples), then composited over the 4x frame by one full-screen triangle, one / one-minus-src-alpha;
+// - atomic: every fragment adds its premultiplied colour and coverage in 2^-20 fixed point into a per-pixel u32
+//   storage buffer (integer addition, exact in any order), with the 4x depth attached read only, then one full-screen
+//   triangle composites the sum. The sum is the additive approximation of over, so it is a probe only.
+// Call `await repeatLayer({frames:24})`.
+const size=512,grid=128;
+function mesh(z0){
+ const v=[],idx=[];
+ for(let j=0;j<=grid;j++)for(let i=0;i<=grid;i++){
+  const x=i/grid*2-1,y=j/grid*2-1,z=z0+0.35*Math.sin(5*x)*Math.cos(4*y);
+  v.push(x,y,z,0.25+0.75*Math.abs(Math.cos(3*x+2*y)));
+ }
+ for(let j=0;j<grid;j++)for(let i=0;i<grid;i++){const a=j*(grid+1)+i,b=a+1,c=a+grid+1,d=c+1;idx.push(a,b,d,a,d,c);}
+ return{vertices:new Float32Array(v),indices:new Uint32Array(idx)};
+}
+function camera(){
+ const eye=[0,-2.6,0.9],f=[0,2.6,-0.9],fl=Math.hypot(...f),fw=f.map(c=>c/fl);
+ const up=[0,0,1],s=[fw[1]*up[2]-fw[2]*up[1],fw[2]*up[0]-fw[0]*up[2],fw[0]*up[1]-fw[1]*up[0]],sl=Math.hypot(...s),sw=s.map(c=>c/sl);
+ const u=[sw[1]*fw[2]-sw[2]*fw[1],sw[2]*fw[0]-sw[0]*fw[2],sw[0]*fw[1]-sw[1]*fw[0]];
+ const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+ const view=[sw[0],u[0],-fw[0],0,sw[1],u[1],-fw[1],0,sw[2],u[2],-fw[2],0,-dot(sw,eye),-dot(u,eye),dot(fw,eye),1];
+ const t=1/Math.tan(Math.PI*45/360),n=0.1,far=20,proj=[t,0,0,0,0,t,0,0,0,0,far/(n-far),-1,0,0,n*far/(n-far),0];
+ const m=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++){let x=0;for(let k=0;k<4;k++)x+=proj[k*4+r]*view[c*4+k];m[c*4+r]=x;}
+ return m;
+}
+const full='@vertex fn full(@builtin(vertex_index) i:u32)->@builtin(position) vec4f{return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);}';
+const over={color:{srcFactor:'src-alpha',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'one',dstFactor:'one-minus-src-alpha'}};
+const premul={color:{srcFactor:'one',dstFactor:'one-minus-src-alpha'},alpha:{srcFactor:'zero',dstFactor:'one'}};
+async function setup(mode){
+ const adapter=await navigator.gpu.requestAdapter({powerPreference:'high-performance'});
+ const device=await adapter.requestDevice();device.pushErrorScope('validation');
+ const F='rgba16float',D='depth32float';
+ const fold=mesh(0),ground=mesh(-0.15);
+ const buf=(data,usage)=>{const b=device.createBuffer({size:data.byteLength,usage});device.queue.writeBuffer(b,0,data);return b;};
+ const uniform=buf(camera(),72),fv=buf(fold.vertices,40),fi=buf(fold.indices,24),gv=buf(ground.vertices,40),gi=buf(ground.indices,24);
+ const counts=new Uint32Array([0]);
+ const geo=`struct O{@builtin(position) p:vec4f,@location(0) s:f32,@location(1) h:f32};
+ @group(0) @binding(0) var<uniform> m:mat4x4f;
+ @vertex fn vs(@location(0) v:vec4f)->O{var o:O;o.p=m*vec4f(v.xyz,1);o.s=v.w;o.h=v.z;return o;}
+ fn shade(i:O)->vec4f{return vec4f(vec3f(0.62,0.68+i.h*0.3,0.76-i.h*0.3)*i.s,0.31);}
+ @fragment fn opaque(i:O)->@location(0) vec4f{return vec4f(vec3f(0.3,0.25,0.2)*i.s,1);}
+ @fragment fn blended(i:O)->@location(0) vec4f{return shade(i);}`;
+ const gm=device.createShaderModule({code:geo});
+ const vbuf=[{arrayStride:16,attributes:[{shaderLocation:0,offset:0,format:'float32x4'}]}];
+ const pipe=(entry,format,blend,samples,depth)=>device.createRenderPipeline({layout:'auto',
+  vertex:{module:gm,entryPoint:'vs',buffers:vbuf},
+  fragment:{module:gm,entryPoint:entry,targets:[{format,...(blend&&{blend})}]},
+  primitive:{topology:'triangle-list',cullMode:'none'},
+  depthStencil:{format:D,depthWriteEnabled:depth,depthCompare:'less-equal'},multisample:{count:samples}});
+ const groundPipe=pipe('opaque',F,undefined,4,true);
+ const ms=device.createTexture({size:[size,size],format:F,usage:16,sampleCount:4});
+ const msDepth=device.createTexture({size:[size,size],format:D,usage:20,sampleCount:4});
+ const out=device.createTexture({size:[size,size],format:F,usage:17});
+ const read=device.createBuffer({size:size*size*8,usage:9});
+ const g0=(p)=>device.createBindGroup({layout:p.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}}]});
+ let record;
+ if(mode==='direct'){
+  const p=pipe('blended',F,over,4,false),g=g0(p);
+  record=(e)=>{const pass=e.beginRenderPass({colorAttachments:[{view:ms.createView(),resolveTarget:out.createView(),loadOp:'load',storeOp:'discard'}],
+   depthStencilAttachment:{view:msDepth.createView(),depthReadOnly:true}});
+   pass.setPipeline(p);pass.setBindGroup(0,g);pass.setVertexBuffer(0,fv);pass.setIndexBuffer(fi,'uint32');pass.drawIndexed(fold.indices.length);pass.end();};
+ }else if(mode==='layer'){
+  const layer=device.createTexture({size:[size,size],format:F,usage:20}),depth1=device.createTexture({size:[size,size],format:D,usage:16});
+  const cm=device.createShaderModule({code:full+`
+  @group(0) @binding(0) var d:texture_depth_multisampled_2d;
+  @fragment fn copy(@builtin(position) p:vec4f)->@builtin(frag_depth) f32{let q=vec2i(p.xy);return min(min(textureLoad(d,q,0),textureLoad(d,q,1)),min(textureLoad(d,q,2),textureLoad(d,q,3)));}
+  @group(0) @binding(0) var l:texture_2d<f32>;
+  @fragment fn put(@builtin(position) p:vec4f)->@location(0) vec4f{return textureLoad(l,vec2i(p.xy),0);}`});
+  const copy=device.createRenderPipeline({layout:'auto',vertex:{module:cm,entryPoint:'full'},fragment:{module:cm,entryPoint:'copy',targets:[]},
+   depthStencil:{format:D,depthWriteEnabled:true,depthCompare:'always'}});
+  const put=device.createRenderPipeline({layout:'auto',vertex:{module:cm,entryPoint:'full'},fragment:{module:cm,entryPoint:'put',targets:[{format:F,blend:premul}]},
+   depthStencil:{format:D,depthWriteEnabled:false,depthCompare:'always'},multisample:{count:4}});
+  const p=pipe('blended',F,over,1,false),g=g0(p);
+  const cg=device.createBindGroup({layout:copy.getBindGroupLayout(0),entries:[{binding:0,resource:msDepth.createView()}]});
+  const pg=device.createBindGroup({layout:put.getBindGroupLayout(0),entries:[{binding:0,resource:layer.createView()}]});
+  record=(e)=>{
+   let pass=e.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:depth1.createView(),depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}});
+   pass.setPipeline(copy);pass.setBindGroup(0,cg);pass.draw(3);pass.end();
+   pass=e.beginRenderPass({colorAttachments:[{view:layer.createView(),loadOp:'clear',clearValue:[0,0,0,0],storeOp:'store'}],depthStencilAttachment:{view:depth1.createView(),depthReadOnly:true}});
+   pass.setPipeline(p);pass.setBindGroup(0,g);pass.setVertexBuffer(0,fv);pass.setIndexBuffer(fi,'uint32');pass.drawIndexed(fold.indices.length);pass.end();
+   pass=e.beginRenderPass({colorAttachments:[{view:ms.createView(),resolveTarget:out.createView(),loadOp:'load',storeOp:'discard'}],depthStencilAttachment:{view:msDepth.createView(),depthReadOnly:true}});
+   pass.setPipeline(put);pass.setBindGroup(0,pg);pass.draw(3);pass.end();};
+ }else{
+  const sums=device.createBuffer({size:size*size*16,usage:128|8});
+  const am=device.createShaderModule({code:geo.replace(/@fragment fn opaque[^\n]*\n/,'')+`
+  @group(0) @binding(1) var<storage,read_write> acc:array<atomic<u32>>;
+  @fragment fn add(i:O){let c=shade(i);let k=(u32(i.p.y)*${size}u+u32(i.p.x))*4u;let v=vec4u(vec4f(c.rgb*c.a,c.a)*1048576.0+0.5);
+   atomicAdd(&acc[k],v.x);atomicAdd(&acc[k+1u],v.y);atomicAdd(&acc[k+2u],v.z);atomicAdd(&acc[k+3u],v.w);}
+  `.replace('@fragment fn blended(i:O)->@location(0) vec4f{return shade(i);}','')});
+  const cm=device.createShaderModule({code:full+`
+  @group(0) @binding(0) var<storage,read> acc:array<u32>;
+  @fragment fn put(@builtin(position) p:vec4f)->@location(0) vec4f{let k=(u32(p.y)*${size}u+u32(p.x))*4u;let s=vec4f(f32(acc[k]),f32(acc[k+1u]),f32(acc[k+2u]),f32(acc[k+3u]))/1048576.0;return vec4f(s.rgb,min(s.a,1.0));}`});
+  const p=device.createRenderPipeline({layout:'auto',vertex:{module:am,entryPoint:'vs',buffers:vbuf},fragment:{module:am,entryPoint:'add',targets:[]},
+   primitive:{topology:'triangle-list',cullMode:'none'},depthStencil:{format:D,depthWriteEnabled:false,depthCompare:'less-equal'},multisample:{count:4}});
+  const put=device.createRenderPipeline({layout:'auto',vertex:{module:cm,entryPoint:'full'},fragment:{module:cm,entryPoint:'put',targets:[{format:F,blend:premul}]},
+   depthStencil:{format:D,depthWriteEnabled:false,depthCompare:'always'},multisample:{count:4}});
+  const g=device.createBindGroup({layout:p.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:uniform}},{binding:1,resource:{buffer:sums}}]});
+  const pg=device.createBindGroup({layout:put.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:sums}}]});
+  record=(e)=>{e.clearBuffer(sums);
+   let pass=e.beginRenderPass({colorAttachments:[],depthStencilAttachment:{view:msDepth.createView(),depthReadOnly:true}});
+   pass.setPipeline(p);pass.setBindGroup(0,g);pass.setVertexBuffer(0,fv);pass.setIndexBuffer(fi,'uint32');pass.drawIndexed(fold.indices.length);pass.end();
+   pass=e.beginRenderPass({colorAttachments:[{view:ms.createView(),resolveTarget:out.createView(),loadOp:'load',storeOp:'discard'}],depthStencilAttachment:{view:msDepth.createView(),depthReadOnly:true}});
+   pass.setPipeline(put);pass.setBindGroup(0,pg);pass.draw(3);pass.end();};
+ }
+ const gg=g0(groundPipe);
+ return{renderer:adapter.info.description||adapter.info.vendor,async frame(){
+  const e=device.createCommandEncoder();
+  const pass=e.beginRenderPass({colorAttachments:[{view:ms.createView(),loadOp:'clear',clearValue:[0.1,0.1,0.12,1],storeOp:'store'}],
+   depthStencilAttachment:{view:msDepth.createView(),depthLoadOp:'clear',depthClearValue:1,depthStoreOp:'store'}});
+  pass.setPipeline(groundPipe);pass.setBindGroup(0,gg);pass.setVertexBuffer(0,gv);pass.setIndexBuffer(gi,'uint32');pass.drawIndexed(ground.indices.length);pass.end();
+  record(e);
+  e.copyTextureToBuffer({texture:out},{buffer:read,bytesPerRow:size*8},[size,size]);device.queue.submit([e.finish()]);
+  await read.mapAsync(1);const bytes=new Uint8Array(read.getMappedRange()).slice();read.unmap();return bytes;
+ },async close(){const error=await device.popErrorScope();device.destroy();if(error)throw Error(error.message);}};
+}
+window.repeatLayer=async function({frames=24}={}){
+ const result={},firsts={};
+ for(const mode of ['direct','layer','atomic']){
+  const s=await setup(mode);let first,differ=0,most=0;
+  for(let f=0;f<frames;f++){const b=await s.frame();if(!first){first=b;continue;}let n=0;for(let i=0;i<b.length;i++)if(b[i]!==first[i])n++;if(n){differ++;most=Math.max(most,n);}}
+  await s.close();result[mode]={renderer:s.renderer,differ,of:frames-1,mostBytes:most};firsts[mode]=new Uint16Array(first.buffer);
+ }
+ // How far each mode's picture is from the layer's (exact over): pixels whose colour differs by more than 1/256.
+ const h=(x)=>{const e=(x>>10)&31,m=x&1023;return e?Math.pow(2,e-15)*(1+m/1024):m/16777216;};
+ for(const mode of ['direct','atomic']){let n=0;const a=firsts[mode],b=firsts.layer;for(let i=0;i<a.length;i++)if(i%4!==3&&Math.abs(h(a[i])-h(b[i]))>1/256)n++;result[mode].offLayer=n;}
+ return result;
+};
+</script></body></html>
