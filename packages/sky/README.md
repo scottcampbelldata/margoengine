@@ -1867,6 +1867,9 @@ Options are read every frame from `weather.options`; change them live. `intensit
 | `exposure` | 0 | seconds the shutter stays open, 0 to 1: each snow flake is drawn as the capsule it sweeps over that time, shaded as the time average of the moving flake (its light kept, the ends tapered), so a gale streaks it and summed sub-frames join into one even streak (1/120 is a 180 degree shutter at 60 fps; when sub-frames are summed, give each its share). Rain keeps its fixed streak |
 | `reactive` | on while TAA runs | draw the particles' coverage into `weather.reactiveMask` (r8unorm), which TAA reads by itself; `true` every frame, `false` never |
 | `lens` | `{focalDistance: 10, aperture: 2.8, filmGauge: 36}` | the lens the snow is seen through, named as `@margoengine/dof` names it: a flake off the focal plane draws as its blur disc, its light spread over it; `false` keeps every flake sharp. Rain keeps its streaks sharp |
+| `lens.maxBlur` | 1.2 percent of the long side | most a flake's circle of confusion may grow, pixels of radius, 1 to 1,000: the blur radius grows as 1 over depth with no bound, so with a far focus the flakes nearest the lens drew as the widest discs; they now hold this radius and keep their light, a bright soft speck (KB-SNOW-LAMPDISC1) |
+| `lamps` | none | the `Clustered` the scene is lit by: every snow flake takes the light its point and spot lamps scatter to the camera (below). Snow only |
+| `lampAlbedo`, `lampPhase` | 0.9, `{forward: 0.85, back: -0.3, backWeight: 0.15}` | the flake's albedo to the lamps' light, and the two Henyey-Greenstein lobes of its phase function |
 | `nearFade` | `[0.4, 2]` | metres from the camera over which particles fade in; the first is never nearer than the camera's near plane |
 | `dropSizes` | `[0.5, 6]` | raindrop diameters drawn, mm, 0.1 to 8, smallest first: each drop takes its own size, fall speed, streak, slant and light (below) |
 | `rainVariation` | 0.5 | 0 to 1: how much the rain gathers into sheets that travel with the wind, from a quarter of the light in the gaps to twice in the sheets, the mean kept |
@@ -1889,6 +1892,25 @@ gives on a `filmGauge` mm sensor and `A = f / aperture`. The flake draws as the 
 added in quadrature, with its peak opacity times its sharp area over the disc's, so its light is kept. A flake passing
 a metre in front of a camera focused on the scene is then a faint soft disc, as a real lens shows it, not a sharp
 speck on the lens.
+
+Snow lit by lamps (`lamps`): pass the `Clustered` that lights the scene and each flake takes the light its point and
+spot lamps scatter toward the camera, `albedo * colour * intensity * falloff * cone * phase` with the lamps' own falloff
+and cones (the units the volumetric fog sums, so flakes and fog glow alike round a lamp). The phase is two
+Henyey-Greenstein lobes (Henyey and Greenstein 1941, "Diffuse radiation in the Galaxy", Astrophys. J. 93:70), a sharp
+forward one and a weak back one, the Mie shape of particles far larger than light's wavelength (Mie 1908, Ann. Phys.
+330(3):377; Narasimhan and Nayar 2003, "Shedding light on the weather", CVPR; Jendersie and d'Eon 2023, "An approximate
+Mie scattering function for fog and cloud rendering", SIGGRAPH Talks), so a flake looking toward a lamp is brighter than
+one beside it by two orders; single scattering from a point source follows Sun, Ramamoorthi, Narasimhan and Nayar 2005
+(ACM Trans. Graph. 24(3):1040). The light is a function of the flake's world position only, so it seeks and replays with
+the snow. Lamp shadows are not read; rain keeps its colour.
+
+```ts
+import {Weather} from 'margoengine/sky/weather';
+import {Clustered} from 'margoengine/clustered';
+const lights = Clustered.attach(engine); // engine: the scene's Engine
+lights.setLights([{position: [0, 6, -10], color: [1, 0.85, 0.6], intensity: 40, range: 30}]);
+Weather.attach(engine, {precipitation: 'snow', intensity: 0.6, lamps: lights, lampAlbedo: 0.9});
+```
 
 Flake sizes are measured ones. Melted diameters follow Gunn and Marshall's exponential, `N(D) = N0 exp(-lambda D)` with
 `lambda = 25.5 R^-0.48` per cm at `R` mm of melted water per hour (Gunn and Marshall 1958, "The distribution with size

@@ -31446,3 +31446,10 @@ The [S3 rigid-sail diagnostic](limits.md#aero-02-measured-cambered-sail-polar) s
 ### HYDRO-01 measured dam-break phase and level errors
 
 The [MARIN comparison](limits.md#hydro-01-native-stages-and-marin-dam-break-comparison) holds back H2 and H4 and preserves the original clock. Refining from about 40 to 20 mm leaves the hydrostatic water-level and timing differences open. The initial gate motion is unreported and the depth-averaged obstacle model omits air entrainment and vertical flow. No fitted correction enters the depth or clock. Original flood film bindings and the broader urban-flood benchmarks remain open.
+
+### Fixed: snow near the lens drew as the widest discs, and lit by a lamp would glow as one (KB-SNOW-LAMPDISC1, sky/weather)
+
+- **Repro:** `Weather` snow with a far `lens.focalDistance` (the Fitzgerald fz005 end frame, focus 150 m, f/4, 24.89 mm filmback): the flakes nearest the camera drew as big out-of-focus discs.
+- **Cause:** the thin lens's circle of confusion `A f |d - S| / (d (S - f))` grows as 1 over the flake's depth `d` with no bound, and the quad was sized by it; the near fade only scaled opacity from 0.4 m. A flake at the fade's start has a blur radius several times that of one 2 m out whatever its own size, and a lamp's light on it (inverse square) makes that disc the brightest thing near the lamp.
+- **Fix:** `lens.maxBlur` (default 1.2 percent of the frame's longer side) caps the circle of confusion in the vertex stage; the alpha follows the drawn size, so the flake keeps its light. Not confirmed on a rendered fz005 frame yet.
+- **Regression:** `packages/sky/test/weather-lamps.test.js` ("the circle of confusion is capped") and the shader text in `packages/sky/test/weather.test.js`.
