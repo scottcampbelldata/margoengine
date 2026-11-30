@@ -1290,6 +1290,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   contrast in AgX's sRGB, near Koschmieder's 0.64 (e^(-0.06 x 7.5)), and its airlight lifts it toward the horizon sky.
   Next: read the plain's linear HDR with the fog on and off and check the airlight against
   L = L0 T + L_horizon (1 - T) before deciding whether anything is wrong or this is the haze the film asked for.
+- **Measured 2026-11-30, the haze's light is about twice what it should be (sky fog below the horizon):** the
+  `credit` still rendered with tone curve `linear` at exposure -3 (lane E `.lane/clouds/hdr-lin` and `hdr-lin-nofog`,
+  read from the precise float frames; `.lane/horizon/hdr.mjs`, `column.mjs`). Over 676 plain pixels 7.0 to 8.4 km out
+  (mean 7.87 km, so T = e^(-0.00006 (7,870 - 145)) = 0.629): fog off L0 = 0.157, 0.138, 0.098; fog on L = 0.288,
+  0.413, 0.529. The extinction behaves as set (the shader's own law); the airlight it implies, A = (L - T L0) /
+  (1 - T), is 0.51, 0.88, 1.26 (s.d. under 0.01), while the sky drawn just above the ridge in the same columns (1.6 to
+  2.4 degrees up) is 0.24 to 0.36, 0.36 to 0.49, 0.48 to 0.61. So the ground 8 km out draws as bright as the sky above
+  it (G 0.41 to 0.47 against 0.34 to 0.50), which Koschmieder's law allows only for ground several visual ranges out;
+  with the horizon sky as the airlight the plain would be about 0.20, 0.24, 0.26, a third darker, and keep its relief.
+  The extinction is not the fault: 65 km is hazier than the West's typical 97 to 145 km (IMPROVE, "60 to 90 miles"),
+  and Malm 1999 (Introduction to Visibility, Fig. 6.6) puts the central Rockies' aerosol extinction under 15 Mm^-1
+  (about 170 km with clean air's), so it is a hazy July day but within what is measured; it is left as the film's.
+- **Cause (located, not yet fixed):** `@margoengine/sky`'s fog (`fog.ts`) colours every ray below the horizon with the
+  sky's radiance on the horizontal ray from the eye (`skyRadiance(ray with y 0.0001)`), times the clear air's blue share.
+  From an eye 3,870 m up, Bruneton's horizontal ray grazes hundreds of kilometres of atmosphere and is the brightest,
+  whitest part of the sky (about 0.54, 0.88, 1.10 here), not the light of a local haze looking away from the sun: a ray
+  down to ground 8 km off should take in-scatter along its own path (Bruneton and Neyret 2008; Hillaire 2020; the
+  sky's `AerialPerspective` in `@margoengine/sky/aerial` already marches it), whose limit is the horizon sky seen through
+  that haze, not the grazing ray above it. Next: research and fix the fog's below-horizon airlight in `fog.ts` (a test:
+  a ray down to ground at distance d under a given sky takes no more than the horizon sky's light at T(d)), then judge
+  `credit` again.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
