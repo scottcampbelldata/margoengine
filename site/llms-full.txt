@@ -13888,7 +13888,7 @@ one (KB-SHOT-RESOLVE1). At the same size the canvas is kept as it is. Masks, mot
 Catmull-Rom, chosen first, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels to black,
 lone dark pixels by sky and in captions: at 4x and 2x the ten treeline stills read above the 1.5x box's on all but
 alpine. This cubic's negative lobes are smaller; what they still take below 0 is clipped too (749 channel values at 2x
-on the three stills below, Catmull-Rom 3,260; open as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
+on the three stills below, Catmull-Rom 3,260; accepted as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
 (246 ppm at 2x against 318 at 1.5x below), so a shot that wants the speckle down takes 2x. Measured on the
 shallow, meadow and climb stills of Above the Treeline drawn at one sample a pixel at 1920 x 1080 (RTX A6000) and
 taken down by 1.5, 2 and 3 in Node (speckle the mean of the three, ppm), and on a 5 degree slanted edge drawn at one
@@ -13903,6 +13903,8 @@ kept, at 0.75 detail folded back):
 | Mitchell-Netravali, B = 1/6, C = 5/12 | 379 | 291 | 200 | | 0.88 | 0.05 |
 | Mitchell-Netravali, B = 5/24, C = 19/48, chosen | 318 | 246 | 155 | 0.460 | 0.87 | 0.05 |
 | B = 5/24, C = 19/48 held at the support's lowest sample (Zalesak 1979) | 270 | 216 | 144 | | 0.843 | 0.09 |
+| B = 5/24, C = 19/48, each half of the kernel held at or above 0 (Hu, Adams and Shu 2013) | | | | | 0.870 | 0.05 |
+| B = 5/24, C = 19/48, undershoot below the support's lowest sample taken in log light | | | | | 0.867 | 0.06 |
 | Mitchell-Netravali, B = 1/4, C = 3/8 | 274 | 211 | 137 | | 0.858 | 0.05 |
 | Catmull-Rom weighted by 1 / (1 + max channel) (Karis 2014) | 654 | 468 | 340 | | 0.95 | 0.13 |
 | Catmull-Rom in sRGB-encoded values | 531 | 401 | 309 | | 0.94 | 0.16 |
@@ -13923,6 +13925,15 @@ to 1/3; Karis still clips 119 to 2,463 values at 2x): none passes. `tests/shot-r
 to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, and 0.046 to 0.082), speckle falling from
 1.5x to 2x to 3x, a flat field exact, and the values it clips to black on bright specks over a near-black ground at or
 under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
+
+What the cubic still clips to black is accepted (KB-SHOT-RESOLVE3, 2026-11-30). Each half of the kernel holds 0.5256 of
+positive weight and 0.0256 of negative, so its ring goes below 0 only where the bright side is more than 20.5 times the
+dark one; a hard edge and a sub-pixel speck with the same dark side put the same samples under the kernel at the ring,
+so a bound that keeps the edge's undershoot keeps the speck's. Holding each half at or above 0 keeps the test edge
+exactly but still leaves 2,418 and 2,478 values at 0 at 2x and 3x on the specks over 0.002 and adds 2.7 to 3.6 percent
+light on a 0.01 ground (clipping 0.02 to 0.65); taking the undershoot in log light still reaches 0; a bound at the
+support's lowest sample takes the edge's sharpness (0.843). The rows in the table above are at 2x; sources and the
+rest of the measurement in docs/known-bugs.md.
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
 and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
@@ -19396,6 +19407,64 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: an imposter bake framed a gltf/pbr model by its nodes only, missing its own instances (KB-LOD-BAKEINSTANCES1, lod)
+
+- **Repro:** `Imposter.bake(engine, model)` of a model whose primitive carries its own instances (glTF
+  `EXT_mesh_gpu_instancing`, or `primitive.instances` set in code), one copy at the node and one 10 m along x: the
+  bake's centre and radius came from the vertices under the node alone (centre x 1.5 instead of 7), so every view cut
+  the second copy off.
+- **Cause:** the bounds loop in `Imposter.bake` (packages/lod/src/imposter.ts) placed each vertex by `p.node.matrix`
+  and never read `p.instances`, though the bake draws every instance (world = node x instance).
+- **Fixed:** the loop places each vertex under node x instance for every one of the primitive's instances.
+- **Regression:** `packages/lod/test/lod.test.js` ("a gltf/pbr bake bounds every one of a primitive's own instances").
+
+### Fixed 2026-11-30: the textured scatter's imposter baked with every copy of the field in its pose (KB-SCATTER-LODBAKEPOSE1, scatter)
+
+- **Repro:** `TexturedScatter.attach(engine, model, placements, {lod: {}})` with no imposter given: the bake's `pose`
+  handed the model the scatter's rows (every placement), so each view drew all the field's plants that fell inside
+  the plant's bounding sphere at the root, and with KB-LOD-BAKEINSTANCES1 fixed the bake would have framed the
+  whole field. `packages/scatter/test/textured-lod.test.js` on the parent commit: the pose showed 800 rows instead of
+  the model's own two.
+- **Cause:** `TexturedLod.bake` (packages/scatter/src/textured-lod.ts) posed by `detach()`, which restores the full
+  rows the scatter draws, not the plant as authored.
+- **Fixed:** the pose gives each part the model's own instances (none: the part once) and drops the fade; after the
+  bake the near rows (or, before the LOD starts, the full rows) go back.
+- **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
+
+### Fixed 2026-11-30: a shot's measure never carried its ships record (KB-SHOT-KEELSTATIONS1, tools/shot)
+
+- **Repro**: any shot file with `page.ships`: the measure failed with "KEEL_STATIONS is not defined".
+- **Cause**: `readShips` read the module's `KEEL_STATIONS`, but page.evaluate sends the function's source alone.
+- **Fix**: the stations are written inside the function. Test: `tests/shot-ships-record.test.js` (readShips runs from
+  its source alone).
+
+### Fixed 2026-11-30: a turbid Preetham sky was anchored to its own turbidity's zenith, so it read several times the measured sky (KB-SKY-TURBIDLEVEL1, sky)
+
+- **Repro (before)**: `preethamLevel(2.1 degrees, 8)` was 2.11 while turbidity 2 gave 0.196; the Preetham zenith
+  luminance with the sun overhead is 4.42 times higher at turbidity 8 than at 2, so the Fitzgerald dusk sky (turbidity
+  8, sun 2.1 degrees up) lit level ground with about 2,400 lux clear (1,216 under its 0.97 deck) against the 480 lux
+  measured (USNO, Kasten and Czeplak).
+- **Cause**: KB-SKY-LOWSUNLEVEL1 scaled each turbidity's sky by the measured fall with sun height, anchored to that
+  turbidity's own overhead-sun value, so a hazy sky kept the haze's overhead gain at every height.
+- **Fix**: `preethamLevel` holds every turbidity to the one measured light, the clear (turbidity 2) zenith-sun sky the
+  0.05 scale is calibrated on, falling with the sun as USNO Circular 171's sky illuminance does; turbidity shapes the
+  dome's distribution and colour only. The scene presets' stored exposures were read again on the GPU (night-check
+  scenes, NVIDIA Ampere): noon -0.83 to -0.81, golden hour 2.95 to 3.48, overcast 1.42 to 1.83, dawn 4.25 to 4.57.
+  Tests: `packages/sky/test/preetham-level.test.js` (every turbidity draws the one measured level-ground light),
+  `packages/sky/test/scenes.test.js` (KB-SKY-AGXSAND1 levels).
+
+### Fixed 2026-11-30: the Fitzgerald dusk stood white, metered on daylight the scene did not draw (KB-FITZ-DUSKWHITE1, examples)
+
+- **Repro**: `node tools/shot/cli.mjs tools/shot/shots/fitzgerald-fz001.json --stills` before this fix: exposure -7.85
+  stops, mean frame 0.16 or more, a white haze with no horizon.
+- **Cause**: the page metered the measured daylight table (sky/base `groundIlluminance`, about 480 lux) while the drawn
+  turbidity-8 sky and sun lit level ground with about 7,800 lux (KB-SKY-TURBIDLEVEL1), four stops over; an incident
+  meter also keys an overcast dusk to a mid grey.
+- **Fix**: the page meters dusk as it meters night, with sky/scenes `ExposureMeter` (the drawn sky's diffuse light and
+  the sun's beam on level ground), DUSK_STOPS (-2) under as day-for-night practice does, with one settled reading before
+  the first shot frame. Test: `tests/fitzgerald-page.test.js` (dusk is metered on the drawn scene light by the package
+  meter).
+
 ### Fixed 2026-11-30: push:main let a commit with an empty committer email reach main (KB-OPS-EMPTYEMAIL1, scripts)
 
 - **Repro (before):** commit with `GIT_COMMITTER_EMAIL` set to the empty string, then `npm run push:main`: it pushes.
@@ -19437,6 +19506,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   level while the Preetham dome has faded: the-night-city's dome reads 0.006 at 7.5 degrees down against 0.045 at full
   night (its night colours are about 270 times the measured dark sky), a dip a meter evens out; windy-meadow's ground
   at night is mostly its own `ambient.night` floor (0.09 lux blue).
+
+### Fixed 2026-11-30: the dusk dome drew the dark night alone while twilight lit the scene from a direction (KB-SKY-DUSKDOME1, sky)
+
+- **Repro (before):** a `Sky` with `lighting` between 6.9 and 10 degrees of sun depression (the-night-city at
+  18.6 h): the dome read the dark night sky (the-night-city's 0.006 at 7.5 degrees against 0.045 at full night), while
+  `sky.twilightLight`, 3 lux at 6 degrees, lit the scene from 45 degrees on the sun's side.
+- **Cause:** the night blend reaches 1 at 6.9 degrees down; from there only the night dome draws, and it held the dark
+  sky alone. Nothing drew the measured twilight sky, and adding it to the night colours would have counted it twice in
+  the environment that lights the scene.
+- **Fix (manager ruling A):** the night dome draws the measured twilight sky (`twilightSkyShape`, sky/twilight.ts):
+  brightness on the sun's and the anti-sun's verticals at 5500 A from 1 to 15 degrees down (Asaad, Mikhail and Nawar
+  1977, in Nawar, Morcos, Tadross and Mikhail 2010, arXiv:1011.3024, Table 2), fitted per row in x = 1 - sin(altitude)
+  (within 0.11 dex from 2 to 15 degrees down, 0.17 at 1 degree), blended between the verticals by (1 + cos azimuth) / 2
+  (a model choice), scaled so its light on level ground is the USNO illuminance. The sky's Frame gains two vec4s (288
+  bytes); `Sky.twilightDome` says the dome carries it, and then the engine light leaves `twilightLight` out (its floor
+  still from the twilight's side). The other sources first found for the sun's side (Schaefer 1993 eq. 15c, whose
+  angular factor as printed grows away from the sun; Lee 2015; Patat et al. 2006, zenith only) were not used: the
+  Daraw table measures both verticals directly. Regression: `packages/sky/test/twilight.test.js` (the shape against
+  the readings, the ground light, the dome's cosine-weighted mean E / pi through dusk with no dip, the sun's side over
+  the anti-sun's, the engine light leaving it out), `sky.test.js`, `look.test.js`; defaults-fingerprint recorded.
+- **Still to judge:** the night-check GPU pages across dusk (the-night-city, windy-meadow), and the 'auto' pages'
+  dusk stills.
 
 ### Fixed 2026-11-30: the dawn preset lit a wall facing its sun blue, below the warmth the day-presets check holds (KB-SKY-DAWNFLOOR1, sky)
 
@@ -19731,6 +19822,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   1 / sqrt(<s^2>) so the mean area and the cover hold, opacity as size so the mean optical depth holds
   (`packages/vfx/test/smoke.test.js`). Still open: Fauld fr057 and fr060 take `sizeRange: 1/8` and are judged; `Clouds`
   needs its own spread; whether the default should be 1/8 is the manager's call (every smoke shot would change).
+- **Progress (2026-11-30, lane A, step 1):** the Fauld dump and crater fires' smoke takes `FAULD_SMOKE_SIZES` 1/8
+  (packages/scenes/src/fauld-blast.ts; test "the Fauld fires' smoke spreads its puffs over the billow sizes"). Judged
+  on fr057 against the same shot at one size (.lane/puff/o-fr057 and b-fr057, lane A worktree): the column's edge
+  breaks into finer wisps; its inside is the same flat black either way, so fr057's plain interior comes from the
+  column's dark opaque shading (no light inside or on its sunward side), not from puff size: still open. fr060's blast
+  cloud is `Clouds`, byte-identical at either setting: its own spread is still open.
+- **Progress (2026-11-30, lane A, step 2, manager ruling):** `Smoke`'s default `sizeRange` is now `SMOKE_SIZE_RANGE`,
+  1/8 (the option stays; `sizeRange: 1` gives one size; cover and mean optical depth unchanged). The billow law is
+  measured (D 2.36, Sreenivasan and Meneveau 1986); the eighth, where the edge noise takes over, is a model choice. The
+  smoke settings table gains a `sizeRange` row. Shots it changes (every `Smoke` that did not set it): the Fauld tunnel
+  fires and yard smoke (fr053, fr091 to fr099, fr119, fr122, fr129), the timber-valley fire front's columns
+  (fire-line, aftermath and any stage that draws the front), the cabin hearth's chimney smoke (cabin-* shots, which
+  draw a `Fire`), and any page with a `Fire`, `FireFront` or `Gunfire` smoke column. The Fauld blast fires (fr057,
+  fr060) already set 1/8 and do not change. Test: "an unconfigured Smoke spreads its puffs an eighth to the eddy" in
+  `packages/vfx/test/smoke.test.js`. Still open: fr057's flat black interior (column shading) and `Clouds`' spread.
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
@@ -20225,7 +20331,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   throws go through `fault` and `rangeError`.
 - **Regression:** tests/errors-page.test.js.
 
-### Open 2026-11-30: on native Firefox the WebGL2 layer can draw other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; part fixed, found by lane D)
+### Open, watching, 2026-11-30: on native Firefox the WebGL2 layer can draw other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; part fixed, found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
   second (compatibility) run failed in case `replace-quiver`, "actual device replacement preserves every rendered
@@ -20253,6 +20359,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   A trace of every WebGL2 call of `--only=replace-quiver` on the layer shows the restored first frame filling its
   storage data textures, then binding its multisampled target, clearing and drawing with no call between, in the
   order of the original's last frame. If it fails again, keep the printed pixels and box and trace that run's calls.
+- **Watching (2026-11-30, manager):** stays open. One full run failed after the fix (42404a9ef8), so 17 passing runs
+  do not prove it fixed. The check prints the differing pixels, their size and box, and local CI runs it on every
+  `main`; the next failure there is traced from that printout.
 - **Rest of the step:** the other eight scripts of `sciviz test:browser` pass on Firefox 161, one at a time.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
@@ -20540,13 +20649,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   device: stable slots, bands against the closed form, one `draw(4, copies)` strip, valid WGSL, dispose restores) and
   the field in textured.browser.mjs (26 x 26 Khronos plants: 119 whole, 87 fading, 470 imposters, 341 rows a part in
   place of 676, no GPU errors, whole copies unchanged at mean 0.076, imposter shadows 1,278 changed pixels).
-- **Still open, why it is not the default:** the imposters are lit by core's lit shader, the whole plants by gltf/pbr
-  (with the plant's diffuse transmission), so the imposter rows read greener: mean difference 3.28 over the whole
-  picture, 27.8 in the 20-row strip at the horizon (green 60.2 against 51.0), and the far silhouettes reach about a
-  pixel higher (331 lit pixels against 5 in the strip above). Next: light the strip through the model's own pbr
-  hooks (as LODSystem's lightingCode does), check the silhouette height, then make it the default, take the Solar
-  Field's draws and texels before and after as a work count, and put the film back at 959 a hectare with
-  `await scatter.ready`. Owner: `@margoengine/scatter`.
+- **Measured first:** the imposter rows read greener: mean difference 3.28 over the whole picture, 27.8 in the
+  20-row strip at the horizon (green 60.2 against 51.0), and the far silhouettes reached about a pixel higher (331
+  lit pixels against 5 in the strip above).
+- **Two causes fixed (2026-11-30):** the bake framed the plant without its own glTF instances (KB-LOD-BAKEINSTANCES1)
+  and posed it with the whole field's rows (KB-SCATTER-LODBAKEPOSE1). After both: mean 1.24, the horizon strip 12.0,
+  the strip above 8 lit pixels against 5 (the taller silhouettes gone). The strip is now shaded as LODSystem shades
+  a gltf/pbr source's imposters (lod's gltf shading, `imposterLighting` with the effects of `shadows.add(scatter)`)
+  in place of core's lit shader: mean 1.23, strip 12.2.
+- **Still open, why it is not the default:** the imposter rows still read greener (green 58.0 against 51.0, red
+  58.5 against 64.6 in the horizon strip). The red is the plant's terracotta pots (DiffuseTransmissionPlant). Ruled
+  out, each measured on the same field: shading (with the sun at 0, ambient only, the strip still reads red 25.1
+  against 29.9, green 24.3 against 22.0), shadows (none on either side: the same gap), the pot's emission (an
+  `emissive` bake: no change), the diffuse transmission (factor 0.1 on the leaves), and the bake's resolution (32
+  frames, 128-texel frames or one sample: within 0.1 of the default). Every copy drawn as an imposter shows the big
+  leaves smeared over the pot rims and soil, so the far rows cover more of the pot than the whole plants do. Next:
+  find why the imposter's coverage spreads at grazing views (the parallax reprojection of the nearest views, or the
+  soft coverage) and bound the difference in the browser test from a match, then make the LOD the default. Owner:
+  `@margoengine/lod` (the imposter), `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
@@ -21108,7 +21228,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   along a spreading front's edge; behind a near-edge trough of an area fire stands more burning fuel, whose own foot
   is only a few pixels higher at this depression (4 m deeper is 12 px at 1080 lines). Options: (a) accept the V as the
   area fire's foot; (b) key the troughs to the nearest perimeter point, decaying inward, so a near-edge notch shows the
-  interior flame's base rather than ground. Not changed until ruled.
+  interior flame's base rather than ground. Ruled (b) by the manager (2026-11-30) and built in vfx: each point of the
+  foot takes the troughs of the footprint's nearest edge (Finney et al.'s spacing along that edge), fading inward over
+  0.5 to 1 wavelength in a compact fire (`FOOT_DEPTH`; a long front's troughs still run through its depth). The twin
+  now adds up opacity along each ray (flame-zone.test.js `footDepths`): on the 8.4 m lot square-on rays pass through
+  the whole lot 5 % of the time (the grid: 36 %), and along x, z and 45 degrees 43 to 55 % of rays go a quarter
+  wavelength into the flame before it turns opaque (notches showing the flame behind). On the GPU the square-on view
+  keeps narrow notches with flame behind them; at this 1.4 m eye a notch that shows flame behind lifts the foot only a
+  few pixels, so the 45 degree foot stays close to the V, as option (a) described.
 - **Right front's stepped copies: fixed in vfx (2026-11-30, lane B, KB-VFX-FLAMESMEAR1).** Every pixel of a flame was
   drawn at its sub-frame's one time, so tongues rising faster than a pixel a slice left one copy per sub-frame. `Flame`
   `shutter` spreads each pixel's time over the slice of the shutter its draw stands for (`shutter` times the time since
@@ -21657,7 +21784,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     first hashed caster arrives.
   - Proof: the crop's speck count near 0 against `-off`, and the band mean held at 0.99.
 
-### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
+### Open 2026-11-29, speed phase: a still of The Voxel Night Shop takes over an hour on a shared GPU, and its late stills over 20 minutes on an idle one (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-voxel-night-shop.shot.json --stills` (RTX A6000,
   WebGPU, two other renders on the GPU): every still past the first seconds passes the 15 minute cap; `beat-5` (32 s)
@@ -21675,6 +21802,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scene; it is not yet known whether that is the kernel's cost (ReSTIR candidates 5, the denoiser, the shaped-cell
   walk) or a per-frame setup cost. Next: GPU timestamps around each pass of one frame, by work count (paths, steps a
   path, denoiser texels), on a quiet GPU.
+- **Cause (2026-11-30, lane D, idle RTX A6000, Edge, main 813732f8a7):** the trace kernel's own cost, with no setup
+  cost beside it. GPU timestamps around every pass of eight steady frames at 3840 x 2160 with the camera moving
+  (`.lane/vstill/ts.mjs` in lane D, a `timestamp-query` wrapper of the page's passes): 668 ms a frame, of which the
+  `voxel-pathtracer trace` kernel's 35 dispatches take 618 ms, the denoiser's prepare and five a-trous passes 28 ms and
+  everything else 35 ms. A CPU profile of ten frames shows the page idle 98 percent of the time. The first frames after
+  load take 11.1, 6.5, 4.6, 3.2 and 1.9 s and are steady by the seventh (pipelines warming). Samples a frame cost
+  230 ms at 1, 497 at 2 and 669 to 797 at 4 and 8 (denoiser on and off within the spread). So 14.0 M paths with 5
+  candidates each take 0.62 s, about 22.7 M paths a second; the measured 6 s a frame was this cost with two other
+  renders on the GPU. On an idle GPU a still costs about 0.67 s a frame drawn: `beat-1` about 70 s with the warm-up,
+  `beat-5` about 9 minutes, `beat-9` about 23 minutes, a full render about 25 minutes a pass.
+- **Still open, speed phase:** the stills past about 60 s of film and a full render need more than 15 minutes on the
+  idle GPU, and several times that beside other renders. Making the kernel cheaper per path is speed work, deferred by
+  `scripts/speed-phase.json` and listed in the speed-phase work list; until then this film's stills run with the GPU to
+  themselves.
 
 ### Fixed 2026-11-29: seven showcase films could not load their inputs from the asset library (KB-FILMS-INPUTS1, showcase films)
 
@@ -23354,6 +23495,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   contact agree on that call and T leaves frames 1 to 11 as main has them. The ruling R12 line above is withdrawn for Mage.
   Under Ha with T the five Mage back pushes and the three RiggedFigure mid pushes traced all fall. The touchdown line is
   closed.
+- **Ha screened on floor v4, fails (2026-11-30, manager ruling R17):** base main 23e76789b2 frozen (`.lane/floor4`), Ha
+  rebuilt byte for byte as plan 6's. 4 of 63 cells are over floor v4: Mage high 5/5/5 against 4, Barbarian high seed 11 1
+  against 0. Guards: Barbarian R4 3 and 3 (seed 7 3 and 4) against main 3 and 4; Mage right 1 takes 1 step against the
+  guard's 4. No figure is bit-identical to main. Ha does not land and stays unlanded.
 - **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
   with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
   nothing on the two frames after.
@@ -23412,7 +23557,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `page.overlay`; every film names it), and `packages/ui/tests/ui-browser.js` "renderLayer gives the UI as its own
   premultiplied picture" (real GPU: the layer over the frame without the UI is the frame with it, within 1.5 levels).
 
-### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
+### Accepted 2026-11-30: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot; opened 2026-11-29)
 
 - **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
   linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
@@ -23430,8 +23575,38 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   undershoot that makes the edge sharp. Filtering in sRGB-encoded values or log light fails MTF at 0.75 (0.12 to 0.30)
   and darkens the mean; Karis's tonemap weight still clips. A positive floor at a fixed share of the positive lobes is
   a tuned number and was not taken.
-- **Next:** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a low-order positive
-  filter's result (the low-order solution of flux-corrected transport). The test's bounds only come down.
+- **Next (2026-11-29):** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a
+  low-order positive filter's result (the low-order solution of flux-corrected transport).
+- **Accepted (2026-11-30, lane D):** no bound from the data can keep a hard edge's undershoot and hold a speck's ring
+  above 0. At the pixel where the ring falls, a sub-pixel speck on a dark ground and a hard edge with the same dark
+  side put the same samples under the kernel: dark under the inner positive lobe, bright under one outer negative
+  lobe. Each half of this kernel holds 0.5256 of positive weight and 0.0256 of negative, so a half goes below 0 once
+  the bright side is more than 20.5 times the dark one; the test edge (0.1 to 0.9, 9 to 1) never does, a speck on
+  0.002 (450 to 1) always can. A bound that keeps the edge's dip lets the speck's through, and a bound that stops the
+  speck's takes the edge's: Zalesak's lowest-sample bound read MTF 0.843 at 2x against the bar of 0.86 (above). Two
+  more were measured on the test's canvases (the colour path of `resolveFrame` with each bound added, 1.5x, 2x and 3x):
+  - each half of the kernel held at or above 0 separately (the "per tap pair" bound; the cut-off positivity limiter
+    of Hu, Adams and Shu, "Positivity-preserving method for high-order conservative schemes solving compressible
+    Euler equations", J. Comput. Phys. 242, 2013, https://arxiv.org/abs/1203.1540, applied to each one-sided lobe):
+    the test edge unchanged (MTF 0.868, 0.870, 0.869), black values 0, 2,418 and 2,478 against 10,452, 9,060 and
+    9,660, but on a 0.01 ground with specks the mean light rises 2.7 to 3.6 percent against clipping's 0.02 to 0.65,
+    the dark ring at 2x still reaches 0 where specks fall on both sides, and the deepest dip below a 0.05 ground at 2x
+    is 45.6 codes against 50.0;
+  - the undershoot taken in log light from the support's lowest sample m, `m exp((h - m) / m)` below m (the
+    positivity of a multiplicative update, as Zhang and Shu's scaling limiter keeps a mean and scales the rest, "On
+    maximum-principle-satisfying high order schemes for scalar conservation laws", J. Comput. Phys. 229(9), 2010,
+    https://doi.org/10.1016/j.jcp.2009.12.030): it follows the cubic to first order, so a ring 6 times the ground
+    deep still lands at code 0 (1,278, 5,010 and 3,792 values at 0) and lowers MTF at 0.25 to 0.866 to 0.867.
+  A positivity limiter with a mass-conserving low-order solution (Boris and Book, "Flux-corrected transport I.
+  SHASTA", J. Comput. Phys. 11, 1973; Zalesak 1979; Kuzmin and Moeller, "Algebraic flux correction I. Scalar
+  conservation laws", in Flux-Corrected Transport, Springer 2005) limits to a bound of 0 and reaches it, so the pixel
+  is still black. What is left is a floor at a fixed share of the local light (the test edge needs at least 0.8 of
+  its dark side), a number tuned to the test edge's contrast, not taken. Clipping at 0 is the nearest light to the
+  cubic's estimate that is not negative and adds the least light. The remaining dark rings are the price of the
+  cubic's sharpness, chosen in KB-SHOT-RESOLVE2 (docs/limits.md); the visible case, caption and card boxes, is fixed
+  by KB-SHOT-RESOLVE3a.
+- **Regression:** `tests/shot-resolve.test.js` keeps the bound on values clipped to black (10,452, 9,060 and 9,660),
+  which only comes down, and the edge's MTF bars.
 
 ### Fixed 2026-11-29: the shot resolve's Catmull-Rom rang below 0 beside bright features and clipped those pixels to black (KB-SHOT-RESOLVE2, tools/shot)
 
@@ -24836,7 +25011,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
-### Open 2026-11-30: the WebGL2 layer takes 7 times native Firefox's time for the composition scenes, nearly all in shader compiles (KB-FF-COMPOSETIME1, webgl2-compat; found by lane D)
+### Accepted 2026-11-30: the WebGL2 layer takes several times native Firefox's time for the composition scenes, nearly all in shader compiles (KB-FF-COMPOSETIME1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
   --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
@@ -24896,6 +25071,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression (runner):** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
   every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
   browser whose close fails (a WGSL error) fails the run".
+- **Accepted (2026-11-30, lane D):** measured again after KB-VPT-COLDWASTE1, native Firefox 161.0, RTX A6000, main
+  69742975ab, `.lane/ff85/prof.mjs c2-013 <compat|native> 4` in lane D: the layer 42.6 s with 52 links (60 before),
+  native WebGPU 9.7 s, 4.4 times. Of the layer's 42.6 s, 36.4 s are inside WebGL2 calls that wait for the driver's
+  compiles: `clientWaitSync` 20.6 s over 1,197 calls (the programs' first draws), one `getError` 8.5 s and one
+  `checkFramebufferStatus` 4.9 s (each the first synchronous call after a batch of compiles), program links 2.1 s.
+  What is left is the browser compiling the programs the layer must give it, and the layer cannot remove it:
+  - WebGL 2.0 is OpenGL ES 3.0, which has no compute stage (Khronos, "WebGL 2.0 Specification", 2017, section 1,
+    https://registry.khronos.org/webgl/specs/latest/2.0/), so each WebGPU compute kernel runs as fragment programs,
+    one per page of at most 7 targets plus the constant (`MAX_DRAW_BUFFERS` is 8 here; Cause 2 above);
+  - Firefox 161 exposes no KHR_parallel_shader_compile (measured: false; Khronos WebGL extension registry,
+    https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/), so every compile runs on its one GPU
+    thread before the next call that needs it returns;
+  - WebGL has no program binaries (the WebGL 2.0 specification leaves out `getProgramBinary` and `programParameteri`,
+    section "Differences between WebGL and OpenGL ES 3.0"), so a new device compiles every program again.
+  The composition step passes inside its 600 s limit on native Firefox with the lanes runner (436 s under load
+  above). Speed beyond this belongs to the browser.
 
 ### Fixed 2026-11-30: a loop whose `continuing` read a body declaration did not compile on the WebGL2 layer (KB-COMPAT-CONTINUINGSCOPE1, webgl2-compat; found by lane D)
 
@@ -25400,6 +25591,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stick are driven through the Chrome DevTools protocol.
 - **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
   which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
+- **Rechecked 2026-11-30 (lane D, still a gap, below Margo):** the phone half has a route on the shipped Firefox:
+  launched with the prefs `ui.primaryPointerCapabilities` 1, `ui.allPointerCapabilities` 1,
+  `dom.maxtouchpoints.testing.value` 5 and `dom.w3c_touch_events.enabled` 1 (`openBrowser`'s `firefoxUserPrefs`),
+  Firefox 161.0 reports `(pointer: coarse)` and `(any-pointer: coarse)` true, `(hover: hover)` false,
+  `maxTouchPoints` 5 and `TouchEvent` defined, where without them it reports a desktop mouse; `page.touchscreen.tap`
+  works on the BiDi route. Prefs hold for the whole browser, so a phone context needs a browser of its own. The pinch
+  still has none: Playwright's BiDi route exposes one-finger taps only, and WebDriver BiDi's `input.performActions`
+  with two touch pointers (W3C WebDriver BiDi, "input" module, https://w3c.github.io/webdriver-bidi/#module-input) is
+  not reachable through it. Both checks stop at the pinch or the look stick before any assertion the prefs would
+  change, so no check passes on Firefox yet; the route waits for a two-pointer input call below Margo.
 
 ### Fixed 2026-11-29: the afterlight and earth streaming checks no longer matched their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
 
@@ -28364,7 +28565,7 @@ both registry mirrors and the snapshot fingerprint.
   the 24 broke in step 2 or 3 or held), `kernel/tests/threads.rs` (bars striking a hinged plate and a multibody plate, the
   same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-29: a CCD bar with a joint on it is knocked 13 percent under the fine step at 8 substeps, and with the joint off its centre no fine step settles (KB-PHYS-CCDKNOCK3, physics kernel, contacts and joints)
+### Fixed 2026-11-30: a CCD bar with a joint on it is knocked 13 percent under the fine step at 8 substeps, and with the joint off its centre no fine step settles (KB-PHYS-CCDKNOCK3, physics kernel, contacts and joints)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, seed 9, 3 steps of 1/60 s, no gravity) with a 2 cm steel
   ball on a ball joint to the striking bar itself (the KB-PHYS-CCDKNOCK2 planner's probe, `tail` variant). With the joint at the
@@ -28373,11 +28574,59 @@ both registry mirrors and the snapshot fingerprint.
   percent under at 8; bullets 10, 100 and 150 are within 3.2 percent at every count (67.07 against 67.00, 72.08 against 74.41,
   67.28 against 65.44 at 8). With the ball 0.1 m behind the bar the fine step does not settle (bullet 64 44.56, 42.21, 42.12,
   42.32, 51.47 and 46.33 m/s from 4,096 to 131,072 parts; bullet 10 59.82 to 46.48; bullet 150 47.64 to 65.67; the ball as a
-  sensor, so only the bar strikes, 42.21, 49.82 and 46.97), so no 10 percent bar can be set there.
-- **Cause:** not found. The unsettled reference likely comes from KB-PHYS-SPINBIAS1 (the bar spins at 400 to 3,900 rad/s on the
-  joint; not proven). At the centre of mass, a joint's push limited per piece is suspected (not proven). Both need `joints.rs`,
-  which holds the KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1 and KB-PHYS-LOCKSTALL1 work, so this waits for DYN-03.
-- **First step when that lands:** trace the joint's gap across the pieces of the centre-joint scene at 8 substeps.
+  sensor, so only the bar strikes, 42.21, 49.82 and 46.97), so no 10 percent bar can be set there. Those figures are the
+  planner's probe kernel; the landed stage 2a kernel (0d9a2f3291) knocked bullet 64 at 49.71, 51.37, 53.04 and 52.87 m/s at
+  the centre against 53.59: 7.2 percent under at 8.
+- **Cause, at the centre of mass (traced 2026-11-30, lane P):** KB-PHYS-LIGHTPLATE1's. Building the probe on each kernel
+  commit since stage 2a, bullet 64 at 8 substeps reads 49.71 m/s up to 43d5987314 and 53.20 from d18cb8fa97 on, a one line
+  change to `batch.rs` `normal_lanes`: the relaxing pass read the striking corner, which the speculative row had closed, as
+  one unit of the last place apart and held it at its speculative impulse to the next piece. Not the joint: the `joints.rs`
+  commits between them (KB-PHYS-LOCKSTALL1, KB-RAGDOLL-STANDCREEP1) leave the knock at 49.71, and the planner's probe found the
+  joint's carried impulses scaled with the pieces or not move it by under 0.05 m/s.
+- **Cause, off the centre (traced 2026-11-30, lane P):** two, neither in the strike. (1) The bar's own sideways speed is no
+  constant after the strike: it rides 15 mm off the pair's centre of mass (0.1 m x 0.26 / 1.76 kg), so at the 200 to 650 rad/s
+  the pair turns at it swings by 3 to 10 m/s with the turn's phase at the end of the third step. The pair's centre of mass
+  moves at a constant speed once the strike is over, and is the knock to compare. (2) At fine steps of 1/(60 x 32,768) s and
+  shorter the joint opens before the strike, from 1e-6 m to 3.5 mm by x = 9.7 m (6.6 mm at 65,536 parts), by pose
+  rounding: KB-PHYS-JOINTDRIFT1. Its whip then throws the pair back off the plate at 37.7 m/s, a branch the substeps never
+  take. With the world's zero following the bar (`World::shift_origin` whenever it strays 0.125 m), the joint stays within
+  1e-6 m at every fine step and the pair's knock settles.
+- **Fixed:** at the centre by d18cb8fa97 (KB-PHYS-LIGHTPLATE1); off the centre nothing was wrong with the strike. Knock in m/s
+  at 8, 16, 32 and 64 substeps (`kernel/tests/strike.rs`; fine = 1 substep at 1/(60 x 32,768) s):
+
+  | joint | bullet | measure | fine | before (43d5987314) | now |
+  |---|---|---|---|---|---|
+  | at the centre | 64 | bar | 53.59 | 49.71, 51.37, 53.04, 52.87 | 53.20, 53.19, 52.80, 52.79 |
+  | | 10, 100, 150 | bar | 67.01, 74.41, 65.54 | 68.66, 72.76, 63.68 at 8 | 68.65, 72.92, 63.69 at 8 |
+  | 0.1 m behind, zero follows the bar | 64 | pair | 41.30 (40.77 to 41.76 at 8,192 to 65,536 parts) | | 40.40 at 8 |
+  | | 10 | pair | 60.25 (59.82 to 60.25) | | 60.89, 60.66, 60.35, 60.16 |
+  | | 100 | pair | 56.50 (55.56 to 56.59) | | 55.23, 55.53, 55.53, 54.86 |
+  | | 150 | pair | 61.66 (59.21 to 61.74) | | 60.16, 60.94, 61.15, 61.42 |
+
+  The zero following the bar moves the 8 substep knocks of bullets 64, 10 and 150 by under 0.13 m/s (bullet 64's bar 41.61
+  against 41.62, its pair 40.52 against 40.40).
+- **Regression:** `packages/physics/kernel/tests/strike.rs` `a_bar_with_a_ball_joint_at_its_centre_is_knocked_as_on_a_fine_step`
+  (bullets 64, 10, 100 and 150 within 5 percent of the fine step at 8 substeps, bullet 64 at 8 to 64; on 43d5987314's kernel
+  it fails, 49.71 against 53.59) and `a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step` (the four bullets'
+  pair within 5 percent at 8 substeps, the zero following the bar).
+
+### Open 2026-11-30: a ball joint between two bodies flying at 300 m/s opens by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
+
+- **Repro:** `kernel/tests/strike.rs` `tailed` with the ball 0.1 m behind the bar and no zero following it (bullet 64 of seed
+  9, before the strike, no contact): at 1 substep of 1/(60 x 32,768) s the joint's gap holds within 3.2e-6 m to x = 6 m,
+  then grows 0.3 mm a millisecond, 3.5 mm by x = 9.7 m; at 1/(60 x 65,536) s it opens from x = 3.4 m, 6.6 mm by 9.7 m; at
+  1/(60 x 16,384) s and longer it stays within 5e-6 m. With the scene moved 1 km from the origin the default 8 substeps
+  leave 0.37 mm at 16.7 ms, and a fine step of 1/(60 x 4,096) s opens it 4 mm by the strike.
+- **Cause, in part:** the bodies' speeds agree at the anchor (the relative speed is 0 to one unit of the last place of
+  300 m/s), but their poses part. By count, from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of the last place
+  and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls up to 0.3 units
+  (1.5e-7 m) behind a step, about 0.3 m/s against the 0.33 mm a millisecond measured. A probe of `shed_locks`
+  and `project_locks` at step 40,000 (gap 0.5 mm to 0.6 mm on each axis) shows the leave stage (`project_to` with
+  `JOINT_LEAVE_0`) asked to close 2.6e-6 m, `h (joint_max_push + arms)`, and moving nothing (`moved false`), so the old gap is
+  never taken back. Why that stage does not step (the anchors' resolution test, the line search or a stalled path) is not
+  traced: `joints.rs` holds the KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work, and lane P does not edit it without a ruling.
+- **Until then:** keep a fast jointed scene near the origin (`PhysicsOptions.recenter`, KB-PHYS-POSEROUND1); with the zero
+  following the bar the joint stays within 1e-6 m at every step length.
 
 ### Fixed 2026-11-29: a tree's first walk of a step could pass the tree by on the stamp its own last walk left (KB-PHYS-MBSTAMP1, physics kernel, multibody)
 
@@ -43662,6 +43911,13 @@ Repro: `node scripts/reference-rendering/environment.mjs --decompose`, then with
   layer read "diffuse 0.5 env map" 0.4605 (sd 0.0077) against 0.5 once, every other case right. On 2026-11-28
   (main 45c9810960, RTX A6000) 6 of 6 `--compat analytic` runs read 0.4998 (sd 0.0056), some beside another GPU
   suite. Not reproduced.
+- **Rechecked 2026-11-30, not reproduced, still open (lane D, KB0069):** the 6 loaded runs of KB-C34h's recheck below
+  (two layer pages at once beside a WebGPU page tracing The Voxel Night Shop at 3840 x 2160) all read clear glass
+  1.0000 (sd 0), diffuse 0.5 env map 0.4998 (sd 0.0056) and emissive media sigma 0.125 10.1120 (sd 0.1841), with no
+  `out-of-memory` or validation line. All four sightings read low, as paths cut short would; the census that ends a
+  path (`packages/voxel-pathtracer/src/compat.ts`, an occlusion query per window, read only once
+  `QUERY_RESULT_AVAILABLE`, packages/webgl2-compat/src/device/render.ts `resolveQueries`) was read again and holds
+  its queries until they are read.
 
 ### Path tracer viewport: the converged image after a device restore differed once on the WebGL2 layer under GPU load (KB-C34h, 2026-11-11, open, not reproduced)
 
@@ -43694,6 +43950,13 @@ Repro: `node scripts/reference-rendering/environment.mjs --decompose`, then with
 - **Rechecked under load 2026-11-27, not reproduced:** the same six loaded rounds as the
   furnace entry above (12 layer runs of `--compat analytic viewport` under load): every `restored` read 0 differing
   pixels, max 0.
+- **Rechecked 2026-11-30, not reproduced, still open (lane D, main dfadf14eec, webgl2-compat built at 42404a9ef8):**
+  three rounds of two layer runs (ANGLE Vulkan) of `--compat analytic viewport` at once beside a WebGPU page tracing
+  The Voxel Night Shop at 3840 x 2160 (about 0.67 s of trace kernel a frame; the layer's traced frames took 5.0 to
+  5.2 s each under it): 6 of 6 `restored` 0 differing pixels (`.lane/vstill/loaded.sh` in lane
+  D, logs kept). A lead not proven: KB-FF-QUIVERRESTORE1's fix (42404a9ef8) changed what the layer does in the first
+  frame after a device replacement, the frame this case compares; that failure was one-level pixels on Firefox, and
+  this one 5,723 pixels by up to 91 levels.
 
 ### SSGI multiBounce off does not return the one-bounce frame exactly under MARGO_COMPAT=1 (found 2026-11-11, open)
 
