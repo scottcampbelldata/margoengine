@@ -24,7 +24,8 @@ lit scene with shadows, orbit controls and click-to-select.
 | Draw text or game menus | [text](../packages/text/README.md), [ui](../packages/ui/README.md) |
 | Draw terrain, water or sky | [terrain](../packages/terrain/README.md), [water](../packages/water/README.md), [sky](../packages/sky/README.md) |
 | Build with voxels | [voxel](../packages/voxel/README.md) |
-| Plot data or volumes | [sciviz](../packages/sciviz/README.md), [compute](../packages/compute/README.md) |
+| Plot data or volumes | [sciviz](../packages/sciviz/README.md), [compute](../packages/compute/README.md), and the [scientific visualization and GPU compute manual](https://margoengine.com/manuals/sciviz-compute.pdf) |
+| Map a task you already do in another engine | [Notes for three.js](from-threejs.md), [Babylon.js](from-babylon.md) and [PlayCanvas](from-playcanvas.md) |
 | Save a scene as glTF, STL or USDZ | [exporters](../packages/exporters/README.md) |
 | Use React | [React package README](../packages/react/README.md), [cookbook](react-cookbook.md) and [integration](react-integration.md) |
 | Move a React Three Fiber app to Margo | [Coming from React Three Fiber](from-react-three-fiber.md) |
@@ -46,12 +47,12 @@ to be written.
 - **WebGPU.** The engine draws with WebGPU. Chrome and Edge on desktop are the most tested browsers; Firefox is partly
   tested. Where WebGPU is missing, the optional `@margoengine/webgl2-compat` layer runs the same scene on WebGL2. See
   [Browser support](../README.md#browser-support).
-- **Small core, optional packages.** The core and the stage together are 25,193 bytes gzip. That is the engine, not
-  your whole app: React, models and optional packages add to it (see [limits](limits.md)). Shadows, glTF, physics and
-  the rest are packages you import when you need them: `import { Shadows } from 'margoengine/shadows'`.
-- **1.0.0 is not on npm yet.** It is the first planned release; an earlier 0.1.0 of `margoengine` and 108 of its 109
-  packages (all but `@margoengine/optics`) was published on 2026-11-27 and predates these docs. Run examples from a
-  clone until then.
+- **Core and stage, then optional packages.** The core and the stage together are 25,193 bytes gzip (about 25 KB). That
+  is what you load before any optional package: React, models and the other packages add to it (see [limits](limits.md)).
+  Shadows, glTF, physics and the rest are packages you import when you need them:
+  `import { Shadows } from 'margoengine/shadows'`.
+- **npm.** `npm install margoengine` installs the published 0.1.0 release. `@margoengine/optics` is not on npm. The
+  1.0.0 source in this repository is not published yet. Clone it to run the examples here.
 - **Units are metres, Y is up.** The same as glTF.
 
 ## When not to use Margo

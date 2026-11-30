@@ -1929,6 +1929,7 @@
     "install": "npm install @margoengine/core@1.0.0 @margoengine/terrain@1.0.0",
     "imports": "import { Terrain } from '@margoengine/terrain';",
     "exports": [
+      "DRY_SAND",
       "Terrain",
       "TerrainColors",
       "TerrainHeightmap",

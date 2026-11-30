@@ -46,7 +46,6 @@
   "builds": [
     "all 74 packages",
     "Vite and Next starters",
-    "Night Citadel",
     "gameplay sandbox",
     "74-package catalog",
     "complete site",
@@ -60,7 +59,7 @@
   "coreGzip": 18255,
   "reactEntryGzip": 20966,
   "browser": {
-    "passed": 32,
+    "passed": 30,
     "failed": 0,
     "hardware": {
       "webglRenderer": "ANGLE (NVIDIA, NVIDIA RTX A6000 (0x00002230) Direct3D11 vs_5_0 ps_5_0, D3D11)",
@@ -119,16 +118,6 @@
           "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js",
           "run",
           "modern:test:browser"
-        ]
-      },
-      {
-        "name": "citadel",
-        "status": "passed",
-        "log": "test-results/consolidation-browser/citadel.log",
-        "command": [
-          "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js",
-          "run",
-          "modern:test:citadel"
         ]
       },
       {
@@ -362,16 +351,6 @@
           "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js",
           "run",
           "test:catalog:browser"
-        ]
-      },
-      {
-        "name": "tokyo",
-        "status": "passed",
-        "log": "test-results/consolidation-browser/tokyo.log",
-        "command": [
-          "C:/Program Files/nodejs/node_modules/npm/bin/npm-cli.js",
-          "run",
-          "test:tokyo"
         ]
       },
       {

@@ -39,7 +39,7 @@ export function renderLlmsTxt(corpus) {
   const out = [
     '# Margo Engine',
     '',
-    '> Margo Engine is a WebGPU 3D engine for the web, written in TypeScript with a small Wasm kernel. `@margoengine/core` plus the stage facade (`margoengine`) stay under 25,000 bytes gzip; everything else (glTF PBR, animation, post-processing, physics, CAD, voxels, GPU compute, scientific visualisation) is a separate, optional, tree-shakable package. ESM only, full types, glTF and real-world units by default, `AbortSignal` on anything that loads, coded errors with a help link.',
+    '> Margo Engine is a WebGPU 3D engine for the web, written in TypeScript with a Wasm kernel. Core and the stage facade are 25,193 bytes gzip, and everything else (glTF PBR, animation, post-processing, physics, CAD, voxels, GPU compute, scientific visualisation) is a separate, optional, tree-shakable package. ESM only, full types, glTF and real-world units by default, `AbortSignal` on anything that loads, coded errors with a help link.',
     '',
     'Import the stage for a canvas, camera, controls and loading in a few lines (`import { createStage } from "margoengine"`), or the engine for full control (`import { Engine } from "@margoengine/core"`). Add a feature by importing its package; `margoengine/<name>` and `@margoengine/<name>` are the same module. Without WebGPU, `@margoengine/webgl2-compat` runs the real renderer on WebGL2; its optional `/preview` entry draws basic scenes on lower-tier WebGL2. Margo is written clean room: it does not copy or adapt code from other engines. The `@margoengine/mcp` package is a Model Context Protocol server that gives AI tools these docs, a type-check for snippets and the example list.',
     '',
@@ -53,6 +53,11 @@ export function renderLlmsTxt(corpus) {
     line('Package index', `${SITE}/catalog/`, 'searchable list of every package, its imports and runtime exports'),
     line('Error help', `${SITE}/errors`, 'cause and fix for every coded error message'),
     line('Examples', pageOf.doc('examples.md'), 'runnable example pages and projects'),
+    line(
+      'Scientific visualization and GPU compute manual',
+      `${SITE}/manuals/sciviz-compute.pdf`,
+      'PDF, The Margo Scientific Visualization & GPU Compute Manual',
+    ),
     '',
     '## Guides',
     '',

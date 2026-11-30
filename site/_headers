@@ -6,6 +6,14 @@
   Referrer-Policy: strict-origin-when-cross-origin
   Cache-Control: no-cache
 
+# Built demos on this host. Vite inlines imports under 4 KB as data: URLs, and fetch of one is connect-src
+# (Storm Light's scene.json is 3,800 bytes, so the page stays on "Lighting the lamp" when data: is refused).
+# demos.margoengine.com already allows data: and blob: here. Unset the policy from /* first: a second
+# Content-Security-Policy is combined with the first, so a looser policy would not replace it.
+/demos/*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' data: blob: https://cloudflareinsights.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'
+
 # The catalog examples run inline scripts against packages on jsDelivr and esm.sh, so they keep no CSP.
 /catalog/examples/*
   ! Content-Security-Policy
