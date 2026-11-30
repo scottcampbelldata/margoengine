@@ -612,6 +612,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sky/test/features-groups.test.js (every feature check once across the three steps) and the
   runner's coverage guard (scripts/gpu-package-tests.mjs).
 
+### Fixed 2026-11-30: vfx's test:gpu passed its 10 minute step limit on native Firefox (KB-FF-VFXSTEP1, vfx; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, `vfx test:gpu`: killed at its 600 s limit. Timed one command at a time:
+  seek-check 375 s, seek-check --compat 49 s, flame-check 109 s, the other 21 between 5 and 39 s, about 780 s in all.
+- **Cause:** one script held every check (the KB-FF-TERRAINSTEP1 class). seek-check waits for each frame's GPU work,
+  and Firefox 161 settles such a wait only on its 100 ms queue poll (KB-FF-POLL1): 122 s for n = 600 and 242 s for
+  n = 1800, both passing.
+- **Fix:** packages/vfx/package.json runs the two seek checks in `test:gpu:seek` (about 424 s) and the other 22, in
+  the same order, in `test:gpu` (about 356 s). Every check still runs, with the 10 minute limit unchanged. The
+  assertions that fail in `test:gpu` on every browser are KB-VFX-SMOKEGPU1.
+- **Regression:** the runner's coverage guard (scripts/gpu-package-tests.mjs: every browser test file is reached by a
+  package GPU script).
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -622,9 +635,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
   Fixed: KB-FF-DEVICEKEEP1 above.
 - **sky test:gpu** passed its 600 s limit. Fixed: KB-FF-SKYSTEP1 above; every one of its checks passes.
-- **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
-  the same (KB-VFX-FLAMECHECK1).
-- **Cause:** not established for vfx.
+- **vfx test:gpu** passed its 600 s limit. Fixed: KB-FF-VFXSTEP1 above; its "big" failure ("the brightest is 255")
+  was not Firefox's (KB-VFX-FLAMECHECK1).
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
 
