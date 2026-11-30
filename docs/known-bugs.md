@@ -6,6 +6,46 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a Fauld blast shot with the mud and depth of field cannot render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, water, dof, shared)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also `fauld-fr078` to `fauld-fr083`, every mud shot):
+  both are `place=blast` with `mud=1` and a lens stop (`stop=8`, so the page attaches DOF). The page throws
+  MargoError `state` "Another effect owns scene capture; use its depth texture" from `packages/water/dist`, and no
+  still is written. Every other Fauld outdoor shot rendered in the same batch.
+- **Cause:** `acquireDepth` (`packages/shared/gpu.js`) refuses whenever an `ssao` or `dof` plugin is in the scene,
+  both at acquire and in its capture pass; the mud's shallow-surface Water acquires the shared scene depth, and DOF
+  owns its own capture. The two cannot share one depth, so any scene with mud and a lens stop fails. Fix belongs in
+  the shared depth ownership (one capture that DOF and Water both read), with a regression test of Water beside DOF.
+
+### Open 2026-11-29: on AgX the Dune Coast's bright sand loses half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
+
+- **Repro:** `node packages/scenes/test/dune-coast-still.mjs --w=1920 --h=1080 --out=<dir>`: open sand reads sRGB
+  172,166,155 (HSV saturation 0.10) under the overcast sky's 193, a flat, nearly colourless frame. Per pixel on the
+  CPU (`packages/shared` `agx` and `pbrNeutral`) a sand colour of linear 0.55, 0.47, 0.36 gives AgX sRGB 174,166,155
+  (saturation 0.11) against Neutral's 189,175,153 (0.19): AgX's base view runs bright warm colour toward white, about
+  halving its saturation at this level, and lowers it 15 levels. Overcast beach sand in photographs keeps a visible
+  beige (saturation about 0.15 to 0.25).
+- **Cause:** the presets draw on AgX's base view with no look (KB-SCENES-NEUTRALCLIP1), and `overcast`'s exposure +2.3
+  and contrast 0.95 were set on Neutral. Blender pairs AgX with looks (Punchy, Base Contrast: an ASC CDL slope, power
+  and saturation after the curve), and Margo's look families add `grade.saturation` 1.12 on AgX; `PresetScene` adds
+  none. Not fixed: the grade for preset scenes (a saturation and contrast look after AgX, or exposure per preset on
+  AgX) needs the manager's choice, judged on the Dune Coast, Fauld and golden-hour stills.
+
+### Open 2026-11-29: Fauld outdoor stills: a pale peach fireball, a brown rod in the blast column, flat diamond far trees, empty frames and a dark yard fire (KB-SCENES-FAULDSTILLS1, scenes, vfx, biomes)
+
+- **Repro:** the AgX stills of `tools/shot/shots/fauld-frNNN.json` (`--stills`), made 2026-11-29 in the lane-A
+  worktree's `.lane/agx/`: fr001 and fr002, the fireball's lit pixels read hue 21 to 25 degrees at HSV saturation
+  0.18 to 0.26 (sRGB 236,211,194 to 209,175,155), salmon rather than the orange-yellow of a burning charge (grass fire
+  in fr056 on the same curve stays saturated orange, so the curve alone is not the cause); fr058, fr059 and fr060, a
+  solid brown cylinder stands through the middle of the column; fr062 draws its lower half flat grey; fr100, the
+  hilltop's far trees are flat diamond-shaped cards; fr065 also draws its lower half flat grey and fr086 is a blank
+  grey frame; fr012, fr013, fr108, fr111 and fr114 are filled edge to edge with bare ground (no subject in frame); the
+  crater floor (fr005, fr063, fr074, fr077, fr089) reads pale grey-white; the tunnel yard fire (fr090, `yard_fire`)
+  is a near-black frame with only a faint glow at the portal. Also seen: fr001's cold open shows a bright fireball where the
+  shot list asks for a dark dome of earth and a black column.
+- **Cause:** not yet traced (each needs its own hunt: the fireball's emission colour and size, the column's core
+  geometry, the empty frames' cameras or ground, the far ring's boards or imposters, and the yard fire's light).
+
 ### Fixed 2026-11-29: the 1910 fires' valley drew its late-August grass as a living sward, khaki under fire light (KB-BIOMES-GRASSCURED1, biomes, scenes)
 
 - **Repro (before):** `tools/shot/shots/timber-valley-rail-line.json` probe `mid` on AgX: the brightest tenth of the
