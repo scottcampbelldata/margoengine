@@ -722,6 +722,59 @@ https://doi.org/10.1145/199404.199422 (a portal as a screen region through which
 the reference limit, the shared-material refusal, restoring on remove, a second-scene window against that scene drawn
 alone, resize, device restore and disposal; add `-- --compat` for the WebGL2 compatibility layer.
 
+## Solid caps on clipped meshes: optional /clip-caps
+
+A clipping plane cuts a closed mesh open and shows its hollow inside. `ClipCaps` fills the cut: `caps.add({mesh,
+geometry, plane})` adds `plane` to the mesh's material and draws a cap material (steel by default) exactly over the
+cross-section, so a cut-away hull shows solid plate at the cut. It works by counting with the stencil buffer
+(McReynolds and Blythe 2005): a hidden copy of the mesh, cut by the same plane, flips one stencil bit for each of its
+front and back faces with the depth test off, so a pixel whose ray meets the plane inside the solid ends odd; a square
+on the plane then draws the cap where the bit is set, depth-tested against the scene, and a third pass clears the bit.
+Every cap shares the one bit, so any number of caps can be live. Without a `mesh`, `geometry` and `parent` cap a solid
+that is not drawn itself (a flooded compartment's water, `@margoengine/water/compartment-water`).
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `ClipCaps` `bit` | 128 | The stencil bit the caps count with; keep it apart from `Portals` references |
+| `ClipCaps` `order` | 2000 | First render order; each cap takes three, after the scene's opaque meshes |
+| `mesh` | none | The solid (`createMesh`); its material gets `plane` and `clip` while the cap lives |
+| `geometry` | required | The solid's closed, consistently wound geometry; an open one is refused with a coded `state` error |
+| `parent` | `mesh.root` | The node the geometry moves with |
+| `plane` | required | World plane `[a, b, c, d]`; `a x + b y + c z + d < 0` is cut away; live as `cap.plane` |
+| `clip` | none | Up to 7 more planes cutting the solid and its cap; live as `cap.clip` |
+| `material` | steel `#8b8e91`, metalness 1, roughness 0.42 | The cap's look; its stencil state, side and planes are restored on `remove` |
+| `extent` | camera `far` | Half the side of the cap square |
+
+`checkClosed(geometry)` throws the same coded error `add` throws for an open mesh, and `sectionArea(geometry, plane,
+matrix?)` returns the cut's area in square metres (holes negative), the area the cap covers.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Material, createMesh} from 'margoengine/materials';
+import {ClipCaps, sectionArea} from 'margoengine/materials/clip-caps';
+import {boxGeometry} from 'margoengine/geometry';
+const canvas = document.body.appendChild(document.createElement('canvas'));
+const engine = await Engine.create(canvas, {camera: {position: [3, 1, 2], target: [0, 0, 0]}});
+const geometry = boxGeometry(2, 1.2, 0.8);
+const hull = createMesh(engine, geometry, new Material({color: '#7a2a22'}));
+using caps = ClipCaps.attach(engine);
+const cap = caps.add({mesh: hull, geometry, plane: [-1, 0, 0, 0.4]}); // cut away x > 0.4, steel at the cut
+console.log(sectionArea(geometry, cap.plane)); // 0.96 m², the cap's area
+cap.plane = [-1, 0, 0, 0]; // live: move the cut
+```
+
+The count is exact while the camera stands outside the cut solid (on the side the plane cuts away, as for any
+cut-away view); from inside the solid the parity flips. The cap is a square on the plane under the camera, `extent`
+on a side, so a plane seen edge-on draws nothing. Beauty pass only: the stencil count does not run in G-buffer,
+picking or shadow passes, so the cap casts no shadow of its own. Sources: T. McReynolds and D. Blythe, Advanced
+Graphics Programming Using OpenGL, Morgan Kaufmann, 2005 (capping clipped solids with the stencil buffer); the WebGPU
+specification's depth-stencil state, https://www.w3.org/TR/webgpu/#depth-stencil-state (`invert` under a write mask).
+
+`node packages/materials/test/clip-caps.browser.mjs` checks on WebGPU that the cap of a cut box covers exactly its
+cross-section (no cap pixel more than 1.5 px outside it, none missing more than 1.5 px inside, the count within the
+edge pixels of the area), follows a moved plane, shares its bit with a second cap, refuses an open mesh and restores
+everything on `remove`; `test/clip-caps.test.js` checks `checkClosed` and `sectionArea` in Node.
+
 ## Rooms behind windows: optional /interior-mapping
 
 `new WgslMaterial(interiorMapping(options))` makes a window material with a room behind the glass, traced in the

@@ -49,6 +49,7 @@
     "test:gpu:native-glass": "cd ../.. && node packages/materials/test/native-glass-browser.mjs && node packages/materials/test/native-glass-browser.mjs --compat",
     "test:gpu:interior-mapping": "cd ../.. && node packages/materials/test/interior-mapping-browser.mjs",
     "test:gpu:portal": "cd ../.. && node packages/materials/test/portal-browser.mjs",
+    "test:gpu:clip-caps": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/materials/test/clip-caps.browser.mjs",
     "test:gpu:batched-lod": "cd ../.. && node packages/materials/test/batched-lod-browser.mjs && node packages/materials/test/batched-lod-browser.mjs --compat",
     "test:gpu:instance-attributes": "cd ../.. && node packages/materials/test/instance-attributes-browser.mjs",
     "test:gpu:curve-flow": "cd ../.. && node packages/materials/test/curve-flow-browser.mjs",
@@ -183,6 +184,10 @@
     "./portal": {
       "types": "./dist/portal.d.ts",
       "import": "./dist/portal.js"
+    },
+    "./clip-caps": {
+      "types": "./dist/clip-caps.d.ts",
+      "import": "./dist/clip-caps.js"
     }
   },
   "files": [

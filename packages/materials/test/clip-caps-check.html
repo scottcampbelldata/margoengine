@@ -1,0 +1,34 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Clip cap correctness</title></head><body style="margin:0">
+<canvas width="640" height="480" style="width:640px;height:480px;display:block"></canvas>
+<script type="module">
+import {Engine} from '/packages/core/dist/index.js';
+import {Material,createMesh} from '/packages/materials/dist/index.js';
+import {ClipCaps,sectionArea} from '/packages/materials/dist/clip-caps.js';
+import {boxGeometry} from '/packages/geometry/dist/index.js';
+const canvas=document.querySelector('canvas');
+// Looking down -x at the cut x = 0.4 from 1.6 m away: the cut face is square to the view.
+const engine=await Engine.create(canvas,{backend:'webgpu',exactSize:true,camera:{position:[2,0,0],target:[0,0,0],fov:60,near:0.05,far:50}});
+engine.stop();engine.scene.background='#000000';
+const device=engine.gpu,errors=[];device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const unlit=color=>new Material({shading:'basic',color});
+const geometry=boxGeometry(2,1.2,0.8);
+const solid=createMesh(engine,geometry,unlit('#ff0000'));
+const plane=[-1,0,0,0.4];
+const caps=ClipCaps.attach(engine);
+let cap;
+const frame=async()=>{device.pushErrorScope('validation');engine.render({delta:0});await device.queue.onSubmittedWorkDone();return {validation:(await device.popErrorScope())?.message??null,errors:errors.splice(0)};};
+let second;
+window.check={
+ async uncapped(){solid.material.clippingPlanes=[plane];return frame();},
+ async capped(){solid.material.clippingPlanes=[];cap=caps.add({mesh:solid,geometry,plane,material:unlit('#ffffff')});return {...await frame(),area:sectionArea(geometry,plane),planes:solid.material.clippingPlanes.length};},
+ async move(){cap.plane=[-1,0,0,0.1];return frame();},
+ async two(){
+  cap.plane=plane;
+  // A second box behind and beside the first, capped with the same bit: the first cap's clear leaves the bit zero.
+  const g=boxGeometry(0.6,0.6,0.6),m=createMesh(engine,g,unlit('#ff0000'));m.root.setPosition([0,0,0.85]);
+  second=caps.add({mesh:m,geometry:g,plane:[-1,0,0,0.2],material:unlit('#00ff00')});return frame();
+ },
+ open(){const g=boxGeometry(1,1,1);const open={...g,indices:Array.from(g.indices).slice(6)};try{caps.add({mesh:createMesh(engine,g,unlit('#ffffff')),geometry:open,plane});}catch(e){return e.code;}return null;},
+ async remove(){cap.remove();second.remove();return {planes:solid.material.clippingPlanes.length,...await frame()};},
+};window.ready=true;
+</script></body></html>
