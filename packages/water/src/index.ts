@@ -821,6 +821,15 @@ fn whitecap(xz:vec2f,footprint:f32)->f32 {
    variance+=0.56*slope*slope;
   }
  }
+ // The physics sea's waves (WaterOptions.sea) break as the swell's do: height a cos(theta) is a sin at theta + pi/2, so
+ // the crest term a k sin(phase - 0.4) is a k cos(theta - 0.4) and the trail a k cos(phase - 0.4) is -a k sin(theta -
+ // 0.4), each filtered by the pixel footprint as surface() filters them (KB-WATER-SEACAPS1: before, a sea drew no caps).
+ for(var n=0u;n<u32(frame.sea.x);n++){
+  let sw=frame.seaWaves[n];let k=length(sw.xy);let theta=sw.x*xz.x+sw.y*xz.y+sw.w;
+  let r=theta-0.4-6.2831853*round((theta-0.4)*0.15915494);
+  let steep=sw.z*k*swellFilter(k,max(footprint*2.0,0.05));
+  crest+=steep*cos(r);trail-=steep*sin(r);variance+=0.56*steep*steep;
+ }
  let w=frame.waves[0].wave.xy;let q=vec2f(dot(xz,w),dot(xz,vec2f(-w.y,w.x)));let t=frame.settings.x;
  let detail=1.0-smoothstep(0.3,1.5,footprint);
  let at=array<vec2f,6>(q*vec2f(0.32,0.7)+vec2f(-t*0.35,0),q*vec2f(1.3,2.9)+vec2f(-t*0.8,5.1),q*vec2f(0.75,1.3)+vec2f(-t*0.6,2.3),
