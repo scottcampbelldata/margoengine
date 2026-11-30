@@ -1364,18 +1364,21 @@ sky's. With the sky-coloured haze (no `color`) that fill meets the sky without a
 (KB-SKY-BARECLOUD1). A fixed `color` is drawn as given, so pick the sky's own horizon colour or leave it out: any
 other colour ends in a straight edge at the horizon wherever the scene stops short of it.
 
-`fog.keepInput: true` keeps the scene's colour as the fog pass finds it, before its haze and so before the tone map, in
-`sky.fogInput`: a texture of the scene capture's colour format and size, linear light, written each frame (a resolve of a
-4x capture's samples, or a copy of a 1x capture's colour; the capture's own textures are left as they are, so the frame
-is the same with or without it). A check of the ground's own light reads it there: the shot tool's T6 bounce does
-(`radiance`, KB-LOOK-TV-HAZEBOUNCE1), since haze adds the same airlight to lit and shadowed ground and lifts the shadowed
-side's share. It needs a scene capture (a PostStack or another effect that captures the scene). Default false: nothing is
-kept and nothing extra is drawn.
+`fog.keepInput` keeps the scene's colour as the fog pass finds it, before its haze and so before the tone map. Give it
+`fogInputCapture()` from the optional `@margoengine/sky/aov` entry (about 1 KB gzip, so only the checks that import it
+pay for it); its `texture` is then a texture of the scene capture's colour format and size, linear light, written each
+frame (a resolve of a 4x capture's samples, or a copy of a 1x capture's colour; the capture's own textures are left as
+they are, so the frame is the same with or without it). A check of the ground's own light reads it there: the shot
+tool's T6 bounce does (`radiance`, KB-LOOK-TV-HAZEBOUNCE1), since haze adds the same airlight to lit and shadowed ground
+and lifts the shadowed side's share. It needs a scene capture (a PostStack or another effect that captures the scene).
+Default unset: nothing is kept and nothing extra is drawn. `release()` (or `using`) destroys the texture.
 
 ```js
 import { fog } from '@margoengine/sky/fog';
+import { fogInputCapture } from '@margoengine/sky/aov';
 
-fog.validate({ density: 0.0001, keepInput: true }); // sky.fogInput then holds each frame's colour before the haze
+using capture = fogInputCapture();
+fog.validate({ density: 0.0001, keepInput: capture }); // capture.texture then holds each frame's colour before the haze
 ```
 
 A sky-coloured haze (no `color`) holds the clear air's own Rayleigh scattering, `rayleigh` (red, green and blue per
@@ -1919,9 +1922,11 @@ one beside it by two orders; single scattering from a point source follows Sun, 
 the snow. Lamp shadows are not read; rain keeps its colour.
 
 ```ts
+import {Engine} from 'margoengine/core';
 import {Weather} from 'margoengine/sky/weather';
 import {Clustered} from 'margoengine/clustered';
-const lights = Clustered.attach(engine); // engine: the scene's Engine
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+const lights = Clustered.attach(engine);
 lights.setLights([{position: [0, 6, -10], color: [1, 0.85, 0.6], intensity: 40, range: 30}]);
 Weather.attach(engine, {precipitation: 'snow', intensity: 0.6, lamps: lights, lampAlbedo: 0.9});
 ```

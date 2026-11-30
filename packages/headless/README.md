@@ -864,8 +864,8 @@ pall, where the sun is 1 percent of the ground's light, the timber-valley blowup
 `RadianceFrame`, one float of linear luminance a pixel at any one scale) gives each pixel's light before the haze and
 tone map; `bounce` reads it in place of the frame's luminance and `detail.radiance` is 1. The frame still gives b* for
 `shadowTint`. Every pooled frame then needs its own, since a frame's luminance and another's radiance do not add. The
-shot tool writes it as the `radiance` light image (`probes/<name>.radiance.f32`, from a sky's `fogInput` with
-`fog.keepInput`) and `checkShot` reads it.
+shot tool writes it as the `radiance` light image (`probes/<name>.radiance.f32`, from the `texture` of a
+`@margoengine/sky/aov` `fogInputCapture` given as a sky's `fog.keepInput`) and `checkShot` reads it.
 
 ```js
 import { bounce } from '@margoengine/headless/look';

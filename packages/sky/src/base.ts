@@ -192,13 +192,16 @@ export interface SkyFogOptions {
    */
   rayleigh?: Vec3;
   /**
-   * Keep the scene's colour as the fog pass finds it, before its haze and so before the tone map, in
-   * {@link Sky.fogInput} (a texture of the scene capture's colour format and size, linear light, written each frame): a
-   * check that reads the ground's own light, such as the shot tool's T6 bounce, reads it there instead of a frame the
-   * haze has added the same airlight to on both sides (KB-LOOK-TV-HAZEBOUNCE1). Needs a scene capture (a PostStack or
-   * another effect that captures the scene). Default false: nothing is kept and nothing extra is drawn.
+   * Keeps the scene's colour as the fog pass finds it, before its haze and so before the tone map: `fogInputCapture()`
+   * from `@margoengine/sky/aov`, whose `texture` then holds it each frame. A check that reads the ground's own light,
+   * such as the shot tool's T6 bounce, reads it there instead of a frame the haze has added the same airlight to on both
+   * sides (KB-LOOK-TV-HAZEBOUNCE1). Default unset: nothing is kept and nothing extra is drawn.
    */
-  keepInput?: boolean;
+  keepInput?: SkyFogInput;
+}
+/** What `fog.keepInput` takes: called by the fog pass with its pass context before it draws the haze. */
+export interface SkyFogInput {
+  keep(c: SkyPassContext): void;
 }
 /** One glow a fire puts on a haze (`fog.fireSpots`) or on the smoke layer over it (`atmosphere.fireSpots`). */
 export interface SkyFireSpot {
@@ -539,8 +542,6 @@ export interface SkyFeatures {
   fog?: {
     validate(fog: SkyFogOptions): void;
     create(code: string): {
-      /** The scene's colour before the haze, with `keepInput` once a frame has drawn. */
-      readonly input?: GPUTexture;
       draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
       release(): void;
     };
@@ -1116,13 +1117,6 @@ export class Sky implements EnginePlugin {
             (this.fogPass ??= this.features.fog!.create(this.code)).draw(c, this.options.fog, this.entries);
         },
       });
-  }
-  /**
-   * The scene's colour as the fog pass found it this frame, before the haze and the tone map (linear light,
-   * the scene capture's colour format and size), with `options.fog.keepInput`; undefined without it or before a frame.
-   */
-  get fogInput(): GPUTexture | undefined {
-    return this.fogPass?.input;
   }
   /** Seconds on this sky's clock: the sum of the deltas given to `advanceTime` (each frame update runs it). */
   get time(): number {

@@ -8,6 +8,8 @@ import { clouds } from '@margoengine/sky/clouds';
 import { lighting } from '@margoengine/sky/lighting';
 import { fog } from '@margoengine/sky/fog';
 import { reflection } from '@margoengine/sky/reflection';
+import { fogInputCapture } from '@margoengine/sky/aov';
+import { readFileSync } from 'node:fs';
 import { tracedGPU } from '../../../tests/support/gpu-trace.js';
 import { trace } from './traces.js';
 
@@ -59,17 +61,22 @@ test('sky/reflection allocates its 64x32 environment only when first read', () =
   sky.dispose();
 });
 
-test('sky/fog keepInput is a boolean and needs a scene capture; unset, nothing is kept (KB-LOOK-TV-HAZEBOUNCE1)', () => {
-  assert.doesNotThrow(() => fog.validate({ keepInput: true }));
-  assert.doesNotThrow(() => fog.validate({ keepInput: false }));
-  assert.throws(() => fog.validate({ keepInput: 'yes' }), /keepInput/);
+test('sky/fog keepInput takes the sky/aov capture, which needs a scene capture; the root and fog carry none of it (KB-LOOK-TV-HAZEBOUNCE1)', () => {
+  const capture = fogInputCapture();
+  assert.doesNotThrow(() => fog.validate({ keepInput: capture }));
+  assert.throws(() => fog.validate({ keepInput: true }), /keepInput; give fogInputCapture/);
   const pass = fog.create(''),
     c = { encoder: {}, device: {}, descriptor: {}, color: {}, depth: {} };
   // No capture: without keepInput the fog has no depth and draws nothing; with it there is no colour to keep.
   assert.doesNotThrow(() => pass.draw(c, {}, []));
-  assert.equal(pass.input, undefined);
-  assert.throws(() => pass.draw(c, { keepInput: true }, []), /keepInput needs a scene capture/);
+  assert.throws(() => pass.draw(c, { keepInput: capture }, []), /keepInput needs a scene capture/);
+  let called = 0;
+  pass.draw(c, { keepInput: { keep: (given) => (called += given === c) } }, []);
+  assert.equal(called, 1, 'the fog pass hands its context to keepInput before the haze');
   pass.release();
-  const sky = new Sky({}, { preetham, fog });
-  assert.equal(sky.fogInput, undefined, 'no texture before a frame');
+  assert.equal(capture.texture, undefined, 'no texture before a frame');
+  capture[Symbol.dispose]();
+  // Pay only for what you import: the copy lives in sky/aov alone.
+  for (const entry of ['index', 'base', 'fog'])
+    assert.doesNotMatch(readFileSync(new URL(`../dist/${entry}.js`, import.meta.url), 'utf8'), /sky fog input/, entry);
 });

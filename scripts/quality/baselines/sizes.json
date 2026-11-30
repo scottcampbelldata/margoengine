@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25507333,
+  "total": 25507959,
   "history": [
     {
       "date": "2026-10-24",
@@ -17410,6 +17410,12 @@
       "commit": "scatter-textures-repeat",
       "reason": "scatter textures.repeat (KB-PROCEDURAL-SHOOTSCALE3): a ring repeats an atlas region across its faces, every uv stage reading the folded uv at the unbroken rate, clamped half a texel inside the region, with per-ring twins of the colour, veil, capture and shadow stages, and the region's coverage texels and outline on the CPU; 41,128 to 41,997 B gzip measured on the workstation against HEAD's source (the HEAD figure already passed 40,533 after KB-SCATTER-A2CLAYERS1), ceiling 43,257 (measured + 3%). The WGSL is only inserted for a ring with a region, so other shaders are byte for byte; the twins are chosen where the shared stages are, so a lazy entry would need an await in the draw loop.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "The sky fog's pre-haze capture (KB-LOOK-TV-HAZEBOUNCE1) moves into the new optional entry @margoengine/sky/aov (fogInputCapture, 1,001 B gzip, ceiling 1,257 B), so only checks that import it pay for it. sky/fog 5,433 to 5,035 B (4,981 B before the capture; the rest is the keepInput hook and its check) and its ceiling back to 5,058 B; sky root 27,985 to 27,549 B (27,499 B before). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18790,6 +18796,7 @@
     "@margoengine/shadows/vsm": 2046,
     "@margoengine/sky": 28081,
     "@margoengine/sky/aerial": 7124,
+    "@margoengine/sky/aov": 1257,
     "@margoengine/sky/astro": 10457,
     "@margoengine/sky/aurora": 5489,
     "@margoengine/sky/base": 11506,
@@ -18803,7 +18810,7 @@
     "@margoengine/sky/compat-clouds lazy storm field, scud shape and rain shafts": 5926,
     "@margoengine/sky/day-presets": 1757,
     "@margoengine/sky/ephemeris": 2235,
-    "@margoengine/sky/fog": 5689,
+    "@margoengine/sky/fog": 5058,
     "@margoengine/sky/hillaire": 10843,
     "@margoengine/sky/hurricane": 2851,
     "@margoengine/sky/lighting": 5135,

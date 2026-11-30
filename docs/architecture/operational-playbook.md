@@ -919,7 +919,7 @@ cap. Missing: a GPU frame at a cap over 62 px.
 
 T6 bounce used to read the tone-mapped frame, where a haze's airlight is added to lit and shadowed ground alike and
 lifts the shadowed side's share. The sky's fog now keeps the scene's colour before its haze (`fog.keepInput`,
-`Sky.fogInput`: a resolve of a 4x capture's samples into its own texture, or a copy of a 1x colour; the capture's
+`fogInputCapture` from `@margoengine/sky/aov`: a resolve of a 4x capture's samples into its own texture, or a copy of a 1x colour; the capture's
 textures are untouched, and the frame is byte-identical with it on or off). The shot tool reads it as a light image
 (`LIGHT_AOVS`: luminance, unclamped, the shutter's mean, area filtered) and `bounce` reads the ground's light from it.
 Evidence: the timber-valley blowup mid 101.65 to 100.54 percent, early 99.59 to 97.97; tests in

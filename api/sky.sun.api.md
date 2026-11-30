@@ -4,6 +4,7 @@
 
 ```ts
 import { Vec3 } from "@margoengine/core";
+import { PassContext } from "@margoengine/core/extension";
 
 export interface AmbientLight {
     color: Vec3;
@@ -129,6 +130,10 @@ interface SkyFireSpot {
     reach?: number;
 }
 
+interface SkyFogInput {
+    keep(c: SkyPassContext): void;
+}
+
 interface SkyFogOptions {
     depth?: () => GPUTexture | undefined;
     density?: number;
@@ -141,7 +146,7 @@ interface SkyFogOptions {
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
     rayleigh?: Vec3;
-    keepInput?: boolean;
+    keepInput?: SkyFogInput;
 }
 
 interface SkyGradientStop {
@@ -227,4 +232,8 @@ interface SkyOptions {
     environment?: boolean;
     coverage?: boolean;
 }
+
+type SkyPassContext = Extract<PassContext, {
+    backend: 'webgpu';
+}>;
 ```

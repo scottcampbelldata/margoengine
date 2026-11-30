@@ -40,6 +40,7 @@ export {
   type SkyLightingOptions,
   type SkyCloudOptions,
   type SkyFogOptions,
+  type SkyFogInput,
   type SkyFireSpot,
   type SkyNightOptions,
   type SkyAtmosphereOptions,

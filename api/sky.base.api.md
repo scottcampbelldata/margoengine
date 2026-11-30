@@ -88,7 +88,6 @@ export class Sky implements EnginePlugin {
     static attach(engine: EngineKernel, options?: SkyOptions, features?: SkyFeatures): Sky;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
-    get fogInput(): GPUTexture | undefined;
     get time(): number;
     resetTime(): void;
     advanceTime(delta: number): void;
@@ -149,7 +148,6 @@ export interface SkyFeatures {
     fog?: {
         validate(fog: SkyFogOptions): void;
         create(code: string): {
-            readonly input?: GPUTexture;
             draw(c: SkyPassContext, fog: SkyFogOptions, entries: GPUBindGroupEntry[]): void;
             release(): void;
         };
@@ -190,6 +188,10 @@ export interface SkyFireSpot {
     reach?: number;
 }
 
+export interface SkyFogInput {
+    keep(c: SkyPassContext): void;
+}
+
 export interface SkyFogOptions {
     depth?: () => GPUTexture | undefined;
     density?: number;
@@ -202,7 +204,7 @@ export interface SkyFogOptions {
     fireSpots?: readonly SkyFireSpot[];
     lightDecay?: Vec3;
     rayleigh?: Vec3;
-    keepInput?: boolean;
+    keepInput?: SkyFogInput;
 }
 
 export interface SkyGradientStop {

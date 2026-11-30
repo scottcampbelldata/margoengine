@@ -2602,7 +2602,7 @@ export interface PreciseFrame {
 
 /**
  * The scene's light before its haze and tone map: one float a pixel, its linear luminance at any one scale (the shot
- * tool's `radiance` light image, from a sky's `fogInput` with `fog.keepInput`), row 0 at the top.
+ * tool's `radiance` light image, from the `texture` of a `@margoengine/sky/aov` `fogInputCapture` given as a sky's `fog.keepInput`), row 0 at the top.
  */
 export interface RadianceFrame {
   width: number;

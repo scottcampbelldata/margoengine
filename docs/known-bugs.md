@@ -259,7 +259,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   builds, not of any one commit.
 - **Cause, part 1 (fixed):** T6 read the tone-mapped frame, where the haze's airlight is added alike to lit and
   shadowed ground and the tone curve bends both, so the shadowed side's share rose. Now the sky's fog keeps the scene's
-  colour before its haze (`fog.keepInput`, `Sky.fogInput`), the shot tool reads it as the `radiance` light image, and
+  colour before its haze (`fog.keepInput`, `fogInputCapture` from `@margoengine/sky/aov`), the shot tool reads it as the `radiance` light image, and
   `bounce` reads each pixel's light from it (`BounceOptions.radiance`). The frame is byte-identical with and without
   `keepInput` (same probe hash). Mid bounce 101.65 to 100.54 (se 0.55, 610 lit and 410 shadowed pixels over 15
   frames); early 99.59 to 97.97. Regression: `packages/headless/tests/look-clean.test.js` (KB-LOOK-TV-HAZEBOUNCE1),

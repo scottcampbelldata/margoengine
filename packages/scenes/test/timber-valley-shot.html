@@ -14,6 +14,7 @@ import {Engine} from '/packages/core/dist/index.js';
 import {attach,info} from '/packages/scenes/dist/timber-valley.js';
 import {SceneTargets} from '/packages/post/dist/mrt.js';
 import {watchFlameCoverage} from '/packages/vfx/dist/flame.js';
+import {fogInputCapture} from '/packages/sky/dist/aov.js';
 const q=new URLSearchParams(location.search),canvas=document.querySelector('#viewport');
 const engine=await Engine.create(canvas,{backend:'webgpu',camera:{position:[0,1000,0],target:[100,900,0],fov:45,near:0.5,far:30000}});
 const settings={};
@@ -21,10 +22,10 @@ const settings={};
 // scene keeps its own default, film.
 for(const [k,spec] of Object.entries(info.settings)){const v=q.get(k);if(v===null||k==='quality')continue;settings[k]=typeof spec.default==='number'?Number(v):v;}
 const scene=await attach(engine,settings);
-// The sky keeps the scene's colour before its haze and tone map (fog.keepInput), the `radiance` light image T6 reads the
+// The sky keeps the scene's colour before its haze and tone map (fog.keepInput, a sky/aov fogInputCapture), the `radiance` light image T6 reads the
 // ground's light from, so the airlight the haze adds alike to lit and shadowed ground does not count as bounce light
 // (KB-LOOK-TV-HAZEBOUNCE1). Asked again before each frame, since a preset change gives the sky a new fog.
-const sky=scene.parts.preset.sky,keep=()=>{if(sky.options.fog)sky.options.fog.keepInput=true;};
+const sky=scene.parts.preset.sky,capture=fogInputCapture(),keep=()=>{if(sky.options.fog)sky.options.fog.keepInput=capture;};
 keep();
 scene.view(scene.views[0],45);
 const targets=SceneTargets.attach(engine,{outputs:{
@@ -72,7 +73,7 @@ const waterSurface=()=>scene.parts.view.water?.surfaceTexture??none();
 // (KB-LOOK-TV-FLAMEMASK1). Black in a frame no flame drew.
 const flames=watchFlameCoverage(engine);
 const flame=()=>flames.texture??none();
-const radiance=()=>sky.fogInput??none();
+const radiance=()=>capture.texture??none();
 globalThis.timberShot={
   engine,scene,
   // `velocity` (asked for by the shot's moving.velocity): TAA's rg16float velocity and its jitter difference, the

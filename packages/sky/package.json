@@ -51,6 +51,10 @@
       "types": "./dist/fog.d.ts",
       "import": "./dist/fog.js"
     },
+    "./aov": {
+      "types": "./dist/aov.d.ts",
+      "import": "./dist/aov.js"
+    },
     "./reflection": {
       "types": "./dist/reflection.d.ts",
       "import": "./dist/reflection.js"
