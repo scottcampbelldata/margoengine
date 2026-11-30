@@ -314,3 +314,24 @@ test('mud against a wall pushes each wetted face by its weight, rho g (d - y), a
   assert.ok(wetted > 20, `${wetted} faces wetted`);
   assert.ok(Math.abs(push - expected) <= 1e-6 * expected, `push ${push} N s against ${expected}`);
 });
+
+test('a brick house stands under its own weight for 4 s with no interface failed', () => {
+  // The floors bear on wall plates, the roof on its wall plates and each window has a lintel, as a house is built: under its
+  // own weight nothing cracks. (Joists and boards glued end on to the walls' faces, a roof bearing straight on the bricks and
+  // a unit bridging each window head on a few centimetres cracked 256 interfaces as the checks began at 1 s.)
+  const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
+  physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [50, 0.5, 50] } });
+  const elements = brickHouse({ centre: [0, 0, 0] }),
+    structure = new StructureSolver('house'),
+    world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
+      .add(structure, { physics, elements, ground: 0 })
+      .add(new RigidSolver(), { physics }),
+    failures = [];
+  structure.onFailure((f) => failures.push(f));
+  world.advance(240);
+  assert.deepEqual(
+    failures.map((f) => [f.mode, f.step, structure.interfaces[f.index].a, structure.interfaces[f.index].b]),
+    [],
+  );
+  assert.equal(structure.damage, 0);
+});

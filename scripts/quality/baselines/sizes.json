@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25558502,
+  "total": 25558991,
   "history": [
     {
       "date": "2026-10-24",
@@ -17536,6 +17536,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-crater 13,168 to 13,204 B gzip budget: the rough mudstone variant of rock_07 for the thrown blocks, and the crater lane's spoil clods landed since the last row (budgets measured on the rebased tree). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "brickHouse's wall plates and lintels, so a house stands under its own weight: @margoengine/physics/structure measures 13,227 B gzip on the Mac build (ceiling 13,135 B, set at 12,752 B measured). It is the house builder's own geometry, in the entry that builds the house. Ceiling measured + max(3%, 256 B).",
+      "grew": 1
     }
   ],
   "items": {
@@ -18500,7 +18506,7 @@
     "@margoengine/physics/soft-bodies": 354192,
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
-    "@margoengine/physics/structure": 13135,
+    "@margoengine/physics/structure": 13624,
     "@margoengine/physics/structure-elastic": 13737,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,

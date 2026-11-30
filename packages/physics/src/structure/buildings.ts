@@ -150,6 +150,18 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
     }
     return list;
   };
+  const courses = Math.max(1, Math.round(height / unit[1])),
+    courseHeight = height / courses,
+    lintels: WallOpening[] = windows(width).flatMap((o) => {
+      const course = Math.round(o.top / courseHeight),
+        offset = course % 2 === 1 ? unit[0] / 2 : 0,
+        joints: number[] = [0, width];
+      if (course >= courses) return [];
+      for (let c = offset; c < width - 1e-9; c += unit[0]) if (c > 1e-9) joints.push(c);
+      const from = Math.max(0, ...joints.filter((j) => j <= o.from - 0.1 + 1e-9)),
+        to = Math.min(width, ...joints.filter((j) => j >= o.to + 0.1 - 1e-9));
+      return [{ from, to, bottom: course * courseHeight, top: (course + 1) * courseHeight }];
+    });
   out.push(
     ...masonryWall({
       start: [x0, y0, z0 + t / 2],
@@ -159,7 +171,7 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
       thickness: t,
       unit,
       material: masonry,
-      openings: windows(width),
+      openings: [...windows(width), ...lintels],
     }),
   );
   out.push(
@@ -171,9 +183,19 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
       thickness: t,
       unit,
       material: masonry,
-      openings: windows(width),
+      openings: [...windows(width), ...lintels],
     }),
   );
+  // A lintel over each window, timber, filling the course above its head out to that course's joints 0.1 m or more past its
+  // sides, so it bears on whole units. (Without one a single unit bridged the opening on a few centimetres of the jamb and
+  // cracked under the wall above.)
+  for (const z of [z0 + t / 2, z0 + depth - t / 2])
+    for (const l of lintels)
+      out.push({
+        position: [x0 + (l.from + l.to) / 2, y0 + (l.bottom + l.top) / 2, z],
+        halfExtents: [(l.to - l.from) / 2, (l.top - l.bottom) / 2, t / 2],
+        material: timber,
+      });
   for (const x of [x0 + t / 2, x0 + width - t / 2])
     out.push(
       ...masonryWall({
@@ -193,24 +215,53 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
     span = depth,
     pieces = Math.max(2, Math.round(span / segment)),
     piece = span / pieces,
-    top = y0 + storeys * storeyHeight;
-  // The floors between storeys: joists 0.05 by 0.2 m at 0.4 m spanning between the long walls' inner faces, their tops at the
-  // floor, boards over them, cut the same way; they tie the walls at each floor, as a house's floors do.
-  const inner = depth - 2 * t,
+    top = y0 + storeys * storeyHeight + WALL_PLATE;
+  // The floors between storeys: joists 0.05 by 0.2 m at 0.4 m, their tops at the floor, each end bearing on a timber wall
+  // plate (a ledger 0.075 m deep, fixed along the long wall's inner face: one length for each unit of the course it is in,
+  // its height that course's below the joists, at most 0.15 m, so each length is fixed across one unit's whole face), boards
+  // over them; joists and
+  // boards are cut the same way and stop `GAP` short of the walls, as a floor's boards leave an expansion gap under the
+  // skirting. The floor's weight passes down into the plates and across their whole faces into the walls, and the joists
+  // tie the walls through the plates. (Joists and boards glued end on to the walls' faces had to hold the floor's end
+  // moment in the mortar's tension over a 0.05 by 0.2 m or 0.025 m edge, and cracked under the floor's own weight.)
+  const inner = depth - 2 * t - 2 * GAP,
     floorPieces = Math.max(2, Math.round(inner / segment)),
-    floorPiece = inner / floorPieces;
+    floorPiece = inner / floorPieces,
+    plateDepth = 0.075;
   for (let s = 1; s < storeys; s++) {
-    const floor = y0 + s * storeyHeight;
+    const floor = y0 + s * storeyHeight,
+      plateTop = s * storeyHeight - joist[1],
+      course = Math.floor(plateTop / courseHeight - 1e-9),
+      plateHeight = Math.min(0.15, plateTop - course * courseHeight),
+      // The course's joints along the wall, as masonryWall cuts it (running bond: odd courses offset half a unit).
+      offset = course % 2 === 1 ? unit[0] / 2 : 0,
+      cuts = [t, width - t];
+    for (let c = offset; c < width - t - 1e-9; c += unit[0]) if (c > t + 1e-9) cuts.push(c);
+    cuts.sort((a, b) => a - b);
+    for (const [face, inward] of [
+      [z0 + t, 1],
+      [z0 + depth - t, -1],
+    ] as const)
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const a = cuts[k]!,
+          b = cuts[k + 1]!;
+        if (b - a < 1e-6) continue;
+        out.push({
+          position: [x0 + (a + b) / 2, y0 + plateTop - plateHeight / 2, face + (inward * plateDepth) / 2],
+          halfExtents: [(b - a) / 2, plateHeight / 2, plateDepth / 2],
+          material: timber,
+        });
+      }
     for (let k = 0; k < floorPieces; k++) {
-      const z = z0 + t + (k + 0.5) * floorPiece;
+      const z = z0 + t + GAP + (k + 0.5) * floorPiece;
       for (let x = x0 + t + 0.3; x < x0 + width - t - 0.2; x += 0.4)
         out.push({
           position: [x, floor - joist[1] / 2, z],
           halfExtents: [joist[0] / 2, joist[1] / 2, floorPiece / 2],
           material: timber,
         });
-      for (let x = x0 + t; x < x0 + width - t - 1e-9; x += 1) {
-        const w = Math.min(1, x0 + width - t - x);
+      for (let x = x0 + t + GAP; x < x0 + width - t - GAP - 1e-9; x += 1) {
+        const w = Math.min(1, x0 + width - t - GAP - x);
         out.push({
           position: [x + w / 2, floor + 0.0125, z],
           halfExtents: [w / 2, 0.0125, floorPiece / 2],
@@ -218,6 +269,27 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
         });
       }
     }
+  }
+  // The roof's wall plates: timber bedded along the long walls' tops, one length over each unit of the top course, the
+  // roof's joists bearing on them. (Joists bearing straight on the bricks held the roof's end moments over a 0.05 by 0.225 m
+  // face in the mortar's tension and cracked under the roof's own weight.)
+  {
+    const course = courses - 1,
+      offset = course % 2 === 1 ? unit[0] / 2 : 0,
+      cuts = [0, width];
+    for (let c = offset; c < width - 1e-9; c += unit[0]) if (c > 1e-9) cuts.push(c);
+    cuts.sort((a, b) => a - b);
+    for (const z of [z0 + t / 2, z0 + depth - t / 2])
+      for (let k = 0; k + 1 < cuts.length; k++) {
+        const a = cuts[k]!,
+          b = cuts[k + 1]!;
+        if (b - a < 1e-6) continue;
+        out.push({
+          position: [x0 + (a + b) / 2, y0 + height + WALL_PLATE / 2, z],
+          halfExtents: [(b - a) / 2, WALL_PLATE / 2, t / 2],
+          material: timber,
+        });
+      }
   }
   for (let k = 0; k < pieces; k++) {
     const z = z0 + (k + 0.5) * piece;
@@ -239,3 +311,9 @@ export function brickHouse(options: BrickHouseOptions): StructuralElement[] {
   }
   return out;
 }
+
+/** The height of the timber wall plate a roof bears on, m. */
+const WALL_PLATE = 0.075;
+
+/** The gap a floor's joists and boards stop short of the walls by, m. */
+const GAP = 0.01;
