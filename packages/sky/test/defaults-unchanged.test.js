@@ -54,6 +54,10 @@
 // air's Rayleigh share (fog.rayleigh), so fog and fogColour changed text and fog's buffer writes gained the two tint
 // floats; fogColour (a fixed colour) writes zeros there and draws as before, and fog at its density of 0.01 per metre
 // moves each channel by under 0.2 percent.
+// Recorded again 2026-11-30 for bb0f7cac50 (height fog integrated from its near distance, 2026-11-29), which changed the
+// fog WGSL text and the meaning of its scaleHeight float without recording: built from that commit's parent fog.ts the
+// old figures pass. Only fog and fogColour moved; with no scaleHeight (both here) the float is 0 as before and the
+// optical depth is the same expression, so neither draws differently.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
