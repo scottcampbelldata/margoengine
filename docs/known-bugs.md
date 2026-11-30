@@ -108,10 +108,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
   is 0.00208 undimmed against the near tree's 0.00159, 0.00158 dimmed against 0.00128.
-- **Cause (suspected, not proven):** a board texel shades with one normal, the mean of the cards it holds, where a near
-  pixel averages the specular of each card; the averaged normal leans nearer the view and the sky. Normal-map
-  filtering (Toksvig 2005; Olano and Baker 2010, LEAN mapping) would widen each texel's lobe by its mean normal's
-  length, which the bake drops when it normalises; the bake should keep it (or a measured specular scale) per texel.
+- **Cause (measured 2026-11-29, not yet fixed):** the board's shading normal faces away from the drawn view. Over the
+  same alder pixels, n . v averages 0.38 on the boards against 0.60 on the near cards (p50 0.35 against 0.66), so the
+  split sum's environment BRDF (Karis 2014, at the leaf's facet roughness) is higher on the boards: 0.0509 against
+  0.0440 with the most grazing board pixels (over 0.1) left out of the mean. The sky radiance they mirror is lower,
+  0.00034 against 0.00048. A texel's normal is the mean of its cards' blends of face and way out, the face taken as
+  seen along the board's own axis (`generateBroadleafImposter`'s `toward`); the near crown takes each card's face as
+  seen from the eye (`scatterCrownSide`). Seen off its axis, and the three boards of a cluster are mostly seen off
+  axis, a board's cards keep the faces of the axis view, and many lean away from the eye.
+- **Ruled out:** normal-map filtering. Kept, the texel normals' mean length is 0.92 (oak) and 0.93 (alder), p10 about
+  0.77. Toksvig's lobe (Toksvig 2005, "Mipmapping Normal Maps", JGT 10(3); Walter, Marschner, Li and Torrance 2007 for
+  the exponent to alpha map; LEAN mapping, Olano and Baker 2010, keeps the same moment anisotropically) widening only
+  the radiance's mip moved the boards' radiance from 0.00034 to 0.00033 and the far to near ratio from 1.31 to 1.24;
+  widening the environment BRDF as well gave 0.86 by losing about 17 percent of the energy each facet keeps. Neither
+  touches the n . v gap, so neither landed.
+- **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
+  (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
+  normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
+  environment BRDF and the radiance alone (lane C notes).
 
 ### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 
@@ -134,8 +148,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the near one, without the blue-grey patches (p90 over the sky 0.349 against the near's 0.333, p50 0.150 against
   0.137, green over red 1.33 against 1.27). Still open (KB-PROCEDURAL-BOARDSPEC1): the boards' undimmed sky reflection is 1.31 times the near
   crown's (0.00208 against 0.00159, the same with the old bake), so the far alder's dimmed reflection is 1.23 times the
-  near's: a texel's one averaged normal against the many cards a near pixel averages (normal-map filtering, Toksvig
-  2005, "Mipmapping normal maps", Journal of Graphics Tools 10(3); Olano and Baker 2010, "LEAN mapping", I3D).
+  near's: the boards' normals are sided for the board's axis, not the eye, so their n . v is low and their Fresnel high
+  (measured there; normal-map filtering was tested and ruled out).
 - **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown leaf's reflected ray leaves its own
   mass ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far bake shades a leaf card seen from behind ...").
 
