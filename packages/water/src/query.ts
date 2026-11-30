@@ -38,8 +38,16 @@ const output = `
 const waterVelocity = `
 fn waveVelocity(xz:vec2f,width:f32)->vec3f {
  var velocity=vec3f(0);
+ // A drawn sea with trains kept for the coast (Water's own wind sea, or sea with waves): the surface is the sea's deep-water
+ // waves, h = a cos(theta) with theta = k.x - omega t + phase, rising at a omega sin(theta) (as Water.sample gives).
+ if(frame.sea.x>0.0&&frame.settings.w>0.0){
+  for(var n=0u;n<u32(frame.sea.x);n++){
+   let w=frame.seaWaves[n];let k=length(w.xy);let theta=w.x*xz.x+w.y*xz.y+w.w;let r=theta-6.2831853*round(theta*0.15915494);
+   velocity.y+=w.z*swellFilter(k,width)*sqrt(9.81*k)*sin(r);
+  }
+ }
  let spectrum=array<vec4f,3>(vec4f(0,1,0.4,0),vec4f(-0.64,0.84,0.35,2.17),vec4f(0.81,1.18,0.25,4.91));
- for(var j=0u;j<u32(frame.settings.w);j++) {let w=frame.waves[j];
+ for(var j=0u;j<select(u32(frame.settings.w),0u,frame.sea.x>0.0);j++) {let w=frame.waves[j];
   for(var c=0u;c<3u;c++) {let s=swell(w,xz,c,width);let component=spectrum[c];let speed=w.shape.y*sqrt(component.y);
    let bend=w.wave.w*component.y*0.35*dot(vec2f(-s.direction.y,s.direction.x),xz)-speed*frame.settings.x*0.12+w.shape.z+component.w;
    let rate=-speed*(1.0+0.168*cos(bend));let q=w.shape.x*0.9;

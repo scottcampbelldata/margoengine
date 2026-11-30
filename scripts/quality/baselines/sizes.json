@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25410555,
+  "total": 25412749,
   "history": [
     {
       "date": "2026-10-24",
@@ -17278,6 +17278,12 @@
       "commit": "HEAD",
       "reason": "@margoengine/physics/seakeeping grows from 57,418 to 58,691 B gzip with the opt-in passive six-axis radiation fit. It resolves the missing finite-frequency reactive load and retains passive modal state in the owning HullSolver. A split needs a second load and a separate state handoff for the same hull. The entry ceiling grows from 57,365 to 60,452 B, including 3% headroom. Core and stage are unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "water and water/sea-state: windSea, Water's own continuous far sea (KB-WATER-FARROWS1, SEA-02): 896 seeded waves of the wind's JONSWAP spectrum with a sech^2 spread, drawn in place of the eight trains on the open sea, plus the whitecap and WaveQuery sums over its rows. water root 41,658 to 42,819 B gzip, water/sea-state 1,751 to 2,617 B gzip (laptop build); ceilings measured + max(3%, 256 B). Every default Water draws it, so a split would only add a second load to every sea.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19024,7 +19030,7 @@
     "@margoengine/voxel/ticks": 2801,
     "@margoengine/voxel/vox": 13460,
     "@margoengine/voxel/wind": 3422,
-    "@margoengine/water": 42776,
+    "@margoengine/water": 44104,
     "@margoengine/water/banks": 2725,
     "@margoengine/water/bodies": 4379,
     "@margoengine/water/breaking": 3538,
@@ -19043,7 +19049,7 @@
     "@margoengine/water/ripples": 10831,
     "@margoengine/water/rivers": 4402,
     "@margoengine/water/scatter": 2320,
-    "@margoengine/water/sea-state": 2007,
+    "@margoengine/water/sea-state": 2873,
     "@margoengine/water/settings": 6959,
     "@margoengine/water/shallow-surface": 3259,
     "@margoengine/water/ships": 11259,

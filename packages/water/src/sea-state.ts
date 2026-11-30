@@ -9,6 +9,7 @@
 // https://doi.org/10.1029/2008GL036165); Tessendorf 2001 (Gerstner fold bound used by Water).
 import type { Wave } from './index.js';
 import { fault } from '../../shared/errors.js';
+import { philox } from '@margoengine/math/random';
 
 const G = 9.81;
 /** Most trains a Water takes. */
@@ -174,6 +175,153 @@ export function seaState(windSpeed: number, options: SeaStateOptions = {}): SeaS
     whitecapCoverage: flat ? 0 : whitecapCoverage(windSpeed),
     waves,
   };
+}
+
+/** Frequency bins of a {@link windSea}. */
+const SEA_BINS = 32;
+/** Waves in each frequency bin of a {@link windSea}: 32 x 28 = 896, the most `Water` draws (`WATER_SEA_WAVES`). */
+const SEA_SPREAD = 28;
+/** Shortest and longest wave a {@link windSea} holds, metres (the trains' span). */
+const SEA_SHORTEST = 2;
+const SEA_LONGEST = 1500;
+const deepFrequency = (lambda: number) => Math.sqrt(G / (2 * Math.PI * lambda));
+
+/** What `windSea` takes besides the wind speed (the wind as `seaState` takes it, and the waves' seed). */
+export interface WindSeaOptions {
+  /** Distance the wind has blown over open water, 1 to 1e7 metres. Default 100,000. */
+  fetch?: number;
+  /** Direction the waves travel in the XZ plane (any nonzero length). Default [1, 0.3]. */
+  direction?: readonly [number, number];
+  /** The waves' frequencies, directions and phases: another seed is another sea of the same spectrum, 0 to 2^32 - 1. Default 1. */
+  seed?: number;
+}
+
+/**
+ * A continuous sea of a wind as many linear waves (`WaterOptions.sea` takes one; `Water` with no `waves` and no `sea`
+ * draws its own): {@link WindSea.count} deep-water waves summed once each, height a cos(kx x + kz z + phase).
+ */
+export interface WindSea {
+  /** The waves at time `t` seconds into `out`, four numbers a wave (kx, kz rad/m, amplitude m, phase rad); returns how many. */
+  waveComponents(t: number, out: Float32Array): number;
+  /** How many waves (896, or 0 for no wind). */
+  readonly count: number;
+  /** The sea's significant wave height, 4 sqrt(sum a^2 / 2), metres: the `significantHeight` of `seaState` for the same wind. */
+  readonly significantHeight: number;
+  /** The waves' mean square slope, sum (a k)^2 / 2. */
+  readonly meanSquareSlope: number;
+  /** Multiplies every amplitude (0 to 1e4; default 1): `Water.setWaveHeight` scales its own sea with it. */
+  scale: number;
+}
+
+/** The windSea stream's key word ("WSEA"), so its draws are its own among the world's Philox streams. */
+const SEA_STREAM = 0x57534541;
+/** A wave's three uniform draws on [0, 1) (frequency, direction, phase): Philox4x32-10 of (bin, wave) under (seed, stream). */
+function draws(seed: number, bin: number, wave: number, out: Uint32Array): Uint32Array {
+  return philox(bin, wave, 0, 0, seed, SEA_STREAM, out);
+}
+
+/** Donelan, Hamilton and Hui (1985) sech^2(beta theta) spread at r = f / fp, with Banner's (1990) beta above r 1.6. */
+function spreadBeta(r: number): number {
+  if (r < 0.56) return 2.61 * 0.56 ** 1.3;
+  if (r < 0.95) return 2.61 * r ** 1.3;
+  if (r < 1.6) return 2.28 * r ** -1.3;
+  return 10 ** (-0.4 + 0.8393 * Math.exp(-0.567 * Math.log(r * r)));
+}
+
+/**
+ * The sea of a wind of `windSpeed` m/s (at 10 m) over `fetch` metres as a continuous spectrum: the fetch-limited
+ * JONSWAP spectrum of {@link seaState} (the same Hs and peak) on 32 log-spaced frequency bins from 0.6 to 6 times the
+ * peak frequency (within the 2 m to 1,500 m of the trains), its energy spread over direction by the sech^2 spread of
+ * Donelan, Hamilton and Hui (1985) with Banner's (1990) width above 1.6 times the peak, as Horvath (2015) recommends for
+ * film. Each bin's energy goes into 28 waves of equal energy, their directions stratified through the spread's
+ * cumulative share and each wave given its own frequency within the bin (single summation: Jefferys 1987, "Directional
+ * seas should be ergodic", Applied Ocean Research 9(4)), so no two waves share a wavenumber and the sum never repeats
+ * across a frame, the regular rows of a sum of a few trains (KB-WATER-FARROWS1). The first 64 waves (two of each bin)
+ * sample the whole spectrum; the rest follow. Deep water: omega^2 = g k.
+ * @throws MargoError `'unsupported'` (errors#ocean) for a wind outside 0 to 100, a fetch outside 1 to 1e7, a zero
+ * direction or a seed that is not an integer from 0 to 2^32 - 1.
+ */
+export function windSea(windSpeed: number, options: WindSeaOptions = {}): WindSea {
+  const { fetch = 100000, direction = SEA_DIRECTION, seed = 1 } = options;
+  if (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
+    throw fault('unsupported', 'Invalid sea seed; use an integer from 0 to 2^32 - 1', 'ocean');
+  const state = seaState(windSpeed, { fetch, direction, trains: 1 }),
+    hs = state.significantHeight,
+    n = hs > 0 ? SEA_BINS * SEA_SPREAD : 0,
+    kx = new Float64Array(n),
+    kz = new Float64Array(n),
+    amp = new Float64Array(n),
+    omega = new Float64Array(n),
+    phase = new Float64Array(n);
+  let slope = 0;
+  if (n) {
+    const fp = 1 / state.peakPeriod,
+      lo = Math.max(deepFrequency(SEA_LONGEST), Math.min(0.6 * fp, deepFrequency(SEA_SHORTEST) / 1.5)),
+      hi = Math.min(deepFrequency(SEA_SHORTEST), Math.max(6 * fp, 1.5 * lo)),
+      edge = (i: number) => lo * (hi / lo) ** (i / SEA_BINS),
+      energy = Array.from({ length: SEA_BINS }, (_, i) => {
+        const a = edge(i),
+          b = edge(i + 1);
+        let sum = 0;
+        for (let s = 0; s < 16; s++) {
+          const f = a * (b / a) ** ((s + 0.5) / 16);
+          sum += (shape(f, fp) * f * Math.log(b / a)) / 16;
+        }
+        return sum;
+      }),
+      total = energy.reduce((x, y) => x + y, 0),
+      variance = (hs / 4) ** 2,
+      length = Math.hypot(direction[0], direction[1]),
+      base = Math.atan2(direction[1] / length, direction[0] / length),
+      // Two directions of each bin first (the first 64 waves span the spectrum), then the rest in order.
+      order = [7, 21, ...Array.from({ length: SEA_SPREAD }, (_, j) => j).filter((j) => j !== 7 && j !== 21)];
+    const words = new Uint32Array(4);
+    for (let i = 0; i < SEA_BINS; i++) {
+      const a = Math.sqrt((2 * variance * energy[i]) / total / SEA_SPREAD);
+      for (let m = 0; m < SEA_SPREAD; m++) {
+        const u = draws(seed, i, m, words),
+          j = order[m],
+          f = edge(i) * (edge(i + 1) / edge(i)) ** (u[0] / 4294967296),
+          beta = spreadBeta(f / fp),
+          edgeShare = Math.tanh(beta * Math.PI),
+          // Inverse of the spread's cumulative share (tanh(beta theta) / tanh(beta pi) + 1) / 2 at a stratified share.
+          theta = base + Math.atanh(edgeShare * (2 * ((j + u[1] / 4294967296) / SEA_SPREAD) - 1)) / beta,
+          w = 2 * Math.PI * f,
+          k = (w * w) / G,
+          row = m * SEA_BINS + i;
+        kx[row] = k * Math.cos(theta);
+        kz[row] = k * Math.sin(theta);
+        amp[row] = a;
+        omega[row] = w;
+        phase[row] = (2 * Math.PI * u[2]) / 4294967296;
+        slope += 0.5 * (a * k) ** 2;
+      }
+    }
+  }
+  const sea = {
+    count: n,
+    significantHeight: hs,
+    meanSquareSlope: slope,
+    scale: 1,
+    waveComponents(t: number, out: Float32Array): number {
+      if (!(out instanceof Float32Array) || out.length < 4 * n)
+        throw fault('unsupported', `windSea writes ${4 * n} numbers; pass a Float32Array that long`, 'ocean');
+      if (typeof t !== 'number' || !(Math.abs(t) <= 1e9))
+        throw fault('unsupported', 'Invalid sea time; pass finite seconds within 1e9', 'ocean');
+      if (!(sea.scale >= 0 && sea.scale <= 1e4))
+        throw fault('unsupported', 'Invalid sea scale; use 0 to 10000', 'ocean');
+      for (let i = 0; i < n; i++) {
+        // The phase in doubles, brought into [0, 2 pi) before f32 rounding (WGSL bounds sin and cos within [-pi, pi]).
+        const p = phase[i] - omega[i] * t;
+        out[4 * i] = kx[i];
+        out[4 * i + 1] = kz[i];
+        out[4 * i + 2] = amp[i] * sea.scale;
+        out[4 * i + 3] = p - 2 * Math.PI * Math.floor(p / (2 * Math.PI));
+      }
+      return n;
+    },
+  };
+  return sea;
 }
 
 // The drawn water as the physics framework's sea, for floating bodies on it (SEA-02, SEA-04 with SEA-12).

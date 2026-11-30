@@ -14127,6 +14127,27 @@ exercise the same public bake as imported and procedural hulls.
   past lambda k A = 1, the native bits on 1 and 2 participants, and coded refusals (`tests/sea-fold.test.js`). No other
   engine's or library's code was read.
 
+### Water's own wind sea (`windSea` in `@margoengine/water/sea-state`, 2026-11-30, SEA-02, KB-WATER-FARROWS1)
+
+Written in this repository from the papers below and Margo's own `seaState` and `SpectralSea`; no other engine's or
+library's code was read.
+
+- The spectrum: K. Hasselmann et al., "Measurements of wind-wave growth and swell decay during the Joint North Sea Wave
+  Project (JONSWAP)", Dtsch. Hydrogr. Z. A8(12), 1973 (shape, peak enhancement 3.3, the fetch laws), through `seaState`,
+  whose Hs and peak `windSea` keeps exactly.
+- The directional spread: M. A. Donelan, J. Hamilton and W. H. Hui, "Directional spectra of wind-generated waves",
+  Phil. Trans. R. Soc. A 315, 1985 (https://doi.org/10.1098/rsta.1985.0054), sech^2(beta theta) with beta 2.61 r^1.3 and
+  2.28 r^-1.3; M. L. Banner, "Equilibrium spectra of wind waves", J. Phys. Oceanogr. 20, 1990
+  (https://doi.org/10.1175/1520-0485(1990)020<0966:ESOWW>2.0.CO;2), beta above 1.6 f_p; C. J. Horvath, "Empirical
+  directional wave spectra for computer graphics", DigiPro 2015 (https://doi.org/10.1145/2791261.2791267), which
+  recommends that spread for film. The directions are drawn through the spread's own cumulative share,
+  (tanh(beta theta) / tanh(beta pi) + 1) / 2, inverted in closed form and stratified in 28 equal shares.
+- Single summation: E. R. Jefferys, "Directional seas should be ergodic", Applied Ocean Research 9(4), 1987
+  (https://doi.org/10.1016/0141-1187(87)90001-0): each wave its own frequency inside its bin, so no two waves share a
+  wavenumber and the sum does not repeat (the cause of the far sea's rows in a sum of eight trains).
+- Deep-water dispersion omega^2 = g k: J. Tessendorf, "Simulating Ocean Water", SIGGRAPH course notes, 2001.
+- The draws are Margo's Philox4x32-10 (`@margoengine/math/random`) under a key of their own.
+
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 
 `allocate`, `free` and `resize` in `packages/physics/src/world/memory.ts` are written from the papers below; no allocator's

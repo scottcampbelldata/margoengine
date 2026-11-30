@@ -10941,7 +10941,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Regression:** `packages/scatter/test/sway.test.js`, `packages/scatter/test/sway.browser.mjs` (a 25 m plant's top
   moves at most 2 m; WebGPU and the WebGL2 layer).
 
-### Open 2026-11-26: the far sea shows even parallel rows of crests, as Water's default sea is a sum of eight trains (KB-WATER-FARROWS1, water, SEA-02)
+### Fixed 2026-11-30: the far sea showed even parallel rows of crests, as Water's default sea was a sum of eight trains (KB-WATER-FARROWS1, water, SEA-02)
 
 - **Repro:** the Kitty Hawk film's shot s18 (`examples/kitty-hawk`, 3.6 m up over the dune coast's sea): from a few
   tens of metres to the horizon the sea is evenly spaced parallel rows of crests. `@margoengine/scenes` `duneCoast`
@@ -10958,9 +10958,20 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 - **Seen 2026-11-28 (rendering lane):** with the fog hazing the sea by its own depth (KB-SCENES-SEAFOGDEPTH1) the s18-like
   surf view's far rows show the trains' crests up to the horizon; the far rows just under it read 190 to 194 against
   the deck's 188 to 189, untraced, left to this row.
-- **Owner:** SEA-02, ocean surface synthesis (Codex, `docs/physics-work-queue.md`; REOPENED). The scene's four hand-set
-  trains are the film lane's to change (to `wind` or a `sea`) once the package default holds; not changed by the
-  rendering lane.
+- **Fix (2026-11-30, SEA-02):** a Water with no `waves` and no `sea` draws the open sea from `windSea` of its wind
+  (`@margoengine/water/sea-state`): the same JONSWAP spectrum as 896 linear waves, each with its own frequency inside its
+  bin (single summation) and a sech^2 directional spread, so the sum never repeats; the eight trains stay as the
+  coast's waves (surf, run-up, spray, flow) and are no longer drawn on the open sea. A `sea` passed with `waves` works
+  the same way, and `@margoengine/scenes` `duneCoast` now passes a `SpectralSea` of two JONSWAP systems with its four
+  trains' energy, peaks and directions (swell cos-2s with s 25, the wind sea cos^2), keeping the trains for its surf.
+- **Regression:** `packages/water/test/far-rows.test.js` measures the drawn surface (`Water.sample`, 64 lines along the
+  sea, the strongest height autocorrelation at lags of 100 m to 1 km): `windSea(12)` 0.08, the eight trains of wind 12
+  0.39 and the dune coast's four 0.30, against a bound of 0.28 (mean plus three spreads of `SpectralSea` of the same
+  spectrum at four seeds, 0.14 to 0.22); it fails on the old default, which scored as the trains. The pixel measure
+  above did not separate the trains from the spectral sea in a bare kernel with no sky (both 0.16 to 0.26 once the
+  frame's brightness ramp was left in, 0.03 to 0.05 with it removed): its rows show in luma only where a bright sky's
+  reflection turns the long waves' slopes into stripes, so the measure moved to the surface itself. Frames on the
+  laptop's Arc: the bare view and the dune coast surf view, before and after (scratchpad `sea02f-`).
 
 ### Fixed 2026-11-28 · False whitecap bands in a mixed sea (KB-WATER-WHITECAPBANDS1, SEA-13)
 

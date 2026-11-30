@@ -37,6 +37,20 @@ export interface SurfaceSource {
     };
 }
 
+export interface WindSea {
+    waveComponents(t: number, out: Float32Array): number;
+    readonly count: number;
+    readonly significantHeight: number;
+    readonly meanSquareSlope: number;
+    scale: number;
+}
+
+export interface WindSeaOptions {
+    fetch?: number;
+    direction?: readonly [number, number];
+    seed?: number;
+}
+
 export function seaState(windSpeed: number, options?: SeaStateOptions): SeaState;
 
 export function seaSurface(source: SurfaceSource, options?: SeaSurfaceOptions): SeaSurface;
@@ -44,6 +58,8 @@ export function seaSurface(source: SurfaceSource, options?: SeaSurfaceOptions): 
 export function seaWavelengths(trains?: number): number[];
 
 export function whitecapCoverage(windSpeed: number): number;
+
+export function windSea(windSpeed: number, options?: WindSeaOptions): WindSea;
 
 // Not exported from this entry, but used by the exports above:
 

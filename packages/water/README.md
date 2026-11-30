@@ -528,6 +528,35 @@ mirrors: a Water with no options under a night's low ambient is not brighter tha
 
 `seaState(U, {fetch, direction, trains, seed})` returns the significant height, peak period and wavelength, whether the sea
 is fully developed, its estimated whitecap coverage and the `waves` for `WaterOptions.waves`.
+
+### The open sea of the wind: `windSea`
+
+Eight trains on fixed wavelengths repeat along the sea, so a sum of them drew the far sea in even parallel rows of
+crests (KB-WATER-FARROWS1). A Water with no `waves` and no `sea` therefore draws the open sea from `windSea` of its
+wind: the same JONSWAP spectrum (the same `Hs` and peak) as 896 linear waves on 32 log-spaced frequency bins from 0.6 to
+6 times the peak frequency, each bin's energy in 28 waves of equal energy whose directions follow the sech^2 spread of
+Donelan, Hamilton and Hui (1985) with Banner's (1990) width above 1.6 times the peak (Horvath 2015), each wave with its own
+frequency inside its bin (single summation, Jefferys 1987), so no two waves share a wavenumber and the sum never repeats.
+The eight trains stay for the coast (`terrain`): its surf, run-up, spray and flow, and the ripples' direction.
+`setWind` rebuilds the sea, `setWaveHeight` scales it with the trains, `sample` and `WaveQuery` read it, and the
+whitecaps break on its crests (its first 64 waves, two of each bin, stand for all of it). `windSea(U, {fetch,
+direction, seed})` is also a `WaterSea` of its own: pass it as `sea` (with `waves` for a coast's trains) to draw another
+seed. `test/far-rows.test.js` measures the rows on the drawn surface: 64 lines along the sea, the strongest
+autocorrelation of the height at lags of 100 m to 1 km scores 0.08 for this sea, 0.39 for the eight trains and 0.30 for
+the dune coast's four, under a bound of 0.28 from `SpectralSea` of the same spectrum at four seeds.
+
+```ts
+import {Water} from 'margoengine/water';
+import {seaState, windSea} from 'margoengine/water/sea-state';
+import {Engine} from 'margoengine/core';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// The default: the open sea is windSea(12), 896 waves; the trains of seaState(12) drive only a coast.
+const water = Water.attach(engine, {size: [1200, 1200], segments: 512, horizon: true, wind: 12});
+// Another seed of the same sea, with the trains kept for a coast.
+const other = new Water({sea: windSea(12, {seed: 7}), waves: seaState(12).waves});
+console.log(windSea(12).significantHeight, water.sample(0, 0).height, other.sample(0, 0).height);
+engine.render({delta: 1 / 60});
+```
 [Wind-only whitecap fit](https://doi.org/10.1029/2008GL036165)
 
 The contact trail reads the same per-view foam history throughout a held water time. A backward water seek starts
@@ -541,7 +570,8 @@ projected pixel width so the gaps remain visible in grazing views. The active ro
 ### The physics sea, drawn: `sea`
 
 Pass a physics sea (`SpectralSea` of `@margoengine/physics/sea`, or anything with `waveComponents(t, out)`) as `sea` and
-Water draws its waves in place of the swell trains: the same linear waves, the same spectrum, phases and seed, at
+Water draws its waves in place of the swell trains (with `waves` as well, those trains are not drawn on the open sea but
+still drive a coast's surf, run-up, spray and flow, and the whitecaps break on the sea's first 64 waves): the same linear waves, the same spectrum, phases and seed, at
 Water's time (`setTime`, or the frame clock), so a hull floating on `sea.sample` rides the waves the camera sees. Each
 frame the sea works out every wave's phase at that time in doubles and Water uploads them once as f32 (at most
 `WATER_SEA_WAVES`, 896, which holds every bin of the wave solver's default spectrum); the shader sums them as the

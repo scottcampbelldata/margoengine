@@ -26,7 +26,7 @@ import { queryStates, riverKernels, surfacePasses, waterSolvers, type WaterSolve
 import { surfaceEffects } from './surface-effects.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { linearHdr } from '../../shared/hdr-format.js';
-import { seaState, whitecapCoverage } from './sea-state.js';
+import { seaState, whitecapCoverage, windSea, type WindSea } from './sea-state.js';
 import { surfaceContact } from './contact-foam.js';
 import { publishSurfaceDepth } from '../../shared/surface-depth.js';
 import { publishReactiveMask } from '../../shared/reactive-mask.js';
@@ -204,7 +204,8 @@ export interface WaterOptions {
   /** Mean sea level, world Y. Default 0. Live through `setSeaLevel`. */
   height?: number;
   /**
-   * 1-8 swell trains. Default the eight trains of the sea of `wind`, which is 6 m/s when neither is given. Passing
+   * 1-8 swell trains. Default the eight trains of the sea of `wind`, which is 6 m/s when neither is given (they drive the
+   * coast; the open sea draws that wind's `windSea`, see `sea`). Passing
    * `waves` keeps exactly those trains (the old default was two trains along [1, 0.3] and [1, 0.6], amplitudes 0.3 and
    * 0.15: pass them to get that sea back) and `setWind` then throws.
    */
@@ -228,9 +229,13 @@ export interface WaterOptions {
   /** Scene depth provider; pass `() => effect.depthTexture` when Bloom, SSAO or DOF owns the capture. Default: Water's own. */
   depth?: () => GPUTexture | undefined;
   /**
-   * The physics sea to draw (`SpectralSea` of `@margoengine/physics/sea`, or anything with `waveComponents`): its waves
-   * replace the swell trains, as the linear waves the sea's own query sums, at Water's time, so a hull floats on the waves
-   * the camera sees. The wind still drives the ripples, glints and foam patterns. Default none: the swell trains.
+   * The sea to draw (`SpectralSea` of `@margoengine/physics/sea`, `windSea` of `@margoengine/water/sea-state`, or anything
+   * with `waveComponents`): its waves replace the swell trains on the open surface, as the linear waves the sea's own
+   * query sums, at Water's time, so a hull floats on the waves the camera sees, and the whitecaps break on its crests.
+   * The wind still drives the ripples, glints and foam patterns. With `sea` alone Water holds no trains; with `waves` as
+   * well, those trains are not drawn on the open sea but still drive the coast (`terrain`): its surf, run-up, spray and
+   * flow. Default: with no `waves`, the `windSea` of `wind` (896 waves of its JONSWAP spectrum, so the far sea has no
+   * rows of crests) and the wind's eight trains for the coast; with `waves`, those trains everywhere.
    */
   sea?: WaterSea;
   /**
@@ -503,7 +508,8 @@ fn surface(xz:vec2f,sampleWidth:f32)->Surface {
  let far=farSea(xz);var p=vec3f(xz.x,frame.settings.y+far,xz.y);var tangent=vec3f(1,0,0);var binormal=vec3f(0,0,1);var crest=0.0;
  // The far sea's slope, by forward differences half a metre long (it varies over hundreds of metres).
  if(frame.far[1].w>0.5){tangent.y=(farSea(xz+vec2f(0.5,0))-far)*2.0;binormal.y=(farSea(xz+vec2f(0,0.5))-far)*2.0;}
- for(var j=0u;j<u32(frame.settings.w);j++){
+ // While a sea's rows are drawn the trains are not (they drive only the coast: Water's own wind sea, or a sea passed with waves).
+ for(var j=0u;j<select(u32(frame.settings.w),0u,frame.sea.x>0.0);j++){
   let w=frame.waves[j];
   for(var component=0u;component<3u;component++){
    let wave=swell(w,xz,component,sampleWidth);let d=wave.direction;let a=wave.amplitude;
@@ -811,7 +817,18 @@ fn whitecap(xz:vec2f,footprint:f32)->f32 {
  var crest=0.0;
  var trail=0.0;
  var variance=${FOAM_NOISE * FOAM_NOISE};
- for(var j=0u;j<u32(frame.settings.w);j++){
+ // A drawn sea with trains kept for the coast (Water's own wind sea, or a sea passed with waves): the crests are the sea's.
+ // Its first 64 rows (two of each frequency bin of a windSea) stand for all of them, each weighted by sqrt(rows / 64)
+ // so their slope variance is the whole sea's; heights a cos(theta), so a train's sin(phase) is cos(theta).
+ if(frame.sea.x>0.0&&frame.settings.w>0.0){
+  let rows=u32(frame.sea.x);let used=min(rows,64u);let weight=sqrt(f32(rows)/f32(used));
+  for(var n=0u;n<waterLoops(used);n++){
+   let w=frame.seaWaves[n];let k=length(w.xy);let theta=w.x*xz.x+w.y*xz.y+w.w-0.4;let r=theta-6.2831853*round(theta*0.15915494);
+   let steep=w.z*k*weight*swellFilter(k,max(footprint*2.0,0.05));
+   crest+=steep*cos(r);trail-=steep*sin(r);variance+=0.5*steep*steep;
+  }
+ }
+ for(var j=0u;j<select(u32(frame.settings.w),0u,frame.sea.x>0.0);j++){
   // Optical breakers sample the analytic wave at the pixel. The mesh's fade only protects vertex displacement.
   var wave=frame.waves[j];wave.shape.w=1.0;
   for(var c=0u;c<3u;c++){
@@ -1385,6 +1402,10 @@ export class Water implements EnginePlugin {
   private cpuSeaWaves?: Float32Array;
   private cpuSeaNext?: Float32Array;
   private cpuSeaRates?: Float32Array;
+  /** The sea of the wind Water draws when given neither `waves` nor `sea` (rebuilt by `setWind`). */
+  private ownSea?: WindSea;
+  /** The sea drawn on the open surface: `options.sea`, else Water's own wind sea, else none (the trains). */
+  private drawnSea?: WaterSea;
   constructor(readonly options: WaterOptions = {}) {
     const {
       size = [100, 100],
@@ -1429,9 +1450,13 @@ export class Water implements EnginePlugin {
     if (options.contactFoam !== undefined && options.contactFoam !== 'depth' && options.contactFoam !== 'surface')
       throw fault('unsupported', "Invalid water contactFoam; use 'depth' or 'surface'", 'ocean');
     this.contactFromSurface = options.contactFoam === 'surface';
-    // A sea's own waves replace the swell trains on the surface (their count is 0); the trains keep the wind's direction
-    // for the ripples and foam patterns that read it.
-    this.values.set([0, height, foamDistance, options.sea ? 0 : waves.length], 20);
+    // A sea's own waves replace the swell trains on the open surface. A sea passed alone leaves no trains (their count is
+    // 0; the rows keep the wind's direction for the ripples and foam patterns that read it). Water's own wind sea, or a
+    // sea passed with `waves`, keeps the trains for the coast, its surf, spray and flow: the surface skips them while sea
+    // rows are drawn (frame.sea.x > 0).
+    if (!options.sea && !options.waves && this.windSea) this.ownSea = windSea(this.windSea.speed, this.windSea);
+    this.drawnSea = options.sea ?? this.ownSea;
+    this.values.set([0, height, foamDistance, options.sea && !options.waves ? 0 : waves.length], 20);
     this.values[SEA_ZERO_AT] = 0;
     this.values.set(color, 24);
     this.values[135] = 0.12;
@@ -1881,6 +1906,11 @@ export class Water implements EnginePlugin {
       direction: next.direction ?? held.direction,
     };
     const sea = seaOf(this.windSea);
+    if (this.ownSea) {
+      // The drawn sea follows the wind too (its amplitudes back to the wind's own, as the trains' are).
+      this.drawnSea = this.ownSea = windSea(this.windSea.speed, this.windSea);
+      this.cpuSeaTime = NaN;
+    }
     this.maxWaveHeight = 0;
     sea.waves.forEach((w, i) => {
       const o = 32 + i * 8,
@@ -1993,8 +2023,9 @@ export class Water implements EnginePlugin {
   }
   private followWind(): void {
     if (!this.windSea) return;
-    let slopes = 0;
-    for (let i = 0; i < this.values[23]; i++) {
+    // The resolved waves' mean square slope: Water's own sea's when it draws one, else the trains'.
+    let slopes = this.ownSea ? this.ownSea.meanSquareSlope * this.ownSea.scale ** 2 : 0;
+    for (let i = 0; !this.ownSea && i < this.values[23]; i++) {
       const o = 32 + i * 8,
         slope = this.values[o + 2] * this.values[o + 3] * this.values[o + 7];
       for (const [share, scale] of SWELL_COMPONENTS) slopes += 0.5 * 1.12 * (slope * share * scale) ** 2;
@@ -2047,6 +2078,11 @@ export class Water implements EnginePlugin {
     }
     for (let i = 0; i < this.values[23]; i++)
       this.values[34 + i * 8] = this.maxWaveHeight ? (height * this.waveHeights[i]) / this.maxWaveHeight : 0;
+    // Water's own sea scales with its trains (linear waves never fold).
+    if (this.ownSea) {
+      this.ownSea.scale = this.maxWaveHeight ? height / this.maxWaveHeight : 0;
+      this.cpuSeaTime = NaN;
+    }
     this.followWind();
     return this;
   }
@@ -2435,7 +2471,8 @@ export class Water implements EnginePlugin {
       this.values[129] = Math.round(c.camera.position[2] / z) * z;
     }
     this.values[20] = this.seconds;
-    if (this.options.sea) this.writeSea(this.options.sea);
+    const drawn = this.drawnSea;
+    if (drawn) this.writeSea(drawn);
     this.values[28] = c.camera.near;
     this.values[29] = c.camera.far;
     this.values[30] = c.delta;
@@ -2929,7 +2966,7 @@ export class Water implements EnginePlugin {
     return a + (b - a) * (s - i);
   }
   private syncCpuSea(t: number): void {
-    const sea = this.options.sea!;
+    const sea = this.drawnSea!;
     if (this.cpuSeaTime === t) return;
     const waves = (this.cpuSeaWaves ??= new Float32Array(WATER_SEA_WAVES * 4));
     const next = (this.cpuSeaNext ??= new Float32Array(WATER_SEA_WAVES * 4));
@@ -2971,7 +3008,8 @@ export class Water implements EnginePlugin {
     if (typeof t !== 'number' || !Number.isFinite(t) || t < 0 || t > 1e9)
       throw fault('unsupported', 'Invalid water sample time; pass finite seconds from 0 to 1e9', 'ocean');
     const vals = this.values,
-      waveCount = vals[23]!,
+      // The trains are drawn only when no sea is (the surface skips them while sea rows are drawn).
+      waveCount = this.drawnSea ? 0 : vals[23]!,
       width = this.sampleWidth;
     // Invert (u, v) + D_h(u, v) = (x, z) via Newton-Raphson using the exact horizontal Jacobian (non-folding guarantees det > 0).
     let u = x,
@@ -3090,7 +3128,7 @@ export class Water implements EnginePlugin {
         vz += -q * dz * s * a * rate;
       }
     }
-    if (this.options.sea) {
+    if (this.drawnSea) {
       this.syncCpuSea(t);
       const seaWaves = this.cpuSeaWaves!,
         rates = this.cpuSeaRates!;

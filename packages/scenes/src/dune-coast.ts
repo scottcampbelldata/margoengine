@@ -19,6 +19,8 @@ import { DAY_PRESETS } from '@margoengine/sky/day-presets';
 import { PresetScene, SCENE_PRESETS } from '@margoengine/sky/scenes';
 import { degrees, sunPath } from '@margoengine/sky/sun';
 import { Water, type Wave } from '@margoengine/water';
+import { SpectralSea } from '@margoengine/physics/sea';
+import { jonswap, sumSpectra } from '@margoengine/physics/waves';
 import { GrassScatter } from '@margoengine/scatter/grass';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
@@ -595,6 +597,24 @@ export function attach(engine: EngineKernel, settings: DuneCoastSettings = {}): 
           phase: 1.3,
         },
       ];
+    // The open sea drawn from the same sea as a continuous spectrum (KB-WATER-FARROWS1: four trains drew the far sea in
+    // even parallel rows). Two JONSWAP systems with the trains' energy, peak wavelengths and directions: the swell (the
+    // 72 m and 41 m trains, a young swell's cos-2s spread with s 25, Goda and Suzuki 1975) and the north wind's sea (the
+    // 11 m and 5 m trains, cos^2). The trains stay as the coast's waves: its surf, run-up, spray and flow.
+    const grid = () => ({
+        frequencies: Float64Array.from({ length: 34 }, (_, i) => 0.04 * 25 ** (i / 33)),
+        directions: Float64Array.from({ length: 24 }, (_, j) => (2 * Math.PI * j) / 24),
+        energy: new Float64Array(34 * 24),
+        depth: 20,
+        density: 1025,
+      }),
+      height = (trains: Wave[]) => 4 * Math.sqrt(trains.reduce((sum, w) => sum + (w.amplitude * w.amplitude) / 2, 0)),
+      period = (wavelength: number) => Math.sqrt((2 * Math.PI * wavelength) / 9.81),
+      spectrum = sumSpectra(
+        grid(),
+        jonswap({ height: height(waves.slice(0, 2)), period: period(72), direction: Math.atan2(0.24, -0.97), spread: { s: 25 } }, grid()),
+        jonswap({ height: height(waves.slice(2)), period: period(11), direction: Math.atan2(windDir[1], windDir[0]) }, grid()),
+      );
     water = Water.attach(engine, {
       size: [1200, 1200],
       segments: film ? 512 : 256,
@@ -617,6 +637,7 @@ export function attach(engine: EngineKernel, settings: DuneCoastSettings = {}): 
         size: [400, GROUND.size[1]],
       },
       waves,
+      sea: new SpectralSea({ waves: spectrum, seed: 1 }),
     });
     disposers.push(() => water?.dispose());
     // The haze reads the depth the water drew (the scene's with the sea surface in it): the preset's post depth has no
