@@ -158,14 +158,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 ### Open 2026-11-30: the clay strip footing does not converge to Nc = 2 + pi under grid refinement (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
 
-- **Repro:** `node packages/physics/scripts/measure-granular-footing.mjs <h> 16` with h = 0.1, 0.0667, 0.05 (B = 10,
-  15, 20 cells): Nc 4.747, 4.375, 4.546 against 5.142. A grid-limited error would shrink with h; this one does not.
-- **Cause:** not found yet. Candidates, unchecked: the footing pushes a fixed 0.08 m (0.08 B) at E = 100 su, which
-  may stop before the full mechanism forms (a load-displacement curve per grid would show it); the face-node skin of
-  one spacing narrows as h falls; the frictionless z walls at 0 and 0.3 m fall between nodes at h = 0.0667; APIC
-  reads low where PIC read 5.2 to 5.4 at B/10. The clay test keeps its 10% bar at B/10; nothing was loosened.
-- **Plan:** run the load-displacement curve per grid and PIC at B/20 first, then fix the cause in
-  `granular-mpm-kernel/src/body.rs` or `material.rs` with a convergence regression.
+- **Repro:** `node packages/physics/scripts/measure-granular-footing.mjs <h> 16 apic <E/su> <poisson> <from> <to>`
+  (a 1 m footing, 0.3 m of plane strain, a 1 m layer on a rough base, walls at 1.6 m; mean pressure over the push
+  window from..to in metres).
+- **Fixed, three causes:**
+  1. Contact held only the grid nodes inside a body, so the grid's boundary sat on the next node row, up to a spacing
+     inside the face, and the bearing jumped with where the face and edges fell on the grid (widths 0.95, 1.0, 1.05 m
+     read 4.08, 4.75, 4.77). Nodes within a spacing outside the surface are now held by 1 - d / h along the normal from
+     their nearest surface point (`granular-mpm-kernel/src/body.rs`).
+  2. Volumetric locking: undrained clay keeps its volume, which quadratic B-spline points cannot follow one by one, so
+     the plateau rose with the bulk modulus at h = 0.1, rough base: E = 300 su read 5.40, 5.45 and 6.0 at Poisson 0.3,
+     0.45 and 0.49, and E = 1000 su read 5.95. Each step now changes a clay point's volume by the grid's
+     volume-weighted average of its neighbours' step (incremental F-bar, de Souza Neto et al. 1996, Coombs et al.
+     2018 CMAME 333; grid transfer of Zhao, Jiang and Choo 2023 IJNME 124(23)): 5.37, 5.40 and 5.65, and 5.64.
+  3. The test's geometry was not a half-space: a smooth base one footing width down lets three rigid blocks slide on
+     it, which bounds Nc by 4.87 inside walls at 1.6 m and by 4.50 without them (upper bound, Tresca, weightless). The
+     test now has a rough base, where 2 + pi holds for H / B >= 1 / sqrt 2 (Mandel and Salencon 1972, Geotechnique
+     22(1)). A deep smooth box (2.5 m) and the rough 1 m box read alike, the smooth 1 m box 0.9 times them.
+  Also fixed: `mpm_grid` built slices from null pointers at length 0 (undefined behaviour the kernel's debug test hit).
+- **Not the cause:** the push being short of the plateau (the coordinator's suspect 0). On the old smooth box the
+  E = 100 su curve is flat at 4.6 from 0.1 m to 0.5 m of push, so the low reading was a plateau, set by the base.
+- **Still open:** the plateau still rises with the clay's shear stiffness at a given grid, not with its bulk modulus:
+  h = 0.1, rough base, 5.1, 5.37 and 5.64 at E = 100, 300 and 1000 su, alike at Poisson 0.3 and 0.45. At E = 100 su
+  the test window (0.05 to 0.08 m) reads 5.139, 5.113 and 5.402 at h = 0.1, 0.0667 and 0.05 (before the fixes on this
+  geometry 5.199, 5.262, 5.496), and where a plateau forms it is 5.36 (h = 0.0667) and 5.36 to 5.45 (h = 0.05), with a
+  rise of up to 13% as the footing face nears the next node row at h = 0.1. The test keeps its 10% bar; nothing was
+  loosened. Next: whether the stiffness excess shrinks with h (E = 300 and 1000 su at h = 0.0667 and 0.05), then the
+  partial hold at the footing's edges (an effective width of up to a spacing) and the face-row rise.
 
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
 

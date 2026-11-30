@@ -380,6 +380,8 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
   private work!: Region;
   private pointCount = 0;
   private modelCount = 0;
+  /** Whether any material is undrained clay, whose volume the step averages over the grid against locking. */
+  private averagesVolume = false;
   private slots = 1;
   private rate: RateLevel = 0;
   private spacing = 0.08;
@@ -504,6 +506,7 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
       invalid('Use the receiving surface for deposition and a separate bed or floor for support.');
     this.pointCount = params.points.length;
     this.modelCount = data.length;
+    this.averagesVolume = materials.some((material) => material.kind === 'clay');
     // The sparse page starts at twice the points (a packed bed occupies about one node per point or fewer) and grows
     // by four whenever a scatter would pass half load, up to twice the most nodes the points can touch. Node sums and
     // the active order are the same at any page size, so growing never changes a result.
@@ -757,7 +760,10 @@ export class GranularMpmSolver implements Solver<GranularMpmParams> {
             faceCount,
           ),
         );
+        // Trial points, then undrained clay's volume averaging over the grid (pass 4), then the stress update.
         this.check(this.threaded.run(3, pass));
+        if (this.averagesVolume) this.check(this.threaded.run(4, pass));
+        this.check(this.threaded.run(5, pass));
       } else
         this.check(
           this.native.mpm_move(

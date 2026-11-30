@@ -161,6 +161,22 @@ pub(crate) fn gather(nodes: &[Node], bounds: &[i32], coord: [i32; 3]) -> V {
     if node.mass > 0.0 { node.momentum } else { ZERO }
 }
 
+/// Adds a point's volume-average shares to an occupied node of `nodes` (a page, or a slab of one): the weighted
+/// Jacobian to `momentum[0]` and the weighted volume to `momentum[1]`. A node the point's mass never reached (a zero
+/// weight) is skipped.
+pub(crate) fn add_volume(nodes: &mut [Node], coord: [i32; 3], moment: f64, volume: f64) -> i32 {
+    if !moment.is_finite() || !volume.is_finite() {
+        return super::NONFINITE;
+    }
+    let index = slot(nodes, coord);
+    let node = at_mut(nodes, index);
+    if node.mass > 0.0 {
+        node.momentum[0] += moment;
+        node.momentum[1] += volume;
+    }
+    0
+}
+
 /// Puts a slab's occupied nodes in coordinate order (x, then y, then z). Slabs own rising x ranges, so the slabs'
 /// lists one after another are the whole page in coordinate order, whatever the thread count.
 fn swap(items: &mut [u32], a: usize, b: usize) {

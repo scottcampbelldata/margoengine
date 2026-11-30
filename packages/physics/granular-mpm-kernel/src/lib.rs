@@ -2,7 +2,7 @@
 
 #[cfg(target_arch = "wasm32")]
 use core::arch::wasm32::unreachable;
-use margoengine_physics_kernel_common::pinned::exp;
+use margoengine_physics_kernel_common::pinned::{exp, ln};
 
 mod body;
 mod grid;
@@ -37,6 +37,17 @@ use tensor::{
 };
 
 const NONFINITE: i32 = -4;
+
+/// A slice of `length` items at `pointer`, or the empty slice for no items: a caller with nothing to pass may pass a
+/// null pointer, which `from_raw_parts` forbids even at length 0.
+unsafe fn parts<'a, T>(pointer: *const T, length: usize) -> &'a [T] {
+    if length == 0 { &[] } else { unsafe { core::slice::from_raw_parts(pointer, length) } }
+}
+
+/// The mutable form of `parts`.
+unsafe fn parts_mut<'a, T>(pointer: *mut T, length: usize) -> &'a mut [T] {
+    if length == 0 { &mut [] } else { unsafe { core::slice::from_raw_parts_mut(pointer, length) } }
+}
 
 #[cfg(target_arch = "wasm32")]
 struct ArenaOnly;
@@ -334,11 +345,12 @@ fn grid_update(
     0
 }
 
-fn gather_point(
+/// The trial half of a point's step: velocity, velocity gradient, position and the trial elastic deformation gradient,
+/// before any volume averaging or return mapping. Plastic volume and shear stay as they were.
+fn gather_trial(
     point: &Point,
     nodes: &[Node],
     bounds: &[i32],
-    materials: &[Material],
     control: &Control,
     dt: f64,
     factor: f64,
@@ -358,14 +370,95 @@ fn gather_point(
     }
     let deformation = point.elastic.map(|axis| apply(advance, axis));
     let position = add(point.position, scale(velocity, dt));
-    if !finite_vector(position) || !finite_tensor(gradient) {
+    if !finite_vector(position) || !finite_tensor(gradient) || !finite_tensor(deformation) {
         return Err(NONFINITE);
     }
     if !valid_position(position, control.spacing) {
         return Err(-2);
     }
-    let trial = Spectrum::of(deformation)?;
-    let material = point.material(materials)?;
+    Ok(Point {
+        position,
+        velocity,
+        affine: gradient,
+        elastic: deformation,
+        ..*point
+    })
+}
+
+/// Whether a material's volume is averaged over the grid before its stress update: undrained clay, which deforms at
+/// constant volume and so locks on the quadratic B-spline grid without it (KB-EARTH01-FOOTING).
+fn averages_volume(material: &Material) -> bool {
+    material.clay != 0.0
+}
+
+/// The volume ratio of a point's step, det(1 + dt grad v), from the velocity gradient its trial holds.
+fn step_jacobian(trial: &Point, dt: f64) -> f64 {
+    let mut advance = trial.affine.map(|axis| scale(axis, dt));
+    for i in 0..3 {
+        advance[i][i] += 1.0;
+    }
+    determinant(advance)
+}
+
+/// The volume average of a point's step Jacobian over the grid: each stencil node of the point's start position gains
+/// w V^n dJ and w V^n, in `momentum[0]` and `momentum[1]` of nodes the step has finished with, the volume-weighted
+/// particle-to-grid transfer of Zhao, Jiang and Choo (2023, eq. 19) applied to the step's increment as in the F-bar
+/// material point method of Coombs et al. (2018). `add` returns a status.
+fn deposit_volume(
+    point: &Point,
+    trial: &Point,
+    spacing: f64,
+    dt: f64,
+    mut add: impl FnMut([i32; 3], f64, f64) -> i32,
+) -> Result<(), i32> {
+    let volume = point.volume();
+    let jacobian = step_jacobian(trial, dt);
+    if !positive(volume) || !positive(jacobian) {
+        return Err(NONFINITE);
+    }
+    let mut status = 0;
+    grid::stencil(point.position, spacing, |coord, weight, _| {
+        if status == 0 {
+            status = add(coord, weight * volume * jacobian, weight * volume);
+        }
+    });
+    if status != 0 { Err(status) } else { Ok(()) }
+}
+
+/// The finishing half of a point's step: for a volume-averaged material the step's deformation is scaled by
+/// (dJ-bar / dJ)^(1/3), dJ-bar interpolated back from the grid, so the step changes the point's volume by the local
+/// average rather than its own (the incremental F-bar of de Souza Neto et al. 1996 and Coombs et al. 2018); then the
+/// material's return mapping runs on it. Averaging the increment, not the total, keeps an existing volume field from
+/// being smoothed again at every step.
+fn finish_point(
+    point: &Point,
+    trial: &Point,
+    nodes: &[Node],
+    bounds: &[i32],
+    materials: &[Material],
+    control: &Control,
+    dt: f64,
+) -> Result<Point, i32> {
+    let material = trial.material(materials)?;
+    let mut deformation = trial.elastic;
+    if averages_volume(material) {
+        let (mut sum, mut weights) = (0.0, 0.0);
+        grid::stencil(point.position, control.spacing, |coord, weight, _| {
+            let node = grid::gather(nodes, bounds, coord);
+            if node[1] > 0.0 {
+                sum += weight * node[0] / node[1];
+                weights += weight;
+            }
+        });
+        let ratio = sum / weights / step_jacobian(trial, dt);
+        if !positive(ratio) {
+            return Err(NONFINITE);
+        }
+        let cube_root = exp(ln(ratio) / 3.0);
+        deformation = deformation.map(|axis| scale(axis, cube_root));
+    }
+    let trial_frame = Spectrum::of(deformation)?;
+    let gradient = trial.affine;
     let rate = {
         let strain = core::array::from_fn::<V, 3, _>(|i| {
             core::array::from_fn(|j| 0.5 * (gradient[i][j] + gradient[j][i]))
@@ -382,18 +475,15 @@ fn gather_point(
     };
     let state = ClayState {
         rate,
-        height: position[1],
+        height: trial.position[1],
         sheared: point.sheared,
     };
-    let (elastic, plastic, sheared) = material.project(&trial, point.plastic, dt, state);
+    let (elastic, plastic, sheared) = material.project(&trial_frame, point.plastic, dt, state);
     let updated = Point {
-        position,
-        velocity,
-        affine: gradient,
-        elastic: trial.rebuild(elastic),
+        elastic: trial_frame.rebuild(elastic),
         plastic: point.plastic + plastic,
         sheared: point.sheared + sheared,
-        ..*point
+        ..*trial
     };
     if !elastic.into_iter().all(positive)
         || !updated.plastic.is_finite()
@@ -445,13 +535,40 @@ unsafe extern "C" fn mpm_move(
     let points = unsafe { core::slice::from_raw_parts(points, count) };
     let next = unsafe { core::slice::from_raw_parts_mut(next, count) };
     let materials = unsafe { core::slice::from_raw_parts(models, model_count) };
-    let nodes = unsafe { core::slice::from_raw_parts(nodes, slots) };
+    let nodes = unsafe { core::slice::from_raw_parts_mut(nodes, slots) };
+    let active = unsafe { core::slice::from_raw_parts(active, used) };
     let control = unsafe { &*control };
     let Some(factor) = valid_step(control, dt) else {
         return NONFINITE;
     };
     for (point, candidate) in points.iter().zip(next.iter_mut()) {
-        match gather_point(point, nodes, &[], materials, control, dt, factor) {
+        match gather_trial(point, nodes, &[], control, dt, factor) {
+            Ok(trial) => *candidate = trial,
+            Err(status) => return status,
+        }
+    }
+    if materials.iter().any(averages_volume) {
+        // The step is done with the grid's momentum: it now carries the volume averages.
+        for &index in active {
+            at_mut(nodes, index as usize).momentum = ZERO;
+        }
+        for (point, trial) in points.iter().zip(next.iter()) {
+            let Ok(material) = point.material(materials) else {
+                return NONFINITE;
+            };
+            if !averages_volume(material) {
+                continue;
+            }
+            let result = deposit_volume(point, trial, control.spacing, dt, |coord, moment, volume| {
+                grid::add_volume(nodes, coord, moment, volume)
+            });
+            if let Err(status) = result {
+                return status;
+            }
+        }
+    }
+    for (point, candidate) in points.iter().zip(next.iter_mut()) {
+        match finish_point(point, candidate, nodes, &[], materials, control, dt) {
             Ok(updated) => *candidate = updated,
             Err(status) => return status,
         }
@@ -476,9 +593,9 @@ unsafe extern "C" fn mpm_grid(
     faces: *const Face,
     face_count: usize,
 ) -> i32 {
-    let shapes = unsafe { core::slice::from_raw_parts(shapes, shape_count) };
-    let impulses = unsafe { core::slice::from_raw_parts_mut(impulses, 6 * shape_count) };
-    let faces = unsafe { core::slice::from_raw_parts(faces, face_count) };
+    let shapes = unsafe { parts(shapes, shape_count) };
+    let impulses = unsafe { parts_mut(impulses, 6 * shape_count) };
+    let faces = unsafe { parts(faces, face_count) };
     let nodes = unsafe { core::slice::from_raw_parts_mut(nodes, slots) };
     let active = unsafe { core::slice::from_raw_parts(active, used) };
     let planes = unsafe { core::slice::from_raw_parts(planes, used) };
@@ -534,7 +651,8 @@ struct Job {
 
 /// Runs thread `thread`'s part of a pass. Pass 1 prepares the transfers of a contiguous share of points and the x range
 /// of their stencils; pass 2 deposits every point, in point order, onto the nodes of the thread's slab and sorts the
-/// slab's list; pass 3 gathers the trial points of a share. A node sums its shares in point order and every point's
+/// slab's list; pass 3 gathers the trial points of a share; pass 4 zeroes the slab's nodes and deposits every volume-averaged
+/// point's Jacobian onto them, in point order; pass 5 finishes the trial points of a share. A node sums its shares in point order and every point's
 /// work reads only its own row and the grid, so any thread count gives the same bits. Writes the share's first failing
 /// point and its status, or the share's end and 0.
 #[unsafe(no_mangle)]
@@ -650,6 +768,49 @@ unsafe extern "C" fn mpm_part(job: *const Job, thread: usize, threads: usize) {
             let counts = unsafe { core::slice::from_raw_parts_mut(job.counts as usize as *mut f64, threads) };
             *at_mut(counts, thread) = used as f64;
         }
+        Some(_) if job.pass == 4.0 => {
+            let slots = job.slots as usize;
+            let length = grid::part_len(slots, threads);
+            let start = thread * length;
+            let nodes = unsafe {
+                core::slice::from_raw_parts_mut((job.nodes as usize as *mut Node).add(start), length)
+            };
+            let bounds = unsafe { core::slice::from_raw_parts(job.bounds as usize as *const i32, threads - 1) };
+            let counts = unsafe { core::slice::from_raw_parts(job.counts as usize as *const f64, threads) };
+            let next = unsafe { core::slice::from_raw_parts(job.next as usize as *const Point, count) };
+            // After the compaction the slabs' node lists lie one after another: this slab's starts after the earlier ones.
+            let first: usize = counts.iter().take(thread).map(|&c| c as usize).sum();
+            let mine = unsafe {
+                core::slice::from_raw_parts((job.active as usize as *const u32).add(first), *at(counts, thread) as usize)
+            };
+            for &index in mine {
+                at_mut(nodes, index as usize - start).momentum = ZERO;
+            }
+            let low = if thread == 0 { i32::MIN } else { *at(bounds, thread - 1) };
+            let high = if thread + 1 == threads { i32::MAX } else { *at(bounds, thread) - 1 };
+            failed = (count, 0);
+            for (i, (point, trial)) in points.iter().zip(next.iter()).enumerate() {
+                let first = grid::base(point.position[0], control.spacing);
+                if first > high || first.saturating_add(2) < low {
+                    continue;
+                }
+                let result = point.material(materials).and_then(|material| {
+                    if !averages_volume(material) {
+                        return Ok(());
+                    }
+                    deposit_volume(point, trial, control.spacing, dt, |coord, moment, volume| {
+                        if coord[0] < low || coord[0] > high {
+                            return 0;
+                        }
+                        grid::add_volume(nodes, coord, moment, volume)
+                    })
+                });
+                if let Err(code) = result {
+                    failed = (i, code);
+                    break;
+                }
+            }
+        }
         Some(factor) => {
             let nodes = unsafe {
                 core::slice::from_raw_parts(job.nodes as usize as *const Node, job.slots as usize)
@@ -657,7 +818,12 @@ unsafe extern "C" fn mpm_part(job: *const Job, thread: usize, threads: usize) {
             let bounds = unsafe { core::slice::from_raw_parts(job.bounds as usize as *const i32, threads - 1) };
             let next = unsafe { core::slice::from_raw_parts_mut(job.next as usize as *mut Point, count) };
             for i in begin..end {
-                match gather_point(at(points, i), nodes, bounds, materials, control, dt, factor) {
+                let result = if job.pass == 5.0 {
+                    finish_point(at(points, i), at(next, i), nodes, bounds, materials, control, dt)
+                } else {
+                    gather_trial(at(points, i), nodes, bounds, control, dt, factor)
+                };
+                match result {
                     Ok(updated) => *at_mut(next, i) = updated,
                     Err(code) => {
                         failed = (i, code);
@@ -814,6 +980,67 @@ mod tests {
                 assert_eq!(trial[0].position, [DT, 0.0, 0.0]);
                 assert_eq!(trial[0].volume(), point.volume());
             }
+        }
+    }
+
+    #[test]
+    fn clay_takes_the_grid_average_of_the_step_volume_change_and_sand_keeps_its_own() {
+        // Clay (KB-EARTH01-FOOTING): a step's volume change is the volume-weighted grid average of the points' own,
+        // so a constant-volume clay does not lock on the grid. Sand keeps its own. v_x = 0.6 x^2 varies the divergence.
+        let clay = Material { clay: 1.0, strength: 1.0e12, tension: f64::INFINITY, ..SAND };
+        let mut points = Vec::new();
+        for k in 0..4 {
+            for j in 0..4 {
+                for i in 0..4 {
+                    let position = [0.5 * i as f64 - 0.7, 0.5 * j as f64 - 0.7, 0.5 * k as f64 - 0.7];
+                    points.push(Point { position, velocity: [0.6 * position[0] * position[0], 0.0, 0.0], ..POINT });
+                }
+            }
+        }
+        for (material, averaged) in [(clay, true), (SAND, false)] {
+            let mut nodes = vec![Node::EMPTY; 1024];
+            let mut active = [0; 512];
+            let used = unsafe {
+                mpm_scatter(
+                    points.as_ptr(), points.len(), &material, 1, nodes.as_mut_ptr(), nodes.len(),
+                    active.as_mut_ptr(), &CONTROL, DT, &ZERO, 0,
+                )
+            };
+            assert!(used > 0);
+            let planes = vec![Plane { normal: ZERO, offset: 0.0 }; used as usize];
+            let mut trial = points.clone();
+            let moved = unsafe {
+                mpm_move(
+                    points.as_ptr(), trial.as_mut_ptr(), points.len(), &material, 1, nodes.as_mut_ptr(),
+                    nodes.len(), active.as_ptr(), used as usize, planes.as_ptr(), &CONTROL, DT,
+                    core::ptr::null(), 0, core::ptr::null_mut(), core::ptr::null(), 0,
+                )
+            };
+            assert_eq!(moved, 0);
+            let own: Vec<f64> = trial.iter().map(|t| step_jacobian(t, DT)).collect();
+            let mut sums = std::collections::HashMap::<[i32; 3], (f64, f64)>::new();
+            for (point, &jacobian) in points.iter().zip(&own) {
+                grid::stencil(point.position, CONTROL.spacing, |coord, weight, _| {
+                    let entry = sums.entry(coord).or_insert((0.0, 0.0));
+                    entry.0 += weight * point.volume() * jacobian;
+                    entry.1 += weight * point.volume();
+                });
+            }
+            let mut spread = 0.0_f64;
+            for ((point, finished), &jacobian) in points.iter().zip(&trial).zip(&own) {
+                let (mut sum, mut weights) = (0.0, 0.0);
+                grid::stencil(point.position, CONTROL.spacing, |coord, weight, _| {
+                    let (moment, volume) = sums[&coord];
+                    sum += weight * moment / volume;
+                    weights += weight;
+                });
+                let average = sum / weights;
+                spread = spread.max((average - jacobian).abs());
+                let change = finished.volume() / point.volume();
+                let expected = if averaged { average } else { jacobian };
+                assert!((change - expected).abs() < 1e-12, "{change} against {expected}");
+            }
+            assert!(spread > 1e-4, "the field must vary for the test to tell the two apart: {spread}");
         }
     }
 }

@@ -13791,7 +13791,12 @@ von Mises with sqrt(J2) = su, which in shear and plane strain is the Tresca limi
 `ductility` soften it with cumulative plastic shear strain (the forms of Einav and Randolph 2005), and
 `waterDensity` makes the clay weigh its submerged weight. Young modulus defaults to 300 su, Poisson ratio to 0.45,
 density to 1700 kg/m³; rate and remoulding are off until you give measured values. `tensionCutoff` (Pa, default
-Infinity) lets the clay part from a body.
+Infinity) lets the clay part from a body. Clay keeps its volume as it flows, which a quadratic B-spline grid cannot
+follow point by point (volumetric locking: a footing read up to 16% high, more the stiffer the clay), so each step
+changes a clay point's volume by the grid's volume-weighted average of its neighbours' step, not its own (the
+incremental F-bar of Coombs et al. 2018 with the grid transfer of Zhao, Jiang and Choo 2023). A body holds the grid
+nodes within one spacing outside its surface in proportion to their nearness, so its bearing follows its real faces
+between the nodes.
 
 `contacts` are rigid spheres, boxes and capsules in two-way contact with the material. A contact with a `body` row
 follows that rigid body (load with `bodies: true`, add the `RigidSolver` first, step both at one rate level and

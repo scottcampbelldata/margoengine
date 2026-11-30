@@ -95,7 +95,10 @@ test('the same clay impact replays to the same hash, from a snapshot and on both
 
 test('a smooth strip footing on weightless Tresca clay bears Nc = 2 + pi times su', async () => {
   // Plane strain between frictionless walls, a 1 m footing over 10 grid cells, pushed 0.08 m (0.08 B) at 0.05 m/s
-  // into clay with E = 100 su; the mean pressure over the last 0.6 s is the bearing capacity.
+  // into clay with E = 100 su; the mean pressure over the last 0.6 s is the bearing capacity. The layer is one footing
+  // width deep on a rough base: 2 + pi holds for a rough base at H/B >= 1/sqrt 2 (Mandel and Salencon 1972), as the
+  // Prandtl mechanism reaches only B/sqrt 2 down. A smooth base this shallow is not a half-space: three rigid blocks
+  // sliding on it bound Nc by 4.87 inside these walls (KB-EARTH01-FOOTING), so it cannot test 2 + pi.
   const su = 10000;
   const level = 5;
   const h = 0.1;
@@ -110,7 +113,7 @@ test('a smooth strip footing on weightless Tresca clay bears Nc = 2 + pi times s
     spacing: h,
     rate: level,
     floor: -1,
-    groundFriction: 0,
+    groundFriction: 100,
     contacts: [
       { shape: 'box', offset: [0, 0.5, length / 2], halfExtents: [width / 2, 0.5, length + 1], velocity: [0, -0.05, 0] },
       wall([0, -0.6, -0.5], [3, 3, 0.5]),

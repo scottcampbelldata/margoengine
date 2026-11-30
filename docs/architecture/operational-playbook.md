@@ -5542,6 +5542,11 @@ The optional EARTH-01 granular kernel has an implicit rate-dependent shear retur
 for dense dry material. A manufactured trial stress checks the realized friction,
 plastic incompressibility and exact replay in plain and shared Wasm memory. The
 held-out glass-bead collapse still needs a converged pile-height comparison.
+Its undrained clay averages each step's volume change over the grid (incremental F-bar
+with the grid transfer, against volumetric locking), and its bodies hold the nodes within
+a spacing outside their faces. A kernel test checks the average against an independent sum
+and the strip footing reads 2 + pi within 10% at B/10 on a rough base. Convergence under
+refinement is still open (KB-EARTH01-FOOTING): the plateau rises with shear stiffness.
 
 The optional SOFT-03 strand solver runs its rod and follow-the-leader constraints in a
 Rust SIMD module that imports the world's memory. Centreline and material-frame rows use
