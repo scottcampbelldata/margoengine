@@ -132,7 +132,7 @@ function secondaries(crater, ground, soil, seed = 1) {
   return ejectaBlocks(crater, ground, { smallest: 0.25, limit: 1000000, seed }).map((b) => {
     const land = blockLanding(b, [0, 0], () => 0),
       pit = lowSpeedCrater(b.diameter, ground.density, land.speed, land.angle, soil);
-    return { across: 2 * pit.radius, block: b.diameter, range: Math.hypot(...land.at) };
+    return { across: 2 * pit.radius, block: b.diameter, mass: b.mass, land, range: Math.hypot(...land.at) };
   });
 }
 
@@ -153,10 +153,16 @@ test("fitted to Sedan: its missiles' reach, their number and their craters' size
   assert.ok(Math.max(...pits.map((p) => p.range)) <= THROW_REACH * sedan.radius + 1e-6);
   // Semi-held-out (the same event, another measurement): Sedan's largest secondary, 40 to 60 m across, at about 300 m.
   // The model's is Lee et al.'s largest block, 17.4 m, digging about 1.2 times itself at its slow landing: about 21 m,
-  // a miss (docs/limits.md, Craters). It is wider than its block, as a crater must be.
-  const largest = Math.max(...pits.map((p) => p.across)),
-    B = 0.25 * (2 * sedan.radius) ** 0.7;
-  assert.ok(largest > B && largest < 40, `Sedan's largest secondary ${largest} m`);
+  // a miss (docs/limits.md, Craters). It is wider than its block, as a crater must be, and at least as close to the
+  // measured 40 to 60 m as Holsapple's point-source scaling gives for the same block at the same landing.
+  const big = pits.reduce((a, p) => (p.across > a.across ? p : a)),
+    B = 0.25 * (2 * sedan.radius) ** 0.7,
+    point = 2 * impactCrater(big.mass, big.land.speed, big.land.angle, IMPACT_GROUNDS.drySoil, 1700).radius,
+    off = (x) => Math.max(0, 40 - x, x - 60);
+  assert.ok(
+    big.across > big.block && big.block > 0.9 * B && off(big.across) <= off(point),
+    `Sedan's largest secondary ${big.across} m from a ${big.block} m block; point-source scaling ${point} m`,
+  );
 });
 
 test("held out, Fauld's secondaries: the largest inside Roberts's 4 to 11.5 percent; under Fielder and Guest's few thousand", () => {
