@@ -6,6 +6,37 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: night vision drew a one-pixel rim beside every strong edge (KB-TONEMAP-NIGHTHALO1, tonemap)
+
+- **Repro (before):** `packages/tonemap/tests/night-halo-browser.mjs`: a scotopic field (0.04 cd/m2 a unit, fov 10
+  degrees) with a 0.6 decade step: walking across it each row fell 41 code values beside the step. In the Fitzgerald
+  film (fz008 end, ev 1.5) every whitecap and streak edge was outlined in a bright line.
+- **Cause:** NightVision's loss of detail blurs by a sigma that is 0 where the pixel's own gradient is strong (Thompson
+  et al. 2002), so the edge pixels stayed sharp, but its taps were plain Gaussian ones: pixels a step or two away, whose
+  own gradient is 0, blurred across the edge and were pulled toward the other side, leaving the sharp edge pixel standing
+  out as a rim.
+- **Fix:** each tap carries a bilateral range weight in log10 luminance with sigma `edge` (Tomasi and Manduchi 1998;
+  Durand and Dorsey 2002), so taps across a strong edge are left out (`packages/tonemap/src/night.ts`). The step now
+  rises monotonically (no fall) on WebGPU and the WebGL2 layer.
+  Regression: `packages/tonemap/tests/night-halo-browser.mjs`.
+
+### Fixed 2026-11-30: a gale sea's whitecaps drew as flat, hard-edged discs near the camera (KB-WATER-FOAMDISCS1, water)
+
+- **Repro (before):** the Fitzgerald film's fz008 end (channel-films `Renders/fitzgerald/stills/test-frames-ungated/
+  fz008-r11-ev15-end.png`): flat pale ovals with hard rims on the near sea; `whitecaps: 0` removed them, Spindrift and
+  the snow did not. `packages/water/test/sea-foam-discs.browser.mjs`: over streaks at cover 0.3, adding `whitecaps: 1`
+  darkened 19.08% of the pixels it changed; a close view's edge share was 0.294.
+- **Cause:** three, each made the disc. (1) Where a whitecap lay over the wind's streaks, the combined layer took the
+  whitecap's optical depth alone (`(f d_f + (1 - f) s d_s) / (f + s - f s)`), so a full patch hid the streak under it and
+  drew as a flat disc darker than the streak foam round it. (2) The breaking test is a smooth contour of the summed slope
+  that saturates the patch's cover within about 0.2 m, so the Dupuy and Bruneton field tears only that thin rim and a
+  near patch is a smooth oval. (3) NightVision's rim on every edge (KB-TONEMAP-NIGHTHALO1).
+- **Fix:** the layers stack, `(f d_f + s d_s) / (f + s - f s)`; the breaking test is read at a point moved by a
+  fractional Brownian field (`foamWarp`, Hurst 0.77, four octaves from 2 m, about 0.35 m at the coarsest; Raizer,
+  Novikov and Bocharova 1994 measured foam edges of dimension about 1.23, Mandelbrot 1982 gives 2 - H for such a
+  graph), stationary and blind to the sea, so the cover holds (9.31% to 9.50% in the close view). After: 0.00% darker,
+  edge share 0.372.
+  Regression: `packages/water/test/sea-foam-discs.browser.mjs`.
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
 - **Repro:** `penumbraPlants` on the timber-valley town-street `early` and `mid` stills (`tools/shot/cli.mjs

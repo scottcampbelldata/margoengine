@@ -185,6 +185,7 @@
     "test:gpu:sea-foam-surface": "cd ../.. && node packages/water/test/sea-foam-surface.browser.mjs && node packages/water/test/sea-foam-surface.browser.mjs --compat",
     "test:gpu:sea-bubble-light": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-bubble-light.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-bubble-light.browser.mjs --compat",
     "test:gpu:lamps": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/lamps.browser.mjs",
+    "test:gpu:sea-foam-discs": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-foam-discs.browser.mjs",
     "test:gpu:sea-whitewater": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-whitewater.browser.mjs",
     "test:gpu:sea-lod": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-lod.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/sea-lod.browser.mjs --compat",
     "test:gpu:exclusions": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/exclusions.browser.mjs && node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/exclusions.browser.mjs --compat",

@@ -244,7 +244,11 @@ and holed with dark water by a threshold on a random field whose cover is the cr
 https://doi.org/10.1145/2407746.2407761), and the residual foam the crest leaves, which decays and streaks down the
 wind (see "Breaking crests as whitewater" under "The physics sea, drawn"). Aged foam is dimmer than fresh (Koepke
 1984, "Effective reflectance of oceanic whitecaps", Applied Optics 23(11), 1816-1824); at Beaufort 8 to 10 foam is
-blown in dense streaks along the wind (WMO Beaufort scale, WMO-No. 8). With
+blown in dense streaks along the wind (WMO Beaufort scale, WMO-No. 8). The breaking test is read at a point moved by a
+small fractional Brownian field (Hurst 0.77, about 0.35 m at its coarsest, 2 m octave), so a patch near the camera
+frays at every scale, as foam edges seen from the air do (Raizer, Novikov and Bocharova 1994, fractal dimension about
+1.23), instead of drawing as a smooth oval; the field ignores the sea, so the cover is unchanged. Where whitecaps lie
+over the wind's streaks the two layers stack, their optical depths adding. With
 `terrain`, foam lines ring the land (ground near the sea in a few taps round each point) and drift with the
 backwash, breaker foam grows, and with `spray` more and larger droplets fly from the breakers. `chop` (0 to 1,
 default 0) roughens the normals: the ripple layers grow, a short wind-sea layer joins them, and five octaves of

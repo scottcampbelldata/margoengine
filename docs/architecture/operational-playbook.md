@@ -1,3 +1,15 @@
+### Section 5 evidence: whitecap edges, stacked foam layers and night vision's edges (2026-11-30)
+
+Water's `whitecap()` reads the breaking test at a point moved by `foamWarp`, a fractional Brownian displacement (Hurst
+0.77, octaves 2, 0.8, 0.32 and 0.128 m, about 0.35 m standard deviation at the coarsest, octaves under the pixel's
+footprint faded as `seaFoamLayer`'s), and a whitecap over the wind's streaks stacks with them (optical depths add over
+the overlap). NightVision's blur taps carry a bilateral range weight in log10 luminance (sigma `edge`). Evidence:
+`packages/water/test/sea-foam-discs.browser.mjs` (RTX A6000: no pixel darkened by adding whitecaps over streaks, 19.08%
+before; close-view edge share 0.372, 0.294 before, at the same cover within 2%) and
+`packages/tonemap/tests/night-halo-browser.mjs` (a 0.6 decade step rises monotonically on WebGPU and the WebGL2 layer;
+41 code values of rim before). Missing: the coverage tables (whitecap-calibrate) were not measured again with the warp;
+whitecap-coverage and sea-whitewater run in local CI.
+
 ### Section 5 evidence: a far grid and the earth's curve under a horizon sea (2026-11-30)
 
 A horizon `Water` draws a camera-aware far grid (`packages/water/src/far-grid.ts`, `far`, default on): 512 columns over

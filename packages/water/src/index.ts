@@ -998,8 +998,36 @@ fn seaCrestThen(xz:vec2f,footprint:f32,since:f32)->f32 {
  }
  return crest;
 }
-fn whitecap(xz:vec2f,footprint:f32)->vec2f {
+// The breaking patches' edges (KB-WATER-FOAMDISCS1). The breaking test is a smooth contour of the summed slope, which
+// turns from no foam to full cover within about 0.09 of slope, 0.2 m on a gale sea's short waves, so up close a patch
+// whose cover saturates drew as a flat disc with a hard, smooth rim: the Dupuy and Bruneton field tears a patch only
+// where its cover is under 1. Foam edges measured from the air are fractal at every scale seen, dimension about 1.23
+// (Raizer, Novikov and Bocharova 1994, doi:10.1007/s00585-994-1229-3). The test is read at a point displaced by a
+// fractional Brownian field of Hurst exponent FOAM_WARP_HURST, whose graph has dimension 2 - H (B. B. Mandelbrot, The
+// Fractal Geometry of Nature, 1982, ch. 27-28; displacement of a coordinate as K. Perlin's 1985 turbulence, SIGGRAPH 19(3)
+// 287-296): FOAM_WARP_OCTAVES from FOAM_WARP_SCALE m down, each FOAM_WARP_RATIO smaller, the coarsest displacing about
+// FOAM_WARP_REACH m (standard deviation per axis). The field is stationary and blind to the sea, so the chance a point lies
+// under foam, the coverage the thresholds were measured for, is unchanged. Octaves under the pixel's footprint fade out
+// as seaFoamLayer's do. Margo tuning: the reach and the scale, against the fz008 close sea (lumps of 1 to 3 m).
+const FOAM_WARP_SCALE=2.0;
+const FOAM_WARP_RATIO=2.5;
+const FOAM_WARP_REACH=0.35;
+const FOAM_WARP_HURST=0.77;
+const FOAM_WARP_OCTAVES=4u;
+fn foamWarp(xz:vec2f,footprint:f32)->vec2f {
+ var shift=vec2f(0);var wave=FOAM_WARP_SCALE;var reach=FOAM_WARP_REACH;
+ for(var k=0u;k<waterLoops(FOAM_WARP_OCTAVES);k++){
+  let w=1.0-smoothstep(0.35*wave,1.4*wave,footprint);
+  if(w<=0.0){break;}
+  let p=xz/wave+vec2f(f32(k)*13.7+41.0,f32(k)*7.3+19.0);
+  shift+=w*reach/0.2159*vec2f(noise(p).x,noise(p+vec2f(57.3,-23.1)).x);
+  wave/=FOAM_WARP_RATIO;reach*=pow(1.0/FOAM_WARP_RATIO,FOAM_WARP_HURST);
+ }
+ return shift;
+}
+fn whitecap(point:vec2f,footprint:f32)->vec2f {
  let amount=frame.grid.z;if(amount<=0.0){return vec2f(0.0);}
+ let xz=point+foamWarp(point,footprint);
  var crest=0.0;
  var trail=0.0;
  var variance=${FOAM_NOISE * FOAM_NOISE};
@@ -1270,12 +1298,14 @@ ${displayShader}
   let cap=whitecap(i.world.xz,footprint);
   if(cap.x*open>foam){foam=cap.x*open;capDepth=cap.y;}
  }
- // The wind's foam streaks lie over every other foam: the shares combine as independent covers, the optical depth is
- // the cover-weighted mean of the two layers'.
+ // The wind's foam streaks lie over every other foam: the shares combine as independent covers, and where both lie the
+ // layers stack, their optical depths adding, so the mean depth under the combined cover is (f d_f + s d_s) / (f + s - f s).
+ // Before KB-WATER-FOAMDISCS1 the overlap took the other foam's depth alone, so a whitecap patch hid the streak under it
+ // and drew as a flat disc darker than the streak foam round it, its edge as hard as the patch's.
  let streak=streakFoam(i.world.xz,footprint);
  if(streak.x>0.0&&!river){
   let s=streak.x*open;let under=select(FOAM_DEPTH*foam,capDepth,capDepth>=0.0);let sum=foam+(1.0-foam)*s;
-  capDepth=(foam*under+(1.0-foam)*s*streak.y)/max(sum,1e-4);foam=sum;
+  capDepth=(foam*under+s*streak.y)/max(sum,1e-4);foam=sum;
  }
  var shown=foam;if(frame.foam.z>0.0){shown=pow(foam,1.0-0.4*frame.foam.z);}
  // The foam layer's optical depth: a whitecap's own (whitecap()), any other foam's FOAM_DEPTH times its amount.
