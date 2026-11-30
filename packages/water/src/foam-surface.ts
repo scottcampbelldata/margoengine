@@ -75,22 +75,28 @@ fn seaFoamProbit(p:f32)->f32 {
  return (((((-3.969683028e1*r+2.209460984e2)*r-2.759285104e2)*r+1.383577518e2)*r-3.066479806e1)*r+2.506628277)*c/(((((-5.447609880e1*r+1.615858368e2)*r-1.556989798e2)*r+6.680131188e1)*r-1.328068155e1)*r+1.0);
 }
 // Residual foam broken into patches and streaks by a threshold on a random field (J. Dupuy and E. Bruneton 2012, eq. 6):
-// foam lies where a unit-variance field of three octaves (9, 3.1 and 1.07 m) is below probit(coverage), so the area it
-// covers is the coverage; over a pixel the resolved octaves give the field's mean and the unresolved ones its spread,
-// and the pixel's share is Phi((probit(c) - mean) / spread), the cell's coverage again at any distance. The octaves are
-// stretched along the flow, or along the coverage's contours, into streaks up to four times as long as wide.
+// foam lies where a unit-variance field of five octaves (9, 3.1, 1.07, 0.369 and 0.127 m) is below probit(coverage), so
+// the area it covers is the coverage; over a pixel the resolved octaves give the field's mean and the unresolved ones its
+// spread, and the pixel's share is Phi((probit(c) - mean) / spread), the cell's coverage again at any distance. The two
+// fine octaves fall by 2.9^-0.75 each, a Hurst exponent of 0.75, so a close view's foam edge has a fractal dimension
+// near 2 - 0.75 = 1.25, as measured on foam streaks from the air, about 1.23 (V. Raizer, V. Novikov and T. Bocharova
+// 1994, doi:10.1007/s00585-994-1229-3); with three octaves a near edge was a smooth contour and full foam a flat sheet
+// (KB-FILMS-WAKESTERN1). The octaves are stretched along the flow, or along the coverage's contours, into streaks up to
+// four times as long as wide.
 fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32 {
  if(cover<=0.0){return 0.0;}
  if(cover>=1.0){return 1.0;}
  let across=vec2f(-along.y,along.x);
  let q=vec2f(dot(xz,along)/stretch,dot(xz,across));
- const waves=vec3f(9.0,3.1,1.07);const weights=vec3f(1.0,0.6,0.35)/(0.2159*sqrt(1.0+0.36+0.1225));
+ const waves=array<f32,5>(9.0,3.1,1.07,0.369,0.127);
+ const weights=array<f32,5>(1.0,0.6,0.35,0.1575,0.0709);
  var mean=0.0;var unresolved=0.0;
- for(var k=0u;k<waterLoops(3u);k++){
+ for(var k=0u;k<waterLoops(5u);k++){
   let w=1.0-smoothstep(0.35*waves[k],1.4*waves[k],footprint);
-  let n=noise(q/waves[k]+vec2f(f32(k)*17.3,f32(k)*5.9)).x*weights[k];
+  let weight=weights[k]/(0.2159*1.22977);
+  let n=noise(q/waves[k]+vec2f(f32(k)*17.3,f32(k)*5.9)).x*weight;
   mean+=w*n;
-  unresolved+=(1.0-w*w)*weights[k]*weights[k]*0.04661;
+  unresolved+=(1.0-w*w)*weight*weight*0.04661;
  }
  let spread=sqrt(unresolved+0.0025);
  return seaFoamPhi((seaFoamProbit(cover)-mean)/spread);

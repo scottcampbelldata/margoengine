@@ -22074,7 +22074,13 @@ through its standard statement), laid into a `Clouds` as `Debris` lays its landi
   a thresholded field over its footprint's mean and variance, read).
 - M. Abramowitz and I. A. Stegun, "Handbook of Mathematical Functions", 7.1.26 (erf), and P. J. Acklam's rational
   approximation of the normal quantile (its published coefficients), known through their standard statements.
-- Own: the field (three octaves of the Water shader's own gradient noise, its spread 0.2159 measured over 2 million
+- V. Y. Raizer, V. M. Novikov and T. Y. Bocharova, "The geometrical and fractal properties of visible radiances
+  associated with breaking waves in the ocean", Annales Geophysicae 12(12), 1229-1233, 1994,
+  https://doi.org/10.1007/s00585-994-1229-3 (abstract read: fractal dimension of the breaking set from aircraft images,
+  1.05 to 1.25 with sea state, foam streaks about 1.23). Added 2026-11-30 (KB-FILMS-WAKESTERN1): two fine octaves,
+  0.369 and 0.127 m, falling by 2.9^-0.75 (Hurst 0.75, contour dimension near 2 - 0.75), so a close view's foam edge
+  measures 1.18 by box counting where three octaves gave 1.00 (`packages/water/test/foam-surface.test.js`).
+- Own: the field (five octaves of the Water shader's own gradient noise, its spread 0.2159 measured over 2 million
   samples, normalised to unit variance), the footprint split into resolved mean and unresolved spread, and the streak
   direction along a given flow or along the coverage's contours.
 

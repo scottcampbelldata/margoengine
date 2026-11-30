@@ -163,11 +163,18 @@ test('SeaBubbleLight conserves parcel cross-section, detaches and composes the W
 test("SeaFoamSurface's breakup keeps the coverage: its threshold field covers the asked fraction at every pixel scale", async () => {
   // The shader's breakup, run on the CPU with the same constants: foam where a unit-variance field of three octaves
   // falls below probit(c), each pixel's share Phi((probit(c) - resolved mean) / unresolved spread) (Dupuy and Bruneton
-  // 2012, eq. 6). The octaves are the Water shader's gradient noise, whose spread is 0.2159.
+  // 2012, eq. 6). The octaves are the Water shader's gradient noise, whose spread is 0.2159. The weights' root sum of
+  // squares is 1.22977, so the field has unit variance.
+  assert.ok(Math.abs(Math.hypot(1, 0.6, 0.35, 0.1575, 0.0709) - 1.22977) < 1e-5);
   const { source: code } = {
     source: (await import('node:fs')).readFileSync(new URL('../src/foam-surface.ts', import.meta.url), 'utf8'),
   };
-  assert.ok(code.includes('0.2159') && code.includes('vec3f(9.0,3.1,1.07)'), 'the test mirrors the shader');
+  assert.ok(
+    code.includes('0.2159*1.22977') &&
+      code.includes('array<f32,5>(9.0,3.1,1.07,0.369,0.127)') &&
+      code.includes('array<f32,5>(1.0,0.6,0.35,0.1575,0.0709)'),
+    'the test mirrors the shader',
+  );
   let seed = 7;
   const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32,
     grads = new Map(),
@@ -218,12 +225,12 @@ test("SeaFoamSurface's breakup keeps the coverage: its threshold field covers th
       const t = Math.min(Math.max((x - a) / (b - a), 0), 1);
       return t * t * (3 - 2 * t);
     },
-    waves = [9, 3.1, 1.07],
-    weights = [1, 0.6, 0.35].map((w) => w / (0.2159 * Math.sqrt(1 + 0.36 + 0.1225))),
+    waves = [9, 3.1, 1.07, 0.369, 0.127],
+    weights = [1, 0.6, 0.35, 0.1575, 0.0709].map((w) => w / (0.2159 * 1.22977)),
     breakup = (x, z, c, footprint) => {
       let mean = 0,
         unresolved = 0;
-      for (let k = 0; k < 3; k++) {
+      for (let k = 0; k < 5; k++) {
         const w = 1 - smooth(0.35 * waves[k], 1.4 * waves[k], footprint);
         mean += w * noise(x / 3 / waves[k] + k * 17.3, z / waves[k] + k * 5.9) * weights[k];
         unresolved += (1 - w * w) * weights[k] ** 2 * 0.04661;
@@ -236,4 +243,32 @@ test("SeaFoamSurface's breakup keeps the coverage: its threshold field covers th
       for (let i = 0; i < 20000; i++) sum += breakup(rnd() * 400, rnd() * 400, c, footprint);
       assert.ok(Math.abs(sum / 20000 - c) < 0.015, `${c} at a ${footprint} m pixel covers ${sum / 20000}`);
     }
+  // A close view's foam edge is as rough as measured foam (KB-FILMS-WAKESTERN1): the box-counting dimension of the half
+  // covered field's edge, over 0.08 to 1.28 m boxes on a 0.02 m grid, lies in the 1.05 to 1.25 range measured on breaking-wave
+  // foam from the air, foam streaks about 1.23 (Raizer, Novikov and Bocharova 1994, doi:10.1007/s00585-994-1229-3). Three octaves (to 1.07 m) gave 1.00, a smooth contour, so
+  // full foam near the camera drew as a flat sheet with straight edges.
+  const n = 1024,
+    h = 0.02,
+    edge = new Uint8Array(n * n);
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      let f = 0;
+      for (let k = 0; k < 5; k++) f += noise((i * h) / waves[k] + k * 17.3, (j * h) / waves[k] + k * 5.9) * weights[k];
+      edge[j * n + i] = f < 0 ? 1 : 0;
+    }
+  const boxes = [4, 8, 16, 32, 64].map((b) => {
+    let count = 0;
+    for (let y = 0; y < n; y += b)
+      for (let x = 0; x < n; x += b) {
+        let foam = 0;
+        for (let j = y; j < y + b; j++) for (let i = x; i < x + b; i++) foam += edge[j * n + i];
+        if (foam > 0 && foam < b * b) count++;
+      }
+    return [Math.log(b * h), Math.log(count)];
+  });
+  const mx = boxes.reduce((s, [x]) => s + x, 0) / boxes.length,
+    my = boxes.reduce((s, [, y]) => s + y, 0) / boxes.length,
+    dimension =
+      -boxes.reduce((s, [x, y]) => s + (x - mx) * (y - my), 0) / boxes.reduce((s, [x]) => s + (x - mx) ** 2, 0);
+  assert.ok(dimension > 1.05 && dimension < 1.25, `the foam edge's box-counting dimension is ${dimension}`);
 });
