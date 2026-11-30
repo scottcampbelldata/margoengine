@@ -7,7 +7,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { Bloom } from '@margoengine/post/bloom';
 import { PostStack } from '@margoengine/post/stack';
 import { Sky } from './index.js';
-import { Tonemap } from '@margoengine/tonemap';
+import { Tonemap, type TonemapCurve } from '@margoengine/tonemap';
 import { DAY_PRESETS, applyDayPreset, dayPreset, dayPresetNames, type DayPreset } from './day-presets.js';
 
 /** The scene preset names, the day preset names: `noon`, `goldenHour`, `overcast` and `dawn`. */
@@ -23,8 +23,12 @@ export interface ScenePreset {
   readonly fog: number;
   /** Bloom strength (0 to 4) and the HDR level it starts from. */
   readonly bloom: { readonly strength: number; readonly threshold: number };
-  /** Display grade (`Tonemap` options): exposure in stops, contrast, white balance in Kelvin and vignette. */
+  /**
+   * Display grade (`Tonemap` options): exposure in stops, contrast, white balance in Kelvin and vignette, and the display
+   * curve (left out, Tonemap's own default, `'neutral'`).
+   */
   readonly tonemap: {
+    readonly curve?: TonemapCurve;
     readonly exposure: number;
     readonly contrast: number;
     readonly temperature: number;
@@ -108,6 +112,7 @@ export function sunScene(azimuth: number, elevation: number): ScenePreset {
 /** A preset name or a {@link ScenePreset}. */
 export type ScenePresetInput = ScenePresetName | ScenePreset;
 
+const CURVES: readonly unknown[] = ['agx', 'acescg', 'neutral', 'reinhard', 'cineon', 'linear'];
 const resolve = (input: ScenePresetInput): ScenePreset => {
   if (typeof input === 'string') {
     if (!Object.hasOwn(SCENE_PRESETS, input))
@@ -126,10 +131,11 @@ const resolve = (input: ScenePresetInput): ScenePreset => {
     !ok(p.tonemap?.exposure, -16, 16) ||
     !ok(p.tonemap?.contrast, 0, 4) ||
     !ok(p.tonemap?.temperature, 1667, 25000) ||
-    !ok(p.tonemap?.vignette, 0, 1)
+    !ok(p.tonemap?.vignette, 0, 1) ||
+    (p.tonemap.curve !== undefined && !CURVES.includes(p.tonemap.curve))
   )
     throw new RangeError(
-      'Invalid scene preset; give a day preset, fog 0..1, bloom strength 0..4 and threshold >= 0, and tonemap exposure -16..16, contrast 0..4, temperature 1667..25000 and vignette 0..1.',
+      'Invalid scene preset; give a day preset, fog 0..1, bloom strength 0..4 and threshold >= 0, and tonemap exposure -16..16, contrast 0..4, temperature 1667..25000, vignette 0..1 and a curve of agx, acescg, neutral, reinhard, cineon or linear (or none).',
     );
   return p;
 };
@@ -178,6 +184,8 @@ export class PresetScene implements Disposable {
     this.sky.options.fog = this.fog(p.fog);
     Object.assign(this.bloom.options, p.bloom);
     Object.assign(this.tonemap.options, p.tonemap);
+    // A preset without a curve takes Tonemap's own, not the last preset's.
+    if (p.tonemap.curve === undefined) delete this.tonemap.options.curve;
     return this;
   }
 

@@ -61,3 +61,20 @@ test('KB-SCENES-NIGHTSUN1: sunScene keeps the sun where it is and gives a night 
   assert.throws(() => sunScene(0, 91), RangeError);
   assert.throws(() => sunScene(Number.NaN, 0), RangeError);
 });
+
+test('a scene preset may name its display curve, checked before anything is attached (KB-SCENES-TVTONE1)', () => {
+  for (const name of scenePresetNames) assert.equal(SCENE_PRESETS[name].tonemap.curve, undefined, name);
+  const engine = {
+      use() {
+        throw new Error('attached');
+      },
+    },
+    curve = (c) => ({ ...SCENE_PRESETS.noon, tonemap: { ...SCENE_PRESETS.noon.tonemap, curve: c } });
+  assert.throws(() => PresetScene.attach(engine, curve('filmic')), /Invalid scene preset.*curve of agx/);
+  // A valid curve passes the check and reaches the attach.
+  for (const c of ['agx', 'neutral', 'linear'])
+    assert.throws(
+      () => PresetScene.attach(engine, curve(c)),
+      (e) => !/Invalid scene preset/.test(e.message),
+    );
+});

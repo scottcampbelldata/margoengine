@@ -6,7 +6,7 @@
 import { EngineKernel, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { Bloom, PostStack } from "@margoengine/post";
-import { Tonemap } from "@margoengine/tonemap";
+import { Tonemap, TonemapCurve } from "@margoengine/tonemap";
 
 export class PresetScene implements Disposable {
     readonly sky: Sky;
@@ -30,6 +30,7 @@ export interface ScenePreset {
         readonly threshold: number;
     };
     readonly tonemap: {
+        readonly curve?: TonemapCurve;
         readonly exposure: number;
         readonly contrast: number;
         readonly temperature: number;

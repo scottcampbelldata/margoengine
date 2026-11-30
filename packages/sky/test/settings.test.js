@@ -36,7 +36,7 @@ function block(options) {
 
 test('every row is well formed and names are unique', () => {
   assert.equal(byName.size, SKY_SETTINGS.length);
-  assert.equal(SKY_SETTINGS.length, 172);
+  assert.equal(SKY_SETTINGS.length, 173);
   for (const s of SKY_SETTINGS) {
     assert.ok(typeof s.about === 'string' && s.about.length > 10, s.name);
     assert.ok(['number', 'color', 'choice', 'gradient'].includes(s.kind), s.name);
@@ -249,16 +249,32 @@ test("the named looks are only row values, all in range, and each passes the sky
   }
 });
 
-test('every row says whether it can change every frame: only the model rebuilds', () => {
+test('every row says whether it can change every frame: only the model and the display curve rebuild', () => {
   for (const s of SKY_SETTINGS) assert.equal(typeof s.live, 'boolean', s.name);
   assert.deepEqual(
     SKY_SETTINGS.filter((s) => !s.live).map((s) => s.name),
-    ['model'],
+    ['model', 'tonemap.curve'],
   );
   assert.deepEqual(
     SKY_LIVE_SETTINGS.map((s) => s.name),
-    SKY_SETTINGS.filter((s) => s.name !== 'model').map((s) => s.name),
+    SKY_SETTINGS.filter((s) => s.live).map((s) => s.name),
   );
+});
+
+test('tonemap.curve: null keeps the Tonemap curve, a value writes it, anything else throws (KB-SCENES-TVTONE1)', () => {
+  const row = SKY_SETTINGS.find((s) => s.name === 'tonemap.curve');
+  assert.equal(row.default, null);
+  assert.equal(row.nullable, true);
+  assert.deepEqual(row.choices, ['neutral', 'agx', 'acescg', 'reinhard', 'cineon', 'linear']);
+  const tonemap = new Tonemap({ curve: 'agx' });
+  // A shot's sky rows without the curve leave the curve a look family gave.
+  applySkySettings({ sky: new Sky({}), tonemap }, { 'tonemap.exposure': 1 });
+  assert.equal(tonemap.options.curve, 'agx');
+  applySkySettings({ sky: new Sky({}), tonemap }, { 'tonemap.curve': null });
+  assert.equal(tonemap.options.curve, 'agx');
+  applySkySettings({ sky: new Sky({}), tonemap }, { 'tonemap.curve': 'linear' });
+  assert.equal(tonemap.options.curve, 'linear');
+  assert.throws(() => applySkySettings({ sky: new Sky({}), tonemap }, { 'tonemap.curve': 'filmic' }), RangeError);
 });
 test('the messages name the sky and its entry', () => {
   const sky = new Sky({});

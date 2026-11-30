@@ -50,8 +50,8 @@ export type SkySettingGroup =
 /**
  * One control: the shared row shape (`@margoengine/sky/settings` is its model) with the sky's groups, plus `live`: true
  * when it can change every frame without creating a pipeline, buffer or texture, so it can be keyed over a shot.
- * Only `model` is not live (a new model compiles the sky, fog, reflection and lighting shaders again). A live row costs
- * one compile the first time it leaves its default, and again on the way back, for these: any `look.*` or
+ * Only `model` and `tonemap.curve` are not live (a new model compiles the sky, fog, reflection and lighting shaders
+ * again; a curve to or from a classic one compiles the Tonemap). A live row costs one compile the first time it leaves its default, and again on the way back, for these: any `look.*` or
  * `atmosphere.*` row (the air block), `groundAlbedo` (the multiple-scattering passes), and the `tonemap.temperature`,
  * `tonemap.tint`, `tonemap.contrast`, `grade.saturation`, `grade.lift`, `grade.gamma` and `grade.gain` rows (their
  * colour programs). Between two values away from the default they make no pipeline, buffer or texture, so a shot keys
@@ -949,6 +949,19 @@ export const SKY_SETTINGS: readonly SkySetting[] = [
     'Brightness of the sky: its backdrop, haze and the light its map gives surfaces.',
   ),
   n('tonemap.exposure', 'exposure', 0, -16, 16, 0.1, 'stops', 'Brightness of the whole frame (Tonemap).'),
+  // Null by default: the Tonemap keeps the curve it has (its own 'neutral', or the one a look family or scene gave it),
+  // so a shot's sky rows never undo a family's curve. Not live: to or from a classic curve compiles (as the tonemap row).
+  {
+    ...choice(
+      'tonemap.curve',
+      'exposure',
+      ['neutral', 'agx', 'acescg', 'reinhard', 'cineon', 'linear'],
+      "Display curve (Tonemap): 'neutral' Khronos PBR Neutral, 'agx' AgX, 'acescg' ACES fitted, or the classic 'reinhard', 'cineon' and 'linear'. Null keeps the Tonemap's own.",
+      false,
+    ),
+    default: null,
+    nullable: true,
+  },
   n(
     'tonemap.temperature',
     'grade',
@@ -969,7 +982,7 @@ export const SKY_SETTINGS: readonly SkySetting[] = [
 /** The rows that can change every frame (everything but `model`), for keying over a shot. */
 // The fog option's keys the table writes: one per fog row.
 const FOG_KEYS = SKY_SETTINGS.filter((s) => s.name.startsWith('fog.')).map((s) => s.name.slice(4));
-/** The sky settings that can change every frame, that is every row except `model`. */
+/** The sky settings that can change every frame, that is every row except `model` and `tonemap.curve`. */
 export const SKY_LIVE_SETTINGS: readonly SkySetting[] = liveSettings(SKY_SETTINGS) as SkySetting[];
 const BY_NAME = settingIndex(SKY_SETTINGS) as Map<string, SkySetting>;
 /** Every setting at its default, as a fresh object to edit (a slider panel's state). */
@@ -1257,7 +1270,8 @@ export function applySkySettings(targets: SkySettingTargets, values: SkySettingV
     }
     // Tonemap and Grade take every value; the sky's parts only what moved.
     if (head) {
-      if (head === 'tonemap' || head === 'grade' || !sameSettingValue(v, s.default))
+      // A null tonemap or grade row (the curve's default) leaves the option as the Tonemap has it.
+      if (head === 'tonemap' || head === 'grade' ? v !== null : !sameSettingValue(v, s.default))
         parts[head][s.name.slice(dot + 1)] = copySettingValue(v);
     } else if (sameSettingValue(v, s.default)) delete o[s.name];
     else o[s.name] = copySettingValue(v);

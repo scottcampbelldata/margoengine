@@ -130,7 +130,7 @@ export const SKY_LOOKS: {
         readonly model: 'bruneton';
         readonly 'look.zenithStrength': 0.35;
         readonly 'look.horizonStrength': 0.3;
-        readonly 'look.sunDiscSize': 2.2;
+        readonly 'look.sunDiscSize': number;
         readonly 'look.sunDiscSoftness': 0.6;
         readonly 'look.cloudDensity': 1.2;
         readonly 'volumetric.steps': 96;
