@@ -13,15 +13,15 @@
 // It also measures the flames' shape on the last frame, below.
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const MAX_RISE = 24;
-const ctx = await openBrowser({ startPath: '/packages/sky/test/fire-base-check.html', port: 'free' });
+const ctx = await openBrowser({ startPath: '/packages/sky/test/fire-base-check.html', openPath: BLANK, port: 'free' });
 const errors = [];
 ctx.page.on('pageerror', (e) => errors.push(e.message));
 try {
   await ctx.page.setViewportSize({ width: 1920, height: 1080 });
-  await ctx.page.reload();
+  await ctx.page.goto(new URL('/packages/sky/test/fire-base-check.html', ctx.page.url()).href);
   await ctx.page.waitForFunction(() => window.ready, null, { timeout: 60000 });
   const r = await ctx.page.evaluate(() => window.check.run());
   // The last frame, to look at when the rise fails.

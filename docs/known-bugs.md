@@ -1966,7 +1966,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** scripts/test-views-browser.mjs picks the pass with more than one colour attachment.
 - **Regression:** the control itself; `check:views` passes on Edge and native Firefox 161.0.
 
-### Open 2026-11-29: the start-page wait cannot tell a quiet page from a started one (KB-FF-NAVQUIET1, scripts; found by KB5076)
+### Fixed 2026-11-29: the start-page wait cannot tell a quiet page from a started one (KB-FF-NAVQUIET1, scripts; found by KB5076)
 
 - **Repro:** native Firefox 161.0, `npm run test:orrery`: 2 of 6 traced runs failed on a console error "Error" about
   600 ms in. Traced: the first page.goto was called at 585 ms, the start page asked for `orrery.glb` at 997 ms and the
@@ -1975,13 +1975,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** scripts/support/start-settle.js (KB-FF-NAVIMPORT3, KB-FF-NAVFETCH1) takes 250 ms without a script or
   download in flight as "settled". A starting page can spend longer than that on GPU work alone (adapter, device,
   shaders) and then load more.
-- **Fixed so far:** `test:orrery` and `test:storm-light` open every browser on a page with no app
-  (`openPath: '/tests/modern-game.html'`), so nothing is left half started.
-- **Open:** a text scan finds about 120 other checks that open `openBrowser({ startPath })` on their app and navigate before any
-  wait; each can lose this race on Firefox. The fix is the same `openPath` in each, or openBrowser opening on the blank
-  page by default for them, with a check that catches a new one.
-- **Regression:** tests/start-settle.test.js "the orrery and storm-light checks open every browser on a page with no
-  app"; `test:orrery` 6 of 6 and `test:storm-light` 3 of 3 on Firefox 161.
+- **Fix:** a check that navigates before it waits opens its browser on `BLANK` (scripts/browser.js, a page with no
+  script) with `openPath: BLANK`, so nothing is left half started: `test:orrery`, `test:storm-light`, and 86 calls in
+  86 other checks, plus packages/quality/test/browser-check.mjs, which left its measuring start page after two
+  `page.evaluate` calls. Checks that took their later addresses from `page.url()`, reloaded, or used the start page in
+  their first loop pass now navigate to their page by its path. openBrowser's default stays: about 900 other checks
+  use the start page it loads.
+- **Regression:** tests/start-settle.test.js "every check that navigates before it waits opens its browser on a page
+  with no app" (scripts/support/navigate-first.mjs reads each call's syntax tree; before the fix it named 86 calls);
+  `test:orrery` 6 of 6 and `test:storm-light` 3 of 3 on Firefox 161.
+- **Limit of the scan:** it reads one file at a time, in source order, and counts any other use of the page
+  (`evaluate`, `locator`) as using the start page, so a navigation that follows one of those without a real wait is
+  not named.
 
 ### Fixed 2026-11-29: the orrery's Pause button moved every frame while time ran on Firefox (KB-ORRERY-PAUSEJITTER1, examples/orrery; found by KB5076)
 

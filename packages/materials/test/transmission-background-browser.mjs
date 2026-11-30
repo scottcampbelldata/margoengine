@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
 const records = [];
@@ -8,6 +8,7 @@ await mkdir('test-results/batch184', { recursive: true });
 for (const compat of [false, true]) {
   const browser = await openBrowser({
     startPath: '/packages/materials/test/transmission-background.html',
+    openPath: BLANK,
     port: 5268,
     compat,
   });
@@ -16,7 +17,9 @@ for (const compat of [false, true]) {
   page.on('pageerror', (e) => errors.push(e.message));
   try {
     for (const single of [false, true]) {
-      if (single) await page.goto('http://127.0.0.1:5268/packages/materials/test/transmission-background.html?single');
+      await page.goto(
+        `http://127.0.0.1:5268/packages/materials/test/transmission-background.html${single ? '?single' : ''}`,
+      );
       await page.waitForFunction(() => window.backgroundFixture);
       const capture = async (options, label) => {
         await page.evaluate((o) => window.backgroundFixture.render(o), options);

@@ -16,7 +16,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import {
   closedFormAlbedoCommit,
   closedFormAlbedoWGSL,
@@ -100,7 +100,7 @@ try {
     report = { reference: previous.revision, checks: [], failures: [] },
     fail = (message) => report.failures.push(message);
   assert.notEqual(previous.text, shipped.text, `${previous.revision} is the shipped fit`);
-  browser = await openBrowser({ startPath: '/tests/sheen-albedo.html', port });
+  browser = await openBrowser({ startPath: '/tests/sheen-albedo.html', openPath: BLANK, port });
   const page = browser.page,
     pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));

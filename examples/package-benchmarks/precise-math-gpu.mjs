@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { cpuLoad, waitForQuiet } from '../../scripts/quiet-gate.mjs';
 import { acPower } from './parts/power.mjs';
 import { median as nearestMedian } from '../../scripts/lib/percentile.mjs';
@@ -48,7 +48,11 @@ try {
 }
 report.cpuLoadAtStart = cpuLoad();
 
-const context = await openBrowser({ startPath: '/examples/package-benchmarks/precise-math-gpu.html', port: 'free' }),
+const context = await openBrowser({
+    startPath: '/examples/package-benchmarks/precise-math-gpu.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page, hardware } = context,
   pageErrors = [];
 report.hardware = hardware.webgpu;
@@ -58,7 +62,7 @@ page.on('pageerror', (e) => pageErrors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error') pageErrors.push(m.text());
 });
-const url = page.url();
+const url = new URL('/examples/package-benchmarks/precise-math-gpu.html', page.url()).href;
 const fresh = async () => {
   await page.goto(url);
   await page.waitForFunction(() => window.ready === true);

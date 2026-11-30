@@ -520,6 +520,13 @@ export function noAdapterReason(engine, hardware, { softwareAdapterOk = false, a
   return `${NO_WEBGPU_ADAPTER}: the browser gave no WebGPU adapter (requestAdapter answered null, or navigator.gpu is missing; WebGL renderer ${JSON.stringify(hardware?.webglRenderer ?? null)}; ${hardware?.userAgent ?? 'no user agent'}). The GPU process failed to start or was lost: look for a GPU driver reset (Windows event 4101) or a browser update swapping its files during the launch (docs/known-bugs.md, KB-C34i)`;
 }
 
+/**
+ * A page with no app, for `openPath` in a check that navigates before it waits for its start page: a quiet quarter
+ * second is no proof a page has started, so leaving one can cut off what it loads later (KB-FF-NAVQUIET1).
+ * scripts/support/navigate-first.mjs finds a check that needs it.
+ */
+export const BLANK = '/tests/modern-game.html';
+
 export async function openBrowser({
   browserName = 'chromium',
   channel,

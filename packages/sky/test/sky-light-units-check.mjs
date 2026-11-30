@@ -11,9 +11,9 @@
 // 2026-11-17 the map stayed in the sky's own units (shares 0.61 and 0.56 at intensity 1, 0.34 and 0.30 at 3), so the
 // sky lit level ground 1.3 to 1.5 times as much as the sun and a brighter sun only diluted it (KB-SKY-SUNUNITS1).
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const port = 5234,
-  context = await openBrowser({ startPath: '/packages/sky/test/sky-light-units-check.html', port }),
+  context = await openBrowser({ startPath: '/packages/sky/test/sky-light-units-check.html', openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

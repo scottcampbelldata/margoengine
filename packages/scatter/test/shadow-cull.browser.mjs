@@ -12,11 +12,15 @@
 // Apple GPU that point follows how the GPU's hidden surface removal batched a tile, which varies from frame to frame
 // under this much geometry (docs/limits.md, "Apple GPUs: centroid varyings"). Shadow maps and frames still match exactly.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
-const context = await openBrowser({ startPath: '/packages/scatter/test/shadow-cull.html', port: 'free' }),
+const context = await openBrowser({
+    startPath: '/packages/scatter/test/shadow-cull.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -46,7 +50,7 @@ function planes(m) {
 await runSuite(
   async () => {
     console.log('adapter', JSON.stringify(hardware.webgpu));
-    const start = page.url(),
+    const start = new URL('/packages/scatter/test/shadow-cull.html', page.url()).href,
       results = {};
     for (const scene of ['scatter', 'blades', 'tiles']) {
       await page.goto(scene === 'blades' ? `${start}?exact` : start);

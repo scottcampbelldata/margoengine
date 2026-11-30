@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { openBrowser } from '../browser.js';
+import { BLANK, openBrowser } from '../browser.js';
 import { prepareScene } from './scene.mjs';
 import { referenceCase } from './cases.mjs';
 import { pictureError, assertBudget } from './compare.mjs';
@@ -43,15 +43,17 @@ if (process.argv.includes('--measure'))
     likeForLike ? !JSON.parse(readFileSync(baselinePath, 'utf8')).likeForLike : !existsSync(baselinePath),
     '--measure cannot replace an established budget',
   );
-const context = await openBrowser({ startPath: '/scripts/reference-rendering/margo.html', port: 'free' });
+const context = await openBrowser({
+  startPath: '/scripts/reference-rendering/margo.html',
+  openPath: BLANK,
+  port: 'free',
+});
 const { page } = context;
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 try {
-  if (likeForLike) {
-    await page.addInitScript(installViewerTransfer, { source: SRGB_ENCODE, replacement: GAMMA_22 });
-    await page.reload();
-  }
+  if (likeForLike) await page.addInitScript(installViewerTransfer, { source: SRGB_ENCODE, replacement: GAMMA_22 });
+  await page.goto(new URL('/scripts/reference-rendering/margo.html', page.url()).href);
   await page.setViewportSize({ width: SETTINGS.width, height: SETTINGS.height });
   await page.waitForFunction(() => window.referenceMargo, null, { timeout: 30000 });
   const native = await page.evaluate(

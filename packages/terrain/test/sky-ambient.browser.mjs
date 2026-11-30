@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
@@ -20,6 +20,7 @@ const MAX_SHARE = 0.001,
 // This fixture selects both backends itself; the outer forced-backend shim must not replace its native baseline.
 const context = await openBrowser({
     startPath: '/packages/terrain/test/sky-ambient.html',
+    openPath: BLANK,
     port: 'free',
     compat: false,
   }),

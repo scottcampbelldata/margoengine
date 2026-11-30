@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 
 process.chdir(fileURLToPath(new URL('..', import.meta.url)));
 const startedAt = new Date().toISOString();
@@ -50,6 +50,7 @@ const softwareArgs = [
 const args = process.env.BROWSER_ARGS ? JSON.parse(process.env.BROWSER_ARGS) : softwareArgs;
 const app = await openBrowser({
   startPath: '/tests/modern.html',
+  openPath: BLANK,
   port: 5208,
   args,
   aliases: { '@margoengine/kinematics-constraints': resolve('packages/kinematics-constraints/dist/index.js') },

@@ -5,13 +5,13 @@
 // (`--compat` runs the page on the WebGL2 compatibility layer).
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 
 const compat = process.argv.includes('--compat');
 const port = 5231;
 const path = '/examples/physics-breakable.html';
-const { page, close } = await openBrowser({ startPath: path, port });
+const { page, close } = await openBrowser({ startPath: path, openPath: BLANK, port });
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {

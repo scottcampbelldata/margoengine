@@ -1,15 +1,15 @@
 ﻿import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
-const browser = await openBrowser({ startPath: '/packages/ui/tests/image.html', port: 'free' }),
+const browser = await openBrowser({ startPath: '/packages/ui/tests/image.html', openPath: BLANK, port: 'free' }),
   { page } = browser;
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
 page.setDefaultTimeout(60000);
 try {
   for (const preview of [false, true]) {
-    if (preview) await page.goto(page.url().split('?')[0] + '?preview');
+    await page.goto(new URL(`/packages/ui/tests/image.html${preview ? '?preview' : ''}`, page.url()).href);
     await page.waitForFunction(() => window.imageTest);
     // Preview loads its painter lazily. Wait for a submitted UI draw, rather than assuming two frames load it.
     await page.waitForFunction(() => {

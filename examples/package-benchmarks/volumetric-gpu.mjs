@@ -12,7 +12,7 @@
 //    scripts/quiet-gate.mjs (labelled diagnostic when the machine did not get quiet).
 // Writes test-results/volumetric-gpu.json (with --record, the tracked results/volumetric-gpu.json) and frames to test-results/volumetric-*.png.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { waitForQuiet } from '../../scripts/quiet-gate.mjs';
 import { decodePNG } from '../../tests/support/png.js';
 import { powerOnlineText as ac } from './parts/power.mjs';
@@ -22,7 +22,7 @@ const powerBefore = ac();
 assert.notEqual(powerBefore, 'False', 'measure on AC power only');
 const timing = !process.argv.includes('--no-timing'),
   port = 5231;
-const context = await openBrowser({ startPath: '/examples/package-benchmarks/volumetric.html', port }),
+const context = await openBrowser({ startPath: '/examples/package-benchmarks/volumetric.html', openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

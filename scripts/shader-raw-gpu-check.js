@@ -7,7 +7,7 @@
 // image. Feature off (plugin detached, nothing visible, stack removed) leaves every pixel unchanged.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 
 const W = 320,
@@ -17,7 +17,7 @@ const W = 320,
 let browser;
 try {
   await mkdir(out, { recursive: true });
-  browser = await openBrowser({ startPath: '/tests/shader-raw.html', port });
+  browser = await openBrowser({ startPath: '/tests/shader-raw.html', openPath: BLANK, port });
   const page = browser.page,
     pageErrors = [],
     checks = [],
@@ -100,7 +100,7 @@ try {
   };
 
   for (samples of [4, 1]) {
-    if (samples === 1) await page.goto(`http://127.0.0.1:${port}/tests/shader-raw.html?samples=1`);
+    await page.goto(`http://127.0.0.1:${port}/tests/shader-raw.html${samples === 1 ? '?samples=1' : ''}`);
     await page.waitForFunction(() => window.rawFixture);
     // Feature off: no plugin, then the plugin with nothing visible, then detached again.
     const none = await show('none', 'none');

@@ -8,7 +8,7 @@
 //    the light darkens, agree between the two within a small margin (the imposter is a baked picture of the mesh, not
 //    the mesh, so they are not equal pixel for pixel). Before the fix the imposters kept their own light, ratio 1.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
@@ -16,7 +16,7 @@ const compat = process.argv.includes('--compat'),
   only = process.argv.find((a) => a.startsWith('--light='))?.slice(8),
   path = (kind, light) =>
     `/packages/scatter/test/imposter-light.html?kind=${kind}&light=${light}${compat ? '&compat' : ''}`,
-  context = await openBrowser({ startPath: path('none', 'open'), port: 'free' }),
+  context = await openBrowser({ startPath: path('none', 'open'), openPath: BLANK, port: 'free' }),
   { page, hardware } = context,
   origin = new URL(page.url()).origin,
   pageErrors = [];

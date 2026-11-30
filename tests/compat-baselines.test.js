@@ -19,6 +19,7 @@ for (const driver of [
     let opened = 0;
     t.mock.module('../scripts/browser.js', {
       namedExports: {
+        BLANK: '/tests/modern-game.html',
         openBrowser: async (options) => {
           opened++;
           assert.equal(options.compat, false, 'the native baseline explicitly opts out of the outer shim');

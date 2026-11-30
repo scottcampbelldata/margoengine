@@ -6,8 +6,8 @@
 // @margoengine/cutscene/seek and draws one live frame; C draws one frame with no seek. The HDR scene captures of A and
 // B must be equal float for float; C must differ (the restart a film cut showed before the seek).
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
-const context = await openBrowser({ startPath: '/packages/sky/test/seek-check.html', port: 5223 }),
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
+const context = await openBrowser({ startPath: '/packages/sky/test/seek-check.html', openPath: BLANK, port: 5223 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

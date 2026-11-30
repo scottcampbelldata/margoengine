@@ -6,8 +6,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { settleStartPage, QUIET_MS, FETCH_MS } from '../scripts/support/start-settle.js';
+import { navigateFirst } from '../scripts/support/navigate-first.mjs';
+import { BLANK } from '../scripts/browser.js';
 
 function fakePage() {
   const page = new EventEmitter(),
@@ -115,17 +119,53 @@ test('images and media do not hold the start page', async () => {
 });
 
 // KB-FF-NAVQUIET1: a quiet quarter second is no proof a page has started (the orrery asks for its model 400 ms in,
-// after the GPU setup), so a check that navigates at once opens on a page with no app.
-test('the orrery and storm-light checks open every browser on a page with no app', () => {
-  for (const name of ['orrery', 'storm-light']) {
-    const source = readFileSync(new URL(`../scripts/${name}-browser-test.mjs`, import.meta.url), 'utf8');
-    const calls = source.match(/openBrowser\(\{[^}]*\}\)/g);
-    assert.equal(calls.length, 2, name);
-    for (const call of calls) assert.match(call, /openPath: BLANK/, name);
-    assert.ok(source.includes("const BLANK = '/tests/modern-game.html';"), name);
+// after the GPU setup), so a check that navigates before it waits opens on a page with no app.
+const root = new URL('../', import.meta.url);
+const runsScripts = (path) => {
+  const file = new URL(`.${path}${path.endsWith('/') ? 'index.html' : ''}`, root);
+  if (!file.pathname.endsWith('.html')) return false;
+  return !existsSync(file) || /<script/.test(readFileSync(file, 'utf8'));
+};
+
+test('every check that navigates before it waits opens its browser on a page with no app', () => {
+  const files = execFileSync(
+    'git',
+    ['grep', '-lF', 'openBrowser(', '--', '*.js', '*.mjs', '*.cjs', '*.ts', '*.tsx'],
+    { cwd: fileURLToPath(root), encoding: 'utf8' },
+  )
+    .split('\n')
+    .filter(Boolean)
+    // openBrowser itself, and the suite that drives it against a stand-in browser.
+    .filter((file) => file !== 'scripts/browser.js' && file !== 'tests/browser-startup.test.js');
+  assert.ok(files.length > 500, `${files.length} files open a browser`);
+  const problems = files.flatMap((file) =>
+    navigateFirst(readFileSync(new URL(file, root), 'utf8'), file, runsScripts).map(
+      (p) => `${file}:${p.line} opens ${p.openPath} and calls ${p.action} first; add openPath: BLANK`,
+    ),
+  );
+  assert.deepEqual(problems, []);
+  assert.equal(runsScripts(BLANK), false, 'the page the checks open on has no script to cut off');
+});
+
+test('the scan sees a navigation made directly, through a helper or by a caller, and allows a wait or a blank page', () => {
+  const scan = (source) => navigateFirst(source, 'check.mjs', (path) => path !== '/blank.html').map((p) => p.action);
+  const lines = (...source) => scan(source.join('\n'));
+  const open = "const b = await openBrowser({ startPath: '/app.html' });";
+  assert.deepEqual(lines(open, "b.page.on('pageerror', log);", 'await b.page.goto(url);'), ['goto']);
+  assert.deepEqual(lines(open, 'await b.page.addInitScript(f);', 'await b.page.reload();'), ['reload']);
+  assert.deepEqual(lines('await openBrowser();', 'await page.goto(url);'), ['goto'], 'the default start page');
+  assert.deepEqual(lines('await openBrowser({ startPath });', 'await page.goto(url);'), ['goto'], 'a computed path');
+  // A helper counts where it is called, not where it is declared.
+  const load = 'const load = async () => { await b.page.goto(url); };';
+  assert.deepEqual(lines(open, load, 'await load();'), ['goto']);
+  assert.deepEqual(lines(open, load, 'await b.page.waitForFunction(ready);', 'await load();'), []);
+  const start = "function start() { return openBrowser({ startPath: '/app.html' }); }";
+  assert.deepEqual(lines(start, 'const b = await start();', 'b.page.goto(u);'), ['goto']);
+  assert.deepEqual(lines(open, 'await b.page.waitForFunction(ready);', 'await b.page.goto(url);'), []);
+  for (const openPath of ['BLANK', "'/blank.html'"]) {
+    const call = `await openBrowser({ startPath: '/app.html', openPath: ${openPath} });`;
+    assert.deepEqual(lines(call, 'await page.goto(url);'), [], openPath);
   }
-  const blank = readFileSync(new URL('modern-game.html', import.meta.url), 'utf8');
-  assert.doesNotMatch(blank, /<script/, 'the page the checks open on has no script to cut off');
 });
 
 test('a navigation around page.goto that aborts a start-page script is recorded for close', async () => {

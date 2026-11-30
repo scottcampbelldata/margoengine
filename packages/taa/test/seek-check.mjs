@@ -5,9 +5,9 @@
 // and draws P + 1 (P = 53, ln 255 / ln(1 / 0.9) rounded up); C draws P + 1 with no seek. A and B must share the jitter
 // phase and their resolved LDR frames must differ by at most 1 level of 255 in every channel.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5393/packages/taa/test/seek-check.html',
-  context = await openBrowser({ startPath: '/packages/taa/test/seek-check.html', port: 5393 }),
+  context = await openBrowser({ startPath: '/packages/taa/test/seek-check.html', openPath: BLANK, port: 5393 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

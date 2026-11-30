@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 // npm runs this from packages/sciviz; Vite must serve the repository in either invocation.
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -64,7 +64,7 @@ async function monitor(path) {
 }
 
 async function run(compat) {
-  const context = await openBrowser({ startPath: '/packages/sciviz/tests/sciviz.html', port: 'free', compat });
+  const context = await openBrowser({ startPath: '/packages/sciviz/tests/sciviz.html', openPath: BLANK, port: 'free', compat });
   const { page, hardware } = context;
   // Deterministic deadline expiry: preserve real timers, but retain each timeout's controller in this test page.
   await page.addInitScript(() => {

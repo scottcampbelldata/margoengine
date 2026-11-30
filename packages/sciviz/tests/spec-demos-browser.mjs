@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { writeFile, mkdir } from 'node:fs/promises';
 import { specCapturePlugin } from './spec-capture-plugin.mjs';
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
@@ -15,6 +15,7 @@ const backends =
 for (const compat of backends) {
   const browser = await openBrowser({
     startPath: '/packages/sciviz/tests/sciviz.html',
+    openPath: BLANK,
     port: 'free',
     compat,
     plugins: [specCapturePlugin()],

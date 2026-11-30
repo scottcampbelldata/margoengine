@@ -7,7 +7,7 @@
 // (stylizedNight's body replaced by `return vec3(footprint)`) [0,2,0]. Only a call to the full stylizedNight body in a
 // branch the frame never takes moves the live cloud arithmetic; the emitted shared code is identical
 // (test/compat-night-glsl.test.js). Native WebGPU passes the same meadow comparison (browser-check.mjs).
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { Sky } from '../dist/base.js';
 import { bruneton } from '../dist/bruneton.js';
 import { clouds } from '../dist/clouds.js';
@@ -25,7 +25,7 @@ const code = new Sky({ model: 'bruneton' }, { bruneton, clouds, lighting, night 
     trivialNight: () =>
       NIGHT.replace(/(vec3 qstylizedNight\(vec3 (\w+), float (\w+)\) \{\n)[\s\S]*?\n\}\n/, '$1  return vec3($3);\n}\n'),
   };
-const context = await openBrowser({ startPath: '/packages/sky/test/browser-check.html', port: 5219 }),
+const context = await openBrowser({ startPath: '/packages/sky/test/browser-check.html', openPath: BLANK, port: 5219 }),
   { page } = context;
 try {
   for (const [name, patch] of Object.entries(variants)) {

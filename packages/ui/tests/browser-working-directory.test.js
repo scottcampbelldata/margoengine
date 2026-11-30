@@ -11,7 +11,7 @@ for (const name of readdirSync(directory).filter((name) => name.endsWith('-brows
     const driver = new URL(name, directory).href;
     const probe = `
       import { mock } from 'node:test';
-      mock.module(${JSON.stringify(browser)}, { namedExports: { openBrowser: async () => {
+      mock.module(${JSON.stringify(browser)}, { namedExports: { BLANK: '/tests/modern-game.html', openBrowser: async () => {
         console.log(JSON.stringify(process.cwd()));
         throw new Error('ui-browser-root-probe');
       } } });

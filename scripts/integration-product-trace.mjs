@@ -1,7 +1,7 @@
 // Reproduce J6's centre-texel diagnosis without changing a shader, sampler or assertion.
 import { createHash } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { runScene } from './support/composition-run.mjs';
 
 function traceProduct() {
@@ -221,6 +221,7 @@ for (const [backend, compat, args] of [
 ]) {
   const browser = await openBrowser({
     startPath: '/examples/test-pages/integration-product.html',
+    openPath: BLANK,
     port: 'free',
     compat,
     args,
@@ -237,7 +238,7 @@ for (const [backend, compat, args] of [
         );
       await route.fulfill({ response, body });
     });
-    await browser.page.reload();
+    await browser.page.goto(new URL('/examples/test-pages/integration-product.html', browser.page.url()).href);
     await browser.page.waitForFunction(() => !!window.integration, null, { timeout: 60_000 });
     const result = await runScene(
       () =>

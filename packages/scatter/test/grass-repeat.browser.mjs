@@ -7,11 +7,15 @@
 // alpha to coverage; at one sample they blend as before and repeat too.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 
 const LOADS = 4;
-const context = await openBrowser({ startPath: '/packages/scatter/test/grass-repeat.html', port: 'free' }),
+const context = await openBrowser({
+    startPath: '/packages/scatter/test/grass-repeat.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

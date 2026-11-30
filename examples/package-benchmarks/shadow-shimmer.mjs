@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { decodePNG } from '../../tests/support/png.js';
 import { acPower } from './parts/power.mjs';
 
@@ -35,14 +35,18 @@ if (!deferSpeedEntry(import.meta.url, 'examples/package-benchmarks/shadow-shimme
   };
   let context;
   try {
-    context = await openBrowser({ startPath: '/examples/package-benchmarks/shadow-shimmer.html', port: 5212 });
+    context = await openBrowser({
+      startPath: '/examples/package-benchmarks/shadow-shimmer.html',
+      openPath: BLANK,
+      port: 5212,
+    });
     const { page } = context;
     report.hardware = context.hardware;
     if (low)
       await page.addInitScript(() => {
         globalThis.margoLow = 1;
-      }),
-        await page.reload();
+      });
+    await page.goto(new URL('/examples/package-benchmarks/shadow-shimmer.html', page.url()).href);
     await page.waitForFunction(() => window.ready, null, { timeout: 30000 });
     const set = async (state) => {
       const r = await page.evaluate((s) => window.shimmer.set(s), state);

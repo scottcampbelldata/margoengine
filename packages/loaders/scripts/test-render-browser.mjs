@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
 const half = (h) => {
   const s = h & 0x8000 ? -1 : 1,
@@ -14,6 +14,7 @@ const report = { checks: [], samples: [] };
 for (const samples of [1, 4]) {
   const h = await openBrowser({
     startPath: `/packages/loaders/tests/render-browser.html?samples=${samples}`,
+    openPath: BLANK,
     port: 5197,
   });
   try {
@@ -27,8 +28,8 @@ for (const samples of [1, 4]) {
         assert.notEqual(body, faulty, 'opacity fault control was not applied');
         await route.fulfill({ response, body: faulty });
       });
-      await h.page.reload();
     }
+    await h.page.goto(new URL(`/packages/loaders/tests/render-browser.html?samples=${samples}`, h.page.url()).href);
     await h.page.waitForFunction(() => window.loaderRenderFixture);
     const draw = (options) => h.page.evaluate((o) => window.loaderRenderFixture.draw(o), options);
     const actual = await draw(),

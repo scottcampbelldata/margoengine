@@ -10,7 +10,7 @@
 import { deferSpeedEntry } from '../../../scripts/support/speed-phase.mjs';
 import { existsSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 if (!deferSpeedEntry(import.meta.url, 'packages/webgl2-compat/test/perf-browser.mjs')) {
   const CONFIGS = [
@@ -32,7 +32,13 @@ if (!deferSpeedEntry(import.meta.url, 'packages/webgl2-compat/test/perf-browser.
     if (only && !only.includes(index)) continue;
     let context;
     try {
-      context = await openBrowser({ startPath: '/packages/webgl2-compat/test/perf.html', port: 'free', channel, args });
+      context = await openBrowser({
+        startPath: '/packages/webgl2-compat/test/perf.html',
+        openPath: BLANK,
+        port: 'free',
+        channel,
+        args,
+      });
     } catch (error) {
       console.log(`${label}: not available (${error.message.split('\n')[0]})`);
       continue;

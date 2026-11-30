@@ -24,13 +24,13 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
 process.chdir(fileURLToPath(new URL('../../../', import.meta.url)));
 const OFFSETS = [0, 49 * 2048, 4883 * 2048];
-const context = await openBrowser({ startPath: '/packages/terrain/test/origin.html', port: 'free' }),
+const context = await openBrowser({ startPath: '/packages/terrain/test/origin.html', openPath: BLANK, port: 'free' }),
   { page, hardware } = context;
 const base = new URL(page.url()).origin,
   pageErrors = [];

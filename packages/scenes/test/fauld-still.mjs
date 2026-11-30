@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -17,7 +17,7 @@ const w = Number(arg('w', 1280)),
   shots = arg('shots', 'fr008').split(','),
   frames = Number(arg('frames', 90)),
   port = Number(arg('port', 5321)),
-  context = await openBrowser({ startPath: '/packages/scenes/test/fauld-still.html', port }),
+  context = await openBrowser({ startPath: '/packages/scenes/test/fauld-still.html', openPath: BLANK, port }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

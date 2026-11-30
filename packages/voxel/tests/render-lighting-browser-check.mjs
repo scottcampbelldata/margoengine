@@ -15,11 +15,11 @@
 // - no WebGPU validation errors.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const path = '/packages/voxel/tests/render-lighting-browser-check.html',
   port = 5221,
-  context = await openBrowser({ startPath: path, port }),
+  context = await openBrowser({ startPath: path, openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

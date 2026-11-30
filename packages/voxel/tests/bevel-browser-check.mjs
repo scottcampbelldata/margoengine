@@ -5,7 +5,7 @@
 // Source-string tests do not replace this. A machine without navigator.gpu cannot pass it.
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 // `--samples=4` or `--samples=1` runs one sample count only, a short step on a thermally limited machine (package.json
 // `margo.gpuTestSteps`, item 57.1a); with no flag both run, in this order.
@@ -18,7 +18,7 @@ if (!sampleCounts.length || sampleCounts.some((n) => !SAMPLE_COUNTS.includes(n))
   );
 const path = '/packages/voxel/tests/bevel-browser-check.html',
   port = 5227,
-  context = await openBrowser({ startPath: path, port }),
+  context = await openBrowser({ startPath: path, openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

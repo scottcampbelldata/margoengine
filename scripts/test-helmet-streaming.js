@@ -2,11 +2,11 @@
 // Desktop cases force ?quality=high: the default desktop tier is light (single-sampled phone model, no detail upgrade).
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 import { installDemoLoadAudit } from './demo-load-audit.js';
 
-const browser = await openBrowser({ startPath: '/examples/flight-helmet.html', port: 5197 }),
+const browser = await openBrowser({ startPath: '/examples/flight-helmet.html', openPath: BLANK, port: 5197 }),
   page = browser.page,
   errors = [];
 page.on('pageerror', (error) => errors.push(error.message));

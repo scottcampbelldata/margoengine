@@ -4,12 +4,12 @@
 // `--dist` loads Flame from another build served under the repository (the proof that a bound fails on older code);
 // every step runs and each failure is listed, then the run exits 1. See flame-check.html for what each step measures.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const arg = (name) => (process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined),
   only = arg('--only')?.split(','),
   dist = arg('--dist'),
   url = 'http://127.0.0.1:5293/packages/vfx/test/flame-check.html' + (dist ? `?dist=${encodeURIComponent(dist)}` : ''),
-  context = await openBrowser({ startPath: '/packages/vfx/test/flame-check.html', port: 5293 }),
+  context = await openBrowser({ startPath: '/packages/vfx/test/flame-check.html', openPath: BLANK, port: 5293 }),
   { page, hardware } = context,
   pageErrors = [],
   failures = [];

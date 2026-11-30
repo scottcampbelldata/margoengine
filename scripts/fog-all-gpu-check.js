@@ -8,7 +8,7 @@
 // That relation is linear in the colour, so it holds through alpha blending, additive blending and MSAA resolve.
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 import { ensureBaseline } from './support/change-baseline.mjs';
 
@@ -28,7 +28,7 @@ try {
   const recording = baseline
     ? null
     : await ensureBaseline({ folder, key: 'baseline', script: 'scripts/fog-all-gpu-check.js' });
-  browser = await openBrowser({ startPath: '/tests/fog-all.html', port });
+  browser = await openBrowser({ startPath: '/tests/fog-all.html', openPath: BLANK, port });
   const page = browser.page,
     errors = [],
     checks = [],

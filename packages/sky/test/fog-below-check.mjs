@@ -10,10 +10,10 @@
 // fogBelowLight of its own ray, here 1 / (1 + k sin(down)) since the haze is fully opaque, so the ground darkens with
 // the angle it is seen at. The sky above the horizon is unchanged.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { fogAirLight, fogBelowLight, FOG_RAYLEIGH } from '../dist/index.js';
 const port = 5236,
-  context = await openBrowser({ startPath: '/packages/sky/test/fog-below-check.html', port }),
+  context = await openBrowser({ startPath: '/packages/sky/test/fog-below-check.html', openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

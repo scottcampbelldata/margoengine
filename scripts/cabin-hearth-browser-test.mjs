@@ -16,7 +16,7 @@
 // test-results/cabin-hearth-*.png.
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync } from 'node:fs';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 import { snowDepthAt } from '../packages/weather/dist/snow.js';
 import { invertMatrix } from '../packages/math/dist/mat4.js';
@@ -24,7 +24,7 @@ import { bounceIrradiance, setBounceScales } from '../packages/clustered/dist/bo
 import { weatheredWood } from '../packages/materials/dist/presets.js';
 
 const port = 5197,
-  ctx = await openBrowser({ startPath: '/examples/cabin-hearth/index.html?ui=0', port });
+  ctx = await openBrowser({ startPath: '/examples/cabin-hearth/index.html?ui=0', openPath: BLANK, port });
 const errors = [];
 ctx.page.on('pageerror', (e) => errors.push(e.message));
 ctx.page.on('console', (m) => {

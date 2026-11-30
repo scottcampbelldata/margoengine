@@ -16,7 +16,7 @@
 import { deferSpeedEntry } from '../../scripts/support/speed-phase.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { cpuLoad, waitForQuiet } from '../../scripts/quiet-gate.mjs';
 
 if (!deferSpeedEntry(import.meta.url, 'examples/voxel-sandbox/bench.mjs')) {
@@ -50,7 +50,7 @@ if (!deferSpeedEntry(import.meta.url, 'examples/voxel-sandbox/bench.mjs')) {
       }
     const label = quiet.diagnostic ? `DIAGNOSTIC (${quiet.reason})` : 'quiet-gate passed';
     console.log(`machine: ${label}`);
-    context = await openBrowser({ startPath: path, port });
+    context = await openBrowser({ startPath: path, openPath: BLANK, port });
     const { page, hardware } = context,
       errors = [];
     page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));

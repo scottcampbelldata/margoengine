@@ -4,10 +4,10 @@
 // between clips. Run from the repository root after building packages:
 //   node packages/humans/test/person-still.mjs
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 const port = 5321,
-  context = await openBrowser({ startPath: '/packages/humans/test/person-still.html', port }),
+  context = await openBrowser({ startPath: '/packages/humans/test/person-still.html', openPath: BLANK, port }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

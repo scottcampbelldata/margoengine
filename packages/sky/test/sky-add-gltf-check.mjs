@@ -5,9 +5,9 @@
 // of the same instant, and two fresh pages draw the same frames; then the same with a weather drive raining and the
 // clock moving 1/30 s a frame. MODEL=<http URL> checks another model (Film Studio used the Khronos Car Concept).
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const port = 5231,
-  context = await openBrowser({ startPath: '/packages/sky/test/sky-add-gltf-check.html', port }),
+  context = await openBrowser({ startPath: '/packages/sky/test/sky-add-gltf-check.html', openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

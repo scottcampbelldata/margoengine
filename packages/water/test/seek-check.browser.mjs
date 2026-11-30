@@ -7,11 +7,11 @@
 // must differ (the restart a film cut showed before the seek).
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 process.chdir(fileURLToPath(new URL('../../../', import.meta.url)));
 const url = 'http://127.0.0.1:5266/packages/water/test/seek-check.html',
-  context = await openBrowser({ startPath: '/packages/water/test/seek-check.html', port: 5266 }),
+  context = await openBrowser({ startPath: '/packages/water/test/seek-check.html', openPath: BLANK, port: 5266 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

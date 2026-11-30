@@ -4,9 +4,9 @@
 // Writing every live row each frame for 60 frames (applyVfxSettings on a smoke effect) makes no pipeline, buffer or
 // texture and no GPU error, the wind rows set the effect's wind, and a panel's values read back as written.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5272/packages/vfx/test/settings-check.html',
-  context = await openBrowser({ startPath: '/packages/vfx/test/settings-check.html', port: 5272 }),
+  context = await openBrowser({ startPath: '/packages/vfx/test/settings-check.html', openPath: BLANK, port: 5272 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 import { percentile } from './lib/percentile.mjs';
 
@@ -10,7 +10,7 @@ const allocations = process.argv.includes('--allocations');
 assert.ok(['nvidia', 'amd'].includes(vendor), 'Select a physical GPU with GPU_VENDOR and BROWSER_ARGS');
 const output = `test-results/hardware-${vendor}`;
 await mkdir(output, { recursive: true });
-const browser = await openBrowser({ startPath: '/tests/modern-wrapper.html', headless: false }),
+const browser = await openBrowser({ startPath: '/tests/modern-wrapper.html', openPath: BLANK, headless: false }),
   { page, hardware } = browser;
 const cdp = await page.context().newCDPSession(page),
   errors = [],
@@ -40,7 +40,7 @@ await page.addInitScript(() => {
   }
 });
 try {
-  await page.reload();
+  await page.goto(new URL('/tests/modern-wrapper.html', page.url()).href);
   await page.waitForFunction(() => window.wrapper);
   await page.bringToFront();
   // Hold the DevTools focused-page condition while the editor covers the test window.

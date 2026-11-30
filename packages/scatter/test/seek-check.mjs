@@ -6,9 +6,9 @@
 // draws one live frame; C draws one frame with no seek. The HDR scene captures of A and B must be equal float for
 // float; C must differ (the restart a film cut showed before the seek).
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5265/packages/scatter/test/seek-check.html',
-  context = await openBrowser({ startPath: '/packages/scatter/test/seek-check.html', port: 5265 }),
+  context = await openBrowser({ startPath: '/packages/scatter/test/seek-check.html', openPath: BLANK, port: 5265 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

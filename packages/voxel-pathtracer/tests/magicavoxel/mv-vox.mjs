@@ -2,11 +2,11 @@
 // mapping at 960 x 800 into <out-dir>/<name>-ours.png (run).
 import { readFile, writeFile } from 'node:fs/promises';
 import { basename } from 'node:path';
-import { openBrowser } from '../scripts/browser.js';
+import { BLANK, openBrowser } from '../scripts/browser.js';
 const [out, samples, ...files] = process.argv.slice(2);
 const path = '/test-results/mv-vox.html',
   port = 5264,
-  context = await openBrowser({ startPath: path, port }),
+  context = await openBrowser({ startPath: path, openPath: BLANK, port }),
   { page } = context;
 try {
   for (const f of files) {

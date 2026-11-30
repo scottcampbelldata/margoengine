@@ -12,11 +12,11 @@
 // Run by check:gpu-packages (ROOT 'test:lifecycle:browser'): npm run test:lifecycle:browser
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { compatRun, compatShim } from './support/compat-shim.js';
 
-const opened = await openBrowser({ startPath: '/tests/lifecycle-browser.html', port: 5236 }),
-  base = opened.page.url(),
+const opened = await openBrowser({ startPath: '/tests/lifecycle-browser.html', openPath: BLANK, port: 5236 }),
+  base = new URL('/tests/lifecycle-browser.html', opened.page.url()).href,
   browser = opened.page.context().browser(),
   results = { hardware: opened.hardware, checks: [], failures: [] };
 

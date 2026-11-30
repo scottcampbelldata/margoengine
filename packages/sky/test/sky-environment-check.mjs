@@ -7,9 +7,9 @@
 // the same frames (KB-GLTF-SCENESKY1), unless model.sceneSky is false. SHOT=<file.png> saves the env frame.
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const port = 5233,
-  context = await openBrowser({ startPath: '/packages/sky/test/sky-environment-check.html', port }),
+  context = await openBrowser({ startPath: '/packages/sky/test/sky-environment-check.html', openPath: BLANK, port }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

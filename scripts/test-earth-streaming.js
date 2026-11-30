@@ -1,7 +1,7 @@
 // Functional source/GPU checks; hosted cold-load and physical mobile acceptance are separate.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { installDemoLoadAudit } from './demo-load-audit.js';
 import { decodePNG } from '../tests/support/png.js';
 import { expect } from '@playwright/test';
@@ -10,6 +10,7 @@ const url = 'http://127.0.0.1:5199/packages/creative/examples/earth/';
 // The shipped Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA1).
 const browser = await openBrowser({
   startPath: '/packages/creative/examples/earth/',
+  openPath: BLANK,
   port: 5199,
   media: { reducedMotion: 'reduce' },
 });

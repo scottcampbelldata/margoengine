@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const names = (
   process.env.PROVENANCE_DEMOS ??
@@ -14,7 +14,12 @@ const backends =
       ? [true]
       : [false, true];
 for (const compat of backends) {
-  const context = await openBrowser({ startPath: '/packages/sciviz/tests/sciviz.html', port: 'free', compat });
+  const context = await openBrowser({
+    startPath: '/packages/sciviz/tests/sciviz.html',
+    openPath: BLANK,
+    port: 'free',
+    compat,
+  });
   context.page.setDefaultTimeout(120000);
   const errors = [];
   context.page.on('pageerror', (error) => errors.push(error.message));

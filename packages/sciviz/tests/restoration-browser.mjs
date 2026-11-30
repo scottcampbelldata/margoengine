@@ -3,14 +3,19 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
 await mkdir('test-results/sciviz-fixes', { recursive: true });
 const reports = [];
 const only = process.argv.find((a) => a.startsWith('--only='))?.slice(7);
 for (const compat of [false, true]) {
-  const context = await openBrowser({ startPath: '/packages/sciviz/tests/sciviz.html', port: 'free', compat });
+  const context = await openBrowser({
+    startPath: '/packages/sciviz/tests/sciviz.html',
+    openPath: BLANK,
+    port: 'free',
+    compat,
+  });
   const { page } = context;
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));

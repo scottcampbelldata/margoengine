@@ -1,7 +1,7 @@
 // Run against an existing package build.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { decodePNG } from '../tests/support/png.js';
 
 const beautyOnly = process.argv.includes('--beauty-only'),
@@ -21,6 +21,7 @@ try {
   await mkdir(output, { recursive: true });
   browser = await openBrowser({
     startPath: `/tests/section-loaded-asset.html?samples=1&shadows=${!beautyOnly}`,
+    openPath: BLANK,
     port: 5219,
   });
   report.hardware = browser.hardware;
@@ -29,8 +30,7 @@ try {
     pageErrors = [];
   page.on('pageerror', (error) => pageErrors.push(error.message));
   for (const samples of [1, 4]) {
-    if (samples === 4)
-      await page.goto(`http://127.0.0.1:5219/tests/section-loaded-asset.html?samples=4&shadows=${!beautyOnly}`);
+    await page.goto(`http://127.0.0.1:5219/tests/section-loaded-asset.html?samples=${samples}&shadows=${!beautyOnly}`);
     await page.waitForFunction(() => window.sectionLoadedAsset);
     async function capture(name, enabled, caster = true, visible = true) {
       const state = await page.evaluate(

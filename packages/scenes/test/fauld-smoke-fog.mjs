@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -16,7 +16,7 @@ const library = arg(
   ),
   out = arg('out', 'test-results/fauld-smoke-fog'),
   port = Number(arg('port', 5322)),
-  context = await openBrowser({ startPath: '/examples/fauld/index.html', port }),
+  context = await openBrowser({ startPath: '/examples/fauld/index.html', openPath: BLANK, port }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { preview } from 'vite';
 import { buildErosionConsumer, consumerRoot } from './erosion-consumer.mjs';
 import { closeAll, runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { erode } from '../dist/erosion.js';
 const root = consumerRoot;
 // The suite serves the production consumer, so it builds it itself (CPU work, before the browser): run alone, as
@@ -17,7 +17,7 @@ const errors = [],
   wasm = [];
 await runSuite(
   async () => {
-    browser = await openBrowser({ port: 'free', compat: false });
+    browser = await openBrowser({ openPath: BLANK, port: 'free', compat: false });
     browser.page.on('pageerror', (e) => errors.push(e.message));
     browser.page.on('response', (r) => {
       if (new URL(r.url()).pathname.endsWith('.wasm')) wasm.push(r);

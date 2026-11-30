@@ -4,12 +4,12 @@
 // Run from the repository root after `npm run build:packages`: node packages/culling/test/gpu/last-pass-check.mjs
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../../scripts/browser.js';
 import { decodePNG } from '../../../../tests/support/png.js';
 
 process.chdir(fileURLToPath(new URL('../../../..', import.meta.url)));
 const page0 = '/packages/culling/test/gpu/last-pass.html';
-const context = await openBrowser({ startPath: `${page0}?scene=none`, port: 5282 }),
+const context = await openBrowser({ startPath: `${page0}?scene=none`, openPath: BLANK, port: 5282 }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

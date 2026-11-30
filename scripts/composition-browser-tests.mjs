@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { pairCoverage, selectCompositionRows } from './support/composition-contracts.mjs';
 import { runScene } from './support/composition-run.mjs';
 import { showHelp } from './support/help.mjs';
@@ -25,6 +25,7 @@ if (
     for (const compat of [false, true]) {
       browser = await openBrowser({
         startPath: `/tests/composition/${rows[0].id}.html`,
+        openPath: BLANK,
         port: 'free',
         compat,
       });

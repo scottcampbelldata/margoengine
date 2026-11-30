@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 const arg = (name, fallback) =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3) ?? fallback;
@@ -23,7 +23,7 @@ const w = Number(arg('w', 640)),
     'first-flight,camp-buildings,killdevil-from-flat,flyer-on-rail,killdevil-back,landing-rail-view,surf',
   ).split(','),
   port = 5318, // its own: check-wgsl serves on 5317
-  context = await openBrowser({ startPath: '/packages/scenes/test/dune-coast-still.html', port }),
+  context = await openBrowser({ startPath: '/packages/scenes/test/dune-coast-still.html', openPath: BLANK, port }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

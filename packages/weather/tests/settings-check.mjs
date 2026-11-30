@@ -4,9 +4,13 @@
 // the sky's rain and a smoke effect) makes no pipeline, buffer or texture and no GPU error, and the sea, rain and smoke
 // follow the last values written. Smoke, ash and spray each change the frame from a load of 0, which draws the clean frame exact.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5271/packages/weather/tests/settings-check.html',
-  context = await openBrowser({ startPath: '/packages/weather/tests/settings-check.html', port: 5271 }),
+  context = await openBrowser({
+    startPath: '/packages/weather/tests/settings-check.html',
+    openPath: BLANK,
+    port: 5271,
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

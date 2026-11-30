@@ -5,10 +5,10 @@
 // default sky's horizon must match the CPU Preetham reference (preetham-reference.js) and not be pink.
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { configs } from './configs.js';
 import { preethamRGB } from './preetham-reference.js';
-const context = await openBrowser({ startPath: '/packages/sky/test/browser-check.html', port: 5211 }),
+const context = await openBrowser({ startPath: '/packages/sky/test/browser-check.html', openPath: BLANK, port: 5211 }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

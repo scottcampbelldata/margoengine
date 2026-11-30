@@ -1,9 +1,13 @@
 // Real-adapter check for CadBench on WebGPU and the WebGL2 layer (from the repository root, packages built):
 // node packages/machinery/test/bench-check.mjs
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
-const context = await openBrowser({ startPath: '/packages/machinery/test/bench-check.html', port: 'free' }),
+const context = await openBrowser({
+    startPath: '/packages/machinery/test/bench-check.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -12,7 +16,7 @@ page.on('console', (m) => {
 });
 const magenta = ([r, g, b]) => r > 170 && g < 110 && b > 170;
 try {
-  const base = page.url().split('?')[0];
+  const base = new URL('/packages/machinery/test/bench-check.html', page.url()).href;
   for (const backend of ['webgpu', 'webgl2']) {
     await page.goto(backend === 'webgl2' ? `${base}?backend=webgl2` : base);
     await page.waitForFunction(() => window.ready, null, { timeout: 30000 });

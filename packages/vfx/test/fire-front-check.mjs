@@ -3,9 +3,9 @@
 //   node scripts/run-with-timeout.mjs -- node packages/vfx/test/fire-front-check.mjs
 // See fire-front-check.html for what each step measures.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5292/packages/vfx/test/fire-front-check.html',
-  context = await openBrowser({ startPath: '/packages/vfx/test/fire-front-check.html', port: 5292 }),
+  context = await openBrowser({ startPath: '/packages/vfx/test/fire-front-check.html', openPath: BLANK, port: 5292 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

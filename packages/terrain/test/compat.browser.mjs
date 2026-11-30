@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
@@ -17,7 +17,12 @@ process.chdir(fileURLToPath(new URL('../../../', import.meta.url)));
 const MAX_SHARE = 0.001,
   MAX_MEAN = 0.25;
 // This fixture selects both backends itself; the outer forced-backend shim must not replace its native baseline.
-const context = await openBrowser({ startPath: '/packages/terrain/test/compat.html', port: 'free', compat: false }),
+const context = await openBrowser({
+    startPath: '/packages/terrain/test/compat.html',
+    openPath: BLANK,
+    port: 'free',
+    compat: false,
+  }),
   { page, hardware } = context;
 const origin = new URL(page.url()).origin,
   pageErrors = [];

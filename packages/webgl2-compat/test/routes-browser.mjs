@@ -6,13 +6,14 @@
 // measure (decision 4: at most 0.1% of pixels with d > 2, mean d at most 0.25, d the largest RGB difference). Neither
 // side may report a page error; the layer must report no GL error. Frame times of both are printed.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
 const MAX_SHARE = 0.001,
   MAX_MEAN = 0.25;
 const context = await openBrowser({
   startPath: '/packages/webgl2-compat/test/routes.html',
+  openPath: BLANK,
   port: 'free',
   compat: false,
 });

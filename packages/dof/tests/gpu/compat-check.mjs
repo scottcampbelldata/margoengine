@@ -10,12 +10,17 @@
 // case, no lens, drew a faint ring 72 px wide where native WebGPU draws 31). Autofocus must find the same focus on
 // both. Temporal DOF also draws on the layer through independent half-image and tile-max passes.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../../scripts/browser.js';
 import { decodePNG } from '../../../../tests/support/png.js';
 
 const MAX_SHARE = 0.001,
   MAX_MEAN = 0.25;
-const context = await openBrowser({ startPath: '/packages/dof/tests/gpu/lens.html', port: 5289, compat: false }),
+const context = await openBrowser({
+    startPath: '/packages/dof/tests/gpu/lens.html',
+    openPath: BLANK,
+    port: 5289,
+    compat: false,
+  }),
   { page } = context;
 try {
   const origin = new URL(page.url()).origin,

@@ -3,9 +3,9 @@
 //   node scripts/run-with-timeout.mjs -- node packages/vfx/test/smoke-check.mjs
 // See smoke-check.html for what each step measures.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5291/packages/vfx/test/smoke-check.html',
-  context = await openBrowser({ startPath: '/packages/vfx/test/smoke-check.html', port: 5291 }),
+  context = await openBrowser({ startPath: '/packages/vfx/test/smoke-check.html', openPath: BLANK, port: 5291 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

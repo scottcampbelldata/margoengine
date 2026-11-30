@@ -5,7 +5,7 @@
 // scenes build; GPU work, so run it under scripts/run-with-timeout.mjs.
 import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { decodePNG } from '../../tests/support/png.js';
 
 const arg = (name, fallback) =>
@@ -30,7 +30,7 @@ const library = arg('library', process.env.MARGO_ASSET_LIBRARY ?? '../../Assets/
       .map(([f]) => f.slice(6, -5))
       .sort(),
   port = 5341,
-  context = await openBrowser({ startPath: '/examples/fauld/index.html', port }),
+  context = await openBrowser({ startPath: '/examples/fauld/index.html', openPath: BLANK, port }),
   { page } = context;
 await page.route(
   (url) => url.pathname.startsWith('/asset-library/'),

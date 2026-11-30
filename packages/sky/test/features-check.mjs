@@ -4,7 +4,7 @@
 // below are what each feature must do, not a picture match.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 const TABLE_TOLERANCE = 0.005;
 // The cloud sheet's bounds (sheet-check.html, 2026-11-26 on the workstation): with the adiabatic profile steps 0.0004
@@ -1439,7 +1439,7 @@ const limited = (label, work) => {
     }),
   ]);
 };
-const context = await openBrowser({ startPath: '/packages/sky/test/volumetric-check.html', port: 5213 }),
+const context = await openBrowser({ startPath: '/packages/sky/test/volumetric-check.html', openPath: BLANK, port: 5213 }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

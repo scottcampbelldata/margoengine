@@ -4,7 +4,7 @@
 // `npm run test:orrery` (WebGPU); `npm run test:orrery -- --compat` runs it on the WebGL2 compatibility layer.
 import assert from 'node:assert/strict';
 import { build } from 'vite';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { inMedia } from './support/media.js';
 import { decodePNG } from '../tests/support/png.js';
 import { HELIOCENTRIC_PLANETS as PLANETS, julianDay, planetPosition } from '@margoengine/sky/ephemeris';
@@ -30,7 +30,6 @@ const port = 5194;
 const url = `http://127.0.0.1:${port}/examples/orrery/index.html`;
 // The browser opens on a page with no app: opened on the example, it was left while still starting, and Firefox
 // reported the cut-off load as that page's error (KB-FF-NAVQUIET1).
-const BLANK = '/tests/modern-game.html';
 const { page, close, hardware } = await openBrowser({
   startPath: '/examples/orrery/index.html',
   openPath: BLANK,

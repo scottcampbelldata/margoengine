@@ -1,8 +1,12 @@
 ﻿import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { fileURLToPath } from 'node:url';
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
-const browser = await openBrowser({ startPath: '/packages/ui/tests/world-gl.html?backend=webgl2', port: 'free' }),
+const browser = await openBrowser({
+    startPath: '/packages/ui/tests/world-gl.html?backend=webgl2',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page } = browser,
   errors = [];
 page.on('pageerror', (e) => errors.push(e.message));

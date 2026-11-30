@@ -4,7 +4,7 @@
 // `npm run test:storm-light` (WebGPU). The first frame is written to test-results/storm-light.png.
 import assert from 'node:assert/strict';
 import { build } from 'vite';
-import { openBrowser } from './browser.js';
+import { BLANK, openBrowser } from './browser.js';
 import { inMedia } from './support/media.js';
 import { decodePNG } from '../tests/support/png.js';
 
@@ -29,7 +29,6 @@ const port = 5195;
 const url = `http://127.0.0.1:${port}/examples/storm-light/index.html`;
 // The browser opens on a page with no app: opened on the example, it was left while still starting, and Firefox
 // reported the cut-off load as that page's error (KB-FF-NAVQUIET1).
-const BLANK = '/tests/modern-game.html';
 const { page, close, hardware } = await openBrowser({
   startPath: '/examples/storm-light/index.html',
   openPath: BLANK,

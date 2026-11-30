@@ -7,12 +7,13 @@
 // frame. Chrome's program cache is off, so every load compiles its programs as a first visit does (the cold-cache
 // case failed most often).
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
 const LOADS = 12;
 const context = await openBrowser({
   startPath: '/packages/materials/test/vertex-inputs.html?bench',
+  openPath: BLANK,
   port: 'free',
   compat: true,
   args: ['--disable-gpu-program-cache', '--disable-gpu-shader-disk-cache'],
@@ -25,6 +26,7 @@ try {
   let first = null;
   for (let load = 0; load < LOADS; load++) {
     if (load) await page.reload();
+    else await page.goto(new URL('/packages/materials/test/vertex-inputs.html?bench', page.url()).href);
     await page.waitForFunction(() => window.ready === true, null, { timeout: 60_000 });
     assert.deepEqual(await page.evaluate(() => window.errors), []);
     const image = await decodePNG(await page.locator('canvas').screenshot()),

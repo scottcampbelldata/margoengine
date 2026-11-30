@@ -3,11 +3,11 @@
 //   node scripts/run-with-timeout.mjs --max=4 -- node packages/physics/tests/gpu-cloth-check.mjs
 //   node scripts/run-with-timeout.mjs --max=4 -- node packages/physics/tests/gpu-cloth-check.mjs --compat
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const port = 5427;
 const url = `http://127.0.0.1:${port}/packages/physics/tests/gpu-cloth-check.html`;
-const context = await openBrowser({ startPath: '/packages/physics/tests/gpu-cloth-check.html', port });
+const context = await openBrowser({ startPath: '/packages/physics/tests/gpu-cloth-check.html', openPath: BLANK, port });
 const { page, hardware } = context;
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

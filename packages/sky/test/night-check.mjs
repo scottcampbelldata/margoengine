@@ -4,7 +4,7 @@
 // 1x sampling; the bounds below are what each preset or effect must do, not a picture match.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const show = (v) => v.map((x) => x.toPrecision(3)).join(', ');
 const sum = (v) => v[0] + v[1] + v[2];
@@ -143,7 +143,11 @@ const checks = {
   },
 };
 const names = process.argv.slice(2).length ? process.argv.slice(2) : Object.keys(checks);
-const context = await openBrowser({ startPath: `/packages/sky/test/${names[0]}-check.html`, port: 'free' }),
+const context = await openBrowser({
+    startPath: `/packages/sky/test/${names[0]}-check.html`,
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };

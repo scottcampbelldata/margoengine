@@ -8,7 +8,7 @@
 // replaced by core's device restore and draw the same picture again; WebGL2 must report no GL error.
 // Run-to-run noise of each path is measured on the basic scene and printed beside the parity numbers.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
 const MAX_SHARE = 0.001,
@@ -16,6 +16,7 @@ const MAX_SHARE = 0.001,
 
 const context = await openBrowser({
   startPath: '/packages/webgl2-compat/test/compat-check.html',
+  openPath: BLANK,
   port: 'free',
   compat: false,
 });

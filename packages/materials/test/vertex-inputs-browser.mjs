@@ -6,13 +6,13 @@
 // Run from the repository root after `npm run build:packages`: node packages/materials/test/vertex-inputs-browser.mjs
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
 process.chdir(fileURLToPath(new URL('../../..', import.meta.url)));
 async function run(compat, bench) {
   const page0 = '/packages/materials/test/vertex-inputs.html' + (bench ? '?bench' : ''),
-    context = await openBrowser({ startPath: page0, port: 5281, compat }),
+    context = await openBrowser({ startPath: page0, openPath: BLANK, port: 5281, compat }),
     { page } = context,
     pageErrors = [];
   page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -31,7 +31,7 @@ async function run(compat, bench) {
     await route.fulfill({ response, body });
   });
   const frame = async () => {
-    await page.reload();
+    await page.goto(new URL(page0, page.url()).href);
     await page.waitForFunction(() => window.ready === true, null, { timeout: 60_000 });
     assert.deepEqual(await page.evaluate(() => window.errors), []);
     return {

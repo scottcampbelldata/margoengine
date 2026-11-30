@@ -73,7 +73,7 @@ export function sheenRows(actual, reference, radius = 25) {
 }
 
 async function main() {
-  const { openBrowser } = await import('../browser.js');
+  const { BLANK, openBrowser } = await import('../browser.js');
   const { prepareScene } = await import('./scene.mjs');
   const { referenceCase } = await import('./cases.mjs');
   const { pictureError } = await import('./compare.mjs');
@@ -91,7 +91,11 @@ async function main() {
     [`viewer model: sRGB-encoded E, roughness floor ${floor}`, viewerAlbedoRules({ floor })],
   ];
   for (const [name, rules] of variants) {
-    const context = await openBrowser({ startPath: '/scripts/reference-rendering/margo.html', port: 'free' });
+    const context = await openBrowser({
+      startPath: '/scripts/reference-rendering/margo.html',
+      openPath: BLANK,
+      port: 'free',
+    });
     try {
       const { page } = context;
       await page.addInitScript(
@@ -109,7 +113,7 @@ async function main() {
         },
         { rules: [[SRGB_ENCODE, GAMMA_22], ...rules] },
       );
-      await page.reload();
+      await page.goto(new URL('/scripts/reference-rendering/margo.html', page.url()).href);
       await page.setViewportSize({ width: settings.width, height: settings.height });
       await page.waitForFunction(() => window.referenceMargo, null, { timeout: 30000 });
       await page.evaluate(({ bytes, settings }) => window.referenceMargo.render(bytes, { settings }), {

@@ -11,7 +11,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { build } from 'vite';
-import { openBrowser } from '../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../scripts/browser.js';
 import { decodePNG } from '../../tests/support/png.js';
 import { powerOnlineText as ac } from './parts/power.mjs';
 import { writeReport } from './results-output.mjs';
@@ -55,7 +55,11 @@ const bundle = await build({
 await mkdir(resolve(root, 'test-results/binding-limit-ref'), { recursive: true });
 await writeFile(resolve(root, 'test-results/binding-limit-ref/environment.js'), bundle[0].output[0].code);
 
-const context = await openBrowser({ startPath: '/examples/package-benchmarks/binding-limit.html', port: 5223 }),
+const context = await openBrowser({
+    startPath: '/examples/package-benchmarks/binding-limit.html',
+    openPath: BLANK,
+    port: 5223,
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

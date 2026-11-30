@@ -22,7 +22,7 @@
 // drive: WeatherDrive puts a machine's cloud and fog into the real Sky, VolumetricClouds and environment Fog.
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const checks = {
   hail(r) {
@@ -263,7 +263,7 @@ const wanted = process.argv.slice(2).length ? process.argv.slice(2) : Object.key
 for (const name of wanted) assert.ok(checks[name], `unknown check ${name}; use ${Object.keys(checks).join(', ')}`);
 
 const path = (name) => `/packages/weather/tests/${name === 'hail' ? 'browser-check' : `${name}-check`}.html`;
-const context = await openBrowser({ startPath: path(wanted[0]), port: 5262 }),
+const context = await openBrowser({ startPath: path(wanted[0]), openPath: BLANK, port: 5262 }),
   { page, hardware } = context,
   results = {},
   pageErrors = [];

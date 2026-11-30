@@ -3,11 +3,16 @@
 // (test/xr.html says what is real). Each eye must match the native eye by the roadmap's measure (decision 4: at most
 // 0.1% of pixels with d > 2, mean d at most 0.25), the two eyes must differ, and the layer must report no GL error.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const MAX_SHARE = 0.001,
   MAX_MEAN = 0.25;
-const context = await openBrowser({ startPath: '/packages/webgl2-compat/test/xr.html', port: 'free', compat: false });
+const context = await openBrowser({
+  startPath: '/packages/webgl2-compat/test/xr.html',
+  openPath: BLANK,
+  port: 'free',
+  compat: false,
+});
 const { page } = context;
 const origin = new URL(page.url()).origin;
 

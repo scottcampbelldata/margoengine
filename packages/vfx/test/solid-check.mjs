@@ -3,9 +3,9 @@
 //   node scripts/run-with-timeout.mjs --max 8 -- node packages/vfx/test/solid-check.mjs
 // See solid-check.html for what it measures.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 const url = 'http://127.0.0.1:5412/packages/vfx/test/solid-check.html',
-  context = await openBrowser({ startPath: '/packages/vfx/test/solid-check.html', port: 5412 }),
+  context = await openBrowser({ startPath: '/packages/vfx/test/solid-check.html', openPath: BLANK, port: 5412 }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

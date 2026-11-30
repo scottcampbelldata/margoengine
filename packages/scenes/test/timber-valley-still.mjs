@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 import { WATER_LOOKS } from '@margoengine/water/settings';
 const arg = (name, fallback) =>
@@ -21,7 +21,7 @@ const w = Number(arg('w', 640)),
   library = arg('library'),
   views = arg('views', 'aerial-west,town,ridge,fire-line').split(','),
   port = 5319, // its own: dune-coast-still serves on 5318
-  context = await openBrowser({ startPath: '/packages/scenes/test/timber-valley-still.html', port }),
+  context = await openBrowser({ startPath: '/packages/scenes/test/timber-valley-still.html', openPath: BLANK, port }),
   { page } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

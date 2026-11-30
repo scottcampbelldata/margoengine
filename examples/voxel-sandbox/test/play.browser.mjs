@@ -15,7 +15,7 @@ import { createConnection, createServer as createTcpServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { VoxelBot } from '@margoengine/voxel-net/bot';
-import { freePort, openBrowser } from '../../../scripts/browser.js';
+import { freePort, BLANK, openBrowser } from '../../../scripts/browser.js';
 import { killTree, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { defineBlocks } from '../src/blocks.ts';
 import { NOTICE_EVERY, PROTECTED_MESSAGE, REFUSED_MESSAGE } from '../src/multiplayer.ts';
@@ -25,7 +25,7 @@ process.chdir(resolve(import.meta.dirname, '../../..'));
 const cleanup = [];
 const port = await freePort(),
   path = '/examples/voxel-sandbox/index.html?rd=4',
-  context = await openBrowser({ startPath: path, port }),
+  context = await openBrowser({ startPath: path, openPath: BLANK, port }),
   { page } = context,
   errors = [];
 page.on('pageerror', (e) => errors.push(`pageerror: ${e.message}`));

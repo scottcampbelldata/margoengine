@@ -9,7 +9,7 @@
 // `window.check` runs `window.run(false)`. Each program is saved as p<id>-o<outputs>.frag (GLSL) and .hlsl, ids in the
 // order of first draws; waits.json holds every timed wait. Build the packages the page loads first.
 import { mkdirSync, writeFileSync } from 'node:fs';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const args = process.argv.slice(2),
   flags = Object.fromEntries(args.filter((a) => a.startsWith('--')).map((a) => a.slice(2).split('='))),
@@ -21,7 +21,7 @@ if (!outDir) {
 mkdirSync(outDir, { recursive: true });
 process.env.MARGO_COMPAT = '1';
 const startPath = '/' + (flags.page ?? 'packages/voxel-pathtracer/tests/browser-check.html').replace(/^\//, ''),
-  ctx = await openBrowser({ channel: 'msedge', startPath, port: 5371 }),
+  ctx = await openBrowser({ channel: 'msedge', startPath, openPath: BLANK, port: 5371 }),
   { page } = ctx,
   opened = performance.now();
 // --console: every console line of the page, with the seconds since the browser opened.
@@ -85,7 +85,7 @@ try {
         return r;
       });
   });
-  await page.reload();
+  await page.goto(new URL(startPath, page.url()).href);
   await page.waitForFunction(() => globalThis.check || globalThis.run, null, { timeout: 120_000 });
   const began = performance.now(),
     result = await page.evaluate(async (w) => {

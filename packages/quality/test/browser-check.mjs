@@ -3,7 +3,7 @@
 // The page draws one triangle, overdrawn so the timer can see it. The rule that read submit to done kept even this page light (the floor of presenting to a
 // canvas), and needs no timestamps; this proves the real queries work, leave no validation errors and are removed.
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { FAST_GPU_MS } from '../dist/index.js';
 import { speedBudget } from '../../../scripts/speed/budgets.mjs';
 import { speedEnabled } from '../../../scripts/support/speed-phase.mjs';
@@ -13,7 +13,7 @@ setTimeout(() => {
   process.exit(124); // process.exit: the watchdog ends a run that is still going past its hard limit
 }, 120_000).unref();
 const PATH = '/packages/quality/test/browser-check.html',
-  context = await openBrowser({ startPath: PATH, port: 5211 }),
+  context = await openBrowser({ startPath: PATH, openPath: BLANK, port: 5211 }),
   { page, hardware } = context,
   problems = [];
 page.on('pageerror', (e) => problems.push(e.message));

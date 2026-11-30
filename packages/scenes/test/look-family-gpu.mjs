@@ -8,10 +8,14 @@
 // under scripts/run-with-timeout.mjs:
 //   node scripts/run-with-timeout.mjs 600 -- node packages/scenes/test/look-family-gpu.mjs
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { decodePNG } from '../../../tests/support/png.js';
 
-const context = await openBrowser({ startPath: '/packages/scenes/test/look-family-gpu.html', port: 'free' }),
+const context = await openBrowser({
+    startPath: '/packages/scenes/test/look-family-gpu.html',
+    openPath: BLANK,
+    port: 'free',
+  }),
   { page } = context,
   origin = new URL(page.url()).origin,
   pageErrors = [];

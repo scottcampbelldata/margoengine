@@ -2,11 +2,11 @@
 //   node scripts/run-with-timeout.mjs --max=3 -- node packages/vfx/test/flocking-check.mjs
 //   node scripts/run-with-timeout.mjs --max=3 -- node packages/vfx/test/flocking-check.mjs --compat
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
 
 const port = 5419;
 const url = `http://127.0.0.1:${port}/packages/vfx/test/flocking-check.html`;
-const context = await openBrowser({ startPath: '/packages/vfx/test/flocking-check.html', port });
+const context = await openBrowser({ startPath: '/packages/vfx/test/flocking-check.html', openPath: BLANK, port });
 const { page, hardware } = context;
 const pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));

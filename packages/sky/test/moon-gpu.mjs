@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
-const ctx = await openBrowser({ startPath: '/packages/sky/test/moon-check.html', port: 'free' });
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
+const ctx = await openBrowser({ startPath: '/packages/sky/test/moon-check.html', openPath: BLANK, port: 'free' });
 const errors = [];
 ctx.page.on('pageerror', (e) => errors.push(e.message));
 try {

@@ -1,8 +1,8 @@
 // Real-GPU regression test for bug A3 (the Preetham sky showed visible colour bands), run from the repository root after
 // building packages, one GPU job at a time:   node packages/sky/test/dither-check.mjs
 import assert from 'node:assert/strict';
-import { openBrowser } from '../../../scripts/browser.js';
-const context = await openBrowser({ startPath: '/packages/sky/test/dither-check.html', port: 5211 }),
+import { BLANK, openBrowser } from '../../../scripts/browser.js';
+const context = await openBrowser({ startPath: '/packages/sky/test/dither-check.html', openPath: BLANK, port: 5211 }),
   { page, hardware } = context,
   pageErrors = [],
   report = { hardware, results: {} };
