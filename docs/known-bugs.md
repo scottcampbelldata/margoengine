@@ -3802,8 +3802,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   covered area, -1.92 against a bound of 1.33. Unlit and occluded, the colour's mean is -0.46 against 0.44, so the lit
   shortfall is mostly in the lobe's light, not the albedo. Parallax steps are ruled out: 1, 2, 4 and 8 steps give
   -2.77, -2.91, -2.91 and -2.91. Both parts are each about twice their bound on this seed only; next, the coverage read
-  (Catmull-Rom over soft alpha) on this seed's loose outer leaves, then the lobe per elevation (low views read 0.3 to
-  6.1 percent dark, level ones 0.8 to 3.8).
+  (Catmull-Rom over soft alpha) on this seed's loose outer leaves, then the lobe per elevation (colour per covered
+  area: level views -0.8 to -3.8 percent, views 10 degrees up +0.8 to -6.1, 30 degrees up +4.0 to -3.6).
 
 ### Fixed 2026-11-29: the black alder's octahedral far ring read dark under an overhead sun (KB-LOD-OCTFOLIAGE1, lod, procedural)
 
