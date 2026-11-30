@@ -1233,7 +1233,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   height bands by slope bands 0.1 wide, read at the ring's texel). On a rolling 4 km world wearing scree above slope
   0.3, the ring's scree 600 to 1,500 m out now correlates 0.58 with its slope (0.11 before) and spreads s.d. 120 of 255
   against the world's 105 (34 before). Regression: `packages/biomes/tests/horizon.test.js` ("the ring's ground weights
-  follow its own slope"). `credit` to re-render and judge.
+  follow its own slope").
+- **Judged 2026-11-30, `credit` with those weights** (lane E `.lane/clouds/weights`, against `ringfix`): the plain's
+  pixels (x 0 to 250, y 420 to 560) barely move, mean horizontal step 0.71 to 0.72 sRGB levels, 25 px block s.d. 15.9
+  to 16.3, and by eye it is still one pale slope. The same still with only the film's fog off (`weights-nofog`) shows
+  that ground with relief, varied cover and a green valley at the far left: step 1.46, luma mean 156 to 104. So under
+  the film's haze (`fog` 0.00006 per m, a 65 km visual range, Malm 1999) the ring at 7 to 8 km keeps about half its
+  contrast in AgX's sRGB, near Koschmieder's 0.64 (e^(-0.06 x 7.5)), and its airlight lifts it toward the horizon sky.
+  Next: read the plain's linear HDR with the fog on and off and check the airlight against
+  L = L0 T + L_horizon (1 - T) before deciding whether anything is wrong or this is the haze the film asked for.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
