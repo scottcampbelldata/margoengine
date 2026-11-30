@@ -5,10 +5,13 @@
 // It also refuses an empty push and a commit email other than the noreply address, and after the push checks that
 // HEAD is on origin/main. A bare `git push` after `npm run rebase:main | tail -2 &&` once ran from a stopped rebase,
 // because the chain read the pipe's exit code (2026-11-29): land with `npm run rebase:main && npm run push:main`.
+// It refuses a commit whose message names a co-author, with check:co-author's own scan: 4b7cd02418 reached main with
+// one, because rebase:main flagged it but push:main did not look (2026-11-29).
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { scan as coAuthorScan } from './check-co-author.mjs';
 
 const git = (args, opts = {}) => execFileSync('git', args, { encoding: 'utf8', ...opts }).trim();
 const NOREPLY = '251750033+scottcampbelldata@users.noreply.github.com';
@@ -25,6 +28,10 @@ export function blockReason(state) {
   if (!state.ahead) return 'HEAD has no commits that origin/main lacks; nothing to push';
   if (state.emails.length)
     return `commits carry an email other than the noreply address: ${state.emails.join(', ')}; rewrite them first`;
+  if (state.coAuthors.length) {
+    const named = state.coAuthors.map((c) => `${c.sha.slice(0, 10)} '${c.subject}'`).join(', ');
+    return `commits name a co-author: ${named}; reword them without the Co-Authored-By line first`;
+  }
   return null;
 }
 
@@ -60,7 +67,8 @@ function readState() {
   const emails = [...new Set(git(['log', 'origin/main..HEAD', '--format=%ae%n%ce']).split('\n'))].filter(
     (email) => email && email !== NOREPLY,
   );
-  return { inProgress, unmerged, markers, containsUpstream, dirty, ahead, emails };
+  const coAuthors = ahead ? coAuthorScan(process.cwd()).bad : [];
+  return { inProgress, unmerged, markers, containsUpstream, dirty, ahead, emails, coAuthors };
 }
 
 function main() {
