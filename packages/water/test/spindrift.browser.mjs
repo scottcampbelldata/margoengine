@@ -59,7 +59,8 @@ try {
           return rows.length;
         },
       };
-      const make = (speed) => new Spindrift({ sea, wind: { speed, direction: [-1, 0] }, radius: 80 });
+      const make = (speed, reflection) =>
+        new Spindrift({ sea, wind: { speed, direction: [-1, 0] }, radius: 80, reflection });
       const flying = (s) => {
         let n = 0;
         for (let i = 0; i < s.instances; i++) n += s.drop(i, [0, 6, 30]) ? 1 : 0;
@@ -87,12 +88,22 @@ try {
   assert.ok(cpu.galeDrops > 200, `A gale throws too little spume: ${cpu.galeDrops} drops`);
   assert.ok(cpu.same24 && cpu.same30, 'The drops at time t must not depend on the clock history.');
 
-  const draw = async (speed, steps) =>
+  const draw = async (speed, steps, sky = null) =>
     page.evaluate(
-      async ({ speed, steps }) => {
+      async ({ speed, steps, sky }) => {
         const { engine, make } = window.spin;
         window.spin.current?.dispose();
-        const s = (window.spin.current = make(speed));
+        let reflection;
+        if (sky !== null) {
+          // Dusk: the sun behind the overcast at 0.02 of its strength, so the sky's light is what shows.
+          engine.lighting.direction[3] = 0.02;
+          // A uniform sky of the given value (0 to 1), as a Sky's reflection texture.
+          const texture = engine.gpu.createTexture({ size: [4, 2], format: 'rgba8unorm', usage: 4 | 2 });
+          const v = Math.round(sky * 255);
+          engine.gpu.queue.writeTexture({ texture }, new Uint8Array(4 * 2 * 4).fill(v), { bytesPerRow: 16 }, [4, 2]);
+          reflection = () => texture;
+        }
+        const s = (window.spin.current = make(speed, reflection));
         engine.use(s);
         for (const [time, delta] of steps) {
           if (time !== null) s.setTime(time);
@@ -103,7 +114,7 @@ try {
         for (let i = 0; i < 2; i++) await new Promise((done) => requestAnimationFrame(done));
         return s.time;
       },
-      { speed, steps },
+      { speed, steps, sky },
     );
   await draw(5, [[40, 0]]);
   const breeze = await shot('breeze');
@@ -113,6 +124,20 @@ try {
   console.log(`spindrift: ${(lit(breeze) * 100).toFixed(2)}% lit at 5 m/s, ${(g * 100).toFixed(2)}% at 24 m/s`);
   assert.equal(lit(breeze), 0, 'A breeze draws spray.');
   assert.ok(g > 0.01, `A gale draws too little spray: ${(g * 100).toFixed(2)}% of the frame`);
+  // The spray takes the light of the sky it is given (SpindriftOptions.reflection): under a bright sky it is brighter
+  // than under a black one. Before, only the engine's flat ambient lit it, so at dusk it hardly showed.
+  const galeSteps = [[37, 0], ...Array.from({ length: 72 }, () => [null, 1 / 24])];
+  await draw(24, galeSteps, 0);
+  const dark = await shot('gale-black-sky');
+  await draw(24, galeSteps, 1);
+  const bright = await shot('gale-white-sky');
+  const sum = (png) => {
+    let total = 0;
+    for (let i = 0; i < WIDTH * HEIGHT; i++) total += png.data[i * 4] + png.data[i * 4 + 1] + png.data[i * 4 + 2];
+    return total;
+  };
+  console.log(`spindrift: ${sum(dark)} under a black sky, ${sum(bright)} under a white one`);
+  assert.ok(sum(bright) > sum(dark) * 1.3, 'Spray under a bright sky is no brighter than under a black one.');
   const error = await page.evaluate(async () => (await window.spin.engine.gpu.popErrorScope())?.message ?? null);
   assert.equal(error, null);
   assert.deepEqual(errors, []);

@@ -30,6 +30,7 @@ import type { WaterSea } from './index.js';
 import { requireWebGPU } from '../../shared/require-webgpu.js';
 import { unitLight } from '../../shared/unit-light.js';
 import { applyView } from '../../shared/view-rect.js';
+import { skyCoordinates, skyTexture, writeSkySampling, type WaterSkyEnvironment } from './sky-radiance.js';
 
 type Context = Extract<PassContext, { backend: 'webgpu' }>;
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; STORAGE: number };
@@ -61,6 +62,13 @@ export interface SpindriftOptions {
   readonly shutter?: number;
   /** Seed of the drops. Default 1. */
   readonly seed?: number;
+  /**
+   * The sky that lights the spray, as Water's `reflection`: a Sky's reflection callback (`() => sky.reflectionTexture`)
+   * or an HDR Environment. Spray is a cloud of drops that scatters the light of the whole sky, so it takes the mean
+   * radiance of the upper sky (eight directions, 30 and 60 degrees up) in place of the engine's flat ambient; at dusk
+   * under an overcast that is most of its light. Default none: the engine's ambient, as before.
+   */
+  readonly reflection?: (() => GPUTexture | undefined) | WaterSkyEnvironment;
 }
 
 /** One drop of the spray (the vertex shader's `drop`, in the same order); `undefined` where no drop flies. */
@@ -72,6 +80,7 @@ export interface SpindriftDrop {
   readonly age: number;
 }
 
+declare const GPUTextureUsage: { TEXTURE_BINDING: number };
 const UNIFORM_FLOATS = 64;
 const G = 9.81;
 
@@ -83,9 +92,20 @@ fn h01(a:u32)->f32 {return f32(hash(a)>>8u)/16777216.0;}`;
 // CPU twin below (drop()).
 const shader = (encode: boolean) => /* wgsl */ `
 struct U {viewProj:mat4x4f,eye:vec4f,wind:vec4f,grid:vec4f,look:vec4f,lightDir:vec4f,radiance:vec4f,ambient:vec4f,
- misc:vec4f,right:vec4f,up:vec4f,forward:vec4f}
+ misc:vec4f,right:vec4f,up:vec4f,forward:vec4f,sky:vec4f}
 @group(0) @binding(0) var<uniform> u:U;
 @group(0) @binding(1) var<storage,read> rows:array<vec4f>;
+@group(0) @binding(2) var skyMap:texture_2d<f32>;
+@group(0) @binding(3) var skySampler:sampler;
+${skyCoordinates}
+// The mean radiance of the upper sky: two rings of four directions, 30 and 60 degrees up, turned 45 degrees from each
+// other, as Water's foamSky() (cosine-weighted quadrature with equal weights).
+fn skyMean()->vec3f {
+ var sum=vec3f(0);
+ for(var k=0u;k<8u;k++){let a=f32(k)*0.78539816;let up=select(0.5,0.8660254,(k&1u)==1u);let side=sqrt(1.0-up*up);
+  sum+=textureSampleLevel(skyMap,skySampler,seaSkyUv(vec3f(cos(a)*side,up,sin(a)*side),u.sky.y),0.0).rgb;}
+ return sum*0.125*u.sky.z;
+}
 ${hashWgsl}
 struct Drop {position:vec3f,velocity:vec3f,size:f32,alpha:f32,veil:f32}
 fn drop(ii:u32)->Drop {
@@ -151,7 +171,10 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) alp
  out.clip=u.viewProj*vec4f(world,1.0);out.alpha=alpha;
  // Light: half isotropic, half a forward Henyey-Greenstein lobe toward the eye, albedo 0.9.
  let mu=dot(-view,u.lightDir.xyz);let g=0.7;let hg=(1.0-g*g)/pow(1.0+g*g-2.0*g*mu,1.5);
- out.light=0.9*(u.ambient.rgb+u.radiance.rgb*u.radiance.w*(0.5+0.5*hg)*max(u.lightDir.w,0.0));
+ // With a sky (SpindriftOptions.reflection) the drops scatter its light: about half the sphere round a drop is sky, the
+ // other half the dark sea, so the in-scattered sky light is half the upper sky's mean radiance (isotropic part).
+ let surround=select(u.ambient.rgb,0.5*skyMean(),u.sky.x>0.5);
+ out.light=0.9*(surround+u.radiance.rgb*u.radiance.w*(0.5+0.5*hg)*max(u.lightDir.w,0.0));
  return out;
 }
 @fragment fn fragment(i:Out)->@location(0) vec4f {
@@ -190,7 +213,9 @@ export class Spindrift implements EnginePlugin {
   private uniform?: GPUBuffer;
   private rowsBuffer?: GPUBuffer;
   private readonly pipelines = new Map<string, GPURenderPipeline>();
-  private readonly groups = new Map<GPURenderPipeline, GPUBindGroup>();
+  private readonly groups = new Map<GPURenderPipeline, { group: GPUBindGroup; sky: GPUTexture }>();
+  private blankSky?: GPUTexture;
+  private skySampler?: GPUSampler;
   private readonly values = new Float32Array(UNIFORM_FLOATS);
   private readonly rows = new Float32Array(SPINDRIFT_WAVES * 8);
   private readonly now = new Float32Array(SPINDRIFT_WAVES * 4);
@@ -415,6 +440,11 @@ export class Spindrift implements EnginePlugin {
     u.set([...r, 0], 48);
     u.set([...up, 0], 52);
     u.set([...f, s.shutter], 56);
+    const source = this.options.reflection,
+      sky = skyTexture(source);
+    writeSkySampling(source, u, 61, 62);
+    u[60] = sky ? 1 : 0;
+    u[63] = 0;
     this.uniform ??= device.createBuffer({
       size: UNIFORM_FLOATS * 4,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -457,17 +487,26 @@ export class Spindrift implements EnginePlugin {
       });
       this.pipelines.set(key, pipeline);
     }
-    let group = this.groups.get(pipeline);
-    if (!group) {
-      group = device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: this.uniform } },
-          { binding: 1, resource: { buffer: this.rowsBuffer } },
-        ],
-      });
-      this.groups.set(pipeline, group);
+    this.blankSky ??= device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+    this.skySampler ??= device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'repeat' });
+    const skyMap = sky ?? this.blankSky;
+    let bound = this.groups.get(pipeline);
+    if (!bound || bound.sky !== skyMap) {
+      bound = {
+        sky: skyMap,
+        group: device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [
+            { binding: 0, resource: { buffer: this.uniform } },
+            { binding: 1, resource: { buffer: this.rowsBuffer } },
+            { binding: 2, resource: skyMap.createView() },
+            { binding: 3, resource: this.skySampler },
+          ],
+        }),
+      };
+      this.groups.set(pipeline, bound);
     }
+    const group = bound.group;
     this.attachment.view = c.color;
     this.depthAttachment.view = c.depth;
     this.depthAttachment.stencilReadOnly = depthFormat.includes('stencil') ? true : undefined;
@@ -485,7 +524,8 @@ export class Spindrift implements EnginePlugin {
   private release(): void {
     this.uniform?.destroy();
     this.rowsBuffer?.destroy();
-    this.uniform = this.rowsBuffer = undefined;
+    this.blankSky?.destroy();
+    this.uniform = this.rowsBuffer = this.blankSky = this.skySampler = undefined;
     this.pipelines.clear();
     this.groups.clear();
   }

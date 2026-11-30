@@ -53,11 +53,18 @@ export interface SpindriftOptions {
     readonly visibility?: number;
     readonly shutter?: number;
     readonly seed?: number;
+    readonly reflection?: (() => GPUTexture | undefined) | WaterSkyEnvironment;
 }
 
 // Not exported from this entry, but used by the exports above:
 
 interface WaterSea {
     waveComponents(t: number, out: Float32Array): number;
+}
+
+interface WaterSkyEnvironment {
+    readonly equirectTexture: GPUTexture | undefined;
+    readonly rotation?: number;
+    readonly radianceScale?: number;
 }
 ```

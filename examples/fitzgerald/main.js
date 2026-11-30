@@ -164,6 +164,7 @@ try {
     radius: 220,
     cell: 3,
     visibility: state.visibility,
+    reflection: () => sky.reflectionTexture, // lit by the overcast it flies under, as the foam is
   });
 
   // Snow squalls: blowing snow near the camera and the squall's air beyond it.

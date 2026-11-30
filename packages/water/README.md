@@ -627,7 +627,10 @@ instanced draw at frame-graph order 6, WebGPU only; it reads `engine.lighting` f
 
 Options: `sea` and `wind` ({speed, direction: [x, z]}) are required; `level` (0), `whitecaps` (0.9, pass Water's),
 `radius` (160 m), `cell` (2.5 m), `slots` (3 drops a cell), `opacity` (1), `visibility` (Infinity: the distance at which
-the spray fades to 5%), `shutter` (1/48 s) and `seed` (1). Set its clock with Water's (`setTime`).
+the spray fades to 5%), `shutter` (1/48 s), `seed` (1) and `reflection` (none): the sky as Water takes it
+(`() => sky.reflectionTexture` or an HDR Environment). With a sky, the drops scatter half the mean radiance of the
+upper sky (eight directions, as foam is lit) in place of the engine's flat ambient, so spray under a dusk overcast
+shows as the foam beside it does. Set its clock with Water's (`setTime`).
 
 ```ts
 import {Engine} from 'margoengine/core';
