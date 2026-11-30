@@ -6,6 +6,33 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Fauld outdoors, Dune Coast and Fauld's sky shots draw on Neutral, which zeroes the blue channel of warm-lit colour (KB-SCENES-NEUTRALCLIP1, sky, scenes)
+
+- **Repro:** `tools/shot/shots/timber-valley-rail-line.json` probe `mid` (fire and smoke light), rendered three ways:
+  the look family as shipped (AgX), with the sky row `'tonemap.curve': 'neutral'`, and with `'linear'` at
+  `tonemap.exposure` -1 and `grade.saturation` 1 (shot variants and `frames3.mjs` in the lane-A worktree's
+  `.lane/tone/`). Under Neutral 55.9 percent of the frame's non-dark pixels have a channel at 0 and 71.4 percent of the
+  fire-lit pixels have blue at 0 (flames go a flat yellow, `220,165,1`); under AgX 0.03 and 0.0 percent; in the
+  linear frame 0. Crown saturation (median, display): scene 0.69, AgX 0.82, Neutral 1.00. Applying each curve per pixel
+  to the linear frame on the CPU (`packages/shared` `pbrNeutral`, `agx`) gives the GPU frames' crown/sky luminance
+  ratio within 0.001 (AgX 0.053, Neutral 0.061, scene 0.076).
+- **Cause:** Khronos PBR Neutral subtracts a toe offset from every channel below 0.08 (up to 0.04), meant to keep a
+  product's base colour 1:1 under grey light (Khronos Group, "PBR Neutral Tone Mapping", 2024,
+  https://github.com/KhronosGroup/ToneMapping); under warm sun, fire or a warm white balance the smallest channel is
+  small everywhere, so it goes to 0 and the colour sits on the gamut edge. AgX forms colour per channel in a wider
+  working space and runs bright colour toward white (T. J. Sobotka et al., AgX, Blender 4.0 default view transform,
+  2023), so it keeps the blue. A video camera chain (ITU-R BT.709-6, 2015, OETF; ITU-R BT.1886, 2011, display;
+  R. W. G. Hunt, The Reproduction of Colour, 6th ed., 2004, ch. 6 on system gamma) also darkens crowns far more
+  (crown/sky 0.016), so neither curve is a camera, but only Neutral loses a channel.
+- **Where Neutral still reaches:** `SCENE_PRESETS` and `sunScene` name no curve, so every `PresetScene` keeps
+  Tonemap's default: `fauld-world.ts` (Fauld outdoors), `dune-coast.ts`, and `fauld-tunnels.ts`' sky branch (its
+  no-sky branch uses AgX, so one film switches curve between shots). The showcase films (film.js) and Timber Valley
+  (since KB-SCENES-TVTONE1) use AgX.
+- **Fix (waiting on a default decision):** give those presets `curve: 'agx'` (`ScenePreset.tonemap.curve`, added
+  for this), or give the three scenes AgX in their own attach. The measured weak spot of AgX here: the lit dry grass
+  reads pale grey rather than straw, so judge the grass on the next stills after the switch. Fauld shots move when their
+  stills are next made (stills gate).
+
 ### Fixed 2026-11-29: Timber Valley's look family never reached its Tonemap, so the valley drew on Neutral with no vignette, dither or saturation (KB-SCENES-TVTONE1, scenes, sky)
 
 - **Repro (before):** attach Timber Valley (look `animatedFeature`, the default) and read `parts.preset.tonemap.options`:
