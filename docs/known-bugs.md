@@ -13,17 +13,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix**: the stations are written inside the function. Test: `tests/shot-ships-record.test.js` (readShips runs from
   its source alone).
 
-### Open: a turbid low-sun Preetham sky is anchored to its own turbidity's zenith, so it reads several times the measured sky (KB-SKY-TURBIDLEVEL1, sky)
+### Fixed 2026-11-30: a turbid Preetham sky was anchored to its own turbidity's zenith, so it read several times the measured sky (KB-SKY-TURBIDLEVEL1, sky)
 
-- **Repro**: `preethamLevel(2.1 degrees, 8)` is 2.11 while turbidity 2 gives 0.196; the Preetham zenith luminance with
-  the sun overhead is 4.42 times higher at turbidity 8 than at 2, so the Fitzgerald dusk sky (turbidity 8, sun 2.1
-  degrees up) lights level ground with about 2,400 lux clear (1,216 under its 0.97 deck) against the 480 lux measured
-  (USNO, Kasten and Czeplak).
-- **Cause**: KB-SKY-LOWSUNLEVEL1 scales each turbidity's sky by the measured fall with sun height, anchored to that
-  turbidity's own overhead-sun value, so a hazy sky keeps the haze's overhead gain at every height. Anchoring to one
-  measured zenith would change the day presets (turbidity 2.2, 3, 6 and 2.6), whose stored metered exposures must then be
-  re-read on the GPU (`day-presets-check.html`). Needs a maintainer decision; pages that meter the drawn light
-  (`ExposureMeter`) expose correctly meanwhile.
+- **Repro (before)**: `preethamLevel(2.1 degrees, 8)` was 2.11 while turbidity 2 gave 0.196; the Preetham zenith
+  luminance with the sun overhead is 4.42 times higher at turbidity 8 than at 2, so the Fitzgerald dusk sky (turbidity
+  8, sun 2.1 degrees up) lit level ground with about 2,400 lux clear (1,216 under its 0.97 deck) against the 480 lux
+  measured (USNO, Kasten and Czeplak).
+- **Cause**: KB-SKY-LOWSUNLEVEL1 scaled each turbidity's sky by the measured fall with sun height, anchored to that
+  turbidity's own overhead-sun value, so a hazy sky kept the haze's overhead gain at every height.
+- **Fix**: `preethamLevel` holds every turbidity to the one measured light, the clear (turbidity 2) zenith-sun sky the
+  0.05 scale is calibrated on, falling with the sun as USNO Circular 171's sky illuminance does; turbidity shapes the
+  dome's distribution and colour only. The scene presets' stored exposures were read again on the GPU (night-check
+  scenes, NVIDIA Ampere): noon -0.83 to -0.81, golden hour 2.95 to 3.48, overcast 1.42 to 1.83, dawn 4.25 to 4.57.
+  Tests: `packages/sky/test/preetham-level.test.js` (every turbidity draws the one measured level-ground light),
+  `packages/sky/test/scenes.test.js` (KB-SKY-AGXSAND1 levels).
 
 ### Fixed 2026-11-30: the Fitzgerald dusk stood white, metered on daylight the scene did not draw (KB-FITZ-DUSKWHITE1, examples)
 

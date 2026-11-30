@@ -42,7 +42,8 @@ test('KB-SKY-AGXSAND1: each preset exposure is the incident reading of its own l
   // after KB-SKY-LOWSUNLEVEL1 lowered the low sun's sky light; KB-SCENES-METERSTALE1, and dawn again once its floor
   // fell under that light, KB-SKY-DAWNFLOOR1): the presets store that reading.
   // Overcast was +2.3, set by eye on Neutral: 1.1 stops over it, the grey-white sand.
-  const level = { noon: 1.776, goldenHour: 0.1293, overcast: 0.3737, dawn: 0.0525 };
+  // Read again after KB-SKY-TURBIDLEVEL1 held every turbidity to the one measured sky light (was 1.776, 0.1293, 0.3737, 0.0525).
+  const level = { noon: 1.753, goldenHour: 0.0898, overcast: 0.2817, dawn: 0.0422 };
   for (const name of scenePresetNames) {
     const want = meteredExposure([level[name], level[name], level[name]]);
     assert.ok(Math.abs(SCENE_PRESETS[name].tonemap.exposure - want) < 0.02, `${name}: ${want}`);

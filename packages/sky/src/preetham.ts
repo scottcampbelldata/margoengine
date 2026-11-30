@@ -40,8 +40,8 @@ let levelKey = '',
   levelValue = 1;
 /**
  * The level the Preetham sky's luminance takes for a sun `elevation` radians up, so the clear sky's light on level ground
- * falls with the sun as measured (KB-SKY-LOWSUNLEVEL1): 1 at the zenith sun, where the sky is calibrated to its noon
- * share (Erbs, Klein and Duffie 1982), and below it the measured sky illuminance's fall from the zenith sun (the sky term
+ * falls with the sun as measured (KB-SKY-LOWSUNLEVEL1): 1 at the zenith sun and turbidity 2, where the sky is calibrated
+ * to its noon share (Erbs, Klein and Duffie 1982), and below it the measured sky illuminance's fall from the zenith sun (the sky term
  * of P. M. Janiczek and J. A. DeYoung, U.S. Naval Observatory Circular 171, 1987, `twilightIlluminance`) over the fit's
  * own fall. Preetham's zenith luminance and its Perez distribution hold the sky's light nearly level as the sun sinks:
  * at turbidity 2 the fit's sky gives 58 percent of its zenith-sun light with the sun 2 degrees up, the measured sky 11
@@ -49,7 +49,9 @@ let levelKey = '',
  * analytic model for daylight", SIGGRAPH 1999; G. Zotti, A. Wilkie and W. Purgathofer, "A critical review of the
  * Preetham skylight model", WSCG 2007, who found its luminance off most for low suns; J. T. Kider et al., "A framework
  * for the experimental comparison of solar and skydome illumination", ACM TOG 33(6), 2014). The distribution and colour
- * stay the fit's. The sun under 0.57 degrees takes the level at 0.57, where the fit's own horizon fade takes over.
+ * stay the fit's. Every turbidity is held to that one measured light (KB-SKY-TURBIDLEVEL1): a turbidity above 2 draws
+ * its own distribution and colour at the clear sky's level-ground light, so the level is under 1 even at the zenith sun
+ * (about 0.23 at turbidity 8). The sun under 0.57 degrees takes the level at 0.57, where the fit's own horizon fade takes over.
  * @throws RangeError for a non-finite elevation or turbidity.
  * @example preethamLevel((2 * Math.PI) / 180); // about 0.19
  */
@@ -60,8 +62,14 @@ export function preethamLevel(elevation: number, turbidity = 2): number {
     h = Math.max(Math.asin(0.01), Math.min(Math.PI / 2, elevation)),
     key = `${h} ${t}`;
   if (key === levelKey) return levelValue;
+  // One measured anchor for every turbidity (KB-SKY-TURBIDLEVEL1): the clear sky's zenith-sun light, turbidity 2's,
+  // where the 0.05 scale is calibrated. Until 2026-11-30 each turbidity was anchored to its own zenith-sun light, and
+  // the fit's zenith luminance with the sun overhead grows with turbidity (4.42 times at 8 against 2), so a hazy sky
+  // kept the haze's overhead gain at every height: the Fitzgerald dusk (turbidity 8, sun 2.1 degrees up) lit level
+  // ground about 4.4 times the measured sky. USNO Circular 171's sky illuminance is one measured curve against sun
+  // height; turbidity shapes the drawn sky's distribution and colour, not its light on level ground.
   const measured = twilightIlluminance(h) / twilightIlluminance(Math.PI / 2),
-    fit = fitIlluminance(Math.PI / 2 - h, t) / fitIlluminance(0, t);
+    fit = fitIlluminance(Math.PI / 2 - h, t) / fitIlluminance(0, 2);
   levelKey = key;
   levelValue = measured / fit;
   return levelValue;

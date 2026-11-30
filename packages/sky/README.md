@@ -183,6 +183,11 @@ measured clear skies: against Navvab, Karayel, Ne'eman and Selkowitz (1984, four
 San Francisco, E = E0 exp(-0.1 m T / (1 + 0.0045 m))) its optical depth below the zenith is within 15 percent at turbidity 2 to
 6 with the sun 10 to 60 degrees up (`test/haze-measured.test.js`); it is 8 to 12 percent deeper throughout, because the
 model's Rayleigh depth (0.108) and haze per turbidity step (0.108) sit above Navvab's luminous 0.1 and 0.1008.
+Preetham's dome draws its sky light on level ground at the measured sky's (`preethamLevel(elevation, turbidity)`:
+U.S. Naval Observatory Circular 171's sky illuminance against sun height, held to the clear sky's zenith-sun light), at
+every turbidity: the haze sets the dome's distribution and colour, not how much light it gives level ground. Until
+2026-11-30 each turbidity kept its own zenith-sun light, so turbidity 8 lit the ground 4.4 times as much as turbidity 2
+at every sun height (KB-SKY-TURBIDLEVEL1); the scene presets' stored exposures were read again on the GPU then.
 
 ```js
 import { hazeScattering, sunlight } from '@margoengine/sky';

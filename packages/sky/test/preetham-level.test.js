@@ -41,6 +41,19 @@ test('the Preetham sky keeps its zenith-sun light and falls with the sun as the 
   assert.equal(preetham.level, preethamLevel, 'the feature carries its level');
 });
 
+test('KB-SKY-TURBIDLEVEL1: every turbidity draws the one measured level-ground light', () => {
+  // Before the fix each turbidity was anchored to its own zenith-sun light, and the fit's overhead zenith luminance is
+  // 4.42 times higher at turbidity 8 than at 2, so the Fitzgerald dusk (8, sun 2.1 degrees up) lit the ground 4.4 times
+  // the measured sky. Now the light on level ground (level times the fit's illuminance) is turbidity 2's at every height.
+  for (const t of [2.2, 3, 6, 8])
+    for (const h of [2.1, 10, 45, 90]) {
+      const clear = preethamLevel(h * deg, 2) * fit(h * deg, 2),
+        hazy = preethamLevel(h * deg, t) * fit(h * deg, t);
+      assert.ok(Math.abs(hazy / clear - 1) < 0.01, `turbidity ${t}, ${h} degrees: ${hazy / clear} of the clear sky's light`);
+    }
+  assert.ok(Math.abs(preethamLevel(Math.PI / 2, 8) - fit(Math.PI / 2, 2) / fit(Math.PI / 2, 8)) < 0.01, 'turbidity 8 overhead');
+});
+
 test('the sky writes the level into its frame and the fit draws with it', () => {
   const h = tracedGPU();
   h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
