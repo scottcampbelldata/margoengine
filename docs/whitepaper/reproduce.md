@@ -5272,6 +5272,8 @@ node scripts/run-with-timeout.mjs --max=2 -- node packages/physics/scripts/sea15
 
 The measured tank diagnostic runs `TracerSolver` over a live `TerrainBed`. Independently published nozzle discharge, diameter, bed thickness and grain size drive the two cases. The held-out ultrasonic profiles enter only the comparison. Measured final net crater deficits are distinct from the model's cumulative, repeat-counting lifted mass. The model misses both profile-derived deficits under the recorded sensitivity and grid spacing checks. [Primary experiment](https://doi.org/10.1002/aic.70336) · [Open University of Leeds data](https://doi.org/10.5518/1730)
 
+Repeat the tank diagnostic with `--radial-wall-flow` to carry parcels in the empirical wall jet. The same nominal gap, nozzle geometry and discharge drive the pickup and radial field. Measured outcomes and setup remain the same. The 5 mm deficits change from 1.29 and 1.00 cm³ to 135.42 and 173.28 cm³. Both remain outside the measurement interval. Full tank volume balances to roundoff.
+
 The focused three-dimensional tail control uses a live swimmer and a conservative dye release. Run
 `node --test --test-name-pattern="live tail sheds finite-core rings" packages/physics/tests/coupling/tracers.test.js`.
 It checks the signed impulse ledger, analytic on-axis sample, dye transport, feedback, origin shift and replay.

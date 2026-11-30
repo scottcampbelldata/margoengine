@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { TerrainBed } from '../dist/earth.js';
 import { SWIM_WAKE_FIELD, SWIM_WAKE_LAYOUT } from '../dist/life.js';
-import { TracerSolver } from '../dist/tracers.js';
+import { submergedJetWallFlow, TracerSolver } from '../dist/tracers.js';
 import { PhysicsWorld, regionWords } from '../dist/world.js';
 
 const duration = 90;
@@ -25,6 +25,7 @@ const momentumPerSecond = density * discharge * exitSpeed;
 const radiusOfComparison = 0.15;
 const packedDensity = grainDensity * (1 - porosity);
 const capacity = 32768;
+const wallFlow = process.argv.includes('--radial-wall-flow');
 
 // Figure_9.zip SHA-256 6125c5e8c2a3c855a7f7e78a4ff7dd6c4d4072235a9e9cb940961e06f9777d47.
 // H12_7.mat and H12_8.mat are the 6 mm-nozzle profiles in Fig. 9, h/D 10 and 20, respectively.
@@ -122,8 +123,13 @@ function simulate(heightRatio, divisions) {
         grains: { density: grainDensity, diameter: grainDiameter, shape: 0.4, colour: [0.6, 0.6, 0.6] },
         mobileLayer: { thickness, porosity },
       },
-      // The normal nozzle delivers pickup momentum but does not supply a resolved water velocity to the parcels.
-      // Compare the actual as-shipped pickup and still-water redeposition path, without a fitted flow surrogate.
+      water: wallFlow
+        ? submergedJetWallFlow({
+            jet: { height: jet.height, diameter: nozzleDiameter, speed: exitSpeed, density, viscosity: 1e-6 },
+            bed: bed.bed,
+            stop: duration + 1 / sampleRate,
+          })
+        : undefined,
       horizontalDiffusivity: 0,
       verticalDiffusivity: 0,
       seed: 17,
@@ -161,6 +167,7 @@ for (const { heightRatio, deficitsCM3 } of observations) {
   console.log(
     JSON.stringify({
       heightRatio,
+      radialWallFlow: wallFlow,
       exitSpeed,
       observedDeficitCM3,
       resolutionBandCM3: [lower, upper],

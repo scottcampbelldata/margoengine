@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25398813,
+  "total": 25399857,
   "history": [
     {
       "date": "2026-10-24",
@@ -17230,6 +17230,12 @@
       "commit": "kb-phys-tractionwasm1-entry",
       "reason": "KB-PHYS-TRACTIONWASM1: WindForce.create moves to createWindForce in the new optional @margoengine/physics/wind-traction entry, measured at 13,610 B gzip (ceiling 14,019 B): the entry carries the wind load it builds and the traction phase that loads the two Wasm kernels, which the physics root no longer reaches. Measured with scripts/measure-size.js bundleBytes on this commit's build; the physics root measures 1,178,868 B, under its 1,211,837 B ceiling. Core and Stage gain no bytes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "SEA-15 developed radial wall flow moves physics/tracers from 27,489 B to 28,205 B gzip. Ceiling rises from 28,008 to 29,052 B. The optional flow shares nozzle geometry and the same tracer entry with wall shear. A separate subpath adds another manifest and forces two imports for one jet. Core and stage receive no bytes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18199,7 +18205,7 @@
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
     "@margoengine/physics/tissue": 3812,
-    "@margoengine/physics/tracers": 28008,
+    "@margoengine/physics/tracers": 29052,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,

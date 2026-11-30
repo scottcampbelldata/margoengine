@@ -1,5 +1,6 @@
 import { MargoError } from '@margoengine/math/errors';
-import { pow } from '@margoengine/math/pinned';
+import type { Bed, FlowField, FlowSample } from '@margoengine/math/fields';
+import { exp, hypot, pow } from '@margoengine/math/pinned';
 
 /** A circular submerged jet at normal incidence to a flat bed, in SI units. */
 export interface SubmergedJet {
@@ -192,4 +193,117 @@ export function submergedJetWallShear(jet: SubmergedJet, radius: number): number
       'The submerged jet wall stress exceeds numeric range; use physical nozzle dimensions, speed, density and viscosity.',
     );
   return stress;
+}
+
+/** Prescribed radial parcel transport below a steady round jet impinging normally on a level bed. */
+export interface SubmergedJetWallFlowOptions {
+  /** Jet with a nominal clearance of at least eight nozzle diameters. */
+  jet: SubmergedJet;
+  /** Live bed used to measure the parcel's height, including slow changes in its elevation. */
+  bed: Bed;
+  /** Stagnation point in the bed's local x-z coordinates, m. Defaults to [0, 0]. */
+  centre?: readonly [number, number];
+  /** First active time in world seconds. Default zero. */
+  start?: number;
+  /** End time in world seconds. Default leaves the jet on indefinitely. */
+  stop?: number;
+}
+
+/**
+ * The horizontal component of a developed submerged radial wall jet. Use it as TracerSolver's
+ * water field when no resolved flow already contains this jet. Omits confinement and return flow.
+ */
+export function submergedJetWallFlow(options: SubmergedJetWallFlowOptions): FlowField {
+  if (!options?.jet || typeof options.bed?.sample !== 'function')
+    throw new MargoError(
+      'unsupported',
+      'Radial wall flow needs a submerged jet and a bed. Pass both in the flow options.',
+    );
+  const { jet, bed, centre = [0, 0], start = 0, stop = Infinity } = options;
+  const { height, diameter, speed, density, viscosity } = jet;
+  const cx = centre?.[0];
+  const cz = centre?.[1];
+  const reynolds = (speed * diameter) / viscosity;
+  const matchingRadius = 3 * PEAK_RADIUS[4]! * height;
+  // Poreh's velocity scale uses the square root of the nozzle kinematic momentum flux.
+  const momentumScale = 1.32 * speed * (Math.sqrt(Math.PI) * 0.5 * diameter);
+  if (
+    ![height, diameter, speed, density, viscosity, reynolds, momentumScale, cx, cz, start].every(Number.isFinite) ||
+    !(
+      diameter > 0 &&
+      height / diameter >= 8 &&
+      speed > 0 &&
+      density > 0 &&
+      viscosity > 0 &&
+      reynolds >= 4000 &&
+      momentumScale > 0 &&
+      matchingRadius > 0 &&
+      start >= 0 &&
+      typeof stop === 'number' &&
+      stop > start
+    )
+  )
+    throw new MargoError(
+      'unsupported',
+      'The radial wall-flow inputs are outside range. Use a steady jet at least eight diameters above the bed, nozzle Reynolds number 4,000 or more, and a finite start time.',
+    );
+  // Poreh's half-width relation, with the fitted jet edge at three half-widths.
+  const spread = pow(0.098 * pow(3, 0.1), 1 / 0.9);
+  const impactRadius = matchingRadius / 3;
+  const outerSpeed = (radius: number) => (momentumScale * pow(radius / height, -0.1)) / radius;
+  const matchedSpeed = outerSpeed(matchingRadius);
+  if (!Number.isFinite(matchedSpeed))
+    throw new MargoError(
+      'unsupported',
+      'The radial wall-flow speed exceeds numeric range. Use physical nozzle dimensions and exit speed.',
+    );
+
+  return {
+    medium: 'water',
+    get cell() {
+      return bed.cell;
+    },
+    sample(x, y, z, time, out: FlowSample = { velocity: [0, 0, 0], density, temperature: 288 }) {
+      if (!(Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(z) && Number.isFinite(time)))
+        throw new MargoError(
+          'unsupported',
+          'A radial wall-flow sample needs finite position and time. Use bed-local metres and world seconds.',
+        );
+      const dx = x - cx;
+      const dz = z - cz;
+      const radius = hypot(dx, dz);
+      out.velocity[0] = out.velocity[1] = out.velocity[2] = 0;
+      out.density = density;
+      out.temperature = 288;
+      if (time < start || time >= stop || radius === 0 || !Number.isFinite(radius)) return out;
+      const depth = y - bed.sample(x, z).elevation;
+      if (!Number.isFinite(depth))
+        throw new MargoError(
+          'unsupported',
+          'The radial wall-flow bed sample is outside numeric range. Supply a bed with finite elevations.',
+        );
+      if (depth <= 0) return out;
+      const eta = depth / (spread * Math.max(radius, impactRadius));
+      if (!Number.isFinite(eta)) return out;
+      // Verhoff's wall-normal profile with the Abramowitz and Stegun complementary error function.
+      const arg = 0.68 * eta;
+      const t = 1 / (1 + 0.3275911 * arg);
+      const erfc =
+        t *
+        (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) *
+        exp(-arg * arg);
+      const s = radius / matchingRadius;
+      // Match the outer velocity and its slope with a regular odd cubic approaching stagnation.
+      const maximum = s < 1 ? matchedSpeed * s * (2.05 - 1.05 * s * s) : outerSpeed(radius);
+      const velocity = maximum * (1.48 * pow(eta, 1 / 7) * erfc);
+      if (!Number.isFinite(velocity))
+        throw new MargoError(
+          'unsupported',
+          'The sampled radial wall-flow speed exceeds numeric range. Use physical sample distances and jet speed.',
+        );
+      out.velocity[0] = velocity * (dx / radius);
+      out.velocity[2] = velocity * (dz / radius);
+      return out;
+    },
+  };
 }

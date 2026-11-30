@@ -6044,6 +6044,28 @@ world.advance(60);
 console.log(tracer.budget.water, tracer.biodegradedMass); // Remaining and transformed kg.
 ```
 
+#### Developed radial transport from a submerged wall jet
+
+`submergedJetWallFlow` supplies an outward water velocity for a steady round jet impinging normally on
+a level bed. Give it a live bed, a nozzle at least eight diameters above the nominal bed and a nozzle
+Reynolds number of at least 4,000. The stagnation point defaults to the bed cell's `[0, 0]`. The field starts
+at zero seconds and remains active by default. Set `start` and `stop` for a timed jet.
+Use it as the tracer's `water` field when the scene lacks a resolved jet velocity. The field covers radial
+transport, with an interpolated transition from stagnation. Entrainment into the free jet and tank return
+currents require a resolved flow.
+
+```ts
+import { bedSurface } from '@margoengine/physics/earth';
+import { submergedJetWallFlow } from '@margoengine/physics/tracers';
+
+const bed = bedSurface({ columns: 1, rows: 1, width: 2, depth: 2, centre: [0, 0] }, new Float32Array(4).fill(-1));
+const water = submergedJetWallFlow({
+  jet: { height: 0.1, diameter: 0.01, speed: 2, density: 1000, viscosity: 1e-6 },
+  bed,
+});
+console.log(water.sample(0.1, -0.99, 0, 0.1).velocity[0] > 0); // true
+```
+
 ### Rivers, floods and dam breaks (`@margoengine/physics/hydro`)
 
 `ShallowWaterSolver` is the physics framework's water on the ground (HYDRO-01): conservative shallow water over the terrain bed. Water runs downhill over the world's terrain bed (or a bed of its own), wets and dries the ground as it goes, loses speed to Manning's bed friction, and takes in rivers, rain and the wind's drag; a dam breaks, a river finds its normal depth, a wave runs up a beach and leaves it dry again. The scheme is the one `@margoengine/water/flood` runs on the GPU, here on the CPU in f64: Chen and Noelle's hydrostatic reconstruction (a lake stays at rest over any bed, and depths stay at or above 0), the HLL flux with Kurganov and Petrova's speeds, WENO-Z where the water is deep and minmod at shorelines, two-stage SSP Runge-Kutta, and semi-implicit Manning friction, in as many substeps a tick as the Courant bound needs. Every face's flux leaves one cell and enters the next, so the water's volume changes only by what the inflows and rain add and the sides take: to rounding, as `budget` shows. Its settings:

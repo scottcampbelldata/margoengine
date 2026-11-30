@@ -25,6 +25,14 @@ export interface SubmergedJet {
     turbulentTransition?: boolean;
 }
 
+export interface SubmergedJetWallFlowOptions {
+    jet: SubmergedJet;
+    bed: Bed;
+    centre?: readonly [number, number];
+    start?: number;
+    stop?: number;
+}
+
 export class SwimVortexWake implements Solver<SwimVortexWakeParams>, FlowField {
     readonly id: string;
     readonly medium: 'water';
@@ -355,6 +363,8 @@ export function loadTracerRandomKernel({ threads, signal }?: {
 }): Promise<TracerRandomKernel>;
 
 export function settlingVelocity(material: TracerMaterial, density?: number, nu?: number, g?: number): number;
+
+export function submergedJetWallFlow(options: SubmergedJetWallFlowOptions): FlowField;
 
 export function submergedJetWallShear(jet: SubmergedJet, radius: number): number;
 

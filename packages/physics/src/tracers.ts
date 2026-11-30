@@ -115,7 +115,7 @@ import type {
   StepContext,
 } from './world/solver.js';
 
-export { type SubmergedJet, submergedJetWallShear } from './tracer-wall-jet.js';
+export { type SubmergedJet, type SubmergedJetWallFlowOptions, submergedJetWallFlow, submergedJetWallShear } from './tracer-wall-jet.js';
 export {
   loadTracerRandomKernel,
   type TracerRandomKernel,

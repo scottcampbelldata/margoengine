@@ -9,7 +9,7 @@ import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
 import { SwimDragToWater } from '../../dist/loads.js';
 import { SpectralSea, WakeSolver } from '../../dist/sea.js';
 import { KVLCC2_L7, ShipSolver } from '../../dist/ship.js';
-import { SwimVortexWake, TracerSolver } from '../../dist/tracers.js';
+import { submergedJetWallFlow, SwimVortexWake, TracerSolver } from '../../dist/tracers.js';
 import { PhysicsWorld, regionWords, RigidSolver } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
@@ -2301,6 +2301,39 @@ test('SEA-15 shared sediment writers receive only accepted bed cuts and replay p
   world.restoreSnapshot(pending.bytes);
   world.advance(3);
   assert.deepEqual(world.takeSnapshot().bytes, final.bytes);
+});
+
+test('SEA-15 developed radial wall flow transports the water parcels and closes at the bed', () => {
+  const bed = bedSurface({ columns: 1, rows: 1, width: 1, depth: 1, centre: [0, 0] }, new Float32Array(4).fill(-1));
+  const jet = { height: 0.1, diameter: 0.01, speed: 2, density: 1000, viscosity: 1e-6 };
+  const water = submergedJetWallFlow({ jet, bed, stop: 0.1 });
+  const radius = 0.1;
+  const halfWidth = (0.098 * 3 ** 0.1) ** (1 / 0.9) * radius;
+  const y = -1 + halfWidth;
+  const dt = 1 / 60;
+  const outerMaximum = (1.32 * jet.speed * Math.sqrt(Math.PI) * jet.diameter * 0.5) / radius;
+  // Numerically integrate erf at the measured half-width coordinate instead of mirroring the approximation.
+  const partitions = 256;
+  const dx = 0.68 / partitions;
+  let integral = 1 + Math.exp(-(0.68 ** 2));
+  for (let i = 1; i < partitions; i++) integral += (i % 2 ? 4 : 2) * Math.exp(-((i * dx) ** 2));
+  const erfc = 1 - (2 * dx * integral) / (3 * Math.sqrt(Math.PI));
+  const expected = outerMaximum * 1.48 * erfc;
+  const right = water.sample(radius, y, 0, dt).velocity;
+  assert.ok(Math.abs(right[0] - expected) <= 1.48 * 1.5e-7 * outerMaximum);
+  assert.deepEqual(water.sample(-radius, y, 0, dt).velocity, [-right[0], 0, 0]);
+  assert.deepEqual(water.sample(radius, -1, 0, dt).velocity, [0, 0, 0]);
+  assert.deepEqual(water.sample(0, y, 0, dt).velocity, [0, 0, 0]);
+  assert.deepEqual(water.sample(radius, y, 0, 0.1).velocity, [0, 0, 0]);
+  assert.throws(() => submergedJetWallFlow({ jet: { ...jet, height: 0.03 }, bed }), { code: 'unsupported' });
+  const tracer = new TracerSolver();
+  new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+    bed, water, capacity: 1, horizontalDiffusivity: 0, verticalDiffusivity: 0,
+    sources: [{ material: 'dye', rate: 60, stop: dt, position: [radius, y, 0] }],
+  }).advance(1);
+  const parcel = [...tracer.particlesOf()][0];
+  assert.equal(parcel.position[0], radius + right[0] * dt);
+  assert.equal(parcel.mass, 1);
 });
 
 test('SEA-15 bed wash uses the true sloping bed area and the tangential flow in another origin cell', () => {
