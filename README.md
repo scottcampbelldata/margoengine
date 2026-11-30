@@ -3,8 +3,8 @@
 A WebGPU engine for the web. Core and stage are 25,193 bytes gzip (about 25 KB), and every other package is opt-in.
 
 [Event Horizon](https://demos.margoengine.com/event-horizon/) ·
-[Newton's cradle](https://demos.margoengine.com/newtons-cradle/) ·
-[Bullet through paper](https://demos.margoengine.com/bullet-through-paper/) ·
+[Newton's Cradle](https://demos.margoengine.com/newtons-cradle/) ·
+[236 live demos](https://demos.margoengine.com/) ·
 [Gallery](https://margoengine.com/gallery/)
 
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
@@ -273,27 +273,36 @@ When 1.0.0 is published, `npm install margoengine vite` in a new folder installs
 
 ## Demos
 
-The films made with the engine are listed at [margoengine.com/examples](https://margoengine.com/examples/), with a
-picture and the source of each; the ones whose files are all in this repository run there in the browser
-([how that page is built](examples/live/README.md)).
+Live exhibits, running in the browser. They need WebGPU, so use a current Chrome or Edge.
 
-[![Orrery: a brass clockwork orrery under a glass dome, rendered live by Margo Engine](site/images/orrery.jpg)](examples/orrery/README.md)
+[![Event Horizon: a spinning black hole and its gravitationally lensed accretion disk, rendered live by Margo Engine](site/images/event-horizon.jpg)](https://demos.margoengine.com/event-horizon/)
 
-[Orrery](examples/orrery/README.md): real planet positions for any date you pick, within arcminutes, checked against
-JPL Horizons. Brass, walnut and glass under a dome, built with Margo Engine and Blender only.
+[Event Horizon](https://demos.margoengine.com/event-horizon/): orbit a spinning black hole and watch light from its disk
+bend around the shadow.
 
-[![Event Horizon: a spinning black hole with its disk, bent light and jet, rendered live by Margo Engine](site/images/event-horizon.jpg)](examples/event-horizon/README.md)
+[![Newton's Cradle: a polished steel cradle with one ball raised, rendered live by Margo Engine](site/images/newtons-cradle.jpg)](https://demos.margoengine.com/newtons-cradle/)
 
-[Event Horizon](examples/event-horizon/README.md): a spinning black hole with its accretion disk, bent light and jet,
-traced through Kerr spacetime.
+[Newton's Cradle](https://demos.margoengine.com/newtons-cradle/): press Release to watch a contact pulse cross a row of
+steel balls.
 
-| | | |
-| --- | --- | --- |
-| ![Flight Helmet](site/images/flight-helmet.jpg) | ![Gameplay sandbox](site/images/gameplay-sandbox.jpg) | ![Earth](site/images/earth.jpg) |
-| [glTF PBR](examples/flight-helmet.html) | [Gameplay sandbox](examples/gameplay-sandbox/README.md) | [Earth](packages/creative/examples/earth/index.html) |
+[![The Murmuration: sixteen thousand starlings over a dusk marsh, rendered live by Margo Engine](site/images/the-murmuration.jpg)](https://demos.margoengine.com/the-murmuration/)
 
-More in [examples/README.md](examples/README.md): character animation, a windy meadow, weather, a climbing robot,
-science views and feature pages.
+[The Murmuration](https://demos.margoengine.com/the-murmuration/): sixteen thousand starlings over a dusk marsh. The flock
+moves on its own.
+
+[![The Rigid Body Rain: eight hundred blocks and spheres hanging above a basin, rendered live by Margo Engine](site/images/the-rigid-body-rain.jpg)](https://demos.margoengine.com/the-rigid-body-rain/)
+
+[The Rigid Body Rain](https://demos.margoengine.com/the-rigid-body-rain/): press Drop to let eight hundred bodies fall
+into a basin, then tap any piece to push it.
+
+[![Earth: a globe at the edge of daylight, with city lights on the night side, rendered live by Margo Engine](site/images/earth.jpg)](https://margoengine.com/demos/earth/)
+
+[Earth](https://margoengine.com/demos/earth/): follow the edge of daylight. City lights come on below, and the globe
+turns on its own.
+
+There are 236 more at [demos.margoengine.com](https://demos.margoengine.com/). Films made with the engine are listed at
+[margoengine.com/examples](https://margoengine.com/examples/). More sources are in
+[examples/README.md](examples/README.md).
 
 ## Build from source
 

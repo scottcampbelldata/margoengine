@@ -11,7 +11,7 @@
   <meta property="og:title" content="Margo Engine">
   <meta property="og:description" content="A Rust and Wasm 3D engine for web apps. Core and stage are 25,193 bytes gzip, and the other packages are opt-in. WebGPU rendering, an optional WebGL2 fallback.">
   <meta property="og:url" content="https://margoengine.com/">
-  <meta property="og:image" content="https://margoengine.com/images/orrery.jpg">
+  <meta property="og:image" content="https://margoengine.com/images/event-horizon.jpg">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="./favicon.ico" sizes="32x32">
   <link rel="preload" href="./fonts/SourceSans3-latin.woff2" as="font" type="font/woff2" crossorigin>
@@ -40,12 +40,12 @@
         <p class="lede">A TypeScript engine with a Rust kernel compiled to WebAssembly, WebGPU rendering, an optional WebGL2 fallback, and optional packs.</p>
         <p class="actions">
           <a class="button primary" href="#start">Get started</a>
-          <a class="button" href="./demos/orrery/">Open the live demo</a>
+          <a class="button" href="https://demos.margoengine.com/event-horizon/">Open Event Horizon</a>
           <a class="button" href="https://github.com/scottcampbelldata/margoengine">View on GitHub</a>
         </p>
       </div>
-      <a class="hero-shot" href="./demos/orrery/">
-        <img src="./images/orrery.jpg" width="1280" height="800" alt="Orrery, a brass clockwork orrery under a glass dome, rendered live by Margo Engine" fetchpriority="high">
+      <a class="hero-shot" href="https://demos.margoengine.com/event-horizon/">
+        <img src="./images/event-horizon.jpg" width="1280" height="800" alt="Event Horizon, a spinning black hole and its gravitationally lensed accretion disk, rendered live by Margo Engine" fetchpriority="high">
       </a>
     </section>
 
@@ -102,19 +102,27 @@ window.addEventListener('pagehide', () => app.dispose(), {once: true});</code></
 
     <section class="demos">
       <h2>See it running</h2>
-      <p class="section-lede">Every demo below runs live in your browser. They need WebGPU, so use a current Chrome or Edge on desktop.</p>
+      <p class="section-lede">Five live exhibits to start with. They need WebGPU, so use a current Chrome or Edge on desktop. There are 236 more at <a href="https://demos.margoengine.com/">demos.margoengine.com</a>.</p>
       <div class="tiles">
-        <a class="tile full" href="./demos/orrery/">
-          <img src="./images/orrery.jpg" width="1280" height="800" alt="" loading="lazy">
-          <span><strong>Orrery</strong> A brass clockwork orrery under a glass dome. Pick any date and the planets move to their real positions, within arcminutes of JPL Horizons. Built with Margo Engine and Blender only.</span>
-        </a>
         <a class="tile full" href="https://demos.margoengine.com/event-horizon/">
-          <img src="./images/event-horizon.jpg" width="1280" height="720" alt="" loading="lazy">
-          <span><strong>Event Horizon</strong> A spinning black hole with its disk, bent light and jet. Drag to orbit.</span>
+          <img src="./images/event-horizon.jpg" width="1280" height="800" alt="" loading="lazy">
+          <span><strong>Event Horizon</strong> Orbit a spinning black hole and watch light from its disk bend around the shadow.</span>
+        </a>
+        <a class="tile full" href="https://demos.margoengine.com/newtons-cradle/">
+          <img src="./images/newtons-cradle.jpg" width="1280" height="800" alt="" loading="lazy">
+          <span><strong>Newton's Cradle</strong> Press Release to watch a contact pulse cross a row of steel balls.</span>
+        </a>
+        <a class="tile wide" href="https://demos.margoengine.com/the-murmuration/">
+          <img src="./images/the-murmuration.jpg" width="1280" height="800" alt="" loading="lazy">
+          <span><strong>The Murmuration</strong> Sixteen thousand starlings over a dusk marsh. The flock moves on its own.</span>
+        </a>
+        <a class="tile wide" href="https://demos.margoengine.com/the-rigid-body-rain/">
+          <img src="./images/the-rigid-body-rain.jpg" width="1280" height="800" alt="" loading="lazy">
+          <span><strong>The Rigid Body Rain</strong> Eight hundred blocks and spheres hang above a basin. Press Drop to let them fall, then tap any piece to push it.</span>
         </a>
         <a class="tile wide" href="./demos/earth/">
           <img src="./images/earth.jpg" width="1280" height="800" alt="" loading="lazy">
-          <span><strong>Earth</strong> Orbit a globe with HDR city lights, drifting clouds, ocean highlights and atmosphere.</span>
+          <span><strong>Earth</strong> Follow the edge of daylight. City lights come on below, and the globe turns on its own.</span>
         </a>
         <a class="tile" href="./gameplay-sandbox/">
           <img src="./images/gameplay-sandbox.jpg" width="1280" height="800" alt="" loading="lazy">
@@ -133,6 +141,7 @@ window.addEventListener('pagehide', () => app.dispose(), {once: true});</code></
           <span><strong>Windy meadow</strong> Wind-blown grass, drifting clouds, and daylight you control.</span>
         </a>
       </div>
+      <p class="more"><a href="./demos/orrery/">Orrery</a> · A brass clockwork model of the inner solar system. Pick a date, or press Play.</p>
       <p class="more"><a href="./demos/boulder/">Boulder</a> · A robot climbs a wall with arms that keep clear of the wall and of itself. Choose a hold, or a route.</p>
       <p class="more"><a href="./demos/molten-words/">Molten Words</a> · Any word you type becomes dripping liquid chrome. <a href="./demos/cathedral-light/">Cathedral Light</a> · Sun through stained glass into a dusty hall; scrub the time of day. <a href="./demos/biomes/">Biomes</a> · Change the climate of a 4 km landscape and its forests, snow and sand follow; paint a biome by hand.</p>
       <p class="more">Optional effects: <a href="./demos/dof/">Depth of field</a> · <a href="./demos/tonemap/">Tonemapping and color grading</a></p>
