@@ -163,7 +163,14 @@ them; the rest is a record of what a stronger solver would need.
   draws as a solid sheet, since coverage is the white area's fraction. Whitecap foam decays in seconds (SEA-13's own
   constant, Monahan and Zietlow's 3.85 s); no open measurement of a ship wake's surface foam decay was found (the NRL
   wake-foam report, DTIC ADA203996, and the publisher's copy of Callaghan et al. 2012 refuse automated fetches). The
-  current First Wake passes 9.5 s. The default is left to its owner to source.
+  current First Wake passes 9.5 s. The default is left to its owner to source. A further search of open oceanography and
+  remote sensing (Soloviev et al.'s sonar and SAR wake studies, Somero, Basovich and Paterson 2018,
+  arXiv:1807.00441, on the persistent wake's Langmuir-type circulations and surfactant streaks, and Sentinel-2 wake
+  studies) found subsurface bubble and surfactant persistence of minutes but no measured decay of the wake's surface
+  whiteness, so the scene keeps its 9.5 s. The stern's white water is laid fully white two beams long; it would better
+  follow the propeller race's air: SEA-13 already whitens where a breach's bubble plume boils up (`bubbles`), and First
+  Wake's race aeration (FW-4, `BubbleSolver` with the ship's `wash`) could feed the stern's coverage the same way, so a
+  ship turning slowly at the berth lays less white water than one under full power.
 
 
 ### SOUND-01 four-point pass

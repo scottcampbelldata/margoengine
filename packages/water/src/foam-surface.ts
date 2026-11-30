@@ -84,7 +84,7 @@ fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32
  if(cover>=1.0){return 1.0;}
  let across=vec2f(-along.y,along.x);
  let q=vec2f(dot(xz,along)/stretch,dot(xz,across));
- let waves=vec3f(9.0,3.1,1.07);let weights=vec3f(1.0,0.6,0.35)/(0.2159*sqrt(1.0+0.36+0.1225));
+ const waves=vec3f(9.0,3.1,1.07);const weights=vec3f(1.0,0.6,0.35)/(0.2159*sqrt(1.0+0.36+0.1225));
  var mean=0.0;var unresolved=0.0;
  for(var k=0u;k<waterLoops(3u);k++){
   let w=1.0-smoothstep(0.35*waves[k],1.4*waves[k],footprint);
