@@ -28,6 +28,8 @@ export interface PlanetOptions {
   tilt?: number;
   /** World direction towards the sun (nonzero, normalised); also `setSunDirection`. Default [-1, 0.2, 0.5]. */
   sunDirection?: Vec3;
+  /** Moonlight on the night side's clouds and ground; also `setMoonlight`. Defaults in {@link PlanetMoonlight}. */
+  moonlight?: PlanetMoonlight;
   /** Rim glow: linear RGB `color` (default [0.3, 0.6, 1]) and `intensity` >= 0 (default 1.2). */
   atmosphere?: { color?: Vec3; intensity?: number };
   /** Cancels loading and attachment. */
@@ -35,6 +37,29 @@ export interface PlanetOptions {
   /** Fetch for the maps, for example an AssetCache's or a LoadingManager's `fetch`. Default `globalThis.fetch`. */
   fetch?: typeof fetch;
 }
+
+/**
+ * Moonlight: a second directional light for the night hemisphere's cloud tops and ground, which the sun leaves black.
+ * The full Moon gives about 0.31 lux above the air (Krisciunas and Schaefer 1991) against the Sun's 127,000, 2.5e-6 of
+ * it, so a picture that keeps the day side exposed shows the night side only as a long exposure does: the city lights
+ * already carry a 3x boost for that, and the moon's default `intensity` puts the moonlit clouds at the level orbital
+ * night photographs record them, dim and blue beside the lights.
+ */
+export interface PlanetMoonlight {
+  /** World direction towards the moon (nonzero), or null to follow the sun as a full moon opposite it. Default null. */
+  direction?: Vec3 | null;
+  /** Linear RGB, each >= 0. Default {@link PLANET_MOONLIGHT_COLOR}. */
+  color?: Vec3;
+  /** Irradiance relative to the sun's, >= 0; 0 turns the moon off. Default {@link PLANET_MOONLIGHT_INTENSITY}. */
+  intensity?: number;
+}
+/**
+ * Default moonlight colour: `moonlightColor(0.313)` of `@margoengine/sky/moonlight`, the full Moon's 4,943 K shifted
+ * toward the night's blue as the eye sees it at that level (Jensen et al., "Night Rendering", 2000), largest channel 1.
+ */
+export const PLANET_MOONLIGHT_COLOR: Vec3 = [0.6207, 0.7672, 1];
+/** Default moonlight intensity relative to the sun (see {@link PlanetMoonlight}). */
+export const PLANET_MOONLIGHT_INTENSITY = 0.15;
 
 type MapOptions = Pick<
   PlanetOptions,
@@ -70,6 +95,9 @@ export class Planet implements EnginePlugin {
   private readonly images: PlanetImages = { day: undefined! };
   private readonly sources: Array<[keyof PlanetImages, string]> = [];
   private readonly sun = new Float32Array(3);
+  // Moon direction (unit), intensity and colour as the shaders read them; `followSun` keeps it opposite the sun.
+  private readonly moon = new Float32Array(7);
+  private followSun = true;
   private readonly config: PlanetPassConfig;
   private readonly tilt: number;
   private engine?: Engine;
@@ -104,7 +132,9 @@ export class Planet implements EnginePlugin {
       nightIntensity: 3,
     };
     this.tilt = (tilt * Math.PI) / 180;
+    this.moon.set([0, 1, 0, PLANET_MOONLIGHT_INTENSITY, ...PLANET_MOONLIGHT_COLOR]);
     this.setSunDirection(options.sunDirection ?? [-1, 0.2, 0.5]);
+    if (options.moonlight !== undefined) this.setMoonlight(options.moonlight);
     this.sources.push(...mapSources(options));
     this.fetcher = options.fetch ?? ((input, init) => globalThis.fetch(input, init));
     const planet = this;
@@ -182,9 +212,15 @@ export class Planet implements EnginePlugin {
           if (this.engine?.gpu !== device) continue;
           throw error;
         }
-        let error: GPUError | null = null;
+        const compiled = pass.prepare().then(
+          () => null,
+          (failure: unknown) => failure,
+        );
+        let error: GPUError | null = null,
+          compileError: unknown = null;
         try {
           error = await device.popErrorScope();
+          compileError = await compiled;
         } catch (failure) {
           signal.throwIfAborted();
           this.check();
@@ -202,6 +238,7 @@ export class Planet implements EnginePlugin {
             'failed',
             `Planet GPU initialization failed: ${error.message}; check the maps against the device limits and attach again`,
           );
+        if (compileError) throw compileError;
         const previousPass = this.pass;
         for (const name of Object.keys(this.images) as Array<keyof PlanetImages>) delete this.images[name];
         Object.assign(this.images, next);
@@ -229,6 +266,33 @@ export class Planet implements EnginePlugin {
     const length = Math.hypot(direction[0], direction[1], direction[2]);
     if (!length) throw new RangeError('Sun direction must be nonzero');
     for (let axis = 0; axis < 3; axis++) this.sun[axis] = direction[axis] / length;
+    if (this.followSun) for (let axis = 0; axis < 3; axis++) this.moon[axis] = -this.sun[axis];
+  }
+
+  /** Changes the moonlight; omitted fields keep their values. Validates everything before changing anything. */
+  setMoonlight(moonlight: PlanetMoonlight): void {
+    this.check();
+    if (!moonlight || typeof moonlight !== 'object') throw new TypeError('Expected moonlight options');
+    const { direction, color, intensity } = moonlight;
+    let length = 0;
+    if (direction !== undefined && direction !== null) {
+      finiteVector(direction, 3, 'Moon direction');
+      length = Math.hypot(direction[0], direction[1], direction[2]);
+      if (!length) throw new RangeError('Moon direction must be nonzero');
+    }
+    if (color !== undefined) {
+      finiteVector(color, 3, 'Moonlight color');
+      if (color.some((value) => value < 0)) throw new RangeError('Moonlight color must be non-negative');
+    }
+    if (intensity !== undefined && !(typeof intensity === 'number' && intensity >= 0 && Number.isFinite(Math.fround(intensity))))
+      throw new RangeError('Moonlight intensity must be a finite number >= 0');
+    if (direction === null) this.followSun = true;
+    else if (direction !== undefined) this.followSun = false;
+    for (let axis = 0; axis < 3; axis++)
+      if (direction) this.moon[axis] = direction[axis] / length;
+      else if (this.followSun) this.moon[axis] = -this.sun[axis];
+    if (intensity !== undefined) this.moon[3] = intensity;
+    if (color !== undefined) this.moon.set(color, 4);
   }
 
   private check(): void {
@@ -267,8 +331,14 @@ export class Planet implements EnginePlugin {
       await device.popErrorScope().catch(() => null);
       throw error;
     }
+    // Both pipelines compile in parallel with the async API while the scope's other work is checked.
+    const compiled = pass.prepare().then(
+      () => null,
+      (failure: unknown) => failure,
+    );
     try {
-      const error = await device.popErrorScope();
+      const error = await device.popErrorScope(),
+        compileError = await compiled;
       signal.throwIfAborted();
       this.check();
       if (error)
@@ -276,6 +346,7 @@ export class Planet implements EnginePlugin {
           'failed',
           `Planet GPU initialization failed: ${error.message}; check the maps against the device limits and attach again`,
         );
+      if (compileError && this.engine!.gpu === device) throw compileError;
       if (this.engine!.gpu === device) this.pass = pass;
       else if (!this.pass) this.pass = this.createPass();
     } finally {
@@ -347,7 +418,14 @@ export class Planet implements EnginePlugin {
 
   private readonly surface = (context: PassContext): void => {
     if (!this.pass || context.backend !== 'webgpu') return;
-    this.pass.updateFrame(context.camera.matrix, this.spin!.matrix, context.camera.position, this.sun, this.offset);
+    this.pass.updateFrame(
+      context.camera.matrix,
+      this.spin!.matrix,
+      context.camera.position,
+      this.sun,
+      this.offset,
+      this.moon,
+    );
     this.pass.record(context, false);
   };
 

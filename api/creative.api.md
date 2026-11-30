@@ -99,6 +99,10 @@ export class HDRRenderTarget {
     [Symbol.dispose]: () => void;
 }
 
+export const PLANET_MOONLIGHT_COLOR: Vec3;
+
+export const PLANET_MOONLIGHT_INTENSITY = 0.15;
+
 export interface ParticleOptions {
     count?: number;
     gravity?: Vec3;
@@ -123,11 +127,18 @@ export class Planet implements EnginePlugin {
     get rotation(): VectorRef;
     updateMaps(options: MapOptions): Promise<void>;
     setSunDirection(direction: Vec3): void;
+    setMoonlight(moonlight: PlanetMoonlight): void;
     setup(engine: Engine): void;
     registerPasses(graph: FrameGraph): void;
     onDeviceRestored(engine: Engine): void;
     dispose(): void;
     [Symbol.dispose]: () => void;
+}
+
+export interface PlanetMoonlight {
+    direction?: Vec3 | null;
+    color?: Vec3;
+    intensity?: number;
 }
 
 export interface PlanetOptions {
@@ -139,6 +150,7 @@ export interface PlanetOptions {
     radius?: number;
     tilt?: number;
     sunDirection?: Vec3;
+    moonlight?: PlanetMoonlight;
     atmosphere?: {
         color?: Vec3;
         intensity?: number;

@@ -4,7 +4,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { build } from 'vite';
-import { Planet } from '../dist/index.js';
+import { Planet, PLANET_MOONLIGHT_COLOR, PLANET_MOONLIGHT_INTENSITY } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const identity = () => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
@@ -19,7 +19,18 @@ function globals(t, values) {
   }
 }
 function fixture(t) {
-  const state = { allocations: 0, bitmaps: [], resources: [], writes: [], draws: [], descriptors: [], uploads: 0 };
+  const state = {
+    allocations: 0,
+    bitmaps: [],
+    resources: [],
+    writes: [],
+    draws: [],
+    descriptors: [],
+    uploads: 0,
+    mipPasses: 0,
+    asyncPipelines: 0,
+    textures: [],
+  };
   const resource = (kind, descriptor) => {
     state.allocations++;
     const value = {
@@ -51,9 +62,25 @@ function fixture(t) {
       copyExternalImageToTexture() {
         state.uploads++;
       },
+      submit() {},
     },
+    // Mip chains are drawn on their own encoder at upload time.
+    createCommandEncoder: () => ({
+      beginRenderPass: () => ({
+        setPipeline() {},
+        setBindGroup() {},
+        draw() {
+          state.mipPasses++;
+        },
+        end() {},
+      }),
+      finish: () => ({}),
+    }),
     createBuffer: (descriptor) => resource('buffer', descriptor),
-    createTexture: (descriptor) => resource('texture', descriptor),
+    createTexture: (descriptor) => {
+      state.textures.push(descriptor);
+      return resource('texture', descriptor);
+    },
     createSampler: (descriptor) => resource('sampler', descriptor),
     createBindGroupLayout: (descriptor) => resource('layout', descriptor),
     createPipelineLayout: (descriptor) => resource('pipeline-layout', descriptor),
@@ -68,7 +95,10 @@ function fixture(t) {
       if (state.failPipeline) throw new Error('Pipeline failed');
       return resource('pipeline', descriptor);
     },
-    createRenderPipelineAsync: async (descriptor) => device.createRenderPipeline(descriptor),
+    createRenderPipelineAsync: async (descriptor) => {
+      state.asyncPipelines++;
+      return device.createRenderPipeline(descriptor);
+    },
     pushErrorScope() {},
     async popErrorScope() {
       return state.validationError ?? null;
@@ -240,12 +270,12 @@ test('Planet owns two transform nodes, two draws, retained uploads and detachabl
   assert.equal(state.draws.length, 2);
   const allocations = state.allocations,
     uploads = state.uploads;
-  const uniform = state.writes.find((write) => write.data instanceof Float32Array && write.data.length === 48)?.data;
-  assert.ok(uniform, 'Expected retained 192-byte planet uniform data');
+  const uniform = state.writes.find((write) => write.data instanceof Float32Array && write.data.length === 56)?.data;
+  assert.ok(uniform, 'Expected retained 224-byte planet uniform data');
   for (let i = 0; i < 4; i++) frame();
   assert.equal(state.allocations, allocations, 'Steady frames allocated GPU resources or views');
   assert.equal(state.uploads, uploads, 'Steady frames re-uploaded image assets');
-  assert.ok(state.writes.filter((write) => write.data.length === 48).every((write) => write.data === uniform));
+  assert.ok(state.writes.filter((write) => write.data.length === 56).every((write) => write.data === uniform));
   assert.equal(uniform[36], -1);
   assert.equal(uniform[39], 0.75);
   assert.equal(uniform[46], 3, 'Planet factory must preserve the night emission boost');
@@ -561,8 +591,13 @@ test('Planet builds only initial pipelines, retains exact geometry and caches ta
     Math.sin = sin;
     Math.cos = cos;
   }
-  const pipelines = () => state.resources.filter((value) => value.kind === 'pipeline');
+  // Planet's own surface and shell pipelines; the mip filter's (entry point 'fragment') is counted apart.
+  const all = () => state.resources.filter((value) => value.kind === 'pipeline'),
+    pipelines = () => all().filter((value) => value.descriptor.fragment.entryPoint === 'fs_main');
   assert.equal(pipelines().length, 2);
+  assert.equal(all().length, 3, 'One mip filter pipeline for the day map format');
+  // Regression: the two were compiled synchronously, one after the other, stalling attach by ~0.4 s on a cold load.
+  assert.equal(state.asyncPipelines, 2, 'The initial surface and shell pipelines must compile with the async API');
   assert.equal(sins, 8450);
   assert.equal(cosines, 8450);
   const upload = state.writes.find((value) => value.buffer.descriptor.usage & GPUBufferUsage.VERTEX).data,
@@ -613,4 +648,58 @@ test('Planet builds only initial pipelines, retains exact geometry and caches ta
   planet.onDeviceRestored(engine);
   assert.ok(old.every((value) => value.destroyed === 1));
   planet.dispose();
+});
+
+test('night-side clouds and ground get moonlight: a full moon opposite the sun by default', async (t) => {
+  // Regression: the cloud shell was lit by max(N.L, 0) + 0.025 alone, so the night hemisphere's clouds vanished.
+  const { engine, state, frame } = fixture(t);
+  const planet = await Planet.create(engine, { dayMap: '/day.png', clouds: '/clouds.png', sunDirection: [0, 0, 2] });
+  frame();
+  const uniform = state.writes.find((write) => write.data.length === 56).data;
+  assert.deepEqual([...uniform.slice(48, 51)], [-0, -0, -1], 'Default moon must sit opposite the sun');
+  assert.ok(Math.abs(uniform[51] - PLANET_MOONLIGHT_INTENSITY) < 1e-7 && PLANET_MOONLIGHT_INTENSITY > 0);
+  assert.deepEqual([...uniform.slice(52, 55)], [...new Float32Array(PLANET_MOONLIGHT_COLOR)]);
+  planet.setSunDirection([1, 0, 0]);
+  frame();
+  assert.deepEqual([...uniform.slice(48, 51)], [-1, -0, -0], 'Following moon must track the sun');
+  planet.setMoonlight({ direction: [0, 3, 0], intensity: 0.2, color: [1, 0.5, 0.25] });
+  planet.setSunDirection([0, 0, 1]);
+  frame();
+  assert.deepEqual([...uniform.slice(48, 55)], [0, 1, 0, ...new Float32Array([0.2]), 1, 0.5, 0.25]);
+  for (const bad of [{ direction: [0, 0, 0] }, { intensity: -1 }, { intensity: NaN }, { color: [-1, 0, 0] }, null])
+    assert.throws(() => planet.setMoonlight(bad), /moon|Expected/i);
+  assert.equal(uniform[49], 1, 'A rejected update must change nothing');
+  planet.setMoonlight({ direction: null });
+  frame();
+  assert.deepEqual([...uniform.slice(48, 51)], [-0, -0, -1]);
+  planet.setMoonlight({ intensity: 0 });
+  frame();
+  assert.equal(uniform[51], 0);
+  planet.dispose();
+});
+
+test('planet maps upload with full mip chains and an anisotropic trilinear sampler', async (t) => {
+  // Regression: one mip level made the whole-globe view alias and shimmer as it turned.
+  const { engine, state } = fixture(t);
+  const planet = await Planet.create(engine, { dayMap: '/day.png', clouds: '/clouds.png' });
+  const mapped = state.textures.filter((texture) => texture.size[0] === 16);
+  assert.equal(mapped.length, 2);
+  for (const texture of mapped) assert.equal(texture.mipLevelCount, 5, '16x8 maps need 5 levels');
+  assert.equal(state.mipPasses, 2 * 4, 'Each uploaded map draws its 4 lower levels');
+  const sampler = state.resources.find((value) => value.kind === 'sampler').descriptor;
+  assert.equal(sampler.mipmapFilter, 'linear');
+  assert.ok(sampler.maxAnisotropy > 1);
+  planet.dispose();
+});
+
+test('planet shaders light night clouds by the moon and sample maps seam-free', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const shell = await readFile(new URL('../src/shaders/planet_atmosphere.wgsl', import.meta.url), 'utf8'),
+    surface = await readFile(new URL('../src/shaders/planet_surface.wgsl', import.meta.url), 'utf8');
+  assert.match(shell, /cloudColor = vec3f\(max\(light, 0\.0\)\) \+ moonlight/);
+  for (const code of [shell, surface]) {
+    assert.ok(!/textureSample\(/.test(code), 'Implicit-derivative sampling seams at the date line');
+    assert.match(code, /seam = fwidth\(wrapped\) < fwidth\(u\)/);
+  }
+  assert.match(surface, /\* \(1\.0 - sunCloud\)/, 'Clouds must shadow the sunlit ground');
 });

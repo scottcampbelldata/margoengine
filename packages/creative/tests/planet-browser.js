@@ -76,6 +76,7 @@ window.runPlanetTests = async () => {
     shell = true,
     depthValue = 0,
     format = 'rgba8unorm',
+    moon = undefined,
   } = {}) {
     const target = device.createTexture({
       size: [size, size],
@@ -102,7 +103,7 @@ window.runPlanetTests = async () => {
       atmosphereIntensity: intensity,
       nightIntensity: 3,
     });
-    pass.updateFrame(camera.matrix, identity(), camera.position, sun, offset);
+    pass.updateFrame(camera.matrix, identity(), camera.position, sun, offset, moon);
     const encoder = device.createCommandEncoder(),
       colorView = target.createView(),
       depthView = depth.createView();
@@ -204,6 +205,32 @@ window.runPlanetTests = async () => {
   for (let i = 0; i < surfaceDepth.depths.length; i++)
     if (surfaceDepth.depths[i] === 0 && elevatedCloud.pixels[i * 4] > 10) elevatedPixels++;
   assert(elevatedPixels > 0, 'Cloud shell has no geometric extension beyond the surface silhouette');
+  // Regression: night-side clouds were lit by the sun alone (plus 0.025), so they vanished; the moon lights them now.
+  const fullMoon = [-1, 0, 0, 0.15, 1, 1, 1];
+  const moonlit = await render({
+      maps: { day: images.black, clouds: images.white },
+      format: 'rgba16float',
+      moon: fullMoon,
+    }),
+    moonless = await render({ maps: { day: images.black, clouds: images.white }, format: 'rgba16float' });
+  const nightCloud = moonlit.at(85, 128)[0],
+    unlitCloud = moonless.at(85, 128)[0];
+  assert(
+    nightCloud > 0.05 && nightCloud > unlitCloud * 4,
+    `Night-side cloud is not moonlit: ${nightCloud} against ${unlitCloud} without the moon`,
+  );
+  // City lights under a full cloud are dimmed by its opacity, not left shining through or blacked out.
+  const underCloud = await render({ maps: { day: images.black, night: images.night, clouds: images.white }, format: 'rgba16float', moon: fullMoon }),
+    clearNight = await render({ maps: { day: images.black, night: images.night }, format: 'rgba16float', moon: fullMoon });
+  assert(
+    underCloud.at(85, 128)[0] < clearNight.at(85, 128)[0] * 0.75,
+    `City lights not dimmed under cloud: ${underCloud.at(85, 128)} vs ${clearNight.at(85, 128)}`,
+  );
+  // Cloud shadows: the sunlit ground under the cloud half is darker than under the clear half (surface only).
+  // A quarter-turn drift puts the cloud edge across the visible hemisphere.
+  const shaded = await render({ maps: { day: images.day, clouds: images.clouds }, sun: [0, 0, 1], offset: 0.25, shell: false }),
+    unshaded = await render({ maps: { day: images.day }, sun: [0, 0, 1], shell: false });
+  assert(difference(shaded.pixels, unshaded.pixels) > 1000, 'Clouds cast no shadow on the sunlit ground');
   const ocean = await render({ maps: { day: images.black, specular: images.white }, sun: [0, 0, 1] }),
     land = await render({ maps: { day: images.black, specular: images.black }, sun: [0, 0, 1] });
   assert(ocean.at(128, 128)[0] > land.at(128, 128)[0] + 80, 'Ocean specular mask missing');
@@ -370,6 +397,7 @@ window.runPlanetTests = async () => {
       'ocean mask',
       'normal relief',
       'cloud drift and geometric elevation',
+      'moonlit night-side clouds, dimmed city lights under cloud, cloud shadows',
       'blue rim',
       'reversed-Z occlusion and shell depth preservation',
       'linear HDR output',
