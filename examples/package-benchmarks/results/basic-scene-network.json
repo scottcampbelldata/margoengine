@@ -1,56 +1,56 @@
 {
-  "commit": "979945c207",
+  "commit": "3612c8decb",
   "dirty": false,
   "browser": "msedge 158.0.4370.45 headless",
   "buildManifest": {
-    "../../../packages/animation/dist/index.js": {
-      "file": "assets/dist-CrHsZ-bT.js",
+    "../../../../../../packages/animation/dist/index.js": {
+      "file": "assets/dist-1j0ovykS.js",
       "name": "dist",
-      "src": "../../../packages/animation/dist/index.js",
+      "src": "../../../../../../packages/animation/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_version-CrCGs6gQ.js",
         "_node-matrix-R9BipGnp-ERCK1iAW.js",
         "_errors-DkwPZuAq.js",
         "_mat4-BTlwq2yz.js",
-        "_model-B54KZbRo-DWGuTtrx.js",
+        "_model-BjprzyBo-BE2l7wR0.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js"
       ]
     },
-    "../../../packages/decoders/dist/basis/basis_transcoder.js": {
+    "../../../../../../packages/decoders/dist/basis/basis_transcoder.js": {
       "file": "assets/basis_transcoder-DRsa3jdg.js",
-      "src": "../../../packages/decoders/dist/basis/basis_transcoder.js"
+      "src": "../../../../../../packages/decoders/dist/basis/basis_transcoder.js"
     },
-    "../../../packages/decoders/dist/basis/basis_transcoder.wasm": {
+    "../../../../../../packages/decoders/dist/basis/basis_transcoder.wasm": {
       "file": "assets/basis_transcoder-VXdx5NbI.wasm",
-      "src": "../../../packages/decoders/dist/basis/basis_transcoder.wasm"
+      "src": "../../../../../../packages/decoders/dist/basis/basis_transcoder.wasm"
     },
-    "../../../packages/decoders/dist/decoder.worker.js": {
+    "../../../../../../packages/decoders/dist/decoder.worker.js": {
       "file": "assets/decoder.worker-CHh-AY-q.js",
-      "src": "../../../packages/decoders/dist/decoder.worker.js"
+      "src": "../../../../../../packages/decoders/dist/decoder.worker.js"
     },
-    "../../../packages/decoders/dist/draco-here.js": {
+    "../../../../../../packages/decoders/dist/draco-here.js": {
       "file": "assets/draco-here-CI7VOHpu.js",
       "name": "draco-here",
-      "src": "../../../packages/decoders/dist/draco-here.js",
+      "src": "../../../../../../packages/decoders/dist/draco-here.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D4ZctVpl.js",
         "_protocol-DVNA8KK1.js"
       ]
     },
-    "../../../packages/decoders/dist/draco/draco_decoder.wasm": {
+    "../../../../../../packages/decoders/dist/draco/draco_decoder.wasm": {
       "file": "assets/draco_decoder-Z1_iN-Ht.wasm",
-      "src": "../../../packages/decoders/dist/draco/draco_decoder.wasm"
+      "src": "../../../../../../packages/decoders/dist/draco/draco_decoder.wasm"
     },
-    "../../../packages/decoders/dist/draco/draco_wasm_wrapper.js": {
+    "../../../../../../packages/decoders/dist/draco/draco_wasm_wrapper.js": {
       "file": "assets/draco_wasm_wrapper-fZCQGLGb.js",
-      "src": "../../../packages/decoders/dist/draco/draco_wasm_wrapper.js"
+      "src": "../../../../../../packages/decoders/dist/draco/draco_wasm_wrapper.js"
     },
-    "../../../packages/decoders/dist/index.js": {
+    "../../../../../../packages/decoders/dist/index.js": {
       "file": "assets/dist-BYTTKoCM.js",
       "name": "dist",
-      "src": "../../../packages/decoders/dist/index.js",
+      "src": "../../../../../../packages/decoders/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_preload-helper-CRzLMJPS.js",
@@ -60,7 +60,7 @@
         "_meshopt-dMxKlVxN.js"
       ],
       "dynamicImports": [
-        "../../../packages/decoders/dist/draco-here.js"
+        "../../../../../../packages/decoders/dist/draco-here.js"
       ],
       "assets": [
         "assets/decoder.worker-CHh-AY-q.js",
@@ -70,83 +70,83 @@
         "assets/basis_transcoder-VXdx5NbI.wasm"
       ]
     },
-    "../../../packages/decoders/dist/meshopt.js": {
+    "../../../../../../packages/decoders/dist/meshopt.js": {
       "file": "assets/meshopt-DGT9-Q7J.js",
       "name": "meshopt",
-      "src": "../../../packages/decoders/dist/meshopt.js",
+      "src": "../../../../../../packages/decoders/dist/meshopt.js",
       "isDynamicEntry": true,
       "imports": [
         "_meshopt-dMxKlVxN.js"
       ]
     },
-    "../../../packages/geometry/dist/optimize.js": {
+    "../../../../../../packages/geometry/dist/optimize.js": {
       "file": "assets/optimize-BesG8gNH.js",
       "name": "optimize",
-      "src": "../../../packages/geometry/dist/optimize.js",
+      "src": "../../../../../../packages/geometry/dist/optimize.js",
       "isDynamicEntry": true
     },
-    "../../../packages/gltf/dist/compression-CUOCmjmE.js": {
-      "file": "assets/compression-CUOCmjmE-D0t3y63T.js",
-      "name": "compression-CUOCmjmE",
-      "src": "../../../packages/gltf/dist/compression-CUOCmjmE.js",
+    "../../../../../../packages/gltf/dist/compression-BYFLLRc7.js": {
+      "file": "assets/compression-BYFLLRc7-Ds3zP-u7.js",
+      "name": "compression-BYFLLRc7",
+      "src": "../../../../../../packages/gltf/dist/compression-BYFLLRc7.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
-        "_asset-DN3ocEdY-Ds_-VQHi.js"
+        "_asset-BrtvRPmj-NtNbau7l.js"
       ]
     },
-    "../../../packages/gltf/dist/dds.js": {
+    "../../../../../../packages/gltf/dist/dds.js": {
       "file": "assets/dds-Z-UzhzXQ.js",
       "name": "dds",
-      "src": "../../../packages/gltf/dist/dds.js",
+      "src": "../../../../../../packages/gltf/dist/dds.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
         "_errors-D4ZctVpl.js"
       ]
     },
-    "../../../packages/gltf/dist/extended.js": {
+    "../../../../../../packages/gltf/dist/extended.js": {
       "file": "assets/extended-BON8-bWC.js",
       "name": "extended",
-      "src": "../../../packages/gltf/dist/extended.js",
+      "src": "../../../../../../packages/gltf/dist/extended.js",
       "isDynamicEntry": true,
       "imports": [
         "_extended-CqqJ0igM.js"
       ]
     },
-    "../../../packages/gltf/dist/index.js": {
-      "file": "assets/dist-B4WUVEfw.js",
+    "../../../../../../packages/gltf/dist/index.js": {
+      "file": "assets/dist-Bw6eQIAX.js",
       "name": "dist",
-      "src": "../../../packages/gltf/dist/index.js",
+      "src": "../../../../../../packages/gltf/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
-        "_geometry-ChpSsXBp.js",
+        "_geometry-St4k2jhU.js",
         "_extension-DMa9Y_yu.js",
         "_node-matrix-R9BipGnp-ERCK1iAW.js",
-        "_accessor-DuqjpuxI-DlX8gXVf.js",
+        "_accessor-DuqjpuxI-lo3KREZ8.js",
         "_scene-scope-CZDEkd24-DwPzBn8G.js"
       ]
     },
-    "../../../packages/gltf/dist/pbr.js": {
-      "file": "assets/pbr-CApCQ4je.js",
+    "../../../../../../packages/gltf/dist/pbr.js": {
+      "file": "assets/pbr-jR9g35Vp.js",
       "name": "pbr",
-      "src": "../../../packages/gltf/dist/pbr.js",
+      "src": "../../../../../../packages/gltf/dist/pbr.js",
       "isDynamicEntry": true,
       "imports": [
         "_preload-helper-CRzLMJPS.js",
-        "_model-B54KZbRo-DWGuTtrx.js",
-        "_asset-DN3ocEdY-Ds_-VQHi.js",
+        "_model-BjprzyBo-BE2l7wR0.js",
+        "_asset-BrtvRPmj-NtNbau7l.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js"
       ],
       "dynamicImports": [
-        "../../../packages/decoders/dist/index.js"
+        "../../../../../../packages/decoders/dist/index.js"
       ]
     },
-    "../../../packages/gltf/dist/spec-gloss.js": {
+    "../../../../../../packages/gltf/dist/spec-gloss.js": {
       "file": "assets/spec-gloss-AdIGPtNL.js",
       "name": "spec-gloss",
-      "src": "../../../packages/gltf/dist/spec-gloss.js",
+      "src": "../../../../../../packages/gltf/dist/spec-gloss.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
@@ -155,10 +155,10 @@
         "_extended-CqqJ0igM.js"
       ]
     },
-    "../../../packages/gltf/dist/splats.js": {
-      "file": "assets/splats-OLE8ni5T.js",
+    "../../../../../../packages/gltf/dist/splats.js": {
+      "file": "assets/splats-F9DhyAF7.js",
       "name": "splats",
-      "src": "../../../packages/gltf/dist/splats.js",
+      "src": "../../../../../../packages/gltf/dist/splats.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
@@ -166,31 +166,31 @@
         "_scene-scope-CZDEkd24-DwPzBn8G.js"
       ],
       "dynamicImports": [
-        "../../../packages/splats/dist/data.js",
-        "../../../packages/splats/dist/index.js"
+        "../../../../../../packages/splats/dist/data.js",
+        "../../../../../../packages/splats/dist/index.js"
       ]
     },
-    "../../../packages/gltf/dist/strokes.js": {
-      "file": "assets/strokes-DFa5Sawi.js",
+    "../../../../../../packages/gltf/dist/strokes.js": {
+      "file": "assets/strokes-CVmstMRw.js",
       "name": "strokes",
-      "src": "../../../packages/gltf/dist/strokes.js",
+      "src": "../../../../../../packages/gltf/dist/strokes.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
         "_preload-helper-CRzLMJPS.js",
         "_scene-scope-CZDEkd24-DwPzBn8G.js",
-        "_asset-DN3ocEdY-Ds_-VQHi.js"
+        "_asset-BrtvRPmj-NtNbau7l.js"
       ],
       "dynamicImports": [
-        "../../../packages/lines/dist/index.js",
-        "../../../packages/lines/dist/stroke.js",
-        "../../../packages/points/dist/index.js"
+        "../../../../../../packages/lines/dist/index.js",
+        "../../../../../../packages/lines/dist/stroke.js",
+        "../../../../../../packages/points/dist/index.js"
       ]
     },
-    "../../../packages/gltf/dist/transmission.js": {
-      "file": "assets/transmission-CBywpBbi.js",
+    "../../../../../../packages/gltf/dist/transmission.js": {
+      "file": "assets/transmission-2GDnNcG4.js",
       "name": "transmission",
-      "src": "../../../packages/gltf/dist/transmission.js",
+      "src": "../../../../../../packages/gltf/dist/transmission.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
@@ -199,10 +199,10 @@
         "_native-glass-D85twud0-BvVs0fF5.js"
       ]
     },
-    "../../../packages/lines/dist/index.js": {
+    "../../../../../../packages/lines/dist/index.js": {
       "file": "assets/dist-Ct7ePcBL.js",
       "name": "dist",
-      "src": "../../../packages/lines/dist/index.js",
+      "src": "../../../../../../packages/lines/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_version-CrCGs6gQ.js",
@@ -214,19 +214,19 @@
         "_mesh-BbKd7PYK.js"
       ]
     },
-    "../../../packages/lines/dist/stroke.js": {
+    "../../../../../../packages/lines/dist/stroke.js": {
       "file": "assets/stroke-BreeS-V_.js",
       "name": "stroke",
-      "src": "../../../packages/lines/dist/stroke.js",
+      "src": "../../../../../../packages/lines/dist/stroke.js",
       "isDynamicEntry": true,
       "imports": [
         "_line-CXjNQjrU-Ca9BN2JC.js"
       ]
     },
-    "../../../packages/points/dist/index.js": {
+    "../../../../../../packages/points/dist/index.js": {
       "file": "assets/dist-CQOJmRZ9.js",
       "name": "dist",
-      "src": "../../../packages/points/dist/index.js",
+      "src": "../../../../../../packages/points/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_version-CrCGs6gQ.js",
@@ -236,36 +236,36 @@
         "_mesh-BbKd7PYK.js"
       ]
     },
-    "../../../packages/splats/dist/compat-CDoDsXE8.js": {
+    "../../../../../../packages/splats/dist/compat-CDoDsXE8.js": {
       "file": "assets/compat-CDoDsXE8-CDoDsXE8.js",
       "name": "compat-CDoDsXE8",
-      "src": "../../../packages/splats/dist/compat-CDoDsXE8.js",
+      "src": "../../../../../../packages/splats/dist/compat-CDoDsXE8.js",
       "isDynamicEntry": true
     },
-    "../../../packages/splats/dist/data.js": {
-      "file": "assets/data-B43twF8i.js",
+    "../../../../../../packages/splats/dist/data.js": {
+      "file": "assets/data-CGwEQ_C3.js",
       "name": "data",
-      "src": "../../../packages/splats/dist/data.js",
+      "src": "../../../../../../packages/splats/dist/data.js",
       "isDynamicEntry": true,
       "imports": [
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_compressed-Bfvhv63J-BJKgfgri.js"
+        "_compressed-D8_JWt-T-B_cBhHNg.js"
       ]
     },
-    "../../../packages/splats/dist/encode-BfG7xkVn.js": {
+    "../../../../../../packages/splats/dist/encode-BfG7xkVn.js": {
       "file": "assets/encode-BfG7xkVn-d81LU85k.js",
       "name": "encode-BfG7xkVn",
-      "src": "../../../packages/splats/dist/encode-BfG7xkVn.js",
+      "src": "../../../../../../packages/splats/dist/encode-BfG7xkVn.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-DkwPZuAq.js",
         "_data-BDt3mxGg-DB7-SoKW.js"
       ]
     },
-    "../../../packages/splats/dist/index.js": {
-      "file": "assets/dist-DELdMYkL.js",
+    "../../../../../../packages/splats/dist/index.js": {
+      "file": "assets/dist-D3JX9MPD.js",
       "name": "dist",
-      "src": "../../../packages/splats/dist/index.js",
+      "src": "../../../../../../packages/splats/dist/index.js",
       "isDynamicEntry": true,
       "imports": [
         "_version-CrCGs6gQ.js",
@@ -274,79 +274,83 @@
         "_errors-DkwPZuAq.js",
         "_color-CMZXT1qw-Q1s-m9dW.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_compressed-Bfvhv63J-BJKgfgri.js"
+        "_compressed-D8_JWt-T-B_cBhHNg.js"
       ],
       "dynamicImports": [
-        "../../../packages/splats/dist/compat-CDoDsXE8.js"
+        "../../../../../../packages/splats/dist/compat-CDoDsXE8.js"
       ]
     },
-    "../../../packages/splats/dist/sog-TlM17j4y.js": {
-      "file": "assets/sog-TlM17j4y-C38DCAwr.js",
-      "name": "sog-TlM17j4y",
-      "src": "../../../packages/splats/dist/sog-TlM17j4y.js",
+    "../../../../../../packages/splats/dist/sog-Db_cLfxh.js": {
+      "file": "assets/sog-Db_cLfxh-jn1SEk5k.js",
+      "name": "sog-Db_cLfxh",
+      "src": "../../../../../../packages/splats/dist/sog-Db_cLfxh.js",
       "isDynamicEntry": true,
       "imports": [
         "_errors-DkwPZuAq.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_zip-Cgj7EvkG-BJ9NONjS.js"
+        "_zip-DNluwYbe-BMVowjJ_.js"
       ]
     },
-    "../../../packages/splats/dist/spz-ivoWSN9h.js": {
-      "file": "assets/spz-ivoWSN9h-CTCTKFxs.js",
-      "name": "spz-ivoWSN9h",
-      "src": "../../../packages/splats/dist/spz-ivoWSN9h.js",
+    "../../../../../../packages/splats/dist/spz-DJR-Fz1_.js": {
+      "file": "assets/spz-DJR-Fz1_-BKNOpYki.js",
+      "name": "spz-DJR-Fz1_",
+      "src": "../../../../../../packages/splats/dist/spz-DJR-Fz1_.js",
       "isDynamicEntry": true,
       "imports": [
         "_preload-helper-CRzLMJPS.js",
         "_data-BDt3mxGg-DB7-SoKW.js",
-        "_zip-Cgj7EvkG-BJ9NONjS.js"
+        "_zip-DNluwYbe-BMVowjJ_.js"
       ],
       "dynamicImports": [
-        "../../../packages/splats/dist/zstd-BPbUkXlY.js"
+        "../../../../../../packages/splats/dist/zstd-BPbUkXlY.js"
       ]
     },
-    "../../../packages/splats/dist/zstd-BPbUkXlY.js": {
+    "../../../../../../packages/splats/dist/zstd-BPbUkXlY.js": {
       "file": "assets/zstd-BPbUkXlY-Dl9Oy3jI.js",
       "name": "zstd-BPbUkXlY",
-      "src": "../../../packages/splats/dist/zstd-BPbUkXlY.js",
+      "src": "../../../../../../packages/splats/dist/zstd-BPbUkXlY.js",
       "isDynamicEntry": true
     },
-    "_accessor-DuqjpuxI-DlX8gXVf.js": {
-      "file": "assets/accessor-DuqjpuxI-DlX8gXVf.js",
-      "name": "accessor-DuqjpuxI"
-    },
-    "_asset-DN3ocEdY-Ds_-VQHi.js": {
-      "file": "assets/asset-DN3ocEdY-Ds_-VQHi.js",
-      "name": "asset-DN3ocEdY",
+    "_accessor-DuqjpuxI-lo3KREZ8.js": {
+      "file": "assets/accessor-DuqjpuxI-lo3KREZ8.js",
+      "name": "accessor-DuqjpuxI",
       "imports": [
+        "_errors-D0VAEAiW-CZKkhVCh.js"
+      ]
+    },
+    "_asset-BrtvRPmj-NtNbau7l.js": {
+      "file": "assets/asset-BrtvRPmj-NtNbau7l.js",
+      "name": "asset-BrtvRPmj",
+      "imports": [
+        "_errors-D0VAEAiW-CZKkhVCh.js",
         "_preload-helper-CRzLMJPS.js",
-        "_accessor-DuqjpuxI-DlX8gXVf.js"
+        "_accessor-DuqjpuxI-lo3KREZ8.js"
       ],
       "dynamicImports": [
-        "../../../packages/gltf/dist/dds.js",
-        "../../../packages/gltf/dist/splats.js",
-        "../../../packages/gltf/dist/strokes.js",
-        "../../../packages/gltf/dist/spec-gloss.js",
-        "../../../packages/gltf/dist/extended.js",
-        "../../../packages/decoders/dist/meshopt.js",
-        "../../../packages/gltf/dist/compression-CUOCmjmE.js",
-        "../../../packages/geometry/dist/optimize.js"
+        "../../../../../../packages/gltf/dist/dds.js",
+        "../../../../../../packages/gltf/dist/splats.js",
+        "../../../../../../packages/gltf/dist/strokes.js",
+        "../../../../../../packages/gltf/dist/spec-gloss.js",
+        "../../../../../../packages/gltf/dist/extended.js",
+        "../../../../../../packages/decoders/dist/meshopt.js",
+        "../../../../../../packages/gltf/dist/compression-BYFLLRc7.js",
+        "../../../../../../packages/geometry/dist/optimize.js"
       ]
     },
     "_color-CMZXT1qw-Q1s-m9dW.js": {
       "file": "assets/color-CMZXT1qw-Q1s-m9dW.js",
       "name": "color-CMZXT1qw"
     },
-    "_compressed-Bfvhv63J-BJKgfgri.js": {
-      "file": "assets/compressed-Bfvhv63J-BJKgfgri.js",
-      "name": "compressed-Bfvhv63J",
+    "_compressed-D8_JWt-T-B_cBhHNg.js": {
+      "file": "assets/compressed-D8_JWt-T-B_cBhHNg.js",
+      "name": "compressed-D8_JWt-T",
       "imports": [
         "_preload-helper-CRzLMJPS.js"
       ],
       "dynamicImports": [
-        "../../../packages/splats/dist/spz-ivoWSN9h.js",
-        "../../../packages/splats/dist/sog-TlM17j4y.js",
-        "../../../packages/splats/dist/encode-BfG7xkVn.js"
+        "../../../../../../packages/splats/dist/spz-DJR-Fz1_.js",
+        "../../../../../../packages/splats/dist/sog-Db_cLfxh.js",
+        "../../../../../../packages/splats/dist/encode-BfG7xkVn.js"
       ]
     },
     "_data-BDt3mxGg-DB7-SoKW.js": {
@@ -383,8 +387,8 @@
         "_version-CrCGs6gQ.js"
       ]
     },
-    "_geometry-ChpSsXBp.js": {
-      "file": "assets/geometry-ChpSsXBp.js",
+    "_geometry-St4k2jhU.js": {
+      "file": "assets/geometry-St4k2jhU.js",
       "name": "geometry",
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js"
@@ -416,9 +420,9 @@
         "_errors-D4ZctVpl.js"
       ]
     },
-    "_model-B54KZbRo-DWGuTtrx.js": {
-      "file": "assets/model-B54KZbRo-DWGuTtrx.js",
-      "name": "model-B54KZbRo",
+    "_model-BjprzyBo-BE2l7wR0.js": {
+      "file": "assets/model-BjprzyBo-BE2l7wR0.js",
+      "name": "model-BjprzyBo",
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
         "_version-CrCGs6gQ.js",
@@ -426,17 +430,17 @@
         "_preload-helper-CRzLMJPS.js",
         "_node-matrix-R9BipGnp-ERCK1iAW.js",
         "_mat4-BTlwq2yz.js",
-        "_accessor-DuqjpuxI-DlX8gXVf.js",
+        "_accessor-DuqjpuxI-lo3KREZ8.js",
         "_scene-scope-CZDEkd24-DwPzBn8G.js",
         "_native-glass-D85twud0-BvVs0fF5.js",
-        "_asset-DN3ocEdY-Ds_-VQHi.js",
+        "_asset-BrtvRPmj-NtNbau7l.js",
         "_shader-C29RtPAw-CzGBoEkS.js",
         "_texture-coordinates-XFsEMdU6-rNEcXW-P.js",
         "_texture-BT_nk8cK.js"
       ],
       "dynamicImports": [
-        "../../../packages/gltf/dist/transmission.js",
-        "../../../packages/gltf/dist/compression-CUOCmjmE.js"
+        "../../../../../../packages/gltf/dist/transmission.js",
+        "../../../../../../packages/gltf/dist/compression-BYFLLRc7.js"
       ]
     },
     "_native-glass-D85twud0-BvVs0fF5.js": {
@@ -488,28 +492,28 @@
         "_errors-D0VAEAiW-CZKkhVCh.js"
       ]
     },
-    "_zip-Cgj7EvkG-BJ9NONjS.js": {
-      "file": "assets/zip-Cgj7EvkG-BJ9NONjS.js",
-      "name": "zip-Cgj7EvkG",
+    "_zip-DNluwYbe-BMVowjJ_.js": {
+      "file": "assets/zip-DNluwYbe-BMVowjJ_.js",
+      "name": "zip-DNluwYbe",
       "imports": [
         "_errors-DkwPZuAq.js"
       ]
     },
     "index.html": {
-      "file": "assets/index-D0aX54zv.js",
+      "file": "assets/index-D7lcZ6NA.js",
       "name": "index",
       "src": "index.html",
       "isEntry": true,
       "imports": [
         "_errors-D0VAEAiW-CZKkhVCh.js",
-        "_geometry-ChpSsXBp.js",
+        "_geometry-St4k2jhU.js",
         "_version-CrCGs6gQ.js",
         "_preload-helper-CRzLMJPS.js"
       ],
       "dynamicImports": [
-        "../../../packages/gltf/dist/index.js",
-        "../../../packages/gltf/dist/pbr.js",
-        "../../../packages/animation/dist/index.js"
+        "../../../../../../packages/gltf/dist/index.js",
+        "../../../../../../packages/gltf/dist/pbr.js",
+        "../../../../../../packages/animation/dist/index.js"
       ]
     }
   },
@@ -517,22 +521,22 @@
   "method": "Vite production build of tests/fixtures/basic-scene (base ./, es2022), served by vite preview (its own on-the-fly gzip); transferred = Playwright requestfinished sizes (encoded body + response headers); raw, gzip and brotli of the same built files at zlib defaults",
   "files": [
     {
-      "path": "assets/accessor-DuqjpuxI-DlX8gXVf.js",
+      "path": "assets/accessor-DuqjpuxI-lo3KREZ8.js",
       "role": "Shared chunk",
       "encoding": "gzip",
-      "transferred": 3008,
-      "raw": 5940,
-      "gzip": 2638,
-      "brotli": 2339
+      "transferred": 2947,
+      "raw": 5774,
+      "gzip": 2577,
+      "brotli": 2281
     },
     {
-      "path": "assets/dist-B4WUVEfw.js",
+      "path": "assets/dist-Bw6eQIAX.js",
       "role": "@margoengine/gltf (addGLTF)",
       "encoding": "gzip",
-      "transferred": 5409,
-      "raw": 12562,
-      "gzip": 5037,
-      "brotli": 4573
+      "transferred": 5390,
+      "raw": 12551,
+      "gzip": 5018,
+      "brotli": 4566
     },
     {
       "path": "assets/errors-D0VAEAiW-CZKkhVCh.js",
@@ -553,22 +557,22 @@
       "brotli": 109
     },
     {
-      "path": "assets/geometry-ChpSsXBp.js",
+      "path": "assets/geometry-St4k2jhU.js",
       "role": "Shared chunk",
       "encoding": "gzip",
-      "transferred": 2477,
-      "raw": 4053,
-      "gzip": 2107,
-      "brotli": 1916
+      "transferred": 2472,
+      "raw": 4056,
+      "gzip": 2102,
+      "brotli": 1913
     },
     {
-      "path": "assets/index-D0aX54zv.js",
+      "path": "assets/index-D7lcZ6NA.js",
       "role": "Entry: core + stage + app",
       "encoding": "gzip",
-      "transferred": 27523,
-      "raw": 66007,
-      "gzip": 27141,
-      "brotli": 23976
+      "transferred": 27480,
+      "raw": 65859,
+      "gzip": 27098,
+      "brotli": 23942
     },
     {
       "path": "assets/node-matrix-R9BipGnp-ERCK1iAW.js",
@@ -612,8 +616,8 @@
       "encoding": "identity",
       "transferred": 1054,
       "raw": 804,
-      "gzip": 432,
-      "brotli": 282
+      "gzip": 433,
+      "brotli": 283
     },
     {
       "path": "model.glb",
@@ -627,15 +631,15 @@
   ],
   "total": {
     "requests": 12,
-    "transferred": 46962,
-    "raw": 96677,
-    "gzip": 40975,
-    "brotli": 36232
+    "transferred": 46834,
+    "raw": 96355,
+    "gzip": 40848,
+    "brotli": 36131
   },
   "notFetched": [
     {
-      "path": "assets/asset-DN3ocEdY-Ds_-VQHi.js",
-      "raw": 32838
+      "path": "assets/asset-BrtvRPmj-NtNbau7l.js",
+      "raw": 31698
     },
     {
       "path": "assets/basis_transcoder-DRsa3jdg.js",
@@ -654,20 +658,20 @@
       "raw": 1134
     },
     {
-      "path": "assets/compressed-Bfvhv63J-BJKgfgri.js",
+      "path": "assets/compressed-D8_JWt-T-B_cBhHNg.js",
       "raw": 1076
     },
     {
-      "path": "assets/compression-CUOCmjmE-D0t3y63T.js",
-      "raw": 4390
-    },
-    {
-      "path": "assets/data-B43twF8i.js",
-      "raw": 497
+      "path": "assets/compression-BYFLLRc7-Ds3zP-u7.js",
+      "raw": 4395
     },
     {
       "path": "assets/data-BDt3mxGg-DB7-SoKW.js",
       "raw": 17999
+    },
+    {
+      "path": "assets/data-CGwEQ_C3.js",
+      "raw": 497
     },
     {
       "path": "assets/dds-Z-UzhzXQ.js",
@@ -678,6 +682,10 @@
       "raw": 17774
     },
     {
+      "path": "assets/dist-1j0ovykS.js",
+      "raw": 80954
+    },
+    {
       "path": "assets/dist-BYTTKoCM.js",
       "raw": 8772
     },
@@ -686,15 +694,11 @@
       "raw": 74603
     },
     {
-      "path": "assets/dist-CrHsZ-bT.js",
-      "raw": 84122
-    },
-    {
       "path": "assets/dist-Ct7ePcBL.js",
       "raw": 45136
     },
     {
-      "path": "assets/dist-DELdMYkL.js",
+      "path": "assets/dist-D3JX9MPD.js",
       "raw": 27732
     },
     {
@@ -750,8 +754,8 @@
       "raw": 7513
     },
     {
-      "path": "assets/model-B54KZbRo-DWGuTtrx.js",
-      "raw": 156841
+      "path": "assets/model-BjprzyBo-BE2l7wR0.js",
+      "raw": 155186
     },
     {
       "path": "assets/native-glass-D85twud0-BvVs0fF5.js",
@@ -762,8 +766,8 @@
       "raw": 3727
     },
     {
-      "path": "assets/pbr-CApCQ4je.js",
-      "raw": 1063
+      "path": "assets/pbr-jR9g35Vp.js",
+      "raw": 1058
     },
     {
       "path": "assets/protocol-DVNA8KK1.js",
@@ -774,7 +778,7 @@
       "raw": 44104
     },
     {
-      "path": "assets/sog-TlM17j4y-C38DCAwr.js",
+      "path": "assets/sog-Db_cLfxh-jn1SEk5k.js",
       "raw": 11588
     },
     {
@@ -782,11 +786,11 @@
       "raw": 2867
     },
     {
-      "path": "assets/splats-OLE8ni5T.js",
+      "path": "assets/splats-F9DhyAF7.js",
       "raw": 4278
     },
     {
-      "path": "assets/spz-ivoWSN9h-CTCTKFxs.js",
+      "path": "assets/spz-DJR-Fz1_-BKNOpYki.js",
       "raw": 4249
     },
     {
@@ -794,7 +798,7 @@
       "raw": 2094
     },
     {
-      "path": "assets/strokes-DFa5Sawi.js",
+      "path": "assets/strokes-CVmstMRw.js",
       "raw": 4668
     },
     {
@@ -806,12 +810,12 @@
       "raw": 3127
     },
     {
-      "path": "assets/transmission-CBywpBbi.js",
-      "raw": 9181
+      "path": "assets/transmission-2GDnNcG4.js",
+      "raw": 10083
     },
     {
-      "path": "assets/zip-Cgj7EvkG-BJ9NONjS.js",
-      "raw": 2829
+      "path": "assets/zip-DNluwYbe-BMVowjJ_.js",
+      "raw": 2816
     },
     {
       "path": "assets/zstd-BPbUkXlY-Dl9Oy3jI.js",

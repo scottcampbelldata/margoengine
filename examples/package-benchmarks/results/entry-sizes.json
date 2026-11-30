@@ -1,5 +1,5 @@
 {
-  "commit": "979945c207",
+  "commit": "3612c8decb",
   "dirty": false,
   "method": "vite minify es2022 + compactOutput (as build-modern), bare imports external, gzip default level",
   "coreStage": {
@@ -368,8 +368,8 @@
         "gzip": 3508
       },
       "./view": {
-        "raw": 47262,
-        "gzip": 18276
+        "raw": 47358,
+        "gzip": 18300
       },
       "./rivers": {
         "raw": 8833,
@@ -384,16 +384,16 @@
         "gzip": 4363
       },
       "./objects": {
-        "raw": 23088,
-        "gzip": 8613
+        "raw": 23124,
+        "gzip": 8627
       },
       "./editor": {
         "raw": 9511,
         "gzip": 4178
       },
       "./placement": {
-        "raw": 33605,
-        "gzip": 13346
+        "raw": 33838,
+        "gzip": 13428
       },
       "./stats": {
         "raw": 5941,
@@ -405,11 +405,11 @@
       },
       "./workers": {
         "raw": 6700,
-        "gzip": 2935
+        "gzip": 2936
       },
       "./gpu": {
-        "raw": 61593,
-        "gzip": 21019
+        "raw": 61623,
+        "gzip": 21024
       },
       "./splines": {
         "raw": 6000,
@@ -476,8 +476,8 @@
         "gzip": 1812
       },
       "dist/workers/biomes.js": {
-        "raw": 111491,
-        "gzip": 41763
+        "raw": 111724,
+        "gzip": 41855
       },
       "dist/workers/growth-shadow.js": {
         "raw": 1118,
@@ -752,8 +752,8 @@
     },
     "@margoengine/clustered": {
       ".": {
-        "raw": 55031,
-        "gzip": 18586
+        "raw": 56193,
+        "gzip": 18891
       },
       "./shadows": {
         "raw": 44731,
@@ -3839,6 +3839,10 @@
         "raw": 41,
         "gzip": 61
       },
+      "./materials/macro": {
+        "raw": 42,
+        "gzip": 62
+      },
       "./materials/presets": {
         "raw": 44,
         "gzip": 64
@@ -4334,6 +4338,10 @@
       "./physics/ship": {
         "raw": 39,
         "gzip": 59
+      },
+      "./physics/ship-ride": {
+        "raw": 44,
+        "gzip": 64
       },
       "./physics/loads": {
         "raw": 40,
@@ -5843,6 +5851,10 @@
         "raw": 48,
         "gzip": 68
       },
+      "./terrain/bed": {
+        "raw": 38,
+        "gzip": 58
+      },
       "./text": {
         "raw": 31,
         "gzip": 51
@@ -6371,6 +6383,10 @@
         "raw": 42,
         "gzip": 62
       },
+      "./water/deck-water": {
+        "raw": 43,
+        "gzip": 59
+      },
       "./water/ice": {
         "raw": 36,
         "gzip": 56
@@ -6378,6 +6394,18 @@
       "./water/splash": {
         "raw": 39,
         "gzip": 59
+      },
+      "./water/lamps": {
+        "raw": 38,
+        "gzip": 58
+      },
+      "./water/turbid-volume": {
+        "raw": 46,
+        "gzip": 66
+      },
+      "./water/marine-snow": {
+        "raw": 44,
+        "gzip": 64
       },
       "./weather": {
         "raw": 34,
@@ -6652,12 +6680,12 @@
         "gzip": 9685
       },
       "./pbr": {
-        "raw": 284346,
-        "gzip": 92044
+        "raw": 284400,
+        "gzip": 92058
       },
       "./pbr-model": {
-        "raw": 230492,
-        "gzip": 73523
+        "raw": 230546,
+        "gzip": 73537
       },
       "./transmission": {
         "raw": 11499,
@@ -6684,8 +6712,8 @@
         "gzip": 30623
       },
       "./progressive": {
-        "raw": 315324,
-        "gzip": 103045
+        "raw": 315378,
+        "gzip": 103059
       },
       "./splats": {
         "raw": 4346,
@@ -6704,8 +6732,8 @@
         "gzip": 9397
       },
       "./soft-mesh": {
-        "raw": 233823,
-        "gzip": 74589
+        "raw": 233877,
+        "gzip": 74603
       },
       "./interactivity": {
         "raw": 48540,
@@ -6724,8 +6752,8 @@
         "gzip": 568
       },
       "./worker": {
-        "raw": 286749,
-        "gzip": 92644
+        "raw": 286803,
+        "gzip": 92658
       },
       "./material-draw": {
         "raw": 610,
@@ -6802,8 +6830,8 @@
         "gzip": 118
       },
       "./look": {
-        "raw": 65308,
-        "gzip": 25416
+        "raw": 66095,
+        "gzip": 25595
       },
       "./yuv420": {
         "raw": 6104,
@@ -6904,8 +6932,8 @@
         "gzip": 2595
       },
       "./cloth": {
-        "raw": 34508,
-        "gzip": 13678
+        "raw": 35820,
+        "gzip": 14173
       }
     },
     "@margoengine/ifc": {
@@ -8564,6 +8592,10 @@
       "./materials/soot": {
         "raw": 41,
         "gzip": 61
+      },
+      "./materials/macro": {
+        "raw": 42,
+        "gzip": 62
       },
       "./materials/presets": {
         "raw": 44,
@@ -11187,6 +11219,10 @@
         "raw": 41,
         "gzip": 61
       },
+      "./materials/macro": {
+        "raw": 42,
+        "gzip": 62
+      },
       "./materials/presets": {
         "raw": 44,
         "gzip": 64
@@ -12182,6 +12218,10 @@
       "./terrain/rock-settings": {
         "raw": 48,
         "gzip": 68
+      },
+      "./terrain/bed": {
+        "raw": 38,
+        "gzip": 58
       },
       "./text": {
         "raw": 31,
@@ -13861,6 +13901,10 @@
         "raw": 41,
         "gzip": 61
       },
+      "./materials/macro": {
+        "raw": 42,
+        "gzip": 62
+      },
       "./materials/presets": {
         "raw": 44,
         "gzip": 64
@@ -15267,6 +15311,10 @@
         "raw": 34082,
         "gzip": 11266
       },
+      "./macro": {
+        "raw": 15173,
+        "gzip": 6062
+      },
       "./presets": {
         "raw": 23870,
         "gzip": 7346
@@ -15846,8 +15894,8 @@
     },
     "@margoengine/physics": {
       ".": {
-        "raw": 1790416,
-        "gzip": 1178872
+        "raw": 1792344,
+        "gzip": 1180270
       },
       "./decomposition": {
         "raw": 27157,
@@ -15906,8 +15954,8 @@
         "gzip": 4567
       },
       "./terramechanics": {
-        "raw": 57984,
-        "gzip": 19754
+        "raw": 67215,
+        "gzip": 22945
       },
       "./rail": {
         "raw": 30637,
@@ -15922,8 +15970,8 @@
         "gzip": 8824
       },
       "./explosive": {
-        "raw": 96921,
-        "gzip": 37322
+        "raw": 98464,
+        "gzip": 37976
       },
       "./crater": {
         "raw": 16148,
@@ -15936,6 +15984,10 @@
       "./gravity-current": {
         "raw": 24481,
         "gzip": 9767
+      },
+      "./bed-plume": {
+        "raw": 4238,
+        "gzip": 1896
       },
       "./ballistics": {
         "raw": 65423,
@@ -15950,8 +16002,8 @@
         "gzip": 9056
       },
       "./granular-mpm": {
-        "raw": 18425,
-        "gzip": 7001
+        "raw": 25352,
+        "gzip": 9323
       },
       "./strands": {
         "raw": 26259,
@@ -16022,8 +16074,12 @@
         "gzip": 41705
       },
       "./seakeeping": {
-        "raw": 161942,
-        "gzip": 59115
+        "raw": 172274,
+        "gzip": 62779
+      },
+      "./hull-girder": {
+        "raw": 27571,
+        "gzip": 10782
       },
       "./celestial": {
         "raw": 29974,
@@ -16035,7 +16091,7 @@
       },
       "./crush": {
         "raw": 69199,
-        "gzip": 24414
+        "gzip": 24428
       },
       "./legged": {
         "raw": 38432,
@@ -16078,12 +16134,16 @@
         "gzip": 12473
       },
       "./ship": {
-        "raw": 93078,
-        "gzip": 37418
+        "raw": 93071,
+        "gzip": 37545
+      },
+      "./ship-ride": {
+        "raw": 253927,
+        "gzip": 93621
       },
       "./loads": {
-        "raw": 252881,
-        "gzip": 91713
+        "raw": 253004,
+        "gzip": 91751
       },
       "./surge": {
         "raw": 22364,
@@ -16126,8 +16186,8 @@
         "gzip": 6807
       },
       "./structure": {
-        "raw": 21824,
-        "gzip": 8278
+        "raw": 21973,
+        "gzip": 8324
       },
       "./drainage-fog": {
         "raw": 19899,
@@ -16154,12 +16214,12 @@
         "gzip": 8715
       },
       "./groundwater": {
-        "raw": 24109,
-        "gzip": 9251
+        "raw": 24754,
+        "gzip": 9463
       },
       "./hydraulics": {
-        "raw": 18982,
-        "gzip": 7725
+        "raw": 23041,
+        "gzip": 9419
       },
       "./landscape": {
         "raw": 19503,
@@ -16246,8 +16306,8 @@
         "gzip": 5425
       },
       "./buoyancy": {
-        "raw": 252881,
-        "gzip": 91713
+        "raw": 253004,
+        "gzip": 91751
       },
       "./cloth": {
         "raw": 677140,
@@ -16270,8 +16330,8 @@
         "gzip": 7273
       },
       "./joints": {
-        "raw": 1482877,
-        "gzip": 1079023
+        "raw": 1484805,
+        "gzip": 1080469
       },
       "./soft-bodies": {
         "raw": 594446,
@@ -16282,8 +16342,8 @@
         "gzip": 10065
       },
       "./explosions": {
-        "raw": 96921,
-        "gzip": 37322
+        "raw": 98464,
+        "gzip": 37976
       }
     },
     "@margoengine/physics2d": {
@@ -16692,12 +16752,12 @@
         "gzip": 3826
       },
       "./conifer-species": {
-        "raw": 4904,
-        "gzip": 2103
+        "raw": 5017,
+        "gzip": 2137
       },
       "./conifers": {
-        "raw": 23667,
-        "gzip": 10020
+        "raw": 26927,
+        "gzip": 11501
       },
       "./fir-sprays": {
         "raw": 3468,
@@ -16708,8 +16768,8 @@
         "gzip": 2673
       },
       "./conifer-settings": {
-        "raw": 5112,
-        "gzip": 2357
+        "raw": 5225,
+        "gzip": 2394
       },
       "./broadleaf-species": {
         "raw": 3208,
@@ -17328,8 +17388,8 @@
     },
     "@margoengine/scenes": {
       ".": {
-        "raw": 12034,
-        "gzip": 4576
+        "raw": 12196,
+        "gzip": 4642
       },
       "./look-family": {
         "raw": 2279,
@@ -17352,8 +17412,8 @@
         "gzip": 12727
       },
       "./timber-valley": {
-        "raw": 16669,
-        "gzip": 6740
+        "raw": 17000,
+        "gzip": 6844
       },
       "./fauld-tunnels": {
         "raw": 55793,
@@ -17878,12 +17938,12 @@
     },
     "@margoengine/sky": {
       ".": {
-        "raw": 84326,
-        "gzip": 27499
+        "raw": 85961,
+        "gzip": 27985
       },
       "./base": {
-        "raw": 31731,
-        "gzip": 11306
+        "raw": 31773,
+        "gzip": 11321
       },
       "./preetham": {
         "raw": 1657,
@@ -17902,8 +17962,8 @@
         "gzip": 2001
       },
       "./fog": {
-        "raw": 11341,
-        "gzip": 4981
+        "raw": 12934,
+        "gzip": 5433
       },
       "./reflection": {
         "raw": 3164,
@@ -17914,8 +17974,8 @@
         "gzip": 4948
       },
       "./weather": {
-        "raw": 41280,
-        "gzip": 13800
+        "raw": 43002,
+        "gzip": 14541
       },
       "./sun": {
         "raw": 5386,
@@ -17954,12 +18014,12 @@
         "gzip": 1989
       },
       "./lightning-glow": {
-        "raw": 13285,
-        "gzip": 5825
+        "raw": 13393,
+        "gzip": 5868
       },
       "./lightning-bolt": {
-        "raw": 14163,
-        "gzip": 6112
+        "raw": 14271,
+        "gzip": 6154
       },
       "./weather-fx": {
         "raw": 17815,
@@ -17974,20 +18034,20 @@
         "gzip": 4888
       },
       "./compat-clouds": {
-        "raw": 108493,
-        "gzip": 36032
+        "raw": 110217,
+        "gzip": 36671
       },
       "./night-preset": {
-        "raw": 34934,
-        "gzip": 12515
+        "raw": 34976,
+        "gzip": 12530
       },
       "./day-presets": {
         "raw": 3849,
         "gzip": 1714
       },
       "./scenes": {
-        "raw": 89131,
-        "gzip": 28940
+        "raw": 90766,
+        "gzip": 29390
       },
       "./scene-kits": {
         "raw": 7029,
@@ -18436,6 +18496,10 @@
       "./rock-settings": {
         "raw": 5572,
         "gzip": 2462
+      },
+      "./bed": {
+        "raw": 3032,
+        "gzip": 1332
       }
     },
     "@margoengine/text": {
@@ -18836,18 +18900,18 @@
         "gzip": 29384
       },
       "dist/workers/usdz.js": {
-        "raw": 486367,
-        "gzip": 164791
+        "raw": 486421,
+        "gzip": 164807
       }
     },
     "@margoengine/vfx": {
       ".": {
-        "raw": 130514,
-        "gzip": 39947
+        "raw": 131911,
+        "gzip": 40418
       },
       "./base": {
-        "raw": 44854,
-        "gzip": 14546
+        "raw": 45063,
+        "gzip": 14608
       },
       "./obstacles": {
         "raw": 2292,
@@ -18890,8 +18954,8 @@
         "gzip": 2485
       },
       "./lit": {
-        "raw": 5739,
-        "gzip": 2551
+        "raw": 6914,
+        "gzip": 2955
       },
       "./depth-collide": {
         "raw": 4074,
@@ -18942,8 +19006,8 @@
         "gzip": 941
       },
       "./json": {
-        "raw": 6897,
-        "gzip": 2677
+        "raw": 6905,
+        "gzip": 2679
       },
       "./fire": {
         "raw": 5453,
@@ -19376,8 +19440,8 @@
     },
     "@margoengine/water": {
       ".": {
-        "raw": 134938,
-        "gzip": 43055
+        "raw": 161395,
+        "gzip": 54908
       },
       "./fft": {
         "raw": 35852,
@@ -19444,8 +19508,8 @@
         "gzip": 3003
       },
       "./foam-surface": {
-        "raw": 16997,
-        "gzip": 5991
+        "raw": 15457,
+        "gzip": 5222
       },
       "./flood-bake": {
         "raw": 10165,
@@ -19468,12 +19532,16 @@
         "gzip": 55582
       },
       "./ships": {
-        "raw": 27739,
-        "gzip": 10973
+        "raw": 28966,
+        "gzip": 11327
       },
       "./spindrift": {
         "raw": 13772,
         "gzip": 6283
+      },
+      "./deck-water": {
+        "raw": 5833,
+        "gzip": 2779
       },
       "./ice": {
         "raw": 34635,
@@ -19482,6 +19550,18 @@
       "./splash": {
         "raw": 14004,
         "gzip": 5893
+      },
+      "./lamps": {
+        "raw": 26947,
+        "gzip": 10558
+      },
+      "./turbid-volume": {
+        "raw": 2947,
+        "gzip": 1438
+      },
+      "./marine-snow": {
+        "raw": 2496,
+        "gzip": 1261
       }
     },
     "@margoengine/weather": {
@@ -20196,14 +20276,14 @@
       "brotli": 924
     },
     "packages/physics/dist/granular-mpm-kernel.wasm": {
-      "raw": 16988,
-      "gzip": 6742,
-      "brotli": 5914
+      "raw": 20473,
+      "gzip": 8144,
+      "brotli": 7155
     },
     "packages/physics/dist/granular-mpm-kernel-shared.wasm": {
-      "raw": 16988,
-      "gzip": 6742,
-      "brotli": 5932
+      "raw": 20473,
+      "gzip": 8144,
+      "brotli": 7164
     },
     "packages/physics/dist/strand-kernel.wasm": {
       "raw": 49066,
@@ -20656,14 +20736,14 @@
       "brotli": 7367
     },
     "packages/sky/dist/night-preset.js": {
-      "raw": 37187,
-      "gzip": 13460,
-      "brotli": 12118
+      "raw": 37229,
+      "gzip": 13476,
+      "brotli": 12157
     },
     "packages/creative/dist/particles.js": {
-      "raw": 55402,
-      "gzip": 18437,
-      "brotli": 16299
+      "raw": 55611,
+      "gzip": 18500,
+      "brotli": 16391
     },
     "packages/creative/dist/post.js": {
       "raw": 20872,
@@ -20686,9 +20766,9 @@
       "brotli": 9867
     },
     "packages/gltf/dist/pbr.js": {
-      "raw": 1680268,
-      "gzip": 662397,
-      "brotli": 535693
+      "raw": 1680322,
+      "gzip": 662411,
+      "brotli": 535647
     },
     "packages/studio/dist/index.js": {
       "raw": 26640,
@@ -20701,9 +20781,9 @@
       "brotli": 13443
     },
     "packages/physics/dist/index.js": {
-      "raw": 1795712,
-      "gzip": 1180810,
-      "brotli": 1149818
+      "raw": 1797640,
+      "gzip": 1182245,
+      "brotli": 1153026
     },
     "packages/save/dist/index.js": {
       "raw": 21229,
@@ -20821,9 +20901,9 @@
       "brotli": 11272
     },
     "packages/environment/dist/workers/exr-codecs.js": {
-      "raw": 9508,
-      "gzip": 3818,
-      "brotli": 3374
+      "raw": 9529,
+      "gzip": 3829,
+      "brotli": 3381
     },
     "packages/environment/dist/vendor/exr-codecs/exrview.mjs": {
       "raw": 15103,
@@ -20861,9 +20941,9 @@
       "brotli": 113560
     },
     "packages/usdz/dist/workers/usdz.js": {
-      "raw": 481358,
-      "gzip": 164352,
-      "brotli": 137600
+      "raw": 481412,
+      "gzip": 164365,
+      "brotli": 137759
     },
     "packages/loaders/dist/workers/usd.js": {
       "raw": 23382,
@@ -20886,9 +20966,9 @@
       "brotli": 2561
     },
     "packages/biomes/dist/workers/biomes.js": {
-      "raw": 110347,
-      "gzip": 41613,
-      "brotli": 36850
+      "raw": 110580,
+      "gzip": 41707,
+      "brotli": 36926
     },
     "packages/biomes/dist/erosion.wasm": {
       "raw": 31905,
@@ -21071,8 +21151,8 @@
     "@margoengine/sky/compat-clouds": {
       "entry": "./compat-clouds",
       "base": {
-        "raw": 93894,
-        "gzip": 30634
+        "raw": 95618,
+        "gzip": 31275
       },
       "lazy": {
         "name": "storm field, scud shape and rain shafts",
@@ -21098,12 +21178,12 @@
       "entry": ".",
       "base": {
         "raw": 345540,
-        "gzip": 112079
+        "gzip": 112081
       },
       "lazy": {
         "name": "physics kernel (deflated Wasm blueprint and its column table)",
-        "raw": 1444875,
-        "gzip": 1066680,
+        "raw": 1446803,
+        "gzip": 1068100,
         "loadedBy": "`await Physics.load()`, once per app (import() in kernel.ts); the Wasm is inflated and compiled from it, with no file of its own"
       }
     },
