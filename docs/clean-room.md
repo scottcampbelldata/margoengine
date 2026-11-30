@@ -12724,8 +12724,18 @@ Written from the works below, read as text; no other engine's or project's code 
   1.75 micrometres in the fresh plume, its Angstrom exponent near 0, the single-scattering albedo of 0.92 to 0.98.
 - C. Toledano and others, with A. M. de Frutos, "Aerosol properties of the Eyjafjallajokull ash derived from sun photometer
   and satellite observations over the Iberian Peninsula", Atmos. Environ. 48, 22-32, 2012,
-  https://doi.org/10.1016/j.atmosenv.2011.09.072. Used: the single-scattering albedo near 0.95 at 440 nm, nearly flat
-  and a little lower toward the red, for `ashColor`.
+  https://doi.org/10.1016/j.atmosenv.2011.09.072. Used until 2026-11-30 for `ashColor` (0.95 at 440 nm, nearly flat);
+  since KB-WEATHER-SETTINGSFOG1 it stands only for aged, diluted plumes, which read higher and flatter.
+- Y. Derimian and others, "Optical properties and radiative forcing of the Eyjafjallajokull volcanic ash layer observed
+  over Lille, France, in 2010", J. Geophys. Res. 117, 2012, https://doi.org/10.1029/2011JD016815. Used: the
+  single-scattering albedo 0.81 at 440 nm and 0.92 at 670 nm, averaged with Waquet et al.'s lowest (0.92 at 490 nm,
+  0.96 at 670 nm) into `ASH_ALBEDO` 0.94, 0.90, 0.865 (KB-WEATHER-SETTINGSFOG1, 2026-11-30).
+- A. Rocha-Lima, J. V. Martins, L. A. Remer, N. A. Krotkov, M. H. Tabacniks, Y. Ben-Ami and P. Artaxo, "Optical,
+  microphysical and compositional properties of the Eyjafjallajokull volcanic ash", Atmos. Chem. Phys. 14,
+  10649-10661, 2014, https://doi.org/10.5194/acp-14-10649-2014. Used: the laboratory imaginary index of the ash, which
+  rises below 500 nm, as the check that fresh ash absorbs more in the blue.
+- M. Hervo and others, Atmos. Chem. Phys. 12, 1721-1736, 2012, https://doi.org/10.5194/acp-12-1721-2012. Used: the
+  in situ albedo of 0.97 at 450 to 700 nm at Puy de Dome, as the aged-plume case `ashColor` does not model.
 - A. Ansmann and others, "Ash and fine-mode particle mass profiles from EARLINET-AERONET observations over central Europe
   after the eruptions of the Eyjafjallajokull volcano in 2010", J. Geophys. Res. 116, D00U02, 2011,
   https://doi.org/10.1029/2010JD015567. Used: the distal ash peak of about 1,500 micrograms per cubic metre as a scale

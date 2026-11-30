@@ -4900,7 +4900,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the usage path does not call.
 - **Regression:** tests/process-exit-check.test.js (the owed-list case, and the usage run in "the part 3 scripts end by
   their event loop with the code they set").
-### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
+### Fixed 2026-11-30: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
   fog grey brown: {clear: null, black: null}". With that assertion replaced, the next block fails: "the ash fog is a
@@ -4909,6 +4909,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the load itself; the check still reads the colour. Open question for the fix: whether ash under such a sky should
   read neutral grey in the frame (it reads brown), or only its sun colour should be grey. Reading the frame's red over
   blue alone proves nothing, because the clear frame is brown too.
+- **Fixed 2026-11-30 (manager's ruling: the measured ash, not a bound that passes by construction):** the check reads the
+  load's colour where it now lives, the glow the sky draws (`atmosphere.scatteredLight`), and asserts the fog colour
+  is unset there. Smoke passed against it (black day red over blue). Ash failed neutral grey: 0.0195, 0.0228, 0.0267,
+  blue, since a thick layer amplifies `ASH_ALBEDO`'s slope, 0.94, 0.945, 0.95 at 670, 550, 440 nm (Toledano et al.
+  2012, an aged plume over Spain), which ran the wrong way for fresh ash: Derimian et al. 2012 (0.81 at 440 nm, 0.92 at
+  670), Waquet et al. 2014 (lowest 0.92 at 490, 0.96 at 670) and Rocha-Lima et al. 2014 (laboratory k rises below
+  500 nm) all have it absorbing more in the blue. `ASH_ALBEDO` is now their mean, 0.94, 0.90, 0.865; thick ash is
+  brown or tan, as ash clouds look in satellite true colour. The neutral-grey bounds became red over green over blue
+  (the sky rows under the ash fall now 21, 9, 2; the volume 0.436, 0.347, 0.295); the old build fails them (glow and pigment blue over
+  red). Regression: `packages/weather/tests/air-load.test.js` 'KB-WEATHER-SETTINGSFOG1: ...' (the old build fails the
+  pinned 0.409588, 0.315897, 0.261843 with 0.4254 at 550 nm) and `packages/weather/tests/settings-check.mjs` (passes
+  on Edge, RTX A6000).
 
 ### Fixed 2026-11-29: the extension demo check failed before its end on Edge (KB-EXTDEMO-FACE1, scripts; found by lane D)
 

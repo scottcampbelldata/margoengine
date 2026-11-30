@@ -138,13 +138,16 @@ test('ash and spray dim the sun grey (Angstrom 0) where smoke reddens it; a stat
   near(sunTransmittance({ spray: 0.5 }, Math.PI / 2)[2], Math.exp(-sprayExtinction(0.5) * 500), 1e-12);
 });
 
-test('ash is a neutral grey and spray a white, where smoke is a grey brown', () => {
+test('KB-WEATHER-SETTINGSFOG1: thick ash is brown, spray a white, smoke a grey brown', () => {
   const a = ashColor(),
     s = sprayColor(),
     k = smokeColor();
-  assert.ok(Math.max(...a) / Math.min(...a) < 1.1, `ash ${a}`);
-  assert.ok(a[2] >= a[0], 'ash a touch bluer than red (Toledano et al. 2012: lower albedo toward the red)');
-  assert.ok(k[0] / k[2] > Math.max(...a) / Math.min(...a), 'smoke is redder than ash');
+  // The diffusion albedo of the measured fresh-ash albedo 0.94, 0.90, 0.865 at 670, 550, 440 nm (Derimian et al. 2012,
+  // Waquet et al. 2014; ash absorbs more in the blue, Rocha-Lima et al. 2014), g 0.7: the old 0.94, 0.945, 0.95 gave a
+  // grey a touch blue, 0.4096, 0.4254, 0.4427, and a bluish glow under a thick fall.
+  for (const [i, v] of [0.409588, 0.315897, 0.261843].entries()) near(a[i], v, 5e-7);
+  assert.ok(a[0] > a[1] && a[1] > a[2], `thick ash is brown or tan, red over green over blue: ${a}`);
+  assert.ok(k[0] > k[1] && k[1] > k[2], `smoke is a grey brown: ${k}`);
   assert.ok(Math.min(...s) > 0.85 && s[0] === s[2], `spray ${s}`);
   assert.ok(Math.min(...s) > Math.max(...a), 'spray is brighter than ash');
 });

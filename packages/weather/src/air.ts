@@ -392,10 +392,21 @@ export function smokeFromEmission(emission: number, wind: number, width = 2000):
 //   F. Peers, P. Goloub, F. Ducos, F. Thieuleux, Y. Derimian, J. Riedi, M. Chami and D. Tanre, "Retrieval of the
 //   Eyjafjallajokull volcanic aerosol optical and microphysical properties from POLDER/PARASOL measurements", Atmos.
 //   Chem. Phys. 14, 1755-1768, 2014, https://doi.org/10.5194/acp-14-1755-2014).
-// - Colour: sun photometers under the ash over Spain gave a single-scattering albedo of about 0.95 at 440 nm, nearly flat
-//   with wavelength and a little lower toward the red (C. Toledano and others, with A. M. de Frutos, "Aerosol
-//   properties of the Eyjafjallajokull ash derived from sun photometer and satellite observations over the Iberian
-//   Peninsula", Atmos. Environ. 48, 22-32, 2012, https://doi.org/10.1016/j.atmosenv.2011.09.072): 0.94, 0.945 and 0.95 at 670, 550 and 440 nm here, a neutral grey.
+// - Colour: fresh coarse ash absorbs more in the blue than in the red. Sun photometer, lidar and flux closure at Lille
+//   gave a single-scattering albedo of 0.81 +- 0.02 at 440 nm and 0.92 +- 0.02 at 670 nm (Y. Derimian and others,
+//   "Optical properties and radiative forcing of the Eyjafjallajokull volcanic ash layer observed over Lille, France,
+//   in 2010", J. Geophys. Res. 117, 2012, https://doi.org/10.1029/2011JD016815); POLDER near the source the
+//   lowest of 0.92 at 490 nm and 0.96 at 670 nm (Waquet et al. 2014, above); the laboratory imaginary index of the same
+//   ash rises below 500 nm (A. Rocha-Lima, J. V. Martins, L. A. Remer, N. A. Krotkov, M. H. Tabacniks, Y. Ben-Ami and
+//   P. Artaxo, "Optical, microphysical and compositional properties of the Eyjafjallajokull volcanic ash", Atmos. Chem.
+//   Phys. 14, 10649-10661, 2014,
+//   https://doi.org/10.5194/acp-14-10649-2014). Their mean: 0.94 at 670 nm, 0.865 at 440 (Waquet's 490 nm value stands
+//   in, so the blue is if anything a little high) and 0.90 at 550 by linear interpolation. Aged, diluted plumes read
+//   higher and flatter (about 0.95 at 440 nm over Spain, Toledano et al. 2012; 0.97 at 450 to 700 nm in situ at Puy de
+//   Dome, M. Hervo and others, Atmos. Chem. Phys. 12, 1721-1736, 2012, https://doi.org/10.5194/acp-12-1721-2012),
+//   since sulphate fine mode mixes in; the falling ash near an eruption is the fresh coarse kind. A thick layer of it is
+//   brown or tan (its diffuse reflectance rises toward the red, as satellite true colour shows ash clouds), and light
+//   through it loses its blue.
 // - Scale: lidar and photometer over Leipzig and Munich found ash up to about 1,500 micrograms per cubic metre in the
 //   distal cloud of 16 and 17 April 2010, with an assumed grain density of 2.6 g/cm3 (A. Ansmann and others, "Ash and
 //   fine-mode particle mass profiles from EARLINET-AERONET observations over central Europe after the eruptions of the
@@ -472,8 +483,8 @@ export function ashForExtinction(extinction: number): number {
   return Math.min(1, Math.sqrt(extinction / ashExtinction(1)));
 }
 
-/** Single-scattering albedo of volcanic ash at 670, 550 and 440 nm (Toledano et al. 2012; Waquet et al. 2014). */
-const ASH_ALBEDO: readonly [number, number, number] = [0.94, 0.945, 0.95];
+/** Single-scattering albedo of fresh volcanic ash at 670, 550 and 440 nm (Derimian et al. 2012; Waquet et al. 2014). */
+const ASH_ALBEDO: readonly [number, number, number] = [0.94, 0.9, 0.865];
 /** Asymmetry parameter of ash (a model choice). */
 const ASH_ASYMMETRY = 0.7;
 

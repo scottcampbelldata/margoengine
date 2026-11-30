@@ -89,9 +89,13 @@ try {
         lum(smoke[rows].black) < lum(smoke[rows].fire),
       `the ${rows === 'near' ? 'lit ground' : 'far haze'} darkens with each step of smoke: ${JSON.stringify(smoke[rows])}`,
     );
+  // Under a sky that draws the load the fog takes the sky's own radiance toward each ray (KB-SKY-HAZEHORIZON1), so the
+  // drive writes no fog colour there and the smoke's colour is the layer's glow the sky draws (`scatteredLight`,
+  // KB-AIR-SKYLIGHT1); KB-WEATHER-SETTINGSFOG1: the check read the fog colour that change removed.
+  assert.equal(smoke.colors.black, null, `a sky that draws the load takes no fog colour: ${JSON.stringify(smoke.colors)}`);
   assert.ok(
-    smoke.colors.black && smoke.colors.black[0] > smoke.colors.black[2],
-    `a black day tints the fog grey brown: ${JSON.stringify(smoke.colors)}`,
+    smoke.skyLights.black && smoke.skyLights.black[0] > smoke.skyLights.black[2],
+    `a black day lights the sky a grey brown glow: ${JSON.stringify(smoke.skyLights)}`,
   );
   console.log(
     `ok weather smoke: lit ground clear ${smoke.near.clear}, haze ${smoke.near.haze}, wildfire ${smoke.near.fire}, black day ${smoke.near.black}; sun colour haze ${smoke.suns.haze.map((v) => v.toFixed(2))}`,
@@ -116,14 +120,18 @@ try {
       `the ${rows === 'near' ? 'lit ground' : 'far haze'} darkens with the ash: ${JSON.stringify(air[rows])}`,
     );
   const spread = (c) => Math.max(...c) / Math.min(...c);
-  // The ash's own colour (the fog colour over the light reaching the layer) is a neutral grey.
+  // The load's colour is the glow the sky draws (the fog takes the sky's radiance, as for smoke above). Light through
+  // thick fresh ash loses its blue (its albedo falls toward the blue: Derimian et al. 2012, Waquet et al. 2014,
+  // Rocha-Lima et al. 2014; ash clouds read brown or tan in satellite true colour), so its glow is red over green over
+  // blue; the spray's is whiter than the ash's. The old 0.94, 0.945, 0.95 albedo glowed 0.0195, 0.0228, 0.0267, blue.
+  assert.deepEqual(air.colors, { clear: null, ash: null, surf: null }, 'a sky that draws the load takes no fog colour');
   assert.ok(
-    air.colors.ash && spread(air.colors.ash.map((v, i) => v / air.lights.ash[i])) < 1.1,
-    `the ash fog is a neutral grey: ${JSON.stringify(air)}`,
+    air.skyLights.ash && air.skyLights.ash[0] > air.skyLights.ash[1] && air.skyLights.ash[1] > air.skyLights.ash[2],
+    `the ash fall lights the sky a brown glow, red over green over blue: ${JSON.stringify(air.skyLights)}`,
   );
   assert.ok(
-    air.colors.surf && Math.min(...air.colors.surf) > Math.max(...air.colors.ash),
-    `the spray fog is whiter than the ash fog: ${JSON.stringify(air.colors)}`,
+    air.skyLights.surf && Math.min(...air.skyLights.surf) > Math.max(...air.skyLights.ash),
+    `the spray's glow is whiter than the ash's: ${JSON.stringify(air.skyLights)}`,
   );
   console.log(
     `ok weather ash and spray: lit ground clear ${air.near.clear}, ash fall ${air.near.ash}, darkness ${air.near.dark}, surf haze ${air.near.surf}; sun ash ${air.suns.ash[0].toFixed(2)}, darkness ${air.suns.dark[0].toFixed(3)}`,
@@ -142,8 +150,11 @@ try {
   );
   assert.deepEqual(vol.colors.held, [1, 1, 1], 'an air.color row set by hand holds against the drive');
   assert.ok(
-    vol.colors.ash && Math.max(...vol.colors.ash) < 0.9 && spread(vol.colors.ash) < 1.1,
-    `the ash greys the volume: ${JSON.stringify(vol.colors)}`,
+    vol.colors.ash &&
+      Math.max(...vol.colors.ash) < 0.9 &&
+      vol.colors.ash[0] > vol.colors.ash[1] &&
+      vol.colors.ash[1] > vol.colors.ash[2],
+    `the ash browns the volume (fresh ash absorbs more in the blue, as for the glow above): ${JSON.stringify(vol.colors)}`,
   );
   assert.ok(
     vol.colors.smoke && vol.colors.smoke[0] > vol.colors.smoke[2],

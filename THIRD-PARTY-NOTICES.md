@@ -356,6 +356,16 @@ from 380 to 780 nm, taken unchanged from Scott Prahl's "Tabulated Molar Extincti
 N. Kollias), retrieved 2026-11-18. Measured physical data, used with attribution; the page states no licence terms. No
 program code is included.
 
+## Measured volcanic ash albedo (weather ash, 2026-11-30)
+
+packages/weather/src/air.ts `ASH_ALBEDO` (0.94, 0.90, 0.865 at 670, 550 and 440 nm) is the mean of two measured
+retrievals of the fresh 2010 Eyjafjallajokull ash: Y. Derimian and others, J. Geophys. Res. 117, 2012,
+https://doi.org/10.1029/2011JD016815 (0.92 at 670 nm, 0.81 at 440 nm; a few measured values quoted with credit), and
+F. Waquet and others, Atmos. Chem. Phys. 14, 1755-1768, 2014, https://doi.org/10.5194/acp-14-1755-2014 (0.96 at 670 nm,
+0.92 at 490 nm; CC BY 3.0); the 550 nm value is interpolated. The blue-absorbing shape is checked against A. Rocha-Lima
+and others, Atmos. Chem. Phys. 14, 10649-10661, 2014, https://doi.org/10.5194/acp-14-10649-2014 (CC BY 3.0). Measured
+physical data only, no program code.
+
 ## Measured clear-sky radiance (sky model comparison, 2026-11-30)
 
 packages/sky/test/fixtures/kider2014/captures.json holds CIE XYZ at the 81 sample directions of seven clear-sky

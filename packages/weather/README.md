@@ -1547,7 +1547,9 @@ where smoke's is 1.8). `airExtinction`, `visibility`, `fogForVisibility` and `fo
 - **Ash.** `ashConcentration(ash)` is 100,000 ash^2 micrograms per cubic metre of grains 1.75 micrometres across in
   effective radius (the coarse mode of the 2010 Eyjafjallajokull plume, Waquet et al. 2014) and 2,500 kg/m3: ash 1
   leaves about 114 m, and Ansmann et al.'s (2011) distal peak of 1,500 micrograms is ash 0.12, about 7 km.
-  `ashColor()` is a neutral grey from the single-scattering albedo of ash, 0.94 to 0.95 (Toledano et al. 2012).
+  `ashColor()` is a brown from the single-scattering albedo of fresh ash, 0.94, 0.90 and 0.865 at 670, 550 and 440 nm
+  (Derimian et al. 2012, Waquet et al. 2014: ash absorbs more in the blue, Rocha-Lima et al. 2014), so a thick ash fall
+  and its glow on the sky read brown or tan, as ash clouds do in satellite true colour (KB-WEATHER-SETTINGSFOG1).
   `ashForExtinction` inverts the extinction.
 - **An eruption makes ash.** Each `Eruption` attached with `Eruption.attach(engine, options)` (named `eruption:N`; it
   steps itself each frame), or handed in as `eruptions`, gives the drive its falling ash at the camera: the extinction
@@ -1576,7 +1578,7 @@ where smoke's is 1.8). `airExtinction`, `visibility`, `fogForVisibility` and `fo
   (KB-WEATHER-NIGHTHAZE1). A dust haze takes the same handover. A sky with no night lights gives a black haze at
   night. A `VolumetricFog` the drive writes
   (`fogVolumes`, or found as `volumetric-fog`, with no `visibility` of its own) takes the load's colour too: each load's
-  colour by its share of the volume's extinction, the rest of the air white, so ash greys it and smoke browns it; it is
+  colour by its share of the volume's extinction, the rest of the air white, so ash browns it and smoke turns it grey brown; it is
   lit by the scene's lights, so no haze light is put on it. A colour held by the `air.color` row of
   `@margoengine/environment/settings` is never written; with no load the colour it had comes back. The sky's `atmosphere.sunColor` is multiplied by
   `sunTransmittance(state, elevation)`: the smoke's reddening times the grey exp(-tau / sin elevation) of the ash over a
