@@ -393,6 +393,11 @@ first: each names its scope, its evidence file and how to reproduce it.
   21.05 for the Stiver–Mackay calculation driven by Fay area. The comparison has no field replicate scatter.
   [Fingas (2004)](https://pubmed.ncbi.nlm.nih.gov/15036640/) · [Field samples and separate laboratory inputs](https://www.boem.gov/newsroom/2005020).
   Reproduce with `node --test packages/physics/tests/coupling/tracers.test.js` after building Physics.
+- Three-dimensional tail wake (SEA-15). The accepted tail impulse forms coherent vortex rings and is accounted
+  for in ring, pending and retired momentum. The live circular-ring case moves 1 kg of dye 23.86 mm along the
+  tail axis, with stationary dye in the control and a changed swimming speed in the coupled run. Signed origins
+  and full accepted snapshots replay exactly. Independent ring convection speed and air entrainment remain open.
+  [Test and method](reproduce.md#sea-15-parcel-diffusion-and-scour)
 
 - Static buoyancy and righting (SEA-12, 2026-11-26). A heeled box or closed triangle mesh reproduces the exact
   submerged volume and righting moment with a horizontal water cut. The independent photographed float settles

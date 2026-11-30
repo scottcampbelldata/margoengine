@@ -28736,7 +28736,9 @@ The engine's swimmer produces the field data for a pectoral bed jet (BB-7) and t
 The bed jet now lifts, carries, and deposits real SEA-15 tracer mass. It is checked from the actual swim port
 by `packages/physics/tests/coupling/swim.test.js` and on both graphics backends by
 `packages/environment/tests/swim-sediment.browser.mjs`. The depth-averaged HYDRO path now carries dye from
-the live tail impulse in the SEA-15 coupling test. Resolved tail vortices and physical bubble formation remain open.
+the live tail impulse in the SEA-15 coupling test. The optional three-dimensional wake uses that same impulse
+to form circular vortex rings and carry dye, with feedback to the swimmer. Independent ring-speed validation,
+free-surface air entrainment and original shot playback remain open.
 The anemone fixture uses a contact wrench stand-in for BB-3.
 A rendered shot check remains open for each row in [physics-demo-review.md](physics-demo-review.md).
 

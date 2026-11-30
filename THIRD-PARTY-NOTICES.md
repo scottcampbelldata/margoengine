@@ -803,6 +803,8 @@ Its figures, PDF, fitted curves and software are absent from the package.
 
 `packages/physics/tests/coupling/tracers.test.js` transcribes five offshore oil residue measurements and separate lab distillation and wind scalars from SINTEF's *Development of Data Sets from Experimental Oil Spills for OWM Algorithm and Model Testing and Validation*, OCS Study MMS 2005-020, Task 7, Tables 5.2, 5.4 and 5.5. These are measured facts from the public report. The PDF, figures and model implementation are absent. [BOEM report](https://www.boem.gov/newsroom/2005020)
 
+The SEA-15 tail wake limits cite two observed ring propagation speeds from B. P. Epps and A. H. Techet (2007), *Impulse generated during unsteady maneuvering of swimming fish*, Table 1. The article is copyright Springer and is available as an author-hosted copy. Only factual values are used. No article content or illustrations are included. [Article](https://doi.org/10.1007/s00348-007-0401-4)
+
 ### FLUID-07 inclined silicone-oil drop measurements
 
 `packages/physics/scripts/fluid07-sliding-drop-measured.mjs` records two sparse numerical markers and their readout bands from Figure 7 of Nolwenn Le Grand, Adrian Daerr and Laurent Limat (2005), *Shape and motion of drops sliding down an inclined plane*. The inclination and speed conversions and the production diagnostic are original. The paper, figure, source arrays and implementations are absent. [Article](https://doi.org/10.1017/S0022112005006105)

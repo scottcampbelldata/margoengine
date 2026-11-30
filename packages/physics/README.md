@@ -5867,6 +5867,41 @@ For depth-averaged tail wake transport, give `SwimSolver` and `TracerSolver` the
 as the shallow water. Step the swimmer, actuator receiver, shallow water and tracer in that order
 in a staggered group. The receiver returns the swimmer's horizontal actuator impulses to the water.
 
+For a three-dimensional wake, give the swimmer and tracer the same `SwimVortexWake` water field.
+The receiver forms one ring from the tail impulse in each half stroke. Supply the measured initial Gaussian
+core-to-ring radius ratio from 0.125 to 1. By default it retains 32 rings in still seawater at 1025 kg/m³ and
+kinematic viscosity 10⁻⁶ m²/s. Supply `water` to advect the rings in a separate ambient current. The ring solver
+uses the swimmer's rate, normally 60 Hz, and defaults to body row 0. Use the world's cell size, normally 4096 m.
+`momentum()` reports active, pending and retired impulse in N·s. Route the tail impulse through this receiver once.
+
+```ts
+import { SwimSolver } from 'margoengine/physics/life';
+import { SwimVortexWake, TracerSolver } from 'margoengine/physics/tracers';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const swim = await SwimSolver.load();
+const wake = new SwimVortexWake();
+const dye = new TracerSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(swim, {
+  flow: wake,
+  bodies: [{
+    position: [0, -0.25, 0], velocity: [0, 0, 0.15], mass: 8, volume: 0.008,
+    length: 0.5, width: 0.12, height: 0.12, frequency: 1.6,
+    tail: { amplitude: 0.08, span: 0.22, wavelength: 0.75 },
+  }],
+});
+world.add(wake, { swim, coreRatio: 0.5, density: 1000 });
+world.add(dye, {
+  water: wake,
+  horizontalDiffusivity: 0,
+  sources: [{ material: 'dye', position: [0, -0.25, -0.36], rate: 60, stop: 1 / 60 }],
+});
+world.couple([swim.id, wake.id, dye.id], 'staggered');
+world.advance(60);
+console.log(wake.momentum().rings, dye.particlesOf().next().value?.position);
+```
+
 Give `bedJets.grains` a sinking `TracerMaterial` with a diameter in metres and density in kg/m³ to match a measured
 grain size. For clean, densely packed sand under strong forcing, set `bedJets.denseSand` to `true` (default `false`).
 This applies van Rijn et al.'s high-stress damping above a grain Shields number of one. It uses the nonlinear

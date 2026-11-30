@@ -9,7 +9,7 @@ import { SWIM_WAKE_FIELD, SwimSolver } from '../../dist/life.js';
 import { SwimDragToWater } from '../../dist/loads.js';
 import { SpectralSea, WakeSolver } from '../../dist/sea.js';
 import { KVLCC2_L7, ShipSolver } from '../../dist/ship.js';
-import { TracerSolver } from '../../dist/tracers.js';
+import { SwimVortexWake, TracerSolver } from '../../dist/tracers.js';
 import { PhysicsWorld, regionWords, RigidSolver } from '../../dist/world.js';
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
@@ -130,6 +130,105 @@ test('SEA-15 real tail momentum returns through the water and carries a conserva
   assert.equal(control.tracer.particlesOf().next().value.position[2], initialZ);
   assert.ok(swimmer.read(0).velocity[2] < control.swimmer.read(0).velocity[2], 'The return flow alters tail thrust.');
   t.diagnostic(JSON.stringify({ impulse, displacement, controlDisplacement: 0 }));
+});
+
+test('SEA-15 a live tail sheds finite-core rings, moves dye and balances impulse through replay', async (t) => {
+  const density = 1000;
+  const coreRatio = 0.5;
+  const dyeStart = [0, -0.25, -0.36];
+  const body = {
+    position: [0, -0.25, 0],
+    velocity: [0, 0, 0.15],
+    mass: 8,
+    volume: 8 / density,
+    length: 0.5,
+    width: 0.12,
+    height: 0.12,
+    tail: { amplitude: 0.08, span: 0.22, wavelength: 0.75 },
+    frequency: 1.6,
+    wettedArea: 0,
+    formDragArea: 0,
+    crossflowDrag: [0, 0],
+    axialAddedMassRatio: 0,
+    steering: [0, 0, 1],
+  };
+  const still = {
+    medium: 'water',
+    cell: [0, 0, 0],
+    sample: () => ({ velocity: [0, 0, 0], density, temperature: 288 }),
+  };
+  const setup = async (enabled) => {
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+    const swimmer = await SwimSolver.load();
+    const wake = new SwimVortexWake();
+    const dye = new TracerSolver();
+    const flow = enabled ? wake : still;
+    world.add(swimmer, { flow, bodies: [body] });
+    if (enabled) world.add(wake, { swim: swimmer, density, coreRatio, capacity: 2 });
+    world.add(dye, {
+      water: flow, waterDensity: density, horizontalDiffusivity: 0, verticalDiffusivity: 0,
+      capacity: 1, sources: [{ material: 'dye', position: dyeStart, rate: 60, stop: 1 / 60 }],
+    });
+    world.couple(enabled ? [swimmer.id, wake.id, dye.id] : [swimmer.id, dye.id], 'staggered');
+    return { world, swimmer, wake, dye };
+  };
+  const { world, swimmer, wake, dye } = await setup(true);
+  const impulse = [0, 0, 0];
+  let axialSpeed;
+  const run = (first, last) => {
+    for (let frame = first; frame <= last; frame++) {
+      world.advance(frame);
+      const port = world.fields.port(SWIM_WAKE_FIELD.name);
+      const source = regionWords(world.memory, port.region);
+      for (let axis = 0; axis < 3; axis++) impulse[axis] += source[3 + axis];
+      const owned = wake.momentum();
+      for (let axis = 0; axis < 3; axis++) {
+        const stored = owned.coherent[axis] + owned.pending[axis] + owned.retired[axis];
+        assert.ok(Math.abs(stored - impulse[axis]) < 128 * Number.EPSILON * Math.max(1, Math.abs(impulse[axis])));
+      }
+      if (owned.rings !== 1 || axialSpeed !== undefined) continue;
+      const [x, y, z] = source;
+      const radius = source[6];
+      const circulation = Math.hypot(...owned.coherent) / (density * Math.PI * radius ** 2);
+      const q = 1 / coreRatio;
+      const intervals = 2048;
+      const integrand = (s) => s * s * Math.exp(-s * s);
+      const dx = q / intervals;
+      let mass = integrand(q);
+      for (let i = 1; i < intervals; i++) mass += (i % 2 === 0 ? 2 : 4) * integrand(i * dx);
+      const enclosed = (4 * dx * mass) / (3 * Math.sqrt(Math.PI));
+      const scale = circulation / (2 * radius);
+      axialSpeed = wake.sample(x, y, z, frame / 60).velocity[2];
+      assert.ok(Math.abs(axialSpeed + scale * enclosed) <= scale * 1.5e-7);
+      const right = wake.sample(x + 0.6 * radius, y, z - 0.5 * radius, frame / 60).velocity;
+      const left = wake.sample(x - 0.6 * radius, y, z - 0.5 * radius, frame / 60).velocity;
+      assert.ok(right[0] > 0);
+      assert.equal(right[0], -left[0]);
+      assert.equal(right[2], left[2]);
+    }
+  };
+  run(1, 28);
+  const localFlow = wake.sample(...dyeStart, world.time).velocity;
+  world.shiftOrigin([7, -3, 5]);
+  assert.deepEqual(wake.cell, [-7, 3, -5]);
+  assert.deepEqual(wake.sample(...dyeStart, world.time).velocity, localFlow);
+  const checkpoint = world.takeSnapshot();
+  run(29, 70);
+  assert.ok(axialSpeed < 0);
+  assert.equal(wake.momentum().rings, 2);
+  assert.ok(wake.momentum().retired[2] < 0);
+  const parcel = dye.particlesOf().next().value;
+  assert.equal(parcel.mass, 1);
+  assert.ok(parcel.position[2] < dyeStart[2]);
+  const end = world.takeSnapshot().bytes;
+  world.restoreSnapshot(checkpoint.bytes);
+  world.advance(70);
+  assert.deepEqual(world.takeSnapshot().bytes, end);
+  const control = await setup(false);
+  control.world.advance(70);
+  assert.deepEqual(control.dye.particlesOf().next().value.position, dyeStart);
+  assert.ok(swimmer.read(0).velocity[2] < control.swimmer.read(0).velocity[2]);
+  t.diagnostic(JSON.stringify({ axialSpeed, tailImpulse: impulse[2], dyeDisplacement: parcel.position[2] - dyeStart[2] }));
 });
 
 test('SEA-15 a failed second water sample preserves accepted parcels, source balance and port bytes', () => {

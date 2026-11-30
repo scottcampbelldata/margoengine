@@ -123,6 +123,7 @@ export {
 export type { TracerDiffusionKnot, TracerHorizontalDispersion } from './tracer-diffusion.js';
 export type { TracerBedWash } from './tracer-bed-wash.js';
 export type { TracerFingasOilEvaporation, TracerOilEvaporation } from './tracer-evaporation.js';
+export { SwimVortexWake, type SwimVortexWakeParams } from './tracer-wake/solver.js';
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
 export type { TracerOilDissolution, TracerOilSolute, TracerOilSoluteMass } from './tracer-dissolution.js';
 export type { TracerFlocConditions, TracerFlocEnvironment, TracerFreshwaterFlocSettling } from './tracer-floc.js';

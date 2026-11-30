@@ -15024,6 +15024,32 @@ pressure closure remains Phares's normal-incidence law. S. Beltaos's
 describes the directional shear outside that assumption. A rigid rotation of the live swimmer and planar bed
 preserves the lifted dry mass and rotates each emitted footprint coordinate.
 
+The three-dimensional tail receiver uses the tail shed-wake observations summarized by M. S. Triantafyllou,
+G. S. Triantafyllou and D. K. P. Yue, [“Hydrodynamics of Fishlike Swimming” (2000)](https://doi.org/10.1146/annurev.fluid.32.1.33),
+and the resolved immersed-swimmer flow in M. Gazzola, P. Chatelain, W. M. van Rees and P. Koumoutsakos,
+[“Simulations of single and multiple swimmers with non-divergence free deforming geometries” (2011)](https://doi.org/10.1016/j.jcp.2011.04.025).
+This implementation retains circular loops as a reduced model. The swimmer's wake supplies signed water-side
+impulse and half the tail span. Integrate the impulse over every half beat, split the crossing tick by its
+oscillator phase, and set circulation from `I = ρπR²Γ`. An isotropic normalized Gaussian convolution preserves
+the loop's impulse because its first moment is zero. Each core follows the viscous width `a² = a₀² + 4νt`.
+See S. Stanaway, B. J. Cantwell and P. Spalart,
+[“A Numerical Study of Viscous Vortex Rings Using a Spectral Method” (1988)](https://stanford.edu/~cantwell/Selected_Publications/Jets%2C%20vortices%2C%20vortex%20rings/Stanaway_Cantwell_Spalart_NASA%20TM%20101041%20Oct%201988.pdf),
+and Y. Fukumoto and H. K. Moffatt, [“Motion and expansion of a viscous vortex ring” (2000)](https://doi.org/10.1017/S0022112000008995).
+The Gaussian integral over a ball multiplies the singular Biot–Savart kernel by
+`erf(q) − 2q exp(−q²)/√π`, where `q` is the element distance divided by its core scale. Abramowitz and Stegun,
+[Handbook of Mathematical Functions, Eq. 7.1.26](https://escholarship.org/content/qt6wp302pc/qt6wp302pc.pdf),
+gives a maximum absolute error of 1.5 × 10⁻⁷ for the error function approximation. A series for enclosed mass
+avoids cancellation near the core. The direct half-circle quadrature evaluates the flow and the loop's
+self-induced translation. Ambient advection is optional. The ring formula leaves out deformation, mutual
+induction and thick-core propagation corrections.
+
+B. P. Epps and A. H. Techet,
+[“Impulse generated during unsteady maneuvering of swimming fish” (2007)](https://doi.org/10.1007/s00348-007-0401-4),
+Table 1, give two distinct measured C-start ring propagation speeds, 13.5 and 14.2 cm/s. In still water our circular
+self-induced speeds with their radius, core and circulation estimates are 3.56 and 5.64 cm/s. The C-start's
+external flow, non-circular geometry and core definitions differ. The result records the model's current
+applicability and leaves independent dimensional speed validation open. The air phase is outside this path.
+
 The tracer allocates the pick-up request to the terrain triangle's three vertex control volumes by barycentric
 weight. Each contribution stops at its own mobile stock. The parcel receives the sum of accepted contributions,
 and each accepted contribution lowers the bed by its packed volume divided by the corresponding vertex area. A two-cell wash drains
