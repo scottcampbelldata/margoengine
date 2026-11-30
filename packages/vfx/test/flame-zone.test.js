@@ -44,7 +44,8 @@ test("the shader still writes the expressions the twin mirrors", () => {
   for (const expression of [
     "let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));",
     "let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);",
-    "let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;",
+    // The twin's time is the pixel's (`now`: the clock, spread over the shutter slice, KB-VFX-FLAMESMEAR1).
+    "let drift=0.5*u.turn.z*now+4.1*u.look.w;",
     "let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));",
     "let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);",
     "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);",
