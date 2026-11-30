@@ -1553,7 +1553,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   run is 0.28 L median, 0.32 to 0.34 L at worst, and the lot still opens 0.1 to 0.5 of its columns from both sides.
   Proof: `test/flame-zone.test.js` "a burning lot's foot breaks every wavelength Finney et al. measured" (fails on the
   old noise, median 0.67 L). vfx/flame 19,966 to 19,838 B gzip (the shader's foot comment, which ships in the WGSL, was
-  cut to its facts). Town-street frames after: below. Still open: the small smear at the right front's lower right.
+  cut to its facts). Still open, below.
+- **Town-street after the wavelength foot (2026-11-30, 8285e40f13, RTX A6000; the shot passes every look check).**
+  Frame 0: the left lot's foot breaks into separate tongues along its length (troughs near x 150 to 200, 380 and 530
+  to 650). Frame 20: its left half (x 0 to 520, y 680) is again one straight edge. The camera sees that lot about 45
+  degrees off its axes, and a straight-through gap at 45 degrees needs a trough of both sets at once (the twin's
+  diagonal opens 0.03): the twin's rays are level at 0.06 L, while the camera looks down, so a trough at the near edge
+  should show ground before the far edge's foot. Next: measure the diagonal with the shot camera's own rays (its pitch
+  and distance), then decide. The right front's smear (x 1650 to 1920, y 420 to 640 in frame 0) is two things: the
+  flame is see-through there (a tree and grass show through its lower part), and its tongue pattern shows as parallel
+  ridges, the 8 sub-frames (180 degree shutter) each catching a copy of a pattern that moves tens of pixels within the
+  shutter, so its motion blur is a few stepped ghosts, not a blur. Both fires also streak along their lean as the
+  pattern advects up the leaning axis at w (1 + lean^2)^(1/2). Next: measure the pattern's screen travel per sub-frame
+  against the ridge spacing, and look for a fix in vfx (the flame's own time spread across its sub-frame slice), not
+  in the shot.
 
 ### Fixed 2026-11-30: sky settings.test and defaults-unchanged.test fail on main (KB-SKY-SETTINGSTEST1, sky; manager's row)
 
@@ -7276,6 +7289,10 @@ both registry mirrors and the snapshot fingerprint.
   each side as `penumbra` does (`pool`, `penumbraPlantsSample`, `LookProbe.penumbraPlantsPool`, read by `checkShot`):
   6,184 and 6,541 pixels over 15 frames, 0.757 and 0.762 (bound 1). Regression: `packages/headless/tests/look-clean.test.js`
   ("penumbraPlants pools the shot frames as penumbra does"). Creek passes every check.
+- **Rail-line and town-street, 2026-11-30 (lane B):** on 17adc8388f both pass every look check. Rail-line early / mid:
+  speckle 3.39 / 2.90 ppm, chromaSmear 0.380 / 0.286 percent, shimmerMoving 0.047 / 0.108, bounce 98.7 / 98.6,
+  shadowTint 0.663 / 0.842 b*, penumbra 0.440 / 0.443; town-street passes skyClip and shimmerMoving. Of the four
+  shots this row named, valley-aerial was not rendered again; the blowup has the two mid failures below.
 - **Blowup on 17adc8388f (2026-11-30, open):** speckle 0 / 1.45 ppm and shimmerMoving 0.084 / 0.091 percent pass; mid
   fails penumbraPlants 1.0011 (inside 0.6046, outside 0.6039 codes, 6,633 pixels) and bounce 100.56 percent (se 0.55,
   the light's diffuse share 0.991, 890 matched pixels in 7 strata). A lane B render at 05:41 the same day read 0.918 and
@@ -7497,7 +7514,7 @@ both registry mirrors and the snapshot fingerprint.
   plain filter fails the real rail-line crop at bound 2, the sharp encode passes), `packages/headless/tests/video.test.js`
   and `tests/shot-encode.test.js` (the encode's I420 input and tags).
 
-### Open 2026-11-28: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
+### Fixed 2026-11-30: the timber-valley blowup shows single bright pixels through conifer foliage, 15 and 46 ppm (KB-LOOK-TV-SPECKLE, procedural, biomes)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1` (RTX A6000,
   WebGPU, supersample 2, 8 sub-frames, TAA): `speckle` early 21.3 ppm and mid 46.4 ppm, bound 5 (`animatedFeature`).
@@ -7532,6 +7549,21 @@ both registry mirrors and the snapshot fingerprint.
   (H. Ishii, E. D. Ford and D. G. Sprugel, comparative crown study of P. menziesii, A. amabilis and A. grandis,
   Eurasian Journal of Forest Research, 2003), so some light between its tiers is real. Counts per growth unit are
   still needed from the full texts before the generator gains internodal branches.
+- **Closed 2026-11-30 (lane B):** cause 2 was fixed by 045f7e0a41: each near upright band stands from the stem and its
+  hub rows reach into the internodes the share Beer-Lambert gives the column with the crown's own extinction (Ishii and
+  Ford 2001), so the column holds what the crown's measured gap puts there with no count picked; young Douglas-fir also
+  stand their measured 8 to 21 branches a metre (KB-PROCEDURAL-SAPLINGFILL1). Measured on 17adc8388f (RTX A6000, 1.1 s,
+  fire on), early / mid against bound 5 ppm: blowup 0 / 1.45, creek 0.48 / 2.42, rail-line 3.39 / 2.90 (it was 76.4 /
+  36.8 on 2026-11-28). The branch counts per growth unit this row waited on were searched in full texts: none gives a
+  mean internodal count for mature trees. Found: Douglas-fir "typically has at least 15 branches within an annual
+  segment", whorl and interwhorl (A. R. Weiskittel, D. A. Maguire and R. A. Monserud, Forest Ecology and Management
+  245, 96-109, 2007, https://doi.org/10.1016/j.foreco.2007.04.002, section 2.3.1); 0 to 5 nodal buds in the whorl,
+  the rest scattered along the shoot (J. W. Jensen and J. N. Long, Can. J. For. Res. 13, 264-269, 1983, as quoted by
+  Grace, Brownlie and Kennedy, N.Z. J. For. Sci. 45:14, 2015); P. menziesii, A. amabilis and A. grandis bear two to
+  three secondary axes per annual increment of a primary branch, with few internodal shoots (Ishii, Ford and Sprugel,
+  Eurasian J. For. Res. 6(2), 99-109, 2003, full text). Maguire, Moeur and Bennett 1994 was not reachable in full text.
+  A mature conifer's internodal branches as separate meshes would need those means; the column's Beer-Lambert share
+  stands for their foliage until then, and no shot fails speckle.
 
 ### Fixed 2026-11-30: shimmerMoving reads a defocused swaying leaf's soft edge as shimmer (KB-LOOK-TV-SHIMMER2, rest, headless look, scatter)
 
