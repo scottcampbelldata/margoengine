@@ -6130,6 +6130,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stick are driven through the Chrome DevTools protocol.
 - **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
   which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
+- **Rechecked 2026-11-30 (lane D, still a gap, below Margo):** the phone half has a route on the shipped Firefox:
+  launched with the prefs `ui.primaryPointerCapabilities` 1, `ui.allPointerCapabilities` 1,
+  `dom.maxtouchpoints.testing.value` 5 and `dom.w3c_touch_events.enabled` 1 (`openBrowser`'s `firefoxUserPrefs`),
+  Firefox 161.0 reports `(pointer: coarse)` and `(any-pointer: coarse)` true, `(hover: hover)` false,
+  `maxTouchPoints` 5 and `TouchEvent` defined, where without them it reports a desktop mouse; `page.touchscreen.tap`
+  works on the BiDi route. Prefs hold for the whole browser, so a phone context needs a browser of its own. The pinch
+  still has none: Playwright's BiDi route exposes one-finger taps only, and WebDriver BiDi's `input.performActions`
+  with two touch pointers (W3C WebDriver BiDi, "input" module, https://w3c.github.io/webdriver-bidi/#module-input) is
+  not reachable through it. Both checks stop at the pinch or the look stick before any assertion the prefs would
+  change, so no check passes on Firefox yet; the route waits for a two-pointer input call below Margo.
 
 ### Fixed 2026-11-29: the afterlight and earth streaming checks no longer matched their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
 
