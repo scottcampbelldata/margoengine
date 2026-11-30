@@ -78,6 +78,7 @@ export interface SpoilScatterOptions {
     readonly tone?: number;
     readonly seed?: number;
     readonly camera?: readonly [number, number, number];
+    readonly repose?: number;
 }
 
 export interface SpoilScatterResult {

@@ -134,9 +134,10 @@ test('spoil: each fragment breaks into 1 / breakup^3 clods of breakup its size, 
     const size = Math.hypot(m[0], m[2]),
       [x, y, z] = [m[12], m[13], m[14]];
     assert.ok(size >= 0.5 - 1e-6 && size <= 2 + 1e-6, `${size} m`);
+    // On the field, within a cell of its own cell's centre (cell 0's about (-2.5, -2.5), cell 3's (2.5, 2.5)): cells 1
+    // and 2 hold none, so the clods blend only along the diagonal the two share.
     assert.ok(x >= -5 && x <= 5 && z >= -5 && z <= 5);
-    // Cell 0 or cell 3 only.
-    assert.ok((x < 0 && z < 0) || (x >= 0 && z >= 0));
+    assert.ok((Math.abs(x + 2.5) <= 5 && Math.abs(z + 2.5) <= 5) || (Math.abs(x - 2.5) <= 5 && Math.abs(z - 2.5) <= 5));
     assert.ok(Math.abs(y - (0.1 * x + 2 - 0.35 * size)) < 1e-5);
   }
   // The same field, the same clods.
@@ -227,13 +228,76 @@ test('spoil: the clods take the ground colour where they were thrown from, varie
     ground = (x) => (x < 0 ? [0.3, 0.21, 0.13] : [0.4, 0.4, 0.4]),
     target = instances(1000);
   drawSpoil(target, { ...SPOIL, launch }, { color: ground, tone: 0.1 });
+  // A clod lies within a cell of its cell's centre (cell 0's at -2.5, cell 3's at 2.5): beyond the other's reach it is
+  // its own cell's; between them, either's.
+  const matches = (c, want) => {
+    const shade = c[0] / want[0];
+    return (
+      shade >= 0.9 - 1e-9 &&
+      shade <= 1.1 + 1e-9 &&
+      Math.abs(c[1] / want[1] - shade) < 1e-6 &&
+      Math.abs(c[2] / want[2] - shade) < 1e-6 &&
+      c[3] === 1
+    );
+  };
   for (let i = 0; i < target.count; i++) {
-    const m = target.matrices[i],
+    const x = target.matrices[i][12],
       c = target.colors[i],
-      want = ground(m[12] < 0 ? -40 : 40),
-      shade = c[0] / want[0];
-    assert.ok(shade >= 0.9 - 1e-9 && shade <= 1.1 + 1e-9, `${shade}`);
-    assert.ok(Math.abs(c[1] / want[1] - shade) < 1e-6 && Math.abs(c[2] / want[2] - shade) < 1e-6 && c[3] === 1);
+      red = matches(c, ground(-40)),
+      grey = matches(c, ground(40));
+    assert.ok(x < -2.5 ? red : x > 2.5 ? grey : red || grey, `clod ${i} at ${x}: ${c}`);
   }
   assert.throws(() => drawSpoil(target, SPOIL, { tone: 2 }), RangeError);
+});
+
+test("spoil: a cell's clods blend into its neighbours', so a cell holding three times its neighbour's draws no edge", () => {
+  // fr062's crater floor drew its clods in clumps: each 16 m cell's scattered evenly over it, a cell with three times
+  // its neighbour's showed its square. The landings are continuous: a tent two cells wide about each centre makes the
+  // density change across the boundary, not at it.
+  const columns = 2,
+    field = { columns, rows: 1, cell: 10, origin: [0, 0], sizes: [1, 2], counts: [3000, 1000] },
+    target = instances(100000);
+  drawSpoil(target, field, { breakup: 0.5 });
+  const xs = target.matrices.slice(0, target.count).map((m) => m[12]),
+    strip = (a, b) => xs.filter((x) => x >= a && x < b).length;
+  // Across the boundary at x = 10, in 2 m strips: falling steadily from the dense cell's side to the sparse one's, no
+  // step at the boundary (each strip within the trend of its neighbours).
+  const strips = [4, 6, 8, 10, 12, 14].map((a) => strip(a, a + 2));
+  for (let k = 1; k < strips.length; k++) assert.ok(strips[k] < strips[k - 1], strips.join(' '));
+  const step = strips[2] - strips[3],
+    before = strips[1] - strips[2],
+    after = strips[3] - strips[4];
+  assert.ok(step < 2 * Math.max(before, after), `no edge at the boundary: ${strips.join(' ')}`);
+  // None goes past the field (it holds none there), and the count is the field's.
+  assert.ok(xs.every((x) => x >= 0 && x <= 20));
+  assert.ok(Math.abs(target.count - 4000 * 8) <= 4);
+  // A cell holding none (a wall the spoil slid off) takes none from its neighbour: each clod stays in its own cell.
+  const walled = instances(100000);
+  drawSpoil(walled, { ...field, columns: 3, counts: [3000, 0, 1000] }, { breakup: 0.5 });
+  const ws = walled.matrices.slice(0, walled.count).map((m) => m[12]);
+  assert.equal(ws.filter((x) => x > 10 && x < 20).length, 0, 'none on the empty cell');
+  assert.equal(walled.count, target.count);
+});
+
+test('spoil: with a repose, no clod rests on ground steeper than it; each rolls down to where it can', () => {
+  // fr062's crater wall held clods on its bench risers: the field's 16 m cells, settled at repose, are coarser than
+  // a riser. Here a 45 degree riser 4 m wide crosses the field's one cell; the clods placed on it roll off.
+  const ground = (x) => (x < 3 ? 0 : x < 7 ? -(x - 3) : -4),
+    repose = (25.5 * Math.PI) / 180,
+    field = { columns: 1, rows: 1, cell: 10, origin: [0, 0], sizes: [0.5, 1], counts: [400] },
+    slope = (x) => Math.abs(ground(x + 0.25) - ground(x - 0.25)) / 0.5,
+    free = instances(10000),
+    rested = instances(10000);
+  drawSpoil(free, field, { height: (x) => ground(x) });
+  drawSpoil(rested, field, { height: (x) => ground(x), repose });
+  const on = (t) => t.matrices.slice(0, t.count).filter((m) => slope(m[12]) > Math.tan(repose)).length;
+  assert.ok(on(free) > 100, `${on(free)} placed on the riser without a repose`);
+  assert.equal(on(rested), 0);
+  assert.equal(rested.count, free.count, 'every clod is drawn, none lost');
+  // Each sits on the ground where it came to rest, half buried.
+  for (const m of rested.matrices.slice(0, rested.count)) {
+    const size = Math.hypot(m[0], m[2]);
+    assert.ok(Math.abs(m[13] - (ground(m[12]) - 0.35 * size)) < 1e-5);
+  }
+  assert.throws(() => drawSpoil(rested, field, { repose: 2 }), RangeError);
 });

@@ -510,6 +510,13 @@ export interface SpoilScatterOptions {
    * holds. Either way each size is drawn at the field's own count wherever it is drawn, never thinned.
    */
   readonly camera?: readonly [number, number, number];
+  /**
+   * The loose clods' angle of repose, radians in (0, pi/2), such as wet clay's (`LOW_SPEED_GROUNDS.wetClay.repose` of
+   * @margoengine/physics/crater). Given, a clod placed where the ground (`height`, by central differences over half a
+   * metre) is steeper rolls down it in metre steps, at most 32, to where it is not: the field's cells, as `settleSpoil`
+   * settles them, are coarser than a crater's bench risers. Left out, clods lie where they are placed.
+   */
+  readonly repose?: number;
 }
 
 /**
@@ -533,7 +540,8 @@ export interface SpoilScatterResult {
 
 /**
  * Draws a crater's spoil into `target` as clods: each fragment breaks on landing into 1 / breakup^3 clods of `breakup`
- * its size, scattered over its cell, turned and half buried. When the target cannot hold them all, a clod is drawn when
+ * its size, scattered about its cell's centre with a tent two cells wide into the neighbours that hold spoil too (so
+ * their clods blend and no cell edge shows, and none is drawn where the field holds none), turned and half buried. When the target cannot hold them all, a clod is drawn when
  * it is at least `detail` of its distance from the `camera` across (by its size alone with no camera), `detail` the
  * smallest that fits the target: every size the field holds is drawn at its own count where it passes, so the drawn
  * mass per area is the field's down to the cut, which falls with distance. Deterministic in its seed.
@@ -571,6 +579,25 @@ export function drawSpoil(
   const camera = options.camera;
   if (camera && !(camera.length === 3 && camera.every(Number.isFinite)))
     throw new RangeError('drawSpoil: camera is a finite [x, y, z]; pass one or leave it out.');
+  const repose = options.repose;
+  if (repose !== undefined && !(repose > 0 && repose < Math.PI / 2))
+    throw new RangeError('drawSpoil: repose is an angle in (0, pi/2) radians; pass the ground\'s or leave it out.');
+  const steepest = repose === undefined ? Infinity : Math.tan(repose),
+    // Where a clod placed at (x, z) comes to rest: down the ground's slope in metre steps while it is steeper than repose.
+    rest = (x: number, z: number): [number, number] => {
+      if (steepest === Infinity) return [x, z];
+      let px = x,
+        pz = z;
+      for (let step = 0; step < 32; step++) {
+        const gx = height(px + 0.25, pz) - height(px - 0.25, pz),
+          gz = height(px, pz + 0.25) - height(px, pz - 0.25),
+          slope = Math.hypot(gx, gz) / 0.5;
+        if (!(slope > steepest)) break;
+        px -= gx / (slope * 0.5);
+        pz -= gz / (slope * 0.5);
+      }
+      return [px, pz];
+    };
   // Each bin's clods are even in the logarithm of their size between its broken edges, so the share of them at least c
   // across is ln(b / c) / ln(b / a), clamped.
   const pieces = 1 / (breakup * breakup * breakup),
@@ -633,7 +660,17 @@ export function drawSpoil(
     detail = Math.exp(hi);
   }
   const matrix = new Float32Array(16),
-    tint = [0, 0, 0, 1];
+    tint = [0, 0, 0, 1],
+    // Whether a cell holds any spoil (none past the field).
+    held = new Uint8Array(cells);
+  for (let i = 0; i < cells; i++)
+    for (let k = 0; k < bins; k++)
+      if (source.counts[i * bins + k]! > 0) {
+        held[i] = 1;
+        break;
+      }
+  const holds = (c: number, r: number) =>
+    c >= 0 && c < source.columns && r >= 0 && r < source.rows && held[c + r * source.columns] === 1;
   let n = 0,
     smallest = Number.POSITIVE_INFINITY;
   for (let i = 0; i < cells && n < target.capacity; i++) {
@@ -673,9 +710,22 @@ export function drawSpoil(
         low = Math.max(breakup * source.sizes[k]!, Math.min(floor, breakup * source.sizes[k + 1]!)),
         high = breakup * source.sizes[k + 1]!;
       for (let j = 0; j < count && n < target.capacity; j++) {
-        const h = Math.imul(key, 0x85ebca6b) + j,
-          x = x0 + hash(h * 5 + 1) * source.cell,
-          z = z0 + hash(h * 5 + 2) * source.cell,
+        // About the cell's centre with a tent two cells wide (the sum of two uniform draws): the field's count is the
+        // landings over the cell, their density continuous across it, so each cell's clods blend into its
+        // neighbours' and a cell holding three times its neighbour's draws no edge where they meet. A neighbour
+        // holding none (a steep wall the spoil slid off, or past the field) takes none: the clod is mirrored back.
+        const h = Math.imul(key, 0x85ebca6b) + j;
+        let u = hash(h * 5 + 1) + hash(Math.imul(h, 0x27d4eb2d) + 11) - 0.5,
+          v = hash(h * 5 + 2) + hash(Math.imul(h, 0x27d4eb2d) + 13) - 0.5;
+        if (!holds(c + Math.floor(u), r + Math.floor(v))) {
+          if (!holds(c + Math.floor(u), r)) u = u < 0 ? -u : u > 1 ? 2 - u : u;
+          if (!holds(c, r + Math.floor(v))) v = v < 0 ? -v : v > 1 ? 2 - v : v;
+          if (!holds(c + Math.floor(u), r + Math.floor(v))) {
+            u = u < 0 ? -u : u > 1 ? 2 - u : u;
+            v = v < 0 ? -v : v > 1 ? 2 - v : v;
+          }
+        }
+        const [x, z] = rest(x0 + u * source.cell, z0 + v * source.cell),
           size = low * (high / low) ** hash(h * 5 + 3);
         // Too small for its own distance (the cell's cut is its nearest point's): left to the ground.
         if (size < detail * distance(x, z)) continue;

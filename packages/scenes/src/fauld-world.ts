@@ -922,6 +922,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         const draw = (camera?: readonly [number, number, number]) => {
             const drawn = drawSpoil(clods, spoil, {
               height,
+              // A clod on a bench riser steeper than wet clay's repose rolls off it, as the field's spoil did.
+              repose: LOW_SPEED_GROUNDS.wetClay.repose,
               meshSize: 1,
               color: (x, z) => {
                 const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
