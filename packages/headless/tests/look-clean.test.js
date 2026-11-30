@@ -927,6 +927,34 @@ test('T6 with fewer than 30 umbra pixels reports not run with its count, never a
   assert.equal(lookReport([{ name: 'p', frame: few.frame, results: [named] }]).pass, false);
 });
 
+// KB-LOOK-TV-SLIVER1: the rail-line mid probe counted 28 umbra pixels, all of them slivers between grass blades drawn
+// over the shadow: the `over` pixels left the mask after its inset, so the gaps between blades read as interior.
+test('T6 counts umbra only where the whole neighbourhood is uncovered umbra: grass slivers never count (KB-LOOK-TV-SLIVER1)', () => {
+  const size = 120,
+    sun = [230, 200, 150],
+    shade = [96, 100, 118],
+    inShadow = (x, y) => x >= 30 && x < 90 && y >= 30 && y < 90,
+    frame = image(size, size, (x, y) => (inShadow(x, y) ? shade : sun)),
+    lit = mask(size, size, (x, y) => !inShadow(x, y)),
+    shadow = mask(size, size, inShadow),
+    // Blades two pixels wide every three over the whole shadow: one-pixel slivers of umbra between them.
+    blades = mask(size, size, (x, y) => inShadow(x, y) && x % 3 !== 0),
+    // The same blades over the left half only: the right half is open umbra.
+    half = mask(size, size, (x, y) => inShadow(x, y) && x < 60 && x % 3 !== 0);
+  for (const check of [bounce, shadowTint]) {
+    const slivers = check(frame, { lit, shadow, over: blades });
+    assert.equal(slivers.detail.shadow, 0, `${check.name}: no sliver between blades counts`);
+    assert.equal(slivers.pass, false);
+    assert.equal(slivers.notRun, true, 'a sliver-only probe reports not run');
+    assert.match(slivers.missing, /counted 0 umbra/);
+    const open = check(frame, { lit, shadow, over: half });
+    // The open half's interior: x 61 to 88 (the blades' edge at 59 and the shadow's at 89 are out), y 31 to 88.
+    assert.equal(open.detail.shadow, 28 * 58, `${check.name}: the open umbra alone counts`);
+    assert.ok(open.pass && !open.notRun, `${check.name} runs on the open umbra: ${open.value}`);
+  }
+  assert.equal(GROUND_MIN_PIXELS, 30, 'the floor stays at 30');
+});
+
 test('T6 limits follow the light: a clear sun keeps 10 to 35 percent and 3 b*, a pall moves them, wrong bounce fails', () => {
   // KB-LOOK-TV-PALL1. Lights as the shot tool records them (sun toward the light; ambient is irradiance over pi on
   // level ground). Clear: the calm rail-line sun (3.21 at 29.5 degrees up) over a clear sky's diffuse share; pall: the

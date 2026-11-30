@@ -2602,18 +2602,20 @@ function groundStrata({ frame, precise, lit, shadow, albedo, over }: GroundFrame
   const r = Math.max(1, Math.round(Math.min(size.width, size.height) * GROUND_INSET)),
     // Only pixels the mask covers whole (255): the shot tool's masks are the share of each pixel's area and of the
     // open shutter they cover, and a pixel part lit, part shaded mixes both sides (KB-SHOT-SHUTTERMASK1).
-    masks = [lit, shadow].map((mask, i) =>
-      inset(size.width, size.height, maskBits(size, mask, i ? 'shadow' : 'lit', 255), r),
-    );
-  // Ground an effect is drawn over, by any share, is not the ground's own light (KB-LOOK-TV-TINTRES1).
+    whole = [lit, shadow].map((mask, i) => maskBits(size, mask, i ? 'shadow' : 'lit', 255)),
+    masks = whole.map((bits) => inset(size.width, size.height, bits, r));
+  // Ground an effect is drawn over, by any share, is not the ground's own light (KB-LOOK-TV-TINTRES1). It leaves the
+  // mask before the inset, so only ground whose whole square is that side and uncovered counts: the slivers of umbra
+  // between grass blades drawn over it are edges, never interior (KB-LOOK-TV-SLIVER1, the rail-line mid's 28 pixels).
   let covered = 0;
   if (over) {
     const bits = maskBits(size, over, 'over', 1);
     for (let i = 0; i < bits.length; i++)
-      if (bits[i] && (masks[0][i] || masks[1][i])) {
-        masks[0][i] = masks[1][i] = 0;
-        covered++;
+      if (bits[i]) {
+        if (masks[0][i] || masks[1][i]) covered++;
+        whole[0][i] = whole[1][i] = 0;
       }
+    for (const k of [0, 1]) masks[k] = inset(size.width, size.height, whole[k], r);
   }
   if (albedo) {
     sameSize(size, albedo, 'albedo');
