@@ -17995,6 +17995,7 @@ accepted differences:
 - Signed cells for explicitly supplied water and wind are independent of the tracer cell. A callback returning an invalid velocity raises a code and fix link. A failed step leaves accepted particles, budgets and owned ports byte-identical. The rollback journal stores only occupied ordinary rows, the reserved slick and droplet rows, and ledgers and bed stock. Restoring a partially filled run keeps the unused rows empty. Both Wasm variants cost 6,901 B raw and 2,651 B gzip. Brotli is 2,405 B plain and 2,403 B shared. Core and stage receive zero bytes.
 - The separate taconite cutaway starts with a live cargo hold and a sealed control. The live hull released 131.09 kg through its breach field. At 4.2 s the scene draws 25.85 kg of suspended fines and 104.50 kg of settled pellets from their accepted locations. The fines move 2.43 m downstream. Each renderer replays its complete accepted state and pixels exactly. The original EF-11 edit and direct measurements of lifting by a ray remain open.
 - The held-out final crater deficits at H/D 10 and 20 are 57.49 cm³ and 116.47 cm³. At 5 mm grid spacing the model gives 1.29 cm³ and 1.00 cm³. At 10 mm it gives 2.68 cm³ and a numerically zero deficit. Both misses exceed the radius integration, vertical resolution and observed grid sensitivity allowances. The cumulative released sediment can count repeated lifting and the source measures static post-settling geometry. Absolute mass suspended by a ray, evolving jet recirculation and the short-gap closure remain open. [Reproduce the comparison](whitepaper/reproduce.md#sea-15-parcel-diffusion-and-scour)
+- The resolved-wash pickup is at the state of the art for the representative San Diego source estimate with prescribed bed shear. Its accepted 1,105.2 kg is 60.8 kg below the measured 1,166 ± 503 kg per vessel unit from five movements. The Navy's 2010 Maynord and sediment-core model gives 1,422 kg, 256 kg high. Pickup coefficients use separate 2002 in-place erosion experiments. Shear comes from the published modeled contours for a representative 15 min tug operation. The comparison covers event-integrated sediment released by the pickup law. Individual tug tracks, direct velocity generation, dynamic bed consolidation and sub-diameter fin wakes remain outside this comparison. [1996 field measurements and Navy comparator, Tables 5-5 and 5-7](https://water.waterboards.ca.gov/sandiego/water_issues/programs/shipyards_sediment/docs/sediment_cleanup/adt/updates060211/navy.pdf) · [Paleta Creek flume inputs, Table 5-28](https://clu-in.org/download/contaminantfocus/sediments/pathway-ranking-es-er-1209-voli-paleta-creek.pdf)
 - The optional shared bed assigns positive erosion receipts to named writers after applying deposits and the ordinary bed-change accumulator. All writers and the bed use the same triangulated grid and a 60 Hz staggered schedule. An eroded mass of 0.0212 kg splits 1:2 between two competing wash sources and settles back into the bed. With the bed last in the group, accepted cuts wait one tick in `sedimentInTransit`. The transfer stores one receipt plane per terrain writer and two request planes per tracer, with one staged position and mass per available parcel slot. The ordinary single-writer path retains its same-tick local stock exchange.
 - The optional long-jet wall flow applies Poreh's outer decay and a fitted wall-normal profile to passive parcel transport. At a nozzle Reynolds number of about 10,750, the 5 mm Leeds tank comparison gives 135.42 and 173.28 cm³ final crater deficits for H/D 10 and 20. The paired measurements are 57.49 and 116.47 cm³. Transport reduces the error at 20 diameters and increases it at 10. Both predictions exceed the readout and grid allowances. The field assumes a steady nominal gap, updates parcel height against the live bed and uses a horizontal radial velocity. It omits tank circulation, vertical suspension by vortices and further short-gap closure. [Reproduction](whitepaper/reproduce.md#sea-15-parcel-diffusion-and-scour)
 - In the six isolated Jha–Govardhan water rings the initial convection speeds span 0.13–1.13 m/s. The Gaussian-ring kernel, driven by the PIV circulation and fitted radii, gives 0.078–0.873 m/s with 0.196 m/s RMS error. The dimensional Fukumoto–Moffatt Eq. 53 reference gives 0.178 m/s RMS error using the same radii. The measured initial speeds come from position tracking. Sweeping input measurement error and both core-radius conventions still leaves all six engine estimates low past rounding. The paper does not publish per-case speed scatter, and the plotted normalized paths use each case's measured initial speed to set the time scale. The dimensional speed check remains open. [Tank experiment](https://doi.org/10.1017/jfm.2015.256) · [Viscous ring reference](https://doi.org/10.1016/j.physd.2008.02.003) · [Reproduction](whitepaper/reproduce.md#sea-15-parcel-diffusion-and-scour)
@@ -19071,12 +19072,39 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   band reads 0.991 of the shadows-off frame (it read 0.78 before, 164 against 211). But under the fringe the skin shows
   sharp dark dots one to two pixels across, which the shadows-off frame doesn't have. They read as freckles or dirt,
   not as the fine shading of strands.
-- **Cause (likely):** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels,
-  each a whole opaque shadow-map cell, and the hash holds still. The hair sits millimetres above the skin, so the
-  PCSS penumbra (blocker to receiver over the light's size) is narrower than a cell, and each kept cell lands as its
-  own dot. The mean is right, but nothing averages the dots.
-- **Next:** give a hashed caster a smallest filter width of a few cells in the receiving pass, or store the share as a
-  partial occlusion (a translucent caster's transmittance) instead of a hashed cut. Then re-render the front close-up.
+- **Cause:** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels, each a
+  whole opaque shadow-map texel, and the hash holds still. The hair sits millimetres above the skin, so the PCSS
+  penumbra is far below a texel and the `'soft'` filter sits at its one-texel clamp (`clamp(penumbra,texel.x,0.1)`,
+  `shadows/src/shader.ts`). Its footprint (taps within one texel, each a 2x2 bilinear compare) holds about 4 texels, so
+  a binary depth map can only show the share in quarters. The mean is right, but nothing averages the dots.
+- **Fixed in part (2026-11-29):** hashed casters sampled alpha at mip level 0. That aliased sub-texel strands into a
+  second, unfiltered noise, while the hash needs the texel's mean coverage (Wyman and McGuire 2017, "Hashed Alpha
+  Testing", I3D). `hashedDepth` now samples the footprint's mip. Dark specks in the crop (x 270-470, y 170-240, where
+  the shadow ratio sits 0.08 below its 5x5 mean) went from 559 to 506, and the band's mean ratio to shadows-off went
+  from 0.968 to 0.973. Test: `packages/clustered/test/caster-flags.test.js` (a hashed cut-out ...). Frames: lane
+  scratchpad `bugsrender-dots-before.png`, `-after.png`, `-off.png` and their `-crop` files.
+- **Measured candidates (CPU model):** a card plane at share 0.14 in random orientations, read by the soft filter's
+  16-tap spiral at a 1-texel radius, 8,000 receiver points. Occlusion std about the mean 0.14:
+  - today's pcg3d hash: 0.158;
+  - a stratified threshold (an R3 Kronecker lattice per cell, Weyl equidistribution, and the same lattice with a
+    random shift per 16-cell block, Cranley and Patterson 1976): 0.139 and 0.138. With about 4 texels in the
+    footprint, even perfect stratification can only show 0 or 1 quarter, which puts its floor near 0.12, so this
+    candidate is ruled out;
+  - a wider minimum radius, white hash: 0.096 at 2 texels, 0.068 at 3 and 0.043 at 5. That is still 30% grain at 5
+    texels (1 cm here). Applied to every caster it would also soften every sun shadow, since the sun's penumbra is
+    under one texel for gaps below about 0.4 m at 2 mm texels. Applied to hashed casters only, it needs a per-texel
+    marker map, which costs as much as the design below.
+- **Fix design (deferred by Scott 2026-11-29, the face accepted for now; about 5-6 agent hours with the GPU proof):**
+  a partial-blocking caster, as in opacity shadow maps (Kim and Neumann 2001, "Opacity Shadow Maps", EGWR) and deep
+  shadow maps (Lokovic and Veach 2000, SIGGRAPH), with one layer.
+  - Hashed casters leave the depth pass. They draw 1 - share x alpha (mip-filtered alpha) into an `r8unorm` array
+    of the map's size, under a multiply blend (dst x src), so stacked cards give the product of their
+    transmittances. They also write the nearest of their depths into a `depth32float` array, like the `colored`
+    tint map and tint depth (`Shadows.tints`), but created by the first hashed caster instead of by the option.
+  - Each receiver tap multiplies its depth visibility by the bilinear transmittance wherever it lies behind that
+    depth. That adds two bindings on every receiver (the `colored` mechanism), so the receivers rebuild when the
+    first hashed caster arrives.
+  - Proof: the crop's speck count near 0 against `-off`, and the band mean held at 0.99.
 
 ### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 

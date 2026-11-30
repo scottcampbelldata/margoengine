@@ -2,6 +2,7 @@
 // and a seek equal to a continuous run, with a breach leaking ore and a slick drifting in a current.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import sanDiegoWash from '../data/sea15-san-diego-wash.json' with { type: 'json' };
 import { bedErosionFields, bedSurface, TerrainBed } from '../../dist/earth.js';
 import { ShallowWaterSolver } from '../../dist/hydro.js';
 import { Physics } from '../../dist/index.js';
@@ -2696,6 +2697,104 @@ test('SEA-15 bed wash uses the true sloping bed area and the tangential flow in 
     assert.ok(Math.abs(value - expected[axis]) < 1e-12, `${samples[0]} vs ${expected}`);
   const mass = ((0.02 / normalY) * erodibility * (shear / threshold - 1)) / 60;
   assert.ok(Math.abs(tracer.jetErosion - mass) < 1e-14, `${tracer.jetErosion} vs ${mass} kg`);
+});
+
+test('SEA-15 propeller wash predicts held-out dry sediment loading from five vessel movements', (t) => {
+  // U.S. Navy (2010), §5.2 and Tables 5-5 and 5-7. The 1996 field measurements
+  // are total source masses divided by vessel units. The steady forcing is the
+  // separate representative tug calculation in Fig. 5-3, not the observed plume.
+  const measuredMean = 1166;
+  const measuredScatter = 503;
+  const publishedModel = 1422;
+  const duration = 900;
+  const { bounds, cells, stressMillipascals } = sanDiegoWash;
+  const [minX, minZ, maxX, maxZ] = bounds;
+  const [nx, nz] = cells;
+  const density = 1026;
+  const gravity = 9.80665;
+  const grains = { density: 2650, diameter: 0.000063, shape: 0.7, colour: [0.5, 0.4, 0.3] };
+  const criticalStress = 0.17;
+  // Paleta Creek PRISM (2006), Table 5-28, initial rates from the separate P17 and P04
+  // deployment and duplicate runs. Use all points in the published forcing range up
+  // to 0.85 Pa. Column two is in 10^-6 g/cm²/s. The slope is fixed from these inputs.
+  const coreRates = [
+    [0.226, 0.8],
+    [0.309, 2.7],
+    [0.433, 32.2],
+    [0.557, 45.6],
+    [0.729, 98.6],
+    [0.225, 0.6],
+    [0.309, 4.4],
+    [0.225, 1.1],
+    [0.309, 7.0],
+    [0.433, 22.1],
+    [0.557, 42.1],
+    [0.729, 130.6],
+    [0.225, 2.4],
+    [0.309, 14.8],
+    [0.433, 28.6],
+    [0.557, 53.8],
+  ];
+  let normal = 0;
+  let product = 0;
+  for (const [stress, rate] of coreRates) {
+    const excess = (stress - criticalStress) / criticalStress;
+    normal += excess * excess;
+    product += excess * rate * 1e-5; // 1 g/cm² = 10 kg/m².
+  }
+  const erodibility = product / normal;
+  const criticalShields = criticalStress / ((grains.density - density) * gravity * grains.diameter);
+  const referenceHeight = 0.15;
+  const roughnessLength = 0.00023 / 30;
+  const velocityScale = Math.log(referenceHeight / roughnessLength) / 0.4;
+  const tracer = new TracerSolver();
+  const reportWash = {
+    medium: 'water',
+    cell: [0, 0, 0],
+    sample(x, _y, z, _time, out) {
+      const i = Math.floor(((x - minX) * nx) / (maxX - minX));
+      const j = Math.floor(((z - minZ) * nz) / (maxZ - minZ));
+      const tau = stressMillipascals[j]?.[i] / 1000;
+      assert.ok(
+        Number.isFinite(tau) && tau >= 0,
+        JSON.stringify({ x, z, i, j, tau, samples: stressMillipascals.length }),
+      );
+      // Express the plotted surface stress as its equivalent velocity at the
+      // sample plane, without estimating a second hydrodynamic transfer.
+      out.velocity[0] = Math.sqrt(tau / density) * velocityScale;
+      out.velocity[1] = out.velocity[2] = 0;
+      out.density = density;
+      out.temperature = 285;
+      return out;
+    },
+  };
+  const world = new PhysicsWorld({ gravity: [0, -gravity, 0] }).add(tracer, {
+    waterDensity: density,
+    bed: 10.5,
+    capacity: nx * nz,
+    horizontalDiffusivity: 0,
+    verticalDiffusivity: 0,
+    bedWash: { water: reportWash, bounds, cells, referenceHeight, roughnessLength },
+    bedJets: { grains, erodibility, criticalShields },
+  });
+  const snapshot = world.takeSnapshot();
+  // Under the report's steady 15 min operating assumption, the gross source
+  // integral is linear in duration. There is no preexisting water-column mass.
+  const context = { tick: 0, level: 0, seed: 0, inputs: new Map(), cell: [0, 0, 0] };
+  tracer.step(context, duration);
+  const mass = tracer.jetErosion;
+  const accepted = world.hash();
+  assert.ok(Math.abs(mass - tracer.budget.released) < 1e-8);
+  assert.ok(Math.abs(mass - tracer.budget.water) < 1e-8);
+  assert.ok(Math.abs(mass - measuredMean) <= measuredScatter, `${mass} kg vs ${measuredMean} ± ${measuredScatter}`);
+  assert.ok(Math.abs(mass - measuredMean) <= Math.abs(publishedModel - measuredMean));
+  assert.ok(Array.from(tracer.particlesOf()).length < nx * nz, 'Wash stays below parcel capacity.');
+  world.restoreSnapshot(snapshot.bytes);
+  tracer.step(context, duration);
+  assert.equal(world.hash(), accepted);
+  t.diagnostic(
+    `accepted ${mass.toFixed(1)} kg, measured ${measuredMean} ± ${measuredScatter} kg/VU, published ${publishedModel} kg`,
+  );
 });
 
 test('SEA-15 the native bow tunnel jet cuts and advects the same dry sand from the live bed', async () => {
