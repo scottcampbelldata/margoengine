@@ -4575,6 +4575,34 @@ const sea = new SpectralSea({waves: spectrum, current, ride: true});
 console.log(sea.sample(10, 0, 4).height, sea.sample(10, 0, 4).velocity);
 ```
 
+**Waves on a current that varies.** `ride: {direction, stations}` (a `SeaRide`) reads the current at `at` + s
+`direction` for each station s (linear between them, constant beyond) and lets every wave ride it as a steady medium
+(Bretherton and Garrett 1968): its frequency at a fixed place and its wavenumber across the direction stay (Snell's
+law), its wavenumber along the direction solves the Doppler dispersion relation (it shortens against the current and
+refracts across a shear), its amplitude follows its wave action flux (Longuet-Higgins and Stewart 1961), at most the
+Miche breaking height, and a wave whose group velocity along the direction reaches 0 is blocked or turned there: it has
+no amplitude from the next station on. Space the stations closer where the current changes faster. Order 1 only; the
+reflected wave at a turning point is not made (docs/limits.md). The native kernel gives the same bits
+(`tests/sea-ride-varying.test.js`).
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const waves = jonswap({height: 2, period: 8, direction: 0}, {
+  frequencies: Float64Array.from({length: 24}, (_, i) => 0.05 * 12 ** (i / 23)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(24 * 24),
+  depth: Infinity,
+  density: 1025,
+});
+// An ebb tide out of an inlet: 0 at x = 0, running 1.2 m/s against the waves by x = 1000 m.
+const current = {medium: 'water' as const, cell: [0, 0, 0] as const, sample: (x: number, y: number, z: number, t: number, out = {velocity: [0, 0, 0] as [number, number, number], density: 1025, temperature: 288.15}) => ((out.velocity[0] = -1.2 * Math.min(1, Math.max(0, x / 1000))), out)};
+const stations = Array.from({length: 21}, (_, i) => 50 * i);
+const sea = new SpectralSea({waves, current, ride: {direction: [1, 0], stations}});
+console.log(sea.sample(0, 0, 4).height, sea.sample(900, 0, 4).height); // steeper, shorter waves on the ebb
+```
+
 **Native sums and many places at once.** `await SpectralSea.load(options, {threads?, signal?})` makes the same sea with
 its sums in Rust/Wasm SIMD (a lazily loaded 8 KB module): the linear waves, a choppy sea's particle search and an order-2
 sea's pair sum, two pairs to an f64x2 lane. Every query gives the bits `new SpectralSea(options)` gives

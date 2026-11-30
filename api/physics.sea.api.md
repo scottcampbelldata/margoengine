@@ -51,6 +51,11 @@ export interface SeaLook {
     readonly swell?: SeaSwell;
 }
 
+export interface SeaRide {
+    readonly direction?: readonly [number, number];
+    readonly stations: ArrayLike<number>;
+}
+
 export interface SeaSwell {
     readonly share: number;
     readonly period: number;
@@ -89,7 +94,7 @@ export interface SpectralSeaOptions {
     across?: SeaGrid;
     seed?: number;
     current?: FlowField;
-    ride?: boolean;
+    ride?: boolean | SeaRide;
     gravity?: number;
     temperature?: number;
     surfaceTension?: number;

@@ -153,9 +153,10 @@ export interface SpectralSeaOptions {
    * frequency omega = sigma + k . U, U the current's horizontal velocity at `at` (read at the still-water level at t = 0
    * by `refresh()`, 50 m/s at most). The waves drift with the water as one sea: every query is the still sea's at x - U t
    * (Galilean, so order 2 and choppiness ride too) with U in the water's velocity, while an `across` grid stays put.
-   * Without it the current only adds its velocity to the water's.
+   * Without it the current only adds its velocity to the water's. A {@link SeaRide} instead makes the waves ride a
+   * current that varies along one direction: they refract, change height by their wave action and are blocked.
    */
-  ride?: boolean;
+  ride?: boolean | SeaRide;
   /** Gravity's magnitude, m/s^2 (default the world's, as the wave solver uses). */
   gravity?: number;
   /** The water's temperature, K, when no current gives one (default 288.15). */
@@ -255,6 +256,33 @@ export interface SeaPatch {
 }
 
 /**
+ * A current that varies along one horizontal direction, for {@link SpectralSeaOptions.ride}: the sea reads its `current`
+ * at `at` + s direction (on the still water at t = 0, at most 50 m/s) for each station s, takes it linear between the
+ * stations and constant beyond them, and the waves ride it as a steady medium (Bretherton and Garrett 1968): each keeps
+ * its frequency at a fixed place, omega = sigma + k . U at `at`, and its wavenumber across the direction (Snell's law),
+ * so its wavenumber along the direction is the root of sigma(|k|) + k . U(s) = omega on its own branch (refraction, a
+ * shortening against the current), its amplitude follows the wave action flux, A^2 (c_g k_n / k + U_n) / sigma held
+ * (Longuet-Higgins and Stewart 1961), at most the Miche breaking height a wave (A k at most 0.142 pi tanh(k D)), and a
+ * wave whose absolute group velocity along the direction reaches 0 (blocked by an opposing current, or turned by a
+ * shear) has no amplitude from the next station on. The spectrum is the sea the water at `at` carries. Order 1 only
+ * (order 2 is refused); the reflected wave at a turning point is not made.
+ *
+ * ```ts
+ * const sea = new SpectralSea({waves, current, ride: {direction: [1, 0], stations: [-500, -250, 0, 250, 500]}});
+ * sea.sample(400, 0, 10).height; // the waves where the current along x has changed
+ * ```
+ */
+export interface SeaRide {
+  /** The horizontal direction the current varies along, [x, z] (default [1, 0]); any length above 0, normalised. */
+  readonly direction?: readonly [number, number];
+  /**
+   * Where the current is read, m along `direction` from `at`: 2 to 1024 finite numbers, increasing, within 1e9 m.
+   * The tables of each wave are kept at them, so space them closer where the current changes faster.
+   */
+  readonly stations: ArrayLike<number>;
+}
+
+/**
  * The grid a {@link SpectralSea} reads a varying spectrum on (`across`): the wave field is read at nodes[0] x nodes[1]
  * nodes spaced evenly from `min` to `max` (m from the field's cell), and a wave's amplitude at a place is the bilinear
  * blend of its amplitudes at the four nodes around it, so the surface is continuous, a node's sea is its own spectrum's,
@@ -284,6 +312,12 @@ export interface SeaGrid {
 const MAX_GRID = 4_194_304;
 // The fastest current a sea rides, m/s: the swiftest ocean and tidal currents run under 6 m/s (the Saltstraumen maelstrom).
 const MAX_RIDE = 50;
+// The most stations of a varying current, and the most station table entries (stations times waves).
+const MAX_STATIONS = 1024,
+  MAX_RIDE_TABLE = 4_194_304;
+// Steps a station segment's march takes (refresh's rideTables), and the most Newton steps of a root.
+const RIDE_STEPS = 16,
+  RIDE_NEWTON = 50;
 
 /** Refuses a spectrum that is not a finite grid of energies, or whose depth or density is out of range. */
 function checkSpectrum(s: WaveSpectrumSample): void {
@@ -399,6 +433,13 @@ export class SpectralSea implements SeaSurface {
   private basePhase = new Float64Array(0);
   private doppler?: Float64Array;
   private readonly rides: boolean;
+  // `ride` with stations: the unit direction and the stations; the block the native kernel stages (rideTables lays it
+  // out); each wave's own kx and kz (kx and kz then hold the place's, which localize sets); the sea's capillarity, T / rho.
+  private readonly varying?: { readonly nx: number; readonly nz: number; readonly stations: Float64Array };
+  private rideBlock = new Float64Array(0);
+  private kx0 = new Float64Array(0);
+  private kz0 = new Float64Array(0);
+  private capillarity = 0;
   // Each wave's dynamic pressure over the hydrostatic, omega^2 / (g k tanh(k D)): 1 + (T / rho) k^2 / g (1 with no tension).
   private lift = new Float64Array(0);
   // Each wave's coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)), 1 in deep water.
@@ -491,10 +532,33 @@ export class SpectralSea implements SeaSurface {
       across,
       ride = false,
     } = options ?? ({} as never);
-    if (typeof ride !== 'boolean') throw seaError(`A sea's ride is true or false (got ${ride}); pass a boolean.`);
-    if (ride && current === undefined)
+    if (typeof ride !== 'boolean' && !(ride !== null && typeof ride === 'object'))
+      throw seaError(`A sea's ride is true, false or a SeaRide (got ${ride}); pass a boolean or {stations}.`);
+    if (ride !== false && current === undefined)
       throw seaError('A sea rides the current it is given; pass `current` (a flow field of water), or leave out `ride`.');
-    this.rides = ride;
+    if (typeof ride === 'object') {
+      const { direction = [1, 0], stations } = ride,
+        length = Math.hypot(direction?.[0], direction?.[1]);
+      if (!(length > 0 && length < Infinity))
+        throw seaError('A varying current runs along a finite direction [x, z] of length above 0; pass one, such as [1, 0].');
+      const m = stations?.length;
+      if (!(Number.isInteger(m) && m >= 2 && m <= MAX_STATIONS))
+        throw seaError(
+          `A varying current is read at 2 to ${MAX_STATIONS} stations (got ${m}); pass \`stations\`, m along its direction.`,
+        );
+      const s = Float64Array.from(stations);
+      for (let j = 0; j < m; j++)
+        if (!(Math.abs(s[j]!) <= FARTHEST && (j === 0 || s[j]! > s[j - 1]!)))
+          throw seaError(
+            `A varying current's stations are finite, within ${FARTHEST} m and increasing (station ${j} is ${s[j]}); pass them in order.`,
+          );
+      if (order === 2)
+        throw seaError(
+          'An order-2 sea cannot ride a varying current (its bound waves need one wavenumber a wave); pass order 1, or ride: true.',
+        );
+      this.varying = { nx: direction[0] / length, nz: direction[1] / length, stations: s };
+    }
+    this.rides = ride === true;
     if (!(choppiness >= 0 && choppiness <= 1))
       throw seaError(`A sea's choppiness is 0 to 1 (got ${choppiness}); 1 is linear theory's own surface particles.`);
     if (choppiness > 0 && order === 2)
@@ -681,12 +745,13 @@ export class SpectralSea implements SeaSurface {
   private kernelState() {
     return {
       amp: this.amp,
-      kx: this.kx,
-      kz: this.kz,
+      kx: this.varying ? this.kx0 : this.kx,
+      kz: this.varying ? this.kz0 : this.kz,
       k: this.k,
       omega: this.omega,
       phase: this.basePhase,
       doppler: this.doppler,
+      varying: this.varying ? this.rideBlock : undefined,
       coth: this.coth,
       lift: this.lift,
       count: this.count,
@@ -1452,7 +1517,10 @@ export class SpectralSea implements SeaSurface {
     }
     const [cut, paired] = this.waveOrder === 2 ? this.boundCut(s, shaped) : [0, 0];
     // A native sea makes its room before the sea changes, so a sea too large for Wasm memory is refused unchanged.
-    this.native?.reserve(nf * nd, paired, nodes * nf * nd, this.rides);
+    // A varying current: its stations' velocities, checked before the sea changes.
+    const v = this.varying,
+      speeds = v ? this.stationCurrents(nf * nd) : undefined;
+    this.native?.reserve(nf * nd, paired, nodes * nf * nd, this.rides ? 1 : v ? v.stations.length : 0);
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
@@ -1460,11 +1528,15 @@ export class SpectralSea implements SeaSurface {
       for (const name of ['amp', 'kx', 'kz', 'k', 'omega', 'basePhase', 'lift', 'coth'] as const)
         this[name] = new Float64Array(nf * nd);
       this.bins = new Int32Array(nf * nd);
-      this.phase = this.rides ? new Float64Array(nf * nd) : this.basePhase;
+      this.phase = this.rides || v ? new Float64Array(nf * nd) : this.basePhase;
       if (this.rides) this.doppler = new Float64Array(nf * nd);
+      if (v) {
+        this.kx0 = new Float64Array(nf * nd);
+        this.kz0 = new Float64Array(nf * nd);
+      }
     }
     const dtheta = TWO_PI / nd,
-      capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0,
+      capillarity = (this.capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0),
       random = new Uint32Array(4),
       lots = this.lots.length >= nd ? this.lots : (this.lots = new Float64Array(nd)),
       order = this.ranks.length >= nd ? this.ranks : (this.ranks = new Int32Array(nd));
@@ -1525,6 +1597,12 @@ export class SpectralSea implements SeaSurface {
         );
       for (let w = 0; w < n; w++) this.doppler[w] = this.kx[w]! * ux + this.kz[w]! * uz;
     }
+    if (v) {
+      this.kx0.set(this.kx.subarray(0, n));
+      this.kz0.set(this.kz.subarray(0, n));
+      this.phase.set(this.basePhase.subarray(0, n));
+      this.rideTables(n, speeds!);
+    }
     if (g) {
       // Each node's amplitude of each wave over the wave's own (its tallest node's), 0 to 1.
       const nb = nf * nd;
@@ -1532,12 +1610,16 @@ export class SpectralSea implements SeaSurface {
       for (let node = 0; node < nodes; node++)
         for (let w = 0; w < n; w++)
           this.ratios[node * n + w] = Math.sqrt(this.nodeEnergies[node * nb + this.bins[w]!]! / shaped[this.bins[w]!]!);
-      if (this.amps.length !== n) {
+    }
+    if (g || v) {
+      if (this.amps.length !== n || this.amps === this.amp) {
         this.amps = new Float64Array(n);
         this.shares = new Float64Array(n);
         this.gradX = new Float64Array(n);
         this.gradZ = new Float64Array(n);
       }
+      // Until a query sets the place's, the sea's own amplitudes.
+      if (!g) this.amps.set(this.amp.subarray(0, n));
     } else this.amps = this.amp;
     if (bound > 0) this.pairKernels();
     this.native?.stage(this.kernelState());
@@ -1556,7 +1638,10 @@ export class SpectralSea implements SeaSurface {
     if (this.doppler)
       for (let i = 0; i < this.count; i++) this.phase[i] = this.basePhase[i]! - this.doppler[i]! * t;
     const g = this.grid;
-    if (!g) return;
+    if (!g) {
+      if (this.varying) this.rideAt(x, z, t, false);
+      return;
+    }
     const n = this.count,
       r = this.ratios,
       amp = this.amp,
@@ -1600,6 +1685,268 @@ export class SpectralSea implements SeaSurface {
       this.amps[i] = amp[i]! * m;
       this.gradX[i] = amp[i]! * ((e1 - e0) * sx);
       this.gradZ[i] = amp[i]! * ((c - a + fx * (d - b - (c - a))) * sz);
+    }
+    if (this.varying) this.rideAt(x, z, t, true);
+  }
+
+  /**
+   * `ride` with stations: the current's velocity at each station (on the still water at t = 0), x and z a station,
+   * checked (at most MAX_RIDE m/s) and the tables' size with `waves` waves checked, before the sea changes.
+   */
+  private stationCurrents(waves: number): Float64Array {
+    const { nx, nz, stations } = this.varying!,
+      m = stations.length,
+      out = new Float64Array(2 * m);
+    if (m * waves > MAX_RIDE_TABLE)
+      throw seaError(
+        `A sea over a varying current holds at most ${MAX_RIDE_TABLE} station tables, its stations times its waves (got ${m} x ${waves}); pass fewer stations or a coarser spectrum.`,
+      );
+    for (let j = 0; j < m; j++) {
+      const s = stations[j]!,
+        u = this.current!.sample(this.at[0] + s * nx, 0, this.at[1] + s * nz, 0, this.flow).velocity;
+      if (!(Math.hypot(u[0], u[2]) <= MAX_RIDE))
+        throw seaError(
+          `A sea rides a current of at most ${MAX_RIDE} m/s across the surface (got [${u[0]}, ${u[2]}] at station ${j}); pass a current in m/s.`,
+        );
+      out[2 * j] = u[0];
+      out[2 * j + 1] = u[2];
+    }
+    return out;
+  }
+
+  /** The intrinsic frequency sigma and group speed c_g of wavenumber k on this sea (capillary-gravity, its depth). */
+  private dispersion(k: number, out: [number, number]): void {
+    const g = this.g,
+      c = this.capillarity,
+      d = this.depth,
+      p = g * k + c * k * k * k;
+    let tanh = 1,
+      deep = 0;
+    if (d < Infinity) {
+      const e = exp(-2 * k * d);
+      tanh = oneLessExp(2 * k * d) / (1 + e);
+      // d sech^2(k d), 0 once e^(-2 k d) rounds to 0.
+      deep = (d * 4 * e) / ((1 + e) * (1 + e));
+    }
+    const sigma = Math.sqrt(p * tanh);
+    out[0] = sigma;
+    // 2 sigma c_g = (g + 3 c k^2) tanh(k d) + (g k + c k^3) d sech^2(k d).
+    out[1] = ((g + 3 * c * k * k) * tanh + p * deep) / (2 * sigma);
+  }
+
+  /**
+   * `ride` with stations: each wave's tables into rideBlock, laid out (the native kernel reads it) as 2, the station
+   * count m, the direction's x and z, `at`'s x and z, gravity and the capillarity; the m stations; the current's x and
+   * z at each; each wave's k0 . n, k0 . t (t the direction turned a quarter, (-n_z, n_x)) and absolute frequency omega;
+   * and each wave's m wavenumbers along n, m phase shifts Psi = int (k_n - k0 . n) ds from `at` and m amplitude ratios.
+   * A wave's k_n at a place is the root of G(q) = sigma(sqrt(q^2 + kt^2)) + q U_n + kt U_t - omega, followed from s = 0
+   * out to each station, RIDE_STEPS steps a segment, by Newton's method (G' = c_g q / k + U_n, the wave's absolute group
+   * velocity along n) on the branch where G' keeps its sign at `at`; Psi is Simpson's rule over the steps. A wave
+   * loses its branch where G' would reach 0 or change sign, where Newton finds no root, or where a step would move q by
+   * more than half the wavenumber (a jump to another root): it is blocked or turned there, its k_n frozen and its ratio 0
+   * from the next station on. The ratio is sqrt((sigma / sigma0) (Cgn0 / Cgn)), wave action flux conserved, at most
+   * the Miche height's 0.142 pi tanh(k D) / k over the wave's amplitude.
+   */
+  private rideTables(n: number, speeds: Float64Array): void {
+    const { nx, nz, stations } = this.varying!,
+      m = stations.length,
+      size = 8 + 3 * m + 3 * n + 3 * m * n;
+    if (this.rideBlock.length !== size) this.rideBlock = new Float64Array(size);
+    const b = this.rideBlock,
+      W = 8 + 3 * m,
+      T = W + 3 * n,
+      dispersion: [number, number] = [0, 0],
+      current: [number, number] = [0, 0];
+    b.set([2, m, nx, nz, this.at[0], this.at[1], this.g, this.capillarity]);
+    b.set(stations, 8);
+    b.set(speeds, 8 + m);
+    // The current at s along the direction: linear between the stations, constant beyond.
+    const at = (s: number): void => {
+      let j = 0;
+      if (s >= stations[m - 1]!) j = m - 1;
+      else if (s > stations[0]!) {
+        while (stations[j + 1]! <= s) j++;
+        const u = (s - stations[j]!) / (stations[j + 1]! - stations[j]!);
+        current[0] = speeds[2 * j]! + u * (speeds[2 * j + 2]! - speeds[2 * j]!);
+        current[1] = speeds[2 * j + 1]! + u * (speeds[2 * j + 3]! - speeds[2 * j + 1]!);
+        return;
+      }
+      current[0] = speeds[2 * j]!;
+      current[1] = speeds[2 * j + 1]!;
+    };
+    at(0);
+    const u0x = current[0],
+      u0z = current[1],
+      un0 = u0x * nx + u0z * nz;
+    for (let w = 0; w < n; w++) {
+      const k0x = this.kx[w]!,
+        k0z = this.kz[w]!,
+        k0 = this.k[w]!,
+        sigma0 = this.omega[w]!,
+        amp = this.amp[w]!,
+        k0n = k0x * nx + k0z * nz,
+        kt = k0z * nx - k0x * nz,
+        omega = sigma0 + (k0x * u0x + k0z * u0z),
+        row = T + 3 * m * w;
+      this.dispersion(k0, dispersion);
+      const cgn0 = (dispersion[1] * k0n) / k0 + un0;
+      b[W + 3 * w] = k0n;
+      b[W + 3 * w + 1] = kt;
+      b[W + 3 * w + 2] = omega;
+      // The root near q of G at s, or NaN where the wave loses its branch.
+      const root = (q: number, s: number): number => {
+        at(s);
+        const un = current[0] * nx + current[1] * nz,
+          ut = current[1] * nx - current[0] * nz,
+          jump = 0.5 * Math.sqrt(q * q + kt * kt);
+        let x = q;
+        for (let i = 0; i < RIDE_NEWTON; i++) {
+          const k = Math.sqrt(x * x + kt * kt);
+          if (!(k > 0)) return NaN;
+          this.dispersion(k, dispersion);
+          const slope = (dispersion[1] * x) / k + un;
+          if (!(slope * cgn0 > 0)) return NaN;
+          const next = x - (dispersion[0] + x * un + kt * ut - omega) / slope;
+          if (!(Math.abs(next - q) <= jump)) return NaN;
+          const settled = Math.abs(next - x) <= 1e-13 * k;
+          x = next;
+          if (settled) {
+            const kk = Math.sqrt(x * x + kt * kt);
+            this.dispersion(kk, dispersion);
+            return (dispersion[1] * x) / kk + un > 0 === cgn0 > 0 ? x : NaN;
+          }
+        }
+        return NaN;
+      };
+      // The ratio at s of a wave with wavenumber q along n there.
+      const ratio = (q: number, s: number): number => {
+        at(s);
+        const k = Math.sqrt(q * q + kt * kt);
+        this.dispersion(k, dispersion);
+        const cgn = (dispersion[1] * q) / k + current[0] * nx + current[1] * nz,
+          r = Math.sqrt((dispersion[0] / sigma0) * (cgn0 / cgn)),
+          d = this.depth,
+          tanh = d < Infinity ? oneLessExp(2 * k * d) / (1 + exp(-2 * k * d)) : 1,
+          cap = (0.142 * Math.PI * tanh) / k;
+        return amp > 0 && r * amp > cap ? cap / amp : r;
+      };
+      // Out from s = 0 to the stations at or above it, then to those below.
+      for (const up of [true, false]) {
+        let s = 0,
+          q = k0n,
+          psi = 0,
+          lost = !(cgn0 !== 0);
+        for (let i = 0; i < m; i++) {
+          const j = up ? i : m - 1 - i,
+            end = stations[j]!;
+          if (up ? end < 0 : end >= 0) continue;
+          const h = (end - s) / RIDE_STEPS;
+          for (let step = 0; h !== 0 && step < RIDE_STEPS; step++) {
+            const a = s + step * h,
+              mid = lost ? NaN : root(q, a + 0.5 * h),
+              last = mid === mid ? root(mid, step === RIDE_STEPS - 1 ? end : a + h) : NaN;
+            if (last === last) {
+              psi += (h / 6) * (q - k0n + 4 * (mid - k0n) + (last - k0n));
+              q = last;
+            } else {
+              lost = true;
+              psi += h * (q - k0n);
+            }
+          }
+          s = end;
+          b[row + j] = q;
+          b[row + m + j] = psi;
+          b[row + 2 * m + j] = lost ? 0 : ratio(q, s);
+        }
+      }
+    }
+  }
+
+  /**
+   * `ride` with stations: each wave's wavenumber, intrinsic frequency, coth, lift, amplitude (and its slope) and phase
+   * at (x, z) at time t, from its station tables, into the rows the queries read (after `across`'s blend when
+   * `grid`). Between stations Psi is the cubic Hermite of its values and slopes k_n - k0 . n, and its derivative is the
+   * place's k_n, so the phase's gradient is the place's wavenumber; the ratio is linear; beyond the stations each is
+   * the end station's, Psi growing at its slope. The phase is the wave's k0 . p + Psi - omega t + its seeded phase, and
+   * sigma = omega - k . U(s). The native kernel's `ride_at` does the same sums.
+   */
+  private rideAt(x: number, z: number, t: number, grid: boolean): void {
+    const { nx, nz, stations } = this.varying!,
+      b = this.rideBlock,
+      m = stations.length,
+      n = this.count,
+      U = 8 + m,
+      W = 8 + 3 * m,
+      T = W + 3 * n,
+      s = (x - this.at[0]) * nx + (z - this.at[1]) * nz,
+      d = this.depth;
+    let j = 0,
+      u = 0,
+      h = 0,
+      inside = false;
+    if (s >= stations[m - 1]!) j = m - 1;
+    else if (s > stations[0]!) {
+      let hi = m - 1;
+      while (hi - j > 1) {
+        const mid = (j + hi) >> 1;
+        if (stations[mid]! <= s) j = mid;
+        else hi = mid;
+      }
+      h = stations[j + 1]! - stations[j]!;
+      u = (s - stations[j]!) / h;
+      inside = true;
+    }
+    const ux = inside ? b[U + 2 * j]! + u * (b[U + 2 * j + 2]! - b[U + 2 * j]!) : b[U + 2 * j]!,
+      uz = inside ? b[U + 2 * j + 1]! + u * (b[U + 2 * j + 3]! - b[U + 2 * j + 1]!) : b[U + 2 * j + 1]!,
+      u2 = u * u,
+      u3 = u2 * u,
+      // The cubic Hermite basis and its derivatives (per unit u).
+      h00 = 2 * u3 - 3 * u2 + 1,
+      h10 = u3 - 2 * u2 + u,
+      h01 = 3 * u2 - 2 * u3,
+      h11 = u3 - u2,
+      d00 = 6 * u2 - 6 * u,
+      d10 = 3 * u2 - 4 * u + 1,
+      d11 = 3 * u2 - 2 * u,
+      from = s - stations[j]!;
+    for (let i = 0; i < n; i++) {
+      const row = T + 3 * m * i,
+        k0n = b[W + 3 * i]!,
+        kt = b[W + 3 * i + 1]!,
+        omega = b[W + 3 * i + 2]!,
+        m0 = b[row + j]! - k0n,
+        p0 = b[row + m + j]!,
+        r0 = b[row + 2 * m + j]!;
+      let psi = p0 + m0 * from,
+        slope = m0,
+        r = r0,
+        dr = 0;
+      if (inside) {
+        const m1 = b[row + j + 1]! - k0n,
+          p1 = b[row + m + j + 1]!,
+          r1 = b[row + 2 * m + j + 1]!;
+        psi = h00 * p0 + h01 * p1 + h * (h10 * m0 + h11 * m1);
+        slope = (d00 * (p0 - p1)) / h + d10 * m0 + d11 * m1;
+        r = r0 + u * (r1 - r0);
+        dr = (r1 - r0) / h;
+      }
+      const kn = k0n + slope,
+        kx = kn * nx - kt * nz,
+        kz = kn * nz + kt * nx,
+        k = Math.sqrt(kx * kx + kz * kz),
+        sigma = omega - (kx * ux + kz * uz),
+        a = grid ? this.amps[i]! : this.amp[i]!;
+      this.kx[i] = kx;
+      this.kz[i] = kz;
+      this.k[i] = k;
+      this.omega[i] = sigma;
+      this.coth[i] = d < Infinity ? (1 + exp(-2 * k * d)) / oneLessExp(2 * k * d) : 1;
+      this.lift[i] = 1 + (this.capillarity * k * k) / this.g;
+      this.amps[i] = a * r;
+      this.gradX[i] = (grid ? this.gradX[i]! * r : 0) + a * dr * nx;
+      this.gradZ[i] = (grid ? this.gradZ[i]! * r : 0) + a * dr * nz;
+      this.phase[i] =
+        this.basePhase[i]! + psi - ((kx - this.kx0[i]!) * x + (kz - this.kz0[i]!) * z) - (omega - sigma) * t;
     }
   }
 
@@ -1646,7 +1993,7 @@ export class SpectralSea implements SeaSurface {
       zz = 0,
       zw = 0;
     const paired = this.bound > 0,
-      grid = this.grid !== undefined;
+      grid = this.grid !== undefined || this.varying !== undefined;
     for (let n = 0; n < this.count; n++) {
       const a = this.amps[n]!,
         kx = this.kx[n]!,

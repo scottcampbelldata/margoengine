@@ -488,8 +488,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   central difference to its derived bound). Piece 2a (2026-11-29): `ride: true` makes the waves ride a uniform current,
   each Doppler-shifted to sigma + k . U at a fixed place (Bretherton and Garrett 1968; Peregrine 1976; Jonsson 1990), the
   sea the still sea at x - U t at order 1 and 2 and choppy, natively with the TypeScript bits (`tests/sea-ride.test.js`).
-  Open: refraction, wave action and blocking over a varying current (piece 2b) and more spectrum families
-  (Pierson-Moskowitz, TMA, Ochi-Hubble, Torsethaugen, Bretschneider, Donelan's spread).
+  Piece 2b (2026-11-29): `ride: {direction, stations}` rides a current varying along one direction: refraction
+  (Snell's law and the Doppler dispersion relation's root), wave action conservation, blocking and turning, and the
+  Miche cap, Longuet-Higgins and Stewart's (1961) collinear and shear closed forms to 1e-13 and blocking at
+  U = -g / (4 omega), natively with the TypeScript bits (`tests/sea-ride-varying.test.js`; order 2 refused there, no
+  reflected wave at a turning point, docs/limits.md). Open: more spectrum families (Pierson-Moskowitz, TMA, Ochi-Hubble,
+  Torsethaugen, Bretschneider, Donelan's spread) and the row-by-row rival check.
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript

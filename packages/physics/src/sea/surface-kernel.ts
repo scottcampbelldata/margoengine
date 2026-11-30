@@ -41,6 +41,8 @@ export interface SeaKernelState {
   readonly phase: Float64Array;
   /** A sea riding a current (`ride`): each wave's Doppler shift k . U, rad/s. */
   readonly doppler?: Float64Array;
+  /** A sea over a current varying along one direction (`ride` with stations): surface.ts `rideTables`'s block. */
+  readonly varying?: Float64Array;
   readonly coth: Float64Array;
   readonly lift: Float64Array;
   readonly count: number;
@@ -62,10 +64,11 @@ export interface SeaKernelState {
 
 export interface SeaKernel {
   /**
-   * Makes room for a sea of up to `waves` waves, `bound` paired ones, `grid` node amplitudes (`across`) and with
-   * `ride` the waves' Doppler shifts and phases; throws before anything changes.
+   * Makes room for a sea of up to `waves` waves, `bound` paired ones, `grid` node amplitudes (`across`) and a ride:
+   * 0 none, 1 a uniform current (the waves' Doppler shifts and phases), 2 or more the stations of a varying current
+   * (its tables and the place's rows); throws before anything changes.
    */
-  reserve(waves: number, bound: number, grid?: number, ride?: boolean): void;
+  reserve(waves: number, bound: number, grid?: number, ride?: number): void;
   stage(state: SeaKernelState): void;
   /** Three numbers a point (x, z, y), SEA_BATCH points at most. */
   readonly points: () => Float64Array;
@@ -189,18 +192,22 @@ export async function loadSeaKernel({
     scratchAt = wavesAt,
     staged = false;
   // The waves' eight rows, the pair table, a grid's header and node amplitudes, and per participant the paired waves'
-  // cos and sin (and with a grid the place's amplitudes, shares and slopes); riding a current, the Doppler shifts and
-  // per participant the phases at the job's time.
-  const need = (waves: number, bound: number, grid: number, ride: boolean) =>
+  // cos and sin (and with a grid the place's amplitudes, shares and slopes); riding a uniform current, its kind and the
+  // Doppler shifts and per participant the phases at the job's time; over a varying current with m stations, its block
+  // and per participant the place's amplitudes, shares and slopes and its kx, kz, k, sigma, coth, lift and phases.
+  const need = (waves: number, bound: number, grid: number, ride: number) =>
     wavesAt +
     8 *
       (8 * waves +
         3 * bound * (bound + 1) +
         (grid > 0 ? 6 + grid : 0) +
-        (ride ? waves : 0) +
-        (2 * bound + (grid > 0 ? 4 * waves : 0) + (ride ? waves : 0)) * threads);
+        (ride === 1 ? 1 + waves : ride > 1 ? 8 + 3 * ride + 3 * waves + 3 * ride * waves : 0) +
+        (2 * bound +
+          (grid > 0 || ride > 1 ? 4 * waves : 0) +
+          (ride === 1 ? waves : ride > 1 ? 7 * waves : 0)) *
+          threads);
   const kernel: SeaKernel = {
-    reserve(waves, bound, grid = 0, ride = false) {
+    reserve(waves, bound, grid = 0, ride = 0) {
       const bytes = need(waves, bound, grid, ride),
         pages = Math.ceil(bytes / PAGE),
         have = memory.buffer.byteLength / PAGE;
@@ -214,9 +221,9 @@ export async function loadSeaKernel({
       }
     },
     stage(state) {
-      const { count: n, bound: b, across, doppler } = state,
+      const { count: n, bound: b, across, doppler, varying } = state,
         nodes = across ? across.nx * across.nz : 0;
-      kernel.reserve(n, b, nodes * n, doppler !== undefined);
+      kernel.reserve(n, b, nodes * n, doppler ? 1 : varying ? varying[1]! : 0);
       view();
       const rows = [state.amp, state.kx, state.kz, state.k, state.omega, state.phase, state.coth, state.lift];
       for (const [r, row] of rows.entries()) numbers.set(row.subarray(0, n), wavesAt / 8 + r * n);
@@ -230,10 +237,15 @@ export async function loadSeaKernel({
         numbers.set(across.ratios.subarray(0, nodes * n), gridAt / 8 + 6);
         scratchAt = gridAt + 8 * (6 + nodes * n);
       }
-      const rideAt = doppler ? scratchAt : 0;
+      // A ride's block starts with its kind: 1 a uniform current's Doppler shifts, 2 a varying current's tables.
+      const rideAt = doppler || varying ? scratchAt : 0;
       if (doppler) {
-        numbers.set(doppler.subarray(0, n), rideAt / 8);
-        scratchAt = rideAt + 8 * n;
+        numbers[rideAt / 8] = 1;
+        numbers.set(doppler.subarray(0, n), rideAt / 8 + 1);
+        scratchAt = rideAt + 8 * (1 + n);
+      } else if (varying) {
+        numbers.set(varying, rideAt / 8);
+        scratchAt = rideAt + 8 * varying.length;
       }
       const job = JOB / 8;
       numbers[job] = 0;

@@ -14028,6 +14028,31 @@ exercise the same public bake as imported and procedural hulls.
   wave action, blocking) is piece 2b. The checks: the Galilean identity at order 1, 2 and choppy to the derived rounding
   bound of the two phase sums, a lone wave's phase turning at sigma + k . U with, against and across the current, and the
   native kernel's bits (`tests/sea-ride.test.js`). No other engine's or library's code was read.
+- **Waves on a current varying along one direction (`SpectralSea` `ride: {direction, stations}`, 2026-11-29, Claude
+  laptop, P10 point 3 piece 2b)**: written from the theory of wave trains in a slowly varying steady moving medium:
+  Bretherton and Garrett 1968 (above; the absolute frequency and the wavenumber across the variation conserved, and the
+  wave action E / sigma carried at the absolute group velocity); M. S. Longuet-Higgins and
+  R. W. Stewart, "The changes in amplitude of short gravity waves on steady non-uniform currents", Journal of Fluid
+  Mechanics 10, 529-549, 1961 (https://doi.org/10.1017/S0022112061000342; the collinear amplitude c0 / sqrt(c (c + 2U)),
+  blocking at U = -g / (4 omega), and the shear current's sqrt(sin 2a0 / sin 2a), the closed forms the tests check);
+  Peregrine 1976 and Jonsson 1990 (above; the four roots of the Doppler dispersion relation and which is the wave's);
+  R. Miche, "Mouvements ondulatoires de la mer en profondeur constante ou decroissante", Annales des Ponts et Chaussees,
+  1944 (the limiting steepness H / L = 0.142 tanh(k D), the cap); and for the caustic and the reflected wave
+  left out, J. C. W. Shyu and O. M. Phillips, "The blockage of gravity and capillary waves by longer waves and
+  currents", Journal of Fluid Mechanics 217, 115-141, 1990. Here the current is read at the user's stations and taken linear between them, each wave's
+  wavenumber along the direction is followed out from `at` by Newton's method on its own branch (the sign of its
+  absolute group velocity along the direction), its phase the Simpson integral of that wavenumber (a cubic Hermite
+  between stations, whose derivative is the place's wavenumber, so the phase's gradient is the wavenumber the queries
+  use), and its amplitude ratio sqrt((sigma / sigma0) (Cgn0 / Cgn)) from the action flux; every query then reads the
+  place's wavenumbers, frequencies, amplitudes and phases through the rows it already sums, so choppiness and `across`
+  ride too. Compared and not taken: tracing rays across the plane (needed only for a current varying in two directions,
+  and its caustics need a uniform asymptotic Airy solution), a spectral action balance on a grid as SWAN and WAM do
+  (Komen et al. 1994; it gives energies, not phases, so no surface to draw), and the Airy-function uniform solution at a
+  blocking point (Shyu and Phillips 1990; it adds the reflected wave, left out and recorded in docs/limits.md). The checks:
+  the closed forms at every station to the Newton tolerance's derived bound, blocking at the first station past
+  -g / (4 omega), the Miche cap, the shear phase against a fine integral within Simpson's rule's derived bound, a
+  turning point, a constant current matching `ride: true`, and the native kernel's bits
+  (`tests/sea-ride-varying.test.js`). No other engine's or library's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

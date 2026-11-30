@@ -60,8 +60,9 @@ struct Job {
     points: *const f64,
     out: *mut f64,
     /// Per part, `2 bound` numbers: the bound waves' cos and sin at the point; with a grid then `4 count`: the
-    /// place's amplitudes, their shares of the waves' and their x and z slopes; riding a current then `count`: the
-    /// waves' phases at the job's time.
+    /// place's amplitudes, their shares of the waves' and their x and z slopes (over a varying current too); riding a
+    /// uniform current then `count`: the waves' phases at the job's time; over a varying current then `7 count`: the
+    /// place's kx, kz, k, sigma, coth, lift and phases.
     scratch: *mut f64,
     work: *mut Work,
     count: u32,
@@ -71,7 +72,9 @@ struct Job {
     /// A sea's `across` grid or null: nx, nz, x0, z0, dx, dz, then each node's amplitude of each wave over the wave's
     /// (node-major, `count` a node).
     grid: *const f64,
-    /// A sea riding a current (surface.ts `ride`) or null: each wave's Doppler shift k . U, rad/s (`count` numbers).
+    /// A sea riding a current (surface.ts `ride`) or null, its kind first: 1 a uniform current, then each wave's
+    /// Doppler shift k . U, rad/s (`count` numbers); 2 a current varying along one direction, surface.ts `rideTables`'s
+    /// block.
     ride: *const f64,
 }
 
@@ -209,6 +212,89 @@ impl Sea {
             amp[i] = self.base[i] * m;
             gx[i] = self.base[i] * ((e1 - e0) * sx);
             gz[i] = self.base[i] * ((c - a + fx * (d - b - (c - a))) * sz);
+        }
+    }
+
+    /// A current varying along one direction (surface.ts `rideAt`): each wave's wavenumber, intrinsic frequency, coth,
+    /// lift, amplitude (and its slope) and phase at (x, z) from its station tables in `block`, after the grid's blend
+    /// when `grid`; `kx0`, `kz0` and `phase0` are the waves' own rows.
+    fn ride_at(&self, x: f64, z: f64, block: Row, kx0: Row, kz0: Row, phase0: Row, grid: bool) {
+        let m = block[1] as usize;
+        let (nx, nz, ax, az, g, capillarity) = (block[2], block[3], block[4], block[5], block[6], block[7]);
+        let n = self.n;
+        let st = Row(unsafe { block.0.add(8) });
+        let cu = Row(unsafe { block.0.add(8 + m) });
+        let w = Row(unsafe { block.0.add(8 + 3 * m) });
+        let tb = Row(unsafe { block.0.add(8 + 3 * m + 3 * n) });
+        let s = (x - ax) * nx + (z - az) * nz;
+        let d = self.depth;
+        let (mut j, mut u, mut h, mut inside) = (0usize, 0.0, 0.0, false);
+        if s >= st[m - 1] {
+            j = m - 1;
+        } else if s > st[0] {
+            let mut hi = m - 1;
+            while hi - j > 1 {
+                let mid = (j + hi) >> 1;
+                if st[mid] <= s {
+                    j = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            h = st[j + 1] - st[j];
+            u = (s - st[j]) / h;
+            inside = true;
+        }
+        let ux = if inside { cu[2 * j] + u * (cu[2 * j + 2] - cu[2 * j]) } else { cu[2 * j] };
+        let uz = if inside { cu[2 * j + 1] + u * (cu[2 * j + 3] - cu[2 * j + 1]) } else { cu[2 * j + 1] };
+        let u2 = u * u;
+        let u3 = u2 * u;
+        // The cubic Hermite basis and its derivatives (per unit u).
+        let h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
+        let h10 = u3 - 2.0 * u2 + u;
+        let h01 = 3.0 * u2 - 2.0 * u3;
+        let h11 = u3 - u2;
+        let d00 = 6.0 * u2 - 6.0 * u;
+        let d10 = 3.0 * u2 - 4.0 * u + 1.0;
+        let d11 = 3.0 * u2 - 2.0 * u;
+        let from = s - st[j];
+        let (mut kxs, mut kzs, mut ks, mut om, mut coth, mut lift) =
+            (self.kx, self.kz, self.k, self.omega, self.coth, self.lift);
+        let (mut amp, mut gx, mut gz, mut phase) = (self.amp, self.gx, self.gz, self.phase);
+        for i in 0..n {
+            let row = 3 * m * i;
+            let k0n = w[3 * i];
+            let kt = w[3 * i + 1];
+            let omega = w[3 * i + 2];
+            let m0 = tb[row + j] - k0n;
+            let p0 = tb[row + m + j];
+            let r0 = tb[row + 2 * m + j];
+            let (mut psi, mut slope, mut r, mut dr) = (p0 + m0 * from, m0, r0, 0.0);
+            if inside {
+                let m1 = tb[row + j + 1] - k0n;
+                let p1 = tb[row + m + j + 1];
+                let r1 = tb[row + 2 * m + j + 1];
+                psi = h00 * p0 + h01 * p1 + h * (h10 * m0 + h11 * m1);
+                slope = (d00 * (p0 - p1)) / h + d10 * m0 + d11 * m1;
+                r = r0 + u * (r1 - r0);
+                dr = (r1 - r0) / h;
+            }
+            let kn = k0n + slope;
+            let kx = kn * nx - kt * nz;
+            let kz = kn * nz + kt * nx;
+            let k = f64x2_extract_lane::<0>(f64x2_sqrt(f64x2_splat(kx * kx + kz * kz)));
+            let sigma = omega - (kx * ux + kz * uz);
+            let a = if grid { amp[i] } else { self.base[i] };
+            kxs[i] = kx;
+            kzs[i] = kz;
+            ks[i] = k;
+            om[i] = sigma;
+            coth[i] = if d < f64::INFINITY { (1.0 + exp(-2.0 * k * d)) / one_less_exp(2.0 * k * d) } else { 1.0 };
+            lift[i] = 1.0 + (capillarity * k * k) / g;
+            amp[i] = a * r;
+            gx[i] = (if grid { gx[i] * r } else { 0.0 }) + a * dr * nx;
+            gz[i] = (if grid { gz[i] * r } else { 0.0 }) + a * dr * nz;
+            phase[i] = phase0[i] + psi - ((kx - kx0[i]) * x + (kz - kz0[i]) * z) - (omega - sigma) * self.t;
         }
     }
 
@@ -631,15 +717,23 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
     let row = |at: usize| Row(unsafe { job.waves.add(at * n) } as *mut f64);
     let plus = Row(job.pairs as *mut f64);
     let grid = !job.grid.is_null();
-    let ride = !job.ride.is_null();
-    let stride = 2 * b + if grid { 4 * n } else { 0 } + if ride { n } else { 0 };
+    let block = Row(job.ride as *mut f64);
+    let kind = if job.ride.is_null() { 0.0 } else { block[0] };
+    let (uniform, varying) = (kind == 1.0, kind == 2.0);
+    if !(kind == 0.0 || uniform || (varying && block[1] >= 2.0)) {
+        return 1;
+    }
+    let blend = grid || varying;
+    let stride = 2 * b + if blend { 4 * n } else { 0 } + if uniform { n } else if varying { 7 * n } else { 0 };
     let c = Row(unsafe { job.scratch.add(stride * part) });
     let s = Row(unsafe { c.0.add(b) });
     let local = Row(unsafe { c.0.add(2 * b) });
-    let phases = Row(unsafe { local.0.add(if grid { 4 * n } else { 0 }) });
-    if ride {
+    let phases = Row(unsafe { local.0.add(if blend { 4 * n } else { 0 }) });
+    // Over a varying current, the place's rows: kx, kz, k, sigma, coth, lift and the phases.
+    let place = |at: usize| Row(unsafe { phases.0.add(at * n) });
+    if uniform {
         // surface.ts `localize`: each wave's phase at the job's time, its seeded phase less its Doppler shift's turn.
-        let (base, shift, mut into) = (row(5), Row(job.ride as *mut f64), phases);
+        let (base, shift, mut into) = (row(5), Row(unsafe { block.0.add(1) }), phases);
         for i in 0..n {
             into[i] = base[i] - shift[i] * job.time;
         }
@@ -651,21 +745,21 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         deep: !(job.depth < f64::INFINITY),
         n,
         b,
-        amp: if grid { local } else { row(0) },
-        kx: row(1),
-        kz: row(2),
-        k: row(3),
-        omega: row(4),
-        phase: if ride { phases } else { row(5) },
-        coth: row(6),
-        lift: row(7),
+        amp: if blend { local } else { row(0) },
+        kx: if varying { place(0) } else { row(1) },
+        kz: if varying { place(1) } else { row(2) },
+        k: if varying { place(2) } else { row(3) },
+        omega: if varying { place(3) } else { row(4) },
+        phase: if uniform { phases } else if varying { place(6) } else { row(5) },
+        coth: if varying { place(4) } else { row(6) },
+        lift: if varying { place(5) } else { row(7) },
         plus,
         minus: Row(unsafe { plus.0.add(size) }),
         sum_potential: Row(unsafe { plus.0.add(2 * size) }),
         difference_potential: Row(unsafe { plus.0.add(3 * size) }),
         sum_image: Row(unsafe { plus.0.add(4 * size) }),
         difference_image: Row(unsafe { plus.0.add(5 * size) }),
-        grid,
+        grid: blend,
         base: row(0),
         share: Row(unsafe { local.0.add(n) }),
         gx: Row(unsafe { local.0.add(2 * n) }),
@@ -681,6 +775,9 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         let out = Row(unsafe { job.out.add(OUT * at) });
         if grid {
             sea.localize(point[0], point[1], nodes);
+        }
+        if varying {
+            sea.ride_at(point[0], point[1], block, row(1), row(2), row(5), grid);
         }
         unsafe { sea.point(job.mode, point[0], point[1], point[2], c, s, out, work) };
     }

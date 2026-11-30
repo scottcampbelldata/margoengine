@@ -6,6 +6,7 @@ export {
   type SeaDebugOptions,
   type SeaGrid,
   type SeaLook,
+  type SeaRide,
   type SeaSwell,
   type SpectralSeaOptions,
 } from './surface.js';
