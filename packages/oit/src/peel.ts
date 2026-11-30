@@ -31,7 +31,7 @@ fn margoTransparentAt(color:vec4f,clip:vec4f,depth:f32)->MargoTransparent {
 `;
 // `kind` as ExactOIT's resolve: 0 every layer with the hardware blend, then with a linear layer in the frame 1 the display
 // layers of one peel that way and 2 its linear ones with blending off over the snapshot taken right before it (KB3148e).
-const resolve = (kind: number) => /* wgsl */ `
+const resolve = (kind: 0 | 1 | 2) => /* wgsl */ `
 @group(0) @binding(0) var colorMap:texture_2d<f32>;
 @group(0) @binding(1) var depthMap:texture_2d<f32>;
 ${kind === 2 ? '@group(0) @binding(2) var sceneMap:texture_2d<f32>;' + linearLight : ''}
@@ -165,7 +165,7 @@ export class PeelOIT extends TransparentPass {
     }
     const samples = descriptor.multisample?.count ?? 1,
       format = descriptor.depthStencil!.format,
-      pipeline = (kind: number, view?: GPUTextureView): [GPURenderPipeline, GPUBindGroup[]] => {
+      pipeline = (kind: 0 | 1 | 2, view?: GPUTextureView): [GPURenderPipeline, GPUBindGroup[]] => {
         const key = c.format + samples + format + kind;
         let made = this.pipelines.get(key);
         if (!made) {

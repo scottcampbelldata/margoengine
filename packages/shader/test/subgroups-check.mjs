@@ -1,13 +1,13 @@
 // Real-adapter check (run from the repository root after building packages): node packages/shader/test/subgroups-check.mjs
 // Each operation is compared with what its lanes should see, worked out here from the lanes the hardware reported. The same graph
 // then runs on a device without the features, as one-lane subgroups and f32.
-// Under MARGO_COMPAT=1 the page runs on the WebGL2 layer, whose adapter offers neither 'subgroups' nor 'shader-f16'
-// (webgl2-compat src/device/device.ts featuresOf; docs/limits.md "Subgroups and half floats": the fallback is a
-// subgroup of one lane and f32). Asking for both then gives the fallback, which is asserted lane for lane like the
-// featureless run; only the hardware assertions (more than one lane, f16 rounding) are skipped, with a printed note.
+// A browser whose adapter lacks a feature (Firefox 161; the WebGL2 layer under MARGO_COMPAT=1, webgl2-compat
+// src/device/device.ts featuresOf) gets the fallback when it asks: that is asserted lane for lane, and the hardware
+// path is printed as NOT RUN with its reason (subgroups-paths.js), never as passed.
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
 import { compatRun } from '../../../scripts/support/compat-shim.js';
+import { hardwarePaths } from './subgroups-paths.js';
 const compat = compatRun();
 const context = await openBrowser({ startPath: '/packages/shader/test/subgroups-check.html', port: 5235 }),
   { page, hardware } = context,
@@ -91,28 +91,34 @@ try {
   await page.waitForFunction(() => window.ready, null, { timeout: 30000 });
   const inputs = await page.evaluate(() => window.check.inputs),
     run = (features) => page.evaluate((f) => window.check.run(f), features);
-  const fast = await run(['subgroups', 'shader-f16']);
-  if (compat) {
-    assert.ok(!fast.supported && !fast.half, 'the WebGL2 layer offers neither subgroups nor shader-f16');
-    const a = verify(fast, inputs);
-    assert.equal(a.lanes, 1, 'asking the layer for subgroups gives one-lane subgroups');
-    console.log(
-      'compat: no subgroups or shader-f16 on the WebGL2 layer, "more than one lane" and "f16 rounds" skipped',
-    );
-    console.log('ok requested on compat: one lane, f32 off by', a.worst.toExponential(2));
-  } else {
-    assert.ok(fast.supported && fast.half, 'this check is meant for an adapter with subgroups and shader-f16');
-    const a = verify(fast, inputs);
+  const offers = await page.evaluate(() => window.check.offers()),
+    fast = await run(['subgroups', 'shader-f16']),
+    notRun = hardwarePaths({ offers, fast, engine: hardware.browserName, compat });
+  // Every lane of the run that asked for both is verified, on the hardware's subgroups or on the fallback's one lane.
+  const a = verify(fast, inputs);
+  if (offers.supported) {
     assert.ok(a.lanes > 1, 'the hardware gave subgroups of more than one lane');
-    console.log('ok hardware: subgroups of', a.lanes, 'lanes, f16 off by', a.worst.toExponential(2));
+    console.log('ok hardware: subgroups of', a.lanes, 'lanes');
+  } else {
+    assert.equal(a.lanes, 1, 'asking for subgroups without the feature gives one-lane subgroups');
+    console.log('ok requested without subgroups: one lane');
   }
+  console.log(
+    offers.half ? 'ok hardware: f16 off by' : 'ok requested without shader-f16: f32 off by',
+    a.worst.toExponential(2),
+  );
+  for (const { feature, reason } of notRun) console.log(`NOT RUN ${feature} hardware path (${reason})`);
   const plain = await run([]);
   assert.ok(!plain.supported && !plain.half);
   const b = verify(plain, inputs);
   assert.equal(b.lanes, 1);
   console.log('ok fallback: one lane, f32 off by', b.worst.toExponential(2));
   assert.deepEqual(pageErrors, []);
-  console.log('subgroups check passed');
+  console.log(
+    notRun.length
+      ? `subgroups check passed on what ran; hardware path not run: ${notRun.map((x) => x.feature).join(', ')}`
+      : 'subgroups check passed',
+  );
 } finally {
   await context.close();
 }

@@ -120,7 +120,7 @@ fn nearer(a:vec4u,b:vec4u)->bool {
 // Instance k draws layer layers-1-k: back to front. A shorter list discards the far instances. `kind` 0 draws every
 // layer with the hardware blend on encoded values; with a linear layer in the frame (KB3148e), 1 draws the display layers
 // of one index that way and 2 its linear ones with blending off, over the snapshot taken right before that index.
-const resolve = (layers: number, kind: number) => /* wgsl */ `
+const resolve = (layers: number, kind: 0 | 1 | 2) => /* wgsl */ `
 @group(0) @binding(0) var<uniform> u:vec4u;
 @group(0) @binding(1) var<storage,read> heads:array<u32>;
 @group(0) @binding(2) var<storage,read> nodes:array<vec4u>;
@@ -330,7 +330,7 @@ export class ExactOIT extends TransparentPass {
     compute.dispatchWorkgroups(Math.ceil(c.width / 8), Math.ceil(c.height / 8));
     compute.end();
     const format = c.descriptor.depthStencil!.format,
-      pipeline = (kind: number): GPURenderPipeline => {
+      pipeline = (kind: 0 | 1 | 2): GPURenderPipeline => {
         const key = c.format + samples + format + kind;
         let made = this.pipelines.get(key);
         if (!made) {

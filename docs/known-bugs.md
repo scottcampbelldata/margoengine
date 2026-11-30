@@ -2372,8 +2372,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
   stopped in readback-check.mjs (KB-FF-READBACK2), browser-check.mjs (KB-FF-CONSTLET5) and
-  utils-check.mjs (KB-FF-CONSTLET4), all fixed. It now stops at subgroups-check.mjs, which demands an adapter with
-  subgroups and shader-f16; Firefox 161 gives none, and the later checks have not run there.
+  utils-check.mjs (KB-FF-CONSTLET4), all fixed. subgroups-check.mjs demanded an adapter with subgroups and
+  shader-f16; Firefox 161 offers shader-f16 only. Fixed (KB-FF-SUBGROUPS1): the check verifies the one-lane fallback
+  there and prints the subgroup hardware path as not run.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
@@ -2547,13 +2548,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** packages/shader/src/node.ts reads past swizzles; scripts/support/wgsl-guard.js flags those shapes.
 - **Regression:** packages/shader/test/constant-bindings.test.js (KB-FF-CONSTLET4); tests/wgsl-const-let.test.js.
 
-### Open 2026-11-29: check:wgsl fails on 13 errors in oit and hail templates (KB-WGSL-GATEFRAG1, scripts, oit, weather; found by lane D)
+### Fixed 2026-11-29: check:wgsl failed on 13 errors in oit and hail templates (KB-WGSL-GATEFRAG1, scripts, oit; found by lane D)
 
 - **Repro:** Edge 158, packages built, `npm run check:wgsl`: 13 errors, in oit exact.ts and peel.ts `resolve(...)`
   ("expected '=' for assignment" and the return rule) and weather hail.ts `shaderTail` ("module-scope 'let'").
-- **Cause:** not traced. All three are templates that the gate compiles on their own; whether it calls them wrongly or
-  one is broken is not checked.
+- **Cause:** no shader was broken; the gate was handed wrong inputs. (1) oit typed `resolve`'s `kind` as `number`, so
+  the gate called it with its two plain numbers, 1 and 4. Kind 4 indexes past the three bodies and writes
+  `undefined` into the source; kinds 0 and 2 were never compiled. (2) The gate listed only constants whose own text has
+  an entry point, so it compiled hail's `shaderTail` (the body of a function its header opens) alone, and never the
+  joined `shader` and `sourceShader`.
+- **Fix:** `kind` is `0 | 1 | 2`; the gate lists every constant (scripts/support/wgsl-probe.mjs) and excuses a source
+  that fails only when its whole text is part of one that compiled. Edge 158 after: 0 errors, 785 distinct sources
+  (747 before).
+- **Regression:** tests/wgsl-probe.test.js.
 
+### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
+
+- **Repro:** main 85756c98c9, `node scripts/check-rapier-parity.mjs`: row X-52 of docs/rapier-parity.md has a Status that
+  starts with none of DONE, PARTIAL, BUILDING, PLANNED, MISSING, N/A. `tests/process-exit-check.test.js` ("the fixed
+  check scripts end by their event loop") fails with it.
+- **Cause:** 646cdcc0a4 wrote "NOT BUILT, by decision" as the row's status.
+
+### Open 2026-11-29: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
+
+- **Repro:** main 85756c98c9, `node --test tests/process-exit-check.test.js`: "the repository matches
+  scripts/support/exit-owed.json exactly" fails on packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs.
+- **Cause:** line 19 ends a usage error with `process.exit(2)` (KB-OWN-EXIT2).
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the

@@ -12,6 +12,8 @@ let seed=2024;const random=()=>(seed=(seed*1664525+1013904223)>>>0)/4294967296;
 const whole=Float32Array.from({length:N},()=>Math.floor(random()*64)),small=Float32Array.from({length:N},()=>random()<0.1?2:1),bits=Uint32Array.from({length:N},()=>Math.floor(random()*2**32)),real=Float32Array.from({length:N},()=>random()*2-1);
 window.check={
   inputs:{whole:[...whole],small:[...small],bits:[...bits],real:[...real]},
+  // The adapter's own features, not the engine's answer: they decide which paths this browser can run.
+  async offers(){const adapter=await navigator.gpu.requestAdapter();return {supported:adapter.features.has('subgroups'),half:adapter.features.has('shader-f16')};},
   async run(features){
     const host=document.createElement('div');host.id='host';document.body.append(host);
     const stage=await createStage('#host',{backend:'webgpu',autoStart:false,controls:false,features}),engine=stage.engine,device=engine.gpu,errors=[];
