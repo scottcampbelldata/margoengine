@@ -1604,18 +1604,19 @@ async function run(device, name, options) {
   const errors = [];
   device.addEventListener?.('uncapturederror', (e) => errors.push(e.error.message));
   device.pushErrorScope('validation');
-  let result, thrown = null, missing = null;
+  let result, thrown = null, missing = null, code = null;
   try {
     result = await cases[name](device, options);
   } catch (e) {
     thrown = `${e.name}: ${e.message}`;
+    code = e.code ?? null;
     // Still thrown, so features-browser.mjs fails on it; the browser matrix records the row as unmeasured.
     if (e.name === 'BrowserLacks') missing = e.message;
   }
   const scope = await device.popErrorScope();
   if (scope) errors.push(scope.message);
   const gl = device.gl ? device.gl.getError() : 0;
-  return { result, errors, thrown, gl, missing };
+  return { result, errors, thrown, gl, missing, code };
 }
 
 let native, compat;

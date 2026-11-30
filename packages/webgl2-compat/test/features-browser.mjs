@@ -26,6 +26,7 @@ import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
 import { classifyBlend, compressedFailures } from './blend-check.mjs';
 import { derivativeExpected } from './derivative-check.mjs';
+import { stencilRefused } from './stencil-refusal.js';
 
 const context = await openBrowser({
   startPath: '/packages/webgl2-compat/test/features.html',
@@ -122,8 +123,22 @@ try {
   const scopeOf = (name, result) => compressed && SCOPE[name] && { ...SCOPE[name](Object.keys(result)), probes };
   let footprintNative;
   const names = await page.evaluate(() => window.check.names());
+  // Asked of the browser itself: without this extension WebGL2 cannot sample a stencil aspect (Firefox 161 on the RTX
+  // A6000). Chromium has it on every GPU this project tests on, so there its loss still fails the case below.
+  const noStencilSampling =
+    context.hardware.browserName !== 'chromium' &&
+    (await page.evaluate(
+      () => !document.createElement('canvas').getContext('webgl2').getExtension('WEBGL_stencil_texturing'),
+    ));
   for (const name of names) {
     const { native, compat } = await page.evaluate((n) => window.check.run(n), name);
+    if (name === 'msaaAspects' && noStencilSampling) {
+      stencilRefused(native, compat);
+      lines.push(
+        'msaaAspects: NOT RUN on the layer (this WebGL2 has no WEBGL_stencil_texturing); the layer refused it, coded',
+      );
+      continue;
+    }
     for (const [side, r] of [
       ['native', native],
       ['compat', compat],

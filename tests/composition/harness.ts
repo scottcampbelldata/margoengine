@@ -405,11 +405,13 @@ export function expose(scene: Scene, constructors: Constructors) {
       requireValue(!validation, validation?.message ?? '');
       requireValue(errors.length === 0, errors.join('\n'));
       for (const check of checks) check();
+      // Under TAA particles draw twice, the picture and their coverage into the reactive mask TAA reads by itself
+      // (KB-TAA-PARTICLEMASK1); creative's GPUParticles are VFX particles too.
+      const particleDraws = (constructors.taa ? 2 : 1) * (Number(!!constructors.vfx) + Number(!!constructors.creative));
       const expectedDraws =
         4 +
         Number(!!constructors.oit) +
-        Number(!!constructors.vfx) +
-        Number(!!constructors.creative) +
+        particleDraws +
         Number(!!constructors.splats);
       requireValue(
         engine.stats.drawCalls === expectedDraws,

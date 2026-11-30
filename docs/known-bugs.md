@@ -2425,11 +2425,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
 - **sciviz test:browser:export-media:** "mp4 dimensions and deterministic duration".
 - **webgl2-compat test:gpu:** features-browser.mjs:131, "msaaAspects (compat) threw": this Firefox's WebGL2 has no
-  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error.
+  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error. The check now
+  asserts that refusal (KB-FF-STENCIL1); the step then stops at `bitmapCopies` (KB-FF-PREMULTRUNC1).
 - **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
   "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
-- **root test:composition:browser:** "Expected 5 scene draws, got 6".
+- **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
+  not rerun on Firefox since.
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
@@ -2643,6 +2645,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** one name pattern replaced the number and swizzle patterns (108 B back, same results); the ceilings are 9,770 B
   and 21,200 B for the measured 9,762 B and 21,194 B, under the optional-package size rule, reason in the test.
 - **Regression:** the size test itself; packages/shader/test/constant-bindings.test.js.
+
+### Fixed 2026-11-29: the composition check did not count the particle mask draw (KB-COMPOSE-TAADRAWS1, tests; found by KB5076)
+
+- **Repro:** Edge 158, main 1f4637773a, `npm run test:composition:browser`: c2-009 (taa+pixel+moon+vfx+text) and then
+  c2-010 (with creative) "Expected 5 scene draws, got 6".
+- **Cause:** 3717a119f6 (KB-TAA-PARTICLEMASK1) draws particle coverage into TAA's reactive mask, a second draw that
+  tests/composition/harness.ts did not expect. creative's GPUParticles are VFX particles.
+- **Fix:** under TAA each particle member is expected to draw twice. Edge 158: 276 of 276 pairs pass.
+- **Regression:** `npm run test:composition:browser` (the exact count).
+
+### Fixed 2026-11-29: the compat feature check failed on a WebGL2 without stencil texturing (KB-FF-STENCIL1, webgl2-compat test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/webgl2-compat/test/features-browser.mjs`: "msaaAspects (compat) threw".
+- **Cause:** the layer's documented refusal; the check expected the draw on every browser.
+- **Fix:** off Chromium, where the browser's WebGL2 has no WEBGL_stencil_texturing, the check asserts native draws and
+  the layer refuses with code `unsupported`, and prints the case as not run on the layer.
+- **Regression:** packages/webgl2-compat/test/stencil-refusal.test.js.
+
+### Open 2026-11-29: native Firefox truncates when a bitmap copy premultiplies (KB-FF-PREMULTRUNC1, below Margo, webgl2-compat test; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node packages/webgl2-compat/test/features-browser.mjs`: "bitmapCopies: compat differs
+  from native", e.g. `none/1/whole/up/premultiplied[76]`: native 42, compat 43.
+- **Measured:** that byte is source 85 at alpha 128: 85 x 128 / 255 = 42.67. Byte 88 is 196 at alpha 1 (0.77): native
+  0, compat 1. The layer rounds to nearest; Firefox's native copy gives the truncated value. Only these first eight
+  differences were read.
+- **Open:** the check needs an exact oracle for this conversion (as `derivativeBranch` has), holding the layer to the
+  rounded value everywhere and reporting native; the cases after `bitmapCopies` are unrun on Firefox until then.
 
 ### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 
