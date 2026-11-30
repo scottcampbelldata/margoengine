@@ -20,7 +20,7 @@ export class PrecipitationField implements Precipitation {
     readonly cell: readonly [0, 0, 0];
     readonly base: number;
     constructor(options?: PrecipitationFieldOptions);
-    sourceRate(x: number, z: number, t: number): number;
+    sourceRate(x: number, z: number, t: number, spread?: number): number;
     sample(x: number, y: number, z: number, t: number, out?: PrecipitationSample): PrecipitationSample;
 }
 
@@ -41,6 +41,7 @@ export interface PrecipitationFieldOptions {
         density?: number;
     };
     gravity?: number;
+    mixing?: number;
 }
 
 export interface RainCell {
@@ -81,7 +82,11 @@ export function hailFallSpeed(diameter: number, air?: FallingAir, density?: numb
 
 export function largestRaindrop(air?: FallingAir): number;
 
-export function rainCellRate(distance: number, rate: number, radius: number, core?: number, edge?: number): number;
+export function normalTail(x: number): number;
+
+export function rainCellRate(distance: number, rate: number, radius: number, core?: number, edge?: number, spread?: number): number;
+
+export function rainCellReach(rate: number, radius: number, core?: number, edge?: number): number;
 
 export function rainFallSpeed(diameter: number, air?: FallingAir): number;
 

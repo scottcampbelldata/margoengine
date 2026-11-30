@@ -304,6 +304,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the first update after construction or `resetTime` takes the target, wetness and snow cover as they are;
   the fades ease only later changes. Regression: `packages/sky/test/weather.test.js` (KB-SKY-WEATHERSTART1).
 
+### Fixed 2026-11-30: a snow squall drew as a tall rectangle with a hard vertical wall (KB-SKY-SQUALLWALL1, sky and weather; found by the Fitzgerald film lane, fz001 with fog off)
+
+- **Repro:** `examples/fitzgerald` fz001 at ev -12 with spindrift, snow and fog off: the nearest squall (3 mm/h, 250 m
+  e-fold, HYCELL core 250 m and 1 mm/h edge) stood as a grey slab whose right side was a straight vertical line from the
+  deck to the lake. Along a level ray 5 m up, the snow's optical depth fell from 0.27 to 0 within 2 m of side offset.
+- **Cause:** KB-SKY-SQUALLEDGE1 cut each cell at its edge rate with a step, read at every height. The step is HYCELL's
+  bound at cloud base; on the way down turbulence mixes the falling water sideways, so no such wall exists below it.
+- **Fix:** the edge is mixed by the fall: the rate past it is the profile times 0.5 erfc((r - r_edge) / (sqrt 2 sigma)),
+  sigma = sqrt(2 K t) after t seconds of fall (G. I. Taylor, "Diffusion by continuous movements", Proc. London Math.
+  Soc. s2-20, 196-212, 1922; heavy particles spread less, G. T. Csanady, J. Atmos. Sci. 20(3), 201-208, 1963), erfc by
+  Abramowitz and Stegun 7.1.26. `VolumetricClouds` `rain.mixing` and `PrecipitationField` `mixing` (K, default
+  50 m^2/s; 0 the old step) in the rain march's WGSL and both CPU twins. Under the Fitzgerald's 420 m base the snow edge
+  at the lake is about 200 m wide; the lake between the curtains keeps an optical depth under 0.03. Regression:
+  `packages/sky/test/rain-shafts.test.js` and `packages/weather/tests/precipitation.test.js` (KB-SKY-SQUALLWALL1 tests).
+
 ### Fixed 2026-11-30: a snow squall under a closed deck at night drew as an even darkening of the sky, not a hanging curtain (KB-SKY-SQUALLEDGE1, sky and weather; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` shot fz007 with the page's fog turned off, rendered with and without the deck's three

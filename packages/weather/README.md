@@ -668,13 +668,22 @@ console.log(deck.velocity.map((v) => v.toFixed(1))); // ['10.2', '-4.7', '0.0']:
 console.log(rainFallSpeed(0.002).toFixed(2)); // 6.24 m/s for a 2 mm drop at sea level
 ```
 
-A cell with `core` and `edge` takes the hybrid footprint of HYCELL (Feral, Sauvageot, Castanet and Lemorton 2003, Radio Sci. 38(3) 1056): a Gaussian core of 1/e radius `core` (m) near its peak, joined with the same value and slope to the exponential edge of e-fold `radius`, and no rain at all where the rate falls under `edge` (mm/h, the radar contour that bounds a cell). Without them a cell is the plain exponential mound, whose tail never ends: several of them fill a whole view with thin rain or snow, so a squall line reads as an even veil instead of curtains with clear air between. `rainCellRate(distance, rate, radius, core?, edge?)` gives the profile.
+A cell with `core` and `edge` takes the hybrid footprint of HYCELL (Feral, Sauvageot, Castanet and Lemorton 2003, Radio Sci. 38(3) 1056): a Gaussian core of 1/e radius `core` (m) near its peak, joined with the same value and slope to the exponential edge of e-fold `radius`, and no rain at all where the rate falls under `edge` (mm/h, the radar contour that bounds a cell). Without them a cell is the plain exponential mound, whose tail never ends: several of them fill a whole view with thin rain or snow, so a squall line reads as an even veil instead of curtains with clear air between. `rainCellRate(distance, rate, radius, core?, edge?, spread?)` gives the profile.
+
+The edge is a step only at cloud base. Falling through turbulent air the water mixes sideways, so under the base the step
+spreads into an error function of standard deviation sqrt(2 K t) after a fall of t seconds (Taylor 1922, "Diffusion by
+continuous movements"): a curtain hangs sharp under the base and soft at the ground. `mixing` is K in m^2/s (0 to
+10,000, default 50, kappa u* z of a 0.6 m/s friction velocity at 200 m; heavy drops cross eddies and spread less,
+Csanady 1963, so lower it for heavy rain; 0 keeps the step at every height). `rainCellReach(rate, radius, core?, edge?)`
+is the distance at which a cell meets its edge, and `normalTail(x)` is the share of the mixed step left x spreads past it
+(Abramowitz and Stegun 7.1.26). A field with edged cells and `mixing` carries its rain down even in still air.
 
 ```ts
 import {PrecipitationField, rainCellRate} from '@margoengine/weather/precipitation';
 
 const squall = new PrecipitationField({cells: [{centre: [0, 0], radius: 250, rate: 3, core: 250, edge: 1}], rate: 0});
-console.log(squall.sample(0, 2, 0, 0).rate.toFixed(2), squall.sample(600, 2, 0, 0).rate.toFixed(2)); // 3.00 0.00
+console.log(squall.sample(0, 2, 0, 0).rate.toFixed(2), squall.sample(600, 2, 0, 0).rate.toFixed(2)); // 2.90 0.03 (the edge mixed over a 1500 m fall)
+console.log(squall.sourceRate(600, 0, 0)); // 0: at the base the edge is a step
 console.log(rainCellRate(200, 3, 250, 250, 1).toFixed(2), rainCellRate(400, 3, 250).toFixed(2)); // 1.73 0.61 (no edge)
 ```
 

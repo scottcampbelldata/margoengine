@@ -3,7 +3,8 @@
 //
 // The rain is a medium in the air under the base, marched along each view ray in the layer's air band. Its rate at a
 // point is each cell's footprint at cloud base (an exponential mound, or HYCELL's Gaussian core in an exponential edge
-// cut at the cell's threshold rate, as `PrecipitationField`'s `RainCell`: KB-SKY-SQUALLEDGE1) read where
+// cut at the cell's threshold rate, as `PrecipitationField`'s `RainCell`: KB-SKY-SQUALLEDGE1; the cut mixed sideways
+// over sqrt(2 K tau) as the water falls, Taylor 1922, so a curtain has no hard wall: KB-SKY-SQUALLWALL1) read where
 // the water now passing that point left the base: tau = (base - h) / v seconds ago, at xz - (wind - cell velocity) tau
 // (the fall streak trails downwind: the drift law of `@margoengine/weather` `PrecipitationField.sample`), with v the
 // fall speed of the median drop of the strongest cell (Marshall and Palmer 1948 sizes, the Atlas, Srivastava and
@@ -45,12 +46,23 @@ export interface RainShafts {
 export function rainShafts(): RainShafts {
   return {
     fns: /* wgsl */ `
+// 0.5 erfc(x / sqrt 2) (cloudNormalTail): Abramowitz and Stegun 7.1.26.
+fn cloudNormalTail(x:f32)->f32 {
+ let z=abs(x)*0.70710678;let t=1.0/(1.0+0.3275911*z);
+ let y=t*(0.254829592+t*(-0.284496736+t*(1.421413741+t*(-1.453152027+t*1.061405429))))*exp(-z*z);
+ return select(1.0-0.5*y,0.5*y,x>0.0);
+}
 // One cell's rate r metres from its centre (cloudCellRate): HYCELL's Gaussian core of 1/e radius g to r1 = g^2 / (2 a),
-// the exponential edge of e-fold a beyond it, and nothing under the edge rate e.
-fn cloudCellRate(r:f32,rate:f32,a:f32,g:f32,e:f32)->f32 {
+// the exponential edge of e-fold a beyond it, and the step to nothing at the edge rate e mixed over s metres.
+fn cloudCellRate(r:f32,rate:f32,a:f32,g:f32,e:f32,s:f32)->f32 {
  var v=rate*exp(-r/a);
  if(g>0.0){let r1=g*g/(2.0*a);v=select(rate*exp(-(r1*r1)/(g*g)-(r-r1)/a),rate*exp(-(r*r)/(g*g)),r<=r1);}
- return select(v,0.0,v<e);
+ if(e<=0.0){return v;}
+ if(s<=0.0){return select(v,0.0,v<e);}
+ if(rate<=e){return 0.0;}
+ let q=log(rate/e);var reach=a*q;
+ if(g>0.0){let r1=g*g/(2.0*a);let k=r1*r1/(g*g);reach=select(r1+a*(q-k),g*sqrt(q),q<=k);}
+ return v*cloudNormalTail((r-reach)/s);
 }
 fn cloudRainAt(p:vec2f,h:f32)->f32 {
  let base=clouds.rain[0].z;if(h>=base){return 0.0;}
@@ -59,7 +71,7 @@ fn cloudRainAt(p:vec2f,h:f32)->f32 {
   let c=clouds.rainCells[2u*i];if(c.z<=0.0){break;}let m=clouds.rainCells[2u*i+1u];
   if(h<m.z){continue;}
   let o=p-c.xy-(clouds.rain[1].xy-m.xy)*tau;
-  rate+=cloudCellRate(length(o),c.w,c.z,clouds.rainShape[i].x,clouds.rainShape[i].y);
+  rate+=cloudCellRate(length(o),c.w,c.z,clouds.rainShape[i].x,clouds.rainShape[i].y,sqrt(2.0*clouds.rainShape[i].z*tau));
  }
  return rate;
 }

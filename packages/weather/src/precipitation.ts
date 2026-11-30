@@ -371,6 +371,12 @@ function clear(out: HydrometeorSample): HydrometeorSample {
  * with the same slope, r1 = a_G^2 / (2 a_E), so the profile is smooth and set by `rate`, `core` and `radius` alone.
  * Without an edge an exponential mound never ends: three snow cells' tails filled a 5 km view with an optical depth
  * near 1 and left no curtain to see (KB-SKY-SQUALLEDGE1).
+ *
+ * The edge is a step only at cloud base. On the way down the turbulent air mixes the falling water sideways, so the
+ * step spreads into an error function whose width grows with the fall time t as sigma = sqrt(2 K t) (G. I. Taylor,
+ * "Diffusion by continuous movements", Proc. London Math. Soc. s2-20, 196-212, 1922: the long-time limit of a
+ * particle's spread at eddy diffusivity K), and a curtain hangs sharp under the base and soft at the ground instead of
+ * as a cylinder with a hard wall (KB-SKY-SQUALLWALL1). `PrecipitationFieldOptions.mixing` is K.
  */
 export interface RainCell {
   /** Where its centre is at time 0, [x, z] m from the field's cell origin. */
@@ -393,13 +399,41 @@ export interface RainCell {
  * slope, and 0 where the rate is under `edge`. `core` 0 is the plain exponential mound.
  * @example rainCellRate(600, 3, 250, 300, 1); // 0: past a 3 mm/h snow squall's 1 mm/h edge
  */
-export function rainCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0): number {
+export function rainCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0, spread = 0): number {
   let r: number;
   if (core > 0) {
     const r1 = (core * core) / (2 * radius);
     r = distance <= r1 ? rate * exp(-(distance * distance) / (core * core)) : rate * exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
   } else r = rate * exp(-distance / radius);
-  return r < edge ? 0 : r;
+  if (!(edge > 0)) return r;
+  if (!(spread > 0)) return r < edge ? 0 : r;
+  return r * normalTail((distance - rainCellReach(rate, radius, core, edge)) / spread);
+}
+
+/**
+ * How far from its centre a rain cell (`RainCell`) rains at cloud base, m: where its profile falls to `edge` (HYCELL's
+ * R2), Infinity with no edge and 0 for a cell no stronger than its edge.
+ * @example rainCellReach(3, 250, 300, 1); // 364.6: a 3 mm/h squall's 1 mm/h edge
+ */
+export function rainCellReach(rate: number, radius: number, core = 0, edge = 0): number {
+  if (!(edge > 0)) return Infinity;
+  if (!(rate > edge)) return 0;
+  const q = ln(rate / edge);
+  if (!(core > 0)) return radius * q;
+  const r1 = (core * core) / (2 * radius),
+    k = (r1 * r1) / (core * core);
+  return q <= k ? core * Math.sqrt(q) : r1 + radius * (q - k);
+}
+
+/**
+ * The share of a mixed step left at `x` standard deviations past it, 0.5 erfc(x / sqrt 2), by the rational fit 7.1.26 of
+ * M. Abramowitz and I. A. Stegun, "Handbook of Mathematical Functions", NBS AMS 55, 1964 (error under 1.5e-7).
+ */
+export function normalTail(x: number): number {
+  const z = Math.abs(x) / Math.SQRT2,
+    t = 1 / (1 + 0.3275911 * z),
+    y = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * exp(-z * z);
+  return x > 0 ? 0.5 * y : 1 - 0.5 * y;
 }
 
 /** Rain made elsewhere, such as under a cloud solver's clouds: its rate at the field's cloud base. */
@@ -451,6 +485,14 @@ export interface PrecipitationFieldOptions {
   hail?: RimedIce & { density?: number };
   /** Gravity's magnitude, m/s^2 (default that of `DEFAULT_GRAVITY`). */
   gravity?: number;
+  /**
+   * The eddy diffusivity that mixes falling water sideways, m^2/s, 0 to 10,000: a cell's edge (`RainCell.edge`), a step
+   * at cloud base, spreads by sqrt(2 K t) after a fall of t seconds (Taylor 1922), so a curtain is soft at the ground.
+   * Default 50, K = kappa u* z (von Karman's 0.4) of a 0.6 m/s friction velocity at 200 m, inside a mixed layer;
+   * heavy drops cross eddies and spread less than the air (G. T. Csanady, "Turbulent diffusion of heavy particles in the
+   * atmosphere", J. Atmos. Sci. 20(3), 201-208, 1963), so lower it for heavy rain. 0 keeps the step at every height.
+   */
+  mixing?: number;
 }
 
 const GRAUPEL_LARGEST = HAIL_SMALLEST;
@@ -479,6 +521,7 @@ export class PrecipitationField implements Precipitation {
   private readonly graupel: Required<RimedIce>;
   private readonly hail: Required<RimedIce> & { density: number };
   private readonly gravity: number;
+  private readonly mixing: number;
   /** The rain rate setting the reference sizes used to transport a varying source. */
   private readonly driftRate: number;
   private readonly advects: boolean;
@@ -508,8 +551,11 @@ export class PrecipitationField implements Precipitation {
       graupel = { fraction: 0 },
       hail = { fraction: 0 },
       gravity = gravityMagnitude(DEFAULT_GRAVITY),
+      mixing = 50,
     } = options;
     nonNegative(rate, 'rate', 'mm/h');
+    if (!(mixing >= 0 && mixing <= 10000))
+      throw precipitationError(`The mixing lies in [0, 10000] m^2/s (got ${mixing}); pass one in that range.`);
     positive(cellSize, 'origin cell size', 'm');
     if (
       wind &&
@@ -591,19 +637,25 @@ export class PrecipitationField implements Precipitation {
     this.graupel = g;
     this.hail = h;
     this.gravity = gravity;
+    this.mixing = mixing;
     this.driftRate = this.cells.reduce((largest, cell) => Math.max(largest, cell.rate), rate);
-    this.advects = !!source || this.cells.some((c) => !!wind || c.velocity[0] !== 0 || c.velocity[1] !== 0);
+    // A cell's edge spreads as the water falls (mixing), so a field with one transports even in still air.
+    this.advects =
+      !!source || this.cells.some((c) => !!wind || c.velocity[0] !== 0 || c.velocity[1] !== 0 || (mixing > 0 && c.edge > 0));
   }
 
-  /** The rate at cloud base above (x, z) at time `t`, mm/h. */
-  sourceRate(x: number, z: number, t: number): number {
+  /**
+   * The rate at cloud base above (x, z) at time `t`, mm/h; with `spread` (m) the cells' edges mixed as by a fall that
+   * spread the water by that standard deviation (`mixing`), as the field reads it under the base.
+   */
+  sourceRate(x: number, z: number, t: number, spread = 0): number {
     if (!(Number.isFinite(x) && Number.isFinite(z) && Number.isFinite(t)))
       throw precipitationError('Rain source coordinates and time must be finite. Pass metres and seconds in range.');
     let rate = this.rate;
     for (const c of this.cells) {
       const dx = x - (c.centre[0] + c.velocity[0] * t),
         dz = z - (c.centre[1] + c.velocity[1] * t);
-      rate += rainCellRate(hypot(dx, dz), c.rate, c.radius, c.core, c.edge);
+      rate += rainCellRate(hypot(dx, dz), c.rate, c.radius, c.core, c.edge, spread);
     }
     if (this.source) {
       let extra: number;
@@ -796,7 +848,7 @@ export class PrecipitationField implements Precipitation {
         // A bin with zero or upward net velocity cannot reach this level along a descending midpoint ray.
         if (speed > drift[1]!) {
           const travel = fall / (speed - drift[1]!);
-          rate = this.sourceRate(x - travel * drift[0]!, z - travel * drift[2]!, t - travel);
+          rate = this.sourceRate(x - travel * drift[0]!, z - travel * drift[2]!, t - travel, Math.sqrt(2 * this.mixing * travel));
         }
       }
       firstRate ??= rate;

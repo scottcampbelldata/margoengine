@@ -475,7 +475,7 @@ over the empty sky.
 | `type` | none | `'cumulus'`, `'stratus'` or `'storm'` forces that type's base, tops and density whatever the `weather` says (with no weather its `cloud` is 0.5); `'hurricane'` is the hurricane deck, 500 to 15,000 m, drawing the default storm at the origin; `'scud'` is ragged low cloud under a rain deck (below); `cloudLayerFor(weather, out, type)` gives the same layer |
 | `above` | none | the layer over this one (scud under a rain deck): linked light, one sky deck and environment map, air bands and draw order (below); this layer's tops must be at or below its base (`RangeError`) |
 | `shear` | 0 (1.5 x thickness for scud) | metres the tops lead the base along the wind, so the shapes lean downwind as wind shear tilts real cloud (-20,000 to 20,000); live |
-| `rain` | none | rain or snow shafts hanging from the base, `{cells, steps?, streaks?, precipitation?, snowVisibility?}` (`precipitation` 'rain' or 'snow', default 'rain'; `snowVisibility` 50 to 20,000 m at 1 mm/h, default 800): at most 8 cells `{x, z, radius, rate, velocity?, reach?, core?, edge?}` (rate in mm/h at the base, 0 to 300; `core` and `edge` give HYCELL's Gaussian core of that 1/e radius in m and a threshold rate in mm/h under which the cell has no rain, so a squall hangs as a curtain with clear air round it, as `@margoengine/weather` `rainCellRate`; `cloudCellRate` is the same profile), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
+| `rain` | none | rain or snow shafts hanging from the base, `{cells, steps?, streaks?, precipitation?, snowVisibility?, mixing?}` (`precipitation` 'rain' or 'snow', default 'rain'; `snowVisibility` 50 to 20,000 m at 1 mm/h, default 800; `mixing` the eddy diffusivity in m^2/s, 0 to 10,000, default 50, that spreads each cell's `edge` sideways by sqrt(2 K t) after a fall of t seconds, so a curtain is sharp under the base and soft at the ground, 0 a hard wall at every height, as `@margoengine/weather` `PrecipitationField`'s `mixing`): at most 8 cells `{x, z, radius, rate, velocity?, reach?, core?, edge?}` (rate in mm/h at the base, 0 to 300; `core` and `edge` give HYCELL's Gaussian core of that 1/e radius in m and a threshold rate in mm/h under which the cell has no rain, so a squall hangs as a curtain with clear air round it, as `@margoengine/weather` `rainCellRate`; `cloudCellRate` is the same profile), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
 | `hurricane` | none | a `Hurricane` (or its options) shaping the layer: eye, eyewall, moat, bands, shield and canopy, turning and moving with the storm (below); `coverage` then scales its cover, and the weather drive leaves the layer's coverage, density and drift to it |
 | `coverage` | 0.5 | share of the sky covered, 0 to 1; 0 draws nothing |
 | `bottom`, `top` | 1500, 4000 | the layer's base and tops in metres above the ground (100 to 20,000) |
@@ -652,7 +652,12 @@ deck's gaps (1 - coverage) is a beam the drops scatter forward, Henyey-Greenstei
 what the deck diffuses lights the drops evenly (`cloudShaftLight`). A layer under the deck (`above`) draws the deck's rain
 in its own air band. `rainRateAt(position)` is the CPU twin, and `Weather`'s `rainFrom` reads it at the camera every
 frame, so the rain falling round the camera starts and stops as the camera passes under a shaft; `rainSource()` hands
-the same cells to a `PrecipitationField`. Only clouds with `rain` load its code (`ready`).
+the same cells to a `PrecipitationField` (their rate at the base, where the edge is still a step; give the field the
+same `mixing` as cells of its own to mix it on the way down). A cell's `edge` is HYCELL's step at the base, mixed
+sideways as the water falls by Taylor's (1922) sqrt(2 K t) spread at `mixing` K (`cloudCellRate` with a spread,
+`cloudNormalTail` the erfc share by Abramowitz and Stegun 7.1.26): until 2026-11-30 it was a step at every height and a
+near squall drew as a tall rectangle with a hard vertical wall (KB-SKY-SQUALLWALL1). Only clouds with `rain` load its
+code (`ready`).
 
 How strongly a shaft shows is physical: at 20 mm/h the extinction is about 2.4e-3 per metre, so 1 km of rain hides
 about nine tenths of what is behind it, while at 2 mm/h the same kilometre hides about two fifths. Curtains then read as

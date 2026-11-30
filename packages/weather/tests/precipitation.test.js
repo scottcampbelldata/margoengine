@@ -10,8 +10,10 @@ import {
   graupelFallSpeed,
   hailFallSpeed,
   largestRaindrop,
+  normalTail,
   PrecipitationField,
   rainCellRate,
+  rainCellReach,
   rainFallSpeed,
   snowFallSpeed,
   snowFraction,
@@ -341,4 +343,31 @@ test('a HYCELL rain cell has a Gaussian core, an exponential edge and no rain un
   assert.equal(hycell.sourceRate(600, 0, 0), 0);
   assert.ok(plain.sourceRate(600, 0, 0) > 0.2);
   assert.throws(() => field({ edge: -1 }), /edge/);
+});
+
+// KB-SKY-SQUALLWALL1: a cell's edge stayed a step at every height, so the rain or snow under a squall ended at a hard wall
+// all the way down. The falling water mixes sideways by sqrt(2 K t) (Taylor 1922), so the edge is a step only at the base
+// and an error function under it, wider the further the water has fallen.
+test('a rain cell edge is a step at the base and mixed sideways under it (KB-SKY-SQUALLWALL1)', () => {
+  const field = (mixing) =>
+    new PrecipitationField({ rate: 0, base: 420, mixing, cells: [{ centre: [0, 0], radius: 250, rate: 3, core: 300, edge: 1 }] });
+  const reach = rainCellReach(3, 250, 300, 1);
+  assert.ok(Math.abs(reach - (180 + 250 * (Math.log(3) - 0.36))) < 1e-9);
+  assert.equal(rainCellReach(3, 250), Infinity);
+  assert.equal(rainCellReach(1, 250, 0, 2), 0);
+  // the base keeps the step; with mixing 0 the ground does too
+  const mixed = field(50),
+    step = field(0);
+  assert.equal(mixed.sourceRate(reach + 1, 0, 0), 0);
+  assert.equal(step.sample(reach + 20, 0, 0, 0).rate, 0);
+  // at the ground (rain falling about 4.5 m/s for 90 s: a 95 m spread) the edge is mixed: rain 100 m past it, about the
+  // 0.67 mm/h profile times the 0.15 tail of one spread, continuous across it
+  const at = (x) => mixed.sample(x, 0, 0, 0).rate;
+  assert.ok(at(reach + 100) > 0.05 && at(reach + 100) < 0.2, `${at(reach + 100)}`);
+  assert.ok(Math.abs(at(reach - 1) - at(reach + 1)) < 0.02);
+  assert.ok(at(reach + 1000) < 1e-4);
+  // the mixed step is 0.5 erfc(x / sqrt 2) of the spread
+  assert.ok(Math.abs(rainCellRate(reach, 3, 250, 300, 1, 100) - 0.5) < 1e-6);
+  assert.ok(Math.abs(normalTail(1) - 0.158655254) < 2e-7 && Math.abs(normalTail(-1) - 0.841344746) < 2e-7);
+  assert.throws(() => field(-1), /mixing/);
 });

@@ -333,6 +333,15 @@ export interface CloudRain {
    * for wet or large flakes, raise it for small dry crystals.
    */
   snowVisibility?: number;
+  /**
+   * The eddy diffusivity that mixes the falling water sideways, m^2/s, 0 to 10,000: a cell's `edge`, a step at the base,
+   * spreads into an error function of standard deviation sqrt(2 K t) after a fall of t seconds (G. I. Taylor, "Diffusion
+   * by continuous movements", Proc. London Math. Soc. s2-20, 196-212, 1922), so a curtain hangs sharp under the base and
+   * soft at the ground, not as a cylinder with a hard wall (KB-SKY-SQUALLWALL1). Default 50, K = kappa u* z of a 0.6 m/s
+   * friction velocity at 200 m; heavy drops spread less than the air (Csanady 1963), so lower it for heavy rain. 0 keeps
+   * the step at every height. As `PrecipitationFieldOptions.mixing` of `@margoengine/weather`.
+   */
+  mixing?: number;
 }
 /** {@link CloudRain.cells}: one rain cell, as `RainCell` of `@margoengine/weather` with its centre split in two. */
 export interface CloudRainCell {
@@ -361,14 +370,38 @@ export interface CloudRainCell {
    */
   edge?: number;
 }
-/** The rate, mm/h, of one rain cell `distance` metres from its centre: as `rainCellRate` of `@margoengine/weather`. */
-export function cloudCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0): number {
+/**
+ * The rate, mm/h, of one rain cell `distance` metres from its centre, its edge mixed over `spread` metres (one standard
+ * deviation; 0 a step): as `rainCellRate` of `@margoengine/weather`.
+ */
+export function cloudCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0, spread = 0): number {
   let r: number;
   if (core > 0) {
     const r1 = (core * core) / (2 * radius);
     r = distance <= r1 ? rate * Math.exp(-(distance * distance) / (core * core)) : rate * Math.exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
   } else r = rate * Math.exp(-distance / radius);
-  return r < edge ? 0 : r;
+  if (!(edge > 0)) return r;
+  if (!(spread > 0)) return r < edge ? 0 : r;
+  if (!(rate > edge)) return 0;
+  // where the profile meets the edge rate (as rainCellReach), then the share of the mixed step left (cloudNormalTail)
+  const q = Math.log(rate / edge);
+  let reach = radius * q;
+  if (core > 0) {
+    const r1 = (core * core) / (2 * radius),
+      k = (r1 * r1) / (core * core);
+    reach = q <= k ? core * Math.sqrt(q) : r1 + radius * (q - k);
+  }
+  return r * cloudNormalTail((distance - reach) / spread);
+}
+/**
+ * 0.5 erfc(x / sqrt 2), the share of a mixed step left `x` standard deviations past it: the rational fit 7.1.26 of
+ * Abramowitz and Stegun (NBS AMS 55, 1964), error under 1.5e-7, as the rain march's WGSL takes it.
+ */
+export function cloudNormalTail(x: number): number {
+  const z = Math.abs(x) / Math.SQRT2,
+    t = 1 / (1 + 0.3275911 * z),
+    y = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-z * z);
+  return x > 0 ? 0.5 * y : 1 - 0.5 * y;
 }
 /** {@link VolumetricCloudOptions.groundLights}: one disc of lit ground that lights the cloud base from below. */
 export interface CloudGroundLight {
@@ -1102,7 +1135,7 @@ export function cloudRainRate(options: VolumetricCloudOptions, x: number, y: num
     const v = c.velocity ?? [0, 0],
       dx = x - (c.x + v[0] * seconds) - (wind[0] - v[0]) * tau,
       dz = z - (c.z + v[1] * seconds) - (wind[1] - v[1]) * tau;
-    rate += cloudCellRate(Math.hypot(dx, dz), c.rate, c.radius, c.core, c.edge);
+    rate += cloudCellRate(Math.hypot(dx, dz), c.rate, c.radius, c.core, c.edge, Math.sqrt(2 * (options.rain?.mixing ?? 50) * tau));
   }
   return rate;
 }
@@ -1156,9 +1189,10 @@ function writeRain(
     v[o + 4] = vel[0];
     v[o + 5] = vel[1];
     v[o + 6] = c.reach ?? 0;
-    // HYCELL's core and edge (rainShape[i]).
+    // HYCELL's core and edge, and the mixing that spreads the edge as the water falls (rainShape[i]).
     v[388 + 4 * i] = c.core ?? 0;
     v[389 + 4 * i] = c.edge ?? 0;
+    v[390 + 4 * i] = rain.mixing ?? 50;
   });
   // The near step (cell 0's spare float): the march's steps grow with distance from a second step of a quarter of the
   // smallest cell or ground light radius, so the light of a small lit disc under the camera is sampled where it
@@ -1427,6 +1461,7 @@ export class VolumetricClouds implements EnginePlugin {
           !inRange(r.streaks ?? 0.6, 0, 1) ||
           (r.precipitation !== undefined && r.precipitation !== 'rain' && r.precipitation !== 'snow') ||
           !inRange(r.snowVisibility ?? 800, 50, 20000) ||
+          !inRange(r.mixing ?? 50, 0, 10000) ||
           cells.some(
             (c: CloudRainCell) =>
               typeof c !== 'object' ||
@@ -1445,7 +1480,7 @@ export class VolumetricClouds implements EnginePlugin {
           );
       if (bad)
         throw new RangeError(
-          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000, core 0 to 1e6, edge 0 to 300}, integer steps 4 to 128, streaks 0 to 1, precipitation rain or snow, snowVisibility 50 to 20000 m}',
+          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000, core 0 to 1e6, edge 0 to 300}, integer steps 4 to 128, streaks 0 to 1, precipitation rain or snow, snowVisibility 50 to 20000 m, mixing 0 to 10000 m^2/s}',
         );
     }
     const { coverage, bottom, top, density } = layerOf(o, this.layer);

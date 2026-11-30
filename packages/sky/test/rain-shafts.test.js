@@ -16,6 +16,7 @@ import {
   cloudShaftLight,
   cloudShaftAsymmetry,
   cloudRainStreakPoint,
+  cloudNormalTail,
   CLOUD_SNOW_ASYMMETRY,
   CLOUD_RAIN_ASYMMETRY,
 } from '@margoengine/sky/volumetric-clouds';
@@ -207,7 +208,8 @@ test('HYCELL cells end at their edge rate, so the lake between snow squalls stay
         [3500, 1200, 400, 2.5],
         [6000, -2200, 600, 2],
       ].map(([x, z, radius, rate]) => ({ x, z, radius, rate, ...shape })),
-    options = (shape) => ({ bottom: 420, top: 2400, wind: [0, 0], rain: { precipitation: 'snow', cells: cells(shape) } }),
+    // mixing 0 keeps the edge a step at every height (KB-SKY-SQUALLWALL1 below has the default's mixed edge)
+    options = (shape) => ({ bottom: 420, top: 2400, wind: [0, 0], rain: { precipitation: 'snow', cells: cells(shape), mixing: 0 } }),
     // optical depth of snow along a level ray 5 m up from the origin toward +x, offset sideways by `side`
     depth = (o, side) => {
       let tau = 0;
@@ -231,4 +233,41 @@ test('HYCELL cells end at their edge rate, so the lake between snow squalls stay
   const edgeAt = r1 + 250 * (Math.log(3) - (r1 * r1) / 300 ** 2);
   assert.ok(at(edgeAt - 1) > 0.99 && at(edgeAt + 1) === 0);
   assert.throws(() => new VolumetricClouds({ rain: { cells: [{ x: 0, z: 0, radius: 100, rate: 1, edge: -1 }] } }), /edge/);
+});
+
+// KB-SKY-SQUALLWALL1: with the edge a step at every height, the Fitzgerald's fz001 (fog off) drew its nearest squall as a
+// tall grey rectangle with a hard vertical wall: past a 3 mm/h cell's 1 mm/h edge the optical depth along a level ray
+// dropped from 0.27 to 0 within 2 m of side offset. The falling snow mixes sideways by sqrt(2 K t) (Taylor 1922), so
+// under a 420 m base at 1 m/s the edge at the lake is an error function about 200 m wide, sharp just under the base.
+test('a squall curtain is soft at the lake and sharp under the base, with the lake between still clear (KB-SKY-SQUALLWALL1)', async () => {
+  const cells = [
+      [1500, -500, 250, 3],
+      [3500, 1200, 400, 2.5],
+      [6000, -2200, 600, 2],
+    ].map(([x, z, radius, rate]) => ({ x, z, radius, rate, core: 300, edge: 1 })),
+    o = { bottom: 420, top: 2400, wind: [0, 0], rain: { precipitation: 'snow', cells } },
+    depth = (side, h) => {
+      let tau = 0;
+      for (let x = 0; x < 8000; x += 5) tau += ((3.912 * cloudRainRate(o, x, h, side)) / 800) * 5;
+      return tau;
+    },
+    reach = 300 ** 2 / 500 + 250 * (Math.log(3) - (180 * 180) / 300 ** 2),
+    side = (d) => -500 + reach + d;
+  // the step's tail: no jump across the edge at the lake, and the curtain fades over hundreds of metres
+  assert.ok(Math.abs(depth(side(-1), 5) - depth(side(1), 5)) < 0.05);
+  assert.ok(depth(side(100), 5) > 0.3 && depth(side(300), 5) < 0.1);
+  // 20 m under the base the spread is sqrt(2 50 20) = 45 m: sharp there, gone 100 m out
+  assert.ok(depth(side(100), 400) < 0.02);
+  // at the base the edge is still HYCELL's step
+  assert.equal(cloudRainBase(o, 1500 + reach + 1, -500), 0);
+  // the lake between the curtains stays nearly clear, and a curtain keeps its heavy core
+  assert.ok(depth(-1300, 5) < 0.05 && depth(-500, 5) > 6);
+  // the tail is 0.5 erfc(x / sqrt 2) (Abramowitz and Stegun 7.1.26)
+  assert.ok(Math.abs(cloudNormalTail(1) - 0.158655254) < 2e-7 && Math.abs(cloudNormalTail(-2) - 0.977249868) < 2e-7);
+  assert.ok(Math.abs(cloudNormalTail(0) - 0.5) < 2e-7);
+  assert.throws(() => new VolumetricClouds({ rain: { cells, mixing: -1 } }), /mixing/);
+  // the shader takes the same mixed edge
+  const wgsl = (await loadRainShafts()).fns;
+  assert.match(wgsl, /fn cloudNormalTail/);
+  assert.match(wgsl, /sqrt\(2\.0\*clouds\.rainShape\[i\]\.z\*tau\)/);
 });

@@ -297,6 +297,7 @@ interface CloudRain {
     streaks?: number;
     precipitation?: 'rain' | 'snow';
     snowVisibility?: number;
+    mixing?: number;
 }
 
 interface CloudRainCell {

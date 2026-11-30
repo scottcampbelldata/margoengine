@@ -40,6 +40,7 @@ export interface CloudRain {
     streaks?: number;
     precipitation?: 'rain' | 'snow';
     snowVisibility?: number;
+    mixing?: number;
 }
 
 export interface CloudRainCell {
@@ -180,7 +181,7 @@ export class VolumetricClouds implements EnginePlugin {
     [Symbol.dispose]: () => void;
 }
 
-export function cloudCellRate(distance: number, rate: number, radius: number, core?: number, edge?: number): number;
+export function cloudCellRate(distance: number, rate: number, radius: number, core?: number, edge?: number, spread?: number): number;
 
 export function cloudDeckBeam(layer: CloudLayer, up: number): number;
 
@@ -191,6 +192,8 @@ export const cloudField = "\nstruct Clouds {inverse:mat4x4f,eye:vec4f,sun:vec4f,
 export function cloudGroundLight(options: VolumetricCloudOptions, x: number, z: number, out?: [number, number, number]): [number, number, number];
 
 export function cloudLayerFor(weather: CloudWeather, out?: MutableCloudLayer, type?: CloudType): CloudLayer;
+
+export function cloudNormalTail(x: number): number;
 
 export function cloudRainBase(options: VolumetricCloudOptions, x: number, z: number, seconds?: number): number;
 
