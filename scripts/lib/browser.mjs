@@ -7,6 +7,7 @@ import { join, win32 } from 'node:path';
 import { createInterface } from 'node:readline';
 import { closeAll, endTree, traceShutdown, SHUTDOWN_BUDGET_MS, SHUTDOWN_STEPS } from '../support/shutdown.mjs';
 import { HOST_LOG, HOST_PATH, REAP_MS } from '../support/browser-host.mjs';
+import { firefoxContextMedia, firefoxMediaPrefs } from '../support/media.js';
 
 /** The browser host (startHost) of each browser this module launched. */
 const ownedHosts = new WeakMap();
@@ -80,12 +81,19 @@ export function resolveBrowser({ name, env = process.env, platform = process.pla
       `Unknown browser "${requested}"; set MARGO_BROWSER to one of ${[...new Set(Object.values(ALIASES))].join(', ')}`,
     );
   const picked = ALIASES[key],
-    engine = picked === 'firefox' || picked === 'firefox-native' ? 'firefox' : picked === 'webkit' ? picked : 'chromium';
+    engine =
+      picked === 'firefox' || picked === 'firefox-native' ? 'firefox' : picked === 'webkit' ? picked : 'chromium';
   return {
     name: picked,
     engine,
     channel:
-      picked === 'edge' ? 'msedge' : picked === 'chrome' ? 'chrome' : picked === 'firefox-native' ? 'moz-firefox' : undefined,
+      picked === 'edge'
+        ? 'msedge'
+        : picked === 'chrome'
+          ? 'chrome'
+          : picked === 'firefox-native'
+            ? 'moz-firefox'
+            : undefined,
     executablePath: env.BROWSER_EXECUTABLE || undefined,
     webgpu: true,
     chooseGpu: engine === 'chromium' && platform === 'win32',
@@ -562,7 +570,8 @@ export function firefoxLaunchOptions(browser, options = {}, { needs = 'webgpu', 
   // On Windows firefox.exe is a launcher that starts the browser and exits, so the browser had no parent and a kill of
   // the suite's process tree (run-with-timeout at its limit, Playwright on exit) left it running, holding its GPU
   // device, for the rest of the day (KB-FF-ORPHAN1). -wait-for-browser keeps the launcher as its parent until it exits.
-  const args = browser.platform === 'win32' ? [...new Set([...(options.args ?? []), '-wait-for-browser'])] : options.args;
+  const args =
+    browser.platform === 'win32' ? [...new Set([...(options.args ?? []), '-wait-for-browser'])] : options.args;
   return {
     ...options,
     ...(args ? { args } : {}),
@@ -747,6 +756,9 @@ export async function launchBrowser({
   exit = process.exit,
   makeHome = firefoxHome,
   files = nodeFiles,
+  // { colorScheme?, reducedMotion? } for the whole browser: Firefox's settings, given at launch, since its contexts
+  // cannot set them (KB-FF-MEDIA2). Chromium and WebKit take them on each context.
+  media = {},
   ...options
 } = {}) {
   const browser = resolveBrowser({ name, env, platform, argv }),
@@ -755,11 +767,12 @@ export async function launchBrowser({
   try {
     if (browser.engine === 'firefox') {
       const home = browser.platform === 'darwin' ? makeHome() : undefined;
-      return withBoundedClose(
-        await launchers.firefox.launch(
-          firefoxLaunchOptions(browser, options, { needs, launcher: launchers.firefox, home }),
-        ),
+      const settings = firefoxLaunchOptions(
+        browser,
+        { ...options, firefoxUserPrefs: { ...firefoxMediaPrefs(media), ...options.firefoxUserPrefs } },
+        { needs, launcher: launchers.firefox, home },
       );
+      return withBoundedClose(firefoxContextMedia(await launchers.firefox.launch(settings), settings.firefoxUserPrefs));
     }
     if (browser.engine !== 'chromium') return withBoundedClose(await launchers[browser.engine].launch({ ...options }));
     const launch = async (channel) => {

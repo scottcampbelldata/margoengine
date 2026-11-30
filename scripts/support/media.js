@@ -64,3 +64,35 @@ export async function inMedia(context, media, open, step) {
     await other.close();
   }
 }
+
+/**
+ * On Firefox, makes `browser.newContext` and `browser.newPage` accept only the media the browser was launched with
+ * (`prefs`, its firefoxUserPrefs): a context asking for the same gets the context without the option, one asking for
+ * anything else throws naming launchBrowser({ media }). Over WebDriver BiDi the context option did nothing, with no
+ * error, so a check of reduced motion ran with motion on (KB-FF-MEDIA2).
+ */
+export function firefoxContextMedia(browser, prefs = {}) {
+  const launched = Object.fromEntries(
+    Object.entries(FIREFOX_MEDIA_PREFS).map(([feature, { pref, values }]) => [
+      feature,
+      Object.keys(values).find((value) => values[value] === prefs[pref]) ?? FIREFOX_DEFAULT[feature],
+    ]),
+  );
+  for (const name of ['newContext', 'newPage']) {
+    const original = browser[name]?.bind(browser);
+    if (!original) continue;
+    browser[name] = async (options = {}) => {
+      const { colorScheme, reducedMotion, ...rest } = options;
+      const differs = Object.entries({ colorScheme, reducedMotion }).filter(
+        ([feature, value]) => value !== undefined && value !== null && value !== launched[feature],
+      );
+      if (differs.length)
+        throw new Error(
+          `browser.${name}(${JSON.stringify(Object.fromEntries(differs))}) cannot set a Firefox context over WebDriver BiDi; ` +
+            'launch the browser with launchBrowser({ media: { colorScheme, reducedMotion } }) instead (KB-FF-MEDIA2)',
+        );
+      return original(rest);
+    };
+  }
+  return browser;
+}

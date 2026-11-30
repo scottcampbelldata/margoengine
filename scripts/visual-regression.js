@@ -211,7 +211,11 @@ async function run() {
     const devOrigin = devServer && new URL(devServer.resolvedUrls.local[0]).origin;
     const wgslModules = new Set();
     for (let run = 0; run < runs; run++) {
-      const browser = await launchBrowser({ headless: true, args: ['--enable-unsafe-webgpu'] });
+      const browser = await launchBrowser({
+        headless: true,
+        args: ['--enable-unsafe-webgpu'],
+        media: { reducedMotion: 'reduce' },
+      });
       try {
         const browserVersion = `${browserLabel()} ${browser.version()}`;
         if (run === 0)

@@ -59,6 +59,8 @@ const launch = () =>
   launchBrowser({
     headless: true,
     args: ['--enable-unsafe-webgpu', ...(adapter ? [`--use-webgpu-adapter=${adapter}`] : [])],
+    // The still gallery frames hold under reduced motion; the plain WebGPU pages draw no motion of their own.
+    media: { reducedMotion: 'reduce' },
   });
 
 /** Part 3: records one still frame of the gallery model and replays it with no Margo code; true when frames differ. */

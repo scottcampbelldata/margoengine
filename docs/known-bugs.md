@@ -3373,16 +3373,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/materials/test/bare-const.test.js` ("a physical material without
   maps ...").
 
-### Open 2026-11-29: Firefox ignores reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)
+### Fixed 2026-11-30: Firefox ignored reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)
 
-- **Repro:** native Firefox 161.0, `browser.newContext({ reducedMotion: 'reduce' })`: matchMedia still reports no
-  preference, with no error.
+- **Repro:** native Firefox 161.0, `browser.newContext({ reducedMotion: 'reduce' })`: matchMedia still reported no
+  preference, with no error, so the still checks of visual-regression, test-boulder-browser and
+  msaa-blend-repeat-check ran with motion on there.
 - **Cause:** the same as KB-FF-MEDIA1; the context option has no route over WebDriver BiDi, and only the page
-  openBrowser makes refuses it.
-- **Open:** scripts that pass it to newContext (modern-grass phone context, creative test-browser,
-  msaa-blend-repeat-check, test-boulder-browser, visual-regression, visual-compat-pages, web-demos still-frame and
-  controls) get the setting on Firefox only when the browser was launched with it. The fix is a refusal in
-  launchBrowser's Firefox contexts plus launch settings in each of these.
+  openBrowser makes refused it.
+- **Fix:** `launchBrowser({ media: { colorScheme, reducedMotion } })` gives Firefox its launch settings, and on
+  Firefox `browser.newContext` and `browser.newPage` accept only the media the browser was launched with: anything else
+  throws naming the fix (scripts/support/media.js `firefoxContextMedia`). The three scripts launch with the media they
+  ask for. modern-grass's phone context is on KB-FF-TOUCH1's route, which Firefox cannot run. Checked on native
+  Firefox 161.0: a context and a page of a browser launched with `reduce` match it, and `no-preference` throws.
+- **Regression:** tests/media.test.js "on Firefox, a context asks for the media the browser was launched with or
+  throws" and "launchBrowser gives Firefox the media as launch settings and refuses a context's other media".
 
 ### Open 2026-11-29: phone emulation and two-finger input have no route on the shipped Firefox (KB-FF-TOUCH1, scripts; found by KB5076)
 

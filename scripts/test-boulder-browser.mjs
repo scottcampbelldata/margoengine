@@ -89,7 +89,7 @@ const server = await preview({
   preview: { host: '127.0.0.1', port: 5211, strictPort: true },
 });
 const results = {};
-let browser;
+let browser, still;
 try {
   browser = await launchBrowser({ headless: true });
   if (shots) await mkdir(shots, { recursive: true });
@@ -366,7 +366,9 @@ try {
   }
   if (!only) {
     // Reduced motion: moves are instant, and they have to reach the screen.
-    const context = await browser.newContext({ viewport: CASES.light.viewport, reducedMotion: 'reduce' }),
+    // A browser of its own: Firefox takes reduced motion from its launch settings alone (KB-FF-MEDIA2).
+    still = await launchBrowser({ headless: true, media: { reducedMotion: 'reduce' } });
+    const context = await still.newContext({ viewport: CASES.light.viewport, reducedMotion: 'reduce' }),
       page = await context.newPage(),
       problems = [];
     page.on('console', (m) => {
@@ -407,7 +409,7 @@ try {
   }
 } finally {
   await writeFile('test-results/boulder-browser.json', JSON.stringify(results, null, 2) + '\n');
-  await closeAll([browser, server]);
+  await closeAll([browser, still, server].filter(Boolean));
 }
 console.log('boulder browser test passed');
 // Ends by its event loop once the browser and server are closed, never process.exit (KB-OWN-EXIT2).

@@ -8,7 +8,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { firefoxMediaPrefs, firefoxEmulateMedia, inMedia, FIREFOX_MEDIA_PREFS } from '../scripts/support/media.js';
+import {
+  firefoxMediaPrefs,
+  firefoxContextMedia,
+  firefoxEmulateMedia,
+  inMedia,
+  FIREFOX_MEDIA_PREFS,
+} from '../scripts/support/media.js';
+import { launchBrowser } from '../scripts/lib/browser.mjs';
 
 test("media maps to Firefox's settings, and anything else is refused with a fix", () => {
   assert.deepEqual(firefoxMediaPrefs({}), {});
@@ -31,7 +38,10 @@ test('on Firefox, page.emulateMedia accepts what the page opened with and refuse
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.emulateMedia({ colorScheme: 'light' }); // Firefox's default
   await page.emulateMedia({ colorScheme: null });
-  await assert.rejects(page.emulateMedia({ colorScheme: 'dark' }), /cannot change a Firefox page.*openBrowser\(\{ media/);
+  await assert.rejects(
+    page.emulateMedia({ colorScheme: 'dark' }),
+    /cannot change a Firefox page.*openBrowser\(\{ media/,
+  );
   await assert.rejects(page.emulateMedia({ reducedMotion: 'no-preference' }), /KB-FF-MEDIA1/);
   await assert.rejects(page.emulateMedia({ media: 'print' }), /"media":"print"/);
 });
@@ -59,7 +69,10 @@ test('inMedia emulates on the suite page elsewhere and opens a browser with the 
 test('openBrowser passes the prefs on every route that reaches Firefox and installs the media handling', () => {
   const source = readFileSync(new URL('../scripts/browser.js', import.meta.url), 'utf8');
   // The default (chromium) branch, which MARGO_BROWSER=firefox-native takes, carries the prefs (KB-FF-PREFS1).
-  const branch = source.slice(source.indexOf("if (browserName === 'chromium') {"), source.indexOf("} else if (browserName === 'firefox')"));
+  const branch = source.slice(
+    source.indexOf("if (browserName === 'chromium') {"),
+    source.indexOf("} else if (browserName === 'firefox')"),
+  );
   assert.match(branch, /firefoxUserPrefs: launchPrefs/);
   assert.match(source, /launchPrefs = firefoxRoute \? \{ \.\.\.firefoxMediaPrefs\(media\), \.\.\.firefoxUserPrefs \}/);
   assert.match(source, /if \(firefoxRoute\) firefoxEmulateMedia\(page, media\);/);
@@ -92,4 +105,42 @@ test('every script that emulates media features has a route for the shipped Fire
   const route = /\binMedia\(|\bfirefoxMediaPrefs\(|\bmedia: (?:\{ reducedMotion|media\b)|browserName !== 'firefox'/;
   const without = files.filter((file) => !route.test(readFileSync(new URL(`../${file}`, import.meta.url), 'utf8')));
   assert.deepEqual(without, [], 'open these with openBrowser({ media }), inMedia or firefoxMediaPrefs');
+});
+
+// Regression (KB-FF-MEDIA2, 2026-11-30): browser.newContext({ reducedMotion: 'reduce' }) on the shipped Firefox gave a
+// context with no motion preference and no error, so the still checks of three scripts ran with motion on.
+test('on Firefox, a context asks for the media the browser was launched with or throws', async () => {
+  const asked = [];
+  const make = () => ({ newContext: async (options) => (asked.push(options), {}) });
+  const plain = firefoxContextMedia(make());
+  await plain.newContext({ viewport: null, reducedMotion: 'no-preference', colorScheme: 'light' });
+  assert.deepEqual(asked.pop(), { viewport: null });
+  await assert.rejects(
+    plain.newContext({ reducedMotion: 'reduce' }),
+    /"reducedMotion":"reduce".*launchBrowser\(\{ media.*KB-FF-MEDIA2/,
+  );
+  const still = firefoxContextMedia(make(), firefoxMediaPrefs({ reducedMotion: 'reduce' }));
+  await still.newContext({ reducedMotion: 'reduce' });
+  assert.deepEqual(asked.pop(), {});
+  await assert.rejects(still.newContext({ colorScheme: 'dark' }), /colorScheme/);
+});
+
+test("launchBrowser gives Firefox the media as launch settings and refuses a context's other media", async () => {
+  let settings;
+  const firefox = {
+    executablePath: () => process.execPath,
+    launch: async (options) => ((settings = options), { newContext: async () => ({}), close: async () => {} }),
+  };
+  const browser = await launchBrowser({
+    name: 'firefox',
+    media: { reducedMotion: 'reduce' },
+    executablePath: process.execPath,
+    launchers: { firefox },
+    makeHome: () => undefined,
+  });
+  assert.equal(settings.firefoxUserPrefs['ui.prefersReducedMotion'], 1);
+  assert.equal('media' in settings, false);
+  await browser.newContext({ reducedMotion: 'reduce' });
+  await assert.rejects(browser.newContext({ reducedMotion: 'no-preference' }), /KB-FF-MEDIA2/);
+  await browser.close();
 });
