@@ -7344,6 +7344,105 @@ world.advance(1);
 console.log(ship.water.sample(2, -0.45, -0.7, 1 / 60).velocity[2] < 0); // true, toward port
 ```
 
+### A model riding the sea under way (`@margoengine/physics/ship-ride`)
+
+`ShipRide` puts a ship model on a sea through the physics (SEA-08 and SEA-09), where `Floater` in
+`@margoengine/water/ships` only follows the surface. It builds a `PhysicsWorld` with a `HullSolver` and a `ShipSolver`
+coupled `['ship', 'hull', 'rigid']`, so the waves, buoyancy, radiation and roll damping move heave, roll and pitch, and
+the MMG manoeuvring model holds the heading and speed asked for.
+
+- **The hull from the model.** `readHull` slices the model's triangles at `stations` (32) and `waterlines` (8) up to
+  `depth` (1.5 times `draft`) into an offset table, and closes it into the hull mesh the solver integrates the water's
+  pressure over. The model is triangle lists (`{vertices, indices, stride?, matrix?}`, stride 3 by default) or a loaded
+  glTF model's `primitives` (stride 20, node matrices applied; `parts` keeps the nodes whose name matches). `forward`
+  and `up` name the model's bow and up axes (default `[1, 0, 0]` and `[0, 1, 0]`).
+- **Mass and inertia from the hull.** The displacement is the exact volume under the still waterline (signed
+  tetrahedra of the closed mesh), the mass is rho times it, and the centre of gravity sits `metacentricHeight` (default
+  0.05 B) below the transverse metacentre KB + BM. Roll, pitch and yaw inertia come from the gyradii `gyration`
+  (default 0.38 B in roll and 0.25 L in pitch and yaw, the usual seakeeping values).
+- **Under way.** `heading` (compass degrees) and `speed` (m/s through the water) drive the propeller revolutions and
+  the rudder through `ShipSolver`, with KVLCC2's derivatives scaled to the hull (`manoeuvring` replaces them). Speed 0
+  lies stopped.
+- **List from flooding.** `list` (degrees to starboard, a number or a function of film time) moves the centre of
+  gravity across by GM tan(list) every step, so a flooding model's list feeds the ride; the ship starts heeled to it.
+- **Film time.** The world starts at `start` (film seconds) and the sea is read at film time plus `seaOffset`. A ride
+  is advanced with `advance(t)` on the 60 Hz grid; `pose(i)` is the hull's place, heading, pitch, roll and the bow's
+  clearance and vertical speed against the water, the shape `ShipSplash` and `ShipWakes` read.
+- **Bake and replay.** `bakeRide(ride, {rate, first, frames})` records every ship at the film's frames (default 24
+  fps), taking the two 60 Hz steps around each frame linearly (the rotation by normalised interpolation). So a bake is
+  a function of the frame times only, a frame of it is the same at 24 and 60 fps, and `RideBake.at(i, t)` returns the
+  stored pose exactly at a frame time and interpolates between, which makes a seek or a cutscene jump exact.
+  `modelPose` is the place and quaternion for the model's root, `hullAt` the pose for `ShipSplash`'s `hullAt`, and
+  `path` the track for `ShipWakes`.
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+import {ShipRide, bakeRide, encodePoseBake, decodePoseBake} from 'margoengine/physics/ship-ride';
+await Physics.load();
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 3, period: 8, direction: 0}, spectrum);
+const sea = new SpectralSea({waves: spectrum, seed: 1});
+// A 60 m x 10 m barge 8 m deep, bow toward +x: 8 corners and 12 outward triangles.
+const vertices = [-30, -4, -5, 30, -4, -5, 30, 4, -5, -30, 4, -5, -30, -4, 5, 30, -4, 5, 30, 4, 5, -30, 4, 5];
+const indices = [0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5];
+const ride = await ShipRide.create({
+  physics: new Physics(null, {fixedTimestep: 1 / 60}),
+  sea,
+  ships: [
+    {
+      model: [{vertices, indices}],
+      draft: 3,
+      heading: 45,
+      speed: 3,
+      position: [0, 0],
+      list: (t: number) => Math.min(t, 10) * 0.2, // a slow list from flooding, degrees
+    },
+  ],
+});
+const bake = bakeRide(ride, {rate: {num: 24, den: 1}, frames: 49});
+const pose = bake.modelPose(0, 2); // the model's place and quaternion at 2 s, the same at any frame rate or after a seek
+console.log(pose.position.length, pose.rotation.length); // 3 4
+console.log(Math.abs(bake.hullAt(0, 2).heading - 45) < 2); // true: holding its course
+const again = decodePoseBake(encodePoseBake(bake.data));
+console.log(again.key === bake.data.key, again.frames); // true 49
+```
+
+**The pose bake format (MPB1).** `encodePoseBake` writes, little-endian: the 4 bytes `MPB1`, a u32 version (1), a u32
+header length, a UTF-8 JSON header `{key, rate: {num, den}, first, frames, bodies, words, names}` padded with spaces to
+a multiple of 8 bytes, then `frames x bodies x words` f64 values, frame-major. The first 7 words of a body are its
+position and quaternion (x y z, qx qy qz qw); a ship ride adds the bow's clearance and its vertical speed against the
+water (9 words). Frame `n` is at film time `(first + n) den / num`. `key` is `bakeKey` of every input (hull, mass, sea,
+film window, the list at each frame, frame rate): a 64-bit FNV-1a hash in 16 hex digits, so a cache keyed on it
+rebakes when any input changes. `decodePoseBake` rejects another magic, a newer version or a short buffer with a coded
+error, and `bakedPose(bake, body, t)` reads any body of any MPB1 bake. The format holds any posed body, not ships
+alone.
+
+`tests/ship-ride.test.js` holds a 222 m by 22.9 m laker (8.2 m draught) to these: the hull read gives a closed mesh, a
+block coefficient of 0.8 to 0.95 and BM within the box's B^2/12T; in still water it floats at its draught; a roll
+decay's period lies between the dry closed form 2 pi sqrt(I / (rho g V GM)) and that with 30 percent added inertia
+(17.1 s measured against 15.9 s dry), and heave's between the closed form with 10 percent added mass and twice that
+(7.8 s); a 4 degree list holds within 0.2 degree; in a long head sea (0.03 Hz) the heave RAO is Newman's long-wave
+limit 1 within 5 percent, and in a long beam sea (0.015 Hz) the roll RAO is the one-degree-of-freedom 1 / (1 - (w /
+wn)^2) within 15 percent (HullSolver's coupled roll measures about 10 percent above it). A bake replays bit for bit at
+its frames, gives the same pose at 24 and 60 fps at the times both share, seeks in any order, keeps its speed and
+heading, round-trips its bytes and changes its key when the sea's offset changes.
+
+Sources: J. N. Newman, *Marine Hydrodynamics*, MIT Press, 1977 (open copy
+https://library.oapen.org/handle/20.500.12657/26039), for the hydrostatics, natural periods and long-wave limits; O. M.
+Faltinsen, *Sea Loads on Ships and Offshore Structures*, Cambridge University Press, 1990
+(https://assets.cambridge.org/97805214/58702/description/9780521458702_description.htm), for the RAOs and roll added
+inertia; H. Yasukawa and Y. Yoshimura, "Introduction of MMG standard method for ship maneuvering predictions", Journal
+of Marine Science and Technology 20, 2015 (https://doi.org/10.1007/s00773-014-0293-y), for the manoeuvring model; ITTC
+Recommended Procedure 7.5-02-07-02.1, "Seakeeping Experiments", for the decay and regular-wave tests the checks follow.
+
 ### Loads in the water (`@margoengine/physics/loads`)
 
 `LoadSolver` holds rigid bodies in the water through `bodyForces` with the water's loads (SEA-12): divers, debris, buoys, hoses, piles and dolphins. The default `loads` and `rigid` solvers are ordered automatically. If you rename or compose the solvers, put loads before rigid in a staggered group with `world.couple([loadId, rigidId], 'staggered')`.

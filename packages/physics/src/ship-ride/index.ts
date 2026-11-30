@@ -1,0 +1,597 @@
+// @margoengine/physics/ship-ride: a ship of a model, ridden on a sea by the physics. The hull is read off the model (its
+// offsets, displacement mesh, mass and inertia), floated by HullSolver (SEA-08) and driven under way by ShipSolver's MMG
+// model (SEA-09) on the same SpectralSea the Water draws, and the motion is baked on the film's frame rate so a still at
+// time t is that frame of the ride, bit for bit. Sources: J. N. Newman, Marine Hydrodynamics, MIT Press, 1977
+// (https://library.oapen.org/handle/20.500.12657/26039), section 6.16 (hydrostatics) and 6.18-6.19 (motions in waves,
+// the long-wave limit); O. M. Faltinsen, Sea Loads on Ships and Offshore Structures, Cambridge University Press, 1990
+// (https://assets.cambridge.org/97805214/58702/description/9780521458702_description.htm), chapter 3 (linear motions,
+// natural periods, roll); H. Yasukawa and Y. Yoshimura, J. Mar. Sci. Technol. 20, 37-52, 2015 (the MMG model ShipSolver
+// runs); ITTC Recommended Procedure 7.5-02-07-02.1, Sea Keeping Experiments (what a seakeeping run reports: RAOs).
+import type { SeaSurface, SeaSurfaceSample } from '@margoengine/math/fields';
+import type { Physics } from '../physics.js';
+import type { PhysicsBody } from '../body.js';
+import { PhysicsWorld } from '../world/world.js';
+import { RigidSolver } from '../world/solvers/rigid.js';
+import { HullSolver } from '../seakeeping/solver.js';
+import type { Hull, HullParams } from '../seakeeping/hull-params.js';
+import { KVLCC2_L7, type ManoeuvringModel } from '../ship/mmg.js';
+import { ShipSolver } from '../ship/solver.js';
+import { readHull, type HullOffsets, type HullReadOptions, type RideModel, type Vec3 } from './offsets.js';
+import {
+  POSE_WORDS,
+  bakeKey,
+  bakedPose,
+  poseBake,
+  type BakeRate,
+  type BakedPose,
+  type PoseBakeData,
+} from './bake-format.js';
+
+export * from './offsets.js';
+export * from './bake-format.js';
+
+type Quat = [number, number, number, number];
+
+/** The sea the ships ride: a SpectralSea (the one a Water draws as `sea`), or anything with its waves and surface. */
+export type RideSea = SeaSurface & {
+  readonly waveCount: number;
+  readonly stillDepth?: number;
+  waveComponents(t: number, out: Float32Array): number;
+};
+
+/** One ship: its model, how the hull sits in it, its loading and where and how fast it goes. */
+export interface RideShipOptions extends HullReadOptions {
+  /** The model the hull is read from: triangle lists, or a loaded glTF model (`loadGLTF`). */
+  readonly model: RideModel;
+  /** Compass heading, degrees (0 toward +Z, 90 toward +X), held by the autopilot. */
+  readonly heading: number;
+  /** Speed through the water, m/s, held by the propeller's revolutions. */
+  readonly speed: number;
+  /** Midship's start on the water, world [x, z], m. */
+  readonly position: readonly [number, number];
+  /** Metacentric height GM, m (default 0.05 x beam). */
+  readonly metacentricHeight?: number;
+  /**
+   * Radii of gyration, m: roll about the hull's axis, pitch and yaw (default 0.38 x beam, 0.25 x length, 0.25 x length; the
+   * 0.25 L is ShipSolver's own yaw default). Set them from the loading manual when it gives them.
+   */
+  readonly gyration?: { readonly roll?: number; readonly pitch?: number; readonly yaw?: number };
+  /**
+   * The MMG model under way (default KVLCC2's derivatives, Yasukawa and Yoshimura 2015, on this hull's length, beam,
+   * draught, displacement and centre, its propeller and rudder scaled with them).
+   */
+  readonly manoeuvring?: ManoeuvringModel;
+  /**
+   * The list from flooding, degrees with the starboard side down, at film time t (default none): it moves the centre of
+   * mass across by GM tan(list), so the hull settles at that heel in still water and rolls about it in waves.
+   */
+  readonly list?: number | ((t: number) => number);
+  /** More of the hull solver's per-hull settings (bilge keels, panels ...). */
+  readonly hull?: Partial<Omit<Hull, 'row' | 'mesh'>>;
+}
+
+/** Settings of a {@link ShipRide}. */
+export interface ShipRideOptions {
+  /** A `Physics` (after `await Physics.load()`) made with `fixedTimestep: 1 / 60`; the ride adds its bodies. */
+  readonly physics: Physics;
+  readonly sea: RideSea;
+  readonly ships: readonly RideShipOptions[];
+  /** Film time of the ride's start, s (default 0): the ships start at their `position` at rest on the sea then. */
+  readonly start?: number;
+  /** The sea's time less film time, s (default 0): a Water drawn with `setTime(T + offset)` has this offset. */
+  readonly seaOffset?: number;
+  /** More hull solver settings (default slamming, green water and drift on, as the solver has them). */
+  readonly hullSolver?: Partial<Omit<HullParams, 'hulls' | 'sea'>>;
+}
+
+/** A ship's hull as `@margoengine/water/ships` reads one (a Floater's shape): ShipSplash and ShipWakes take it. */
+export interface RideHullShape {
+  readonly length: number;
+  readonly beam: number;
+  readonly draft: number;
+  readonly entrance: number;
+}
+
+/**
+ * A ship's pose at a time, in the terms a `Floater` gives (`@margoengine/water/ships` `ShipSplash` and `WakeShip.follow`
+ * read it): waterline amidships, compass heading, pitch and roll, the bow over the water, and its world matrix.
+ */
+export interface RideHull {
+  readonly hull: RideHullShape;
+  /** Waterline amidships, world m. */
+  readonly position: Vec3;
+  /** Compass heading, degrees. */
+  readonly heading: number;
+  /** Bow-up pitch and starboard-down roll, radians. */
+  readonly pitch: number;
+  readonly roll: number;
+  /** The stem's height over the water there (negative when buried) and its vertical speed against the water, m/s. */
+  readonly bow: { readonly clearance: number; readonly relativeVelocity: number };
+  /** Rotation of the body frame (x bow, y up, z starboard) as [x, y, z, w]. */
+  readonly rotation: Quat;
+}
+
+/** Extra words a ship ride bakes past the pose, in order. */
+export const RIDE_EXTRA = ['bowClearance', 'bowRelativeVelocity'] as const;
+const RIDE_WORDS = POSE_WORDS + RIDE_EXTRA.length;
+
+const rideError = (message: string): RangeError => new RangeError(message);
+const DEG = Math.PI / 180;
+
+/** Rotates v by unit quaternion q. */
+function rotate(q: Quat, v: readonly number[]): Vec3 {
+  const [x, y, z, w] = q,
+    [a, b, c] = v as [number, number, number];
+  const tx = 2 * (y * c - z * b),
+    ty = 2 * (z * a - x * c),
+    tz = 2 * (x * b - y * a);
+  return [a + w * tx + (y * tz - z * ty), b + w * ty + (z * tx - x * tz), c + w * tz + (x * ty - y * tx)];
+}
+const qmul = (p: Quat, r: Quat): Quat => [
+  p[3] * r[0] + p[0] * r[3] + p[1] * r[2] - p[2] * r[1],
+  p[3] * r[1] - p[0] * r[2] + p[1] * r[3] + p[2] * r[0],
+  p[3] * r[2] + p[0] * r[1] - p[1] * r[0] + p[2] * r[3],
+  p[3] * r[3] - p[0] * r[0] - p[1] * r[1] - p[2] * r[2],
+];
+/** The quaternion of a rotation matrix given by rows (Shepperd's method). */
+function quatOfRows(r: readonly (readonly number[])[]): Quat {
+  const m = (i: number, j: number) => r[i]![j]!;
+  const trace = m(0, 0) + m(1, 1) + m(2, 2);
+  if (trace > 0) {
+    const t = Math.sqrt(trace + 1) * 2;
+    return [(m(2, 1) - m(1, 2)) / t, (m(0, 2) - m(2, 0)) / t, (m(1, 0) - m(0, 1)) / t, t / 4];
+  }
+  if (m(0, 0) > m(1, 1) && m(0, 0) > m(2, 2)) {
+    const t = Math.sqrt(1 + m(0, 0) - m(1, 1) - m(2, 2)) * 2;
+    return [t / 4, (m(0, 1) + m(1, 0)) / t, (m(0, 2) + m(2, 0)) / t, (m(2, 1) - m(1, 2)) / t];
+  }
+  if (m(1, 1) > m(2, 2)) {
+    const t = Math.sqrt(1 + m(1, 1) - m(0, 0) - m(2, 2)) * 2;
+    return [(m(0, 1) + m(1, 0)) / t, t / 4, (m(1, 2) + m(2, 1)) / t, (m(0, 2) - m(2, 0)) / t];
+  }
+  const t = Math.sqrt(1 + m(2, 2) - m(0, 0) - m(1, 1)) * 2;
+  return [(m(0, 2) + m(2, 0)) / t, (m(1, 2) + m(2, 1)) / t, t / 4, (m(1, 0) - m(0, 1)) / t];
+}
+
+/** The rotation that turns the body frame from +X to a compass heading in degrees (0 toward +Z, 90 toward +X). */
+export function headingRotation(heading: number): Quat {
+  const half = ((heading - 90) * DEG) / 2;
+  return [0, Math.sin(half), 0, Math.cos(half)];
+}
+
+/**
+ * `sea` with its clock moved by `offset` seconds: every query at time t answers the sea's at t + offset. The hull solver
+ * reads it at the world's time, which starts at 0 when the ride starts.
+ */
+export function shiftedSea(sea: RideSea, offset: number): RideSea {
+  if (!Number.isFinite(offset)) throw rideError('A sea offset is a finite number of seconds.');
+  if (offset === 0) return sea;
+  const water = sea.water;
+  return {
+    get cell() {
+      return sea.cell;
+    },
+    get density() {
+      return sea.density;
+    },
+    get waveCount() {
+      return sea.waveCount;
+    },
+    get stillDepth() {
+      return sea.stillDepth;
+    },
+    water: water && {
+      medium: water.medium,
+      cell: water.cell,
+      sample: (x, y, z, t, out) => water.sample(x, y, z, t + offset, out),
+    },
+    sample: (x: number, z: number, t: number, out?: SeaSurfaceSample) => sea.sample(x, z, t + offset, out),
+    elevation: (x: number, z: number, t: number) => sea.elevation(x, z, t + offset),
+    pressure: (x: number, y: number, z: number, t: number) => sea.pressure(x, y, z, t + offset),
+    waveComponents: (t: number, out: Float32Array) => sea.waveComponents(t + offset, out),
+  };
+}
+
+/**
+ * An MMG model for a hull of these particulars: KVLCC2's non-dimensional derivatives and interaction constants
+ * (Yasukawa and Yoshimura 2015) on its own length, beam, draught, displacement and centre of gravity, the propeller's
+ * diameter scaled with the draught and the rudder's area with length x draught. A hull far from KVLCC2's form (block
+ * 0.81) should pass its own model.
+ */
+export function manoeuvringFor(particulars: {
+  length: number;
+  beam: number;
+  draught: number;
+  volume: number;
+  centre: number;
+}): ManoeuvringModel {
+  const M = KVLCC2_L7,
+    { length, beam, draught, volume, centre } = particulars;
+  for (const [k, v] of Object.entries(particulars))
+    if (!(Number.isFinite(v) && (k === 'centre' || v > 0))) throw rideError(`A ship's ${k} must be a finite number above 0.`);
+  const area = (length * draught) / (M.length * M.draught);
+  return {
+    ...M,
+    length,
+    beam,
+    draught,
+    volume,
+    centre,
+    gyration: 0.25 * length,
+    propeller: { ...M.propeller, diameter: (M.propeller.diameter * draught) / M.draught },
+    rudder: { ...M.rudder, area: M.rudder.area * area, span: (M.rudder.span * draught) / M.draught },
+  };
+}
+
+/** One ship as the ride holds it. */
+interface Riding {
+  readonly options: RideShipOptions;
+  readonly offsets: HullOffsets;
+  readonly body: PhysicsBody;
+  readonly mass: number;
+  readonly centre: Vec3;
+  readonly gm: number;
+  /** The model's frame to the body's. */
+  readonly modelTurn: Quat;
+  list: number;
+  readonly shape: RideHullShape;
+}
+
+/**
+ * Ships of models ridden on a sea by the physics: a `PhysicsWorld` of the rigid solver, `HullSolver` and `ShipSolver`
+ * at 60 Hz, coupled ship, hull, rigid. Build it with {@link ShipRide.create}, step it with {@link ShipRide.advance}, and
+ * {@link bakeRide} records it on a film's frame rate.
+ */
+export class ShipRide {
+  readonly world: PhysicsWorld;
+  readonly hulls: HullSolver;
+  readonly ships: ShipSolver;
+  readonly sea: RideSea;
+  /** The sea as the solvers read it (its clock on the ride's). */
+  readonly solverSea: RideSea;
+  readonly start: number;
+  readonly seaOffset: number;
+  private readonly riding: Riding[];
+  private steps = 0;
+
+  private constructor(options: ShipRideOptions) {
+    const { physics, sea, ships } = options;
+    if (!physics || typeof physics.addBody !== 'function') throw rideError('A ShipRide needs a Physics made after Physics.load().');
+    if (!sea || typeof sea.elevation !== 'function' || typeof sea.waveComponents !== 'function')
+      throw rideError('A ShipRide needs a sea with waves, such as the SpectralSea a Water draws.');
+    if (!Array.isArray(ships) || !ships.length) throw rideError('A ShipRide needs at least one ship.');
+    this.sea = sea;
+    this.start = options.start ?? 0;
+    this.seaOffset = options.seaOffset ?? 0;
+    if (!Number.isFinite(this.start) || !Number.isFinite(this.seaOffset))
+      throw rideError('A ride start and sea offset are finite seconds.');
+    this.solverSea = shiftedSea(sea, this.start + this.seaOffset);
+    const rho = sea.density;
+    this.riding = ships.map((ship) => {
+      if (!(Number.isFinite(ship.heading) && Number.isFinite(ship.speed) && ship.speed >= 0))
+        throw rideError('A ship needs a finite heading in degrees and a speed of 0 m/s or more.');
+      const offsets = readHull(ship.model, ship),
+        hs = offsets.hydrostatics,
+        L = offsets.length,
+        B = offsets.beam,
+        gm = ship.metacentricHeight ?? 0.05 * B;
+      if (!(gm > 0 && Number.isFinite(gm))) throw rideError('A metacentric height is a finite number of metres above 0.');
+      const mass = rho * hs.volume,
+        // The centre of gravity: over the centre of buoyancy, at KG = KB + BM - GM.
+        centre: Vec3 = [hs.buoyancy[0], hs.buoyancy[1] + hs.metacentricRadius - gm, 0],
+        k = ship.gyration ?? {},
+        kr = k.roll ?? 0.38 * B,
+        kp = k.pitch ?? 0.25 * L,
+        ky = k.yaw ?? 0.25 * L;
+      // A ship with a list at the start starts heeled to it, so the ride opens where she lies.
+      const list0 = typeof ship.list === 'function' ? ship.list(this.start) : (ship.list ?? 0),
+        heel = (list0 * DEG) / 2,
+        turn = qmul(headingRotation(ship.heading), [Math.sin(heel), 0, 0, Math.cos(heel)]),
+        fwd = rotate(turn, [1, 0, 0]);
+      const body = physics.addBody(null, {
+        position: [ship.position[0], 0, ship.position[1]],
+        rotation: turn,
+        linearVelocity: [fwd[0] * ship.speed, 0, fwd[2] * ship.speed],
+        colliders: [],
+      });
+      body.setMassProperties({ mass, centerOfMass: centre, inertia: [mass * kr * kr, mass * ky * ky, mass * kp * kp] });
+      const { forward, up, starboard } = offsets.axes;
+      return {
+        options: ship,
+        offsets,
+        body,
+        mass,
+        centre,
+        gm,
+        modelTurn: quatOfRows([forward, up, starboard]),
+        list: 0,
+        shape: { length: L, beam: B, draft: offsets.draft, entrance: 30 },
+      };
+    });
+    this.world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+    this.hulls = new HullSolver();
+    this.ships = new ShipSolver();
+    this.world
+      .add(new RigidSolver(), { physics })
+      .add(this.ships, {
+        ships: this.riding.map((r) => ({
+          row: r.body.row,
+          model:
+            r.options.manoeuvring ??
+            manoeuvringFor({
+              length: r.shape.length,
+              beam: r.shape.beam,
+              draught: r.shape.draft,
+              volume: r.offsets.hydrostatics.volume,
+              centre: r.centre[0],
+            }),
+        })),
+        density: rho,
+      })
+      .add(this.hulls, {
+        ...options.hullSolver,
+        hulls: this.riding.map((r) => ({ course: {}, ...r.options.hull, row: r.body.row, mesh: r.offsets.mesh })),
+        sea: this.solverSea,
+      })
+      .couple(['ship', 'hull', 'rigid'], 'staggered');
+    this.riding.forEach((r, i) => {
+      const control = this.ships.control(i);
+      // A ship stopped has her engine stopped and her rudder amidships; under way the autopilot holds her heading.
+      control.revolutions = r.options.speed > 0 ? this.ships.revolutionsFor(i, r.options.speed) : 0;
+      control.heading = r.options.speed > 0 ? (90 - r.options.heading) * DEG : null;
+    });
+    this.applyList(this.start);
+  }
+
+  /** A ride of `options.ships` on `options.sea`, its world built and the hulls read from their models. */
+  static async create(options: ShipRideOptions): Promise<ShipRide> {
+    return new ShipRide(options);
+  }
+
+  /** How many ships ride. */
+  get count(): number {
+    return this.riding.length;
+  }
+  /** Ride time, s since the start, on the 60 Hz step grid. */
+  get time(): number {
+    return this.steps / 60;
+  }
+  /** Film time of the ride's last step. */
+  get filmTime(): number {
+    return this.start + this.time;
+  }
+  /** The hull read from ship `i`'s model: offsets, mesh and hydrostatics. */
+  hull(i: number): HullOffsets {
+    return this.ship(i).offsets;
+  }
+  /** Ship `i`'s rigid body. */
+  body(i: number): PhysicsBody {
+    return this.ship(i).body;
+  }
+  /** Ship `i`'s mass, kg, centre of gravity (body frame) and GM, m. */
+  loading(i: number): { mass: number; centre: Vec3; metacentricHeight: number } {
+    const r = this.ship(i);
+    return { mass: r.mass, centre: [...r.centre], metacentricHeight: r.gm };
+  }
+  private ship(i: number): Riding {
+    const r = this.riding[i];
+    if (!r) throw rideError(`Ship ${i} is not in this ride; it has ${this.riding.length}.`);
+    return r;
+  }
+  private applyList(t: number): void {
+    for (const r of this.riding) {
+      const given = r.options.list,
+        list = typeof given === 'function' ? given(t) : (given ?? 0);
+      if (!Number.isFinite(list) || Math.abs(list) >= 60) throw rideError('A list is finite degrees under 60.');
+      if (list === r.list) continue;
+      r.list = list;
+      r.body.setMassProperties({ centerOfMass: [r.centre[0], r.centre[1], r.gm * Math.tan(list * DEG)] });
+    }
+  }
+
+  /** Steps the ride to film time `t` (s), on its 60 Hz grid: the last step at or before t. Never goes back. */
+  advance(t: number): this {
+    if (!Number.isFinite(t)) throw rideError('A ride advances to a finite film time.');
+    const target = Math.floor((t - this.start) * 60 + 1e-9);
+    while (this.steps < target) {
+      this.applyList(this.start + this.steps / 60);
+      this.steps++;
+      this.world.advance(this.steps);
+    }
+    return this;
+  }
+
+  /** Ship `i` as it is now, in the terms a Floater gives. */
+  pose(i: number): RideHull {
+    const r = this.ship(i),
+      b = r.body;
+    return this.describe(r, b.position, b.rotation, this.bow(r));
+  }
+
+  private bow(r: Riding): [number, number] {
+    const b = r.body,
+      q = b.rotation,
+      p = b.position,
+      d = rotate(q, [r.shape.length / 2, 0, 0]),
+      at: Vec3 = [p[0] + d[0], p[1] + d[1], p[2] + d[2]],
+      t = this.time,
+      sample = this.solverSea.sample(at[0], at[2], t);
+    return [at[1] - sample.height, b.velocityAtPoint(at)[1] - sample.velocity[1]];
+  }
+
+  private describe(r: Riding, p: readonly number[], q: Quat, bow: readonly number[]): RideHull {
+    const f = rotate(q, [1, 0, 0]),
+      s = rotate(q, [0, 0, 1]),
+      u = rotate(q, [0, 1, 0]);
+    return {
+      hull: r.shape,
+      position: [p[0]!, p[1]!, p[2]!],
+      heading: Math.atan2(f[0], f[2]) / DEG,
+      pitch: Math.asin(Math.max(-1, Math.min(1, f[1]))),
+      roll: Math.atan2(-s[1], u[1]),
+      bow: { clearance: bow[0]!, relativeVelocity: bow[1]! },
+      rotation: [q[0], q[1], q[2], q[3]],
+    };
+  }
+
+  /** The words a bake keeps of ship `i` now: position, rotation, bow clearance and bow relative velocity. */
+  words(i: number, out: Float64Array, at: number): void {
+    const r = this.ship(i),
+      p = r.body.position,
+      q = r.body.rotation,
+      bow = this.bow(r);
+    out.set([p[0], p[1], p[2], q[0], q[1], q[2], q[3], bow[0], bow[1]], at);
+  }
+
+  /** What makes this ride, for a bake's key: the hulls, loading, courses, sea, start and offset. */
+  keyParts(): (number | string | ArrayLike<number>)[] {
+    const waves = new Float32Array(4 * this.sea.waveCount);
+    const count = this.sea.waveComponents(this.start + this.seaOffset, waves);
+    const parts: (number | string | ArrayLike<number>)[] = [
+      'ship-ride',
+      this.start,
+      this.seaOffset,
+      this.sea.density,
+      count,
+      waves,
+    ];
+    for (const r of this.riding)
+      parts.push(
+        r.offsets.b,
+        r.offsets.x,
+        r.offsets.y,
+        r.mass,
+        r.centre,
+        r.gm,
+        r.options.heading,
+        r.options.speed,
+        r.options.position,
+        JSON.stringify(r.options.gyration ?? {}),
+        JSON.stringify(r.options.hull ?? {}),
+      );
+    return parts;
+  }
+
+  /** Each ship's list at film time t, degrees (what a bake's key takes of a list given as a function). */
+  listsAt(t: number): number[] {
+    return this.riding.map((r) => (typeof r.options.list === 'function' ? r.options.list(t) : (r.options.list ?? 0)));
+  }
+
+  /** The model's own pose for ship `i` at a body pose: where a glTF root goes so the model rides as the body does. */
+  modelPose(i: number, position: readonly number[], rotation: Quat): { position: Vec3; rotation: Quat } {
+    const r = this.ship(i),
+      turn = qmul(rotation, r.modelTurn),
+      o = rotate(turn, r.offsets.origin);
+    return { position: [position[0]! - o[0], position[1]! - o[1], position[2]! - o[2]], rotation: turn };
+  }
+
+  /** The RideHull of ship `i` at a body pose and bow reading (as a bake replays it). */
+  hullAt(i: number, position: readonly number[], rotation: Quat, bow: readonly number[]): RideHull {
+    return this.describe(this.ship(i), position, rotation, bow);
+  }
+}
+
+/** Settings of {@link bakeRide}. */
+export interface BakeRideOptions {
+  /** The film's frame rate (default 24 a second). */
+  readonly rate?: BakeRate;
+  /** Film frames to record: from `first` (default the ride's start frame), `frames` of them. */
+  readonly first?: number;
+  readonly frames: number;
+}
+
+/**
+ * Records a ride on the film's frame rate: ship by ship, the body's pose (position and rotation) and its bow's
+ * clearance and vertical speed against the water, at every frame from `first` for `frames` frames. A frame between two
+ * 60 Hz steps takes them linearly (the rotation by normalised interpolation), so the bake depends on the frame times
+ * alone. The ride must be fresh (at its start). The result replays with {@link RideBake}.
+ */
+export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
+  const rate = options.rate ?? { num: 24, den: 1 };
+  const first = options.first ?? Math.ceil((ride.start * rate.num) / rate.den - 1e-9),
+    frames = options.frames;
+  if (ride.time !== 0) throw rideError('Bake a fresh ride: make a new ShipRide for each bake.');
+  if (!(Number.isSafeInteger(frames) && frames >= 1)) throw rideError('A bake records 1 or more whole frames.');
+  if (!Number.isSafeInteger(first) || (first * rate.den) / rate.num < ride.start - 1e-9)
+    throw rideError("A bake's first frame is a whole frame at or after the ride's start.");
+  const n = ride.count,
+    data = new Float64Array(frames * n * RIDE_WORDS),
+    prev = new Float64Array(n * RIDE_WORDS),
+    next = new Float64Array(n * RIDE_WORDS);
+  for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
+  let step = 0;
+  const parts = ride.keyParts();
+  parts.push(rate.num, rate.den, first, frames);
+  for (let f = 0; f < frames; f++) {
+    // The frame's place on the step grid: between steps k and k + 1 by w.
+    const t = ((first + f) * rate.den) / rate.num - ride.start,
+      s = t * 60,
+      k = Math.floor(s + 1e-9),
+      w = Math.abs(s - Math.round(s)) < 1e-9 ? 0 : s - k;
+    while (step < k + (w > 0 ? 1 : 0)) {
+      prev.set(next);
+      ride.advance(ride.start + (step + 1) / 60);
+      step++;
+      for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
+    }
+    // After the loop `next` holds step k (w 0) or k + 1, and `prev` step k.
+    const lo = w > 0 ? prev : next,
+      o = f * n * RIDE_WORDS;
+    for (let i = 0; i < n; i++) {
+      const a = i * RIDE_WORDS;
+      if (w === 0) {
+        data.set(next.subarray(a, a + RIDE_WORDS), o + a);
+        continue;
+      }
+      for (const j of [0, 1, 2, 7, 8]) data[o + a + j] = lo[a + j]! + w * (next[a + j]! - lo[a + j]!);
+      const dot = lo[a + 3]! * next[a + 3]! + lo[a + 4]! * next[a + 4]! + lo[a + 5]! * next[a + 5]! + lo[a + 6]! * next[a + 6]!,
+        sign = dot < 0 ? -1 : 1;
+      let norm = 0;
+      for (let j = 3; j < 7; j++) {
+        data[o + a + j] = lo[a + j]! + w * (sign * next[a + j]! - lo[a + j]!);
+        norm += data[o + a + j]! ** 2;
+      }
+      norm = Math.sqrt(norm);
+      for (let j = 3; j < 7; j++) data[o + a + j] = data[o + a + j]! / norm;
+    }
+    // A list given as a function of time is part of what made the bake.
+    parts.push(ride.listsAt(((first + f) * rate.den) / rate.num));
+  }
+  const bake = poseBake({ key: bakeKey(parts), rate, first, frames, bodies: n, words: RIDE_WORDS, names: [...RIDE_EXTRA], data });
+  return new RideBake(bake, ride);
+}
+
+/**
+ * A baked ride replayed: ship `i`'s pose at any film time, the stored frame bit for bit at a frame's time, and the same
+ * at that time however the film is drawn or seeked. Its hulls feed `ShipSplash` (`hullAt`) and its tracks `ShipWakes`
+ * (`path`).
+ */
+export class RideBake {
+  private readonly scratch: BakedPose = { position: [0, 0, 0], rotation: [0, 0, 0, 1], extra: [] };
+  constructor(
+    readonly data: PoseBakeData,
+    private readonly ride: ShipRide,
+  ) {}
+  /** Ship `i`'s body pose and bow words at film time `t`. */
+  at(i: number, t: number): BakedPose {
+    const p = bakedPose(this.data, i, t);
+    return p;
+  }
+  /** Ship `i` at film time `t`, as a Floater gives it: for `ShipSplash` (its `hull` callback) and lamps. */
+  hullAt(i: number, t: number): RideHull {
+    const p = bakedPose(this.data, i, t, this.scratch);
+    return this.ride.hullAt(i, p.position, p.rotation, p.extra);
+  }
+  /** Where ship `i`'s model root goes at film time `t` (`root.setPosition(position).setQuaternion(rotation)`). */
+  modelPose(i: number, t: number): { position: Vec3; rotation: Quat } {
+    const p = bakedPose(this.data, i, t, this.scratch);
+    return this.ride.modelPose(i, p.position, p.rotation);
+  }
+  /** Ship `i`'s track for `ShipWakes`: midship's [x, z] at film time t. */
+  path(i: number): (t: number) => [number, number] {
+    return (t) => {
+      const p = bakedPose(this.data, i, t, this.scratch);
+      return [p.position[0], p.position[2]];
+    };
+  }
+}

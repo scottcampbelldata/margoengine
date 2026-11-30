@@ -1,0 +1,224 @@
+// A ship of a model ridden by the physics (`@margoengine/physics/ship-ride`): a laker of the Edmund Fitzgerald's size
+// (222 x 22.9 m, 8.2 m draught) read off a glTF-like render model floats at her draught, rolls and heaves at the periods
+// the closed forms give (Newman 1977, Marine Hydrodynamics, 6.16-6.19; Faltinsen 1990, Sea Loads on Ships and Offshore
+// Structures, ch. 3), settles at the list she is given, follows long waves as linear theory's RAOs say, and a bake of her
+// ride replays bit for bit at its frames, seeks, survives its bytes and keys apart from other inputs.
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { Physics } from '../dist/index.js';
+import { SpectralSea } from '../dist/sea.js';
+import {
+  ShipRide,
+  bakeRide,
+  bakeKey,
+  bakedPose,
+  decodePoseBake,
+  encodePoseBake,
+  headingRotation,
+  readHull,
+} from '../dist/ship-ride.js';
+import { LAKER, lakerModel, regularSea } from './ship-ride-hull.js';
+
+await Physics.load();
+const G = 9.80665,
+  GM = 1.2;
+const model = lakerModel();
+const ride = async (sea, ship = {}, extra = {}) =>
+  ShipRide.create({
+    physics: new Physics(null, { fixedTimestep: 1 / 60 }),
+    sea,
+    ships: [{ model, forward: [-1, 0, 0], draft: LAKER.draft, heading: 90, speed: 0, position: [0, 0], metacentricHeight: GM, ...ship }],
+    hullSolver: { slamming: false, greenWater: false },
+    ...extra,
+  });
+const calm = () => regularSea(SpectralSea, { amplitude: 0, frequency: 0.03 }).sea;
+/** Times the signal crosses zero going either way, linearly between samples. */
+const crossings = (samples, dt) => {
+  const out = [];
+  for (let i = 1; i < samples.length; i++)
+    if (Math.sign(samples[i]) !== Math.sign(samples[i - 1]) && samples[i - 1] !== 0)
+      out.push((i - 1 + samples[i - 1] / (samples[i - 1] - samples[i])) * dt);
+  return out;
+};
+/** Amplitude at angular frequency w of samples (t_i, v_i), fitted with a constant and a second frequency wn. */
+function harmonic(ts, vs, w, wn) {
+  const basis = (t) => [1, Math.cos(w * t), Math.sin(w * t), Math.cos(wn * t), Math.sin(wn * t)];
+  const n = 5,
+    A = Array.from({ length: n }, () => new Float64Array(n)),
+    b = new Float64Array(n);
+  ts.forEach((t, k) => {
+    const f = basis(t);
+    for (let i = 0; i < n; i++) {
+      b[i] += f[i] * vs[k];
+      for (let j = 0; j < n; j++) A[i][j] += f[i] * f[j];
+    }
+  });
+  for (let i = 0; i < n; i++)
+    for (let r = i + 1; r < n; r++) {
+      const m = A[r][i] / A[i][i];
+      for (let j = i; j < n; j++) A[r][j] -= m * A[i][j];
+      b[r] -= m * b[i];
+    }
+  const x = new Float64Array(n);
+  for (let i = n - 1; i >= 0; i--) {
+    let s = b[i];
+    for (let j = i + 1; j < n; j++) s -= A[i][j] * x[j];
+    x[i] = s / A[i][i];
+  }
+  return Math.hypot(x[1], x[2]);
+}
+
+test('the hull read off the model: the laker’s particulars, a closed outward mesh and its hydrostatics', () => {
+  const h = readHull(model, { forward: [-1, 0, 0], draft: LAKER.draft });
+  assert.ok(Math.abs(h.length - LAKER.length) < 1e-6, `${h.length}`);
+  assert.ok(Math.abs(h.beam - LAKER.beam) < 0.1, `${h.beam}`);
+  // Block coefficient of a box midbody with fine ends, and the waterplane's: as a laker's (0.85 to 0.9).
+  const { volume, waterplaneArea, metacentricRadius, buoyancy } = h.hydrostatics;
+  const block = volume / (h.length * h.beam * h.draft);
+  assert.ok(block > 0.8 && block < 0.95, `block ${block}`);
+  // A wall-sided box's BM is B^2 / (12 T): the laker's is within its fine ends' share of that.
+  const box = LAKER.beam ** 2 / (12 * LAKER.draft);
+  assert.ok(metacentricRadius > 0.85 * box && metacentricRadius < box, `BM ${metacentricRadius} against ${box}`);
+  // Its centre of buoyancy sits just under half the draught for a flat-bottomed section.
+  assert.ok(buoyancy[1] < -0.45 * LAKER.draft && buoyancy[1] > -0.52 * LAKER.draft, `KB ${buoyancy[1]}`);
+  assert.ok(waterplaneArea > 0.85 * h.length * h.beam, `waterplane ${waterplaneArea}`);
+  // The mesh is closed and wound outward: its divergence volume is positive and every edge is used twice.
+  const edges = new Map();
+  const ix = h.mesh.indices;
+  for (let t = 0; t < ix.length; t += 3)
+    for (let e = 0; e < 3; e++) {
+      const a = ix[t + e],
+        b = ix[t + ((e + 1) % 3)],
+        key = a < b ? `${a},${b}` : `${b},${a}`;
+      edges.set(key, (edges.get(key) ?? 0) + 1);
+    }
+  assert.ok([...edges.values()].every((n) => n === 2), 'closed');
+});
+
+test('at rest she floats at her draught, level; her roll and heave decay at the closed-form natural periods', async () => {
+  const r = await ride(calm(), { list: (t) => (t < 1 / 60 ? 5 : 0) });
+  const { mass } = r.loading(0),
+    h = r.hull(0),
+    roll = [],
+    heave = [];
+  r.body(0).setPosition([0, -0.5, 0]);
+  for (let s = 1; s <= 60 * 60; s++) {
+    r.advance(s / 60);
+    const p = r.pose(0);
+    roll.push(p.roll);
+    heave.push(p.position[1]);
+  }
+  // Roll: T = 2 pi sqrt((I + A44) / (rho g V GM)); the dry inertia alone gives the shortest period, and a ship's added
+  // roll inertia is a few to 30 percent of it (Faltinsen 1990, ch. 3).
+  const kxx = 0.38 * h.beam,
+    dry = (2 * Math.PI * kxx) / Math.sqrt(G * GM),
+    xs = crossings(roll, 1 / 60),
+    period = (xs.at(-1) - xs[1]) / ((xs.length - 2) / 2);
+  assert.ok(period > dry && period < dry * Math.sqrt(1.3), `roll period ${period} s, dry ${dry} s`);
+  // Heave: T = 2 pi sqrt((m + A33) / (rho g Aw)), with A33 of the order of the mass for a full section.
+  const dryHeave = 2 * Math.PI * Math.sqrt(mass / (1025 * G * h.hydrostatics.waterplaneArea)),
+    hx = crossings(heave, 1 / 60),
+    heavePeriod = (hx.at(-1) - hx[1]) / ((hx.length - 2) / 2);
+  assert.ok(heavePeriod > dryHeave * 1.1 && heavePeriod < dryHeave * Math.SQRT2 * 1.1, `heave ${heavePeriod} s, dry ${dryHeave} s`);
+  // And she settles back to her draught: the last 10 s of heave stay within centimetres of it.
+  assert.ok(Math.max(...heave.slice(-600).map(Math.abs)) < 0.05, 'back at her draught');
+});
+
+test('a list from flooding settles her at that heel: GM tan(list) of shift', async () => {
+  const r = await ride(calm(), { list: 4 });
+  let sum = 0,
+    n = 0;
+  for (let s = 1; s <= 30; s++) {
+    r.advance(s);
+    if (s > 10) (sum += r.pose(0).roll), n++;
+  }
+  const mean = sum / n / (Math.PI / 180);
+  assert.ok(Math.abs(mean - 4) < 0.2, `mean heel ${mean} deg`);
+});
+
+test('long waves: heave follows the surface in head seas and roll follows the wave slope in beam seas as the closed form says', async () => {
+  // A 1 m wave of 0.03 Hz (33 s, 1,700 m long) runs along her length, then one of 0.015 Hz (66 s) across it.
+  const head = regularSea(SpectralSea, { amplitude: 1, frequency: 0.03, direction: 0 }),
+    beam = regularSea(SpectralSea, { amplitude: 1, frequency: 0.015, direction: Math.PI / 2 });
+  const record = async ({ sea, frequency }, from, to) => {
+    const r = await ride(sea),
+      ts = [],
+      heave = [],
+      roll = [];
+    for (let s = 1; s <= to * 10; s++) {
+      r.advance(s / 10);
+      if (s / 10 < from) continue;
+      const p = r.pose(0);
+      ts.push(s / 10);
+      heave.push(p.position[1]);
+      roll.push(p.roll);
+    }
+    return { ts, heave, roll, w: 2 * Math.PI * frequency, k: (2 * Math.PI * frequency) ** 2 / G };
+  };
+  // The natural periods this hull has (the previous test's decays): roll 17.1 s, heave 7.8 s.
+  const Tr = 17.1,
+    Th = 7.8;
+  const a = await record(head, 60, 160),
+    lh = Th * (a.w / (2 * Math.PI)),
+    heaveRAO = harmonic(a.ts, a.heave, a.w, (2 * Math.PI) / Th),
+    // One degree of freedom with hydrostatic excitation: 1 / (1 - (w / wn)^2), and the wave's pressure averaged over
+    // the hull's length (sin(kL/2) / (kL/2)) and down its draught (exp(-k T / 2)), as strip theory has it.
+    kL = (a.k * LAKER.length) / 2,
+    closedHeave = (1 / (1 - lh * lh)) * (Math.sin(kL) / kL) * Math.exp((-a.k * LAKER.draft) / 2);
+  assert.ok(Math.abs(heaveRAO / closedHeave - 1) < 0.05, `heave RAO ${heaveRAO} against ${closedHeave}`);
+  const b = await record(beam, 100, 300),
+    lr = Tr * (b.w / (2 * Math.PI)),
+    rollRAO = harmonic(b.ts, b.roll, b.w, (2 * Math.PI) / Tr) / b.k,
+    closedRoll = 1 / (1 - lr * lr);
+  assert.ok(Math.abs(rollRAO / closedRoll - 1) < 0.15, `roll RAO ${rollRAO} against ${closedRoll}`);
+});
+
+test('a bake on the film clock replays bit for bit at its frames, seeks, round-trips its bytes and keys its inputs', async () => {
+  const wave = regularSea(SpectralSea, { amplitude: 1.5, frequency: 0.08, direction: 0.6 }).sea;
+  const make = async (rate, extra = {}) => bakeRide(await ride(wave, { heading: 141, speed: 7, position: [100, -40] }, { start: 12, seaOffset: 3600, ...extra }), { rate, frames: rate.num * 4 });
+  const a = await make({ num: 24, den: 1 }),
+    again = await make({ num: 24, den: 1 }),
+    b = await make({ num: 60, den: 1 });
+  // The same inputs bake the same words and the same key.
+  assert.equal(a.data.key, again.data.key);
+  assert.deepEqual(a.data.data, again.data.data);
+  assert.equal(a.data.version, 1);
+  assert.equal(a.data.first, 12 * 24);
+  // At a frame's time the replay is that frame's words; a time both rates share gives the same pose.
+  for (const f of [0, 1, 7, 48, 95]) {
+    const t = (a.data.first + f) / 24,
+      p = a.at(0, t),
+      o = f * a.data.words;
+    assert.deepEqual([...p.position, ...p.rotation, ...p.extra], Array.from(a.data.data.subarray(o, o + a.data.words)));
+  }
+  for (const t of [12.25, 13, 14.5, 15.75]) {
+    const p = a.at(0, t),
+      q = b.at(0, t);
+    for (let k = 0; k < 3; k++) assert.ok(Math.abs(p.position[k] - q.position[k]) < 1e-9, `at ${t} s`);
+  }
+  // Seeking: frames read in any order, forward or back, give what reading them in order gives.
+  const order = Array.from({ length: 96 }, (_, f) => f),
+    shuffled = [...order].sort((x, y) => ((x * 37) % 96) - ((y * 37) % 96));
+  const read = (fs) => new Map(fs.map((f) => [f, JSON.stringify(a.hullAt(0, (a.data.first + f) / 24))]));
+  assert.deepEqual(read(shuffled), read(order));
+  // Under way: on her heading at her speed, riding the sea.
+  const start = a.at(0, 12),
+    end = a.at(0, 15.9);
+  const run = Math.hypot(end.position[0] - start.position[0], end.position[2] - start.position[2]) / 3.9;
+  assert.ok(Math.abs(run - 7) < 0.7, `speed ${run} m/s`);
+  assert.ok(Math.abs(a.hullAt(0, 15.9).heading - 141) < 1, `heading ${a.hullAt(0, 15.9).heading}`);
+  // The bytes come back bit for bit, and another input keys apart.
+  const back = decodePoseBake(encodePoseBake(a.data));
+  assert.deepEqual(back, a.data);
+  const other = await make({ num: 24, den: 1 }, { seaOffset: 3601 });
+  assert.notEqual(other.data.key, a.data.key);
+  assert.throws(() => decodePoseBake(new Uint8Array(16)), RangeError);
+  assert.equal(bakeKey([1, 'a']), bakeKey([1, 'a']));
+  assert.notEqual(bakeKey([1, 2, 3]), bakeKey([[1, 2], 3]));
+  // The model rides as the body: the model's origin goes where the body frame puts it.
+  const pose = a.modelPose(0, 13);
+  assert.equal(pose.rotation.length, 4);
+  assert.ok(Math.abs(Math.hypot(...pose.rotation) - 1) < 1e-6, 'a unit quaternion (the kernel keeps rotations in f32)');
+  assert.ok(headingRotation(90).every((v, i) => Math.abs(v - [0, 0, 0, 1][i]) < 1e-15));
+  assert.deepEqual(bakedPose(a.data, 0, 1e6).position, a.at(0, 1e6).position, 'past the end it holds the last frame');
+});

@@ -383,6 +383,10 @@
       "types": "./dist/ship/index.d.ts",
       "import": "./dist/ship.js"
     },
+    "./ship-ride": {
+      "types": "./dist/ship-ride/index.d.ts",
+      "import": "./dist/ship-ride.js"
+    },
     "./loads": {
       "types": "./dist/loads/index.d.ts",
       "import": "./dist/loads.js"
