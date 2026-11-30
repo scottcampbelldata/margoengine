@@ -1317,6 +1317,8 @@ export interface LookProbe {
    * `penumbra` pools these and every `pool` frame that holds its 8-bit frame and a `penumbra` mask.
    */
   penumbraPool?: GrainSums[];
+  /** The pooled frames' plants in and out of their penumbras as {@link penumbraPlantsSample}s, which `penumbraPlants` pools. */
+  penumbraPlantsPool?: PenumbraPlantsSums[];
 }
 
 /** Options of {@link checkProbe}. */
@@ -1419,6 +1421,14 @@ export function checkProbe(
       plants: masks.plants,
       ...(masks.over ? { over: masks.over } : {}),
       bound: b('penumbraPlants'),
+      pool: [
+        ...(probe.penumbraPlantsPool ?? []),
+        ...(probe.pool ?? []).flatMap((one) =>
+          'strata' in one || !one.frame || !one.masks.penumbra || !one.masks.plants
+            ? []
+            : [{ frame: one.frame, penumbra: one.masks.penumbra, plants: one.masks.plants, over: one.masks.over }],
+        ),
+      ],
     }),
   );
   run('stairs', null, () => stairs(frame, { bound: b('stairs') }));
@@ -1930,18 +1940,22 @@ export async function checkShot({
     // each, not its 25 MB frame and masks; with an albedo only when the probe has one, as checkProbe would.
     const pool: GroundSample[] = [],
       penumbraPool: GrainSums[] = [],
+      penumbraPlantsPool: PenumbraPlantsSums[] = [],
       withAlbedo = !!albedoOf(frame, masks);
     for (const one of entry.pool ?? []) {
       signal?.throwIfAborted();
       // Its penumbra ground, from its 8-bit frame as the probe's is read (KB-LOOK-TV-POOLFAILS1, rail-line mid).
-      if (one.file && one.aovs?.penumbra)
-        penumbraPool.push(
-          penumbraSample(
-            await png(one.file),
-            await png(one.aovs.penumbra),
-            one.aovs.plants ? await png(one.aovs.plants) : undefined,
-          ),
-        );
+      if (one.file && one.aovs?.penumbra) {
+        const pooled = await png(one.file),
+          pen = await png(one.aovs.penumbra),
+          plantsOf = one.aovs.plants ? await png(one.aovs.plants) : undefined;
+        penumbraPool.push(penumbraSample(pooled, pen, plantsOf));
+        // Its plants in and out of the penumbras, read as the probe's are (KB-LOOK-TV-POOLFAILS1, creek).
+        if (plantsOf)
+          penumbraPlantsPool.push(
+            penumbraPlantsSample(pooled, pen, plantsOf, one.aovs.over ? await png(one.aovs.over) : undefined),
+          );
+      }
       const m: Record<string, LookMask> = {};
       for (const [aov, path] of Object.entries(one.aovs ?? {})) if (GROUND_AOVS.includes(aov)) m[aov] = await png(path);
       if (!m.lit || !m.shadow) continue;
@@ -1966,6 +1980,7 @@ export async function checkShot({
       radiance: entry.radiance ? await radiance(entry.radiance) : undefined,
       pool: pool.length ? pool : undefined,
       penumbraPool: penumbraPool.length ? penumbraPool : undefined,
+      penumbraPlantsPool: penumbraPlantsPool.length ? penumbraPlantsPool : undefined,
       reference: entry.reference ? await png(entry.reference) : undefined,
       compat: entry.compat ? await png(entry.compat) : undefined,
       viewProjection: entry.viewProjection,
@@ -2320,6 +2335,32 @@ export interface PenumbraPlantsOptions {
    */
   over?: LookMask;
   bound?: LookBound;
+  /**
+   * More frames of the shot whose plants are pooled with this one's on each side (the shot's `probePool`), as
+   * {@link penumbra} pools its ground: each its frame and masks, or its {@link penumbraPlantsSample}.
+   */
+  pool?: ({ frame: LookImage; penumbra: LookMask; plants: LookMask; over?: LookMask } | PenumbraPlantsSums)[];
+}
+
+/** A frame's plants in and out of its shadow penumbras as {@link penumbraPlants} reads them: the summed responses. */
+export interface PenumbraPlantsSums {
+  readonly inside: GrainSums;
+  readonly outside: GrainSums;
+}
+
+/** The plants of one frame in and out of the `penumbra` mask, as {@link penumbraPlants} pools them. */
+export function penumbraPlantsSample(
+  frame: LookImage,
+  penumbra: LookMask,
+  plants: LookMask,
+  over?: LookMask,
+): PenumbraPlantsSums {
+  // Above zero: the least coded value, 1 of 255 (the effect's own drawn coverage, no threshold chosen).
+  const covered = over ? maskBits(frame, over, 'over', 1) : undefined;
+  return {
+    inside: grainSums(frame, both(frame, penumbra, plants, 'penumbra', false, covered)),
+    outside: grainSums(frame, both(frame, penumbra, plants, 'penumbra', true, covered)),
+  };
 }
 
 /**
@@ -2327,26 +2368,29 @@ export interface PenumbraPlantsOptions {
  * outside it, where no shadow filter runs (fully lit or fully shadowed), in the same frame (bound 1: the penumbra adds
  * no noise to the plants' own detail). Each side reads at least {@link PENUMBRA_MIN_PIXELS} interior pixels.
  */
-export function penumbraPlants(frame: LookImage, { penumbra, plants, over, bound }: PenumbraPlantsOptions): LookResult {
-  const { width, height } = frame,
-    use = bound ?? LOOK_CHECKS.penumbraPlants.bound,
-    // Above zero: the least coded value, 1 of 255 (the effect's own drawn coverage, no threshold chosen).
-    covered = over ? maskBits(frame, over, 'over', 1) : undefined,
-    inside = tooFew(
-      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra', false, covered) } }),
-      'penumbraPlants',
-      'plants in the penumbra',
-    ),
-    outside = tooFew(
-      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra', true, covered) } }),
-      'penumbraPlants',
-      'plants out of the penumbra',
-    ),
+export function penumbraPlants(
+  frame: LookImage,
+  { penumbra, plants, over, bound, pool }: PenumbraPlantsOptions,
+): LookResult {
+  const use = bound ?? LOOK_CHECKS.penumbraPlants.bound,
+    // Every pooled frame's responses are summed with the probe's on each side as one larger frame (KB-LOOK-TV-POOLFAILS1:
+    // the creek shot's probe alone holds 407 and 557 interior plant pixels in its penumbras).
+    sums = [penumbraPlantsSample(frame, penumbra, plants, over)];
+  for (const one of pool ?? [])
+    sums.push('inside' in one ? one : penumbraPlantsSample(one.frame, one.penumbra, one.plants, one.over));
+  const side = (key: 'inside' | 'outside', what: string): LookResult => {
+      const sum = sums.reduce((a, b) => a + b[key].sum, 0),
+        count = sums.reduce((a, b) => a + b[key].count, 0);
+      return tooFew(result('grain', grainOf({ sum, count }), undefined, { pixels: count }), 'penumbraPlants', what);
+    },
+    inside = side('inside', 'plants in the penumbra'),
+    outside = side('outside', 'plants out of the penumbra'),
     detail = {
       inside: inside.value,
       outside: outside.value,
       pixels: inside.detail.pixels,
       outsidePixels: outside.detail.pixels,
+      ...(pool?.length ? { frames: pool.length + 1 } : {}),
     };
   const short = inside.missing ?? outside.missing;
   if (short || !outside.value)

@@ -259,6 +259,7 @@ export interface LookProbe {
         masks: Record<string, LookMask>;
     } | GroundSample)[];
     penumbraPool?: GrainSums[];
+    penumbraPlantsPool?: PenumbraPlantsSums[];
 }
 
 export interface LookReport {
@@ -335,6 +336,17 @@ export interface PenumbraPlantsOptions {
     plants: LookMask;
     over?: LookMask;
     bound?: LookBound;
+    pool?: ({
+        frame: LookImage;
+        penumbra: LookMask;
+        plants: LookMask;
+        over?: LookMask;
+    } | PenumbraPlantsSums)[];
+}
+
+export interface PenumbraPlantsSums {
+    readonly inside: GrainSums;
+    readonly outside: GrainSums;
 }
 
 export interface PreciseFrame {
@@ -506,7 +518,9 @@ export function nightPeak(frame: LookImage, { mask, bound }?: RegionOptions): Lo
 
 export function penumbra(frame: LookImage, { mask, plants, bound, pool }?: PenumbraOptions): LookResult;
 
-export function penumbraPlants(frame: LookImage, { penumbra, plants, over, bound }: PenumbraPlantsOptions): LookResult;
+export function penumbraPlants(frame: LookImage, { penumbra, plants, over, bound, pool }: PenumbraPlantsOptions): LookResult;
+
+export function penumbraPlantsSample(frame: LookImage, penumbra: LookMask, plants: LookMask, over?: LookMask): PenumbraPlantsSums;
 
 export function penumbraSample(frame: LookImage, penumbraMask?: LookMask, plants?: LookMask): GrainSums;
 

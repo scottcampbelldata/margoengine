@@ -7205,6 +7205,17 @@ both registry mirrors and the snapshot fingerprint.
   shadowTint "80 percent covered" was the bed under the water's reactive mask: the ground nothing is drawn over is
   0.43 percent covered, with 8 to 11 shadowed pixels left (still short of 30, KB-LOOK-TV-POOLFAILS1). Regression:
   `packages/scenes/test/timber-valley-water-check.mjs` (no interior water pixel reads as ground).
+- **Creek, 2026-11-30 (lane B, fixed in headless look):** on 17adc8388f creek passes speckle (0.48 / 2.42 ppm),
+  penumbra, shimmerMoving (0.004 / 0.015 percent), bounce (97.4 / 97.4) and shadowTint; its one failure was
+  penumbraPlants not run, 407 and 557 interior plant pixels in the probes' penumbras against the 2,055 the grain needs.
+  `penumbra` pooled the shot's 14 probePool frames but `penumbraPlants` read the probe alone. It now pools them on
+  each side as `penumbra` does (`pool`, `penumbraPlantsSample`, `LookProbe.penumbraPlantsPool`, read by `checkShot`):
+  6,184 and 6,541 pixels over 15 frames, 0.757 and 0.762 (bound 1). Regression: `packages/headless/tests/look-clean.test.js`
+  ("penumbraPlants pools the shot frames as penumbra does"). Creek passes every check.
+- **Blowup on 17adc8388f (2026-11-30, open):** speckle 0 / 1.45 ppm and shimmerMoving 0.084 / 0.091 percent pass; mid
+  fails penumbraPlants 1.0011 (inside 0.6046, outside 0.6039 codes, 6,633 pixels) and bounce 100.56 percent (se 0.55,
+  the light's diffuse share 0.991, 890 matched pixels in 7 strata). A lane B render at 05:41 the same day read 0.918 and
+  99.9; 40 commits landed between, not bisected yet.
 - **Town-street shimmerMoving (traced 2026-11-29; part 1 fixed in vfx flame, headless look and the shot tool, part 2
   open):** two causes. (1) The flames themselves: on early (1.605
   percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,

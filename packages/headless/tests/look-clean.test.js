@@ -31,6 +31,7 @@ import {
   penumbra,
   penumbraPlants,
   penumbraSample,
+  penumbraPlantsSample,
   reprojectionMotion,
   CLEAR_SUN_DIFFUSE,
   erbsDiffuseFraction,
@@ -280,6 +281,36 @@ test('regression KB-LOOK-TV-PENUMBRAPLANTS1: penumbraPlants leaves out the plant
     (r) => r.check === 'penumbraPlants',
   );
   assert.equal(row.value, after.value);
+});
+
+// KB-LOOK-TV-POOLFAILS1, creek. penumbra pooled the shot's probePool frames while penumbraPlants read the probe alone,
+// so the creek shot's plants in its penumbras (407 and 557 interior pixels) never reached the 2,055 the grain needs and
+// the check was not run on either probe. penumbraPlants now pools them on each side as penumbra does.
+test('regression KB-LOOK-TV-POOLFAILS1: penumbraPlants pools the shot frames as penumbra does', () => {
+  const scene = plantScene(),
+    narrow = { ...scene, penumbra: mask(128, 128, (x, y) => y < 20) },
+    alone = penumbraPlants(scene.frame, narrow);
+  assert.equal(alone.pass, false);
+  assert.ok(alone.detail.pixels < PENUMBRA_MIN_PIXELS, `one frame holds ${alone.detail.pixels}`);
+  assert.match(alone.missing, /plants in the penumbra/);
+  const frames = [plantScene({ plantNoise: 1 }), plantScene({ plantNoise: 2 })],
+    pooled = penumbraPlants(scene.frame, {
+      ...narrow,
+      pool: frames.map((f) => ({ frame: f.frame, penumbra: narrow.penumbra, plants: f.plants })),
+    });
+  assert.ok(Number.isFinite(pooled.value), `pooled: ${JSON.stringify(pooled.detail)}`);
+  assert.equal(pooled.detail.pixels, 3 * alone.detail.pixels);
+  assert.equal(pooled.detail.frames, 3);
+  // Pooled from their sums, as checkShot reads the shot's probePool, it is the same row.
+  const sums = frames.map((f) => penumbraPlantsSample(f.frame, narrow.penumbra, f.plants)),
+    row = checkProbe({
+      name: 'creek',
+      frame: scene.frame,
+      masks: { penumbra: narrow.penumbra, plants: scene.plants },
+      penumbraPlantsPool: sums,
+    }).find((r) => r.check === 'penumbraPlants');
+  assert.equal(row.value, pooled.value);
+  assert.equal(row.detail.frames, 3);
 });
 
 test('T1 penumbra and penumbraPlants need PENUMBRA_MIN_PIXELS interior pixels, so a sliver cannot pass', () => {
