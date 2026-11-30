@@ -193,6 +193,8 @@ export const FAULD_SLOTS: Readonly<{
     };
 }>;
 
+export const FAULD_SMOKE_SIZES: number;
+
 export const FAULD_STORE: Readonly<{
     depth: 35;
     ground: 'wetSoftRock';
@@ -410,6 +412,7 @@ export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed)
     smoke: {
         prewarm: number;
         color: Vec3;
+        sizeRange: number;
     };
 } | undefined;
 
@@ -429,6 +432,7 @@ export function fauldDumpFire(t: number, height: (x: number, z: number) => numbe
     smoke: {
         prewarm: number;
         color: Vec3;
+        sizeRange: number;
     };
 };
 

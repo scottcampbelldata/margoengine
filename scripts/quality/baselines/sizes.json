@@ -17654,6 +17654,11 @@
       "date": "2026-11-30",
       "commit": "HEAD",
       "reason": "sky fog WebGL2 route (KB-COMPAT-FOGDEPTH1): on the layer, which shades once a pixel on its 4x depth's sample 0, the fog takes the pixel centre's depth from the neighbours' minmod slope (centreDepth WGSL, made only for the layer's pipeline). Measured with this build against its parent, same method: @margoengine/sky/fog 5,693 to 5,999 B gzip, @margoengine/sky 32,742 to 33,114 B, @margoengine/sky/scenes 34,505 to 34,868 B; each budget rises by its own growth (+306, +372, +363). The route is WGSL text the fog pass picks when it builds its pipeline; a lazy split would draw the layer's first frames with the long fog, since the fog pass builds synchronously."
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "@margoengine/clustered root 18,586 to 18,936 B gzip (ceiling 18,768 to 19,505 B, measured + max(3%, 256 B)), measured on the workstation by building the root at each commit with its own clustered and shared sources: 18,586 to 18,891 B for Clustered.lamps(group) and its clusteredLamps WGSL with shared/lamp-scatter.js (6269da79db, KB-SNOW-LAMPDISC1: falling snow takes the scene's point and spot lamps), then 18,936 B for ClusteredOptions.intensityScale (aad87a31dc, the lamps' lux scale at creation). Both read the Clustered instance's own light buffers, sized and decay state; a lamps entry would have to reach into that private state through a new public surface, and intensityScale is one option of the constructor. Core and stage unchanged."
     }
   ],
   "items": {
@@ -17836,7 +17841,7 @@
     "@margoengine/cinematic/noise": 1612,
     "@margoengine/cinematic/ortho": 3133,
     "@margoengine/cinematic/physical-lens": 842,
-    "@margoengine/clustered": 18768,
+    "@margoengine/clustered": 19505,
     "@margoengine/clustered/area": 14762,
     "@margoengine/clustered/area-shapes": 13202,
     "@margoengine/clustered/area-texture": 4349,
