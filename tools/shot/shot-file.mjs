@@ -44,6 +44,7 @@ export const SHOT_DEFAULTS = Object.freeze({
   probePool: null,
   subject: null,
   stillLuma: null,
+  hour: null,
 });
 
 /**
@@ -318,6 +319,14 @@ export function validateShot(input) {
         'must name the page function that writes the settings values, for example margoShot.settings, when shot.settings is set',
       );
   }
+  // The page's time of day (clock hours) for the whole shot, set through shot.page.hour before every sub-frame.
+  if ('hour' in shot && shot.hour !== null && !(finite(shot.hour) && shot.hour >= 0 && shot.hour < 24))
+    add(at('hour'), "must be the clock hours of the page's sky, from 0 up to 24 (18.6 is 18:36), or null");
+  if (finite(shot.hour) && !(isRecord(shot.page) && typeof shot.page.hour === 'string'))
+    add(
+      'shot.page.hour',
+      'must name the page function that sets its time of day, for example margoShot.hour, when shot.hour is set',
+    );
   const page = shot.page;
   if (!isRecord(page))
     add(at('page'), 'must say what to render: {path, query?, css?, engine, apply?, ready?, canvas?}');
@@ -345,6 +354,11 @@ export function validateShot(input) {
       add('shot.page.settings', 'must name a function from globalThis with dots, for example margoShot.settings');
     if ('aovs' in page && (typeof page.aovs !== 'string' || !DOTTED.test(page.aovs)))
       add('shot.page.aovs', 'must name a function from globalThis with dots, for example stormLight.aovs');
+    if ('hour' in page && (typeof page.hour !== 'string' || !DOTTED.test(page.hour)))
+      add(
+        'shot.page.hour',
+        'must name a function (hours) => void from globalThis with dots, for example margoShot.hour',
+      );
     if ('film' in page && (typeof page.film !== 'string' || !DOTTED.test(page.film)))
       add('shot.page.film', 'must name a function from globalThis with dots, for example margoShot.film');
     // The film hook gets each sub-frame's time as an exact fraction of a frame, which a whole number of degrees gives.
@@ -368,11 +382,17 @@ export function validateShot(input) {
         'must name the page function (x, z) => ground height from globalThis, for example fauldStill.height',
       );
     if ('sea' in page && (typeof page.sea !== 'string' || !DOTTED.test(page.sea)))
-      add('shot.page.sea', 'must name the page function (x, z) => sea surface height from globalThis, for example fitz.sea');
+      add(
+        'shot.page.sea',
+        'must name the page function (x, z) => sea surface height from globalThis, for example fitz.sea',
+      );
     if ('sea' in page && 'ground' in page)
       add('shot.page.sea', 'is for open water with no ground; a page with a ground names only shot.page.ground');
     if ('ships' in page && (typeof page.ships !== 'string' || !DOTTED.test(page.ships)))
-      add('shot.page.ships', 'must name the page value [{ name, floater }] (or a function returning it) from globalThis, for example fitz.ships');
+      add(
+        'shot.page.ships',
+        'must name the page value [{ name, floater }] (or a function returning it) from globalThis, for example fitz.ships',
+      );
     for (const key of ['ready', 'canvas'])
       if (key in page && (typeof page[key] !== 'string' || !page[key].trim()))
         add(`shot.page.${key}`, 'must be a CSS selector');
@@ -576,6 +596,20 @@ export function firstSeconds(json, seconds) {
       Object.entries(shot.probeLookBounds).filter(([name]) => Object.hasOwn(shot.probes ?? {}, name)),
     );
   return { ...json, shot };
+}
+
+/**
+ * A shot file at another time of day (`--hour`): `shot.hour` set to `hours` and the id given the clock time, so the
+ * stills of one shot at several hours land in their own folders (`windy-meadow-wide` at 18.6 is
+ * `windy-meadow-wide-at-1836`). The page's own hour, `shot.page.hour`, is checked by parseShot as for any shot.
+ * @throws TypeError for hours outside 0 up to 24.
+ */
+export function atHour(json, hours) {
+  if (!(Number.isFinite(hours) && hours >= 0 && hours < 24))
+    throw new TypeError("--hour must be the clock hours of the page's sky, from 0 up to 24 (18.6 is 18:36)");
+  const minutes = Math.round(hours * 60) % 1440,
+    clock = `${String(Math.floor(minutes / 60)).padStart(2, '0')}${String(minutes % 60).padStart(2, '0')}`;
+  return { ...json, shot: { ...json.shot, hour: hours, id: `${json.shot?.id}-at-${clock}` } };
 }
 
 /**

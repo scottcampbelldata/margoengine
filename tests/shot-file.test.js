@@ -10,6 +10,7 @@ import { join, resolve } from 'node:path';
 import {
   SHOT_DEFAULTS,
   SHOT_KINDS,
+  atHour,
   cameraFrames,
   compareRenders,
   filmTime,
@@ -848,4 +849,31 @@ test('shot.page.shutter names a page function, and shutterShare gives each sub-f
   assert.equal(shutterShare(s, 0.1, 0.1), 0);
   assert.equal(shutterShare(s, 0.1, 0.1 + slice / 4), 1);
   assert.equal(shutterShare({ fps: 30, subframes: 8, shutter: 0 }, 0, 0.01), 0);
+});
+
+test("shot.hour is the page's clock hours, set through shot.page.hour; atHour (--hour) names the time in the id", () => {
+  assert.equal(parseShot(shot()).shot.hour, null, 'no hour keeps the page its own');
+  const hooked = { path: 'examples/windy-meadow.html', engine: 'meadow.engine', hour: 'margoShot.hour' };
+  assert.equal(parseShot(shot({ hour: 18.6, page: hooked })).shot.hour, 18.6);
+  assert.deepEqual(
+    validateShot(shot({ hour: 23 })).map((i) => i.path),
+    ['shot.page.hour'],
+    'an hour needs the page hook that sets it',
+  );
+  for (const hour of [-1, 24, '18', Number.NaN])
+    assert.deepEqual(
+      validateShot(shot({ hour, page: hooked })).map((i) => i.path),
+      ['shot.hour'],
+      `hour ${hour}`,
+    );
+  assert.deepEqual(
+    validateShot(shot({ page: { ...hooked, hour: 'x()' } })).map((i) => i.path),
+    ['shot.page.hour'],
+  );
+  const at = atHour(shot({ page: hooked }), 18.6);
+  assert.equal(at.shot.id, 'test-shot-at-1836');
+  assert.equal(parseShot(at).shot.hour, 18.6);
+  assert.equal(atHour(shot({ page: hooked }), 23).shot.id, 'test-shot-at-2300');
+  assert.equal(atHour(shot({ page: hooked }), 0).shot.id, 'test-shot-at-0000');
+  for (const hours of [24, -0.5, Number.NaN]) assert.throws(() => atHour(shot(), hours), /--hour must be/);
 });

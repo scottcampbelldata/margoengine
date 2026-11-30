@@ -53,6 +53,7 @@ ffmpeg as I420, so ffmpeg's scaler never averages a dark needle's block into the
 | `--out <dir>` | Write to this folder instead |
 | `--once` | One render, no determinism verdict (a look while editing a shot) |
 | `--production` | One full render, its probe frames checked on a second render that stops after the last probe (footage for a video; docs/shots.md, Production renders) |
+| `--hour <h>` | Render at `h` clock hours (`shot.hour`, set through the page's `shot.page.hour` hook) into `<id>-at-<hhmm>`: one shot gives day, dusk and night stills |
 | `--browser=<name>` | `edge`, `chrome` or `chromium` (default Edge on Windows, Chrome on macOS) |
 | `--encode` | Then make and check the MP4 master (`encode.mjs`) |
 

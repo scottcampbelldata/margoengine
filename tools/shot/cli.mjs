@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--once] [--production] [--check] [--encode] [--stills] [--cameras] [--measure]
+// node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--hour <h>] [--once] [--production] [--check] [--encode] [--stills] [--cameras] [--measure]
 // Renders a shot file to PNG frames twice and checks the two renders match (docs/shots.md). --check only validates
 // the file. Output goes to <MARGO_SHOT_OUT or test-results/shots>/<day>/<id>/ unless --out names a folder.
 // --seconds renders the first part of the shot; --once skips the second render (no determinism verdict);
@@ -8,6 +8,7 @@
 // gets its look checks after the render (look.mjs): look.md, look.json and look.png beside manifest.json.
 // --stills renders only the probe frames, as <out>/<probe>.png with <out>/stills.json (a film's storyboard stills);
 // --cameras prints the camera of every kept frame as JSON (cameraFrames in shot-file.mjs), with no browser.
+// --hour <h> renders the shot at h clock hours (shot.hour, through shot.page.hour) into <id>-at-<hhmm>.
 // --measure loads the page as a render does, captures nothing, and prints its measure as JSON (measure.mjs): the page's
 // errors, the camera's near and far planes and the ground under every kept frame's camera and target.
 // Exit codes: 0 rendered and identical (and every look check and master check passed), 1 failed, 2 bad arguments or
@@ -15,11 +16,11 @@
 import { readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { cameraFrames, firstSeconds, parseShot } from './shot-file.mjs';
+import { atHour, cameraFrames, firstSeconds, parseShot } from './shot-file.mjs';
 import { shotOutput } from './platform.mjs';
 
 const usage =
-  'usage: node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--browser=<name>] [--once] [--production] [--check] [--encode] [--stills] [--cameras] [--measure]';
+  'usage: node tools/shot/cli.mjs <shot.json> [--day YYYY-MM-DD] [--out <dir>] [--seconds <s>] [--hour <h>] [--browser=<name>] [--once] [--production] [--check] [--encode] [--stills] [--cameras] [--measure]';
 
 // Renders, checks and encodes as asked; resolves to the exit code above.
 async function main() {
@@ -33,6 +34,7 @@ async function main() {
         day: { type: 'string' },
         browser: { type: 'string' },
         seconds: { type: 'string' },
+        hour: { type: 'string' },
         once: { type: 'boolean', default: false },
         production: { type: 'boolean', default: false },
         check: { type: 'boolean', default: false },
@@ -69,6 +71,7 @@ async function main() {
   try {
     let json = JSON.parse(readFileSync(source, 'utf8'));
     if (values.seconds !== undefined) json = firstSeconds(json, Number(values.seconds));
+    if (values.hour !== undefined) json = atHour(json, values.hour.trim() === '' ? NaN : Number(values.hour));
     file = parseShot(json);
     if (values.production && !Object.keys(file.shot.probes).length)
       throw new TypeError('--production checks the probe frames: name some in shot.probes');

@@ -141,6 +141,8 @@ export const shotStep = async ({
   engine,
   apply,
   settingsHook,
+  hourHook,
+  hour = null,
   filmHook,
   shutterHook,
   ground,
@@ -199,6 +201,15 @@ export const shotStep = async ({
         target.fov = camera.fov;
         target.up = camera.up;
       }
+    }
+    // The shot's time of day (shot.hour) through the page's own hook, every sub-frame before the settings and
+    // page.apply, so a page loop that reads its own clock control draws that hour. A page still loading in the
+    // warm-up may give its hook only once it is ready.
+    if (hour !== null && hourHook) {
+      const set = shot.get(hourHook);
+      if (typeof set === 'function') await set(hour, { time: time.seconds, kept });
+      else if (!warmup)
+        throw new Error(`${hourHook} is not a function in the page; set shot.page.hour to the page's time of day`);
     }
     // The shot's settings through each package's own apply function, before page.apply (docs/shots.md).
     if (settings && settingsHook) {
@@ -337,6 +348,8 @@ export const pageHooks = (shot, recordSky = false) => ({
   engine: shot.page.engine,
   apply: shot.page.apply,
   settingsHook: shot.page.settings,
+  hourHook: shot.page.hour,
+  hour: shot.hour,
   filmHook: shot.page.film,
   shutterHook: shot.page.shutter,
   ground: shot.page.ground,

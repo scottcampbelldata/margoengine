@@ -75,6 +75,41 @@ test('shotStep calls no settings hook for a shot without settings, and names a h
   }
 });
 
+test("shotStep sets the shot's hour through the page's hour hook first, every sub-frame; a missing hook waits only in the warm-up", async () => {
+  const calls = [];
+  globalThis.__margoShot = standIn(calls);
+  const get = globalThis.__margoShot.get;
+  globalThis.__margoShot.get = (name) =>
+    name === 'page.hour' ? async (hours, at) => calls.push(['hour', hours, at]) : get(name);
+  try {
+    const sub = { time: { ms: 16, seconds: 0.5 }, camera: null, state: { t: 1 }, settings: { weather: { rain: 0.4 } } };
+    await shotStep({ ...args(sub), hourHook: 'page.hour', hour: 18.6 });
+    assert.deepEqual(
+      calls.map((c) => c[0]),
+      ['hour', 'settings', 'apply', 'frame'],
+    );
+    assert.equal(calls[0][1], 18.6);
+    assert.equal(calls[0][2].time, 0.5);
+    // A shot with no hour leaves the page its own time of day.
+    calls.length = 0;
+    await shotStep({ ...args(sub), hourHook: 'page.hour' });
+    assert.deepEqual(
+      calls.map((c) => c[0]),
+      ['settings', 'apply', 'frame'],
+    );
+    // A hook the page has not given yet: skipped while the page loads in the warm-up, an error after it.
+    calls.length = 0;
+    await shotStep({ ...args(sub), hourHook: 'page.later', hour: 23, warmup: true });
+    assert.ok(!calls.some((c) => c[0] === 'hour'));
+    await assert.rejects(
+      shotStep({ ...args(sub), hourHook: 'page.later', hour: 23 }),
+      /page\.later is not a function in the page; set shot\.page\.hour/,
+    );
+  } finally {
+    delete globalThis.__margoShot;
+  }
+});
+
 test("shotStep calls the page's film hook with the sub-frame's exact time, after page.apply and before the frame", async () => {
   const calls = [];
   globalThis.__margoShot = standIn(calls);
