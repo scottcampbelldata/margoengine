@@ -11,7 +11,8 @@ import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
 import { NightVision } from '@margoengine/tonemap/night';
 import { TAA } from '@margoengine/taa';
-import { Sky, SUN_ILLUMINANCE } from '@margoengine/sky/base';
+import { Sky, SUN_ILLUMINANCE, sunlight, twilightIlluminance } from '@margoengine/sky/base';
+import { cloudTransmittance } from '@margoengine/sky/moonlight';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
 import { reflection } from '@margoengine/sky/reflection';
@@ -59,16 +60,26 @@ const w = Number(q.get('w') ?? innerWidth),
 viewport.style.width = `${w}px`;
 viewport.style.height = `${h}px`;
 
-// Sun and moon for the date and place (sky/astro). Astro's world has north at -Z; this page's (course.js) has north at
-// +Z, so each direction's z turns over to put the bodies where they stand over her course. At 7:10 pm EST (00:10 UTC)
+// Sun and moon for the date and place (sky/astro), in the page's own frame since round 14 (course.js: east +X, north -Z,
+// KB-FITZ-HANDED1); until then the page turned each direction's z over to fit its mirrored map. At 7:10 pm EST (00:10 UTC)
 // the sun is 20.2 degrees down at 266 degrees: past the end of astronomical twilight (-18 degrees, 6:57 pm), so no
 // twilight is left in the west. The moon, 52% lit, stands 32 degrees up at 187 degrees (S by W), above the overcast.
 const when = new Date(state.date),
   observer = { latitude: degrees(PLACE.latitude), longitude: degrees(PLACE.longitude) },
-  toPage = (b) => ({ ...b, direction: [b.direction[0], b.direction[1], -b.direction[2]] }),
-  sun = toPage(sunPosition(when, observer)),
-  moon = toPage(moonPosition(when, observer));
+  sun = sunPosition(when, observer),
+  moon = moonPosition(when, observer);
 const isNight = sun.elevation.degrees < -6;
+// Dusk is exposed as a camera metered by an incident meter would expose it (KB-FITZ-DUSKEV1): the light on level ground
+// under the deck is the clear sky's measured light at this sun (USNO Circular 171's sky term, twilightIlluminance, plus
+// the beam the air passes, sunlight) times Kasten and Czeplak's share under 8 oktas (cloudTransmittance(1), 0.25;
+// Kasten and Czeplak 1980), about 480 lux at 2.1 degrees. EV100 = log2(E S / C) with S 100 and the flat receptor's
+// C 250 (ISO 2720), and the tonemap's exposure is -log2(1.2) - EV100 (the saturation-based sensor, ISO 12232; Lagarde
+// and de Rousiers 2014). Until round 14 dusk took 0.6, set by eye when the sun was 1, not lux: 13 stops over.
+const duskLux =
+    cloudTransmittance(1) *
+    (twilightIlluminance(sun.elevation.radians) +
+      SUN_ILLUMINANCE * Math.max(...sunlight(Math.max(0, sun.direction[1]), 0.001, 2)) * Math.max(0, sun.direction[1])),
+  duskEv = -Math.log2(1.2) - Math.log2((duskLux * 100) / 250);
 const lampScale = Number(q.get('lamps') ?? 1);
 // Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
 // console stamps them with the wall clock (where a slow load spends its time).
@@ -102,7 +113,7 @@ try {
     // 10 stops down, black but for her lamps. No daylight is faked: the light is the moon's through the deck.
     tonemap = new Tonemap({
       curve: 'agx',
-      exposure: Number(q.get('ev') ?? (isNight ? 1.5 : 0.6)),
+      exposure: Number(q.get('ev') ?? (isNight ? 1.5 : duskEv)),
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
       // What the eye sees at that light (@margoengine/tonemap/night: Jensen et al. 2000, Thompson, Shirley and Ferwerda

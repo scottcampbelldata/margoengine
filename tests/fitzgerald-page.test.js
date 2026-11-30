@@ -18,7 +18,7 @@ test('the Fitzgerald page seeks the wakes to the wave clock their paths read', (
 });
 
 test('the Fitzgerald page lights its sky in lux, the units of its lamps and moon', () => {
-  assert.match(page, /import \{ Sky, SUN_ILLUMINANCE \} from '@margoengine\/sky\/base';/);
+  assert.match(page, /import \{ Sky, SUN_ILLUMINANCE[, ][^}]*\} from '@margoengine\/sky\/base';/);
   assert.match(page, /lighting: \{\s*intensity: SUN_ILLUMINANCE,/);
 });
 
@@ -49,4 +49,18 @@ test('starboard is her right hand: forward x up, and the engine ship angle turns
     assert.ok(near(yaw([1, 0, 0]), forward(h)), `her bow runs along compass ${h}`);
     assert.ok(near(yaw([0, 0, 1]), starboard(h)), `her starboard side faces starboard at ${h}`);
   }
+});
+
+test('the page takes the sun and moon in astro\'s frame, unturned, now that its course frame is the same', () => {
+  assert.doesNotMatch(page, /-b\.direction\[2\]/, 'no z turned over');
+  assert.match(page, /sun = sunPosition\(when, observer\),/);
+});
+
+// KB-FITZ-DUSKEV1: dusk was exposed at 0.6, set by eye while the sun was 1 and not lux, so after the lux switch every
+// dusk frame stood about 13 stops over. Dusk is now exposed by an incident meter's reading of the light under the deck.
+test('dusk is exposed by the incident meter formula from the light under the deck', () => {
+  assert.match(page, /duskEv = -Math\.log2\(1\.2\) - Math\.log2\(\(duskLux \* 100\) \/ 250\)/);
+  assert.match(page, /cloudTransmittance\(1\) \*\s*\(twilightIlluminance\(sun\.elevation\.radians\)/);
+  assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? \(isNight \? 1\.5 : duskEv\)\)/);
+  assert.doesNotMatch(page, /isNight \? 1\.5 : 0\.6/);
 });

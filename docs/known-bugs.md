@@ -6,6 +6,29 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: a low sun's Preetham sky lit the scene about five times too bright (KB-SKY-LOWSUNLEVEL1, sky)
+
+- **Repro (before):** integrate the Preetham sky's luminance over the hemisphere at turbidity 2 in the scene's lux
+  (`lighting.intensity` SUN_ILLUMINANCE): 12,431 lux on level ground with the sun 2 degrees up against USNO Circular
+  171's measured clear sky of 1,718 lux (7.2 times), 3.8 times at 10 degrees, 1.4 at the zenith sun. The Fitzgerald
+  film's dusk (2.1 degrees, under a closed deck) read as a bright grey day, its deck base about 600 cd/m2.
+- **Cause:** Preetham, Shirley and Smits' zenith luminance and Perez distribution keep the sky's light nearly level as
+  the sun sinks (58 percent of the zenith sun's at 2 degrees; measured, 11), and the sky took the fit's absolute level
+  into the scene's units by one noon factor. Zotti, Wilkie and Purgathofer (WSCG 2007) found the fit off most at low
+  suns.
+- **Fix:** the fit draws at `preethamLevel` (`packages/sky/src/preetham.ts`, written to the frame's free clouds.w),
+  the measured sky illuminance's fall from the zenith sun over the fit's own, 1 at the zenith so the noon calibration
+  holds; the distribution and colour stay the fit's. Regression: `packages/sky/test/preetham-level.test.js`.
+
+### Fixed 2026-11-30: the Fitzgerald dusk stood about 13 stops over after the lux switch (KB-FITZ-DUSKEV1, examples)
+
+- **Repro (before):** fz001 to fz006 opened with no `ev` drew white: the page's dusk exposure 0.6 was set by eye while
+  the sun was 1, not lux.
+- **Fix:** dusk is exposed as an incident meter reads the light under the deck: the measured clear sky at the shot's
+  sun plus the beam, times Kasten and Czeplak's 0.25 under 8 oktas (about 870 lux at 2.1 degrees), EV100 log2(E S / C)
+  with C 250 (ISO 2720), exposure -log2(1.2) - EV100 (-8.7). The page also stopped turning the sun's and moon's z over,
+  since its course frame is now astro's. Regression: `tests/fitzgerald-page.test.js`.
+
 ### Fixed 2026-11-30: the Fitzgerald page ran a mirrored world, so "to starboard" filmed her port side (KB-FITZ-HANDED1, examples)
 
 - **Repro (before):** a camera the page placed to her starboard (fz002's starboard rail, fz003 and fz006 abeam) saw her

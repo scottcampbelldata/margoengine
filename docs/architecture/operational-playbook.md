@@ -13488,3 +13488,14 @@ draws each veil with a Gaussian profile that reaches zero at its rim and stretch
 `packages/sky/src/weather.ts` sets the default snow count from `snowflakeConcentration` (Gunn and Marshall 1958);
 evidence `packages/sky/test/weather.test.js`. Missing: a photograph of overcast twilight measured against the same
 frame, and the snow count's check against a disdrometer record.
+
+## The Preetham sky's level at a low sun (section 5 evidence, KB-SKY-LOWSUNLEVEL1, 2026-11-30)
+
+GPU maths change in `packages/sky/src/preetham.ts`, both backends from one WGSL source: the fit's luminance is scaled by
+`frame.clouds.w`, a Frame float the Preetham model left free, which `Sky` sets each frame to `preethamLevel(sun
+elevation, turbidity)`: the measured clear sky's light on level ground relative to the zenith sun's (USNO Circular 171)
+over the fit's own (a 24 x 48 grid over the hemisphere, recomputed only when the sun or turbidity changes). The zenith
+sun keeps level 1, so every noon calibration and check holds; a 2 degree sun's sky draws at 0.19. Evidence:
+`packages/sky/test/preetham-level.test.js` (the lit sky's fall within 1 percent of the measured one at 2, 5, 10, 30 and
+60 degrees; the frame and the WGSL carry the level). Missing: a browser check of the sky map's illuminance at a low sun,
+and a photograph of overcast dusk measured against the Fitzgerald frames.
