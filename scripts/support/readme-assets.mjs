@@ -40,6 +40,8 @@ export const README_FILES = {
   '/capture.spz': 'packages/splats/test/fixtures/raccoon-v2.spz',
   '/capture.sog': 'packages/splats/test/fixtures/raccoon.sog',
   '/downlight.ies': 'packages/gltf/test/fixtures/lights/LightProfile.ies',
+  // A sheet with two sparse morph targets, made by packages/gltf/test/fixtures/readme/make-face.mjs.
+  '/models/face.glb': 'packages/gltf/test/fixtures/readme/face.glb',
   '/textures/albedo.ktx2': decoder + 'ktx2-gpu/alpha-uastc-zstd.ktx2',
   '/textures/sky-cube.ktx2': decoder + 'ktx2-layers/cube-uastc-zstd.ktx2',
   '/albedo.ktx2': decoder + 'ktx2-gpu/alpha-etc1s.ktx2',

@@ -352,3 +352,18 @@ test('material texture aliases preserve 2D and cube shape, and E57 resolves the 
   assert.equal(README_FILES['/textures/sky-cube.ktx2'], README_FILES['/sky.ktx2']);
   assert.equal(README_DOWNLOADS['/scans/plant-room.e57'], 'e57-room/room-scan-two-stations.e57');
 });
+
+test('the gltf sparseAccessor README model has sparse morph targets, not just any GLB (11b6536de2)', () => {
+  // The runner once served a generic .glb with no targets for /models/face.glb, so the example threw on targets![0].
+  const { path } = readmeFixture('/models/face.glb'),
+    bytes = readFileSync(path),
+    json = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString()),
+    primitive = json.meshes[0].primitives[0];
+  assert.equal(bytes.subarray(0, 4).toString('latin1'), 'glTF');
+  assert.ok(primitive.targets.length >= 1);
+  for (const target of primitive.targets) {
+    const accessor = json.accessors[target.POSITION];
+    assert.equal(accessor.bufferView, undefined, 'a sparse morph target is stored without a dense bufferView');
+    assert.ok(accessor.sparse.count > 0 && accessor.sparse.count < accessor.count);
+  }
+});
