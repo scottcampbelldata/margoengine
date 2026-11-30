@@ -10566,6 +10566,22 @@ The low camera check isolates the original band mechanism. The original film sti
   an underfilled free-water pair. XSPH viscous smoothing also uses local reciprocal weights, covered by the
   detached-cloud regression in `packages/physics/tests/coupling/pbf.test.js`. The global pressure correction scales
   and the column compression remain open.
+- **Found 2026-11-29 (bugs-laptop lane, kernel rebuilt by `wasm-blueprints.mjs --rebuild --only=pbf-kernel`):** two
+  causes, and substeps alone fix neither.
+  1. Removing the work clamp (`work_requested` in `solve_pbf`) and `limit_mechanical_energy` makes the 10 × 30 × 10
+     column erupt: particles reach the 1 m ceiling within 1 s (peak 1.64 column heights, 2.4 m/s), at 60 Hz and also
+     at 240 Hz with one iteration a substep (6.6 m/s), and at `relaxation` 1 or 10. The gain does not shrink with the
+     step, so it is the Jacobi sum of every neighbour's full correction overshooting (Macklin et al. 2014, Unified
+     Particle Physics, section 4: Jacobi averaging and SOR), not a CFL problem. The clamps cap that gain globally; the work clamp also lets
+     no substep push the column up by more than gravity lowered it, so a deficit is never recovered and it ratchets.
+     A real fix is a projection that converges without overshoot (constraint averaging with over-relaxation, or a
+     Gauss-Seidel sweep: each density constraint's own projection conserves momentum), then the clamps go.
+  2. The `walls` faces add no density. A 6 × 12 × 6 column settles to 70% of its height with the clamps or without
+     them: nearly every particle is within one support of a wall and must compress until its own fluid neighbours
+     reach rest. The fix is the analytic Poly6 integral over the half-space past each closed face (Harada et al. 2007,
+     wall weight functions; Koschier and Bender 2017, density maps) in the density, its gradient and the denominator.
+     Sampled box `boundaries` instead of `walls` erupt without the clamps (cause 1).
+  Estimate: 4 to 6 agent hours with the hydrostatic and energy tests; sent to the coordinator before starting.
 
 ### Fixed 2026-11-26: Picking attached to a scene of more than 4096 gltf/pbr models stopped every frame (KB-PICK-BUDGET1, selection)
 
