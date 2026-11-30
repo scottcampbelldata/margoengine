@@ -260,7 +260,11 @@ export interface WaterOptions {
   reflection?: () => GPUTexture | undefined;
   /** Borrowed HDR Environment with live rotation and radiance scale. Takes precedence over reflection. */
   reflectionEnvironment?: WaterSkyEnvironment;
-  /** Borrowed viewport-sized `rgba16float` scene colour with COPY_SRC, for refraction. Omitted: an approximate seabed. */
+  /**
+   * Borrowed viewport-sized `rgba16float` scene colour with COPY_SRC, for refraction. Omitted: open water over a drawn
+   * surface shows the frame under it straight through, by its Beer-Lambert transmittance (blended); coastal water and
+   * water over nothing drawn take an approximate seabed.
+   */
   sceneColor?: () => GPUTexture | undefined;
   /** Up to two directional lights for glints, e.g. `sky.lights`; read every frame. Default: the engine light. */
   lights?: readonly WaterLight[];
@@ -379,6 +383,8 @@ const shader =
   `
 const HORIZON=false;
 const STILL=false;
+// Whether the colour target blends (32-bit float formats need a feature to): only then is the frame under the water seen.
+const BLEND_UNDER=true;
 const COAST_SURF=true;
 // The most the shoreline term alone makes foam, before the grain.
 const SHORE_FOAM=0.35;
@@ -1052,6 +1058,12 @@ ${displayShader}
  // HDR water body and seabed use the sky's RGB irradiance relative to an 18% grey reference exposure.
  let diffuse=select(vec3f(ambient),irradiance*(frame.eye.w/0.18),hdr);
  var bottom=vec3f(0.28,0.25,0.17)*(diffuse+frame.radiance.rgb*frame.sun.w*0.12);
+ // Without a scene colour (KB-WATER-UNDERGREY1) open water over a drawn surface lets the frame already drawn under it
+ // show through by its Beer-Lambert transmittance (blended, "through" below) in place of the approximate seabed, which
+ // painted a floating hull's submerged part and the water round it one flat sand grey. Straight through: refraction
+ // needs sceneColor. Coastal water keeps the approximate bed, which its heightmap may hold where nothing is drawn.
+ let seeThrough=BLEND_UNDER&&frame.radiance.w<=0.5&&frame.flow.w<0.5&&sceneDepth>0.0;
+ if(seeThrough){bottom=vec3f(0);}
  if(frame.radiance.w>0.5&&refraction>0.0){
   let bent=refract(-v,n,0.75187970);
   let a=frame.camera*vec4f(i.world,1);let b=frame.camera*vec4f(bent,0);
@@ -1092,6 +1104,12 @@ ${displayShader}
  }
  var color=mix(body,skyColor(reflect(-v,n),rough),reflection)+glint*shade;
  color=mix(color,foamColor,shown);
+ // The share of the frame under the water that reaches the eye: through the body (its luminance-weighted transmittance)
+ // and past the reflection and the foam. A display target holds encoded values, so the share is encoded too (power
+ // 1 / 2.2, the sRGB curve's mean exponent): the blend scales the display value as the light scales the linear one.
+ var through=0.0;
+ if(seeThrough){through=(1.0-reflection)*(1.0-shown)*dot(transmission,vec3f(0.2126,0.7152,0.0722));
+  if(frame.cameraData.w<0.5){through=pow(through,1.0/2.2);}}
  if(frame.cameraData.w<0.5){color=toDisplay(color);}
  // TAA's reactive mask (Water.reactiveTexture, KB-WATER-TAASMEAR1): the waves move the surface's shading with no motion
  // vector to follow it, so history is distrusted where the fastest train's crests travel more than a quarter pixel
@@ -1100,14 +1118,19 @@ ${displayShader}
  for(var j=0u;j<u32(frame.settings.w);j++){travel=max(travel,sqrt(9.81/max(frame.waves[j].wave.w,1e-4)));}
  let reactive=smoothstep(0.25,1.0,travel*frame.cameraData.z/max(footprint,1e-6));
  // Water.surfaceTexture: 1 wherever the water is the surface drawn (KB-LOOK-TV-CREEKWATER1).
- return Result(vec4f(color,1),vec4f(foam,0,0,1),vec4f(reactive,0,0,1),vec4f(1,0,0,1));
+ return Result(vec4f(color,1.0-through),vec4f(foam,0,0,1),vec4f(reactive,0,0,1),vec4f(1,0,0,1));
 }`;
 // With a shadow source its own filtered visibility (bind group 1) shades the surface; without one the light is unblocked.
 // SSR capture (`setCapture`): the same fragment, ending in what screen-space reflections replace: the sky reflection the
 // water added (times the Fresnel weight and the foam's share) and that weight, with the rippled normal and roughness.
+// Water's colour over what is drawn under it: src + dst (1 - alpha), the fragment's alpha 1 - `through`.
+const SEE_THROUGH: GPUBlendState = {
+  color: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+  alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add' },
+};
 const captureHead = '@fragment fn fragment(i:Output)->Result{',
   captureTail =
-    /var color=mix\(body,skyColor\(reflect\(-v,n\),rough\),reflection\)\+glint\*shade;[\s\S]*return Result\(vec4f\(color,1\),vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\),vec4f\(1,0,0,1\)\);/;
+    /var color=mix\(body,skyColor\(reflect\(-v,n\),rough\),reflection\)\+glint\*shade;[\s\S]*return Result\(vec4f\(color,1\.0-through\),vec4f\(foam,0,0,1\),vec4f\(reactive,0,0,1\),vec4f\(1,0,0,1\)\);/;
 // Leave the bounded Water shader intact. The ocean drops the vertex depth clamp on its real grid and adds a flat
 // quad distinguished by negative sample width. Its depth is the sky's and it fills only beyond the original far clip.
 function horizonDepthShader(code: string): string {
@@ -2337,11 +2360,13 @@ export class Water implements EnginePlugin {
       showSurf = !!this.options.terrain && !this.options.still && !river && !solver;
     const format = `${effectKey}:${c.format}:${samples}:${depth.format}:${!!shadows}${fog ? ':fog' : ''}${showSurf ? ':surf' : ''}`;
     if (this.format !== format) {
+      const blends = !c.format.endsWith('32float');
       // Shadow sampling goes after the surface functions, which GPU probes compile on their own.
       let code =
         shader
           .replace('const HORIZON=false;', `const HORIZON=${this.horizon};`)
           .replace('const STILL=false;', `const STILL=${!!this.options.still};`)
+          .replace('const BLEND_UNDER=true;', `const BLEND_UNDER=${blends};`)
           .replace('const COAST_SURF=true;', `const COAST_SURF=${showSurf};`) +
         (shadows ? '\n' + shadows.pbr(1).declarations + shadowed : unshadowed);
       if (this.contactFromSurface)
@@ -2377,7 +2402,13 @@ export class Water implements EnginePlugin {
         fragment: {
           module,
           entryPoint: 'fragment',
-          targets: [{ format: c.format }, { format: 'r8unorm' }, { format: 'r8unorm' }, { format: 'r8unorm' }],
+          // Premultiplied over: alpha 1 (a scene colour, deep water) writes the colour alone, as before.
+          targets: [
+            { format: c.format, blend: blends ? SEE_THROUGH : undefined },
+            { format: 'r8unorm' },
+            { format: 'r8unorm' },
+            { format: 'r8unorm' },
+          ],
         },
         primitive: { cullMode: 'none' },
         depthStencil: { format: depth.format, depthCompare: 'greater-equal', depthWriteEnabled: true },

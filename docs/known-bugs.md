@@ -6651,13 +6651,28 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   no fog.
 - **Regression:** `packages/weather/tests/air-load.test.js` ("the fires' sight is the sky fog's own 2 / density").
 
-### Open 2026-11-27: the water draws flat grey below its surface in the floating example (KB-WATER-UNDERGREY1, water)
+### Fixed 2026-11-29: the water drew flat grey below its surface in the floating example (KB-WATER-UNDERGREY1, water)
 
-- **Repro:** `examples/floating.html` on WebGPU, camera above the swell: the parts of the floating bodies below the
-  surface and the water around them are one flat grey, with no depth fade, refraction or tint of the body under it.
-- **Cause:** not traced. The floating physics draws nothing there (`LoadSolver` only moves the bodies); the colour is
-  the `Water` surface pass's underwater and transmission look, which belongs to the ocean lane.
-- **For:** the ocean lane (`packages/water`). Noted by the SEA-12 lane, which does not change water rendering.
+- **Repro (before):** `examples/floating.html` on WebGPU, camera above the swell: the parts of the floating bodies below
+  the surface and the water around them were one flat grey, with no depth fade or tint of the body under it. In
+  `node packages/water/test/see-through.browser.mjs` a red box 0.25 m down read 8-bit (106, 107, 96).
+- **Cause:** the example passes no `sceneColor` (it has no post stack), and without one the water shader replaced
+  everything under it with an approximate sand seabed (`bottom`, 0.28, 0.25, 0.17 times the light) seen through the
+  water's transmittance: a hull 0.25 m down, through nearly clear water, drew as that sand colour.
+- **Fix:** `packages/water/src/index.ts`: open water (no coastal flow) over a drawn surface (scene depth not cleared)
+  drops the approximate bottom and blends over the frame already drawn under it (premultiplied over, alpha 1 minus the
+  share that comes through: the luminance-weighted Beer-Lambert transmittance past the Fresnel reflection and the foam;
+  on a display target that share is encoded with the sRGB curve's mean exponent 1 / 2.2). Alpha stays 1 with a scene
+  colour, in deep water and on coastal water, so those draw as before (the refracted box reads 211.5, 69.5, 70.8 before
+  and after). A 32-bit float target, which does not blend without a feature, keeps the old fallback. Sources: Beer-Lambert
+  attenuation in water with Pope and Fry 1997, "Absorption spectrum (380-700 nm) of pure water. II", Applied Optics
+  36(33):8710-8723 (https://doi.org/10.1364/AO.36.008710), the coefficients the shader already uses; Porter and Duff
+  1984, "Compositing Digital Images", SIGGRAPH (https://doi.org/10.1145/800031.808606), the premultiplied over.
+- **Accepted difference:** straight through, not bent, and one transmittance for all three channels (a blend has one
+  alpha); `sceneColor` gives the bent ray and per-channel tint.
+- **Regression:** `node packages/water/test/see-through.browser.mjs` (failed before: the box 106, 107, 96): the box reads
+  red (255, 68, 70 on the canvas, 216, 69, 71 over a Bloom capture), the deep water over a black floor keeps its
+  blue-green, and a scene colour still refracts; RTX A6000 and `MARGO_COMPAT=1`.
 
 ### Fixed 2026-11-27: booleans refused a solid holding a triangle with no area (KB-BOOL-FLAT1, mesh-edit)
 

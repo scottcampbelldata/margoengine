@@ -98,6 +98,13 @@ one that misses the capture uses the fallback seabed and water-body color.
 See [screen-space water refraction](../../docs/limits.md#above-water-screen-space-refraction)
 for the capture limits.
 
+Without `sceneColor`, open water over a surface drawn under it (a hull, a pier
+leg, the seabed mesh) shows that surface straight through, unbent, dimmed by
+the water's Beer-Lambert transmittance (luminance-weighted) past the reflection
+and the foam, by blending over the frame. Coastal water and water over nothing
+drawn keep the approximate seabed. Pass `sceneColor` for the bent ray and the
+per-channel tint.
+
 The borrowed sky texture must be a sampleable single-layer `rgba16float` 2D texture. The borrowed scene color must be a viewport-sized single-layer `rgba16float` texture with `COPY_SRC` usage. Water retains one GPU snapshot for depth-rejected screen refraction and seabed attenuation. Without these providers, it uses a sky gradient and an approximate seabed color. Reflections represent the atmosphere, not nearby objects.
 
 Pass an `Environment` as `reflectionEnvironment` to use the same longitude, live rotation, and HDR radiance scale as `EnvironmentBackground`. Use `() => sky.reflectionTexture` for the procedural `Sky` package. Both forms filter reflections across azimuth and elevation with a lobe widened by the wave normals' screen footprint. On open water, a down-going reflection samples horizon radiance with a softer weight to approximate occlusion by nearby waves. The HDR sky also lights the water body and refracted seabed through a cosine-weighted irradiance estimate.

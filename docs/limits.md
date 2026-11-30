@@ -8056,6 +8056,11 @@ Batch 175 job 3 measured optional entry: sciviz/aggregate 0 -> 28201 B gzip, cei
 
 
 ## Above-water screen-space refraction
+
+Without `sceneColor` (2026-11-29, KB-WATER-UNDERGREY1), open water over a drawn surface blends over the frame under
+it: straight through, not bent, with one luminance-weighted transmittance for all three channels (a blend has one alpha),
+encoded with exponent 1 / 2.2 on a display target. Coastal water, water over nothing drawn and 32-bit float targets keep
+the approximate seabed. `sceneColor` gives the bent ray and the per-channel tint.
 With a borrowed scene color texture, Water traces up to 50 m along the
 refracted ray inside the active viewport. It refines the intersection in at
 most five depth-plane steps. If needed, it checks up to eight increasingly
