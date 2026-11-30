@@ -5,11 +5,10 @@ Nothing is published without the maintainer's go-ahead for that release. The onl
 
 ## Where the names stand
 
-`margoengine`, `create-margo` and `margo-convert` are on npm as 0.0.1 name placeholders owned by the maintainer, so
-they already exist and can take a trusted publisher before the first release; `npm install margoengine` gets the
-placeholder until then. No `@margoengine/*` package exists on npm yet: the `margoengine` organization must exist on
-npmjs.com, with the maintainer as owner, before the first publish. Nothing here can be published under a scope nobody
-owns.
+`margoengine`, `create-margo` and `margo-convert` were first published as 0.0.1 name placeholders owned by the
+maintainer. On 2026-11-27 0.1.0 of `margoengine`, `margo-convert` and 108 of the 109 `@margoengine/*` packages (all
+but `@margoengine/optics`) was published, and `create-margo` reached 0.1.1, so the names and the `margoengine`
+organization exist; `npm install margoengine` gets that 0.1.0 until 1.0.0 is published.
 
 ## Accounts and credentials
 

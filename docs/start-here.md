@@ -49,7 +49,9 @@ to be written.
 - **Small core, optional packages.** The core and the stage together are 25,193 bytes gzip. That is the engine, not
   your whole app: React, models and optional packages add to it (see [limits](limits.md)). Shadows, glTF, physics and
   the rest are packages you import when you need them: `import { Shadows } from 'margoengine/shadows'`.
-- **Not on npm yet.** 1.0.0 is the first planned release. Run examples from a clone until then.
+- **1.0.0 is not on npm yet.** It is the first planned release; an earlier 0.1.0 of `margoengine` and 108 of its 109
+  packages (all but `@margoengine/optics`) was published on 2026-11-27 and predates these docs. Run examples from a
+  clone until then.
 - **Units are metres, Y is up.** The same as glTF.
 
 ## When not to use Margo

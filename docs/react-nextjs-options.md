@@ -7,8 +7,9 @@ Sources: `packages/react/README.md`, `packages/react/SCENE.md`, `packages/react/
 
 ## 1. What it is
 
-`@margoengine/react` (v1.0.0, Apache-2.0, not on npm yet) is the React binding for Margo. It is a react-three-fiber
-(R3F) style API with one big difference: there is no custom reconciler and no `react-reconciler` dependency.
+`@margoengine/react` (v1.0.0, Apache-2.0; 1.0.0 is not on npm yet, an earlier 0.1.0 is) is the React binding for Margo.
+It is a react-three-fiber (R3F) style API with one big difference: there is no custom reconciler and no
+`react-reconciler` dependency.
 `<Canvas>` creates one engine, and its children are ordinary React components that edit it through hooks and effects.
 
 - React 18 and 19.

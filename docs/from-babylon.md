@@ -114,8 +114,8 @@ npm install @margoengine/stage                   # the createStage facade plus c
 npm install margoengine                          # every feature package
 ```
 
-These commands work once 1.0.0 is published to npm; the packages are not on npm yet. Until then, build them from a
-checkout and use the routes in the [kits guide](guides/kits.md).
+These commands work once 1.0.0 is published to npm; 1.0.0 is not on npm yet (an earlier 0.1.0 is). Until then, build
+them from a checkout and use the routes in the [kits guide](guides/kits.md).
 
 ## API mapping
 
