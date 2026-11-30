@@ -4,7 +4,8 @@
 // sharpness and its lone-pixel speckle jumped with the supersample: on the treeline stills a 2x step gave twice the
 // speckle of 1.5x (KB-SHOT-RESOLVE1). Catmull-Rom, which replaced it, rang below 0 beside a bright feature and clipped
 // to black, lone dark pixels by sky and captions (KB-SHOT-RESOLVE2); this cubic rings less, and what it still clips is
-// open (KB-SHOT-RESOLVE3). Plain data: no browser and no GPU.
+// accepted (KB-SHOT-RESOLVE3: no bound from the data keeps a hard edge's undershoot and a speck's ring above 0).
+// Plain data: no browser and no GPU.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blueNoise, cubicWeights, linearToSrgb, resolveFrame, srgbToLinear } from '../tools/shot/pixels.js';

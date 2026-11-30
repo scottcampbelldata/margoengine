@@ -872,7 +872,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   throws go through `fault` and `rangeError`.
 - **Regression:** tests/errors-page.test.js.
 
-### Open 2026-11-30: on native Firefox the WebGL2 layer can draw other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; part fixed, found by lane D)
+### Open, watching, 2026-11-30: on native Firefox the WebGL2 layer can draw other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; part fixed, found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
   second (compatibility) run failed in case `replace-quiver`, "actual device replacement preserves every rendered
@@ -900,6 +900,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   A trace of every WebGL2 call of `--only=replace-quiver` on the layer shows the restored first frame filling its
   storage data textures, then binding its multisampled target, clearing and drawing with no call between, in the
   order of the original's last frame. If it fails again, keep the printed pixels and box and trace that run's calls.
+- **Watching (2026-11-30, manager):** stays open. One full run failed after the fix (42404a9ef8), so 17 passing runs
+  do not prove it fixed. The check prints the differing pixels, their size and box, and local CI runs it on every
+  `main`; the next failure there is traced from that printout.
 - **Rest of the step:** the other eight scripts of `sciviz test:browser` pass on Firefox 161, one at a time.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
@@ -4059,7 +4062,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `page.overlay`; every film names it), and `packages/ui/tests/ui-browser.js` "renderLayer gives the UI as its own
   premultiplied picture" (real GPU: the layer over the frame without the UI is the frame with it, within 1.5 levels).
 
-### Open 2026-11-29: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot)
+### Accepted 2026-11-30: the shot resolve's cubic still rings some pixels below 0, which the encode clips to black (KB-SHOT-RESOLVE3, tools/shot; opened 2026-11-29)
 
 - **Repro:** `tests/shot-resolve.test.js` "fewer values ring to black": bright specks over a near-black ground (0.002
   linear) resolve with 10,452, 9,060 and 9,660 channel values at 0 at 1.5x, 2x and 3x though every canvas sample is
@@ -4077,8 +4080,38 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   undershoot that makes the edge sharp. Filtering in sRGB-encoded values or log light fails MTF at 0.75 (0.12 to 0.30)
   and darkens the mean; Karis's tonemap weight still clips. A positive floor at a fixed share of the positive lobes is
   a tuned number and was not taken.
-- **Next:** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a low-order positive
-  filter's result (the low-order solution of flux-corrected transport). The test's bounds only come down.
+- **Next (2026-11-29):** a bound from the data that leaves a hard edge's undershoot alone: per tap pair, or from a
+  low-order positive filter's result (the low-order solution of flux-corrected transport).
+- **Accepted (2026-11-30, lane D):** no bound from the data can keep a hard edge's undershoot and hold a speck's ring
+  above 0. At the pixel where the ring falls, a sub-pixel speck on a dark ground and a hard edge with the same dark
+  side put the same samples under the kernel: dark under the inner positive lobe, bright under one outer negative
+  lobe. Each half of this kernel holds 0.5256 of positive weight and 0.0256 of negative, so a half goes below 0 once
+  the bright side is more than 20.5 times the dark one; the test edge (0.1 to 0.9, 9 to 1) never does, a speck on
+  0.002 (450 to 1) always can. A bound that keeps the edge's dip lets the speck's through, and a bound that stops the
+  speck's takes the edge's: Zalesak's lowest-sample bound read MTF 0.843 at 2x against the bar of 0.86 (above). Two
+  more were measured on the test's canvases (the colour path of `resolveFrame` with each bound added, 1.5x, 2x and 3x):
+  - each half of the kernel held at or above 0 separately (the "per tap pair" bound; the cut-off positivity limiter
+    of Hu, Adams and Shu, "Positivity-preserving method for high-order conservative schemes solving compressible
+    Euler equations", J. Comput. Phys. 242, 2013, https://arxiv.org/abs/1203.1540, applied to each one-sided lobe):
+    the test edge unchanged (MTF 0.868, 0.870, 0.869), black values 0, 2,418 and 2,478 against 10,452, 9,060 and
+    9,660, but on a 0.01 ground with specks the mean light rises 2.7 to 3.6 percent against clipping's 0.02 to 0.65,
+    the dark ring at 2x still reaches 0 where specks fall on both sides, and the deepest dip below a 0.05 ground at 2x
+    is 45.6 codes against 50.0;
+  - the undershoot taken in log light from the support's lowest sample m, `m exp((h - m) / m)` below m (the
+    positivity of a multiplicative update, as Zhang and Shu's scaling limiter keeps a mean and scales the rest, "On
+    maximum-principle-satisfying high order schemes for scalar conservation laws", J. Comput. Phys. 229(9), 2010,
+    https://doi.org/10.1016/j.jcp.2009.12.030): it follows the cubic to first order, so a ring 6 times the ground
+    deep still lands at code 0 (1,278, 5,010 and 3,792 values at 0) and lowers MTF at 0.25 to 0.866 to 0.867.
+  A positivity limiter with a mass-conserving low-order solution (Boris and Book, "Flux-corrected transport I.
+  SHASTA", J. Comput. Phys. 11, 1973; Zalesak 1979; Kuzmin and Moeller, "Algebraic flux correction I. Scalar
+  conservation laws", in Flux-Corrected Transport, Springer 2005) limits to a bound of 0 and reaches it, so the pixel
+  is still black. What is left is a floor at a fixed share of the local light (the test edge needs at least 0.8 of
+  its dark side), a number tuned to the test edge's contrast, not taken. Clipping at 0 is the nearest light to the
+  cubic's estimate that is not negative and adds the least light. The remaining dark rings are the price of the
+  cubic's sharpness, chosen in KB-SHOT-RESOLVE2 (docs/limits.md); the visible case, caption and card boxes, is fixed
+  by KB-SHOT-RESOLVE3a.
+- **Regression:** `tests/shot-resolve.test.js` keeps the bound on values clipped to black (10,452, 9,060 and 9,660),
+  which only comes down, and the edge's MTF bars.
 
 ### Fixed 2026-11-29: the shot resolve's Catmull-Rom rang below 0 beside bright features and clipped those pixels to black (KB-SHOT-RESOLVE2, tools/shot)
 

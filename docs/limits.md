@@ -9105,7 +9105,7 @@ one (KB-SHOT-RESOLVE1). At the same size the canvas is kept as it is. Masks, mot
 Catmull-Rom, chosen first, rang below 0 beside bright sub-pixel features, and the encode clipped those pixels to black,
 lone dark pixels by sky and in captions: at 4x and 2x the ten treeline stills read above the 1.5x box's on all but
 alpine. This cubic's negative lobes are smaller; what they still take below 0 is clipped too (749 channel values at 2x
-on the three stills below, Catmull-Rom 3,260; open as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
+on the three stills below, Catmull-Rom 3,260; accepted as KB-SHOT-RESOLVE3). A step of 1.5 gives less than its sample count
 (246 ppm at 2x against 318 at 1.5x below), so a shot that wants the speckle down takes 2x. Measured on the
 shallow, meadow and climb stills of Above the Treeline drawn at one sample a pixel at 1920 x 1080 (RTX A6000) and
 taken down by 1.5, 2 and 3 in Node (speckle the mean of the three, ppm), and on a 5 degree slanted edge drawn at one
@@ -9120,6 +9120,8 @@ kept, at 0.75 detail folded back):
 | Mitchell-Netravali, B = 1/6, C = 5/12 | 379 | 291 | 200 | | 0.88 | 0.05 |
 | Mitchell-Netravali, B = 5/24, C = 19/48, chosen | 318 | 246 | 155 | 0.460 | 0.87 | 0.05 |
 | B = 5/24, C = 19/48 held at the support's lowest sample (Zalesak 1979) | 270 | 216 | 144 | | 0.843 | 0.09 |
+| B = 5/24, C = 19/48, each half of the kernel held at or above 0 (Hu, Adams and Shu 2013) | | | | | 0.870 | 0.05 |
+| B = 5/24, C = 19/48, undershoot below the support's lowest sample taken in log light | | | | | 0.867 | 0.06 |
 | Mitchell-Netravali, B = 1/4, C = 3/8 | 274 | 211 | 137 | | 0.858 | 0.05 |
 | Catmull-Rom weighted by 1 / (1 + max channel) (Karis 2014) | 654 | 468 | 340 | | 0.95 | 0.13 |
 | Catmull-Rom in sRGB-encoded values | 531 | 401 | 309 | | 0.94 | 0.16 |
@@ -9140,6 +9142,15 @@ to 1/3; Karis still clips 119 to 2,463 values at 2x): none passes. `tests/shot-r
 to at least 0.86 and at most 0.1 at 1.5x, 2x and 3x (measured 0.868 to 0.870, and 0.046 to 0.082), speckle falling from
 1.5x to 2x to 3x, a flat field exact, and the values it clips to black on bright specks over a near-black ground at or
 under what it measures (a bound that only comes down, KB-SHOT-RESOLVE3).
+
+What the cubic still clips to black is accepted (KB-SHOT-RESOLVE3, 2026-11-30). Each half of the kernel holds 0.5256 of
+positive weight and 0.0256 of negative, so its ring goes below 0 only where the bright side is more than 20.5 times the
+dark one; a hard edge and a sub-pixel speck with the same dark side put the same samples under the kernel at the ring,
+so a bound that keeps the edge's undershoot keeps the speck's. Holding each half at or above 0 keeps the test edge
+exactly but still leaves 2,418 and 2,478 values at 0 at 2x and 3x on the specks over 0.002 and adds 2.7 to 3.6 percent
+light on a 0.01 ground (clipping 0.02 to 0.65); taking the undershoot in log light still reaches 0; a bound at the
+support's lowest sample takes the edge's sharpness (0.843). The rows in the table above are at 2x; sources and the
+rest of the measurement in docs/known-bugs.md.
 
 Above the Treeline's ten stills at 4x MSAA and 2x, sun penumbra (speckle, ppm; before: 1.5x box, the coverage blend
 and the pixel DOF cap; after: this cubic, alpha to coverage and the frame-share DOF cap): opening 1.5 to 7.7, shallow 362 to 247, meadow 205 to 120, climb 94 to 37, trees 48 to 22, edge 23 to 18, treeline 3.9 to 15.5, alpine 3.9 to 0.5, summit 2.4 to 1.5, credit 2.4 to 7.7 (Catmull-Rom read 14.0, 464, 283, 112, 69, 40, 26.1, 3.9, 4.4 and 2.9); the rises on opening, treeline and credit are near-black pixels inside the caption and end-card text boxes beside white letters (KB-SHOT-RESOLVE3). With the captions and end card laid over after the resolve (KB-SHOT-RESOLVE3a, `shot.page.overlay`): opening 7.7 to 1.0, trees 22.2 to 15.5, edge 18.4 to 5.8, treeline 15.5 to 2.4, credit 7.7 to 0.5, the rest unchanged.
