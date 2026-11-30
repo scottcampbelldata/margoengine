@@ -417,6 +417,15 @@ test("the burning dump's fire and its smoke take the day's wind", async () => {
   assert.equal(o.smoke.prewarm, 42);
 });
 
+// KB-VFX-PUFFSIZES1: every puff of the Fauld fires' smoke was the eddy's size, so the dump's column in fr057 and fr060
+// read as a pile of equal lumps. Both fires' smoke spreads its puffs over the billow sizes, an eighth to one.
+test("the Fauld fires' smoke spreads its puffs over the billow sizes", async () => {
+  const { fauldDumpFire, fauldCraterFire, FAULD_FIRE_AT, FAULD_SMOKE_SIZES } = await import('../dist/fauld-blast.js');
+  assert.equal(FAULD_SMOKE_SIZES, 1 / 8);
+  assert.equal(fauldDumpFire(FAULD_FIRE_AT + 42, () => 7, [0.01, 0.01, 0.01]).smoke.sizeRange, 1 / 8);
+  assert.equal(fauldCraterFire([0, 90, 0], 60).smoke.sizeRange, 1 / 8);
+});
+
 // The record's blaze at the foot of the column lasted minutes (21 MU leaflet); the burst's fire lasted 6 s. Each release
 // leaves a bed of the store's magnesium incendiaries burning on the crater floor, and every fire the scene keeps follows
 // the film second it is sought to: a seek back before the dump caught left it burning before.

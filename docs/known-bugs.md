@@ -341,6 +341,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   1 / sqrt(<s^2>) so the mean area and the cover hold, opacity as size so the mean optical depth holds
   (`packages/vfx/test/smoke.test.js`). Still open: Fauld fr057 and fr060 take `sizeRange: 1/8` and are judged; `Clouds`
   needs its own spread; whether the default should be 1/8 is the manager's call (every smoke shot would change).
+- **Progress (2026-11-30, lane A, step 1):** the Fauld dump and crater fires' smoke takes `FAULD_SMOKE_SIZES` 1/8
+  (packages/scenes/src/fauld-blast.ts; test "the Fauld fires' smoke spreads its puffs over the billow sizes"). Judged
+  on fr057 against the same shot at one size (.lane/puff/o-fr057 and b-fr057, lane A worktree): the column's edge
+  breaks into finer wisps; its inside is the same flat black either way, so fr057's plain interior comes from the
+  column's dark opaque shading (no light inside or on its sunward side), not from puff size: still open. fr060's blast
+  cloud is `Clouds`, byte-identical at either setting: its own spread is still open.
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 

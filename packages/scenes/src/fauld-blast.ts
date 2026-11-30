@@ -189,6 +189,16 @@ export const FAULD_FIREBALL_SECONDS = 6;
 export const FAULD_DUMP = Object.freeze([-440, 0] as const);
 
 /**
+ * The smallest smoke puff of the Fauld fires over the largest (`Smoke` `sizeRange` of @margoengine/vfx/smoke): a fire
+ * plume's billows span sizes from its large eddies down to where its edge's fine turbulence takes over, by the count law
+ * of its fractal edge (D 2.36, K. R. Sreenivasan and C. Meneveau, "The fractal facets of turbulence", J. Fluid Mech.
+ * 173:357-386, 1986). An eighth runs the puffs from 0.22 to 1.75 times the eddy, keeping the column's cover and
+ * darkness; a model choice for where the edge noise takes over (KB-VFX-PUFFSIZES1: with one size the dump's column
+ * read as a pile of equal lumps in fr057 and fr060).
+ */
+export const FAULD_SMOKE_SIZES = 1 / 8;
+
+/**
  * The burning dump's `Fire` options at film second `t` (FAULD_FIRE_AT or later) on ground `height`: its flames and
  * smoke under the day's wind (FAULD_WIND, a light northerly), so the column bends over and widens as Briggs' 2/3 law
  * has it (`@margoengine/vfx/smoke`); without it the column stood straight up the frame as a rod (KB-SCENES-FAULDSTILLS1).
@@ -205,6 +215,7 @@ export function fauldDumpFire(t: number, height: (x: number, z: number) => numbe
     smoke: {
       prewarm: Math.max(0, t - FAULD_FIRE_AT),
       color: [soot[0]!, soot[1]!, soot[2]!] as Vec3,
+      sizeRange: FAULD_SMOKE_SIZES,
     },
   };
 }
@@ -254,7 +265,7 @@ export function fauldCraterFire(position: Vec3, since: number, bed: BurningBed =
     width: bed.diameter,
     breadth: bed.diameter,
     wind: [WIND.speed * Math.sin(toward), WIND.speed * Math.cos(toward)] as [number, number],
-    smoke: { prewarm: since, color: [...INCENDIARY_4LB.smoke] as Vec3 },
+    smoke: { prewarm: since, color: [...INCENDIARY_4LB.smoke] as Vec3, sizeRange: FAULD_SMOKE_SIZES },
   };
 }
 
