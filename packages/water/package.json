@@ -133,6 +133,18 @@
     "./splash": {
       "types": "./dist/splash.d.ts",
       "import": "./dist/splash.js"
+    },
+    "./lamps": {
+      "types": "./dist/lamp-water.d.ts",
+      "import": "./dist/lamp-water.js"
+    },
+    "./turbid-volume": {
+      "types": "./dist/turbid-volume.d.ts",
+      "import": "./dist/turbid-volume.js"
+    },
+    "./marine-snow": {
+      "types": "./dist/marine-snow.d.ts",
+      "import": "./dist/marine-snow.js"
     }
   },
   "files": [

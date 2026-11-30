@@ -2863,3 +2863,56 @@ const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(new RigidSolve
 world.add(new LoadSolver(), { sea: seaSurface(new FFTOcean({ resolution: 32 })), bodies: [{ row: ball.row, shape: { sphere: 0.3 } }] });
 world.advance(30); console.log(ball.linearVelocity[1] > 0); physics[Symbol.dispose](); // true: the sea lifts it
 ```
+
+## Lamps in deep water: `@margoengine/water/lamps`, `/turbid-volume`, `/marine-snow`
+
+Below about 100 m no daylight reaches a lake bed: the only light is lamps in the water, the way a survey camera sees a
+wreck. `LampWater` is an HDR PostStack stage for that. Each pixel's surface is carried back through the water
+(exp(-c R) per channel, and the lamp-to-surface path too), the lamps' light single-scattered along the view ray is
+added (the backscatter veil, McGlamery 1980 and Jaffe 1990), a `TurbidVolume` adds a sediment plume's absorption and
+lamp-lit scattering, and `MarineSnow` flakes catch the beams. With no lamps the frame is black. The water is measured
+data: `lakeSuperior` is Mouw et al. 2017 (Table 2, mid-depth means) with Pope and Fry 1997 pure water absorption,
+Morel 1974 water scattering and a Fournier-Forand particle phase function solved for the measured backscatter fraction
+(Mobley, Sundman and Boss 2002). Light the surfaces with the same lamps through `@margoengine/clustered`
+(`lampLights`).
+
+```ts
+import { EngineKernel } from '@margoengine/core';
+import { Clustered } from '@margoengine/clustered';
+import { PostStack } from '@margoengine/post/stack';
+import { LampWater, lampLights, lampRig, lakeSuperior } from '@margoengine/water/lamps';
+import { TurbidVolume } from '@margoengine/water/turbid-volume';
+import { MarineSnow } from '@margoengine/water/marine-snow';
+
+const canvas = document.querySelector('canvas')!;
+const engine = await EngineKernel.create(canvas, { camera: { position: [0, -158, 0], target: [0, -160, -10] } });
+engine.lighting.radiance.fill(0); // no daylight at 161 m
+engine.lighting.ambient.fill(0);
+const lamps = lampRig([0, -158, 0], [0, -0.2, -1]);
+Clustered.attach(engine).setLights(lampLights(lamps));
+const plume = new TurbidVolume({ min: [-8, -162, -16], max: [8, -156, -4], cells: [32, 12, 24] });
+const water = new LampWater({ lamps, water: lakeSuperior, volume: plume, snow: new MarineSnow() });
+PostStack.attach(engine, [water]);
+// Each frame: plume.set(tracers.concentration(min, max, cells).mass); water.options.time = filmTime;
+engine.render({ delta: 0 });
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `lamps` | none | Up to 16 `{ position, direction, intensity, color, cone: [inner, outer] degrees }`; intensity is W/sr in the scene's units. |
+| `water` | `lakeSuperior` | `{ absorption, waterScattering, particleScattering, backscatterFraction }` per metre, linear RGB (610, 550, 465 nm). |
+| `steps` | 24 | Equiangular samples per lamp per pixel (Kulla and Fajardo 2012); 64 is within 0.1% of the integral, 24 within 0.6%. |
+| `maxDistance` | 200 | Path for pixels with no surface, m. |
+| `ambient` | `[0, 0, 0]` | Ambient radiance in the water; 0 is true darkness. |
+| `lampPath` | true | Attenuate over the lamp-to-surface path as well (exact for one lamp, irradiance-weighted for several). |
+| `volume`, `volumeSteps`, `shadowSteps` | none, 48, 6 | A TurbidVolume, its march samples and the plume's own shadow samples toward each lamp. |
+| `snow`, `time` | none, 0 | MarineSnow and the film time it is a pure function of (a seek equals a replay). |
+| `jitter` | true | Interleaved gradient noise on the plume march start. |
+
+`TurbidVolume` holds concentration in kg/m^3 over a box (x fastest), mass-specific absorption and scattering (Babin et
+al. 2003 defaults: about 0.04 m^2/g absorption at 443 nm and 0.5 m^2/g scattering at 555 nm), and samples it
+trilinearly; a full column's optical depth equals the coefficient times the tracer column exactly. `MarineSnow` takes
+size classes (diameter, number per m^3, sinking m/day; Alldredge and Silver 1988), a current, albedo and sway.
+
+Not modelled: forward-scatter blur of the direct image (Jaffe's third term), multiple scattering (it matters past a few
+attenuation lengths), the plume's shadow on clear water behind it and on surfaces, and lamp-lit snow inside the plume.

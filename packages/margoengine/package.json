@@ -3655,6 +3655,10 @@
       "types": "./dist/physics/ship.d.ts",
       "import": "./dist/physics/ship.js"
     },
+    "./physics/ship-ride": {
+      "types": "./dist/physics/ship-ride.d.ts",
+      "import": "./dist/physics/ship-ride.js"
+    },
     "./physics/loads": {
       "types": "./dist/physics/loads.d.ts",
       "import": "./dist/physics/loads.js"
@@ -6970,6 +6974,18 @@
     "./water/splash": {
       "types": "./dist/water/splash.d.ts",
       "import": "./dist/water/splash.js"
+    },
+    "./water/lamps": {
+      "types": "./dist/water/lamps.d.ts",
+      "import": "./dist/water/lamps.js"
+    },
+    "./water/turbid-volume": {
+      "types": "./dist/water/turbid-volume.d.ts",
+      "import": "./dist/water/turbid-volume.js"
+    },
+    "./water/marine-snow": {
+      "types": "./dist/water/marine-snow.d.ts",
+      "import": "./dist/water/marine-snow.js"
     },
     "./weather": {
       "types": "./dist/weather.d.ts",

@@ -1504,3 +1504,16 @@ markers cannot be counted as separate observations. No image, author code or fit
   acceleration, averaged) from runs `dynamic_driving_asphalt_a_1` to `_9`, the replicate scatter, and the vehicle
   parameters of `parameter.m` (mass, yaw inertia, CoG position and height, wheelbase, track, dynamic tyre radius and
   asphalt friction). The extraction method is in the fixture. Data only; no code.
+
+## Lake Superior and pure water optical properties (water lamps, J3, 2026-11-30)
+
+- **Source:** C. B. Mouw, A. B. Ciochetto, B. Grunert and A. Yu, "Expanding understanding of optical variability in Lake
+  Superior with a 4-year dataset", Earth System Science Data 9, 497-509, 2017, https://doi.org/10.5194/essd-9-497-2017
+  (data archive https://seabass.gsfc.nasa.gov/archive/URI/Mouw/LakeSuperior/). R. M. Pope and E. S. Fry, "Absorption
+  spectrum (380-700 nm) of pure water. II. Integrating cavity measurements", Applied Optics 36(33), 8710-8723, 1997,
+  https://doi.org/10.1364/AO.36.008710 (table as published at https://omlc.org/spectra/water/data/pope97.txt).
+- **Licence:** Mouw et al. 2017: Creative Commons Attribution 3.0 (https://creativecommons.org/licenses/by/3.0/).
+  Pope and Fry 1997: measured values quoted with credit.
+- **Taken:** `packages/water/src/lake-optics.ts`: Table 2 profiled mid-depth means a_p(441) 0.071, a_CDOM(441) 0.102,
+  b_bp(440) 0.0129, a_nw(441) 0.169 and c_nw(444) 0.680 per metre; pure water absorption 0.2644, 0.0565 and 0.01011 per
+  metre at 610, 550 and 465 nm. Data only; no code.
