@@ -294,14 +294,35 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sky/test/particle-layer.test.js "a layer for a normalized frame clamps each fragment to 0
   to 1, as the direct blend does", and the check above (`sky test:gpu`).
 
+### Open 2026-11-30: the eruption test page fails on Edge and Firefox (KB-WEATHER-ERUPTIONPAGE1, EARTH-09; found by lane D)
+
+- **Repro:** `node scripts/test-pages-browser.mjs --page=eruption`, Edge 158 and native Firefox 161.0, RTX A6000: "stepping
+  drew another column than a seek" (twice), "the column stands 0 m, outside Mastin's band about 9342 m", "the column
+  stands 14713 m, outside Mastin's band about 25702 m" and "rejected: RangeError: Invalid ground ash event; thickness
+  must be a number above 0 to 100".
+- **Seen in Node** (the built package, the page's options): before the start (film time 1) and at 21,600 s `column()`
+  gives top 0 and steady top 0 while `peakRate()` stays above 0, so the page's Mastin check fires there. Stepped and
+  sought columns are equal in Node at 1, 122, 2,400 and 21,600 s, so that difference needs the page's own sequence
+  (settings rows applied, then compared).
+- **Cause:** not established. EARTH-09's owner holds the solver (docs/physics-work-queue.md, REOPENED at 208b7d8e4f).
+
+### Fixed 2026-11-30: the tornado test page called the map's clamped wind wrong (KB-EXAMPLES-TORNADOWIND1, examples; found by lane D)
+
+- **Repro:** `node scripts/test-pages-browser.mjs --page=tornado`, Edge 158 and native Firefox 161.0: near the core the
+  weather at the camera had 60 m/s where `Tornado.weatherAt` gave 87.8.
+- **Cause:** the page compared the two as they were; `WeatherRegions` counts a storm wind over the state's 60 m/s as 60,
+  as documented.
+- **Fix:** the page compares with the tornado's wind held to `STATE_FIELDS.wind`'s top. The page passes on both.
+- **Regression:** packages/weather/tests/regions.test.js (the clamp) and the page's own check.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
   --no-build --select=<step>`, one run each while other GPU work ran.
 - **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
-- **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
-  188): the brightest is 255", and the step passed its 600 s limit.
+- **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
+  the same (KB-VFX-FLAMECHECK1).
 - **Cause:** not established.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
@@ -4178,7 +4199,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error. The check now
   asserts that refusal (KB-FF-STENCIL1); the step then stops at `bitmapCopies` (KB-FF-PREMULTRUNC1).
 - **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
-  "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
+  "Invalid ground ash event"; Edge 158 too, KB-WEATHER-ERUPTIONPAGE1), tornado page (the camera's weather is not the
+  tornado's; Edge too, fixed, KB-EXAMPLES-TORNADOWIND1), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
 - **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
   not rerun on Firefox since. Rerun 2026-11-30: every pair passes, past the step's limit (KB-FF-COMPOSETIME1).

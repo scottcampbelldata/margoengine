@@ -11,7 +11,7 @@ import { Sky } from '@margoengine/sky';
 import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { Tornado, TornadoCloud } from '@margoengine/sky/tornado';
 import { applySkySettings } from '@margoengine/sky/settings';
-import { WeatherMachine } from '@margoengine/weather';
+import { STATE_FIELDS, WeatherMachine } from '@margoengine/weather';
 import { WeatherRegions } from '@margoengine/weather/regions';
 import { WeatherDrive } from '@margoengine/weather/drive';
 
@@ -57,7 +57,9 @@ async function start() {
       want = twister.weatherAt(x, z, map.time),
       here = weather.state,
       region = twister.regionAt(x, z, map.time);
-    if (Math.abs(here.wind - want.wind) > 0.5 || Math.abs(here.rain - want.rain) > 0.02)
+    // The map counts a storm wind over the weather state's range as its top, 60 m/s (@margoengine/weather/regions).
+    const wind = Math.min(STATE_FIELDS.wind[1], want.wind);
+    if (Math.abs(here.wind - wind) > 0.5 || Math.abs(here.rain - want.rain) > 0.02)
       console.warn(`BUG: the weather at the camera is not the tornado's (${JSON.stringify({ here, want })})`);
     if (Math.abs(storm.time - map.time) > 0.5)
       console.warn(`BUG: the tornado's clock ${storm.time} s and the map's ${map.time} s differ`);
