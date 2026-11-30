@@ -2083,6 +2083,12 @@ fn validate_joint_def(def: &JointDef) -> Result<(), PhysicsError> {
             // Positive infinity is an unbounded pull, as a motor's.
             if max_force.is_nan() || max_force < 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
         }
+        JointKind::Wheel { axis, hertz, damping, limits, motor } => {
+            if !finite_vector(axis) { return Err(PhysicsError::NotFinite); }
+            if axis.x == 0.0 && axis.y == 0.0 { return Err(PhysicsError::Degenerate); }
+            nonnegative(&[hertz, damping])?;
+            limits_and_motor(limits, motor)
+        }
         JointKind::Motor { angle, max_force, max_torque, correction } => {
             if !angle.is_finite() || !correction.is_finite() { return Err(PhysicsError::NotFinite); }
             if !(0.0..=1.0).contains(&correction) { return Err(PhysicsError::InvalidParameter); }

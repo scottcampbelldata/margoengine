@@ -80,6 +80,11 @@ pub enum JointKind {
     /// taken back each substep, the push capped at `max_force` as a vector and the turn at `max_torque` (Box2D's motor joint;
     /// with `correction` 0 it holds the relative speed and spin at zero, Box2D's and Planck.js's friction joint).
     Motor { angle: f32, max_force: f32, max_torque: f32, correction: f32 },
+    /// A wheel on a suspension (Box2D's and Planck.js's wheel joint): B's anchor held on the line through A's along `axis`
+    /// (in A's frame), B free to turn; a spring of `hertz` and damping ratio `damping` along the line (per unit of the
+    /// line's effective mass, so the same spring for any load; `hertz` 0 leaves it free), optional `limits` on it and a
+    /// `motor` on B's turn. The spring's impulse is kept in `lock[2]`, which the one lock leaves free.
+    Wheel { axis: V2, hertz: f32, damping: f32, limits: Option<(f32, f32)>, motor: Option<Motor> },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -156,6 +161,11 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
         JointKind::Motor { .. } => {
             add(pair.along(v2(1.0, 0.0)), joint.lower);
             add(pair.along(v2(0.0, 1.0)), joint.upper);
+            add(ANGLE, joint.motor);
+        }
+        JointKind::Wheel { axis, .. } => {
+            let (u, d) = (pair.a.q.apply(axis), pair.separation());
+            add(pair.line(u, d), joint.lower - joint.upper + joint.lock[2]);
             add(ANGLE, joint.motor);
         }
     }
@@ -304,6 +314,12 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
             let d = pair.separation();
             let p = u.left();
             Locks { n: 2, rows: [pair.line(p, d), ANGLE, none], error: [p.dot(d), pair.relative_angle(Rot::IDENTITY), 0.0], point: false }
+        }
+        JointKind::Wheel { axis, .. } => {
+            let u = pair.a.q.apply(axis);
+            let d = pair.separation();
+            let p = u.left();
+            Locks { n: 1, rows: [pair.line(p, d), none, none], error: [p.dot(d), 0.0, 0.0], point: false }
         }
         JointKind::Generic { lock_x, lock_y, lock_angle, frame_a, frame_b } => {
             let reference = frame_a.mul(Rot { c: frame_b.c, s: -frame_b.s });
@@ -505,6 +521,12 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             pair.push(pair.along(v2(0.0, 1.0)), joint.upper);
             pair.push(ANGLE, joint.motor);
         }
+        JointKind::Wheel { axis, .. } => {
+            let u = pair.a.q.apply(axis);
+            let d = pair.separation();
+            pair.push(pair.line(u, d), joint.lower - joint.upper + joint.lock[2]);
+            pair.push(ANGLE, joint.motor);
+        }
     }
 }
 
@@ -622,6 +644,30 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
         JointKind::Target { hertz, damping, max_force } => target_rows(joint, pair, hertz, damping, max_force, pass.h),
         JointKind::Motor { angle, max_force, max_torque, correction } => {
             motor_joint_rows(joint, pair, angle, max_force, max_torque, correction, pass)
+        }
+        JointKind::Wheel { axis, hertz, damping, limits, motor } => {
+            let u = pair.a.q.apply(axis);
+            if hertz > 0.0 {
+                // The suspension: a spring to the anchor along the line, per unit of the line's effective mass.
+                let omega = core::f32::consts::TAU * hertz;
+                let spring = Motor { target_position: 0.0, target_velocity: 0.0, stiffness: omega * omega, damping: 2.0 * damping * omega, max_force: f32::INFINITY, per_mass: 1.0 };
+                let d = pair.separation();
+                let row = Coupled::new(pair, pair.line(u, d), &locks(&joint.def, pair));
+                let mut impulse = lock[2];
+                motor_row(pair, &row, u.dot(d), &spring, &mut impulse, &mut lock, pass.h);
+                lock[2] = impulse;
+            }
+            if let Some(m) = motor {
+                let row = Coupled::new(pair, ANGLE, &locks(&joint.def, pair));
+                let x = pair.relative_angle(Rot::IDENTITY);
+                motor_row(pair, &row, x, &m, &mut joint.motor, &mut lock, pass.h);
+            }
+            if let Some((lo, hi)) = limits {
+                let d = pair.separation();
+                let (row, l) = (pair.line(u, d), locks(&joint.def, pair));
+                inequality(pair, &Coupled::new(pair, row, &l), u.dot(d) - lo, &mut joint.lower, &mut lock, pass);
+                inequality(pair, &Coupled::new(pair, row.neg(), &l), hi - u.dot(d), &mut joint.upper, &mut lock, pass);
+            }
         }
     }
     joint.lock = lock;

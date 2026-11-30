@@ -102,6 +102,20 @@ export type JointOptions2D = {
       maxForce: number;
       maxTorque: number;
     }
+  | {
+      /**
+       * A wheel on a suspension (Box2D's and Planck.js's wheel joint): B's anchor rides the line through A's anchor along
+       * `axis` (A's frame), B turns freely, a spring of `hertz` (default 1; 0 for none) and damping ratio `damping` (default
+       * 0.7) pulls it back along the line whatever the load, `limits` bound the travel (world units) and `motor` drives the
+       * wheel's turn (radians).
+       */
+      type: 'wheel';
+      axis: Vec2D;
+      hertz?: number;
+      damping?: number;
+      limits?: readonly [number, number];
+      motor?: MotorOptions2D;
+    }
 );
 
 const finite = (value: number, what: string): number => {
@@ -125,11 +139,13 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     1,
   );
   const limits = (o as { limits?: readonly [number, number] }).limits;
-  const unit = o.type === 'prismatic' ? k : 1;
+  const unit = o.type === 'prismatic' ? k : 1,
+    // A wheel's limits run along its line (world units); its motor turns the wheel (radians).
+    along = o.type === 'wheel' ? k : unit;
   if (limits) {
     io.u[5] = 1;
-    io.f[6] = finite(limits[0], 'joint limit') * unit;
-    io.f[7] = finite(limits[1], 'joint limit') * unit;
+    io.f[6] = finite(limits[0], 'joint limit') * along;
+    io.f[7] = finite(limits[1], 'joint limit') * along;
   }
   const motor = (o as { motor?: MotorOptions2D }).motor;
   if (motor) {
@@ -186,6 +202,16 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f.set([hertz, damping, most], 20);
       break;
     }
+    case 'wheel': {
+      io.u[0] = 8;
+      const hertz = finite(o.hertz ?? 1, 'wheel hertz'),
+        damping = finite(o.damping ?? 0.7, 'wheel damping');
+      if (hertz < 0 || damping < 0) throw new RangeError('A wheel joint has hertz and damping of 0 or more.');
+      io.f[14] = finite(o.axis[0], 'axis x');
+      io.f[15] = finite(o.axis[1], 'axis y');
+      io.f.set([hertz, damping], 20);
+      break;
+    }
     case 'motor':
     case 'friction': {
       io.u[0] = 7;
@@ -205,7 +231,7 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor or friction.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction or wheel.`,
       );
   }
   return unit;
@@ -252,15 +278,16 @@ export class Joint2D {
     return this;
   }
   private get limited(): boolean {
-    if (this.type !== 'revolute' && this.type !== 'prismatic')
-      throw new TypeError('Only revolute and prismatic joints have limits and motors; use one of those types.');
+    if (this.type !== 'revolute' && this.type !== 'prismatic' && this.type !== 'wheel')
+      throw new TypeError('Only revolute, prismatic and wheel joints have limits and motors; use one of those types.');
     if (this.removed) throw new MargoError('state', 'Joint2D was removed; add a new joint with Physics2D.addJoint.');
     return true;
   }
-  /** Revolute: radians. Prismatic: world units. */
+  /** Revolute: radians. Prismatic and wheel: world units along the line. */
   setLimits(min: number, max: number): this {
     void this.limited;
-    const u = this.unit;
+    // A wheel's limits run along its line, in world units.
+    const u = this.type === 'wheel' ? this.scale : this.unit;
     this.kernel.ok(
       this.kernel.exports.joint_set_limits(
         this.world,

@@ -59,7 +59,7 @@ impl World {
         let index = self.joint_index(id).ok_or(PhysicsError::InvalidHandle)?;
         let (a, b) = (self.joints[index].def.a, self.joints[index].def.b);
         match &mut self.joints[index].def.kind {
-            JointKind::Revolute { limits: slot, .. } | JointKind::Prismatic { limits: slot, .. } => *slot = limits,
+            JointKind::Revolute { limits: slot, .. } | JointKind::Prismatic { limits: slot, .. } | JointKind::Wheel { limits: slot, .. } => *slot = limits,
             _ => return Err(PhysicsError::InvalidParameter),
         }
         self.wake(a)?;
@@ -82,7 +82,7 @@ impl World {
         let index = self.joint_index(id).ok_or(PhysicsError::InvalidHandle)?;
         let (a, b) = (self.joints[index].def.a, self.joints[index].def.b);
         match &mut self.joints[index].def.kind {
-            JointKind::Revolute { motor: slot, .. } | JointKind::Prismatic { motor: slot, .. } => *slot = motor,
+            JointKind::Revolute { motor: slot, .. } | JointKind::Prismatic { motor: slot, .. } | JointKind::Wheel { motor: slot, .. } => *slot = motor,
             _ => return Err(PhysicsError::InvalidParameter),
         }
         self.wake(a)?;

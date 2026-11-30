@@ -184,3 +184,44 @@ test('a friction joint brakes a sliding body at maxForce / m and its spin at max
   assert.throws(() => physics.addJoint(anchor, disc, { type: 'motor', maxForce: -1, maxTorque: 1 }), RangeError);
   physics.dispose();
 });
+
+test('a wheel joint rides its line on a spring of its own frequency, sags g / w^2, spins free or by its motor, within its limits', () => {
+  // Without gravity or damping, a 1 kg and an 8 kg wheel pushed 0.05 m along a vertical axis ring at the spring's 2 Hz
+  // alike (it is per unit of the line's effective mass). Within 1 percent: (w h)^2 / 12 at w = 4 pi, h = 1/240 s.
+  for (const mass of [1, 8]) {
+    const physics = world(),
+      chassis = physics.addBody(null, { type: 'fixed', colliders: [] }),
+      wheel = physics.addBody(null, { position: [0, 0.05], colliders: { shape: 'circle', radius: 0.3, mass } });
+    physics.addJoint(chassis, wheel, { type: 'wheel', axis: [0, 1], hertz: 2, damping: 0 });
+    let last = wheel.position[1],
+      t = 0;
+    const crossings = [];
+    for (let f = 0; f < 600 && crossings.length < 9; f++) {
+      physics.step();
+      t += 1 / 60;
+      const y = wheel.position[1];
+      if (last * y < 0) crossings.push(t - y / (y - last) / 60);
+      last = y;
+    }
+    near((crossings.at(-1) - crossings[0]) / 4, 0.5, 0.005, `${mass} kg period`);
+    physics.dispose();
+  }
+  // Under gravity and damped (0.7), it sags g / w^2 = 0.0621 m; it spins freely, keeps its line, and its motor turns it.
+  const physics = world({ gravity: [0, 9.81] }),
+    chassis = physics.addBody(null, { type: 'fixed', colliders: [] }),
+    wheel = physics.addBody(null, { colliders: { shape: 'circle', radius: 0.3, mass: 5 } }),
+    joint = physics.addJoint(chassis, wheel, { type: 'wheel', axis: [0, 1], hertz: 2 });
+  wheel.angularVelocity = 3;
+  for (let f = 0; f < 240; f++) physics.step();
+  near(wheel.position[1], 9.81 / (4 * Math.PI) ** 2, 1e-3, 'sag');
+  near(wheel.position[0], 0, 1e-6, 'on its line');
+  near(wheel.angularVelocity, 3, 1e-4, 'free spin');
+  joint.setMotor({ targetVelocity: -10, factor: 50, maxForce: 100 });
+  for (let f = 0; f < 120; f++) physics.step();
+  near(wheel.angularVelocity, -10, 0.05, 'driven');
+  // Limits stop its travel: held 2 cm below the chassis, it can sag no further.
+  joint.setLimits(-0.02, 0.02);
+  for (let f = 0; f < 120; f++) physics.step();
+  near(wheel.position[1], 0.02, 1e-3, 'at its limit');
+  physics.dispose();
+});
