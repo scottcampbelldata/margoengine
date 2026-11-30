@@ -69,6 +69,17 @@ export interface LayeredOptions {
   /** The layers over the material's own surface, lowest first. At most 8. */
   layers?: readonly MaterialLayer[];
   detail?: MaterialDetail;
+  /**
+   * A surface under the whole stack, as a 3MF `multiproperties` lies on its base or composite material (3MF Materials
+   * and Properties Extension 1.2.1, chapter 5). The layers then gather a colour and an alpha of their own: a layer's
+   * alpha is its weight times its map's alpha, a mix layer gives `rgb = new * alpha + rgb * (1 - alpha)` and
+   * `alpha = new alpha + alpha * (1 - new alpha)`, and a multiply layer multiplies both. The result goes over the
+   * surface by that alpha, and the surface's opacity is the result's. A linear colour and opacity, four numbers, is the
+   * surface; the stack starts from the vertex colour and its alpha. `'vertex'` makes the vertex colour the surface; the
+   * stack starts from the first layer's colour and alpha, whatever its blend. Default none: layers mix over the material
+   * and leave its alpha. Fixed at creation.
+   */
+  under?: readonly [number, number, number, number] | 'vertex';
 }
 /** What `layered()` returns: the feature, and the options whose numbers stay live. */
 export interface LayeredFeature extends MaterialFeature {
@@ -146,7 +157,15 @@ function checkLayer(layer: MaterialLayer, k: number): void {
  */
 export function layered(options: LayeredOptions = {}): LayeredFeature {
   const layers = [...(options.layers ?? [])],
-    detail = options.detail ? { ...options.detail } : undefined;
+    detail = options.detail ? { ...options.detail } : undefined,
+    given = options.under;
+  if (given !== undefined && given !== 'vertex' && !Array.isArray(given))
+    throw new TypeError("layered under must be four numbers or 'vertex'; pass one");
+  const under = given === 'vertex' ? 'vertex' : given ? [...given] : undefined;
+  if (under === 'vertex' && !layers.length)
+    throw new RangeError("layered under 'vertex' needs a layer to start the stack; pass one");
+  if (Array.isArray(under) && (under.length !== 4 || under.some((v) => !(v >= 0 && v <= 1))))
+    throw new RangeError('layered under must be four numbers from 0 to 1 (linear colour and opacity); pass one');
   if (layers.length > 8)
     throw new RangeError('layered takes at most 8 layers; merge some into one mask or texture array');
   if (!layers.length && !detail) throw new TypeError('layered needs layers or detail; pass at least one');
@@ -188,10 +207,16 @@ export function layered(options: LayeredOptions = {}): LayeredFeature {
       body += `  ${w}=clamp((${read(layer.heightMap, false, uv)}.r+${w}*(1.0+${c}.y)-1.0)/${c}.y,0.0,1.0);\n`;
     const map = layer.map ? `margoLayerC${k}` : '';
     if (map) body += `  let ${map}=${read(layer.map!, true, uv)};\n`;
-    body +=
-      layer.blend === 'multiply'
-        ? `  s.base*=mix(vec4f(1),vec4f(${a}.rgb${map ? `*${map}.rgb,${map}.a` : ',1.0'}),${w});\n`
-        : `  s.base=vec4f(mix(s.base.rgb,${a}.rgb${map ? `*${map}.rgb` : ''},${w}),s.base.a);\n`;
+    const colour = `${a}.rgb${map ? `*${map}.rgb` : ''}`;
+    if (under === 'vertex' && !k)
+      // The first layer starts the stack with its colour and alpha (3MF materials 1.2.1, chapter 5).
+      body += `  s.base=vec4f(${colour},${w}${map ? `*${map}.a` : ''});\n`;
+    else if (layer.blend === 'multiply')
+      body += `  s.base*=mix(vec4f(1),vec4f(${colour},${map ? `${map}.a` : '1.0'}),${w});\n`;
+    else if (under) {
+      const alpha = `margoLayerA${k}`;
+      body += `  let ${alpha}=${w}${map ? `*${map}.a` : ''};\n  s.base=vec4f(mix(s.base.rgb,${colour},${alpha}),${alpha}+s.base.a*(1.0-${alpha}));\n`;
+    } else body += `  s.base=vec4f(mix(s.base.rgb,${colour},${w}),s.base.a);\n`;
     const mr = layer.metalRoughnessMap ? `margoLayerMR${k}` : '';
     if (mr) body += `  let ${mr}=${read(layer.metalRoughnessMap!, false, uv)};\n`;
     body += `  s.roughness=clamp(mix(s.roughness,${c}.z${mr ? `*${mr}.g` : ''},${w}),0.045,1.0);\n`;
@@ -200,6 +225,14 @@ export function layered(options: LayeredOptions = {}): LayeredFeature {
       body += `  let margoLayerN${k}=${read(layer.normalMap, false, uv)}.xyz*2-1;
   s.n=normalize(mix(s.n,normalize(t*margoLayerN${k}.x*${c}.x+b*margoLayerN${k}.y*${c}.x+n*margoLayerN${k}.z),${w}));\n`;
   });
+  if (under) {
+    // The stack goes over its surface by the alpha it gathered; the surface's opacity is the result's.
+    const surface = under === 'vertex' ? 'margoUnder' : row(layers.length * rowsPerLayer + (detail ? 1 : 0));
+    body += `  s.base=vec4f(mix(${surface}.rgb,s.base.rgb,s.base.a),${surface}.a);
+`;
+    if (under === 'vertex') body = `  let margoUnder=s.base;
+${body}`;
+  }
   if (detail) {
     const d = row(layers.length * rowsPerLayer),
       uv = `(${uvOf(detail.texCoord)}*${d}.xy)`;
@@ -213,7 +246,7 @@ export function layered(options: LayeredOptions = {}): LayeredFeature {
     throw new RangeError(
       `layered uses ${slots.length} textures, ${maxTextures} at most; pack masks into one texture or layers into a texture array`,
     );
-  const count = layers.length * rowsPerLayer + (detail ? 1 : 0),
+  const count = layers.length * rowsPerLayer + (detail ? 1 : 0) + (Array.isArray(under) ? 1 : 0),
     tinted = layers.some((layer) => layer.vertexChannel),
     cached = new Map<string, string>();
   function shader(source: string, group: number): string {
@@ -261,11 +294,12 @@ ${slots
       const [tu, tv] = detail.tiling ?? [8, 8];
       data.set([tu, tv, detail.strength ?? 1, 0], layers.length * rowsPerLayer * 4);
     }
+    if (Array.isArray(under)) data.set(under, (layers.length * rowsPerLayer + (detail ? 1 : 0)) * 4);
   }
   let users = 0;
   return {
     name: 'layered',
-    serialization: () => ({ layers, detail }),
+    serialization: () => ({ layers, detail, ...(under ? { under } : {}) }),
     layers,
     detail,
     shader,

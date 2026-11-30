@@ -1830,6 +1830,25 @@ one is refused, because it would smear past its first tile. `blend` (default `'m
 weight: the 3MF `multiproperties` multiply blend, which `create3MFMesh` from `@margoengine/loaders/threemf-mesh` uses.
 Every blend runs in linear light.
 
+`under` (fixed at creation, default none) lays the whole stack on a surface, as a 3MF `multiproperties` lies on its base
+or composite material (3MF Materials and Properties Extension 1.2.1, chapter 5). The layers then gather an alpha of
+their own: a layer's alpha is its weight times its map's alpha, a mix layer gives `rgb = new * alpha + rgb * (1 - alpha)`
+and `alpha = new alpha + alpha * (1 - new alpha)`, and a multiply layer multiplies both. The result goes over the
+surface by that alpha, and the surface's opacity is the result's. Four numbers (linear colour and opacity) make that
+colour the surface, and the stack starts from the vertex colour and its alpha; `'vertex'` makes the vertex colour the
+surface, and the stack starts from the first layer's colour and alpha, whatever its blend.
+
+```ts
+import { PbrMaterial, Texture } from '@margoengine/materials';
+import { layered } from '@margoengine/materials/layered';
+
+const decal = new Texture({ data: new Uint8Array([200, 30, 30, 128]), width: 1, height: 1 });
+// A half see-through red decal over a grey surface: half red, half grey.
+export const plate = new PbrMaterial({ features: [layered({ layers: [{ map: decal }], under: [0.5, 0.5, 0.5, 1] })] });
+// The same decal over the mesh's vertex colours.
+export const painted = layered({ layers: [{ map: decal }], under: 'vertex' });
+```
+
 Limits: 8 layers and 9 distinct textures per feature (a Texture used twice in the same colour space counts once). Maps
 are fixed at creation; numbers stay live. Layer normals use the surface's own tangent frame, which comes from the UVs
 when the geometry has no tangents.

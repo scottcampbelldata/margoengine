@@ -64,6 +64,7 @@ interface ThreeMFLayer {
     texture?: number;
     attribute: string;
     blend: 'mix' | 'multiply';
+    material?: true;
 }
 
 interface ThreeMFMaterialGroup extends LoadedGroup {

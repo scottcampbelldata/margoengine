@@ -52,6 +52,12 @@ export interface ThreeMFLayer {
    * new.a)`; multiply is `rgb = new.rgb * below.rgb`, `a = new.a * below.a`. The first layer starts the stack, opaque.
    */
   blend: 'mix' | 'multiply';
+  /**
+   * `true` on a base or composite material first layer: the surface the stack lies on. The materials extension
+   * (1.2.1, chapter 5) has a consumer skip it and its blend method, start from the second layer's colour and alpha, and
+   * lay the result over the material by that accumulated alpha.
+   */
+  material?: true;
 }
 
 /**
@@ -372,26 +378,45 @@ export async function read3MFMaterials(
       const row = layers.rows[index];
       if (!row)
         throw new LoaderError(F, 'range', `property index ${index} is outside multiproperties ${id.slice(0, 32)}`);
-      const out: ReturnType<typeof sample> = {};
+      const out: ReturnType<typeof sample> = {},
+        // Materials extension 1.2.1, chapter 5: a base or composite material first is the surface under the stack, so
+        // a consumer skips it and its blend method, starts from the second layer's RGBA, and lays the result over the
+        // material by the accumulated alpha. Any other first layer is opaque.
+        material = store(model).materials.has(layers.pids[0]);
+      let under: Color | undefined;
       layers.pids.forEach((pid, layer) => {
         const { color, ...image } = sample(model, pid, row[layer] ?? 0, true);
         if (image.texture !== undefined && out.texture === undefined) Object.assign(out, image);
-        if (color) {
-          const under = out.color,
-            a = color[3];
-          if (under) {
-            const multiply = layers.blends[layer - 1] === 'multiply';
-            out.color = [0, 1, 2].map((c) =>
-              LinearToSRGB(
-                multiply
-                  ? SRGBToLinear(color[c]) * SRGBToLinear(under[c])
-                  : SRGBToLinear(color[c]) * a + SRGBToLinear(under[c]) * (1 - a),
-              ),
-            ) as Color;
-            out.color[3] = multiply ? a * under[3] : a + under[3] * (1 - a);
-          } else out.color = [...color];
+        if (!color) return;
+        if (material && !layer) {
+          under = color;
+          return;
         }
+        const below = out.color,
+          a = color[3];
+        if (!below) {
+          out.color = [...color];
+          if (!layer) out.color[3] = 1;
+          return;
+        }
+        const multiply = layers.blends[layer - 1] === 'multiply';
+        out.color = [0, 1, 2].map((c) =>
+          LinearToSRGB(
+            multiply
+              ? SRGBToLinear(color[c]) * SRGBToLinear(below[c])
+              : SRGBToLinear(color[c]) * a + SRGBToLinear(below[c]) * (1 - a),
+          ),
+        ) as Color;
+        out.color[3] = multiply ? a * below[3] : a + below[3] * (1 - a);
       });
+      if (under) {
+        const over = out.color,
+          a = over?.[3] ?? 0;
+        out.color = [0, 1, 2].map((c) =>
+          LinearToSRGB(SRGBToLinear(under![c]) * (1 - a) + (over ? SRGBToLinear(over[c]) * a : 0)),
+        ) as Color;
+        out.color[3] = under[3];
+      }
       return out;
     }
     const colorsOf = model.properties.get(id);
@@ -660,6 +685,7 @@ export async function read3MFMaterials(
             ...(kind === 'texture' ? { texture: known.get(groups.get(pid)!.texture) } : {}),
             attribute: `layer${kind === 'texture' ? 'UV' : 'Color'}${k}`,
             blend: k && layers.blends[k - 1] === 'multiply' ? 'multiply' : 'mix',
+            ...(!k && store(model).materials.has(pid) ? { material: true as const } : {}),
           };
         });
     },

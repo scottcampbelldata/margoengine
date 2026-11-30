@@ -22,6 +22,7 @@ export interface LayeredFeature extends MaterialFeature {
 export interface LayeredOptions {
     layers?: readonly MaterialLayer[];
     detail?: MaterialDetail;
+    under?: readonly [number, number, number, number] | 'vertex';
 }
 
 export interface MaterialDetail {

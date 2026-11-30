@@ -8,6 +8,7 @@ export interface ThreeMFLayer {
     texture?: number;
     attribute: string;
     blend: 'mix' | 'multiply';
+    material?: true;
 }
 
 export interface ThreeMFMaterialGroup extends LoadedGroup {

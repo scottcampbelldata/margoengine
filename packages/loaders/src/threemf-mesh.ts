@@ -258,12 +258,26 @@ function volumeOf(translucent: ThreeMFTranslucent, metresPerUnit: number, thickn
 const colourFactor = ({ metallic, specular }: ThreeMFMaterialGroup): number[] | undefined =>
   metallic?.baseColorFactor ?? specular?.diffuseFactor;
 
+/** What {@link stack} makes of a group's layers. */
+interface Stacked {
+  layers: MaterialLayer[];
+  slots: Map<number, 0 | 1>;
+  /** The surface under a stack that lies on a material, for `layered()`: its colour, or the vertex colours. */
+  under?: [number, number, number, number] | 'vertex';
+}
+
 /**
  * Turns one group's stack into the colour each vertex starts with and the `layered()` layers over it. The colour
  * layers below the first texture layer are blended per corner, in linear light as the spec says, into the vertex
  * colour; the first layer is opaque. Every layer from the first texture up becomes a material layer: a texture mixes by
  * its own alpha (the bottom one covers), a colour layer needs one colour across the group. Texture layers share UV0
  * and UV1 by their coordinates.
+ *
+ * A base or composite material first is the surface under the rest (materials extension 1.2.1, chapter 5): its blend
+ * method is skipped, the second layer's colour and alpha start the stack, and the result goes over the material by the
+ * alpha it gathers. Without texture layers that is worked per corner. With them, the material goes to `layered()` as
+ * its `under` surface: as one colour when it is one across the group, or as the vertex colours when the colours over it
+ * are one colour or none. A stack whose alpha cannot fall below 1 hides the material and needs neither.
  */
 function stack(
   loaded: ThreeMFMaterials,
@@ -273,32 +287,72 @@ function stack(
   textures: Map<number, Texture>,
   colors: Float32Array,
   uvs: Float32Array[],
-): { layers: MaterialLayer[]; slots: Map<number, 0 | 1> } {
+): Stacked {
   const data = (layer: ThreeMFLayer): Float32Array => {
     const values = loaded.attributes?.[layer.attribute];
     if (!values) throw new LoaderError(F, 'range', `layer attribute ${layer.attribute} is missing from attributes`);
     return values;
   };
-  const top = layers.findIndex((layer) => layer.kind === 'texture'),
-    folded = top < 0 ? layers.length : top;
-  for (const v of vertices) {
-    const out = [1, 1, 1, 1];
-    for (let k = 0; k < folded; k++) {
-      const c = data(layers[k]).subarray(v * 4, v * 4 + 4),
-        rgb = [0, 1, 2].map((i) => SRGBToLinear(c[i])),
-        a = c[3];
-      if (!k) out.splice(0, 4, ...rgb, 1);
-      else if (layers[k].blend === 'multiply') out.splice(0, 4, ...rgb.map((x, i) => x * out[i]), a * out[3]);
-      else out.splice(0, 4, ...rgb.map((x, i) => x * a + out[i] * (1 - a)), a + out[3] * (1 - a));
-    }
-    colors.set(out, v * 4);
+  const name = group.name ?? group.objectId ?? '',
+    material = layers[0]?.material === true,
+    top = layers.findIndex((layer) => layer.kind === 'texture'),
+    folded = top < 0 ? layers.length : top,
+    /** Layer k's colour at vertex v, in linear light, and its alpha. */
+    colourAt = (k: number, v: number): number[] => {
+      const c = data(layers[k]).subarray(v * 4, v * 4 + 4);
+      return [SRGBToLinear(c[0]), SRGBToLinear(c[1]), SRGBToLinear(c[2]), c[3]];
+    },
+    /** Colour layers `from` up to `to` blended at vertex v; the first starts the stack, opaque unless over a material. */
+    gather = (from: number, to: number, v: number): number[] | undefined => {
+      let out: number[] | undefined;
+      for (let k = from; k < to; k++) {
+        const [r, g, b, a] = colourAt(k, v);
+        if (!out) out = [r, g, b, material ? a : 1];
+        else if (layers[k].blend === 'multiply') out = [r * out[0], g * out[1], b * out[2], a * out[3]];
+        else out = [r * a + out[0] * (1 - a), g * a + out[1] * (1 - a), b * a + out[2] * (1 - a), a + out[3] * (1 - a)];
+      }
+      return out;
+    },
+    same4 = (values: (number[] | undefined)[]) => values.every((c) => c!.every((x, i) => x === values[0]![i]));
+  const below = [...vertices].map((v) => (material ? colourAt(0, v) : undefined)),
+    over = [...vertices].map((v) => gather(material ? 1 : 0, folded, v));
+  let under: Stacked['under'];
+  const out: MaterialLayer[] = [];
+  vertices.forEach((v, i) => {
+    const m = below[i],
+      c = over[i];
+    if (!m) colors.set(c ?? [1, 1, 1, 1], v * 4);
+    // Without texture layers, the colours go over the material here.
+    else if (top < 0) colors.set(c ? [...[0, 1, 2].map((j) => m[j] * (1 - c[3]) + c[j] * c[3]), m[3]] : m, v * 4);
+  });
+  if (material && top >= 0) {
+    // Mix layers over opaque colours keep the alpha at 1, so the material never shows.
+    const hidden =
+      over.every((c) => c?.[3] === 1) && layers.slice(top).every((layer) => layer.blend !== 'multiply');
+    if (hidden) vertices.forEach((v, i) => colors.set([...over[i]!.slice(0, 3), below[i]![3]], v * 4));
+    else if (!over[0]) {
+      under = 'vertex';
+      vertices.forEach((v, i) => colors.set(below[i]!, v * 4));
+    } else if (same4(below)) {
+      under = below[0] as [number, number, number, number];
+      vertices.forEach((v, i) => colors.set(over[i]!, v * 4));
+    } else if (same4(over)) {
+      under = 'vertex';
+      vertices.forEach((v, i) => colors.set(below[i]!, v * 4));
+      const [r, g, b, a] = over[0]!;
+      out.push({ color: [r, g, b], opacity: a });
+    } else
+      throw new LoaderError(
+        F,
+        'unsupported',
+        `group ${name}: a stack over a material that varies across the group, with colours over it that vary too, needs one of them to be one colour`,
+      );
   }
   const slots: Float32Array[] = [],
     same = (a: Float32Array, b: Float32Array) =>
       [...vertices].every((v) => a[v * 2] === b[v * 2] && a[v * 2 + 1] === b[v * 2 + 1]);
-  const out: MaterialLayer[] = [],
-    /** The UV set of each texture layer, by its place in the file's stack. */
-    sets = new Map<number, 0 | 1>();
+  /** The UV set of each texture layer, by its place in the file's stack. */
+  const sets = new Map<number, 0 | 1>();
   for (let k = folded; k < layers.length; k++) {
     const layer = layers[k],
       values = data(layer),
@@ -309,7 +363,14 @@ function stack(
         throw new LoaderError(
           F,
           'unsupported',
-          `group ${group.name ?? group.objectId ?? ''}: a colour layer above a texture layer must hold one colour across the group`,
+          `group ${name}: a colour layer above a texture layer must hold one colour across the group`,
+        );
+      // layered() multiplies by a colour without its alpha, which a stack over a material would gather.
+      if (under && multiply && c[3] < 1)
+        throw new LoaderError(
+          F,
+          'unsupported',
+          `group ${name}: a see-through colour multiplied above a texture layer over a material is not drawn`,
         );
       const color = [0, 1, 2].map((i) => SRGBToLinear(c[i])) as [number, number, number];
       out.push(multiply ? { color, blend: 'multiply' } : { color, opacity: c[3] });
@@ -330,17 +391,18 @@ function stack(
       factor = (group.metallic ?? group.specular)?.layer === k ? colourFactor(group) : undefined,
       tint = factor ? { color: [0, 1, 2].map((i) => SRGBToLinear(factor[i])) as [number, number, number] } : {};
     sets.set(k, texCoord);
-    // The bottom layer starts the stack opaque; a mix layer above covers by its alpha; multiply scales by it.
+    // The bottom layer starts the stack opaque; a mix layer above covers by its alpha; multiply scales by it. Over a
+    // material, layered() takes a mix layer's alpha from its map itself.
     out.push({
       ...tint,
-      ...(k === 0
+      ...(k === 0 || (under && !multiply)
         ? { map, texCoord }
         : multiply
           ? { map, texCoord, blend: 'multiply' as const }
           : { map, texCoord, mask: map, maskChannel: 'a' as const }),
     });
   }
-  return { layers: out, slots: sets };
+  return { layers: out, slots: sets, ...(under ? { under } : {}) };
 }
 
 /**
@@ -439,6 +501,7 @@ export async function create3MFMesh(
         channels = channelsOf(group, options);
       let features: MaterialLayer[] = [],
         slots = new Map<number, 0 | 1>(),
+        under: Stacked['under'],
         map: Texture | undefined,
         finish: Texture | undefined,
         specularMap: Texture | undefined;
@@ -467,7 +530,7 @@ export async function create3MFMesh(
         throwIfAborted(signal, F);
       }
       if (group.layers?.length)
-        ({ layers: features, slots } = stack(loaded, group, group.layers, vertices, textures, colors, uvs));
+        ({ layers: features, slots, under } = stack(loaded, group, group.layers, vertices, textures, colors, uvs));
       else {
         const { colors: rgb, uvs: uv } = loaded,
           alpha = loaded.attributes?.opacity,
@@ -493,8 +556,12 @@ export async function create3MFMesh(
         }
       }
       // A translucent surface is see-through by its transmission, not by its colour's alpha.
-      if (translucent && !options.unlit) for (const v of vertices) colors[v * 4 + 3] = 1;
-      const transparent = [...vertices].some((v) => colors[v * 4 + 3] < 1),
+      // Over a material of one colour the vertex alpha is the stack's own, and the material's opacity is the surface's.
+      if (translucent && !options.unlit) {
+        if (Array.isArray(under)) under = [under[0], under[1], under[2], 1];
+        else for (const v of vertices) colors[v * 4 + 3] = 1;
+      }
+      const transparent = Array.isArray(under) ? under[3] < 1 : [...vertices].some((v) => colors[v * 4 + 3] < 1),
         physical: MaterialOptions = options.unlit
           ? {}
           : specular
@@ -507,7 +574,7 @@ export async function create3MFMesh(
               ? volumeOf(translucent, loaded.metresPerUnit ?? 1, paths.get(group.objectId)!)
               : {};
       const slot = specularMap && slots.get(specular!.layer!),
-        key = keyOf([physical, map, finish, specularMap, slot, features, roughness, metalness, transparent]);
+        key = keyOf([physical, map, finish, specularMap, slot, features, under, roughness, metalness, transparent]);
       let material = made.get(key);
       if (!material) {
         material = new Material({
@@ -519,7 +586,7 @@ export async function create3MFMesh(
           metalness,
           doubleSided: options.doubleSided ?? true,
           transparent,
-          features: features.length ? [layered({ layers: features })] : [],
+          features: features.length ? [layered({ layers: features, ...(under ? { under } : {}) })] : [],
         });
         made.set(key, material);
         if (slot) material.setUVTransform({ texCoord: slot }, 'specularColorMap');

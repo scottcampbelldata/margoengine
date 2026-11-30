@@ -214,13 +214,64 @@ test('a multiproperties keeps its whole stack: every texture layer, colours, ble
   near(layerUV2.subarray(6), [0, 0, 0, 0, 0, 0]);
 });
 
+test('a material first layer is the surface under the stack: its blend method is skipped and the rest go over it', async () => {
+  // Materials extension 1.2.1, chapter 5: "if the material layer is present the consumer SHOULD skip the first layer
+  // (including the first entry in the <blendmethods> list)"; the second layer's RGBA starts the stack, and the result
+  // goes over the material by its alpha. The reader before this test multiplied the green into the red: black.
+  const read = async (colour, blends) =>
+    (
+      await parse3MFMaterials(
+        pack(
+          model(
+            `<basematerials id="3"><base name="red" displaycolor="#FF0000"/></basematerials><m:colorgroup id="6"><m:color color="${colour}"/></m:colorgroup><multiproperties id="7" pids="3 6" blendmethods="${blends}"><multi pindices="0 0"/></multiproperties>`,
+            '<triangle v1="0" v2="1" v3="2" pid="7" p1="0"/>',
+          ),
+        ),
+      )
+    ).colors.subarray(0, 3);
+  near(await read('#00FF00', 'multiply'), [0, 1, 0]);
+  near(await read('#00FF00', 'mix'), [0, 1, 0]);
+  // A half see-through green lets half the red through, in linear light.
+  const srgb = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055),
+    a = 0x80 / 255;
+  near(await read('#00FF0080', 'multiply'), [srgb(1 - a), srgb(a), 0]);
+  const result = await parse3MFMaterials(
+    pack(
+      model(
+        '<basematerials id="3"><base name="red" displaycolor="#FF0000"/></basematerials><m:colorgroup id="6"><m:color color="#00FF00"/></m:colorgroup><multiproperties id="7" pids="3 6"><multi pindices="0 0"/></multiproperties>',
+        '<triangle v1="0" v2="1" v3="2" pid="7" p1="0"/>',
+      ),
+    ),
+  );
+  assert.deepEqual(
+    result.groups[0].layers.map((layer) => layer.material),
+    [true, undefined],
+  );
+});
+
+test("a multiproperties' first layer is opaque, whatever its colour's alpha", async () => {
+  // Chapter 5: "The initial accumulated alpha value, as well as the first layer opacity, is assumed to be fully opaque."
+  // The reader before this test kept the colour's 0x80 alpha.
+  const result = await parse3MFMaterials(
+    pack(
+      model(
+        '<m:colorgroup id="6"><m:color color="#0000FF80"/></m:colorgroup><multiproperties id="7" pids="6"><multi pindices="0"/></multiproperties>',
+        '<triangle v1="0" v2="1" v3="2" pid="7" p1="0"/>',
+      ),
+    ),
+  );
+  near(result.colors.subarray(0, 3), [0, 0, 1]);
+  assert.equal(result.attributes?.opacity, undefined);
+});
+
 const SAMPLES = new URL('./fixtures/3mf-samples/', import.meta.url);
 const sample = (name) => readFile(new URL(name, SAMPLES));
 
 test("the 3MF Consortium's multiproperties samples keep a colour under two texture layers", async () => {
-  for (const [file, base] of [
-    ['multiprop-opaque.3mf', [0, 0x90 / 255, 1, 1]],
-    ['multiprop-metallic.3mf', [0xc0 / 255, 0xc0 / 255, 0xc0 / 255, 1]],
+  // multiprop-metallic's first layer is a base material, the surface the stack lies on (chapter 5).
+  for (const [file, base, material] of [
+    ['multiprop-opaque.3mf', [0, 0x90 / 255, 1, 1], {}],
+    ['multiprop-metallic.3mf', [0xc0 / 255, 0xc0 / 255, 0xc0 / 255, 1], { material: true }],
   ]) {
     const result = await parse3MFMaterials(await sample(file));
     assert.deepEqual(
@@ -229,7 +280,7 @@ test("the 3MF Consortium's multiproperties samples keep a colour under two textu
     );
     const [front, rest] = result.groups;
     assert.deepEqual(front.layers, [
-      { kind: 'color', attribute: 'layerColor0', blend: 'mix' },
+      { kind: 'color', attribute: 'layerColor0', blend: 'mix', ...material },
       { kind: 'texture', texture: 0, attribute: 'layerUV1', blend: 'mix' },
       { kind: 'texture', texture: 1, attribute: 'layerUV2', blend: 'mix' },
     ]);

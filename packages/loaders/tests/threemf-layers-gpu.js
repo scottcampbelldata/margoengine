@@ -38,15 +38,33 @@ async function texels(data) {
   };
 }
 
-async function draw() {
-  const bytes = await (
-      await fetch(new URL('./fixtures/3mf-samples/multiprop-opaque.3mf', import.meta.url))
-    ).arrayBuffer(),
+let drawn;
+/**
+ * Draws one stack: `'opaque'` the colour group sample; `'metallic'` the Consortium's multiprop-metallic.3mf, whose
+ * first layer is a base material, so the stack starts from Star.png's colour and alpha and goes over the material
+ * (chapter 5); `'multiply'` that sample with the smiley taken out and an opaque green colour layer over the material,
+ * the star multiplied over the green: where the star is see-through, the material shows.
+ */
+async function draw(stack = 'opaque') {
+  drawn?.dispose();
+  const file = stack === 'opaque' ? 'multiprop-opaque.3mf' : 'multiprop-metallic.3mf',
+    bytes = await (await fetch(new URL(`./fixtures/3mf-samples/${file}`, import.meta.url))).arrayBuffer(),
     loaded = await parse3MFMaterials(bytes);
+  if (stack === 'multiply') {
+    const [material, star] = loaded.groups[0].layers,
+      green = new Float32Array(loaded.attributes.layerColor0.length);
+    for (let v = 0; v < green.length; v += 4) green.set([0, 1, 0, 1], v);
+    loaded.attributes.green = green;
+    loaded.groups[0].layers = [
+      material,
+      { kind: 'color', attribute: 'green', blend: 'mix' },
+      { ...star, blend: 'multiply' },
+    ];
+  }
   // Turn the cube so its y = 0 face, the layered one, faces the camera: (x, y, z) to (x, z, -y), a rotation.
   const p = loaded.positions;
   for (let v = 0; v < p.length; v += 3) [p[v + 1], p[v + 2]] = [p[v + 2], -p[v + 1]];
-  const model = await create3MFMesh(engine, loaded, { unlit: true });
+  const model = (drawn = await create3MFMesh(engine, loaded, { unlit: true }));
   engine.render();
   await engine.gpu.queue.onSubmittedWorkDone();
   engine.render();
