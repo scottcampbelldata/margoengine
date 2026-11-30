@@ -361,6 +361,11 @@ export class TracerSolver implements Solver<TracerParams> {
         state: 'water' | 'surface' | 'bed';
     }>;
     get materialList(): readonly TracerMaterial[];
+    static ensembleConcentration(members: readonly TracerSolver[], min: readonly [number, number, number], max: readonly [number, number, number], cells: readonly [number, number, number], threshold?: number): {
+        mean: Float64Array;
+        deviation: Float64Array;
+        exceedance: Float64Array;
+    };
     concentration(min: readonly [number, number, number], max: readonly [number, number, number], cells: readonly [number, number, number]): {
         mass: Float32Array;
         colour: Float32Array;

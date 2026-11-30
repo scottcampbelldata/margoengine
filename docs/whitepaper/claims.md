@@ -7114,6 +7114,10 @@ A dry compartment supplies no water head, including where the middle of a floor 
 
 ### SEA-15 native random walk and accepted ore plume
 
+Three separately forced, replayable tracer worlds produce concentrations and strict exceedance fractions in one
+shared grid. The analytic test checks the mean, spread and occupied fraction across distinct signed origin cells.
+[de Aguiar et al. (2023), ensemble drift method](https://doi.org/10.3389/fmars.2023.1122192)
+
 At the measured freshwater fall deployment Wf21B-DP08, the optional equilibrium tracer tier
 settles at 0.837 mm/s. The 34 held-out camera tracks have a geometric mean of 0.830 mm/s
 and a natural-log sample standard deviation of 0.405. The archive's forecast is 0.729 mm/s.

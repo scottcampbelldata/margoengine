@@ -5263,6 +5263,9 @@ Ruponen's Case A Test 06 gauge markers from Figures 5.8–5.10 were held out. Th
 
 ### SEA-15 parcel diffusion and scour
 
+Run `node --test --test-name-pattern='current realizations' packages/physics/tests/coupling/tracers.test.js` after
+building Physics to reproduce the three-member concentration distribution and snapshot replay.
+
 After building Physics, reproduce the Li fractional oil entrainment equations and the conserved, replayable
 slick-to-droplet handoff with `node --test --test-name-pattern='Li entrainment' packages/physics/tests/coupling/tracers.test.js`.
 

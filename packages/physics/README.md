@@ -5579,6 +5579,30 @@ The `budget` records mass released, in the water, on the surface and on the bed.
 
 Read `particlesOf()`, `concentration()` and the mass ledger between accepted steps. External water and wind queries sample their own origin cells. Give the tracer the world’s cell size. Non-finite source or field samples raise a [coded error](https://margoengine.com/errors#water-tracers) without replacing the accepted parcel and ledger state.
 
+`TracerSolver.ensembleConcentration()` combines equally likely current or weather realizations advanced to the
+same time. It returns the cell-wise concentration mean and population standard deviation in kg/m³ and the fraction
+of realizations strictly above a threshold (default 0 kg/m³). Use the same cell size across worlds and give grid
+bounds in the first member's cell. A shared seed isolates differences in forcing. Use distinct seeds to include
+sampling variability. [de Aguiar et al. (2023), ocean ensemble forcing](https://doi.org/10.3389/fmars.2023.1122192)
+
+```ts
+import { TracerSolver } from 'margoengine/physics/tracers';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const members = [0, 1.2, 1.5].map((speed) => {
+  const tracer = new TracerSolver();
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, seed: 17 }).add(tracer, {
+    horizontalDiffusivity: 0, verticalDiffusivity: 0,
+    water: { medium: 'water', sample: () => ({ velocity: [speed, 0, 0], density: 1025, temperature: 285 }) },
+    sources: [{ material: 'dye', position: [0.25, -0.5, 0.5], rate: 60, stop: 1 / 60 }],
+  });
+  world.advance(60);
+  return tracer;
+});
+const ensemble = TracerSolver.ensembleConcentration(members, [0, -1, 0], [2, 0, 1], [2, 1, 1], 0.5);
+console.log([...ensemble.exceedance]); // [1 / 3, 2 / 3]
+```
+
 Attach an optional disposable `loadTracerRandomKernel({threads, signal})` to `randomKernel` for the parcel diffusion loop. The default is one participant. More participants use actual native workers in a runtime with shared Wasm memory. Draws still use each parcel’s slot and tick. The example keeps the kernel alive until its world finishes advancing.
 
 ```ts

@@ -2195,6 +2195,65 @@ export class TracerSolver implements Solver<TracerParams> {
   }
 
   /**
+   * Sample equally likely tracer runs at the same time. Give the bounds in the first member's origin cell
+   * and use the same cell size in every world. Results in grid order give concentration mean and population
+   * standard deviation in kg/m³ and the fraction of members strictly above `threshold` (default 0 kg/m³).
+   * Includes water and surface parcels, with the same binning as {@link TracerSolver.concentration}.
+   */
+  static ensembleConcentration(
+    members: readonly TracerSolver[],
+    min: readonly [number, number, number],
+    max: readonly [number, number, number],
+    cells: readonly [number, number, number],
+    threshold = 0,
+  ): { mean: Float64Array; deviation: Float64Array; exceedance: Float64Array } {
+    const first = members?.[0];
+    if (!(first instanceof TracerSolver) || !Number.isFinite(threshold) || threshold < 0)
+      throw tracerError(
+        'unsupported',
+        'Give at least one tracer run and a finite nonnegative concentration threshold.',
+      );
+    const base = first.concentration(min, max, cells).mass;
+    const mean = Float64Array.from(base);
+    const deviation = new Float64Array(base.length);
+    const exceedance = Float64Array.from(base, (concentration) => Number(concentration > threshold));
+    const cellSize = first.params.cellSize;
+    const [x, y, z] = first.host.cell;
+    for (let n = 1; n < members.length; n++) {
+      const member = members[n];
+      if (!(member instanceof TracerSolver))
+        throw tracerError('unsupported', 'Supply an initialized TracerSolver for every ensemble member.');
+      member.requireAccepted();
+      if (member.params.cellSize !== cellSize)
+        throw tracerError(
+          'unsupported',
+          'Tracer ensemble world cell sizes differ. Use the same cell size for every run.',
+        );
+      const [a, b, c] = member.host.cell;
+      const dx = (x - a) * cellSize;
+      const dy = (y - b) * cellSize;
+      const dz = (z - c) * cellSize;
+      const sample = member.concentration(
+        [min[0] + dx, min[1] + dy, min[2] + dz],
+        [max[0] + dx, max[1] + dy, max[2] + dz],
+        cells,
+      ).mass;
+      for (let i = 0; i < sample.length; i++) {
+        const value = sample[i]!;
+        const difference = value - mean[i]!;
+        mean[i]! += difference / (n + 1);
+        deviation[i]! += difference * (value - mean[i]!);
+        exceedance[i]! += Number(value > threshold);
+      }
+    }
+    for (let i = 0; i < mean.length; i++) {
+      deviation[i] = Math.sqrt(deviation[i]! / members.length);
+      exceedance[i]! /= members.length;
+    }
+    return { mean, deviation, exceedance };
+  }
+
+  /**
    * The concentration in the water on a grid of `cells` over the box from `min` to `max`, kg/m^3 (x fastest, then y, then
    * z), with the colour it gives the water: the mass-weighted colour of the material in each cell and its concentration.
    */

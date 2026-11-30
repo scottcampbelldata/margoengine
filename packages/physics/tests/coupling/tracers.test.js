@@ -39,6 +39,60 @@ const make = (rate = { num: 24, den: 1 }) =>
 test('TracerSolver: the same plume at 24, 30 and 60 frames a second', () => frameRateIndependent(make));
 test('TracerSolver: a seek equals a continuous run', () => seekEqualsContinuous(() => make()));
 
+test('SEA-15 concentrations and exceedance from independent current realizations replay across signed cells', () => {
+  const cell = [-900_000_000, 82, -43];
+  const makeRun = (speed, delta, cellSize = 64) => {
+    const tracer = new TracerSolver();
+    const origin = [cell[0] + delta, cell[1], cell[2]];
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, seed: 17, cellSize })
+      .add(tracer, {
+        cellSize,
+        horizontalDiffusivity: 0,
+        verticalDiffusivity: 0,
+        sources: [{ material: 'dye', position: [0.25 - delta * cellSize, -0.5, 0.5], rate: 60, stop: 1 / 60 }],
+        water: {
+          medium: 'water',
+          cell: origin,
+          sample: () => ({ velocity: [speed, 0, 0], density: 1025, temperature: 285 }),
+        },
+      })
+      .setCell('tracers', origin);
+    world.advance(1);
+    return { tracer, world, start: world.takeSnapshot().bytes };
+  };
+  const runs = [makeRun(0, 0), makeRun(1.2, 1), makeRun(1.5, -1)];
+  const members = runs.map(({ tracer }) => tracer);
+  const grid = [
+    [0, -1, 0],
+    [2, 0, 1],
+    [2, 1, 1],
+  ];
+  const read = () => TracerSolver.ensembleConcentration(members, ...grid, 0.5);
+  for (const { world } of runs) world.advance(60);
+  const result = read();
+  const hashes = runs.map(({ world }) => world.hash());
+  for (const { tracer } of runs) assert.equal(tracer.budget.water, 1);
+  assert.deepEqual([...result.exceedance], [1 / 3, 2 / 3]);
+  for (let i = 0; i < 2; i++) {
+    assert.ok(Math.abs(result.mean[i] - result.exceedance[i]) < Number.EPSILON);
+    assert.ok(Math.abs(result.deviation[i] - Math.sqrt(2) / 3) < Number.EPSILON);
+  }
+  for (const { world, start } of runs) {
+    world.restoreSnapshot(start);
+    world.advance(60);
+  }
+  assert.deepEqual(read(), result);
+  assert.deepEqual(
+    runs.map(({ world }) => world.hash()),
+    hashes,
+  );
+  assert.throws(() => TracerSolver.ensembleConcentration([], ...grid), { code: 'unsupported' });
+  assert.throws(() => TracerSolver.ensembleConcentration(members, ...grid, -1), { code: 'unsupported' });
+  assert.throws(() => TracerSolver.ensembleConcentration([members[0], makeRun(0, 0, 128).tracer], ...grid), {
+    code: 'unsupported',
+  });
+});
+
 test('SEA-15 real tail momentum returns through the water and carries a conservative dye parcel', async (t) => {
   const dt = 1 / 60;
   const density = 1000;
