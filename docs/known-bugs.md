@@ -200,7 +200,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   paced motor keeps its ease about the joint (f47a927e6b's DYN-03 change). Regression: `motor-joint.test.js`,
   `next-cone-motor.test.js` and `joint-motor-frequency.test.js`, 13 of 13 with `next-joint-limits.test.js`.
 
-### Open 2026-11-29: limits on two turns of a ball joint read as quaternion parts no longer stop there, since its turns became exact swing and twist (KB-PHYS-BALLLIMITREAD1, physics kernel, needs a maintainer decision)
+### Fixed 2026-11-29: limits on two turns of a ball joint read as quaternion parts no longer stop there, since its turns became exact swing and twist (KB-PHYS-BALLLIMITREAD1, physics kernel tests)
 
 - **Repro:** `packages/physics/tests/next-joint-limits.test.js` "limits on two axes hold both at once, and a free third
   turns freely": `Y stops at its edge: 0.1896 is not within 0.03 of 0.1494`. Fails on main from 4343dd92ab ("a ball
@@ -220,6 +220,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   here. Owner: DYN-03 (Claude (laptop)).
 - **Ruling (manager, 2026-11-30):** the test is wrong. It should read the same swing and twist measures the limit enforces,
   with a guard that a joint pushed 10 percent past its limit still fails. The fix is the DYN-03 owner's.
+- **Fix (bug lane 3, 2026-11-29):** the test reads the twist 2 atan2(q.x, q.w) and the swing's rotation vector, as
+  `swing_twist_rows` does, and holds each within 0.02 rad of the 0.3 rad edge. A new case checks the measures on known
+  swing-times-twist turns (to 1e-6) and that 0.33 rad, 10 percent past the edge, misses that stop. Regression:
+  `packages/physics/tests/next-joint-limits.test.js`.
 
 ### Open 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel, needs a maintainer decision)
 
