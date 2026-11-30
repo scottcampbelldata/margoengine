@@ -1065,9 +1065,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   into shards. Cause, measured: at the front overlap and the collar the coat has sheets between the two shells (vertex
   93,203 and its neighbour 92,328 at the front hem lie 2.5 cm from the over panel and 2.4 cm from the under panel); a
   local test (facing, the shell behind, a 3 cm band along the mesh) binds neighbours of one sheet to different panels,
-  and the stride pulls them apart. Next: bind each vertex off the layer only to cloth triangles connected to the piece
-  of the layer it is joined to along the mesh (a geodesic consistency on the cloth, about 3 to 4 h), and count the growing edges
-  on the real coat before rendering.
+  and the stride pulls them apart.
+- **Tried 2026-11-29, not landed: the one-layer cloth bound by the garment's connectivity.** On top of the one-layer
+  cloth: (1) each vertex off the layer takes the region of the layer nearest it along the mesh (an unbounded Dijkstra
+  from the layer) and may ride only cloth triangles within its mesh distance (times 1.25, plus two spacings) of that
+  region along the cloth's own edges; (2) where two cloth regions are joined along the mesh by a path much shorter than
+  their path along the cloth (the back vent's flaps, the front overlap's facing, the collar's stand: 410 pairs on the
+  coat), the cloth gets a stitch edge between them (`SoftBodyDesc.addEdges`); (3) a vertex whose mesh neighbour rides a
+  triangle sharing no particle with its own takes that triangle when it lies within 1 cm as close (3 passes). The same
+  30 degree stride, drawn edges growing more than 2 cm: one-layer 6,809 (worst 42 cm); with (1) 6,229 (43.5 cm); with
+  (1)+(2) on the lining only 5,157 (16.7 cm), on every region pair 4,377 (16.9 cm); with (3) 4,314 (16.6 cm). Both shells
+  sampled, on main: 2,012 (9.5 cm). So the bound does not beat main and nothing is landed; the frames were not rendered.
+  Measured on the 4,314: nearly all lie on the hem ring (0.4 to 0.55 m up), where main also fails most (418 at the centre
+  back of the hem against 620); 1,332 pairs ride cloth triangles sharing no particle and 1,638 have an offset over 5 mm
+  from their triangle, so a 1 to 3 cm lining or band offset turned by a folding cloth triangle grows its edges where
+  main's two sheets, each vertex on its own sheet, do not. The one-layer route is set aside: the next try keeps both
+  shells sampled (main) and fixes the fold at the hem band itself, for example the hem's band and the lining's bottom
+  row joined to the shell by stitch edges so the two sheets cannot part.
 
 ### Open 2026-11-29, sleeves fixed: a Character Creator coat holds the air it was modelled with at the waist (KB-CLOTH-PUFF1, humans cloth)
 
