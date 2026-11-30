@@ -483,6 +483,8 @@ impl World {
         }
         // Damping's second half, on the speeds the relaxing passes have just made consistent at the moved poses.
         self.damp_speeds(0.5 * h);
+        // The joints' impulses of this substep are final: into their step's sums.
+        self.tally_step(substep == 0);
         self.solve_impacts(substep as usize);
         self.end_strikes(&shifts);
         self.project_multibodies();

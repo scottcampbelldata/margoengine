@@ -1924,9 +1924,22 @@ export class Physics implements EnginePlugin, BodyOwner {
     clearMultibody(this.kernel, multibody);
     multibody.markRemoved();
   }
-  /** @internal The length of one substep, over which a joint's impulses are taken. */
+  /** @internal The length of one substep of the world. */
   get substepLength(): number {
     return this.fixedTimestep / this.kernel.substeps;
+  }
+  /**
+   * @internal The length of the last substep of the island `body` (a body row) stepped in: the world's substeps plus the extra
+   * its island asked for, cut 2^level finer by its adaptive level, as the kernel takes a joint's break loads (joints.rs).
+   */
+  islandSubstepLength(body: number): number {
+    const { kernel } = this,
+      columns = kernel.columns,
+      level = kernel.adaptiveIslands ? columns.substepLevel[body]! : 0,
+      extra = columns.substepExtra[body]!;
+    return extra === 0
+      ? this.substepLength / 2 ** level
+      : this.fixedTimestep / ((kernel.substeps + extra) * 2 ** level);
   }
   /** @internal */
   holdsMultibody(joint: PhysicsJoint): boolean {

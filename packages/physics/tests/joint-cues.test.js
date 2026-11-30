@@ -193,3 +193,22 @@ function sampleRef(times, values, t) {
     (s ** 3 - s ** 2) * d * m(i + 1)
   );
 }
+
+test("a joint's force is its island's, at the substeps the island steps at", () => {
+  // A 10 kg block hung from a fixed body by a fixed joint, its island asked for 28 substeps on top of the world's 4: the
+  // joint carries its weight. Its impulses are per substep of the island, 32 a step: read over the world's 4 the force
+  // came out an eighth of the weight.
+  for (const extra of [0, 28]) {
+    const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60, substeps: 4 }),
+      anchor = physics.addBody(null, { type: 'fixed', position: [0, 2, 0], colliders: [] }),
+      block = physics.addBody(null, {
+        position: [0, 1, 0],
+        colliders: { shape: 'box', halfExtents: [0.1, 0.1, 0.1], mass: 10 },
+      });
+    block.additionalSubsteps = extra;
+    const joint = physics.addJoint(anchor, block, { type: 'fixed', anchorA: [0, -1, 0] });
+    for (let k = 0; k < 60; k++) physics.step(1 / 60);
+    assert.ok(Math.abs(joint.force[1] - 98.1) < 0.5, `${extra} extra substeps: ${joint.force[1]} N against 98.1`);
+    physics.dispose();
+  }
+});

@@ -1367,6 +1367,10 @@ export class KernelWorld {
     this.api.body_set_enabled(body, enabled ? 1 : 0);
   }
   /** The solver settings, with the defaults and units {@link KernelWorld.setSolver} documents. */
+  /** Whether islands step one at a time at their own adaptive levels (`islandMajor` and `adaptiveSubsteps` both on). */
+  get adaptiveIslands(): boolean {
+    return this.api.world_solver(26) !== 0 && this.api.world_solver(27) !== 0;
+  }
   get solver(): Required<KernelSolverOptions> {
     const read = (index: number): number => this.api.world_solver(index);
     return {

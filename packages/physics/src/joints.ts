@@ -315,6 +315,10 @@ export interface JointOwner {
   readonly kernel: KernelWorld;
   /** The length in seconds of one substep of a step, which the solver's impulses are over. */
   readonly substepLength: number;
+  /** Seconds a step. */
+  readonly fixedTimestep: number;
+  /** The length of the last substep of the island a body row stepped in. */
+  islandSubstepLength(body: number): number;
   removeJoint(joint: PhysicsJoint): void;
   /** True for a joint that a multibody holds, which `flip` leaves alone. */
   holdsMultibody(joint: PhysicsJoint): boolean;
@@ -425,16 +429,33 @@ export class PhysicsJoint {
   get torque(): [number, number, number] {
     return this.load(3);
   }
-  private load(first: number): [number, number, number] {
+  /**
+   * The force the joint applied to `bodyB` averaged over the last step, in newtons in the world's axes: its impulse over the
+   * step (every substep's) over the step's length. Under a steady load it is `force`; under a blow that the joint takes up
+   * within a step of many substeps it holds the blow, where `force`, the last substep's, may read almost nothing.
+   */
+  get stepForce(): [number, number, number] {
+    return this.load(0, true);
+  }
+  /** The couple the joint applied to `bodyB` averaged over the last step, in newton metres about the anchor (see `stepForce`). */
+  get stepTorque(): [number, number, number] {
+    return this.load(3, true);
+  }
+  private load(first: number, step = false): [number, number, number] {
     this.live();
     const { row } = this,
       columns = this.owner.kernel.columns,
-      h = this.owner.substepLength;
+      // The impulses are those of the last substep of the joint's island, which may step finer than the world; or the
+      // step's, summed over its substeps.
+      h = step
+        ? this.owner.fixedTimestep
+        : this.owner.islandSubstepLength((this.bodyA.type === 'dynamic' ? this.bodyA : this.bodyB).row);
     const sum = (k: number): number =>
-      (columns[`jointImpulse${first + k}`][row] +
-        columns[`jointLockP${first + k}`][row] +
-        columns[`jointMotor${first + k}`][row]) /
-      h;
+      (step
+        ? columns[`jointStep${first + k}`][row]
+        : columns[`jointImpulse${first + k}`][row] +
+          columns[`jointLockP${first + k}`][row] +
+          columns[`jointMotor${first + k}`][row]) / h;
     if (columns.jointFlags[row] & JOINT_DISTANCE) {
       // A rope's or a spring's one row acts along the line between the anchors, and nothing turns.
       if (first !== 0) return [0, 0, 0];

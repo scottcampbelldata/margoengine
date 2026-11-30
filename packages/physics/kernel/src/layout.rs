@@ -653,6 +653,14 @@ columns! {
     JOINT_MOTOR_3 f32 Joint,
     JOINT_MOTOR_4 f32 Joint,
     JOINT_MOTOR_5 f32 Joint,
+    // The impulse each row applied over the step, its substeps' summed (`tally_step`): over the step's length, the row's
+    // mean force or torque in the step, so a load that peaks inside a step of many substeps is read, not only the last one's.
+    JOINT_STEP_0 f32 Joint,
+    JOINT_STEP_1 f32 Joint,
+    JOINT_STEP_2 f32 Joint,
+    JOINT_STEP_3 f32 Joint,
+    JOINT_STEP_4 f32 Joint,
+    JOINT_STEP_5 f32 Joint,
     // The angle of a joint with one free turning axis, counted past a whole turn.
     JOINT_ANGLE f32 Joint,
     // The load that breaks the joint, in newtons along its linear rows and newton metres about its angular rows; zero never.

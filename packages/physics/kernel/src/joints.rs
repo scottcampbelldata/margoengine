@@ -1740,6 +1740,19 @@ impl World {
         }
     }
 
+    /// Adds each joint of the window's impulses of this substep (its rows' own, its locks' and its motors') to its step's sum,
+    /// first clearing the sum on the step's first substep.
+    pub(crate) fn tally_step(&mut self, first: bool) {
+        for i in self.window.joints.0..self.window.joints.1 {
+            let row = self.uu(SOLVE_JOINTS, i) as usize;
+            for k in 0..6 {
+                let now = self.s(JOINT_IMPULSE_0 + k, row) + self.s(JOINT_LOCK_P_0 + k, row) + self.s(JOINT_MOTOR_0 + k, row);
+                let sum = if first { now } else { self.s(JOINT_STEP_0 + k, row) + now };
+                self.set_s(JOINT_STEP_0 + k, row, sum);
+            }
+        }
+    }
+
     /// Applies the impulses in six columns from `column`.
     fn carry(&mut self, column: usize) {
         for i in self.window.joints.0..self.window.joints.1 {

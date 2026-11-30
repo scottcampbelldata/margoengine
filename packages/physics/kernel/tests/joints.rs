@@ -1376,3 +1376,25 @@ fn a_welded_figure_stands_still_on_its_foot() {
     assert!(moved < 1e-4, "the foot moved {moved} m");
     assert!(fastest < 1e-3, "the foot ran at {fastest} m/s");
 }
+
+#[test]
+fn a_joints_step_sum_is_the_impulse_it_applied_over_the_step_a_weight_steadily_and_a_blow_within_the_step() {
+    // A 10 kg point hung from a fixed body: each step the joint holds it by m g dt, summed over the step's substeps; its last
+    // substep alone is m g h. A body set moving at 2 m/s along the joint's line is stopped by the joint within the step: the
+    // step's sum holds the whole m v, where the last substep's impulse is near nothing.
+    let mut w = world(4);
+    let top = anchor(&mut w);
+    let body = point(&mut w, v3(0.0, -1.0, 0.0), 10.0, 1.0);
+    let joint = spherical(&mut w, top, body, v3(0.0, -1.0, 0.0), v3(0.0, 0.0, 0.0));
+    for _ in 0..60 {
+        w.step(DT);
+    }
+    let row = joint as usize;
+    let sum = |w: &World| (0..3).map(|k| w.s(JOINT_STEP_0 + k, row) as f64).map(|x| x * x).sum::<f64>().sqrt();
+    let weight = 10.0 * G * DT as f64;
+    assert!((sum(&w) - weight).abs() < 1e-3 * weight, "held by {} N s a step against {weight}", sum(&w));
+    w.set_v(LINEAR_X, body as usize, v3(0.0, -2.0, 0.0));
+    w.step(DT);
+    let blow = sum(&w) - weight;
+    assert!((blow - 20.0).abs() < 0.02 * 20.0, "the blow: {blow} N s against 20");
+}
