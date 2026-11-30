@@ -10,6 +10,8 @@ export function installDemoLoadAudit() {
     principalScenePresentedOpportunity: null,
     principalSceneCorrelation: null,
   });
+  // Init scripts also run in documents with no WebGPU, such as Firefox's first blank page (KB-DEMO-STREAMCHECKS1).
+  if (typeof GPUCanvasContext === 'undefined') return;
   const textures = new WeakSet(),
     views = new WeakSet(),
     encoders = new WeakMap(),

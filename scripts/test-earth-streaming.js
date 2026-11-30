@@ -89,7 +89,8 @@ try {
           const name = new URL(route.request().url()).pathname.match(/earth-(\w+)-mobile/)[1];
           return route.fulfill({ path: 'packages/creative/examples/earth/assets/' + lowToHigh[name] });
         });
-      await page.goto(url);
+      // A fresh page starts on the light tier (@margoengine/quality); the desktop modes check full-tier streaming.
+      await page.goto(mobile ? url : url + '?quality=high');
       await page.waitForFunction(() => window.earthDemo && demoLoad.principalScenePresentedOpportunity > 0);
       const initial = await page.evaluate(() => {
         const d = earthDemo;

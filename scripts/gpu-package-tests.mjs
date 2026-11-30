@@ -59,7 +59,8 @@ export const ROOT = {
   'modern:test:usdz:browser': 'USDZ textures and the file-picker demo',
   'modern:test:postfx:browser': 'DOF and tonemapping pixels',
   'test:docs:browser': 'README quickstart and the task guides, run as written',
-  'test:docs:browser:slow-readback': 'the guides that pick, with every GPU readback 900 ms late (a GPU behind the page)',
+  'test:docs:browser:slow-readback':
+    'the guides that pick, with every GPU readback 900 ms late (a GPU behind the page)',
   'test:modules:browser': 'Margo modules and FBX playback',
   'test:catalog:browser': 'catalog layout, clicks and clipboard',
   'test:lifecycle:browser': 'background tab, no WebGPU, fractional zoom and device loss on the stage and React',
@@ -85,6 +86,12 @@ export const ROOT = {
     'the side-by-side migration examples: each draws, moves, picks and post-processes as it says, with no errors',
   'test:storm-light':
     'the Storm Light example: production build, a lit night first frame, the Storm slider, reduced motion, phone, missing model',
+  'test:earth-streaming':
+    'the Earth example streams full maps after its first picture: atomic upgrade, failed detail, pagehide, phone, full tier',
+  'test:afterlight-streaming':
+    'the Afterlight sandbox world first, detail after: water reflection, particle tier, failed detail, pagehide, phone',
+  'test:last-tram-rain:browser':
+    'the Last Tram rain shot at 4x MSAA: two stills of one frame identical (KB-WEATHER-RAINREPEAT1)',
   'test:shot':
     'the shot tool: two renders of a small scene identical, the shot clock and seed, GPU readbacks settled, a leak caught',
 };

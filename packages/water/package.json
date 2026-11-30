@@ -170,6 +170,7 @@
     "test:gpu:spring-film": "cd ../.. && node packages/water/test/spring-film.browser.mjs && node packages/water/test/spring-film.browser.mjs --compat",
     "test:gpu:glacier-calving-film": "cd ../.. && node packages/water/test/glacier-calving-film.browser.mjs && node packages/water/test/glacier-calving-film.browser.mjs --compat",
     "prepack": "npm run build",
+    "test:gpu:see-through": "cd ../.. && node scripts/run-with-timeout.mjs --max=3 -- node packages/water/test/see-through.browser.mjs",
     "test:gpu:preview": "node test/caustics-preview.browser.mjs && node test/underwater-preview.browser.mjs"
   }
 }

@@ -45,9 +45,11 @@ try {
       page.on('pageerror', (error) => errors.push(error.message));
       await page.addInitScript(installDemoLoadAudit);
       await page.addInitScript(() => {
+        window.afterlightReflectionDispatches = 0;
+        // Firefox's first blank page has no WebGPU (KB-DEMO-STREAMCHECKS1).
+        if (typeof GPUDevice === 'undefined') return;
         const pipelines = new WeakMap(),
           selected = new WeakMap();
-        window.afterlightReflectionDispatches = 0;
         const create = GPUDevice.prototype.createComputePipeline;
         GPUDevice.prototype.createComputePipeline = function (descriptor) {
           const pipeline = create.call(this, descriptor);
@@ -82,7 +84,8 @@ try {
           else await route.continue();
         },
       );
-      await page.goto('http://127.0.0.1:5198/');
+      // A fresh page starts on the light tier (@margoengine/quality); the desktop modes check full-tier streaming.
+      await page.goto(mobile ? 'http://127.0.0.1:5198/' : 'http://127.0.0.1:5198/?quality=high');
       await page.waitForFunction(() => window.afterlightStartup?.phase === 'principal', null, { timeout: 60000 });
       await page.waitForFunction(() => window.demoLoad.principalScenePresentedOpportunity > 0);
       hardware ??= await page.evaluate(async () => {
@@ -123,7 +126,8 @@ try {
       assert.equal(principal.explorerParts, 14);
       assert.equal(principal.geometryMeshes, 15);
       assert.equal(principal.terrainTriangles, mobile ? 18_432 : 73_728);
-      assert.equal(principal.waterSegments, mobile ? 64 : 256);
+      // 256 on every tier: 64 segments over 400 m filter the authored 7.7-17 m waves almost flat (83628bdd01).
+      assert.equal(principal.waterSegments, 256);
       assert.equal(principal.spray, true);
       await writeFile(
         `test-results/afterlight-first-reflection-${mode}.json`,

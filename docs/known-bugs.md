@@ -2208,18 +2208,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open:** those two touch steps need a Firefox input route (WebDriver BiDi input.performActions with touch pointers,
   which Playwright does not expose). Neither check is in a release chain. modern-grass passes on Edge 158.
 
-### Open 2026-11-29: the afterlight and earth streaming checks no longer match their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
+### Fixed 2026-11-29: the afterlight and earth streaming checks no longer matched their demos (KB-DEMO-STREAMCHECKS1, scripts; found by KB5076)
 
-- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` fails "'mobile' !== 'preview'";
-  `node scripts/test-afterlight-streaming.js` fails "'100000' !== '1000000'". With the desktop modes asking for
-  `?quality=high`, earth then fails "Atomic upgrade changed the final full-map rendering" and afterlight
-  "256 !== 64" on its water segments.
-- **Cause:** partly known: a page that has measured nothing starts on the light quality tier (@margoengine/quality),
-  and neither check asks for the full one. The two later differences are not yet traced.
-- **Also:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
+- **Repro:** Edge 158 and Firefox 161: `node scripts/test-earth-streaming.js` failed "'mobile' !== 'preview'";
+  `node scripts/test-afterlight-streaming.js` failed "'100000' !== '1000000'", then "256 !== 64" on the phone's water
+  segments; on native Firefox both then failed on "GPUCanvasContext is not defined" from their init scripts.
+- **Cause:** the checks drifted, not the demos (earth unchanged since 2026-10-24). (1) A fresh page starts on the light
+  tier (@margoengine/quality, by design since 2026-10-14), which earth reads as its phone path and which picks 100k
+  particles, and neither check asked for the full tier its desktop modes assert. (2) The sandbox uses 256 water
+  segments on every tier since 83628bdd01 (64 segments flattened the authored waves); the check still wanted 64 on
+  phones. (3) The shared load audit (`scripts/demo-load-audit.js`) and afterlight's dispatch counter patched WebGPU
+  prototypes in every document, and Firefox's first blank page has none. (4) No package.json script named either
+  check, so no gate ran them.
+- **Fix:** the desktop modes open with `?quality=high`; the water assertion is 256 everywhere; both init scripts return
+  where WebGPU is absent; `test:earth-streaming` and `test:afterlight-streaming` are root suites in
+  `scripts/gpu-package-tests.mjs`. Both pass on Edge 158 and native Firefox 161.0 (RTX A6000). The same change
+  registers two suites the registration test found unrun: `test:last-tram-rain:browser` (5ad355064c) as a root suite
+  and water's `see-through.browser.mjs` (80f84a3ee8) as `test:gpu:see-through`.
+- **Regression:** tests/demo-streaming-checks.test.js (the audit in a document with no WebGPU; both checks registered
+  and pinning the full tier); tests/gpu-browser-registration.test.js.
+
+### Open 2026-11-29: the gameplay sandbox phone page reads the wrong pixel ratio on Firefox (KB-SANDBOX-FFDPR1, examples; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
   phone page's effective device pixel ratio (line 177); not yet run on Edge.
-- **Open:** neither streaming script is named by any package.json script, so no gate ran them (the sandbox check is
-  its package's `test:browser`). Trace the differences, then add the checks to a chain.
+- **Cause:** not traced (split from KB-DEMO-STREAMCHECKS1).
 
 ### Open 2026-11-29: the buoyancy check once saw no picture change after a seek on Firefox (KB-FF-BUOYSEEK1, water test; found by KB5076)
 
