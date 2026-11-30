@@ -480,16 +480,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   under it, and the worst of 24 drawn stretches missed by 0.71 flame lengths. `Flame` `relief` stands the zone on an 8
   by 8 grid of the ground over the plane and `FireFront` fills it from its ground: the worst miss falls to 0.10 flame
   lengths (`test/flame-relief.test.js`).
-- **Cause of the cut: open.** The town-street still with `relief` keeps the cut and the strip (a flat band with slanted
-  ends, in the flame coverage mask, below a band of uncovered ground). The volume that draws it is not yet named: the
-  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. The page's
-  dump of every volume (0.95 s) puts the left flame on the house flame at (-1374, 878.1, 58), 19 to 27 m from the
-  camera. Building flames had no `relief` (their base on the lot centre's height); they now take it too, over the
-  share of the lot they burn on (`test/flame-relief.test.js`, burning building). The strip stays: the ground under
-  it is 14 to 15 m away and smooth (the `distance` probe has no step between the cut and the strip), nearer than any
-  house volume, and it stays with the flames' ground glow off. So something draws flame over ground nearer than the
-  volume: a second, offset draw of the same flame, or a ray end read from a different depth. Next: the strip's
-  rows in a still with the camera held, the flame pass's depth source and viewport against the scene's.
+- **Strip: fixed (2026-11-30).** The flame's ray ended at its ground (plane or relief) only when it met the ground
+  inside the box. A ray that met the ground before reaching the box (a low camera: the town-street eye stands 1.4 m
+  over the house flame's base) entered the box underground and marched it all, through the flame's skirt below its
+  foot (density to 0.15 flame lengths under the plane), so the flame was drawn on nearer ground as a strip under the
+  band of uncovered ground. Such a ray now marches nothing (`rayOf` in `src/flame.ts`). Proof:
+  `test/flame-check.mjs` step `buried` (847 flame pixels under the ground line before, 0 after).
+- **The cut itself** is where the ray meets the flame's ground in the box: the foot of a flame on a plane or relief.
 - **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.

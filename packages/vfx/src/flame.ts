@@ -825,6 +825,9 @@ fn rayOf(i:Out,margin:f32,top:f32,glow:bool)->Ray {
     var tg=(floor-r.o.y)/r.d.y;
     for(var k=0;k<4;k++){let p=r.o+r.d*tg;tg=(floor+reliefAt(p.x+u.shape.z*p.y,p.z+u.shape.w*p.y)-r.o.y)/r.d.y;}
     if(tg>max(enter,0.0)&&tg<end){end=tg;ground=tg;}
+    // A ray that meets the ground before the box is underground inside it: it shows nothing (KB-VFX-FLAMELOOK1). It
+    // marched the box under the plane and drew the flame's skirt below its foot as a strip over the nearer ground.
+    else if(tg>0.0&&tg<=max(enter,0.0)){end=max(enter,0.0);}
   }
   r.span=vec4f(max(enter,0.0),end,ground,select(0.0,1.0,mine&&end>max(enter,0.0)));
   return r;

@@ -315,6 +315,20 @@ window.check.stand=async function(){
  const level=await run(0),slope=await run(0.3);
  return {level:level.pixels,slope:slope.pixels,errors:[...level.errors,...slope.errors]};
 };
+// - buried (KB-VFX-FLAMELOOK1, the strip of the town-street shot): a camera 1.4 m over a flame's ground looking level at
+//   a 10 m flame 26 m away, nothing else drawn. A ray under the row where the ground meets the box's nearest face meets
+//   the ground before it reaches the box: it is underground from there on and shows no flame. Before the fix such a ray
+//   marched the whole box under the plane and drew the flame's skirt below its foot as a strip.
+window.check.buried=async function(){
+ const w=512,h=384,s=await bigScene({position:[0,1.4,26],target:[0,1.4,0]},w,h,true),
+  flame=Big.attach(s.e,{position:[0,0,0],length:10,footprint:[8.4,8.4],glow:0}),cov=watchFlameCoverage(s.e);
+ await frames(s,30);const m=await readMask(s.e,cov.texture);
+ // The box's nearest face stands footprint/2 + 0.2 L + 0.3 of the narrower footprint side in front of the centre: 8.75 m.
+ const near=26-(4.2+0.2*10+0.3*8.4),f=1/Math.tan(Math.PI/6),line=Math.ceil((1+(1.4/near)*f)/2*h);
+ let above=0,below=0,lowest=-1;
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++)if(m[y*w+x]>0){if(y>line+1){below++;lowest=Math.max(lowest,y);}else above++;}
+ const out={above,below,line,lowest,errors:s.errs};cov.dispose();flame.dispose?.();s.e.dispose();return out;
+};
 // - scene: a flame over the scene's own captured depth (PostStack.depthTexture) and in fog draws with no GPU error, its
 //   depth pass included (KB-SCENES-TUNNELGPU1), and a wall between the camera and the flame still hides it.
 window.check.scene=async function(){

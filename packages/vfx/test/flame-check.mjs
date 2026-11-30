@@ -50,6 +50,13 @@ try {
     assert.ok(r.hidden < 0.05 * r.open, `a wall in front hides it: ${JSON.stringify(r)}`);
     console.log(`ok flame over a captured depth in fog: ${r.open} flame pixels, ${r.hidden} behind a wall`);
   });
+  await step('buried', async () => {
+    const b = await page.evaluate(() => window.check.buried());
+    assert.deepEqual(b.errors, []);
+    assert.ok(b.above > 500, `the flame shows: ${JSON.stringify(b)}`);
+    assert.equal(b.below, 0, `no flame under the ground line (row ${b.line}): ${JSON.stringify(b)}`);
+    console.log(`ok flame buried: ${b.above} flame pixels, none under the ground line at row ${b.line}`);
+  });
   await step('look', async () => {
     const l = await page.evaluate(() => window.check.look());
     assert.deepEqual(l.errors, []);
