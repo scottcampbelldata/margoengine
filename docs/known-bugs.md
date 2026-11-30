@@ -2485,11 +2485,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** tests/demo-streaming-checks.test.js (the audit in a document with no WebGPU; both checks registered
   and pinning the full tier); tests/gpu-browser-registration.test.js.
 
-### Open 2026-11-29: the gameplay sandbox phone page reads the wrong pixel ratio on Firefox (KB-SANDBOX-FFDPR1, examples; found by KB5076)
+### Fixed 2026-11-29: the gameplay sandbox check asked for phone pixels the quality tier no longer gives (KB-SANDBOX-FFDPR1, examples; found by KB5076)
 
-- **Repro:** native Firefox 161.0, `examples/gameplay-sandbox` `node test/shared.browser.mjs` fails "1 !== 2" on the
-  phone page's effective device pixel ratio (line 177); not yet run on Edge.
-- **Cause:** not traced (split from KB-DEMO-STREAMCHECKS1).
+- **Repro (before):** `examples/gameplay-sandbox` `node test/shared.browser.mjs` failed "1 !== 2" on the phone page's
+  effective device pixel ratio, on native Firefox 161.0 and on Edge alike, so not a Firefox defect.
+- **Cause:** the check was stale, not the page. `@margoengine/quality` caps the phone tier at a pixel ratio of 1
+  (`globalThis.margoLow = 1`, its README, since c375bdf81a on 2026-10-17); the check still asked for 2, and as it
+  failed there it never reached three later expectations that had gone stale too: the light at 18:00 is the sun's
+  beam plus the twilight glow (KB-TWILIGHT1), not the moon, and the moon's light is its 0.6 intensity under the
+  scene's 0.38 cloud cover (`cloudTransmittance`, 0.5832), not 0.6. On native Firefox the phone part also could not
+  run: it emulates no touch (`maxTouchPoints` 0, `tap()` sends no click), has no CDP session, and the MSAA audit's
+  init script threw "GPUDevice is not defined" in documents without WebGPU.
+- **Fix:** the check asks for the documented values (DPR 1 buffers; at dusk and dawn a light above the horizon in
+  the sun's vertical plane, the moon's direction once the sun is down; the moon's 0.6 times `cloudTransmittance(0.38)`
+  exactly); where there is no touch emulation the mouse drives the sticks' pointer events (Chromium keeps real touch);
+  its init scripts patch WebGPU only where it exists, and the MSAA audit must have seen textures, pipelines and passes,
+  so its zero counts are not an empty audit's. Passes on native Firefox 161.0 and Edge. Regression:
+  `examples/gameplay-sandbox/test/shared.browser.mjs`. Not run by local CI, which is how it went stale for six weeks.
 
 ### Open 2026-11-29: the buoyancy check once saw no picture change after a seek on Firefox (KB-FF-BUOYSEEK1, water test; found by KB5076)
 

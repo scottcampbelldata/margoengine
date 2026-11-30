@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import { build, preview } from 'vite';
 import { resolve } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { launchBrowser } from '../../../scripts/lib/browser.mjs';
+import { launchBrowser, resolveBrowser } from '../../../scripts/lib/browser.mjs';
 import { closeAll } from '../../../scripts/support/shutdown.mjs';
 import { firefoxMediaPrefs } from '../../../scripts/support/media.js';
+import { cloudTransmittance } from '@margoengine/sky/moonlight';
 
 const root = resolve(import.meta.dirname, '..'),
   output = resolve(root, '../../test-results/gameplay-sandbox/shared-modules');
@@ -93,6 +94,8 @@ try {
       '#include <metal_stdlib>\n'.repeat(300) +
       'error: test compiler failure at the end';
     await failed.addInitScript((message) => {
+      // Init scripts also run in documents without WebGPU (Firefox exposes none there): patch only where it exists.
+      if (typeof GPUDevice === 'undefined') return;
       GPUDevice.prototype.createComputePipeline = () => {
         throw new Error(message);
       };
@@ -131,6 +134,7 @@ try {
   });
   try {
     await mobile.addInitScript(() => {
+      if (typeof GPUDevice === 'undefined') return;
       const audit = (window.msaaAudit = { textures: [], pipelines: [], passes: [] });
       for (const name of ['createTexture', 'createRenderPipeline', 'createRenderPipelineAsync']) {
         const create = GPUDevice.prototype[name];
@@ -167,24 +171,29 @@ try {
         buffer: [canvas.width, canvas.height],
         dpr: devicePixelRatio,
         effectiveDpr: canvas.width / canvas.clientWidth,
+        // The audit saw the frame's GPU work, so the zero counts below are not an empty audit's.
+        audited: [audit.textures.length, audit.pipelines.length, audit.passes.length],
         multisampledTextures: audit.textures.filter((n) => n !== 1).length,
         multisampledPipelines: audit.pipelines.filter((n) => n !== 1).length,
         resolves: audit.passes.flat().filter((a) => a?.resolve).length,
         discardedColors: audit.passes.flat().filter((a) => a?.store !== 'store').length,
       };
     });
-    assert.equal(report.mobile.dpr, 3);
-    assert.equal(report.mobile.effectiveDpr, 2);
-    assert.deepEqual(
-      report.mobile.buffer,
-      report.mobile.css.map((n) => n * 2),
+    assert.ok(
+      report.mobile.audited.every((n) => n > 0),
+      `The MSAA audit saw textures, pipelines and passes: ${report.mobile.audited}`,
     );
+    assert.equal(report.mobile.dpr, 3);
+    // The phone tier caps the pixel ratio at 1 (`globalThis.margoLow = 1`, packages/quality/README.md, since c375bdf81a);
+    // this check still asked for 2 (KB-SANDBOX-FFDPR1).
+    assert.equal(report.mobile.effectiveDpr, 1);
+    assert.deepEqual(report.mobile.buffer, report.mobile.css);
     for (const key of ['multisampledTextures', 'multisampledPipelines', 'resolves', 'discardedColors'])
       assert.equal(report.mobile[key], 0, key);
     assert.equal(await mobile.locator('#particles').inputValue(), '100000');
     assert.equal(await population(mobile), 100_000, 'Phone starts with the lighter particle tier');
     report.checks.push(
-      'iPhone UA at DPR 3 uses DPR 2 buffers, only 1x textures/pipelines, stored color and zero resolves',
+      'iPhone UA at DPR 3 uses DPR 1 buffers (the phone tier), only 1x textures/pipelines, stored color and zero resolves',
     );
     for (const count of [0, 100_000, 500_000, 1_000_000]) {
       await mobile.locator('#particles').selectOption(String(count));
@@ -193,26 +202,39 @@ try {
     }
     await mobile.locator('#wireframe').check();
     await mobile.locator('#wireframe').uncheck();
-    await mobile.locator('#explore').tap();
+    // Native Firefox emulates no touch (maxTouchPoints 0, and tap() sends no click) and has no CDP session: there the
+    // mouse drives the same pointer events the sticks read (KB-SANDBOX-FFDPR1). Chromium keeps real touch input.
+    const touches =
+        resolveBrowser().engine === 'chromium' && (await mobile.evaluate(() => navigator.maxTouchPoints)) > 0,
+      press = (selector) => (touches ? mobile.locator(selector).tap() : mobile.locator(selector).click());
+    await press('#explore');
     assert.equal(await mobile.locator('#touch-controls').isVisible(), true);
-    const stick = await mobile.getByRole('group', { name: 'look touch stick' }).boundingBox(),
-      touch = await mobile.context().newCDPSession(mobile);
+    const stick = await mobile.getByRole('group', { name: 'look touch stick' }).boundingBox();
     const x = stick.x + stick.width / 2,
       y = stick.y + stick.height / 2;
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
-    await touch.send('Input.dispatchTouchEvent', {
-      type: 'touchMove',
-      touchPoints: [{ x, y: y - stick.height * 0.4 }],
-    });
-    await mobile.waitForFunction(() => window.sandbox.state[5] < -0.3);
-    await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
-    await touch.detach();
+    if (touches) {
+      const touch = await mobile.context().newCDPSession(mobile);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{ x, y: y - stick.height * 0.4 }],
+      });
+      await mobile.waitForFunction(() => window.sandbox.state[5] < -0.3);
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+      await touch.detach();
+    } else {
+      await mobile.mouse.move(x, y);
+      await mobile.mouse.down();
+      await mobile.mouse.move(x, y - stick.height * 0.4, { steps: 4 });
+      await mobile.waitForFunction(() => window.sandbox.state[5] < -0.3);
+      await mobile.mouse.up();
+    }
     await mobile.waitForFunction(() => {
       const c = window.sandbox.engine.camera;
       return c.target[1] > c.position[1] + 2;
     });
-    report.checks.push('Touch look stick tilts upward across the horizon');
-    await mobile.locator('#pause').tap();
+    report.checks.push(`Touch look stick tilts upward across the horizon (${touches ? 'touch' : 'mouse pointer'})`);
+    await press('#pause');
     assert.equal(await mobile.locator('#pause').getAttribute('aria-pressed'), 'true');
     await mobile.screenshot({ path: resolve(output, 'mobile-controls.png') });
     report.checks.push(
@@ -402,9 +424,16 @@ try {
     if (x.hours === 12) {
       assert.deepEqual(x.light.slice(0, 3), x.sun);
       assert.equal(x.light[3], 6);
+    } else if (x.sun[1] < 0) {
+      // Once the sun is down the moon holds the light, as a whole body (its height here is 0.21).
+      assert.deepEqual(x.light.slice(0, 3), x.moon);
+      assert.ok(x.light[3] > 0);
     } else {
-      // At 06:00 the sun sits on the horizon (y = 0) and still holds the light: sun and moon cross-fade.
-      assert.ok(x.light[1] >= (x.hours < 18 ? 0 : 0.15));
+      // Dusk and dawn, the disc on the horizon included (06:00, 18:00): the sun's beam plus the twilight glow
+      // (KB-TWILIGHT1, packages/sky/src/lighting.ts) light from the sun's vertical plane, above the horizon. This check
+      // asked for the moon's 0.15 at 18:00, from before the twilight light; it never ran past KB-SANDBOX-FFDPR1.
+      assert.ok(x.light[1] >= 0);
+      assert.ok(Math.abs(x.light[0] * x.sun[2] - x.light[2] * x.sun[0]) < 1e-6, "In the sun's vertical plane");
       assert.ok(x.light[3] > 0);
     }
     for (let i = 0; i < 3; i++) {
@@ -415,7 +444,8 @@ try {
     if (x.sun[1] >= 0) assert.equal(x.moonStrength, 0, 'No moon disc or reflection while the sun is above the horizon');
     if (x.hours === 0 || x.hours === 21) {
       assert.deepEqual(x.light.slice(0, 3), x.moon);
-      assert.ok(Math.abs(x.light[3] - 0.6) < 1e-6);
+      // The scene's moon intensity 0.6 under its 0.38 cloud cover (Kasten and Czeplak, Sky.moonUnderClouds).
+      assert.equal(x.light[3], Math.fround(0.6 * cloudTransmittance(0.38)));
       assert.deepEqual(x.radiance.slice(0, 3), [0.25, 0.45, 0.75].map(Math.fround));
       assert.equal(x.radiance[3], Math.fround(0.09));
     }
