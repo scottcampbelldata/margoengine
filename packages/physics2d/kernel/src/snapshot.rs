@@ -328,6 +328,16 @@ impl World {
                         w.f32(v);
                     }
                 }
+                JointKind::Distance { length, spring, limits, motor } => {
+                    w.u8(12);
+                    w.f32(length);
+                    w.bool(spring.is_some());
+                    let (hertz, damping) = spring.unwrap_or((0.0, 0.0));
+                    w.f32(hertz);
+                    w.f32(damping);
+                    write_limits(&mut w, limits);
+                    write_motor(&mut w, motor);
+                }
                 JointKind::Weld { reference, linear_hertz, linear_damping, angular_hertz, angular_damping } => {
                     w.u8(11);
                     w.f32(reference.c);
@@ -576,6 +586,12 @@ impl World {
                 4 => JointKind::Spring { rest_length: r.f32()?, stiffness: r.f32()?, damping: r.f32()? },
                 6 => JointKind::Target { hertz: r.f32()?, damping: r.f32()?, max_force: r.f32()? },
                 7 => JointKind::Motor { angle: r.f32()?, max_force: r.f32()?, max_torque: r.f32()?, correction: r.f32()? },
+                12 => {
+                    let length = r.f32()?;
+                    let some = r.bool()?;
+                    let (hertz, damping) = (r.f32()?, r.f32()?);
+                    JointKind::Distance { length, spring: some.then_some((hertz, damping)), limits: read_limits(&mut r)?, motor: read_motor(&mut r)? }
+                }
                 11 => JointKind::Weld {
                     reference: Rot { c: r.f32()?, s: r.f32()? },
                     linear_hertz: r.f32()?,

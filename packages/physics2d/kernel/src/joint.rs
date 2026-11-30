@@ -96,6 +96,11 @@ pub enum JointKind {
     /// `linear_hertz` on the point and `angular_hertz` on the angle, each with its damping ratio; a hertz of 0 holds that
     /// part with the joints' own stiffness. The point's impulse is `lower`, `upper`; the angle's `motor`.
     Weld { reference: Rot, linear_hertz: f32, linear_damping: f32, angular_hertz: f32, angular_damping: f32 },
+    /// Box2D's distance joint: the anchors held `length` apart, rigidly (`spring` none) or by a spring of a frequency and
+    /// damping ratio on the line's own effective mass (a hertz of 0 lets the length go free), between `limits` (min,
+    /// max), with a `motor` on the length. The length's impulse is `lock[0]`; the limits' `lower`, `upper`; the motor's
+    /// `motor`.
+    Distance { length: f32, spring: Option<(f32, f32)>, limits: Option<(f32, f32)>, motor: Option<Motor> },
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -187,6 +192,12 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
                 let pull = ub.scale(ratio * joint.motor);
                 force = force.add(pull);
                 torque += pair.b.r.cross(pull);
+            }
+        }
+        JointKind::Distance { .. } => {
+            let (u, distance) = pair.separation().normalize();
+            if distance > 0.0 {
+                add(pair.along(u), joint.lock[0] + joint.lower - joint.upper + joint.motor);
             }
         }
         JointKind::Gear { ratio, axis_b, ground_b, wound_b, .. } => {
@@ -388,7 +399,8 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
         | JointKind::Motor { .. }
         | JointKind::Pulley { .. }
         | JointKind::Gear { .. }
-        | JointKind::Weld { .. } => {
+        | JointKind::Weld { .. }
+        | JointKind::Distance { .. } => {
             Locks { n: 0, rows: [none; 3], error: [0.0; 3], point: false }
         }
     }
@@ -399,7 +411,7 @@ fn locks(def: &JointDef, pair: &Pair) -> Locks {
 fn locked(kind: &JointKind) -> bool {
     !matches!(
         kind,
-        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } | JointKind::Pulley { .. } | JointKind::Gear { .. } | JointKind::Weld { .. }
+        JointKind::Rope { .. } | JointKind::Spring { .. } | JointKind::Target { .. } | JointKind::Motor { .. } | JointKind::Pulley { .. } | JointKind::Gear { .. } | JointKind::Weld { .. } | JointKind::Distance { .. }
     )
 }
 
@@ -512,6 +524,23 @@ fn inequality(pair: &mut Pair, row: &Coupled, gap: f32, impulse: &mut f32, lock:
     row.push(pair, delta, lock);
 }
 
+/// A two-sided row held at `error` 0: soft by the joints' spring in the biased pass, rigid relaxing.
+#[inline]
+fn equality(pair: &mut Pair, row: &Coupled, error: f32, impulse: &mut f32, lock: &mut [f32; 3], pass: &Pass) {
+    let k = row.k;
+    if !(k > 0.0) {
+        return;
+    }
+    let (bias, ms, is) = if pass.biased {
+        ((pass.spring.bias_rate * error).max(-pass.max_push), pass.spring.mass_scale, pass.spring.impulse_scale)
+    } else {
+        (0.0, 1.0, 0.0)
+    };
+    let delta = -ms * (row.speed(pair) + bias) / k - is * *impulse;
+    *impulse += delta;
+    row.push(pair, delta, lock);
+}
+
 /// A motor or spring row: x is the row's coordinate (angle or length), `m` its aims.
 #[inline]
 fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f32, lock: &mut [f32; 3], h: f32) {
@@ -576,6 +605,12 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
             let (la, aa, _) = gear_side(&pair.a, pair.centre_a, axis_a, ground_a, wound_a);
             let (lb, ab, _) = gear_side(&pair.b, pair.centre_b, axis_b, ground_b, wound_b);
             gear_push(pair, (la, aa), (lb, ab), ratio, joint.motor);
+        }
+        JointKind::Distance { .. } => {
+            let (u, distance) = pair.separation().normalize();
+            if distance > 0.0 {
+                pair.push(pair.along(u), joint.lock[0] + joint.lower - joint.upper + joint.motor);
+            }
         }
     }
 }
@@ -883,6 +918,33 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
         }
         JointKind::Pulley { ground_a, ground_b, length, ratio } => pulley_rows(joint, pair, ground_a, ground_b, length, ratio, pass),
         JointKind::Gear { ratio, .. } => gear_pass(joint, pair, ratio, pass),
+        JointKind::Distance { length, spring, limits, motor } => {
+            let (u, distance) = pair.separation().normalize();
+            if distance > 0.0 {
+                let along = Coupled::new(pair, pair.along(u), &free);
+                // The length: its impulse is lock[0] (the joint has no locks, so the rows below leave the rest alone).
+                let mut held = lock[0];
+                let mut none = [0.0; 3];
+                match spring {
+                    None => equality(pair, &along, distance - length, &mut held, &mut none, pass),
+                    Some((hertz, damping)) if hertz > 0.0 => {
+                        let omega = core::f32::consts::TAU * hertz;
+                        let m = Motor { target_position: length, target_velocity: 0.0, stiffness: omega * omega, damping: 2.0 * damping * omega, max_force: f32::INFINITY, per_mass: 1.0 };
+                        motor_row(pair, &along, distance, &m, &mut held, &mut none, pass.h);
+                    }
+                    Some(_) => {}
+                }
+                if let Some((lo, hi)) = limits {
+                    inequality(pair, &along, distance - lo, &mut joint.lower, &mut none, pass);
+                    let back = Coupled::new(pair, pair.along(u.neg()), &free);
+                    inequality(pair, &back, hi - distance, &mut joint.upper, &mut none, pass);
+                }
+                if let Some(m) = motor {
+                    motor_row(pair, &along, distance, &m, &mut joint.motor, &mut none, pass.h);
+                }
+                lock[0] = held;
+            }
+        }
         JointKind::Weld { reference, linear_hertz, linear_damping, angular_hertz, angular_damping } => {
             weld_rows(joint, pair, reference, (linear_hertz, linear_damping), (angular_hertz, angular_damping), pass)
         }

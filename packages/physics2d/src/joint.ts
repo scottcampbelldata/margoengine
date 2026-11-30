@@ -144,6 +144,19 @@ export type JointOptions2D = {
     }
   | {
       /**
+       * Box2D's distance joint: the anchors held `length` apart (world units, default their distance when the joint is
+       * made), rigidly, or by a `spring` of `hertz` and damping ratio `damping` (default 0.7) on the line's own
+       * effective mass (hertz 0 lets the length go free), kept within `limits` [min, max] (world units), with a `motor`
+       * on the length (world units). A rope is a distance joint with a spring of 0 Hz and an upper limit.
+       */
+      type: 'distance';
+      length?: number;
+      spring?: { hertz: number; damping?: number };
+      limits?: readonly [number, number];
+      motor?: MotorOptions2D;
+    }
+  | {
+      /**
        * Gears two joints together (Planck.js's gear joint): `jointA`'s coordinate plus `ratio` (default 1, below 0 to turn
        * the same way) times `jointB`'s stays as it was when the gear was made. Each is a revolute joint (its coordinate
        * the turn, radians, past any number of turns) or a prismatic joint (its travel, world units) from a fixed body to
@@ -179,7 +192,7 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     1,
   );
   const limits = (o as { limits?: readonly [number, number] }).limits;
-  const unit = o.type === 'prismatic' ? k : 1,
+  const unit = o.type === 'prismatic' || o.type === 'distance' ? k : 1,
     // A wheel's limits run along its line (world units); its motor turns the wheel (radians).
     along = o.type === 'wheel' ? k : unit;
   if (limits) {
@@ -278,6 +291,20 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f.set([length * k, ratio], 20);
       break;
     }
+    case 'distance': {
+      io.u[0] = 12;
+      const length = finite(o.length ?? NaN, 'distance length');
+      if (!(length > 0)) throw new RangeError(`A distance joint's length is above 0 (world units); got ${o.length}.`);
+      io.f[20] = length * k;
+      if (o.spring) {
+        const hertz = finite(o.spring.hertz, 'spring hertz'),
+          damping = finite(o.spring.damping ?? 0.7, 'spring damping');
+        if (hertz < 0 || damping < 0) throw new RangeError('A distance spring has hertz and damping of 0 or more.');
+        io.u[24] = 1;
+        io.f.set([hertz, damping], 21);
+      }
+      break;
+    }
     case 'gear':
       // Written by Physics2D.addJoint, which reads the two joints' carriers.
       io.u[0] = 10;
@@ -301,7 +328,7 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
     }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor, friction, wheel, pulley or gear.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, distance, target, motor, friction, wheel, pulley or gear.`,
       );
   }
   return unit;
@@ -350,8 +377,8 @@ export class Joint2D {
     return this;
   }
   private get limited(): boolean {
-    if (this.type !== 'revolute' && this.type !== 'prismatic' && this.type !== 'wheel')
-      throw new TypeError('Only revolute, prismatic and wheel joints have limits and motors; use one of those types.');
+    if (this.type !== 'revolute' && this.type !== 'prismatic' && this.type !== 'wheel' && this.type !== 'distance')
+      throw new TypeError('Only revolute, prismatic, wheel and distance joints have limits and motors; use one of those types.');
     if (this.removed) throw new MargoError('state', 'Joint2D was removed; add a new joint with Physics2D.addJoint.');
     return true;
   }
