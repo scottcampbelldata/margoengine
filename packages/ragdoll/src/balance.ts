@@ -407,7 +407,10 @@ export class RagdollBalance {
     const [a, b] = this.legs,
       centre = times(add(this.aim(a, a.plant), this.aim(b, b.plant)), 0.5),
       swinging = a.swing ? a : b.swing ? b : null;
-    if (!swinging && this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger) this.startStep();
+    // A step is called for once the capture point lies `stepTrigger` from the line between the feet, or once it has left the
+    // base of support, the hull of both soles, whichever comes first: outside it no pressure point under the feet stops the
+    // fall (KB-RAGDOLL-SEEDSANLOW1, see `offSupport`).
+    if (!swinging && (this.outside(a.plant, b.plant, STANCE_INSET) > this.trigger || this.offSupport())) this.startStep();
     else if (!swinging) this.gather();
     const moving = a.swing ? a : b.swing ? b : null;
     let support = centre;
@@ -887,6 +890,43 @@ export class RagdollBalance {
       return size(minus(gap, times(this.up, dot(gap, this.up))));
     };
     return far(a) <= far(b) ? a : b;
+  }
+
+  /**
+   * True when the capture point lies outside the base of support, the convex hull of both planted soles across the ground.
+   * With both feet down the body is zero-step capturable only while the capture point lies in the base of support (J. Rebula,
+   * T. Koolen, T. de Boer, J. Pratt, draft of "Capturability-based analysis and control of legged locomotion", Part 1, March
+   * 2011, Corollaries 2 and 3, in T. Koolen, MSc thesis, TU Delft, 2011), and the ankle strategy holds only that long (B.
+   * Stephens, "Push recovery control for force-controlled humanoid robots", PhD thesis, CMU-RI-TR-11-15, 2011, eq. 3.15); past
+   * it a step is the one way back. Without this the step waited on `stepTrigger` from the line between the feet: Seed-san
+   * pushed backward at 0.4 m/s had its capture point behind both heels from frame 1 and stepped at frame 35, its trunk let go.
+   */
+  private offSupport(): boolean {
+    const side = cross(this.up, this.forward),
+      points: [number, number][] = [];
+    for (const leg of this.legs) {
+      const f = dot(leg.plant, this.forward),
+        l = dot(leg.plant, side),
+        { front, back, left, right } = leg.sole;
+      points.push([f + front, l + left], [f + front, l - right], [f - back, l + left], [f - back, l - right]);
+    }
+    points.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    // The hull by the monotone chain (A. M. Andrew, "Another efficient algorithm for convex hulls in two dimensions", IPL
+    // 1979), counter-clockwise; the capture point is outside when it lies to the right of any edge.
+    const turn = (o: [number, number], p: [number, number], q: [number, number]): number =>
+        (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]),
+      chain = (list: [number, number][]): [number, number][] => {
+        const out: [number, number][] = [];
+        for (const p of list) {
+          while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+          out.push(p);
+        }
+        out.pop();
+        return out;
+      },
+      hull = [...chain(points), ...chain([...points].reverse())],
+      at: [number, number] = [dot(this.capture, this.forward), dot(this.capture, side)];
+    return hull.some((p, i) => turn(p, hull[(i + 1) % hull.length], at) < 0);
   }
 
   private startStep(): void {

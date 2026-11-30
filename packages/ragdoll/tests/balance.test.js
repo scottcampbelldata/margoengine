@@ -718,3 +718,104 @@ test('Seed-san first forward step lands when and past where the trace says', { t
     rig.dispose();
   }
 });
+
+/** True when the keeper's capture point lies outside the hull of both planted soles across the ground, its base of support. */
+const offSupport = (keeper) => {
+  const forward = keeper.forward,
+    side = [forward[2], 0, -forward[0]],
+    along = (v, axis) => v[0] * axis[0] + v[1] * axis[1] + v[2] * axis[2],
+    points = [];
+  for (const { plant, sole } of keeper.legs) {
+    const f = along(plant, forward),
+      l = along(plant, side);
+    points.push(
+      [f + sole.front, l + sole.left],
+      [f + sole.front, l - sole.right],
+      [f - sole.back, l + sole.left],
+      [f - sole.back, l - sole.right],
+    );
+  }
+  points.sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+  const turn = (o, p, q) => (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0]),
+    chain = (list) => {
+      const out = [];
+      for (const p of list) {
+        while (out.length > 1 && turn(out[out.length - 2], out[out.length - 1], p) <= 0) out.pop();
+        out.push(p);
+      }
+      out.pop();
+      return out;
+    },
+    hull = [...chain(points), ...chain([...points].reverse())],
+    at = [along(keeper.capture, forward), along(keeper.capture, side)];
+  return hull.some((p, i) => turn(p, hull[(i + 1) % hull.length], at) < 0);
+};
+
+// KB-RAGDOLL-SEEDSANLOW1 (plan 4b, stage 1): pushed backward at 0.4 to 0.6 m/s, Seed-san's capture point lay behind both
+// heels from the first frame, outside the base of support, where no pressure point under the feet stops the fall, yet the
+// step waited for `stepTrigger` from the line between the feet: frame 35, 24 and 16 at 0.4, 0.5 and 0.6 m/s on seed 1, the
+// trunk let go meanwhile. The step now starts once the capture point leaves the hull of both soles.
+test('Seed-san steps as soon as a backward push takes the capture point out of both soles', { timeout: 180_000 }, async () => {
+  for (const seed of [1, 7, 11])
+    for (const speed of [0.4, 0.5, 0.6]) {
+      const { rig, keeper, push } = await pushed(seedSan, 'backward', speed, seed),
+        label = `seed ${seed}, ${speed} m/s`,
+        before = keeper.steps;
+      let left = -1,
+        stepped = -1;
+      push();
+      for (let f = 1; f <= 60 && stepped < 0; f++) {
+        rig.frames(1);
+        if (left < 0 && offSupport(keeper)) left = f;
+        if (keeper.steps !== before) stepped = f;
+      }
+      assert.ok(left > 0, `${label}: the capture point leaves both soles`);
+      assert.ok(
+        stepped > 0 && stepped - left <= 1,
+        `${label}: the step starts ${stepped < 0 ? 'later than frame 60' : `at frame ${stepped}`}, the capture point left both soles at frame ${left}`,
+      );
+      rig.dispose();
+    }
+});
+
+// KB-RAGDOLL-SEEDSANSIDE1 (plan 4b, stage 1): pushed left at 1 m/s, Seed-san waited 10 frames for `stepTrigger` while its
+// inner foot rose past `LIFTED`, and `lifted` then stepped that foot across first: a crossing step lands inside the capture
+// point and catches nothing. The step now starts on the frame the point leaves both soles, before the inner foot lifts, and
+// the landing check takes the outer foot. Pushed right it already stepped the outer foot.
+test('Seed-san pushed sideways at 1 m/s steps the outer foot first', { timeout: 120_000 }, async () => {
+  for (const direction of ['left', 'right'])
+    for (const seed of [1, 7, 11]) {
+      const { rig, keeper, push } = await pushed(seedSan, direction, 1, seed),
+        [x, z] = pushes[direction],
+        out = keeper.legs.map(({ plant }) => plant[0] * x + plant[2] * z),
+        outer = out[0] > out[1] ? 0 : 1,
+        before = keeper.steps;
+      push();
+      let leg = -1;
+      for (let f = 1; f <= 30 && leg < 0; f++) {
+        rig.frames(1);
+        if (keeper.steps !== before) leg = keeper.legs.findIndex((one) => one.swing);
+      }
+      assert.ok(leg >= 0, `${direction}, seed ${seed}: it steps within 30 frames`);
+      assert.equal(leg, outer, `${direction}, seed ${seed}: the first step is the ${leg === outer ? 'outer' : 'inner'} foot`);
+      rig.dispose();
+    }
+});
+
+// The guard on that trigger: plan 4's stage 1 also put the landing check ahead of `lifted`, and on Barbarian pushed left at
+// 1.45 and right at 1.55 m/s it swung the only loaded foot, carrying 3.8 to 4.7 body weights, while the other was 0.03 to
+// 0.06 m in the air, and the figure fell (KB-RAGDOLL-SEEDSANSIDE1). The trigger alone leaves the KayKit figures bit-identical.
+test('Barbarian pushed hard sideways takes the steps it took before and stands', { timeout: 120_000 }, async () => {
+  for (const [direction, speed, want] of [
+    ['left', 1.45, 3],
+    ['right', 1.55, 4],
+  ]) {
+    const { rig, keeper, push } = await pushed(figures.Barbarian, direction, speed, 1),
+      before = keeper.steps;
+    push();
+    rig.frames(240);
+    assert.equal(keeper.steps - before, want, `${direction} ${speed} m/s: steps after the push`);
+    assert.equal(keeper.state, 'standing', `${direction} ${speed} m/s: stands`);
+    rig.dispose();
+  }
+});

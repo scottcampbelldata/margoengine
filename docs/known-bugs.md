@@ -949,6 +949,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   round 1 (weight and upright moment over one support polygon in split stance; `support.ts` is built).
 - **Done when:** the gate is gone, every figure's cells are held on the D2 floor of KB-RAGDOLL-SEEDSANMID1 with
   Seed-san's middle band at 15 or better, and the regression tests there pass (Ranger forward at 1 m/s takes 1 step).
+- **2026-11-30:** the stage 1 hull trigger (KB-RAGDOLL-SEEDSANLOW1) meets none of the three prerequisites; the gate stays.
 
 ### Open 2026-11-30: standing at a sole edge, Seed-san lets its trunk go and steps late (KB-RAGDOLL-SEEDSANLOW1, ragdoll)
 
@@ -979,10 +980,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   either, so `share` is 0 and the trunk is let go exactly when the body stands at a sole's edge. Seed-san's 0.030 m heel and
   0.045 m half width put it there from 0.4 m/s. The second link is in `control`: the step waits on a fixed `stepTrigger`
   from the line between the feet, not on the capture point leaving the base of support.
+- **Second link fixed 2026-11-30 (plan 4b stage 1, `RagdollBalance.offSupport`, packages/ragdoll/src/balance.ts):** a step is
+  also called for once the capture point leaves the base of support, the convex hull of both planted soles across the ground
+  (A. M. Andrew's monotone chain, IPL 1979), whichever of that and `stepTrigger` comes first. With both feet down the body is
+  zero-step capturable only while the point is inside that hull, and the ankle strategy holds only that long (sources below).
+  Pushed backward at 0.4, 0.5 and 0.6 m/s, seeds 1, 7 and 11, the point leaves both soles at frame 1 and the step now starts
+  at frame 1 (main 35, 24 and 16 on every seed). Pushed left at 1 m/s the first step is now the outer foot, at frame 1, before
+  the inner foot lifts (main the inner foot at frame 11, KB-RAGDOLL-SEEDSANSIDE1); it still falls there. No new constant.
+- **Measured (frozen copy of 27561d9084, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the
+  stale-dist guard passing; 63 cells, falls a band on seeds 1/7/11, against the D2 floor of KB-RAGDOLL-SEEDSANMID1):** the
+  control equals the floor table's main columns. Every bone of the five KayKit figures hashes the same as main through 8
+  pushes each (forward, back, left and right at 1 and 1.5 m/s), and their 45 band rows are main's: held, bit-identical.
+
+  | Figure | Low main | Low stage 1 | Low floor | Mid main | Mid stage 1 | Mid floor | High main | High stage 1 | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight, Barbarian, Ranger, Rogue, Mage | = main | = main | | = main | = main | | = main | = main | |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 15/15/15 | 14/15/14 | 15 | 16/15/16 | 15/15/16 | 17 |
+  | RiggedFigure | 5/4/5 | 3/3/3 | 5 | 8/8/8 | 7/7/7 | 8 | 17/18/18 | 17/18/18 | 18 |
+
+  0 of 63 cells over the floor; Seed-san's middle band at 15 or better. The first link, the upright share at 0 while
+  standing at a sole's edge, is open, so the low band still reads 11 and this row stays Open.
+- **Next (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
+  must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
+  m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
+  5.11) on top of stage 1 gave Seed-san's low band its first gain, 9/9/9 on seeds 1/7/11, but put Mage's middle band at 2 on
+  seed 1 (floor 1), so it is not buildable until those two pushes are traced. No step-time stage is planned (the dead ends
+  are in KB-RAGDOLL-SEEDSANBACK1).
+- **Regression:** `packages/ragdoll/tests/balance.test.js` "Seed-san steps as soon as a backward push takes the capture point
+  out of both soles" (fails on main: the step starts at frame 35 at 0.4 m/s, the point out of both soles from frame 1) and
+  "Seed-san pushed sideways at 1 m/s steps the outer foot first" (fails on main: leftward the inner foot steps first);
+  guard "Barbarian pushed hard sideways takes the steps it took before and stands" (left 1.45 and right 1.55 m/s, seed 1:
+  3 and 4 steps and standing, as on main; it fails with the landing check of KB-RAGDOLL-SEEDSANSIDE1's dead end).
 - **Other figures:** RiggedFigure (heel 0.083 m) pushed backward and left at 0.6 m/s, seed 1: `share` 0 on every standing
   frame, the trunk 0.22 and 0.18 rad over, the unloaded inner foot skating at 0.3 to 1.1 m/s; it falls backward and left
   from 0.55 m/s (10 and 8 of the 15 band speeds on seed 1). The KayKit soles (heel 0.114 m, half width 0.12 m) keep the
-  capture point inside at these speeds.
+  capture point inside at these speeds, but the same link shows on Mage pushed right at 1 m/s on main: on frames 1 to 16
+  the capture point lies 0.040 to 0.085 m inside the outer sole (half width 0.097 m), no step is due, `share` is 0 on all
+  16, the trunk rolls to 0.139 rad, the inner foot lifts 0.040 m, and a gather starts a stagger of 4 to 8 steps.
 - **Probes, measured, not fixes** (Seed-san, seed 1, backward / left / right at the 15 band speeds, falls 15 / 13 / 13 on
   main; `.lane/seedsan-rest/w/harness/mkp.py`): a step once the capture point leaves the hull of both soles 15 / 12 / 13; the
   upright bound pooled over both soles with the turn shared by weight 15 / 13 / 13, the same pushes falling (the loaded foot
@@ -993,9 +1027,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   base of support (eq. 3.15), and when the centre of pressure saturates at the foot's edge, the hip strategy turns the trunk
   to move the centroidal moment pivot past that edge (eq. 3.16 to 3.26), with a step when that cannot bring the state back;
   the trunk is driven, never let go. Section 5.2 shares the wanted force and moment over both feet under each foot's centre
-  of pressure and friction limits (eq. 5.1 to 5.12), so an unloaded foot does not zero the other's. Koolen et al., IJRR
-  2012 (KB-RAGDOLL-SEEDSANMID1) for stepping once the point leaves the base of support. A planner is needed: it changes
-  every figure and must hold the D2 floor.
+  of pressure and friction limits (eq. 5.1 to 5.12), so an unloaded foot does not zero the other's. For stepping once the
+  point leaves the base of support (stage 1): J. Rebula, T. Koolen, T. de Boer, J. Pratt, draft of "Capturability-based analysis and control of legged
+  locomotion", Part 1, March 2011, Corollaries 2 and 3 (Part 2, eq. 14, for one step), read in T. Koolen,
+  "Capturability-based analysis and control of legged locomotion", MSc thesis, TU Delft, 2011,
+  https://repository.tudelft.nl/file/File_4dbf5f98-7569-44a7-ac93-14c79766b89e. The published text (Koolen et al., IJRR
+  31(9), 2012) could not be opened (SAGE answered 403; OpenAlex and Semantic Scholar list no open copy) and is not cited
+  as read here; and Stephens
+  2011 above, eq. 3.15. A planner is needed for the first link: it changes every figure and must hold the D2 floor.
 
 ### Open 2026-11-30: pushed backward, Seed-san's stance knee is driven straight and its foot swept forward (KB-RAGDOLL-SEEDSANBACK1, ragdoll)
 
@@ -1036,6 +1075,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   section 6.1 (eq. 6.1): the virtual force is bounded by what the joint limits allow, solved statically, and the Jacobian is
   singular near a straight knee. Pratt et al., IJRR 2001 was not opened. The step time with the heel as m is our own bound
   (KB2208, Khadiv et al. 2020); no source was found for it. A planner is needed: `carryWeight` carries every figure.
+- **Dead ends, measured 2026-11-30 (plan 4b, not landed; manager ruling R2):** C, a step no shorter than the stance foot's
+  friction lets the swing leg move, T >= sqrt(6 m_swing L / (mu M g)) with mu the kernel's pair friction (0.55 here), never
+  past `stepTime` or the reach bound `stepDuration` already has; and D, a step longer than the sole-crossing time aimed
+  where the capture point will be at touchdown, p + (x - p) e^(omega T) from the stance sole's nearest point. Built on the
+  stage 1 trigger (KB-RAGDOLL-SEEDSANLOW1), 15 of the 63 cells of the D2 floor go over: Barbarian high 4/4/4, Ranger high
+  7/9/8, Mage middle 2/5/4 and high 10/10/10, RiggedFigure middle 14/14/13 (seeds 1/7/11); Seed-san 11/11/11, 15/15/15,
+  14/15/16. The longer first step loses the backward pushes KayKit's shortest step wins (Barbarian back 1.45 to 1.6 m/s).
+  Traced in plan 4's form (the trigger, C and D, `lifted` off), seed 1: Mage left 0.9 m/s, step 4, frame 117: C puts 0.294
+  s where main takes 0.135 s and D aims 0.576 m out against 0.407 m; fallen at frame 204 (C and D alone, `lifted` kept,
+  fall the same push). Seed-san forward 1.5 m/s: step 1 is main's to the bit, then C stretches step 2 from 0.280 to 0.330
+  s, past `stepTime`; 6 steps, fallen (main 3, stands). Acting only when the stance foot is pressed still drops Mage
+  right 1 m/s. Plan 4's backward gain for C and D came from turning `lifted` off: with `lifted` kept they stand 1 of 15
+  backward pushes on seed 1, not 4. What the sources settle is the form, not that it holds here: M. Khadiv, A. Herzog,
+  S. A. A. Moosavian, L. Righetti, "Walking control based on step timing adaptation", read as
+  https://arxiv.org/abs/1704.01271v3 (2020, the authors' text; IEEE's typeset copy not opened), eq. 6, 8, 9, 13 to 15, 20
+  and 21, section VII (the swing foot's acceleration bounds the time, a_max T^2 / 4) and Appendix B, eq. 32; taking a_max
+  from friction is ours (Stephens eq. 5.8). The next stage is the standing phase (KB-RAGDOLL-SEEDSANLOW1), not a step time.
 
 ### Open 2026-11-30: pushed sideways from 0.9 m/s, Seed-san steps the inner foot across or steps too fast, and lands on its toes (KB-RAGDOLL-SEEDSANSIDE1, ragdoll)
 
@@ -1072,12 +1128,56 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Probes, measured, not fixes** (Seed-san left / right, seed 1, 15 band speeds, 13 / 13 falls on main): the `lifted` rule
   off 13 / 13; step time without the sole-crossing bound 13 / 13; lift held to 1 g 13 / 13; the hull trigger 12 / 13; the
   unloaded foot's plant held 12 / 13; the knee cut of KB-RAGDOLL-SEEDSANBACK1 13 / 13.
-- **Fix direction (sources, papers only):** Koolen et al., IJRR 2012 (KB-RAGDOLL-SEEDSANMID1): a one-step capture needs the
+- **Stage 1 (2026-11-30, the hull trigger of KB-RAGDOLL-SEEDSANLOW1):** pushed left at 1 m/s on seeds 1, 7 and 11 the step
+  now starts at frame 1, before the inner foot lifts, and the landing check takes the outer foot (main the inner, at frame
+  11); right, the outer foot at frame 1 too (main at frame 10). It still falls both ways in 5 to 9 steps: causes (2) to (4)
+  stand. The `lifted` rule itself misreads a foot on its toes (KB-RAGDOLL-LIFTEDTOE1).
+- **Dead end: the landing check ahead of `lifted` (plan 4 stage 1's B, dropped by manager ruling R1, 2026-11-30):** it
+  swings the only loaded foot. Barbarian pushed left at 1.45 and right at 1.55 m/s, seed 1: steps 1 and 2 are main's to the
+  bit; at step 3, frame 14, the inner foot is 0.031 to 0.056 m in the air with no load and the outer foot carries 3.8 to 4.7
+  body weights. Both landings hold the capture point (0.011 and 0.046 m from the line between the feet, trigger 0.075 m), B
+  ranks them and swings the loaded foot, no foot is pressed on frame 17, and it takes 8 to 11 steps and falls; main swings
+  the foot in the air and stands in 3 or 4. Mage pushed right at 1 m/s, seed 7: steps 1 to 3 are main's; at step 4, frame
+  101, foot A carries 0.77 body weights and foot B is 0.10 m up with no load; B swings A (its landing 0.083 m from the line
+  against 0.140 m), 14 steps, fallen; main swings B and stands in 8. With the trigger it read Barbarian high 5/3/5 (floor 1)
+  and Mage middle 1/2/1 (floor 1). No source ranks two landings that both hold the point, and in both drafts read the leg
+  that swings is the one bearing no weight, so B has no source.
+- **Dead ends sideways, C and D (KB-RAGDOLL-SEEDSANBACK1), in plan 4's form:** Mage right 1 m/s, seed 1, step 3, frame 80: C 0.199 s
+  against main's 0.163 s and D 0.430 m out against 0.369 m; with `lifted` turned off a later step swings the loaded foot
+  (0.71 body weights) with the other 0.14 m up. Left 0.9 m/s falls as there.
+- **Fix direction (sources, papers only):** J. Rebula, T. Koolen, T. de Boer, J. Pratt, draft of "Capturability-based analysis and control of legged
+  locomotion", Part 1, March 2011, Corollaries 2 and 3 (Part 2, eq. 14, for one step), read in T. Koolen,
+  "Capturability-based analysis and control of legged locomotion", MSc thesis, TU Delft, 2011,
+  https://repository.tudelft.nl/file/File_4dbf5f98-7569-44a7-ac93-14c79766b89e. The published text (Koolen et al., IJRR
+  31(9), 2012) could not be opened (SAGE answered 403; OpenAlex and Semantic Scholar list no open copy) and is not cited
+  as read here: a one-step capture needs the
   new base of support to hold the capture point, which a foot landed inside the point cannot; Stephens 2011 (thesis above),
   section 3.3 and 8.1 (table 8.1): his controller reckons with a smaller foot than the real one, so it steps or bends at the
   hips before the centre of pressure reaches the edge, where the foot turns. The swing sole within the ankle cone (SIMBICON,
   Yin, Loken and van de Panne 2007, keeps the swing foot parallel to the ground, as `swingFoot` cites) has no source for the
   limit case. A planner is needed, with KB-RAGDOLL-SEEDSANBACK1's.
+
+### Open 2026-11-30: `lifted` reads the ankle's height, so a loaded foot standing on its toes counts as off the ground (KB-RAGDOLL-LIFTEDTOE1, ragdoll)
+
+- **What:** `RagdollBalance.lifted` (packages/ragdoll/src/balance.ts) is true when a planted foot's ankle stands more than
+  `LIFTED` of the lift above the floor, and `startStep` then steps that foot first, "a foot off the ground holds nothing
+  up". A foot pitched onto its toes raises its ankle while it still stands and carries weight, so `lifted` swings a loaded
+  foot.
+- **Repro:** in the lane P worktree, `bash .lane/plan4b-probe/w/harness/tr.sh e7d Seed-san b 1 1` (e7 is main's
+  `balance.ts` with the stage 1 trigger and plan 4b's C and D, `lifted` kept; d adds read-only trace stores). Step 1 holds
+  (0.270 to 0.300 s, main 0.111 s); at frame 18 the foot just landed stands on its toes (pitch 0.20 rad), its ankle 0.038 m
+  up against a threshold of 0.0275 m while it carries 0.27 to 0.57 body weights; `lifted` calls it off the ground and
+  swings it again, 1.07 to 1.18 m back; fallen. With `lifted` off the unloaded front foot steps and it stands in 2 steps.
+  Main reads the same way: `tr.sh md Seed-san f 1.5 1`, frame 17, the ankle 0.072 m up while the foot carries 0.79 body
+  weights, harmless on that push.
+- **Cause:** the test reads where the ankle is, not whether the sole touches or the ground presses it.
+- **Corrections probed, both failed the D2 floor of KB-RAGDOLL-SEEDSANMID1 (plan 4b, not landed):** (1) `lifted` read from the
+  sole's lowest corner, not the ankle: Barbarian pushed left at 1.45 and 1.6 and right at 1.55 m/s falls where main stands;
+  (2) `lifted` only while the foot carries no load (`leg.load` 0, the kernel's contact force over the last step): Mage
+  pushed right at 1 m/s falls on seeds 1 and 7, and Seed-san forward at 1.6 m/s falls. Turning `lifted` off and ranking the
+  landing check above it swing loaded feet too (KB-RAGDOLL-SEEDSANSIDE1).
+- **Fix:** its own fix, after the standing phase (KB-RAGDOLL-SEEDSANLOW1's first link) lands, from its own plan, holding
+  the D2 floor, with a regression test that a loaded foot on its toes is not stepped as lifted.
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
