@@ -87,28 +87,34 @@ try {
       assert.ok(b.lit > 1500, `an 8 m flame fills the frame: ${JSON.stringify(b)}`);
       assert.ok(
         b.top <= b.limit + 1,
-        `no pixel over the core's radiance at peak ${peak} (channel ${b.limit}): the brightest is ${b.top}`,
+        `no pixel over the flame peakRadiance ${b.radiance.toFixed(3)} at peak ${peak} (channel ${b.limit}): the brightest is ${b.top}`,
       );
       // No curve of the flame's own (KB-LOOK-TV-POOLFAILS1): the brightest pixel is the core gas's blackbody colour.
       assert.ok(
         b.core.every((c, i) => c <= b.coreLimit[i] + 2),
         `no channel passes the core gas's own (${b.coreLimit}): the core is ${b.core}`,
       );
-      assert.equal(
-        b.white,
-        0,
-        `no pixel blows out to white (15 frames, ${rows ? 'every row at its hottest' : 'default rows'}): ${JSON.stringify(b)}`,
-      );
+      // Nothing whiter than the core gas: a core whose own blackbody colour clips to white (3,000 K at peakRadiance 96,
+      // every row at its hottest, since KB-VFX-FLAMEHEAT1 made the radiance the heat release's) shows white on a target
+      // with no tonemap; any other core never does (KB-VFX-FLAMECHECK1).
+      if (Math.min(...b.coreLimit) < 250)
+        assert.equal(
+          b.white,
+          0,
+          `no pixel blows out to white (15 frames, ${rows ? 'every row at its hottest' : 'default rows'}): ${JSON.stringify(b)}`,
+        );
       if (!rows) {
         const [r, g, bl] = b.core;
         assert.ok(b.top >= b.limit - 16, `the core reaches the peak (channel ${b.limit}): the brightest is ${b.top}`);
         assert.ok(
-          g >= b.coreLimit[1] - 24 && bl < g && g < r,
+          // Green under red where the display can show the blackbody's own order; at a core radiance past 1 / green
+          // both clip at 255, as the core gas's own colour (coreLimit) does.
+          g >= b.coreLimit[1] - 24 && bl < g && (g < r || b.coreLimit[1] >= 255),
           `the core reads its 2,200 K blackbody colour (green ${b.coreLimit[1]}): ${JSON.stringify(b.core)}`,
         );
       }
       console.log(
-        `ok large flame at peak ${peak}${rows ? ', every row at its hottest' : ''}: ${b.lit} pixels, brightest ${b.top} of ${b.limit}, core ${b.core}, no white`,
+        `ok large flame at peak ${peak}${rows ? ', every row at its hottest' : ''}: ${b.lit} pixels, brightest ${b.top} of ${b.limit}, core ${b.core}, ${b.white} white of the core's ${b.coreLimit}`,
       );
     }
   });

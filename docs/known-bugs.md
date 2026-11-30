@@ -739,16 +739,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
   `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
 
-### Open 2026-11-30: three flame-check steps fail on main (KB-VFX-FLAMECHECK1, vfx)
+### Open 2026-11-30: the flame-check crown step fails on main (KB-VFX-FLAMECHECK1, vfx)
 
-- **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/vfx/test/flame-check.mjs --only big,front,crown`
-  (RTX A6000; the same with `--dist` of the 45e959d42e build, so none comes from the flame colour change).
-- **Seen:** `big` brightest 255 against a limit of 188 at peak 0.5; `front` throws FireFront's "stepped with
-  advanceTime between engine frames" guard; `crown` 1.0 to 1.3 separate columns low down, not the 2 or more it asks.
-- **Cause, as far as traced:** `big`'s limit is peak times radiance on a display-white scale, written before
-  KB-VFX-FLAMEHEAT1 made the core's radiance the heat release's (above 1 for an 8 m flame), so the step's bound no longer
-  matches what the flame is meant to show; `front`'s page steps its FireFront by hand while the engine also steps it,
-  which the newer guard refuses. `crown` not traced.
+- **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/vfx/test/flame-check.mjs --only crown`
+  (RTX A6000): 1.0 separate columns low down, not the 2 or more it asks.
+- **Cause:** a vfx build of 3174854d95^ passes (6.0 columns), 3174854d95 fails. Before that fix, rays that met the
+  crown's ground plane before its box marched the 0.16 L skirt under that plane, where the torching trees' narrow bases
+  stood apart; the step's row a fifth of the way up sat in them. Above the ground, each tree's column (0.34 of the
+  spacing in radius, plus the field's 0.25 offset and noise) is about 7 m across on 8 m spacing and seen through two or
+  three jittered rows, so the stand reads as one slab. Open: whether the columns narrow toward crown width low down
+  (merging height grows with spacing: Sugawa, Takahashi and Oka 1992) or the bound moves to the foot; asked of the manager.
+- **Fixed 2026-11-30 in the same row:** `big` bounds the brightest channel by the flame's own `peakRadiance` (since
+  KB-VFX-FLAMEHEAT1 the core's radiance is the heat release's, 5.8 at peak 1 for the 8 m flame), allows the core's green
+  to clip with its red where the core gas's own colour clips, and allows white only where the core gas's own colour is
+  white (3,000 K at `peakRadiance` 96); `front` lets the engine step its FireFront (a second a frame) instead of also
+  calling `advanceTime`, which the KB-LOOK-TV-SHIMMER2 guard refuses. The `--shot front` picture steps it the same way.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 

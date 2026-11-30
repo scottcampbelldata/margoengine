@@ -112,15 +112,17 @@ function stats(s){
  }
  return {lit,top,white,core};
 }
-async function frames(s,n,each,read){for(let f=0;f<n;f++){if(each)each(f);s.e.render({delta:1/30});if(isCompatDevice(s.e.gpu))await s.e.gpu.queue.onSubmittedWorkDone();if(read)read(f);}}
+async function frames(s,n,each,read,delta=1/30){for(let f=0;f<n;f++){if(each)each(f);s.e.render({delta});if(isCompatDevice(s.e.gpu))await s.e.gpu.queue.onSubmittedWorkDone();if(read)read(f);}}
 const hottest={'flames.core':3000,'flames.edge':2000,'flames.radiance':4,'flames.flicker':3,'flames.opacity':1};
 window.check.big=async function(peak,rows){
  const s=await bigScene(),flame=Big.attach(s.e,{position:[0,0,0],length:8,footprint:[14,8],peak});
  if(rows)applyFlameSettings(flame,{...hottest,'flames.peak':peak});
  let white=0,top=0;
  await frames(s,150,null,(f)=>{if(f%10===9){const st=stats(s);white+=st.white;top=Math.max(top,st.top);}});
- const radiance=rows?hottest['flames.radiance']:1,core=blackbodyColor(rows?hottest['flames.core']:2200);
- const out={...stats(s),white,top,limit:shade(Math.min(1,peak*radiance)),coreLimit:core.map((c)=>shade(Math.min(1,peak*radiance*c))),errors:s.errs,length:flame.flameLength,peak};
+ // The brightest channel is the flame's own peakRadiance: peak times radiance times the heat release's core radiance
+ // (KB-VFX-FLAMEHEAT1), above 1 for an 8 m flame; a bound of peak times radiance alone predates it (KB-VFX-FLAMECHECK1).
+ const radiance=flame.peakRadiance,core=blackbodyColor(rows?hottest['flames.core']:2200);
+ const out={...stats(s),white,top,limit:shade(Math.min(1,radiance)),coreLimit:core.map((c)=>shade(Math.min(1,radiance*c))),radiance,errors:s.errs,length:flame.flameLength,peak};
  s.e.dispose();return out;
 };
 // The expected puffing of a footprint, written here from the paper so a build without puffingFrequency is judged too.
@@ -207,11 +209,12 @@ window.check.front=async function(){
  await frames(s,3);
  const made=counted(s);
  let maxLength=0,houses=0,lit=0;
+ // The engine steps the front (a second of fire time a frame): stepping it with advanceTime as well doubles its clock,
+ // which FireFront refuses (KB-LOOK-TV-SHIMMER2, KB-VFX-FLAMECHECK1).
  await frames(s,150,()=>{
-  front.advanceTime(1);
   for(const f of front.flameVolumes)maxLength=Math.max(maxLength,f.options.length);
   for(const f of front.buildingFlameVolumes)if(f.options.length>0)houses=Math.max(houses,f.options.length);
- },()=>{lit=Math.max(lit,front.flameVolumes.reduce((n,f)=>n+f.lights.filter(l=>l.intensity>0).length,0));});
+ },()=>{lit=Math.max(lit,front.flameVolumes.reduce((n,f)=>n+f.lights.filter(l=>l.intensity>0).length,0));},1);
  const st=stats(s),err=await s.e.gpu.popErrorScope(),out={...st,made,maxLength,houses,litLights:lit,pool:front.flameVolumes.length+front.buildingFlameVolumes.length,errors:[...s.errs,...(err?[err.message]:[])]};
  s.e.dispose();return out;
 };
@@ -247,6 +250,10 @@ window.check.grazing=async function(){
 //   would be a pool in the air at the trees' feet.
 window.check.crown=async function(){
  const s=await bigScene({position:[0,16,70],target:[0,20,0]}),flame=Big.attach(s.e,{position:[0,14,0],length:22,footprint:[44,10],wind:[3,0],crowns:8,glow:0});
+ // Exposed so the core shows at display white: since KB-VFX-FLAMEHEAT1 the core's radiance is the heat release's (5.8
+ // for this 44 m stand), and on a frame with no tonemap every gap a few percent opaque clipped past the 0.15 line and
+ // the stand read as one slab (KB-VFX-FLAMECHECK1); the bound was measured with the core at 1.
+ if(flame.peakRadiance!==undefined)Looks.applyFlameSettings(flame,{'flames.peak':FLAME_PEAK/flame.peakRadiance});
  let spread=0,runs=0,height=0;
  await frames(s,60,null,(f)=>{if(f%20!==19)return;const {y,w,h}=lum(s);const bottoms=[];let topRow=h,low=0;
   for(let x=0;x<w;x++){let b=-1;for(let r=h-1;r>=0;r--)if(y[r*w+x]>0.15){b=r;break;}if(b>=0){bottoms.push(b);low=Math.max(low,b);}for(let r=0;r<h;r++)if(y[r*w+x]>0.15){topRow=Math.min(topRow,r);break;}}
@@ -458,7 +465,7 @@ window.check.shot=async function(kind){
  if(kind==='front'){
   const front=FireFront.attach(s.e,{size:[160,100],cell:2,fuel:'FM4',moisture:0.04,wind:[8,0],spotting:0,segment:30,columns:0,flames:8,buildingFlames:3,flame:{lights:groups},
    structures:[{at:[-10,0],radius:5},{at:[25,12],radius:5},{at:[35,-14],radius:5}],structureExposure:4,ignitions:[{at:[-50,0],radius:4}]});
-  await front.ready;await frames(s,200,()=>front.advanceTime(0.5));
+  await front.ready;await frames(s,200,null,null,0.5);
  }else await frames(s,150);
  const png=await picture(s);s.e.dispose();return png;
 };
