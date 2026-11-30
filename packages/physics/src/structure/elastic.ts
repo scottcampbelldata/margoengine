@@ -67,8 +67,42 @@ export interface ElasticSpring {
    * Its rotational stiffness is unused. A released face's corners, so its two elements rest and rock on each other.
    * With `mass` (the reduced mass of its two elements, kg), each axis's stiffness is held to what the substep resolves: a
    * quarter of `mass` times (pi / 2h)^2, so a face's four corners ring at no more than a quarter of the substep rate.
+   * With `bounds` ([least, most] of its displacement along u, then v, then how deep it may press, m), it presses only
+   * while its displacement keeps it over the face it rests on and no deeper: past them it has swung or slid off.
    */
-  readonly contact?: { readonly friction: number; readonly mass?: number };
+  readonly contact?: {
+    readonly friction: number;
+    readonly mass?: number;
+    readonly bounds?: readonly [number, number, number, number, number];
+    /** The most it pushes, N (default no limit): past it, it shortens for good (crushing). */
+    readonly crush?: number;
+  };
+  /**
+   * A fibre of a face's normal law, not a bond: only its stiffness along the normal is used, at its own point on the face.
+   * It pulls up to `strength` (N), then softens linearly to nothing at an opening of `opening` (m, its elastic stretch and
+   * its crack together: Hillerborg's fictitious crack, the crack band of its spring's length), back to the origin by its
+   * secant when it closes and at its whole stiffness in compression; past `opening` it pulls no more. Its largest opening
+   * so far is its `reach`. An `opening` no larger than its elastic stretch at `strength` is brittle: past it, nothing.
+   * With `crush` (N) it pushes no more than that: past it, it shortens for good (crushing), and its pull and push are
+   * measured from where it then stands.
+   */
+  readonly fibre?: { readonly strength: number; readonly opening: number; readonly crush?: number };
+  /**
+   * A face's bond under the face's law: its shear along u and v holds no more than `cohesion` (N, c times the face's area,
+   * shared by its fibres still whole) plus `friction` times the push of its `fibres` (the springs right after it), and its
+   * twist about the normal `twist` times that, the two sharing the cap; the excess slips (Coulomb), and the first slip takes
+   * its cohesion for good. Its own normal and bending stiffness are its fibres'.
+   */
+  readonly law?: {
+    readonly cohesion: number;
+    readonly friction: number;
+    readonly fibres: number;
+    /**
+     * The twist the face holds for each newton of its shear cap, m (its plastic torsion modulus over its area: b^2 (3a - b)
+     * / 6A for sides a >= b): its shear and twist share the cap, (V / V_cap)^2 + (T / T_cap)^2 <= 1.
+     */
+    readonly twist: number;
+  };
 }
 
 /** Options of {@link ElasticStructure}. */
@@ -156,8 +190,10 @@ export class ElasticStructure {
   readonly plastic: Float64Array;
   /** 1 for each contact point in the solve. */
   readonly touching: Uint8Array;
-  /** Each contact point's slip along u and v, m (2 words): where its shear spring now rests. */
+  /** Each contact point's slip along u and v, m (2 words): where its shear spring now rests; a lawed bond's shear slip. */
   readonly slip: Float64Array;
+  /** Each fibre's largest opening so far, m; each lawed bond's share of its cohesion left (1, then 0 once it has slipped). */
+  readonly reach: Float64Array;
   /** 1 for each spring that acts: a bond that holds or a contact point in the solve. */
   private readonly acting: Uint8Array;
   /** 1 for each contact point the solve's matrix holds this substep (pressing where the step has it end). */
@@ -221,7 +257,35 @@ export class ElasticStructure {
         !(s.damping ?? [0]).every((c) => c >= 0 && Number.isFinite(c))
       )
         throw invalidStructure("A spring's stiffness and damping are finite and 0 or more.");
+      if (
+        s.fibre &&
+        !(s.fibre.strength > 0 && s.fibre.opening >= 0 && Number.isFinite(s.fibre.strength + s.fibre.opening))
+      )
+        throw invalidStructure("A fibre's strength is above 0 and its opening 0 or more, both finite.");
+      for (const crush of [s.fibre?.crush, s.contact?.crush])
+        if (crush !== undefined && !(crush > 0 && Number.isFinite(crush)))
+          throw invalidStructure("A fibre's or contact point's crushing strength is above 0 and finite.");
+      if (
+        s.law &&
+        !(
+          s.law.cohesion >= 0 &&
+          s.law.friction >= 0 &&
+          Number.isFinite(s.law.cohesion + s.law.friction) &&
+          Number.isInteger(s.law.fibres) &&
+          s.law.fibres >= 0 &&
+          s.law.twist >= 0 &&
+          Number.isFinite(s.law.twist)
+        )
+      )
+        throw invalidStructure("A face's law has a cohesion and friction 0 or more and a whole number of fibres.");
     }
+    springs.forEach((s, k) => {
+      for (let j = 1; j <= (s.law?.fibres ?? 0); j++)
+        if (!springs[k + j]?.fibre)
+          throw invalidStructure(
+            "A face's law is followed by its fibres: the springs right after it, each with `fibre`.",
+          );
+    });
     const substeps = options.substeps ?? 8;
     if (!(Number.isInteger(substeps) && substeps >= 1 && substeps <= 1024))
       throw invalidStructure('Elastic substeps are a whole number from 1 to 1024.');
@@ -251,6 +315,11 @@ export class ElasticStructure {
     this.pressed = new Uint8Array(m);
     this.grip = new Float64Array(m).fill(1);
     this.held = new Float64Array(m);
+    this.reach = new Float64Array(m);
+    for (let k = 0; k < m; k++) {
+      if (!springs[k]!.contact) this.held[k] = 1;
+      if (springs[k]!.law) this.reach[k] = 1;
+    }
     this.scales = new Float64Array(2 * m).fill(1);
     this.holding = new Int32Array(n);
     this.plastic = new Float64Array(2 * m);
@@ -329,7 +398,10 @@ export class ElasticStructure {
     this.damping = saved;
     this.factoredFor = -1;
     this.factorizations = 0;
-    return lowest > 0 && Number.isFinite(lowest) ? Math.sqrt(lowest) : 0;
+    // Below 0.5 rad/s the springs no longer outweigh the mass at this s: the structure moved whole (nothing holds it in
+    // place), and the quotient is rounding (1e-31 rad/s for two joists afloat, whose damping at that 'mode' was 1e29 times
+    // their stiffness and ran the step to NaN).
+    return lowest > 0.25 && Number.isFinite(lowest) ? Math.sqrt(lowest) : 0;
   }
 
   /**
@@ -339,7 +411,7 @@ export class ElasticStructure {
    */
   takeState(): Float64Array {
     const m = this.springCount,
-      out = new Float64Array(this.state.length + 10 * m + 1 + 7 * this.count);
+      out = new Float64Array(this.state.length + 11 * m + 1 + 7 * this.count);
     out.set(this.state);
     for (let k = 0; k < m; k++) {
       out[this.state.length + k] = this.live[k]!;
@@ -353,13 +425,14 @@ export class ElasticStructure {
     out.set(this.restCentre, this.state.length + 9 * m + 1);
     out.set(this.restRotation, this.state.length + 9 * m + 1 + 3 * this.count);
     out.set(this.held, this.state.length + 9 * m + 1 + 7 * this.count);
+    out.set(this.reach, this.state.length + 10 * m + 1 + 7 * this.count);
     return out;
   }
 
   /** Puts back what {@link ElasticStructure.takeState} took. */
   restoreState(saved: Float64Array): void {
     const m = this.springCount;
-    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 10 * m + 1 + 7 * this.count)
+    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 11 * m + 1 + 7 * this.count)
       throw invalidStructure("An elastic structure's state is the Float64Array its takeState() gave; pass that one.");
     this.state.set(saved.subarray(0, this.state.length));
     for (let k = 0; k < m; k++) {
@@ -375,7 +448,10 @@ export class ElasticStructure {
     this.restRotation.set(
       saved.subarray(this.state.length + 9 * m + 1 + 3 * this.count, this.state.length + 9 * m + 1 + 7 * this.count),
     );
-    this.held.set(saved.subarray(this.state.length + 9 * m + 1 + 7 * this.count));
+    this.held.set(
+      saved.subarray(this.state.length + 9 * m + 1 + 7 * this.count, this.state.length + 10 * m + 1 + 7 * this.count),
+    );
+    this.reach.set(saved.subarray(this.state.length + 10 * m + 1 + 7 * this.count));
     this.countHolding();
     // The factor is rebuilt at the next substep, for the springs it was factored for.
     this.factoredFor = -1;
@@ -425,6 +501,11 @@ export class ElasticStructure {
         ratio = spring.dampingRatio ?? 0.05;
       return [0, 1, 2].map((a) => 2 * (a === 2 ? 1 : ratio) * Math.sqrt(st[a]! * mass)).concat([0, 0, 0]);
     }
+    // A fibre damps by its share of its stiffness now (a crack open past its strength damps as it pulls: by its secant).
+    if (spring.fibre) {
+      const share = rest ? this.held[k]! : this.grip[k]!;
+      return this.damping[k]!.map((c) => c * share);
+    }
     return this.damping[k]!;
   }
 
@@ -467,6 +548,13 @@ export class ElasticStructure {
       const held = this.contactStiffness(k);
       return [held[0] * grip, held[1] * grip, held[2], 0, 0, 0];
     }
+    if (spring.fibre || spring.law) {
+      // A fibre's secant (its pull over its opening), a lawed bond's shear its friction's secant while it slides: as now,
+      // or as when the preconditioner was factored (kept in the state).
+      const share = rest ? this.held[k]! : this.grip[k]!;
+      if (spring.fibre) return [0, 0, st[2] * share, 0, 0, 0];
+      return [st[0] * share, st[1] * share, st[2], st[3], st[4], st[5] * share];
+    }
     if (rest) return st;
     const axial = this.scales[2 * k]!,
       bending = this.scales[2 * k + 1]!;
@@ -490,6 +578,7 @@ export class ElasticStructure {
     this.acting[k] = 1;
     this.slip[2 * k] = 0;
     this.slip[2 * k + 1] = 0;
+    this.plastic[2 * k] = 0;
     const s = this.springs[k]!;
     this.holding[s.b]!++;
     if (s.a >= 0) this.holding[s.a]!++;
@@ -511,13 +600,27 @@ export class ElasticStructure {
     return [dot(translation, frame[0]!), dot(translation, frame[1]!), dot(translation, frame[2]!)];
   }
 
+  /** Contact point k's displacement from where its crushing has left it (its normal less its plastic shortening), m. */
+  private bearing(k: number, g: readonly number[] = this.contactGap(k)): V3 {
+    return [g[0]!, g[1]!, g[2]! - this.plastic[2 * k]!];
+  }
+
+  /** Contact point k's push, N, at a displacement `g` from its crushing: its spring's, held to its crush. */
+  private contactPush(k: number, g: readonly number[]): number {
+    if (!this.touching[k] || !this.presses(k, g)) return 0;
+    const push = -this.contactStiffness(k)[2]! * g[2]!,
+      crush = this.springs[k]!.contact!.crush;
+    return crush !== undefined ? Math.min(push, crush) : push;
+  }
+
   /**
    * Factors the preconditioner again, where the structure stands, for the springs that act and the contact points that
    * press (with their grips) now; what it was factored for goes in the state.
    */
   private refactor(h: number): void {
     this.factored.set(this.acting);
-    for (let k = 0; k < this.springCount; k++) this.held[k] = this.pressed[k] ? this.grip[k]! : 0;
+    for (let k = 0; k < this.springCount; k++)
+      this.held[k] = this.springs[k]!.contact ? (this.pressed[k] ? this.grip[k]! : 0) : this.grip[k]!;
     this.rebase();
     this.factor(h);
   }
@@ -541,14 +644,31 @@ export class ElasticStructure {
    * longer lets pull (with it, a sliding corner's step shrank to a seventh each round and the rounds never converged).
    * True when which points press changed; `grips` reports a grip that moved.
    */
-  private press(): { changed: boolean; grips: boolean } {
+  private press(): { changed: boolean; grips: boolean; soft: boolean } {
     let changed = false,
-      grips = false;
+      grips = false,
+      soft = false;
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
+      if ((spring.fibre || spring.law) && this.live[k]) {
+        // A fibre past its strength or a bond sliding: its secant in the matrix, which set is soft changing as for the
+        // contact points.
+        const share = spring.fibre ? this.fibreState(k).share : this.lawShear(k).grip,
+          now = share < 1 || (spring.fibre && this.reach[k]! > this.fibreElastic(k)) ? 1 : 0;
+        if (now) soft = true;
+        if (now !== this.pressed[k]) {
+          this.pressed[k] = now;
+          changed = true;
+        }
+        if (share !== this.grip[k]) {
+          this.grip[k] = share;
+          grips = true;
+        }
+        continue;
+      }
       if (!spring.contact) continue;
-      const g = this.touching[k] ? this.contactGap(k) : ([0, 0, 0] as V3),
-        now = this.touching[k] && g[2] < 0 ? 1 : 0;
+      const g = this.touching[k] ? this.bearing(k) : ([0, 0, 0] as V3),
+        now = this.touching[k] && this.presses(k, g) ? 1 : 0;
       if (now !== this.pressed[k]) {
         this.pressed[k] = now;
         changed = true;
@@ -557,7 +677,7 @@ export class ElasticStructure {
       if (now) {
         const st = this.contactStiffness(k),
           trial = hypot(st[0]! * (g[0] - this.slip[2 * k]!), st[1]! * (g[1] - this.slip[2 * k + 1]!), 0),
-          most = -spring.contact.friction * st[2]! * g[2];
+          most = spring.contact.friction * this.contactPush(k, g);
         if (trial > most) grip = most / trial;
       }
       if (grip !== this.grip[k]) {
@@ -565,7 +685,147 @@ export class ElasticStructure {
         grips = true;
       }
     }
-    return { changed, grips };
+    return { changed, grips, soft };
+  }
+
+  /**
+   * Fibre k's widest crack so far, m: its largest opening less its elastic stretch at the pull it then had on its softening
+   * (Hillerborg's crack opening w), 0 until it passes its strength.
+   */
+  fibreCrack(k: number): number {
+    const spring = this.springs[k]!,
+      { strength, opening: most } = spring.fibre!,
+      stiff = spring.stiffness[2],
+      elastic = strength / stiff,
+      reach = this.reach[k]!;
+    if (!(reach > elastic)) return 0;
+    const envelope = most > elastic && reach < most ? (strength * (most - reach)) / (most - elastic) : 0;
+    return reach - envelope / stiff;
+  }
+
+  /** True once fibre k has opened as far as it pulls (w_c, or past its strength for a brittle one). */
+  fibreSpent(k: number): boolean {
+    const spring = this.springs[k]!;
+    return (
+      this.reach[k]! >= Math.max(spring.fibre!.opening, this.fibreElastic(k)) && this.reach[k]! > this.fibreElastic(k)
+    );
+  }
+
+  /** Spring k's point on element a now (world), m: where its face's centre or its fibre is. */
+  springAnchor(k: number): V3 {
+    const s = this.springs[k]!,
+      anchor = this.anchorA.subarray(k * 3, k * 3 + 3);
+    if (s.a < 0) return [anchor[0]!, anchor[1]!, anchor[2]!];
+    return add(this.position(s.a), rotate(this.rotation(s.a), anchor));
+  }
+
+  /**
+   * True while contact point k, displaced by g in its frame, presses: in along its normal, and (with `bounds`) still over
+   * the face it rests on and no deeper than it may be. A corner swung far past its partner (a timber thrown spinning at
+   * a thousand radians a second, two radians a substep) pressed a metre deep between anchors no longer facing each other,
+   * and its push threw the element at 660 m/s.
+   */
+  private presses(k: number, g: readonly number[]): boolean {
+    if (!(g[2]! < 0)) return false;
+    const bounds = this.springs[k]!.contact?.bounds;
+    if (!bounds) return true;
+    return g[0]! >= bounds[0] && g[0]! <= bounds[1] && g[1]! >= bounds[2] && g[1]! <= bounds[3] && -g[2]! <= bounds[4];
+  }
+
+  /**
+   * Each contact point whose two elements spin apart by more than 0.25 rad in a substep of `h` leaves the solve: they are not
+   * resting on each other, and a contact point between anchors that turn that far a substep has no face to rest on (a joist
+   * struck to 1,000 rad/s against the board it held spun its bonded neighbour up with it, round on round, to 56,000 rad/s).
+   * Whatever touches them next is the rigid world's contact, which `ElasticBodies` switches on once all its corners have
+   * gone.
+   */
+  private spinOff(h: number): void {
+    for (let k = 0; k < this.springCount; k++) {
+      if (!this.touching[k]) continue;
+      const s = this.springs[k]!,
+        wb = this.spin(s.b),
+        relative = s.a >= 0 ? sub(wb, this.spin(s.a)) : wb;
+      if (hypot(...relative) * h > 0.25) this.untouch(k);
+    }
+  }
+
+  /** Fibre k's elastic stretch at its strength, m. */
+  private fibreElastic(k: number): number {
+    const spring = this.springs[k]!;
+    return spring.fibre!.strength / spring.stiffness[2];
+  }
+
+  /**
+   * Fibre k at the poses now: its opening (m), its pull (N, tension above 0), its share of its stiffness (its secant: 1
+   * until its largest opening passes its elastic stretch) and its damage, 0 to 1 (its pull's loss at its largest opening).
+   * The largest opening is its `reach` or this opening, whichever is more.
+   */
+  private fibreState(k: number): { opening: number; pull: number; share: number; damage: number } {
+    const spring = this.springs[k]!,
+      { strength, opening: most } = spring.fibre!,
+      stiff = spring.stiffness[2],
+      elastic = strength / stiff,
+      // Its opening from where its crushing has left it (its plastic shortening, 0 or less).
+      opening = this.contactGap(k)[2] - this.plastic[2 * k]!,
+      reach = Math.max(this.reach[k]!, opening),
+      crush = spring.fibre!.crush;
+    let damage = 0;
+    if (reach > elastic) {
+      const envelope = most > elastic && reach < most ? (strength * (most - reach)) / (most - elastic) : 0;
+      damage = 1 - envelope / strength;
+      if (opening > 0) {
+        const share = envelope / (stiff * reach);
+        return { opening, pull: share * stiff * opening, share, damage };
+      }
+    }
+    if (opening <= 0 && crush !== undefined && -stiff * opening > crush)
+      return { opening, pull: -crush, share: crush / (-stiff * opening), damage };
+    if (!(reach > elastic)) return { opening, pull: stiff * opening, share: 1, damage: 0 };
+    return { opening, pull: stiff * opening, share: 1, damage };
+  }
+
+  /**
+   * Lawed bond k's shear and twist at the poses now: its pull along u and v (N) and its twist (N m), each from its slip,
+   * held to their shared cap (cohesion times its share left and its fibres' whole share, plus friction times their push,
+   * and the twist `twist` times that); `trial` is how far the elastic pull would use the cap (1 at it) and `grip` the share
+   * it keeps (1 within it). A joint struck hard enough to spin a joist at 1,000 rad/s lets go within the substep, where an
+   * uncapped twist held it and the pair, turning 1.4 rad a substep, ran away.
+   */
+  private lawShear(k: number): { fu: number; fv: number; twist: number; grip: number; trial: number } {
+    const spring = this.springs[k]!,
+      law = spring.law!,
+      st = spring.stiffness,
+      { translation, turn, frame } = this.displacement(k, false),
+      g = [dot(translation, frame[0]!), dot(translation, frame[1]!)];
+    let push = 0,
+      whole = 0,
+      total = 0;
+    for (let j = k + 1; j <= k + law.fibres; j++) {
+      if (!this.live[j]) continue;
+      const fibre = this.fibreState(j),
+        weight = this.springs[j]!.stiffness[2];
+      push += Math.max(0, -fibre.pull);
+      whole += weight * (1 - fibre.damage);
+      total += weight;
+    }
+    let fu = -st[0] * (g[0]! - this.slip[2 * k]!),
+      fv = -st[1] * (g[1]! - this.slip[2 * k + 1]!),
+      twist = -st[5] * (dot(turn, frame[2]!) - this.plastic[2 * k]!);
+    const cap = law.cohesion * this.reach[k]! * (total > 0 ? whole / total : 1) + law.friction * push,
+      twistCap = cap * law.twist,
+      // Its use of the cap, shear and twist together (1 at the cap); past it both come back to it in proportion.
+      trial = Math.sqrt(
+        (cap > 0 ? (fu * fu + fv * fv) / (cap * cap) : fu || fv ? Number.POSITIVE_INFINITY : 0) +
+          (twistCap > 0 ? (twist * twist) / (twistCap * twistCap) : twist ? Number.POSITIVE_INFINITY : 0),
+      );
+    let grip = 1;
+    if (trial > 1) {
+      grip = Number.isFinite(trial) ? 1 / trial : 0;
+      fu *= grip;
+      fv *= grip;
+      twist *= grip;
+    }
+    return { fu, fv, twist, grip, trial };
   }
 
   /** True when element `i` has no spring left (no bond and no contact point): it moves as a free body from here on. */
@@ -615,8 +875,12 @@ export class ElasticStructure {
       // A contact point: its push along the normal in compression only, its shear spring from its slip held to friction
       // times that push, no torque about the point.
       const st = this.contactStiffness(k),
-        local = [dot(translation, frame[0]!), dot(translation, frame[1]!), dot(translation, frame[2]!)],
-        push = this.touching[k] && local[2]! < 0 ? -st[2]! * local[2]! : 0;
+        local = this.bearing(k, [
+          dot(translation, frame[0]!),
+          dot(translation, frame[1]!),
+          dot(translation, frame[2]!),
+        ]),
+        push = this.contactPush(k, local);
       let fu = -st[0]! * (local[0]! - this.slip[2 * k]!),
         fv = -st[1]! * (local[1]! - this.slip[2 * k + 1]!);
       const shear = hypot(fu, fv, 0),
@@ -634,6 +898,23 @@ export class ElasticStructure {
         frameTorque = add(frameTorque, scale(cross(frame[a]!, translation), components[a]!));
       }
       return { force, torque: [0, 0, 0], frameTorque };
+    }
+    if (spring.fibre) {
+      // A fibre: its pull along the normal only, at its point.
+      const component = -this.fibreState(k).pull;
+      return {
+        force: scale(frame[2]!, component),
+        torque: [0, 0, 0],
+        frameTorque: scale(cross(frame[2]!, translation), component),
+      };
+    }
+    if (spring.law) {
+      // A lawed bond: its shear and twist held to their cap (its normal and bending are its fibres').
+      const { fu, fv, twist } = this.lawShear(k),
+        torque = scale(frame[2]!, twist);
+      let frameTorque = add(scale(cross(frame[0]!, translation), fu), scale(cross(frame[1]!, translation), fv));
+      frameTorque = add(frameTorque, scale(cross(frame[2]!, turn), twist));
+      return { force: add(scale(frame[0]!, fu), scale(frame[1]!, fv)), torque, frameTorque };
     }
     const st = this.stiffnessOf(k, false);
     const local = [dot(translation, frame[0]), dot(translation, frame[1]), dot(translation, frame[2])],
@@ -664,14 +945,35 @@ export class ElasticStructure {
       if (!this.acting[k]) continue;
       const spring = this.springs[k]!;
       if (spring.contact) {
-        const g = this.contactGap(k),
-          st = this.contactStiffness(k);
-        if (g[2] < 0)
+        const g = this.bearing(k),
+          st = this.contactStiffness(k),
+          push = this.contactPush(k, g);
+        if (this.presses(k, g))
           elastic +=
             0.5 *
-            (st[2]! * g[2] ** 2 +
+            ((push * push) / st[2]! +
               st[0]! * (g[0] - this.slip[2 * k]!) ** 2 +
               st[1]! * (g[1] - this.slip[2 * k + 1]!) ** 2);
+        continue;
+      }
+      if (spring.fibre) {
+        // Its elastic energy: open, half its pull times its opening (the secant's), what softening took gone for good;
+        // pressed, half its push squared over its stiffness, what crushing took gone too.
+        const fibre = this.fibreState(k);
+        elastic +=
+          fibre.opening > 0
+            ? 0.5 * fibre.pull * fibre.opening
+            : (0.5 * fibre.pull * fibre.pull) / this.springs[k]!.stiffness[2];
+        continue;
+      }
+      if (spring.law) {
+        const { fu, fv, twist } = this.lawShear(k),
+          st = spring.stiffness;
+        elastic +=
+          0.5 *
+          ((st[0] > 0 ? (fu * fu) / st[0] : 0) +
+            (st[1] > 0 ? (fv * fv) / st[1] : 0) +
+            (st[5] > 0 ? (twist * twist) / st[5] : 0));
         continue;
       }
       const { translation, turn, frame } = this.displacement(k, false),
@@ -1173,6 +1475,7 @@ export class ElasticStructure {
     // Which contact points press, from the state as it stands, before anything is factored or solved: the factor holds
     // them, so a restored world, which keeps no such flags, factors alike.
     this.substepLength = h;
+    this.spinOff(h);
     this.press();
     if (this.restored) {
       this.restored = false;
@@ -1253,7 +1556,7 @@ export class ElasticStructure {
       trial = false;
     for (let round = 0; round < ROUNDS; round++) {
       this.move(h, v0, v, false);
-      const { changed, grips } = this.press();
+      const { changed, grips, soft } = this.press();
       this.springForces(f1, 'bond');
       this.springForces(f1Contact, 'contact');
       x.set(kept);
@@ -1279,7 +1582,7 @@ export class ElasticStructure {
       steps += this.solveFresh(rhs, delta, h);
       for (let i = 0; i < N; i++) v[i] = v[i]! + delta[i]!;
       if (round > 0 && !changed) break;
-      if (!this.touching.some((t) => t === 1)) break;
+      if (!soft && !this.touching.some((t) => t === 1)) break;
     }
     // Out of rounds on a halved step not yet weighed: the last point that lowered the residual.
     if (trial) v.set(accepted);
@@ -1288,6 +1591,7 @@ export class ElasticStructure {
     this.move(h, v0, v, true);
     this.yieldHinges();
     this.slide();
+    this.crack();
   }
 
   /**
@@ -1297,10 +1601,29 @@ export class ElasticStructure {
   private slide(): void {
     for (let k = 0; k < this.springCount; k++) {
       const spring = this.springs[k]!;
+      if (spring.law && this.live[k]) {
+        // A lawed bond past its cap slips the excess, and its cohesion is gone for good.
+        const { trial } = this.lawShear(k);
+        if (!(trial > 1)) continue;
+        const g = this.contactGap(k),
+          { turn, frame } = this.displacement(k, false),
+          excess = Number.isFinite(trial) ? 1 - 1 / trial : 1;
+        this.slip[2 * k] = this.slip[2 * k]! + excess * (g[0] - this.slip[2 * k]!);
+        this.slip[2 * k + 1] = this.slip[2 * k + 1]! + excess * (g[1] - this.slip[2 * k + 1]!);
+        this.plastic[2 * k] = this.plastic[2 * k]! + excess * (dot(turn, frame[2]!) - this.plastic[2 * k]!);
+        this.reach[k] = 0;
+        continue;
+      }
       if (!spring.contact || !this.touching[k]) continue;
-      const g = this.contactGap(k),
-        st = this.contactStiffness(k);
-      if (!(g[2] < 0)) {
+      const g = this.bearing(k),
+        st = this.contactStiffness(k),
+        crush = spring.contact.crush;
+      // Pushed past its crushing strength, it shortens for good to where it pushes just that.
+      if (crush !== undefined && this.presses(k, g) && -st[2]! * g[2] > crush) {
+        this.plastic[2 * k] = this.plastic[2 * k]! + g[2] + crush / st[2]!;
+        g[2] = -crush / st[2]!;
+      }
+      if (!this.presses(k, g)) {
         this.slip[2 * k] = g[0];
         this.slip[2 * k + 1] = g[1];
         continue;
@@ -1313,6 +1636,20 @@ export class ElasticStructure {
       const excess = 1 - most / shear;
       this.slip[2 * k] = this.slip[2 * k]! + excess * eu;
       this.slip[2 * k + 1] = this.slip[2 * k + 1]! + excess * ev;
+    }
+  }
+
+  /** Each fibre's largest opening, from where the substep leaves it. */
+  private crack(): void {
+    for (let k = 0; k < this.springCount; k++) {
+      const spring = this.springs[k]!;
+      if (!spring.fibre || !this.live[k]) continue;
+      const raw = this.contactGap(k)[2],
+        crush = spring.fibre.crush;
+      // Pushed past its crushing strength, it shortens for good to where it pushes just that.
+      if (crush !== undefined && -spring.stiffness[2] * (raw - this.plastic[2 * k]!) > crush)
+        this.plastic[2 * k] = raw + crush / spring.stiffness[2];
+      this.reach[k] = Math.max(this.reach[k]!, raw - this.plastic[2 * k]!);
     }
   }
 
@@ -1384,9 +1721,55 @@ export interface ElasticFace {
   readonly damping?: number;
   /** A ductile face's plastic moment, N m (default none: elastic). */
   readonly plasticMoment?: number;
-  /** The friction coefficient of the face once it has failed and its elements rest on each other (default 0.6). */
+  /**
+   * The face's friction coefficient (default 0.6): its shear's Coulomb friction under its law, and its corners' once it is
+   * released and its elements rest on each other.
+   */
   readonly friction?: number;
+  /**
+   * The face's tensile strength, Pa (default none: an elastic bond, released only by the caller). With it the face has an
+   * interface law in the solve's substeps: its normal stiffness and bending are nine fibres over it (3 by 3, Simpson's
+   * weights, so its axial and bending stiffness are exactly E A / L and E I / L, and it rocks about its edges), each pulling
+   * up to f_t, then softening linearly over its crack to nothing at `w_c = 2 fractureEnergy / f_t` (and no more past it),
+   * closing back by its secant and pushing at its whole stiffness; its shear holds `cohesion` times its uncracked share plus
+   * `friction` times its push (Mohr-Coulomb), its twist sharing that cap, then slides with its cohesion gone. Once every fibre has opened past w_c it is
+   * released (`holds` false) and rests on its corners. `crack(k)` reads its widest crack.
+   */
+  readonly tensile?: number;
+  /** The face's mode I fracture energy G_f, J/m^2 (default none: brittle, nothing past f_t). */
+  readonly fractureEnergy?: number;
+  /** The face's cohesion c, Pa (default 1.4 f_t, Lourenco and Rots' brick-mortar joints' ratio). */
+  readonly cohesion?: number;
+  /**
+   * The face's compressive strength f_c over its bearing area, Pa (default none: no limit). Its fibres and its corners each
+   * push no more than f_c times their share of the bearing, then shorten for good (crushing, perfectly plastic: no spring
+   * back), so a hinge of an arching wall crushes at its edge (McDowell, McKee and Sevin's arching, 1956).
+   */
+  readonly compressive?: number;
+  /**
+   * The width of each of the face's two bearing strips along its u side at its v edges, m (default none: the whole face
+   * bears): a face-shell bedded hollow block's shells (about 32 mm on a 190 mm block). Its fibres are then on the shells
+   * (two Gauss rows on each, three along u), so its axial and bending stiffness and its strength are the shells'.
+   */
+  readonly shells?: number;
 }
+
+/**
+ * A face's corner's bounds (see `ElasticSpring.contact`): it rests on the element across the face while its slide keeps
+ * it within the face plus a quarter of its shorter side beyond each edge (the ground runs on past the face), and no deeper
+ * than that quarter.
+ */
+function cornerBounds(face: ElasticFace, su: number, sv: number): [number, number, number, number, number] {
+  const hu = face.sizeU / 2,
+    hv = face.sizeV / 2,
+    open = Math.min(face.sizeU, face.sizeV) / 4,
+    beyond = face.a < 0 ? Number.POSITIVE_INFINITY : open;
+  return [-hu - beyond - su * hu, hu + beyond - su * hu, -hv - beyond - sv * hv, hv + beyond - sv * hv, open];
+}
+
+/** A face's fibres' places along u and v (Simpson's 3 points a side) and their weights. */
+const FIBRE_PLACES = [-0.5, 0, 0.5] as const;
+const FIBRE_WEIGHTS = [1 / 6, 4 / 6, 1 / 6] as const;
 
 /** A face's corners, as signs along its u and v. */
 const CORNERS = [
@@ -1447,6 +1830,9 @@ export class ElasticBodies {
   readonly structure: ElasticStructure;
   /** For each face, its spring, or -1 for a face between two bodies that do not move (no spring). */
   private readonly spring: Int32Array;
+  /** For each face, its first corner's spring and its fibres' count (0 for a face without a law). */
+  private readonly corner: Int32Array;
+  private readonly fibres: Int32Array;
   /** For each face, -1 when its spring runs from b's body to a's (the face was given with the moving element as a). */
   private readonly sign: Int8Array;
   /** For each moving element, its body; and each element's place among them (-1 for one that does not move). */
@@ -1488,6 +1874,8 @@ export class ElasticBodies {
     const springs: ElasticSpring[] = [];
     this.spring = new Int32Array(faces.length).fill(-1);
     this.sign = new Int8Array(faces.length).fill(1);
+    this.corner = new Int32Array(faces.length).fill(-1);
+    this.fibres = new Int32Array(faces.length);
     faces.forEach((face, k) => {
       const pa = face.a < 0 ? -1 : this.place[face.a]!,
         pb = this.place[face.b]!;
@@ -1505,27 +1893,104 @@ export class ElasticBodies {
         stiffness = faceStiffness(face);
       this.sign[k] = flip ? -1 : 1;
       this.spring[k] = springs.length;
-      springs.push({
-        a,
-        b,
-        point: face.point,
-        u,
-        v,
-        normal: n,
-        stiffness,
-        dampingRatio: face.damping ?? 0.05,
-        ...(face.plasticMoment !== undefined ? { plasticMoment: face.plasticMoment } : {}),
-      });
-      // Its four corners, contact points from when it fails: a quarter of its stiffness along and across each, so the
-      // elements rest on each other and rock about an edge, the support going to the corners still pressed.
-      const corner: [number, number, number, number, number, number] = [
-        stiffness[0] / 4,
-        stiffness[1] / 4,
-        stiffness[2] / 4,
-        0,
-        0,
-        0,
-      ];
+      const ft = face.tensile;
+      if (ft !== undefined) {
+        const gf = face.fractureEnergy,
+          c = face.cohesion ?? 1.4 * ft;
+        if (!(ft > 0 && Number.isFinite(ft)) || !(gf === undefined || (gf >= 0 && Number.isFinite(gf))) || !(c >= 0))
+          throw invalidStructure(
+            "A face's tensile strength is above 0, and its fracture energy and cohesion 0 or more.",
+          );
+        if (face.plasticMoment !== undefined)
+          throw invalidStructure(
+            'A face has a plastic moment (a steel hinge) or a tensile strength (a law), not both.',
+          );
+        const shells = face.shells,
+          area = face.sizeU * face.sizeV,
+          opening = gf === undefined ? 0 : (2 * gf) / ft;
+        if (shells !== undefined && !(shells > 0 && 2 * shells <= face.sizeV))
+          throw invalidStructure("A face's shells are above 0 and together no wider than the face's v side.");
+        const fc = face.compressive;
+        if (fc !== undefined && !(fc > 0 && Number.isFinite(fc)))
+          throw invalidStructure("A face's compressive strength is above 0 and finite.");
+        // The fibres' places across v and their shares of the face's area: Simpson's three over the whole face, or two
+        // Gauss points (at +-b / 2 sqrt 3) on each shell, each a quarter of the shells' bearing.
+        const across: [number, number][] =
+            shells === undefined
+              ? FIBRE_PLACES.map((x, i) => [x * face.sizeV, FIBRE_WEIGHTS[i]!])
+              : [-1, 1].flatMap((side) =>
+                  [-1, 1].map((g): [number, number] => [
+                    side * (face.sizeV / 2 - shells / 2) + (g * shells) / (2 * Math.sqrt(3)),
+                    shells / face.sizeV / 2,
+                  ]),
+                ),
+          bearing = across.reduce((sum, [, w]) => sum + w, 0);
+        springs.push({
+          a,
+          b,
+          point: face.point,
+          u,
+          v,
+          normal: n,
+          stiffness: [stiffness[0] * bearing, stiffness[1] * bearing, 0, 0, 0, stiffness[5] * bearing],
+          dampingRatio: face.damping ?? 0.05,
+          law: {
+            cohesion: c * area * bearing,
+            friction: face.friction ?? 0.6,
+            fibres: 3 * across.length,
+            twist:
+              (Math.min(face.sizeU, face.sizeV) ** 2 *
+                (3 * Math.max(face.sizeU, face.sizeV) - Math.min(face.sizeU, face.sizeV))) /
+              6 /
+              area,
+          },
+        });
+        for (let i = 0; i < 3; i++)
+          for (const [place, weight] of across) {
+            const share = FIBRE_WEIGHTS[i]! * weight;
+            springs.push({
+              a,
+              b,
+              point: add(add([...face.point] as V3, scale(u, FIBRE_PLACES[i]! * face.sizeU)), scale(v, place)),
+              u,
+              v,
+              normal: n,
+              stiffness: [0, 0, stiffness[2] * share, 0, 0, 0],
+              dampingRatio: face.damping ?? 0.05,
+              fibre: {
+                strength: ft * area * share,
+                opening,
+                ...(fc !== undefined ? { crush: fc * area * share } : {}),
+              },
+            });
+          }
+        this.fibres[k] = 3 * across.length;
+      } else
+        springs.push({
+          a,
+          b,
+          point: face.point,
+          u,
+          v,
+          normal: n,
+          stiffness,
+          dampingRatio: face.damping ?? 0.05,
+          ...(face.plasticMoment !== undefined ? { plasticMoment: face.plasticMoment } : {}),
+        });
+      this.corner[k] = springs.length;
+      // Its four corners, contact points from when it fails: a quarter of its bearing's stiffness along and across each,
+      // so the elements rest on each other and rock about an edge, the support going to the corners still pressed, each
+      // crushing past f_c on a quarter of the bearing.
+      const bearing = face.shells !== undefined ? (2 * face.shells) / face.sizeV : 1,
+        crush = face.compressive !== undefined ? (face.compressive * face.sizeU * face.sizeV * bearing) / 4 : undefined,
+        corner: [number, number, number, number, number, number] = [
+          (stiffness[0] * bearing) / 4,
+          (stiffness[1] * bearing) / 4,
+          (stiffness[2] * bearing) / 4,
+          0,
+          0,
+          0,
+        ];
       for (const [su, sv] of CORNERS)
         springs.push({
           a,
@@ -1541,6 +2006,8 @@ export class ElasticBodies {
           dampingRatio: face.damping ?? 0.05,
           contact: {
             friction: face.friction ?? 0.6,
+            bounds: cornerBounds(face, su, sv),
+            ...(crush !== undefined ? { crush } : {}),
             mass:
               a >= 0
                 ? (elements[b]!.mass * elements[a]!.mass) / (elements[b]!.mass + elements[a]!.mass)
@@ -1598,7 +2065,19 @@ export class ElasticBodies {
       body.setLinearVelocity(s.velocity(i), false);
       body.setAngularVelocity(s.spin(i), false);
     }
+    // A lawed face cracked through (every fibre open past w_c) holds nothing in tension: it rests on its corners.
+    for (let k = 0; k < this.faceList.length; k++) {
+      const spring = this.spring[k]!;
+      if (this.fibres[k]! > 0 && s.live[spring] && this.crackedThrough(k)) this.release(k);
+    }
     this.part();
+  }
+
+  /** True when each of face k's fibres has opened as far as it pulls. */
+  private crackedThrough(k: number): boolean {
+    const spring = this.spring[k]!;
+    for (let j = spring + 1; j <= spring + this.fibres[k]!; j++) if (!this.structure.fibreSpent(j)) return false;
+    return true;
   }
 
   /**
@@ -1614,17 +2093,18 @@ export class ElasticBodies {
       const face = this.faceList[k]!,
         open = Math.min(face.sizeU, face.sizeV) / 4;
       let any = false;
-      for (let c = 1; c <= 4; c++) {
-        if (!s.touching[spring + c]) continue;
+      for (let c = 0; c < 4; c++) {
+        const corner = this.corner[k]! + c;
+        if (!s.touching[corner]) continue;
         // The corner's place on the face (its offset and how far it has slid): past the edge of the element under it by as
         // much as it may open, it rests on nothing (the ground runs on past the face's footprint).
-        const g = s.contactGap(spring + c),
-          [su, sv] = CORNERS[c - 1]!,
+        const g = s.contactGap(corner),
+          [su, sv] = CORNERS[c]!,
           u = (su * face.sizeU) / 2 + g[0],
           v = (sv * face.sizeV) / 2 + g[1],
           beyond = face.a < 0 ? Number.POSITIVE_INFINITY : open;
         if (g[2] > open || Math.abs(u) > face.sizeU / 2 + beyond || Math.abs(v) > face.sizeV / 2 + beyond)
-          s.untouch(spring + c);
+          s.untouch(corner);
         else any = true;
       }
       const filter = this.filters[k];
@@ -1636,9 +2116,32 @@ export class ElasticBodies {
   load(k: number): { force: V3; torque: V3 } {
     const spring = this.spring[k]!;
     if (spring < 0 || !this.structure.live[spring]) return { force: [0, 0, 0], torque: [0, 0, 0] };
-    const { force, torque } = this.structure.springLoad(spring),
-      sign = this.sign[k]!;
+    const s = this.structure;
+    let { force, torque } = s.springLoad(spring);
+    // A lawed face's normal force and bending are its fibres': their pulls, and their moments about its centre.
+    if (this.fibres[k]! > 0) {
+      const centre = s.springAnchor(spring);
+      for (let j = spring + 1; j <= spring + this.fibres[k]!; j++) {
+        const fibre = s.springLoad(j).force;
+        force = add(force, fibre);
+        torque = add(torque, cross(sub(s.springAnchor(j), centre), fibre));
+      }
+    }
+    const sign = this.sign[k]!;
     return { force: scale(force, sign), torque: scale(torque, sign) };
+  }
+
+  /**
+   * Face k's widest crack so far, m: the largest crack opening of its fibres (each's opening past its elastic stretch at
+   * the tensile strength, as Hillerborg's crack w beside its band's strain), 0 for a face without a law or never pulled
+   * past its strength. Whatever the elements' size, the crack band's w: it goes to w_c as the face lets go.
+   */
+  crack(k: number): number {
+    const spring = this.spring[k]!;
+    let widest = 0;
+    for (let j = spring + 1; spring >= 0 && j <= spring + this.fibres[k]!; j++)
+      widest = Math.max(widest, this.structure.fibreCrack(j));
+    return widest;
   }
 
   /** Lets face k go for good: its spring leaves the solve and its elements meet by contact. */
@@ -1652,8 +2155,8 @@ export class ElasticBodies {
       // force put on the bodies for the rigid step, so its contacts saw the whole load, fed a ringing wall's spring forces
       // (far past any contact's) through those contacts back in as load, and a shattering wall gained energy.
       const s = this.structure;
-      s.breakSpring(spring);
-      for (let c = 1; c <= 4; c++) s.touch(spring + c);
+      for (let j = spring; j <= spring + this.fibres[k]!; j++) s.breakSpring(j);
+      for (let c = 0; c < 4; c++) s.touch(this.corner[k]! + c);
       return;
     }
     // A face already released rests on its corners until they part (`part`); only a face with no spring (between two

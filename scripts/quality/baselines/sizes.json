@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25368481,
+  "total": 25370904,
   "history": [
     {
       "date": "2026-10-24",
@@ -17147,6 +17147,12 @@
       "date": "2026-11-29",
       "commit": "c172f3fbe1",
       "reason": "SEA-15 metered coherent wax spreading moves the optional physics/tracers entry from 22,759 to 23,190 B gzip and the ceiling from 22,816 to 23,886 B. Spreading reuses the slick slots, feed mass, accepted radius and replay state. A separate entry would split that synchronous update or duplicate its parcel and snapshot code. Core and stage receive no changes."
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "structure-elastic: a face's interface law inside the substeps (nine fibres softening to w_c and crushing past f_c, a Mohr-Coulomb shear and twist cap, face shells), corners pressing only over their face and parting when spun apart, and no first mode for a structure nothing holds: 8,474 to 10,828 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). Every lawed structure needs all of it; a split would load a second entry for each.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18108,7 +18114,7 @@
     "@margoengine/physics/solid-exposure": 2760,
     "@margoengine/physics/strands": 10361,
     "@margoengine/physics/structure": 8534,
-    "@margoengine/physics/structure-elastic": 8730,
+    "@margoengine/physics/structure-elastic": 11153,
     "@margoengine/physics/surf": 12869,
     "@margoengine/physics/surge": 9351,
     "@margoengine/physics/synoptic": 9740,

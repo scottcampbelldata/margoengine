@@ -649,3 +649,256 @@ test('a wall shattered by a big impulse never gains energy: its faces fail, its 
   assert.ok(failed > faces.length / 2, `${failed} of ${faces.length} faces failed`);
   physics.dispose();
 });
+
+/** A body's kinetic energy, J: its spin turned into its principal axes (its rotation times its inertia frame). */
+function kinetic(body) {
+  const v = body.linearVelocity,
+    w = body.angularVelocity,
+    q = body.rotation,
+    f = body.inertiaFrame,
+    r = [
+      q[3] * f[0] + q[0] * f[3] + q[1] * f[2] - q[2] * f[1],
+      q[3] * f[1] - q[0] * f[2] + q[1] * f[3] + q[2] * f[0],
+      q[3] * f[2] + q[0] * f[1] - q[1] * f[0] + q[2] * f[3],
+      q[3] * f[3] - q[0] * f[0] - q[1] * f[1] - q[2] * f[2],
+    ],
+    [x, y, z, s] = [-r[0], -r[1], -r[2], r[3]],
+    t = [2 * (y * w[2] - z * w[1]), 2 * (z * w[0] - x * w[2]), 2 * (x * w[1] - y * w[0])],
+    local = [
+      w[0] + s * t[0] + (y * t[2] - z * t[1]),
+      w[1] + s * t[1] + (z * t[0] - x * t[2]),
+      w[2] + s * t[2] + (x * t[1] - y * t[0]),
+    ],
+    I = body.principalInertia;
+  return (
+    0.5 * body.mass * (v[0] ** 2 + v[1] ** 2 + v[2] ** 2) +
+    0.5 * (I[0] * local[0] ** 2 + I[1] * local[1] ** 2 + I[2] * local[2] ** 2)
+  );
+}
+
+test('a joist struck spinning against the board it holds and the joist it is joined to never gains energy', () => {
+  // Two 0.05 by 0.2 by 1 m softwood joists end to end, a 1 m board resting on the second by its released face's corners,
+  // falling free; the second struck as a blast's face rows struck a Fauld house's roof joist: 93.5 N s across and 20.35 N
+  // m s about its length (1,370 rad/s alone, 2.9 rad a substep at 8 substeps of 60 Hz). Their energy (motion, height and
+  // springs) never passes what the blow left. Measured: it keeps at most 8 % of it; the joint shares the spin and the
+  // board's corners part. Before, the corners held the spinning joist round on round and the pair ran to 56,000 rad/s
+  // (NaN), and a structure nothing holds in place read a first mode of 1e-31 rad/s, its damping 1e29 times its stiffness.
+  const g = 9.81,
+    physics = new Physics(null, { gravity: [0, -g, 0], fixedTimestep: 1 / 60 }),
+    bodies = [0, 1].map((i) =>
+      physics.addBody(null, {
+        type: 'dynamic',
+        position: [0, 0, i + 0.5],
+        canSleep: false,
+        colliders: [{ shape: 'box', halfExtents: [0.025, 0.1, 0.5], density: 420 }],
+      }),
+    );
+  bodies.push(
+    physics.addBody(null, {
+      type: 'dynamic',
+      position: [0, 0.1125, 1.5],
+      canSleep: false,
+      colliders: [{ shape: 'box', halfExtents: [0.5, 0.0125, 0.5], density: 420 }],
+    }),
+  );
+  const faces = [
+      {
+        a: 0,
+        b: 1,
+        point: [0, 0, 1],
+        normal: [0, 0, 1],
+        u: [1, 0, 0],
+        v: [0, 1, 0],
+        sizeU: 0.05,
+        sizeV: 0.2,
+        length: 1,
+        youngs: 11e9,
+      },
+      {
+        a: 1,
+        b: 2,
+        point: [0, 0.1, 1.5],
+        normal: [0, 1, 0],
+        u: [1, 0, 0],
+        v: [0, 0, 1],
+        sizeU: 0.05,
+        sizeV: 1,
+        length: 0.1125,
+        youngs: 11e9,
+      },
+    ],
+    structure = new ElasticBodies(physics, bodies, faces),
+    total = () =>
+      structure.structure.energy().elastic +
+      bodies.reduce((e, b) => e + kinetic(b) + b.mass * g * b.worldCenterOfMass[1], 0);
+  assert.equal(structure.structure.firstMode, 0, 'nothing holds it in place: no first mode');
+  for (let f = 0; f < 10; f++) frame(physics, structure);
+  structure.release(1);
+  for (let f = 0; f < 5; f++) frame(physics, structure);
+  const before = total();
+  bodies[1].applyImpulse([-93.5, 0, 0]);
+  bodies[1].applyTorqueImpulse([0, 0, 20.35]);
+  physics.step();
+  const after = total();
+  let most = before;
+  for (let f = 0; f < 60; f++) {
+    if (f > 0) physics.step();
+    structure.step(1 / 60);
+    const e = total();
+    assert.ok(
+      Number.isFinite(e) && e <= after + 1e-6 * Math.abs(after),
+      `frame ${f}: ${e} J, ${after} J after the blow`,
+    );
+    most = Math.max(most, e);
+  }
+  assert.ok((most - before) / (after - before) < 0.5, `it kept ${(most - before) / (after - before)} of the blow`);
+  physics.dispose();
+});
+
+/** A column of n brick elements 0.45 by h by 0.225 m on a ground box, its bed faces under brick-lime's law. */
+function lawedColumn(n, h, { gravity = [0, -9.81, 0], law = {}, substeps = 8 } = {}) {
+  const physics = new Physics(null, { gravity, fixedTimestep: 1 / 60 }),
+    ground = physics.addBody(null, {
+      type: 'fixed',
+      position: [0, -0.5, 0],
+      colliders: [{ shape: 'box', halfExtents: [5, 0.5, 5] }],
+    }),
+    bodies = [],
+    faces = [];
+  for (let i = 0; i < n; i++) {
+    bodies.push(
+      physics.addBody(null, {
+        type: 'dynamic',
+        position: [0, (i + 0.5) * h, 0],
+        canSleep: false,
+        colliders: [{ shape: 'box', halfExtents: [0.225, h / 2, 0.1125], density: 1800, friction: 0.75 }],
+      }),
+    );
+    faces.push({
+      a: i - 1,
+      b: i,
+      point: [0, i * h, 0],
+      normal: [0, 1, 0],
+      u: [1, 0, 0],
+      v: [0, 0, 1],
+      sizeU: 0.45,
+      sizeV: 0.225,
+      length: i === 0 ? h / 2 : h,
+      youngs: 4e9,
+      tensile: 0.15e6,
+      cohesion: 0.22e6,
+      friction: 0.75,
+      fractureEnergy: 10.8,
+      ...law,
+    });
+  }
+  return { physics, bodies, faces, structure: new ElasticBodies(physics, bodies, faces, { substeps }, ground) };
+}
+
+test("a face's law holds its stiffness while it is whole: a lawed wall rings as its bonds do", () => {
+  // Its nine fibres (Simpson's 3 by 3) give exactly E A / L and E I / L: a 2.7 m column of 18 bricks, swung at 0.01 m/s
+  // (no fibre near its strength), rings within 0.1 % of the same column on plain bonds (measured to rounding).
+  const ring = (law) => {
+    const n = 18,
+      h = 0.15,
+      { physics, bodies, structure } = lawedColumn(n, h, {
+        gravity: [0, 0, 0],
+        law: law ? {} : { tensile: undefined },
+      });
+    for (let i = 0; i < n; i++) {
+      const v = 0.01 * ((i + 0.5) / n) ** 2;
+      bodies[i].setLinearVelocity([0, 0, v]);
+      structure.structure.state[i * 13 + 9] = v;
+    }
+    const zs = [];
+    for (let f = 0; f < 120; f++) {
+      frame(physics, structure);
+      zs.push(bodies[n - 1].position[2]);
+    }
+    const mean = zs.reduce((a, b) => a + b, 0) / zs.length,
+      ups = [];
+    for (let i = 1; i < zs.length; i++)
+      if (zs[i - 1] < mean && zs[i] >= mean) ups.push(i - 1 + (mean - zs[i - 1]) / (zs[i] - zs[i - 1]));
+    physics.dispose();
+    return ((ups.length - 1) * 60) / (ups[ups.length - 1] - ups[0]);
+  };
+  const lawed = ring(true),
+    bonded = ring(false);
+  assert.ok(Math.abs(lawed / bonded - 1) < 1e-3, `lawed ${lawed} Hz against bonded ${bonded} Hz`);
+});
+
+test('a face pushed past its compressive strength crushes for good, and short of it springs back', () => {
+  // A brick on the ground on a face of f_c = 0.1 MPa over its whole bed, and one on two 32 mm face shells: pressed by 0.4
+  // of f_c times its bearing it springs back to within 0.01 um; pressed by 1.2 of it for three frames it carries just f_c
+  // times its bearing and keeps its set (measured 215 and 235 um) to 1e-9 m two seconds after the press is gone.
+  for (const shells of [undefined, 0.032]) {
+    const fc = 1e5,
+      { physics, bodies, structure } = lawedColumn(1, 0.3, {
+        gravity: [0, 0, 0],
+        law: { compressive: fc, ...(shells ? { shells } : {}) },
+      }),
+      b = bodies[0],
+      cap = fc * 0.45 * 0.225 * (shells ? (2 * shells) / 0.225 : 1),
+      y0 = b.position[1],
+      run = (frames) => {
+        for (let f = 0; f < frames; f++) frame(physics, structure);
+      };
+    b.addForce([0, -0.4 * cap, 0]);
+    run(60);
+    b.addForce([0, 0.4 * cap, 0]);
+    run(120);
+    assert.ok(
+      Math.abs(b.position[1] - y0) < 1e-8,
+      `${shells ?? 'whole'}: short of f_c it springs back, ${b.position[1] - y0} m`,
+    );
+    b.addForce([0, -1.2 * cap, 0]);
+    run(3);
+    const carried = structure.load(0).force[1];
+    assert.ok(Math.abs(carried / cap - 1) < 1e-9, `${shells ?? 'whole'}: it carries ${carried} N, f_c A ${cap} N`);
+    b.addForce([0, 1.2 * cap, 0]);
+    run(60);
+    const set = b.position[1] - y0;
+    run(120);
+    assert.ok(set < -1e-4, `${shells ?? 'whole'}: it crushed ${set} m`);
+    assert.ok(
+      Math.abs(b.position[1] - y0 - set) < 1e-9,
+      `${shells ?? 'whole'}: its set stays, ${b.position[1] - y0} m`,
+    );
+    physics.dispose();
+  }
+});
+
+test("a struck wall's cracking converges as its courses shrink: its sway and its cracks' whole opening", () => {
+  // A 2.7 m strip of brick-lime wall (0.45 m by 0.225 m) struck out of its plane by 25 Pa s, at 9, 18 and 36 courses: its
+  // bed joints crack over the same 0.9 m above the ground at each, and the cracks' whole opening (each joint's past its
+  // elastic stretch, summed) converges at first order, 47.8, 44.9 and 43.6 um (6 % and 3 % apart, a Richardson limit of
+  // 42.3), as does the top's sway (1.806, 1.851 and 1.877 mm). Brick-lime's characteristic length E G_f / f_t^2 is 1.9 m,
+  // far past its thickness, so its cracking spreads over the zone rather than in one joint, and each joint's own crack
+  // halves with its course (16.4, 8.0 and 4.0 um at the base).
+  const runs = [0.3, 0.15, 0.075].map((h) => {
+    const n = Math.round(2.7 / h),
+      { physics, bodies, faces, structure } = lawedColumn(n, h);
+    for (let f = 0; f < 72; f++) frame(physics, structure);
+    for (const b of bodies) b.applyImpulse([0, 0, 25 * 0.45 * h]);
+    const z0 = bodies[n - 1].position[2];
+    let sway = 0;
+    for (let f = 0; f < 120; f++) {
+      frame(physics, structure);
+      sway = Math.max(sway, bodies[n - 1].position[2] - z0);
+    }
+    const cracks = faces.map((_, k) => structure.crack(k)),
+      zone = cracks.filter((c) => c > 0).length * h;
+    assert.ok(
+      faces.every((_, k) => structure.holds(k)),
+      'it cracks but holds',
+    );
+    physics.dispose();
+    return { sway, total: cracks.reduce((a, b) => a + b, 0), zone };
+  });
+  const [coarse, medium, fine] = runs;
+  for (const r of runs) assert.ok(Math.abs(r.zone - 0.9) < 1e-9, `the cracked zone is ${r.zone} m`);
+  assert.ok(Math.abs(medium.total / fine.total - 1) < 0.05, `cracks ${medium.total} against ${fine.total} m`);
+  assert.ok(Math.abs(coarse.total / fine.total - 1) < 0.1, `cracks ${coarse.total} against ${fine.total} m`);
+  assert.ok(Math.abs(coarse.total - medium.total) > Math.abs(medium.total - fine.total), 'converging');
+  assert.ok(Math.abs(coarse.sway / fine.sway - 1) < 0.05, `sway ${coarse.sway} against ${fine.sway} m`);
+});

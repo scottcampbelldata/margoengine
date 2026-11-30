@@ -14,6 +14,7 @@ export class ElasticBodies {
         force: V3;
         torque: V3;
     };
+    crack(k: number): number;
     release(k: number): void;
     holds(k: number): boolean;
     setScale(k: number, axial: number, bending: number): void;
@@ -47,6 +48,11 @@ export interface ElasticFace {
     readonly damping?: number;
     readonly plasticMoment?: number;
     readonly friction?: number;
+    readonly tensile?: number;
+    readonly fractureEnergy?: number;
+    readonly cohesion?: number;
+    readonly compressive?: number;
+    readonly shells?: number;
 }
 
 export interface ElasticOptions {
@@ -70,6 +76,19 @@ export interface ElasticSpring {
     readonly contact?: {
         readonly friction: number;
         readonly mass?: number;
+        readonly bounds?: readonly [number, number, number, number, number];
+        readonly crush?: number;
+    };
+    readonly fibre?: {
+        readonly strength: number;
+        readonly opening: number;
+        readonly crush?: number;
+    };
+    readonly law?: {
+        readonly cohesion: number;
+        readonly friction: number;
+        readonly fibres: number;
+        readonly twist: number;
     };
 }
 
@@ -83,6 +102,7 @@ export class ElasticStructure {
     readonly plastic: Float64Array;
     readonly touching: Uint8Array;
     readonly slip: Float64Array;
+    readonly reach: Float64Array;
     iterations: number;
     totalIterations: number;
     factorizations: number;
@@ -97,6 +117,9 @@ export class ElasticStructure {
     touch(k: number): void;
     untouch(k: number): void;
     contactGap(k: number): V3;
+    fibreCrack(k: number): number;
+    fibreSpent(k: number): boolean;
+    springAnchor(k: number): V3;
     free(i: number): boolean;
     position(i: number): V3;
     rotation(i: number): Q;

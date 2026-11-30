@@ -20606,6 +20606,20 @@ Files: `packages/physics/src/structure/elastic.ts`, `packages/physics/src/struct
   force inside the trapezoidal step; the secant of the friction cap as a sliding corner's shear stiffness in the Newton
   matrix; the corners' parting test; the factor's grips kept in the state so a restored world factors alike; and dropping
   the springs' forces from the rigid step once the corners hold a cracked joint.
+- A face's interface law (2026-11-29): A. Hillerborg, M. Modeer and P.-E. Petersson, "Analysis of crack formation and
+  crack growth in concrete by means of fracture mechanics and finite elements", Cement and Concrete Research 6 (1976)
+  773-782: the fictitious crack, linear softening to w_c = 2 G_f / f_t, and the characteristic length E G_f / f_t^2;
+  Z. P. Bazant and B. H. Oh, "Crack band theory for fracture of concrete", Materiaux et Constructions 16 (1983) 155-177:
+  the band of the spring's length, the elastic stretch and the crack beside it, brittle where the band would snap back;
+  P. B. Lourenco and J. G. Rots, "Multisurface interface model for analysis of masonry structures", J. Eng. Mech. 123 (7)
+  (1997) 660-668, as N. Kumar and M. Barbato (2019, J. Eng. Mech. 145 (5)) tabulate it: brick-mortar G_f and the c = 1.4
+  f_t ratio of the default cohesion, and the Coulomb shear with its cohesion lost on sliding; R. E. McDowell, K. E. McKee
+  and E. Sevin, "Arching action theory of masonry walls", J. Struct. Div. ASCE 82 (1956): the crushing hinges an arching
+  wall's capacity rests on; A. Nadai's sand-heap analogy for the plastic torsion of a rectangle, T_p = tau b^2 (3a - b) /
+  6, as widely taught; Simpson's rule and two-point Gauss-Legendre quadrature (exact for the section's axial and bending
+  integrals). Own: the fibres as normal-only springs of the implicit solve with their secant in its matrix and in the
+  factor (kept in the state), the bond's shared shear and twist cap and its secant, the plastic shortening as the fibres'
+  and corners' origin, the cracked-through release onto the corners, and the corners' bounds and spin-off.
 
 ## physics rod plasticity (`@margoengine/physics/rod-plasticity`, SOFT-02, 2026-11-29)
 

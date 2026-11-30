@@ -6198,6 +6198,45 @@ for (let i = 0; i < 120; i++) {
 console.log(pier.holds(1), Math.abs(blocks[2].position[1] - before) < 1e-3); // false true
 ```
 
+A face given its material's strengths has an interface law inside the springs' substeps, so it cracks, crushes and slides
+as the step runs rather than only after it:
+
+- `tensile` (f_t, Pa) puts its normal stiffness and bending on nine fibres over it (3 by 3, Simpson's weights: exactly
+  `E A / L` and `E I / L`, and it rocks about its edges). Each pulls up to f_t, then softens linearly over its crack to
+  nothing at `w_c = 2 fractureEnergy / f_t` (Hillerborg's fictitious crack; omit `fractureEnergy` for a brittle face),
+  closes back by its secant and pushes at its whole stiffness. Once every fibre has opened past w_c the face is released
+  (`holds(k)` false) and rests on its corners.
+- `cohesion` (c, default 1.4 f_t) and `friction` (mu): its shear and its twist share a Mohr-Coulomb cap, c over its
+  uncracked share plus mu times its push; past it the face slides, its cohesion gone.
+- `compressive` (f_c): each fibre, and each corner once released, pushes no more than f_c times its share of the bearing,
+  then shortens for good (crushing, no spring back), so an arching wall's hinges crush at their edges.
+- `shells` (m): a face-shell bedded hollow block bears only on its two shells, its fibres on them.
+
+`crack(k)` reads a face's widest crack opening so far (m). Brick in lime mortar has a characteristic length `E G_f / f_t^2`
+of about 1.9 m, far past a wall's thickness, so a struck wall's cracking spreads over a zone of joints: each joint's crack
+depends on how far apart they are, and the zone's cracks summed converge as the courses shrink.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { ElasticBodies } from '@margoengine/physics/structure-elastic';
+
+await Physics.load();
+const physics = new Physics(null, { gravity: [0, 0, 0] });
+const ground = physics.addBody(null, { type: 'fixed', position: [0, 0, 0], colliders: [] });
+const brick = physics.addBody(null, { type: 'dynamic', position: [0, 0.15, 0], colliders: [{ shape: 'box', halfExtents: [0.225, 0.15, 0.1125], density: 1800 }] });
+// A bed joint of brick in lime mortar: f_t 0.15 MPa, c 0.22 MPa, mu 0.75, G_f 10.8 J/m^2, f_c 6 MPa.
+const joint = new ElasticBodies(physics, [brick], [{
+  a: -1, b: 0, point: [0, 0, 0], normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, 1], sizeU: 0.45, sizeV: 0.225, length: 0.15,
+  youngs: 4e9, tensile: 0.15e6, cohesion: 0.22e6, friction: 0.75, fractureEnergy: 10.8, compressive: 6e6,
+}], {}, ground);
+brick.addForce([0, 20000, 0]); // pulled off its bed by 20 kN, past its 15.2 kN tensile strength (f_t A)
+for (let i = 0; i < 30; i++) {
+  physics.step();
+  joint.step(1 / 60);
+}
+console.log(joint.holds(0), joint.crack(0) > 0); // false true: it cracked through and let go
+```
+
 ### Tides, storm surge and currents (`@margoengine/physics/surge`)
 
 `SurgeSolver` forces a `ShallowWaterSolver` with the air's pressure and the Sun's and Moon's pull (SEA-07). Both act on the water as the gradient of a height:
