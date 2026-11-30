@@ -215,13 +215,14 @@ Water.attach(engine, {size: [200, 200], horizon: true, foamDistance: 0.16, conta
 
 `whitecaps` (0 to 1, default 0) breaks steep crests into white foam: where the summed slope of a crest's
 components passes a threshold that falls as the amount rises, read a little ahead of the crest where spilling foam
-runs down the face, broken into patches by gradient noise, with long foam streaks down-wind toward 1. Behind a
-crest that broke, its foam thins into the water over a band that widens with the amount and is torn into fingers
-down the wind, and the dimmer foam it leaves lies in streaks along the wind, so a gale sea reads as streaked foam
-rather than flat white floes (Monahan 1971, "Oceanic whitecaps", J. Phys. Oceanogr. 1(2), 139-144, stage A and B
-foam; Koepke 1984, "Effective reflectance of oceanic whitecaps", Applied Optics 23(11), 1816-1824, aged foam darker
-than fresh; Dupuy and Bruneton 2012, "Real-time animation and rendering of ocean whitecaps", SIGGRAPH Asia Technical
-Briefs, foam as a footprint-filtered breaking statistic; WMO Beaufort scale, WMO-No. 8: at force 8 to 10 foam is blown in dense streaks along the wind). With
+runs down the face. The breaking crest is drawn as whitewater in two stages (Monahan 1971, "Oceanic whitecaps",
+J. Phys. Oceanogr. 1(2), 139-144): the active roller, where the crest passes the threshold now, torn at its edges
+and holed with dark water by a threshold on a random field whose cover is the crest's excess (Dupuy and Bruneton
+2012, "Real-time animation and rendering of ocean whitecaps", SIGGRAPH Asia Technical Briefs,
+https://doi.org/10.1145/2407746.2407761), and the residual foam the crest leaves, which decays and streaks down the
+wind (see "Breaking crests as whitewater" under "The physics sea, drawn"). Aged foam is dimmer than fresh (Koepke
+1984, "Effective reflectance of oceanic whitecaps", Applied Optics 23(11), 1816-1824); at Beaufort 8 to 10 foam is
+blown in dense streaks along the wind (WMO Beaufort scale, WMO-No. 8). With
 `terrain`, foam lines ring the land (ground near the sea in a few taps round each point) and drift with the
 backwash, breaker foam grows, and with `spray` more and larger droplets fly from the breakers. `chop` (0 to 1,
 default 0) roughens the normals: the ripple layers grow, a short wind-sea layer joins them, and five octaves of
@@ -612,6 +613,42 @@ console.log(sea.sample(0, 0, 12).height.toFixed(2)); // the height the camera se
 A sea breaks white as the swell does: `whitecaps` (or the wind's automatic foam) reads the sea's waves in the breaking
 test, their summed slope a little ahead of each crest against the threshold, filtered by the pixel footprint as the
 surface filters them (`test/sea-whitecaps.browser.mjs`; before KB-WATER-SEACAPS1 a sea drew no caps at any amount).
+
+#### Breaking crests as whitewater
+
+On a `sea`, every part of the whitewater is a function of the wave clock, so a still at any time is exact, at 24 fps,
+30 fps or after a seek, and nothing is kept from frame to frame (`test/sea-whitewater.browser.mjs` draws a frame at
+31 s directly, after 32 frames from 30 s, and after a jump to 55 s and back: the same pixels).
+
+- The roller: where the crest passes the threshold now, its excess is the cover of a five-octave random field
+  thresholded as Dupuy and Bruneton do, so the middle of a strong breaker is solid white and its leading edge breaks
+  into tongues (1.6 times as long down the wind as across), lace and holes. Before KB-SEA13-CRESTBAND1 the crest was
+  a solid white band with a clean leading edge.
+- The residual foam: the crest sum C = sum a k e^{-i(theta - 0.4)} gives, by its argument and its rate of turn, the
+  time since the last crest passed each point. The sea is summed again at that instant, and only a crest that passed
+  the threshold then leaves foam, which decays as e^{-age/tau} with tau = `SEA_FOAM_DECAY`, 3.1 s: the middle of the
+  1.4 to 4.8 s effective decay times measured on 552 breakers (Callaghan, Deane, Stokes and Ward 2012, "Observed
+  variation in the decay time of oceanic whitecap foam", JGR Oceans 117, C09015, https://doi.org/10.1029/2012JC008147).
+  It breaks up by the same threshold on a field stretched eight times down the wind (a gale's dense streaks), and its
+  layer thins as it ages, so it reads as greying lace and streaks. A hand `whitecaps` amount a draws the foam the wind
+  would draw at a coverage of a / 4, rollers and residual foam together.
+- The foam is carried by the waves' surface Stokes drift, sum omega a^2 k, so patches move down-sea as material and
+  do not slide with the crests.
+- Coverage, the rollers and the residual foam together, follows the wind as Callaghan et al. 2008 measured it
+  (`test/whitecap-coverage.browser.mjs`; the thresholds come from `test/whitecap-calibrate.browser.mjs`).
+- Spray torn off the crests is `Spindrift` below, which reads the same breaking test.
+
+`seaFoamState(rows, count, x, z)` is the float64 twin of the physics part (age, local frequency, the crest then,
+residual decay and drift) for a sea's rows as `waveComponents` writes them:
+
+```ts
+import {seaFoamState, SEA_FOAM_DECAY} from 'margoengine/water';
+
+const k = (2 * Math.PI) / 150; // one 150 m wave, a k = 0.3, running along -X
+const rows = Float64Array.of(-k, 0, 0.3 / k, 0.7 - Math.sqrt(9.81 * k) * 40); // its phase at t = 40 s
+const state = seaFoamState(rows, 1, 0, 0);
+console.log(state.since.toFixed(2), state.residual.toFixed(3), SEA_FOAM_DECAY); // age (s), foam left, 3.1
+```
 
 ### Spume and spindrift over open water: `Spindrift` (`@margoengine/water/spindrift`)
 

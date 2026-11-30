@@ -82,6 +82,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** not found. The inputs (uniforms, rows, time) are bit-identical; suspects are the compositor's capture of
   the canvas or a pipeline compiled twice. Tests compare the drops of the CPU twin, not screenshots, until it is found.
 
+### Fixed 2026-11-30: a storm sea's breaking crests drew as a solid white band with a clean leading edge (KB-SEA13-CRESTBAND1, water, SEA-13)
+
+- **Repro (before):** `Water.attach(engine, {sea, wind: 24, ...})` (the Fitzgerald storm lake) or the steep sea of
+  `packages/water/test/sea-whitewater.browser.mjs`: each breaking crest was one white band along the crest with a
+  smooth leading edge, and behind it only a faint frayed fringe; foam did not decay with any measured time.
+- **Cause:** `whitecap()` drew the instantaneous crest test as a smoothstep of the crest's excess, so the roller's edge
+  was a contour of a smooth sum, and the foam behind it was a fixed share of the trailing quarter wave with noise
+  streaks (KB-WATER-FLOECAPS1), not foam left by a crest that broke and decaying with its age.
+- **Fix:** the roller is the crest's excess thresholded on a five-octave random field (Dupuy and Bruneton 2012), so it
+  is torn into tongues, lace and holes; residual foam is left only where the crest passed the threshold when it last
+  passed the point (the sea summed again at that instant, the age from the crest sum's argument and local frequency),
+  decays with the measured e-folding time of 3.1 s (Callaghan et al. 2012) and streaks down the wind, carried by the
+  Stokes drift. All of it is a function of the wave clock. The coverage thresholds were measured again
+  (`packages/water/test/whitecap-calibrate.browser.mjs`). Decay read from frames: 3.25 s; torn roller edge:
+  edge share 0.141 against 0.090 before; seek after 32 frames and after a jump: 0 of 3804 frame-uniform values (pixels within screenshot noise: 199 against a repeat's 329) differ.
+  Regression: `packages/water/test/sea-whitewater.browser.mjs`, `packages/water/test/sea-whitewater.test.js`.
+
 ### Fixed 2026-11-30: a Water given `sea` drew no whitecaps (KB-WATER-SEACAPS1, water)
 
 - **Repro (before):** `Water.attach(engine, {sea, whitecaps: 1, ...})` over a steep wind sea: the frame was the same as

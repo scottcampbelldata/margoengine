@@ -57,50 +57,7 @@ fn seaFoamWeights(t:f32)->vec4f {
  let u=1.0-t;
  return vec4f(u*u*u,4.0-t*t*(6.0-3.0*t),4.0-u*u*(6.0-3.0*u),t*t*t)/6.0;
 }
-// The standard normal's distribution (Abramowitz and Stegun 7.1.26 for erf) and its inverse (Acklam's rational
-// approximation, central and tail pieces).
-fn seaFoamPhi(x:f32)->f32 {
- let z=abs(x)*0.70710678;let t=1.0/(1.0+0.3275911*z);
- let e=1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-z*z);
- return 0.5*(1.0+sign(x)*e);
-}
-fn seaFoamProbit(p:f32)->f32 {
- let q=clamp(p,1e-6,1.0-1e-6);
- if(q<0.02425||q>0.97575){
-  let r=sqrt(-2.0*log(min(q,1.0-q)));
-  let v=(((((-7.784894002e-3*r-3.223964580e-1)*r-2.400758277)*r-2.549732539)*r+4.374664141)*r+2.938163982)/((((7.784695709e-3*r+3.224671290e-1)*r+2.445134137)*r+3.754408661)*r+1.0);
-  return select(-v,v,q<0.5);
- }
- let c=q-0.5;let r=c*c;
- return (((((-3.969683028e1*r+2.209460984e2)*r-2.759285104e2)*r+1.383577518e2)*r-3.066479806e1)*r+2.506628277)*c/(((((-5.447609880e1*r+1.615858368e2)*r-1.556989798e2)*r+6.680131188e1)*r-1.328068155e1)*r+1.0);
-}
-// Residual foam broken into patches and streaks by a threshold on a random field (J. Dupuy and E. Bruneton 2012, eq. 6):
-// foam lies where a unit-variance field of five octaves (9, 3.1, 1.07, 0.369 and 0.127 m) is below probit(coverage), so
-// the area it covers is the coverage; over a pixel the resolved octaves give the field's mean and the unresolved ones its
-// spread, and the pixel's share is Phi((probit(c) - mean) / spread), the cell's coverage again at any distance. The two
-// fine octaves fall by 2.9^-0.75 each, a Hurst exponent of 0.75, so a close view's foam edge has a fractal dimension
-// near 2 - 0.75 = 1.25, as measured on foam streaks from the air, about 1.23 (V. Raizer, V. Novikov and T. Bocharova
-// 1994, doi:10.1007/s00585-994-1229-3); with three octaves a near edge was a smooth contour and full foam a flat sheet
-// (KB-FILMS-WAKESTERN1). The octaves are stretched along the flow, or along the coverage's contours, into streaks up to
-// four times as long as wide.
-fn seaFoamBreakup(xz:vec2f,cover:f32,along:vec2f,stretch:f32,footprint:f32)->f32 {
- if(cover<=0.0){return 0.0;}
- if(cover>=1.0){return 1.0;}
- let across=vec2f(-along.y,along.x);
- let q=vec2f(dot(xz,along)/stretch,dot(xz,across));
- const waves=array<f32,5>(9.0,3.1,1.07,0.369,0.127);
- const weights=array<f32,5>(1.0,0.6,0.35,0.1575,0.0709);
- var mean=0.0;var unresolved=0.0;
- for(var k=0u;k<waterLoops(5u);k++){
-  let w=1.0-smoothstep(0.35*waves[k],1.4*waves[k],footprint);
-  let weight=weights[k]/(0.2159*1.22977);
-  let n=noise(q/waves[k]+vec2f(f32(k)*17.3,f32(k)*5.9)).x*weight;
-  mean+=w*n;
-  unresolved+=(1.0-w*w)*weight*weight*0.04661;
- }
- let spread=sqrt(unresolved+0.0025);
- return seaFoamPhi((seaFoamProbit(cover)-mean)/spread);
-}
+// seaFoamPhi, seaFoamProbit and seaFoamBreakup live in the Water shader (index.ts), which whitecap() shares.
 fn acceptedSeaFoam(xz:vec2f,footprint:f32)->f32 {
  let n=vec2i(textureDimensions(seaFoamMap));
  let p=(xz-seaFoamGrid.origin)/seaFoamGrid.spacing-0.5;

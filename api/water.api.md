@@ -24,6 +24,21 @@ export interface FogLike {
   readonly enabled?: boolean;
 }
 
+export const SEA_FOAM_DECAY = 3.1;
+
+export interface SeaFoamState {
+    readonly crest: number;
+    readonly trail: number;
+    readonly envelope: number;
+    readonly omega: number;
+    readonly period: number;
+    readonly local: number;
+    readonly since: number;
+    readonly crestThen: number;
+    readonly residual: number;
+    readonly drift: readonly [number, number];
+}
+
 export interface TerrainHeights {
     readonly data: ArrayLike<number>;
     readonly width: number;
@@ -184,4 +199,9 @@ export interface Wave {
 export function breakerDepth(waves: readonly BreakerWave[]): number;
 
 export function contourSegments(heights: TerrainHeights, origin: readonly [number, number], size: readonly [number, number], level: number): [number, number][][];
+
+export function seaFoamState(rows: ArrayLike<number>, count: number, x: number, z: number, { decay, footprint }?: {
+    decay?: number;
+    footprint?: number;
+}): SeaFoamState;
 ```

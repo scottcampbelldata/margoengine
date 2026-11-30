@@ -2453,6 +2453,36 @@ The two renderers agree with each other and replay exactly; the shortfall is the
    foam changes 23,508 WebGPU and 36,743 WebGL2 bow pixels. The locked shot comparisons cover surface
    foam, contact and hull wetness. Dense submerged bubble transport remains outside this shot proof.
 
+#### SEA-13 film whitewater (Fitzgerald film lane, 2026-11-30)
+
+Scott handed SEA-13 to the Fitzgerald film lane (900adf84e5), built just enough for the film. The film's fault: the
+storm sea's breaking crests read as a solid white band with a clean leading edge (channel-films
+Docs/fitzgerald-engine-needs.md, gap 1). Built in the owning code, Water's `whitecap()` on a `sea`
+(KB-SEA13-CRESTBAND1), with its float64 twin `seaFoamState` (`packages/water/src/whitewater.ts`):
+
+- A torn, aerated roller (Dupuy and Bruneton 2012, https://doi.org/10.1145/2407746.2407761: a threshold on a random
+  field whose cover is the crest's excess).
+- Residual foam left only by a crest that broke (the sea summed again at the instant it passed), decaying with
+  e-folding time 3.1 s inside the 1.4 to 4.8 s measured on 552 breakers by Callaghan, Deane, Stokes and Ward 2012
+  (https://doi.org/10.1029/2012JC008147), streaked eight to one down the wind and carried by the Stokes drift (Monahan 1971 stage A
+  and B; Koepke 1984 aged foam dimmer).
+- Coverage of both stages calibrated on frames to Callaghan, de Leeuw, Cohen and O'Dowd 2008
+  (https://doi.org/10.1029/2008GL036165).
+- Every term a function of the wave clock.
+
+Evidence (RTX A6000, WebGPU): `packages/water/test/sea-whitewater.test.js` 4/4 (age exact for one wave to 1e-9 s;
+narrow-band age within 1.7% of a period; decay e-folds at 3.1 s; Stokes drift closed form).
+`packages/water/test/sea-whitewater.browser.mjs`: foam decay read from the frames 3.25 s (bound: within
+25% of 3.1 s and inside 1.4 to 4.8 s); torn roller edge share 0.141 against 0.090 before (whitened pixels with an unwhitened neighbour); seek
+after 32 frames and after a jump: 0 of 3804 frame-uniform values (pixels within screenshot noise: 199 against a repeat's 329) differ. `whitecap-coverage.browser.mjs`: 0.26% at U 8 against 0.25%, 2.37% at 15 against 2.36%, 7.42% at 25 against 7.59%.
+
+Film points closed: point 7 for the drawn sea foam the film uses (a `sea`, not the FFT ocean: GAP-FILM-FOAM in
+`fft.ts` stays open), and the look items "crest-aligned rollers with ragged edges", "lacy aging residual foam" and
+"no grid cells" of verification to-do 6, for the sea path. Still open, row stays REOPENED: subsurface bubble glow under
+the shader rollers; breaker air entrainment against measurements (Deike, Melville and Popinet 2016; Deike, Lenain and
+Melville 2017); decay held to per-breaker data with a size dependence; the FFT ocean's foam at a cut; the WebGL2 run of
+this change; FLIP diffuse phase against measurement; points 1, 2 and 8 as the verification lists them.
+
 ### SEA-04 Local dispersive free surface (`physics/sea`, commits 33ab69766, 10d649b5c, 4ec0717e8), owner Codex: DONE 2026-11-29 (8 of 8, Claude laptop; see "SEA-04 KB-SEA04-FINE1" below)
 
 **Checked.** Commits for the row: 33ab69766 (WakeSolver), 10d649b5c (Water draws the wake), 4ec0717e8 (liquid box takes the wake's waves). No SEA-04 commit since the audit touches `packages/physics/src/sea/wake.ts` or `tests/sea-wake.test.js` (the last change to either is 4ec0717e8, before the audit). Read `src/sea/wake.ts` (563 lines) and `tests/sea-wake.test.js` (277 lines). Ran under run-with-timeout: `node --test packages/physics/tests/sea-wake.test.js packages/physics/tests/coupling/wake.test.js`, 14 tests, 14 pass, 0 fail. Ran `packages/water/test/wake-agreement.browser.mjs` (WebGPU on Metal): passed, drawn wake within 0.042% of the solver; the `--compat` run was not done. `wake.ts` contains no wall, quay, obstacle, reflection, current or capillary code.
