@@ -1629,7 +1629,9 @@ console.log(clouds.clouds.length); // 2
   view are skipped), `shading` (`'scatter'` default, `'unlit'` draws the colour as it is), `lightDirection` (toward the
   light, default [0.4, 1, 0.3]), `lightColor` (white), `ambient` (0.55), `density` (1, the optical depth through a
   full-size puff for the light behind it; a smaller puff shades in proportion to its width), `relief` (0; up to 1 each
-  puff is shaded as a rounded lobe: the half-Lambert of its sphere normal for the direct light, the sky it faces and
+  puff is shaded as a rounded lobe on its heap: the normal is the heap's own, the gradient of the other puffs' density at
+  the puff (Levoy 1988; `puff.normal` in `clouds.puffs()`), plus the puff's sphere normal, so a column of many puffs
+  shades as one body, not a stack of balls; the half-Lambert of that normal for the direct light, the sky it faces and
   the sky light left under the puffs above it for the ambient, and three octaves of multiple scattering through the
   cloud, so a heap of puffs reads as a cauliflower cloud with lit tops and dark undersides), `softness` (0; world units over which a puff fades into the surface behind
   it) with `depth` (the scene depth, `() => depthTexture.texture` with `DepthTexture` from

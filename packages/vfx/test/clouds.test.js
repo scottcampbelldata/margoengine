@@ -193,6 +193,41 @@ test('relief: the sky light under a puff and the multiple-scattering octaves (Wr
   assert.throws(() => new Clouds({ relief: 2 }), /relief/);
 });
 
+// KB-SCENES-FAULDSTILLS1 (fr001, fr002, fr060): with relief every puff shaded as a sphere of its own, so a column of
+// thousands of puffs read as a stack of soft balls. Each puff now takes the heap's density-gradient normal (Levoy 1988).
+test("relief: a puff takes its heap's outward normal, the gradient of the other puffs' density; a puff alone none", () => {
+  const heap = (relief, points) => {
+    const clouds = new Clouds({ lightDirection: [0, 1, 0], relief, density: 1 });
+    clouds.add({ segments: points.length, volume: 2, bounds: [10, 10, 10], distribute: (i) => ({ point: points[i] }) });
+    return clouds.puffs();
+  };
+  // A row along x: the end puffs face out along it, the middle one's neighbours cancel.
+  const row = heap(1, [
+    [-0.2, 0, 0],
+    [0, 0, 0],
+    [0.2, 0, 0],
+  ]);
+  assert.ok(row[0].normal[0] < -0.1 && row[2].normal[0] > 0.1, `ends ${row[0].normal} ${row[2].normal}`);
+  assert.ok(Math.abs(row[1].normal[0]) < 1e-9, `middle ${row[1].normal}`);
+  for (const p of row) assert.ok(Math.abs(p.normal[1]) < 1e-12 && Math.abs(p.normal[2]) < 1e-12);
+  // The top of a stack faces up, its foot down: by hand, one neighbour 1 radius off gives 2 tau e^-1 = 0.736.
+  const [foot, top] = heap(1, [
+    [0, 0, 0],
+    [0, 0.2, 0],
+  ]);
+  assert.ok(Math.abs(top.normal[1] - 2 * Math.exp(-1)) < 1e-9, `top ${top.normal}`);
+  assert.ok(Math.abs(foot.normal[1] + 2 * Math.exp(-1)) < 1e-9, `foot ${foot.normal}`);
+  assert.deepEqual(heap(1, [[0, 0, 0]])[0].normal, [0, 0, 0], 'a puff alone is its own sphere');
+  assert.deepEqual(
+    heap(0, [
+      [0, 0, 0],
+      [0, 0.2, 0],
+    ])[1].normal,
+    [0, 0, 0],
+    'flat puffs take no normal',
+  );
+});
+
 test('animation is a function of the clock: the same deltas give the same puffs; speed 0 never moves', () => {
   const make = () => {
     const clouds = new Clouds();

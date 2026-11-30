@@ -6,6 +6,9 @@
 // 1 - alpha blending, each lit by the light that reaches it through the puffs nearer the light (his equation 4, the
 // transmittance product) and scattered toward the eye by the Rayleigh phase 3/4 (1 + cos^2). T. Lorach, "Soft
 // Particles", NVIDIA 2007 (read in full): the fade against the scene depth and its symmetric contrast curve.
+// M. Levoy, "Display of Surfaces from Volume Data", IEEE Computer Graphics and Applications 8(3), 29-37, 1988,
+// https://doi.org/10.1109/38.511: a volume is shaded as a surface whose normal is the gradient of its density, so with
+// `relief` a heap of puffs takes the gradient of the summed puff densities as its normal, the puff a lobe on it.
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, FrameGraph, PassContext } from '@margoengine/core/extension';
 import { parseColor, type ColorInput } from '@margoengine/math/color';
@@ -105,10 +108,12 @@ export interface CloudsOptions {
   /** Optical depth through the centre of a full-size puff, for the light reaching the puffs behind it, 0 or more. Default 1. */
   density?: number;
   /**
-   * 0..1: shades each puff of 'scatter' as a lit sphere instead of a flat disc, so a heap of puffs reads as rounded
-   * lobes with lit tops and dark undersides: the direct light by the half-Lambert of the sphere's normal, and the
-   * ambient by the sky the normal faces times the sky light left after the puffs above it; above 0 the light through
-   * the cloud also counts multiple scattering (three octaves, Wrenninge et al. 2013). 0 keeps flat puffs. Default 0.
+   * 0..1: shades each puff of 'scatter' as a lit surface instead of a flat disc, so a heap of puffs reads as rounded
+   * lobes with lit tops and dark undersides: the direct light by the half-Lambert of the normal, and the ambient by the
+   * sky the normal faces times the sky light left after the puffs above it. The normal is the heap's own (the gradient
+   * of its puffs' density, {@link CloudPuff.normal}) with the puff's sphere as a lobe on it, so a column of many puffs
+   * shades as one rounded body, not a stack of balls; a puff alone is its sphere. Above 0 the light through the cloud
+   * also counts multiple scattering (three octaves, Wrenninge et al. 2013). 0 keeps flat puffs. Default 0.
    */
   relief?: number;
   /** World units over which a puff fades out in front of the surface behind it (needs `depth`); 0 is off. Default 0. */
@@ -132,6 +137,12 @@ export interface CloudPuff {
   light: number;
   /** Share of the sky light from straight above that reaches the puff, 0..1 (1 unless `relief` is above 0). */
   sky: number;
+  /**
+   * With `relief`, the heap's outward normal at the puff, unnormalised: minus the gradient of the other puffs' Gaussian
+   * density there (Levoy 1988's gradient normal), in units of the puff's radius, so it is about 1 at a heap's surface
+   * and near 0 for a puff alone or deep inside. The puff's own sphere adds to it as a lobe. [0, 0, 0] without relief.
+   */
+  normal: [number, number, number];
   /** Light the puff gives off, linear RGB. */
   emission: [number, number, number];
   /** Linear RGB and opacity (before the near fade). */
@@ -152,7 +163,7 @@ export interface CloudsStats {
   drawn: number;
 }
 
-const FLOATS = 16; // centre xyz + size, colour rgb + alpha, angle, light, fade, sky, emission rgb + 0
+const FLOATS = 20; // centre xyz + size, colour rgb + alpha, angle, light, fade, sky, emission rgb + 0, heap normal xyz + 0
 const UNIFORM_FLOATS = 36;
 let nextId = 0;
 
@@ -376,8 +387,8 @@ struct Frame {camera:mat4x4f,right:vec4f,up:vec4f,eye:vec4f,light:vec4f,lightCol
 @group(0) @binding(1) var puffTexture:texture_2d<f32>;
 @group(0) @binding(2) var puffSampler:sampler;
 ${samples ? softDepthWgsl(samples) : ''}${fogged ? fogWgsl(0, 5) : ''}
-struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) color:vec4f,@location(2) world:vec3f,@location(3) viewDepth:f32,@location(4) offset:vec2f,@location(5) back:vec3f,@location(6) shade:vec2f,@location(7) glow:vec3f}
-@vertex fn vertex(@builtin(vertex_index) v:u32,@location(0) centre:vec4f,@location(1) tint:vec4f,@location(2) extra:vec4f,@location(3) glow:vec4f)->Out {
+struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) color:vec4f,@location(2) world:vec3f,@location(3) viewDepth:f32,@location(4) offset:vec2f,@location(5) back:vec3f,@location(6) shade:vec2f,@location(7) glow:vec3f,@location(8) heap:vec3f}
+@vertex fn vertex(@builtin(vertex_index) v:u32,@location(0) centre:vec4f,@location(1) tint:vec4f,@location(2) extra:vec4f,@location(3) glow:vec4f,@location(4) heap:vec4f)->Out {
   let corner=vec2f(f32(v&1u),f32(v>>1u))*2.0-1.0;
   let c=cos(extra.x);let s=sin(extra.x);
   let offset=vec2f(c*corner.x-s*corner.y,s*corner.x+c*corner.y);
@@ -397,6 +408,7 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) col
   o.back=-toPuff/max(distance,1e-6);
   o.shade=vec2f(extra.y*0.75*(1.0+cosine*cosine),extra.w);
   o.glow=glow.rgb;
+  o.heap=heap.xyz;
   o.color=vec4f(tint.rgb,tint.a*near);
   return o;
 }
@@ -413,10 +425,13 @@ fn encodeSrgb(c:vec3f)->vec3f {return select(1.055*pow(c,vec3f(1.0/2.4))-0.055,c
   ${samples ? 'a*=contrast(clamp(softGap(i.clip,i.viewDepth),0.0,1.0));' : ''}
   var rgb=i.color.rgb*t.rgb;
   if (frame.lightColor.w>0.5) {
-    // relief (frame.right.w): the puff as a sphere whose normal follows the quad offset, lit by the half-Lambert
-    // ((n.L + 1) / 2)^2 x 2 (Mitchell, McTaggart and Green 2006) and the sky it faces, from 0.4 below to 1.6 above.
+    // relief (frame.right.w): the heap's density-gradient normal (Levoy 1988) with the puff as a sphere on it, whose
+    // normal follows the quad offset, lit by the half-Lambert ((n.L + 1) / 2)^2 x 2 (Mitchell, McTaggart and Green 2006)
+    // and the sky it faces, from 0.4 below to 1.6 above.
     let relief=frame.right.w;
-    let n=normalize(frame.right.xyz*i.offset.x+frame.up.xyz*i.offset.y+i.back*sqrt(max(1.0-dot(i.offset,i.offset),0.0)));
+    let lobe=frame.right.xyz*i.offset.x+frame.up.xyz*i.offset.y+i.back*sqrt(max(1.0-dot(i.offset,i.offset),0.0));
+    let m=lobe+i.heap;
+    let n=m*inverseSqrt(max(dot(m,m),1e-8));
     let h=dot(n,frame.light.xyz)*0.5+0.5;
     let direct=mix(1.0,2.0*h*h,relief)*i.shade.x;
     // The puffs above hide the upper half of the sky from a side-facing point, all of it from an upward-facing one.
@@ -590,6 +605,7 @@ export class Clouds implements EnginePlugin {
           angle: layout[i + 4] + phase * speed * t,
           light: 1,
           sky: 1,
+          normal: [0, 0, 0],
           color:
             tints.length && !Number.isNaN(tints[i])
               ? [tints[i], tints[i + 1], tints[i + 2], opacity]
@@ -606,7 +622,11 @@ export class Clouds implements EnginePlugin {
       for (let k = first; k < out.length; k++) {
         const pk = out[k].centre;
         let depth = 0,
-          above = 0;
+          above = 0,
+          nx = 0,
+          ny = 0,
+          nz = 0;
+        const own = out[k].size / 2;
         for (let j = first; j < out.length; j++) {
           if (j === k) continue;
           const pj = out[j].centre,
@@ -620,11 +640,19 @@ export class Clouds implements EnginePlugin {
           const tau = density * (full > 0 ? radius / full : 1);
           if (along > 0) depth += tau * Math.exp(-(r2 - along * along) / (radius * radius));
           if (relief > 0 && d1 > 0) above += tau * Math.exp(-(r2 - d1 * d1) / (radius * radius));
+          if (relief > 0) {
+            // Minus the gradient at k of j's density tau exp(-r^2 / R^2), times k's radius: 2 tau e (pk - pj) Rk / R^2.
+            const w = (2 * tau * Math.exp(-r2 / (radius * radius)) * own) / (radius * radius);
+            nx -= w * d0;
+            ny -= w * d1;
+            nz -= w * d2;
+          }
         }
         // With relief, light scattered many times inside the cloud keeps deep puffs from going black: three octaves of
         // the optical depth, each a quarter of the one before and half its weight (Wrenninge, Kulla and Lundqvist 2013).
         out[k].light = relief > 0 ? scattered(depth) : Math.exp(-depth);
         out[k].sky = relief > 0 ? scattered(above) : 1;
+        if (relief > 0) out[k].normal = [nx, ny, nz];
       }
     }
     return out;
@@ -695,6 +723,8 @@ export class Clouds implements EnginePlugin {
       d[i * FLOATS + 11] = puff.sky;
       d.set(puff.emission, i * FLOATS + 12);
       d[i * FLOATS + 15] = 0;
+      d.set(puff.normal, i * FLOATS + 16);
+      d[i * FLOATS + 19] = 0;
     });
     s.drawn = order.length;
     return order.length;
@@ -793,7 +823,7 @@ export class Clouds implements EnginePlugin {
             {
               arrayStride: FLOATS * 4,
               stepMode: 'instance',
-              attributes: [0, 1, 2, 3].map((shaderLocation) => ({
+              attributes: [0, 1, 2, 3, 4].map((shaderLocation) => ({
                 shaderLocation,
                 offset: shaderLocation * 16,
                 format: 'float32x4' as const,

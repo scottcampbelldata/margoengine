@@ -48,6 +48,7 @@ export interface CloudPuff {
     angle: number;
     light: number;
     sky: number;
+    normal: [number, number, number];
     emission: [number, number, number];
     color: [number, number, number, number];
     fade: number;
