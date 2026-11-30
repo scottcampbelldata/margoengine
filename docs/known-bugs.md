@@ -9129,6 +9129,13 @@ checks the retained stations of a sheer hull and exact agreement of the native a
     On the workstation's AMD RDNA2 iGPU (`MARGO_GPU=amd`) the same check failed another way, "radius 0 beside a sized
     light shades as before, bit for bit", 16 and 13 ulps: fixed 2026-11-27 (KB-CLUSTERED-SIZEDZERO1 below). The Arc's
     diffuse rows still wait for a run on that laptop; AMD and the RTX A6000 pass them.
+    Cause found 2026-11-29 without the laptop: near the horizon the cap is a small difference of terms near pi / 2, so
+    the 1e-4 bar needs acos and atan2 within a few ulps, and WGSL allows them 4096 ulps. A float32 model of the shader
+    with the built-ins 256 ulps off gives 0.0025 to 0.011, the Arc's own numbers (16 ulps already miss the bar). Fixed in
+    `packages/clustered/src/shader.ts`: the sized shader takes its own `clusterAtan2` (range reduction and a fitted cubic,
+    at most 2.7 ulps on every GPU); the bar is unchanged. Regression: `packages/clustered/test/sphere-lights.test.js`
+    ("the cap form factor needs no GPU-accurate acos or atan2"). The GPU check passes on the RTX A6000, AMD RDNA2 and the
+    WebGL2 layer (worst 1.35e-5). The Arc rerun still confirms it (the laptop was off the network 2026-11-29).
   - `node packages/biomes/tests/browser-check.mjs`: `requestDevice` fails with DXGI_ERROR_DEVICE_REMOVED, then
     "[Device] is lost" (the parent run); past the 4-minute limit on main.
     The time part is fixed (2026-11-29, cdd89aacba): the check's CPU ray march copied the whole height field

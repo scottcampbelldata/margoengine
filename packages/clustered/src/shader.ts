@@ -101,7 +101,7 @@ const sphereTerms = (head: string) =>
       'pow(1-vh,5.0);\n    let rs=light.size.x;if(rs>0.0){\n    ' +
         'let sfc=clamp(dot(n,l),-1.0,1.0);let sfs=min(rs*rs/max(distance*distance,0.000001),1.0);var sfg=max(sfc,0.0);\n    ' +
         'if(sfc*sfc<sfs){let sft=sqrt(max(1.0-sfc*sfc,0.0));let sfx=sqrt(max(1.0/sfs-1.0,0.0));let sfy=clamp(-sfx*sfc/max(sft,0.000001),-1.0,1.0);' +
-        'let sfq=sft*sqrt(1.0-sfy*sfy);sfg=clamp(((sfc*acos(sfy)-sfx*sfq)*sfs+atan2(sfq,sfx))/(3.14159265*sfs),0.0,1.0);}\n    ' +
+        'let sfq=sft*sqrt(1.0-sfy*sfy);sfg=clamp(((sfc*clusterAtan2(sqrt(max((1.0-sfy)*(1.0+sfy),0.0)),sfy)-sfx*sfq)*sfs+clusterAtan2(sfq,sfx))/(3.14159265*sfs),0.0,1.0);}\n    ' +
         'nl=sfg*select(1.0,max(distance*distance,0.000244140625)/(rs*rs),distance<rs);\n    ' +
         'let rr=reflect(-v,n);let ray=dot(delta,rr)*rr-delta;let sp=delta+ray*clamp(rs/max(length(ray),0.000001),0.0,1.0);' +
         'let sl=sp/max(length(sp),0.0001);let sh=(v+sl)/max(length(v+sl),0.0001);' +
@@ -110,6 +110,20 @@ const sphereTerms = (head: string) =>
         `let ay=max(min(a+along,1.0),along);\n    d=${ggxDOf('n', 'sh').replace(/\bnh\b/g, 'snh')}*((a/ax)*(a/ay));` +
         `g=${smithGCorrelated.replace(/\bnl\b/g, 'snl')};fresnel=f0+(mix(dielectricF90,1.0,metal)-f0)*pow(1-svh,5.0);}`,
     );
+// The cap's form factor near the horizon is a small difference of terms near pi / 2, so it needs acos and atan2 within a
+// few ulps: the check's 1e-4 bar (scripts/clustered-sphere-light-gpu-check.js) fails at 16 ulps, and WGSL lets atan2
+// (and acos, inherited from it) be 4096 ulps off (W3C WGSL, "Floating Point Accuracy"); the Intel Arc 140V's read 0.0025
+// to 0.011, about 256 ulps (KB-GPU-PRECHECKS1). So the sized shader takes its own: atan on [0, 1], reduced past
+// tan(pi / 12) by atan(t) = pi / 6 + atan((t sqrt 3 - 1) / (t + sqrt 3)) (Muller, "Elementary Functions: Algorithms and
+// Implementation", 3rd ed. 2016, chapter 11, additive range reduction), then u + u^3 P(u^2), P a cubic fitted here by
+// relative least squares on |u| <= tan(pi / 12) (3.4e-10 relative); in float32 at most 2.7 ulps over the plane, the same
+// on every GPU. clusterAtan2 takes a >= 0, which both calls have; acos(y) is atan2(sqrt((1 - y)(1 + y)), y).
+const sphereMath = /* wgsl */ `
+fn clusterAtan01(t0:f32)->f32{var t=t0;var o=0.0;if(t>0.267949194){t=(t*1.73205078-1.0)/(t+1.73205078);o=0.523598790;}
+  let z=t*t;return o+(t+t*z*(-0.333333194+z*(0.199979886+z*(-0.142004535+z*0.0965923071))));}
+fn clusterAtan2(a:f32,b:f32)->f32{let m=abs(b);var r=0.0;if(a<=m){if(m>0.0){r=clusterAtan01(a/m);}}
+  else{r=1.57079637-clusterAtan01(m/a);}return select(r,3.14159274-r,b<0.0);}
+`;
 // Extra directional lights (Clustered.directional): the point loop's BRDF text, so materials' Lambert and Phong (litShader)
 // and the shadow catcher (catcherLit) rewrite and measure them too. `toLight` is the unit vector toward the light.
 // `shadow` (LocalShadows' clusterDirectionalShadow factor) darkens each light; empty, the text is the original.
@@ -212,6 +226,7 @@ export function clusteredSampling(
     radiance = `${clusterBrdf}*nl*light.colorIntensity.rgb*light.colorIntensity.w*falloff*cone${terms.map((t) => '*' + t.term).join('')}${contact ? term(contact.term) : ''}`;
   const code =
     declarations(group, sized) +
+    (sized ? sphereMath : '') +
     (hook ? hook.declarations(group) : '') +
     (area ? (areaShadow ? area.declarations(group, term(areaShadow)) : area.declarations(group)) : '') +
     (directional ? directional.declarations(group) : '') +

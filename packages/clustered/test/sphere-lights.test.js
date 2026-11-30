@@ -240,7 +240,7 @@ test('sphere light diffuse: the sized loop writes the cap form factor as its nl;
   assert.match(sized, /let sfs=min\(rs\*rs\/max\(distance\*distance,0\.000001\),1\.0\);var sfg=max\(sfc,0\.0\);/);
   assert.match(
     sized,
-    /sfg=clamp\(\(\(sfc\*acos\(sfy\)-sfx\*sfq\)\*sfs\+atan2\(sfq,sfx\)\)\/\(3\.14159265\*sfs\),0\.0,1\.0\);/,
+    /sfg=clamp\(\(\(sfc\*clusterAtan2\(sqrt\(max\(\(1\.0-sfy\)\*\(1\.0\+sfy\),0\.0\)\),sfy\)-sfx\*sfq\)\*sfs\+clusterAtan2\(sfq,sfx\)\)\/\(3\.14159265\*sfs\),0\.0,1\.0\);/,
   );
   assert.match(sized, /\bnl=sfg\*select\(1\.0,max\(distance\*distance,0\.000244140625\)\/\(rs\*rs\),distance<rs\);/);
   // KB-CLUSTERED-SIZEDZERO1 (eaf8d4cc82): the sized loop declares the plain loop's nl (as a var) and overwrites it
@@ -252,4 +252,82 @@ test('sphere light diffuse: the sized loop writes the cap form factor as its nl;
     'one nl per loop, as before',
   );
   assert.ok(!plain.includes('sfg') && plain.includes('let nl=clamp(dot(n,l),0.0,1.0);'));
+});
+
+// KB-GPU-PRECHECKS1: the Intel Arc 140V missed the diffuse rows of scripts/clustered-sphere-light-gpu-check.js by 0.0025
+// to 0.011 against its 1e-4 bar. Near the horizon the cap's form factor is a small difference of terms near pi / 2, and
+// WGSL allows atan2 and acos 4096 ulps; 256 ulps reproduces the Arc's numbers. The sized shader takes its own atan2
+// (sphereMath). Here, in float32 with the WGSL text's own constants: its atan2 and acos stay within 3 ulps, the check's
+// rows stay within the bar, and the same rows with built-ins 16 ulps off (well inside the spec) do not.
+test('sphere light diffuse: the cap form factor needs no GPU-accurate acos or atan2 (KB-GPU-PRECHECKS1)', () => {
+  const sized = clusteredSampling(1, undefined, undefined, false, false, false, { sized: true }),
+    block = sized.slice(sized.indexOf('let rs=light.size.x;'));
+  assert.ok(sized.includes('fn clusterAtan2(a:f32,b:f32)->f32'));
+  assert.ok(!/\b(?:acos|atan2|atan|asin)\(/.test(block.slice(0, block.indexOf('nl=sfg'))), 'no built-in in the cap');
+  const f = Math.fround,
+    fn = sized.slice(sized.indexOf('fn clusterAtan01'), sized.indexOf('fn clusterAtan2')),
+    num = (s) => f(Number(s)),
+    [lim, s3, , p6] = fn.match(/t>([\d.]+)\)\{t=\(t\*([\d.]+)-1\.0\)\/\(t\+([\d.]+)\);o=([\d.]+);/).slice(1).map(num),
+    coef = fn.match(/\(t\+t\*z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*\(([-\d.]+)\+z\*([-\d.]+)\)\)\)\)/).slice(1).map(num),
+    half = num(sized.match(/else\{r=([\d.]+)-clusterAtan01/)[1]),
+    pi = num(sized.match(/select\(r,([\d.]+)-r,b<0\.0\)/)[1]);
+  const at01 = (t0) => {
+    let t = t0,
+      o = 0;
+    if (t > lim) (t = f(f(f(t * s3) - 1) / f(t + s3))), (o = p6);
+    const z = f(t * t);
+    const p = f(coef[0] + f(z * f(coef[1] + f(z * f(coef[2] + f(z * coef[3]))))));
+    return f(o + f(t + f(f(t * z) * p)));
+  };
+  const atan2 = (a, b) => {
+    const m = Math.abs(b),
+      r = a <= m ? (m > 0 ? at01(f(a / m)) : 0) : f(half - at01(f(m / a)));
+    return b < 0 ? f(pi - r) : r;
+  };
+  const acos = (y) => atan2(f(Math.sqrt(Math.max(f(f(1 - y) * f(1 + y)), 0))), y);
+  const ulps = (got, want) =>
+    got === f(want) ? 0 : Math.abs(got - want) / 2 ** (Math.floor(Math.log2(Math.abs(want) || 2 ** -126)) - 23);
+  let worst = 0;
+  for (let i = 0; i <= 20000; i++) {
+    const y = f(-1 + i / 10000);
+    if (y < 1) worst = Math.max(worst, ulps(acos(y), Math.acos(y)));
+    for (const b of [-7, -1, -0.3, 0.3, 1, 7].map(f)) worst = Math.max(worst, ulps(atan2(f(i / 4000), b), Math.atan2(f(i / 4000), b)));
+  }
+  assert.ok(worst <= 3, `clusterAtan2 and its acos within 3 ulps, got ${worst}`);
+  // The shader's cap in float32 over the GPU check's diffuse rows, measured as the check measures it.
+  const shade = (c0, s0, ac, at) => {
+    const c = f(c0),
+      s = f(s0);
+    if (!(f(c * c) < s)) return Math.max(c, 0);
+    const t = f(Math.sqrt(Math.max(f(1 - f(c * c)), 0))),
+      x = f(Math.sqrt(Math.max(f(f(1 / s) - 1), 0))),
+      y = f(Math.min(Math.max(f(f(-x * c) / Math.max(t, 1e-6)), -1), 1)),
+      q = f(t * f(Math.sqrt(f(1 - f(y * y)))));
+    return Math.min(Math.max(f(f(f(f(f(c * ac(y)) - f(x * q)) * s) + at(q, x)) / f(f(3.14159265) * s)), 0), 1);
+  };
+  const rowsError = (ac, at) => {
+    let error = 0;
+    for (const radius of [0.634, 0.155, 0.02])
+      for (const ratio of [0.1, 0.25, 0.5, 0.9, 1, 1.1, 2, 4, 10])
+        for (const along of [0, 0.3, 0.7])
+          for (let degrees = 0; degrees <= 170; degrees += 10) {
+            const d = radius * ratio,
+              x = along * d,
+              tilt = Math.atan2(x, d) + (degrees * Math.PI) / 180,
+              distance = Math.hypot(x, d),
+              c = (Math.sin(tilt) * x + Math.cos(tilt) * d) / distance,
+              s2 = Math.min((radius * radius) / (distance * distance), 1),
+              // E over the bound I / (pi r^2): the cap's form factor over pi (s2 is 1 inside the sphere).
+              want = capFormFactor(c, s2) / Math.PI,
+              got = shade(c, s2, ac, at) * s2;
+            error = Math.max(error, Math.abs(got - want) / Math.max(want, 1e-3));
+          }
+    return error;
+  };
+  const off = (v, k) => f(v + k * 2 ** (Math.floor(Math.log2(Math.abs(v) || 1)) - 23));
+  assert.ok(rowsError(acos, atan2) <= 1e-4, `the shader's own atan2: ${rowsError(acos, atan2)}`);
+  assert.ok(
+    rowsError((y) => off(f(Math.acos(y)), 16), (a, b) => off(f(Math.atan2(a, b)), 16)) > 1e-4,
+    'built-ins 16 ulps off miss the bar',
+  );
 });
