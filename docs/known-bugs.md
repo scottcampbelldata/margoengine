@@ -1007,6 +1007,42 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   each (3 of 4 inside a 15 minute cap, where all nine stills fitted before), so the film cannot take it until
   `TexturedScatter` draws far copies cheaper (KB-SCATTER-TEXTUREDLOD1). The film keeps 3,200 until then.
 
+### Fixed 2026-11-30: the Unity companion's concave collider guard never found its Rigidbody, and bundles passed bounds only Unity checked (exporters audit, Unity C#)
+
+- **Found by:** the first line-by-line read of the Unity support package's C# (`packages/exporters/src/unity/`,
+  2,200 lines; the package audit had left it unread), checked against the TypeScript that writes what it reads.
+- **Rigidbody:** `ImportCompanion.Resources.cs` looked for a non-kinematic Rigidbody above each `*-col` node with
+  `GetComponentInParent<Rigidbody>()`, but the import root is inactive while it is built (`ImportCompanion.cs`) and
+  Unity's search skips inactive objects without `includeInactive`, so a body a user added to the prefab was never found
+  and a concave MeshCollider could be saved under it, which PhysX refuses at run time. Now `(true)`, as every other
+  search there already passed. Regression: `packages/exporters/tests/unity.test.js` ("the Unity companion finds
+  components on its inactive import root") holds every `GetComponent(s)In(Parent|Children)` call to it. Not run in
+  Unity.
+- **Bounds:** the companion's reader refuses a GLB past 128 MiB, a JSON chunk or `margo-profile.json` past 4 MiB, JSON
+  nested past 64 levels, over 1,000,000 values or a string past 1 MiB, and over 200,000 nodes or 4,096 animations;
+  `createUnityImportBundle` checked none, so about 19,000 mesh nodes made a sidecar every import refused. It now
+  refuses each with `unsupported`. Regression: `packages/exporters/tests/unity.test.js` ("Unity bundles refuse what the
+  importer's bounded reader would, at its bounds").
+
+### Open 2026-11-30: Unity companion behaviours read but not run in Unity (exporters audit, Unity C#)
+
+- **Repro:** none run; each needs Unity 6000.6 with glTFast 6.20, which this machine's tests do not start. Found by
+  reading `packages/exporters/src/unity/` (2026-11-30).
+- **Queued imports and a domain reload:** `ImportPostprocessor.cs` keeps its queue in a static field run through
+  `EditorApplication.delayCall`; a refresh that imports a bundle and recompiles scripts would drop it until the source
+  changes again. Fix if confirmed: keep the queue in `SessionState` and requeue from `[InitializeOnLoad]`.
+- **Undo:** `ImportCompanion.Animation.cs` sets `AnimatorController.layers` and calls `AddState`, which may record Undo
+  steps; undoing them would leave an inventory the next run refuses.
+- **Open scene:** the temporary import is built in the user's open scene, only its root `HideAndDontSave`; a preview
+  scene (`EditorSceneManager.NewPreviewScene`) would keep it out.
+- **Gamma projects:** the `isDataSRGB` checks in `ImportCompanion.Resources.cs` expect true for a non-linear texture;
+  if Unity reports false in a Gamma colour space project, every import there fails.
+- **Paths:** `ImportProfile.cs` `IsReparse` walks the folders above the project too, so a project under a junction or
+  symbolic link may always be refused, and the payload hash covers the package's `.meta` files, which Unity may
+  rewrite.
+- **Clip rate:** the sidecar's `fps` is read by `JsonUtility` as a float and the GLB's `extras.fps` as a double cast to
+  float; for some decimals the two may round apart and a clip be refused. Writing `Math.fround(fps)` would settle it.
+
 ### Open 2026-11-30: `TexturedScatter` draws every copy at full detail, so a measured shrub density cannot be drawn (KB-SCATTER-TEXTUREDLOD1, scatter)
 
 - **Repro:** the Solar Field with its open desert at the desert preset's 959 creosote a hectare (144,777 copies of the

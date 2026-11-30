@@ -397,3 +397,41 @@ test('Unity validates actual encoded skin indices/weights and complete bone iden
     assert.deepEqual(bad, before);
   }
 });
+
+// Exporters audit of the Unity C# (2026-11-30): the support package's reader (src/unity/Editor/GlbSource.cs and
+// ImportProfile.cs) refuses a GLB past 128 MiB, a JSON chunk or sidecar past 4 MiB, JSON nested past 64 levels or
+// holding over 1,000,000 values or a string over 1 MiB, and over 200,000 nodes or 4,096 animations. The bundle refuses
+// them here too, so an asset never fails first inside Unity.
+test("Unity bundles refuse what the importer's bounded reader would, at its bounds", async () => {
+  const { glb } = await fixture();
+  const bundle = (change) => createUnityImportBundle(modify(glb, change), options());
+  const refused = (change, pattern) => assert.rejects(bundle(change), pattern);
+  const nest = (n) => (n ? { a: nest(n - 1) } : 0);
+  // asset.extras sits at depth 2, so its innermost value at 2 + n.
+  await bundle((j) => (j.asset.extras = nest(62)));
+  await refused((j) => (j.asset.extras = nest(63)), /64 levels/);
+  await bundle((j) => (j.asset.extras = { s: 'x'.repeat(1024 * 1024) }));
+  await refused((j) => (j.asset.extras = { s: 'x'.repeat(1024 * 1024 + 1) }), /string over 1 MiB/);
+  await refused(
+    (j) => (j.asset.extras = Object.fromEntries([1, 2, 3, 4, 5].map((k) => [`s${k}`, 'x'.repeat(1000 * 1000)]))),
+    /JSON chunk of 4 MiB/,
+  );
+  await refused((j) => (j.asset.extras = { v: new Array(1_000_000).fill(0) }), /1,000,000 JSON values/);
+  await refused((j) => {
+    for (let i = 0; i < 200_000; i++) j.nodes.push({});
+  }, /200,000 nodes/);
+});
+
+test('the Unity companion finds components on its inactive import root', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const root = new URL('../src/unity/', import.meta.url),
+    sources = readdirSync(root, { recursive: true }).filter((name) => String(name).endsWith('.cs'));
+  assert.ok(sources.length > 5);
+  for (const name of sources) {
+    const text = readFileSync(new URL(String(name).split(String.fromCharCode(92)).join('/'), root), 'utf8');
+    // The root is set inactive while it is built (ImportCompanion.cs), and Unity's searches skip inactive objects
+    // unless includeInactive is true: the concave collider guard once never found its Rigidbody.
+    for (const [call] of text.matchAll(/GetComponents?In(?:Parent|Children)<\w+>\([^)]*\)/g))
+      assert.match(call, /\(true\)$/, `${name}: ${call}`);
+  }
+});

@@ -2167,6 +2167,9 @@ This focused source profile requires one ordinary RGBA8 power-of-two atlas with 
 one base-color material, complete node identities, authored TRS, ordinary Float32 attributes/weights and explicit
 STEP clip FPS/loop metadata. It rejects matrix decomposition, unbound instancing, ambiguous clip names, malformed
 skin data and unsupported required collision. It preserves input bytes rather than reducing an unsupported source.
+It also refuses what the support package's reader would: a GLB over 128 MiB, a JSON chunk or `margo-profile.json`
+over 4 MiB, JSON nested past 64 levels, holding over 1,000,000 values or a string over 1 MiB, and over 200,000 nodes or
+4,096 animations.
 General GLB and other target exports retain their separate capabilities and quality.
 
 The native support uses an isolated public glTFast invocation with explicit source context, public native resource

@@ -199,7 +199,7 @@ namespace MargoMesh.Unity.Editor {
                         counts.hiddenRenderers++;
                     if (!p.data.generateColliders || policy.collider == "none")
                         continue;
-                    var body = marker.GetComponentInParent<Rigidbody>();
+                    var body = marker.GetComponentInParent<Rigidbody>(true);
                     ImportProfile.Require(!(renderer is SkinnedMeshRenderer) && (policy.collider != "concave" || body == null || body.isKinematic),
                         "Requested authored Rigidbody/collider combination is unsupported; make the concave helper's Rigidbody kinematic or remove it.");
                     var collider = marker.gameObject.AddComponent<MeshCollider>();

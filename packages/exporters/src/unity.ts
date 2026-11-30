@@ -123,6 +123,14 @@ export interface UnityImportSupportBundle {
 
 const UNITY = 'Unity',
   unsupported = unsupportedFor(UNITY),
+  // The support package's own bounds (src/unity/Editor/GlbSource.cs and ImportProfile.cs): it rejects a file past any.
+  GLB_LIMIT = 128 * 1024 * 1024,
+  JSON_LIMIT = 4 * 1024 * 1024,
+  NODE_LIMIT = 200_000,
+  ANIMATION_LIMIT = 4096,
+  VALUE_LIMIT = 1_000_000,
+  DEPTH_LIMIT = 64,
+  STRING_LIMIT = 1024 * 1024,
   PROFILE = 'margo-unity-exact-v1',
   PACKAGE = 'com.margo.mesh',
   VERSION = '0.3.0',
@@ -553,6 +561,27 @@ function sourcePolicy(
  * missing reference, an out-of-range accessor, non-finite data or bad key times or weights; MargoError `unsupported`
  * for data the profile cannot carry exactly, or a runtime without Web Crypto.
  */
+/**
+ * Checks parsed JSON against the support package's strict reader (GlbSource.cs `Json`): at most 64 levels below the
+ * root, 1,000,000 values (objects, arrays and primitives, keys aside) and 1 MiB (UTF-16 units) a string or key.
+ */
+function readableInUnity(value: unknown, what: string): void {
+  let values = 0;
+  const visit = (node: unknown, depth: number): void => {
+    if (depth > DEPTH_LIMIT || ++values > VALUE_LIMIT)
+      unsupported(`${what} nests past 64 levels or holds over 1,000,000 JSON values, past the Unity importer; split the asset`);
+    if (typeof node === 'string') {
+      if (node.length > STRING_LIMIT) unsupported(`${what} holds a string over 1 MiB, past the Unity importer`);
+    } else if (Array.isArray(node)) for (const item of node) visit(item, depth + 1);
+    else if (node !== null && typeof node === 'object')
+      for (const [key, item] of Object.entries(node)) {
+        if (key.length > STRING_LIMIT) unsupported(`${what} holds a key over 1 MiB, past the Unity importer`);
+        visit(item, depth + 1);
+      }
+  };
+  visit(value, 0);
+}
+
 export async function createUnityImportBundle(
   glb: Uint8Array,
   options: UnityImportOptions,
@@ -563,8 +592,17 @@ export async function createUnityImportBundle(
     folder = folderName(config.folder),
     colliders = config.colliders === undefined ? true : config.colliders;
   if (typeof colliders !== 'boolean') throw new TypeError('Unity colliders must be a boolean; pass true or false');
-  const owned = Uint8Array.from(glb),
-    { json: document, bin } = splitGLB(owned);
+  const owned = Uint8Array.from(glb);
+  if (owned.byteLength > GLB_LIMIT) unsupported('takes a GLB of 128 MiB at most; split the asset');
+  const { json: document, bin } = splitGLB(owned);
+  if (new DataView(owned.buffer).getUint32(12, true) > JSON_LIMIT)
+    unsupported('takes a GLB JSON chunk of 4 MiB at most; split the asset');
+  readableInUnity(document, 'the GLB JSON');
+  if (
+    (Array.isArray(document.nodes) && document.nodes.length > NODE_LIMIT) ||
+    (Array.isArray(document.animations) && document.animations.length > ANIMATION_LIMIT)
+  )
+    unsupported('takes 200,000 nodes and 4,096 animations at most; split the asset');
   validateEmbeddedImportData(document, bin, UNITY);
   const materials = records(document.materials, 'Unity materials'),
     textures = records(document.textures, 'Unity textures'),
@@ -626,10 +664,14 @@ export async function createUnityImportBundle(
     nodes: policy.nodes,
     clips: policy.clips,
   };
+  const sidecar = encodeJSON(profile);
+  if (sidecar.byteLength > JSON_LIMIT)
+    unsupported(`writes a ${sidecar.byteLength} byte margo-profile.json past the importer's 4 MiB; split the asset`);
+  readableInUnity(profile, 'margo-profile.json');
   const entries: BundleEntry[] = [
     { name: `${folder}/model.glb`, data: owned },
     { name: `${folder}/atlas.png`, data: png },
-    { name: `${folder}/margo-profile.json`, data: encodeJSON(profile) },
+    { name: `${folder}/margo-profile.json`, data: sidecar },
     {
       name: `${folder}/README.txt`,
       data: utf8.encode(
