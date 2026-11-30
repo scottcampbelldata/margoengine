@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25378535,
+  "total": 25378541,
   "history": [
     {
       "date": "2026-10-24",
@@ -17188,6 +17188,12 @@
       "commit": "b52fd51324",
       "reason": "KB-PROCEDURAL-CROWNGAP1: procedural/conifers solves each live crown's sprays against its own Beer-Lambert gap (conifer-gap.ts, a side raster of the crown cone), takes each tree's needle area from Brown 1978's foliage weight tables and its species' measured area (conifer-foliage.ts), derives the shoot density cap from the cut-out's texel, and gives the near ring's end as the sky between its shoots (shoot). Measured gzip against origin/main's source: 7,704 to 9,861 B, ceiling 7,952 to 10,157 B (measured + 3 percent). coniferLevels needs the fit synchronously to build the rings it returns, so a lazy entry would need an await there, and a second static entry would load the same bytes. Core and stage receive no changes.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 18,236 to 18,242 B gzip: the Fauld ground looks exported and the plough look (fauld-world, bundled into the blast entry). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18428,7 +18434,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 18236,
+    "@margoengine/scenes/fauld-blast": 18242,
     "@margoengine/scenes/fauld-countryside": 11889,
     "@margoengine/scenes/fauld-crater": 11856,
     "@margoengine/scenes/fauld-tunnels": 14896,
