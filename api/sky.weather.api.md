@@ -277,6 +277,8 @@ export function snowflakeBokeh(pixels: number, depth: number, lens: {
     alpha: number;
 };
 
+export function snowflakeConcentration(rate?: number, sizes?: readonly [number, number]): number;
+
 export function snowflakeDiameter(u: number, rate?: number, sizes?: readonly [number, number]): number;
 
 export function snowflakeFallSpeed(diameter: number): number;

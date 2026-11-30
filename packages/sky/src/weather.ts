@@ -268,9 +268,12 @@ export interface WeatherOptions {
   /** Height in metres of that box, 2..200. Default 20. */
   height?: number;
   /**
-   * Particles at intensity 1, 0..2,000,000. Default 24,000 for rain and 500,000 for snow: flakes are drawn at their real
-   * size ({@link snowflakeDiameter}), most of them under a pixel, so it takes this many to give the falling snow its
-   * density (KB-SNOW-NEARCAM2).
+   * Particles at intensity 1, 0..2,000,000. Default 24,000 for rain; for snow, the measured number of flakes of
+   * `flakeSizes` in a cubic metre of a snowfall of `snowfallRate` ({@link snowflakeConcentration}, about 200 at 1 mm/h)
+   * times the box's volume, at most 2,000,000 (KB-SNOW-SPARSE1). Flakes are drawn at their real size, most of them under
+   * a pixel past a few metres, so a box of radius 8 to 12 m holds every flake a camera resolves at that density; the
+   * rest of the snow's light is the fog's. Until 2026-11-30 snow drew a fixed 500,000, 4.6 a cubic metre in a 30 m box,
+   * about 45 times too sparse, and heavy snow barely read.
    */
   particles?: number;
   /**
@@ -464,6 +467,19 @@ export function snowflakeSizeLaw(
     low = melted(sizes[0]),
     high = melted(sizes[1]);
   return { lambda, low, high, span: 1 - Math.exp(-lambda * (high - low)) };
+}
+
+/**
+ * Flakes per cubic metre of air of largest dimension `sizes` mm in a snowfall of `rate` mm of melted water per hour:
+ * Gunn and Marshall's N(D) = N0 exp(-lambda D) over melted diameter D, N0 = 3.8e3 R^-0.87 per m^3 per mm and lambda =
+ * 2.55 R^-0.48 per mm (Gunn and Marshall 1958, "The distribution with size of aggregate snowflakes", J. Meteorol.
+ * 15(5), 452 to 461), integrated between the melted diameters of `sizes` ({@link snowflakeSizeLaw}): (N0 / lambda)
+ * (exp(-lambda low) - exp(-lambda high)). About 207 at 1 mm/h and 235 at 2.5 mm/h over 2 to 10 mm.
+ * @example snowflakeConcentration(1); // about 207
+ */
+export function snowflakeConcentration(rate = 1, sizes: readonly [number, number] = [2, 10]): number {
+  const { lambda, low, high } = snowflakeSizeLaw(rate, sizes);
+  return ((3.8e3 * rate ** -0.87) / lambda) * (Math.exp(-lambda * low) - Math.exp(-lambda * high));
 }
 
 /**
@@ -972,7 +988,7 @@ export function rainIntensity(rainRate: number): number {
 
 const defaults = {
   rain: { particles: 24000, opacity: 0.35, color: [0.62, 0.68, 0.76] as Vec3 },
-  snow: { particles: 500000, opacity: 0.8, color: [1, 1, 1] as Vec3 },
+  snow: { particles: 0, opacity: 0.8, color: [1, 1, 1] as Vec3 },
 };
 const flashColor: Vec3 = [0.75, 0.82, 1];
 const lightningDefaults = { rate: 6, threshold: 0.6, minDistance: 300, maxDistance: 6000, strength: 0.35, seed: 1 };
@@ -1819,10 +1835,18 @@ export class Weather implements EnginePlugin {
   ): void {
     const o = this.options,
       d = defaults[kind],
-      count = Math.ceil((o.particles ?? d.particles) * this.level * share);
-    if (count === 0) return;
-    const radius = o.radius ?? 25,
+      radius = o.radius ?? 25,
       height = o.height ?? 20,
+      perVolume =
+        kind === 'snow' && o.particles === undefined
+          ? Math.min(
+              2_000_000,
+              snowflakeConcentration(o.snowfallRate ?? 1, o.flakeSizes ?? [2, 10]) * 4 * radius * radius * height,
+            )
+          : (o.particles ?? d.particles),
+      count = Math.ceil(perVolume * this.level * share);
+    if (count === 0) return;
+    const
       wind = o.wind ?? [0, 0],
       snow = kind === 'snow',
       rainRate = o.rainFrom ? this.rateNow : o.rainRate,

@@ -31,7 +31,8 @@ test('sleet draws the rain and the snow, each with its share of the particles an
     queue = h.engine.gpu.queue,
     write = queue.writeBuffer.bind(queue);
   queue.writeBuffer = (buffer, offset, data) => {
-    if (data.length === 56) writes.push([buffer, Float32Array.from(data)]);
+    // The weather uniform is 64 floats since the lamp and blur rows (6269da79db); the filter read 56 and caught none.
+    if (data.length === 64) writes.push([buffer, Float32Array.from(data)]);
     return write(buffer, offset, data);
   };
   h.engine.use(weather);
@@ -41,10 +42,11 @@ test('sleet draws the rain and the snow, each with its share of the particles an
     h.engine.frameGraph.execute(h.context);
   };
   frame();
-  // 24,000 rain streaks and 500,000 flakes at intensity 1 (flakes at their real size since KB-SNOW-NEARCAM2):
-  // ceil(24000 x 0.8 x 0.75) and ceil(500000 x 0.8 x 0.25).
+  // 24,000 rain streaks, and the snow's measured flakes at intensity 1 (KB-SNOW-SPARSE1): about 207 a cubic metre at
+  // 1 mm/h in the default 50 x 20 x 50 m box, over the 2,000,000 limit: ceil(24000 x 0.8 x 0.75) and
+  // ceil(2000000 x 0.8 x 0.25).
   const draws = h.commands().filter((c) => c.startsWith('draw 6 '));
-  assert.deepEqual(draws, ['draw 6 14400', 'draw 6 100000']);
+  assert.deepEqual(draws, ['draw 6 14400', 'draw 6 400000']);
   const [rain, snow] = writes.slice(-2);
   assert.notEqual(rain[0], snow[0], 'two uniforms: one buffer holds one draw');
   assert.deepEqual([rain[1][36], snow[1][36]], [0, 1], 'the snow flag');
@@ -76,7 +78,7 @@ test("sleet's rain takes the drop sizes of the rain drawn alone at its share of 
       queue = h.engine.gpu.queue,
       write = queue.writeBuffer.bind(queue);
     queue.writeBuffer = (buffer, offset, data) => {
-      if (data.length === 56) writes.push(Float32Array.from(data));
+      if (data.length === 64) writes.push(Float32Array.from(data));
       return write(buffer, offset, data);
     };
     h.engine.use(weather);

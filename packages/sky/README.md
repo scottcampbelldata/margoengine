@@ -405,7 +405,9 @@ a step so the steps do not band; with `temporal` that fraction moves on by the g
 `@margoengine/taa` to average the march's noise on thin cloud; the frame's own draw marches from the start a seek gives
 at that frame however many mirror or cube captures draw the clouds first, and a still frame drawn again with delta 0
 still moves it) and, wherever there is cloud, `lightSteps` samples (6)
-toward the sun, and as many toward the moon. The shapes come
+toward the sun, and as many toward the moon; a light under 14.5 degrees takes the rest of its slant through the layer,
+down to the layer's grazing path sqrt(2 R H) (`cloudSlant`, Chapman 1931), at the layer's mean density, so a closed deck
+at sunset takes a 2 degree sun's light and not a 14.5 degree sun's (KB-CLOUD-LOWSUN1). The shapes come
 from two tiling noise volumes made once on the GPU (Schneider 2015): a 64³ Perlin-Worley and Worley volume for the
 billows and a 32³ Worley volume that erodes their edges, wispy at the base and rounded higher up. A coarse slice of the
 same volume spreads the clouds into groups and clear patches. The light at each sample is first-order scattering with
@@ -1874,7 +1876,17 @@ eccentricity outside [0, 1) or a non-integer year throws a `RangeError` that nam
 `Weather` from `@margoengine/sky/weather` is its own plugin, not a feature of `Sky`, so a clear-sky scene pays nothing
 for it. Rain streaks or snow flakes fall in a box that follows the camera (25 m half-width and 20 m high by default).
 Each particle is placed by an integer hash and moved by the wind with no per-frame upload, drawn depth-tested over the
-scene (nearer geometry hides it) after the sky and fog. Defaults: 24,000 rain streaks or 500,000 flakes at intensity 1.
+scene (nearer geometry hides it) after the sky and fog. Defaults: 24,000 rain streaks at intensity 1; snow draws the
+measured number of flakes a cubic metre for its `snowfallRate` (`snowflakeConcentration`: Gunn and Marshall 1958, about
+207 at 1 mm/h over 2 to 10 mm) times the box's volume, at most 2,000,000. Real-size flakes past about 10 m are under a
+tenth of a pixel, so a box of radius 8 to 12 m holds every flake a camera resolves; the fog carries the rest.
+
+```js
+import { Weather, snowflakeConcentration } from '@margoengine/sky/weather';
+snowflakeConcentration(2.5); // about 235 flakes a cubic metre in heavy snow
+// Heavy lake-effect snow at its measured density round the camera: 235 x 20 x 12 x 20 m, about 1.1 million flakes.
+const snow = new Weather({ precipitation: 'snow', intensity: 1, snowfallRate: 2.5, radius: 10, height: 12 });
+```
 
 On a multisampled frame drawn through a post capture (Tonemap, Bloom, PostStack, SSAO or TAA attached), the
 particles blend into a one-sample layer, testing their depth against each of the capture's depth samples, and the layer
@@ -1919,7 +1931,7 @@ opened with no snow (KB-SKY-WEATHERSTART1). Fields and defaults:
 | `fadeSeconds` | 4 | seconds across the whole range; 0 jumps |
 | `wind` | `[0, 0]` | metres per second, world X and Z: rain slants, snow drifts |
 | `radius`, `height` | 25, 20 | half-width and height in metres of the box that follows the camera |
-| `particles` | 24,000 rain, 500,000 snow | count at intensity 1, up to 2,000,000; the amount scales it. Flakes are drawn at their real size, most under a pixel, so snow takes many |
+| `particles` | 24,000 rain; snow its measured flakes | count at intensity 1, up to 2,000,000; the amount scales it. Snow's default is `snowflakeConcentration(snowfallRate, flakeSizes)` times the box's volume (KB-SNOW-SPARSE1) |
 | `rainRate` | unset | mm of water per hour, 0 to 300: the rain's drops fall at the speed of their own size (below); unset keeps a fixed 9 m/s. `WeatherDrive` of `@margoengine/weather` sets it from the state |
 | `rainFrom` | none | anything with `rainRateAt(position)` (mm/h at a world position), read at the camera every frame in place of `rainRate`, such as a `VolumetricClouds` layer with `rain`: the rain round the camera is the rain the shafts draw there |
 | `snowfallRate` | 1 | mm of melted water per hour, 0.01 to 30: sets the flakes' size distribution (below); harder snow has larger flakes |

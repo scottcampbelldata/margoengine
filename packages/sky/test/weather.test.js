@@ -13,6 +13,7 @@ import {
   snowflakeBokeh,
   snowflakeDiameter,
   snowflakeSizeLaw,
+  snowflakeConcentration,
   SNOWFLAKE_MASS_COEFFICIENT,
   SNOWFLAKE_FALL_COEFFICIENT,
   SNOWFLAKE_FALL_EXPONENT,
@@ -295,8 +296,21 @@ test('it needs WebGPU, draws only while it rains and draws the share of particle
   weather.options.particles = undefined;
   weather.options.intensity = 1;
   h.frame();
-  // 500,000 since flakes are drawn at their real size, each keeping only its own light (KB-SNOW-NEARCAM2).
-  assert.deepEqual(passes.at(-1).draws, [[6, 500000]], 'Snow defaults to 500,000 flakes');
+  // The measured flakes of 1 mm/h in the default 50 x 20 x 50 m box, about 10 million, held at 2,000,000 (KB-SNOW-SPARSE1;
+  // until then a fixed 500,000, since KB-SNOW-NEARCAM2).
+  assert.deepEqual(passes.at(-1).draws, [[6, 2000000]], 'Snow defaults to its measured flakes, at most 2,000,000');
+  weather.options.radius = 8;
+  weather.options.height = 10;
+  h.frame();
+  assert.deepEqual(
+    passes.at(-1).draws,
+    [[6, Math.ceil(snowflakeConcentration(1) * 16 * 16 * 10)]],
+    'a 16 x 10 x 16 m box holds the measured 207 a cubic metre',
+  );
+  weather.options.snowfallRate = 2.5;
+  h.frame();
+  assert.deepEqual(passes.at(-1).draws, [[6, Math.ceil(snowflakeConcentration(2.5) * 16 * 16 * 10)]], 'and follows the rate');
+  weather.options.radius = weather.options.height = weather.options.snowfallRate = undefined;
   weather.options.precipitation = 'rain';
   h.frame();
   assert.deepEqual(passes.at(-1).draws, [[6, 24000]], 'Rain defaults to 24,000 streaks');
@@ -1422,4 +1436,19 @@ test('rain gathers into seamless moving sheets, and gusts move the drops the way
     shift = (t) => (0.6 * Math.cos(w1 * (4 / 2 - t))) / w1 + (0.4 * Math.cos(w2 * (4 / 2 - t))) / w2;
   const rateOfShift = (shift(1.0001) - shift(0.9999)) / 0.0002;
   assert.ok(Math.abs(rateOfShift - rainGust(4, 1, 2, 1)) < 1e-6, 'The drop moves where its streak points');
+});
+
+// KB-SNOW-SPARSE1 (2026-11-30, the Fitzgerald film): snow drew a fixed 500,000 flakes, 4.6 a cubic metre in the film's
+// 60 x 30 x 60 m box, where a snowfall of 1 to 2.5 mm/h holds about 200 aggregates of 2 to 10 mm (Gunn and Marshall
+// 1958), so heavy snow barely read. The count now follows the measured concentration.
+test('a snowfall holds the measured number of flakes a cubic metre, Gunn and Marshall 1958', () => {
+  // N0 = 3.8e3 R^-0.87, lambda = 2.55 R^-0.48, between the melted diameters of 2 and 10 mm.
+  const at = (rate) => {
+    const { lambda, low, high } = snowflakeSizeLaw(rate, [2, 10]);
+    return ((3.8e3 * rate ** -0.87) / lambda) * (Math.exp(-lambda * low) - Math.exp(-lambda * high));
+  };
+  for (const rate of [0.5, 1, 2.5, 6]) assert.ok(Math.abs(snowflakeConcentration(rate) - at(rate)) < 1e-9 * at(rate));
+  assert.ok(Math.abs(snowflakeConcentration(1) - 207) < 2, `${snowflakeConcentration(1)} at 1 mm/h`);
+  assert.ok(Math.abs(snowflakeConcentration(2.5) - 235) < 3, `${snowflakeConcentration(2.5)} at 2.5 mm/h`);
+  assert.ok(snowflakeConcentration(1, [2, 5]) > snowflakeConcentration(1, [5, 10]), 'small flakes outnumber large');
 });
