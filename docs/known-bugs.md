@@ -1093,19 +1093,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 ### Open 2026-11-30: standing at a sole edge, Seed-san lets its trunk go and steps late (KB-RAGDOLL-SEEDSANLOW1, ragdoll)
 
-- **Under KB2208 ("A push throws RiggedFigure and Seed-san").** It holds the whole low band, 11 of 20 on every seed (backward
-  at 0.4 to 0.6 m/s, left and right at 0.5 to 0.6), and the standing phase before the first step of every backward and
-  sideways push. Control (frozen copy of 7cd0970704, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the
+- **Under KB2208 ("A push throws RiggedFigure and Seed-san").** It holds the left and right pushes of the low band
+  (0.5 to 0.6 m/s, 6 of the 11 falls a seed) and the standing phase before the first step of every sideways push. The five
+  backward pushes at 0.4 to 0.6 m/s moved to KB-RAGDOLL-SEEDSANBACK1 on 2026-11-30 (no standing phase exists for them). Control (frozen copy of 7cd0970704, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the
   stale-dist check passing): Seed-san 11/15/16, 11/15/15, 11/15/16 on seeds 1/7/11, equal to f7270f4b22's table, and the same
   pushes fall on every seed: backward at all 15 band speeds, left and right from 0.5 m/s up, forward only at 1.55 on seeds 1
   and 11.
 - **Repro:** `.lane/seedsan-rest/w/harness/trace.mjs` in the lane P worktree (`V=d` is main's `balance.ts` with read-only
   debug stores, bone for bone the same as main), Seed-san, seed 1: `DIR=b SPEED=0.4` and `DIR=l SPEED=0.5`.
-- **Trace, backward at 0.4 m/s:** at frame 3 the capture point lies 0.053 m behind both ankles, past the 0.030 and 0.040 m
-  heels, so the body is not zero-step capturable, yet `startStep` waits until `outside` passes `stepTrigger` (0.146 m), at
-  frame 35. Through those 32 frames both feet stand flat with 0.4 to 0.6 of the weight each, the upright `share` of
-  `carryWeight` is 0 on 31 of them, and the hips lean back from 0.01 to 0.34 rad. The step then fails as in
-  KB-RAGDOLL-SEEDSANBACK1.
 - **Trace, left at 0.5 m/s:** the capture point is over the left sole, so no step is called (right: zero-step capturable).
   The right foot's share of the weight falls to 0 by frame 12, `share` is 0 from frame 3 to 49, and the trunk leans 0.27 rad
   left. The right foot, carrying nothing, skates 0.15 m inward at up to 1.0 m/s (its plant follows it). At frame 50 it stands
@@ -1114,11 +1109,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   toe down at 0.65 rad and stays on its toes (0.46 to 1.39 rad while carrying 0.6 to 1.5 body weights). The next gather lifts
   the other foot and the figure falls at frame 86. At 0.45 m/s the skate stops at 0.06 m, nothing gathers and it stands:
   that is the band edge.
-- **Cause (packages/ragdoll/src/balance.ts, `carryWeight`):** standing, the upright turn is bounded foot by foot, each
-  ankle's room scaled by that foot's share of the weight (`foot = load * count * part`), and `share` is the least over the
-  two feet. A foot that carries nothing has no room, and a foot whose own weight already sits at its sole's edge has none
-  either, so `share` is 0 and the trunk is let go exactly when the body stands at a sole's edge. Seed-san's 0.030 m heel and
-  0.045 m half width put it there from 0.4 m/s. The second link is in `control`: the step waits on a fixed `stepTrigger`
+- **Cause (packages/ragdoll/src/balance.ts, `carryWeight`; corrected 2026-11-30 by plan 5, the first failing link is not
+  "a light foot carries nothing"):** `share` is 0 from frame 1 while both feet carry half the weight (0.51 and 0.49). Standing,
+  the upright turn is bounded foot by foot, each ankle's room scaled by that foot's share of the weight (`foot = load * count
+  * part`), and `share` is the least over the two feet. The push alone asks each ankle for 62.7 to 78.9 N m of roll (90 to 108
+  N a foot at a 0.72 m hip), against the 13.2 to 13.7 N m its sole holds (0.045 m times 297 N): 4.7 to 5.9 times what the sole
+  holds. `room` is 0 on both feet, so `share` is 0 on 37 to 48 of the 38 to 49 standing frames, and `carryWeight` never moves
+  load between the feet for a force or a turn: the weight stays split by the centre of mass (outer foot 0.57 to 0.59
+  assigned, 0.80 to 0.94 measured; inner 0.31 to 0.38 assigned, 0 measured from frame 12). The trunk rolls 0.26 to 0.35 rad,
+  the inner foot is dragged 0.14 to 0.15 m and gathered at frame 39 to 50, and the figure falls. Mage shows the same
+  (right 1.0 and left 0.95 on main): loads 0.49 and 0.51 at frame 1, roll asked 21.2 to 30.4 N m against 13.1 to 16.3,
+  `share` 0 on 16 of 16 and 16 of 17 frames. Seed-san's 0.030 m heel and 0.045 m half width put it there from 0.5 m/s
+  sideways. The capture point itself lies 0.052 m (at 0.5 m/s) to 0.035 m (at 0.6) inside the outer sole's edge, and loading
+  the outer foot puts the pressure point there with no ankle torque at all. The second link is in `control`: the step waits on a fixed `stepTrigger`
   from the line between the feet, not on the capture point leaving the base of support.
 - **Second link fixed 2026-11-30 (plan 4b stage 1, `RagdollBalance.offSupport`, packages/ragdoll/src/balance.ts):** a step is
   also called for once the capture point leaves the base of support, the convex hull of both planted soles across the ground
@@ -1140,7 +1143,46 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
   0 of 63 cells over the floor; Seed-san's middle band at 15 or better. The first link, the upright share at 0 while
   standing at a sole's edge, is open, so the low band still reads 11 and this row stays Open.
-- **Next (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
+- **Plan 5 (2026-11-30, manager ruling R1: hold the floor, docs only; nothing implemented, nothing landed).** Control:
+  frozen copy of e3cc914164, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the stale-dist guard
+  passing, 0 of 63 over (Seed-san 11/11/11, 14/15/14, 15/15/16; RiggedFigure 3/3/3, 7/7/7, 17/18/18).
+  - **Why the pooled bound cost Mage (rebuilt as sP: plan 4b's capture part and pool):** on Seed-san the capture part still
+    asks 22.4 to 29.1 N m a foot against 13.3, stands at 0.5 m/s (`share` 0 on 15 of 70 frames) and falls at 0.55 and 0.6
+    (`share` 0 on 21 of 43 and 32 of 39 frames): the pool adds the two ankle bounds but leaves the weight split where it was.
+    On Mage left 1.05 the first two steps are main's. From frame 38 to 74 the pool gives `share` 1.00 on every third frame
+    read (main 0.10 to 1.00, and 0 on frames 56 to 59) while the landed foot stands rolled 0.17 to 0.40 rad on its edge. On
+    frames 59 to 65 that foot is asked 4.9 to 5.2 and 7.1 to 11.5 N m of turn against its own bound of 9.9 to 10.4: the pool
+    counts the other foot's room and splits the turn by assigned load, so that ankle's clamp withholds 1.6 to 6.3 N m a
+    frame of what the pool granted, with the reaction already on the thigh. The trunk's roll swings from +0.092 to -0.055
+    rad by frame 68, the sideways speed reverses, steps 3 to 6, fallen (main stands in 2). Left 0.95: 16 steps, fallen (main
+    6, standing). The bound grants turn no sole can answer: not noise.
+  - **Candidate H, measured, NOT landed:** one ask over the hull of both soles as they lie (the turn's share is the largest
+    that keeps the pressure point in the hull, reckoned from the capture part of the pull), the second foot's share of the
+    carried weight the centre of mass's unless the soles need another, each foot's part of the turn moving its own pressure
+    point. It holds 62 of 63 cells and lowers every band's total on every seed (10/21/44, 10/21/41, 10/21/45 against main
+    14/22/49, 14/24/47, 14/23/48). Seed-san's low band reads 7/7/7 (main 11), left and right at 0.5 and 0.55 m/s standing with
+    no step on seeds 1, 7 and 11, `share` above 0 on 70 of 70 frames, trunk 0.12 to 0.14 rad; Mage left 0.95 stands in 1 step
+    on all three seeds (main 6, 10 and a fall). The one cell over is Mage's high band on seed 11, 6 falls against a floor of
+    5 (H: 5/4/6, main 5/4/3), which is KB-RAGDOLL-LIFTEDTOE1's link met from the other side. At 0.6 m/s Seed-san still falls
+    (the share averages 0.04 to 0.18, the hull having no more room). Seed-san's middle band reads 15/15/15 against main's
+    14/15/14: inside the floor, with no margin.
+  - **Variants, measured, not landed:** H2 (H only while the capture point is in the base of support) 2 of 63 over, Barbarian
+    high 1/4/2 against a floor of 1; H6 (a planted foot that `lifted` calls off the ground left out of the support) stopped
+    at the first cells over, 43 of 63 run, RiggedFigure's middle band 14 on seed 1 against 8 and Barbarian 1 against 0.
+  - **Sources (papers only, no code):** B. Stephens, C. Atkeson, "Dynamic balance force control for compliant humanoid
+    robots", IROS 2010, https://www.cs.cmu.edu/~bstephe1/papers/iros10.pdf (eq. 1 to 4, 9, 10); B. Stephens, "Push recovery
+    control for force-controlled humanoid robots", PhD thesis, CMU-RI-TR-11-15, 2011,
+    https://www.cs.cmu.edu/~bstephe1/papers/thesis.pdf (eq. 3.15, 3.17; section 3.3); S.-H. Hyon, J. G. Hale, G. Cheng,
+    "Full-body compliant human-humanoid interaction: balancing in the presence of unknown external forces", IEEE T-RO 23(5),
+    2007, https://mediatum.ub.tum.de/doc/1545378/document.pdf (eq. 19 to 22, 30 to 32); J. Pratt, "Virtual model control of a
+    biped walking robot", MIT AI TR-1581, 1995, https://ftp.mirrorservice.org/sites/www.bitsavers.org/pdf/mit/ai/aim/AITR-1581.pdf
+    (section 3.2, eq. 3.10 to 3.13: in double support the split of the body's moment between the legs is a free design choice).
+  - **Next:** one planner pass, no code, covering KB-RAGDOLL-LIFTEDTOE1 and the standing phase together (ruling R2: they
+    are one stage). It traces Mage back 1.4 and 1.45 (seeds 1, 7) and the stepping foot at each two-foot frame, and settles
+    one rule for which planted foot is support, shared by `startStep` and the split. The order capture part of the pull, then
+    the turn, then the pull's surplus is derived from Stephens 2011 eq. 3.15 and 3.17 and Hyon et al. 2007 eq. 30 to 32 (ruling
+    R3: no single opened source states it). A builder only on a full 63-cell screen with 0 over.
+- **Earlier next step (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
   must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
   m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
   5.11) on top of stage 1 gave Seed-san's low band its first gain, 9/9/9 on seeds 1/7/11, but put Mage's middle band at 2 on
@@ -1178,8 +1220,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
 ### Open 2026-11-30: pushed backward, Seed-san's stance knee is driven straight and its foot swept forward (KB-RAGDOLL-SEEDSANBACK1, ragdoll)
 
-- **Under KB2208.** Every backward push of every band falls on seeds 1, 7 and 11 (5 low, shared with
-  KB-RAGDOLL-SEEDSANLOW1, 5 middle, 5 high a seed): 15 of Seed-san's 41 or 42 falls a seed.
+- **Under KB2208.** Every backward push of every band falls on seeds 1, 7 and 11 (5 low, moved here from
+  KB-RAGDOLL-SEEDSANLOW1 on 2026-11-30, 5 middle, 5 high a seed): 15 of Seed-san's 41 or 42 falls a seed.
+- **The low backward pushes (0.4, 0.5, 0.6 m/s, plan 5, seed 1):** 0 standing frames. At frame 1 the capture point is 0.046 m
+  behind the ankles (heels 0.030 and 0.040 m), the step starts at once and the figure is fallen in 3 to 6 steps. The standing
+  phase of KB-RAGDOLL-SEEDSANLOW1 has nothing to act on, so it can hold at most 6 of the 11 low falls a seed (left and
+  right), never these 5. Before stage 1 of plan 4b the step waited until frame 35 at 0.4 m/s: the capture point lay 0.053 m
+  behind both ankles at frame 3, both feet stood flat with 0.4 to 0.6 of the weight, `share` was 0 on 31 of 32 frames and the
+  hips leaned back from 0.01 to 0.34 rad. A turn for backward pushes at 0.4 to 0.6 m/s is ruled out (no standing frame exists).
 - **Repro:** `.lane/seedsan-rest/w/harness/trace.mjs`, `V=d FIG=Seed-san DIR=b SPEED=1 SEED=1` (and `SPEED=1.5`).
 - **Trace, 1 m/s:** the capture point is 0.147 m behind the ankles at once, so the step starts at frame 1, and it takes
   0.111 s, the shortest step (`SHORTEST_STEP` / omega): `stepDuration`'s bound for the capture point crossing the new sole
@@ -1316,8 +1364,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (2) `lifted` only while the foot carries no load (`leg.load` 0, the kernel's contact force over the last step): Mage
   pushed right at 1 m/s falls on seeds 1 and 7, and Seed-san forward at 1.6 m/s falls. Turning `lifted` off and ranking the
   landing check above it swing loaded feet too (KB-RAGDOLL-SEEDSANSIDE1).
-- **Fix:** its own fix, after the standing phase (KB-RAGDOLL-SEEDSANLOW1's first link) lands, from its own plan, holding
-  the D2 floor, with a regression test that a loaded foot on its toes is not stepped as lifted.
+- **Plan 5 trace (2026-11-30), met from the other side:** Mage pushed back at 1.45 m/s, seed 11 (back 1.4 and 1.45 fall under
+  candidate H of KB-RAGDOLL-SEEDSANLOW1 on all three seeds; main stands 5 of 6). Frames 1 to 9 are main's. Frame 10 is the one
+  two-foot frame between steps 1 and 2: the foot just landed carries 0.10 body weights, its ankle 0.026 m up (the `lifted`
+  threshold is 0.014 m), so `startStep` swings it again at frame 11. H's split counts it as support and loads it with 1.38
+  body weights at frame 12 while it swings (main 0.00); both feet read 0 at frame 13; 19 steps, fallen. Main stands in 7
+  steps with both feet carrying nothing on frames 30 to 40 and a foot pitched 1.49 rad: a stagger, not a recovery. Leaving a
+  lifted foot out of the support (H6) stands that push in 8 steps but costs RiggedFigure's middle band 7 falls on seed 1 (14
+  against 7), as a dropped foot keeps only its own leg's weight at its knee. H with no turn while `offSupport` (H4) still
+  falls on back 1.45 seed 11 and back 1.4 seed 7 (10 and 8 steps): the load is the cause, not the share at frame 10. This
+  row's order (its fix after the standing phase) cannot hold: it is one stage with KB-RAGDOLL-SEEDSANLOW1 (ruling R2).
+- **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
+  with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
+  nothing on the two frames after.
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
