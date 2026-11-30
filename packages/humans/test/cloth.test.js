@@ -484,6 +484,59 @@ test('a sleeve modelled round the air falls onto the arm of the body under the c
   assert.ok(lowest > forearm - 0.002, `the sleeve stays ${(lowest * 100).toFixed(1)} cm off the arm's axis or more`);
 });
 
+test('a coat whose skin weights bled from the arm onto its waist stays whole as the arm swings (KB-CLOTH-WAIST1)', async () => {
+  // The overcoat and its left sleeve as one garment, as Character Creator exports a coat; `bled` puts 30 percent forearm
+  // weight on the coat's left side at the waist, as Character Creator's weight transfer gave the old man's coat (up to 43
+  // percent on its sides at the hips, 25 to 40 cm from the arm's bones).
+  const coat = (bled) => {
+      const c = overcoat(),
+        s = sleeve().garment,
+        n = c.positions.length / 3,
+        joints = [...c.joints, ...s.joints],
+        weights = [...c.weights, ...s.weights];
+      if (bled)
+        for (let i = 0; i < n; i++) {
+          const x = c.positions[3 * i],
+            y = c.positions[3 * i + 1];
+          if (!(x > 0.12 && y > 1.03 && y < 1.1)) continue;
+          assert.equal(weights[4 * i + 3], 0, 'a free slot for the forearm');
+          for (let k = 0; k < 3; k++) weights[4 * i + k] *= 0.7;
+          joints[4 * i + 3] = BONE_INDEX.leftLowerArm;
+          weights[4 * i + 3] = 0.3;
+        }
+      return {
+        name: c.name,
+        positions: Float32Array.from([...c.positions, ...s.positions]),
+        indices: Uint32Array.from([...c.indices, ...Array.from(s.indices, (v) => v + n)]),
+        joints,
+        weights,
+      };
+    },
+    swung = poseSkin(body, { leftUpperArm: quat([1, 0, 0], -60), leftLowerArm: quat([1, 0, 0], -30) }),
+    run = async (bled) => {
+      const { physics, cloth } = await wear({ coat: coat(bled) });
+      cloth.settle(swung, 0.5);
+      const out = Float32Array.from(cloth.garment('Fauld Frieze Wool').positions);
+      cloth.dispose();
+      physics.dispose();
+      return out;
+    },
+    clean = await run(false),
+    bled = await run(true),
+    c = overcoat();
+  let worst = 0,
+    count = 0;
+  for (let i = 0; i < c.positions.length / 3; i++) {
+    if (!(c.positions[3 * i] > 0.12 && c.positions[3 * i + 1] > 1.03 && c.positions[3 * i + 1] < 1.1)) continue;
+    count++;
+    worst = Math.max(worst, Math.hypot(...[0, 1, 2].map((k) => bled[3 * i + k] - clean[3 * i + k])));
+  }
+  assert.ok(count > 10, `${count} vertices carry the bled weight`);
+  // The arm swung forward carries the side skinned 30 percent to its forearm 14.6 cm off (KB-CLOTH-WAIST1's hole); held by
+  // the rest of its weights the coat's side stays where the coat with clean weights has it, within a millimetre.
+  assert.ok(worst < 0.001, `the coat's side moves ${(worst * 1000).toFixed(1)} mm from where clean weights hold it`);
+});
+
 /**
  * The overcoat with its hem shut by a disc at the knees, as a Character Creator coat comes (KB-CLOTH-CAP1): three rings
  * and a centre inside the hem ring, each new vertex weighted as the hem vertex at its angle, appended after the coat's.
@@ -537,7 +590,9 @@ async function strideCoat(coat) {
   cloth.settle(poseSkin(body, {}), 0.25);
   for (let f = 1; f <= 30; f++) {
     const t = 0.5 - 0.5 * Math.cos((Math.PI * f) / 30);
-    cloth.pose(poseSkin(body, Object.fromEntries(Object.entries(STRIDE).map(([k, q]) => [k, slerpFromIdentity(q, t)]))));
+    cloth.pose(
+      poseSkin(body, Object.fromEntries(Object.entries(STRIDE).map(([k, q]) => [k, slerpFromIdentity(q, t)]))),
+    );
     physics.step();
   }
   cloth.sync();
@@ -567,7 +622,10 @@ test('a cap shutting the hem across the legs is neither simulated nor drawn, and
   assert.equal(most, 0, `the coat's vertices differ by ${most} m`);
   // The cap's vertices are drawn with the rest though no triangle uses them: each a unit normal, as a renderer checks.
   for (let i = 0; i < a.normals.length; i += 3)
-    assert.ok(Math.abs(Math.hypot(a.normals[i], a.normals[i + 1], a.normals[i + 2]) - 1) < 1e-3, `vertex ${i / 3} normal`);
+    assert.ok(
+      Math.abs(Math.hypot(a.normals[i], a.normals[i + 1], a.normals[i + 2]) - 1) < 1e-3,
+      `vertex ${i / 3} normal`,
+    );
 });
 
 test('a piece of a skirt held by nothing (a fringe left by its cap) rides the cloth instead of falling (KB-CLOTH-CAP1)', async () => {
@@ -647,7 +705,8 @@ test('a piece of a skirt held by nothing rides one stretch of the cloth, not the
   const gap = (q, u, v) => Math.hypot(q[3 * u] - q[3 * v], q[3 * u + 1] - q[3 * v + 1], q[3 * u + 2] - q[3 * v + 2]);
   let worst = 0;
   for (let i = 0; i + 1 < cols; i++)
-    for (const a of [first + i, first + cols + i]) worst = Math.max(worst, gap(now, a, a + 1) - gap(positions, a, a + 1));
+    for (const a of [first + i, first + cols + i])
+      worst = Math.max(worst, gap(now, a, a + 1) - gap(positions, a, a + 1));
   assert.ok(worst < 0.02, `an edge of the strip grew ${(worst * 100).toFixed(1)} cm`);
 });
 
@@ -708,5 +767,8 @@ test('a vertex rides its cloth in the basis it was bound in, so a creasing cloth
   }
   cloth.dispose();
   physics.dispose();
-  assert.ok(worst < 0.2 * lift, `the vertex jumped ${(worst * 1000).toFixed(2)} mm in a step, off by ${(lift * 1000).toFixed(1)} mm`);
+  assert.ok(
+    worst < 0.2 * lift,
+    `the vertex jumped ${(worst * 1000).toFixed(2)} mm in a step, off by ${(lift * 1000).toFixed(1)} mm`,
+  );
 });

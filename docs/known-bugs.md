@@ -1776,6 +1776,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fixed 2026-11-29: the coat's hem was shut by a cap (KB-CLOTH-CAP1), and two binding faults it hid
   (KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1); see their entry below.** The 30 degree stride now grows 144 drawn edges more
   than 2 cm, worst 5.9 cm (main had 2,012, worst 9.5 cm). The waist ledge and the skirt's shape stay open here.
+- **Fixed 2026-11-30 (one cause of the waist's tears): arm weights bled onto the coat's sides.** Character Creator's
+  weight transfer gave the overcoat up to 43 percent forearm and upper-arm weight on its sides at the waist and hips,
+  25 to 40 cm from the arm's bones (the arm-dominant sleeve cloth lies within 16.7 cm, its 99th percentile), so a swung
+  arm dragged the worn sides with it; the engine's own skin of the coat (`--skinned`) tears there too. `limbWeights`
+  (cloth.ts) fades each limb's weight out from its cloth's radius to 1.5 times it and lets the vertex's other weights
+  hold it (after Abdrashitov et al. 2023); a `skin` layer keeps its weights, as the engine draws it. Regression: "a coat
+  whose skin weights bled from the arm onto its waist stays whole as the arm swings" (the side moved 146.2 mm without the
+  fix, under 1 mm with it). Measured on the old man's walk at 1.2 s (node, the glb's own clip): the coat's sides at 1.02
+  to 1.12 m no longer follow the arm. **Still open:** the hole the side frame shows at the hip line is not this: 443
+  drawn edges grow more than 2 cm there, mostly at the right front (y 0.90 to 0.95 m, 252) and left back (0.95, 65),
+  where the worn band (reach 0) meets the free skirt as the thighs swing; the skin alone tears none there.
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,

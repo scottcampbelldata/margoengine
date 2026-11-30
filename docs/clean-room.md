@@ -13346,7 +13346,11 @@ even weights across both thighs a Character Creator skirt carries, the cause KB-
 capsules on the thighs and shins, sized by the distance nine tenths of the layer under lie within, take the legs' push. A settle damps
 the cloth's speed by a fifth a step so it comes to rest without a swing. The fix KB-SKIN-SKIRT1 proposed, garment
 weights rebuilt from the body and inpainted where the cloth hangs free (Abdrashitov et al.), is what the simulated skirt
-replaces at run time: where the coat is close it keeps its own weights; where it hangs, the cloth decides.
+replaces at run time: where the coat is close it keeps its own weights; where it hangs, the cloth decides. Its other half,
+weights failing a reliability test taken out and filled from the rest, is `limbWeights` (KB-CLOTH-WAIST1): the test is
+the distance from a limb's bones, a limb's weight fading out from the 99th percentile distance of the vertices it holds
+at least half of to 1.5 times that, and the fill is the vertex's own other weights, renormalized; the fade keeps the
+weights continuous across the mesh where the paper's harmonic solve would smooth them.
 
 - M. Müller and N. Chentanez, "Wrinkle Meshes", Proc. ACM SIGGRAPH/Eurographics Symposium on Computer Animation 2010
   (a detailed mesh attached to a coarse simulated cloth). https://doi.org/10.2312/SCA/SCA10/085-091
@@ -13357,7 +13361,8 @@ replaces at run time: where the coat is close it keeps its own weights; where it
 - T.-Y. Kim, N. Chentanez and M. Müller-Fischer, "Long Range Attachments", SCA 2012 (character clothing tied to skinned
   anchors). https://doi.org/10.2312/SCA/SCA12/305-310
 - R. Abdrashitov, K. Raichstat, J. Monsen and D. Hill, "Robust Skin Weights Transfer via Weight Inpainting", SIGGRAPH
-  Asia 2023 Technical Communications (the garment weight problem a free skirt sidesteps).
+  Asia 2023 Technical Communications (the garment weight problem a free skirt sidesteps; the reliability test and fill
+  of `limbWeights`).
   https://doi.org/10.1145/3610543.3626180
 - S. Luible, Study of mechanical properties in the simulation of 3D garments, PhD thesis, University of Geneva 2008 (the
   measured fabrics of `FABRICS`).

@@ -369,6 +369,77 @@ const smoothstep = (e0: number, e1: number, x: number): number => {
   return t * t * (3 - 2 * t);
 };
 
+/**
+ * A garment's skin weights with each limb's weight kept only on the cloth round that limb (KB-CLOTH-WAIST1). Skin
+ * weights transferred to a garment by proximity bleed: Character Creator's overcoat carries up to 43 percent forearm
+ * weight on its sides at the hips, 25 to 40 cm from the arm's bones, so a swinging arm tore the coat's waist open. After
+ * Abdrashitov et al. 2023, weights that fail a reliability test are taken out and filled from the rest: a limb's cloth
+ * lies within its sleeve or leg's radius of the limb's bones (the 99th percentile distance of the vertices the limb holds
+ * at least half of), and the limb's weight fades from that radius to 1.5 times it, the rest of a vertex's weights then
+ * holding it. A limb holding no part of the garment (a waistcoat's arms) keeps its weights.
+ * `points` are the rest vertices in model space, `limbOf` each bone's limb (0 to 3, or -1) and `chains` each limb's
+ * joints from its root, model space.
+ */
+function limbWeights(
+  points: Float64Array,
+  joints: ArrayLike<number>,
+  weights: ArrayLike<number>,
+  limbOf: Int8Array,
+  chains: readonly number[][],
+): Float32Array {
+  const n = points.length / 3,
+    out = Float32Array.from(weights, (w) => Math.max(0, w)),
+    distance = new Float64Array(4 * n).fill(Infinity),
+    dominant: number[][] = chains.map(() => []);
+  for (let i = 0; i < n; i++) {
+    const share = [0, 0, 0, 0];
+    let total = 0;
+    for (let k = 0; k < 4; k++) {
+      const limb = limbOf[joints[4 * i + k]!]!;
+      total += out[4 * i + k]!;
+      if (limb >= 0) share[limb]! += out[4 * i + k]!;
+    }
+    for (let limb = 0; limb < chains.length; limb++) {
+      const c = chains[limb]!;
+      if (!(share[limb]! > 0) || c.length < 3) continue;
+      let d =
+        c.length === 3
+          ? Math.hypot(points[3 * i]! - c[0]!, points[3 * i + 1]! - c[1]!, points[3 * i + 2]! - c[2]!)
+          : Infinity;
+      for (let j = 3; j + 2 < c.length; j += 3)
+        d = Math.min(
+          d,
+          segmentClosest(
+            c.slice(j - 3, j),
+            c.slice(j, j + 3),
+            points[3 * i]!,
+            points[3 * i + 1]!,
+            points[3 * i + 2]!,
+          )[1],
+        );
+      distance[4 * i + limb] = d;
+      if (share[limb]! >= 0.5 * total) dominant[limb]!.push(d);
+    }
+  }
+  const radius = dominant.map((list) =>
+    list.length < 8 ? Infinity : list.sort((a, b) => a - b)[Math.floor(0.99 * (list.length - 1))]!,
+  );
+  for (let i = 0; i < n; i++) {
+    let before = 0,
+      after = 0;
+    const kept = [0, 0, 0, 0];
+    for (let k = 0; k < 4; k++) {
+      const limb = limbOf[joints[4 * i + k]!]!,
+        r = limb >= 0 ? radius[limb]! : Infinity;
+      kept[k] = out[4 * i + k]! * (r < Infinity ? 1 - smoothstep(r, 1.5 * r, distance[4 * i + limb]!) : 1);
+      before += out[4 * i + k]!;
+      after += kept[k]!;
+    }
+    if (after > TINY && after < before) for (let k = 0; k < 4; k++) out[4 * i + k] = (kept[k]! * before) / after;
+  }
+  return out;
+}
+
 /** Applies a column-major 4x4 to a point. */
 function transformPoint(
   m: ArrayLike<number>,
@@ -426,7 +497,11 @@ function capFaces(points: Float64Array, tris: Uint32Array, segments: readonly nu
     stack: number[] = [],
     dirs: number[][] = [];
   for (let s = 0; s < segments.length; s += 6) {
-    const d = [segments[s + 3]! - segments[s]!, segments[s + 4]! - segments[s + 1]!, segments[s + 5]! - segments[s + 2]!],
+    const d = [
+        segments[s + 3]! - segments[s]!,
+        segments[s + 4]! - segments[s + 1]!,
+        segments[s + 5]! - segments[s + 2]!,
+      ],
       l = Math.hypot(d[0]!, d[1]!, d[2]!);
     dirs.push(l > TINY ? d.map((x) => x / l) : [0, 0, 0]);
   }
@@ -456,7 +531,7 @@ function capFaces(points: Float64Array, tris: Uint32Array, segments: readonly nu
         at = (v[0]! * q[0]! + v[1]! * q[1]! + v[2]! * q[2]!) / det;
       if (bv < 0 || bu + bv > 1 || at < 0 || at > 1) continue;
       const dir = dirs[s / 6]!,
-        cos = (normal[3 * t]! * dir[0]! + normal[3 * t + 1]! * dir[1]! + normal[3 * t + 2]! * dir[2]!) || 1;
+        cos = normal[3 * t]! * dir[0]! + normal[3 * t + 1]! * dir[1]! + normal[3 * t + 2]! * dir[2]! || 1;
       cap[t] = 1;
       along[t] = s / 6;
       sign[t] = cos > 0 ? 1 : -1;
@@ -825,13 +900,28 @@ export class GarmentCloth {
     const role = new Map<number, string>();
     for (const [name, index] of human) role.set(index, name);
     const isArm = new Uint8Array(bones.length),
-      isLeg = new Uint8Array(bones.length);
+      isLeg = new Uint8Array(bones.length),
+      // Each bone's limb (left arm, right arm, left leg, right leg) and each limb's joints from its root (limbWeights).
+      limbOf = new Int8Array(bones.length).fill(-1),
+      chains = [
+        ['leftUpperArm', 'leftLowerArm', 'leftHand'],
+        ['rightUpperArm', 'rightLowerArm', 'rightHand'],
+        ['leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'leftToes'],
+        ['rightUpperLeg', 'rightLowerLeg', 'rightFoot', 'rightToes'],
+      ].map((chain) =>
+        chain.flatMap((r) => {
+          const i = human.get(r as 'hips');
+          return i === undefined ? [] : [...bindPoints.subarray(3 * i, 3 * i + 3)];
+        }),
+      );
     bones.forEach((_, i) => {
       for (let at = i, guard = 0; at >= 0 && guard < 512; at = bones[at]!.parent, guard++) {
         const r = role.get(at);
         if (r === undefined) continue;
         isArm[i] = /Shoulder|Arm|Hand|Thumb|Index|Middle|Ring|Little/.test(r) ? 1 : 0;
         isLeg[i] = /Leg|Foot|Toes/.test(r) ? 1 : 0;
+        const side = r.startsWith('left') ? 0 : r.startsWith('right') ? 1 : -1;
+        if (side >= 0 && (isLeg[i] || !/Shoulder/.test(r))) limbOf[i] = side + 2 * isLeg[i]!;
         break;
       }
     });
@@ -904,6 +994,8 @@ export class GarmentCloth {
       const model = new Float64Array(3 * n);
       for (let i = 0; i < n; i++)
         transformPoint(toModel, g.positions[3 * i]!, g.positions[3 * i + 1]!, g.positions[3 * i + 2]!, model, 3 * i);
+      // Skin weights with each limb's kept to the cloth round it; a `skin` layer keeps its own, as the engine draws it.
+      const weights = fit === 'skin' ? g.weights : limbWeights(model, g.joints, g.weights, limbOf, chains);
       const { id: welded, points } = weld(model),
         allTris = new Uint32Array(g.indices.length);
       for (let k = 0; k < g.indices.length; k++) allTris[k] = welded[g.indices[k]!]!;
@@ -933,7 +1025,7 @@ export class GarmentCloth {
                 let arm = 0,
                   total = 0;
                 for (let k = 0; k < 4; k++) {
-                  const wt = Math.max(0, g.weights[4 * src + k]!);
+                  const wt = Math.max(0, weights[4 * src + k]!);
                   total += wt;
                   if (isArm[g.joints[4 * src + k]!]) arm += wt;
                 }
@@ -949,7 +1041,7 @@ export class GarmentCloth {
         // mesh at rest; the cloth's targets follow the same skin, so a layer met as the trousers stands where the
         // trousers are drawn (KB-CLOTH-TROUSERSHOW1: a linear blend sat centimetres inside them at a swung thigh).
         rotation = rotationCentres([
-          { positions: g.positions, triangles: indices, joints: g.joints, weights: g.weights, influences: 4 },
+          { positions: g.positions, triangles: indices, joints: g.joints, weights, influences: 4 },
         ])[0]!,
         simJoints = new Uint32Array(4 * count),
         simWeights = new Float32Array(4 * count),
@@ -965,7 +1057,7 @@ export class GarmentCloth {
           leg = false,
           total = 0;
         for (let k = 0; k < 4; k++) {
-          const wt = Math.max(0, g.weights[4 * src + k]!);
+          const wt = Math.max(0, weights[4 * src + k]!);
           simJoints[4 * s + k] = g.joints[4 * src + k]!;
           simWeights[4 * s + k] = wt;
           total += wt;
