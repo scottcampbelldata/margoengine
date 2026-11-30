@@ -7441,7 +7441,7 @@ both registry mirrors and the snapshot fingerprint.
   Eurasian Journal of Forest Research, 2003), so some light between its tiers is real. Counts per growth unit are
   still needed from the full texts before the generator gains internodal branches.
 
-### Open 2026-11-28: shimmerMoving reads a defocused swaying leaf's soft edge as shimmer (KB-LOOK-TV-SHIMMER2, rest, headless look, scatter)
+### Fixed 2026-11-30: shimmerMoving reads a defocused swaying leaf's soft edge as shimmer (KB-LOOK-TV-SHIMMER2, rest, headless look, scatter)
 
 - **Repro:** `DIR=<blowup render> node` with `shimmerMoving` on the timber-valley blowup mid probe (8 sub-frames,
   180 degrees, `moving.velocity: true`): 1.72 percent off (bound 0.5), all in a band along the soft edges of the large
@@ -7452,7 +7452,14 @@ both registry mirrors and the snapshot fingerprint.
 - **Done:** with `velocity`, shimmerMoving now leaves out what a moving surface's motion blur reaches (McGuire et al.
   2012 tile-max, capped at `maxBlur`): mid 2.02 to 1.72, early 0.48 to 0.44. Regression in
   `packages/headless/tests/look-clean.test.js` (a static edge flashing 7 px from a swaying branch still fails).
-- **Next:** trace the one-pixel rims on near conifer sprays against the sky on the mid probe.
+- **Closed 2026-11-30 (lane B, no longer reproduces):** every blowup render in lane B since 2026-11-29 10:53 reads mid
+  `shimmerMoving` under its bound: 0.300 that morning (before KB-PROCEDURAL-SPRAYBLADES1), 0.144 after KB-BIOMES-RINGPOP1,
+  and 0.0909 percent (early 0.0843) on 17adc8388f. Split into 240 x 180 tiles with the shot's masks left off, the mid
+  probe's off pixels sit 75 percent in the fire and smoke band (y 900 and below) and 183 of 3,933 in the two top right
+  sky tiles where the near conifer sprays meet the sky, so the one-pixel rims this row named are no longer what the check
+  reads. The drop from 0.53 came with the conifer spray rebuild of 2026-11-29 (KB-PROCEDURAL-SPRAYFACING1 and
+  KB-PROCEDURAL-FIRMIDDLE1 landed before the 0.300 render); it was not bisected to one commit. The shot's own mid bound
+  of 0.5 percent in `tools/shot/shots/timber-valley-blowup.json` guards it, with the regression above.
 
 ### Fixed 2026-11-28: a voxel path tracer render reset AMD's integrated graphics within seconds (KB4037, voxel-pathtracer; was "Batch 160 AMD voxel denoise watchdog")
 
