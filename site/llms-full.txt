@@ -20068,9 +20068,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   triangles (g falls as their square root: g 2 needs a quarter of the near ring's, about 17,000 a tree); shoots drawn
   1/g as large in the image (their spacing falls under the cap's one-texel gap, closing the sky between them) or a g
   times larger image (g^2 the texels); splitting a bough into g x g fronds (the near ring's triangles again).
-- **Next:** repeat the cut-out across a bough, a scatter texture region wrapped in the fragment with continuous
-  derivatives (every stage that reads uv, and the CPU mip shares and gap raster), so a bough reads as rows of
-  life-size sprays. Plan: lane C notes, `lane-C-shootscale3-plan.md`; a new scatter option, so it waits for a go.
+- **Done (2026-11-30):** scatter `textures.repeat`, a ring repeating an atlas region across its faces, every uv stage
+  reading the folded uv at the unbroken rate and clamped half a texel inside the region (packages/scatter/test/
+  repeat.test.js; maps.browser.mjs draws the region's three runs in colour and shadow on both backends).
+- **Tried, not landed (2026-11-30):** boughs repeating the cut-out at their near fronds' size. The scale matches (metres
+  a copy within 1 percent of the near ring's on 19 of 20 species and ages) and the gap solver meets the near gap, but
+  frames of a mature cedar stand (`.lane/near`, lane C) show two new faults: a regular diamond lattice of sky (the
+  near frond's triangle repeated on a grid of rectangles, its two empty corners in every copy) and pale bars across
+  the boughs (each copy repeats the cut-out's whole hub rows). A copy also covers about half what one copy a bough
+  did, so a white pine sapling's middle ring cannot meet the near gap with them. Next: a copy that tiles without
+  empty corners (the frond triangle and its inverse interleaved, or a stochastic per-cell offset) and the region
+  without the hub rows; the work in progress is in lane C's worktree.
 
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 
