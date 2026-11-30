@@ -5591,10 +5591,12 @@ Call the `add` functions each step for the loads in play, after `loads.clear()`.
 m (g - a) at its point, so for a hull whose acceleration follows from the same loads the section at the far end comes
 back to zero, and the station loads always sum to the hull's whole wrench. Each station's masses sit at their own centres
 (a line item's rotary inertia is kept); flood water stands level across gravity in each compartment (quasi-static, as
-SEA-10 takes it); deck water weighs at half its depth over the deck. The papers: Hughes and Paik, *Ship Structural
-Analysis and Design* (SNAME, 2010), ch. 3, and Jensen, *Load and Global Response of Ships* (Elsevier, 2001), for the beam
-statement of longitudinal strength; Faltinsen, *Sea Loads on Ships and Offshore Structures* (Cambridge, 1990), for the
-pressure and slamming loads. Limits are in [docs/limits.md](../../docs/limits.md).
+SEA-10 takes it); deck water weighs at half its depth over the deck. The sources: Hughes and Paik, [*Ship Structural
+Analysis and Design*](https://sname.org/ship-structural-analysis-and-design) (SNAME, 2010), and Jensen, [*Load and Global
+Response of Ships*](https://shop.elsevier.com/books/load-and-global-response-of-ships/jensen/978-0-08-043953-2)
+(Elsevier, 2001), for the beam statement of longitudinal strength (dV/dx = q, dM/dx = -V with hogging positive);
+Faltinsen, [*Sea Loads on Ships and Offshore Structures*](https://assets.cambridge.org/97805214/58702/description/9780521458702_description.htm)
+(Cambridge, 1990), chapters 3 and 9, for the wave pressure and slamming loads. Limits are in [docs/limits.md](../../docs/limits.md).
 
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 

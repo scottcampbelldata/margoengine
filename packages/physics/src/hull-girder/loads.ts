@@ -5,9 +5,11 @@
 // x, about a point on that edge: its six words N, Vy, Vz (force) and T, My, Mz (moment) are the internal forces that
 // part's steel carries across the cut. With y up, Mz is the vertical bending moment, hogging positive; My the horizontal
 // bending moment; T the torsion; Vy the vertical shear (the net upward load on the smaller-x part). The beam statement is
-// the classical one of a ship's longitudinal strength: q(x) the net load a metre, dV/dx = q and M the integral of V
-// (Hughes and Paik, *Ship Structural Analysis and Design*, SNAME 2010, ch. 3; Jensen, *Load and Global Response of
-// Ships*, Elsevier 2001, ch. 4), here summed from the loads themselves, station by station, in f64 and a fixed order,
+// the classical one of a ship's longitudinal strength: q(x) the net upward load a metre, dV/dx = q and, with hogging
+// positive, dM/dx = -V (Hughes and Paik, *Ship Structural Analysis and Design*, SNAME 2010, ISBN 978-0-939773-78-3,
+// https://sname.org/ship-structural-analysis-and-design, its hull girder response chapter; Jensen, *Load and Global
+// Response of Ships*, Elsevier Ocean Engineering 4, 2001, https://shop.elsevier.com/books/load-and-global-response-of-ships/jensen/978-0-08-043953-2,
+// its hull girder response chapter), here summed from the loads themselves, station by station, in f64 and a fixed order,
 // so a station's sum is the hull's total wrench and, for a hull in balance (still or moving, with its inertia added),
 // N, V and M close to zero at the far end.
 //
@@ -17,7 +19,8 @@
 //   (d'Alembert: f = m (g - a0 - alpha x r - omega x (omega x r))), a line item's own rotary inertia included;
 // - the sea (`addSea`): the water's pressure integrated over each station's strip of the hull's wetted surface by the
 //   seakeeping entry's own `wettedLoads` (nonlinear Froude-Krylov over the instantaneous wetted surface, the waves' own
-//   pressure: Faltinsen, *Sea Loads on Ships and Offshore Structures*, Cambridge 1990, ch. 2 and 5);
+//   pressure: Faltinsen, *Sea Loads on Ships and Offshore Structures*, Cambridge 1990, ch. 3 and, for slamming, ch. 9,
+//   https://assets.cambridge.org/97805214/58702/description/9780521458702_description.htm);
 // - flood water (`addFloodWater`): each compartment's water at its level, found from its volume (`volumeBelow`), cut by
 //   the station planes, at each slab's centroid;
 // - deck water (`addDeckWater`): the green-water grid's depth over each deck cell (`HullDeckSurface`);
