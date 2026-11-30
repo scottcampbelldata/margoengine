@@ -51,14 +51,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
   `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
 
-### Open 2026-11-29: First Wake cannot load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
+### Open 2026-11-30: First Wake's stern still shows the hull hanging above the water (KB-FILMS-WAKESTERN1, first-wake, water)
 
-- **Repro:** on a checkout without `examples/first-wake/assets/`, run `npm run dev:examples` and open
-  `/examples/first-wake/`: `dawn.hdr` and the hull, screw and quay models answer 404.
-- **Cause:** the page reads `./assets/` beside itself (git-ignored), and the files now live in the asset library's
-  `underwater-first-wake` folder (moved 2026-11-28). The showcase films resolve the library through `assets.js`;
-  First Wake, its `bake-voyage.mjs` and `prepare-propeller.py` still name the old folder. Until then the files have to
-  be copied back into `examples/first-wake/assets/`.
+- **Repro:** `node scripts/examples-thumbnails.mjs first-wake --keep-frames <dir>` with `MARGO_ASSET_LIBRARY` set
+  (probe `stern`, 65.97 s, one sample a pixel, level-sea voyage, RTX A6000, WebGPU), judged by eye: the counter and
+  quarter end in a clean edge above the sea with no waterline, contact foam or reflection of the hull under it, so the
+  ship reads as floating; a hard-edged pale patch lies on the water at lower left.
+- **Cause:** not yet traced. To be proven: the hull's draught against the water surface (`main.js`, `timeline.js`'s
+  `waterlineOffset`), the surface's reflection and contact foam (`@margoengine/water`), and whether the baked
+  seakeeping voyage shows it too.
+
+### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
+
+- **Repro (before):** on a checkout without `examples/first-wake/assets/`, run `npm run dev:examples` and open
+  `/examples/first-wake/`: `dawn.hdr` and the hull, screw and quay models answered 404.
+- **Cause:** the page read `./assets/` beside itself (git-ignored), and the files had moved to the asset library's
+  `underwater-first-wake` folder on 2026-11-28; `bake-voyage.mjs` and the foam proof named the old folder too.
+- **Fix:** `examples/first-wake/library.js` resolves the library folder (`/asset-library/underwater-first-wake/`, or the
+  page's `?assets=`), and `library-folder.mjs` the same folder on disk for the bake and the foam proof. A fresh checkout
+  rendered the `stern` probe with `MARGO_ASSET_LIBRARY` set. Regression: `tests/examples-page.test.js`.
 
 ### Fixed 2026-11-29: a Fauld blast shot with the mud and depth of field could not render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, shared, terrain, scenes)
 

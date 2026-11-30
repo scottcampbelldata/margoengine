@@ -10,6 +10,13 @@ import { examplesPage, pageFile } from '../scripts/build-examples.mjs';
 import { siteFiles } from '../scripts/support/site-routes.mjs';
 import { films, groups } from '../examples/live/films.mjs';
 import { assetRoot, DEFAULT_ASSET_ROOT } from '../examples/underwater-cable/library.js';
+import {
+  asset as wakeAsset,
+  assetRoot as wakeRoot,
+  DEFAULT_ASSET_ROOT as WAKE_ASSET_ROOT,
+} from '../examples/first-wake/library.js';
+import { libraryFolder as wakeFolder } from '../examples/first-wake/library-folder.mjs';
+import { assetLibraryRoot } from '../vite.config.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const read = (path) => readFileSync(resolve(root, path), 'utf8').replace(/\r\n/g, '\n');
@@ -133,4 +140,23 @@ test('Below the Swell reads its files from the asset library, or the root a page
   assert.throws(() => assetRoot(), TypeError);
   assert.match(read('examples/underwater-cable/main.js'), /const assets = assetRoot\(\);/);
   assert.match(read('examples/underwater-cable/assets.mjs'), /'underwater-cable'/);
+});
+
+test('First Wake reads its files from the asset library, as its dev server and its Node tools find it', () => {
+  assert.equal(wakeRoot('http://localhost:5173/examples/first-wake/').href, `http://localhost:5173${WAKE_ASSET_ROOT}`);
+  assert.equal(wakeRoot('http://localhost/x/index.html?assets=../files').href, 'http://localhost/files/');
+  assert.equal(
+    wakeAsset('dawn.hdr', 'http://localhost/examples/first-wake/').href,
+    'http://localhost/asset-library/underwater-first-wake/dawn.hdr',
+  );
+  // The folder served at that address: what the voyage bake writes and the foam proof reads.
+  const library = resolve(root, 'test-results/some-library');
+  assert.equal(
+    wakeFolder({ MARGO_ASSET_LIBRARY: library }),
+    join(assetLibraryRoot({ MARGO_ASSET_LIBRARY: library }), 'underwater-first-wake'),
+  );
+  assert.equal(wakeFolder({}), join(assetLibraryRoot({}), 'underwater-first-wake'));
+  // No module of the film names a folder beside the page, which a fresh checkout does not have.
+  for (const name of readdirSync(resolve(root, 'examples/first-wake')).filter((file) => /\.m?js$/.test(file)))
+    assert.doesNotMatch(read(`examples/first-wake/${name}`), /assets\/[\w-]*(?:\.\w|['"`])/, name);
 });

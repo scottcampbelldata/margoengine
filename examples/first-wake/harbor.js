@@ -3,6 +3,7 @@ import { PbrMaterial, box } from '@margoengine/core';
 import { CatmullRomCurve3, cylinderGeometry, planeGeometry, toGeometry, tubeGeometry } from '@margoengine/geometry';
 import { loadGLTF } from '@margoengine/gltf/pbr';
 import { Material, Texture, createMesh } from '@margoengine/materials';
+import { asset } from './library.js';
 
 const steel = (color, roughness = 0.72, metalness = 0) => new PbrMaterial({ color, roughness, metalness });
 const colors = {
@@ -15,12 +16,12 @@ const colors = {
 };
 const fixtureLens = new Material({ color: '#fff6de', emissive: '#ffe0a6', emissiveIntensity: 2 });
 const files = {
-  plain: new URL('./assets/quay-plain.glb', import.meta.url),
-  bollard: new URL('./assets/quay-bollard.glb', import.meta.url),
-  crane: new URL('./assets/port-crane.glb', import.meta.url),
-  office: new URL('./assets/port-office.glb', import.meta.url),
-  warehouse: new URL('./assets/port-warehouse.glb', import.meta.url),
-  container: new URL('./assets/cargo-container.glb', import.meta.url),
+  plain: 'quay-plain.glb',
+  bollard: 'quay-bollard.glb',
+  crane: 'port-crane.glb',
+  office: 'port-office.glb',
+  warehouse: 'port-warehouse.glb',
+  container: 'cargo-container.glb',
 };
 
 function berthSign() {
@@ -44,7 +45,7 @@ function berthSign() {
 
 async function loadConcrete(signal) {
   const read = async (name, colorSpace) => {
-    const url = new URL('./assets/concrete-' + name + '.jpg', import.meta.url);
+    const url = asset('concrete-' + name + '.jpg');
     const response = await fetch(url, { signal });
     if (!response.ok) throw new Error('Could not load ' + url + ' (' + response.status + ')');
     const bitmap = await createImageBitmap(await response.blob());
@@ -66,7 +67,7 @@ async function loadConcrete(signal) {
 export async function makeHarbor(engine, gltfOptions) {
   const { signal } = gltfOptions;
   const [plain, bollard, crane, office, warehouse, container, concrete] = await Promise.all([
-    ...Object.values(files).map((url) => loadGLTF(engine, url, gltfOptions)),
+    ...Object.values(files).map((name) => loadGLTF(engine, asset(name), gltfOptions)),
     loadConcrete(signal),
   ]);
   signal.throwIfAborted();

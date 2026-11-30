@@ -29,9 +29,7 @@ A film is live only when the repository holds everything it loads. The others re
 committed: they live in the asset library on the maker's computer (`MARGO_ASSET_LIBRARY`, served locally at
 `/asset-library/`), and the page lists them as "Not hosted yet". Nothing uploads those files anywhere.
 
-To render the picture of a film that needs them, set `MARGO_ASSET_LIBRARY` first. First Wake still reads
-`examples/first-wake/assets/` (ignored by git), so copy the library's `underwater-first-wake` files there for the
-render and remove them afterwards.
+To render the picture of a film that needs them, set `MARGO_ASSET_LIBRARY` first.
 
 `tests/examples-page.test.js` fails when the committed page is stale, a shot file's film is missing from the list, a
 picture is not a probe of its film, or a live film reaches for a file git does not hold.

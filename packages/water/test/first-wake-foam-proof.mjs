@@ -1,9 +1,11 @@
-// Opt-in production shot proof. Stage the twelve authored assets in examples/first-wake/assets before running.
+// Opt-in production shot proof. It reads the twelve authored assets from the asset library's underwater-first-wake
+// folder (MARGO_ASSET_LIBRARY).
 // From the repo root: node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs
 // Repeat with --compat to run the same scene on the WebGL2 compatibility layer.
 import assert from 'node:assert/strict';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { libraryFolder } from '../../../examples/first-wake/library-folder.mjs';
 import { makeTrack, shipVoyage } from '../../../examples/first-wake/sea09.js';
 import {
   authoredDuration,
@@ -24,7 +26,7 @@ import {
 } from '../../../tools/shot/render.mjs';
 import { parseShot, probeFrames, subframeOffsets } from '../../../tools/shot/shot-file.mjs';
 
-const assetBase = 'examples/first-wake/assets';
+const assetBase = libraryFolder();
 // The page's ship: the baked voyage, or the level-sea voyage the page sails without it (main.js's loadVoyage).
 useVoyage(
   await readFile(join(assetBase, 'voyage-track.bin')).then(
@@ -60,7 +62,7 @@ await Promise.all(
       () => true,
       () => false,
     );
-    assert(available, `Stage the authored First Wake asset ${file} before running the optional film proof.`);
+    assert(available, `The asset library lacks ${file}: set MARGO_ASSET_LIBRARY before the optional film proof.`);
   }),
 );
 const master = parseShot(await readFile('examples/first-wake/shot.json', 'utf8'));

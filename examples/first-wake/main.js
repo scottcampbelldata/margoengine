@@ -21,6 +21,7 @@ import { Water } from '@margoengine/water';
 import { ShipWakes } from '@margoengine/water/ships';
 import { Underwater } from '@margoengine/water/underwater';
 import { makeHarbor } from './harbor.js';
+import { asset as libraryAsset } from './library.js';
 import { makeTrack, shipVoyage } from './sea09.js';
 import {
   authoredDuration,
@@ -154,15 +155,15 @@ const lamp = [retime(56.5), retime(61.5)];
 const titleIn = [retime(90.25), retime(91.5)];
 
 /**
- * The physics ship's voyage: the seakeeping run ./bake-voyage.mjs records into ./assets/voyage-track.bin, or, without it,
- * the same voyage sailed here on a level sea (no heave, pitch or roll), a few seconds' work. `?voyage=scripted` keeps
+ * The physics ship's voyage: the seakeeping run ./bake-voyage.mjs records into the asset library's voyage-track.bin,
+ * or, without it, the same voyage sailed here on a level sea (no heave, pitch or roll), a few seconds' work. `?voyage=scripted` keeps
  * the scripted ship at the physics ship's pace instead.
  */
 async function loadVoyage(signal, report) {
   const choice = new URLSearchParams(location.search).get('voyage');
   if (choice === 'scripted') return null;
   if (choice !== 'live') {
-    const response = await fetch(new URL('./assets/voyage-track.bin', import.meta.url), { signal }).catch(() => null);
+    const response = await fetch(libraryAsset('voyage-track.bin'), { signal }).catch(() => null);
     if (response?.ok) {
       const bytes = await response.arrayBuffer(),
         [magic, rate, end] = new Float64Array(bytes, 0, 3);
@@ -201,10 +202,10 @@ async function start() {
   );
 
   const [source, harbor, survey, screw, foamModule, wetHullModule, voyage] = await Promise.all([
-    loadEnvironmentImage(new URL('./assets/dawn.hdr', import.meta.url), { signal: abort }),
+    loadEnvironmentImage(libraryAsset('dawn.hdr'), { signal: abort }),
     makeHarbor(engine, gltfOptions),
-    loadGLTF(engine, new URL('./assets/survey-hull.glb', import.meta.url), gltfOptions),
-    loadGLTF(engine, new URL('./assets/survey-screw.glb', import.meta.url), gltfOptions),
+    loadGLTF(engine, libraryAsset('survey-hull.glb'), gltfOptions),
+    loadGLTF(engine, libraryAsset('survey-screw.glb'), gltfOptions),
     liveFoam ? import('./foam.js') : undefined,
     wetHullEnabled ? import('./wet-hull.js') : undefined,
     loadVoyage(abort, (text) => {

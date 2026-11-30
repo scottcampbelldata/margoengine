@@ -1,6 +1,7 @@
 // Records the survey ship's physics voyage for First Wake: the seakeeping run of ./sea09.js (the ship under ShipSolver
 // on the harbour's chop, heave, pitch and roll by HullSolver), several minutes' work, written to
-// ./assets/voyage-track.bin (git-ignored, about 300 kB; the page sails a level-sea run itself without it). It also writes
+// voyage-track.bin in the asset library's underwater-first-wake folder (about 300 kB, never in git; the page sails a
+// level-sea run itself without it). It also writes
 // what the re-timed film needs and git keeps:
 // - ./voyage-timing.js: when the physics ship reaches each spot of the authored, scripted departure (every 0.25 s of
 //   script time), from which ./timeline.js re-times every cut, caption, cue and probe (`retime`);
@@ -8,8 +9,10 @@
 // Run from the repository root: node examples/first-wake/bake-voyage.mjs [--level]
 // (`--level` records the level-sea run, as the page sails it, in a few seconds.)
 import { execFileSync } from 'node:child_process';
-import { readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { libraryFolder } from './library-folder.mjs';
 import { shipVoyage } from './sea09.js';
 
 const here = new URL('./', import.meta.url),
@@ -65,10 +68,10 @@ async function sail() {
 
   const header = new Float64Array([0x4d475654, track.rate, track.end]),
     body = Float32Array.from(track.pose);
-  await writeFile(
-    new URL('assets/voyage-track.bin', here),
-    Buffer.concat([Buffer.from(header.buffer), Buffer.from(body.buffer)]),
-  );
+  const folder = libraryFolder();
+  await mkdir(folder, { recursive: true });
+  const bytes = Buffer.concat([Buffer.from(header.buffer), Buffer.from(body.buffer)]);
+  await writeFile(join(folder, 'voyage-track.bin'), bytes);
   await writeFile(
     new URL('voyage-timing.js', here),
     `// Written by ./bake-voyage.mjs from the ${level ? 'level-sea' : 'seakeeping'} voyage: the vessel (physics) time, s, at

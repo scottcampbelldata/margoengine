@@ -22,8 +22,8 @@ node tools/shot/cli.mjs examples/first-wake/shot.json --once --out test-results/
 node examples/first-wake/sound.mjs test-results/first-wake.wav
 ```
 
-`bake-voyage.mjs` runs the seakeeping voyage, several minutes' work. It records the voyage to
-`assets/voyage-track.bin`, which is git-ignored and about 300 kB. It also rewrites `voyage-timing.js`,
+`bake-voyage.mjs` runs the seakeeping voyage, several minutes' work. It records the voyage to the asset library's
+`underwater-first-wake/voyage-track.bin`, about 300 kB and never in git. It also rewrites `voyage-timing.js`,
 `shot.json`'s length and probes, and `captions.srt` from the authored times. Without the baked track, the page
 sails the same voyage itself on a level sea, with no heave, pitch or roll, which takes a few seconds. Add
 `?voyage=scripted` to the page to see the scripted ship at the physics ship's pace instead.
@@ -35,7 +35,9 @@ loudness. The cold open's hull water lasts its 6.4 s. The recordings are CC0 and
 
 The scene uses the public Margo packages for camera, glTF PBR, materials, geometry, environment lighting, fog, screen-space reflection, filtered water, Kelvin wakes, underwater optics, tonemapping, and titles. The picture is rendered entirely in the engine. The soundtrack uses [CC0 harbor, engine, water and hydrophone recordings](../demo-audio/README.md) cued to the shot timeline.
 
-Private asset inputs are kept under `assets/`:
+The film's files are never committed. They live in the asset library's `underwater-first-wake` folder
+(`../../Assets/blender-library` beside the checkout, or the folder `MARGO_ASSET_LIBRARY` names), which the dev server
+serves at `/asset-library/`. A page's `?assets=` parameter names another root. The files are:
 
 - `tripo-vessel.glb` is Scott's Tripo survey vessel. Blender removed the fused propeller from the textured hull and rebuilt it as a four-blade bronze screw on the original shaft axis. The exports are `survey-hull.glb` and `survey-screw.glb`. Margo animates the screw.
 - `dawn.hdr` is the 4K Radiance HDR version of [Qwantani Sunrise (Pure Sky)](https://polyhaven.com/a/qwantani_sunrise_puresky), by Greg Zaal and Jarod Guest, CC0.
@@ -70,7 +72,7 @@ The post package's contact lighting samples within 0.32 m and shades the ambient
 and between crane members. The hull and crane have 2048×2048 source normal maps for their textured surfaces.
 [GTAO paper by Jimenez, Wu, Pesce and Jarabo, 2016](https://www.activision.com/cdn/research/PracticalRealtimeStrategiesTRfinal.pdf)
 
-With the original private assets staged under `assets/`, run the focused comparison on both backends:
+With the assets in the library, run the focused comparison on both backends:
 
 ```powershell
 node scripts/run-with-timeout.mjs --max=4 -- node packages/water/test/first-wake-foam-proof.mjs
@@ -83,4 +85,4 @@ on and off. Set `MARGO_KEEP_FIRST_WAKE_FRAMES=1` to retain the lossless images i
 
 Water reads the opaque hull geometry to place contact foam. ShipWakes supplies the swept bow crest and stern trail. The camera-following water grid uses 0.375 m cells along the channel in the close shots. The wake hull is fitted to the GLB's 68.68 m waterline, with its center 1.02 m aft of the model's midpoint. The 71.9 m overall length includes the rake of the bow above water. The film adds a slow roll around the ship's longitudinal axis at a period consistent with the [2008 IMO Intact Stability Code](https://www.imo.org/en/ourwork/safety/pages/shipdesignandstability-default.aspx). A continuous tracking shot travels down the submerged starboard side to the turning propeller and rudder. Its camera carries a floodlight.
 
-Run `prepare-propeller.py` with Blender in background mode. Pass the source `tripo-vessel.glb` and the destination asset directory after `--`.
+Run `prepare-propeller.py` with Blender in background mode. Pass the source `tripo-vessel.glb` and the destination, the library's `underwater-first-wake` folder, after `--`.
