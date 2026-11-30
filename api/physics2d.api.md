@@ -292,6 +292,7 @@ export interface CollisionEvent2D {
     colliderA: Collider2D;
     colliderB: Collider2D;
     sensor: boolean;
+    contact?: ContactPair2D;
 }
 
 export type CollisionEventType2D = 'contactstart' | 'contactend' | 'intersectionstart' | 'intersectionend';
@@ -327,6 +328,7 @@ export interface ContactPair2D {
         distance: number;
     }>;
     impulse: number;
+    approachSpeed: number;
     solverActive: boolean;
     touching: boolean;
 }
@@ -382,6 +384,12 @@ export class Joint2D {
     get isRemoved(): boolean;
     remove(): void;
     free(): void;
+}
+
+export interface JointBreakEvent2D {
+    joint: Joint2D;
+    force: [number, number];
+    torque: number;
 }
 
 export type JointOptions2D = {
@@ -598,6 +606,8 @@ export interface Physics2DEventMap {
     beforestep: number;
     afterstep: number;
     jointbreak: JointBreakEvent2D;
+    sleep: SleepEvent2D;
+    wake: SleepEvent2D;
 }
 
 export interface Physics2DHooks {
@@ -759,6 +769,10 @@ export type ShapeOptions2D = {
     rows: number;
     solid: ArrayLike<number | boolean>;
 };
+
+export interface SleepEvent2D {
+    body: Body2D;
+}
 
 export interface SpriteLike {
     x: number;
@@ -928,12 +942,6 @@ interface Exports {
     point_query(world: number): number;
     shape_overlap(world: number, kind: number): number;
     shape_cast(world: number, kind: number): number;
-}
-
-interface JointBreakEvent2D {
-    joint: Joint2D;
-    force: [number, number];
-    torque: number;
 }
 
 class Kernel {

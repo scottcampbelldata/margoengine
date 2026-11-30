@@ -403,6 +403,7 @@ interface CollisionEvent2D {
     colliderA: Collider2D;
     colliderB: Collider2D;
     sensor: boolean;
+    contact?: ContactPair2D;
 }
 
 type CollisionEventType2D = 'contactstart' | 'contactend' | 'intersectionstart' | 'intersectionend';
@@ -443,6 +444,7 @@ interface ContactPair2D {
         distance: number;
     }>;
     impulse: number;
+    approachSpeed: number;
     solverActive: boolean;
     touching: boolean;
 }
@@ -813,6 +815,8 @@ interface Physics2DEventMap {
     beforestep: number;
     afterstep: number;
     jointbreak: JointBreakEvent2D;
+    sleep: SleepEvent2D;
+    wake: SleepEvent2D;
 }
 
 interface Physics2DHooks {
@@ -957,6 +961,10 @@ type ShapeOptions2D = {
     rows: number;
     solid: ArrayLike<number | boolean>;
 };
+
+interface SleepEvent2D {
+    body: Body2D;
+}
 
 interface SpriteLike {
     x: number;

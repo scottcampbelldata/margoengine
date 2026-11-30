@@ -429,6 +429,9 @@ pub struct Contact {
     pub tangent_speed: f32,
     /// The rolling resistance's angular impulse of the last substep, the next step's warm start.
     pub rolling_impulse: f32,
+    /// How fast its points closed at the start of the last step the solver took it (m/s, 0 or more; Box2D's hit events'
+    /// approach speed). Recomputed every step, so not part of a snapshot.
+    pub approach: f32,
 }
 
 /// A contact starts when its closest point is nearer than this, and stops when it is farther than `TOUCH_OFF`.
@@ -1720,7 +1723,7 @@ impl World {
             if i < old.len() && (old[i].a, old[i].b) == (a, b) {
                 next.push(old[i]);
             } else {
-                next.push(Contact { a, b, manifold: Manifold::default(), normal_impulse: [0.0; 2], tangent_impulse: [0.0; 2], solved: true, overlap: false, primed: false, total_impulse: 0.0, friction: None, restitution: None, tangent_speed: 0.0, rolling_impulse: 0.0 });
+                next.push(Contact { a, b, manifold: Manifold::default(), normal_impulse: [0.0; 2], tangent_impulse: [0.0; 2], solved: true, overlap: false, primed: false, total_impulse: 0.0, friction: None, restitution: None, tangent_speed: 0.0, rolling_impulse: 0.0, approach: 0.0 });
             }
         }
         // A pair that left the list stops touching, if it was.

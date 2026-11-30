@@ -969,23 +969,23 @@ pub extern "C" fn aabb_query(handle: i32) -> i32 {
     })
 }
 
-/// Writes the contacts of a shape, eleven words each: the other shape, flags (1 pushes, 2 touching, the point count in
-/// bits 2 and up), the normal from this shape to the other, then two points (x, y, separation) and the step's normal
-/// impulse; returns how many.
+/// Writes the contacts of a shape, twelve words each: the other shape, flags (1 pushes, 2 touching, the point count in
+/// bits 2 and up), the normal from this shape to the other, then two points (x, y, separation), the step's normal
+/// impulse and the speed its points closed at when the step began; returns how many.
 #[unsafe(no_mangle)]
 pub extern "C" fn contacts_of(handle: i32, shape: u32) -> i32 {
     with_world!(handle, |w| {
         if w.shapes.get(shape as usize).is_none_or(|s| s.dead) {
             return Err(PhysicsError::InvalidHandle);
         }
-        let mut rows: Vec<[u32; 11]> = Vec::new();
+        let mut rows: Vec<[u32; 12]> = Vec::new();
         for c in w.contacts.iter().filter(|c| c.a == shape || c.b == shape) {
             let first = c.a == shape;
             let other = if first { c.b } else { c.a };
             let from = w.bodies[w.shapes[c.a as usize].body as usize].exact_center;
             let n = if first { c.manifold.normal } else { c.manifold.normal.neg() };
             let m = &c.manifold;
-            let mut row = [0u32; 11];
+            let mut row = [0u32; 12];
             row[0] = other;
             row[1] = (c.solved as u32) | ((c.overlap as u32) << 1) | ((m.count as u32) << 2);
             row[2] = n.x.to_bits();
@@ -997,11 +997,12 @@ pub extern "C" fn contacts_of(handle: i32, shape: u32) -> i32 {
                 row[6 + 3 * k] = p.separation.to_bits();
             }
             row[10] = (c.normal_impulse[0] + c.normal_impulse[1]).to_bits();
+            row[11] = c.approach.to_bits();
             rows.push(row);
         }
-        ensure(11 * rows.len());
+        ensure(12 * rows.len());
         for (i, row) in rows.iter().enumerate() {
-            io()[11 * i..11 * i + 11].copy_from_slice(row);
+            io()[12 * i..12 * i + 12].copy_from_slice(row);
         }
         Ok(rows.len() as i32)
     })
