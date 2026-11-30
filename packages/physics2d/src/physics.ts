@@ -1444,6 +1444,12 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
         ? { ...options, anchorA: gear.anchorA, anchorB: gear.anchorB }
         : options.type === 'target'
         ? { ...options, anchorA: localTo(bodyA, options.target[0], options.target[1]) }
+        : options.type === 'distance' && options.length === undefined
+          ? (() => {
+              const [ax, ay] = worldOf(bodyA, options.anchorA?.[0] ?? 0, options.anchorA?.[1] ?? 0),
+                [bx, by] = worldOf(bodyB, options.anchorB?.[0] ?? 0, options.anchorB?.[1] ?? 0);
+              return { ...options, length: Math.hypot(bx - ax, by - ay) };
+            })()
         : options.type === 'pulley' && options.length === undefined
           ? {
               ...options,

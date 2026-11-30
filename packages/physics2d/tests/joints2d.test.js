@@ -352,3 +352,61 @@ test("a soft weld is a spring of its hertz: a twisted disc rings at angularHertz
   assert.ok(Math.abs(hung.rotation) < 1e-4, 'the rigid angle holds');
   physics.dispose();
 });
+
+test("a distance joint holds its length rigidly, rings as a spring at its hertz, stops at its limits and runs on its motor (Box2D's distance joint)", () => {
+  const physics = new Physics2D(null, { pixelsPerMeter: 1, gravity: [0, 0] }),
+    anchor = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] }),
+    ball = (x, y) =>
+      physics.addBody(null, { position: [x, y], colliders: { shape: 'circle', radius: 0.05, mass: 1, collisionGroups: 0 } }),
+    length = (body) => Math.hypot(...body.position);
+  // Rigid: a ball whirled round at 3 m/s keeps its 1 m as closely as the soft step holds any joint. Each substep h its
+  // swing lengthens the rod by (v h)^2 / (2 L), which the joint spring takes back at its bias rate w / (2 zeta + w h) per
+  // second, and the spring gives up to 2 a / w^2 under the pull a = v^2 / L (w = 2 pi jointHertz, zeta jointDamping).
+  const rod = ball(1, 0);
+  physics.addJoint(anchor, rod, { type: 'distance' });
+  rod.linearVelocity = [0, 3];
+  // A spring of 2 Hz, undamped: pulled 0.1 m out of its 1 m, it rings at 2 Hz (within 0.5 percent).
+  const sprung = ball(0, 1.1);
+  physics.addJoint(anchor, sprung, { type: 'distance', length: 1, spring: { hertz: 2, damping: 0 } });
+  // Free length (0 Hz) between 1 and 2 m: flung out at 4 m/s it stops at 2 m and comes back no farther in than 1 m.
+  const tethered = ball(-1.5, 0);
+  physics.addJoint(anchor, tethered, { type: 'distance', spring: { hertz: 0 }, limits: [1, 2] });
+  tethered.linearVelocity = [-4, 0];
+  // Free length driven out at 0.5 m/s.
+  const winched = ball(0, -1);
+  const winch = physics.addJoint(anchor, winched, {
+    type: 'distance',
+    spring: { hertz: 0 },
+    motor: { targetVelocity: 0.5, factor: 1e6, maxForce: 1000 },
+  });
+  let longest = 0,
+    shortest = Infinity,
+    worst = 0,
+    last = sprung.position[1] - 1,
+    crossings = [];
+  for (let f = 0; f < 120; f++) {
+    physics.step();
+    worst = Math.max(worst, Math.abs(length(rod) - 1));
+    longest = Math.max(longest, length(tethered));
+    shortest = Math.min(shortest, length(tethered));
+    const now = sprung.position[1] - 1;
+    if (last * now < 0) crossings.push((f + 1 - now / (now - last)) / 60);
+    last = now;
+  }
+  const { jointHertz, jointDamping, substeps } = physics.solver,
+    w = 2 * Math.PI * jointHertz,
+    h = 1 / 60 / substeps,
+    held = (3 * h) ** 2 / 2 / ((w / (2 * jointDamping + w * h)) * h) + (2 * 9) / w ** 2;
+  assert.ok(worst < held, `the rod stretched ${worst} m against ${held}`);
+  const period = (crossings.at(-1) - crossings[0]) / ((crossings.length - 1) / 2);
+  assert.ok(Math.abs(period / 0.5 - 1) < 5e-3, `${period} s against 0.5 s`);
+  assert.ok(longest < 2 + 1e-3 && shortest > 1 - 1e-3 && longest > 1.99, `${shortest} to ${longest} m`);
+  assert.ok(Math.abs(Math.hypot(...winched.linearVelocity) - 0.5) < 1e-3 && Math.abs(length(winched) - 2) < 0.01, `${length(winched)} m`);
+  // The limits and the motor change as other joints' do.
+  winch.setLimits(0.5, 2.1);
+  for (let f = 0; f < 60; f++) physics.step();
+  // The motor pushes its 1000 N into the upper limit, which gives up to 2 F / (m w^2) under it.
+  const give = (2 * 1000) / w ** 2;
+  assert.ok(length(winched) >= 2.1 && length(winched) < 2.1 + give, `${length(winched)} m against 2.1 + ${give}`);
+  physics.dispose();
+});

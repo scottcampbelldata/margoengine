@@ -465,6 +465,15 @@ export type JointOptions2D = {
     ratio?: number;
     length?: number;
 } | {
+    type: 'distance';
+    length?: number;
+    spring?: {
+        hertz: number;
+        damping?: number;
+    };
+    limits?: readonly [number, number];
+    motor?: MotorOptions2D;
+} | {
     type: 'gear';
     jointA: Joint2D;
     jointB: Joint2D;
