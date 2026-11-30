@@ -7,10 +7,10 @@
 // read per pixel with the curvature |dN| / |dP| from screen derivatives, in one pass, with nothing to blur. Fine detail
 // scatters too, so red reads a normal between the mesh's and the normal map's, green closer to the map, and blue the map.
 // The specular lobe is GGX with skin's index of 1.4 (F0 0.028, d'Eon and Luebke).
-// Given what the skin is made of (melanin, blood), the profile is instead the two-layer spectral model of Donner and
-// Jensen 2006 fitted with the same Gaussians (skin-spectrum.ts): measured against that model, the published fit holds
-// fair skin, but it spreads light about ten times too far for melanin-rich skin, whose epidermis absorbs the light that
-// would travel in the dermis (test/skin-measured.test.js).
+// Given what the skin is made of (melanin, blood), the profile is instead the spectral model of Donner and Jensen 2006,
+// with the melanin in a measured 0.075 mm epidermis, fitted with the same Gaussians (skin-spectrum.ts): measured against
+// that model, the published fit holds fair skin, but it spreads red about 4.6 times too far at melanin 0.3, whose
+// epidermis absorbs the light that would travel in the dermis (test/skin-measured.test.js).
 // Given a mean free path per colour (`radius`, the scatter radius artists set in offline renderers), the profile is
 // Burley's normalized diffusion, two exponentials over r, scaled to the surface albedo A by Christensen and Burley's fit
 // to Monte Carlo ("An Approximate Reflectance Profile for Efficient Subsurface Scattering", SIGGRAPH 2015 Talks, Eq. 1
@@ -32,8 +32,11 @@ export {
   skinFrequency,
   skinProfileOf,
   skinReflectance,
+  skinTones,
   skinWavelengths,
+  type SkinInstrument,
   type SkinPhysiology,
+  type SkinTone,
 } from './skin-spectrum.js';
 
 /**

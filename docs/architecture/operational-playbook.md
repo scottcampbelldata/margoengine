@@ -11442,16 +11442,44 @@ photograph or a reference renderer; the look is judged on whole-scene frames by 
 
 ## Skin from melanin and blood (section 5 evidence, 2026-11-18)
 
-`@margoengine/materials/skin` gains the two-layer spectral skin of Donner and Jensen 2006 (`skin-spectrum.ts`): absorption
-from melanin and hemoglobin (Prahl's measured spectra), multipole diffusion per layer added in the frequency domain, the
-spectrum to linear sRGB, and its profile fitted by non-negative least squares with d'Eon and Luebke's six Gaussians plus
-two narrower ones. `skin({ melanin, ... })` builds its pre-integrated table and its through-the-part term from that fit;
-without the four numbers nothing changes. Evidence: `skin-measured.test.js` (Jensen 2001 measured Rd within 0.012, the
-hemoglobin bands, the ColorChecker skin patches within 8.6 and 6.1 CIELAB, the fit within 0.025 of the Bessel-transformed
-model profile, the published fit within a factor of 2 for fair skin and more than five times too wide at melanin 0.3,
-Christensen and Burley 2015 within a factor of 2.5); `features-browser.mjs skin` on an RTX A6000, WebGPU and the WebGL2
-layer, a 5 mm sphere at melanin 0.3 within an 8-bit step and 1% of its own table. Missing: a comparison with measured
-face skin spectra or a photograph; single scattering and the oil layer.
+`@margoengine/materials/skin` gains the two-layer spectral skin of Donner and Jensen 2006 (`skin-spectrum.ts`):
+absorption from melanin and hemoglobin (Prahl's measured spectra), multipole diffusion per layer added in the frequency
+domain, the spectrum to linear sRGB, and its profile fitted by non-negative least squares with d'Eon and Luebke's six
+Gaussians plus two narrower ones. `skin({ melanin, ... })` builds its pre-integrated table and its through-the-part term
+from that fit; without the four numbers nothing changes. Since 2026-11-29 (fair skin read grey)
+the colour comes from exact transport (adding-doubling, van de Hulst 1980 and Prahl 1995, Henyey-Greenstein with van
+Gemert 1989's anisotropy and delta-M, Fresnel at index 1.4) instead of the diffusion, which was 1.05 to 1.23 times too
+bright for fair skin and up to 2.9 at melanin 0.3; the dermis drops Jacques 1998's 0.0244 per mm baseline (bloodless
+rat skin, 2 to 7 times the dermal absorption Jonasson et al. 2023 measured in vivo at 650 to 700 nm) and takes 65%
+water (Pope and Fry 1997); the colour is the CIE 1931 2 degree observer under D65 from the CIE's own tables (CC BY-SA
+4.0), replacing Wyman et al.'s fitted observer under an equal-energy light, which put a* 0.7 to 1.0 low. Root cause of
+dark skin fitting only at its presets (also 2026-11-29): melanin spread through the whole 0.25 mm epidermis sent blue
+light back from inside the pigment, so fits made dark skin of pheomelanin. The skin is now three layers: melanin only
+in the top 0.075 mm (Sandby-Moller et al. 2003, Jonasson et al. 2023), 0.175 mm of bloodless papillary dermis with the
+epidermis's scattering, and the blood's dermis; free-blend fits now take 85 to 100% eumelanin at every tone, and the
+blend is held at the 74% Del Bino et al. 2015 measure. Ruled out: a steeper eumelanin exponent (4.3, Jonasson's
+apparent one), a thin epidermis straight over blood, flatter eumelanin exponents for dark skin, vessel packaging, blood
+in the papillary layer. The multipole stays for the profile, the top 0.25 mm diffusing as one slab (its layers are
+thinner than a red free path, and a point source a free path deep fell below them, turning the profile negative).
+`skinReflectance(p, { aperture, illuminated })` models a spectrophotometer port by the overlap of two discs in the
+Hankel domain; the archive's d/8 instruments lose about 6% of fair skin's red through an 8 mm port, which is what had
+pinned the presets' fitted oxygen at 99 to 100%. Evidence: `skin-measured.test.js` (Jensen 2001 measured Rd within 0.012;
+`skinColor` within 0.012 CIELAB of the test's own 5 nm CIE sum; the hemoglobin bands; the five fairest NIST forearm
+spectra of Cooksey et al. 2017 fitted within 0.020 rms and 1.0 CIELAB; the six `skinTones` presets, each fitted to its
+ITA group's mean cheek in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025) through the 8 mm
+port, within 0.9 to 2.2 CIELAB (committed model 3.4 to 7.8); any melanin at the default blend, blood and oxygen within
+1.4 to 2.3 of the cheeks at its ITA down to -15 (the two-layer model 1.8 to 7.2), and halfway physiologies between presets within
+2.5; all sixteen ethnic groups, inner arm and cheek, within 0.3 to 2.5; the ColorChecker skin patches within 2.4 and
+3.9; the fit within 0.025 of the Bessel-transformed model profile, the published fit within a factor of 2 for fair skin
+and 4.6 times too wide at melanin 0.3, Christensen and Burley 2015 within a factor of 2.5). Tolerances are cited: 2.5
+CIELAB is the archive's mean difference between its 3 mm and 8 mm apertures (2.48; 3.04 at the firmer pressure bounds
+single-dataset groups), 0.028 rms the largest difference between two laboratories' mean cheeks of one population in the
+archive. `features-browser.mjs skin` on an RTX A6000, WebGPU and the WebGL2 layer, a 5 mm sphere at melanin 0.3 within
+an 8-bit step and 1% of its own table (run before the 2026-11-29 changes, not rerun). Missing: dark skin below ITA -15
+needs more blood than measured (the `dark` fit takes 10% at 39% oxygen; cause open); the red runs 0.02 to 0.04 high at
+660 to 700 nm on pale, low-blood skin, so inner-arm fits take the lowest oxygen in range; at the default oxygen skin is
+1.2 to 2.2 a* less red than measured cheeks; open measured Hispanic or Latino spectra (placed by ITA only); the GPU
+frame rerun; a photograph; single scattering and the oil layer.
 
 ## Eye optics and tear film (section 5 evidence, 2026-11-18)
 

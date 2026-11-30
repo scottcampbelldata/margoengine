@@ -9,7 +9,7 @@ import { Engine } from '@margoengine/core';
 import { PbrMaterial, createMesh } from '@margoengine/materials';
 import { eye } from '@margoengine/materials/eye';
 import { irisTexture, irisTextureAsync, scleraTexture, type IrisPreset } from '@margoengine/materials/iris';
-import { skin } from '@margoengine/materials/skin';
+import { skin, skinTones, type SkinTone } from '@margoengine/materials/skin';
 import { hair, melaninAbsorption } from '@margoengine/materials/hair';
 import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '@margoengine/humans/eye-region';
 import { blinkCurve } from '@margoengine/humans/blink';
@@ -41,7 +41,12 @@ try {
   starting.catch(() => undefined);
   // The skin, sclera and iris bake on the CPU while the GPU device starts: a turn between bakes lets it move on.
   const turn = () => new Promise((done) => setTimeout(done, 0)),
-    physiology = { melanin: 0.016, melaninBlend: 0.66, hemoglobin: 0.0082, oxygenation: 0.78 },
+    // ?tone= picks one of the measured skin tones (veryLight, light, intermediate, tan, brown, dark).
+    tone = new URLSearchParams(location.search).get('tone'),
+    physiology =
+      tone && tone in skinTones
+        ? { ...skinTones[tone as SkinTone] }
+        : { melanin: 0.016, melaninBlend: 0.66, hemoglobin: 0.0082, oxygenation: 0.78 },
     region = eyeRegion({ side: 'left' });
   await turn();
   const maps = eyeRegionSkinMaps({ physiology });

@@ -1263,9 +1263,9 @@ nothing to blur. A normal map scatters too: red reads a softer normal than green
 | --- | --- |
 | `unitsPerMeter` | Scene units in a metre, above 0 (default 1, the unit of glTF). The profile is in real lengths, so a model in centimetres needs 100 |
 | `thickness` | With the material's `subsurface` above 0: the depth of skin, in scene units, that `subsurfaceThickness` 1 (times the red of `subsurfaceThicknessMap`) stands for, above 0 (default 0.004, 4 mm at `unitsPerMeter` 1) |
-| `melanin` | Volume fraction of melanin in the epidermis, 0 to 0.5 (0.002 very fair, about 0.3 dark). Default none: the published profile. Set with the three below, the profile is that of skin made of them |
-| `melaninBlend` | Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1 (default 0.7 once any of the four is set) |
-| `hemoglobin` | Volume fraction of blood in the dermis, 0.001 to 0.2 (default 0.005 once any of the four is set) |
+| `melanin` | Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.018 very light to 0.17 dark, see `skinTones`). Default none: the published profile. Set with the three below, the profile is that of skin made of them (0.025 for any left out) |
+| `melaninBlend` | Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1 (default 0.7 once any of the four is set; human epidermis holds about 74% at every skin colour, Del Bino et al. 2015) |
+| `hemoglobin` | Volume fraction of blood in the dermis, 0.001 to 0.2 (default 0.013 once any of the four is set; median 0.011 in 3,526 forearms, Jonasson et al. 2023) |
 | `oxygenation` | Share of the hemoglobin carrying oxygen, 0 to 1 (default 0.75 once any of the four is set) |
 | `radius` | Mean free path of red, green and blue light under the surface, in scene units, each above 0: the profile becomes Burley's normalized diffusion with these per-colour radii, red longest in skin, the way offline renderers take a scatter radius. Replaces the physiology's profile (default none). `skinMeanFreePath` is measured skin's, in millimetres (Jensen et al. 2001, skin 1: 1.30, 0.95, 0.67) |
 | `albedo` | With `radius`: the surface albedo, red, green and blue, each above 0 and at most 1, that shapes the profile; pass the material's linear colour (default `skinColor()`) |
@@ -1379,23 +1379,70 @@ const face = new PbrMaterial({color: [...albedo, 1], roughness: 0.5, features: [
 ```
 
 Skin from what is in it: with any of `melanin`, `melaninBlend`, `hemoglobin` or `oxygenation`, the profile is the
-two-layer spectral model of Donner and Jensen 2006 (an epidermis 0.25 mm deep with melanin over a dermis with blood,
-hemoglobin from Prahl's measured spectra), fitted with d'Eon and Luebke's Gaussians and two narrower ones
-(`skinProfileOf`). `skinColor(sameOptions)` gives the matching diffuse colour in linear sRGB and `skinReflectance` the
-spectrum, 380 to 780 nm every 4 (`skinWavelengths`). Measured against that model, the published profile holds fair skin
-(median reach within a factor of 2 per colour) but spreads light more than five times too far for melanin-rich skin,
-whose epidermis absorbs the light the dermis would spread; the model's own fit holds its profile within 0.025 of the
-light at every radius. `diffusionReflectance(scatter, absorb, ior)` is the total reflectance of any half-space of
-translucent material (Jensen et al. 2001); it gives the Rd of their measured skin within 0.012.
+spectral model of Donner and Jensen 2006 with the melanin where it is measured: in the top 0.075 mm (Sandby-Moller et
+al. 2003), over 0.175 mm of bloodless papillary dermis and a dermis with blood (hemoglobin from Prahl's measured
+spectra), fitted with d'Eon and Luebke's Gaussians and two narrower ones (`skinProfileOf`). `skinColor(sameOptions)`
+gives the matching diffuse colour in linear sRGB and `skinReflectance` the spectrum, 380 to 780 nm every 4
+(`skinWavelengths`), both from exact transport through the layers (adding and doubling) and the CIE 1931 observer under
+D65. Fair skin keeps the red and yellow of measured skin and dark skin is mostly eumelanin, as chemistry finds it: with
+a physiology in the published ranges the model comes within 0.013 to 0.020 of the five fairest NIST forearm spectra
+and 0.4 to 1.0 CIELAB units of their colour, and the default is CIELAB 65.8, 10.6, 14.2 (lightness, redness,
+yellowness, mirror reflection included). Call `skinColor` once per skin tone (about 40 ms). Measured against that
+model, the published profile holds fair skin (median reach within a factor of 2 per colour) but spreads light about
+4.6 times too far at melanin 0.3, whose epidermis absorbs the light the dermis would spread; the model's own fit holds
+its profile within 0.025 of the light at every radius. `diffusionReflectance(scatter, absorb, ior)` is the total
+reflectance of any half-space of translucent material (Jensen et al. 2001); it gives the Rd of their measured skin
+within 0.012.
+
+`skinReflectance(physiology, { aperture, illuminated })` gives what a spectrophotometer reads: the radii in mm of the
+spot it reads and the spot it lights (a Konica Minolta CM-2600d with its 8 mm aperture reads 4 of 5.5). Red light
+spreads furthest under skin, so a port loses red that the total keeps (about 6% at 650 nm for fair skin through the
+8 mm port). Compare a measurement with the model read the way it was measured.
+
+```ts
+import { skinReflectance, skinTones } from 'margoengine/materials/skin';
+const total = skinReflectance(skinTones.light);
+const read = skinReflectance(skinTones.light, { aperture: 4, illuminated: 5.5 });
+console.log(read[67] / total[67]); // the share at 648 nm the 8 mm port collects
+```
+
+`skinTones` holds a physiology for each of the six skin colour groups of the individual typology angle (ITA, from
+CIELAB lightness and yellowness; Chardon et al. 1991, Del Bino and Bernerd 2013): `veryLight`, `light`, `intermediate`,
+`tan`, `brown` and `dark`. Each is fitted (not measured): this model's least-squares fit to the mean cheek spectrum of
+its group in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025, 2,511 cheeks of Caucasian,
+Chinese, Japanese, Thai, Iraqi, Arabian, South Asian and African adults), read through the 8 mm port with the mirror
+reflection, the blend held at Del Bino's 74% eumelanin and blood and oxygen inside their published ranges. Each comes
+within 0.9 to 2.2 CIELAB units of its group's measured colour, its spectrum within 0.009. Any melanin between them, at
+the default blend, blood and oxygen, lands within 1.4 to 2.3 units of the measured cheeks of its typology angle down to
+ITA -15, a little less red than measured; darker skin needs more blood than the default (the `dark` fit takes 10%, the most the ranges allow;
+docs/limits.md). The same fit reaches every ethnic group's mean in that archive within 0.3 to 2.5 units, on the inner
+arm and the cheek. No open spectra of Hispanic or Latino skin were found, so that skin is placed only by the Mexican
+median ITA of 15.4 (PRODER 2019), inside `tan`. Each group of the table holds people of many origins (the cheeks it
+holds most of are named):
+
+| Preset | ITA group | Measured cheek CIELAB | melanin | melaninBlend | hemoglobin | oxygenation | Most of its cheeks |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `veryLight` | above 55 | 67.9, 10.4, 11.3 | 0.0179 | 0.74 | 0.0132 | 0.81 | Caucasian, Japanese, Chinese |
+| `light` | 41 to 55 | 64.8, 11.0, 13.9 | 0.0271 | 0.74 | 0.0127 | 0.87 | Caucasian, Chinese |
+| `intermediate` | 28 to 41 | 61.1, 11.8, 16.2 | 0.0387 | 0.74 | 0.0141 | 0.95 | Thai, Caucasian, Chinese |
+| `tan` | 10 to 28 | 56.9, 11.6, 18.3 | 0.055 | 0.74 | 0.0135 | 0.9 | Thai, Chinese, South Asian; the median Mexican adult (ITA 15.4, PRODER 2019) |
+| `brown` | -30 to 10 | 48.2, 11.4, 18.7 | 0.094 | 0.74 | 0.0173 | 0.58 | African, Thai, South Asian |
+| `dark` | below -30 | 35.8, 9.3, 11.8 | 0.1718 | 0.74 | 0.1 | 0.39 | African (the African mean cheek, ITA -34) |
+
+```ts
+import { skinColor, skinTones } from 'margoengine/materials/skin';
+const tones = Object.entries(skinTones).map(([name, physiology]) => [name, skinColor(physiology)]);
+console.log(tones); // linear sRGB, very light to dark
+```
 
 ```ts
 import { Engine } from 'margoengine/core';
 import { PbrMaterial, createMesh } from 'margoengine/materials';
-import { skin, skinColor } from 'margoengine/materials/skin';
+import { skin, skinColor, skinTones } from 'margoengine/materials/skin';
 import { sphereGeometry } from 'margoengine/geometry';
 const canvas = document.querySelector('canvas')!;
 const engine = await Engine.create(canvas);
-const dark = { melanin: 0.3, hemoglobin: 0.01 };
+const dark = skinTones.dark;
 const cheek = new PbrMaterial({ color: [...skinColor(dark), 1], roughness: 0.45, features: [skin(dark)] });
 createMesh(engine, sphereGeometry(0.05, 64, 48), cheek);
 ```

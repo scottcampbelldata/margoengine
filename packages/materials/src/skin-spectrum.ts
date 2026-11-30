@@ -1,32 +1,82 @@
-// Skin from what is in it: the spectral two-layer model of Donner and Jensen ("A Spectral BSSRDF for Shading Human Skin",
-// EGSR 2006). An epidermis 0.25 mm thick holds melanin, a blend of brown-black eumelanin and yellow-red pheomelanin
-// (their Eq. 3 to 6); a dermis below it, deep enough to count as endless, holds blood, oxy- and deoxy-hemoglobin (Eq. 7);
-// both carry the baseline absorption of the rest of the tissue (Eq. 5, after Jacques 1998) and the reduced scattering of
-// Eq. 8 (after Bashkatov et al. 2005), halved in the dermis; the index is 1.4 throughout. Hemoglobin's absorption is the
-// measured molar extinction compiled by Prahl (OMLC, from Gratzer and Kollias), every 4 nm from 380 to 780 nm, at 150 g
-// of hemoglobin a litre of blood.
-// Each layer's light is the multipole diffusion of Donner and Jensen ("Light Diffusion in Multi-Layered Translucent
-// Materials", SIGGRAPH 2005) in the frequency domain, where layers add as in Kubelka and Munk, R = R1 + T1 R2 T2 /
-// (1 - R1' R2) with T2 the epidermis's transmittance from below, at every spatial frequency. A point source at depth z sends a share 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2))
-// of its light through a plane at frequency k (rad/mm), so a layer's reflectance and transmittance are sums over its
-// poles in closed form, and at k = 0 they are the total reflectance, which for a half-space is the Rd of Jensen et al.
-// (SIGGRAPH 2001). The spectrum goes to linear sRGB through the CIE 1931 observer in the multi-lobe fit of Wyman, Sloan
-// and Shirley (JCGT 2013) and the sRGB matrix (IEC 61966-2-1), under an equal-energy light, white balanced so that a flat
+// Skin from what is in it, after the spectral model of Donner and Jensen ("A Spectral BSSRDF for Shading Human Skin",
+// EGSR 2006): melanin, a blend of brown-black eumelanin and yellow-red pheomelanin (their Eq. 3 to 6), over a dermis
+// that holds blood, oxy- and deoxy-hemoglobin (Eq. 7), with the reduced scattering of Eq. 8 (after Bashkatov et al.
+// 2005) and the index 1.4 throughout. Their 0.25 mm epidermis is kept as the scattering of the top 0.25 mm, but only its
+// top 0.075 mm, the measured epidermis (stratum corneum 18 and cellular epidermis 57 micrometres on the forearm,
+// Sandby-Moller, Poulsen and Wulf 2003; median 63 in 3,526 forearms, Jonasson et al. 2023), holds the melanin. The
+// 0.175 mm below it is papillary dermis, scattering as the epidermis does, with the tissue baseline and water and no
+// blood; the blood's dermis, deep enough to count as endless, scatters half as much. Melanin spread through all 0.25 mm
+// sent back, from inside the pigment, blue light that never met it twice: dark skin read grey, and fits made dark skin
+// of pheomelanin, whose steeper spectrum (lambda^-4.75 against eumelanin's lambda^-3.33) hid it. With the melanin where
+// it is, every skin group of the ISSA archive fits as mostly eumelanin, as chemistry finds it (74% in every skin colour,
+// Del Bino et al. 2015). Hemoglobin's absorption is the measured molar extinction compiled by Prahl (OMLC, from Gratzer
+// and Kollias), every 4 nm from 380 to 780 nm, at 150 g of hemoglobin a litre of blood. The rest of the tissue absorbs
+// as the exponential term of the bloodless-skin baseline of Eq. 5 (after Jacques 1998) and, in both dermal layers,
+// measured water (Pope and Fry 1997 to 720 nm, Segelstein 1981 above) at the 65% of Choudhury et al. 2010 (in Jacques
+// 2013). The baseline's constant, 0.0244 / mm, is left out: it came from unpublished bloodless rat skin, and alone it is
+// 2 to 7 times the whole dermal absorption measured in vivo from 650 to 700 nm in 3,526 forearms (Jonasson et al., JBO
+// 2023, inverse Monte Carlo).
+// The spectrum and colour are the exact transport of the three layers by adding and doubling (van de Hulst 1980; Prahl
+// 1995): Henyey-Greenstein scattering with the anisotropy of van Gemert et al. 1989, g = 0.62 + 0.00029 lambda, scaled
+// by delta-M (Wiscombe 1977), on Gauss nodes below the critical angle and Gauss-Radau nodes above it, under a normal
+// beam through a Fresnel top.
+// The shape of the light's spread (`skinFrequency`, `skinProfileOf`) is the multipole diffusion of Donner and Jensen
+// ("Light Diffusion in Multi-Layered Translucent Materials", SIGGRAPH 2005) in the frequency domain, where layers add
+// as in Kubelka and Munk, R = R1 + T1 R2 T2 / (1 - R1' R2) with T2 a layer's transmittance from below, at every
+// spatial frequency; the top 0.25 mm, thinner than a free path in red, diffuses as one slab of its mean absorption. A point source at depth z sends a share 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2)) of its light through
+// a plane at frequency k (rad/mm), so a layer's reflectance and transmittance are sums over its poles in closed form,
+// and at k = 0 they are the total reflectance, which for a half-space is the Rd of Jensen et al. (SIGGRAPH 2001). The
+// spectrum goes to linear sRGB through the CIE 1931 standard observer under CIE illuminant D65 (the CIE's tables, read
+// at the model's wavelengths) and the sRGB matrix (IEC 61966-2-1), each channel divided by its sum so that a flat
 // reflectance r is the grey r. The profile is fitted with the Gaussians of d'Eon and Luebke (GPU Gems 3, 2007) and two
 // narrower ones for the short reach of melanin-rich skin, by non-negative least squares on the frequency profile, where
 // a Gaussian of variance v is exp(-v k^2 / 2).
-
 /** What a skin is made of: the parameters of Donner and Jensen 2006 less its oil. */
 export interface SkinPhysiology {
-  /** Volume fraction of melanin in the epidermis, 0 to 0.5 (0.002 very fair, about 0.3 dark). Default 0.01. */
+  /**
+   * Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.02 very light to 0.17 dark, see
+   * `skinTones`; Jacques 1998 gives 1.3% to 43% melanosomes, light to dark). Default 0.025.
+   */
   melanin?: number;
-  /** Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1. Default 0.7. */
+  /**
+   * Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1. Default 0.7 (human
+   * epidermis holds about 74% eumelanin at every skin colour, Del Bino et al. 2015).
+   */
   melaninBlend?: number;
-  /** Volume fraction of blood in the dermis, 0.001 to 0.2. Default 0.005. */
+  /**
+   * Volume fraction of blood in the dermis below the papillary layer, 0.001 to 0.2. Default 0.013 (median 0.011 in the
+   * upper dermis of 3,526 forearms, Jonasson et al. 2023; the `skinTones` fits take 0.013 to 0.017 below dark skin).
+   */
   hemoglobin?: number;
-  /** Share of the hemoglobin carrying oxygen, 0 to 1. Default 0.75 (Donner and Jensen; 0.6 to 0.8 in life). */
+  /**
+   * Share of the hemoglobin carrying oxygen, 0 to 1. Default 0.75 (Donner and Jensen; median 0.50, quartiles 0.41 and
+   * 0.60, in forearms, Jonasson et al. 2023; the `skinTones` fits take 0.58 to 0.95 below dark skin).
+   */
   oxygenation?: number;
 }
+/** The six skin colour groups of the individual typology angle, lightest first (Chardon et al. 1991). */
+export type SkinTone = 'veryLight' | 'light' | 'intermediate' | 'tan' | 'brown' | 'dark';
+/**
+ * A physiology for each skin colour group of the individual typology angle, ITA = atan((L* - 50) / b*): very light
+ * above 55 degrees, light 41 to 55, intermediate 28 to 41, tan 10 to 28, brown -30 to 10, dark below -30 (Chardon,
+ * Cretois and Hourseau 1991; Del Bino and Bernerd 2013). Each is fitted (not measured) by least squares, 400 to 700 nm
+ * every 10, to the mean cheek spectrum of every record in its group of the International Skin Spectra Archive (Lu,
+ * Xiao, Pointer et al., Scientific Data 2025, 2,511 cheeks of Caucasian, Chinese, Japanese, Thai, Iraqi, Arabian,
+ * South Asian and African subjects, CC BY 4.0), as its d/8 instruments read it through an 8 mm port (`SkinInstrument`,
+ * mirror reflection included), with the blend held at the 74% eumelanin of Del Bino et al. 2015 and blood and oxygen
+ * inside their published ranges. Read that way each lands within 0.9 to 2.2 CIELAB units of its group's measured
+ * colour (skin-measured.test.js). The dark group's fit takes the most blood and least oxygen the ranges allow, 10% at
+ * 39%, where measured dermis holds about 1% (docs/limits.md). No open spectra of Hispanic or Latino skin were
+ * found; Mexican adults' median ITA of 15.4 (PRODER 2019) falls in `tan`.
+ */
+export const skinTones: Readonly<Record<SkinTone, Readonly<Required<SkinPhysiology>>>> = Object.freeze({
+  veryLight: Object.freeze({ melanin: 0.0179, melaninBlend: 0.74, hemoglobin: 0.0132, oxygenation: 0.81 }),
+  light: Object.freeze({ melanin: 0.0271, melaninBlend: 0.74, hemoglobin: 0.0127, oxygenation: 0.87 }),
+  intermediate: Object.freeze({ melanin: 0.0387, melaninBlend: 0.74, hemoglobin: 0.0141, oxygenation: 0.95 }),
+  tan: Object.freeze({ melanin: 0.055, melaninBlend: 0.74, hemoglobin: 0.0135, oxygenation: 0.9 }),
+  brown: Object.freeze({ melanin: 0.094, melaninBlend: 0.74, hemoglobin: 0.0173, oxygenation: 0.58 }),
+  dark: Object.freeze({ melanin: 0.1718, melaninBlend: 0.74, hemoglobin: 0.1, oxygenation: 0.39 }),
+});
 /** Hemoglobin molar extinction in 1 / (cm M), oxy then deoxy, every 4 nm from 380 nm (Prahl, OMLC). */
 const blood = [
   109564, 145232, 125420, 148668, 148100, 159544, 189740, 180004, 231612, 202124, 266232, 223296, 308716, 253368,
@@ -47,23 +97,63 @@ const blood = [
 const count = blood.length / 2;
 /** The wavelengths of `skinReflectance`, in nanometres: 380 to 780 every 4. */
 export const skinWavelengths: readonly number[] = Array.from({ length: count }, (_, i) => 380 + 4 * i);
-const lobe = (w: number, mean: number, below: number, above: number) => {
-  const t = (w - mean) * (w < mean ? below : above);
-  return Math.exp(-0.5 * t * t);
+/** Pure water's absorption in 1 / cm every 20 nm from 380 nm: Pope and Fry 1997 to 720 nm, Segelstein 1981 above. */
+const water = [
+  0.000114, 0.0000663, 0.0000454, 0.0000635, 0.0000979, 0.000127, 0.000204, 0.000409, 0.000474, 0.000619, 0.000896,
+  0.00222, 0.00276, 0.00311, 0.0041, 0.00465, 0.00624, 0.0123, 0.0248, 0.0261, 0.0227,
+];
+/** A table every `step` nm from 380 nm, read at `w` by straight lines. */
+const read = (table: number[], step: number, w: number) => {
+  const t = Math.min((w - 380) / step, table.length - 1.000001),
+    i = Math.floor(t);
+  return table[i] + (t - i) * (table[i + 1] - table[i]);
 };
-// Linear sRGB per wavelength: the sRGB matrix times the observer, each channel divided by its sum (equal-energy white).
+/**
+ * The CIE 1931 standard observer, x, y and z, and CIE illuminant D65, every 4 nm from 380 nm: the CIE's 1 nm tables
+ * (CIE 018:2019 Table 6, DOI 10.25039/CIE.DS.xvudnb9b; ISO/CIE 11664-2:2022 Table B.1, DOI 10.25039/CIE.DS.hjfjmt59;
+ * CC BY-SA 4.0) read at these wavelengths, to five figures.
+ */
+const cie = [
+  0.001368, 0.000039, 0.00645, 49.975, 0.0019958, 0.000057176, 0.0094145, 51.845, 0.0033008, 0.000093508, 0.015588,
+  53.714, 0.00533, 0.00015149, 0.025203, 60.27, 0.0087514, 0.00024691, 0.041438, 71.512, 0.01431, 0.000396, 0.06785,
+  82.755, 0.020748, 0.00057222, 0.09854, 86.247, 0.033881, 0.00094116, 0.1613, 89.74, 0.055023, 0.0015308, 0.26261,
+  91.875, 0.086958, 0.0024548, 0.41621, 92.653, 0.13438, 0.004, 0.6456, 93.432, 0.19861, 0.0065462, 0.95944, 90.732,
+  0.25878, 0.0097677, 1.2581, 88.032, 0.3049, 0.013583, 1.4948, 90.319, 0.33435, 0.018007, 1.6564, 97.592, 0.34828,
+  0.023, 1.7471, 104.86, 0.34929, 0.028351, 1.7804, 109.72, 0.34181, 0.034521, 1.7792, 114.58, 0.33004, 0.041768,
+  1.764, 117.17, 0.31403, 0.050244, 1.7336, 117.49, 0.2908, 0.06, 1.6692, 117.81, 0.26042, 0.070911, 1.5645, 116.63,
+  0.21841, 0.083667, 1.3899, 115.45, 0.17333, 0.099046, 1.1878, 115.07, 0.13218, 0.11753, 0.9942, 115.5, 0.09564,
+  0.13902, 0.81295, 115.92, 0.064581, 0.16272, 0.6521, 113.08, 0.041151, 0.19127, 0.52034, 110.23, 0.024144, 0.22673,
+  0.41618, 108.92, 0.012162, 0.27018, 0.33486, 109.14, 0.0049, 0.323, 0.272, 109.35, 0.0022363, 0.38929, 0.22345,
+  108.73, 0.0051748, 0.46339, 0.17923, 108.11, 0.015536, 0.54451, 0.13838, 107.2, 0.034815, 0.62935, 0.1039, 106,
+  0.06327, 0.71, 0.07825, 104.79, 0.099456, 0.77784, 0.060788, 105.95, 0.14237, 0.83631, 0.047753, 107.11, 0.18914,
+  0.88496, 0.036936, 107.03, 0.23832, 0.92373, 0.027712, 105.72, 0.2904, 0.954, 0.0203, 104.41, 0.34548, 0.97602,
+  0.014585, 104.26, 0.40338, 0.99031, 0.010378, 104.12, 0.46434, 0.9981, 0.0073816, 103.24, 0.5283, 0.99986, 0.0053036,
+  101.62, 0.5945, 0.995, 0.0039, 100, 0.66157, 0.98272, 0.0029348, 98.534, 0.72883, 0.96386, 0.0023094, 97.067,
+  0.79483, 0.9385, 0.0019482, 96.225, 0.85793, 0.90701, 0.0017663, 96.007, 0.9163, 0.87, 0.00165, 95.788, 0.96722,
+  0.82758, 0.0014585, 92.947, 1.0091, 0.78119, 0.001205, 90.106, 1.041, 0.73242, 0.0010494, 88.95, 1.0598, 0.68222,
+  0.00096864, 89.478, 1.0622, 0.631, 0.0008, 90.006, 1.051, 0.57964, 0.00064544, 89.843, 1.0227, 0.52835, 0.0004354,
+  89.68, 0.97933, 0.47803, 0.00028316, 89.219, 0.92319, 0.42908, 0.00022955, 88.459, 0.85445, 0.381, 0.00019, 87.699,
+  0.77295, 0.33282, 0.00011685, 85.935, 0.6856, 0.28659, 0.000065, 84.171, 0.60111, 0.24489, 0.00003948, 83.371,
+  0.5226, 0.20816, 0.000027653, 83.535, 0.4479, 0.175, 0.00002, 83.699, 0.37753, 0.14513, 0.000012133, 82.23, 0.31302,
+  0.11878, 0.0000032, 80.761, 0.25612, 0.096189, 0, 80.064, 0.2071, 0.077121, 0, 80.139, 0.1649, 0.061, 0, 80.215,
+  0.12915, 0.04755, 0, 81.04, 0.09969, 0.036564, 0, 81.865, 0.076804, 0.028077, 0, 81.479, 0.059807, 0.021801, 0,
+  79.882, 0.04677, 0.017, 0, 78.284, 0.035405, 0.012835, 0, 74.859, 0.026345, 0.0095333, 0, 71.434, 0.0196, 0.0070854,
+  0, 70.099, 0.014791, 0.0053431, 0, 70.854, 0.011359, 0.004102, 0, 71.609, 0.0086789, 0.0031341, 0, 72.705, 0.0066273,
+  0.0023932, 0, 73.801, 0.0050526, 0.0018246, 0, 71.8, 0.0038339, 0.0013845, 0, 66.702, 0.0028993, 0.001047, 0, 61.604,
+  0.0021966, 0.00079324, 0, 64.917, 0.0016601, 0.0005995, 0, 68.229, 0.0012463, 0.00045005, 0, 70.926, 0.00092874,
+  0.00033538, 0, 73.006, 0.00069008, 0.0002492, 0, 75.087, 0.00051243, 0.00018505, 0, 70.489, 0.00038298, 0.0001383, 0,
+  65.892, 0.00028889, 0.00010432, 0, 60.158, 0.00021917, 0.000079147, 0, 53.288, 0.00016615, 0.00006, 0, 46.418,
+  0.00012585, 0.000045447, 0, 54.573, 0.000095394, 0.000034449, 0, 62.728, 0.000072313, 0.000026114, 0, 66.121,
+  0.00005477, 0.000019779, 0, 64.752, 0.00004151, 0.00001499, 0, 63.383,
+];
+// Linear sRGB per wavelength: the sRGB matrix times the observer under D65, each channel divided by its sum (D65 white).
 const toRgb = (() => {
-  const rows = skinWavelengths.map((w) => {
-      const x =
-          0.362 * lobe(w, 442, 0.0624, 0.0374) +
-          1.056 * lobe(w, 599.8, 0.0264, 0.0323) -
-          0.065 * lobe(w, 501.1, 0.049, 0.0382),
-        y = 0.821 * lobe(w, 568.8, 0.0213, 0.0247) + 0.286 * lobe(w, 530.9, 0.0613, 0.0322),
-        z = 1.217 * lobe(w, 437, 0.0845, 0.0278) + 0.681 * lobe(w, 459, 0.0385, 0.0725);
+  const rows = skinWavelengths.map((_, i) => {
+      const [x, y, z, light] = cie.slice(4 * i, 4 * i + 4);
       return [
-        3.2406 * x - 1.5372 * y - 0.4986 * z,
-        -0.9689 * x + 1.8758 * y + 0.0415 * z,
-        0.0557 * x - 0.204 * y + 1.057 * z,
+        light * (3.2406 * x - 1.5372 * y - 0.4986 * z),
+        light * (-0.9689 * x + 1.8758 * y + 0.0415 * z),
+        light * (0.0557 * x - 0.204 * y + 1.057 * z),
       ];
     }),
     white = [0, 1, 2].map((c) => rows.reduce((s, r) => s + r[c], 0));
@@ -117,43 +207,58 @@ export function skinPhysiology(p: SkinPhysiology = {}): Required<SkinPhysiology>
   if (typeof p !== 'object' || p === null)
     throw new TypeError('skin physiology must be an object such as { melanin: 0.05 }');
   return {
-    melanin: fraction(p.melanin ?? 0.01, 0, 0.5, 'melanin'),
+    melanin: fraction(p.melanin ?? 0.025, 0, 0.5, 'melanin'),
     melaninBlend: fraction(p.melaninBlend ?? 0.7, 0, 1, 'melaninBlend'),
-    hemoglobin: fraction(p.hemoglobin ?? 0.005, 0.001, 0.2, 'hemoglobin'),
+    hemoglobin: fraction(p.hemoglobin ?? 0.013, 0.001, 0.2, 'hemoglobin'),
     oxygenation: fraction(p.oxygenation ?? 0.75, 0, 1, 'oxygenation'),
   };
 }
-function layers(p?: SkinPhysiology): { epidermis: Layer; dermis: Layer }[] {
+function layers(p?: SkinPhysiology): { epidermis: Layer; papillary: Layer; dermis: Layer }[] {
   const { melanin, melaninBlend: blend, hemoglobin, oxygenation: oxygen } = skinPhysiology(p),
     // 2.303 e (150 g / l) / (64,500 g / mol) is in 1 / cm; a tenth of it per mm.
     perMm = (2.303 * 150) / 64500 / 10;
   return skinWavelengths.map((w, i) => {
-    const base = 0.0244 + 8.53 * Math.exp(-(w - 154) / 66.2),
+    // Jacques's bloodless-tissue baseline less its constant (see the top of this file), and the dermis's water.
+    const base = 8.53 * Math.exp(-(w - 154) / 66.2),
+      wet = (0.65 * read(water, 20, w)) / 10,
       scatter = 14.74 * w ** -0.22 + 2.2e11 * w ** -4;
     return {
       epidermis: {
         absorb: melanin * (blend * 6.6e10 * w ** -3.33 + (1 - blend) * 2.9e14 * w ** -4.75) + (1 - melanin) * base,
         scatter,
       },
+      papillary: { absorb: base + wet, scatter },
       dermis: {
         absorb:
-          hemoglobin * perMm * (oxygen * blood[2 * i] + (1 - oxygen) * blood[2 * i + 1]) + (1 - hemoglobin) * base,
+          hemoglobin * perMm * (oxygen * blood[2 * i] + (1 - oxygen) * blood[2 * i + 1]) + (1 - hemoglobin) * base + wet,
         scatter: scatter / 2,
       },
     };
   });
 }
-const epidermis = 0.25,
+/** Depths in millimetres: the melanin's epidermis and the papillary dermis under it, 0.25 mm together. */
+const epidermis = 0.075,
+  papillary = 0.175,
   air = boundary(1.4);
-/** Reflectance of the two layers at frequency `k` (rad/mm), per wavelength. */
+/**
+ * Reflectance of the skin at frequency `k` (rad/mm), per wavelength. Diffusion cannot see layers thinner than a
+ * transport mean free path (about 0.2 mm in red), and the epidermis (0.075 mm) and papillary dermis (0.175 mm) each
+ * are: a point source a free path deep lands below them, and their profile turns negative. Here they diffuse as the
+ * one 0.25 mm slab they scatter as, absorbing their thickness-weighted mean, over the dermis; the exact transport
+ * below keeps them apart for the colour.
+ */
 function frequency(stack: ReturnType<typeof layers>, k: number): Float64Array {
+  const top = epidermis + papillary;
   return Float64Array.from(stack, (l) => {
-    const [r1, t1] = slab(l.epidermis, epidermis, air, 1, k),
-      [back, t2] = slab(l.epidermis, epidermis, 1, air, k),
-      [r2] = slab(l.dermis, Infinity, 1, 1, k);
-    // Down through the epidermis, back from the dermis, up through the epidermis from below, with the light that
-    // bounces between the two layers.
-    return r1 + (t1 * r2 * t2) / (1 - back * r2);
+    const upper = {
+        absorb: (epidermis * l.epidermis.absorb + papillary * l.papillary.absorb) / top,
+        scatter: l.epidermis.scatter,
+      },
+      [r1, t1] = slab(upper, top, air, 1, k),
+      [back, t2] = slab(upper, top, 1, air, k),
+      [rd] = slab(l.dermis, Infinity, 1, 1, k);
+    // Down through the top slab, back from the dermis, up again, with the light that bounces between them.
+    return r1 + (t1 * rd * t2) / (1 - back * rd);
   });
 }
 const project = (spectrum: Float64Array): [number, number, number] => {
@@ -163,9 +268,60 @@ const project = (spectrum: Float64Array): [number, number, number] => {
   });
   return out;
 };
-/** Total diffuse reflectance of skin at each of `skinWavelengths`, its surface sheen left out. */
-export function skinReflectance(physiology?: SkinPhysiology): Float64Array {
-  return frequency(layers(physiology), 0);
+/**
+ * A spectrophotometer's view of skin: the radii, in millimetres, of the spot it reads and the spot it lights. Light
+ * that enters inside the lit spot and leaves outside the read one is lost at the port's edge, and red light, which
+ * spreads furthest, loses most.
+ */
+export interface SkinInstrument {
+  /** Radius of the spot read, in mm, above 0 (a Konica Minolta CM-2600d with its 8 mm aperture reads 4). */
+  aperture: number;
+  /** Radius of the spot lit, in mm, at least `aperture`. Default `aperture` (the CM-2600d's 8 mm mask lights 5.5). */
+  illuminated?: number;
+}
+/** Bessel J1 by the polynomials of Abramowitz and Stegun 9.4.4 and 9.4.6 (error below 1.3e-8 and 1.1e-8). */
+function besselJ1(x: number): number {
+  const ax = Math.abs(x);
+  if (ax <= 3) {
+    const y = (x / 3) ** 2;
+    return x * (0.5 + y * (-0.56249985 + y * (0.21093573 + y * (-0.03954289 + y * (0.00443319 + y * (-0.00031761 + y * 0.00001109))))));
+  }
+  const y = 3 / ax,
+    f = 0.79788456 + y * (0.00000156 + y * (0.01659667 + y * (0.00017105 + y * (-0.00249511 + y * (0.00113653 - y * 0.00020033))))),
+    t = ax - 2.35619449 + y * (0.12499612 + y * (0.0000565 + y * (-0.00637879 + y * (0.00074348 + y * (0.00079824 - y * 0.00029166)))));
+  return (Math.sign(x) * f * Math.cos(t)) / Math.sqrt(ax);
+}
+/**
+ * Share of the skin's diffuse light that a read spot of radius a inside a lit spot of radius b collects, per
+ * wavelength: 2 (b / a) times the integral over k of J1(k a) J1(k b) F(k) / k, with F the frequency profile divided by
+ * its value at 0 (the overlap of two discs in the Hankel domain), summed on frequencies from 0.002 to 80 rad/mm evenly
+ * in their logarithm and divided by the same sum with F = 1, so that skin that does not spread loses nothing (good to
+ * 0.2% against a fine sum).
+ */
+function portShare(stack: ReturnType<typeof layers>, { aperture, illuminated = aperture }: SkinInstrument): Float64Array {
+  if (!(aperture > 0) || !(illuminated >= aperture) || !Number.isFinite(illuminated))
+    throw new RangeError('a skin instrument needs an aperture above 0 and an illuminated radius at least as large');
+  const zero = frequency(stack, 0),
+    out = new Float64Array(stack.length);
+  let total = 0;
+  for (let k = 0.002; k < 80; k *= 1.03) {
+    const weight = ((besselJ1(k * illuminated) * besselJ1(k * aperture)) / k) * (k * 0.03),
+      at = frequency(stack, k);
+    total += weight;
+    for (let i = 0; i < out.length; i++) out[i] += (weight * at[i]) / zero[i];
+  }
+  return out.map((v) => v / total);
+}
+/**
+ * Total diffuse reflectance of skin at each of `skinWavelengths`, its surface sheen left out. With an `instrument`,
+ * what that spectrophotometer reads: the exact transport times the share its port collects (`SkinInstrument`).
+ */
+export function skinReflectance(physiology?: SkinPhysiology, instrument?: SkinInstrument): Float64Array {
+  const stack = layers(physiology),
+    total = transport(stack);
+  if (instrument === undefined) return total;
+  const share = portShare(stack, instrument);
+  return total.map((v, i) => v * share[i]);
 }
 /**
  * The skin's frequency profile in linear sRGB at `k` rad/mm, each colour divided by its total: 1 at 0, falling as the
@@ -263,4 +419,170 @@ export function skinProfileOf(physiology?: SkinPhysiology): [number, number, num
   return variances
     .map((v, j): [number, number, number, number] => [v, weights[0][j], weights[1][j], weights[2][j]])
     .filter(([, r, g, b]) => r + g + b > 0);
+}
+
+// The colour: exact transport through the three layers by adding and doubling. Matrices act on fluxes, entry [i][j] the
+// flux leaving in direction i per unit of flux arriving from direction j, both cosines from the quadrature below.
+const index = 1.4,
+  critical = Math.sqrt(1 - 1 / (index * index));
+const legendre = (x: number, count: number) => {
+  const p = [1, x];
+  for (let l = 2; l < count; l++) p.push(((2 * l - 1) * x * p[l - 1] - (l - 1) * p[l - 2]) / l);
+  return p.slice(0, count);
+};
+/** Gauss nodes on (0, critical) and Gauss-Radau nodes on (critical, 1], whose last node is the normal itself. */
+const quadrature = (() => {
+  const half = 5,
+    mu: number[] = [],
+    weight: number[] = [];
+  for (let i = 1; i <= half; i++) {
+    let t = Math.cos((Math.PI * (i - 0.25)) / (half + 0.5)),
+      slope = 1;
+    for (let k = 0; k < 50; k++) {
+      const p = legendre(t, half + 1);
+      slope = (half * (t * p[half] - p[half - 1])) / (t * t - 1);
+      t -= p[half] / slope;
+    }
+    mu.push((critical * (t + 1)) / 2);
+    weight.push(critical / ((1 - t * t) * slope * slope));
+  }
+  // Radau on [-1, 1] with +1 fixed: the other nodes are the roots of (P[n-1] - P[n]) / (1 - t), found by bisection.
+  const span = (1 - critical) / 2,
+    f = (t: number) => {
+      const p = legendre(t, half + 1);
+      return (p[half - 1] - p[half]) / (1 - t);
+    };
+  for (let k = 0; k < 4000; k++) {
+    let lo = -1 + (2 * k) / 4001,
+      hi = -1 + (2 * (k + 1)) / 4001;
+    if (f(lo) * f(hi) > 0) continue;
+    for (let s = 0; s < 60; s++) {
+      const m = (lo + hi) / 2;
+      if (f(lo) * f(m) <= 0) hi = m;
+      else lo = m;
+    }
+    const p = legendre(hi, half);
+    mu.push(critical + span * (hi + 1));
+    weight.push((span * (1 + hi)) / (half * half * p[half - 1] * p[half - 1]));
+  }
+  mu.push(1);
+  weight.push((span * 2) / (half * half));
+  return { mu, weight };
+})();
+const size = quadrature.mu.length,
+  terms = 2 * size,
+  basis = quadrature.mu.map((m) => legendre(m, terms));
+type Matrix = Float64Array;
+function product(a: Matrix, b: Matrix): Matrix {
+  const c = new Float64Array(size * size);
+  for (let i = 0; i < size; i++)
+    for (let k = 0; k < size; k++) {
+      const v = a[i * size + k];
+      for (let j = 0; j < size; j++) c[i * size + j] += v * b[k * size + j];
+    }
+  return c;
+}
+/** (I - a)^-1 b for b of `cols` columns, by Gauss-Jordan elimination with partial pivoting. */
+function solve(a: Matrix, b: Matrix, cols = size): Matrix {
+  const m = Float64Array.from(a, (v, i) => (i % (size + 1) === 0 ? 1 : 0) - v),
+    x = Float64Array.from(b);
+  for (let p = 0; p < size; p++) {
+    let top = p;
+    for (let r = p + 1; r < size; r++) if (Math.abs(m[r * size + p]) > Math.abs(m[top * size + p])) top = r;
+    if (top !== p) {
+      for (let c = 0; c < size; c++) [m[p * size + c], m[top * size + c]] = [m[top * size + c], m[p * size + c]];
+      for (let c = 0; c < cols; c++) [x[p * cols + c], x[top * cols + c]] = [x[top * cols + c], x[p * cols + c]];
+    }
+    const pivot = m[p * size + p];
+    for (let r = 0; r < size; r++) {
+      const f = r === p ? 0 : m[r * size + p] / pivot;
+      if (f === 0) continue;
+      for (let c = p; c < size; c++) m[r * size + c] -= f * m[p * size + c];
+      for (let c = 0; c < cols; c++) x[r * cols + c] -= f * x[p * cols + c];
+    }
+  }
+  for (let r = 0; r < size; r++) for (let c = 0; c < cols; c++) x[r * cols + c] /= m[r * size + r];
+  return x;
+}
+const anisotropy = (w: number) => 0.62 + 0.00029 * w;
+/**
+ * Reflection and transmission of a layer of reduced scattering `scatter` and absorption `absorb` (1 / mm), `depth` mm
+ * deep (Infinity for a half-space), at wavelength `w`: Henyey-Greenstein scattering scaled by delta-M, started from a
+ * layer 1e-5 deep in single scattering and doubled.
+ */
+function layerMatrices({ absorb, scatter }: Layer, depth: number, w: number): [Matrix, Matrix] {
+  const g = anisotropy(w),
+    cut = g ** terms,
+    // The true scattering is scatter / (1 - g); delta-M moves the forward peak, a share `cut` of it, into the beam.
+    s = (scatter / (1 - g)) * (1 - cut),
+    albedo = s / (s + absorb),
+    moments = Array.from({ length: terms }, (_, l) => (2 * l + 1) * ((g ** l - cut) / (1 - cut))),
+    phase = (i: number, j: number, back: boolean) =>
+      moments.reduce((sum, c, l) => sum + c * basis[i][l] * basis[j][l] * (back && l % 2 ? -1 : 1), 0),
+    tau = depth * (s + absorb),
+    steps = tau === Infinity ? 0 : Math.max(0, Math.ceil(Math.log2(tau / 1e-3))),
+    thin = tau === Infinity ? 1e-3 : tau / 2 ** steps;
+  let r = new Float64Array(size * size),
+    t = new Float64Array(size * size);
+  for (let i = 0; i < size; i++)
+    for (let j = 0; j < size; j++) {
+      const share = (quadrature.weight[i] * albedo * thin) / (2 * quadrature.mu[j]);
+      r[i * size + j] = share * phase(i, j, true);
+      t[i * size + j] = share * phase(i, j, false) + (i === j ? 1 - thin / quadrature.mu[i] : 0);
+    }
+  // Two equal layers: R' = R + T (I - R R)^-1 R T and T' = T (I - R R)^-1 T.
+  const both = new Float64Array(2 * size * size);
+  for (let step = 0; tau === Infinity ? step < 90 : step < steps; step++) {
+    const rt = product(r, t);
+    for (let i = 0; i < size; i++)
+      for (let j = 0; j < size; j++) {
+        both[i * 2 * size + j] = rt[i * size + j];
+        both[i * 2 * size + size + j] = t[i * size + j];
+      }
+    const x = solve(product(r, r), both, 2 * size),
+      next = new Float64Array(size * size);
+    for (let i = 0; i < size; i++)
+      for (let k = 0; k < size; k++) {
+        const v = t[i * size + k];
+        for (let j = 0; j < size; j++) {
+          r[i * size + j] += v * x[k * 2 * size + j];
+          next[i * size + j] += v * x[k * 2 * size + size + j];
+        }
+      }
+    t = next;
+    if (tau === Infinity && t.every((v) => Math.abs(v) < 1e-7)) break;
+  }
+  return [r, t];
+}
+const fresnel = (mu: number) => {
+  const sine = Math.sqrt(1 - mu * mu) * index;
+  if (sine >= 1) return 1;
+  const out = Math.sqrt(1 - sine * sine),
+    s = (index * mu - out) / (index * mu + out),
+    p = (mu - index * out) / (mu + index * out);
+  return (s * s + p * p) / 2;
+};
+const inside = quadrature.mu.map(fresnel),
+  normal = ((index - 1) / (index + 1)) ** 2;
+/** Diffuse reflectance of the skin at each wavelength: a normal beam enters, its mirror reflection left out. */
+function transport(stack: ReturnType<typeof layers>): Float64Array {
+  const top = new Float64Array(size * size);
+  inside.forEach((v, i) => (top[i * size + i] = v));
+  return Float64Array.from(stack, (l, k) => {
+    const w = skinWavelengths[k],
+      [r1, t1] = layerMatrices(l.epidermis, epidermis, w),
+      [rp, tp] = layerMatrices(l.papillary, papillary, w),
+      [rd] = layerMatrices(l.dermis, Infinity, w),
+      // Down through a layer, back from what lies under it with every bounce between them, up again: the papillary
+      // dermis over the dermis, then the epidermis over both.
+      under = product(tp, solve(product(rd, rp), product(rd, tp))),
+      r2 = rp.map((v, i) => v + under[i]),
+      back = product(t1, solve(product(r2, r1), product(r2, t1))),
+      r = r1.map((v, i) => v + back[i]),
+      beam = new Float64Array(size * size);
+    beam[(size - 1) * size] = 1 - normal;
+    // Light coming up is partly reflected back down by the surface, again and again.
+    const up = solve(product(r, top), product(r, beam));
+    return inside.reduce((sum, v, i) => sum + (1 - v) * up[i * size], 0);
+  });
 }

@@ -1699,6 +1699,70 @@ the ColorChecker skin patches' manufacturer sRGB (McCamy, Marcus and Davidson 19
 (a source at depth z sends 1/2 exp(-|z| sqrt(sigma_tr^2 + k^2)) of its light through a plane) was derived here from the
 point-source diffusion Green function. No companion code or engine source was read.
 
+### Skin colour from exact transport (materials, 2026-11-29)
+
+Read for the colour fix in `packages/materials/src/skin-spectrum.ts` and its test: Jacques, "Skin Optics" (Oregon
+Medical Laser Center News, January 1998, https://omlc.org/news/jan98/skinoptics.html), for the source of the
+bloodless-skin baseline (unpublished bloodless rat skin); Jacques, "Optical properties of biological tissues: a review"
+(Physics in Medicine and Biology 58, R37, 2013, https://doi.org/10.1088/0031-9155/58/11/R37) and its Tables 2 and 3
+(https://omlc.org/news/dec14/Jacques_PMB2013/), for the chromophore-sum absorption, the dermis water fraction of
+Choudhury et al. 2010 and the average skin scattering; Jonasson, Fredriksson, Bergstrand, Ostgren, Larsson and
+Stromberg, "Absorption and reduced scattering coefficients in epidermis and dermis from a Swedish cohort study"
+(Journal of Biomedical Optics 28(11), 115001, 2023, https://doi.org/10.1117/1.JBO.28.11.115001), for the in vivo
+dermal absorption at 600 to 700 nm; van de Hulst, *Multiple Light Scattering* (1980) and Prahl, "The
+adding-doubling method" (in Welch and van Gemert, *Optical-Thermal Response of Laser-Irradiated Tissue*, 1995), for
+adding and doubling; Wiscombe, "The delta-M method" (Journal of the Atmospheric Sciences 34, 1408, 1977); van Gemert,
+Jacques, Sterenborg and Star, "Skin optics" (IEEE Transactions on Biomedical Engineering 36(12), 1146, 1989), for
+g = 0.62 + 0.00029 lambda; Chandrasekhar, *Radiative Transfer* (1950), for the H-function used to check the transport;
+Aliaga et al., "Estimation of spectral biophysical skin properties from captured RGB albedo" (arXiv 2201.10695, 2022)
+and Donner, Weyrich, d'Eon, Ramamoorthi and Rusinkiewicz, "A layered, heterogeneous reflectance model for acquiring
+and rendering human skin" (SIGGRAPH Asia 2008), for other spectral skin models (Monte Carlo in place of diffusion;
+epidermal hemoglobin, carotene and an absorbing interface). Data: water absorption (Pope and Fry 1997; Segelstein 1981),
+the NIST skin spectra (Cooksey, Allen and Tsai 2017) and the skin colour means of Xiao et al. 2017 (THIRD-PARTY-NOTICES.md).
+The quadrature (Gauss below the critical angle, Gauss-Radau above it), the thin-layer start and the Monte Carlo used to
+measure the diffusion error were written here from those descriptions. No companion code or engine source was read.
+
+For every skin tone and the `skinTones` presets: Lu, Xiao, Pointer et al., "The International Skin Spectra Archive (ISSA):
+a multicultural human skin phenotype and colour spectra collection" (Scientific Data 12, 487, 2025,
+https://doi.org/10.1038/s41597-025-04857-5; data https://doi.org/10.6084/m9.figshare.28228571.v4, CC BY 4.0), for
+15,256 measured spectra of eight ethnic groups; Chardon, Cretois and Hourseau, "Skin colour typology and suntanning
+pathways" (International Journal of Cosmetic Science 13, 191, 1991) and Del Bino and Bernerd, "Variations in skin
+colour and the biological consequences of ultraviolet radiation exposure" (British Journal of Dermatology 169 S3, 33,
+2013), for the individual typology angle and its six groups; Solis, Guemez and Campos Vazquez, "Skin Tone and
+Inequality of Economic Outcomes in Mexico" (El Colegio de Mexico, PRODER working paper 8, 2023,
+https://discriminacion.colmex.mx/wp-content/uploads/2023/06/Working-Paper-8-.pdf), for the colorimeter ITA of Mexican
+adults (median 15.4 degrees); Donner et al. 2008 (above), Table 1, for the ranges of melanin, blend and dermal blood,
+and Jacques 2013, Table 3, for in vivo skin oxygen saturation (39% to 99%). de Rigal et al., "The effect of age on
+skin color and color heterogeneity in four ethnic groups" (Skin Research and Technology 16, 168, 2010), with a
+Mexican group, was found but is not open, so it was not used. The group means and the least-squares fits that give
+the presets were computed here.
+
+For the three-layer fix (melanin only in a thin epidermis, so a dark tone is mostly eumelanin as measured):
+Sandby-Moller, Poulsen and Wulf, "Epidermal thickness at different body sites: relationship to age, gender,
+pigmentation, blood content, skin type and smoking habits" (Acta Dermato-Venereologica 83, 410, 2003,
+https://doi.org/10.1080/00015550310015419), for a 18.3 um stratum corneum over a 56.6 um cellular epidermis on the
+forearm; Jonasson et al. 2023 (above), for the in vivo epidermis thickness (median 0.063 mm), blood fraction (median
+1.1%) and oxygen saturation (median 50%, quartiles 41% and 60%); Del Bino, Ito, Sok et al., "Chemical analysis of
+constitutive pigmentation of human epidermis reveals constant eumelanin to pheomelanin ratio" (Pigment Cell and
+Melanoma Research 28, 707, 2015, https://doi.org/10.1111/pcmr.12410), for about 74% eumelanin and 26% pheomelanin at
+every typology angle; Krishnaswamy and Baranoski, "A biophysically-based spectral model of light interaction with
+human skin" (Computer Graphics Forum 23(3), 331, 2004), for the papillary dermis as its own bloodless scattering layer;
+Zonios, Dimou, Bassukas et al., "Melanin absorption spectroscopy: new method for noninvasive skin investigation and
+melanoma detection" (Journal of Biomedical Optics 13(1), 014017, 2008), for the apparent melanin slope that a fit
+spread through the whole tissue picks up. For the instruments the measurements came from: the ISSA paper's Technical
+Validation (above), for its Konica Minolta CM-2600d and CM-700d (d/8, specular included, 3 mm and 8 mm apertures),
+their short-term repeatability (within 0.40 delta E*ab) and the mean difference between the two apertures (2.48 and
+3.04 delta E*ab); Cooksey, Allen and Tsai 2017 (above), for the NIST 8/h sphere, 25 mm port and its expanded
+uncertainty (0.0048, k = 2); Lagouvardos, Spyropoulou, Polyzois et al., "Perceptibility and acceptability thresholds
+of simulated facial skin color differences" (Journal of Prosthodontic Research 62, 503, 2018,
+https://doi.org/10.1016/j.jpor.2018.07.005), for the facial skin thresholds (1.5 and 1.8 delta E*ab). The share of the
+light that a read spot of radius a inside a lit spot of radius b collects, 2 (b / a) times the integral of
+J1(k a) J1(k b) F(k) / k over k with F the frequency profile over its value at 0 (the overlap of two discs in the
+Hankel domain), was derived here; Konica Minolta's CM-2600d specification gives its 8 mm aperture's spots (8 mm read,
+11 mm lit). The diffusion path takes the top 0.25 mm as one slab of mean absorption, since a point source a transport
+mean free path deep falls below layers that thin. Colour: CIE 1931 2 degree observer and D65 (CIE datasets, CC BY-SA
+4.0, THIRD-PARTY-NOTICES.md). No companion code or engine source was read.
+
 ### Blinking (humans, 2026-11-29)
 
 Read for `packages/humans/src/blink.ts`: Casse, Sauvage, Adenis and Robert, "Videonystagmography to assess blinking"
@@ -21683,8 +21747,6 @@ Ivan E. Sutherland and Gary W. Hodgman (1974), *Reentrant polygon clipping*, des
 Randall J. LeVeque (2002), *Finite Volume Methods for Hyperbolic Problems*, Chapter 7, distinguishes values extended for boundary sampling from the interior finite control-volume inventory. We applied that distinction to the existing finite mobile bed exchange. Border-height continuation remains available to ordinary bed queries. The mobile sediment exchange uses the actual grid footprint, checks mass on both sides of that footprint and continues Lagrangian transport past the edge. [Boundary conditions and ghost cells](https://www.cambridge.org/core/books/abs/finite-volume-methods-for-hyperbolic-problems/boundary-conditions-and-ghost-cells/F58B1DB56E1EACAA73EFDF1C315BA010)
 
 For several writers, the bed owner applies the finite-inventory constraint to their combined demand at each vertex. Each writer receives its fraction of that cut and converts metres to dry mass with the same triangular vertex area and packed density used for its request. Where demand exceeds inventory, sharing proportionally preserves the supplied rates without depending on which writer was added first. The receipt and pending parcels are part of the world snapshot. The coupling check closes the terrain, in-transit and parcel volumes over an exposed vertex, a bedrock-limited vertex, deposition, a rejected callback and seek.
-
-Tor Nordam, Synnøve Lofthus and Odd Gunnar Brakstad (2020), *Modelling biodegradation of crude oil components at low temperatures*, treat oil as components with distinct first-order losses. Deborah P. French McCay (2004), *Oil spill impact modeling: development and validation*, also reports different rates by compartment. The tracer applies one exact exponential per submerged source component, with the transformed mass retained in its world ledger. For the two-component Arctic comparison, the fit minimizes squared residuals to the three September means in McFarlin, Perkins, Field and Leigh (2018), *Biodegradation of Crude Oil and Corexit 9500 in Arctic Seawater*. For each candidate rate, the reactive fraction is the least-squares scalar for the corresponding unit-mass loss curve. The October collection and its triplicate scatter are held out. Both collections use autoclaved controls to account for abiotic losses. [Component study](https://doi.org/10.1016/j.chemosphere.2020.126836) · [Oil fate model](https://doi.org/10.1897/03-382) · [Experiment](https://doi.org/10.3389/fmicb.2018.01788)
 
 The accepted tail momentum comes from M. J. Lighthill (1971), *Large-amplitude elongated-body theory of fish locomotion*, through the existing SwimSolver field. The depth-averaged receiver uses the momentum-conserving spread described by C. S. Peskin (2002), *The immersed boundary method*, Section 5. A tracer in the periodic test cell should travel by the time integral of the swim impulse divided by the cell's water mass. This is a conservation and transport check. [Lighthill](https://doi.org/10.1098/rspb.1971.0085) · [Peskin](https://doi.org/10.1017/S0962492902000077)
 

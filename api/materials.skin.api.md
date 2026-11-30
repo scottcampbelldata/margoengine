@@ -16,6 +16,11 @@ export type SkinDiffusion = SkinGaussians | SkinBurley;
 
 export type SkinGaussians = readonly (readonly [number, number, number, number])[];
 
+export interface SkinInstrument {
+    aperture: number;
+    illuminated?: number;
+}
+
 export interface SkinOptions extends SkinPhysiology {
     unitsPerMeter?: number;
     thickness?: number;
@@ -38,6 +43,8 @@ export interface SkinPhysiology {
     hemoglobin?: number;
     oxygenation?: number;
 }
+
+export type SkinTone = 'veryLight' | 'light' | 'intermediate' | 'tan' | 'brown' | 'dark';
 
 export function besselK0(x: number): number;
 
@@ -63,7 +70,7 @@ export function skinProfileOf(physiology?: SkinPhysiology): [number, number, num
 
 export const skinPublishedProfile: SkinGaussians;
 
-export function skinReflectance(physiology?: SkinPhysiology): Float64Array;
+export function skinReflectance(physiology?: SkinPhysiology, instrument?: SkinInstrument): Float64Array;
 
 export const skinRoughness: {
     readonly nose: number;
@@ -73,6 +80,8 @@ export const skinRoughness: {
 };
 
 export function skinTable(size?: number, profile?: SkinDiffusion): Float32Array;
+
+export const skinTones: Readonly<Record<SkinTone, Readonly<Required<SkinPhysiology>>>>;
 
 export function skinTransmittance(depth: number, profile?: SkinDiffusion): [number, number, number];
 

@@ -352,6 +352,42 @@ from 380 to 780 nm, taken unchanged from Scott Prahl's "Tabulated Molar Extincti
 N. Kollias), retrieved 2026-11-18. Measured physical data, used with attribution; the page states no licence terms. No
 program code is included.
 
+## Water absorption and measured skin spectra (materials skin, 2026-11-29)
+
+packages/materials/src/skin-spectrum.ts holds the absorption coefficient of pure water every 20 nm from 380 to 780 nm:
+to 720 nm from R. M. Pope and E. S. Fry, "Absorption spectrum (380-700 nm) of pure water. II. Integrating cavity
+measurements", Applied Optics 36(33), 8710-8723, 1997, and above it from D. J. Segelstein, "The complex refractive
+index of water", M.S. thesis, University of Missouri-Kansas City, 1981, both as tabulated by the Oregon Medical Laser
+Center (https://omlc.org/spectra/water/), resampled by straight lines, retrieved 2026-11-29. Measured physical data, used
+with attribution; the pages state no licence terms.
+
+packages/materials/test/skin-measured.test.js holds, as test data: five of the 100 inner-forearm reflectance spectra of
+C. C. Cooksey, D. W. Allen and B. K. Tsai, "Reference Data Set of Human Skin Reflectance", Journal of Research of NIST
+122, 26, 2017 (https://doi.org/10.6028/jres.122.026, data https://doi.org/10.18434/M38597), subjects 42, 14, 88, 30 and
+23, resampled every 20 nm from 400 to 720 nm, with their CIELAB computed here from the CIE 1931 observer and D65; US
+government work, public domain in the United States (https://www.nist.gov/open/license), retrieved 2026-11-29; and the
+mean Caucasian skin colour (L* 60.5, a* 9.0, b* 14.6) from Table 2 of K. Xiao, J. M. Yates, F. Zardawi et al.,
+"Characterising the variations in ethnic skin colours: a new calibrated data base for human skin", Skin Research and
+Technology 23(1), 21-29, 2017 (https://eprints.whiterose.ac.uk/id/eprint/100718/), measured values used with attribution.
+
+packages/materials/test/skin-measured.test.js and the `skinTones` presets in packages/materials/src/skin-spectrum.ts
+also hold group means computed here from the International Skin Spectra Archive: Y. Lu, K. Xiao, M. Pointer et al., "The
+International Skin Spectra Archive (ISSA): a multicultural human skin phenotype and colour spectra collection", Scientific
+Data 12, 487, 2025 (https://doi.org/10.1038/s41597-025-04857-5), data https://doi.org/10.6084/m9.figshare.28228571.v4
+(file ISSA_17_Jan_2025_Yan_Lu.xlsx), licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), retrieved
+2026-11-29. Changed: the cheek and inner-arm records were grouped by ethnicity and by individual typology angle, their
+spectra averaged every 10 nm from 400 to 700 nm and their CIELAB (the archive's own D65 values) averaged; the model's
+fitted physiologies are ours. No program code is included.
+
+packages/materials/src/skin-spectrum.ts and packages/materials/test/skin-measured.test.js hold the CIE 1931 2 degree
+standard observer colour-matching functions and the CIE standard illuminant D65 relative spectral power distribution,
+from CIE, "CIE 1931 colour-matching functions, 2 degree observer" (https://doi.org/10.25039/CIE.DS.xvudnb9b, file
+CIE_xyz_1931_2deg.csv) and CIE, "CIE standard illuminant D65" (https://doi.org/10.25039/CIE.DS.hjfjmt59, file
+CIE_std_illum_D65.csv), licensed CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/), retrieved 2026-11-29.
+Changed: the source records sampled every 4 nm from 380 to 780 nm (the model) and every 5 nm from 380 to 780 nm (the
+test), rounded to five significant figures. The sampled tables are shared under the same licence. No program code is
+included.
+
 ## Measured tennis-ball bounces (physics rigid validation, 2026-11-27)
 
 packages/physics/tests/rigid-materials.test.js holds, as test data, measured values from R. Cross, "Measurements of the
@@ -829,8 +865,6 @@ Its figures, PDF, fitted curves and software are absent from the package.
 ### SEA-15 Troll Sierra oil evaporation samples
 
 `packages/physics/tests/coupling/tracers.test.js` transcribes five offshore oil residue measurements and separate lab distillation and wind scalars from SINTEF's *Development of Data Sets from Experimental Oil Spills for OWM Algorithm and Model Testing and Validation*, OCS Study MMS 2005-020, Task 7, Tables 5.2, 5.4 and 5.5. These are measured facts from the public report. The PDF, figures and model implementation are absent. [BOEM report](https://www.boem.gov/newsroom/2005020)
-
-The same test file transcribes the October whole-oil biodegradation means and sample standard deviations from Table 1 of Kelly M. McFarlin, Matt J. Perkins, Jennifer A. Field and Mary B. Leigh, *Biodegradation of Crude Oil and Corexit 9500 in Arctic Seawater* (2018). Only the numeric values are used. The September means supply two fitted component parameters. The article is licensed CC BY. [Article and licence](https://doi.org/10.3389/fmicb.2018.01788)
 
 The SEA-15 tail wake limits cite two observed ring propagation speeds from B. P. Epps and A. H. Techet (2007), *Impulse generated during unsteady maneuvering of swimming fish*, Table 1. The article is copyright Springer and is available as an author-hosted copy. Only factual values are used. No article content or illustrations are included. [Article](https://doi.org/10.1007/s00348-007-0401-4)
 
