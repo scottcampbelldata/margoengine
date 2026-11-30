@@ -199,6 +199,7 @@ export interface SpoilField {
         readonly fines: number;
         readonly offGrid: number;
         readonly fallback: number;
+        readonly settled?: number;
     };
 }
 
@@ -227,6 +228,8 @@ export function lowSpeedCrater(diameter: number, density: number, speed: number,
 export function moundFallback(burial: number, radius: number, slope?: number): number;
 
 export function moundSpeed(radius: number, gravity: number, slope?: number): number;
+
+export function settleSpoil(field: SpoilField, height: (x: number, z: number) => number, repose: number): SpoilField;
 
 export function ventShare(ground: CraterGround, reach: number): number;
 

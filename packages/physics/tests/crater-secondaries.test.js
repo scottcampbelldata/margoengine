@@ -13,6 +13,7 @@ import {
   ejectaBlocks,
   ejectaSpeed,
   ejectaSpoil,
+  settleSpoil,
   IMPACT_GROUNDS,
   impactCrater,
   LOW_SPEED_GROUNDS,
@@ -299,4 +300,57 @@ test('nothing piles up at the reach: nothing is thrown from the vent, whose moun
   // No missile is faster than the reach allows: every block lands within it on the flat.
   for (const b of ejectaBlocks(fauld, ground, { smallest: 0.25 }))
     assert.ok(Math.hypot(...blockLanding(b, [0, 0], () => 0).at) <= THROW_REACH * R + 1e-6);
+});
+
+test('the spoil settles: none rests on ground steeper than its repose, and what leaves the walls reaches the floor', () => {
+  // A bowl 50 m across its rim and 30 m deep (walls up to 50 degrees) with spoil spread evenly over it, settled at wet
+  // clay's 25.5 degree repose (LOW_SPEED_GROUNDS.wetClay, the final wall of Pre-Gondola I Bravo's crater in Bearpaw clay
+  // shale, Fleming et al. 1970). Clods on the walls stayed where they landed, stuck to slopes no clod holds on.
+  const R = 50,
+    D = 30,
+    bowl = (x, z) => {
+      const r = Math.hypot(x, z);
+      return r < R ? -D * (1 - (r * r) / (R * R)) : 0;
+    },
+    columns = 24,
+    cell = 5,
+    bins = 2,
+    cells = columns * columns,
+    field = {
+      columns,
+      rows: columns,
+      cell,
+      origin: [-60, -60],
+      sizes: [0.25, 0.5, 1],
+      mass: new Float64Array(cells).fill(10),
+      counts: new Float64Array(cells * bins).fill(3),
+      launch: new Float64Array(2 * cells).fill(1),
+      ledger: { ejected: 0, coherent: 0, spoil: 10 * cells * cell * cell, fines: 0, offGrid: 0, fallback: 0 },
+    },
+    repose = LOW_SPEED_GROUNDS.wetClay.repose,
+    settled = settleSpoil(field, bowl, repose),
+    steep = (i) => {
+      const x = -60 + ((i % columns) + 0.5) * cell,
+        z = -60 + (Math.floor(i / columns) + 0.5) * cell,
+        h = cell / 2;
+      return Math.hypot((bowl(x + h, z) - bowl(x - h, z)) / cell, (bowl(x, z + h) - bowl(x, z - h)) / cell) > Math.tan(repose);
+    },
+    kg = (f, keep) => f.mass.reduce((a, m, i) => a + (keep(i) ? m * cell * cell : 0), 0);
+  // No spoil rests on a steep cell; what left the steep cells is what the ledger says moved, and it all landed on the
+  // flatter ones (the bowl has no edge it could leave by, so none went off the grid).
+  assert.equal(kg(settled, steep), 0);
+  const left = kg(field, steep),
+    gained = kg(settled, (i) => !steep(i)) - kg(field, (i) => !steep(i));
+  assert.ok(left > 0 && Math.abs(settled.ledger.settled - left) < 1e-9 * left, `${settled.ledger.settled} against ${left}`);
+  assert.ok(Math.abs(gained - left) < 1e-9 * left && settled.ledger.offGrid === 0);
+  assert.equal(settled.counts.reduce((a, n) => a + n, 0), field.counts.reduce((a, n) => a + n, 0));
+  // The floor (within 15 m of the centre) holds more than it was given: the walls' spoil reached it.
+  const floor = (i) => Math.hypot(-60 + ((i % columns) + 0.5) * cell, -60 + (Math.floor(i / columns) + 0.5) * cell) < 15;
+  assert.ok(kg(settled, floor) > 2 * kg(field, floor));
+  // The field given is left as it was; a repose out of range is refused.
+  assert.ok(field.mass.every((m) => m === 10));
+  assert.throws(
+    () => settleSpoil(field, bowl, 2),
+    (e) => e.code === 'unsupported',
+  );
 });

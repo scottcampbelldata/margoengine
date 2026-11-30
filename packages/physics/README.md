@@ -12523,6 +12523,10 @@ console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1))
 ```
 
 `ejectaSpoil(crater, ground, options)` gives where the rest of the fragments land: those from `smallest` up that no missile takes break where they land and lie as spoil. It samples them by mass from the same sizes, launch, reach and landing (on `height`, round `centre`) and gathers them on a grid of `cell` m (R / 8) out to the reach: mass per area and the expected fragments in each of `bins` (8) log-spaced size bins, from `samples` (50,000) samples. Its `ledger` closes to rounding: ejected = coherent (the missiles as `ejectaBlocks` draws them) + spoil + fines (finer than `smallest`, the blanket's), and spoil + fallback = on the grid + `offGrid`. The fallback (`ledger.fallback`, the mound's ground by `craterSize`'s fallback share) lies inside the crater. `launch` holds where each cell's spoil left the ground, for its colour. Draw it with `drawSpoil` of `@margoengine/vfx/debris`.
+`settleSpoil(field, height, repose)` settles it on the ground as it stands: a cell steeper than `repose` (radians; wet
+clay's 25.5 degrees is `LOW_SPEED_GROUNDS.wetClay.repose`) sends its mass, counts and launch points down the steepest way,
+cell to cell, to the first cell no steeper (the steepest a heap of the loose material stands at), so a crater's
+walls shed their clods to its benches and floor; `ledger.settled` holds what moved and the ledger still closes.
 
 ```ts
 import { CRATER_GROUNDS, craterSize, ejectaSpoil } from '@margoengine/physics/crater';

@@ -64,6 +64,8 @@ export interface SpoilField {
     readonly fines: number;
     readonly offGrid: number;
     readonly fallback: number;
+    /** What `settleSpoil` moved down slopes steeper than its repose, kg (0 before it). */
+    readonly settled?: number;
   };
 }
 
@@ -193,5 +195,122 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
     counts,
     launch,
     ledger: { ejected, coherent: coherentMass, spoil, fines, offGrid, fallback: fellBack },
+  };
+}
+
+/**
+ * The spoil settled on the ground it landed on: clods and fragments on ground steeper than their angle of repose do not
+ * stay there but roll and slide down until the slope falls below it, onto the benches and the floor (the angle of
+ * repose is the steepest a heap of the loose material stands at; wet clay's, 25.5 degrees, is LOW_SPEED_GROUNDS.wetClay's,
+ * Pre-Gondola I Bravo's final wall). Each cell of `field` whose ground, `height` at its centre by
+ * central differences over half a cell, is steeper than `repose` (radians) sends its mass, its fragment counts and its
+ * launch points along the steepest way down, cell to cell (D8), to the first cell no steeper than repose, or to a cell
+ * with no lower neighbour, or off the grid (`offGrid`). Mass is moved, never made or lost: the ledger's `settled` holds
+ * what moved, and spoil + fallback = on the grid + offGrid still. Returns a new field; `field` is left as it was.
+ * @throws MargoError for a repose outside (0, pi/2) or a height that is not finite on the grid.
+ * @example
+ * const settled = settleSpoil(spoil, (x, z) => ground(x, z), LOW_SPEED_GROUNDS.wetClay.repose);
+ */
+export function settleSpoil(
+  field: SpoilField,
+  height: (x: number, z: number) => number,
+  repose: number,
+): SpoilField {
+  if (!(repose > 0 && repose < Math.PI / 2))
+    throw craterError(`settleSpoil repose is an angle in (0, pi/2) radians (got ${repose}); pass the ground's.`);
+  const { columns, rows, cell, origin } = field,
+    cells = columns * rows,
+    bins = field.sizes.length - 1,
+    limit = Math.tan(repose),
+    h = 0.5 * cell,
+    centreX = (c: number) => origin[0] + (c + 0.5) * cell,
+    centreZ = (r: number) => origin[1] + (r + 0.5) * cell,
+    ground = new Float64Array(cells),
+    steep = new Uint8Array(cells);
+  for (let i = 0; i < cells; i++) {
+    const c = i % columns,
+      r = (i - c) / columns,
+      x = centreX(c),
+      z = centreZ(r),
+      here = height(x, z),
+      gx = (height(x + h, z) - height(x - h, z)) / (2 * h),
+      gz = (height(x, z + h) - height(x, z - h)) / (2 * h);
+    if (![here, gx, gz].every(Number.isFinite))
+      throw craterError(`settleSpoil needs a finite ground height on the grid (not at ${x}, ${z}); pass one.`);
+    ground[i] = here;
+    steep[i] = Math.hypot(gx, gz) > limit ? 1 : 0;
+  }
+  // Each steep cell's way down: its steepest lower neighbour, -1 off the grid (a neighbour past the edge), -2 none lower.
+  const next = new Int32Array(cells).fill(-2);
+  for (let i = 0; i < cells; i++) {
+    if (!steep[i]) continue;
+    const c = i % columns,
+      r = (i - c) / columns;
+    let steepest = 0,
+      to = -2;
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        if (!dc && !dr) continue;
+        const cc = c + dc,
+          rr = r + dr,
+          inside = cc >= 0 && cc < columns && rr >= 0 && rr < rows,
+          level = inside ? ground[cc + rr * columns]! : height(centreX(cc), centreZ(rr)),
+          // The drop over the distance to the neighbour's centre: the steepest way down, not merely the lowest cell.
+          drop = (ground[i]! - level) / (cell * Math.hypot(dc, dr));
+        if (drop > steepest) {
+          steepest = drop;
+          to = inside ? cc + rr * columns : -1;
+        }
+      }
+    next[i] = to;
+  }
+  const mass = Float64Array.from(field.mass),
+    counts = Float64Array.from(field.counts),
+    launch = new Float64Array(2 * cells),
+    area = cell * cell;
+  // The launch points as kg-weighted sums while they move, divided back at the end.
+  for (let i = 0; i < cells; i++) {
+    const kg = mass[i]! * area;
+    launch[2 * i] = kg > 0 ? kg * field.launch[2 * i]! : 0;
+    launch[2 * i + 1] = kg > 0 ? kg * field.launch[2 * i + 1]! : 0;
+  }
+  let settled = 0,
+    offGrid = field.ledger.offGrid;
+  for (let i = 0; i < cells; i++) {
+    if (!steep[i] || !(mass[i]! > 0) || next[i] === -2) continue;
+    // Follow the way down to rest: a cell no steeper than repose, a cell with none lower, or off the grid.
+    let at = i,
+      guard = 0;
+    while (at >= 0 && steep[at] && next[at]! !== -2 && guard++ < cells) at = next[at]!;
+    if (at === i) continue;
+    const kg = mass[i]! * area;
+    settled += kg;
+    mass[i] = 0;
+    if (at < 0) {
+      offGrid += kg;
+      for (let k = 0; k < bins; k++) counts[i * bins + k] = 0;
+      launch[2 * i] = launch[2 * i + 1] = 0;
+      continue;
+    }
+    mass[at]! += kg / area;
+    for (let k = 0; k < bins; k++) {
+      counts[at * bins + k]! += counts[i * bins + k]!;
+      counts[i * bins + k] = 0;
+    }
+    launch[2 * at]! += launch[2 * i]!;
+    launch[2 * at + 1]! += launch[2 * i + 1]!;
+    launch[2 * i] = launch[2 * i + 1] = 0;
+  }
+  for (let i = 0; i < cells; i++) {
+    const kg = mass[i]! * area;
+    launch[2 * i] = kg > 0 ? launch[2 * i]! / kg : Number.NaN;
+    launch[2 * i + 1] = kg > 0 ? launch[2 * i + 1]! / kg : Number.NaN;
+  }
+  return {
+    ...field,
+    mass,
+    counts,
+    launch,
+    ledger: { ...field.ledger, offGrid, settled: (field.ledger.settled ?? 0) + settled },
   };
 }
