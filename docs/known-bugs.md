@@ -679,7 +679,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
   environment BRDF and the radiance alone (lane C notes).
 
-### Open 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
+### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` and the same
   for `timber-valley-creek.json`, `MARGO_ASSET_LIBRARY` set (RTX A6000, 1920 x 1080). In the rail `mid` still the near
@@ -704,10 +704,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   every branch one frond where a real branch carries laterals of the second and third order, each a short shoot system.
   Every species and ring that draws the cut-out has it; it shows most on the near ring of mature trees. The crowns'
   Beer gap (KB-PROCEDURAL-CROWNGAP1) is met, so the needle area is right and its layout is what reads wrong.
-- **Fix direction:** a cut-out whose shoots have a size in metres from each species' measured needle length and shoot
-  spacing (a branch drawn as a row of second-order sprays, or a shoot tile repeated along the spray by its length),
-  the density solve and `ConiferLevels.shoot` re-derived from it; judged on the rail and creek stills against these
-  photos. The middle ring's plates are KB-PROCEDURAL-MIDPLATES1 (lane E).
+- **Fix:** the near ring (detail 2) stands fronds a size in metres (`fronds()` in `conifers.ts`). Each is one triangle
+  of the cut-out, tapering from the hub's end like a branch's lateral shoot system, drawn at the cut-out's density cap,
+  as long as puts its needles' reach to a side at the species' mean measured needle length (new
+  `ConiferSpeciesData.needleLength`; the cedar's fronds are its measured flat sprays, `sprayLength`, 15 to 50 cm,
+  The Gymnosperm Database): Douglas-fir 0.62 m, grand fir and larch 0.96 m, white pine 1.93 m, cedar 0.33 m. They
+  stand at an even density over each spray's outline (an R2 sequence a band, every prefix an even thinning: Cook,
+  Halstead, Planck and Ryu 2007, https://doi.org/10.1145/1276377.1276476), inside the outline's lowest point, reach
+  and the stem, and their count is the least whose side gap meets the crown's Beer gap (`crownGap` with a key a
+  triangle). Where that count passes 11,500 near triangles the fronds grow until it fits: a mature Douglas-fir's by
+  10 percent, an old one's 1.6 times, a mature cedar's 1.9 times and an old one's 5.1 times; a short branch cuts them
+  to its outline (white pine and larch saplings). The near sprays no longer widen (`breadth[0]` 1, new
+  `ConiferSprays.fronds`). The cut-out's outline takes the triangle's chord, so its density cap is 1.068 at 256 (1.138
+  before). `ConiferLevels.shoot` is now one cut-out texel over the frond: 4.4 mm a Douglas-fir at every age that fits,
+  so the near ring ends at about 5 m on a 1080-row 50 degree frame (the manager's ruling keeps that criterion; the
+  middle ring carries the foreground, KB-PROCEDURAL-MIDPLATES1).
+- **Measured after:** all twenty species and ages meet Beer within 0.002 in the near ring, 2,600 to 11,400 near
+  triangles. Rail and creek stills against main (RTX A6000, 1920 x 1080; no crown nearer than 5 m, so the fronds show
+  through the imposter bake): speckle early / mid rail 23.2 / 8.7 ppm against 24.7 / 8.2, creek 3.9 / 2.4 against
+  3.4 / 1.9, the same total (6 lone pixels only in main, 6 only in this): one-pixel sky slivers at the threshold where
+  the middle ring's breadth re-solves against a near gap that moved by up to 0.004. Creek crown fill at 265 m 0.58 /
+  0.72, unchanged: those crowns are the middle ring.
+- **Not fixed here:** the old Douglas-fir's and the cedar's grown fronds above; the middle ring's plates
+  (KB-PROCEDURAL-MIDPLATES1).
+- **Tests:** `test/conifer-shootscale.test.js` (fronds flat, needles' reach inside the measured needle lengths, Beer
+  met under 12,000 triangles at every species and age); `test/conifers.test.js` (the shoot gap the same at sapling and
+  pole, replacing the lines that asserted an older tree's wider gap, the defect); `test/conifer-cutout.test.js` (the
+  fronds draw the cut-out's frond triangle, the cap at 1.068).
 
 ### Fixed 2026-11-29: the broadleaf far-ring bake flipped a leaf card seen from behind, and far boards dimmed their sky reflection along their own plane (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 

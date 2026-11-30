@@ -390,9 +390,10 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
         bottom = Math.min(bottom, p[i + 1]);
         top = Math.max(top, p[i + 1]);
       }
-      // The cone runs from the lowest spray to the top, fitted to the crown profile (blunter with age), so most sprays
-      // are in: a pointed cone held under half of an old crown's.
-      assert.ok(Math.abs(height - V - bottom) < 1e-6, `${id} ${age}: cone base ${height - V}, sprays ${bottom}`);
+      // The cone runs from the lowest spray outline to the top, fitted to the crown profile (blunter with age), so most
+      // sprays are in: a pointed cone held under half of an old crown's. The near ring's fronds stand inside the
+      // outlines (KB-PROCEDURAL-SHOOTSCALE1), so its lowest frond is at or a little above the cone's base.
+      assert.ok(bottom > height - V - 1e-6 && bottom - (height - V) < 0.05 * V, `${id} ${age}: cone base ${height - V}, sprays ${bottom}`);
       assert.ok(Math.abs(height + V - m.form.height) < 1e-6, `${id} ${age}: cone tip ${height + V}`);
       assert.ok(top <= m.form.height + 0.3, `${id} ${age}: sprays top ${top}`);
       assert.ok(inside / (p.length / 3) > 0.8, `${id} ${age}: ${inside} of ${p.length / 3} spray corners inside`);
@@ -476,12 +477,15 @@ test("a merged whorl's sprays stand at its own height, not spread over the whorl
 });
 
 test("a live conifer's levels carry its shoots' size, the near ring's end on screen", () => {
-  // The sky between neighbouring shoots on the near sprays, in metres: about a centimetre on a pole tree, wider on an
-  // older tree's longer sprays; none on a dead tree or without the cut-out.
-  const pole = coniferLevels('douglas-fir', { age: 'pole' }),
-    old = coniferLevels('douglas-fir', { age: 'old' });
-  assert.ok(pole.shoot > 0.008 && pole.shoot < 0.02, `pole ${pole.shoot}`);
-  assert.ok(old.shoot > pole.shoot, `old ${old.shoot}`);
+  // The sky between neighbouring shoots on the near fronds, in metres; none on a dead tree or without the cut-out.
+  // KB-PROCEDURAL-SHOOTSCALE1: before, the near sprays' shoots were laid out in branch lengths, so the gap was about a
+  // centimetre on a pole tree and wider on an older tree's longer sprays (this test asserted that). The fronds are now a
+  // size in metres from the species' needles, so the gap is the same at every age whose count fits the near ring's
+  // triangles: a Douglas-fir's 4.4 mm (one texel of the cut-out at the cap, over a 0.62 m frond).
+  const sapling = coniferLevels('douglas-fir', { age: 'sapling' }),
+    pole = coniferLevels('douglas-fir', { age: 'pole' });
+  assert.ok(pole.shoot > 0.003 && pole.shoot < 0.006, `pole ${pole.shoot}`);
+  assert.ok(Math.abs(sapling.shoot / pole.shoot - 1) < 0.01, `sapling ${sapling.shoot}, pole ${pole.shoot}`);
   assert.equal(coniferLevels('douglas-fir', { age: 'pole', condition: 'snag' }).shoot, undefined);
   assert.equal(coniferLevels('douglas-fir', { age: 'pole', cutout: false }).shoot, undefined);
 });

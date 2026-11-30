@@ -127,6 +127,8 @@ export interface ConiferSpeciesData {
     readonly profile: number;
     readonly oldTop: number;
     readonly fill: number;
+    readonly needleLength?: readonly [number, number];
+    readonly sprayLength?: readonly [number, number];
     readonly upright?: number;
     readonly flare: number;
     readonly ridges: number;
@@ -143,6 +145,7 @@ export interface ConiferSprays {
     readonly gap: readonly [number, number];
     readonly density: number;
     readonly breadth: readonly [number, number];
+    readonly fronds: number;
 }
 
 export function coniferAgeAt(species: ConiferSpecies, height: number): number;

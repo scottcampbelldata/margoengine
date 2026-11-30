@@ -577,7 +577,9 @@ test('with lodPixels, trees with foliage rings switch ring by their sprays proje
   // lodPixels or not (past that its cut-out veils the crown); its middle ring keeps its distance (1,000 m never binds).
   const fir = conifers.coniferLevels('douglas-fir'),
     plain = await make();
-  assert.ok(fir.shoot > 0.005 && fir.shoot < 0.05, `shoot ${fir.shoot}`);
+  // KB-PROCEDURAL-SHOOTSCALE1: the near fronds are a size in metres, so the gap is a few millimetres (4.9 a mature
+  // Douglas-fir), where it was a centimetre or more on sprays laid out in branch lengths.
+  assert.ok(fir.shoot > 0.003 && fir.shoot < 0.05, `shoot ${fir.shoot}`);
   assert.deepEqual(plain.casters[0].options.lodSize, [fir.shoot, 1000], 'a conifer rings by its shoots');
   assert.deepEqual(plain.casters[1].options.lodSize, [fir.shoot, 1000]);
   assert.equal(plain.casters[0].options.lodPixels, 1);
@@ -593,7 +595,9 @@ test('with lodPixels, trees with foliage rings switch ring by their sprays proje
     rings = [Math.min(fir.shoot, widths[0]), Math.min(1000, widths[1])];
   assert.deepEqual(firBark.options.lodSize, rings, 'the head of the shared rings carries the ring sizes');
   assert.deepEqual(firNeedles.options.lodSize, rings);
-  assert.ok(widths[0] > 0.1 && widths[0] < widths[1] && widths[1] < 1, widths.join());
+  // KB-PROCEDURAL-SHOOTSCALE1: the near ring's fronds are a size in metres (a mature Douglas-fir's 0.62 m long, 0.43 m
+  // across their base), about as wide as the middle ring's merged sprays, and its shoots bind its ring well before them.
+  assert.ok(widths[0] > 0.1 && widths[1] > 0.1 && widths[1] < 1 && rings[0] < rings[1] / 10, widths.join());
   assert.equal(firBark.options.lodPixels, 1);
   assert.equal(deadBark.options.lodSize, undefined, 'a bare stem keeps distance rings');
   assert.equal(rock.options.lodSize, undefined, 'a rock keeps distance rings');

@@ -36,9 +36,18 @@ const AZIMUTHS = 4;
 /**
  * The side gap of `canopy` (a `generateConiferMesh` canopy, its uvs along and across each spray) in `cone`. With
  * `rows` and `width`, the size of the spray cut-out, each covered cell takes the density at which the cut-out's texel
- * under it is drawn; without, every spray is whole.
+ * under it is drawn; without, every spray is whole. With `keys` (one a triangle) a cell instead takes the least key of
+ * the triangles that cover it, the cut-out's texels counted only where drawn at `density`: then `at` and `densityFor`
+ * read keys, the gap with every triangle of key at most k drawn (KB-PROCEDURAL-SHOOTSCALE1, the near ring's fronds).
  */
-export function crownGap(canopy: GeometryData, cone: GapCone, width = 0, rows = 0): CrownGap {
+export function crownGap(
+  canopy: GeometryData,
+  cone: GapCone,
+  width = 0,
+  rows = 0,
+  keys?: ArrayLike<number>,
+  density = Infinity,
+): CrownGap {
   const P = canopy.positions,
     I = canopy.indices,
     U = canopy.uvs,
@@ -85,7 +94,7 @@ export function crownGap(canopy: GeometryData, cone: GapCone, width = 0, rows = 
             w2 = ((x1 - x0) * (qz - z0) - (qx - x0) * (z1 - z0)) / area,
             w0 = 1 - w1 - w2;
           if (w0 < 0 || w1 < 0 || w2 < 0) continue;
-          let d = 0;
+          let d = keys ? keys[t / 3] : 0;
           if (texel) {
             const along = w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
               across =
@@ -94,7 +103,9 @@ export function crownGap(canopy: GeometryData, cone: GapCone, width = 0, rows = 
                 w2 * sprayAcross(U[i2 * 2], U[i2 * 2 + 1]),
               sx = Math.round(Math.min(1, Math.max(0, across)) * (width - 1)),
               sy = Math.round(Math.min(1, Math.max(0, along)) * (rows - 1));
-            d = texel[sy * width + sx];
+            const held = texel[sy * width + sx];
+            if (!keys) d = held;
+            else if (held > density) continue;
           }
           if (least[o] < 0 || d < least[o]) least[o] = d;
         }

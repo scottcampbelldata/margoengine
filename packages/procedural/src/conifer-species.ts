@@ -22,6 +22,14 @@
 //   whorled or irregular branching). Height with age follows the Chapman-Richards form (Richards 1959, "A flexible
 //   growth function for empirical use", Journal of Experimental Botany 10(2)), its asymptote under the Wykoff
 //   asymptote; rates are ours, set so dominant heights at 50 and 100 years sit inside the site index ranges of Silvics.
+// - Shoot size (KB-PROCEDURAL-SHOOTSCALE1): needle lengths of Flora of North America Editorial Committee, Flora of North
+//   America north of Mexico vol. 2 (1993): Pinus monticola 4 to 10 cm (as given by SEINet's FNA treatment,
+//   https://swbiodiversity.org/seinet/taxa/index.php?taxon=Pinus%20monticola, and OregonFlora,
+//   https://oregonflora.org/taxa/index.php?taxon=7306), Larix occidentalis 2 to 5 cm, Pseudotsuga menziesii 15 to 30 mm
+//   (also C. J. Earle, The Gymnosperm Database, https://www.conifers.org/pi/Pseudotsuga_menziesii.php); Abies grandis
+//   about 2 to 5 cm (Virginia Tech dendrology, https://dendro.cnre.vt.edu/dendrology/syllabus/factsheet.cfm?ID=183).
+//   Thuja plicata bears scale leaves on flat sprays 15 to 50 cm long of a central shoot and 14 to 30 alternate lateral
+//   shoots (Earle, The Gymnosperm Database, https://www.conifers.org/cu/Thuja_plicata.php).
 // - Light through needles: measured needle reflectance and transmittance of the same genera, A. Hovi and M. Rautiainen,
 //   "Leaf and needle spectra for 25 boreal tree species", Mendeley Data V1 (2022), https://doi.org/10.17632/nvgjcn5nsx.1,
 //   CC BY 4.0, described in Hovi, Raitio and Rautiainen, "A spectral analysis of 25 boreal tree species", Silva Fennica
@@ -74,6 +82,13 @@ export interface ConiferSpeciesData {
   readonly oldTop: number;
   /** Foliage fill of a branch spray, 0 to 1 (larch tufts sparse, grand fir dense). */
   readonly fill: number;
+  /**
+   * A needle's length, least and most, in metres (Flora of North America): the size in metres of the needle shoots the
+   * near ring draws (KB-PROCEDURAL-SHOOTSCALE1). Absent for the cedar, whose scale leaves lie flat on its sprays.
+   */
+  readonly needleLength?: readonly [number, number];
+  /** A flat scale-leaf spray's length, least and most, in metres (the cedar's, Earle): its fronds' length. */
+  readonly sprayLength?: readonly [number, number];
   /**
    * The upright band across a branch over its flat spray's width: 0.45 for the flat sprays of Douglas-fir, grand fir and
    * cedar; 1 for larch, whose needles grow in tufts on short shoots that radiate all round the twig. Default 0.45.
@@ -131,6 +146,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 0.95,
     oldTop: 2.6,
     fill: 0.7,
+    needleLength: [0.04, 0.1] as const,
     flare: 1.25,
     ridges: 16,
     twist: 0,
@@ -157,6 +173,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 1,
     oldTop: 1.4,
     fill: 0.45,
+    needleLength: [0.02, 0.05] as const,
     upright: 1,
     flare: 1.3,
     ridges: 11,
@@ -184,6 +201,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 0.8,
     oldTop: 1.3,
     fill: 0.85,
+    sprayLength: [0.15, 0.5] as const,
     flare: 1.9,
     ridges: 22,
     twist: 0.05,
@@ -208,6 +226,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 0.85,
     oldTop: 1.9,
     fill: 0.75,
+    needleLength: [0.015, 0.03] as const,
     flare: 1.35,
     ridges: 9,
     twist: 0,
@@ -234,6 +253,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 0.85,
     oldTop: 2.1,
     fill: 0.9,
+    needleLength: [0.02, 0.05] as const,
     flare: 1.3,
     ridges: 8,
     twist: 0,

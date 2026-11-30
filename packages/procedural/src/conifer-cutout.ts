@@ -38,11 +38,27 @@ const chord = (t: number, rows: number): number => {
     b = sprayProfile(0.12 + (0.88 * (i + 1)) / rows);
   return a + (b - a) * (f - i);
 };
-/** The spray's edge as every ring's mesh draws it: inside both rings' chords. */
-export const sprayEdge = (t: number): number => Math.min(chord(t, 3), chord(t, 4), sprayProfile(t));
-
 /** The whorl's hub: nearer the stem than this the spray is whole, so a whorl's sprays still meet round it. */
 const HUB = 0.14;
+
+// The near ring's fronds are one triangle each (KB-PROCEDURAL-SHOOTSCALE1): the widest half width across at the hub's
+// end, a point at the tip, so a frond tapers from its base as a branch's lateral shoot system does (its oldest laterals
+// at the base the longest). The triangle's chord, over the widest half width.
+const frond = (t: number): number => Math.max(0, Math.min(1, (1 - t) / (1 - HUB)));
+
+/** The spray's edge as every ring's mesh draws it: inside both rings' chords and the near ring's frond triangle. */
+export const sprayEdge = (t: number): number => Math.min(chord(t, 3), chord(t, 4), frond(t), sprayProfile(t));
+
+/** Where along the cut-out a frond's kite starts: the hub's end, nearer the stem than which the cut-out is whole. */
+export const FROND_BASE = HUB;
+/** The cut-out's widest half width in branch lengths: a frond `L` long is `SPRAY_HALF L` wide each side. */
+export const SPRAY_HALF = HALF;
+
+/**
+ * The needles' reach to a side at a shoot's base, in branch lengths of the cut-out, at shoot `density`: a frond whose
+ * needles reach `n` metres is `n / sprayNeedleReach(density)` long (KB-PROCEDURAL-SHOOTSCALE1).
+ */
+export const sprayNeedleReach = (density: number): number => REACH * density;
 
 const hash = (n: number) => {
   const v = Math.sin(n * 12.9898 + 4.1414) * 43758.5453;

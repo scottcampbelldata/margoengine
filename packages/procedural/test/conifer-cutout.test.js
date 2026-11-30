@@ -18,20 +18,23 @@ const alphaAt = (image, u, v) => {
   return image.data[(y * image.width + x) * 4 + 3];
 };
 // Each canopy triangle as its area, the share of it the image draws at the cut-off, and where along its branch it lies
-// (the mesh's own u), sampled at the centres of 400 equal sub-triangles.
-function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, uv = levels.textures.uvs[ring]) {
+// (the mesh's own u), sampled at the centres of N^2 equal sub-triangles (400 by default; a frond's single triangle
+// spans the whole shoot pattern, which 400 alias, so its check takes 40,000, once a uv triple).
+function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, uv = levels.textures.uvs[ring], N = 20) {
   const g = levels.canopy[ring],
     p = g.positions,
     out = [],
-    N = 20;
+    seen = new Map();
   for (let t = 0; t < g.indices.length; t += 3) {
     const [a, b, c] = [g.indices[t], g.indices[t + 1], g.indices[t + 2]],
       e = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]),
       f = [0, 1, 2].map((k) => p[c * 3 + k] - p[a * 3 + k]),
       area = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2;
+    const tag = [a, b, c].map((i) => `${uv[i * 2]} ${uv[i * 2 + 1]}`).join(' ');
     let drawn = 0,
       n = 0;
-    for (let i = 0; i < N; i++)
+    if (seen.has(tag)) [drawn, n] = seen.get(tag);
+    else for (let i = 0; i < N; i++)
       for (let j = 0; i + j < N; j++)
         for (const o of i + j < N - 1 ? [1 / 3, 2 / 3] : [1 / 3]) {
           const wb = (i + o) / N,
@@ -41,7 +44,8 @@ function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, 
           n++;
           if (alphaAt(levels.textures.baseColor, at(0), at(1)) >= cut) drawn++;
         }
-    const along = [a, b, c].map((i) => mesh.canopy.uvs[i * 2]);
+    seen.set(tag, [drawn, n]);
+    const along = [a, b, c].map((i) => (mesh.canopy ?? mesh).uvs[i * 2]);
     out.push({ area, share: drawn / n, from: Math.min(...along), to: Math.max(...along) });
   }
   return out;
@@ -77,28 +81,60 @@ const outerShare = (levels, mesh, cut, uv) => {
   return { out, drawn: out.reduce((s, t) => s + t.area * t.share, 0) / area };
 };
 
-test('the density cap is where the sky between shoots closes to one texel: 1.138 at 256, near the 1.15 judged by eye', () => {
-  // KB-PROCEDURAL-CROWNGAP1: the cap was 1.15 by eye on the cut-out (1.3 a filled leaf with slits, 1.5 a blade). Derived
-  // from the cut-out's own shoots and texels it is 1.138; a finer image holds denser shoots apart.
-  assert.ok(Math.abs(coniferDensityCap() - 1.15) < 0.02, `cap ${coniferDensityCap()}`);
+// KB-PROCEDURAL-SHOOTSCALE1: the near ring's fronds, one triangle each from the hub's end (along 0.14) to the tip, and
+// the share of them, by area, the image draws at alpha `cut` (or `uv` in place of the levels').
+const frondShare = (levels, cut, uv) => {
+  const out = triangles(levels, levels.canopy[0], 0, cut, uv, 200).filter((t) => t.from > 0.13 && t.to > 0.99),
+    area = out.reduce((s, t) => s + t.area, 0);
+  return { out, drawn: out.reduce((s, t) => s + t.area * t.share, 0) / area };
+};
+// The share of the image's frond triangle (across 0 and 1 at along 0.14, the tip at along 1) drawn at `density`, at
+// the centres of 80,000 equal sub-triangles.
+function frondImageShare(mesh, density) {
+  const img = generateConiferImposter(mesh, { density, normals: false }),
+    [u0, v0, u1, v1] = img.sprayRegion,
+    N = 200;
+  let drawn = 0,
+    n = 0;
+  for (let i = 0; i < N; i++)
+    for (let j = 0; i + j < N; j++)
+      for (const o of i + j < N - 1 ? [1 / 3, 2 / 3] : [1 / 3]) {
+        const wb = (i + o) / N,
+          wc = (j + o) / N,
+          wa = 1 - wb - wc,
+          across = wb + 0.5 * wc,
+          along = 0.14 * (wa + wb) + wc;
+        n++;
+        if (alphaAt(img.image, u0 + across * (u1 - u0), v0 + along * (v1 - v0)) >= 128) drawn++;
+      }
+  return drawn / n;
+}
+
+test('the density cap is where the sky between shoots closes to one texel: 1.068 at 256 in the frond outline', () => {
+  // KB-PROCEDURAL-CROWNGAP1: the cap was 1.15 by eye on the cut-out (1.3 a filled leaf with slits, 1.5 a blade), and
+  // derived from the cut-out's own shoots and texels 1.138. KB-PROCEDURAL-SHOOTSCALE1: the near ring's fronds are
+  // triangles tapering from their base, and the outline takes their chord, so the shoots end sooner towards the tip,
+  // their mean taper rises and the same one-texel gap is met at 1.068. A finer image holds denser shoots apart.
+  assert.ok(Math.abs(coniferDensityCap() - 1.068) < 0.02, `cap ${coniferDensityCap()}`);
   assert.ok(coniferDensityCap(128) < coniferDensityCap() && coniferDensityCap() < coniferDensityCap(512));
   assert.throws(() => coniferDensityCap(300), RangeError);
 });
 
 test('a near conifer spray drawn with its image is needle shoots, not a solid blade nor a thinned cut-out', () => {
   // The middle ring draws whole sprays by design (KB-PROCEDURAL-CROWNGAP1: its cut-out was finer than a pixel and veiled
-  // the crown), so this is the near ring's. Its outer sprays draw what the cut-out draws at the crown's solved density,
-  // at most the cap's share: the mesh samples sit 0.02 below the image's texels (the mesh's uvs stretch the cut-out
-  // unevenly), so a drawn share within 0.04 under the image's is the cut-out as built. Solid sprays draw all of it and
-  // the thinned cut-out (texels at least 15 of 16 samples covered) 0.08 or more under it, outside both bounds.
+  // the crown), so this is the near ring's. Its fronds (KB-PROCEDURAL-SHOOTSCALE1) draw what the cut-out's frond
+  // triangle draws at the cap: each frond is that triangle mapped flat onto its own, so a drawn share within 0.04 of the
+  // image's is the cut-out as built. Solid sprays draw all of it and the thinned cut-out (texels at least 15 of 16
+  // samples covered) 0.08 or more under it, outside both bounds.
   const cap = coniferDensityCap();
   for (const species of CONIFER_SPECIES_IDS) {
     const levels = coniferLevels(species, { age: 'mature' }),
       mesh = generateConiferMesh(species, { age: 'mature', detail: 2 }),
       density = levels.sprays.density,
-      most = outlineShare(mesh, cap),
-      least = outlineShare(mesh, density) - 0.04,
-      { out, drawn } = outerShare(levels, mesh),
+      share = frondImageShare(mesh, density),
+      most = share + 0.04,
+      least = share - 0.04,
+      { out, drawn } = frondShare(levels),
       largest = Math.max(...out.map((t) => t.area)),
       solid = out.filter((t) => t.area > largest / 4 && t.share > 0.93);
     assert.ok(density <= cap + 1e-12, `${species}: density ${density} over the cap ${cap}`);
@@ -107,11 +143,11 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
     // The guard fails what it is for: whole sprays over the cap's share, the thinned cut-out under the crown's.
     const whole = new Float32Array(levels.textures.uvs[0].length);
     for (let k = 0; k < whole.length; k += 2) [whole[k], whole[k + 1]] = [0.75, 15 / 16];
-    assert.ok(outerShare(levels, mesh, undefined, whole).drawn > most, `${species}: solid sprays pass`);
-    assert.ok(outerShare(levels, mesh, 240).drawn < least, `${species}: a thinned cut-out passes`);
+    assert.ok(frondShare(levels, undefined, whole).drawn > most, `${species}: solid sprays pass`);
+    assert.ok(frondShare(levels, 240).drawn < least, `${species}: a thinned cut-out passes`);
     // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole, in both rings.
     for (const ring of [0, 1]) {
-      const hub = triangles(levels, generateConiferMesh(species, { age: 'mature', detail: ring === 0 ? 2 : 1 }), ring).filter(
+      const hub = triangles(levels, ring === 0 ? levels.canopy[0] : generateConiferMesh(species, { age: 'mature', detail: 1 }), ring).filter(
         (t) => t.to <= 0.13,
       );
       // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch, but every

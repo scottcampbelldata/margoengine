@@ -53,6 +53,8 @@ export interface ConiferSpeciesData {
     readonly profile: number;
     readonly oldTop: number;
     readonly fill: number;
+    readonly needleLength?: readonly [number, number];
+    readonly sprayLength?: readonly [number, number];
     readonly upright?: number;
     readonly flare: number;
     readonly ridges: number;

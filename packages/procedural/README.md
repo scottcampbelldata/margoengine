@@ -1563,21 +1563,31 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   flat blade (KB-PROCEDURAL-SPRAYBLADES1); a whorl's hub stays whole. The middle ring draws whole sprays: at its
   distances the cut-out is finer than a pixel and drew the crown's gap as an even veil. A live tree's sprays are solved
   against its own crown (KB-PROCEDURAL-CROWNGAP1) and reported in `sprays`, `{beer, gap: [near, middle], density,
-  breadth: [near, middle]}`: the cut-out's shoot `density` is the one at which the near ring's side gap (level, inside
-  the crown's cone) meets `beer`, the gap Beer-Lambert gives through the cone with the crown's `extinction`; it is held
-  at `coniferDensityCap(size)` at most, and where that leaves the crown too open the near sprays widen (`breadth`, up to
-  6). The middle ring's whole sprays widen or narrow until it draws the near ring's gap. All twenty species and ages meet
-  their gap within 0.006 in both rings. Far off nothing changes: box-filtered mips keep each spray's share, so a far
-  crown keeps the gap its rings draw near. `cutout: false` draws solid sprays.
-- `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near sprays, in metres at the mesh's size (the
-  median over the sprays by area), about 1 to 1.4 cm on a pole tree and 3 to 4 cm on an old one. The near ring's shoots
-  show as shoots only while this holds a pixel, so it is the near ring's end in scatter's screen-space rings (`lodSize`
-  `[shoot, ...]`, `lodPixels` 1); `@margoengine/biomes` sets it for every live conifer.
+  breadth: [near, middle], fronds}`. The near ring's sprays are fronds a size in metres (KB-PROCEDURAL-SHOOTSCALE1):
+  each one triangle of the cut-out, tapering from its base like a branch's lateral shoot system, drawn at the cut-out's
+  `density` cap, as long as puts its needles' reach to a side at the species' mean measured needle length
+  (`CONIFER_SPECIES[id].needleLength`, Flora of North America; the cedar's fronds are its measured flat sprays,
+  `sprayLength`): a Douglas-fir's 0.62 m, a grand fir's or larch's 0.96 m, a white pine's 1.93 m (cut to a short
+  branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
+  band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
+  gap Beer-Lambert gives through the cone with the crown's `extinction`. Where that count passes the near ring's
+  11,500 triangles the fronds grow until it fits: a mature Douglas-fir's by 10 percent, an old one's 1.6 times
+  (needles reaching 36 mm), a young cedar's 0.38 m (inside its measured 15 to 50 cm), a mature cedar's 0.63 m and an
+  old one's 1.7 m (KB-PROCEDURAL-SHOOTSCALE1). The middle ring's whole sprays widen or narrow until it draws the near
+  ring's gap. All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
+  box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
+  solid fronds.
+- `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the
+  fronds by area): one cut-out texel over the frond's length, 4.4 mm on a Douglas-fir, 6.9 mm on a grand fir or larch,
+  13.7 mm on a white pine, 2.7 mm on a young cedar. The near ring's shoots show as shoots only while this holds
+  a pixel, so it is the near ring's end in scatter's screen-space rings (`lodSize` `[shoot, ...]`, `lodPixels` 1),
+  about 5 m for a Douglas-fir on a 1080-row 50 degree frame; `@margoengine/biomes` sets it for every live conifer.
 - `coniferDensityCap(size = 256)`: the most shoot density the cut-out draws in an imposter image `size` square, the
   density at which the sky between neighbouring shoots (their spacing across them, 0.09 x sin 52 degrees of a branch
   length, less a shoot's width, twice its needles' reach x the density x its mean taper along the drawn shoots)
-  narrows to one texel's extent across the shoots. 1.138 at 256 (the cap judged by eye on the cut-out was 1.15: 1.3
-  read as a filled leaf with slits, 1.5 as a blade), 0.99 at 128 and 1.21 at 512.
+  narrows to one texel's extent across the shoots. 1.068 at 256, 0.93 at 128 and 1.13 at 512 in the fronds' triangle
+  outline (1.138 at 256 in the outline drawn before; the cap judged by eye on that cut-out was 1.15: 1.3 read as a
+  filled leaf with slits, 1.5 as a blade).
 - A lower detail level merges annual whorls (at most 24 near, 12 middle): each merged whorl's sprays stand at its own
   height. Spread over the annual whorls it replaced, they left single-pixel sky between them near the horizon (rail
   stills 36.3 / 24.2 ppm speckle early / mid against 29.0 / 10.2). So a larch's or white pine's middle ring, whose
