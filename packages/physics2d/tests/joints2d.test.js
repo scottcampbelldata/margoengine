@@ -133,3 +133,54 @@ test('a target joint pulls a body to its target as a spring of its own frequency
   assert.throws(() => physics.addJoint(ground, box, { type: 'target', target: [0, 0], hertz: 0 }), RangeError);
   physics.dispose();
 });
+
+test('a friction joint brakes a sliding body at maxForce / m and its spin at maxTorque / I; a motor joint drives one to its offset', () => {
+  // Top-down: a 2 kg box sliding at 3 m/s and spinning at 4 rad/s over a ground with a friction joint of 1 N and 0.05 N m.
+  // It slows at F / m = 0.5 m/s^2 and its spin at T / I (I = m (w^2 + h^2) / 12 = 0.06667 kg m^2 for 0.4 by 0.2 m): after
+  // 1 s it moves at 2.5 m/s and spins at 3.25 rad/s, each the constant braking exactly; it stops at m v / F = 6 s.
+  const physics = world(),
+    ground = physics.addBody(null, { type: 'fixed', colliders: [] }),
+    box = physics.addBody(null, { colliders: { shape: 'box', width: 0.4, height: 0.2, mass: 2, collisionGroups: 0 } });
+  box.linearVelocity = [3, 0];
+  box.angularVelocity = 4;
+  physics.addJoint(ground, box, { type: 'friction', maxForce: 1, maxTorque: 0.05 });
+  for (let f = 0; f < 60; f++) physics.step();
+  near(box.linearVelocity[0], 2.5, 1e-4, 'speed after 1 s');
+  near(box.angularVelocity, 4 - 0.05 / ((2 * (0.16 + 0.04)) / 12), 1e-3, 'spin after 1 s');
+  for (let f = 0; f < 60 * 6; f++) physics.step();
+  near(Math.hypot(...box.linearVelocity), 0, 1e-6, 'stopped');
+  // A motor joint drives a 1 kg disc toward 2 m along A's x axis and a quarter turn round. Capped at 3 N it never speeds up
+  // faster than 3 m/s^2 (a velocity servo at its cap overshoots and swings about its offset, as Box2D's own does; see the
+  // README). With 50 N to spare it arrives and stays.
+  const motor = (maxForce, x) => {
+    const disc = physics.addBody(null, {
+        position: [x, 0],
+        colliders: { shape: 'circle', radius: 0.1, mass: 1, collisionGroups: 0 },
+      }),
+      anchor = physics.addBody(null, { type: 'fixed', position: [x, 0], colliders: [] });
+    physics.addJoint(anchor, disc, {
+      type: 'motor',
+      linearOffset: [2, 0],
+      angularOffset: Math.PI / 2,
+      maxForce,
+      maxTorque: 1,
+    });
+    return { disc, anchor };
+  };
+  const capped = motor(3, 10);
+  let speed = 0,
+    fastest = 0;
+  for (let f = 0; f < 30; f++) {
+    physics.step();
+    const v = capped.disc.linearVelocity[0];
+    fastest = Math.max(fastest, (v - speed) * 60);
+    speed = v;
+  }
+  assert.ok(fastest <= 3 + 1e-3, `it sped up at ${fastest} m/s^2`);
+  const { disc, anchor } = motor(50, 20);
+  for (let f = 0; f < 300; f++) physics.step();
+  near(disc.position[0], 22, 1e-3, 'at its offset');
+  near(disc.rotation, Math.PI / 2, 1e-3, 'turned');
+  assert.throws(() => physics.addJoint(anchor, disc, { type: 'motor', maxForce: -1, maxTorque: 1 }), RangeError);
+  physics.dispose();
+});

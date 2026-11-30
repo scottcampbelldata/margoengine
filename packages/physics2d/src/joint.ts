@@ -79,6 +79,29 @@ export type JointOptions2D = {
       damping?: number;
       maxForce?: number;
     }
+  | {
+      /**
+       * Drives body B to sit `linearOffset` (world units, in A's frame, default [0, 0]) from A and turned `angularOffset`
+       * (radians, default 0) from it, at most `maxForce` N and `maxTorque` N m, taking back `correctionFactor` (0 to 1,
+       * default 0.3) of the error each substep: Box2D's and Planck.js's motor joint, to move a body by force (a platform, a
+       * character's body). The anchors are not used.
+       */
+      type: 'motor';
+      linearOffset?: Vec2D;
+      angularOffset?: number;
+      maxForce: number;
+      maxTorque: number;
+      correctionFactor?: number;
+    }
+  | {
+      /**
+       * Holds the relative speed at the anchors and the relative spin at zero, with at most `maxForce` N and `maxTorque` N m:
+       * Box2D's and Planck.js's friction joint, a top-down game's ground friction (body A the ground).
+       */
+      type: 'friction';
+      maxForce: number;
+      maxTorque: number;
+    }
 );
 
 const finite = (value: number, what: string): number => {
@@ -163,9 +186,26 @@ export function writeJoint(kernel: Kernel, o: JointOptions2D, k: number): number
       io.f.set([hertz, damping, most], 20);
       break;
     }
+    case 'motor':
+    case 'friction': {
+      io.u[0] = 7;
+      const most = o.maxForce,
+        turn = o.maxTorque,
+        correction = o.type === 'motor' ? (o.correctionFactor ?? 0.3) : 0;
+      if (!(most >= 0) || !(turn >= 0) || !(correction >= 0 && correction <= 1))
+        throw new RangeError(
+          `A ${o.type} joint has maxForce and maxTorque of 0 or more and a correctionFactor from 0 to 1.`,
+        );
+      if (o.type === 'motor') {
+        const [x, y] = o.linearOffset ?? [0, 0];
+        io.f.set([finite(x, 'linearOffset x') * k, finite(y, 'linearOffset y') * k, 0, 0], 1);
+      }
+      io.f.set([o.type === 'motor' ? finite(o.angularOffset ?? 0, 'angularOffset') : 0, most, turn, correction], 20);
+      break;
+    }
     default:
       throw new TypeError(
-        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring or target.`,
+        `Unknown joint type "${(o as { type?: string }).type}"; use revolute, prismatic, fixed, generic, slot, rope, spring, target, motor or friction.`,
       );
   }
   return unit;
