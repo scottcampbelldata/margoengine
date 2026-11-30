@@ -3783,3 +3783,17 @@ the same maps byte for byte (sha256 2577013444a9...). Work count, not wall clock
 `stats.rays`; packages/clustered/test/bounce.test.js bounds it below 0.35 of the brute force's rays on a cabin of quads
 and asserts equal maps. Reproduce: dump one `buildVisibility` input from the cabin page and run the old and new
 `bounce-math.ts` on it (tile 2 tests 20.2 million rays in 0.80 s, tile 8 140 million in 0.89 s, so 4 is kept).
+
+## One Direct3D compile for several targets on the WebGL2 layer (2026-11-30, KB-FF-COMPOSETIME1)
+
+Composition scene c2-013 (voxel path tracer) at 4x on the WebGL2 layer, ANGLE Direct3D 11, RTX A6000, other GPU work
+running. Old and new builds taking turns.
+
+| Browser | Pairs | Before | After | Native WebGPU |
+|---|---|---|---|---|
+| Native Firefox 161.0 | 4 | 82.3 to 88.2 s | 60.9 to 73.1 s | 12.9 to 16.0 s (5 runs) |
+| Edge 158 | 1 | 82.6 s | 59.4 s | 7.7 s |
+
+Every pair was faster, by 13.9 to 26.2 s on Firefox. Work count (Chrome trace, Edge): 19 programs with several colour
+targets compiled their outputs 38 times before and 19 times after. The layer is still 4.6 times native on Firefox
+(medians) and 7.7 times on Edge; the causes are in docs/known-bugs.md.

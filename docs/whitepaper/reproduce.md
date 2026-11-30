@@ -5788,3 +5788,14 @@ npm run test:gpu:wildfire-history-film --workspace @margoengine/physics
 Build physics before the world and renderer checks. The film holds the
 historical field between selected observations and compares it with the
 same camera and base map with the observation layer hidden.
+
+## One Direct3D compile for several targets (KB-FF-COMPOSETIME1)
+
+```sh
+node scripts/build-modern.js --precompiled
+node packages/webgl2-compat/test/mrt-slot-browser.mjs
+```
+
+On Edge or Chrome over Direct3D 11 the check traces a 7-target program's pixel shader compiles and prints both times.
+For the whole scene, open tests/composition/c2-013.html with the layer installed and time `window.composition.run(4)`,
+with the packages built at the commit before the change and at the change, taking turns, then without the layer.

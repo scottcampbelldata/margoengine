@@ -14488,3 +14488,10 @@ group 1, replacing core's direct term and running the fragment as a function), a
 uniform, a lighting bind group and its rebuild checks. The bytes are what makes a far forest take received shadows,
 cloud shadows and fog at all. A lazy split behind `import()` would delay a lit scatter's first far-ring frame by a
 round trip on every page that draws one, which is the default use of the entry.
+
+## The voxel path tracer's first image on the WebGL2 layer (2026-11-30, KB-FF-COMPOSETIME1)
+
+On ANGLE Direct3D 11 the layer takes 4.6 times (native Firefox 161.0) to 7.7 times (Edge 158) native WebGPU's time for
+composition scene c2-013 at 4x on an RTX A6000, nearly all in shader compiles: the layer builds 60 programs where native
+builds 10 pipelines. A pipeline with several colour targets has its outputs compiled once; one with all 8 targets still
+has them compiled twice, since no draw buffer is left to move target 0 to. Open; see docs/known-bugs.md.
