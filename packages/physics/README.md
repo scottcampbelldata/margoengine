@@ -5857,15 +5857,21 @@ parcel slot. Breaker `energy` is dissipated energy in J/m², `turnover` is swept
 and `height` is in metres. Use fixed conditions or a deterministic function sampled at the slick centre.
 Submerged oil is included in `budget.water` and returns to its parent slick when it reaches the surface.
 
+Set `liDispersion` instead of `dispersion` to use Li's fractional entrainment rate. Supply dynamic `oilViscosity` in Pa·s,
+`oilWaterTension` in N/m, significant wave height in `breaking.height` and the breaking turnover in
+`breaking.turnover`. `breaking.energy` can be zero for this model. `maximumDiameter`, `minimumDiameter`
+and `classes` still control the Delvigne–Sweeney size distribution for both rate options.
+[Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018)
+
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
 import { PhysicsWorld } from 'margoengine/physics/world';
 
 const oil = new TracerSolver();
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(oil, {
-  oilSpills: [{ mass: 0.025, position: [0, 0], spreadingCoefficient: 0, dispersion: {
-    entrainmentCoefficient: 840, maximumDiameter: 0.0004,
-    breaking: { energy: 15, turnover: 0.5, height: 0.3 },
+  oilSpills: [{ mass: 0.025, position: [0, 0], spreadingCoefficient: 0, liDispersion: {
+    oilViscosity: 0.02, oilWaterTension: 0.03, maximumDiameter: 0.0004,
+    breaking: { energy: 0, turnover: 0.5, height: 0.3 },
   } }],
 });
 world.advance(1);

@@ -508,6 +508,10 @@ first: each names its scope, its evidence file and how to reproduce it.
   `node --test packages/physics/tests/coupling/tracers.test.js` after building Physics.
   [Delvigne and Sweeney (1988)](https://doi.org/10.1016/S0269-8579(88)80003-0).
 
+- Fractional oil entrainment (SEA-15). With steady wave forcing, the Li option integrates the published
+  fraction of the floating oil per second. The named regression checks dispersed mass, remaining slick mass,
+  coded inputs and exact replay. [Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018)
+
 - Sediment pickup by propeller wash (SEA-15, 2026-11-26). A live rigid ship and propeller lift the flux predicted
   by the log-layer stress and van Rijn pickup equations. The same packed volume leaves TerrainBed and snapshot
   replay is exact. A stopped screw produces zero lift. A second fixture checks the bed's true area and tangential

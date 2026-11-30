@@ -186,6 +186,11 @@ export interface TracerHorizontalDispersion {
     initialScale?: number;
 }
 
+export interface TracerLiOilDispersion extends Omit<TracerOilDispersion, 'entrainmentCoefficient'> {
+    oilViscosity: number;
+    oilWaterTension: number;
+}
+
 export interface TracerMaterial {
     density: number;
     diameter?: number;
@@ -263,6 +268,7 @@ export interface TracerOilSpill {
     emulsification?: TracerOilEmulsification;
     dissolution?: TracerOilDissolution;
     dispersion?: TracerOilDispersion;
+    liDispersion?: TracerLiOilDispersion;
 }
 
 export interface TracerParams {

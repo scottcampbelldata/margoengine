@@ -87,7 +87,9 @@ import {
   oilBreaking,
   type OilDispersionLaw,
   oilDispersionLaw,
+  type TracerLiOilDispersion,
   type TracerOilDispersion,
+  type TracerOilDispersionOptions,
 } from './tracer-oil-dispersion.js';
 import { stokesAt, type StokesProfile, stokesProfile } from './tracer-stokes.js';
 import { evaluateWallJet, wallJetProfile } from './tracer-wall-jet.js';
@@ -136,7 +138,11 @@ export { SwimVortexWake, type SwimVortexWakeParams } from './tracer-wake/solver.
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
 export type { TracerOilDissolution, TracerOilSolute, TracerOilSoluteMass } from './tracer-dissolution.js';
 export type { TracerFlocConditions, TracerFlocEnvironment, TracerFreshwaterFlocSettling } from './tracer-floc.js';
-export type { TracerBreakerExposure, TracerOilDispersion } from './tracer-oil-dispersion.js';
+export type {
+  TracerBreakerExposure,
+  TracerLiOilDispersion,
+  TracerOilDispersion,
+} from './tracer-oil-dispersion.js';
 
 /** The registry field of the tracers: each particle's position (x, y, z) and mass, owned by {@link TracerSolver}. */
 export const TRACER_FIELD: FieldDescriptor = {
@@ -263,6 +269,8 @@ export interface TracerOilSpill {
   dissolution?: TracerOilDissolution;
   /** Delvigne–Sweeney entrainment under breaking waves, with buoyant resurfacing (default none). */
   dispersion?: TracerOilDispersion;
+  /** Li (2017) fractional entrainment under breaking waves, with buoyant resurfacing (default none). */
+  liDispersion?: TracerLiOilDispersion;
 }
 
 /** Turbulent flocculation of one cohesive sediment, using a fractal dimension of two. */
@@ -968,7 +976,10 @@ export class TracerSolver implements Solver<TracerParams> {
           'Two oil evaporation models were supplied. Use evaporation or fingasEvaporation.',
         );
       const evaporation = spill.evaporation ?? spill.fingasEvaporation;
-      const weathering = evaporation || spill.dispersion || spill.emulsification || spill.dissolution;
+      if (spill.dispersion && spill.liDispersion)
+        throw tracerError('unsupported', 'Two oil dispersion models were supplied. Use dispersion or liDispersion.');
+      const dispersion = spill.liDispersion ? { ...spill.liDispersion, model: 'li2017' as const } : spill.dispersion;
+      const weathering = evaporation || dispersion || spill.emulsification || spill.dissolution;
       if (releaseDuration > 0 && (spreadingCoefficient || weathering))
         throw tracerError(
           'unsupported',
@@ -979,10 +990,10 @@ export class TracerSolver implements Solver<TracerParams> {
           'unsupported',
           'Waxy oil uses a gravity-spreading law; use zero spreading coefficient and omit oil weathering.',
         );
-      if (spill.dissolution && (evaporation || spill.dispersion))
+      if (spill.dissolution && (evaporation || dispersion))
         throw tracerError(
           'unsupported',
-          'Bulk evaporation and droplet dispersion do not track dissolved constituents; omit evaporation and dispersion when using dissolution.',
+          'Bulk evaporation and droplet dispersion do not track dissolved constituents; omit both when using dissolution.',
         );
       const profile = fayCoefficients(volume, reducedGravity, waterDensity, viscosity, spreadingCoefficient);
       if (!profile.every(Number.isFinite) || !(fayRadius(profile, 1) > 0))
@@ -992,7 +1003,7 @@ export class TracerSolver implements Solver<TracerParams> {
         );
       first -= parcels;
       const surfaceFirst = first;
-      const drops = spill.dispersion && this.reserveOilDrops(spill.dispersion, material, first);
+      const drops = dispersion && this.reserveOilDrops(dispersion, material, first);
       const dissolution = spill.dissolution && oilDissolution(spill.dissolution, mass, volume, soluteWords);
       if (dissolution) soluteWords += dissolution.stride * dissolution.solutes.length;
       if (drops) first = drops.first;
@@ -1031,8 +1042,8 @@ export class TracerSolver implements Solver<TracerParams> {
     if (soluteWords > 0) this.spillSolutes = this.host.allocate('oil-spill-solutes', 8 * soluteWords, 'f64', 1);
   }
 
-  private reserveOilDrops(options: TracerOilDispersion, material: TracerMaterial, free: number) {
-    const law = oilDispersionLaw(options, free);
+  private reserveOilDrops(options: TracerOilDispersionOptions, material: TracerMaterial, free: number) {
+    const law = oilDispersionLaw(options, free, material.density, this.params.waterDensity, this.g);
     const first = free - law.classes.length;
     this.dropletOwners ??= new Map();
     const materials = law.classes.map(({ diameter }, i) => {
@@ -1294,10 +1305,11 @@ export class TracerSolver implements Solver<TracerParams> {
       }
       const wave = waves?.[i];
       if (immersed && wave && remaining > 0) {
-        const { rate, depth } = wave;
+        const { rate, depth, fractional } = wave;
         if (rate > 0 && depth > 0) {
-          const areaTime = fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge);
-          const amount = Math.min(remaining, rate * areaTime);
+          const amount = fractional
+            ? remaining * oneMinusExp(rate * (age - priorAge))
+            : Math.min(remaining, rate * (fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge)));
           const transfer = this.entrainOil(spill, words, time, tick, amount, depth);
           immersed[i]! += transfer;
           book[1]! += transfer;

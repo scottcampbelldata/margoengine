@@ -2140,6 +2140,64 @@ test('SEA-15 Poje drifter calibration improves nine held-out Cape Kennedy dye ex
   );
 });
 
+test('SEA-15 Li entrainment depletes floating oil at the published fractional rate and replays', () => {
+  const density = 900;
+  const waterDensity = 1025;
+  const mass = 1.25;
+  const oilViscosity = 0.012;
+  const oilWaterTension = 0.019;
+  const wave = { energy: 0, turnover: 0.0225, height: 3.57 };
+  const dispersion = {
+    oilViscosity,
+    oilWaterTension,
+    maximumDiameter: 30e-6,
+    classes: 12,
+    breaking: () => wave,
+  };
+  const make = (options = dispersion, legacy) => {
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+      waterDensity,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      capacity: 16,
+      oilSpills: [
+        {
+          mass,
+          material: { density, colour: [0.1, 0.1, 0.1], floats: true },
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 4,
+          liDispersion: options,
+          dispersion: legacy,
+        },
+      ],
+    });
+    return { tracer, world };
+  };
+  const { tracer, world } = make();
+  const gravity = 9.80665;
+  const d = 4 * Math.sqrt(oilWaterTension / (gravity * (waterDensity - density)));
+  const weber = (waterDensity * gravity * wave.height * d) / oilWaterTension;
+  const ohnesorge = oilViscosity / Math.sqrt(density * oilWaterTension * d);
+  const rate = 4.604e-10 * weber ** 1.805 * ohnesorge ** -1.023 * wave.turnover;
+  world.advance(30);
+  const mid = world.takeSnapshot();
+  world.advance(60);
+  const expected = mass * -Math.expm1(-rate);
+  assert.ok(Math.abs(tracer.budget.water - expected) < 8 * Number.EPSILON * mass);
+  assert.ok(Math.abs(tracer.budget.water + tracer.budget.surface - mass) < 8 * Number.EPSILON * mass);
+  assert.equal([...tracer.particlesOf()].filter((particle) => particle.state === 'water').length, 12);
+  const hash = world.hash();
+  world.restoreSnapshot(mid.bytes);
+  world.advance(60);
+  assert.equal(world.hash(), hash);
+  assert.throws(() => make({ ...dispersion, oilWaterTension: 0 }), { code: 'unsupported' });
+  assert.throws(() => make(dispersion, { ...dispersion, entrainmentCoefficient: 840 }), { code: 'unsupported' });
+  const invalid = make({ ...dispersion, breaking: () => undefined });
+  assert.throws(() => invalid.world.advance(1), { code: 'unsupported' });
+});
+
 test('SEA-15 a breaker entrains the Delvigne–Sweeney mass and number moments by diameter class', () => {
   const mass = 0.025;
   const dt = 1 / 60;

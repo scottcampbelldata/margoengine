@@ -5886,7 +5886,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Bloom fireflies (`fireflies: 'temporal'`, default, KB-CABIN-BLOOM1, 2026-11-16) | Measured (packages/post/test/bloom-energy-browser.mjs, RTX A6000, WebGPU and the WebGL2 layer): a steady 2 x 3 px source at 17,000 cd/m2 keeps 99.3% of strength x its light (kit options) and 99.7% (defaults); 0.86% is the binary16 bound. | A one-frame spike is damped to the Karis share; light that was there the frame before keeps its energy. | A steady light that moves more than one coarsest texel (64 px at six levels) in a frame, or a camera cut, gives one frame of Karis-damped glow (57% for that source); a firefly that lasts two frames or more glows fully, and one beside a bright steady light shares its budget. | `fireflies: 'karis'` damps every spike always; `'none'` damps none. |
 | Linear-light blending (`blendSpace: 'linear'`, materials and gltf/pbr, KB3148b, 2026-11-11) | Opt-in; the default 'display' blends encoded values as three.js does. Measured: 50% red over black 137 of 255 linear against 94 display; two layers 165 against 141. | A display-encoded target stores encoded values, and the fixed-function blender cannot decode the destination. | One pass break and one full-target copy (4x: a resolve too) before each linear surface, the native glass cost; instances of one draw and instanced batches do not blend over one another; `OIT` keeps a linear material order-independent at one target copy and one full-screen draw more in frames where one drew, and its rg16float revealage is 2 bytes per pixel more than r16float (KB3148d); `MomentOIT` and `PreciseOIT` do the same (PreciseOIT's revealage turns rg16float, 2 bytes per pixel and sample more), and `ExactOIT` and `PeelOIT` take one target copy per kept layer in such frames (8 and 10 by default) to keep a linear layer in order with display ones (KB3148e); takes effect from the frame after a model first draws it. | Render to an HDR target (Bloom, tonemapping), where every blend is linear at no extra cost. |
 | Materials surfaces outside the colour pass | Enforced ([cutout-passes-browser.mjs](../packages/materials/test/cutout-passes-browser.mjs), [cutout-casters-browser.mjs](../packages/shadows/test/cutout-casters-browser.mjs)): shadow maps, contact shadows, TAA velocity and picking follow `map` alpha, `alphaMap`, UV transforms, `alphaTest`, `vertexColors: false`, `displacementMap` and `clippingPlanes`. Three limits: `triplanar` keeps its whole surface in those passes; a `static` `ContactShadows` redraws every frame while it has an `alphaMap`, displaced or clipped caster, which change on the GPU alone; and TAA gives a displacement that changes between frames no velocity of its own. Cut-out shadow outlines are also held against Blender Cycles on real glTF models ([check.mjs](../packages/shadows/test/outside/check.mjs)). | Triplanar projects in world space, which a caster's UVs cannot follow; an `alphaMap`, displacement or clipping can change on the GPU alone, so the CPU cannot tell when a static caster is stale, and TAA has no velocity for a displacement that changes between frames. | A `triplanar` surface keeps its whole surface in those passes, a `static` `ContactShadows` redraws every frame in the cases named, and TAA has no velocity for a changing displacement. | Use a UV-mapped `map` instead of `triplanar` where the shape must cut in shadows, picking and TAA; give a `static` `ContactShadows` casters with no `alphaMap`, displacement or clipping so it does not redraw every frame. |
-| Raw shader TAA velocity (`@margoengine/shader/raw` `velocityEntry`, KB-SHOT-SUBVEL1, 2026-11-29) | A WGSL `margoVelocity` projects this frame's and last frame's positions relative to this frame's eye with TAA's float32 relative matrices, so a still point 3 m ahead of a camera 1.6 km out reads 4e-6 px of false motion (0.0136 px before; `packages/shader/test/raw.test.js`). A GLSL material's velocity entry runs the user's own `projectionMatrix * viewMatrix * modelMatrix` and takes the raster position. | The GLSL program's matrices are the user's code; Margo cannot move them to the eye without rewriting it. | A GLSL raw mesh far from the world origin keeps world-space rounding in its motion (about 0.01 to 0.02 px a frame at 1.6 km). | Write the velocity entry in WGSL with `margoVelocity`, or keep GLSL meshes near the origin. |
+| Raw shader TAA velocity (`@margoengine/shader/raw` `velocityEntry`, KB-SHOT-SUBVEL1, 2026-11-29) | A WGSL `margoVelocity` projects this frame's and last frame's positions relative to this frame's eye with TAA's float32 relative matrices, so a still point 3 m ahead of a camera 1.6 km out reads 4e-6 px of false motion (0.0136 px before; `packages/shader/test/raw.test.js`). A GLSL material's velocity entry runs the user's own `projectionMatrix * viewMatrix * modelMatrix` for both positions. | The GLSL program's matrices are the user's code; Margo cannot move them to the eye without rewriting it. | A GLSL raw mesh far from the world origin keeps world-space rounding in its motion (about 0.01 to 0.02 px a frame at 1.6 km). | Write the velocity entry in WGSL with `margoVelocity`, or keep GLSL meshes near the origin. |
 | Shadows at any model scale (`Shadows` defaults, 2026-11-11) | Measured on an RTX A6000, WebGPU and the WebGL2 layer ([scale-browser.mjs](../packages/shadows/test/scale-browser.mjs)): a sphere on a floor built at 1 mm, 2 cm, 1 m, 100 m and 1 km, and the 2 cm Khronos BoomBox framed as the loading-gltf guide frames it, all cast their full shadow with no lit pixel darkened, untuned. By method: a skinned, morphed, displaced or custom-drawn (`drawShadow`) caster has no fixed bounds (an instanced gltf/pbr or materials caster has: the union of its drawn instances' boxes, KB-SHADOW-INSTFIT1), so with it in the set the cascades span the camera's near plane to `distance` (500, or 20 times the camera's target distance) and their depth reaches `casterMargin` (100) towards the light. | Receiver offsets are fractions of the receiver's cascade texel (a quarter texel along the normal, one texel of depth), and the cascades fit the casters whenever their bounds are fixed. | Such a caster a few centimetres across, framed from centimetres away, lands in texels several centimetres wide and casts a blurred or no shadow. | Set `distance` near the scene's size. |
 | Virtual shadows at any model scale (`VirtualShadows` defaults, 2026-11-11) | Measured on an RTX A6000, WebGPU and the WebGL2 layer ([scale-browser.mjs](../packages/shadows/test/scale-browser.mjs) `--virtual`): the same sphere scenes at 1 mm, 2 cm, 1 m, 100 m and 1 km, the 2 cm sphere under core's default camera and the BoomBox all cast their full shadow with no lit pixel darkened. By method: an unset `distance` is 500 for a camera 1 to 25 units from its target, halved per octave closer and doubled per octave farther. | The normal offset is a quarter texel of the page each receiver reads and the depth bias 2^-20 of a depth range that follows the reach; the reach moves in powers of two, so pages stay put inside an octave. | Crossing an octave redraws every page once. A camera under 1 unit from its target shadows less than 500 units: a first-person camera with a short target distance and casters far away loses those far shadows. | Set `distance` for a fixed reach. |
 | Shadows far from world zero (`ShadowOptions.floatingOrigin`, 2026-11-11) | Measured on the CPU fit ([floating-origin.test.js](../packages/shadows/test/floating-origin.test.js)): over 32 rebases about 1e5 m from zero, a world point keeps its texel phase within 0.01 texel in every cascade and in a `bounds` map; snapped in local space it moved by more than 0.1 texel (up to half a texel). Virtual shadow maps (`/virtual`) are not anchored: their page grid stays local. | Centres snap in float64 world units, then the matrix is written relative to the origin in float32, as every other local matrix. | Without the option, each rebase that is not a whole number of texels moves shadow edges by up to half a texel for one frame and for good after; `/virtual` re-renders its pages after a rebase. | Pass the `FloatingOrigin` as `floatingOrigin`. |
@@ -17979,6 +17979,8 @@ accepted differences:
 
 ### Accepted parcels and independent jet scour (SEA-15)
 
+- Oil dispersion can use the Li fractional source law with prescribed significant wave height, breaking turnover, oil viscosity, density and interfacial tension. In each exposed interval the floating slick loses the integrated fraction implied by the rate. Both entrainment choices use the same diameter bins and buoyant resurfacing. The rate regression checks the published equations, exact replay and total oil, with independent measured dispersed mass still outstanding. [Li et al. (2017)](https://doi.org/10.1016/j.marpolbul.2017.03.048) · [Røhrs et al. (2018), Eqs. 1, 3–6](https://doi.org/10.5194/os-14-1581-2018) · [Nordam et al. (2019), Eqs. 14–16](https://doi.org/10.1016/j.marpolbul.2019.07.002)
+
 - The finite mobile layer exchanges mass inside its closed TerrainBed grid. A wash outside the grid lifts zero from that layer. Exchanged sediment crossing the edge remains in transport, which continues to sample the supplied water field. It can settle into the bed when it returns. Provide a bed grid covering the physical floor of the shot, including the settling region. The border regression checks erosion, drift outside, re-entry, mass closure and exact replay.
 - In the depth-averaged tail-wake coupling test, the live swimmer transfers −6.983 N·s to a periodic water cell. The published water flow carries the same 1 kg dye parcel 1.427 mm in the opposite direction to the swimmer. The analytic displacement integrates the accepted tail impulses over the known water mass. The receiver-disabled control has zero displacement. Water feedback also changes the swimmer's speed. This path represents horizontal momentum and dilute tracer transport.
 - The optional three-dimensional tail wake gives −5.541 N·s of total signed water impulse and −23.86 mm of dye travel along the swimming axis in its coupling case. The control dye stays still. The model includes core diffusion, ambient advection and circular ring self-induction. The input core ratio is 0.125–1, with up to 256 active rings. Older rings move to the retired momentum ledger and cease inducing velocity. The test checks the analytic on-axis speed, opposite radial velocities, live feedback to the swimming body, signed origins and exact replay. The Epps–Techet swim observations use C-start rings in an evolving background. Our stationary circular calculation underpredicts both published dimensional propagation speeds. Ring interactions, physical atmospheric air entrainment, independent dimensional validation and the original film shot remain open. [Fish experiment](https://doi.org/10.1007/s00348-007-0401-4)
@@ -21245,9 +21247,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`BROWSER_EXECUTABLE=<firefox 161>`, `MARGO_BROWSER=firefox-native`, `node scripts/gpu-package-tests.mjs --serial
   --keep-going --no-build --select=<step>`). One run each; none has been compared with Edge unless stated. The chunk of
   shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
-- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu".
+- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu". Fixed (KB-FF-COMPATLEG1).
 - **procedural test:gpu:** "In-flight lost bake did not fail with a code".
-- **react test:browser:extras:** "the lowercase tag hint prints, got Error" (wrap console.error to read the text).
+- **react test:browser:extras:** "the lowercase tag hint prints, got Error". Fixed (KB-FF-HINTTEXT1).
 - **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
 - **sciviz test:browser:2:** "Cinematic accumulation timed out".
 - **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
@@ -21260,8 +21262,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **root test:composition:browser:** "Expected 5 scene draws, got 6".
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
-  overrides (the KB-FF-CONSTLET1 class, from the shader package's normal decoding; not yet traced to its line).
-- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869.
+  overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3).
+- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
+  gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
@@ -21307,6 +21310,71 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   be wrong.
 - **Cause:** not traced to a pass or a draw; it needs the forest shot alone on the GPU, with passes turned off one at
   a time.
+
+### Fixed 2026-11-29: the node builder bound a constant vector with `let`, which Firefox fails (KB-FF-CONSTLET3, shader; found by lane D)
+
+- **Repro:** native Firefox 161.0 and Edge, `shader/test:gpu` `utils-check.mjs`: the WGSL guard rejects four modules,
+  `let nd2 = (vec3f(0.5, 1.0, 0.5) * 2.0) - 1.0;` read by component under an override.
+- **Cause:** `Builder.expr` (`packages/shader/src/node.ts`) bound every shared value with `let`, a constant vector from
+  `normalMap` of a constant colour included (KB-FF-CONSTLET1's shape).
+- **Fix:** a shared vector or matrix built from constructors, literals, constant builtins and other such values is a
+  typed `const`. `utils-check.mjs` passes on Edge 158.
+- **Regression:** packages/shader/test/constant-bindings.test.js.
+
+### Fixed 2026-11-29: screen-space reflections and bounce light ignored every surface without a normal (KB-POST-SSRUNCAPTURED1, post; found by lane D)
+
+- **Repro:** Edge 158 (RTX A6000), `node packages/shader/test/raw-check.mjs`: "the raw floor reflects the red wall:
+  33,33,33 against 33,33,33". A raw mesh without a capture entry no longer showed in a mirror, though docs/limits.md
+  says custom shaders are reflected.
+- **Cause:** 48e76a057a (KB-POST-SSRSTREET1) counts a hit only where the captured normal faces the ray. A pixel the
+  replay did not draw holds the cleared normal, near zero, whose sign decided the hit.
+- **Fix:** `facing` (packages/post/src/hiz.ts) takes a normal shorter than 0.1 as facing any ray. Floor 241,48,48
+  with SSR, 33,33,33 without; the bounce check 249 against 111; ssr-street-browser.mjs's numbers unchanged on Edge
+  158 and native Firefox 161.0.
+- **Regression:** packages/shader/test/raw-check.mjs.
+
+### Fixed 2026-11-29: open water failed to build at the WebGPU compatibility level (KB-WATER-COMPATBLEND1, water; found by lane D)
+
+- **Repro:** Edge 158, `node packages/webgl2-compat/test/adapter-browser.mjs`, case "water spray 4x": "targets[0].blend
+  has a blend state but targets[1].blend does not. While validating targets in compatibility mode."
+- **Cause:** 80f84a3ee8 (KB-WATER-UNDERGREY1) blended the surface's colour target alone; the level takes one blend state
+  for all targets.
+- **Fix:** the three masks take the same blend. Their output alpha is always 1, under which (one, one-minus-src-alpha)
+  writes the value as before, so no pixel changes at either level.
+- **Regression:** packages/water/test/capture.test.js "the surface's targets share one blend state"; the adapter check
+  passes on Edge 158.
+
+### Fixed 2026-11-29: the traced compatibility legs failed on a browser with no compatibility level (KB-FF-COMPATLEG1, post tests; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node packages/post/test/rt-reflections-browser.mjs --mode=compatibility`: assertion
+  "webgpu".
+- **Cause:** Firefox answers a compatibility request with a full device, which WebGPU allows; the leg required the
+  level of every browser.
+- **Fix:** packages/post/test/traced-leg.js: where the browser has no level (Firefox, WebKit), the compatibility and
+  short legs ask for it and must trace on the full device; Chromium must still give the level. The short-device fallback
+  stays proven on Chromium and in traced-fallback.test.js.
+- **Regression:** packages/post/test/traced-leg.test.js; both GPU checks pass these legs on native Firefox 161.0.
+
+### Fixed 2026-11-29: a GLSL raw material's motion differed from the same move written in WGSL (KB-SHADER-GLSLVEL1, shader; found by KB5076)
+
+- **Repro:** Edge 158 and native Firefox 161.0 (RTX A6000), `node packages/shader/test/glsl-velocity-check.mjs`:
+  "velocity at x 41, y 17 channel 0: WGSL 0.007175445556640625, GLSL 0.0071868896484375", three half-float steps
+  (bound one).
+- **Cause:** 45f9ba5e79 (KB-SHOT-SUBVEL1) gave the WGSL entry a `current` varying, so both of its positions are
+  interpolated alike, and left the GLSL entry on the raster position, which keeps the rasterizer's vertex snapping in
+  the difference.
+- **Fix:** the GLSL entry passes its clip position as `current`. Far from the origin it still keeps the rounding of the
+  user's own matrices (docs/limits.md).
+- **Regression:** packages/shader/test/glsl-material-scene.test.js; glsl-velocity-check.mjs.
+
+### Fixed 2026-11-29: the React extras check could not read Firefox's console text (KB-FF-HINTTEXT1, react test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/react/scripts/test-extras-browser.js`: "the lowercase tag hint
+  prints, got Error"; past it, React's own `<mesh>` complaint counted as a page error.
+- **Cause:** below Margo: Firefox's console text for an Error object is "Error" (Margo's hints are coded errors), and
+  it fills React's format string in where Chromium gives it with the tag appended.
+- **Fix:** the check prints each hint's message from the page and accepts React's complaint in both forms.
+- **Regression:** the check itself; it passes on native Firefox 161.0 and Edge 158.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
@@ -22334,6 +22402,14 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - Cause not found yet: the prop does join the sky (`joined` true, `off` 0), so its reflection is there but small at
   this framing; whether the prop's framing, the sky's overcast fill or the bar moved is still to be measured. The bar
   is not lowered.
+- **Measured 2026-11-29 (laptop, Intel Arc 140V, WebGPU):** the check reads 1,011 here and passes. The Lantern covers
+  only 1,326 pixels of the left third: those differing between the sky-lit frame and the `sceneSky: false` one, both at
+  roughness 0.3. Of those, 1,011 change between roughness 0.3 and 0.8, but only 320 change by more than 3 levels (the
+  sum of |dR|+|dG|+|dB|). The fixed 1,000 bar is 75% of the prop's whole footprint and also counts one-level
+  rounding, so the result swings with the device. An overcast sky is close to uniform, and under uniform radiance a
+  prefiltered reflection barely depends on roughness. **Needs a maintainer decision:** set the bar against the prop's
+  own coverage, or change the case to a sky with structure (a clear preset). Either changes what the check accepts, so
+  neither is done here.
 
 ### Fixed 2026-11-29: a Character Creator coat skirt swings out whole at bent hips, its hem a ring around the legs (KB-SKIN-SKIRT1, humans)
 
