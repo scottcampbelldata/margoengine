@@ -36,7 +36,7 @@ import {
   type HullElement,
   type HullEnvelope,
 } from './curves.js';
-import { StationLoads } from './loads.js';
+import { addReaction, StationLoads, type StationReaction } from './loads.js';
 import { shearCapacity, type HullSection } from './section.js';
 
 const F64 = Float64Array.BYTES_PER_ELEMENT;
@@ -118,6 +118,15 @@ export interface HullGirderParams {
   readonly sections?: ArrayLike<number>;
   /** Adds the step's loads to the stations. It must be a function of the tick and the world's state only (replay). */
   readonly loads: (step: HullGirderStep) => void;
+  /**
+   * How the loads are put in balance after `loads` has filled them (`addReaction`): the reaction the load functions
+   * leave out of a moving hull (radiation, added mass, diffraction, slamming) is shared by these station weights, best
+   * `stationAddedMass`. 'mass' shares it by the mass each station weighed this step (the inertia relief of a free hull);
+   * 'none' leaves the loads as given, for a load set that is in balance by construction. Default 'mass'. A hull whose
+   * loads are out of balance carries their sum at its far end and a spurious part of it at every section between
+   * (KB-PHYS-GIRDERBALANCE1).
+   */
+  readonly balance?: StationReaction | 'mass' | 'none';
 }
 
 /** Options for the solver itself. */
@@ -168,6 +177,9 @@ interface Prepared {
   capacities: readonly HullGirderCapacity[];
   sections: Int32Array;
   callback: HullGirderParams['loads'];
+  balance: StationReaction | 'mass' | 'none';
+  /** The wrench `balance` added last step (force, then moment about the body's origin), body axes. */
+  added: Float64Array;
   loads: StationLoads;
   seam: Region;
   station: Region;
@@ -210,6 +222,27 @@ function resultants(state: Prepared, seam: Float64Array): void {
     words[o + 5] = tz - (x * fy - y * fx);
     if (seam[k * GIRDER_SEAM_WORDS + GIRDER_SEAM_BROKEN_WORD] === 1) fx = fy = fz = tx = ty = tz = 0;
   }
+}
+
+/** Puts the step's loads in balance as `balance` says, keeping what it added. */
+function balanceLoads(state: Prepared): void {
+  const { balance, loads, added } = state;
+  added.fill(0);
+  if (balance === 'none') return;
+  let weights: StationReaction;
+  if (balance === 'mass') {
+    let weighed = 0;
+    for (let b = 0; b < loads.mass.length; b++) if (loads.mass[b]! > 0) weighed++;
+    // Fewer than two stations weighed (point loads alone, or one point mass): no spread to share a reaction by.
+    if (weighed < 2) return;
+    const e = loads.edges,
+      x = new Float64Array(loads.mass.length);
+    for (let b = 0; b < x.length; b++) x[b] = b === 0 ? e[0]! : b === e.length ? e[e.length - 1]! : (e[b - 1]! + e[b]!) / 2;
+    weights = { x, vertical: loads.mass, horizontal: loads.mass };
+  } else weights = balance;
+  const y = state.capacities[0]!.centroid[0];
+  const { force, torque } = addReaction(loads, weights, y);
+  added.set([...force, ...torque]);
 }
 
 /** Governing utilisation of edge k and its mode (1 bending, 2 shear). */
@@ -281,6 +314,13 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
         !c.centroid?.every(Number.isFinite)
       )
         throw new MargoError('state', 'Build each hull girder capacity with hullGirderCapacity.');
+    const balance = params.balance ?? 'mass';
+    if (typeof balance === 'object') {
+      const n = edges.length + 1;
+      if (balance.x?.length !== n || balance.vertical?.length !== n || balance.horizontal?.length !== n)
+        throw new MargoError('state', `Give the hull girder balance ${n} words a weight: build it with stationAddedMass.`);
+    } else if (balance !== 'mass' && balance !== 'none')
+      throw new MargoError('state', "Give the hull girder balance as station weights, 'mass' or 'none'.");
     if (typeof params.loads !== 'function')
       throw new MargoError('state', 'Give the hull girder a loads function that fills its stations each step.');
     const sections = new Int32Array(edges.length);
@@ -311,6 +351,8 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
       capacities,
       sections,
       callback: params.loads,
+      balance: params.balance ?? 'mass',
+      added: new Float64Array(6),
       loads,
       seam,
       station,
@@ -331,6 +373,7 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
     for (let i = 0; i < loads.force.length; i++)
       if (!Number.isFinite(loads.force[i]!) || !Number.isFinite(loads.torque[i]!))
         throw new MargoError('state', 'The hull girder loads are not finite. Check the loads function.');
+    balanceLoads(state);
     resultants(state, seam);
     // The edge whose utilisation crossed 1 earliest in the step breaks (ties: the higher utilisation, then the lower edge).
     let pick = -1,
@@ -427,6 +470,15 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
       mode: mode === 1 ? 'bending' : mode === 2 ? 'shear' : undefined,
       order: station[o + 7]!,
     };
+  }
+
+  /**
+   * The force and moment (about the body's origin, body axes) the balance added last step: minus the sum of the loads the
+   * load function gave, the reaction they left out (`HullGirderParams.balance`).
+   */
+  reaction(): { force: [number, number, number]; torque: [number, number, number] } {
+    const a = this.requireState().added;
+    return { force: [a[0]!, a[1]!, a[2]!], torque: [a[3]!, a[4]!, a[5]!] };
   }
 
   /** Every break so far, in the order they happened. */

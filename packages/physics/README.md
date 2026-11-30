@@ -5751,7 +5751,63 @@ and 480 Hz break the same edge at the same time; a grounding force and a soil wr
 shear jumps and the hull breaks over the rock; a `HullSolver` opening bound to the row opens once it breaks; a seek
 and every presentation rate replay the same hash; the hand-off seam's moment matches the Smith path.
 
-Not yet: torsion is reported, never checked (warping of the open deck is not modelled); axial force is carried to the
+Balance (`balance`, KB-PHYS-GIRDERBALANCE1). A `HullSolver` moves a hull under its whole water load: the pressure, and
+the radiation, added mass, diffraction and slamming of the water it carries. `addSea` gives the girder the pressure
+alone, so a moving hull's girder loads, its inertia taken from its real motion, do not sum to zero: the missing sum
+stands at the far end and every section between carries a spurious part of it. On the Fitzgerald's storm run it was
+over a giganewton metre at the bow and broke the girder 8 s after it started checking. After your `loads` function the
+solver adds that reaction back (`addReaction`), shared among the stations the way strip theory shares a rigid hull's
+radiation load: each station's added mass times a motion linear along the hull, for heave and pitch and for sway and
+yaw (Salvesen, Tuck and Faltinsen 1970). Pass `balance: stationAddedMass(strips, edges, waterline, density)` for those
+weights; the default, `'mass'`, shares it by the mass each station weighed that step (a free hull's inertia relief);
+`'none'` leaves the loads as given. `girder.reaction()` returns the force and moment it added last step.
+
+```ts
+import { addSea, addWeight, HullGirderSolver, hullStrips, stationAddedMass, stationEdges } from '@margoengine/physics/hull-girder';
+import { hullGirderCapacity } from '@margoengine/physics/hull-girder';
+import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
+
+// A 100 m box barge at a 4 m draft, its girder balanced by its stations' added mass.
+const vertices: number[] = [];
+for (const x of [-50, 50]) for (const y of [0, 8]) for (const z of [-5, 5]) vertices.push(x, y, z);
+const mesh = {
+  vertices: Float64Array.from(vertices),
+  indices: Uint32Array.from([0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3]),
+};
+const edges = stationEdges(-51, 51, 51);
+const strips = hullStrips(mesh, edges);
+const source = { kind: 'stated', note: 'example box' } as const;
+const corners: [number, number][] = [[5, 0], [-5, 0], [-5, 8], [5, 8]];
+const capacity = hullGirderCapacity(
+  { frameSpacing: 0.9, panels: corners.map((start, i) => ({ name: `side ${i}`, start, end: corners[(i + 1) % 4]!, thickness: 0.02, source })) },
+  { count: 8 },
+);
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0], memory: worldMemory(false) });
+const girder = new HullGirderSolver();
+const pose = { position: [0, -4, 0] as [number, number, number], rotation: [0, 0, 0, 1] as [number, number, number, number] };
+world.add(girder, {
+  edges,
+  capacities: [capacity],
+  balance: stationAddedMass(strips, edges, 4, 1000),
+  loads: ({ loads, time }) => {
+    addWeight(loads, [{ mass: 4e6, from: -50, to: 50, y: 4 }], { gravity: [0, -9.81, 0] });
+    addSea(loads, strips, pose, { elevation: () => 0.5, density: 1000 }, time); // half a metre deeper than it floats
+  },
+});
+world.advance(1);
+// The extra buoyancy is held by the reaction the balance added: the far end closes.
+if (Math.abs(girder.read(edges.length - 1).shearVertical) > 1e-3) throw new Error('Expected the girder to close');
+```
+
+Proof (`tests/coupling/hull-girder-balance.test.js`): a uniform barge let go 0.6 m high and 0.5 degrees bow up in calm
+water, moved by a `HullSolver` with radiation and added mass, its girder loaded by `addWeight` with its real motion and
+`addSea`: unbalanced, the far end carries 3.3e8 N m and mid-span 2.1e7 N m; balanced by its stations' added mass or by
+its mass, the far end closes to 1e-6 N m and mid-span carries only the water's push on the end faces, rho g B d^3 / 6,
+which is real; `addReaction` closes any load set and shares it linearly along x.
+
+Not yet: torsion is reported, never checked (warping of the open deck is not modelled); the balance shares the missing
+reaction as a rigid hull's radiation load, so diffraction and slamming, which are not linear along the hull, are placed
+approximately unless your `loads` function adds them (`addSlamming`) before it; axial force is carried to the
 centroid but not in the envelope; the envelope is pure bending and shear is checked on its own (the larger governs);
 the loads after a break are the caller's (the parts' own motion), not the solver's. Limits:
 [docs/limits.md](../../docs/limits.md).

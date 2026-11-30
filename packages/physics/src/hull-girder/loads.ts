@@ -41,6 +41,7 @@ import {
 } from '../seakeeping/wetted.js';
 import { volumeBelow } from '../seakeeping/flooding.js';
 import { type SlamStation, slamSlope } from '../seakeeping/slamming.js';
+import { heaveAddedMassInfinite, hullSections, lewisForm, swayAddedMassRigidLid } from '../seakeeping/strips.js';
 
 /** f64 words of a section's load at an edge: N, Vy, Vz, T, My, Mz. */
 export const SECTION_WORDS = 6;
@@ -751,6 +752,123 @@ export function sectionLoads(loads: StationLoads, y = 0, z = 0, out?: Float64Arr
     result[o + 5] = tz - (cx * fy - y * fx);
   }
   return result;
+}
+
+/**
+ * How the hydrodynamic reaction a hull's loads leave out is shared among its stations (`addReaction`): a weight a bucket
+ * for the vertical plane (heave and pitch) and one for the horizontal plane (sway and yaw), and each bucket's x.
+ */
+export interface StationReaction {
+  /** Body x each bucket's share acts at, m (`edges.length + 1` words, the buckets of `StationLoads`). */
+  readonly x: Float64Array;
+  /** Vertical-plane weight a bucket: its heave added mass at infinite frequency, kg. */
+  readonly vertical: Float64Array;
+  /** Horizontal-plane weight a bucket: its sway added mass under a rigid lid, kg. */
+  readonly horizontal: Float64Array;
+}
+
+/**
+ * Each station's added mass, from its strip (`hullStrips`) cut through its middle under the still waterline `waterline`
+ * (body y): the heave added mass at infinite frequency and the sway added mass under a rigid lid of its Lewis section
+ * (strips.ts, Journee and Massie, *Offshore Hydromechanics*, TU Delft 2001, sections 7.3 and 8.3; Lewis 1929), times the
+ * station's length. These are the weights strip theory gives the radiation load of a rigid-body motion: a section's
+ * heave reaction is -a33(x) (a_y + alpha_z x) plus its damping b33(x) times the same pattern of velocity (Salvesen, Tuck
+ * and Faltinsen, "Ship motions and sea loads", SNAME Transactions 78, 1970,
+ * https://www.sname.org/proceedings/ship-motions-and-sea-loads). Build once, with `hullStrips` on the same edges.
+ */
+export function stationAddedMass(
+  strips: readonly HullMesh[],
+  edges: ArrayLike<number>,
+  waterline: number,
+  density: number,
+): StationReaction {
+  const e = new StationLoads(edges).edges,
+    buckets = e.length + 1;
+  if (strips.length !== buckets)
+    throw new RangeError(`${strips.length} strips do not match ${buckets} station buckets. Build them with hullStrips.`);
+  if (!Number.isFinite(waterline)) throw new RangeError('Give the still waterline as a finite body y.');
+  if (!(density > 0)) throw new RangeError(`Water density ${density} must be above 0.`);
+  const x = new Float64Array(buckets),
+    vertical = new Float64Array(buckets),
+    horizontal = new Float64Array(buckets);
+  for (let b = 1; b < e.length; b++) {
+    const length = e[b]! - e[b - 1]!;
+    x[b] = (e[b - 1]! + e[b]!) / 2;
+    const strip = strips[b]!;
+    if (strip.indices.length === 0) continue;
+    const [s] = hullSections(strip, waterline, 1);
+    if (!s || !(s.breadth > 0 && s.draft > 0)) continue;
+    const form = lewisForm(s.breadth, s.draft, s.area);
+    vertical[b] = heaveAddedMassInfinite(s.breadth, form, density) * length;
+    horizontal[b] = swayAddedMassRigidLid(s.draft, form, density) * length;
+  }
+  x[0] = e[0]!;
+  x[e.length] = e[e.length - 1]!;
+  return { x, vertical, horizontal };
+}
+
+// The pair c0, c1 with sum w (c0 + c1 x) = a and sum w x (c0 + c1 x) = b: a load in w that varies linearly along x.
+function linearShare(w: Float64Array, x: Float64Array, a: number, b: number): [number, number] {
+  let s0 = 0,
+    s1 = 0,
+    s2 = 0;
+  for (let i = 0; i < w.length; i++) {
+    s0 += w[i]!;
+    s1 += w[i]! * x[i]!;
+    s2 += w[i]! * x[i]! * x[i]!;
+  }
+  const det = s0 * s2 - s1 * s1;
+  if (!(s0 > 0) || !(det > 1e-12 * s0 * s2))
+    throw new RangeError('The reaction weights need two or more stations with weight. Build them with stationAddedMass.');
+  return [(a * s2 - b * s1) / det, (s0 * b - s1 * a) / det];
+}
+
+/**
+ * Adds the hydrodynamic reaction the stations' loads leave out, so the hull's loads are in balance: the radiation, added
+ * mass, diffraction, slamming and damping loads a seakeeping solver puts on the moving hull but the girder's own load
+ * functions do not (`addSea` is the Froude-Krylov pressure only). A hull whose inertia is taken from its real motion
+ * (`addWeight` with `LoadFrame.motion`) moves under all of them, so the sum of its girder loads is minus their sum
+ * (Newton's second law); left out, that sum stands at the far end of the girder and every section between carries a
+ * spurious part of it, a bending moment that grows along the hull (KB-PHYS-GIRDERBALANCE1). Strip theory shares a rigid
+ * hull's radiation load among its sections as their added mass times the motion at each section, linear along x for heave
+ * and pitch, sway and yaw (`stationAddedMass`; Salvesen, Tuck and Faltinsen 1970; Jensen, *Load and Global Response of
+ * Ships*, Elsevier 2001, its hull girder response chapter): the missing vertical force and pitch moment go on the buckets
+ * as `vertical[b] (c0 + c1 x_b)`, the lateral ones as `horizontal[b] (d0 + d1 x_b)`, the axial force in proportion to
+ * `vertical` and the torsion as moments in proportion to `horizontal`, all at height `y` on the centreline. Call it
+ * last, after every other load. Returns the force and moment (about the body's origin) it added.
+ */
+export function addReaction(
+  loads: StationLoads,
+  reaction: StationReaction,
+  y = 0,
+): { force: [number, number, number]; torque: [number, number, number] } {
+  const buckets = loads.edges.length + 1;
+  if (reaction.x.length !== buckets || reaction.vertical.length !== buckets || reaction.horizontal.length !== buckets)
+    throw new RangeError(`The reaction needs ${buckets} words a weight. Build it with stationAddedMass on the same edges.`);
+  const { force: F, torque: T } = totalLoad(loads),
+    { x, vertical: wv, horizontal: wh } = reaction;
+  let sv = 0,
+    sh = 0;
+  for (let b = 0; b < buckets; b++) {
+    sv += wv[b]!;
+    sh += wh[b]!;
+  }
+  // Axial: -Fx shared as the vertical weights, at height y (its moment about z, -y fx, is taken up by the vertical pair).
+  // Vertical: sum fy = -Fy and sum x fy - y sum fx = -Tz. Horizontal: sum fz = -Fz and -sum x fz = -Ty.
+  const [c0, c1] = linearShare(wv, x, -F[1], -T[2] - y * F[0]),
+    [d0, d1] = linearShare(wh, x, -F[2], T[1]),
+    // Torsion left after the lateral forces' own moment about x (y fz at height y): a pure moment.
+    twist = -T[0] + y * F[2];
+  for (let b = 0; b < buckets; b++) {
+    if (!(wv[b]! > 0 || wh[b]! > 0)) continue;
+    loads.addAt(b, [x[b]!, y, 0], [
+      (-F[0] * wv[b]!) / sv,
+      wv[b]! * (c0 + c1 * x[b]!),
+      wh[b]! * (d0 + d1 * x[b]!),
+    ]);
+    loads.addMoment(b, [(twist * wh[b]!) / sh, 0, 0]);
+  }
+  return { force: [-F[0], -F[1], -F[2]], torque: [-T[0], -T[1], -T[2]] };
 }
 
 /** The hull's total load (all buckets): force and moment about the body's origin, body axes. */

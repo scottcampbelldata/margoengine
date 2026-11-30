@@ -99,6 +99,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
 
+### Fixed 2026-11-30: the hull girder's loads did not close, so a heaving hull carried a spurious bending moment (KB-PHYS-GIRDERBALANCE1, physics/hull-girder; found by the Fitzgerald film lane, theory runs)
+
+- **Repro:** the Fitzgerald theory runs (channel-films `Scripts/fitzgerald/theory_runs.mjs`, H_s 7.62 m, 10 s) broke
+  the girder in bending at 128 s in all three load cases (NTSB, USCG low and high), over hatches 8 to 10, at
+  utilisation 0.998, 1.001 and 1.005. In `tests/coupling/hull-girder-balance.test.js` a 100 m box barge heaving and
+  pitching freely in calm water leaves 3.3e8 N m at its girder's far end and 2.1e7 N m at mid-span, where strip theory
+  gives the even barge only the end faces' 1.4e6 N m.
+- **Cause (measured by splitting the Fitzgerald girder's sections into still water, pressure, wave, inertia, flooding
+  and deck parts, 100 to 131 s):** `HullSolver` moves the hull under more than the girder's load function gives it:
+  the water's added mass (its solve takes M (M + A)^-1 of the load), radiation memory, diffraction, slamming and roll
+  damping. The girder took the weight with the hull's true inertia (`addWeight` with motion) and the Froude-Krylov
+  pressure (`addSea`), so its loads summed to about minus A a, which stood at the far end. On the Fitzgerald the bow
+  edge swung between -2.4 and +1.1 GN m with nothing there to hold it, and the section over hatches 8 to 10 read
+  -1.40 GN m at 128 s where the closed loads give -0.90 GN m.
+- **Fix:** `HullGirderSolver` puts each step's loads in balance before it integrates them (`balance`, default
+  `'mass'`): `addReaction` adds the force and moment that close the loads, shared among the stations by a weight,
+  linear along x, as the radiation load of a rigid motion is linear in x times the sectional added mass by strip theory
+  (Salvesen, Tuck and Faltinsen 1970; Journee and Massie 2001, ch. 6; Jensen 2001, ch. 4). `stationAddedMass` gives
+  those weights from each station's Lewis section (heave and sway added mass); `'mass'` uses the stations' mass;
+  `'none'` keeps the old raw loads. `reaction()` reads what was added.
+- **Regression:** `packages/physics/tests/coupling/hull-girder-balance.test.js`: unbalanced the barge's far end carries
+  over 0.3 M a L; balanced by `stationAddedMass` or the default, the far end closes to 1e-9 of that and mid-span stays
+  within 5 percent of the end faces' push; `addReaction` closes any load set with a share linear along x.
+
 ### Fixed 2026-11-30: the hull girder's sea load asked the sea the same heights about five times over (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 
 - **Repro:** a 222.5 m laker hull of 1,150 triangles (48 rings of 12), cut by `hullStrips` into 122 stations (1.83 m),
