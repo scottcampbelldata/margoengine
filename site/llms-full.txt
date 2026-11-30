@@ -17910,8 +17910,6 @@ Core and stage are unchanged.
   median over the frames within 30 degrees of the side) and takes their zero back by it, never past Ludewig et al.
   2009's rhythm for the rest arm's lift. A model with no clip that hangs the arms keeps the rest as the collarbone's
   zero unless its rest bone already reads raised (KB-RIG-CLAVICLE1).
-- A rig with no naming `fitHuman` knows (the UAL mannequins' Unreal names among them) gets no body unless
-  `anatomy: {map}` names its joints (KB-HUM-UALNAMES1).
 - Measured on the Fauld cast's Character Creator old man, three clips: hands and forearms no longer change; the ring
   fingers rest 12.8 degrees past their supination stop (KB-RIG-RINGROLL1), the thumbs are held up to 22 degrees off
   the walk (KB-RIG-THUMB1), the calf 4.7 and the toes 2. The walk's left collarbone reads 4.2 past its depression stop
@@ -24199,12 +24197,15 @@ both registry mirrors and the snapshot fingerprint.
   passive finger excursion), then a `tenodesis` coupling in `human.couplings` and a rule in
   `packages/rigging/src/coupling.ts` with the same fill semantics as `finger-curl`.
 
-### Open 2026-11-28: the UAL mannequins have no naming `fitHuman` knows, so they get no body (KB-HUM-UALNAMES1, rigging)
+### Fixed 2026-11-29: the UAL mannequins have no naming `fitHuman` knows, so they get no body (KB-HUM-UALNAMES1, rigging)
 
 - **Repro:** `addPerson` on Quaternius's UAL1 mannequin (`UAL1_Standard_RM.glb`, Unreal names `upperarm_l`,
   `lowerarm_l`, ...): `person.body` is undefined and no clip is held.
 - **Cause:** `fitHuman`'s namings (`packages/rigging/src/anatomy-human.ts`) have no Unreal mannequin preset.
-- **Until then:** `anatomy: {map}` names the joints by hand.
+- **Fix:** f5bac35085 (KB-RIG-UENAMING1) gave the human anatomy table an Unreal mannequin naming, so `fitHuman`
+  reads UAL1's `upperarm_l`, `lowerarm_l`, ... and `addPerson`'s naming check (`human.naming`) now passes for it.
+- **Regression:** packages/rigging/tests/anatomy-human-bundled.test.js ("the bundled Quaternius mannequin is read by
+  its Unreal mannequin names and fits"), 4 of 4 passing at a441924971.
 
 ### Fixed 2026-11-28: on the WebGL2 layer a page linked its synchronous pipelines one at a time (KB-COMPAT-SYNCLINK1, webgl2-compat)
 

@@ -313,7 +313,7 @@ export interface Explosive {
 
 export const FACE_LAYOUT = 1;
 
-export const FACE_LOAD_LAYOUT = 1;
+export const FACE_LOAD_LAYOUT = 2;
 
 export const FACE_LOAD_WORDS = 4;
 

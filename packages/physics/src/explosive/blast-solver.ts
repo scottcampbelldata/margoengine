@@ -13,6 +13,7 @@ import type { Physics } from '../physics.js';
 import type {
   FieldDescriptor,
   Port,
+  RateLevel,
   Region,
   Solver,
   SolverDescription,
@@ -87,12 +88,13 @@ export const FACE_LAYOUT = 1;
 /**
  * Words of a face's load in the blast's `'<id>:faceLoads'` field (layout {@link FACE_LOAD_LAYOUT}, f64), one row per face
  * row of the faces fields in the order given: the net pressure at the step's end, Pa (positive inward); the inward impulse
- * this step, N s (applied to the face's body by the blast); the world time the first wave reached it, s (-1 before); and
- * the highest pressure so far, Pa.
+ * so far, N s (applied to the face's body by the blast; layout 1, before 2026-11-29, held the step's alone, which a reader
+ * polling once a frame undercounts when the blast steps faster than the frames); the world time the first wave reached
+ * it, s (-1 before); and the highest pressure so far, Pa.
  */
 export const FACE_LOAD_WORDS = 4;
 /** The layout version of a face loads field. */
-export const FACE_LOAD_LAYOUT = 1;
+export const FACE_LOAD_LAYOUT = 2;
 
 /** The descriptor of the `'<id>:faces'` field a structure with id `id` writes its exposed faces to. */
 export function facesField(id: string): FieldDescriptor {
@@ -140,6 +142,9 @@ interface Scene {
   readonly walls: { env: number; wall: Wall }[];
 }
 
+/** Steps a positive phase is resolved into while a wave is on what the blast loads. */
+const STEPS_A_PHASE = 8;
+
 /** Slots of a charge and body's delivered impulse: a vector for the incident wave, one for the ground-reflected wave. */
 const SLOTS = 6;
 
@@ -185,6 +190,8 @@ export class BlastSolver implements Solver<BlastParams> {
   /** The impulse each charge has delivered to each face so far, N s (charges by faces). */
   private faceDelivered: Region | null = null;
   private faceRows = 0;
+  /** The world time it has stepped to, s: its step level follows from it (`stableRate`). */
+  private clock: Region | null = null;
 
   /**
    * @param explosions - the `explosionsField` of the ExplosionSolver whose charges make the blasts.
@@ -207,7 +214,7 @@ export class BlastSolver implements Solver<BlastParams> {
         ? {
             name: `${id}:faceLoads`,
             kind: 'surfaceSampleSet',
-            quantity: 'face net pressure, inward impulse this step, arrival time and peak pressure',
+            quantity: 'face net pressure, inward impulse so far, arrival time and peak pressure',
             unit: 'Pa, N s, s, Pa',
             centring: 'particle',
           }
@@ -218,7 +225,7 @@ export class BlastSolver implements Solver<BlastParams> {
     return {
       id: this.id,
       rate: 0,
-      stableRate: () => 0,
+      stableRate: () => this.stableLevel(),
       fields: [
         { field: this.explosions, access: 'read' },
         { field: BODIES_FIELD, access: 'read' },
@@ -254,6 +261,7 @@ export class BlastSolver implements Solver<BlastParams> {
       );
     const charges = Math.floor(port.region.byteLength / 8 / EXPLOSION_WORDS);
     this.delivered = host.allocate('blast-delivered', Math.max(1, charges * this.rows * SLOTS) * 8, 'f64', 1);
+    this.clock = host.allocate('blast-clock', 8, 'f64', 1);
     const drag = params.dragCoefficient ?? 1;
     if (!(Number.isFinite(drag) && drag >= 0))
       throw invalidExplosive(`Drag coefficient must be a finite number of 0 or more; got ${drag}.`);
@@ -306,6 +314,71 @@ export class BlastSolver implements Solver<BlastParams> {
     return freeAirEquivalent({ air: row[o + 5]!, ground: row[o + 6]! });
   }
 
+  /**
+   * The level it must step at for the next 60th of a second: while a wave is on what it loads (from one 60th of a second
+   * before the wave reaches the nearest face or body in reach until its phases have passed the farthest), the level whose
+   * step resolves the shortest positive phase there into STEPS_A_PHASE steps; level 0 otherwise. A step delivers the
+   * impulse its waves pushed in up to its end, so a coarser step holds a millisecond load back to the step's end.
+   */
+  private stableLevel(): RateLevel {
+    const host = this.host,
+      port = host?.port(this.explosions.name);
+    if (!host || !port || !this.clock) return 0;
+    const now = new Float64Array(host.memory.buffer, this.clock.byteOffset, 1)[0]!,
+      next = now + 1 / 60,
+      rows = new Float64Array(
+        (port.region.memory ?? host.memory).buffer,
+        port.region.byteOffset,
+        port.region.byteLength / 8,
+      );
+    // What the blasts load: the faces' centres and the rigid bodies' boxes.
+    const faces: Vec3[] = [];
+    for (const field of this.facesFields) {
+      const region = host.port(field.name)?.region;
+      if (!region) continue;
+      const words = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS)
+        if (words[f]! >= 0 && words[f + 7]! > 0) faces.push([words[f + 1]!, words[f + 2]!, words[f + 3]!]);
+    }
+    let level = 0;
+    for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
+      const time = rows[o + 3]!;
+      if (!(time < next) || rows[o + 5]! <= 0) continue;
+      const energy = BlastSolver.energyOf(rows, o),
+        reach = this.reach(energy),
+        surface = rows[o + 6]! > 0,
+        src: Vec3 = [rows[o]!, rows[o + 1]!, rows[o + 2]!];
+      let near = Infinity,
+        far = 0;
+      const at = (p: readonly number[]) => {
+        const r = hypot(p[0]! - src[0], p[1]! - src[1], p[2]! - src[2]);
+        if (r <= reach) {
+          near = Math.min(near, r);
+          far = Math.max(far, r);
+        }
+      };
+      for (const c of faces) at(c);
+      for (const body of this.physics?.intersectAabb(
+        [src[0] - reach, src[1] - reach, src[2] - reach],
+        [src[0] + reach, src[1] + reach, src[2] + reach],
+      ) ?? []) {
+        if (body.type !== 'dynamic' || body.colliders.length === 0) continue;
+        const box = body.colliders[0]!.aabb();
+        at([(box.min[0] + box.max[0]) / 2, (box.min[1] + box.max[1]) / 2, (box.min[2] + box.max[2]) / 2]);
+      }
+      if (!(near < Infinity)) continue;
+      const first = blastAt(energy, Math.max(near, 1e-3), this.air, surface),
+        last = blastAt(energy, Math.max(far, 1e-3), this.air, surface);
+      const from = time + first.arrival - 1 / 60,
+        to = time + last.arrival + last.duration + Math.max(last.negativeDuration, last.reflectedNegativeDuration);
+      if (!(from < next && to > now)) continue;
+      let need = 0;
+      while (need < 7 && 60 * (1 << need) * first.duration < STEPS_A_PHASE) need++;
+      level = Math.max(level, need);
+    }
+    return level as RateLevel;
+  }
+
   /** The distance, m, beyond which the blast of `energy` J is under the threshold. */
   private reach(energy: number): number {
     const pa = this.air.pressure ?? 101325;
@@ -325,6 +398,7 @@ export class BlastSolver implements Solver<BlastParams> {
     const rate = rateOf(context.level);
     const start = context.tick / rate,
       end = (context.tick + 1) / rate;
+    new Float64Array(host.memory.buffer, this.clock!.byteOffset, 1)[0] = end;
     const port = context.inputs.get(this.explosions.name);
     const bodiesPort = context.inputs.get(BODIES_FIELD.name)?.region;
     if (!port || !bodiesPort || bodiesPort.type !== 'f32' || bodiesPort.layout !== 2)
@@ -361,11 +435,7 @@ export class BlastSolver implements Solver<BlastParams> {
     const faceLoads = this.faceLoads
       ? new Float64Array(host.memory.buffer, this.faceLoads.byteOffset, this.faceLoads.byteLength / 8)
       : null;
-    if (faceLoads)
-      for (let i = 0; i < faceLoads.length; i += FACE_LOAD_WORDS) {
-        faceLoads[i] = 0;
-        faceLoads[i + 1] = 0;
-      }
+    if (faceLoads) for (let i = 0; i < faceLoads.length; i += FACE_LOAD_WORDS) faceLoads[i] = 0;
     const tops = faceArrays.length > 0 ? BlastSolver.envelopeTops(faceArrays) : null;
     const scene = faceArrays.length > 0 ? BlastSolver.envelopes(faceArrays, tops!) : null;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
@@ -795,6 +865,7 @@ export class BlastSolver implements Solver<BlastParams> {
     return [
       this.impulses!,
       this.delivered!,
+      this.clock!,
       ...(this.faceLoads ? [this.faceLoads] : []),
       ...(this.faceDelivered ? [this.faceDelivered] : []),
     ];
@@ -806,7 +877,7 @@ export class BlastSolver implements Solver<BlastParams> {
 
   /**
    * Face `index`'s load (its row across the faces fields in order): the net pressure at the last step's end, Pa; the inward
-   * impulse that step, N s; the time the first wave reached it, s (-1 before); and the highest pressure so far, Pa.
+   * impulse so far, N s; the time the first wave reached it, s (-1 before); and the highest pressure so far, Pa.
    * @throws MargoError (`unsupported`) for an index outside the faces.
    */
   faceLoad(index: number): readonly [pressure: number, impulse: number, arrival: number, peak: number] {

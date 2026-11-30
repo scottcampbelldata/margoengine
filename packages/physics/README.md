@@ -11227,8 +11227,15 @@ Each face follows UFC 3-340-02's procedure as Karlos and Solomos (JRC 2013) rest
 - Every face takes the negative phase.
 
 The blast applies each face's inward impulse to its body at the face's centre. `blast.faceLoad(i)` and the
-`'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face) give its net pressure, the impulse that step, its arrival and its
-peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
+`'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face, layout 2) give its net pressure, the inward impulse so far, its
+arrival and its peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
+
+The blast steps at the world's slowest level (60 Hz) until a wave is about to reach what it loads. From a 60th of a second
+before the wave reaches the nearest face or rigid body in reach until its phases have passed the farthest, it steps at
+the level that resolves the shortest positive phase there into eight steps: 960 Hz for 80 kg of TNT at 15 m, whose
+positive phase is about 12 ms. A step delivers what its waves pushed in up to its end, so at 60 Hz a millisecond load
+came to a wall in one lump, up to 16.7 ms late, and its pressure, read at the step's end, was the tail's. Before
+2026-11-29 the blast always stepped at 60 Hz, and the impulse word held the step's alone.
 
 A rigid body that is not a structure's loads the same way, on its colliders' own faces: a box's six faces at its
 pose, a sphere's surface, a convex hull's polygons, a mesh's triangles. A plate turned to the blast is pushed sideways

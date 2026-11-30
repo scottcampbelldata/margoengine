@@ -94,15 +94,12 @@ function make({ rate = { num: 60, den: 1 }, mass = 1e7 } = {}) {
 
 test("a structure's body loads through its faces: the impulses it took are the faces' own, the front's peak is reflected", () => {
   const { body, blast, world, faces } = make();
-  const pushed = [0, 0, 0];
-  let frontTaken = 0;
-  for (let f = 1; f <= 30; f++) {
-    world.advance(f);
-    frontTaken += blast.faceLoad(0)[1];
-    // The inward impulses each step, against the outward normals: the body's momentum.
-    for (let i = 0; i < faces.length; i++)
-      for (let k = 0; k < 3; k++) pushed[k] += -faces[i][4 + k] * blast.faceLoad(i)[1];
-  }
+  world.advance(30);
+  // The inward impulses so far, against the outward normals: the body's momentum.
+  const pushed = [0, 0, 0],
+    frontTaken = blast.faceLoad(0)[1];
+  for (let i = 0; i < faces.length; i++)
+    for (let k = 0; k < 3; k++) pushed[k] += -faces[i][4 + k] * blast.faceLoad(i)[1];
   const p = body.linearVelocity[0] * 1e7;
   assert.ok(p > 0, 'pushed away from the charge');
   for (let k = 0; k < 3; k++)
@@ -229,7 +226,12 @@ test('work: a face costs nothing until a wave can have reached it', () => {
   while ((frame + 1) / 240 < 0.05 + far) {
     const before = blast.counts.faceWaves;
     world.advance(++frame);
-    assert.ok(blast.counts.faceWaves - before <= 5, `frame ${frame}: ${blast.counts.faceWaves - before} face waves`);
+    // The blast steps finer than the frames while its wave is on the faces: at most five a step.
+    const perFrame = Math.max(1, (60 * 2 ** world.levelOf('blast')) / 240);
+    assert.ok(
+      blast.counts.faceWaves - before <= 5 * perFrame,
+      `frame ${frame}: ${blast.counts.faceWaves - before} face waves in ${perFrame} steps`,
+    );
     steps++;
   }
   assert.ok(steps > 0 && blast.counts.faceWaves > 0);
@@ -304,12 +306,15 @@ test('a rigid body shields the one behind it and reflects onto the one in front'
   assert.ok(reflected.body.linearVelocity[0] < alone, 'the echo pushes back on its rear');
 });
 
-test("an element shielded inside a structure, named by a row of no area, takes no free-air box load", () => {
+test('an element shielded inside a structure, named by a row of no area, takes no free-air box load', () => {
   // Two small bodies far behind the charge's line of sight of nothing: one named by the structure in a row of no area (an
   // inner joist of a house), one not. The blast loads the second as a box in the free air, and leaves the first alone.
   const run = (named) => {
     const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 }),
-      inner = physics.addBody(null, { position: [20, 0, 0], colliders: { shape: 'box', halfExtents: [0.5, 0.1, 2], mass: 50 } }),
+      inner = physics.addBody(null, {
+        position: [20, 0, 0],
+        colliders: { shape: 'box', halfExtents: [0.5, 0.1, 2], mass: 50 },
+      }),
       rows = named ? [[inner.row, 20, 0, 0, 0, 1, 0, 0, 0, 6, 10, 8]] : [[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]],
       writer = new FacesWriter('house', rows),
       source = new ExplosionSolver('charge'),
@@ -325,4 +330,48 @@ test("an element shielded inside a structure, named by a row of no area, takes n
   };
   assert.ok(run(false) > 0.01, 'unnamed, it is pushed as a box in the free air');
   assert.equal(run(true), 0, "named by the structure's row of no area, it takes nothing");
+});
+
+test('regression: a wall face takes its reflected load as the wave arrives, not at the end of a 60 Hz step', () => {
+  // A wall 15 m from 80 kg of TNT (lane A's report on a block wall: the blast stepped at 60 Hz whatever the world's rate,
+  // so the face's whole positive phase came to it in one lump up to 16.7 ms late, and its pressure, read at the step's
+  // end, was the tail's 0.6 kPa where the reflected peak is about 164 kPa).
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 960 });
+  const body = physics.addBody(null, {
+    position: [15.1, 0, 0],
+    colliders: { shape: 'box', halfExtents: [0.1, 5, 10], mass: 1e9 },
+  });
+  // [row, centre, normal, area, envelope, H, W, depth]: a front 10 m high and 20 m wide, so its clearing is long.
+  const writer = new FacesWriter('wall', [[body.row, 15, 0, 0, -1, 0, 0, 200, 0, 10, 20, 0.2]]);
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
+  const world = new PhysicsWorld({ rate: { num: 960, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 80 }] })
+    .add(writer, {})
+    .add(blast, { physics, groundHeight: null })
+    .couple(['blast', 'rigid'], 'staggered');
+  const e = freeAirEquivalent(energyBudget(chargeEnergy(80), 0)),
+    point = blastAt(e, 15, {}, false),
+    wave = faceWave(point, 1, 10, 20, 0, ambient, c0),
+    positive = 200 * faceImpulse(wave, point.duration),
+    arrive = 0.05 + point.arrival;
+  let firstPressure = null,
+    half = null;
+  for (let f = 1; f <= Math.ceil(960 * (arrive + point.duration + 0.01)); f++) {
+    world.advance(f);
+    const t = f / 960,
+      [pressure, impulse] = blast.faceLoad(0);
+    if (firstPressure === null && t > arrive) firstPressure = pressure;
+    if (half === null && t >= arrive + point.duration / 2) half = impulse;
+  }
+  // In the first millisecond after arrival the face is near the reflected peak, not the tail.
+  assert.ok(firstPressure > 0.7 * point.reflected, `${firstPressure} Pa against the reflected ${point.reflected}`);
+  // Halfway through the positive phase most of its impulse is in: with the step's end at most 1/960 s off.
+  const due = 200 * faceImpulse(wave, point.duration / 2);
+  assert.ok(Math.abs(half / due - 1) < 0.15, `${half} N s halfway against ${due}`);
+  assert.ok(half < positive);
+  // It stepped finely while the wave was on the face, and is back at 60 Hz once both phases have passed.
+  world.advance(Math.ceil(960 * (arrive + point.duration + point.reflectedNegativeDuration + 2 / 60)));
+  assert.equal(world.levelOf('blast'), 0);
 });
