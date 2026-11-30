@@ -374,6 +374,19 @@ console.log(region.turn[9] > 0); // true: the ball's gaze (the turn's third colu
 | `gaze` | The eye's elevation, radians, -0.8 to 0.8: the upper lid follows it |
 | `yaw` | The eye's turn, radians, -0.8 to 0.8: the lid margins lean with it |
 | `lag` | How far the upper lid trails a fast vertical saccade, -0.25 to 0.25 |
+
+The skin sheet reaches about 26 mm either side of the eye at a close-up frame's top corners, so a wide window at a
+fixed field of view sees past its edge. `eyeRegionFov(aspect)` gives the vertical field of view that keeps every corner
+on skin: the `fov` asked for (default 25 degrees) where the window allows, narrower where it is wide.
+
+```ts
+import {eyeRegionFov} from 'margoengine/humans/eye-region';
+console.log(eyeRegionFov(1)); // 25: a square window keeps the field asked for
+console.log(eyeRegionFov(16 / 9).toFixed(1)); // 21.8: a 16:9 window narrows so no corner shows past the skin
+```
+
+The lower lid's skin falls away from its lash line (no ledge in front of the margin), the wet margin's tint stops at the
+lash line, and each lash keeps most of its width along its shaft before tapering to the tip (Thibaut et al. 2010).
 | `flex` | How far the lashes bend, -0.25 to 0.25, for a spring that follows the lid |
 
 The skin sheet also carries `uvs1`, its rest positions, for `skin({micro, microSpace: 'uv1', poreMap: maps.poreMap})`:

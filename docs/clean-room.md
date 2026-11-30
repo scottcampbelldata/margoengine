@@ -1860,7 +1860,7 @@ reflex in normal subjects" (British Journal of Ophthalmology 65(11), 1981) and L
 constriction and slow dilation. The time constants, the latency queue and the hippus waves are our own choices. Read
 for the lower lashes in `packages/humans/src/eye-region.ts`: Na et al. on eyelash counts and lengths (2006,
 PubMed 17107385), 75 to 80 lower lashes; Thibaut, De
-Becker, Caisey and others, "Human eyelash characterization" (British Journal of Dermatology 162(2), 2010), 6 to 8 mm.
+Becker, Caisey and others, "Human eyelash characterization" (British Journal of Dermatology 162(2), 2010), 6 to 8 mm. The same paper's shaft, which keeps its diameter and narrows toward the tip, for the lashes' taper; the lower lid's margin strip, tarsal fullness and wet tint follow Bermano et al. 2015 (already cited) and the reference photographs. `eyeRegionFov` is our own geometry.
 No companion code or engine source was read.
 
 ### Blinking (humans, 2026-11-29)

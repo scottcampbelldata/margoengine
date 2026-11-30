@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25561534,
+  "total": 25561882,
   "history": [
     {
       "date": "2026-10-24",
@@ -17578,6 +17578,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-crater 13,204 to 13,543 B gzip budget: Fauld's spoil as five baked marl clods with the textured-model guard, a half-metre contact shadow (post/contact-shadows, loaded with the scene's other post passes) and the rock model table shared by the blast and the 1944 places (budgets measured on the rebased tree, including other lanes' landings since the last row). A split would load the clods and their guard behind another import() from the entry that places them. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "humans/eye-region 7,735 to 8,083 B gzip budget, measured 7,665 to 7,827 B: eyeRegionFov (the field of view that keeps a wide frame on the skin sheet, moved from the demo into the package), the lower lid falling away from its lash line and the lashes' shaft taper. Ceiling measured + 256 B. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18107,7 +18113,7 @@
     "@margoengine/humans/cast": 15351,
     "@margoengine/humans/cloth": 12111,
     "@margoengine/humans/crowd": 1516,
-    "@margoengine/humans/eye-region": 7735,
+    "@margoengine/humans/eye-region": 8083,
     "@margoengine/humans/fit": 32521,
     "@margoengine/humans/pupil": 1252,
     "@margoengine/humans/wardrobe": 2784,

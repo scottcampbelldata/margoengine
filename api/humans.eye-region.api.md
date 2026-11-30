@@ -21,6 +21,12 @@ export interface EyeRegion {
     pose(pose?: EyeRegionPose): EyeRegion;
 }
 
+export interface EyeRegionFovOptions {
+    distance?: number;
+    fov?: number;
+    radius?: number;
+}
+
 export interface EyeRegionGeometry {
     positions: Float32Array;
     normals: Float32Array;
@@ -68,6 +74,8 @@ export interface EyeRegionSkinMaps {
 }
 
 export function eyeRegion(options?: EyeRegionOptions): EyeRegion;
+
+export function eyeRegionFov(aspect: number, options?: EyeRegionFovOptions): number;
 
 export function eyeRegionSkinMaps(options?: EyeRegionSkinMapOptions): EyeRegionSkinMaps;
 

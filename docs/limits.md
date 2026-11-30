@@ -14336,7 +14336,11 @@ holds, is not modelled and would keep more of that contrast (Smolander and Stenb
 - The eye's maps bake on the CPU on one thread: at 1024 texels the iris takes about 0.8 s and the region's skin maps
   about 0.8 s on the development PC in Node (from 1.9 and 1.5 s, the same pictures to the bit, 2026-11-29), the sclera
   0.15 s; examples/human-eye.html draws its first frame about 2.3 s after load in Chrome there, starting the GPU device
-  while it bakes.
+  while it bakes. With 900 fine trabeculae in place of 420 (2026-11-30, so the stroma reads as fibres, not white hairs)
+  the iris took 1.28 s at 1024 texels in Node, measured once on a loaded machine; the quiet rerun is owed.
+- `eyeRegionFov` keeps a frame on the skin sheet for a camera on the eye's axis about 76 mm away (the demo's): the 26 mm
+  reach is the sheet's at the frame's top corners for that view. A camera well off the axis, or turned away from the
+  eye, can still see past the sheet's edge.
 
 ## Size ceilings raised 2026-11-29: physics
 
@@ -14418,6 +14422,7 @@ The skin colour fit (5a2473e34b, 0053ff4a16) grew `materials/skin` after the swe
 | `materials/iris` | 15,211 | 15,222 | 15,679 |
 | `materials/serialization` | 59,931 | 61,027 | 62,858 |
 | `materials/settings` | 33,244 | 34,280 | 35,309 |
+| `humans/eye-region` (eyeRegionFov, lid and lash shape) | 7,665 | 7,827 | 8,083 |
 
 ### hair and garments
 

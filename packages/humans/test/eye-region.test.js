@@ -2,7 +2,7 @@
 // scale; the lid fits for eye(); and eyeRegionSkinMaps' relief, which must keep its slope at any resolution.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '../dist/eye-region.js';
+import { eyeRegion, eyeRegionFov, eyeRegionSkinMaps, eyeballGeometry } from '../dist/eye-region.js';
 
 const finite = (a) => a.every(Number.isFinite);
 const meanZ = (n) => {
@@ -259,4 +259,102 @@ test('region.turn points the ball where the lids were posed for', () => {
   const [x, y, z] = [col(0), col(1), col(2)];
   assert.ok(Math.abs(x[1] * y[2] - x[2] * y[1] - z[0]) < 1e-6);
   assert.ok(look(m)[1] < 0 && look(m)[0] > 0);
+});
+
+// Beside photographs the lower lid's margin read as a thick pink shelf: the skin's first rings were pulled back up to
+// the margin's line and pushed 1 mm forward by the tarsus, so a flat ledge faced up under the eye (its steepest piece
+// 0.99 of straight up), and the wet margin's tint ran past the lash line onto the lid.
+test('the lower lid falls away from its lash line, with no ledge, and the wet tint stops at the lash line', () => {
+  const r = eyeRegion(),
+    P = r.skin.positions,
+    U = 144,
+    column = 108;
+  let up = 0;
+  for (let row = 8; row < 16; row++) {
+    const a = (row * (U + 1) + column) * 3,
+      b = ((row + 1) * (U + 1) + column) * 3,
+      dy = P[b + 1] - P[a + 1],
+      dz = P[b + 2] - P[a + 2];
+    up = Math.max(up, dz / Math.hypot(dy, dz));
+  }
+  assert.ok(up < 0.5, `the lower lid's skin faces ${up.toFixed(2)} of straight up`);
+  const n = 256,
+    d = eyeRegionSkinMaps({ resolution: n }).map.source.data,
+    greenToRed = (v, u) => {
+      const o = (Math.floor(v * n) * n + Math.floor(u * n)) * 4;
+      return d[o + 1] / d[o];
+    };
+  for (const u of [0.25, 0.75])
+    assert.ok(
+      greenToRed(0.215, u) > 0.985 * greenToRed(0.27, u),
+      `lid skin past the lash line ${greenToRed(0.215, u)} against ${greenToRed(0.27, u)}`,
+    );
+});
+
+// The upper fringe read as wisps: each lash thinned evenly from its root and was about half as wide by its middle.
+test('a lash keeps most of its width along its shaft and tapers near the tip', () => {
+  const L = eyeRegion().lashes.positions,
+    per = 8 * 3 * 3,
+    width = (h, g) => {
+      const o = h * per + g * 9;
+      return Math.hypot(L[o] - L[o + 3], L[o + 1] - L[o + 4]);
+    },
+    ratios = [];
+  for (let h = 0; h < 142; h++) ratios.push(width(h, 4) / width(h, 1));
+  ratios.sort((a, b) => a - b);
+  assert.ok(ratios[71] > 0.7, `middle ${ratios[71]} of the width near the root`);
+  for (let h = 0; h < 142; h++) assert.ok(width(h, 7) < 0.15 * width(h, 1), `a fine tip: ${width(h, 7) / width(h, 1)}`);
+});
+
+// A 16:9 window at 25 degrees saw past the skin sheet's edge: a black corner, top right. eyeRegionFov narrows the view
+// for a wide window; each corner ray of the frame must land on the sheet.
+test('eyeRegionFov keeps every corner of a wide frame on the skin sheet', () => {
+  const { positions: P, indices: I } = eyeRegion().skin,
+    eye = [0.001, 0.0018, 0.084],
+    target = [0, 0.0018, 0.008],
+    sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    norm = (a) => a.map((v) => v / Math.hypot(...a)),
+    forward = norm(sub(target, eye)),
+    right = norm(cross(forward, [0, 1, 0])),
+    up = cross(right, forward),
+    vertex = (i) => [P[i * 3], P[i * 3 + 1], P[i * 3 + 2]],
+    hits = (dir) => {
+      for (let t = 0; t < I.length; t += 3) {
+        const a = vertex(I[t]),
+          e1 = sub(vertex(I[t + 1]), a),
+          e2 = sub(vertex(I[t + 2]), a),
+          p = cross(dir, e2),
+          det = dot(e1, p);
+        if (Math.abs(det) < 1e-18) continue;
+        const s = sub(eye, a),
+          u = dot(s, p) / det,
+          q = cross(s, e1),
+          v = dot(dir, q) / det;
+        if (u >= 0 && v >= 0 && u + v <= 1 && dot(e2, q) / det > 0) return true;
+      }
+      return false;
+    };
+  for (const aspect of [4 / 3, 16 / 9, 21 / 9]) {
+    const fov = eyeRegionFov(aspect),
+      h = Math.tan((fov * Math.PI) / 360),
+      w = h * aspect;
+    assert.ok(fov <= 25);
+    for (const [sx, sy] of [
+      [-1, -1],
+      [1, -1],
+      [-1, 1],
+      [1, 1],
+    ]) {
+      const dir = norm([0, 1, 2].map((k) => forward[k] + right[k] * sx * w + up[k] * sy * h));
+      assert.ok(
+        hits(dir),
+        `aspect ${aspect.toFixed(2)}: corner ${sx}, ${sy} misses the skin at ${fov.toFixed(1)} degrees`,
+      );
+    }
+  }
+  assert.equal(eyeRegionFov(1), 25, 'a square window keeps the field it asked for');
+  assert.throws(() => eyeRegionFov(0), RangeError);
+  assert.throws(() => eyeRegionFov(1, { fov: 180 }), RangeError);
 });

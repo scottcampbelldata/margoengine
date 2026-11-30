@@ -11,7 +11,7 @@ import { eye } from '@margoengine/materials/eye';
 import { irisTexture, irisTextureAsync, scleraTexture, type IrisPreset } from '@margoengine/materials/iris';
 import { skin, skinTones, type SkinTone } from '@margoengine/materials/skin';
 import { hair, melaninAbsorption } from '@margoengine/materials/hair';
-import { eyeRegion, eyeRegionSkinMaps, eyeballGeometry } from '@margoengine/humans/eye-region';
+import { eyeRegion, eyeRegionFov, eyeRegionSkinMaps, eyeballGeometry } from '@margoengine/humans/eye-region';
 import { blinkCurve } from '@margoengine/humans/blink';
 import { pupil as pupilReflex } from '@margoengine/humans/pupil';
 import { Environment, EnvironmentLighting } from '@margoengine/environment';
@@ -255,12 +255,9 @@ try {
     iris.lidHeight = region.lidHeight;
     iris.lowerLidHeight = region.lowerLidHeight;
   };
-  // The skin sheet reaches about 26 mm either side of the eye at the frame's top corners: a wide window narrows the
-  // view so its corners stay on skin (at 25 degrees a 16:9 window saw past the sheet's edge, a black corner).
+  // A wide window narrows the view so its corners stay on the skin sheet.
   const fit = () => {
-    const aspect = engine.canvas.clientWidth / Math.max(1, engine.canvas.clientHeight),
-      half = Math.min(Math.tan((12.5 * Math.PI) / 180), 0.026 / (aspect * 0.076));
-    engine.camera.fov = (2 * Math.atan(half) * 180) / Math.PI;
+    engine.camera.fov = eyeRegionFov(engine.canvas.clientWidth / Math.max(1, engine.canvas.clientHeight));
   };
   const tick = (now: number) => {
     const dt = Math.min(0.05, (now - last) / 1000) * slow;

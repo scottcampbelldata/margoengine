@@ -335,8 +335,11 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
             edgeY = -0.0002 + su * (0.004 + reachY),
             near = e < 0.52 ? (1 - e / 0.52) ** 2.25 : 0,
             rest = margin(cu, upper, 0, 0, 0),
-            restX = mix(rest.x, edgeX, spread),
-            restY = mix(rest.y, edgeY, spread),
+            // The skin's rest path starts at the margin strip's outer edge, where the strip leaves it: started at the
+            // margin's own line, the first rings were pulled back up toward it and the lower lid stood out as a flat
+            // ledge facing up, a thick pink shelf under the eye.
+            restX = mix(rest.x + cu * thick * 0.35, edgeX, spread),
+            restY = mix(rest.y + su * thick * 0.48, edgeY, spread),
             // The upper lid's skin is pulled down in a blink and up with the gaze.
             pull = (-blink * 0.00095 + Math.max(0, pitch) * 0.0014) * gauss(e - 0.48, 0.2) * up ** 0.85;
           x = mix(restX, m.x + cu * thick * 0.35 * press, near);
@@ -362,8 +365,7 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
           z += 0.0028 * gauss(e - 0.42, 0.11) * onUpper * (0.68 + 0.32 * (1 - blink));
           // The lower lid's bulge over the tarsus and the lid-cheek junction below it.
           const onLower = down ** 0.85 * (1 - smooth(0.8, 1, Math.abs(cu)));
-          z +=
-            0.00105 * gauss(e - 0.13, 0.075) * onLower * (1 + blink * 0.22) - 0.00135 * gauss(e - 0.34, 0.14) * onLower;
+          z += 0.0005 * gauss(e - 0.2, 0.09) * onLower * (1 + blink * 0.22) - 0.00135 * gauss(e - 0.34, 0.14) * onLower;
           // The cornea's bulge pushes the lid skin out where the eye looks; nothing near the eye sinks into the ball.
           const along = (x * gx + y * gy + z * gz) / (Math.hypot(x, y, z) || 1),
             bulge = along > 0.72 ? 0.00075 * ((along - 0.72) / 0.28) ** 2 * (1 - smooth(0.28, 0.55, e)) : 0,
@@ -567,8 +569,10 @@ export function eyeRegion(options: EyeRegionOptions = {}): EyeRegion {
           cx = rootX + Math.sin(splay) * along + towardX * gather,
           cy = rootY + Math.sin(pitchAngle) * along + towardY * gather,
           cz = rootZ + Math.cos(pitchAngle) * Math.cos(splay) * along,
-          // Full width just past the root, tapering to a fine tip.
-          r = lash.root * (0.72 + 0.28 * smooth(0, 0.14, f)) * (1 - f * 0.96) ** lash.taper;
+          // Full width just past the root and along most of the shaft, tapering over its outer part to a fine tip (an
+          // eyelash's shaft keeps its diameter and narrows toward the tip: Thibaut et al. 2010). Thinning evenly from the
+          // root, a lash was half as wide by its middle and the fringe read as wisps.
+          r = lash.root * (0.72 + 0.28 * smooth(0, 0.14, f)) * (1 - 0.96 * smooth(0.35, 1, f)) ** lash.taper;
         for (let s = 0; s < 3; s++) {
           p[k++] = cx + ringX[s] * r;
           p[k++] = cy + ringY[s] * r * 0.85;
@@ -858,7 +862,9 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       speckFade = smooth(0.24, 0.32, v),
       browRise = ease(unit((v - 0.38) / 0.14)),
       conj = 1 - ease(unit((v - 0.065) / 0.065)),
-      wet = gauss(v - 0.135, 0.056),
+      // The wet strip ends at the lash line (v 0.19, the strip's front edge); at 0.056 wide it tinted the first rows of
+      // lid skin as well and the margin read as a thick pink band.
+      wet = gauss(v - 0.13, 0.04),
       lashLine = gauss(v - 0.195, 0.026),
       creaseRow = gauss(v - 0.415, 0.038),
       belowRow = gauss(v - 0.47, 0.16),
@@ -1093,6 +1099,32 @@ export function eyeRegionSkinMaps(options: EyeRegionSkinMapOptions = {}): EyeReg
       poreMap.dispose();
     },
   };
+}
+
+/** Options of {@link eyeRegionFov}. */
+export interface EyeRegionFovOptions {
+  /** Distance from the camera to the plane of the eye's corners, metres for a 12 mm ball. Default 0.076. */
+  distance?: number;
+  /** The widest vertical field of view wanted, degrees, above 0 and below 180. Default 25. */
+  fov?: number;
+  /** The region's `radius`, scaling the sheet. Default 0.012. */
+  radius?: number;
+}
+/**
+ * The vertical field of view, degrees, that keeps the frame on {@link eyeRegion}'s skin sheet for a camera looking at
+ * the eye: `fov` where the window is narrow enough, and narrower in a wide one. The sheet reaches about 26 mm either
+ * side of the eye at the frame's top corners, so at 25 degrees a 16:9 window saw past its edge (a black corner).
+ * @example
+ * camera.fov = eyeRegionFov(canvas.clientWidth / canvas.clientHeight); // call when the canvas resizes
+ */
+export function eyeRegionFov(aspect: number, options: EyeRegionFovOptions = {}): number {
+  const { distance = 0.076, fov = 25, radius = BALL } = options;
+  if (!(Number.isFinite(aspect) && aspect > 0)) throw new RangeError('eyeRegionFov aspect must be above 0');
+  check(distance, 1e-6, 1e6, 'distance');
+  check(radius, 1e-6, 1e6, 'radius');
+  if (!(fov > 0 && fov < 180)) throw new RangeError('eyeRegionFov fov must be above 0 and below 180 degrees');
+  const half = Math.min(Math.tan((fov * Math.PI) / 360), (0.026 * (radius / BALL)) / (aspect * distance));
+  return (2 * Math.atan(half) * 180) / Math.PI;
 }
 
 /**
