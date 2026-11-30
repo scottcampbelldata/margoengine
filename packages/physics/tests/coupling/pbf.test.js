@@ -42,6 +42,39 @@ test('PbfSolver publishes the exact Poly6 self density and the closed-form free 
   near(regionWords(world.memory, region)[7], point.mass);
 });
 
+test('closed faces lend the Poly6 density of the solid past them, exactly at a face, an edge and a corner', async () => {
+  // KB-PBF-CLAMP1 cause 2: the walls added no density, so a particle by a face had to compress to reach rest.
+  // The kernel integrated over the half-space past a face at depth d (in supports) is
+  // 1/2 − (315/256)(d − 4d³/3 + 6d⁵/5 − 4d⁷/7 + d⁹/9). Two faces lend a ball's 1/2 + 1/2 − 1/4 at their edge and three
+  // lend 7/8 at their corner (inclusion and exclusion of the quarter and eighth spaces).
+  const half = (d) => 0.5 - (315 / 256) * (d - (4 * d ** 3) / 3 + (6 * d ** 5) / 5 - (4 * d ** 7) / 7 + d ** 9 / 9);
+  const self = POLY6 / 8;
+  const box = [
+    [0, 0, 0],
+    [1, 1, 1],
+  ];
+  const cases = [
+    // [position, density, error]: one face is closed form; the overlaps use 8-point Gauss quadrature (below 1e-7).
+    [[0.5, 0.036, 0.5], self + half(0.3), 1e-12],
+    [[0.5, 0, 0.5], self + 0.5, 1e-12],
+    [[0, 0, 0.5], self + 0.75, 1e-7],
+    [[1, 1, 1], self + 0.875, 1e-7],
+    [[0.5, 0.5, 0.5], self, 1e-12],
+  ];
+  for (const [position, density, error] of cases) {
+    const { pbf } = await solve({ ...relaxed, bounds: box, particles: [{ position }] });
+    near(pbf.sample(0).density, 1000 * density, 1000 * error);
+  }
+  // An open face lends nothing.
+  const { pbf } = await solve({
+    ...relaxed,
+    bounds: box,
+    walls: [true, true, false, true, true, true],
+    particles: [{ position: [0.5, 0, 0.5] }],
+  });
+  near(pbf.sample(0).density, 1000 * self);
+});
+
 test('static contacts and density corrections do not create mechanical energy', async () => {
   const gravity = 9.81;
   const { world, pbf } = await solve(

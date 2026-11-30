@@ -1148,6 +1148,14 @@ Applications*, equations 20–21, gives the three-dimensional Poly6 and Spiky ke
 in support-normalized coordinates, with particle rest volume as its kernel weight. The artificial pressure
 exponent is four and the reference distance is 0.3 support radii. A global correction scale limits a single
 Jacobi update to the 0.4-support advective interval without disturbing paired pressure reactions.
+The closed `walls` faces lend the density of the solid past them, following the wall weight function of
+Takahiro Harada, Seiichi Koshizuka and Yoichiro Kawaguchi (2007), *Smoothed Particle Hydrodynamics in Complex
+Shapes*, Spring Conference on Computer Graphics, https://doi.org/10.1145/2614348.2614375 (the wall weight as the
+kernel sum over the wall region), taken as the continuum integral (as in Dan Koschier and Jan
+Bender (2017), *Density Maps for Improved SPH Boundary Handling*, SCA, https://doi.org/10.1145/3099564.3099565):
+the Poly6 integral over a half-space is closed form, and the quarter and eighth spaces at a box edge or corner,
+which inclusion and exclusion subtract and add back, are integrated with 8-point Gauss-Legendre quadrature with
+the depth integral in closed form.
 The artificial pressure coefficient uses a 60 Hz reference step. Scaling it by the squared step relative to
 that reference keeps its acceleration scale fixed across dyadic rates and subdivisions. In free-water mode
 the artificial pressure acts on a pair while either density constraint is active. Miles Macklin et al. (2019),

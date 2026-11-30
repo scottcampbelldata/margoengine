@@ -5,6 +5,8 @@
 mod dfsph;
 mod grid;
 mod vector;
+#[cfg(feature = "pbf")]
+mod walls;
 
 #[cfg(feature = "pbf")]
 use grid::Bucket;
@@ -282,6 +284,16 @@ fn estimate_density(
                 }
             }
         });
+        // The closed faces add the density of the solid past them (Harada et al. 2007) and pull toward themselves.
+        let (wall, slope) = walls::density(
+            centre,
+            settings.lower,
+            settings.upper,
+            settings.support,
+            settings.walls as u32,
+        );
+        density += wall;
+        gradient_sum = add(gradient_sum, slope);
         let compression = density - 1.0;
         maximum = maximum.max(compression);
         // Kernel deficiency in an open interface is not negative pressure. The cohesive preview
@@ -318,7 +330,15 @@ fn project_density(
     let mut longest: f64 = 0.0;
     for i in 0..points.len() {
         let current = item(points, i).position;
-        let mut delta = ZERO;
+        // A closed face cannot move, so its part of the constraint gradient moves this particle alone.
+        let (_, slope) = walls::density(
+            current,
+            settings.lower,
+            settings.upper,
+            settings.support,
+            settings.walls as u32,
+        );
+        let mut delta = scale(slope, settings.support * item(work, i).lambda);
         grid.nearby(current, |j| {
             if i == j {
                 return;

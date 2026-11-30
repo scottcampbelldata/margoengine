@@ -11254,6 +11254,20 @@ The low camera check isolates the original band mechanism. The original film sti
      wall weight functions; Koschier and Bender 2017, density maps) in the density, its gradient and the denominator.
      Sampled box `boundaries` instead of `walls` erupt without the clamps (cause 1).
   Estimate: 4 to 6 agent hours with the hydrostatic and energy tests; sent to the coordinator before starting.
+- **Cause 2 fixed 2026-11-29 (bugs-laptop):** a closed face now lends the Poly6 density of the solid past it, the
+  closed-form half-space integral with the edge and corner overlaps of two or three faces by inclusion and exclusion
+  (`packages/physics/pbf-kernel/src/walls.rs`), in the density, the constraint gradient and the particle's own move.
+  The 6 × 12 × 6 column now settles to 92% of its height (70% before); the 10 × 30 × 10 column to 75% (72%), the rest
+  being cause 1. Regression: `closed faces lend the Poly6 density` in `packages/physics/tests/coupling/pbf.test.js`.
+- **Cause 1, tried 2026-11-29 and not landed:** a Gauss-Seidel sweep (each constraint projected alone, neighbours
+  moved, symmetric order) replacing the Jacobi sum lets both clamps go without the eruption (top stays under 1.0
+  column heights), but the column is then a soft spring: the fast preset bounces between 92% and 96% with particles
+  at up to 1 m/s (rms 0.25 m/s), and even 40 sweeps a step (height 99.2%) leave rms speed rising from 0.07 to
+  0.12 m/s in 2 s, so a source of jitter remains besides convergence. Small steps help (480 Hz with one sweep holds
+  100.2%, 240 Hz with three 99.5%) but cost more than the precise preset. Warm-starting each constraint's summed
+  multiplier from the last substep (Catto 2005) erupts (1.65 heights in 0.5 s, with or without artificial
+  pressure). Next: find the jitter source in the converged sweep (contacts' position clamp, the unilateral clamp
+  near rest), then pick small steps or the sweep with a documented cost.
 
 ### Fixed 2026-11-26: Picking attached to a scene of more than 4096 gltf/pbr models stopped every frame (KB-PICK-BUDGET1, selection)
 

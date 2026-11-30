@@ -12138,10 +12138,13 @@ dissipated mechanical energy. Bubble geometry, gas resonance and acoustic radiat
 
 ### Position-based particle water (FLUID-02)
 
-The dedicated PBF entry measures 6,244 B gzip. Each Wasm variant is 18,143 B raw and 7,317 B gzip.
+The dedicated PBF entry measures 6,244 B gzip. Each Wasm variant is 24,616 B raw and 9,145 B (plain) or 9,152 B
+(shared) gzip.
 
 The fast and precise presets apply four and twelve projections per advective substep. A closed box can keep or
-release each face. An open face leaves the particles in the native set with their existing mass and momentum.
+release each face. An open face leaves the particles in the native set with their existing mass and momentum. A
+closed face lends the density of the solid past it (the Poly6 integral over the half-space, with the edge and
+corner overlaps of two or three faces to 1e-7), so water by a wall is not squeezed to make up the missing kernel.
 Resolution follows particle spacing and the available Wasm arena, including field publication buffers. The
 support must resolve the smallest solid and jet feature. Rigid box, sphere and capsule surfaces carry kernel-normalized pressure
 samples as well as hard contacts. The staggered exchange holds the last rigid pose during the fluid substeps.
