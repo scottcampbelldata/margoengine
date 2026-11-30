@@ -6,7 +6,7 @@ The shot list, script and plan live in the channel-films project (`Docs/fitzgera
 
 ```powershell
 node examples/fitzgerald/shots.mjs   # writes tools/shot/shots/fitzgerald-fz001.json ... fz008.json from course.js
-$env:MARGO_ASSET_LIBRARY = 'C:/Development/Assets/blender-library'
+$env:MARGO_ASSET_LIBRARY = '<the asset library folder>'
 node scripts/run-with-timeout.mjs --max=12 -- node tools/shot/cli.mjs tools/shot/shots/fitzgerald-fz001.json --stills --out test-results/fitzgerald/fz001
 ```
 
