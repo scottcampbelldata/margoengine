@@ -99,6 +99,7 @@
     "test:gpu:dither-vignette": "cd ../.. && node packages/tonemap/tests/dither-vignette-browser.mjs",
     "test:gpu:hue": "cd ../.. && node packages/tonemap/tests/hue-browser.mjs",
     "test:gpu:export-cube": "cd ../.. && node packages/tonemap/tests/export-cube-browser.mjs",
+    "test:gpu:night-halo": "cd ../.. && node scripts/run-with-timeout.mjs --max=5 -- node packages/tonemap/tests/night-halo-browser.mjs",
     "test:gpu:enhance": "cd ../.. && node packages/tonemap/tests/enhance-browser.mjs",
     "test:gpu:finite": "cd ../.. && node packages/tonemap/tests/finite-browser.mjs",
     "test:gpu:contrast-zero": "cd ../.. && node packages/tonemap/tests/contrast-zero-browser.mjs",

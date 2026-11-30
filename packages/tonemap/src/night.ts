@@ -25,6 +25,14 @@
 //   (Shaler's R) barely visible: a Gaussian's response exp(-2 pi^2 sigma^2 f^2) falls to 5% at f = R when
 //   sigma0 = sqrt(ln 20 / 2) / (pi R) = 0.3894 / R degrees. The blur is taken on 17 taps, the centre and two rings of
 //   eight at sigma and 2 sigma weighted by the Gaussian times the ring's radius (Margo quadrature).
+//   Each tap is also weighted by its likeness to the centre, exp(-(log10 Y_tap - log10 Y)^2 / (2 g_strong^2)): the
+//   range kernel of a bilateral filter (C. Tomasi and R. Manduchi, "Bilateral Filtering for Gray and Color Images",
+//   ICCV 1998, https://doi.org/10.1109/ICCV.1998.710815), in log luminance as F. Durand and J. Dorsey take it to keep a
+//   tone operator's blur from making halos ("Fast Bilateral Filtering for the Display of High-Dynamic-Range Images",
+//   SIGGRAPH 2002, https://doi.org/10.1145/566654.566574). Without it the pixels beside a strong edge blurred across it
+//   while the edge's own pixels stayed sharp, so every edge drew a one-pixel rim (KB-TONEMAP-NIGHTHALO1: the
+//   Fitzgerald's whitecaps outlined in bright lines). g_strong is the range's sigma: a step of a strong edge's size
+//   between the centre and a tap is a step across an edge.
 // Margo choices: `edge` (g_strong) defaults to 0.1 decades per pixel, as Thompson et al. set theirs by eye; the
 // neighbours of the blur are read from the scene texture with exposure but without local exposure. At or above the
 // photopic limit (s = 1) a pixel is returned unchanged, so day frames are exactly as without the extension. The film
@@ -135,11 +143,15 @@ fn nightVision${b}(input:vec3f,at:vec2i)->vec3f {
   let g=0.5*length(vec2f(gx,gy));
   let sigma=0.3894/r*ppd*max(0.0,(n.b.y-g)/n.b.y);
   if(sigma>0.5){
-   var sum=c;var weight=1.0;
+   // Taps across a strong edge are left out (a range weight on log luminance, sigma_r = edge): the edge's own pixels
+   // stay sharp, so a neighbour that averaged across it drew a bright or dark one-pixel rim beside it (KB-TONEMAP-NIGHTHALO1).
+   var sum=c;var weight=1.0;let range=-0.5/(n.b.y*n.b.y);
    for(var k=0;k<8;k++){
     let a=f32(k)*0.78539816;let d=vec2f(cos(a),sin(a));
     let near=nightTap${b}(at+vec2i(round(d*sigma)));let far=nightTap${b}(at+vec2i(round(d*2.0*sigma)));
-    sum+=near*0.60653066+far*0.27067057;weight+=0.87720123;
+    let dn=nightLog${b}(near,scale)-la;let df=nightLog${b}(far,scale)-la;
+    let wn=0.60653066*exp(range*dn*dn);let wf=0.27067057*exp(range*df*df);
+    sum+=near*wn+far*wf;weight+=wn+wf;
    }
    c=sum/weight;
   }

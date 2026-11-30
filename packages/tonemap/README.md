@@ -442,6 +442,10 @@ night.options.blue = [0.29, 0.28]; // the mean night blue of realist paintings, 
   luminance, `sigma0 = 0.3894 / R` degrees so the finest grating the eye resolves, Shaler's
   `R = 17.25 atan(1.4 log10 Y + 0.35) + 25.72` cycles per degree (Larson et al. 1997, eq. 15), is just hidden; 17
   taps (the centre and rings at one and two sigma). The taps read the scene with exposure but not `LocalExposure`.
+  Each tap is also weighted by its likeness to the centre in log10 luminance, a bilateral range kernel of sigma `edge`
+  (Tomasi and Manduchi, ICCV 1998; Durand and Dorsey, SIGGRAPH 2002), so pixels beside a strong edge do not blur across
+  it: before, every edge drew a one-pixel rim beside it (`packages/tonemap/tests/night-halo-browser.mjs`: a 0.6 decade
+  step fell 41 code values beside it, now none).
 - **Order.** On scene-linear colour after exposure and white balance, before the curve, like `ColorEnhance`. A white
   balance set for lamps changes the rods' `V` a little (bluer light reads brighter to them).
 - **Not modelled.** The film-grain noise of Thompson et al. (use `grain`), glare and the slow time course of dark
