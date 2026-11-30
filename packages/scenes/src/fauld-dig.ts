@@ -103,7 +103,16 @@ export async function fauldDig(
     throw new RangeError(
       'fauld dig: pass one or more releases, each with TNT above 0 kg and a film time of 0 or more.',
     );
-  const { craterSize, CRATER_GROUNDS, ejectaBlocks, ejectaSpoil, blockLanding, lowSpeedCrater, LOW_SPEED_GROUNDS } =
+  const {
+    craterSize,
+    CRATER_GROUNDS,
+    EJECTA_LAUNCH,
+    ejectaBlocks,
+    ejectaSpoil,
+    blockLanding,
+    lowSpeedCrater,
+    LOW_SPEED_GROUNDS,
+  } =
     await import('@margoengine/physics/crater');
   const ground = CRATER_GROUNDS[FAULD_STORE.ground],
     tnt = releases.reduce((s, r) => s + r.tnt, 0),
@@ -184,7 +193,7 @@ export async function fauldDig(
     blocks: thrown,
     landed,
     spoil,
-    launch: (ground.launch ?? 0.78) * Math.sqrt(gravity * size.radius),
+    launch: (ground.launch ?? EJECTA_LAUNCH) * Math.sqrt(gravity * size.radius),
     radius: size.radius,
     depth: size.depth,
     volume: size.volume,

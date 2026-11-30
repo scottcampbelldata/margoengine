@@ -5,10 +5,14 @@
 // - The apparent crater: a paraboloid bowl of radius R and depth D, dug at the rate material is launched.
 // - The rim: the rest of the crater's volume not thrown or compacted, lifted outside the rim as (R / r)^3 out to 4 R
 //   (the structural uplift of Toman's 1970 measured lips).
-// - The ejecta: the thrown share in K equal-mass shells, launched from x within the crater at 45 degrees with speed
-//   v_R (x / R)^(-e) (Housen and Holsapple 2011's form, as Ryugu's 2022 paper tabulates it), v_R = 0.78 sqrt(g R) at the
-//   rim (calibrated to Sedan's ejecta; their impact sets give 0.41), at times T (x / R)^(1 + e) through the formation time T, each landing as an annulus of uniform
-//   thickness at x + v^2 / g after its flight sqrt(2) v / g. With e = 3 / (2 (n - 2)) the blanket thins as r^(-n), n 3
+// - The true crater: the apparent depth over 1 - the fallback share (craterSize's `fallback`, the mound over the charge
+//   that falls back); the first shells carry the fallback, launched steeply at moundSpeed and landing as a lens that fills
+//   the true bowl back to the apparent one.
+// - The ejecta: the thrown share in K shells, launched from x outside the vent (ventShare) at 45 degrees with speed
+//   `ejectaSpeed` (law.ts: v_R (x / R)^(-e) (1 - x / R)^p, Housen and Holsapple 2011's form tapering to the rim, as
+//   Ryugu's 2022 paper tabulates it; v_R = 1.2 sqrt(g R), calibrated to Sedan's ejecta; the blocks and the spoil
+//   leave by the same law), at times T (x / R)^(1 + e) through the formation time T, each landing as an annulus of
+//   uniform thickness at x + v^2 / g after its flight sqrt(2) v / g. With e = 3 / (2 (n - 2)) the blanket thins as r^(-n), n 3
 //   by default (McGetchin et al. 1973); what lands past the bed's edge leaves the bed and is counted.
 // The craters' rows are published as `${id}:craters`: where each is, its size, how far it has formed and its ejecta
 // curtain's extent, for renderers and the base-surge solver.
@@ -28,7 +32,18 @@ import type {
   StepContext,
 } from '../world/solver.js';
 import { craterError } from './errors.js';
-import { CRATER_GROUNDS, type CraterGround, checkGround, craterSize } from './law.js';
+import {
+  CRATER_GROUNDS,
+  type CraterGround,
+  checkGround,
+  craterSize,
+  EJECTA_LAUNCH,
+  ejectaSpeed,
+  MOUND_SLOPE,
+  moundSpeed,
+  ventShare,
+} from './law.js';
+import { THROW_REACH } from './blocks.js';
 
 /** The layout version of the crater rows. */
 export const CRATER_LAYOUT = 1;
@@ -68,7 +83,6 @@ const FORMING = 1;
 const DONE = 2;
 /** Words of the ledger: dug, lifted to the rim, compacted, launched, landed, left the bed (m^3 in place), landed bulk (m^3). */
 const LEDGER = 7;
-const SQRT2 = Math.SQRT2;
 
 /** What a {@link CraterSolver} is made from. */
 export interface CraterParams {
@@ -105,10 +119,13 @@ export class CraterSolver implements Solver<CraterParams> {
   private readonly explosionsField: FieldDescriptor;
   private host!: SolverHost;
   private shape!: BedShape;
-  private ground!: Required<Omit<CraterGround, 'slump'>> & Pick<CraterGround, 'slump'>;
+  private ground!: Required<Omit<CraterGround, 'slump' | 'taperExponent'>> &
+    Pick<CraterGround, 'slump' | 'taperExponent'>;
   private count = 0;
   private shellCount = 32;
   private size = 1;
+  /** The vent's share of the launch law's mass (law.ts's `ventShare` at THROW_REACH): nothing is thrown from inside it. */
+  private vent = 0;
   private pace = 1;
   private g = 9.80665;
   private change!: BedChange;
@@ -165,7 +182,8 @@ export class CraterSolver implements Solver<CraterParams> {
     this.count = bedVertexCount(this.shape);
     const ground = params.ground ?? CRATER_GROUNDS.drySoil;
     checkGround(ground);
-    this.ground = { ejected: 0.6, compaction: 0, bulking: 1, blanket: 3, launch: 0.78, ...ground };
+    this.ground = { ejected: 0.6, compaction: 0, bulking: 1, blanket: 3, launch: EJECTA_LAUNCH, ...ground };
+    this.vent = ventShare(this.ground, THROW_REACH);
     const shells = params.shells ?? 32,
       size = params.size ?? 1,
       pace = params.pace ?? 1;
@@ -194,7 +212,9 @@ export class CraterSolver implements Solver<CraterParams> {
       held = source ? Math.floor(regionWords(host.memory, source.region).length / EXPLOSION_WORDS) : 1,
       craters = params.craters ?? Math.max(1, held);
     if (!(Number.isInteger(craters) && craters >= 1 && craters <= 4096))
-      throw craterError(`A CraterSolver digs a whole number of craters from 1 to 4,096 (got ${craters}); pass \`craters\`.`);
+      throw craterError(
+        `A CraterSolver digs a whole number of craters from 1 to 4,096 (got ${craters}); pass \`craters\`.`,
+      );
     this.capacity = craters;
     this.rows = host.allocate('craters', craters * CRATER_WORDS * 8, 'f64', CRATER_LAYOUT);
     this.landedShells = host.allocate('landedShells', craters * this.shellCount, 'u8', CRATER_LAYOUT);
@@ -248,7 +268,7 @@ export class CraterSolver implements Solver<CraterParams> {
     const time = (context.tick + 1) * dt,
       rows = this.f64(this.rows),
       area = this.change.area,
-      { ejected, compaction, bulking, blanket, density } = this.ground,
+      { ejected, compaction, blanket, density } = this.ground,
       e = 3 / (2 * (blanket - 2)),
       K = this.shellCount;
     for (let i = 0; i < n; i++) {
@@ -268,8 +288,10 @@ export class CraterSolver implements Solver<CraterParams> {
           rows[o + W.state] = DONE;
           continue;
         }
+        // The true crater: deeper than the apparent one by what falls back into it (craterSize's fallback share, bulked),
+        // so the apparent crater the law gives is what is left once the fallback lies on its floor.
         const R = size.radius * this.size,
-          D = size.depth * this.size,
+          D = (size.depth * this.size) / (1 - size.fallback),
           cx = rows[o + W.x]!,
           cz = rows[o + W.z]!;
         let bowl = 0,
@@ -280,24 +302,34 @@ export class CraterSolver implements Solver<CraterParams> {
         this.around(cx, cz, 4 * R, (v, r) => {
           if (r >= R) lift += ((R * R * R) / (r * r * r)) * area[v]!;
         });
+        const budget = this.budget(size.fallback, bowl, K);
         rows[o + W.radius] = R;
         rows[o + W.lip] = size.lip * this.size;
-        rows[o + W.depth] = D;
+        // The row keeps the apparent depth, what the bed shows once the fallback lies on the floor.
+        rows[o + W.depth] = size.depth * this.size;
         rows[o + W.formation] = size.formation * this.pace * Math.sqrt(this.size);
         rows[o + W.bowl] = bowl;
-        rows[o + W.rim] = lift > 0 ? ((1 - ejected - compaction) * bowl) / lift : 0;
+        rows[o + W.rim] = lift > 0 ? ((1 - ejected - compaction) * budget.base) / lift : 0;
         rows[o + W.launch] = this.ground.launch * Math.sqrt(this.g * R);
-        // The ejecta's kinetic energy: each shell's mass at its middle launch speed.
+        // The ejecta's kinetic energy: each shell's mass at its launch speed (ejectaSpeed, one law for all thrown ejecta;
+        // the mound's moundSpeed, as it flies).
         let kinetic = 0;
         for (let k = 0; k < K; k++) {
-          const v = rows[o + W.launch]! * pow((k + 0.5) / K, -e / 3);
-          kinetic += 0.5 * ((density * ejected * bowl) / K) * v * v;
+          const v =
+              k < budget.back
+                ? moundSpeed(R, this.g)
+                : ejectaSpeed(this.shellFrom(k, budget.back, K, 0.5, R), R, this.ground, this.g),
+            m = density * (k < budget.back ? budget.backShell : budget.thrownShell);
+          kinetic += 0.5 * m * v * v;
         }
         rows[o + W.kinetic] = kinetic;
         rows[o + W.state] = bowl > 0 ? FORMING : DONE;
       }
       if (rows[o + W.state] !== FORMING) continue;
-      this.form(i, time - rows[o + W.t0]!, rows, area, e, K, ejected, compaction, bulking);
+      // The fallback share again from the charge (the row holds the apparent crater; the charge its burial).
+      const energy = source[s + 4]!,
+        fallback = craterSize(energy, source[s + 7]! * pow(energy, 1 / 3), this.ground, this.g).fallback;
+      this.form(i, time - rows[o + W.t0]!, rows, area, e, K, ejected, compaction, fallback);
     }
   }
 
@@ -311,16 +343,19 @@ export class CraterSolver implements Solver<CraterParams> {
     K: number,
     ejected: number,
     compaction: number,
-    bulking: number,
+    fallback: number,
   ): void {
     this.work.craters++;
     const o = i * CRATER_WORDS,
       R = rows[o + W.radius]!,
-      D = rows[o + W.depth]!,
+      // The true bowl dug, deeper than the apparent one by the fallback (as at the crater's start).
+      D = rows[o + W.depth]! / (1 - fallback),
       T = rows[o + W.formation]!,
       cx = rows[o + W.x]!,
       cz = rows[o + W.z]!,
       bowl = rows[o + W.bowl]!,
+      budget = this.budget(fallback, bowl, K),
+      bulking = this.ground.bulking,
       vR = rows[o + W.launch]!,
       g = this.g,
       deltas = this.change.deltas,
@@ -337,44 +372,78 @@ export class CraterSolver implements Solver<CraterParams> {
       rows[o + W.formed] = formed;
       rows[o + W.dug] = rows[o + W.dug]! + step * bowl;
       ledger[0] = ledger[0]! + step * bowl;
-      ledger[1] = ledger[1]! + step * (1 - ejected - compaction) * bowl;
-      ledger[2] = ledger[2]! + step * compaction * bowl;
-      ledger[3] = ledger[3]! + step * ejected * bowl;
+      ledger[1] = ledger[1]! + step * (1 - ejected - compaction) * budget.base;
+      ledger[2] = ledger[2]! + step * compaction * budget.base;
+      ledger[3] = ledger[3]! + step * budget.launched;
     }
-    // The shells: launched from x at T (x / R)^(1 + e), landing after sqrt(2) v / g at x + v^2 / g.
-    const shell = (ejected * bowl) / K,
-      { width, depth, columns, rows: bedRows } = this.shape,
+    // The shells: the first `back` the mound's, falling back; the rest thrown from outside the vent, from x at
+    // T (x / R)^(1 + e) at ejectaSpeed (vR the law's scale, launch sqrt(g R)), landing after sqrt(2) v / g at x + v^2 / g.
+    const { width, depth, columns, rows: bedRows } = this.shape,
       cellDiagonal = Math.sqrt((width / columns) * (width / columns) + (depth / bedRows) * (depth / bedRows)),
-      speed = (x: number) => (x > 0 ? vR * pow(x / R, -e) : Number.POSITIVE_INFINITY),
+      edge = R,
+      sized = { ...this.ground, launch: vR / Math.sqrt(g * R) },
+      speed = (x: number) => ejectaSpeed(x, R, sized, g),
+      // The mound's flight: at the steepest launch that clears the crater, atan(MOUND_SLOPE), the fastest that still
+      // lands inside it (moundSpeed).
+      mound = moundSpeed(R, g),
+      rise = MOUND_SLOPE / Math.sqrt(1 + MOUND_SLOPE * MOUND_SLOPE),
+      run = 1 / Math.sqrt(1 + MOUND_SLOPE * MOUND_SLOPE),
       landAt = (x: number) => x + (speed(x) * speed(x)) / g;
     let inner = Number.POSITIVE_INFINITY,
       outer = 0,
       top = 0;
     for (let k = 0; k < K; k++) {
       if (flags[i * K + k]) continue;
-      const xIn = R * pow(k / K, 1 / 3),
-        xOut = R * pow((k + 1) / K, 1 / 3),
-        xMid = R * pow((k + 0.5) / K, 1 / 3),
-        v = speed(xMid),
-        launch = T * pow(xMid / R, 1 + e),
-        flight = (SQRT2 * v) / g;
+      const back = k < budget.back,
+        shell = back ? budget.backShell : budget.thrownShell,
+        xIn = this.shellFrom(k, budget.back, K, 0, edge),
+        xOut = this.shellFrom(k, budget.back, K, 1, edge),
+        xMid = this.shellFrom(k, budget.back, K, 0.5, edge),
+        v = back ? mound : speed(xMid),
+        up = back ? rise : Math.SQRT1_2,
+        out = back ? run : Math.SQRT1_2,
+        launch = T * pow(xMid / edge, 1 + e),
+        flight = (2 * up * v) / g;
       if (age < launch) continue;
       if (age < launch + flight) {
-        // In flight: its place on the 45 degree path.
+        // In flight: its place on its path, 45 degrees thrown, the mound's steeper.
         const s = age - launch,
-          across = xMid + (v / SQRT2) * s;
+          across = xMid + out * v * s;
         inner = Math.min(inner, across);
         outer = Math.max(outer, across);
-        top = Math.max(top, (v / SQRT2) * s - 0.5 * g * s * s);
+        top = Math.max(top, up * v * s - 0.5 * g * s * s);
         continue;
       }
-      // Landed: on the annulus between the outer edge's landing and the inner edge's, at least a cell wide.
-      let from = landAt(xOut),
-        to = landAt(xIn);
+      // Landed: on the annulus between its edges' landings (the taper makes the outermost land nearest), at least a
+      // cell wide.
+      const atOut = landAt(xOut),
+        atIn = landAt(xIn);
+      let from = Math.min(atOut, atIn),
+        to = Math.max(atOut, atIn);
       if (Number.isFinite(to) && to - from < cellDiagonal) {
         const mid = 0.5 * (from + to);
         from = Math.max(0, mid - cellDiagonal / 2);
         to = mid + cellDiagonal / 2;
+      }
+      if (back) {
+        // Fallen back: a lens filling the true bowl back to the apparent one, thickest at the centre, (1 - r^2 / R^2).
+        let weighed = 0;
+        this.around(cx, cz, R, (vtx, r) => {
+          weighed += (1 - (r / R) * (r / R)) * area[vtx]!;
+        });
+        if (weighed > 0) {
+          const scale = (shell * bulking) / weighed;
+          this.around(cx, cz, R, (vtx, r) => {
+            deltas[vtx] = deltas[vtx]! + scale * (1 - (r / R) * (r / R));
+          });
+        }
+        flags[i * K + k] = 1;
+        this.work.shells++;
+        rows[o + W.shells] = rows[o + W.shells]! + 1;
+        rows[o + W.landed] = rows[o + W.landed]! + shell;
+        ledger[4] = ledger[4]! + shell;
+        ledger[6] = ledger[6]! + shell * bulking;
+        continue;
       }
       let onBed = 0;
       const reach = Number.isFinite(to) ? to : Math.sqrt(width * width + depth * depth) + Math.sqrt(cx * cx + cz * cz);
@@ -401,8 +470,43 @@ export class CraterSolver implements Solver<CraterParams> {
     rows[o + W.inner] = Number.isFinite(inner) ? inner : 0;
     rows[o + W.outer] = outer;
     rows[o + W.top] = top;
-    rows[o + W.flight] = ejected * bowl * formed - rows[o + W.landed]! - rows[o + W.offBed]!;
+    rows[o + W.flight] = budget.launched * formed - rows[o + W.landed]! - rows[o + W.offBed]!;
     if (formed >= 1 && rows[o + W.shells] === K) rows[o + W.state] = DONE;
+  }
+
+  /**
+   * A crater's budget in place, m^3, from its true bowl `hole` and fallback share: the fallback (hole x share / bulking)
+   * refills the hole to the apparent crater once bulked; the rest (`base`) the ground's shares split into thrown, compacted
+   * and lifted. The first `back` of the K shells carry the fallback, the vent's share of them (at least one when there is
+   * any), the rest the thrown, so the thrown keep most of the shells however much falls back.
+   */
+  private budget(
+    share: number,
+    hole: number,
+    K: number,
+  ): { base: number; launched: number; back: number; backShell: number; thrownShell: number } {
+    const fallback = (hole * share) / this.ground.bulking,
+      base = hole - fallback,
+      thrown = this.ground.ejected * base,
+      launched = thrown + fallback,
+      back = fallback > 0 ? Math.min(K - 1, Math.max(1, Math.round(K * this.vent))) : 0;
+    return {
+      base,
+      launched,
+      back,
+      backShell: back > 0 ? fallback / back : 0,
+      thrownShell: thrown / (K - back),
+    };
+  }
+
+  /**
+   * Where shell k leaves from, m, at `at` (0 its inner edge, 1 its outer) of its mass: the `back` mound shells inside the
+   * vent, the thrown ones from the vent's edge to the rim, the mass inside x growing as x^3.
+   */
+  private shellFrom(k: number, back: number, K: number, at: number, R: number): number {
+    return k < back
+      ? R * pow((this.vent * (k + at)) / back, 1 / 3)
+      : R * pow(this.vent + ((k - back + at) / (K - back)) * (1 - this.vent), 1 / 3);
   }
 
   exportPorts(tick: number): readonly Port[] {

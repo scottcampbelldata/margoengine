@@ -1812,7 +1812,7 @@ of fragments in each size bin. Each fragment breaks where it lands into 1 / `bre
 (0.5, its volume kept: a look choice, since no measurement of how ejecta clods break was found), scattered over its
 cell, turned and sunk `bury` (0.35) of their size into `height(x, z)` (flat at 0). The largest are drawn first; when
 `instances.capacity` cannot hold them all, the size class that fills it is thinned evenly and smaller ones are left
-out. `meshSize` is the mesh's own size at a scale of 1 (1 m) and `colors` the clods' colours in turn. It returns the
+out. `meshSize` is the mesh's own size at a scale of 1 (1 m) and `colors` the clods' colours in turn; or give `color(x, z)`, the ground's colour, read where each cell's spoil left the ground (the field's `launch`), each clod varied by `tone` (0.15) in brightness: the clods are the ground they were thrown from. It returns the
 clods drawn, the smallest size reached and the share of the field's clods drawn.
 
 ```ts

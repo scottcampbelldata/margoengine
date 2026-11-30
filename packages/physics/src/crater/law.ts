@@ -44,11 +44,15 @@ export interface CraterGround {
   /** The ejecta blanket's thickness exponent: thickness ~ r^-n beyond the rim (default 3, McGetchin et al. 1973). */
   readonly blanket?: number;
   /**
-   * The ejecta's launch speed at the rim over sqrt(g R) (default 0.78: calibrated to Sedan's ejecta, half of it within two
-   * crater radii, Nordyke and Williamson 1965; Housen and Holsapple's impacts into sand give 0.41, a buried burst's gas
-   * throws faster).
+   * The ejecta's launch speed scale over sqrt(g R), the constant of `ejectaSpeed` (default {@link EJECTA_LAUNCH}, 1.2:
+   * calibrated to Sedan's ejecta, half of it within two crater radii, Nordyke and Williamson 1965).
    */
   readonly launch?: number;
+  /**
+   * p: the launch speed's taper to the rim, (1 - x / R)^p (default 0.3, Housen and Holsapple's 2011 dry sand set C4 as
+   * Table B1 of arXiv 2205.06607 reprints it). 0 to 2.
+   */
+  readonly taperExponent?: number;
   /**
    * The largest depth over radius the final crater keeps (default none): a steeper fresh crater slumps to it at the same
    * volume, out to the lip's crest at most. Saturated weak ground's; dry ground and rock stand steeper than any crater.
@@ -72,6 +76,109 @@ export const CRATER_GROUNDS: Readonly<
   ice: { density: 930, k1: 0.12, mu: 0.55, strength: 0.5e6, bulking: 1.1 },
 });
 
+/**
+ * The launch speed's scale over sqrt(g R): calibrated so half of Sedan's ejecta lands within two crater radii (Nordyke and
+ * Williamson 1965; crater.test.js), the blanket's one fitted value.
+ */
+export const EJECTA_LAUNCH = 1.32;
+/** Housen and Holsapple's (2011) p for dry sand (set C4, Table B1 of arXiv 2205.06607): the launch's taper to the rim. */
+export const EJECTA_TAPER_EXPONENT = 0.3;
+
+/**
+ * The speed ejecta leave the ground at from x m out, in a crater of radius R m, one law for the blanket's shells, the
+ * blocks and the spoil: launch sqrt(g R) (x / R)^(-e) (1 - x / R)^p, e = 3 / (2 (blanket - 2)) (so the blanket thins as
+ * r^-blanket, McGetchin et al. 1973), tapering to nothing at the rim (Housen and Holsapple 2011, whose n2 R_c is the
+ * rim: their n2 only rescales the constant, which `launch` is fitted to), where the slowest land. The ejecta leave from
+ * inside R, the mass inside x growing as x^3.
+ */
+export function ejectaSpeed(x: number, R: number, ground: CraterGround, gravity: number): number {
+  const p = ground.taperExponent ?? EJECTA_TAPER_EXPONENT,
+    e = 3 / (2 * ((ground.blanket ?? 3) - 2)),
+    edge = Math.max(0, 1 - x / R);
+  if (!(x > 0)) return Number.POSITIVE_INFINITY;
+  return (
+    (ground.launch ?? EJECTA_LAUNCH) *
+    Math.sqrt(gravity * R) *
+    pow(x / R, -e) *
+    (edge > 0 ? (p > 0 ? pow(edge, p) : 1) : 0)
+  );
+}
+
+/**
+ * The vent: the share of the point-source launch law's mass launched from inside x_v, where `ejectaSpeed` passes the
+ * fastest a throw landing within `reach` crater radii can leave at, sqrt(g (reach R - x)). Over a buried charge the law no
+ * longer holds there: that ground goes up with the gas as the mound and falls back (`moundFallback`), so nothing is thrown
+ * from it, and the thrown ejecta leave from x_v out to the rim. The mass launched inside x grows as x^3, so the share is
+ * (x_v / R)^3; it depends on the ground's launch law and the reach alone, not on the crater's size or gravity.
+ */
+export function ventShare(ground: CraterGround, reach: number): number {
+  // In units of R and g: launched from x at 45 degrees on the flat, a throw lands at x + v^2, so the fastest that stays
+  // within the reach leaves at sqrt(reach - x).
+  let lo = 1e-9,
+    hi = 1;
+  for (let i = 0; i < 80; i++) {
+    const mid = 0.5 * (lo + hi);
+    if (ejectaSpeed(mid, 1, ground, 1) > Math.sqrt(reach - mid)) lo = mid;
+    else hi = mid;
+  }
+  return lo * lo * lo;
+}
+
+/**
+ * The mound's launch speed, m/s, in a crater of radius `radius` m under `gravity`: the fastest a launch at the steepest
+ * that clears the crater, atan(MOUND_SLOPE) above the horizontal, can leave at and still land inside it from its centre,
+ * sqrt(g R / sin(2 atan(slope))), 1.54 sqrt(g R). Sedan's: 71 m/s, against its measured mound, spalled at 32 to 35 m/s
+ * and then driven up by its gas at about 26 m/s^2 until it vented at 2.8 s (Nordyke and Williamson 1965, section 7.3).
+ */
+export function moundSpeed(radius: number, gravity: number, slope = MOUND_SLOPE): number {
+  return Math.sqrt((gravity * radius * (1 + slope * slope)) / (2 * slope));
+}
+
+/**
+ * A crater's volumes in place, m^3: the true crater dug (`hole`, the apparent volume over 1 - fallback), the fallback that
+ * refills it to the apparent crater once bulked (`fallback`, hole x fallback share / bulking), and the rest (`base`), which
+ * the ground's shares split into thrown, compacted and lifted. Not exported from the package: the solver, the blocks and
+ * the spoil share it.
+ */
+export function craterBudget(
+  crater: CraterSize,
+  ground: CraterGround,
+): { readonly hole: number; readonly base: number; readonly fallback: number } {
+  const share = crater.fallback ?? 0,
+    hole = share < 1 ? crater.volume / (1 - share) : 0,
+    fallback = (hole * share) / (ground.bulking ?? 1);
+  return { hole, base: hole - fallback, fallback };
+}
+
+/**
+ * The mound's slope: the tangent of the steepest launch, seen from the charge, that still clears the crater, fitted to
+ * the measured fallback of Danny Boy (53 percent of the true crater) and Cabriolet (51 percent; J. Toman, "Summary of
+ * nuclear-excavation applications", UCRL, 1970, Table IV, read): 4.52, about 77.5 degrees above the horizontal. The one
+ * fitted value of the fallback; Schooner (41 percent) is held out.
+ */
+export const MOUND_SLOPE = 4.52;
+
+/**
+ * The share of a buried charge's true crater that falls back into it, bulked (Toman's V_fb / V_t, the true crater less
+ * the apparent one over the true crater), for a charge `burial` m down under a crater of radius `radius` m. The ground
+ * over the charge leaves along the ray from it (the gas drives the mound up from the cavity), so what lies within
+ * burial / slope of the axis leaves steeper than atan(slope) and falls back; the true crater is a cone (Nordyke 1961,
+ * Fig. 22, the sand-column sections of NTS alluvium craters, read; Toman 1970's "hyperbolic" section, a cone away from
+ * its tip), whose volume within u radii of its axis is 1 - (1 - u)^3. A surface burst throws its crater out and leaves
+ * almost none (Nordyke 1961: "very little fallback"); deeper, more of it falls back.
+ * @throws MargoError for a burial below 0, a radius not above 0 or a slope not above 0.
+ * @example
+ * moundFallback(193.5, 185.3); // Sedan: 0.55
+ */
+export function moundFallback(burial: number, radius: number, slope = MOUND_SLOPE): number {
+  if (!(burial >= 0 && Number.isFinite(burial)) || !(radius > 0 && Number.isFinite(radius)) || !(slope > 0))
+    throw craterError(
+      `moundFallback needs a burial of 0 or more m, a radius above 0 m and a slope above 0 (got ${burial}, ${radius}, ${slope}).`,
+    );
+  const u = Math.min(1, burial / (slope * radius));
+  return 1 - (1 - u) * (1 - u) * (1 - u);
+}
+
 /** The radius over L against z: a parabola from 1.539 to 2.542 at z 0.705, then an ellipse to nothing at 1.606. */
 const RADIUS = { surface: 1.539, peak: 2.542, at: 0.705, end: 1.606 };
 /** The depth over L against z: a parabola from 0.461 to 1.163 at z 0.104, then a Gaussian of width 1.104. */
@@ -92,6 +199,11 @@ export interface CraterSize {
   readonly scaledDepth: number;
   /** The time the crater takes to form, s: 0.8 sqrt(V^(1/3) / g) (Holsapple and Housen, eq. 6). */
   readonly formation: number;
+  /**
+   * The share of the true crater that falls back into it, bulked (`moundFallback` of the burial and the fresh radius): the
+   * true crater is the apparent one over 1 - fallback.
+   */
+  readonly fallback: number;
 }
 
 /** Checks a ground, naming the first fault. */
@@ -106,12 +218,17 @@ export function checkGround(ground: CraterGround): void {
     ['compaction', g.compaction ?? 0, (g.compaction ?? 0) >= 0 && (g.ejected ?? 0.6) + (g.compaction ?? 0) <= 1],
     ['bulking', g.bulking ?? 1, (g.bulking ?? 1) >= 1],
     ['blanket', g.blanket ?? 3, (g.blanket ?? 3) > 2],
-    ['launch', g.launch ?? 0.78, (g.launch ?? 0.78) > 0],
+    ['launch', g.launch ?? EJECTA_LAUNCH, (g.launch ?? EJECTA_LAUNCH) > 0],
     ['slump', g.slump ?? 1, (g.slump ?? 1) > 0],
+    [
+      'taperExponent',
+      g.taperExponent ?? EJECTA_TAPER_EXPONENT,
+      (g.taperExponent ?? EJECTA_TAPER_EXPONENT) >= 0 && (g.taperExponent ?? EJECTA_TAPER_EXPONENT) <= 2,
+    ],
   ] as const)
     if (!(ok && Number.isFinite(value)))
       throw craterError(
-        `A crater ground's ${name} is out of range (got ${value}): density, k1 above 0, mu between 0 and 1, strength 0 or more, ejected and compaction shares summing to 1 or less, bulking 1 or more, blanket above 2, launch above 0, slump above 0. Use CRATER_GROUNDS or constants fitted to your ground.`,
+        `A crater ground's ${name} is out of range (got ${value}): density, k1 above 0, mu between 0 and 1, strength 0 or more, ejected and compaction shares summing to 1 or less, bulking 1 or more, blanket above 2, launch above 0, slump above 0 taperExponent 0 to 2. Use CRATER_GROUNDS or constants fitted to your ground.`,
       );
 }
 
@@ -160,5 +277,6 @@ export function craterSize(energy: number, depth: number, ground: CraterGround, 
     scale: L,
     scaledDepth: z,
     formation: volume > 0 ? 0.8 * Math.sqrt(pow(volume, 1 / 3) / gravity) : 0,
+    fallback: fresh > 0 ? moundFallback(depth, fresh) : 0,
   };
 }

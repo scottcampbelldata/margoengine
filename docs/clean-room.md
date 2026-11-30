@@ -22463,7 +22463,17 @@ through its standard statement), laid into a `Clouds` as `Debris` lays its landi
   of arXiv 2205.06607 (2022, ejecta on Ryugu) reprint it (read): the gravity-regime launch speed C1 (H1 (4 pi / 3)^(1/3))^(-(2 +
   mu) / (2 mu)) sqrt(g R) (x / R)^(-1 / mu) (1 - x / (n2 R))^p, the volume k x^3 launched from inside x, and the dry sand
   set C4 (mu 0.41, k 0.3, C1 0.55, H1 0.59, n2 1.3, p 0.3): the published scaling the solver's Sedan blanket is compared
-  with (crater.test.js), not used in the solver.
+  with (crater.test.js), and the taper (1 - x / (n2 R_c))^p of `ejectaSpeed`, its n2 R_c the rim (their R_c is not), so
+  the speed falls to nothing at the rim and n2 is absorbed in the fitted launch constant. J. Toman, "Summary of
+  nuclear-excavation applications", 1970, Table IV (read): fallback, true less apparent crater, 53, 51 and 41 percent of
+  the true crater for Danny Boy, Cabriolet and Schooner (the last two true craters TENSOR estimates); MOUND_SLOPE is
+  fitted to the first two and Schooner held out (`moundFallback`), and its "hyperbolic" true-crater section. M. D.
+  Nordyke, UCRL-6578, 1961, Fig. 22 and pp. 49-53 (read): the true craters of NTS alluvium shots as cones, Teapot ESS's
+  fallback drawn from its sand columns (the held-out alluvium check, read off the sketch) and "very little fallback" for a
+  surface burst. Nordyke and Williamson 1965, section 7.3 (read): Sedan's mound spalled at 32 to 35 m/s and gas-driven
+  at about 26 m/s^2 until it vented, against which `moundSpeed` is set. No published launch angle for buried bursts was
+  found (DNA-EM-1, SC-4730, the reports above): the mound's slope is fitted, its geometry (the ray from the charge, a
+  conical true crater) Margo's own.
 No cratering or hydrocode code was read. Fitting the burial curves, the rim's (R / r)^3 profile, the shells' exact volume
 on the bed's vertex areas, and the launch speed's calibration to Sedan are this package's own. A research agent gathered
 the documents; every value used was checked on its page before it was used.

@@ -4,10 +4,11 @@
 // joins the blanket. The spoil lands by the same point-source launch, spallation's and the reach's limits and the same
 // ballistic landing as the blocks, sampled by its mass, and is published as a grid of mass per area with the expected
 // number of fragments in each size bin, for a renderer to draw as clods.
-// The ledger closes to rounding: ejected = coherent blocks (as `ejectaBlocks` draws them) + spoil + fines, and the spoil
-// = what lies on the grid + what lands beyond it. The spoil's share is what the coherent missiles do not take, so it
+// Nothing is thrown from the vent (ventShare): the mound over the charge falls back into the crater (craterSize's
+// fallback share), spread over its floor as its own mass. The ledger closes to rounding: ejected = coherent blocks (as
+// `ejectaBlocks` draws them) + spoil + fines, and spoil + fallback = what lies on the grid + what lands beyond it. The spoil's share is what the coherent missiles do not take, so it
 // follows the fit of blocks.ts (COHERENT_SHARE and COHERENT_EXPONENT, fitted to Sedan).
-import { ln, pow } from '@margoengine/math/pinned';
+import { cos, ln, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream } from '@margoengine/math/random';
 import {
   blockLanding,
@@ -18,7 +19,7 @@ import {
   THROW_REACH,
 } from './blocks.js';
 import { craterError } from './errors.js';
-import type { CraterGround, CraterSize } from './law.js';
+import { type CraterGround, type CraterSize, craterBudget, EJECTA_LAUNCH, ejectaSpeed, ventShare } from './law.js';
 
 /** Options of {@link ejectaSpoil}: those of `ejectaBlocks`, and the grid's and the sampling's. */
 export interface EjectaSpoilOptions extends EjectaBlockOptions {
@@ -47,13 +48,22 @@ export interface SpoilField {
   readonly sizes: readonly number[];
   /** The expected number of fragments landing in each cell in each bin, at (c + r * columns) * bins + bin. */
   readonly counts: Float64Array;
-  /** Masses, kg: ejected = coherent + spoil + fines, and spoil = on the grid + offGrid. */
+  /**
+   * Where the spoil landing in each cell left the ground, its mass-weighted mean [x, z] m at 2 (c + r * columns), for a
+   * renderer to colour it as the ground it came from (NaN where nothing landed).
+   */
+  readonly launch: Float64Array;
+  /**
+   * Masses, kg: ejected (thrown past the rim) = coherent + spoil + fines; the fallback, the mound's ground that falls back
+   * into the crater (`craterSize`'s fallback share, in place), lies inside it; spoil + fallback = on the grid + offGrid.
+   */
   readonly ledger: {
     readonly ejected: number;
     readonly coherent: number;
     readonly spoil: number;
     readonly fines: number;
     readonly offGrid: number;
+    readonly fallback: number;
   };
 }
 
@@ -100,44 +110,61 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
     origin: [number, number] = [centre[0] - (columns * cell) / 2, centre[1] - (rows * cell) / 2],
     mass = new Float64Array(columns * rows),
     counts = new Float64Array(columns * rows * bins),
+    launch = new Float64Array(2 * columns * rows),
     sizes = Array.from({ length: bins + 1 }, (_, k) => smallest * pow(largest / smallest, k / bins)),
-    ejected = (ground.ejected ?? 0.6) * crater.volume * ground.density,
+    budget = craterBudget(crater, ground),
+    ejected = (ground.ejected ?? 0.6) * budget.base * ground.density,
+    fellBack = budget.fallback * ground.density,
     fines = R > 0 && largest > smallest ? ejected * pow(smallest / largest, alpha) : ejected,
     coherentMass = blocks.reduce((sum, b) => sum + b.mass, 0),
     spoil = Math.max(0, ejected - fines - coherentMass);
   let offGrid = 0;
-  if (spoil > 0) {
+  if (spoil + fellBack > 0) {
     // Sizes by the mass above smallest, M(< l) ~ l^alpha; each sample weighs what is not coherent at its size.
     const random = new RandomStream(seed, 0x5350_4f31),
-      rim = (ground.launch ?? 0.78) * Math.sqrt(gravity * R),
+      rim = (ground.launch ?? EJECTA_LAUNCH) * Math.sqrt(gravity * R),
+      vent = ventShare(ground, reach),
+      // The share of the samples that are fallback, by mass.
+      back = fellBack / (spoil + fellBack),
       a = pow(smallest, alpha),
       b = pow(largest, alpha),
-      drawn: { at: readonly [number, number]; size: number; weight: number }[] = [];
-    let total = 0;
+      drawn: {
+        at: readonly [number, number];
+        size: number;
+        weight: number;
+        from: readonly [number, number];
+        back: boolean;
+      }[] = [];
+    let thrown = 0,
+      fallen = 0;
     for (let i = 0; i < samples; i++) {
       const size = pow(a + random.uniform(0, i, 0) * (b - a), 1 / alpha),
-        weight = 1 - Math.min(1, coherent * pow(size / largest, beta)),
-        share = 1 - random.uniform(0, i, 1),
-        from = R * pow(share, 1 / 3),
-        speed = Math.min(
-          rim * pow(share, -1 / (3 * ground.mu)),
-          (rim * largest) / size,
-          Math.sqrt(gravity * Math.max(0, reach * R - from)),
-        ),
-        land = blockLanding(
-          { diameter: size, mass: 0, speed, azimuth: 2 * Math.PI * random.uniform(0, i, 2), from },
-          centre,
-          height,
-          gravity,
-        );
-      drawn.push({ at: land.at, size, weight });
-      total += weight;
+        draw = 1 - random.uniform(0, i, 1),
+        azimuth = 2 * Math.PI * random.uniform(0, i, 2),
+        // The mound (the first `back` of the draws, by mass): the ground over the charge inside the vent goes up and falls
+        // back into the crater, every size, spread evenly over its floor. The rest is thrown from outside the vent
+        // (ventShare) by the launch law, less what the coherent missiles take.
+        fell = draw < back,
+        from = fell ? R * pow((vent * draw) / back, 1 / 3) : R * pow(vent + ((draw - back) / (1 - back)) * (1 - vent), 1 / 3),
+        source = [centre[0] + from * cos(azimuth), centre[1] + from * sin(azimuth)] as const,
+        weight = fell ? 1 : 1 - Math.min(1, coherent * pow(size / largest, beta));
+      if (fell) {
+        const r = R * Math.sqrt(random.uniform(0, i, 3)),
+          turn = 2 * Math.PI * random.uniform(0, i, 4);
+        drawn.push({ at: [centre[0] + r * cos(turn), centre[1] + r * sin(turn)], size, weight, from: source, back: fell });
+        fallen += weight;
+      } else {
+        const speed = Math.min(ejectaSpeed(from, R, ground, gravity), (rim * largest) / size),
+          land = blockLanding({ diameter: size, mass: 0, speed, azimuth, from }, centre, height, gravity);
+        drawn.push({ at: land.at, size, weight, from: source, back: fell });
+        thrown += weight;
+      }
     }
     const area = cell * cell,
       logSpan = ln(largest / smallest);
     for (const d of drawn) {
-      const kg = (spoil * d.weight) / total,
-        c = Math.floor((d.at[0] - origin[0]) / cell),
+      const kg = d.back ? (fellBack * d.weight) / fallen : (spoil * d.weight) / thrown;
+      const c = Math.floor((d.at[0] - origin[0]) / cell),
         r = Math.floor((d.at[1] - origin[1]) / cell);
       if (!(c >= 0 && c < columns && r >= 0 && r < rows)) {
         offGrid += kg;
@@ -146,8 +173,15 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
       const i = c + r * columns,
         bin = Math.min(bins - 1, Math.max(0, Math.floor((bins * ln(d.size / smallest)) / logSpan)));
       mass[i]! += kg / area;
+      launch[2 * i] = launch[2 * i]! + kg * d.from[0];
+      launch[2 * i + 1] = launch[2 * i + 1]! + kg * d.from[1];
       counts[i * bins + bin]! += kg / ((density * Math.PI * d.size * d.size * d.size) / 6);
     }
+  }
+  for (let i = 0; i < columns * rows; i++) {
+    const kg = mass[i]! * cell * cell;
+    launch[2 * i] = kg > 0 ? launch[2 * i]! / kg : Number.NaN;
+    launch[2 * i + 1] = kg > 0 ? launch[2 * i + 1]! / kg : Number.NaN;
   }
   return {
     columns,
@@ -157,6 +191,7 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
     mass,
     sizes,
     counts,
-    ledger: { ejected, coherent: coherentMass, spoil, fines, offGrid },
+    launch,
+    ledger: { ejected, coherent: coherentMass, spoil, fines, offGrid, fallback: fellBack },
   };
 }

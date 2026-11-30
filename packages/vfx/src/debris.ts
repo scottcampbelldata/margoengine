@@ -475,6 +475,8 @@ export interface SpoilScatterSource {
   readonly sizes: readonly number[];
   /** Expected fragments landing in each cell in each bin, at (c + r * columns) * bins + bin. */
   readonly counts: ArrayLike<number>;
+  /** Where each cell's spoil left the ground, [x, z] m at 2 (c + r * columns) (NaN where none landed). Optional. */
+  readonly launch?: ArrayLike<number>;
 }
 
 /** Options of {@link drawSpoil}. */
@@ -492,6 +494,13 @@ export interface SpoilScatterOptions {
   readonly meshSize?: number;
   /** The clods' colours, linear RGBA, each clod one of them in turn (default the red-brown mudstone of Fauld's spoil). */
   readonly colors?: readonly (readonly [number, number, number, number])[];
+  /**
+   * The ground's colour at (x, z), linear RGB, read where each cell's spoil left the ground (the source's `launch`, else
+   * the cell's centre): the clods are the ground they were thrown from. Given, it replaces `colors`.
+   */
+  readonly color?: (x: number, z: number) => readonly number[];
+  /** How much each clod's brightness varies about its colour, 0 to 1 (default 0.15). */
+  readonly tone?: number;
   /** The layout seed, a whole number (default 1). */
   readonly seed?: number;
 }
@@ -519,12 +528,20 @@ export function drawSpoil(
     bury = options.bury ?? 0.35,
     meshSize = options.meshSize ?? 1,
     colors = options.colors ?? [[0.36, 0.2, 0.14, 1]],
+    tone = options.tone ?? 0.15,
+    color = options.color,
     seed = options.seed ?? 1,
     bins = source.sizes.length - 1,
     cells = source.columns * source.rows;
-  if (!(breakup >= 0.1 && breakup <= 1) || !(bury >= 0 && bury <= 1) || !(meshSize > 0) || !colors.length)
+  if (
+    !(breakup >= 0.1 && breakup <= 1) ||
+    !(bury >= 0 && bury <= 1) ||
+    !(meshSize > 0) ||
+    !colors.length ||
+    !(tone >= 0 && tone <= 1)
+  )
     throw new RangeError(
-      'drawSpoil: breakup 0.1 to 1, bury 0 to 1, meshSize above 0 and one colour or more; pass them so.',
+      'drawSpoil: breakup 0.1 to 1, bury 0 to 1, tone 0 to 1, meshSize above 0 and one colour or more; pass them so.',
     );
   if (!(bins >= 1 && source.counts.length === cells * bins && source.cell > 0))
     throw new RangeError(
@@ -547,11 +564,20 @@ export function drawSpoil(
     kept += perBin[k]! * keep[k]!;
     if (keep[k]! > 0) smallest = Math.min(smallest, breakup * source.sizes[k]!);
   }
-  const matrix = new Float32Array(16);
+  const matrix = new Float32Array(16),
+    tint = [0, 0, 0, 1];
   let n = 0;
   for (let i = 0; i < cells && n < target.capacity; i++) {
     const c = i % source.columns,
-      r = (i - c) / source.columns;
+      r = (i - c) / source.columns,
+      lx = source.launch?.[2 * i],
+      lz = source.launch?.[2 * i + 1],
+      ground = color
+        ? color(
+            Number.isFinite(lx) ? lx! : source.origin[0] + (c + 0.5) * source.cell,
+            Number.isFinite(lz) ? lz! : source.origin[1] + (r + 0.5) * source.cell,
+          )
+        : null;
     for (let k = bins - 1; k >= 0 && n < target.capacity; k--) {
       const expected = source.counts[i * bins + k]! * pieces * keep[k]!;
       if (!(expected > 0)) continue;
@@ -580,7 +606,13 @@ export function drawSpoil(
         matrix[14] = z;
         matrix[15] = 1;
         target.setMatrixAt(n, matrix);
-        target.setColorAt?.(n, colors[n % colors.length]!);
+        if (ground) {
+          const shade = 1 + tone * (2 * hash(h * 5 + 5) - 1);
+          tint[0] = ground[0]! * shade;
+          tint[1] = ground[1]! * shade;
+          tint[2] = ground[2]! * shade;
+          target.setColorAt?.(n, tint);
+        } else target.setColorAt?.(n, colors[n % colors.length]!);
         n++;
       }
     }

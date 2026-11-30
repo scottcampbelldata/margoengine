@@ -2,7 +2,7 @@
 // terrain bed: the bed's volume balances to rounding, the blanket spreads as Sedan's did, Fauld's crater and throw.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CRATER_GROUNDS, CraterSolver, craterSize } from '../dist/crater.js';
+import { CRATER_GROUNDS, CraterSolver, craterSize, MOUND_SLOPE, moundFallback } from '../dist/crater.js';
 import { bedVertexAreas, bedVolume, TerrainBed } from '../dist/earth.js';
 import { ExplosionSolver } from '../dist/explosive.js';
 import { PhysicsWorld } from '../dist/world.js';
@@ -122,7 +122,9 @@ test('a crater solver digs the bowl, lifts the rim and lands the ejecta on the t
     l = crater.ledgerTotals(),
     e = bed.elevations();
   assert.equal(c.state, 'done');
-  assert.ok(Math.abs(c.volumes.dug / 74800 - 1) < 0.26, `dug ${c.volumes.dug}`);
+  // The true crater dug, less its fallback, is the apparent crater measured.
+  const fallback = craterSize(1e6 * lb * 4.184e6, 125 * ft, CRATER_GROUNDS.drySoil).fallback;
+  assert.ok(fallback > 0 && Math.abs((c.volumes.dug * (1 - fallback)) / 74800 - 1) < 0.26, `dug ${c.volumes.dug}`);
   // dug = lifted + compacted + launched; launched = landed + left the bed; the bed's change = -dug + lifted + landed bulk.
   assert.ok(Math.abs(l.dug - (l.lifted + l.compacted + l.launched)) < 1e-9 * l.dug);
   assert.ok(Math.abs(l.launched - (l.landed + l.offBed)) < 1e-9 * l.dug);
@@ -212,6 +214,36 @@ test("the ejecta blanket spreads as Sedan's did, and Fauld's crater throws over 
   assert.ok(thrown > 1e9 && thrown < 2e9, `${thrown / 1000} t`);
 });
 
+test("the fallback: the mound over the charge falls back, fitted to Danny Boy and Cabriolet, Schooner and Teapot ESS held out", () => {
+  // Toman (1970, Table IV): the true crater less the apparent one over the true crater, [burial m, apparent radius m,
+  // measured share]. Danny Boy and Cabriolet fit MOUND_SLOPE, the one constant; Schooner is held out. Cabriolet's and
+  // Schooner's true craters are Toman's TENSOR estimates; Danny Boy's was dug out.
+  const fitted = [
+      [33.5, 32.6, 4.1 / 7.7],
+      [52, 54.7, 19 / 37],
+    ],
+    error = (slope) => fitted.reduce((a, [d, R, m]) => a + (moundFallback(d, R, slope) - m) ** 2, 0);
+  assert.equal(MOUND_SLOPE, 4.52);
+  assert.ok(error(MOUND_SLOPE) <= Math.min(error(4.5), error(4.54)), 'the least-squares slope to 0.02');
+  // Held out, Schooner (108 m down, 130 m radius, 41 percent): the law gives 0.456, nearer than the one flat share the
+  // same two craters fit (0.523, their mean).
+  const schooner = moundFallback(108, 130),
+    flat = fitted.reduce((a, [, , m]) => a + m, 0) / fitted.length;
+  assert.ok(Math.abs(schooner - 156 / 384) < Math.abs(flat - 156 / 384), `Schooner ${schooner} against 0.406; flat ${flat}`);
+  // Held out in alluvium, Teapot ESS (20.4 m down, 44.5 m radius): Nordyke 1961's Fig. 22b, drawn from its sand columns,
+  // shows the true crater about 1.4 times the apparent one deep, a fallback of about 0.29 read from a sketch (+-0.1).
+  assert.ok(Math.abs(moundFallback(20.4, 44.5) - 0.29) < 0.1, `Teapot ESS ${moundFallback(20.4, 44.5)}`);
+  // A surface burst leaves none (Nordyke 1961: "very little fallback"); deeper, more; a crater's size carries it.
+  assert.equal(moundFallback(0, 50), 0);
+  assert.ok(moundFallback(40, 50) > moundFallback(20, 50));
+  const sedan = craterSize(100e6 * 4.184e6, 193.5, CRATER_GROUNDS.drySoil);
+  assert.ok(sedan.fallback > 0.4 && sedan.fallback < 0.6, `Sedan ${sedan.fallback}`);
+  assert.throws(
+    () => moundFallback(-1, 50),
+    (e) => e.code === 'unsupported',
+  );
+});
+
 test('a crater solver refuses what it cannot dig in, coded', () => {
   const shape = { columns: 8, rows: 8, width: 80, depth: 80, centre: [0, 0] };
   for (const params of [
@@ -228,4 +260,28 @@ test('a crater solver refuses what it cannot dig in, coded', () => {
       (e) => e.code === 'unsupported' && /errors#craters/.test(e.message),
     );
   }
+});
+
+test('the ground round a crater rises most at the rim and thins outward: the lift and the blanket together', () => {
+  // The rim's lift falls as (R / r)^3 and the ejecta's launch tapers to nothing at the rim (Housen and Holsapple 2011),
+  // so what lies on the ground falls ring by ring from the rim. Without the taper the blanket's shells left at the rim's
+  // speed or faster and its thickest ring stood a quarter radius out, past a thinner one at the rim.
+  const shape = { columns: 300, rows: 300, width: 6000, depth: 6000, centre: [0, 0] },
+    { crater, bed } = blast({ mass: 100 * kt, depth: 193.5, shape, shells: 64 }),
+    R = crater.crater(0).radius,
+    e = bed.elevations(),
+    a = bedVertexAreas(shape),
+    volume = new Float64Array(16),
+    area = new Float64Array(16);
+  for (let col = 0; col <= 300; col++)
+    for (let row = 0; row <= 300; row++) {
+      const i = row + 301 * col,
+        ring = Math.floor((Math.hypot(-3000 + 20 * col, -3000 + 20 * row) / R - 1) / 0.25);
+      if (ring < 0 || ring >= 16) continue;
+      volume[ring] += e[i] * a[i];
+      area[ring] += a[i];
+    }
+  const thickness = Array.from(volume, (v, k) => v / area[k]);
+  for (let k = 1; k < 16; k++)
+    assert.ok(thickness[k] < thickness[k - 1], `ring ${k}: ${thickness.map((t) => t.toFixed(2))}`);
 });

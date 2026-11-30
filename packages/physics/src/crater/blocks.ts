@@ -19,7 +19,7 @@
 import { atan2, cos, exp, ln, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream } from '@margoengine/math/random';
 import { craterError } from './errors.js';
-import type { CraterGround, CraterSize } from './law.js';
+import { type CraterGround, type CraterSize, craterBudget, EJECTA_LAUNCH, ejectaSpeed, ventShare } from './law.js';
 
 /** Options for {@link ejectaBlocks}. */
 export interface EjectaBlockOptions {
@@ -85,8 +85,8 @@ export interface BlockLanding {
  * missiles (the geometric middle of the measured 2 to 4; their middle half then spans 2.0 to 4.0), the share so they
  * number 500, read as "many hundred" counted down to 2 m across.
  */
-export const COHERENT_SHARE = 0.152;
-export const COHERENT_EXPONENT = 2.4;
+export const COHERENT_SHARE = 0.0646;
+export const COHERENT_EXPONENT = 1.95;
 /**
  * The farthest a block lands from its crater's centre, in crater radii: Sedan's farthest impact craters, 2,140 m from
  * ground zero (Nordyke and Williamson 1965, section 6.2) over its 185.3 m apparent radius. Fitted to Sedan.
@@ -100,7 +100,7 @@ export const THROW_REACH = 2140 / 185.3;
  * @throws MargoError for an option out of range, or more blocks than `limit`.
  * @example
  * const fauld = craterSize(1.67e13, 35, CRATER_GROUNDS.wetSoftRock);
- * const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 3 }); // 4,840 blocks, up to 12.3 m
+ * const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 3 }); // 50 coherent missiles, up to 11.0 m
  */
 export function ejectaBlocks(
   crater: CraterSize,
@@ -139,7 +139,7 @@ export function ejectaBlocks(
   if (R === 0 || crater.volume === 0 || smallest >= largest) return [];
   // The coherent blocks: dN/dl = K (3 - alpha) l^(alpha - 4) thinned by coherent (l / B)^beta, so l^(e - 1), e = alpha - 3
   // + beta, between the smallest and the largest.
-  const ejected = (ground.ejected ?? 0.6) * crater.volume * ground.density,
+  const ejected = (ground.ejected ?? 0.6) * craterBudget(crater, ground).base * ground.density,
     e = alpha - 3 + beta,
     scale = (6 * ejected * alpha * coherent) / (Math.PI * density * pow(largest, alpha + beta)),
     flat = Math.abs(e) < 1e-9,
@@ -149,8 +149,8 @@ export function ejectaBlocks(
       `This crater throws ${count} blocks of ${smallest} m and up, past the limit of ${limit}; raise smallest or limit.`,
     );
   const random = new RandomStream(seed, 0x45415236),
-    rim = (ground.launch ?? 0.78) * Math.sqrt(gravity * R),
-    mu = ground.mu,
+    rim = (ground.launch ?? EJECTA_LAUNCH) * Math.sqrt(gravity * R),
+    vent = ventShare(ground, reach),
     a = flat ? ln(smallest) : pow(smallest, e),
     b = flat ? ln(largest) : pow(largest, e),
     blocks: EjectaBlock[] = [];
@@ -158,15 +158,12 @@ export function ejectaBlocks(
     // The size by the inverse of the number above it, between smallest and largest.
     const draw = a - random.uniform(0, i, 0) * (a - b),
       diameter = flat ? exp(draw) : pow(draw, 1 / e),
-      // The share of the ejecta faster: (0, 1], 1 at the rim; the speed from it, held to spallation's v_rim B / l and to
-      // the reach (at 45 degrees on the flat a block leaving at v from x lands at x + v^2 / g).
+      // The share of the thrown ejecta faster: (0, 1], 1 at the rim, launched from outside the vent (ventShare: the mound
+      // inside it falls back and throws nothing); the speed from it, held to spallation's v_rim B / l (at 45 degrees on
+      // the flat a block leaving at v from x lands at x + v^2 / g, within the reach).
       share = 1 - random.uniform(0, i, 1),
-      from = R * pow(share, 1 / 3),
-      speed = Math.min(
-        rim * pow(share, -1 / (3 * mu)),
-        (rim * largest) / diameter,
-        Math.sqrt(gravity * Math.max(0, reach * R - from)),
-      );
+      from = R * pow(vent + share * (1 - vent), 1 / 3),
+      speed = Math.min(ejectaSpeed(from, R, ground, gravity), (rim * largest) / diameter);
     blocks.push({
       diameter,
       mass: (density * Math.PI * diameter * diameter * diameter) / 6,

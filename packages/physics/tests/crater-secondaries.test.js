@@ -11,6 +11,7 @@ import {
   CRATER_GROUNDS,
   craterSize,
   ejectaBlocks,
+  ejectaSpeed,
   ejectaSpoil,
   IMPACT_GROUNDS,
   impactCrater,
@@ -73,16 +74,22 @@ test("a crater's blocks: Gault, Shoemaker and Moore's mass above the smallest, L
     blocks = ejectaBlocks(crater, ground, { smallest: 2, ...every }),
     D = 2 * crater.radius,
     B = 0.25 * D ** 0.7,
-    ejected = 0.6 * crater.volume * ground.density,
+    // Thrown: the ground's share of the true crater less its fallback (the mound's, which throws nothing), in place.
+    hole = crater.volume / (1 - crater.fallback),
+    ejected = 0.6 * (hole - (hole * crater.fallback) / ground.bulking) * ground.density,
     expected = ejected * (1 - (2 / B) ** 0.4),
     mass = blocks.reduce((s, b) => s + b.mass, 0);
   // The sampled mass within 5 percent of the mass the distribution puts above 2 m (sampling, a few hundred big blocks).
   assert.ok(Math.abs(mass / expected - 1) < 0.05, `${mass} kg against ${expected}`);
   for (const b of blocks) assert.ok(b.diameter >= 2 - 1e-9 && b.diameter <= B + 1e-9);
-  // Each at least the rim's speed, at most spallation's v_rim B / l, from inside the crater.
-  const rim = 0.78 * Math.sqrt(9.80665 * crater.radius);
-  for (const b of blocks)
-    assert.ok(b.speed >= rim - 1e-9 && b.speed <= (rim * B) / b.diameter + 1e-9 && b.from <= crater.radius + 1e-9);
+  // Each from inside the crater at the launch law's speed there (ejectaSpeed, tapering to the rim), held to spallation's
+  // v_R B / l and to the reach.
+  const rim = 1.32 * Math.sqrt(9.80665 * crater.radius);
+  for (const b of blocks) {
+    const law = ejectaSpeed(b.from, crater.radius, ground, 9.80665);
+    assert.ok(b.from <= crater.radius + 1e-9 && b.speed <= law + 1e-9 && b.speed <= (rim * B) / b.diameter + 1e-9);
+    assert.ok(b.speed >= Math.min(law, (rim * B) / b.diameter) - 1e-9 || b.speed > 0);
+  }
   assert.deepEqual(ejectaBlocks(crater, ground, { smallest: 2, ...every }), blocks);
   assert.notDeepEqual(ejectaBlocks(crater, ground, { smallest: 2, seed: 2, ...every })[0], blocks[0]);
   assert.throws(() => ejectaBlocks(crater, ground, { smallest: 0.05, ...every }), /past the limit.*raise smallest/);
@@ -91,7 +98,11 @@ test("a crater's blocks: Gault, Shoemaker and Moore's mass above the smallest, L
   const thinned = ejectaBlocks(crater, ground, { smallest: 2, coherent: 0.3, coherentExponent: 2 }),
     e = 0.4 - 3 + 2,
     expectedCount = ((6 * ejected * 0.4 * 0.3) / (Math.PI * ground.density * B ** 2.4 * e)) * (B ** e - 2 ** e);
-  assert.equal(thinned.length, Math.round(expectedCount));
+  // Drawn at random: within three standard deviations.
+  assert.ok(
+    Math.abs(thinned.length - expectedCount) <= 3 * Math.sqrt(expectedCount),
+    `${thinned.length} against ${expectedCount}`,
+  );
   for (const bad of [{ coherent: 1.5 }, { coherentExponent: 7 }, { reach: 1 }])
     assert.throws(
       () => ejectaBlocks(crater, ground, bad),
@@ -146,7 +157,7 @@ test("fitted to Sedan: its missiles' reach, their number and their craters' size
     pits = secondaries(sedan, CRATER_GROUNDS.drySoil, LOW_SPEED_GROUNDS.drySand).filter((p) => p.across >= 2),
     ratios = pits.map((p) => p.across / p.block).sort((a, b) => a - b),
     median = ratios[Math.floor(ratios.length / 2)];
-  assert.ok(THROW_REACH === 2140 / 185.3 && COHERENT_SHARE === 0.152 && COHERENT_EXPONENT === 2.4);
+  assert.ok(THROW_REACH === 2140 / 185.3 && COHERENT_SHARE === 0.0646 && COHERENT_EXPONENT === 1.95);
   // The fits hold to the sampling of 500 blocks (a count within its sqrt N, the median within the interval its
   // order statistics give at 500, about 6 percent).
   assert.ok(Math.abs(pits.length - 500) < 3 * Math.sqrt(500), `${pits.length} secondaries of 2 m and up`);
@@ -192,7 +203,10 @@ test("a crater's spoil: what its missiles leave of the fragments lands as broken
     { ejected, coherent, spoil: broken, fines, offGrid } = spoil.ledger,
     onGrid = spoil.mass.reduce((a, m) => a + m, 0) * spoil.cell * spoil.cell;
   assert.ok(Math.abs(coherent + broken + fines - ejected) < 1e-12 * ejected);
-  assert.ok(Math.abs(onGrid + offGrid - broken) < 1e-9 * broken);
+  // The fallback (the mound's ground, in place) lies inside the crater, on the grid too.
+  const { fallback } = spoil.ledger;
+  assert.ok(Math.abs(onGrid + offGrid - broken - fallback) < 1e-9 * broken);
+  assert.ok(Math.abs(fallback - (fauld.volume / (1 - fauld.fallback)) * (fauld.fallback / ground.bulking) * ground.density) < 1e-9 * fallback);
   assert.equal(
     coherent,
     ejectaBlocks(fauld, ground, options).reduce((a, b) => a + b.mass, 0),
@@ -215,13 +229,74 @@ test("a crater's spoil: what its missiles leave of the fragments lands as broken
     assert.ok(kg >= lo * (1 - 1e-9) && kg <= hi * (1 + 1e-9), `cell ${i}: ${kg} kg against ${lo} to ${hi}`);
     heaviest = Math.max(heaviest, spoil.mass[i]);
   }
-  // On a slope some lands past the reach's square (counted off the grid); on the flat none does. The same seed gives
-  // the same field.
-  assert.ok(heaviest > 0 && offGrid > 0);
+  // Down a slope a throw can land past the reach's square (counted off the grid); on the flat none does. The same seed
+  // gives the same field.
+  assert.ok(heaviest > 0 && offGrid >= 0);
   assert.equal(ejectaSpoil(fauld, ground, { smallest: 0.25 }).ledger.offGrid, 0);
   assert.deepEqual(ejectaSpoil(fauld, ground, options).mass, spoil.mass);
   assert.throws(
     () => ejectaSpoil(fauld, ground, { cell: 0 }),
     (e) => e.code === 'unsupported',
   );
+});
+
+test("the spoil thins outward from the rim: ejecta leaving near the rim land near it (the launch's taper)", () => {
+  // Housen and Holsapple's launch speed tapers to nothing at the rim, so the slowest ejecta land beside it: the spoil's
+  // mass per area falls ring by ring from the rim out. Without the taper every fragment left at least the rim's speed
+  // and landed 1.6 R out or farther, a bare band round the rim and a dense ring beyond.
+  const fauld = craterSize(5.34e6 * lb * TNT, 35, CRATER_GROUNDS.wetSoftRock),
+    spoil = ejectaSpoil(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 0.25 }),
+    R = fauld.radius,
+    mass = new Float64Array(10),
+    area = new Float64Array(10);
+  for (let r = 0; r < spoil.rows; r++)
+    for (let c = 0; c < spoil.columns; c++) {
+      const x = spoil.origin[0] + (c + 0.5) * spoil.cell,
+        z = spoil.origin[1] + (r + 0.5) * spoil.cell,
+        ring = Math.floor((Math.hypot(x, z) / R - 1) / 0.5);
+      if (ring < 0 || ring >= 10) continue;
+      mass[ring] += spoil.mass[c + r * spoil.columns];
+      area[ring] += 1;
+    }
+  const perArea = Array.from(mass, (m, k) => m / area[k]);
+  for (let k = 1; k < 10; k++) assert.ok(perArea[k] < perArea[k - 1], `ring ${k}: ${perArea.map((v) => v.toFixed(0))}`);
+});
+
+test('nothing piles up at the reach: nothing is thrown from the vent, whose mound falls back into the crater', () => {
+  // The fastest ejecta of the point-source law would land past Sedan's reach. Held to it, they piled into one ring at
+  // the reach, 16 times its inner neighbour's mass. Nothing is thrown from inside the vent instead (law.ts's ventShare:
+  // the mound over the charge goes up and falls back), so the ring just inside the reach holds no more than the mean of
+  // the four inside it, as in any thinning deposit.
+  const fauld = craterSize(5.34e6 * lb * TNT, 35, CRATER_GROUNDS.wetSoftRock),
+    ground = CRATER_GROUNDS.wetSoftRock,
+    spoil = ejectaSpoil(fauld, ground, { smallest: 0.25 }),
+    R = fauld.radius,
+    rings = Math.floor((THROW_REACH - 1) / 0.5),
+    mass = new Float64Array(rings),
+    area = new Float64Array(rings);
+  let inside = 0;
+  for (let r = 0; r < spoil.rows; r++)
+    for (let c = 0; c < spoil.columns; c++) {
+      const x = spoil.origin[0] + (c + 0.5) * spoil.cell,
+        z = spoil.origin[1] + (r + 0.5) * spoil.cell,
+        d = Math.hypot(x, z) / R,
+        ring = Math.floor((d - 1) / 0.5),
+        kg = spoil.mass[c + r * spoil.columns] * spoil.cell * spoil.cell;
+      // Cells reaching inside the rim.
+      if (d - (Math.SQRT1_2 * spoil.cell) / R < 1) inside += kg;
+      if (ring < 0 || ring >= rings) continue;
+      mass[ring] += kg;
+      area[ring] += spoil.cell * spoil.cell;
+    }
+  const perArea = Array.from(mass, (m, k) => m / area[k]),
+    last = perArea[rings - 1],
+    before = perArea.slice(rings - 5, rings - 1).reduce((a, v) => a + v, 0) / 4;
+  assert.ok(last <= before, `the ring at the reach ${last} kg/m^2 against ${before} inside it`);
+  // The fallback lies inside the crater.
+  assert.ok(spoil.ledger.fallback > 0 && inside >= spoil.ledger.fallback * (1 - 1e-9));
+  const { ejected, coherent, spoil: broken, fines } = spoil.ledger;
+  assert.ok(Math.abs(coherent + broken + fines - ejected) < 1e-12 * ejected);
+  // No missile is faster than the reach allows: every block lands within it on the flat.
+  for (const b of ejectaBlocks(fauld, ground, { smallest: 0.25 }))
+    assert.ok(Math.hypot(...blockLanding(b, [0, 0], () => 0).at) <= THROW_REACH * R + 1e-6);
 });

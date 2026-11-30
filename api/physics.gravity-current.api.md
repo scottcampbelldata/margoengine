@@ -172,6 +172,7 @@ interface CraterGround {
     readonly bulking?: number;
     readonly blanket?: number;
     readonly launch?: number;
+    readonly taperExponent?: number;
     readonly slump?: number;
 }
 

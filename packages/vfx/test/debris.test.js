@@ -155,3 +155,21 @@ test('spoil: a full target draws the largest clods first and thins the class tha
   assert.throws(() => drawSpoil(target, SPOIL, { breakup: 2 }), RangeError);
   assert.throws(() => drawSpoil(target, { ...SPOIL, counts: [1] }), RangeError);
 });
+
+test('spoil: the clods take the ground colour where they were thrown from, varied by their tone', () => {
+  // Cell 0's spoil left from x = -40 (red-brown ground), cell 3's from x = +40 (grey ground): each clod is its source's
+  // colour within the tone, whatever ground it lands on.
+  const launch = [-40, 0, NaN, NaN, NaN, NaN, 40, 0],
+    ground = (x) => (x < 0 ? [0.3, 0.21, 0.13] : [0.4, 0.4, 0.4]),
+    target = instances(1000);
+  drawSpoil(target, { ...SPOIL, launch }, { color: ground, tone: 0.1 });
+  for (let i = 0; i < target.count; i++) {
+    const m = target.matrices[i],
+      c = target.colors[i],
+      want = ground(m[12] < 0 ? -40 : 40),
+      shade = c[0] / want[0];
+    assert.ok(shade >= 0.9 - 1e-9 && shade <= 1.1 + 1e-9, `${shade}`);
+    assert.ok(Math.abs(c[1] / want[1] - shade) < 1e-6 && Math.abs(c[2] / want[2] - shade) < 1e-6 && c[3] === 1);
+  }
+  assert.throws(() => drawSpoil(target, SPOIL, { tone: 2 }), RangeError);
+});

@@ -74,6 +74,8 @@ export interface SpoilScatterOptions {
     readonly bury?: number;
     readonly meshSize?: number;
     readonly colors?: readonly (readonly [number, number, number, number])[];
+    readonly color?: (x: number, z: number) => readonly number[];
+    readonly tone?: number;
     readonly seed?: number;
 }
 
@@ -90,6 +92,7 @@ export interface SpoilScatterSource {
     readonly origin: readonly [number, number];
     readonly sizes: readonly number[];
     readonly counts: ArrayLike<number>;
+    readonly launch?: ArrayLike<number>;
 }
 
 export function drawSpoil(target: DebrisInstanceTarget, source: SpoilScatterSource, options?: SpoilScatterOptions): SpoilScatterResult;

@@ -179,7 +179,7 @@ test("fauld-blast's crater is sized by the crater physics: the releases as one c
   assert.ok(Math.abs(e.ejecta - 0.6 * 1.09) < 1e-12);
   // The energy-weighted centre of the two releases, near the store's middle; the launch 0.78 sqrt(g R) at the rim.
   assert.ok(Math.hypot(e.center[0], e.center[1]) < 10, `${e.center}`);
-  assert.ok(Math.abs(dig.launch - 0.78 * Math.sqrt(9.80665 * dig.radius)) < 1e-9);
+  assert.ok(Math.abs(dig.launch - 1.32 * Math.sqrt(9.80665 * dig.radius)) < 1e-9);
   await assert.rejects(blast.fauldDig([]), RangeError);
   await assert.rejects(blast.fauldDig([{ at: 0, at_: [0, 0], tnt: 0 }]), RangeError);
 });

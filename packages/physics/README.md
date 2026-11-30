@@ -12467,15 +12467,17 @@ A strike digs a crater too. `impactCrater(mass, speed, angle, ground, density, g
 `ejectaBlocks(crater, ground, { smallest, coherent, coherentExponent, reach })` throws a crater's coherent missiles, the blocks that strike as one:
 
 - The largest fragment is Lee et al.'s 0.25 D^0.7 (1996), inside Moore's range for lunar and explosion craters. The sizes below it follow Gault, Shoemaker and Moore's (1963) mass law over the ground's ejected share of the crater's mass.
-- Of those, a fragment of size l stays coherent with the chance `coherent` (l / B)^`coherentExponent` (defaults 0.152 and 2.4). Each leaves at 45 degrees by the point-source speed law FIRE-05 uses, held to spallation's v_rim B / l and to landing at most `reach` crater radii out (default 11.55).
-- The three defaults are fitted to Sedan's missiles (Nordyke and Williamson 1965): its "many hundred" impact craters of 2 m and up, read as 500; their median 2 sqrt 2 times their missile, the middle of the measured 2 to 4; and its farthest at 2,140 m. Pass `coherent: 1, coherentExponent: 0` for every fragment.
+- Of those, a fragment of size l stays coherent with the chance `coherent` (l / B)^`coherentExponent` (defaults 0.0646 and 1.95). Each leaves at 45 degrees by `ejectaSpeed`, held to spallation's v_R B / l, from outside the vent: where the law's speed passes what landing within `reach` crater radii allows (default 11.55), the ground over the charge goes up as the mound and falls back, so nothing is thrown from there.
+- `ejectaSpeed(x, R, ground, gravity)` is the one launch law of the crater's shells, blocks and spoil: `launch` sqrt(g R) (x / R)^-e (1 - x / R)^`taperExponent` (defaults 1.32 and 0.3; e = 3 / (2 (`blanket` - 2)), so the blanket thins as r^-3). It tapers to nothing at the rim, as Housen and Holsapple's (2011) dry sand does, so the ground rises most at the rim and thins outward. `ventShare(ground, reach)` is the law's share of mass inside that vent (9.1 percent by default).
+- `moundFallback(burial, R)` is the share of the true crater that falls back into it (Toman's true less apparent crater over the true): the ground leaves along the ray from the charge, and what lies within burial / `MOUND_SLOPE` of the axis of a conical true crater leaves steeper than atan(4.52), 77.5 degrees, and falls back. `craterSize` gives it as `fallback`; the solver digs the true crater, apparent depth over 1 - fallback, and lays the fallback back as a lens to the apparent one, at `moundSpeed(R, g)`, the fastest that steep a launch lands inside the crater at. `MOUND_SLOPE` is fitted to Danny Boy's and Cabriolet's measured 53 and 51 percent (Toman 1970); held out, Schooner gets 0.46 against its 0.41 and Teapot ESS in alluvium 0.27 against about 0.29 read from Nordyke's 1961 sketch of its sand columns.
+- The launch constant is fitted to Sedan's blanket (half within two radii) and the three block defaults to Sedan's missiles (Nordyke and Williamson 1965): its "many hundred" impact craters of 2 m and up, read as 500; their median 2 sqrt 2 times their missile, the middle of the measured 2 to 4; and its farthest at 2,140 m. Pass `coherent: 1, coherentExponent: 0` for every fragment.
 
 `blockLanding(block, centre, height)` brings one down on the ground. `lowSpeedCrater(diameter, density, speed, angle, ground, gravity)` is the pit a slow block digs:
 
 - It uses Uehara et al.'s (2003) low-speed law, measured for balls in dry sand and holding for granular clods (Corrales-Machin et al. 2023). The diameter goes as the impact energy to the 1/4, and the normal part of the speed counts as a fall.
 - The grounds are `LOW_SPEED_GROUNDS.drySand` and `wetClay`. A block denser than 4,000 kg/m^3 is refused; use `impactCrater` for it.
 
-Held out, Fauld's largest secondary is 7.2 % of the primary, inside the 4 to 11.5 % of non-explosive secondaries. Its missiles dig about 110 over 5 m across, under the few thousand Fielder and Guest counted, many of which live bombs dug (docs/limits.md).
+Held out, Fauld's largest secondary is 8.9 to 9.4 % of the primary over five seeds, inside the 4 to 11.5 % of non-explosive secondaries. Its missiles dig 68 to 80 over 5 m across, under the few thousand Fielder and Guest counted, many of which live bombs dug (docs/limits.md).
 
 ```ts
 import { blockLanding, CRATER_GROUNDS, craterSize, ejectaBlocks, LOW_SPEED_GROUNDS, lowSpeedCrater } from '@margoengine/physics/crater';
@@ -12485,10 +12487,10 @@ const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 0.25 
 const big = blocks.reduce((a, b) => (b.diameter > a.diameter ? b : a));
 const land = blockLanding(big, [0, 0], () => 0);
 const pit = lowSpeedCrater(big.diameter, 2100, land.speed, land.angle, LOW_SPEED_GROUNDS.wetClay);
-console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 257 '11.1' '16.8'
+console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 328 '10.7' '16.1'
 ```
 
-`ejectaSpoil(crater, ground, options)` gives where the rest of the fragments land: those from `smallest` up that no missile takes break where they land and lie as spoil. It samples them by mass from the same sizes, launch, reach and landing (on `height`, round `centre`) and gathers them on a grid of `cell` m (R / 8) out to the reach: mass per area and the expected fragments in each of `bins` (8) log-spaced size bins, from `samples` (50,000) samples. Its `ledger` closes to rounding: ejected = coherent (the missiles as `ejectaBlocks` draws them) + spoil + fines (finer than `smallest`, the blanket's), and spoil = on the grid + `offGrid`. Draw it with `drawSpoil` of `@margoengine/vfx/debris`.
+`ejectaSpoil(crater, ground, options)` gives where the rest of the fragments land: those from `smallest` up that no missile takes break where they land and lie as spoil. It samples them by mass from the same sizes, launch, reach and landing (on `height`, round `centre`) and gathers them on a grid of `cell` m (R / 8) out to the reach: mass per area and the expected fragments in each of `bins` (8) log-spaced size bins, from `samples` (50,000) samples. Its `ledger` closes to rounding: ejected = coherent (the missiles as `ejectaBlocks` draws them) + spoil + fines (finer than `smallest`, the blanket's), and spoil + fallback = on the grid + `offGrid`. The fallback (`ledger.fallback`, the mound's ground by `craterSize`'s fallback share) lies inside the crater. `launch` holds where each cell's spoil left the ground, for its colour. Draw it with `drawSpoil` of `@margoengine/vfx/debris`.
 
 ```ts
 import { CRATER_GROUNDS, craterSize, ejectaSpoil } from '@margoengine/physics/crater';

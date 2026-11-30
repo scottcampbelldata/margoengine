@@ -5154,6 +5154,31 @@ This is a complete sweep at the row's first verification, by the eight points an
   - the largest secondary 7.2% over five seeds, inside Roberts's 4 to 11.5%;
   - about 110 over 5 m, under Fielder and Guest's few thousand. That is an upper bound only, since they found many dug by live bombs, which the model does not make.
 - **4, semi-held-out (Sedan, the event fitted, another measurement):** its largest secondary, 40 to 60 m, against the model's 21 m, a miss, recorded in `docs/limits.md` with its cause. No published model predicting it was found.
+- **The launch's taper and the fallback (2026-11-30, the lane manager's order after the spoil field's rerender).**
+  - One launch law now serves the blanket's shells, the blocks and the spoil, tapering to nothing at the rim (Housen and Holsapple 2011). The rim is their n2 R_c.
+  - What the reach cannot take falls back into the crater: 9.1% of the ejecta, as a lens that fills the dug true crater to the apparent one.
+  - Refitted on Sedan, named as fitted: launch 1.32 (half within 2 radii), COHERENT_SHARE 0.0662 and COHERENT_EXPONENT 1.89 (the same 500 craters and median ratio). The reach is unchanged.
+  - Held out:
+    - Fauld's largest secondary, 8.8 to 9.4% over five seeds;
+    - its count, 64 to 80 over 5 m, under the few thousand;
+    - Sedan's blanket, 70 and 96% at 3 and 10 radii, nearer than Housen and Holsapple given the same datum.
+  - Regression tests (both fail on the earlier law): the ground thins ring by ring from the rim; and nothing piles up at the reach, where the spoil piled 16 times its inner ring's mass.
+  - The fallback against Toman's (1970) measured 41 to 53% of the true crater in rock is a measured miss (5 to 7% by the law), recorded in `docs/limits.md`.
+  - limits.md no longer compares the rim speed with Sedan's 32 to 35 m/s spall. That spall was measured in the surface over the charge, not at the rim, where the tapered law now gives nothing.
+- **The fallback from the mound (2026-11-30, the lane manager's order: fix, not record).**
+  - No published launch angle for buried bursts was found (DNA-EM-1, SC-4730, Nordyke 1961, Nordyke and Williamson 1965, Toman 1970), so the fallback is the mound's: the ground leaves along the ray from the charge, and what lies within burial / MOUND_SLOPE of the axis of a conical true crater (Nordyke 1961, Fig. 22; Toman's hyperbolic section) leaves steeper than atan(MOUND_SLOPE) and falls back.
+  - One fitted value, MOUND_SLOPE 4.52 (77.5 degrees), on Danny Boy and Cabriolet (53 and 51 percent).
+  - Held out:
+    - Schooner, 0.46 against 0.41 (the flat share the same two fit gives 0.52);
+    - Teapot ESS in alluvium, 0.27 against about 0.29 read from Nordyke's sketch of its sand columns, the only alluvium true crater found (limits.md says so).
+  - The thrown ejecta are no longer cut: nothing is thrown from the vent (ventShare, the 9.1% of the launch law past the reach), and the thrown leave from its edge to the rim. The solver digs the true crater, apparent depth over 1 - fallback, and lays the fallback back as a lens to the apparent one, launched at moundSpeed (1.54 sqrt(g R), the fastest a 77.5 degree launch lands inside the crater at; 71 m/s at Sedan, against its measured mound, spalled at 32 to 35 m/s and gas-driven to venting).
+  - One refit on Sedan: launch 1.32 unchanged (half within 2 radii 0.496), COHERENT_SHARE 0.0646 and COHERENT_EXPONENT 1.95 (501 craters of 2 m and up, median 1.006 of 2 sqrt 2 times the missile).
+  - Held out after the refit:
+    - Fauld's largest secondary, 8.9 to 9.4% over five seeds;
+    - 68 to 80 over 5 m;
+    - Sedan's blanket, 69 and 96% at 3 and 10 radii, nearer than Housen and Holsapple given the same datum;
+    - Sedan's largest secondary 27 m, nearer the measured 40 to 60 than point-source scaling's 22 m.
+  - Regression tests: the fallback's fit and held-out checks; the thinning ring by ring and the no-ring-at-the-reach tests kept.
 
 #### HYDRO-07 four-point pass
 

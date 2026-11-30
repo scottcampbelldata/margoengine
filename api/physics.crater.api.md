@@ -14,9 +14,9 @@ export interface BlockLanding {
     readonly angle: number;
 }
 
-export const COHERENT_EXPONENT = 2.4;
+export const COHERENT_EXPONENT = 1.95;
 
-export const COHERENT_SHARE = 0.152;
+export const COHERENT_SHARE = 0.0646;
 
 export const CRATER_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'wetSoftRock' | 'hardRock' | 'ice', CraterGround>>;
 
@@ -34,6 +34,7 @@ export interface CraterGround {
     readonly bulking?: number;
     readonly blanket?: number;
     readonly launch?: number;
+    readonly taperExponent?: number;
     readonly slump?: number;
 }
 
@@ -54,6 +55,7 @@ export interface CraterSize {
     readonly scale: number;
     readonly scaledDepth: number;
     readonly formation: number;
+    readonly fallback: number;
 }
 
 export class CraterSolver implements Solver<CraterParams> {
@@ -106,6 +108,10 @@ export interface CraterWork {
     vertices: number;
     shells: number;
 }
+
+export const EJECTA_LAUNCH = 1.32;
+
+export const EJECTA_TAPER_EXPONENT = 0.3;
 
 export interface EjectaBlock {
     readonly diameter: number;
@@ -175,6 +181,8 @@ export interface LowSpeedGround {
     readonly repose: number;
 }
 
+export const MOUND_SLOPE = 4.52;
+
 export interface SpoilField {
     readonly columns: number;
     readonly rows: number;
@@ -183,12 +191,14 @@ export interface SpoilField {
     readonly mass: Float64Array;
     readonly sizes: readonly number[];
     readonly counts: Float64Array;
+    readonly launch: Float64Array;
     readonly ledger: {
         readonly ejected: number;
         readonly coherent: number;
         readonly spoil: number;
         readonly fines: number;
         readonly offGrid: number;
+        readonly fallback: number;
     };
 }
 
@@ -206,11 +216,19 @@ export function craterSize(energy: number, depth: number, ground: CraterGround, 
 
 export function ejectaBlocks(crater: CraterSize, ground: CraterGround, options?: EjectaBlockOptions): EjectaBlock[];
 
+export function ejectaSpeed(x: number, R: number, ground: CraterGround, gravity: number): number;
+
 export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options?: EjectaSpoilOptions): SpoilField;
 
 export function impactCrater(mass: number, speed: number, angle: number, ground: ImpactGround, density?: number, gravity?: number): ImpactCrater;
 
 export function lowSpeedCrater(diameter: number, density: number, speed: number, angle: number, ground: LowSpeedGround, gravity?: number): LowSpeedCrater;
+
+export function moundFallback(burial: number, radius: number, slope?: number): number;
+
+export function moundSpeed(radius: number, gravity: number, slope?: number): number;
+
+export function ventShare(ground: CraterGround, reach: number): number;
 
 // Not exported from this entry, but used by the exports above:
 

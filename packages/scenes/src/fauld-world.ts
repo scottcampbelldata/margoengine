@@ -794,23 +794,25 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       // The broken ejecta lying as clods round the crater (fauldDig's `spoil`, EARTH-06's `ejectaSpoil`), drawn by
       // @margoengine/vfx/debris's `drawSpoil` with the same library rock, the largest first within FAULD_SPOIL_CLODS.
       if (dig.spoil) {
+        // The clods are the ground they were thrown from: its cover's colour where each cell's spoil left it (the cut
+        // soil the crater event lays over its bowl, GroundChange's `soil`), the red-brown mudstone where it has none.
+        // A near-white gypsum model takes the tint truly, where rock_07's dark scan cannot (as the gypsum blocks above).
         const [{ drawSpoil }, clod] = await Promise.all([
             import('@margoengine/vfx/debris'),
-            loadPBR(engine, join(library, 'big-burn-1910/rocks/rock_07/rock_07_2k.gltf'), signal ? { signal } : {}),
+            open('margo-library/fauld/crater/crater_gypsum_1.gltf'),
           ]),
-          clods = new PBRInstances(FAULD_SPOIL_CLODS);
+          clods = new PBRInstances(FAULD_SPOIL_CLODS),
+          soil = change.look.soil,
+          mudstone = [0.36, 0.2, 0.14];
         for (const p of (clod as unknown as { primitives: { instances?: unknown }[] }).primitives) p.instances = clods;
         disposers.push(() => (clod as unknown as { dispose(): void }).dispose());
         drawSpoil(clods, dig.spoil, {
           height,
-          meshSize: 0.25,
-          colors: [
-            [0.36, 0.2, 0.14, 1],
-            [0.33, 0.19, 0.13, 1],
-            [0.4, 0.24, 0.17, 1],
-            [0.36, 0.2, 0.14, 1],
-            [0.78, 0.76, 0.7, 1],
-          ],
+          meshSize: 1.25,
+          color: (x, z) => {
+            const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
+            return [0, 1, 2].map((k) => share * soil[k]! + (1 - share) * mudstone[k]!);
+          },
           seed: 1944,
         });
       }
