@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25424411,
+  "total": 25424499,
   "history": [
     {
       "date": "2026-10-24",
@@ -17308,6 +17308,12 @@
       "commit": "pending",
       "reason": "physics/hydraulics gains pipeTransient: water hammer and column separation by the method of characteristics, a discrete gas cavity at every section and Vardy-Brown unsteady friction: 7,681 to 9,418 B gzip on the Mac build. Ceiling measured + max(3%, 256 B). The transient shares the entry's friction and water functions; a split would load them twice.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/explosive 37,888 to 37,976 B gzip budget: faces read in their bodies' frames from the live poses, the oblique reflection solved by its normal Mach number, the charted reflected impulse and sealed fronts (unrelieved). Every piece is the blast solver's own; a split would only add an import. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18206,7 +18212,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 37888,
+    "@margoengine/physics/explosive": 37976,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

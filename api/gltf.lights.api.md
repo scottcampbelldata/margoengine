@@ -257,6 +257,7 @@ interface DrawResource {
     copies?: Map<GPUBuffer, Map<GPUBufferBinding | undefined, Map<GPURenderPipeline, GPUBindGroup>>>;
     sectionBuffer?: GPUBuffer;
     views: GPUTextureView[];
+    maps?: (GPUTexture | undefined)[];
     samplers: GPUSampler[];
     packedBase?: PackedBaseTextures;
     baseSources?: BaseTextureSource[];

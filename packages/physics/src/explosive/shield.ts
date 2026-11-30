@@ -225,6 +225,11 @@ export function scaleBlast(point: BlastPoint, k: number, ambient = 101325): Blas
     overpressure: ps,
     impulse: point.impulse * k,
     reflected: ps > 0 ? reflectedOverpressure(ps, ambient) : 0,
+    // The reflected pulse keeps its shape: its impulse scales with its peak.
+    reflectedImpulse:
+      ps > 0 && point.reflected > 0
+        ? (point.reflectedImpulse * reflectedOverpressure(ps, ambient)) / point.reflected
+        : 0,
     dynamic: dynamicPressure(ps, ambient),
     negativeImpulse: point.negativeImpulse * k,
     underpressure: point.underpressure * k,

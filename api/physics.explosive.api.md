@@ -45,6 +45,7 @@ export interface BlastCounts {
 
 export interface BlastOptions {
     readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
+    readonly unrelieved?: readonly number[];
 }
 
 export interface BlastParams {
@@ -65,6 +66,7 @@ export interface BlastPoint {
     readonly duration: number;
     readonly decay: number;
     readonly reflected: number;
+    readonly reflectedImpulse: number;
     readonly negativeDuration: number;
     readonly negativeImpulse: number;
     readonly underpressure: number;
@@ -333,6 +335,7 @@ export interface FaceWave {
     readonly clearing: number;
     readonly share: number;
     readonly crossing: number;
+    readonly reflectedDecay: number;
 }
 
 export interface Firing {
@@ -605,7 +608,7 @@ export function faceImpulse(w: FaceWave, t: number): number;
 
 export function facePressure(w: FaceWave, t: number): number;
 
-export function faceWave(point: BlastPoint, cos: number, height: number, width: number, span: number, ambient: number, c0: number): FaceWave;
+export function faceWave(point: BlastPoint, cos: number, height: number, width: number, span: number, ambient: number, c0: number, sealed?: boolean): FaceWave;
 
 export function facesField(id: string): FieldDescriptor;
 

@@ -59,7 +59,7 @@ export const FAULD_DUMP: readonly [-150, 95];
 export const FAULD_FIRE_AT = 3;
 
 export const FAULD_LOAD: Readonly<{
-    dust: 0.01;
+    dust: 0.0004;
     ironOxide: 3;
 }>;
 
@@ -372,6 +372,18 @@ export function fauldDig(releases: readonly {
     readonly at_: readonly [number, number];
     readonly tnt: number;
 }[], gravity?: number, options?: FauldDigOptions): Promise<FauldDig>;
+
+export function fauldDumpFire(t: number, height: (x: number, z: number) => number, soot: readonly number[]): {
+    position: Vec3;
+    flameLength: number;
+    width: number;
+    wind: [number, number];
+    smoke: {
+        prewarm: number;
+        color: Vec3;
+        turbulence: number;
+    };
+};
 
 export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly height: (x: number, z: number) => number;

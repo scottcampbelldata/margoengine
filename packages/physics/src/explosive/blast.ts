@@ -45,6 +45,8 @@ const KB_REFLECTED: Fit = [
   [0.06, 2, [9.00178, -2.68104, -0.54254, 0.14121, 0.15765, 0.00414, -0.0118]],
   [2, 40, [8.94402, -2.14524, -2.05822, 1.89885, -0.68439, 0.11795, -0.00818]],
 ];
+// The normally reflected impulse (DDESB TP 20, Table 2-8, SI, eq 2-41b): 0.06 to 238 m kg^-1/3, kPa ms kg^-1/3.
+const KB_REFLECTED_IMPULSE: Fit = [[0.06, 238, [6.78536, -1.34654, 0.10105, -0.01123]]];
 const KB_DURATION: Fit = [
   [0.2, 1.02, [0.55208, 3.4368, -0.62621, -4.28609, -2.86846, -0.608]],
   [1.02, 2.8, [0.5525, 2.3238, -7.34364, 8.77005, -4.24959, 0.8817]],
@@ -149,6 +151,15 @@ export function scaledImpulse(Z: number): number {
   return kbImpulse(Z) / P0;
 }
 
+/**
+ * Positive-phase normally reflected impulse over the ambient pressure, s kg^-1/3, at scaled distance Z (Kingery-Bulmash's
+ * hemispherical surface burst, Swisdak's fit as DDESB TP 20 gives it in SI, Table 2-8, held below Z 0.06).
+ */
+export function scaledReflectedImpulse(Z: number): number {
+  // Held below the fit's first scaled distance, 0.06, as the near table holds the other curves at the charge's surface.
+  return fit(KB_REFLECTED_IMPULSE, Math.max(Z, KB_REFLECTED_IMPULSE[0]![0])) / P0;
+}
+
 /** Positive-phase duration, s kg^-1/3, at scaled distance Z (Kingery-Bulmash). */
 export function scaledDuration(Z: number): number {
   return kbDuration(Z) / 1000;
@@ -227,6 +238,11 @@ export function freeAirImpulse(Z: number): number {
   return freeAir(3, Z) / P0;
 }
 
+/** Positive-phase normally reflected impulse over the ambient pressure, s kg^-1/3, of a free-air burst (Kingery-Bulmash). */
+export function freeAirReflectedImpulse(Z: number): number {
+  return freeAir(4, Z) / P0;
+}
+
 /** Shock arrival, s kg^-1/3, of a free-air burst (Kingery-Bulmash; past Z 40 at the sound speed). */
 export function freeAirArrival(Z: number): number {
   const last = FREE_AIR[FREE_AIR.length - 1]!;
@@ -294,6 +310,11 @@ export interface BlastPoint {
   readonly decay: number;
   /** Normally reflected peak overpressure, Pa (Rankine-Hugoniot). */
   readonly reflected: number;
+  /**
+   * Positive-phase normally reflected impulse, Pa s, as Kingery and Bulmash chart it (free-air or surface-burst curves): what a
+   * face square to the wave that never clears takes (`faceWave`'s `sealed`).
+   */
+  readonly reflectedImpulse: number;
   /** The negative phase that follows: its duration, s, its impulse, Pa s (a magnitude), and its lowest underpressure, Pa. */
   readonly negativeDuration: number;
   readonly negativeImpulse: number;
@@ -806,6 +827,7 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}, 
   const Z = (fd * distance) / w;
   const ps = (surface ? scaledOverpressure(Zp) : freeAirOverpressure(Zp)) * pa;
   const impulse = ((surface ? scaledImpulse(Zp) : freeAirImpulse(Zp)) * pa * wp) / ft;
+  const reflectedImpulse = ((surface ? scaledReflectedImpulse(Zp) : freeAirReflectedImpulse(Zp)) * pa * wp) / ft;
   const duration = ((surface ? scaledDuration(Zp) : freeAirDuration(Zp)) * wp) / ft;
   const k = impulse / (ps * duration);
   const sideOn = negativePhase(
@@ -825,6 +847,7 @@ export function blastAt(energy: number, distance: number, air: Atmosphere = {}, 
     duration,
     decay: friedlanderDecay(k),
     reflected: reflectedOverpressure(ps, pa),
+    reflectedImpulse,
     negativeDuration: sideOn[1],
     negativeImpulse: sideOn[0] * CUBIC_SHARE * sideOn[1],
     underpressure: sideOn[0],

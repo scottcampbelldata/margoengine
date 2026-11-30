@@ -128,6 +128,13 @@ export function facesField(id: string): FieldDescriptor {
 export interface BlastOptions {
   /** The faces fields of the structures it loads face by face (default none; see {@link facesField}). */
   readonly faces?: FieldDescriptor | readonly FieldDescriptor[];
+  /**
+   * Envelope ids (word 8 of the faces fields) whose fronts are sealed: walls whose edges the structure round them closes, so
+   * the reflected wave is never relieved round them (a wall set in a larger front or between wing walls, as in a blast test
+   * rig). Their faces toward the charge take the reflected pulse whole, its impulse the chart's (`faceWave`'s `sealed`).
+   * Default none: every front clears round its envelope's edges (UFC 3-340-02's clearing time).
+   */
+  readonly unrelieved?: readonly number[];
 }
 
 /** One face to load: its centre and outward normal, area, the H, W and depth that set its clearing and span, the
@@ -216,6 +223,8 @@ export class BlastSolver implements Solver<BlastParams> {
   /** The impulse each charge has delivered to each face so far, N s (charges by faces). */
   private faceDelivered: Region | null = null;
   private faceRows = 0;
+  /** The envelopes whose fronts are sealed (`BlastOptions.unrelieved`). */
+  private readonly unrelieved: ReadonlySet<number>;
   /** The world time it has stepped to, s: its step level follows from it (`stableRate`). */
   private clock: Region | null = null;
 
@@ -235,6 +244,12 @@ export class BlastSolver implements Solver<BlastParams> {
       if (!f || f.kind !== 'surfaceSampleSet' || !f.name.endsWith(':faces'))
         throw invalidExplosive("faces must be structures' faces fields ('<id>:faces'); make them with facesField(id).");
     this.facesFields = faces as readonly FieldDescriptor[];
+    const sealed = options.unrelieved ?? [];
+    if (!(Array.isArray(sealed) && sealed.every((id) => Number.isInteger(id) && id >= 0)))
+      throw invalidExplosive(
+        `unrelieved is a list of envelope ids, whole numbers of 0 or more (word 8 of the faces fields); got ${JSON.stringify(options.unrelieved)}.`,
+      );
+    this.unrelieved = new Set(sealed);
     this.faceLoadsField =
       faces.length > 0
         ? {
@@ -682,6 +697,8 @@ export class BlastSolver implements Solver<BlastParams> {
     scene: Scene,
   ): { target: number; pressure: number; arrival: number; peak: number } | null {
     const { c, n, area, H, W, depth, own, rearTop } = face;
+    // A structure's front sealed by what stands round it is never relieved (an envelope's id is 0 or more; a body's is not).
+    const sealed = own >= 0 && this.unrelieved.has(own);
     const { src, energy, surface, time, start, end } = charge;
     const ambient = this.air.pressure ?? 101325;
     const c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15));
@@ -748,14 +765,14 @@ export class BlastSolver implements Solver<BlastParams> {
     }
     if (point.overpressure < this.threshold) return null;
     waves.push({
-      wave: faceWave(this.phases(point), cos, H, W, span, ambient, c0),
+      wave: faceWave(this.phases(point), cos, H, W, span, ambient, c0, sealed),
       arrival: point.arrival,
       primary: true,
     });
     if (groundEcho && groundEcho.point.overpressure >= this.threshold) {
       const gcos = incidence(groundEcho.from);
       waves.push({
-        wave: faceWave(this.phases(groundEcho.point), gcos, H, W, gcos <= 0 ? depth : 0, ambient, c0),
+        wave: faceWave(this.phases(groundEcho.point), gcos, H, W, gcos <= 0 ? depth : 0, ambient, c0, sealed),
         arrival: groundEcho.point.arrival,
         primary: false,
       });
@@ -770,7 +787,7 @@ export class BlastSolver implements Solver<BlastParams> {
       if (!echo || echo.overpressure < this.threshold) continue;
       const ecos = incidence(image.at);
       waves.push({
-        wave: faceWave(this.phases(echo), ecos, H, W, ecos <= 0 ? depth : 0, ambient, c0),
+        wave: faceWave(this.phases(echo), ecos, H, W, ecos <= 0 ? depth : 0, ambient, c0, sealed),
         arrival: echo.arrival,
         primary: false,
       });

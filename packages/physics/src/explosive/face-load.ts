@@ -10,6 +10,7 @@ const sqrt = Math.sqrt;
 import {
   type BlastPoint,
   dragImpulseSoFar,
+  friedlanderDecay,
   impulseSoFar,
   negativeImpulseSoFar,
   overpressureAt,
@@ -98,12 +99,20 @@ export interface FaceWave {
   readonly share: number;
   /** The time the wave takes to cross the face, s (faces along or turned from the wave). */
   readonly crossing: number;
+  /**
+   * The Friedlander decay of the reflected pressure (facing faces): the side-on pulse's, or on a sealed face (`faceWave`'s
+   * `sealed`) the one that gives the charted reflected impulse.
+   */
+  readonly reflectedDecay: number;
 }
 
 /**
  * A face's wave. `cos` is the cosine between the face's outward normal and the way back to the charge (above 0 for a face
  * toward it); `height` and `width` its envelope's height and width across the wave (for the clearing time); `span` the length
- * the wave crosses along the face.
+ * the wave crosses along the face. `sealed` (default false): a face toward the charge that never clears, because the
+ * structure round it closes its edges (a wall set in a larger front, between wing walls): it takes the reflected pressure for
+ * the whole positive phase, the pulse's decay chosen so a face square to the wave takes the chart's reflected impulse
+ * (`point.reflectedImpulse`), and the reflected negative phase in full.
  */
 export function faceWave(
   point: BlastPoint,
@@ -113,6 +122,7 @@ export function faceWave(
   span: number,
   ambient: number,
   c0: number,
+  sealed = false,
 ): FaceWave {
   const ps = point.overpressure;
   if (cos > 0) {
@@ -126,12 +136,18 @@ export function faceWave(
     const cd = side + (1 - side) * archDragShare((alpha * 180) / Math.PI);
     const S = Math.min(height, width / 2),
       G = Math.max(height, width / 2);
-    const clearing = G > 0 ? (4 * S) / ((1 + S / G) * reflectedSoundSpeed(ps, ambient, c0)) : 0;
+    // A sealed front (one the structure round it keeps the wave from relieving, as UFC 3-340-02 loads a wall with no
+    // free edge near it) never clears: it takes the reflected pulse whole, shaped to the chart's reflected impulse.
+    const clearing = sealed ? Infinity : G > 0 ? (4 * S) / ((1 + S / G) * reflectedSoundSpeed(ps, ambient, c0)) : 0;
     // The negative phase follows the positive's reflection while the face has not cleared: a face that clears within the
     // positive phase takes that share of it, one that clears at once the side-on negative phase.
     const reflects = cr0 > 1 ? Math.min(1, Math.max(0, (cr - 1) / (cr0 - 1))) : 0;
     const share = reflects * Math.min(1, clearing / point.duration);
-    return { point, facing: true, cr, cd, clearing, share, crossing: 0 };
+    const reflectedDecay =
+      sealed && point.reflected > 0 && point.reflectedImpulse > 0
+        ? friedlanderDecay(point.reflectedImpulse / (point.reflected * point.duration))
+        : point.decay;
+    return { point, facing: true, cr, cd, clearing, share, crossing: 0, reflectedDecay };
   }
   return {
     point,
@@ -141,6 +157,7 @@ export function faceWave(
     clearing: 0,
     share: 0,
     crossing: Math.max(0, span) / shockSpeed(ps, ambient, c0),
+    reflectedDecay: point.decay,
   };
 }
 
@@ -172,7 +189,7 @@ function facingPositive(w: FaceWave, t: number): number {
   if (!(t >= 0 && t <= point.duration)) return 0;
   const s = t / point.duration;
   const f = (1 - s) * exp(-point.decay * s);
-  const reflected = w.cr * point.overpressure * f;
+  const reflected = w.cr * point.overpressure * (1 - s) * exp(-w.reflectedDecay * s);
   const stagnation = point.overpressure * f + w.cd * point.dynamic * f * f;
   if (stagnation >= reflected) return reflected;
   const relief = w.clearing > 0 ? Math.max(0, 1 - t / w.clearing) : 0;

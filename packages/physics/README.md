@@ -11865,6 +11865,14 @@ The blast applies each face's inward impulse to its body at the face's centre. `
 `'<id>:faceLoads'` field (`FACE_LOAD_WORDS` 4 a face, layout 2) give its net pressure, the inward impulse so far, its
 arrival and its peak. `faceWave`, `faceImpulse` and `facePressure` give one face's load on its own.
 
+A front whose edges the structure round it closes (a wall set in a larger front, or between wing walls as in a blast test
+rig) never clears: list its envelope ids as `new BlastSolver(explosions, id, { faces, unrelieved: [0] })`. Its faces toward
+the charge take the reflected pressure for the whole positive phase, the pulse shaped so that square on it carries Kingery
+and Bulmash's charted reflected impulse (`blastAt(...).reflectedImpulse`: DDESB TP 20's Table 2-8 for surface bursts, the
+free-air chart's for air bursts), and the reflected negative phase in full. `faceWave(..., sealed)` gives one such face on
+its own. 80 kg of TNT on the ground 15 m off loads a sealed front square on with 867 Pa s, where a free wall 2.2 m by 5 m
+clears in 11.5 ms and takes 824.
+
 The blast steps at the world's slowest level (60 Hz) until a wave is about to reach what it loads. From a 60th of a second
 before the wave reaches the nearest face or rigid body in reach until its phases have passed the farthest, it steps at
 the level that resolves the shortest positive phase there into eight steps: 960 Hz for 80 kg of TNT at 15 m, whose

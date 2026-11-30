@@ -13,9 +13,11 @@ import {
   FACE_LAYOUT,
   FACE_WORDS,
   faceImpulse,
+  facePressure,
   faceWave,
   facesField,
   freeAirEquivalent,
+  reflectionCoefficient,
 } from '../../dist/explosive.js';
 import { Physics } from '../../dist/index.js';
 import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
@@ -448,4 +450,58 @@ test('a faces field of layout 1 is refused with the fix named', () => {
     () => world.add(new BlastSolver(source.explosionsField, 'blast', { faces: writer.field }), { physics }),
     /layout 1 .*body's own frame/,
   );
+});
+
+test("a sealed front never clears: square to the wave it takes the chart's reflected impulse, more than a free wall", () => {
+  // A wall 2.2 m high and 5 m wide 15 m from 80 kg of TNT on the ground (DDESB TP 20, Table 2-8: the reflected impulse).
+  const e = freeAirEquivalent(energyBudget(chargeEnergy(80), 0)),
+    point = blastAt(e, 15, {}, true),
+    sealed = faceWave(point, 1, 2.2, 5, 0, ambient, c0, true),
+    free = faceWave(point, 1, 2.2, 5, 0, ambient, c0);
+  const taken = faceImpulse(sealed, point.duration);
+  assert.ok(
+    Math.abs(taken / point.reflectedImpulse - 1) < 1e-4,
+    `${taken} Pa s against the chart's ${point.reflectedImpulse}`,
+  );
+  assert.equal(sealed.clearing, Infinity);
+  // A free wall clears round its edges (here in 11.5 ms of the 13.8 ms pulse) and takes less.
+  assert.ok(faceImpulse(free, point.duration) < taken, 'a free wall clears round its edges and takes less');
+  // Its peak is the reflected pressure, its pulse the side-on pulse's length.
+  assert.ok(Math.abs(facePressure(sealed, 0) / point.reflected - 1) < 1e-12);
+
+  // In a world: the sealed envelope's front takes it whole; the same wall unsealed takes the relieved load.
+  const run = (unrelieved) => {
+    const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 960 });
+    const body = physics.addBody(null, {
+      position: [15.1, 1.1, 0],
+      colliders: { shape: 'box', halfExtents: [0.1, 1.1, 2.5], mass: 1e12 },
+    });
+    const writer = new FacesWriter('wall', [[body.row, 15, 1.1, 0, -1, 0, 0, 11, 0, 2.2, 5, 0.2]], [body]);
+    const source = new ExplosionSolver('charge');
+    const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field, unrelieved });
+    const world = new PhysicsWorld({ rate: { num: 960, den: 1 }, gravity: zero })
+      .add(new RigidSolver(), { physics })
+      .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 80 }] })
+      .add(writer, {})
+      .add(blast, { physics })
+      .couple(['blast', 'rigid'], 'staggered');
+    let most = 0;
+    for (let f = 1; f <= 960 * 0.12; f++) {
+      world.advance(f);
+      most = Math.max(most, blast.faceLoad(0)[1]);
+    }
+    return most / 11;
+  };
+  const whole = run([0]),
+    relieved = run([]),
+    at = blastAt(e, Math.hypot(15, 1.1), {}, true),
+    cr = reflectionCoefficient(at.overpressure, Math.atan2(1.1, 15)),
+    chart = (at.reflectedImpulse * cr * at.overpressure) / at.reflected;
+  assert.ok(Math.abs(whole / chart - 1) < 0.02, `sealed ${whole} Pa s against the chart's ${chart} at its incidence`);
+  assert.ok(relieved < whole, `relieved ${relieved} against sealed ${whole}`);
+  for (const bad of [[-1], [0.5], 'all'])
+    assert.throws(
+      () => new BlastSolver(new ExplosionSolver('c').explosionsField, 'b', { unrelieved: bad }),
+      /unrelieved/,
+    );
 });
