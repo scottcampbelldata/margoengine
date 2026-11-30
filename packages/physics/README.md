@@ -12243,7 +12243,12 @@ body row it rides or -1, its centre offset and outward normal in that body's fra
 breaks; `VENT_WORDS` 9), and marks its inner faces in the faces field with word 8 = -(envelope id + 1), the normal into the
 room. The air through each opening is isentropic nozzle flow, choked past the critical ratio (`ventMassFlow`, discharge
 coefficient pi / (pi + 2) of a sharp-edged opening), driven by the outside load at the opening; the room compresses
-adiabatically (`fillRoom`); each inner face is pushed out of the room by its overpressure. The rooms' pressures are the
+adiabatically (`fillRoom`); each inner face is pushed out of the room by its overpressure. The blast's shock reaches
+the inner faces through the openings first: the charge's wave along the shortest path through each opening's centre to
+the face, weakened by its turn there as a wave bent round an edge, reflected on the face, never cleared. It is the
+leading edge of the same inflow the room fills with, so while the room is above ambient a face takes the larger of the
+two pushes, not both. Held out on Sochet, Gault and Hakenholz's two-room tests (2019), nothing fitted: their twenty
+receiving-room peaks at geometric mean 0.93 of measured, spread 1.77, every one within 3.3 times. The rooms' pressures are the
 blast's `'<id>:interior'` field (`INTERIOR_WORDS` 3: envelope id, overpressure, its rate) and `blast.interiorPressure(id)`,
 in the blast's state, so a seek replays them. On UFC 3-340-02's worked example (9 ft^2 into 1,000 ft^3 under 3.5 psi
 falling to nothing in 55 ms) a room peaks at 1.51 psi at 31 ms, where UFC's leakage chart reads 1.41 psi at 27.5 to 33 ms.

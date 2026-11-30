@@ -4917,7 +4917,8 @@ Checked: pass 25's one item, now closed by the lane manager's ruling, the arriva
 **Open: the measured check of the room fill.**
 - Ram, Nof and Sadot 2016 is paywalled (HTTP 403), and no open copy was found.
 - Sochet, Gault and Hakenholz 2019 (IntechOpen, open; Table 3 and Figure 2 read from the page) measures the receiving room through a 6 ms record. Its rooms fill in about 45 ms (V / (Cd A c): 0.073 m^3 through 0.00768 m^2), so its 0.2 to 1.0 bar receiving-room peaks are the shock transmitted through the opening, not the fill.
-- FIRE-04 does not yet model that transmitted shock, so the fill stays unchecked on measured data. The transmitted wave, held out against Sochet's seventeen receiving-room peaks, is the next item, pending the lane manager's order.
+- **The transmitted shock is now built (2026-11-30) and held out on Sochet's twenty receiving-room peaks**, with nothing fitted (`coupling/explosive-openings.test.js`): geometric mean 0.93 of measured, spread 1.77, every gauge within 3.3 times. Within each peak's measured scatter at 4 of 20; the misses are recorded in docs/limits.md. The one published model of this loading, UFC's, overpredicts by up to six times (Eytan et al. 2024).
+- **The fill itself still has no measured check.** The open venting data found (Oswald's DDESB tests, SwRI 1975) measure a room venting out, not filling from outside. Its energy balance is tested: the energy the opening's flow brings equals the room's rise in internal energy to 1e-6 (`coupling/explosive-rooms.test.js`).
 
 ### EARTH-03 particle-laden gravity currents and the base surge, third check (`@margoengine/physics/gravity-current`, commit f996bc63d), owner Claude: REOPENED on two test-only items
 

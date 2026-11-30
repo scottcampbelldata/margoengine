@@ -154,9 +154,11 @@ test('a room fills through its window once the wave arrives, and its pressure pu
   assert.ok(arrival > 0.05 && peakAt > arrival, `the room fills after the wave (${arrival} s), peaking at ${peakAt} s`);
   // A 1 m^2 window into 40 m^3 fills a few percent of the front's reflected peak in the pulse's 14 ms.
   assert.ok(peak > 0.01 * front && peak < 0.2 * front, `room ${peak} Pa against the front's ${front} Pa peak`);
-  // The inner face (row 1) took the room's pressure over its 20 m^2, pushing out of the room (+x): its impulse up to its
-  // most, as the room filled, is the room's overpressure integrated over that time.
-  assert.ok(Math.abs(most / (20 * mostIntegral) - 1) < 0.01, `inner face ${most} N s against ${20 * mostIntegral}`);
+  // The inner face (row 1) took the shock through the window and the room's pressure over its 20 m^2, pushing out of the
+  // room (+x): never less than the fill alone, never the two added while the room is above ambient.
+  assert.ok(most >= 20 * mostIntegral - 1e-6, `inner face ${most} N s against the fill's ${20 * mostIntegral}`);
+  const face = blast.faceLoad(1);
+  assert.ok(face[3] > peak, `the shock's ${face[3]} Pa reached the face before the fill's ${peak} Pa`);
   // Then the outside's negative phase draws the room down below the ambient and the push turns back.
   assert.ok(blast.faceLoad(1)[1] < most && integral < mostIntegral);
   // A closed room stays at the ambient.
@@ -182,4 +184,28 @@ test('rooms need the structure to write its rooms and openings', () => {
       world.add(new BlastSolver(source.explosionsField, 'b', { faces: facesField('none'), rooms: true }), { physics }),
     /none:faces/,
   );
+});
+
+test("the fill's energy balances: the energy the inflow brings is the room's rise in internal energy", () => {
+  // A 10 m^3 room through 0.05 m^2 under a steady 30 kPa push for 0.2 s, in steps: each step's inflow brings
+  // cp T_up times the mass it adds, and the room, an ideal gas at fixed volume, stores V dp / (g - 1) of it.
+  const volume = 10,
+    area = 0.05,
+    push = 30000,
+    ambient = 101325,
+    T = 288.15,
+    up = ambient + push,
+    Tup = T * (up / ambient) ** (0.4 / 1.4);
+  let p = 0,
+    brought = 0;
+  for (let i = 0; i < 400; i++) {
+    const dt = 0.0005,
+      next = fillRoom(volume, p, [{ area, from: push, to: push }], dt).pressure;
+    // The step's mass in, from the opening's own flow at the step's end (the backward Euler rule): its energy cp T_up m.
+    brought += (1.4 / 0.4) * 287.05 * Tup * ventMassFlow(up, ambient + next, Tup, area) * dt;
+    p = next;
+  }
+  const stored = (volume * p) / 0.4;
+  assert.ok(Math.abs(brought / stored - 1) < 1e-6, `${brought} J brought against ${stored} J stored`);
+  assert.ok(p > 0 && p < push);
 });

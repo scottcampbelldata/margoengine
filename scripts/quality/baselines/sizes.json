@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25557781,
+  "total": 25558376,
   "history": [
     {
       "date": "2026-10-24",
@@ -17512,6 +17512,12 @@
       "commit": "HEAD",
       "reason": "materials/skin 20,996 to 27,429 B gzip budget: the skin colour fit of 5a2473e34b and 0053ff4a16 (measured skin at every tone, the stratum corneum surface) grew skin to 25,541 B after the 2026-11-29 sweep without raising its ceiling, and this change adds skinReliefShares (the diffuse light sees the fine relief blurred by the profile, d'Eon and Luebke 2007), 26,630 B. The entries that load skin follow: eye 7,417 B, iris 15,211 to 15,222 B (its crypts, strands and limbal ring are numbers, not code), serialization 59,931 to 61,027 B, settings 33,244 to 34,280 B. Ceilings measured + max(3%, 256 B); figures in docs/limits.md. The shares are computed once per profile on the CPU at material creation; a split would only add a module boundary. Core and stage unchanged.",
       "grew": 5
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "physics/explosive 40,028 to 40,623 B gzip budget: the shock through a room's openings, coupled with the room's fill (shockThroughOpenings). Part of the blast solver's rooms; core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18412,7 +18418,7 @@
     "@margoengine/physics/earth": 4650,
     "@margoengine/physics/entry": 14608,
     "@margoengine/physics/explosions": 37888,
-    "@margoengine/physics/explosive": 40028,
+    "@margoengine/physics/explosive": 40623,
     "@margoengine/physics/falling": 8954,
     "@margoengine/physics/flame-emission": 2885,
     "@margoengine/physics/flight": 12898,

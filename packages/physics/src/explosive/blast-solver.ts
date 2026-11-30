@@ -543,6 +543,15 @@ export class BlastSolver implements Solver<BlastParams> {
     // The rooms and their openings where they stand now, and the outside pressure each opening takes this step.
     const rooms = this.interiorField ? this.roomsNow(bodies, faceArrays, context.inputs) : null;
     const outside = rooms ? new Float64Array(rooms.vents.length) : null;
+    // The shock each inner face takes through its room's openings this step: impulse N s, pressure Pa, first arrival s.
+    const shock = rooms
+      ? {
+          impulse: new Float64Array(this.faceRows),
+          pressure: new Float64Array(this.faceRows),
+          peak: new Float64Array(this.faceRows),
+          arrival: new Float64Array(this.faceRows).fill(-1),
+        }
+      : null;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       const time = rows[o + 3]!;
       if (!(time < end) || rows[o + 5]! <= 0) continue;
@@ -613,6 +622,7 @@ export class BlastSolver implements Solver<BlastParams> {
           );
           if (load) outside![k] = outside![k]! + load.pressure;
         }
+      if (rooms) this.shockThroughOpenings(o / EXPLOSION_WORDS, spec, rooms, faceArrays, shock!);
       for (const { row, faces, centre } of loaded) {
         const slot = ((o / EXPLOSION_WORDS) * this.rows + row) * SLOTS;
         if (slot + SLOTS > delivered.length) continue;
@@ -659,7 +669,7 @@ export class BlastSolver implements Solver<BlastParams> {
         this.total += hypot(dj[0]!, dj[1]!, dj[2]!);
       }
     }
-    if (rooms) this.fillRooms(rooms, outside!, end - start, faceArrays, faceLoads, bodies, impulses);
+    if (rooms) this.fillRooms(rooms, outside!, end - start, faceArrays, faceLoads, bodies, impulses, shock!);
   }
 
   /**
@@ -733,6 +743,7 @@ export class BlastSolver implements Solver<BlastParams> {
     faceLoads: Float64Array | null,
     bodies: Float32Array,
     impulses: Float64Array,
+    shock: { impulse: Float64Array; pressure: Float64Array; peak: Float64Array; arrival: Float64Array },
   ): void {
     const host = this.live(),
       interior = new Float64Array(host.memory.buffer, this.interior!.byteOffset, this.roomRows * INTERIOR_WORDS),
@@ -765,14 +776,20 @@ export class BlastSolver implements Solver<BlastParams> {
           env = -words[f + 8]! - 1,
           area = words[f + 7]!;
         if (!(row >= 0 && env >= 0 && area > 0) || !impulseOf.has(env)) continue;
-        const dj = impulseOf.get(env)! * area,
-          p = pressureOf.get(env)!;
+        // The shock through the openings is the leading edge of the same inflow the fill takes in, not more of it: while
+        // the room is above ambient the face takes the larger push of the two, and only a room drawn below ambient adds
+        // its suction to the shock's.
+        const fill = impulseOf.get(env)! * area,
+          through = shock.impulse[index]!,
+          dj = fill >= 0 ? Math.max(fill, through) : fill + through,
+          p = Math.max(pressureOf.get(env)!, shock.pressure[index]!);
         if (faceLoads) {
           const out = index * FACE_LOAD_WORDS;
           faceLoads[out] = p;
           faceLoads[out + 1] = faceLoads[out + 1]! + dj;
-          if (faceLoads[out + 2]! < 0 && p !== 0) faceLoads[out + 2] = this.clockNow();
-          if (p > faceLoads[out + 3]!) faceLoads[out + 3] = p;
+          if (faceLoads[out + 2]! < 0 && (shock.arrival[index]! >= 0 || p !== 0))
+            faceLoads[out + 2] = shock.arrival[index]! >= 0 ? shock.arrival[index]! : this.clockNow();
+          faceLoads[out + 3] = Math.max(faceLoads[out + 3]!, p, shock.peak[index]!);
         }
         if (dj === 0) continue;
         // The room's pressure pushes the face out of the room: against its normal, which points in.
@@ -785,6 +802,89 @@ export class BlastSolver implements Solver<BlastParams> {
         );
         this.faceCount++;
         this.total += Math.abs(dj);
+      }
+  }
+
+  /**
+   * The shock that enters each room through its open openings and reaches its inner faces, for charge number `charge`
+   * over the step: the blast along the shortest path from the charge through the opening's centre to the face, weakened
+   * by its turn there as a wave bent round an edge (shadowFactor: Whitham's wall shock, or half the incident wave), and
+   * reflected on the face at its incidence, never cleared (the room is closed round it). Its positive phase only; the
+   * room's own pressure carries the rest (fillRooms). The strongest opening's wave loads each face. Held out on Sochet,
+   * Gault and Hakenholz 2019 (docs/limits.md).
+   */
+  private shockThroughOpenings(
+    charge: number,
+    spec: ChargeSpec,
+    rooms: ReturnType<BlastSolver['roomsNow']>,
+    faceArrays: readonly Float64Array[],
+    shock: { impulse: Float64Array; pressure: Float64Array; peak: Float64Array; arrival: Float64Array },
+  ): void {
+    const host = this.live(),
+      delivered = new Float64Array(
+        host.memory.buffer,
+        this.faceDelivered!.byteOffset,
+        this.faceDelivered!.byteLength / 8,
+      ),
+      ambient = this.air.pressure ?? 101325,
+      c0 = Math.sqrt(1.4 * 287.05 * (this.air.temperature ?? 288.15)),
+      { src, energy, surface, time, start, end } = spec;
+    let index = 0;
+    for (const words of faceArrays)
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS, index++) {
+        const row = words[f]!,
+          env = -words[f + 8]! - 1,
+          area = words[f + 7]!,
+          slot = charge * this.faceRows + index;
+        if (!(row >= 0 && env >= 0 && area > 0) || slot >= delivered.length) continue;
+        const c: Vec3 = [words[f + 1]!, words[f + 2]!, words[f + 3]!],
+          n: Vec3 = [words[f + 4]!, words[f + 5]!, words[f + 6]!];
+        let best: { target: number; pressure: number; peak: number; arrival: number } | null = null;
+        for (const v of rooms.vents) {
+          if (v.env !== env || !(v.area > 0)) continue;
+          const a: Vec3 = [v.c[0] - src[0], v.c[1] - src[1], v.c[2] - src[2]],
+            b: Vec3 = [c[0] - v.c[0], c[1] - v.c[1], c[2] - v.c[2]],
+            la = hypot(a[0], a[1], a[2]),
+            lb = hypot(b[0], b[1], b[2]);
+          if (!(la > 0 && lb > 0)) continue;
+          const cross = hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]),
+            turn = atan2(cross, a[0] * b[0] + a[1] * b[1] + a[2] * b[2]),
+            free = blastAt(energy, la + lb, this.air, surface);
+          if (end - time < free.arrival) continue;
+          const point = scaleBlast(free, shadowFactor(free.overpressure, turn, ambient), ambient);
+          if (point.overpressure < this.threshold) continue;
+          // Into the room: the face's normal points in, so it faces the opening where the normal leans back toward it.
+          const cos = -(n[0] * b[0] + n[1] * b[1] + n[2] * b[2]) / lb,
+            wave = faceWave(
+              {
+                ...point,
+                negativeImpulse: 0,
+                underpressure: 0,
+                reflectedNegativeImpulse: 0,
+                reflectedUnderpressure: 0,
+              },
+              cos,
+              0,
+              0,
+              0,
+              ambient,
+              c0,
+              true,
+            ),
+            since = end - time - point.arrival,
+            target = area * faceImpulse(wave, since);
+          // The step's highest pressure: at its end, and the shock front's if it arrived within the step.
+          const pressure = since > 0 ? facePressure(wave, since) : 0,
+            peak = Math.max(pressure, start - time - point.arrival < 0 && since >= 0 ? facePressure(wave, 0) : 0);
+          if (!best || target > best.target) best = { target, pressure, peak, arrival: time + point.arrival };
+        }
+        if (!best) continue;
+        const dj = best.target - delivered[slot]!;
+        delivered[slot] = best.target;
+        shock.impulse[index] = shock.impulse[index]! + dj;
+        shock.pressure[index] = Math.max(shock.pressure[index]!, best.pressure);
+        shock.peak[index] = Math.max(shock.peak[index]!, best.peak);
+        if (shock.arrival[index]! < 0 || best.arrival < shock.arrival[index]!) shock.arrival[index] = best.arrival;
       }
   }
 

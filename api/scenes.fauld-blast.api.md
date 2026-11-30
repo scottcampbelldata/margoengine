@@ -394,7 +394,6 @@ export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed)
     smoke: {
         prewarm: number;
         color: Vec3;
-        turbulence: number;
     };
 } | undefined;
 
@@ -414,7 +413,6 @@ export function fauldDumpFire(t: number, height: (x: number, z: number) => numbe
     smoke: {
         prewarm: number;
         color: Vec3;
-        turbulence: number;
     };
 };
 
