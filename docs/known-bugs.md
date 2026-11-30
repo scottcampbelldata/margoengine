@@ -117,6 +117,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   surface mesh with Water's thin-sheet shading and front foam, and hands the runoff over the side to the spray. Hatch
   coamings, bulwarks and freeing ports go into the physics deck (`Hull.deck`). Seeking is the world's snapshots, so a
   still at any time is exact. Until it lands the Fitzgerald's deck shots are framed not to depend on it.
+- **Status (2026-11-30):** the physics deck (coamings, bulwark, freeing ports, the held load, the plate's riding water
+  and hidden faces) and `@margoengine/water/deck-water` are on `main`, and `packages/water/test/deck-water.browser.mjs`
+  shows wet-deck pixels only while and where the solver's depth is above 0. Still open: the Fitzgerald page does not yet
+  attach `DeckWater` or give its hull a `deck` (the page belongs to the film lane); this closes when `fz002` shows green
+  water from the solver.
 
 ### Fixed 2026-11-30: ShipSplash spray depended on the frame cadence (KB-WATER-SPLASHCADENCE1, water/ships, vfx, Fitzgerald film gap 4)
 

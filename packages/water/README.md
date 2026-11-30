@@ -2436,15 +2436,45 @@ still at any time is exact once the world is seeked there (`world.restoreSnapsho
   1966).
 
 ```js
+import { EngineKernel } from '@margoengine/core';
+import { Physics } from '@margoengine/physics';
+import { HullSolver } from '@margoengine/physics/seakeeping';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
 import { DeckWater, deckRunoff } from '@margoengine/water/deck-water';
 
-// engine, world, hull (a HullSolver with green water on) and body (the hull's rigid body) come from your scene.
+const engine = await EngineKernel.create(document.querySelector('canvas'), {
+  backend: 'webgpu',
+  camera: { position: [0, 6, 9], target: [0, 0, 0] },
+});
+// A 4 by 1 by 2 m box hull, six tenths as dense as the sea, bow (+x) dipped so the sea comes over its deck.
+await Physics.load();
+const physics = new Physics(null, { fixedTimestep: 1 / 60 });
+const body = physics.addBody(null, {
+  position: [0, -0.2, 0],
+  rotation: [0, 0, -0.149, 0.989],
+  colliders: { shape: 'box', halfExtents: [2, 0.5, 1], mass: 0.6 * 1025 * 8 },
+});
+const mesh = {
+  vertices: [-2, -0.5, -1, 2, -0.5, -1, 2, 0.5, -1, -2, 0.5, -1, -2, -0.5, 1, 2, -0.5, 1, 2, 0.5, 1, -2, 0.5, 1],
+  indices: [4, 5, 6, 4, 6, 7, 0, 3, 2, 0, 2, 1, 1, 2, 6, 1, 6, 5, 0, 4, 7, 0, 7, 3, 3, 7, 6, 3, 6, 2, 0, 1, 5, 0, 5, 4],
+};
+const hull = new HullSolver();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+  .add(new RigidSolver(), { physics })
+  .add(hull, {
+    hulls: [{ row: body.row, mesh, deck: { bulwark: 0.1, ports: [{ x: [-1.5, 1.5], open: 0.3 }] } }],
+    sea: { density: 1025, elevation: () => 0 },
+  })
+  .couple(['hull', 'rigid'], 'staggered');
+
+// Each frame: advance the world to the frame's tick (or seek it with its snapshots), then draw the accepted deck.
 const deck = DeckWater.attach(engine, { look: { transmission: 0.7 } });
-function frame(tick) {
+for (let tick = 1; tick <= 30; tick++) {
   world.advance(tick);
   const surface = hull.deckSurface(body.row);
   deck.update(surface, { position: body.position, rotation: body.rotation });
-  if (surface) console.log(deckRunoff(surface).length / 7, 'runoff sources');
+  engine.render({ delta: 1 / 60 });
+  if (surface) console.log(tick, deckRunoff(surface).length / 7, 'runoff sources');
 }
 ```
 
