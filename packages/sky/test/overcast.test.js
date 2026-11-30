@@ -164,7 +164,7 @@ test('the engine sun fades out with the deck: none under a full overcast, untouc
   assert.equal(light(1), 0);
   assert.equal(dayLight('overcast').intensity, 0);
 });
-test('the deck is in the units of the sky it closes over: Preetham 1, Bruneton its own zenith sun (about 2.6)', () => {
+test('the deck is in the units of the sky it closes over: Preetham 1, Bruneton its own zenith sun (about 2.3)', () => {
   const deck = (model, clouds, extra = {}) => {
     const h = optionalGPU();
     h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array(4) };
@@ -183,9 +183,23 @@ test('the deck is in the units of the sky it closes over: Preetham 1, Bruneton i
   assert.equal(deck('preetham', undefined), 0);
   assert.ok(Math.abs(deck('preetham', { coverage: 1 }) - 1 / (1 + 0.075 * DECK_DEPTH)) < 1e-6);
   assert.ok(Math.abs(deck('preetham', { coverage: 1, depth: 60 }) - 1 / (1 + 0.075 * 60)) < 1e-6);
-  // Bruneton: 20 x the zenith transmittance (about 0.9 at the ground) over 4 pi x 0.55.
+  // Bruneton: 20 x the zenith transmittance over 4 pi x 0.55. At the ground through turbidity 2's haze (AOD550 0.108,
+  // hazeScattering) that luminance is about 0.81, so the ratio is about 2.34; derived here from the sky's own 256-step
+  // table definition rather than banded.
+  let rayleigh = 0,
+    aerosol = 0;
+  const step = (6460 - 6360.001) / 256;
+  for (let i = 0; i < 256; i++) {
+    const h = 0.001 + (i + 0.5) * step;
+    rayleigh += Math.exp(-h / 8) * step;
+    aerosol += Math.exp(-h / 1.2) * step;
+  }
+  const zenith = [0.005802, 0.013558, 0.0331].reduce(
+    (sum, beta, i) => sum + [0.2126, 0.7152, 0.0722][i] * Math.exp(-(beta * rayleigh + (0.081 / 0.9) * aerosol)),
+    0,
+  );
   const ratio = deck('bruneton', { coverage: 1 }) / deck('preetham', { coverage: 1 });
-  assert.ok(ratio > 2.5 && ratio < 2.7, `Bruneton over Preetham ${ratio}`);
+  assert.ok(Math.abs(ratio / ((20 * zenith) / (4 * Math.PI * 0.55)) - 1) < 1e-5, `Bruneton over Preetham ${ratio}`);
   const k = overcastDeck([1, 1, 1], 0.5, 1, 20, ratio)[1] / overcastDeck([1, 1, 1], 0.5, 1, 20)[1];
   assert.ok(Math.abs(k - ratio) < 1e-9);
 });

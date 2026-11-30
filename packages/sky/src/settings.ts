@@ -997,6 +997,9 @@ const held = { 'sun.mode': 'angles', timeScale: 0, model: 'bruneton' } as const;
  * needs that entry (the full `Sky` from `@margoengine/sky` has it); each but `natural` and the `animatedFeature` family
  * also holds the clock and places the sun by angles.
  */
+// The looks' haze comes from `turbidity` alone (KB-SKY-BRUNETONAEROSOL1, 2026-11-30: aerosol optical depth (T - 1) x
+// 0.108 at 550 nm). Their `atmosphere.mie` multipliers of 2 to 8 made up for the old turbidity haze, a fortieth of
+// that, and were dropped with it: kept, they would have put an optical depth of 0.6 to 4.5 over the haze.
 export const SKY_LOOKS = {
   /** Today's defaults: every row at its default, as the sky draws with no settings. */
   natural: {},
@@ -1007,7 +1010,6 @@ export const SKY_LOOKS = {
     ...held,
     'sun.elevation': 40,
     turbidity: 5,
-    'atmosphere.mie': 4,
     'clouds.coverage': 1,
     'look.cloudDensity': 3,
     'look.cloudColor': [0.62, 0.64, 0.68],
@@ -1029,7 +1031,6 @@ export const SKY_LOOKS = {
     'sun.azimuth': 270,
     'sun.elevation': 1,
     turbidity: 4,
-    'atmosphere.mie': 2,
     'look.glowStrength': 0.8,
     'look.glowSunward': 1,
     'look.glowColor': [1, 0.35, 0.1],
@@ -1041,7 +1042,6 @@ export const SKY_LOOKS = {
     ...held,
     'sun.elevation': 25,
     turbidity: 6,
-    'atmosphere.mie': 8,
     'atmosphere.sunIntensity': 0.5,
     'atmosphere.mieColor': [0.75, 0.8, 0.78],
     'clouds.coverage': 1,
@@ -1050,7 +1050,7 @@ export const SKY_LOOKS = {
     exposure: -0.5,
   },
   /** A thick bright haze that whitens the sky and softens the sun. */
-  haze: { ...held, 'sun.elevation': 35, turbidity: 8, 'atmosphere.mie': 6, 'atmosphere.mieAnisotropy': 0.7 },
+  haze: { ...held, 'sun.elevation': 35, turbidity: 8, 'atmosphere.mieAnisotropy': 0.7 },
   /** An air that scatters green under a large pale sun. */
   greenSky: {
     ...held,

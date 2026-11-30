@@ -126,15 +126,15 @@ const f7 = (v: number): string => v.toFixed(7);
 // The light on the deck's top over pi times its two-stream transmission, in the sky model's units, by day: the sun on
 // level ground (frame.sunlight, relative to the zenith sun, times 2.2 sin h in Preetham units, times the model's units
 // carried in moonColor.w) plus the clear sky's own (clearSkyLevel) faded out with the day. The units are 1 for Preetham;
-// for Bruneton 20 x the luminance of the transmittance straight up from the eye over 4 pi x 0.55, by the same 64-step
+// for Bruneton 20 x the luminance of the transmittance straight up from the eye over 4 pi x 0.55, by the same 256-step
 // column as the CPU's zenithTransmittance (atmosphere.ts) through the sky's own extinction (the look's air included).
 // The fog under a cover (fog.ts) reads the same overcastLight.
 /** WGSL of the overcast deck's light (overcastLight, clearSkyLevel, deckUnits), which the sky and its fog compile. */
 export const overcastLightWgsl = /* wgsl */ `
 fn deckUnits()->f32 {
  if(frame.settings.x<0.5){return 1.0;}
- let r=R+clamp(frame.eye.w,0.001,99.9);let step=(TOP-r)/64.0;var optical=vec3f(0);
- for(var i=0u;i<64u;i++){optical+=extinction(r+(f32(i)+0.5)*step)*step;}
+ let r=R+clamp(frame.eye.w,0.001,99.9);let step=(TOP-r)/256.0;var optical=vec3f(0);
+ for(var i=0u;i<256u;i++){optical+=extinction(r+(f32(i)+0.5)*step)*step;}
  return 20.0*dot(exp(-optical),vec3f(0.2126,0.7152,0.0722))/${f7(4 * Math.PI * 0.55)};
 }
 fn clearSkyLevel()->vec3f {

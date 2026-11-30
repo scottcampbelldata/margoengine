@@ -15,6 +15,7 @@ export {
   sunDirectionFromAngles,
   type SkyLightingTarget,
   sunlight,
+  hazeScattering,
   moonlight,
   moonlightColor,
   cloudTransmittance,

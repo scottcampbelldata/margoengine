@@ -12,6 +12,7 @@ import {Bloom} from '/packages/post/dist/bloom.js';
 import {Sky} from '/packages/sky/dist/base.js';
 import {preetham} from '/packages/sky/dist/preetham.js';
 import {bruneton} from '/packages/sky/dist/bruneton.js';
+import {look as skyLook} from '/packages/sky/dist/look.js';
 import {clouds,overcastDeck,clearSkyLevel,CLEAR_SKY_RULE,DECK_DEPTH} from '/packages/sky/dist/clouds.js';
 if(new URLSearchParams(location.search).get('samples')==='1')globalThis.margoLow=1;
 const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:[0,1.6,0],target:[0,1.6,-1],fov:60,near:0.1,far:1000}}),device=engine.gpu,errors=[];
@@ -39,12 +40,15 @@ window.check={samples:sceneSamples,
   const sun=[Math.SQRT1_2*Math.sin(0.5),Math.SQRT1_2,-Math.SQRT1_2*Math.cos(0.5)];
   const look=async(d)=>{engine.camera.target=[d[0],1.6+d[1],d[2]];engine.render({delta:0});engine.render({delta:0});
    const {w,h,v}=await scene(),c=[0,0,0];for(const [x,y] of [[w/2-1,h/2-1],[w/2,h/2-1],[w/2-1,h/2],[w/2,h/2]]){const i=(y*w+x)*4;for(let k=0;k<3;k++)c[k]+=v[i+k]/4;}return c;};
-  const bare=Sky.attach(engine,{timeScale:0,sunDirection:sun,turbidity:6,model,clouds:{coverage:0,...(depth===undefined?{}:{depth})}},{preetham,bruneton,clouds}),seen=new Map();
-  for(const [x,y,z] of CLEAR_SKY_RULE){const f=Math.hypot(sun[0],sun[2]),a=[sun[0]/f,sun[2]/f],d=[x*a[0]-z*a[1],y,x*a[1]+z*a[0]];// The rule's middle ring is 45 degrees up, where this check's sun is: toward the sun, the mean of two views 0.1 rad either side
-   // in azimuth, clear of the disc and its glow (the shaders' daySky has neither).
-   const key=d.map(n=>n.toFixed(6)).join();
-   if(d[0]*sun[0]+d[1]*sun[1]+d[2]*sun[2]>0.999){const turn=(t)=>[d[0]*Math.cos(t)-d[2]*Math.sin(t),d[1],d[0]*Math.sin(t)+d[2]*Math.cos(t)],p=await look(turn(0.1)),q=await look(turn(-0.1));seen.set(key,p.map((v,k)=>(v+q[k])/2));}
-   else seen.set(key,await look(d));}
+  // The clear sky with no disc drawn (look.sunDiscIntensity 0), read straight along each of the rule's directions, as
+  // the shaders' daySky evaluates them: the rule's middle ring is 45 degrees up, where this check's sun is, so one node
+  // sits on the sun and reads the haze's forward peak. Until KB-SKY-BRUNETONAEROSOL1 the check read that node as the
+  // mean of two views 0.1 rad either side of the drawn disc, which matched while the air held almost no haze; at
+  // turbidity 6 the forward peak falls by a quarter over 0.1 rad (its Cornette-Shanks phase at g 0.8:
+  // (0.04 / 0.048)^1.5 = 0.76) and the stand-in read 6 percent low.
+  const bare=Sky.attach(engine,{timeScale:0,sunDirection:sun,turbidity:6,model,look:{sunDiscIntensity:0},clouds:{coverage:0,...(depth===undefined?{}:{depth})}},{preetham,bruneton,clouds,look:skyLook}),seen=new Map();
+  for(const [x,y,z] of CLEAR_SKY_RULE){const f=Math.hypot(sun[0],sun[2]),a=[sun[0]/f,sun[2]/f],d=[x*a[0]-z*a[1],y,x*a[1]+z*a[0]];
+   seen.set(d.map(n=>n.toFixed(6)).join(),await look(d));}
   bare.dispose();
   const clear=clearSkyLevel(d=>seen.get(d.map(n=>n.toFixed(6)).join()),sun);
   const sky=Sky.attach(engine,{timeScale:0,sunDirection:sun,turbidity:6,model,clouds:{coverage,...(depth===undefined?{}:{depth})}},{preetham,bruneton,clouds}),out={views:{},clear};

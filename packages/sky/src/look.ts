@@ -113,10 +113,10 @@ export function extendSky(code: string, full: boolean): string {
   c = c.replace(/\bBETA_R\b/g, 'betaR()');
   c = swap(
     c,
-    'fn mie()->f32{return 0.003996*max(0.25,(frame.settings.z-1.0)*0.5);}',
-    'fn betaR()->vec3f{return frame.air0.rgb;}\nfn mie()->vec3f{return 0.003996*max(0.25,(frame.settings.z-1.0)*0.5)*frame.air1.rgb;}\n' +
+    'fn mie()->f32{return max(0.000999,(frame.settings.z-1.0)*0.081);}',
+    'fn betaR()->vec3f{return frame.air0.rgb;}\nfn mie()->vec3f{return max(0.000999,(frame.settings.z-1.0)*0.081)*frame.air1.rgb;}\n' +
       // Mie extinction stays grey (scattering / 0.9 of the haze amount): a coloured mieColor absorbs what it does not scatter.
-      'fn mieExtinction()->f32{return 0.003996*max(0.25,(frame.settings.z-1.0)*0.5)*frame.air2.w/0.9;}\n' +
+      'fn mieExtinction()->f32{return max(0.000999,(frame.settings.z-1.0)*0.081)*frame.air2.w/0.9;}\n' +
       'fn ozone(r:f32)->vec3f{return vec3f(0.00065,0.001881,0.000085)*frame.air0.w*max(0.0,1.0-abs(r-R-25.0)/15.0);}',
   );
   c = swap(c, 'return betaR()*d.x+vec3f(mie()/0.9*d.y);', 'return betaR()*d.x+vec3f(mieExtinction()*d.y)+ozone(r);');

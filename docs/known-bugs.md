@@ -948,18 +948,66 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
-### Open 2026-11-30: Bruneton's `turbidity` reaches only a tenth of a real clear day's aerosol (KB-SKY-BRUNETONAEROSOL1, sky)
+### Closed 2026-11-30: Bruneton's `turbidity` reaches only a tenth of a real clear day's aerosol (KB-SKY-BRUNETONAEROSOL1, sky)
 
 - **Repro:** `docs/sky-model-comparison.md` (tools/sky-compare, Kider et al. 2014 captures): `Sky` with
-  `model: 'bruneton'` at `turbidity` 2 has an aerosol optical depth of 0.0027 at 550 nm and at 10 (the top of its
-  range) only 0.024, where Bruneton (2016) inverted 0.063 from the same clear Cornell days. The default Bruneton sky is
-  so 31 percent too blue in shape and 0.80 of the measured brightness.
-- **Cause:** the turbidity-to-aerosol mapping in `@margoengine/sky`'s Bruneton atmosphere (bruneton.ts /
-  atmosphere-luts.ts), not the model: drawn in the measured air through `atmosphere`, Bruneton scores 17.7 percent and
-  xy 0.020 over seven skies, and 7.7 percent and xy 0.012 at a 9 degree sun.
-- **To do:** map `turbidity` to aerosol optical depth by a cited relation (Linke or Angstrom turbidity against AOD),
-  so the default turbidity gives about 0.05 to 0.07, with a regression test against the Kider fixture
-  (`packages/sky/test/fixtures/kider2014/`). Owner: `@margoengine/sky`.
+  `model: 'bruneton'` at `turbidity` 2 had an aerosol optical depth of 0.0027 at 550 nm and at 10 only 0.024, where
+  Bruneton (2016) inverted 0.063 from the same clear Cornell days: the default Bruneton sky was 31 percent too blue.
+  The same factor, max(0.25, (T - 1) / 2) x 0.003996 /km, coloured the sun (`sunlight()`) for every model, so the low
+  sun of every film was 1.5 to 9 times too bright at 10 degrees against measured clear skies.
+- **Cause:** Margo's own turbidity-to-Mie factor (atmosphere.ts `mie()` and its three CPU copies, look.ts, aerial.ts),
+  not from any source. Under it the transmittance's 64-step march, whose steps are 1.3 haze scale heights tall,
+  undercounted the haze by 6.7 percent, and the Bruneton single scattering's 32 steps by up to 24 percent; neither
+  showed while the haze was so thin.
+- **Fix (manager ruling A):** one cited mapping, `hazeScattering(T)` in `packages/sky/src/atmosphere.ts`, shared by the
+  dome, `sunlight()`, `zenithTransmittance()` and AerialPerspective: turbidity as Preetham, Shirley and Smits (1999)
+  define it at 550 nm, AOD550 = (T - 1) x 0.108 (the model's Rayleigh depth), Angstrom alpha 0 (grey, the model's one
+  Mie number), 0.9 scattered: (T - 1) x 0.081 /km, floor 0.000999 /km (T 1.0123 and below unchanged). Preetham's dome
+  keeps its fit. The transmittance march (GPU table, CPU twin, the deck's `deckUnits`) takes 256 steps, the Bruneton
+  single-scattering march 128. The sky look presets overcast, sunset, storm and haze drop the `atmosphere.mie`
+  multipliers (2 to 8) that made up for the old haze.
+- **Proof:** `packages/sky/test/haze-measured.test.js` against Navvab, Karayel, Ne'eman and Selkowitz (1984), measured
+  direct normal illuminance against turbidity: optical depth below the zenith within 15 percent at T 2 to 6, sun 10 to
+  60 degrees up (the new sky is 8 to 12 percent deeper; the old one 47 to 81 percent shallower at 10 degrees, failing
+  every case); the Navvab relation itself gives AOD550 = (T - 1) x 0.1008, within 7 percent of this mapping. Rerun of
+  tools/sky-compare: Bruneton default lum RMS 28.6 to 23.6 percent, xy RMS 0.040 to 0.023, blue bias +31 to -4
+  percent; its fitted turbidity is 1.5 at every capture against 1.58 for the inverted 0.063. Regression tests that
+  fail on the old factor: haze-measured.test.js, aerial.test.js, sky.test.js (plane-parallel sun, engine sun strength,
+  light units), overcast.test.js (deck units), and features-check.mjs `aerial` and `overcast` on the GPU. GPU checks
+  that measured a part as the whole while the air held no haze, now measuring the part: `look`'s red disc and cloud
+  tint read the disc's and the sheet's own light (the frame less one with the disc off or the sheet black), since the
+  haze's forward glow and the sky between the clouds take no tint; `overcast` reads the clear sky's sunward node
+  straight on with the disc off, where it read two views 0.1 rad aside (the forward peak falls by a quarter there at
+  g 0.8); `look`'s Rayleigh shots run in pure air beside the same three in the default haze. sky-light-units-check
+  holds Bruneton to the measured clear-sky band 0.1 to 0.2 (Erbs, Klein and Duffie 1982), which the old air failed at
+  0.064 (now 0.150).
+- **Light changes (stills to rejudge).** Every `Sky` user: `sunlight()` dims and warms the sun for every model, and
+  Bruneton, AerialPerspective, the overcast deck and the sky light map change with it. Showcase films:
+  above-the-treeline, city-to-street, horse-at-the-ridge, lantern-courier, last-tram, opening-night, panorama,
+  the-observatory-dome, the-solar-field, the-voxel-night-shop (examples/showcase-films, all through film.js). Examples:
+  kitty-hawk, fitzgerald, cabin-hearth, storm-light, whiteout-pass, cyprus-raft, floating, ocean, windy-meadow,
+  water-ripples, gameplay-sandbox, weather, biomes, orrery, voxel-sandbox, all-entries. Test pages: air-load,
+  baked-lighting-room, eruption, hurricane, procedural-island, tornado. Demos: cloudscape, earth-from-orbit,
+  golden-hour, height-streaming, long-shadows, mountain-day, night-storm-sky, ten-thousand-trees, the-aurora,
+  the-colour-grader, the-eclipse, the-heat-haze, the-meadow, the-million-stars, the-murmuration, the-night-city,
+  the-shadow-calendar, the-sky-clock; bench/scenes; tools/shot (every channel film shot through it).
+
+### Open 2026-11-30: the overcast deck's top light jumps when the sun crosses 45 degrees in haze (KB-SKY-DECKAUREOLE1, sky)
+
+- **Repro:** `clearSkyLevel` (packages/sky/src/clouds.ts, and the WGSL `clearSkyLevel` the deck and fog compile) takes
+  the clear sky's light on the deck's top from `CLEAR_SKY_RULE`, 15 point evaluations of `daySky`. The rule's middle
+  ring is 45 degrees up and one of its nodes lies in the sun's vertical, so with the sun 45 degrees up that node sits on
+  the sun and reads the haze's forward peak (Cornette-Shanks, g 0.8) with the weight of a 1/18 cell of the hemisphere.
+  `features-check.mjs overcast` (turbidity 6, sun 45 degrees up) shows the node on the peak; the cell's mean is
+  estimated about 2.7 times lower than its peak, so the deck's top light, and the deck and fog under it, brighten as
+  the sun passes 45 degrees (likewise 19.6 and 70.4 degrees, the other rings) and more so in thicker haze.
+- **Cause:** a point quadrature over an integrand with a sharp peak: the rule is exact for a smooth sky (within 5
+  percent of a 400 x 400 midpoint integral of Preetham, overcast.test.js) but the haze of KB-SKY-BRUNETONAEROSOL1 puts
+  a forward lobe narrower than a cell into the sky it integrates.
+- **Fix to build:** integrate the aureole apart from the smooth sky: the rule over the sky with the single-scattered
+  forward lobe taken out, plus that lobe's own integral over the hemisphere (the phase function's closed form against
+  the sun's elevation), with a regression test that sweeps the sun through 45 degrees and requires the CPU level to
+  change smoothly and to match a fine midpoint integral of the same sky.
 
 ### Closed 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
 
@@ -970,7 +1018,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   times. At a 9 degree sun Preetham's horizon is 33 percent too red (xy 0.049 against Bruneton's 0.016). Hosek-Wilkie
   is not compared: Margo has no such model and no paper prints its values per direction.
 - **Recommendation:** keep `preetham` for now; switch to `bruneton` once KB-SKY-BRUNETONAEROSOL1 is fixed and the
-  tool, rerun, shows it ahead at every sun band. The switch is a separate decision for Scott.
+  tool, rerun, shows it ahead at every sun band. The switch is a separate decision for Scott. (KB-SKY-BRUNETONAEROSOL1
+  closed 2026-11-30: Bruneton's default is now 23.6 percent and xy 0.023 against Preetham's 16.8 percent and 0.019.)
 
 ### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 

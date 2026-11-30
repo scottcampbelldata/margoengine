@@ -335,8 +335,9 @@ test('interrupted Bruneton precomputation retains the original error and retries
 
 test('sunlight is the transmittance relative to noon: plane-parallel high up, warm low down, zero once set', () => {
   assert.deepEqual([...sunlight(1, 0.001, 2)], [1, 1, 1]);
-  // Turbidity 2 gives the Mie coefficient 0.003996 * 0.5; scale heights are 8 and 1.2 km.
-  const mie = (0.003996 * 0.5) / 0.9;
+  // Turbidity 2 gives the haze extinction (2 - 1) x 0.108 / 1.2 km = 0.09 /km (hazeScattering / 0.9); scale heights
+  // are 8 and 1.2 km.
+  const mie = 0.081 / 0.9;
   for (const mu of [0.9, 0.6, 0.4]) {
     const s = sunlight(mu, 0.001, 2);
     [0.005802, 0.013558, 0.0331].forEach((beta, i) => {
@@ -344,9 +345,17 @@ test('sunlight is the transmittance relative to noon: plane-parallel high up, wa
       assert.ok(Math.abs(s[i] - flat) < 0.01 * flat, `mu ${mu}, channel ${i}: ${s[i]} against ${flat}`);
     });
   }
-  // 17:34 on the island clock: about 6 degrees up, turbidity 3.2.
+  // 17:34 on the island clock: about 6 degrees up, turbidity 3.2: warm, red over green over blue, and as dim as the
+  // measured clear sky has it (haze-measured.test.js).
   const golden = sunlight(sunDirection(17 + 34 / 60)[1], 0.001, 3.2);
-  assert.ok(golden[0] > golden[1] && golden[1] > golden[2] && golden[2] < 0.35 && golden[0] > 0.5, `${golden}`);
+  assert.ok(golden[0] > golden[1] && golden[1] > golden[2] && golden[2] < 0.35, `${golden}`);
+  {
+    const up = sunDirection(17 + 34 / 60)[1],
+      m = (-up + Math.sqrt(up * up - 1 + 1.001572 ** 2)) / 0.001572,
+      measured = 3.2 * ((0.1 / (1 + 0.0045 * m)) * m - 0.1 / 1.0045),
+      depth = -Math.log(0.2126 * golden[0] + 0.7152 * golden[1] + 0.0722 * golden[2]);
+    assert.ok(Math.abs(depth / measured - 1) < 0.15, `golden-hour depth ${depth} against measured ${measured}`);
+  }
   assert.ok(sunlight(0, 0.001, 2)[0] > 0, 'The disc still shows on the horizon');
   assert.deepEqual([...sunlight(-0.02, 0.001, 2)], [0, 0, 0]);
   let previous = 0;
@@ -377,7 +386,10 @@ test('the engine sun takes colour and strength from the transmittance; sunset is
   const [r, g, b] = sky.lights[0].radiance,
     strength = h.engine.lighting.direction[3];
   assert.ok(r === 1 && g < 0.8 && b < g, `Golden hour is warm: ${[r, g, b]}`);
-  assert.ok(strength > 6 * 0.5 && strength < 6, `and dimmed once, by the air (${strength}), not by elevation too`);
+  // Dimmed once, by the air: the brightest channel of the transmittance relative to noon, with no elevation factor on
+  // top (surfaces add their own N.L). With the measured haze of turbidity 2 that is about a third at 6 degrees up.
+  const air = Math.max(...sunlight(sky.sun[1], 0.001, 2));
+  assert.ok(Math.abs(strength - 6 * air) < 1e-5 * strength && strength < 6, `dimmed once, by the air (${strength})`);
   assert.deepEqual(h.engine.lighting.radiance.slice(0, 3), sky.lights[0].radiance);
   delete sky.options.lighting.sunset;
   h.frame();
@@ -628,7 +640,8 @@ test('moonlight, ambient color and the reflected night sky share a continuous cl
     previousRise = -1,
     wasSolar = false,
     switches = 0,
-    turns = 0;
+    lowest = 1,
+    highest = -1;
   for (let i = 0; i <= 200; i++) {
     options.hours = 17.5 + i / 200;
     h.frame();
@@ -640,10 +653,11 @@ test('moonlight, ambient color and the reflected night sky share a continuous cl
       // Once the sun is down its beam only weakens, so the light only rises toward the glow.
       if (sky.sun[1] < 0) assert.ok(rise >= previousRise - 1e-7, `the light rises after sunset: ${rise}`);
       previousRise = rise;
+      lowest = Math.min(lowest, rise);
+      highest = Math.max(highest, rise);
     }
     if (previous && direction.reduce((sum, v, j) => sum + v * previous[j], 0) < 0.995) {
-      if (solar && wasSolar) turns++;
-      else {
+      if (!(solar && wasSolar)) {
         switches++;
         assert.ok(Math.max(strength, previousStrength) < 0.05, `switched at strength ${strength}`);
       }
@@ -653,7 +667,10 @@ test('moonlight, ambient color and the reflected night sky share a continuous cl
     wasSolar = solar;
     assert.ok(direction.every(Number.isFinite));
   }
-  assert.ok(turns > 0, 'the beam hands over to the glow inside the sun plane');
+  // The handover itself: the solar light (in the sun's plane every frame, assertSolar) rises from the sun's own height
+  // (7.4 degrees at 17:30) to the glow's 45 degrees. A clear-sky haze that dims the low sun as measured (Navvab et al.
+  // 1984) makes it a turn over a few minutes rather than a step as the disc sets.
+  assert.ok(lowest < 0.14 && highest > Math.SQRT1_2 - 1e-3, `the beam hands over to the glow: ${lowest} to ${highest}`);
   assert.equal(switches, 1, 'One switch from sun to moon');
   assert.equal(h.counts.groups, created.groups);
   assert.equal(h.counts.buffers, created.buffers);
@@ -1233,11 +1250,11 @@ test('the sky light map is taken into the engine sun units, in proportion to lig
   // The zenith transmittance at sea level through Earth's air at turbidity 2: the sky's own 64-step table definition.
   const zenith = (km) => {
     const r = 6360 + km,
-      step = (6460 - r) / 64,
-      mie = (0.003996 * 0.5) / 0.9;
+      step = (6460 - r) / 256,
+      mie = 0.081 / 0.9;
     let rayleigh = 0,
       aerosol = 0;
-    for (let i = 0; i < 64; i++) {
+    for (let i = 0; i < 256; i++) {
       const h = r + (i + 0.5) * step - 6360;
       rayleigh += Math.exp(-h / 8) * step;
       aerosol += Math.exp(-h / 1.2) * step;

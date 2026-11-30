@@ -56,10 +56,17 @@ window.check={samples:sceneSamples,
    const back=await shot(model+'Back',m);
    out[model+'BackDiff']=maxDiff(back.pixels,plain.pixels);
   }
-  const b=(o)=>{for(const k of ['look','atmosphere','clouds'])delete o[k];o.model='bruneton';};
-  await shot('rayleighGreen',o=>{b(o);o.atmosphere={rayleighColor:[0.3,1,0.2]};});
-  await shot('rayleighNone',o=>{b(o);o.atmosphere={rayleigh:0.1};});
-  await shot('rayleighThick',o=>{b(o);o.atmosphere={rayleigh:3};});
+  const b=(o)=>{for(const k of ['look','atmosphere','clouds','turbidity'])delete o[k];o.model='bruneton';};
+  // The Rayleigh shots are in pure air (turbidity 1) against a pure-air sky: they measure the Rayleigh spectrum alone,
+  // as they did when turbidity 2 held almost no haze (KB-SKY-BRUNETONAEROSOL1); its grey haze would whiten them.
+  await shot('pureAir',o=>{b(o);o.turbidity=1;});
+  await shot('rayleighGreen',o=>{b(o);o.turbidity=1;o.atmosphere={rayleighColor:[0.3,1,0.2]};});
+  await shot('rayleighNone',o=>{b(o);o.turbidity=1;o.atmosphere={rayleigh:0.1};});
+  await shot('rayleighThick',o=>{b(o);o.turbidity=1;o.atmosphere={rayleigh:3};});
+  // The same three with the default haze (turbidity 2), as the sky is mostly drawn.
+  await shot('rayleighGreenHazy',o=>{b(o);o.atmosphere={rayleighColor:[0.3,1,0.2]};});
+  await shot('rayleighNoneHazy',o=>{b(o);o.atmosphere={rayleigh:0.1};});
+  await shot('rayleighThickHazy',o=>{b(o);o.atmosphere={rayleigh:3};});
   await shot('mieHaze',o=>{b(o);o.atmosphere={mie:15};});
   await shot('mieRed',o=>{b(o);o.atmosphere={mie:15,mieColor:[1,0.3,0.1]};});
   await shot('ozone',o=>{b(o);o.atmosphere={ozone:5};});
@@ -80,12 +87,18 @@ window.check={samples:sceneSamples,
   const sunBig=await shot('sunBig',o=>{b(o);o.look={sunDiscSize:4};});
   const sunRed=await shot('sunRed',o=>{b(o);o.look={sunDiscColor:[1,0.1,0.1]};});
   out.disc={plain:discPixels(sunPlain,limit),big:discPixels(sunBig,limit)};
-  const peak=(r)=>{let best=0,at=0;for(let i=0;i<r.pixels.length;i+=4){const s=r.pixels[i]+r.pixels[i+1]+r.pixels[i+2];if(s>best){best=s;at=i;}}return Array.from(r.pixels.subarray(at,at+3));};
-  out.sunPeak={plain:peak(sunPlain),red:peak(sunRed)};
+  // The disc's own light at the plain sun's brightest pixel: each frame less the same pixel with no disc drawn, since the
+  // haze's forward glow behind the disc is part of every frame and takes no disc colour (KB-SKY-BRUNETONAEROSOL1).
+  const sunNone=await shot('sunNone',o=>{b(o);o.look={sunDiscIntensity:0};});
+  let best=0,at=0;for(let i=0;i<sunPlain.pixels.length;i+=4){const s=sunPlain.pixels[i]+sunPlain.pixels[i+1]+sunPlain.pixels[i+2];if(s>best){best=s;at=i;}}
+  const pick=(r)=>Array.from(r.pixels.subarray(at,at+3));
+  out.sunPeak={plain:pick(sunPlain),red:pick(sunRed),none:pick(sunNone)};
   // The cloud sheet: colour and density, looking up into it.
   aim(60);
   await shot('cloudPlain',o=>{b(o);o.clouds={coverage:0.6};});
   await shot('cloudRed',o=>{b(o);o.clouds={coverage:0.6};o.look={cloudColor:[1,0.3,0.3]};});
+  // The sheet's own light: a black tint keeps what the sheet hides and adds none of its light.
+  await shot('cloudBlack',o=>{b(o);o.clouds={coverage:0.6};o.look={cloudColor:[0,0,0]};});
   await shot('cloudThin',o=>{b(o);o.clouds={coverage:0.6};o.look={cloudDensity:0.2};});
   await shot('cloudClear',o=>{b(o);});
   // Below the horizon: the ground tint.

@@ -525,7 +525,9 @@ const checks = {
       for (let i = 0; i < n; i++) {
         const t = (i + 0.5) * dt,
           h = Math.sqrt(r0 * r0 + t * t + 2 * r0 * t * sin) - R,
-          mie = (0.003996 + 0.000444) * 0.5 * Math.exp(-h / 1.2),
+          // The sky's haze at turbidity 2 (hazeScattering, KB-SKY-BRUNETONAEROSOL1): AOD550 0.108 over 1.2 km, so
+          // an extinction of 0.09 /km at the ground (scattering 0.081, absorption 0.009).
+          mie = 0.09 * Math.exp(-h / 1.2),
           ozone = Math.max(0, 1 - Math.abs(h - 25) / 15);
         [0.005802, 0.013558, 0.0331].forEach(
           (b, c) => (out[c] += (b * Math.exp(-h / 8) + mie + [0.00065, 0.001881, 0.000085][c] * ozone) * dt),
@@ -915,10 +917,25 @@ checks.look = async (page, samples) => {
   const b = r.bruneton;
   // The air under the Bruneton model: a green Rayleigh spectrum, thin and thick air, heavy and coloured haze, ozone.
   assert.ok(r.rayleighGreen.high[1] > 2.5 * r.rayleighGreen.high[2], `green Rayleigh: ${show('rayleighGreen')}`);
-  assert.ok(lum(r.rayleighNone.high) < 0.2 * lum(b.high), `thin air is dark: ${show('rayleighNone')}`);
+  assert.ok(lum(r.rayleighNone.high) < 0.2 * lum(r.pureAir.high), `thin air is dark: ${show('rayleighNone')}`);
   assert.ok(
-    r.rayleighThick.horizon[2] < 0.5 * b.horizon[2] && r.rayleighThick.high[0] > 2 * b.high[0],
+    r.rayleighThick.horizon[2] < 0.5 * r.pureAir.horizon[2] && r.rayleighThick.high[0] > 2 * r.pureAir.high[0],
     'thick air: a yellow horizon, a paler zenith',
+  );
+  // The same with the default haze (turbidity 2), against the default sky: the Rayleigh change still shows through it,
+  // and the haze greys it toward the pure-air shot's opposite.
+  const gb = (v) => v[1] / v[2];
+  assert.ok(
+    gb(r.rayleighGreenHazy.high) > gb(b.high) && gb(r.rayleighGreenHazy.high) < gb(r.rayleighGreen.high),
+    `green Rayleigh in haze: ${show('rayleighGreenHazy')}`,
+  );
+  assert.ok(
+    lum(r.rayleighNoneHazy.high) < lum(b.high) && lum(r.rayleighNoneHazy.high) > lum(r.rayleighNone.high),
+    `thin air in haze: ${show('rayleighNoneHazy')}`,
+  );
+  assert.ok(
+    r.rayleighThickHazy.horizon[2] < b.horizon[2] && r.rayleighThickHazy.high[0] > b.high[0],
+    `thick air in haze: ${show('rayleighThickHazy')}`,
   );
   assert.ok(r.mieHaze.mid[0] / r.mieHaze.mid[2] > b.mid[0] / b.mid[2], `haze whitens the sky: ${show('mieHaze')}`);
   assert.ok(
@@ -936,16 +953,28 @@ checks.look = async (page, samples) => {
     `a high asymmetry tightens the glow round the sun: ${show('mieForwardTightShape')} against ${show('mieForwardShape')}`,
   );
   // The disc: four times the radius covers many times the pixels; a red disc keeps its red and loses green and blue.
+  // The disc's own light is the frame less the sky behind it (the haze's forward glow, which takes no disc colour): it
+  // is the disc colour [1, 0.1, 0.1] times the plain disc's, to float rounding.
   assert.ok(r.disc.big > 4 * r.disc.plain && r.disc.plain > 0, `disc pixels ${show('disc')}`);
-  assert.ok(
-    r.sunPeak.red[1] < 0.3 * r.sunPeak.plain[1] && r.sunPeak.red[0] >= 0.99 * r.sunPeak.plain[0],
-    `red disc ${show('sunPeak')}`,
-  );
-  // Clouds: a red tint, and density 0.2 thins them toward the clear sky.
-  assert.ok(
-    r.cloudRed.high[1] < 0.6 * r.cloudPlain.high[1] && r.cloudRed.high[0] === r.cloudPlain.high[0],
-    `cloud colour ${show('cloudRed')}`,
-  );
+  const disc = (name) => r.sunPeak[name].map((v, c) => v - r.sunPeak.none[c]);
+  assert.ok(disc('plain').every((v) => v > 0), `the disc adds light: ${show('sunPeak')}`);
+  for (let c = 0; c < 3; c++)
+    assert.ok(
+      Math.abs(disc('red')[c] / disc('plain')[c] - [1, 0.1, 0.1][c]) < 0.01,
+      `red disc channel ${c}: ${show('sunPeak')}`,
+    );
+  // Clouds: a red tint, and density 0.2 thins them toward the clear sky. The tint takes the sheet's own light (the frame
+  // less the black-tinted one, which keeps only the sky the sheet lets through) to [1, 0.3, 0.3] of the plain sheet's;
+  // the sky seen between and through the clouds keeps its colour. With the measured haze that sky is about half the
+  // band's green, so the frame's green alone no longer fell below 0.6 of the plain one (KB-SKY-BRUNETONAEROSOL1).
+  for (let c = 0; c < 3; c++) {
+    const own = (name) => r[name].high[c] - r.cloudBlack.high[c];
+    assert.ok(own('cloudPlain') > 0, `the sheet adds light: ${show('cloudPlain')}`);
+    assert.ok(
+      Math.abs(own('cloudRed') / own('cloudPlain') - [1, 0.3, 0.3][c]) < 0.01,
+      `cloud colour channel ${c}: ${show('cloudRed')} against ${show('cloudPlain')} and ${show('cloudBlack')}`,
+    );
+  }
   assert.ok(
     lum(r.cloudThin.high) < lum(r.cloudPlain.high) && lum(r.cloudThin.high) > lum(r.cloudClear.high),
     `cloud density ${show('cloudThin')}`,
@@ -1416,8 +1445,25 @@ checks.overcast = async (page, samples) => {
     ['bruneton', undefined, 'bruneton'],
   ]) {
     const run = await page.evaluate(([d, m]) => window.check.run({ coverage: 1, depth: d, model: m }), [depth, model]);
-    // The Bruneton deck is in its own sun units, 20 x the zenith transmittance over 4 pi x 0.55 (about 2.6).
-    if (model === 'bruneton') assert.ok(run.units > 2.5 && run.units < 2.7, `Bruneton units ${run.units}`);
+    // The Bruneton deck is in its own sun units, 20 x the zenith transmittance over 4 pi x 0.55: at turbidity 6 (AOD550
+    // 0.54, hazeScattering) about 1.52, derived from the sky's 256-step table definition rather than banded.
+    if (model === 'bruneton') {
+      let rayleigh = 0,
+        aerosol = 0;
+      const step = (6460 - 6360.001) / 256;
+      for (let i = 0; i < 256; i++) {
+        const h = 0.001 + (i + 0.5) * step;
+        rayleigh += Math.exp(-h / 8) * step;
+        aerosol += Math.exp(-h / 1.2) * step;
+      }
+      const zenith = [0.005802, 0.013558, 0.0331].reduce(
+          (sum, beta, i) =>
+            sum + [0.2126, 0.7152, 0.0722][i] * Math.exp(-(beta * rayleigh + ((5 * 0.081) / 0.9) * aerosol)),
+          0,
+        ),
+        want = (20 * zenith) / (4 * Math.PI * 0.55);
+      assert.ok(Math.abs(run.units / want - 1) < 1e-3, `Bruneton units ${run.units} against ${want}`);
+    }
     assert.equal(run.error, null);
     assert.deepEqual(run.errors, []);
     for (const [name, v] of Object.entries(run.views)) {

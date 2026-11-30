@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { AerialPerspective, EARTH_ATMOSPHERE, atmosphereParameters } from '@margoengine/sky/aerial';
-import { Sky } from '@margoengine/sky';
+import { Sky, hazeScattering } from '@margoengine/sky';
 import { HillaireSky } from '@margoengine/sky/hillaire';
 import { tracedGPU } from '../../../tests/support/gpu-trace.js';
 
@@ -86,16 +86,22 @@ test('aerial perspective builds its tables once, its volume every frame, and dra
     'scatter and transmittance volumes',
   );
   const v = writes.at(-1);
-  // The sky's turbidity 3 scales Mie scattering by (3 - 1) / 2 = 1; the Preetham sky lends illuminance 10.
-  assert.equal(v[20], Math.fround(0.003996));
-  // The medium reads Mie scattering and absorption per channel (48-50, 52-54); grey haze gives three equal values.
-  assert.deepEqual([...v.subarray(48, 51)], [0.003996, 0.003996, 0.003996].map(Math.fround));
-  assert.deepEqual([...v.subarray(52, 55)], [0.000444, 0.000444, 0.000444].map(Math.fround));
+  // The sky's turbidity 3 sets Mie scattering as its dome does: AOD550 = (3 - 1) x 0.108 over the 1.2 km scale height,
+  // 0.9 of it scattered: 0.162 /km (hazeScattering, Preetham et al. 1999); the Preetham sky lends illuminance 10.
+  const near = (a, b) => Math.abs(a - b) <= 1e-6 * b;
+  assert.equal(hazeScattering(3), 2 * 0.081);
+  assert.ok(near(v[20], 0.162), `${v[20]}`);
+  // The medium reads Mie scattering and absorption per channel (48-50, 52-54); grey haze gives three equal values,
+  // absorption a ninth of scattering (single-scattering albedo 0.9).
+  for (let i = 0; i < 3; i++) {
+    assert.ok(near(v[48 + i], 0.162), `${v[48 + i]}`);
+    assert.ok(near(v[52 + i], 0.018), `${v[52 + i]}`);
+  }
   assert.equal(v[34], 10);
   sky.options.turbidity = 5;
   sky.options.model = 'bruneton';
   frame();
-  assert.equal(writes.at(-1)[20], Math.fround(0.003996 * 2));
+  assert.ok(near(writes.at(-1)[20], 4 * 0.081), `${writes.at(-1)[20]}`);
   assert.equal(writes.at(-1)[34], 20, 'the Bruneton model is built at 20');
   aerial.dispose();
   sky.dispose();

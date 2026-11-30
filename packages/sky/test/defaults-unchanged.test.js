@@ -66,6 +66,11 @@
 // roughness 1/3, 2/3 and 1 (prefilter.ts) after the harmonics read the box level, so the six that light the scene
 // (lighting, environment, day-*) compile one more program and dispatch three more groups; their reflections at
 // roughness above 0 read wider blurs, and no buffer write changed. Every other configuration is unchanged.
+// Recorded again with KB-SKY-BRUNETONAEROSOL1 (2026-11-30, manager ruling A): turbidity sets the haze as Preetham et
+// al. 1999 define it, AOD550 = (T - 1) x 0.108 (hazeScattering, about 40 times the old max(0.25, (T - 1) / 2) x 0.003996
+// at T 2), and the transmittance and Bruneton single-scattering marches take 256 and 128 steps so they count that haze;
+// every configuration changed text and every sky with turbidity above 1.0123 draws differently, an intended change of
+// light proven against measured clear skies (haze-measured.test.js).
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

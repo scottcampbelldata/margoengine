@@ -136,8 +136,8 @@ async function main() {
           (r) => r.model === 'bruneton' && r.params.turbidity === 2 && r.params.groundAlbedo === 0,
         ),
         'bruneton fitted': best('bruneton'),
-        'bruneton, measured air (mie 12)': mine.find(
-          (r) => r.model === 'bruneton-air' && r.params.atmosphere.mie === 12,
+        'bruneton, measured air (mie 0.29)': mine.find(
+          (r) => r.model === 'bruneton-air' && r.params.atmosphere.mie === 0.29,
         ),
         'bruneton, measured air fitted': best('bruneton-air'),
         'hillaire default': mine.find((r) => r.model === 'hillaire'),

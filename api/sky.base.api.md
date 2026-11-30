@@ -311,6 +311,8 @@ export interface SkyTables {
 
 export function cloudTransmittance(cover: number): number;
 
+export function hazeScattering(turbidity: number): number;
+
 export function moonAirmass(up: number): number;
 
 export function moonLook(brightness?: number | MoonBrightnessName, color?: MoonColorName | ArrayLike<number>, up?: number, extinction?: number): MoonLook;

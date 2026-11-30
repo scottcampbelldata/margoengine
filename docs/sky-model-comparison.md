@@ -4,25 +4,25 @@ KB-SKY-DEFAULTMODEL1 (docs/known-bugs.md): which day model should `Sky` use by d
 Margo draws with each of its day skies against measured clear-sky radiance, and recommends a default with the numbers.
 It changes nothing; switching the default is a separate decision.
 
-Measured 2026-11-30 on the workstation (NVIDIA RTX A6000, Chromium WebGPU), `@margoengine/sky` as built from this tree.
+Measured 2026-11-30 on the workstation (NVIDIA RTX A6000, Chromium WebGPU), `@margoengine/sky` as built from this tree,
+with the turbidity haze of KB-SKY-BRUNETONAEROSOL1 (`hazeScattering`).
 
 ## Short answer
 
-- **Keep `preetham` as the default for now.** Over seven measured clear skies its shape error (16.8 % RMS relative
-  luminance after scaling to the measured mean) and colour error (xy RMS 0.019) are well under the `bruneton` defaults
-  (28.6 %, 0.040) and `HillaireSky` (30.8 %, 0.037).
+- **Keep `preetham` as the default for now, but the gap has closed.** Over seven measured clear skies its shape error
+  (16.8 % RMS relative luminance after scaling to the measured mean) and colour error (xy RMS 0.019) are still a little
+  under the `bruneton` defaults (23.6 %, 0.023) and well under `HillaireSky` (30.8 %, 0.037).
 - **Preetham is still wrong where KB-SKY-PREETHAMHORIZON1 said.** With the sun 9 degrees up its horizon is 33 % too red
-  and 27 % short of blue (horizon xy RMS 0.049, three times Bruneton's 0.016), and it is 2.1 to 4.1 times too bright in
-  absolute terms.
-- **Bruneton loses only because its air is too clean.** `turbidity` 2 gives an aerosol optical depth of 0.0027 at
-  550 nm and the top of the range (10) only 0.024; the air of these very days, inverted from the same data by Bruneton
-  (2016), had 0.063. Drawn in that air (through `atmosphere`, not fitted to this score), Bruneton matches Preetham on
-  shape (17.7 %) and colour (xy 0.020), beats it at low sun (7.7 % against 10.9 %, xy 0.012 against 0.038) and is near
-  the right brightness (1.18 times the measured, against 2.86).
-- **Recommendation:** switch the default to `bruneton` once its `turbidity` reaches real aerosol loads (so that the
-  default turbidity gives an optical depth of about 0.05 to 0.07), and this tool, rerun, shows it ahead of Preetham at
-  every sun band. Do not switch to today's Bruneton defaults: they are the worst-fitting option measured here apart
-  from HillaireSky.
+  and 27 % short of blue (horizon xy RMS 0.049), and it is 2.1 to 4.1 times too bright in absolute terms.
+- **Bruneton's air now holds real haze** (KB-SKY-BRUNETONAEROSOL1, 2026-11-30). `turbidity` T sets the aerosol optical
+  depth at 550 nm to (T - 1) x 0.108 as Preetham et al. (1999) define turbidity (it was 0.0027 at T 2 before, a
+  fortieth of that). The default (T 2, 0.108) lost its blue excess (blue bias +31 % to -4 % over all captures, +45 % to
+  -5 % on the horizon) and its colour error halved (xy 0.040 to 0.023). Its best turbidity is now 1.5 at every capture,
+  next to the 1.58 that the air inverted from these very days by Bruneton (2016), optical depth 0.063, gives; drawn in
+  that air (through `atmosphere`, not fitted) it beats Preetham on shape (16.3 %) and matches it on colour (xy 0.018).
+- **Recommendation:** switch the default to `bruneton` at a turbidity of about 1.5 to 1.6 once its absolute brightness
+  (1.2 times the measured) and its high-sun blue are confirmed on film stills; at T 2, today's default, it is still a
+  little hazier than these days were.
 
 ## Data
 
@@ -69,10 +69,10 @@ The sun's place is `@margoengine/sky/astro` `sunPosition` (Meeus, low-accuracy s
    - `preetham`, turbidity 2 to 10 in steps of 0.5 (Margo reads values under 2 as 2);
    - `bruneton`, turbidity 1 to 10 (11 values) with `groundAlbedo` 0 (default) and 0.2;
    - `bruneton` in the measured air ("bruneton-air"): turbidity 3, `groundAlbedo` 0.2 (grass), `atmosphere` with
-     `mieAnisotropy` 0.704, `mieColor` 0.889 (single-scattering albedo 0.8), `ozone` 1 and `mie` 6 to 30. These are the
+     `mieAnisotropy` 0.704, `mieColor` 0.889 (single-scattering albedo 0.8), `ozone` 1 and `mie` 0.15 to 0.73. These are the
      values Bruneton (2016, sec. 14.2) inverted from these same captures with libRadtran: Angstrom alpha 0.816 and beta
-     0.0384, so an aerosol optical depth of 0.0384 x 0.55^-0.816 = 0.063 at 550 nm, which is `mie` 12 at turbidity 3
-     (Margo's Mie optical depth there is 0.003996 / 0.9 x 1.2 = 0.0053);
+     0.0384, so an aerosol optical depth of 0.0384 x 0.55^-0.816 = 0.063 at 550 nm, which is `mie` 0.29 at turbidity 3
+     (Margo's haze optical depth there is (3 - 1) x 0.108 = 0.216), the same as turbidity 1.58 alone;
    - `HillaireSky` (`@margoengine/sky/hillaire`) at its defaults (Earth's air of Hillaire 2020; it has no turbidity).
 3. **Samples.** Those within 15 degrees of the sun are left out (3 to 5 per capture): the sun's disc and glow, which
    no model here draws as measured (Bruneton 2016 sec. 14 finds every model low there), and the scanner's own
@@ -100,51 +100,51 @@ The sun's place is `@margoengine/sky/astro` `sunPosition` (Meeus, low-accuracy s
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | low (9 deg) | preetham default (T 2) | 1 | 4.07 | 10.9% | +24% / -2% / -21% | 0.0375 | 11.9% | -27% | 0.0489 |
 | low (9 deg) | preetham fitted | 1 | 4.07 | 10.9% | +24% / -2% / -21% | 0.0375 | 11.9% | -27% | 0.0489 |
-| low (9 deg) | bruneton default (T 2, albedo 0) | 1 | 1.08 | 17.2% | -9% / +7% / +3% | 0.0146 | 21.4% | +2% | 0.0165 |
-| low (9 deg) | bruneton fitted | 1 | 1.18 | 11.3% | -6% / +3% / -5% | 0.0121 | 12.7% | -6% | 0.0171 |
-| low (9 deg) | bruneton, measured air (mie 12) | 1 | 1.22 | 7.7% | +9% / -4% / -3% | 0.0122 | 6.8% | -7% | 0.0164 |
-| low (9 deg) | bruneton, measured air fitted | 1 | 1.17 | 7.5% | +7% / -2% / +1% | 0.0100 | 6.5% | -2% | 0.0114 |
+| low (9 deg) | bruneton default (T 2, albedo 0) | 1 | 1.48 | 18.1% | +1% / -7% / -24% | 0.0323 | 22.5% | -28% | 0.0418 |
+| low (9 deg) | bruneton fitted | 1 | 1.37 | 9.3% | -2% / -1% / -14% | 0.0212 | 8.9% | -16% | 0.0292 |
+| low (9 deg) | bruneton, measured air (mie 0.29) | 1 | 1.21 | 8.2% | +10% / -4% / -5% | 0.0140 | 8.3% | -10% | 0.0190 |
+| low (9 deg) | bruneton, measured air fitted | 1 | 1.17 | 7.2% | +8% / -3% / -1% | 0.0110 | 6.3% | -5% | 0.0141 |
 | low (9 deg) | hillaire default | 1 | 1.01 | 16.6% | +1% / +4% / +14% | 0.0187 | 19.8% | +12% | 0.0149 |
 | mid (41-52 deg) | preetham default (T 2) | 4 | 2.89 | 16.8% | -2% / +2% / +7% | 0.0154 | 18.3% | +5% | 0.0109 |
 | mid (41-52 deg) | preetham fitted | 4 | 2.89 | 16.8% | -2% / +2% / +7% | 0.0154 | 18.3% | +5% | 0.0109 |
-| mid (41-52 deg) | bruneton default (T 2, albedo 0) | 4 | 0.81 | 30.6% | -25% / +8% / +32% | 0.0392 | 37.7% | +44% | 0.0320 |
-| mid (41-52 deg) | bruneton fitted | 4 | 0.89 | 23.5% | -21% / +5% / +22% | 0.0293 | 30.0% | +32% | 0.0249 |
-| mid (41-52 deg) | bruneton, measured air (mie 12) | 4 | 1.24 | 18.7% | -7% / +2% / +10% | 0.0173 | 22.6% | +15% | 0.0131 |
-| mid (41-52 deg) | bruneton, measured air fitted | 4 | 1.35 | 16.3% | -3% / -0% / +3% | 0.0138 | 17.8% | +4% | 0.0098 |
+| mid (41-52 deg) | bruneton default (T 2, albedo 0) | 4 | 1.25 | 25.3% | -7% / -3% / -5% | 0.0203 | 17.1% | -7% | 0.0163 |
+| mid (41-52 deg) | bruneton fitted | 4 | 1.17 | 18.5% | -13% / +1% / +8% | 0.0194 | 20.9% | +13% | 0.0156 |
+| mid (41-52 deg) | bruneton, measured air (mie 0.29) | 4 | 1.28 | 17.2% | -5% / +1% / +7% | 0.0160 | 19.8% | +10% | 0.0129 |
+| mid (41-52 deg) | bruneton, measured air fitted | 4 | 1.34 | 16.1% | -2% / -0% / +2% | 0.0134 | 17.2% | +3% | 0.0097 |
 | mid (41-52 deg) | hillaire default | 4 | 1.04 | 32.7% | -17% / +8% / +30% | 0.0351 | 39.1% | +42% | 0.0287 |
 | high (65-68 deg) | preetham default (T 2) | 2 | 2.19 | 19.7% | -4% / +3% / +12% | 0.0164 | 21.2% | +18% | 0.0112 |
 | high (65-68 deg) | preetham fitted | 2 | 2.19 | 19.2% | -2% / +5% / +11% | 0.0149 | 17.0% | +4% | 0.0094 |
-| high (65-68 deg) | bruneton default (T 2, albedo 0) | 2 | 0.65 | 30.4% | -32% / +6% / +43% | 0.0539 | 35.7% | +67% | 0.0505 |
-| high (65-68 deg) | bruneton fitted | 2 | 0.71 | 23.8% | -27% / +4% / +35% | 0.0441 | 29.4% | +55% | 0.0461 |
-| high (65-68 deg) | bruneton, measured air (mie 12) | 2 | 1.04 | 20.8% | -13% / +3% / +21% | 0.0278 | 26.1% | +36% | 0.0304 |
-| high (65-68 deg) | bruneton, measured air fitted | 2 | 1.22 | 16.4% | -2% / +2% / +8% | 0.0159 | 18.0% | +14% | 0.0167 |
+| high (65-68 deg) | bruneton default (T 2, albedo 0) | 2 | 0.96 | 23.1% | -8% / +1% / +8% | 0.0238 | 16.0% | +10% | 0.0276 |
+| high (65-68 deg) | bruneton fitted | 2 | 0.81 | 17.6% | -18% / +3% / +22% | 0.0327 | 19.8% | +33% | 0.0383 |
+| high (65-68 deg) | bruneton, measured air (mie 0.29) | 2 | 1.07 | 18.5% | -10% / +3% / +18% | 0.0246 | 23.0% | +30% | 0.0282 |
+| high (65-68 deg) | bruneton, measured air fitted | 2 | 1.18 | 16.3% | -3% / +2% / +10% | 0.0175 | 18.1% | +16% | 0.0199 |
 | high (65-68 deg) | hillaire default | 2 | 0.94 | 34.0% | -26% / +6% / +38% | 0.0487 | 39.9% | +66% | 0.0455 |
 | all | preetham default (T 2) | 7 | 2.86 | 16.8% | +2% / +2% / +4% | 0.0189 | 18.2% | +4% | 0.0164 |
 | all | preetham fitted | 7 | 2.86 | 16.6% | +2% / +2% / +4% | 0.0184 | 17.0% | +0% | 0.0159 |
-| all | bruneton default (T 2, albedo 0) | 7 | 0.80 | 28.6% | -25% / +7% / +31% | 0.0399 | 34.8% | +45% | 0.0351 |
-| all | bruneton fitted | 7 | 0.88 | 21.8% | -20% / +4% / +22% | 0.0311 | 27.3% | +33% | 0.0298 |
-| all | bruneton, measured air (mie 12) | 7 | 1.18 | 17.7% | -7% / +1% / +11% | 0.0196 | 21.4% | +18% | 0.0185 |
-| all | bruneton, measured air fitted | 7 | 1.29 | 15.1% | -1% / +0% / +4% | 0.0138 | 16.2% | +6% | 0.0120 |
+| all | bruneton default (T 2, albedo 0) | 7 | 1.20 | 23.6% | -6% / -3% / -4% | 0.0230 | 17.6% | -5% | 0.0231 |
+| all | bruneton fitted | 7 | 1.09 | 16.9% | -13% / +1% / +9% | 0.0235 | 18.8% | +14% | 0.0240 |
+| all | bruneton, measured air (mie 0.29) | 7 | 1.21 | 16.3% | -4% / +1% / +8% | 0.0182 | 19.1% | +13% | 0.0181 |
+| all | bruneton, measured air fitted | 7 | 1.27 | 14.9% | -1% / +0% / +4% | 0.0142 | 15.9% | +6% | 0.0132 |
 | all | hillaire default | 7 | 1.01 | 30.8% | -17% / +7% / +30% | 0.0366 | 36.6% | +44% | 0.0316 |
 
 ### Per capture (default skies and the measured air)
 
 Each cell: lum RMS / xy RMS / horizon xy RMS / absolute.
 
-| capture (EDT) | sun alt | preetham default | bruneton default | bruneton, measured air (mie 12) | hillaire default |
+| capture (EDT) | sun alt | preetham default | bruneton default | bruneton, measured air (mie 0.29) | hillaire default |
 | --- | --- | --- | --- | --- | --- |
-| 2013-09-24 07:50 | 9.2 | 10.9% / 0.038 / 0.049 / 4.07 | 17.2% / 0.015 / 0.016 / 1.08 | 7.7% / 0.012 / 0.016 / 1.22 | 16.6% / 0.019 / 0.015 / 1.01 |
-| 2013-05-27 09:30 | 41.1 | 14.6% / 0.018 / 0.007 / 2.58 | 30.8% / 0.045 / 0.040 / 0.70 | 15.8% / 0.022 / 0.018 / 1.07 | 33.2% / 0.041 / 0.038 / 0.88 |
-| 2013-09-24 13:40 | 45.8 | 16.8% / 0.013 / 0.015 / 3.33 | 29.9% / 0.031 / 0.021 / 0.94 | 19.5% / 0.012 / 0.007 / 1.44 | 31.2% / 0.027 / 0.018 / 1.21 |
-| 2013-09-24 13:10 | 46.8 | 16.6% / 0.012 / 0.014 / 3.22 | 29.1% / 0.032 / 0.023 / 0.91 | 19.0% / 0.012 / 0.006 / 1.40 | 30.7% / 0.027 / 0.020 / 1.18 |
-| 2013-05-27 10:30 | 51.8 | 19.3% / 0.019 / 0.007 / 2.41 | 32.6% / 0.049 / 0.043 / 0.68 | 20.4% / 0.024 / 0.022 / 1.05 | 35.7% / 0.045 / 0.039 / 0.90 |
-| 2013-05-27 12:00 | 65.2 | 16.0% / 0.014 / 0.008 / 2.29 | 25.9% / 0.051 / 0.047 / 0.68 | 16.8% / 0.025 / 0.027 / 1.08 | 29.4% / 0.046 / 0.042 / 0.98 |
-| 2013-05-27 13:30 | 68.2 | 23.4% / 0.018 / 0.014 / 2.09 | 34.8% / 0.057 / 0.054 / 0.62 | 24.8% / 0.030 / 0.034 / 1.01 | 38.5% / 0.051 / 0.049 / 0.90 |
+| 2013-09-24 07:50 | 9.2 | 10.9% / 0.037 / 0.049 / 4.07 | 18.1% / 0.032 / 0.042 / 1.48 | 8.2% / 0.014 / 0.019 / 1.21 | 16.6% / 0.019 / 0.015 / 1.01 |
+| 2013-05-27 09:30 | 41.1 | 14.6% / 0.018 / 0.007 / 2.58 | 21.6% / 0.019 / 0.015 / 1.10 | 13.6% / 0.019 / 0.016 / 1.10 | 33.2% / 0.041 / 0.038 / 0.88 |
+| 2013-09-24 13:40 | 45.8 | 16.8% / 0.013 / 0.015 / 3.33 | 29.7% / 0.021 / 0.017 / 1.46 | 18.8% / 0.012 / 0.009 / 1.49 | 31.2% / 0.026 / 0.018 / 1.21 |
+| 2013-09-24 13:10 | 46.8 | 16.6% / 0.012 / 0.014 / 3.22 | 30.3% / 0.021 / 0.015 / 1.42 | 18.4% / 0.012 / 0.008 / 1.45 | 30.7% / 0.028 / 0.020 / 1.18 |
+| 2013-05-27 10:30 | 51.8 | 19.3% / 0.019 / 0.007 / 2.41 | 19.7% / 0.021 / 0.017 / 1.03 | 17.8% / 0.021 / 0.019 / 1.08 | 35.7% / 0.045 / 0.039 / 0.90 |
+| 2013-05-27 12:00 | 65.2 | 16.0% / 0.014 / 0.008 / 2.29 | 17.4% / 0.021 / 0.024 / 0.98 | 14.5% / 0.022 / 0.025 / 1.11 | 29.4% / 0.046 / 0.042 / 0.98 |
+| 2013-05-27 13:30 | 68.2 | 23.4% / 0.018 / 0.015 / 2.09 | 28.8% / 0.026 / 0.031 / 0.95 | 22.5% / 0.027 / 0.032 / 1.04 | 38.5% / 0.051 / 0.049 / 0.90 |
 
 Fitted values: Preetham's best turbidity is 2, the lowest Margo draws, at six captures and 2.5 at one (13:30), so the
-measured skies are at least as clear as the fit can go. Bruneton's best turbidity is 10, the top of its range, at every
-capture, with albedo 0; in the measured air the best `mie` is 9 (07:50), 15 (2013-09-24 afternoon), 18 (09:30) and 24
-(10:30 to 13:30), that is optical depths of 0.05 to 0.13, around the inverted 0.063.
+measured skies are at least as clear as the fit can go. Bruneton's best turbidity is 1.5 at every capture (albedo 0.2
+on 2013-09-24, 0 on 2013-05-27), an optical depth of 0.054 against the inverted 0.063; in the measured air the best
+`mie` is 0.22 (07:50), 0.29 (2013-09-24 afternoon) and 0.44 (2013-05-27), optical depths of 0.048 to 0.095.
 
 ### What the numbers say
 
@@ -155,14 +155,15 @@ capture, with albedo 0; in the measured air the best `mie` is 9 (07:50), 15 (201
   measured skies and the CIE 2003 standard skies: a horizon too bright for a low sun even at turbidity 2.4, the
   antisolar sky 2 to 5 times too bright with a low sun, too weak a rise toward the sun, and a fit valid only for
   turbidity 2 to 6.
-- **Bruneton (defaults)** is too blue (+31 % blue, -25 % red over all captures, +45 % blue on the horizon) because its
-  air holds almost no aerosol; the turbidity range cannot reach a real clear day. The low sun is where aerosol matters
-  least for colour, and there it already beats Preetham on colour (xy 0.015 against 0.038).
+- **Bruneton (defaults)** at turbidity 2 now carries an optical depth of 0.108, a little more than these days had, and
+  is nearly neutral in colour over all captures (-6 % red, -4 % blue; -5 % blue on the horizon). Before the haze fix
+  its air held almost no aerosol and it was +31 % blue (+45 % on the horizon) with xy RMS 0.040; it is now 0.023. At
+  low sun the haze leaves it short of blue (-24 %), which its fitted turbidity 1.5 halves.
 - **Bruneton in the measured air** shows the model itself is sound: with one set of inverted parameters and no fit to
-  this score it is within a point of Preetham on shape and colour overall, clearly better at low sun and close to the
-  right brightness. A remaining blue excess at high sun (+21 %) matches the aerosol the fit wants there (`mie` 24, an
-  optical depth of 0.13), so a fixed air does not suit every hour; the model's wavelength-independent Mie and the coarse
-  8 x 16 x 32 x 8 table are the other suspects, not separated here.
+  this score it is ahead of Preetham on shape (16.3 % against 16.8 %) and level on colour overall, clearly better at
+  low sun and close to the right brightness. A remaining blue excess at high sun (+18 %) matches the aerosol the fit
+  wants there (`mie` 0.44, an optical depth of 0.095), so a fixed air does not suit every hour; the model's grey Mie
+  (Angstrom alpha 0) and the coarse 8 x 16 x 32 x 8 table are the other suspects, not separated here.
 - **HillaireSky** uses Earth's air of Hillaire 2020 (Mie scattering 3.996e-6 /m, also nearly aerosol-free) and so shows
   the same blue excess as Bruneton's defaults. Its absolute brightness is the closest to the measured (1.01).
 

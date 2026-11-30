@@ -942,6 +942,24 @@ ceiling, 7 compute passes to 62 px and 9 at 128). The CPU and GPU DOF tests meas
 `referenceHeight` to that canvas's height. Changed: any page whose view is not 1080 px tall and whose blur reaches the
 cap. Missing: a GPU frame at a cap over 62 px.
 
+### Section 5 evidence: the sky's turbidity holds the measured haze (sky, KB-SKY-BRUNETONAEROSOL1, 2026-11-30)
+
+One mapping, `hazeScattering(T)` in packages/sky/src/atmosphere.ts, now sets the haze for the Bruneton dome, the
+sun's colour (`sunlight()`, every model), `zenithTransmittance()`, the overcast deck's units and AerialPerspective:
+turbidity as Preetham, Shirley and Smits (1999) define it at 550 nm, AOD550 = (T - 1) x 0.108, grey, 0.9 of it
+scattered, (T - 1) x 0.081 /km over a 1.2 km scale height. Before it, a factor from no source gave Bruneton a tenth of
+a real clear day's aerosol. GPU maths changed with it: the transmittance march (GPU table, CPU twin, the deck's
+`deckUnits`) runs 256 steps where 64 undercounted the haze by 6.7 percent, and Bruneton's single and multiple
+scattering march 128 where 32 undercounted it by up to 24 percent. Evidence: packages/sky/test/haze-measured.test.js
+against the measured direct illuminance of Navvab, Karayel, Ne'eman and Selkowitz (Energy and Buildings 6, 1984):
+optical depth within 15 percent at T 2 to 6 and a sun 10 to 60 degrees up (actual +8 to +12 percent; the old factor
+-47 to -81 percent at 10 degrees); on the GPU (WebGPU, NVIDIA Ampere) sky-light-units-check's level-plate share 0.150
+for Bruneton (0.064 before) and 0.184 for Preetham inside the measured clear-sky 0.1 to 0.2 (Erbs, Klein and Duffie
+1982), and features-check `aerial`, `overcast` and `look` passing; tools/sky-compare against Kider et al. (2014):
+Bruneton's default luminance RMS 28.6 to 23.6 percent, xy 0.040 to 0.023. Missing: the WebGL2 layer's light-units
+figures for the new haze; the deck's clear-sky quadrature still evaluates the haze's forward peak at a point when the
+sun sits on its 45 degree node (KB-SKY-DECKAUREOLE1, docs/known-bugs.md); every film still to rejudge on new stills.
+
 ### Section 5 evidence: T6 bounce reads the light before the haze (headless look, sky fog, shot tool, KB-LOOK-TV-HAZEBOUNCE1, 2026-11-30)
 
 T6 bounce used to read the tone-mapped frame, where a haze's airlight is added to lit and shadowed ground alike and

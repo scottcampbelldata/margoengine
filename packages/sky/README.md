@@ -121,7 +121,7 @@ console.log(overcastDeck([1, 1, 1], Math.SQRT1_2, 1, 30, 1, [0.25, 0.3, 0.4]));
 ```
 `@margoengine/shadows/light-function` darkens the ground under these clouds. For clouds you can fly through, see [Volumetric clouds](#volumetric-clouds).
 
-timeScale is clock hours per real second. Sun direction is exposed in the reused sun buffer. The sky draws only where the reversed-Z scene depth is clear. Bruneton precomputation includes transmittance, single scattering, scattering density and orders 2..4, cached until turbidity or `groundAlbedo` changes. Tables interpolate four dimensions (radius, view zenith, sun zenith, view/sun angle), with 8 x 32 x 16 x 8 samples; angular and ray integration use 32 samples. Camera Y is meters above Earth; atmosphere math is kilometers.
+timeScale is clock hours per real second. Sun direction is exposed in the reused sun buffer. The sky draws only where the reversed-Z scene depth is clear. Bruneton precomputation includes transmittance, single scattering, scattering density and orders 2..4, cached until turbidity or `groundAlbedo` changes. Tables interpolate four dimensions (radius, view zenith, sun zenith, view/sun angle), with 8 x 32 x 16 x 8 samples; angular integration uses 32 samples, the transmittance table 256 steps per ray and single scattering 128, so a step never spans more than half the haze's 1.2 km scale height in height. Camera Y is meters above Earth; atmosphere math is kilometers.
 
 The default Preetham model computes the shared sun transmittance table. Scattering
 tables are computed when Bruneton is first rendered, including after a model
@@ -155,10 +155,29 @@ keeps its fixed default direction ([-0.3, 0.22, -1]).
 
 The sun's colour and strength come from the atmosphere's own transmittance: `color`
 and `intensity` hold for the sun overhead, and lower down the light passes through
-more air, warming and dimming it (at 17:34 with turbidity 3.2 the sun is at about
-69% strength, with green at 64% and blue at 21% of red). Surfaces add their own N·L,
+more air, warming and dimming it (at 17:34 with turbidity 3.2 the sun, 6.5 degrees up,
+is at about 12% strength, with green at 64% and blue at 21% of red). Surfaces add their own N·L,
 so there is no further elevation factor. `sunlight(mu, altitude, turbidity)` returns
 that colour for any sun elevation. `sunset` is deprecated and ignored.
+
+`turbidity` (1 to 10, default 2) is the haze, as Preetham, Shirley and Smits (1999) define it at 550 nm: the optical
+depth of molecules and haze over that of molecules alone. Every model shares one mapping, `hazeScattering(turbidity)`:
+an aerosol optical depth at 550 nm of (T - 1) x 0.108 (the model's own Rayleigh depth, 0.013558 /km x 8 km), grey
+(Angstrom alpha 0, the same in red, green and blue), over a 1.2 km scale height, 0.9 of it scattered: (T - 1) x 0.081
+/km of Mie scattering at the ground, never below 0.000999 /km. It colours the sun (`sunlight`) for every model, fills
+Bruneton's tables and AerialPerspective's haze; Preetham's dome stays its published fit. The sun's beam follows
+measured clear skies: against Navvab, Karayel, Ne'eman and Selkowitz (1984, four years of direct normal illuminance in
+San Francisco, E = E0 exp(-0.1 m T / (1 + 0.0045 m))) its optical depth below the zenith is within 15 percent at turbidity 2 to
+6 with the sun 10 to 60 degrees up (`test/haze-measured.test.js`); it is 8 to 12 percent deeper throughout, because the
+model's Rayleigh depth (0.108) and haze per turbidity step (0.108) sit above Navvab's luminous 0.1 and 0.1008.
+
+```js
+import { hazeScattering, sunlight } from '@margoengine/sky';
+
+const mie = hazeScattering(2); // 0.081 Mie scattering per km at the ground: an aerosol optical depth of 0.108
+const sun = sunlight(Math.sin((20 * Math.PI) / 180), 0.001, 2); // linear RGB relative to the zenith sun
+console.log(mie, [...sun]);
+```
 
 ### Ground albedo: snow fields and deserts
 
@@ -1683,15 +1702,15 @@ engine.start();
 The light map is drawn in the sky's own units and the engine sun in `lighting.intensity`'s, where 1 is the zenith sun
 on the ground. Each frame `sky.lightScale`, the intensity over the zenith sun on the ground in sky units (4 pi x 0.55
 for Preetham, the clouds' calibration; 20 times the zenith transmittance down to the camera for Bruneton), takes the
-map into the sun's units, so a clear sky gives its measured share of the light on level ground at any intensity. On an
-RTX A6000, WebGPU and the WebGL2 layer alike, with the sun 60 degrees up at turbidity 2, the sky gives 0.18 of the light
-on a level grey plate under Preetham (clear skies measure 0.1 to 0.2, Erbs, Klein and Duffie 1982) and 0.064 under
-Bruneton, whose air at that turbidity is nearly free of aerosol (Rayleigh air alone gives about 0.05, Bird and Hulstrom
-1981), and the share holds within 0.01 from intensity 1 to 3 (`test/sky-light-units-check.mjs`). `await sky.irradiance(normal?, { signal? })`
+map into the sun's units, so a clear sky gives its measured share of the light on level ground at any intensity. On
+WebGPU (NVIDIA Ampere), with the sun 60 degrees up at turbidity 2, the sky gives 0.184 of the light on a level grey
+plate under Preetham and 0.150 under Bruneton, whose air holds the haze its turbidity defines (AOD550 0.108; until
+2026-11-30 nearly aerosol-free, 0.064): clear skies measure 0.1 to 0.2 (Erbs, Klein and Duffie 1982). The share holds
+within 0.01 from intensity 1 to 3 (`test/sky-light-units-check.mjs`). `await sky.irradiance(normal?, { signal? })`
 (default normal straight up) reads back the light the shader took in the last frame: irradiance over pi in the engine
 light's units, linear RGB, from the nine harmonics and never below the floor, or undefined while the sky lights
-nothing. Against the sun's beam (intensity x colour x cos / pi) it predicts the plate's share within 0.003 in that test
-(0.1752 against 0.1764 and 0.0641 against 0.0615, WebGPU and the WebGL2 layer); the shot tool records it for the look
+nothing. Against the sun's beam (intensity x colour x cos / pi) it predicts the plate's share within 0.007 in that test
+(0.1775 against 0.1844 and 0.1496 against 0.1496); the shot tool records it for the look
 checks' T6 limits. The `ambient` floor is
 in engine units and is not scaled; the sky's `exposure` brightens the scene's sky light as it brightens the backdrop.
 With `environment: true` the map follows the engine sun's own intensity, whatever set it.

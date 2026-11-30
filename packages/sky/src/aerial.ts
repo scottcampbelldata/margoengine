@@ -23,6 +23,7 @@ import {
   type AtmosphereParameters,
 } from './atmosphere-luts.js';
 import { depthWGSL, sceneDepth } from './depth.js';
+import { hazeScattering } from './atmosphere.js';
 import { linearHdr } from '../../shared/hdr-format.js';
 export { EARTH_ATMOSPHERE, atmosphereParameters, type AtmosphereParameters } from './atmosphere-luts.js';
 declare const GPUTextureUsage: { STORAGE_BINDING: number; TEXTURE_BINDING: number };
@@ -221,8 +222,9 @@ export class AerialPerspective implements EnginePlugin {
         'state',
         'Invalid AerialPerspective camera; give the camera a finite, invertible projection',
       );
-    // The sky's own haze: its turbidity scales Mie scattering by max(0.25, (T - 1) / 2) (atmosphere.ts).
-    t.medium(a, o.sky && !lent ? Math.max(0.25, ((o.sky.options.turbidity ?? 2) - 1) / 2) : 1);
+    // The sky's own haze: its turbidity sets Mie scattering as the dome's does (hazeScattering, atmosphere.ts), as a
+    // multiple of the table's base Mie (Bruneton's 0.003996 /km unless an atmosphere is given).
+    t.medium(a, o.sky && !lent ? hazeScattering(o.sky.options.turbidity ?? 2) / 0.003996 : 1);
     v[34] =
       o.sunIlluminance ??
       o.sky?.sunIlluminance ??

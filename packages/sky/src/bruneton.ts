@@ -43,7 +43,7 @@ function firstOrder(code: string, from: string): string {
     throw margoError('state', `Sky bruneton: a table pass no longer contains ${from}; update firstOrder to match it`);
   return atmosphere + singleRead + body.replace(from, from.replace('lookup(', 'singleIn('));
 }
-// Single scattering (32 steps), then three more orders: Bruneton & Neyret 2008 sec. 4. The factor 20.0 on the single
+// Single scattering (128 steps, so a vertical step is half the haze scale height: the haze counted within 2 percent), then three more orders: Bruneton & Neyret 2008 sec. 4. The factor 20.0 on the single
 // scattering is a Margo exposure scale (sky brightness in sky units), not from Bruneton & Neyret. It writes Rayleigh and
 // Mie without their phases to rows 256 and 512 of the output, and clears the running total of the higher orders.
 const single =
@@ -54,8 +54,8 @@ const single =
 @group(0) @binding(3) var total:texture_storage_2d<rgba16float,write>;
 @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){
  if(any(id.xy>=vec2u(128,256))){return;}let c=coordinates(id.xy);let basis=directions(c);let w=basis[0];let sun=basis[1];
- let step=boundary(c.x,c.y)/32.0;var throughput=vec3f(1);var rayleigh=vec3f(0);var haze=vec3f(0);
- for(var i=0u;i<32u;i++){let p=vec3f(0,c.x,0)+w*((f32(i)+0.5)*step);let r=length(p);let rho=densities(r);let absorb=exp(-extinction(r)*step);
+ let step=boundary(c.x,c.y)/128.0;var throughput=vec3f(1);var rayleigh=vec3f(0);var haze=vec3f(0);
+ for(var i=0u;i<128u;i++){let p=vec3f(0,c.x,0)+w*((f32(i)+0.5)*step);let r=length(p);let rho=densities(r);let absorb=exp(-extinction(r)*step);
   let light=throughput*sqrt(absorb)*trans(transmission,r,dot(p/r,sun))*step*20.0;rayleigh+=light*BETA_R*rho.x;haze+=light*vec3f(mie()*rho.y);throughput*=absorb;
  }let q=vec2i(id.xy);textureStore(output,q+vec2i(0,256),vec4f(rayleigh,1));textureStore(output,q+vec2i(0,512),vec4f(haze,1));textureStore(total,q,vec4f(0,0,0,1));
 }`;
@@ -79,8 +79,8 @@ const multiple =
 @group(0) @binding(1) var input:texture_2d<f32>;
 @group(0) @binding(2) var output:texture_storage_2d<rgba16float,write>;
 @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){
- if(any(id.xy>=vec2u(128,256))){return;}let c=coordinates(id.xy);let basis=directions(c);let w=basis[0];let sun=basis[1];let step=boundary(c.x,c.y)/32.0;var result=vec3f(0);var throughput=vec3f(1);
- for(var i=0u;i<32u;i++){let p=vec3f(0,c.x,0)+w*((f32(i)+0.5)*step);let r=length(p);let absorb=exp(-extinction(r)*step);
+ if(any(id.xy>=vec2u(128,256))){return;}let c=coordinates(id.xy);let basis=directions(c);let w=basis[0];let sun=basis[1];let step=boundary(c.x,c.y)/128.0;var result=vec3f(0);var throughput=vec3f(1);
+ for(var i=0u;i<128u;i++){let p=vec3f(0,c.x,0)+w*((f32(i)+0.5)*step);let r=length(p);let absorb=exp(-extinction(r)*step);
   result+=throughput*sqrt(absorb)*lookup(input,r,dot(p/r,w),dot(p/r,sun),dot(w,sun))*step;throughput*=absorb;
  }textureStore(output,vec2i(id.xy),vec4f(result,1));
 }`;

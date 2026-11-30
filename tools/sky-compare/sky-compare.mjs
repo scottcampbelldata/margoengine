@@ -25,10 +25,11 @@ export const BRUNETON_T = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 7, 8, 10];
 export const BRUNETON_ALBEDO = [0, 0.2];
 // Bruneton with the air Bruneton 2016 (sec. 14.2) inverted from these very captures with libRadtran: aerosol optical
 // depth at 550 nm 0.0384 x 0.55^-0.816 = 0.063, Cornette-Shanks g 0.704, single-scattering albedo 0.8, over grass
-// (albedo about 0.2). Margo's Mie at turbidity 3 has an optical depth of 0.003996 / 0.9 x 1.2 = 0.0053, so `mie` 12
-// is that air; 6 to 30 brackets it. `mieColor` 0.889 makes the scattered share 0.8 of the extinction (Margo's Mie
-// scattering is 0.9 of it). Earth's ozone is on (`ozone` 1), as in the real air.
-export const AIR_MIE = [6, 9, 12, 15, 18, 24, 30];
+// (albedo about 0.2). Margo's haze at turbidity 3 has an optical depth of (3 - 1) x 0.108 = 0.216 at 550 nm
+// (hazeScattering, Preetham et al. 1999), so `mie` 0.29 is that air (turbidity 1.58 alone); 0.15 to 0.73 brackets
+// it. `mieColor` 0.889 makes the scattered share 0.8 of the extinction (Margo's Mie scattering is 0.9 of it). Earth's
+// ozone is on (`ozone` 1), as in the real air.
+export const AIR_MIE = [0.15, 0.22, 0.29, 0.36, 0.44, 0.58, 0.73];
 export const MEASURED_AIR = { mieAnisotropy: 0.704, mieColor: [0.889, 0.889, 0.889], ozone: 1 };
 const PAGE = '/tools/sky-compare/sky-compare.html';
 

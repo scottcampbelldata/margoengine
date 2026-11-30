@@ -33,7 +33,7 @@ import { head, mid, transmittance, sunlight, zenithTransmittance } from './atmos
 import { displayShader } from '../../shared/display.js';
 import { applyView, viewLoadOp } from '../../shared/view-rect.js';
 import { linearHdr } from '../../shared/hdr-format.js';
-export { sunlight } from './atmosphere.js';
+export { sunlight, hazeScattering } from './atmosphere.js';
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number; MAP_READ: number };
 declare const GPUMapMode: { READ: number };
 declare const GPUTextureUsage: {

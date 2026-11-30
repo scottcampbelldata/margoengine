@@ -22,7 +22,6 @@ export const SKY_LOOKS: {
         readonly model: 'bruneton';
         readonly 'sun.elevation': 40;
         readonly turbidity: 5;
-        readonly 'atmosphere.mie': 4;
         readonly 'clouds.coverage': 1;
         readonly 'look.cloudDensity': 3;
         readonly 'look.cloudColor': readonly [0.62, 0.64, 0.68];
@@ -46,7 +45,6 @@ export const SKY_LOOKS: {
         readonly 'sun.azimuth': 270;
         readonly 'sun.elevation': 1;
         readonly turbidity: 4;
-        readonly 'atmosphere.mie': 2;
         readonly 'look.glowStrength': 0.8;
         readonly 'look.glowSunward': 1;
         readonly 'look.glowColor': readonly [1, 0.35, 0.1];
@@ -66,7 +64,6 @@ export const SKY_LOOKS: {
         readonly model: 'bruneton';
         readonly 'sun.elevation': 25;
         readonly turbidity: 6;
-        readonly 'atmosphere.mie': 8;
         readonly 'atmosphere.sunIntensity': 0.5;
         readonly 'atmosphere.mieColor': readonly [0.75, 0.8, 0.78];
         readonly 'clouds.coverage': 1;
@@ -80,7 +77,6 @@ export const SKY_LOOKS: {
         readonly model: 'bruneton';
         readonly 'sun.elevation': 35;
         readonly turbidity: 8;
-        readonly 'atmosphere.mie': 6;
         readonly 'atmosphere.mieAnisotropy': 0.7;
     };
     readonly greenSky: {

@@ -2,12 +2,16 @@
 //   node scripts/run-with-timeout.mjs -- node packages/sky/test/sky-light-units-check.mjs
 // The sky's light on level ground against the sun's, both day models: a grey plate seen from above, lit by the sun
 // alone and by the sun and the sky's light map. The display curve (Khronos PBR Neutral, then sRGB) is undone in JS, and
-// the sky's share of the light on the plate is the clear-sky diffuse fraction with the sun 60 degrees up. Preetham's
-// (calibrated hazy air, turbidity 2): 0.1 to 0.2 (Erbs, Klein and Duffie 1982, Solar Energy 28(4) 293-302, https://doi.org/10.1016/0038-092X(82)90302-4: about 0.165
-// at a clearness index of 0.75). Bruneton's at turbidity 2 is nearly aerosol-free air (Mie optical depth about 0.003),
-// whose diffuse share is lower: about 0.05 for Rayleigh air alone at that height of sun (Bird and Hulstrom 1981, "A
-// simplified clear sky model for direct and diffuse insolation on horizontal surfaces", SERI/TR-642-761, https://www.osti.gov/biblio/6510849), so 0.04 to
-// 0.1. The share holds when lighting.intensity changes, since the sky's light is the sun's light scattered: until
+// the sky's share of the light on the plate is the clear-sky diffuse fraction with the sun 60 degrees up. Both models
+// (turbidity 2, AOD550 0.108 for Bruneton through hazeScattering): 0.1 to 0.2, the measured clear sky (D. G. Erbs,
+// S. A. Klein and J. A. Duffie, "Estimation of the diffuse radiation fraction for hourly, daily and monthly-average
+// global radiation", Solar Energy 28(4) 293-302, 1982, https://doi.org/10.1016/0038-092X(82)90302-4: hourly
+// pyranometer and pyrheliometer records of five US stations, a diffuse fraction of 0.165 for a clearness index above
+// 0.8 and 0.165 to 0.25 for 0.7 to 0.8). Until KB-SKY-BRUNETONAEROSOL1 Bruneton's turbidity 2 held nearly aerosol-free
+// air (Mie optical depth about 0.003), measured 0.064 here, which fails that band, and it was held to 0.04 to 0.1, the
+// Rayleigh-only share of Bird and Hulstrom 1981 (SERI/TR-642-761); with the haze its turbidity defines it measures
+// 0.150 (Preetham 0.184).
+// The share holds when lighting.intensity changes, since the sky's light is the sun's light scattered: until
 // 2026-11-17 the map stayed in the sky's own units (shares 0.61 and 0.56 at intensity 1, 0.34 and 0.30 at 3), so the
 // sky lit level ground 1.3 to 1.5 times as much as the sun and a brighter sun only diluted it (KB-SKY-SUNUNITS1).
 import assert from 'node:assert/strict';
@@ -78,7 +82,8 @@ try {
         );
       shares.push(share);
     }
-    const [low, high] = model === 'preetham' ? [0.1, 0.2] : [0.04, 0.1];
+    // The measured clear sky's diffuse fraction (Erbs, Klein and Duffie 1982), for both models (see the top).
+    const [low, high] = [0.1, 0.2];
     process.env.MEASURE ||
       assert.ok(
         shares[0] >= low && shares[0] <= high,
