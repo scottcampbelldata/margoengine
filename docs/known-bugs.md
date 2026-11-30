@@ -13124,6 +13124,35 @@ The low camera check isolates the original band mechanism. The original film sti
   sum calibrated at the default support, and the walls' half-space and edge integrals in `walls.rs` redone for it.
   Experiment kernel: scratchpad `pbfclamp-gs-experiment.rs` (flags SPLIT_OFF, ENERGY, SWEEPS, POLY6_GRADIENT,
   WENDLAND, SPIKY_DENSITY; per-phase energy in statistics[2..5]).
+- **One Wendland C2 kernel, built and measured 2026-11-30 (bugs-physics lane), not landed:** the kernel alone does
+  not close cause 3. Built: W(q) = (21/2π)(1 − q)⁴(1 + 4q) for the density and its gradient −(105/π)(1 − q)³ · offset,
+  in the kernel and `boundary.ts` in the same operation order (same bits). The closed faces in `walls.rs`:
+  - one face, exact: the half-space past depth d is b⁶(7/2 − 9b/2 + 3b²/2) with b = 1 − d, and its d-derivative is
+    −b⁵(21 − 63b/2 + 12b²);
+  - edges and corners: the chord through the ball at squared offset s is a closed form. The even powers of q are
+    polynomials in z; ∫(s + z²)^(3/2) and ∫(s + z²)^(5/2) bring a log term (7.5s² + 1.25s³) ln((√(1 − s) + 1)/(z₀ + q₀)),
+    using a local copy of kernel-common's pinned `ln` because that crate needs an allocator. With the existing 8-point
+    Gauss-Legendre outer integrals this is within 7.6e-9 of the exact quarter and 3.8e-9 of the exact eighth.
+  Calibration on the lattice (support 2 spacings):
+  - every density is divided by the lattice sum 1.0338;
+  - a face's solid starts 0.0996 spacings past the face, which is where the first layer, half a spacing in, reads rest.
+    Without that shift the first layer reads 1.043 and is kicked off the face.
+  - At release the interior and face layers then read 1000.00 kg/m³, an edge 998.06 and a corner 995.10.
+  Measured on the 10 × 30 × 10 column at the fast preset (on main: 95% height, steady 0.15 m/s rms):
+  - 101% height, but a steady 0.41 m/s rms, and energy rises above release (76.6 J against 70.6 J).
+  - With all six faces closed and gravity off, the resting lattice grows from 0.006 to 0.3 m/s rms in 6 frames.
+  - The energy of each substep (prediction, sweep and velocity recovery together) gains 8 to 13 mJ a frame on average,
+    and half the frames gain.
+  - Relaxation 0.2: 98.3% and 0.25 m/s. Ten sweeps a substep: 100.2% and 0.05 m/s with the frames' net near zero, but
+    single frames still gain up to 45 mJ.
+  The cause is not the kernel pair. The Spiky gradient on the Poly6 density under-relaxed each projection (the lattice's
+  Σ|∇C|² is 1.46 for Spiky and 0.45 for C2). Once the kernel is consistent, the residual of one unconverged sweep a
+  substep becomes velocity at full size: fault 2 of cause 1 above, now the main pump.
+  Next: a projection that converges each substep and does not turn old error into velocity. XPBD's accumulated
+  multipliers per substep (Macklin, Müller and Chentanez 2016, "XPBD: Position-Based Simulation of Compliant Constrained
+  Dynamics", MIG 2016, doi:10.1145/2994258.2994272) on the consistent C2 kernel and walls above, accepted when the
+  instrumented substep energy never rises in a frame, the column holds ≥ 99% with decaying jitter, and the median
+  nearest neighbour stays near one spacing. The paused 2026-11-30 state of main stands: 95% and 0.15 m/s.
 - **Citations checked 2026-11-30 against the PDFs:** Macklin et al. 2014 ("Unified Particle Physics for Real-Time
   Applications", ACM TOG 33(4)) sections 4.2 (constraint averaging), 4.3 (SOR), 4.4 (pre-stabilization, contacts
   only) and 5.2 (stiff stacks, shock propagation); Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke and Müller
