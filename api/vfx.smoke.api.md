@@ -71,6 +71,7 @@ export interface SmokeOptions {
     color?: Vec3;
     opacity?: number;
     eddy?: number;
+    dilution?: number;
     detail?: number;
     turbulence?: number;
     prewarm?: boolean | number;
@@ -104,6 +105,8 @@ export function airStability(lapse: number, airTemperature?: number): number;
 export function buoyancyFlux(heat: number, airTemperature?: number): number;
 
 export function ceilingJetSpeed(heat: number, height: number, distance?: number): number;
+
+export function dilutedOpacity(opacity: number, size: number, dilution?: number): number;
 
 export function plumeRise(seconds: number, flux: number, wind: number, radius: number, stability?: number, out?: PlumePoint): PlumePoint;
 

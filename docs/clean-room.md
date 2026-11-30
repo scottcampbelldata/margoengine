@@ -12287,6 +12287,15 @@ real-time volumetric cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015 Advances i
 base shape at its edges, never in its core). Chosen here: the shape's own coverage a (the disc's, or a sprite's alpha)
 moves by detail x noise x 4 a (1 - a), seeded by the particle's birth angle.
 
+vfx/smoke `dilution` (2026-11-30, KB-VFX-SMOKEROD1, the column top): written from the texts only. B. R. Morton,
+G. I. Taylor and J. S. Turner, "Turbulent gravitational convection from maintained and instantaneous sources", Proc.
+R. Soc. Lond. A 234, 1-23, 1956, https://doi.org/10.1098/rspa.1956.0011 (the plume entrains ambient fluid, so a
+conserved tracer's flux c w b^2 is fixed while w ~ z^(-1/3) and b ~ z in the pure plume, giving c ~ z^(-5/3)); P. N.
+Papanicolaou and E. J. List, J. Fluid Mech. 195, 341-391, 1988, https://doi.org/10.1017/S0022112088002447 (measured
+concentration decay along the axis). Chosen here: a puff is a parcel that keeps its soot, so its optical depth falls
+as 1 / size^2 (opacity 1 - (1 - opacity)^(size^-2)); summed over the puffs a sight line crosses (rate / w of them a
+metre, each size^2 of the birth area, over a width ~ size) it gives the column's c x b ~ z^(-2/3).
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage

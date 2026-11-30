@@ -57,6 +57,14 @@
 // intensity is about 0.3 of the mean rise speed (George, Alpert and Tamanini, "Turbulence measurements in an
 // axisymmetric buoyant plume", Int. J. Heat Mass Transfer 20(11), 1145-1154, 1977,
 // https://doi.org/10.1016/0017-9310(77)90123-9), which a churn of a few m/s^2 on a rise of several m/s matches.
+//
+// Dilution (`dilution`, default 1). Every puff drew at its birth opacity however large it grew, while the number of
+// puffs a sight line crosses rises with height (rate / w of them a metre, each wider), so a column drew as dark at its
+// top as at its foot and ended flat where its puffs' life ran out (Fauld fr058). The plume entrains clear air (MTT
+// 1956), so a tracer's concentration falls as z^(-5/3) in the pure plume (its flux c w b^2 is conserved with
+// w ~ z^(-1/3), b ~ z; Papanicolaou and List 1988 measured it) and the optical depth across the column, c x b, as
+// z^(-2/3). A puff is a parcel that keeps its soot as it grows, so its own optical depth falls as 1 / size^2; summed
+// over the puffs a sight line crosses that gives the same z^(-2/3) (smoke.test.js "dilution" checks it).
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { finiteVector } from '@margoengine/math/validate';
@@ -147,6 +155,20 @@ export function smokeAlphaCurve(lifetime: number): number[] {
   // next sample has the fade's mean opacity there (1 - F / spacing), so a puff is not hidden for a whole sample.
   out[0] = Math.max(0, 1 - SMOKE_FADE_IN / (lifetime / (SAMPLES - 1)));
   return out;
+}
+
+/**
+ * A puff's opacity once it has grown `size` times its birth size, from `opacity` at birth: it keeps the soot it was
+ * born with while the plume entrains clear air into it (Morton, Taylor and Turner 1956), so its optical depth falls as
+ * 1 / size^2 and its opacity is 1 - (1 - opacity)^(size^-2). Summed over the puffs a sight line crosses, the column's
+ * optical depth then falls as the plume's tracer concentration times its width, z^(-5/3) x z = z^(-2/3) in the pure
+ * plume (MTT 1956; Papanicolaou and List 1988 measured the z^(-5/3) concentration). `dilution` 0..1 is the share of
+ * that kept (the exponent is size^(-2 dilution)); 0 holds the opacity.
+ */
+export function dilutedOpacity(opacity: number, size: number, dilution = 1): number {
+  if (!(opacity > 0)) return 0;
+  if (opacity >= 1) return 1;
+  return 1 - Math.pow(1 - opacity, Math.pow(Math.max(size, 1e-6), -2 * dilution));
 }
 
 /**
@@ -424,6 +446,12 @@ export interface SmokeOptions {
    */
   eddy?: number;
   /**
+   * How much a puff thins as it grows, 0..1: 1 keeps the soot it was born with while the plume entrains clear air into
+   * it, so its optical depth falls as 1 / size^2 and the column thins with height as a plume does (z^(-2/3) across it;
+   * see {@link dilutedOpacity}); 0 draws every puff at its birth opacity whatever its size. Default 1.
+   */
+  dilution?: number;
+  /**
    * Fine lumps on each puff's soft edge, 0..1 (`detail` of `@margoengine/vfx/detail`, the clouds' band-limited noise).
    * Read at attach. Default 0.6.
    */
@@ -522,8 +550,11 @@ export class Smoke implements EnginePlugin {
   private readonly lifetime: number;
   private readonly speed: number[] = new Array(SAMPLES).fill(1);
   private readonly size: number[] = new Array(SAMPLES).fill(1);
+  /** The life's fade ({@link smokeAlphaCurve}) and the curve drawn: the fade times each age's dilution. */
+  private readonly fade: number[];
+  private readonly alpha: number[];
   private readonly point: PlumePoint = { rise: 0, speed: 0, radius: 0, bent: false, level: false };
-  private readonly key = [NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+  private readonly key = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
   private readonly velocity: [number, number, number] = [0, 0, 0];
   private readonly extent: [number, number, number] = [0, 0, 0];
   private readonly rgba: [number, number, number, number] = [0, 0, 0, 0];
@@ -554,6 +585,8 @@ export class Smoke implements EnginePlugin {
             push: [0, 0, 0],
           };
     this.lifetime = unit(options.lifetime ?? 60, 'lifetime', 0, 3600, true);
+    this.fade = smokeAlphaCurve(this.lifetime);
+    this.alpha = [...this.fade];
     if (
       options.prewarm !== undefined &&
       typeof options.prewarm !== 'boolean' &&
@@ -586,7 +619,7 @@ export class Smoke implements EnginePlugin {
       angularVelocity: 0.05,
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
-      curves: { alpha: smokeAlphaCurve(this.lifetime) },
+      curves: { alpha: this.alpha },
       // Fine lumps on each puff's soft edge, the clouds' band-limited noise (KB-VFX-SMOKEROD1, part 3).
       detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
       // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
@@ -671,6 +704,7 @@ export class Smoke implements EnginePlugin {
       throw new TypeError('Smoke gallery is chosen at attach; attach the smoke with a gallery to move it later');
     unit(o.rate ?? 20, 'rate', 0, 100000, true);
     unit(o.turbulence ?? 0.4, 'turbulence', 0, 1000);
+    unit(o.dilution ?? 1, 'dilution', 0, 1);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
       eddy = unit(this.eddy(), 'eddy', 0.05, 1),
       color = o.color ?? [0.3, 0.29, 0.28];
@@ -764,7 +798,7 @@ export class Smoke implements EnginePlugin {
     const own = this.options.wind ?? this.effect?.options.wind ?? flameOf(this.options.fire)?.wind;
     return windSpeed(own, this.at, this.clock);
   }
-  /** Rewrites the speed and size curves in place for this flux, wind and air (no allocation). */
+  /** Rewrites the speed, size and alpha curves in place for this flux, wind, air and opacity (no allocation). */
   private write(): void {
     const o = this.options,
       flux = buoyancyFlux(this.heat(), o.airTemperature),
@@ -773,6 +807,7 @@ export class Smoke implements EnginePlugin {
       stability = o.stability ?? 0,
       headroom = o.ceiling === undefined ? Infinity : o.ceiling - this.at[1],
       half = this.halfWidth(),
+      dilution = o.dilution ?? 1,
       key = this.key;
     if (
       key[0] === flux &&
@@ -781,9 +816,13 @@ export class Smoke implements EnginePlugin {
       key[3] === stability &&
       key[4] === this.lifetime &&
       key[5] === headroom &&
-      key[6] === half
+      key[6] === half &&
+      key[7] === this.rgba[3] &&
+      key[8] === dilution
     )
       return;
+    key[7] = this.rgba[3];
+    key[8] = dilution;
     key[5] = headroom;
     key[6] = half;
     key[0] = flux;
@@ -805,6 +844,12 @@ export class Smoke implements EnginePlugin {
       this.speed[k] = stopped ? this.speed[k - 1]! : w0 > 0 ? Math.min(1000, p.speed / w0) : 0;
       this.size[k] = Math.min(1000, (roof ? Math.min(p.radius, roof.radius) : p.radius) / radius);
     }
+    // A puff keeps its soot as it grows (dilutedOpacity): the life's fade times its opacity at that size over its
+    // opacity at birth, which the colour's alpha carries.
+    const born = this.rgba[3];
+    for (let k = 0; k < SAMPLES; k++)
+      this.alpha[k] =
+        this.fade[k]! * (born > 0 && born < 1 ? dilutedOpacity(born, this.size[k]! / this.size[0]!, dilution) / born : 1);
   }
   /**
    * The column now: rise, speed and radius at a puff age of `seconds` for the wind it follows this frame. Under a

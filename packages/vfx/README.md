@@ -1204,6 +1204,9 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   in a heated plume; Turner 1973), born within (1 - eddy) of the source radius and carried out as the column widens
   (`overLife` `expand`), so the column has structure across it and its puffs' edges stay at its radius, and each puff
   takes the smoke a full-width puff would on its smaller area (opacity 1 - (1 - opacity)^(1 / eddy^2); KB-VFX-SMOKEROD1);
+  a puff keeps the soot it was born with while the plume entrains clear air into it (Morton, Taylor and Turner 1956), so
+  its optical depth falls as 1 / size^2 (`dilutedOpacity`) and the column thins with height as a plume's tracer does,
+  z^(-2/3) across it in the pure plume (`dilution`, default 1; 0 holds each puff at its birth opacity);
   and its rise speed relaxes toward the column's with the parcel's 0.25 s (`overLife` `follow`), so the curl churn is a
   wobble of about turbulence / 4 m/s about the rise (George, Alpert and Tamanini 1977 measured about 0.3 of the mean at
   a plume's centreline) instead of a walk that, at 2.5 m/s^2, carried puffs up to a kilometre above or below it; prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
@@ -1220,6 +1223,7 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
 - Options, read every frame: `position`, `heat` (default 5 MW), `radius` (2 m), `airTemperature` (288.15 K),
   `stability` (0, neutral), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5, the
   column's as one full-width puff would draw it), `eddy` (0.5, a puff's share of the column's width, 0.05..1),
+  `dilution` (1, how much a puff thins as it grows, 0..1),
   `turbulence` (0.4 m/s^2 of curl noise), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
   (60 s: the column is a puff's rise at that age; the capacity is rate x lifetime), `prewarm` (true, in steps of 0.1 s
   or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `detail` (0.6: fine lumps on each

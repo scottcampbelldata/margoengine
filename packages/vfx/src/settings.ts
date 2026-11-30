@@ -557,6 +557,16 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     '',
     "A puff's width as a share of the column's: its large eddies, about half in a heated plume (Bhat and Narasimha 1996). 1 is one full-width puff.",
   ),
+  mn(
+    'dilution',
+    'look',
+    1,
+    0,
+    1,
+    0.01,
+    '',
+    'How much a puff thins as it grows: 1 keeps its soot as the plume entrains clear air, so the column thins with height (Morton, Taylor and Turner 1956); 0 holds its opacity.',
+  ),
   mn('turbulence', 'look', 0.4, 0, 20, 0.01, 'm/s2', 'Curl-noise churn; 0 is a smooth column.'),
   mn(
     'glow',
@@ -625,6 +635,7 @@ const SMOKE_NUMBERS = [
   'stability',
   'opacity',
   'eddy',
+  'dilution',
   'turbulence',
   'glow',
 ] as const;
@@ -690,6 +701,7 @@ export function smokeSettingValues(target: VfxSettingTarget): Record<string, Vfx
     'stability',
     'opacity',
     'eddy',
+    'dilution',
     'turbulence',
     'glow',
   ])

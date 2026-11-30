@@ -1049,6 +1049,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (box 600,0,1900,430) r8 1.56 -> 1.66, r32 2.56 -> 3.21, r64 5.22 -> 5.88. fr058's columns, 2 km off, change little (a
   puff a few dozen pixels across keeps only the coarse octaves, as designed). Still open: items (1) and (2) above.
   Test: `packages/vfx/test/detail.test.js`.
+- **Fixed 2026-11-30, smoke columns as dark at the top as at the foot, cut flat (KB-VFX-SMOKEROD1, the column top;
+  fr058):** item (1) of the part 2 entry. Root cause in vfx/smoke: every puff drew at its birth opacity however large it
+  grew, while the puffs a sight line crosses grow in number with height, so the column's optical depth rose with height
+  (about z^(4/3)) where a plume's falls (its tracer concentration z^(-5/3) times its width, z^(-2/3); Morton, Taylor and
+  Turner 1956; Papanicolaou and List 1988), and it ended in a dark flat cap where its puffs' life ran out. A puff now
+  keeps the soot it was born with as it grows (`dilutedOpacity`: 1 - (1 - opacity)^(size^-2)), which sums to the
+  plume's z^(-2/3); option `dilution` (default 1; 0 is the old look) and its settings row. New fr058
+  (`.lane/rod/d-fr058`): the dump's brown column fades out toward its top; background minus column luma at its cap row
+  45.3 -> 4.4, the rows below nearly unchanged. Weak spot, honestly: fr057's near dump smoke is thinner and hazier high up,
+  with less billow contrast (high-pass r32 3.21 -> 3.00, r64 5.88 -> 5.33). Still open: item (2), no meanders, and the
+  60 s life still ends every puff at one height. Test: `packages/vfx/test/smoke.test.js` ("dilution").
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

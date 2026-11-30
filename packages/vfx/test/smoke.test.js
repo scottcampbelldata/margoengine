@@ -17,6 +17,7 @@ import {
   SMOKE_FADE_IN,
   smokeAlphaCurve,
   ceilingJetSpeed,
+  dilutedOpacity,
 } from '../dist/smoke.js';
 import { evaluateNodes } from '../dist/nodes.js';
 import { followStep } from '../dist/over-life.js';
@@ -262,9 +263,47 @@ test('a puff shows within a second whatever its lifetime; the column keeps its f
     near(at(0.8 * life), 0.5, 0.02, `${life} s life at 0.8 of its life`);
   }
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60 });
-  assert.deepEqual(smoke.effect.options.curves.alpha, smokeAlphaCurve(60));
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60, dilution: 0 });
+  assert.deepEqual(smoke.effect.options.curves.alpha, smokeAlphaCurve(60), 'without dilution the fade is the curve');
   smoke.dispose();
+});
+
+// KB-VFX-SMOKEROD1 (fr058): each column drew as a smooth cone, as dark at its top as at its foot, cut flat where its
+// puffs fade at the end of their life. A puff keeps the soot it was born with while the plume entrains clear air into
+// it (Morton, Taylor and Turner 1956), so its optical depth falls as 1 / size^2.
+test('dilution: a puff keeps its soot as it grows, so its optical depth falls as 1 / size^2 and the column thins with height', () => {
+  // By hand: 0.75 at birth is optical depth ln 4; twice the size, a quarter of it: 1 - 4^(-1/4) = 0.2929.
+  near(dilutedOpacity(0.75, 2), 1 - Math.pow(4, -0.25), 1e-12, 'twice the size');
+  assert.equal(dilutedOpacity(0.75, 1), 0.75, 'at birth');
+  assert.equal(dilutedOpacity(0.75, 3, 0), 0.75, 'dilution 0 holds it');
+  near(dilutedOpacity(0.75, 2, 0.5), 1 - Math.pow(4, -0.5), 1e-12, 'half: the exponent is size^(-2 dilution)');
+  assert.equal(dilutedOpacity(1, 10), 1, 'an opaque puff stays opaque');
+  assert.equal(dilutedOpacity(0, 2), 0);
+  // Summed over a sight line: the column's puffs a metre of height holds are rate / w, each size^2 of the birth area,
+  // spread over a width that grows with the size, so the optical depth across it is ~ tau(size) x size / w. In the pure
+  // plume (w ~ z^(-1/3), size ~ z) that is z^(-2/3): the tracer concentration z^(-5/3) times the width.
+  const tau = (size) => -Math.log(1 - dilutedOpacity(0.1, size)),
+    across = (z) => (tau(z) * z) / z ** (-1 / 3);
+  near(across(8) / across(1), 8 ** (-2 / 3), 1e-9, 'z^(-2/3) across the column');
+  const h = optionalGPU(),
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, heat: 50e6, radius: 3, opacity: 0.5 }),
+    alpha = smoke.effect.options.curves.alpha,
+    size = smoke.effect.options.overLife.size,
+    fade = smokeAlphaCurve(60),
+    born = smoke.effect.options.color[3];
+  assert.ok(size.at(-1) > 5, 'the column widens');
+  for (let k = 0; k < 32; k++)
+    near(alpha[k] * born, fade[k] * dilutedOpacity(born, size[k] / size[0]), 1e-9, `age sample ${k}`);
+  assert.ok(alpha[20] < 0.5 * fade[20], 'thinner high up');
+  // Read every frame, in place: dilution 0 gives back the fade, without a new array.
+  smoke.options.dilution = 0;
+  h.frame();
+  assert.equal(smoke.effect.options.curves.alpha, alpha);
+  assert.deepEqual([...alpha], fade);
+  smoke.options.dilution = 2;
+  assert.throws(() => h.frame(), /dilution/);
+  smoke.dispose();
+  h.cleanup();
 });
 
 test('the column glows from below: a point at its source radiating 0.3 of the release lights the puffs; glow: 0 turns it off', () => {

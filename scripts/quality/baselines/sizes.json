@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25521714,
+  "total": 25522118,
   "history": [
     {
       "date": "2026-10-24",
@@ -17470,6 +17470,12 @@
       "commit": "pending",
       "reason": "procedural/conifers 9,861 to 12,608 B gzip (ceiling 10,157 to 12,987), measured with the gate bundle at each commit since the ceiling was set (0515dd7cac 9,861): b9c8693ae2 needle reflectance 9,872; 045f7e0a41 stem column 10,020; 3af3fe9f5c life-size fronds counted to the Beer gap 11,610; 842174556d 11,624; f5ae0b00c9 middle ring boughs through the cut-out 11,501; 18d77dbc20 sapling branches 11,674; 639657be63 bough outlines (outlinedImage, the repeat and outline regions) 12,594; the far cards naming bakedNormals 12,608. The bytes are the spray solver and the ring layouts every live conifer runs; a split would put a second import beside every coniferLevels call for code no live tree skips. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/settings 9,979 B ceiling to 10,383 B: 38c5181983 added the flames.absorption row (KB-VFX-FLAMELOOK1) without a ceiling change, measured 10,039 B on main 24d8c21d67, and the smoke dilution row (KB-VFX-SMOKEROD1, the column top) brings it to 10,127 B. Each row is a slider every user of the settings tables gets with its range, default and help text; a split would move one table's rows into a second entry that every settings page imports anyway. vfx/smoke 4,604 to 4,737 B inside its 4,860 B ceiling (dilutedOpacity and the alpha curve rewritten in place). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19119,7 +19125,7 @@
     "@margoengine/vfx/over-life": 2583,
     "@margoengine/vfx/ribbons": 3539,
     "@margoengine/vfx/schedule": 1197,
-    "@margoengine/vfx/settings": 9979,
+    "@margoengine/vfx/settings": 10383,
     "@margoengine/vfx/shadows": 3061,
     "@margoengine/vfx/shapes": 3848,
     "@margoengine/vfx/skinned": 2314,

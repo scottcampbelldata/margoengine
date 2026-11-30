@@ -394,6 +394,7 @@ interface SmokeOptions {
     color?: Vec3;
     opacity?: number;
     eddy?: number;
+    dilution?: number;
     detail?: number;
     turbulence?: number;
     prewarm?: boolean | number;
