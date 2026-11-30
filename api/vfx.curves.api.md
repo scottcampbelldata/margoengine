@@ -13,6 +13,8 @@ export const MAX_GRADIENT_STOPS = 8;
 
 export const curves: NonNullable<VFXFeatures['curves']>;
 
+export function sizeSpread(a: number): [number, number, number];
+
 // Not exported from this entry, but used by the exports above:
 
 type Context = Extract<PassContext, {
@@ -43,6 +45,7 @@ interface VFXCurves {
         color: readonly [number, number, number];
     }[];
     survive?: readonly number[];
+    sizeRange?: number;
     spacing?: number;
 }
 

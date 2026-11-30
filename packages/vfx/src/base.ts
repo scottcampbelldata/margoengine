@@ -545,6 +545,13 @@ export interface VFXCurves {
    */
   survive?: readonly number[];
   /**
+   * The smallest particle over the largest, 1/64..1: each particle's size is drawn from its own random number by a
+   * turbulent plume's billow law (count as s^(2 - D), D = 2.36, Sreenivasan and Meneveau 1986) and scaled so the mean
+   * area, and so the cover, is unchanged; each particle's opacity goes as its size, keeping the mean optical depth.
+   * Whether it is set is read at attach, its value every frame. Default unset (one size; 1 is the same).
+   */
+  sizeRange?: number;
+  /**
    * Where the samples of `size`, `alpha` and `survive` sit over the life, 1..8: sample k of n at normalized life
    * (k / (n - 1))^spacing, crowding them toward birth above 1 (the colour stops keep their `at`). Default 1 (even).
    */

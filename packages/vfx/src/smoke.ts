@@ -708,6 +708,15 @@ export interface SmokeOptions {
   retire?: number;
   /** Puffs born a second, above 0 (at most the capacity, `rate x lifetime`, that attach made). Default 20. */
   rate?: number;
+  /**
+   * The smallest puff over the largest, 1/64..1: a plume's billows span sizes from its large eddies down to where its
+   * edge's noise takes over, and their sizes follow its fractal edge (count as s^(2 - D), D = 2.36: Sreenivasan and
+   * Meneveau 1986; `curves.sizeRange` of `@margoengine/vfx/curves`). The sizes are scaled so the mean puff keeps the
+   * eddy's area, so `rate` puffs still cover the column as one size did and a dense column stays opaque, and each puff
+   * carries soot as its size, so the column's mean darkness stays what `opacity` set. At 1/8 they run from 0.22 to 1.75
+   * times the eddy. Read every frame. Default 1 (every puff the eddy's size).
+   */
+  sizeRange?: number;
   /** Smoke colour, linear RGB 0..1. Default [0.3, 0.29, 0.28] (wood smoke grey). */
   color?: Vec3;
   /**
@@ -934,7 +943,12 @@ export class Smoke implements EnginePlugin {
       angularVelocity: 0.05,
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
-      curves: { alpha: this.alpha, survive: this.survive, spacing: smokeSpacing(this.lifetime) },
+      curves: {
+        alpha: this.alpha,
+        survive: this.survive,
+        spacing: smokeSpacing(this.lifetime),
+        sizeRange: options.sizeRange ?? 1,
+      },
       // Fine lumps on each puff's soft edge, the clouds' band-limited noise (KB-VFX-SMOKEROD1, part 3).
       detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
       // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
@@ -1045,6 +1059,7 @@ export class Smoke implements EnginePlugin {
     unit(o.turbulence ?? 1, 'turbulence', 0, 1000);
     unit(o.dilution ?? 1, 'dilution', 0, 1);
     unit(o.retire ?? 1, 'retire', 0, 1);
+    unit(o.sizeRange ?? 1, 'sizeRange', 1 / 64, 1);
     unit(this.ambient(), 'ambient', 0, 100);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
       eddy = unit(this.eddy(), 'eddy', 0.05, 1),
@@ -1315,6 +1330,8 @@ export class Smoke implements EnginePlugin {
     if (!o.wind && fire && eo.wind !== fire.wind) e.setWind(fire.wind);
     this.calm(eo.wind);
     this.write();
+    // The billows' size spread, read every frame (the curves feature writes it with the curves).
+    if (eo.curves) (eo.curves as { sizeRange?: number }).sizeRange = o.sizeRange ?? 1;
     const radius = this.radius();
     eo.position = this.at;
     eo.velocity = this.velocity;

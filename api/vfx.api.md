@@ -50,6 +50,7 @@ export interface VFXCurves {
         color: readonly [number, number, number];
     }[];
     survive?: readonly number[];
+    sizeRange?: number;
     spacing?: number;
 }
 

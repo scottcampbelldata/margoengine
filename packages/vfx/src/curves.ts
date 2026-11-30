@@ -36,6 +36,24 @@ function once(code: string, from: string, to: string): string {
   return code.replace(from, to);
 }
 
+// `sizeRange`: sizes of a turbulent plume's billows. Its edge is a fractal surface of dimension D = 2.36 (K. R.
+// Sreenivasan and C. Meneveau, "The fractal facets of turbulence", J. Fluid Mech. 173, 1986), so the puffs' sizes s on
+// [a, 1] are drawn by count as s^(2 - D): s = (a^e + u (1 - a^e))^(1 / e), e = 3 - D = 0.64 (1 / e = 1.5625), u a turn
+// of the puff's own random number (13 turns of its birth angle; `survive` reads 7). They are scaled by 1 / sqrt(<s^2>)
+// so the mean puff area, and with the count the column's cover, stays what one size gave, and a puff's optical depth
+// goes as its size (one soot density in every puff, the light crossing a puff is its depth) over <s^3> of the scaled
+// sizes, so the column's mean optical depth over its cover stays too. Written to curves.values[32].yzw: a^e, the scale
+// and the depth factor; a = 1 writes 1, 1, 1, which the shader skips.
+const SPREAD_E = 0.64;
+/** [a^e, 1 / sqrt(<s^2>), 1 / <s'^3>] for smallest size `a`, the moments of the count law on [a, 1]. */
+export function sizeSpread(a: number): [number, number, number] {
+  if (a >= 1) return [1, 1, 1];
+  const ae = a ** SPREAD_E,
+    moment = (k: number) => ((SPREAD_E / (k + SPREAD_E)) * (1 - a ** (k + SPREAD_E))) / (1 - ae),
+    scale = 1 / Math.sqrt(moment(2));
+  return [ae, scale, 1 / (scale ** 3 * moment(3))];
+}
+
 const range = (value: unknown, name: string, min: number, max: number): void => {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)
     throw new RangeError(`VFX curves ${name} must be a number from ${min} to ${max}; pass a finite value in range`);
@@ -61,6 +79,7 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
     if (c.alpha !== undefined) checkCurve(c.alpha, 'alpha');
     if (c.survive !== undefined) checkCurve(c.survive, 'survive');
     if (c.spacing !== undefined) range(c.spacing, 'spacing', 1, 8);
+    if (c.sizeRange !== undefined) range(c.sizeRange, 'sizeRange', 1 / 64, 1);
     if (c.color !== undefined) {
       if (!Array.isArray(c.color) || c.color.length < 2 || c.color.length > MAX_GRADIENT_STOPS)
         throw new TypeError(
@@ -84,7 +103,11 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
       code,
       size,
       /* wgsl */ `let raw=Particle(particles[at],particles[at+1],particles[cold],particles[cold+1]);
-  let age=1.0-clamp(raw.positionLife.w/raw.rotation.z,0.0,1.0);var p=raw;${c.size ? 'p.velocitySize.w=raw.velocitySize.w*sampleCurve(0u,curves.counts.x,age);' : ''}`,
+  let age=1.0-clamp(raw.positionLife.w/raw.rotation.z,0.0,1.0);var p=raw;${c.size ? 'p.velocitySize.w=raw.velocitySize.w*sampleCurve(0u,curves.counts.x,age);' : ''}${
+        c.sizeRange !== undefined
+          ? 'var depth=1.0;let spread=curves.values[32u];if(spread.y<1.0){let s=pow(spread.y+fract(raw.rotation.x*2.0690142)*(1.0-spread.y),1.5625)*spread.z;p.velocitySize.w*=s;depth=s*spread.w;}'
+          : ''
+      }`,
     );
     // `survive`: the particle's own random number, from its birth angle (uniform over 0..2 pi, so seven turns of it are
     // uniform over 0..1 and not the angle drawn), against the share still drawn at its age; a retired particle's
@@ -94,10 +117,10 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
       output,
       `o.color=vec4f(p.color.rgb${c.color ? '*sampleGradient(curves.counts.z,age)' : ''},p.color.a*${
         c.alpha ? 'sampleCurve(8u,curves.counts.y,age)' : 'clamp(p.positionLife.w/p.rotation.z,0.0,1.0)'
-      }/(grow*grow)${
+      }/(grow*grow));${c.sizeRange !== undefined ? 'if(depth!=1.0){o.color.a=1.0-pow(max(1.0-o.color.a,0.0),depth);}' : ''}${
         c.survive
-          ? ');let share=sampleCurve(24u,curves.counts.w,age);let keep=clamp((share-fract(raw.rotation.x*1.1140846))*50.0/max(share,1e-6),0.0,1.0);o.color.a*=keep;if(keep<=0.0){o.clip=vec4f(0.0,0.0,0.0,1.0);}'
-          : ');'
+          ? 'let share=sampleCurve(24u,curves.counts.w,age);let keep=clamp((share-fract(raw.rotation.x*1.1140846))*50.0/max(share,1e-6),0.0,1.0);o.color.a*=keep;if(keep<=0.0){o.clip=vec4f(0.0,0.0,0.0,1.0);}'
+          : ''
       }`,
     );
   },
@@ -125,6 +148,7 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
           }
         // Unset leaves 0, which the shader reads as 1 (even).
         if (c.spacing !== undefined) values[4 + 128] = c.spacing;
+        values.set(sizeSpread(c.sizeRange ?? 1), 4 + 129);
         if (c.color) {
           counts[2] = c.color.length;
           c.color.forEach((s, i) => values.set([s.color[0], s.color[1], s.color[2], s.at], 4 + (16 + i) * 4));

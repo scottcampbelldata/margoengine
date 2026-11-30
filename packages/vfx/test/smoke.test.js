@@ -1200,3 +1200,65 @@ test('KB-VFX-SMOKEHAZE1: puffs retire as the column grows, a column width of pat
   assert.throws(() => curvesFeature.validate({ alpha: [1, 0], spacing: 0.5 }), RangeError);
   assert.match(curvesFeature.patch(billboard, { alpha: [1, 0] }), /let w=curves\.values\[32u\]\.x;let x=pow\(clamp\(t,0\.0,1\.0\),1\.0\/select\(1\.0,w,w>0\.0\)\)/);
 });
+
+// KB-VFX-PUFFSIZES1: every puff was the eddy's size, so a big column's inside was a pile of equal soft balls. The
+// sizes now spread by a plume's billow law; the manager's ruling (2026-11-30): the column keeps its cover, `rate` keeps
+// its meaning, the spread is a new option.
+test('KB-VFX-PUFFSIZES1: sizeRange spreads the puffs by the billow law and keeps the cover and the mean optical depth', async () => {
+  const { sizeSpread } = await import('../dist/curves.js');
+  assert.deepEqual(sizeSpread(1), [1, 1, 1], 'one size: the shader skips it');
+  const a = 1 / 8,
+    [ae, scale, depth] = sizeSpread(a);
+  assert.ok(Math.abs(ae - a ** 0.64) < 1e-12);
+  // Moments of the count law s^(2 - D), D = 2.36, on [1/8, 1]: <s^2> 0.328 and <s^3> 0.239 (unscaled).
+  assert.ok(Math.abs(1 / scale ** 2 - 0.3282) < 1e-3, `<s^2> ${1 / scale ** 2}`);
+  // Draw the sizes as the shader does, from evenly spread random numbers.
+  const n = 200000;
+  let area = 0,
+    soot = 0,
+    small = Infinity,
+    big = 0;
+  for (let i = 0; i < n; i++) {
+    const u = (i + 0.5) / n,
+      s = (ae + u * (1 - ae)) ** 1.5625 * scale;
+    area += s * s;
+    soot += s * s * s * depth;
+    small = Math.min(small, s);
+    big = Math.max(big, s);
+  }
+  assert.ok(Math.abs(area / n - 1) < 1e-3, `mean area ${area / n}: the cover of one size`);
+  assert.ok(Math.abs(soot / n - 1) < 1e-3, `mean area x depth ${soot / n}: the column's optical depth`);
+  assert.ok(Math.abs(small - a * scale) < 1e-3 && Math.abs(big - scale) < 1e-3, `sizes ${small} to ${big}`);
+  assert.ok(Math.abs(scale - 1.7456) < 1e-3, '0.22 to 1.75 times the eddy');
+  // The patch: the size draw on a 13-turn random number, and the opacity raised to the puff's depth.
+  const billboard =
+      'struct Out {}\nlet p=Particle(particles[at],particles[at+1],particles[cold],particles[cold+1]);\n' +
+      'o.color=vec4f(p.color.rgb,p.color.a*clamp(p.positionLife.w/p.rotation.z,0.0,1.0)/(grow*grow));return o;',
+    code = curvesFeature.patch(billboard, { alpha: [1, 0], survive: [1, 0.5], sizeRange: a });
+  assert.match(code, /fract\(raw\.rotation\.x\*2\.0690142\)/);
+  assert.match(code, /p\.velocitySize\.w\*=s;depth=s\*spread\.w;/);
+  assert.match(code, /\/\(grow\*grow\)\);if\(depth!=1\.0\)\{o\.color\.a=1\.0-pow\(max\(1\.0-o\.color\.a,0\.0\),depth\);\}let share=/);
+  assert.equal(
+    curvesFeature.patch(billboard, { alpha: [1, 0], survive: [1, 0.5] }).includes('depth'),
+    false,
+    'unset: the shader is as before',
+  );
+  const h = optionalGPU();
+  let written;
+  const made = curvesFeature.create({ createBuffer: (d) => ({ size: d.size }) }, []);
+  made.write({ writeBuffer: (_b, _o, v) => (written = new Float32Array(v)) }, { alpha: [1, 0], sizeRange: a });
+  assert.deepEqual([...written.slice(4 + 129, 4 + 132)], [ae, scale, depth].map(Math.fround));
+  for (const bad of [0, 1 / 65, 1.5, Number.NaN])
+    assert.throws(() => curvesFeature.validate({ alpha: [1, 0], sizeRange: bad }), RangeError);
+  // Smoke passes it every frame and checks it.
+  const smoke = Smoke.attach(h.engine, { position: [0, 0, 0], sizeRange: a });
+  h.frame();
+  assert.equal(smoke.effect.options.curves.sizeRange, a);
+  smoke.options.sizeRange = 0.25;
+  h.frame();
+  assert.equal(smoke.effect.options.curves.sizeRange, 0.25);
+  smoke.options.sizeRange = 2;
+  assert.throws(() => h.frame(), /sizeRange/);
+  smoke.dispose();
+  h.cleanup();
+});

@@ -294,6 +294,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `w-fr057`, `w-fr060`). Shading a ball by a surface normal makes smoke look solid. The next approach is a size
   spread drawn from each puff's fixed random number (sizes from the eddy down to an eighth of it, where the edge noise
   takes over), with the smoke a puff carries kept so the column's optical depth holds.
+- **Progress (2026-11-30, lane A):** manager ruling: keep the column's cover, a new option, never a new meaning for
+  `rate`. Landed: `curves.sizeRange` and `Smoke` `sizeRange` (default 1, one size): sizes by the billow law scaled by
+  1 / sqrt(<s^2>) so the mean area and the cover hold, opacity as size so the mean optical depth holds
+  (`packages/vfx/test/smoke.test.js`). Still open: Fauld fr057 and fr060 take `sizeRange: 1/8` and are judged; `Clouds`
+  needs its own spread; whether the default should be 1/8 is the manager's call (every smoke shot would change).
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 

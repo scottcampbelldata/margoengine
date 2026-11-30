@@ -666,6 +666,7 @@ interface SmokeOptions {
     ambient?: number;
     retire?: number;
     rate?: number;
+    sizeRange?: number;
     color?: Vec3;
     opacity?: number;
     eddy?: number;
@@ -753,6 +754,7 @@ interface VFXCurves {
         color: readonly [number, number, number];
     }[];
     survive?: readonly number[];
+    sizeRange?: number;
     spacing?: number;
 }
 
