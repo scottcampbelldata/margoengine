@@ -273,7 +273,16 @@ test('puffs are culled outside the view, sorted far to near, and cut at range an
     { puffs: 7, dropped: 2, culled: 1, drawn: 4 },
     'limit 5, the puff at z 12 is behind the camera',
   );
-  const depths = Array.from({ length: count }, (_, i) => clouds['data'][i * 16 + 2]);
+  // The data holds room for `limit` records; take the stride from it, so a record that grows (as the heap normal did)
+  // does not leave this reading across records.
+  const data = clouds['data'],
+    stride = data.length / 5;
+  assert.ok(Number.isInteger(stride) && stride >= 16, `whole records of at least 16 floats, got ${stride}`);
+  const depths = Array.from({ length: count }, (_, i) => data[i * stride + 2]);
+  assert.ok(
+    Array.from({ length: count }, (_, i) => data[i * stride + 3]).every((size) => size > 0),
+    'each record starts at a puff centre, its size after it',
+  );
   assert.deepEqual(depths, [-5, -3, -1, 2], 'far to near');
   clouds.options.range = 2;
   clouds.options.frustumCulled = false;
