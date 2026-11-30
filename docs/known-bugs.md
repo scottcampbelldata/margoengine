@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: light hair's hashed shadow freckles the skin at the hairline in a close-up (KB-HUMANS-HAIRSHADOWDOTS1, materials, shadows)
+
+- **Repro:** the CC old man (`civ_old_man`, converted GLB) through `addPerson` with `hairParts` white hair
+  (`colorAbsorption([0.62, 0.6, 0.55], 0.3)`), light direction [0.4, 4, 1.2], `Shadows` at 2048 over 4 m, a
+  800 x 800 front view at fov 30 (Intel Arc 140V, WebGPU). The band fix of KB-HUMANS-HAIRSHADOW1 holds: the hairline
+  band reads 0.991 of the shadows-off frame (it read 0.78 before, 164 against 211). But under the fringe the skin shows
+  sharp dark dots one to two pixels across, which the shadows-off frame doesn't have. They read as freckles or dirt,
+  not as the fine shading of strands.
+- **Cause (likely):** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels,
+  each a whole opaque shadow-map cell, and the hash holds still. The hair sits millimetres above the skin, so the
+  PCSS penumbra (blocker to receiver over the light's size) is narrower than a cell, and each kept cell lands as its
+  own dot. The mean is right, but nothing averages the dots.
+- **Next:** give a hashed caster a smallest filter width of a few cells in the receiving pass, or store the share as a
+  partial occlusion (a translucent caster's transmittance) instead of a hashed cut. Then re-render the front close-up.
+
 ### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-voxel-night-shop.shot.json --stills` (RTX A6000,
