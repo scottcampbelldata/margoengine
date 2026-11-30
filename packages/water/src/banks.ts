@@ -97,7 +97,9 @@ fn banksDry(xz:vec2f,level:f32)->bool {return banksGroundAt(xz)>=level;}
 `;
 }
 
-const vertexMark = 'var clip=frame.camera*vec4f(v.position,1);';
+// The surface shader's lines this splices on (src/index.ts); test/banks.test.js checks each is there, since a line
+// changed under it (the far grid's bend, 7709deb299) made every bounded Water with banks throw (KB-WATER-BANKSMARK1).
+const vertexMark = 'var clip=frame.camera*vec4f(at,1);';
 const vertexHead = '@vertex fn vertex(@location(0) grid:vec2f';
 const dryMark = 'if(dry';
 
@@ -202,7 +204,7 @@ export class WaterBanks implements EnginePlugin {
           );
         return code
           .replace(vertexHead, banksShader(binding) + '\n' + vertexHead)
-          .replace(vertexMark, 'var clip=frame.camera*vec4f(banksPull(v.position),1);')
+          .replace(vertexMark, 'var clip=frame.camera*vec4f(bend(banksPull(v.position)),1);')
           .replace(dryMark, 'if(banksDry(i.xz,i.world.y)){discard;}\n ' + dryMark);
       },
       prepare: (c) => this.prepare(c),

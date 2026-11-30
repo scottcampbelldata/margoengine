@@ -1310,6 +1310,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   long axis, the axis the gap noise varies along, so flame leaning in from upwind covers each trough; the gaps should
   vary across the lean. The skin patches (a quarter of a 34 m flame) are smeared into streaks by the same lean.
 
+### Fixed 2026-11-30: every bounded Water with banks threw on its first frame (KB-WATER-BANKSMARK1, water; found by lane B)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --out <dir>` on main at
+  fb877045c5: `MargoError: Water banks need a bounded Water surface (horizon false) from the same water package
+  version` from `banks.js` `shader`, and the shot fails.
+- **Cause:** 7709deb299 (the far grid's earth curve) changed the surface's vertex line to
+  `let at=bend(v.position);var clip=frame.camera*vec4f(at,1);`, and `WaterBanks` still spliced on
+  `var clip=frame.camera*vec4f(v.position,1);`, so its check found no mark and threw.
+- **Fix:** banks splices on the new line and pulls the drawn position before the bend
+  (`frame.camera*vec4f(bend(banksPull(v.position)),1)`), as before. Regression: `packages/water/test/banks.test.js`
+  'KB-WATER-BANKSMARK1: ...' reads both sources and fails when a mark banks splices on is missing from the shader.
+
 ### Open 2026-11-30: SEA-13 paints a ship's stern fully white at any speed, so a slow ship's wetted transom lays a solid foam sheet (KB-SEA13-STERNWHITE1, SEA-13, physics/foam)
 
 - **Owner:** SEA-13 (Codex). Filed by Claude lane E on the manager's ruling; not fixed outside the owner.

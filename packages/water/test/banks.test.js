@@ -35,3 +35,16 @@ test('WaterBanks refuses what it cannot draw', () => {
   assert.throws(() => new WaterBanks({ ...good, limit: Number.NaN }), /limit must be a finite number from 0 to 100/);
   assert.throws(() => new WaterBanks({ ...good, centre: [1, 2, 3] }), /centre must be \[x, z\]/);
 });
+
+test('KB-WATER-BANKSMARK1: every surface line WaterBanks splices on is in the surface shader', async () => {
+  // 7709deb299 bent the surface's vertex (`let at=bend(v.position)`) and banks.ts still looked for the old line, so
+  // every bounded Water with banks threw on its first frame (timber-valley's creek).
+  const { readFileSync } = await import('node:fs');
+  const banks = readFileSync(new URL('../src/banks.ts', import.meta.url), 'utf8'),
+    water = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  for (const name of ['vertexMark', 'vertexHead', 'dryMark']) {
+    const mark = banks.match(new RegExp(`const ${name} = '([^']+)';`))?.[1];
+    assert.ok(mark, `banks.ts names its ${name}`);
+    assert.ok(water.includes(mark), `the surface shader has banks' ${name}: ${mark}`);
+  }
+});
