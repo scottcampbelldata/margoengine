@@ -6,6 +6,47 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
+
+- **Repro:** `examples/fitzgerald/index.html?shot=fz002` (the deck camera in a 6.7 m Hs following sea): the spar deck
+  stays dry; nothing ships over the bow or the rail, sheets between the hatches or drains off the side.
+- **Cause:** a missing capability. `Floater` and `ShipWakes` know the hull's relative motion and freeboard, but no
+  package models overtopping water on a deck: no relative-wave exceedance at the bulwark, no shallow-water sheet on the
+  deck, no runoff through the freeing ports.
+- **Plan:** `@margoengine/water/deck-water`: green-water inflow where the relative wave height at the deck edge passes
+  the freeboard (the dam-break inflow of Ogawa et al. 2002, "A study on the effect of green water on a ship"; Buchner
+  2002 thesis, TU Delft), a depth-averaged sheet on the deck grid moved with the hull's accelerations (the flood
+  package's solver on a moving frame), drained by freeing ports, drawn with Water's surface and foam shading. Until it
+  lands the Fitzgerald's deck shots are framed not to depend on it.
+
+### Open 2026-11-30: ShipSplash spray depends on the frame cadence (KB-WATER-SPLASHCADENCE1, water/ships, Fitzgerald film gap 4)
+
+- **Repro:** a `ShipSplash` feeding a `VFX` drawn at 24 fps and at 60 fps over the same film seconds holds different
+  particles at the same time, and a page that renders its still with `delta: 0` frames (tools/shot warm-up) draws none.
+- **Cause:** `ShipSplash.update(speed)` sets the emitter's place and rate once per drawn frame, not per film tick; the
+  VFX film clock (`clock: FilmClock`) makes the births tick-exact, but the emitter between ticks still follows the
+  frame. Open-water spray that seeks exactly is `Spindrift` (`@margoengine/water/spindrift`, a pure function of time);
+  the bow spray needs ShipSplash to evaluate the hull pose per VFX tick (a pose callback of the film time).
+
+### Open 2026-11-30: two screenshots of the same WebGPU frame differ in a few pixels (KB-TEST-SHOTREPEAT1, test harness)
+
+- **Repro:** in `packages/water/test/spindrift.browser.mjs`, draw the same Spindrift at the same time twice from fresh
+  instances and compare `page.locator('canvas').screenshot()`: 3 to 23 bytes of 921,600 differ, varying run to run (RTX
+  A6000, Windows). A Water drawn twice the same way differed in 282 pixels by up to 6 luma.
+- **Cause:** not found. The inputs (uniforms, rows, time) are bit-identical; suspects are the compositor's capture of
+  the canvas or a pipeline compiled twice. Tests compare the drops of the CPU twin, not screenshots, until it is found.
+
+### Fixed 2026-11-30: a Water given `sea` drew no whitecaps (KB-WATER-SEACAPS1, water)
+
+- **Repro (before):** `Water.attach(engine, {sea, whitecaps: 1, ...})` over a steep wind sea: the frame was the same as
+  at `whitecaps: 0` (0.0% of the sea whiter; `packages/water/test/sea-whitecaps.browser.mjs`).
+- **Cause:** `whitecap()` summed the breaking slope over the swell trains only, and a Water with `sea` has 0 trains (its
+  waves are `frame.seaWaves`), so nothing ever passed the threshold.
+- **Fix:** `whitecap()` adds the sea's waves to the crest, trail and slope-variance sums, filtered by the pixel
+  footprint as the surface filters them. Now 9.2% of the test's sea is whiter at 0.5 and 24.2% at 1 (RTX A6000, WebGPU).
+  Regression: `packages/water/test/sea-whitecaps.browser.mjs`.
+
+### Open 2026-11-30: The Solar Field passes a fixed fog colour to a physical sky (KB-FILMS-SOLARFOG1, showcase films)
 ### Open 2026-11-30: The Solar Field's stills are not right: an island of hero rows, flat ground and plain under-panel parts (KB-FILMS-SOLARSTILLS1, showcase films, solar)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-solar-field.shot.json --stills --out <dir>` with

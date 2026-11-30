@@ -6947,6 +6947,10 @@
       "types": "./dist/water/ships.d.ts",
       "import": "./dist/water/ships.js"
     },
+    "./water/spindrift": {
+      "types": "./dist/water/spindrift.d.ts",
+      "import": "./dist/water/spindrift.js"
+    },
     "./water/ice": {
       "types": "./dist/water/ice.d.ts",
       "import": "./dist/water/ice.js"

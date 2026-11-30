@@ -573,6 +573,51 @@ engine.render({delta: 0});
 console.log(sea.sample(0, 0, 12).height.toFixed(2)); // the height the camera sees at the origin
 ```
 
+A sea breaks white as the swell does: `whitecaps` (or the wind's automatic foam) reads the sea's waves in the breaking
+test, their summed slope a little ahead of each crest against the threshold, filtered by the pixel footprint as the
+surface filters them (`test/sea-whitecaps.browser.mjs`; before KB-WATER-SEACAPS1 a sea drew no caps at any amount).
+
+### Spume and spindrift over open water: `Spindrift` (`@margoengine/water/spindrift`)
+
+In a gale the wind tears spume off the breaking crests and carries fine spray over the sea. `Spindrift` draws it over
+open water (Water's `spray` needs `terrain`): drops leave the crests that break by Water's own test, fly down-wind in
+linear drag toward the wind's speed and fall back within a second or two (Andreas 1998; Veron 2015), drawn as streaks
+as long as a 1/48 s shutter sweeps them, and a share of the last slot rises as soft veils of spindrift. None flies
+under 7 m/s; the share of breaking crests that throws spume grows as ((U - 7) / 18)^2 to all of them at 25 m/s. Every
+drop is a function of the wave clock and its seed, so a still at time t is the same at 24 fps, 30 fps or after a seek
+(the clock is read on a 2^-20 s grid, so summed frame deltas land on the seek's instant): `drop(i, eye)` is the vertex
+shader's drop in float64, and `test/spindrift.browser.mjs` checks every drop after either history against the seek. One
+instanced draw at frame-graph order 6, WebGPU only; it reads `engine.lighting` for its light.
+
+Options: `sea` and `wind` ({speed, direction: [x, z]}) are required; `level` (0), `whitecaps` (0.9, pass Water's),
+`radius` (160 m), `cell` (2.5 m), `slots` (3 drops a cell), `opacity` (1), `visibility` (Infinity: the distance at which
+the spray fades to 5%), `shutter` (1/48 s) and `seed` (1). Set its clock with Water's (`setTime`).
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+import {Spindrift} from 'margoengine/water/spindrift';
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const engine = await Engine.create(document.querySelector('canvas')!);
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: 200,
+  density: 1000,
+};
+jonswap({height: 6.7, period: 10, direction: 0, spread: 'donelan'}, spectrum);
+const sea = new SpectralSea({waves: spectrum, seed: 1975});
+const water = Water.attach(engine, {size: [1400, 1400], segments: 512, sea, whitecaps: 0.9});
+const spindrift = Spindrift.attach(engine, {sea, wind: {speed: 24, direction: [1, 0]}, whitecaps: 0.9});
+water.setTime(40);
+spindrift.setTime(40);
+engine.render({delta: 0});
+console.log(Spindrift.share(24).toFixed(2)); // 0.89 of the breaking crests throw spume at 24 m/s
+```
+
 ### Accepted sea foam
 
 The built-in optical whitecaps sample the wave crests at the pixel footprint and use streak texture inside
