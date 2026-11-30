@@ -1669,6 +1669,21 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-30, point 2, per-law Hertz bounds: not derivable yet, KB-SOFT-HERTZMESH1 opened (Claude laptop).** The
+  convergence study (one ball a run at x = 0, which removes the float32 frame's 1.5%) ran each law at 4, 8 and 16 passes
+  and 6, 8, 11 and 14 cells across. The ratio over Hertz does not converge inside the 0.71% that the two balls' dynamics
+  and finite strain allow: neo-Hookean +0.27% at 8 across and +1.06% at 11 (8 passes), +2.2% to +2.5% by Richardson's
+  extrapolation (Richardson 1911; three-grid procedure of Celik et al. 2008, with Roache 1994's grid convergence index);
+  the orthotropic tensor steps +2.2% from 8 to 11 across at 4 passes. The 0.4998 ball's contact time rises about twice as
+  fast with refinement as the 0.492 ball's. Point 2 stays open; the figures, the inferred 16-pass value at 11 across and
+  the candidate causes are in docs/known-bugs.md. Sources: L. F. Richardson, "The approximate arithmetical solution by
+  finite differences of physical problems", Phil. Trans. R. Soc. A 210 (1911) 307-357,
+  https://doi.org/10.1098/rsta.1911.0009; P. J. Roache, "Perspective: a method for uniform reporting of grid refinement
+  studies", J. Fluids Eng. 116 (1994) 405-413, https://doi.org/10.1115/1.2910291; I. B. Celik, U. Ghia, P. J. Roache,
+  C. J. Freitas, H. Coleman and P. E. Raad, "Procedure for estimation and reporting of uncertainty due to discretization
+  in CFD applications", J. Fluids Eng. 130 (2008) 078001, https://doi.org/10.1115/1.2960953; M. A. Puso and J. Solberg,
+  "A stabilized nodally integrated tetrahedral", Int. J. Numer. Meth. Eng. 67 (2006) 841-867,
+  https://doi.org/10.1002/nme.1651.
 - **2026-11-29, point 5, KB-SOFT-STIFFMODE1 fixed: stiff undamped surface volumes hold no growing mode (Claude laptop).**
   The compliant edges were swept forward every pass; a forward Gauss-Seidel sweep's iteration matrix is not self-adjoint,
   and with the velocity read from the move a stiff mode grew 2.2 times a step in free flight. `pass_head` (world.rs) now

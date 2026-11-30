@@ -1226,6 +1226,41 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   step's acceleration in its closed form, or to be taken inside the step's pieces.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
 
+### Open 2026-11-30: a nearly incompressible ball's Hertz ratio does not converge to Hertz with finer cells (KB-SOFT-HERTZMESH1, physics soft)
+
+- **Repro:** the ball of `packages/physics/tests/soft-cells-locking.test.js` (`contactTimes`), one ball a run at x = 0,
+  1 thread, `iterations` (passes) and `cellSize = 2 R / across` varied. The ratio is the contact time at 0.4998 over the
+  one at 0.492 against Hertz's 0.99383, minus 1, in percent:
+  - neo-Hookean, 4 passes, 6 / 8 / 11 / 14 cells across: +2.02 / +0.89 / +1.85 / +2.23. 8 across, 4 / 8 / 16 passes:
+    +0.89 / +0.27 / +0.38. 11 across, 4 / 8 passes: +1.85 / +1.06 (16 passes did not finish in 30 minutes).
+  - rubber curve: 8 across, 4 / 8 / 16 passes +1.40 / +1.94 / +1.79; 11 across, 4 passes +1.69.
+  - network: 8 across, 4 / 8 passes +1.54 / +1.07; 11 across, 4 passes +1.60.
+  - orthotropic (isotropic tensor): 8 across, 4 / 8 passes -0.71 / -0.83; 11 across, 4 passes +1.47.
+  Each value reran to the same four digits on 1 and 4 threads (neo-Hookean 4 passes at 8 and 11 across).
+- **Why it is a bug, not a bound:** the allowance derived in the test is 0.63% (the two balls' dynamics) plus 0.08%
+  (finite-strain terms of each law), so the converged ratio must sit within 0.71% of Hertz. It does not converge there.
+  The 0.492 ball converges cleanly (4 passes, 8 / 11 / 14 across: 1.1198 / 1.1306 / 1.1362 ms, observed order 1.34 by
+  the three-grid procedure of Celik et al. 2008), but the 0.4998 ball's contact time rises about twice as fast with
+  refinement (+2.82% against +1.47% from 8 to 14 across at 4 passes). At 8 passes the neo-Hookean ratio steps +0.79%
+  from 8 to 11 across; with order 1.34 to 1.61 (the 0.492 ball's and the 4-pass ratio's observed orders) Richardson's
+  extrapolation puts the converged ratio at +2.2% to +2.5%, and the 4-pass 8 / 11 / 14 series at +3.0%. The 6-across
+  point breaks the series (6 to 8: -1.1%), and the orthotropic ratio steps +2.2% from 8 to 11 across. The 16-pass value
+  at 11 across is inferred, not measured: at 8 across the 8 to 16 pass step was +0.11%, so the 8-pass value at 11 across
+  is taken as within about 0.1% of converged in passes (inferred).
+- **What the test's bound does not account for:** the test's 3% adds 1.5% labelled a half-sine reading; that term is the
+  world's float32 frame at x = 0.06 (the same ball reads 1.1228 ms at x = 0 and 1.1400 at x = 0.06, docs/limits.md,
+  soft volumes row), and its 0.2% "8 to 11 cells across" is the old geometry's step, smaller than the +0.79% to +2.2%
+  measured here. The test still passes, but its bound is not derived.
+- **Cause (not found):** candidates, in order: (1) the average nodal pressure tetrahedron (Bonet and Burton 1998) holds
+  the bulk at the particles, and nodally averaged tetrahedra can carry spurious low-energy modes that soften with
+  refinement (Puso and Solberg 2006); the 0.4998 ball's 4-pass error also grows with refinement (+0.47% at 8 across,
+  +0.79% at 11), as a mode the passes do not reach would. (2) The Hertz contact radius (about 5 mm at the peak) spans
+  only 1.6 to 2.8 cells from 8 to 14 across, so the contact itself is unresolved. (3) The 0.6% dynamic allowance is
+  understated near incompressibility. Next: a pass-converged third mesh (16 passes at 14 across: over 30 minutes a run on
+  the laptop), a foot refined to a quarter cell (`refine`) at 8 and 11 across, and the 0.4998 ball's lowest modes at 8 and
+  14 across.
+- **Owner:** SOFT-04 (Claude (laptop)). Point 2 of P8 stays open until this converges inside a derived bound.
+
 ### Fixed 2026-11-29: a stiff undamped surface soft volume had an internal mode that grew 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
 
 - **Repro:** `packages/physics/tests/soft-volume-extremes.test.js` "a surface soft volume gains no energy at the ends of its
