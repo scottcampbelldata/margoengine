@@ -39,10 +39,13 @@ export { invalidStructure } from './errors.js';
 export {
   type BrickHouseOptions,
   brickHouse,
+  brickHouseConnections,
   brickHouseEnclosure,
   type MasonryWallOptions,
   masonryWall,
+  nailedJoint,
   type WallOpening,
+  type WallToothing,
 } from './buildings.js';
 export {
   FITZGERALD_HATCH_COVER,
@@ -98,6 +101,20 @@ export interface StructuralMaterial {
   /** For a ductile member (steel): the yield stress, Pa, and the rotation a plastic hinge takes before it breaks, rad. Omit for brittle. */
   readonly yield?: number;
   readonly rotationCapacity?: number;
+  /**
+   * For a ductile fastener (nails, screws or bolts in timber: `yield` on a connection's `section`): how far it slips before it
+   * parts, m. Past its strength it slips at that strength and goes on holding it, as a nail bends and crushes the wood under
+   * it (the load-slip plateau of EN 26891's tests), its pull capped at its withdrawal (`tensile` over the section's area), its
+   * shear at its lateral strength (`cohesion` over its shear area) and its bending at its plastic moment; it parts once it
+   * has slipped this far across the face or pulled this far out. Omit it for a fastener that shears through at its strength.
+   */
+  readonly slip?: number;
+  /**
+   * A slipping fastener's slip modulus over its section's area, N/m per m^2 (a fastener's K_ser over its own area): its joint
+   * gives along each axis at this times the section's area, and turns at this times its second moments, up to its strength
+   * (with `slip`, the elastic branch of its load-slip curve). Omit it for a joint as stiff as its section's steel.
+   */
+  readonly slipModulus?: number;
   /**
    * For a window pane: the pressure it breaks at, Pa, across its face (the push its edges take over its area). A pane that
    * breaks lets go of its frame and opens its vent (`StructureEnclosure.vents`) for the blast to fill the room through.
@@ -416,6 +433,8 @@ interface Interface {
   sectioned: boolean;
   /** The frame the normal and axes are in: body a's rotation at the start (its inverse carries world to a's frame). */
   local: { normal: Vec3; u: Vec3; v: Vec3 };
+  /** A slipping fastener's slip capacity, m, and where its joint holds each body (body frames); undefined otherwise. */
+  slip?: { capacity: number; anchorA: Vec3; anchorB: Vec3 };
 }
 
 const dot = (a: readonly number[], b: readonly number[]): number => a[0]! * b[0]! + a[1]! * b[1]! + a[2]! * b[2]!;
@@ -430,6 +449,46 @@ function rotate(q: readonly number[], v: readonly number[]): Vec3 {
   return [v[0]! + w * tx + (y * tz - z * ty), v[1]! + w * ty + (z * tx - x * tz), v[2]! + w * tz + (x * ty - y * tx)];
 }
 const conjugate = (q: readonly number[]): Quat => [-q[0]!, -q[1]!, -q[2]!, q[3]!];
+const multiplyQuat = (a: readonly number[], b: readonly number[]): Quat => {
+  const [x1, y1, z1, w1] = a as Quat,
+    [x2, y2, z2, w2] = b as Quat;
+  return [
+    w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+    w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+    w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+  ];
+};
+/** The turn taking x, y and z to `x`, `y` and x cross y (two unit vectors at right angles). */
+function basisQuat(x: readonly number[], y: readonly number[]): Quat {
+  const z = [x[1]! * y[2]! - x[2]! * y[1]!, x[2]! * y[0]! - x[0]! * y[2]!, x[0]! * y[1]! - x[1]! * y[0]!],
+    m00 = x[0]!,
+    m10 = x[1]!,
+    m20 = x[2]!,
+    m01 = y[0]!,
+    m11 = y[1]!,
+    m21 = y[2]!,
+    m02 = z[0]!,
+    m12 = z[1]!,
+    m22 = z[2]!,
+    trace = m00 + m11 + m22;
+  let q: Quat;
+  if (trace > 0) {
+    const s = 2 * Math.sqrt(trace + 1);
+    q = [(m21 - m12) / s, (m02 - m20) / s, (m10 - m01) / s, s / 4];
+  } else if (m00 > m11 && m00 > m22) {
+    const s = 2 * Math.sqrt(1 + m00 - m11 - m22);
+    q = [s / 4, (m01 + m10) / s, (m02 + m20) / s, (m21 - m12) / s];
+  } else if (m11 > m22) {
+    const s = 2 * Math.sqrt(1 + m11 - m00 - m22);
+    q = [(m01 + m10) / s, s / 4, (m12 + m21) / s, (m02 - m20) / s];
+  } else {
+    const s = 2 * Math.sqrt(1 + m22 - m00 - m11);
+    q = [(m02 + m20) / s, (m12 + m21) / s, s / 4, (m10 - m01) / s];
+  }
+  const n = Math.hypot(q[0], q[1], q[2], q[3]);
+  return [q[0] / n, q[1] / n, q[2] / n, q[3] / n];
+}
 const IDENTITY: Quat = [0, 0, 0, 1];
 
 /** The structure's faces between elements found from the boxes: aligned faces that touch and overlap. */
@@ -575,6 +634,14 @@ function checkMaterial(m: StructuralMaterial, at: string): void {
     throw invalidStructure(`A member's bending strength is a finite number above 0 Pa (got ${m.bending}).`);
   if (m.yield !== undefined && !(m.yield > 0 && Number.isFinite(m.yield)))
     throw invalidStructure(`A ductile material's yield stress is above 0 Pa (got ${m.yield}).`);
+  if (m.slip !== undefined && !(m.slip > 0 && Number.isFinite(m.slip) && m.yield !== undefined))
+    throw invalidStructure(
+      `A fastener's slip is a finite number above 0 m, on a ductile (yield) material (got ${m.slip}).`,
+    );
+  if (m.slipModulus !== undefined && !(m.slipModulus > 0 && Number.isFinite(m.slipModulus) && m.slip !== undefined))
+    throw invalidStructure(
+      `A fastener's slip modulus is a finite number above 0, with its slip (got ${m.slipModulus}).`,
+    );
   if (m.rotationCapacity !== undefined && !(m.rotationCapacity > 0))
     throw invalidStructure(`A hinge's rotation capacity is above 0 rad (got ${m.rotationCapacity}).`);
 }
@@ -737,7 +804,7 @@ export class StructureSolver implements Solver<StructureParams> {
     );
     // The structure's own substep rate: each element asks its island for the substeps that reach it, and the joints' springs
     // are bounded by a quarter of the island's substep rate, not the world's.
-    const rateHz = params.substepRate ?? 1920;
+    const rateHz = params.substepRate ?? 3840;
     if (!(rateHz > 0 && Number.isFinite(rateHz)))
       throw invalidStructure(`A structure's substep rate is a finite number of hertz above 0 (got ${rateHz}).`);
     const worldSubsteps = physics.substeps,
@@ -1000,7 +1067,53 @@ export class StructureSolver implements Solver<StructureParams> {
       // The share of the face's bending stiffness the joint keeps under the soft step's bound.
       omega = angular * 2 * Math.PI,
       share = (omega * omega) / Math.max(bend * inverseInertia, 1e-300);
-    if (m.yield !== undefined) {
+    let slip: Interface['slip'];
+    if (m.yield !== undefined && m.slip !== undefined) {
+      // A fastener that slips: every axis of the face (its frame on the face, held at the turn the two were built with) a
+      // spring capped at the fastener's strength along it, so past its strength it slides, pulls or turns at that strength
+      // and goes on holding it, until it has slipped `slip` (checked each step).
+      const toA = conjugate(bodyA.rotation),
+        face = basisQuat(rotate(toA, f.normal), rotate(toA, f.u)),
+        frameB = multiplyQuat(multiplyQuat(conjugate(bodyB.rotation), bodyA.rotation), face),
+        omega = 2 * Math.PI * limit,
+        effective = 1 / Math.max(inverseInertia, 1e-30),
+        reduced = 1 / Math.max(inverseMass, 1e-30),
+        // The fastener's own slip modulus where it has one (K_ser), else its section's steel.
+        modulus = m.slipModulus,
+        turn = Math.min(
+          modulus ? (modulus * (section.inertia[0] + section.inertia[1])) / 2 : bend,
+          omega * omega * effective,
+        ),
+        pull = Math.min(modulus ? modulus * area : k, omega * omega * reduced),
+        spring = (stiffness: number, mass: number, cap: number) => ({
+          model: 'force' as const,
+          targetPosition: 0,
+          stiffness,
+          damping: 2 * damping * Math.sqrt(stiffness * mass),
+          maxForce: cap * strength,
+        }),
+        plastic = m.yield * section.plastic,
+        anchorA = local(bodyA, f.point),
+        anchorB = local(bodyB, f.point);
+      turning = turn;
+      share = turn / bend;
+      slip = { capacity: m.slip, anchorA, anchorB };
+      joint = physics.addJoint(bodyA, bodyB, {
+        type: 'generic',
+        anchorA,
+        anchorB,
+        frameA: face,
+        frameB,
+        motors: {
+          linX: spring(pull, reduced, m.tensile * area),
+          linY: spring(pull, reduced, m.cohesion * section.shearArea),
+          linZ: spring(pull, reduced, m.cohesion * section.shearArea),
+          angX: spring(turn, effective, m.cohesion * section.torsion),
+          angY: spring(turn, effective, plastic),
+          angZ: spring(turn, effective, plastic),
+        },
+      });
+    } else if (m.yield !== undefined) {
       // A ductile member: a ball joint holding the faces together, and a spring of the face's bending stiffness toward the
       // turn it was built with, capped at the plastic moment f_y Z (Z = a b^2 / 4 of the solid rectangle about its weaker
       // axis, or the section's smaller plastic modulus): elastic, then perfectly plastic, a plastic hinge (Neal 1977).
@@ -1024,13 +1137,25 @@ export class StructureSolver implements Solver<StructureParams> {
         damping: 2 * damping * Math.sqrt(stiffness * effective),
         maxForce: plastic,
       });
-    } else
+    } else {
+      // Held at the turn the two were built with: B's turn in A's frame, where they are turned to each other (a rafter on
+      // its wall plate). Without it the joint held them to one turn and wrenched them round to it.
+      // Its frame lies on the face (x along its normal, y along u, z across), held at the turn the two were built with, so
+      // its six rows are the face's normal force, its two shears, its twist and its two bending moments, and their least and
+      // greatest over a step's substeps (`stepPeaks`) are the face's own. (Without the turn it held a rafter on its wall
+      // plate to one turn and wrenched them round to it.)
+      const toA = conjugate(bodyA.rotation),
+        face = basisQuat(rotate(toA, f.normal), rotate(toA, f.u)),
+        frameB = multiplyQuat(multiplyQuat(conjugate(bodyB.rotation), bodyA.rotation), face);
       joint = physics.addJoint(bodyA, bodyB, {
         type: 'fixed',
         anchorA: local(bodyA, f.point),
         anchorB: local(bodyB, f.point),
+        frameA: face,
+        frameB,
         softness: { hertz, damping, angular: { hertz: angular, damping } },
       });
+    }
     const qa = conjugate(bodyA.rotation);
     const scaled: StructuralMaterial =
       strength === 1
@@ -1062,6 +1187,7 @@ export class StructureSolver implements Solver<StructureParams> {
       torsion: section.torsion,
       sectioned: f.section !== undefined,
       local: { normal: rotate(qa, f.normal), u: rotate(qa, f.u), v: rotate(qa, f.v) },
+      ...(slip ? { slip } : {}),
     };
   }
 
@@ -1070,18 +1196,21 @@ export class StructureSolver implements Solver<StructureParams> {
     params: StructureParams,
     faces: { a: number; b: number; point: Vec3; normal: Vec3; sizeU: number; sizeV: number }[],
   ): void {
-    const covered = new Map<string, number>();
+    // Each face's covered area and the area moment of its covered parts (the interfaces on it, which do not overlap), so its
+    // open part's area and centroid are the whole face's less theirs.
+    const covered = new Map<string, { area: number; moment: Vec3 }>();
     const faceKey = (element: number, normal: readonly number[]) =>
       `${element}:${Math.round(normal[0]!)},${Math.round(normal[1]!)},${Math.round(normal[2]!)}`;
+    const cover = (key: string, area: number, point: Vec3) => {
+      const c = covered.get(key) ?? { area: 0, moment: [0, 0, 0] as Vec3 };
+      covered.set(key, { area: c.area + area, moment: add(c.moment, scale(point, area)) });
+    };
     for (const f of faces) {
       const area = f.sizeU * f.sizeV;
-      if (f.a >= 0) {
-        const qa = conjugate(params.elements[f.a]!.rotation ?? IDENTITY);
-        covered.set(faceKey(f.a, rotate(qa, f.normal)), (covered.get(faceKey(f.a, rotate(qa, f.normal))) ?? 0) + area);
-      }
-      const qb = conjugate(params.elements[f.b]!.rotation ?? IDENTITY),
-        nb = rotate(qb, scale(f.normal, -1));
-      covered.set(faceKey(f.b, nb), (covered.get(faceKey(f.b, nb)) ?? 0) + area);
+      if (f.a >= 0)
+        cover(faceKey(f.a, rotate(conjugate(params.elements[f.a]!.rotation ?? IDENTITY), f.normal)), area, f.point);
+      const qb = conjugate(params.elements[f.b]!.rotation ?? IDENTITY);
+      cover(faceKey(f.b, rotate(qb, scale(f.normal, -1))), area, f.point);
     }
     // Each element's box in the world (a turned one by its bounding cube), for the line of sight out of a face.
     const boxes = params.elements.map((e) => {
@@ -1112,7 +1241,8 @@ export class StructureSolver implements Solver<StructureParams> {
           const o = centre[k]!,
             d = normal[k]!;
           if (d === 0) {
-            if (o <= b[k]! || o >= b[k + 3]!) far = -1;
+            // A ray along a box's face or edge meets it: one along the joint between two touching units meets both.
+            if (o < b[k]! || o > b[k + 3]!) far = -1;
           } else {
             const t0 = (b[k]! - o) / d,
               t1 = (b[k + 3]! - o) / d;
@@ -1137,10 +1267,13 @@ export class StructureSolver implements Solver<StructureParams> {
           const i1 = (k + 1) % 3,
             i2 = (k + 2) % 3,
             whole = 4 * e.halfExtents[i1]! * e.halfExtents[i2]!,
-            open = whole - (covered.get(faceKey(i, normal)) ?? 0);
+            hidden = covered.get(faceKey(i, normal)),
+            open = whole - (hidden?.area ?? 0);
           if (!(open > 1e-6 * whole)) continue;
-          const local = scale(normal, e.halfExtents[k]!),
-            centre = add(e.position, rotate(q, local)),
+          // The open part's centroid: where the air loads it, and where its line of sight and room are judged from.
+          const middle = add(e.position, rotate(q, scale(normal, e.halfExtents[k]!))),
+            centre = hidden ? scale(sub(scale(middle, whole), hidden.moment), 1 / open) : middle,
+            local = rotate(conjugate(q), sub(centre, e.position)),
             world = rotate(q, normal);
           if (outside(i, centre, world)) this.faceRows.push({ element: i, local, normal, area: open, inside: false });
           else if (room && inRoom(add(centre, scale(world, 0.01))))
@@ -1393,7 +1526,6 @@ export class StructureSolver implements Solver<StructureParams> {
         // Bending about u varies the stress along v: the rectangle's modulus sizeU sizeV^2 / 6; about v, sizeV sizeU^2 / 6.
         bending = Math.abs(dot(torque, u)) / it.elastic[0] + Math.abs(dot(torque, v)) / it.elastic[1],
         edge = compression - bending,
-        peak = compression + bending,
         m = it.material;
       w[at + 1] = compression;
       w[at + 2] = shear + torsion;
@@ -1411,26 +1543,48 @@ export class StructureSolver implements Solver<StructureParams> {
         // The hinge's plastic rotation: its turn less the elastic turn its moment holds.
         const plasticTurn = Math.max(0, this.hingeTurn(it, at, w) - moment / it.turning);
         if (w[at] === HINGE && plasticTurn > (m.rotationCapacity ?? 0.1)) this.fail(i, BROKEN, 'broken');
-        else if (-compression > m.tensile) this.fail(i, CRACKED, 'cracked');
+        else if (it.slip) {
+          // A slipping fastener holds its strength (its joint's caps) and parts once slipped or pulled out its capacity.
+          const bodyB = this.elementBodies[it.b]!,
+            gap = sub(
+              add(bodyB.position, rotate(bodyB.rotation, it.slip.anchorB)),
+              add(bodyA.position, rotate(bodyA.rotation, it.slip.anchorA)),
+            ),
+            opening = dot(gap, n),
+            across = Math.sqrt(Math.max(0, dot(gap, gap) - opening * opening));
+          if (opening > it.slip.capacity) this.fail(i, CRACKED, 'cracked');
+          else if (across > it.slip.capacity) this.fail(i, SLID, 'slid');
+        } else if (-compression > m.tensile) this.fail(i, CRACKED, 'cracked');
         // A section (a bolt, a stiffener's web) shears through once its shear passes the steel's shear strength.
         else if (it.sectioned && shear + torsion > m.cohesion) this.fail(i, SLID, 'slid');
         continue;
       }
+      // A brittle face is judged on its joint's least and greatest loads over the step, each a mean over a quarter of it, in
+      // the face's own axes: its most tensile and most compressive normal stress, and its greatest shear, twist and bending,
+      // each its worst in the step (a load ringing slower than about 60 Hz reads at its peak, where the step's mean halves
+      // a ring of the step's own length, and a joint's dashpot spike as a blow strikes is spread over its quarter).
+      const peaks = it.joint.stepPeaks,
+        worst = (k: number) => Math.max(Math.abs(peaks.low[k]!), Math.abs(peaks.high[k]!)),
+        pulled = peaks.low[0]! / it.area,
+        pressed = peaks.high[0]! / it.area,
+        sheared = Math.hypot(worst(1), worst(2)) / it.shearArea + worst(3) / it.torsion,
+        bent = worst(4) / it.elastic[0] + worst(5) / it.elastic[1];
       if (m.bending !== undefined) {
         // A member that bends (timber): tension with bending (EN 1995-1-1 6.2.3) cracks it; compression with bending
         // (6.2.4, (sigma_c / f_c)^2 + sigma_m / f_m) breaks it, cracked where the bending's share is the larger, crushed
         // where the push's is. Its edges alone say nothing: its pressed side yields, so it holds f_m, past f_t and f_c.
-        const pulled = compression < 0,
-          axial = pulled ? -compression / m.tensile : (compression / m.compressive) ** 2,
-          bent = bending / m.bending,
-          cracks = pulled || bent >= axial;
-        if (axial + bent >= 1) this.fail(i, cracks ? CRACKED : CRUSHED, cracks ? 'cracked' : 'crushed');
-        else if (shear + torsion > m.cohesion + m.friction * Math.max(0, compression)) this.fail(i, SLID, 'slid');
+        const tension = pulled < 0 ? -pulled / m.tensile : 0,
+          push = (Math.max(0, pressed) / m.compressive) ** 2,
+          bending = bent / m.bending,
+          cracks = tension > 0 || bending >= push;
+        if (Math.max(tension, push) + bending >= 1)
+          this.fail(i, cracks ? CRACKED : CRUSHED, cracks ? 'cracked' : 'crushed');
+        else if (sheared > m.cohesion + m.friction * Math.max(0, pulled)) this.fail(i, SLID, 'slid');
         continue;
       }
-      if (-edge > m.tensile) this.fail(i, CRACKED, 'cracked');
-      else if (shear + torsion > m.cohesion + m.friction * Math.max(0, compression)) this.fail(i, SLID, 'slid');
-      else if (peak > m.compressive) this.fail(i, CRUSHED, 'crushed');
+      if (bent - pulled > m.tensile) this.fail(i, CRACKED, 'cracked');
+      else if (sheared > m.cohesion + m.friction * Math.max(0, pulled)) this.fail(i, SLID, 'slid');
+      else if (pressed + bent > m.compressive) this.fail(i, CRUSHED, 'crushed');
     }
     // A pane breaks when the push its frame holds it against, along the vent's normal, passes its breaking pressure over its
     // area; it lets go of its frame and its vent opens.

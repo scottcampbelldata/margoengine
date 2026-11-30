@@ -6,6 +6,7 @@ import test from 'node:test';
 import { Physics } from '../../dist/index.js';
 import {
   brickHouse,
+  brickHouseConnections,
   brickHouseEnclosure,
   STRUCTURAL_MATERIALS,
   STRUCTURE_ENVELOPE_WORDS,
@@ -31,7 +32,14 @@ function house(glazing) {
     enclosure = brickHouseEnclosure(options),
     structure = new StructureSolver('house'),
     world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
-      .add(structure, { physics, elements, ground: 0, enclosure, envelope: 3 })
+      .add(structure, {
+        physics,
+        elements,
+        connections: brickHouseConnections(options),
+        ground: 0,
+        enclosure,
+        envelope: 3,
+      })
       .add(new RigidSolver(), { physics });
   return { physics, structure, world, elements, enclosure };
 }

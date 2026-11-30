@@ -82,7 +82,10 @@ test('a plate strip resting on its bearings collapses at 8 M_p / L^2', () => {
 });
 
 test('a built-in plate strip collapses at 16 M_p / L^2, the ends yielding first', () => {
-  // Four elements, so the joints share the moments as a continuous beam does (ends qL^2/12, middle qL^2/24).
+  // Four elements: the mechanism (both ends and the middle hinged) forms at the closed-form load. Four rigid links share the
+  // moments with the ends and the middle equal (k c / 2a each, the discrete chain's own solution), so which of them yields
+  // first is rounding there: the order is checked on eight, whose ends carry about twice the middle's moment, as the
+  // continuous beam's qL^2/12 and qL^2/24.
   const cover = { ...strip, length: 1.0, opening: 0.9, edges: 'fixed', segments: 4 },
     capacity = hatchCoverCapacity(cover, 9.81),
     rate = 100000,
@@ -92,22 +95,39 @@ test('a built-in plate strip collapses at 16 M_p / L^2, the ends yielding first'
       // The strip's joints at -L/4, 0 and L/4, then the two built-in ends.
       mid = span[1],
       ends = [span[3], span[4]];
-    let endsAt = null,
-      now = 0;
     const t = run(world, 30, () => {
       const f = solver.structure.interfaces;
-      now += 1 / 60;
-      if (endsAt === null && ends.every((i) => f[i].state !== "intact")) endsAt = now;
       return f[mid].state !== 'intact' && ends.every((i) => f[i].state !== 'intact');
     });
     const pressure = rate * (t - SETTLE);
-    assert.ok(endsAt !== null && endsAt < t - 1e-9, `the ends yield before the middle (${endsAt} s, ${t} s, ${rate * (t - SETTLE)} Pa)`);
     assert.ok(
       Math.abs(pressure - capacity.builtIn) < 0.03 * capacity.builtIn,
       `the mechanism formed at ${pressure} Pa against ${capacity.builtIn}`,
     );
   } finally {
     physics.dispose();
+  }
+  const fine = { ...cover, segments: 8 },
+    ramp = make([{ cover: fine, centre: [0, 1, 0], pressure: rampPressure(rate, { from: SETTLE }) }]);
+  try {
+    const span = ramp.solver.joints(0).span,
+      // The joints at -3L/8 ... 3L/8 (the middle the fourth), then the ends.
+      mid = span[3],
+      ends = [span[7], span[8]];
+    let middleThen = null;
+    run(ramp.world, 30, () => {
+      const f = ramp.solver.structure.interfaces;
+      if (ends.every((i) => f[i].state !== 'intact')) middleThen = f[mid];
+      return middleThen !== null;
+    });
+    assert.ok(middleThen !== null, 'the ends yielded');
+    assert.equal(middleThen.state, 'intact', 'the middle has not yet');
+    assert.ok(
+      middleThen.moment < 0.7 * middleThen.plasticMoment,
+      `the middle carries ${middleThen.moment} N m of its ${middleThen.plasticMoment} as the ends hinge`,
+    );
+  } finally {
+    ramp.physics.dispose();
   }
 });
 
@@ -220,7 +240,15 @@ test('a cover that gives way opens the hold through the hull opening on its row'
         mesh,
         compartments: [{ mesh, permeability: 1 }],
         openings: [
-          { from: 0, to: 'outside', centre: [0, -size, 0], normal: [0, -1, 0], width: 0.02, height: 0.02, girderJoint: 0 },
+          {
+            from: 0,
+            to: 'outside',
+            centre: [0, -size, 0],
+            normal: [0, -1, 0],
+            width: 0.02,
+            height: 0.02,
+            girderJoint: 0,
+          },
         ],
       },
     ],
@@ -232,7 +260,8 @@ test('a cover that gives way opens the hold through the hull opening on its row'
     rollDamping: false,
   });
   world.couple(['rigid', covers.id, hull.id], 'staggered');
-  const opening = () => regionWords(world.memory, world.fields.port(HULL_BREACHES_FIELD.name).region).slice(1, 1 + HULL_BREACH_WORDS);
+  const opening = () =>
+    regionWords(world.memory, world.fields.port(HULL_BREACHES_FIELD.name).region).slice(1, 1 + HULL_BREACH_WORDS);
   try {
     world.advance(30);
     assert.equal(covers.read(0).broken, false);
@@ -343,13 +372,19 @@ test('a hatch cover meets the coupling harness', () => {
 // with a wake, so the kernel put the resting cover to sleep and the next step woke it again, its contacts handing it
 // kinetic energy (7e-8 J on this strip) that no force made.
 test('a hatch cover at rest under a pressure that does not change falls asleep and stays asleep', () => {
-  const { physics, solver, world } = make([{ cover: { ...strip, edges: 'resting' }, centre: [0, 1, 0], pressure: () => 0 }]),
+  const { physics, solver, world } = make([
+      { cover: { ...strip, edges: 'resting' }, centre: [0, 1, 0], pressure: () => 0 },
+    ]),
     elements = solver.structure.bodies.filter((b) => b.type === 'dynamic');
   try {
     let asleep = 0;
     for (let frame = 1; frame <= 180; frame++) {
       world.advance(frame);
-      if (asleep) assert.ok(elements.every((b) => b.sleeping), `frame ${frame}: asleep since frame ${asleep}, and still`);
+      if (asleep)
+        assert.ok(
+          elements.every((b) => b.sleeping),
+          `frame ${frame}: asleep since frame ${asleep}, and still`,
+        );
       else if (elements.every((b) => b.sleeping)) asleep = frame;
     }
     assert.ok(asleep > 0, 'the cover falls asleep at rest');

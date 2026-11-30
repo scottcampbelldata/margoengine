@@ -10,7 +10,9 @@ import { BlastSolver, ExplosionSolver, FACE_WORDS, facesField } from '../../dist
 import { GranularFlowSolver } from '../../dist/granular-flow.js';
 import {
   brickHouse,
+  brickHouseConnections,
   masonryWall,
+  nailedJoint,
   STRUCTURAL_MATERIALS,
   StructureSolver,
   STRUCTURE_FACE_WORDS,
@@ -138,6 +140,110 @@ test('a timber post bent by a load at its top cracks at its bending strength, an
   assert.ok(Math.abs(pulled.force - tension) < 0.05 * tension, `parted at ${pulled.force} N against ${tension}`);
 });
 
+test("a nailed joint slips along its load-slip curve: at its nails' slip modulus, then at their strength, parting at 15 mm", () => {
+  // Two timber blocks 0.5 m across, 2 mm apart (no face of their own), the lower fixed, joined by four nails across the gap;
+  // no gravity. Their load-slip curve (Eurocode 5's pair, bilinear): pushed along the joint at its point below the nails'
+  // strength (4 x 0.98 kN) the block slips F / (4 K_ser) and stands; past it, it slides with the joint holding that strength
+  // against the push (its acceleration (F - F_v) / m), and the joint parts once the block has slipped 15 mm, the slip at
+  // which EN 26891's tests take a joint's strength.
+  const nails = nailedJoint(4, 0.05),
+    capacity = nails.material.cohesion * nails.section.area,
+    timber = STRUCTURAL_MATERIALS.timberBaltic,
+    mass = timber.density * 0.125;
+  const push = (share) => {
+    const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 }),
+      structure = new StructureSolver('lap'),
+      elements = [
+        { position: [0, 0.25, 0], halfExtents: [0.25, 0.25, 0.25], material: timber, fixed: true },
+        { position: [0, 0.752, 0], halfExtents: [0.25, 0.25, 0.25], material: timber },
+      ],
+      point = [0, 0.501, 0],
+      world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, 0, 0] })
+        .add(structure, {
+          physics,
+          elements,
+          connections: [{ a: 0, b: 1, point, normal: [0, 1, 0], size: [0.1, 0.1], ...nails }],
+        })
+        .add(new RigidSolver(), { physics });
+    let parted = null,
+      before = 0,
+      last = 0;
+    structure.onFailure((f) => {
+      if (parted === null) parted = { frame, mode: f.mode, slipped: structure.bodies[1].position[0], before };
+    });
+    let frame = 1;
+    world.advance(60);
+    for (frame = 61; frame <= 120 && parted === null; frame++) {
+      const body = structure.bodies[1];
+      // A steady push through the step (forces stay on a body until reset), at the joint's point.
+      body.resetForces().addForceAtPoint([share * capacity, 0, 0], [body.position[0], 0.501, 0]);
+      before = last;
+      last = body.position[0];
+      world.advance(frame);
+    }
+    return { parted, moved: structure.bodies[1].position[0] };
+  };
+  // Below its strength it holds, slipped as its nails' slip modulus says: F / (4 K_ser), 787 N/mm a nail (1.1 mm at 0.9).
+  const stiffness = nails.material.slipModulus * nails.section.area;
+  assert.ok(Math.abs(stiffness / (4 * 786.7e3) - 1) < 1e-3, `four nails' slip modulus ${stiffness} N/m`);
+  for (const share of [0.5, 0.9]) {
+    const held = push(share),
+      slip = (share * capacity) / stiffness;
+    assert.equal(held.parted, null, `at ${share} of its strength it holds`);
+    assert.ok(Math.abs(held.moved / slip - 1) < 0.05, `slipped ${held.moved} m against ${slip}`);
+  }
+  // Past it, from the knee (its elastic slip at its strength) on to 15 mm at (F - F_v) / m.
+  const slid = push(1.05),
+    knee = capacity / stiffness,
+    expected = Math.sqrt((2 * (0.015 - knee) * mass) / (0.05 * capacity));
+  assert.ok(
+    slid.parted && slid.parted.mode === 'slid',
+    `past it, it slides and parts (${JSON.stringify(slid.parted)})`,
+  );
+  // Judged once a step: it parts at the first step that starts with it slipped past 15 mm.
+  assert.ok(
+    slid.parted.slipped >= 0.015 && slid.parted.before < 0.015,
+    `once slipped ${slid.parted.slipped} m (${slid.parted.before} m the step before)`,
+  );
+  assert.ok(
+    Math.abs((slid.parted.frame - 60) / 60 - expected) < 1.5 / 60 + 0.1 * expected,
+    `after ${(slid.parted.frame - 60) / 60} s against ${expected} s`,
+  );
+});
+
+test('a member joined at an angle keeps the turn it was built with', () => {
+  // A timber rafter turned 40 degrees about x, its lower end on a fixed block by a connection (a birdsmouth's seat): its
+  // joint holds the two at their built turn, so under no load it does not move. (A fixed joint with no frames held them to
+  // one turn and wrenched the rafter round toward the block's.)
+  const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: 1 / 60 }),
+    pitch = (40 * Math.PI) / 180,
+    rotation = [-Math.sin(pitch / 2), 0, 0, Math.cos(pitch / 2)],
+    timber = STRUCTURAL_MATERIALS.timberBaltic,
+    elements = [
+      { position: [0, -0.05, 0], halfExtents: [0.1, 0.05, 0.1], material: timber, fixed: true },
+      {
+        // Its underside's lower edge at the block's top middle, rising along +z.
+        position: [0, 0.6 * Math.sin(pitch) + 0.05 * Math.cos(pitch), 0.6 * Math.cos(pitch) - 0.05 * Math.sin(pitch)],
+        halfExtents: [0.025, 0.05, 0.6],
+        rotation,
+        material: timber,
+      },
+    ],
+    structure = new StructureSolver('seat'),
+    world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, 0, 0] })
+      .add(structure, {
+        physics,
+        elements,
+        connections: [{ a: 0, b: 1, point: [0, 0, 0], normal: [0, 1, 0], size: [0.05, 0.05] }],
+      })
+      .add(new RigidSolver(), { physics });
+  world.advance(120);
+  const q = structure.bodies[1].rotation,
+    turned = 2 * Math.asin(Math.min(1, Math.hypot(q[0] - rotation[0], q[1], q[2], q[3] - rotation[3]) / 2));
+  assert.ok(turned < 1e-6, `it turned ${turned} rad`);
+  assert.equal(structure.damage, 0);
+});
+
 test('the exposed faces are published for the blast, and the world seeks bit for bit', () => {
   const { structure, world } = make(column(3, [1, 1, 0.5], STRUCTURAL_MATERIALS.brickLime));
   world.advance(1);
@@ -169,7 +275,8 @@ function blasted(d, rate = { num: 60, den: 1 }) {
 test("FIRE-04's blast loads the wall through the faces it publishes: close, it breaks and falls; far, it stands", () => {
   // Far is where the wave's positive impulse on the wall's front is under 0.8 of the impulse that cracks it (the cantilever's
   // modes, as the short-pulse test below takes it): below the impulsive limit it stands whatever the pressure. 100 kg at
-  // 150 m puts 45 Pa s on it, four times that limit, and a free-standing wall goes over there.
+  // 150 m puts 45 Pa s on it, five times that limit, and a free-standing wall goes over there; 800 m puts 7.1 Pa s, 0.86 of
+  // it, so far is 1000 m.
   const brick = STRUCTURAL_MATERIALS.brickLime;
   let lo = 0,
     hi = 50;
@@ -182,7 +289,7 @@ test("FIRE-04's blast loads the wall through the faces it publishes: close, it b
   assert.equal(new StructureSolver('house').facesField.kind, facesField('house').kind);
   for (const [d, falls] of [
     [5, true],
-    [800, false],
+    [1000, false],
   ]) {
     const { structure, blast, world } = blasted(d),
       start = structure.bodies.map((b) => [...b.position]);
@@ -194,8 +301,8 @@ test("FIRE-04's blast loads the wall through the faces it publishes: close, it b
     for (let k = 0, i = 0; k < built.length; k += FACE_WORDS, i++) if (built[k + 6] < -0.99) toward.push(i);
     const area = toward.reduce((sum, i) => sum + built[i * FACE_WORDS + 7], 0);
     let impulse = 0;
-    // The wave reaches 800 m at about 3.6 s.
-    for (let f = 2; f <= (falls ? 150 : 300); f++) {
+    // The wave reaches 1000 m at about 4.2 s.
+    for (let f = 2; f <= (falls ? 150 : 330); f++) {
       world.advance(f);
       impulse = Math.max(impulse, toward.reduce((sum, i) => sum + blast.faceLoad(i)[1], 0) / area);
     }
@@ -232,7 +339,8 @@ function buriedNear(d) {
     structure = new StructureSolver('house'),
     source = new ExplosionSolver('charge'),
     blast = new BlastSolver(source.explosionsField, 'blast', { faces: structure.facesField }),
-    elements = brickHouse({ centre: [0, 0, 0], width: 5, depth: 4, storeys: 1, openings: false });
+    house = { centre: [0, 0, 0], width: 5, depth: 4, storeys: 1, openings: false },
+    elements = brickHouse(house);
   physics.addBody(null, {
     type: 'fixed',
     position: [0, -0.5, 0],
@@ -240,7 +348,7 @@ function buriedNear(d) {
   });
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
     .add(source, { charges: [{ position: [-d, -20, 0], time: 1.2, mass: 20_000, depth: 20 }] })
-    .add(structure, { physics, elements, ground: 0, blastFrom: [-d, 0] })
+    .add(structure, { physics, elements, connections: brickHouseConnections(house), ground: 0, blastFrom: [-d, 0] })
     .add(new RigidSolver(), { physics })
     .add(blast, { physics })
     .couple(['blast', 'rigid'], 'staggered');
@@ -377,19 +485,25 @@ test('mud against a wall pushes each wetted face by its weight, rho g (d - y), a
 });
 
 test('a brick house stands under its own weight for 4 s with no interface failed', () => {
-  // The floors bear on wall plates, the roof on its wall plates and each window has a lintel, as a house is built: under its
-  // own weight nothing cracks. (Joists and boards glued end on to the walls' faces, a roof bearing straight on the bricks and
-  // a unit bridging each window head on a few centimetres cracked 256 interfaces as the checks began at 1 s.)
+  // The floors bear on wall plates, each window has a lintel, the walls are bonded at their corners and the pitched roof
+  // stands on its wall plates, trusses and gables by nailed joints, as a house is built: under its own weight nothing
+  // cracks. (Joists and boards glued end on to the walls' faces, a roof bearing straight on the bricks and a unit bridging
+  // each window head on a few centimetres cracked 256 interfaces as the checks began at 1 s; the roof's nailed joints made
+  // as glued faces cracked 107 under the rafters' moments; walls laid from one end only bonded their far corners by
+  // 75 mm, and the gables' purlin pads on a sliver of the course below, 20 more; and joints held to 480 Hz, five times
+  // softer than the brick, settled the gabled end walls against the long walls until 63 quoin joints cracked; with no spine
+  // wall the long walls' heads spread under the roof's couples and their top quoins cracked at their bond.)
   const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
   physics.addBody(null, {
     type: 'fixed',
     position: [0, -0.5, 0],
     colliders: { shape: 'box', halfExtents: [50, 0.5, 50] },
   });
-  const elements = brickHouse({ centre: [0, 0, 0] }),
+  const house = { centre: [0, 0, 0] },
+    elements = brickHouse(house),
     structure = new StructureSolver('house'),
     world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
-      .add(structure, { physics, elements, ground: 0 })
+      .add(structure, { physics, elements, connections: brickHouseConnections(house), ground: 0 })
       .add(new RigidSolver(), { physics }),
     failures = [];
   structure.onFailure((f) => failures.push(f));
@@ -404,9 +518,9 @@ test('a brick house stands under its own weight for 4 s with no interface failed
 /**
  * The peak tension at the base edge of a free-standing cantilever wall (H, t, E, rho) struck by a uniform impulse `i` (Pa s)
  * over its face: modal superposition of the Euler-Bernoulli cantilever's first seven modes (each struck as Y_n = i P_n / (M_n
- * w_dn) e^(-zeta_n w_n t) sin(w_dn t)), damped as the springs' solve is (a ratio zeta of critical at the first mode, stiffness
- * proportional: zeta_n = zeta w_n / w_1), the base moment sum_n w_n^2 Y_n int m phi_n x dx, its edge 6 M / t^2 less the
- * wall's weight rho g H.
+ * w_dn) e^(-zeta w_n t) sin(w_dn t)), each damped at the same ratio `zeta` of critical, as modal analysis takes a structure's
+ * damping (A. K. Chopra, Dynamics of Structures, ch. 11: a damping ratio for each mode, 2 to 7 percent for masonry), the
+ * base moment sum_n w_n^2 Y_n int m phi_n x dx, its edge 6 M / t^2 less the wall's weight rho g H.
  */
 function cantileverEdge(i, { H, t, E, rho, zeta = 0.05 }) {
   const m = rho * t,
@@ -437,10 +551,9 @@ function cantileverEdge(i, { H, t, E, rho, zeta = 0.05 }) {
     const time = k * 1e-5;
     let M = 0;
     for (const md of modes) {
-      const z = (zeta * md.w) / modes[0].w;
-      if (z >= 1) continue;
-      const wd = md.w * Math.sqrt(1 - z * z);
-      M += md.w * md.w * ((i * md.load) / md.mass / wd) * Math.exp(-z * md.w * time) * Math.sin(wd * time) * md.moment;
+      const wd = md.w * Math.sqrt(1 - zeta * zeta);
+      M +=
+        md.w * md.w * ((i * md.load) / md.mass / wd) * Math.exp(-zeta * md.w * time) * Math.sin(wd * time) * md.moment;
     }
     peak = Math.max(peak, (6 * Math.abs(M)) / (t * t) - rho * 9.81 * H);
   }
@@ -450,10 +563,12 @@ function cantileverEdge(i, { H, t, E, rho, zeta = 0.05 }) {
 test("a brick wall struck by a short pulse stands below the impulse that cracks it and cracks above it, as the cantilever's modes say", () => {
   // A 0.225 m brick-in-lime wall 2.7 m tall and 3 m long on the ground, its own weight its precompression, struck at 1.2 s by
   // a uniform impulse delivered at once (the impulsive limit of a short pulse). The reference is the Euler-Bernoulli
-  // cantilever's modal response (seven modes, 5 percent damping): its base edge passes f_t + rho g H at about 11.5 Pa s.
-  // The wall of nine courses stands at 0.8 of it and cracks at 1.25: within the band its nine courses leave (they carry
-  // the first modes to within 1 percent and cut the continuum's higher ones, which add to the base moment). Its joints
-  // step at the structure's own substep rate; held to the world's 4 substeps (60 Hz joints) the wall stayed whole at 1.25.
+  // cantilever's modal response (seven modes, each damped 5 percent): its base edge passes f_t + rho g H at about 8.3 Pa s.
+  // The wall of nine courses, its faces judged at their worst over a quarter of the step, reads its base within 3 percent
+  // of it (23.3 against 23.9 kPa of edge a pascal second) and stands at 0.8 of it and cracks at 1.25. Its joints step at the
+  // structure's own substep rate; held to the world's 4 substeps (60 Hz joints) the wall stayed whole at 1.25. (Damped in
+  // proportion to stiffness, 5 percent at the first mode and 31 at the second, the reference read 11.5 Pa s, and the wall
+  // matched it only while its faces were judged on the step's mean, which halved the second mode the same way.)
   const brick = STRUCTURAL_MATERIALS.brickLime,
     wall = { H: 2.7, t: 0.225, E: brick.youngs, rho: brick.density };
   let lo = 0,

@@ -17,9 +17,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   so Ca's front wall (19 kPa peak, +193 Pa s) stood by under-reading. With the loads right, the model house is weaker
   than a real pre-war house: its 6 m end walls are held only at their two edges by unbonded corners, and its flat roof
   deck is light and ties nothing.
-- **Fix (in progress):** a pre-war house built to its period's sources: a pitched plain-tile roof on rafters, purlins and
-  gables, ceiling joists tying the wall plates, bonded toothed quoins, floor joists bearing on the walls, and timber
-  judged in bending against its bending strength; then the five category runs again.
+- **Fix (in progress):** `brickHouse` is now built to its period's sources (2026-11-30): bonded quoins, a half-brick
+  spine wall, a plain-tile roof on rafters, purlins, king-post trusses and gables, closed rafter couples, nailed joints that
+  slip at their Eurocode 5 strength, and timber judged in bending at its bending strength. It stands under its own weight
+  with no face failed, and its roof stands under Ca's roof pulse. The five category runs on it are still to be made; a
+  preliminary run on an earlier version of it cracked 62 percent of the faces at D (K 56) by 0.8 s after the charge, so
+  the category check may yet find the blast loading too destructive at the far categories.
 
 ### Open 2026-11-30: storm-light draws white from dusk on: its cloud deck and weather are overbright on a lux-scale night (KB-SKY-STORMWHITE1, sky volumetric clouds and weather; found by lane A)
 

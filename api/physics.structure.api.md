@@ -19,7 +19,10 @@ export interface BrickHouseOptions {
     readonly unit?: readonly [number, number];
     readonly masonry?: StructuralMaterial;
     readonly timber?: StructuralMaterial;
+    readonly pitch?: number;
+    readonly covering?: StructuralMaterial;
     readonly segment?: number;
+    readonly memberPieces?: number;
 }
 
 export interface DeckWaterGrid {
@@ -151,6 +154,8 @@ export interface MasonryWallOptions {
     readonly unit?: readonly [number, number];
     readonly bond?: 'running' | 'stack';
     readonly openings?: readonly WallOpening[];
+    readonly toothing?: WallToothing;
+    readonly whole?: readonly (readonly [number, number])[];
     readonly material?: StructuralMaterial;
 }
 
@@ -217,6 +222,8 @@ export interface StructuralMaterial {
     readonly compressive: number;
     readonly yield?: number;
     readonly rotationCapacity?: number;
+    readonly slip?: number;
+    readonly slipModulus?: number;
     readonly glazing?: {
         readonly breaks: number;
     };
@@ -320,7 +327,15 @@ export interface WallOpening {
     readonly top: number;
 }
 
+export interface WallToothing {
+    readonly start?: number;
+    readonly end?: number;
+    readonly courses: 'even' | 'odd';
+}
+
 export function brickHouse(options: BrickHouseOptions): StructuralElement[];
+
+export function brickHouseConnections(options: BrickHouseOptions): StructuralConnection[];
 
 export function brickHouseEnclosure(options: BrickHouseOptions): StructureEnclosure;
 
@@ -335,6 +350,11 @@ export function headPressure(head: number, density?: number, gravity?: number): 
 export function invalidStructure(message: string): MargoError;
 
 export function masonryWall(options: MasonryWallOptions): StructuralElement[];
+
+export function nailedJoint(n: number, lever: number): {
+    material: StructuralMaterial;
+    section: StructuralSection;
+};
 
 export function rampPressure(rate: number, options?: {
     readonly start?: number;

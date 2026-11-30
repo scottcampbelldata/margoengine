@@ -1,5 +1,6 @@
 // Structural collapse against measured house damage (BREAK-02 with FIRE-04): a pre-war British two-storey brick house
-// (`brickHouse`) at Jarrett's (1968) category distances R = K W^(1/3) / (1 + (3175 / W)^2)^(1/6) from a 250 kg charge, loaded
+// (`brickHouse`, pitched and tiled, its room filling through its windows as their panes break) at Jarrett's (1968) category
+// distances R = K W^(1/3) / (1 + (3175 / W)^2)^(1/6) from a 250 kg charge, loaded
 // face by face by FIRE-04's BlastSolver through the faces it publishes, for 7 s (the charge at 1.2 s). Jarrett's categories,
 // from the house damage of UK bombing (as the UK Explosives Storage and Transport Committee restates them):
 //   A, K 3.8:  almost completely demolished (over 75 percent of the external brickwork destroyed);
@@ -7,7 +8,7 @@
 //   Cb, K 9.6: uninhabitable; partial or total collapse of the roof, partial demolition of one or two external walls;
 //   Ca, K 28:  uninhabitable but repairable; minor structural damage, the walls and roof standing;
 //   D, K 56:   habitable after repair; ceilings, tiles and glazing damaged.
-// Each house runs in its own worker thread, the five at once: a house is 1,204 bodies.
+// Each house runs in its own worker thread, the five at once: a house is 1,940 bodies.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
@@ -18,7 +19,7 @@ const FRAMES = 420;
 async function house(K) {
   const [
     { Physics },
-    { brickHouse, StructureSolver },
+    { brickHouse, brickHouseConnections, brickHouseEnclosure, StructureSolver },
     { BlastSolver, ExplosionSolver },
     { PhysicsWorld, RigidSolver },
   ] = await Promise.all([
@@ -40,10 +41,18 @@ async function house(K) {
     charge = [-R - 4, 0.5, 0],
     structure = new StructureSolver('house'),
     source = new ExplosionSolver('charge'),
-    blast = new BlastSolver(source.explosionsField, 'blast', { faces: structure.facesField }),
+    // The blast fills the house's room through its windows as their panes break (UFC 3-340-02's leakage).
+    blast = new BlastSolver(source.explosionsField, 'blast', { faces: structure.facesField, rooms: true }),
     world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
       .add(source, { charges: [{ position: charge, time: 1.2, mass: W }] })
-      .add(structure, { physics, elements, ground: 0, blastFrom: [charge[0], charge[2]] })
+      .add(structure, {
+        physics,
+        elements,
+        connections: brickHouseConnections({ centre: [0, 0, 0] }),
+        ground: 0,
+        blastFrom: [charge[0], charge[2]],
+        enclosure: brickHouseEnclosure({ centre: [0, 0, 0] }),
+      })
       .add(new RigidSolver(), { physics })
       .add(blast, { physics })
       .couple(['blast', 'rigid'], 'staggered');
