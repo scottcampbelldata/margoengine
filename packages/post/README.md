@@ -991,7 +991,10 @@ small gaps where an object meets the ground. Options: `distance` (0.4), `thickne
 (true), `ambient` (none). It sees only what is on screen. A contact takes away only the light it blocks: none on a surface
 turned from the light (its normal rebuilt from the depth), and given `ambient`, the sky's diffuse light on the ground as
 `Sky.irradiance()` gives it (a number, or a function returning it each frame), only the light's direct share,
-`contactLightShare(I, cos, ambient)` = I cos / pi over that plus `ambient`, so under an overcast a contact hardly shows. A depth texel holds one depth
+`contactLightShare(I, cos, ambient)` = I cos / pi over that plus `ambient`, so under an overcast a contact hardly shows.
+Without `ambient` a surface facing the light is taken as lit as on a clear day, `CONTACT_CLEAR_SHARE` (0.85) of its
+light direct (the clear-sky diffuse fraction of about 0.15, Erbs, Klein and Duffie 1982), so the example below still
+darkens contacts by 0.85 of `strength` in a sunlit scene. A depth texel holds one depth
 for its whole pixel, so a hit needs the ray behind the depth by more than 1.5 pixels' worth of the surface's depth change;
 without that, lit slopes shadowed themselves in a dither pattern. Contacts thinner than that are not drawn.
 

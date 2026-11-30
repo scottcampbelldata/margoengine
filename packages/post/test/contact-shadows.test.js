@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ContactShadows, contactLightShare } from '@margoengine/post/contact-shadows';
+import { CONTACT_CLEAR_SHARE, ContactShadows, contactLightShare } from '@margoengine/post/contact-shadows';
 
 test('ContactShadows checks its options and needs a stack', () => {
   for (const bad of [{ distance: 0 }, { thickness: -1 }, { strength: 2 }, { steps: 0 }, { steps: 65 }, { steps: 1.5 }])
@@ -20,10 +20,13 @@ test("a contact takes away only the light's direct share: none on a face turned 
   assert.equal(contactLightShare(0.034, -0.3, 0.4), 0, 'a face turned from the light has no direct light to lose');
   assert.equal(contactLightShare(0.034, 0, 0.4), 0);
   assert.ok(contactLightShare(0.034, 0.9, 0.4) < 0.03, 'under the overcast a contact hardly shows');
-  // A clear low sun on level ground: about half the light is direct; with no ambient known, all of it.
+  // A clear low sun on level ground: about half the light is direct; with no ambient known, a clear day's direct share
+  // (Erbs, Klein and Duffie 1982: diffuse about 0.15 of the global light under a clear sky), so the default still shows.
   const clear = contactLightShare(5, Math.sin((16 * Math.PI) / 180), 0.4);
   assert.ok(clear > 0.45 && clear < 0.6, String(clear));
-  assert.equal(contactLightShare(5, 0.5), 1);
+  assert.equal(contactLightShare(5, 0.5), CONTACT_CLEAR_SHARE);
+  assert.equal(CONTACT_CLEAR_SHARE, 0.85);
+  assert.equal(contactLightShare(5, -0.5), 0);
   // It falls as the ambient rises.
   assert.ok(contactLightShare(5, 0.5, 0.1) > contactLightShare(5, 0.5, 1) && contactLightShare(5, 0.5, 1) > contactLightShare(5, 0.5, 10));
   for (const ambient of [-1, Number.NaN, Infinity]) assert.throws(() => new ContactShadows({ ambient }), RangeError);

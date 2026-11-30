@@ -6,6 +6,8 @@
 import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin } from "@margoengine/core/extension";
 
+export const CONTACT_CLEAR_SHARE = 0.85;
+
 export class ContactShadows implements EnginePlugin {
     readonly options: ContactShadowsOptions;
     readonly name = "contact-shadows";

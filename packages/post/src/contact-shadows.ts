@@ -37,7 +37,8 @@ export interface ContactShadowsOptions {
    * The diffuse light on the ground, as `Sky.irradiance()` of @margoengine/sky gives it (irradiance over pi in the engine
    * light's units, a luminance), or a function returning it each frame (undefined: not yet known). Given, a contact
    * removes only the light's direct share of each pixel, I cos / pi over that plus this, so under an overcast whose sky
-   * outshines the sun a contact hardly shows. Left out, a lit pixel counts as lit by the light alone. 0 or more.
+   * outshines the sun a contact hardly shows. Left out, a pixel turned toward the light is taken as lit as on a clear
+   * day: {@link CONTACT_CLEAR_SHARE} of its light direct. 0 or more.
    */
   ambient?: number | (() => number | undefined);
   /** March steps per pixel, 1 to 64. Default 16. */
@@ -71,7 +72,7 @@ struct U {view:mat4x4f,inverse:mat4x4f,light:vec4f,march:vec4f,share:vec4f}
   if(dot(normal,eye.xyz/eye.w-world)<0){normal=-normal;}
   let facing=dot(normalize(normal),u.light.xyz);
   let direct=u.share.x*max(facing,0.0)/3.14159265;
-  let share=select(select(0.0,1.0,facing>0),direct/max(direct+u.share.y,1e-12),u.share.y>=0);
+  let share=select(select(0.0,${CONTACT_CLEAR_SHARE},facing>0),direct/max(direct+u.share.y,1e-12),u.share.y>=0);
   if(share>0){
   let step=u.light.xyz*u.march.x/u.march.w;
   let shift=fract(52.9829189*fract(dot(at.xy,vec2f(0.06711056,0.00583715))));
@@ -94,14 +95,23 @@ struct U {view:mat4x4f,inverse:mat4x4f,light:vec4f,march:vec4f,share:vec4f}
 }`;
 
 /**
+ * The direct share of the light on a surface facing the sun on a clear day, the default when no `ambient` is given:
+ * 0.85, the clear-sky diffuse fraction of about 0.15 of the global light (Erbs, Klein and Duffie 1982, "Estimation of
+ * the diffuse radiation fraction for hourly, daily and monthly-average global radiation", Solar Energy 28(4), at a
+ * clearness index above 0.8).
+ */
+export const CONTACT_CLEAR_SHARE = 0.85;
+
+/**
  * The share of a pixel's light a contact can take away: the direct light's, `intensity` times `cosine` (the surface
  * turned toward the light) over pi, over that plus `ambient` (the diffuse light as Sky.irradiance gives it). 0 on a
- * surface turned from the light; 1 on a lit one when the ambient is not known (undefined), as the shader takes it.
+ * surface turned from the light; {@link CONTACT_CLEAR_SHARE} on a lit one when the ambient is not known (undefined), as
+ * the shader takes it.
  * @example contactLightShare(5, 0.27, 0.4); // 0.52: a low sun on level ground under a clear sky
  */
 export function contactLightShare(intensity: number, cosine: number, ambient?: number): number {
   if (!(cosine > 0)) return 0;
-  if (ambient === undefined) return 1;
+  if (ambient === undefined) return CONTACT_CLEAR_SHARE;
   const direct = (Math.max(0, intensity) * cosine) / Math.PI;
   return direct / Math.max(direct + Math.max(0, ambient), 1e-12);
 }
