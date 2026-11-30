@@ -7,7 +7,7 @@
 // scripts/run-with-timeout.mjs.
 import assert from 'node:assert/strict';
 import { openBrowser } from '../../../scripts/browser.js';
-import { legDevice } from '../../../scripts/support/compat-shim.js';
+import { compatRun, legDevice } from '../../../scripts/support/compat-shim.js';
 import { runSuite, watchExit } from '../../../scripts/support/shutdown.mjs';
 import { decodePNG } from '../../../tests/support/png.js';
 
@@ -24,9 +24,12 @@ await runSuite(
     // Each band's mean green over its middle (z within 0.2 m of the band's centre, y 1 to 3 m), then its share; with
     // `partial` also the share of its pixels partly covered (more than a tenth of the way from behind to the card and
     // from the card to behind).
-    const shares = async (samples, coverage, magnify = false, partial = undefined) => {
+    const shares = async (samples, coverage, magnify = false, partial = undefined, stack = false) => {
       assert.deepEqual(
-        await page.evaluate(([s, c, m]) => window.check.show(s, c, undefined, false, m), [samples, coverage, magnify]),
+        await page.evaluate(
+          ([s, c, m, k]) => window.check.show(s, c, undefined, false, m, k),
+          [samples, coverage, magnify, stack],
+        ),
         [],
       );
       bandValues = [];
@@ -105,6 +108,23 @@ await runSuite(
       const cut = await shares(samples, false);
       assert.ok(cut[1] <= 0.03 && cut[3] >= 0.97, `${samples} samples, cut: ${fmt(cut)}`);
       console.log(`${samples} samples: coverage ${fmt(soft)}, cut ${fmt(cut)}`);
+    }
+    // Two layers (KB-SCATTER-A2CLAYERS1): hardware alpha to coverage gave every layer at a pixel the same samples, so two
+    // cards of alpha 128 covered 0.5, as one does, and a far crown was as open as its least open layer. On WebGPU a
+    // coverage ring writes its own mask, a sample covered with chance alpha independently of every other layer's, so
+    // two layers cover 1 - (1 - a)^2: 0.44, 0.75 and 0.94. The WebGL2 layer has no written mask (GLSL ES 3.0 has no
+    // gl_SampleMask) and keeps the hardware's shared samples, recorded in docs/limits.md.
+    {
+      const two = await shares(4, true, false, undefined, true);
+      for (let k = 1; k < ALPHA.length - 1; k++) {
+        const a = ALPHA[k] / 255,
+          want = compatRun() ? a : 1 - (1 - a) ** 2;
+        assert.ok(
+          Math.abs(two[k] - want) <= 0.04,
+          `two layers, 4 samples: band of alpha ${ALPHA[k]} covers ${two[k].toFixed(3)}, want ${want.toFixed(3)} (${fmt(two)})`,
+        );
+      }
+      console.log(`two layers, 4 samples: coverage ${fmt(two)}`);
     }
     // Magnified, a soft texel drawn as coverage made every pixel under it partly covered, a fuzz no leaf edge has: on 4
     // samples Scatter draws it binary a pixel with the chance 1 - (ru + rv) / 2 (about 0.9 here, a texel 0.2 and 0.01 a

@@ -17,6 +17,7 @@ const {
   sampleAlpha,
   writesOneColour,
   edgeFadeShader,
+  maskShader,
 } = await import('../src/maps.ts');
 
 const hash = (x, y) => {
@@ -244,4 +245,58 @@ test('the hashed threshold blended between two scales is uniform again (Wyman an
     }
     for (const b of bins) assert.ok(Math.abs(b / n - 0.1) < 0.006, `f ${f}: ${bins.map((v) => v / n).join(' ')}`);
   }
+});
+
+test('KB-SCATTER-A2CLAYERS1: on WebGPU a coverage ring writes its own sample mask, so layers pass light independently', () => {
+  // Hardware alpha to coverage gave every layer at a pixel the same samples: two layers of 0.5 covered 0.5.
+  const masked = sampleAlpha(texturedFragment(lit, 0.5, normal, 'samples'), 4);
+  assert.match(masked, /^var<private> scatterAlpha:f32=1\.0;var<private> scatterSalt:u32=0u;/);
+  assert.match(masked, /scatterAlpha=surfAlpha;scatterSalt=scatterCell\(i\.uv,suv1,suv2\);/);
+  assert.ok(masked.includes('struct ScatterSamples {@location(0) color:vec4f,@builtin(sample_mask) mask:u32}'));
+  assert.ok(
+    masked.includes(
+      '->ScatterSamples {let c=scatterSampled(i,front);return ScatterSamples(vec4f(c.rgb,scatterAlpha),scatterMask(scatterAlpha,scatterSalt,4u));}',
+    ),
+  );
+  assert.ok(masked.includes('fn scatterMask(a:f32,salt:u32,n:u32)->u32'));
+  // Without a sample count (the WebGL2 layer, which has no written mask) the hardware's alpha to coverage stays.
+  assert.doesNotMatch(sampleAlpha(texturedFragment(lit, 0.5, normal, 'samples')), /sample_mask/);
+  // The mask's rule as written, run on the CPU over every salt: k = floor(a n + u) samples, rotated by r.
+  assert.ok(maskShader.includes('let u=f32(salt&0xfffu)*(1.0/4096.0);let r=(salt>>12u)%n;'));
+  assert.ok(maskShader.includes('let k=min(n,u32(max(0.0,floor(clamp(a,0.0,1.0)*f32(n)+u))));'));
+  assert.ok(maskShader.includes('return ((m<<r)|(m>>(n-r)))&full;'));
+  const mask = (a, salt, n) => {
+      const u = (salt & 0xfff) / 4096,
+        r = (salt >>> 12) % n,
+        k = Math.min(n, Math.max(0, Math.floor(Math.min(1, Math.max(0, a)) * n + u))),
+        full = (1 << n) - 1,
+        m = (1 << k) - 1;
+      return ((m << r) | (m >>> (n - r))) & full;
+    },
+    bits = (m) => m.toString(2).replaceAll('0', '').length;
+  for (const n of [4, 8])
+    for (const a of [0.1, 0.25, 0.5, 0.63, 0.75, 0.9]) {
+      // Each sample's chance over the salts is a; two layers of independent salts cover 1 - (1 - a)^2 of the samples.
+      const salts = [];
+      // 24-bit salts, as `scatterCell` returns, spread over the range.
+      for (let i = 0; i < 4096; i++) salts.push(Math.imul(i, 0x9e3779b1) >>> 8);
+      const each = new Array(n).fill(0);
+      let one = 0;
+      for (const s of salts) {
+        const m = mask(a, s, n);
+        one += bits(m);
+        for (let b = 0; b < n; b++) if (m & (1 << b)) each[b]++;
+      }
+      assert.ok(Math.abs(one / (salts.length * n) - a) < 0.003, `n ${n}, a ${a}: one layer ${one / (salts.length * n)}`);
+      for (const c of each) assert.ok(Math.abs(c / salts.length - a) < 0.02, `n ${n}, a ${a}: a sample ${c / salts.length}`);
+      let two = 0,
+        pairs = 0;
+      for (let i = 0; i < salts.length; i += 3)
+        for (let j = 1; j < salts.length; j += 41) {
+          two += bits(mask(a, salts[i], n) | mask(a, salts[j], n));
+          pairs++;
+        }
+      const want = 1 - (1 - a) ** 2;
+      assert.ok(Math.abs(two / (pairs * n) - want) < 0.01, `n ${n}, a ${a}: two layers ${two / (pairs * n)}, want ${want}`);
+    }
 });

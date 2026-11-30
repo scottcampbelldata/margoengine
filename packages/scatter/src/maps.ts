@@ -876,6 +876,35 @@ fn scatterSharp(uv:vec2f,d1:vec2f,d2:vec2f,a:f32)->f32 {
 `;
 
 /**
+ * WGSL of a coverage ring's own sample mask (KB-SCATTER-A2CLAYERS1). Hardware alpha to coverage turns an alpha into a
+ * fixed set of samples, the same set for every layer at a pixel: measured on the workstation's GPU, two and three
+ * full-screen layers of alpha 0.25, 0.5 and 0.75 at 4 samples cover 0.251, 0.498 and 0.749, as one layer does, where
+ * layers passing light independently cover 1 - (1 - a)^n (0.75 and 0.875 at 0.5). So a far crown, whose texels its
+ * mips average into partial alphas, was as open as its least open layer. `scatterMask(a, salt, n)` covers k of the n
+ * samples, k = floor(a n + u), and rotates that run of k by r: u and r drawn from `salt`, a hash of the texture
+ * coordinate's cell at the pixel's footprint (`scatterCell`), so the mask holds still on the card as it moves and
+ * differs between layers. Each sample is then covered with chance a, independently of every other layer's, so n
+ * layers cover 1 - (1 - a)^n in expectation: Enderton, Sintorn, Shirley and Luebke, "Stochastic Transparency",
+ * I3D 2010 (a random subset of samples a fragment of alpha a, so that coverage multiplies as transmission does,
+ * with a stratified count of samples); the cell hash is the stable pixel-scale hash of Wyman and McGuire ("Hashed
+ * Alpha Testing", I3D 2017).
+ */
+export const maskShader = `
+fn scatterCell(uv:vec2f,d1:vec2f,d2:vec2f)->u32 {
+ let dims=vec2f(textureDimensions(scatterBase));
+ let l=max(0.0,ceil(log2(max(max(length(d1*dims),length(d2*dims)),1e-20))));
+ let cell=bitcast<vec2u>(vec2i(floor(uv*dims/exp2(l))));
+ return u32(scatterPcg(cell+vec2u(u32(l)*0x632be5abu,0x2545f491u))*16777216.0);
+}
+fn scatterMask(a:f32,salt:u32,n:u32)->u32 {
+ let u=f32(salt&0xfffu)*(1.0/4096.0);let r=(salt>>12u)%n;
+ let k=min(n,u32(max(0.0,floor(clamp(a,0.0,1.0)*f32(n)+u))));
+ let full=(1u<<n)-1u;let m=(1u<<k)-1u;
+ return ((m<<r)|(m>>(n-r)))&full;
+}
+`;
+
+/**
  * Edits core's lit fragment stage (already carrying Scatter's other edits) to read the maps: base colour times the
  * material colour, the alpha cut-off, roughness and metalness times the material's, occlusion on the ambient term
  * and the normal map through the cotangent frame. With `edgeFade` a coverage ring's alpha fades by
@@ -905,7 +934,7 @@ export function texturedFragment(
     (coverage === 'hashed'
       ? 'if(surfAlpha<scatterHashed(i.uv)){discard;}'
       : coverage === 'samples'
-        ? 'scatterAlpha=surfAlpha;'
+        ? 'scatterAlpha=surfAlpha;scatterSalt=scatterCell(i.uv,suv1,suv2);'
         : cut > 0
           ? `if(surfBase.a<${cut.toFixed(6)}){discard;}`
           : '') +
@@ -928,11 +957,11 @@ export function texturedFragment(
       ),
     );
   return (
-    (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;\n' : '') +
+    (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\n' : '') +
     head +
     mapsShader(2) +
     (coverage === 'hashed' ? hashedAlphaShader : '') +
-    (coverage === 'samples' ? pcgShader + sharpShader : '') +
+    (coverage === 'samples' ? pcgShader + sharpShader + maskShader : '') +
     (coverage && edgeFade ? edgeKeepShader : '') +
     body.slice(0, open) +
     sample +
@@ -947,10 +976,13 @@ export const writesOneColour = (code: string): boolean => oneColour.test(code);
 /**
  * `code` (a fragment stage writing one colour, `@location(0) vec4f`, edited by `texturedFragment` with 'samples') with
  * the base colour's alpha as its output alpha, for alpha to coverage: the stage is kept whole as a function and
- * wrapped, its colour returned with `scatterAlpha`. Applied last, after every other edit of the stage.
+ * wrapped, its colour returned with `scatterAlpha`. Applied last, after every other edit of the stage. With `mask`, the
+ * target's sample count, the stage writes its own sample mask instead (`maskShader`, KB-SCATTER-A2CLAYERS1), so layers
+ * pass light independently: draw it with alpha to coverage off. Without it, for a target that cannot take a written
+ * mask (the WebGL2 layer), the hardware's alpha to coverage, whose layers share one set of samples.
  * @throws TypeError for a stage of another output (a capture's or a multiple render target's: draw those hashed).
  */
-export function sampleAlpha(code: string): string {
+export function sampleAlpha(code: string, mask?: number): string {
   const head = oneColour.exec(code);
   if (!head) throw typeError('Scatter alpha to coverage needs a fragment stage writing one colour', 'scatter');
   // The inner function's parameters lose their attributes (builtins belong to the entry point only).
@@ -958,7 +990,9 @@ export function sampleAlpha(code: string): string {
     names = params.map((x) => x.split(':')[0].trim());
   return (
     code.replace(head[0], `fn scatterSampled(${params.join(',')})->vec4f {`) +
-    `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {let c=scatterSampled(${names.join(',')});return vec4f(c.rgb,scatterAlpha);}\n`
+    (mask === undefined
+      ? `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {let c=scatterSampled(${names.join(',')});return vec4f(c.rgb,scatterAlpha);}\n`
+      : `\nstruct ScatterSamples {@location(0) color:vec4f,@builtin(sample_mask) mask:u32}\n@fragment fn fragment(${head[1]})->ScatterSamples {let c=scatterSampled(${names.join(',')});return ScatterSamples(vec4f(c.rgb,scatterAlpha),scatterMask(scatterAlpha,scatterSalt,${mask >>> 0}u));}\n`)
   );
 }
 

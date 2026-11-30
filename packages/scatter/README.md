@@ -597,6 +597,14 @@ alpha baked as coverage: `broadleafLevels(species, {softAlpha: true})` from `@ma
 `textures.alphaCoverage` to `[false, false, true]` for its far boards. It costs two pipelines more (colour and shadow)
 when one ring differs from the others.
 
+On WebGPU a coverage ring writes its own sample mask in place of the hardware's alpha to coverage, so layers pass light
+independently: the hardware gives every layer at a pixel the same samples for the same alpha (two layers of alpha 0.5
+covered 0.5, as one does), so a far crown whose mips average its needles into partial alphas was as open as its least
+open layer. The written mask covers each sample with the alpha's chance, drawn from a hash of the texture coordinate
+at the pixel's footprint (stochastic transparency: Enderton, Sintorn, Shirley and Luebke, I3D 2010), so two layers of
+0.5 cover 0.75 and the pattern holds still on the card as it moves. The WebGL2 layer has no written mask and keeps the
+hardware's (docs/limits.md).
+
 On 4 samples a coverage ring also keeps magnified soft texels crisp: where a texel spans more than a pixel its soft
 alpha would leave every pixel under it partly covered, a fuzz no leaf edge has, so a pixel draws it binary instead with
 the chance 1 - min(1, (ru + rv) / 2), ru and rv the texels a pixel along u and v (about the share of its pixels a leaf

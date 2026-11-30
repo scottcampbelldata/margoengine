@@ -68,7 +68,7 @@ import { preset } from '../../shared/preset.js';
 import { displayShader } from '../../shared/display.js';
 import { MargoError } from '@margoengine/math/errors';
 import { applyView } from '../../shared/view-rect.js';
-import { loadCompatRoute, routeSettled } from '../../shared/compat.js';
+import { compatTier, loadCompatRoute, routeSettled } from '../../shared/compat.js';
 import { coverCode, coverState, splitDeclaration } from './cover.js';
 import { addAmbientVeil, markCover, underWanted } from '../../shared/ambient-veil.js';
 import { captureStage, type ScatterCapture } from './capture.js';
@@ -1542,7 +1542,11 @@ export class Scatter implements EnginePlugin {
           ...(own ? { constants: { C: 1 } } : {}),
         },
         ...(culled ? { primitive: { cullMode: 'back' as const } } : {}),
-        multisample: samples ? { ...c.descriptor.multisample, alphaToCoverageEnabled: true } : c.descriptor.multisample,
+        // A stage writing its own sample mask cannot take alpha to coverage too (WebGPU forbids both).
+        multisample:
+          samples && !code.includes('@builtin(sample_mask) mask:u32}')
+            ? { ...c.descriptor.multisample, alphaToCoverageEnabled: true }
+            : c.descriptor.multisample,
         depthStencil: {
           format: c.descriptor.depthStencil!.format,
           depthWriteEnabled: state.depthWrite,
@@ -1710,7 +1714,11 @@ export class Scatter implements EnginePlugin {
       }
       if (part === 'body' || part === 'tip') code = splitDeclaration + code;
       code = fadeShare(this.poseCode(code, lit ? 1 : 0, 2), share, lit ? 1 : 0);
-      return samples && lit && this.uvs ? sampleAlpha(code) : code;
+      // On WebGPU the ring writes its own sample mask, so its layers pass light independently (KB-SCATTER-A2CLAYERS1);
+      // the WebGL2 layer has no written mask and keeps the hardware's alpha to coverage.
+      return samples && lit && this.uvs
+        ? sampleAlpha(code, compatTier(c.device) === 'webgl2' ? undefined : (c.descriptor.multisample?.count ?? 1))
+        : code;
     }
   }
   /** Writes the lit material uniform: the material, `variation`, wind, ground fit, blades, clusters, footprint. */

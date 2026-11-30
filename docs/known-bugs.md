@@ -42,6 +42,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   1.6 mm half thickness now gives 1,639 across, where the thin disc's 2 a / (pi b) is 1,592 for a circular plate.
 - **Regression:** tests/loads.test.js, "a thin plate keeps its added mass".
 
+### Fixed 2026-11-30: stacked coverage layers shared one set of samples, so far conifer crowns read grey and see-through (KB-SCATTER-A2CLAYERS1, scatter; found by lane C)
+
+- **Repro:** two full-screen layers of alpha 0.25, 0.5 and 0.75 drawn with alpha to coverage at 4 samples on the
+  workstation's RTX A6000 (WebGPU): resolved coverage 0.251, 0.498 and 0.749, the same as one layer; layers passing
+  light independently cover 0.438, 0.750 and 0.938. In a closed cedar or Douglas-fir stand, crowns past about 30 m
+  (the middle ring of KB-PROCEDURAL-MIDPLATES1, needled boughs through the cut-out) read grey and see-through.
+- **Cause:** hardware alpha to coverage turns an alpha into a fixed set of samples, the same set for every layer at a
+  pixel, so overlapping layers cover what the most opaque one does. Minified, a coverage ring's mips average needles
+  and sky into partial alphas, and a far crown's dozens of layers then let through what one layer lets through.
+  `conifer-gap.ts` solves each crown's boughs with layers passing light independently, so the frames missed the
+  solved gap.
+- **Fix:** on WebGPU a coverage ring's colour stage writes its own sample mask (`maskShader` in
+  `packages/scatter/src/maps.ts`): k = floor(a n + u) of the n samples, a run of k rotated by r, u and r hashed from the
+  texture coordinate's cell at the pixel's footprint, so each sample is covered with the alpha's chance independently
+  of other layers and the mask holds still on the card (Enderton, Sintorn, Shirley and Luebke, "Stochastic
+  Transparency", I3D 2010, https://doi.org/10.1145/1730804.1730831; the cell hash after Wyman and McGuire, "Hashed
+  Alpha Testing", I3D 2017, https://jcgt.org/published/0006/02/02/). Its pipeline takes no alpha to coverage (WebGPU
+  forbids both). After: two stacked cards of alpha 64, 128 and 192 cover 0.434, 0.739 and 0.950; by eye the cedar
+  stand's crowns 30 m and further are solid green where they were grey and blue (`.lane/a2c` in lane C). The WebGL2
+  layer has no written mask and keeps the hardware's (docs/limits.md).
+- **Regression:** `packages/scatter/test/alpha-coverage.browser.mjs` (two layers, 4 samples; fails on the old stage
+  with 0.251, 0.498, 0.749) and `packages/scatter/test/alpha-coverage.test.js`.
+
 ### Fixed 2026-11-30: the shot tool wrote different PNG bytes for the same pixels on Firefox (KB-FF-PNGDEBG1, tools/shot; found by lane D)
 
 - **Repro:** native Firefox 161.0, `root/test:shot`: determinism-check.mjs "stills are the probe frames only" failed at
@@ -729,7 +752,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0, 1, 0, 0, 0 against 2, 1, 2, 2, 2. By eye (closed Douglas-fir and cedar stands, camera looking up): the overhead
   crowns draw needled sprays as on main; the middle crowns draw needled fronds in place of main's stacked plates.
   Weak spot: past about 30 m the middle crowns read a little grey and see-through, the cut-out's partial coverage
-  where main's plates were opaque.
+  where main's plates were opaque; the cause was the hardware's shared coverage samples, fixed by
+  KB-SCATTER-A2CLAYERS1.
 - **Regression:** `packages/procedural/test/conifer-midplates.test.js`.
 
 ### Fixed 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
