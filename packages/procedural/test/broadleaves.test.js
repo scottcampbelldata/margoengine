@@ -301,6 +301,25 @@ test("the english oak's leaf albedo is its measured Quercus robur reflectance (K
   assert.ok(leaves[1] / leaves[0] < 1.6, `green over red ${leaves[1] / leaves[0]}`);
 });
 
+test("the black alder's leaf albedo is its measured Alnus glutinosa reflectance (KB-PROCEDURAL-ALDERLEAF1)", async () => {
+  // The alder drew [0.035, 0.09, 0.03], green over red 2.57, from no measurement; the upper side of 18 measured
+  // Alnus glutinosa leaves gives 1.37 and half again the red.
+  const { readFile } = await import('node:fs/promises');
+  const { SpectralIntegrator } = await import('@margoengine/optics/spectrum');
+  const { reflectance: s } = JSON.parse(
+      await readFile(new URL('./fixtures/alnus-glutinosa-leaf.json', import.meta.url), 'utf8'),
+    ),
+    measured = new SpectralIntegrator().color((nm) => {
+      const x = (Math.min(780, Math.max(380, nm)) - 380) / 10,
+        i = Math.min(39, Math.floor(x));
+      return s[i] + (s[i + 1] - s[i]) * (x - i);
+    }),
+    { leaves } = species.BROADLEAF_SPECIES['black-alder'];
+  for (let k = 0; k < 3; k++)
+    assert.ok(Math.abs(leaves[k] - measured[k]) <= 5e-4, `alder ${leaves} against the measured ${measured}`);
+  assert.ok(leaves[1] / leaves[0] < 1.6, `green over red ${leaves[1] / leaves[0]}`);
+});
+
 test('levels: triangle budgets fall at least threefold a ring, with a bounded work count', () => {
   const m = generateBroadleafMesh('english-oak'),
     l = broadleafLevels('english-oak'),

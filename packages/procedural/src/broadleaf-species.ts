@@ -83,8 +83,11 @@ export interface BroadleafSpeciesData {
    * integrating-sphere spectrum holds it) through `@margoengine/optics` SpectralIntegrator (6504 K, CIE 1931). The English
    * oak's is measured: the mean of 5 to 10 open-grown Quercus robur in Reading, 10 leaves each, 400 to 2500 nm (J. Deng,
    * University of Reading, 2019, https://doi.org/10.17864/1947.231, CC BY 4.0; 380 and 390 nm hold the 400 nm value):
-   * green over red 1.49, as the ANGERS 2003 green leaves' 1.52 (test/fixtures/quercus-robur-leaf.json). The beech's
-   * and the black alder's are not measured yet.
+   * green over red 1.49, as the ANGERS 2003 green leaves' 1.52 (test/fixtures/quercus-robur-leaf.json). The black
+   * alder's is measured too: the upper side of 18 Alnus glutinosa samples, three trees at Jarvselja, Estonia, top and
+   * bottom of the canopy, ASD integrating sphere (A. Hovi, J. Juola, P. Lukes, L. Homolova and M. Rautiainen 2022,
+   * Mendeley Data, https://doi.org/10.17632/t5f554s7cn.1, CC BY 4.0): green over red 1.37
+   * (test/fixtures/alnus-glutinosa-leaf.json). The beech's is not measured yet.
    */
   readonly leaves: readonly [number, number, number];
   /**
@@ -162,7 +165,7 @@ export const BROADLEAF_SPECIES: Readonly<Record<BroadleafSpecies, BroadleafSpeci
     leaf: [0.08, 0.065, 0] as const,
     spray: 0.32,
     shoot: [6, 0.8, 2.2] as const,
-    leaves: [0.035, 0.09, 0.03] as const,
+    leaves: [0.068, 0.0931, 0.0488] as const,
     surface: [1.56, 0.29] as const,
     bark: [0.08, 0.06, 0.05] as const,
   }),

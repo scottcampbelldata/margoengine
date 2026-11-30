@@ -417,6 +417,15 @@ the files again.
   https://doi.org/10.17864/1947.231, file Leaf_reflectance_nine_species.xlsx, under CC BY 4.0
   (https://creativecommons.org/licenses/by/4.0/); resampled, otherwise unchanged. Its integral is the default leaf
   albedo of `@margoengine/procedural/broadleaf-species` `english-oak`. Retrieved 2026-11-29.
+- `packages/procedural/test/fixtures/alnus-glutinosa-leaf.json`: mean directional-hemispherical reflectance of the
+  adaxial (upper) side of black alder (Alnus glutinosa) leaves, 18 samples from three trees at Jarvselja, Estonia, taken
+  every 10 nm from 380 to 780 nm of the 1 nm table, from A. Hovi, J. Juola, P. Lukes, L. Homolova and M. Rautiainen,
+  "Tree leaf and needle spectra for three sites in northern and central Europe", Mendeley Data V1 (2022),
+  https://doi.org/10.17632/t5f554s7cn.1, file reflectance_A.csv (species AL_GL), under CC BY 4.0
+  (https://creativecommons.org/licenses/by/4.0/); averaged and subsampled, otherwise unchanged. Reported in A. Hovi, P.
+  Lukes, L. Homolova, J. Juola and M. Rautiainen, Silva Fennica 56(2), 10683 (2022), https://doi.org/10.14214/sf.10683.
+  Its integral is the default leaf albedo of `@margoengine/procedural/broadleaf-species` `black-alder`. Retrieved
+  2026-11-29.
 - `packages/procedural/test/fixtures/forb-spectra.json`: petal and leaf reflectance of alpine forbs (Arnica montana,
   Gentiana acaulis and grandiflora, Aster alpinus, Bistorta vivipara, Silene acaulis and the leaves of eight alpine
   species), from FReD, the Floral Reflectance Database (S. E. J. Arnold, S. Faruq, V. Savolainen, P. W. McOwan and L.
