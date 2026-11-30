@@ -140,6 +140,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.
 
+### Open 2026-11-30: SEA-13 paints a ship's stern fully white at any speed, so a slow ship's wetted transom lays a solid foam sheet (KB-SEA13-STERNWHITE1, SEA-13, physics/foam)
+
+- **Owner:** SEA-13 (Codex). Filed by Claude lane E on the manager's ruling; not fixed outside the owner.
+- **Repro:** at the First Wake `stern` probe (film 65.97 s, vessel 59.23 s, level-sea voyage), advance the film's
+  `FoamSolver` world (`examples/first-wake/foam.js` `createWakeFoam`, waves and wind as in `main.js`) to the vessel
+  time and read `copyCoverage` and `copyActiveCoverage`. The ship (68.68 m, 7.16 m draught, stern width 12.14 m) makes
+  1.43 m/s: length Froude 0.055 and transom draught Froude about 0.17. Yet the cells from the transom out to
+  24 m astern hold 0.9 to 1.0 total coverage, all of it residual (active 0).
+- **Cause:** `packages/physics/src/foam/index.ts` (the ship loop, "Stern white water and the turbulent wake") paints
+  whiteness 1 for x < 2 sternWidth for every ship faster than 0.2 m/s, with no dependence on speed, transom
+  ventilation or propeller load. At a transom draught Froude well under 1 the transom runs wetted and the flow behind
+  it does not break; ventilation, with a breaking roller behind a dry transom, sets in only above a critical transom
+  draught Froude number (Maki, Doctors, Beck and Troesch 2006; L. J. Doctors, G. MacFarlane and R. Young, "A study of
+  transom-stern ventilation", International Shipbuilding Progress 54(1), 2007).
+- **Proposed fix (for the owner):** tie the stern's whiteness to the measured ventilation regime (none for a wetted
+  transom, the Reed and Milgram 2002 white water once the transom-draught Froude number passes the critical value
+  from Doctors et al.'s regression) plus a propeller-wash term from the shaft's measured thrust loading, with a cited
+  source, and a regression test that a 1.43 m/s ship with a 7 m transom lays no full-coverage sheet.
+- **Blocks:** First Wake's `stern` still (KB-FILMS-WAKESTERN1): at coverage 1 the foam surface can only draw a solid
+  sheet, so the still cannot be approved until this is fixed.
+
 ### Open 2026-11-30: First Wake's foam proof on WebGL2 once drew a restored shot differently (KB-FILMS-WAKEREPLAY1, water, first-wake, compat)
 
 - **Repro:** `node scripts/run-with-timeout.mjs --max=5 -- node packages/water/test/first-wake-foam-proof.mjs --compat`
@@ -173,7 +194,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   24 m strip astern of the transom: `physics/foam` paints the stern "two beams long and fully white" at any speed over
   0.2 m/s, and the ship makes 1.43 m/s here (Froude 0.055, transom draught Froude about 0.17, a wetted transom with no
   breaking). Full coverage draws as a full sheet whatever the breakup, so the edges seen are the hull above and a near
-  wave crest below. Owner: SEA-13 (Codex); the decision is with the manager. In the foam surface, three octaves left a
+  wave crest below. Filed for SEA-13's owner as KB-SEA13-STERNWHITE1; the stern still is blocked on it. In the foam surface, three octaves left a
   close view's foam edge a smooth contour (box-counting dimension 1.00); fixed 2026-11-30 with two fine octaves
   (1.18, against 1.05 to 1.25 measured by Raizer et al. 1994), regression in `packages/water/test/foam-surface.test.js`.
 - **Cause, the broken reflection (proven 2026-11-30):** SSR's mirror path aliasing pixel-scale ripple normals. The same
