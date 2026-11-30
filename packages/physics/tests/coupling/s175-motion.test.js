@@ -54,32 +54,40 @@ test('S175 measured head-sea motion below resonance matches the published predic
   }
 });
 
-test('S175 3D panel tier matches the published heave peak error at Froude 0.25', async (context) => {
+test('S175 3D panels match published heave at the peak and pitch past resonance', async (context) => {
   const mesh = s175Hull(SCALE);
   const waterline = stillWaterline(mesh, MASS, DENSITY);
-  const frequencies = [1.4, 2.15, 2.975, 3.4, 3.7, 4.08, 4.35, 4.65, 5, 5.2, 5.55];
+  const frequencies = [1.4, 2.15, 2.975, 3.4, 3.7, 4.08, 4.35, 4.65, 5, 5.2, 5.55, 5.73, 5.9];
   const maxEdge = (Math.PI * GRAVITY) / (4 * frequencies.at(-1) ** 2);
-  const panelMesh = s175PanelMesh(SCALE, 5, waterline, maxEdge);
+  const panelMesh = s175PanelMesh(SCALE, 4, waterline, maxEdge);
   const panels = await bakeHullPanels(panelMesh, { waterline, density: DENSITY, headings: 4, frequencies, threads: 4 });
-  // Fonseca and Guedes Soares, measured resonance point in Tezdogan et al. (2016), Fig. 2.
-  const observed = 1.264;
-  const published = 1.45;
-  const actual = towedHeadSea({
-    omega: 2.294 * Math.sqrt(GRAVITY / LENGTH),
-    mesh,
-    waterline,
-    length: LENGTH,
-    beam: BEAM,
-    draft: DRAFT,
-    pitchRadius: 0.24 * LENGTH,
-    mass: MASS,
-    speed: SPEED,
-    amplitude: AMPLITUDE,
-    depth: Infinity,
-    density: DENSITY,
-    panels,
-  }).heave;
-  const message = `heave at ω′=2.294: Margo ${actual.toFixed(3)}, measured ${observed}, VERES ${published}`;
-  context.diagnostic(message);
-  assert.ok(Math.abs(actual - observed) <= Math.abs(published - observed), message);
+  // Fonseca and Guedes Soares, measured points reproduced in Tezdogan et al. (2016), Fig. 2.
+  // Read the pitch marker near (1054, 1113) and the VERES ordinate at the same abscissa.
+  const comparisons = [
+    ['heave', 2.294, 1.264, 1.45],
+    ['pitch', 2.4, 0.819, 0.952],
+  ];
+  for (const [axis, frequency, observed, published] of comparisons) {
+    const omega = frequency * Math.sqrt(GRAVITY / LENGTH);
+    const encounter = omega + (SPEED * omega * omega) / GRAVITY;
+    assert.ok(encounter < frequencies.at(-1), 'the encounter is inside the radiation bake band');
+    const actual = towedHeadSea({
+      omega,
+      mesh,
+      waterline,
+      length: LENGTH,
+      beam: BEAM,
+      draft: DRAFT,
+      pitchRadius: 0.24 * LENGTH,
+      mass: MASS,
+      speed: SPEED,
+      amplitude: AMPLITUDE,
+      depth: Infinity,
+      density: DENSITY,
+      panels,
+    })[axis];
+    const message = `${axis} at ω′=${frequency}: Margo ${actual.toFixed(3)}, measured ${observed}, VERES ${published}`;
+    context.diagnostic(message);
+    assert.ok(Math.abs(actual - observed) <= Math.abs(published - observed), message);
+  }
 });

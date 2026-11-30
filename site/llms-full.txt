@@ -17593,19 +17593,29 @@ For the S175 head-sea run at Froude 0.25, Daley's offset table supplies the inde
 Fonseca and Guedes Soares supply the motion targets through Tezdogan et al. Fig. 2. On the approaching
 resonance shoulder, heave is 1.062 and 1.224 against 1.048 and 1.201 measured. The published VERES
 values read 1.150 and 1.275. Pitch is 1.225 and 1.230 against 1.257 and 1.278 measured, with VERES at
-1.203 and 1.198. At the heave peak, ω′ = 2.294, Margo is 1.546 versus 1.264 measured and 1.450 published.
-The descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.213 published. These latter
-points remain open. Figure 2 omission of replicate uncertainty, amplitude and depth limits comparison
+1.203 and 1.198. At the heave peak, ω′ = 2.294, the ordinary-strip tier gives 1.546 versus 1.264 measured
+and 1.450 published. Its descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.213 published.
+The lack of replicate uncertainty, amplitude and depth in Figure 2 limits the comparison
 to the reported curves. The fixture uses a 6 mm incident amplitude and a 12 m deep-water approximation,
 and restores the published displacement with a 66 mm full-scale draft correction for the 12-division loft.
 [The zero-speed 3D panel tier and STF speed terms used together](../packages/physics/tests/coupling/s175-motion.test.js)
-are at the state of the art for the Froude 0.25 heave peak comparison with the published VERES curve.
-The panel result of 1.403 is 0.139 above the measured 1.264, versus the published error of 0.186.
-The comparison uses the same 6 mm assumed incident amplitude, a deep-water panel bake at 11 frequencies,
-four incident headings and the independent Daley geometry. The panel loft uses five profile intervals
+are at the state of the art for the Froude 0.25 heave peak and post-resonance pitch comparisons with the
+published VERES curve. At ω′ = 2.294 the panel heave is 1.370 versus 1.264 measured and 1.450 published.
+At ω′ = 2.400 the panel pitch is 0.871 versus 0.819 measured and 0.952 published.
+The comparison uses the same 6 mm assumed incident amplitude, a deep-water panel bake at 13 frequencies,
+four incident headings and the independent Daley geometry. The panel loft uses four profile intervals
 per side and subdivides immersed edges to at most one eighth of the shortest baked wavelength.
-The prototype 3D response at ω′ = 2.391 was 1.331, still outside the same published error criterion.
+The 3D probe at ω′ = 2.391 gave heave of 1.312. The descending heave branch still exceeds the published error.
 [Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf)
+
+A separate zero-speed panel benchmark uses Kramer's 0.30 m, 7.056 kg sphere at the measured 0.90 m depth.
+At 8.30 rad/s, 448 wet panels give heave added mass of 2.933 kg and damping of 13.904 N s/m versus
+2.970 kg and 13.950 N s/m from WAMIT. In the live independent decay comparison from release to 6 s,
+root-mean-square heave errors are 0.581 mm and 1.122 mm for the 0.1 D and 0.3 D cases at 480 Hz.
+The 0.1 D OpenFOAM-v1912 RANS1 result is 0.354 mm. The best published result for each case is 0.330 mm
+and 0.742 mm from RANS4. All errors use the measured sample times and published model output normalized
+by each case's release height. No motion data is used to set the panel coefficients.
+[Kramer et al., Tables 1, 2 and A2 and supplementary data](https://doi.org/10.3390/en14020269)
 
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural
 16.8 m hull. It shows +0.345/−0.399 m heave, +1.16/−1.51° pitch, and 6.70° roll against 0.02° in the

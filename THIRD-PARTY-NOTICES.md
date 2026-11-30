@@ -764,6 +764,8 @@ published group values read on 2026-11-28; no file of another party is redistrib
 - **Licence:** Creative Commons Attribution 4.0 International (CC BY 4.0).
 - **Taken:** the mean and 95 % confidence bounds of the normalized measured heave (`*_CI95_Normalized.txt`) for the 0.1 D,
   0.3 D and 0.5 D drops, every tenth sample from t = 0 to 8 Te0, as `packages/physics/tests/data/kramer-2021-sphere-decay.json`.
+  The SEA-08 audit also compares the supplementary `Datafile/Numerical results` time series with the same measurements.
+  The published audit reports the derived errors.
   Data only; no code.
 
 ## North Atlantic whitecap coverage (SEA-13)
