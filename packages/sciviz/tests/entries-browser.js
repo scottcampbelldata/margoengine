@@ -38,6 +38,26 @@ const lit = (image) => {
       n++;
   return n;
 };
+// How two pictures of one size differ, for a failure: the pixels, the largest channel difference and their box.
+const differences = (a, b) => {
+  let n = 0,
+    most = 0,
+    x0 = a.width,
+    y0 = a.height,
+    x1 = 0,
+    y1 = 0;
+  for (let p = 0; p < a.data.length; p += 4) {
+    let d = 0;
+    for (let c = 0; c < 4; c++) d = Math.max(d, Math.abs(a.data[p + c] - b.data[p + c]));
+    if (!d) continue;
+    const x = (p / 4) % a.width,
+      y = Math.floor(p / 4 / a.width);
+    n++;
+    most = Math.max(most, d);
+    [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
+  }
+  return `${n} pixels differ by up to ${most}, in x ${x0} to ${x1}, y ${y0} to ${y1}`;
+};
 const encode = (image) => {
   let s = '';
   for (let i = 0; i < image.data.length; i += 8192) s += String.fromCharCode(...image.data.subarray(i, i + 8192));
@@ -69,7 +89,10 @@ window.runEntryChecks = async () => {
       );
       await figure.ready();
       const restored = await pixels(figure);
-      assert(encode(restored) === encode(image), 'actual device replacement preserves every rendered pixel');
+      assert(
+        encode(restored) === encode(image),
+        `actual device replacement preserves every rendered pixel (${differences(image, restored)})`,
+      );
       report.images[name] = { width: image.width, height: image.height, data: encode(image), lit: lit(image) };
       report.checks.push({ name, ...facts });
     } catch (error) {

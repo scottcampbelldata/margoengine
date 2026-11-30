@@ -742,7 +742,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   throws go through `fault` and `rangeError`.
 - **Regression:** tests/errors-page.test.js.
 
-### Fixed 2026-11-30: on native Firefox the WebGL2 layer drew other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; found by lane D)
+### Open 2026-11-30: on native Firefox the WebGL2 layer can draw other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; part fixed, found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
   second (compatibility) run failed in case `replace-quiver`, "actual device replacement preserves every rendered
@@ -758,8 +758,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   A copy or compute pass between render passes starts a new run. Texture view copies and resolves for sampling are
   still made at the draw (no difference seen from them).
 - **Regression:** packages/webgl2-compat/test/pass-storage-order.test.js (3 of its 4 cases fail without the fix) and
-  packages/sciviz/tests/entries-browser.mjs on Firefox. The rest of `sciviz test:browser` after this script is the next
-  thing to run on Firefox.
+  packages/sciviz/tests/entries-browser.mjs on Firefox.
+- **Still open:** with the fix built in, `replace-quiver` failed again in one of the full runs of the script that
+  followed (Firefox 161, run right after the bricks script; the other full runs and an `--only=replace-quiver` run
+  passed), where before the fix it failed every time. That failure's pixels were not recorded; the check now prints how
+  many differ, by how much and where. Not traced: whether a second thing still comes between the clear and the draw in
+  some runs (a texture view copy, a resolve, another command buffer) or it is something else.
+- **Rest of the step:** the other eight scripts of `sciviz test:browser` pass on Firefox 161, one at a time.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
