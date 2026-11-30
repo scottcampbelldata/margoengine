@@ -492,7 +492,7 @@ export class PhysicsBody {
     kernel.wake(this.row);
     return this;
   }
-  /** Linear damping in 1/s: the share of linear speed the body loses, implicitly each substep (default 0). */
+  /** Linear damping in 1/s: the speed decays as e^(-c t), exactly each substep (default 0). */
   get linearDamping(): number {
     return this.columns.linearDamping[this.row];
   }
@@ -502,7 +502,7 @@ export class PhysicsBody {
     this.world().wake(this.row);
     this.columns.linearDamping[this.row] = value;
   }
-  /** Angular damping in 1/s (default 0). */
+  /** Angular damping in 1/s: the spin decays as e^(-c t), exactly each substep (default 0). */
   get angularDamping(): number {
     return this.columns.angularDamping[this.row];
   }

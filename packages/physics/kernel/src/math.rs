@@ -153,6 +153,32 @@ pub fn soft_sqrt64(value: f64) -> f64 {
     f64::from_bits((((place + 52 + 1023) as u64) << 52) | (kept as u64 & 0xf_ffff_ffff_ffff))
 }
 
+/// e^-x for x >= 0, the share of a damped speed left after a time: x = k ln 2 + r with |r| <= ln 2 / 2 (Cody and Waite 1980,
+/// the reduction by the leading and trailing parts of ln 2), e^-r by its Taylor series to r^13, whose next term is under
+/// 2^-55 of the sum there (Muller 2016, chapter 4), then 2^-k by the exponent's bits. In f64 with plus, times and integer
+/// operations only, so native and Wasm agree bit for bit; the same method as kernel-common's `pinned::exp`, which the shipped
+/// kernel does not link. 1 for x <= 0 or not a number, 0 past x = 745.
+pub fn decay(x: f32) -> f32 {
+    let x = x as f64;
+    if !(x > 0.0) {
+        return 1.0;
+    }
+    if x > 745.0 {
+        return 0.0;
+    }
+    let k = (x * 1.442_695_040_888_963_4 + 0.5) as i64;
+    let r = (x - k as f64 * 0.693_147_180_559_890_3) - k as f64 * 5.497_923_018_708_371e-14;
+    // Horner from r^13 / 13! down: term n is (-r)^n / n!.
+    let mut sum = 1.0f64;
+    for n in (1..=13).rev() {
+        sum = 1.0 - sum * r / n as f64;
+    }
+    // k <= 1075, so 2^-k is taken in two steps that stay normal.
+    let half = k / 2;
+    let pow2 = |e: i64| f64::from_bits(((1023 - e) as u64) << 52);
+    (sum * pow2(half) * pow2(k - half)) as f32
+}
+
 /// pi and half of it as the nearest f32.
 pub const PI: f32 = 3.141_592_7;
 pub const HALF_PI: f32 = 1.570_796_4;

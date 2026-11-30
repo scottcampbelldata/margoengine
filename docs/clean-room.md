@@ -23975,3 +23975,36 @@ the share of leaf subsamples; the lit imposter takes the mean clamped cosine of 
 moments (the lobe lod's foliage normals already use, the spread taken as even about the mean) and adds scatter's leaf
 term, with the crown's transmittance at the texel's point.
 
+
+## Damping in the rigid kernel's substep order (physics kernel `integrate.rs` `damp_speeds`, `math.rs` `decay`, KB-PHYS-DAMPKICK1, 2026-11-30)
+
+A ball on a spinning hinge with `linearDamping` settled c h cot(a) past Maxwell's balance, because the damping factor was
+taken on the kicked speed, before the joints' centripetal pull. The question is where damping belongs among a substep's
+stages and in what form. Papers and books only; no engine's source was read.
+
+- G. Strang, "On the construction and comparison of difference schemes", SIAM J. Numer. Anal. 5(3), 1968, pp. 506-517,
+  doi 10.1137/0705041; R. I. McLachlan and G. R. W. Quispel, "Splitting methods", Acta Numerica 11, 2002, pp. 341-434,
+  doi 10.1017/S0962492902000053: damping v' = -c v as a flow of its own, composed with the rest of the step; the symmetric
+  composition (half, step, half) is second order, and its halves meet across substeps as one e^(-c h).
+- M. Hochbruck and A. Ostermann, "Exponential integrators", Acta Numerica 19, 2010, pp. 209-286,
+  doi 10.1017/S0962492910000048: the linear part solved exactly, v e^(-c h), in place of implicit Euler's 1 / (1 + c h), so
+  free decay is exact at any step and pieces of a step compose. Their exponential Euler (forcing scaled by
+  (1 - e^(-c h)) / (c h)) was weighed and refused here: it scales gravity's kick and not the joints' centripetal change of
+  the carried speed, which brings back (c h / 2) cot(a).
+- E. Hairer, C. Lubich and G. Wanner, "Geometric Numerical Integration", 2nd ed., Springer 2006, sections II.5 and VII.1
+  (splitting; constrained mechanics, SHAKE and RATTLE): a constrained substep ends on speeds consistent with the
+  constraints at the new positions; a dissipative flow applied there acts on the physical velocity. Andersen 1983 (RATTLE,
+  doi 10.1016/0021-9991(83)90014-1) as cited in KB-PHYS-SPINBIAS1.
+- M. Macklin, K. Storey, M. Lu, P. Terdiman, N. Chentanez, S. Jeschke and M. Muller, "Small steps in physics
+  simulation", SCA 2019, doi 10.1145/3309486.3340247: substeps with the velocity update from positions; damping per substep.
+- W. J. Cody and W. Waite, "Software Manual for the Elementary Functions", Prentice-Hall 1980; J.-M. Muller, "Elementary
+  Functions: Algorithms and Implementation", 3rd ed., Birkhauser 2016, chapter 4: e^-x by reduction with the two parts of
+  ln 2 and a Taylor series, + * / only, so the decay is the same bits on every target (as kernel-common `pinned::exp`).
+- J. C. Maxwell, "On Governors", Proc. R. Soc. Lond. 16, 1868, pp. 270-283, doi 10.1098/rspl.1867.0055: the balance
+  w^2 L cos a = g the regression test holds.
+
+Derivation (the test's bound): with the swing speed s at the substep's end and the swing pull p - p_c (gravity less the
+centrifugal pull the relaxing pass gives), a decay D between substeps gives s' = D (s + h (p - p_c)), and the poses close
+only if h (s + h p) - h^2 p_c = 0; together s = 0 and p = p_c, the balance, for any D. A factor taken between the kick and
+the relaxing pass gives p / (1 + c h) = p_c instead, c h cot(a) off. The split's remaining error is of order (c h)^2, the
+bound of `kernel/tests/damping_order.rs`.

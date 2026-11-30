@@ -393,6 +393,9 @@ impl World {
         if staged {
             self.window.kin = Some(substep);
         }
+        // Damping's first half, on the speeds the last substep's relaxing passes made consistent (`damp_speeds`), before
+        // the start speeds are noted, so the locks' midpoint move does not read it as a load.
+        self.damp_speeds(0.5 * h);
         self.note_mid_start();
         // Which trees hold first: a link of one with springs takes its applied loads in the tree's solve, not here.
         self.hold_multibodies();
@@ -478,6 +481,8 @@ impl World {
             self.solve_joints(h, stiffness, Pass::Relax, least, u32::MAX);
             self.solve_contacts(h, stiffness, false, substep as usize, least, pass == relaxes);
         }
+        // Damping's second half, on the speeds the relaxing passes have just made consistent at the moved poses.
+        self.damp_speeds(0.5 * h);
         self.solve_impacts(substep as usize);
         self.end_strikes(&shifts);
         self.project_multibodies();
@@ -805,7 +810,8 @@ impl World {
         }
     }
 
-    /// Semi-implicit Euler's velocity half: gravity and forces, the gyroscopic term, then damping and locks.
+    /// Semi-implicit Euler's velocity half: gravity and forces, the gyroscopic term, then locks. Damping is `damp_speeds`,
+    /// at the substep's end.
     pub fn integrate_velocities(&mut self, h: f32) {
         let gravity = self.header().gravity;
         let gravity = v3(gravity[0], gravity[1], gravity[2]);
@@ -839,9 +845,6 @@ impl World {
             if flags & (LOCK_ANGULAR | NO_GYROSCOPIC) == 0 && (inertia.x != inertia.y || inertia.y != inertia.z) {
                 angular = frame.rotate(gyroscopic(inertia, frame.unrotate(angular), h));
             }
-            // Implicit Euler of v' = -c v: the factor stays in (0, 1] for any c and h.
-            linear = linear.scale(1.0 / (1.0 + h * self.s(LINEAR_DAMPING, at)));
-            angular = angular.scale(1.0 / (1.0 + h * self.s(ANGULAR_DAMPING, at)));
             if flags & LOCK_LINEAR != 0 {
                 linear = lock(linear, flags / LOCK_LINEAR_X);
             }
@@ -850,6 +853,28 @@ impl World {
             }
             self.set_v(LINEAR_X, at, linear);
             self.set_v(ANGULAR_X, at, angular);
+        }
+    }
+
+    /// Linear and angular damping, v' = -c v, over `h` seconds: the exact flow, v e^(-c h), as a split step of its own (Strang
+    /// 1968), half before a substep's loads and half after its relaxing passes, so each half acts on speeds the joints have
+    /// made consistent and the speeds that move the poses are the decay's midpoint values. Taken with the loads on the kicked
+    /// speeds, as before (KB-PHYS-DAMPKICK1), it cut the swing gravity had just given and not the centripetal pull the joints
+    /// give after it, and a ball on a spinning hinge settled c h cot(a) off its balance. The exact factor also makes strike
+    /// pieces of a substep (`run_substep` with `ends` false) compose to the whole substep's.
+    pub fn damp_speeds(&mut self, h: f32) {
+        let (list, from, to) = self.window.bodies;
+        for slot in from..to {
+            let at = self.uu(list, slot) as usize;
+            if self.flags(at) & KIND != DYNAMIC {
+                continue;
+            }
+            for (velocity, damping) in [(LINEAR_X, LINEAR_DAMPING), (ANGULAR_X, ANGULAR_DAMPING)] {
+                let c = self.s(damping, at);
+                if c > 0.0 {
+                    self.set_v(velocity, at, self.v(velocity, at).scale(decay(c * h)));
+                }
+            }
         }
     }
 

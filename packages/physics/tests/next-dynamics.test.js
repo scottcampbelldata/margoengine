@@ -241,7 +241,7 @@ test('locked axes hold under impulses and torques, and per-axis freedom reads ba
   dispose(list);
 });
 
-test('angular damping decays the spin by the implicit factor, towards exp(-c t), as Rapier does', () => {
+test('angular damping decays the spin as exp(-c t), and Rapier by its implicit factor', () => {
   const c = 2,
     spin = 4,
     list = worlds((physics) => ({
@@ -256,17 +256,11 @@ test('angular damping decays the spin by the implicit factor, towards exp(-c t),
     }));
   for (const { physics } of list) steps(physics, 60);
   const [own, rapier] = list;
-  // Rapier takes one implicit step of dt; the own solver takes eight substeps of dt / 8, each the same form.
-  const rapierFactor = (1 + c * DT) ** -60,
-    ownFactor = (1 + (c * DT) / 8) ** -480;
+  // Rapier takes one implicit step of dt; the own solver the exact decay e^(-c h) each substep (KB-PHYS-DAMPKICK1), so
+  // exp(-c t) to the f32 rounding of 480 substeps, where its implicit factor of before stood 2.3e-3 over.
+  const rapierFactor = (1 + c * DT) ** -60;
   near(rapier.damped.angularVelocity[1], spin * rapierFactor, 1e-3, 'Rapier follows its own factor');
-  near(
-    own.damped.angularVelocity[1],
-    spin * ownFactor,
-    1e-3,
-    'the own solver follows the implicit factor of its substeps',
-  );
-  near(own.damped.angularVelocity[1], spin * Math.exp(-c), spin * 0.03, 'and sits near exp(-c t)');
+  near(own.damped.angularVelocity[1], spin * Math.exp(-c), 1e-3, 'the own solver follows exp(-c t)');
   near(own.damped.angularVelocity[1], rapier.damped.angularVelocity[1], spin * 0.03, 'within a few per cent of Rapier');
   near(own.free.angularVelocity[1], spin, 1e-6, 'no damping, no loss');
   near(own.moving.linearVelocity[0], 3, 1e-6, 'angular damping leaves the travel alone');

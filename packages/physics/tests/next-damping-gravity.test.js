@@ -1,5 +1,5 @@
 // Linear damping and the gravity scale on the own solver, each held to a closed form and to Rapier's (`tests/oracle.js`, as a
-// black box): damping takes the same implicit factor a step as angular damping, and a scaled gravity is a scaled free fall.
+// black box): damping takes the same exact decay a substep as angular damping, and a scaled gravity is a scaled free fall.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { RapierPhysics } from './oracle.js';
@@ -21,7 +21,7 @@ const worlds = (build, options) =>
 const dispose = (list) => list.forEach(({ physics }) => physics.dispose());
 const ball = { shape: 'sphere', radius: 0.5, mass: 2 };
 
-test('linear damping decays the speed by the implicit factor, towards exp(-c t), as Rapier does', () => {
+test('linear damping decays the speed as exp(-c t), and Rapier by its implicit factor', () => {
   const c = 1.5,
     v0 = 6,
     list = worlds(
@@ -39,15 +39,10 @@ test('linear damping decays the speed by the implicit factor, towards exp(-c t),
     );
   for (const { physics } of list) steps(physics, 60);
   const [own, rapier] = list;
-  // Rapier takes one implicit step of dt; the own solver takes eight substeps of dt / 8, each the same form.
+  // Rapier takes one implicit step of dt; the own solver the exact decay e^(-c h) each substep (KB-PHYS-DAMPKICK1), so
+  // exp(-c t) to the f32 rounding of 480 substeps, where its implicit factor of before stood 3.1e-3 over.
   near(rapier.damped.linearVelocity[0], v0 * (1 + c * DT) ** -60, 1e-3, 'Rapier follows its own factor');
-  near(
-    own.damped.linearVelocity[0],
-    v0 * (1 + (c * DT) / 8) ** -480,
-    1e-3,
-    'the own solver follows its substeps factor',
-  );
-  near(own.damped.linearVelocity[0], v0 * Math.exp(-c), v0 * 0.03, 'and sits near exp(-c t)');
+  near(own.damped.linearVelocity[0], v0 * Math.exp(-c), 1e-3, 'the own solver follows exp(-c t)');
   near(own.damped.linearVelocity[0], rapier.damped.linearVelocity[0], v0 * 0.03, 'within a few per cent of Rapier');
   near(own.free.linearVelocity[0], v0, 1e-6, 'no damping, no loss');
   near(own.spinning.angularVelocity[1], 3, 1e-6, 'linear damping leaves the spin alone');
@@ -57,7 +52,7 @@ test('linear damping decays the speed by the implicit factor, towards exp(-c t),
   dispose(list);
 });
 
-test('damping and gravity act together as the implicit step of both: the speed of a falling body settles near g / c', () => {
+test('damping and gravity act together: the speed of a falling body settles near g / c', () => {
   const c = 4,
     list = worlds((physics) => ({ body: physics.addBody(null, { linearDamping: c, colliders: ball }) }), {
       gravity: [0, -10, 0],

@@ -7746,7 +7746,18 @@ The solver now uses the actual wetted area and resets the motion history before 
   settle within 0.001 degrees.
   Physics lane.
 
-### Open 2026-11-30: a body's linear damping cuts the kick the loads just gave, so a ball on a spinning hinge settles off its balance (KB-PHYS-DAMPKICK1, physics solver)
+### Fixed 2026-11-30: a body's linear damping cut the kick the loads just gave, so a ball on a spinning hinge settled off its balance (KB-PHYS-DAMPKICK1, physics solver)
+
+- **Fix:** damping left `integrate_velocities` for `damp_speeds` (`kernel/src/integrate.rs`): the exact decay e^(-c h), split
+  (Strang 1968) into a half before the substep's loads and a half after its relaxing passes, each on speeds the joints have made
+  consistent, so the swing kick and the centripetal pull meet the same factor. `decay` (`kernel/src/math.rs`) is e^-x by
+  +, *, / only (Cody and Waite 1980), so native and Wasm agree bit for bit. The probe now sits 0.0004 degrees off the balance
+  at c = 6 / s (0.622 before), 0.001 at 30 / s; free decay is v0 e^(-c t) to rounding (the implicit factor stood 3.4 percent
+  over at one substep) and the distance is the midpoint rule's. Regression: `kernel/tests/damping_order.rs`, the changed
+  `damping_decays_by_the_exact_exponential_at_any_substep_count` (`kernel/tests/integrate.rs`). Accepted difference
+  (docs/limits.md): a body at its terminal speed under drag and a steady force moves c h / 2 faster between substeps than
+  F / (m c), where its reported speed is F / (m c) to second order.
+- **As found:**
 
 - **Repro:** KB-PHYS-SPINBIAS1's native probe (68 rpm spindle, a 1 kg ball 0.292 m out on a hinge, I = 1e-2, no hinge drag) with
   `LINEAR_DAMPING` 6 on the ball: it settles 0.621 degrees past Maxwell's balance at 8 substeps, 0.157 at 32 (the same at
@@ -7756,8 +7767,10 @@ The solver now uses the actual wetted area and resets the motion history before 
   before the passes give the swing its centripetal pull. At the balance the swing's speed after the kick is gravity's
   pull alone, so the factor cuts gravity's swing pull by 1 / (1 + c h) and the arm settles where w^2 L cos(a) = g / (1 + c h):
   da = c h cot(a) = 0.633 degrees at c = 6 / s, h = 1 / 480 s, against 0.621 measured, first order in h.
-- **Not done yet:** the damping read with the pull the substep's constraints give (after the warm start, or inside the
-  passes as a row of its own), which moves every damped body's figures; for the physics lane.
+- **Where the damping went, and why there:** any damping between gravity's kick and the relaxing passes cuts the kick and
+  not the centripetal pull (by the cause's algebra, after the push passes gives the same c h cot a, and half there with half at
+  the end gives half of it; not run). Only
+  damping on consistent speeds, at the substep's ends, leaves the balance; the end-of-substep swing is then zero at it.
 
 ### Open 2026-11-28: the Arms-wide walk's elbows sit past straight on every frame, so the take is held off the stage (KB-RIG-ARMS2, demo take, rigging)
 

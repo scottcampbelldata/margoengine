@@ -96,24 +96,34 @@ fn a_projectile_lands_where_the_range_formula_says() {
 }
 
 #[test]
-fn damping_decays_by_the_implicit_factor_and_towards_the_exponential() {
+fn damping_decays_by_the_exact_exponential_at_any_substep_count() {
+    // Each substep multiplies the speed by e^(-c h / 2) twice, rounded to f32 (KB-PHYS-DAMPKICK1), so after t = 1 s the
+    // speed is v0 e^(-c t) to the rounding of the factors and the products, four half ulps a substep, at any substep count.
+    // The implicit factor (1 + c h)^-n it replaced stood e^(c^2 h t / 2) above that: 3.4 percent at one substep. The pose
+    // moves by the speed between the halves, v0 e^(-c h (k + 1/2)) in substep k: the midpoint rule of the distance
+    // v0 (1 - e^(-c t)) / c, whose error is under (c h)^2 / 24 of it, plus the speeds' rounding carried over the run and
+    // half an ulp of the position (under 8) an add. The implicit factor's distance was c h / 2 short.
     let (c, v0) = (2.0f64, 10.0f64);
-    for substeps in [1u32, 4, 16] {
+    for (linear, substeps) in [(true, 1u32), (true, 4), (true, 16), (false, 4)] {
         let mut w = world([0.0; 3], substeps);
         let b = dynamic(&mut w, 1.0, [1.0; 3]);
-        unsafe { *w.f(LINEAR_DAMPING).add(b) = c as f32 };
-        w.set_v(LINEAR_X, b, v3(v0 as f32, 0.0, 0.0));
+        let (damping, velocity) = if linear { (LINEAR_DAMPING, LINEAR_X) } else { (ANGULAR_DAMPING, ANGULAR_X) };
+        w.set_s(damping, b, c as f32);
+        w.set_v(velocity, b, v3(v0 as f32, 0.0, 0.0));
         for _ in 0..60 {
             w.step(1.0 / 60.0);
         }
-        let h = 1.0 / 60.0 / substeps as f64;
         let n = 60.0 * substeps as f64;
-        let v = w.v(LINEAR_X, b).x as f64;
-        let exact = v0 * (1.0 + h * c).powf(-n);
-        assert!((v - exact).abs() <= n * 4.0 * EPS * v0, "substeps {substeps}: {v} against {exact}");
-        // ln (1 + hc)^-n = -ct + c^2 h t / 2 - ..., so the ratio to e^-ct is e^(c^2 h t / 2) at first order; t = 1.
-        let bound = v0 * (-c).exp() * ((0.5 * c * c * h).exp() - 1.0);
-        assert!((v - v0 * (-c).exp()).abs() <= bound + n * 4.0 * EPS * v0, "substeps {substeps}: {v}");
+        let h = 1.0 / 60.0 / substeps as f64;
+        let v = w.v(velocity, b).x as f64;
+        let exact = v0 * (-c).exp();
+        assert!((v - exact).abs() <= n * 4.0 * EPS * v0, "substeps {substeps}, linear {linear}: {v} against {exact}");
+        if linear {
+            let x = w.v(POSITION_X, b).x as f64;
+            let distance = v0 * (1.0 - (-c).exp()) / c;
+            let bound = distance * (c * h).powi(2) / 24.0 + distance * n * 4.0 * EPS + n * 8.0 * EPS;
+            assert!((x - distance).abs() <= bound, "substeps {substeps}: went {x} against {distance}, bound {bound}");
+        }
     }
 }
 
