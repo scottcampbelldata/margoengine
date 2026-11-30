@@ -179,8 +179,9 @@ export function solveNetwork(network: PipeNetwork, options: NetworkSolveOptions 
         darcyFriction(re, nonNegative('roughness', link.roughness ?? 0) / link.diameter, network.friction);
     const r =
       ((f * link.length) / link.diameter + nonNegative('minorLoss', link.minorLoss ?? 0)) / (2 * g * area * area);
-    // Laminar flow: f = 64/Re makes the friction part linear in q; its derivative is then r|q| rather than 2r|q|.
-    const laminar = link.frictionFactor === undefined && re > 0 && re < 2000 && network.friction !== 'churchill';
+    // Laminar flow: f = 64/Re (Churchill's law tends to it too) makes the friction part linear in q; its derivative is
+    // then r|q| rather than 2r|q|, whichever law is named.
+    const laminar = link.frictionFactor === undefined && re > 0 && re < 2000;
     return [r * q * Math.abs(q), Math.max(MIN_GRADIENT, (laminar ? 1 : 2) * r * Math.abs(q))];
   };
 

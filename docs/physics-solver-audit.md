@@ -5056,6 +5056,16 @@ af034a800e: `tests/tracers.test.js`, `tests/coupling/tracers.test.js`, `tests/co
 10. **The network's Newton slope depends on how the friction law is named.** `solveNetwork` takes the laminar slope r|q| only when `friction` is not the string `'churchill'`. So the default (Churchill, left unset) uses it, but an explicit `'churchill'` takes 2r|q|. On a two-pipe laminar network the same law then converges in 2 or in 14 iterations, with flows equal to 1e-12. Take the slope from the regime, for every law.
 11. **No determinism test for the hydraulics entry.** The confined solve has one (the repeated solve in `groundwater-confined.test.js`). `HydraulicRam` (a stateful integration) and `solveNetwork` (an iterative solve) have none.
 
+**Items 4 and 7 to 11, done (2026-11-30).**
+- **4, coded errors:** d358b09664.
+- **7, the stream function:** bd9769edab. It is built along minZ and up each column, then checked for closure on every z face. It is NaN for a divergent flow, and `traceStreamlines` refuses one.
+- **8, the solve's options:** bd9769edab. The tolerance must be above 0 and below 1, and `maxIterations` a whole number of 1 or more.
+- **9, the roller length:** it is NaN, with `rollerFitted` false, below F₁ = 20 atanh(12/160), about 1.50, where the fit is negative. The two conflicting ranges are gone from the code and `docs/limits.md`.
+  - Not done: the paper is paywalled and was not read, so its own Froude range is still unknown, and above 1.50 the length is not limited.
+  - Reading the paper would let that range be stated and enforced.
+- **10, the Newton slope:** it now follows the regime for every friction law.
+- **11, determinism:** `tests/hydraulics-checks.test.js` holds the regression tests for 9 and 10, which fail without their fixes, and the repeat checks for the ram and the network.
+
 ## Pass 32, 2026-11-30 (`main` at 7c86f73e1)
 
 ### EARTH-06 impact and explosion cratering, first check (`@margoengine/physics/crater`: `craterSize`, `CraterSolver`, `impactCrater`, `ejectaBlocks`, and the ExplosionSolver's `crater` option; commits 4458ce675, 7c98dfbd1, 2f989ae17 and 55cafc92a), owner Claude: REOPENED on four items
