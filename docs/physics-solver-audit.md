@@ -5187,6 +5187,31 @@ Only pass 32's four items and what their fixes changed were checked. The list is
 **To do before it can be VERIFIED:**
 1. **Sedan's largest secondary is pinned below the measurement.** `crater-secondaries.test.js` asserts `largest > B && largest < 40`, which holds the model's 21 m under the measured 40 to 60 m. A future fix that brought it into the measured range would fail the test. Assert what the record claims instead: the solver's largest secondary is at least as close to the measured range as Holsapple's point-source scaling gives for the same block and landing, and wider than its block.
 
+## Pass 34, 2026-11-30 (`main` at 3358f4fd1)
+
+VERIFIED 1. EARTH-06 is the eighth row to be VERIFIED.
+
+### EARTH-06 impact and explosion cratering (`@margoengine/physics/crater`, commit 3358f4fd1), owner Claude: VERIFIED (3358f4fd1, 2026-11-30)
+
+Only pass 33's one test line was checked.
+
+**Checked.** `tests/crater-secondaries.test.js`, `crater` and `coupling/crater`: 19 tests, 19 pass (on the physics package built from 3358f4fd1).
+
+**The line, done.** The pin `largest > B && largest < 40` is gone. Sedan's largest secondary, 21.4 m from a 17.0 m block, is now asserted:
+- wider than its block;
+- from a block near Lee et al.'s largest;
+- at least as close to the measured 40 to 60 m as Holsapple's point-source scaling gives for the same block and landing (19.3 m at 36.5 m/s).
+
+That is the at-the-state-of-the-art claim `docs/limits.md` records, and a fix into the measured range would still pass.
+
+**Against the standard.** Every item of passes 32 and 33 is closed:
+- the radius is held out on eight craters within the scatter of identical shots;
+- Fauld's and Stagecoach 1's depths are at the state of the art against DNA-EM-1;
+- Sedan's blanket is at least as close as Housen and Holsapple;
+- the secondaries follow the low-speed law, fitted on Sedan and held out on Fauld;
+- the bed's volume balances to rounding, and one crater serves FIRE-05, EARTH-03 and the dam;
+- several charges are handled, the errors are coded, and the data is in the notices.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
