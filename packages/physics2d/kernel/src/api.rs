@@ -921,6 +921,24 @@ pub extern "C" fn project_point(handle: i32) -> i32 {
     })
 }
 
+/// io: the filter, then the centre (x, y), radius, falloff and impulse per length. Writes five words a shape pushed: its
+/// handle, the impulse (x, y) and the point to apply it at (x, y); applies nothing.
+#[unsafe(no_mangle)]
+pub extern "C" fn explosion(handle: i32) -> i32 {
+    with_world!(handle, |w| {
+        let (filter, centre, radius, falloff, per_length) = (filter_at(0), point(4), f(6), f(7), f(8));
+        let pushes = w.explosion(centre, radius, falloff, per_length, &filter)?;
+        ensure(5 * pushes.len());
+        for (i, (id, j, p)) in pushes.iter().enumerate() {
+            io()[5 * i] = *id;
+            for (k, x) in [j.x, j.y, p.x, p.y].into_iter().enumerate() {
+                put(5 * i + 1 + k, x);
+            }
+        }
+        Ok(pushes.len() as i32)
+    })
+}
+
 /// io: the filter, the box (min x, min y, max x, max y). Writes the shape handles.
 #[unsafe(no_mangle)]
 pub extern "C" fn aabb_query(handle: i32) -> i32 {

@@ -225,6 +225,20 @@ const DEBUG_STYLE: Readonly<Record<DebugColour2D, readonly [number, number, numb
 };
 
 /** Limits which colliders a scene query can hit. */
+/** {@link Physics2D.explode}'s blast. */
+export interface Explosion2D {
+  /** The blast's centre, world units. */
+  position: Vec2D;
+  /** Within this distance (world units) a shape takes the full push. */
+  radius: number;
+  /** Past `radius` the push falls linearly to nothing over this distance (world units, default 0). */
+  falloff?: number;
+  /** The impulse a metre of a shape's width facing the blast takes, N s per metre (kernel units). */
+  impulsePerLength: number;
+  /** Which colliders it pushes (groups, an excluded collider or body, a predicate), as the queries take. */
+  filter?: QueryFilter2D;
+}
+
 export interface QueryFilter2D {
   /** Packed interaction groups of the query, see `interactionGroups`. */
   groups?: number;
@@ -1216,6 +1230,43 @@ export class Physics2D implements EnginePlugin, BodyOwner2D {
         };
     }
     return null;
+  }
+
+  /**
+   * Pushes the dynamic bodies around a blast (Box2D's explosion): each circle, capsule and polygon within `radius` plus
+   * `falloff` of `position` takes an impulse away from the centre at its nearest point, `impulsePerLength` times the width
+   * it shows the blast (its extent across the line to the centre), in full within `radius` and falling linearly to
+   * nothing over `falloff`. A shape the centre is inside is pushed through its centre of mass. Segments, chains, voxels
+   * and sensors are not pushed. Returns the colliders pushed.
+   */
+  explode(blast: Explosion2D): Collider2D[] {
+    this.live();
+    this.checkVec(blast.position, 'Explosion position');
+    const falloff = blast.falloff ?? 0;
+    for (const [value, name] of [
+      [blast.radius, 'radius'],
+      [falloff, 'falloff'],
+    ] as const)
+      if (!(value >= 0 && value < Infinity)) throw new RangeError(`An explosion's ${name} is a finite number of 0 or more; got ${value}.`);
+    if (!Number.isFinite(blast.impulsePerLength))
+      throw new RangeError(`impulsePerLength must be a finite number; got ${blast.impulsePerLength}.`);
+    this.writeFilter(blast.filter);
+    const k = this.scale;
+    this.kernel.io(9).f.set(
+      [blast.position[0] * k, blast.position[1] * k, blast.radius * k, falloff * k, blast.impulsePerLength],
+      4,
+    );
+    const count = this.kernel.ok(this.kernel.exports.explosion(this.handle));
+    const out = this.kernel.io(5 * count),
+      pushes = Array.from({ length: count }, (_, i) => [out.u[5 * i], ...out.f.subarray(5 * i + 1, 5 * i + 5)]);
+    const pushed: Collider2D[] = [];
+    for (const [shape, jx, jy, px, py] of pushes) {
+      const hit = this.hitOf(shape, blast.filter);
+      if (!hit?.collider) continue;
+      this.kernel.ok(this.kernel.exports.body_impulse(this.handle, hit.body.handle, jx, jy, 1, px, py));
+      pushed.push(hit.collider);
+    }
+    return pushed;
   }
 
   /** The bodies with a collider whose bounds meet the box from `min` to `max` (world units). */

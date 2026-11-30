@@ -80,6 +80,7 @@ interface Exports {
   body_set_soft_ccd(world: number, body: number, distance: number): number;
   project_point(world: number): number;
   aabb_query(world: number): number;
+  explosion(world: number): number;
   contacts_of(world: number, shape: number): number;
   world_set_hooks(world: number, on: number): number;
   world_snapshot(world: number): number;

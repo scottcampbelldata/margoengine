@@ -79,10 +79,10 @@ Build and unit tests: npm test --workspace @margoengine/physics2d
 | Bodies | dynamic, fixed, kinematic position, kinematic velocity | `type` | full |
 | Bodies | damping, gravity scale, locked rotation, can sleep, dominance, body type changes | `BodyOptions2D`, the same names as setters on `Body2D`, `setType` | full |
 | Bodies | forces, torques, impulses (at the centre or a point), forces at a point, resetting the torque or both, velocities, wake and sleep | `applyForce`, `applyForceAtPoint`, `applyTorque`, `applyImpulse`, `applyImpulseAtPoint`, `applyTorqueImpulse`, `resetForces`, `resetTorques`, and the velocity setters | full |
+| Bodies | explosions (Box2D): a radial push by the width a shape shows the blast, with a falloff and a filter | `physics.explode({position, radius, falloff, impulsePerLength, filter})`, which returns the colliders it pushed | full |
 | Bodies | additional mass | `additionalMass` | full |
 | Bodies | locked translation axes, locked rotation after creation | `lockTranslation` (an exact joint constraint that follows teleports), `lockRotation(locked)` | full |
 | Colliders | collision types, events and the contact force threshold, changed after creation | `setActiveCollisionTypes`, `setActiveEvents`, `setContactForceEventThreshold` and their readers | full |
-| Bodies | soft CCD | none | missing |
 | Joints | fixed, revolute, prismatic, rope, spring, limits, motors in the force or the acceleration model (`motor: {model}`; the force model is the default, the acceleration model per unit of effective mass so a light body and a heavy one follow it alike), contacts between jointed bodies | `addJoint` | full |
 | Joints | a joint's reaction force and torque; breaking on a force or torque threshold, with an event (Box2D's joint force threshold) | `joint.force`, `joint.torque`; `breakForce`, `breakTorque` and the `jointbreak` event | full |
 | Joints | mouse joint (Box2D, Planck.js), mouse constraint (Matter.js): a body pulled to a moving target by a spring of its own frequency, capped at a force | `type: 'target'` (`target`, `hertz`, `damping`, `maxForce`), `joint.setTarget` | full |

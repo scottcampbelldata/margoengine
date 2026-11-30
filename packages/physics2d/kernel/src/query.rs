@@ -374,6 +374,53 @@ impl World {
         Ok(self.project_point_all(point, filter)?.first().copied())
     }
 
+    /// An explosion's pushes (Box2D's explosion): each dynamic body's circle, capsule or polygon within `radius` plus
+    /// `falloff` of `centre` is pushed away from it at its nearest point by `per_length` times the width it shows the
+    /// blast (its extent across the line from the centre), in full within `radius` and falling linearly to nothing over
+    /// `falloff`. Returns each shape with its impulse and the point to apply it at; segments, chains, voxels and sensors
+    /// are passed over.
+    pub fn explosion(&mut self, centre: V2, radius: f32, falloff: f32, per_length: f32, filter: &QueryFilter) -> Result<Vec<(u32, V2, V2)>, PhysicsError> {
+        if ![centre.x, centre.y, radius, falloff, per_length].into_iter().all(f32::is_finite) {
+            return Err(PhysicsError::NotFinite);
+        }
+        if radius < 0.0 || falloff < 0.0 {
+            return Err(PhysicsError::InvalidParameter);
+        }
+        let reach = radius + falloff;
+        let found = self.aabb_query(v2(centre.x - reach, centre.y - reach), v2(centre.x + reach, centre.y + reach), filter)?;
+        let mut out = Vec::new();
+        for id in found {
+            let shape = &self.shapes[id as usize];
+            let body = &self.bodies[shape.body as usize];
+            let segment = shape.core.count == 2 && shape.core.radius == 0.0;
+            if shape.dead || shape.sensor || shape.chain || shape.grid.is_some() || segment || !body.is_dynamic() {
+                continue;
+            }
+            let (local, inside) = project_core(&shape.core, body.xf.apply_inverse(centre));
+            let near = body.xf.apply(local);
+            let (mut dir, d) = near.sub(centre).normalize();
+            if inside || d == 0.0 {
+                // At or inside the shape: push it from the centre through its centre of mass.
+                let mass_centre = v2(body.exact_center[0] as f32, body.exact_center[1] as f32);
+                dir = mass_centre.sub(centre).normalize().0;
+            }
+            let d = if inside { 0.0 } else { d };
+            if d > reach || dir.length_squared() == 0.0 {
+                continue;
+            }
+            let scale = if d <= radius { 1.0 } else { 1.0 - (d - radius) / falloff };
+            let across = dir.left();
+            let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+            for i in 0..shape.core.count {
+                let x = across.dot(body.xf.apply(shape.core.vertices[i]));
+                (lo, hi) = (lo.min(x), hi.max(x));
+            }
+            let width = hi - lo + 2.0 * shape.core.radius;
+            out.push((id, dir.scale(per_length * scale * width), near));
+        }
+        Ok(out)
+    }
+
     /// The shapes whose bounds meet the box from `min` to `max`.
     pub fn aabb_query(&mut self, min: V2, max: V2, filter: &QueryFilter) -> Result<Vec<u32>, PhysicsError> {
         if ![min.x, min.y, max.x, max.y].into_iter().all(f32::is_finite) {
