@@ -31,8 +31,7 @@ You need Node.js 22.12 or newer. In an empty folder:
 npm install margoengine vite
 ```
 
-That installs the published 0.1.0 release: `margoengine` and 108 of the 109 packages. `@margoengine/optics` is not on
-npm. The source in this repository is 1.0.0, which is not published yet. To build that source, use
+That installs the published 1.0.0 release: `margoengine` and all 109 packages. To build from source instead, use
 [From a clone](#from-a-clone).
 
 Save the two files in [Quickstart](#quickstart), then start Vite:
@@ -53,8 +52,8 @@ the scientific visualization and GPU compute manual is
 You will build a floor, a crate and a ball with a texture, sun light, soft shadows, orbit controls and click-to-select.
 It takes four steps in a new folder (or skip them and edit the page from [Build something in 5 minutes](#build-something-in-5-minutes)).
 
-1. Install the packages as in Route 2 under [Install](#install) below (or use the clone from
-   [Build something in 5 minutes](#build-something-in-5-minutes) and skip to step 4).
+1. Run `npm install margoengine vite`, as in [Build something in 5 minutes](#build-something-in-5-minutes) (or use
+   local tarballs as in Route 2 under [Install](#install)). Working from a clone? Skip to step 4.
 2. Save this as `index.html`:
 
 ```html index.html
@@ -195,13 +194,12 @@ Next: [Start here](docs/start-here.md) lists a guide for each goal: [textures an
 Margo needs WebGPU (see [Browser support](#browser-support)). End users: Node 22.12 or newer (tested on 22.12 and the
 latest 22.x, 24.18 and 26). Contributors: Node 24.18 or newer.
 
-**npm.** `npm install margoengine vite` in a new folder installs the published 0.1.0 release (2026-11-27): `margoengine`
-and 108 of the 109 packages. `@margoengine/optics` is not on npm. The 1.0.0 source in this repository is not published
-yet. Then follow the [Quickstart](#quickstart). When 1.0.0 is published, the same command installs it.
+**npm.** `npm install margoengine vite` in a new folder installs the published 1.0.0 release (2026-11-30): `margoengine`
+and all 109 packages. Then follow the [Quickstart](#quickstart).
 
 ### From a clone
 
-Contributors, and anyone who wants the 1.0.0 source, start here. You need git and Node.js 24.18 or newer, nothing else:
+Contributors, and anyone who wants to build from source, start here. You need git and Node.js 24.18 or newer, nothing else:
 no Rust, C++ compiler, Python or GPU setup (the Wasm kernel is checked in). Node 22.12 or newer also builds the
 packages and runs the examples (npm prints one engine warning), but the tests need 24.18. The quickstart does not need
 the [Git LFS](https://git-lfs.com) test assets (about 270 MB), so skip them: if Git LFS is installed, set
@@ -275,7 +273,8 @@ game guides use (`examples/assets/`, both CC0, named in its `NOTICE.md`), this R
 `my-scene`, it replaces `../margoengine/test-results/` in the install lines above with
 `../margo-student-kit/margo-packages/`.
 
-When 1.0.0 is published, `npm install margoengine vite` in a new folder installs that release and Route 2 is unnecessary.
+Since 1.0.0 is on npm, `npm install margoengine vite` in a new folder installs that release, and Route 2 is only needed
+for unreleased changes on main.
 
 ## Demos
 
@@ -584,7 +583,6 @@ the `@margoengine/mcp` server ([docs/ai-tools.md](docs/ai-tools.md)).
 
 ## Roadmap
 
-- Publish 1.0.0 to npm.
 - The WebGL2 compatibility layer is an optional package that WebGPU users never load ([docs/webgl2-compat-roadmap.md](docs/webgl2-compat-roadmap.md)); the voxel path tracer refuses it. `@margoengine/webgl2-compat/preview` is the small preview; in the React Canvas, `loadFallback` loads it and `fallbackContent` replaces the plain message.
 - Automated runs in more places: Android, iPhone, macOS Safari, and more of the suites in Firefox and on Apple silicon.
 - Published benchmark comparisons with their method and raw results.
@@ -6380,7 +6378,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Period vehicles (`@margoengine/procedural/vehicles`, 2026-11-18) | Enforced: locomotive drivers 1.1 to 1.9 m, four Whyte arrangements; freight cars 6 to 18 m; vending machines 0.9 to 1.25 m wide, 2 to 4 rows. Built on the CPU: about 3,500 triangles (kei truck) to 15,800 (the 2-8-0 and tender). | Published sizes (gauge, wheels, coupler, clearance, kei class, ADA reach) are what scenes are judged against; the shapes between them are ours. | No moving parts: wheels, rods, doors and gates are fixed in place (no rig or animation); the locomotive has no valve gear beyond the valve rod, no cab interior; the cars have no interiors; the kei truck has one body style (drop side) and the touring car one (five seat tourer). | Turn wheels by rebuilding at a new crank angle in a later version; dress cabs with props. |
 | Harbour pieces (`@margoengine/procedural/harbour`, 2026-11-18) | Enforced: tetrapods 0.5 to 100 t; armour slopes cot 0 to 4 (a level bed needs a crest width), 1 to 3 layers; sea walls 1 to 2,000 m long, crest 1 to 20 m; quays crest 0.5 to 6 m, sea bed -30 to -0.5 m; breakwater slopes cot 1.25 to 4; slipway gradient 4 to 20; fishing boats 5 to 40 m, beam 0.2 to 0.33 of the length. Built on the CPU; armour is instance matrices for one tetrapod mesh (a 120 m breakwater of 16 t units is about 800 units). | Armour is laid at the Shore Protection Manual's placing density; settled armour (the default) lowers each unit until it rests, so the layer's thickness and porosity come out of the units themselves. | Settled armour is thicker and more open than the manual's figures (default 10 t armour: 3.73 m against 3.39 m, porosity 56 % against 50 %; 2 t units on 100 m: 2.37 m against 1.99 m, 60 %), because units are lowered straight down and never rolled into hollows. Settling costs about 4 to 6 ms a unit on the CPU (the default 216 units 0.9 s, a 120 m breakwater of 16 t units about 5 s; 18 golden steps per near leg pair, 321,144 exact pairs for the default). Between units each leg's contact shape stops one tip radius short of its flat tip face, so two tip rims can cross by up to about 0.04 H; against the bed the legs are exact. `placement: 'pattern'` keeps the old layer lines (fast; units may cross and do not rest on each other). Walls and quays are straight runs (no curves or corners, join several); the boat has no interior, engine, nets or rigging beyond a mast and stay. | Cover a curved shore with several straight runs; hide interpenetration with the second layer and a rough concrete material; dress the boat deck with props. |
 | Building and harbour sliders (`@margoengine/procedural/building-settings`, 2026-11-18) | Enforced: each row's range and kind (`checkSettings`); every row is a rebuild row (live false). | One row shape for every panel. | Storeys share one height through the sliders (give `storeys` as an array in code for different heights). | Set per-storey heights in code; use the sliders for the rest. |
-| Northern Rockies conifers (`@margoengine/procedural/conifers`, `/conifer-species`, `/conifer-settings`, 2026-11-18) | Enforced: five species; age 1 to 600 years or height 1.5 m to just under the species' asymptote (34.5 to 50.5 m); basal area 1 to 120 m2/ha; detail 0, 1 or 2; imposter image 32 to 1,024 px, a power of two, 2 to 6 cards. Near level 2,927 to 68,482 triangles (a Douglas-fir sapling to an old cedar), all life-size fronds; middle about 1,000 to 2,000; imposter 72 (both card faces). Built on the CPU, 2 to 15 ms a mesh; `coniferLevels` solves each live crown's sprays against its Beer-Lambert gap (a few meshes and side rasters a ring), 35 ms to about 0.9 s a tree on the workstation (an old cedar's 62,630 fronds the longest), once per species and age. | Sizes from published equations (Wykoff 1982 height-diameter, Crookston 2003 crown width) give stands the right proportions without hand tuning; the imposter keeps a far forest to 72 triangles a tree. | Growth curve rates, crown ratio by age and bark colours are ours inside published ranges, and the cedar's needle colour is from photographs (no measured Thuja; the other four take their genus's measured needle reflectance, Hovi and Rautiainen 2022, KB-PROCEDURAL-NEEDLECOLOUR1); one imposter view serves every card (the crowns are near round); the old crown's form is a smooth profile, not the irregular broken tops of real old growth; each tree's needle area is Brown's 1978 foliage weight of a dominant of its species and size, held at his sample range's ends past them (about 34 to 43 inches d.b.h.), so an old tree's needle area stops growing there; one needle-shoot cut-out serves every species at its density cap, 1.068 at 256 (`coniferDensityCap`, where the sky between its shoots closes to a texel); the near ring stands fronds a size in metres from each species' measured needles, counted to the crown's Beer gap, and a short branch cuts them to its outline (a white pine or larch sapling's) (KB-PROCEDURAL-SHOOTSCALE1); no triangle budget grows them (KB-PROCEDURAL-SHOOTSCALE2). Derived near-ring cost: life-size fronds at Beer's count are 2,620 to 68,482 triangles a tree with the stem (a Douglas-fir sapling to an old cedar), once a live near ring keeps up to 48 whorls (at 24 an old cedar's 144 branch outlines could not cover its crown and its fronds stacked about ten deep, 611,667 against Beer-Lambert's 51,615; at 48, 62,630; at 96, 63,867). The ring ends where the sky between its shoots falls under a pixel, at shoot / pixel angle from the camera (6.3 m a cedar to 37.7 m an old white pine on a 2160-row 45 degree frame), so a frame's near ring holds the trees within that distance in the frustum (16:9), at most as many as the enforced 120 m2/ha basal area or closed crowns stand, plus the one beside the camera: 19,383 to 287,763 triangles a frame on that frame (a mature white pine stand the most, 44 trees), 2.9 percent of the 10M-triangle field gltf draws in one primitive on the Radeon 680M tier; no frame time is published (speed phase). Each species and age's mesh is built once and instanced over its trees, so its build and memory are paid once a variant (an old cedar's 68,482 near triangles, about 6 MB of vertices). Saplings still stack their fronds in too few outlines (16 to 35 times Beer's count in a cedar, white pine or larch sapling, whose whorls are under the cap): a cedar sapling draws 24,630 near triangles where outlines enough would need about 2,800 (open gap); the near ring ends where the sky between its shoots falls under a pixel (`coniferLevels(...).shoot`, 4.4 mm a Douglas-fir: about 11 m on a 2160-row 45 degree frame, 5 m on a 1080-row 50 degree one), and the middle ring's fronds are grown (0.62 to 2.40 m, 852 to 1,980 triangles a tree) and drawn through the same cut-out, so at the hand-over their shoots are up to 6.8 pixels apart (an old cedar's), and past about 30 m its crowns read a little grey and see-through (partial coverage) (KB-PROCEDURAL-MIDPLATES1); larch's shoot clumping is assumed (STAR 0.16, no larch measured); larch needles do not turn gold (tint them through seasons or materials); no cones. | Use the `/<age>` keys or `height` for real age classes; tint larch in autumn through the biome's seasons; scanned trees through the biomes `meshes` registry where a hero tree needs more. |
+| Northern Rockies conifers (`@margoengine/procedural/conifers`, `/conifer-species`, `/conifer-settings`, 2026-11-18) | Enforced: five species; age 1 to 600 years or height 1.5 m to just under the species' asymptote (34.5 to 50.5 m); basal area 1 to 120 m2/ha; detail 0, 1 or 2; imposter image 32 to 1,024 px, a power of two, 2 to 6 cards. Near level 2,927 to 68,482 triangles (a Douglas-fir sapling to an old cedar), all life-size fronds; middle about 1,000 to 2,000; imposter 72 (both card faces). Built on the CPU, 2 to 15 ms a mesh; `coniferLevels` solves each live crown's sprays against its Beer-Lambert gap (a few meshes and side rasters a ring), 35 ms to about 0.9 s a tree on the workstation (an old cedar's 62,630 fronds the longest), once per species and age. | Sizes from published equations (Wykoff 1982 height-diameter, Crookston 2003 crown width) give stands the right proportions without hand tuning; the imposter keeps a far forest to 72 triangles a tree. | Growth curve rates, crown ratio by age and bark colours are ours inside published ranges, and the cedar's needle colour is from photographs (no measured Thuja; the other four take their genus's measured needle reflectance, Hovi and Rautiainen 2022, KB-PROCEDURAL-NEEDLECOLOUR1); one imposter view serves every card (the crowns are near round); the old crown's form is a smooth profile, not the irregular broken tops of real old growth; each tree's needle area is Brown's 1978 foliage weight of a dominant of its species and size, held at his sample range's ends past them (about 34 to 43 inches d.b.h.), so an old tree's needle area stops growing there; one needle-shoot cut-out serves every species at its density cap, 1.068 at 256 (`coniferDensityCap`, where the sky between its shoots closes to a texel); the near ring stands fronds a size in metres from each species' measured needles, counted to the crown's Beer gap, and a short branch cuts them to its outline (a white pine or larch sapling's) (KB-PROCEDURAL-SHOOTSCALE1); no triangle budget grows them (KB-PROCEDURAL-SHOOTSCALE2). Derived near-ring cost: life-size fronds at Beer's count are 2,620 to 68,482 triangles a tree with the stem (a Douglas-fir sapling to an old cedar), once a live near ring keeps up to 48 whorls (at 24 an old cedar's 144 branch outlines could not cover its crown and its fronds stacked about ten deep, 611,667 against Beer-Lambert's 51,615; at 48, 62,630; at 96, 63,867). The ring ends where the sky between its shoots falls under a pixel, at shoot / pixel angle from the camera (6.3 m a cedar to 37.7 m an old white pine on a 2160-row 45 degree frame), so a frame's near ring holds the trees within that distance in the frustum (16:9), at most as many as the enforced 120 m2/ha basal area or closed crowns stand, plus the one beside the camera: 19,383 to 287,763 triangles a frame on that frame (a mature white pine stand the most, 44 trees), 2.9 percent of the 10M-triangle field gltf draws in one primitive on the Radeon 680M tier; no frame time is published (speed phase). Each species and age's mesh is built once and instanced over its trees, so its build and memory are paid once a variant (an old cedar's 68,482 near triangles, about 6 MB of vertices). Saplings still stack their fronds in too few outlines (16 to 35 times Beer's count in a cedar, white pine or larch sapling, whose whorls are under the cap): a cedar sapling draws 24,630 near triangles where outlines enough would need about 2,800 (open gap); the near ring ends where the sky between its shoots falls under a pixel (`coniferLevels(...).shoot`, 4.4 mm a Douglas-fir: about 11 m on a 2160-row 45 degree frame, 5 m on a 1080-row 50 degree one), and the middle ring's fronds are grown (0.62 to 2.40 m, 516 to 1,658 triangles a tree) and repeat a tile of the same cut-out at the near ring's shoot size inside the cut-out's outline read once (scatter `textures.repeat` and `textures.outline`, KB-PROCEDURAL-SHOOTSCALE3): one tile count a ring, whole numbers, so the shoots sit 0.88 to 1.06 times the near ring's size (a white pine pole's 4 x 6 the furthest off), and the outline's second square makes the image and normal map twice as tall (256 by 512 at the default size, 0.5 MB each before mips); past about 30 m its crowns read a little grey and see-through (partial coverage) (KB-PROCEDURAL-MIDPLATES1); larch's shoot clumping is assumed (STAR 0.16, no larch measured); larch needles do not turn gold (tint them through seasons or materials); no cones. | Use the `/<age>` keys or `height` for real age classes; tint larch in autumn through the biome's seasons; scanned trees through the biomes `meshes` registry where a hero tree needs more. |
 | Temperate broadleaves' rings (`@margoengine/procedural/broadleaves` `broadleafLevels`, `generateBroadleafImposter`, 2026-11-29) | Enforced: `clusters` 4 to 32 (default 16); the imposter needs leaf cards and an atlas twice as tall as wide; `imposterSize` is the atlas side. Near ring about 18,800 triangles for a mature oak (27,600 old; leaf cards the species spray, 0.8 m for the oak, a sapling's a tenth of its crown so its leaves draw under their measured size), middle at most 4,000 with its wood (2,322), far ring 96 board triangles (one winding a board) plus the stem (60 to 170); `normals` (default true) adds a normal map the size of the atlas. Measured (`test/broadleaf-lod.test.js`, 24 views at 0, 10 and 30 degrees up, each crown at its species' leaf area index): the middle ring of oak and alder seeds 1 to 3 and the far ring of oak and alder seeds 1 to 3 stay inside the near tree's own 45 degree change, each ring's wood drawn in its species' bark (alder seed 1's far luminance 3.18 against 4.42, its coverage 3.44 against 3.86; the closest, alder seed 3's middle and far luminance, 3.06 and 2.93 against 3.28; the far ring's mean change stays within 3 standard errors of its spread). The middle ring spends exactly its card budget. Lit in a scene the far crown is darker and greener than the near tree, crown luma 40.3 against 51.3 on tele3 (KB-PROCEDURAL-OAKIMPOSTER1). Built on the CPU: the far ring about 5.9 s for a mature oak, 1.2 s for an alder (workstation, 2026-11-29; its per-cluster size solve renders 32 views three times, where one size for the tree took 0.9 to 1.3 s and 0.3 s and missed the alder's own change). | A billboard cloud of crossed boards keeps the near coverage and colour from every side in a few hundred triangles, where three fixed cards missed by 7 to 16 percent. | The boards are fixed planes: no parallax and no change with the view as an octahedral imposter has, and a board's back shows its front's baked normals; with the sun overhead the far ring's lit luminance changes by 18 to 28 percent against the near tree's own 11; nothing is measured above 30 degrees up; the baked limbs take the canopy's seasonal tint and sway with it; an atlas of 128 leaves about 2 texels a metre. | Keep the middle ring out to where the boards read as a crown; build each species and age once and share it. |
 | Broadleaf leaf albedo (`BROADLEAF_SPECIES[species].leaves`, `@margoengine/procedural/broadleaf-species`, 2026-11-29, KB-PROCEDURAL-OAKBLOB1) | By data for the English oak: [0.0353, 0.0526, 0.039] linear sRGB, the Quercus robur leaf reflectance of the University of Reading set (Deng 2019, https://doi.org/10.17864/1947.231, CC BY 4.0) through `@margoengine/optics` SpectralIntegrator; green over red 1.49. By data for the black alder (KB-PROCEDURAL-ALDERLEAF1): [0.068, 0.0931, 0.0488], the upper side of 18 Alnus glutinosa samples (Hovi et al. 2022, Mendeley Data, https://doi.org/10.17632/t5f554s7cn.1, CC BY 4.0), green over red 1.37. Directional-hemispherical, so the leaf's surface reflection is in it as well as in the renderer's specular lobe (at most about 0.04 counted twice). The beech [0.045, 0.12, 0.03] is not measured (green over red 2.67): no Fagus sylvatica leaf spectrum under an open licence was found (Reading's and Hovi's sets have none; EnviDat 10.16904/envidat.390 has beech under the WSL Data Policy, not an open licence; EcoSIS was not reachable). | Every integrating-sphere leaf spectrum holds the surface reflection; the ANGERS, ECOSTRESS and grass colours of the engine take it the same way. | The beech reads greener than its leaves. | Take a Fagus sylvatica spectrum under an open licence the same way when one is found. |
 | Broadleaf leaf surface (`BROADLEAF_SPECIES[species].surface`, `@margoengine/procedural/broadleaf-species`; biomes canopy roughness, 2026-11-29, KB-SCATTER-LEAFSKYSPEC1) | By data: index 1.56 and Beckmann RMS slope 0.29, the Cook-Torrance fit of the beech leaf's upper side (Bousquet, PhD thesis, Universite Paris 7, 2007, Table 3.2, spectral mean 482 to 882 nm); biomes draws the canopy at roughness sqrt(0.29) = 0.539, GGX alpha taken as the Beckmann slope. Open measurement gap: no published fit of the English oak's or the black alder's leaf surface was found, so both take the beech's as a stand-in (all three glabrous above; the measured leaves span laurel 0.078 to hazel 0.46). Living grass and reed blades take the wheat leaf's fit (index 1.32, Beckmann RMS slope 0.46 across the veins and 0.18 along them, Comar et al., Remote Sensing of Environment 143, 2014, 112-121, https://doi.org/10.1016/j.rse.2013.12.006; the isotropic slope of the same mean square slope per axis, 0.349, roughness 0.591; KB-PROCEDURAL-OAKBLOB1, 2026-11-29). Open measurement gap: no published BRDF fit of a conifer needle's surface was found (needle BRF work, Ross et al. 1994 in one plane, Yang et al. 2016 by polarisation (https://doi.org/10.3390/rs8070563, full text searched: no roughness or index), and Lai et al. 2023 by microscope (Agricultural and Forest Meteorology 330, 109311, CC BY, full text read 2026-11-29: the specular part is filtered out and the paper notes few models treat it), separates or filters the specular part without a microfacet fit; PROSPECULAR, X. Li, Z. Sun, S. Lu and K. Omasa, "PROSPECULAR: A model for simulating multi-angular spectral properties of leaves by coupling PROSPECT with a specular function", Remote Sensing of Environment 297 (2023) 113754, https://doi.org/10.1016/j.rse.2023.113754, PROSPECT with a specular term of roughness and index, is closed access with no abstract in Crossref or Semantic Scholar and its publisher page asks for a CAPTCHA, so whether it fits any needle is still unchecked, 2026-11-29), so conifer needles, cured sedge, shrubs and palms still draw at the unmeasured 0.85. | Measured leaves are far glossier than 0.85; the beech is the nearest measured glabrous temperate leaf. | Oak and alder sheen follows the beech's, not their own; core's dielectric F0 stays 0.04 where n 1.56 gives 0.048. | Replace the stand-in when an oak or alder BRDF fit is found; give needles, shrubs and palms a measured value when one is published. |
@@ -19274,6 +19272,13 @@ uniform, a lighting bind group and its rebuild checks. The bytes are what makes 
 cloud shadows and fog at all. A lazy split behind `import()` would delay a lit scatter's first far-ring frame by a
 round trip on every page that draws one, which is the default use of the entry.
 
+## The voxel path tracer's first image on the WebGL2 layer (2026-11-30, KB-FF-COMPOSETIME1)
+
+On ANGLE Direct3D 11 the layer takes 4.6 times (native Firefox 161.0) to 7.7 times (Edge 158) native WebGPU's time for
+composition scene c2-013 at 4x on an RTX A6000, nearly all in shader compiles: the layer builds 60 programs where native
+builds 10 pipelines. A pipeline with several colour targets has its outputs compiled once; one with all 8 targets still
+has them compiled twice, since no draw buffer is left to move target 0 to. Open; see docs/known-bugs.md.
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -19283,6 +19288,22 @@ until it is fixed. Entries are newest first. A heading starts with the state (Op
 an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the regression test that keeps it fixed.
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
+
+### Open 2026-11-30: a storm sea of Beaufort 10 to 11 shows a few foam patches, not a sea streaked white (KB-WATER-STORMFOAM1, water; found by the Fitzgerald film lane, fz007 and fz008)
+
+- **Repro:** `examples/fitzgerald` shots fz007 and fz008 (night, a 24 m/s sea with `whitecaps: 1`, the Anderson's
+  logged 50 to 60 knots): at any exposure the water carries scattered foam blobs and no streaks; the NWS sea-state
+  guide's force 10 and 11 pages (blender-library `edmund-fitzgerald/references/seastate/`) show foam in great patches
+  blown in dense white streaks, the whole surface taking a white appearance.
+- **Cause:** `whitecaps` 1 is pinned to the most whitecap cover measured at sea, 7.6% (Callaghan et al. 2008,
+  `WHITECAP_MOST_COVER`), and the docs say it never covers more. That cover is the breaking crests' share, which
+  saturates at about 4 to 8% past 24 m/s; the white of a storm sea is the wind-blown foam streaks and spume, a second
+  regime the package does not draw, whose cover grows from near nothing at about 24 m/s toward full cover near 50 m/s
+  (L. H. Holthuijsen, M. D. Powell and J. D. Pietrzak, "Wind and waves in extreme hurricanes", J. Geophys. Res. 117,
+  C09003, 2012, https://doi.org/10.1029/2012JC007983).
+- **Fix (not done):** a streak-foam cover from the wind past the whitecap saturation, after Holthuijsen et al. 2012,
+  drawn as long down-wind streaks over the whole surface (lit by the sky as the whitecaps are), with a test of its
+  cover against wind speed and a real-GPU frame against the NWS force 10 and 11 pages.
 
 ### Open 2026-11-30: the hull girder's sea load costs five times the hull's own (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 
@@ -19606,6 +19627,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the same. Still open. Lead: the macro tone (`macro` 0.61 on rock, 0.42 on gravel) samples the same texture at 1/24 of
   its scale with every octave, so at 1 to 3 km its 1.5 m and 0.4 m octaves draw as stretched scales. Next: one `trees`
   probe with rock and gravel `macro` 0, then keep only the coarse octave in `terrainMacro` (a minimum mip) if that is it.
+- **Fixed, the far-slope streaks (2026-11-30, KB-TREELINE-FARGRAIN1):** proven on `trees` first: rock and gravel
+  `macro` 0 took the slope band's high-pass from 5.6 to 2.0 and the streaks with it. `terrainMacro` now keeps only a
+  macro repeat's coarse octave (16 texels a repeat) at the level of the pixel's longer side: the band is 2.8 with the
+  broad light and dark kept, and `packages/terrain/test/bump.browser.mjs` (`distant`, 300 m at 10 degrees) holds the
+  detail across the view under 0.4 (0.53 before, 0.28 after).
 - **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
   approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
   `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
@@ -19737,16 +19763,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   under it, and the worst of 24 drawn stretches missed by 0.71 flame lengths. `Flame` `relief` stands the zone on an 8
   by 8 grid of the ground over the plane and `FireFront` fills it from its ground: the worst miss falls to 0.10 flame
   lengths (`test/flame-relief.test.js`).
-- **Cause of the cut: open.** The town-street still with `relief` keeps the cut and the strip (a flat band with slanted
-  ends, in the flame coverage mask, below a band of uncovered ground). The volume that draws it is not yet named: the
-  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. The page's
-  dump of every volume (0.95 s) puts the left flame on the house flame at (-1374, 878.1, 58), 19 to 27 m from the
-  camera. Building flames had no `relief` (their base on the lot centre's height); they now take it too, over the
-  share of the lot they burn on (`test/flame-relief.test.js`, burning building). The strip stays: the ground under
-  it is 14 to 15 m away and smooth (the `distance` probe has no step between the cut and the strip), nearer than any
-  house volume, and it stays with the flames' ground glow off. So something draws flame over ground nearer than the
-  volume: a second, offset draw of the same flame, or a ray end read from a different depth. Next: the strip's
-  rows in a still with the camera held, the flame pass's depth source and viewport against the scene's.
+- **Strip: fixed (2026-11-30).** The flame's ray ended at its ground (plane or relief) only when it met the ground
+  inside the box. A ray that met the ground before reaching the box (a low camera: the town-street eye stands 1.4 m
+  over the house flame's base) entered the box underground and marched it all, through the flame's skirt below its
+  foot (density to 0.15 flame lengths under the plane), so the flame was drawn on nearer ground as a strip under the
+  band of uncovered ground. Such a ray now marches nothing (`rayOf` in `src/flame.ts`). Proof:
+  `test/flame-check.mjs` step `buried` (847 flame pixels under the ground line before, 0 after).
+- **The cut itself** is where the ray meets the flame's ground in the box: the foot of a flame on a plane or relief.
 - **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.
@@ -20133,7 +20156,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
   "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
 
-### Open 2026-11-30: a conifer's middle-ring boughs draw their shoots up to 6.8 pixels apart at the hand-over (KB-PROCEDURAL-SHOOTSCALE3, procedural, scatter)
+### Fixed 2026-11-30: a conifer's middle-ring boughs drew their shoots up to 6.8 pixels apart at the hand-over (KB-PROCEDURAL-SHOOTSCALE3, procedural, scatter)
 
 - **Repro:** a closed old or mature cedar stand at eye height (`.lane/near` in lane C): the crowns just past the near
   ring's end draw coarse herringbone boughs, their shoots several pixels apart where the near ring's were one.
@@ -20165,6 +20188,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   outline need two mappings: the tile at the near fronds' scale for the shoots and the whole cut-out once for the
   outline. Next: scatter `textures.repeat` with an outline mask (a second region sampled at the unrepeated uv over a
   ring-wide copy count, every bough tiled a whole number of copies), or a second uv set; either is a scatter feature.
+- **Fix (2026-11-30):** scatter `textures.outline` (packages/scatter/test/repeat.test.js): a repeating ring's outline
+  region, read once over whole `copies` of the repeat at the uv over them, its alpha times the repeat's in every alpha
+  read. `coniferLevels` repeats the seamless tile on the middle ring inside the cut-out's outline (`sprayOutline`: each
+  row filled between its first and last needles), one count of tiles a ring (`sprays.copies`, the median bough's
+  growth in tiles, 3 x 6 to 23 x 38), each bough's uvs its cut-out place times them, in a second square below the
+  imposter's image. The gap solver reads both: all 20 species and ages meet the near ring's gap within 0.0008, and
+  over six seeds each of five species and ages (packages/procedural/test/conifer-midplates.test.js). Metres an image
+  unit 0.88 to 1.06 of the near ring's, the rounding of the fewest copies (a white pine pole's 4 x 6). Frames
+  (`.lane/near`, lane C, `ss6`): the boughs keep the spray's ragged outline with the shoots at the near ring's scale,
+  no coarse herringbone; they read a little softer than main's at the middle distances, and a bough's base edge stays
+  straight as before. The first frames drew pale slivers on grazing boughs (KB-SCATTER-REPEATMIP1 below).
+
+### Fixed 2026-11-30: a repeated atlas region read past its own size blended its atlas neighbours in (KB-SCATTER-REPEATMIP1, scatter)
+
+- **Repro:** the KB-PROCEDURAL-SHOOTSCALE3 boughs before this fix (`.lane/near`, lane C, `ss5`): thin pale slivers
+  across mature Douglas-fir and cedar crowns past the near ring, on boughs seen nearly edge on.
+- **Cause:** `textures.repeat` read its region with the unbroken uv's rate, so a face whose uv moves more than the region
+  in a pixel (grazing faces, and repeated boughs at a few tiles a bough) read a level whose texels are larger than the
+  region. The region sits anywhere in the atlas, not on that level's grid, so those texels straddle its edge and mix in
+  whatever lies round it (here the imposter half and the solid strip); clamping half a texel inside the region keeps the
+  filter inside only while the texel is smaller than it (texture atlas filtering: NVIDIA, "Improve Batching Using
+  Texture Atlases", SDK white paper WP-01387-001, 2004).
+- **Fix:** every repeated and outline read holds its footprint to a quarter of its region's smaller side, the edge clamp
+  and the read taking the held rates. Proof: the same frames with the cap (`ss5cap`, `ss6`) show no slivers. Past the
+  cap a face samples its region under-filtered rather than wrong. Regression: packages/scatter/test/repeat.test.js.
 
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 
@@ -20783,6 +20831,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the fix command. A harness that copies the sweep keeps the check. Regression: the last three tests of
   `packages/ragdoll/tests/push-sweep-stale.test.js` (a current frozen copy runs, a stale one and an unstamped one are
   refused).
+- **Third part, fixed 2026-11-30 (manager ruling R11): a rebase stranded every frozen copy.** The guard checked a frozen
+  copy against the sources of the checkout it named as they stood when the sweep ran, so a rebase of that checkout after
+  a freeze refused every copy, though each was still the build of the commit it was frozen from. On 2026-11-30 the floor
+  helper's landing rebased the shared lane P worktree a minute into plan 7's 63-cell screen, and 3 of its 27 processes
+  finished. `scripts/freeze-dist.mjs` now records the commit (HEAD's full id), `sources` (the stamp of that commit's
+  sources, computed from its blobs by `commitTree` in scripts/package-stamps.mjs: the same walk and hash as a build
+  stamp) and a hash of the copy's files, and `assertLoadedDists` checks a copy against that commit, read with
+  `git cat-file`, not against the checkout. It is as strict as before: a copy whose recorded sources are not its
+  commit's, one whose files changed after the freeze, one that records no commit (or a name that moves, such as HEAD)
+  and one whose commit git cannot read are all refused with `MARGO_DIST_STALE`; for physics the commit's kernel
+  blueprints are checked against the hash of the commit's kernel sources, by the commit's own build-kernel. A freeze of
+  sources that are not all committed is refused (`MARGO_DIST_UNCOMMITTED`, naming each changed, uncommitted or missing
+  file the stamp reads) rather than recorded as pinned to the working tree, the thing a rebase moves. The stamp is
+  taken over blobs, not the checkout's bytes, because git keeps LF while a Windows checkout may hold CRLF or LF for the
+  same file (lane P's worktree held 16 LF files among physics's and ragdoll's inputs); the freeze checks each file
+  against its blob with `git hash-object`, as `git status` does. A dist inside a checkout (`assertMeasuredDists`) is
+  checked as before. Copies frozen before this record no commit and must be frozen again. Regression:
+  `packages/ragdoll/tests/push-sweep-stale.test.js`, each case in a temp git repository: a copy outlives a committed
+  and an uncommitted move of the checkout, a copy whose dist changed after the freeze and a copy that records no commit
+  are refused (these three fail before the fix), the freeze refuses uncommitted sources, a CRLF checkout freezes, and
+  the case that asked whether the checkout had moved now asks whether the copy's commit holds the sources it was built
+  from.
 
 ### Fixed 2026-11-29: an opacity-only hair card drew as a fibre that absorbs nothing, near clipping under a studio light (KB-HAIR-WHITECARD1, materials)
 
@@ -21131,6 +21201,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     one rule for which planted foot is support, shared by `startStep` and the split. The order capture part of the pull, then
     the turn, then the pull's surplus is derived from Stephens 2011 eq. 3.15 and 3.17 and Hyon et al. 2007 eq. 30 to 32 (ruling
     R3: no single opened source states it). A builder only on a full 63-cell screen with 0 over.
+  - **Rests (2026-11-30, manager rulings R9 to R13):** the frame 10 line is closed in KB-RAGDOLL-LIFTEDTOE1 (the ask is
+    the catch, not the fault; candidate Hc refuted). This row rests until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy
+    fix of KB-RAGDOLL-STALEDIST1 land and the floor is measured again on one pinned commit.
 - **Earlier next step (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
   must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
   m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
@@ -21323,6 +21396,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   against 7), as a dropped foot keeps only its own leg's weight at its knee. H with no turn while `offSupport` (H4) still
   falls on back 1.45 seed 11 and back 1.4 seed 7 (10 and 8 steps): the load is the cause, not the share at frame 10. This
   row's order (its fix after the standing phase) cannot hold: it is one stage with KB-RAGDOLL-SEEDSANLOW1 (ruling R2).
+- **Frame 10 line closed 2026-11-30 (plan 7, manager ruling R9; nothing implemented, nothing landed):** the ask at frame 10
+  is the catch, not the fault. The split asks a just-landed foot for weight on the guards that stand too (Barbarian left
+  1.45 and right 1.55 m/s at frames 6, 12 and 24; RiggedFigure left 0.9, left 1 and right 0.95 at frames 7 and 14), so
+  plan 6's finding stands (the split commits the weight to a foot that the next frame's step takes away) and its reading,
+  that the fault is in the split, is withdrawn. Candidate Hc (plan 6's Ha plus one touchdown rule: on the call in which a
+  swing ends, the landed foot is asked for no more than the share the ground gave it over the last step,
+  `leg.load`; Lee, Hwang and Park 2016 section 7.4, Herzog et al. 2016 section 5.4, Stephens 2011 eq. 6.36) is refuted.
+  It mends frame 10, and Mage back 1.4 no longer falls on seeds 1, 7 and 11, but back 1.45 falls on all three. The R4
+  guard breaks: Barbarian left 1.45 takes 11/11/8 steps and falls, right 1.55 takes 7/7/7 (main 3 and 4), and
+  RiggedFigure falls three middle pushes on seed 1 (left 0.9, left 1, right 0.95). First failing links: Barbarian at
+  frame 25 (the touchdown of step 3: the landed foot is asked 0.25, gets nothing and is swung again) and RiggedFigure at
+  frame 14 (the touchdown of step 2). No rule at the touchdown call holds both Mage back and the guards, so H, Ha and Hc
+  stay unlanded. Hc's other 56 cells stay unrun (ruling R13). Any further pass starts from main's own link, the swing that
+  ends on its clock with the foot still off the floor and is swung again on the next call (ruling R12). Seed-san rests
+  until KB-RAGDOLL-FINECONECELLS1 and the frozen-copy fix of KB-RAGDOLL-STALEDIST1 (ruling R11) land and the floor is
+  measured again on one pinned commit (ruling R10).
 - **Fix:** one fix with the standing phase of KB-RAGDOLL-SEEDSANLOW1, from one planner pass (ruling R2), holding the D2 floor,
   with a regression test that a loaded foot on its toes is not stepped as lifted and that the foot swung at step 2 carries
   nothing on the two frames after.
@@ -22821,19 +22910,40 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   pairs in 1,312 s: the 68 native runs 216 s, the 68 layer runs 1,043 s (before: 152 s and 1,070 s). The native runs,
   whose code did not change, took 1.4 times as long as before, so the two runs' loads differ and the gain is not read
   from these totals. The seven tracer rows still take 114 to 139 s each on the layer (1x and 4x together).
-- **Cause 2, open:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the first colour output only, and
-  again at the first draw into the program's targets. On one 7-output tracer program a constant output at location 0
-  (not drawn) made the link 302 to 314 ms instead of 1,668 to 2,114 ms, the first draw unchanged at about 2.1 s. The
-  layer has about 15 such programs a tracer scene. WebGL2 ties location i to attachment i, so using this means moving
-  such a pipeline's attachments up by one in the layer; not built.
-- **Cause 3, open:** KB-VPT-COLDWASTE1 below.
+- **Cause 2, fixed in webgl2-compat:** ANGLE's Direct3D 11 back end compiles a pixel shader at link for the output at
+  location 0 only, and again at the first draw into the program's draw buffers, so a program with several targets had
+  its outputs compiled twice. On that back end the layer now keeps location 0 for a constant, leaves draw buffer 0 off
+  and moves target 0 to the draw buffer past the last target, with its attachment, blend state, clear and discard
+  (packages/webgl2-compat/src/device/link-output.ts). A target at another location keeps its place; with no target 0 the
+  constant takes the free location; 8 targets leave no draw buffer to move to and still compile twice.
+  - Work (Chrome trace, Edge 158, c2-013): 19 programs with several targets compiled their outputs 38 times before and
+    19 times after; the other 19 compiles at link now write the constant alone.
+  - Paired, old and new builds taking turns on c2-013 at 4x, RTX A6000, other GPU work running (per-program times by a
+    synchronous query after each call): native Firefox 161.0, 4 pairs, the whole scene 82.3 to 88.2 s before and 60.9
+    to 73.1 s after, each pair 13.9 to 26.2 s less; the 19 programs' links, per-program minimum of 2 rounds, 25.3 to
+    9.2 s, their first draws 36.7 and 36.8 s. Edge 158, 1 pair: 82.6 to 59.4 s, links 39.7 to 21.7 s, first draws 41.3
+    to 36.7 s.
+- **Still open: the layer is 4.6 times native on Firefox and 7.7 times on Edge** for c2-013 at 4x (Firefox: median of 7
+  layer runs 70.1 s against 5 native runs 15.1 s, GPU shared with other work, not all taken in turns; Edge: one run
+  each, 59.4 s against 7.7 s). The row's composition step still needs several browsers to pass its 600 s limit. What
+  the remaining time is:
+  - the one compile each of the several-target programs' outputs at their first draw: 36.8 s on Firefox. The layer
+    builds 60 programs where native WebGPU builds 10 pipelines (each staged kernel is one program per 7-target page);
+  - those programs' links, 9.2 s on Firefox: Direct3D's compiler still takes the whole body when only the constant is
+    written (the 19 constant compiles took 13.6 s of 59.1 s of D3DCompile on Edge). Only the browser can skip that
+    compile; the layer cannot change what it is given;
+  - single-output kernels' links, 11.2 s on Firefox, most of it kernels this image never runs (KB-VPT-COLDWASTE1
+    below, cause 3).
 - **Runner change, not a fix of the above:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
   once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
   GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
   150 s scene limit are unchanged. Measured with the fix, the whole step: 276/276 pairs on native Firefox 161.0 in 436 s while other GPU work held the A6000 at 89 to 97 percent, and on Edge 158 in 105 s.
 - **Not changed:** what one Firefox page pays for the tracer's first image on the layer (KB-L5a-10, and
   KB-VPT-COLDWASTE1 below).
-- **Regression:** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
+- **Regression (cause 2):** packages/webgl2-compat/test/mrt-slot-browser.mjs (the compile count on Direct3D 11, and
+  19 multi-target cases against native WebGPU's bytes) and test/d3d11-warm.test.js "on ANGLE Direct3D 11 location 0 of
+  a program with several targets holds a constant".
+- **Regression (runner):** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
   every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
   browser whose close fails (a WGSL error) fails the run".
 
@@ -22847,6 +22957,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not covered:** a pointer `let` of the body whose index the emitter puts in a temporary, read by `continuing`.
 - **Regression:** packages/webgl2-compat/test/glsl.test.js "a continuing block reads what the body declares";
   test/d3d11-control-flow-browser.mjs shape `guardContinuing`.
+
+### Fixed 2026-11-30: on Chromium a blend switch for all targets left a target's own switch in place on the WebGL2 layer (KB-COMPAT-BLENDALL1, webgl2-compat; found by lane D)
+
+- **Repro:** the layer on Edge 158, Direct3D 11 and Vulkan: a pipeline blending its second of two targets only, then a
+  pipeline blending neither: the second target still blended (and the reverse: left off while both should blend).
+- **Cause:** Chromium drops `gl.enable(BLEND)` or `gl.disable(BLEND)` when draw buffer 0 is already so, although
+  `enableiOES` or `disableiOES` had left another draw buffer different (OES_draw_buffers_indexed gives the all-buffer
+  call every buffer). Shown on a plain WebGL2 page with no Margo code; native Firefox 161.0 applies it to every buffer.
+- **Fix:** packages/webgl2-compat/src/device/gl.ts `blendAll`: after a per-buffer switch both calls are sent, the
+  opposite one first.
+- **Regression:** packages/webgl2-compat/test/mrt-slot-browser.mjs, cases `switchOff` and `switchOn`.
+
+### Open (below Margo) 2026-11-30: native Firefox 161 refuses a render pass with trailing empty colour attachments the pipeline lacks (KB-FF-TRAILNULL1, browser; found by lane D)
+
+- **Repro:** native Firefox 161.0 WebGPU: a pass with `colorAttachments: [a, b, null, null]` and a pipeline with two
+  targets: "Render pipeline targets are incompatible with render pass". Edge 158 and the WebGL2 layer take it; WebGPU
+  ignores trailing nulls in the attachment state.
+- **Cause:** inside the browser; not traced.
+- **Margo:** no change; packages/webgl2-compat/test/mrt-slot.html runs that case on the layer only.
 
 ### Open (below Margo) 2026-11-30: native Firefox 161 reads a body `let` anew in `continuing` after its input changed (KB-FF-NAGALET1, browser; found by lane D)
 
@@ -22862,9 +22991,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Measured:** about 20 s of 60 s of compile went to programs that image never runs: the denoiser's prepare, atrous
   and combine kernels (about 17 s, one 9.9 s) and the ids kernel (2.7 s), all compiled before `ready` whatever
   `denoise` says (packages/voxel-pathtracer/src/tracer.ts, the `Promise.all` of `#state`). And ANGLE's Direct3D 11
-  link compiles a pixel shader for one output: a 7-output staged program compiles again at its first draw (1.8 s to
+  link compiles a pixel shader for one output: a 7-output staged program compiled again at its first draw (1.8 s to
   link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
-  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox.
+  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox. The layer now
+  links such a program with a constant at location 0 (KB-FF-COMPOSETIME1 cause 2), so its outputs compile once; the
+  unused kernels remain.
 - **Since KB-FF-COMPOSETIME1's cause 1 (2026-11-30):** the denoiser's share is lower (its slowest kernel links in 0.9 s,
   not 9.9 to 11.7 s); they still compile when unused.
 - **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for
