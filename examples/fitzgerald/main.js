@@ -185,6 +185,10 @@ try {
     // value past 23 m/s, which `whitecaps` 1 draws: the storm's foam, set by the logged wind, not the 24 m/s sea.
     whitecaps: 1,
     chop: 0.85,
+    // The sea's surface particles drawn where their orbits carry them (Gerstner crests, Tessendorf's lambda 1). The ride's
+    // sea stays linear, so the ride bakes keep their keys: the drawn crest and trough heights are the ride's, the flanks
+    // move by at most the waves' horizontal orbit, and the heights differ by Stokes's kA^2 / 2 (about 0.2 m at the peak).
+    choppiness: 1,
     depth: () => stack.depthTexture,
     sceneColor: () => stack.sceneTexture,
     reflection: () => sky.reflectionTexture,
@@ -213,7 +217,8 @@ try {
     lamps: lights, // her lamps light the flakes round them
     height: 30,
     wind: [toward[0] * WIND.speed * 0.8, toward[2] * WIND.speed * 0.8],
-    brightness: isNight ? 0.6 : 1.6,
+    // Lit by the scene (Weather `light` 'scene', the default): the moon through the deck and the overcast's ambient,
+    // reflected at fresh snow's 0.9, so the flakes are as dark as the night makes them and only lamps make them glow.
     opacity: 0.7,
     // The shot's lens on the pipeline's 24.89 mm filmback at f/4, focused on its subject (default 150 m): flakes near
     // the lens draw as the faint blur discs a real lens makes of them.
