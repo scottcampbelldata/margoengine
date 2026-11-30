@@ -1,3 +1,4 @@
+import { fault } from '../../shared/errors.js';
 import { growthControl as slots, type GrowthWorkerJob } from './growth-shadow-protocol.js';
 
 type Phase = (job: number, part: number, parts: number) => number;
@@ -9,7 +10,7 @@ function run({ module, memory, job, control: address, stackTop, part, parts, pha
     const pointer = exports.__stack_pointer;
     const stage = exports[phaseExport];
     if (!(pointer instanceof WebAssembly.Global) || typeof stage !== 'function')
-      throw new Error('Rebuild the Biomes helper with its selected native phase export.');
+      throw fault('failed', 'Rebuild the Biomes helper with its selected native phase export.', 'biomes');
     pointer.value = stackTop;
     const phase = stage as Phase;
     let generation = Atomics.load(control, slots.generation);
@@ -44,7 +45,7 @@ if (typeof globalThis.postMessage === 'function') {
 } else {
   const name = 'node:worker_threads';
   void import(/* @vite-ignore */ /* webpackIgnore: true */ name).then(({ parentPort }) => {
-    if (!parentPort) throw new Error('Start the plant growth helper from a Node worker.');
+    if (!parentPort) throw fault('state', 'Start the plant growth helper from a Node worker.', 'biomes');
     parentPort.once('message', run);
     parentPort.postMessage('ready');
   });

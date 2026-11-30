@@ -1,7 +1,7 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, FrameGraph, PassContext } from '@margoengine/core/extension';
-import { rangeError, typeError } from '../../shared/errors.js';
+import { fault, rangeError, typeError } from '../../shared/errors.js';
 import { overlayPass } from '../../shared/pass.js';
 import { UiPainter } from './painter.js';
 import { attachInput, type AttachOptions, type Detach } from './dom.js';
@@ -232,7 +232,7 @@ export class UiRenderer implements EnginePlugin {
     signal?.throwIfAborted();
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1)
       throw rangeError(`A UI layer is a whole number of pixels a side, not ${width} x ${height}`, 'ui');
-    if (this.disposed) throw new Error('renderLayer on a disposed UiRenderer');
+    if (this.disposed) throw fault('disposed', 'renderLayer on a disposed UiRenderer', 'ui');
     const frame = this.laidOut,
       [cssWidth, cssHeight] = frame ?? this.cssSize(width, height);
     this.ui.resize(cssWidth, cssHeight, width / cssWidth);
@@ -244,7 +244,11 @@ export class UiRenderer implements EnginePlugin {
       else if (this.glPainter && !this.glPainter.gl.isContextLost())
         layer = this.layerGl(this.glPainter, list, width, height);
       else
-        throw new Error('renderLayer needs a drawn frame first: the renderer has no GPU device or WebGL2 painter yet');
+        throw fault(
+          'state',
+          'renderLayer needs a drawn frame first: the renderer has no GPU device or WebGL2 painter yet',
+          'ui',
+        );
     } finally {
       // The frame's own layout again, so pointer input and the next frame see the canvas's pixels.
       if (frame) this.ui.resize(frame[0], frame[1], frame[2]);

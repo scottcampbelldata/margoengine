@@ -715,6 +715,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   161 gets past it to KB-FF-QUIVERRESTORE1.
 - **Regression:** packages/sciviz/tests/entries-browser.mjs.
 
+### Fixed 2026-11-30: the errors page check was red on main (KB-ERRPAGE-MAIN1, sciviz, ui, biomes, react; found by lane D)
+
+- **Repro:** `node --test tests/errors-page.test.js` on d0cad9db63 and later: three of five cases fail. Nine thrown
+  messages (sciviz flow-ink, five in biomes, three in react physics) were not listed on margoengine.com/errors, and
+  `sciviz/oklab.ts`, `ui/renderer.ts` and `biomes/growth-shadow.worker.ts` threw bare errors with no help link.
+- **Cause:** new throws landed without their entries; this root test is not part of a package's own tests.
+- **Fix:** the messages are listed in scripts/errors/entries.js, site/errors.html is written again, and the six bare
+  throws go through `fault` and `rangeError`.
+- **Regression:** tests/errors-page.test.js.
+
 ### Fixed 2026-11-30: on native Firefox the WebGL2 layer drew other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the

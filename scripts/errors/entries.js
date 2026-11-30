@@ -2898,6 +2898,7 @@ export const entries = [
       'Reader callback has expired; open a new session',
       'Unexpected nested callback',
       'Reader session disposed; open a new session',
+      'Create a new flow ink after disposal',
     ],
     cause:
       'A figure or layer got something it cannot draw: data of the wrong size for its grid (surface nx and ny, volume dims), a range that is not finite or has min >= max, an unknown colour map or theme, a GpuArray that is not contiguous f32 or lives on another device, a GpuArray without the range option (its min and max are not read back for you), or an engine without WebGPU.',
@@ -3125,6 +3126,8 @@ export const entries = [
       'VirtualKeyboard needs positive keyWidth and non-empty rows; supply at least one key',
       'Keyboard keys need non-empty text and positive width; supply a key string',
       'Connect a TextInput or null to the keyboard',
+      'renderLayer on a disposed UiRenderer',
+      'renderLayer needs a drawn frame first: the renderer has no GPU device or WebGL2 painter yet',
     ],
     cause:
       'A widget, layout style, theme, colour or Ui option got a value it cannot use: a size that is not a number, auto, fill or a percentage; spacing that is not one, two or four numbers; a colour that is not #rrggbb or #rrggbbaa; a theme field or colour role that does not exist; a slider or progress bar with a range that is empty or not finite; a list entry without a label; an index outside the widgets there are; a text scale outside 0.5 to 3; or a Ui used after it was disposed.',
@@ -3579,6 +3582,13 @@ export const entries = [
       'BiomeView water flow needs discharge 0..100000 m^3/s and substeps an integer 1..64 (default 8)',
       'disturbance flood water needs a finite origin and sample(period, x, z); supply both',
       'disturbance flood samples need finite depth >= 0 and velocity components; return SI values',
+      'A species lod is three ascending distances in metres above 0: [near, mid, far]',
+      'herbaceousCuring moisture must be a finite fraction of dry weight, 0 or more',
+      "BiomeObjects farRing must be 'imposter' or 'boards'",
+      'BiomeObjects grass.cured must be a number from 0 to 1',
+      'BiomePlacement seed must be an integer in 0..2^32-1',
+      'Rebuild the Biomes helper with its selected native phase export.',
+      'Start the plant growth helper from a Node worker.',
     ],
     cause:
       'A biome world option, height source, climate setting, tile request or edit was out of range or the wrong shape, or the world was used after `dispose()` or changed from inside its own `onChange` listener.',
@@ -3993,6 +4003,8 @@ export const entries = [
       'usePerformanceMonitor requires a PerformanceMonitor parent; wrap the caller in PerformanceMonitor',
       'usePhysics requires <Physics>; call it inside one',
       'useXR requires <XR>; call it inside one',
+      'useJoint requires <Physics>; call it inside one',
+      'Pair filter hooks require <Physics>; call them inside one',
     ],
     cause:
       'A React component or hook of @margoengine/react ran outside the parent it reads (Canvas, Mesh, Physics, RigidBody, XR, EffectComposer, PerformanceMonitor, Figure, SpriteLayer, ScrollControls, KeyboardControls, Instances or BatchedMesh), after its Canvas was disposed, on a renderer that lacks what it needs, twice on one Canvas, or when an optional peer package could not be loaded, or a test renderer was used after it was disposed or on a target that is not a live mesh. The thrown error is a MargoError with code state, disposed, attached, unsupported or failed; a failed peer load keeps the browser error as its cause.',
@@ -4188,6 +4200,7 @@ export const entries = [
       'useFBO exceeds device limits; reduce width or height',
       'useFBO sizes must be positive integers; pass texel sizes or omit them for the canvas size',
       'useFrame priority must be finite; use 0 for automatic rendering',
+      'quaternion must be four finite numbers, not all zero',
     ],
     cause:
       'A prop or option of a React component or hook of @margoengine/react has the wrong type (TypeError) or a value outside its range (RangeError): a non-finite number, a negative count or duration, a size or distance order that is reversed, an unknown clip or profile name, two exclusive effects in one EffectComposer, or a transform that cannot be inverted.',

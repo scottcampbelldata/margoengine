@@ -1,4 +1,5 @@
 // OKLab (Ottosson 2020), on its own so entries that only blend colours do not pull in the colormap tables.
+import { rangeError } from '../../shared/errors.js';
 
 /** OKLab of a linear-light sRGB colour (Ottosson 2020). */
 export function linearToOklab(r: number, g: number, b: number): [number, number, number] {
@@ -35,10 +36,10 @@ export function oklabRamp(colors: readonly (string | readonly number[])[], what:
     const rgb = typeof c === 'string' && /^#[\da-f]{6}$/i.test(c)
       ? [1, 3, 5].map((k) => parseInt(c.slice(k, k + 2), 16) / 255)
       : Array.isArray(c) && c.length === 3 && c.every((v) => Number.isFinite(v) && v >= 0 && v <= 1) ? c : null;
-    if (!rgb) throw new RangeError(`${what} colours must be #rrggbb or [r, g, b] in 0 to 1`);
+    if (!rgb) throw rangeError(`${what} colours must be #rrggbb or [r, g, b] in 0 to 1`, 'sciviz');
     return linearToOklab(srgbToLinear(rgb[0]), srgbToLinear(rgb[1]), srgbToLinear(rgb[2]));
   });
-  if (stops.length < 2) throw new RangeError(`${what} colours need at least two colours`);
+  if (stops.length < 2) throw rangeError(`${what} colours need at least two colours`, 'sciviz');
   return {
     sample(t, out, at) {
       const x = Math.min(1, Math.max(0, Number.isFinite(t) ? t : 0)) * (stops.length - 1),
