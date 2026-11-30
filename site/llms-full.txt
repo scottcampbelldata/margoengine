@@ -17999,7 +17999,7 @@ accepted differences:
 - A film can supply authored swimmer kinematics before each tick and retain its stroke history and controls. The actual pectoral impulse enters the tracer field at the supplied position and orientation. The world then integrates that tick using the supplied rates. The authored track provides any forces needed to hold motion relative to the next pose. The regression moves and rotates the source through one sediment bed, requires a real lifted parcel, and confirms exact replay and atomic input validation.
 - In the original Below the Blue Line footage source, the 47 s BB-7 probe reuses the authored ray, rig and camera, with the recovered shot calling the live solver. The accepted fin impulses debit the shared seabed. With the developed wall layer active the frame draws 0.449146 kg of suspended grains, with 0.043185 kg settled and 0.000355 kg in transit out of 0.492686 kg accepted. The physical totals match on both renderer paths. Camera replay is pixel-exact within each renderer. The modeled grain size and current are scenario inputs. Independent ray-plume mass and the original Fitzgerald ending integration remain open.
 - Freshwater equilibrium settling is **at the state of the art** for the Wax Lake Delta fall deployment with complete measured site inputs. The corrected Nghiem et al. (2022) law, restated in Nghiem et al. (2024), gives 0.837 mm/s versus a geometric mean of 0.830 mm/s over 34 held-out camera tracks. The measured sample standard deviation of natural-log speed is 0.405. The archived authors' forecast is 0.729 mm/s. The 2024 paper reports agreement within about a factor of two on its field comparisons. The prior isolated-fractal calculation on the same fall deployment gives 0.166 mm/s. This is one deployment and its tracks share a camera session. The option supplies a uniform freshwater site-average fall speed. It leaves transient growth, other sites, varying chemistry and saltwater accuracy outside this comparison. The default fractal drag path remains available for sites without geochemical drivers. [Global model](https://doi.org/10.1029/2021JF006392) · [Field assessment](https://doi.org/10.5194/esurf-12-1267-2024)
-- Metered waxy spreading is **at the state of the art** for the coherent 20% wax-blend repeats in the calm Brönner et al. tank. The film feeds 4 L in 120 s and advances continuously across pump shutoff. At 180 s it gives 0.798 m versus a measured mean of 0.757 m and a sample standard deviation of 0.0416 m. The published coherent Eq. 6 with its approximate profile integral gives 0.796 m, about 0.040 m above the mean. The difference between the two predictions is below half of the 1 cm table readout step. The central thickness is 5.07 mm versus 5.67 mm measured, inside the 0.74 mm sample scatter. Independently measured oil density and yield stress set the input, with nominal seawater properties. In the single fractured 30% blend run, the measured radius is 0.770 m and centre thickness is 5.70 mm. The oscillatory-rheometer input of 13.6 Pa gives 0.279 m and 41.61 mm. The alternative Bingham-fit input of 44.6 Pa gives 0.154 m and 136.47 mm. The published coherent law gives 0.278 m and 0.153 m for the same inputs. Across the two rheometry methods and half the 1 cm table step, the coherent model underpredicts the radius by 0.486–0.621 m. The single run provides no replicate scatter. The earlier instantaneous release gave about 0.214 m. The film supports positive yield stress with zero spreading coefficient and without weathering. Breakup and shear across a fixed leak remain open. The optional entry measures 23,190 B gzip, up from 22,759 B. [Tank study, Tables 1–2 and Eq. 6](https://doi.org/10.1016/j.marpolbul.2018.02.021)
+- Metered waxy spreading is **at the state of the art** for the coherent 20% wax-blend repeats in the calm Brönner et al. tank. The film feeds 4 L in 120 s and advances continuously across pump shutoff. At 180 s it gives 0.798 m versus a measured mean of 0.757 m and a sample standard deviation of 0.0416 m. The published coherent Eq. 6 with its approximate profile integral gives 0.796 m, about 0.040 m above the mean. The difference between the two predictions is below half of the 1 cm table readout step. The central thickness is 5.07 mm versus 5.67 mm measured, inside the 0.74 mm sample scatter. Independently measured oil density and yield stress set the input, with nominal seawater properties. In the single fractured 30% blend run, the measured radius is 0.770 m and centre thickness is 5.70 mm. The oscillatory-rheometer input of 13.6 Pa gives 0.279 m and 41.61 mm. The alternative Bingham-fit input of 44.6 Pa gives 0.154 m and 136.47 mm. The published coherent law gives 0.278 m and 0.153 m for the same inputs. Across the two rheometry methods and half the 1 cm table step, the coherent model underpredicts the radius by 0.486–0.621 m. The two finite-film predictions match the published coherent comparator within the 1 cm table readout. The study evaluated the coherent model for yields up to 2 Pa. The 30% inputs are outside that range, and the single fractured run supplies no replicate scatter or fragment-size records. The 0.486–0.621 m interval bounds the disagreement for these supplied values. The earlier instantaneous release gave about 0.214 m. The film supports positive yield stress with zero spreading coefficient and without weathering. Breakup and shear across a fixed leak remain open. The optional entry measures 23,190 B gzip, up from 22,759 B. [Tank study, Tables 1–2 and Eq. 6](https://doi.org/10.1016/j.marpolbul.2018.02.021)
 - The layer-diffusion Fingas options use an independently measured dry mass fraction distilled by 180 °C and a constant slick temperature. They omit wind or area dependence by model design and start the logarithmic curve at one minute. For five Troll Sierra field residue samples from 0.4–7.2 h, the logarithmic option gives 2.21 percentage points RMS error versus 21.05 for the area-driven Stiver–Mackay run. At 7.2 h the estimates are 12.01 and 37.79 wt% against 12.50 wt% sampled. The field data give no repeat scatter. The SINTEF OWM plot reports volume loss and the field table reports weight loss. The comparison records sensitivity to the weathering law, without a formal measurement bound or a bulk field vapour balance. [Fingas (2004)](https://pubmed.ncbi.nlm.nih.gov/15036640/) · [Field data, Task 7](https://www.boem.gov/newsroom/2005020)
 - Submerged sources may each use a fixed first-order half-life for their own oil component. In the 2 °C, 15 mg/L McFarlin offshore experiment, a reactive fraction of 0.37521884 with a rate of 0.12861086 per day comes from a two-parameter least-squares fit to the September collection. The October collection supplies the held-out means of 16%, 28% and 41%. The solver predicts 17.80%, 27.15% and 36.50% loss at days 5, 10 and 28. RMS error is 2.84 percentage points, versus 15.71 for the paper's whole-oil first-order rate from September. The first two fall within the October triplicate standard deviations of 4.6 and 3.1 points. Day 28 misses the 0.02-point sample scatter. The closed-pool and dispersed-source losses share a ledger query. The model takes fixed rates and leaves concentration-dependent microbial growth, abiotic pathways, temperature scaling and reactions in the bed or at the surface outside this tier. [McFarlin et al. (2018), Table 1](https://doi.org/10.3389/fmicb.2018.01788) · [Nordam et al. (2020), component kinetics](https://doi.org/10.1016/j.chemosphere.2020.126836)
 - Dissolution can replace mixed water with clean water at a prescribed volumetric flow. The accepted dissolved mass drains at flow divided by pool volume. Outflow and biodegradation draw from that same concentration and are recorded separately. The two-reservoir test compares both against the exact solution and checks mass closure and replay. The pool follows the slick and uses a constant volume. Export is a cumulative mass, without downstream transport. Absolute concentrations in the Kasitsna Bay tanks depend on the interfacial transfer and concurrent oil-air loss. Those processes need separate inputs for a measured comparison. [Mackay and Leinonen (1977), dissolution](https://www.publications.gc.ca/collections/collection_2019/eccc/en42-1/En46-3-77-19-eng.pdf) · [Payne et al. (1983), flow-through experiment](https://doi.org/10.7901/2169-3358-1983-1-423)
@@ -19020,16 +19020,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
-### Open 2026-11-29: a Fauld blast shot with the mud and depth of field cannot render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, water, dof, shared)
+### Fixed 2026-11-29: a Fauld blast shot with the mud and depth of field could not render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, shared, terrain, scenes)
 
-- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also `fauld-fr078` to `fauld-fr083`, every mud shot):
-  both are `place=blast` with `mud=1` and a lens stop (`stop=8`, so the page attaches DOF). The page throws
-  MargoError `state` "Another effect owns scene capture; use its depth texture" from `packages/water/dist`, and no
-  still is written. Every other Fauld outdoor shot rendered in the same batch.
-- **Cause:** `acquireDepth` (`packages/shared/gpu.js`) refuses whenever an `ssao` or `dof` plugin is in the scene,
-  both at acquire and in its capture pass; the mud's shallow-surface Water acquires the shared scene depth, and DOF
-  owns its own capture. The two cannot share one depth, so any scene with mud and a lens stop fails. Fix belongs in
-  the shared depth ownership (one capture that DOF and Water both read), with a regression test of Water beside DOF.
+- **Repro (before):** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also
+  `fauld-fr078` to `fauld-fr083`, every mud shot): MargoError `state` "Another effect owns scene capture; use its depth
+  texture", and no still.
+- **Cause:** three faults in a row. (1) `acquireDepth` (`packages/shared/gpu.js`) refused whenever an `ssao` or `dof`
+  plugin was in the scene, a guard older than its own borrowing path: its capture pass already reads the depth of any
+  scene capture begun before it (`sceneTarget(c)`), which DOF's and SSAO's are. (2) With that gone, the lit terrain
+  shader failed to compile (`groundLook` twice at group 1 binding 113): the shot tool asked the blast for the 1944
+  world, whose settled crater's `GroundChange` then sat on the terrain beside the blast's own, and every GroundChange
+  binds its covers at 112 and 113 and writes the heightmap from its own base. (3) That also dug the crater twice and
+  laid the hour's dustfall under a blast 90 s old.
+- **Fix:** the shared depth borrows any earlier capture (`tests/shared-depth-beside-capture.test.js`: DOF and SSAO, in
+  either attachment order); a terrain takes one GroundChange and a second throws MargoError `attached`
+  (`packages/terrain/test/bindings.test.js`); `fauld-blast` draws on the `before` world and refuses another era, and
+  the seven mud shot files ask for it (`packages/scenes/test/fauld.test.js`). fr006 and fr078 to fr083 render.
 
 ### Open 2026-11-29: on AgX the Dune Coast's bright sand loses half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
 
@@ -19057,8 +19063,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crater floor (fr005, fr063, fr074, fr077, fr089) reads pale grey-white; the tunnel yard fire (fr090, `yard_fire`)
   is a near-black frame with only a faint glow at the portal. Also seen: fr001's cold open shows a bright fireball where the
   shot list asks for a dark dome of earth and a black column.
-- **Cause:** not yet traced (each needs its own hunt: the fireball's emission colour and size, the column's core
-  geometry, the empty frames' cameras or ground, the far ring's boards or imposters, and the yard fire's light).
+- **Cause, traced so far (2026-11-29):**
+  - Brown rod (fr058 to fr060): the burning dump's `Fire` smoke column (`fauld-blast` `FAULD_DUMP`). The scene gave
+    the Fire no wind, so the column stood straight up the frame instead of bending over and widening in the day's
+    1.5 m/s northerly (Briggs 1969, `@margoengine/vfx/smoke` `plumeRise`). `fauldDumpFire` now passes FAULD_WIND
+    (`packages/scenes/test/fauld.test.js`), but the rod remains: fr058 remade with it still draws one smooth capsule
+    of even width, rounded at the top, about 1 km tall, with no billows and no lean visible. The column's drawing is
+    the open fault: probe `Smoke`'s prewarmed puffs (count, size over life against `plumeRise`'s radius, turbulence
+    2.5) on the GPU.
+  - Pale peach fireball (fr001, fr002): AgX's designed path to white. A 1,700 to 3,000 K blackbody (`blackbodyColor`)
+    at linear 4 after exposure leaves AgX at HSV saturation 0.19 to 0.39, hue 21 to 27 degrees; at 16 it is near
+    white (`.lane/fire.mjs` in the lane-A worktree). The fire puffs sit at `fireGlow` 6 times the overcast
+    exposure's 4.9, so about 30. Two things to settle: the fire's radiance against the scene's own photometric scale
+    (Planck at the measured afterburn temperature, about 1,800 K and below: K. C. Gross, mid-wave infrared fireball
+    spectra, https://core.ac.uk/download/322583069.pdf; Illinois thesis "Thermal and physical structures of high
+    explosive fireballs", https://www.ideals.illinois.edu/items/131525), and the burial: the store lay 35 m down, so
+    the shot list's cold open is a dark dome and black column with the fire hidden in earth, where `BlastCloud`
+    draws the fire unobscured and several hundred metres wide at 0.5 s.
+  - Diamond far trees (fr001, fr100): `@margoengine/biomes/far` draws `generateTreeStandIn('broadleaf')` (an
+    octahedron crown, evergreen green, `COLORS`) beyond the stored trees. Two faults: it ignores leaf-off (Fauld is
+    late November, every stored broadleaf is bare), and its hand-over is a fixed distance, so an 85 to 200 mm lens
+    shows stand-ins 20 to 30 pixels across where the design assumes a few.
+  - Mud (fr006, fr078 to fr083, now rendering): no brown tongue of mud reads in fr006 from 300 m; fr079's slope is a
+    flat dry tan, no wet sheen or flow. Untraced.
+  - Not yet traced: grey lower halves (fr062, fr065) and blank fr086; bare-ground frames (fr012, fr013, fr108, fr111,
+    fr114); pale crater floor (likely with KB-SKY-AGXSAND1's exposure); black yard fire fr090.
 
 ### Fixed 2026-11-29: the 1910 fires' valley drew its late-August grass as a living sward, khaki under fire light (KB-BIOMES-GRASSCURED1, biomes, scenes)
 
@@ -20510,7 +20539,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,
   a deliberate and correct fix). The settle's drift is fixed by KB-CLOTH-SETTLEREST1 below; the seated hem's z is
-  traced under KB-SKIN-SKIRT1's entry.
+  KB-CLOTH-SEATFLAP1 below.
+
+### Open 2026-11-29: the seated test coat has two rest states, and its back hem rests in front of KB-SKIN-SKIRT1's bound in both (KB-CLOTH-SEATFLAP1, humans cloth)
+
+- **Repro:** `packages/humans/test/cloth.test.js` "a Character Creator coat skirt hangs behind bent hips": the back hem's
+  mean z is -0.045 m after the sit (wants under -0.05). Before 2c7741e95d (KB-SOFT-STIFFMODE1) it was -0.051.
+- **Measured** (the test's coat, settle 0.25 s, 40 frames sitting down, then the seated pose held): hem z at 2, 3, 4, 6, 8,
+  16 and 32 passes is -0.044, -0.048, -0.043, -0.043, -0.046, -0.048 and -0.052. More passes do not converge it.
+  The same coat with only the solver's triangle order reversed gives -0.032 at 2 passes and -0.037 at 32. Neither
+  friction 0 (-0.048 and -0.037) nor self contact off (-0.042 and -0.031) removes the order dependence. Held 5 to 10 s
+  the two orders stay apart, -0.047 against -0.037: two rest states, not a swing still moving.
+- **Cause:** the coat's front opening (60 degrees wide below the waist) puts each front edge over a thigh, which is
+  horizontal when seated. Compared vertex by vertex, the two states differ at the left front flap (up to 24 cm at its
+  hem). In one state it drapes outside the thigh (hem at x 0.31 m); in the other it tucks under it (x 0.11 m). The right
+  flap is the same in both. A flap balanced on top of a cylinder falls to one side or the other, and the solve's order
+  of operations picks which. The back hem, joined to the flap round the hem, moves by about 1 cm with it. Both states
+  hold still (penetration not yet measured), so the physics has two rest states here. Neither meets the -0.05 bound, so the old
+  sweep's -0.051 was a bias of that sweep, not the physics. The bound is unchanged and the test fails on main.
+- **Open:** whether -0.05 is the right bound for this coat (the back panel's curve round the seat depends on its
+  bending, which KB-CLOTH-BENDREAD1 still gives as 240 Hz bend edges rather than the fabric's B), and whether the test
+  should pose a coat whose front edges do not lie on the thighs. That is a decision for the project lead; reported to
+  the coordinator.
+- Probe: the test's seated case with environment switches for passes, triangle order, friction, self contact, legs,
+  hold length and a position dump (outside the tree; the next lane rebuilds it from this entry).
 
 ### Fixed 2026-11-29: a settled coat drops 2 mm on its first frames, by its mesh's order (KB-CLOTH-SETTLEREST1, humans cloth)
 
@@ -53497,9 +53549,7 @@ const sea = Water.attach(engine, {
 });
 ```
 
-Directions are XZ, dimensions/amplitudes are world units, wavelengths are positive, and phase is radians. A configured wave supplies the dominant direction and wavelength of its train; its three component amplitudes sum to the configured amplitude. Steepness defaults to 0.5 and must be 0..1. For N configured trains, each must satisfy `steepness * amplitude * (2 * Math.PI / wavelength) <= 1 / N`. Folding input and `setWaveHeight` changes reject atomically with code `failed` and a geometry help link; authored values are never silently clamped. The crest bend includes analytical derivatives and a displacement margin to preserve that bound. Agitation and micro-ripples follow the first wave's direction; each of their four layers is turned by its own angle (11° to 41°) and scaled by non-integer ratios, so no two noise lattices line up into visible streaks. Open-water sky reflections clamp below-horizon rays to the horizon and soften with roughness. Fresnel inputs are saturated before exponentiation so floating-point roundoff cannot feed a negative base into `pow`. Default water owns a shared sampleable scene-depth target with HTML. With Bloom/SSAO/DOF, pass `depth: () => effect.depthTexture` explicitly; dimensions must match the viewport. Water is opaque and Y-up. It seeds its own depth target from opaque scene depth and writes that target to resolve overlapping wave triangles; the original scene depth stays available for shoreline comparisons. Default foam history is screen-space and resets on resize/restoration. Each engine view keeps its own foam history; a view not drawn for a frame releases it.
-
-For the sandbox optics, connect the optional packages:
+Directions are XZ, dimensions/amplitudes are world units, wavelengths are positive, and phase is radians. A configured wave supplies the dominant direction and wavelength of its train; its three component amplitudes sum to the configured amplitude. Steepness defaults to 0.5 and must be 0..1. For N configured trains, each must satisfy `steepness * amplitude * (2 * Math.PI / wavelength) <= 1 / N`. Folding input and `setWaveHeight` changes reject atomically with code `failed` and a geometry help link; authored values are never silently clamped. The crest bend includes analytical derivatives and a displacement margin to preserve that bound. Agitation and micro-ripples follow the first wave's direction; each of their four layers is turned by its own angle (11° to 41°) and scaled by non-integer ratios, so no two noise lattices line up into visible streaks. Open-water sky reflections clamp below-horizon rays to the horizon and soften with roughness. Fresnel inputs are saturated before exponentiation so floating-point roundoff cannot feed a negative base into `pow`. Default water owns a shared sampleable scene-depth target with HTML; beside an effect that already captures the scene (Bloom, SSAO, DOF, a PostStack, an upscaler or anti-aliasing) it reads that capture's depth, so nothing needs passing. `depth: () => texture` still takes a depth of your own; dimensions must match the viewport. Water is opaque and Y-up. It seeds its own depth target from opaque scene depth and writes that target to resolve overlapping wave triangles; the original scene depth stays available for shoreline comparisons. Default foam history is screen-space and resets on resize/restoration. Each engine view keeps its own foam history; a view not drawn for a frame releases it.
 
 [README continues: https://margoengine.com/llms/packages/water.md]
 
