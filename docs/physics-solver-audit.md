@@ -4724,6 +4724,22 @@ Checked: pass 25's one item, now closed by the lane manager's ruling, the arriva
 - the ground wave's two phases and a cited drag blend;
 - hand-offs to sound and camera, and work counts.
 
+## Pass 30, 2026-11-29 (`main` at f996bc63d)
+
+### EARTH-03 particle-laden gravity currents and the base surge, third check (`@margoengine/physics/gravity-current`, commit f996bc63d), owner Claude: REOPENED on two test-only items
+
+Only pass 27's two items and what their fix changed were checked. The list is complete.
+
+**Checked.** `tests/gravity-current.test.js` and `tests/coupling/gravity-current.test.js`: 19 tests, 19 pass (on the physics package built from f996bc63d).
+
+**Pass 27 items.**
+1. **Merged surge: done.** Charges whose craters overlap now vent as one column: their summed vented volumes are poured over the union of their craters, each charge on its own pour schedule. The regression test, two overlapping charges pouring one even column with their vented volume to 1e−12, fails without the merge. Dugout's row of five, at the report's 22.4 t each, reaches about 268 m in neutral air against its actual 320 m. That is nearer than the report's own neutral-air prediction of 395 m, so it is at the state of the art. The test that pinned the shortfall is gone.
+2. **The single shots against the reports' predictions: done in substance.** On the held-out shots the solver is nearer than Rohrer's pre-shot predictions (PNE-503 Table II) on average: Charlie about 90 m against the actual 86 (prediction 36), and Alfa about 117 m against 98 (prediction 90, nearer here, as `docs/limits.md` records). The comparison over the held-out set follows the lane manager's set-wide ruling for SEA-09's banks.
+
+**To do before it can be VERIFIED:**
+1. **A fitted case's bound was loosened.** Delta, the shot the column's constant is fitted to, was held to `delta.rms < 0.25` and is now held to `< 0.3` (`gravity-current.test.js`). The project's rules allow no loosened tolerance. Restore 0.25 and bring the fit inside it, or derive the new bound from the measurement's reading of the dust's visible edge and say so in the test.
+2. **The fitted shot is counted in the held-out comparison.** The check "over the three the solver is to be nearer on average than those predictions" averages Delta, the fitted shot, with Alfa and Charlie. Fitting to checked data never passes, so average over the held-out shots only, Alfa and Charlie. The result still holds there: about 12% against the predictions' 33%.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
