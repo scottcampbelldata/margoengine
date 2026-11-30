@@ -412,13 +412,9 @@ fn relative_turn_about_z(w: &World, parent: u32, child: u32) -> f32 {
     2.0 * atan2(q.z, q.w)
 }
 
-#[test]
-fn a_coupling_three_levels_down_a_turning_arm_holds_its_coordinates() {
-    // An arm of three links hinged about z, held as one tree, with the second and third links' hinges coupled 1 : 2, kicked so the
-    // whole arm turns and the second link turns against the first. The locks close at the substep's pose by a move in the mass
-    // metric, which also turns the links about their free axes; with its error integrated from its speed the row never saw those
-    // moves (0.024 rad off after 90 steps), and with the error read from the poses but only its bias to take it back it stood
-    // 4.9e-3 rad off. With no gravity and no loads the arm keeps its angular momentum about the pivot, 6.5 N m s.
+/// An arm of three links of 1 kg hinged about z from a fixed root and held as one tree, with the second and third links' hinges
+/// coupled 1 : 2 (`coupleDofs`, kind COORDS), kicked so the whole arm turns and the second link turns against the first.
+fn coupled_arm() -> (World, u32, [u32; 3], f32) {
     let mut w = World::new(8, 8).unwrap();
     w.header_mut().gravity = [0.0; 3];
     let inertia = (0.8 * 0.8 + 0.2 * 0.2) / 12.0;
@@ -451,6 +447,18 @@ fn a_coupling_three_levels_down_a_turning_arm_holds_its_coordinates() {
     w.set_coupling(k, 12, [l1 as f32, l2 as f32, 0.0]);
     w.set_v(ANGULAR_X, l1 as usize, v3(0.0, 0.0, 6.0 / inertia));
     w.set_v(ANGULAR_X, l2 as usize, v3(0.0, 0.0, 0.5 / inertia));
+    (w, root, [l1, l2, l3], inertia)
+}
+
+#[test]
+fn a_coupling_three_levels_down_a_turning_arm_holds_its_coordinates() {
+    // An arm of three links hinged about z, held as one tree, with the second and third links' hinges coupled 1 : 2, kicked so the
+    // whole arm turns and the second link turns against the first. The locks close at the substep's pose by a move in the mass
+    // metric, which also turns the links about their free axes; with its error integrated from its speed the row never saw those
+    // moves (0.024 rad off after 90 steps), and with the error read from the poses but only its bias to take it back it stood
+    // 4.9e-3 rad off. With no gravity and no loads the arm keeps its angular momentum about the pivot, 6.5 N m s.
+    let (mut w, root, [l1, l2, l3], inertia) = coupled_arm();
+    let links = [l1, l2, l3];
     let momentum = |w: &World| -> f32 {
         links.iter().map(|&b| {
             let (c, v, s) = (w.v(CENTER_X, b as usize), w.v(LINEAR_X, b as usize), w.v(ANGULAR_X, b as usize));
@@ -469,4 +477,30 @@ fn a_coupling_three_levels_down_a_turning_arm_holds_its_coordinates() {
     assert!(turned > 0.3, "the arm turned as a whole: {turned} rad");
     assert!(worst < 1e-5, "q2 + 2 q3 holds while the arm turns: {worst} rad");
     assert!(drift < 0.065, "the arm keeps its angular momentum about the pivot to 1 %: off by {drift} N m s");
+}
+
+#[test]
+fn a_coordinates_coupling_holds_for_ten_minutes_of_turning() {
+    // KB-PHYS-COORDSDRIFT1: with its error the sum of its speed, the row's two coordinates parted by the f32 rounding of the poses,
+    // |q2 + 2 q3| 4.5e-4 rad at 10 s, 7.5e-3 at 60 s and 0.11 at 600 s. Read from the poses (`read_coords_error`), the error
+    // is what the poses say, so it holds over the whole run. The coordinates are unwrapped step by step past whole turns.
+    let (mut w, _, [l1, l2, l3], _) = coupled_arm();
+    let (mut q2, mut q3) = (0.0f64, 0.0f64);
+    let (mut last2, mut last3) = (0.0f32, 0.0f32);
+    let wrap = |d: f32| -> f64 { (d - core::f32::consts::TAU * (d / core::f32::consts::TAU).round()) as f64 };
+    let (mut worst, mut at) = (0.0f64, 0u32);
+    for step in 1..=36_000u32 {
+        w.step(DT);
+        let (a, b) = (relative_turn_about_z(&w, l1, l2), relative_turn_about_z(&w, l2, l3));
+        q2 += wrap(a - last2);
+        q3 += wrap(b - last3);
+        (last2, last3) = (a, b);
+        let off = (q2 + 2.0 * q3).abs();
+        if off > worst {
+            (worst, at) = (off, step);
+        }
+    }
+    println!("ten minutes: |q2 + 2 q3| worst {worst:e} rad at step {at}, q3 travelled {q3} rad");
+    assert!(q3.abs() > 10.0, "the coupled links turned many times: q3 {q3} rad");
+    assert!(worst < 1e-4, "q2 + 2 q3 holds for ten minutes: worst {worst:e} rad at step {at}");
 }

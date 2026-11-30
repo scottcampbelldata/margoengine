@@ -6659,18 +6659,24 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   where summing the speed left it 2.7 cm out from the origin; a 3:1 gear at x 1, 50 and 500 m holds 4.1e-7 rad over
   100 turns, where it was 2.5e-5 rad. Regression: `packages/physics/kernel/tests/coupling_exact.rs`
   (`a_rack_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`,
-  `a_gear_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`). A coordinates coupling (`coupleDofs`) still sums
-  its speed; it is listed below.
+  `a_gear_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`). A coordinates coupling (`coupleDofs`) reads its
+  error from the poses too (KB-PHYS-COORDSDRIFT1 below).
 
-### Open 2026-11-28: a coordinates coupling's error is the sum of its speed (KB-PHYS-COORDSDRIFT1, physics mechanisms)
+### Fixed 2026-11-29: a coordinates coupling's error was the sum of its speed (KB-PHYS-COORDSDRIFT1, physics mechanisms)
 
-- **Repro:** the same class as KB-PHYS-COUPLINGDRIFT1, on `coupleDofs` (kind COORDS): its error is `error + speed * h`
-  each substep in `track_couplings`, so over long runs its two joint coordinates part from the ratio by the f32 rounding
-  of the poses. Measured 2026-11-28 on `main`: an arm three hinges deep with `coupleDofs(..., { ratio: 2 })` on its second
-  and third, spun by two torque impulses with no gravity, reads |q2 + 2 q3| of 4.3e-7 rad at 1.5 s, 4.5e-4 at 10 s,
-  7.5e-3 at 60 s and 0.11 rad at 600 s; the worst over the ten minutes is 0.88 rad.
-- **Cause:** the row's two coordinates are a hinge angle or a slide of each child in its parent's frame, which the row
-  does not read from the poses. The fix is to read them as the joint's own measure does (`joint_measure`). Physics lane.
+- **Repro:** the same class as KB-PHYS-COUPLINGDRIFT1, on `coupleDofs` (kind COORDS): its error was `error + speed * h` each
+  substep in `track_couplings`, so over long runs its two joint coordinates parted from the ratio by the f32 rounding of the
+  poses. Measured 2026-11-28: an arm three hinges deep with `coupleDofs(..., { ratio: 2 })` on its second and third, spun by
+  two kicks with no gravity, read |q2 + 2 q3| of 4.5e-4 rad at 10 s, 7.5e-3 at 60 s and 0.11 rad at 600 s.
+- **Cause:** the row's two coordinates (a hinge angle or a slide of each child in its parent's frame) were not read from the
+  poses.
+- **Fix:** a34ba647ff (2026-11-28, landed under KB2161 without closing this entry) reads them from the poses after every
+  substep and after the lock projection (`read_coords_error` and `project_coords` in `kernel/src/couplings.rs`): each
+  side's twist of its child in its parent's frame about the hinge axis, whole turns counted as a gear's are, or its child's
+  travel along the slide. Rechecked 2026-11-29 on the same arm for ten minutes (36,000 steps, the coupled link 77 rad round):
+  worst |q2 + 2 q3| 4.3e-6 rad and not growing (the worst is at 38 s); with the pose read switched off, 0.30 rad at 600 s.
+- **Regression:** `a_coordinates_coupling_holds_for_ten_minutes_of_turning` in `packages/physics/kernel/tests/couplings.rs`
+  (bar 1e-4 rad).
 
 ### Fixed 2026-11-28: the physics preview render check ignored MARGO_COMPAT (KB-PHYS-PREVIEWCOMPAT1, physics scripts)
 
