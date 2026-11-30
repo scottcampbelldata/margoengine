@@ -16,18 +16,22 @@ export interface TracerOilSolute {
 
 /** Dissolution into one well-mixed water volume below a floating slick. */
 export interface TracerOilDissolution {
-  /** Underlying water volume in m³. The volume moves with the slick and does not exchange with other pools. */
+  /** Underlying water volume in m³. The volume moves with the slick. */
   waterVolume: number;
+  /** Clean water inflow and equal well-mixed outflow, in m³/s. Default zero for a closed pool. */
+  waterFlowRate?: number;
   /** Constituents in output order. Unlisted oil remains insoluble. Mass fractions sum to at most one. */
   solutes: readonly TracerOilSolute[];
   /** Override the exchange area in m². Default uses the evolving Fay footprint. */
   transferArea?: number;
 }
 
-/** Mass of a constituent in the water and transformed by biodegradation, in kg. */
+/** Mass of a constituent in the water, biodegraded, or flushed out, in kg. */
 export interface TracerOilSoluteMass {
   dissolved: number;
   biodegraded: number;
+  /** Cumulative loss to outflow. Present when the water flow rate is positive. */
+  flushed?: number;
 }
 
 interface Solute {
@@ -39,6 +43,8 @@ interface Solute {
 
 export interface OilDissolution {
   first: number;
+  stride: 2 | 3;
+  flushRate: number;
   transferArea?: number;
   solutes: Solute[];
 }
@@ -49,14 +55,16 @@ export function oilDissolution(
   oilVolume: number,
   first: number,
 ): OilDissolution {
-  const { solutes, waterVolume, transferArea } = options;
+  const { solutes, waterVolume, transferArea, waterFlowRate = 0 } = options;
+  const flushRate = waterFlowRate / waterVolume;
   if (
     !(waterVolume > 0 && Number.isFinite(waterVolume) && solutes.length > 0) ||
-    (transferArea !== undefined && !(transferArea > 0 && Number.isFinite(transferArea)))
+    (transferArea !== undefined && !(transferArea > 0 && Number.isFinite(transferArea))) ||
+    !(Number.isFinite(waterFlowRate) && Number.isFinite(flushRate) && (waterFlowRate === 0 || flushRate > 0))
   )
     throw new MargoError(
       'unsupported',
-      'Oil dissolution needs a physical exchange geometry and constituents; pass positive finite water volume and area and at least one solute.',
+      'Oil dissolution needs physical exchange geometry and constituents; pass positive finite water volume and area, non-negative water flow, and at least one solute.',
     );
   let fraction = 0;
   const rates = solutes.map(({ massFraction, oilWaterPartition, transferVelocity, biodegradationHalfLife }) => {
@@ -67,7 +75,7 @@ export function oilDissolution(
     if (
       !(massFraction > 0 && mass * massFraction > 0 && fraction <= 1 && oilWaterPartition > 0) ||
       !(fromOil > 0 && fromWater > 0 && decay >= 0) ||
-      ![oilWaterPartition, fromOil, fromWater, decay].every(Number.isFinite) ||
+      ![oilWaterPartition, fromOil, fromWater, decay + flushRate].every(Number.isFinite) ||
       (biodegradationHalfLife !== undefined && !Number.isFinite(biodegradationHalfLife))
     )
       throw new MargoError(
@@ -76,7 +84,7 @@ export function oilDissolution(
       );
     return { mass: mass * massFraction, fromOil, fromWater, decay };
   });
-  return { first, transferArea, solutes: rates };
+  return { first, stride: flushRate > 0 ? 3 : 2, flushRate, transferArea, solutes: rates };
 }
 
 function exchange(
@@ -116,35 +124,48 @@ function exchange(
   ];
 }
 
-/** Advance the soluble pools and return changes in dissolved and biodegraded oil. */
+/** Advance the soluble pools and return changes in dissolved, biodegraded and flushed oil. */
 export function advanceOilDissolution(
   law: OilDissolution,
   inventory: Float64Array,
   areaTime: number,
   dt: number,
-): TracerOilSoluteMass {
+): Required<TracerOilSoluteMass> {
   let dissolved = 0;
   let biodegraded = 0;
+  let flushed = 0;
   const exposure = law.transferArea === undefined ? areaTime : law.transferArea * dt;
   for (let i = 0; i < law.solutes.length; i++) {
     const solute = law.solutes[i]!;
-    const index = law.first + 2 * i;
+    const index = law.first + law.stride * i;
     const water = inventory[index]!;
-    const remaining = solute.mass - inventory[index + 1]!;
+    const waterExport = law.stride === 3 ? inventory[index + 2]! : 0;
+    const remaining = Math.max(0, solute.mass - inventory[index + 1]! - waterExport);
     const oil = Math.max(0, remaining - water);
+    // The mixed water drains at Q/V. Both sinks draw from the same concentration, so
+    // each receives its exact rate share of the integrated loss over this step.
+    const totalSink = solute.decay + law.flushRate;
     const [oilAfter, waterAfter] = exchange(
       oil,
       water,
       solute.fromOil * exposure,
       solute.fromWater * exposure,
-      solute.decay * dt,
+      totalSink * dt,
     );
-    const loss = solute.decay ? Math.max(0, remaining - (oilAfter + waterAfter)) : 0;
+    const loss = totalSink ? Math.max(0, remaining - (oilAfter + waterAfter)) : 0;
+    // Subtract the smaller contribution from the loss to retain very small positive sink shares.
+    const flushIsSmaller = law.flushRate <= solute.decay;
+    const smallRate = Math.min(solute.decay, law.flushRate);
+    const smallLoss = smallRate > 0 ? loss * (smallRate / totalSink) : 0;
+    const exportMass = flushIsSmaller ? smallLoss : loss - smallLoss;
+    const decayedMass = flushIsSmaller ? loss - smallLoss : smallLoss;
     const nextWater = Math.min(remaining - loss, waterAfter);
     inventory[index] = nextWater;
-    inventory[index + 1]! += loss;
+    inventory[index + 1]! += decayedMass;
+    if (law.stride === 3) inventory[index + 2]! += exportMass;
     dissolved += nextWater - water;
-    biodegraded += loss;
+    biodegraded += decayedMass;
+    flushed += exportMass;
   }
-  return { dissolved, biodegraded };
+  return { dissolved, biodegraded, flushed };
 }

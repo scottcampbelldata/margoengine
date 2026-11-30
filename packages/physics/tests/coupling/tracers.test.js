@@ -1316,6 +1316,74 @@ test('SEA-15 soluble oil exchanges with finite water and biodegrades with the tw
   assert.equal(world.hash(), hash);
 });
 
+test('SEA-15 a flow-through oil pool separates exported mass from biodegradation through replay', () => {
+  const tracer = new TracerSolver();
+  const rate = 8;
+  const spill = {
+    mass: 500,
+    material: { density: 1000, floats: true, colour: [0.1, 0.1, 0] },
+    spreadingCoefficient: 0,
+    parcels: 2,
+  };
+  const solute = { massFraction: 0.2, oilWaterPartition: 2 / 3, transferVelocity: 1 };
+  const pool = { waterVolume: 0.5, transferArea: 1 };
+  const oilSpills = [
+    {
+      ...spill,
+      position: [0, 0],
+      dissolution: {
+        ...pool,
+        waterFlowRate: 0.5,
+        solutes: [{ ...solute, biodegradationHalfLife: Math.LN2 }],
+      },
+    },
+    { ...spill, position: [100, 0], dissolution: { ...pool, solutes: [solute] } },
+  ];
+  const world = new PhysicsWorld({ rate: { num: rate, den: 1 } }).add(tracer, {
+    capacity: 4,
+    horizontalDiffusivity: 0,
+    oilSpills,
+  });
+  const check = (age) => {
+    world.advance(age * rate);
+    // The through-flow test has W' = 3O - 4W, O' = 2W - 3O and roots -1 and -6.
+    const slow = Math.exp(-age);
+    const fast = Math.exp(-6 * age);
+    const dissolved = 60 * (slow - fast);
+    const oil = 60 * slow + 40 * fast;
+    const eachSink = (100 - oil - dissolved) / 2;
+    const closed = 60 * -Math.expm1(-5 * age);
+    const tolerance = 128 * Number.EPSILON * 1000;
+    const open = tracer.oilSolute(0, 0);
+    assert.ok(Math.abs(open.dissolved - dissolved) < tolerance);
+    assert.ok(Math.abs(open.biodegraded - eachSink) < tolerance);
+    assert.ok(Math.abs(open.flushed - eachSink) < tolerance);
+    assert.ok(Math.abs(tracer.oilSolute(1, 0).dissolved - closed) < tolerance);
+    assert.equal(tracer.oilSolute(1, 0).flushed, undefined);
+    const { released, surface, water, bed } = tracer.budget;
+    assert.equal(released, 1000);
+    assert.ok(Math.abs(water - dissolved - closed) < tolerance);
+    assert.ok(
+      Math.abs(released - (surface + water + bed + tracer.flushedOilMass + tracer.biodegradedMass)) < tolerance,
+    );
+    assert.equal(open.flushed, tracer.flushedOilMass);
+    assert.equal(open.biodegraded, tracer.biodegradedMass);
+  };
+  check(0.5);
+  const snapshot = world.takeSnapshot();
+  check(2);
+  const hash = world.hash();
+  world.restoreSnapshot(snapshot.bytes);
+  check(2);
+  assert.equal(world.hash(), hash);
+
+  oilSpills[0].dissolution.waterFlowRate = -0.5;
+  assert.throws(
+    () => new PhysicsWorld().add(new TracerSolver(), { oilSpills }),
+    (error) => error.code === 'unsupported' && /non-negative water flow/.test(error.message),
+  );
+});
+
 test('SEA-15 dissolution on the expanding Fay footprint is invariant to tick partition', () => {
   function released(rate) {
     const tracer = new TracerSolver();

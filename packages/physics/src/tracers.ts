@@ -115,7 +115,12 @@ import type {
   StepContext,
 } from './world/solver.js';
 
-export { type SubmergedJet, type SubmergedJetWallFlowOptions, submergedJetWallFlow, submergedJetWallShear } from './tracer-wall-jet.js';
+export {
+  type SubmergedJet,
+  type SubmergedJetWallFlowOptions,
+  submergedJetWallFlow,
+  submergedJetWallShear,
+} from './tracer-wall-jet.js';
 export {
   loadTracerRandomKernel,
   type TracerRandomKernel,
@@ -341,15 +346,16 @@ const WATER = 1;
 const SURFACE = 2;
 const BED = 3;
 
-function finiteTracerVector(
-  value: readonly number[] | undefined,
-): value is readonly [number, number, number] {
+function finiteTracerVector(value: readonly number[] | undefined): value is readonly [number, number, number] {
   return value?.length === 3 && Number.isFinite(value[0]) && Number.isFinite(value[1]) && Number.isFinite(value[2]);
 }
 
 function tracerVelocity(value: readonly number[] | undefined, field: string): readonly [number, number, number] {
   if (!finiteTracerVector(value))
-    throw tracerError('failed', `The ${field} gave an invalid velocity. Return three finite velocity components in m/s.`);
+    throw tracerError(
+      'failed',
+      `The ${field} gave an invalid velocity. Return three finite velocity components in m/s.`,
+    );
   return value;
 }
 const ORIGIN: Cell = [0, 0, 0];
@@ -575,7 +581,7 @@ export class TracerSolver implements Solver<TracerParams> {
           ? [
               { field: shared.request, access: 'write' as const },
               { field: shared.accepted, access: 'read' as const },
-          { field: BED_EROSION_GRID_FIELD, access: 'read' as const },
+              { field: BED_EROSION_GRID_FIELD, access: 'read' as const },
             ]
           : []),
         // The cargo leaving damaged hulls, when a hull solver writes it.
@@ -605,20 +611,29 @@ export class TracerSolver implements Solver<TracerParams> {
       breaches = 64,
     } = params;
     if (!(Number.isInteger(breaches) && breaches >= 0 && breaches <= 65536))
-      throw tracerError('unsupported', `A tracer solver takes 0 to 65536 whole breaches (got ${breaches}); pass a whole number.`);
+      throw tracerError(
+        'unsupported',
+        `A tracer solver takes 0 to 65536 whole breaches (got ${breaches}); pass a whole number.`,
+      );
     for (const [name, value] of [
       ['water density', waterDensity],
       ['viscosity', viscosity],
       ['particle mass', particleMass],
     ] as const)
       if (!(value > 0 && Number.isFinite(value)))
-        throw tracerError('unsupported', `A tracer solver's ${name} is a finite number above 0 (got ${value}); pass one.`);
+        throw tracerError(
+          'unsupported',
+          `A tracer solver's ${name} is a finite number above 0 (got ${value}); pass one.`,
+        );
     for (const [name, value] of [
       ['horizontal diffusivity', horizontalDiffusivity],
       ['vertical diffusivity', verticalDiffusivity],
     ] as const)
       if (!(value >= 0 && Number.isFinite(value)))
-        throw tracerError('unsupported', `A tracer solver's ${name} is a finite number, 0 or more (got ${value}); pass one.`);
+        throw tracerError(
+          'unsupported',
+          `A tracer solver's ${name} is a finite number, 0 or more (got ${value}); pass one.`,
+        );
     if (!(Number.isInteger(capacity) && capacity >= 1 && capacity <= 1 << 22))
       throw tracerError(
         'unsupported',
@@ -675,9 +690,15 @@ export class TracerSolver implements Solver<TracerParams> {
           `Source ${n}'s material density is a finite number of kg/m^3 above 0 (got ${material.density}); pass one.`,
         );
       if (typeof source.position !== 'function' && !finiteTracerVector(source.position))
-        throw tracerError('unsupported', `Source ${n} has an invalid position. Supply three finite local metre coordinates.`);
+        throw tracerError(
+          'unsupported',
+          `Source ${n} has an invalid position. Supply three finite local metre coordinates.`,
+        );
       if (!finiteTracerVector(material.colour))
-        throw tracerError('unsupported', `Source ${n} has an invalid colour. Supply three finite linear RGB components.`);
+        throw tracerError(
+          'unsupported',
+          `Source ${n} has an invalid colour. Supply three finite linear RGB components.`,
+        );
       if (typeof source.rate === 'number' && !(source.rate >= 0 && Number.isFinite(source.rate)))
         throw tracerError(
           'unsupported',
@@ -689,10 +710,16 @@ export class TracerSolver implements Solver<TracerParams> {
         return;
       }
       if (material.floats)
-        throw tracerError('unsupported', 'Aqueous biodegradation needs a submerged source. Use a non-floating material for this component.');
+        throw tracerError(
+          'unsupported',
+          'Aqueous biodegradation needs a submerged source. Use a non-floating material for this component.',
+        );
       const rate = Math.LN2 / halfLife;
       if (!(halfLife > 0 && Number.isFinite(halfLife) && rate > 0 && Number.isFinite(rate)))
-        throw tracerError('unsupported', 'Aqueous biodegradation needs a positive finite half-life in seconds. Set one for the component or omit it.');
+        throw tracerError(
+          'unsupported',
+          'Aqueous biodegradation needs a positive finite half-life in seconds. Set one for the component or omit it.',
+        );
       // Give this source its own material row so its kinetics do not change other releases of the same material.
       const index = this.materialIndex({ ...material });
       aqueousRates.set(index, rate);
@@ -860,7 +887,9 @@ export class TracerSolver implements Solver<TracerParams> {
       waterViscosity: viscosity,
       stokesFactor,
       equilibriumFallSpeed:
-        freshwaterSettling === undefined ? undefined : freshwaterFlocFallSpeed(freshwaterSettling, relativeDensity, viscosity, this.g),
+        freshwaterSettling === undefined
+          ? undefined
+          : freshwaterFlocFallSpeed(freshwaterSettling, relativeDensity, viscosity, this.g),
       shearLimit: yieldForce === undefined ? undefined : flocShearLimit(yieldForce, waterDensity, viscosity),
       environment: typeof environment === 'function' ? environment : { ...environment },
     };
@@ -914,11 +943,20 @@ export class TracerSolver implements Solver<TracerParams> {
       const volume = mass / material.density;
       const reducedGravity = this.g * (1 - material.density / waterDensity);
       if (!(yieldStress >= 0 && Number.isFinite(yieldStress)))
-        throw tracerError('unsupported', 'Invalid oil yield stress; pass a finite, nonnegative shear yield stress in Pa.');
+        throw tracerError(
+          'unsupported',
+          'Invalid oil yield stress; pass a finite, nonnegative shear yield stress in Pa.',
+        );
       if (!(releaseDuration >= 0 && Number.isFinite(releaseDuration)))
-        throw tracerError('unsupported', 'Invalid oil release duration; pass a finite, nonnegative duration in seconds.');
+        throw tracerError(
+          'unsupported',
+          'Invalid oil release duration; pass a finite, nonnegative duration in seconds.',
+        );
       if (spill.evaporation && spill.fingasEvaporation)
-        throw tracerError('unsupported', 'Two oil evaporation models were supplied. Use evaporation or fingasEvaporation.');
+        throw tracerError(
+          'unsupported',
+          'Two oil evaporation models were supplied. Use evaporation or fingasEvaporation.',
+        );
       const evaporation = spill.evaporation ?? spill.fingasEvaporation;
       const weathering = evaporation || spill.dispersion || spill.emulsification || spill.dissolution;
       if (releaseDuration > 0 && (spreadingCoefficient || weathering))
@@ -946,7 +984,7 @@ export class TracerSolver implements Solver<TracerParams> {
       const surfaceFirst = first;
       const drops = spill.dispersion && this.reserveOilDrops(spill.dispersion, material, first);
       const dissolution = spill.dissolution && oilDissolution(spill.dissolution, mass, volume, soluteWords);
-      soluteWords += 2 * (dissolution?.solutes.length ?? 0);
+      if (dissolution) soluteWords += dissolution.stride * dissolution.solutes.length;
       if (drops) first = drops.first;
       this.oilSpills.push({
         first: surfaceFirst,
@@ -1089,7 +1127,8 @@ export class TracerSolver implements Solver<TracerParams> {
 
   /** Settled ordinary parcels keep their slots. Only the separate oil parcel range recycles rows. */
   private ordinaryParcels(words: Float64Array): number {
-    let low = 0, high = this.emissionCapacity;
+    let low = 0,
+      high = this.emissionCapacity;
     while (low < high) {
       const middle = Math.floor((low + high) / 2);
       if (words[middle * STRIDE + 5] === FREE) high = middle;
@@ -1106,11 +1145,15 @@ export class TracerSolver implements Solver<TracerParams> {
   private bedAt(x: number, z: number): number {
     const bed = this.params.bed;
     const [dx, dy, dz] = this.bedOffset;
-    const floor = typeof bed === 'number'
-      ? this.params.waterLevel - this.seaOffset[1] - bed
-      : bed.sample(x + dx, z + dz)?.elevation - dy;
+    const floor =
+      typeof bed === 'number'
+        ? this.params.waterLevel - this.seaOffset[1] - bed
+        : bed.sample(x + dx, z + dz)?.elevation - dy;
     if (!Number.isFinite(floor))
-      throw tracerError('failed', 'The tracer bed has an invalid height. Return a finite metre elevation at each sample.');
+      throw tracerError(
+        'failed',
+        'The tracer bed has an invalid height. Return a finite metre elevation at each sample.',
+      );
     return floor;
   }
 
@@ -1118,18 +1161,30 @@ export class TracerSolver implements Solver<TracerParams> {
     const [dx, dy, dz] = this.seaOffset;
     const surface = this.params.waterLevel - dy + (this.sea ? this.sea.elevation(x + dx, z + dz, time) : 0);
     if (!Number.isFinite(surface))
-      throw tracerError('failed', 'The tracer sea has an invalid height. Return a finite metre elevation at each sample.');
+      throw tracerError(
+        'failed',
+        'The tracer sea has an invalid height. Return a finite metre elevation at each sample.',
+      );
     return surface;
   }
 
-  private flowVelocity(field: FlowField, x: number, y: number, z: number, time: number): readonly [number, number, number] {
+  private flowVelocity(
+    field: FlowField,
+    x: number,
+    y: number,
+    z: number,
+    time: number,
+  ): readonly [number, number, number] {
     const [fx, fy, fz] = field.cell ?? this.cell;
     const { cellSize } = this.params;
     const dx = x + (this.cell[0] - fx) * cellSize;
     const dy = y + (this.cell[1] - fy) * cellSize;
     const dz = z + (this.cell[2] - fz) * cellSize;
     if (!Number.isFinite(dx) || !Number.isFinite(dy) || !Number.isFinite(dz))
-      throw tracerError('failed', `The ${field.medium} flow location is invalid. Use finite coordinates and matching origin cells.`);
+      throw tracerError(
+        'failed',
+        `The ${field.medium} flow location is invalid. Use finite coordinates and matching origin cells.`,
+      );
     const sample = field.sample(dx, dy, dz, time, this.flow);
     return tracerVelocity(sample?.velocity, field.medium);
   }
@@ -1206,7 +1261,7 @@ export class TracerSolver implements Solver<TracerParams> {
             ? fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge)
             : 0;
         const transfer = advanceOilDissolution(spill.dissolution, solutes, areaTime, age - priorAge);
-        const withdrawn = transfer.dissolved + transfer.biodegraded;
+        const withdrawn = transfer.dissolved + transfer.biodegraded + transfer.flushed;
         book[1]! += transfer.dissolved;
         book[2]! -= withdrawn;
         remaining = Math.max(0, this.oilSurfaceMass(spill, words) - withdrawn);
@@ -1385,7 +1440,12 @@ export class TracerSolver implements Solver<TracerParams> {
     const accepted = this.ordinaryParcels(this.words());
     const undo = (this.undo ??= this.stateRegions().map((region) => ({
       region,
-      stride: region === this.particles ? STRIDE * 8 : region === this.dispersionAges || region === this.flocculation?.sizes ? 8 : 0,
+      stride:
+        region === this.particles
+          ? STRIDE * 8
+          : region === this.dispersionAges || region === this.flocculation?.sizes
+            ? 8
+            : 0,
       saved: new Uint8Array(0),
     })));
     for (const entry of undo) this.saveRegion(entry, accepted);
@@ -1403,7 +1463,10 @@ export class TracerSolver implements Solver<TracerParams> {
           if (word === end) word = reserved;
           if (word === values.length) break;
           if (!Number.isFinite(values[word]))
-            throw tracerError('failed', 'A tracer parcel or balance overflowed. Reduce the local scale or release rate.');
+            throw tracerError(
+              'failed',
+              'A tracer parcel or balance overflowed. Reduce the local scale or release rate.',
+            );
         }
       }
     } catch (cause) {
@@ -1441,9 +1504,13 @@ export class TracerSolver implements Solver<TracerParams> {
   }
 
   private requireAccepted(): void {
-    if (!this.ledger) throw tracerError('state', 'Add the tracer solver to a PhysicsWorld before stepping or reading it.');
+    if (!this.ledger)
+      throw tracerError('state', 'Add the tracer solver to a PhysicsWorld before stepping or reading it.');
     if (this.stepping)
-      throw tracerError('state', 'The tracer solver is stepping. Read its accepted parcels and balances between steps.');
+      throw tracerError(
+        'state',
+        'The tracer solver is stepping. Read its accepted parcels and balances between steps.',
+      );
   }
 
   private advance(context: StepContext, dt: number): void {
@@ -1488,7 +1555,10 @@ export class TracerSolver implements Solver<TracerParams> {
       book[4 + s]! += rate * overlap;
       const at = typeof source.position === 'function' ? source.position(time) : source.position;
       if (!finiteTracerVector(at))
-        throw tracerError('failed', `Source ${s} gave an invalid position. Return three finite local metre coordinates.`);
+        throw tracerError(
+          'failed',
+          `Source ${s} gave an invalid position. Return three finite local metre coordinates.`,
+        );
       free = this.release(4 + s, at, material, words, book, free);
     }
     // The breaches' cargo: each record's outflow over the step, at its centre, as its cargo's material.
@@ -1533,13 +1603,15 @@ export class TracerSolver implements Solver<TracerParams> {
     const flocs = this.flocculation;
     const diameters = flocs && (regionWords(this.host.memory, flocs.sizes) as Float64Array);
     const kernel = this.randomKernel;
-    const batch = kernel && (this.normalBatch ??= {
-      rows: new Uint32Array(RANDOM_BATCH_SIZE),
-      values: new Float64Array(3 * RANDOM_BATCH_SIZE),
-    });
+    const batch =
+      kernel &&
+      (this.normalBatch ??= {
+        rows: new Uint32Array(RANDOM_BATCH_SIZE),
+        values: new Float64Array(3 * RANDOM_BATCH_SIZE),
+      });
     const ordinary = this.ordinaryParcels(words);
     const liveSlots = ordinary + capacity - this.emissionCapacity;
-    const slotOf = (slot: number) => slot < ordinary ? slot : slot - ordinary + this.emissionCapacity;
+    const slotOf = (slot: number) => (slot < ordinary ? slot : slot - ordinary + this.emissionCapacity);
     const decay = this.aqueousDecay;
     const transformed = decay && (regionWords(this.host.memory, decay.ledger) as Float64Array);
     if (decay) for (const [material, rate] of decay.rates) decay.fractions[material] = oneMinusExp(rate * dt);
@@ -1939,18 +2011,38 @@ export class TracerSolver implements Solver<TracerParams> {
     let total = decay ? (regionWords(this.host.memory, decay.ledger) as Float64Array)[0]! : 0;
     if (!this.spillSolutes) return total;
     const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
-    for (let i = 1; i < solutes.length; i += 2) total += solutes[i]!;
+    for (const { dissolution } of this.oilSpills) {
+      if (!dissolution) continue;
+      for (let i = 0; i < dissolution.solutes.length; i++)
+        total += solutes[dissolution.first + dissolution.stride * i + 1]!;
+    }
     return total;
   }
 
-  /** Dissolved and biodegraded oil by spill and solute index. Dissolved mass is included in `budget.water`. */
+  /** Cumulative dissolved oil carried out of all flow-through pools, kg. Included in `budget.released` only. */
+  get flushedOilMass(): number {
+    this.requireAccepted();
+    if (!this.spillSolutes) return 0;
+    const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
+    let total = 0;
+    for (const { dissolution } of this.oilSpills) {
+      if (dissolution?.stride !== 3) continue;
+      for (let i = 0; i < dissolution.solutes.length; i++)
+        total += solutes[dissolution.first + dissolution.stride * i + 2]!;
+    }
+    return total;
+  }
+
+  /** Dissolved, biodegraded and flushed oil by spill and solute index. Dissolved mass is included in `budget.water`. */
   oilSolute(index: number, solute: number): TracerOilSoluteMass | undefined {
     this.requireAccepted();
     const dissolution = this.oilSpills[index]?.dissolution;
     if (!this.spillSolutes || !dissolution?.solutes[solute]) return undefined;
     const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
-    const first = dissolution.first + 2 * solute;
-    return { dissolved: solutes[first]!, biodegraded: solutes[first + 1]! };
+    const first = dissolution.first + dissolution.stride * solute;
+    const mass: TracerOilSoluteMass = { dissolved: solutes[first]!, biodegraded: solutes[first + 1]! };
+    if (dissolution.stride === 3) mass.flushed = solutes[first + 2]!;
+    return mass;
   }
 
   /** Nominal axisymmetric film at a finite release's centre in cell-local metres. Thickness is in metres. */
@@ -2015,7 +2107,10 @@ export class TracerSolver implements Solver<TracerParams> {
   }> {
     this.requireAccepted();
     const ordinary = this.ordinaryParcels(this.words());
-    for (const [first, end] of [[0, ordinary], [this.emissionCapacity, this.params.capacity]] as const) {
+    for (const [first, end] of [
+      [0, ordinary],
+      [this.emissionCapacity, this.params.capacity],
+    ] as const) {
       for (let from = first; from < end; from += 256) {
         // A generator can be paused by its caller. Hold only a copy, with no view into growable world memory.
         this.requireAccepted();
@@ -2049,21 +2144,35 @@ export class TracerSolver implements Solver<TracerParams> {
     cells: readonly [number, number, number],
   ): { mass: Float32Array; colour: Float32Array } {
     this.requireAccepted();
-    if (!finiteTracerVector(min) || !finiteTracerVector(max) || !finiteTracerVector(cells) ||
-      cells.some((count) => !Number.isSafeInteger(count) || count <= 0) || max.some((bound, axis) => bound <= min[axis]!))
-      throw tracerError('unsupported', 'The concentration grid is invalid. Give increasing metre bounds and positive whole cell counts.');
+    if (
+      !finiteTracerVector(min) ||
+      !finiteTracerVector(max) ||
+      !finiteTracerVector(cells) ||
+      cells.some((count) => !Number.isSafeInteger(count) || count <= 0) ||
+      max.some((bound, axis) => bound <= min[axis]!)
+    )
+      throw tracerError(
+        'unsupported',
+        'The concentration grid is invalid. Give increasing metre bounds and positive whole cell counts.',
+      );
     const [nx, ny, nz] = cells;
     const count = nx * ny * nz;
     const volume = ((((max[0] - min[0]) / nx) * (max[1] - min[1])) / ny) * ((max[2] - min[2]) / nz);
     if (!Number.isSafeInteger(3 * count) || !Number.isFinite(volume) || volume <= 0)
-      throw tracerError('unsupported', 'The concentration grid is outside numerical range. Reduce its dimensions or rescale its bounds.');
+      throw tracerError(
+        'unsupported',
+        'The concentration grid is outside numerical range. Reduce its dimensions or rescale its bounds.',
+      );
     let mass: Float32Array, colour: Float32Array;
     try {
       mass = new Float32Array(count);
       colour = new Float32Array(count * 3);
     } catch (cause) {
       if (!(cause instanceof RangeError)) throw cause;
-      throw tracerError('unsupported', 'The concentration grid does not fit. Query a smaller area or request fewer cells.');
+      throw tracerError(
+        'unsupported',
+        'The concentration grid does not fit. Query a smaller area or request fewer cells.',
+      );
     }
     for (const particle of this.particlesOf()) {
       if (particle.state === 'bed') continue;
@@ -2080,11 +2189,17 @@ export class TracerSolver implements Solver<TracerParams> {
     for (let c = 0; c < mass.length; c++) {
       if (!(mass[c]! > 0)) continue;
       if (!Number.isFinite(mass[c]))
-        throw tracerError('failed', 'The tracer concentration overflowed. Increase cell size or reduce the source mass.');
+        throw tracerError(
+          'failed',
+          'The tracer concentration overflowed. Increase cell size or reduce the source mass.',
+        );
       for (let n = 0; n < 3; n++) {
         const channel = 3 * c + n;
         if (!Number.isFinite(colour[channel]))
-          throw tracerError('failed', 'A tracer colour sum overflowed. Use finite linear colours and a larger concentration cell.');
+          throw tracerError(
+            'failed',
+            'A tracer colour sum overflowed. Use finite linear colours and a larger concentration cell.',
+          );
         colour[channel]! /= mass[c]!;
       }
     }

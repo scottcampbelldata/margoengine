@@ -5702,11 +5702,12 @@ with a well-mixed volume of water in m³. For each fraction, supply its original
 its oil-to-water equilibrium concentration ratio and its interfacial transfer velocity in m/s.
 Fractions outside the list remain in the slick. The optional `transferArea` is in m² and defaults to
 the growing Fay area. An optional `biodegradationHalfLife` removes dissolved oil on a first-order
-time scale in seconds. Its default preserves the whole soluble inventory. `oilSolute(spill, solute)`
-reports dissolved and biodegraded mass in kg. Dissolved oil counts in `budget.water`.
-`biodegradedMass` reports the total transformed oil across all releases. Use this closed-pool model
-for a fixed release with optional emulsification. Bulk evaporation and droplet dispersion use separate
-oil models with their own inputs.
+time scale in seconds and defaults to no biodegradation. Set `waterFlowRate` in m³/s to replace well-mixed
+outflow with clean water at the same rate. It defaults to zero for a closed pool.
+`oilSolute(spill, solute)` reports dissolved and biodegraded mass in kg and includes `flushed`
+when the pool has through-flow. Dissolved oil counts in `budget.water`. Add `biodegradedMass` and
+`flushedOilMass` to the water, surface and bed terms for the full release balance. The model describes a
+fixed release with optional emulsification. Bulk evaporation and droplet dispersion use separate oil models.
 
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
@@ -5718,12 +5719,13 @@ const world = new PhysicsWorld().add(slick, {
     mass: 5, position: [0, 0], spreadingCoefficient: 0.001,
     dissolution: {
       waterVolume: 0.5,
+      waterFlowRate: 0.00005,
       solutes: [{ massFraction: 0.05, oilWaterPartition: 100, transferVelocity: 1e-5, biodegradationHalfLife: 3600 }],
     },
   }],
 });
 world.advance(600);
-console.log(slick.oilSolute(0, 0)!.dissolved > 0); // true
+console.log(slick.oilSolute(0, 0)!.dissolved > 0, slick.flushedOilMass > 0); // true true
 ```
 
 Set `verticalDiffusivityProfile` to use different mixing rates at different depths. Supply at least two depths in

@@ -199,6 +199,7 @@ export interface TracerOilDispersion {
 
 export interface TracerOilDissolution {
     waterVolume: number;
+    waterFlowRate?: number;
     solutes: readonly TracerOilSolute[];
     transferArea?: number;
 }
@@ -235,6 +236,7 @@ export interface TracerOilSolute {
 export interface TracerOilSoluteMass {
     dissolved: number;
     biodegraded: number;
+    flushed?: number;
 }
 
 export interface TracerOilSpill {
@@ -326,6 +328,7 @@ export class TracerSolver implements Solver<TracerParams> {
     };
     get evaporatedMass(): number;
     get biodegradedMass(): number;
+    get flushedOilMass(): number;
     oilSolute(index: number, solute: number): TracerOilSoluteMass | undefined;
     oilFilm(index: number): {
         centre: readonly [number, number];
