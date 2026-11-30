@@ -298,26 +298,51 @@ test('the fireball is white-hot at its base, brighter than display white, and di
   assert.ok(bright(4) < early, 'cooler later');
 });
 
+// The jet puffs of a draw: the dark ones out past the fireball, above the stem's foot and the surge.
+const jetPuffs = (c, first) => {
+  const [th] = c.thermals(),
+    cap = c.options.color ?? [0.16, 0.16, 0.165];
+  return drawn(c).smoke.filter(
+    (p) =>
+      p.at[1] > 0.6 * first.radius &&
+      Math.hypot(
+        (p.at[0] - th.centre[0]) / th.spread,
+        (p.at[1] - th.centre[1]) / th.thickness,
+        (p.at[2] - th.centre[2]) / th.spread,
+      ) > 1.15 &&
+      p.color[1] < cap[1],
+  );
+};
+// The trails those puffs make, each its puffs and its reach from the burst: in its first seconds a clod's path is near
+// straight (its drop is under 2 m at 1.5 s), so a trail's puffs lie within 6 degrees of one direction from the burst.
+const jetTrails = (puffs) => {
+  const trails = [];
+  for (const p of puffs) {
+    const n = Math.hypot(...p.at),
+      u = p.at.map((x) => x / n),
+      t = trails.find((q) => q.u[0] * u[0] + q.u[1] * u[1] + q.u[2] * u[2] > 0.995);
+    if (t) {
+      t.puffs++;
+      t.reach = Math.max(t.reach, n);
+    } else trails.push({ u, puffs: 1, reach: n });
+  }
+  return trails;
+};
+
 test('dark jets of thrown earth shoot out past the fireball in the first second and are gone by fifteen (KB-BLAST-JETS)', () => {
   const c = new BlastCloud({ sources: [{ tnt: 2e6, speed: 100 }], seed: 3 }),
-    first = c.thermals(0.05)[0],
-    out = (t) => {
-      c.seek(t);
-      const [th] = c.thermals(),
-        { smoke } = drawn(c),
-        cap = c.options.color ?? [0.16, 0.16, 0.165];
-      return smoke.filter(
-        (p) =>
-          p.at[1] > 0.6 * first.radius &&
-          Math.hypot(
-            (p.at[0] - th.centre[0]) / th.spread,
-            (p.at[1] - th.centre[1]) / th.thickness,
-            (p.at[2] - th.centre[2]) / th.spread,
-          ) > 1.15 &&
-          p.color[1] < cap[1],
-      ).length;
-    };
-  assert.ok(out(1) >= 20, `${out(1)} dark puffs out past the fireball at 1 s`);
+    first = c.thermals(0.05)[0];
+  // Counted by jet, not by puff: a trail now lays its shed dust along the whole path its clod reaches by `jetLife`, so
+  // at 1 s it holds about half the puffs it did when its puffs were squeezed into the path so far (measured at seed 3:
+  // 16 puffs in 7 jets reaching 261 to 349 m, against 28 puffs in 8 jets reaching 271 to 314 m), each puff at least
+  // the step to the next (the bead test below), so the same jets show over the same reach.
+  c.seek(1);
+  const out = jetTrails(jetPuffs(c, first));
+  assert.ok(out.length >= 6, `${out.length} of 16 jets show past the fireball at 1 s`);
+  for (const t of out) {
+    assert.ok(t.puffs >= 2, `a jet shows as a trail of ${t.puffs} puffs, not a lone clod`);
+    assert.ok(t.reach > 1.8 * first.radius, `a jet reaches ${t.reach.toFixed(0)} m, well out past the fireball`);
+  }
   // Gone by fifteen: the draw is puff for puff the draw with no jets. (Counting dark puffs out past the cap, as at 1 s,
   // also counted the risen stem and the darker-mottled cap lobes, which are not jets.)
   const without = new BlastCloud({ sources: [{ tnt: 2e6, speed: 100 }], seed: 3, jets: 0 });
@@ -363,6 +388,24 @@ test('regression: a jet is one dust trail, not a string of beads: no jet puff st
     }
     assert.equal(apart, 0, `${apart} of ${jets.length} jet puffs stand apart at ${t} s`);
   }
+});
+
+// KB-SCENES-FAULDSTILLS1 (fr002): the jets drew as chains of blocks. Each trail's puffs sat at fixed shares of the clod's
+// path, so they slid out with it at hundreds of m/s and the shutter smeared every one into a block; and one drag time
+// for every clod drew a regular fan of equal fingers (now one per clod size, 0.84 to 2.7 s). Shed dust stays where it was shed.
+test("regression: a jet's shed dust stays where it was shed; only the clod at its head moves on", () => {
+  const c = new BlastCloud({ sources: [{ tnt: 2e6, speed: 100 }], seed: 3 }),
+    first = c.thermals(0.05)[0];
+  c.seek(1.5);
+  const before = jetPuffs(c, first),
+    trails = jetTrails(before);
+  c.seek(1.52);
+  // Against every smoke puff 0.02 s on, not only those still out past the cloud: the cloud grows over shed dust too.
+  const after = drawn(c).smoke,
+    moved = before.filter((p) => !after.some((q) => Math.hypot(...q.at.map((x, n) => x - p.at[n])) < 1e-3));
+  assert.ok(before.length >= 20, `${before.length} jet puffs at 1.5 s`);
+  // At most one puff a trail moves: its head, the clod itself (with the old fixed shares, every puff moved).
+  assert.ok(moved.length <= trails.length, `${moved.length} jet puffs moved, in ${trails.length} jets`);
 });
 
 // KB-SCENES-FAULDSTILLS1: Fauld's store lay 35 m under the hill, but BlastCloud drew every burst at the surface, so the

@@ -175,9 +175,10 @@ export interface BlastCloudOptions {
   fireGlow?: number;
   /**
    * Dark jets of thrown earth shooting out of the fireball in its first seconds, 0 to 64, a whole number: each a trail
-   * of dust puffs behind a clod launched at 250 to 450 m/s and slowed by the air (a linear drag of time constant 1.5 s,
-   * a model choice after the ballistic paths of Mastin 2001), settling into the cloud by `jetLife`. While they show they take a quarter of the stem's puffs (`draw` counts.stem),
-   * up to 14 a jet. Default 16.
+   * of the dust a clod launched at 250 to 450 m/s sheds as it flies, slowed by the air (a linear drag whose time
+   * constant, 0.84 to 2.7 s, goes with the clod's size; a model choice after the ballistic paths of Mastin 2001), the
+   * dust staying where it was shed and spreading, settling into the cloud by `jetLife`. While they show they take a
+   * quarter of the stem's puffs (`draw` counts.stem), up to 14 a jet. Default 16.
    */
   jets?: number;
   /** Seconds the jets show, 1 to 30. Default 6. */
@@ -871,28 +872,42 @@ export class BlastCloud {
       // a trail, as many jets as the budget holds two puffs for.
       const jetsDrawn = Math.min(jetN, Math.floor(jetBudget / 2));
       if (jetsDrawn > 0) {
-        const TAU = 1.5,
-          fade = 1 - th.age / jetLife,
-          trail = Math.min(14, Math.floor(jetBudget / jetsDrawn));
+        const fade = 1 - th.age / jetLife,
+          trail = Math.min(14, Math.floor(jetBudget / jetsDrawn)),
+          // The last puff is the clod's own head, where it is now; the others are the dust it shed, at the film seconds
+          // that space them evenly along the path it reaches by `jetLife` (its reach v0 tau (1 - e^(-a / tau)) at
+          // shares k / (trail - 1) of that), fixed on the clock.
+          shares = (k: number) => k / Math.max(trail - 1, 1);
         for (let j = 0; j < jetsDrawn; j++) {
           const az = rnd(j, 40) * 2 * Math.PI,
             el = ((30 + 50 * rnd(j, 41)) * Math.PI) / 180,
             v0 = 250 + 200 * rnd(j, 42),
+            // A clod's linear-drag stopping time goes as its density times its size over the air's (tau = m / (b A)
+            // with the drag on its face; Mastin 2001's ballistic paths): thrown earth of a range of sizes, from 0.84 to
+            // 2.7 s about the 1.5 s of a typical clod (a model choice), so the jets reach out unevenly, not as a fan.
+            tau = 1.5 * 10 ** (0.5 * (rnd(j, 45) - 0.5)),
             d: Vec = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
-          // Where the clod was a share k / trail of its age ago, puff k; the trail is one wake, so each puff's radius is at
-          // least the step to the next (a soft puff's visible core is well inside its radius: at touching radii the trail
-          // still drew as a string of separate beads, which read as no dust trail at all).
-          const at = (k: number): Vec => {
-            const a = th.age - (k / trail) * th.age,
-              reach = v0 * TAU * (1 - Math.exp(-a / TAU)),
+          // Where the clod was at film second a: dust shed there stays there and spreads (it does not ride on with the
+          // clod: puffs at fixed shares of the path slid out with it at hundreds of m/s, and under the shutter each soft
+          // puff smeared into a block, a chain of them along every jet).
+          const at = (a: number): Vec => {
+            const reach = v0 * tau * (1 - Math.exp(-a / tau)),
               drop = 0.5 * G * a * a * 0.25;
             return [gx + d[0] * reach, gy + d[1] * reach - drop, gz + d[2] * reach];
           };
-          for (let k = 0; k < trail; k++) {
+          // The dust shed so far, oldest first, then the head; the trail is one wake, so each puff's radius is at least
+          // the step to the next (a soft puff's visible core is well inside its radius: at touching radii the trail
+          // still drew as a string of separate beads, which read as no dust trail at all).
+          const full = 1 - Math.exp(-jetLife / tau),
+            shed = (k: number) => -tau * Math.log(1 - shares(k) * full);
+          let shedSoFar = 0;
+          while (shedSoFar < trail - 1 && shed(shedSoFar) < th.age) shedSoFar++;
+          const when = (k: number) => (k < shedSoFar ? shed(k) : th.age);
+          for (let k = 0; k <= shedSoFar; k++) {
             // Older dust has spread wider.
-            const back = (k / trail) * th.age,
-              here = at(k),
-              next = at(k + 1),
+            const back = th.age - when(k),
+              here = at(when(k)),
+              next = k < shedSoFar ? at(when(k + 1)) : here,
               step = Math.hypot(next[0] - here[0], next[1] - here[1], next[2] - here[2]),
               r = Math.max(tr.b0 * (0.035 + 0.05 * back + 0.02 * rnd(j * 31 + k, 43)) * (0.4 + 0.6 * fade), 1.1 * step),
               shade = 0.55 + 0.15 * rnd(j * 31 + k, 44);

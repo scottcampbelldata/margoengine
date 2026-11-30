@@ -13313,7 +13313,7 @@ https://doi.org/10.1256/qj.05.227, and A. Gonzalez, "Measurement of areas on a s
 latitude-longitude lattices", Math. Geosci. 42, 49-64, 2010, https://doi.org/10.1007/s11004-009-9257-x (the cap's trees
 on a golden-angle spiral of even area); L. G. Mastin, "A simple calculator of ballistic trajectories for blocks ejected
 during volcanic eruptions", USGS Open-File Report 01-45, 2001 (ballistic paths slowed by drag, for the jets; the linear
-drag of time constant 1.5 s is a model choice). Model choices: trees of three levels (a fourth spent 30 of 51 puffs on
+drag's time constant is a model choice, 0.84 to 2.7 s about 1.5 s per clod since 2026-11-30, as tau = m / (b A) goes with a clod's size; the dust a clod sheds stays where it was shed, spaced evenly along the path it reaches by `jetLife`). Model choices: trees of three levels (a fourth spent 30 of 51 puffs on
 the smallest lobes and left a quarter of the cap's face open), blobs at 0.78 of the cap's radii, the first lobes in a
 jittered ring 55 degrees off the blob's normal, and the jets' quarter share of the stem's puffs while they show.
 
