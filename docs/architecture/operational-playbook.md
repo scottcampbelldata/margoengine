@@ -307,6 +307,17 @@ Missing: no anisotropic stretch at grazing angles, the box mip chain caps the fo
 no comparison against a path-traced reference. No benchmark claim is made. See the
 [clean-room record](../clean-room.md#reflection-cone-rough-planar-and-screen-space-reflections-with-contact-hardening-2026-11-25).
 
+### Section 5 evidence: SSR rays below the geometric surface (2026-11-30, KB-FILMS-WAKESTERN1)
+
+SSR's mirror ray and its stochastic rough ray (packages/post/src/ssr.ts, `margoBounce`) now mirror a reflected ray
+that points below the geometric surface back above it: the second reflection of a masked ray (Heitz 2014; Heitz,
+Hanika, d'Eon and Dachsbacher 2016) about the mean surface, whose normal comes from the depth buffer, each axis from
+the neighbour nearer in depth (Turanszki 2019). On First Wake's stern (1920 x 1080, WebGPU, RTX A6000) 62 percent of the
+water pixels under the hull reflected below the surface; the share of sky-coloured dashes there fell from 50 to 10
+percent and the row-to-row luminance step from 16.8 to 12.0. Evidence: `packages/post/test/ssr-bounce-browser.mjs` on
+real frames. Missing: the remaining sky glints are still decided per pixel (no neighbourhood reuse of hits), and the
+bounce is one reflection about the mean surface, not a full multiple-scattering estimate. No benchmark claim is made.
+
 ### Section 5 evidence: shadows from the environment map (shadows/ibl, 2026-11-25)
 
 `@margoengine/shadows/ibl` is a PostStack HDR stage: directions importance sampled from the equirect's luminance

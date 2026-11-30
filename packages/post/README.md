@@ -297,6 +297,14 @@ ssr.enabled = false; // pass-through, no recompiles
   added the composite also never removes more specular than a pixel holds (a 4x silhouette pixel is the resolve of
   both sides while its material is the centre sample's; on DamagedHelmet's part seams this turned 68 pixels black):
   removal and replacement are scaled by `min(1, scene / specular)`, which is 1, so exact, wherever they agree.
+- **Rays below the surface.** A shading normal tilted from the geometry (a normal map, ripples finer than the mesh)
+  reflects some rays below the geometric surface. Such a ray meets the surface again and leaves after a second
+  reflection, so SSR mirrors it about the geometric normal, which it reconstructs from the depth buffer (each axis from
+  the neighbour nearer in depth, so silhouettes do not bend it); the mirror ray and the stochastic rough ray both do
+  this. A flat mirror, where shading and geometric normals agree, is unchanged. Before 2026-11-30 such rays missed or
+  met the surface itself, and rippled water at grazing view broke a hull's reflection into dashes of hull and sky
+  (`test/ssr-bounce-browser.mjs`: metal strips tilted 12 degrees away reflect a wall, luminance 0 before, 183 after,
+  against 163 on the flat strips).
 - **Ray march.** One mirror ray per pixel, clipped to the near/far planes and the screen, marched in screen space over
   a hierarchical depth pyramid (Hi-Z: the closest depth per 2^n cell, up to 64 px cells) with `steps` iterations and a
   `thickness` (scene units) a ray may pass behind a surface. Pixel x/y and NDC depth are linear along the projected

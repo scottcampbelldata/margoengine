@@ -134,6 +134,30 @@ const lit = (code: string) => code.includes('let margoAmbient=') && code.include
 // distance whichever way the ray runs (until 2026-11-25 the footprint came from the ray's on-screen length, which
 // left rays running away from the camera nearly sharp). Deterministic, so frames are stable without TAA.
 // Hits fade for rays toward the camera, back faces, roughness, screen edges and distance.
+// A shading normal tilted from the geometry (a normal map, waves finer than the mesh) reflects some rays below the
+// geometric surface, where no light comes from. Such a ray meets the surface again (masking: E. Heitz, "Understanding
+// the Masking-Shadowing Function in Microfacet-Based BRDFs", JCGT 3(2), 2014) and leaves after a second reflection
+// (E. Heitz, J. Hanika, E. d'Eon and C. Dachsbacher, "Multiple-Scattering Microfacet BSDFs with the Smith Model", ACM
+// TOG 35(4), 2016); about the mean surface that second reflection mirrors the ray back above it. Until 2026-11-30 the
+// march took the ray as it was: it missed (the environment) or met the surface itself, so on rippled water at grazing
+// view the hull's reflection broke into 1 to 2 pixel dashes of hull and sky (KB-FILMS-WAKESTERN1). The geometric
+// normal comes from the depth buffer, each axis from the neighbour whose depth is nearer the pixel's (J. Turanszki,
+// "Improved normal reconstruction from depth", Wicked Engine blog, 2019), so silhouettes do not bend it. Where the
+// shading and geometric normals agree (any flat mirror) no reflected ray is below the surface and nothing changes.
+const bounceFunction = `fn margoBounce(q:vec2i,p:vec3f,v:vec3f,r:vec3f)->vec3f {
+let last=vec2i(u.a.xy)-1;let px=vec2f(q)+0.5;let d0=textureLoad(depth,q,0);
+let dl=textureLoad(depth,max(q-vec2i(1,0),vec2i(0)),0);let dr=textureLoad(depth,min(q+vec2i(1,0),last),0);
+let du=textureLoad(depth,max(q-vec2i(0,1),vec2i(0)),0);let dd=textureLoad(depth,min(q+vec2i(0,1),last),0);
+let ux=q.x>0&&(q.x>=last.x||abs(dl-d0)<abs(dr-d0));let uy=q.y>0&&(q.y>=last.y||abs(du-d0)<abs(dd-d0));
+if(select(dr,dl,ux)<=0.0||select(dd,du,uy)<=0.0){return r;}
+let ex=select(world(px+vec2f(1,0),dr)-p,p-world(px-vec2f(1,0),dl),ux);
+let ey=select(world(px+vec2f(0,1),dd)-p,p-world(px-vec2f(0,1),du),uy);
+let g0=cross(ex,ey);let l2=dot(g0,g0);if(!(l2>1e-30)){return r;}
+var g=g0*inverseSqrt(l2);if(dot(g,v)<0.0){g=-g;}
+let below=dot(r,g);if(below<0.0){return r-2.0*below*g;}
+return r;
+}
+`;
 const compositeShader =
   vertex +
   `
@@ -147,13 +171,13 @@ struct U {inverse:mat4x4f,matrix:mat4x4f,a:vec4f,b:vec4f}
 @group(0) @binding(6) var specular:texture_2d<f32>;
 @group(0) @binding(7) var weight:texture_2d<f32>;
 @group(0) @binding(8) var normals:texture_2d<f32>;
-${traceFunctions}${displayShader}${reflectionConeLevelShader}
+${traceFunctions}${bounceFunction}${displayShader}${reflectionConeLevelShader}
 @fragment fn fragment(@builtin(position) frag:vec4f)->@location(0) vec4f {
 let q=vec2i(frag.xy);let s=textureLoad(scene,q,0);var c=s.rgb;
 let m=textureLoad(weight,q,0);let e=textureLoad(specular,q,0);let rough=e.a;let d=textureLoad(depth,q,0);
 if(u.b.w>0.5&&m.a>0.5&&rough<=u.a.z&&d>0.0){
 let px=vec2f(q)+0.5;let p=world(px,d);let v=normalize(world(px,1.0)-p);
-let n=normalize(textureLoad(normals,q,0).xyz*2.0-1.0);let r=reflect(-v,n);let toward=dot(r,v);
+let n=normalize(textureLoad(normals,q,0).xyz*2.0-1.0);let r=margoBounce(q,p,v,reflect(-v,n));let toward=dot(r,v);
 if(toward<0.5){
 ${march}if(hit){
 let h=o+dir*t;let hq=vec2i(h.xy);let hp=world(vec2f(hq)+0.5,textureLoad(depth,hq,0));let hn=textureLoad(normals,hq,0).xyz*2.0-1.0;
@@ -196,7 +220,7 @@ struct R {previous:mat4x4f,c:vec4f}
 @group(0) @binding(5) var specular:texture_2d<f32>;
 @group(0) @binding(6) var weight:texture_2d<f32>;
 @group(0) @binding(7) var normals:texture_2d<f32>;
-${traceFunctions}
+${traceFunctions}${bounceFunction}
 fn pcg3d(seed:vec3u)->vec3u {var v=seed*1664525u+1013904223u;v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;v^=v>>vec3u(16u);
 v.x+=v.y*v.z;v.y+=v.z*v.x;v.z+=v.x*v.y;return v;}
 @fragment fn fragment(@builtin(position) frag:vec4f)->@location(0) vec4f {
@@ -214,7 +238,7 @@ let xi=vec2f(pcg3d(vec3u(vec2u(q),u32(rr.c.x))).xy)*(1.0/4294967296.0);
 let radius=sqrt(xi.x);let phi=6.2831853*xi.y;let blend=0.5*(1.0+vh.z);
 let p1=radius*cos(phi);let p2=mix(sqrt(max(0.0,1.0-p1*p1)),radius*sin(phi),blend);
 let nh=p1*ta+p2*tb+sqrt(max(0.0,1.0-p1*p1-p2*p2))*vh;let ne=normalize(vec3f(a*nh.x,a*nh.y,max(nh.z,0.0)));
-let r=reflect(-v,t1*ne.x+b1*ne.y+n*ne.z);let toward=dot(r,v);
+let r=margoBounce(q,p,v,reflect(-v,t1*ne.x+b1*ne.y+n*ne.z));let toward=dot(r,v);
 if(dot(r,n)>0.0&&toward<0.5){
 ${march}if(hit){
 let h=o+dir*t;let hq=vec2i(h.xy);let hp=world(vec2f(hq)+0.5,textureLoad(depth,hq,0));let hn=textureLoad(normals,hq,0).xyz*2.0-1.0;

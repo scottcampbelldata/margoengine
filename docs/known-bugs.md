@@ -439,9 +439,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   still with `steps` 256 and `thickness` 0.6 (film: 56 and 0.18) is unchanged, so no ray runs out or passes behind the
   hull; with `stochastic: false` it is unchanged, so the rough path's single sample is not it. Each pixel traces one
   mirror ray along its own normal, and neighbouring normals of the resolved ripples send it to the hull or past it, so
-  the hull's image breaks into single-pixel dashes of sky. To build in `@margoengine/post/ssr`: trace and resolve the
-  reflection over the pixel's normal distribution, reusing neighbours' hits weighted by this pixel's lobe (T. Stachowiak
-  and Y. Uludag, "Stochastic Screen-Space Reflections", SIGGRAPH 2015 Advances), proven on this still on WebGPU.
+  the hull's image breaks into single-pixel dashes of sky.
+- **Cause and fix, the broken reflection (2026-11-30):** a probe of the stern water (roughness, hit fade and the
+  reflected ray's height per pixel) showed 62 percent of its pixels reflecting below the water's surface: ripple
+  normals tilted away from the grazing view send the mirror ray down, where it missed (sky) or met the water itself,
+  while the rays above it hit the hull (mean fade 0.28 below, 0.90 above). Such a ray meets the surface again and
+  leaves after a second reflection, so SSR now mirrors it about the geometric normal reconstructed from depth
+  (`@margoengine/post/ssr`, mirror and rough rays). On this still the sky-coloured share of the stern water fell from
+  50 to 10 percent and the hull's dark reflection lies under the stern. Regression:
+  `packages/post/test/ssr-bounce-browser.mjs`. Left: the slab (KB-SEA13-STERNWHITE1, above) and sparse one-pixel sky
+  glints from ripples tilted toward the camera, still decided per pixel; the stern still stays unapproved until the
+  slab is fixed.
 
 ### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
 
