@@ -26,6 +26,7 @@ const radiusOfComparison = 0.15;
 const packedDensity = grainDensity * (1 - porosity);
 const capacity = 32768;
 const wallFlow = process.argv.includes('--radial-wall-flow');
+const grids = process.argv.includes('--fine-grid') ? [100, 150] : [50, 100];
 
 // Figure_9.zip SHA-256 6125c5e8c2a3c855a7f7e78a4ff7dd6c4d4072235a9e9cb940961e06f9777d47.
 // H12_7.mat and H12_8.mat are the 6 mm-nozzle profiles in Fig. 9, h/D 10 and 20, respectively.
@@ -141,6 +142,7 @@ function simulate(heightRatio, divisions) {
   const pickup = tracer.jetErosion;
   const suspended = tracer.budget.water;
   const activeDeficit = bedDeficit(bed, 4 * divisions);
+  const activeCentreDepth = -bed.bed.sample(0, 0).elevation;
   world.advance((duration + 3) * sampleRate);
   assert.equal(tracer.jetErosion, pickup, 'The laboratory jet stops at 90 s.');
   const particles = Array.from(tracer.particlesOf());
@@ -154,6 +156,10 @@ function simulate(heightRatio, divisions) {
     settledWaterLedgerKg: tracer.budget.water,
     bedrockRefusedM3: bed.refusedVolume(),
     activeDeficitCM3: 1e6 * activeDeficit,
+    activeCentreDepthMM: 1e3 * activeCentreDepth,
+    // The original experiment's underside camera saw the tank floor during operation.
+    // Use the represented floor of this model's initially flat 30 mm mobile layer.
+    reachedFloorAtCentre: activeCentreDepth >= Math.fround(thickness),
     settledDeficitCM3: 1e6 * bedDeficit(bed, 4 * divisions),
     signedWholeTankDeficitCM3: -1e6 * bed.volume(0),
   };
@@ -161,7 +167,7 @@ function simulate(heightRatio, divisions) {
 
 for (const { heightRatio, deficitsCM3 } of observations) {
   const [observedDeficitCM3, lower, upper] = deficitsCM3;
-  const [coarse, fine] = [50, 100].map((divisions) => simulate(heightRatio, divisions));
+  const [coarse, fine] = grids.map((divisions) => simulate(heightRatio, divisions));
   const gridAllowanceCM3 = Math.abs(coarse.settledDeficitCM3 - fine.settledDeficitCM3);
   const lowerBoundOnMobilizedKg = (lower * packedDensity) / 1e6;
   console.log(

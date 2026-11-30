@@ -5350,6 +5350,16 @@ The measured tank diagnostic runs `TracerSolver` over a live `TerrainBed`. Indep
 
 Repeat the tank diagnostic with `--radial-wall-flow` to carry parcels in the empirical wall jet. The same nominal gap, nozzle geometry and discharge drive the pickup and radial field. Measured outcomes and setup remain the same. The 5 mm deficits change from 1.29 and 1.00 cm³ to 135.42 and 173.28 cm³. Both remain outside the measurement interval. Full tank volume balances to roundoff.
 
+Add `--fine-grid` in either mode to compare 100 and 150 divisions across the same half-metre bed.
+The jet-on depth at the nozzle axis is compared with the 30 mm bed thickness against the underside camera observation
+in §3.3. The ultrasound comparison uses settled profiles. A diagnostic that turned the radial velocity tangent to
+the evolving bed at fixed height above it gave 194.09 and 257.65 cm³ of settled deficit at 150 divisions. Integrating
+cylindrical continuity upward from that bed gave 190.79 and 239.88 cm³. The latter uses the original radial velocity
+profile and the vertical velocity `b_r u_r - ∫₀ⁿ ∂_r(r u_r) dn / r`, where `b_r` is the radial bed slope and `n`
+is height above the bed. Both probes export more sand than the horizontal radial baseline at that resolution.
+The experiment identifies retention and redeposition in crater vortices as the process missing from these probes.
+[Mohamadiyeh et al., §3.3 and Fig. 9](https://doi.org/10.1002/aic.70336)
+
 The focused three-dimensional tail control uses a live swimmer and a conservative dye release. Run
 `node --test --test-name-pattern="live tail sheds finite-core rings" packages/physics/tests/coupling/tracers.test.js`.
 It checks the signed impulse ledger, analytic on-axis sample, dye transport, feedback, origin shift and replay.

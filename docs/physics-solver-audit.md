@@ -2875,6 +2875,12 @@ The six re-verification items below use the current measured-model rule. The fou
 5. Scaling and accepted state. `3809dc24da` `packages/physics/tests/tracer-random-workers.browser.mjs` runs the SIMD worker paths and records 107,450 paired Philox rounds. “SEA-15 a failed second water sample preserves accepted parcels, source balance and port bytes” proves atomic recovery. `packages/physics/tests/coupling/tracer-random-workers.test.js` compares one, two and four participants and exact replay across signed cells.
 6. Film proof. `9bb5903d64` “SEA-15 the native pectoral jet lifts sand in the secondary shear layer by default” accompanies the actual BB-7 rig and camera on both renderers. `21c3923936` records both renderer hashes for the editable EF-11 replacement and the “EF-11 coarse pellets settle out of a fine plume from the same active hold” comparison. `4321936621` “SEA-15 released cargo lightens the live hull by the same mass transferred into the plume” adds fully dynamic weight feedback. The original EF-11 timeline remained unavailable. The reconstruction directs the dive and separation.
 
+Additional diagnostic for re-verification item 1. `packages/physics/scripts/sea15-jet-scour-measured.mjs --fine-grid`
+isolates jet-on clearance from post-shutoff redeposition. With the prescribed radial field, the 150-division
+Leeds cases clear the full 30 mm layer on axis as observed. Both final deficits remain too large. Terrain-aligned
+velocity and a continuity correction increased the final error on both cases. The static-crater work remains
+open in [KB-TRACER-CRATERFLOW1](known-bugs.md#sea-15-submerged-jet-crater-depth-and-redistribution).
+
 **Evidence for the eight points**
 
 1. Model. The entry uses physical bed-stress pickup, resolving the short gap with the measured disk-flow closure, and exposes independently selectable floc, spreading, oil weathering and breaker-entrainment models. Items 1, 3 and 4 above identify the alternatives and comparators.
