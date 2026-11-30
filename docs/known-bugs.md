@@ -30,6 +30,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   bake the near rows (or, before the LOD starts, the full rows) go back.
 - **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
 
+### Fixed 2026-11-30: every cosmetic re-export of the Fitzgerald model threw away her ride bakes (KB-RIDE-FITTINGKEY1, examples, physics)
+
+- **Repro**: re-export the ship GLB with only a new anchor or transom material: the page's ride key moved (fz001
+  f6e0ee25cb546322 to a6b790081108cfb2) and every shot failed "No ride bake" until a 52 minute rebake.
+- **Cause**: the ride key hashes the ride's inputs only (hull offsets, mass, centre, gyradii, sea, solver), but the
+  page read her hull from every node of the model, so fittings were hull: her bow steering pole made her 227.8 m long
+  (she is 222.2 m) and moved her origin 1.8 m, the ensign staff and the rudder and anchor part added volume, and hatch
+  covers widened the upper sections. Any change to a fitting changed the hull and so the key.
+- **Fix**: `examples/fitzgerald/ride.js` reads her hull from the shell alone (`parts: /^Hull 301\b/`); the physics
+  README names the trap. Test: `packages/physics/tests/ship-ride.test.js` (KB-RIDE-FITTINGKEY1: a changed fitting keeps
+  the key with `parts`, a wider hull, deeper draft or another GM breaks it).
+
 ### Fixed 2026-11-30: a shot's measure never carried its ships record (KB-SHOT-KEELSTATIONS1, tools/shot)
 
 - **Repro**: any shot file with `page.ships`: the measure failed with "KEEL_STATIONS is not defined".

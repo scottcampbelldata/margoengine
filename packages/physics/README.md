@@ -7777,6 +7777,9 @@ the MMG manoeuvring model holds the heading and speed asked for.
   and `up` name the model's bow and up axes (default `[1, 0, 0]` and `[0, 1, 0]`). A station with no breadth low
   down (a cut-up stern, the aperture before a rudder, a raked stem) starts its section at its own keel, as a lines
   plan's profile does, so the mesh stays closed with two faces on every edge and none on the centre plane.
+  A ship model with fittings (a bow steering pole, an ensign staff, hatch covers, anchors, lettering) passes `parts`
+  naming its hull shell: read from every node, the fittings set her length, origin and breadths, so the ride and its
+  bake key change whenever a fitting is re-exported (KB-RIDE-FITTINGKEY1). With `parts`, only the hull feeds the key.
 - **Mass and inertia from the hull.** The displacement is the exact volume under the still waterline (signed
   tetrahedra of the closed mesh), the mass is rho times it, and the centre of gravity sits `metacentricHeight` (default
   0.05 B) below the transverse metacentre KB + BM. Roll, pitch and yaw inertia come from the gyradii `gyration`

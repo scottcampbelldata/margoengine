@@ -69,6 +69,14 @@ export function hatchOneX(model) {
 }
 
 /**
+ * The model's parts the ride reads her hull from: the plan-faired steel shell alone. Read from every part, her bow
+ * steering pole and ensign staff set the hull's length (227.8 m, not her 222.2) and origin, her hatch covers and
+ * fittings its breadths, and every cosmetic re-export of a fitting (anchors, lettering, a flag) changed the ride's key
+ * and threw away its bakes (KB-RIDE-FITTINGKEY1). The shell is her whole displacement body, keel to spar deck.
+ */
+export const HULL_PARTS = /^Hull 301\b/;
+
+/**
  * The ride of a shot: the Fitzgerald read off her model at her 8.2 m draught, on her course at her speed from RUN_UP
  * seconds before the shot, on the storm sea, with her coamings on deck for the green water.
  * @param {{ Physics: any, readHull: Function }} engine
@@ -76,7 +84,7 @@ export function hatchOneX(model) {
 export function rideOptions({ Physics, readHull }, { sea, model, shot }) {
   const start = shot.start - RUN_UP,
     at = shipAt(FITZ, start),
-    hull = readHull(model, { forward: [-1, 0, 0], draft: FITZ.hull.draft });
+    hull = readHull(model, { forward: [-1, 0, 0], draft: FITZ.hull.draft, parts: HULL_PARTS });
   return {
     physics: new Physics(null, { fixedTimestep: 1 / 60 }),
     sea,
@@ -85,6 +93,7 @@ export function rideOptions({ Physics, readHull }, { sea, model, shot }) {
         model,
         forward: [-1, 0, 0],
         draft: FITZ.hull.draft,
+        parts: HULL_PARTS,
         heading: shipAngle(FITZ.heading),
         speed: FITZ.speed,
         position: [at[0], at[2]],

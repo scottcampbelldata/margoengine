@@ -311,3 +311,40 @@ test('a stored ride bake: its key is known before any step, its deck water is th
   const plain = bakeRide(await fresh(), { rate: { num: 24, den: 1 }, frames: 5 });
   assert.equal(decodeRideBake(encodeRideBake(plain), await fresh()).deck(0, 5.1), undefined);
 });
+
+test('KB-RIDE-FITTINGKEY1: a ride read from its hull parts keys only the hull, so a re-exported fitting keeps the bake', async () => {
+  // A render model carries fittings past the hull: a bow pole, an ensign staff, lettering. Read as hull (no `parts`) a
+  // pole sets the hull's length and origin, so every cosmetic export of a fitting changed the ride and threw away its
+  // bake (the Fitzgerald's steering pole made her 227.8 m long, not 222.2). Naming the hull parts keys the hull alone.
+  const hull = model.primitives[0],
+    // A thin primitive (20 floats a vertex, as gltf/pbr lays it out) from min to max, named `name`.
+    fitting = (name, min, max) => {
+      const v = [];
+      for (let c = 0; c < 8; c++) v.push(c & 1 ? max[0] : min[0], c & 2 ? max[1] : min[1], c & 4 ? max[2] : min[2], ...new Array(17).fill(0));
+      const quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+      return {
+        vertices: Float32Array.from(v),
+        indices: Uint32Array.from(quads.flatMap(([a, b, c, d]) => [a, b, c, a, c, d])),
+        node: { matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1], name },
+      };
+    },
+    bow = -LAKER.length / 2,
+    withPole = (reach) => ({ primitives: [hull, fitting('Bow pole', [bow - reach, 10, -0.1], [bow, 10.4, 0.1]), fitting('Name', [0, 9, 11.45], [8, 10, 11.47])] }),
+    sea = regularSea(SpectralSea, { amplitude: 0.5, frequency: 0.1 }).sea,
+    options = { rate: { num: 24, den: 1 }, frames: 4 },
+    key = async (m, ship = {}) => rideBakeKey(await ride(sea, { model: m, ...ship }), options),
+    parts = /^Hull$/;
+  // A fitting changed (a longer pole, as a re-export might move it): read as hull, the key moves; with parts, it keeps.
+  assert.notEqual(await key(withPole(4)), await key(withPole(6)), 'every part read as hull: a fitting moves the key');
+  const kept = await key(withPole(4), { parts });
+  assert.equal(await key(withPole(6), { parts }), kept, 'a fitting outside the hull parts keeps the key');
+  assert.equal(await key(model, { parts }), kept, 'with no fittings at all, the same key');
+  // The ride's real inputs still move it: the hull's breadth, and her mass (her draught and her loading's GM).
+  const wider = { primitives: [{ ...hull, vertices: Float32Array.from(hull.vertices, (x, i) => (i % 20 === 2 ? x * 1.01 : x)) }] };
+  assert.notEqual(await key(wider, { parts }), kept, 'a wider hull');
+  assert.notEqual(await key(withPole(4), { parts, draft: LAKER.draft + 0.1 }), kept, 'more mass: a deeper draught');
+  assert.notEqual(await key(withPole(4), { parts, metacentricHeight: GM + 0.2 }), kept, 'another loading');
+  // The hull read from its parts is the hull's own length.
+  const read = readHull(withPole(6), { forward: [-1, 0, 0], draft: LAKER.draft, parts });
+  assert.ok(Math.abs(read.length - LAKER.length) < 0.5, `${read.length} m`);
+});
