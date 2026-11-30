@@ -661,27 +661,58 @@ impl World {
     /// and the push held it 2.4 mm deep while its apex lifted. Following the contact, the load splits along the line as the
     /// rolling cone's moment balance gives it, to 1.5e-3 of the weight (`a_cone_rolling_round_its_apex_carries_its_load_as_
     /// the_gyroscopic_couple_shifts_it`). A ball's and a capsule's levers stay the step's, so they keep their bits.
+    ///
+    /// A point's two levers reach one point: a contact's relative velocity is that of its two bodies at one point of space,
+    /// v_b + w_b x (p - x_b) - v_a - w_a x (p - x_a) (Baraff, "Physically Based Modeling: Rigid Body Simulation", SIGGRAPH
+    /// 2001 course notes), and a position-based contact likewise reads both bodies at one contact pair from their current
+    /// poses each substep (Mueller, Macklin, Chentanez, Jeschke and Kim, "Detailed Rigid Body Simulation with Extended
+    /// Position Based Dynamics", SCA 2020). So a kinematic body against a dynamic one takes the lever that reaches where the
+    /// dynamic body's lever reaches, the dynamic body's centre less its own plus that lever; against any other body its
+    /// lever is its anchor turned with its pose. Turned alone, the deck's lever reached the deck's point now while the
+    /// plate's reached the plate's point at the step's start, apart by the plate's turn since then crossed with its lever,
+    /// t x r, which differs from point to point. The rows then read the deck's speed off by w x (t x r) at each point, a
+    /// stretch and shear across the manifold that no move of the plate can meet (on the storm deck 6e-5 m/s, where the sweeps
+    /// settle to 2e-7 with the levers at one point): the relaxing sweeps never settled, the points' friction grew against
+    /// each other at every sweep until they met their cones, and anchors were cut 21,389 times in 36 s for a plate of one
+    /// collider and 115,518 times for a plate of two (none and 47 now). A plate of two or four colliders, whose cut anchors
+    /// take the patch's mean shift (`fit_patch_anchors`), crept 1.15 mm in 36 s, and a plate on a turntable at 1 rad/s crept
+    /// 8 mm in 5 s (KB-PHYS-FOURPLATE1, `a_plate_on_a_turntable_holds_inside_its_friction`). Two dynamic bodies keep the
+    /// step's levers on both sides, which reach points apart by the same turn crossed with the line between their centres,
+    /// the same at every point, which a move of the bodies meets.
     fn turn_kinematic_levers(&mut self) {
         for i in self.window.pairs.0..self.window.pairs.1 {
             let row = self.uu(SOLVE_PAIRS, i) as usize;
             let (a, b) = self.pair_bodies(row as u32);
             let normal = self.v(PAIR_NORMAL_X, row);
-            for (side, body, arm, anchor) in [(PAIR_A, a, CONTACT_ARM_A_X, CONTACT_ANCHOR_A_X), (PAIR_B, b, CONTACT_ARM_B_X, CONTACT_ANCHOR_B_X)] {
-                let kind = self.flags(body) & KIND;
-                if kind == DYNAMIC {
-                    let Some(core) = self.round_core(self.uu(side, row) as usize) else { continue };
-                    if !core.revolved {
-                        continue;
-                    }
-                    let rotation = self.pose_rotation(body);
-                    let toward = if side == PAIR_A { normal } else { normal.scale(-1.0) };
-                    for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
-                        let at = row * MANIFOLD + k;
-                        self.set_v(arm, at, core.arm(self.v(anchor, at), rotation, toward));
-                    }
+            let sides = [(PAIR_A, a, CONTACT_ARM_A_X, CONTACT_ANCHOR_A_X, b, CONTACT_ARM_B_X), (PAIR_B, b, CONTACT_ARM_B_X, CONTACT_ANCHOR_B_X, a, CONTACT_ARM_A_X)];
+            // The dynamic sides first, so a kinematic side reads its partner's lever as this substep leaves it.
+            for (side, body, arm, anchor, _, _) in sides {
+                if self.flags(body) & KIND != DYNAMIC {
                     continue;
                 }
+                let Some(core) = self.round_core(self.uu(side, row) as usize) else { continue };
+                if !core.revolved {
+                    continue;
+                }
+                let rotation = self.pose_rotation(body);
+                let toward = if side == PAIR_A { normal } else { normal.scale(-1.0) };
+                for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
+                    let at = row * MANIFOLD + k;
+                    self.set_v(arm, at, core.arm(self.v(anchor, at), rotation, toward));
+                }
+            }
+            for (_, body, arm, anchor, other, other_arm) in sides {
+                let kind = self.flags(body) & KIND;
                 if kind != KINEMATIC_POSITION && kind != KINEMATIC_VELOCITY {
+                    continue;
+                }
+                if self.flags(other) & KIND == DYNAMIC {
+                    // The line between the centres, once for the pair, so its rounding is the same at every point.
+                    let between = self.pose_center(other).sub(self.pose_center(body));
+                    for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
+                        let at = row * MANIFOLD + k;
+                        self.set_v(arm, at, between.add(self.v(other_arm, at)));
+                    }
                     continue;
                 }
                 let rotation = self.pose_rotation(body);

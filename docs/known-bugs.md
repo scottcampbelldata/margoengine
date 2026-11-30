@@ -3317,21 +3317,58 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   shows the wrong one and it is fixed in the kernel with a regression test. Only a trace closes it; no floor, table or
   count does.
 
-### Open 2026-11-30: since 0abfaa7eef a plate of two or four colliders slides more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
+### Fixed 2026-11-30: since 0abfaa7eef a plate of two or four colliders slid more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
 
 - **Owner:** physics lane P, DYN-01 (Claude (laptop) claim), with KB-PHYS-FINECONE1.
 - **Repro:** `packages/physics/kernel/tests/solver.rs`
-  `a_plate_cut_into_four_colliders_rides_the_storm_deck_as_one_collider_does` fails on main: the plates of one, two and
-  four colliders move 0.706, 1.148 and 1.135 mm in 36 s against a bar of 1 mm each (and two or four no more than one plus
-  0.1 mm). On 85a025f5f2, the kernel before 0abfaa7eef, they moved 0.847, 0.923 and 0.862 mm and the test passed (each
-  kernel commit e505068a79..85a025f5f2 run by bisection, the same numbers on all). The commit's message did not list it.
-- **Cause so far:** `turn_kinematic_levers` (KB-PHYS-FINECONE1). Main's kernel with only that call taken out moves the
-  plates 0.862, 0.939 and 0.774 mm and passes; with `cut_anchor`'s rule for points with no load taken out as well, the
-  same. The storm deck is a kinematic body and the plates of several colliders solve their friction as one patch
-  (`group_patches`, `fit_patch_anchors`, KB-PHYS-MULTIPAIRCREEP1); how a patch's fitted anchors and the deck's levers
-  turned each substep meet is not traced yet. Not fixed by KB-RAGDOLL-FINECONECELLS1, which leaves the levers as they are.
-- **Done when:** the cause is traced and fixed in the kernel, the test passing at its bars unchanged, with
-  `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` still holding at 32 and 64 substeps.
+  `a_plate_cut_into_four_colliders_rides_the_storm_deck_as_one_collider_does`: on main 28a0ad810b the plates of one, two
+  and four colliders moved 0.706, 1.148 and 1.135 mm in 36 s against a bar of 1 mm each (and two or four no more than
+  one plus 0.1 mm). On 85a025f5f2, the kernel before 0abfaa7eef, 0.847, 0.923 and 0.862 mm.
+- **Cause:** `turn_kinematic_levers` (KB-PHYS-FINECONE1) turned a kinematic body's levers with its pose each substep
+  while the dynamic body's levers stay the step's. A point's two levers then reached points apart by the plate's turn
+  since the step began crossed with its lever, t x r, which differs from point to point, so the rows read the deck's
+  speed off by w x (t x r) at each point: a stretch and shear across the manifold that no move of the plate can meet.
+  Traced per sweep on the storm deck in kernel copies outside the tree (`.lane/fp-trace`): the relaxing friction sweeps
+  never settled (6e-5 m/s left at every point against 2e-7 with the old levers), each sweep pushed the points' friction
+  against each other, and the points met their cones in nearly every relaxing pass: 21,389 anchor cuts in 36 s for a
+  plate of one collider and 115,518 for a plate of two. A plate of two or four colliders, whose cut anchors take the
+  patch's mean shift (`fit_patch_anchors`, KB-PHYS-MULTIPAIRCREEP1), crept across the deck's roll at each change of its
+  roll rate. Taking the call out (0.862, 0.939, 0.774 mm), friction patches out (0.706, 0.597, 0.841) or both patch fits
+  out (0.706, 0.918, 0.734) each passed, which placed the fault between the levers and the patch fits.
+- **Fix:** a contact's relative velocity is that of its two bodies at one point (Baraff, "Physically Based Modeling:
+  Rigid Body Simulation", SIGGRAPH 2001 course notes; Mueller, Macklin, Chentanez, Jeschke and Kim, "Detailed Rigid Body
+  Simulation with Extended Position Based Dynamics", SCA 2020, which reads both bodies at one contact from their current
+  poses each substep). A kinematic body against a dynamic one now takes the lever that reaches where the dynamic body's
+  lever reaches (the centres' difference, once a pair, plus that lever); against any other body its anchor is turned
+  with its pose as before, so FINECONE1's cone on a turned kinematic body keeps its numbers. The dynamic round sides of
+  0239d1bf7c are set first in each pair, so a kinematic side reads them as the substep leaves them. Turning the dynamic
+  levers too was tried (0.674, 0.719, 0.749 mm) and not taken: it changes every dynamic pair for no gain here.
+- **Numbers after:** plates 0.690, 0.704 and 0.703 mm (bars unchanged); anchor cuts none and 47 in 36 s. New test
+  `a_plate_on_a_turntable_holds_inside_its_friction` (fails on main): a plate on a turntable at 1 rad/s with three times
+  its friction demand moves 0.32 mm in 5 s, its fullest point at 0.65 of its cone (main 8.2 mm and 1.0); of four
+  colliders 0.31 mm (main 9.6 mm). What is left is the substep's own error, shrinking with the substep: 2.6, 0.65, 0.30
+  and 0.23 mm in 10 s at 4, 8, 16 and 32 substeps. `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps`
+  0.088, 0.088, 0.111 and 0.084 mm at 8, 16, 32 and 64 substeps; `a_chair_rides_the_storm_deck_as_a_plate_does` 0.42 mm
+  (0.86).
+- **Replay:** every state and arena hash of `packages/physics/tests/fixtures/replay-hash.json` moves from its first
+  record: a kinematic body of the scene touches a dynamic one in the first substep of the first step (body 28 on body 1),
+  and its levers now reach the dynamic body's points.
+- **Ragdoll push table:** `packages/ragdoll/scripts/push-sweep.mjs --bands` (seeds 1, 7 and 11) on frozen copies
+  (`scripts/freeze-dist.mjs`, guard passing) of main 28a0ad810b and of the fix. The fix moves no cell: the ragdoll has no
+  kinematic body in its contact pairs. Every cell of both is at or under floor v3. Falls for seeds 1/7/11, the same on
+  main and with the fix:
+
+  | Figure | Low | Middle | High | Floor v3 |
+  | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 3/2/3 | 0/0/3 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 |
+  | Ranger | 0/0/0 | 1/1/1 | 4/3/4 | 0/1/4 |
+  | Rogue | 0/0/0 | 0/0/0 | 3/3/3 | 0/0/3 |
+  | Mage | 0/0/0 | 4/3/3 | 3/3/4 | 0/4/4 |
+  | Seed-san | 11/11/11 | 15/15/15 | 15/15/16 | 11/15/16 |
+  | RiggedFigure | 3/3/3 | 7/6/6 | 17/18/17 | 3/8/18 |
+
+  Totals low/middle/high, seeds 1/7/11: 14/27/45, 14/25/44, 14/25/47.
 
 ### Open 2026-11-29: the carry over a landed foot acts on Seed-san alone, gated on its short heel (KB-RAGDOLL-FOLLOWTHROUGH1, ragdoll)
 

@@ -1095,6 +1095,79 @@ fn a_plate_cut_into_four_colliders_rides_the_storm_deck_as_one_collider_does() {
     }
 }
 
+/// Rides a plate of `parts` (box colliders: half extents and offset) on a turntable spinning at 1 rad/s, 2 m from its axis,
+/// at friction 0.6, three times the 0.2 its turn asks, for `seconds` after a second to settle. Returns how far the plate
+/// moved across the table and the fullest any of its points came to its cone, |friction| / (mu normal), after a step.
+fn ride_turntable(parts: &[([f32; 3], [f32; 3])], seconds: u32) -> (f32, f32) {
+    let (spin, radius, mu) = (1.0f32, 2.0f32, 0.6f32);
+    let mut w = World::new(4, 8).unwrap();
+    let table = w.add_body(KINEMATIC_VELOCITY).unwrap();
+    let top = w.add_collider(table, SHAPE_BOX, [5.0, 0.5, 5.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    w.set_s(COLLIDER_FRICTION, top as usize, mu);
+    w.set_v(POSITION_X, table as usize, v3(0.0, -0.5, 0.0));
+    w.set_v(ANGULAR_X, table as usize, v3(0.0, spin, 0.0));
+    let plate = w.add_body(DYNAMIC).unwrap();
+    for (half, offset) in parts {
+        let c = w.add_collider(plate, SHAPE_BOX, *half, *offset, IDENTITY, 600.0).unwrap();
+        w.set_s(COLLIDER_FRICTION, c as usize, mu);
+    }
+    no_sleep(&mut w, plate);
+    w.set_v(POSITION_X, plate as usize, v3(radius, 0.01, 0.0));
+    w.set_v(ANGULAR_X, plate as usize, v3(0.0, spin, 0.0));
+    w.set_v(LINEAR_X, plate as usize, v3(0.0, 0.0, -spin * radius));
+    let local = |w: &World| {
+        let q = w.q(ROTATION_X, table as usize);
+        q.conjugate().rotate(w.v(POSITION_X, plate as usize).sub(w.v(POSITION_X, table as usize)))
+    };
+    for _ in 0..60 {
+        w.step(DT);
+    }
+    let start = local(&w);
+    let (mut moved, mut fullest) = (0.0f32, 0.0f32);
+    for _ in 0..seconds * 60 {
+        w.step(DT);
+        let d = local(&w).sub(start);
+        moved = moved.max((d.x * d.x + d.z * d.z).sqrt());
+        for row in 0..w.header().pair_rows as usize {
+            if w.uu(PAIR_A, row) == NONE {
+                continue;
+            }
+            for k in 0..w.uu(PAIR_CONTACTS, row) as usize {
+                let at = row * MANIFOLD + k;
+                let (held, pressed) = (w.v(CONTACT_TANGENT_X, at), w.s(CONTACT_NORMAL_IMPULSE, at));
+                if pressed > 0.0 {
+                    fullest = fullest.max(size(held) / (mu * pressed));
+                }
+            }
+        }
+    }
+    (moved, fullest)
+}
+
+#[test]
+fn a_plate_on_a_turntable_holds_inside_its_friction() {
+    // A turning kinematic body's levers were turned with it each substep (KB-PHYS-FINECONE1) while the plate's stayed the
+    // step's, so a point's two levers reached points apart by the plate's turn crossed with its lever, which differs from
+    // point to point: the rows read the table's speed off by a stretch across the plate that no move of it can meet, the
+    // relaxing sweeps pushed the points' friction against each other until each met its cone, and the cut anchors let the
+    // plate creep, 8.2 mm in 5 s for a plate of one collider and 9.6 mm for one of four (KB-PHYS-FOURPLATE1). The table's
+    // levers now reach where the plate's do. What is left, 0.32 mm in 5 s, shrinks with the substep: 2.6, 0.65, 0.30 and
+    // 0.23 mm in 10 s at 4, 8, 16 and 32 substeps.
+    let one = [([0.12, 0.01, 0.12], [0.0; 3])];
+    let four = [
+        ([0.06, 0.01, 0.06], [0.06, 0.0, 0.06]),
+        ([0.06, 0.01, 0.06], [-0.06, 0.0, 0.06]),
+        ([0.06, 0.01, 0.06], [0.06, 0.0, -0.06]),
+        ([0.06, 0.01, 0.06], [-0.06, 0.0, -0.06]),
+    ];
+    let (moved, fullest) = ride_turntable(&one, 5);
+    let (moved_four, _) = ride_turntable(&four, 5);
+    println!("the plate of one collider moved {moved:e} m, its fullest point at {fullest} of its cone; of four, {moved_four:e} m");
+    assert!(moved < 5e-4, "the plate of one collider moved {moved} m on the turntable in 5 s");
+    assert!(moved_four < 5e-4, "the plate of four colliders moved {moved_four} m on the turntable in 5 s");
+    assert!(fullest < 0.8, "a point of the plate came to {fullest} of its cone at three times the friction its turn asks");
+}
+
 /// A chair: a seat 0.44 m square on four legs 0.45 m tall, one body of five boxes, at friction `mu`.
 fn chair_parts() -> Vec<([f32; 3], [f32; 3])> {
     let mut parts = vec![([0.22, 0.02, 0.22], [0.0; 3])];
