@@ -1020,8 +1020,10 @@ Bezold-Bruecke invariant of its side as the formed colour brightens, so a bright
 instead of salmon pink (KB-POST-AGXPINK1). Evidence: `packages/vfx/test/flame-check.mjs` `big` (2,200 K core 255 / 152
 / 47, 3,000 K 255 / 185 / 110, no white; the 8e7de36dd3 build fails at 255 / 228 / 73), `crown` (2.7 columns) and
 `graded` (core 250 / 228 / 196, was 254 / 220 / 197) on an RTX A6000; `packages/tonemap/tests/agx.test.js` (CPU and
-the WGSL evaluated in Node agree to 1e-9). Missing: the WebGL2 layer run of `graded`, and a fit of the shift's fv^2
-weight to Purdy's measured curves.
+the WGSL evaluated in Node agree to 1e-9). The WebGL2 layer (MARGO_COMPAT=1, ANGLE Direct3D 11 on the same RTX A6000,
+2026-11-30, at 3681005419) gives the same figures: `big` cores 255 / 152 / 47 and 255 / 185 / 110 with no white, `crown`
+2.7 columns over 101 px, `graded` lit 11,111 to 46,453 with bloom, core 250 / 228 / 196. Missing: a fit of the shift's
+fv^2 weight to Purdy's measured curves.
 
 ### Section 5 evidence: the flame volume has no tone curve of its own (vfx flame, KB-LOOK-TV-POOLFAILS1, 2026-11-29)
 
