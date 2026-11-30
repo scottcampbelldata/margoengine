@@ -1214,6 +1214,7 @@
       "parseEnvironmentImage",
       "parseHDR",
       "parseUltraHDR",
+      "peakLuminance",
       "projectEquirectSH",
       "radianceToIrradianceSH",
       "shBasis",
@@ -1251,6 +1252,7 @@
     "install": "npm install @margoengine/core@1.0.0 @margoengine/shadows@1.0.0",
     "imports": "import { Shadows } from '@margoengine/shadows';",
     "exports": [
+      "SUN_LIGHT_SIZE",
       "Shadows",
       "cascadeSplits",
       "fitCascades"
@@ -1289,6 +1291,7 @@
       "FOG_RAYLEIGH",
       "MOON_EXTINCTION",
       "MOON_PHASES",
+      "SUN_ANGULAR_RADIUS",
       "SUN_ILLUMINANCE",
       "Sky",
       "cloudHaze",
@@ -1475,10 +1478,12 @@
       "LODSystem",
       "MAX_LEVELS",
       "bakeShader",
+      "cubicWeights",
       "frameBasis",
       "frameDirection",
       "frameMatrix",
       "imposterShader",
+      "leafShade",
       "normalMatrix",
       "octDecode",
       "octEncode"
@@ -2453,6 +2458,7 @@
     "imports": "import { addPerson } from '@margoengine/humans';",
     "exports": [
       "addPerson",
+      "eyeLashFringe",
       "eyeLidMargin",
       "personEye",
       "personMaterials"
