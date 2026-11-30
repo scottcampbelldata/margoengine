@@ -282,10 +282,10 @@ picture and the source of each; the ones whose files are all in this repository 
 [Orrery](examples/orrery/README.md): real planet positions for any date you pick, within arcminutes, checked against
 JPL Horizons. Brass, walnut and glass under a dome, built with Margo Engine and Blender only.
 
-[![Storm Light: a lighthouse on a headland in a night storm, rendered live by Margo Engine](site/images/storm-light.jpg)](examples/storm-light/README.md)
+[![Event Horizon: a spinning black hole with its disk, bent light and jet, rendered live by Margo Engine](site/images/event-horizon.jpg)](examples/event-horizon/README.md)
 
-[Storm Light](examples/storm-light/README.md): a lighthouse in a night storm, its beam sweeping through volumetric fog
-and rain over the ocean, with lightning. Built with Margo Engine and Blender only.
+[Event Horizon](examples/event-horizon/README.md): a spinning black hole with its accretion disk, bent light and jet,
+traced through Kerr spacetime.
 
 | | | |
 | --- | --- | --- |
