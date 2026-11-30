@@ -8,6 +8,7 @@ import { trackSpecLayer } from './spec-hooks.js';
 // separate entry: a sciviz user who does not import it pays nothing.
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { fault, rangeError, typeError } from '../../shared/errors.js';
+import { writeBox } from '../../shared/write-box.js';
 import type { Figure } from './figure.js';
 import {
   brickKey,
@@ -619,7 +620,8 @@ export class BrickedVolumeLayer extends EventTarget implements Drawable {
     if (!d) return;
     this.#dirty = undefined;
     const [px, py] = this.plan.levels[0].bricks;
-    this.#renderer.device!.queue.writeTexture(
+    writeBox(
+      this.#renderer.device!.queue,
       { texture: this.#pages!, origin: [d[0], d[1], d[2]] },
       this.#table,
       { offset: (d[0] + px * (d[1] + py * d[2])) * 8, bytesPerRow: px * 8, rowsPerImage: py },

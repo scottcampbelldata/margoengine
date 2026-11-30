@@ -324,12 +324,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the page compares with the tornado's wind held to `STATE_FIELDS.wind`'s top. The page passes on both.
 - **Regression:** packages/weather/tests/regions.test.js (the clamp) and the page's own check.
 
+### Fixed 2026-11-30: on native Firefox a brick figure over a small memory budget drew wrong bricks (KB-FF-SLICEROWS1, sciviz and materials; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, a page with no Margo code: `writeTexture` (and `copyBufferToTexture`)
+  into a 3D texture, a box of two or more slices with fewer rows than `rowsPerImage`: every slice after the first holds
+  texels from the wrong rows, or zeros. Edge 158 is right; 2D arrays, single slices and full-height boxes are right on
+  both. In Margo, `sciviz test:browser` "a small budget holds": 138 bytes of the brick page table read back other than
+  written, and 21,663 of 172,800 pixels differed.
+- **Cause:** inside the browser (not traced). `brickedVolume` writes such boxes into its page table as coarse bricks
+  arrive, and a data texture's 3D region update can (`NodeMaterial` textures' `needsUpdate` with a region).
+- **Fix:** packages/shared/write-box.js writes such a box one slice at a time; both uploads use it. The page table then
+  reads back as written on Firefox, and the bricks check passes the small budget there; all 16 pass on Edge.
+- **Not covered:** `copyBufferToTexture` has the same fault; the two Margo uses of it into 3D textures copy whole slices.
+- **Regression:** packages/sciviz/tests/write-box.test.js, and packages/sciviz/tests/bricks-browser.mjs "a small budget
+  holds" on Firefox.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
   --no-build --select=<step>`, one run each while other GPU work ran.
-- **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
-  whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
+- **sciviz test:browser** (passes on Edge): the small-budget bricks failure is fixed (KB-FF-SLICEROWS1). The next check,
+  "removing a bricked layer from the figure frees it", then fails: `Figure.create` for the 64th figure of the page
+  rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
+  destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
+- **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
+  in it fails on Firefox past that point is not known.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
   the same (KB-VFX-FLAMECHECK1).
 - **Cause:** not established.

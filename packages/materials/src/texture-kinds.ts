@@ -5,6 +5,7 @@
 import { MargoError } from '@margoengine/math/errors';
 import { P3_TO_SRGB } from '@margoengine/math/color';
 import { f16Bits } from '../../shared/f16.js';
+import { writeBox } from '../../shared/write-box.js';
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number; RENDER_ATTACHMENT: number };
 declare const GPUBufferUsage: { UNIFORM: number; COPY_DST: number };
 
@@ -153,7 +154,8 @@ export function writeData(
     depth = s.depth ?? 1,
     data = bytesOf(s, format);
   const [x, y, z, x1, y1, z1] = region ?? [0, 0, 0, w, h, depth];
-  device.queue.writeTexture(
+  writeBox(
+    device.queue,
     { texture, origin: [x, y, z + layer] },
     data as ArrayBufferView<ArrayBuffer>,
     { offset: ((z * h + y) * w + x) * bytes, bytesPerRow: w * bytes, rowsPerImage: h },
