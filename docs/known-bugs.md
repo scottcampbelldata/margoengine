@@ -49,8 +49,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crater floor (fr005, fr063, fr074, fr077, fr089) reads pale grey-white; the tunnel yard fire (fr090, `yard_fire`)
   is a near-black frame with only a faint glow at the portal. Also seen: fr001's cold open shows a bright fireball where the
   shot list asks for a dark dome of earth and a black column.
-- **Cause:** not yet traced (each needs its own hunt: the fireball's emission colour and size, the column's core
-  geometry, the empty frames' cameras or ground, the far ring's boards or imposters, and the yard fire's light).
+- **Cause, traced so far (2026-11-29):**
+  - Brown rod (fr058 to fr060): the burning dump's `Fire` smoke column (`fauld-blast` `FAULD_DUMP`). The scene gave
+    the Fire no wind, so the column stood straight up the frame instead of bending over and widening in the day's
+    1.5 m/s northerly (Briggs 1969, `@margoengine/vfx/smoke` `plumeRise`). Fixed: `fauldDumpFire` passes FAULD_WIND
+    (`packages/scenes/test/fauld.test.js`). Still to prove on a new still that the column also widens as
+    `plumeRise`'s radius says (the rod looked about one source wide all the way up).
+  - Pale peach fireball (fr001, fr002): AgX's designed path to white. A 1,700 to 3,000 K blackbody (`blackbodyColor`)
+    at linear 4 after exposure leaves AgX at HSV saturation 0.19 to 0.39, hue 21 to 27 degrees; at 16 it is near
+    white (`.lane/fire.mjs` in the lane-A worktree). The fire puffs sit at `fireGlow` 6 times the overcast
+    exposure's 4.9, so about 30. Two things to settle: the fire's radiance against the scene's own photometric scale
+    (Planck at the measured afterburn temperature, about 1,800 K and below: K. C. Gross, mid-wave infrared fireball
+    spectra, https://core.ac.uk/download/322583069.pdf; Illinois thesis "Thermal and physical structures of high
+    explosive fireballs", https://www.ideals.illinois.edu/items/131525), and the burial: the store lay 35 m down, so
+    the shot list's cold open is a dark dome and black column with the fire hidden in earth, where `BlastCloud`
+    draws the fire unobscured and several hundred metres wide at 0.5 s.
+  - Diamond far trees (fr001, fr100): `@margoengine/biomes/far` draws `generateTreeStandIn('broadleaf')` (an
+    octahedron crown, evergreen green, `COLORS`) beyond the stored trees. Two faults: it ignores leaf-off (Fauld is
+    late November, every stored broadleaf is bare), and its hand-over is a fixed distance, so an 85 to 200 mm lens
+    shows stand-ins 20 to 30 pixels across where the design assumes a few.
+  - Mud (fr006, fr078 to fr083, now rendering): no brown tongue of mud reads in fr006 from 300 m; fr079's slope is a
+    flat dry tan, no wet sheen or flow. Untraced.
+  - Not yet traced: grey lower halves (fr062, fr065) and blank fr086; bare-ground frames (fr012, fr013, fr108, fr111,
+    fr114); pale crater floor (likely with KB-SKY-AGXSAND1's exposure); black yard fire fr090.
 
 ### Fixed 2026-11-29: the 1910 fires' valley drew its late-August grass as a living sward, khaki under fire light (KB-BIOMES-GRASSCURED1, biomes, scenes)
 

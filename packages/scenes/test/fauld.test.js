@@ -356,3 +356,17 @@ test('every blast shot draws on the ground before the blast, and fauld-blast ref
       (error) => error instanceof RangeError && /digs its own crater/.test(error.message),
     );
 });
+
+// KB-SCENES-FAULDSTILLS1: the burning dump's smoke stood straight up the blast frames as a rod (fr058 to fr060): the
+// scene gave its Fire no wind, so the column never bent over or widened as a column in the day's wind does.
+test("the burning dump's fire and its smoke take the day's wind", async () => {
+  const { fauldDumpFire, FAULD_WIND, FAULD_FIRE_AT, FAULD_DUMP } = await import('../dist/fauld-blast.js'),
+    o = fauldDumpFire(FAULD_FIRE_AT + 42, () => 7, [0.01, 0.01, 0.01]),
+    toward = (FAULD_WIND.toward * Math.PI) / 180;
+  assert.deepEqual(o.position, [FAULD_DUMP[0], 7, FAULD_DUMP[1]]);
+  assert.ok(Math.abs(Math.hypot(...o.wind) - FAULD_WIND.speed) < 1e-12, 'the day wind speed');
+  assert.ok(Math.abs(o.wind[0] - FAULD_WIND.speed * Math.sin(toward)) < 1e-12, 'toward its bearing (x)');
+  assert.ok(Math.abs(o.wind[1] - FAULD_WIND.speed * Math.cos(toward)) < 1e-12, 'toward its bearing (z)');
+  assert.equal(o.smoke.wind, undefined, 'the column follows its fire wind (Smoke takes the fire one)');
+  assert.equal(o.smoke.prewarm, 42);
+});

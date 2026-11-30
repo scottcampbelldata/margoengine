@@ -154,6 +154,28 @@ export const FAULD_FIRE_AT = 3;
 /** The incendiary dump on the surface, [x, z] metres from the crater. */
 export const FAULD_DUMP = Object.freeze([-150, 95] as const);
 
+/**
+ * The burning dump's `Fire` options at film second `t` (FAULD_FIRE_AT or later) on ground `height`: its flames and
+ * smoke under the day's wind (FAULD_WIND, a light northerly), so the column bends over and widens as Briggs' 2/3 law
+ * has it (`@margoengine/vfx/smoke`); without it the column stood straight up the frame as a rod (KB-SCENES-FAULDSTILLS1).
+ * Its smoke has grown since the dump caught (not a full column at once), soot black, churned as a large fire's is.
+ */
+export function fauldDumpFire(t: number, height: (x: number, z: number) => number, soot: readonly number[]) {
+  const [x, z] = FAULD_DUMP,
+    toward = (WIND.toward * Math.PI) / 180;
+  return {
+    position: [x, height(x, z), z] as Vec3,
+    flameLength: 14,
+    width: 60,
+    wind: [WIND.speed * Math.sin(toward), WIND.speed * Math.cos(toward)] as [number, number],
+    smoke: {
+      prewarm: Math.max(0, t - FAULD_FIRE_AT),
+      color: [soot[0]!, soot[1]!, soot[2]!] as Vec3,
+      turbulence: 2.5,
+    },
+  };
+}
+
 /** The mud's ground: a patch from the reservoir down to the works, 5 m cells. */
 const MUD = { origin: [-200, -1000] as const, size: [800, 800] as const, cells: 160 };
 
@@ -438,19 +460,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         engine.camera.target = [pose.target[0] + dx, pose.target[1] + dy, pose.target[2] + dz] as Vec3;
       }
       if (!dump && t >= FAULD_FIRE_AT) {
-        const [x, z] = FAULD_DUMP;
-        // Its smoke as it has grown since the dump caught (not a full column at once), soot black (FIRE-03's reflectance of
-        // soot alone), churned as a large fire's column is.
-        dump = Fire.attach(engine as never, {
-          position: [x, ground(x, z), z],
-          flameLength: 14,
-          width: 60,
-          smoke: {
-            prewarm: Math.max(0, t - FAULD_FIRE_AT),
-            color: [soot[0], soot[1], soot[2]] as Vec3,
-            turbulence: 2.5,
-          },
-        });
+        // Soot black: FIRE-03's reflectance of soot alone.
+        dump = Fire.attach(engine as never, fauldDumpFire(t, ground, soot));
         disposers.push(() => dump?.dispose());
       }
       // The mud is physics on the film clock: any film second, in any order (snapshots every ten seconds).
