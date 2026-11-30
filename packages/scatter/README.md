@@ -689,7 +689,10 @@ crown's shading normals baked about each face's own plane, as the far boards of 
 `crownLight` those rings bend the face as drawn, sided toward the eye, by the map, and draw through their own pipeline;
 the other rings take each card's blend of the face the eye sees and the way out of its mass. Bending that blend by a
 board's baked map turned 30 percent of a far broadleaf's board pixels away from the eye and mirrored 1.3 times the
-near crown's sky (KB-PROCEDURAL-BOARDSPEC1). It needs a `normal` map.
+near crown's sky (KB-PROCEDURAL-BOARDSPEC1). Such a map's length is the mean resultant length of the normals each
+texel averages (1 where they agree), and the ring, with or without `crownLight`, reads Sky's reflection through the
+lobe that spread widens (Toksvig 2005; Han et al. 2007) with its environment BRDF at the texel's own roughness, so a
+board mirrors the sky over the spread of the leaves it stands for. It needs a `normal` map.
 
 ```ts
 import { Engine, Geometry, PbrMaterial } from '@margoengine/core';

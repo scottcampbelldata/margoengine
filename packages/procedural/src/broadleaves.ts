@@ -1633,8 +1633,9 @@ export interface BroadleafImposterOptions {
   readonly clusters?: number;
   /**
    * Bake a normal per texel into `normal` (the shading normal of the card or limb each texel shows, in the board's
-   * tangent frame) and give every board its plane's normal. Off, the boards take one normal a corner, out from the
-   * crown centre. Default true.
+   * tangent frame, its length the mean resultant length of the texel's samples: 1 where they agree, shorter as the
+   * leaves under it spread, read by Scatter `textures.bakedNormals`) and give every board its plane's normal. Off, the
+   * boards take one normal a corner, out from the crown centre. Default true.
    */
   readonly normals?: boolean;
   /**
@@ -2308,27 +2309,36 @@ export function generateBroadleafImposter(
     // (Max and Ohsaki 1995; Cignoni et al. 1998), in the frame Scatter's cotangent frame decodes on the board: x along
     // the texture's u (the board's u), y along its v (against the board's v, as the tile's rows run down), z along the
     // board's normal. A texel with no sample takes the tile's mean, so mip levels blend no foreign normal in.
+    // The stored vector's length is the samples' mean resultant length r (the mean of their unit normals, 1 when they
+    // agree), so the spread a texel averages away reaches the draw as roughness (Scatter `textures.bakedNormals`;
+    // Toksvig, "Mipmapping Normal Maps", JGT 2005). A unit normal a texel took the alder's boards' sky reflection to
+    // 1.19 times the near crown's: their reflections bunched where the near cards' leaves spread them
+    // (KB-PROCEDURAL-BOARDSPEC1).
     if (nd && o.normal) {
       const sn = o.normal,
         tn = new Float32Array(n * 3),
         mean = [0, 0, 0];
+      let all = 0;
       for (let y = 0; y < t.h; y++)
         for (let x = 0; x < t.w; x++) {
           const k = y * t.w + x;
           for (let dy = 0; dy < ss; dy++)
             for (let dx = 0; dx < ss; dx++) {
-              const i = (y * ss + dy) * W + x * ss + dx;
-              if (o.kind[i]) for (let j = 0; j < 3; j++) tn[k * 3 + j] += sn[i * 3 + j];
+              const i = (y * ss + dy) * W + x * ss + dx,
+                l = Math.hypot(sn[i * 3], sn[i * 3 + 1], sn[i * 3 + 2]);
+              if (o.kind[i] && l > 0) for (let j = 0; j < 3; j++) tn[k * 3 + j] += sn[i * 3 + j] / l;
             }
           for (let j = 0; j < 3; j++) mean[j] += tn[k * 3 + j];
+          all += hits[k];
         }
       for (let k = 0; k < n; k++) {
-        const w = hits[k] ? [tn[k * 3], tn[k * 3 + 1], tn[k * 3 + 2]] : mean;
+        const w = hits[k] ? [tn[k * 3], tn[k * 3 + 1], tn[k * 3 + 2]] : mean,
+          r = Math.min(1, Math.hypot(w[0], w[1], w[2]) / Math.max(1, hits[k] || all));
         let nx = dot3(w, p.u),
           ny = dot3(w, p.v),
           nz = Math.max(0, dot3(w, p.n));
         const l = Math.hypot(nx, ny, nz);
-        if (l > 0) (nx /= l), (ny /= l), (nz /= l);
+        if (l > 0) (nx *= r / l), (ny *= r / l), (nz *= r / l);
         else (nx = 0), (ny = 0), (nz = 1);
         const q = ((S + t.y + Math.floor(k / t.w)) * S + t.x + (k % t.w)) * 4;
         nd[q] = Math.round((nx * 0.5 + 0.5) * 255);

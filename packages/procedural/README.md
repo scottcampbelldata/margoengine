@@ -1827,7 +1827,8 @@ band; of seeds 1 to 10, 7 are, and seeds 5, 6 and 9 show 0.206 to 0.217 of sky i
   `textures.edgeFade`): one hashed value a card, the card most of the texel's samples show, so a board turning edge-on
   drops whole cards, the same ones on the three boards of a cluster, and `broadleafLevels` sets `edgeFade: true` and
   `bakedNormals: [false, false, true]` (Scatter bends each board's face as drawn by the baked normals, not the near
-  cards' crown blend, KB-PROCEDURAL-BOARDSPEC1); the
+  cards' crown blend, KB-PROCEDURAL-BOARDSPEC1; each texel's length is its samples' mean resultant length, which
+  Scatter reads as the spread of the leaves under it); the
   size is solved with the boards faded as Scatter draws them. Seen 4 by 4 samples a pixel as Scatter draws them (one
   alpha a pixel at its centre: bilinear where magnified, Scatter's `scatterSpan` box where minified; fade and
   magnified texels decided once a pixel), the soft boards keep the near crown's partly covered pixels in each of 24

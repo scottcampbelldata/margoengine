@@ -194,6 +194,56 @@ test("a ring whose normal map is baked about its boards bends the face drawn, no
   });
 });
 
+test("a baked ring reads Sky's reflection through its texels' spread, its BRDF at their roughness (KB-PROCEDURAL-BOARDSPEC1)", () => {
+  // Measured 2026-11-30 on the GPU (tele3 frames, alder at radius 250, n . v and roughness matched): the far boards'
+  // sky reflection was 1.19 times the near crown's. Each board texel stored its samples' mean normal at unit length,
+  // so the leaves' spread under it was lost (board n_y spread 0.33 against the near cards' 0.43) and its reflections
+  // bunched in the bright band above the horizon (41 percent against 31). The texel's length is now that spread
+  // (mean resultant length 0.91 on the alder); widening the whole roughness by it took the BRDF's masking down 30
+  // percent (0.78 times the near sky); widening the sky's lobe alone gives 1.10.
+  const flat = { width: 2, height: 2, data: new Uint8Array(16).fill(128).map((v, i) => (i % 4 === 3 ? 255 : i % 4 === 2 ? 255 : v)) };
+  const sky = 'let margoAmbient=skyLighting(n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);';
+  const shader = 'fn skyRadiance(r:vec3f,rough:f32)->vec3f {return vec3f(1.0);}\n' + shadowed.replace('let linear=', sky + 'let linear=');
+  const draw = (crownLight) => {
+    const h = optionalGPU();
+    h.engine.lighting = { direction: new Float32Array([-1, 0.13, 0, 1]), radiance: new Float32Array([1, 0.8, 0.54, 0.18]) };
+    h.context.shader = shader;
+    h.context.bindings = [];
+    const effect = new Scatter(card, {
+      count: 4,
+      material: new PbrMaterial(),
+      textures: { ...textures(0.5), normal: flat, bakedNormals: [false, false, true] },
+      ...(crownLight ? { crownLight } : {}),
+    });
+    h.engine.use(effect);
+    h.engine.frameGraph.execute(h.context);
+    const codes = h.pipelines.filter((p) => p.fragment).map((p) => p.vertex.module.code);
+    effect.dispose();
+    return codes;
+  };
+  const lobe = /let surfR=min\(length\(surfMap\)\+0\.0067924,1\.0\);let surfA=surfRough\*surfRough;let surfLobe=/;
+  for (const crownLight of [crown, undefined]) {
+    const codes = draw(crownLight),
+      board = codes.filter((c) => c.includes('fn scatterSkyLobe('));
+    assert.equal(board.length, 1, `the far ring draws its own stage${crownLight ? '' : ' without crownLight too'}`);
+    assert.match(board[0], lobe);
+    // The BRDF keeps the texel's roughness; only the sky's blur reads the lobe.
+    assert.match(board[0], /skyRadiance\(r,lobe\)\/max\(skyRadiance\(r,clamp\(rough,0\.0,1\.0\)\),vec3f\(1e-6\)\)/);
+    assert.ok(!/;surfRough=/.test(board[0]), 'surfRough is not widened');
+    assert.ok(
+      board[0].includes(
+        crownLight
+          ? 'let margoAmbient=scatterSkyLobe(surfLobe,n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0)' +
+              '-scatterSkyLobe(surfLobe,n,v,vec3f(0.0),0.0,surfRough,vec3f(0.04),1.0)' +
+              '*(1.0-scatterCrownSees(i.crownAt,i.crownTurn,reflect(-v,n)));'
+          : 'let margoAmbient=scatterSkyLobe(surfLobe,n,v,surfColor,surfMetal,surfRough,vec3f(0.04),1.0);',
+      ),
+      'the crown still dims the widened reflection along reflect(-v, n)',
+    );
+    assert.ok(codes.some((c) => c.includes(sky.slice(0, -1)) && !c.includes('surfLobe')), 'the near cards keep the plain sky');
+  }
+});
+
 test("a crown leaf's sky reflection is dimmed along its reflected ray through the crown (KB-SCATTER-LEAFSKYSPEC1)", () => {
   // Under an attached Sky, the ambient is its split sum. A shaded leaf inside a crown mirrored the open sky its own
   // crown hides (the contact stage's factor is the hemisphere's mean, not the reflected ray's), so shaded oak leaves

@@ -264,9 +264,9 @@ export function crownLightStage(code: string, location: number, slot: number, ba
         baked ? 'normalize(i.normal)*select(-1.0,1.0,facing)' : 'scatterCrownSide(i.position,frame.eye.xyz,i.normal)',
       )
       .replace(
-        /let margoAmbient=skyLighting\(n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
-        (sky, rough: string, rest: string) =>
-          `${sky.slice(0, -1)}-skyLighting(n,v,vec3f(0.0),0.0,${rough},${rest})*(1.0-scatterCrownSees(i.crownAt,i.crownTurn,reflect(-v,n)));`,
+        /let margoAmbient=(skyLighting\(|scatterSkyLobe\(surfLobe,)n,v,[^,]+,[^,]+,([^,]+),([^;]+)\);/,
+        (sky, call: string, rough: string, rest: string) =>
+          `${sky.slice(0, -1)}-${call}n,v,vec3f(0.0),0.0,${rough},${rest})*(1.0-scatterCrownSees(i.crownAt,i.crownTurn,reflect(-v,n)));`,
       )
   );
 }

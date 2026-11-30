@@ -586,7 +586,7 @@ export class Scatter implements EnginePlugin {
   private readonly repeat: readonly (ScatterRegion | undefined)[] = [undefined, undefined, undefined];
   /** Per ring: the outline over its repeat (`textures.outline`), read by the same stages; undefined without one. */
   private readonly outline: readonly (ScatterOutline | undefined)[] = [undefined, undefined, undefined];
-  /** Per ring: whether its normal map is baked about each face (`textures.bakedNormals`), read with `crownLight`. */
+  /** Per ring: whether its normal map is baked about each face (`textures.bakedNormals`). */
   private readonly baked: readonly boolean[] = [false, false, false];
   /** Each shared colour pipeline's `colourPipeline` arguments, so a ring with a `repeat` region takes its own twin. */
   private readonly stageArgs = new WeakMap<GPURenderPipeline, Parameters<Scatter['colourPipeline']>>();
@@ -1727,6 +1727,7 @@ export class Scatter implements EnginePlugin {
           soft && this.edgeFade,
           tile,
           outline,
+          baked,
         );
       if (lit && this.contact)
         code = contactStages(
@@ -1926,11 +1927,11 @@ export class Scatter implements EnginePlugin {
     pass.end();
   }
   /**
-   * Whether ring `i` draws with its own stage: it repeats a region (`textures.repeat`) or, with `crownLight`, its
-   * normal map is baked about each face (`textures.bakedNormals`).
+   * Whether ring `i` draws with its own stage: it repeats a region (`textures.repeat`) or its normal map is baked
+   * about each face (`textures.bakedNormals`).
    */
   private ownStage(i: number): boolean {
-    return !!this.repeat[i] || (this.baked[i] && this.crownLight !== undefined);
+    return !!this.repeat[i] || this.baked[i];
   }
   /** Ring `i`'s twin of the colour stage `use` when the ring draws with its own stage (`ownStage`), else `use`. */
   private ringStage(i: number, use: ScatterHeldDraw[1]): ScatterHeldDraw[1] {

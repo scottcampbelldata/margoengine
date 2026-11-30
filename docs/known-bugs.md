@@ -1284,7 +1284,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
-### Open 2026-11-29: far broadleaf boards mirror about 1.3 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
+### Open 2026-11-29: far broadleaf boards mirror about 1.1 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
   is 0.00208 undimmed against the near tree's 0.00159, 0.00158 dimmed against 0.00128.
@@ -1331,9 +1331,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.00122, 1.62 times. Regression: `packages/scatter/test/leaf-transmission.test.js` ("a ring whose normal map is
   baked about its boards ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas
   size ...").
-- **Still open:** the boards mirror 1.19 times the near crown's sky with n . v now matched; the rest is not yet
-  traced (the radiance each reflects and the facet roughness are the next debug outputs to compare). Repro tools:
-  lane C `.lane/oak/bs3.sh` (sx, n . v and one frames) and the masked means in its notes.
+- **Second fixed part (2026-11-30, the texels' spread):** with n . v matched (0.99 times) and the facet roughness
+  matched (0.529 against 0.536), the 1.19 split as the sky radiance each pixel mirrors 1.09 times the near's, the
+  environment BRDF 1.016 times, and their correlation the rest. Binned by n . v and by the reflected ray's height, each
+  bin reads as the near's; the boards differ in where their reflections fall: n_y spread 0.33 against the near cards'
+  0.43, and 41 percent of reflected rays in the bright band 0 to 0.4 above the horizon against 31. A board texel
+  stored its 16 samples' mean normal at unit length, so the spread of the leaves under it (mean resultant length 0.91
+  on the alder, p5 0.71) never reached the draw. The bake now keeps that length (`generateBroadleafImposter`) and a
+  `textures.bakedNormals` ring, with or without `crownLight`, reads Sky's reflection through the lobe it widens
+  (`scatterSkyLobe`: a von Mises-Fisher lobe adds 2 / k to alpha^2, Han et al. 2007, as `@margoengine/lod`'s foliage
+  imposters do) while the environment BRDF keeps the texel's roughness: leaves facing apart each keep their own
+  Fresnel and masking. Widening the whole roughness (0.53 to 0.66) took the BRDF down 30 percent and the boards to
+  0.78 times the near sky; the split reads 1.096 (0.00139 against 0.00127, p50 0.00100 against 0.00085). Regression:
+  `packages/scatter/test/leaf-transmission.test.js` ("a baked ring reads Sky's reflection through its texels'
+  spread ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas size ...", texel
+  length). The earlier "ruled out" line above tested the same lobe while n . v was still the larger cause.
+- **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
+  times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
+  the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
+  keeps the texel's roughness (core's direct GGX is not widened by the spread). Repro tools: lane C `.lane/oak/bs8.sh`
+  (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
 

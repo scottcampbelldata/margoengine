@@ -564,6 +564,16 @@ test('the far normal map is the atlas size, flat over the leaf half, and off wit
   for (let q = n.width * n.width * 4; q < n.data.length; q += 4)
     if (b.data[q + 3] === 255) covered++, assert.ok(n.data[q + 2] >= 128, `texel ${q / 4}`);
   assert.ok(covered > 1000);
+  // KB-PROCEDURAL-BOARDSPEC1: a texel's length is its samples' mean resultant length, 1 where they agree, so the spread
+  // of the leaves it averages reaches the draw (Scatter's baked rings widen the sky's lobe by it). Unit texels bunched
+  // the alder's board reflections and mirrored 1.19 times the near crown's sky.
+  const lengths = [];
+  for (let q = n.width * n.width * 4; q < n.data.length; q += 4)
+    if (b.data[q + 3] === 255) lengths.push(Math.hypot(...[0, 1, 2].map((j) => n.data[q + j] / 127.5 - 1)));
+  const meanLength = lengths.reduce((a, c) => a + c, 0) / lengths.length;
+  assert.ok(Math.max(...lengths) < 1.01, `longest texel ${Math.max(...lengths)}`);
+  assert.ok(meanLength > 0.6 && meanLength < 0.97, `mean texel length ${meanLength}`);
+  assert.ok(lengths.filter((x) => x > 0.99).length > 0, 'a texel whose samples agree stays unit');
   const off = broadleafLevels('english-oak', { seed: 1, normals: false });
   assert.equal(off.textures.normal, undefined);
   // Without the normal map there are no edge-fade thresholds, so the one board size is solved without the fade: the

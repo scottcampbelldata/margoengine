@@ -135,7 +135,10 @@ export interface ScatterTextures {
    * eye, by the map, as a ring without `crownLight` does; the other rings take each card's blend of the face the eye
    * sees and the way out of its mass (`crownLight`). Bending that crown blend by a board's map turned 30 percent of a
    * far broadleaf's board pixels away from the eye (n . v 0.23 against the near crown's 0.59) and mirrored 1.3 times
-   * the near crown's sky (KB-PROCEDURAL-BOARDSPEC1). Needs a `normal` map. Default false on every ring.
+   * the near crown's sky (KB-PROCEDURAL-BOARDSPEC1). The map's length is the mean resultant length of the normals each
+   * texel averages (1 where they agree), and such a ring, with or without `crownLight`, widens its roughness by that
+   * spread (Toksvig 2005), so a board reflects the sky over the spread of the leaves it stands for. Needs a `normal`
+   * map. Default false on every ring.
    */
   readonly bakedNormals?: readonly [boolean, boolean, boolean];
 }
@@ -1091,6 +1094,34 @@ function tileShader(region: ScatterRegion, outline?: ScatterOutline): [string, s
 }
 
 /**
+ * WGSL of the lobe a baked normal map's spread widens (`textures.bakedNormals`), `surfLobe`: its texel's length is the
+ * mean resultant length r of the normals it averages (its mips shorten it further), 1 where they agree. A von
+ * Mises-Fisher lobe of concentration k = r (3 - r^2) / (1 - r^2) (Banerjee, Dhillon, Ghosh and Sra, "Clustering on the
+ * Unit Hypersphere using von Mises-Fisher Distributions", JMLR 2005) adds 2 / k to the GGX alpha^2 (Han, Sun,
+ * Ramamoorthi and Grinspun, "Frequency Domain Normal Map Filtering", SIGGRAPH 2007; Toksvig, "Mipmapping Normal Maps",
+ * JGT 2005), as `@margoengine/lod`'s foliage imposters do. sqrt(3) / 255 is the most an 8-bit unit normal falls short
+ * of length 1, so a texel of one normal keeps the material's roughness.
+ */
+const spreadShader =
+  'let surfR=min(length(surfMap)+0.0067924,1.0);let surfA=surfRough*surfRough;' +
+  'let surfLobe=sqrt(sqrt(min(surfA*surfA+2.0*(1.0-surfR*surfR)/max(surfR*(3.0-surfR*surfR),0.0001),1.0)));';
+
+/**
+ * WGSL of Sky's split-sum reflection (`skyLighting`) over a texel whose normals spread: the reflected sky read through
+ * the widened lobe (`surfLobe`), the environment BRDF at the texel's own roughness. The spread is of whole leaves,
+ * each with its own Fresnel and masking (a mixture of facets: only the normal distribution widens, as Toksvig and Han
+ * et al. widen it), so the sky's blur grows and its Smith masking does not. Widening the roughness the BRDF reads too
+ * took 30 percent off the alder's far boards' environment BRDF, their sky 0.78 times the near crown's, against 1.19
+ * unwidened and 1.10 split (KB-PROCEDURAL-BOARDSPEC1). The dielectric reflection is rescaled; a metal texel keeps its
+ * own roughness.
+ */
+const skyLobeShader = `fn scatterSkyLobe(lobe:f32,n:vec3f,v:vec3f,base:vec3f,metal:f32,rough:f32,f0:vec3f,f90:f32)->vec3f {
+ let r=reflect(-v,n);let s=skyLighting(n,v,vec3f(0.0),0.0,rough,f0,f90);
+ return skyLighting(n,v,base,metal,rough,f0,f90)+s*(1.0-metal)*(skyRadiance(r,lobe)/max(skyRadiance(r,clamp(rough,0.0,1.0)),vec3f(1e-6))-1.0);
+}
+`;
+
+/**
  * Edits core's lit fragment stage (already carrying Scatter's other edits) to read the maps: base colour times the
  * material colour, the alpha cut-off, roughness and metalness times the material's, occlusion on the ambient term
  * and the normal map through the cotangent frame. With `edgeFade` a coverage ring's alpha fades by
@@ -1104,6 +1135,7 @@ export function texturedFragment(
   edgeFade = false,
   tile?: ScatterRegion,
   outline?: ScatterOutline,
+  spread = false,
 ): string {
   const at = code.indexOf('@fragment fn fragment');
   if (at < 0) throw typeError('Scatter textures need a lit shader with a fragment stage', 'scatter');
@@ -1139,7 +1171,8 @@ export function texturedFragment(
     (coverage
       ? 'var surfColor=min(surfBase.rgb/max(surfBase.a,0.0039216),vec3f(1.0))*i.color;'
       : 'var surfColor=surfBase.rgb*i.color;') +
-    'var surfRough=clamp(surfOrm.g*i.material.x,0.02,1.0);var surfMetal=surfOrm.b*i.material.y;';
+    'var surfRough=clamp(surfOrm.g*i.material.x,0.02,1.0);var surfMetal=surfOrm.b*i.material.y;' +
+    (spread ? spreadShader : '');
   let rest = body
     .slice(open)
     .replaceAll('i.color', 'surfColor')
@@ -1154,6 +1187,9 @@ export function texturedFragment(
         'let n=scatterPerturb($1,sdp1,sdp2,suv1,suv2,vec3f(surfMap.xy,max(surfMap.z,0.0)));',
       ),
     );
+  // A baked ring reads Sky's reflection through its texels' spread (`skyLobeShader`).
+  const lobe = spread && code.includes('fn skyRadiance(') && rest.includes('let margoAmbient=skyLighting(');
+  if (lobe) rest = rest.replace('let margoAmbient=skyLighting(', 'let margoAmbient=scatterSkyLobe(surfLobe,');
   return (
     (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\n' : '') +
     head +
@@ -1161,6 +1197,7 @@ export function texturedFragment(
     (coverage === 'hashed' ? hashedAlphaShader : '') +
     (coverage === 'samples' ? pcgShader + sharpShader + maskShader : '') +
     (coverage && edgeFade ? edgeKeepShader : '') +
+    (lobe ? skyLobeShader : '') +
     body.slice(0, open) +
     sample +
     rest
