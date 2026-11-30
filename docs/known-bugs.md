@@ -3335,6 +3335,14 @@ tests stay red on KB-PHYS-LOCKCLOSED1 above).
 - Cause not found yet: the prop does join the sky (`joined` true, `off` 0), so its reflection is there but small at
   this framing; whether the prop's framing, the sky's overcast fill or the bar moved is still to be measured. The bar
   is not lowered.
+- **Measured 2026-11-29 (laptop, Intel Arc 140V, WebGPU):** the check reads 1,011 here and passes. The Lantern covers
+  only 1,326 pixels of the left third: those differing between the sky-lit frame and the `sceneSky: false` one, both at
+  roughness 0.3. Of those, 1,011 change between roughness 0.3 and 0.8, but only 320 change by more than 3 levels (the
+  sum of |dR|+|dG|+|dB|). The fixed 1,000 bar is 75% of the prop's whole footprint and also counts one-level
+  rounding, so the result swings with the device. An overcast sky is close to uniform, and under uniform radiance a
+  prefiltered reflection barely depends on roughness. **Needs a maintainer decision:** set the bar against the prop's
+  own coverage, or change the case to a sky with structure (a clear preset). Either changes what the check accepts, so
+  neither is done here.
 
 ### Fixed 2026-11-29: a Character Creator coat skirt swings out whole at bent hips, its hem a ring around the legs (KB-SKIN-SKIRT1, humans)
 
