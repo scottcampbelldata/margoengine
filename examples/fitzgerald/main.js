@@ -37,7 +37,7 @@ import { lit } from '@margoengine/vfx/lit';
 import { Material, createMesh, install } from '@margoengine/materials';
 import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
-import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, hindcastAt, inShip } from './course.js';
+import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, hindcastAt, inShip, shipAngle, starboard } from './course.js';
 import { RUN_UP, SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 import { demoStatus } from '../demo-status.ts';
 
@@ -335,7 +335,7 @@ try {
   mark(`ride bake ${rideKey} read`);
   }
   // The Anderson is lights only (no model yet): her lamps ride a Floater on the drawn sea.
-  const anderson = new Floater({ hull: ANDERSON.hull, heading: ANDERSON.heading, position: [0, 0, 0] });
+  const anderson = new Floater({ hull: ANDERSON.hull, heading: shipAngle(ANDERSON.heading), position: [0, 0, 0] });
   // Green water on her deck (@margoengine/water/deck-water): the hull solver's deck surface of the frame, from the bake.
   const deckWater = DeckWater.attach(engine);
 
@@ -387,12 +387,12 @@ try {
     while ((r.n + 1) * STEP + origin <= to + 1e-9) {
       r.n++;
       const t = origin + r.n * STEP;
-      floater.update(sample(t), STEP, { position: inShip(who, t, 0, 0, 0), heading: who.heading });
+      floater.update(sample(t), STEP, { position: inShip(who, t, 0, 0, 0), heading: shipAngle(who.heading) });
     }
     // the part step past the grid, on a copy-free basis: ride it, then remember to start over if asked earlier
     const rest = to - (origin + r.n * STEP);
     if (rest > 1e-9) {
-      floater.update(sample(to), rest, { position: inShip(who, to, 0, 0, 0), heading: who.heading });
+      floater.update(sample(to), rest, { position: inShip(who, to, 0, 0, 0), heading: shipAngle(who.heading) });
       rides.delete(floater); // the pose is now off the grid: the next call integrates again from rest
     }
   };
@@ -460,8 +460,9 @@ try {
       const rest = inShip(FITZ, T, 0, 0, 0),
         rel = (p) => [p[0] - rest[0], p[1], p[2] - rest[2]],
         // heading-only frame of the unlifted ship, inverted, then her full matrix
-        a = (FITZ.heading * Math.PI) / 180,
-        local = (p) => { const r = rel(p); return [-r[0] * Math.cos(a) + r[2] * Math.sin(a), r[1], r[0] * Math.sin(a) + r[2] * Math.cos(a)]; };
+        f = forward(FITZ.heading),
+        s = starboard(FITZ.heading),
+        local = (p) => { const r = rel(p); return [-(r[0] * s[0] + r[2] * s[2]), r[1], r[0] * f[0] + r[2] * f[2]]; };
       // the Floater-style frame (+X port, +Z forward) to her body frame (x bow, y up, z starboard), then her pose
       const hm = matrixOf(hull.position, hull.rotation),
         body = (p) => { const l = local(p); return apply3(hm, [l[2], l[1], -l[0]]); };

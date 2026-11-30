@@ -2,8 +2,13 @@
 // channel-films Docs/fitzgerald-shot-list.csv). Plain numbers only, no engine: the page (main.js) and the shot file
 // writer (shots.mjs) both read it, so a camera key and the ship it frames come from one place.
 //
-// World frame: metres, Y up, +X east, +Z north (the frame of @margoengine/sky/astro's sun and moon directions), so a
-// compass heading h points along [sin h, cos h]. Film time T is the shot list's start_s plus the time into the shot.
+// World frame: metres, Y up, +X east, -Z north, +Z south: the right-handed frame of @margoengine/sky/astro's sun and
+// moon directions, so a compass heading h (from north, clockwise) points along [sin h, 0, -cos h] and her starboard
+// side, a quarter turn clockwise, along [cos h, 0, sin h]. The engine's ship angles (ShipRide and Floater `heading`,
+// 0 toward +Z, 90 toward +X) are measured from south, so a compass heading h is the engine's 180 - h (`shipAngle`).
+// Until round 14 this file took +Z as north, a mirrored frame: the sun stood in the wrong quarter, the seas came at her
+// port side, and every camera placed "to starboard" filmed her port side and its red sidelight (KB-FITZ-HANDED1).
+// Film time T is the shot list's start_s plus the time into the shot.
 
 /** The night of 10 November 1975 off Whitefish Bay (about 47.0 N, 85.1 W), in UTC. */
 export const PLACE = { latitude: 47.0, longitude: -85.1 };
@@ -74,8 +79,12 @@ export const ANDERSON = {
 };
 
 const rad = (d) => (d * Math.PI) / 180;
-export const forward = (heading) => [Math.sin(rad(heading)), 0, Math.cos(rad(heading))];
-export const starboard = (heading) => [Math.sin(rad(heading + 90)), 0, Math.cos(rad(heading + 90))];
+/** The unit vector of a compass heading, degrees from north clockwise. */
+export const forward = (heading) => [Math.sin(rad(heading)), 0, -Math.cos(rad(heading))];
+/** Her right hand looking along a compass heading: a quarter turn clockwise, forward x up in a right-handed frame. */
+export const starboard = (heading) => forward(heading + 90);
+/** A compass heading as the engine's ship angle (ShipRide, Floater: 0 toward +Z, south; 90 toward +X, east). */
+export const shipAngle = (heading) => 180 - heading;
 
 /** Where a ship's waterline amidships is at film time T (before the sea lifts it). */
 export function shipAt(ship, T) {

@@ -2,7 +2,7 @@
 // ride baker (bake-ride.mjs), so the bake the baker files and the ride the page makes have one set of inputs and so
 // one key (@margoengine/physics/ship-ride rideBakeKey). Engine packages are passed in, so Node and the browser each
 // bring their own build.
-import { FITZ, forward, hindcastAt, shipAt } from './course.js';
+import { FITZ, forward, hindcastAt, shipAngle, shipAt } from './course.js';
 
 /** Seconds of ride before a shot starts: she rides the sea from her course and speed that long before frame 0. */
 export const RUN_UP = 40;
@@ -85,7 +85,7 @@ export function rideOptions({ Physics, readHull }, { sea, model, shot }) {
         model,
         forward: [-1, 0, 0],
         draft: FITZ.hull.draft,
-        heading: FITZ.heading,
+        heading: shipAngle(FITZ.heading),
         speed: FITZ.speed,
         position: [at[0], at[2]],
         hull: { deck: { coamings: coamings(hatchOneX(model), hull.origin) } },

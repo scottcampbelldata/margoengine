@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: the Fitzgerald page ran a mirrored world, so "to starboard" filmed her port side (KB-FITZ-HANDED1, examples)
+
+- **Repro (before):** a camera the page placed to her starboard (fz002's starboard rail, fz003 and fz006 abeam) saw her
+  red port sidelight; the GLB is right (red at +Z, her port, with her bow at -X).
+- **Cause:** `examples/fitzgerald/course.js` took +Z as north with +X east and Y up, a left-handed map in the engine's
+  right-handed world, so `starboard()` (heading + 90) pointed to her port side, the sun stood in the mirrored quarter
+  and the seas came at her port quarter. The page also passed true compass headings to ShipRide and Floater, whose
+  `heading` is measured from +Z (south in the sky's frame), which made the mirror self-consistent and hid it.
+- **Fix:** the course frame is the sky's (`@margoengine/sky/astro`: east +X, north -Z): `forward(h)` is
+  [sin h, 0, -cos h], `starboard(h)` is forward x up, and the engine's ship angle is `shipAngle(h)`, 180 - h. The
+  ShipRide, Floater and physics README docs now state their angle's frame and the conversion from a compass heading.
+  Every ride bake changes key and is baked again. Regression: `tests/fitzgerald-page.test.js`.
+- **Checked, not a bug:** the hull red that read salmon in daylight previews is the GLB's own baked paint: its "Oxide red
+  upper shell" texture averages sRGB (133, 59, 66) and the lit hull renders (129, 61, 56), so the colour path decodes it
+  as sRGB. A deeper 1975 red is an asset change in the model, not an engine one.
+
 ### Fixed 2026-11-30: night vision drew a one-pixel rim beside every strong edge (KB-TONEMAP-NIGHTHALO1, tonemap)
 
 - **Repro (before):** `packages/tonemap/tests/night-halo-browser.mjs`: a scotopic field (0.04 cd/m2 a unit, fov 10

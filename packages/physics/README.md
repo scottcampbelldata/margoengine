@@ -7742,7 +7742,8 @@ the MMG manoeuvring model holds the heading and speed asked for.
   tetrahedra of the closed mesh), the mass is rho times it, and the centre of gravity sits `metacentricHeight` (default
   0.05 B) below the transverse metacentre KB + BM. Roll, pitch and yaw inertia come from the gyradii `gyration`
   (default 0.38 B in roll and 0.25 L in pitch and yaw, the usual seakeeping values).
-- **Under way.** `heading` (compass degrees) and `speed` (m/s through the water) drive the propeller revolutions and
+- **Under way.** `heading` (degrees, 0 toward +Z and 90 toward +X; in the sky's frame, east +X and north -Z, that is
+  0 south and 90 east, so a true compass heading h is `180 - h`) and `speed` (m/s through the water) drive the propeller revolutions and
   the rudder through `ShipSolver`, with KVLCC2's derivatives scaled to the hull (`manoeuvring` replaces them). Speed 0
   lies stopped.
 - **List from flooding.** `list` (degrees to starboard, a number or a function of film time) moves the centre of

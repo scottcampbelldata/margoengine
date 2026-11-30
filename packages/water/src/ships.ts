@@ -256,7 +256,10 @@ export interface ShipLamp {
 export interface ShipPose {
   /** World position of the waterline amidships. */
   position: Vec3;
-  /** Compass heading in degrees of travel: 0 is +Z, 90 is +X (as Water's windDirection). */
+  /**
+   * Heading in degrees of travel: 0 is +Z, 90 is +X (as Water's windDirection). In the sky's right-handed frame
+   * (`@margoengine/sky/astro`: east +X, north -Z) 0 is south and 90 east, so a true compass heading h is 180 - h.
+   */
   heading: number;
   /** Speed through the water, 0..100 m/s. */
   speed: number;

@@ -46,7 +46,11 @@ export type RideSea = SeaSurface & {
 export interface RideShipOptions extends HullReadOptions {
   /** The model the hull is read from: triangle lists, or a loaded glTF model (`loadGLTF`). */
   readonly model: RideModel;
-  /** Compass heading, degrees (0 toward +Z, 90 toward +X), held by the autopilot. */
+  /**
+   * Heading, degrees, held by the autopilot: 0 toward +Z, 90 toward +X. In the sky's right-handed frame
+   * (`@margoengine/sky/astro`: east +X, north -Z) 0 is south and 90 east, so a true compass heading h is 180 - h; passing
+   * h itself mirrors the course and puts her starboard side where her port side should be.
+   */
   readonly heading: number;
   /** Speed through the water, m/s, held by the propeller's revolutions. */
   readonly speed: number;
@@ -156,7 +160,10 @@ function quatOfRows(r: readonly (readonly number[])[]): Quat {
   return [(m(0, 2) + m(2, 0)) / t, (m(1, 2) + m(2, 1)) / t, t / 4, (m(1, 0) - m(0, 1)) / t];
 }
 
-/** The rotation that turns the body frame from +X to a compass heading in degrees (0 toward +Z, 90 toward +X). */
+/**
+ * The rotation that turns the body frame from +X to a heading in degrees (0 toward +Z, 90 toward +X; in the sky's frame
+ * 0 is south and 90 east, so a true compass heading h is 180 - h).
+ */
 export function headingRotation(heading: number): Quat {
   const half = ((heading - 90) * DEG) / 2;
   return [0, Math.sin(half), 0, Math.cos(half)];

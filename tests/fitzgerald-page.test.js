@@ -21,3 +21,32 @@ test('the Fitzgerald page lights its sky in lux, the units of its lamps and moon
   assert.match(page, /import \{ Sky, SUN_ILLUMINANCE \} from '@margoengine\/sky\/base';/);
   assert.match(page, /lighting: \{\s*intensity: SUN_ILLUMINANCE,/);
 });
+
+// KB-FITZ-HANDED1 (round 14): course.js took +Z as north, a mirrored frame in the engine's right-handed Y-up world, so
+// starboard() pointed at her port side (preview-ship-4 showed the red port sidelight to a camera "to starboard"), the
+// sun stood in the wrong quarter and the seas came at her port quarter. North is -Z, as @margoengine/sky/astro has it.
+import { forward, starboard, shipAngle } from '../examples/fitzgerald/course.js';
+import { sunPosition } from '@margoengine/sky/astro';
+import { degrees } from '@margoengine/sky/sun';
+
+const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-12);
+const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+
+test('the Fitzgerald course frame is the sky\'s: north -Z, east +X, the noon sun to the south', () => {
+  assert.ok(near(forward(0), [0, 0, -1]), 'compass 0 is -Z, north');
+  assert.ok(near(forward(90), [1, 0, 0]), 'compass 90 is +X, east');
+  const noon = sunPosition(new Date('1975-11-10T17:40:00Z'), { latitude: degrees(47), longitude: degrees(-85.1) });
+  assert.ok(noon.direction[2] > 0.5, 'the sun at local noon in November stands to the south, +Z');
+});
+
+test('starboard is her right hand: forward x up, and the engine ship angle turns her body the same way', () => {
+  for (const h of [0, 39, 141, 225, 300]) {
+    assert.ok(near(starboard(h), cross(forward(h), [0, 1, 0])), `starboard is forward x up at ${h}`);
+    // ShipRide headingRotation: the body's bow (+X) turned to the engine angle a (0 toward +Z, 90 toward +X), its
+    // starboard (+Z) a quarter turn on, by the yaw (a - 90) about +Y.
+    const a = ((shipAngle(h) - 90) * Math.PI) / 180,
+      yaw = (v) => [v[0] * Math.cos(a) + v[2] * Math.sin(a), v[1], -v[0] * Math.sin(a) + v[2] * Math.cos(a)];
+    assert.ok(near(yaw([1, 0, 0]), forward(h)), `her bow runs along compass ${h}`);
+    assert.ok(near(yaw([0, 0, 1]), starboard(h)), `her starboard side faces starboard at ${h}`);
+  }
+});
