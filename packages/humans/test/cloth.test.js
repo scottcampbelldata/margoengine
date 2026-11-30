@@ -550,7 +550,8 @@ test("a skirt's reach grows from nothing at the hip line, with no step, as a pai
     const drop = hipY - rest[3 * i + 1],
       reach = w.body.maxDistance(i);
     // The waist band (over the shoulders the cloth may fall onto the body under it, KB-CLOTH-PUFF1).
-    if (drop <= 0 && drop > -0.1) assert.equal(reach, 0, `above the hip line the coat rides its skin (${drop.toFixed(3)} m up: ${reach})`);
+    if (drop <= 0 && drop > -0.1)
+      assert.equal(reach, 0, `above the hip line the coat rides its skin (${drop.toFixed(3)} m up: ${reach})`);
     else if (drop < 0.03) {
       near++;
       worst = Math.max(worst, reach / drop);
@@ -560,6 +561,74 @@ test("a skirt's reach grows from nothing at the hip line, with no step, as a pai
   physics.dispose();
   assert.ok(near > 0, `${near} particles lie within 3 cm below the hip line`);
   assert.ok(worst < 1, `a particle just under the hip line may stray ${worst.toFixed(2)} times its drop`);
+});
+
+test('a vertex standing off a pleated cloth rides along its normals, so the pleat easing never tears it from its neighbours (KB-CLOTH-WAIST1)', async () => {
+  // A skirt panel in front of the hips pleated in rows 1 cm apart, 3 cm deep: its cloth (one particle a vertex, the
+  // spacing under every edge) has faces leaning 72 degrees off the normals at its folds. A strip 2 cm in front of it with
+  // no cloth of its own (a flap held by nothing, dropped by heldOnly) rides the panel's closest triangles. Its offset
+  // solved from the closest point in a basis with the folds' normal has parts three times its distance that cancel
+  // only at rest; as the pleat eases they part neighbouring strip vertices. Projected along the cloth's interpolated
+  // normals, each rides at its distance along the normal and the strip stays whole.
+  const positions = [],
+    indices = [],
+    cols = 11,
+    rows = 31,
+    depth = (r) => (r % 2 ? 0.015 : -0.015),
+    hipY = body.rest.leftUpperLeg[1];
+  for (let r = 0; r < rows; r++)
+    for (let c = 0; c < cols; c++) positions.push(-0.15 + 0.03 * c, hipY + 0.12 - 0.01 * r, 0.2 + depth(r));
+  for (let r = 0; r + 1 < rows; r++)
+    for (let c = 0; c + 1 < cols; c++) {
+      const a = r * cols + c;
+      indices.push(a, a + cols, a + 1, a + 1, a + cols, a + cols + 1);
+    }
+  const first = positions.length / 3,
+    span = 25;
+  for (const dy of [0, 0.005])
+    for (let i = 0; i < span; i++) positions.push(-0.12 + 0.01 * i, hipY - 0.1 + dy, 0.2 + 0.015 + 0.02);
+  for (let i = 0; i + 1 < span; i++) {
+    const a = first + i;
+    indices.push(a, a + span, a + 1, a + 1, a + span, a + span + 1);
+  }
+  const n = positions.length / 3,
+    garment = {
+      name: 'Pleated skirt',
+      fit: 'skirt',
+      positions: Float32Array.from(positions),
+      indices: Uint32Array.from(indices),
+      joints: Array.from({ length: 4 * n }, (_, i) => (i % 4 === 0 ? BONE_INDEX.hips : 0)),
+      weights: Array.from({ length: 4 * n }, (_, i) => (i % 4 === 0 ? 1 : 0)),
+    },
+    physics = new Physics(null),
+    soft = await SoftBodies.attach(physics),
+    cloth = GarmentCloth.create(physics, soft, [garment], bones, { spacing: 0.005, body: false, legs: false }),
+    w = cloth.worn[0],
+    rest = w.body.particlePositions().slice();
+  assert.equal(w.particles, rows * cols, 'one particle a panel vertex, none on the strip');
+  cloth.sync();
+  const drawn = () => Float32Array.from(cloth.garment(garment.name).positions),
+    before = drawn();
+  // The pleat eases from its full depth at the left to a quarter of it at the right.
+  for (let i = 0; i < w.particles; i++) {
+    const ease = 1 - (0.75 * (rest[3 * i] + 0.15)) / 0.3;
+    w.body.setParticlePosition(i, [rest[3 * i], rest[3 * i + 1], 0.2 + ease * (rest[3 * i + 2] - 0.2)]);
+  }
+  cloth.sync();
+  const after = drawn(),
+    gap = (q, a, b) => Math.hypot(q[3 * a] - q[3 * b], q[3 * a + 1] - q[3 * b + 1], q[3 * a + 2] - q[3 * b + 2]);
+  let worst = 0;
+  for (let i = 0; i + 1 < span; i++)
+    for (const row of [0, span])
+      worst = Math.max(
+        worst,
+        Math.abs(gap(after, first + row + i, first + row + i + 1) - gap(before, first + row + i, first + row + i + 1)),
+      );
+  cloth.dispose();
+  physics.dispose();
+  // The panel only changes depth under the strip, so its 1 cm edges keep their length: within half a millimetre (the
+  // closest-point offsets changed one by 1.2 mm, a ninth of its length).
+  assert.ok(worst < 0.0005, `an edge of the strip changed ${(worst * 1000).toFixed(2)} mm as the pleat eased`);
 });
 
 /**

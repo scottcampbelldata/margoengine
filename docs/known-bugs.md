@@ -1992,6 +1992,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   could stray 2.2 times its drop; under 1 now). Walk at 1.2 s: 443 drawn edges over 2 cm to 272 (the right front's
   168 at 0.90 m gone). Side effect, measured: KB-SKIN-SKIRT1's seated back hem goes from z -0.045 to -0.040 (wants
   under -0.05; already failing on main, KB-CLOTH-SEATFLAP1).
+- **Fixed 2026-11-30 (the third cause): drawn vertices bound in a leaning basis.** Each drawn vertex rode the closest
+  point of a cloth triangle with its offset solved in a basis of the triangle's edge, its in-plane perpendicular and the
+  cloth's smooth normal there, which may lean up to 78 degrees off the face where the coarse cloth spans the coat's
+  shell, lining and belt. The offset's parts then run to several times the vertex's distance (v142305 at the right hip:
+  2.8, 6.7 and 7.5 cm) and cancel only at rest; a bending cloth threw such vertices 4 to 10 cm from neighbours 1 mm away.
+  `projectAlong` (cloth.ts) now places each vertex where the cloth's interpolated normal field passes through it (Newton
+  on the barycentric coordinates and the distance), on the closest triangle or, where the field leaves it, on another
+  within 3 times the distance, so the vertex rides at its distance along the normal alone (158,487 of the coat's 169,509
+  welded vertices; the rest keep the closest point). Regression: "a vertex standing off a pleated cloth rides along its
+  normals" (a strip 2 cm off a panel pleated 72 degrees; its 1 cm edges changed 1.17 mm with the closest point, 0.007 mm
+  now). Walk at 1.2 s: 272 drawn edges over 2 cm to 96, the waist's worst 9.8 cm to 2.7 cm. What is left: 22 at the
+  right back at 1.10 m, 21 at the front hem's centre (0.45 m), 18 and 12 at the hip line.
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,

@@ -689,6 +689,59 @@ function closestBarycentric(
 }
 
 /** Solves [c0 c1 c2] x = r for 3-vectors stored at columns of `m` (9 numbers: c0, c1, c2). Null when singular. */
+/**
+ * Where a point projects onto triangle (i0, i1, i2) along the triangle's interpolated vertex normals: barycentric
+ * coordinates b and a distance d with p = sum b_k x_k + d * normalize(sum b_k n_k), found by Newton's method from `start`
+ * (the closest point's coordinates), as an attached mesh is placed on a smooth normal field (Mueller and Chentanez 2010).
+ * Null where it does not converge, lands off the triangle (past 1 percent of its coordinates) or where the normal there
+ * leans 78 degrees or more off the face's `faceNormal`.
+ */
+function projectAlong(
+  p: readonly number[],
+  x: ArrayLike<number>,
+  n: ArrayLike<number>,
+  i0: number,
+  i1: number,
+  i2: number,
+  start: readonly number[],
+  faceNormal: ArrayLike<number>,
+): [number, number, number, number] | null {
+  const e1 = [0, 1, 2].map((a) => x[3 * i1 + a]! - x[3 * i0 + a]!),
+    e2 = [0, 1, 2].map((a) => x[3 * i2 + a]! - x[3 * i0 + a]!),
+    m1 = [0, 1, 2].map((a) => n[3 * i1 + a]! - n[3 * i0 + a]!),
+    m2 = [0, 1, 2].map((a) => n[3 * i2 + a]! - n[3 * i0 + a]!),
+    normalAt = (u: number, w: number): number[] => [0, 1, 2].map((a) => n[3 * i0 + a]! + u * m1[a]! + w * m2[a]!);
+  let u = start[1]!,
+    w = start[2]!,
+    m = normalAt(u, w),
+    d =
+      [0, 1, 2].reduce((sum, a) => sum + (p[a]! - x[3 * i0 + a]! - u * e1[a]! - w * e2[a]!) * m[a]!, 0) /
+      Math.max(TINY, m[0]! ** 2 + m[1]! ** 2 + m[2]! ** 2);
+  // Unknowns u, w and d with the normal left unnormalized: F = x0 + u e1 + w e2 + d m(u, w) - p.
+  const jac = new Float64Array(9);
+  for (let iter = 0; iter < 12; iter++) {
+    m = normalAt(u, w);
+    const r = [0, 1, 2].map((a) => x[3 * i0 + a]! + u * e1[a]! + w * e2[a]! + d * m[a]! - p[a]!);
+    if (Math.hypot(r[0]!, r[1]!, r[2]!) < 1e-9) break;
+    for (let a = 0; a < 3; a++) {
+      jac[a] = e1[a]! + d * m1[a]!;
+      jac[3 + a] = e2[a]! + d * m2[a]!;
+      jac[6 + a] = m[a]!;
+    }
+    const step = solve3(jac, r[0]!, r[1]!, r[2]!);
+    if (!step) return null;
+    u -= step[0];
+    w -= step[1];
+    d -= step[2];
+  }
+  m = normalAt(u, w);
+  const ml = Math.hypot(m[0]!, m[1]!, m[2]!),
+    miss = Math.hypot(...[0, 1, 2].map((a) => x[3 * i0 + a]! + u * e1[a]! + w * e2[a]! + d * m[a]! - p[a]!));
+  if (!(ml > TINY) || !(miss < 1e-6) || u < -0.01 || w < -0.01 || u + w > 1.01) return null;
+  if ((m[0]! * faceNormal[0]! + m[1]! * faceNormal[1]! + m[2]! * faceNormal[2]!) / ml <= 0.2) return null;
+  return [1 - u - w, u, w, d * ml];
+}
+
 function solve3(m: ArrayLike<number>, rx: number, ry: number, rz: number): [number, number, number] | null {
   const [a, b, c, d, e, f, g, h, i] = [m[0]!, m[3]!, m[6]!, m[1]!, m[4]!, m[7]!, m[2]!, m[5]!, m[8]!],
     det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
@@ -1210,11 +1263,65 @@ export class GarmentCloth {
       };
       const bind = (v: number, candidates: Iterable<number>): void => {
         const p = [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!],
-          [best, , bestB] = closest(p, candidates);
+          [best, bestD, bestB] = closest(p, candidates);
         if (best < 0) return;
         embedTri[v] = best;
         embedBary.set(bestB, 3 * v);
         const [i0, i1, i2] = [triangles[3 * best]!, triangles[3 * best + 1]!, triangles[3 * best + 2]!];
+        // Projected along the cloth's interpolated normal field (KB-CLOTH-WAIST1): the place on the triangle whose smooth
+        // normal passes through the vertex, so the vertex rides at a distance along that normal alone. Its offset solved
+        // instead from the closest point, in a basis whose smooth normal leans up to 78 degrees off the triangle, has
+        // in-plane parts of several centimetres that cancel only at rest, and a bending cloth threw it 4 to 10 cm.
+        // Where the normal field through the vertex leaves the closest triangle, it is sought on the others around the
+        // vertex's region within 3 times its distance (and 1 cm), the one nearest along its normal kept.
+        const reach = 3 * Math.sqrt(bestD) + 0.01;
+        let along = projectAlong(
+          p,
+          restSim,
+          restNormals,
+          i0,
+          i1,
+          i2,
+          bestB,
+          restFrames.subarray(9 * best + 6, 9 * best + 9),
+        );
+        if (!along)
+          for (const t of new Set(candidates)) {
+            if (t === best) continue;
+            const a = triangles[3 * t]!,
+              b = triangles[3 * t + 1]!,
+              c = triangles[3 * t + 2]!,
+              start = closestBarycentric(p, restSim, a, b, c);
+            let gap = 0;
+            for (let k = 0; k < 3; k++)
+              gap +=
+                (p[k]! -
+                  start[0] * restSim[3 * a + k]! -
+                  start[1] * restSim[3 * b + k]! -
+                  start[2] * restSim[3 * c + k]!) **
+                2;
+            if (gap > reach * reach) continue;
+            const found = projectAlong(
+              p,
+              restSim,
+              restNormals,
+              a,
+              b,
+              c,
+              start,
+              restFrames.subarray(9 * t + 6, 9 * t + 9),
+            );
+            if (found && (!along || Math.abs(found[3]) < Math.abs(along[3]))) {
+              along = found;
+              embedTri[v] = t;
+            }
+          }
+        if (along) {
+          embedBary.set(along.slice(0, 3), 3 * v);
+          embedOffset.set([0, 0, along[3]], 3 * v);
+          embedSmooth[v] = 1;
+          return;
+        }
         let nx = 0,
           ny = 0,
           nz = 0;

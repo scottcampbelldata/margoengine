@@ -13359,7 +13359,9 @@ the dual of the partition: every mesh triangle whose corners lie in three region
 a lapel over a chest or two panels that touch stay separate cloth. Each full-mesh vertex rides the closest point of a
 cloth triangle around its region (Ericson's closest point on a triangle) with its offset in the basis of the triangle's
 first edge, its in-plane perpendicular and the interpolated vertex normal, as an attached wrinkle mesh rides its
-simulation mesh. The cloth is tied to the skeleton by max-distance and backstop constraints (the skinned cloth of
+simulation mesh. Since KB-CLOTH-WAIST1 the vertex is placed where the interpolated normal field passes through it
+(barycentric coordinates and a distance solved by Newton's method), so its offset lies along that normal alone and has no
+in-plane parts that cancel only at rest. The cloth is tied to the skeleton by max-distance and backstop constraints (the skinned cloth of
 `@margoengine/physics/soft`); a skirt's target is moved to the pelvis by its drop below the hip joints instead of the
 even weights across both thighs a Character Creator skirt carries, the cause KB-SKIN-SKIRT1 names, and kinematic
 capsules on the thighs and shins, sized by the distance nine tenths of the layer under lie within, take the legs' push. A settle damps
