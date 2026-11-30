@@ -383,6 +383,12 @@ test('removing an event gives its ground back; options and events are checked', 
   assert.throws(() => change.add({ kind: 'burn', ignition: [0, 0], severity: 2 }), RangeError);
   assert.throws(() => change.setTime(-1), RangeError);
   assert.throws(() => change.setLook({ glow: 101 }), RangeError);
+  // Crumbs run 0 to 2 (default 1) and land in the look uniform's free word after the grid's sides.
+  assert.equal(change.look.crumbs, 1);
+  change.setLook({ crumbs: 0 });
+  assert.equal(change.look.crumbs, 0);
+  assert.throws(() => change.setLook({ crumbs: 2.5 }), RangeError);
+  assert.throws(() => change.setLook({ crumbs: -0.1 }), RangeError);
   change.dispose();
   assert.throws(() => change.add({ kind: 'scour', center: [0, 0] }), /disposed/);
 });
@@ -408,6 +414,8 @@ test('settings rows: the shared shape, every row live, rain follows the weather 
   applyGroundChangeSettings(change, { 'wet.rain': null });
   assert.equal(heldFromWeather(change.look, 'rain'), false);
   assert.throws(() => applyGroundChangeSettings(change, { nope: 1 }), TypeError);
+  applyGroundChangeSettings(change, { 'soil.crumbs': 0.5 });
+  assert.equal(change.look.crumbs, 0.5);
   assert.throws(() => applyGroundChangeSettings(change, { 'lava.glow': 1000 }), RangeError);
 });
 

@@ -1660,7 +1660,9 @@ engine.start();
     with the head running `rate`, its length to breadth from the wind; char whitens to ash by e every `ashing` seconds.
 - Look (all live, `setLook` or the rows of `@margoengine/terrain/ground-change-settings`): `soil`, `mud`, `ash`,
   `char`, `ashen` and `lava` colours, `glow` 12, `cracks` 0.7, `crackSize` 0.8 m, `wetDarkening` 0.55, `wetGloss` 0.5,
-  and `rain` (null: a `WeatherDrive` writes the weather's rain; a number holds it).
+  `crumbs` 1 (0 to 2: two octaves of value noise, about 0.6 m and 0.2 m across, vary fresh soil's and mud's brightness
+  by up to 22 % and 12 % times this and tilt their surface into crumbs up to about 2 cm high, so cut ground does not
+  read as one flat colour up close; 0 for an even colour), and `rain` (null: a `WeatherDrive` writes the weather's rain; a number holds it).
 - Time: frames add their delta, or `clock` returns a shot's time, or `setTime(t)`; `advanceTime(delta)` is the clock
   step `seek` from `@margoengine/cutscene/seek` replays. Pass `shadows` so a cached still shadow map re-renders when the
   ground moves.

@@ -71,6 +71,16 @@ export const GROUND_CHANGE_SETTINGS: readonly GroundSetting[] = [
     'How much a cooling flow glows only through the cracks of its crust: 0 evenly, 1 cracks only.',
   ),
   n('lava.crackSize', 'lava', 0.8, 0.05, 100, 0.05, 'm', 'Width of the crust plates between the glowing cracks.'),
+  n(
+    'soil.crumbs',
+    'colors',
+    1,
+    0,
+    2,
+    0.05,
+    '',
+    'Metre-scale crumbs in fresh soil and mud: 0 an even colour, 1 the default, 2 twice as broken.',
+  ),
   n('wet.darkening', 'wet', 0.55, 0, 1, 0.01, '', 'Albedo of fully wet mud, soil or ash (1 is no darkening).'),
   n('wet.gloss', 'wet', 0.5, 0, 1, 0.01, '', 'Share by which wet ground is smoother (shinier).'),
   {
@@ -100,6 +110,7 @@ export function groundChangeSettingDefaults(): Record<string, GroundSettingValue
 }
 const KEYS: Record<string, keyof GroundLook> = {
   'soil.color': 'soil',
+  'soil.crumbs': 'crumbs',
   'mud.color': 'mud',
   'ash.color': 'ash',
   'char.color': 'char',

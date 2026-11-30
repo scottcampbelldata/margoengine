@@ -36,6 +36,7 @@ import { loadGLTF, type Model } from '@margoengine/gltf';
 import { textured } from '@margoengine/gltf/textured';
 import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
+import { ContactShadows } from '@margoengine/post/contact-shadows';
 import { DOF } from '@margoengine/dof';
 import { FAULD_BLASTS, fauldDig, fauldGypsum } from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
@@ -417,6 +418,29 @@ function dustFootprint(mass: readonly number[], columns: number, rows: number): 
 }
 
 /** Film seconds after the blast at which the 1944 crater is shown: long settled (an hour). */
+/**
+ * The models the 1944 places draw the blast's rock with, under the asset library: the thrown mudstone (rock_07's rough
+ * variant, examples/assets/blender-library/fauld/rough_rock.py), the store's gypsum (bake_gypsum.py) and the spoil's clods
+ * of wet marl (bake_clods.py). Each is a textured mesh with a normal map; `fauldRequireTextured` refuses one that is not.
+ */
+export const FAULD_ROCK_MODELS = Object.freeze({
+  mudstone: 'big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf',
+  gypsum: Object.freeze([1, 2, 3, 4].map((n) => `margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
+  clods: Object.freeze([1, 2, 3, 4, 5].map((n) => `margo-library/fauld/clods/clod_${n}.gltf`)),
+});
+
+/**
+ * Throws unless every primitive of the loaded model `model` (from `file`) has a base colour map and a normal map: a
+ * block or clod drawn without them reads as a flat-shaded slab at film distance.
+ */
+export function fauldRequireTextured(model: object, file: string): void {
+  const primitives = (model as { primitives?: { material?: { maps?: readonly unknown[] } }[] }).primitives ?? [];
+  if (!primitives.length || primitives.some((p) => !p.material?.maps?.[0] || !p.material.maps[2]))
+    throw new TypeError(
+      `fauld: ${file} has a primitive without a base colour map or a normal map; draw the blast's rock with a textured model (FAULD_ROCK_MODELS).`,
+    );
+}
+
 /** Clods the 1944 crater's spoil is drawn with at most (the largest first): its fragments from 0.25 m, broken in half. */
 const FAULD_SPOIL_CLODS = 60000;
 const FAULD_SETTLED = 3600;
@@ -617,6 +641,10 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       );
     disposers.push(() => preset.dispose());
     preset.post.addEffect(new GTAO({ radius: 2, slices: 3, steps: 8 }), 0);
+    // Contact shadows: the shadow map's first cascade reaches about 61 m in texels of about 3 cm and its receivers sit
+    // a few texels toward the light, so the last centimetres under a block or clod lie lit; a short screen-space march
+    // toward the sun (half a metre, the clods' height) closes them, so thrown rock sits on the ground, not above it.
+    preset.post.addEffect(new ContactShadows({ distance: 0.5, thickness: 0.3, strength: 0.6 }), 1);
     // A real lens, never a pinhole: the film's f-stop and focus on the film pipeline's Super 35 filmback.
     const stop = settings.lens?.stop ?? 8,
       focusDistance = settings.lens?.focusDistance ?? 1000;
@@ -751,11 +779,14 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           import('@margoengine/gltf/pbr'),
           import('@margoengine/gltf/pbr-instancing'),
         ]),
-        open = (file: string) => loadPBR(engine, join(library, file), signal ? { signal } : {}),
+        open = async (file: string) => {
+          const model = await loadPBR(engine, join(library, file), signal ? { signal } : {});
+          fauldRequireTextured(model, file);
+          return model;
+        },
         [rock, ...gypsums] = await Promise.all([
-          // rock_07's rough mudstone variant (examples/assets/blender-library/fauld/rough_rock.py): the scan alone is glossy.
-          open('big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf'),
-          ...[1, 2, 3, 4].map((n) => open(`margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
+          open(FAULD_ROCK_MODELS.mudstone),
+          ...FAULD_ROCK_MODELS.gypsum.map(open),
         ]),
         white = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [{ block, i }] : [])),
         brown = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [] : [{ block, i }])),
@@ -797,22 +828,43 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       if (dig.spoil) {
         // The clods are the ground they were thrown from: its cover's colour where each cell's spoil left it (the cut
         // soil the crater event lays over its bowl, GroundChange's `soil`), the red-brown mudstone where it has none.
-        // A near-white gypsum model takes the tint truly, where rock_07's dark scan cannot (as the gypsum blocks above).
-        const [{ drawSpoil }, clod] = await Promise.all([
+        // The clods are five baked lumps of wet marl (bake_clods.py), light and nearly neutral so the tint reads true (their
+        // base colour's mean, about 0.9, is divided back out), dealt round in turn.
+        const [{ drawSpoil }, ...variants] = await Promise.all([
             import('@margoengine/vfx/debris'),
-            open('margo-library/fauld/crater/crater_gypsum_1.gltf'),
+            ...FAULD_ROCK_MODELS.clods.map(open),
           ]),
-          clods = new PBRInstances(FAULD_SPOIL_CLODS),
+          per = Math.ceil(FAULD_SPOIL_CLODS / variants.length),
+          sets = variants.map((model) => {
+            const set = new PBRInstances(per);
+            for (const p of (model as unknown as { primitives: { instances?: unknown }[] }).primitives)
+              p.instances = set;
+            disposers.push(() => (model as unknown as { dispose(): void }).dispose());
+            return set;
+          }),
+          k = sets.length,
+          clods = {
+            capacity: per * k,
+            get count() {
+              return sets.reduce((sum, set) => sum + set.count, 0);
+            },
+            set count(n: number) {
+              sets.forEach((set, j) => (set.count = Math.max(0, Math.ceil((n - j) / k))));
+            },
+            setMatrixAt: (i: number, m: ArrayLike<number>) =>
+              sets[i % k]!.setMatrixAt(Math.floor(i / k), m as Float32Array),
+            setColorAt: (i: number, c: ArrayLike<number>) =>
+              sets[i % k]!.setColorAt(Math.floor(i / k), Array.from(c) as never),
+          },
           soil = change.look.soil,
-          mudstone = [0.36, 0.2, 0.14];
-        for (const p of (clod as unknown as { primitives: { instances?: unknown }[] }).primitives) p.instances = clods;
-        disposers.push(() => (clod as unknown as { dispose(): void }).dispose());
+          mudstone = [0.36, 0.2, 0.14],
+          albedo = 0.9;
         drawSpoil(clods, dig.spoil, {
           height,
-          meshSize: 1.25,
+          meshSize: 1.1,
           color: (x, z) => {
             const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
-            return [0, 1, 2].map((k) => share * soil[k]! + (1 - share) * mudstone[k]!);
+            return [0, 1, 2].map((j) => Math.min(1, (share * soil[j]! + (1 - share) * mudstone[j]!) / albedo));
           },
           seed: 1944,
         });

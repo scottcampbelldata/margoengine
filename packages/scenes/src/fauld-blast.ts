@@ -43,6 +43,7 @@ export {
 import {
   attachFauldWorld,
   FAULD_PLACES,
+  FAULD_ROCK_MODELS,
   FAULD_THROWN_SOIL,
   type FauldWorld,
   type FauldWorldSettings,
@@ -396,7 +397,7 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     const model = await loadGLTF(
         engine,
         // The rough mudstone variant of rock_07 (examples/assets/blender-library/fauld/rough_rock.py): the scan alone is glossy.
-        `${settings.library ?? '/asset-library/'}big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf`,
+        `${settings.library ?? '/asset-library/'}${FAULD_ROCK_MODELS.mudstone}`,
         settings.signal ? { signal: settings.signal } : {},
       ),
       pieces = settings.rocks ?? 600,

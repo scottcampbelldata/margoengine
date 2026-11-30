@@ -48,6 +48,12 @@ export const FAULD_PLACES: Readonly<{
 
 export const FAULD_PLANT_MODELS: Readonly<Record<string, string>>;
 
+export const FAULD_ROCK_MODELS: Readonly<{
+    mudstone: "big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf";
+    gypsum: readonly string[];
+    clods: readonly string[];
+}>;
+
 export const FAULD_SIZE = 6400;
 
 export const FAULD_SLOTS: Readonly<{
@@ -148,6 +154,8 @@ export type FauldSky = 'dawn' | 'lowSun' | 'overcast' | 'grey' | 'dusk' | 'night
 export function attach(engine: EngineKernel, settings?: FauldCountrysideSettings): Promise<FauldWorld>;
 
 export function fauldDem(meta: FauldDemMeta, data: Float32Array): (easting: number, northing: number) => number;
+
+export function fauldRequireTextured(model: object, file: string): void;
 
 export function layFauldGround(options: FauldGroundOptions): Promise<FauldGround>;
 

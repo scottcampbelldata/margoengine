@@ -85,6 +85,12 @@ export interface GroundLook {
   /** Share by which wet ground is smoother, 0 to 1. Default 0.5. */
   wetGloss?: number;
   /**
+   * Crumbs in fresh soil and mud at metre scale, 0 (an even colour) to 2: two octaves of value noise, about 0.6 m and
+   * 0.2 m across, vary the cover's brightness by up to 22 % and 12 % times this and tilt its surface into crumbs up to
+   * about 2 cm high, so freshly cut ground does not read as one flat colour up close. Default 1.
+   */
+  crumbs?: number;
+  /**
    * Wetness of all cut soil, mud and ash from rain, 0 to 1, or null to follow the weather (a `WeatherDrive` writes its
    * rain here). Default null (dry until a weather drives it).
    */
@@ -151,6 +157,7 @@ const LOOK = {
   crackSize: 0.8,
   wetDarkening: 0.55,
   wetGloss: 0.5,
+  crumbs: 1,
   rain: null,
 } as const;
 /** The look every option takes when left out. */
@@ -171,6 +178,8 @@ function checkLook(look: GroundLook): void {
     if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1))
       throw new RangeError(`Invalid ground change ${k}; give a number from 0 to 1.`);
   }
+  if (look.crumbs !== undefined && !(typeof look.crumbs === 'number' && look.crumbs >= 0 && look.crumbs <= 2))
+    throw new RangeError('Invalid ground change crumbs; give a number from 0 to 2.');
   if (look.glow !== undefined && !(typeof look.glow === 'number' && look.glow >= 0 && look.glow <= 100))
     throw new RangeError('Invalid ground change glow; give a number from 0 to 100.');
   if (
@@ -1116,14 +1125,23 @@ fn groundSlope${s}(c:vec2i)->vec2f {
  let n=vec2i(groundLook${s}[7].xy);let step=frame.map.zw/vec2f(n);let lo=max(c-1,vec2i(0));let hi=min(c+1,n);
  return vec2f((groundDelta${s}(vec2i(hi.x,c.y))-groundDelta${s}(vec2i(lo.x,c.y)))/(f32(hi.x-lo.x)*step.x),(groundDelta${s}(vec2i(c.x,hi.y))-groundDelta${s}(vec2i(c.x,lo.y)))/(f32(hi.y-lo.y)*step.y));
 }
+// Fresh soil's and mud's crumbs: two octaves of value noise, about 0.6 m and 0.2 m across (brightness), and their
+// heights, up to about 2 cm (slope for the normal).
+fn groundCrumb${s}(q:vec2f,k:f32)->f32 {
+ return 1.0+k*(0.22*(terrainNoise(q*1.7).x*2.0-1.0)+0.12*(terrainNoise(q*5.3+vec2f(3.1)).x*2.0-1.0));
+}
+fn groundCrumbSlope${s}(q:vec2f,k:f32)->vec2f {
+ return k*(0.012*1.7*terrainNoise(q*1.7).yz+0.006*5.3*terrainNoise(q*5.3+vec2f(3.1)).yz);
+}
 fn groundShade${s}(p:vec3f,color:vec3f)->vec3f {
  let L=groundLook${s};let uv=(p.xz-frame.map.xy)/frame.map.zw;
  if(any(uv<vec2f(0))||any(uv>vec2f(1))){return color;}
  let f=uv*L[7].xy;let a=groundTexel${s}(f,0);let st=groundTexel${s}(f,1);
- var c=mix(color,L[0].rgb,st.b);
+ let crumb=groundCrumb${s}(p.xz,L[7].z);
+ var c=mix(color,L[0].rgb*crumb,st.b);
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
- c=mix(c,L[1].rgb,a.r);
+ c=mix(c,L[1].rgb*crumb,a.r);
  c=mix(c,L[5].rgb,a.a);
  let wet=max(st.g,L[0].w*clamp(st.b+a.r+a.g,0.0,1.0));
  c*=mix(1.0,L[1].w,wet);
@@ -1143,7 +1161,10 @@ fn groundTilt${s}(i:Output)->Output {
  var j=i;if(frame.offset.w<0.5){return j;}
  let uv=(i.position.xz-frame.map.xy)/frame.map.zw;if(any(uv<vec2f(0))||any(uv>vec2f(1))){return j;}
  let f=uv*groundLook${s}[7].xy;let lo=vec2i(floor(f));let w=f-floor(f);
- let g=mix(mix(groundSlope${s}(lo),groundSlope${s}(lo+vec2i(1,0)),w.x),mix(groundSlope${s}(lo+vec2i(0,1)),groundSlope${s}(lo+vec2i(1,1)),w.x),w.y);
+ var g=mix(mix(groundSlope${s}(lo),groundSlope${s}(lo+vec2i(1,0)),w.x),mix(groundSlope${s}(lo+vec2i(0,1)),groundSlope${s}(lo+vec2i(1,1)),w.x),w.y);
+ // Crumbs where fresh soil or mud lies.
+ let cover=max(groundTexel${s}(f,1).b,groundTexel${s}(f,0).r);
+ if(cover>0.0){g+=cover*groundCrumbSlope${s}(i.position.xz,groundLook${s}[7].z);}
  if(g.x==0.0&&g.y==0.0){return j;}
  let n=normalize(i.normal);let ny=max(n.y,1e-4);let h=vec2f(-n.x/ny+g.x,-n.z/ny+g.y);
  j.normal=normalize(vec3f(-h.x,1.0,-h.y));return j;
@@ -1191,7 +1212,7 @@ fn groundTilt${s}(i:Output)->Output {
       this.size[1],
       this.sides[0] - 1,
       this.sides[1] - 1,
-      0,
+      l.crumbs,
       0,
     ];
     let same = !this.#lookDirty;
@@ -1224,14 +1245,18 @@ fn groundTexel${s}(t:texture_2d<f32>,f:vec2f)->vec4f {
  let n=vec2i(groundLook${s}[7].xy);let lo=vec2i(floor(f));let hi=min(lo+1,n);let w=f-floor(f);
  return mix(mix(textureLoad(t,lo,0),textureLoad(t,vec2i(hi.x,lo.y),0),w.x),mix(textureLoad(t,vec2i(lo.x,hi.y),0),textureLoad(t,hi,0),w.x),w.y);
 }
+fn groundCrumb${s}(q:vec2f,k:f32)->f32 {
+ return 1.0+k*(0.22*(terrainNoise(q*1.7).x*2.0-1.0)+0.12*(terrainNoise(q*5.3+vec2f(3.1)).x*2.0-1.0));
+}
 fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
  let L=groundLook${s};let g=L[6];let uv=(p.xz-g.xy)/g.zw;
  if(any(uv<vec2f(0))||any(uv>vec2f(1))){return vec4f(color,rough);}
  let f=uv*L[7].xy;let a=groundTexel${s}(groundSurface${s},f);let st=groundTexel${s}(groundState${s},f);
- var c=mix(color,L[0].rgb,st.b);
+ let crumb=groundCrumb${s}(p.xz,L[7].z);
+ var c=mix(color,L[0].rgb*crumb,st.b);
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
- c=mix(c,L[1].rgb,a.r);
+ c=mix(c,L[1].rgb*crumb,a.r);
  c=mix(c,L[5].rgb,a.a);
  let wet=max(st.g,L[0].w*clamp(st.b+a.r+a.g,0.0,1.0));
  c*=mix(1.0,L[1].w,wet);

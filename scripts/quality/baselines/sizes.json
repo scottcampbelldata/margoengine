@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25560130,
+  "total": 25561534,
   "history": [
     {
       "date": "2026-10-24",
@@ -17554,6 +17554,30 @@
       "commit": "pending",
       "reason": "physics/hydraulics: pipeTransient's valve becomes an orifice whose flow follows the head, with a full-bore ball valve's measured opening (ballValveOpening) and its cavity solve, and the unsteady friction keeps its whole weight: 9,418 to 9,896 B gzip on the Mac build, ceiling 9,701 to 10,193 B (measured + max(3%, 256 B)). The valve is the transient's boundary and shares its loop; a split entry would load the loop twice.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "terrain/ground-change 17,380 to 17,759 B gzip budget: the cover's metre-scale crumbs (look crumbs, two octaves of value noise for the soil and mud colours and their analytic slope for the normal, in both the terrain and the mesh shader copies), which belong to the shader patch the entry builds; a split would duplicate the patch. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 20,402 to 20,734 B gzip budget: Fauld's spoil as five baked marl clods with the textured-model guard, a half-metre contact shadow (post/contact-shadows, loaded with the scene's other post passes) and the rock model table shared by the blast and the 1944 places (budgets measured on the rebased tree, including other lanes' landings since the last row). A split would load the clods and their guard behind another import() from the entry that places them. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 13,271 to 13,625 B gzip budget: Fauld's spoil as five baked marl clods with the textured-model guard, a half-metre contact shadow (post/contact-shadows, loaded with the scene's other post passes) and the rock model table shared by the blast and the 1944 places (budgets measured on the rebased tree, including other lanes' landings since the last row). A split would load the clods and their guard behind another import() from the entry that places them. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 13,204 to 13,543 B gzip budget: Fauld's spoil as five baked marl clods with the textured-model guard, a half-metre contact shadow (post/contact-shadows, loaded with the scene's other post passes) and the rock model table shared by the blast and the 1944 places (budgets measured on the rebased tree, including other lanes' landings since the last row). A split would load the clods and their guard behind another import() from the entry that places them. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18800,9 +18824,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 20402,
-    "@margoengine/scenes/fauld-countryside": 13271,
-    "@margoengine/scenes/fauld-crater": 13204,
+    "@margoengine/scenes/fauld-blast": 20734,
+    "@margoengine/scenes/fauld-countryside": 13625,
+    "@margoengine/scenes/fauld-crater": 13543,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,
@@ -19059,7 +19083,7 @@
     "@margoengine/terrain/elevation": 3719,
     "@margoengine/terrain/far": 3798,
     "@margoengine/terrain/furrows": 2855,
-    "@margoengine/terrain/ground-change": 17380,
+    "@margoengine/terrain/ground-change": 17759,
     "@margoengine/terrain/ground-change-settings": 2159,
     "@margoengine/terrain/ground-contact": 3564,
     "@margoengine/terrain/ground-contact-settings": 1438,

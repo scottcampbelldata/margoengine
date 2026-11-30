@@ -310,11 +310,20 @@ blanket's rays, drawn by the terrain's GroundChange, cameras and props standing 
 hollow today (`era: 'today'`) stamped into the terrain from its model's heights. The blocks it threw lie where they came
 to rest, half buried: one in five the store's white gypsum (`fauldGypsum`), drawn with the library's four gypsum blocks
 scaled to each (white alabaster with thin marl partings, baked onto them by
-`examples/assets/blender-library/fauld/bake_gypsum.py`), the rest red-brown mudstone as rock_07. In 1944 the clipmap has
+`examples/assets/blender-library/fauld/bake_gypsum.py`), the rest red-brown mudstone as rock_07's rough variant. The
+spoil's clods are five baked lumps of wet marl (`examples/assets/blender-library/fauld/bake_clods.py`: a displaced
+lump with crumbled edges and pitted faces, baked to base colour, normal and roughness maps on about two thousand
+triangles), dealt round in turn and tinted by the ground each was thrown from. `FAULD_ROCK_MODELS` names every rock
+model, and `fauldRequireTextured` refuses one whose primitives lack a base colour or normal map, so no block or clod
+draws as a bare slab. A short screen-space contact shadow (`ContactShadows` of `@margoengine/post`, half a metre toward
+the sun) seats them on the ground where the shadow map's texels miss the last centimetres. In 1944 the clipmap has
 twice its default vertices, so the rim seen from the bowl is not cut into straight segments. Every 1944 shot is
 sight-checked by `tools/shot/fauld-shots.mjs` over this dug ground, its landed blocks and the plants its covers leave.
 fr062 starts inside the bowl, looking across its floor to the far wall. fr065 starts at the nearest gypsum block of
-about a tonne. Both then go through the normal search. In 1944 the column's sand lies on the
+about a tonne alone in its field (no block within 15 m and fewer than one spoil clod its size expected there), from
+its far side from the crater, aimed so the horizon crosses the frame's upper third. The generator finds its shot list,
+asset library and height grid from a worktree too (`tools/shot/fauld-paths.mjs`: the flag, else `FAULD_SHOT_LIST`,
+`FAULD_LIBRARY` or `FAULD_DEM`, else this checkout's or the main checkout's `private/` folder). Both then go through the normal search. In 1944 the column's sand lies on the
 fields as well, grey where it is thick (the terrain's `fall` event):
 - The lofted mass is graded by the Mercia Mudstone's measured grading into four sand classes, 0.06 to 4 mm
   (`FAULD_SAND`).

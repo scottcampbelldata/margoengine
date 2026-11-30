@@ -8,7 +8,7 @@
 //   node tools/shot/fauld-dustfall.mjs [--grains=sand|fines] [--minutes=30] [--at=<minutes>] [--dem=<grid .f32>]
 //   (build:packages first; the asset library)
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fauldPath } from './fauld-paths.mjs';
 import { FAULD_CENTRE, layFauldGround } from '../../packages/scenes/dist/fauld-countryside.js';
 import { FAULD_BLASTS, FAULD_WIND, fauldExplosion } from '../../packages/scenes/dist/fauld-blast.js';
 
@@ -19,10 +19,7 @@ const fines = arg('grains', 'sand') === 'fines',
   at = Number(arg('at', fines ? 60 : minutes)),
   file = fines ? 'fauld-dustfall-fines-grid' : 'fauld-dustfall-grid',
   name = fines ? 'FAULD_DUSTFALL_FINES_GRID' : 'FAULD_DUSTFALL_GRID',
-  demPath = arg(
-    'dem',
-    fileURLToPath(new URL('../../../../Assets/blender-library/dem/os-terrain-50/fauld_sk12_sk23.f32', import.meta.url)),
-  );
+  demPath = fauldPath('dem', arg('dem'));
 if (!(minutes > 0 && minutes <= 480)) throw new RangeError(`--minutes is 0 to 480; got ${minutes}.`);
 if (!(at > 0 && at <= minutes && Number.isInteger(at)))
   throw new RangeError(`--at is whole minutes 1 to --minutes; got ${at}.`);

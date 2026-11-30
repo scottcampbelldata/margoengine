@@ -188,6 +188,7 @@ interface GroundLook {
     crackSize?: number;
     wetDarkening?: number;
     wetGloss?: number;
+    crumbs?: number;
     rain?: number | null;
 }
 

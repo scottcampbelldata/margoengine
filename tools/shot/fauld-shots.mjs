@@ -15,10 +15,9 @@
 // its subject stops the generator. tools/shot/fauld-sight.json records each row's distance, turn, lift and measures
 // (build:packages first; the asset library).
 // It also writes packages/scenes/test/fauld-blast-ground.json: the OS Terrain 50 ground under every blast camera key
-// (--dem=<grid .f32>, default the asset library's dem/os-terrain-50/fauld_sk12_sk23.f32 beside the Projects folder),
+// (--dem=<grid .f32>; fauld-paths.mjs finds it and the shot list and library from a worktree too),
 // which the scenes test reads to keep each blast camera clear under the cloud deck (the grid is not in the repository).
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { FAULD_CENTRE, FAULD_SIZE } from '../../packages/scenes/dist/fauld-countryside.js';
 import {
   FAULD_BLASTS,
@@ -29,10 +28,11 @@ import {
 } from '../../packages/scenes/dist/fauld-blast.js';
 import { BlastCloud, buriedVent } from '../../packages/weather/dist/eruption.js';
 import { clearestShot } from '../../packages/cameras/dist/clearance.js';
+import { fauldPath } from './fauld-paths.mjs';
 import { fauldSight } from './fauld-sight.mjs';
 
 const arg = (n, d) => process.argv.find((a) => a.startsWith(`--${n}=`))?.slice(n.length + 3) ?? d;
-const csv = readFileSync(arg('csv', '../channel-films/Docs/fauld-shot-list-recut.csv'), 'utf8');
+const csv = readFileSync(fauldPath('csv', arg('csv')), 'utf8');
 const parse = (text) => {
   const rows = [];
   let row = [],
@@ -225,10 +225,7 @@ const hash = (s) => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777
 const round = (v) => v.map((x) => Math.round(x * 1000) / 1000);
 // The OS Terrain 50 grid (float32 metres, row 0 the northmost; its .json gives the size and corner), bilinear between
 // sample centres like loadDem of fauld-world.ts.
-const demPath = arg(
-  'dem',
-  fileURLToPath(new URL('../../../../Assets/dem/os-terrain-50/fauld_sk12_sk23.f32', import.meta.url)),
-);
+const demPath = fauldPath('dem', arg('dem'));
 const demMeta = JSON.parse(readFileSync(demPath.replace(/\.f32$/, '.json'), 'utf8')),
   demBytes = readFileSync(demPath),
   dem = new Float32Array(demBytes.buffer, demBytes.byteOffset, demBytes.length / 4);
@@ -260,7 +257,7 @@ const half = FAULD_SIZE / 2,
 // of @margoengine/cameras/clearance): each row's own place first, then turned about its subject, then lifted, the least
 // that clears the lens, the foreground and the ground between (--library=<asset library>).
 const sight = fauldSight({
-  library: arg('library', fileURLToPath(new URL('../../../../Assets/blender-library', import.meta.url))),
+  library: fauldPath('library', arg('library')),
   dem: demPath,
 });
 // How tall each subject stands, metres.
@@ -299,6 +296,18 @@ const WOODED = { subject: 0.2, near: 0.2, foreground: 0.25, centre: 0.15 };
 // dug ground (fauld-sight.mjs's dugGround) as for any row.
 let dug;
 const dig = async () => (dug ??= await fauldDig(FAULD_BLASTS, 9.80665, { height: (await sight('before')).ground }));
+// The spoil clods at least `size` m across expected per m^2 at [x, z] (the spoil grid's cell there; each fragment
+// breaks into eight clods of half its size, @margoengine/vfx/debris drawSpoil's default breakup).
+const spoilClods = (spoil, [x, z], size) => {
+  if (!spoil) return 0;
+  const c = Math.floor((x - spoil.origin[0]) / spoil.cell),
+    r = Math.floor((z - spoil.origin[1]) / spoil.cell),
+    bins = spoil.sizes.length - 1;
+  if (c < 0 || r < 0 || c >= spoil.columns || r >= spoil.rows) return 0;
+  let n = 0;
+  for (let b = 0; b < bins; b++) if (spoil.sizes[b] * 0.5 >= size) n += 8 * spoil.counts[(c + r * spoil.columns) * bins + b];
+  return n / spoil.cell ** 2;
+};
 const REAL = {
   // Inside the bowl: from 2 m over its floor 40 m short of the centre, across the floor to its far wall at 0.725 of its
   // radius beyond, the wall rising to the rim and the sky over it.
@@ -330,13 +339,16 @@ const REAL = {
       },
       blocks = d.landed
         .map((b, i) => ({ ...b, gypsum: fauldGypsum(i) }))
-        // Alone in its field, as the shot list has it: no other block within 15 m.
+        // Alone in its field, as the shot list has it: no other block within 15 m, and fewer than one spoil clod as big
+        // as the block expected there (the ejecta blanket near the crater lies thick with clods of 1.4 m and more, which
+        // bury a tonne block from sight).
         .filter(
           (b) =>
             b.gypsum &&
             b.diameter >= 0.7 &&
             b.diameter <= 1.3 &&
-            d.landed.every((o) => o.at === b.at || Math.hypot(o.at[0] - b.at[0], o.at[1] - b.at[1]) > 15),
+            d.landed.every((o) => o.at === b.at || Math.hypot(o.at[0] - b.at[0], o.at[1] - b.at[1]) > 15) &&
+            spoilClods(d.spoil, b.at, b.diameter) * Math.PI * 15 ** 2 < 1,
         )
         .sort((a, b) => Math.hypot(a.at[0] - cx, a.at[1] - cz) - Math.hypot(b.at[0] - cx, b.at[1] - cz));
     for (const block of blocks) {
@@ -354,8 +366,10 @@ const REAL = {
         if (clear)
           return {
             target: [block.at[0], block.at[1]],
-            // The block's middle above the ground (half its height shows), from a low eye.
-            aim: 0.17 * block.diameter,
+            // From a low eye on the block's far side from the crater, looking back over it: aimed a third of the 28 mm
+            // lens's half height (tan 7/28 over 3) below the eye at the block's distance, so the level horizon, the
+            // crater wall and the sky over it, crosses the frame's upper third and the block sits in its lower half.
+            aim: 1.7 - (dist * (7 / 28)) / 3,
             bearing,
             dist,
             up: 1.7,

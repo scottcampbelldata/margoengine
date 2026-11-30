@@ -519,3 +519,26 @@ test("regression: the fields' albedo is measured, the soil wet at field capacity
     assert.ok(Math.abs(countryside.FAULD_THROWN_SOIL[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
   }
 });
+
+test('regression: every block and clod the 1944 places draw is a textured mesh with a normal map, never a bare slab', () => {
+  // The spoil's clods were drawn with the untextured crater_gypsum_1 model: flat-shaded tan slabs at 6 m (fr065).
+  const models = countryside.FAULD_ROCK_MODELS;
+  assert.ok(models.mudstone.endsWith('rock_07_mudstone.gltf'));
+  assert.equal(models.gypsum.length, 4);
+  assert.ok(models.gypsum.every((f) => f.endsWith('_textured.gltf')));
+  assert.equal(models.clods.length, 5);
+  assert.ok(
+    ![models.mudstone, ...models.gypsum, ...models.clods].includes('margo-library/fauld/crater/crater_gypsum_1.gltf'),
+  );
+  // The guard every loaded block and clod passes through refuses a primitive without its base colour or normal map.
+  const map = { index: 0 },
+    textured = { primitives: [{ material: { maps: [map, undefined, map] } }] };
+  assert.doesNotThrow(() => countryside.fauldRequireTextured(textured, 'clod'));
+  for (const bare of [
+    { primitives: [{ material: { maps: [] } }] },
+    { primitives: [{ material: { maps: [map] } }] },
+    { primitives: [{ material: { maps: [undefined, undefined, map] } }] },
+    { primitives: [] },
+  ])
+    assert.throws(() => countryside.fauldRequireTextured(bare, 'slab'), /without a base colour map or a normal map/);
+});
