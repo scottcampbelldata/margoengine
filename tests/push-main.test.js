@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { blockReason } from '../scripts/push-main.mjs';
@@ -126,4 +126,11 @@ test('a rebase that stops on a conflict reaches no push: rebase:main exits 1 and
   assert.equal(push.status, 1, push.stdout + push.stderr);
   assert.match(push.stderr, /push:main refused: a rebase is in progress/);
   assert.equal(git(origin, 'rev-parse', 'main'), before);
+});
+
+test('push:main runs check-kernel-stamps before it pushes, so kernel sources cannot land without the built kernel (KB-PHYS-REPLAYSTALE1)', () => {
+  const source = readFileSync(resolve(import.meta.dirname, '../scripts/push-main.mjs'), 'utf8');
+  const stamps = source.indexOf("here('check-kernel-stamps.mjs')");
+  assert.ok(stamps > 0, 'push-main.mjs does not run check-kernel-stamps.mjs');
+  assert.ok(stamps < source.indexOf("run('git', ['push'"), 'check-kernel-stamps.mjs must run before the push');
 });

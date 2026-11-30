@@ -1,6 +1,6 @@
 // `npm run push:main`: the one way a lane pushes to main. It refuses while a rebase, merge, cherry-pick or revert is
 // stopped, while any file is unmerged or holds a conflict marker, or when HEAD does not contain origin/main; then it
-// runs the quick pre-push checks (whitespace, banned terms of the changed files, mass deletion) and pushes HEAD to main.
+// runs the quick pre-push checks (whitespace, banned terms of the changed files, mass deletion, kernel stamps) and pushes HEAD to main.
 // Three lanes pushed from a stopped rebase on 2026-11-25; this makes that impossible rather than a rule to remember.
 // It also refuses an empty push and a commit email other than the noreply address, and after the push checks that
 // HEAD is on origin/main. A bare `git push` after `npm run rebase:main | tail -2 &&` once ran from a stopped rebase,
@@ -87,6 +87,8 @@ function main() {
   run('git', ['diff', '--check', 'origin/main...HEAD']);
   run(process.execPath, [here('check-banned-terms.mjs'), '--changed']);
   run(process.execPath, [here('check-mass-deletion.mjs')]);
+  // Kernel sources moved without the built kernel and replay fixture remade (0abfaa7eef, KB-PHYS-REPLAYSTALE1): under a second.
+  run(process.execPath, [here('check-kernel-stamps.mjs')]);
   const head = git(['rev-parse', 'HEAD']);
   run('git', ['push', 'origin', 'HEAD:main']);
   git(['fetch', '-q', 'origin', 'main']);
