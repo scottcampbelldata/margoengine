@@ -235,9 +235,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   darker, flatter blue than the near ones; the ground in every aerial (`rows-level`, `drive`, `warm`, `credit`) is one
   even orange-brown with fine grain and no scrub, stones or tyre tracks; `array`, under the panels, shows the slew drive
   and the boxes as plain grey and black shapes with no fasteners, labels or wear.
-- **Cause:** not traced. Suspects to prove: the hero rows and the instanced field rows draw the panel with different
-  materials or levels of detail (`examples/showcase-films` solar module and its scatter, then the owning package), the
-  ground material at aerial distance (`@margoengine/terrain`), and the tracker parts' models.
+- **Cause and fix, the island (2026-11-30):** the film drew the 12 hero trackers' modules as textured glass (the cell
+  map, clearcoat), frame and backsheet, and every field tracker's modules as one flat dark box each in another
+  material (`#324b67`), so the hero block stood out lighter with its grid. The field trackers now carry the same module
+  layers and materials through `createInstancedMesh` (`@margoengine/materials`); `warm`, `credit` and the 52 s aerial
+  show no island. Regression: `tests/showcase-film-stills.test.js`.
+- **Traced, the ground (2026-11-30):** `solar-landscape.js` gives the terrain one weight map of one texel (layer 0,
+  gravelly sand, everywhere) and fades the survey's aerial colour in only from 570 to 965 m out, so the whole field
+  stands on one tiled texture with no scrub, stones or tracks. Open: build the ground from the packages that place
+  ground cover and wear (`@margoengine/biomes`, decals), not one layer.
+- **Traced, the tracker parts:** the slew drive, motor and boxes under the panels are the film's own box and cylinder
+  primitives (`shop.box`, `shop.ring`), with no fasteners, labels or wear. Open: a modelled tracker drive from the
+  asset library (Blender, CC0), loaded like the film's other models.
 ### Open 2026-11-30: the timber-valley blowup's mid bounce reads over 100 percent: airlight taken out, 0.5 points left (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, tools/shot)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-blowup.json --once --seconds 1.1 --out <dir>` with
@@ -274,10 +283,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fog's density at 0 every sky pixel is unchanged (the difference starts at the terrain, y 252), so it is not the
   haze either. Owner: `@margoengine/sky`'s clear-sky radiance near the horizon at this sun, turbidity 2.8 and 3.3 km
   (or the film's grade, to rule out next with the tonemap's neutral settings).
-- **Cause:** the rest not yet traced; each is its own hunt. Likely owners, to be proven: the clear sky near the horizon
-  (above), the cloud shapes at 14 km scale and 54 steps
-  (`@margoengine/sky/volumetric-clouds`), the terrain's distant material filtering (`@margoengine/terrain`) and the
-  world's horizon ring (`@margoengine/biomes`).
+- **The grade, ruled out (2026-11-30):** `alpine` with the tonemap's `linear` curve, exposure 0 and contrast 1 shows
+  the same grey horizon (upper sky blue over red 1.79 linear, against 1.69 under the film's AgX grade).
+- **Cause and fix, the taupe horizon (2026-11-30):** the Preetham fit, the sky's default model. Evaluated on the CPU at
+  the film's sun (21 degrees up, turbidity 2.8) it draws the horizon at chromaticity x 0.33, y 0.345, blue over red
+  0.78 to 0.82, at 90 and 180 degrees from the sun alike, where a clear mountain sky is pale blue there. The film now
+  draws its sky with `model: 'bruneton'`: the same probe shows a blue sky down to a pale blue horizon and bluer far
+  ranges. Regression: `tests/showcase-film-stills.test.js`. The fit itself is filed as KB-SKY-PREETHAMHORIZON1.
+- **Traced, the far-slope grain (2026-11-30):** the rock and gravel materials' `detail` texture. `trees` with their
+  `detail` at 0 loses the regular pattern on the far slope (high-pass deviation of the slope 6.31 to 4.11 sRGB levels),
+  so the detail texture repeats unfaded at that distance. Open in the terrain material that draws `detail`
+  (`@margoengine/terrain` through `@margoengine/biomes`): fade or vary it with distance, with a regression test.
+- **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
+  far plain in `credit` (`@margoengine/biomes`' horizon ring).
+
+### Open 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
+
+- **Repro:** evaluate `preetham()` (`packages/sky/src/preetham.ts`) for a sun 21 degrees up, turbidity 2.8, at 0.5 and
+  3 degrees above the horizon: chromaticity x 0.326 to 0.329, y 0.341 to 0.345, linear RGB blue over red 0.78 to 0.82
+  at 90 and 180 degrees from the sun (0.42 toward it). Above the Treeline drew this as a taupe band between its clouds.
+- **Cause:** the published fit (Preetham, Shirley and Smits 1999). Its x and y distributions brighten toward the
+  horizon with no blue from multiple scattering; Zotti, Wilkie and Purgathofer ("A Critical Review of the Preetham
+  Skylight Model", WSCG 2007) found its horizon and chromaticity off measured skies. The y clamp to the daylight locus
+  (already in the model) keeps it off the pink side but leaves it on the warm one. Bruneton (`model: 'bruneton'`)
+  draws the same sky pale blue at the horizon. To decide in `@margoengine/sky`: correct the fit's horizon chromaticity
+  against measured skies, or make Bruneton the default; either changes every scene on the default model.
 
 ### Fixed 2026-11-30: The Solar Field drew a flat blue-grey band under its horizon (KB-FILMS-SOLARFOG1, showcase films)
 
@@ -405,6 +435,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   with `MARGO_ASSET_LIBRARY` set, with the voyage re-baked 2026-11-30, while another WebGPU page
   rendered on the same RTX A6000: "bow: the restored full shot changed pixels", hash e45e4711... against 3595d5ac....
   The next run on a quieter GPU passed, and the WebGPU proof passed. A replay that depends on load is a defect.
+- **Reproduced 2026-11-30** with two stills renders on the same GPU: `bow` restored hash 4b2c9565... against
+  c32a9d99.... The frames (`MARGO_KEEP_FIRST_WAKE_FRAMES=1`) differ in 8 pixels of 2,073,600, each by 1 sRGB level,
+  scattered from x 15 to 1769 and y 101 to 909 (sky, hull and water); `stern` is identical. Foam state, wetness and
+  camera were equal, so the inputs the proof checks match and the difference is a rounding-level one in drawing, not
+  a different scene. Lead: KB-TEST-SHOTREPEAT1 (the same frame drawn twice differs in a few pixels on WebGPU).
 - **Cause:** not traced. First step: run the compat proof beside a loaded GPU several times, log each restored
   frame's foam hash and water time, and find which input differs (a wall-clock read, an async upload finishing late,
   or a WebGL2 query result).

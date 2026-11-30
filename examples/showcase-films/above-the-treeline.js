@@ -230,6 +230,10 @@ export async function buildRidge(engine, shop, _cluster, shadows) {
     sunDirection: sun,
     hours: 7.35,
     timeScale: 0,
+    // The physical sky (Bruneton and Neyret 2008, multiple scattering): the Preetham fit draws this 21 degree sun's
+    // horizon warm grey at every azimuth (chromaticity x 0.33, y 0.345, blue over red 0.8), which read as a taupe band
+    // between the clouds; Bruneton draws it pale blue (KB-FILMS-TREELINESTILLS1, KB-SKY-PREETHAMHORIZON1).
+    model: 'bruneton',
     turbidity,
     exposure: -0.64,
     // A July afternoon's haze over the Front Range: about 65 km visual range (extinction 3.912 / 65 km, Malm 1999), in

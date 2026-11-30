@@ -1,0 +1,43 @@
+// Faults found on the showcase films' stills and traced to how a film uses its packages. Plain data: no browser.
+// - Above the Treeline drew its sky with the Preetham fit, whose horizon at the film's 21 degree sun is warm grey at
+//   every azimuth, so a taupe band showed between the clouds (KB-FILMS-TREELINESTILLS1, KB-SKY-PREETHAMHORIZON1).
+// - The Solar Field drew its hero trackers with the textured module and its field trackers with one flat dark box per
+//   module, so the hero rows stood out as a lighter island with a cell grid (KB-FILMS-SOLARSTILLS1).
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+const film = (name) => readFileSync(resolve(import.meta.dirname, '../examples/showcase-films', name), 'utf8');
+
+/** The argument text of every `Sky.attach(...)` call in `source`. */
+function skyCalls(source) {
+  return [...source.matchAll(/\bSky\.attach\(/g)].map(({ index }) => {
+    const from = source.indexOf('(', index);
+    let depth = 0;
+    for (let i = from; i < source.length; i++) {
+      if (source[i] === '(') depth++;
+      else if (source[i] === ')' && --depth === 0) return source.slice(from, i + 1);
+    }
+    throw new Error('an unclosed Sky.attach call');
+  });
+}
+
+test('Above the Treeline draws its sky with the physical model', () => {
+  const calls = skyCalls(film('above-the-treeline.js'));
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /\bmodel\s*:\s*'bruneton'/, 'the Treeline sky is back on the Preetham fit');
+});
+
+test("the Solar Field's field trackers carry the hero trackers' module materials", () => {
+  const source = film('the-solar-field.js');
+  const hero = /box\(\[2\.17, 0\.018, 1\.077\], (\w+),/.exec(source),
+    field = /\[modules\(\[2\.17, 0\.018, 1\.077\], 0\.115\), (\w+)\]/.exec(source);
+  assert.ok(hero && field, 'the module glass is no longer found in the film');
+  assert.equal(field[1], hero[1], 'the field rows draw their glass with a material of their own');
+  for (const layer of ['\\[2\\.224, 0\\.05, 1\\.124\\]', '\\[2\\.176, 0\\.008, 1\\.081\\]']) {
+    const h = new RegExp(`box\\(${layer}, (\\w+),`).exec(source),
+      f = new RegExp(`\\[modules\\(${layer}, [\\d.]+\\), (\\w+)\\]`).exec(source);
+    assert.ok(h && f && h[1] === f[1], `the field rows' module layer ${layer} differs from the hero rows'`);
+  }
+});

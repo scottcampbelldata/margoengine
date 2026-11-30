@@ -1,7 +1,7 @@
 import { PbrMaterial } from '@margoengine/core';
 import { CulledParts } from '@margoengine/culling/parts';
 import { applyMatrix4, boxGeometry, mergeGeometries, toGeometry } from '@margoengine/geometry';
-import { Material } from '@margoengine/materials';
+import { Material, createInstancedMesh } from '@margoengine/materials';
 import { Sky } from '@margoengine/sky';
 import { sunPosition } from '@margoengine/sky/astro';
 import { degrees } from '@margoengine/sky/sun';
@@ -81,9 +81,6 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   });
   const metal = new Material({ color: '#bec4c3', roughness: 0.62, metalness: 0.51, roughnessMap: finish });
   const motor = new Material({ color: '#668085', roughness: 0.56, metalness: 0.37, roughnessMap: finish });
-  const zinc = new PbrMaterial({ color: '#858c83', metalness: 0.57, roughness: 0.62 });
-  const dark = new PbrMaterial({ color: '#324b67', metalness: 0.21, roughness: 0.25 });
-  const alloy = new PbrMaterial({ color: '#656d73', metalness: 0.52, roughness: 0.48 });
   const base = new Material({ color: '#b2a18f', roughness: 0.86 });
   const wiring = new Material({ color: '#24272a', roughness: 0.53 });
   const backsheet = new Material({ color: '#aeb6b7', roughness: 0.78, roughnessMap: finish });
@@ -94,16 +91,19 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   const rows = [];
   const fixed = [];
   const tubes = [];
-  const panels = [];
-  const transforms = [];
   const moduleCount = 12;
   const segment = 14.3;
   const half = segment * 0.48;
   const width = 2.24;
-  for (let j = 0; j < moduleCount; j++) {
-    const z = (j - (moduleCount - 1) / 2) * 1.153;
-    panels.push(applyMatrix4(boxGeometry(width, 0.04, 1.118), at(0, 0.11, z)));
-  }
+  // The field rows carry the hero rows' module, layer for layer and material for material (glass with its cells, the
+  // frame, the backsheet), so every row reads alike from the air (KB-FILMS-SOLARSTILLS1: the field drew one flat dark
+  // box per module and the hero rows stood out as a lighter island).
+  const modules = (size, y) =>
+    mergeGeometries(
+      Array.from({ length: moduleCount }, (_, p) =>
+        applyMatrix4(boxGeometry(...size), at(0, y, (p - (moduleCount - 1) / 2) * 1.153)),
+      ),
+    );
   const railGeometry = mergeGeometries([
     applyMatrix4(boxGeometry(0.14, 0.14, segment - 0.43), at(0, 0, 0)),
     applyMatrix4(boxGeometry(0.03, 0.065, segment - 0.43), at(-width / 2, 0.088, 0)),
@@ -161,17 +161,23 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
         }
         continue;
       }
-      transforms.push(...at(x, y, z));
       tubes.push([x, y, z, row]);
       for (const v of [-half * 0.72, 0, half * 0.72]) fixed.push(...at(x, ground(x, z + v) + 0.9, z + v));
     }
   }
-  const banks = CulledParts.attach(engine, [
-    { geometry: toGeometry(mergeGeometries(panels)), material: dark, transforms: new Float32Array(transforms) },
-    { geometry: toGeometry(railGeometry), material: alloy, transforms: new Float32Array(transforms) },
-    { geometry: toGeometry(boxGeometry(0.23, 1.94, 0.24)), material: zinc, transforms: new Float32Array(fixed) },
-  ]);
-  shadows.add(banks);
+  const banks = [
+    [modules([2.17, 0.018, 1.077], 0.115), pane],
+    [modules([2.224, 0.05, 1.124], 0.086), metal],
+    [modules([2.176, 0.008, 1.081], 0.057), backsheet],
+    [railGeometry, metal],
+  ].map(([geometry, material]) => {
+    const mesh = createInstancedMesh(engine, geometry, material, tubes.length);
+    mesh.instances.count = tubes.length;
+    return mesh;
+  });
+  const posts = createInstancedMesh(engine, boxGeometry(0.33, 1.94, 0.23), metal, fixed.length / 16);
+  posts.instances.count = fixed.length / 16;
+  for (let i = 0; i < fixed.length / 16; i++) posts.instances.setMatrixAt(i, fixed.slice(i * 16, i * 16 + 16));
 
   const random = rng(77162);
   const dry = new PbrMaterial({ color: '#5b6350', roughness: 0.91 });
@@ -276,8 +282,7 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
         working[12] = x;
         working[13] = y;
         working[14] = z;
-        banks.setTransform(0, i, working);
-        banks.setTransform(1, i, working);
+        for (const bank of banks) bank.instances.setMatrixAt(i, working);
       }
     }
     const view = shotAt(shots, time);
@@ -290,12 +295,14 @@ export async function buildSolarField(engine, shop, _cluster, shadows) {
   return {
     apply,
     cues,
+    models: [...banks, posts],
     dispose() {
       terrain.dispose();
       clouds.dispose();
       textured.dispose();
       finish.dispose();
-      banks.dispose();
+      for (const bank of banks) bank.dispose();
+      posts.dispose();
       scatter.dispose();
     },
     inspection: { racks: tubes.length + rows.length, modules: (tubes.length + rows.length) * moduleCount },
