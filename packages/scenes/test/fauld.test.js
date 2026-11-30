@@ -236,12 +236,12 @@ test('regression: fr062 and fr065 are framed on the physics crater, inside its b
   // The camera stands in the bowl (radius 131 m) and looks across it at its far wall, past the centre.
   const r = (p) => Math.hypot(p[0] - centre[0], p[2] - centre[1]);
   assert.ok(r(p0.position) < 60 && r(p0.target) > 80 && r(p0.target) < 131, `${r(p0.position)} m, ${r(p0.target)} m`);
-  // fr065 looks at a 2 to 2.6 m block about 200 m out (the dig keeps blocks of 2 m and up), from 3.5 of its widths.
+  // fr065 looks at a gypsum block of about a tonne (0.7 to 1.3 m) out on the fields, from 6 of its widths.
   const [g0] = gypsum.tracks[0].keys,
     d = Math.hypot(g0.position[0] - g0.target[0], g0.position[2] - g0.target[2]);
-  assert.ok(gypsum.shot.subject.size >= 2 && gypsum.shot.subject.size <= 2.6, `${gypsum.shot.subject.size} m`);
-  assert.ok(r(gypsum.shot.subject.target) > 150 && r(gypsum.shot.subject.target) < 300);
-  assert.ok(Math.abs(d / (3.5 * gypsum.shot.subject.size) - 1) < 0.1, `${d} m off`);
+  assert.ok(gypsum.shot.subject.size >= 0.7 && gypsum.shot.subject.size <= 1.3, `${gypsum.shot.subject.size} m`);
+  assert.ok(r(gypsum.shot.subject.target) > 131, 'outside the bowl');
+  assert.ok(Math.abs(d / (6 * gypsum.shot.subject.size) - 1) < 0.1, `${d} m off`);
 });
 
 test('fauld-blast shares the world, holds the two releases 1.6 s apart and checks its film time before building', async () => {
@@ -470,4 +470,18 @@ test("regression: Fauld's column carries the dust its yield lofts, and its sand 
   const grains = readFileSync(new URL('../src/fauld-grains.ts', import.meta.url), 'utf8');
   assert.equal(Number(grains.match(/fines: ([\d.]+),/)[1]), blast.FAULD_LOAD.dust);
   assert.match(grains, /fines: FAULD_SAND\.fines,/);
+});
+
+test("regression: the fields' albedo is measured, the soil wet at field capacity, not set by eye at twice the grass", async () => {
+  // The pasture was 0.30, 0.38, 0.19 against the measured green grass's 0.13, 0.17, 0.07, so the ground read pale.
+  const { SURFACES } = await import('@margoengine/materials/presets');
+  const looks = countryside.FAULD_GROUND_LOOKS,
+    wet = countryside.FAULD_WET_SOIL;
+  assert.ok(Math.abs(wet - 0.6234) < 0.0001, `${wet}`);
+  assert.deepEqual([...looks['winter-pasture'].color], [...SURFACES.grass.color]);
+  assert.deepEqual([...looks.stubble.color], [...SURFACES.dryGrass.color]);
+  for (const k of [0, 1, 2]) {
+    assert.ok(Math.abs(looks.plough.color[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
+    assert.ok(Math.abs(looks.mud.color[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
+  }
 });

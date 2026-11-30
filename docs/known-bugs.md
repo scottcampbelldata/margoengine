@@ -25058,6 +25058,18 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
+### Open 2026-11-30: the Fauld shot generator checks 1944 sight lines over the old crater model, not the dug ground (KB-SHOT-FAULDDIGSIGHT1, shot tools)
+
+- **Repro:** `node tools/shot/fauld-shots.mjs --only=fr065 --library=... --dem=... --csv=...`, then
+  `node packages/scenes/test/fauld-still.mjs --shots=fr065 ...`: the camera, 6 block widths from the one-tonne gypsum block
+  it is placed at, frames the wall of the pit the block dug; the frame is all ground.
+- **Cause:** `tools/shot/fauld-sight.mjs` builds its 1944 ground from the library's `crater/crater_inner_1944` model,
+  while the 1944 places draw `fauldDig`'s crater, secondaries and blanket through the terrain's GroundChange, which needs
+  an engine to sample. fr062 and fr065 are therefore placed from the dig without a sight check (`REAL` in
+  `tools/shot/fauld-shots.mjs`), and every other 1944 crater row is checked over the wrong ground.
+- **Fix:** the sight tool samples the dig's events on the CPU (the terrain's ground model resolves and samples events
+  without an engine) for its 1944 ground; the two placed rows then go back to the normal search over it.
+
 ### Fixed 2026-11-29: a cut-out scatter map's colour mips took the colour under its transparent texels (KB-SCATTER-MIPCOLOUR1, scatter)
 
 - **Repro:** the biomes oak grove under a roof's shadow (`packages/biomes/tests/far-ring-light-check.mjs`): the near

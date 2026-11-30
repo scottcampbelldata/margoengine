@@ -300,13 +300,17 @@ edge or a gate), hedgerows and woods grown by the biome view from library trees 
 lanes, mud and woodland floor from Poly Haven ground scans (CC0) at their own repeats, and an overcast late-November
 sky, clouds and weather calibrated to photographs of the area; the haze lies in the boundary layer, thinning by e
 every 500 m over the ground round the subject (`FAULD_HAZE_SCALE_HEIGHT`, the sky fog's `scaleHeight`), so drone views
-look down through thin air. `fauld-crater` shows the 1944 crater (`era: '1944'`, bare marl and gypsum) dug by physics
+look down through thin air. The fields' albedo is measured (`FAULD_GROUND_LOOKS`: @margoengine/materials' ECOSTRESS green
+grass for the pasture, dry grass for the stubble, half each for the rough meadow, and the Mercia Mudstone's reddish soil
+for the plough, the mud and the earth the blast throws over the fields) and the soil is wet: November ground at field
+capacity keeps `FAULD_WET_SOIL`, 0.62, of its dry albedo (Lekner and Dorf 1988; Lobell and Asner 2002). Set by eye,
+the pasture had been about twice the measured grass. `fauld-crater` shows the 1944 crater (`era: '1944'`, bare marl and gypsum) dug by physics
 into the filled ridge and settled (`fauldDig` with the ground: EARTH-06's crater, its blocks' secondaries and its
 blanket's rays, drawn by the terrain's GroundChange, cameras and props standing on the changed ground), or the wooded
 hollow today (`era: 'today'`) stamped into the terrain from its model's heights. The blocks it threw lie where they came
 to rest, half buried: one in five the store's white gypsum (`fauldGypsum`), drawn with the library's four gypsum blocks
 scaled to each, the rest red-brown mudstone as rock_07. Shots fr062 (inside the bowl, across its floor to the far wall)
-and fr065 (the nearest small gypsum block a camera sees clear of the others) are framed on this dug crater by
+and fr065 (the nearest gypsum block of about a tonne a camera sees clear of the others) are framed on this dug crater by
 `tools/shot/fauld-shots.mjs`, not searched over the sight scene's older crater model. In 1944 the column's sand lies on the
 fields as well, grey where it is thick (the terrain's `fall` event):
 - The lofted mass is graded by the Mercia Mudstone's measured grading into four sand classes, 0.06 to 4 mm

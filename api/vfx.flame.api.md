@@ -129,6 +129,7 @@ export const INCENDIARY_4LB: Readonly<{
     itemMass: 0.567;
     burnTime: 600;
     heatOfCombustion: 24700000;
+    smoke: readonly [0.97, 0.97, 0.97];
 }>;
 
 export const PUFFING_CONSTANT = 1.5;

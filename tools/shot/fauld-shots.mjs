@@ -314,13 +314,13 @@ const REAL = {
       size: 60,
     };
   },
-  // The gypsum where the physics lands it: the nearest white block of the least size drawn (the dig keeps blocks of 2 m
-  // and up) that a camera 3.5 of its widths off can see clear of the others: no other block within its own half width and
-  // a metre of the sight line or of the camera. The side is the first clear one turning from the crater's.
+  // The gypsum where the physics lands it: the nearest white block of about a tonne (0.7 to 1.3 m: a tonne of gypsum at
+  // 2,300 kg/m^3 is a 0.94 m sphere) that a camera at eye height 6 of its widths off (over the rim of the pit it dug) can see clear of the others: no other block
+  // within its own half width and a metre of the sight line or of the camera. The side is the first clear one turning
+  // from the crater's.
   fr065: async () => {
     const d = await dig(),
       [cx, cz] = d.event.center,
-      least = Math.min(...d.landed.map((b) => b.diameter)),
       gap = (p, a, b) => {
         // Distance from point p to the segment a-b, in the ground plane.
         const ab = [b[0] - a[0], b[1] - a[1]],
@@ -329,11 +329,11 @@ const REAL = {
       },
       blocks = d.landed
         .map((b, i) => ({ ...b, gypsum: fauldGypsum(i) }))
-        .filter((b) => b.gypsum && b.diameter <= 1.3 * least)
+        .filter((b) => b.gypsum && b.diameter >= 0.7 && b.diameter <= 1.3)
         .sort((a, b) => Math.hypot(a.at[0] - cx, a.at[1] - cz) - Math.hypot(b.at[0] - cx, b.at[1] - cz));
     for (const block of blocks) {
       const out = Math.atan2(block.at[1] - cz, block.at[0] - cx),
-        dist = 3.5 * block.diameter;
+        dist = 6 * block.diameter;
       for (let k = 0; k < 12; k++) {
         const bearing = out + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6),
           camera = [block.at[0] + dist * Math.cos(bearing), block.at[1] + dist * Math.sin(bearing)];
@@ -350,12 +350,12 @@ const REAL = {
             aim: 0.17 * block.diameter,
             bearing,
             dist,
-            up: 1.4,
+            up: 1.7,
             size: Math.round(block.diameter * 10) / 10,
           };
       }
     }
-    throw new Error('fr065: no gypsum block of the least size drawn stands clear of the others; widen the search.');
+    throw new Error('fr065: no gypsum block of about a tonne stands clear of the others; widen the search.');
   },
 };
 // --only=fr062,fr065 writes those rows alone and keeps the other rows' records.

@@ -218,17 +218,34 @@ export const FAULD_PLANT_MODELS: Readonly<Record<string, string>> = Object.freez
 });
 
 /** Ground scans (Poly Haven, CC0) under `margo-library/fauld/ground/`, the repeat in metres and the winter colour. */
+/**
+ * November ground at field capacity (English soils return to it in autumn and hold it to spring) keeps 0.62 of its dry
+ * albedo: wet grains lose albedo by internal reflection in the water film (Lekner and Dorf 1988; Twomey, Bohren and
+ * Mergenthaler 1986), most of the drop coming with the first moisture (Lobell and Asner 2002): the terrain's share
+ * (1 - e^-3m) / (1 - e^-3) of its 0.6 at saturation, at m = 0.75.
+ */
+export const FAULD_WET_SOIL = 1 - (0.4 * (1 - Math.exp(-3 * 0.75))) / (1 - Math.exp(-3));
+const wet = (c: readonly number[]) => [c[0]! * FAULD_WET_SOIL, c[1]! * FAULD_WET_SOIL, c[2]! * FAULD_WET_SOIL] as const;
+const mix = (a: readonly number[], b: readonly number[]) =>
+  [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2, (a[2]! + b[2]!) / 2] as const;
+
+/**
+ * The fields' looks: each scan's mean brought to a measured albedo (@margoengine/materials' ECOSTRESS surfaces, linear
+ * RGB): the pasture green grass, the stubble dry grass, the rough meadow half each (a model choice: its share of dead
+ * stems was not measured), the plough and the mud the reddish soil of the Mercia Mudstone (red sand) wetted to
+ * FAULD_WET_SOIL. They were set by eye at about twice the measured albedo, so the ground at eye height read pale.
+ */
 export const FAULD_GROUND_LOOKS: Readonly<
   Record<string, { file: string; repeat: number; color: readonly [number, number, number]; bump?: number }>
 > = {
-  'winter-pasture': { file: 'grass_ground', repeat: 3, color: [0.3, 0.38, 0.19] },
-  'rough-meadow': { file: 'sparse_grass', repeat: 3, color: [0.36, 0.36, 0.22] },
+  'winter-pasture': { file: 'grass_ground', repeat: 3, color: SURFACES.grass.color },
+  'rough-meadow': { file: 'sparse_grass', repeat: 3, color: mix(SURFACES.grass.color, SURFACES.dryGrass.color) },
   // November plough: wet red-brown clay laid in furrows (the raked soil scan's parallel lines), its relief from the scan
   // and half the farmland's bump (at 0.7 over the pale dry-mud scan the field read as wind-rippled desert sand, fr064).
-  plough: { file: 'raked_dirt', repeat: 2.5, color: [0.3, 0.2, 0.14], bump: 0.35 },
-  stubble: { file: 'withered_grass', repeat: 2.5, color: [0.55, 0.48, 0.33] },
+  plough: { file: 'raked_dirt', repeat: 2.5, color: wet(SURFACES.redSand.color), bump: 0.35 },
+  stubble: { file: 'withered_grass', repeat: 2.5, color: SURFACES.dryGrass.color },
   'lane-gravel': { file: 'gravel_road', repeat: 3, color: [0.42, 0.37, 0.31] },
-  mud: { file: 'mud_forest', repeat: 2.5, color: [0.27, 0.21, 0.15] },
+  mud: { file: 'mud_forest', repeat: 2.5, color: wet(SURFACES.redSand.color) },
   'leaf-litter': { file: 'leaves_forest_ground', repeat: 2.5, color: [0.34, 0.26, 0.18] },
   moss: { file: 'forest_leaves_02', repeat: 2.5, color: [0.27, 0.29, 0.16] },
   // The crater's spoil is the Mercia Mudstone the store lay in, red-brown: the measured reddish brown soils of
@@ -714,6 +731,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           events: dig.secondaries ? [dig.event, dig.secondaries, ...falls] : [dig.event, ...falls],
           clock: () => FAULD_SETTLED,
           shadows,
+          // The spoil thrown over the fields is the same wet red marl as the plough, not the terrain's default dry soil.
+          soil: wet(SURFACES.redSand.color),
         });
       disposers.push(() => change.dispose());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;

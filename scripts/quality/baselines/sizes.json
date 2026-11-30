@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25499671,
+  "total": 25500008,
   "history": [
     {
       "date": "2026-10-24",
@@ -17380,6 +17380,24 @@
       "commit": "pending",
       "reason": "DYN-02 point 3: @margoengine/physics2d grows from 23,324 B to 25,228 B gzip, and its base before Physics2D.load() to 23,553 B, for the joints' force readback and breaking, the target, motor, friction, wheel, pulley and gear joints, the soft weld and explosions: Box2D's and Planck.js's joints all live on the one world object, which writes their kernel words, so a joints entry would have to reach into Physics2D's private kernel and handles. New entry @margoengine/physics2d/composites, 1,795 B gzip (Matter.js's composites, optional). Ceilings measured + max(3%, 256 B), on the Mac build.",
       "grew": 3
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 19,712 to 19,831 B gzip budget: measured field albedos (FAULD_WET_SOIL and the looks from @margoengine/materials' surfaces), the thrown soil's wet colour and fr065's one-tonne gypsum framing. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 12,930 to 13,045 B gzip budget: measured field albedos (FAULD_WET_SOIL and the looks from @margoengine/materials' surfaces), the thrown soil's wet colour and fr065's one-tonne gypsum framing. Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 12,885 to 12,988 B gzip budget: measured field albedos (FAULD_WET_SOIL and the looks from @margoengine/materials' surfaces), the thrown soil's wet colour and fr065's one-tonne gypsum framing. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18625,9 +18643,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 19712,
-    "@margoengine/scenes/fauld-countryside": 12930,
-    "@margoengine/scenes/fauld-crater": 12885,
+    "@margoengine/scenes/fauld-blast": 19831,
+    "@margoengine/scenes/fauld-countryside": 13045,
+    "@margoengine/scenes/fauld-crater": 12988,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,

@@ -107,6 +107,8 @@ export const FAULD_SLOTS: Readonly<{
     };
 }>;
 
+export const FAULD_WET_SOIL: number;
+
 export type FauldCountrysideSettings = FauldWorldSettings;
 
 export interface FauldDemMeta {
