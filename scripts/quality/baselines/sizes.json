@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25508846,
+  "total": 25512565,
   "history": [
     {
       "date": "2026-10-24",
@@ -17434,6 +17434,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-crater 12,988 to 13,168 B gzip budget: textured gypsum models, a finer 1944 clipmap, the blast's thrown soil wet and other changes since the last row (budgets measured on the rebased tree). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "terrain/elevation: new entry readElevation, localFrame and elevationField (GAP-FILM-ELEVATION), 3,463 B gzip measured, ceiling 3,719 B; it carries its own copy of the height-grid reader, so Terrain, heightfield and height-grid users pay nothing for the geodesy. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18935,6 +18941,7 @@
     "@margoengine/terrain/deform": 7313,
     "@margoengine/terrain/displace": 4701,
     "@margoengine/terrain/dunes": 2250,
+    "@margoengine/terrain/elevation": 3719,
     "@margoengine/terrain/far": 3798,
     "@margoengine/terrain/furrows": 2855,
     "@margoengine/terrain/ground-change": 17380,

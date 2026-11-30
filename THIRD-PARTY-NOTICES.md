@@ -1524,3 +1524,13 @@ markers cannot be counted as separate observations. No image, author code or fit
   Tech transmissometer, 0.25 m path) through 75 m of water 91 m deep, read from the figure; a measured value quoted with
   credit. Mouw et al. 2017 Table 2: mid-depth a_CDOM(441) mean 0.102 less its SD 0.043, and the c_nw(444) minimum 0.1133
   as a check. Pope and Fry 1997: pure water absorption 0.41 per metre at 660 nm. Data only; no code.
+
+## Lake Superior bathymetry (terrain/elevation, the Edmund Fitzgerald film, J6, 2026-11-30)
+
+- **Source:** NOAA National Centers for Environmental Information, "Bathymetry of Lake Superior", 3 arc-second grid
+  (EPSG:4269, each lake's own low water datum), https://www.ngdc.noaa.gov/mgg/greatlakes/superior/data/geotiff/superior_lld.geotiff.tar.gz ,
+  product page https://www.ncei.noaa.gov/products/great-lakes-bathymetry . NOAA ENC cells US4MI2RS and US2GRLBC,
+  https://charts.noaa.gov/ENCs/ (not for navigation).
+- **Licence:** US Government work, not copyrighted in the United States.
+- **Taken:** nothing is committed. The grid is read at run time from the asset library (never git) through
+  `@margoengine/terrain/elevation`; the depths quoted in the film's notes were read from it. Data only; no code.

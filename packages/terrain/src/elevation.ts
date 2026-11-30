@@ -1,0 +1,415 @@
+// Real elevation and bathymetry grids as terrain (entry `@margoengine/terrain/elevation`, GAP-FILM-ELEVATION): a
+// geographic (latitude and longitude) GeoTIFF band read by `@margoengine/decoders/tiff` and georeferenced by
+// `@margoengine/decoders/geotiff`, cropped to a latitude and longitude window, its vertical datum named, and resampled
+// onto a site's local tangent plane in metres (x east, y up, z south, as `@margoengine/sky` puts north at -z) as a
+// height function that `Terrain`, `heightfield` and the physics `TerrainBed` read.
+//
+// Sources, our own code from their descriptions:
+// - OGC GeoTIFF Standard 1.1, OGC 19-008r4 (2019), section 7: raster space, PixelIsArea and PixelIsPoint, the model
+//   tiepoint and pixel scale. https://docs.ogc.org/is/19-008r4/19-008r4.html
+// - H. Moritz, "Geodetic Reference System 1980", Bulletin Geodesique 54(3), 1980, 395-405 (GRS 80: a 6,378,137 m,
+//   1/f 298.257222101), the ellipsoid of NAD 83. https://doi.org/10.1007/BF02521480
+// - National Imagery and Mapping Agency, "Department of Defense World Geodetic System 1984", TR8350.2, 3rd ed., 2000,
+//   section 3 (WGS 84: 1/f 298.257223563) and section 4 (geodetic to Earth-centred Earth-fixed coordinates).
+//   https://earth-info.nga.mil/php/download.php?file=coord-wgs84
+// - B. R. Bowring, "Transformation from spatial to geographical coordinates", Survey Review 23(181), 1976, 323-327
+//   (Earth-centred to geodetic latitude through the parametric latitude). https://doi.org/10.1179/sre.1976.23.181.323
+// - B. Hofmann-Wellenhof, H. Lichtenegger, E. Wasle, GNSS, Springer 2008, section 8.2.2 (the local level east, north,
+//   up frame and its rotation from Earth-centred coordinates). https://doi.org/10.1007/978-3-211-73017-1
+// - Bilinear interpolation: W. Press et al., Numerical Recipes, 3rd ed., Cambridge University Press 2007, section 3.6.
+import { gridHeightField, type GridFill, type GridHeightField } from './height-grid.js';
+
+/** One decoded raster page: `openTIFF(bytes).read(0)` from `@margoengine/decoders/tiff` has this shape. */
+export interface ElevationRaster {
+  /** Samples across. */
+  readonly width: number;
+  /** Samples down. */
+  readonly height: number;
+  /** Interleaved samples, row 0 first (a Float32Array of a float GeoTIFF, an Int16Array of SRTM, any numbers). */
+  readonly samples: ArrayLike<number>;
+  /** Samples per pixel (bands, interleaved). Default 1. */
+  readonly samplesPerPixel?: number;
+}
+
+/** Where the raster lies: `readGeoTIFF(page)` from `@margoengine/decoders/geotiff` has this shape. */
+export interface ElevationGeoreference {
+  /** Raster (i, j) to longitude and latitude: lon = a i + b j + c, lat = d i + e j + f. */
+  readonly transform: readonly [number, number, number, number, number, number] | null;
+  /** `'area'` (sample at the cell centre) or `'point'` (sample at the raster point). */
+  readonly raster: 'area' | 'point';
+  /** A sample value that means no data, or null. */
+  readonly noData: number | null;
+  /** The coordinate system; only `'geographic'` (degrees) is read. */
+  readonly crs: { readonly model: string; readonly epsg: number | null; readonly citation: string | null };
+  /** Unit of the samples, null when the file does not say (then metres are assumed). */
+  readonly verticalUnits: 'metre' | 'foot' | 'us-foot' | null;
+}
+
+/** A latitude and longitude box, degrees (north positive, east positive). */
+export interface GeoWindow {
+  readonly south: number;
+  readonly west: number;
+  readonly north: number;
+  readonly east: number;
+}
+
+/** Options of {@link readElevation}. */
+export interface ElevationOptions {
+  /** Keeps only the samples whose cells meet this box (plus one ring, so a lookup reaches its edge). Default the whole raster. */
+  readonly window?: GeoWindow;
+  /** Which band of a multi-band raster. Default 0. */
+  readonly band?: number;
+  /**
+   * The vertical datum the heights are measured from, as text. A GeoTIFF rarely says; name it from the data's own
+   * description (for example `'Lake Superior Low Water Datum, 183.2 m IGLD 1985'` for the NOAA NCEI Great Lakes grids).
+   * Default `'unknown'`.
+   */
+  readonly datum?: string;
+  /**
+   * Multiplies every sample to give metres up: -1 for a file of positive depths. Default 1, or 0.3048 for feet and
+   * 1200 / 3937 for US survey feet when the file's VerticalUnits says so.
+   */
+  readonly scale?: number;
+}
+
+/** A cropped elevation grid in geographic coordinates. */
+export interface Elevation {
+  /** Samples across (west to east). */
+  readonly width: number;
+  /** Samples down (north to south). */
+  readonly height: number;
+  /** Heights in metres up from {@link Elevation.datum}, row 0 the north row; NaN where the data has none. */
+  readonly heights: Float32Array;
+  /** Longitude of the first column's samples and latitude of the first row's, degrees. */
+  readonly west: number;
+  readonly north: number;
+  /** Degrees between neighbouring samples, along a row (east) and down a column (south), both positive. */
+  readonly step: readonly [number, number];
+  /** Longitude of the last column's samples and latitude of the last row's, degrees. */
+  readonly east: number;
+  readonly south: number;
+  /** The vertical datum, as given. */
+  readonly datum: string;
+  /** The horizontal datum: the file's EPSG code and name. */
+  readonly crs: { readonly epsg: number | null; readonly citation: string | null };
+  /** Samples with no data. */
+  readonly missing: number;
+  /** Lowest and highest valid height, metres. */
+  readonly min: number;
+  readonly max: number;
+  /** Bilinear height at a latitude and longitude, metres; NaN outside the samples or next to a missing one. */
+  at(lat: number, lon: number): number;
+}
+
+const bad = (problem: string): RangeError => new RangeError(`Invalid elevation; ${problem}.`);
+const FEET = { metre: 1, foot: 0.3048, 'us-foot': 1200 / 3937 } as const;
+
+/**
+ * Crops a georeferenced raster band to a latitude and longitude window and names its vertical datum.
+ * @example
+ * import { openTIFF } from '@margoengine/decoders/tiff';
+ * import { readGeoTIFF } from '@margoengine/decoders/geotiff';
+ * const page = openTIFF(bytes).read(0);
+ * const lake = readElevation(page, readGeoTIFF(page), {
+ *   window: { south: 46.9, west: -86.0, north: 47.5, east: -85.0 },
+ *   datum: 'Lake Superior Low Water Datum, 183.2 m IGLD 1985',
+ * });
+ * lake.at(46.9983, -85.11); // metres below the datum are negative
+ * @throws RangeError for a raster that is not georeferenced in latitude and longitude, is rotated, has the wrong
+ * number of samples, or a window that misses it.
+ */
+export function readElevation(
+  raster: ElevationRaster,
+  georeference: ElevationGeoreference,
+  options: ElevationOptions = {},
+): Elevation {
+  const { width, height, samples } = raster,
+    bands = raster.samplesPerPixel ?? 1,
+    band = options.band ?? 0,
+    t = georeference.transform;
+  if (!t) throw bad('the raster has no georeference (ModelPixelScale and ModelTiepoint, or ModelTransformation)');
+  if (georeference.crs.model !== 'geographic')
+    throw bad(`the raster is ${georeference.crs.model}; pass a geographic (latitude and longitude) raster`);
+  const [a, b, c, d, e, f] = t;
+  if (b !== 0 || d !== 0 || !(a > 0) || !(e < 0)) throw bad('the raster must be north-up and not rotated');
+  if (!Number.isInteger(band) || band < 0 || band >= bands) throw bad(`band ${band} is not in 0 to ${bands - 1}`);
+  if (samples.length !== width * height * bands) throw bad(`${width * height * bands} samples are needed`);
+  const units = georeference.verticalUnits,
+    scale = options.scale ?? (units ? FEET[units] : 1);
+  if (!Number.isFinite(scale) || scale === 0) throw bad('scale must be a finite number other than 0');
+  // Sample (column, row) sits at raster point (column + shift, row + shift).
+  const shift = georeference.raster === 'area' ? 0.5 : 0,
+    lonAt = (i: number) => a * (i + shift) + c,
+    latAt = (j: number) => e * (j + shift) + f;
+  let i0 = 0,
+    i1 = width - 1,
+    j0 = 0,
+    j1 = height - 1;
+  const w = options.window;
+  if (w) {
+    if (![w.south, w.west, w.north, w.east].every(Number.isFinite) || !(w.north > w.south) || !(w.east > w.west))
+      throw bad('the window needs finite south < north and west < east, degrees');
+    i0 = Math.max(0, Math.floor((w.west - c) / a - shift));
+    i1 = Math.min(width - 1, Math.ceil((w.east - c) / a - shift));
+    j0 = Math.max(0, Math.floor((w.north - f) / e - shift));
+    j1 = Math.min(height - 1, Math.ceil((w.south - f) / e - shift));
+    if (i1 - i0 < 1 || j1 - j0 < 1) throw bad('the window holds fewer than 2 by 2 samples of the raster');
+  }
+  const cols = i1 - i0 + 1,
+    rows = j1 - j0 + 1,
+    heights = new Float32Array(cols * rows),
+    hole = georeference.noData === null ? NaN : Math.fround(georeference.noData);
+  let missing = 0,
+    min = Infinity,
+    max = -Infinity;
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < cols; i++) {
+      const v = Number(samples[((j + j0) * width + i + i0) * bands + band]);
+      if (!Number.isFinite(v) || Math.fround(v) === hole) {
+        heights[j * cols + i] = NaN;
+        missing++;
+        continue;
+      }
+      const h = v * scale;
+      heights[j * cols + i] = h;
+      if (h < min) min = h;
+      if (h > max) max = h;
+    }
+  const west = lonAt(i0),
+    north = latAt(j0);
+  const at = (lat: number, lon: number): number => {
+    const u = (lon - west) / a,
+      v = (lat - north) / e;
+    if (!(u >= 0 && v >= 0 && u <= cols - 1 && v <= rows - 1)) return NaN;
+    const i = Math.min(Math.floor(u), cols - 2),
+      j = Math.min(Math.floor(v), rows - 2),
+      fx = u - i,
+      fz = v - j,
+      k = j * cols + i;
+    return (
+      (heights[k] + (heights[k + 1] - heights[k]) * fx) * (1 - fz) +
+      (heights[k + cols] + (heights[k + cols + 1] - heights[k + cols]) * fx) * fz
+    );
+  };
+  return {
+    width: cols,
+    height: rows,
+    heights,
+    west,
+    north,
+    step: [a, -e],
+    east: lonAt(i1),
+    south: latAt(j1),
+    datum: options.datum ?? 'unknown',
+    crs: { epsg: georeference.crs.epsg, citation: georeference.crs.citation },
+    missing,
+    min,
+    max,
+    at,
+  };
+}
+
+/** An ellipsoid: semi-major axis `a`, metres, and flattening `f`. */
+export interface Ellipsoid {
+  readonly a: number;
+  readonly f: number;
+}
+
+/** GRS 80 (Moritz 1980), the ellipsoid of NAD 83 (EPSG:4269). */
+export const GRS80: Ellipsoid = Object.freeze({ a: 6378137, f: 1 / 298.257222101 });
+/** WGS 84 (NIMA TR8350.2), the ellipsoid of GPS (EPSG:4326). Within 0.1 mm of GRS 80. */
+export const WGS84: Ellipsoid = Object.freeze({ a: 6378137, f: 1 / 298.257223563 });
+
+/** A site on the earth: latitude and longitude, degrees, and height above the ellipsoid, metres. */
+export interface Site {
+  readonly lat: number;
+  readonly lon: number;
+  readonly height?: number;
+}
+
+/** A local tangent plane at a site, in metres: x east, y up, z south (north is -z), the site at the origin. */
+export interface LocalFrame {
+  readonly site: Required<Site>;
+  readonly ellipsoid: Ellipsoid;
+  /** World [x, y, z] metres of a latitude, longitude and ellipsoid height. */
+  toLocal(lat: number, lon: number, height?: number): [number, number, number];
+  /** [lat, lon, height] of world (x, y, z) metres; `y` defaults to 0 (a point on the plane). */
+  toGeographic(x: number, z: number, y?: number): [number, number, number];
+}
+
+const RAD = Math.PI / 180;
+
+/**
+ * The local east, north, up frame at a site (Hofmann-Wellenhof et al. 2008, section 8.2.2), turned to the engine's axes:
+ * x east, y up, z south. Exact on the ellipsoid in both directions (Bowring's 1976 inverse, iterated to below 0.1 mm).
+ * @example
+ * const frame = localFrame({ lat: 46.9983, lon: -85.11 });
+ * frame.toLocal(47.0073, -85.11); // about [0, -0.08, -1000]: 1 km north, 8 cm below the plane by the curve
+ * @throws RangeError for a latitude outside -90 to 90, a non-finite longitude or height, or a bad ellipsoid.
+ */
+export function localFrame(site: Site, ellipsoid: Ellipsoid = GRS80): LocalFrame {
+  const { a, f } = ellipsoid,
+    lat0 = site.lat,
+    lon0 = site.lon,
+    h0 = site.height ?? 0;
+  if (!(a > 0) || !(f >= 0 && f < 1)) throw bad('the ellipsoid needs a > 0 and 0 <= f < 1');
+  if (!(Math.abs(lat0) <= 90) || !Number.isFinite(lon0) || !Number.isFinite(h0))
+    throw bad('the site needs a latitude from -90 to 90, a finite longitude and a finite height');
+  const e2 = f * (2 - f),
+    b = a * (1 - f),
+    ep2 = e2 / (1 - e2);
+  const ecef = (lat: number, lon: number, h: number): [number, number, number] => {
+    const p = lat * RAD,
+      l = lon * RAD,
+      s = Math.sin(p),
+      n = a / Math.sqrt(1 - e2 * s * s),
+      r = (n + h) * Math.cos(p);
+    return [r * Math.cos(l), r * Math.sin(l), (n * (1 - e2) + h) * s];
+  };
+  const sp = Math.sin(lat0 * RAD),
+    cp = Math.cos(lat0 * RAD),
+    sl = Math.sin(lon0 * RAD),
+    cl = Math.cos(lon0 * RAD),
+    [X0, Y0, Z0] = ecef(lat0, lon0, h0);
+  return {
+    site: { lat: lat0, lon: lon0, height: h0 },
+    ellipsoid,
+    toLocal(lat, lon, height = 0) {
+      const [X, Y, Z] = ecef(lat, lon, height),
+        dx = X - X0,
+        dy = Y - Y0,
+        dz = Z - Z0,
+        east = -sl * dx + cl * dy,
+        north = -sp * cl * dx - sp * sl * dy + cp * dz,
+        up = cp * cl * dx + cp * sl * dy + sp * dz;
+      return [east, up, -north];
+    },
+    toGeographic(x, z, y = 0) {
+      const east = x,
+        north = -z,
+        up = y,
+        X = X0 - sl * east - sp * cl * north + cp * cl * up,
+        Y = Y0 + cl * east - sp * sl * north + cp * sl * up,
+        Z = Z0 + cp * north + sp * up,
+        p = Math.hypot(X, Y);
+      // Bowring: iterate the parametric latitude; three rounds reach well below 0.1 mm on the earth.
+      let beta = Math.atan2(Z, (1 - f) * p),
+        phi = 0;
+      for (let k = 0; k < 3; k++) {
+        const sb = Math.sin(beta),
+          cb = Math.cos(beta);
+        phi = Math.atan2(Z + ep2 * b * sb * sb * sb, p - e2 * a * cb * cb * cb);
+        beta = Math.atan2((1 - f) * Math.sin(phi), Math.cos(phi));
+      }
+      const s = Math.sin(phi),
+        h = p * Math.cos(phi) + Z * s - a * Math.sqrt(1 - e2 * s * s);
+      return [phi / RAD, Math.atan2(Y, X) / RAD, h];
+    },
+  };
+}
+
+/** Options of {@link elevationField}. */
+export interface ElevationFieldOptions {
+  /** The site at the world origin, or a frame from {@link localFrame}. */
+  readonly site: Site | LocalFrame;
+  /**
+   * World [x, z] extent of the grid, metres. Default the largest box the elevation covers whose centre is the site's
+   * (so the world origin is the site), a whole number of `spacing` each side, so the site is a texel.
+   */
+  readonly size?: readonly [number, number];
+  /** World x and z of the grid's minimum corner. Default `-size / 2` (the site at the centre). */
+  readonly origin?: readonly [number, number];
+  /** Metres between texels of the resampled grid. Default the source's own spacing north to south at the site. */
+  readonly spacing?: number;
+  /** How a missing sample is filled, as `gridHeightField`'s `fill`. Default `'nearest'`. */
+  readonly fill?: GridFill;
+  /**
+   * `false` (default): y is the height above the datum, so a level water surface at the datum stays flat at y = 0 across
+   * the whole window. `true`: y is the tangent plane's up, so the ground falls away by about d^2 / 2R (70 m at 30 km).
+   */
+  readonly curvature?: boolean;
+  /**
+   * Relief finer than the source cells, metres added to each resampled texel at its world (x, z): the engine's own
+   * procedural detail, never surveyed data. The result's `detailed` is true when it is given. Default none.
+   */
+  readonly detail?: (x: number, z: number) => number;
+}
+
+/** A height function in local metres resampled from an {@link Elevation}. */
+export interface ElevationField extends GridHeightField {
+  /** The frame its world coordinates are in. */
+  readonly frame: LocalFrame;
+  /** The vertical datum heights are measured from (`'tangent plane'` when `curvature` is true). */
+  readonly datum: string;
+  /** Metres between the source samples (east, south) at the site: the finest surveyed relief the field holds. */
+  readonly surveyed: readonly [number, number];
+  /** Metres between the resampled texels. */
+  readonly spacing: number;
+  /** Whether procedural `detail` was added (relief below `surveyed` is then not survey data). */
+  readonly detailed: boolean;
+}
+
+const MAX_TEXELS = 2 ** 26;
+
+/**
+ * Resamples an elevation onto a site's local tangent plane: a height function `(x, z) => y` in metres for `Terrain`,
+ * `heightfield`, `TerrainQuery` or the physics `TerrainBed` (its `elevations`), x east and z south of the site.
+ * @example
+ * const bed = elevationField(lake, { site: { lat: 46.9983, lon: -85.11 }, spacing: 90 });
+ * bed(0, 0); // the depth at the site, metres below the datum
+ * @throws RangeError for a size or origin the elevation does not cover sensibly, a spacing that is not positive, or more
+ * than 67,108,864 texels.
+ */
+export function elevationField(elevation: Elevation, options: ElevationFieldOptions): ElevationField {
+  const frame = 'toLocal' in options.site ? options.site : localFrame(options.site),
+    { lat, lon } = frame.site;
+  // Metres between source samples at the site.
+  const [ex] = frame.toLocal(lat, lon + elevation.step[0]),
+    [, , sz] = frame.toLocal(lat - elevation.step[1], lon),
+    surveyed = [Math.abs(ex), Math.abs(sz)] as const;
+  const spacing = options.spacing ?? surveyed[1];
+  if (!(spacing > 0) || !Number.isFinite(spacing)) throw bad('spacing must be a positive number of metres');
+  let size = options.size;
+  if (!size) {
+    // The four corners of the samples in local metres; the box centred on the site inside all of them.
+    const corners = [
+      frame.toLocal(elevation.north, elevation.west),
+      frame.toLocal(elevation.north, elevation.east),
+      frame.toLocal(elevation.south, elevation.west),
+      frame.toLocal(elevation.south, elevation.east),
+    ];
+    const halfX = Math.min(-Math.min(corners[0][0], corners[2][0]), Math.min(corners[1][0], corners[3][0])),
+      halfZ = Math.min(-Math.min(corners[0][2], corners[1][2]), Math.min(corners[2][2], corners[3][2]));
+    // Whole texels each side, so the site is a texel and keeps its own height (a shoal top is not averaged away).
+    const nx = Math.floor(halfX / spacing),
+      nz = Math.floor(halfZ / spacing);
+    if (!(nx >= 1 && nz >= 1)) throw bad('the site is outside the elevation (or within a spacing of its edge); pass size and origin');
+    size = [2 * nx * spacing, 2 * nz * spacing];
+  }
+  const origin = options.origin ?? ([-size[0] / 2, -size[1] / 2] as const),
+    width = Math.max(2, Math.round(size[0] / spacing) + 1),
+    height = Math.max(2, Math.round(size[1] / spacing) + 1);
+  if (width * height > MAX_TEXELS) throw bad(`${width} by ${height} texels is over ${MAX_TEXELS}; raise spacing`);
+  const curvature = options.curvature ?? false,
+    detail = options.detail,
+    heights = new Float32Array(width * height);
+  for (let r = 0; r < height; r++) {
+    const z = origin[1] + (size[1] * r) / (height - 1);
+    for (let c = 0; c < width; c++) {
+      const x = origin[0] + (size[0] * c) / (width - 1),
+        [la, lo] = frame.toGeographic(x, z);
+      let y = elevation.at(la, lo);
+      if (curvature && !Number.isNaN(y)) y = frame.toLocal(la, lo, y)[1];
+      if (detail && !Number.isNaN(y)) y += detail(x, z);
+      heights[r * width + c] = y;
+    }
+  }
+  const field = gridHeightField({ width, height, heights, size, origin, fill: options.fill ?? 'nearest' });
+  return Object.assign(field, {
+    frame,
+    datum: curvature ? 'tangent plane' : elevation.datum,
+    surveyed,
+    spacing,
+    detailed: !!detail,
+  });
+}

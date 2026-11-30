@@ -100,6 +100,10 @@
       "types": "./dist/height-grid.d.ts",
       "import": "./dist/height-grid.js"
     },
+    "./elevation": {
+      "types": "./dist/elevation.d.ts",
+      "import": "./dist/elevation.js"
+    },
     "./planet-recipes": {
       "types": "./dist/planet-recipes.d.ts",
       "import": "./dist/planet-recipes.js"

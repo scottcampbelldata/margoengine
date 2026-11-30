@@ -1299,6 +1299,61 @@ the GDAL raster data model (https://gdal.org/user/raster_data_model.html); Pixel
 standard 1.1 (OGC 19-008r4); the nearest-valid sweep, A. Rosenfeld and J. Pfaltz, "Sequential operations in digital
 picture processing", Journal of the ACM 13(4), 1966. Our own code from those descriptions.
 
+## Real elevation and bathymetry: `@margoengine/terrain/elevation`
+
+A surveyed grid in latitude and longitude (a NOAA bathymetry grid, an SRTM or 3DEP tile in EPSG:4326 or 4269) becomes
+ground in metres around a site in three calls:
+
+- `readElevation(page, georeference, options)` takes a decoded GeoTIFF page (`openTIFF(bytes).read(0)` from
+  `@margoengine/decoders/tiff`, which reads strips and tiles, uncompressed, LZW, Deflate and the rest, float32, int16
+  and other sample types) and its georeference (`readGeoTIFF(page)` from `@margoengine/decoders/geotiff`: the model
+  tiepoint and pixel scale, the GeoKeys and GDAL_NODATA). It crops to a `window` in degrees, marks no-data samples NaN,
+  turns feet into metres when the file's VerticalUnits says so, and records the vertical `datum` you name (a GeoTIFF
+  rarely carries it). `at(lat, lon)` reads it bilinearly.
+- `localFrame(site)` is the local tangent plane at a site on the GRS 80 ellipsoid (or `WGS84`): x east, y up, z south
+  (north is -z, as in `@margoengine/sky`), with `toLocal(lat, lon, height)` and its exact inverse `toGeographic(x, z, y)`.
+- `elevationField(elevation, {site, spacing})` resamples the window onto that plane as the `(x, z) => height` function
+  that `heightfield`, `Terrain`, `TerrainQuery` and the physics `TerrainBed` (`elevations`) take; it is a
+  `gridHeightField`, so it carries `min`, `max`, `origin`, `size` and `filled`, plus `frame`, `datum`, `surveyed` (the
+  source cell size in metres at the site) and `detailed`.
+
+```ts
+import {elevationField, readElevation} from 'margoengine/terrain/elevation';
+// A 3 by 3 grid of 3 arc-second cells, as openTIFF(bytes).read(0) and readGeoTIFF(page) give it.
+const page = {width: 3, height: 3, samples: new Float32Array([-30, -20, -30, -20, -12, -20, -30, -20, -9999])};
+const georeference = {
+  transform: [3 / 3600, 0, -85.8, 0, -3 / 3600, 47.42] as const,
+  raster: 'area' as const,
+  noData: -9999,
+  crs: {model: 'geographic', epsg: 4269, citation: 'NAD83'},
+  verticalUnits: null,
+};
+const shoal = readElevation(page, georeference, {datum: 'Lake Superior Low Water Datum, 183.2 m IGLD 1985'});
+const bed = elevationField(shoal, {site: {lat: 47.41875, lon: -85.79875}, spacing: 10});
+console.log(shoal.missing, bed(0, 0).toFixed(1), bed.surveyed[1].toFixed(1), bed.datum); // 1 -12.0 92.6 Lake Superior ...
+```
+
+| `elevationField` option | Default | Meaning |
+| --- | --- | --- |
+| `site` | required | `{lat, lon, height?}` or a `localFrame`: the world origin |
+| `size` | the largest box centred on the site inside the window | world `[x, z]` metres, each up to 100,000 |
+| `origin` | `-size / 2` | world x and z of the minimum corner, for a box that is not centred on the site |
+| `spacing` | the source's north-south cell size at the site | metres between resampled texels |
+| `fill` | `'nearest'` | what a missing sample becomes, as `gridHeightField` |
+| `curvature` | false | false: y is the height above the datum, so a level lake at the datum is flat at y = 0 over the whole window; true: y is the tangent plane's up, which falls d^2 / 2R below it (70 m at 30 km) |
+| `detail` | none | `(x, z) => metres` added to every texel: the engine's own procedural relief below the survey's cell size; `detailed` is then true, so it is never mistaken for survey data |
+
+Accuracy: the frame matches the ellipsoid's meridian and prime-vertical radii of curvature and inverts to below a
+millimetre 30 km out (Bowring's iteration). A 3 arc-second grid holds no relief finer than about 90 m north to south;
+contour-derived lake grids also round shoal tops off, so a charted least depth can be several metres shallower than the
+grid's. Only `'geographic'` rasters are read; a projected (UTM) raster is refused, and a rotated raster too.
+
+Sources: OGC GeoTIFF Standard 1.1, OGC 19-008r4 (2019), section 7; H. Moritz, "Geodetic Reference System 1980",
+Bulletin Geodesique 54(3), 1980; NIMA TR8350.2, "Department of Defense World Geodetic System 1984", 3rd ed., 2000,
+sections 3 and 4; B. R. Bowring, "Transformation from spatial to geographical coordinates", Survey Review 23(181), 1976;
+B. Hofmann-Wellenhof, H. Lichtenegger and E. Wasle, GNSS, Springer 2008, section 8.2.2 (the local east, north, up
+frame); W. Press and others, Numerical Recipes, 3rd ed., 2007, section 3.6. Our own code from those descriptions.
+
 ## Footprints, tracks and trails: `@margoengine/terrain/deform`
 
 `TerrainDeformation.attach(engine, terrain, options)` presses footprints, tyre tracks and trails into snow, mud and sand.

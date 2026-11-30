@@ -6119,6 +6119,7 @@ export * as e_margoengine_terrain_scour_2 from '@margoengine/terrain/scour';
 export * as e_margoengine_terrain_dunes_2 from '@margoengine/terrain/dunes';
 export * as e_margoengine_terrain_blend_2 from '@margoengine/terrain/blend';
 export * as e_margoengine_terrain_height_grid_2 from '@margoengine/terrain/height-grid';
+export * as e_margoengine_terrain_elevation from '@margoengine/terrain/elevation';
 export * as e_margoengine_terrain_planet_recipes_2 from '@margoengine/terrain/planet-recipes';
 export * as e_margoengine_terrain_planet_2 from '@margoengine/terrain/planet';
 export * as e_margoengine_terrain_imagery_2 from '@margoengine/terrain/imagery';

@@ -2455,6 +2455,10 @@
       "types": "./dist/terrain/height-grid.d.ts",
       "import": "./dist/terrain/height-grid.js"
     },
+    "./terrain/elevation": {
+      "types": "./dist/terrain/elevation.d.ts",
+      "import": "./dist/terrain/elevation.js"
+    },
     "./terrain/planet-recipes": {
       "types": "./dist/terrain/planet-recipes.d.ts",
       "import": "./dist/terrain/planet-recipes.js"
