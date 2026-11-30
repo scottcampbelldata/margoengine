@@ -230,7 +230,10 @@ test("the light map's mips are prefiltered with their roughness's GGX lobe after
       ],
       'over two frames, levels 1 to 3 (32 x 16, 16 x 8, 8 x 4) are each prefiltered once a frame',
     );
-    assert.ok(projection >= 0 && projection < order.indexOf(ggx[0]), 'the harmonics read level 1 before it is prefiltered');
+    assert.ok(
+      projection >= 0 && projection < order.indexOf(ggx[0]),
+      'the harmonics read level 1 before it is prefiltered',
+    );
     assert.match(ggx[0][0], /log2\(64\.0\/f32\(size\.x\)\)\/3\.0/, "each level's roughness is its index over 3");
   } finally {
     device.createComputePipeline = create;
@@ -530,6 +533,55 @@ test('fog automatically reads the live samples of a 4x capture before its single
   sky.dispose();
   depth.destroy();
 });
+
+// KB-COMPAT-FOGDEPTH1: the WebGL2 layer shades once a pixel (sample_index reads 0) and resolves 4x depth to its sample
+// 0, 0.375 pixel above the centre, so the fog ran 7.8 percent long at 27 km. Its route takes the centre's depth from the
+// neighbours' slope; native WebGPU keeps one invocation a sample. The numbers are fog-airlight-check.mjs's, under
+// MARGO_COMPAT=1.
+for (const layer of [false, true])
+  test(`fog over a live 4x capture ${layer ? 'takes the pixel centre depth on the WebGL2 layer' : 'shades each sample on native WebGPU'}`, () => {
+    const h = optionalGPU(),
+      depth = Object.assign(
+        h.engine.gpu.createTexture({ size: [128, 96], format: 'depth32float', usage: GPUTextureUsage.TEXTURE_BINDING }),
+        { depthOrArrayLayers: 1 },
+      ),
+      sky = new Sky({ fog: { density: 0.008, start: 45 } });
+    if (layer) h.engine.gpu.adapterInfo = { vendor: 'margo-webgl2' };
+    h.engine.use(sky);
+    h.engine.use({
+      name: 'capture',
+      setup() {},
+      registerPasses(graph) {
+        graph.add({
+          name: 'capture',
+          order: -60,
+          execute: (c) => {
+            c[Symbol.for('margoengine.optional.msaa')] = {
+              samples: 4,
+              resolvedDepth: depth,
+              depthSource: { label: 'this frame' },
+              color: c.color,
+              depth: c.depth,
+            };
+          },
+        });
+      },
+    });
+    h.frame();
+    const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fogFragment').fragment.module.code;
+    assert.match(code, /texture_depth_multisampled_2d/);
+    if (layer) {
+      assert.match(code, /let d=centreDepth\(q,textureLoad\(sceneDepth,q,0\)\);/);
+      // Sample 0 sits at (0.375, 0.125): the centre is 0.125 pixel right and 0.375 pixel down of it.
+      assert.match(code, /d0\+0\.125\*fogSlope\(q,vec2i\(1,0\),d0,q\.x,last\.x\)\+0\.375\*fogSlope\(q,vec2i\(0,1\)/);
+      assert.doesNotMatch(code, /@builtin\(sample_index\)/);
+    } else {
+      assert.doesNotMatch(code, /centreDepth/);
+      assert.match(code, /@builtin\(sample_index\)/);
+    }
+    sky.dispose();
+    depth.destroy();
+  });
 
 test('exponential height fog with a fixed colour packs its uniform every frame', () => {
   const h = optionalGPU(),

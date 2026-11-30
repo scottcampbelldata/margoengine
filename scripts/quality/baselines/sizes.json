@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25580820,
+  "total": 25581861,
   "history": [
     {
       "date": "2026-10-24",
@@ -17649,6 +17649,11 @@
       "date": "2026-11-30",
       "commit": "HEAD",
       "reason": "sky fog airlight (KB-FILMS-TREELINESTILLS1): the haze aerosol takes its own light (hazeOwn WGSL, fogHazeLight, four options and settings rows). Measured with this build against its parent, same method: @margoengine/sky/fog 5,103 to 5,674 B gzip, @margoengine/sky 30,509 to 31,116 B, @margoengine/sky/settings 9,757 to 9,925 B, sky/base 12,402 to 12,403 B; each budget rises by its own growth (+571, +607, +168). The term is the fog shader and its CPU mirror; a split would put the haze light behind a second entry that every sky-coloured fog loads anyway."
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "sky fog WebGL2 route (KB-COMPAT-FOGDEPTH1): on the layer, which shades once a pixel on its 4x depth's sample 0, the fog takes the pixel centre's depth from the neighbours' minmod slope (centreDepth WGSL, made only for the layer's pipeline). Measured with this build against its parent, same method: @margoengine/sky/fog 5,693 to 5,999 B gzip, @margoengine/sky 32,742 to 33,114 B, @margoengine/sky/scenes 34,505 to 34,868 B; each budget rises by its own growth (+306, +372, +363). The route is WGSL text the fog pass picks when it builds its pipeline; a lazy split would draw the layer's first frames with the long fog, since the fog pass builds synchronously."
     }
   ],
   "items": {
@@ -19028,7 +19033,7 @@
     "@margoengine/shadows/viewer": 2540,
     "@margoengine/shadows/virtual": 19040,
     "@margoengine/shadows/vsm": 2046,
-    "@margoengine/sky": 28688,
+    "@margoengine/sky": 29060,
     "@margoengine/sky/aerial": 7124,
     "@margoengine/sky/aov": 1257,
     "@margoengine/sky/astro": 10457,
@@ -19044,7 +19049,7 @@
     "@margoengine/sky/compat-clouds lazy storm field, scud shape and rain shafts": 5926,
     "@margoengine/sky/day-presets": 1757,
     "@margoengine/sky/ephemeris": 2235,
-    "@margoengine/sky/fog": 5629,
+    "@margoengine/sky/fog": 5935,
     "@margoengine/sky/hillaire": 10843,
     "@margoengine/sky/hurricane": 2851,
     "@margoengine/sky/lighting": 5454,
@@ -19061,7 +19066,7 @@
     "@margoengine/sky/presets": 1832,
     "@margoengine/sky/reflection": 1325,
     "@margoengine/sky/scene-kits": 3252,
-    "@margoengine/sky/scenes": 30125,
+    "@margoengine/sky/scenes": 30488,
     "@margoengine/sky/settings": 10011,
     "@margoengine/sky/shafts": 13591,
     "@margoengine/sky/shafts base (without storm field and scud shape)": 9348,

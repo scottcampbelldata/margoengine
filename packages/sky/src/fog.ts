@@ -2,6 +2,7 @@ import { finiteVector } from '@margoengine/math/validate';
 import type { SkyFeatures } from './base.js';
 import { DECK_ABOVE, overcastLightWgsl } from './clouds.js';
 import { deckStubsWgsl } from './aureole.js';
+import { compatTier } from '../../shared/compat.js';
 import { perSample, sceneTarget } from '../../shared/msaa.js';
 import { applyView } from '../../shared/view-rect.js';
 import { checkFireSpots, fireTrackWgsl, writeFireSpots } from './fire-spots.js';
@@ -29,6 +30,32 @@ const CLEAR_FILL = 'color=skyRadiance(normalize(vec3f(ray.x,max(0.0001,ray.y),ra
  if(bare){color=${sheet}(color,color,normalize(vec3f(ray.x,0.0001,ray.z)),0.002);}`,
       )
       .replace(UNDERSIDE, 'if(!bare&&frame.moonColor.w>0.0&&frame.clouds.x>0.0){');
+// The WebGL2 layer's route over 4x depth (KB-COMPAT-FOGDEPTH1). The layer has no per-sample shading (sample_index reads
+// 0) and resolves a multisampled depth to its sample 0, so the fog runs once a pixel on the depth of sample 0, which
+// lies at (0.375, 0.125) in the pixel, not its centre (the WebGPU specification's standard 4-sample pattern, Direct3D
+// 11's D3D11_STANDARD_MULTISAMPLE_PATTERN). Over ground seen at a grazing angle that point is hundreds of metres past the
+// pixel's own: the fog ran 7.8 percent long at 27 km where native WebGPU, shading each sample on its own depth and
+// averaging, meets the pixel's mean. Depth (z / w) is affine in screen space across a plane (P. Heckbert and H. Moreton,
+// "Interpolation for polygon texture mapping and shading", 1991; M. Olano and T. Greer, "Triangle scan conversion using 2D
+// homogeneous coordinates", HWWS 1997), so the depth at the centre is sample 0's less its offset times the depth's
+// slope across pixels, which the neighbours' sample-0 depths give. Each slope is the minmod of its two one-sided
+// differences (A. Harten, "High resolution schemes for hyperbolic conservation laws", J. Comput. Phys. 49, 1983): the
+// smaller when both agree in sign, else none, so a silhouette, a crease or a bare neighbour adds no step; at the frame's
+// edge the two nearest differences on its inner side.
+const LAYER_DEPTH_READ = 'let d=textureLoad(sceneDepth,vec2i(i.position.xy),0);',
+  LAYER_CENTRE_DEPTH = `let q=vec2i(i.position.xy);let d=centreDepth(q,textureLoad(sceneDepth,q,0));`,
+  LAYER_CENTRE_FN = `fn fogMinmod(a:f32,b:f32)->f32 {return select(0.0,select(b,a,abs(a)<abs(b)),a*b>0.0);}
+fn fogSlope(q:vec2i,step:vec2i,d0:f32,at:i32,last:i32)->f32 {
+ if(at<=0){let a=textureLoad(sceneDepth,q+step,0);return fogMinmod(a-d0,textureLoad(sceneDepth,q+2*step,0)-a);}
+ if(at>=last){let b=textureLoad(sceneDepth,q-step,0);return fogMinmod(d0-b,b-textureLoad(sceneDepth,q-2*step,0));}
+ return fogMinmod(textureLoad(sceneDepth,q+step,0)-d0,d0-textureLoad(sceneDepth,q-step,0));
+}
+fn centreDepth(q:vec2i,d0:f32)->f32 {
+ let last=vec2i(textureDimensions(sceneDepth))-1;
+ if(d0<=0.0||any(last<vec2i(2))){return d0;}
+ return d0+0.125*fogSlope(q,vec2i(1,0),d0,q.x,last.x)+0.375*fogSlope(q,vec2i(0,1),d0,q.y,last.y);
+}
+`;
 const fragment = `
 @group(0) @binding(3) var sceneDepth:texture_depth_2d;
 @group(0) @binding(4) var<uniform> fog:array<vec4f,21>;
@@ -367,18 +394,24 @@ export const fog: NonNullable<SkyFeatures['fog']> = {
         if (key !== next) {
           // Per sample over multisampled depth: one draw reading sample_index, or at the compatibility level, which has
           // no sample_index, one masked draw per sample.
+          const layer = depthSamples === 4 && compatTier(c.device) === 'webgl2';
           pipelines = (depthSamples === 1 ? [null] : perSample(c.device, samples)).map((sample) => {
             const source =
               depthSamples === 1
                 ? shader
-                : sample !== null
+                : layer
                   ? shader
                       .replace('sceneDepth:texture_depth_2d', 'sceneDepth:texture_depth_multisampled_2d')
-                      .replace('vec2i(i.position.xy),0', `vec2i(i.position.xy),${sample}`)
-                  : shader
-                      .replace('sceneDepth:texture_depth_2d', 'sceneDepth:texture_depth_multisampled_2d')
-                      .replace('fogFragment(i:Vertex)', 'fogFragment(i:Vertex,@builtin(sample_index) sample:u32)')
-                      .replace('vec2i(i.position.xy),0', 'vec2i(i.position.xy),i32(sample)');
+                      .replace('@fragment fn fogFragment', `${LAYER_CENTRE_FN}@fragment fn fogFragment`)
+                      .replace(LAYER_DEPTH_READ, LAYER_CENTRE_DEPTH)
+                  : sample !== null
+                    ? shader
+                        .replace('sceneDepth:texture_depth_2d', 'sceneDepth:texture_depth_multisampled_2d')
+                        .replace('vec2i(i.position.xy),0', `vec2i(i.position.xy),${sample}`)
+                    : shader
+                        .replace('sceneDepth:texture_depth_2d', 'sceneDepth:texture_depth_multisampled_2d')
+                        .replace('fogFragment(i:Vertex)', 'fogFragment(i:Vertex,@builtin(sample_index) sample:u32)')
+                        .replace('vec2i(i.position.xy),0', 'vec2i(i.position.xy),i32(sample)');
             const module = c.device.createShaderModule({ code: source });
             return c.device.createRenderPipeline({
               layout: 'auto',

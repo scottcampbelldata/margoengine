@@ -1,4 +1,4 @@
-// KB-FILMS-TREELINESTILLS1 on a real GPU (run from the repository root after building packages; MARGO_COMPAT=1 for the
+// KB-FILMS-TREELINESTILLS1 and KB-COMPAT-FOGDEPTH1 on a real GPU (run from the repository root after building packages; MARGO_COMPAT=1 for the
 // WebGL2 layer):
 //   node scripts/run-with-timeout.mjs -- node packages/sky/test/fog-airlight-check.mjs
 // The Above the Treeline credit's plain: a black ground 300 m under an eye 3,870 m up, 3 to 30 km out away from the
@@ -17,7 +17,9 @@ page.on('pageerror', (e) => pageErrors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error') pageErrors.push(m.text());
 });
-const sub = (a, b) => a.map((v, i) => v - b[i]),
+// Half of a half-float's step at v (11 bits of significand).
+const halfStep = (v) => 2 ** (Math.floor(Math.log2(Math.abs(v))) - 11),
+  sub = (a, b) => a.map((v, i) => v - b[i]),
   norm = (a) => a.map((v) => v / Math.hypot(...a)),
   cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 try {
@@ -27,7 +29,7 @@ try {
   const r = await page.evaluate(() => window.check.run());
   assert.equal(r.error, null);
   assert.deepEqual(r.errors, []);
-  const { width, height, horizon, haze, ground, white, camera } = r,
+  const { width, height, horizon, haze, ground, white, black, camera } = r,
     fog = { density: 6e-5, start: 145, falloff: 'exp' },
     forward = norm(sub(camera.target, camera.eye)),
     right = norm(cross(forward, [0, 1, 0])),
@@ -60,9 +62,21 @@ try {
       const s = 300 / -ray[1];
       if (s < 3000 || s > 30000) continue;
       const p = (y * width + x) * 4,
-        // The shader's own opacity: a white fog over the ground's light (white = opacity + ground (1 - opacity)).
-        opacity = (white[p + 1] - ground[p + 1]) / (1 - ground[p + 1]),
-        xx = -Math.log(1 - opacity),
+        g = ground[p + 1],
+        W = white[p + 1],
+        B = black[p + 1],
+        // The shader's own opacity, as it drew it, from two frames: a white fog over the ground's light (white =
+        // opacity + ground (1 - opacity)) and a black one (black = ground (1 - opacity)). Each is a half-float, so a
+        // half step of rounding moves the white frame's optical depth by about half(W) / (1 - W), five times its
+        // share at 80 percent opacity, and the black frame's by its relative half steps, which do not grow with it.
+        // The two are weighed by those variances (KB-COMPAT-FOGDEPTH1: at 27 km a step of the white frame alone was
+        // half the 3e-3 bound below).
+        xWhite = -Math.log(1 - (W - g) / (1 - g)),
+        xBlack = -Math.log(B / g),
+        eWhite = halfStep(W) / (1 - W),
+        eBlack = Math.hypot(halfStep(B) / B, halfStep(g) / g),
+        xx = (xWhite / eWhite ** 2 + xBlack / eBlack ** 2) / (1 / eWhite ** 2 + 1 / eBlack ** 2),
+        opacity = 1 - Math.exp(-xx),
         analytic = fog.density * (s - fog.start),
         tint = fogAirLight(FOG_RAYLEIGH, fog.density, camera.eye[1], xx),
         nu = ray[0] * r.sun[0] + ray[1] * r.sun[1] + ray[2] * r.sun[2];
@@ -102,8 +116,9 @@ try {
   assert.ok(columns > 50, `too few plain pixels: ${columns}`);
   // The half-float capture carries about 1e-3 of each of the three frames.
   assert.ok(worst < 4e-3, `the haze off its CPU mirror by ${worst}`);
-  // The extinction (so the 65 km visual range) is the fog's own: the airlight leaves it alone. On the WebGL2 layer the
-  // fog's distance runs long, 0.75 percent at 3 km to 7.8 percent at 27 km (KB-COMPAT-FOGDEPTH1, open).
+  // The extinction (so the 65 km visual range) is the fog's own: the airlight leaves it alone. On the WebGL2 layer, which
+  // shades once a pixel on its 4x depth's sample 0, the fog's distance ran long, 0.75 percent at 3 km to 7.8 percent at
+  // 27 km, until it took the depth at the pixel's centre (KB-COMPAT-FOGDEPTH1).
   assert.ok(
     extinction < 3e-3,
     `the fog's optical depth off density times distance by ${extinction} (KB-COMPAT-FOGDEPTH1)`,

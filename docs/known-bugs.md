@@ -152,18 +152,34 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the first shot frame. Test: `tests/fitzgerald-page.test.js` (dusk is metered on the drawn scene light by the package
   meter).
 
-### Open 2026-11-30: on the WebGL2 layer the sky fog's distance runs long, 0.75 percent at 3 km to 7.8 percent at 27 km (KB-COMPAT-FOGDEPTH1, webgl2-compat or sky fog)
+### Fixed 2026-11-30: on the WebGL2 layer the sky fog's distance ran long, 0.75 percent at 3 km to 7.8 percent at 27 km (KB-COMPAT-FOGDEPTH1, sky fog)
 
-- **Repro:** `MARGO_COMPAT=1 node scripts/run-with-timeout.mjs -- node packages/sky/test/fog-airlight-check.mjs` (RTX
-  A6000, ANGLE D3D11): a black ground 300 m under an eye 3,870 m up, camera near 1 m and far 80 km, fog 6e-5 per m
-  ('exp', from 145 m). A white fog colour's frame gives each pixel's opacity as the shader drew it; its optical depth
-  against density times (distance - 145) is 0.1745 for 0.1732 at 3 km, 0.7835 for 0.7576 at 12 km and 1.736 for
-  1.611 at 27 km, the check's `optical depth off` 7.9e-2. Native WebGPU on the same GPU: 2.3e-3 (the far edge).
-- **Cause (not yet found):** the excess grows about as distance squared, as a constant offset of about 2.8e-6 in the
-  stored depth would (dz = z^2 dd / near). The airlight itself matches its CPU mirror there (1.6e-3), so the fault is
-  in the distance the fog reconstructs from the WebGL2 layer's scene depth: its depth format, the resolve of a 4x
-  depth, or the inverse projection under EXT_clip_control. A GPU hunt; the check's extinction line fails on the layer
-  until it is fixed.
+- **Repro (before):** `MARGO_COMPAT=1 node scripts/run-with-timeout.mjs -- node packages/sky/test/fog-airlight-check.mjs`
+  (RTX A6000, ANGLE D3D11): a black ground 300 m under an eye 3,870 m up, camera near 1 m and far 80 km, fog 6e-5 per m
+  ('exp', from 145 m), over Bloom's 4x capture. Each pixel's optical depth against density times (distance - 145) ran
+  0.1745 for 0.1732 at 3 km, 0.7835 for 0.7576 at 12 km and 1.736 for 1.611 at 27 km, the check's `optical depth off`
+  7.9e-2. Native WebGPU on the same GPU: 2.3e-3.
+- **Cause:** not the layer's depth format, its resolve's precision or its projection: captured from the shader, the
+  layer's depth, distance and optical depth matched native to half-float precision in the frame's centre column. Over a
+  live 4x capture native WebGPU runs the fog once a sample (`@builtin(sample_index)`) on that sample's depth, and the
+  resolve averages them to the pixel's mean. The layer has no per-sample shading (its README: `sample_index` reads 0)
+  and reads a multisampled depth as its blit-resolved sample 0, which lies at (0.375, 0.125) in the pixel (the WebGPU
+  and Direct3D 11 standard 4-sample pattern). So the layer's fog ran once a pixel at a point 0.375 pixel above the
+  centre: over ground seen at a grazing angle, a constant offset in depth (2.7e-6 predicted from the geometry, 2.8e-6
+  fitted) and a distance error that grows as its square. Moving the ray to sample 0's position changed nothing, since
+  the distance comes from the depth; the first fix, which skipped the edge pixels, left 7.7e-2 on the frame's first and
+  last columns alone, which located it.
+- **Fix:** the fog's pipeline on the layer (and only there: `compatTier(device) === 'webgl2'` over 4x depth) takes the
+  pixel centre's depth: sample 0's plus 0.125 and 0.375 of the depth's slope across a pixel in x and y. Depth (z / w)
+  is affine in screen space across a plane (Heckbert and Moreton 1991; Olano and Greer 1997), so this is exact there.
+  Each slope is the minmod (Harten 1983) of its two one-sided differences, so a silhouette, a crease or a bare neighbour
+  adds no step, and at the frame's edge it is the minmod of the two nearest differences on the inner side. The shader's
+  own optical depth on the layer is now within 1e-3 of density times distance at every far row. The check's bound
+  (3e-3) is unchanged. It now reads the opacity from a white and a black fog frame weighed by their half-float rounding
+  (at 80 percent opacity one step of the white frame alone was 1.5e-3), and reads 2.26e-3 on the layer and 1.84e-3 on
+  native. Regression: `packages/sky/test/fog-airlight-check.mjs` under `MARGO_COMPAT=1` (7.8e-2 on the old fog) and
+  `packages/sky/test/sky.test.js` ("fog over a live 4x capture takes the pixel centre depth on the WebGL2 layer", whose
+  pipeline lacks the route on the old fog).
 
 ### Open 2026-11-30: the sky fog does not see the volumetric clouds, so haze under a deck is lit as under a clear sky (KB-SKY-HAZEUNDERDECK1, sky)
 

@@ -301,7 +301,25 @@ layer, every ground pixel of the credit geometry within 1.9e-3 of the CPU mirror
 0.66 to 0.72 of the clear sky 2 degrees up (0.98 to 1.10 before) ([GPU check](../../packages/sky/test/fog-airlight-check.mjs));
 the float64 reference with derived error bounds holds every sample and sees the old law in all 45 samples of its
 height-fog case (`npm run modern:test:sky`). Missing: the fog does not see `VolumetricClouds`, so haze under a deck is
-unshaded (KB-SKY-HAZEUNDERDECK1); on the WebGL2 layer the fog's distance runs long (KB-COMPAT-FOGDEPTH1).
+unshaded (KB-SKY-HAZEUNDERDECK1).
+
+### Section 5 evidence: the sky fog's depth on the WebGL2 layer (KB-COMPAT-FOGDEPTH1, 2026-11-30)
+
+Over a live 4x capture native WebGPU runs the fog once a sample (`sample_index`) on that sample's depth. The WebGL2 layer
+cannot: `sample_index` reads 0 and a multisampled depth reads its blit-resolved sample 0, which lies at (0.375, 0.125) in
+the pixel (the WebGPU and Direct3D 11 standard 4-sample pattern). Over grazing ground 0.375 pixel is hundreds of metres,
+so the layer's fog ran long by an offset in depth: 0.75 percent at 3 km to 7.8 percent at 27 km in the credit geometry.
+The fog's layer pipeline now takes the centre's depth: sample 0's plus 0.125 and 0.375 of the depth's slope across a
+pixel in x and y, each slope the minmod (Harten 1983) of its two one-sided differences (at the frame's edge the two
+nearest on its inner side), exact across a plane since depth (z / w) is affine in screen space (Heckbert and Moreton
+1991; Olano and Greer 1997), and no step at a silhouette, crease or bare neighbour. Native pipelines are unchanged.
+Evidence: on an RTX A6000 under ANGLE D3D11 the shader's own optical depth is within 1e-3 of density times distance at
+every far row (it was 7.8e-2), and the GPU check reads it within 2.26e-3 (native 1.84e-3; bound 3e-3) from a white and
+a black fog frame weighed by their half-float rounding, failing at 7.8e-2 on the old fog
+([GPU check](../../packages/sky/test/fog-airlight-check.mjs), `MARGO_COMPAT=1`); the layer's pipeline carries the
+route and a native one does not ([CPU test](../../packages/sky/test/sky.test.js)). Missing: the route assumes the
+platform's depth resolve keeps sample 0 at the standard position, as the layer's README records for its targets; a
+driver that resolves another sample would leave a smaller offset of the same kind.
 
 ### Section 5 evidence: glTF PBR sampler quality
 

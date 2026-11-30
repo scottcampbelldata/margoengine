@@ -1435,7 +1435,11 @@ sky.options.fog = {start: 45, density: 0.008};
 ```
 
 A 4x capture resolves `depthTexture` only when it presents, after the fog, so over Bloom or a PostStack the fog reads
-the capture's own samples of this frame.
+the capture's own samples of this frame. Native WebGPU shades each sample on its own depth. The WebGL2 layer shades once
+a pixel and reads its 4x depth's sample 0, which lies 0.375 pixel above the centre, so there the fog takes the centre's
+depth from sample 0's less that offset times the depth's slope across pixels (depth is affine in screen space across a
+plane; each slope is the minmod of its two one-sided differences, so a silhouette adds no step). Before 2026-11-30 the
+layer's fog ran 7.8 percent long at 27 km over grazing ground (KB-COMPAT-FOGDEPTH1).
 
 `start` is a clear distance in world meters (default 40); `density` is inverse
 meters (default 0.01, range 0-1). Visibility is
