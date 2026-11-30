@@ -1,0 +1,485 @@
+{
+ "source": "T. Schulz and F. Snobar, Multi-Surface Driving Maneuvers: A Dataset from Standstill to Vehicle Dynamics Limits, Karlsruhe Institute of Technology (KIT), Institute of Vehicle System Technology (FAST), 2026, https://doi.org/10.35097/44a91t97pmnha1k9",
+ "licence": "CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). This file is a derived dataset of the source above and is published under the same licence; see THIRD-PARTY-NOTICES.md.",
+ "vehicle": "Hyundai IONIQ 5, rear-wheel drive, Michelin CrossClimate 2 tyres at nominal pressure, dry asphalt_a",
+ "parameters": {
+  "wheelbase": 3.0,
+  "track": 1.65,
+  "mass": 2254,
+  "yawInertia": 2193,
+  "cogToFront": 1.563,
+  "cogToRear": 1.437,
+  "cogHeight": 0.4,
+  "dynamicRadius": 0.36,
+  "friction": 1.1,
+  "note": "parameter.m of the source as given (mass, yaw inertia, CoG and track measured; friction from the source's emergency brake tests). Its cornering stiffness of 234,008 N/rad an axle is not used: the steady runs give less (see setup)."
+ },
+ "method": "Runs dynamic_driving_asphalt_a_1 to _9, 1 kHz: each signal smoothed by a 0.5 s moving mean; samples kept where |d(yaw rate)/dt| < 0.03 rad/s^2, |d(steer)/dt| < 0.01 rad/s, |a_x| < 0.3 m/s^2, speed > 4 m/s and |steer| > 0.01 rad, taken every 0.5 s; velocities moved from the Correvit sensor to the CoG (offset [2.395, -0.159, 0] m, x forward, y left); grouped by run, steer near 0.1, 0.2 or 0.3 rad, sign, and speed to 0.5 m/s, then averaged. Right turns are mirrored to left. delta is delta_stm (the source's single-track steer angle, rad); yawRate rad/s; beta the CoG sideslip atan(v_y/v_x), rad; ay a_y at the rear axle, m/s^2; n the samples averaged.",
+ "setupRun": 3,
+ "scatter": {
+  "yawGainRelative": 0.00875,
+  "sideslip": 0.00583,
+  "note": "Replicate scatter of the three repeated 0.21 rad constant-steer speed sweeps (runs 1, 3 left and 5 right, 26 bins): residual standard deviation about a quadratic in speed (3 terms), of the yaw-rate gain relative to the curve and of the sideslip in rad."
+ },
+ "bins": [
+  {
+   "run": 1,
+   "n": 1,
+   "speed": 14.3229,
+   "steer": 0.11849,
+   "yawRate": 0.42512,
+   "sideslip": -0.01167,
+   "lateralAcceleration": 6.1434
+  },
+  {
+   "run": 1,
+   "n": 2,
+   "speed": 9.1052,
+   "steer": 0.2123,
+   "yawRate": 0.59254,
+   "sideslip": 0.06305,
+   "lateralAcceleration": 5.4365
+  },
+  {
+   "run": 1,
+   "n": 3,
+   "speed": 9.4141,
+   "steer": 0.20981,
+   "yawRate": 0.59189,
+   "sideslip": 0.05837,
+   "lateralAcceleration": 5.6895
+  },
+  {
+   "run": 1,
+   "n": 5,
+   "speed": 9.8898,
+   "steer": 0.20958,
+   "yawRate": 0.61588,
+   "sideslip": 0.05356,
+   "lateralAcceleration": 6.2249
+  },
+  {
+   "run": 1,
+   "n": 1,
+   "speed": 10.4366,
+   "steer": 0.21064,
+   "yawRate": 0.64032,
+   "sideslip": 0.0448,
+   "lateralAcceleration": 6.8347
+  },
+  {
+   "run": 1,
+   "n": 1,
+   "speed": 11.4045,
+   "steer": 0.21971,
+   "yawRate": 0.68859,
+   "sideslip": 0.01318,
+   "lateralAcceleration": 8.0667
+  },
+  {
+   "run": 1,
+   "n": 4,
+   "speed": 10.0492,
+   "steer": 0.21108,
+   "yawRate": 0.62512,
+   "sideslip": 0.02809,
+   "lateralAcceleration": 6.36
+  },
+  {
+   "run": 1,
+   "n": 1,
+   "speed": 11.316,
+   "steer": 0.21112,
+   "yawRate": 0.64267,
+   "sideslip": 0.00416,
+   "lateralAcceleration": 7.0994
+  },
+  {
+   "run": 1,
+   "n": 1,
+   "speed": 8.27,
+   "steer": 0.28809,
+   "yawRate": 0.74338,
+   "sideslip": 0.08814,
+   "lateralAcceleration": 6.1323
+  },
+  {
+   "run": 3,
+   "n": 11,
+   "speed": 6.4032,
+   "steer": 0.20732,
+   "yawRate": 0.42614,
+   "sideslip": 0.07903,
+   "lateralAcceleration": 2.743
+  },
+  {
+   "run": 3,
+   "n": 1,
+   "speed": 7.1353,
+   "steer": 0.20643,
+   "yawRate": 0.46796,
+   "sideslip": 0.06834,
+   "lateralAcceleration": 3.2582
+  },
+  {
+   "run": 3,
+   "n": 6,
+   "speed": 7.5209,
+   "steer": 0.20731,
+   "yawRate": 0.49184,
+   "sideslip": 0.06928,
+   "lateralAcceleration": 3.7223
+  },
+  {
+   "run": 3,
+   "n": 3,
+   "speed": 7.7966,
+   "steer": 0.20822,
+   "yawRate": 0.51008,
+   "sideslip": 0.06622,
+   "lateralAcceleration": 3.9748
+  },
+  {
+   "run": 3,
+   "n": 3,
+   "speed": 8.5358,
+   "steer": 0.20703,
+   "yawRate": 0.54731,
+   "sideslip": 0.06033,
+   "lateralAcceleration": 4.6656
+  },
+  {
+   "run": 3,
+   "n": 3,
+   "speed": 8.8957,
+   "steer": 0.20776,
+   "yawRate": 0.56594,
+   "sideslip": 0.0555,
+   "lateralAcceleration": 5.0285
+  },
+  {
+   "run": 3,
+   "n": 3,
+   "speed": 10.1863,
+   "steer": 0.20835,
+   "yawRate": 0.62106,
+   "sideslip": 0.04187,
+   "lateralAcceleration": 6.3235
+  },
+  {
+   "run": 3,
+   "n": 1,
+   "speed": 10.5434,
+   "steer": 0.20608,
+   "yawRate": 0.62164,
+   "sideslip": 0.02906,
+   "lateralAcceleration": 6.5206
+  },
+  {
+   "run": 3,
+   "n": 3,
+   "speed": 11.4945,
+   "steer": 0.20678,
+   "yawRate": 0.65414,
+   "sideslip": 0.00938,
+   "lateralAcceleration": 7.6619
+  },
+  {
+   "run": 4,
+   "n": 1,
+   "speed": 5.2499,
+   "steer": 0.31287,
+   "yawRate": 0.54584,
+   "sideslip": 0.12884,
+   "lateralAcceleration": 2.932
+  },
+  {
+   "run": 4,
+   "n": 1,
+   "speed": 6.2021,
+   "steer": 0.3142,
+   "yawRate": 0.64207,
+   "sideslip": 0.11754,
+   "lateralAcceleration": 3.9204
+  },
+  {
+   "run": 5,
+   "n": 6,
+   "speed": 6.1242,
+   "steer": 0.20725,
+   "yawRate": 0.41089,
+   "sideslip": 0.0828,
+   "lateralAcceleration": 2.5509
+  },
+  {
+   "run": 5,
+   "n": 4,
+   "speed": 6.3695,
+   "steer": 0.20551,
+   "yawRate": 0.42238,
+   "sideslip": 0.07975,
+   "lateralAcceleration": 2.7441
+  },
+  {
+   "run": 5,
+   "n": 3,
+   "speed": 7.1523,
+   "steer": 0.20822,
+   "yawRate": 0.47312,
+   "sideslip": 0.07651,
+   "lateralAcceleration": 3.419
+  },
+  {
+   "run": 5,
+   "n": 5,
+   "speed": 7.4359,
+   "steer": 0.20998,
+   "yawRate": 0.49463,
+   "sideslip": 0.07313,
+   "lateralAcceleration": 3.7079
+  },
+  {
+   "run": 5,
+   "n": 3,
+   "speed": 7.9443,
+   "steer": 0.21079,
+   "yawRate": 0.52555,
+   "sideslip": 0.06871,
+   "lateralAcceleration": 4.2083
+  },
+  {
+   "run": 5,
+   "n": 2,
+   "speed": 8.6044,
+   "steer": 0.21128,
+   "yawRate": 0.55939,
+   "sideslip": 0.05707,
+   "lateralAcceleration": 4.6441
+  },
+  {
+   "run": 5,
+   "n": 4,
+   "speed": 8.9151,
+   "steer": 0.21138,
+   "yawRate": 0.57973,
+   "sideslip": 0.05899,
+   "lateralAcceleration": 5.2059
+  },
+  {
+   "run": 5,
+   "n": 2,
+   "speed": 10.0753,
+   "steer": 0.21072,
+   "yawRate": 0.62652,
+   "sideslip": 0.0415,
+   "lateralAcceleration": 6.2712
+  },
+  {
+   "run": 5,
+   "n": 1,
+   "speed": 10.6068,
+   "steer": 0.20992,
+   "yawRate": 0.64962,
+   "sideslip": 0.03234,
+   "lateralAcceleration": 6.8439
+  },
+  {
+   "run": 5,
+   "n": 2,
+   "speed": 11.5058,
+   "steer": 0.21133,
+   "yawRate": 0.66583,
+   "sideslip": 0.00571,
+   "lateralAcceleration": 7.5354
+  },
+  {
+   "run": 6,
+   "n": 1,
+   "speed": 4.8909,
+   "steer": 0.20068,
+   "yawRate": 0.31504,
+   "sideslip": 0.0821,
+   "lateralAcceleration": 1.429
+  },
+  {
+   "run": 6,
+   "n": 1,
+   "speed": 5.1604,
+   "steer": 0.30999,
+   "yawRate": 0.53377,
+   "sideslip": 0.1254,
+   "lateralAcceleration": 2.7854
+  },
+  {
+   "run": 6,
+   "n": 2,
+   "speed": 5.9836,
+   "steer": 0.31014,
+   "yawRate": 0.6125,
+   "sideslip": 0.11962,
+   "lateralAcceleration": 3.7158
+  },
+  {
+   "run": 6,
+   "n": 1,
+   "speed": 6.4489,
+   "steer": 0.31206,
+   "yawRate": 0.65772,
+   "sideslip": 0.11321,
+   "lateralAcceleration": 4.2453
+  },
+  {
+   "run": 6,
+   "n": 1,
+   "speed": 7.2771,
+   "steer": 0.31143,
+   "yawRate": 0.73295,
+   "sideslip": 0.10617,
+   "lateralAcceleration": 5.3591
+  },
+  {
+   "run": 6,
+   "n": 2,
+   "speed": 8.457,
+   "steer": 0.31188,
+   "yawRate": 0.8148,
+   "sideslip": 0.07594,
+   "lateralAcceleration": 6.8442
+  },
+  {
+   "run": 7,
+   "n": 1,
+   "speed": 8.5607,
+   "steer": 0.11903,
+   "yawRate": 0.3166,
+   "sideslip": 0.03748,
+   "lateralAcceleration": 2.7392
+  },
+  {
+   "run": 7,
+   "n": 3,
+   "speed": 10.2066,
+   "steer": 0.11744,
+   "yawRate": 0.35813,
+   "sideslip": 0.02923,
+   "lateralAcceleration": 3.6479
+  },
+  {
+   "run": 7,
+   "n": 5,
+   "speed": 10.5179,
+   "steer": 0.11647,
+   "yawRate": 0.36349,
+   "sideslip": 0.02607,
+   "lateralAcceleration": 3.8491
+  },
+  {
+   "run": 7,
+   "n": 2,
+   "speed": 10.8176,
+   "steer": 0.11643,
+   "yawRate": 0.3737,
+   "sideslip": 0.02031,
+   "lateralAcceleration": 4.0153
+  },
+  {
+   "run": 7,
+   "n": 5,
+   "speed": 11.4805,
+   "steer": 0.11186,
+   "yawRate": 0.37235,
+   "sideslip": 0.01967,
+   "lateralAcceleration": 4.2759
+  },
+  {
+   "run": 7,
+   "n": 3,
+   "speed": 11.9153,
+   "steer": 0.11196,
+   "yawRate": 0.38143,
+   "sideslip": 0.01595,
+   "lateralAcceleration": 4.521
+  },
+  {
+   "run": 7,
+   "n": 5,
+   "speed": 13.047,
+   "steer": 0.11191,
+   "yawRate": 0.39809,
+   "sideslip": 0.00849,
+   "lateralAcceleration": 5.1824
+  },
+  {
+   "run": 7,
+   "n": 1,
+   "speed": 13.4394,
+   "steer": 0.11196,
+   "yawRate": 0.40268,
+   "sideslip": 0.00651,
+   "lateralAcceleration": 5.3723
+  },
+  {
+   "run": 7,
+   "n": 2,
+   "speed": 14.2123,
+   "steer": 0.11227,
+   "yawRate": 0.41721,
+   "sideslip": -0.00047,
+   "lateralAcceleration": 5.8191
+  },
+  {
+   "run": 7,
+   "n": 1,
+   "speed": 14.4092,
+   "steer": 0.11198,
+   "yawRate": 0.42012,
+   "sideslip": -0.00364,
+   "lateralAcceleration": 5.9312
+  },
+  {
+   "run": 7,
+   "n": 1,
+   "speed": 15.5579,
+   "steer": 0.11524,
+   "yawRate": 0.43458,
+   "sideslip": -0.01301,
+   "lateralAcceleration": 6.7049
+  },
+  {
+   "run": 7,
+   "n": 1,
+   "speed": 4.4234,
+   "steer": 0.22161,
+   "yawRate": 0.32301,
+   "sideslip": 0.09514,
+   "lateralAcceleration": 1.532
+  },
+  {
+   "run": 8,
+   "n": 1,
+   "speed": 11.0738,
+   "steer": 0.13095,
+   "yawRate": 0.4348,
+   "sideslip": 0.02437,
+   "lateralAcceleration": 4.7068
+  },
+  {
+   "run": 8,
+   "n": 1,
+   "speed": 8.718,
+   "steer": 0.2942,
+   "yawRate": 0.80452,
+   "sideslip": 0.06619,
+   "lateralAcceleration": 6.809
+  },
+  {
+   "run": 9,
+   "n": 1,
+   "speed": 8.8053,
+   "steer": 0.19466,
+   "yawRate": 0.52111,
+   "sideslip": 0.06597,
+   "lateralAcceleration": 4.6692
+  }
+ ]
+}

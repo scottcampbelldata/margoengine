@@ -11839,9 +11839,31 @@ What the `Vehicle` model holds by choice, not by measurement (stated 2026-11-29,
   ground's speed to the pose's rounding over the step (6e-5 m / dt at 1 km); keep a large world near its floating origin.
   A ground body moved by `setPosition` has its two poses made equal, so for that one step its damper reads it as still.
   `groundReaction: false` gives the behaviour from before.
-- Not yet: the vehicle tests check closed forms and bands, not measured braking, skidpad or suspension data; there is
-  no suspension kinematics
+- Measured steady cornering is checked against a real car (see "Measured handling of a real car" below); braking and
+  suspension data are not measured. There is no suspension kinematics
   (a wheel moves along one straight line, with no camber or toe gain) and no horse-drawn cart.
+
+### Measured handling of a real car (DYN-04 point 2)
+
+`packages/physics/tests/vehicle-measured-handling.test.js` drives a `Vehicle` built from the measured Hyundai IONIQ 5 of
+Schulz and Snobar's KIT dataset (2026, https://doi.org/10.35097/44a91t97pmnha1k9, CC BY-SA 4.0). Mass, yaw inertia,
+CoG, wheelbase, track, tyre radius and road friction (1.1, from the source's brake tests) are the source's values.
+
+- **Setup:** only run 3, a left-hand constant-steer speed sweep at 0.21 rad, was used. It set three numbers by a
+  Nelder-Mead fit: the axle cornering stiffnesses (144,330 N/rad front, 244,900 N/rad rear) and the lateral curvature
+  `E`, which went to its bound of 1. The source's own 234,008 N/rad an axle predicts the yaw gain too high on these runs (17 % RMS
+  and up to 42 % on the held-out bins), so it is not used.
+- **Held out:** 42 bins from runs 1, 4, 5, 6, 7, 8 and 9: steer of 0.11 to 0.31 rad, left and right, 4.4 to
+  15.6 m/s, up to 0.82 g.
+- **Result:** the yaw-rate gain is within 1.9 % RMS (5.2 % at most, at 14.3 m/s) and the CoG sideslip within
+  0.0059 rad RMS (0.015 rad at most). The linear single-track model, fitted on the same run, gives 2.7 % and
+  0.0084 rad. The bound is three times the replicate scatter of the three repeated 0.21 rad sweeps (0.88 % and
+  0.0058 rad): 2.6 % and 0.017 rad.
+- **Not covered:** the check holds for steady cornering on dry asphalt only. Transients (step steer and frequency
+  response), braking, cobblestone and the limit itself are not checked against measurement. The springs are equal on
+  all four wheels, because the source gives no spring or roll rates, so the share of load transfer between the axles
+  is a choice. The fitted stiffness and `E` stand in for everything else the measured understeer comes from
+  (compliance steer, roll steer and camber), which the model does not have.
 
 ### Magic Formula 6.1 tyre (DYN-04)
 

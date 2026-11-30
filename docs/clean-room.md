@@ -18675,6 +18675,26 @@ effective rate, which is the silent change the review refused.
 The speed hold (full throttle or brake at 2 m/s of error), the stop planned at 0.3 g, sampling a track at the middle of
 the step and "the source that started last wins" are Margo's own choices.
 
+### Measured handling of a real car (DYN-04 point 2)
+
+`packages/physics/tests/vehicle-measured-handling.test.js` checks the `Vehicle` against a measured car. Sources:
+
+- T. Schulz and F. Snobar, *Multi-Surface Driving Maneuvers: A Dataset from Standstill to Vehicle Dynamics Limits*,
+  KIT FAST, 2026, https://doi.org/10.35097/44a91t97pmnha1k9 (CC BY-SA 4.0): the measured Hyundai IONIQ 5 runs and its
+  parameter set. Data only; credited in THIRD-PARTY-NOTICES.md.
+- P. Riekert and T. E. Schunck, "Zur Fahrmechanik des gummibereiften Kraftfahrzeugs", *Ingenieur-Archiv* 11 (1940),
+  210-224: the linear single-track model, here the reference. Its steady yaw rate
+  is `v delta / (l + K v^2)` with `K = m (l_r / C_f - l_f / C_r) / l`, and its CoG sideslip is
+  `l_r / R - m l_f v^2 / (l C_r R)`, as in M. Mitschke and H. Wallentowitz, *Dynamik der Kraftfahrzeuge*, 5th ed.,
+  Springer 2014, chapter 23.
+- H. B. Pacejka, *Tire and Vehicle Dynamics*, 3rd ed., Butterworth-Heinemann 2012, section 4.3.2: the curvature `E` of
+  the Magic Formula, held to `E <= 1`.
+- J. A. Nelder and R. Mead, "A simplex method for function minimization", *The Computer Journal* 7 (1965), 308-313,
+  https://doi.org/10.1093/comjnl/7.4.308: the setup fit on run 3 (cornering stiffness of the two axles and `E`), run
+  once offline. The test only holds the fitted numbers.
+
+The quasi-steady selection, the bins and the three-sigma bound on the replicate scatter are Margo's own choices.
+
 ### Vehicle road loads and lane pursuit (DYN-04)
 
 - R. Craig Coulter, [Implementation of the Pure Pursuit Path Tracking Algorithm](https://publications.ri.cmu.edu/storage/publications/pub_files/pub3/coulter_r_craig_1992_1/coulter_r_craig_1992_1.pdf) (1992), §§2.0–3.3, gives curvature `2 x/l²` from the lateral target offset and squared chord. RoadDriver finds the first forward intersection of the look-ahead circle and the lane segments. The bicycle steering geometry gives `tan(delta) = wheelbase × curvature`.

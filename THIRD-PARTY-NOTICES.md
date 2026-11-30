@@ -1390,3 +1390,18 @@ markers cannot be counted as separate observations. No image, author code or fit
 - **Licence:** public record; used as measured data under the project's rule for measured data sets.
 - **Taken:** the tress colour CIE L* 72.32, a* 2.0, b* 23.2, as linear sRGB `WHITE_HAIR` in
   `packages/materials/src/hair.ts` and its check in `packages/materials/test/hair-fibre.test.js`. Data only; no code.
+
+## KIT multi-surface driving manoeuvres, Hyundai IONIQ 5 (DYN-04 vehicles, 2026-11-29)
+
+- **Source:** T. Schulz and F. Snobar, "Multi-Surface Driving Maneuvers: A Dataset from Standstill to Vehicle Dynamics
+  Limits", Karlsruhe Institute of Technology (KIT), Institute of Vehicle System Technology (FAST), published 2026-04-30
+  on RADAR4KIT, https://doi.org/10.35097/44a91t97pmnha1k9. Downloaded 2026-11-29 (171.7 MB archive, unpacked outside the
+  repository and deleted after use). The runs were read as data only: the MAT files' timeseries arrays were decoded
+  without MATLAB, and `parameter.m` was read as text and never run.
+- **Licence:** Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0),
+  https://creativecommons.org/licenses/by-sa/4.0/.
+- **Taken:** `packages/physics/tests/data/kit-ioniq5-steady-cornering.json`, a derived dataset under CC BY-SA 4.0 (its
+  `licence` field says so). It holds 51 steady-cornering bins (speed, steer, yaw rate, CoG sideslip and lateral
+  acceleration, averaged) from runs `dynamic_driving_asphalt_a_1` to `_9`, the replicate scatter, and the vehicle
+  parameters of `parameter.m` (mass, yaw inertia, CoG position and height, wheelbase, track, dynamic tyre radius and
+  asphalt friction). The extraction method is in the fixture. Data only; no code.

@@ -56,7 +56,7 @@ open points are in each item's own section of that file, and for the other rows 
 | DYN-01 | 3D rigid body and contact | `import { Physics } from '@margoengine/physics'` | [README section](../packages/physics/README.md#rigid-bodies-quick-start) | CLAIMED | PERFECT |
 | DYN-02 | 2D rigid body | `import * as physics2d from '@margoengine/physics2d'` | [package README](../packages/physics2d/README.md) | CLAIMED | MEETS |
 | DYN-03 | Articulated bodies, joints, motors, robots | `import * as joints from '@margoengine/physics/joints'`<br>`@margoengine/machinery/kinematics` | [README section](../packages/physics/README.md#universal-joint-and-wheel-joint) | LANDED | PERFECT |
-| DYN-04 | Wheeled vehicles on roads | `import * as vehicles from '@margoengine/physics/vehicles'` | [README section](../packages/physics/README.md#a-car-in-nine-lines) | REOPENED | PERFECT |
+| DYN-04 | Wheeled vehicles on roads | `import * as vehicles from '@margoengine/physics/vehicles'` | [README section](../packages/physics/README.md#a-car-in-nine-lines) | LANDED | PERFECT |
 | DYN-05 | Rail vehicle dynamics | `import * as rail from '@margoengine/physics/rail'` | [package README](../packages/physics/README.md) | REOPENED | MEETS |
 | DYN-06 | Mass properties and collision geometry | `import * as decomposition from '@margoengine/physics/decomposition'` | [package README](../packages/physics/README.md) | CLAIMED | PERFECT |
 | DYN-07 | Dynamic character, balance, push response | `import * as character from '@margoengine/physics/character'`<br>`@margoengine/ragdoll` | [README section](../packages/physics/README.md#character-controller-quick-start) | BUILDING | PERFECT |
