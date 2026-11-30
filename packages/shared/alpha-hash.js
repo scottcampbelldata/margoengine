@@ -35,7 +35,10 @@ export function hashedDepth(code) {
     .replace(/var o:\w*Out;/, '$&o.margoObject=i.position.xyz;')
     // The derivatives run before the test, in uniform control flow.
     .replace(/@fragment fn fragment\(i:\w+\)(?:->@location\(0\) vec4f)? ?\{/, '$&let margoCut=margoAlphaHash(i.margoObject);')
-    .replace(/<\w+\.alpha\.y\) ?\{discard;\}/, '<margoCut){discard;}');
+    .replace(/<\w+\.alpha\.y\) ?\{discard;\}/, '<margoCut){discard;}')
+    // The hash keeps a texel with probability alpha, so alpha must be the texel's mean coverage: the mip level of its
+    // footprint, not level 0, which aliases sub-texel strands into a second, unfiltered noise (KB-HUMANS-HAIRSHADOWDOTS1).
+    .replace(/textureSampleLevel\((\w+),(\w+),i\.uv,0\)/, 'textureSample($1,$2,i.uv)');
   if (!out.includes('o.margoObject=') || !out.includes('let margoCut=') || !out.includes('<margoCut){discard;}'))
     throw new TypeError('Hashed shadow casters need a depth shader with an alpha cut-out; draw them with a caster shader');
   return alphaHashCode('1e+0') + out;

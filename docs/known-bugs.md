@@ -75,12 +75,39 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   band reads 0.991 of the shadows-off frame (it read 0.78 before, 164 against 211). But under the fringe the skin shows
   sharp dark dots one to two pixels across, which the shadows-off frame doesn't have. They read as freckles or dirt,
   not as the fine shading of strands.
-- **Cause (likely):** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels,
-  each a whole opaque shadow-map cell, and the hash holds still. The hair sits millimetres above the skin, so the
-  PCSS penumbra (blocker to receiver over the light's size) is narrower than a cell, and each kept cell lands as its
-  own dot. The mean is right, but nothing averages the dots.
-- **Next:** give a hashed caster a smallest filter width of a few cells in the receiving pass, or store the share as a
-  partial occlusion (a translucent caster's transmittance) instead of a hashed cut. Then re-render the front close-up.
+- **Cause:** the hashed caster (`shared/alpha-hash.js` `hashedDepth`) keeps `castShare` of the card's texels, each a
+  whole opaque shadow-map texel, and the hash holds still. The hair sits millimetres above the skin, so the PCSS
+  penumbra is far below a texel and the `'soft'` filter sits at its one-texel clamp (`clamp(penumbra,texel.x,0.1)`,
+  `shadows/src/shader.ts`). Its footprint (taps within one texel, each a 2x2 bilinear compare) holds about 4 texels, so
+  a binary depth map can only show the share in quarters. The mean is right, but nothing averages the dots.
+- **Fixed in part (2026-11-29):** hashed casters sampled alpha at mip level 0. That aliased sub-texel strands into a
+  second, unfiltered noise, while the hash needs the texel's mean coverage (Wyman and McGuire 2017, "Hashed Alpha
+  Testing", I3D). `hashedDepth` now samples the footprint's mip. Dark specks in the crop (x 270-470, y 170-240, where
+  the shadow ratio sits 0.08 below its 5x5 mean) went from 559 to 506, and the band's mean ratio to shadows-off went
+  from 0.968 to 0.973. Test: `packages/clustered/test/caster-flags.test.js` (a hashed cut-out ...). Frames: lane
+  scratchpad `bugsrender-dots-before.png`, `-after.png`, `-off.png` and their `-crop` files.
+- **Measured candidates (CPU model):** a card plane at share 0.14 in random orientations, read by the soft filter's
+  16-tap spiral at a 1-texel radius, 8,000 receiver points. Occlusion std about the mean 0.14:
+  - today's pcg3d hash: 0.158;
+  - a stratified threshold (an R3 Kronecker lattice per cell, Weyl equidistribution, and the same lattice with a
+    random shift per 16-cell block, Cranley and Patterson 1976): 0.139 and 0.138. With about 4 texels in the
+    footprint, even perfect stratification can only show 0 or 1 quarter, which puts its floor near 0.12, so this
+    candidate is ruled out;
+  - a wider minimum radius, white hash: 0.096 at 2 texels, 0.068 at 3 and 0.043 at 5. That is still 30% grain at 5
+    texels (1 cm here). Applied to every caster it would also soften every sun shadow, since the sun's penumbra is
+    under one texel for gaps below about 0.4 m at 2 mm texels. Applied to hashed casters only, it needs a per-texel
+    marker map, which costs as much as the design below.
+- **Fix design (deferred by Scott 2026-11-29, the face accepted for now; about 5-6 agent hours with the GPU proof):**
+  a partial-blocking caster, as in opacity shadow maps (Kim and Neumann 2001, "Opacity Shadow Maps", EGWR) and deep
+  shadow maps (Lokovic and Veach 2000, SIGGRAPH), with one layer.
+  - Hashed casters leave the depth pass. They draw 1 - share x alpha (mip-filtered alpha) into an `r8unorm` array
+    of the map's size, under a multiply blend (dst x src), so stacked cards give the product of their
+    transmittances. They also write the nearest of their depths into a `depth32float` array, like the `colored`
+    tint map and tint depth (`Shadows.tints`), but created by the first hashed caster instead of by the option.
+  - Each receiver tap multiplies its depth visibility by the bilinear transmittance wherever it lies behind that
+    depth. That adds two bindings on every receiver (the `colored` mechanism), so the receivers rebuild when the
+    first hashed caster arrives.
+  - Proof: the crop's speck count near 0 against `-off`, and the band mean held at 0.99.
 
 ### Open 2026-11-29: a still of The Voxel Night Shop takes over an hour (KB-FILMS-VOXELSTILL1, voxel-pathtracer / showcase films)
 

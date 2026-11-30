@@ -1,4 +1,4 @@
-// Which caster shader LocalShadows composes for a primitive: its flags alone pick the shader edits, never the letters of
+﻿// Which caster shader LocalShadows composes for a primitive: its flags alone pick the shader edits, never the letters of
 // a displacement's own key, and a hashed cut-out (materials alphaHash) casts by the same noise as its colour pass.
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -93,6 +93,11 @@ test('a hashed cut-out casts against the alpha hash, an unhashed or uncut one ag
   );
   assert.ok(hashed.includes('<margoCut){discard;}'), 'alpha is compared with the hash');
   assert.ok(hashed.includes('o.margoObject=i.position.xyz;'), 'the hash follows the object-space position');
+  // KB-HUMANS-HAIRSHADOWDOTS1: level 0 aliased sub-texel strands into dots; the hash needs the footprint's coverage.
+  assert.ok(
+    hashed.includes('textureSample(alphaMap,alphaSampler,i.uv)') && !hashed.includes('i.uv,0)'),
+    'a hashed caster reads the alpha mip of its texel footprint',
+  );
   const [plain] = casterCode({ cutoff: 0.5 });
   assert.ok(!plain.includes('margoAlphaHash') && plain.includes('<f.alpha.y){discard;}'));
   const [uncut] = casterCode({ cutoff: 0, hashed: hashedDepth });
