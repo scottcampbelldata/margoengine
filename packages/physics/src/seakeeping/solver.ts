@@ -70,6 +70,7 @@ import { type SlamStation, slamSlope, slamStations } from './slamming.js';
 import { AIR_DENSITY, ATMOSPHERE, COMPARTMENT_WORDS, FLOOD_OPENING_GRID, Flooding, volumeBelow } from './flooding.js';
 import { BREACH_CARGO, HULL_BREACH_WORDS, HULL_BREACHES_FIELD } from '../world/flooding.js';
 import { buildHullMemory, type HullMemory, type HullWaveMemory, type RadiationPair, stillWaterline } from './memory.js';
+import { applyPanelModes, PANEL_MODE_WORDS, panelModes } from './panel-impedance.js';
 import { panelDampingKernels, panelDiffraction } from './panel-runtime.js';
 import { surgePanelMass } from './panel-surge.js';
 import type { HullPanelResponse } from './panels.js';
@@ -204,6 +205,8 @@ export class HullSolver implements Solver<HullParams> {
   private carry: Region | null = null;
   private readonly memories = new Map<Hull, HullWaveMemory>();
   private readonly panelMemories = new Map<Hull, readonly RadiationPair[]>();
+  private readonly panelFits = new Map<Hull, { offset: number; modes: ReturnType<typeof panelModes> }>();
+  private panelModeState: Region | null = null;
   private readonly surgeMasses = new Map<Hull, number>();
   private rollDamping = true;
   private viscosity = SEA_VISCOSITY;
@@ -504,6 +507,11 @@ export class HullSolver implements Solver<HullParams> {
         );
       seen.add(hull.row);
       if (hull.bilgeKeels !== undefined) validateBilgeKeels(hull.bilgeKeels, Boolean(hull.panels));
+      if (
+        hull.panelRadiation !== undefined &&
+        (hull.panelRadiation !== 'passive' || !hull.panels || params.radiation === false)
+      )
+        throw hullError('state', 'Use panelRadiation: passive with a baked Hull.panels table and radiation enabled.');
       for (const { crushPatch, girderJoint, shellSeam, to } of hull.openings ?? []) {
         if (crushPatch !== undefined) {
           if (!this.crushDamage || !Number.isSafeInteger(crushPatch) || crushPatch < 0)
@@ -750,6 +758,9 @@ export class HullSolver implements Solver<HullParams> {
     this.diffraction = (params.diffraction ?? true) && this.waterOf() !== null;
     this.panelScatter = (params.diffraction ?? true) && this.wavesOf() !== null;
     const seaDepth = this.wavesOf()?.stillDepth;
+    const fits = new Map<HullPanelResponse, ReturnType<typeof panelModes>>();
+    let panelWords = 0;
+    this.panelFits.clear();
     for (const hull of hulls) {
       const table = hull.panels;
       if (!table) continue;
@@ -767,7 +778,18 @@ export class HullSolver implements Solver<HullParams> {
           'state',
           'Choose panel frequencies below the hull tick rate’s Nyquist frequency or increase its rate.',
         );
+      if (hull.panelRadiation === 'passive') {
+        let modes = fits.get(table);
+        if (!modes) {
+          modes = panelModes(table, 1 / rateOf(level));
+          fits.set(table, modes);
+        }
+        this.panelFits.set(hull, { offset: panelWords, modes });
+        panelWords += modes.length * PANEL_MODE_WORDS;
+      }
     }
+    this.panelModeState =
+      panelWords > 0 ? host.allocate('panelModes', hullHistoryBytes(panelWords), 'f64', HULL_LAYOUT) : null;
     this.drift = (params.drift ?? true) && this.wavesOf() !== null;
     this.greenWater = params.greenWater ?? true;
     this.slamming = slamming;
@@ -960,6 +982,7 @@ export class HullSolver implements Solver<HullParams> {
         this.wakeSources,
         this.submergedWakeSources,
         this.radiated,
+        this.panelModeState,
         this.carry,
         this.deckWater,
         this.slam,
@@ -2453,10 +2476,20 @@ export class HullSolver implements Solver<HullParams> {
       spin = rotate(conjugate, [bodies[at + 13]!, bodies[at + 14]!, bodies[at + 15]!]),
       slot = tick % lags;
     const last = new Float64Array(this.host!.memory.buffer, this.radiated!.byteOffset + index * 7 * 8, 7);
+    const fit = this.panelFits.get(hull);
+    const modeState =
+      fit && this.panelModeState
+        ? new Float64Array(
+            this.host!.memory.buffer,
+            this.panelModeState.byteOffset + 8 * fit.offset,
+            fit.modes.length * PANEL_MODE_WORDS,
+          )
+        : null;
     if (hull.panels && loads.area === 0) {
       if (last[0] === 1) {
         this.journal.capture(this.host!.memory, ring.byteOffset, ring.length);
         ring.fill(0);
+        modeState?.fill(0);
       }
       last.fill(0);
       return;
@@ -2541,7 +2574,8 @@ export class HullSolver implements Solver<HullParams> {
       }
     }
     let pairs = memory?.pairs ?? [];
-    if (hull.panels) {
+    if (fit) pairs = [];
+    else if (hull.panels) {
       let kernels = this.panelMemories.get(hull);
       if (!kernels) {
         kernels = panelDampingKernels(hull.panels, dt, lags);
@@ -2572,6 +2606,11 @@ export class HullSolver implements Solver<HullParams> {
     if (last[0] === 1) for (let k = 0; k < 6; k++) force[k] = now[k]! + theta * (now[k]! - last[1 + k]!);
     last[0] = 1;
     last.set(now, 1);
+    if (fit && modeState) {
+      // The exact held-velocity recurrence already averages the force over this tick.
+      applyPanelModes(fit.modes, modeState, [...velocity, ...spin], force, dt);
+      if (this.claim & CLAIM_DAMPING) force[0] = force[2] = force[4] = 0;
+    }
     // Into world axes.
     const f = rotate(q, [force[0]!, force[1]!, force[2]!]),
       m = rotate(q, [force[3]!, force[4]!, force[5]!]);
@@ -2816,6 +2855,7 @@ export class HullSolver implements Solver<HullParams> {
       this.wakeSources,
       this.submergedWakeSources,
       this.radiated,
+      this.panelModeState,
       this.waves,
       this.carry,
       this.deckWater,

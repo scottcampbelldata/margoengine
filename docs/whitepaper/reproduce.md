@@ -5180,6 +5180,13 @@ The wet-normal case also bakes an actual panel response and checks the emitted r
 resolved geometry supplies the linear inertia once. A rotating plate still contributes the excursion-dependent
 increment. A flag supplied without a panel bake returns a coded fix.
 
+### SEA-08 passive three-dimensional radiation
+
+Build Physics and run `node --test --test-name-pattern "passive 3D panel radiation" packages/physics/tests/coupling/hull-panels.test.js`.
+The test fits nine panel frequencies and drives a rigid hemisphere at a tenth frequency. The force and moment
+are divided by the accepted velocity's complex amplitude. A separate native solve supplies the four reference
+coefficients. The test restores the modal states and repeats the response, then checks low-frequency damping.
+
 ### SEA-08 short-wave section radiation
 
 Build Physics and run `node --test --test-name-pattern "section radiation stays finite" packages/physics/tests/seakeeping.test.js`.

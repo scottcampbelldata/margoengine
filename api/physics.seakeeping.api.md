@@ -120,6 +120,7 @@ export interface Hull {
     readonly bilgeKeels?: readonly HullBilgeKeel[];
     readonly surgeAddedMass?: boolean;
     readonly panels?: HullPanelResponse;
+    readonly panelRadiation?: 'passive';
     readonly slammingTable?: HullSlammingTable;
     readonly shortWaveResistance?: boolean;
     readonly wakeWaterplane?: {

@@ -5165,6 +5165,12 @@ console.log(highest > 0.8); // true: it rides the swell's crests
 
 `bakeHullPanels(mesh, options)` lazily loads a Rust Wasm solver and bakes coupled radiation and diffraction at the reference waterline. Give the returned table to `Hull.panels`. HullSolver uses its six-axis added mass and radiation kernels, and its heading-dependent diffraction with a `SpectralSea`. The hull's immersed pressure still supplies the incident-wave load. A table can be reused for identical hulls. Use a closed outward-wound mesh, 2 to 64 increasing angular frequencies in rad/s, and wetted edges at most one eighth of the shortest baked wavelength. Set `waterline` and `centre` in body coordinates. `depth`, `density` and `gravity` must match the sea and world. The default is deep water, seawater at 1025 kg/m³, gravity of 9.81 m/s², and 16 evenly spaced diffraction headings. Use `headings: 0` for radiation alone. Set `threads: 2` or `threads: 4` to bake independent frequencies in the caller and up to three workers. One participant is the default. An explicit thread count adds a `work` receipt to the table. An `AbortSignal` cancels the download and worker batch. The retained frequency order and computed coefficients are identical across participant counts.
 
+To use the table's reactive added mass along with its damping, set `panelRadiation: 'passive'` on the hull.
+It fits the six-axis response once per panel table and advances its damped modes with the world. Give the bake
+several frequencies spanning the band of interest. This tier preserves the table's instantaneous added mass
+and keeps the mode states in snapshots. The panel response uses
+the reference draft, depth and zero-speed boundary condition.
+
 ```ts
 import {Physics} from 'margoengine/physics';
 import {bakeHullPanels, HullSolver} from 'margoengine/physics/seakeeping';
@@ -5177,7 +5183,7 @@ const mesh = {
   indices: Uint32Array.of(0,2,1, 0,3,2, 4,5,6, 4,6,7, 0,1,5, 0,5,4,
     2,3,7, 2,7,6, 1,2,6, 1,6,5, 0,4,7, 0,7,3),
 };
-const panels = await bakeHullPanels(mesh, {frequencies: [0.6, 1.2, 1.8], depth: 3, headings: 0, threads: 2});
+const panels = await bakeHullPanels(mesh, {frequencies: [0.4, 0.6, 0.85, 1.15, 1.5, 1.8], depth: 3, headings: 0, threads: 2});
 const world = new PhysicsWorld({rate: {num: 60, den: 1}, memory: worldMemory(false)});
 using physics = new Physics(null, {fixedTimestep: 1 / 60, arena: world.arena});
 const hull = physics.addBody(null, {
@@ -5186,7 +5192,7 @@ const hull = physics.addBody(null, {
 });
 world.add(new RigidSolver(), {physics})
   .add(new HullSolver(), {
-    hulls: [{row: hull.row, mesh, panels}], sea: {elevation: () => 0},
+    hulls: [{row: hull.row, mesh, panels, panelRadiation: 'passive'}], sea: {elevation: () => 0},
     greenWater: false, slamming: false, rollDamping: false,
   })
   .couple(['hull', 'rigid'], 'staggered');

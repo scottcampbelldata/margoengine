@@ -207,6 +207,10 @@ test('invalid hull inputs use coded errors before force allocation', () => {
       message: explanation,
     });
   }
+  assert.throws(
+    () => world.add(new HullSolver(), { sea, hulls: [{ ...hulls[0], panelRadiation: 'passive' }] }),
+    { code: 'state', message: /Use panelRadiation: passive with a baked Hull.panels table.+#ship-seakeeping/ },
+  );
 });
 
 test('green-water inflow on a rasterized tapered deck uses the receiving wet cell height', () => {

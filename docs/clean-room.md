@@ -16125,6 +16125,14 @@ These are this package's own, each checked:
 - **The energy check.** The damping from the pressure must equal rho g^2 Abar^2 / w^3, the energy the waves carry away.
   The high- and low-frequency limits of the half circle (a -> 1; b -> 8 / pi) follow from the free-surface condition and
   the waves' amplitude ratio.
+- **The passive panel impedance.** Tristan Pérez and Thor I. Fossen,
+  [*Time- vs. Frequency-domain Identification of Parametric Radiation Force Models for Marine Structures at Zero Speed*](https://www.mic-journal.no/PDF/2008/MIC-2008-1-1.pdf),
+  2008, gives the complex retardation transfer from the damping and the difference of frequency-dependent and
+  infinite-frequency added mass. Margo fits both parts in normalized body coordinates from the native panel
+  table. The candidate terms are `R s / (s² + 2 ζω₀ s + ω₀²)`; projecting each symmetric residue `R` to the
+  positive semidefinite cone makes `(q′ᵀ R q′ + ω₀² qᵀ R q)/2` a stored energy for each oscillator.
+  The time-mean output over a constant-velocity step follows by integrating `q′` exactly. This is a clean-room
+  parameterization and fit. It uses the paper's equations and no companion software.
 - **The direct convolution**, in place of Perez and Fossen's state-space fit (MIC 29(1), 2008, doi 10.4173/mic.2008.1.1),
   which a later change may add as a speed-up.
 - **The load at the step's middle**, the pose carried half a step on. Held from the step's start, a restoring force has

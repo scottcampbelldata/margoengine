@@ -28,6 +28,8 @@ export interface Hull {
   readonly surgeAddedMass?: boolean;
   /** Optional three-dimensional radiation, infinite inertia and directional diffraction at the reference draft. */
   readonly panels?: HullPanelResponse;
+  /** Use a passive six-axis fit of the panel table's damping and added mass. Default the finite convolution. */
+  readonly panelRadiation?: 'passive';
   /** Optional native Wagner tables made for this exact body-local mesh, liquid density and station count. */
   readonly slammingTable?: HullSlammingTable;
   /** Add mean axial wave-reflection loads on the hull's waterline. Default false. */

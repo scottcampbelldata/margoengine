@@ -2,7 +2,15 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../../dist/index.js';
 import { bakeHullPanels, GRAVITY, HullSolver, SEA_WATER, volumeBelow, wettedLoads } from '../../dist/seakeeping.js';
-import { FORCE_WORDS, PhysicsWorld, regionWords, RigidSolver, worldMemory } from '../../dist/world.js';
+import {
+  BODIES_FIELD,
+  BODY_WORDS,
+  FORCE_WORDS,
+  PhysicsWorld,
+  regionWords,
+  RigidSolver,
+  worldMemory,
+} from '../../dist/world.js';
 
 function hemisphere(rings, around) {
   const vertices = [0, -1, 0];
@@ -117,6 +125,99 @@ test('3D panel radiation removes wave work from a forced hull and restores exact
     JSON.stringify({ outcome, reference }),
   );
   context.diagnostic(JSON.stringify({ outcome, reference, hash }));
+});
+
+test('passive 3D panel radiation recovers both reactive inertia and coupled damping at a held-out frequency', async (context) => {
+  await Physics.load();
+  const mesh = hemisphere(5, 24);
+  const centre = [0, -0.18, 0];
+  const frequency = (2 * Math.PI * 5) / 12;
+  const samples = [0.15, 0.6, 1.2, 1.7, 2.35, 2.9, 3.4, 3.8, 4.2];
+  const panels = await bakeHullPanels(mesh, { frequencies: samples, headings: 0, centre });
+  const reference = await bakeHullPanels(mesh, { frequencies: [frequency, 3.05], headings: 0, centre });
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, memory: worldMemory(false) });
+  using physics = new Physics(null, { fixedTimestep: 1 / 60, arena: world.arena });
+  const mass = SEA_WATER * volumeBelow(mesh, [0, 1, 0], 0);
+  const body = physics.addBody(null, {
+    enabledTranslations: [true, false, false],
+    lockRotations: true,
+    colliders: {
+      shape: 'sphere',
+      radius: 1,
+      massProperties: { mass, centerOfMass: centre, principalInertia: [mass / 2, mass / 2, mass / 2] },
+    },
+  });
+  const hull = new HullSolver();
+  world
+    .add(new RigidSolver(), { physics })
+    .add(hull, {
+      hulls: [{ row: body.row, mesh, panels, panelRadiation: 'passive' }],
+      sea: { elevation: () => 0, density: SEA_WATER },
+      // Isolate the history force. The separately baked instantaneous inertia is the same.
+      addedMass: false,
+      slamming: false,
+      drag: false,
+      greenWater: false,
+      diffraction: false,
+      rollDamping: false,
+    })
+    .couple(['hull', 'rigid'], 'staggered');
+
+  const receive = (from, to, omega) => {
+    let velocityReal = 0;
+    let velocityImaginary = 0;
+    const loadReal = [0, 0];
+    const loadImaginary = [0, 0];
+    for (let frame = from; frame <= to; frame++) {
+      const phase = (omega * (frame - 1)) / 60;
+      const real = Math.cos(phase);
+      const imaginary = Math.sin(phase);
+      const port = world.fields.port(BODIES_FIELD.name);
+      // Staggered radiation uses the accepted rigid velocity. The caller's new velocity
+      // belongs to the immediately following rigid step and has a different phase.
+      const velocity = port ? regionWords(world.arena.memory, port.region)[BODY_WORDS * body.row + 10] : 0;
+      body.setLinearVelocity([0.02 * real, 0, 0]);
+      world.advance(frame);
+      const values = regionWords(world.arena.memory, hull.exportPorts(frame - 1)[0].region);
+      const loads = [values[FORCE_WORDS * body.row], values[FORCE_WORDS * body.row + 5]];
+      velocityReal += velocity * real;
+      velocityImaginary -= velocity * imaginary;
+      for (let i = 0; i < loads.length; i++) {
+        loadReal[i] -= loads[i] * real;
+        loadImaginary[i] += loads[i] * imaginary;
+      }
+    }
+    const power = velocityReal * velocityReal + velocityImaginary * velocityImaginary;
+    return loadReal.map((force, i) => ({
+      damping: (force * velocityReal + loadImaginary[i] * velocityImaginary) / power,
+      reactiveMass: (loadImaginary[i] * velocityReal - force * velocityImaginary) / (power * omega),
+    }));
+  };
+  const initial = world.takeSnapshot();
+  receive(1, 1440, frequency);
+  const save = world.takeSnapshot();
+  const actual = receive(1441, 2160, frequency);
+  const hash = world.hash();
+  world.restoreSnapshot(save.bytes);
+  assert.deepEqual(receive(1441, 2160, frequency), actual);
+  assert.equal(world.hash(), hash);
+
+  const expected = [0, 5].map((column) => ({
+    damping: reference.samples[0].damping[column],
+    reactiveMass: reference.samples[0].addedMass[column] - reference.infiniteMass[column],
+  }));
+  for (let i = 0; i < expected.length; i++) {
+    // This is a numerical fidelity target for a separate native solve, not a tank-data tolerance.
+    for (const term of ['damping', 'reactiveMass']) {
+      assert.ok(Math.abs(actual[i][term] / expected[i][term] - 1) < 0.01, JSON.stringify({ actual, expected }));
+    }
+  }
+  world.restoreSnapshot(initial.bytes);
+  const slow = (2 * Math.PI) / 40;
+  receive(1, 4800, slow);
+  const lowFrequency = receive(4801, 9600, slow);
+  assert.ok(lowFrequency[0].damping >= 0, JSON.stringify({ lowFrequency }));
+  context.diagnostic(JSON.stringify({ actual, expected, lowFrequency, hash }));
 });
 
 test('finite-depth 3D panels resolve the bed and recover the deep response as the bed recedes', async (context) => {
