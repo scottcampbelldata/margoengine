@@ -37,6 +37,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   graph), stationary and blind to the sea, so the cover holds (9.31% to 9.50% in the close view). After: 0.00% darker,
   edge share 0.372.
   Regression: `packages/water/test/sea-foam-discs.browser.mjs`.
+### Fixed 2026-11-30: a fire's glow lit its smoke column with its infrared watts as if they were sunlight (KB-VFX-GLOWLUX1, vfx/smoke; Fauld fr057)
+
+- **Repro:** fr057 (`tools/shot/cli.mjs tools/shot/shots/fauld-fr057.json --stills`, `.lane/rod/t-fr057` in the lane
+  A worktree): by day the survivors high over the dump fire were giant lumps lit evenly peach, over black smoke that
+  stood between them and the flames. A 5 MW (convective) fire 4 m across lit its smoke 10 m up at 1.7 times the noon
+  sun.
+- **Cause:** `Smoke` gave `VFXLit.glow` the fire's radiant watts, 0.3 of its release, and the lit puffs took them as
+  sunlight's watts. A flame's radiation is nearly all infrared: Planck's law over the photopic curve gives a 1,300 K
+  blackbody 0.013 lm/W against sunlight's 92, so watt for watt the glow was thousands of times too bright.
+- **Fix:** the glow is the flames' light (`glowPower`): a sooty flame's luminance (`FLAME_LUMINANCE`, 10^4 cd/m^2, a
+  measured candle, and Planck near 1,500 K) over a cone outline as wide as the source and as tall as Heskestad's flame
+  height (`flameHeight`, Heskestad 1983), as a share of the noon sun's 10^5 lux (`NOON_ILLUMINANCE`, Darula, Kittler and
+  Gueymard 2005). The house fire's smoke 10 m up now takes 0.8% of the noon sun, 208 times less. New fr057
+  (`.lane/rod/x-fr057`): the column is dark sooty smoke by day, warm only just over the flames. Weak spot, honestly:
+  the high lumps are still one size with little inside them (KB-VFX-PUFFSIZES1). Test:
+  `packages/vfx/test/smoke.test.js` "the column glows from below with its flames' light".
+
+### Open 2026-11-30: the fire haze over a front takes its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather/air)
+
+- **Repro:** `fireHazeLight(radiantPower)` of `@margoengine/weather/air` and `FireFront.radiantPower` of vfx/fire-front:
+  the haze over a front is lit by 0.3 of the fires' release as a share of the noon sun's irradiance.
+- **Cause:** the same as KB-VFX-GLOWLUX1: radiant watts are nearly all infrared, so as sunlight they overstate the
+  light by orders of magnitude. The fix is the flames' light (their luminance over their outline, as `glowPower`), with
+  the scenes that tuned around the old light (timber valley, KB-WEATHER-FIREHAZE1) checked on stills.
+
+### Open 2026-11-30: smoke puffs are all one size, so a big column's interior is plain (KB-VFX-PUFFSIZES1, vfx/smoke and vfx/clouds; Fauld fr057, fr060)
+
+- **Repro:** fr057 survivors and the fr060 blast cloud (`tools/shot/shots/fauld-fr060.json`): every puff is the same
+  size, each a smooth soft ball, so up close the cloud is a pile of equal lumps with nothing inside them.
+- **Cause:** `Smoke` draws every puff at 2 x radius x eddy and `Clouds` from one size per cloud; a turbulent plume's
+  billows span a range of sizes (its edge is a fractal surface of dimension 2.36: Sreenivasan and Meneveau 1986).
+- **Ruled out (tried 2026-11-30, not landed):** a bump relief from the detail noise's octaves over each lit ball
+  (heights 2^-0.64 an octave, Blinn 1978, quad axes from screen derivatives after Mikkelsen 2010). With every octave
+  the puffs read as stucco; with only the 8- and 16-cycle octaves, as crumpled foil (`.lane/rod/v-fr057`,
+  `w-fr057`, `w-fr060`). Shading a ball by a surface normal makes smoke look solid. The next approach is a size
+  spread drawn from each puff's fixed random number (sizes from the eddy down to an eighth of it, where the edge noise
+  takes over), with the smoke a puff carries kept so the column's optical depth holds.
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 

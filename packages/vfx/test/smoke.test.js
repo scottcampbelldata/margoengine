@@ -14,6 +14,10 @@ import {
   TWO_THIRDS_LAW,
   BENT_PLUME_RADIUS,
   RADIANT_FRACTION,
+  FLAME_LUMINANCE,
+  NOON_ILLUMINANCE,
+  flameHeight,
+  glowPower,
   SMOKE_FADE_IN,
   smokeAlphaCurve,
   ceilingJetSpeed,
@@ -337,22 +341,43 @@ test('dilution: a puff keeps its soot as it grows, so its optical depth falls as
   h.cleanup();
 });
 
-test('the column glows from below: a point at its source radiating 0.3 of the release lights the puffs; glow: 0 turns it off', () => {
+// KB-VFX-GLOWLUX1 (fr057): the glow radiated 0.3 of the release and lit the puffs as sunlight of that many watts, but
+// a flame's radiation is nearly all infrared, so the column high over the dump fire was lit evenly peach by day. It is
+// now the flames' light: a sooty flame's luminance over its Heskestad (1983) outline, a share of the noon sun's lux.
+test("the column glows from below with its flames' light, not their infrared watts; glow: 0 turns it off", () => {
+  assert.equal(FLAME_LUMINANCE, 1e4);
+  assert.equal(NOON_ILLUMINANCE, 1e5);
+  // Heskestad: 0.235 Q^(2/5) - 1.02 D, Q in kW; none where a wide, weak fire stands no flame.
+  near(flameHeight(1e6, 1), 0.235 * 1000 ** 0.4 - 1.02, 1e-12, 'a 1 MW fire over 1 m: 3.5 m');
+  assert.equal(flameHeight(1e6, 50), 0, 'a 1 MW fire over 50 m');
+  assert.equal(flameHeight(0, 1), 0);
+  // The irradiance P / (4 pi d^2) of the power, as a share of the noon sun's 1,000 W/m^2, is the flame's illuminance
+  // L A / d^2 over the noon sun's lux, A the cone outline D L_f / 2.
+  for (const [q, d] of [[7.14e6, 4], [1.3e9, 60], [3e4, 0.6]]) {
+    const share = glowPower(q, d) / (4000 * Math.PI * 100),
+      lux = (1e4 * 0.5 * d * flameHeight(q, d)) / 100;
+    near(share, lux / 1e5, 1e-12, `${q} W over ${d} m at 10 m`);
+  }
+  // The house fire: its infrared watts lit the smoke 10 m up at 1.7 noon suns; its flames' light is 0.8% of one.
+  const was = ((RADIANT_FRACTION / 0.7) * 5e6) / (4000 * Math.PI * 100),
+    now = glowPower(5e6 / 0.7, 4) / (4000 * Math.PI * 100);
+  assert.ok(was > 1.7 && now > 0.007 && now < 0.009, `${was} -> ${now}`);
   const h = optionalGPU(),
     smoke = Smoke.attach(h.engine, { position: [5, 10, -3], heat: 7e6, radius: 4, prewarm: false, lifetime: 60 });
   h.frame();
   const g = smoke.effect.options.lit.glow;
   assert.deepEqual([...g.position], [5, 10, -3]);
-  near(g.power, (RADIANT_FRACTION / 0.7) * 7e6, 1e-12, 'radiant power');
+  near(g.power, glowPower(7e6 / 0.7, 8), 1e-12, "the flames' light, heat being the convective 0.7");
   assert.equal(g.radius, 4);
   smoke.setHeat(14e6);
   smoke.options.position = [6, 11, -2];
   h.frame();
-  near(smoke.effect.options.lit.glow.power, 6e6, 1e-12, 'follows the heat');
+  near(smoke.effect.options.lit.glow.power, glowPower(14e6 / 0.7, 8), 1e-12, 'follows the heat');
+  assert.ok(smoke.effect.options.lit.glow.power > glowPower(7e6 / 0.7, 8), 'taller flames, more light');
   assert.deepEqual([...smoke.effect.options.lit.glow.position], [6, 11, -2]);
   smoke.options.glow = 2;
   h.frame();
-  near(smoke.effect.options.lit.glow.power, 12e6, 1e-12, 'glow scales the power');
+  near(smoke.effect.options.lit.glow.power, 2 * glowPower(14e6 / 0.7, 8), 1e-12, 'glow scales the power');
   smoke.options.glow = 0;
   h.frame();
   assert.equal(smoke.effect.options.lit.glow, undefined, 'glow 0 is off');

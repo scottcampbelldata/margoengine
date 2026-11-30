@@ -14,6 +14,10 @@ export const BREAKUP_DISSIPATION = 0.8;
 
 export const DEFAULT_EDDY = 0.5;
 
+export const FLAME_LUMINANCE = 10000;
+
+export const NOON_ILLUMINANCE = 100000;
+
 export const PLUME_ENTRAINMENT = 0.093;
 
 export const PLUME_TURBULENCE: number;
@@ -130,6 +134,10 @@ export function buoyancyFlux(heat: number, airTemperature?: number): number;
 export function ceilingJetSpeed(heat: number, height: number, distance?: number): number;
 
 export function dilutedOpacity(opacity: number, size: number, dilution?: number): number;
+
+export function flameHeight(watts: number, diameter: number): number;
+
+export function glowPower(watts: number, diameter: number): number;
 
 export function plumeRise(seconds: number, flux: number, wind: number, radius: number, stability?: number, out?: PlumePoint, ambient?: number, breakup?: number): PlumePoint;
 

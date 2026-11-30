@@ -204,6 +204,42 @@ export const SMOKE_FADE_IN = 1;
  * large fires). The column's glow from below radiates this over the convective 0.7 of the release.
  */
 export const RADIANT_FRACTION = 0.3;
+/**
+ * The luminance of a sooty flame, cd/m^2: about 10,000, as measured on a candle's brightest part (J. Hollan, "Luminances
+ * of a flame of a candle", 2006, https://amper.ped.muni.cz/light/luminance/candle/, at most 2 x 10^4) and as Planck's
+ * law gives a blackbody near 1,500 K over the photopic curve (CIE 1931); soot glowing at the flame's temperature is
+ * what a flame shows (Drysdale 2011, ch. 2). Its glow on a column is this light, not its radiant watts (KB-VFX-GLOWLUX1).
+ */
+export const FLAME_LUMINANCE = 1e4;
+/**
+ * The noon sun's illuminance on the ground, lux, which the glow is a share of: about 10^5 through a clear sky with
+ * the sun high (S. Darula, R. Kittler and C. A. Gueymard, "Reference luminous solar constant and solar luminance for
+ * illuminance calculations", Solar Energy 79(5):559-565, 2005, https://doi.org/10.1016/j.solener.2005.01.004: 133.8 klx
+ * above the air).
+ */
+export const NOON_ILLUMINANCE = 1e5;
+/**
+ * A fire's mean visible flame height, metres, from its total heat release `watts` over a source `diameter` metres:
+ * 0.235 Q^(2/5) - 1.02 D with Q in kW (G. Heskestad, "Luminous heights of turbulent diffusion flames", Fire Safety
+ * Journal 5(2):103-108, 1983, https://doi.org/10.1016/0379-7112(83)90002-4), 0 where a wide, weak fire stands no
+ * flame above its flamelets.
+ * @example flameHeight(5e6, 4); // a house fire of 5 MW over 4 m: about 3 m
+ */
+export function flameHeight(watts: number, diameter: number): number {
+  return Math.max(0, 0.235 * Math.max(watts / 1000, 0) ** 0.4 - 1.02 * diameter);
+}
+/**
+ * The glow's power for `VFXLit.glow`: the watts a point would radiate for its irradiance P / (4 pi d^2), as a share of
+ * the noon sun's 1,000 W/m^2, to match the flame's light on the column. A flame of luminance L and area A seen from d
+ * gives the illuminance L A / d^2 (a small source's), a share L A / (E_noon d^2) of the noon sun, so P = 4,000 pi L A /
+ * E_noon. The flame's outline is a cone's, half its diameter times its {@link flameHeight}. A fire's radiant watts
+ * (0.3 of its release) are mostly infrared: taken as sunlight they lit the smoke 10 m over a 5 MW (convective) fire
+ * 4 m across at 1.7 times the noon sun, where its 4.1 m flames' light gives 0.8%, 208 times less (KB-VFX-GLOWLUX1).
+ * @param watts The fire's total heat release, W (`Smoke` passes `heat` / 0.7).
+ */
+export function glowPower(watts: number, diameter: number): number {
+  return (4000 * Math.PI * FLAME_LUMINANCE * 0.5 * diameter * flameHeight(watts, diameter)) / NOON_ILLUMINANCE;
+}
 /** von Karman's constant. */
 const KARMAN = 0.4;
 /** sigma_w / u* in neutral air (Panofsky and Dutton 1984). */
@@ -690,10 +726,10 @@ export interface SmokeOptions {
    */
   prewarm?: boolean | number;
   /**
-   * The fire's glow on the column from below: the puffs are lit by a point source at the source position radiating
-   * {@link RADIANT_FRACTION} of the fire's release (0.3 / 0.7 of `heat`), over the source radius (`VFXLit.glow`), so
-   * the column over a fire is lit orange from below, at night with no other light. A multiplier of that power, 0 (off)
-   * to 10. Read every frame. Default 1.
+   * The fire's glow on the column from below: the puffs are lit by a point source at the source position, softened
+   * over the source radius (`VFXLit.glow`), giving the light of the fire's flames ({@link glowPower}: a sooty flame's
+   * {@link FLAME_LUMINANCE} over its {@link flameHeight} outline), so the column's base is lit orange, faintly by day
+   * and strongly at night. A multiplier of that power, 0 (off) to 10. Read every frame. Default 1.
    */
   glow?: number;
   /**
@@ -999,14 +1035,14 @@ export class Smoke implements EnginePlugin {
     // births spread with the column (overLife expand), in a gallery along it too, so the layer leaves both ways.
     this.extent[0] = this.extent[2] = radius * (1 - eddy);
     const glow = unit(o.glow ?? 1, 'glow', 0, 10);
-    // The glow: a point at the source radiating RADIANT_FRACTION of the release (heat is its convective 0.7).
+    // The glow: the flames' light (glowPower; heat is the convective 0.7 of the release), not their radiant watts.
     if (glow > 0) {
       this.glowAt[0] = this.at[0];
       this.glowAt[1] = this.at[1];
       this.glowAt[2] = this.at[2];
       const g = (this.lit.glow ??= { position: this.glowAt, power: 0 });
       g.position = this.glowAt;
-      g.power = ((glow * RADIANT_FRACTION) / 0.7) * this.heat();
+      g.power = glow * glowPower(this.heat() / 0.7, 2 * radius);
       g.radius = Math.max(radius, 0.01);
     } else delete this.lit.glow;
     if (o.noon === undefined) delete this.lit.noon;

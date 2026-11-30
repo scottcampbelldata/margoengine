@@ -1284,10 +1284,17 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
 - In a `VolumetricFog` (`@margoengine/environment/volumetric`), add the puffs with `fog.add(smoke.effect)`: they then
   draw after the fog, with the air between the camera and each puff in front of it. Left out, a column in lit haze
   covers the glow and reads as a flat dark shape (KB-FAULD-SMOKEBLACK1).
-- Glow from below: the puffs are lit by a point at the source radiating `RADIANT_FRACTION` (0.3, Drysdale 2011;
-  McGrattan, Baum and Hamins 2000) of the release, `glow` times 0.3 / 0.7 of `heat`, softened over the source radius
-  (`VFXLit.glow` of `@margoengine/vfx/lit`: irradiance P / (4 pi (d^2 + r^2)) lights a puff as the scene's noon sun of
-  1,000 W/m^2 would). `noon` is that sun's engine intensity, the sky's `lighting.intensity` (default pi; 5 in a scene at
+- Glow from below: the puffs are lit by a point at the source with the light of the fire's flames, softened over the
+  source radius (`VFXLit.glow` of `@margoengine/vfx/lit`: irradiance P / (4 pi (d^2 + r^2)) lights a puff as the
+  scene's noon sun of 1,000 W/m^2 would). `glowPower(watts, diameter)` sets P so that is a flame's illuminance
+  L A / d^2 as a share of the noon sun's `NOON_ILLUMINANCE` (10^5 lux, Darula, Kittler and Gueymard 2005), with L a
+  sooty flame's `FLAME_LUMINANCE` (10^4 cd/m^2: a measured candle, and Planck's law near 1,500 K) and A the outline
+  of a cone as wide as the source and as tall as `flameHeight(watts, diameter)` (Heskestad 1983: 0.235 Q^(2/5) -
+  1.02 D, Q in kW, 0 for a wide, weak fire); `Smoke` passes `glow` times that for `heat` / 0.7 over 2 `radius`. The
+  glow used to radiate `RADIANT_FRACTION` (0.3) of the release as if those watts were sunlight, but a flame's
+  radiation is nearly all infrared: the smoke 10 m over a 5 MW fire 4 m across was lit at 1.7 times the noon sun,
+  where its flames' light is 0.8% (KB-VFX-GLOWLUX1), and the high column over the Fauld dump fire was lit evenly
+  peach by day. `noon` is that sun's engine intensity, the sky's `lighting.intensity` (default pi; 5 in a scene at
   sun 5, `SUN_ILLUMINANCE` in one lit in lux), so a fire is the same share of the noon light in any units
   (KB-VFX-GLOWUNITS1); a `FireFront`'s `noon` writes it on all its columns and `WeatherDrive` sets that from its sky.
   `air` (red, green and blue shares of the noon sun's light, default none, read every frame) is the light of the air
@@ -1299,7 +1306,7 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   up under the column, so the puffs glow underneath and the column has shape instead of one flat colour
   (KB-VFX-SMOKEFLAT1). A `FireFront`'s `airReflectance` writes it on all its columns, and `WeatherDrive` sets that to
   its haze's reflectance (`hazeReflectance`).
-  So the column over a fire is orange underneath and fades to grey as it climbs, at night with no other light;
+  So the column over a fire is orange just over its flames and grey above by day, and lit orange underneath at night;
   `glow: 0` turns it off. A new puff is opaque within `SMOKE_FADE_IN` (1 s) whatever its lifetime
   (`smokeAlphaCurve`; it was a fifth of the life, 12 s of a minute).
 - Indoors and underground, give the column its roof: `ceiling` is the world height of a flat roof over the source
@@ -1335,7 +1342,7 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
 
   const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
   const smoke = Smoke.attach(engine, {position: [0, 8, 0], heat: 20e6, radius: 6, glow: 1.5, noon: 5});
-  console.log(smoke.effect.options.lit?.glow?.power); // 12857142.857142856
+  console.log(smoke.effect.options.lit?.glow?.power); // 22593.753849077668
   console.log(smoke.effect.options.lit?.noon); // 5
   ```
 - Settings: `SMOKE_SETTINGS` in `@margoengine/vfx/settings` (`applySmokeSettings`, `smokeSettingValues`,
