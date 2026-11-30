@@ -905,8 +905,8 @@ test("a struck wall's cracking converges as its courses shrink: its sway and its
 
 test('a face whose fibres are all elastic is solved as one: the same wall at a fraction of the work', () => {
   // The 9-course strip struck by 25 Pa s, its faces folded while their fibres are elastic and each fibre on its own:
-  // its sway and its cracks agree within 1e-9 (measured 0 and 6e-13: the same sums in another order), for 2.54 times
-  // fewer spring evaluations (forces, matrix blocks and products: 1,256,256 against 3,191,370); standing still, 5.33.
+  // its sway and its cracks agree within 1e-9 (measured 0 and 6e-13: the same sums in another order), for 2.44 times
+  // fewer spring evaluations (forces, matrix blocks and products: 1,227,564 against 2,997,720); standing still, 5.31.
   const run = (fold, impulse) => {
     const n = 9,
       h = 0.3,
@@ -938,4 +938,25 @@ test('a face whose fibres are all elastic is solved as one: the same wall at a f
   const still = run(true, 0),
     stillApart = run(false, 0);
   assert.ok(stillApart.work > 4.9 * still.work, `standing: work ${still.work} against ${stillApart.work}`);
+});
+
+test('a factor gone stale is made again: a column cracked by a standing push takes a third of the steps', () => {
+  // The 9-course strip pushed at its top by a standing 500 N, its base cracking and softening but holding: the springs it
+  // holds do not change, but its factor, made before, grows stale as they soften. Factored again once the steps past
+  // what the first substep after a factor took add up to a solve's most (50), it takes 16,546 conjugate gradient steps
+  // over 4 s (measured) where a factor kept took 59,068, its sway and crack the same to rounding (3.0675 mm, 43.3 um).
+  const n = 9,
+    h = 0.3,
+    { physics, bodies, structure } = lawedColumn(n, h);
+  for (let f = 0; f < 30; f++) frame(physics, structure);
+  bodies[n - 1].addForce([0, 0, 500]);
+  const start = structure.work.iterations;
+  for (let f = 0; f < 240; f++) frame(physics, structure);
+  const steps = structure.work.iterations - start;
+  assert.ok(steps < 25000, `${steps} conjugate gradient steps`);
+  assert.ok(structure.work.factorizations > 1, 'it factored again');
+  assert.ok(structure.holds(0) && structure.crack(0) > 3e-5, `it cracked (${structure.crack(0)} m) and holds`);
+  const sway = bodies[n - 1].position[2];
+  assert.ok(Math.abs(sway / 0.0030674864538013935 - 1) < 1e-6, `it swayed ${sway} m`);
+  physics.dispose();
 });

@@ -460,6 +460,16 @@ export class ElasticStructure {
     return out;
   }
 
+  /**
+   * True for a spring whose part in the solve's matrix is nothing or comes in another way: a contact point that touches
+   * but does not press (its blocks are 0), or a folded face's fibre (its bond brings it).
+   */
+  private idle(k: number): boolean {
+    const spring = this.springs[k]!;
+    if (spring.contact) return !this.pressed[k];
+    return !!spring.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!] === 1;
+  }
+
   /** Fibre k's opening now, m, from its face's pose (as its face's other fibres have theirs). */
   private fibreOpening(k: number): number {
     const bond = this.fibreOf[k]!;
@@ -603,7 +613,7 @@ export class ElasticStructure {
    */
   takeState(): Float64Array {
     const m = this.springCount,
-      out = new Float64Array(this.state.length + 11 * m + 1 + 7 * this.count);
+      out = new Float64Array(this.state.length + 11 * m + 3 + 7 * this.count);
     out.set(this.state);
     for (let k = 0; k < m; k++) {
       out[this.state.length + k] = this.live[k]!;
@@ -618,13 +628,15 @@ export class ElasticStructure {
     out.set(this.restRotation, this.state.length + 9 * m + 1 + 3 * this.count);
     out.set(this.held, this.state.length + 9 * m + 1 + 7 * this.count);
     out.set(this.reach, this.state.length + 10 * m + 1 + 7 * this.count);
+    out[out.length - 2] = this.baseline;
+    out[out.length - 1] = this.excess;
     return out;
   }
 
   /** Puts back what {@link ElasticStructure.takeState} took. */
   restoreState(saved: Float64Array): void {
     const m = this.springCount;
-    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 11 * m + 1 + 7 * this.count)
+    if (!(saved instanceof Float64Array) || saved.length !== this.state.length + 11 * m + 3 + 7 * this.count)
       throw invalidStructure("An elastic structure's state is the Float64Array its takeState() gave; pass that one.");
     this.state.set(saved.subarray(0, this.state.length));
     for (let k = 0; k < m; k++) {
@@ -643,7 +655,9 @@ export class ElasticStructure {
     this.held.set(
       saved.subarray(this.state.length + 9 * m + 1 + 7 * this.count, this.state.length + 10 * m + 1 + 7 * this.count),
     );
-    this.reach.set(saved.subarray(this.state.length + 10 * m + 1 + 7 * this.count));
+    this.reach.set(saved.subarray(this.state.length + 10 * m + 1 + 7 * this.count, saved.length - 2));
+    this.baseline = saved[saved.length - 2]!;
+    this.excess = saved[saved.length - 1]!;
     this.countHolding();
     // The factor is rebuilt at the next substep, for the springs it was factored for.
     this.factoredFor = -1;
@@ -651,6 +665,10 @@ export class ElasticStructure {
   }
 
   private restored = false;
+  /** The conjugate gradient steps of the first substep after the last factor (-1 until it has run), state too. */
+  private baseline = -1;
+  /** The conjugate gradient steps past the baseline since the last factor, state too. */
+  private excess = 0;
 
   /** Sets the force (N) and torque (N m) on element `i` for the next steps, beside gravity. */
   setLoad(
@@ -813,6 +831,8 @@ export class ElasticStructure {
    * press (with their grips) now; what it was factored for goes in the state.
    */
   private refactor(h: number): void {
+    this.baseline = -1;
+    this.excess = 0;
     this.factored.set(this.acting);
     for (let k = 0; k < this.springCount; k++)
       this.held[k] = this.springs[k]!.contact ? (this.pressed[k] ? this.grip[k]! : 0) : this.grip[k]!;
@@ -1264,7 +1284,7 @@ export class ElasticStructure {
       // Only the springs the solve's matrix holds: those that act (the factor's: those it is factored for), a folded face's
       // fibres coming in through their bond.
       if (rest ? !this.factored[k] : !this.acting[k]) continue;
-      if (!rest && this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (!rest && this.idle(k)) continue;
       this.springWork++;
       const { frame, armA, armB } = this.displacement(k, rest),
         st = this.stiffnessOf(k, rest),
@@ -1336,8 +1356,7 @@ export class ElasticStructure {
         out[o + 3 + r] = I[p + 3 * r]! * x[o + 3]! + I[p + 3 * r + 1]! * x[o + 4]! + I[p + 3 * r + 2]! * x[o + 5]!;
     }
     for (let k = 0; k < this.springCount; k++) {
-      if (!which[k]) continue;
-      if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (!which[k] || this.idle(k)) continue;
       const s = this.springs[k]!;
       this.springApply(k, s.a, s.b, x, out, this.wt, this.wr);
       // A folded face's fibres: h c + h^2 k / 4 each, its damping c = ratio k.
@@ -1596,7 +1615,7 @@ export class ElasticStructure {
     for (let k = 0; k < this.springCount; k++) {
       if (!this.acting[k]) continue;
       if (kind !== 'all' && (kind === 'contact') !== !!this.springs[k]!.contact) continue;
-      if (this.springs[k]!.fibre && this.fibreOf[k]! >= 0 && this.folded[this.fibreOf[k]!]) continue;
+      if (this.idle(k)) continue;
       if (this.folded[k]) this.faceApply(k, x, out, damping * h * this.foldRatio[k]! + stiffness);
       // Its blocks as `prepare` made them, at the poses now (the substep's start, where every caller has them).
       const s = this.springs[k]!,
@@ -1726,6 +1745,11 @@ export class ElasticStructure {
       // gone stale (more than a quarter of the steps allowed), so a collapse does not refactor every substep.
       if (this.factoredFor !== h || this.iterations > this.maxIterations / 4) this.refactor(h);
     }
+    // The same springs, but a factor gone stale all the same (the structure settled under its weight, fibres cracked or
+    // softened since): factored again once the steps the substeps since have taken past the first one's (its baseline)
+    // add up to the most a solve may take, about what factoring costs. A standing house factored before it settled took 8
+    // steps a solve where a fresh factor takes 3.
+    if (this.factoredFor === h && this.baseline >= 0 && this.excess > this.maxIterations) this.refactor(h);
     this.prepare(h, false);
     const vp = this.work[0]!,
       rhs = this.work[1]!,
@@ -1827,6 +1851,9 @@ export class ElasticStructure {
     // Out of rounds on a halved step not yet weighed: the last point that lowered the residual.
     if (trial) v.set(accepted);
     this.iterations = steps;
+    // The first substep after a factor sets what it should take; past it, the extra steps add up.
+    if (this.baseline < 0) this.baseline = steps;
+    else this.excess += Math.max(0, steps - this.baseline);
     this.totalIterations += steps;
     this.move(h, v0, v, true);
     this.yieldHinges();
