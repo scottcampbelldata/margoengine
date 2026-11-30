@@ -52,9 +52,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause, traced so far (2026-11-29):**
   - Brown rod (fr058 to fr060): the burning dump's `Fire` smoke column (`fauld-blast` `FAULD_DUMP`). The scene gave
     the Fire no wind, so the column stood straight up the frame instead of bending over and widening in the day's
-    1.5 m/s northerly (Briggs 1969, `@margoengine/vfx/smoke` `plumeRise`). Fixed: `fauldDumpFire` passes FAULD_WIND
-    (`packages/scenes/test/fauld.test.js`). Still to prove on a new still that the column also widens as
-    `plumeRise`'s radius says (the rod looked about one source wide all the way up).
+    1.5 m/s northerly (Briggs 1969, `@margoengine/vfx/smoke` `plumeRise`). `fauldDumpFire` now passes FAULD_WIND
+    (`packages/scenes/test/fauld.test.js`), but the rod remains: fr058 remade with it still draws one smooth capsule
+    of even width, rounded at the top, about 1 km tall, with no billows and no lean visible. The column's drawing is
+    the open fault: probe `Smoke`'s prewarmed puffs (count, size over life against `plumeRise`'s radius, turbulence
+    2.5) on the GPU.
   - Pale peach fireball (fr001, fr002): AgX's designed path to white. A 1,700 to 3,000 K blackbody (`blackbodyColor`)
     at linear 4 after exposure leaves AgX at HSV saturation 0.19 to 0.39, hue 21 to 27 degrees; at 16 it is near
     white (`.lane/fire.mjs` in the lane-A worktree). The fire puffs sit at `fireGlow` 6 times the overcast
