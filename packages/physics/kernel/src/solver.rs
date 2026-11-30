@@ -1071,26 +1071,45 @@ impl World {
     }
 
     /// Point `at`'s anchor once the relaxing pass has found its cone short, by `cut` (below 1), of what holding it asks: the
-    /// anchor comes along with the body to where the cone holds it, its drift scaled by the cut. A point that still touches
-    /// (its gap within the slop, where resting points are held) but carries no load in the substep, its normal impulse 0 once
-    /// the push is out, keeps its anchor whole: its friction holds nothing in that substep and takes up the slide in the
-    /// substeps that load it, so the cone a prop's friction meets is the step's and not one substep's. Scaled by that cut of
-    /// 0, the anchor was let go of whole whenever a point went light for one substep: a deck driven to its pose at one speed
-    /// a step drops away from a plate 60 m from its pitch axis at each step's start through each low of the pitch, the
-    /// plate's points go light in that first substep and slide 3.5 um under the slope's pull, and the 8 um the anchors
-    /// were pulling back went with them each step, 0.5 mm/s of slip through friction five times what the plate needs
-    /// (KB-PHYS-FINECONE1, `a_plate_rides_a_deck_turning_about_an_axis_far_away`). A point apart lets go as before: it is
-    /// not where it touched, and a sliding box's points that come down would pull it back to where they first met.
+    /// anchor comes along with the body to where the cone holds it, its drift scaled by the cut. The drift is the stored
+    /// tangential displacement of a stick spring, and Coulomb's law caps what it may hold at the cone: a point the relaxing
+    /// pass leaves with no load has a cone of 0, so its anchor goes whole and the slide it makes unloaded stays (Biegert,
+    /// Vowinckel and Meiburg, "A collision model for grain-resolving simulations of flows over dense, mobile, polydisperse
+    /// granular sediment beds", J. Comp. Phys. 2017, https://arxiv.org/abs/1608.03566, eq. C.2: the displacement is reset
+    /// to the one that gives the Coulomb force). A foot or a box that goes light on a fixed floor or on a dynamic body for a
+    /// substep and slides keeps that slide when it bears again; kept, its anchor dragged it back to where it stood
+    /// (`a_box_kicked_up_keeps_the_slide_it_made_while_it_bore_nothing`, KB-RAGDOLL-FINECONECELLS1).
+    ///
+    /// The one exception is a point on a body driven at one speed a step (`driven_in_jumps`): that body's speed changes at
+    /// each step's start in a jump no surface can make, so a prop on it goes light for a substep the motion it stands for
+    /// would not give it. Such a point that still touches (its gap within the slop, where resting points are held) keeps
+    /// its anchor whole through the light substep and takes up the slide in the substeps that load it, so the cone it meets
+    /// is the step's: a deck driven to its pose at one speed a step drops away from a plate 60 m from its pitch axis at each
+    /// step's start through each low of the pitch, and let go of each time, the plate slipped 3.1 mm in 36 s through
+    /// friction five times what it needs (KB-PHYS-FINECONE1, `a_plate_rides_a_deck_turning_about_an_axis_far_away`). On a
+    /// smooth path (SMOOTH_PATH) the speed changes through the step and the anchor goes as anywhere else
+    /// (`a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` holds within 0.11 mm at 8 to 64 substeps). A
+    /// point apart lets go in every case: it is not where it touched.
     pub(crate) fn cut_anchor(&mut self, at: usize, cut: f32) {
         if self.s(CONTACT_NORMAL_IMPULSE, at) <= 0.0 {
             let row = at / MANIFOLD;
             let (a, b) = self.pair_bodies(row as u32);
-            let gap = self.point_gaps(row, a, b, self.window.h, self.window.substep as usize)[at % MANIFOLD];
-            if gap <= self.header().contact_slop {
-                return;
+            if self.driven_in_jumps(a) || self.driven_in_jumps(b) {
+                let gap = self.point_gaps(row, a, b, self.window.h, self.window.substep as usize)[at % MANIFOLD];
+                if gap <= self.header().contact_slop {
+                    return;
+                }
             }
         }
         self.set_v(CONTACT_DRIFT_X, at, self.v(CONTACT_DRIFT_X, at).scale(cut));
+    }
+
+    /// A kinematic body whose speed changes only at a step's start: one driven by velocity, or to its pose at one speed a
+    /// step (not on a smooth path, SMOOTH_PATH).
+    fn driven_in_jumps(&self, body: usize) -> bool {
+        let flags = self.flags(body);
+        let kind = flags & KIND;
+        kind == KINEMATIC_VELOCITY || (kind == KINEMATIC_POSITION && flags & SMOOTH_PATH == 0)
     }
 
     /// One pass over the points. `biased`: the soft pass, which pushes; otherwise the relaxing one, which takes the push's

@@ -678,6 +678,40 @@ fn a_plate_rides_a_deck_turning_about_an_axis_far_away() {
 }
 
 #[test]
+fn a_box_kicked_up_keeps_the_slide_it_made_while_it_bore_nothing() {
+    // A box resting on a fixed floor with friction of 1 is kicked up at 0.03 m/s and along at 0.002 m/s. In the substep of the
+    // kick its points bear nothing, so Coulomb's law gives them no friction and the box slides the kick's speed times the
+    // substep, 4.17 um; from the next substep the points bear again and friction holds it there. The stick spring's stored
+    // slide is capped at the cone (Biegert, Vowinckel and Meiburg 2017, eq. C.2), which is 0 with no load. With the anchors
+    // of the light points kept whole through that substep (0abfaa7eef, KB-RAGDOLL-FINECONECELLS1), friction dragged the box
+    // back to where it stood before the kick: 0.9 nm from it.
+    let mut w = world(2);
+    floor(&mut w);
+    let box_ = block(&mut w, [0.2, 0.05, 0.2], v3(0.0, 0.05, 0.0), 500.0, false);
+    for at in 0..2 {
+        w.set_s(COLLIDER_FRICTION, at, 1.0);
+    }
+    for _ in 0..120 {
+        w.step(DT);
+    }
+    let start = w.v(POSITION_X, box_ as usize);
+    let (along, up) = (0.002f32, 0.03f32);
+    let v = w.v(LINEAR_X, box_ as usize);
+    w.set_v(LINEAR_X, box_ as usize, v3(v.x + along, v.y + up, v.z));
+    for _ in 0..60 {
+        w.step(DT);
+    }
+    let slide = w.v(POSITION_X, box_ as usize).x - start.x;
+    let substep = DT / w.header().substeps as f32;
+    assert!(
+        (slide - along * substep).abs() < 0.01 * along * substep,
+        "the box ended {slide} m along, where it slid {} m unloaded",
+        along * substep
+    );
+    println!("the box kept {slide:e} m of the {:e} m it slid unloaded", along * substep);
+}
+
+#[test]
 fn a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps() {
     // The pitching deck of `a_plate_rides_a_deck_turning_about_an_axis_far_away`, given the spin it is to reach each target
     // with (SMOOTH_PATH): it moves along the cubic of its poses and spins, so its speed changes through the step and not at

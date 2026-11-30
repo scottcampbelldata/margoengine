@@ -21244,11 +21244,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Griffin and others, 2017, https://arxiv.org/abs/1703.00477 (eq. 2 and 4: the capture point runs from the centroidal
   moment pivot). No paper found models swing delay or centre of pressure lag as plant dynamics.
 
-### Open 2026-11-30: kernel commit 0abfaa7eef moved 16 of the 63 ragdoll push cells and put Mage's middle band over the D2 floor (KB-RAGDOLL-FINECONECELLS1, ragdoll, physics kernel)
+### Fixed 2026-11-30: kernel commit 0abfaa7eef moved 16 of the 63 ragdoll push cells and put Mage's middle band over the D2 floor (KB-RAGDOLL-FINECONECELLS1, ragdoll, physics kernel)
 
-- **Owner:** the lane of KB-PHYS-FINECONE1, which changed `kernel/src/solver.rs` (`turn_kinematic_levers`, `cut_anchor`),
-  `batch.rs`, `integrate.rs` and `world.rs`: the DYN-01 row of docs/physics-work-queue.md (Claude (laptop), on Scott's
-  order, 2026-11-27). The FINECONE1 entry names no lane. Ragdoll lane P measured it and changes nothing in the kernel.
+- **Owner:** physics lane P, DYN-01 (Claude (laptop) claim, docs/physics-work-queue.md), by the manager's ruling of
+  2026-11-30; lane P also owns KB-PHYS-FINECONE1's `cut_anchor`.
 - **Repro:** `packages/ragdoll/scripts/push-sweep.mjs --bands` (140 pushes a band a seed, seeds 1, 7 and 11) on a frozen
   copy of main before and after 0abfaa7eef. Before: plan 5's control on e3cc914164 (kernel sources those of 0abfaa7eef's
   parent, guard passing). After: main cd8ab9c3ec (the floor v2 of KB-RAGDOLL-SEEDSANMID1). Between the two the only
@@ -21272,14 +21271,56 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Eight cells fell more (Knight high s7, Mage middle s1, Mage high s11, Seed-san middle s1 and s11, high on every seed)
   and eight fewer. Totals low/mid/high, seeds 1/7/11: before 14/22/49, 14/24/47, 14/23/48; after 14/24/48, 13/23/48,
   14/23/49. The other 47 cells hold their counts. Mage middle seed 1 is the one cell over the old D2 table.
-- **Cause:** not traced. The kernel fix changes how every contact's anchor is cut (`cut_anchor` keeps a touching point's
-  anchor whole through a substep it carries no load) and turns a kinematic body's levers each substep; a foot that
-  touches with little load is the case the first change names, so the ragdoll's arithmetic moves for every figure.
-- **Done when:** a trace shows the movement is right: for Mage middle seed 1 and at least one cell that fell more for
-  each of Knight and Seed-san, the first frame where the pushes part from the parent's run, what the contact reads there
-  under each kernel, and why the new reading is the physically right one. A floor measured again on this kernel (floor v2,
-  KB-RAGDOLL-SEEDSANMID1) never closes this row. If the trace shows the movement is wrong, the fix goes in the kernel by
-  its owner, with a regression test.
+- **Which change moved them:** kernel variants built from main's kernel sources at 3884dda716 (which holds f125479f01,
+  KB-PHYS-DAMPKICK1) in copies outside the tree, with the build flags, environment and wasm-opt of
+  `npm run build:physics-kernel`, each swapped into a copy of the same frozen physics and ragdoll dists of that commit
+  (the blueprint's bytes checked against each build): (i) main, byte for byte the committed blueprint; (ii) main without
+  `cut_anchor`'s rule for points with no load; (iii) main without `turn_kinematic_levers`. (iii) steps the ragdoll bit for
+  bit as (i): the world hashes agree on every frame of Mage left 0.9 m/s seed 1 and Knight forward 1.5 m/s seed 7, as the
+  rig has no kinematic body (its floor is fixed) and no pair's levers turn. All the movement is `cut_anchor`'s.
+- **Trace:** Mage pushed left at 0.9 m/s, seed 1, main against (ii), world hash and every contact column each frame. They
+  part at frame 2, in the settle before any push: the floor (a fixed body) against foot.l, point 0, 1.65 mm into the
+  floor, normal impulse 0 after the relaxing pass (the foot rising off its first overlap faster than the push asks), drift
+  29.3 um. Main keeps that anchor whole, since the point is within the slop; (ii) lets it go. From there every frame
+  differs, and which pushes fall is then as sensitive as to the 1e-6 step-height nudge of floor v2 (one or two falls a cell).
+- **Why main is wrong here:** with no normal force Coulomb's law gives no friction, and a stick spring's stored slide is
+  capped at what the cone holds, so with no load it stores none (E. Biegert, B. Vowinckel, E. Meiburg, "A collision model
+  for grain-resolving simulations of flows over dense, mobile, polydisperse granular sediment beds", J. Comp. Phys. 2017,
+  https://arxiv.org/abs/1608.03566, eq. C.2: the displacement is reset to the one that gives the Coulomb force). An anchor
+  kept through a substep with no load drags the body back by a slide it made bearing nothing. Shown on a box: resting on
+  a fixed floor at friction 1 and kicked up at 0.03 m/s and along at 0.002 m/s, its points bear nothing in the kick's
+  substep and it slides 0.002 m/s times the substep, 4.17 um; main then pulled it back to 0.9 nm of where it stood. The
+  deck of KB-PHYS-FINECONE1 is the other case: its light substep is made by the deck's own jump in speed at each step's
+  start (34 mm/s at 60 m, KB-PHYS-KINJUMP1), which the motion the driven poses stand for does not have, so there the
+  anchor is kept; on its smooth path (SMOOTH_PATH) the plate holds at 8 to 64 substeps without the rule (0.088, 0.088,
+  0.11, 0.088 mm, the same as with it).
+- **Fix:** `cut_anchor` (`kernel/src/solver.rs`) keeps a point's anchor through a substep with no load only on a pair
+  with a body driven in jumps (`driven_in_jumps`: kinematicVelocity, or kinematicPosition not on a smooth path); anywhere
+  else the point lets go, as before 0abfaa7eef. On the ragdoll the fixed kernel steps bit for bit as (ii) (Mage left 0.9,
+  Seed-san back 1.5 and RiggedFigure forward 1, seed 1, every frame).
+- **Regression:** `packages/physics/kernel/tests/solver.rs` `a_box_kicked_up_keeps_the_slide_it_made_while_it_bore_nothing`
+  (0.9 nm on main, 4.167 um against 4.167 um fixed); `a_plate_rides_a_deck_turning_about_an_axis_far_away` and
+  `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` pass unchanged, as do
+  `a_block_slides_only_above_tan_t_equal_to_mu`, `a_chair_rests_on_a_floor_tilted_near_its_friction`,
+  `a_heavy_box_stands_on_a_light_one`, `a_cube_dropped_flat_lands_flat` and `compound.rs` `compound_boxes_stack`. The
+  replay fixture's hashes move from their first record: its bodies rest on a fixed floor and on each other, and their
+  light points let go of their anchors again.
+
+### Open 2026-11-30: since 0abfaa7eef a plate of two or four colliders slides more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
+
+- **Owner:** physics lane P, DYN-01 (Claude (laptop) claim), with KB-PHYS-FINECONE1.
+- **Repro:** `packages/physics/kernel/tests/solver.rs`
+  `a_plate_cut_into_four_colliders_rides_the_storm_deck_as_one_collider_does` fails on main: the plates of one, two and
+  four colliders move 0.706, 1.148 and 1.135 mm in 36 s against a bar of 1 mm each (and two or four no more than one plus
+  0.1 mm). On 85a025f5f2, the kernel before 0abfaa7eef, they moved 0.847, 0.923 and 0.862 mm and the test passed (each
+  kernel commit e505068a79..85a025f5f2 run by bisection, the same numbers on all). The commit's message did not list it.
+- **Cause so far:** `turn_kinematic_levers` (KB-PHYS-FINECONE1). Main's kernel with only that call taken out moves the
+  plates 0.862, 0.939 and 0.774 mm and passes; with `cut_anchor`'s rule for points with no load taken out as well, the
+  same. The storm deck is a kinematic body and the plates of several colliders solve their friction as one patch
+  (`group_patches`, `fit_patch_anchors`, KB-PHYS-MULTIPAIRCREEP1); how a patch's fitted anchors and the deck's levers
+  turned each substep meet is not traced yet. Not fixed by KB-RAGDOLL-FINECONECELLS1, which leaves the levers as they are.
+- **Done when:** the cause is traced and fixed in the kernel, the test passing at its bars unchanged, with
+  `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` still holding at 32 and 64 substeps.
 
 ### Open 2026-11-29: the carry over a landed foot acts on Seed-san alone, gated on its short heel (KB-RAGDOLL-FOLLOWTHROUGH1, ragdoll)
 
@@ -31869,7 +31910,9 @@ The low camera check isolates the original band mechanism. The original film sti
   from 3.09 to 3.11 mm.
 - **Fix:** `turn_kinematic_levers` (`kernel/src/solver.rs`, from `refresh_turned_contacts`): after each substep's poses,
   a kinematic body's levers in every pair are its anchors turned by its pose now (it takes no impulse, so no mass or
-  energy moves). `cut_anchor`: a point that still touches (its gap within the contact slop) but carries no load in the
+  energy moves). `cut_anchor` (narrowed the same day by KB-RAGDOLL-FINECONECELLS1 to points on a body driven at one
+  speed a step, whose jump at the step's start is what unloads them; anywhere else a point with no load lets go, as
+  Coulomb's law asks): a point that still touches (its gap within the contact slop) but carries no load in the
   substep keeps its anchor whole, so its friction takes the slide up in the substeps that load it; a point that is apart
   lets go as before, and a loaded point is cut by its cone as before. Every cut site goes through it (point rows, patches,
   the simplified model). Clamping the anchors to what the cone can pull in a substep (2026-11-26) made a cube creep and a
