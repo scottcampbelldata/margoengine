@@ -243,6 +243,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   own double-click detection is not. `chart-polish` passes on native Firefox 161.0.
 - **Regression:** tests/typed-fill.test.js "on that route a double click ends in one dblclick event".
 
+### Fixed 2026-11-30: rain on an 8-bit 4x frame drew nearly 3 times too bright (KB-SKY-LAYERCLAMP1, shared particle overlay; found by lane D)
+
+- **Repro:** `node packages/sky/test/features-check.mjs weather`, Edge 158 and native Firefox 161.0, RTX A6000: "the
+  mask keeps the streaks TAA averages away", plain 1.36, masked 2.45 (rain of brightness 3 under TAA on a bgra8unorm
+  4x frame). The parent of KB-WEATHER-RAINREPEAT1's fix gives 0.41 and 0.94.
+- **Cause:** that fix's layer is rgba16float, so a fragment's colour above 1 was blended and laid over the frame as it
+  was. A blend into a normalized target clamps its source to 0 to 1 first (W3C WebGPU, "Color Target State",
+  https://www.w3.org/TR/webgpu/#color-target-state), so the straight draw never added that light.
+- **Fix:** for a normalized frame format `layeredShader` saturates the fragment's colour and alpha before the layer's
+  blend (packages/shared/particle-overlay.js). Float frames are unchanged. The check then gives 0.54 and 1.12 at 4x
+  (the 1x draw: 0.54 and 1.19); what is left against the straight 4x draw is the layer's one-sample streak edges
+  (docs/limits.md).
+- **Regression:** packages/sky/test/particle-layer.test.js "a layer for a normalized frame clamps each fragment to 0
+  to 1, as the direct blend does", and the check above (`sky test:gpu`).
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -251,8 +266,6 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
 - **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
   188): the brightest is 255", and the step passed its 600 s limit.
-- **sky test:gpu** (not yet run on Edge in this pass): "the mask keeps the streaks TAA averages away": plain
-  1.36, masked 2.45.
 - **Cause:** not established.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)

@@ -20,9 +20,12 @@ export const OVERLAY_DEPTH_BINDING = 15;
  * it is in front of, discarding it in front of none. That is the coverage the multisampled depth test would give the
  * fragment there, so the layer, drawn at one sample, keeps the particles' soft meeting with what stands in front of
  * them. The position is the fragment's `@builtin(position)`, a parameter or a member of its parameter struct.
+ * `fixed`, for a frame of a normalized format, first clamps the fragment's colour and alpha to 0 to 1, as the direct
+ * draw's blend clamps its source for such a target (W3C WebGPU, "Color Target State"), so colour above 1 adds no light
+ * the direct draw would not (KB-SKY-LAYERCLAMP1).
  * @throws TypeError when the code has no such fragment entry or position.
  */
-export function layeredShader(code, samples) {
+export function layeredShader(code, samples, fixed = false) {
   const head = /@fragment fn fragment\(((?:[^()]|\([^()]*\))*)\)->@location\(0\) vec4f \{/.exec(code);
   if (!head) throw new TypeError('A layered particle overlay needs a fragment entry `fragment` returning one colour');
   const params = head[1]
@@ -50,7 +53,8 @@ export function layeredShader(code, samples) {
   return (
     `@group(0) @binding(${OVERLAY_DEPTH_BINDING}) ${depth}\n` +
     code.replace(head[0], `fn overlayShade(${plain.join(',')})->vec4f {`) +
-    `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {let c=overlayShade(${names.join(',')});` +
+    `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {` +
+    `let c=${fixed ? 'saturate' : ''}(overlayShade(${names.join(',')}));` +
     `let p=${position};let q=vec2i(p.xy);var k=0;` +
     `for(var s=0;s<${samples};s++){if(p.z>=overlayDepthAt(q,s)){k++;}}` +
     `if(k==0){discard;}return vec4f(c.rgb,c.a*f32(k)/${samples}.0);}\n`
@@ -99,7 +103,9 @@ export class ParticleOverlay {
     const key =
       c.format + ':' + samples + ':' + c.descriptor.depthStencil.format + (layered ? ':layer' + depth.samples : '');
     if (this.key !== key || this.code !== code) {
-      const module = c.device.createShaderModule({ code: layered ? layeredShader(code, depth.samples) : code });
+      const module = c.device.createShaderModule({
+        code: layered ? layeredShader(code, depth.samples, c.format.includes('unorm')) : code,
+      });
       this.pipeline = c.device.createRenderPipeline(
         layered
           ? {
