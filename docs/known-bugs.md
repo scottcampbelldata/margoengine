@@ -153,13 +153,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   --no-build --select=<step>`, one run each while other GPU work ran.
 - **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
-- **sciviz test:browser:export-media** (passes on Edge): "mp4 dimensions and deterministic duration"
-  (tests/export-media-browser.mjs).
 - **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
   188): the brightest is 255", and the step passed its 600 s limit.
 - **sky test:gpu** (not yet run on Edge in this pass): "the mask keeps the streaks TAA averages away": plain
   1.36, masked 2.45.
 - **Cause:** not established.
+
+### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000: `sciviz test:browser:export-media`, "mp4 dimensions and deterministic
+  duration": three frames at 2 fps played for 2 s, not 1.5 s (WebM and Edge were right).
+- **Cause:** Firefox's H.264 encoder gives every `EncodedVideoChunk` its frame's time one frame late, in `quality` and
+  `realtime` mode alike: frames at 0, 0.5 and 1 s came out at 0.5, 1.5 and 1 s (it reorders them too). WebCodecs gives
+  a chunk its frame's timestamp. `encodeSamples` (packages/headless/src/video.ts) took them as given, and the MP4
+  writer takes the first presentation time to be 0.
+- **Fix:** each encoder's delay is read from its first key chunk, the first frame, which went in at 0, and taken off
+  every chunk (`encodeVideo` and `streamVideo`). Nothing changes where the delay is 0. The check passes on Firefox 161
+  and Edge 158.
+- **Regression:** packages/headless/tests/video.test.js "chunks an encoder stamps late are timed from the first key
+  frame, which went in at 0".
 
 ### Open 2026-11-30: the clay strip footing does not converge to Nc = 2 + pi under grid refinement (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
 

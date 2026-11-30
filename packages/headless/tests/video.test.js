@@ -22,7 +22,16 @@ const frame = (width = 4, height = 2, value = 9) => ({
 const frames = (count, width, height) => Array.from({ length: count }, (_, i) => frame(width, height, i));
 
 /** WebCodecs stand-in. Each encoded frame becomes a chunk holding its place in encode order. */
-function fakeCodecs({ supported = () => true, description, colorSpace, reorder, failAt, holdOutput, queue = 0 } = {}) {
+function fakeCodecs({
+  supported = () => true,
+  description,
+  colorSpace,
+  reorder,
+  failAt,
+  holdOutput,
+  queue = 0,
+  late = 0,
+} = {}) {
   const log = { configs: [], encoded: [], frames: [], closedFrames: 0, closed: false, asked: [], maxQueue: 0 };
   class VideoFrame {
     constructor(data, init) {
@@ -74,7 +83,7 @@ function fakeCodecs({ supported = () => true, description, colorSpace, reorder, 
         this.output(
           {
             byteLength: 3,
-            timestamp: picture.timestamp,
+            timestamp: picture.timestamp + late,
             duration: picture.duration,
             type: key ? 'key' : 'delta',
             copyTo: (target) => target.set([picture.first, 0xaa, 0xbb]),
@@ -680,6 +689,20 @@ test('MP4 records offsets for frames that arrive out of order, and decode times 
   assert.deepEqual(offsets, [1000, -1000, 1000, -1000]);
 });
 
+// Regression (KB-FF-LATESTAMP1, 2026-11-30): native Firefox 161's H.264 encoder gives every chunk its frame's time
+// one frame late (0, 0.5, 1 s in; 0.5, 1.5, 1 s out), and the MP4 of three half-second frames played for 2 s.
+test('chunks an encoder stamps late are timed from the first key frame, which went in at 0', async () => {
+  const { webCodecs } = fakeCodecs({ description: Uint8Array.of(1), late: 100_000 }),
+    video = await encodeVideo(frames(4), { format: 'mp4', fps: 10, webCodecs }),
+    { bytes } = video,
+    view = new DataView(bytes.buffer, bytes.byteOffset),
+    mvhd = child(bytes, child(bytes, { start: 0, end: bytes.length }, 'moov'), 'mvhd');
+  assert.equal(view.getUint32(mvhd.start + 16), 400, 'the movie lasts its four frames, in milliseconds');
+  const stbl = path(bytes, 'moov', 'trak', 'mdia', 'minf', 'stbl');
+  assert.equal(child(bytes, stbl, 'ctts'), undefined, 'the first frame is shown at 0: no composition offsets');
+  assert.equal(video.duration, 0.4);
+});
+
 test('VP9 and AV1 in MP4 carry their configuration records; AV1 in WebM its codec private', async () => {
   const vp9 = fakeCodecs({ colorSpace: { fullRange: true } }),
     { bytes } = await encodeVideo(frames(2), { format: 'mp4', codec: 'vp09.02.41.10', webCodecs: vp9.webCodecs }),
@@ -897,7 +920,11 @@ test('by default the engine makes the 4:2:0 picture: ffmpeg reads I420 tagged BT
       }),
       padded = new Uint8Array(4 * 4 * 4);
     for (let y = 0; y < 4; y++)
-      for (let x = 0; x < 4; x++) padded.set(data.subarray((Math.min(y, 2) * 3 + Math.min(x, 2)) * 4, (Math.min(y, 2) * 3 + Math.min(x, 2)) * 4 + 4), (y * 4 + x) * 4);
+      for (let x = 0; x < 4; x++)
+        padded.set(
+          data.subarray((Math.min(y, 2) * 3 + Math.min(x, 2)) * 4, (Math.min(y, 2) * 3 + Math.min(x, 2)) * 4 + 4),
+          (y * 4 + x) * 4,
+        );
     assert.deepEqual(result, { output, width: 4, height: 4, frames: 1 }, 'I420 codes sizes in steps of two');
     assert.deepEqual([...(await readFile(output))], [...i420Bytes(toYuv420(padded, 4, 4))]);
   } finally {

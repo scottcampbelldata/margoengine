@@ -714,29 +714,36 @@ async function* encodeSamples(
             wake();
           },
           // Output into `into`; frames go out once each has its alpha, which the two encoders give in the same order.
-          output = (into: VideoSample[]) => (chunk: EncodedVideoChunk, metadata?: EncodedVideoChunkMetadata) => {
-            encodedBytes += chunk.byteLength;
-            if (encodedBytes > maxBytes) return error(rangeError('Encoded video exceeds maxBytes', 'headless'));
-            const bytes = new Uint8Array(chunk.byteLength);
-            chunk.copyTo(bytes);
-            into.push({
-              data: bytes,
-              timestamp: chunk.timestamp,
-              duration: chunk.duration ?? 0,
-              key: chunk.type === 'key',
-            });
-            const decoder = metadata?.decoderConfig;
-            if (into === colours && decoder?.description) description = copyBytes(decoder.description);
-            for (; colours.length && (!alpha || alphas.length); ) {
-              const sample = colours.shift()!,
-                mask = alphas.shift();
-              if (mask && mask.timestamp !== sample.timestamp)
-                return error(fault('failed', 'The alpha encoder gave a frame the colour encoder did not', 'headless'));
-              // A seek lands on a key frame, so it is one only when both its colour and its alpha start afresh.
-              samples.push(mask ? { ...sample, key: sample.key && mask.key, alpha: mask.data } : sample);
-            }
-            wake();
-          };
+          // A chunk's time is its frame's, but native Firefox 161's H.264 encoder stamps every one a frame late
+          // (KB-FF-LATESTAMP1): the first key chunk is the first frame, which went in at 0, so its time is the delay.
+          output =
+            (into: VideoSample[], late?: number) =>
+            (chunk: EncodedVideoChunk, metadata?: EncodedVideoChunkMetadata) => {
+              if (chunk.type === 'key') late ??= chunk.timestamp;
+              encodedBytes += chunk.byteLength;
+              if (encodedBytes > maxBytes) return error(rangeError('Encoded video exceeds maxBytes', 'headless'));
+              const bytes = new Uint8Array(chunk.byteLength);
+              chunk.copyTo(bytes);
+              into.push({
+                data: bytes,
+                timestamp: chunk.timestamp - (late ?? 0),
+                duration: chunk.duration ?? 0,
+                key: chunk.type === 'key',
+              });
+              const decoder = metadata?.decoderConfig;
+              if (into === colours && decoder?.description) description = copyBytes(decoder.description);
+              for (; colours.length && (!alpha || alphas.length); ) {
+                const sample = colours.shift()!,
+                  mask = alphas.shift();
+                if (mask && mask.timestamp !== sample.timestamp)
+                  return error(
+                    fault('failed', 'The alpha encoder gave a frame the colour encoder did not', 'headless'),
+                  );
+                // A seek lands on a key frame, so it is one only when both its colour and its alpha start afresh.
+                samples.push(mask ? { ...sample, key: sample.key && mask.key, alpha: mask.data } : sample);
+              }
+              wake();
+            };
         encoder = new Encoder({ output: output(colours), error });
         encoder.addEventListener('dequeue', nudge);
         encoder.configure(config);
