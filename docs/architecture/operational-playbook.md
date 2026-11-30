@@ -1131,6 +1131,17 @@ value-noise octaves with their analytic gradient, each faded by footprint): a 10
 tone from 0.3 to 5.9 and from 2.5 km draws as without (`packages/terrain/test/rock-structure.browser.mjs`, WebGPU and
 the WebGL2 layer). Off by default; the shader text is unchanged without it.
 
+Above the Treeline far slopes (2026-11-30): tracing the far slope's grain found that a layer's 4 m texture repeat
+shows every few pixels at distance; the mips average a texel's neighbours but keep the repeat (KB-TREELINE-FARGRAIN1). Every terrain
+layer's colour now fades to the layer's mean as one repeat shrinks across the view from 32 pixels to 8 (clamping,
+Norton, Rockwood and Skolmoski 1982, at the repeat's period), set by the pixel's narrow axis so the anisotropic detail
+near the eye stays (anisotropy.browser.mjs 4.26 against 4.35 before, bound 3.3). Straight down from 147 m the ground's
+luma deviation falls from 5.42 to 0.33 (`packages/terrain/test/far-fade.browser.mjs`, RTX A6000, WebGPU only; the
+WebGL2 layer runs the same shader text but was not measured). `macro` and `patches` still vary far ground. On the film's `trees` still the
+far slope's high-pass deviation fell only from 6.4 to 5.6 (2.8 with `detail` 0): most of its streaks are the macro
+tone, which samples the same texture at 24 times the scale, and stay open. Evidence missing: no measured far slope
+against a photograph.
+
 ### Section 5 evidence: suspended sediment in the flood (water/flood FG-13, 2026-11-24)
 
 GPU maths change in `packages/water/src/flood-shaders.ts` (`floodRecord`), both backends from one WGSL source, only when

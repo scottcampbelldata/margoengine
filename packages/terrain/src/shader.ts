@@ -395,6 +395,24 @@ fn terrainRockDebris(packed:ptr<function,array<vec4f,4>>) {
       : ''
   }`;
 };
+/**
+ * A layer's triplanar colour faded to the layer's mean (its 1-texel top mip) as one texture repeat shrinks on screen:
+ * none while a repeat spans 32 pixels or more across the view, all of it by 8 (KB-TREELINE-FARGRAIN1). Mips average a
+ * texel's neighbours but keep the repeat itself, so a 4 m layer seen a few kilometres off drew its own tile every few
+ * pixels: a regular grain, which a real slope does not have. This is clamping (Norton, Rockwood and
+ * Skolmoski 1982, "Clamping: A Method of Antialiasing Textured Surfaces by Bandwidth Limiting in Object Space",
+ * SIGGRAPH), applied at the repeat's period, where texture repetition shows (Lefebvre and Neyret 2003, "Pattern Based
+ * Procedural Textures", I3D; Quilez, "Texture Repetition"), as terrain detail maps fade out with distance (Andersson
+ * 2007, "Terrain Rendering in Frostbite Using Procedural Shader Splatting", SIGGRAPH course). The pixel's narrow axis
+ * sets it, the detail the anisotropic sampler keeps across the view, so grazing ground near the eye keeps its texture
+ * (KB-TERRAIN-GRAZESMEAR1). The macro tone and the patches are separate samples and stay: far ground keeps its large
+ * light and dark.
+ */
+const terrainFarFunction = /* wgsl */ `
+fn terrainFar(c:vec3f,dx:vec3f,dy:vec3f,scale:f32,layer:u32)->vec3f {
+  let k=smoothstep(1.0/32.0,1.0/8.0,scale*min(length(dx),length(dy)));if(k<=0.0){return c;}
+  return mix(c,textureSampleLevel(terrainLayers,terrainSampler,vec2f(0.5),i32(layer),f32(textureNumLevels(terrainLayers)-1u)).rgb,k);
+}`;
 // Triplanar weights abs(n)^8 (Geiss 2007, GPU Gems 3 ch. 1; exponent 8 is Margo's); GGX + Schlick (F0 0.04) + Lambert
 // sun per glTF 2.0 Appendix B (Walter et al. 2007; Schlick 1994); Khronos PBR Neutral, then sRGB (IEC 61966-2-1).
 /** The rule-weighted fragment shader; `surface` adds `TerrainLayer.bump` and `macro`. A function, so a bundle that
@@ -402,7 +420,7 @@ fn terrainRockDebris(packed:ptr<function,array<vec4f,4>>) {
 export const terrainFragment = (
   surface = false,
   rock?: RockShaderOptions,
-): string => /* wgsl */ `${neutralShader}${surface ? surfaceFunctions : ''}${rock ? rockFunctions(rock) : ''}
+): string => /* wgsl */ `${neutralShader}${surface ? surfaceFunctions : ''}${rock ? rockFunctions(rock) : ''}${terrainFarFunction}
 fn terrainColor(position:vec3f,normal:vec3f)->vec3f {
   let slope=1-clamp(normal.y,0.0,1.0);let axes=pow(abs(normal),vec3f(8));let projection=axes/max(axes.x+axes.y+axes.z,0.00001);let dx=dpdx(position);let dy=dpdy(position);var color=vec3f(0);var total=0.0;var fallback=vec3f(0);${surface ? 'var relief=0.0;var fallbackRelief=0.0;var repeat=0.0;' : ''}
   for(var layer=0u;layer<u32(frame.heights.z);layer++){
@@ -410,7 +428,7 @@ fn terrainColor(position:vec3f,normal:vec3f)->vec3f {
     let x=textureSampleGrad(terrainLayers,terrainSampler,p.zy,i32(layer),dx.zy*scale,dy.zy*scale).rgb;
     let y=textureSampleGrad(terrainLayers,terrainSampler,p.xz,i32(layer),dx.xz*scale,dy.xz*scale).rgb;
     let z=textureSampleGrad(terrainLayers,terrainSampler,p.xy,i32(layer),dx.xy*scale,dy.xy*scale).rgb;
-    ${surface ? 'let surface=terrainSurface(x*projection.x+y*projection.y+z*projection.z,position,projection,dx,dy,layer);let sample=surface.rgb;if(layer==0){fallback=sample;fallbackRelief=surface.w;terrainRepeat=scale;}' : 'let sample=x*projection.x+y*projection.y+z*projection.z;if(layer==0){fallback=sample;}'}
+    ${surface ? 'let surface=terrainSurface(terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer),position,projection,dx,dy,layer);let sample=surface.rgb;if(layer==0){fallback=sample;fallbackRelief=surface.w;terrainRepeat=scale;}' : 'let sample=terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer);if(layer==0){fallback=sample;}'}
     let h=rule.params.y;let s=rule.params.z;
     let weight=smoothstep(hs.x-h,hs.x+h,position.y)*(1-smoothstep(hs.y-h,hs.y+h,position.y))*smoothstep(hs.z-s,hs.z+s,slope)*(1-smoothstep(hs.w-s,hs.w+s,slope));
     color+=sample*weight;total+=weight;${surface ? 'relief+=surface.w*weight;repeat+=scale*weight;' : ''}
@@ -435,7 +453,7 @@ fn terrainLayerSample(position:vec3f,projection:vec3f,dx:vec3f,dy:vec3f,layer:u3
   let x=textureSampleGrad(terrainLayers,terrainSampler,p.zy,i32(layer),dx.zy*scale,dy.zy*scale).rgb;
   let y=textureSampleGrad(terrainLayers,terrainSampler,p.xz,i32(layer),dx.xz*scale,dy.xz*scale).rgb;
   let z=textureSampleGrad(terrainLayers,terrainSampler,p.xy,i32(layer),dx.xy*scale,dy.xy*scale).rgb;
-  return x*projection.x+y*projection.y+z*projection.z;
+  return terrainFar(x*projection.x+y*projection.y+z*projection.z,dx,dy,scale,layer);
 }`;
 
 /**
