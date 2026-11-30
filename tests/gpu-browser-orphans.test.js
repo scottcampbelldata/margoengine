@@ -4,9 +4,10 @@
 // test reads the split chains from the package scripts, so nothing else noticed a chain losing a file.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { isBrowserFile, testUniverse, unrunBrowserFiles } from '../scripts/gpu-package-tests.mjs';
 
 const files = {
@@ -37,6 +38,17 @@ const commands = (gpu = chain, page = 'node scripts/test-browser.js --page=groun
   { cwd: 'packages/demo', command: page },
 ];
 const exempt = { 'packages/demo/tests/shot-browser.mjs': 'a tool run by hand' };
+
+// The same rule over this repository, in the CPU suite: one unreached file stops every GPU run at its plan (2026-11-30,
+// three water checks added with no chain). `--list` plans and runs nothing.
+test('the GPU plan of this repository reaches every browser test file', { timeout: 120_000 }, () => {
+  const run = spawnSync(process.execPath, ['scripts/gpu-package-tests.mjs', '--list'], {
+    cwd: resolve(import.meta.dirname, '..'),
+    encoding: 'utf8',
+    timeout: 100_000,
+  });
+  assert.equal(run.status, 0, run.stderr);
+});
 
 test('a browser test file is one named for the browser or driving one, outside node tests and fixtures', () => {
   assert.equal(isBrowserFile('packages/demo/tests/gi-browser.js', ''), true);
