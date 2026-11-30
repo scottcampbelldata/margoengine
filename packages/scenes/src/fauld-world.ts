@@ -25,6 +25,7 @@ import {
   type Farmland,
 } from '@margoengine/biomes/farmland';
 import { BiomeView, type BiomeViewOptions, type GroundImage, type MaterialLook } from '@margoengine/biomes/view';
+import { SURFACES } from '@margoengine/materials/presets';
 import { DAY_PRESETS } from '@margoengine/sky/day-presets';
 import { PresetScene, SCENE_PRESETS } from '@margoengine/sky/scenes';
 import { degrees, sunPath } from '@margoengine/sky/sun';
@@ -230,7 +231,10 @@ export const FAULD_GROUND_LOOKS: Readonly<
   mud: { file: 'mud_forest', repeat: 2.5, color: [0.27, 0.21, 0.15] },
   'leaf-litter': { file: 'leaves_forest_ground', repeat: 2.5, color: [0.34, 0.26, 0.18] },
   moss: { file: 'forest_leaves_02', repeat: 2.5, color: [0.27, 0.29, 0.16] },
-  'crater-marl': { file: 'brown_mud_dry', repeat: 3, color: [0.55, 0.5, 0.44] },
+  // The crater's spoil is the Mercia Mudstone the store lay in, red-brown: the measured reddish brown soils of
+  // @margoengine/materials (ECOSTRESS 87P1087 and 87P473, linear 0.27, 0.17, 0.11). It was a pale grey-white 0.55, 0.5,
+  // 0.44 (luminance 0.5), which drew the 1944 floor near white (fr005, KB-SCENES-FAULDSTILLS1). Gypsum shows in the rocks.
+  'crater-marl': { file: 'brown_mud_dry', repeat: 3, color: SURFACES.redSand.color },
 };
 
 /** A ground scan decoded to 1,024 texels a side (the view's layer size). */

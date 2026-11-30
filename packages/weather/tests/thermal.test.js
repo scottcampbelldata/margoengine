@@ -2,7 +2,7 @@
 // against its similarity laws, determinism over film time, and the puffs it draws.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BlastCloud, airStability, thermalTop } from '../dist/eruption.js';
+import { BlastCloud, DUST_EXTINCTION, airStability, buriedVent, fireSeen, thermalTop } from '../dist/eruption.js';
 
 test('in still uniform air the thermal spreads as db/dz = alpha and rises as z^2 = A^2 t (Scorer 1957)', () => {
   const alpha = 0.25,
@@ -363,4 +363,64 @@ test('regression: a jet is one dust trail, not a string of beads: no jet puff st
     }
     assert.equal(apart, 0, `${apart} of ${jets.length} jet puffs stand apart at ${t} s`);
   }
+});
+
+// KB-SCENES-FAULDSTILLS1: Fauld's store lay 35 m under the hill, but BlastCloud drew every burst at the surface, so the
+// cold open's 0.5 s still showed a bare white fireball where the hill should heave up as a dark dome of earth.
+test('a buried burst heaves up a dark dome and hides its fire until it vents, then the cloud rises (KB-SCENES-FAULDSTILLS1)', () => {
+  const v = buriedVent(35);
+  assert.ok(Math.abs(v.vent - (3.8 * 35) / 194) < 1e-12, 'the vent time is in proportion to the depth, as Sedan');
+  assert.equal(v.rise, 32);
+  assert.equal(v.radius, 35);
+  assert.deepEqual(buriedVent(0), { vent: 0, rise: 32, radius: 0 });
+  assert.throws(() => buriedVent(-1), RangeError);
+  assert.throws(() => new BlastCloud({ sources: [{ depth: 2000 }] }), RangeError);
+  const source = { tnt: 3e6, position: [0, 100, 0], depth: 35 },
+    buried = new BlastCloud({ sources: [source], fireDuration: 6 }),
+    open = new BlastCloud({ sources: [{ ...source, depth: 0 }], fireDuration: 6 });
+  buried.seek(0.5);
+  open.seek(0.5);
+  const under = drawn(buried),
+    above = drawn(open);
+  // Before the vent: no fire, no glow, and the smoke is a low cap of earth over a footprint of a depth in radius.
+  assert.equal(under.fire.length, 0, 'no fire shows before the vent');
+  assert.ok(above.fire.length > 0, 'the same burst at the surface shows its fire');
+  assert.ok(under.smoke.length > 0, 'the dome is drawn');
+  assert.ok(under.smoke.every((p) => p.glow.every((g) => g === 0)), 'the dome carries no fire light');
+  const top = Math.max(...under.smoke.map((p) => p.at[1] - 100)),
+    reach = Math.max(...under.smoke.map((p) => Math.hypot(p.at[0], p.at[2])));
+  assert.ok(Math.abs(top - 32 * 0.5) < 2, `the dome stands ${top.toFixed(1)} m high, 16 m at 32 m/s`);
+  assert.ok(reach > 30 && reach < 40, `its footprint reaches ${reach.toFixed(1)} m, about the 35 m depth`);
+  assert.equal(buried.thermals()[0].fire, 0, 'no fire in the thermal before the vent');
+  // After the vent the cloud and its fire rise as a surface burst's did, v.vent seconds late.
+  buried.seek(v.vent + 1);
+  open.seek(1);
+  const [b] = buried.thermals(),
+    [o] = open.thermals();
+  assert.ok(Math.abs(b.height - o.height) < 1e-9 && Math.abs(b.fire - o.fire) < 1e-12, 'the vented cloud is the surface cloud, late');
+  // The dome breaks up over as long again and is gone.
+  buried.seek(2 * v.vent + 0.01);
+  open.seek(v.vent + 0.01);
+  const late = drawn(buried).smoke,
+    same = drawn(open).smoke;
+  assert.equal(late.length, same.length, 'only the vented cloud is left');
+  assert.ok(late.every((p, i) => Math.hypot(...p.at.map((x, n) => x - same[i].at[n])) < 1e-6), 'where the surface cloud is');
+});
+
+// KB-SCENES-FAULDSTILLS1: once a buried burst vents, its gas carries the crater's fine earth; at Fauld's load the
+// optical depth through the column is in the tens of thousands, yet the vented cloud drew a bare white fireball.
+test('the fire is seen through the cloud dust by Beer-Lambert, so a dusty buried burst shows no fire (KB-SCENES-FAULDSTILLS1)', () => {
+  assert.equal(fireSeen(0, 100), 1);
+  const m = 1000, b = 100;
+  assert.ok(Math.abs(fireSeen(m, b) - Math.exp((-DUST_EXTINCTION * m * 3) / (4 * Math.PI * b * b))) < 1e-15);
+  assert.ok(fireSeen(m, 2 * b) > fireSeen(m, b), 'a wider cloud spreads its dust thinner');
+  assert.throws(() => fireSeen(-1, 1), RangeError);
+  const make = (dust) => new BlastCloud({ sources: [{ tnt: 2.2e6, depth: 35, dust }], fireDuration: 6 }),
+    dusty = make(1.2e7),
+    clear = make(0);
+  dusty.seek(2.5);
+  clear.seek(2.5);
+  assert.equal(drawn(dusty).fire.length, 0, 'no fire puffs through ten thousand tonnes of earth');
+  assert.ok(drawn(dusty).smoke.every((p) => p.glow.every((g) => g === 0)), 'and no fire light in the smoke');
+  assert.ok(drawn(clear).fire.length > 0, 'the same burst in clear gas shows its fire');
 });

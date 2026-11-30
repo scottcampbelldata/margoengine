@@ -85,6 +85,36 @@ export interface BlastSource {
   radius?: number;
   /** Initial rise speed of the cloud, m/s, 0 to 500: the upward throw of a buried or ground burst. Default 0. */
   speed?: number;
+  /**
+   * Earth over the charge, metres, 0 to 1,000 (see {@link buriedVent}). Above 0 the burst is buried: the ground over it
+   * heaves up as a dark dome of earth, the fire and the gas stay under it until it vents at `buriedVent(depth).vent`
+   * seconds, and only then do the cloud, the fire and the jets rise from the ground. Default 0 (a surface burst).
+   */
+  depth?: number;
+  /**
+   * Fine earth the cloud carries, kilograms, 0 or more: the fire is seen through it (see {@link fireSeen}), so a
+   * buried burst's cloud, laden with its crater's dust, hides its fire. Default 0 (the fire in clear gas).
+   */
+  dust?: number;
+}
+
+/**
+ * Mass extinction of mineral dust at visible wavelengths, m^2/kg: 0.6 m^2/g, the coarse soil dust of J. L. Hand and
+ * W. C. Malm, "Review of aerosol mass scattering efficiencies from ground-based measurements since 1990", J. Geophys.
+ * Res. 112, D16203, 2007, https://doi.org/10.1029/2007JD008484 (fine dust extinguishes more, so this is the clearest).
+ */
+export const DUST_EXTINCTION = 600;
+
+/**
+ * The share of a fire's light that gets out of a cloud of radius `radius` metres carrying `dust` kilograms of fine
+ * earth, from its centre to its edge: exp(-k m / (4 pi b^2 / 3)), the dust's mass per area along a radius times
+ * {@link DUST_EXTINCTION} (Beer-Lambert). A cloud with no dust shows all of its fire.
+ * @example fireSeen(1.2e7, 200); // 0: ten thousand tonnes of earth in a 200 m cloud hide the fire
+ */
+export function fireSeen(dust: number, radius: number): number {
+  if (!finite(dust) || dust < 0) bad('dust must be 0 or more kilograms.');
+  if (!finite(radius) || radius <= 0) bad('radius must be above 0 metres.');
+  return Math.exp((-DUST_EXTINCTION * dust) / ((4 * Math.PI * radius * radius) / 3));
 }
 
 /** Options of {@link BlastCloud}. Every field has a documented default; the constructor checks the ranges. */
@@ -195,7 +225,14 @@ export interface BlastDrawOptions {
 }
 
 interface Track {
+  /** Film seconds the gas reaches the air: the burst's own time, plus its vent time when it is buried. */
   readonly at: number;
+  /** Film seconds of the burst itself. */
+  readonly burst: number;
+  /** The dome of a buried burst, or null at the surface. */
+  readonly dome: BuriedVent | null;
+  /** Fine earth the cloud carries, kg. */
+  readonly dust: number;
   readonly position: readonly [number, number, number];
   readonly b0: number;
   readonly B: number;
@@ -204,6 +241,40 @@ interface Track {
   readonly stopAt: number;
   readonly stopRadius: number;
   readonly stopN: number;
+}
+
+/**
+ * Sedan (Plowshare, Nevada, 6 July 1962): 104 kt buried 194 m in alluvium. The shock drove the ground over it up at
+ * 32 m/s and the gas vented shortly before 4 s (C. Sublette, "The Effects of Underground Explosions", Nuclear Weapon
+ * Archive, 2001, after S. Glasstone and P. J. Dolan, "The Effects of Nuclear Weapons", 3rd ed., 1977, and E. Teller,
+ * W. K. Talley, G. H. Higgins and G. W. Johnson, "The Constructive Uses of Nuclear Explosives", McGraw-Hill, 1968).
+ */
+const SEDAN = { depth: 194, vent: 3.8, rise: 32 } as const;
+
+/** How a buried burst breaks the ground, from {@link buriedVent}. */
+export interface BuriedVent {
+  /** Seconds from the burst until the gas breaks through the dome. */
+  readonly vent: number;
+  /** Rise speed of the dome of earth over the charge, m/s. */
+  readonly rise: number;
+  /** Radius of the dome's footprint on the ground, metres. */
+  readonly radius: number;
+}
+
+/**
+ * The dome a charge `depth` metres down throws up before its gas vents. Times and lengths of a burst scale with the
+ * cube root of its energy at the same scaled depth (cube-root scaling, Baker et al. 1983), and the venting time grows
+ * with scaled depth (the jet breakthrough times of E. E. Anderson et al., "20-ton and 1/2-ton high explosive cratering
+ * experiments in basalt rock", Sandia SC-4675(RR), 1963); taken as proportional to it (a model choice), the vent time is
+ * Sedan's in proportion to the depth alone, whatever the charge: 3.8 s x depth / 194 m. The dome rises at Sedan's 32 m/s
+ * (a speed is the same at the same scaled depth; a model choice for shallower bursts, which throw faster), so it stands
+ * 0.63 depths high when it vents; its footprint is a depth in radius, as Sedan's crater, about 390 m across from 194 m
+ * down. A charge at the surface (depth 0) vents at once.
+ * @example buriedVent(35); // { vent: 0.69, rise: 32, radius: 35 }: a 35 m deep store vents 0.69 s after the burst
+ */
+export function buriedVent(depth: number): BuriedVent {
+  if (!finite(depth) || depth < 0 || depth > 1000) bad('depth must be a number from 0 to 1000 metres.');
+  return { vent: (SEDAN.vent * depth) / SEDAN.depth, rise: SEDAN.rise, radius: depth };
 }
 
 const RANGES: Record<string, readonly [number, number]> = {
@@ -430,8 +501,16 @@ export class BlastCloud {
           stop = r;
           break;
         }
+      const depth = s.depth ?? 0;
+      if (!finite(depth) || depth < 0 || depth > 1000) bad(`sources[${i}].depth must be from 0 to 1000 m.`);
+      const dome = depth > 0 ? buriedVent(depth) : null,
+        dust = s.dust ?? 0;
+      if (!finite(dust) || dust < 0) bad(`sources[${i}].dust must be 0 or more kg.`);
       return {
-        at,
+        dust,
+        at: at + (dome?.vent ?? 0),
+        burst: at,
+        dome,
         position,
         b0: rows[1]!,
         B,
@@ -575,13 +654,15 @@ export class BlastCloud {
         Rh = th.spread,
         Hv = th.thickness,
         // The fire radiating a share `fire` of its first power is at hottest x fire^(1/4) (Stefan-Boltzmann).
-        core = th.fire > 0 ? hottest * th.fire ** 0.25 : 0;
+        core = th.fire > 0 ? hottest * th.fire ** 0.25 : 0,
+        // The fire's light through the cloud's earth (Beer-Lambert): a dusty buried burst shows none.
+        seen = tr.dust > 0 ? fireSeen(tr.dust, Math.max(th.radius, 1e-3)) : 1;
       // The glow of fire at `cool` (0 at the core, 1 at the cloud's edge, 12 percent cooler): the blackbody's colour,
       // as bright as its light at 555 nm against that of `fireballTemperature` (Planck's law in its Wien limit).
       const glow = (cool: number, base = core): Vec => {
         const T = base * (1 - 0.12 * Math.min(Math.max(cool, 0), 1));
         if (T <= DRAPER) return [0, 0, 0];
-        const L = glowAt * Math.exp(WIEN * (1 / hottest - 1 / T)),
+        const L = seen * glowAt * Math.exp(WIEN * (1 / hottest - 1 / T)),
           c = fixedFire ?? blackbodyColor(Math.min(Math.max(T, 1667), 25000));
         return [c[0]! * L, c[1]! * L, c[2]! * L];
       };
@@ -757,7 +838,7 @@ export class BlastCloud {
       // glow the fire casts into the smoke, whose lit volume does not shrink.
       const shrink = ((0.7 + 0.5 * th.fire) / 1.2) ** 2,
         fireCore = th.fire > 0 ? hottest * Math.min(1, th.fire / shrink) ** 0.25 : 0;
-      if (th.fire > 0 && fireN > 0)
+      if (th.fire > 0 && fireN > 0 && seen > 1e-3)
         for (let m = 0; m < fireN; m++) {
           // White-hot at the base: each fire puff carries the glow of its temperature, hottest low in the fire (the
           // Wien-limit brightness of `glow`), far over display white, so a camera exposed for the daylight clips it white.
@@ -821,6 +902,44 @@ export class BlastCloud {
             ]);
           }
         }
+      }
+    });
+    // A buried burst's dome (Glasstone and Dolan 1977, ch. 2 and 6): the ground over the charge heaves up as a spherical
+    // cap of earth at the dome's rise speed while the gas is held under it, no fire showing; once it vents it keeps
+    // rising and breaks up into the column over as long again, its puffs shrinking away (a model choice).
+    this.tracks.forEach((tr, s) => {
+      const dome = tr.dome;
+      if (!dome || this.film < tr.burst || this.film >= tr.at + dome.vent) return;
+      const age = this.film - tr.burst,
+        h = dome.rise * age,
+        R = dome.radius,
+        left = age <= dome.vent ? 1 : 1 - (age - dome.vent) / dome.vent;
+      if (h < 0.05 * R || left <= 0) return;
+      const rho = (R * R + h * h) / (2 * h),
+        cosMax = (rho - h) / rho,
+        area = 2 * Math.PI * rho * h,
+        count = stemN,
+        size = 1.25 * Math.sqrt(area / count) * left,
+        [gx, gy, gz] = tr.position,
+        rnd = (n: number, c: number) => hash((seed * 7919 + s * 104729 + n * 31 + c + 70001) >>> 0);
+      for (let i = 0; i < count; i++) {
+        // Even over the cap's area: cos(theta) uniform between 1 and cosMax, golden-angle turns.
+        const ct = 1 - ((i + rnd(i, 1)) / count) * (1 - cosMax),
+          st = Math.sqrt(Math.max(0, 1 - ct * ct)),
+          phi = (i * 2.399963 + 0.3 * rnd(i, 2)) % (2 * Math.PI),
+          shade = 0.7 + 0.3 * rnd(i, 3);
+        smoke.push([
+          gx + rho * st * Math.cos(phi),
+          gy + h - rho + rho * ct,
+          gz + rho * st * Math.sin(phi),
+          size * (0.8 + 0.4 * rnd(i, 4)),
+          stemColour[0] * shade,
+          stemColour[1] * shade,
+          stemColour[2] * shade,
+          0,
+          0,
+          0,
+        ]);
       }
     });
     this.put(clouds, 'smoke', smoke, null, 1);

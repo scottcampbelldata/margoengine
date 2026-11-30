@@ -142,6 +142,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   crater floor (fr005, fr063, fr074, fr077, fr089) reads pale grey-white; the tunnel yard fire (fr090, `yard_fire`)
   is a near-black frame with only a faint glow at the portal. Also seen: fr001's cold open shows a bright fireball where the
   shot list asks for a dark dome of earth and a black column.
+- **Fixed 2026-11-30, the buried blast (fr001, fr002):** `BlastCloud` drew every burst at the surface. A source now
+  takes `depth` (metres of earth over it) and `dust` (kilograms of fine earth its cloud carries). A buried burst heaves
+  up a dark dome of earth (a footprint a depth in radius, rising at Sedan's measured 32 m/s) and holds its gas and fire
+  under it until it vents at `buriedVent(depth).vent`, Sedan's 3.8 s at 194 m in proportion to the depth (0.69 s for
+  Fauld's 35 m; a model choice from cube-root scaling and the Sandia jet breakthrough times, SC-4675(RR), 1963, whose
+  coefficients are not in hand). The vented cloud's fire is seen through its dust by Beer-Lambert (`fireSeen`, mineral
+  dust 0.6 m^2/g, Hand and Malm 2007): Fauld's crater load (FAULD_LOAD, about 1e7 kg) hides it entirely, so the column
+  shows no fire (fr001 remade: a grey dust column and jets, no fireball; the column still reads mid grey with a
+  mauve cast, not black, and its puffs as soft balls: open). Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+- **Fixed 2026-11-30, the crater floor colour (fr005):** the `crater-marl` ground look was a pale grey 0.55, 0.5, 0.44
+  (luminance 0.5). The spoil is red-brown Mercia Mudstone: it takes the measured reddish brown soil of the materials
+  library (ECOSTRESS 87P1087, 87P473; linear 0.27, 0.17, 0.11). Test: `packages/scenes/test/fauld.test.js`.
 - **Cause, traced so far (2026-11-29):**
   - Brown rod (fr058 to fr060): the burning dump's `Fire` smoke column (`fauld-blast` `FAULD_DUMP`). The scene gave
     the Fire no wind, so the column stood straight up the frame instead of bending over and widening in the day's

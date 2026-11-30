@@ -9,6 +9,7 @@ import * as countryside from '@margoengine/scenes/fauld-countryside';
 import * as crater from '@margoengine/scenes/fauld-crater';
 import * as blast from '@margoengine/scenes/fauld-blast';
 import { scenes } from '@margoengine/scenes';
+import { SURFACES } from '@margoengine/materials/presets';
 
 const shots = new URL('../../../tools/shot/shots/', import.meta.url);
 
@@ -335,6 +336,16 @@ test('regression: the ploughed fields are furrowed clay, not wind-rippled sand (
   assert.equal(plough.file, 'raked_dirt');
   assert.ok(plough.bump !== undefined && plough.bump <= 0.35);
   assert.ok(plough.color[0] > plough.color[1] && plough.color[1] > plough.color[2] && plough.color[0] < 0.35);
+});
+
+// KB-SCENES-FAULDSTILLS1: the 1944 crater floor drew near white (fr005): its spoil look was a pale grey 0.55, 0.5, 0.44.
+// The spoil is the red-brown Mercia Mudstone, so it takes the measured reddish brown soil of the materials library.
+test('regression: the crater spoil is measured red-brown mudstone soil, not pale grey (fr005)', () => {
+  const marl = countryside.FAULD_GROUND_LOOKS['crater-marl'];
+  assert.deepEqual([...marl.color], [...SURFACES.redSand.color]);
+  assert.equal(SURFACES.redSand.provenance, 'measured');
+  const luminance = 0.2126 * marl.color[0] + 0.7152 * marl.color[1] + 0.0722 * marl.color[2];
+  assert.ok(luminance < 0.25 && marl.color[0] > marl.color[1] && marl.color[1] > marl.color[2], `luminance ${luminance}`);
 });
 
 // KB-SCENES-MUDDOF1: the mud shots asked for the 1944 world, whose settled crater's GroundChange then sat under the

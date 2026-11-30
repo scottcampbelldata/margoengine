@@ -259,6 +259,10 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
       tnt: b.tnt,
       radius: shares[i]!.radius,
       position: [b.at_[0], ground(b.at_[0], b.at_[1]), b.at_[1]],
+      // The store lay 35 m under the hill: the ground domes up and holds the fire until it vents (KB-SCENES-FAULDSTILLS1).
+      depth: FAULD_STORE.depth,
+      // Its share of the crater's fine earth (FAULD_LOAD), which hides the fire inside the column.
+      dust: (FAULD_LOAD.dust * tinted.volume * FAULD_ROCK.density * b.tnt) / tnt,
     }));
     const blast = new BlastCloud({
       sources,

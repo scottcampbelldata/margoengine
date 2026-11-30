@@ -736,8 +736,26 @@ const [first] = blast.thermals();
 console.log(first.height, first.radius); // about 730 m up, a cap radius near 320 m
 ```
 
-Options (every one optional): `sources` (1 to 8 of `{ at, position, tnt, radius, speed }`; `radius` defaults to
-tnt^(1/3) m, `speed` to 0), `altitude` (0), `heatShare` (0.4 of the charge's energy heats the air), `entrainment`
+A buried charge takes `depth`, the metres of earth over it: the ground heaves up as a dark dome of earth (a footprint
+a depth in radius, rising at Sedan's measured 32 m/s), the fire and the gas stay under it, and the cloud, its fire and
+its jets rise only once it vents, `buriedVent(depth).vent` seconds after the burst (Sedan's 3.8 s at 194 m, in
+proportion to the depth: a model choice from cube-root scaling and the Sandia jet breakthrough times). The dome rises
+on and breaks up into the column over as long again. A source's `dust` (kilograms of fine earth the cloud carries,
+default 0) dims its fire by Beer-Lambert through the cloud, `fireSeen(dust, radius)`, with mineral dust's 0.6 m^2/g
+(`DUST_EXTINCTION`, Hand and Malm 2007): a buried burst laden with its crater's earth shows a black column and no fire.
+
+```ts
+import { BlastCloud, buriedVent, fireSeen } from 'margoengine/weather/eruption';
+
+console.log(buriedVent(35).vent); // 0.69: a store 35 m down vents 0.69 s after the burst
+const buried = new BlastCloud({ sources: [{ tnt: 3e6, depth: 35 }] });
+buried.seek(0.5);
+console.log(buried.thermals()[0].fire); // 0: the fire is still under the dome
+console.log(fireSeen(1.2e7, 200)); // 0: ten thousand tonnes of earth in a 200 m cloud hide the fire
+```
+
+Options (every one optional): `sources` (1 to 8 of `{ at, position, tnt, radius, speed, depth, dust }`; `radius` defaults
+to tnt^(1/3) m, `speed` to 0, `depth` to 0, a surface burst, `dust` to 0 kg), `altitude` (0), `heatShare` (0.4 of the charge's energy heats the air), `entrainment`
 (0.25), `addedMass` (0.5), `fireTemperature` (2,000 K, the hot start's temperature), `airTemperature` (288.15 K), `tropopause` (11,000 m), `stability` (null follows the ICAO
 atmosphere; a value holds N^2), `wind` (0 m/s at 10 m) and `windDirection` (0 degrees, toward +Z), `horizon` (900 s
 solved), `fireDuration` (4 s), `fireballTemperature` (3,000 K, the fireball's light at the release, 1,000 to

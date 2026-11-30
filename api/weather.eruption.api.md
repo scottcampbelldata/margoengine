@@ -60,6 +60,8 @@ export interface BlastSource {
     tnt?: number;
     radius?: number;
     speed?: number;
+    depth?: number;
+    dust?: number;
 }
 
 export interface BlastThermal {
@@ -77,6 +79,12 @@ export interface BlastThermal {
     readonly fire: number;
 }
 
+export interface BuriedVent {
+    readonly vent: number;
+    readonly rise: number;
+    readonly radius: number;
+}
+
 export interface ColumnSample {
     readonly position: readonly [number, number, number];
     readonly radius: number;
@@ -85,6 +93,8 @@ export interface ColumnSample {
     readonly airDensity: number;
     readonly temperature: number;
 }
+
+export const DUST_EXTINCTION = 600;
 
 export class Eruption {
     readonly options: EruptionOptions;
@@ -264,6 +274,10 @@ export interface UmbrellaCloud {
 export function airStability(z: number, seaLevel?: number, tropopause?: number): number;
 
 export function ashFallSpeed(d: number, rho: number, air: number, viscosity?: number): number;
+
+export function buriedVent(depth: number): BuriedVent;
+
+export function fireSeen(dust: number, radius: number): number;
 
 export function mastinHeight(rate: number): number;
 

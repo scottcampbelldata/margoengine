@@ -1242,10 +1242,14 @@ export { EruptionSolver, type EruptionReading, type EruptionSolverParams } from 
 export {
   BlastCloud,
   airStability,
+  buriedVent,
+  DUST_EXTINCTION,
+  fireSeen,
   thermalTop,
   type BlastCloudOptions,
   type BlastCloudTarget,
   type BlastDrawOptions,
   type BlastSource,
   type BlastThermal,
+  type BuriedVent,
 } from './thermal.js';
