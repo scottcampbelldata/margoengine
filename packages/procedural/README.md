@@ -2064,7 +2064,7 @@ with identical output; tiny grids select the direct stencil when cheaper. Counts
 include intermediate and centre reads, exclude initialization, copies, allocation
 and compilation. No elapsed-time, SIMD gain or rival-speed claim is made.
 
-Caves entry: 1433 B min+gzip (ceiling 1680 B); caves.wasm 27405 B raw / 11564 B gzip. Core plus stage 25165 B gzip, strictly below 25170 B.
+Caves entry: 1433 B min+gzip (ceiling 1680 B); caves.wasm 27405 B raw / 11564 B gzip. Core plus stage 25193 B gzip, strictly below 25200 B.
 
 ## Baked textures after a device restore
 

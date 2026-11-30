@@ -2413,13 +2413,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Same shape as KB-FF-BUOYSEEK1.
 - **Cause:** not known: Firefox's canvas presentation or Playwright's BiDi capture timing. A fixed wait is not a fix.
 
-### Open 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core or stage; found by lane E)
+### Fixed 2026-11-29: a demo disposed from pagehide threw "Graph executing" once on Firefox (KB-DEMO-DISPOSEGRAPH1, core; found by lane E)
 
 - **Repro:** native Firefox 161.0, `node scripts/modern-extension-tests.js`, once in six runs: an unhandled MargoError
   "Graph executing" (reentrancy) from `examples/extension-demo.ts:37` (pagehide) through `stage.dispose`,
-  `engine.dispose`, `removePlugin`, `removeOwner` and `idle` in packages/core/dist/plugin.js.
-- **Cause:** not traced: a dispose that lands while the frame graph is executing, which should wait for the frame or
-  be refused with a usable route, not throw from a pagehide handler.
+  `engine.dispose`, `removePlugin`, `removeOwner` and `idle` in packages/core/dist/plugin.js. In node: a pass that
+  calls `engine.dispose()` throws the same error.
+- **Cause:** `FrameGraph.execute` runs a frame's passes synchronously, and Firefox delivered `pagehide` while a frame
+  drew. `engine.dispose()` then removed the plugins' passes from the executing graph ("Graph executing") and freed
+  the renderer under the running pass.
+- **Fix:** a dispose asked for while the renderer draws is recorded in core's `rendering` field (no new field) and
+  runs when the draw ends, before `render()` returns; with views, no later view draws. A dispose from an update
+  callback still runs at once, as before. Core went from 22,544 B to 22,569 B gzip and core + stage from 25,165 B to
+  25,193 B (`npm run measure:size`, raw 61,902 to 62,010); the limit in scripts/core-budget.js rose from 25,170 to
+  25,200 B and the core-only ceiling from 22,545 to 22,570 B; core + the glTF root is 30,717 B, below 30 KiB. Why core:
+  the frame loop, the frame graph and dispose are core's; no package sees the draw end. Regression:
+  `packages/core/tests/pass-dispose.test.js` (fails on the parent with "Graph executing").
 
 ### Fixed 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, materials; found by KB5076)
 

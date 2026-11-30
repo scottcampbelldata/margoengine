@@ -455,7 +455,9 @@ export class Engine {
   private raf: number | null = null;
   private last = 0;
   private running = false;
-  private rendering = false;
+  // 0 idle, 1 in render(), 2 while the renderer draws (its passes run), 3 once dispose() was asked for then: the draw
+  // ends first (KB-DEMO-DISPOSEGRAPH1).
+  private rendering = 0;
   private primaryCulling = true;
   // delta starts null so V8 keeps the field tagged: each frame stores one number object, and every callback, plugin and
   // render passes that object on. A field V8 keeps as a double makes a new number object for each call it is passed to
@@ -891,14 +893,14 @@ export class Engine {
     if (this.rendering) throw fault('state', 'Render recursion', 'reentrancy');
     if (views) return this.renderViews(views, culling, delta);
     if (!(camera instanceof Camera)) throw typeError('Invalid camera', 'arguments');
-    this.rendering = true;
+    this.rendering = 1;
     this.drawn = undefined;
     let failed = false;
     try {
       this.update(culling, delta, camera);
       const background = this.active.background,
         { width, height } = this.canvas;
-      if (!this.recovery && !this.disposed && this.drew())
+      if (!this.recovery && !this.disposed && this.drew() && (this.rendering = 2))
         this.renderer.render(
           camera,
           this.lighting,
@@ -932,13 +934,19 @@ export class Engine {
       } catch (error) {
         if (!failed) throw error;
       } finally {
-        this.rendering = false;
+        this.endDraw();
       }
     }
   }
+  /** render() ended: a dispose() asked for during its draw runs now. */
+  private endDraw(): void {
+    const asked = this.rendering > 2;
+    this.rendering = 0;
+    if (asked) this.dispose();
+  }
   private renderViews(views: readonly RenderView[], culling: boolean, delta: number): void {
     if (!Array.isArray(views) || !views.length) throw typeError('Invalid views', 'views');
-    this.rendering = true;
+    this.rendering = 1;
     const cameras = new Set<Camera>(),
       scenes = new Set<Scene>(),
       drawn: RenderView[] = [],
@@ -976,7 +984,7 @@ export class Engine {
         if (this.disposed) break;
         cameras.add(view.camera);
         scenes.add(scene);
-        if (!this.recovery && (index || this.drew()))
+        if (!this.recovery && (index || this.drew()) && (this.rendering = 2))
           this.renderer.render(view.camera, this.lighting, this.batchList, this.frameGraph, prepare ? delta : 0, {
             rect,
             scissor: view.scissor && this.viewPixels(view.scissor, view.pixels, size),
@@ -989,9 +997,12 @@ export class Engine {
           });
         stacked.set(destination(view), (stacked.get(destination(view)) ?? 0) + 1);
         if (!target) drawn.push(view);
+        // Disposed during this view's draw: no later view draws, and the engine is freed once render() ends.
+        if (this.rendering > 2) break;
+        this.rendering = 1;
       }
     } finally {
-      this.rendering = false;
+      this.endDraw();
       this.drawn = drawn;
       this.enter(this.scene);
     }
@@ -1314,8 +1325,11 @@ export class Engine {
     this.last = 0;
     globalThis.document?.removeEventListener('visibilitychange', this.wake);
   }
+  /** Frees the engine. Asked for while a frame draws (from a pass), it takes effect when that draw ends. */
   dispose(): void {
-    if (this.disposed || this.disposing) return;
+    // Asked for by a pass (or a handler the browser ran inside one), it waits for the frame's draw to end
+    // (KB-DEMO-DISPOSEGRAPH1).
+    if (this.disposed || this.disposing || (this.rendering > 1 && (this.rendering = 3))) return;
     this.disposing = true;
     this.stop();
     this.ended.abort(fault('disposed', DISPOSED));

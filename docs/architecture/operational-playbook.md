@@ -4991,6 +4991,12 @@ leaves the canvas on the old device, and one that ends after `engine.dispose()` 
 whose successor reports a lowered buffer limit; `tests/deep-core-allocation-failure.test.js` runs the real `GPURenderer.create` on a fake
 device, including a `configure` that throws. Missing: a restore that fails on hardware that really has a smaller limit than the old device.
 
+An `engine.dispose()` asked for while a frame draws (from a pass, or a browser handler such as `pagehide` that Firefox ran inside one)
+waits for that draw to end, then frees the engine before `render()` returns; no later view of the frame draws (KB-DEMO-DISPOSEGRAPH1,
+2026-11-29; before, it threw "Graph executing" from removing the plugins' passes and freed the renderer under the running pass). The
+state lives in core's `rendering` field (0 idle, 1 in render, 2 drawing, 3 dispose asked), so it costs no field. Evidence:
+`packages/core/tests/pass-dispose.test.js` (one camera, and views). Missing: a run of the Firefox pagehide case itself.
+
 Known rendering gaps:
 
 - WebGL preview size is stated inconsistently in older public files; current generated size records are authoritative.
