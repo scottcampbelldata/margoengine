@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25376330,
+  "total": 25376336,
   "history": [
     {
       "date": "2026-10-24",
@@ -17182,6 +17182,12 @@
       "commit": "HEAD",
       "reason": "terrain/ground-change 17,351 to 17,380 B gzip: the crater event blocks option. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 18,236 to 18,242 B gzip: the Fauld ground looks exported and the plough look (fauld-world, bundled into the blast entry). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18422,7 +18428,7 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 18236,
+    "@margoengine/scenes/fauld-blast": 18242,
     "@margoengine/scenes/fauld-countryside": 11889,
     "@margoengine/scenes/fauld-crater": 11856,
     "@margoengine/scenes/fauld-tunnels": 14896,
