@@ -65,6 +65,12 @@ export interface AirborneParcel {
 export interface AirborneSource extends Omit<AirborneParcel, 'mass'> {
   /** Emitted mass in kg/s. If an emission port is present it adds its reported flux to this rate. Default 0. */
   readonly rate?: number;
+  /**
+   * Seconds between this source's parcels, 0 to 3,600: the mass received in between gathers into one parcel, started
+   * on the first step of each interval. A short burst then fits in fewer parcels, so a world's `capacity` can hold all
+   * of it while it is in the air. Default 0: a parcel every step.
+   */
+  readonly every?: number;
 }
 
 /** Geometry of the existing layout-1 seaFoam cell field, x fastest. */
@@ -601,6 +607,7 @@ export class AirborneParticles implements Solver<AirborneParams> {
     for (const source of sources) {
       range(source.diameter, 'source diameter', MIN_DIAMETER, MAX_DIAMETER[source.kindIndex]!);
       range(source.rate ?? 0, 'source mass rate', 0, Number.MAX_VALUE);
+      range(source.every ?? 0, 'source parcel interval', 0, 3600);
     }
     const customSources = sources.length;
     const dustLift = range(params.dustReleaseHeight ?? 0.05, 'dust release height', 0, 1e5);
@@ -778,6 +785,10 @@ export class AirborneParticles implements Solver<AirborneParams> {
       const source = s.sources[i]!;
       const amount = pending[i]!;
       if (!amount || (source.terrainHeight && !terrain)) continue;
+      // A source with an interval starts its parcel only on the first step of each interval.
+      const every = source.every;
+      if (every && context.tick > 0 && Math.floor(time / every) === Math.floor(((context.tick - 1) * dt) / every))
+        continue;
       // Saturation can leave mass waiting from a previous crest. Start that parcel only while its cell is eligible.
       if (source.family === 'spume' && spume?.crestsOnly && !(spume.rates[source.portIndex]! > 0)) continue;
       const elevation = source.terrainHeight

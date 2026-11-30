@@ -263,37 +263,38 @@ test('regression: before the blast the ground has no crater, though the modern s
   assert.equal(dig.FAULD_BLASTS, blast.FAULD_BLASTS);
 });
 
-test("the 1944 dustfall grid holds the sand the column laid: its integral is the generator's total", async () => {
-  // The generated module is bundled into the 1944 places' lazy chunk; read its source.
-  const header = readFileSync(new URL('../src/fauld-dustfall-grid.ts', import.meta.url), 'utf8'),
-    field = (name) => Number(header.match(new RegExp(`${name}: (-?[\\d.]+)`))[1]),
-    g = {
-      columns: field('columns'),
-      rows: field('rows'),
-      width: field('width'),
-      depth: field('depth'),
-      low: field('low'),
-      decades: field('decades'),
-      data: header.match(/data: '([^']+)'/)[1],
-    },
-    down = Number(header.match(/Down (\d+) t/)[1]) * 1000,
-    bytes = Buffer.from(g.data, 'base64'),
-    n = g.rows + 1,
-    cell = (g.width / g.columns) * (g.depth / g.rows);
-  assert.equal(bytes.length, (g.columns + 1) * (g.rows + 1));
-  // The bed's vertex areas: a quarter cell at a corner, a half on an edge, a whole inside (the triangles' sixths summed).
-  let total = 0;
-  for (let k = 0; k < bytes.length; k++) {
-    const b = bytes[k];
-    if (!b) continue;
-    const r = k % n,
-      c = Math.floor(k / n),
-      edge = (r === 0 || r === g.rows ? 0.5 : 1) * (c === 0 || c === g.columns ? 0.5 : 1);
-    total += 10 ** (g.low + (g.decades * (b - 1)) / 254) * cell * edge;
-  }
-  // One byte a vertex on a log scale: each value within half a step, 7 / 254 / 2 of a decade (3.2 %).
-  assert.ok(Math.abs(total / down - 1) < 0.033, `${total} kg against ${down}`);
-});
+for (const file of ['fauld-dustfall-grid', 'fauld-dustfall-fines-grid'])
+  test(`the 1944 ${file} holds what the column laid: its integral is the generator's total`, async () => {
+    // The generated module is bundled into the 1944 places' lazy chunk; read its source.
+    const header = readFileSync(new URL(`../src/${file}.ts`, import.meta.url), 'utf8'),
+      field = (name) => Number(header.match(new RegExp(`${name}: (-?[\\d.]+)`))[1]),
+      g = {
+        columns: field('columns'),
+        rows: field('rows'),
+        width: field('width'),
+        depth: field('depth'),
+        low: field('low'),
+        decades: field('decades'),
+        data: header.match(/data: '([^']+)'/)[1],
+      },
+      down = Number(header.match(/Down (\d+) t/)[1]) * 1000,
+      bytes = Buffer.from(g.data, 'base64'),
+      n = g.rows + 1,
+      cell = (g.width / g.columns) * (g.depth / g.rows);
+    assert.equal(bytes.length, (g.columns + 1) * (g.rows + 1));
+    // The bed's vertex areas: a quarter cell at a corner, a half on an edge, a whole inside (the triangles' sixths summed).
+    let total = 0;
+    for (let k = 0; k < bytes.length; k++) {
+      const b = bytes[k];
+      if (!b) continue;
+      const r = k % n,
+        c = Math.floor(k / n),
+        edge = (r === 0 || r === g.rows ? 0.5 : 1) * (c === 0 || c === g.columns ? 0.5 : 1);
+      total += 10 ** (g.low + (g.decades * (b - 1)) / 254) * cell * edge;
+    }
+    // One byte a vertex on a log scale: each value within half a step, 7 / 254 / 2 of a decade (3.2 %).
+    assert.ok(Math.abs(total / down - 1) < 0.033, `${total} kg against ${down}`);
+  });
 
 test("fauld explosion's dust: the lofted sand is all on the ground, in the air or gone, to the gram", async () => {
   const boom = await blast.fauldExplosion({
@@ -310,6 +311,22 @@ test("fauld explosion's dust: the lofted sand is all on the ground, in the air o
   assert.ok(Math.abs(d.ground + d.airborne + d.outflow + budget.evaporated - supplied) < 1e-9 * supplied);
   assert.equal((await blast.fauldExplosion({ height: () => 120, blasts: blast.FAULD_BLASTS })).dustfall(), null);
 });
+
+for (const dust of ['sand', 'fines'])
+  test(`regression: the column's ${dust} is all in the air once the crater has fed it, none waiting to leave late`, async () => {
+    // At 240 Hz a parcel a step from each source filled the 8,192 rows in two seconds; the rest of the feed (71 % of
+    // the silt) waited at the sources and left minutes later, in a few lumps of hundreds of tonnes, near the ground.
+    const boom = await blast.fauldExplosion({
+      height: () => 120,
+      blasts: blast.FAULD_BLASTS,
+      wind: [0.4, 0, 1.4],
+      dust,
+    });
+    boom.seek(20);
+    const budget = boom.sand.budget;
+    assert.ok(budget.supplied > 0);
+    assert.equal(budget.waiting, 0, `${budget.waiting} kg waiting of ${budget.supplied} kg`);
+  });
 
 test('regression: the ploughed fields are furrowed clay, not wind-rippled sand (fr064)', () => {
   // At the farmland's bump 0.7 over the pale dry-mud scan the plough read as desert ripples; it takes the raked soil scan

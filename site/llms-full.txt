@@ -16236,7 +16236,11 @@ The optional thin-film entry is 15,193 B gzip with a 15,631 B ceiling. Both Wasm
 The optional `@margoengine/physics/airborne` advances mineral dust, freshwater mist and sea spray at 240 Hz.
 A representative parcel carries its combined mass and 16 f64 state words. A separate candidate region keeps
 accepted parcels, pending releases and the ledger intact if the next interval fails. At capacity, source mass
-waits for a deterministic emission turn. Origin cells are signed integers and parcel coordinates stay in local
+waits for a deterministic emission turn, and leaves from the source's fixed point when a row frees, however late: a
+burst must fit the capacity. A source's `every` (2026-11-29, 0 to 3,600 s, default 0) gathers each interval's mass
+into one parcel, started on the interval's first step, so a parcel leaves up to one interval after the mass in it
+arrived. Fauld's crater dust uses 0.05 s: before it the 8,192 rows filled in 2 s and 71 % of the silt left minutes
+later, in lumps of hundreds of tonnes, near the ground. Origin cells are signed integers and parcel coordinates stay in local
 metres. Wind points translate to the Wind's origin cell. The caller samples inputs and folds mass and terrain
 contact in stable order. Browser threading needs an isolated world Worker and shared memory. Work receipts
 are outside snapshots.
@@ -19211,7 +19215,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   swing-times-twist turns (to 1e-6) and that 0.33 rad, 10 percent past the edge, misses that stop. Regression:
   `packages/physics/tests/next-joint-limits.test.js`.
 
-### Open 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel, needs a maintainer decision)
+### Fixed 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel)
 
 - **Repro:** `packages/physics/tests/next-limit-softness.test.js` "a joint with its own limit softness gives way past its
   edge by torque over its spring, and a rigid one hardly": `1.5 Hz gives 1.561 times what 3 Hz does` (bound 2, within
@@ -19236,6 +19240,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (laptop)), the owner of the joints' limits; the KB2161 lock projection's lane (P) changed only how fast it creeps.
 - **Ruling (manager, 2026-11-30):** the test's 2x rule is wrong. The replacement measures the settled give at the 4x ratio
   tau / (I omega^2) gives, after it settles, and must fail if the stiffness stops scaling. The DYN-03 owner writes it.
+- **Fix (bug lane 3, 2026-11-29):** the creep was a defect. A relaxing pass solves every limit row rigid on its speed, and
+  past the edge that took a soft limit's spring speed away each substep. A limit with its own softness is a real spring, so
+  past its edge it now skips the relaxing passes, as motors already do (`limit_row`); a contact-stiffness limit and the
+  approach to any edge are as before. The rod now settles in under 2 s, at 0.003164, 0.01263 and 0.05053 rad in the cone's
+  own measure (theta^2 - edge^2) / (2 theta) at 6, 3 and 1.5 Hz, against tau / (I omega^2) = 0.00316, 0.01263 and 0.05053.
+  The swing angle itself reads 0.01283 and 0.05372 past the edge, because that measure is first order in the angle. The test
+  now reads that measure at 3 s and 5 s, checks each against its spring within 1 percent and checks the 1.5 to 3 Hz ratio is
+  4 within 0.1. Regression: `packages/physics/tests/next-limit-softness.test.js`.
 
 ### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
 

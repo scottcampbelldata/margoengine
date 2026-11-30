@@ -378,7 +378,7 @@ export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly blasts: readonly FauldExplosionBlast[];
     readonly pieces?: number;
     readonly wind?: Vec3;
-    readonly dust?: boolean;
+    readonly dust?: boolean | 'sand' | 'fines';
 }): Promise<FauldExplosionFlow>;
 
 export function fauldMud({ height, grid, outlet, toward, at, blasts, pond }: {

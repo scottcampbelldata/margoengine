@@ -318,7 +318,14 @@ fifth of the scene's old setting). So the column reads darker than the sky, as t
 The scene's wind is the day's (`FAULD_WIND`), from the Met Office's Daily Weather Report for 27 November 1944. A ridge of
 high pressure was crossing the Midlands and the night's northerly was dying. Honiley and Cranfield had N to NNW at force
 1 to 2, and Ashbourne, 19 km north, was calm at noon. The scene takes 1.5 m/s from 345 degrees, so the column drifts
-slowly south-south-east. Before the blast
+slowly south-south-east. The silt (0.006 to 0.06 mm, `FAULD_FINES`, `fauldExplosion({ dust: 'fines' })`) falls over hours.
+`node tools/shot/fauld-dustfall.mjs --grains=fines` runs four hours of film and keeps the ground as it lay an hour after
+the blast, which the 1944 places lay beside the sand. By then 2,545 t is down, on 1.6 km^2 of the rising fields 0.8 to 3
+km south-south-east (at most about 10 kg/m^2), 5,479 t is aloft and 2,527 t has drifted past the
+world's edge; by four hours none is aloft and 8,006 t is gone. The sand by 30 minutes: 8,470 t down on 1.5 km^2 round the
+crater and south-south-east of it, 1,305 t still aloft. The finer clay and fine silt stays aloft for days and is not
+carried. Hanbury, the works and the farms north of the crater get none of either: the dust that fell for hours over
+miles, in the accounts, falls south-south-east of these places in the day's light north-north-west wind. Before the blast
 (`era: 'before'`, the default) there is no crater: the survey is modern and holds today's hollow, so the disc 200 m round
 the centre is filled with the harmonic surface its edge sets (the Poisson integral, 128 samples of the ground round it),
 easing back into the survey from 160 m, and the farm stands on its ridge. Models, scans and

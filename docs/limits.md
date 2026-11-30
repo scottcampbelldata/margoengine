@@ -11473,7 +11473,11 @@ The optional thin-film entry is 15,193 B gzip with a 15,631 B ceiling. Both Wasm
 The optional `@margoengine/physics/airborne` advances mineral dust, freshwater mist and sea spray at 240 Hz.
 A representative parcel carries its combined mass and 16 f64 state words. A separate candidate region keeps
 accepted parcels, pending releases and the ledger intact if the next interval fails. At capacity, source mass
-waits for a deterministic emission turn. Origin cells are signed integers and parcel coordinates stay in local
+waits for a deterministic emission turn, and leaves from the source's fixed point when a row frees, however late: a
+burst must fit the capacity. A source's `every` (2026-11-29, 0 to 3,600 s, default 0) gathers each interval's mass
+into one parcel, started on the interval's first step, so a parcel leaves up to one interval after the mass in it
+arrived. Fauld's crater dust uses 0.05 s: before it the 8,192 rows filled in 2 s and 71 % of the silt left minutes
+later, in lumps of hundreds of tonnes, near the ground. Origin cells are signed integers and parcel coordinates stay in local
 metres. Wind points translate to the Wind's origin cell. The caller samples inputs and folds mass and terrain
 contact in stable order. Browser threading needs an isolated world Worker and shared memory. Work receipts
 are outside snapshots.

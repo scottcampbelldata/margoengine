@@ -14,6 +14,9 @@ import type { BlastSolver, ExplosionSolver, RockMass } from '@margoengine/physic
 import type { PlumeSolver } from '@margoengine/physics/plume';
 import type { PhysicsWorld } from '@margoengine/physics/world';
 import { FAULD_STORE } from './fauld-dig.js';
+import { FAULD_FINES, FAULD_SAND } from './fauld-grains.js';
+
+export { FAULD_FINES, FAULD_SAND } from './fauld-grains.js';
 
 /** The store's rock for its ejecta's sizes: unweathered Mercia Mudstone (BGS RR/01/02, Table 4.3 and section 3). */
 export const FAULD_ROCK: RockMass = Object.freeze({
@@ -67,22 +70,6 @@ export interface FauldRock {
   size: number;
   landed: boolean;
 }
-
-/**
- * The lofted ground's sand that falls back within the film: the median grading of the Mercia Mudstone (BGS RR/01/02,
- * Fig. 7.1, read off at 0.002 to 20 mm: 20, 30, 48, 64, 76, 87, 93, 97 and 100 % passing) from 0.06 mm (64 %) to fine gravel
- * at 4 mm (95.5 %), in four classes of equal mass, each its sieve sizes' geometric mean as a sphere of 0.9 of it (Malcolm
- * and Raupach 1991). The 64 % finer stays aloft for hours (the cloud's colour, `FAULD_LOAD.dust` of the crater's mass);
- * the share of the crater's lofted mass in each class follows from it: 1 / 0.64 of that share, times 0.315 / 4.
- */
-export const FAULD_SAND = Object.freeze({
-  diameters: Object.freeze([0.9 * 0.089e-3, 0.9 * 0.196e-3, 0.9 * 0.444e-3, 0.9 * 1.65e-3]),
-  /** The lofted fines' share of the crater's mass (FAULD_LOAD.dust) and the sand classes' share of what is lofted. */
-  fines: 0.01,
-  share: 0.315 / 0.64 / 4,
-  /** Sources a class enters by, round the fireball. */
-  ring: 8,
-});
 
 /** What the column lays on the ground: kg/m^2 at each vertex of the bed, and the bed's grid. */
 export interface FauldDustfall {
@@ -164,8 +151,10 @@ export async function fauldExplosion({
    * Carry the crater's lofted sand ({@link FAULD_SAND}) up the column and down onto the bed: ATMO-06's particles in
    * the plume's wind, their deposit read by `dustfall()`. Default false (it is the slowest part: a 240 Hz solver).
    */
-  readonly dust?: boolean;
+  readonly dust?: boolean | 'sand' | 'fines';
 }): Promise<FauldExplosionFlow> {
+  // true and 'sand': the sand that falls within minutes; 'fines': the silt that falls over hours.
+  const grains = dust === 'fines' ? FAULD_FINES : FAULD_SAND;
   if (!(blasts.length > 0 && blasts.every((b) => b.tnt > 0 && b.at >= 0)))
     throw new RangeError('fauld explosion: pass the blasts, each with TNT above 0 kg and a film second of 0 or more.');
   if (!(Number.isInteger(pieces) && pieces >= blasts.length && pieces <= 100000))
@@ -230,14 +219,14 @@ export async function fauldExplosion({
     ...(sand
       ? {
           dust: {
-            sources: FAULD_SAND.diameters.length * FAULD_SAND.ring,
+            sources: grains.diameters.length * grains.ring,
             links: blasts.flatMap((_, charge) =>
-              Array.from({ length: FAULD_SAND.diameters.length * FAULD_SAND.ring }, (_, source) => ({
+              Array.from({ length: grains.diameters.length * grains.ring }, (_, source) => ({
                 charge,
                 source,
               })),
             ),
-            fraction: (FAULD_SAND.fines * FAULD_SAND.share) / FAULD_SAND.ring,
+            fraction: (grains.fines * grains.share) / grains.ring,
           },
         }
       : {}),
@@ -277,9 +266,9 @@ export async function fauldExplosion({
       ],
       // Each class enters round the fireball (FAULD_SAND.ring sources on a ring at 0.7 of its radius, at its centre's
       // height), not at one point.
-      sources: FAULD_SAND.diameters.flatMap((diameter) =>
-        Array.from({ length: FAULD_SAND.ring }, (_, k) => {
-          const a = (2 * Math.PI * k) / FAULD_SAND.ring,
+      sources: grains.diameters.flatMap((diameter) =>
+        Array.from({ length: grains.ring }, (_, k) => {
+          const a = (2 * Math.PI * k) / grains.ring,
             r = 0.7 * first!.radius;
           return {
             kind: 'mineral-dust' as const,
@@ -290,6 +279,10 @@ export async function fauldExplosion({
               first!.at[2] + r * Math.sin(a),
             ] as [number, number, number],
             rate: 0,
+            // A parcel a source each 1/20 s, so the whole feed (FIRE-05's, over sqrt(2 R / g) of each release) is in
+            // the air at once within the capacity: none waits at the source to leave late, in one lump, where the
+            // fireball was.
+            every: 0.05,
           };
         }),
       ),

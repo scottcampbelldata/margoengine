@@ -665,14 +665,18 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     // props stand on the changed ground.
     if (era === '1944') {
       const base = height,
-        [dig, { GroundChange }, { FAULD_DUSTFALL_GRID: fallen }] = await Promise.all([
-          fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
-          import('@margoengine/terrain/ground-change'),
-          import('./fauld-dustfall-grid.js'),
-        ]),
-        // The column's sand on the fields (tools/shot/fauld-dustfall.mjs: FIRE-05's crater dust up FIRE-03's column and
-        // down through ATMO-06's deposit field), laid over the minutes it fell, grey where it lies thick.
-        fall = {
+        [dig, { GroundChange }, { FAULD_DUSTFALL_GRID: sand }, { FAULD_DUSTFALL_FINES_GRID: silt }] = await Promise.all(
+          [
+            fauldDig(FAULD_BLASTS, 9.80665, { height: base }),
+            import('@margoengine/terrain/ground-change'),
+            import('./fauld-dustfall-grid.js'),
+            import('./fauld-dustfall-fines-grid.js'),
+          ],
+        ),
+        // The column's sand and silt on the fields (tools/shot/fauld-dustfall.mjs: FIRE-05's crater dust up FIRE-03's
+        // column and down through ATMO-06's deposit field), each laid over the minutes it fell, grey where it lies thick:
+        // the sand within twenty minutes, the silt as it lay an hour after the blast.
+        falls = [sand, silt].map((fallen) => ({
           kind: 'fall' as const,
           grid: {
             columns: fallen.columns,
@@ -691,9 +695,9 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           ),
           start: 0,
           duration: fallen.minutes * 60,
-        },
+        })),
         change = GroundChange.attach(engine, view.terrain, {
-          events: dig.secondaries ? [dig.event, dig.secondaries, fall] : [dig.event, fall],
+          events: dig.secondaries ? [dig.event, dig.secondaries, ...falls] : [dig.event, ...falls],
           clock: () => FAULD_SETTLED,
           shadows,
         });

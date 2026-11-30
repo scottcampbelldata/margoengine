@@ -88,6 +88,7 @@ export interface AirborneSample extends AirborneParcel {
 
 export interface AirborneSource extends Omit<AirborneParcel, 'mass'> {
     readonly rate?: number;
+    readonly every?: number;
 }
 
 export type AirborneVector = readonly [number, number, number];

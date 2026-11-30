@@ -10528,6 +10528,24 @@ Supply `sources` for existing waterfall mist or mineral footstep dust. If `emiss
 optional source owns one layout-1 f64 kg/s value for each row. Closed mass accounting includes the
 discrete parcels, waiting source mass, vapour, settled mass and open outflow.
 
+A source starts a parcel every step it receives mass. At `capacity` the rest waits at the source and leaves when a row
+frees, which can be minutes later and in one lump, so size a burst to fit: a source's `every` (seconds, 0 to 3,600,
+default 0) gathers what it receives in each interval into one parcel, started on the interval's first step. 16 sources
+fed for 10 s at 240 Hz need 38,400 rows; with `every: 0.05` they need 3,200.
+
+```ts
+import { AirborneParticles } from '@margoengine/physics/airborne';
+import { PhysicsWorld } from '@margoengine/physics/world';
+
+using puff = await AirborneParticles.load();
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(puff, {
+  capacity: 16,
+  sources: [{ kind: 'mineral-dust', diameter: 2e-5, position: [0, 500, 0], rate: 1.5, every: 0.25 }],
+});
+world.advance(120);
+console.log(puff.readParticles().length, puff.budget.waiting.toFixed(3)); // 8 0.375
+```
+
 Mineral grains run from 1 µm dust to fine gravel at 4 mm, all settling by the same sphere drag (Stokes with slip, Schiller and Naumann's correction to Re 1,000, then Cd 0.44). Give a sieved grain as a sphere of 0.9 of its sieve size (Malcolm and Raupach 1991): 0.4 mm sand falls at 2.8 m/s, against 2.7 m/s filmed by Börzsönyi and Ecke (2006).
 
 Where the mass lands is a field of its own. With `AirborneParticles.load({ deposit: true })` over a terrain (a live `TerrainBed` with `terrain: true`, or a static `Bed` as the `terrain` parameter), `depositField` holds the mass laid on the ground in kg/m^2 at each bed vertex, in the bed's own layout, summed over the run:
