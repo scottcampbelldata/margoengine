@@ -77,7 +77,9 @@ export class BiomeView implements Disposable {
     draw(c: ViewPassContext, mode: 'capture', color?: GPUTextureView, depth?: GPUTextureView): void;
     get objects(): import('@margoengine/biomes/objects').BiomeObjects | undefined;
     setObjectGround(heightmap?: () => GPUTexture | undefined): void;
-    setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void;
+    setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate, options?: {
+        readonly soil?: import('./blast-damage.js').RootSoil;
+    }): void;
     objectGround(): GPUTexture | undefined;
     whenIdle(): Promise<void>;
     get streaming(): {
@@ -224,6 +226,8 @@ export interface OverviewWeights {
     readonly weights: Uint8Array[];
 }
 
+export type RootSoil = 'waterlogged' | 'well-drained';
+
 export const SEA: Readonly<Required<Pick<WaterOptions, 'segments' | 'waves' | 'foamDistance' | 'color'>>>;
 
 export interface TreeStrength {
@@ -316,6 +320,11 @@ export function overviewRows(world: BiomeWorld, materials: readonly string[], te
 };
 
 export function overviewWeights(world: BiomeWorld, materials: readonly string[], textureResolution?: number, corner?: OverviewCorner): OverviewWeights;
+
+export function rootPlateSize(dbh: number, soil?: RootSoil): {
+    radius: number;
+    thickness: number;
+};
 
 export function terrainColorsFor(world: BiomeWorld, materials?: Readonly<Record<string, MaterialLook>>): Pick<TerrainColorOptions, 'sand' | 'meadow' | 'stone'>;
 

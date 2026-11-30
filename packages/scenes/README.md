@@ -587,7 +587,9 @@ The 1944 places fell the trees the blast's wind could. `fauldGroundLoad(height, 
 airborne share of its energy. `fauldTreeFate(height, grid = FAULD_LOAD_GRID)` reads that field's peak dynamic pressure,
 bilinear between 25 m cells over 3 km, through `blastFate` of `@margoengine/biomes/view`. Oak snaps, leaving its stump
 and laying its stem down, ash is uprooted or snapped, whichever comes first, and every other species stands. Each
-felled tree falls `toward` the way the strongest wave's wind blew over it, away from its charge. The result goes to the view's
+felled tree falls `toward` the way the strongest wave's wind blew over it, away from its charge. An uprooted tree tore its
+root plate out of the wet clay (`rootPlateSize`, waterlogged), and the 1944 places sink a pit of the plate's size where
+it stood. The result goes to the view's
 `setBlastFate`. On flat ground, oak breaks to about 720 m west of the first release and ash is uprooted to about
 1,330 m. The peak pressure is taken as steady, so these reaches are an upper bound (docs/limits.md):
 

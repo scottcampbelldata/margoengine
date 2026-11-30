@@ -76,3 +76,22 @@ test('a bad blast or stem throws a coded RangeError that links to its help (erro
   ])
     assert.throws(bad, (e) => e instanceof RangeError && /margoengine\.com\/errors#biomes/.test(e.message));
 });
+
+test("a root plate is Štofko's: its width from the stem's diameter, its depth set by how wet the soil is", async () => {
+  // Štofko 2010, Table 5: AWrp = 208.291 + 5.016 dbh (cm, R^2 0.23); Trp waterlogged = 27.212 + 0.232 dbh - 0.797 CW
+  // (CW at its site's 5.13 m mean), well drained 83.939 + 0.908 dbh. Table 3's means: 409 and 421 cm wide, 31 and 122 cm
+  // deep at mean dbh 32 and 42 cm.
+  const { rootPlateSize } = await import('../dist/view.js'),
+    wet = rootPlateSize(0.3198, 'waterlogged'),
+    dry = rootPlateSize(0.4232, 'well-drained');
+  assert.ok(Math.abs(2 * wet.radius - 3.68) < 0.01 && Math.abs(2 * dry.radius - 4.21) < 0.01);
+  assert.ok(Math.abs(wet.thickness - 0.305) < 0.01, `the waterlogged mean, 31 cm: ${wet.thickness}`);
+  assert.ok(Math.abs(dry.thickness - 1.224) < 0.01, `the well-drained mean, 122 cm: ${dry.thickness}`);
+  // A 54 cm oak on wet clay: a plate 4.8 m across and 0.36 m deep; wider with the stem, deeper in drained soil.
+  const oak = rootPlateSize(0.54, 'waterlogged');
+  assert.ok(Math.abs(oak.radius - 2.396) < 0.001 && Math.abs(oak.thickness - 0.357) < 0.001);
+  assert.ok(rootPlateSize(0.6).radius > rootPlateSize(0.3).radius);
+  assert.ok(rootPlateSize(0.4, 'well-drained').thickness > rootPlateSize(0.4, 'waterlogged').thickness);
+  assert.throws(() => rootPlateSize(0), RangeError);
+  assert.throws(() => rootPlateSize(0.3, 'sandy'), RangeError);
+});

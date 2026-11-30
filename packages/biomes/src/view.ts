@@ -139,6 +139,8 @@ export {
   blastTurningMoment,
   breakingMoment,
   criticalBlast,
+  rootPlateSize,
+  type RootSoil,
   type TreeStrength,
 } from './blast-damage.js';
 export type { ObjectFate } from './objects.js';
@@ -809,6 +811,7 @@ export class BiomeView implements Disposable {
   #objectGround?: () => GPUTexture | undefined;
   /** What a blast left of each tree (`setBlastFate`). */
   #fate?: (x: number, z: number, species: string, scale: number) => ObjectFate;
+  #fateOptions: { readonly soil?: import('./blast-damage.js').RootSoil } = {};
   #off: () => void;
   #offObjects?: () => void;
   /** With `seasons`: the CPU copy of the tint texture, its repaint (on attach and each `seasons.set`) and the remover. */
@@ -1341,6 +1344,8 @@ export class BiomeView implements Disposable {
               : {}),
           }),
         );
+        // A blast's fate set before the objects came takes its root plates' soil now.
+        if (view.#fate) view.#objects.setFate(view.#fate, view.#fateOptions);
         view.#offObjects = placement.onChange((rect) => view.#dirty(rect, 'p'));
       }
       await overview;
@@ -2250,15 +2255,20 @@ export class BiomeView implements Disposable {
    * ground load, `groundLoad` of @margoengine/physics/explosive). `'broken'` leaves the tree's stump and lays its stem
    * down; `'uprooted'` lays the whole tree down with its root plate lifted at its foot. With `{ fate, toward }` they
    * fall `toward` (radians from +X toward +Z, such as the ground load's wind direction), else at the tree's own turn.
+   * An uprooted tree's root plate is `rootPlateSize` of its stem's diameter in `options.soil` (default well drained).
    * No felled tree vanishes. The view places its objects again with it; none puts every tree back.
    * @example
    * view.setBlastFate((x, z, species, scale) => blastFate(BLAST_TREES.ash, dynamicPressureAt(x, z), scale));
    */
-  setBlastFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void {
+  setBlastFate(
+    fate?: (x: number, z: number, species: string, scale: number) => ObjectFate,
+    options: { readonly soil?: import('./blast-damage.js').RootSoil } = {},
+  ): void {
     if (fate !== undefined && typeof fate !== 'function')
       throw typeError('BiomeView setBlastFate takes a function (x, z, species, scale), or nothing', 'biomes');
     this.#fate = fate;
-    this.#objects?.setFate(fate);
+    this.#fateOptions = options;
+    this.#objects?.setFate(fate, options);
     if (this.#objects) this.#dirty(this.#world.bounds, 'p');
   }
 

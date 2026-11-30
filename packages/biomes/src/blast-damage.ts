@@ -104,3 +104,30 @@ function check(dbh: number, height: number): void {
   if (!(dbh > 0 && Number.isFinite(dbh)) || !(height > 0 && Number.isFinite(height)))
     throw rangeError(`A tree needs a dbh and a height above 0 m; got ${dbh} and ${height}.`, 'biomes');
 }
+
+/** The ground an uprooted tree stood in, for its root plate: waterlogged (a high water table) or well drained. */
+export type RootSoil = 'waterlogged' | 'well-drained';
+
+/**
+ * The root plate a tree of `dbh` m tears out when uprooted, from P. Štofko, "Relationships between the parameters of
+ * aboveground parts and the parameters of root plates in Norway spruce with respect to soil drainage", Journal of
+ * Forest Science 56 (8), 353-360, 2010 (read), Table 5, 133 windthrown Norway spruce:
+ * - `radius`, m: half the plate's average width, AWrp = 208.291 + 5.016 dbh (cm, well drained; R^2 0.23). The one
+ *   fit on dbh alone; the two sites' mean widths were within 3 % (409 and 421 cm).
+ * - `thickness`, m: the plate's depth, which the soil sets (a water table stops the roots): waterlogged Trp = 27.212 +
+ *   0.232 dbh - 0.797 CW, its crown width CW at the site's mean, 5.13 m (mean 31 cm); well drained Trp = 83.939 +
+ *   0.908 dbh (mean 122 cm). Both cm.
+ * Fitted to spruce of dbh about 15 to 60 cm (the sites' means 32 and 42 cm, sd 8); no broadleaf fit was found, so oak
+ * and ash take it as it stands (docs/limits.md).
+ * @example rootPlateSize(0.54, 'waterlogged'); // { radius: 2.40, thickness: 0.36 }: a 54 cm oak on wet clay
+ */
+export function rootPlateSize(dbh: number, soil: RootSoil = 'well-drained'): { radius: number; thickness: number } {
+  if (!(dbh > 0 && Number.isFinite(dbh))) throw new RangeError(`A root plate needs a dbh above 0 m; got ${dbh}.`);
+  if (soil !== 'waterlogged' && soil !== 'well-drained')
+    throw new RangeError(`A root plate's soil is 'waterlogged' or 'well-drained'; got ${String(soil)}.`);
+  const d = dbh * 100;
+  return {
+    radius: (208.291 + 5.016 * d) / 200,
+    thickness: (soil === 'waterlogged' ? 27.212 + 0.232 * d - 0.797 * 5.13 : 83.939 + 0.908 * d) / 100,
+  };
+}

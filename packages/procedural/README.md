@@ -176,8 +176,9 @@ console.log(sedge.indices.length / 3, lichen.indices.length / 3);
 For the biome presets there are more plants: `generatePalmMesh()`, `generateBirchMesh()`, `generateAcaciaMesh()` and
 `generateSnagMesh()` (a dead standing tree, empty canopy) return `{ trunk, canopy }` like `generateTreeMesh`. A tree a
 blast fells leaves pieces: `generateStumpMesh()` (the 0.8 m stump a snapped stem leaves, `{ trunk, canopy }`) and
-`generateRootPlateMesh(radius = 1.4)` (the root plate an uprooted tree tears out, on edge at the foot of a stem lying
-along +X; one `GeometryData`); and
+`generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1)` (the root plate an uprooted tree tears out, on edge at
+the foot of a stem lying along +X: a torn disc with a ragged rim, lumpy faces, broken root ends and clinging clods; one
+`GeometryData`, deterministic in its seed); and
 `generateCactusMesh()`, `generateReedMesh(stems = 9)` (double sided) and `generateTundraShrubMesh()` return one
 `GeometryData`; each is rooted at the origin, +Y up, in metres.
 Mesh levels for distance: `generateTreeMesh(kind, options)`, `generateShrubMesh`, `generateTundraShrubMesh`,

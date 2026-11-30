@@ -809,7 +809,33 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       view.setObjectGround(change.rootGround().heightmap);
       // And the blast's wind fells the trees it can (blastFate of @margoengine/biomes on the ground load, open field):
       // oak by its stem breaking, ash by its root plate or stem, whichever first; other species, with no open data, stand.
-      view.setBlastFate(await fauldTreeFate(base));
+      // Each uprooted tree tore its root plate out of the wet clay: a pit of the plate's size where it stood
+      // (rootPlateSize, waterlogged), added to the ground as the trees are placed, a batch at a time.
+      {
+        const fate = await fauldTreeFate(base),
+          { rootPlateSize } = await import('@margoengine/biomes/view'),
+          pits = new Map<string, { center: [number, number]; start: number; radius: number; depth: number }>(),
+          pending: { center: [number, number]; start: number; radius: number; depth: number }[] = [];
+        view.setBlastFate(
+          (x, z, species, scale) => {
+            const got = fate(x, z, species, scale),
+              key = `${x.toFixed(2)},${z.toFixed(2)}`;
+            if (got.fate === 'uprooted' && got.dbh > 0 && !pits.has(key)) {
+              const plate = rootPlateSize(got.dbh, 'waterlogged'),
+                pit = { center: [x, z] as [number, number], start: 1, radius: plate.radius, depth: plate.thickness };
+              pits.set(key, pit);
+              if (!pending.length)
+                queueMicrotask(() => {
+                  const batch = pending.splice(0);
+                  if (batch.length) change.add({ kind: 'craters', craters: batch, ejecta: 0 });
+                });
+              pending.push(pit);
+            }
+            return got;
+          },
+          { soil: 'waterlogged' },
+        );
+      }
       disposers.push(() => view.setBlastFate());
       // And the plough's furrows lie under the blanket: they keep only what its cover leaves showing.
       furrows.setCover((x: number, z: number) => {

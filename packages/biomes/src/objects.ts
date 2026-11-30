@@ -4,6 +4,7 @@
 // snags; every detail species (grass, ferns, reeds) is a camera-following `Scatter` whose density map is the
 // placement's detail map, so grass is drawn per frame and never stored. Meshes come from `@margoengine/procedural`
 // (the `procedural:<name>` keys of the presets). Scatter, its tiles entry, procedural and core are loaded on attach.
+import { rootPlateSize, type RootSoil } from './blast-damage.js';
 import type { EngineKernel, Geometry, PbrMaterial } from '@margoengine/core';
 import type { Scatter } from '@margoengine/scatter';
 import type { ScatterTiles } from '@margoengine/scatter/tiles';
@@ -275,8 +276,9 @@ export function detailFits(
  * birch a lighter yellow green, palm a fresh green, conifer a darker blue green (needles).
  */
 const BARK = [0.22, 0.14, 0.08] as const,
-  // A root plate's soil, freshly torn: GroundChange's freshly cut soil (@margoengine/terrain/ground-change `soil`).
-  ROOT_PLATE = [0.3, 0.21, 0.13] as const,
+  // A root plate's soil, freshly torn and wet: GroundChange's freshly cut soil (@margoengine/terrain/ground-change
+  // `soil`, [0.3, 0.21, 0.13]) at its fully wet albedo (`wetDarkening`, 0.55).
+  ROOT_PLATE = [0.165, 0.1155, 0.0715] as const,
   LEAF = [0.14, 0.3, 0.05] as const,
   BIRCH = [0.26, 0.36, 0.07] as const,
   PALM = [0.1, 0.32, 0.07] as const,
@@ -784,8 +786,6 @@ const ROCK_FORM_COUNT = 8;
  */
 /** Height of the stump a snapped stem leaves, m (`generateStumpMesh`): the stem lies from there. */
 const STUMP_HEIGHT = 0.8;
-/** An uprooted tree's root plate's radius over the tree's height (a model choice: 2.4 m for a 20 m oak). */
-const ROOT_PLATE_SHARE = 0.12;
 
 /**
  * A standing geometry laid down along +X: a quarter turn about +Z (its height runs along +X, its +X points down; the
@@ -818,9 +818,16 @@ function laidGeometry(g: Geometry, lift: number, along: number, make: (data: Dat
 /**
  * A species' form laid down as a felled tree: every part turned to lie along +X on its trunk's own base radius (the
  * bark's widest point in its lowest 3 % of height), from the stump for a snapped stem, from its foot with its root plate
- * (`generateRootPlateMesh`, ROOT_PLATE_SHARE of its height, soil coloured) for an uprooted one.
+ * for an uprooted one: `generateRootPlateMesh` sized by `rootPlateSize` of the stem's diameter at breast height (the
+ * bark's width 1.2 to 1.4 m up) in `soil`, wet soil coloured.
  */
-function laidForm(form: Part[], lay: 'stem' | 'uprooted', p: Procedural, make: (data: Data) => Geometry): Part[] {
+function laidForm(
+  form: Part[],
+  lay: 'stem' | 'uprooted',
+  p: Procedural,
+  make: (data: Data) => Geometry,
+  soil: RootSoil,
+): Part[] {
   const first = (g: Part['geometry']) => (Array.isArray(g) ? (g as readonly Geometry[])[0]! : (g as Geometry)),
     height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
     bark = form.find((part) => part.kind === 'bark') ?? form[0],
@@ -843,12 +850,20 @@ function laidForm(form: Part[], lay: 'stem' | 'uprooted', p: Procedural, make: (
           ])
         : laidGeometry(part.geometry as Geometry, lift, along, make),
     }));
-  if (lay === 'uprooted')
+  if (lay === 'uprooted') {
+    // The stem's diameter at breast height: the bark's widest at 1.2 to 1.4 m (a tenth of its height for a small mesh).
+    const v = bark ? first(bark.geometry).vertices : new Float32Array(0),
+      [lo, hi] = height > 3 ? [1.2, 1.4] : [0.09 * height, 0.11 * height];
+    let r = 0;
+    for (let i = 0; i < v.length; i += 6)
+      if (v[i + 1]! >= lo && v[i + 1]! <= hi) r = Math.max(r, Math.hypot(v[i]!, v[i + 2]!));
+    const plate = rootPlateSize(Math.max(0.05, 2 * Math.min(r, 2 * lift)), soil);
     laid.push({
-      geometry: make(p.generateRootPlateMesh(Math.max(0.3, ROOT_PLATE_SHARE * height))),
+      geometry: make(p.generateRootPlateMesh(plate.radius, plate.thickness)),
       color: ROOT_PLATE,
       kind: 'stone',
     });
+  }
   return laid;
 }
 
@@ -934,15 +949,23 @@ export class BiomeObjects implements Disposable {
    * Sets what a blast left of each object, as the `fate` option (undefined: every object stands); tiles added from then
    * on take it, so re-add the held ones (`BiomeView.setBlastFate` does).
    */
-  setFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void {
+  setFate(
+    fate?: (x: number, z: number, species: string, scale: number) => ObjectFate,
+    options: { readonly soil?: RootSoil } = {},
+  ): void {
     if (fate !== undefined && typeof fate !== 'function')
       throw typeError('BiomeObjects setFate takes a function (x, z, species, scale) or nothing', 'biomes');
     this.#fate = fate;
+    if (options.soil !== undefined && options.soil !== 'waterlogged' && options.soil !== 'well-drained')
+      throw typeError("BiomeObjects setFate's soil is 'waterlogged' or 'well-drained'", 'biomes');
+    this.#rootSoil = options.soil ?? 'well-drained';
     // The stump a snapped stem leaves, made once a blast first fells anything; each species' lying tree when it does.
     if (fate && !this.#stumps && this.#entry) this.#stumps = this.#entry('procedural:stump', false);
   }
   /** Makes an entry for a mesh key, laid down for a felled tree (kept from the build, for the fallen pieces). */
   #entry?: (key: string, near: boolean, species?: PlacedSpecies, lay?: 'stem' | 'uprooted') => SpeciesEntry;
+  /** The ground an uprooted tree's root plate came out of (`setFate`'s `soil`). */
+  #rootSoil: RootSoil = 'well-drained';
   /** The stumps snapped stems leave. */
   #stumps?: SpeciesEntry;
   /** Per species key: its trees lying, snapped (`stem`) and uprooted with their root plates (`uprooted`). */
@@ -1249,7 +1272,9 @@ export class BiomeObjects implements Disposable {
           this.#modules,
           this.#options.meshSeed,
         );
-        for (const form of lay ? forms.map((f) => laidForm(f, lay, this.#modules.procedural, this.#make)) : forms) {
+        for (const form of lay
+          ? forms.map((f) => laidForm(f, lay, this.#modules.procedural, this.#make, this.#rootSoil))
+          : forms) {
           const own = form.find((part) => part.lodSize)?.lodSize,
             measured = this.#options.lodPixels ? screenLod(form) : undefined,
             // The form's own ring sizes (a conifer's shoots) and, with `lodPixels`, its finest foliage: the smaller binds.

@@ -198,34 +198,75 @@ export function generateStumpMesh(): TreeMesh {
 }
 
 /**
- * The root plate an uprooted tree tears out, on edge: a disc of roots and soil `radius` m across its half, a third of
- * that thick (at least 0.15 m), its axis along +X and its centre `radius` m up less a fifth (its lower edge under the
- * ground, still in its pit), with root ends broken off round its rim. Draw it as soil at an uprooted stem's foot,
- * the stem lying along +X. The proportions are a model choice.
+ * The root plate an uprooted tree tears out, on edge at the foot of its stem lying along +X: a torn disc of roots and
+ * soil `radius` m across its half and `thickness` m thick (`rootPlateSize` of @margoengine/biomes gives both from the
+ * stem's diameter), its rim ragged, its faces lumpy, broken root ends standing out round the rim and from the earth face
+ * (-X, away from the stem), and clods clinging to that face. Its centre stands `radius` m up less a fifth: its lower
+ * edge still in the pit it came from. The raggedness, the roots' count and lengths and the clods are a model choice,
+ * deterministic in `seed`.
+ * @throws RangeError for a radius or thickness not above 0, or a seed that is not a whole number.
  */
-export function generateRootPlateMesh(radius = 1.4): GeometryData {
-  if (!(radius > 0 && Number.isFinite(radius))) throw new RangeError('generateRootPlateMesh: radius above 0 m.');
+export function generateRootPlateMesh(radius = 1.4, thickness = 0.35, seed = 1): GeometryData {
+  if (!(radius > 0 && Number.isFinite(radius)) || !(thickness > 0 && Number.isFinite(thickness)) || !Number.isInteger(seed))
+    throw new RangeError('generateRootPlateMesh: radius and thickness above 0 m, and a whole-number seed.');
+  // A fixed hash of (seed, k) in [0, 1): the same plate for the same seed.
+  const rand = (k: number) => {
+      const v = Math.sin((seed * 7919 + k) * 12.9898) * 43758.5453;
+      return v - Math.floor(v);
+    },
+    phase = [rand(1), rand(2), rand(3)].map((u) => u * 2 * Math.PI),
+    // The rim: torn by three waves round the disc.
+    rim = (a: number) => 1 + 0.12 * Math.sin(3 * a + phase[0]!) + 0.07 * Math.sin(7 * a + phase[1]!) + 0.04 * Math.sin(13 * a + phase[2]!),
+    disc = cylinderGeometry(radius, radius, thickness, 32, 3),
+    q = disc.positions;
+  // Rag the rim and lump the faces (the cylinder's axis is +Y here, its faces at y = +-thickness / 2).
+  for (let i = 0; i < q.length; i += 3) {
+    const x = q[i]!,
+      z = q[i + 2]!,
+      a = Math.atan2(z, x),
+      out = Math.hypot(x, z) / radius,
+      k = rim(a);
+    q[i] = x * k;
+    q[i + 2] = z * k;
+    q[i + 1] = q[i + 1]! * (1 + 0.35 * out * Math.sin(5 * a + phase[2]! + 3 * out));
+  }
   const up = radius * 0.8,
-    roots: GeometryData[] = [
-      placed(cylinderGeometry(radius, radius * 0.93, Math.max(0.15, radius / 3), 14, 1), -0.1 * radius, up, 0, 1, 1, 1, 0, Math.PI / 2),
-    ];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * 2 * Math.PI + 0.3;
-    roots.push(
+    parts: GeometryData[] = [placed(computeVertexNormals(disc), 0, up, 0, 1, 1, 1, 0, Math.PI / 2)];
+  // Broken root ends: round the rim, standing out and back, and from the earth face.
+  for (let i = 0; i < 18; i++) {
+    const a = (i / 18) * 2 * Math.PI + 0.3 * rand(10 + i),
+      length = radius * (0.15 + 0.35 * rand(40 + i)),
+      thick = radius * (0.02 + 0.03 * rand(70 + i)),
+      at = radius * rim(a) * 0.95;
+    parts.push(
+      placed(coneGeometry(thick, length, 5, 1), -0.2 * thickness, up + at * Math.sin(a), at * Math.cos(a), 1, 1, 1, a, Math.PI / 2 + 0.5),
+    );
+  }
+  for (let i = 0; i < 10; i++) {
+    const a = 2 * Math.PI * rand(100 + i),
+      r = radius * 0.7 * Math.sqrt(rand(130 + i));
+    parts.push(
       placed(
-        coneGeometry(0.065 * radius, 0.5 * radius, 4, 1),
-        -0.18 * radius,
-        up + 0.9 * radius * Math.sin(a),
-        0.9 * radius * Math.cos(a),
+        coneGeometry(radius * 0.025, radius * (0.1 + 0.25 * rand(160 + i)), 5, 1),
+        -0.5 * thickness,
+        up + r * Math.sin(a),
+        r * Math.cos(a),
         1,
         1,
         1,
         0,
-        Math.PI / 2 + 0.4,
+        Math.PI / 2 + 0.3 * (rand(190 + i) - 0.5),
       ),
     );
   }
-  return computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(roots))));
+  // Clods of wet clay clinging to the earth face.
+  for (let i = 0; i < 9; i++) {
+    const a = 2 * Math.PI * rand(220 + i),
+      r = radius * 0.75 * Math.sqrt(rand(250 + i)),
+      size = radius * (0.06 + 0.08 * rand(280 + i));
+    parts.push(placed(icosahedronGeometry(size, 0), -0.5 * thickness - 0.4 * size, up + r * Math.sin(a), r * Math.cos(a)));
+  }
+  return computeTangents(computeVertexNormals(toNonIndexed(mergeGeometries(parts))));
 }
 
 /** A columnar cactus with two arms, ribbed. */

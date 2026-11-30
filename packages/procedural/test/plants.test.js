@@ -92,3 +92,33 @@ test('cactus arms are ribbed around their own axes, not sheared about the trunk'
   }
   assert.ok(worst > 0.12 && worst <= 0.14 * 1.06 + 1e-6, `arm radius ${worst}`);
 });
+
+test("an uprooted tree's root plate stands on edge at its stem's foot: torn, its size and depth as given, seeded", async () => {
+  const { generateRootPlateMesh, generateStumpMesh } = await import('../dist/index.js'),
+    box = (g) => {
+      const lo = [Infinity, Infinity, Infinity],
+        hi = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < g.positions.length; i += 3)
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.min(lo[k], g.positions[i + k]);
+          hi[k] = Math.max(hi[k], g.positions[i + k]);
+        }
+      return { lo, hi };
+    },
+    plate = generateRootPlateMesh(2.4, 0.36, 3),
+    { lo, hi } = box(plate);
+  // On edge across +X: about 4.8 m tall and wide with its ragged rim and root ends, thin along x.
+  assert.ok(hi[2] - lo[2] > 4.8 && hi[2] - lo[2] < 8, `across ${hi[2] - lo[2]}`);
+  assert.ok(hi[1] - lo[1] > 4.8 && hi[1] - lo[1] < 8, `up ${hi[1] - lo[1]}`);
+  assert.ok(hi[0] - lo[0] < 4, `along the stem ${hi[0] - lo[0]}`);
+  // Its lower edge still in its pit, under the ground.
+  assert.ok(lo[1] < 0);
+  // Seeded: the same seed, the same plate; another, another.
+  assert.deepEqual(generateRootPlateMesh(2.4, 0.36, 3).positions, plate.positions);
+  assert.notDeepEqual(generateRootPlateMesh(2.4, 0.36, 4).positions, plate.positions);
+  assert.throws(() => generateRootPlateMesh(0), RangeError);
+  assert.throws(() => generateRootPlateMesh(1, 0.3, 1.5), RangeError);
+  // A snapped stem's stump: 0.8 m of stem, its splinters above.
+  const stump = box(generateStumpMesh().trunk);
+  assert.ok(stump.hi[1] > 0.8 && stump.hi[1] < 1.3 && stump.lo[1] > -0.05);
+});

@@ -612,7 +612,19 @@ again with the plants mud coated; the never-wet east half is within 0.3% of the 
 its foot. `'standing'` draws as before. No felled tree vanishes. Return `{ fate, toward }` to say which way it fell
 (radians from +X toward +Z, such as the ground load's wind direction, words 5 and 6); without it a felled tree falls at
 its own turn. The pieces are procedural (`generateStumpMesh`, `generateFallenStemMesh`, `generateWindthrowMesh` of
-`@margoengine/procedural`) and are made the first time a fate is set. Calling it again or with no argument redraws
+`@margoengine/procedural`) and are made the first time a fate is set. An uprooted tree's plate is `rootPlateSize(dbh, soil)`
+from the stem's diameter at breast height. That is Štofko 2010's fits for 133 windthrown Norway spruce: a plate
+208.291 + 5.016 dbh cm across, 31 cm deep in waterlogged soil and 122 cm in well drained at their mean stems. The soil
+is `setBlastFate(fate, { soil })`, default well drained. No broadleaf fit was found. Its colour is wet soil:
+
+```ts
+import { rootPlateSize } from '@margoengine/biomes/view';
+
+const oak = rootPlateSize(0.54, 'waterlogged');
+console.log(oak.radius.toFixed(2), oak.thickness.toFixed(2)); // 2.40 0.36
+```
+
+ Calling it again or with no argument redraws
 every tile. `blastFate(strength, q, scale)` gives that answer from a blast's peak dynamic
 pressure `q` in Pa, such as word 1 of a cell from `groundLoad` in `@margoengine/physics/explosive`.
 

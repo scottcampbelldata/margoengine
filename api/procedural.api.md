@@ -188,7 +188,7 @@ export function generateReedMesh(stems?: number): GeometryData;
 
 export function generateRockMesh(seed?: number, form?: RockForm, options?: MeshDetailOptions): GeometryData;
 
-export function generateRootPlateMesh(radius?: number): GeometryData;
+export function generateRootPlateMesh(radius?: number, thickness?: number, seed?: number): GeometryData;
 
 export function generateSedgeMesh(): GeometryData;
 

@@ -200,7 +200,12 @@ export async function fauldTreeFate(
   height: (x: number, z: number) => number,
   grid: { readonly origin: readonly [number, number]; readonly cell: number; readonly columns: number; readonly rows: number } = FAULD_LOAD_GRID,
 ): Promise<
-  (x: number, z: number, species: string, scale: number) => { fate: 'standing' | 'broken' | 'uprooted'; toward: number }
+  (
+    x: number,
+    z: number,
+    species: string,
+    scale: number,
+  ) => { fate: 'standing' | 'broken' | 'uprooted'; toward: number; dbh: number }
 > {
   const [load, { BLAST_TREES, blastFate }, { GROUND_LOAD_WORDS }] = await Promise.all([
       fauldGroundLoad(height, grid),
@@ -226,7 +231,12 @@ export async function fauldTreeFate(
     const id = species.slice(species.lastIndexOf('/') + 1),
       tree = /(^|-)oak$/.test(id) ? BLAST_TREES.oak : /(^|-)ash$/.test(id) ? BLAST_TREES.ash : undefined;
     // It falls the way the strongest wave's wind blew there, away from its charge (the field's words 5 and 6).
-    return { fate: blastFate(tree, at(x, z, 1), scale), toward: Math.atan2(at(x, z, 6), at(x, z, 5)) };
+    return {
+      fate: blastFate(tree, at(x, z, 1), scale),
+      toward: Math.atan2(at(x, z, 6), at(x, z, 5)),
+      // The tree's stem diameter, m (its species' reference at its scale; 0 for a species with no data).
+      dbh: tree ? tree.dbh * scale : 0,
+    };
   };
 }
 

@@ -25,7 +25,9 @@ export interface BiomeMeshPart {
 }
 
 export class BiomeObjects implements Disposable {
-    setFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate): void;
+    setFate(fate?: (x: number, z: number, species: string, scale: number) => ObjectFate, options?: {
+        readonly soil?: RootSoil;
+    }): void;
     private constructor();
     static attach(engine: EngineKernel, placement: BiomePlacement, options: BiomeObjectsOptions): Promise<BiomeObjects>;
     dropped: number;
@@ -677,6 +679,8 @@ interface RiaOptions {
     readonly run?: number;
     readonly river?: boolean;
 }
+
+type RootSoil = 'waterlogged' | 'well-drained';
 
 interface SeasonWeather {
     readonly snowfall?: number;
