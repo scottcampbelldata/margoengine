@@ -2145,7 +2145,9 @@ Totals: 4 DONE, 3 PARTIAL, 7 NOT DONE.
 - Point 8 and audit item 1 measurement diagnostic (42ea5bda33). `packages/physics/scripts/sea10-ruponen-measured.mjs --through=20` compares eight independent early Case A Test 06 measurements. None both agrees and resolves at the observed scale. The 120 s single-rate diagnostic also shows the upper room R22 dry against 81.3 mm measured. Neither physical measurement is credited as a pass. [Evidence and limits](limits.md#progressive-flooding-evidence-and-limits-sea-10)
 - Existing reciprocal shell coupling regression (42ea5bda33). `packages/physics/tests/coupling/crush-shell-flood.test.js` and `packages/physics/tests/coupling/breaches.test.js` passed together with the focused solver tests. The intermittent first audit failure did not recur. Its original cause is unresolved.
 
-Full measured validation, slosh, righting curves, measured sinking drag, cargo shift, bed settling, wave loading at openings and the production cut remain open. The row remains REOPENED at four points.
+- Fitzgerald film lane, G2 sinking (2026-11-30). `packages/physics/tests/coupling/seakeeping-sinking.test.js`: with every default a sinking box held 12 percent under its terminal speed at 5 s because the strip radiation kept its floating damping deep under the sea; the surface fade (Ogilvie 1963; Newman 1977) brings it within 4e-5. A submerged box's green water ran away (5459 m/s in a second) and its roll had no form drag; both fixed, every axis within 1.6e-3 of Newton's drag. Trapped air 161 m down holds the sea's pressure within 3e-4. Replay: frame-rate and seek hashes.
+
+Full measured validation, slosh, righting curves, sinking drag measured against a drop test, cargo shift, bed settling, wave loading at openings and the production cut remain open. The row remains REOPENED at four points.
 
 ### SEA-11 Wave impact: slamming, green water (`seakeeping` slamming, with green water in `seakeeping/deck.ts` and `flip/deck-water.ts`, commits d90933a42, 16a69851a; green water from d865c4c8f, fd2db65d5, 01f11c4d7), owner Codex: REOPENED
 

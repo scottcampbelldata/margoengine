@@ -94,6 +94,7 @@ import {
 import {
   GRAVITY,
   type HullMesh,
+  type HullPose,
   SEA_WATER,
   type SeaQuery,
   type Vec3,
@@ -224,6 +225,10 @@ export class HullSolver implements Solver<HullParams> {
   private dragCoefficient = FORM_DRAG;
   /** Per hull: its mesh's whole volume. */
   private readonly volumes = new Map<Hull, number>();
+  /** Per hull: its still-water draft (still waterline less its lowest point, body frame), the surface fade's length. */
+  private readonly drafts = new Map<Hull, number>();
+  /** The free-surface models' share for the hull being stepped (`surfaceFade`): 1 while it pierces the surface. */
+  private fade = 1;
   /** Per hull: a flag, then each station's depth of entry a step ago. */
   private slam: Region | null = null;
   private readonly slams = new Map<Hull, SlamStation[]>();
@@ -858,6 +863,37 @@ export class HullSolver implements Solver<HullParams> {
   }
 
   /**
+   * The share of the free-surface models (strip radiation, Ikeda roll damping, wave drift) left to a hull at `pose`: 1
+   * while any of it is at or above the sea's local surface; under it, exp(-2 d / T), with d the depth of its highest point
+   * and T its still-water draft. A submerged body's radiated waves fall off as exp(-K h) with its depth h, their energy as
+   * exp(-2 K h) (Ogilvie, "First- and second-order forces on a cylinder submerged under a free surface", JFM 16, 1963;
+   * Newman, *Marine Hydrodynamics*, MIT Press, 1977, ch. 6); K = 1 / T is the deep-water wavenumber of a hull's heave
+   * resonance less its added mass, the band the strip kernels hold most of their damping in. Without it a hull 90 m down
+   * kept its floating heave damping and sank 1.9 percent slow after 30 s (12 percent at 5 s).
+   */
+  private surfaceFade(hull: Hull, inverseMass: number, pose: HullPose, t: number): number {
+    const { vertices } = hull.mesh;
+    let draft = this.drafts.get(hull);
+    if (draft === undefined) {
+      let lowest = Infinity;
+      for (let k = 1; k < vertices.length; k += 3) lowest = Math.min(lowest, vertices[k]!);
+      const density = this.sea!.density ?? SEA_WATER;
+      draft = inverseMass > 0 ? stillWaterline(hull.mesh, 1 / inverseMass, density) - lowest : 0;
+      this.drafts.set(hull, draft);
+    }
+    let depth = Infinity;
+    for (let k = 0; k < vertices.length; k += 3) {
+      const p = rotate(pose.rotation, [vertices[k]!, vertices[k + 1]!, vertices[k + 2]!]),
+        x = p[0] + pose.position[0],
+        z = p[2] + pose.position[2],
+        below = this.checkedSea!.elevation(x, z, t) - (p[1] + pose.position[1]);
+      if (!(below > 0)) return 1;
+      depth = Math.min(depth, below);
+    }
+    return draft > 0 ? exp((-2 * depth) / draft) : 0;
+  }
+
+  /**
    * The hull's form drag for `wettedLoads`: a point's velocity from the body's velocity `v` and spin `spin` (the roll's
    * part about the body's x taken out where the roll damping takes it), less the water's at the centre of mass.
    */
@@ -895,8 +931,9 @@ export class HullSolver implements Solver<HullParams> {
       flow = water ? hullWaterVelocity(water, centre[0], centre[1], centre[2], t, this.flow) : [0, 0, 0],
       w = [spin[0]!, spin[1]!, spin[2]!];
     if (this.rollDamping) {
+      // The roll damping's share of the roll (the surface fade); the form drag takes the rest of it as the hull goes deep.
       const x = rotate(rotation, [1, 0, 0]),
-        along = w[0]! * x[0] + w[1]! * x[1] + w[2]! * x[2];
+        along = this.fade * (w[0]! * x[0] + w[1]! * x[1] + w[2]! * x[2]);
       for (let k = 0; k < 3; k++) w[k]! -= along * x[k]!;
     }
     const u = [v[0]! - flow[0]!, v[1]! - flow[1]!, v[2]! - flow[2]!];
@@ -1174,8 +1211,11 @@ export class HullSolver implements Solver<HullParams> {
           position: [centre[0] + offset[0], centre[1] + offset[1], centre[2] + offset[2]] as const,
           rotation: turned,
         },
+        fade = (this.fade = this.surfaceFade(hull, bodies[at + 16]!, pose, t)),
+        // A hull wholly under the sea has no green water: its deck takes the sea's pressure like the rest of it.
+        onDeck = this.greenWater && fade === 1,
         loads = wettedLoads(
-          this.greenWater ? this.deckFor(hull, bodies, at, pose, centre, 1 / rateOf(context.level)).wet : hull.mesh,
+          onDeck ? this.deckFor(hull, bodies, at, pose, centre, 1 / rateOf(context.level)).wet : hull.mesh,
           pose,
           this.checkedSea!,
           t,
@@ -1212,29 +1252,42 @@ export class HullSolver implements Solver<HullParams> {
       }
       if (reflecting)
         this.reflectShortWaves(hull, 1 / bodies[at + 16]!, turned, t, course?.speed ?? throughWater, loads);
+      // The free-surface models' loads, held to their share of a hull gone under the surface (`surfaceFade`).
+      const faded = (apply: () => void): void => {
+        if (fade === 1) return apply();
+        const f = [...loads.force],
+          m = [...loads.torque];
+        apply();
+        for (let k = 0; k < 3; k++) {
+          loads.force[k] = f[k]! + fade * (loads.force[k]! - f[k]!);
+          loads.torque[k] = m[k]! + fade * (loads.torque[k]! - m[k]!);
+        }
+      };
       if (this.radiation)
-        this.radiate(
-          hull,
-          bodies,
-          at,
-          pose,
-          centre,
-          context.tick,
-          1 / rateOf(context.level),
-          ahead * rateOf(context.level),
-          speed,
-          loads,
+        faded(() =>
+          this.radiate(
+            hull,
+            bodies,
+            at,
+            pose,
+            centre,
+            context.tick,
+            1 / rateOf(context.level),
+            ahead * rateOf(context.level),
+            speed,
+            loads,
+          ),
         );
       if (this.rollDamping && loads.area > 0)
-        this.dampRoll(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), speed, loads);
+        faded(() => this.dampRoll(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), speed, loads));
       if (hull.panels?.headings && this.panelScatter) {
         if (loads.area > 0) this.diffractPanels(hull.panels, pose, t, loads);
       } else if (this.diffraction)
         this.diffract(hull, bodies, at, pose, centre, context.tick, t, 1 / rateOf(context.level), speed, loads);
       if (this.drift && loads.area > 0)
-        this.driftLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), loads);
+        faded(() => this.driftLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), loads));
       if (this.slamming) this.slamLoad(hull, pose, centre, t, 1 / rateOf(context.level), loads);
-      if (this.greenWater) this.deckLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), context, loads);
+      if (onDeck) this.deckLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), context, loads);
       const points = this.floodLoad(
           hull,
           pose,

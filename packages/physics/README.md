@@ -5059,8 +5059,9 @@ Height is NaN off the deck. It returns undefined before a live deck update or wh
 - **Accepted flood state:** `hull.floodedCompartments(row)` copies the latest water volume (m³), air mass and cargo mass (kg) in configuration order, or returns undefined before attachment or for a hull without compartments. For standalone `Flooding`, invalid queries reject before changing the caller's state or the last result. `flooding.convergenceWarning` reports a [coded diagnostic](https://margoengine.com/errors#hull-flooding) if a finite step hits the 200-sweep iteration limit. Check the flow and mass balance when that occurs.
 - **Optional volume kernel:** `loadFloodVolumeKernel({threads, signal})` lazily loads a disposable Wasm kernel. Assign it to `HullParams.floodVolumeKernel` or pass it as the third argument to `new Flooding`. It clips each compartment at its 47 non-empty levels after an attitude change. The default is one participant. Multiple participants use real workers in a runtime with shared Wasm memory. Heights reuse the existing table at the same attitude, including vertical movement. Keep the kernel open while the world uses it.
 - **Flooding evidence:** analytical checks cover Torricelli, the weir law, trapped air and the lost-buoyancy equilibrium. The cutaway and the independent measured shortfall are described in the [flooding limits](../../docs/limits.md#progressive-flooding-evidence-and-limits-sea-10).
-- **Form drag:** each wet piece facing the way the hull moves through the water takes the stagnation pressure 1/2 rho C (v . n)^2 (Newton's impact law of drag; `dragCoefficient` C, default 1.05, Hoerner's cube face-on), v its velocity relative to the water at the centre of mass, the roll's part left to the roll damping where that is on. It is taken in the share the hull has gone under past the displacement it floats at (0 floating, 1 with all of it under): a floating hull's resistance is its surface models' (the waves it makes, its roll's eddies, a manoeuvring model's resistance). It sets the speed a hull that has lost its buoyancy sinks at and how it turns going down. `drag: false` leaves it out. Measured: a box falling flat under the sea comes to the speed where its drag holds its weight less its buoyancy (to 0.1 percent).
+- **Form drag:** each wet piece facing the way the hull moves through the water takes the stagnation pressure 1/2 rho C (v . n)^2 (Newton's impact law of drag; `dragCoefficient` C, default 1.05, Hoerner's cube face-on), v each piece's velocity relative to the water at the centre of mass (the body's speed and spin, so it damps all six axes), the roll's part left to the roll damping while the hull pierces the surface and handed to the form drag as it goes under (the surface fade below). It is taken in the share the hull has gone under past the displacement it floats at (0 floating, 1 with all of it under): a floating hull's resistance is its surface models' (the waves it makes, its roll's eddies, a manoeuvring model's resistance). It sets the speed a hull that has lost its buoyancy sinks at and how it turns going down. `drag: false` leaves it out. Measured: a box falling flat under the sea comes to the speed where its drag holds its weight less its buoyancy (to 0.1 percent).
 - **Not yet:** deck structures and bulwarks in the green water, sloshing of the floodwater.
+- **Surface fade (SEA-10):** the free-surface models (strip radiation, Ikeda roll damping, wave drift) take their full share while any of the hull is at or above the sea's surface, and exp(-2 d / T) of it once the hull is wholly under, d the depth of its highest point and T its still-water draft: a submerged body's radiated wave energy falls off as exp(-2 K h) ([Ogilvie 1963, JFM 16](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/abs/first-and-secondorder-forces-on-a-cylinder-submerged-under-a-free-surface/FF712D39A79D4F8D8844045051B6446A); [Newman, *Marine Hydrodynamics*, 1977](https://library.oapen.org/handle/20.500.12657/26039)). A hull wholly under the sea has no green water; its deck takes the sea's pressure. Measured (`tests/coupling/seakeeping-sinking.test.js`): a box with every default sinks within 4e-5 of its form-drag terminal speed at 5 s (12 percent slow before the fade); air trapped in a holed compartment 161 m down holds the sea's 16.9 atmospheres within 3e-4; a submerged box's speed along and spin about each of its three axes decays as Newton's drag says within 1.6e-3.
 
 ```ts
 import {Physics} from 'margoengine/physics';
@@ -5192,6 +5193,35 @@ console.log(highest > 0.8); // true: it rides the swell's crests
 At its reference draft, `HullSolver` calculates Kato roll skin friction from the actual wetted mesh. Its
 moment arm is the distance from the body's longitudinal centre-of-mass axis to each part of the wetted
 section. A lateral or vertical centre-of-mass offset changes the friction arm with the hull geometry.
+
+#### A hull sinking under the sea
+
+With every setting at its default, a box half again as dense as the sea comes to the speed where its form drag holds
+its weight less its buoyancy, v = sqrt(2 (m - rho V) g / (rho C A)):
+
+```ts
+import {Physics} from 'margoengine/physics';
+import {FORM_DRAG, GRAVITY, HullSolver, SEA_WATER} from 'margoengine/physics/seakeeping';
+import {PhysicsWorld, RigidSolver} from 'margoengine/physics/world';
+
+await Physics.load();
+const physics = new Physics(null, {fixedTimestep: 1 / 60});
+const mass = 1.5 * SEA_WATER * 4 * 1 * 2;
+const box = physics.addBody(null, {position: [0, -5, 0], colliders: {shape: 'box', halfExtents: [2, 0.5, 1], mass}});
+const v = [];
+for (const x of [-2, 2]) for (const y of [-0.5, 0.5]) for (const z of [-1, 1]) v.push(x, y, z);
+const mesh = {
+  vertices: v,
+  indices: [0, 1, 3, 0, 3, 2, 4, 6, 7, 4, 7, 5, 0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3],
+};
+const world = new PhysicsWorld({rate: {num: 60, den: 1}})
+  .add(new RigidSolver(), {physics})
+  .add(new HullSolver(), {hulls: [{row: box.row, mesh}], sea: {density: SEA_WATER, elevation: () => 0}})
+  .couple(['hull', 'rigid'], 'staggered');
+for (let frame = 1; frame <= 10 * 60; frame++) world.advance(frame);
+const terminal = Math.sqrt((2 * (mass - SEA_WATER * 8) * GRAVITY) / (SEA_WATER * FORM_DRAG * 4 * 2));
+console.log(Math.abs(-box.linearVelocity[1] - terminal) < 0.002 * terminal); // true
+```
 
 #### Three-dimensional hull panels
 
