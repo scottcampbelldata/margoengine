@@ -29,7 +29,13 @@ import {
   type MoonLook,
   type MoonPhase,
 } from './moonlight.js';
-import { SUN_ILLUMINANCE, lightUnitsMismatch, twilightIlluminance, twilightLightColor } from './twilight.js';
+import {
+  SUN_ILLUMINANCE,
+  autoIntensity,
+  lightUnitsMismatch,
+  twilightIlluminance,
+  twilightLightColor,
+} from './twilight.js';
 import { head, mid, transmittance, sunlight, zenithTransmittance } from './atmosphere.js';
 import { displayShader } from '../../shared/display.js';
 import { applyView, viewLoadOp } from '../../shared/view-rect.js';
@@ -50,11 +56,18 @@ type SkyPassContext = Extract<PassContext, { backend: 'webgpu' }>;
  */
 export interface SkyLightingOptions {
   /**
-   * Direct sun strength with the sun overhead (default 1); the atmosphere's transmittance dims and warms it lower down.
-   * In lux this is {@link SUN_ILLUMINANCE}: give that when the scene's lamps are in candela (`@margoengine/clustered`),
-   * or the sky warns once that its sun and the lamps disagree on units ({@link lightUnitsMismatch}).
+   * Direct sun strength with the sun overhead; the atmosphere's transmittance dims and warms it lower down. In lux this
+   * is {@link SUN_ILLUMINANCE}: give that when the scene's lamps are in candela (`@margoengine/clustered`), or the sky
+   * warns once that its sun and the lamps disagree on units ({@link lightUnitsMismatch}). Default `'auto'`: the sky
+   * moves its own scale with the light, by {@link autoIntensity} (the measured twilight curve of USNO Circular 171),
+   * `dayIntensity` while the sun is 4.59 degrees up or higher and the lux scale at night, so the sun's disc stays in
+   * half-float range by day and the moon and the night dome above its subnormal floor by night ({@link Sky.intensity}
+   * holds this frame's number; read {@link Sky.luxScale} for lamps). A number keeps that scale at every hour: at 1 to 6
+   * the moon's measured light (2.5e-6 of the noon sun) falls under half-float range and the night draws black.
    */
-  intensity?: number;
+  intensity?: number | 'auto';
+  /** The day's sun strength of an `'auto'` intensity, as a number `intensity` gives it (default 1). Ignored otherwise. */
+  dayIntensity?: number;
   /** Floor for the engine light's strength (default 0). */
   minimum?: number;
   /** Sun colour with the sun overhead, linear RGB (default white); the transmittance tints it toward the horizon. */
@@ -464,7 +477,15 @@ export const skyEnvironmentFloor: { readonly day: Vec3; readonly night: Vec3 } =
   night: [0.01, 0.015, 0.03],
 };
 export { sunDirection } from './clock.js';
-export { SUN_ILLUMINANCE, groundIlluminance, lightUnitsMismatch, twilightColor, twilightIlluminance, twilightLightColor } from './twilight.js';
+export {
+  SUN_ILLUMINANCE,
+  autoIntensity,
+  groundIlluminance,
+  lightUnitsMismatch,
+  twilightColor,
+  twilightIlluminance,
+  twilightLightColor,
+} from './twilight.js';
 export type { GroundIlluminanceOptions } from './twilight.js';
 export {
   cloudTransmittance,
@@ -546,7 +567,14 @@ export interface SkyFeatures {
     extend(code: string, full: boolean): string;
     validate(options: SkyOptions): void;
     air(options: SkyOptions, out: Float32Array): Float32Array;
-    write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number): void;
+    write(
+      out: Float32Array,
+      options: SkyOptions,
+      air: Float32Array,
+      zenith?: number,
+      picture?: number,
+      art?: number,
+    ): void;
   };
   /** `field`: the WGSL of the cloud noise alone, `cloudOctaves` over a km position, for other passes that read the same clouds. */
   clouds?: { readonly wgsl: string; readonly field?: string; validate(clouds: SkyCloudOptions): void };
@@ -719,8 +747,32 @@ export class Sky implements EnginePlugin {
    * const lamp = 800 * sky.luxScale; // an 800 lm-class lamp's candela in this sky's units
    */
   get luxScale(): number {
-    return (this.options.lighting?.intensity ?? 1) / SUN_ILLUMINANCE;
+    return this.intensity / SUN_ILLUMINANCE;
   }
+  /**
+   * The sun strength in force (`lighting.intensity`), a number: an `'auto'` intensity resolved once a frame by
+   * {@link autoIntensity} from the sun's height, a number as given. 1 without `lighting`. Read it, never
+   * `options.lighting.intensity`, for the scene's scale.
+   */
+  get intensity(): number {
+    const i = this.options.lighting?.intensity ?? 'auto';
+    if (i !== 'auto') return i;
+    if (Number.isNaN(this.autoAt)) {
+      const sun = this.options.sunDirection;
+      this.autoAt = autoIntensity(
+        Math.asin(
+          sun
+            ? Math.max(-1, Math.min(1, sun[1] / (Math.hypot(sun[0], sun[1], sun[2]) || 1)))
+            : sunDirection(this.options.hours ?? 12, this.autoSun)[1],
+        ),
+        this.options.lighting?.dayIntensity ?? 1,
+      );
+    }
+    return this.autoAt;
+  }
+  // This frame's 'auto' intensity, NaN until read or the first update.
+  private autoAt = NaN;
+  private readonly autoSun = new Float32Array(3);
   /**
    * The zenith sun on level ground in the sky's own units this frame, set each update (4 pi x 0.55 for Preetham; 20
    * times the zenith transmittance down to the eye for Bruneton): the unit of `atmosphere.scatteredLight`, so a layer
@@ -1174,6 +1226,7 @@ export class Sky implements EnginePlugin {
     this.cloudTime = 0;
     this.seconds = 0;
     this.options.hours = this.startHours;
+    this.autoAt = NaN;
   }
   /**
    * Moves the sky's clocks by `delta` seconds without drawing: the cloud sheet's drift, the star time and `hours`.
@@ -1186,6 +1239,7 @@ export class Sky implements EnginePlugin {
     this.cloudTime += delta * (this.options.clouds?.speed ?? 8);
     this.seconds += delta;
     this.options.hours = ((((this.options.hours ?? 12) + delta * (this.options.timeScale ?? 1 / 3600)) % 24) + 24) % 24;
+    this.autoAt = NaN;
   }
   onPreUpdate(delta: number): void {
     this.advanceTime(delta);
@@ -1193,6 +1247,8 @@ export class Sky implements EnginePlugin {
       const length = Math.hypot(...this.options.sunDirection);
       for (let i = 0; i < 3; i++) this.sun[i] = this.options.sunDirection[i] / length;
     } else sunDirection(this.options.hours ?? 12, this.sun);
+    // An 'auto' intensity follows the sun once a frame (the intensity getter, autoIntensity): every reader takes one number.
+    this.autoAt = NaN;
     // Margo design choice: the day/night blend window (sun.y + 0.12) / 0.2. The moon's light is the drawn moon's
     // (moonlight.ts); until 2026-11-16 it was a tenth of the sun's whatever the phase (KB-CABIN-MOON1).
     const l = this.options.lighting,
@@ -1268,7 +1324,7 @@ export class Sky implements EnginePlugin {
     // The overcast deck hides the sun (CIE sky type 1): the engine sun fades out with it from 80 to 100 percent cover.
     const sheet = this.features.clouds && this.options.clouds ? (this.options.clouds.coverage ?? 0.45) : 0;
     this.lights[0].direction[3] = l
-      ? (l.intensity ?? 1) * peak * (this.deck ? this.deck(this.sun[1]) : 1) * (1 - overcastShare(sheet))
+      ? this.intensity * peak * (this.deck ? this.deck(this.sun[1]) : 1) * (1 - overcastShare(sheet))
       : 0;
     for (let i = 0; i < 3; i++) this.lights[0].radiance[i] = (l?.color?.[i] ?? 1) * (peak > 0 ? s[i] / peak : 1);
     this.lights[1].direction.set(this.moon);
@@ -1311,7 +1367,7 @@ export class Sky implements EnginePlugin {
         ? 20 * zenithTransmittance(eye, this.options.turbidity ?? 2, a && this.features.look ? this.air : undefined)
         : PREETHAM_SUN;
     this.zenithSun = zenith;
-    this.lightScale = zenith > 0 ? (l ? (l.intensity ?? 1) : (this.engine?.lighting?.direction[3] ?? 0)) / zenith : 0;
+    this.lightScale = zenith > 0 ? (l ? this.intensity : (this.engine?.lighting?.direction[3] ?? 0)) / zenith : 0;
     // The sky drawn in the same units (KB-SKY-SANDGREY1): the picture, fog and maps take lightScale through the
     // exposure uniform, so the light map takes only what is left of it, by day and at night alike. The night's dome,
     // stars and disc are given in cd/m2 and take nightScale into the sky's units, so they draw and light at luxScale
@@ -1327,7 +1383,7 @@ export class Sky implements EnginePlugin {
     this.values[31] = this.lights[1].direction[3] / (this.pictureScale || 1);
     if (lights)
       this.lit!.update(this.engine!.lighting, this, l, this.ambient(), night, this.lightScale / this.pictureScale);
-    if (l) this.checkUnits(l.intensity ?? 1);
+    if (l) this.checkUnits(this.intensity);
   }
   // A sky lighting a scene in one unit while its lamps are in another: the lamps of every Clustered on this sky's scene
   // (photometric, candela) against the sun's lux scale. Warns once (KB-FITZ-LUXUNITS1).
@@ -1427,7 +1483,10 @@ export class Sky implements EnginePlugin {
       this.values[39] =
         this.values[23] >= 1
           ? 1
-          : (this.features.preetham?.level?.(Math.asin(Math.max(-1, Math.min(1, this.sun[1]))), this.options.turbidity ?? 2) ?? 1);
+          : (this.features.preetham?.level?.(
+              Math.asin(Math.max(-1, Math.min(1, this.sun[1]))),
+              this.options.turbidity ?? 2,
+            ) ?? 1);
     c.device.queue.writeBuffer(this.uniform!, 0, this.values as Float32Array<ArrayBuffer>);
     // The air changes the tables as turbidity does: a new value refills them.
     let air = false;
@@ -1439,6 +1498,10 @@ export class Sky implements EnginePlugin {
         this.air,
         this.zenithSun,
         2 ** (this.options.exposure ?? 0) * this.pictureScale,
+        // The look's glow and gradient at the day's brightness while an 'auto' scale moves (KB-SKY-AUTOSCALE1).
+        (this.options.lighting?.intensity ?? 'auto') === 'auto' && this.options.lighting
+          ? (this.options.lighting.dayIntensity ?? 1) / this.intensity
+          : 1,
       );
       c.device.queue.writeBuffer(this.uniform!, 256, this.extra as Float32Array<ArrayBuffer>);
       for (let i = 0; i < 9; i++) air ||= this.air[i] !== this.computedAir[i];

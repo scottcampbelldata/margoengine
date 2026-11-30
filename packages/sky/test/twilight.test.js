@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   Sky,
   SUN_ILLUMINANCE,
+  autoIntensity,
   twilightIlluminance,
   twilightColor,
   cloudTransmittance,
@@ -69,11 +70,19 @@ test('the sky lights the scene through twilight: the engine light takes it once 
   h.frame();
   assert.equal(tw.direction[3], 0);
   assert.equal(h.engine.lighting.direction[3], 0, 'off: no light after sunset, as before');
-  sky.options.lighting = { twilight: {} };
+  sky.options.lighting = { intensity: 1, twilight: {} };
   h.frame();
   assert.ok(
     Math.abs(horizontal() / ((share * usno(elevation / r)) / SUN_ILLUMINANCE) - 1) < 1e-5,
     'intensity 1: a share of noon',
+  );
+  // Unset, the intensity is 'auto': the sky's scale at this sun height, autoIntensity, and the lux at that scale.
+  sky.options.lighting = { twilight: {} };
+  h.frame();
+  assert.equal(sky.intensity, autoIntensity(elevation));
+  assert.ok(
+    Math.abs(horizontal() / ((share * usno(elevation / r) * autoIntensity(elevation)) / SUN_ILLUMINANCE) - 1) < 1e-5,
+    "'auto': the lux at the sky's own scale",
   );
   sky.options.hours = 12;
   h.frame();

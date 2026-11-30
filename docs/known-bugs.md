@@ -6,6 +6,36 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: day/night pages at intensity 1 to 6 drew a black night dome (KB-SKY-AUTOSCALE1, sky, scenes, weather; the-night-city, windy-meadow, gameplay-sandbox, voxel-sandbox, storm-light)
+
+- **Repro (before):** `node packages/sky/test/night-check.mjs auto-night` with the pages' fixed intensities: at 23 h
+  windy-meadow's dome reads 0, 0, 0 in the HDR capture and the-night-city's 7.8e-7 to 2.1e-6, under the half-float
+  normal floor (6.1e-5).
+- **Cause:** KB-SKY-NIGHTGAIN1 step 3 put the moon and the night dome at their measured share of the noon sun (2.5e-6),
+  so a sky lit at 1 to 6 units for noon drew its night under half-float range. One fixed scale cannot hold both: the
+  sun's disc on the lux scale passes 65,504, the night on the day's scale falls under 6.1e-5.
+- **Fix:** `lighting.intensity` defaults to `'auto'`: `autoIntensity` (sky/twilight.ts) takes the day's intensity
+  (`dayIntensity`, default 1) while the sun is 4.59 degrees up or higher (where the night blend starts), then rises as
+  the clear light on level ground falls (`groundIlluminance`: the sun's beam and the USNO Circular 171 sky, Janiczek
+  and DeYoung 1987), holding the scene's level at the dusk's own, to the lux scale (`SUN_ILLUMINANCE`), reached with
+  0.04 lux on the ground, the sun 9.97 degrees down. `Sky.intensity` is the number in force each frame; every reader
+  (the engine sun, `lightScale`, `luxScale`, the units check, `VolumetricClouds`, `ExposureMeter`, the weather drive's
+  haze and glow) takes it. The look's glow and gradient keep the day's brightness under `'auto'` (on the lux scale
+  they drew the-night-city's night dome at 196 in HDR). `ExposureMeter` moves the exposure with the scale before every
+  frame and takes a `night` compensation by `nightFactor`. A number keeps today's behaviour. The listed pages take
+  `'auto'` with their day intensity, the sky's own moon (their hand-set moons are gone; the-night-city also its
+  twilight gain of 9), and their lamps in candela at `sky.luxScale`. Measured on the GPU (4x and 1x): the-night-city
+  dome 0.045 to 0.119 and ground 0.019 to 0.044 at night; windy-meadow dome 1.7e-4 to 7.6e-4 and ground 0.17 to 0.57.
+  Regression: `packages/sky/test/auto-intensity.test.js` (the curve, the sun disc in half-float range by day, the moon
+  above the floor by night, the exposure continuous over a day, the look's glow), `twilight.test.js`, `scenes.test.js`,
+  `packages/weather/tests/air-load.test.js`, and night-check `auto-night`. defaults-fingerprint: no figure moved;
+  `lightingAuto` added.
+- **Still to judge (stills):** each listed page by day, dusk and night; the-sky-clock, mountain-day and night-storm-sky
+  set no sky `lighting` and do not change. Between 4.6 and 10 degrees down the hold keeps the scene at the dusk's
+  level while the Preetham dome has faded: the-night-city's dome reads 0.006 at 7.5 degrees down against 0.045 at full
+  night (its night colours are about 270 times the measured dark sky), a dip a meter evens out; windy-meadow's ground
+  at night is mostly its own `ambient.night` floor (0.09 lux blue).
+
 ### Fixed 2026-11-30: the dawn preset lit a wall facing its sun blue, below the warmth the day-presets check holds (KB-SKY-DAWNFLOOR1, sky)
 
 - **Repro (before):** `node packages/sky/test/night-check.mjs day-presets` on main from 0bedd1500d: "dawn warmer than

@@ -60,9 +60,11 @@ try {
       exposure: -0.35,
       clouds: { coverage: 0.38, speed: 8 },
       lighting: {
-        intensity: 3,
+        // The day at 3, the night on the lux scale (KB-SKY-AUTOSCALE1), lit by the sky's own measured moon.
+        intensity: 'auto',
+        dayIntensity: 3,
         color: [1, 0.97, 0.9],
-        moon: { intensity: 0.4, color: [0.25, 0.45, 0.75] },
+        moon: {},
         ambient: { day: [0.14, 0.19, 0.24], night: [0.02, 0.04, 0.09] },
       },
     },

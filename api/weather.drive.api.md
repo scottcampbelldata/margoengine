@@ -182,9 +182,10 @@ export interface SkyTarget {
         look?: object;
         exposure?: number;
         lighting?: {
-            intensity?: number;
+            intensity?: number | 'auto';
         };
     };
+    readonly intensity?: number;
     readonly nightFactor?: number;
     readonly moonUnderClouds?: SkyLightTarget;
     readonly twilightLight?: SkyLightTarget;

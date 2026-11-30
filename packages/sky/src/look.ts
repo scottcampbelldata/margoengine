@@ -265,7 +265,7 @@ export const look: NonNullable<SkyFeatures['look']> = {
     out[8] = a.mie ?? 1;
     return out;
   },
-  write(out: Float32Array, o: SkyOptions, air: Float32Array, zenith = 0, picture = 1): void {
+  write(out: Float32Array, o: SkyOptions, air: Float32Array, zenith = 0, picture = 1, art = 1): void {
     const a = o.atmosphere ?? {},
       l = o.look ?? {},
       sun = a.sunColor ?? [1, 1, 1],
@@ -279,7 +279,9 @@ export const look: NonNullable<SkyFeatures['look']> = {
     out[19] = l.horizonStrength ?? 0;
     set3(out, 20, l.groundColor ?? [0.3, 0.25, 0.2]);
     out[23] = l.groundStrength ?? 0;
-    set3(out, 24, l.glowColor ?? [1, 0.45, 0.15], l.glowStrength ?? 0);
+    // The glow and the gradient are colours set by eye, added or mixed in sky units: `art` keeps them at the brightness
+    // they have at the day's intensity while an 'auto' sky's scale moves (KB-SKY-AUTOSCALE1); 1 at a fixed intensity.
+    set3(out, 24, l.glowColor ?? [1, 0.45, 0.15], (l.glowStrength ?? 0) * art);
     out[27] = Math.sin(((l.glowWidth ?? 8) * Math.PI) / 180);
     const stops = l.gradient ?? DEFAULT_GRADIENT!;
     out[28] = l.glowSunward ?? 0.5;
@@ -294,7 +296,7 @@ export const look: NonNullable<SkyFeatures['look']> = {
     out[39] = l.cloudDensity ?? 1;
     out.fill(0, 40);
     stops.forEach((s, i) => {
-      set3(out, 40 + 4 * i, s.color, l.gradientIntensity ?? 1);
+      set3(out, 40 + 4 * i, s.color, (l.gradientIntensity ?? 1) * art);
       out[43 + 4 * i] = s.elevation;
     });
     // A Lambertian layer under irradiance E shines E / pi each way: the share of the zenith sun on the ground, in sky units.

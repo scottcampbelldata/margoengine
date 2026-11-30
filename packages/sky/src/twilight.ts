@@ -44,7 +44,9 @@ export function twilightIlluminance(elevation: number): number {
  */
 export function lightUnitsMismatch(skyIntensity: number, lampScale: number): number {
   if (![skyIntensity, lampScale].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0))
-    throw new RangeError('Invalid light units check; give a sky intensity and a lamp scale of finite numbers 0 or more.');
+    throw new RangeError(
+      'Invalid light units check; give a sky intensity and a lamp scale of finite numbers 0 or more.',
+    );
   if (skyIntensity === 0 || lampScale === 0) return 0;
   const apart = Math.log10(skyIntensity / SUN_ILLUMINANCE / lampScale);
   return Math.abs(apart) > 2 ? Math.round(apart) : 0;
@@ -80,6 +82,34 @@ export function groundIlluminance(elevation: number, options: GroundIlluminanceO
     sky = twilightIlluminance(elevation),
     sun = SUN_ILLUMINANCE * Math.max(...sunlight(up, altitude, turbidity, beam)) * up;
   return cloudTransmittance(cloudCover) * (sky + sun);
+}
+
+// The sun's height where the sky's night blend starts (Sky.nightFactor 0: the sun's y 0.08, 4.59 degrees up), and the
+// clear level-ground light there, the level `autoIntensity` holds through the dusk.
+const AUTO_EDGE = Math.asin(0.08);
+let edgeLux = NaN;
+/**
+ * The sun strength (`lighting.intensity`) a sky lit `'auto'` takes for the sun `elevation` radians above the horizon:
+ * `day` while the sun is 4.59 degrees up or higher, where the sky's night blend starts (its `nightFactor` 0),
+ * then rising as the light on level ground falls, so the scene's level stays at the dusk's own, until it reaches the
+ * lux scale ({@link SUN_ILLUMINANCE}: one unit a lux), where it stays all night. The light on level ground is
+ * {@link groundIlluminance} under a clear sky: the sun's beam and the U.S. Naval Observatory's measured sky illuminance
+ * (P. M. Janiczek and J. A. DeYoung, U.S. Naval Observatory Circular 171, 1987), so the scale follows the measured
+ * twilight curve, continuous and without a step. It keeps every light the sky gives inside half-float range: the sun
+ * in the day's units, the moon (0.27 lux full, 2.5e-6 of the noon sun) on the lux scale, far above the half-float
+ * subnormal floor (6.1e-5) it fell under at intensity 1 to 6, when the night dome drew black. With `day` 1 it reaches
+ * the lux scale with 0.04 lux on the ground, the sun 9.97 degrees down (756 lux and 5.76 at sunset).
+ * @throws RangeError for a non-finite elevation, or a `day` that is not a finite number above 0.
+ * @example
+ * autoIntensity(Math.PI / 2); // 1: noon in the day's units
+ * autoIntensity((-20 * Math.PI) / 180); // SUN_ILLUMINANCE: night on the lux scale
+ */
+export function autoIntensity(elevation: number, day = 1): number {
+  if (!Number.isFinite(elevation)) throw new RangeError('Invalid sun elevation; give finite radians.');
+  if (!(typeof day === 'number' && Number.isFinite(day) && day > 0))
+    throw new RangeError('Invalid day intensity; give a finite number above 0.');
+  if (Number.isNaN(edgeLux)) edgeLux = groundIlluminance(AUTO_EDGE);
+  return Math.max(day, Math.min(SUN_ILLUMINANCE, (day * edgeLux) / groundIlluminance(elevation)));
 }
 
 // The sky's air (Hillaire 2020 Table 1, the ozone tent of Bruneton 2017, as atmosphere-luts.ts): Rayleigh per km at sea

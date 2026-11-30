@@ -157,6 +157,8 @@ function assemble(created) {
   engine=created;
   engine.onError=fail;
   cluster=Clustered.attach(engine,{grid:[7,5,13],maxLights:4096});
+  // The street lamps in candela, in the sky's units (luxScale: 1 on the night's lux scale).
+  cluster.intensityScale=()=>sky.luxScale;
   city??=prepareCity(signal);
   city.mount(engine);
   performance.mark('margo-city-geometry-ready');
@@ -167,7 +169,8 @@ function assemble(created) {
       moonSize:.006,moonPhase:'waxingGibbous',starTwinkleIntensity:0},
     look:{zenithColor:[.26,.41,.71],zenithStrength:.39,horizonColor:[.76,.44,.48],horizonStrength:.37,
       glowColor:[.88,.35,.23],glowStrength:.30,glowWidth:11.5,glowSunward:.43},
-    lighting:{intensity:1.9,twilight:{brightness:9},moon:{intensity:.16},
+    // The day at 1.9, the night on the lux scale (KB-SKY-AUTOSCALE1): the measured twilight and the sky's own moon.
+    lighting:{intensity:'auto',dayIntensity:1.9,moon:{},
       ambient:{day:[.32,.37,.46],night:[.075,.10,.17]},ground:.16},
     fog:{density:.00105,start:152,scaleHeight:290,falloff:'exp2'},
   },{preetham,night,lighting,fog,look});

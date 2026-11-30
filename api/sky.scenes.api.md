@@ -12,9 +12,10 @@ import { NightVision } from "@margoengine/tonemap/night";
 export class ExposureMeter implements Disposable {
     readonly options: {
         compensation: number;
+        night: number;
         nightVision?: NightVision;
     };
-    constructor(engine: EngineKernel, sky: Sky, tonemap: Tonemap, { compensation, nightVision }?: ExposureMeterOptions);
+    constructor(engine: EngineKernel, sky: Sky, tonemap: Tonemap, { compensation, night, nightVision }?: ExposureMeterOptions);
     static attach(engine: EngineKernel, sky: Sky, tonemap: Tonemap, options?: ExposureMeterOptions): ExposureMeter;
     get running(): boolean;
     start(): this;
@@ -28,6 +29,7 @@ export class ExposureMeter implements Disposable {
 
 export interface ExposureMeterOptions {
     compensation?: number;
+    night?: number;
     nightVision?: NightVision;
 }
 
@@ -121,6 +123,7 @@ class Sky implements EnginePlugin {
     environmentLightLayer: GPUTexture | undefined;
     lightScale: number;
     get luxScale(): number;
+    get intensity(): number;
     zenithSun: number;
     pictureScale: number;
     nightScale: number;
@@ -220,7 +223,7 @@ interface SkyFeatures {
         extend(code: string, full: boolean): string;
         validate(options: SkyOptions): void;
         air(options: SkyOptions, out: Float32Array): Float32Array;
-        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number): void;
+        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number, art?: number): void;
     };
     clouds?: {
         readonly wgsl: string;
@@ -300,7 +303,8 @@ interface SkyGradientStop {
 }
 
 interface SkyLightingOptions {
-    intensity?: number;
+    intensity?: number | 'auto';
+    dayIntensity?: number;
     minimum?: number;
     color?: Vec3;
     sunset?: Vec3;

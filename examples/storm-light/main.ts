@@ -108,10 +108,11 @@ const sky = Sky.attach(
       starTwinkleIntensity: 1,
     },
     lighting: {
-      intensity: 3,
-      // This scene's own moon, brighter than the real one so the storm reads; the cloud deck dims it (cloudCover, set
-      // with the storm below) in the sky package.
-      moon: { intensity: 1.2, color: [0.55, 0.68, 1] },
+      // The day at 3, the night on the lux scale (KB-SKY-AUTOSCALE1), lit by the sky's own measured moon; the cloud
+      // deck dims it (cloudCover, set with the storm below) in the sky package.
+      intensity: 'auto',
+      dayIntensity: 3,
+      moon: {},
       ambient: { day: [0.03, 0.035, 0.045], night: nightAmbient },
     },
   },
@@ -146,6 +147,8 @@ const shadows = Shadows.attach(engine, {
   casterMargin: 60,
 });
 const lights = Clustered.attach(engine);
+// The lamps are in candela: in the sky's units (luxScale, 1 on the night's lux scale).
+lights.intensityScale = () => sky.luxScale;
 // The scene's lights are one group beside the weather's own lightning group (`lightning.link` adds that one).
 const groups = LightGroups.attach(engine, lights);
 const localShadows = LocalShadows.attach(engine, { lights, resolution: 1024, maxLights: 2 });

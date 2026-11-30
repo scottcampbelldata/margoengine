@@ -91,9 +91,11 @@ async function boot(): Promise<void> {
         turbidity: 3.2,
         exposure: -0.35,
         lighting: {
-          intensity: 6,
+          // The day at 6, the night on the lux scale (KB-SKY-AUTOSCALE1), lit by the sky's own measured moon.
+          intensity: 'auto',
+          dayIntensity: 6,
           color: [1, 0.97, 0.92],
-          moon: { intensity: 0.6, color: [0.25, 0.45, 0.75] },
+          moon: {},
           ambient: { day: [0.14, 0.19, 0.24], night: [0.02, 0.04, 0.09] },
         },
       },
@@ -389,7 +391,8 @@ async function boot(): Promise<void> {
       details.wireframe.visible = element<HTMLInputElement>('wireframe').checked;
       engine.use(shadows);
       lights = Clustered.attach(engine, { grid: [8, 4, 16] });
-      lights.intensityScale = () => sky.nightFactor;
+      // The porch light in candela, on at night, in the sky's units (luxScale: 1 on the night's lux scale).
+      lights.intensityScale = () => sky.nightFactor * sky.luxScale;
       lights.setLights([{ position: settlement.porchLightPosition, range: 6, color: [1, 0.8, 0.4], intensity: 18 }]);
       selectParticles(Number(countSelect.value));
       engine.render({ delta: 0 });

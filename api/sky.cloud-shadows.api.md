@@ -249,7 +249,7 @@ interface VolumetricCloudSky {
         readonly turbidity?: number;
         readonly exposure?: number;
         readonly lighting?: {
-            readonly intensity?: number;
+            readonly intensity?: number | 'auto';
         };
         readonly atmosphere?: {
             readonly sunIntensity?: number;
@@ -263,6 +263,7 @@ interface VolumetricCloudSky {
             readonly fireSpots?: readonly SkyFireSpot[];
         };
     };
+    readonly intensity?: number;
     readonly zenithSun?: number;
     readonly pictureScale?: number;
     readonly reflectionTexture?: GPUTexture | undefined;

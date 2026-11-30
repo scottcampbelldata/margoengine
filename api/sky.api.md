@@ -88,7 +88,7 @@ export interface SkyFeatures {
         extend(code: string, full: boolean): string;
         validate(options: SkyOptions): void;
         air(options: SkyOptions, out: Float32Array): Float32Array;
-        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number): void;
+        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number, art?: number): void;
     };
     clouds?: {
         readonly wgsl: string;
@@ -168,7 +168,8 @@ export interface SkyGradientStop {
 }
 
 export interface SkyLightingOptions {
-    intensity?: number;
+    intensity?: number | 'auto';
+    dayIntensity?: number;
     minimum?: number;
     color?: Vec3;
     sunset?: Vec3;
@@ -258,6 +259,8 @@ export interface SkyOptions {
     coverage?: boolean;
 }
 
+export function autoIntensity(elevation: number, day?: number): number;
+
 export function cloudHaze(clear: readonly number[], sunlight: readonly number[], sunUp: number, up: number, coverage: number, T: number, above?: readonly number[], units?: number): [number, number, number];
 
 export function cloudTransmittance(cover: number): number;
@@ -330,6 +333,7 @@ class Sky implements EnginePlugin {
     environmentLightLayer: GPUTexture | undefined;
     lightScale: number;
     get luxScale(): number;
+    get intensity(): number;
     zenithSun: number;
     pictureScale: number;
     nightScale: number;

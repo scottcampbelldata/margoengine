@@ -571,6 +571,13 @@ test("the drive writes its sky's noon sun on the fires' smoke glow", () => {
   drive.update(0);
   assert.equal(front.noon, 5);
   assert.ok(!('noon' in plain), 'a fire without the setter is left alone');
+  // KB-SKY-AUTOSCALE1: an 'auto' intensity is read as the sky resolves it this frame (Sky.intensity), never as the
+  // string, which left the glow on its old noon.
+  sky.options.lighting = { intensity: 'auto' };
+  sky.intensity = 3834.7;
+  drive.update(0);
+  assert.equal(front.noon, 3834.7, "an 'auto' sky's intensity this frame");
+  delete sky.intensity;
   delete sky.options.lighting;
   drive.update(0);
   assert.equal(front.noon, 1, "the sky's default intensity");

@@ -64,6 +64,11 @@ export interface DriveSource {
 }
 
 /** The sky (`Sky` from `@margoengine/sky`): its cloud sheet and its fog. */
+// The sky's sun strength this frame: its resolved `intensity` (an 'auto' one follows the sun), else a number given.
+const skyIntensity = (sky: SkyTarget): number => {
+  const given = sky.options.lighting?.intensity;
+  return sky.intensity ?? (typeof given === 'number' ? given : 1);
+};
 /** One engine light of a sky: direction XYZ and intensity in `direction`, RGB radiance in `radiance`. */
 export interface SkyLightTarget {
   readonly direction: ArrayLike<number>;
@@ -98,9 +103,17 @@ export interface SkyTarget {
     look?: object;
     /** The sky's exposure in stops, which its drawn haze takes. Default 0. */
     exposure?: number;
-    /** The sky's engine lighting: its `intensity` is the noon sun's light the haze colours are referred to. Default 1. */
-    lighting?: { intensity?: number };
+    /**
+     * The sky's engine lighting: its `intensity` is the noon sun's light the haze colours are referred to. Default 1;
+     * an `'auto'` one is read from the sky's resolved {@link SkyTarget.intensity}.
+     */
+    lighting?: { intensity?: number | 'auto' };
   };
+  /**
+   * The sun strength in force this frame (`Sky.intensity`): `lighting.intensity`, an `'auto'` one resolved from the
+   * sun's height. Unset: a number `lighting.intensity`, else 1.
+   */
+  readonly intensity?: number;
   /**
    * The sky's day/night blend (`Sky.nightFactor`), 0 by day and 1 at night: the haze colour hands its sunlight over to
    * the night's light by it, as the sky hands its own light to the moon and twilight. Unset: the sky's blend of its sun.
@@ -707,7 +720,7 @@ export class WeatherDrive {
     // The columns' glow takes the noon sun the haze is referred to (KB-VFX-GLOWUNITS1), for a front that has the setter.
     const litSky = o.sky ?? (found?.get(FOUND.sky) as SkyTarget | undefined);
     if (litSky) {
-      const noon = litSky.options.lighting?.intensity ?? 1;
+      const noon = skyIntensity(litSky);
       if (noon > 0) for (const fire of fires) if ('noon' in fire && fire.noon !== noon) fire.noon = noon;
     }
     // The flames' light on the haze over them (KB-WEATHER-FIREHAZE1), from the fronts that report their flames' light.
@@ -1286,7 +1299,7 @@ export class WeatherDrive {
           | undefined,
         base = original ?? [0, 0, 0],
         night = [0, 0, 0],
-        reference = sky.options.lighting?.intensity ?? 1;
+        reference = skyIntensity(sky);
       for (const source of [sky.moonUnderClouds, sky.twilightLight]) {
         const strength = source ? (source.direction[3] ?? 0) : 0,
           y = source ? Math.min(1, Math.max(-1, source.direction[1] ?? 1)) : 0;
@@ -1390,7 +1403,7 @@ function airLight(sky: SkyTarget, state: WeatherState): [number, number, number]
     night = nightBlend(sky),
     day: [number, number, number] | undefined = loaded ? hazeLight(state, sunElevation(sky)) : undefined;
   if (night === 0) return day;
-  const reference = sky.options.lighting?.intensity ?? 1,
+  const reference = skyIntensity(sky),
     light: [number, number, number] = [0, 0, 0];
   for (const source of [sky.moonUnderClouds, sky.twilightLight]) {
     const strength = source ? (source.direction[3] ?? 0) : 0;

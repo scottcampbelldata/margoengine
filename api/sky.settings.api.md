@@ -232,6 +232,7 @@ class Sky implements EnginePlugin {
     environmentLightLayer: GPUTexture | undefined;
     lightScale: number;
     get luxScale(): number;
+    get intensity(): number;
     zenithSun: number;
     pictureScale: number;
     nightScale: number;
@@ -326,7 +327,7 @@ interface SkyFeatures {
         extend(code: string, full: boolean): string;
         validate(options: SkyOptions): void;
         air(options: SkyOptions, out: Float32Array): Float32Array;
-        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number): void;
+        write(out: Float32Array, options: SkyOptions, air: Float32Array, zenith?: number, picture?: number, art?: number): void;
     };
     clouds?: {
         readonly wgsl: string;
@@ -406,7 +407,8 @@ interface SkyGradientStop {
 }
 
 interface SkyLightingOptions {
-    intensity?: number;
+    intensity?: number | 'auto';
+    dayIntensity?: number;
     minimum?: number;
     color?: Vec3;
     sunset?: Vec3;

@@ -1,0 +1,79 @@
+<!doctype html><html><head><meta charset="utf-8"/><title>Sky auto intensity check</title><style>body{margin:0}canvas{display:block;width:128px;height:96px}</style></head><body><canvas width="128" height="96"></canvas>
+<script type="module">
+// KB-SKY-AUTOSCALE1 on a real GPU: the skies of the-night-city and windy-meadow as those pages set them, read from
+// Bloom's HDR scene capture (rgba16float). At night, at the default 'auto' intensity, the dome and the moonlit ground
+// hold normal half floats; at the page's old fixed day intensity they fell under the floor and drew black. By day the
+// frame round the sun stays finite. Driven by night-check.mjs ('auto-night').
+import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
+import {sceneSamples} from '/packages/core/dist/quality.js';
+import {Bloom} from '/packages/post/dist/bloom.js';
+import {Sky} from '/packages/sky/dist/index.js';
+import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+if(new URLSearchParams(location.search).get('samples')==='1')globalThis.margoLow=1;
+const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:[0,2,0],target:[0,2,-1],fov:40,near:0.5,far:20000}}),device=engine.gpu,errors=[];
+engine.stop();
+device.addEventListener('uncapturederror',e=>errors.push(e.error.message));
+const post=Bloom.attach(engine,{strength:0,threshold:1,exposure:0});
+engine.createMesh().setGeometry(box(4000,0.2,4000)).setMaterial(new PbrMaterial({color:'#808080',roughness:1})).setPosition([0,-0.1,0]);
+const module=device.createShaderModule({code:'@group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var<storage,read_write> result:array<vec4f>;@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){let s=textureDimensions(image);if(any(id.xy>=s)){return;}result[id.y*s.x+id.x]=textureLoad(image,vec2i(id.xy),0);}'});
+const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
+async function hdr(){
+ engine.render({delta:0});
+ const texture=post.sceneTexture,w=texture.width,h=texture.height,bytes=w*h*16;
+ const output=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}),staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+ const encoder=device.createCommandEncoder(),pass=encoder.beginComputePass();pass.setPipeline(pipeline);
+ pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:texture.createView()},{binding:1,resource:{buffer:output}}]}));
+ pass.dispatchWorkgroups(Math.ceil(w/8),Math.ceil(h/8));pass.end();encoder.copyBufferToBuffer(output,0,staging,0,bytes);device.queue.submit([encoder.finish()]);
+ await staging.mapAsync(GPUMapMode.READ);const v=new Float32Array(staging.getMappedRange()).slice();staging.unmap();output.destroy();staging.destroy();
+ const at=(x,y)=>Array.from(v.subarray((y*w+x)*4,(y*w+x)*4+3));
+ let largest=0,finite=true;for(let i=0;i<v.length;i+=4)for(let c=0;c<3;c++){if(!Number.isFinite(v[i+c]))finite=false;else largest=Math.max(largest,v[i+c]);}
+ return {w,h,at,largest,finite};
+}
+// The two pages' skies, as their sources set them (demos/the-night-city/source/scene.js, examples/windy-meadow.ts).
+const pages={
+ 'the-night-city':{model:'preetham',hours:23,timeScale:0,turbidity:3.8,exposure:-.28,
+  night:{zenithColor:[.015,.027,.068],horizonColor:[.108,.145,.251],starIntensity:.45,
+   glowIntensity:.115,moonColor:[2.0,2.55,3.45],moonDirection:[-.33,.50,-.80],
+   moonSize:.006,moonPhase:'waxingGibbous',starTwinkleIntensity:0},
+  look:{zenithColor:[.26,.41,.71],zenithStrength:.39,horizonColor:[.76,.44,.48],horizonStrength:.37,
+   glowColor:[.88,.35,.23],glowStrength:.30,glowWidth:11.5,glowSunward:.43},
+  lighting:{intensity:'auto',dayIntensity:1.9,moon:{},ambient:{day:[.32,.37,.46],night:[.075,.10,.17]},ground:.16}},
+ 'windy-meadow':{model:'bruneton',hours:23,timeScale:0,turbidity:3,exposure:-0.35,clouds:{coverage:0.38,speed:8},
+  lighting:{intensity:'auto',dayIntensity:3,color:[1,0.97,0.9],moon:{},ambient:{day:[0.14,0.19,0.24],night:[0.02,0.04,0.09]}}},
+};
+const sum=(c)=>c[0]+c[1]+c[2];
+async function look(sky,hours){
+ sky.options.hours=hours;
+ await hdr();await device.queue.onSubmittedWorkDone();
+ // the-night-city fades its look's horizon tint and glow out after sunset, as its draw() does each frame.
+ const l=sky.options.look;
+ if(l){const a=Math.min(1,Math.max(0,(-Math.asin(sky.sun[1])*180/Math.PI+2)/10));l.horizonStrength=.37*(1-a);l.glowStrength=.30*(1-a);}
+ // The dome 40 degrees up, away from the moon, and the ground in front.
+ engine.camera.target=[2,2+Math.tan(40*Math.PI/180)*Math.hypot(1,1),1];await hdr();const d=await hdr();
+ engine.camera.target=[0,0,-8];await hdr();const g=await hdr();
+ return {dome:d.at(d.w>>1,d.h>>1),ground:g.at(g.w>>1,g.h>>1),intensity:sky.intensity,luxScale:sky.luxScale,finite:d.finite&&g.finite};
+}
+window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
+ async run(){
+  device.pushErrorScope('validation');const out={};
+  for(const [name,options] of Object.entries(pages)){
+   const sky=Sky.attach(engine,structuredClone(options));
+   await waitForPipelines(()=>hdr());
+   const page=out[name]={};
+   for(const hours of [18.25,18.5,19,23,2])page[`auto ${hours}`]=await look(sky,hours);
+   // The page's old fixed intensity: the same night under the half-float floor.
+   sky.options.lighting.intensity=options.lighting.dayIntensity;
+   page.fixed=await look(sky,23);
+   sky.options.lighting.intensity='auto';
+   // By day, looking at the noon sun: the frame round the disc stays finite.
+   sky.options.hours=12;await hdr();
+   const s=sky.sun;engine.camera.target=[s[0]*100,2+s[1]*100,s[2]*100];await hdr();const day=await hdr();
+   page.day={largest:day.largest,finite:day.finite,intensity:sky.intensity};
+   engine.camera.target=[0,2,-1];
+   sky.dispose();
+  }
+  const error=await device.popErrorScope();
+  return {...out,error:error?.message??null,errors:errors.splice(0)};
+ }};
+window.ready=true;
+</script></body></html>

@@ -77,9 +77,11 @@ export function setupLighting(engine: EngineKernel, voxels: VoxelRenderer, optio
         clouds: { coverage: 0.35, speed: 4, height: 1200 },
         fog: fogFor(options.distance, depth),
         lighting: {
-          intensity: 3.2,
+          // The day at 3.2, the night on the lux scale (KB-SKY-AUTOSCALE1), lit by the sky's own measured moon.
+          intensity: 'auto',
+          dayIntensity: 3.2,
           color: [1, 0.96, 0.9],
-          moon: { intensity: 0.22, color: [0.45, 0.55, 0.85] },
+          moon: {},
         },
       },
       { preetham, clouds, fog, lighting },
@@ -95,6 +97,8 @@ export function setupLighting(engine: EngineKernel, voxels: VoxelRenderer, optio
           }),
     removeShadows = shadows?.add(voxels, { static: true }),
     lamps = blockLights(engine, voxels, new Set(options.lightBlocks ?? []));
+  // The block lights in candela, in the sky's units (luxScale: 1 on the night's lux scale).
+  lamps.clustered.intensityScale = () => sky.luxScale;
   // Ambient: VoxelRenderer scales it by each face's sky light and ambient occlusion, so this is the light of open sky.
   const light = engineRuntime(engine).lighting;
   light.radiance[3] = 0.75;

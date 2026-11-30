@@ -1630,10 +1630,38 @@ channel the air passes (`sunlight`) on the ground's cosine, both scaled under cl
 and `exposureStopsFromEV100` of `@margoengine/clustered/units` turn it into a `Tonemap` exposure, as a metered camera.
 
 A scene whose lamps are in candela (`@margoengine/clustered`) is lit in lux only when the sky's sun is too:
-`lighting.intensity: SUN_ILLUMINANCE`. A sky at the default intensity 1 against lamps at `intensityScale` 1 leaves each
-lamp 100,000 times too strong against the daylight, so the sky warns once (`console.warn`) when it lights a scene whose
-Clustered lamps are more than 100 times off its sun's scale. `lightUnitsMismatch(skyIntensity, lampScale)` gives that
-distance in powers of ten (0 when they agree within 100 times).
+`lighting.intensity: SUN_ILLUMINANCE`, or lamps drawn at `intensityScale: () => sky.luxScale`, which follows the sky's
+scale. A sky at intensity 1 against lamps at `intensityScale` 1 leaves each lamp 100,000 times too strong against the
+daylight, so the sky warns once (`console.warn`) when it lights a scene whose Clustered lamps are more than 100 times
+off its sun's scale. `lightUnitsMismatch(skyIntensity, lampScale)` gives that distance in powers of ten (0 when they
+agree within 100 times).
+
+`lighting.intensity` defaults to `'auto'`, for a sky that moves through day and night. The moon and the night sky are
+measured (a full moon gives 2.5e-6 of the noon sun), so at one fixed scale either the night falls under half-float
+range (under 6.1e-5, drawn black, at intensity 1 to 6) or the sun's disc passes it (65,504, on the lux scale). An
+`'auto'` sky moves its own scale with the light, by `autoIntensity(elevation, day)`: `dayIntensity` (default 1) while the
+sun is 4.59 degrees up or higher, where the night blend starts, then rising as the clear light on level ground falls
+(`groundIlluminance`, the USNO Circular 171 twilight curve), so the scene's level holds at the dusk's own, until the lux
+scale, reached with 0.04 lux on the ground, the sun 9.97 degrees down. `sky.intensity` is this frame's number and
+`sky.luxScale` its engine units a lux; read them, never `options.lighting.intensity`. The look's glow and gradient keep
+the brightness they have at the day's intensity. A number keeps one scale at every hour. `ExposureMeter` follows the
+scale between readings, so a metered picture does not step at dusk.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Sky, autoIntensity, SUN_ILLUMINANCE} from 'margoengine/sky';
+import {Clustered} from 'margoengine/clustered';
+
+const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
+const engine = await Engine.create(canvas, {backend: 'webgpu'});
+// A day at 3, a night on the lux scale, lit by the sky's own moon; an hour of sky each real minute.
+const sky = Sky.attach(engine, {hours: 17, timeScale: 1 / 60, lighting: {intensity: 'auto', dayIntensity: 3, moon: {}}});
+const lamps = Clustered.attach(engine);
+lamps.intensityScale = () => sky.luxScale; // lamps in candela, at the sky's scale
+lamps.setLights([{position: [0, 3, 0], range: 12, color: [1, 0.8, 0.5], intensity: 120}]);
+console.log(autoIntensity(Math.PI / 4), autoIntensity((-20 * Math.PI) / 180) === SUN_ILLUMINANCE); // 1 true
+engine.start();
+```
 
 ```ts
 import {SUN_ILLUMINANCE, groundIlluminance, lightUnitsMismatch} from 'margoengine/sky';
@@ -2777,9 +2805,12 @@ engine.start();
 
 A page with its own sky and post stack meters the same way with `ExposureMeter`: it reads the light the last frame was
 shaded with on level open ground (`sky.irradiance()` plus the engine sun's or moon's beam) and sets the tonemap's
-exposure from it, `compensation` stops (-16 to 16, default 0) from the reading. `attach` meters before every frame,
+exposure from it, `compensation` stops (-16 to 16, default 0) from the reading, plus `night` stops (-16 to 16, default
+0) by the sky's `nightFactor`, so a sky that moves through day and night is exposed under at night without a step.
+While a reading is on its way the meter moves the exposure with the sky's scale (log2 of the old `sky.intensity` over
+the new). `attach` meters before every frame,
 `meter()` once, `stop()` and `start()` pause and resume it, `dispose()` (or `using`) removes it. Give it a `NightVision`
-and it keys its luminance to the sky's `lighting.intensity` before each reading (`SUN_ILLUMINANCE / intensity` cd/m2 a
+and it keys its luminance to the sky's `intensity` before each reading (`SUN_ILLUMINANCE / intensity` cd/m2 a
 unit, 1 on the lux scale); add that extension to the tonemap yourself. A night exposed this way needs no figure set by
 eye: no fixed stops, no sky `exposure` and no hand-set night-vision luminance.
 

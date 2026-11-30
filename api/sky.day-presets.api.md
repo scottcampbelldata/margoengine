@@ -106,7 +106,8 @@ interface SkyGradientStop {
 }
 
 interface SkyLightingOptions {
-    intensity?: number;
+    intensity?: number | 'auto';
+    dayIntensity?: number;
     minimum?: number;
     color?: Vec3;
     sunset?: Vec3;

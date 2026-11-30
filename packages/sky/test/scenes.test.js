@@ -1,7 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS } from '../dist/day-presets.js';
-import { ExposureMeter, NIGHT_COMPENSATION, PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
+import {
+  ExposureMeter,
+  NIGHT_COMPENSATION,
+  PresetScene,
+  SCENE_PRESETS,
+  meteredExposure,
+  scenePresetNames,
+  sunScene,
+} from '../dist/scenes.js';
 import { SUN_ILLUMINANCE } from '../dist/index.js';
 
 test('the scene presets pair each day preset with fog, bloom and a grade, frozen', () => {
@@ -148,10 +156,20 @@ test('KB-SKY-NIGHTGAIN1: ExposureMeter meters any sky and grade from the light o
         throw error;
       },
       // The moon 30 degrees up: its beam on level ground is moonLux x sin 30.
-      lighting: { direction: new Float32Array([0, 0.5, Math.sqrt(0.75), moonLux]), radiance: new Float32Array([1, 1, 1]) },
+      lighting: {
+        direction: new Float32Array([0, 0.5, Math.sqrt(0.75), moonLux]),
+        radiance: new Float32Array([1, 1, 1]),
+      },
     },
     dome = 0.002,
-    sky = { options: { lighting: { intensity: SUN_ILLUMINANCE } }, irradiance: async () => [dome, dome, dome] },
+    sky = {
+      options: { lighting: { intensity: SUN_ILLUMINANCE } },
+      get intensity() {
+        return this.options.lighting.intensity;
+      },
+      nightFactor: 1,
+      irradiance: async () => [dome, dome, dome],
+    },
     tonemap = { options: { exposure: 0 } },
     nightVision = { options: { luminance: 0 } };
   const meter = new ExposureMeter(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION, nightVision });

@@ -76,7 +76,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   for (const phase of [0.75, 1, 0, -0.9]) {
     sky.options.night.moonPhase = phase;
     h.frame();
-    const lux = sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX,
+    const lux = (sky.lights[1].direction[3] * luminance(sky.lights[1].radiance)) / sky.luxScale,
       want = ks(phase, 0.42 / Math.hypot(...moonDirection));
     assert.ok(Math.abs(lux / want - 1) < 1e-4, `phase ${phase}: ${lux} lux against ${want}`);
     assert.deepEqual([...sky.lights[1].radiance], moonlight(phase, moonDirection).color.map(Math.fround));
@@ -85,7 +85,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   sky.options.lighting.moon.color = [1, 1, 1];
   h.frame();
   assert.ok(
-    Math.abs((sky.lights[1].direction[3] * LUX) / ks(0.75, 0.42 / Math.hypot(...moonDirection)) - 1) < 1e-5,
+    Math.abs(sky.lights[1].direction[3] / sky.luxScale / ks(0.75, 0.42 / Math.hypot(...moonDirection)) - 1) < 1e-5,
     'a set colour keeps the lux',
   );
   sky.options.lighting.moon = { intensity: 0.5 };
@@ -96,7 +96,7 @@ test('the sky lights with the moon it draws: a 0.75 moon 21 degrees up gives 0.0
   h.frame();
   const up = sky.moon[1];
   assert.ok(
-    Math.abs((sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX) / ks(1, up) - 1) < 1e-4,
+    Math.abs((sky.lights[1].direction[3] * luminance(sky.lights[1].radiance)) / sky.luxScale / ks(1, up) - 1) < 1e-4,
     'without a night the moon is full',
   );
   sky.options.lighting.moon = { extinction: 3 };
@@ -117,7 +117,7 @@ test('cloud cover dims the scene moonlight by Kasten and Czeplak and takes it bl
   const moonDirection = [-0.45, 0.42, -1],
     sky = new Sky({ hours: 23, timeScale: 0, night: { moonDirection, moonPhase: 1 }, lighting: { moon: {} } });
   h.engine.use(sky);
-  const lux = (light) => light.direction[3] * luminance(light.radiance) * LUX;
+  const lux = (light) => (light.direction[3] * luminance(light.radiance)) / sky.luxScale;
   h.frame();
   const clear = lux(sky.lights[1]);
   assert.ok(Math.abs(lux(sky.moonUnderClouds) / clear - 1) < 1e-6, 'a clear sky passes all of it');
@@ -164,7 +164,7 @@ const presetSky = (night) => {
     lighting: { moon: {} },
   });
   h.engine.use(sky);
-  return { h, sky, lux: () => sky.lights[1].direction[3] * luminance(sky.lights[1].radiance) * LUX };
+  return { h, sky, lux: () => (sky.lights[1].direction[3] * luminance(sky.lights[1].radiance)) / sky.luxScale };
 };
 const UP = 0.42 / Math.hypot(-0.45, 0.42, -1);
 
@@ -319,7 +319,10 @@ test('KB-SKY-NIGHTGAIN1: the full moon at the zenith is 2.467e-6 of the noon sun
     assert.ok(Math.abs(ratio / (ks(1, 1) / SUN_ILLUMINANCE) - 1) < 1e-4, `intensity ${intensity}: ${ratio}`);
     assert.ok(Math.abs(ratio / 2.467e-6 - 1) < 1e-3, `intensity ${intensity}: ${ratio} of the noon sun`);
     // A clear sky passes it whole to the engine light, which the moon takes.
-    assert.ok(Math.abs(luminance(sky.moonUnderClouds.radiance) * sky.moonUnderClouds.direction[3] / intensity / ratio - 1) < 1e-5);
+    assert.ok(
+      Math.abs((luminance(sky.moonUnderClouds.radiance) * sky.moonUnderClouds.direction[3]) / intensity / ratio - 1) <
+        1e-5,
+    );
     assert.equal(h.engine.lighting.direction[3], sky.moonUnderClouds.direction[3]);
     // The disc and the clouds' moonlight draw in the sky's units, at pictureScale: the engine light's strength.
     const drawn = sky['values'][31] * sky.pictureScale;
@@ -335,7 +338,7 @@ test('KB-SKY-NIGHTGAIN1: the full moon at the zenith is 2.467e-6 of the noon sun
 // KB-SKY-NIGHTGAIN1 step 4: a lit sky's night defaults were design values read as cd/m2 (zenith about 0.026, the disc
 // 9.6 against the real moon's light). They are now measured: the dark sky of Krisciunas and Schaefer 1991 (eq. 2 and 3,
 // 79 nL at the zenith), the moonlit sky (eq. 15 and 21) and the disc carrying the moon's lux. A backdrop keeps its look.
-test('KB-SKY-NIGHTGAIN1: a lit sky draws the measured night: dark sky, moonlit sky and a disc carrying the moon\'s lux', () => {
+test("KB-SKY-NIGHTGAIN1: a lit sky draws the measured night: dark sky, moonlit sky and a disc carrying the moon's lux", () => {
   const nl = 1e-5 / Math.PI,
     X = (up) => 1 / Math.sqrt(1 - 0.96 * (1 - up * up));
   assert.ok(Math.abs(DARK_SKY.zenith / (79 * nl) - 1) < 1e-12, '79 nL at the zenith');
@@ -344,7 +347,12 @@ test('KB-SKY-NIGHTGAIN1: a lit sky draws the measured night: dark sky, moonlit s
   assert.ok(Object.isFrozen(DARK_SKY));
   const h = optionalGPU();
   h.engine.lighting = { direction: new Float32Array(4), radiance: new Float32Array([1, 1, 1, 0.15]) };
-  const sky = new Sky({ hours: 23, timeScale: 0, night: { moonDirection: [-0.45, 0.42, -1], moonPhase: 'full' }, lighting: { intensity: LUX, moon: {} } });
+  const sky = new Sky({
+    hours: 23,
+    timeScale: 0,
+    night: { moonDirection: [-0.45, 0.42, -1], moonPhase: 'full' },
+    lighting: { intensity: LUX, moon: {} },
+  });
   h.engine.use(sky);
   h.frame();
   const v = uniforms(h),
@@ -360,7 +368,10 @@ test('KB-SKY-NIGHTGAIN1: a lit sky draws the measured night: dark sky, moonlit s
   const f = 10 ** 5.36 * 1.06 + 10 ** (6.15 - 90 / 40),
     lit90 = f * (ks(1, 1) / 10.7639) * nl * (1 - 10 ** (-0.4 * 0.172));
   assert.ok(lit90 > 2.5e-3 && lit90 < 3.2e-3, `moonlit sky ${lit90}`);
-  assert.ok(Math.abs(luminance(v.slice(52, 55)) / ((ks(1, UP) / (Math.PI * Math.sin(0.038) ** 2)) * k) - 1) < 1e-5, 'the disc');
+  assert.ok(
+    Math.abs(luminance(v.slice(52, 55)) / ((ks(1, UP) / (Math.PI * Math.sin(0.038) ** 2)) * k) - 1) < 1e-5,
+    'the disc',
+  );
   // A set value stays the page's; glowIntensity is a factor on the measured moonlit sky.
   sky.options.night = { ...sky.options.night, zenithColor: [0.001, 0.002, 0.003], glowIntensity: 0.5 };
   h.frame();

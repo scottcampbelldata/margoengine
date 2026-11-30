@@ -35,6 +35,8 @@ export const configurations = {
   lighting: () => ({
     lighting: { intensity: 5, ambient: { day: [0.1, 0.1, 0.1], night: [0.01, 0.01, 0.02] }, moon: {} },
   }),
+  // The default 'auto' intensity (KB-SKY-AUTOSCALE1): the sky's scale follows the sun from dusk into the night.
+  lightingAuto: () => ({ lighting: { ambient: { day: [0.1, 0.1, 0.1], night: [0.01, 0.01, 0.02] }, moon: {} } }),
   environment: () => ({ environment: true, clouds: {} }),
   night: () => ({ hours: 0, timeScale: 0, night: { moonPhase: 'full' } }),
   sunDirection: () => ({ sunDirection: [0.3, 0.2, -0.8], model: 'bruneton', clouds: { coverage: 0.3 } }),

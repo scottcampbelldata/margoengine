@@ -227,7 +227,13 @@ export interface ExposureMeterOptions {
   /** Stops from the reading, -16 to 16, a negative value under it (default 0; a night is {@link NIGHT_COMPENSATION}). */
   compensation?: number;
   /**
-   * Night vision to key to the luminance a scene unit stands for, `SUN_ILLUMINANCE / lighting.intensity` cd/m2 (1 on the
+   * Stops added at night, -16 to 16, by the sky's day/night blend (`Sky.nightFactor`: none by day, all of it at night),
+   * so a sky that moves through day and night is exposed under at night without a step at dusk (default 0; the
+   * day-for-night practice is {@link NIGHT_COMPENSATION}).
+   */
+  night?: number;
+  /**
+   * Night vision to key to the luminance a scene unit stands for, `SUN_ILLUMINANCE / Sky.intensity` cd/m2 (1 on the
    * lux scale), before each reading. Optional; the meter does not add it to the tonemap's extensions.
    */
   nightVision?: NightVision;
@@ -239,8 +245,10 @@ export interface ExposureMeterOptions {
  * `tonemap.options.exposure` to {@link meteredExposure} of it plus `compensation`, as `PresetScene` meters its presets.
  * `start()` meters before every frame (one reading at a time, so the exposure follows from the frame after a reading),
  * `meter()` once. A page with its own sky and post stack exposes a night as the presets do, from the light there, not
- * by a figure set by eye (KB-SKY-NIGHTGAIN1).
- * @throws RangeError for a `compensation` outside -16 to 16.
+ * by a figure set by eye (KB-SKY-NIGHTGAIN1). When the sky's scale moves (an `'auto'` lighting intensity at dusk and
+ * dawn), the running meter moves the exposure with it before every frame, by log2 of the old intensity over the new,
+ * so the picture does not step while a reading is on its way, and a reading taken at one scale is applied at the next.
+ * @throws RangeError for a `compensation` or `night` outside -16 to 16.
  * @example
  * const meter = ExposureMeter.attach(engine, sky, tonemap, { compensation: NIGHT_COMPENSATION });
  * // ... later
@@ -248,8 +256,10 @@ export interface ExposureMeterOptions {
  */
 export class ExposureMeter implements Disposable {
   /** Live options; `compensation` may be changed between frames. */
-  readonly options: { compensation: number; nightVision?: NightVision };
+  readonly options: { compensation: number; night: number; nightVision?: NightVision };
   private plugin?: string;
+  // The sky intensity the tonemap's exposure was last set for: the meter moves the exposure with the sky's scale.
+  private scale = NaN;
   private reading?: Promise<unknown>;
   private disposed = false;
 
@@ -257,11 +267,12 @@ export class ExposureMeter implements Disposable {
     private readonly engine: EngineKernel,
     private readonly sky: Sky,
     private readonly tonemap: Tonemap,
-    { compensation = 0, nightVision }: ExposureMeterOptions = {},
+    { compensation = 0, night = 0, nightVision }: ExposureMeterOptions = {},
   ) {
-    if (!(typeof compensation === 'number' && compensation >= -16 && compensation <= 16))
-      throw new RangeError('Invalid ExposureMeter compensation; give stops from -16 to 16 (default 0).');
-    this.options = { compensation, nightVision };
+    for (const stops of [compensation, night])
+      if (!(typeof stops === 'number' && stops >= -16 && stops <= 16))
+        throw new RangeError('Invalid ExposureMeter compensation or night; give stops from -16 to 16 (default 0).');
+    this.options = { compensation, night, nightVision };
   }
 
   /** A meter that meters before every frame from now on: `new ExposureMeter(...).start()`. */
@@ -289,6 +300,7 @@ export class ExposureMeter implements Disposable {
       onPreUpdate: () => {
         if (this.disposed) return;
         this.key();
+        this.follow();
         if (this.reading) return;
         this.reading = this.meter()
           .catch((error: unknown) => this.engine.onError(error))
@@ -309,7 +321,18 @@ export class ExposureMeter implements Disposable {
   // Keys night vision to the luminance one scene unit stands for at the sky's lighting intensity.
   private key(): void {
     const v = this.options.nightVision;
-    if (v) v.options.luminance = unitLuminance(this.sky.options.lighting?.intensity ?? 1);
+    if (v) v.options.luminance = unitLuminance(this.sky.intensity);
+  }
+
+  // Moves the exposure with the sky's scale since it was set: a picture lit at `now` instead of `scale` draws now /
+  // scale as bright, so the exposure takes log2(scale / now) and the picture holds.
+  private follow(): void {
+    const now = this.sky.intensity,
+      t = this.tonemap.options,
+      e = t.exposure ?? 0;
+    if (this.scale > 0 && now > 0 && now !== this.scale && Number.isFinite(e))
+      t.exposure = Math.max(-16, Math.min(16, e + Math.log2(this.scale / now)));
+    this.scale = now;
   }
 
   /**
@@ -322,15 +345,32 @@ export class ExposureMeter implements Disposable {
   async meter({ signal }: { signal?: AbortSignal } = {}): Promise<number | undefined> {
     if (this.disposed) throw new MargoError('disposed', 'This ExposureMeter was disposed; attach a new one.');
     this.key();
-    const sky = await this.sky.irradiance([0, 1, 0], { signal });
+    const at = this.sky.intensity,
+      sky = await this.sky.irradiance([0, 1, 0], { signal });
     if (!sky || this.disposed) return undefined;
-    const { direction: d, radiance: c } = this.engine.lighting,
+    // The sky's light was read at the scale of the frame it was asked of, the engine's beam is this frame's: both are
+    // taken to this frame's scale, which the exposure is then set for.
+    const now = this.sky.intensity,
+      k = at > 0 && now > 0 ? now / at : 1,
+      { direction: d, radiance: c } = this.engine.lighting,
       length = Math.hypot(d[0], d[1], d[2]),
       beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
-      level = [sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]] as [number, number, number],
+      level = [k * sky[0] + beam * c[0], k * sky[1] + beam * c[1], k * sky[2] + beam * c[2]] as [
+        number,
+        number,
+        number,
+      ],
       y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2],
-      exposure = Math.max(-16, Math.min(16, (y > 0 ? meteredExposure(level) : Infinity) + this.options.compensation));
+      o = this.options,
+      exposure = Math.max(
+        -16,
+        Math.min(
+          16,
+          (y > 0 ? meteredExposure(level) : Infinity) + o.compensation + (o.night ? o.night * this.sky.nightFactor : 0),
+        ),
+      );
     this.tonemap.options.exposure = exposure;
+    this.scale = now;
     return exposure;
   }
 
@@ -399,7 +439,10 @@ export class PresetScene implements Disposable {
   ) {
     this.bloom = new Bloom({ strength: preset.bloom.strength, threshold: preset.bloom.threshold });
     this.tonemap = new Tonemap({ ...preset.tonemap });
-    this.nightVision = new NightVision({ luminance: unitLuminance(preset.day.intensity), fov: () => engine.camera.fov });
+    this.nightVision = new NightVision({
+      luminance: unitLuminance(preset.day.intensity),
+      fov: () => engine.camera.fov,
+    });
     this.night(preset);
     this.post = PostStack.attach(engine, [this.bloom, this.tonemap]);
     this.sky = Sky.attach(engine, { ...dayPreset(preset.day), fog: this.fog(preset.fog) });

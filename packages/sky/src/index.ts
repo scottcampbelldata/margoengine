@@ -24,6 +24,7 @@ export {
   moonAirmass,
   moonLook,
   SUN_ILLUMINANCE,
+  autoIntensity,
   twilightColor,
   twilightIlluminance,
   groundIlluminance,

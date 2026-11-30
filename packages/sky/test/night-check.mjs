@@ -112,7 +112,9 @@ const checks = {
     // vision reads a unit as 1 cd/m2), the reading is the level light's less 2, and set('noon') takes the night away.
     const n = r.night,
       nl = n.light.sky.map(
-        (v, i) => v + (n.light.d[3] * Math.max(0, n.light.d[1] / Math.hypot(...n.light.d.slice(0, 3))) * n.light.c[i]) / Math.PI,
+        (v, i) =>
+          v +
+          (n.light.d[3] * Math.max(0, n.light.d[1] / Math.hypot(...n.light.d.slice(0, 3))) * n.light.c[i]) / Math.PI,
       ),
       ny = 0.2126 * nl[0] + 0.7152 * nl[1] + 0.0722 * nl[2];
     console.log(
@@ -156,6 +158,37 @@ const checks = {
     console.log(
       `ok stars ${samples}x: radiance within ${(100 * r.radiance.worst).toFixed(2)}% over ${r.radiance.measured} pixels; clouds mean ${r.clouds.mean.toFixed(3)}`,
     );
+    return r;
+  },
+  // KB-SKY-AUTOSCALE1: the-night-city's and windy-meadow's skies at the default 'auto' intensity keep the night dome and
+  // the moonlit ground above the half-float normal floor (2^-14), where the page's old fixed intensity drew them black.
+  async 'auto-night'(page, samples) {
+    const r = await page.evaluate(() => window.check.run());
+    assert.equal(r.error, null);
+    assert.deepEqual(r.errors, []);
+    const floor = 2 ** -14;
+    for (const name of ['the-night-city', 'windy-meadow']) {
+      const p = r[name];
+      for (const hours of [18.25, 18.5, 19, 23, 2]) {
+        const a = p[`auto ${hours}`];
+        console.log(
+          `  ${name} ${samples}x ${hours} h: intensity ${a.intensity.toPrecision(4)}, dome ${show(a.dome)}, ground ${show(a.ground)}`,
+        );
+        assert.ok(a.finite, `${name} ${hours} h finite`);
+        assert.ok(sum(a.dome) > 3 * floor, `${name} ${hours} h: the dome ${show(a.dome)} not black`);
+        assert.ok(sum(a.ground) > 3 * floor, `${name} ${hours} h: the ground ${show(a.ground)} not black`);
+      }
+      assert.ok(p['auto 23'].luxScale === 1, `${name}: the night on the lux scale`);
+      console.log(
+        `  ${name} ${samples}x fixed: dome ${show(p.fixed.dome)}, ground ${show(p.fixed.ground)}; day largest ${p.day.largest}`,
+      );
+      assert.ok(
+        sum(p.fixed.dome) < sum(p['auto 23'].dome) / 100,
+        `${name}: the old fixed intensity drew the dome far darker`,
+      );
+      assert.ok(p.day.finite && p.day.largest <= 65504, `${name}: the day frame round the sun is finite`);
+    }
+    console.log(`ok auto-night ${samples}x: both pages' nights hold normal half floats`);
     return r;
   },
   async aurora(page, samples) {

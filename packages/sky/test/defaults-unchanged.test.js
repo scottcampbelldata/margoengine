@@ -95,6 +95,10 @@
 // the day presets) changed text. A backdrop's night (night, skyMoon) uploads and draws as before.
 // Recorded again with KB-SKY-NIGHTGAIN1 step 4, the floors (2026-11-30): a day preset's night floor is the dark sky's
 // zenith luminance at its scale, so day-dawn, whose dusk reaches night, uploads a lower night floor; nothing else changed.
+// Recorded again with KB-SKY-AUTOSCALE1 (2026-11-30): lighting.intensity defaults to 'auto', the sky's scale following
+// the measured twilight curve (autoIntensity) from the day's units into the lux scale at night. Every recorded
+// configuration sets a number or lights nothing, so none changed; lightingAuto, the default 'auto' lit from dusk into
+// the night, was added and recorded.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

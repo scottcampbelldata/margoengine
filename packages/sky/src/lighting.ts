@@ -68,14 +68,23 @@ export const lighting: NonNullable<SkyFeatures['lighting']> = {
     if (
       typeof l !== 'object' ||
       l === null ||
-      !Number.isFinite(Math.fround(l.intensity ?? 1)) ||
-      (l.intensity ?? 1) < 0 ||
+      (l.intensity !== 'auto' &&
+        !(
+          typeof (l.intensity ?? 1) === 'number' &&
+          Number.isFinite(Math.fround(l.intensity ?? 1)) &&
+          (l.intensity ?? 1) >= 0
+        )) ||
+      !(
+        typeof (l.dayIntensity ?? 1) === 'number' &&
+        Number.isFinite(Math.fround(l.dayIntensity ?? 1)) &&
+        (l.dayIntensity ?? 1) > 0
+      ) ||
       !Number.isFinite(Math.fround(l.minimum ?? 0)) ||
       (l.minimum ?? 0) < 0 ||
       !((l.ground ?? 0.2) >= 0 && (l.ground ?? 0.2) <= 1)
     )
       throw new RangeError(
-        'Invalid sky lighting options; set intensity and minimum to finite numbers of 0 or more and ground to an albedo from 0 to 1, or leave them out.',
+        "Invalid sky lighting options; set intensity to 'auto' or a finite number of 0 or more, dayIntensity to a finite number above 0, minimum to a finite number of 0 or more and ground to an albedo from 0 to 1, or leave them out.",
       );
     if (
       (l.moon !== undefined &&

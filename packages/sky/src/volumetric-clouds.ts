@@ -82,7 +82,7 @@ export interface VolumetricCloudSky {
     readonly turbidity?: number;
     readonly exposure?: number;
     /** The sky's light (`Sky` `lighting`): its `intensity` scales the engine sun the deck's light is matched to. */
-    readonly lighting?: { readonly intensity?: number };
+    readonly lighting?: { readonly intensity?: number | 'auto' };
     /**
      * The sky's air (`Sky` `atmosphere`): the clouds stand above its low haze layer (smoke, ash, spray), so they are seen
      * through it, `layerTransmittance` to the power 1 / sin e along a ray e up, with the layer's glow
@@ -104,6 +104,11 @@ export interface VolumetricCloudSky {
      */
     readonly fog?: { readonly density?: number; readonly fireSpots?: readonly SkyFireSpot[] };
   };
+  /**
+   * The sun strength in force this frame (`Sky.intensity`, an `'auto'` lighting intensity resolved). Unset: a number
+   * `lighting.intensity`, else 1.
+   */
+  readonly intensity?: number;
   /** The zenith sun on level ground in sky units (`Sky.zenithSun`), the unit of `atmosphere.scatteredLight`. */
   readonly zenithSun?: number;
   /** The factor the sky draws in besides its exposure (`Sky.pictureScale`: sky units into the engine's). Default 1. */
@@ -378,7 +383,10 @@ export function cloudCellRate(distance: number, rate: number, radius: number, co
   let r: number;
   if (core > 0) {
     const r1 = (core * core) / (2 * radius);
-    r = distance <= r1 ? rate * Math.exp(-(distance * distance) / (core * core)) : rate * Math.exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
+    r =
+      distance <= r1
+        ? rate * Math.exp(-(distance * distance) / (core * core))
+        : rate * Math.exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
   } else r = rate * Math.exp(-distance / radius);
   if (!(edge > 0)) return r;
   if (!(spread > 0)) return r < edge ? 0 : r;
@@ -400,7 +408,10 @@ export function cloudCellRate(distance: number, rate: number, radius: number, co
 export function cloudNormalTail(x: number): number {
   const z = Math.abs(x) / Math.SQRT2,
     t = 1 / (1 + 0.3275911 * z),
-    y = t * (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) * Math.exp(-z * z);
+    y =
+      t *
+      (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429)))) *
+      Math.exp(-z * z);
   return x > 0 ? 0.5 * y : 1 - 0.5 * y;
 }
 /** {@link VolumetricCloudOptions.groundLights}: one disc of lit ground that lights the cloud base from below. */
@@ -1135,7 +1146,14 @@ export function cloudRainRate(options: VolumetricCloudOptions, x: number, y: num
     const v = c.velocity ?? [0, 0],
       dx = x - (c.x + v[0] * seconds) - (wind[0] - v[0]) * tau,
       dz = z - (c.z + v[1] * seconds) - (wind[1] - v[1]) * tau;
-    rate += cloudCellRate(Math.hypot(dx, dz), c.rate, c.radius, c.core, c.edge, Math.sqrt(2 * (options.rain?.mixing ?? 50) * tau));
+    rate += cloudCellRate(
+      Math.hypot(dx, dz),
+      c.rate,
+      c.radius,
+      c.core,
+      c.edge,
+      Math.sqrt(2 * (options.rain?.mixing ?? 50) * tau),
+    );
   }
   return rate;
 }
@@ -1144,7 +1162,13 @@ export function cloudRainBase(options: VolumetricCloudOptions, x: number, z: num
   let rate = 0;
   for (const c of options.rain?.cells ?? []) {
     const v = c.velocity ?? [0, 0];
-    rate += cloudCellRate(Math.hypot(x - (c.x + v[0] * seconds), z - (c.z + v[1] * seconds)), c.rate, c.radius, c.core, c.edge);
+    rate += cloudCellRate(
+      Math.hypot(x - (c.x + v[0] * seconds), z - (c.z + v[1] * seconds)),
+      c.rate,
+      c.radius,
+      c.core,
+      c.edge,
+    );
   }
   return rate;
 }
@@ -1725,7 +1749,8 @@ export class VolumetricClouds implements EnginePlugin {
     // over it, where the clouds take 4 pi times sunIntensity and 4 pi times 0.15 of them.
     const k = v[23],
       scale = sky?.lightScale ?? 1,
-      intensity = sky?.options.lighting ? (sky.options.lighting.intensity ?? 1) : 0;
+      given = sky?.options.lighting?.intensity,
+      intensity = sky?.options.lighting ? (sky.intensity ?? (typeof given === 'number' ? given : 1)) : 0;
     v[61] = !(k > 0) || !(scale > 0) ? 0 : intensity / scale / (4 * Math.PI * k);
     v[62] = !(scale > 0) ? 0 : 1 / (4 * Math.PI * 0.15) / scale;
     // The ground's albedo times the share of the light the deck passes to it (cloudDeckTransmittance at the sun's height).
