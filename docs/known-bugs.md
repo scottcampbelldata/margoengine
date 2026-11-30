@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: storm-light draws white from dusk on: its cloud deck and weather are overbright on a lux-scale night (KB-SKY-STORMWHITE1, sky volumetric clouds and weather; found by lane A)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/storm-light-hours.json --stills --hour 21` (any hour from
+  18.6 h, the page's whole 20.1 to 22.5 h range): mean luma 0.97, a white frame; at 12 h 0.39. In the live page at
+  21 h (`stormLight` on the window, frames read with a screenshot): 0.954 as built, 0.956 with the `VolumetricFog`
+  disposed, 0.428 with the `VolumetricClouds` deck disposed too, 0.106 with the `Weather` disposed too.
+- **Cause (traced, not fixed):** the page took `lighting.intensity: 'auto'` (KB-SKY-AUTOSCALE1), so from dusk the
+  scene is on the lux scale (`Sky.intensity` 1.084e5 against 3 by day) under a fixed tonemap exposure. The deck and
+  the weather's rain and lightning still draw something in day units on that scale, as the cloud sheet's floor did
+  (KB-SKY-CLOUDFLOOR1). Which terms: still to find in `VolumetricClouds` (its sky light and ambient) and `Weather`
+  (precipitation brightness, lightning).
+
+### Open 2026-11-30: the-night-city's moonless ground at 23 h is its page's hand night floor, brighter than its moon (KB-SKY-CITYFLOOR1, sky; found by lane A)
+
+- **Repro:** `node packages/sky/test/night-check.mjs auto-night`: the-night-city's sky with no moon reads 0.0165 on
+  its ground at 23 h (windy-meadow's measured floor gives about 3.8e-5 there). The check page has no lamps, so it is
+  not the street lights.
+- **Cause:** the page's `lighting.ambient.night` [0.075, 0.10, 0.17] is read in the sky's units, which at night on
+  an `'auto'` intensity are the lux scale, so it is a few tenths of a lux of blue light, over a gibbous moon.
+  windy-meadow had the same class (KB-SKY-NIGHTFLOOR1) and took `night: 'measured'`, the dark natural sky. A city's
+  sky is brighter than that by its skyglow: the atlas of Falchi et al. 2016 (Science Advances 2(6) e1600377, Table 1)
+  takes the natural sky as 174 ucd/m2 (22.0 mag/arcsec2) and grades artificial brightness from under 1 percent of it
+  to over 41 times it. Planned fix: a skyglow ratio on the measured floor in the sky package, the city page on it.
+
 ### Fixed 2026-11-30: `catalog:build` restated a copied sentence in site/llms-full.txt that is no package count (KB-PT-LLMSCOPY1, scripts)
 
 - **Repro:** on main fafdf64385, `node scripts/support/public-truth.mjs` failed ("site/llms-full.txt: states 35
