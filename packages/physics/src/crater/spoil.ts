@@ -54,6 +54,12 @@ export interface SpoilField {
    */
   readonly launch: Float64Array;
   /**
+   * The loose spoil's bulk density, kg/m^3: the ground's in place over its bulking (`ejectaSpoil` sets it), so a cell's
+   * spoil stands mass / bulk m deep. `settleSpoil` keeps heaps of it no steeper than their repose. A field without it is
+   * taken as a thin cover.
+   */
+  readonly bulk?: number;
+  /**
    * Masses, kg: ejected (thrown past the rim) = coherent + spoil + fines; the fallback, the mound's ground that falls back
    * into the crater (`craterSize`'s fallback share, in place), lies inside it; spoil + fallback = on the grid + offGrid.
    */
@@ -194,6 +200,7 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
     sizes,
     counts,
     launch,
+    bulk: ground.density / (ground.bulking ?? 1),
     ledger: { ejected, coherent: coherentMass, spoil, fines, offGrid, fallback: fellBack },
   };
 }
@@ -205,9 +212,16 @@ export function ejectaSpoil(crater: CraterSize, ground: CraterGround, options: E
  * Pre-Gondola I Bravo's final wall). Each cell of `field` whose ground, `height` at its centre by
  * central differences over half a cell, is steeper than `repose` (radians) sends its mass, its fragment counts and its
  * launch points along the steepest way down, cell to cell (D8), to the first cell no steeper than repose, or to a cell
- * with no lower neighbour, or off the grid (`offGrid`). Mass is moved, never made or lost: the ledger's `settled` holds
- * what moved, and spoil + fallback = on the grid + offGrid still. Returns a new field; `field` is left as it was.
- * @throws MargoError for a repose outside (0, pi/2) or a height that is not finite on the grid.
+ * with no lower neighbour, or off the grid (`offGrid`). The spoil has its own depth, its mass over the loose bulk density
+ * `bulk` (default the field's own, `ejectaSpoil`'s ground density over its bulking): where it gathers, it heaps no steeper
+ * than repose either. Each cell whose spoil surface (ground plus spoil) stands above a neighbour's by more than repose
+ * over the distance between their centres sheds spoil to it, half the largest such excess at most, shared by excess,
+ * until no heap is steeper than repose (to 1 mm). That is the talus a wall's foot gathers, an apron rather than a column
+ * in one cell. A field with no bulk density is taken as a thin cover and only slides. Mass is moved, never made or lost:
+ * the ledger's `settled` holds what slid and spread, and spoil + fallback = on the grid + offGrid still. Returns a new
+ * field; `field` is left as it was.
+ * @throws MargoError for a repose outside (0, pi/2), a bulk density that is not above 0, or a height that is not
+ * finite on the grid.
  * @example
  * const settled = settleSpoil(spoil, (x, z) => ground(x, z), LOW_SPEED_GROUNDS.wetClay.repose);
  */
@@ -215,9 +229,12 @@ export function settleSpoil(
   field: SpoilField,
   height: (x: number, z: number) => number,
   repose: number,
+  bulk: number | undefined = field.bulk,
 ): SpoilField {
   if (!(repose > 0 && repose < Math.PI / 2))
     throw craterError(`settleSpoil repose is an angle in (0, pi/2) radians (got ${repose}); pass the ground's.`);
+  if (bulk !== undefined && !(bulk > 0 && Number.isFinite(bulk)))
+    throw craterError(`settleSpoil bulk is the loose spoil's density, kg/m^3 above 0 (got ${bulk}); pass the ground's.`);
   const { columns, rows, cell, origin } = field,
     cells = columns * rows,
     bins = field.sizes.length - 1,
@@ -301,6 +318,11 @@ export function settleSpoil(
     launch[2 * at + 1]! += launch[2 * i + 1]!;
     launch[2 * i] = launch[2 * i + 1] = 0;
   }
+  if (bulk !== undefined) {
+    const spread = spreadHeaps(field, ground, height, limit, bulk, mass, counts, launch);
+    settled += spread.moved;
+    offGrid += spread.offGrid;
+  }
   for (let i = 0; i < cells; i++) {
     const kg = mass[i]! * area;
     launch[2 * i] = kg > 0 ? launch[2 * i]! / kg : Number.NaN;
@@ -313,4 +335,123 @@ export function settleSpoil(
     launch,
     ledger: { ...field.ledger, offGrid, settled: (field.ledger.settled ?? 0) + settled },
   };
+}
+
+/** How far a heap may stand above repose before it sheds, m: the settling's tolerance. */
+const HEAP_TOLERANCE = 1e-3;
+
+/**
+ * Spreads the spoil's heaps until none stands steeper than repose (`limit`, its tangent), in place: `mass` kg/m^2 at
+ * `bulk` kg/m^3 is `mass / bulk` m of spoil over `ground` (cell centres). A cell sheds to each neighbour its surface
+ * stands above by more than `limit` times their distance, half the largest excess at most (the move that levels two
+ * equal cells), shared by excess; a neighbour off the grid takes it off the grid. `counts` move with the mass and
+ * `launch` (kg-weighted sums here) too. Cells are worked from a queue until it empties. Returns the kg moved and the kg
+ * that left the grid.
+ */
+function spreadHeaps(
+  field: SpoilField,
+  ground: Float64Array,
+  height: (x: number, z: number) => number,
+  limit: number,
+  bulk: number,
+  mass: Float64Array,
+  counts: Float64Array,
+  launch: Float64Array,
+): { moved: number; offGrid: number } {
+  const { columns, rows, cell, origin } = field,
+    cells = columns * rows,
+    bins = field.sizes.length - 1,
+    area = cell * cell,
+    queue = new Int32Array(cells),
+    queued = new Uint8Array(cells),
+    excess = new Float64Array(8),
+    target = new Int32Array(8),
+    // Off-grid neighbours' ground, read once each.
+    outside = new Map<number, number>();
+  let head = 0,
+    size = 0,
+    moved = 0,
+    offGrid = 0,
+    work = 0;
+  const push = (i: number) => {
+    if (queued[i]) return;
+    queued[i] = 1;
+    queue[(head + size++) % cells] = i;
+  };
+  for (let i = 0; i < cells; i++) if (mass[i]! > 0) push(i);
+  // Each cell's work is bounded; a heap that has not settled after this many is a fault, not a slow case.
+  const budget = 400 * cells + 1_000_000;
+  while (size > 0) {
+    const i = queue[head]!;
+    head = (head + 1) % cells;
+    size--;
+    queued[i] = 0;
+    const depth = mass[i]! / bulk;
+    if (!(depth > 0)) continue;
+    if (++work > budget)
+      throw craterError(`settleSpoil's heaps did not settle within ${budget} steps; the grid or its heights are faulty.`);
+    const c = i % columns,
+      r = (i - c) / columns,
+      surface = ground[i]! + depth;
+    let total = 0,
+      largest = 0,
+      k = 0;
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        if (!dc && !dr) continue;
+        const cc = c + dc,
+          rr = r + dr,
+          inside = cc >= 0 && cc < columns && rr >= 0 && rr < rows,
+          j = inside ? cc + rr * columns : -1;
+        let level: number;
+        if (inside) level = ground[j]! + mass[j]! / bulk;
+        else {
+          const key = (rr + 1) * (columns + 2) + (cc + 1);
+          let g = outside.get(key);
+          if (g === undefined) {
+            g = height(origin[0] + (cc + 0.5) * cell, origin[1] + (rr + 0.5) * cell);
+            if (!Number.isFinite(g))
+              throw craterError(`settleSpoil needs a finite ground height round the grid (not at column ${cc}, row ${rr}); pass one.`);
+            outside.set(key, g);
+          }
+          level = g;
+        }
+        const e = surface - level - limit * cell * Math.hypot(dc, dr);
+        excess[k] = e > HEAP_TOLERANCE ? e : 0;
+        target[k] = j;
+        total += excess[k]!;
+        if (excess[k]! > largest) largest = excess[k]!;
+        k++;
+      }
+    if (!(total > 0)) continue;
+    const share = Math.min(depth, largest / 2) / depth,
+      kg = mass[i]! * share * area;
+    moved += kg;
+    for (let n = 0; n < 8; n++) {
+      if (!(excess[n]! > 0)) continue;
+      const part = (share * excess[n]!) / total,
+        j = target[n]!;
+      if (j < 0) {
+        offGrid += mass[i]! * part * area;
+        continue;
+      }
+      mass[j]! += mass[i]! * part;
+      for (let b = 0; b < bins; b++) counts[j * bins + b]! += counts[i * bins + b]! * part;
+      launch[2 * j]! += launch[2 * i]! * part;
+      launch[2 * j + 1]! += launch[2 * i + 1]! * part;
+    }
+    mass[i]! *= 1 - share;
+    for (let b = 0; b < bins; b++) counts[i * bins + b]! *= 1 - share;
+    launch[2 * i]! *= 1 - share;
+    launch[2 * i + 1]! *= 1 - share;
+    // This cell sank and its neighbours rose: each may stand too steep now.
+    push(i);
+    for (let dr = -1; dr <= 1; dr++)
+      for (let dc = -1; dc <= 1; dc++) {
+        const cc = c + dc,
+          rr = r + dr;
+        if ((dc || dr) && cc >= 0 && cc < columns && rr >= 0 && rr < rows) push(cc + rr * columns);
+      }
+  }
+  return { moved, offGrid };
 }

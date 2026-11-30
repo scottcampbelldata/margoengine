@@ -192,6 +192,7 @@ export interface SpoilField {
     readonly sizes: readonly number[];
     readonly counts: Float64Array;
     readonly launch: Float64Array;
+    readonly bulk?: number;
     readonly ledger: {
         readonly ejected: number;
         readonly coherent: number;
@@ -229,7 +230,7 @@ export function moundFallback(burial: number, radius: number, slope?: number): n
 
 export function moundSpeed(radius: number, gravity: number, slope?: number): number;
 
-export function settleSpoil(field: SpoilField, height: (x: number, z: number) => number, repose: number): SpoilField;
+export function settleSpoil(field: SpoilField, height: (x: number, z: number) => number, repose: number, bulk?: number | undefined): SpoilField;
 
 export function ventShare(ground: CraterGround, reach: number): number;
 

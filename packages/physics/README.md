@@ -12540,7 +12540,23 @@ console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1))
 `settleSpoil(field, height, repose)` settles it on the ground as it stands: a cell steeper than `repose` (radians; wet
 clay's 25.5 degrees is `LOW_SPEED_GROUNDS.wetClay.repose`) sends its mass, counts and launch points down the steepest way,
 cell to cell, to the first cell no steeper (the steepest a heap of the loose material stands at), so a crater's
-walls shed their clods to its benches and floor; `ledger.settled` holds what moved and the ledger still closes.
+walls shed their clods to its benches and floor. The spoil has its own depth too: its mass over `bulk`, the loose
+spoil's bulk density (default the field's `bulk`, which `ejectaSpoil` sets to the ground's density over its bulking).
+Where it gathers it heaps no steeper than `repose` either, spreading as an apron at each wall foot (to 1 mm), not a
+column in one cell. A field with no bulk density is a thin cover and only slides. `ledger.settled` holds what slid and
+spread, and the ledger still closes:
+
+```ts
+import { CRATER_GROUNDS, craterSize, ejectaSpoil, LOW_SPEED_GROUNDS, settleSpoil } from '@margoengine/physics/crater';
+
+const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSoftRock, 9.81);
+const spoil = ejectaSpoil(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 0.25, samples: 5000 });
+// A bowl of the crater's size: its walls shed their spoil, which heaps at repose on the floor.
+const bowl = (x: number, z: number) => -fauld.depth * Math.max(0, 1 - (x * x + z * z) / fauld.radius ** 2);
+const settled = settleSpoil(spoil, bowl, LOW_SPEED_GROUNDS.wetClay.repose);
+const kg = (f: typeof spoil) => f.mass.reduce((a, m) => a + m, 0) * f.cell * f.cell + f.ledger.offGrid;
+console.log(Math.round(spoil.bulk!), settled.ledger.settled > 0, Math.abs(kg(settled) / kg(spoil) - 1) < 1e-9); // 1927 true true
+```
 
 ```ts
 import { CRATER_GROUNDS, craterSize, ejectaSpoil } from '@margoengine/physics/crater';

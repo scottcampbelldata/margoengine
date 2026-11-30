@@ -354,3 +354,67 @@ test('the spoil settles: none rests on ground steeper than its repose, and what 
     (e) => e.code === 'unsupported',
   );
 });
+
+// Spoil heaps no steeper than its repose (KB-SPOIL-HEAP1): settling once sent every steep cell's spoil to the first
+// flatter cell down its way, all of it into that one cell, so a crater wall's foot held a column of spoil tens of metres
+// high in one cell (Fauld: 96,000 kg/m^2, 50 m of loose rock in a 16 m cell), drawn as clumps of clods on the floor.
+// Loose spoil stands no steeper than repose: with its bulk density it now spreads as an apron.
+test('settled spoil heaps no steeper than its repose, mass and fragments kept', () => {
+  const columns = 21,
+    cell = 2,
+    bins = 2,
+    cells = columns * columns,
+    mass = new Float64Array(cells),
+    counts = new Float64Array(cells * bins),
+    launch = new Float64Array(2 * cells).fill(Number.NaN),
+    centre = 10 + 10 * columns;
+  // 40 t/m^2 in the middle cell of flat ground: 20 m of spoil at 2,000 kg/m^3 on a 2 m cell.
+  mass[centre] = 40000;
+  counts[centre * bins] = 300;
+  counts[centre * bins + 1] = 12;
+  launch[2 * centre] = 5;
+  launch[2 * centre + 1] = -3;
+  const field = {
+      columns,
+      rows: columns,
+      cell,
+      origin: [-21, -21],
+      mass,
+      sizes: [0.25, 0.5, 1],
+      counts,
+      launch,
+      ledger: { ejected: 0, coherent: 0, spoil: 40000 * cell * cell, fines: 0, offGrid: 0, fallback: 0 },
+    },
+    repose = LOW_SPEED_GROUNDS.wetClay.repose,
+    flat = () => 0,
+    settled = settleSpoil(field, flat, repose, 2000),
+    depth = (i) => settled.mass[i] / 2000;
+  // No neighbouring pair stands steeper than repose (to the 1 mm tolerance).
+  for (let i = 0; i < cells; i++)
+    for (const [dc, dr] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+      const c = (i % columns) + dc,
+        r = Math.floor(i / columns) + dr;
+      if (c < 0 || c >= columns || r < 0 || r >= columns) continue;
+      const rise = Math.abs(depth(i) - depth(c + r * columns)),
+        run = cell * Math.hypot(dc, dr);
+      assert.ok(rise <= Math.tan(repose) * run + 1.001e-3, `cell ${i}: ${rise} m over ${run} m`);
+    }
+  // The heap fell from 20 m to an apron a few metres high; mass, fragments and the launch point are kept.
+  assert.ok(depth(centre) < 4, `the middle stands ${depth(centre)} m`);
+  const kg = settled.mass.reduce((a, m) => a + m, 0) * cell * cell;
+  assert.ok(Math.abs(kg - 40000 * cell * cell) < 1e-6 * kg && settled.ledger.offGrid === 0);
+  assert.ok(Math.abs(settled.counts.reduce((a, n, k) => a + (k % bins === 0 ? n : 0), 0) - 300) < 1e-9);
+  assert.ok(Math.abs(settled.counts.reduce((a, n, k) => a + (k % bins === 1 ? n : 0), 0) - 12) < 1e-9);
+  for (let i = 0; i < cells; i++)
+    if (settled.mass[i] > 0) assert.ok(Math.abs(settled.launch[2 * i] - 5) < 1e-9 && Math.abs(settled.launch[2 * i + 1] + 3) < 1e-9);
+  assert.ok(settled.ledger.settled > 0, 'the ledger counts what spread');
+  // Without a bulk density the spoil is a thin cover: flat ground keeps it where it lay.
+  assert.equal(settleSpoil(field, flat, repose).mass[centre], 40000);
+  assert.throws(() => settleSpoil(field, flat, repose, 0), (e) => e.code === 'unsupported');
+});
+
+test("ejectaSpoil's field carries its loose bulk density: the ground's over its bulking", () => {
+  const ground = CRATER_GROUNDS.wetSoftRock,
+    field = ejectaSpoil(craterSize(4e6 * TNT, 35, ground), ground, { samples: 1000 });
+  assert.equal(field.bulk, ground.density / ground.bulking);
+});
