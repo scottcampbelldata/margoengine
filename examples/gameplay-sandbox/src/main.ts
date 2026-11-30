@@ -408,6 +408,10 @@ async function boot(): Promise<void> {
     Object.assign(window, {
       sandbox: {
         engine,
+        // The shot tool's time of day (tools/shot shot.page.hour): the hours the sky draws.
+        hour: (hours: number) => {
+          sky.options.hours = hours;
+        },
         stats,
         state,
         actions,

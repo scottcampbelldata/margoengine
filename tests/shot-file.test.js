@@ -877,3 +877,14 @@ test("shot.hour is the page's clock hours, set through shot.page.hour; atHour (-
   assert.equal(atHour(shot({ page: hooked }), 0).shot.id, 'test-shot-at-0000');
   for (const hours of [24, -0.5, Number.NaN]) assert.throws(() => atHour(shot(), hours), /--hour must be/);
 });
+
+// The dev server the shot tool opens serves the repository from its top, so a shot's page must load from there: a
+// page importing `/src/main.ts` (its own Vite root) fails to resolve (examples/gameplay-sandbox before 2026-11-30).
+test("every shot file's page exists and imports nothing from a root-absolute /src/ path", () => {
+  const dir = resolve(root, 'tools/shot/shots');
+  for (const name of readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+    const page = JSON.parse(readFileSync(join(dir, name), 'utf8')).shot.page.path,
+      html = readFileSync(resolve(root, page), 'utf8');
+    assert.doesNotMatch(html, /import\(\s*['"]\/src\/|src=["']\/src\//, `${name}: ${page} imports from /src/`);
+  }
+});

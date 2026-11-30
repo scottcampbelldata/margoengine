@@ -1,0 +1,28 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 0.1,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "voxel-sandbox-hours",
+    "kind": "long",
+    "seed": 1,
+    "seconds": 0.1,
+    "warmup": 90,
+    "probes": {
+      "still": 0
+    },
+    "hour": 12,
+    "page": {
+      "path": "examples/voxel-sandbox/index.html",
+      "query": {
+        "view": "ground"
+      },
+      "css": "body *{visibility:hidden!important}canvas{visibility:visible!important}",
+      "engine": "voxelSandbox.engine",
+      "hour": "voxelSandbox.hour"
+    }
+  }
+}

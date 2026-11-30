@@ -1,0 +1,26 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 0.1,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "windy-meadow-hours",
+    "kind": "long",
+    "seed": 1,
+    "seconds": 0.1,
+    "warmup": 90,
+    "probes": {
+      "still": 0
+    },
+    "hour": 12,
+    "page": {
+      "path": "examples/windy-meadow.html",
+      "css": "body *{visibility:hidden!important}canvas{visibility:visible!important}",
+      "engine": "meadowDemo.stage.engine",
+      "hour": "meadowDemo.hour",
+      "ready": "#viewport[data-ready=\"true\"]"
+    }
+  }
+}

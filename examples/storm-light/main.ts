@@ -662,6 +662,10 @@ masks?.add(boat);
 (window as unknown as Record<string, unknown>).stormLight = {
   engine,
   sky,
+  // The shot tool's time of day (tools/shot shot.page.hour), over the storm slider's own 20.1 to 22.5 hours.
+  hour: (hours: number) => {
+    sky.options.hours = hours;
+  },
   deck,
   water,
   fog,

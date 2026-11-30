@@ -90,7 +90,10 @@ Environment: `MARGO_SHOT_OUT` (the folder that holds the day folders), `MARGO_BR
 - `platform.mjs`: the browser per platform and the output folders.
 - `shots/`: shot files. `storm-light-tour.json` is the Storm Light tour as a camera track; `orrery-dolly.json` an 8 s
   dolly in to the Orrery at one MSAA sample (its glass dome is not byte-repeatable at 4x on NVIDIA);
-  `orrery-orbit.json` a 60 s orbit round it as long-video footage (`kind: "long"`, 1920 x 1080 at 30 fps).
+  `orrery-orbit.json` a 60 s orbit round it as long-video footage (`kind: "long"`, 1920 x 1080 at 30 fps);
+  `windy-meadow-hours.json`, `storm-light-hours.json`, `gameplay-sandbox-hours.json` and `voxel-sandbox-hours.json` a
+  still of each day-and-night page from its own camera, at any time of day with `--stills --hour <h>` (each page gives
+  `engine` and `hour` on its window object).
 - `test/`: `npm run test:shot` (WebGPU) renders `test/scene.html` twice and checks the clock, the seed, that a
   page reading `crypto.getRandomValues` fails the check, and the masks (geometry and depth from the page, sky and
   water worked out by the tool), a mask that differs between renders failing it too, and each probe's view-projection.

@@ -163,6 +163,10 @@ interface Sandbox {
   readonly look: { yaw: number; pitch: number };
   /** The light: sky, shadows, local lights (lighting.ts). */
   scene: SceneLighting;
+  /** The engine (the shot tool's shot.page.engine). */
+  readonly engine: Engine;
+  /** Sets the clock hours, as `?time=` does at load (the shot tool's shot.page.hour). */
+  hour(hours: number): void;
   /** The path-traced photo mode once it has loaded (photo.ts, a dynamic import; P toggles it). */
   readonly photo: PhotoMode | undefined;
   /** Loads the photo mode. */
@@ -943,6 +947,10 @@ async function boot(): Promise<void> {
   });
   const sandbox: Sandbox = {
     ready: false,
+    engine,
+    hour: (value) => {
+      scene.hours = value;
+    },
     get gpuReading() {
       return gpuReading;
     },

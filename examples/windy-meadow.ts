@@ -4,6 +4,7 @@ import { OrbitControls } from '@margoengine/controls';
 import { Bloom } from '@margoengine/post/bloom';
 import { PostStack } from '@margoengine/post/stack';
 import { Tonemap } from '@margoengine/tonemap';
+import { NightVision } from '@margoengine/tonemap/night';
 import { submitPrincipalScene } from '@margoengine/post/scene-fade';
 import { engineRuntime } from '@margoengine/core/extension';
 import { Sky } from '@margoengine/sky/base';
@@ -55,9 +56,11 @@ try {
   // Exposed as a light meter reads the scene, not by a figure set by eye: sky/scenes ExposureMeter reads the light on
   // level ground each frame and sets the tonemap, NIGHT_COMPENSATION (two stops) under it by night, the day-for-night
   // practice, blended in by the sky's night factor so dusk has no step (KB-SKY-NIGHTFLOOR1). The page's exposure slider
-  // is stops from that reading.
+  // is stops from that reading. By night the meter keys NightVision to the light a scene unit stands for, so the moonlit
+  // meadow shows as a dark-adapted eye sees it (rod grey-blue, reds dark) and the day is left as it is.
   const post = new Bloom({ strength: 0.15, threshold: 1.2 }),
-    tonemap = new Tonemap({ curve: 'agx' });
+    nightVision = new NightVision({ fov: () => stage.engine.camera.fov }),
+    tonemap = new Tonemap({ curve: 'agx', extensions: [nightVision] });
   PostStack.attach(stage.engine, [post, tonemap]);
   const sky = Sky.attach(
     stage.engine,
@@ -81,7 +84,7 @@ try {
     },
     { bruneton, clouds, lighting },
   );
-  const meter = ExposureMeter.attach(stage.engine, sky, tonemap, { night: NIGHT_COMPENSATION });
+  const meter = ExposureMeter.attach(stage.engine, sky, tonemap, { night: NIGHT_COMPENSATION, nightVision });
   stage.box({ size: [60, 0.12, 60], position: [0, -0.07, 0], color: '#34451f', roughness: 1 });
   const speed = document.querySelector<HTMLInputElement>('#speed')!,
     strength = document.querySelector<HTMLInputElement>('#strength')!;
@@ -248,6 +251,10 @@ try {
         return meadow;
       },
       readiness,
+      // The shot tool's time of day (tools/shot shot.page.hour): the hours the sky draws.
+      hour: (hours: number) => {
+        sky.options.hours = hours;
+      },
     },
   });
   motion();

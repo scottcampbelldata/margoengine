@@ -1,0 +1,30 @@
+{
+  "format": "margo-cutscene",
+  "version": 1,
+  "duration": 0.1,
+  "tracks": [],
+  "shot": {
+    "format": "margo-shot",
+    "version": 1,
+    "id": "storm-light-hours",
+    "kind": "long",
+    "seed": 1,
+    "seconds": 0.1,
+    "warmup": 90,
+    "probes": {
+      "still": 0
+    },
+    "hour": 12,
+    "page": {
+      "path": "examples/storm-light/index.html",
+      "query": {
+        "tour": 0,
+        "storm": 0.78
+      },
+      "css": "h1,#hint,form,#status,#error{display:none!important}",
+      "engine": "stormLight.engine",
+      "hour": "stormLight.hour",
+      "ready": "#viewport[data-ready=\"true\"]"
+    }
+  }
+}
