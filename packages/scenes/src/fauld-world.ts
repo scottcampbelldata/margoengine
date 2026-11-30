@@ -644,6 +644,22 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       ...(signal ? { signal } : {}),
     });
     disposers.push(() => view.dispose());
+    // The fields worked as they were in November: the ploughed ones in furrows of a plough's turned slice (about 0.35 m)
+    // and the stubble in its drill rows (about 0.18 m), each along the field's longest side (farmland's `furrow`), so a
+    // field seen from a drone reads as worked ground and not one flat patch (spacings a model choice).
+    const { FieldFurrows } = await import('@margoengine/terrain/furrows'),
+      furrows = FieldFurrows.attach(engine, view.terrain, {
+        fields: farm.fields.flatMap((f) =>
+          f.use === 'plough'
+            ? [{ outline: f.outline, furrow: f.furrow, spacing: 0.35, depth: 0.22 }]
+            : f.use === 'stubble'
+              ? [{ outline: f.outline, furrow: f.furrow, spacing: 0.18, depth: 0.12 }]
+              : [],
+        ),
+        origin: [-FAULD_SIZE / 2, -FAULD_SIZE / 2],
+        size: [FAULD_SIZE, FAULD_SIZE],
+      });
+    disposers.push(() => furrows.dispose());
     // The fresh crater of 1944, dug by physics into the filled ground and settled: EARTH-06's crater, its blocks landed
     // on the ground and their secondaries, and the blanket's rays from the landed mass (./fauld-dig.ts). Cameras and
     // props stand on the changed ground.

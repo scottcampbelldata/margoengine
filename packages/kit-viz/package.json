@@ -2467,6 +2467,10 @@
       "types": "./dist/terrain/ground-change.d.ts",
       "import": "./dist/terrain/ground-change.js"
     },
+    "./terrain/furrows": {
+      "types": "./dist/terrain/furrows.d.ts",
+      "import": "./dist/terrain/furrows.js"
+    },
     "./terrain/ground-change-settings": {
       "types": "./dist/terrain/ground-change-settings.d.ts",
       "import": "./dist/terrain/ground-change-settings.js"

@@ -1574,6 +1574,26 @@ Goto et al. 2011 (Marine Geology 290); Abe, Goto and Sugawara 2012 (Sedimentary 
 Volcanology 51); Hulme 1974 (Geophys. J. R. Astr. Soc. 39); Hon et al. 1994 (GSA Bulletin 106); Anderson 1983 (USDA
 INT-305); Alexander 1985 (8th Conf. Fire and Forest Meteorology); Key and Benson 2006 (USDA RMRS-GTR-164-CD).
 
+## Furrowed fields: `@margoengine/terrain/furrows`
+
+`FieldFurrows.attach(engine, terrain, { fields })` stripes each field's ground in the direction it was worked, so a field seen from a drone reads as worked ground and not one flat patch (the terrain's own fine detail fades out by 60 m):
+
+- A field is `{ outline, furrow, spacing, depth }`: its [x, z] outline, the furrows' direction (radians from +x toward +z, as farmland's `Field.furrow` of `margoengine/biomes/farmland` gives it), their spacing (default 0.35 m, a plough's turned slice) and their contrast (default 0.25).
+- The fields are rasterised once into a small texture (`texel`, default 4 m, over `origin` and `size`, default their extent). Its lighting effect lays a raised cosine across the furrows over the terrain's colour.
+- The lands a field was ploughed in show as bands of 40 furrows at half that contrast.
+- Stripes narrower than about four screen pixels fade out, so a far field is its mean colour and never aliases.
+
+It composes with `GroundChange`, `WetGround`, shadows and lights. `rasterise(fields, origin, size, texels)` gives the texture's bytes, and `furrows.at(x, z)` a texel:
+
+```ts
+import {rasterise} from 'margoengine/terrain/furrows';
+
+// A 40 m field furrowed along z, on 4 m texels over 80 m.
+const field = {outline: [[0, 0], [40, 0], [40, 40], [0, 40]] as [number, number][], furrow: Math.PI / 2, depth: 0.2};
+const bytes = rasterise([field], [-20, -20], [80, 80], [20, 20]);
+console.log(bytes.filter((_, k) => k % 4 === 2 && bytes[k] > 0).length); // 100 texels in the field
+```
+
 ## Wet ground where a flood has been: `@margoengine/terrain/wet-ground`
 
 `WetGround.attach(engine, terrain, {record, origin, size})` draws a clipmap `Terrain` darker and glossier wherever a

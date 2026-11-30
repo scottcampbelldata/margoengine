@@ -120,6 +120,10 @@
       "types": "./dist/ground-change.d.ts",
       "import": "./dist/ground-change.js"
     },
+    "./furrows": {
+      "types": "./dist/furrows.d.ts",
+      "import": "./dist/furrows.js"
+    },
     "./ground-change-settings": {
       "types": "./dist/ground-change-settings.d.ts",
       "import": "./dist/ground-change-settings.js"
