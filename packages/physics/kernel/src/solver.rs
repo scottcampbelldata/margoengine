@@ -654,13 +654,33 @@ impl World {
     /// in one substep when the next step made its rows, past the cone friction holds in a substep from 32 substeps on
     /// (KB-PHYS-FINECONE1). Turned with its pose, the lever is where its surface is, as `tally_drift` reads it, so the speed a
     /// row measures is the speed it applies at. It moves no mass, so no energy. A dynamic body's levers stay the step's
-    /// (`refresh_turned_contacts`).
+    /// (`refresh_turned_contacts`), except on a cylinder's or a cone's round side: there the point that touches is not one
+    /// fixed in the body but where the side's circle reaches along the normal (`RoundCore::arm`), and the lever goes with
+    /// it. A cone rolling round its apex sweeps its contact line round the apex at the precession rate; with the step's
+    /// lever, w x r read the base's contact as rising (0.09 m/s at 7.2 rad/s), the rows held up only part of its weight,
+    /// and the push held it 2.4 mm deep while its apex lifted. Following the contact, the load splits along the line as the
+    /// rolling cone's moment balance gives it, to 1.5e-3 of the weight (`a_cone_rolling_round_its_apex_carries_its_load_as_
+    /// the_gyroscopic_couple_shifts_it`). A ball's and a capsule's levers stay the step's, so they keep their bits.
     fn turn_kinematic_levers(&mut self) {
         for i in self.window.pairs.0..self.window.pairs.1 {
             let row = self.uu(SOLVE_PAIRS, i) as usize;
             let (a, b) = self.pair_bodies(row as u32);
-            for (body, arm, anchor) in [(a, CONTACT_ARM_A_X, CONTACT_ANCHOR_A_X), (b, CONTACT_ARM_B_X, CONTACT_ANCHOR_B_X)] {
+            let normal = self.v(PAIR_NORMAL_X, row);
+            for (side, body, arm, anchor) in [(PAIR_A, a, CONTACT_ARM_A_X, CONTACT_ANCHOR_A_X), (PAIR_B, b, CONTACT_ARM_B_X, CONTACT_ANCHOR_B_X)] {
                 let kind = self.flags(body) & KIND;
+                if kind == DYNAMIC {
+                    let Some(core) = self.round_core(self.uu(side, row) as usize) else { continue };
+                    if !core.revolved {
+                        continue;
+                    }
+                    let rotation = self.pose_rotation(body);
+                    let toward = if side == PAIR_A { normal } else { normal.scale(-1.0) };
+                    for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
+                        let at = row * MANIFOLD + k;
+                        self.set_v(arm, at, core.arm(self.v(anchor, at), rotation, toward));
+                    }
+                    continue;
+                }
                 if kind != KINEMATIC_POSITION && kind != KINEMATIC_VELOCITY {
                     continue;
                 }

@@ -505,12 +505,83 @@ fn a_cylinder_rolling_down_a_slope_rides_on_it() {
     // turned with the body, the point rose r (1 - cos) of each substep's turn off the slope, and the gap read that much too
     // wide, so a rolling cylinder sank 0.77 mm into a 0.1 rad slope where it rests 0.23 mm in, and rolled 8e-4 fast. Rolling,
     // it keeps the depth it rests at on a level floor, to a fortieth of it, and rolls at (2/3) g sin(theta). (A cone rolls
-    // round its apex, and the load it moves onto its base as it spins sinks the base: the depth is not a rest depth there.)
+    // round its apex, and on a slope its load moves along its line as it turns: its check is the closed form on a level
+    // floor, `a_cone_rolling_round_its_apex_carries_its_load_as_the_gyroscopic_couple_shifts_it`.)
     let (rest, _) = roll(SHAPE_CYLINDER, 1e-6);
     for theta in [0.1f32, PI / 6.0] {
         let (deepest, acceleration) = roll(SHAPE_CYLINDER, theta);
         let exact = (2.0 / 3.0) * 9.81 * (theta as f64).sin() as f32;
         assert!(deepest > rest * 1.025, "the cylinder sank to {deepest} m on the {theta} rad slope, resting at {rest} m");
         assert!((acceleration / exact - 1.0).abs() < 2e-4, "the cylinder rolls at {acceleration}, not {exact}");
+    }
+}
+
+#[test]
+fn a_cone_rolling_round_its_apex_carries_its_load_as_the_gyroscopic_couple_shifts_it() {
+    // A cone on its side rolling without slip pivots about its apex, its spin w along the line it touches the floor on and
+    // that line turning about the vertical at Omega = w tan(alpha) (alpha its half-angle). Its weight is held up whole, and
+    // the moment about the apex, mg (3/4 H) cos(alpha) - N x_N = -Omega^2 cot(alpha) (I_a cos^2 + I_t sin^2) (the change of
+    // its angular momentum, I_a about the axis and I_t across it, both about the apex), sets where along the line the load
+    // acts: x_N moves toward the base as it spins, until past the line's end the apex lifts (here at Omega 2.64). On the
+    // line's two points, the base takes x_N / l of the load. With the step's lever, a rolling cone's base sank 2.4 mm and its
+    // apex lifted at Omega 1.8; its levers now follow the contact (`turn_kinematic_levers`).
+    let lean = Q::from_rotation_vector(v3(0.0, 0.0, HALF_PI + atan2(0.5, 2.0)));
+    let rotation = [lean.x, lean.y, lean.z, lean.w];
+    let rest = -lean.rotate(v3(0.0, 1.0, 0.0)).y;
+    let alpha = atan2(0.5, 2.0) as f64;
+    let (mass, gravity) = (PI as f64 * 0.25 * 2.0 / 3.0, 9.81f64);
+    let (axial, across) = (0.3 * mass * 0.25, 0.6 * mass * 4.0 + 0.15 * mass * 0.25);
+    let line = 4.25f64.sqrt();
+    for omega in [0.0f64, 1.0, 1.8, 2.3] {
+        let mut w = World::new(4, 4).unwrap();
+        let ground = w.add_body(FIXED).unwrap();
+        let floor = w.add_collider(ground, SHAPE_BOX, [20.0, 0.5, 20.0], [0.0, -0.5, 0.0], ID, 0.0).unwrap();
+        let body = w.add_body(DYNAMIC).unwrap();
+        let cone = w.add_collider(body, SHAPE_CONE, [0.5, 1.0, 0.0], [0.0; 3], rotation, 1.0).unwrap();
+        // Friction enough to hold the base on its circle (the centripetal pull is 0.8 of the weight at Omega 2.3).
+        w.set_s(COLLIDER_FRICTION, floor as usize, 2.0);
+        w.set_s(COLLIDER_FRICTION, cone as usize, 2.0);
+        w.set_pose(body, v3(0.0, rest, 0.0), Q::IDENTITY, false);
+        w.set_u(FLAGS, body as usize, w.flags(body as usize) & !CAN_SLEEP);
+        let at = body as usize;
+        let apex = lean.rotate(v3(0.0, 1.0, 0.0)).add(v3(0.0, rest, 0.0));
+        let axis = lean.rotate(v3(0.0, -1.0, 0.0));
+        let along = v3(axis.x, 0.0, axis.z);
+        let along = along.scale(1.0 / sqrt(along.dot(along)));
+        let spin = along.scale((omega / alpha.tan()) as f32);
+        w.set_v(ANGULAR_X, at, spin);
+        w.set_v(LINEAR_X, at, spin.cross(axis.scale(1.5)));
+        let substeps = w.header().substeps as f64;
+        let (mut near, mut far, mut steps, mut highest) = (0.0f64, 0.0f64, 0, f32::MIN);
+        for step in 0..180 {
+            w.step(DT);
+            if step < 60 {
+                continue;
+            }
+            let (p, q) = (w.v(POSITION_X, at), w.q(ROTATION_X, at));
+            let tip = p.add(q.mul(lean).rotate(v3(0.0, 1.0, 0.0)));
+            highest = highest.max(tip.y);
+            for r in 0..w.header().pair_rows as usize {
+                if w.uu(PAIR_A, r) == margoengine_physics_kernel::world::NONE {
+                    continue;
+                }
+                for k in 0..w.uu(PAIR_CONTACTS, r) as usize {
+                    let c = r * MANIFOLD + k;
+                    // The last substep's impulse over the substep: the force the point holds.
+                    let force = w.s(CONTACT_NORMAL_IMPULSE, c) as f64 * substeps / DT as f64;
+                    let x = w.v(CONTACT_X, c);
+                    if (x.x - tip.x) * (x.x - tip.x) + (x.z - tip.z) * (x.z - tip.z) < 1.0 { near += force } else { far += force }
+                }
+            }
+            steps += 1;
+        }
+        let (near, far) = (near / steps as f64, far / steps as f64);
+        let (c, s) = (alpha.cos(), alpha.sin());
+        let lever = 1.5 * c + omega * omega * (c / s) * (axial * c * c + across * s * s) / (mass * gravity);
+        let weight = mass * gravity;
+        println!("Omega {omega}: base share {} against {}, held {} of {weight} N, apex up to {highest:e} m", far / (near + far), lever / line, near + far);
+        assert!((near + far - weight).abs() < 1e-3 * weight, "at Omega {omega} the floor holds {} N of {weight}", near + far);
+        assert!((far / (near + far) - lever / line).abs() < 2e-3, "at Omega {omega} the base takes {} where the moment balance gives {}", far / (near + far), lever / line);
+        assert!(highest < 0.0, "at Omega {omega} the apex lifted {highest} m off the floor");
     }
 }
