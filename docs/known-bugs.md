@@ -1456,6 +1456,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Ruling (lane manager, 2026-11-29):** the target stays until a measured weathered spectrum exists; a fresh hand
   specimen is not the surface the film shows, so none of the fresh samples replaces it. Under the corrected sun the
   hero boulders read red over blue 1.30 (opening still). Open until such a spectrum is found.
+- **Searched 2026-11-29 (lane E), none found:** the ECOSTRESS library's whole igneous felsic list (its search endpoint,
+  `ecospeclib_list`) holds granites Granite_H1, H2, H3, H5 (JHU, solid and fine) and the JPL Ward samples, all hand
+  specimens from Ward's or the Smithsonian; their ancillary records (`*.jhu.becknic.ancillary.txt`) give petrography
+  and chemistry with no weathered or coated surface. Studies of weathered and lichen-grown granite give spectra in
+  figures only: Watson 1971, "Spectral reflectance and photometric properties of selected rocks", Remote Sensing of
+  Environment 2:95-100 (https://pubs.usgs.gov/publication/70010345); Ager and Milton 1987, "Spectral reflectance of
+  lichens and their effects on the reflectance of rock substrates", Geophysics 52(7):898-906 (granite masked at 60 to
+  80 percent lichen cover); Rollin, Milton and Roche 1994 (above). The USGS splib07 data release (CC0,
+  https://doi.org/10.5066/F7RR1WDJ) lists rock coatings, not yet searched sample by sample. Still open.
 
 ### Fixed 2026-11-29: two physics measurement scripts started a bare python, so the find-python check was red on main (KB-PHYS-BAREPYTHON1, HYDRO-01, SEA-04, physics scripts)
 
