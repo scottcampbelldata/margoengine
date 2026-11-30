@@ -325,11 +325,28 @@ const REAL = {
     };
   },
   // The gypsum where the physics lands it, in a field: the nearest white block of about a tonne (0.7 to 1.3 m: a tonne
-  // of gypsum at 2,300 kg/m^3 is a 0.94 m sphere) with no other block within 15 m that a camera at eye height 6 of its widths off (over the rim of the pit it dug) can see clear of the others: no other block
-  // within its own half width and a metre of the sight line or of the camera. The side is the first clear one turning
-  // from the crater's.
+  // of gypsum at 2,300 kg/m^3 is a 0.94 m sphere) with no other block within 15 m, that a camera at eye height 4 of its
+  // widths off, on the rim of the pit it dug, sees over the dug ground and clear of the others: no other block within its
+  // own half width and a metre of the sight line or of the camera. The side is the first clear one turning from the
+  // crater's.
   fr065: async () => {
     const d = await dig(),
+      ground = (await sight('1944')).ground,
+      // The block's upper half seen from the eye over the dug ground: a block lies in the pit it dug (two to four times
+      // its size), and a pit rim between them would make the sight search lift the camera off the field.
+      seen = (camera, block) => {
+        const eye = [camera[0], ground(camera[0], camera[1]) + 1.7, camera[1]],
+          at = [block.at[0], ground(block.at[0], block.at[1]) + 0.25 * block.diameter, block.at[1]],
+          length = Math.hypot(at[0] - eye[0], at[2] - eye[2]);
+        for (let i = 1; i < 64; i++) {
+          const t = i / 64;
+          if ((1 - t) * length < block.diameter / 2) break;
+          const x = eye[0] + t * (at[0] - eye[0]),
+            z = eye[2] + t * (at[2] - eye[2]);
+          if (eye[1] + t * (at[1] - eye[1]) < ground(x, z) + 0.05) return false;
+        }
+        return true;
+      },
       [cx, cz] = d.event.center,
       gap = (p, a, b) => {
         // Distance from point p to the segment a-b, in the ground plane.
@@ -353,7 +370,9 @@ const REAL = {
         .sort((a, b) => Math.hypot(a.at[0] - cx, a.at[1] - cz) - Math.hypot(b.at[0] - cx, b.at[1] - cz));
     for (const block of blocks) {
       const out = Math.atan2(block.at[1] - cz, block.at[0] - cx),
-        dist = 6 * block.diameter;
+        // On the rim of the pit the block dug (two to four times its size), four of its widths off: from farther out
+        // the rim hides it from eye height.
+        dist = 4 * block.diameter;
       for (let k = 0; k < 12; k++) {
         const bearing = out + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * (Math.PI / 6),
           camera = [block.at[0] + dist * Math.cos(bearing), block.at[1] + dist * Math.sin(bearing)];
@@ -363,13 +382,13 @@ const REAL = {
             (gap(o.at, camera, block.at) > o.diameter / 2 + 1 &&
               Math.hypot(o.at[0] - camera[0], o.at[1] - camera[1]) > o.diameter / 2 + 1),
         );
-        if (clear)
+        if (clear && seen(camera, block))
           return {
             target: [block.at[0], block.at[1]],
-            // From a low eye on the block's far side from the crater, looking back over it: aimed a third of the 28 mm
-            // lens's half height (tan 7/28 over 3) below the eye at the block's distance, so the level horizon, the
-            // crater wall and the sky over it, crosses the frame's upper third and the block sits in its lower half.
-            aim: 1.7 - (dist * (7 / 28)) / 3,
+            // From eye height on the rim, looking down into the pit over the block: aimed a third of the 28 mm lens's
+            // half height (tan 7/28 over 3) above the block's middle, so the block sits in the frame's lower third and
+            // the pit's far wall and rim fill the rest (the horizon is above the frame from the rim's height).
+            aim: 0.25 * block.diameter + (dist * (7 / 28)) / 3,
             bearing,
             dist,
             up: 1.7,
@@ -377,7 +396,9 @@ const REAL = {
           };
       }
     }
-    throw new Error('fr065: no gypsum block of about a tonne stands clear of the others; widen the search.');
+    throw new Error(
+      'fr065: no gypsum block of about a tonne stands clear of the others and out of its pit from eye height; widen the search.',
+    );
   },
 };
 // --only=fr062,fr065 writes those rows alone and keeps the other rows' records.

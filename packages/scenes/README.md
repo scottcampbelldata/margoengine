@@ -311,9 +311,10 @@ hollow today (`era: 'today'`) stamped into the terrain from its model's heights.
 to rest, half buried: one in five the store's white gypsum (`fauldGypsum`), drawn with the library's four gypsum blocks
 scaled to each (white alabaster with thin marl partings, baked onto them by
 `examples/assets/blender-library/fauld/bake_gypsum.py`), the rest red-brown mudstone as rock_07's rough variant. The
-spoil's clods are five baked lumps of wet marl (`examples/assets/blender-library/fauld/bake_clods.py`: a displaced
-lump with crumbled edges and pitted faces, baked to base colour, normal and roughness maps on about two thousand
-triangles), dealt round in turn and tinted by the ground each was thrown from. `FAULD_ROCK_MODELS` names every rock
+spoil's clods are twelve angular lumps of broken Mercia Mudstone (`examples/assets/blender-library/fauld/bake_marl.py`:
+a block cut by seven to eleven fracture planes, flattened along its bedding by a random share, its faces pitted and
+crumbled, with faint bedding bands and pale reduction spots, baked to base colour, normal and roughness maps on about two
+thousand triangles), dealt round in turn and tinted by the ground each was thrown from. `FAULD_ROCK_MODELS` names every rock
 model, and `fauldRequireTextured` refuses one whose primitives lack a base colour or normal map, so no block or clod
 draws as a bare slab. A short screen-space contact shadow (`ContactShadows` of `@margoengine/post`, half a metre toward
 the sun) seats them on the ground where the shadow map's texels miss the last centimetres. In 1944 the clipmap has

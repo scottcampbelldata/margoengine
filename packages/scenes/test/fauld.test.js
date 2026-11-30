@@ -526,7 +526,8 @@ test('regression: every block and clod the 1944 places draw is a textured mesh w
   assert.ok(models.mudstone.endsWith('rock_07_mudstone.gltf'));
   assert.equal(models.gypsum.length, 4);
   assert.ok(models.gypsum.every((f) => f.endsWith('_textured.gltf')));
-  assert.equal(models.clods.length, 5);
+  // At least twelve angular broken-marl shapes, so the spoil does not read as a few repeated lumps.
+  assert.ok(models.clods.length >= 12 && models.clods.every((f) => /marl\/marl_\d+\.gltf$/.test(f)));
   assert.ok(
     ![models.mudstone, ...models.gypsum, ...models.clods].includes('margo-library/fauld/crater/crater_gypsum_1.gltf'),
   );

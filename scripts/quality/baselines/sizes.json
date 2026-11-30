@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25561882,
+  "total": 25562374,
   "history": [
     {
       "date": "2026-10-24",
@@ -17584,6 +17584,24 @@
       "commit": "HEAD",
       "reason": "humans/eye-region 7,735 to 8,083 B gzip budget, measured 7,665 to 7,827 B: eyeRegionFov (the field of view that keeps a wide frame on the skin sheet, moved from the demo into the package), the lower lid falling away from its lash line and the lashes' shaft taper. Ceiling measured + 256 B. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 20,734 to 20,877 B gzip budget: the twelve broken-marl clods (5 to 6 B: the model list and the measured albedo) on top of b616c4881c's contact shadow that weighs the light it blocks, which main already measured at 20,871, 13,794 and 13,712 B against these budgets (budgets measured on the rebased tree, this Mac). A split would put a few bytes of the scene's own wiring behind another import(). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 13,625 to 13,800 B gzip budget: the twelve broken-marl clods (5 to 6 B: the model list and the measured albedo) on top of b616c4881c's contact shadow that weighs the light it blocks, which main already measured at 20,871, 13,794 and 13,712 B against these budgets (budgets measured on the rebased tree, this Mac). A split would put a few bytes of the scene's own wiring behind another import(). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 13,543 to 13,717 B gzip budget: the twelve broken-marl clods (5 to 6 B: the model list and the measured albedo) on top of b616c4881c's contact shadow that weighs the light it blocks, which main already measured at 20,871, 13,794 and 13,712 B against these budgets (budgets measured on the rebased tree, this Mac). A split would put a few bytes of the scene's own wiring behind another import(). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18830,9 +18848,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 20734,
-    "@margoengine/scenes/fauld-countryside": 13625,
-    "@margoengine/scenes/fauld-crater": 13543,
+    "@margoengine/scenes/fauld-blast": 20877,
+    "@margoengine/scenes/fauld-countryside": 13800,
+    "@margoengine/scenes/fauld-crater": 13717,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,

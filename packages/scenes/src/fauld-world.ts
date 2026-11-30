@@ -421,12 +421,12 @@ function dustFootprint(mass: readonly number[], columns: number, rows: number): 
 /**
  * The models the 1944 places draw the blast's rock with, under the asset library: the thrown mudstone (rock_07's rough
  * variant, examples/assets/blender-library/fauld/rough_rock.py), the store's gypsum (bake_gypsum.py) and the spoil's clods
- * of wet marl (bake_clods.py). Each is a textured mesh with a normal map; `fauldRequireTextured` refuses one that is not.
+ * of broken marl (bake_marl.py). Each is a textured mesh with a normal map; `fauldRequireTextured` refuses one that is not.
  */
 export const FAULD_ROCK_MODELS = Object.freeze({
   mudstone: 'big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf',
   gypsum: Object.freeze([1, 2, 3, 4].map((n) => `margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
-  clods: Object.freeze([1, 2, 3, 4, 5].map((n) => `margo-library/fauld/clods/clod_${n}.gltf`)),
+  clods: Object.freeze(Array.from({ length: 12 }, (_, i) => `margo-library/fauld/marl/marl_${i + 1}.gltf`)),
 });
 
 /**
@@ -852,8 +852,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       if (dig.spoil) {
         // The clods are the ground they were thrown from: its cover's colour where each cell's spoil left it (the cut
         // soil the crater event lays over its bowl, GroundChange's `soil`), the red-brown mudstone where it has none.
-        // The clods are five baked lumps of wet marl (bake_clods.py), light and nearly neutral so the tint reads true (their
-        // base colour's mean, about 0.9, is divided back out), dealt round in turn.
+        // The clods are twelve baked angular lumps of broken marl (bake_marl.py), light and nearly neutral so the tint
+        // reads true (their base colour's mean, `albedo` below, is divided back out), dealt round in turn.
         const [{ drawSpoil }, ...variants] = await Promise.all([
             import('@margoengine/vfx/debris'),
             ...FAULD_ROCK_MODELS.clods.map(open),
@@ -882,12 +882,13 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           },
           soil = change.look.soil,
           mudstone = [0.36, 0.2, 0.14],
-          albedo = 0.9;
+          // The marl's base colour, measured over its maps' painted texels: 0.855 in sRGB, 0.70 linear.
+          albedo = 0.7;
         const spoil = dig.spoil,
           draw = (camera?: readonly [number, number, number]) =>
             drawSpoil(clods, spoil, {
               height,
-              meshSize: 1.1,
+              meshSize: 1,
               color: (x, z) => {
                 const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));
                 return [0, 1, 2].map((j) => Math.min(1, (share * soil[j]! + (1 - share) * mudstone[j]!) / albedo));
