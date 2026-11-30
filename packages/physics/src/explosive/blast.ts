@@ -573,28 +573,31 @@ function maxTurning(M: number): [number, number] {
 }
 
 /**
- * The weak oblique shock's angle at upstream Mach M turning the flow by theta (at most `maxTurning`'s), in closed form: the
- * middle root x = sin^2(beta) of NACA Report 1135's cubic (equation 150), x^3 + b x^2 + c x + d = 0 with b = -(M^2 + 2) / M^2
- * - g sin^2(theta), c = (2 M^2 + 1) / M^4 + ((g + 1)^2 / 4 + (g - 1) / M^2) sin^2(theta), d = -cos^2(theta) / M^4, by the
- * trigonometric solution of its three real roots (the least is the shock that would lower the entropy, the greatest the
- * strong shock).
+ * The weak oblique shock's angle at upstream Mach M turning the flow by theta (at most `maxTurning`'s): the least shock
+ * angle whose turning is theta, found by its normal Mach number n = M sin(beta) between 1 (no turning) and the steepest
+ * turning's, where the turning rises with n. The theta-beta-M relation (NACA Report 1135, equation 138) written in n,
+ * tan(theta) = 2 M cos(beta) (n^2 - 1) / (n ((g + 1) M^2 - 2 n^2 + 2)), cos(beta) = sqrt(1 - n^2 / M^2), holds its
+ * precision at any shock angle: near normal incidence the reflected shock's M is in the millions and its angle a
+ * millionth of a radian, where the cubic in sin^2(beta) (equation 150) rounded its root away.
  */
 function weakShock(M: number, theta: number): number {
   const m2 = M * M,
-    st = sin(theta),
-    s2 = st * st,
-    b = -(m2 + 2) / m2 - 1.4 * s2,
-    c = (2 * m2 + 1) / (m2 * m2) + (1.44 + 0.4 / m2) * s2,
-    d = -(1 - s2) / (m2 * m2),
-    // x = y - b / 3: y^3 + p y + q = 0.
-    p = c - (b * b) / 3,
-    q = (2 * b * b * b) / 27 - (b * c) / 3 + d,
-    r = Math.sqrt(Math.max(0, -p / 3)),
-    k = r > 0 ? Math.min(1, Math.max(-1, -q / (2 * r * r * r))) : 0,
-    phi = atan2(Math.sqrt(1 - k * k), k) / 3,
-    // The three roots 2 r cos(phi - 2 pi j / 3) - b / 3, j = 0, 1, 2, phi in [0, pi / 3]: j = 0 the greatest, j = 1 the middle.
-    x = Math.min(1, Math.max(0, 2 * r * cos(phi - (2 * Math.PI) / 3) - b / 3));
-  return atan2(Math.sqrt(x), Math.sqrt(1 - x));
+    s2 = (0.6 * m2 - 1 + Math.sqrt(2.4 * (0.15 * m2 * m2 + 0.2 * m2 + 1))) / (1.4 * m2),
+    turnAt = (n: number) => {
+      const c = Math.sqrt(Math.max(0, 1 - (n * n) / m2));
+      return atan((2 * M * c * (n * n - 1)) / (n * (2.4 * m2 - 2 * n * n + 2)));
+    };
+  let lo = 1,
+    hi = M * Math.sqrt(s2);
+  if (!(theta > 0)) hi = 1;
+  else
+    for (let i = 0; i < 64; i++) {
+      const mid = 0.5 * (lo + hi);
+      if (turnAt(mid) < theta) lo = mid;
+      else hi = mid;
+    }
+  const x = Math.min(1, hi / M);
+  return atan2(x, Math.sqrt(1 - x * x));
 }
 
 /**

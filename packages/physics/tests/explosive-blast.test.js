@@ -533,3 +533,16 @@ test('the Mach stem: no stem before the transition, its height grows with range 
   close(triplePointHeight(4.184e6, 1.59, 6), 0.97, 'triple point', 1e-9);
   assert.throws(() => triplePointHeight(0, 1, 1), coded);
 });
+
+test('regression: the reflection coefficient is smooth at near-normal incidence, a millionth of a radian off square', () => {
+  // Two-shock theory solved the reflected shock by a cubic in sin^2(beta) whose root, near normal incidence, is a
+  // millionth of the others and was rounded away: 1.34 at 3.5e-6 rad and 182 at 1e-5 against 2.69 square on, so a face a
+  // hair off square to the blast (a wall sinking 0.07 mm) took a load ten thousand times too large.
+  for (const p of [2e3, 3e4, 9e4, 1.5e5]) {
+    const square = reflectionCoefficient(p, 0);
+    for (const alpha of [1e-7, 1e-6, 3.5e-6, 1e-5, 3e-5, 1e-4, 1e-3]) {
+      const c = reflectionCoefficient(p, alpha);
+      assert.ok(Math.abs(c / square - 1) < 1e-5, `${p} Pa at ${alpha} rad: ${c} against ${square} square on`);
+    }
+  }
+});
