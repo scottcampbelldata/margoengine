@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Imposter } from '@margoengine/lod';
 import { TexturedScatter } from '../dist/textured.js';
+import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { parseGLTF } from '../../gltf/dist/model-entry.js';
 import { Engine, TransformStore } from '../../core/dist/extension.js';
 import { mockGPU } from '../../../examples/package-benchmarks/proofs/gpu-recorder.js';
@@ -217,4 +218,36 @@ test('lod: false and fewer copies than minCount draw every copy whole', async ()
   imposter.dispose();
   model.dispose();
   engine.dispose();
+});
+
+test('the imposter bakes one plant: the model own instances in its pose, never the scatter rows (KB-SCATTER-LODBAKEPOSE1)', async () => {
+  const { engine, model, imposter } = await fixture();
+  const primitive = model.primitives[0],
+    own = new PBRInstances(2);
+  own.setMatrixAt(1, placement(0.5, 0));
+  primitive.instances = own;
+  const bake = Imposter.bake;
+  let posed;
+  Imposter.bake = (e, m, options) => {
+    options.pose();
+    posed = primitive.instances;
+    return imposter;
+  };
+  try {
+    const scatter = TexturedScatter.attach(engine, model, grid(20), { lod: { pixels: 64 } });
+    assert.equal(primitive.instances.count, 800, 'two embedded copies under each of 400 placements');
+    await loaded(scatter);
+    const [select] = passesOf(scatter);
+    select.execute(context(engine, [0, 1.5, -2]).c);
+    await scatter.ready;
+    assert.equal(posed, own, 'the bake sees the plant with its own two copies');
+    assert.equal(primitive.instances, scatter.lod.near[0], 'the near rows are back after the bake');
+    scatter.dispose();
+    assert.equal(primitive.instances, own);
+  } finally {
+    Imposter.bake = bake;
+    imposter.dispose();
+    model.dispose();
+    engine.dispose();
+  }
 });

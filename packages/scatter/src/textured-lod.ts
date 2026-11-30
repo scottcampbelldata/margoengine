@@ -269,16 +269,24 @@ ${fadeCode}${lodBandCode}${rowBandCode}${code}`;
     if (this.rows) this.device!.queue.writeBuffer(this.rows, index * 64, this.host.matrices, index * 16, 16);
   }
 
-  /** Bakes the imposter (its pose: the model's own instances, no fade) and puts the LOD back. True once it can draw. */
+  /**
+   * Bakes the imposter and puts the scatter back. The bake's pose is one plant: the model's own instances of each part
+   * (none: the part once), no fade; never the scatter's rows, which would put the whole field in every view
+   * (KB-SCATTER-LODBAKEPOSE1). True once it can draw.
+   */
   private bake(): boolean {
     const host = this.host,
-      pose = () => this.detach();
+      pose = () => {
+        this.detach();
+        for (const part of host.parts) part.primitive.instances = part.original;
+      };
     if (!this.imposter) {
       const given = this.options.imposter as ImposterOptions | undefined;
       this.imposter = Imposter.bake(host.engine, host.model, { foliage: this.foliage(), ...given, pose });
     }
     const ok = this.imposter.ready();
     if (this.active) this.attach();
+    else this.detach();
     return ok;
   }
 
