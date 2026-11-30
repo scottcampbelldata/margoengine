@@ -87,7 +87,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the first update after construction or `resetTime` takes the target, wetness and snow cover as they are;
   the fades ease only later changes. Regression: `packages/sky/test/weather.test.js` (KB-SKY-WEATHERSTART1).
 
-### Open 2026-11-30: a snow squall under a closed deck at night draws as an even darkening of the sky, not a hanging curtain (KB-SKY-SQUALLEDGE1, sky and weather; found by the Fitzgerald film lane, fz007)
+### Fixed 2026-11-30: a snow squall under a closed deck at night drew as an even darkening of the sky, not a hanging curtain (KB-SKY-SQUALLEDGE1, sky and weather; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` shot fz007 with the page's fog turned off, rendered with and without the deck's three
   snow cells (1.5 to 6 km out, 250 to 600 m radius, 2 to 3 mm/h): the Weber contrast of the shafts against the sky with
@@ -100,10 +100,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (KB-SKY-SHAFTMOON1, fixed, column contrast -0.25 to -0.09 before and -0.24 to -0.10 after: a 97% deck passes 3% of the
   moon as a beam) and the streaks' frame (KB-SKY-SHAFTFIBRE1, fixed, the same numbers: a 1 to 5 km ray crosses many
   hanging streaks and averages them out).
-- **Fix (not done):** a cell footprint with an edge, from radar cell climatology (for example the HYCELL model of Feral,
-  Sauvageot, Castanet and Lemorton 2003, J. Appl. Meteor. 42, a Gaussian core with an exponential edge cut at a
-  threshold rate), in `@margoengine/weather` `PrecipitationField` and the sky's rain march together, with its CPU twin
-  test and a frame showing the curtain's edge.
+- **Fix:** rain cells take HYCELL's hybrid footprint (Feral, Sauvageot, Castanet and Lemorton 2003, Radio Sci. 38(3)
+  1056, read through Lemos's Politecnico di Milano thesis, section 1.3): `core`, a Gaussian core's 1/e radius joined
+  to the exponential edge with the same value and slope at r1 = core^2 / (2 radius), and `edge`, the threshold rate
+  under which the cell has no rain. `@margoengine/weather` `rainCellRate` (used by `PrecipitationField`) and the sky's
+  `cloudCellRate`, its WGSL twin in the rain march, compute the same profile; both default to the old exponential
+  mound. Regression: `packages/weather/tests/precipitation.test.js` and `packages/sky/test/rain-shafts.test.js`
+  (KB-SKY-SQUALLEDGE1 tests).
 
 ### Fixed 2026-11-30: rain and snow shafts drew their fall streaks fixed to the ground, flat bands in a gale (KB-SKY-SHAFTFIBRE1, sky)
 

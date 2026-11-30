@@ -668,6 +668,16 @@ console.log(deck.velocity.map((v) => v.toFixed(1))); // ['10.2', '-4.7', '0.0']:
 console.log(rainFallSpeed(0.002).toFixed(2)); // 6.24 m/s for a 2 mm drop at sea level
 ```
 
+A cell with `core` and `edge` takes the hybrid footprint of HYCELL (Feral, Sauvageot, Castanet and Lemorton 2003, Radio Sci. 38(3) 1056): a Gaussian core of 1/e radius `core` (m) near its peak, joined with the same value and slope to the exponential edge of e-fold `radius`, and no rain at all where the rate falls under `edge` (mm/h, the radar contour that bounds a cell). Without them a cell is the plain exponential mound, whose tail never ends: several of them fill a whole view with thin rain or snow, so a squall line reads as an even veil instead of curtains with clear air between. `rainCellRate(distance, rate, radius, core?, edge?)` gives the profile.
+
+```ts
+import {PrecipitationField, rainCellRate} from '@margoengine/weather/precipitation';
+
+const squall = new PrecipitationField({cells: [{centre: [0, 0], radius: 250, rate: 3, core: 250, edge: 1}], rate: 0});
+console.log(squall.sample(0, 2, 0, 0).rate.toFixed(2), squall.sample(600, 2, 0, 0).rate.toFixed(2)); // 3.00 0.00
+console.log(rainCellRate(200, 3, 250, 250, 1).toFixed(2), rainCellRate(400, 3, 250).toFixed(2)); // 1.73 0.61 (no edge)
+```
+
 `rainFallSpeed(d, air?)`, `snowFallSpeed`, `graupelFallSpeed` and `hailFallSpeed(d, air?, density?)` give one particle's terminal speed (size in m, `air` as `{density, temperature, gravity}`, default the sea-level standard atmosphere), `largestRaindrop(air?)` the largest stable drop (7.2 mm at sea level), and `snowFraction(T)` the share of snow at a temperature. Bulk moments use 64 quadrature sizes for each species. Variable source transport uses 192 midpoint rays per active species and reconstructs the local exponential from its arrived mass rate. Use a coarse grid for a map of the field. A failed source or wind sample leaves a supplied output at its last accepted value.
 
 For individual rain trajectories, pass `rainSphere` to the optional falling solver. Diameter is the volume-equivalent size in metres and restitution defaults to zero. The solver uses the same liquid density and terminal speed as the field. It publishes accepted positions and sizes for rendering and contact coupling.

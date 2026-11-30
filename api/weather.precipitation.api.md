@@ -48,6 +48,8 @@ export interface RainCell {
     radius: number;
     rate: number;
     velocity?: readonly [number, number];
+    core?: number;
+    edge?: number;
 }
 
 export interface RainSource {
@@ -78,6 +80,8 @@ export function graupelFallSpeed(diameter: number, air?: FallingAir): number;
 export function hailFallSpeed(diameter: number, air?: FallingAir, density?: number): number;
 
 export function largestRaindrop(air?: FallingAir): number;
+
+export function rainCellRate(distance: number, rate: number, radius: number, core?: number, edge?: number): number;
 
 export function rainFallSpeed(diameter: number, air?: FallingAir): number;
 

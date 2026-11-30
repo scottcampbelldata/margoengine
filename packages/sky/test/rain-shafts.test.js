@@ -194,3 +194,41 @@ test('a shaft scatters the beam through the gaps of the deck forward, the diffus
   const closed = { ...o, coverage: 1 };
   assert.equal(cloudShaftLight(closed, moon, moon, 0.5), cloudShaftLight(closed, [0, 0, 1], moon, 0.5));
 });
+
+// KB-SKY-SQUALLEDGE1: three snow cells under a closed deck (the Fitzgerald's fz007: 250 to 600 m e-folds, 2 to 3 mm/h,
+// 1.5 to 6 km out) drew as an even darkening, as each exponential mound's tail never ends: a 5 km ray through the lake
+// between them still crossed an optical depth near 1 of snow (3.912 R / 800 per metre). HYCELL's cells (Feral et al.
+// 2003) end at a threshold rate: with a 1 mm/h edge the same ray is clear between the curtains and each curtain keeps
+// its heavy core, so the squall reads as hanging curtains with edges.
+test('HYCELL cells end at their edge rate, so the lake between snow squalls stays clear (KB-SKY-SQUALLEDGE1)', () => {
+  const cells = (shape) =>
+      [
+        [1500, -500, 250, 3],
+        [3500, 1200, 400, 2.5],
+        [6000, -2200, 600, 2],
+      ].map(([x, z, radius, rate]) => ({ x, z, radius, rate, ...shape })),
+    options = (shape) => ({ bottom: 420, top: 2400, wind: [0, 0], rain: { precipitation: 'snow', cells: cells(shape) } }),
+    // optical depth of snow along a level ray 5 m up from the origin toward +x, offset sideways by `side`
+    depth = (o, side) => {
+      let tau = 0;
+      for (let x = 0; x < 8000; x += 5) tau += ((3.912 * cloudRainRate(o, x, 5, side)) / 800) * 5;
+      return tau;
+    },
+    old = options({}),
+    hycell = options({ core: 300, edge: 1 });
+  // a ray between the first and third curtains (800 m and 900 m from their centres)
+  assert.ok(depth(old, -1300) > 0.5, `${depth(old, -1300)}`);
+  assert.equal(depth(hycell, -1300), 0);
+  // through the first curtain: still a heavy squall
+  assert.ok(depth(hycell, -500) > 3);
+  // the core is flat on top and meets the edge smoothly, and the edge is a step to nothing
+  const at = (d) => cloudRainBase(hycell, 1500 + d, -500);
+  assert.ok(Math.abs(at(0) - 3) < 1e-6 && at(50) > 2.9);
+  const r1 = 300 ** 2 / (2 * 250),
+    slope = (d) => (at(d + 0.01) - at(d - 0.01)) / 0.02;
+  assert.ok(Math.abs(slope(r1 - 0.5) / slope(r1 + 0.5) - 1) < 0.01);
+  // the edge: 3 exp(-r1^2 / g^2 - (r - r1) / a) falls to 1 mm/h at r1 + a (ln 3 - r1^2 / g^2), 365 m
+  const edgeAt = r1 + 250 * (Math.log(3) - (r1 * r1) / 300 ** 2);
+  assert.ok(at(edgeAt - 1) > 0.99 && at(edgeAt + 1) === 0);
+  assert.throws(() => new VolumetricClouds({ rain: { cells: [{ x: 0, z: 0, radius: 100, rate: 1, edge: -1 }] } }), /edge/);
+});

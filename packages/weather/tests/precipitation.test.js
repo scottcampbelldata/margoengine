@@ -11,6 +11,7 @@ import {
   hailFallSpeed,
   largestRaindrop,
   PrecipitationField,
+  rainCellRate,
   rainFallSpeed,
   snowFallSpeed,
   snowFraction,
@@ -322,4 +323,22 @@ test('settings out of range are refused with what to pass', () => {
   assert.throws(() => new PrecipitationField({ cells: [{ centre: [0], radius: 1, rate: 1 }] }), /two finite numbers/);
   assert.throws(() => rainFallSpeed(0), /above 0/);
   assert.throws(() => hailFallSpeed(0.01, undefined, 1000), /917/);
+});
+
+// KB-SKY-SQUALLEDGE1: a rain cell with HYCELL's core and edge (Feral et al. 2003) peaks at its rate, falls smoothly
+// through its Gaussian core into its exponential edge with the same slope, and drops nothing under its edge rate; a
+// plain cell keeps its exponential mound.
+test('a HYCELL rain cell has a Gaussian core, an exponential edge and no rain under its threshold', () => {
+  const field = (cell) => new PrecipitationField({ rate: 0, cells: [{ centre: [0, 0], radius: 250, rate: 3, ...cell }] });
+  const plain = field({}),
+    hycell = field({ core: 300, edge: 1 });
+  assert.ok(Math.abs(plain.sourceRate(500, 0, 0) - 3 * Math.exp(-2)) < 1e-9);
+  assert.ok(Math.abs(hycell.sourceRate(0, 0, 0) - 3) < 1e-9);
+  assert.ok(Math.abs(rainCellRate(100, 3, 250, 300) - 3 * Math.exp(-(100 * 100) / (300 * 300))) < 1e-12);
+  const r1 = (300 * 300) / (2 * 250),
+    slope = (d) => (rainCellRate(d + 0.01, 3, 250, 300) - rainCellRate(d - 0.01, 3, 250, 300)) / 0.02;
+  assert.ok(Math.abs(slope(r1 - 0.5) / slope(r1 + 0.5) - 1) < 0.01);
+  assert.equal(hycell.sourceRate(600, 0, 0), 0);
+  assert.ok(plain.sourceRate(600, 0, 0) > 0.2);
+  assert.throws(() => field({ edge: -1 }), /edge/);
 });

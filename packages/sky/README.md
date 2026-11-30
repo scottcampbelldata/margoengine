@@ -453,7 +453,7 @@ over the empty sky.
 | `type` | none | `'cumulus'`, `'stratus'` or `'storm'` forces that type's base, tops and density whatever the `weather` says (with no weather its `cloud` is 0.5); `'hurricane'` is the hurricane deck, 500 to 15,000 m, drawing the default storm at the origin; `'scud'` is ragged low cloud under a rain deck (below); `cloudLayerFor(weather, out, type)` gives the same layer |
 | `above` | none | the layer over this one (scud under a rain deck): linked light, one sky deck and environment map, air bands and draw order (below); this layer's tops must be at or below its base (`RangeError`) |
 | `shear` | 0 (1.5 x thickness for scud) | metres the tops lead the base along the wind, so the shapes lean downwind as wind shear tilts real cloud (-20,000 to 20,000); live |
-| `rain` | none | rain or snow shafts hanging from the base, `{cells, steps?, streaks?, precipitation?, snowVisibility?}` (`precipitation` 'rain' or 'snow', default 'rain'; `snowVisibility` 50 to 20,000 m at 1 mm/h, default 800): at most 8 cells `{x, z, radius, rate, velocity?, reach?}` (rate in mm/h at the base, 0 to 300), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
+| `rain` | none | rain or snow shafts hanging from the base, `{cells, steps?, streaks?, precipitation?, snowVisibility?}` (`precipitation` 'rain' or 'snow', default 'rain'; `snowVisibility` 50 to 20,000 m at 1 mm/h, default 800): at most 8 cells `{x, z, radius, rate, velocity?, reach?, core?, edge?}` (rate in mm/h at the base, 0 to 300; `core` and `edge` give HYCELL's Gaussian core of that 1/e radius in m and a threshold rate in mm/h under which the cell has no rain, so a squall hangs as a curtain with clear air round it, as `@margoengine/weather` `rainCellRate`; `cloudCellRate` is the same profile), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
 | `hurricane` | none | a `Hurricane` (or its options) shaping the layer: eye, eyewall, moat, bands, shield and canopy, turning and moving with the storm (below); `coverage` then scales its cover, and the weather drive leaves the layer's coverage, density and drift to it |
 | `coverage` | 0.5 | share of the sky covered, 0 to 1; 0 draws nothing |
 | `bottom`, `top` | 1500, 4000 | the layer's base and tops in metres above the ground (100 to 20,000) |
@@ -642,7 +642,7 @@ const engine = await Engine.create(document.querySelector('canvas')!, {backend: 
 // A deck at 800 to 1,500 m with two rain cells drifting east on a 9 m/s wind.
 const deck = VolumetricClouds.attach(engine, {
   coverage: 0.9, bottom: 800, top: 1500, density: 0.06, wind: [9, 2],
-  rain: {cells: [{x: 0, z: -3000, radius: 900, rate: 25, velocity: [8, 0]}, {x: 2500, z: -5000, radius: 600, rate: 10}]},
+  rain: {cells: [{x: 0, z: -3000, radius: 900, rate: 25, velocity: [8, 0]}, {x: 2500, z: -5000, radius: 600, rate: 10, core: 600, edge: 1}]},
 });
 await deck.ready;
 // The rain round the camera follows the shafts.

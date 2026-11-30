@@ -306,6 +306,8 @@ interface CloudRainCell {
     rate: number;
     velocity?: readonly [number, number];
     reach?: number;
+    core?: number;
+    edge?: number;
 }
 
 type CloudType = 'cumulus' | 'stratus' | 'storm' | 'hurricane' | 'scud';

@@ -2,7 +2,8 @@
 // clouds do not carry their WGSL. `volumetric-clouds` takes it through `loadRainShafts`, as it takes the storm field.
 //
 // The rain is a medium in the air under the base, marched along each view ray in the layer's air band. Its rate at a
-// point is each cell's footprint at cloud base (an exponential mound, as `PrecipitationField`'s `RainCell`) read where
+// point is each cell's footprint at cloud base (an exponential mound, or HYCELL's Gaussian core in an exponential edge
+// cut at the cell's threshold rate, as `PrecipitationField`'s `RainCell`: KB-SKY-SQUALLEDGE1) read where
 // the water now passing that point left the base: tau = (base - h) / v seconds ago, at xz - (wind - cell velocity) tau
 // (the fall streak trails downwind: the drift law of `@margoengine/weather` `PrecipitationField.sample`), with v the
 // fall speed of the median drop of the strongest cell (Marshall and Palmer 1948 sizes, the Atlas, Srivastava and
@@ -44,6 +45,13 @@ export interface RainShafts {
 export function rainShafts(): RainShafts {
   return {
     fns: /* wgsl */ `
+// One cell's rate r metres from its centre (cloudCellRate): HYCELL's Gaussian core of 1/e radius g to r1 = g^2 / (2 a),
+// the exponential edge of e-fold a beyond it, and nothing under the edge rate e.
+fn cloudCellRate(r:f32,rate:f32,a:f32,g:f32,e:f32)->f32 {
+ var v=rate*exp(-r/a);
+ if(g>0.0){let r1=g*g/(2.0*a);v=select(rate*exp(-(r1*r1)/(g*g)-(r-r1)/a),rate*exp(-(r*r)/(g*g)),r<=r1);}
+ return select(v,0.0,v<e);
+}
 fn cloudRainAt(p:vec2f,h:f32)->f32 {
  let base=clouds.rain[0].z;if(h>=base){return 0.0;}
  let tau=(base-max(h,0.0))/clouds.rain[0].w;var rate=0.0;
@@ -51,7 +59,7 @@ fn cloudRainAt(p:vec2f,h:f32)->f32 {
   let c=clouds.rainCells[2u*i];if(c.z<=0.0){break;}let m=clouds.rainCells[2u*i+1u];
   if(h<m.z){continue;}
   let o=p-c.xy-(clouds.rain[1].xy-m.xy)*tau;
-  rate+=c.w*exp(-length(o)/c.z);
+  rate+=cloudCellRate(length(o),c.w,c.z,clouds.rainShape[i].x,clouds.rainShape[i].y);
  }
  return rate;
 }

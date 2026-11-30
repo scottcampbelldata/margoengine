@@ -357,16 +357,49 @@ function clear(out: HydrometeorSample): HydrometeorSample {
   return out;
 }
 
-/** A moving rain cell: an exponential mound of rain rate at cloud base. */
+/**
+ * A moving rain cell at cloud base: an exponential mound of rain rate (EXCELL: S. Capsoni, F. Fedi, C. Magistroni, A.
+ * Paraboni and A. Pawlina, "Data and theory for a new model of the horizontal structure of rain cells for propagation
+ * applications", Radio Sci. 22(3), 395-404, 1987), or with `core` and `edge` the hybrid cell of HYCELL (L. Feral, H.
+ * Sauvageot, L. Castanet and J. Lemorton, "HYCELL - A new hybrid model of the rain horizontal distribution for
+ * propagation studies: 1. Modeling of the rain cell", Radio Sci. 38(3), 1056, 2003, https://doi.org/10.1029/2002RS002802;
+ * read through its statement in L. Lemos, "Space and time evolution of synthetic rain structures", MSc thesis,
+ * Politecnico di Milano, section 1.3): a Gaussian core, R = R_G exp(-r^2 / a_G^2), where radar shows the rate near a
+ * cell's peak falling off smoothly rather than in a cusp, an exponential edge R_E exp(-r / a_E) round it for the weaker
+ * stratiform rain, and no rain under the cell's threshold rate (HYCELL's R2, the radar contour that bounds a cell).
+ * HYCELL fits R_G, a_G, R_E, a_E and the junction rate R1 to each radar cell; here the junction is where the two meet
+ * with the same slope, r1 = a_G^2 / (2 a_E), so the profile is smooth and set by `rate`, `core` and `radius` alone.
+ * Without an edge an exponential mound never ends: three snow cells' tails filled a 5 km view with an optical depth
+ * near 1 and left no curtain to see (KB-SKY-SQUALLEDGE1).
+ */
 export interface RainCell {
   /** Where its centre is at time 0, [x, z] m from the field's cell origin. */
   centre: readonly [number, number];
-  /** The distance over which its rate falls by a factor e, m. */
+  /** The distance over which its rate falls by a factor e, m: the exponential edge's a_E. */
   radius: number;
   /** Rate at its centre, mm/h of liquid water. */
   rate: number;
   /** How its centre moves over the ground, [x, z] m/s (default still). */
   velocity?: readonly [number, number];
+  /** The Gaussian core's 1/e radius a_G, m (HYCELL); 0 (the default) for a plain exponential cell. */
+  core?: number;
+  /** The cell's threshold rate, mm/h: under it the cell has no rain, its edge (HYCELL's R2, 1 mm/h in its radar fits). Default 0, no edge. */
+  edge?: number;
+}
+
+/**
+ * The rate, mm/h, of a rain cell (`RainCell`) `distance` metres from its centre: HYCELL's Gaussian core of 1/e radius
+ * `core` out to r1 = core^2 / (2 radius), then the exponential edge of e-fold `radius` it meets with the same value and
+ * slope, and 0 where the rate is under `edge`. `core` 0 is the plain exponential mound.
+ * @example rainCellRate(600, 3, 250, 300, 1); // 0: past a 3 mm/h snow squall's 1 mm/h edge
+ */
+export function rainCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0): number {
+  let r: number;
+  if (core > 0) {
+    const r1 = (core * core) / (2 * radius);
+    r = distance <= r1 ? rate * exp(-(distance * distance) / (core * core)) : rate * exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
+  } else r = rate * exp(-distance / radius);
+  return r < edge ? 0 : r;
 }
 
 /** Rain made elsewhere, such as under a cloud solver's clouds: its rate at the field's cloud base. */
@@ -514,11 +547,15 @@ export class PrecipitationField implements Precipitation {
         throw precipitationError(
           `Rain cell ${i}'s velocity must be two finite numbers [x, z] m/s (got ${velocity}); pass [vx, vz] in m/s.`,
         );
+      nonNegative(c.core ?? 0, `rain cell ${i}'s core`, 'm');
+      nonNegative(c.edge ?? 0, `rain cell ${i}'s edge`, 'mm/h');
       return {
         centre: [c.centre[0], c.centre[1]],
         radius: c.radius,
         rate: c.rate,
         velocity: [velocity[0], velocity[1]],
+        core: c.core ?? 0,
+        edge: c.edge ?? 0,
       };
     });
     const g = { fraction: graupel.fraction, scale: graupel.scale ?? 0.001 },
@@ -566,7 +603,7 @@ export class PrecipitationField implements Precipitation {
     for (const c of this.cells) {
       const dx = x - (c.centre[0] + c.velocity[0] * t),
         dz = z - (c.centre[1] + c.velocity[1] * t);
-      rate += c.rate * exp(-hypot(dx, dz) / c.radius);
+      rate += rainCellRate(hypot(dx, dz), c.rate, c.radius, c.core, c.edge);
     }
     if (this.source) {
       let extra: number;

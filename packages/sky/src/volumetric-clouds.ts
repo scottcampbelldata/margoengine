@@ -327,6 +327,27 @@ export interface CloudRainCell {
   velocity?: readonly [number, number];
   /** The lowest height the rain reaches, metres (virga stops above the ground), 0 to 20,000. Default 0. */
   reach?: number;
+  /**
+   * HYCELL's Gaussian core (`RainCell.core` of `@margoengine/weather`, Feral et al. 2003): its 1/e radius, metres, 0 to
+   * 1,000,000; the rate falls smoothly from the peak inside it and meets the exponential edge of `radius` with the same
+   * slope. Default 0, a plain exponential mound.
+   */
+  core?: number;
+  /**
+   * The cell's threshold rate, mm/h, 0 to 300: under it the cell drops no rain or snow, so its curtain has an edge
+   * (HYCELL's R2; `RainCell.edge`). Default 0: the mound's tail runs on, and three snow cells' tails fill a view
+   * (KB-SKY-SQUALLEDGE1).
+   */
+  edge?: number;
+}
+/** The rate, mm/h, of one rain cell `distance` metres from its centre: as `rainCellRate` of `@margoengine/weather`. */
+export function cloudCellRate(distance: number, rate: number, radius: number, core = 0, edge = 0): number {
+  let r: number;
+  if (core > 0) {
+    const r1 = (core * core) / (2 * radius);
+    r = distance <= r1 ? rate * Math.exp(-(distance * distance) / (core * core)) : rate * Math.exp(-(r1 * r1) / (core * core) - (distance - r1) / radius);
+  } else r = rate * Math.exp(-distance / radius);
+  return r < edge ? 0 : r;
 }
 /** {@link VolumetricCloudOptions.groundLights}: one disc of lit ground that lights the cloud base from below. */
 export interface CloudGroundLight {
@@ -449,7 +470,7 @@ fn perlinFbm(p:vec3f,period:i32)->f32 {
 // three quarters of the layer's slant depth, of the base shape only.
 /** WGSL of the cloud uniform and its density field, shared with `@margoengine/sky/cloud-shadows`. */
 export const cloudField = /* wgsl */ `
-struct Clouds {inverse:mat4x4f,eye:vec4f,sun:vec4f,sunColor:vec4f,layer:vec4f,shape:vec4f,wind:vec4f,flags:vec4f,moon:vec4f,moonColor:vec4f,flash:vec4f,flashColor:vec4f,look:vec4f,storm:array<vec4f,8>,veil:vec4f,glow:vec4f,fires:array<vec4f,16>,hazeFires:array<vec4f,16>,ground:array<vec4f,16>,mist:vec4f,lift:vec4f,link:vec4f,linkGlow:vec4f,rain:array<vec4f,3>,rainCells:array<vec4f,16>}
+struct Clouds {inverse:mat4x4f,eye:vec4f,sun:vec4f,sunColor:vec4f,layer:vec4f,shape:vec4f,wind:vec4f,flags:vec4f,moon:vec4f,moonColor:vec4f,flash:vec4f,flashColor:vec4f,look:vec4f,storm:array<vec4f,8>,veil:vec4f,glow:vec4f,fires:array<vec4f,16>,hazeFires:array<vec4f,16>,ground:array<vec4f,16>,mist:vec4f,lift:vec4f,link:vec4f,linkGlow:vec4f,rain:array<vec4f,3>,rainCells:array<vec4f,16>,rainShape:array<vec4f,8>}
 fn cloudRemap(x:f32,a:f32,b:f32)->f32 {return (x-a)/max(b-a,0.00001);}
 fn cloudAltitude(c:Clouds,p:vec3f)->f32 {let R=c.eye.w;return (dot(p,p)+2.0*R*p.y)/(length(vec3f(p.x,p.y+R,p.z))+R);}
 fn cloudBase(s:vec4f)->f32 {let low=s.g*0.625+s.b*0.25+s.a*0.125;return clamp((clamp(cloudRemap(s.r,low-1.0,1.0),0.0,1.0)-0.67)/0.21,0.0,1.0);}
@@ -946,7 +967,7 @@ export function cloudGroundLight(
   return out;
 }
 /** Floats in the `Clouds` uniform ({@link cloudField}): the buffers of the clouds, their shadows and shafts hold this many. */
-export const CLOUD_FLOATS = 388;
+export const CLOUD_FLOATS = 420;
 
 let loadedStorm: StormField | undefined, loading: Promise<StormField> | undefined, loadError: unknown;
 /** Whether the options draw a storm: a `hurricane`, or `type: 'hurricane'`. */
@@ -1055,7 +1076,7 @@ export function cloudRainRate(options: VolumetricCloudOptions, x: number, y: num
     const v = c.velocity ?? [0, 0],
       dx = x - (c.x + v[0] * seconds) - (wind[0] - v[0]) * tau,
       dz = z - (c.z + v[1] * seconds) - (wind[1] - v[1]) * tau;
-    rate += c.rate * Math.exp(-Math.hypot(dx, dz) / c.radius);
+    rate += cloudCellRate(Math.hypot(dx, dz), c.rate, c.radius, c.core, c.edge);
   }
   return rate;
 }
@@ -1064,7 +1085,7 @@ export function cloudRainBase(options: VolumetricCloudOptions, x: number, z: num
   let rate = 0;
   for (const c of options.rain?.cells ?? []) {
     const v = c.velocity ?? [0, 0];
-    rate += c.rate * Math.exp(-Math.hypot(x - (c.x + v[0] * seconds), z - (c.z + v[1] * seconds)) / c.radius);
+    rate += cloudCellRate(Math.hypot(x - (c.x + v[0] * seconds), z - (c.z + v[1] * seconds)), c.rate, c.radius, c.core, c.edge);
   }
   return rate;
 }
@@ -1109,6 +1130,9 @@ function writeRain(
     v[o + 4] = vel[0];
     v[o + 5] = vel[1];
     v[o + 6] = c.reach ?? 0;
+    // HYCELL's core and edge (rainShape[i]).
+    v[388 + 4 * i] = c.core ?? 0;
+    v[389 + 4 * i] = c.edge ?? 0;
   });
   // The near step (cell 0's spare float): the march's steps grow with distance from a second step of a quarter of the
   // smallest cell or ground light radius, so the light of a small lit disc under the camera is sampled where it
@@ -1386,6 +1410,8 @@ export class VolumetricClouds implements EnginePlugin {
               !inRange(c.radius, 1, 1e6) ||
               !inRange(c.rate, 0, 300) ||
               !inRange(c.reach ?? 0, 0, 20000) ||
+              !inRange(c.core ?? 0, 0, 1e6) ||
+              !inRange(c.edge ?? 0, 0, 300) ||
               (c.velocity !== undefined &&
                 (!Array.isArray(c.velocity) ||
                   c.velocity.length !== 2 ||
@@ -1393,7 +1419,7 @@ export class VolumetricClouds implements EnginePlugin {
           );
       if (bad)
         throw new RangeError(
-          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000}, integer steps 4 to 128, streaks 0 to 1, precipitation rain or snow, snowVisibility 50 to 20000 m}',
+          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000, core 0 to 1e6, edge 0 to 300}, integer steps 4 to 128, streaks 0 to 1, precipitation rain or snow, snowVisibility 50 to 20000 m}',
         );
     }
     const { coverage, bottom, top, density } = layerOf(o, this.layer);
