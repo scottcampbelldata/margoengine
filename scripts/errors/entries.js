@@ -524,7 +524,7 @@ export const entries = [
     kind: 'family',
     messages: [],
     cause:
-      'A grid, spectrum, depth, signed input coordinate, wind sample, clock interval, or transport sweep could not produce a finite wave update.',
+      'A grid, spectrum, depth, signed input coordinate, wind sample, clock interval, or transport sweep could not produce a finite wave update, or a spectrum family (jonswap, tma, ochiHubble, torsethaugen) got a sea out of range: a negative height, a period, shape or depth not above 0, a Torsethaugen height of 54.3 m or more, or a spread other than cos2, donelan, {s} (0 or more), {n} (above 0) or {poisson} (0 to below 1), or one narrower than the direction grid.',
     fix: 'Use an energetic resolved spectrum, finite local wind and bed data, and the scene cell size. Reduce extreme inputs or shorten the step when fluxes cannot be represented. Add a fresh solver to each world and use one native participant on the browser main thread.',
   },
   {

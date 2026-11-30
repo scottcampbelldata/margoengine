@@ -13953,6 +13953,37 @@ exercise the same public bake as imported and procedural hulls.
   incident wave it radiates, P = (1/2) w² B |X|² (J. N. Newman, Marine Hydrodynamics, MIT Press, 1977, section 6.18;
   J. Falnes, Ocean Waves and Oscillating Systems, Cambridge, 2002, chapters 5 and 6), and the mean drift force is second
   order in the wave height (J. N. Newman, "The drift force and moment on ships in waves", J. Ship Res. 11, 51-60, 1967).
+- Spectrum families and spreads (2026-11-29, P10 point 3, `tma`, `ochiHubble`, `torsethaugen` and `SeaState.spread` in
+  `packages/physics/src/waves/spectral.ts`, `tests/sea-spectra.test.js`), written from the papers and the public DNV
+  standard only (no code read):
+  - W. J. Pierson and L. Moskowitz, "A proposed spectral form for fully developed wind seas based on the similarity
+    theory of S. A. Kitaigorodskii", J. Geophys. Res. 69(24), 1964 (https://doi.org/10.1029/JZ069i024p05181), and C. L.
+    Bretschneider, "Wave variability and wave spectra for wind-generated gravity waves", Beach Erosion Board TM 118, 1959:
+    JONSWAP at peakedness 1 (an identity test, no second function).
+  - E. Bouws, H. Gunther, W. Rosenthal and C. L. Vincent, "Similarity of the wind wave spectrum in finite depth water:
+    1. Spectral form", J. Geophys. Res. 90(C1), 1985 (https://doi.org/10.1029/JC090iC01p00975), with S. A.
+    Kitaigorodskii, V. P. Krasitskii and M. M. Zaslavskii, "On Phillips' theory of equilibrium range in the spectra of
+    wind-generated gravity waves", J. Phys. Oceanogr. 5, 1975: the depth factor in its exact form, tanh^2(kd) / (1 + 2kd /
+    sinh 2kd), derived here from its definition (k^-3 dk/df over the deep water's).
+  - M. K. Ochi and E. N. Hubble, "Six-parameter wave spectra", Proc. 15th Coastal Engineering Conference, ASCE, 1976
+    (https://doi.org/10.9753/icce.v15.17): the generalised gamma form; its moments derived here.
+  - K. Torsethaugen and S. Haver, "Simplified double peak spectral model for ocean waves", Proc. 14th ISOPE Conference,
+    2004, as DNV-RP-C205 (October 2010), Appendix A.2 states it (https://rules.dnv.com, downloaded 2026-11-29): Tf, the
+    shares r_pw and r_ps, the periods and peakednesses; each system normalised exactly on the grid instead of A_gamma.
+  - M. S. Longuet-Higgins, D. E. Cartwright and N. D. Smith, "Observations of the directional spectrum of sea waves using
+    the motions of a floating buoy", Ocean Wave Spectra, Prentice-Hall, 1963, and H. Mitsuyasu et al., "Observations of
+    the directional spectrum of ocean waves using a cloverleaf buoy", J. Phys. Oceanogr. 5, 1975
+    (https://doi.org/10.1175/1520-0485(1975)005<0750:OOTDSO>2.0.CO;2), with Y. Goda and Y. Suzuki's s_max of 10, 25 and
+    75 (Port and Harbour Research Institute Technical Note 230, 1975): the cos-2s spread and its s(f).
+  - M. A. Donelan, J. Hamilton and W. H. Hui, "Directional spectra of wind-generated waves", Phil. Trans. R. Soc. A 315,
+    1985 (https://doi.org/10.1098/rsta.1985.0054), and M. L. Banner, "Equilibrium spectra of wind waves", J. Phys.
+    Oceanogr. 20, 1990 (https://doi.org/10.1175/1520-0485(1990)020<0966:ESOWW>2.0.CO;2): the sech^2 spread and its beta
+    above 1.6 f_p (the coefficients as K. C. Ewans, "Observations of the directional spectrum of fetch-limited waves",
+    J. Phys. Oceanogr. 28, 1998, quotes them).
+  - DNV-RP-C205 3.5.8.4 (cos^n) and G. Lygre and H. E. Krogstad, "Maximum entropy estimation of the directional
+    distribution in ocean wave spectra", J. Phys. Oceanogr. 16, 1986 (the Poisson kernel for swell).
+  The moments of each are checked against closed forms derived here (Gamma integrals, the incomplete gamma tails) and
+  DNV-RP-C205's published PM periods T1 = 0.7718 Tp and Tz = 0.7104 Tp.
 - The native sea (`SpectralSea.load`, `sampleMany`, the sea-surface-kernel crate, 2026-11-29, P10 point 6 piece 1,
   `tests/sea-native.test.js`): the kernel is the TypeScript query's sums written again in Rust (surface.ts is the
   specification), with kernel-common's pinned sin, cos and exp, the twins of `@margoengine/math/pinned`. Its one change of

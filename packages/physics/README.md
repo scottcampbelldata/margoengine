@@ -4409,6 +4409,36 @@ console.log(sea.pressure(10, -20, 0, 3.5) > 1025 * 9.81 * 19); // true: about 20
 console.log(sea.debugRender({time: 3.5, lines: 9}).vertices.length); // 1026: 144 grid segments and 9 three-segment arrows, 6 numbers each
 ```
 
+**Spectrum families and spreads.** Every family writes the same buffer and is scaled to the height asked for on its
+grid, so any of them feeds `SpectralSea` (and its native kernel, with the same bits):
+- `jonswap(state, spectrum)`: Hasselmann et al. (1973); `peakedness: 1` is Pierson-Moskowitz (1964) and the
+  Bretschneider / ISSC two-parameter spectrum.
+- `tma(state, spectrum)`: JONSWAP in water of the spectrum's `depth` (Bouws et al. 1985, Kitaigorodskii's depth factor).
+- `ochiHubble(systems, spectrum)`: Ochi and Hubble's (1976) six parameters, `{height, period, shape, direction}` a system
+  (two systems: a swell and a wind sea, each its own direction and spread).
+- `torsethaugen(sea, spectrum)`: the two-peak wind sea plus swell of Torsethaugen and Haver (2004, DNV-RP-C205
+  Appendix A.2) from the height and peak period alone; `swellDirection` and `swellSpread` steer the swell.
+- `spread` on each: `'cos2'` (default), `{n}` (cos^n), `{s}` (cos-2s with Mitsuyasu's s(f), `s` the peak's s_max; `constant:
+  true` holds it), `'donelan'` (Donelan, Hamilton and Hui 1985 with Banner 1990 above 1.6 f_p) or `{poisson}` (Lygre and
+  Krogstad's swell kernel).
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {torsethaugen, tma} from 'margoengine/physics/waves';
+
+const grid = (depth) => ({
+  frequencies: Float64Array.from({length: 40}, (_, i) => 0.03 * 20 ** (i / 39)),
+  directions: Float64Array.from({length: 36}, (_, j) => (2 * Math.PI * j) / 36),
+  energy: new Float64Array(40 * 36),
+  depth,
+  density: 1025,
+});
+const open = torsethaugen({height: 4, period: 14, direction: 0, swellDirection: 0.6, spread: 'donelan', swellSpread: {s: 75}}, grid(Infinity));
+const beach = tma({height: 1.2, period: 9, direction: 0, spread: {s: 10}}, grid(6));
+console.log(Number.isFinite(new SpectralSea({waves: open}).sample(0, 0, 2).height)); // true
+console.log(Number.isFinite(new SpectralSea({waves: beach}).sample(0, 0, 2).height)); // true
+```
+
 **Slopes and ripples: a wind sea to the centimetre.** `elfouhaily(windSea, spectrum)` writes the unified spectrum of
 Elfouhaily, Chapron, Katsaros and Vandemark (1997) from the wind alone: the long waves of a JONSWAP sea and the short
 gravity and capillary waves down to the 1.7 cm ripples that set a surface's sun glitter. `windSea` is `{wind, direction,

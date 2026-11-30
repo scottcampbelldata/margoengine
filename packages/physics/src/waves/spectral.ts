@@ -209,21 +209,77 @@ export interface SeaState {
   period: number;
   /** Direction the waves travel toward, radians from +x toward +z. */
   direction: number;
-  /** Peak enhancement gamma (default 3.3; 1 is a Pierson-Moskowitz sea, larger is a narrow swell). */
+  /**
+   * Peak enhancement gamma (default 3.3). 1 is the Pierson-Moskowitz sea (1964), and with the height and period free the
+   * Bretschneider (1959) and ISSC two-parameter spectrum, 5/16 Hs^2 fp^4 f^-5 exp(-5/4 (fp / f)^4); larger is narrower.
+   */
   peakedness?: number;
+  /** How the energy spreads over direction (default `'cos2'`). See {@link WaveSpread}. */
+  spread?: WaveSpread;
 }
 
 /**
+ * How a sea's energy spreads over direction at each frequency f about its direction theta0 (r = f / f_p):
+ * - `'cos2'` (the default): (2 / pi) cos^2(theta - theta0) over the half plane the sea travels toward;
+ * - `{n}`: cos^n(theta - theta0) over that half plane (DNV-RP-C205 3.5.8.4: n of 2 to 4 for a wind sea, 6 or more for a
+ *   swell);
+ * - `{s}`: the cos-2s spread of Longuet-Higgins, Cartwright and Smith (1963), cos^(2 s)((theta - theta0) / 2), its s
+ *   following Mitsuyasu et al. (1975), s r^5 below the peak and s r^-2.5 above, so `s` is the peak's s_max (Goda and
+ *   Suzuki 1975: 10 for a wind sea, 25 for a young swell, 75 for an old one), or s at every frequency with `constant`;
+ * - `'donelan'`: sech^2(beta (theta - theta0)) of Donelan, Hamilton and Hui (1985), beta = 2.61 r^1.3 for 0.56 < r < 0.95
+ *   and 2.28 r^-1.3 for 0.95 <= r < 1.6, their 1.24 below 0.56, and Banner's (1990) 10^(-0.4 + 0.8393 exp(-0.567 ln r^2))
+ *   from 1.6 up (1.24 at 1.6, broadening to 0.40 far above the peak);
+ * - `{poisson}`: the Poisson kernel of Lygre and Krogstad (1986) for a swell, (1 - x^2) / (2 pi (1 + x^2 - 2 x
+ *   cos(theta - theta0))), 0 <= x < 1 (0 is every direction alike; its mean resultant length is x).
+ * Each but `'cos2'` is normalised on the direction grid at each frequency, so the frequency spectrum is kept exactly.
+ */
+export type WaveSpread =
+  | 'cos2'
+  | 'donelan'
+  | { readonly s: number; readonly constant?: boolean }
+  | { readonly n: number }
+  | { readonly poisson: number };
+
+/**
  * The JONSWAP spectrum E(f) shape, alpha g^2 (2 pi)^-4 f^-5 exp(-5/4 (f_p / f)^4) gamma^r with r = exp(-(f - f_p)^2 /
- * (2 s^2 f_p^2)), s = 0.07 below the peak and 0.09 above (Hasselmann et al. 1973), times a cos^2 spread about the direction,
- * scaled to the height asked for, on the grid of `out`.
+ * (2 s^2 f_p^2)), s = 0.07 below the peak and 0.09 above (Hasselmann et al. 1973), times the state's spread about the
+ * direction (cos^2 by default), scaled to the height asked for, on the grid of `out`. A peakedness of 1 is the
+ * Pierson-Moskowitz and Bretschneider spectrum; {@link tma} is the same sea in water of finite depth.
  */
 export function jonswap(
   state: SeaState,
   out: WaveSpectrumSample,
   g = gravityMagnitude(DEFAULT_GRAVITY),
 ): WaveSpectrumSample {
-  const { height, period, direction, peakedness = 3.3 } = state ?? {};
+  return jonswapFamily('JONSWAP', state, out, g, false);
+}
+
+/**
+ * The TMA spectrum of a sea in water of the depth `out.depth` (Bouws, Gunther, Rosenthal and Vincent 1985): the JONSWAP
+ * spectrum of {@link jonswap} times Kitaigorodskii, Krasitskii and Zaslavskii's (1975) depth factor phi = (k^-3 dk/df) /
+ * (k_inf^-3 dk_inf/df) = tanh^2(k d) / (1 + 2 k d / sinh(2 k d)), so its tail is the depth-free wavenumber spectrum
+ * alpha k^-3 / 2 and it falls to f^-3 in shallow water, scaled to the height asked for. `depth` Infinity is JONSWAP.
+ *
+ * @example
+ * const spectrum = { frequencies, directions, energy: new Float64Array(frequencies.length * directions.length), depth: 12, density: 1025 };
+ * tma({ height: 1.5, period: 9, direction: 0, spread: 'donelan' }, spectrum);
+ */
+export function tma(
+  state: SeaState,
+  out: WaveSpectrumSample,
+  g = gravityMagnitude(DEFAULT_GRAVITY),
+): WaveSpectrumSample {
+  return jonswapFamily('TMA', state, out, g, true);
+}
+
+function jonswapFamily(
+  name: string,
+  state: SeaState,
+  out: WaveSpectrumSample,
+  g: number,
+  shallow: boolean,
+): WaveSpectrumSample {
+  const { height, period, direction, peakedness = 3.3, spread } = state ?? {};
   if (
     !(
       height >= 0 &&
@@ -235,46 +291,104 @@ export function jonswap(
   )
     throw waveError(
       'unsupported',
-      'JONSWAP needs nonnegative height, positive period, peak enhancement and gravity, and finite direction; pass a resolved sea state in SI units.',
+      `${name} needs nonnegative height, positive period, peak enhancement and gravity, and finite direction; pass a resolved sea state in SI units.`,
     );
+  checkSpectrumGrid(name, out);
+  const depth = out.depth;
+  if (shallow && !(depth > 0))
+    throw waveError('unsupported', `TMA needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`);
+  const fs = out.frequencies,
+    fp = 1 / period,
+    shape = new Float64Array(fs.length);
+  for (let i = 0; i < fs.length; i++) {
+    const f = fs[i]!,
+      s = f <= fp ? 0.07 : 0.09,
+      r = exp(-((f - fp) * (f - fp)) / (2 * s * s * fp * fp)),
+      ef =
+        ((g * g) / (TWO_PI * TWO_PI * TWO_PI * TWO_PI)) * pow(f, -5) * exp(-1.25 * pow(fp / f, 4)) * pow(peakedness, r);
+    shape[i] = shallow && depth < Infinity ? ef * depthFactor(f, depth, g) : ef;
+  }
+  const energy = new Float64Array(out.energy.length);
+  addSeaSystem(name, out, shape, fp, height, direction, spread, energy);
+  out.energy.set(energy);
+  return out;
+}
+
+/** Kitaigorodskii's depth factor phi(f, d), the TMA spectrum's ratio to JONSWAP: 1 in deep water, (k d)^2 / 2 in shallow. */
+function depthFactor(f: number, depth: number, g: number): number {
+  const kd = wavenumber(f, depth, g) * depth,
+    t = tanhOf(kd);
+  return (t * t) / (1 + (2 * kd) / sinhOf(2 * kd));
+}
+
+/** Refuses a spectrum buffer that is not a nonempty, increasing, finite grid with an energy word per bin. */
+function checkSpectrumGrid(name: string, out: WaveSpectrumSample): void {
   const { frequencies: fs, directions: ds, energy } = out ?? {};
   if (!(fs?.length && ds?.length && energy?.length === fs.length * ds.length && typeof energy.set === 'function'))
     throw waveError(
       'unsupported',
-      'JONSWAP needs a nonempty frequency and direction grid and an energy word per bin; pass a matching spectrum buffer.',
+      `${name} needs a nonempty frequency and direction grid and an energy word per bin; pass a matching spectrum buffer.`,
     );
   let previous = 0;
   for (const frequency of fs) {
     if (!(frequency > previous && Number.isFinite(frequency)))
       throw waveError(
         'unsupported',
-        'The JONSWAP frequencies must increase from positive finite hertz; fix the frequency grid.',
+        `The ${name} frequencies must increase from positive finite hertz; fix the frequency grid.`,
       );
     previous = frequency;
   }
   if (!ds.every(Number.isFinite))
-    throw waveError('unsupported', 'JONSWAP directions must be finite radians; fix the direction grid.');
-  const nf = fs.length,
+    throw waveError('unsupported', `${name} directions must be finite radians; fix the direction grid.`);
+}
+
+/** Refuses a spread that is not one of {@link WaveSpread}'s forms with its number in range. */
+function checkSpread(name: string, spread: WaveSpread | undefined): void {
+  if (spread === undefined || spread === 'cos2' || spread === 'donelan') return;
+  const o = spread as { s?: unknown; n?: unknown; poisson?: unknown; constant?: unknown };
+  const ok =
+    typeof o === 'object' &&
+    o !== null &&
+    (('s' in o && typeof o.s === 'number' && o.s >= 0 && o.s < Infinity && (o.constant === undefined || typeof o.constant === 'boolean')) ||
+      ('n' in o && typeof o.n === 'number' && o.n > 0 && o.n < Infinity) ||
+      ('poisson' in o && typeof o.poisson === 'number' && o.poisson >= 0 && o.poisson < 1));
+  if (!ok)
+    throw waveError(
+      'unsupported',
+      `${name}'s spread is 'cos2', 'donelan', {s} (s 0 or more), {n} (n above 0) or {poisson} (0 to below 1); pass one of them.`,
+    );
+}
+
+/**
+ * Adds one sea system to `into` on `out`'s grid: the frequency shape `shape` (any scale) spread over direction about
+ * `direction` by `spread` (r = f / fp), scaled so the system's variance is height^2 / 16 on the grid. `into` is changed
+ * only when the whole system is resolved.
+ */
+function addSeaSystem(
+  name: string,
+  out: WaveSpectrumSample,
+  shape: Float64Array,
+  fp: number,
+  height: number,
+  direction: number,
+  spread: WaveSpread | undefined,
+  into: Float64Array,
+): void {
+  checkSpread(name, spread);
+  if (height === 0) return;
+  const { frequencies: fs, directions: ds } = out,
+    nf = fs.length,
     nd = ds.length,
-    fp = 1 / period,
-    dtheta = TWO_PI / nd;
-  if (height === 0) {
-    energy.fill(0);
-    return out;
-  }
-  const candidate = new Float64Array(energy.length);
+    dtheta = TWO_PI / nd,
+    candidate = new Float64Array(nf * nd),
+    weight = new Float64Array(nd);
   let total = 0;
   for (let i = 0; i < nf; i++) {
-    const f = fs[i]!,
-      s = f <= fp ? 0.07 : 0.09,
-      r = exp(-((f - fp) * (f - fp)) / (2 * s * s * fp * fp)),
-      ef =
-        ((g * g) / (TWO_PI * TWO_PI * TWO_PI * TWO_PI)) * pow(f, -5) * exp(-1.25 * pow(fp / f, 4)) * pow(peakedness, r),
+    const ef = shape[i]!,
       df = bandWidth(fs, i);
+    spreadWeights(name, spread, ds, direction, fs[i]! / fp, weight);
     for (let j = 0; j < nd; j++) {
-      const c = cos(ds[j]! - direction),
-        spread = c > 0 ? (2 / PI) * c * c : 0,
-        e = ef * spread;
+      const e = ef * weight[j]!;
       candidate[i * nd + j] = e;
       total += e * df * dtheta;
     }
@@ -283,17 +397,214 @@ export function jonswap(
   if (!(scale > 0 && Number.isFinite(scale)))
     throw waveError(
       'unsupported',
-      'The JONSWAP peak or energy is unresolved; use a representable height and a frequency grid around the peak.',
+      `The ${name} peak or energy is unresolved; use a representable height and a frequency grid around the peak.`,
     );
   for (let k = 0; k < candidate.length; k++) {
     candidate[k]! *= scale;
     if (!Number.isFinite(candidate[k]))
       throw waveError(
         'unsupported',
-        'JONSWAP normalization exceeds the spectrum range; reduce the height or use a resolved grid.',
+        `${name} normalization exceeds the spectrum range; reduce the height or use a resolved grid.`,
       );
   }
-  energy.set(candidate);
+  for (let k = 0; k < candidate.length; k++) into[k]! += candidate[k]!;
+}
+
+/** The spread's weights over the directions at r = f / fp: 'cos2' as (2 / pi) cos^2, the others summing to 1 / dtheta. */
+function spreadWeights(
+  name: string,
+  spread: WaveSpread | undefined,
+  ds: Float64Array,
+  direction: number,
+  r: number,
+  weight: Float64Array,
+): void {
+  const nd = ds.length;
+  if (spread === undefined || spread === 'cos2') {
+    for (let j = 0; j < nd; j++) {
+      const c = cos(ds[j]! - direction);
+      weight[j] = c > 0 ? (2 / PI) * c * c : 0;
+    }
+    return;
+  }
+  let sum = 0;
+  for (let j = 0; j < nd; j++) {
+    let d = ds[j]! - direction;
+    d -= TWO_PI * Math.round(d / TWO_PI);
+    let w: number;
+    if (spread === 'donelan') {
+      const beta =
+          r > 0.56 && r < 0.95
+            ? 2.61 * pow(r, 1.3)
+            : r >= 0.95 && r < 1.6
+              ? 2.28 * pow(r, -1.3)
+              : r >= 1.6
+                ? pow(10, -0.4 + 0.8393 * exp(-0.567 * ln(r * r)))
+                : 1.24,
+        e = exp(-2 * beta * (d < 0 ? -d : d));
+      w = (4 * e) / ((1 + e) * (1 + e));
+    } else if ('s' in spread) {
+      const s = spread.constant ? spread.s : spread.s * (r <= 1 ? pow(r, 5) : pow(r, -2.5));
+      w = pow((1 + cos(d)) / 2, s);
+    } else if ('n' in spread) {
+      const c = cos(d);
+      w = c > 0 ? pow(c, spread.n) : 0;
+    } else {
+      const x = spread.poisson;
+      w = (1 - x * x) / (1 + x * x - 2 * x * cos(d));
+    }
+    weight[j] = w;
+    sum += w;
+  }
+  if (!(sum > 0 && sum < Infinity))
+    throw waveError(
+      'unsupported',
+      `${name}'s spread is narrower than the direction grid resolves; use more directions or a wider spread.`,
+    );
+  const unit = 1 / (sum * (TWO_PI / nd));
+  for (let j = 0; j < nd; j++) weight[j]! *= unit;
+}
+
+/** One sea system of an {@link ochiHubble} spectrum. */
+export interface OchiHubbleSystem {
+  /** The system's significant height, m. */
+  height: number;
+  /** Its modal (peak) period, s. */
+  period: number;
+  /** Its shape lambda, above 0: 1 is the Bretschneider spectrum, larger is narrower (Ochi's fits run 0.5 to 10). */
+  shape: number;
+  /** Direction it travels toward, radians from +x toward +z. */
+  direction: number;
+  /** How its energy spreads over direction (default `'cos2'`). */
+  spread?: WaveSpread;
+}
+
+/**
+ * The Ochi-Hubble six-parameter spectrum (M. K. Ochi and E. N. Hubble, "Six-parameter wave spectra", Proc. 15th Coastal
+ * Engineering Conference, 1976; DNV-RP-C205 3.5.7.5): a sum of systems, each (1/4) [(4 lambda + 1) / 4 w_m^4]^lambda /
+ * Gamma(lambda) H^2 w^-(4 lambda + 1) exp(-(4 lambda + 1) / 4 (w_m / w)^4), so each peaks at its modal frequency w_m and
+ * holds height^2 / 16; two systems (a swell and a wind sea) make the six parameters, and the sea's height is the root sum
+ * of squares. Each system is scaled to its height on the grid of `out`.
+ *
+ * @example
+ * ochiHubble([
+ *   { height: 2.5, period: 13, shape: 3, direction: 0.3, spread: { s: 75 } },
+ *   { height: 1.6, period: 6, shape: 1.2, direction: -0.5, spread: 'donelan' },
+ * ], spectrum);
+ */
+export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectrumSample): WaveSpectrumSample {
+  if (!(Array.isArray(systems) && systems.length > 0 && systems.length <= 16))
+    throw waveError('unsupported', 'Ochi-Hubble needs 1 to 16 sea systems (two make its six parameters); pass an array of them.');
+  checkSpectrumGrid('Ochi-Hubble', out);
+  const fs = out.frequencies,
+    energy = new Float64Array(out.energy.length),
+    shape = new Float64Array(fs.length);
+  for (const system of systems) {
+    const { height, period, shape: lambda, direction, spread } = system ?? {};
+    if (!(height >= 0 && period > 0 && lambda > 0 && [height, period, lambda, direction].every(Number.isFinite)))
+      throw waveError(
+        'unsupported',
+        'An Ochi-Hubble system needs a nonnegative height, a positive period and shape, and a finite direction; pass them in SI units.',
+      );
+    const fm = 1 / period,
+      q = 4 * lambda + 1;
+    // Divided by its value at the peak, so it never overflows: ln x + (x^-4 - 1) / 4 is 0 at x = 1 and above elsewhere.
+    for (let i = 0; i < fs.length; i++) {
+      const x = fs[i]! / fm;
+      shape[i] = exp(-q * (ln(x) + (pow(x, -4) - 1) / 4));
+    }
+    addSeaSystem('Ochi-Hubble', out, shape, fm, height, direction, spread, energy);
+  }
+  out.energy.set(energy);
+  return out;
+}
+
+/** A sea for {@link torsethaugen}: its total significant height and peak period, and where its two systems travel. */
+export interface TorsethaugenSea {
+  /** Significant wave height of the whole sea, m. */
+  height: number;
+  /** Peak period of the whole sea, s. */
+  period: number;
+  /** Direction the wind sea travels toward, radians from +x toward +z. */
+  direction: number;
+  /** Direction the swell travels toward (default `direction`). */
+  swellDirection?: number;
+  /** How the wind sea spreads over direction (default `'cos2'`). */
+  spread?: WaveSpread;
+  /** How the swell spreads over direction (default `spread`). */
+  swellSpread?: WaveSpread;
+}
+
+/**
+ * The Torsethaugen two-peak spectrum, the simplified form of K. Torsethaugen and S. Haver, "Simplified double peak
+ * spectral model for ocean waves" (ISOPE 2004; DNV-RP-C205 2010, Appendix A.2), from the height and peak period alone:
+ * the fully developed peak period Tf = 6.6 Hs^(1/3) parts a wind-dominated sea (Tp <= Tf) from a swell-dominated one, and
+ * two JONSWAP systems with an f^-4 tail, fn^-4 exp(-fn^-4) gamma^exp(-(fn - 1)^2 / (2 sigma^2)), fn = f Tp_j, share the height:
+ * - wind dominated: the wind sea r Hs at Tp with gamma = 35 (2 pi Hw / (g Tp^2))^0.857 and the swell sqrt(1 - r^2) Hs at
+ *   Tf + 2 s with gamma 1, r = 0.7 + 0.3 exp(-(2 (Tf - Tp) / (Tf - 2 sqrt Hs))^2);
+ * - swell dominated: the swell r Hs at Tp with gamma = 35 (2 pi Hs / (g Tf^2))^0.857 (1 + 6 (Tp - Tf) / (25 - Tf)) and the
+ *   wind sea sqrt(1 - r^2) Hs at 6.6 Hw^(1/3) with gamma 1, r = 0.6 + 0.4 exp(-((Tp - Tf) / (0.3 (25 - Tf)))^2).
+ * Each system is scaled to its height on the grid (the paper's G0 A_gamma normalisation, exactly), and a gamma below 1 (a
+ * sea under about 1.2 m) is held at 1, the JONSWAP range where A_gamma is defined. Tf is the Norwegian shelf's fit for a
+ * 370 km fetch, in metres and seconds.
+ *
+ * @example
+ * torsethaugen({ height: 4, period: 14, direction: 0, swellDirection: 0.6, swellSpread: { s: 75 } }, spectrum);
+ */
+export function torsethaugen(
+  sea: TorsethaugenSea,
+  out: WaveSpectrumSample,
+  g = gravityMagnitude(DEFAULT_GRAVITY),
+): WaveSpectrumSample {
+  const { height: hs, period: tp, direction, spread } = sea ?? {},
+    swellDirection = sea?.swellDirection ?? direction,
+    swellSpread = sea?.swellSpread ?? spread;
+  if (!(hs >= 0 && tp > 0 && g > 0 && [hs, tp, direction, swellDirection, g].every(Number.isFinite)))
+    throw waveError(
+      'unsupported',
+      'Torsethaugen needs a nonnegative height, positive period and gravity, and finite directions; pass a sea in SI units.',
+    );
+  const tf = 6.6 * pow(hs, 1 / 3);
+  if (!(tf < 25))
+    throw waveError(
+      'unsupported',
+      `Torsethaugen's fully developed period 6.6 Hs^(1/3) is below 25 s (Hs below 54.3 m; got ${hs} m); pass a smaller height.`,
+    );
+  checkSpectrumGrid('Torsethaugen', out);
+  const energy = new Float64Array(out.energy.length);
+  if (hs > 0) {
+    let r: number, wind: [number, number, number], swell: [number, number, number];
+    if (tp <= tf) {
+      const e = (2 * (tf - tp)) / (tf - 2 * pow(hs, 0.5));
+      r = 0.7 + 0.3 * exp(-e * e);
+      const hw = r * hs;
+      wind = [hw, tp, 35 * pow((TWO_PI * hw) / (g * tp * tp), 0.857)];
+      swell = [pow(1 - r * r, 0.5) * hs, tf + 2, 1];
+    } else {
+      const e = (tp - tf) / (0.3 * (25 - tf));
+      r = 0.6 + 0.4 * exp(-e * e);
+      swell = [r * hs, tp, 35 * pow((TWO_PI * hs) / (g * tf * tf), 0.857) * (1 + (6 * (tp - tf)) / (25 - tf))];
+      const hw = pow(1 - r * r, 0.5) * hs;
+      wind = [hw, 6.6 * pow(hw, 1 / 3), 1];
+    }
+    const fs = out.frequencies,
+      shape = new Float64Array(fs.length);
+    for (const [h, t, gamma0, dir, spr] of [
+      [...wind, direction, spread],
+      [...swell, swellDirection, swellSpread],
+    ] as [number, number, number, number, WaveSpread | undefined][]) {
+      if (!(h > 0)) continue;
+      const gamma = gamma0 > 1 ? gamma0 : 1;
+      for (let i = 0; i < fs.length; i++) {
+        const fn = fs[i]! * t,
+          s = fn < 1 ? 0.07 : 0.09,
+          u = pow(fn, -4);
+        shape[i] = u * exp(-u) * pow(gamma, exp(-((fn - 1) * (fn - 1)) / (2 * s * s)));
+      }
+      addSeaSystem('Torsethaugen', out, shape, 1 / t, h, dir, spr, energy);
+    }
+  }
+  out.energy.set(energy);
   return out;
 }
 

@@ -492,8 +492,12 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   (Snell's law and the Doppler dispersion relation's root), wave action conservation, blocking and turning, and the
   Miche cap, Longuet-Higgins and Stewart's (1961) collinear and shear closed forms to 1e-13 and blocking at
   U = -g / (4 omega), natively with the TypeScript bits (`tests/sea-ride-varying.test.js`; order 2 refused there, no
-  reflected wave at a turning point, docs/limits.md). Open: more spectrum families (Pierson-Moskowitz, TMA, Ochi-Hubble,
-  Torsethaugen, Bretschneider, Donelan's spread) and the row-by-row rival check.
+  reflected wave at a turning point, docs/limits.md). Piece 3 (2026-11-29): the spectrum families `tma` (Bouws et al.
+  1985), `ochiHubble` (1976) and `torsethaugen` (Torsethaugen and Haver 2004, DNV-RP-C205 A.2), Pierson-Moskowitz and
+  Bretschneider as JONSWAP at peakedness 1 (an identity test), and the spreads cos^n, cos-2s with Mitsuyasu's s(f),
+  Donelan-Banner sech^2 and Poisson beside cos^2, each to its closed-form moments, mean resultant lengths and DNV's
+  published PM periods, and summed natively with the TypeScript bits (`tests/sea-spectra.test.js`). Open: the
+  row-by-row rival check.
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript

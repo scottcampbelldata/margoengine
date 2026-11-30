@@ -7,6 +7,14 @@ import { Bed, WaveSpectrumField, WaveSpectrumSample, Wind } from "@margoengine/m
 
 export const FRESH_WATER_DENSITY = 1000;
 
+export interface OchiHubbleSystem {
+    height: number;
+    period: number;
+    shape: number;
+    direction: number;
+    spread?: WaveSpread;
+}
+
 export const SEA_SURFACE_TENSION = 0.0735;
 
 export const SEA_WATER_DENSITY = 1025;
@@ -16,6 +24,16 @@ export interface SeaState {
     period: number;
     direction: number;
     peakedness?: number;
+    spread?: WaveSpread;
+}
+
+export interface TorsethaugenSea {
+    height: number;
+    period: number;
+    direction: number;
+    swellDirection?: number;
+    spread?: WaveSpread;
+    swellSpread?: WaveSpread;
 }
 
 export const WAVE_LAYOUT = 1;
@@ -91,6 +109,15 @@ export interface WaveSolverNativeOptions {
     readonly outlet?: WaveActionOutlet;
 }
 
+export type WaveSpread = 'cos2' | 'donelan' | {
+    readonly s: number;
+    readonly constant?: boolean;
+} | {
+    readonly n: number;
+} | {
+    readonly poisson: number;
+};
+
 export interface WaveTransportWorkCounts extends WaveTransportWorkerWork {
     readonly threads: number;
     readonly axisSweeps: number;
@@ -120,9 +147,15 @@ export function groupVelocity(f: number, depth: number, g?: number): number;
 
 export function jonswap(state: SeaState, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 
+export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectrumSample): WaveSpectrumSample;
+
 export function peakFrequency(spectrum: WaveSpectrumSample): number;
 
 export function significantHeight(spectrum: WaveSpectrumSample): number;
+
+export function tma(state: SeaState, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
+
+export function torsethaugen(sea: TorsethaugenSea, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 
 export function waveActionBoundary(name: string): WaveActionBoundary;
 
