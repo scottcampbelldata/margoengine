@@ -1380,40 +1380,47 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   step's acceleration in its closed form, or to be taken inside the step's pieces.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
 
-### Open 2026-11-30: a nearly incompressible ball's Hertz ratio does not converge to Hertz with finer cells (KB-SOFT-HERTZMESH1, physics soft)
+### Fixed 2026-11-30: a nearly incompressible ball's Hertz ratio read as if it did not converge with finer cells (KB-SOFT-HERTZMESH1, physics soft)
 
-- **Repro:** the ball of `packages/physics/tests/soft-cells-locking.test.js` (`contactTimes`), one ball a run at x = 0,
-  1 thread, `iterations` (passes) and `cellSize = 2 R / across` varied. The ratio is the contact time at 0.4998 over the
-  one at 0.492 against Hertz's 0.99383, minus 1, in percent:
-  - neo-Hookean, 4 passes, 6 / 8 / 11 / 14 cells across: +2.02 / +0.89 / +1.85 / +2.23. 8 across, 4 / 8 / 16 passes:
-    +0.89 / +0.27 / +0.38. 11 across, 4 / 8 passes: +1.85 / +1.06 (16 passes did not finish in 30 minutes).
-  - rubber curve: 8 across, 4 / 8 / 16 passes +1.40 / +1.94 / +1.79; 11 across, 4 passes +1.69.
-  - network: 8 across, 4 / 8 passes +1.54 / +1.07; 11 across, 4 passes +1.60.
-  - orthotropic (isotropic tensor): 8 across, 4 / 8 passes -0.71 / -0.83; 11 across, 4 passes +1.47.
-  Each value reran to the same four digits on 1 and 4 threads (neo-Hookean 4 passes at 8 and 11 across).
-- **Why it is a bug, not a bound:** the allowance derived in the test is 0.63% (the two balls' dynamics) plus 0.08%
-  (finite-strain terms of each law), so the converged ratio must sit within 0.71% of Hertz. It does not converge there.
-  The 0.492 ball converges cleanly (4 passes, 8 / 11 / 14 across: 1.1198 / 1.1306 / 1.1362 ms, observed order 1.34 by
-  the three-grid procedure of Celik et al. 2008), but the 0.4998 ball's contact time rises about twice as fast with
-  refinement (+2.82% against +1.47% from 8 to 14 across at 4 passes). At 8 passes the neo-Hookean ratio steps +0.79%
-  from 8 to 11 across; with order 1.34 to 1.61 (the 0.492 ball's and the 4-pass ratio's observed orders) Richardson's
-  extrapolation puts the converged ratio at +2.2% to +2.5%, and the 4-pass 8 / 11 / 14 series at +3.0%. The 6-across
-  point breaks the series (6 to 8: -1.1%), and the orthotropic ratio steps +2.2% from 8 to 11 across. The 16-pass value
-  at 11 across is inferred, not measured: at 8 across the 8 to 16 pass step was +0.11%, so the 8-pass value at 11 across
-  is taken as within about 0.1% of converged in passes (inferred).
-- **What the test's bound does not account for:** the test's 3% adds 1.5% labelled a half-sine reading; that term is the
-  world's float32 frame at x = 0.06 (the same ball reads 1.1228 ms at x = 0 and 1.1400 at x = 0.06, docs/limits.md,
-  soft volumes row), and its 0.2% "8 to 11 cells across" is the old geometry's step, smaller than the +0.79% to +2.2%
-  measured here. The test still passes, but its bound is not derived.
-- **Cause (not found):** candidates, in order: (1) the average nodal pressure tetrahedron (Bonet and Burton 1998) holds
-  the bulk at the particles, and nodally averaged tetrahedra can carry spurious low-energy modes that soften with
-  refinement (Puso and Solberg 2006); the 0.4998 ball's 4-pass error also grows with refinement (+0.47% at 8 across,
-  +0.79% at 11), as a mode the passes do not reach would. (2) The Hertz contact radius (about 5 mm at the peak) spans
-  only 1.6 to 2.8 cells from 8 to 14 across, so the contact itself is unresolved. (3) The 0.6% dynamic allowance is
-  understated near incompressibility. Next: a pass-converged third mesh (16 passes at 14 across: over 30 minutes a run on
-  the laptop), a foot refined to a quarter cell (`refine`) at 8 and 11 across, and the 0.4998 ball's lowest modes at 8 and
-  14 across.
-- **Owner:** SOFT-04 (Claude (laptop)). Point 2 of P8 stays open until this converges inside a derived bound.
+- **Repro:** the ball of `packages/physics/tests/soft-cells-locking.test.js`, one ball a run at x = 0, 1 thread, passes
+  and cells across varied, read as the half sine pi dv / (2 max dv/dt): neo-Hookean, 4 passes, 6 / 8 / 11 / 14 cells
+  across, +2.02 / +0.89 / +1.85 / +2.23% over Hertz's ratio 0.99383 of the 0.4998 ball's contact time to the 0.492 one's,
+  against an allowance of 0.71% (dynamics 0.63% + finite strain 0.08%).
+- **Cause, two parts, neither in the element:** (1) the reading. The peak force carries the ripple of a contact only a
+  few cells wide, and it does not converge smoothly: with the passes converged the half-sine ratio read 1.0074 / 0.9976 /
+  1.0043 at 6 / 8 / 11 across, and the 0.492 ball alone moved 0.5% from 11 to 14 across (1.1306 to 1.1362 ms) while its
+  force's second moment held to 0.02% (1.3226, 1.3227). (2) The passes. At 4 passes the 0.4998 ball's block Gauss-Seidel
+  sweep is not converged, and its error grows with the bulk's stiffness against a step's inertia, lambda h^2 / (rho l^2):
+  0.43 at 8 across, 1.3 at 14 (second moment at 14 across, 4 / 8 / 16 passes: 1.3404 / 1.3283 / 1.3243 against the
+  0.492 ball's 1.3227). That part is a user-facing accuracy limit, open as KB-SOFT-HERTZPASSES1.
+- **Not locking, not soft modes:** the spurious low-energy modes of Puso and Solberg (2006) come from integrating the whole
+  strain at the nodes; here only the bulk is held at the particles (Bonet and Burton 1998) and each cell keeps its own
+  deviatoric energy, which has no zero-energy mode but rigid motion and dilatation. Measured: with the passes converged the
+  ratio does not drift with refinement (below), and a locked mesh reads 5.8% to 7.6% short of Hertz.
+- **The converged series, force's second moment** (s = sqrt of the force's central second moment, the same reading put
+  through Hertz's own pulse: F = k d^(3/2), m d'' = -F is one curve in d / d_m and t / t_c, so s = 0.194075 t_c for every
+  ball and the ratio of two balls' s is the ratio of their t_c), neo-Hookean, passes converged: 6 across (64 passes)
+  1.0021 (+0.83%), 8 across (16) 0.9999 (+0.61%), 11 across (16) 0.9993 (+0.55%), 14 across (32 passes; 4 / 8 / 16 / 32: 1.3404 / 1.3283 / 1.3243 / 1.3231 against the 0.492 ball's 1.3227) 1.0003 (+0.65%, +0.61% extrapolated in passes). Within the 0.71% from 8
+  across on, and not rising. At 8 across and 8 passes, where the test runs: neo-Hookean 1.0005, rubber curve 1.0003,
+  network 1.0002, orthotropic 0.9995 (+0.67, +0.65, +0.64, +0.57%); at 11 across and 8 passes 1.0005, 1.0011, 1.0001,
+  1.0006.
+- **Fix:** the test reads each ball's contact time from its force's second moment, at 8 cells across and 8 passes with both
+  balls at x = 0, against each law's derived allowance (0.63% + its finite-strain term). **Regression:**
+  `packages/physics/tests/soft-cells-locking.test.js`, the four "rings as Hertz says" tests.
+
+### Open 2026-11-30: a nearly incompressible body of vertex-block cells needs more passes the stiffer its bulk is against a step's inertia (KB-SOFT-HERTZPASSES1, physics soft)
+
+- **Repro:** the Hertz ball above at the world's passes: the 0.4998 ball's contact time (force's second moment) at 4 passes
+  is 0.29% long at 8 cells across and 1.3% long at 14, at 8 passes 0.05% and 0.4%; the pass error grows with
+  r = lambda h^2 / (rho l^2) (l the cell size, h the piece), 0.43 and 1.3 here and about 160 for 0.13 m cells of a 200 kPa
+  block at 0.4998 and 4 pieces of 60 Hz. The default of 2 passes leaves such a body's contact and ringing wrong.
+- **Cause:** a block Gauss-Seidel sweep contracts the error of a mode by about 1 - 1 / (1 + c r) a pass, so the passes a
+  given accuracy needs grow with r; the world's pass count is fixed.
+- **Fix wanted:** the solver chooses a piece's vertex-block passes from r (or from the sweep's own residual) up to a stated
+  cap, and reports through a coded MargoError or warning when the cap stops it converging, with a test that fails on the
+  present defaults. Estimate 3 to 4 agent hours (Rust pass loop and the threaded host loop, same bits; the error entry;
+  the cost on stiff bodies at 60 Hz, where the cap will usually bind).
+- **Owner:** SOFT-04 (Claude (laptop)). Point 2 of P8 stays open until this lands.
 
 ### Fixed 2026-11-29: a stiff undamped surface soft volume had an internal mode that grew 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
 

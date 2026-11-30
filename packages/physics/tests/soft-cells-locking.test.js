@@ -27,11 +27,26 @@
 // Hertz's contact time by the force's second moment, the 0.4998 ball 7.6%. The old 0.980 passed on the forward sweep's
 // unconverged error.
 //
-// The bound: 0.6% (dynamics, above) + 1.5% (the half-sine reading of a rippled peak: the same 0.4998 ball reads 1.1228
-// at x = 0 and 1.1400 at x = 0.06) + 0.2% (8 to 11 cells across) + 0.3% (4 to 32 passes) = 2.6%, so 3%. Measured from
-// 0.492 at 8 cells across and 4 passes: neo-Hookean 1.0180 (2.4% over; 1.0025 by the force's second moment). With the bulk
-// in each cell the meshes lock: the 0.4998 neo-Hookean ball read 7.6% short of the 0.45 one's Hertz ratio, and the laws
-// below 5.8% to 7.4% short of this comparison's.
+// The reading (KB-SOFT-HERTZMESH1). A contact time read as the half sine of the impulse and the peak force,
+// pi dv / (2 max dv/dt), follows the peak, which carries the ripple of a contact a few cells wide: with the passes converged
+// it moved by up to 0.5% from one mesh to the next (the 0.492 ball alone 0.5% from 11 to 14 cells across). Each ball's
+// contact time is read instead from its force's second moment, s = sqrt(int (t - tbar)^2 F dt / int F dt), the same reading
+// put through Hertz's own pulse: Hertz's force is F = k d^(3/2) with m d'' = -F, which in d / d_m and t / t_c is one curve
+// for every ball, so s = c t_c with the one constant c = 0.194075 (that equation integrated to d = 0) and the ratio of two
+// balls' s is exactly the ratio of their t_c, Hertz's 0.9938. The force is sampled as the change of the centre's velocity
+// over each step (10 us, Sheppard's correction (10 us)^2 / 12 adds 7e-5 of s^2 to both balls) from the peak out to 1% of
+// it on each side (the same share of both balls' self-similar pulses).
+//
+// The bound, per law: 0.63% (dynamics, above: 0.4 x 1.5748%) + the law's finite-strain term at Hertz's peak strain
+// (neo-Hookean 0.077%, rubber curve 0.080%, network 0.084%, orthotropic 0.085%: Johnson 1985, 4.2 and 11.4; Arruda and
+// Boyce 1993; Gent and Thomas 1958; Davidson and Goulbourne 2013). The discretization is converged inside it (neo-Hookean,
+// passes converged, cells across 6 / 8 / 11 / 14: +0.83 / +0.61 / +0.55 / +0.65% over Hertz), so the cells here are 8
+// across and 8 passes, where the 0.4998 ball's passes are within 0.05% of converged. Measured: neo-Hookean 1.0005,
+// rubber curve 1.0003, network 1.0002, orthotropic 0.9995 against Hertz's 0.9938 (+0.67, +0.65, +0.64, +0.57%). The pass
+// count matters: the bulk is stiff against the inertia of a step (lambda h^2 / (rho l^2) = 0.43 at 8 across, 1.3 at 14),
+// and at 4 passes the 0.4998 ball read +0.90% at 8 across and +2.0% at 14 (KB-SOFT-HERTZPASSES1). With the bulk in each
+// cell the meshes lock: the 0.4998 neo-Hookean ball read 7.6% short of the 0.45 one's Hertz ratio, and the laws 5.8% to
+// 7.4% short of this comparison's.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { Physics } from '../dist/index.js';
@@ -80,7 +95,7 @@ function comVy(body) {
 }
 
 /** Elastic balls of each Poisson's ratio dropped together at V0 on a still floor: each one's contact time, as the
- * half sine of its own impulse and peak force, pi dv / (2 max dv/dt). `law(material, nu)` gives a ratio's material its
+ * second moment of its force (the header). `law(material, nu)` gives a ratio's material its
  * law and returns what the body's description then needs. */
 async function contactTimes(ratios, law = () => (desc) => desc) {
   const physics = new Physics(null, { gravity: [0, 0, 0], fixedTimestep: DT * SUBSTEPS });
@@ -89,7 +104,7 @@ async function contactTimes(ratios, law = () => (desc) => desc) {
     position: [0, -0.05, 0],
     colliders: { shape: 'box', halfExtents: [1, 0.05, 0.1], friction: 0 },
   });
-  const soft = await SoftBodies.attach(physics, { substeps: SUBSTEPS, iterations: 4, threads: ratios.length });
+  const soft = await SoftBodies.attach(physics, { substeps: SUBSTEPS, iterations: 8, threads: ratios.length });
   const bodies = ratios.map((nu, k) => {
     const material = Object.assign(new CellMaterial(), {
       youngsModulus: 2 * G * (1 + nu),
@@ -104,37 +119,55 @@ async function contactTimes(ratios, law = () => (desc) => desc) {
         .setGravityScale(0)
         .setCanSleep(false)
         .setLinearDamping(0)
-        .setTranslation([k * 0.06, R + 2e-6, 0]),
+        .setTranslation([0, R + 2e-6, 0]),
     );
     for (let i = 0; i < body.numParticles(); i++) body.setParticleVelocity(i, [0, -V0, 0]);
     return body;
   });
-  const peak = ratios.map(() => 0),
+  // Balls of cells at one place do not touch each other; each one's record is the same bits as it alone.
+  const forces = ratios.map(() => []),
     last = ratios.map(() => -V0);
-  for (let time = 0; time < 3.6e-3; time += DT * SUBSTEPS) {
+  for (let time = 0; time < 2e-3; time += DT * SUBSTEPS) {
     physics.step();
     bodies.forEach((body, k) => {
       const v = comVy(body);
-      peak[k] = Math.max(peak[k], (v - last[k]) / (DT * SUBSTEPS));
+      forces[k].push(v - last[k]);
       last[k] = v;
     });
   }
   physics.dispose();
-  return ratios.map((_, k) => (Math.PI * (last[k] + V0)) / (2 * peak[k]));
+  return forces.map((f) => {
+    const top = Math.max(...f),
+      peak = f.indexOf(top);
+    let first = peak,
+      end = peak;
+    while (first > 0 && f[first - 1] > 0.01 * top) first--;
+    while (end + 1 < f.length && f[end + 1] > 0.01 * top) end++;
+    let sum = 0,
+      mean = 0,
+      spread = 0;
+    for (let i = first; i <= end; i++) {
+      sum += f[i];
+      mean += i * f[i];
+    }
+    mean /= sum;
+    for (let i = first; i <= end; i++) spread += (i - mean) ** 2 * f[i];
+    return Math.sqrt(spread / sum) * DT * SUBSTEPS;
+  });
 }
 
-/** The ratio of the contact times at 0.4998 and `reference` against Hertz's, under `law`, within the 3% bound. */
-async function ringsAsHertz(law, reference = 0.492) {
+/** The ratio of the contact times at 0.4998 and `reference` against Hertz's, under `law`, within `allowance` (the header). */
+async function ringsAsHertz(law, allowance, reference = 0.492) {
   const [loose, tight] = await contactTimes([reference, 0.4998], law);
   const hertz = ((1 - 0.4998) / (1 - reference)) ** 0.4;
   assert.ok(
-    Math.abs(tight / loose / hertz - 1) < 0.03,
-    `contact time at 0.4998 over ${reference}: ${(tight / loose).toFixed(4)}, Hertz ${hertz.toFixed(4)}`,
+    Math.abs(tight / loose / hertz - 1) < allowance,
+    `contact time at 0.4998 over ${reference}: ${(tight / loose).toFixed(5)}, Hertz ${hertz.toFixed(5)}`,
   );
 }
 
 test('a nearly incompressible ball rings as Hertz says, not locked stiff', async () => {
-  await ringsAsHertz();
+  await ringsAsHertz(undefined, 0.0063 + 0.00077);
 });
 
 // The rubber laws and orthotropy hold the same bulk at the particles (KB-SOFT-LOCKING2): the rubber curve and the network
@@ -144,23 +177,21 @@ test('a nearly incompressible ball rings as Hertz says, not locked stiff', async
 // is held at the particles too, so the two balls carry the same bulk energy of the particles' volumes and differ only in
 // how near incompressible they are: at 0.45 a law's own finite-strain bulk is in the comparison, and the Green-strain
 // tensor's softens in compression (0.45 against 0.4998 read 0.900 against Hertz's 0.963 with the fix, its 0.45 ball 12%
-// longer than the neo-Hookean one). Hertz's ratio from 0.492 is ((1 - 0.4998) / (1 - 0.492))^(2/5) = 0.9938. Measured
-// with the symmetric sweep (KB-SOFT-NODALBLOWUP1), 8 cells across and 4 passes: rubber curve 1.0211, network 1.0184,
-// orthotropic 0.9933, neo-Hookean 1.0180 (2.7% and 2.5% over Hertz, 0.05% under, 2.4% over); with the bulk in each cell
-// 0.9360, 0.9357 and 0.9199 (5.8%, 5.8% and 7.4% under). The 3% bound is derived above; the rubber curve sits 0.15% past
-// the 2.6% its measured parts sum to, inside the bound's rounding.
+// longer than the neo-Hookean one). Hertz's ratio from 0.492 is ((1 - 0.4998) / (1 - 0.492))^(2/5) = 0.9938. Measured by
+// the force's second moment, 8 cells across and 8 passes: above; with the bulk in each cell (4 passes, half-sine reading)
+// 0.9360, 0.9357 and 0.9199. Each law's bound is the header's 0.63% plus its own finite-strain term.
 test('a nearly incompressible ball of the finite-chain rubber curve rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
   await ringsAsHertz((material) => {
     material.rubber = { lockingStretch: 5, transverseFraction: 0.2 };
     return (desc) => desc.setSolver('vertex-block');
-  }, 0.492);
+  }, 0.0063 + 0.0008);
 });
 
 test('a nearly incompressible ball of the network law rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
   await ringsAsHertz((material) => {
     material.network = { lockingStretch: 5, entanglement: 0.3 };
     return (desc) => desc.setSolver('vertex-block');
-  }, 0.492);
+  }, 0.0063 + 0.00084);
 });
 
 test('a nearly incompressible ball of an orthotropic tensor rings as Hertz says (KB-SOFT-LOCKING2)', async () => {
@@ -170,7 +201,7 @@ test('a nearly incompressible ball of an orthotropic tensor rings as Hertz says 
       desc
         .setSolver('vertex-block')
         .setOrthotropicStiffness({ youngsModuli: [E, E, E], shearModuli: [G, G, G], poissonRatios: [nu, nu, nu] });
-  }, 0.492);
+  }, 0.0063 + 0.00085);
 });
 
 /** Blocks of nearly incompressible cells landing on a floor, on `threads`: the state hash of every step. */
