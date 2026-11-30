@@ -161,6 +161,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
   `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
   soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+- **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
+  crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
+  cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes
+  `cover: 'ash' | 'soil'` (default 'ash'); Fauld's sand and silt fall as `'soil'`, and their mass is a 28th of what it
+  was (the column fix above). New fr005 and fr086 stills: the fields and floor are the crater's red-brown earth, no
+  white. Still open: the bowl reads as a darker disc with swirl marks, a straight sawtooth line crosses the crater
+  (fr005, fr086; untraced, likely a shadow cascade edge), and the spoil is one even tan. Test:
+  `packages/terrain/test/fall.test.js`.
 - **Fixed 2026-11-30, the crater floor colour (fr005):** the `crater-marl` ground look was a pale grey 0.55, 0.5, 0.44
   (luminance 0.5). The spoil is red-brown Mercia Mudstone: it takes the measured reddish brown soil of the materials
   library (ECOSTRESS 87P1087, 87P473; linear 0.27, 0.17, 0.11). Test: `packages/scenes/test/fauld.test.js`.

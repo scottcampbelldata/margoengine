@@ -302,8 +302,8 @@ export interface CratersEvent extends Timed {
 }
 /**
  * A deposit laid from a grid of mass per area, such as the dust a plume drops (ATMO-06's `depositField`): its thickness
- * the mass over the layer's bulk density, falling at a steady rate over `duration`, grey like fallen ash where it is
- * thick (the ash cover, full at 4 mm).
+ * the mass over the layer's bulk density, falling at a steady rate over `duration`, coloured by `cover` where it is
+ * thick (full at 4 mm): grey like fallen ash, or the fresh soil of the earth it was thrown from.
  */
 export interface FallEvent extends Timed {
   kind: 'fall';
@@ -313,6 +313,11 @@ export interface FallEvent extends Timed {
   mass: ArrayLike<number>;
   /** The laid layer's bulk density, kg/m^3, above 0. Default 1,680 (Mercia Mudstone's median dry density, BGS RR/01/02). */
   density?: number;
+  /**
+   * What the layer looks like: `'ash'` (the ash cover, a volcano's or a fire's) or `'soil'` (the fresh soil cover, for the
+   * earth a crater threw up). Default `'ash'`.
+   */
+  cover?: 'ash' | 'soil';
 }
 /** Every event the ground can take. */
 export type GroundEvent =
@@ -775,6 +780,9 @@ export function resolveEvent(event: GroundEvent, order: number, top: number): Re
       if (!mass || mass.length !== (columns + 1) * (rows + 1))
         bad(kind, `mass must give one kg/m^2 a vertex: ${(columns + 1) * (rows + 1)} of them.`);
       o.density = number(e, 'density', 1680, 0, 1e5, true);
+      if (e.cover !== undefined && e.cover !== 'ash' && e.cover !== 'soil')
+        bad(kind, `cover must be 'ash' or 'soil' (got ${String(e.cover)}).`);
+      o.soil = e.cover === 'soil' ? 1 : 0;
       o.columns = columns;
       o.rows = rows;
       o.width = width;
@@ -1200,7 +1208,7 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
           p * ((at(r, c) * (1 - u) + at(r, c + 1) * u) * (1 - v) + (at(r + 1, c) * (1 - u) + at(r + 1, c + 1) * u) * v);
       if (!(thick > 0)) return;
       out[0] += thick;
-      cover(out, 'ash', smooth(0, 0.004, thick));
+      cover(out, o.soil ? 'soil' : 'ash', smooth(0, 0.004, thick));
       return;
     }
     case 'craters': {

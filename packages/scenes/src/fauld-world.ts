@@ -684,10 +684,12 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           ],
         ),
         // The column's sand and silt on the fields (tools/shot/fauld-dustfall.mjs: FIRE-05's crater dust up FIRE-03's
-        // column and down through ATMO-06's deposit field), each laid over the minutes it fell, grey where it lies thick:
-        // the sand within twenty minutes, the silt as it lay an hour after the blast.
+        // column and down through ATMO-06's deposit field), each laid over the minutes it fell, the crater's fresh earth
+        // where it lies thick (not ash: it drew the fields white-grey, KB-SCENES-FAULDSTILLS1): the sand within twenty
+        // minutes, the silt as it lay an hour after the blast.
         falls = [sand, silt].map((fallen) => ({
           kind: 'fall' as const,
+          cover: 'soil' as const,
           grid: {
             columns: fallen.columns,
             rows: fallen.rows,

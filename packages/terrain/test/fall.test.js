@@ -24,6 +24,10 @@ test("a fall's thickness is its mass over the bulk density, bilinear between ver
   assert.equal(change.sample(15, 15, 200).change, 0, 'nothing where none fell');
   // Grey as ash where thick: half covered at 2 mm (the ash cover's smooth step to 4 mm).
   assert.ok(Math.abs(change.sample(0, 0, 200).ash - 0.5) < 1e-9);
+  // KB-SCENES-FAULDSTILLS1 (fr005): a crater's thrown earth fell as white-grey ash over the fields; with cover 'soil' it
+  // lies as the fresh soil it is, and no ash.
+  const earth = new GroundChange({ grid: grid(40, 40), events: [{ ...fall, cover: 'soil' }] }).sample(0, 0, 200);
+  assert.ok(Math.abs(earth.soil - 0.5) < 1e-9 && earth.ash === 0, `soil ${earth.soil}, ash ${earth.ash}`);
   const denser = new GroundChange({ grid: grid(40, 40), events: [{ ...fall, density: 3360 }] });
   assert.ok(Math.abs(denser.sample(0, 0, 200).change - 0.001) < 1e-12);
 });
@@ -35,6 +39,7 @@ test('a fall it cannot lay is refused', () => {
     { ...fall, grid: { ...fall.grid, columns: 0 } },
     { ...fall, grid: { ...fall.grid, centre: [0] } },
     { ...fall, density: 0 },
+    { ...fall, cover: 'snow' },
   ])
     assert.throws(() => new GroundChange({ grid: grid(40, 4), events: [bad] }), RangeError);
 });

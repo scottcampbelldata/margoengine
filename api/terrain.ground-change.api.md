@@ -78,6 +78,7 @@ export interface FallEvent extends Timed {
     };
     mass: ArrayLike<number>;
     density?: number;
+    cover?: 'ash' | 'soil';
 }
 
 export const GROUND_DURATIONS: Readonly<Record<GroundEventKind, number>>;

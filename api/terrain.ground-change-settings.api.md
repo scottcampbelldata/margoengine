@@ -93,6 +93,7 @@ interface FallEvent extends Timed {
     };
     mass: ArrayLike<number>;
     density?: number;
+    cover?: 'ash' | 'soil';
 }
 
 class GroundChange implements EnginePlugin, TerrainLighting {
