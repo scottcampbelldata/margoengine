@@ -765,6 +765,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
   approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
   `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
+- **Traced 2026-11-30, the blob clouds in `credit`:** not the film's `density`. The same `credit` still at the deck's
+  0.024 per m and at 0.06 (the middle of cumulus' 0.02 to 0.1) differs only in brighter tops and slightly firmer
+  outlines; both draw smooth lumps with edges blurred over hundreds of metres. The cause is the density field in
+  `@margoengine/sky/volumetric-clouds` (`cloudDensityAt`): the base shape rises from 0 to full over a remap band
+  (`(r - 0.67) / 0.21`, then the coverage remap), so every cloud has a wide thin fringe, and the only finer detail is
+  the erosion noise at an eighth of `scale` (1.76 km for the film's 14,100 m), far coarser than cumulus billows of 50
+  to 300 m. To do in the package, from the papers (Schneider 2015 and 2017, Hillaire 2016): a cumulus-type edge that
+  reaches its liquid water within tens of metres (a steeper remap of the base by height-dependent coverage) and a
+  billow octave at 100 to 300 m, with a test on the edge's density gradient; then judge `credit` again.
+- **Traced 2026-11-30, the flat far plain in `credit`:** it is `@margoengine/biomes`' horizon ring
+  (`horizonHeights`, packages/biomes/src/horizon.ts), not the elevation grid's edge: the same still with the view's
+  `horizon: false` loses both the far ranges and the plain on the left under them (sky shows there instead), and the
+  world's own ground is unchanged. So past the 8 km world's edge on that side the ring carries the edge's averaged
+  profile flat for kilometres before its mountains rise. Next: evaluate `horizonHeights` on the film's grid along the
+  `credit` camera's left bearing (CPU, no GPU) to see whether the edge mean (`HORIZON_SPREAD`) or the 3 km fade to the
+  mountains leaves it level, and fix it in the package with a test on the profile's relief.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
