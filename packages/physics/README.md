@@ -4411,6 +4411,19 @@ console.log(sea.pressure(10, -20, 0, 3.5) > 1025 * 9.81 * 19); // true: about 20
 console.log(sea.debugRender({time: 3.5, lines: 9}).vertices.length); // 1026: 144 grid segments and 9 three-segment arrows, 6 numbers each
 ```
 
+**The period of a wind sea: `tobaPeriod(height, wind)`.** A record often gives a storm's significant height and wind
+but no period (a hindcast of a parametric wave model, a ship's log). For a young wind sea the two set it: Toba's
+(1972) 3/2 law, g Hs / u*^2 = 0.062 (g Ts / u*)^1.5, with the friction velocity u* from the 10 m wind by Garratt's
+(1977) drag coefficient, 10^3 Cd = 0.75 + 0.067 U10 (fitted to 21 m/s, extrapolated past it); it returns the
+significant period Ts in seconds, which the Fitzgerald page passes as `jonswap`'s `period`. Heights outside 0 to 100 m and winds outside 0 to 80 m/s throw a coded `unsupported` error.
+
+```ts
+import {tobaPeriod} from 'margoengine/physics/waves';
+
+console.log(tobaPeriod(7.08, 23.5).toFixed(2)); // 10.55 s: Lake Superior at 0000 UTC on 11 November 1975
+console.log(tobaPeriod(2, 10).toFixed(2)); // 6.55 s
+```
+
 **Spectrum families and spreads.** Every family writes the same buffer and is scaled to the height asked for on its
 grid, so any of them feeds `SpectralSea` (and its native kernel, with the same bits):
 - `jonswap(state, spectrum)`: Hasselmann et al. (1973); `peakedness: 1` is Pierson-Moskowitz (1964) and the

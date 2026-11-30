@@ -148,6 +148,7 @@ export interface HullGirderParams {
     readonly capacities: readonly HullGirderCapacity[];
     readonly sections?: ArrayLike<number>;
     readonly loads: (step: HullGirderStep) => void;
+    readonly balance?: StationReaction | 'mass' | 'none';
 }
 
 export class HullGirderSolver implements Solver<HullGirderParams> {
@@ -163,6 +164,10 @@ export class HullGirderSolver implements Solver<HullGirderParams> {
     extraState(): readonly Region[];
     get edges(): number;
     read(edge: number): HullGirderStation;
+    reaction(): {
+        force: [number, number, number];
+        torque: [number, number, number];
+    };
     breaks(): HullGirderBreak[];
 }
 
@@ -366,6 +371,12 @@ export class StationLoads {
     addLine(m: number, from: number, to: number, y: number, z: number, frame: LoadFrame): void;
 }
 
+export interface StationReaction {
+    readonly x: Float64Array;
+    readonly vertical: Float64Array;
+    readonly horizontal: Float64Array;
+}
+
 export interface WeightItem {
     readonly mass: number;
     readonly from: number;
@@ -381,6 +392,11 @@ export function addDeckWater(loads: StationLoads, deck: DeckWater, density: numb
 export function addFloodWater(loads: StationLoads, spaces: readonly FloodSpace[], water: readonly number[], density: number, frame: LoadFrame): void;
 
 export function addPointLoad(loads: StationLoads, point: Vec3, force: Vec3): void;
+
+export function addReaction(loads: StationLoads, reaction: StationReaction, y?: number): {
+    force: [number, number, number];
+    torque: [number, number, number];
+};
 
 export function addSea(loads: StationLoads, strips: readonly HullMesh[], pose: HullPose, sea: SeaQuery, t: number, drag?: WettedDrag): void;
 
@@ -440,6 +456,8 @@ export function sectionProperties(section: HullSection): HullSectionProperties;
 export function sectionSegments(panels: readonly ResolvedPanel[]): HullSegment[];
 
 export function shearCapacity(section: HullSection, panels?: ResolvedPanel[]): HullShearCapacity;
+
+export function stationAddedMass(strips: readonly HullMesh[], edges: ArrayLike<number>, waterline: number, density: number): StationReaction;
 
 export function stationEdges(from: number, to: number, count: number): Float64Array;
 

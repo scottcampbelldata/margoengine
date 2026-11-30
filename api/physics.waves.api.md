@@ -173,6 +173,8 @@ export function sumSpectra(out: WaveSpectrumSample, ...parts: readonly WaveSpect
 
 export function tma(state: SeaState, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 
+export function tobaPeriod(height: number, windSpeed: number, g?: number): number;
+
 export function torsethaugen(sea: TorsethaugenSea, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 
 export function waveActionBoundary(name: string): WaveActionBoundary;

@@ -9,6 +9,7 @@ import {
   jonswap,
   peakFrequency,
   significantHeight,
+  tobaPeriod,
   WAVE_SPECTRUM_FIELD,
   WaveSolver,
   wavenumber,
@@ -283,4 +284,17 @@ test('a rejected spectrum normalization preserves an existing JONSWAP output', (
   assert.deepEqual(out.energy, before);
   assert.throws(() => waves.sample(0, 0, grid), coded);
   assert.deepEqual(grid.energy, saved);
+});
+
+// Toba's 3/2 law (Toba 1972) with Garratt's (1977) drag: the period that goes with a hindcast's height and wind. It
+// holds g Hs / u*^2 = 0.062 (g Ts / u*)^(3/2) to rounding; a 7.1 m sea under a 23.5 m/s wind (the GLERL hindcast at the
+// Edmund Fitzgerald's loss, Hultquist, Dutter and Schwab 2006) has a period of about 10.6 s; it grows with the height at
+// a fixed wind and falls as the wind rises for a fixed height (a younger, steeper sea); bad input is refused.
+test('tobaPeriod: the period of a wind sea of a given height and wind by Toba 3/2 law', () => {
+  const T = tobaPeriod(7.1, 23.5),
+    ustar = 23.5 * Math.sqrt((0.75 + 0.067 * 23.5) * 1e-3);
+  assert.ok(Math.abs((g * 7.1) / ustar ** 2 - 0.062 * ((g * T) / ustar) ** 1.5) < 1e-9 * ((g * 7.1) / ustar ** 2));
+  assert.ok(T > 10.4 && T < 10.8, `${T}`);
+  assert.ok(tobaPeriod(8, 23.5) > T && tobaPeriod(7.1, 30) < T);
+  for (const [h, u] of [[0, 20], [5, 0], [-1, 10], [5, Number.NaN], [200, 20]]) assert.throws(() => tobaPeriod(h, u), /Toba/);
 });

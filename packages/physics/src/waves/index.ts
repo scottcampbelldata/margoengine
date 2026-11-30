@@ -15,6 +15,7 @@ export {
   peakFrequency,
   phillips,
   significantHeight,
+  tobaPeriod,
   sumSpectra,
   tma,
   torsethaugen,

@@ -880,6 +880,30 @@ export function bandWidth(fs: Float64Array, i: number): number {
   return hi - lo;
 }
 
+/**
+ * The period of a wind sea's significant waves, s, from its significant height and 10 m wind, by Toba's 3/2 power law
+ * (Y. Toba, "Local balance in the air-sea boundary processes. I. On the growth process of wind waves", J. Oceanogr. Soc.
+ * Japan 28, 109-120, 1972; read through V. E. Zakharov, S. I. Badulin, P. A. Hwang and G. Caulliez, "Universality of
+ * sea wave growth and its physical roots", J. Fluid Mech. 780, 503-535, 2015, https://arxiv.org/abs/1411.7235):
+ * g Hs / u*^2 = B (g Ts / u*)^(3/2) with B 0.062, so Ts = (u* / g) (g Hs / (B u*^2))^(2/3). The friction velocity is
+ * u* = U10 sqrt(Cd) with Garratt's neutral drag coefficient over water, 10^3 Cd = 0.75 + 0.067 U10 (J. R. Garratt, "Review
+ * of drag coefficients over oceans and continents", Mon. Wea. Rev. 105, 915-929, 1977; fitted to 21 m/s, extrapolated
+ * past it). It is the law of a growing wind sea, so it is the period that goes with a hindcast's height and wind when
+ * the hindcast gives no period (a storm sea has no swell to add one).
+ *
+ * @example
+ * tobaPeriod(7.1, 23.5); // about 10.6 s: the Edmund Fitzgerald's sea at 0015 UTC 11 November 1975
+ */
+export function tobaPeriod(height: number, windSpeed: number, g = gravityMagnitude(DEFAULT_GRAVITY)): number {
+  if (!(height > 0 && height < 100) || !(windSpeed > 0 && windSpeed <= 80) || !(g > 0))
+    throw waveError(
+      'unsupported',
+      `Toba's law needs a significant height above 0 to 100 m and a wind above 0 to 80 m/s (got ${height} m, ${windSpeed} m/s).`,
+    );
+  const ustar = windSpeed * pow((0.75 + 0.067 * windSpeed) * 1e-3, 0.5);
+  return (ustar / g) * pow((g * height) / (0.062 * ustar * ustar), 2 / 3);
+}
+
 /** The significant wave height of a spectrum, 4 sqrt(m0), m. */
 export function significantHeight(spectrum: WaveSpectrumSample): number {
   const { frequencies: fs, directions: ds, energy } = spectrum,
