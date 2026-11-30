@@ -2876,7 +2876,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   some as not flat and some as not convex) and "a hull too far from its origin for 32-bit floats to hold its faces is
   refused with the fix".
 
-### Open 2026-11-28: a hung pendulum gains height at fine substeps, the lock projection's closed threshold (KB-PHYS-LOCKCLOSED1, physics kernel)
+### Fixed 2026-11-29: a hung pendulum gains height at fine substeps, the lock projection's closed threshold (KB-PHYS-LOCKCLOSED1, physics kernel)
 
 Repro: one 26 mm steel ball on a 247 mm arm, hung from a fixed body by a revolute joint about z, lifted 34 degrees and let
 go, `new Physics(null, { fidelity: 'high' })` (32 substeps): its turning height reads 1.0008, 1.003, 1.006, 1.009 and 1.012
@@ -2896,6 +2896,15 @@ cause and a small rest remains. The fix belongs in the projection: the counted s
 path took a midpoint move, whatever the gap's size, with the threshold kept for the stage that closes old gaps, and
 `a_grid_s_loops_take_no_projection_iterate_and_a_chain_takes_a_few` (KB-PHYS-LOCKGRIDSLOW1) kept passing. Not done here:
 the lane that wrote the projection is still changing it (KB-PHYS-LOCKTURN1), and the measurements are handed to it.
+
+Fix (bug lane 3, 2026-11-29): the counted stage's first iterate in `project_to` steps any gap its anchors resolve,
+`LOCK_RESOLVED` (2e-7, twice what a turning lock resolves, with a sliding lock's gap read in units of its anchors'
+resolution as before, `widest_lock_to`), so what a substep opens always comes back as the locks' speed. Its later iterates
+and the stage that closes old gaps keep `LOCK_CLOSED`. The lone ball now turns at 0.99997 to 1.00001 of its release height
+at both tiers, and at 'high' the 60 s touching cradle, the e = 0.995 hand-on and the rub pass again with the standard
+tier's. `a_grid_s_loops_take_no_projection_iterate_and_a_chain_takes_a_few` still passes. Regression:
+`packages/physics/tests/rigid-validation.test.js`, "a lone hung ball turns at its release height on every swing" (at
+'high' it read 1.002, 1.004, ... before), with the two high-tier cradle cases above.
 
 ### Fixed 2026-11-28: a hung cradle's strike was shared, the midpoint move took half of it back (KB-PHYS-HUNGCRADLE2, physics kernel)
 

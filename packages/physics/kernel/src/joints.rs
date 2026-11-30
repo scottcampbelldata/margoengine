@@ -2433,6 +2433,9 @@ const LOCK_ITERATIONS: usize = 24;
 #[cfg(feature = "counts")]
 pub static LOCK_STEPS: [core::sync::atomic::AtomicU64; 5] = [const { core::sync::atomic::AtomicU64::new(0) }; 5];
 const LOCK_CLOSED: f32 = 1e-6;
+/// The least gap the counted stage's first iterate steps (`project_to`): twice the 1e-7 a turning lock resolves anywhere,
+/// and a sliding lock's gap in units of what its anchors resolve (`widest_lock_to`), so rounding alone never reads open.
+const LOCK_RESOLVED: f32 = 2e-7;
 /// LockStep `stepped` of a path at the projection's fixed point, or whose line search is spent, for the rest of its stage
 /// (`project_to`).
 const LOCK_STALLED: u32 = 2;
@@ -2848,6 +2851,11 @@ impl World {
     /// projection and every cut of its line search each substep; a grid of 30 by 30 balls hung 29 m wide ran 280 times slower
     /// (`a_bigger_grid_stays_together_too`). A turning lock's gap, an angle from unit quaternions, resolves to 1e-7 anywhere.
     fn widest_lock(&self, first: usize, last: usize, to: usize) -> f32 {
+        self.widest_lock_to(first, last, to, LOCK_CLOSED)
+    }
+
+    /// `widest_lock`, with a sliding lock's gap read in units of what its anchors resolve where that is coarser than `closed`.
+    fn widest_lock_to(&self, first: usize, last: usize, to: usize, closed: f32) -> f32 {
         let mut widest = 0.0f32;
         for i in first..=last {
             let row = self.uu(SOLVE_JOINTS, i) as usize;
@@ -2860,7 +2868,7 @@ impl World {
                 most.max(c.x.abs()).max(c.y.abs()).max(c.z.abs())
             });
             let coarse = 4.0 * f32::EPSILON * far;
-            let slide = if coarse > LOCK_CLOSED { LOCK_CLOSED / coarse } else { 1.0 };
+            let slide = if coarse > closed { closed / coarse } else { 1.0 };
             for r in 0..m {
                 let at = view.at[axes[r]] - self.s(to + axes[r], row);
                 let at = if at < 0.0 { -at } else { at };
@@ -3011,8 +3019,15 @@ impl World {
             unsafe { (*self.lock_step(self.uu(SOLVE_JOINTS, first) as usize)).stepped = 0 };
             first = last + 1;
         }
-        for _ in 0..LOCK_ITERATIONS {
+        for iterate in 0..LOCK_ITERATIONS {
             let mut open = false;
+            // The counted stage's first iterate closes what this substep opened, whose shift `lock_speeds` turns into the
+            // locks' speed, the centripetal part of the midpoint move `shed_locks` took from the bodies. That gap is the sagitta
+            // of a substep's chord, (v h)^2 / 2 l, 4.5e-7 m for a pendulum at 0.9 m/s on 32 substeps: closed only past
+            // LOCK_CLOSED, it was left to add up and was closed as a move alone, with no speed, and a hung ball rose 0.2 % a
+            // swing (KB-PHYS-LOCKCLOSED1). So that iterate steps any gap its anchors resolve; later iterates and the stage that
+            // closes old gaps keep LOCK_CLOSED.
+            let closed = if counted && iterate == 0 { LOCK_RESOLVED } else { LOCK_CLOSED };
             let mut first = from;
             // Each path's step and the gap it stood at, for a backtracking line search on the gap, in its joints' LockStep.
             while first < solving {
@@ -3029,7 +3044,7 @@ impl World {
                 // taken from its bodies came back only in part. Exact and loose locks never share a body that moves: one that
                 // holds three locking joints or more is a branch and makes every path at it loose (`walk_path`).
                 let stalled = unsafe { (*self.lock_step(lead)).stepped } == LOCK_STALLED;
-                if stalled || self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock(first, last, to) > LOCK_CLOSED) {
+                if stalled || self.uu(SOLVE_EXACT, first) == 0 || !(self.widest_lock_to(first, last, to, closed) > closed) {
                     if !stalled {
                         unsafe { (*self.lock_step(lead)).stepped = 0 };
                     }

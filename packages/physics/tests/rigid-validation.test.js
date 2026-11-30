@@ -175,7 +175,7 @@ for (const fidelity of ['standard', 'high']) {
    * Five touching 26 mm steel balls, each hung from one fixed body by a revolute joint about z on a 247 mm arm, the first
    * lifted 34 degrees and let go (KB-PHYS-HUNGCRADLE1). `watch(t, balls)` runs after every step until `seconds` have passed.
    */
-  function hungCradle({ e = 1, mu = 0, seconds = 60, watch = () => {} } = {}) {
+  function hungCradle({ e = 1, mu = 0, seconds = 60, count = 5, watch = () => {} } = {}) {
     const physics = new Physics(null, { fidelity });
     const r = 0.026,
       arm = 0.247,
@@ -184,7 +184,7 @@ for (const fidelity of ['standard', 'high']) {
       lift = (34 * Math.PI) / 180;
     const frame = physics.addBody(null, { type: 'fixed', position: [0, pivot, 0] });
     const balls = [];
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < count; i++) {
       const x = (i - 2) * 2 * r,
         a = i === 0 ? -lift : 0;
       balls.push(
@@ -219,6 +219,7 @@ for (const fidelity of ['standard', 'high']) {
       heights,
       watch(t, balls) {
         [balls[0], balls[4]].forEach((ball, k) => {
+          if (!ball) return;
           const y = ball.position[1],
             last = seen[k];
           if (last.length === 2 && last[1] > last[0] && last[1] > y && last[1] - rest > 0.01)
@@ -228,6 +229,18 @@ for (const fidelity of ['standard', 'high']) {
       },
     };
   }
+
+  test(`${fidelity}: a lone hung ball turns at its release height on every swing (KB-PHYS-LOCKCLOSED1)`, () => {
+    // No strike and no friction: the pendulum's energy is its height at each turn, where it stands still. The bound is the
+    // touching cradle's ceiling below, 1e-4 of the height, which also covers the parabola's fit through three steps.
+    // Regression: at 32 substeps the gap a substep opens at the pivot, (v h)^2 / 2 l = 4.5e-7 m, read as closed under
+    // LOCK_CLOSED (1e-6 m), so the projection gave the lock no speed for it and the ball rose 0.2 % a swing (1.002, 1.004, ...).
+    const { heights, watch } = turns(0.1);
+    const { start } = hungCradle({ count: 1, seconds: 10, watch });
+    assert.ok(heights.length >= 15, `${heights.length} turns in 10 s`);
+    for (const [i, height] of heights.entries())
+      assert.ok(Math.abs(height / start - 1) <= 1e-4, `turn ${i} at ${height / start} of the release height`);
+  });
 
   test(`${fidelity}: a hung touching Newton's cradle swings one in, one out for 60 s and keeps its energy (KB-PHYS-HUNGCRADLE1)`, () => {
     // A ball hung from its joint is struck with the joints holding it (held_response): through the strike its mass along the
