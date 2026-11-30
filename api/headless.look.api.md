@@ -333,6 +333,7 @@ export interface PenumbraOptions {
 export interface PenumbraPlantsOptions {
     penumbra: LookMask;
     plants: LookMask;
+    over?: LookMask;
     bound?: LookBound;
 }
 
@@ -505,7 +506,7 @@ export function nightPeak(frame: LookImage, { mask, bound }?: RegionOptions): Lo
 
 export function penumbra(frame: LookImage, { mask, plants, bound, pool }?: PenumbraOptions): LookResult;
 
-export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: PenumbraPlantsOptions): LookResult;
+export function penumbraPlants(frame: LookImage, { penumbra, plants, over, bound }: PenumbraPlantsOptions): LookResult;
 
 export function penumbraSample(frame: LookImage, penumbraMask?: LookMask, plants?: LookMask): GrainSums;
 

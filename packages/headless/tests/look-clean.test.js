@@ -250,6 +250,38 @@ test('regression KB-LOOK-TV-PENUMBRA2: T1 reads the penumbra on the ground, and 
   assert.ok(p.value > 1.1, `plant noise ${p.value}`);
 });
 
+// KB-LOOK-TV-PENUMBRAPLANTS1. A see-through flame or smoke drawn over the plants brings its own fine structure (thin
+// gas marched with a per-pixel dither, tongue edges, streaks): on the timber-valley town-street early and mid stills the
+// plants in the penumbra read 1.10 and 1.06 times those out of it, and 0.91 and 0.86 with every plant pixel the `over`
+// AOV covers (above zero) left out. Here a thin effect (20 codes, dithered per pixel by +-8) lies over part of the plants
+// in the penumbra; the light under it is clean.
+test('regression KB-LOOK-TV-PENUMBRAPLANTS1: penumbraPlants leaves out the plants an effect is drawn over', () => {
+  const scene = plantScene(),
+    frame = { ...scene.frame, data: new Uint8Array(scene.frame.data) },
+    dither = noise(41),
+    drawn = (x, y) => x >= 104 && y < 48;
+  for (let y = 0; y < 128; y++)
+    for (let x = 0; x < 128; x++)
+      if (drawn(x, y)) {
+        const add = 20 + Math.round((dither() - 0.5) * 16);
+        for (let c = 0; c < 3; c++) frame.data[4 * (y * 128 + x) + c] = Math.min(255, frame.data[4 * (y * 128 + x) + c] + add);
+      }
+  const over = mask(128, 128, drawn),
+    before = penumbraPlants(frame, scene);
+  assert.equal(before.pass, false, `the tongues' edges read as penumbra grain: ${before.value}`);
+  const after = penumbraPlants(frame, { ...scene, over });
+  assert.ok(after.pass, `with the covered plants left out: ${after.value} (${JSON.stringify(after.detail)})`);
+  assert.equal(after.value, penumbraPlants(scene.frame, { ...scene, over }).value, 'as if nothing were drawn there');
+  // A partial coverage counts: any value above zero.
+  const faint = { ...over, data: over.data.map((v) => (v ? 1 : 0)) };
+  assert.equal(penumbraPlants(frame, { ...scene, over: faint }).value, after.value);
+  // checkProbe passes the probe's over mask.
+  const row = checkProbe({ name: 'fire', frame, masks: { penumbra: scene.penumbra, plants: scene.plants, over } }).find(
+    (r) => r.check === 'penumbraPlants',
+  );
+  assert.equal(row.value, after.value);
+});
+
 test('T1 penumbra and penumbraPlants need PENUMBRA_MIN_PIXELS interior pixels, so a sliver cannot pass', () => {
   assert.equal(PENUMBRA_MIN_PIXELS, 2055);
   const { frame, plants } = plantScene(),

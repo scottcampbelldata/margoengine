@@ -6,6 +6,20 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
+
+- **Repro:** `penumbraPlants` on the timber-valley town-street `early` and `mid` stills (`tools/shot/cli.mjs
+  tools/shot/shots/timber-valley-town-street.json --stills`): 1.103 and 1.060 against bound 1.
+- **Cause:** the wildfire's see-through flames and smoke stand in front of the street plants; the plants they cover
+  read the effect's own fine structure (thin gas marched with a per-pixel dither, tongue edges, streaks), not the
+  shadow filter's. Ruled out: temporal noise (shimmer equal in and out of the penumbra), the haze (analytic). Leaving
+  out the effect's coverage only where it is over half (the earlier probe's cut at 127) left its thin edges in and
+  seemed to need a 2 to 6 pixel margin; with any coverage above zero no margin is needed.
+- **Fix:** `penumbraPlants` takes the probe's `over` AOV (`checkProbe` passes it) and leaves out the plants it covers,
+  above zero, on both sides, as T6 leaves such ground out (KB-LOOK-TV-TINTRES1). Same stills: 0.907 and 0.862 over
+  14,585 and 21,082 pixels inside. Regression: `packages/headless/tests/look-clean.test.js`
+  'regression KB-LOOK-TV-PENUMBRAPLANTS1'.
+
 ### Fixed 2026-11-30: an undamped 2D spring lost a fifth of its amplitude a cycle at the default substeps (KB-PHYS2D-SPRINGLOSS1, physics2d kernel, DYN-02)
 
 - **Repro:** a 1 kg ball on a distance joint's spring of 1.5 Hz and no damping, pulled 1 m and let go at the default 4

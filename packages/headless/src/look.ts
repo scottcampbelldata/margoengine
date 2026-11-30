@@ -1414,7 +1414,12 @@ export function checkProbe(
     }),
   );
   run('penumbraPlants', masks.plants ? (marked('penumbra') ?? marked('plants')) : 'the plants mask', () =>
-    penumbraPlants(frame, { penumbra: masks.penumbra, plants: masks.plants, bound: b('penumbraPlants') }),
+    penumbraPlants(frame, {
+      penumbra: masks.penumbra,
+      plants: masks.plants,
+      ...(masks.over ? { over: masks.over } : {}),
+      bound: b('penumbraPlants'),
+    }),
   );
   run('stairs', null, () => stairs(frame, { bound: b('stairs') }));
   run('colourEdges', null, () => colourEdges(frame, { bound: b('colourEdges') }));
@@ -2258,11 +2263,11 @@ function without(frame: LookImage, mask: LookMask | undefined, plants: LookMask 
   for (let i = 0; i < keep.length; i++) keep[i] = inside[i] && !out[i] ? 255 : 0;
   return keep;
 }
-function both(frame: LookImage, a: LookMask, b: LookMask, what: string, invert = false) {
+function both(frame: LookImage, a: LookMask, b: LookMask, what: string, invert = false, over?: Uint8Array) {
   const x = maskBits(frame, a, what),
     y = maskBits(frame, b, 'plants'),
     keep = new Uint8Array(x.length);
-  for (let i = 0; i < keep.length; i++) keep[i] = y[i] && (invert ? !x[i] : x[i]) ? 255 : 0;
+  for (let i = 0; i < keep.length; i++) keep[i] = y[i] && !over?.[i] && (invert ? !x[i] : x[i]) ? 255 : 0;
   return keep;
 }
 function tooFew(row: LookResult, check: string, what: string): LookResult {
@@ -2307,6 +2312,13 @@ export interface PenumbraPlantsOptions {
   penumbra: LookMask;
   /** Where the plants are (the `plants` page mask). */
   plants: LookMask;
+  /**
+   * What is drawn over the scene's surfaces (the `over` AOV, 0 to 255: a flame's or smoke's coverage, as TAA's
+   * `reactiveMask` holds it): plants any of it covers, above zero, are left out on both sides, since their colour is
+   * partly the effect's (its crisp tongue edges and streaks), not the plant's own light under a shadow filter, as T6
+   * leaves such ground out (KB-LOOK-TV-TINTRES1, KB-LOOK-TV-PENUMBRAPLANTS1). Unset, nothing is left out.
+   */
+  over?: LookMask;
   bound?: LookBound;
 }
 
@@ -2315,16 +2327,18 @@ export interface PenumbraPlantsOptions {
  * outside it, where no shadow filter runs (fully lit or fully shadowed), in the same frame (bound 1: the penumbra adds
  * no noise to the plants' own detail). Each side reads at least {@link PENUMBRA_MIN_PIXELS} interior pixels.
  */
-export function penumbraPlants(frame: LookImage, { penumbra, plants, bound }: PenumbraPlantsOptions): LookResult {
+export function penumbraPlants(frame: LookImage, { penumbra, plants, over, bound }: PenumbraPlantsOptions): LookResult {
   const { width, height } = frame,
     use = bound ?? LOOK_CHECKS.penumbraPlants.bound,
+    // Above zero: the least coded value, 1 of 255 (the effect's own drawn coverage, no threshold chosen).
+    covered = over ? maskBits(frame, over, 'over', 1) : undefined,
     inside = tooFew(
-      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra') } }),
+      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra', false, covered) } }),
       'penumbraPlants',
       'plants in the penumbra',
     ),
     outside = tooFew(
-      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra', true) } }),
+      grain(frame, { mask: { width, height, data: both(frame, penumbra, plants, 'penumbra', true, covered) } }),
       'penumbraPlants',
       'plants out of the penumbra',
     ),
