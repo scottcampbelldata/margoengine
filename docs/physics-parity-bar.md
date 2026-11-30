@@ -427,8 +427,8 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   3. Breadth past three.js `ConvexObjectBreaker`: b63a217ba3 (bonds, anchors, debris policy, blast, snapshots) and
      4cb678a9c8 (a concave mesh through its convex parts); `breakable.test.js`, `breakable-concave.test.js`.
   4. Coupling with the neighbours on main, through the impacts and fragments fields: 91f66ca30a;
-     `coupling/breakable.test.js`. Explosives given the `BreakableWorld` itself still add their impulse twice
-     (KB-BREAK-BLASTTWICE1, the explosives' change, in docs/known-bugs.md).
+     `coupling/breakable.test.js`. Explosives that push the body themselves refuse the `BreakableWorld`
+     itself, which would push it twice (KB-BREAK-BLASTTWICE1, fixed 2026-11-30).
   5. Robust over the documented range, coded errors outside it: b02c283f8f, 96a8e79eea and e46e5536a8;
      `breakable-extremes.test.js`.
   6. Scale: e46e5536a8 (work counts) and fdd3f8751b (the fracture worker, bit for bit, and the bounding-box cull);

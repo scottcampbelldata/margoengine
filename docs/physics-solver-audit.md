@@ -5325,8 +5325,8 @@ The P9 checklist of docs/physics-parity-bar.md is met (b63a217ba). Against the e
    frames a second and after a snapshot, a seek and a capped re-run across a break's debris; a lapped ring is refused.
    DYN-01 stays two-way through the rigid world (contacts damage bonds, pieces become bodies). FIRE-04 and FIRE-05
    (the Mac's) still call `applyImpact` on what they are given: given the solver, the blast's impulse is the pieces'
-   momentum (the regression test); given the `BreakableWorld`, it is added twice (KB-BREAK-BLASTTWICE1, the
-   explosives' change, written in the Mac handoff). BREAK-04/05 (ballistics, another lane) builds against the
+   momentum (the regression test); given the `BreakableWorld`, which pushes as well, a blast or a hit with `carriers` is refused
+   (KB-BREAK-BLASTTWICE1, fixed 2026-11-30). BREAK-04/05 (ballistics, another lane) builds against the
    impacts field. Nothing is published for SOUND-04 or dust beyond the fragments field; their readers are their
    builders' to add.
 5. **Robustness: met (2026-11-29).** `tests/breakable-extremes.test.js` sweeps both tiers

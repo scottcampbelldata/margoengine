@@ -3851,7 +3851,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   100 g and 1 mm/s to 14 km/s" (270 piles, 1 µg to 100 g a cell, 1.4 mm/s to 14 km/s: none throws, the most energy
   kept is 0.9965 of what was given). The breakable entry's refusal of light pieces is the breakable lane's to lift.
 
-### Open 2026-11-28: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
+### Fixed 2026-11-30: a blast or a fragment hit on a breakable body given as a `BreakableWorld` adds its impulse twice (KB-BREAK-BLASTTWICE1, physics explosive)
 
 - **Repro:** a world with a `RigidSolver`, an `ExplosionSolver` with a 1 kg charge and a `BlastSolver` made with
   `breakables: breakableWorld`, and a free 1 by 4 by 4 m breakable panel of 100 kg/m³ 20 m away: after 20 frames the
@@ -3864,6 +3864,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the rigid step that landed the impulse and adds no momentum (the regression test, with `run('solver')`). What is
   left is the explosives' (the Mac's rows, FIRE-04 and FIRE-05): publish an impacts field, or document and check that
   `breakables` is a `BreakableSolver` (physics-handoff-for-mac.md).
+- **Fix:** an explosive that delivers the momentum itself, `BlastSolver` always and `ExplosionSolver` with `carriers`,
+  refuses at `world.add` a `breakables` that pushes as well (a `BreakableWorld`, the one with `deposit`), with a coded
+  `unsupported` error naming the fix: give the `BreakableSolver` in the same world. An `ExplosionSolver` without
+  `carriers` pushes nothing itself, so the `BreakableWorld`'s push stays its only one and is still taken. Regression:
+  `packages/physics/tests/coupling/breakable.test.js`, "an explosive that pushes the body itself refuses the
+  BreakableWorld". Publishing an impacts field from the explosives in place of the call stays the framework's next
+  step (physics-handoff-for-mac.md, item 2); it changes no count.
 
 ### Fixed 2026-11-29: a convex hull with a face a few millionths of its size across is refused as not convex (KB-HULL-MICROFACE1, physics hull)
 

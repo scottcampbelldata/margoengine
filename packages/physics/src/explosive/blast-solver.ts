@@ -48,7 +48,7 @@ import {
   wallImage,
 } from './shield.js';
 import { invalidExplosive } from './errors.js';
-import { EXPLOSION_WORDS, type ImpactTarget } from './solver.js';
+import { EXPLOSION_WORDS, type ImpactTarget, pushesBodies } from './solver.js';
 
 /** What a {@link BlastSolver} is made from. */
 export interface BlastParams {
@@ -58,7 +58,10 @@ export interface BlastParams {
   readonly air?: Atmosphere;
   /** The side-on overpressure below which the blast is not applied, Pa (default 200: a window pane's tenth). */
   readonly threshold?: number;
-  /** What takes each body's blast impulse as an impact (a BreakableWorld, BREAK-01). */
+  /**
+   * What takes each body's blast impulse as an impact (the BreakableSolver in the same world, BREAK-01). The blast pushes
+   * the body itself, so a BreakableWorld, whose `applyImpact` pushes too, is refused.
+   */
   readonly breakables?: ImpactTarget;
   /** A body's drag coefficient in the blast wind, on its area seen from the charge (default 1, a front wall's). */
   readonly dragCoefficient?: number;
@@ -243,7 +246,12 @@ export class BlastSolver implements Solver<BlastParams> {
     if (!(Number.isFinite(threshold) && threshold > 0))
       throw invalidExplosive(`Blast threshold must be a finite number of pascals above 0; got ${threshold}.`);
     if (params.breakables !== undefined && typeof params.breakables?.applyImpact !== 'function')
-      throw invalidExplosive('breakables must have applyImpact(point, impulse), as a BreakableWorld does.');
+      throw invalidExplosive('breakables must have applyImpact(point, impulse), as a BreakableSolver does.');
+    // The blast delivers every load through bodyImpulses; a target that pushes as well would count it twice.
+    if (pushesBodies(params.breakables))
+      throw invalidExplosive(
+        'breakables is a BreakableWorld, whose applyImpact pushes the body on top of the blast: give the BreakableSolver in the same world instead.',
+      );
     // Check the air now, with its fix.
     blastAt(1, 1, params.air ?? {});
     this.physics = params.physics;

@@ -11331,8 +11331,9 @@ world every step. The first body met sends the fragment back from its face by th
 (state 3) where the rebound would not rise 1 cm; a fragment that strikes a hull plate stays in it, the plate taking the
 punch. With `carriers`, the body takes the momentum the fragment lost, m (v - v'), through `bodyImpulses` at that
 point. Each hit is a row of `hitsField` (`HIT_WORDS`: point, velocity
-as it struck, mass, body row, time, 1 once hit) and of `hitRows()`. `breakables`, a `BreakableWorld` or anything with
-`applyImpact(point, impulse)`, takes each hit as an impact (BREAK-01).
+as it struck, mass, body row, time, 1 once hit) and of `hitRows()`. `breakables`, the `BreakableSolver` in the same world or anything with
+`applyImpact(point, impulse)`, takes each hit as an impact (BREAK-01). With `carriers` the hit already pushes the body,
+so a `BreakableWorld`, whose `applyImpact` pushes it again, is refused.
 
 `plates` (with `new ExplosionSolver(id, { carriers: true, hullPlates: true })`) are hull plates the hits load. Their
 `damageField` is in the crush damage layout, so `new HullSolver(id, undefined, blast.damageField)` opens a hull opening
@@ -11546,7 +11547,8 @@ For a charge in the air, the ground at `groundHeight` (default 0; `null` for non
 point the body meets one Mach front moving along the ground; above it, the incident wave and a reflected wave from the
 charge's image. What a body has already been given is subtracted, so one that moves during the blast takes each wave
 once. `negativePhase` (default true) turns the negative phase on or off. `threshold` (default 200 Pa) is the overpressure
-below which nothing is applied. `breakables` takes each load as an impact (BREAK-01). `pressureAt(point, time)` sums
+below which nothing is applied. `breakables` (the `BreakableSolver` in the same world) takes each load as an impact (BREAK-01); a `BreakableWorld`,
+whose `applyImpact` would push the body a second time, is refused. `pressureAt(point, time)` sums
 every charge's overpressure at a point, bent round the structures and terrain and reflected off their walls as the faces
 take it. `pressureSeries(point, start, seconds, rate)` samples it (default 48 kHz) as a microphone's or listener's
 signal, or a camera's shake to drive. `counts` gives the work done: body and face loads, face waves worked out, how many

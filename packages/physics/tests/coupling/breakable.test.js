@@ -244,6 +244,48 @@ test("the explosives' direct call: a blast given the solver as its breakables ad
   for (let k = 0; k < 3; k++) assert.ok(Math.abs(p[k] - given[k]) <= bound, `axis ${k}: ${p[k]} against ${given[k]}`);
 });
 
+test('an explosive that pushes the body itself refuses the BreakableWorld as its breakables, which would push it twice (KB-BREAK-BLASTTWICE1, regression)', () => {
+  const made = () => {
+    const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+    const breakables = new BreakableWorld(physics);
+    breakables.add(null, { size: [1, 4, 4], position: [20, 0, 0], density: 100, cellCount: 12, seed: 5 });
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero }).add(new RigidSolver(), { physics });
+    return { physics, breakables, world };
+  };
+  const charges = [{ position: [0, 0, 0], time: 0.05, mass: 1 }];
+  const twice = (error) =>
+    error.code === 'unsupported' && /BreakableWorld.*pushes.*BreakableSolver/.test(error.message);
+  // The blast always delivers its loads through bodyImpulses.
+  {
+    const { physics, breakables, world } = made();
+    const source = new ExplosionSolver('charge');
+    world.add(source, { charges });
+    assert.throws(() => world.add(new BlastSolver(source.explosionsField), { physics, breakables }), twice);
+  }
+  // Fragment hits push their bodies through bodyImpulses with carriers only; without them the world's push is the one.
+  {
+    const { physics, breakables, world } = made();
+    assert.throws(
+      () => world.add(new ExplosionSolver('charge', { carriers: true }), { charges, physics, breakables }),
+      twice,
+    );
+  }
+  {
+    const { physics, breakables, world } = made();
+    world.add(new ExplosionSolver('charge'), { charges, physics, breakables });
+  }
+  // The BreakableSolver adds no momentum, so both take it.
+  {
+    const { physics, breakables, world } = made();
+    const solver = new BreakableSolver();
+    const source = new ExplosionSolver('charge', { carriers: true });
+    world
+      .add(source, { charges, physics, breakables: solver })
+      .add(new BlastSolver(source.explosionsField), { physics, breakables: solver })
+      .add(solver, { breakables });
+  }
+});
+
 test("the solver's state is computed with pinned maths: an impact's impulse and direction are the same on every host (regression)", () => {
   // applyImpact once took the impulse's size from the host's Math.hypot, which browsers round differently.
   const source = readFileSync(new URL('../../src/breakable/solver.ts', import.meta.url), 'utf8');

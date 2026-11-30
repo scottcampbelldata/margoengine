@@ -239,7 +239,10 @@ export interface ExplosionParams {
    * it every step, and the first body met stops it. With `carriers` the hit pushes the body.
    */
   readonly physics?: Physics;
-  /** What takes the hits as impacts at their points (a BreakableWorld, BREAK-01): `applyImpact(point, impulse)`. */
+  /**
+   * What takes the hits as impacts at their points (the BreakableSolver in the same world, BREAK-01):
+   * `applyImpact(point, impulse)`. With `carriers` a BreakableWorld, whose `applyImpact` pushes too, is refused.
+   */
   readonly breakables?: ImpactTarget;
   /** Hull plates the hits load (the solver must be made with `hullPlates: true`); their damage field opens hull openings. */
   readonly plates?: readonly HullPlate[];
@@ -263,10 +266,17 @@ export interface ExplosionDust {
   readonly duration?: number;
 }
 
-/** Anything that takes an impact at a point, as BreakableWorld.applyImpact does (BREAK-01). */
+/**
+ * Anything that takes an impact at a point, as BreakableSolver.applyImpact does (BREAK-01). Where the explosive pushes
+ * the body itself (a blast, or hits with `carriers`) the target must not push it again.
+ */
 export interface ImpactTarget {
   applyImpact(point: Vec3, impulse: Vec3, radius?: number): unknown;
 }
+
+/** Whether `target` pushes the body as well as breaking it: a BreakableWorld (it has `deposit`, the break alone). */
+export const pushesBodies = (target: unknown): boolean =>
+  typeof (target as { deposit?: unknown } | null | undefined)?.deposit === 'function';
 
 /**
  * A plate of a hull that fragment and shot hits can hole. Each is a row of the solver's `damageField`, in the crush damage
@@ -927,7 +937,12 @@ export class ExplosionSolver implements Solver<ExplosionParams> {
     this.physics = params.physics ?? null;
     if (params.breakables !== undefined) {
       if (typeof params.breakables?.applyImpact !== 'function')
-        throw invalidExplosive('breakables must have applyImpact(point, impulse), as a BreakableWorld does.');
+        throw invalidExplosive('breakables must have applyImpact(point, impulse), as a BreakableSolver does.');
+      // With carriers the hits push their bodies through bodyImpulses; a target that pushes as well counts them twice.
+      if (this.carriers && pushesBodies(params.breakables))
+        throw invalidExplosive(
+          'breakables is a BreakableWorld, whose applyImpact pushes the body on top of the carriers hit: give the BreakableSolver in the same world instead.',
+        );
       if (!this.physics) throw new MargoError('state', 'Breakables take hits found by ray casts; pass physics too.');
       this.breakables = params.breakables;
     }
