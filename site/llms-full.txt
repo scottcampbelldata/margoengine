@@ -12068,7 +12068,7 @@ Optional /webrtc adapts two RTCDataChannels: reliable ordered with no retransmis
 Voxel-net /webrtc: 0 -> 6938 B min+gzip, ceiling 7194 B. Core + stage unchanged at 24,209 B.
 
 ### VFX lifetime dynamics (batch 270 job 2)
-Optional vfx/over-life supplies overLife.spin (additional radians/second), speed (birth-velocity multiplier, with forces additive), size (birth-size multiplier, including growth), velocityLimit (absolute world speed). Each curve has 2..32 evenly spaced linear samples, read each step; spin is -1000..1000, speed/size 0..1000, limit 0..1,000,000. Limit accepts a constant too. Defaults: no added spin, speed/size 1, no speed limit. Each effect adds 16 bytes per slot for birth velocity/size and a 528-byte uniform, without extra dispatches. Growth updates simulation size, collisions, culling and every downstream particle draw. Spin is the curve's exact integral over the life lived, times the initial life, added where the angle is drawn (billboard and mesh vertex stages) in addition to stock angularVelocity; the stored birth angle stays fixed. Speed differences preserve force contributions and recover from zero. Local-space rotation also rotates stored birth velocity. Reset/restoration regenerate birth state, and removed channels use their defaults.
+Optional vfx/over-life supplies overLife.spin (additional radians/second), speed (birth-velocity multiplier, with forces additive), size (birth-size multiplier, including growth), velocityLimit (absolute world speed). Each curve has 2..32 evenly spaced linear samples, read each step; spin is -1000..1000, speed/size 0..1000, limit 0..1,000,000. Limit accepts a constant too. Defaults: no added spin, speed/size 1, no speed limit. Each effect adds 16 bytes per slot for birth velocity/size and a 528-byte uniform, without extra dispatches. With `expand` (2026-11-30, KB-VFX-SMOKEROD1) a slot keeps 32 bytes, its birth offset from the emitter beside them; `follow` (0..1000 per second along the birth velocity) adds no memory. Growth updates simulation size, collisions, culling and every downstream particle draw. Spin is the curve's exact integral over the life lived, times the initial life, added where the angle is drawn (billboard and mesh vertex stages) in addition to stock angularVelocity; the stored birth angle stays fixed. Speed differences preserve force contributions and recover from zero. Local-space rotation also rotates stored birth velocity. Reset/restoration regenerate birth state, and removed channels use their defaults.
 
 Batch 270 job 2 min+gzip: vfx/over-life 0 -> 1,575 B (new ceiling 1,831 B), root 32,530 -> 33,476 B, base 11,311 -> 11,317 B; existing root/base ceilings suffice. One entry owns birth-state and curve synchronization, avoiding an extra loader and state-sharing API. Core plus stage remains 24,209 B.
 
@@ -19280,6 +19280,14 @@ composition scene c2-013 at 4x on an RTX A6000, nearly all in shader compiles: t
 builds 10 pipelines. A pipeline with several colour targets has its outputs compiled once; one with all 8 targets still
 has them compiled twice, since no draw buffer is left to move target 0 to. Open; see docs/known-bugs.md.
 
+## The 2D kernel Wasm files now hold their committed sources (2026-11-30, check:wasm-blueprints)
+
+`physics2d.wasm` grows from 471,440 to 504,740 B raw (170,798 to 181,167 gzip) and `physics2d-scalar.wasm` from 553,342 to
+587,021 B (189,440 to 200,153 gzip): the shipped blueprints predated the gear on moving carriers, the spring distance joint
+and rolling resistance already in `packages/physics2d/kernel`, so the bytes are features the source already had. Both files
+are loaded on their own by `Physics2D.load()`, so no entry grows. The build now maps the shared kernel-common sources to a
+portable path, so the bytes do not differ by system.
+
 === Known bugs and unverified features (docs/known-bugs.md) ===
 
 # Known bugs and unverified features
@@ -19437,13 +19445,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   --no-build --select=<step>`, one run each while other GPU work ran.
 - **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
-- **sciviz test:browser:export-media** (passes on Edge): "mp4 dimensions and deterministic duration"
-  (tests/export-media-browser.mjs).
 - **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
   188): the brightest is 255", and the step passed its 600 s limit.
 - **sky test:gpu** (not yet run on Edge in this pass): "the mask keeps the streaks TAA averages away": plain
   1.36, masked 2.45.
 - **Cause:** not established.
+
+### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000: `sciviz test:browser:export-media`, "mp4 dimensions and deterministic
+  duration": three frames at 2 fps played for 2 s, not 1.5 s (WebM and Edge were right).
+- **Cause:** Firefox's H.264 encoder gives every `EncodedVideoChunk` its frame's time one frame late, in `quality` and
+  `realtime` mode alike: frames at 0, 0.5 and 1 s came out at 0.5, 1.5 and 1 s (it reorders them too). WebCodecs gives
+  a chunk its frame's timestamp. `encodeSamples` (packages/headless/src/video.ts) took them as given, and the MP4
+  writer takes the first presentation time to be 0.
+- **Fix:** each encoder's delay is read from its first key chunk, the first frame, which went in at 0, and taken off
+  every chunk (`encodeVideo` and `streamVideo`). Nothing changes where the delay is 0. The check passes on Firefox 161
+  and Edge 158.
+- **Regression:** packages/headless/tests/video.test.js "chunks an encoder stamps late are timed from the first key
+  frame, which went in at 0".
 
 ### Open 2026-11-30: the clay strip footing does not converge to Nc = 2 + pi under grid refinement (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
 
@@ -20042,12 +20062,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   full-width puff's smoke on its smaller area. New stills (lane-A `.lane/rod/`): fr057's smoke billows and is lit
   in lumps by the dump's glow; its high-pass detail over the smoke (box 600,0 to 1900,430) went from 0.54 to 1.92 at
   a 32 px blur and 0.67 to 3.41 at 64 px; fr058's dump column is a lumpy widening column, not a rod. Still open, worst
-  first: (1) fr058's crater fires' white MgO column reads as a bright smooth rod with a straight left edge (untraced:
-  likely the 470 MW glow lighting white puffs to one flat value; KB-VFX-WHITEROD1); (2) the smoke has no fine detail
+  first: (1) fr058's crater fires' white MgO column read as a bright rod about 1,100 m tall, four times the plume's
+  rise (fixed below); (2) the smoke has no fine detail
   (unchanged at an 8 px blur, 0.50 to 0.55): its puffs are plain soft discs, without the clouds' `detail` noise;
   (3) fr058's glowing foot shows concentric arcs (the young puffs lit from the source); (4) fr057's smoke still fills
   the upper 60% of the frame with a soft vertical edge on its left. Tests: `packages/vfx/test/smoke.test.js`
   (KB-VFX-SMOKEROD1), `packages/vfx/test/over-life.test.js` ("overLife expand").
+- **Fixed 2026-11-30, the crater fires' white rod (KB-VFX-SMOKEROD1, part 2; fr058):** tinting the crater fires' smoke
+  red (lane-A `.lane/rod/fr058red`) proved the white rod was their own column, about 1,100 m tall where Briggs and MTT
+  give 210 m at 40 s and 285 m at its 60 s life (`plumeRise`; 327 MW on a 30 m bed). Root cause in vfx/smoke: the curl
+  churn (`turbulence`, 2.5 m/s^2 there) is an acceleration; the wind's 0.25 s drag bounds it across the column, but
+  nothing bounded it along the rise, so over a minute it walked puffs up to 1,000 to 1,500 m above or below the
+  column's rise (a CPU copy of the kernel's update; about 200 m at the default 0.4). vfx/over-life gained `follow`
+  (the velocity along the launch relaxes toward the speed curve's), and Smoke sets it to the same 4 per second. The
+  churn is now a wobble of about turbulence / 4 m/s about the rise (George, Alpert and Tamanini 1977: about 0.3 of the
+  mean at a plume's centreline). Tests: `packages/vfx/test/smoke.test.js` ("the churn wobbles a puff"),
+  `packages/vfx/test/over-life.test.js` ("overLife follow").
+  New fr058 still (`.lane/rod/b-fr058`): the crater fires' two white columns and the dump's brown one now stand about
+  200 to 250 m, as the law says. Still open, worst first: (1) each column reads as a smooth cone with a flat top where
+  all its puffs fade at the 60 s life (the column fades only by the life's alpha curve, not by dilution as it widens,
+  and a 300 MW plume's rise is cut at its 60 s height); (2) the churn now moves a puff about turbulence / 4 m/s, well
+  under the 0.3 w the plume measurements give, so the column has no meanders; (3) no fine detail (a vfx `detail`
+  feature for billboards is in progress). In fr057 the dump's 60 m flame front stands clear of the trees; its smoke
+  reads as soft glow-lit billows with no fine lumps.
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes
@@ -20463,10 +20500,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   near crown's figures, and the CPU fixture's level-0 orthographic 0.526 to 0.560, so mip level and perspective are not
   the cause. The same swap on the near cards drops them to 0.459 (13 percent away): only the board line must side by
   the face drawn. Repro: lane C `.lane/oak/frames.mjs` with `FIXS=1`, `.lane/bs-nv.py`.
-- **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
-  (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
-  normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
-  environment BRDF and the radiance alone (lane C notes).
+- **Fixed part (2026-11-30, scatter `textures.bakedNormals`, set by `broadleafLevels` on the far ring):** a ring whose
+  normal map is baked about each board bends the face drawn, sided to the eye, and keeps its own pipeline; the near
+  and middle cards keep `scatterCrownSide`. The same tele3 frames (alder box, linear curve, each debug output over a
+  frame drawing 1): the boards' signed n . v 0.567 (p50 0.623, 6.6 percent away) against the near cards' 0.587 (p50
+  0.700, 6.7 percent away), was 0.234 and 30 percent. The undimmed sky term over the boards 0.00148 (p50 0.00100)
+  against the near 0.00124 (p50 0.00085), 1.19 times; the pre-fix frames by the same mask read 0.00198 against
+  0.00122, 1.62 times. Regression: `packages/scatter/test/leaf-transmission.test.js` ("a ring whose normal map is
+  baked about its boards ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas
+  size ...").
+- **Still open:** the boards mirror 1.19 times the near crown's sky with n . v now matched; the rest is not yet
+  traced (the radiance each reflects and the facet roughness are the next debug outputs to compare). Repro tools:
+  lane C `.lane/oak/bs3.sh` (sx, n . v and one frames) and the masked means in its notes.
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
 
@@ -23033,7 +23078,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     written (the 19 constant compiles took 13.6 s of 59.1 s of D3DCompile on Edge). Only the browser can skip that
     compile; the layer cannot change what it is given;
   - single-output kernels' links, 11.2 s on Firefox, most of it kernels this image never runs (KB-VPT-COLDWASTE1
-    below, cause 3).
+    below, cause 3; fixed 2026-11-30, the remaining time not measured again).
 - **Runner change, not a fix of the above:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
   once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
   GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
@@ -23084,22 +23129,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer on both browsers are right). With `acc+=two` before `f++` it is right.
 - **Cause:** not traced inside the browser; the values fit the `let`'s expression being evaluated where it is used.
 
-### Open 2026-11-30: the voxel path tracer compiles programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
+### Fixed 2026-11-30: the voxel path tracer compiled programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
 
 - **Repro:** c2-013 on the WebGL2 layer, native Firefox 161.0, RTX A6000 (ANGLE Direct3D 11), `denoise: false`, each
   program's link and first draw timed by a synchronous query after the call.
 - **Measured:** about 20 s of 60 s of compile went to programs that image never runs: the denoiser's prepare, atrous
-  and combine kernels (about 17 s, one 9.9 s) and the ids kernel (2.7 s), all compiled before `ready` whatever
-  `denoise` says (packages/voxel-pathtracer/src/tracer.ts, the `Promise.all` of `#state`). And ANGLE's Direct3D 11
-  link compiles a pixel shader for one output: a 7-output staged program compiled again at its first draw (1.8 s to
-  link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
-  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox. The layer now
-  links such a program with a constant at location 0 (KB-FF-COMPOSETIME1 cause 2), so its outputs compile once; the
-  unused kernels remain.
-- **Since KB-FF-COMPOSETIME1's cause 1 (2026-11-30):** the denoiser's share is lower (its slowest kernel links in 0.9 s,
-  not 9.9 to 11.7 s); they still compile when unused.
-- **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for
-  the frames before they are ready); look for a program layout whose link-time pixel shader is cheap.
+  and combine kernels (about 17 s, one 9.9 s; 0.9 s at most after KB-FF-COMPOSETIME1's cause 1) and the ids kernel
+  (2.7 s).
+- **Cause:** the `Promise.all` of `#state` (packages/voxel-pathtracer/src/tracer.ts) compiled all four before `ready`
+  whatever `denoise` says and whether or not a render asks for AOVs. Second part: ANGLE's Direct3D 11 link compiles a
+  pixel shader for one output, so a 7-output staged program compiled again at its first draw (1.8 s to link, 2.1 to
+  2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge).
+- **Fix:** the id kernel compiles at the first render with AOVs; the denoiser's compile before `ready` only when
+  `denoise` is on at `attach`, else at the first image that is denoised (the viewport shows the traced image undenoised,
+  not converged, until they are there; a render waits for them). The second part was fixed by KB-FF-COMPOSETIME1's
+  cause 2: the layer links such a program with a constant at location 0, so its outputs compile once.
+- **Work count** (a recording device, `denoise` off): the compute pipelines asked for before the first image went from 7
+  (`preview`, `trace`, `ids`, `prepare`, `atrous`, `tables`, `combine`) to 3; the WebGL2 route, which has no preview,
+  four programs fewer. Not measured: the first image's time on Firefox since this change.
+- **Regression:** packages/voxel-pathtracer/tests/tracer.test.js "only the kernels the first image runs compile: no
+  denoiser without denoise, no id kernel without AOVs", "with denoise on at attach, ready waits for the denoiser and
+  the first image is denoised", "denoise turned on later shows the undenoised image, not converged, until the denoiser
+  has compiled", "a denoiser that does not compile fails the tracer and is reported once" and "a render traces the
+  scene it started with, whatever setScene does while its kernels compile".
 
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
