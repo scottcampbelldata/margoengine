@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25564275,
+  "total": 25566693,
   "history": [
     {
       "date": "2026-10-24",
@@ -17614,6 +17614,12 @@
       "commit": "pending",
       "reason": "vfx/smoke 5,889 to 6,007 B gzip (ceiling 5,966 to 6,263): KB-VFX-SMOKEGPU1, the smoke layer under a roof: the rise stops following the column at the roof (a follow curve), the layer churns at the ceiling jet's turbulence and a gallery puff leaves by its own side (three node operators). vfx/over-life 2,951 to 3,014 B (inside its 3,079 ceiling): follow takes a curve of rates, a seventh channel; vfx/nodes 3,238 to 3,290 B (inside its 3,349): the random attribute; the vfx root 42,327 to 42,427 B (inside its 43,401). All are option and WGSL code on the synchronous attach of the entry that uses them; a split would only add an import() to it. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "View-blended whole-crown cards (KB-PROCEDURAL-CONIFERDENSE1): @margoengine/scatter 43,046 to 43,955 B gzip (ceiling 43,257 to 45,274 B), the blended ring's card turn, its per-sample share and coverage mask, the pixel and shadow-caster shares and the shell crown term; @margoengine/procedural/conifers 12,973 to 12,998 B (ceiling 12,987 to 13,388 B), the whole-crown bake and coniferLevels' four blended cards. Both measured on the workstation against the parent (origin/main 0a53f6b3f7). The card stages are a few hundred bytes of WGSL template inside the ring's own stage builder; a separate entry would need a second copy of the stage plumbing and a cross-entry import, larger than the code it holds. Ceiling measured + max(3%, 256 B).",
+      "grew": 1
     }
   ],
   "items": {
@@ -18688,7 +18694,7 @@
     "@margoengine/procedural/city": 42230,
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
-    "@margoengine/procedural/conifers": 12987,
+    "@margoengine/procedural/conifers": 13388,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
     "@margoengine/procedural/expression": 4718,
@@ -18828,7 +18834,7 @@
     "@margoengine/save/scene-state": 1267,
     "@margoengine/save/signed": 2837,
     "@margoengine/save/slots": 6151,
-    "@margoengine/scatter": 43257,
+    "@margoengine/scatter": 45274,
     "@margoengine/scatter/attributes": 2319,
     "@margoengine/scatter/clearing-map": 1711,
     "@margoengine/scatter/foliage": 3502,

@@ -22,6 +22,8 @@ import {
   chainsOf,
   coverageRings,
   bakedRings,
+  cardRings,
+  cardVertex,
   repeatRings,
   outlineRings,
   cutoffOf,
@@ -588,6 +590,8 @@ export class Scatter implements EnginePlugin {
   private readonly outline: readonly (ScatterOutline | undefined)[] = [undefined, undefined, undefined];
   /** Per ring: whether its normal map is baked about each face (`textures.bakedNormals`). */
   private readonly baked: readonly boolean[] = [false, false, false];
+  /** Per ring: its view-blended card count (`textures.blendCards`), 0 for a ring drawn as it is. */
+  private readonly cards: readonly number[] = [0, 0, 0];
   /** Each shared colour pipeline's `colourPipeline` arguments, so a ring with a `repeat` region takes its own twin. */
   private readonly stageArgs = new WeakMap<GPURenderPipeline, Parameters<Scatter['colourPipeline']>>();
   /** The shadow stages of the rings with a `repeat` region, by ring, list and hashed test. */
@@ -791,6 +795,7 @@ export class Scatter implements EnginePlugin {
       this.repeat = repeatRings(options.textures);
       this.outline = outlineRings(options.textures);
       this.baked = bakedRings(options.textures);
+      this.cards = cardRings(options.textures);
     }
     const leaf = options.leafTransmission;
     if (
@@ -1556,6 +1561,7 @@ export class Scatter implements EnginePlugin {
         tile === undefined ? undefined : this.repeat[tile],
         tile === undefined ? undefined : this.outline[tile],
         tile !== undefined && this.baked[tile],
+        tile === undefined ? 0 : this.cards[tile],
       );
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
@@ -1647,6 +1653,7 @@ export class Scatter implements EnginePlugin {
     tile?: ScatterRegion,
     outline?: ScatterOutline,
     baked = false,
+    cards = 0,
   ): string | undefined {
     const cover = part === 'cover' || part === 'tip',
       // The band split's solid share draws like a Scatter without the fade: no fade varying, mask or discard.
@@ -1687,6 +1694,8 @@ export class Scatter implements EnginePlugin {
             code.replace(/(@fragment fn fragment[^{]+\{)/, '$1\n if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') +
             fadeCode;
         if (this.uvs) code = texturedVertex(code, at + 3);
+        if (this.uvs && cards > 0)
+          code = cardVertex(code, freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''), cards);
         if (blades || clusters) code = positiveColor(code);
         // Blades bend core's shading normal after its back-face flip, so both sides of a blade share the ground term.
         if (blades)
@@ -1728,12 +1737,14 @@ export class Scatter implements EnginePlugin {
           tile,
           outline,
           baked,
+          cards > 0,
         );
       if (lit && this.contact)
         code = contactStages(
           code,
           freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? ''),
           this.contact.length > 8,
+          cards > 0,
         );
       // After the contact vectors, which their stage sizes the material array for.
       if (lit && this.crownLight)
@@ -1927,11 +1938,11 @@ export class Scatter implements EnginePlugin {
     pass.end();
   }
   /**
-   * Whether ring `i` draws with its own stage: it repeats a region (`textures.repeat`) or its normal map is baked
-   * about each face (`textures.bakedNormals`).
+   * Whether ring `i` draws with its own stage: it repeats a region (`textures.repeat`), its normal map is baked
+   * about each face (`textures.bakedNormals`) or its cards blend with the view (`textures.blendCards`).
    */
   private ownStage(i: number): boolean {
-    return !!this.repeat[i] || this.baked[i];
+    return !!this.repeat[i] || this.baked[i] || this.cards[i] > 0;
   }
   /** Ring `i`'s twin of the colour stage `use` when the ring draws with its own stage (`ownStage`), else `use`. */
   private ringStage(i: number, use: ScatterHeldDraw[1]): ScatterHeldDraw[1] {
@@ -2147,6 +2158,7 @@ export class Scatter implements EnginePlugin {
       tile === undefined ? undefined : this.repeat[tile],
       tile === undefined ? undefined : this.outline[tile],
       tile !== undefined && this.baked[tile],
+      tile === undefined ? 0 : this.cards[tile],
     );
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });
@@ -2414,15 +2426,16 @@ export class Scatter implements EnginePlugin {
         shared = hashed ? softGroups! : groups,
         // A ring repeating a region (`textures.repeat`) casts through its own stage where its texels are read.
         region = this.repeat[i],
+        // ... as does a ring of view-blended cards (`textures.blendCards`), weighting its alpha toward the light.
         tile =
-          region && (this.cut > 0 || hashed)
+          (region || this.cards[i] > 0) && (this.cut > 0 || hashed)
             ? (this.tiledShadows.get(`${i}:${culled}:${hashed}`) ??
               this.tiledShadows
                 .set(
                   `${i}:${culled}:${hashed}`,
                   shadowDepth(
                     d,
-                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region, this.outline[i]), 0, culled ? 3 : 2),
+                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region, this.outline[i], this.cards[i]), 0, culled ? 3 : 2),
                     true,
                   ),
                 )
@@ -2447,10 +2460,10 @@ export class Scatter implements EnginePlugin {
    * A shadow vertex stage for `textures`: uvs in and, with a cut-out, a fragment stage dropping cut texels (`soft`: a
    * hashed alpha test, for the rings drawing alpha as coverage).
    */
-  private shadowText(code: string, soft = false, tile?: ScatterRegion, outline?: ScatterOutline): string {
+  private shadowText(code: string, soft = false, tile?: ScatterRegion, outline?: ScatterOutline, cards = 0): string {
     if (!this.uvs) return code;
     return this.cut > 0 || soft
-      ? texturedShadow(code, this.cut, soft, tile, outline)
+      ? texturedShadow(code, this.cut, soft, tile, outline, cards)
       : code.replace('@location(1) n:vec3f,', '@location(1) n:vec3f,@location(2) uv:vec2f,');
   }
   /** The bind group `at` of the maps for `pipeline`: the sampler and the first `maps` maps (3 in colour, 1 in shadow). */

@@ -507,17 +507,25 @@ test("a conifer's far cards name their normal map baked about each card, so the 
   assert.equal(coniferLevels('douglas-fir', { condition: 'burnt' }).textures?.bakedNormals, undefined);
 });
 
-test("far conifer cards keep the near crown's gap: each card a wedge of the crown, its alpha the share of samples covered (KB-PROCEDURAL-CONIFERDENSE1)", () => {
+test("far conifer cards keep the near crown's cover from every side: whole-crown cards blended by view (KB-PROCEDURAL-CONIFERDENSE1)", () => {
   // Measured 2026-11-30 on the GPU (tele3 over a meadow of pole Douglas-firs and grand firs, about 150 m off): the far
-  // cards covered 1.89 times the near ring's pixels and drew the crown's inside solid. A texel was held whole when most
-  // of its 2 x 2 samples were covered (three spray layers cover a sample nine times in ten), and every card carried the
-  // whole crown. Seen orthographically over the crown's middle, the near ring as drawn (its uvs into the image, alpha
-  // tested at 0.5 on level 0, all layers) against the far cards drawn as coverage, each card passing light independently.
+  // cards covered 1.89 times the near ring's pixels and drew the crown's inside solid, every card carrying the whole
+  // crown at full alpha. Three wedge cards (each the needles within 30 degrees of its plane) then held 0.71 to 0.98 of the
+  // near crown's cover over views 0 to 60 degrees: the card seen edge on drew its wedge, the needles along the line of
+  // sight, as a line. Now every card carries the whole crown and Scatter's `textures.blendCards` gives the two cards
+  // nearest the view complementary shares of the pixels, linearly in angle (Jakulin 2000), each drawing its own alpha.
+  // Seen orthographically, the near ring as drawn (its uvs into the image, alpha tested at 0.5 on level 0, all layers)
+  // against the far cards as the shader draws them, over the crown's whole width and over its flanks (a tenth to three
+  // tenths of the width). Blending every card's alpha as 1 - (1 - a)^w with shares |cos phi_i| / sum_j |cos phi_j|
+  // kept the whole width (1.01 to 1.06) and thinned the flanks to 0.79 to 0.88 here and 0.54 on the GPU, whose filtered
+  // alpha reads lower than the mean of the blended texels.
   const L = coniferLevels('douglas-fir', { age: 'pole' }),
     img = L.textures.baseColor,
+    N = L.textures.blendCards?.[2],
     G = 384,
     H = 768;
   assert.deepEqual(L.textures.alphaCoverage, [true, true, true]);
+  assert.deepEqual(L.textures.blendCards, [0, 0, 4]);
   let R = 0,
     top = 0;
   for (const g of [L.trunk[0], L.canopy[0]])
@@ -533,7 +541,8 @@ test("far conifer cards keep the near crown's gap: each card a wedge of the crow
       open = new Float32Array(G * H).fill(1);
     for (const [g, uv] of parts) {
       const P = g.positions,
-        I = g.indices;
+        I = g.indices,
+        Nm = g.normals;
       for (let t = 0; t < I.length; t += 3) {
         const X = [],
           Y = [];
@@ -544,6 +553,10 @@ test("far conifer cards keep the near crown's gap: each card a wedge of the crow
         }
         const area = (X[1] - X[0]) * (Y[2] - Y[0]) - (Y[1] - Y[0]) * (X[2] - X[0]);
         if (Math.abs(area) < 1e-9) continue;
+        // The card's share toward a viewer along (-s, 0, c), its normal at phi about the axis, as scatterCardWeight.
+        const w = soft
+          ? Math.max(0, 1 - (Math.acos(Math.min(1, Math.abs(Math.cos(Math.atan2(Nm[I[t] * 3], Nm[I[t] * 3 + 2]) + th)))) * N) / Math.PI)
+          : 1;
         for (let y = Math.max(0, Math.floor(Math.min(...Y))); y <= Math.min(H - 1, Math.ceil(Math.max(...Y))); y++)
           for (let x = Math.max(0, Math.floor(Math.min(...X))); x <= Math.min(G - 1, Math.ceil(Math.max(...X))); x++) {
             const px = x + 0.5,
@@ -558,23 +571,31 @@ test("far conifer cards keep the near crown's gap: each card a wedge of the crow
               a = alphaAt(w0 * uv[p * 2] + w1 * uv[q * 2] + w2 * uv[r * 2], w0 * uv[p * 2 + 1] + w1 * uv[q * 2 + 1] + w2 * uv[r * 2 + 1]);
             }
             const o = y * G + x;
-            open[o] = soft ? open[o] * (1 - a) : a >= 0.5 ? 0 : open[o];
+            open[o] = soft ? Math.max(0, open[o] - w * a) : a >= 0.5 ? 0 : open[o];
           }
       }
     }
-    let sum = 0,
-      n = 0;
-    for (let y = Math.ceil(H * 0.15); y < H * 0.7; y++)
-      for (let x = Math.ceil(G * 0.35); x < G * 0.65; x++) (sum += 1 - open[y * G + x]), n++;
-    return sum / n;
+    const band = (x0, x1) => {
+      let sum = 0,
+        n = 0;
+      for (let y = Math.ceil(H * 0.15); y < H * 0.7; y++)
+        for (let x = Math.floor(x0 * G); x < x1 * G; x++) (sum += 1 - open[y * G + x]), n++;
+      return sum / n;
+    };
+    return [band(0, 1), band(0.1, 0.3)];
   };
   const near = draw([[L.trunk[0]], [L.canopy[0], L.textures.uvs[0]]], 0, false);
-  for (const [th, low, high] of [
-    [0, 0.85, 1.1],
-    [Math.PI / 6, 0.65, 1.1],
-  ]) {
-    const far = draw([[L.canopy[2], L.textures.uvs[2]]], th, true);
-    assert.ok(far / near > low && far / near < high, `view ${th}: far ${far.toFixed(3)} against near ${near.toFixed(3)}`);
+  // Measured: whole width 0.94 to 1.01, flanks 0.79 to 1.01 (three whole cards: 0.88 and 0.63 at 30 degrees).
+  for (let d = 0; d <= 60; d += 10) {
+    const far = draw([[L.canopy[2], L.textures.uvs[2]]], (d * Math.PI) / 180, true);
+    for (const [k, low, high, part] of [
+      [0, 0.92, 1.05, 'whole width'],
+      [1, 0.76, 1.05, 'flank'],
+    ])
+      assert.ok(
+        far[k] / near[k] > low && far[k] / near[k] < high,
+        `view ${d} degrees, ${part}: far ${far[k].toFixed(3)} against near ${near[k].toFixed(3)}`,
+      );
   }
 });
 

@@ -2270,15 +2270,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   draws the far ring as coverage (`alphaCoverage` `[true, true, true]`), so three wedges of a third of the optical depth
   pass light as the crown does (Beer). Frames: 22,134 against 25,772 (0.86). Regression:
   `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's gap ...".
-- **Still open:** between two cards (30 degrees) the far crown covers 0.72 of the near (one card edge-on). Cause: the
-  edge-on card's wedge holds the needles along the line of sight, which project onto the crown's middle band, and the
-  card draws them as a line. Measured with lane C `.lane/cg/slab.mjs` and `blend.mjs` (CPU, whole crown width, far
-  over near, views 0 to 60 degrees): wedges 0.71 to 0.98; a 1 / |n . v| slab depth 0.73 at 30 degrees; 4 cards 0.84
-  to 0.86, 6 cards 0.76 to 0.82; whole-crown cards blended by view weight (alpha 1 - (1 - a)^w, w = |cos phi_i| over
-  the sum for all cards; Jakulin 2000, "Interactive Vegetation Rendering with Slicing and Blending", Eurographics short
-  papers) 0.95 to 1.02, 0.87 at 30 degrees (each card's width times cos 30). That needs a Scatter option (vertical
-  cards evenly spaced about the up axis, weighted in the colour, coverage, hashed, capture and shadow-caster alpha,
-  the light's direction in the casters) and a whole-crown bake for it. The darker far crown per covered pixel is
+- **Edge-on cards, fixed 2026-11-30:** between two cards (30 degrees) the wedge cards covered 0.72 of the near crown
+  (one card edge-on): its wedge holds the needles along the line of sight, which project onto the crown's middle band,
+  and the card drew them as a line. Measured with lane C `.lane/cg/slab.mjs` and `blend.mjs` (CPU, whole crown width,
+  far over near, views 0 to 60 degrees): wedges 0.71 to 0.98; a 1 / |n . v| slab depth 0.73 at 30 degrees; 4 and 6
+  wedge cards 0.76 to 0.86. Fix: `generateConiferImposter`'s `whole` bakes the whole crown on every card and Scatter's
+  `textures.blendCards` shares the view between the two cards nearest it, linearly in angle (Jakulin, "Interactive
+  Vegetation Rendering with Slicing and Blending", Eurographics 2000 short papers; Decoret et al. 2003), each card
+  drawing its own alpha on its share, so the crown is the mean of the two views. On a multisampled WebGPU colour pass
+  the share is of each pixel's samples, chosen by a hash of the pixel (k + r over n samples) and drawn inside the
+  card's own coverage mask (`scatterMaskOf`, alpha times the share in expectation, Enderton et al. 2010); captures,
+  shadow casters (toward the light, the cascade matrix's depth row), passes without multisampling and the WebGL2 layer
+  share whole pixels. CPU, over four species: three whole cards dip to 0.87 at 30 degrees, each showing cos 30 of the
+  crown's width; `coniferLevels` bakes four, 0.96 to 1.08. Two GPU builds were dropped on the tele3 frames: an alpha
+  power blend 1 - (1 - a)^w, convex in a, which the GPU's filtering of alpha (bilinear, mips) ahead of it pulled to
+  0.72 of the near crown, and a per-pixel split, which drew a screen door on the far crowns; interleaved gradient noise
+  as the per-sample hash then drew a two-pixel checker (it steps 0.555 a pixel along x). The far crown's sky light was
+  0.72 of the near crown's: Scatter's crown occlusion (`skyOcclusion` crown) read each card texel at the card, a plane
+  through the axis, as deep as the axis, where the texel shows the needle nearest the eye on the crown's shell, and
+  the bake had already darkened it by its depth (`shade`); a blended ring now reads the crown term at the shell
+  (`contactStages` `shell`). Frames (lane C `T=fin bash .lane/oak/cf5.sh`, tele3, radius 250 against 3,000; cover as 1 - blue over the sky row, `.lane/cg/cov2.py`, which counts partly covered pixels): the far crown covers 16,101 against the near ring's 19,117 (0.84), the same as the per-pixel split (16,145), with sky light 0.0034 against 0.0036 (0.94, was 0.72), direct 0.0200 against 0.0189 and sky reflection 0.00047 against 0.00042. The old measure (red where blue is under 0.002, whole pixels only) read the per-sample crown at 0.52 and the per-pixel one at 0.80: its bias, not cover.
+  Regression: `packages/procedural/test/conifers.test.js` "far conifer cards keep the near crown's cover from every
+  side ...", `packages/scatter/test/blend-cards.test.js`. The darker far crown per covered pixel is
   KB-PROCEDURAL-CONIFERBAKEBACK1 and KB-SCATTER-BAKEDLEAF1 (fixed). The red `conifer-cutout` checks found on the way are KB-PROCEDURAL-CUTOUTREAD1 (fixed).
 
 ### Fixed 2026-11-30: sky reflections blurred far less than their roughness (KB-SKY-MIPLOBE1, sky)

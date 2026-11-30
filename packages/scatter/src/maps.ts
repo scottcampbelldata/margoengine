@@ -143,6 +143,22 @@ export interface ScatterTextures {
    * map. Default false on every ring.
    */
   readonly bakedNormals?: readonly [boolean, boolean, boolean];
+  /**
+   * Per ring (near, middle, far): 0, or the number (2 to 6) of vertical cards, evenly turned about the instance's up
+   * axis, that each carry a whole crown seen side on (`generateConiferImposter`'s `whole`), drawn view-blended: the two
+   * cards nearest the view (by the angle phi between a card's normal and the way to the eye about the up axis) share
+   * its pixels linearly in angle, 1 - phi count / pi each, by a per-pixel threshold that gives them complementary
+   * pixels, and each draws its own alpha there (Jakulin, "Interactive Vegetation Rendering with Slicing and Blending",
+   * Eurographics 2000; the billboard cloud's cards of Decoret, Durand, Sillion and Dorsey, SIGGRAPH 2003). The card
+   * seen face on draws the whole crown, a card seen edge on draws nothing instead of its crown as a line, and the crown
+   * between two cards is the mean of their views, linear in alpha, so mips and filtering keep its cover. The share
+   * follows the eye in the colour and capture passes and the light in the shadow casters. With wedge cards (each
+   * holding a share of the crown) the edge-on card drew its needles along the line of sight as a line, 0.71 of the
+   * near crown's cover; weighting every card's alpha as 1 - (1 - a)^w instead thinned the crown's flanks to 0.54 on the
+   * GPU, as the filtered alpha read lower than the mean of the blended texels (KB-PROCEDURAL-CONIFERDENSE1). Default 0
+   * on every ring.
+   */
+  readonly blendCards?: readonly [number, number, number];
 }
 
 /** A repeating ring's outline (`ScatterTextures.outline`): the atlas region read once over `copies` of the repeat. */
@@ -282,6 +298,14 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
     throw typeError('Scatter textures.bakedNormals must be three booleans (near, middle, far)', 'scatter');
   if (baked?.some(Boolean) && !t.normal)
     throw typeError('Scatter textures.bakedNormals names rings whose normal map is baked: set normal', 'scatter');
+  const bc = t.blendCards;
+  if (
+    bc !== undefined &&
+    !(Array.isArray(bc) && bc.length === 3 && bc.every((v) => v === 0 || (Number.isInteger(v) && v >= 2 && v <= 6)))
+  )
+    throw rangeError('Scatter textures.blendCards must be three card counts (near, middle, far), each 0 or 2 to 6', 'scatter');
+  if (bc?.some((v) => v > 0) && !t.baseColor)
+    throw typeError('Scatter textures.blendCards blends the alpha of a baseColor map: set baseColor', 'scatter');
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
   const list =
     typeof ring === 'object' && ring !== null ? (t.uvs as readonly ArrayLike<number>[]) : [t.uvs, t.uvs, t.uvs];
@@ -302,6 +326,64 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
 
 /** Which rings (near, middle, far) carry normals baked about each face (`textures.bakedNormals`). */
 export const bakedRings = (t: ScatterTextures): boolean[] => [...(t.bakedNormals ?? [false, false, false])];
+
+/** Each ring's view-blended card count (`textures.blendCards`), 0 for a ring drawn as it is. */
+export const cardRings = (t: ScatterTextures): number[] => [...(t.blendCards ?? [0, 0, 0])];
+
+/**
+ * WGSL of `textures.blendCards`. `scatterCardTurn`: how far card normal `n` turns from `d` (unit, toward the eye or the
+ * light) about the instance's `up`, in steps of pi / count between the cards, signed, the normal folded toward `d`
+ * (a card has two faces). `scatterCardKeep`: whether the card draws at `pixel`. The two cards nearest the view share
+ * it linearly in angle (Jakulin 2000 blends the two nearest slicings so): a card t steps off takes 1 - |t| of the
+ * pixels, the one turned one way the low end of a per-pixel threshold and the other the high end, so the two take
+ * complementary pixels and the card seen face on takes them all. Each card is a whole crown seen side on, drawn with
+ * its own alpha: the crown is the mean of the two views, linear in alpha, so texture filtering keeps it. The threshold
+ * is interleaved gradient noise (Jimenez, "Next Generation Post Processing in Call of Duty: Advanced Warfare",
+ * SIGGRAPH 2014), not the LOD fade's Bayer matrix, so a ring fading in keeps its cards' shares. `scatterCardSamples`
+ * splits a pixel's n samples the same way, sample k at threshold (k + r) / n (stratified, as Enderton et al. 2010
+ * stratify a fragment's samples): on a ring writing its own sample mask both cards reach every pixel and share its
+ * samples, so the far crown resolves to the mean of the two views. A per-pixel split there showed a screen door on the
+ * far crowns of the tele3 frames. r is a hash of the pixel (`scatterPcg`, white noise): interleaved gradient noise
+ * steps about 0.555 a pixel along x, so the samples' split, which moves with r in steps of 1 / n, drew a two-pixel
+ * checker where the two cards' alphas differ.
+ */
+export const cardShader = `
+fn scatterCardTurn(n:vec3f,up:vec3f,d:vec3f,count:f32)->f32 {
+ let u=normalize(up);let h=d-u*dot(d,u);let m=(n-u*dot(n,u))*select(1.0,-1.0,dot(n,h)<0.0);
+ return atan2(dot(cross(m,h),u),dot(m,h))*count/3.14159265;
+}
+fn scatterCardKeep(pixel:vec2f,t:f32)->bool {
+ let w=max(0.0,1.0-abs(t));let lo=select(1.0-w,0.0,t>=0.0);
+ let x=fract(52.9829189*fract(dot(floor(pixel),vec2f(0.06711056,0.00583715))));return x>=lo&&x<lo+w;
+}
+fn scatterCardSamples(r:f32,t:f32,n:u32)->u32 {
+ let w=max(0.0,1.0-abs(t));let lo=select(1.0-w,0.0,t>=0.0);var m=0u;
+ for(var k=0u;k<n;k++){let x=(f32(k)+r)/f32(n);if(x>=lo&&x<lo+w){m|=1u<<k;}}
+ return m;
+}
+`;
+
+/**
+ * Edits a lit vertex stage (after `texturedVertex`) for `textures.blendCards`: the Output gains `cardTurn` at
+ * `location`, the card's turn from the view (`scatterCardTurn`), from its posed normal and the instance's posed up axis,
+ * toward the eye from the instance's root, so it is the same over the card.
+ */
+export function cardVertex(code: string, location: number, count: number): string {
+  const output = '@location(3) material:vec4f',
+    pose = /let pose=scatterPose\(p,\w+,([^;]*)\);/.exec(code),
+    normal = 'o.normal=pose.normal;';
+  if (!pose || !code.includes(output) || !code.includes(normal))
+    throw typeError('Scatter textures.blendCards needs the lit vertex stage it was written for', 'scatter');
+  return (
+    cardShader +
+    code
+      .replace(output, `${output},@location(${location}) cardTurn:f32`)
+      .replace(
+        normal,
+        `${normal}o.cardTurn=scatterCardTurn(pose.normal,scatterPose(p,vec3f(0,1,0),${pose[1]}).normal,normalize(frame.eye.xyz-data.position.xyz),${count.toFixed(1)});`,
+      )
+  );
+}
 
 /** Which rings (near, middle, far) draw their alpha as coverage (`textures.alphaCoverage`). */
 export const coverageRings = (t: ScatterTextures): [boolean, boolean, boolean] => {
@@ -1042,6 +1124,14 @@ fn scatterMask(a:f32,salt:u32,n:u32)->u32 {
  let full=(1u<<n)-1u;let m=(1u<<k)-1u;
  return ((m<<r)|(m>>(n-r)))&full;
 }
+fn scatterMaskOf(a:f32,salt:u32,allowed:u32,n:u32)->u32 {
+ let m=countOneBits(allowed);if(m==0u){return 0u;}
+ let u=f32(salt&0xfffu)*(1.0/4096.0);let r=(salt>>12u)%m;
+ let k=min(m,u32(max(0.0,floor(clamp(a,0.0,1.0)*f32(m)+u))));
+ var out=0u;var j=0u;
+ for(var b=0u;b<n;b++){if(((allowed>>b)&1u)==1u){if((j+m-r)%m<k){out|=1u<<b;}j++;}}
+ return out;
+}
 `;
 
 /** A WGSL vec2f literal. */
@@ -1149,6 +1239,7 @@ export function texturedFragment(
   tile?: ScatterRegion,
   outline?: ScatterOutline,
   spread = false,
+  cards = false,
 ): string {
   const at = code.indexOf('@fragment fn fragment');
   if (at < 0) throw typeError('Scatter textures need a lit shader with a fragment stage', 'scatter');
@@ -1168,6 +1259,13 @@ export function texturedFragment(
   const sample =
     '\n ' +
     read +
+    // A view-blended card (`textures.blendCards`) draws its share of the pixels (`cardShader`).
+    // On a 'samples' ring the share is of its samples, taken where its output is written (`sampleAlpha`).
+    (cards
+      ? coverage === 'samples'
+        ? 'scatterCardPixel=i.clip.xy;scatterCardT=i.cardTurn;'
+        : 'if(!scatterCardKeep(i.clip.xy,i.cardTurn)){discard;}'
+      : '') +
     `let surfBase=${map('scatterBase')};let surfOrm=${map('scatterOrm')};` +
     `let surfMap=${map('scatterNormal')}.xyz*2.0-1.0;` +
     `let sdp1=dpdx(i.position);let sdp2=dpdy(i.position);${rates}` +
@@ -1208,6 +1306,7 @@ export function texturedFragment(
   if (spread && rest.includes(directGgx)) rest = rest.replace(directGgx, directLobe);
   return (
     (coverage === 'samples' ? 'var<private> scatterAlpha:f32=1.0;var<private> scatterSalt:u32=0u;\n' : '') +
+    (coverage === 'samples' && cards ? 'var<private> scatterCardPixel:vec2f;var<private> scatterCardT:f32=0.0;\n' : '') +
     head +
     mapsShader(2) +
     (coverage === 'hashed' ? hashedAlphaShader : '') +
@@ -1238,12 +1337,19 @@ export function sampleAlpha(code: string, mask?: number): string {
   if (!head) throw typeError('Scatter alpha to coverage needs a fragment stage writing one colour', 'scatter');
   // The inner function's parameters lose their attributes (builtins belong to the entry point only).
   const params = head[1].split(',').map((x) => x.replace(/@\w+(\([^)]*\))?\s*/g, '').trim()),
-    names = params.map((x) => x.split(':')[0].trim());
+    names = params.map((x) => x.split(':')[0].trim()),
+    // A view-blended card (`textures.blendCards`): its share of the samples with a written mask, else of the pixels.
+    cards = code.includes('scatterCardT=i.cardTurn;'),
+    keep = cards ? 'if(!scatterCardKeep(scatterCardPixel,scatterCardT)){discard;}' : '',
+    share =
+      cards && mask !== undefined
+        ? `scatterCardSamples(scatterPcg(bitcast<vec2u>(vec2i(floor(scatterCardPixel)))),scatterCardT,${mask >>> 0}u)`
+        : '';
   return (
     code.replace(head[0], `fn scatterSampled(${params.join(',')})->vec4f {`) +
     (mask === undefined
-      ? `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {let c=scatterSampled(${names.join(',')});return vec4f(c.rgb,scatterAlpha);}\n`
-      : `\nstruct ScatterSamples {@location(0) color:vec4f,@builtin(sample_mask) mask:u32}\n@fragment fn fragment(${head[1]})->ScatterSamples {let c=scatterSampled(${names.join(',')});return ScatterSamples(vec4f(c.rgb,scatterAlpha),scatterMask(scatterAlpha,scatterSalt,${mask >>> 0}u));}\n`)
+      ? `\n@fragment fn fragment(${head[1]})->@location(0) vec4f {let c=scatterSampled(${names.join(',')});${keep}return vec4f(c.rgb,scatterAlpha);}\n`
+      : `\nstruct ScatterSamples {@location(0) color:vec4f,@builtin(sample_mask) mask:u32}\n@fragment fn fragment(${head[1]})->ScatterSamples {let c=scatterSampled(${names.join(',')});return ScatterSamples(vec4f(c.rgb,scatterAlpha),${share ? `scatterMaskOf(scatterAlpha,scatterSalt,${share},${mask >>> 0}u)` : `scatterMask(scatterAlpha,scatterSalt,${mask >>> 0}u)`});}\n`)
   );
 }
 
@@ -1276,23 +1382,34 @@ export function texturedShadow(
   hashed = false,
   tile?: ScatterRegion,
   outline?: ScatterOutline,
+  cards = 0,
 ): string {
   const t = tile && tileShader(tile, outline);
   const head = '->@builtin(position) @invariant vec4f {',
     back = /\n return (frame\.light\*[^\n]+);\n\}/;
   if (!code.includes(head) || !back.test(code))
     throw typeError('Scatter textures need the shadow stage they were written for', 'scatter');
+  // A view-blended card (`textures.blendCards`) casts its share toward the light: the cascade's light matrix is
+  // orthographic, so its depth row is the light's direction (a card's turn folds its normal toward it either way).
+  const pose = /scatterPose\(p,n,([^;]*)\)\.world/.exec(code);
+  if (cards > 0 && !pose) throw typeError('Scatter textures.blendCards needs the shadow stage it was written for', 'scatter');
+  const weight =
+    cards > 0
+      ? `o.cardTurn=scatterCardTurn(scatterPose(p,n,${pose![1]}).normal,scatterPose(p,vec3f(0,1,0),${pose![1]}).normal,normalize(vec3f(frame.light[0].z,frame.light[1].z,frame.light[2].z)),${cards.toFixed(1)});`
+      : '',
+    read = `${t ? 'textureSampleGrad(scatterBase,scatterSampler,suv,suv1,suv2)' : 'textureSample(scatterBase,scatterSampler,i.uv)'}.a${t ? t[4] : ''}`;
   return (
-    `struct ScatterShadow {@builtin(position) @invariant clip:vec4f,@location(0) uv:vec2f}
+    (cards > 0 ? cardShader : '') +
+    `struct ScatterShadow {@builtin(position) @invariant clip:vec4f,@location(0) uv:vec2f${cards > 0 ? ',@location(1) cardTurn:f32' : ''}}
 @group(1) @binding(0) var scatterSampler:sampler;
 @group(1) @binding(1) var scatterBase:texture_2d<f32>;
 ` +
     code
       .replace('@location(1) n:vec3f,', '@location(1) n:vec3f,@location(2) uv:vec2f,')
       .replace(head, '->ScatterShadow {')
-      .replace(back, '\n var o:ScatterShadow;o.clip=$1;o.uv=uv;return o;\n}') +
+      .replace(back, `\n var o:ScatterShadow;o.clip=$1;o.uv=uv;${weight}return o;\n}`) +
     `
-${hashed ? hashedAlphaShader : ''}@fragment fn fragment(i:ScatterShadow) {${t ? t[1] : ''}if(${t ? 'textureSampleGrad(scatterBase,scatterSampler,suv,suv1,suv2)' : 'textureSample(scatterBase,scatterSampler,i.uv)'}.a${t ? t[4] : ''}<${hashed ? `scatterHashed(${t ? t[3] : 'i.uv'})` : cut.toFixed(6)}){discard;}}
+${hashed ? hashedAlphaShader : ''}@fragment fn fragment(i:ScatterShadow) {${t ? t[1] : ''}${cards > 0 ? 'if(!scatterCardKeep(i.clip.xy,i.cardTurn)){discard;}' : ''}if(${read}<${hashed ? `scatterHashed(${t ? t[3] : 'i.uv'})` : cut.toFixed(6)}){discard;}}
 `
   );
 }

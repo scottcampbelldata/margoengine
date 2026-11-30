@@ -37,6 +37,14 @@ test('a crown adds one material vector, one varying and its own sky factor', () 
   assert.match(code, /o\.contactCrown=vec4f\(crownOut\.xz/);
   assert.match(code, /\(frame\.ambient\.rgb\*contactKept\)\+margoAmbient\*contactKept/);
   assert.ok(!contactStages(lit(''), 5).includes('contactCrown'), 'without a crown the shader has none');
+  // A ring of whole-crown cards (KB-PROCEDURAL-CONIFERDENSE1) reads the crown at its shell: the texel shows the needle
+  // nearest the eye, not the axis plane its card lies in, and the bake darkened it by its depth.
+  const shell = contactStages(lit(''), 5, true, true);
+  assert.match(shell, /material:array<vec4f,10>/);
+  assert.ok(!shell.includes('contactCrown') && !shell.includes('crownOut'), 'no crown varying at the shell');
+  assert.ok(shell.includes(' let contactKept=contactSky;\n'));
+  assert.match(shell, /\(frame\.ambient\.rgb\*contactKept\)\+margoAmbient\*contactKept/);
+  assert.equal(contactStages(lit(''), 5, false, true), contactStages(lit(''), 5), 'no crown, nothing to read');
   const sky = { depth: 1, height: 4, crown: { depth: 1.5, radius: 2, top: 8 } };
   assert.deepEqual([...contactValues(undefined, sky)].slice(8), [1.5, 2, 8, 0]);
   for (const crown of [

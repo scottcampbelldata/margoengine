@@ -716,6 +716,35 @@ const crowns = Scatter.attach(engine, [ring(oak.canopy[0]), ring(oak.canopy[1]),
 engine.start();
 ```
 
+`blendCards` (default `[0, 0, 0]`) gives a ring of vertical cards, each carrying a whole crown seen side on, their
+count (2 to 6, evenly turned about the instance's up axis; 0 for a ring drawn as it is). The two cards nearest the
+view share it linearly in angle (Jakulin, "Interactive Vegetation Rendering with Slicing and Blending",
+Eurographics 2000), each drawing its own alpha on its share, so the card seen face on draws the whole crown, a card
+seen edge on draws nothing, and between two cards the crown is the mean of their views, which texture filtering keeps.
+A ring drawn as coverage on a multisampled WebGPU pass shares each pixel's samples, both cards reaching every pixel,
+so the far crown shows no screen door; hashed passes (captures, shadow casters, no multisampling) and the WebGL2 layer
+share whole pixels. The colour and capture passes share toward the eye and the shadow casters toward the light. With
+`skyOcclusion`'s crown, such a ring reads the crown's term at the crown's surface, where each texel's needle is. `coniferLevels` sets
+`[0, 0, 4]` over four whole-crown cards: three wedge cards drew the edge-on card's needles as a line, 0.71 of the near
+crown's cover (KB-PROCEDURAL-CONIFERDENSE1).
+
+```ts
+import { Engine, Geometry, PbrMaterial } from '@margoengine/core';
+import { Scatter } from '@margoengine/scatter';
+import { coniferLevels } from '@margoengine/procedural/conifers';
+const engine = await Engine.create(document.querySelector('canvas')!);
+const fir = coniferLevels('douglas-fir', { age: 'pole' });
+// fir.textures.blendCards is [0, 0, 4]: the far ring's four cards blend by view.
+const ring = (d: (typeof fir.canopy)[number]) => new Geometry(d.positions, d.normals, d.indices);
+const crowns = Scatter.attach(engine, [ring(fir.canopy[0]), ring(fir.canopy[1]), ring(fir.canopy[2])], {
+  count: 200,
+  material: new PbrMaterial({ color: '#ffffff' }),
+  textures: fir.textures,
+  crownLight: fir.crown,
+});
+engine.start();
+```
+
 `repeat` (default undefined) repeats an atlas region across a ring's faces: one region `[u0, v0, u1, v1]` or
 undefined per ring (near, middle, far). A ring with a region gives its `uvs` in copies of the region, so uv (0, 0) to
 (3, 2) draws it three times along u and twice along v, and a face of any size keeps the region's texels at the size

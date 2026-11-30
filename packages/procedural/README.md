@@ -1550,7 +1550,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   bases of a whorl beside the trunk (KB-LOOK-TV-SPECKLE). Each spray has an upright band across it so a branch has
   depth from the side, `CONIFER_SPECIES[id].upright` times the spray's width: 0.45 (the default) for the flat sprays of
   Douglas-fir, grand fir and cedar, 1 for larch, whose needles grow in tufts on short shoots all round the twig.
-- `generateConiferImposter(mesh, {size, needles, bark, cards, normals, cutout})`: three crossed cards and an RGBA
+- `generateConiferImposter(mesh, {size, needles, bark, cards, normals, cutout, density, whole})`: `cards` (default 3) crossed cards and an RGBA
   image of the tree's silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage). The
   right half of the image holds the needle colour: with `cutout` (default true for a `generateConiferMesh` result) a
   needle-shoot cut-out (`sprayRegion`, [u0, v0, u1, v1]) above a solid strip (`solidUv`), else solid throughout. The
@@ -1559,6 +1559,10 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   same cut-out on 2 x 2 samples a texel. Each card has one winding, its front toward the card's normal; draw them
   double sided. With `normals` (default true) `normal` is a tangent-space normal map of the crown's shading normals seen
   side on (glTF, green up), flat over the right half.
+  Each card holds the needles within pi / (2 cards) of its plane, a billboard cloud's wedge; with `whole` (default
+  false) every card holds the whole crown, for cards drawn view-blended (Scatter `textures.blendCards`, Jakulin 2000).
+  `coniferLevels` bakes four whole-crown cards and sets `textures.blendCards: [0, 0, 4]`: wedge cards drew the edge-on
+  card's needles as a line, 0.71 of the near crown's cover (KB-PROCEDURAL-CONIFERDENSE1).
 - `coniferLevels(species, options)`: the three scatter LOD rings, near, middle and imposter, with the canopy's
   `textures` (draw the canopy white: its colour is in the image) and, for a live tree, its `crown` (pass it as Scatter
   `crownLight`). Dead trees draw their stem at detail 0 far out. With `cutout` (default true) the near sprays map flat

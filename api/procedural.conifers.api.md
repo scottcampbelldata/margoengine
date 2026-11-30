@@ -72,6 +72,7 @@ export interface ConiferImposterOptions {
     readonly normals?: boolean;
     readonly cutout?: boolean;
     readonly density?: number;
+    readonly whole?: boolean;
 }
 
 export interface ConiferKey {
@@ -101,6 +102,7 @@ export interface ConiferLevels {
             undefined
         ];
         readonly bakedNormals?: readonly [boolean, boolean, boolean];
+        readonly blendCards?: readonly [number, number, number];
     };
     readonly sprays?: ConiferSprays;
     readonly shoot?: number;

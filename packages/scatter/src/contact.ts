@@ -123,9 +123,13 @@ fn contactNoise(p:vec3f)->f32 {
 /**
  * Edits a lit scatter shader (core's, already carrying Scatter's other edits and maps) to read the contact values:
  * the foot's tint on the albedo and the sky light kept on every ambient term. `location` is the first free varying; two
- * are used, and a third with `crown`.
+ * are used, and a third with `crown`. With `shell` (a ring of whole-crown cards, `textures.blendCards`) the crown's
+ * term is read at the crown's surface: such a card lies in a plane through the axis, but each texel shows the needle
+ * nearest the eye across the crown, on its shell, and the bake darkens it by its depth (procedural's conifer imposter
+ * `shade`). Read at the card, every texel was as deep as the axis plane: the far crowns of the tele3 frames kept 0.86 of
+ * the near crown's crown term and 0.77 of its sky light (KB-PROCEDURAL-CONIFERDENSE1).
  */
-export function contactStages(code: string, location: number, crown = false): string {
+export function contactStages(code: string, location: number, crown = false, shell = false): string {
   const output = '@location(3) material:vec4f',
     end = /return o;\s*\}/;
   const start = code.indexOf('@vertex fn vertex'),
@@ -139,7 +143,8 @@ export function contactStages(code: string, location: number, crown = false): st
   )
     throw new TypeError('Scatter base and skyOcclusion need the lit shader they were written for');
   const head = code.slice(0, start).replace('material:array<vec4f,7>', `material:array<vec4f,${crown ? 10 : 9}>`),
-    vertex = code.slice(start, at).replace(end, vertexLines + (crown ? crownLines : '') + 'return o;\n}'),
+    inside = crown && !shell,
+    vertex = code.slice(start, at).replace(end, vertexLines + (inside ? crownLines : '') + 'return o;\n}'),
     stage = code.slice(at),
     mapped = stage.includes(sampled),
     // Without maps the albedo is the input's colour, which a mesh patch may write (a rock's surface does): the stage
@@ -154,16 +159,18 @@ export function contactStages(code: string, location: number, crown = false): st
     '\n let contactFoot=1.0-smoothstep(0.0,1.0,i.contact.x*(0.6+0.8*contactNoise(i.position*9.0)));' +
     'let contactSky=(1.0-i.contact.z*contactFoot)*exp(-i.contact.w*(1.0-clamp(i.contact.y,0.0,1.0)));' +
     `${albedo}=mix(${albedo},i.contactTint.rgb,contactFoot*i.contactTint.a);\n` +
-    (crown
+    (inside
       ? ' let contactInside=1.0-min(length(i.contactCrown.xy)/max(1.0-i.contactCrown.z,0.1),1.0);\n' +
         ' let contactKept=contactSky*exp(-i.contactCrown.w*contactInside);\n'
-      : '');
+      : crown
+        ? ' let contactKept=contactSky;\n'
+        : '');
   return (
     noise +
     head.replace(
       output,
       `${output},@location(${location}) contact:vec4f,@location(${location + 1}) @interpolate(flat) contactTint:vec4f` +
-        (crown ? `,@location(${location + 2}) contactCrown:vec4f` : ''),
+        (inside ? `,@location(${location + 2}) contactCrown:vec4f` : ''),
     ) +
     vertex +
     body.slice(0, cut) +

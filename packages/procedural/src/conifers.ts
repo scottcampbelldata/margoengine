@@ -959,6 +959,13 @@ export interface ConiferImposterOptions {
    * shoots). `coniferLevels` derives it per tree from the crown's gap. Default 1.
    */
   readonly density?: number;
+  /**
+   * Draw the whole crown on every card, for cards drawn view-blended (Scatter `textures.blendCards`, Jakulin 2000):
+   * each card then shows the crown as seen across it, and the draw weights each card by how squarely the eye sees it.
+   * Without it each card holds only the needles within pi / (2 cards) of its plane (a billboard cloud's wedge), and a
+   * card seen edge on draws the needles along the line of sight as a line (KB-PROCEDURAL-CONIFERDENSE1). Default false.
+   */
+  readonly whole?: boolean;
 }
 
 /** The far level of a conifer: crossed cards, their uvs and the cut-out image they sample. */
@@ -1005,7 +1012,8 @@ export function generateConiferImposter(
   const size = options.size ?? 256,
     cards = options.cards ?? 3,
     baked = options.normals ?? true,
-    cut = options.cutout ?? mesh.form !== undefined;
+    cut = options.cutout ?? mesh.form !== undefined,
+    whole = options.whole ?? false;
   if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
     throw new RangeError('size must be a power of two from 32 to 1024.');
   if (!(Number.isInteger(cards) && cards >= 2 && cards <= 6)) throw new RangeError('cards must be 2 to 6.');
@@ -1069,7 +1077,8 @@ export function generateConiferImposter(
       // optical depth, and drawn as coverage the cards pass light independently, so together they keep the crown's
       // gap, 1 - e^-t from three of 1 - e^-t/3 (Beer). With the whole crown on every card a far crown drew three
       // (KB-PROCEDURAL-CONIFERDENSE1). The trunk, on the axis, stays whole.
-      if (g === mesh.canopy) {
+      // With `whole` every card shows every needle: the draw blends the cards by view (Scatter `textures.blendCards`).
+      if (g === mesh.canopy && !whole) {
         const mx = P[I[t] * 3] + P[I[t + 1] * 3] + P[I[t + 2] * 3],
           mz = az + bz + cz;
         if (Math.abs(mz) > Math.hypot(mx, mz) * wedge) continue;
@@ -1371,6 +1380,13 @@ export interface ConiferLevels {
      * away (n . v -0.06 against the near ring's 0.56; KB-PROCEDURAL-BOARDSPEC1).
      */
     readonly bakedNormals?: readonly [boolean, boolean, boolean];
+    /**
+     * [0, 0, 4] on a live tree: scatter's `textures.blendCards`, the far ring's four cards each carrying the whole
+     * crown (`generateConiferImposter`'s `whole`), blended by view (Jakulin 2000), so the far crown keeps the near
+     * crown's cover from every side: 0.96 to 1.08 of it at views 0 to 60 degrees about the axis, where three wedge cards
+     * held 0.71 to 0.98 and drew the edge-on card's needles as a line (KB-PROCEDURAL-CONIFERDENSE1).
+     */
+    readonly blendCards?: readonly [number, number, number];
   };
   /** A live tree's crown gap and the spray density and width solved for it. */
   readonly sprays?: ConiferSprays;
@@ -1411,6 +1427,11 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       ...(imposterSize === undefined ? {} : { size: imposterSize }),
       ...(cutout === undefined ? {} : { cutout }),
       ...(fit ? { density: fit.sprays.density } : {}),
+      // Four whole-crown cards, view-blended: the far crown's cover over the near crown's at views 0 to 60 degrees about
+      // the axis is 0.96 to 1.08 (Douglas and grand fir, white pine, larch); three cards dip to 0.87 midway between two,
+      // where both show cos 30 of the crown's width (.lane measurement, KB-PROCEDURAL-CONIFERDENSE1).
+      cards: 4,
+      whole: true,
     }),
     // The middle ring's boughs repeat the cut-out's tile inside its outline (KB-PROCEDURAL-SHOOTSCALE3): the image
     // grows a second square below, the outline in its right half's rows where the cut-out sits in the first, so every
@@ -1448,6 +1469,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       baseColor: grown?.image ?? imp.image,
       ...(imp.normal ? { normal: grown?.normal ?? imp.normal, bakedNormals: [false, false, true] as const } : {}),
       alphaCutoff: 0.5,
+      blendCards: [0, 0, 4] as const,
       ...(region
         ? {
             alphaCoverage: [true, true, true] as const,
