@@ -11,8 +11,9 @@
 // replays keep it) and the elements meet as bodies from then on: collapse, debris and rubble are the rigid world's.
 //
 // It publishes its exposed faces (the parts of the elements' faces no other element covers) for an envelope blast load
-// (FIRE-04): `facesField`, twelve f64 words a face: the rigid body row, the face's centre x y z (world), its outward normal
-// nx ny nz, its area, the envelope (the structure) id, and the envelope's height and its extents along x and z (m).
+// (FIRE-04): `facesField`, twelve f64 words a face (layout 2): the rigid body row, the face's centre's offset from its
+// body's origin x y z and its outward normal nx ny nz, both in the body's own frame (the blast places them from the body's
+// pose as it steps), its area, the envelope (the structure) id, and the envelope's height and its extents along x and z (m).
 import type { Physics } from '../physics.js';
 import type { PhysicsBody } from '../body.js';
 import type { PhysicsJoint } from '../joints.js';
@@ -220,6 +221,8 @@ export interface StructuralFailure {
 /** Words of a face row of `facesField`. */
 export const STRUCTURE_FACE_WORDS = 12;
 const LAYOUT = 1;
+/** The layout of the faces field: FIRE-04's FACE_LAYOUT, each face in its body's frame. */
+const FACES_LAYOUT = 2;
 const F64 = 8;
 // Interface state words: state code, normal, shear, edge, hinge rotation, hinge reference twist (3), failed step.
 const IWORDS = 9;
@@ -585,7 +588,7 @@ export class StructureSolver implements Solver<StructureParams> {
       `${this.id}:faces`,
       Math.max(1, this.faceRows.length) * STRUCTURE_FACE_WORDS * F64,
       'f64',
-      LAYOUT,
+      FACES_LAYOUT,
     );
     this.host = host;
     this.params = params;
@@ -836,7 +839,7 @@ export class StructureSolver implements Solver<StructureParams> {
     ];
   }
 
-  /** Writes the exposed faces where the elements stand now. */
+  /** Writes the exposed faces, each in its element's body frame. */
   private publishFaces(): void {
     if (!this.host || !this.facesRegion) return;
     const out = new Float64Array(
@@ -846,19 +849,16 @@ export class StructureSolver implements Solver<StructureParams> {
       ),
       [id, height, width, depth] = this.envelope;
     this.faceRows.forEach((row, k) => {
-      const body = this.elementBodies[row.element]!,
-        q = body.rotation,
-        centre = add(body.position, rotate(q, row.local)),
-        normal = rotate(q, row.normal);
+      const body = this.elementBodies[row.element]!;
       out.set(
         [
           body.row,
-          centre[0],
-          centre[1],
-          centre[2],
-          normal[0],
-          normal[1],
-          normal[2],
+          row.local[0],
+          row.local[1],
+          row.local[2],
+          row.normal[0],
+          row.normal[1],
+          row.normal[2],
           row.area,
           id,
           height,
@@ -1064,15 +1064,27 @@ export class StructureSolver implements Solver<StructureParams> {
     return () => this.listeners.delete(listener);
   }
 
-  /** The exposed faces as published (a copy): {@link STRUCTURE_FACE_WORDS} words a face. */
+  /**
+   * The exposed faces where the elements stand now, in world axes: {@link STRUCTURE_FACE_WORDS} words a face, as published
+   * but with each centre and normal placed by its body's pose (the field holds them in the bodies' frames).
+   */
   faces(): Float64Array {
     if (!this.host || !this.facesRegion)
       throw invalidStructure('Add the structure to a PhysicsWorld before reading it.');
-    return new Float64Array(
+    const out = new Float64Array(
       this.host.memory.buffer,
       this.facesRegion.byteOffset,
       this.faceRows.length * STRUCTURE_FACE_WORDS,
     ).slice();
+    this.faceRows.forEach((row, k) => {
+      const body = this.elementBodies[row.element]!,
+        q = body.rotation,
+        centre = add(body.position, rotate(q, row.local)),
+        normal = rotate(q, row.normal),
+        o = k * STRUCTURE_FACE_WORDS;
+      out.set([...centre, ...normal], o + 1);
+    });
+    return out;
   }
 
   /** The elements' rigid bodies, in the order of the params' elements. */

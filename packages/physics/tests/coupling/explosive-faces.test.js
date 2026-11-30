@@ -29,12 +29,34 @@ const energy = freeAirEquivalent(energyBudget(chargeEnergy(100), 0));
 const ambient = 101325,
   c0 = Math.sqrt(1.4 * 287.05 * 288.15);
 
-/** A stand-in for a structure: it writes the six faces of a box body once, as BREAK-02's Structure does each step. */
+/** The vector v turned by the inverse of the unit quaternion q (x, y, z, w). */
+function unturn(q, v) {
+  const [x, y, z, w] = [-q[0], -q[1], -q[2], q[3]],
+    t = [2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0])];
+  return [
+    v[0] + w * t[0] + (y * t[2] - z * t[1]),
+    v[1] + w * t[1] + (z * t[0] - x * t[2]),
+    v[2] + w * t[2] + (x * t[1] - y * t[0]),
+  ];
+}
+
+/**
+ * A stand-in for a structure: it writes its faces once, as BREAK-02's Structure does, given here in world axes for the
+ * bodies' poses as made (`bodies`) and written in each body's frame (FACE_LAYOUT 2).
+ */
 class FacesWriter {
-  constructor(id, faces) {
+  constructor(id, faces, bodies = []) {
     this.id = id;
     this.field = facesField(id);
-    this.faces = faces;
+    this.faces = faces.map((f) => {
+      const body = bodies.find((b) => b.row === f[0]);
+      if (!body) return f;
+      const q = body.rotation,
+        p = body.position,
+        c = unturn(q, [f[1] - p[0], f[2] - p[1], f[3] - p[2]]),
+        n = unturn(q, [f[4], f[5], f[6]]);
+      return [f[0], ...c, ...n, ...f.slice(7)];
+    });
   }
   describe() {
     return { id: this.id, rate: 0, stableRate: () => 0, fields: [{ field: this.field, access: 'write' }] };
@@ -80,7 +102,7 @@ function make({ rate = { num: 60, den: 1 }, mass = 1e7 } = {}) {
     position: [x0 + L / 2, 0, 0],
     colliders: { shape: 'box', halfExtents: [L / 2, H / 2, W / 2], mass },
   });
-  const writer = new FacesWriter('house', boxFaces(body.row));
+  const writer = new FacesWriter('house', boxFaces(body.row), [body]);
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
   const world = new PhysicsWorld({ rate, gravity: zero })
@@ -111,7 +133,10 @@ test("a structure's body loads through its faces: the impulses it took are the f
   assert.ok(blast.counts.faceLoads > 0);
   // Each face's total against face-load.ts on its own: the front at its centre, a side from its near edge across its span.
   const front = blastAt(energy, x0, {}, true);
-  const frontWave = faceWave(front, 1, H, W, 0, ambient, c0);
+  // The front where the body has carried it (the faces ride their body): its distance and incidence now.
+  const at = [body.position[0] - L / 2, body.position[1], body.position[2]],
+    r = Math.hypot(...at),
+    frontWave = faceWave(blastAt(energy, r, {}, true), at[0] / r, H, W, 0, ambient, c0);
   const frontTotal = H * W * faceImpulse(frontWave, 1);
   // The front took that, and its first wave and peak are the reflected shock's at 20 m.
   const [, , arrival, peak] = blast.faceLoad(0);
@@ -122,7 +147,8 @@ test("a structure's body loads through its faces: the impulses it took are the f
   // The rear is reached later than the front, by the envelope's depth and the climb over its roof edge.
   assert.ok(blast.faceLoad(1)[2] > arrival + L / (2 * c0));
   assert.ok(
-    Math.abs(frontTaken - frontTotal) < 1e-9 * Math.abs(frontTotal),
+    // The face rode its body some way after its load was last worked out: within the chart's change over that drift.
+    Math.abs(frontTaken - frontTotal) < (1e-9 + (5 * Math.hypot(at[0] - x0, at[1], at[2])) / r) * Math.abs(frontTotal),
     `front ${frontTaken} against ${frontTotal}`,
   );
 });
@@ -164,7 +190,7 @@ test('a building behind another is shielded, and its front reflects a second wav
       g[8] = env;
       return g;
     });
-  const writer = new FacesWriter('row', [...shifted(front.row, 0, 0), ...shifted(back.row, 20, 1)]);
+  const writer = new FacesWriter('row', [...shifted(front.row, 0, 0), ...shifted(back.row, 20, 1)], [front, back]);
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
   const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
@@ -200,7 +226,7 @@ function twoBuildings() {
       g[8] = env;
       return g;
     });
-  const writer = new FacesWriter('pair', [...shifted(first.row, 0, 0), ...shifted(second.row, 40, 1)]);
+  const writer = new FacesWriter('pair', [...shifted(first.row, 0, 0), ...shifted(second.row, 40, 1)], [first, second]);
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
   const world = new PhysicsWorld({ rate: { num: 240, den: 1 }, gravity: zero })
@@ -316,7 +342,7 @@ test('an element shielded inside a structure, named by a row of no area, takes n
         colliders: { shape: 'box', halfExtents: [0.5, 0.1, 2], mass: 50 },
       }),
       rows = named ? [[inner.row, 20, 0, 0, 0, 1, 0, 0, 0, 6, 10, 8]] : [[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]],
-      writer = new FacesWriter('house', rows),
+      writer = new FacesWriter('house', rows, [inner]),
       source = new ExplosionSolver('charge'),
       blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field }),
       world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
@@ -342,7 +368,7 @@ test('regression: a wall face takes its reflected load as the wave arrives, not 
     colliders: { shape: 'box', halfExtents: [0.1, 5, 10], mass: 1e9 },
   });
   // [row, centre, normal, area, envelope, H, W, depth]: a front 10 m high and 20 m wide, so its clearing is long.
-  const writer = new FacesWriter('wall', [[body.row, 15, 0, 0, -1, 0, 0, 200, 0, 10, 20, 0.2]]);
+  const writer = new FacesWriter('wall', [[body.row, 15, 0, 0, -1, 0, 0, 200, 0, 10, 20, 0.2]], [body]);
   const source = new ExplosionSolver('charge');
   const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
   const world = new PhysicsWorld({ rate: { num: 960, den: 1 }, gravity: zero })
@@ -374,4 +400,52 @@ test('regression: a wall face takes its reflected load as the wave arrives, not 
   // It stepped finely while the wave was on the face, and is back at 60 Hz once both phases have passed.
   world.advance(Math.ceil(960 * (arrive + point.duration + point.reflectedNegativeDuration + 2 / 60)));
   assert.equal(world.levelOf('blast'), 0);
+});
+
+test("regression: a moving wall's faces are placed from its live pose, so the blast pushes through its centre", () => {
+  // A wall sliding sideways at 13.4 m/s, its one front face published once in its own frame. Read in world axes as
+  // published, the face stood where the wall had been: a metre off its centre by the time the wave came, so the blast
+  // spun the wall about its upright axis (FACE_LAYOUT 1).
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 960 });
+  const body = physics.addBody(null, {
+    position: [15.1, 0, 0],
+    linearVelocity: [0, 0, 13.4],
+    colliders: { shape: 'box', halfExtents: [0.1, 2, 2], mass: 2000 },
+  });
+  const writer = new FacesWriter('wall', [[body.row, 15, 0, 0, -1, 0, 0, 16, 0, 4, 4, 0.2]], [body]);
+  const source = new ExplosionSolver('charge');
+  const blast = new BlastSolver(source.explosionsField, 'blast', { faces: writer.field });
+  const world = new PhysicsWorld({ rate: { num: 960, den: 1 }, gravity: zero })
+    .add(new RigidSolver(), { physics })
+    .add(source, { charges: [{ position: [0, 0, 0], time: 0.05, mass: 80 }] })
+    .add(writer, {})
+    .add(blast, { physics, groundHeight: null })
+    .couple(['blast', 'rigid'], 'staggered');
+  world.advance(Math.round(960 * 0.2));
+  const j = blast.faceLoad(0)[1],
+    spin = Math.hypot(...body.angularVelocity),
+    // A metre off the centre of a 4 m square slab of 2,000 kg (I = m (h^2 + w^2) / 12 about its upright axis).
+    offCentre = (j * 1) / ((2000 * (16 + 0.04)) / 12);
+  assert.ok(j > 0 && body.linearVelocity[0] > 0, `pushed away from the charge (${j} N s)`);
+  assert.ok(spin < 1e-3 * offCentre, `spin ${spin} rad/s against ${offCentre} from a face a metre off centre`);
+});
+
+test('a faces field of layout 1 is refused with the fix named', () => {
+  const physics = new Physics(null, { gravity: zero, fixedTimestep: 1 / 60 });
+  class OldWriter extends FacesWriter {
+    init(host) {
+      this.host = host;
+      this.region = host.allocate('faces', FACE_WORDS * 8, 'f64', 1);
+    }
+  }
+  const writer = new OldWriter('old', [[-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0]]),
+    source = new ExplosionSolver('charge'),
+    world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: zero })
+      .add(new RigidSolver(), { physics })
+      .add(source, { charges: [charge] })
+      .add(writer, {});
+  assert.throws(
+    () => world.add(new BlastSolver(source.explosionsField, 'blast', { faces: writer.field }), { physics }),
+    /layout 1 .*body's own frame/,
+  );
 });

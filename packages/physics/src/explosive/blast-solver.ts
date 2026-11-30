@@ -81,13 +81,27 @@ export interface BlastParams {
 
 /**
  * Words of a face in a structure's `'<id>:faces'` field (layout {@link FACE_LAYOUT}, f64): the body row it belongs to, its
- * centre (3), its outward unit normal (3), its area m^2, its envelope's id, the envelope's height H, its width W across the
- * blast and its depth along it, m. A row whose body row is below 0 is empty; one of area 0 loads nothing but marks its body
- * as the structure's (an element shielded inside it), which then takes no free-air box load either.
+ * centre's offset from the body's origin (3) and its outward unit normal (3), both in the body's own frame (that of
+ * `PhysicsBody.position` and `rotation`, not the centre of mass), its area m^2, its envelope's id, the envelope's height H,
+ * its width W across the blast and its depth along it, m. The blast places each face from its body's pose as it steps, so a
+ * face moves with its body between the structure's steps. A row whose body row is below 0 is empty; one of area 0 loads
+ * nothing but marks its body as the structure's (an element shielded inside it), which then takes no free-air box load
+ * either.
  */
 export const FACE_WORDS = 12;
-/** The layout version of a faces field. */
-export const FACE_LAYOUT = 1;
+/** The layout version of a faces field: 2 since 2026-11-30, the centre and normal in the body's frame (1: in the world's). */
+export const FACE_LAYOUT = 2;
+
+/** The error for a faces field the blast cannot read. */
+function facesLayoutError(name: string, region: Region | undefined): MargoError {
+  return region?.type === 'f64' && region.layout === 1
+    ? invalidExplosive(
+        `${name} is a faces field of layout 1 (centres and normals in world axes); write layout ${FACE_LAYOUT}: each face's centre offset and outward normal in its body's own frame (FACE_LAYOUT).`,
+      )
+    : invalidExplosive(
+        `Add the structure that writes ${name} (f64, layout ${FACE_LAYOUT}) to the world before the BlastSolver.`,
+      );
+}
 /**
  * Words of a face's load in the blast's `'<id>:faceLoads'` field (layout {@link FACE_LOAD_LAYOUT}, f64), one row per face
  * row of the faces fields in the order given: the net pressure at the step's end, Pa (positive inward); the inward impulse
@@ -143,6 +157,15 @@ interface ChargeSpec {
 interface Scene {
   readonly obstacles: Map<number, Obstacle>;
   readonly walls: { env: number; wall: Wall }[];
+}
+
+/** The vector (x, y, z) turned by the unit quaternion q = (x, y, z, w): v + 2 w (u x v) + 2 u x (u x v), u its vector part. */
+function turn(q: readonly [number, number, number, number], x: number, y: number, z: number): Vec3 {
+  const [qx, qy, qz, qw] = q,
+    tx = 2 * (qy * z - qz * y),
+    ty = 2 * (qz * x - qx * z),
+    tz = 2 * (qx * y - qy * x);
+  return [x + qw * tx + (qy * tz - qz * ty), y + qw * ty + (qz * tx - qx * tz), z + qw * tz + (qx * ty - qy * tx)];
 }
 
 /** Steps a positive phase is resolved into while a wave is on what the blast loads. */
@@ -287,9 +310,7 @@ export class BlastSolver implements Solver<BlastParams> {
     for (const field of this.facesFields) {
       const facePort = host.port(field.name);
       if (!facePort || facePort.region.type !== 'f64' || facePort.region.layout !== FACE_LAYOUT)
-        throw invalidExplosive(
-          `Add the structure that writes ${field.name} (f64, layout ${FACE_LAYOUT}) to the world before the BlastSolver.`,
-        );
+        throw facesLayoutError(field.name, facePort?.region);
       faceRows += Math.floor(facePort.region.byteLength / 8 / FACE_WORDS);
     }
     this.faceRows = faceRows;
@@ -341,13 +362,9 @@ export class BlastSolver implements Solver<BlastParams> {
       );
     // What the blasts load: the faces' centres and the rigid bodies' boxes.
     const faces: Vec3[] = [];
-    for (const field of this.facesFields) {
-      const region = host.port(field.name)?.region;
-      if (!region) continue;
-      const words = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
+    for (const words of this.worldFaces(host.port(BODIES_FIELD.name)?.region))
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS)
         if (words[f]! >= 0 && words[f + 7]! > 0) faces.push([words[f + 1]!, words[f + 2]!, words[f + 3]!]);
-    }
     let level = 0;
     for (let o = 0; o + EXPLOSION_WORDS <= rows.length; o += EXPLOSION_WORDS) {
       const time = rows[o + 3]!;
@@ -428,14 +445,10 @@ export class BlastSolver implements Solver<BlastParams> {
     impulses.fill(0);
     const delivered = new Float64Array(host.memory.buffer, this.delivered!.byteOffset, this.delivered!.byteLength / 8);
     // The structures' faces, and the bodies they cover: those load through their faces, not their boxes.
-    const faceArrays: Float64Array[] = [];
+    // The faces where their bodies stand now (their rows are in the bodies' frames).
+    const faceArrays = this.worldFaces(bodiesPort, context.inputs);
     const faced = new Set<number>();
-    for (const field of this.facesFields) {
-      const region = context.inputs.get(field.name)?.region;
-      if (!region || region.type !== 'f64' || region.layout !== FACE_LAYOUT)
-        throw new MargoError('state', `The blast needs ${field.name} (f64, layout ${FACE_LAYOUT}); add its structure.`);
-      const words = new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8);
-      faceArrays.push(words);
+    for (const words of faceArrays) {
       for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS)
         // A row of no area still names a body of the structure (one shielded inside it): it takes no free-air box load.
         if (words[f]! >= 0) faced.add(words[f]!);
@@ -997,16 +1010,61 @@ export class BlastSolver implements Solver<BlastParams> {
     return out;
   }
 
+  /**
+   * Each faces field's rows in world axes: a face's centre at its body's origin plus the body's rotation of its offset, its
+   * normal turned by the same rotation, from the bodies field's poses (f32 origin and x y z w quaternion). `inputs` are the
+   * step's ports (the host's latest otherwise); a field not yet published is left out.
+   * @throws MargoError for a faces field of another layout, or a face whose body row the bodies field does not hold.
+   */
+  private worldFaces(bodiesRegion: Region | undefined, inputs?: ReadonlyMap<string, Port>): Float64Array[] {
+    const host = this.live(),
+      out: Float64Array[] = [];
+    const bodies = bodiesRegion
+      ? new Float32Array(
+          (bodiesRegion.memory ?? host.memory).buffer,
+          bodiesRegion.byteOffset,
+          bodiesRegion.byteLength / 4,
+        )
+      : null;
+    for (const field of this.facesFields) {
+      const region = (inputs ?? null)?.get(field.name)?.region ?? (inputs ? undefined : host.port(field.name)?.region);
+      if (!region) {
+        if (inputs)
+          throw invalidExplosive(`The blast needs ${field.name} (f64, layout ${FACE_LAYOUT}); add its structure.`);
+        continue;
+      }
+      if (region.type !== 'f64' || region.layout !== FACE_LAYOUT) throw facesLayoutError(field.name, region);
+      const words = new Float64Array(
+        new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8),
+      );
+      for (let f = 0; f + FACE_WORDS <= words.length; f += FACE_WORDS) {
+        const row = words[f]!;
+        if (!(row >= 0)) continue;
+        const o = row * BODY_WORDS;
+        if (!bodies || o + 7 > bodies.length)
+          throw invalidExplosive(
+            `Face ${f / FACE_WORDS} of ${field.name} names body row ${row}, which the rigid bodies field does not hold; add the RigidSolver with that body.`,
+          );
+        const q: [number, number, number, number] = [bodies[o + 3]!, bodies[o + 4]!, bodies[o + 5]!, bodies[o + 6]!],
+          c = turn(q, words[f + 1]!, words[f + 2]!, words[f + 3]!),
+          n = turn(q, words[f + 4]!, words[f + 5]!, words[f + 6]!);
+        words[f + 1] = bodies[o]! + c[0];
+        words[f + 2] = bodies[o + 1]! + c[1];
+        words[f + 3] = bodies[o + 2]! + c[2];
+        words[f + 4] = n[0];
+        words[f + 5] = n[1];
+        words[f + 6] = n[2];
+      }
+      out.push(words);
+    }
+    return out;
+  }
+
   /** The envelopes and walls of the faces fields as they stand (null without faces). */
   private portScene(): { obstacles: Map<number, Obstacle>; walls: { env: number; wall: Wall }[] } | null {
     if (this.facesFields.length === 0) return null;
     const host = this.live();
-    const arrays: Float64Array[] = [];
-    for (const field of this.facesFields) {
-      const region = host.port(field.name)?.region;
-      if (!region) continue;
-      arrays.push(new Float64Array((region.memory ?? host.memory).buffer, region.byteOffset, region.byteLength / 8));
-    }
+    const arrays = this.worldFaces(host.port(BODIES_FIELD.name)?.region);
     return arrays.length > 0 ? BlastSolver.envelopes(arrays, BlastSolver.envelopeTops(arrays)) : null;
   }
 }

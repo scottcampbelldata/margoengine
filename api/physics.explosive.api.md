@@ -311,7 +311,7 @@ export interface Explosive {
     readonly gurney?: number;
 }
 
-export const FACE_LAYOUT = 1;
+export const FACE_LAYOUT = 2;
 
 export const FACE_LOAD_LAYOUT = 2;
 

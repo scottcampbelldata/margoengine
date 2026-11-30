@@ -286,10 +286,12 @@ test('mud running at a wall pushes it with its stagnation and weight, and loses 
 test('mud against a wall pushes each wetted face by its weight, rho g (d - y), and its speed into it, ½ rho u²', async () => {
   // Mud 1.2 m deep up to the wall's face (x = -0.1125), at rest; it begins to slump as the step starts.
   const { flow, structure, world } = await mudAgainstWall(0, -8, -0.2);
+  // The faces where the structure's step finds them: the elements' poses before the step moves them (faces() gives them
+  // where the elements stand when it is called).
+  const faces = structure.faces();
   world.advance(1);
   // Each sideways face reads the flow as published this step, in its own cell: its depth and its speed into the face. The
   // flow does not stop at the wall, so mud slumping past it wets the back faces too, which push the other way.
-  const faces = structure.faces();
   let expected = 0,
     wetted = 0;
   for (let k = 0; k < faces.length; k += STRUCTURE_FACE_WORDS) {
