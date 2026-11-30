@@ -1119,6 +1119,9 @@ console.log(fire.lights.length); // 2
   slot), `depth` (the scene depth: the flames, embers and steam
   fade 0.08 m before the logs; default none, hard-edged particles), `embers` (default true) and `steam` (a point; default no steam).
   `wind` (`[x, z]` m/s or a field; the flames, embers and steam lean with it, see Wind above; default none) and `fire.setWind`.
+- `fire.setLength(metres)` (0.05 to 1,000) resizes a fire made with a `flameLength` as it grows and dies: the flames,
+  the smoke column's heat (Heskestad's turned round, 70% convected, as at attach) and its source on the new flame tips;
+  a `burningBed` (`@margoengine/vfx/flame`, below) gives the length over its burn. A hearth fire throws `TypeError`.
 - `lights`: a `LightGroups` (the fire takes a group of its own, `fire`, `fire 2`, ...) or a `Clustered`, whose whole
   list the fire then owns. With `castShadow`, its `Clustered` needs `LocalShadows` attached first: `Fire.attach` throws
   `MargoError` `'state'` otherwise. Omit `lights` for flames with no light. The fire is a plugin of its scene, so
@@ -1285,6 +1288,39 @@ its lumens: the radiated share of its heat release (chi_r about 0.3 for sooty fu
 luminous efficacy of blackbody radiation at its soot temperature (`blackbodyLuminousEfficacy`, Planck's law through the
 photopic curve, about 0.5 lm/W at 1,760 K and 16.5 at CIE illuminant A). `heskestadHeat(length, diameter)` turns
 Heskestad's height round to give the heat of a flame of a given length.
+
+A fire that grows and dies (a crater full of incendiaries, a bonfire of debris) is a burning bed: `burningBed({fuel,
+area, burnTime, heatOfCombustion, spread})` has its pieces catch evenly over `spread` seconds (default 0) and each burn
+`burnTime` seconds at a steady rate, so its heat release rises over the spread, holds `fuel * heatOfCombustion /
+burnTime` while every piece burns and falls as they go out (`duration` is `spread + burnTime`); `flameLength(t)` is
+Heskestad's over the bed's `diameter` (a circle of its `area`), 0 before, after and whenever the bed is too wide for its
+heat. `INCENDIARY_4LB` holds the 4 lb magnesium bomb's 0.567 kg body, its ten-minute burn (War Department TM 3-330,
+1942) and magnesium's 24.7 MJ/kg (NIST-JANAF): about 23 kW a bomb, and its white MgO smoke's reflectance, `smoke`
+(0.97, Middleton and Sanders 1951). Drive a `Fire` with it through
+`fire.setLength` (A fire from one call, above):
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Fire} from 'margoengine/vfx/fire';
+import {burningBed, INCENDIARY_4LB} from 'margoengine/vfx/flame';
+
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+// 20,000 incendiaries over a 700 m^2 crater floor, catching over a minute: about 470 MW for ten minutes.
+const bed = burningBed({...INCENDIARY_4LB, fuel: 20000 * INCENDIARY_4LB.itemMass, area: 700, spread: 60});
+console.log(bed.duration, bed.flameLength(300).toFixed(1)); // 660 '13.1'
+const fire = Fire.attach(engine, {position: [0, 0, 0], flameLength: bed.flameLength(300), width: bed.diameter, smoke: {color: [...INCENDIARY_4LB.smoke]}});
+let t = 300;
+const stop = engine.onFrame((_, delta) => {
+  t += delta;
+  const length = bed.flameLength(t);
+  if (length >= 0.05) fire.setLength(length);
+  else {
+    fire.dispose();
+    stop();
+  }
+});
+engine.start();
+```
 The core's brightness comes from the same heat release (KB-VFX-FLAMEHEAT1): `flameCoreRadiance({heat, area, kelvin, noon})`
 spreads the radiated 0.3 of it over the flame's surface (`flameArea(length, footprint)`; never above the blackbody's
 sigma T^4), sees it at the core's luminous efficacy, and refers it to the noon sun (`noon`, the sky's

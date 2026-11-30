@@ -13,7 +13,7 @@ import { shapes } from '@margoengine/vfx/shapes';
 import { soft } from '@margoengine/vfx/soft';
 import { stretch } from '@margoengine/vfx/stretch';
 import { overLife } from '@margoengine/vfx/over-life';
-import { Flame, HEARTH_FLAME_LENGTH, puffingDiameter, scaleHearthEmbers } from '@margoengine/vfx/flame';
+import { Flame, HEARTH_FLAME_LENGTH, heskestadHeat, puffingDiameter, scaleHearthEmbers } from '@margoengine/vfx/flame';
 import { Smoke, type SmokeOptions } from '@margoengine/vfx/smoke';
 import { schedule } from '@margoengine/vfx/schedule';
 import { snowNight, type KitHearth, type KitParticles } from '@margoengine/sky/scene-kits';
@@ -101,6 +101,8 @@ export interface FireParticles {
 }
 
 /** Rec. 709 luminance of a linear RGB colour. */
+/** The share of a fire's heat release its plume convects (Drysdale 2011 ch. 4). */
+const CONVECTIVE = 0.7;
 const luminance = (c: readonly number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
 /**
  * The flames' brightest radiance (luminance): their intensity times their brightest colour over their life. Alpha-over
@@ -146,6 +148,11 @@ export class Fire implements EnginePlugin {
   private engine?: Engine;
   private readonly stopFlicker?: () => void;
   private disposed = false;
+  /** The smoke's source, on the flame tips: `setLength` moves it. */
+  private readonly smokeAt?: [number, number, number];
+  /** The fuel top's height and the footprint's puffing diameter, for `setLength`. */
+  private readonly base: number;
+  private readonly diameter: number;
   private constructor(engine: EngineKernel, options: FireOptions) {
     const flameLength = options.flameLength;
     if (flameLength !== undefined && !(Number.isFinite(flameLength) && flameLength >= 0.05 && flameLength <= 1000))
@@ -178,8 +185,10 @@ export class Fire implements EnginePlugin {
       throw new RangeError('Fire breadth must be a finite length above 0 (metres)');
     const length = Math.hypot(axis[0], axis[1], axis[2]);
     if (!length) throw new RangeError('Fire axis must be nonzero');
-    const [x, y, z] = options.position,
-      half = axis.map((v) => (v / length) * (width / 2)),
+    const [x, y, z] = options.position;
+    this.base = y;
+    this.diameter = puffingDiameter([width, breadth]);
+    const half = axis.map((v) => (v / length) * (width / 2)),
       centre = [x, y + light.height, z],
       // A reflection is never brighter than what it reflects: the sphere each point shows on a metal (radiance
       // intensity / (pi radius^2)) is at most as bright as the flames themselves (flameRadiance), so the kettle's
@@ -259,17 +268,17 @@ export class Fire implements EnginePlugin {
     if (smoke) {
       // The heat a flame that long over that footprint releases (Heskestad's correlation turned round), 70% convected.
       const L = flameLength ?? HEARTH_FLAME_LENGTH,
-        D = puffingDiameter([width, breadth]),
-        heat = 0.7 * 1000 * Math.pow(Math.max(L + 1.02 * D, 0) / 0.235, 2.5);
+        heat = CONVECTIVE * heskestadHeat(L, this.diameter);
+      this.smokeAt = [x, y + L, z];
       this.smoke = Smoke.attach(engine, {
-        radius: D / 2,
+        radius: this.diameter / 2,
         // The fire's own lights are in that list and light the column, so the column's glow, the same fire's light
         // again and referred to a daylight sun, is off: in a lamp-lit tunnel it drew the puffs by the flames as pale
         // discs (KB-VFX-SMOKEROOF1). With no lights the glow is what lights it.
         ...(clustered ? { lights: clustered, glow: 0 } : {}),
         ...(typeof smoke === 'object' ? smoke : {}),
         fire: this,
-        position: [x, y + L, z],
+        position: this.smokeAt,
         heat,
       });
     }
@@ -290,6 +299,24 @@ export class Fire implements EnginePlugin {
   setWind(wind: VFXWind | undefined): this {
     for (const effect of [this.particles.flames, this.particles.embers, this.particles.steam]) effect?.setWind(wind);
     this.flame?.setWind(wind);
+    return this;
+  }
+  /**
+   * Sets the flame length, metres, 0.05 to 1,000, of a fire made with a `flameLength`, for a fire that grows and dies
+   * (a `burningBed` of `@margoengine/vfx/flame` gives the length over its burn): the flames, the smoke column's heat
+   * (Heskestad's height turned round over the footprint, 70% of it convected, as at attach) and its source on the new
+   * flame tips. The embers keep the size they were made with. Answers from the next frame.
+   * @throws TypeError for a hearth fire (one made without a `flameLength`); RangeError for a length outside 0.05 to 1,000.
+   */
+  setLength(length: number): this {
+    if (!this.flame) throw new TypeError('Fire setLength sizes a large fire; attach it with a flameLength');
+    if (!(Number.isFinite(length) && length >= 0.05 && length <= 1000))
+      throw new RangeError('Fire flameLength must be a finite length from 0.05 to 1000 (metres)');
+    this.flame.setLength(length);
+    if (this.smoke && this.smokeAt) {
+      this.smokeAt[1] = this.base + length;
+      this.smoke.setHeat(CONVECTIVE * heskestadHeat(length, this.diameter));
+    }
     return this;
   }
   /** Lights and particles for a fire at `options.position`; see {@link FireOptions}. */

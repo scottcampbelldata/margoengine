@@ -417,6 +417,44 @@ test("the burning dump's fire and its smoke take the day's wind", async () => {
   assert.equal(o.smoke.prewarm, 42);
 });
 
+// The record's blaze at the foot of the column lasted minutes (21 MU leaflet); the burst's fire lasted 6 s. Each release
+// leaves a bed of the store's magnesium incendiaries burning on the crater floor, and every fire the scene keeps follows
+// the film second it is sought to: a seek back before the dump caught left it burning before.
+test('the crater fires burn their bed of incendiaries, and each fire follows a seek in any order', async () => {
+  const { FAULD_CRATER_FIRE, fauldCraterBed, fauldCraterFire, fauldFireStep } = await import('../dist/fauld-blast.js'),
+    { INCENDIARY_4LB } = await import('@margoengine/vfx/flame'),
+    bed = fauldCraterBed(),
+    full =
+      (FAULD_CRATER_FIRE.bombs * INCENDIARY_4LB.itemMass * INCENDIARY_4LB.heatOfCombustion) / INCENDIARY_4LB.burnTime;
+  assert.equal(bed.duration, FAULD_CRATER_FIRE.spread + INCENDIARY_4LB.burnTime);
+  assert.ok(Math.abs(bed.power(300) / full - 1) < 1e-12, 'every bomb alight mid-burn');
+  assert.equal(fauldCraterFire([0, 90, 0], -1), undefined, 'nothing before the crater has formed');
+  assert.equal(fauldCraterFire([0, 90, 0], bed.duration), undefined, 'out once the last bomb has burned');
+  const o = fauldCraterFire([1, 90, 2], 300);
+  assert.ok(o.flameLength > 10 && o.flameLength < 16, `flames ${o.flameLength} m`);
+  assert.deepEqual(o.position, [1, 90, 2]);
+  assert.equal(o.width, bed.diameter);
+  assert.deepEqual(o.smoke.color, [...INCENDIARY_4LB.smoke], 'white MgO smoke');
+  assert.equal(o.smoke.prewarm, 300);
+  // The step: made once, sized after, out on a seek back, made again on a seek forward.
+  const log = [],
+    make = (options) => {
+      const fire = { length: options.flameLength, out: false };
+      fire.setLength = (l) => (fire.length = l);
+      fire.dispose = () => (fire.out = true);
+      log.push(fire);
+      return fire;
+    };
+  let fire = fauldFireStep(undefined, { flameLength: 5 }, make);
+  assert.equal(fauldFireStep(fire, { flameLength: 7 }, make), fire);
+  assert.equal(fire.length, 7);
+  assert.equal(fauldFireStep(fire, undefined, make), undefined);
+  assert.ok(fire.out, 'a seek back before it caught puts it out');
+  fire = fauldFireStep(undefined, { flameLength: 3 }, make);
+  assert.equal(log.length, 2);
+  assert.equal(fauldFireStep(undefined, undefined, make), undefined);
+});
+
 // KB-SCENES-FAULDSTILLS1 (fr001): the column drew mid grey with a mauve cast, not black. Its load took 1 percent of the
 // crater's mass as dust (33,000 t, a model choice), 28 times NRC 1985's 0.3 kg a kg of yield (physics/plume burstDust).
 test("regression: Fauld's column carries the dust its yield lofts, and its sand and silt are that same share", async () => {

@@ -137,6 +137,89 @@ export function heskestadFlameLength(heat: number, diameter: number): number {
   return Math.max(0.235 * (heat / 1000) ** 0.4 - 1.02 * diameter, 0);
 }
 
+/** Options of {@link burningBed}: a bed of burning pieces (incendiaries, cordwood, debris) and how they catch. */
+export interface BurningBedOptions {
+  /** Mass of fuel that burns, kilograms, above 0. */
+  fuel: number;
+  /** Area of the bed, square metres, above 0: its diameter is that of a circle of the same area. */
+  area: number;
+  /** Seconds one piece burns, at a steady rate, above 0. */
+  burnTime: number;
+  /** Heat of combustion of the fuel, J/kg, above 0. */
+  heatOfCombustion: number;
+  /** Seconds over which the pieces catch, evenly, 0 or more (0: all at once). Default 0. */
+  spread?: number;
+}
+/** A burning bed's heat release and flames over time; see {@link burningBed}. */
+export interface BurningBed {
+  /** Seconds from the first piece catching to the last going out: `spread + burnTime`. */
+  readonly duration: number;
+  /** The bed's diameter, metres: a circle of its area. */
+  readonly diameter: number;
+  /** The heat release, watts, `t` seconds after the first piece caught; 0 before and after the burn. */
+  power(t: number): number;
+  /** Heskestad's mean flame height, metres, at `t` ({@link heskestadFlameLength} of {@link power} over the bed). */
+  flameLength(t: number): number;
+}
+
+/**
+ * The 4 lb magnesium incendiary bomb (US AN-M50, the British 4 lb Mk IV of the same design): its body of magnesium alloy,
+ * 0.567 kg (1.25 lb), burns about ten minutes at 2,300 to 2,500 F (War Department TM 3-330, "Incendiary Bombs", 23
+ * March 1942, chapter on the AN-M50; the body's weight from the AN-M50 drawings). Magnesium releases 24.7 MJ/kg burning
+ * to MgO (its standard enthalpy of formation, -601.6 kJ/mol, over 24.305 g/mol; NIST-JANAF Thermochemical Tables,
+ * 4th ed., M. W. Chase, J. Phys. Chem. Ref. Data Monograph 9, 1998). Its smoke, MgO, is white: `smoke` is the
+ * diffuse reflectance of smoked magnesium oxide, 0.97 across the visible (W. E. K. Middleton and C. L. Sanders, "The
+ * absolute spectral diffuse reflectance of magnesium oxide", J. Opt. Soc. Am. 41(6), 419-424, 1951,
+ * https://doi.org/10.1364/JOSA.41.000419), a `Smoke` colour. The fields of a {@link burningBed} per bomb: multiply
+ * `itemMass` by the count for the bed's `fuel`.
+ */
+export const INCENDIARY_4LB = Object.freeze({
+  itemMass: 0.567,
+  burnTime: 600,
+  heatOfCombustion: 24.7e6,
+  smoke: Object.freeze([0.97, 0.97, 0.97] as const),
+});
+
+/**
+ * A bed of burning pieces that catch evenly over `spread` seconds and each burn `burnTime` seconds at a steady rate:
+ * the heat release is `fuel * heatOfCombustion / burnTime` times the share of pieces alight, rising over the spread,
+ * steady while they all burn and falling over the spread as they go out (the sum of the pieces' own top-hat burns), and
+ * the flames are Heskestad's over the bed's diameter (Heskestad 1983). A bed too wide for its heat has no flame above
+ * it (a length of 0), only its glowing pieces.
+ * @throws RangeError for an option outside its range.
+ * @example
+ * // 20,000 incendiaries over a 30 m crater floor, catching over a minute: about 470 MW for ten minutes.
+ * const bed = burningBed({ ...INCENDIARY_4LB, fuel: 20000 * INCENDIARY_4LB.itemMass, area: 700, spread: 60 });
+ * bed.duration; // 660 s
+ * bed.flameLength(300); // 13.1 m
+ */
+export function burningBed(options: BurningBedOptions): BurningBed {
+  const { fuel, area, burnTime, heatOfCombustion } = options,
+    spread = options.spread ?? 0,
+    positive = (v: number) => Number.isFinite(v) && v > 0;
+  if (!positive(fuel)) throw new RangeError('burningBed fuel must be a finite number of kilograms above 0');
+  if (!positive(area)) throw new RangeError('burningBed area must be a finite number of square metres above 0');
+  if (!positive(burnTime)) throw new RangeError('burningBed burnTime must be a finite number of seconds above 0');
+  if (!positive(heatOfCombustion))
+    throw new RangeError('burningBed heatOfCombustion must be a finite number of J/kg above 0');
+  if (!(Number.isFinite(spread) && spread >= 0))
+    throw new RangeError('burningBed spread must be a finite number of seconds, 0 or more');
+  const full = (fuel * heatOfCombustion) / burnTime,
+    diameter = Math.sqrt((4 * area) / Math.PI),
+    // The share of pieces that have caught by `t`: a ramp over the spread, a step with none.
+    caught = (t: number) => (spread > 0 ? Math.min(Math.max(t / spread, 0), 1) : t >= 0 ? 1 : 0),
+    power = (t: number) => {
+      if (!Number.isFinite(t)) throw new RangeError('burningBed time must be a finite number of seconds');
+      return full * Math.max(caught(t) - caught(t - burnTime), 0);
+    };
+  return Object.freeze({
+    duration: spread + burnTime,
+    diameter,
+    power,
+    flameLength: (t: number) => heskestadFlameLength(power(t), diameter),
+  });
+}
+
 // ---------------------------------------------------------------------------------------------------------------
 // The volume
 // ---------------------------------------------------------------------------------------------------------------
@@ -275,12 +358,17 @@ export function flameCoreRadiance(options: FlameRadianceOptions): number {
   const { heat, area, kelvin } = options,
     noon = options.noon ?? Math.PI,
     chi = options.radiantFraction ?? FLAME_RADIANT_FRACTION;
-  if (!(Number.isFinite(heat) && heat >= 0)) throw new RangeError('Flame heat must be a finite number of watts, 0 or more');
-  if (!(Number.isFinite(area) && area > 0)) throw new RangeError('Flame area must be a finite number of square metres above 0');
+  if (!(Number.isFinite(heat) && heat >= 0))
+    throw new RangeError('Flame heat must be a finite number of watts, 0 or more');
+  if (!(Number.isFinite(area) && area > 0))
+    throw new RangeError('Flame area must be a finite number of square metres above 0');
   rampIn(kelvin, 'core', 800, 3000);
   if (!(Number.isFinite(noon) && noon > 0 && noon <= 1e7))
-    throw new RangeError("Flame noon must be the noon sun's engine intensity, above 0 and at most 1e7; pass e.g. Math.PI");
-  if (!(Number.isFinite(chi) && chi >= 0 && chi <= 1)) throw new RangeError('Radiant fraction must be a number from 0 to 1');
+    throw new RangeError(
+      "Flame noon must be the noon sun's engine intensity, above 0 and at most 1e7; pass e.g. Math.PI",
+    );
+  if (!(Number.isFinite(chi) && chi >= 0 && chi <= 1))
+    throw new RangeError('Radiant fraction must be a number from 0 to 1');
   const exitance = Math.min((chi * heat) / area, STEFAN_BOLTZMANN * kelvin ** 4),
     luminance = (exitance * blackbodyLuminousEfficacy(kelvin)) / Math.PI,
     [r, g, b] = blackbodyColor(kelvin);
@@ -433,7 +521,9 @@ export const FLAME_RELIEF = 8;
 /** Throws unless `relief` is {@link FLAME_RELIEF} squared finite heights within 1,000 m. */
 function checkRelief(relief: ArrayLike<number>): void {
   if (relief === null || typeof relief !== 'object' || relief.length !== FLAME_RELIEF * FLAME_RELIEF)
-    throw new RangeError(`Flame relief must hold ${FLAME_RELIEF * FLAME_RELIEF} heights (${FLAME_RELIEF} x ${FLAME_RELIEF} over the footprint)`);
+    throw new RangeError(
+      `Flame relief must hold ${FLAME_RELIEF * FLAME_RELIEF} heights (${FLAME_RELIEF} x ${FLAME_RELIEF} over the footprint)`,
+    );
   for (let i = 0; i < relief.length; i++) rampIn(relief[i]!, 'relief', -1000, 1000);
 }
 /**
@@ -1335,7 +1425,10 @@ export class Flame implements EnginePlugin {
         ),
         p = light.position as unknown as number[];
       p[0] = o.position[0] + c * lx + s * lz;
-      p[1] = o.position[1] + 0.35 * L + flameReliefAt(o.relief, lx / Math.max(fp[0] / 2, 1e-6), lz / Math.max(fp[1] / 2, 1e-6));
+      p[1] =
+        o.position[1] +
+        0.35 * L +
+        flameReliefAt(o.relief, lx / Math.max(fp[0] / 2, 1e-6), lz / Math.max(fp[1] / 2, 1e-6));
       p[2] = o.position[2] - s * lx + c * lz;
       light.range = 30 * L;
       light.radius = 0.25 * Math.min(L, Math.max(fp[0], fp[1]) / n + 0.2 * L);

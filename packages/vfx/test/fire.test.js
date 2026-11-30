@@ -329,3 +329,20 @@ test("a flame volume's embers are no brighter in any channel than the flame's pe
   assert.equal(small.particles.embers.options.intensity, 2 * hearth.embers.intensity);
   small.dispose();
 });
+
+// A fire that grows and dies (a burning bed's crater fire) is sized each frame: the smoke column's heat and source
+// follow the flames, as at attach, where only the flame volume could be set (fire.flame.setLength) before.
+test("setLength sizes a large fire's flames, its smoke's heat and its smoke's source together", async (t) => {
+  const { e, groups } = await scene(t),
+    fire = Fire.attach(e, { position: [0, 2, 0], flameLength: 4, width: 6, lights: groups }),
+    twin = Fire.attach(e, { position: [0, 2, 0], flameLength: 9, width: 6, lights: groups });
+  assert.equal(fire.setLength(9), fire);
+  assert.equal(fire.flame.options.length, 9);
+  assert.equal(fire.smoke.options.heat, twin.smoke.options.heat, 'the heat a fire attached at 9 m has');
+  assert.deepEqual([...fire.smoke.options.position], [...twin.smoke.options.position], 'the source on the new tips');
+  assert.throws(() => fire.setLength(0.01), RangeError);
+  assert.throws(() => fire.setLength(Number.NaN), RangeError);
+  const hearth = Fire.attach(e, { position: [0, 0, 0], lights: groups });
+  assert.throws(() => hearth.setLength(1), TypeError);
+  for (const f of [fire, twin, hearth]) f.dispose();
+});

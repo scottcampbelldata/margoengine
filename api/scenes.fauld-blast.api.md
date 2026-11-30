@@ -24,6 +24,7 @@ import { VolumetricClouds } from "@margoengine/sky/volumetric-clouds";
 import { CraterEvent, CratersEvent, GroundChange } from "@margoengine/terrain/ground-change";
 import { Clouds } from "@margoengine/vfx/clouds";
 import { DustCurrent } from "@margoengine/vfx/dust-current";
+import { BurningBed } from "@margoengine/vfx/flame";
 import { WeatherMachine } from "@margoengine/weather";
 import { BlastCloud } from "@margoengine/weather/eruption";
 
@@ -52,6 +53,12 @@ export const FAULD_CENTRE: Readonly<{
 export const FAULD_CLOUD_DECK: Readonly<{
     bottom: 1000;
     top: 1600;
+}>;
+
+export const FAULD_CRATER_FIRE: Readonly<{
+    bombs: 20000;
+    area: 700;
+    spread: 60;
 }>;
 
 export const FAULD_DUMP: readonly [-150, 95];
@@ -279,6 +286,11 @@ export interface FauldExplosionFlow {
     dustfall(): FauldDustfall | null;
 }
 
+export interface FauldFireLike {
+    setLength(length: number): unknown;
+    dispose(): void;
+}
+
 export interface FauldMudFlow {
     readonly world: PhysicsWorld;
     readonly breach: DamBreach;
@@ -368,6 +380,21 @@ export interface FauldSurgeSample {
 
 export function attach(engine: EngineKernel, settings?: FauldBlastSettings): Promise<FauldBlast>;
 
+export function fauldCraterBed(): BurningBed;
+
+export function fauldCraterFire(position: Vec3, since: number, bed?: BurningBed): {
+    position: Vec3;
+    flameLength: number;
+    width: number;
+    breadth: number;
+    wind: [number, number];
+    smoke: {
+        prewarm: number;
+        color: Vec3;
+        turbulence: number;
+    };
+} | undefined;
+
 export function fauldDig(releases: readonly {
     readonly at: number;
     readonly at_: readonly [number, number];
@@ -393,6 +420,10 @@ export function fauldExplosion({ height, blasts, pieces, wind, dust }: {
     readonly wind?: Vec3;
     readonly dust?: boolean | 'sand' | 'fines';
 }): Promise<FauldExplosionFlow>;
+
+export function fauldFireStep<F extends FauldFireLike, O extends {
+    flameLength: number;
+}>(fire: F | undefined, options: O | undefined, make: (options: O) => F): F | undefined;
 
 export const fauldGypsum: (index: number) => boolean;
 

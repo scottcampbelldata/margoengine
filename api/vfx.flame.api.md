@@ -9,6 +9,21 @@ import { EngineKernel } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph } from "@margoengine/core/extension";
 import { ColorInput } from "@margoengine/math";
 
+export interface BurningBed {
+    readonly duration: number;
+    readonly diameter: number;
+    power(t: number): number;
+    flameLength(t: number): number;
+}
+
+export interface BurningBedOptions {
+    fuel: number;
+    area: number;
+    burnTime: number;
+    heatOfCombustion: number;
+    spread?: number;
+}
+
 export const FLAME_FROUDE = 0.5;
 
 export const FLAME_LIGHT_FILL = 0.5;
@@ -110,6 +125,12 @@ export interface FlameStop {
 
 export const HEARTH_FLAME_LENGTH = 0.25;
 
+export const INCENDIARY_4LB: Readonly<{
+    itemMass: 0.567;
+    burnTime: 600;
+    heatOfCombustion: 24700000;
+}>;
+
 export const PUFFING_CONSTANT = 1.5;
 
 export function blackbodyChromaticity(kelvin: number): [number, number];
@@ -119,6 +140,8 @@ export function blackbodyColor(kelvin: number): [number, number, number];
 export function blackbodyLuminanceRatio(kelvin: number, reference: number): number;
 
 export function blackbodyLuminousEfficacy(kelvin: number): number;
+
+export function burningBed(options: BurningBedOptions): BurningBed;
 
 export function byramFlameLength(intensity: number): number;
 

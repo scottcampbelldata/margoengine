@@ -23,6 +23,8 @@ import {
   flameLuminousFlux,
   heskestadFlameLength,
   heskestadHeat,
+  INCENDIARY_4LB,
+  burningBed,
   puffingDiameter,
   puffingFrequency,
 } from '../dist/flame.js';
@@ -607,7 +609,11 @@ test('Flame has no tone curve of its own: the core shows peak times radiance, li
     flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 8, footprint: [14, 8] });
   h.frame();
   const unit = flame.peakRadiance;
-  assert.equal(flame.values[36], Math.fround(unit), 'the default core shows the heat release radiance at peak 1, radiance 1');
+  assert.equal(
+    flame.values[36],
+    Math.fround(unit),
+    'the default core shows the heat release radiance at peak 1, radiance 1',
+  );
   assert.equal(flame.values[37], 0, 'no shoulder gain');
   for (const [peak, radiance] of [
     [4, 0.75],
@@ -900,14 +906,32 @@ test('Flame core radiance comes from its heat release, as the smoke glow does, i
     L = heskestadFlameLength(1e6, D),
     area = flameArea(L, fp),
     measured = 58e3 * 10 ** (-0.00823 * D);
-  near((FLAME_RADIANT_FRACTION * 1e6) / area, measured, 0.1, 'emissive power of a 1 MW fire against Shokri and Beyler 1989');
+  near(
+    (FLAME_RADIANT_FRACTION * 1e6) / area,
+    measured,
+    0.1,
+    'emissive power of a 1 MW fire against Shokri and Beyler 1989',
+  );
   const one = flameCoreRadiance({ heat: 1e6, area, kelvin: 2200 });
-  near(flameCoreRadiance({ heat: 2e6, area, kelvin: 2200 }), 2 * one, 1e-12, 'twice the heat on the same flame is twice the radiance');
-  near(flameCoreRadiance({ heat: 1e6, area, kelvin: 2200, noon: 2 * Math.PI }), 2 * one, 1e-12, 'referred to the noon sun');
-  assert.ok(flameCoreRadiance({ heat: 1e6, area, kelvin: 1500 }) < one / 10, 'a cool flame shows far less light (Planck)');
+  near(
+    flameCoreRadiance({ heat: 2e6, area, kelvin: 2200 }),
+    2 * one,
+    1e-12,
+    'twice the heat on the same flame is twice the radiance',
+  );
+  near(
+    flameCoreRadiance({ heat: 1e6, area, kelvin: 2200, noon: 2 * Math.PI }),
+    2 * one,
+    1e-12,
+    'referred to the noon sun',
+  );
+  assert.ok(
+    flameCoreRadiance({ heat: 1e6, area, kelvin: 1500 }) < one / 10,
+    'a cool flame shows far less light (Planck)',
+  );
   near(
     flameCoreRadiance({ heat: 1e15, area: 1, kelvin: 2200 }),
-    flameCoreRadiance({ heat: 5.670374419e-8 * 2200 ** 4 / FLAME_RADIANT_FRACTION, area: 1, kelvin: 2200 }),
+    flameCoreRadiance({ heat: (5.670374419e-8 * 2200 ** 4) / FLAME_RADIANT_FRACTION, area: 1, kelvin: 2200 }),
     1e-12,
     'never above the blackbody at the core',
   );
@@ -922,7 +946,12 @@ test('Flame core radiance comes from its heat release, as the smoke glow does, i
   assert.ok(hearth.peakRadiance > 0.5 && hearth.peakRadiance < 2, `hearth core ${hearth.peakRadiance}`);
   assert.ok(house.peakRadiance > 2 * hearth.peakRadiance, `a 20 MW house fire is brighter: ${house.peakRadiance}`);
   near(house.heatRelease, 20e6, 1e-12, 'the given heat');
-  near(hearth.heatRelease, heskestadHeat(0.25, Math.sqrt((4 * 0.62 * 0.37) / Math.PI)), 1e-12, "Heskestad's for a length");
+  near(
+    hearth.heatRelease,
+    heskestadHeat(0.25, Math.sqrt((4 * 0.62 * 0.37) / Math.PI)),
+    1e-12,
+    "Heskestad's for a length",
+  );
   const line = Flame.attach(h.engine, { position: [0, 0, 0], intensity: 5000, footprint: [30, 4] });
   near(line.heatRelease, 5000 * 1000 * 30, 1e-12, 'a fireline intensity along its stretch');
   house.options.noon = 2 * Math.PI;
@@ -953,7 +982,43 @@ test('Flame core radiance comes from its heat release, as the smoke glow does, i
   const heats = front.flames().map((f) => f.heat / 0.7);
   for (const f of lit) {
     assert.equal(f.options.noon, 7, 'the front noon');
-    assert.ok(heats.some((q) => Math.abs(q - f.options.heat) <= 1e-6 * q), 'a segment heat release over 0.7');
+    assert.ok(
+      heats.some((q) => Math.abs(q - f.options.heat) <= 1e-6 * q),
+      'a segment heat release over 0.7',
+    );
   }
   front.dispose();
+});
+
+// The crater fires of the RAF Fauld film: the store's incendiaries burned on in the craters for minutes (21 MU leaflet,
+// Storrar's dump "brought under control by the Fire Service"), where the burst's own fire lasted seconds.
+test('a burning bed rises over its spread, holds fuel x heat / burnTime while every piece burns, and goes out', () => {
+  const bed = burningBed({ fuel: 1000, area: 100, burnTime: 600, heatOfCombustion: 24.7e6, spread: 60 }),
+    full = (1000 * 24.7e6) / 600;
+  assert.equal(bed.duration, 660);
+  assert.ok(Math.abs(bed.diameter - Math.sqrt(400 / Math.PI)) < 1e-12);
+  assert.equal(bed.power(-1), 0, 'nothing before the first piece catches');
+  assert.ok(Math.abs(bed.power(30) - full / 2) < 1e-3, 'half alight halfway through the spread');
+  for (const t of [60, 300, 600]) assert.ok(Math.abs(bed.power(t) - full) < 1e-3, `steady at ${t} s`);
+  assert.ok(Math.abs(bed.power(630) - full / 2) < 1e-3, 'half gone out halfway through the last spread');
+  assert.equal(bed.power(660), 0);
+  assert.equal(bed.power(1e4), 0);
+  // The whole fuel's heat comes out over the burn (the trapezoid's area).
+  let energy = 0;
+  for (let t = 0; t < 660; t += 0.5) energy += bed.power(t + 0.25) * 0.5;
+  assert.ok(Math.abs(energy / (1000 * 24.7e6) - 1) < 1e-9, `energy ${energy}`);
+  // The flames are Heskestad's over the bed: 0.235 (41,167 kW)^0.4 - 1.02 x 11.28 m = 4.97 m by hand.
+  assert.ok(Math.abs(bed.flameLength(300) - 4.968) < 0.001, `L ${bed.flameLength(300)}`);
+  assert.equal(bed.flameLength(700), 0);
+  // No spread: all catch at 0 and go out together.
+  const flash = burningBed({ fuel: 1, area: 1, burnTime: 10, heatOfCombustion: 1e6 });
+  assert.equal(flash.duration, 10);
+  assert.equal(flash.power(0), 1e5);
+  assert.equal(flash.power(10), 0);
+  for (const bad of [{ fuel: 0 }, { area: -1 }, { burnTime: Number.NaN }, { heatOfCombustion: 0 }, { spread: -1 }])
+    assert.throws(() => burningBed({ fuel: 1, area: 1, burnTime: 1, heatOfCombustion: 1, ...bad }), RangeError);
+  assert.throws(() => bed.power(Number.NaN), RangeError);
+  // The 4 lb magnesium bomb: 0.567 kg x 24.7 MJ/kg over 600 s, about 23 kW each (TM 3-330; NIST-JANAF).
+  const one = burningBed({ ...INCENDIARY_4LB, fuel: INCENDIARY_4LB.itemMass, area: 0.1 });
+  assert.ok(Math.abs(one.power(1) - 23341.5) < 0.1, `one bomb ${one.power(1)} W`);
 });
