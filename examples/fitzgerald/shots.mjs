@@ -34,6 +34,8 @@ for (const s0 of SHOTS) {
         css: '#viewport{position:fixed!important;inset:0!important;width:100vw!important;height:100vh!important}#status{display:none!important}',
         engine: 'fitz.engine',
         apply: 'fitz.apply',
+        sea: 'fitz.sea',
+        ships: 'fitz.ships',
         canvas: 'canvas',
         ready: '#viewport[data-ready="true"]',
       },

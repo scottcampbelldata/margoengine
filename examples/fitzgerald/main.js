@@ -25,6 +25,10 @@ import { Water } from '@margoengine/water';
 import { SpectralSea } from '@margoengine/physics/sea';
 import { jonswap } from '@margoengine/physics/waves';
 import { Floater, ShipSplash, ShipWakes } from '@margoengine/water/ships';
+import { DeckWater } from '@margoengine/water/deck-water';
+import { Physics } from '@margoengine/physics';
+import { ShipRide, bakeRide } from '@margoengine/physics/ship-ride';
+import { FilmClock } from '@margoengine/math/clock';
 import { Spindrift } from '@margoengine/water/spindrift';
 import { VFX } from '@margoengine/vfx';
 import { Material, createMesh, install } from '@margoengine/materials';
@@ -205,11 +209,8 @@ try {
     depth: () => water.depthTexture ?? stack.depthTexture,
   });
 
-  // The Fitzgerald: the Blender model (bow toward -X, port +Z) under a pose node the Floater moves.
-  const fitzRoot = engine.createMesh();
+  // The Fitzgerald: the Blender model (bow toward -X, port +Z), its root posed by the physics ride below.
   const ship = await loadGLTF(engine, `${library}edmund-fitzgerald/${encodeURIComponent('SS Edmund Fitzgerald - exterior v2 (1971-75).glb')}`);
-  ship.root.setParent(fitzRoot);
-  ship.root.setRotation([0, Math.PI / 2, 0]); // model -X (bow) to +Z, model +Z (port) to +X: the Floater's frame
   lights.add(ship);
   // Macro variation on the painted steel (@margoengine/materials/macro): the paint and plate maps repeat every few
   // metres, so a 40 m, 10 m and 2.5 m change of colour (12%) and roughness (0.08) breaks the stamp along the 222 m hull.
@@ -220,7 +221,7 @@ try {
   install(ship, { features: Object.fromEntries(painted.map((n) => [n, [macro]])) });
   const radars = ship.nodes.filter((n) => /Radar scanner .* pivot$/.test(n.name)).map((n) => ({ node: n, y: Number(n.rotation.y ?? n.rotation[1] ?? 0) }));
   const showFitz = shot.fitz !== false;
-  fitzRoot.visible = showFitz;
+  ship.root.visible = showFitz;
 
   // The Anderson stands in as lights only: masthead, range, sidelights and stern light on her hull's frame.
   const lens = (color, k) => new Material({ color: '#111111', emissive: color, emissiveIntensity: k });
@@ -233,19 +234,63 @@ try {
     { at: [80, 9, 0], color: '#ffc27a', kind: 'cabin' },
   ].map((l) => ({ ...l, mesh: createMesh(engine, sphereGeometry(0.35, 12, 8), lens(l.color, l.kind === 'cabin' ? 6 : 30)) }));
 
-  const fitz = new Floater({ hull: FITZ.hull, heading: FITZ.heading, position: [0, 0, 0] }),
-    anderson = new Floater({ hull: ANDERSON.hull, heading: ANDERSON.heading, position: [0, 0, 0] });
+  // Each lamp's source radius is its fitting's, from the exterior's lamp build (blender-library edmund-fitzgerald
+  // work/build_lights_v2.py): the masthead, range, stern and side lanterns light a 0.10 m globe, a deck lamp post's head
+  // a 0.09 m globe, and a cabin's glow a bulb (the build's point radius, 0.08 m). The glTF carries no light size
+  // (KHR_lights_punctual), so the page sets it; the floods (20,000 cd) stay off. The Anderson's stand-in lenses are
+  // 0.35 m spheres, and the far ships' lights lanterns like hers.
+  const LANTERN_RADIUS = 0.1,
+    LAMP_HEAD_RADIUS = 0.09,
+    BULB_RADIUS = 0.08,
+    LENS_RADIUS = 0.35;
+  // A deck lamp is the model's only spot left on; the cabin glows are its 130 cd points, the lanterns 94 and 12 cd.
+  const fittingRadius = (l) => ('direction' in l ? LAMP_HEAD_RADIUS : Math.abs(l.intensity - 130) < 1 ? BULB_RADIUS : LANTERN_RADIUS);
+
+  // Her motion is the physics (@margoengine/physics/ship-ride, SEA-08): the hull read off her model, floating at her
+  // 8.2 m draught on the same JONSWAP sea the Water draws, held on course and speed, from rest 40 s before the shot.
+  // The ride is baked once per shot on the film's 24 fps grid, so a frame's pose depends on its time alone; its key
+  // (MPB1 header, FNV-1a of the inputs) is a dependency of the shot's still. No list curve is given: the record has her
+  // reporting a list in the afternoon, but no measured heel against time (a gap for the shot list, not a guess here).
+  await Physics.load();
+  const rideStart = shot.start - 40;
+  const rideOptions = () => ({
+    physics: new Physics(null, { fixedTimestep: 1 / 60 }),
+    sea: lake,
+    ships: [{ model: ship, forward: [-1, 0, 0], draft: FITZ.hull.draft, heading: FITZ.heading, speed: FITZ.speed, position: [FITZ.start[0], FITZ.start[2]] }],
+    start: rideStart,
+    seaOffset: SEA0,
+  });
+  const bake = bakeRide(await ShipRide.create(rideOptions()), {
+    rate: { num: 24, den: 1 },
+    frames: Math.ceil((shot.length + 40) * 24) + 2,
+  });
+  // The Anderson is lights only (no model yet): her lamps ride a Floater on the drawn sea.
+  const anderson = new Floater({ hull: ANDERSON.hull, heading: ANDERSON.heading, position: [0, 0, 0] });
+  // Green water on her deck (@margoengine/water/deck-water): the hull solver's accepted deck surface at the frame's
+  // tick, drawn on her pose. The bake keeps poses only, so a second ride of the same inputs steps forward to each
+  // drawn frame (a seek back starts it again from rest); its poses are the bake's, step for step.
+  const deckWater = DeckWater.attach(engine);
+  let deckRide = null;
+  const deckAt = async (T) => {
+    if (!deckRide || deckRide.filmTime > T + 1e-9) deckRide = await ShipRide.create(rideOptions());
+    deckRide.advance(T);
+    return deckRide.hulls.deckSurface(deckRide.body(0).row);
+  };
 
   // Wakes and bow seas on the water for both ships.
   const wakes = ShipWakes.attach(engine, {
     surface: water,
     ships: [
-      { hull: FITZ.hull, path: (t) => { const p = inShip(FITZ, t - SEA0, 0, 0, 0); return [p[0], p[2]]; } },
+      { hull: FITZ.hull, path: ((track) => (t) => track(t - SEA0))(bake.path(0)) },
       { hull: ANDERSON.hull, path: (t) => { const p = inShip(ANDERSON, t - SEA0, 0, 0, 0); return [p[0], p[2]]; } },
     ],
   });
   // Bow spray off the Fitzgerald: a VFX emitter ShipSplash places and feeds each frame.
+  // The spray steps on a film clock (1/120 s ticks) from 4 s before the shot, longer than a droplet lives.
+  const sprayStart = shot.start - 4,
+    filmClock = new FilmClock({ fps: { num: 24, den: 1 } });
   const spray = VFX.attach(engine, {
+    clock: filmClock,
     capacity: 60000,
     rate: 0,
     size: 0.18,
@@ -257,7 +302,7 @@ try {
     turbulence: 1.5,
     wind: [toward[0] * WIND.speed, 0, toward[2] * WIND.speed],
   });
-  const splash = new ShipSplash({ floater: fitz, particles: spray, sprayRate: 6000, slamBurst: 3000 });
+  new ShipSplash({ hullAt: (t) => bake.hullAt(0, t + sprayStart), speed: FITZ.speed, particles: spray, sprayRate: 6000, slamBurst: 3000 });
 
   // Rides a Floater on the drawn sea to film time `to`, deterministically: from rest 40 s before the shot starts, in
   // fixed 1/20 s steps on one grid, so the pose at T depends on T alone (a later frame carries on from the last grid
@@ -287,16 +332,15 @@ try {
       rides.delete(floater); // the pose is now off the grid: the next call integrates again from rest
     }
   };
-  const quat = (m) => {
-    // the rotation of a column-major 4x4 as a quaternion [x, y, z, w]
-    const [a, b, c, , d, e, f, , g, hh, i] = m;
-    const tr = a + e + i;
-    if (tr > 0) { const s = Math.sqrt(tr + 1) * 2; return [(f - hh) / s, (g - c) / s, (b - d) / s, s / 4]; }
-    if (a > e && a > i) { const s = Math.sqrt(1 + a - e - i) * 2; return [s / 4, (d + b) / s, (g + c) / s, (f - hh) / s]; }
-    if (e > i) { const s = Math.sqrt(1 + e - a - i) * 2; return [(d + b) / s, s / 4, (hh + f) / s, (g - c) / s]; }
-    const s = Math.sqrt(1 + i - a - e) * 2;
-    return [(g + c) / s, (hh + f) / s, s / 4, (b - d) / s];
-  };
+  // Her body's pose (waterline amidships, body rotation) for the deck water, which the hull solver gives in that frame.
+  const modelBody = (hull) => ({ position: [...hull.position], rotation: [...hull.rotation] });
+  // The column-major world matrix of a position and rotation quaternion [x, y, z, w] (macro variation follows it).
+  const matrixOf = (p, [x, y, z, w]) => [
+    1 - 2 * (y * y + z * z), 2 * (x * y + z * w), 2 * (x * z - y * w), 0,
+    2 * (x * y - z * w), 1 - 2 * (x * x + z * z), 2 * (y * z + x * w), 0,
+    2 * (x * z + y * w), 2 * (y * z - x * w), 1 - 2 * (x * x + y * y), 0,
+    p[0], p[1], p[2], 1,
+  ];
   const apply3 = (m, v) => [
     m[0] * v[0] + m[4] * v[1] + m[8] * v[2] + m[12],
     m[1] * v[0] + m[5] * v[1] + m[9] * v[2] + m[13],
@@ -312,15 +356,18 @@ try {
   let filmTime = shot.start,
     last = -1;
   // The scene at film time T: sea, ships, lamps, radars. `camera` (from the shot) is ridden on the ship for ride shots.
-  const place = (T, camera) => {
+  const place = async (T, camera) => {
     water.setTime(T + SEA0);
     spindrift.setTime(T + SEA0);
     wakes.advanceTime?.(T - (last < 0 ? T : last));
-    ride(fitz, FITZ, T);
     ride(anderson, ANDERSON, T);
-    const fm = fitz.matrix();
-    fitzRoot.setPosition([fm[12], fm[13], fm[14]]).setQuaternion(quat(fm));
-    macro.follow(fm);
+    const pose = bake.modelPose(0, T),
+      hull = bake.hullAt(0, T);
+    ship.root.setPosition(pose.position).setQuaternion(pose.rotation);
+    macro.follow(matrixOf(pose.position, pose.rotation));
+    const f = (T - sprayStart) * 24,
+      whole = Math.floor(f + 1e-9);
+    filmClock.at(whole, { num: Math.round((f - whole) * 1000) % 1000, den: 1000 });
     // Radar scanners turn at about 22 rpm.
     for (const r of radars) r.node.setRotation([0, r.y + T * 2.3, 0]);
     const am = anderson.matrix();
@@ -336,14 +383,13 @@ try {
       ? ship
           .clusteredLights()
           .filter((l) => !('direction' in l && l.intensity >= 1e4))
-          .map((l) => ({ ...l, intensity: l.intensity * lampScale, range: Math.max(1, (l.range ?? 100) * Math.sqrt(lampScale)) }))
+          .map((l) => ({ ...l, radius: fittingRadius(l), intensity: l.intensity * lampScale, range: Math.max(1, (l.range ?? 100) * Math.sqrt(lampScale)) }))
       : [];
     const anderLights = andersonLamps
       .filter((l) => l.kind !== 'cabin')
-      .map((l) => ({ position: apply3(am, [l.at[2], l.at[1], -l.at[0]]), range: 1500, color: [1, 0.9, 0.75], intensity: 600 }));
-    const far = isNight ? farLights(T).map((l) => ({ ...l, range: 4000 })) : [];
+      .map((l) => ({ position: apply3(am, [l.at[2], l.at[1], -l.at[0]]), range: 1500, color: [1, 0.9, 0.75], intensity: 600, radius: LENS_RADIUS }));
+    const far = isNight ? farLights(T).map((l) => ({ ...l, range: 4000, radius: LANTERN_RADIUS })) : [];
     lights.setLights([...shipLights, ...anderLights, ...far]);
-    if (showFitz) splash.update(FITZ.speed);
     if (camera && shot.ride) {
       // The deck camera rides with her: the keys are in the world of her unlifted path; add her lift and tilt.
       const rest = inShip(FITZ, T, 0, 0, 0),
@@ -351,20 +397,24 @@ try {
         // heading-only frame of the unlifted ship, inverted, then her full matrix
         a = (FITZ.heading * Math.PI) / 180,
         local = (p) => { const r = rel(p); return [-r[0] * Math.cos(a) + r[2] * Math.sin(a), r[1], r[0] * Math.sin(a) + r[2] * Math.cos(a)]; };
-      camera.position = apply3(fm, local(camera.position));
-      camera.target = apply3(fm, local(camera.target));
+      // the Floater-style frame (+X port, +Z forward) to her body frame (x bow, y up, z starboard), then her pose
+      const hm = matrixOf(hull.position, hull.rotation),
+        body = (p) => { const l = local(p); return apply3(hm, [l[2], l[1], -l[0]]); };
+      camera.position = body(camera.position);
+      camera.target = body(camera.target);
     }
+    if (showFitz) deckWater.update(await deckAt(T), modelBody(hull));
     last = T;
   };
 
   const keysFor = (s, u) => s.camera(s.start + u, u, s.length);
   const mid = Number(q.get('t') ?? shot.length / 2);
   // Opened on its own the page frames the shot at t; under tools/shot the driver moves the camera and calls apply.
-  const apply = (_state, { time } = {}) => {
+  const apply = async (_state, { time } = {}) => {
     filmTime = shot.start + (time ?? 0);
     const cam = engine.camera;
     const c = { position: [...cam.position], target: [...cam.target] };
-    place(filmTime, c);
+    await place(filmTime, c);
     cam.position = c.position;
     cam.target = c.target;
     dof.options.focalDistance = Math.max(1, Math.hypot(...c.target.map((v, i) => v - c.position[i])));
@@ -374,15 +424,21 @@ try {
     engine.camera.fov = Number(q.get('fov') ?? (2 * Math.atan(7 / shot.mm) * 180) / Math.PI);
     engine.camera.position = c.position;
     engine.camera.target = c.target;
-    apply(null, { time: mid });
+    await apply(null, { time: mid });
   }
   window.fitz = {
     engine,
     apply,
     errors,
     water,
-    fitz,
+    bake,
     ship,
+    // Open water (Scott, 2026-11-30: "Sea counts as ground"): the sea's surface the measure samples under the cameras
+    // and every piece (shot.page.sea), and the ships it floats (shot.page.ships).
+    sea: (x, z) => water.sample(x, z).height,
+    ships: () => (showFitz ? [{ name: 'Edmund Fitzgerald', floater: bake.hullAt(0, filmTime), key: bake.data.key }] : []),
+    // The ride bake's key (MPB1 header, FNV-1a of its inputs): what the shot's still depends on.
+    rideKey: () => bake.data.key,
     async still(frames = 30) {
       engine.stop();
       for (let i = 0; i < frames; i++) {
@@ -390,7 +446,8 @@ try {
         if (i % 6 === 5) await engine.gpu.queue.onSubmittedWorkDone();
       }
       await engine.gpu.queue.onSubmittedWorkDone();
-      return { errors, sun: sun.elevation.degrees, filmTime, pose: [...fitz.position], pitch: fitz.pitch, roll: fitz.roll };
+      const h = bake.hullAt(0, filmTime);
+      return { errors, sun: sun.elevation.degrees, filmTime, pose: [...h.position], pitch: h.pitch, roll: h.roll, bake: bake.data.key };
     },
   };
   status.hidden = true;
