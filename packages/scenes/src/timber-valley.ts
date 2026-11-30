@@ -406,7 +406,8 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
     }
     disposers.push(() => preset.dispose());
     const grade = new Grade();
-    preset.tonemap.options.extensions = [grade];
+    // After the preset's own (night vision at night), so a night keeps it.
+    preset.tonemap.options.extensions = [...(preset.tonemap.options.extensions ?? []), grade];
     const occlusion = new GTAO({ radius: 2, slices: film ? 3 : 2, steps: film ? 8 : 6 });
     preset.post.addEffect(occlusion, 0);
     const shadows = Shadows.attach(engine, {

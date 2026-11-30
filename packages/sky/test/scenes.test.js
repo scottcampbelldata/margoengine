@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS } from '../dist/day-presets.js';
-import { PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
+import { NIGHT_COMPENSATION, PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
+import { SUN_ILLUMINANCE } from '../dist/index.js';
 
 test('the scene presets pair each day preset with fog, bloom and a grade, frozen', () => {
   assert.deepEqual(scenePresetNames, ['noon', 'goldenHour', 'overcast', 'dawn']);
@@ -79,6 +80,32 @@ test('KB-SCENES-NIGHTSUN1: sunScene keeps the sun where it is and gives a night 
   assert.ok(Object.isFrozen(night) && Object.isFrozen(night.day));
   assert.throws(() => sunScene(0, 91), RangeError);
   assert.throws(() => sunScene(Number.NaN, 0), RangeError);
+});
+
+test('KB-SKY-NIGHTGAIN1: a sunScene night is lit in lux and metered two stops under the reading', () => {
+  const night = sunScene(330, -25),
+    day = sunScene(200, 55);
+  // One engine unit a lux: the moon's measured lux and fires' real light share the scale, inside half-float range.
+  assert.equal(night.day.intensity, SUN_ILLUMINANCE);
+  assert.equal(day.day.intensity, 5, 'the day keeps its intensity');
+  // Day for night: two stops under the meter by default, an option on sunScene.
+  assert.equal(NIGHT_COMPENSATION, -2);
+  assert.deepEqual(night.meter, { compensation: -2 });
+  assert.equal(day.meter, undefined, 'a day preset keeps its stored exposure');
+  assert.deepEqual(sunScene(330, -25, { nightCompensation: -1.5 }).meter, { compensation: -1.5 });
+  // Before the first reading: a clear full moon at the zenith (0.2675 lux on the ground) less the two stops.
+  const moon = 0.2675 / Math.PI;
+  assert.ok(Math.abs(night.tonemap.exposure - (meteredExposure([moon, moon, moon]) - 2)) < 1e-12);
+  assert.ok(Object.isFrozen(night.meter));
+  for (const bad of [-17, 17, Number.NaN, '2'])
+    assert.throws(() => sunScene(0, -10, { nightCompensation: bad }), /nightCompensation/);
+  const engine = {
+    use() {
+      throw new Error('nothing may be attached');
+    },
+  };
+  assert.throws(() => PresetScene.attach(engine, { ...night, meter: { compensation: 20 } }), /meter compensation/);
+  assert.throws(() => PresetScene.attach(engine, { ...night, meter: 'on' }), /Invalid scene preset/);
 });
 
 test('every scene preset and sunScene draw on AgX, so warm light keeps its blue channel (KB-SCENES-NEUTRALCLIP1)', () => {

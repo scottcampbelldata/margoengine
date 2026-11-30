@@ -4,7 +4,7 @@
 // near the camera, and in HDR the fog's transmittance to a block 1.4 km away. Driven by night-check.mjs.
 import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
 import {sceneSamples} from '/packages/core/dist/quality.js';
-import {PresetScene,SCENE_PRESETS,scenePresetNames} from '/packages/sky/dist/scenes.js';
+import {PresetScene,SCENE_PRESETS,scenePresetNames,sunScene} from '/packages/sky/dist/scenes.js';
 import {waitForPipelines} from '/scripts/support/gpu-ready.js';
 import {isCompatDevice} from '/packages/webgl2-compat/dist/device.js';
 if(new URLSearchParams(location.search).get('samples')==='1')globalThis.margoLow=1;
@@ -68,6 +68,18 @@ window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
    const auto=scene.tonemap.options.exposure,read=await scene.meter();
    const hg=await hdr(scene),light={d:Array.from(engine.lighting.direction),c:Array.from(engine.lighting.radiance),sky:await scene.sky.irradiance()};
    out.lowSun={auto,read,stored:SCENE_PRESETS.overcast.tonemap.exposure,ground:(await frame())(64,48),hdr:hg.at(hg.w>>1,hg.h>>1),light};
+  }
+  // A night (KB-SKY-NIGHTGAIN1): sunScene below the horizon lights the scene in lux, meters every frame two stops under
+  // the reading, and puts night vision first in the extensions; set('noon') takes both away again.
+  {
+   using scene=PresetScene.attach(engine,sunScene(180,-30));
+   engine.camera.position=[0,2,0];engine.camera.target=[0,0,0.5];await waitForPipelines(frame);
+   for(let i=0;i<4;i++){await frame();await device.queue.onSubmittedWorkDone();await new Promise(r=>setTimeout(r,0));}
+   const auto=scene.tonemap.options.exposure,read=await scene.meter(),light={d:Array.from(engine.lighting.direction),c:Array.from(engine.lighting.radiance),sky:await scene.sky.irradiance()};
+   const ext=scene.tonemap.options.extensions??[],withMeter=plugins();
+   out.night={auto,read,light,ground:(await frame())(64,48),first:ext[0]===scene.nightVision,luminance:scene.nightVision.options.luminance,intensity:scene.sky.options.lighting.intensity,stored:sunScene(180,-30).tonemap.exposure};
+   scene.set('noon');
+   out.night.day={extensions:(scene.tonemap.options.extensions??[]).length,metering:plugins()<withMeter};
   }
   out.plugins={before,after:plugins()};
   const error=await device.popErrorScope();

@@ -8,6 +8,8 @@ import { Bloom } from '@margoengine/post/bloom';
 import { PostStack } from '@margoengine/post/stack';
 import { Sky } from './index.js';
 import { Tonemap, type TonemapCurve } from '@margoengine/tonemap';
+import { NightVision } from '@margoengine/tonemap/night';
+import { SUN_ILLUMINANCE } from './twilight.js';
 import { DAY_PRESETS, applyDayPreset, dayPreset, dayPresetNames, type DayPreset } from './day-presets.js';
 
 /** The scene preset names, the day preset names: `noon`, `goldenHour`, `overcast` and `dawn`. */
@@ -34,6 +36,12 @@ export interface ScenePreset {
     readonly temperature: number;
     readonly vignette: number;
   };
+  /**
+   * Present: the scene meters its own light every frame (as `PresetScene.attach`'s `meter: true`) and sets the exposure
+   * `compensation` stops (-16 to 16) from the reading, a negative value under it; `tonemap.exposure` is then only the
+   * first frames' exposure, before the first reading. `sunScene` gives its nights `{ compensation: -2 }`.
+   */
+  readonly meter?: { readonly compensation: number };
 }
 
 // Margo design values. Fog density from the visibility it gives (Koschmieder 1924: an object fades to 2% contrast at
@@ -76,6 +84,9 @@ export function meteredExposure(level: readonly [number, number, number]): numbe
 }
 const scene = (p: ScenePreset): ScenePreset =>
   Object.freeze({ ...p, bloom: Object.freeze({ ...p.bloom }), tonemap: Object.freeze({ ...p.tonemap }) });
+// The luminance one scene-linear unit stands for, cd/m2, for night vision: a white Lambertian surface under E engine
+// units reads E / pi, its luminance E_lux / pi, so a unit is SUN_ILLUMINANCE / intensity cd/m2 (1 on the lux scale).
+const unitLuminance = (intensity: number) => SUN_ILLUMINANCE / Math.max(intensity, 1e-6);
 /** The four scene presets. Frozen; copy one with `{...SCENE_PRESETS.noon, fog: 0.001}` to make another. */
 export const SCENE_PRESETS: Readonly<Record<ScenePresetName, ScenePreset>> = Object.freeze({
   noon: scene({
@@ -104,47 +115,73 @@ export const SCENE_PRESETS: Readonly<Record<ScenePresetName, ScenePreset>> = Obj
   }),
 });
 
-// Margo design values for the night (KB-SCENES-NIGHTSUN1). A moonlit scene is about 17 stops under a sunlit one (a
-// full moon gives about 0.3 lux against about 100,000 for the sun; the exposure-value tables, Kodak Professional
-// Photoguide, put a moonlit landscape near EV -3 against EV 15 in sun), more than a picture can show and still be read.
-// Film shows night darker and bluer than day but legible (H. W. Jensen, S. Premoze, P. Shirley, W. B. Thompson,
-// J. A. Ferwerda and M. M. Stark, "Night Rendering", University of Utah UUCS-00-016, 2000; W. B. Thompson, P. Shirley
-// and J. A. Ferwerda, "A Spatial Post-Processing Algorithm for Images of Night Scenes", JGT 7(1), 2002: a night
-// picture is darker, bluer and less saturated, and keeps its contrast). The sky's own moonlight (about 0.1 to 0.3 of a
-// light against the clear sun's 5) sets the moonlit ground about 4.5 stops under the noon ground at the same grade;
-// two stops of exposure leave it about 2.5 stops under, the 1.5 to 2.5 stops a day-for-night shot is held under day. The
-// white balance stays cool (5,600 K, as the snowNight kit) so moonlight reads blue and firelight orange, with the
-// golden hour's vignette and more bloom round the moon and any fire.
-const NIGHT_GRADE = Object.freeze({
+// Margo design values for the night (KB-SCENES-NIGHTSUN1, KB-SKY-NIGHTGAIN1). A night is lit on the lux scale, one
+// engine unit a lux (`intensity: SUN_ILLUMINANCE`), so the moon's measured 0.27 lux and a fire's or lamp's real light
+// meet on one scale and moonlit ground (about 0.1 a unit) stays far inside half-float range (at the day presets'
+// intensity 5 it is about 4e-6 a unit, a subnormal). Its exposure is metered from the light actually there, as the
+// day presets' are (ISO 2720:1974, photographic exposure meters: the reflected-light equation N^2 / t = L S / K with
+// K = 12.5 and the incident one N^2 / t = E S / C with C about 250 read the same 18% card; see the day presets above),
+// and set two stops under the reading, the usual day-for-night practice: a night exterior is shot or graded 1.5 to 2.5
+// stops under the normal exposure, so it reads dark and keeps its shapes (American Cinematographer Manual, 10th ed.,
+// ASC Press 2013, "Day-for-Night"; B. Brown, "Cinematography: Theory and Practice", 3rd ed., Routledge 2016, on night
+// exteriors: underexposed against the meter, not lit to day levels). A moonlit scene is about 17 stops under a sunlit
+// one (a full moon gives about 0.3 lux against about 100,000 for the sun; the exposure-value tables, Kodak Professional
+// Photoguide, put a moonlit landscape near EV -3 against EV 15 in sun), more than a picture can show and still be read,
+// so the meter brings it up and the compensation takes it back down. The stored exposure is the reading for a clear
+// full moon at the zenith (0.2675 lux on the ground, Krisciunas and Schaefer 1991, eq. 20) less the two stops, kept
+// only until the first reading. Film shows night darker and bluer than day but legible (H. W. Jensen, S. Premoze,
+// P. Shirley, W. B. Thompson, J. A. Ferwerda and M. M. Stark, "Night Rendering", University of Utah UUCS-00-016, 2000;
+// W. B. Thompson, P. Shirley and J. A. Ferwerda, "A Spatial Post-Processing Algorithm for Images of Night Scenes",
+// JGT 7(1), 2002: a night picture is darker, bluer and less saturated, and keeps its contrast): a night scene adds
+// `NightVision` (`@margoengine/tonemap/night`) keyed to the scene's real luminance, and the white balance stays cool
+// (5,600 K, as the snowNight kit) so moonlight reads blue and firelight orange, with the golden hour's vignette and
+// more bloom round the moon and any fire.
+/** Stops from the meter a `sunScene` night is exposed by default: two under, the day-for-night practice. */
+export const NIGHT_COMPENSATION = -2;
+const MOON_ZENITH_LUX = 0.2675;
+const nightGrade = (compensation: number) =>
+  Object.freeze({
     curve: 'agx' as const,
-    exposure: 2,
+    exposure:
+      meteredExposure([MOON_ZENITH_LUX / Math.PI, MOON_ZENITH_LUX / Math.PI, MOON_ZENITH_LUX / Math.PI]) + compensation,
     contrast: 1.05,
     temperature: 5600,
     vignette: 0.2,
-  }),
-  NIGHT_BLOOM = Object.freeze({ strength: 0.08, threshold: 1 });
+  });
+const NIGHT_BLOOM = Object.freeze({ strength: 0.08, threshold: 1 });
 
 /**
  * The scene preset for a sun at `azimuth` and `elevation` (degrees, as `@margoengine/sky/sun`'s `sunPath` gives them),
  * with the sun where it is: `noon`'s look with the sun 20 degrees up or more, `goldenHour`'s below that, and with the sun
  * below the horizon a moonlit night: the sky draws its stars and moon and the moon lights the scene (`dayPreset` turns
- * both on for a sun below the horizon), under a cooler, darker grade. A fresh frozen preset each call.
- * @throws RangeError for an azimuth outside -360 to 360 or an elevation outside -90 to 90.
+ * both on for a sun below the horizon), lit on the lux scale (`intensity: SUN_ILLUMINANCE`) and metered every frame,
+ * `nightCompensation` stops from the reading (default {@link NIGHT_COMPENSATION}, two under, as day for night), under
+ * a cooler grade with night vision. A fresh frozen preset each call.
+ * @throws RangeError for an azimuth outside -360 to 360, an elevation outside -90 to 90 or a `nightCompensation`
+ * outside -16 to 16.
  * @example
  * const { azimuth, elevation } = sunPath({ latitude: degrees(47.5), dayOfYear: 232, hour: 22 });
  * PresetScene.attach(engine, sunScene(azimuth.degrees, elevation.degrees));
  */
-export function sunScene(azimuth: number, elevation: number): ScenePreset {
+export function sunScene(
+  azimuth: number,
+  elevation: number,
+  { nightCompensation = NIGHT_COMPENSATION }: { nightCompensation?: number } = {},
+): ScenePreset {
   if (!(azimuth >= -360 && azimuth <= 360) || !(elevation >= -90 && elevation <= 90))
     throw new RangeError(
       'Invalid sunScene sun; give an azimuth from -360 to 360 and an elevation from -90 to 90 degrees.',
     );
-  const base = elevation >= 20 ? SCENE_PRESETS.noon : SCENE_PRESETS.goldenHour,
-    night = elevation < 0;
+  if (!(typeof nightCompensation === 'number' && nightCompensation >= -16 && nightCompensation <= 16))
+    throw new RangeError('Invalid sunScene nightCompensation; give stops from -16 to 16 (default -2, two under).');
+  const base = elevation >= 20 ? SCENE_PRESETS.noon : SCENE_PRESETS.goldenHour;
+  if (elevation >= 0) return scene({ ...base, day: Object.freeze({ ...base.day, azimuth, elevation }) });
   return scene({
-    ...(night ? SCENE_PRESETS.noon : base),
-    day: Object.freeze({ ...(night ? DAY_PRESETS.noon : base.day), azimuth, elevation }),
-    ...(night ? { bloom: NIGHT_BLOOM, tonemap: NIGHT_GRADE } : {}),
+    ...SCENE_PRESETS.noon,
+    day: Object.freeze({ ...DAY_PRESETS.noon, intensity: SUN_ILLUMINANCE, azimuth, elevation }),
+    bloom: NIGHT_BLOOM,
+    tonemap: nightGrade(nightCompensation),
+    meter: Object.freeze({ compensation: nightCompensation }),
   });
 }
 
@@ -173,10 +210,11 @@ const resolve = (input: ScenePresetInput): ScenePreset => {
     !ok(p.tonemap?.contrast, 0, 4) ||
     !ok(p.tonemap?.temperature, 1667, 25000) ||
     !ok(p.tonemap?.vignette, 0, 1) ||
-    (p.tonemap.curve !== undefined && !CURVES.includes(p.tonemap.curve))
+    (p.tonemap.curve !== undefined && !CURVES.includes(p.tonemap.curve)) ||
+    (p.meter !== undefined && (typeof p.meter !== 'object' || p.meter === null || !ok(p.meter.compensation, -16, 16)))
   )
     throw new RangeError(
-      'Invalid scene preset; give a day preset, fog 0..1, bloom strength 0..4 and threshold >= 0, and tonemap exposure -16..16, contrast 0..4, temperature 1667..25000, vignette 0..1 and a curve of agx, acescg, neutral, reinhard, cineon or linear (or none).',
+      'Invalid scene preset; give a day preset, fog 0..1, bloom strength 0..4 and threshold >= 0, and tonemap exposure -16..16, contrast 0..4, temperature 1667..25000, vignette 0..1, a curve of agx, acescg, neutral, reinhard, cineon or linear (or none), and a meter compensation of -16..16 if any.',
     );
   return p;
 };
@@ -195,32 +233,53 @@ export class PresetScene implements Disposable {
   readonly bloom: Bloom;
   readonly tonemap: Tonemap;
   readonly post: PostStack;
+  /**
+   * Night vision (`@margoengine/tonemap/night`), keyed every frame to the luminance a scene unit stands for (the sky's
+   * `lighting.intensity`). In `tonemap.options.extensions`, first, while the preset's sun is below the horizon; keep it
+   * there when adding extensions of your own (`[...extensions, grade]`).
+   */
+  readonly nightVision: NightVision;
   private disposed = false;
+  private compensation = 0;
+  private meterAlways = false;
 
   /**
    * Attaches the scene's sky and post stack to `engine`. With `meter: true` the scene meters its own light before
    * every frame (see {@link PresetScene.meter}): the exposure follows a sun or weather the scene moves, from the frame
-   * after the reading. Default off: the preset's stored exposure, which is that reading at the preset's own sun.
+   * after the reading. Default off: the preset's stored exposure, which is that reading at the preset's own sun; a
+   * preset with `meter` (a `sunScene` night) meters every frame either way, with its compensation.
    * @throws RangeError for an unknown name or invalid preset, or a `meter` that is not a boolean.
    */
   static attach(engine: EngineKernel, input: ScenePresetInput, options: { meter?: boolean } = {}): PresetScene {
     if (options.meter !== undefined && typeof options.meter !== 'boolean')
       throw new RangeError('PresetScene meter must be true or false');
     const scene = new PresetScene(engine, resolve(input));
-    if (options.meter) scene.meterEachFrame();
+    scene.meterAlways = options.meter === true;
+    scene.metering0();
     return scene;
   }
 
   private metering?: Promise<unknown>;
   private meterPlugin?: string;
+  // Starts or stops the per-frame meter for the current preset.
+  private metering0(): void {
+    const on = this.meterAlways || this.preset.meter !== undefined;
+    if (on && !this.meterPlugin) this.meterEachFrame();
+    else if (!on && this.meterPlugin) {
+      this.engine.removePlugin(this.meterPlugin);
+      this.meterPlugin = undefined;
+    }
+  }
   private meterEachFrame(): void {
     const name = `preset-scene-meter-${++meters}`;
     this.engine.use({
       name,
       setup() {},
       onPreUpdate: () => {
+        if (this.disposed) return;
+        this.nightVision.options.luminance = unitLuminance(this.sky.options.lighting?.intensity ?? 1);
         // One reading at a time: a frame drawn while the last is read keeps the exposure it has.
-        if (this.metering || this.disposed) return;
+        if (this.metering) return;
         this.metering = this.meter()
           .catch((error: unknown) => this.engine.onError(error))
           .finally(() => (this.metering = undefined));
@@ -231,12 +290,22 @@ export class PresetScene implements Disposable {
 
   private constructor(
     private readonly engine: EngineKernel,
-    preset: ScenePreset,
+    private preset: ScenePreset,
   ) {
     this.bloom = new Bloom({ strength: preset.bloom.strength, threshold: preset.bloom.threshold });
     this.tonemap = new Tonemap({ ...preset.tonemap });
+    this.nightVision = new NightVision({ luminance: unitLuminance(preset.day.intensity), fov: () => engine.camera.fov });
+    this.compensation = preset.meter?.compensation ?? 0;
+    this.night(preset);
     this.post = PostStack.attach(engine, [this.bloom, this.tonemap]);
     this.sky = Sky.attach(engine, { ...dayPreset(preset.day), fog: this.fog(preset.fog) });
+  }
+
+  // Night vision first in the extensions while the sun is below the horizon, out of them by day; others kept.
+  private night(p: ScenePreset): void {
+    const others = (this.tonemap.options.extensions ?? []).filter((x) => x !== this.nightVision);
+    this.nightVision.options.luminance = unitLuminance(p.day.intensity);
+    this.tonemap.options.extensions = p.day.elevation < 0 ? [this.nightVision, ...others] : others;
   }
 
   private fog(density: number) {
@@ -257,13 +326,18 @@ export class PresetScene implements Disposable {
     Object.assign(this.tonemap.options, p.tonemap);
     // A preset without a curve takes Tonemap's own, not the last preset's.
     if (p.tonemap.curve === undefined) delete this.tonemap.options.curve;
+    this.preset = p;
+    this.compensation = p.meter?.compensation ?? 0;
+    this.night(p);
+    this.metering0();
     return this;
   }
 
   /**
    * Meters the exposure from the light the last drawn frame was shaded with, as an incident-light meter on level open
    * ground: the sky's diffuse light there (`sky.irradiance()`) plus the engine sun's beam at its height, and sets
-   * `tonemap.options.exposure` to it (see {@link meteredExposure}). Call it after the scene's sun is set and a frame is
+   * `tonemap.options.exposure` to it (see {@link meteredExposure}) plus the preset's `meter.compensation` (two stops
+   * under at a `sunScene` night, 0 otherwise). Call it after the scene's sun is set and a frame is
    * drawn, and again when the sun or the weather moves, or attach with `meter: true`; the presets' own exposures are
    * this reading at their own sun. Resolves the exposure in stops, or undefined (exposure unchanged) before the sky's
    * first lit frame.
@@ -281,7 +355,8 @@ export class PresetScene implements Disposable {
     const { direction: d, radiance: c } = this.engine.lighting,
       length = Math.hypot(d[0], d[1], d[2]),
       beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
-      exposure = meteredExposure([sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]]);
+      exposure =
+        meteredExposure([sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]]) + this.compensation;
     this.tonemap.options.exposure = exposure;
     return exposure;
   }

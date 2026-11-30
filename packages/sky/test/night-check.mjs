@@ -108,6 +108,20 @@ const checks = {
     assert.ok(Math.abs(Math.log2(1 / y) - low.auto) < 1e-3, `the reading is the level light ${level}`);
     const k = mean(low.ground) / mean(r.overcast.ground);
     assert.ok(k > 0.9 && k < 1.1, `low-sun ground ${k.toFixed(2)} of the preset's on screen`);
+    // A night meters its own light two stops under the reading (KB-SKY-NIGHTGAIN1): lit in lux (one unit a lux, so night
+    // vision reads a unit as 1 cd/m2), the reading is the level light's less 2, and set('noon') takes the night away.
+    const n = r.night,
+      nl = n.light.sky.map(
+        (v, i) => v + (n.light.d[3] * Math.max(0, n.light.d[1] / Math.hypot(...n.light.d.slice(0, 3))) * n.light.c[i]) / Math.PI,
+      ),
+      ny = 0.2126 * nl[0] + 0.7152 * nl[1] + 0.0722 * nl[2];
+    console.log(
+      `  scenes ${samples}x night: metered ${n.auto.toFixed(3)} (read ${n.read.toFixed(3)}, stored ${n.stored.toFixed(3)}), level ${ny.toExponential(3)} lux/pi, ground on screen ${n.ground}`,
+    );
+    assert.ok(Math.abs(n.auto - n.read) < 1e-6, 'the night reading each frame is the reading');
+    assert.ok(Math.abs(Math.log2(1 / ny) - 2 - n.read) < 1e-3, `two stops under the level light ${nl}`);
+    assert.ok(n.first && Math.abs(n.luminance - 1) < 1e-9 && n.intensity > 1e5, 'night vision first, on the lux scale');
+    assert.ok(n.day.extensions === 0 && n.day.metering, 'set(noon) removes night vision and the meter');
     // set() switches a running scene to the picture of one attached fresh, and dispose removes every plugin it added.
     r.switched.ground.forEach((x, i) =>
       assert.ok(Math.abs(x - r.dawn.ground[i]) <= 2, `switched ${r.switched.ground} against ${r.dawn.ground}`),

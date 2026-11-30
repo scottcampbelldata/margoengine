@@ -7,12 +7,16 @@ import { EngineKernel, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { Bloom, PostStack } from "@margoengine/post";
 import { Tonemap, TonemapCurve } from "@margoengine/tonemap";
+import { NightVision } from "@margoengine/tonemap/night";
+
+export const NIGHT_COMPENSATION = -2;
 
 export class PresetScene implements Disposable {
     readonly sky: Sky;
     readonly bloom: Bloom;
     readonly tonemap: Tonemap;
     readonly post: PostStack;
+    readonly nightVision: NightVision;
     static attach(engine: EngineKernel, input: ScenePresetInput, options?: {
         meter?: boolean;
     }): PresetScene;
@@ -41,6 +45,9 @@ export interface ScenePreset {
         readonly temperature: number;
         readonly vignette: number;
     };
+    readonly meter?: {
+        readonly compensation: number;
+    };
 }
 
 export type ScenePresetInput = ScenePresetName | ScenePreset;
@@ -51,7 +58,9 @@ export function meteredExposure(level: readonly [number, number, number]): numbe
 
 export const scenePresetNames: readonly ["noon", "goldenHour", "overcast", "dawn"];
 
-export function sunScene(azimuth: number, elevation: number): ScenePreset;
+export function sunScene(azimuth: number, elevation: number, { nightCompensation }?: {
+    nightCompensation?: number;
+}): ScenePreset;
 
 // Not exported from this entry, but used by the exports above:
 

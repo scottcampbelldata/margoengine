@@ -2706,11 +2706,16 @@ engine.start();
 
 `sunScene(azimuth, elevation)` gives the scene preset for a sun where it is (degrees, as `sunPath` gives them):
 `noon`'s look with the sun 20 degrees up or more, `goldenHour`'s below that, and a moonlit night with the sun below the
-horizon. The night keeps the sun where it is, so the sky draws its stars and moon and the moon lights the scene, under
-`noon`'s fog and a night grade: exposure +2, contrast 1.05, white balance 5600 K (cooler), vignette 0.2, bloom 0.08
-over 1. The sky's moonlight puts moonlit ground about 4.5 stops under noon's at the same grade; the +2 leaves it about
-2.5 stops under, as a day-for-night shot is held, darker and bluer than day but legible (Jensen et al., "Night
-Rendering", 2000; Thompson, Shirley and Ferwerda, JGT 2002). Place the moon with the sky's `night` options
+horizon. The night keeps the sun where it is, so the sky draws its stars and moon and the moon lights the scene. It is
+lit on the lux scale (`intensity: SUN_ILLUMINANCE`, one engine unit a lux), so the moon's measured light and fires' and
+lamps' real light share one scale, and it meters its own light every frame (the preset's `meter`) and exposes
+`nightCompensation` stops from the reading: default `NIGHT_COMPENSATION`, -2, two stops under, the usual day-for-night
+practice (a night exterior is held 1.5 to 2.5 stops under the meter, American Cinematographer Manual, "Day-for-Night";
+ISO 2720 gives the meter). `PresetScene` puts `nightVision` (`NightVision` of `@margoengine/tonemap/night`) first in
+the Tonemap extensions at night, keyed to the scene's real luminance, so the picture is darker, bluer and less
+saturated than day but legible (Jensen et al., "Night Rendering", 2000; Thompson, Shirley and Ferwerda, JGT 2002);
+add your own extensions after it (`[...scene.tonemap.options.extensions, grade]`). The grade is `noon`'s fog with
+contrast 1.05, white balance 5600 K (cooler), vignette 0.2 and bloom 0.08 over 1. Place the moon with the sky's `night` options
 (`moonDirection`, `moonPhase`, `moonLitBySun`), for example from `moonPosition` of `@margoengine/sky/astro`.
 
 ```ts
@@ -2722,6 +2727,7 @@ const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
 const engine = await Engine.create(canvas, {backend: 'webgpu'});
 const sun = sunPath({latitude: degrees(47.5), dayOfYear: 232, hour: 22});
 const scene = PresetScene.attach(engine, sunScene(sun.azimuth.degrees, sun.elevation.degrees)); // a moonlit night
+// One stop under the meter instead of two: sunScene(azimuth, elevation, {nightCompensation: -1}).
 engine.start();
 ```
 

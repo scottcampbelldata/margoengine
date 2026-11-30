@@ -207,6 +207,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   fire's `glowPower` is a share of, was 10^5 lux against the sky's `SUN_ILLUMINANCE` of 108,437 (Janiczek and DeYoung
   1987); it is now the sky's, so fires light 8% less against the sun. Still open: the moon in the scene's units, the
   night dome in cd/m^2, metered night exposure and the kits (plan in lane A's handoff 23).
+  Step 2 landed (manager's ruling 2026-11-30: meter the light there, default two stops under, an option):
+  `sunScene` nights are lit on the lux scale (`intensity: SUN_ILLUMINANCE`), carry `meter: {compensation: -2}`
+  (`nightCompensation` option, `NIGHT_COMPENSATION`) in place of the fixed +2, and `PresetScene` meters them every
+  frame and puts `NightVision` first in the Tonemap's extensions, its luminance `SUN_ILLUMINANCE / intensity` (1 on the
+  lux scale). Measured (night-check scenes, sun 30 degrees down): the reading is the level light less exactly 2 stops.
+  Not right yet: on the lux scale the night dome's own light reads 836 lux/pi on level ground against the moon's 0.2,
+  so until step 4 puts the dome in cd/m^2 the night is lit by its sky. Night shots whose look changes and are judged
+  again after steps 3 to 5: Timber Valley ridge, town and fire-line at hour 22, every `sunScene` night.
 
 ### Fixed 2026-11-30: the fire haze over a front took its fires' infrared watts as sunlight (KB-WEATHER-FIREHAZELUX1, weather and vfx/fire-front)
 
