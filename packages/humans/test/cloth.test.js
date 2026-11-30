@@ -537,6 +537,31 @@ test('a coat whose skin weights bled from the arm onto its waist stays whole as 
   assert.ok(worst < 0.001, `the coat's side moves ${(worst * 1000).toFixed(1)} mm from where clean weights hold it`);
 });
 
+test("a skirt's reach grows from nothing at the hip line, with no step, as a painted max-distance map does (KB-CLOTH-WAIST1)", async () => {
+  // The worn band rides its skin exactly; a row just below it that may stray further than its own drop from the band
+  // sags and swings against a row that cannot move, and tore the old man's coat at its hip line (a step from 0 to 2 cm).
+  const { cloth, physics } = await wear(),
+    w = cloth.garment('Fauld Frieze Wool'),
+    rest = w.body.particlePositions(),
+    hipY = (body.rest.leftUpperLeg[1] + body.rest.rightUpperLeg[1]) / 2;
+  let near = 0,
+    worst = 0;
+  for (let i = 0; i < w.particles; i++) {
+    const drop = hipY - rest[3 * i + 1],
+      reach = w.body.maxDistance(i);
+    // The waist band (over the shoulders the cloth may fall onto the body under it, KB-CLOTH-PUFF1).
+    if (drop <= 0 && drop > -0.1) assert.equal(reach, 0, `above the hip line the coat rides its skin (${drop.toFixed(3)} m up: ${reach})`);
+    else if (drop < 0.03) {
+      near++;
+      worst = Math.max(worst, reach / drop);
+    }
+  }
+  cloth.dispose();
+  physics.dispose();
+  assert.ok(near > 0, `${near} particles lie within 3 cm below the hip line`);
+  assert.ok(worst < 1, `a particle just under the hip line may stray ${worst.toFixed(2)} times its drop`);
+});
+
 /**
  * The overcoat with its hem shut by a disc at the knees, as a Character Creator coat comes (KB-CLOTH-CAP1): three rings
  * and a centre inside the hem ring, each new vertex weighted as the hem vertex at its angle, appended after the coat's.

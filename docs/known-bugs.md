@@ -1981,6 +1981,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   to 1.12 m no longer follow the arm. **Still open:** the hole the side frame shows at the hip line is not this: 443
   drawn edges grow more than 2 cm there, mostly at the right front (y 0.90 to 0.95 m, 252) and left back (0.95, 65),
   where the worn band (reach 0) meets the free skirt as the thighs swing; the skin alone tears none there.
+- **Fixed 2026-11-30 (the second cause): a step in the skirt's reach at the hip line.** The worn band rides its skin
+  (reach 0) and the reach jumped to 2 cm where the skirt's freedom passed 2 percent, about 9 mm under the hip joints: the
+  row below sagged and swung up to 2 cm against a row that could not move. The reach now ramps with the freedom from
+  2 mm (`free * (0.1 + 1.2 * drop)`, the same as before at the free skirt), as a painted max-distance map does (Kim et
+  al. 2012; Unreal's Chaos Cloth max distance); it stays 0 under 2 percent, since a hair of reach there let the cloth
+  fly apart (77,379 drawn edges grew more than 2 cm on the walk). No Character Creator soft-cloth map exists for this
+  coat (the glb has none; the CC export's json holds only collision capsules); `GarmentSource.maxDistance` takes one.
+  Regression: "a skirt's reach grows from nothing at the hip line, with no step" (a particle just under the hip line
+  could stray 2.2 times its drop; under 1 now). Walk at 1.2 s: 443 drawn edges over 2 cm to 272 (the right front's
+  168 at 0.90 m gone). Side effect, measured: KB-SKIN-SKIRT1's seated back hem goes from z -0.045 to -0.040 (wants
+  under -0.05; already failing on main, KB-CLOTH-SEATFLAP1).
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,

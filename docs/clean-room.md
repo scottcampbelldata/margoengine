@@ -13382,6 +13382,8 @@ weights continuous across the mesh where the paper's harmonic solve would smooth
 - R. Abdrashitov, K. Raichstat, J. Monsen and D. Hill, "Robust Skin Weights Transfer via Weight Inpainting", SIGGRAPH
   Asia 2023 Technical Communications (the garment weight problem a free skirt sidesteps; the reliability test and fill
   of `limbWeights`).
+- Epic Games, "Clothing Tool in Unreal Engine" (documentation: Max Distance, how far a painted cloth point may move from
+  its skinned position, and the backstop). https://dev.epicgames.com/documentation/en-us/unreal-engine/clothing-tool-in-unreal-engine
   https://doi.org/10.1145/3610543.3626180
 - S. Luible, Study of mechanical properties in the simulation of 3D garments, PhD thesis, University of Geneva 2008 (the
   measured fabrics of `FABRICS`).

@@ -1107,17 +1107,16 @@ export class GarmentCloth {
         // Where a skirt is worn (shoulders, chest, sleeves, waist) the cloth rides its skin exactly: a give there fought
         // the self contact of flaps the garment was modelled lying within a thickness of each other (a double-breasted
         // front, a pocket), and the fight threw the cloth off. Below the hip joints it hangs free, its reach growing with
-        // the drop so the hem can swing over a thigh raised 90 degrees. A close garment gives 1 cm about its skin and
-        // never sinks 2 mm into it.
+        // the drop so the hem can swing over a thigh raised 90 degrees. The reach ramps from 0 at the hip joints with the
+        // skirt's freedom, 10 cm down, as a painted max-distance map does (Kim et al. 2012; Unreal's Chaos Cloth max
+        // distance): a step from 0 to 2 cm there let the row under the worn band sag and swing 2 cm against a row that
+        // could not move, and the walk's thighs tore the coat at its hip line (KB-CLOTH-WAIST1). It stays 0 where the
+        // freedom is under 2 percent (2 mm of reach and less): a particle given a hair of reach is no longer held, and on the
+        // old man's walk his coat's cloth flew apart (77,379 drawn edges grew more than 2 cm). A close garment gives 1 cm
+        // about its skin and never sinks 2 mm into it.
         maxDistance[s] =
           given ??
-          (fit === 'skirt'
-            ? free < 0.02
-              ? 0
-              : 0.02 + free * (0.08 + 1.2 * Math.max(0, drop))
-            : fit === 'skin'
-              ? 0
-              : 0.01);
+          (fit === 'skirt' ? (free < 0.02 ? 0 : free * (0.1 + 1.2 * Math.max(0, drop))) : fit === 'skin' ? 0 : 0.01);
         backstop[s] = free > 0.5 ? Infinity : 0.002;
         if (layer >= 1 && fit !== 'skin' && given === undefined) bodyRings[s] = 1;
       }
