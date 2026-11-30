@@ -5713,7 +5713,10 @@ outflow with clean water at the same rate. It defaults to zero for a closed pool
 `oilSolute(spill, solute)` reports dissolved and biodegraded mass in kg and includes `flushed`
 when the pool has through-flow. Dissolved oil counts in `budget.water`. Add `biodegradedMass` and
 `flushedOilMass` to the water, surface and bed terms for the full release balance. The model describes a
-fixed release with optional emulsification. Bulk evaporation and droplet dispersion use separate oil models.
+fixed release with optional emulsification. A constituent may also set `oilAirTransferVelocity`, the effective
+oil-side velocity to clean air in m/s. It defaults to zero. Both interfaces use the same exchange area.
+`oilSolute` then includes `evaporated` and `evaporatedMass` includes the constituent vapour. Include this mass in
+the release balance when using air transfer. Bulk evaporation and droplet dispersion use separate oil models.
 
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
@@ -5726,12 +5729,15 @@ const world = new PhysicsWorld().add(slick, {
     dissolution: {
       waterVolume: 0.5,
       waterFlowRate: 0.00005,
-      solutes: [{ massFraction: 0.05, oilWaterPartition: 100, transferVelocity: 1e-5, biodegradationHalfLife: 3600 }],
+      solutes: [{
+        massFraction: 0.05, oilWaterPartition: 100, transferVelocity: 1e-5,
+        biodegradationHalfLife: 3600, oilAirTransferVelocity: 1e-7,
+      }],
     },
   }],
 });
 world.advance(600);
-console.log(slick.oilSolute(0, 0)!.dissolved > 0, slick.flushedOilMass > 0); // true true
+console.log(slick.oilSolute(0, 0)!.dissolved > 0, slick.flushedOilMass > 0, slick.evaporatedMass > 0); // true true true
 ```
 
 Set `verticalDiffusivityProfile` to use different mixing rates at different depths. Supply at least two depths in

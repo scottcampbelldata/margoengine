@@ -1261,7 +1261,7 @@ export class TracerSolver implements Solver<TracerParams> {
             ? fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge)
             : 0;
         const transfer = advanceOilDissolution(spill.dissolution, solutes, areaTime, age - priorAge);
-        const withdrawn = transfer.dissolved + transfer.biodegraded + transfer.flushed;
+        const withdrawn = transfer.dissolved + transfer.biodegraded + transfer.flushed + transfer.evaporated;
         book[1]! += transfer.dissolved;
         book[2]! -= withdrawn;
         remaining = Math.max(0, this.oilSurfaceMass(spill, words) - withdrawn);
@@ -1999,41 +1999,41 @@ export class TracerSolver implements Solver<TracerParams> {
   /** Cumulative oil vapour, kg. Included in `budget.released` and excluded from the liquid and bed terms. */
   get evaporatedMass(): number {
     this.requireAccepted();
-    if (!this.spillVapour) return 0;
+    const constituentVapour = this.sumOilSoluteLoss('vapourOffset');
+    if (!this.spillVapour) return constituentVapour;
     const vapour = regionWords(this.host.memory, this.spillVapour) as Float64Array;
-    return vapour.reduce((total, mass) => total + mass, 0);
+    return vapour.reduce((total, mass) => total + mass, constituentVapour);
   }
 
   /** Cumulative biodegraded oil, kg. Included in `budget.released` and excluded from the liquid and bed terms. */
   get biodegradedMass(): number {
     this.requireAccepted();
     const decay = this.aqueousDecay;
-    let total = decay ? (regionWords(this.host.memory, decay.ledger) as Float64Array)[0]! : 0;
-    if (!this.spillSolutes) return total;
-    const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
-    for (const { dissolution } of this.oilSpills) {
-      if (!dissolution) continue;
-      for (let i = 0; i < dissolution.solutes.length; i++)
-        total += solutes[dissolution.first + dissolution.stride * i + 1]!;
-    }
-    return total;
+    const submerged = decay ? (regionWords(this.host.memory, decay.ledger) as Float64Array)[0]! : 0;
+    return this.sumOilSoluteLoss('biodegraded', submerged);
   }
 
   /** Cumulative dissolved oil carried out of all flow-through pools, kg. Included in `budget.released` only. */
   get flushedOilMass(): number {
     this.requireAccepted();
-    if (!this.spillSolutes) return 0;
+    return this.sumOilSoluteLoss('flushOffset');
+  }
+
+  private sumOilSoluteLoss(kind: 'biodegraded' | 'flushOffset' | 'vapourOffset', initial = 0): number {
+    if (!this.spillSolutes) return initial;
     const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
-    let total = 0;
+    let total = initial;
     for (const { dissolution } of this.oilSpills) {
-      if (dissolution?.stride !== 3) continue;
+      if (!dissolution) continue;
+      const offset = kind === 'biodegraded' ? 1 : dissolution[kind];
+      if (!offset) continue;
       for (let i = 0; i < dissolution.solutes.length; i++)
-        total += solutes[dissolution.first + dissolution.stride * i + 2]!;
+        total += solutes[dissolution.first + dissolution.stride * i + offset]!;
     }
     return total;
   }
 
-  /** Dissolved, biodegraded and flushed oil by spill and solute index. Dissolved mass is included in `budget.water`. */
+  /** Oil mass by spill, constituent and pathway. Dissolved mass is included in `budget.water`. */
   oilSolute(index: number, solute: number): TracerOilSoluteMass | undefined {
     this.requireAccepted();
     const dissolution = this.oilSpills[index]?.dissolution;
@@ -2041,7 +2041,8 @@ export class TracerSolver implements Solver<TracerParams> {
     const solutes = regionWords(this.host.memory, this.spillSolutes) as Float64Array;
     const first = dissolution.first + dissolution.stride * solute;
     const mass: TracerOilSoluteMass = { dissolved: solutes[first]!, biodegraded: solutes[first + 1]! };
-    if (dissolution.stride === 3) mass.flushed = solutes[first + 2]!;
+    if (dissolution.flushOffset) mass.flushed = solutes[first + dissolution.flushOffset]!;
+    if (dissolution.vapourOffset) mass.evaporated = solutes[first + dissolution.vapourOffset]!;
     return mass;
   }
 

@@ -33,10 +33,13 @@ const scenarios = [
   ['flow-through, warmer partition', modelArea, 6900, chamberTransfer, waterFlowRate],
   ['flow-through, whole tank area', fullTank, 5570, chamberTransfer, waterFlowRate],
   ['flow-through, pond transfer rate', modelArea, 5570, 2.36e-6, waterFlowRate],
+  // Tables 5-18 and 5-24 give overall oil-side transfer at 3 and 21 °C in the separate chamber.
+  ['flow-through with air loss, 3 °C chamber rate', modelArea, 5570, chamberTransfer, waterFlowRate, 9.807e-6 / 3600],
+  ['flow-through with air loss, 21 °C chamber rate', modelArea, 6900, chamberTransfer, waterFlowRate, 4.474e-5 / 3600],
 ];
 const sampleSeconds = 900;
 const concentrationScale = 1e6 / waterVolume;
-for (const [label, transferArea, oilWaterPartition, transferVelocity, rate] of scenarios) {
+for (const [label, transferArea, oilWaterPartition, transferVelocity, rate, oilAirTransferVelocity = 0] of scenarios) {
   const tracer = new TracerSolver();
   new PhysicsWorld().add(tracer, {
     capacity: 2,
@@ -53,7 +56,7 @@ for (const [label, transferArea, oilWaterPartition, transferVelocity, rate] of s
           waterVolume,
           waterFlowRate: rate,
           transferArea,
-          solutes: [{ massFraction, oilWaterPartition, transferVelocity }],
+          solutes: [{ massFraction, oilWaterPartition, transferVelocity, oilAirTransferVelocity }],
         },
       },
     ],
@@ -63,7 +66,8 @@ for (const [label, transferArea, oilWaterPartition, transferVelocity, rate] of s
     // Use the solver's exact reservoir step directly. The field and coefficients are constant.
     for (; context.tick < (hour * 3600) / sampleSeconds; context.tick++) tracer.step(context, sampleSeconds);
     const { released, water, surface, bed } = tracer.budget;
-    assert.ok(Math.abs(released - (water + surface + bed + tracer.flushedOilMass)) <= 64 * Number.EPSILON * released);
+    const total = water + surface + bed + tracer.flushedOilMass + tracer.evaporatedMass;
+    assert.ok(Math.abs(released - total) <= 64 * Number.EPSILON * released);
     const predicted = tracer.oilSolute(0, 0).dissolved * concentrationScale;
     return { hour, measured, scatter, predicted };
   });

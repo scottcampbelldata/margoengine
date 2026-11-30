@@ -17240,6 +17240,12 @@
     {
       "date": "2026-11-29",
       "commit": "HEAD",
+      "reason": "SEA-15 simultaneous oil-air and oil-water exchange moves physics/tracers from 28,620 B to 29,095 B gzip. The ceiling rises from 29,052 B to 29,968 B with three percent headroom. The reservoirs and gas, outflow and biodegradation ledgers advance through one exact step. A separate entry would need to expose the same inventories and coordinate two steps for one component. Core and stage receive no bytes.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
       "reason": "scenes/fauld-blast 18,340 to 19,386 B gzip budget: the Fauld dustfall grids regenerated with every crater-dust parcel in the air in time (the airborne interval fix): sand on 588 cells and silt on 624 where the old silt grid had 15, so the data compresses less; a split would only move the same bytes. Core and stage unchanged.",
       "grew": 1
     },
@@ -18223,7 +18229,7 @@
     "@margoengine/physics/thermal": 9977,
     "@margoengine/physics/thin-film": 18799,
     "@margoengine/physics/tissue": 3812,
-    "@margoengine/physics/tracers": 29052,
+    "@margoengine/physics/tracers": 29968,
     "@margoengine/physics/tsunami": 9164,
     "@margoengine/physics/turbomachinery": 3843,
     "@margoengine/physics/underwater": 8242,

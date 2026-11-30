@@ -230,6 +230,7 @@ export interface TracerOilSolute {
     massFraction: number;
     oilWaterPartition: number;
     transferVelocity: number;
+    oilAirTransferVelocity?: number;
     biodegradationHalfLife?: number;
 }
 
@@ -237,6 +238,7 @@ export interface TracerOilSoluteMass {
     dissolved: number;
     biodegraded: number;
     flushed?: number;
+    evaporated?: number;
 }
 
 export interface TracerOilSpill {
