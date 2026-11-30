@@ -37,6 +37,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   graph), stationary and blind to the sea, so the cover holds (9.31% to 9.50% in the close view). After: 0.00% darker,
   edge share 0.372.
   Regression: `packages/water/test/sea-foam-discs.browser.mjs`.
+
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
 - **Repro:** `penumbraPlants` on the timber-valley town-street `early` and `mid` stills (`tools/shot/cli.mjs
