@@ -11086,6 +11086,15 @@ percent with the edges and 15.0 without (the lights give 19 on level soil); head
 blurred 9-pixel shadow strips to their sharp value. Missing: the same inset for `grain` in the penumbra band, whose
 one-pixel interior may be too thin at 1080p (KB-LOOK-TV-PENUMBRA2).
 
+**LOD fade band split (KB-BIOMES-RINGPOP1, 2026-11-29).** A fading `Scatter` ring (`lodFade` over 0, different meshes
+in adjacent rings) draws its opaque part in two shares: a compute pass after the cull lists the ring's slots whose
+`rotation.w` marks them fading (the cull's band copies), the colour pass draws the ring with a stage that has no dither
+and no `discard` (band instances get a clip position outside the volume) and then only the listed slots, read through
+the list, with the dithered stage. The picture is unchanged (the GPU LOD test's complementary-mask pixel counts hold);
+the discard, which costs late depth on every fragment, is paid by the band alone. Evidence: work counts at the biome
+cameras (16,108 to 20 and 26,355 to 136 instances through the discarding stage). Missing: the ms figure on a quiet
+machine; covered rings, captures, veils and the WebGL2 compat route still use one dithered stage.
+
 **Plants in the masks (KB-LOOK-MASKOCCLUDE1, 2026-11-26).** A lit `Scatter` (`@margoengine/scatter`, the `material`
 option) is a capture model: `setCapture`/`draw(c, 'capture')` draw this frame's three LOD rings (the main camera's culled
 set, as `drawShadow`) into the hook's pass with the colour pass's own lit stage (vertex, wind, LOD dither, blade normal,

@@ -419,17 +419,29 @@ test('the LOD dither discard is compiled only when instances can fade', () => {
     const effect = new Scatter(geometry, { count: 64, ...options });
     h.engine.use(effect);
     h.engine.frameGraph.execute(h.context);
-    const pipeline = h.pipelines.find((p) => p.fragment);
+    const pipelines = h.pipelines.filter((p) => p.fragment);
     effect.dispose();
-    return pipeline;
+    return Object.assign(pipelines[0], { all: pipelines });
   };
   const discard = 'if(!lodVisible(i.clip.xy,i.lodFade)){discard;}';
   for (const lit of [false, true]) {
     const material = () => (lit ? { material: new PbrMaterial({ doubleSided: false }) } : {}),
-      fading = build([near, middle, far], material());
-    assert.ok(fading.vertex.module.code.includes(discard), `${lit}: three meshes and the default fade keep the dither`);
-    assert.equal(fading.fragment.constants, undefined, `${lit}: the fading pipeline is unchanged`);
-    assert.equal(fading.primitive, undefined);
+      fading = build([near, middle, far], material()).all;
+    // KB-BIOMES-RINGPOP1: a fading ring draws in two shares. The instances outside the fade band draw first with no
+    // dither and no discard (a band instance's vertices go outside the clip volume there); then only the band's, read
+    // through this frame's slot list, with the dither.
+    assert.equal(fading.length, 2, `${lit}: one undithered and one band pipeline`);
+    const [solid, band] = fading.map((p) => p.vertex.module.code);
+    // No dither discard (a lit stage keeps core's back-face test, as every fading pipeline did).
+    assert.doesNotMatch(solid, /lodVisible|lodFade|bayer/, `${lit}: the undithered share has no dither`);
+    if (!lit) assert.doesNotMatch(solid, /discard/, 'the unlit undithered share has no discard');
+    assert.ok(solid.includes('if(data.rotation.w!=0.0){var hidden:Output;'), `${lit}: it leaves the band out`);
+    assert.ok(band.includes(discard), `${lit}: the band share keeps the dither`);
+    assert.ok(band.includes('let data=instances[bandList[index]];'), `${lit}: the band reads its slot list`);
+    for (const p of fading) {
+      assert.equal(p.fragment.constants, undefined, `${lit}: the fading pipelines keep core's C`);
+      assert.equal(p.primitive, undefined);
+    }
     for (const [geometry, options, why] of [
       [[near, middle, far], { lodFade: 0 }, 'lodFade 0'],
       [near, {}, 'one shared mesh'],

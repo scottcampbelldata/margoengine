@@ -233,7 +233,8 @@ engine.start();
 
 Each tree, palm, birch, acacia and shrub part draws `@margoengine/procedural`'s `detail` 2, 1 and 0 meshes in its
 three LOD rings (150, 400 and 1,000 m for canopy trees, 15, 40 and 100 percent of `nearRadius` for the rest, 45, 120 and 300 m by default; a broadleaf canopy goes from
-5,520 to 2,940 to 400 triangles), switched hard: a dithered fade between them cost 1.2 to 5.6 ms a frame with shadows.
+5,520 to 2,940 to 400 triangles), cross-faded over scatter's default 2 m band (KB-BIOMES-RINGPOP1); scatter draws only the band's instances with the
+dithered stage (at camera 02, 136 of 26,355 ring instances).
 Rocks, cacti and snags have one mesh. Every part takes scatter's `variation` from a hash of its position, so no two
 trees share a colour: leaves `{ hue: 0.06, value: 0.15 }` with `clusters: 0.6` (canopies shade as clumps about 0.6 m
 across), bark and stone `{ hue: 0.02, value: 0.1 }`. Broadleaf, birch, palm and conifer each have their own green. At the
@@ -250,7 +251,7 @@ const engine = await Engine.create(document.querySelector('canvas')!, { backend:
 const levels = ([2, 1, 0] as const).map((detail) => generateTreeMesh('broadleaf', { detail })); // near, middle, far
 const rings = (part: 'trunk' | 'canopy') =>
   levels.map((t) => new Geometry(t[part].positions, t[part].normals, t[part].indices)) as [Geometry, Geometry, Geometry];
-const look = { bounds: [-2048, -2048, 2048, 2048], lod: [150, 400, 1000], lodFade: 0 } as const;
+const look = { bounds: [-2048, -2048, 2048, 2048], lod: [150, 400, 1000] } as const;
 const trunks = ScatterTiles.attach(engine, rings('trunk'), {
   ...look,
   material: new PbrMaterial({ color: [0.22, 0.14, 0.08], roughness: 0.85 }),

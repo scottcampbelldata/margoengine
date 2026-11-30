@@ -4543,22 +4543,27 @@ both registry mirrors and the snapshot fingerprint.
   check needs 30). The camera looks down an open, sunlit track with the sun behind it, so every trunk's shadow falls
   away from the lens behind its own tree, and no rock, building or terrain shadow is in frame. So the shot has no
   usable umbra; the check stays as it is and still reports "not run" with its count. Decision for the manager.
-- **Blowup mid shimmerMoving, a near conifer switching rings (traced 2026-11-29, open, KB-BIOMES-RINGPOP1):**
-  045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5; 2,281 to
-  11,987 off px): a tree about 17 m off (x 751 to 848, rows 719 to 923) draws as the middle ring in `mid` and the near
-  ring in `mid.next`. The column foliage changes each crown's fitted sprays, so `ConiferLevels.shoot` (the near ring's
-  screen-space end, scatter `lodSize`) moves: Douglas-fir 0.0245 to 0.0242 m, larch 0.0220 to 0.0210, grand fir 0.0305
-  to 0.0395. Proof: the landed build with each species' `shoot` scaled back to the parent's value reads 0.146 percent
-  (2,241 off px), the parent's figure. The defect is older than 045f7e0a41: biomes draws its object rings with a hard
-  switch (`lodFade: 0`, objects.ts), so any tree its ring end crosses while the camera moves changes mesh in one frame.
-  045f7e0a41 only moved one boundary onto the probe's two frames. A dithered cross-fade is in scatter already
-  (`lodFade`, screen-door after Mulder, Groen and van Wijk, "Pixel masks for screen-door transparency", IEEE
-  Visualization 1998; the blend problem: Giegl and Wimmer, "Unpopping: Solving the Image-Space Blend Problem for Smooth
-  Discrete LOD Transitions", Computer Graphics Forum 26(1), 2007), but biomes turned it off because it cost 1.2 ms at
-  shot 01 and 5.6 ms at shot 02 with shadows on the A6000 against a 0.5 ms limit (`packages/biomes/tests/objects.test.js`):
-  the fade's `discard` goes into every instance's pipeline, colour and shadow. Fix to decide: a scatter split that
-  draws only the instances inside the fade band with the `discard` pipeline (the rest keep early depth and back-face
-  culling), or a budget change (Scott's). Reverting 045f7e0a41 would hide this pop from the probe, not remove it.
+- **Blowup mid shimmerMoving, a near conifer switching rings (fixed 2026-11-29, KB-BIOMES-RINGPOP1):**
+  045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5): a tree
+  about 17 m off drew as the middle ring in `mid` and the near ring in `mid.next`, because biomes drew its object rings
+  with a hard switch (`lodFade: 0`, objects.ts) and the column foliage moved `ConiferLevels.shoot` (the near ring's
+  screen-space end) onto the probe's two frames. The hard switch was there because scatter's dithered cross-fade
+  (screen-door after Mulder, Groen and van Wijk, "Pixel masks for screen-door transparency", IEEE Visualization 1998;
+  Giegl and Wimmer, "Unpopping", Computer Graphics Forum 26(1), 2007) put its `discard` into every instance's colour
+  stage (1.2 to 5.6 ms a frame on the A6000, limit 0.5). Fix (Scott's ruling via the manager: no revert, no budget
+  raise): scatter splits each fading opaque ring. A compute pass lists, per ring, the instances the cull marked as
+  fading; the colour pass draws the rest with a stage that has no dither and no `discard` (band instances go outside
+  the clip volume there) and the listed ones with the dithered stage (`splitsFade`, `bandLists`, `bandCommands`).
+  Biomes object rings now fade over scatter's default band. Blowup mid `shimmerMoving` reads 0.144 (early 0.093).
+  Work count, cameras 01 and 02 of `packages/biomes/tests/objects-frame-check.html` with shadows (44 meshes): instances
+  through the discarding stage went from 16,108 (1.48 M triangles) to 20 (10,460) at 01, and from 26,355 (5.35 M) to
+  136 (79,652) at 02. The split's extra work is those band instances' collapsed vertices and one list thread per ring
+  slot (about 0.7 M early-out threads a frame). The ms figure against the 0.5 ms budget waits for a quiet machine:
+  the paired A/B on 2026-11-29 ran under a concurrent render (the hard-switch baseline itself went from 14 to 161 ms
+  between rounds), so it is on the busy-retest list. Covered rings, captures, veils and the WebGL2 compat route keep
+  the one dithered stage. Regressions: `packages/scatter/test/scatter.test.js` ("the LOD dither discard is compiled
+  only when instances can fade"), `packages/scatter/test/lod.browser.mjs` (band counts and slot list),
+  `packages/biomes/tests/objects.test.js`.
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.

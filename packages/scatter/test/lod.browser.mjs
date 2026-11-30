@@ -117,6 +117,16 @@ try {
             'Unexpected LOD counts at ' + distance + ': ' + counts,
           );
           const active = expected.flatMap((count, i) => (count ? [i] : []));
+          // KB-BIOMES-RINGPOP1: only the fading instances are in the band draws (the dithered stage); outside the
+          // band no instance draws there, so the ring's stage has no discard to pay for.
+          const band = new Uint32Array(await read(effect.bandCommands())),
+            banded = [band[1], band[6], band[11]];
+          check(
+            banded.every((count, i) => count === (active.length === 2 ? expected[i] : 0)),
+            'Unexpected band counts at ' + distance + ': ' + banded,
+          );
+          for (const ring of active.length === 2 ? active : [])
+            check(new Uint32Array(await read(effect.band.lists))[effect.band.offsets[ring]] === 0, 'Band list slot');
           for (const ring of active) {
             const instance = new Float32Array(await read(effect.instances[ring]));
             check(instance.slice(0, 6).every(Number.isFinite), 'Invalid placement or rotation');

@@ -100,6 +100,8 @@ export class Scatter implements EnginePlugin {
     onDispose(callback: () => void): () => void;
     draw(c: ScatterPassContext, mode: 'capture', color?: GPUTextureView, depth?: GPUTextureView): void;
     protected coverRing(_ring: number): 'opaque' | 'cover' | 'split';
+    protected splitsFade(): boolean;
+    protected bandCommands(): GPUBuffer | undefined;
     protected colourInstances(): GPUBuffer[];
     protected colourCommands(): GPUBuffer;
     protected drawsRing(_ring: number): boolean;

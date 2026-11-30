@@ -133,11 +133,12 @@ test('each tree, shrub and rock part gets its LOD mesh chain, per-instance tint 
   // its facets along the outline): 2,880, 720 and 180 triangles in the near, middle and far rings.
   const rock = byMesh.get('rock')[0];
   assert.deepEqual(triangles(rock), [2880, 720, 180]);
-  // Rings at 150, 400 and 1,000 m for canopy trees (45, 120 and 300 m for the rest), switched hard: a dithered fade
-  // between the meshes cost 1.2 ms at shot 01 and 5.6 ms at shot 02 with shadows on the A6000 (limit 0.5 ms).
+  // Rings at 150, 400 and 1,000 m for canopy trees (45, 120 and 300 m for the rest), cross-faded over scatter's default
+  // band (KB-BIOMES-RINGPOP1: a hard switch, lodFade 0, changed a near tree's mesh in one frame). The fade once cost
+  // 1.2 to 5.6 ms a frame because every instance drew with the dither's discard; scatter now draws only the band's.
   assert.deepEqual(broadleaf.trunk.options.lod, [150, 400, 1000]);
   assert.deepEqual(rock.options.lod, [45, 120, 300]);
-  for (const part of parts) assert.equal(part.options.lodFade, 0);
+  for (const part of parts) assert.equal(part.options.lodFade, undefined);
   // Foliage tints and shades as leaf clusters; bark and stone vary a little and stay smooth.
   for (const part of [broadleaf.canopy, birch.canopy, conifer.canopy, byMesh.get('shrub')[1]]) {
     assert.deepEqual(part.options.variation, { hue: 0.06, value: 0.15 });

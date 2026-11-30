@@ -88,7 +88,10 @@ declare const GPUBufferUsage: {
 declare const GPUTextureUsage: { TEXTURE_BINDING: number; COPY_DST: number };
 type ScatterPassContext = Extract<PassContext, { backend: 'webgpu' }>;
 /** One draw of the colour pass: an LOD ring and the stage it draws with. */
-type ScatterHeldDraw = [number, { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup }];
+type ScatterHeldDraw = [
+  number,
+  { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup; band?: boolean },
+];
 const heightFormats = ['r32float', 'r16float', 'rgba32float', 'rgba16float', 'r8unorm'];
 import type { ScatterVelocityParts, ScatterClumps, ScatterClearing, ScatterOptions } from './options.js';
 export type {
@@ -260,6 +263,45 @@ struct Cull {light:array<mat4x4f,4>,lists:vec4u,size:vec4f}
   if(k==6u){lists[c*u.lists.w+u.lists[ring]+atomicAdd(&commands[(c*3u+ring)*5u+1u],1u)]=i;}
  }
 }`;
+// The fade band split (KB-BIOMES-RINGPOP1): per LOD ring, the slots of this frame's instances that cross-fade into the
+// next ring (rotation.w set by the cull), so only those draw with the dithered, discarding stage and every other
+// instance keeps a stage with no discard (its depth test stays early). u.lists: each ring's offset in the list buffer.
+const bandListCode = `
+struct Band {lists:vec4u}
+@group(0) @binding(0) var<uniform> u:Band;
+@group(0) @binding(1) var<storage,read> counts:array<u32,15>;
+@group(0) @binding(2) var<storage,read> near:array<vec4f>;
+@group(0) @binding(3) var<storage,read> middle:array<vec4f>;
+@group(0) @binding(4) var<storage,read> far:array<vec4f>;
+@group(0) @binding(5) var<storage,read_write> lists:array<u32>;
+@group(0) @binding(6) var<storage,read_write> commands:array<atomic<u32>,15>;
+@compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id:vec3u){
+ let ring=id.y;let i=id.x;if(i>=counts[ring*5u+1u]){return;}
+ var r:vec4f;if(ring==0u){r=near[i*2u+1u];}else if(ring==1u){r=middle[i*2u+1u];}else{r=far[i*2u+1u];}
+ if(r.w!=0.0){lists[u.lists[ring]+atomicAdd(&commands[ring*5u+1u],1u)]=i;}
+}`;
+/** The binding of the fade band's slot list in a ring group (after the instances, material, count and pose entries). */
+const BAND_BINDING = 15;
+/**
+ * A colour stage's share of a fading ring: 'all' every instance with the dither (the compat route, covered parts and
+ * captures), 'solid' the instances outside the fade band with no dither and no discard (a band instance's vertices
+ * land outside the clip volume), 'band' only the band's instances, read through the ring's slot list, dithered.
+ */
+type FadeShare = 'all' | 'solid' | 'band';
+function fadeShare(code: string, share: FadeShare, group: number): string {
+  if (share === 'all') return code;
+  const read = 'let data=instances[index];';
+  if (code.split(read).length !== 2)
+    throw new MargoError('unsupported', 'Scatter fade band needs the instance read it was written for');
+  return share === 'solid'
+    ? code.replace(read, read + 'if(data.rotation.w!=0.0){var hidden:Output;hidden.clip=vec4f(0,0,-1,1);return hidden;}')
+    : code
+        .replace(read, 'let data=instances[bandList[index]];')
+        .replace(
+          '@vertex fn vertex',
+          `@group(${group}) @binding(${BAND_BINDING}) var<storage,read> bandList:array<u32>;\n@vertex fn vertex`,
+        );
+}
 /** The depth-only pipeline of a shadow vertex shader (24-byte core vertices). */
 function shadowDepth(d: GPUDevice, code: string, uvs = false): GPURenderPipeline {
   const module = d.createShaderModule({ code });
@@ -584,6 +626,22 @@ export class Scatter implements EnginePlugin {
    * Per-cascade culling (`prepareShadow`): the ring buffers and cascade count its lists were made for, the lists and
    * indirect draws (none when too large to bind), the draw bind groups, and the frame's encoder once it culled.
    */
+  /**
+   * The fade band split (`bandLists`): the colour ring buffers its lists were made for, each ring's slot list (256-byte
+   * aligned ranges of one buffer), the band's indirect draws, the pass's uniform, pipeline and bind group.
+   */
+  private band?: {
+    rings: GPUBuffer[];
+    counts: GPUBuffer;
+    lists: GPUBuffer;
+    commands: GPUBuffer;
+    uniform: GPUBuffer;
+    offsets: number[];
+    sizes: number[];
+    group: GPUBindGroup;
+    threads: number;
+  };
+  private bandPipeline?: GPUComputePipeline;
   private cascadeCull?: {
     rings: GPUBuffer[];
     cascades: number;
@@ -1439,7 +1497,8 @@ export class Scatter implements EnginePlugin {
     depth = false,
     veil?: GPUTextureFormat,
     soft = false,
-  ): { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup } | undefined {
+    share: FadeShare = 'all',
+  ): { pipeline: GPURenderPipeline; groups: GPUBindGroup[]; lighting?: GPUBindGroup; band?: boolean } | undefined {
     const cover = part === 'cover' || part === 'tip',
       count = c.descriptor.multisample?.count ?? 1,
       state = coverState(cover, depth, !!veil, count),
@@ -1449,10 +1508,11 @@ export class Scatter implements EnginePlugin {
         (part === 'opaque' ? '' : ':' + part) +
         (depth ? ':depth' : '') +
         (veil ? ':veil:' + veil : '') +
-        (soft ? ':soft' : '');
+        (soft ? ':soft' : '') +
+        (share === 'all' ? '' : ':' + share);
     let pipeline = this.pipelines.get(id);
     if (!pipeline) {
-      const code = this.stageCode(c, lit, part, depth, undefined, soft);
+      const code = this.stageCode(c, lit, part, depth, undefined, soft, share);
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
       pipeline = c.device.createRenderPipeline({
@@ -1481,7 +1541,7 @@ export class Scatter implements EnginePlugin {
       this.pipelines.set(id, pipeline);
     }
     let groups = this.renderGroups.get(pipeline);
-    if (!groups) this.renderGroups.set(pipeline, (groups = this.ringGroups(c, pipeline, lit)));
+    if (!groups) this.renderGroups.set(pipeline, (groups = this.ringGroups(c, pipeline, lit, share === 'band')));
     let lighting = this.pbrGroups.get(pipeline);
     if (lit && !lighting) {
       lighting = c.device.createBindGroup({
@@ -1490,7 +1550,7 @@ export class Scatter implements EnginePlugin {
       });
       this.pbrGroups.set(pipeline, lighting);
     }
-    return { pipeline: pipeline!, groups, lighting };
+    return { pipeline: pipeline!, groups, lighting, ...(share === 'band' ? { band: true } : {}) };
   }
   /** The vertex state of every colour and capture stage: positions, normals and, with `textures`, uvs. */
   private vertexState(module: GPUShaderModule): GPUVertexState {
@@ -1510,17 +1570,16 @@ export class Scatter implements EnginePlugin {
     };
   }
   /** One instance group per LOD ring for `pipeline`: the ring's instances, the material, the route's count, the pose. */
-  private ringGroups(c: ScatterPassContext, pipeline: GPURenderPipeline, lit: boolean): GPUBindGroup[] {
+  private ringGroups(c: ScatterPassContext, pipeline: GPURenderPipeline, lit: boolean, band = false): GPUBindGroup[] {
     return this.colourInstances().map((buffer, ring) => {
-      const count = this.route ? [this.route.ringCount(ring)] : [];
-      return lit
-        ? c.device.createBindGroup({
-            layout: pipeline.getBindGroupLayout(1),
-            entries: [{ buffer }, { buffer: this.materialUniform! }, ...count, ...this.poseEntries()].map(
-              (resource, binding) => ({ binding, resource }),
-            ),
-          })
-        : group(c.device, pipeline, [{ buffer: this.uniform! }, { buffer }, ...count, ...this.poseEntries()]);
+      const count = this.route ? [this.route.ringCount(ring)] : [],
+        resources: GPUBindingResource[] = lit
+          ? [{ buffer }, { buffer: this.materialUniform! }, ...count, ...this.poseEntries()]
+          : [{ buffer: this.uniform! }, { buffer }, ...count, ...this.poseEntries()],
+        entries: GPUBindGroupEntry[] = resources.map((resource, binding) => ({ binding, resource }));
+      // The band's stage reads the ring's instances through this frame's slot list (see `bandLists`).
+      if (band) entries.push({ binding: BAND_BINDING, resource: this.bandRange(ring) });
+      return c.device.createBindGroup({ layout: pipeline.getBindGroupLayout(lit ? 1 : 0), entries });
     });
   }
   /**
@@ -1535,14 +1594,17 @@ export class Scatter implements EnginePlugin {
     depth: boolean,
     declarations?: string,
     soft = false,
+    share: FadeShare = 'all',
   ): string | undefined {
-    const cover = part === 'cover' || part === 'tip';
+    const cover = part === 'cover' || part === 'tip',
+      // The band split's solid share draws like a Scatter without the fade: no fade varying, mask or discard.
+      fade = this.fade && share !== 'solid';
     {
       const blades = this.values[78] > 0,
         clusters = this.values[75] > 0,
         translucent = blades && this.translucency > 0,
-        vertex = pbrVertex(this.fade, blades, this.looks(), clusters, translucent);
-      let code = !lit ? (this.fade ? renderCode : solidCode) : c.shader.replace(/struct Input \{[^}]+\}/, '');
+        vertex = pbrVertex(fade, blades, this.looks(), clusters, translucent);
+      let code = !lit ? (fade ? renderCode : solidCode) : c.shader.replace(/struct Input \{[^}]+\}/, '');
       if (lit) {
         // After core's varyings and any a patch added to its Output (terrain's mesh id): 4 and 5 on a plain shader.
         const at = freeLocation(/struct Output \{[^}]+\}/.exec(code)?.[0] ?? '');
@@ -1550,7 +1612,7 @@ export class Scatter implements EnginePlugin {
           .replace(
             '@location(3) material:vec4f',
             '@location(3) material:vec4f' +
-              (this.fade ? `,@location(${at}) @interpolate(flat) lodFade:vec2f` : '') +
+              (fade ? `,@location(${at}) @interpolate(flat) lodFade:vec2f` : '') +
               (blades ? `,@location(${at + 1}) ${centroid} ground:vec4f` : '') +
               (translucent ? `,@location(${at + 2}) @interpolate(flat) transl:f32` : ''),
           )
@@ -1568,7 +1630,7 @@ export class Scatter implements EnginePlugin {
                   // TAA's uniform stays statically used, so its binding stays in the bind group.
                   vertex.replace('o.clip=frame.camera*', '_=taaCamera;o.clip=frame.camera*'),
           );
-        if (this.fade)
+        if (fade)
           code =
             code.replace(/(@fragment fn fragment[^{]+\{)/, '$1\n if(!lodVisible(i.clip.xy,i.lodFade)){discard;}') +
             fadeCode;
@@ -1636,7 +1698,7 @@ export class Scatter implements EnginePlugin {
         code = covered;
       }
       if (part === 'body' || part === 'tip') code = splitDeclaration + code;
-      code = this.poseCode(code, lit ? 1 : 0, 2);
+      code = fadeShare(this.poseCode(code, lit ? 1 : 0, 2), share, lit ? 1 : 0);
       return samples && lit && this.uvs ? sampleAlpha(code) : code;
     }
   }
@@ -1702,11 +1764,22 @@ export class Scatter implements EnginePlugin {
       (culled ? ':culled' : '') +
       (own ? ':own' : '') +
       this.stageKey();
-    const parts = [0, 1, 2].map((i) => (this.drawsRing(i) ? this.coverRing(i) : undefined)),
-      opaque = this.colourPipeline(c, key, lit, culled, own, 'opaque')!,
+    // A fading ring's opaque part draws in two shares: the instances outside the band undithered, then the band's.
+    const split = this.splitsFade();
+    if (split) this.bandLists(c);
+    const share: FadeShare = split ? 'solid' : 'all',
+      parts = [0, 1, 2].map((i) => (this.drawsRing(i) ? this.coverRing(i) : undefined)),
+      opaque = this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, false, share)!,
       softOpaque =
         lit && this.uvs && this.soft.some(Boolean)
-          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true)!
+          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true, share)!
+          : undefined,
+      opaqueBand = split
+        ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, false, 'band')!
+        : undefined,
+      softBand =
+        split && softOpaque
+          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true, 'band')!
           : undefined,
       cover = parts.includes('cover') ? this.colourPipeline(c, key, lit, culled, own, 'cover') : undefined,
       tip = parts.includes('split') ? this.colourPipeline(c, key, lit, culled, own, 'tip') : undefined,
@@ -1727,6 +1800,12 @@ export class Scatter implements EnginePlugin {
       if (part === 'split' && body) draws.push([i, body]);
       else if (!(part === 'cover' && cover)) draws.push([i, softOpaque && this.soft[i] ? softOpaque : opaque]);
     }
+    if (opaqueBand)
+      for (let i = 0; i < 3; i++) {
+        const part = parts[i];
+        if (part === undefined || (part === 'split' && body) || (part === 'cover' && cover)) continue;
+        draws.push([i, softBand && this.soft[i] ? softBand : opaqueBand]);
+      }
     for (let i = 2; i >= 0; i--) {
       if (parts[i] === 'cover' && cover) draws.push([i, cover]);
       else if (parts[i] === 'split' && tip) draws.push([i, tip]);
@@ -1771,7 +1850,7 @@ export class Scatter implements EnginePlugin {
       pass.setVertexBuffer(0, this.vertices[i]);
       pass.setIndexBuffer(this.indices[i], 'uint32');
       if (this.route) pass.drawIndexed(this.geometries[i].indices.length, this.ringCapacity());
-      else pass.drawIndexedIndirect(this.colourCommands(), i * 20);
+      else pass.drawIndexedIndirect(use.band ? this.band!.commands : this.colourCommands(), i * 20);
     }
     pass.end();
   }
@@ -1970,6 +2049,81 @@ export class Scatter implements EnginePlugin {
    */
   protected coverRing(_ring: number): 'opaque' | 'cover' | 'split' {
     return 'opaque';
+  }
+  /**
+   * Whether the colour pass splits each fading ring (KB-BIOMES-RINGPOP1): the instances inside the fade band draw with
+   * the dithered stage, which discards, and every other one with a stage that has no discard, so the fade's cost (late
+   * depth on every fragment of the ring) is paid only where instances fade. The compat route keeps one stage.
+   */
+  protected splitsFade(): boolean {
+    return this.fade && !this.route;
+  }
+  private releaseBand(): void {
+    const b = this.band;
+    if (!b) return;
+    b.lists.destroy();
+    b.commands.destroy();
+    b.uniform.destroy();
+    this.band = undefined;
+  }
+  /** Ring `ring`'s range of this frame's band slot list, bound by the band stage's ring groups. */
+  private bandRange(ring: number): GPUBufferBinding {
+    const b = this.band!;
+    return { buffer: b.lists, offset: b.offsets[ring] * 4, size: b.sizes[ring] * 4 };
+  }
+  /**
+   * Records this frame's band slot lists and draws from the colour rings and their counts: one thread per ring slot,
+   * each instance whose cull marked it fading (rotation.w 1 or 2) appended to its ring's list. Made again when the
+   * ring buffers change (a ScatterTiles ring grew), and the band stage's ring groups with them.
+   */
+  private bandLists(c: ScatterPassContext): void {
+    const d = c.device,
+      rings = this.colourInstances(),
+      counts = this.colourCommands();
+    let b = this.band;
+    if (!b || b.counts !== counts || rings.some((r, i) => r !== b!.rings[i])) {
+      this.releaseBand();
+      // Each ring's list 256-byte aligned (64 slots), so a draw binds its own range.
+      const sizes = rings.map((r) => Math.max(64, Math.ceil(r.size / 2048) * 64)),
+        offsets = [0, sizes[0], sizes[0] + sizes[1]],
+        lists = d.createBuffer({ size: (sizes[0] + sizes[1] + sizes[2]) * 4, usage: GPUBufferUsage.STORAGE }),
+        commands = d.createBuffer({
+          size: 60,
+          usage: GPUBufferUsage.STORAGE | GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST | GPUBufferUsage.COPY_SRC,
+        }),
+        uniform = d.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }),
+        draws = new Uint32Array(15);
+      for (let i = 0; i < 3; i++) draws[i * 5] = this.geometries[i].indices.length;
+      d.queue.writeBuffer(commands, 0, draws);
+      d.queue.writeBuffer(uniform, 0, new Uint32Array([...offsets, 0]));
+      this.bandPipeline ??= compute(d, bandListCode);
+      const bandGroup = group(d, this.bandPipeline, [
+        { buffer: uniform },
+        { buffer: counts },
+        ...rings.map((buffer) => ({ buffer })),
+        { buffer: lists },
+        { buffer: commands },
+      ]);
+      b = this.band = {
+        rings: [...rings],
+        counts,
+        lists,
+        commands,
+        uniform,
+        offsets,
+        sizes,
+        group: bandGroup,
+        threads: Math.max(...rings.map((r) => r.size / 32)),
+      };
+      // The band stages' ring groups bind the old lists.
+      this.renderGroups.clear();
+    }
+    for (let i = 0; i < 3; i++) c.encoder.clearBuffer(b.commands, i * 20 + 4, 4);
+    dispatch(c, this.bandPipeline!, b.group, Math.ceil(b.threads / 64), 3);
+  }
+  /** This frame's band draws (see `bandLists`): ring `i` at byte `i * 20`, its index count and band instance count. */
+  protected bandCommands(): GPUBuffer | undefined {
+    return this.band?.commands;
   }
   /** Colour-only rings; optional occlusion keeps the shadow rings untouched. */
   protected colourInstances(): GPUBuffer[] {
@@ -2219,6 +2373,8 @@ export class Scatter implements EnginePlugin {
     this.shadowPipeline = this.shadowSoft = undefined;
     this.cascadeCull?.lists?.destroy();
     this.cascadeCull?.commands?.destroy();
+    this.releaseBand();
+    this.bandPipeline = undefined;
     this.cullUniform?.destroy();
     this.cascadeCull = this.cullUniform = this.cullPipeline = this.listPipeline = this.listSoft = undefined;
   }

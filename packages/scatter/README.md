@@ -155,6 +155,15 @@ rasterizer instead). A shader without `discard` keeps early depth rejection on
 tile-based phone GPUs, so hidden grass blades are not shaded. The phone tier of
 `@margoengine/quality` sets `lodFade: 0` when the app leaves it unset.
 
+With the fade on, only the instances inside a fade band pay for it. Each frame a
+small compute pass lists, per ring, the instances the cull marked as fading; the
+colour pass draws every other instance of an opaque ring with a stage that has
+no dither and no `discard` (band instances are moved outside the clip volume
+there), then draws the listed band instances with the dithered stage. The
+picture is the same as one dithered stage for every instance. Covered rings,
+captures, veils and the WebGL2 compat route keep the single dithered stage;
+shadows never dither.
+
 `alignToGround` (0-1, default 0) tilts each instance's up axis from world +Y
 toward the ground normal: 1 lays stones and debris along the slope, while grass
 and trees usually stay upright. `sink` (world units, default 0) lowers each

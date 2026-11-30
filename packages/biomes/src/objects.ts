@@ -1113,7 +1113,8 @@ export class BiomeObjects implements Disposable {
               lod: species?.lod
                 ? [Math.min(species.lod[0], r), Math.min(species.lod[1], r), Math.min(species.lod[2], r)]
                 : [r * 0.15, r * 0.4, r],
-              lodFade: 0,
+              // Each ring cross-fades into the next over scatter's default band (KB-BIOMES-RINGPOP1: a hard switch
+              // changed a near tree's mesh in one frame). Scatter draws only the band's instances with the dither.
               // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
               ...(screen ? { lodSize: screen, lodPixels: this.#options.lodPixels ?? 1 } : {}),
               // Lit by the engine's sun and sky and shadowed by an attached Shadows, like the terrain under it.
