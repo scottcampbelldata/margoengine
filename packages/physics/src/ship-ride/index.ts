@@ -13,7 +13,8 @@ import type { PhysicsBody } from '../body.js';
 import { PhysicsWorld } from '../world/world.js';
 import { RigidSolver } from '../world/solvers/rigid.js';
 import { HullSolver } from '../seakeeping/solver.js';
-import type { Hull, HullParams } from '../seakeeping/hull-params.js';
+import type { Hull, HullDeckSurface, HullParams } from '../seakeeping/hull-params.js';
+import type { Deck } from '../seakeeping/deck.js';
 import { KVLCC2_L7, type ManoeuvringModel } from '../ship/mmg.js';
 import { ShipSolver } from '../ship/solver.js';
 import { readHull, type HullOffsets, type HullReadOptions, type RideModel, type Vec3 } from './offsets.js';
@@ -21,6 +22,8 @@ import {
   POSE_WORDS,
   bakeKey,
   bakedPose,
+  decodePoseBake,
+  encodePoseBake,
   poseBake,
   type BakeRate,
   type BakedPose,
@@ -498,30 +501,81 @@ export interface BakeRideOptions {
   /** Film frames to record: from `first` (default the ride's start frame), `frames` of them. */
   readonly first?: number;
   readonly frames: number;
+  /**
+   * Also record each ship's green water on deck (the hull solver's accepted deck surface, `HullSolver.deckSurface`) at
+   * every frame, so a replay draws it with no ride stepped (default false). A frame takes the deck of its step at or
+   * before its time, as a live ride advanced to that time holds it.
+   */
+  readonly deck?: boolean;
+}
+
+/** A ship's deck water in a bake: the deck's grid and heights, and the water depth over each cell at every frame. */
+export interface RideDeckTrack {
+  /** The deck's grid, heights and edge structures (the depth is per frame, below). */
+  readonly deck: Deck;
+  /** Frame-major water depths, `frames x nx x nz` f32 metres; NaN where the solver had no deck yet. */
+  readonly depth: Float32Array;
+}
+
+function bakeFrames(ride: ShipRide, options: BakeRideOptions): { rate: BakeRate; first: number; frames: number } {
+  const rate = options.rate ?? { num: 24, den: 1 };
+  const first = options.first ?? Math.ceil((ride.start * rate.num) / rate.den - 1e-9),
+    frames = options.frames;
+  if (!(Number.isSafeInteger(frames) && frames >= 1)) throw rideError('A bake records 1 or more whole frames.');
+  if (!Number.isSafeInteger(first) || (first * rate.den) / rate.num < ride.start - 1e-9)
+    throw rideError("A bake's first frame is a whole frame at or after the ride's start.");
+  return { rate, first, frames };
+}
+
+/**
+ * The key {@link bakeRide} gives a bake of `ride` with `options`, worked out without stepping the ride: what a stored
+ * bake is filed and found by, so a film bakes a shot's ride once and every later still and render reads it back.
+ */
+export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string {
+  const { rate, first, frames } = bakeFrames(ride, options),
+    parts = ride.keyParts();
+  parts.push(rate.num, rate.den, first, frames);
+  // A list given as a function of time is part of what made the bake.
+  for (let f = 0; f < frames; f++) parts.push(ride.listsAt(((first + f) * rate.den) / rate.num));
+  return bakeKey(parts);
 }
 
 /**
  * Records a ride on the film's frame rate: ship by ship, the body's pose (position and rotation) and its bow's
- * clearance and vertical speed against the water, at every frame from `first` for `frames` frames. A frame between two
- * 60 Hz steps takes them linearly (the rotation by normalised interpolation), so the bake depends on the frame times
- * alone. The ride must be fresh (at its start). The result replays with {@link RideBake}.
+ * clearance and vertical speed against the water, at every frame from `first` for `frames` frames, and with `deck` the
+ * water on each deck. A frame between two 60 Hz steps takes them linearly (the rotation by normalised interpolation),
+ * so the bake depends on the frame times alone. The ride must be fresh (at its start). The result replays with
+ * {@link RideBake} and is stored with {@link encodeRideBake}.
  */
 export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
-  const rate = options.rate ?? { num: 24, den: 1 };
-  const first = options.first ?? Math.ceil((ride.start * rate.num) / rate.den - 1e-9),
-    frames = options.frames;
   if (ride.time !== 0) throw rideError('Bake a fresh ride: make a new ShipRide for each bake.');
-  if (!(Number.isSafeInteger(frames) && frames >= 1)) throw rideError('A bake records 1 or more whole frames.');
-  if (!Number.isSafeInteger(first) || (first * rate.den) / rate.num < ride.start - 1e-9)
-    throw rideError("A bake's first frame is a whole frame at or after the ride's start.");
+  const { rate, first, frames } = bakeFrames(ride, options),
+    key = rideBakeKey(ride, options);
   const n = ride.count,
     data = new Float64Array(frames * n * RIDE_WORDS),
     prev = new Float64Array(n * RIDE_WORDS),
     next = new Float64Array(n * RIDE_WORDS);
   for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
+  // The deck water: each ship's surface now, and the one before the last step (a frame between steps takes that one).
+  const decks = (): (HullDeckSurface | undefined)[] =>
+    Array.from({ length: n }, (_, i) => ride.hulls.deckSurface(ride.body(i).row));
+  const tracks: (RideDeckTrack | null)[] = new Array<RideDeckTrack | null>(n).fill(null);
+  let before: (HullDeckSurface | undefined)[] = [];
+  const keep = (f: number, now: (HullDeckSurface | undefined)[]) => {
+    for (let i = 0; i < n; i++) {
+      const d = now[i];
+      if (!d) continue;
+      const cells = d.nx * d.nz;
+      let track = tracks[i];
+      if (!track) {
+        const { depth: _depth, ...deck } = d;
+        track = tracks[i] = { deck, depth: new Float32Array(frames * cells).fill(NaN) };
+      }
+      if (track.deck.nx * track.deck.nz !== cells) throw rideError('A ship deck changed its grid during the bake.');
+      track.depth.set(d.depth, f * cells);
+    }
+  };
   let step = 0;
-  const parts = ride.keyParts();
-  parts.push(rate.num, rate.den, first, frames);
   for (let f = 0; f < frames; f++) {
     // The frame's place on the step grid: between steps k and k + 1 by w.
     const t = ((first + f) * rate.den) / rate.num - ride.start,
@@ -530,11 +584,13 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
       w = Math.abs(s - Math.round(s)) < 1e-9 ? 0 : s - k;
     while (step < k + (w > 0 ? 1 : 0)) {
       prev.set(next);
+      if (options.deck) before = decks();
       ride.advance(ride.start + (step + 1) / 60);
       step++;
       for (let i = 0; i < n; i++) ride.words(i, next, i * RIDE_WORDS);
     }
-    // After the loop `next` holds step k (w 0) or k + 1, and `prev` step k.
+    // After the loop `next` holds step k (w 0) or k + 1, and `prev` step k (so does `before`, the deck).
+    if (options.deck) keep(f, step === k ? decks() : before);
     const lo = w > 0 ? prev : next,
       o = f * n * RIDE_WORDS;
     for (let i = 0; i < n; i++) {
@@ -554,11 +610,94 @@ export function bakeRide(ride: ShipRide, options: BakeRideOptions): RideBake {
       norm = Math.sqrt(norm);
       for (let j = 3; j < 7; j++) data[o + a + j] = data[o + a + j]! / norm;
     }
-    // A list given as a function of time is part of what made the bake.
-    parts.push(ride.listsAt(((first + f) * rate.den) / rate.num));
   }
-  const bake = poseBake({ key: bakeKey(parts), rate, first, frames, bodies: n, words: RIDE_WORDS, names: [...RIDE_EXTRA], data });
-  return new RideBake(bake, ride);
+  const bake = poseBake({ key, rate, first, frames, bodies: n, words: RIDE_WORDS, names: [...RIDE_EXTRA], data });
+  return new RideBake(bake, ride, options.deck ? tracks : undefined);
+}
+
+const RIDE_MAGIC = 0x3142524d; // 'MRB1' read as a little-endian u32
+const pad8 = (x: number): number => Math.ceil(x / 8) * 8;
+
+/**
+ * A ride bake as bytes, to store and read back with {@link decodeRideBake}: 'MRB1', a u32 header length, a JSON header
+ * (the pose bake's length, each ship's deck grid or null) padded to 8 bytes; then the pose bake ({@link encodePoseBake})
+ * padded to 8, and per deck its heights and edge words (f64) and its depths (f32, padded to 8), all little-endian.
+ */
+export function encodeRideBake(bake: RideBake): Uint8Array {
+  const pose = encodePoseBake(bake.data),
+    tracks = bake.decks ?? [];
+  const decks = tracks.map((t) =>
+    t ? { nx: t.deck.nx, nz: t.deck.nz, x0: t.deck.x0, z0: t.deck.z0, dx: t.deck.dx, dz: t.deck.dz, edges: !!t.deck.edges } : null,
+  );
+  let header = JSON.stringify({ pose: pose.length, deck: !!bake.decks, decks });
+  while ((8 + new TextEncoder().encode(header).length) % 8) header += ' ';
+  const head = new TextEncoder().encode(header);
+  let size = 8 + head.length + pad8(pose.length);
+  for (const t of tracks)
+    if (t) size += t.deck.height.length * 8 + (t.deck.edges ? 64 * t.deck.nx * t.deck.nz : 0) + pad8(t.depth.length * 4);
+  const out = new Uint8Array(size),
+    view = new DataView(out.buffer);
+  view.setUint32(0, RIDE_MAGIC, true);
+  view.setUint32(4, head.length, true);
+  out.set(head, 8);
+  let at = 8 + head.length;
+  out.set(pose, at);
+  at += pad8(pose.length);
+  const f64 = (a: ArrayLike<number>) => {
+    for (let i = 0; i < a.length; i++, at += 8) view.setFloat64(at, a[i]!, true);
+  };
+  for (const t of tracks) {
+    if (!t) continue;
+    f64(t.deck.height);
+    if (t.deck.edges) {
+      f64(t.deck.edges.wall);
+      f64(t.deck.edges.open);
+    }
+    for (let i = 0; i < t.depth.length; i++, at += 4) view.setFloat32(at, t.depth[i]!, true);
+    at = pad8(at);
+  }
+  return out;
+}
+
+/**
+ * A ride bake read back from {@link encodeRideBake}'s bytes for `ride`, a fresh ShipRide of the same inputs (it turns
+ * the stored poses into hulls and model poses). Refused when the bytes were baked from other inputs: their key is not
+ * the one {@link rideBakeKey} gives this ride for the stored frames.
+ */
+export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake {
+  if (!(bytes instanceof Uint8Array) || bytes.length < 8) throw rideError('A ride bake is at least 8 bytes.');
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== RIDE_MAGIC) throw rideError('These bytes are not a ride bake (no MRB1 magic).');
+  const length = view.getUint32(4, true);
+  if (8 + length > bytes.length) throw rideError('The ride bake header runs past its bytes.');
+  const header = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + length))) as {
+    pose: number;
+    deck: boolean;
+    decks: ({ nx: number; nz: number; x0: number; z0: number; dx: number; dz: number; edges: boolean } | null)[];
+  };
+  let at = 8 + length;
+  const data = decodePoseBake(bytes.subarray(at, at + header.pose));
+  at += pad8(header.pose);
+  const want = rideBakeKey(ride, { rate: data.rate, first: data.first, frames: data.frames });
+  if (data.key !== want)
+    throw rideError(`This ride bake was made from other inputs (key ${data.key}, this ride's ${want}); bake the ride again.`);
+  const f64 = (count: number) => {
+    const out = new Float64Array(count);
+    for (let i = 0; i < count; i++, at += 8) out[i] = view.getFloat64(at, true);
+    return out;
+  };
+  const tracks = header.decks.map((d): RideDeckTrack | null => {
+    if (!d) return null;
+    const cells = d.nx * d.nz,
+      height = f64(cells),
+      edges = d.edges ? { wall: f64(4 * cells), open: f64(4 * cells) } : undefined,
+      depth = new Float32Array(data.frames * cells);
+    for (let i = 0; i < depth.length; i++, at += 4) depth[i] = view.getFloat32(at, true);
+    at = pad8(at);
+    const deck: Deck = { nx: d.nx, nz: d.nz, x0: d.x0, z0: d.z0, dx: d.dx, dz: d.dz, height, ...(edges ? { edges } : {}) };
+    return { deck, depth };
+  });
+  return new RideBake(data, ride, header.deck ? tracks : undefined);
 }
 
 /**
@@ -571,7 +710,23 @@ export class RideBake {
   constructor(
     readonly data: PoseBakeData,
     private readonly ride: ShipRide,
+    /** Each ship's deck water track, when the bake recorded it (`deck: true`); null for a ship with no deck. */
+    readonly decks?: readonly (RideDeckTrack | null)[],
   ) {}
+  /**
+   * Ship `i`'s deck water at film time `t`: the deck of the frame at or before t, as `HullSolver.deckSurface` gave it
+   * there; undefined when the bake kept no deck or the solver had none yet at that frame.
+   */
+  deck(i: number, t: number): HullDeckSurface | undefined {
+    const track = this.decks?.[i];
+    if (!track) return undefined;
+    const { rate, first, frames } = this.data,
+      f = Math.min(frames - 1, Math.max(0, Math.floor((t * rate.num) / rate.den - first + 1e-9))),
+      cells = track.deck.nx * track.deck.nz,
+      depth = Float64Array.from(track.depth.subarray(f * cells, (f + 1) * cells));
+    if (depth.some((d) => Number.isNaN(d))) return undefined;
+    return { ...track.deck, height: track.deck.height.slice(), depth };
+  }
   /** Ship `i`'s body pose and bow words at film time `t`. */
   at(i: number, t: number): BakedPose {
     const p = bakedPose(this.data, i, t);

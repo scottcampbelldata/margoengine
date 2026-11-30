@@ -17,6 +17,7 @@ export interface BakeRideOptions {
     readonly rate?: BakeRate;
     readonly first?: number;
     readonly frames: number;
+    readonly deck?: boolean;
 }
 
 export interface BakedPose {
@@ -86,7 +87,10 @@ export const RIDE_EXTRA: readonly ['bowClearance', 'bowRelativeVelocity'];
 
 export class RideBake {
     readonly data: PoseBakeData;
-    constructor(data: PoseBakeData, ride: ShipRide);
+    readonly decks?: readonly (RideDeckTrack | null)[] | undefined;
+    constructor(data: PoseBakeData, ride: ShipRide,
+    decks?: readonly (RideDeckTrack | null)[] | undefined);
+    deck(i: number, t: number): HullDeckSurface | undefined;
     at(i: number, t: number): BakedPose;
     hullAt(i: number, t: number): RideHull;
     modelPose(i: number, t: number): {
@@ -94,6 +98,11 @@ export class RideBake {
         rotation: Quat;
     };
     path(i: number): (t: number) => [number, number];
+}
+
+export interface RideDeckTrack {
+    readonly deck: Deck;
+    readonly depth: Float32Array;
 }
 
 export interface RideHull {
@@ -207,7 +216,11 @@ export function bakedPose(bake: PoseBakeData, body: number, t: number, out?: Bak
 
 export function decodePoseBake(bytes: Uint8Array): PoseBakeData;
 
+export function decodeRideBake(bytes: Uint8Array, ride: ShipRide): RideBake;
+
 export function encodePoseBake(bake: PoseBakeData): Uint8Array;
+
+export function encodeRideBake(bake: RideBake): Uint8Array;
 
 export function headingRotation(heading: number): Quat;
 
@@ -242,6 +255,8 @@ export function poseBake(bake: Omit<PoseBakeData, 'version'> & {
 }): PoseBakeData;
 
 export function readHull(model: RideModel, options: HullReadOptions): HullOffsets;
+
+export function rideBakeKey(ride: ShipRide, options: BakeRideOptions): string;
 
 export function shiftedSea(sea: RideSea, offset: number): RideSea;
 

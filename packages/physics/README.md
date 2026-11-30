@@ -7684,12 +7684,20 @@ the MMG manoeuvring model holds the heading and speed asked for.
   stored pose exactly at a frame time and interpolates between, which makes a seek or a cutscene jump exact.
   `modelPose` is the place and quaternion for the model's root, `hullAt` the pose for `ShipSplash`'s `hullAt`, and
   `path` the track for `ShipWakes`.
+- **Bake once, read back.** `rideBakeKey(ride, options)` is the key `bakeRide` will give, worked out without a step, so
+  a film files each shot's bake by it and bakes only when the file is missing. `deck: true` also records each ship's
+  green water on deck (`HullSolver.deckSurface`, the frame's step at or before its time, depths in f32), read back with
+  `RideBake.deck(i, t)` for `DeckWater`. `encodeRideBake(bake)` stores poses and decks (MRB1: magic, header length,
+  JSON header, the MPB1 pose bake, then per deck its heights and edges in f64 and depths in f32), and
+  `decodeRideBake(bytes, ride)` reads them for a fresh ride of the same inputs, refusing bytes whose key is not that
+  ride's. A ride on a real hull steps in about 0.7 s (the wetted surface's pressure over an 816-wave sea, about 7,000
+  samples a step), so a 45 s shot bakes in about half an hour, once.
 
 ```ts
 import {Physics} from 'margoengine/physics';
 import {SpectralSea} from 'margoengine/physics/sea';
 import {jonswap} from 'margoengine/physics/waves';
-import {ShipRide, bakeRide, encodePoseBake, decodePoseBake} from 'margoengine/physics/ship-ride';
+import {ShipRide, bakeRide, decodePoseBake, decodeRideBake, encodePoseBake, encodeRideBake, rideBakeKey} from 'margoengine/physics/ship-ride';
 await Physics.load();
 const spectrum = {
   frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
@@ -7717,12 +7725,22 @@ const ride = await ShipRide.create({
     },
   ],
 });
-const bake = bakeRide(ride, {rate: {num: 24, den: 1}, frames: 49});
+const key = rideBakeKey(ride, {rate: {num: 24, den: 1}, frames: 49}); // the file name a film stores the bake under
+const bake = bakeRide(ride, {rate: {num: 24, den: 1}, frames: 49, deck: true});
 const pose = bake.modelPose(0, 2); // the model's place and quaternion at 2 s, the same at any frame rate or after a seek
 console.log(pose.position.length, pose.rotation.length); // 3 4
 console.log(Math.abs(bake.hullAt(0, 2).heading - 45) < 2); // true: holding its course
 const again = decodePoseBake(encodePoseBake(bake.data));
 console.log(again.key === bake.data.key, again.frames); // true 49
+console.log(key === bake.data.key); // true
+// The bake read back for a fresh ride of the same inputs (another ride's bytes are refused).
+const fresh = await ShipRide.create({
+  physics: new Physics(null, {fixedTimestep: 1 / 60}),
+  sea,
+  ships: [{model: [{vertices, indices}], draft: 3, heading: 45, speed: 3, position: [0, 0], list: (t: number) => Math.min(t, 10) * 0.2}],
+});
+const stored = decodeRideBake(encodeRideBake(bake), fresh);
+console.log(stored.data.key === key, stored.decks?.length); // true 1
 ```
 
 **The pose bake format (MPB1).** `encodePoseBake` writes, little-endian: the 4 bytes `MPB1`, a u32 version (1), a u32

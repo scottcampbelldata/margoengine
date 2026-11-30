@@ -11,6 +11,9 @@ import {
   ShipRide,
   bakeRide,
   bakeKey,
+  decodeRideBake,
+  encodeRideBake,
+  rideBakeKey,
   bakedPose,
   decodePoseBake,
   encodePoseBake,
@@ -265,4 +268,46 @@ test('a bake on the film clock replays bit for bit at its frames, seeks, round-t
   assert.ok(Math.abs(Math.hypot(...pose.rotation) - 1) < 1e-6, 'a unit quaternion (the kernel keeps rotations in f32)');
   assert.ok(headingRotation(90).every((v, i) => Math.abs(v - [0, 0, 0, 1][i]) < 1e-15));
   assert.deepEqual(bakedPose(a.data, 0, 1e6).position, a.at(0, 1e6).position, 'past the end it holds the last frame');
+});
+
+test('a stored ride bake: its key is known before any step, its deck water is the live ride’s, and its bytes refuse other inputs', async () => {
+  // KB-FITZ-RIDEBAKE1: the Fitzgerald page baked each shot's ride in the browser and stepped a second live ride to every
+  // drawn frame for the deck water; at about 0.7 s a 60 Hz step on the real model, a still waited out the shot tool's
+  // timeout. A bake now carries the deck water and is filed by a key known without stepping, so a film bakes once.
+  const wave = regularSea(SpectralSea, { amplitude: 3, frequency: 0.09, direction: 0.3 }).sea;
+  const fresh = () => ride(wave, { heading: 120, speed: 6, position: [0, 0], draft: LAKER.draft }, { start: 5, seaOffset: 3600, hullSolver: { slamming: false } });
+  const options = { rate: { num: 24, den: 1 }, frames: 49, deck: true };
+  const live = await fresh(),
+    key = rideBakeKey(live, options);
+  assert.equal(live.time, 0, 'the key steps nothing');
+  const bake = bakeRide(live, options);
+  assert.equal(bake.data.key, key);
+  assert.equal(bakeRide(await fresh(), { ...options, deck: false }).data.key, key, 'the deck does not change the poses or their key');
+  // Each frame's deck is what a live ride advanced to that frame's time reads.
+  const check = await fresh();
+  let decks = 0;
+  for (const f of [3, 10, 25, 48]) {
+    const t = (bake.data.first + f) / 24;
+    check.advance(t);
+    const want = check.hulls.deckSurface(check.body(0).row),
+      got = bake.deck(0, t);
+    assert.equal(got === undefined, want === undefined, `frame ${f}`);
+    if (!want) continue;
+    decks++;
+    assert.deepEqual([got.nx, got.nz, got.x0, got.z0, got.dx, got.dz], [want.nx, want.nz, want.x0, want.z0, want.dx, want.dz]);
+    assert.deepEqual(got.height, want.height);
+    assert.deepEqual(got.depth, Float64Array.from(Float32Array.from(want.depth)), 'depths kept as f32');
+  }
+  assert.ok(decks >= 3, 'the deck is read once the ride has stepped');
+  // The bytes round-trip, poses and decks, and a ride of other inputs refuses them.
+  const back = decodeRideBake(encodeRideBake(bake), await fresh());
+  assert.deepEqual(back.data, bake.data);
+  for (const t of [5.5, 6.2, 7]) assert.deepEqual(back.deck(0, t), bake.deck(0, t));
+  assert.deepEqual(back.hullAt(0, 6.1), bake.hullAt(0, 6.1));
+  const other = await ride(wave, { heading: 121, speed: 6, position: [0, 0], draft: LAKER.draft }, { start: 5, seaOffset: 3600 });
+  assert.throws(() => decodeRideBake(encodeRideBake(bake), other), /other inputs/);
+  assert.throws(() => decodeRideBake(new Uint8Array(16), other), /MRB1/);
+  // A bake without decks stores none.
+  const plain = bakeRide(await fresh(), { rate: { num: 24, den: 1 }, frames: 5 });
+  assert.equal(decodeRideBake(encodeRideBake(plain), await fresh()).deck(0, 5.1), undefined);
 });
