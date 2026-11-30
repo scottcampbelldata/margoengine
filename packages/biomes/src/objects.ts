@@ -26,6 +26,11 @@ import type { BiomeWorld } from './world.js';
 
 /** Settings of {@link BiomeObjects.attach}. */
 export interface BiomeObjectsOptions {
+  /**
+   * u32 seed of the procedural trees' own meshes (a conifer's branch yaw, lengths and fronds), with the placement's
+   * `seed` restocking a stand (KB-BIOMES-STANDSEED1). Default 1.
+   */
+  readonly meshSeed?: number;
   /** Height texture over `bounds` (r32float, texel centres on the rectangle's grid), read every frame. */
   readonly heightmap: () => GPUTexture | undefined;
   /** World rectangle the heightmap covers, `[minX, minZ, maxX, maxZ]`. */
@@ -474,7 +479,8 @@ type Optional =
   | 'groundCover'
   | 'grass'
   | 'lodPixels'
-  | 'farRing';
+  | 'farRing'
+  | 'meshSeed';
 /** What one form of a species presses into the ground: its radius at scale 1, and 0 a trunk or 1 a stone. */
 type Foot = { readonly radius: number; readonly kind: 0 | 1 };
 /** A mesh part: one geometry, or one per LOD ring (near, middle, far) for meshes with detail levels. */
@@ -544,6 +550,7 @@ function partsOf(
   meshes?: Readonly<Record<string, readonly BiomeMeshPart[]>>,
   trees: Trees = {},
   seed = 1,
+  meshSeed = 1,
 ): Part[] {
   const { conifers, broadleaves } = trees;
   const own = meshes && Object.hasOwn(meshes, key) ? meshes[key] : undefined;
@@ -598,7 +605,11 @@ function partsOf(
   if (conifers && conifer) {
     // A northern Rockies conifer: near and middle meshes and, for a live tree, the imposter in the far ring. The canopy
     // draws white: its needle colour is in its image (solid for the nearer rings, the baked cut-out for the cards).
-    const levels = conifers.coniferLevels(conifer.species, { age: conifer.age, condition: conifer.condition }),
+    const levels = conifers.coniferLevels(conifer.species, {
+        age: conifer.age,
+        condition: conifer.condition,
+        seed: meshSeed,
+      }),
       bark = conifer.condition === 'burnt' ? CHAR : conifers.CONIFER_SPECIES[conifer.species].bark,
       // Sunlight through its needles: its genus's measured value, else scatter's broad-leaf default (the cedar).
       through = conifers.CONIFER_SPECIES[conifer.species].transmittance,
@@ -764,9 +775,10 @@ function formsOf(
   make: (data: Data) => Geometry,
   meshes?: Readonly<Record<string, readonly BiomeMeshPart[]>>,
   trees: Trees = {},
+  meshSeed = 1,
 ): Part[][] {
   if (key !== 'procedural:rock' || (meshes && Object.hasOwn(meshes, key)))
-    return [partsOf(key, p, make, meshes, trees)];
+    return [partsOf(key, p, make, meshes, trees, 1, meshSeed)];
   return Array.from({ length: ROCK_FORM_COUNT }, (_, i) => partsOf(key, p, make, meshes, trees, i + 1));
 }
 
@@ -1083,7 +1095,14 @@ export class BiomeObjects implements Disposable {
           heads: ScatterTiles[] = [],
           feet: (Foot | undefined)[] = [];
         let formIndex = 0;
-        for (const form of formsOf(key, this.#modules.procedural, this.#make, this.#options.meshes, this.#modules)) {
+        for (const form of formsOf(
+          key,
+          this.#modules.procedural,
+          this.#make,
+          this.#options.meshes,
+          this.#modules,
+          this.#options.meshSeed,
+        )) {
           const own = form.find((part) => part.lodSize)?.lodSize,
             measured = this.#options.lodPixels ? screenLod(form) : undefined,
             // The form's own ring sizes (a conifer's shoots) and, with `lodPixels`, its finest foliage: the smaller binds.

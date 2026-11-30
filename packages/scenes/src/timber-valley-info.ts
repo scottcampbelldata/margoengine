@@ -50,6 +50,11 @@ export const timberValleyInfo: SceneInfo = {
     },
     quality: { default: 'film', options: ['film', 'preview'], about: 'draw distance, shadow map and fire detail' },
     seed: { default: 1910, about: 'seed of the valley, forest, town and embers' },
+    standSeed: {
+      default: 0,
+      range: [0, 4294967295],
+      about: 'restocks the forest on the same valley: 1 or more reseeds where trees stand and their meshes; 0 the valley own',
+    },
   },
   presets: {
     blowup: {},

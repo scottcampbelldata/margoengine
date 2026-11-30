@@ -90,7 +90,7 @@ fn emit(@builtin(global_invocation_id) id: vec3<u32>, @builtin(num_workgroups) g
   let z=input[at+3u]*i32(gen)+i32((zp.x>>24u)|(zp.y<<8u));
   output[out]=bitcast<i32>(h0); output[out+1u]=bitcast<i32>(h1); output[out+2u]=bitcast<i32>(h2);
   output[out+3u]=bitcast<i32>(h3); output[out+4u]=bitcast<i32>(h4); output[out+5u]=x; output[out+6u]=z;
-  output[out+7u]=stand(bitcast<u32>(input[at]),u32(input[at+7u]),input[at+8u],x,z);
+  output[out+7u]=stand(bitcast<u32>(input[at+17u]),u32(input[at+7u]),input[at+8u],x,z);
   output[out+8u]=cluster(at,x,z); output[9u*n+k]=1;
 }
 `;
@@ -131,7 +131,7 @@ interface Cell {
 }
 const key = (sp: GPUSpec, x: number, z: number) => `${sp.index}/${x}/${z}`;
 
-function packed(cells: readonly Cell[], seed: number, emit: boolean): Int32Array {
+function packed(cells: readonly Cell[], seed: number, standSeed: number, emit: boolean): Int32Array {
   const n = emit ? cells.reduce((n, c) => n + c.count, 0) : cells.length;
   const tables = new Map<GPUSpec, number>();
   let length = 1 + 18 * n;
@@ -167,7 +167,7 @@ function packed(cells: readonly Cell[], seed: number, emit: boolean): Int32Array
           cl?.code ?? 0,
           tables.get(sp) ?? 0,
           i,
-          0,
+          standSeed,
         ],
         at,
       );
@@ -292,7 +292,7 @@ export async function placeTileGPU(
   dispatchShape(device, Math.max(1, cells.length));
   checkWords(device, 1 + cells.length * 18 + tableWords);
   checkWords(device, cells.length * 2);
-  const countsInput = packed(cells, bridge.seed, false);
+  const countsInput = packed(cells, bridge.seed, bridge.standSeed, false);
   const session = new ComputeSession(device, signal);
   try {
     const [counts, emit] = await session.pipelines(PLACEMENT_WGSL, ['counts', 'emit']);
@@ -327,7 +327,7 @@ export async function placeTileGPU(
     dispatchShape(device, Math.max(1, total));
     checkWords(device, 1 + total * 18 + tableWords);
     checkWords(device, total * 10);
-    const raw = await runKernel(emit, packed(cells, bridge.seed, true), 9);
+    const raw = await runKernel(emit, packed(cells, bridge.seed, bridge.standSeed, true), 9);
     const source: CandidateSource = {
       count(sp, gx, gz) {
         const c = byCell.get(key(sp, gx, gz));

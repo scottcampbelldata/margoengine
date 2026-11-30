@@ -83,6 +83,12 @@ export interface TimberValleySettings {
   readonly quality?: 'film' | 'preview';
   /** Seed of the valley, the forest, the town and the embers. Default 1910. */
   readonly seed?: number;
+  /**
+   * Restocks the forest on the same valley (KB-BIOMES-STANDSEED1): 1 or more reseeds where the trees stand and their
+   * meshes' own randomness (`BiomeViewOptions.standSeed`), keeping the ground, town, cameras and fire. Default 0, the
+   * valley's own stand.
+   */
+  readonly standSeed?: number;
   /** Aborts loading. */
   readonly signal?: AbortSignal;
 }
@@ -210,6 +216,8 @@ export function check(settings: TimberValleySettings): Filled {
   if (!Number.isInteger(s.houses)) throw new RangeError('timber-valley: houses is not a whole number; pass 0 to 256.');
   if (!Number.isInteger(s.seed) || s.seed < 0)
     throw new RangeError('timber-valley: seed must be a whole number 0 or more.');
+  if (!Number.isInteger(s.standSeed))
+    throw new RangeError('timber-valley: standSeed must be a whole number; pass 0 to 4294967295.');
   if (!/^\d{4}-\d{2}-\d{2}$/.test(s.date) || Number.isNaN(Date.parse(s.date)))
     throw new RangeError('timber-valley: date is not a date; pass YYYY-MM-DD.');
   if (s.meshes !== undefined && (typeof s.meshes !== 'object' || s.meshes === null))
@@ -425,6 +433,7 @@ export async function attach(engine: EngineKernel, settings: TimberValleySetting
       exclusions: plan.town.exclusions,
       // The grass cures as it dries: late August of 1910 is a straw sward, not a living one (KB-BIOMES-GRASSCURED1).
       grass: { cured: herbaceousCuring(s.grassMoisture) },
+      ...(s.standSeed > 0 ? { standSeed: s.standSeed } : {}),
       radius: film ? 2000 : 1000,
       ...(s.meshes ? { meshes: s.meshes } : {}),
       ...(settings.signal ? { signal: settings.signal } : {}),

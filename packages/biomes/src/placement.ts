@@ -83,6 +83,11 @@ export interface PlacementOptions {
    * graph output that selects it, read at each candidate. Default none.
    */
   readonly graph?: PlacementGraph;
+  /**
+   * u32 seed of where plants stand (candidates and clusters), so one world can be restocked: the same ground, biomes,
+   * stand mosaic, cover and fuel, other trees in it (KB-BIOMES-STANDSEED1). Default the world's seed.
+   */
+  readonly seed?: number;
 }
 
 /** One species of the world's palette: a biome's species rule with what placement made of it. */
@@ -913,6 +918,8 @@ class Run {
   constructor(
     readonly plan: Plan,
     readonly seed: number,
+    /** The stand mosaic's seed, the world's (cover and fuel read the same stands). */
+    readonly standSeed: number,
     readonly fields: (tx: number, tz: number) => Fields | undefined,
     readonly geometry: {
       tileTicks: number;
@@ -1049,7 +1056,7 @@ class Run {
 
   /** How much of a stand covers (x, z), Q16, 0 in a clearing: a Wendland-shaped threshold of world-anchored noise. */
   stand(st: Stands, x: number, z: number): number {
-    return standAt(this.seed, st, x, z);
+    return standAt(this.standSeed, st, x, z);
   }
 
   /**
@@ -1319,11 +1326,14 @@ export class BiomePlacement implements Disposable {
   readonly #pid = ++serial;
   /** Candidate pools reused from tile to tile (tens of megabytes of tables per tile otherwise). */
   readonly #pools: Pool[] = [];
+  /** Candidates' and clusters' seed (`PlacementOptions.seed`). */
+  readonly #seed: number;
   #gpuCall?: GPUCall;
 
   private constructor(world: BiomeWorld, options: PlacementOptions) {
     this.#world = world;
     this.#options = options;
+    this.#seed = (options.seed ?? world.seed) >>> 0;
     this.#plan = this.#replan(options);
     this.#shapes = shapesOf(options.exclusions, [world.bounds[0], world.bounds[1]]);
     this.#workers = world.workers;
@@ -1337,7 +1347,8 @@ export class BiomePlacement implements Disposable {
         tileTicks = world.tileSize * TICK;
       return {
         plan,
-        seed: world.seed,
+        seed: this.#seed,
+        standSeed: world.seed,
         tileTicks,
         worldX: world.tilesX * tileTicks,
         worldZ: world.tilesZ * tileTicks,
@@ -1438,6 +1449,8 @@ export class BiomePlacement implements Disposable {
       throw typeError('BiomePlacement.attach takes a BiomeWorld', 'biomes');
     if (typeof options !== 'object' || options === null)
       throw typeError('BiomePlacement options must be an object; pass {} for the defaults', 'biomes');
+    if (options.seed !== undefined && !(Number.isInteger(options.seed) && options.seed >= 0 && options.seed <= 0xffffffff))
+      throw rangeError('BiomePlacement seed must be an integer in 0..2^32-1', 'biomes');
     return new BiomePlacement(world, options);
   }
 
@@ -1769,6 +1782,7 @@ export class BiomePlacement implements Disposable {
       tileTicks = w.tileSize * TICK;
     return new Run(
       this.#plan,
+      this.#seed,
       w.seed,
       fields,
       {

@@ -136,6 +136,12 @@ export interface BiomeViewOptions {
   /** Density rules for the view's placed species. Default none. Load the graph entry or use a graph builder. */
   readonly graph?: PlacementGraph;
   /**
+   * u32 seed that restocks the view's plants (KB-BIOMES-STANDSEED1): where they stand (`PlacementOptions.seed`) and the
+   * procedural trees' own meshes (`BiomeObjectsOptions.meshSeed`), on the same ground, biomes, stand mosaic and cover.
+   * Default the world's seed for placement and 1 for the meshes.
+   */
+  readonly standSeed?: number;
+  /**
    * Meshes by key drawn in place of the procedural ones (`BiomeObjectsOptions.meshes`): library plants and rocks drawn
    * by the key their species name. Default none.
    */

@@ -1266,7 +1266,11 @@ export class BiomeView implements Disposable {
           ]),
           t = view.textureResolution / 2,
           [x0, z0, x1, z1] = world.bounds;
-        const placement = BiomePlacement.attach(world, { exclusions: options.exclusions, graph: options.graph }),
+        const placement = BiomePlacement.attach(world, {
+            exclusions: options.exclusions,
+            graph: options.graph,
+            ...(options.standSeed !== undefined ? { seed: options.standSeed } : {}),
+          }),
           bounds = [x0 - t, z0 - t, x1 + t, z1 + t] as const;
         view.#placement = placement;
         // Detail maps start at the terrain's texel and coarsen by halves until they fit the budget and the device.
@@ -1296,6 +1300,7 @@ export class BiomeView implements Disposable {
             detailRadius: options.detailRadius ?? 120,
             detailResolution: detail,
             detailBudget: options.detailBudget,
+            ...(options.standSeed !== undefined ? { meshSeed: options.standSeed } : {}),
             ...(seasons ? { seasons } : {}),
             ...(options.meshes ? { meshes: options.meshes } : {}),
             ...(options.contact !== undefined ? { contact: options.contact } : {}),

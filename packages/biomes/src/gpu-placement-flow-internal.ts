@@ -67,7 +67,10 @@ export interface GPURun {
 }
 export interface PlacementBridge {
   readonly plan: GPUPlan;
+  /** Candidates' and clusters' seed (`PlacementOptions.seed`, default the world's). */
   readonly seed: number;
+  /** The stand mosaic's seed: always the world's, so cover and fuel read the same stands (KB-BIOMES-STANDSEED1). */
+  readonly standSeed: number;
   readonly tileTicks: number;
   readonly worldX: number;
   readonly worldZ: number;
