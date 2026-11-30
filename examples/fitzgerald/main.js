@@ -57,11 +57,15 @@ const w = Number(q.get('w') ?? innerWidth),
 viewport.style.width = `${w}px`;
 viewport.style.height = `${h}px`;
 
-// Sun and moon for the date and place (sky/astro), world +Z north, +X east.
+// Sun and moon for the date and place (sky/astro). Astro's world has north at -Z; this page's (course.js) has north at
+// +Z, so each direction's z turns over to put the bodies where they stand over her course. At 7:10 pm EST (00:10 UTC)
+// the sun is 20.2 degrees down at 266 degrees: past the end of astronomical twilight (-18 degrees, 6:57 pm), so no
+// twilight is left in the west. The moon, 52% lit, stands 32 degrees up at 187 degrees (S by W), above the overcast.
 const when = new Date(state.date),
   observer = { latitude: degrees(PLACE.latitude), longitude: degrees(PLACE.longitude) },
-  sun = sunPosition(when, observer),
-  moon = moonPosition(when, observer);
+  toPage = (b) => ({ ...b, direction: [b.direction[0], b.direction[1], -b.direction[2]] }),
+  sun = toPage(sunPosition(when, observer)),
+  moon = toPage(moonPosition(when, observer));
 const isNight = sun.elevation.degrees < -6;
 const lampScale = Number(q.get('lamps') ?? 1);
 // Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
@@ -120,6 +124,21 @@ try {
     },
     { preetham, night, reflection, lighting },
   );
+  // Squall cells round the shot's opening view, 1.5 to 6 km out, 2 to 3 mm/h of melted snow at their cores (heavy snow, 260
+  // to 400 m visibility inside them), each falling off over 250 to 600 m so the lake between them stays clear, riding the 22 m/s wind of the deck.
+  function squalls() {
+    const c0 = shot.camera(shot.start, 0, shot.length),
+      d = [c0.target[0] - c0.position[0], c0.target[2] - c0.position[2]],
+      n = Math.hypot(d[0], d[1]) || 1,
+      f = [d[0] / n, d[1] / n],
+      r = [-f[1], f[0]],
+      v = [forward(WIND.toward)[0] * 22, forward(WIND.toward)[2] * 22];
+    return [
+      [1500, -500, 250, 3],
+      [3500, 1200, 400, 2.5],
+      [6000, -2200, 600, 2],
+    ].map(([a, b, radius, rate]) => ({ x: c0.position[0] + f[0] * a + r[0] * b, z: c0.position[2] + f[1] * a + r[1] * b, radius, rate, velocity: v }));
+  }
   // A low November overcast, nearly closed: stratocumulus base about 400 m, snow showers under it.
   VolumetricClouds.attach(engine, {
     sky,
@@ -130,6 +149,9 @@ try {
     scale: 5000,
     wind: [forward(WIND.toward)[0] * 22, forward(WIND.toward)[2] * 22],
     evolution: 4,
+    // Lake-effect snow squalls under the deck (the record has heavy snow all evening): snow shafts from cells that ride
+    // the wind, so their curtains hang nearly upright as they pass, ahead of the camera and across the lake.
+    rain: { precipitation: 'snow', cells: squalls(), streaks: 0.7, steps: 24 },
     steps: 96,
     lightSteps: 4,
     temporal: true,
@@ -181,8 +203,10 @@ try {
   Weather.attach(engine, {
     precipitation: 'snow',
     intensity: state.snow,
-    particles: 60000,
+    // the package's 500,000 at intensity 1: flakes are drawn at their real size, mostly under a pixel (KB-SNOW-NEARCAM2)
     radius: 30,
+    exposure: 1 / 48, // 24 fps at a 180 degree shutter, as the shot files: each flake streaks in the gale
+    lamps: lights, // her lamps light the flakes round them
     height: 30,
     wind: [toward[0] * WIND.speed * 0.8, toward[2] * WIND.speed * 0.8],
     brightness: isNight ? 0.6 : 1.6,
