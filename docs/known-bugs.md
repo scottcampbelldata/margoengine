@@ -3111,6 +3111,27 @@ both registry mirrors and the snapshot fingerprint.
   package's JavaScript, or behind its own optional entry.
 - **Owner:** AERO-01 (Codex, in flight). Found by lane P; not changed, as the row's work is in progress. The fix is the
   blueprint form the other kernels use, or the `import()` of the phase behind the entry that opts into native traction.
+- **Two fixes, both built and tested 2026-11-29 (bugs-laptop lane); neither landed, waiting on Scott:**
+  - *Opt-in entry (preferred, AGENTS.md's Wasm rule: one .wasm per feature, loaded lazily by its optional entry with
+    `new URL(..., import.meta.url)`):* `@margoengine/physics/wind-traction` exports `createWindForce(physics, options,
+    {threads, signal})` and the traction types; `fields.ts` drops `WindForce.create` and its `import()`, keeping an
+    `@internal` `WindForce.withNative(physics, options, phase)` the entry calls (the phase is disposed with the load).
+    Only an app that imports the entry emits the two files. Cost: removing `WindForce.create` is an API break, so it
+    needs an `api/breaks.json` line with Scott's approval (`api-report --update` prints the template, hash 2c31d5bb);
+    plus the package.json export, the build.js lib entry, a size row, the README example and the AERO-01 fixture
+    (`tests/fixtures/wind-traction-world.mjs`) moved to the entry.
+  - *Blueprint in the chunk (not taken):* drop the `/* @vite-ignore */` and `?no-inline`, so the package's library
+    build inlines both committed kernels into the lazily loaded traction chunk as base64 data URLs, and `compile` decodes
+    a data URL in place (no fetch, so a CSP without `data:` holds). No API change, records unchanged. Against it: it
+    breaks the one-.wasm-per-feature convention, carries about 4/3 of the bytes as base64, and `dist` loses the two
+    files that `scripts/lazy-files.js` and the sizes page list. The patch is kept untracked in the bugs-laptop worktree
+    (`test-results/kb-phys-tractionwasm1-blueprint.patch`).
+  - *Regression test (either fix):* `packages/physics/tests/wind-traction-blueprint.test.js` (rename for the entry fix)
+    runs an app build (Vite, `write: false`, a virtual `app` input with `preserveEntrySignatures: 'strict'`) of
+    `export { Physics, WindForce } from '@margoengine/physics'` and asserts no `.wasm` in the output: it failed with both
+    files listed on the old code. For the entry fix the same build of `export { createWindForce } from
+    '@margoengine/physics/wind-traction'` must emit exactly the two files; a second case steps a native load on one and
+    two threads and checks `workCounts().probes` is 13. `packages/game/tests/physics-entry.test.js` is the original red test.
 
 ### Fixed 2026-11-29: Above the Treeline's scanned rocks were 1.3 to 1.5 times too bright and blotchy (KB-TREELINE-ROCKGRADE1, blender add-on grade)
 
