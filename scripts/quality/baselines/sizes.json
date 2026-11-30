@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25512565,
+  "total": 25515482,
   "history": [
     {
       "date": "2026-10-24",
@@ -17440,6 +17440,12 @@
       "commit": "pending",
       "reason": "terrain/elevation: new entry readElevation, localFrame and elevationField (GAP-FILM-ELEVATION), 3,463 B gzip measured, ceiling 3,719 B; it carries its own copy of the height-grid reader, so Terrain, heightfield and height-grid users pay nothing for the geodesy. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "procedural/broadleaves 18,208 to 21,032 B gzip (ceiling 18,746 to 21,663): 190cd6eb38 leaf sprays at measured leaf size, shoot layout, LAI card count, capped largest-remainder middle ring and per-cluster far size solve (18,208 to 20,749); 58ecf9c1f2 species albedo atlas rows (20,871); 4d9dcd5247 bake mirrored from behind (21,021); e17d7ee552 bakedNormals for the far ring (21,032, +11 B; scatter root 42,512 to 42,664 inside its 43,257 ceiling). The bytes are the crown builders every broadleaf species uses at all three rings; a split (sprays or far solve in their own entries) would put a second import beside every broadleafLevels call and the far solve is needed by every crown that draws a far ring, so nobody would skip it. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18504,7 +18510,7 @@
     "@margoengine/procedural": 20280,
     "@margoengine/procedural/broadleaf-settings": 2019,
     "@margoengine/procedural/broadleaf-species": 1564,
-    "@margoengine/procedural/broadleaves": 18746,
+    "@margoengine/procedural/broadleaves": 21663,
     "@margoengine/procedural/building-plans": 39215,
     "@margoengine/procedural/building-rules": 28575,
     "@margoengine/procedural/building-settings": 6573,
