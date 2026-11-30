@@ -1091,6 +1091,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   reflection far over near 1.527 to 1.528. Raised to 0.3 or 1.5 it only swaps in the board's plane. (2) the tangent
   frame's one scale for u and v (`scatterPerturb`, Schueler 2006) on the 512 x 1024 atlas, each axis normalised on its
   own: far over near n . v 0.580, sky 1.425 (it also moves the near crown). Neither is the cause.
+- **Cause found (2026-11-30, GPU, the same tele3 frames at radius 250 and 3,000 with the linear tone curve, alder x 460
+  to 560, y 110 to 530, signed n . v drawn as n . v / 2 + 1/2 over a frame drawing 1):** the board line shades through
+  the near crown's base normal, `scatterPerturb(scatterCrownSide(i.position, frame.eye.xyz, i.normal), ...)`, built for
+  cards whose normals point out of the crown; a board's baked texel normals are tangent-space about its plane normal
+  sided toward the viewer. As drawn the far boards average 0.234 (30 percent facing away) against the near cards'
+  0.587 (6.7 percent); the boards' own geometric normal, sided by the face drawn, 0.685 (none away). With only the base
+  normal swapped for `normalize(i.normal) * select(-1, 1, facing)` the boards average 0.567, 6.6 percent away: the
+  near crown's figures, and the CPU fixture's level-0 orthographic 0.526 to 0.560, so mip level and perspective are not
+  the cause. The same swap on the near cards drops them to 0.459 (13 percent away): only the board line must side by
+  the face drawn. Repro: lane C `.lane/oak/frames.mjs` with `FIXS=1`, `.lane/bs-nv.py`.
 - **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
   (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
