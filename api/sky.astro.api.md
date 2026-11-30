@@ -50,6 +50,8 @@ export interface AstroSkyTarget {
         night?: SkyNightOptions;
     };
     readonly nightFactor?: number;
+    readonly measuredNight?: boolean;
+    readonly luxScale?: number;
 }
 
 export interface CelestialPosition {
@@ -60,6 +62,8 @@ export interface CelestialPosition {
     elevation: Angle;
     direction: Vec3;
 }
+
+export const MAGNITUDE_ZERO_LUX = 0.00000254;
 
 export interface MoonPosition extends CelestialPosition {
     illumination: number;
@@ -110,6 +114,8 @@ export function greenwichSiderealTime(date: Date, options?: AstroOptions & {
 }): Angle;
 
 export function julianDay(date: Date): number;
+
+export function measuredMagnitudeZero(sky: AstroSkyTarget | undefined): number | undefined;
 
 export function moonPosition(date: Date, observer: Observer, options?: AstroOptions): MoonPosition;
 

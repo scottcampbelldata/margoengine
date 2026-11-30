@@ -791,6 +791,28 @@ export interface AstroSkyTarget {
   readonly options: { sunDirection?: readonly [number, number, number]; night?: SkyNightOptions };
   /** Day-night blend, 0 by day and 1 at night; the stars fade in with it. */
   readonly nightFactor?: number;
+  /** True while the sky lights the scene: its night is measured and its stars, band and aurora take {@link luxScale}. */
+  readonly measuredNight?: boolean;
+  /** Engine light units a lux (`Sky.luxScale`). */
+  readonly luxScale?: number;
+}
+
+/**
+ * The illuminance of a V magnitude 0 star above the air, lux: 2.54e-6 (A. N. Cox, ed., "Allen's Astrophysical
+ * Quantities", 4th ed., Springer 2000, the photometric zero point). Spread over a square arcsecond (2.3504e-11 sr) it is
+ * 1.08e5 cd/m2, the surface brightness of 0 magnitudes per square arcsecond.
+ */
+export const MAGNITUDE_ZERO_LUX = 2.54e-6;
+
+/**
+ * A magnitude 0 star's light in the scene's units under a sky that lights the scene (KB-SKY-NIGHTGAIN1):
+ * {@link MAGNITUDE_ZERO_LUX} times the sky's `luxScale`, so stars, the Milky Way and the aurora keep their measured
+ * share of the moon's and the dome's light; undefined for a backdrop sky or none, whose layers keep their own scale.
+ * @example
+ * const e0 = measuredMagnitudeZero(sky); // 2.54e-6 on the lux scale
+ */
+export function measuredMagnitudeZero(sky: AstroSkyTarget | undefined): number | undefined {
+  return sky?.measuredNight && typeof sky.luxScale === 'number' ? MAGNITUDE_ZERO_LUX * sky.luxScale : undefined;
 }
 
 /** {@link AstroSky} settings, read every frame from `astro.options`. */
@@ -808,7 +830,11 @@ export interface AstroSkyOptions extends Observer, AstroOptions {
   catalog?: StarCatalog;
   /** Draw the planets as points. Default true. */
   planets?: boolean;
-  /** Brightness of a magnitude 0 star (a point's summed value in the scene's linear units), 0 to 1000. Default 4. */
+  /**
+   * Brightness of a magnitude 0 star (a point's summed value in the scene's linear units), 0 to 1000. Default 4; under
+   * a sky that lights the scene, the measured star: {@link MAGNITUDE_ZERO_LUX} in the scene's units over the solid angle
+   * of a pixel at the view's centre, so each point carries its real illuminance (KB-SKY-NIGHTGAIN1).
+   */
   brightness?: number;
   /** Faintest magnitude drawn, after extinction. Default 6.5 (the naked eye under a dark sky). */
   limitingMagnitude?: number;
@@ -1069,7 +1095,12 @@ export class AstroSky implements EnginePlugin {
     v[32] = width;
     v[33] = tall;
     v[34] = o.pointSize ?? 1;
-    v[35] = o.brightness ?? 4;
+    // The measured star: its illuminance over a centre pixel's solid angle, (2 tan(fov / 2) / height)^2, is the summed
+    // value that carries it.
+    const measured = o.brightness === undefined ? measuredMagnitudeZero(o.sky) : undefined;
+    v[35] =
+      o.brightness ??
+      (measured === undefined ? 4 : measured / ((2 * Math.tan((c.camera.fov * Math.PI) / 360)) / tall) ** 2);
     v[36] = night;
     v[37] = o.extinction ?? 0.2;
     v[38] = o.refraction === false ? 0 : 1;

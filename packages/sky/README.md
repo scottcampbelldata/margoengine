@@ -1359,6 +1359,11 @@ airmass curve; the moonlit sky of their eq. 15 and 21 (Rayleigh and aerosol scat
 on it; and a disc whose luminance carries the moon's lux through the air over the disc drawn and its lit share
 (`moonSize` 0.038 spreads a full moon's 0.27 lux over a disc 8.4 times as wide as the real one). Set colours stay as
 given. The hues are the stylized ones; at these levels `NightVision` (`@margoengine/tonemap/night`) shows rod blue.
+`sky.measuredNight` says whether a sky is drawing the measured night. On such a sky `AstroSky`, `MilkyWay` and `Aurora`
+with no `brightness` of their own take the measured star, `measuredMagnitudeZero(sky)`: `MAGNITUDE_ZERO_LUX`
+(2.54e-6 lux a V magnitude 0 star, Allen's Astrophysical Quantities) times `luxScale`, so the band's and the curtains'
+surface brightness are their real cd/m2 and each catalogue point carries its real illuminance over a pixel at the view's
+centre; a set `brightness` stays as given, and on a backdrop the default stays 4.
 
 ### Moon presets
 

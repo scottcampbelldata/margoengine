@@ -252,8 +252,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (zenith 0.026, the disc 9.6): Krisciunas and Schaefer's dark sky (79 nL, 2.5e-4 cd/m2 at the zenith, 2.65 times on
   the horizon, eq. 2 and 3; `DARK_SKY` of `@margoengine/sky/night`, and the fallback gradient), their moonlit sky
   (eq. 15 and 21) in place of the stylized glow, and a disc carrying the moon's lux through the air over the disc
-  drawn (`packages/sky/test/moonlight.test.js`). A backdrop sky keeps its design night. Still open in step 4: the
-  stylized stars' measured magnitudes, the Milky Way, aurora and `AstroSky` on the lux scale, Hillaire's baked night,
+  drawn (`packages/sky/test/moonlight.test.js`). A backdrop sky keeps its design night. `AstroSky`, `MilkyWay` and
+  `Aurora` on a lit sky take the measured magnitude-0 star, 2.54e-6 lux at the sky's lux scale, unless given a brightness
+  (`packages/sky/test/night-celestial-lux.test.js`). Still open in step 4: the stylized stars' measured magnitudes,
+  Hillaire's baked night,
   the fog's night constant (fog.ts) and the night floors (`skyEnvironmentFloor.night`, sun.ts, snowNight's ambient;
   the day presets' night floor is now the dark sky at the preset's scale, `packages/sky/test/day-presets.test.js`); the snowNight and whiteout kits' hand colours and sky `exposure`. Open beside it: day/night
   pages lit at intensity 1 to 6 (the-night-city, storm-light, voxel-sandbox, windy-meadow, gameplay-sandbox,

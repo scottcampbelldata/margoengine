@@ -129,6 +129,8 @@ interface AstroSkyTarget {
         night?: SkyNightOptions;
     };
     readonly nightFactor?: number;
+    readonly measuredNight?: boolean;
+    readonly luxScale?: number;
 }
 
 interface CelestialPosition {

@@ -743,8 +743,12 @@ export class Sky implements EnginePlugin {
    * that only draws a backdrop draws its night colours as they are.
    */
   nightScale = 1;
-  // The sky lights the scene with balance: its night defaults are the measured night in cd/m2 (KB-SKY-NIGHTGAIN1).
-  private measuredNight = false;
+  /**
+   * True while the sky lights the scene with `balance`: its night defaults are then the measured night in cd/m2, and
+   * `AstroSky`, `MilkyWay` and `Aurora` on it draw their measured light at {@link Sky.luxScale} (KB-SKY-NIGHTGAIN1).
+   * Set each update.
+   */
+  measuredNight = false;
   /**
    * The share of a light at elevation sine `up` a cloud deck passes, set by `VolumetricClouds` (its `dimLight`, on by
    * default) and cleared when they go: the sun's engine light (`lights[0]`) and the moonlight under the cloud

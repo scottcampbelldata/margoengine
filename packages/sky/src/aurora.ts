@@ -12,7 +12,7 @@
 // shell from 80 to 450 km over a round Earth.
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime } from '@margoengine/core/extension';
-import type { AstroSkyTarget } from './astro.js';
+import { measuredMagnitudeZero, type AstroSkyTarget } from './astro.js';
 import { SkyLayer, backdropRay, backdropVertex, type Context } from './night-backdrop.js';
 
 /** One auroral emission: its wavelength, the height and scale of its vertical shape, and its colour. */
@@ -100,7 +100,10 @@ export interface AuroraOptions {
   thickness?: number;
   /** Speed of the folds and rays, times real, 0 to 100. Default 1; 0 holds the shape. */
   speed?: number;
-  /** Brightness of a magnitude 0 star, the `brightness` of `AstroSky`, 0 to 1000. Default 4. */
+  /**
+   * Brightness of a magnitude 0 star, the `brightness` of `AstroSky`, 0 to 1000. Default 4; under a sky that lights the
+   * scene, the measured star (`measuredMagnitudeZero`), so the curtains' kR are their real cd/m2 in the scene's units.
+   */
   brightness?: number;
   /** The sky whose `nightFactor` fades the aurora in. Default none: always shown. */
   sky?: AstroSkyTarget;
@@ -384,7 +387,8 @@ export class Aurora extends SkyLayer {
     if (night <= 0 || s.intensity <= 0) return false;
     // A line's luminance per kR in cd/m2 to V magnitudes per square arcsecond, then to the scene by the stars' scale.
     const v = this.values,
-      scale = (o.brightness ?? 4) / 10.8e4 / arcsec2;
+      // Under a sky that lights the scene and with no brightness set, the measured star: cd/m2 in the scene's units.
+      scale = (o.brightness ?? measuredMagnitudeZero(o.sky) ?? 4) / 10.8e4 / arcsec2;
     v.set(c.camera.position, 16);
     v.set([s.intensity, s.north, s.spacing, s.half, s.thickness, s.arcs, this.time, s.seed], 20);
     v.set([o.red ?? 0.2, o.blue ?? 0.3, night, 0], 28);

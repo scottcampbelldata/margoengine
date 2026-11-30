@@ -16,6 +16,7 @@ import {
   type AstroSky,
   type AstroSkyTarget,
   type Observer,
+  measuredMagnitudeZero,
 } from './astro.js';
 import { SkyLayer, backdropRay, backdropVertex, type Context } from './night-backdrop.js';
 
@@ -296,7 +297,10 @@ export interface MilkyWayOptions extends Partial<Observer>, AstroOptions {
    * 20.5, a Margo choice that keeps the band above the natural night sky away from it (about 22, Leinert et al. 1998).
    */
   surfaceBrightness?: number;
-  /** Brightness of a magnitude 0 star, the `brightness` of `AstroSky`, 0 to 1000. Default the astro's, or 4. */
+  /**
+   * Brightness of a magnitude 0 star, the `brightness` of `AstroSky`, 0 to 1000. Default the astro's; else, under a sky
+   * that lights the scene, the measured star (`measuredMagnitudeZero`: 2.54e-6 lux in the scene's units); else 4.
+   */
   brightness?: number;
   /** Extinction of the air in magnitudes per air mass, 0 to 2. Default the astro's, or 0.2. */
   extinction?: number;
@@ -445,7 +449,11 @@ export class MilkyWay extends SkyLayer {
     for (let r = 0; r < 3; r++) for (let k = 0; k < 3; k++) v[16 + r * 4 + k] = m[r * 3 + k];
     v.set(c.camera.position, 28);
     // A magnitude-0 star's brightness times 10^(-0.4 S) is the radiance of one square arcsecond: per steradian here.
-    v[32] = ((o.brightness ?? a?.brightness ?? 4) * 10 ** (-0.4 * (o.surfaceBrightness ?? 20.5))) / arcsec2;
+    // Under a sky that lights the scene and with no brightness set, the measured one (KB-SKY-NIGHTGAIN1).
+    v[32] =
+      ((o.brightness ?? a?.brightness ?? measuredMagnitudeZero(o.sky ?? a?.sky) ?? 4) *
+        10 ** (-0.4 * (o.surfaceBrightness ?? 20.5))) /
+      arcsec2;
     v[33] = night;
     v[34] = o.extinction ?? a?.extinction ?? 0.2;
     v[35] = o.clouds ?? 1;
