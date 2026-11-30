@@ -582,7 +582,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
   "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
 
-### Open 2026-11-29: a larch's or white pine's middle ring reads as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
+### Fixed 2026-11-30: a conifer's middle ring read as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` with
   `MARGO_ASSET_LIBRARY` set (RTX A6000, 1920 x 1080); the larch and white pine crowns at about 25 to 50 m on the left
@@ -610,8 +610,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     TOG 26(3), https://graphics.pixar.com/library/StochasticSimplification) keep the area but not the sliver-free edge.
   - A lower larch STAR: no measured larch STAR was found; Kloeppel, Gower, Vogel and Reich 2000 (Functional Ecology 14,
     Table 2) measured more needle area a kilogram, not less.
-- **Next:** a middle-ring form whose gaps are wider than a pixel and whose sprays do not overlap into slivers, judged on
-  the rail stills against main before anything lands.
+  - Solid boughs (the near ring's fronds grown to the middle ring's triangles, drawn whole, 2026-11-30): over main on
+    every stand seed, rail early 21, 26, 24, 27, 16 lone pixels a still against main's 8 to 18, blowup mid 14, 9, 4,
+    6, 3 against 1 to 2; by eye, overhead crowns 5 to 30 m off drew cones of opaque green shards where main drew needled
+    sprays. Solid boughs cannot stand in for needles.
+- **Fix (2026-11-30):** the middle ring stands the near ring's fronds on its 24 whorls, grown until they fit under
+  2,000 triangles and a third of the near ring's (0.62 to 2.40 m long, 410 to 1,631 a tree, 852 to 1,980 triangles
+  with the stem), and draws them through the same needle cut-out at its density cap, alpha to coverage, like the near
+  ring: never solid. Their count is the least whose side gap through the cut-out meets the near ring's (all 20 within
+  0.002). Their shoot gaps are 4.4 to 15.7 mm against the near ring's 2.3 to 13.7, so at the hand-over (the near
+  ring's shoot gap one pixel) a grown bough's shoots are up to 6.8 pixels apart (an old cedar's), shrinking under a
+  pixel with distance. Measured against main on the same 5 stand seeds (lone pixels of 2,067,604, RTX A6000,
+  `.lane/seeds` in lane C): rail early 1, 3, 7, 7, 1 against main's 18, 8, 12, 14, 8; rail mid 0, 2, 2, 1, 0 against
+  3, 7, 2, 4, 0; creek 0 to 3 against 0 to 1 (one still at 3); blowup early 0, 0, 2, 4, 2 against 1, 4, 3, 4, 4, mid
+  0, 1, 0, 0, 0 against 2, 1, 2, 2, 2. By eye (closed Douglas-fir and cedar stands, camera looking up): the overhead
+  crowns draw needled sprays as on main; the middle crowns draw needled fronds in place of main's stacked plates.
+  Weak spot: past about 30 m the middle crowns read a little grey and see-through, the cut-out's partial coverage
+  where main's plates were opaque.
+- **Regression:** `packages/procedural/test/conifer-midplates.test.js`.
 
 ### Fixed 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
 
@@ -628,7 +644,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the sprays where that cannot, and widens the middle ring's whole sprays to the near ring's gap. All 20 crowns meet
   Beer within 0.006 in both rings. The near ring ends where the sky between its shoots falls under a pixel
   (`ConiferLevels.shoot`, biomes `lodSize[0]`). Tests: `test/conifer-cutout.test.js`, `test/conifers.test.js`,
-  biomes `tests/objects.test.js`. The middle ring's look on larch and white pine is still open as
+  biomes `tests/objects.test.js`. The middle ring's look on larch and white pine was fixed by
   KB-PROCEDURAL-MIDPLATES1.
 
 ### Fixed 2026-11-29: conifer needles drew colours from photographs and a figure, not from measured needles (KB-PROCEDURAL-NEEDLECOLOUR1, procedural)

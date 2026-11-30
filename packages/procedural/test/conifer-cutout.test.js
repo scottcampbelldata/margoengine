@@ -121,8 +121,7 @@ test('the density cap is where the sky between shoots closes to one texel: 1.068
 });
 
 test('a near conifer spray drawn with its image is needle shoots, not a solid blade nor a thinned cut-out', () => {
-  // The middle ring draws whole sprays by design (KB-PROCEDURAL-CROWNGAP1: its cut-out was finer than a pixel and veiled
-  // the crown), so this is the near ring's. Its fronds (KB-PROCEDURAL-SHOOTSCALE1) draw what the cut-out's frond
+  // The near ring's share (the middle ring's grown boughs draw the same cut-out, KB-PROCEDURAL-MIDPLATES1). Its fronds (KB-PROCEDURAL-SHOOTSCALE1) draw what the cut-out's frond
   // triangle draws at the cap: each frond is that triangle mapped flat onto its own, so a drawn share within 0.04 of the
   // image's is the cut-out as built. Solid sprays draw all of it and the thinned cut-out (texels at least 15 of 16
   // samples covered) 0.08 or more under it, outside both bounds.
@@ -147,7 +146,7 @@ test('a near conifer spray drawn with its image is needle shoots, not a solid bl
     assert.ok(frondShare(levels, 240).drawn < least, `${species}: a thinned cut-out passes`);
     // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole, in both rings.
     for (const ring of [0, 1]) {
-      const hub = triangles(levels, ring === 0 ? levels.canopy[0] : generateConiferMesh(species, { age: 'mature', detail: 1 }), ring).filter(
+      const hub = triangles(levels, levels.canopy[ring], ring).filter(
         (t) => t.to <= 0.13,
       );
       // A spiralled species (the cedar) builds no cupped hub, its sprays start out along the branch, but every

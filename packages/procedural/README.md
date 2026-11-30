@@ -1570,8 +1570,8 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   `sprayLength`): a Douglas-fir's 0.62 m, a grand fir's or larch's 0.96 m, a white pine's 1.93 m (cut to a short
   branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
   band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
-  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,620 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring's whole sprays widen or narrow until it draws the near
-  ring's gap. All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
+  gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,620 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
+  ring's gap (`sprays.boughs`, KB-PROCEDURAL-MIDPLATES1). All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
   box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
   solid fronds.
 - `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the
@@ -1587,9 +1587,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   filled leaf with slits, 1.5 as a blade).
 - A lower detail level merges annual whorls (at most 24 near, 12 middle): each merged whorl's sprays stand at its own
   height. Spread over the annual whorls it replaced, they left single-pixel sky between them near the horizon (rail
-  stills 36.3 / 24.2 ppm speckle early / mid against 29.0 / 10.2). So a larch's or white pine's middle ring, whose
-  sprays are widened to keep the crown's gap, reads as stacked flat plates nearer than about 50 m
-  (KB-PROCEDURAL-MIDPLATES1).
+  stills 36.3 / 24.2 ppm speckle early / mid against 29.0 / 10.2).
 - A live mesh's `crown` is `{height, radius, tip, extinction, density, shape: 'cone', clump}`, so the sun reaches a
   spray through its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its
   radius up the crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02

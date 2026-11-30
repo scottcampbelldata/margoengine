@@ -145,6 +145,7 @@ export interface ConiferSprays {
     readonly gap: readonly [number, number];
     readonly density: number;
     readonly breadth: readonly [number, number];
+    readonly boughs: number;
     readonly fronds: number;
 }
 

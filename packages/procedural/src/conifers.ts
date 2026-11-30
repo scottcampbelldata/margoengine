@@ -499,7 +499,8 @@ function fronds(
   key: number,
   bottom: number,
   seed: number,
-  lengths: number[],
+  lengths: [number, number][],
+  base = Infinity,
 ): number[] {
   const keys: number[] = [],
     mid = (FROND_BASE + 1) / 2,
@@ -525,7 +526,8 @@ function fronds(
       // Inside, the stem's surface (the branch's base); a frond is no longer than its branch's outline.
       const inner = Math.hypot(job.at(0)[0], job.at(0)[2]),
         length = Math.min(size, 0.88 * job.length),
-        side = SPRAY_HALF * length,
+        // A bough grown past the species' frond and its branch widens to keep its area (KB-PROCEDURAL-MIDPLATES1).
+        side = SPRAY_HALF * length * Math.max(1, size / Math.max(length, base)),
         salt = (Math.imul(seed + 1, 40503) + n * 2 + (up ? 1 : 0)) >>> 0,
         offset = unit(salt),
         h0 = unit(salt ^ 0x9e3779b9),
@@ -570,7 +572,7 @@ function fronds(
         if (up && job.flip !== ((i & 1) === 1)) m.i.push(first, first + 1, first + 2);
         else m.i.push(first, first + 2, first + 1);
         keys.push(k);
-        lengths.push(length);
+        lengths.push([length, side]);
       }
     }
   });
@@ -600,6 +602,11 @@ interface FrondPlan {
   readonly over?: number;
   /** The fronds' length in metres, at least the species' (`frondSize`) when given. */
   readonly size?: number;
+  /**
+   * The middle ring's boughs (KB-PROCEDURAL-MIDPLATES1): at detail 1, the near ring's outlines on 24 whorls stand fronds
+   * grown to the ring's triangles, through the needle cut-out, in place of whole sprays.
+   */
+  readonly boughs?: boolean;
 }
 
 // Each near mesh's fronds: every canopy triangle's key (0 for the hub and leader), the key they were cut at, and the
@@ -664,7 +671,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   // Fewer whorls at lower detail: an even pick by index keeps the pattern of growth (wide low, close at the top).
   // A live near ring keeps up to 48 whorls: at 24 an old cedar's 144 branch outlines could not cover its crown, so its
   // life-size fronds stacked about ten deep in them, 611,667 against Beer-Lambert's 51,615 (KB-PROCEDURAL-SHOOTSCALE2).
-  const most = detail === 2 && condition === 'live' ? NEAR_WHORLS : [6, 12, 24][detail],
+  const most = plan?.boughs ? 24 : detail === 2 && condition === 'live' ? NEAR_WHORLS : [6, 12, 24][detail],
     picks =
       annual.length <= most
         ? annual.map((_, k) => k)
@@ -678,7 +685,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
     live = condition === 'live',
     built: [number, number][] = [],
     column: number[] = [],
-    jobs: FrondJob[] | undefined = live && detail === 2 ? [] : undefined;
+    jobs: FrondJob[] | undefined = live && (detail === 2 || (detail === 1 && plan?.boughs)) ? [] : undefined;
   if (detail === 0 && live) {
     // Far trees: a cone skirt per whorl tier from the next tier's height down to its own reach.
     const sides = 7;
@@ -808,12 +815,12 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
         count = light ? (2 * light.extinction * volume) / (kite * 0.645) : 0;
       key = ((plan?.over ?? 1) * count) / Math.max(1e-9, outline * OUTLINE_SHARE);
     }
-    const lengths: number[] = [],
-      keys = fronds(canopy, jobs, size, key, bottom, seed, lengths),
+    const lengths: [number, number][] = [],
+      keys = fronds(canopy, jobs, size, key, bottom, seed, lengths, plan?.boughs ? frondSize(s, density) : Infinity),
       all = new Float32Array(solid + keys.length);
     all.set(keys, solid);
     cut = { keys: all, key, count: keys.length, size, solid };
-    for (const l of lengths) built.push([l, SPRAY_HALF * l]);
+    for (const l of lengths) built.push(l);
   }
   const needles = canopy.finish(0.5),
     crown = live
@@ -1161,8 +1168,13 @@ export interface ConiferSprays {
    * narrows to a texel (1 is the layout drawn before densities were solved).
    */
   readonly density: number;
-  /** The near and middle sprays' width over the species': the near ring's 1, its fronds counted instead. */
+  /** The near and middle sprays' width over the species': both 1, their fronds and boughs counted instead. */
   readonly breadth: readonly [number, number];
+  /**
+   * The middle ring's boughs (KB-PROCEDURAL-MIDPLATES1): the near ring's fronds grown to the ring's triangles and drawn
+   * through the same needle cut-out (never solid), as many as leave its cone the near ring's gap, the middle ring under 2,000 triangles and a third of the near's.
+   */
+  readonly boughs: number;
   /**
    * The near ring's fronds (KB-PROCEDURAL-SHOOTSCALE1): flat second-order shoots of the species' size in metres, as many
    * as leave its cone Beer-Lambert's gap.
@@ -1233,7 +1245,7 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       ...(cutout === undefined ? {} : { cutout }),
       ...(fit ? { density: fit.sprays.density } : {}),
     }),
-    // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out, or all solid.
+    // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out (solid without one).
     sprays = (g: GeometryData) => {
       const u = new Float32Array((g.positions.length / 3) * 2),
         region = imp.sprayRegion;
@@ -1242,11 +1254,6 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
         u[k] = region ? region[0] + across * (region[2] - region[0]) : imp.solidUv[0];
         u[k + 1] = region ? region[1] + g.uvs[k] * (region[3] - region[1]) : imp.solidUv[1];
       }
-      return u;
-    },
-    solid = (g: GeometryData) => {
-      const u = new Float32Array((g.positions.length / 3) * 2);
-      for (let k = 0; k < u.length; k += 2) [u[k], u[k + 1]] = [imp.solidUv[0], imp.solidUv[1]];
       return u;
     },
     none = geometryData(
@@ -1261,13 +1268,13 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     canopy: [near.canopy, middle.canopy, imp.geometry],
     ...(crown ? { crown } : {}),
     textures: {
-      uvs: [sprays(near.canopy), MIDDLE_SOLID ? solid(middle.canopy) : sprays(middle.canopy), imp.geometry.uvs],
+      uvs: [sprays(near.canopy), sprays(middle.canopy), imp.geometry.uvs],
       baseColor: imp.image,
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
       ...(imp.sprayRegion
         ? {
-            alphaCoverage: [true, !MIDDLE_SOLID, false] as const,
+            alphaCoverage: [true, true, false] as const,
           }
         : {}),
     },
@@ -1301,43 +1308,61 @@ export function coniferDensityCap(size = 256): number {
   return sprayDensityCap(size / 2, Math.floor((size * 13) / 16));
 }
 
-// Crowns denser than the cut-out's cap (sprayDensityCap: its shoots' gaps close to a texel) widen their sprays, up to
-// BREADTH_MAX times (a larch sapling's measured needles need 5.3).
-const BREADTH_MAX = 6,
-  MIDDLE_SOLID = true,
-  // The near ring's fronds stay life size: no triangle budget grows them (KB-PROCEDURAL-SHOOTSCALE2). Derived in
-  // docs/limits.md: life-size fronds cost 2,620 to 68,482 triangles a tree, and the ring ends where its shoots' sky
-  // falls under a pixel, so a frame's near ring is at most about 288,000 triangles on a 2160-row 45 degree frame.
-  NEAR_TRIANGLES = Infinity;
+// The near ring's fronds stay life size: no triangle budget grows them (KB-PROCEDURAL-SHOOTSCALE2). Derived in
+// docs/limits.md: life-size fronds cost 2,620 to 68,482 triangles a tree, and the ring ends where its shoots' sky
+// falls under a pixel, so a frame's near ring is at most about 288,000 triangles on a 2160-row 45 degree frame.
+const NEAR_TRIANGLES = Infinity,
+  // The middle ring's, stem and boughs (docs/limits.md: about 1,000 to 2,000).
+  MIDDLE_TRIANGLES = 2000;
 
-// The breadth b at which a ring's gap g(b) meets `target`: g falls as b grows, and ln(-ln g) is near linear in ln b
-// (Beer-Lambert in the sprays' projected area), so a secant on those finds it in a few meshes. Within [0.25, 6].
-function solveBreadth(gapOf: (b: number) => number, target: number, start = 1): [number, number] {
-  const f = (g: number) => Math.log(-Math.log(Math.min(1 - 1e-9, Math.max(1e-9, g)))),
-    goal = f(target);
-  let b0 = start,
-    g0 = gapOf(b0);
-  if (Math.abs(g0 - target) < 0.004) return [b0, g0];
-  let b1 = b0 * (g0 > target ? 1.25 : 0.8),
-    g1 = gapOf(b1);
-  for (let i = 0; i < 6 && Math.abs(g1 - target) >= 0.004; i++) {
-    const slope = (f(g1) - f(g0)) / (Math.log(b1) - Math.log(b0)),
-      next = slope > 0 ? Math.exp(Math.log(b1) + (goal - f(g1)) / slope) : b1 * (g1 > target ? 1.25 : 0.8),
-      b = Math.min(BREADTH_MAX, Math.max(0.25, next));
-    [b0, g0] = [b1, g1];
-    b1 = b;
-    g1 = gapOf(b1);
-    if (b1 === b0) break;
+// Solves a ring's fronds against a gap (KB-PROCEDURAL-SHOOTSCALE1): `over` times Beer-Lambert's count of randomly lying
+// fronds, more while even all of them leave the crown too open, cut at the least key whose gap is `target`. Where that
+// count passes `budget` triangles (with the ring's stem and hub) the fronds grow, their count falling about as their
+// area grows, until it fits; with no budget the first pass stands.
+function fitFronds(
+  build: (plan: FrondPlan) => ConiferMesh,
+  gapOf: (mesh: ConiferMesh) => CrownGap,
+  target: (gap: CrownGap) => number,
+  budget: number,
+  density: number,
+  start = 0,
+): { mesh: ConiferMesh; gap: CrownGap; key: number; size: number } {
+  let size = start,
+    last: [number, number] | undefined,
+    all: ConiferMesh,
+    gap: CrownGap,
+    key: number;
+  for (let pass = 0; ; pass++) {
+    let over = 3;
+    all = build({ density, over, size });
+    gap = gapOf(all);
+    while (gap.densityFor(target(gap)) === Infinity && over < 81) {
+      over *= 3;
+      all = build({ density, over, size });
+      gap = gapOf(all);
+    }
+    const cut = frondsOf.get(all)!;
+    key = Math.min(cut.key, gap.densityFor(target(gap)));
+    let count = 0;
+    for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] <= key) count++;
+    const room = budget - cut.solid - all.trunk.indices.length / 3;
+    if ((count <= room && (pass === 0 || count > 0.9 * room)) || pass === 5) break;
+    // The count falls about as the fronds' area grows; the slope measured between passes once there are two.
+    const slope = last ? Math.log(count / last[1]) / Math.log(cut.size / last[0]) : -2;
+    last = [cut.size, count];
+    size = cut.size * (count / (0.95 * room)) ** (1 / -Math.min(-0.5, slope));
   }
-  return [b1, g1];
+  return { mesh: build({ density, key, size }), gap, key, size };
 }
 
-// Solves a live tree's sprays against its crown's gap (KB-PROCEDURAL-CROWNGAP1): the near ring's fronds stand at the
-// cut-out's density cap, their size in metres from the species' needles, and their count, an even thinning of a
-// generous set (`fronds`), is the least that leaves the near ring's cone the gap its needles give
-// (KB-PROCEDURAL-SHOOTSCALE1); the middle ring's sprays widen until it draws the near ring's gap. Far off, box-filtered
-// mips keep each spray's level-0 share, and a pixel's coverage passes light independently from layer to layer (alpha to
-// coverage, hashed test), so a far crown keeps the gap its rings draw near: no far share of its own.
+// Solves a live tree's rings against its crown's gap (KB-PROCEDURAL-CROWNGAP1). The near ring's fronds stand at the
+// cut-out's density cap, life size in metres from the species' needles, as many as leave the near ring's cone the gap
+// its needles give (KB-PROCEDURAL-SHOOTSCALE1). The middle ring's boughs are the same fronds grown to fit its triangles,
+// alpha-tested through the same cut-out at its cap (solid boughs drew opaque shards from 5 to 30 m),
+// as many as leave its cone the near ring's gap, under 2,000 triangles and a third of the near ring's
+// (KB-PROCEDURAL-MIDPLATES1). Far off, box-filtered mips keep each spray's level-0 share, and a pixel's coverage passes
+// light independently from layer to layer (alpha to coverage, hashed test), so a far crown keeps the gap its rings draw
+// near: no far share of its own.
 function fitSprays(
   species: ConiferSpecies,
   options: Omit<ConiferMeshOptions, 'detail'>,
@@ -1349,60 +1374,39 @@ function fitSprays(
     rows = Math.floor((size * 13) / 16),
     texels = cut ? size / 2 : 0,
     density = coniferDensityCap(size),
-    keyed = (mesh: ConiferMesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density);
-  // Three times Beer-Lambert's count of randomly lying fronds, more while even all of them leave the crown too open.
-  // Where the count passed a near ring triangle budget the fronds grew (their count falling as their area grew) until it
-  // fit; with no budget (NEAR_TRIANGLES, KB-PROCEDURAL-SHOOTSCALE2) the first pass stands and the fronds stay life size.
-  let frondLength = 0,
-    last: [number, number] | undefined,
-    all: ConiferMesh,
-    gap: CrownGap,
-    key: number;
-  for (let pass = 0; ; pass++) {
-    let over = 3;
-    all = conifer(species, { ...options, detail: 2 }, 1, { density, over, size: frondLength });
-    gap = keyed(all);
-    while (gap.densityFor(gap.beer) === Infinity && over < 81) {
-      over *= 3;
-      all = conifer(species, { ...options, detail: 2 }, 1, { density, over, size: frondLength });
-      gap = keyed(all);
-    }
-    const cut = frondsOf.get(all)!;
-    key = Math.min(cut.key, gap.densityFor(gap.beer));
-    let count = 0;
-    for (let k = cut.solid; k < cut.keys.length; k++) if (cut.keys[k] <= key) count++;
-    const budget = NEAR_TRIANGLES - cut.solid - all.trunk.indices.length / 3;
-    if ((count <= budget && (pass === 0 || count > 0.9 * budget)) || pass === 5) break;
-    // The count falls about as the fronds' area grows; the slope measured between passes once there are two.
-    const slope = last ? Math.log(count / last[1]) / Math.log(cut.size / last[0]) : -2;
-    last = [cut.size, count];
-    frondLength = cut.size * (count / (0.95 * budget)) ** (1 / -Math.min(-0.5, slope));
-  }
-  const beer = gap.beer,
-    near = conifer(species, { ...options, detail: 2 }, 1, { density, key, size: frondLength }),
-    nearGap = gap.at(key),
-    middles = new Map<number, { mesh: ConiferMesh; gap: CrownGap }>(),
-    ring = (b: number) => {
-      let r = middles.get(b);
-      if (!r) {
-        const mesh = conifer(species, { ...options, detail: 1 }, b);
-        r = { mesh, gap: crownGap(mesh.canopy, cone, MIDDLE_SOLID ? 0 : texels, rows) };
-        middles.set(b, r);
-      }
-      return r;
-    },
-    midGap = (r: { gap: CrownGap }) => (MIDDLE_SOLID || !cut ? r.gap.solid : r.gap.at(density)),
-    [midBreadth] = solveBreadth((b) => midGap(ring(b)), nearGap, MIDDLE_SOLID && cut ? 0.6 : 1),
-    middle = ring(midBreadth);
+    near = fitFronds(
+      (plan) => conifer(species, { ...options, detail: 2 }, 1, plan),
+      (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density),
+      (gap) => gap.beer,
+      NEAR_TRIANGLES,
+      density,
+    ),
+    beer = near.gap.beer,
+    nearGap = near.gap.at(near.key),
+    nearCut = frondsOf.get(near.mesh)!,
+    nearTriangles = nearCut.keys.length + near.mesh.trunk.indices.length / 3,
+    // Boughs through the cut-out, their size starting where the near fronds' needle area (0.645 of each at the cap) fits the
+    // middle ring's triangles.
+    room = Math.min(MIDDLE_TRIANGLES, Math.floor(nearTriangles / 3) - 1),
+    middle = fitFronds(
+      (plan) => conifer(species, { ...options, detail: 1 }, 1, { ...plan, boughs: true }),
+      (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density),
+      () => nearGap,
+      room,
+      density,
+      nearCut.size * Math.sqrt(Math.max(1, (0.645 * nearCut.count) / room)),
+    ),
+    midGap = middle.gap.at(middle.key);
   return {
-    near,
+    near: near.mesh,
     middle: middle.mesh,
     sprays: {
       beer,
-      gap: [nearGap, midGap(middle)],
+      gap: [nearGap, midGap],
       density,
-      breadth: [1, midBreadth],
-      fronds: frondsOf.get(near)?.count ?? 0,
+      breadth: [1, 1],
+      fronds: nearCut.count,
+      boughs: frondsOf.get(middle.mesh)?.count ?? 0,
     },
   };
 }
