@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25381494,
+  "total": 25381511,
   "history": [
     {
       "date": "2026-10-24",
@@ -17206,6 +17206,12 @@
       "commit": "HEAD",
       "reason": "scenes/fauld-blast 18,242 to 18,340 B gzip: the Fauld fields furrowed (FieldFurrows in fauld-world, bundled into the blast entry). Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "pending",
+      "reason": "physics/gravity-current 9,739 -> 9,756 B gzip: a base surge pours once its column's dust has fallen back.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18116,7 +18122,7 @@
     "@margoengine/physics/gpu-rigid": 7992,
     "@margoengine/physics/granular-flow": 7986,
     "@margoengine/physics/granular-mpm": 7245,
-    "@margoengine/physics/gravity-current": 9739,
+    "@margoengine/physics/gravity-current": 9756,
     "@margoengine/physics/groundwater": 9531,
     "@margoengine/physics/hair": 10367,
     "@margoengine/physics/hydraulics": 7937,

@@ -239,11 +239,11 @@ test("a buried charge's base surge reaches as far as Pre-Schooner's and Dugout's
     ],
     { after: later },
   );
-  assert.ok(delta.rms < 0.3, `Delta ${delta.rms} ${delta.reached}`);
+  assert.ok(delta.rms < 0.25, `Delta ${delta.rms} ${delta.reached}`);
   // Held out: Alfa, 17.7 m down at 0.0178 K/m, and Charlie, 20.2 m at 0.015 K/m. Rohrer's PNE-503 Table II gives their
-  // actual furthest radii (98, 86 and Delta's 228 m) and his pre-shot predictions by 0.3-power scaling from Danny Boy (90,
-  // 36 and 180 m): over the three the solver is to be nearer on average than those predictions (29 percent), and nearer
-  // on Charlie, the deepest; on Alfa the prediction is nearer (8 percent against about 19), as docs/limits.md records.
+  // actual furthest radii (98 and 86 m) and his pre-shot predictions by 0.3-power scaling from Danny Boy (90 and 36 m):
+  // over the two the solver is to be nearer on average than those predictions (33 percent), and nearer on Charlie, the
+  // deepest; on Alfa the prediction is nearer (8 percent against about 26), as docs/limits.md records.
   const alfa = surge(
     [[0, 17.7]],
     0.0178,
@@ -267,12 +267,13 @@ test("a buried charge's base surge reaches as far as Pre-Schooner's and Dugout's
     ],
     { after: [20, 25, 30, 35, ...later] },
   );
+  // Held out only (Delta was fitted): the solver nearer on average than Rohrer's predictions, and nearer on Charlie.
   const error = (reached, actual) => Math.abs(reached / actual - 1),
-    ours = [error(delta.furthest, 228), error(alfa.furthest, 98), error(charlie.furthest, 86)],
-    theirs = [error(180, 228), error(90, 98), error(36, 86)],
+    ours = [error(alfa.furthest, 98), error(charlie.furthest, 86)],
+    theirs = [error(90, 98), error(36, 86)],
     mean = (v) => v.reduce((x, y) => x + y, 0) / v.length;
   assert.ok(mean(ours) < mean(theirs), `${ours} against the predictions' ${theirs}`);
-  assert.ok(ours[2] < theirs[2], `Charlie reached ${charlie.furthest} m`);
+  assert.ok(ours[1] < theirs[1], `Charlie reached ${charlie.furthest} m`);
   // Held out: Dugout's row of five, 18 m down and 13.7 m apart, 22.4 t of TNT each (PNE-600F Table 1.2), their craters
   // overlapping into one trench and their vents into one column. In neutral air it is to come nearer its actual 320 m
   // than the report's own neutral-air prediction, 395 m.

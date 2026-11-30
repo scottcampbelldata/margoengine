@@ -11400,17 +11400,17 @@ A release with a `duration` pours its volume in at an even rate over that many s
 Base surges: built with an ExplosionSolver's id, `new GravityCurrentSolver('current', 'explosion')`, the solver reads that solver's explosions. Each buried charge that goes off (one with a ground share) pours a column out over the crater it digs, by `craterSize` in `surge.ground` (default dry soil, as the `CraterSolver`'s). The column:
 
 - stands as tall as the charge's vented gas fills at the ground's pressure, spread over the crater: `surge.vented` (default 4) times E_air / (p0 pi R^2), E_air the explosion's air share, so a deeper charge, venting less, raises a lower column and sends a shorter surge (or `surge.height` crater radii, fixed);
-- carries `surge.dust` of the thrown mass as dust (default 0.03), split over the grain classes by `surge.shares`;
-- pours over `surge.duration` s (default 10), from the end of the step the charge goes off in.
+- carries `surge.dust` of the thrown mass as dust (default 0.05), split over the grain classes by `surge.shares`;
+- pours over `surge.duration` s (default 5), from when its dust has fallen back from its top, sqrt(2 H / g) after the charge goes off.
 
 Charges whose craters overlap (a row's trench, two charges a breath apart) vent as one column: their vented volumes over the union of their craters, each still pouring on its own schedule.
 
-These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2 (24 percent RMS, measured to the dust's visible edge, optical depth 1.5 a h / r of 1). The furthest each surge reaches, against the actual radius and Rohrer's pre-shot prediction by 0.3-power scaling from Danny Boy (his Table II):
+These three were fitted to one shot, Pre-Schooner Delta: 20 t in basalt 12.7 m down in its measured unstable air (lapse 0.0249 K/m, Rohrer's PNE-503 Table I), its surge's radius against time read from Fig. 2 (22 percent RMS, measured to the dust's visible edge, optical depth 1.5 a h / r of 1). The furthest each surge reaches, against the actual radius and Rohrer's pre-shot prediction by 0.3-power scaling from Danny Boy (his Table II):
 
-- Delta (fitted): 190 m, actual 228 m, predicted 180 m;
+- Delta (fitted): about 197 m, actual 228 m, predicted 180 m;
 - Charlie, 20.2 m down at 0.015 K/m (not fitted): about 90 m, actual 86 m, predicted 36 m;
-- Alfa, 17.7 m down at 0.0178 K/m (not fitted): about 117 m, actual 98 m, predicted 90 m (the prediction nearer here);
-- Dugout's row of five 22.4 t charges 13.7 m apart (PNE-600F), one column over their trench, in neutral air (not fitted): about 268 m, actual 320 m, where the report's own neutral-air prediction was 395 m.
+- Alfa, 17.7 m down at 0.0178 K/m (not fitted): about 123 m, actual 98 m, predicted 90 m (the prediction nearer here);
+- Dugout's row of five 22.4 t charges 13.7 m apart (PNE-600F), one column over their trench, in neutral air (not fitted): about 276 m, actual 320 m, where the report's own neutral-air prediction was 395 m.
 
 ```ts
 import { CRATER_GROUNDS } from '@margoengine/physics/crater';
@@ -11437,7 +11437,7 @@ for (let c = 48; c < 96; c++) {
   const cell = surge.sample(c, 48);
   if ((1.5 * cell.depth * cell.fractions[0]!) / 2.5e-5 >= 1) edge = (c - 47.5) * (640 / 96);
 }
-console.log(Math.round(edge)); // 177
+console.log(Math.round(edge)); // 190
 ```
 
 ## Ballistics (`@margoengine/physics/ballistics`)

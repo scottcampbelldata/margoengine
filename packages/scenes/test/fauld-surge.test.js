@@ -15,7 +15,8 @@ test("the store's charge pours out a base surge that spreads over the fields and
   surge.seek(1.5);
   const l0 = surge.current.ledgerTotals();
   assert.equal(l0.released, 0, 'nothing before the store goes off');
-  surge.seek(30);
+  // The column rises some 3 km (as witnesses saw), so its dust takes about 25 s to fall back and pour out.
+  surge.seek(60);
   const l = surge.current.ledgerTotals();
   assert.ok(l.released > 0, 'the column poured out');
   // The surge has run out from the crater both ways, a dark cloud on the ground.
@@ -59,7 +60,7 @@ test('the surge is drawn as dust standing on the ground, from its own grid at th
     dust = fauldSurgeDust(surge, height);
   surge.seek(1.5);
   assert.equal(dust.puffs().length, 0, 'nothing to draw before the store goes off');
-  surge.seek(20);
+  surge.seek(45);
   const puffs = dust.puffs();
   assert.ok(puffs.length > 20, `${puffs.length} puffs`);
   for (const p of puffs) {

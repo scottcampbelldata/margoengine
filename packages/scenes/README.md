@@ -499,15 +499,15 @@ The base surge (`scene.surge`, or `fauldSurge({height, blasts})` alone) is one `
 - **Reading it:** `surge.sample(x, z, out)` gives the depth, dust, velocity and the dust's optical depth (1 or more reads as a dark cloud).
 - **Drawing:** `fauldSurgeDust(surge, height)` is a `DustCurrent` of `@margoengine/vfx/dust-current`: after each `seek`, `draw(smoke)` puts one puff in the smoke `Clouds` for each visible patch of the surge, standing on the ground as tall as it is deep, sized by the share of light its dust stops. The scene does this with `surge: true`.
 
-Measured on a test slope (`test/fauld-surge.test.js`): nothing moves before the store goes off; 30 s after, the surge has run more than 500 m out both ways, the bed holds exactly the dust the surge laid, and the surge at a film second is the same reached in any order. No survey of the real surge's reach or deposit is known, so neither is checked.
+Measured on a test slope (`test/fauld-surge.test.js`): nothing moves before the store goes off; its column's dust falls back from some 3 km for about 25 s, and by 60 s the surge has run more than 500 m out both ways, the bed holds exactly the dust the surge laid, and the surge at a film second is the same reached in any order. No survey of the real surge's reach or deposit is known, so neither is checked.
 
 ```ts
 import { FAULD_BLASTS, fauldSurge } from 'margoengine/scenes/fauld-blast';
 
 const surge = await fauldSurge({ height: (x) => 90 - 0.02 * x, blasts: FAULD_BLASTS });
-surge.seek(30);
+surge.seek(60);
 const at = surge.sample(500, 0, { depth: 0, dust: 0, velocity: [0, 0], opacity: 0 });
-console.log(surge.time, at.opacity >= 1); // 30 true
+console.log(surge.time, at.opacity >= 1); // 60 true
 ```
 
 The crater (`scene.dig`, or `fauldDig(releases)` alone) is the releases as one charge of their summed TNT at their

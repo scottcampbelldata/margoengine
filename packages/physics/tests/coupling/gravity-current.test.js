@@ -90,7 +90,7 @@ test('a base surge pours its whole column, at once or over its duration, whichev
       world.add(new TerrainBed(), { ...big, elevations: () => 0 });
       adds[first]();
       adds[first === 'explosion' ? 'current' : 'explosion']();
-      world.advance(72);
+      world.advance(24 * 8); // past the column's fall (about 4 s) and its pour
       const column = 8 * size.radius * Math.PI * size.radius ** 2; // 8 crater radii tall over the crater, as asked
       assert.ok(
         Math.abs(current.ledgerTotals().released / column - 1) < 1e-12,
@@ -205,7 +205,12 @@ test('charges whose craters overlap vent as one column: their volumes over the u
   });
   world.add(new TerrainBed(), { ...grid, elevations: () => 0 });
   world.add(current, { bed: grid, grains: [{ diameter: 5e-5, density: 2700 }], surge: { duration: 0 } });
-  world.advance(8);
+  // Poured at once when the column's dust has fallen from its top, sqrt(2 H / g) after the charges go off; looked at the
+  // step after, before it has run.
+  world.advance(1);
+  const R = craterSize(2000 * 4.184e6 * 1.09, 4, CRATER_GROUNDS.drySoil, 9.81).radius,
+    H = (4 * charges.charge(0).air) / (101325 * Math.PI * R * R);
+  world.advance(Math.ceil((0.1 + Math.sqrt((2 * H) / 9.81)) * 60) + 2);
   const vented = (charges.charge(0).air + charges.charge(1).air) * (4 / 101325),
     released = current.ledgerTotals().released;
   assert.ok(Math.abs(released / vented - 1) < 1e-12, `${released} m^3 of the ${vented} m^3 vented`);

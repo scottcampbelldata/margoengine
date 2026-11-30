@@ -89,9 +89,12 @@ export interface SurgeColumn {
   readonly vented?: number;
   /** Instead of `vented`, a fixed height in crater radii (default none). */
   readonly height?: number;
-  /** The share of the thrown mass that rides the surge as dust (default 0.03). */
+  /** The share of the thrown mass that rides the surge as dust (default 0.05). */
   readonly dust?: number;
-  /** Over how long the column pours out, s (default 10), from the end of the step in which the charge goes off. */
+  /**
+   * Over how long the column pours out, s (default 5), from when its dust has fallen back from its top, sqrt(2 H / g) after
+   * the charge goes off.
+   */
   readonly duration?: number;
   /** How the dust splits over the grain classes (default evenly). */
   readonly shares?: readonly number[];
@@ -329,8 +332,8 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       ground: sc.ground ?? CRATER_GROUNDS.drySoil,
       vented: sc.vented ?? 4,
       height: sc.height,
-      dust: sc.dust ?? 0.03,
-      duration: sc.duration ?? 10,
+      dust: sc.dust ?? 0.05,
+      duration: sc.duration ?? 5,
       shares,
       temperature: sc.temperature ?? this.ambient.temperature,
     };
@@ -545,19 +548,6 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
       const e = i * EXPLOSION_WORDS,
         t0 = source[e + 3]!;
       if (source[e + 9] !== 1 || !(source[e + 6]! > 0) || t0 > time) continue;
-      // The pour starts at the end of this solver's step in which the charge went off, the first a reader of the
-      // explosions can see it in whichever order the solvers step; this step pours the part of [start, start + duration]
-      // in (time - dt, time], or, at once, all of it in the first step after the start.
-      const span = col.duration,
-        start = Math.ceil(t0 / dt - 1e-9) * dt,
-        from = time - dt,
-        share =
-          span > 0
-            ? (Math.min(time, start + span) - Math.max(from, start)) / span
-            : Math.abs(from - start) < 0.5 * dt
-              ? 1
-              : 0;
-      if (!(share > 0)) continue;
       const energy = source[e + 4]!,
         size = craterSize(energy, source[e + 7]! * pow(energy, 1 / 3), col.ground, this.g);
       if (size.volume === 0) continue;
@@ -566,6 +556,21 @@ export class GravityCurrentSolver implements Solver<GravityCurrentParams> {
         volume = col.height !== undefined ? col.height * R * Math.PI * R * R : (col.vented * source[e + 5]!) / 101325;
       // A charge that vents nothing (contained) raises no column.
       if (!(volume > 0)) continue;
+      // The pour starts once the column's dust has fallen back from its top, sqrt(2 H / g) after the charge went off,
+      // at the end of this solver's step then (later than the step a reader of the explosions first sees it, in whichever
+      // order the solvers step); this step pours the part of [start, start + duration] in (time - dt, time], or, at
+      // once, all of it in the first step after the start.
+      const fall = Math.sqrt((2 * volume) / (Math.PI * R * R) / this.g),
+        span = col.duration,
+        start = Math.ceil((t0 + fall) / dt - 1e-9) * dt,
+        from = time - dt,
+        share =
+          span > 0
+            ? (Math.min(time, start + span) - Math.max(from, start)) / span
+            : Math.abs(from - start) < 0.5 * dt
+              ? 1
+              : 0;
+      if (!(share > 0)) continue;
       vents.push({
         x: source[e]!,
         z: source[e + 2]!,
