@@ -54,7 +54,10 @@ export interface DuneCoastSettings {
   readonly wind?: number;
   /** Compass direction the wind blows FROM, degrees (0 north, 90 east). Default 0. */
   readonly windFrom?: number;
-  /** Dry sand albedo, linear RGB. Default [0.52, 0.46, 0.35]: pale quartz sand with shell. */
+  /**
+   * Dry sand albedo, linear RGB. Default [0.5, 0.42, 0.29], @margoengine/terrain's `DRY_SAND` (luminance 0.43, inside dry
+   * sand's measured 0.35 to 0.45, Oke 1987 table 1.1).
+   */
   readonly sand?: Vec3;
   /** Share of the ground in dune grass patches, most on the hummocks, 0 (none) to 1. Default 0.5 (see `grassCover`). */
   readonly grass?: number;

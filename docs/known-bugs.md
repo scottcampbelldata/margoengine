@@ -77,7 +77,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`packages/terrain/test/bindings.test.js`); `fauld-blast` draws on the `before` world and refuses another era, and
   the seven mud shot files ask for it (`packages/scenes/test/fauld.test.js`). fr006 and fr078 to fr083 render.
 
-### Open 2026-11-29: on AgX the Dune Coast's bright sand loses half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
+### Fixed 2026-11-30: on AgX the Dune Coast's bright sand lost half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
 
 - **Repro:** `node packages/scenes/test/dune-coast-still.mjs --w=1920 --h=1080 --out=<dir>`: open sand reads sRGB
   172,166,155 (HSV saturation 0.10) under the overcast sky's 193, a flat, nearly colourless frame. Per pixel on the
@@ -98,6 +98,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.12 (`.lane/agxsand/dune` in the lane-A worktree, lower third of each frame). Still under the photographs' 0.15 to
   0.25, so the rest is the look after AgX (or the sand's albedo, about 0.5 against dune sand's 0.35 to 0.45 broadband):
   the next step of the ruling, judged against photographs of dune sand.
+- **Sand albedo measured (2026-11-30):** the manager's ruling, a measured value before any look. The Dune Coast's sand
+  default, linear 0.52, 0.46, 0.35, has luminance 0.47, above dry sand's measured 0.35 to 0.45 (T. R. Oke, "Boundary
+  Layer Climates", 2nd ed., 1987, table 1.1). It now takes `DRY_SAND` of `@margoengine/terrain` (0.5, 0.42, 0.29,
+  luminance 0.43, the TerrainColors default). The seven Dune Coast stills' lower thirds read HSV saturation 0.16 to
+  0.20 (were 0.11 to 0.16) at about the same brightness (sRGB about 159,150,134), inside the photographs' 0.15 to 0.25,
+  so no look after AgX is added for sand. Test: `packages/scenes/test/scenes.test.js` (KB-SKY-AGXSAND1). Left as is
+  by measurement: the preset scenes draw on AgX's base view with no look, and no measured frame now asks for one.
 
 ### Open 2026-11-29: Fauld outdoor stills: a pale peach fireball, a brown rod in the blast column, flat diamond far trees, empty frames and a dark yard fire (KB-SCENES-FAULDSTILLS1, scenes, vfx, biomes)
 

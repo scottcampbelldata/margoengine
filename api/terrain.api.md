@@ -7,6 +7,8 @@ import { EngineKernel, Geometry, Mesh, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { GeometryData } from "@margoengine/geometry";
 
+export const DRY_SAND: Readonly<Vec3>;
+
 export { HeightField } from "@margoengine/math";
 
 export interface HeightfieldOptions {

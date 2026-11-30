@@ -17,7 +17,8 @@ export const duneCoastInfo: SceneInfo = {
     visibility: { default: 6000, range: [500, 50000], unit: 'm', about: 'haze distance' },
     wind: { default: 11, range: [0, 25], unit: 'm/s', about: 'wind speed' },
     windFrom: { default: 0, range: [0, 360], unit: 'deg', about: 'compass direction the wind blows from' },
-    sand: { default: [0.52, 0.46, 0.35], about: 'dry sand albedo, linear RGB' },
+    // @margoengine/terrain's DRY_SAND: luminance 0.43, inside dry sand's measured 0.35 to 0.45 (KB-SKY-AGXSAND1).
+    sand: { default: [0.5, 0.42, 0.29], about: 'dry sand albedo, linear RGB' },
     grass: { default: 0.5, range: [0, 1], about: 'share of ground in grass patches' },
     grassColor: { default: [0.36, 0.31, 0.16], about: 'dune grass albedo, linear RGB' },
     grassHeight: { default: 0.8, range: [0.2, 2], unit: 'm', about: 'tallest dune grass leaf' },

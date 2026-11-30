@@ -38,11 +38,17 @@ after upload; there is no per-frame CPU sampling or allocation.
 shoreline darkening to one ordinary terrain mesh using its mesh ID. It preserves
 the existing PBR/shadow shader and caches the patch. Options are captured at
 attachment, and every one has a default, so `TerrainColors.attach(engine, mesh)` alone gives sand at sea level
-(world Y 0, as `@margoengine/water`), grass over the rest and rock on slopes past about 35 degrees:
+(world Y 0, as `@margoengine/water`), grass over the rest and rock on slopes past about 35 degrees. A scene that
+colours other parts with its sand (a floor, blown grains) takes the same measured value from `DRY_SAND`:
+
+```js
+import {DRY_SAND} from '@margoengine/terrain';
+console.log(DRY_SAND); // [0.5, 0.42, 0.29], frozen
+```
 
 | Option | Default | Source |
 | --- | --- | --- |
-| `sand` | `[0.5, 0.42, 0.29]` | dry sand albedo 0.35 to 0.45 (Oke 1987, table 1.1) |
+| `sand` | `[0.5, 0.42, 0.29]`, exported as `DRY_SAND` | dry sand albedo 0.35 to 0.45 (Oke 1987, table 1.1); luminance 0.43 |
 | `meadow` | `[0.133, 0.263, 0.033]`, `[0.274, 0.342, 0.064]` | grass albedo 0.16 to 0.26 (Oke 1987); the biomes package's grass and meadow |
 | `stone` | `[0.253, 0.223, 0.187]` | the biomes package's rock |
 | `shore` | `[0.3, 1.5]` m | beaches up to 1.5 m above sea level |

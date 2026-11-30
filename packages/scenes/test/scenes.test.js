@@ -5,6 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sceneInfo, scenes } from '@margoengine/scenes';
 import { attach, grassCover, ground, info } from '@margoengine/scenes/dune-coast';
+import { DRY_SAND } from '@margoengine/terrain';
 
 test('the catalogue lists dune-coast, timber-valley, fauld-tunnels, fauld-countryside, fauld-crater and fauld-blast with every default inside its range', () => {
   assert.deepEqual(
@@ -232,4 +233,15 @@ test('the wind shapes the sand round the camp: moats and deposits at the sheds, 
   const calm = ground({ wind: 5 }),
     still = ground({ wind: 5, scour: 0 });
   for (let x = -90; x <= -60; x += 0.7) assert.equal(calm(x, 26), still(x, 26));
+});
+
+// KB-SKY-AGXSAND1: the Dune Coast drew its sand at albedo 0.47 (linear 0.52, 0.46, 0.35), above dry sand's measured
+// 0.35 to 0.45 (T. R. Oke, "Boundary Layer Climates", 1987, table 1.1), so on AgX it ran pale toward white. A measured
+// value comes before any look: the default is terrain's DRY_SAND.
+test('the dune coast sand is dry sand as measured, the terrain package DRY_SAND (KB-SKY-AGXSAND1)', () => {
+  const sand = info.settings.sand.default;
+  assert.deepEqual([...sand], [...DRY_SAND]);
+  const luminance = 0.2126 * sand[0] + 0.7152 * sand[1] + 0.0722 * sand[2];
+  assert.ok(luminance >= 0.35 && luminance <= 0.45, `luminance ${luminance.toFixed(3)} is inside 0.35 to 0.45`);
+  assert.ok(Object.isFrozen(DRY_SAND), 'DRY_SAND cannot be changed by a caller');
 });

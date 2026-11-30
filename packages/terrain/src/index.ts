@@ -31,6 +31,7 @@ import { linearHdr } from '../../shared/hdr-format.js';
 import { surfaceHeight } from './surface-height.js';
 export { clipmapGrid } from './grid.js';
 export {
+  DRY_SAND,
   TerrainColors,
   wetSandAfter,
   type SandSurface,

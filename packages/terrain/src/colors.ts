@@ -107,6 +107,13 @@ const SAND: Vec3 = [0.5, 0.42, 0.29],
   ],
   STONE: Vec3 = [0.253, 0.223, 0.187];
 
+/**
+ * Dry sand albedo, linear RGB: [0.5, 0.42, 0.29], luminance 0.43, inside the measured 0.35 to 0.45 of dry sand (T. R.
+ * Oke, "Boundary Layer Climates", 2nd ed., 1987, table 1.1). The {@link TerrainColorOptions.sand} default; a scene of
+ * dry sand takes it rather than a brighter guess (KB-SKY-AGXSAND1).
+ */
+export const DRY_SAND: Readonly<Vec3> = Object.freeze([SAND[0], SAND[1], SAND[2]] as Vec3);
+
 /** Options with every default filled in; height bands from the mesh's geometry under its own position and scale. */
 function withDefaults(
   mesh: Mesh,
