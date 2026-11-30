@@ -884,7 +884,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   missing one with its films and the subfolder that holds it instead; it exits 1 when any is missing (README,
   "Assets"). All seven films render their stills. Test: `examples/showcase-films/tests/check-inputs.test.mjs`.
 
-### Open 2026-11-30: a conifer's middle-ring boughs draw their shoots up to 6.8 pixels apart at the hand-over (KB-PROCEDURAL-SHOOTSCALE3, procedural, scatter)
+### Fixed 2026-11-30: a conifer's middle-ring boughs drew their shoots up to 6.8 pixels apart at the hand-over (KB-PROCEDURAL-SHOOTSCALE3, procedural, scatter)
 
 - **Repro:** a closed old or mature cedar stand at eye height (`.lane/near` in lane C): the crowns just past the near
   ring's end draw coarse herringbone boughs, their shoots several pixels apart where the near ring's were one.
@@ -916,6 +916,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   outline need two mappings: the tile at the near fronds' scale for the shoots and the whole cut-out once for the
   outline. Next: scatter `textures.repeat` with an outline mask (a second region sampled at the unrepeated uv over a
   ring-wide copy count, every bough tiled a whole number of copies), or a second uv set; either is a scatter feature.
+- **Fix (2026-11-30):** scatter `textures.outline` (packages/scatter/test/repeat.test.js): a repeating ring's outline
+  region, read once over whole `copies` of the repeat at the uv over them, its alpha times the repeat's in every alpha
+  read. `coniferLevels` repeats the seamless tile on the middle ring inside the cut-out's outline (`sprayOutline`: each
+  row filled between its first and last needles), one count of tiles a ring (`sprays.copies`, the median bough's
+  growth in tiles, 3 x 6 to 23 x 38), each bough's uvs its cut-out place times them, in a second square below the
+  imposter's image. The gap solver reads both: all 20 species and ages meet the near ring's gap within 0.0008, and
+  over six seeds each of five species and ages (packages/procedural/test/conifer-midplates.test.js). Metres an image
+  unit 0.88 to 1.06 of the near ring's, the rounding of the fewest copies (a white pine pole's 4 x 6). Frames
+  (`.lane/near`, lane C, `ss6`): the boughs keep the spray's ragged outline with the shoots at the near ring's scale,
+  no coarse herringbone; they read a little softer than main's at the middle distances, and a bough's base edge stays
+  straight as before. The first frames drew pale slivers on grazing boughs (KB-SCATTER-REPEATMIP1 below).
+
+### Fixed 2026-11-30: a repeated atlas region read past its own size blended its atlas neighbours in (KB-SCATTER-REPEATMIP1, scatter)
+
+- **Repro:** the KB-PROCEDURAL-SHOOTSCALE3 boughs before this fix (`.lane/near`, lane C, `ss5`): thin pale slivers
+  across mature Douglas-fir and cedar crowns past the near ring, on boughs seen nearly edge on.
+- **Cause:** `textures.repeat` read its region with the unbroken uv's rate, so a face whose uv moves more than the region
+  in a pixel (grazing faces, and repeated boughs at a few tiles a bough) read a level whose texels are larger than the
+  region. The region sits anywhere in the atlas, not on that level's grid, so those texels straddle its edge and mix in
+  whatever lies round it (here the imposter half and the solid strip); clamping half a texel inside the region keeps the
+  filter inside only while the texel is smaller than it (texture atlas filtering: NVIDIA, "Improve Batching Using
+  Texture Atlases", SDK white paper WP-01387-001, 2004).
+- **Fix:** every repeated and outline read holds its footprint to a quarter of its region's smaller side, the edge clamp
+  and the read taking the held rates. Proof: the same frames with the cap (`ss5cap`, `ss6`) show no slivers. Past the
+  cap a face samples its region under-filtered rather than wrong. Regression: packages/scatter/test/repeat.test.js.
 
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 

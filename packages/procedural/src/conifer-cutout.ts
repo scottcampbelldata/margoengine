@@ -54,6 +54,27 @@ export const FROND_BASE = HUB;
 /** The cut-out's widest half width in branch lengths: a frond `L` long is `SPRAY_HALF L` wide each side. */
 export const SPRAY_HALF = HALF;
 
+// The repeating tile (KB-PROCEDURAL-SHOOTSCALE3): two shoot spacings along from 0.2 (past the hub, and past where the
+// earliest shoots start, so every shoot that reaches it is one spacing behind another that does) and 0.1 branch
+// lengths each side of the twig axis (inside 0.7 of the outline there, where no shoot ends at density 0.8 or more).
+const TILE_START = 0.2,
+  TILE_HALF = 0.1;
+/**
+ * A part of the cut-out that repeats without a seam along it (KB-PROCEDURAL-SHOOTSCALE3), [across0, along0, across1,
+ * along1] in the cut-out's fractions: two shoot spacings of the twig axis and its two ranks of shoots, all inside the
+ * outline and past the hub. Repeated across, each copy's shoots meet the next copy's, so a bough drawn in copies of it
+ * shows needles and the sky between shoots throughout, with no empty corners and no solid hub rows. Its middle across
+ * is the twig axis, needles at every density.
+ */
+export const SPRAY_TILE: readonly [number, number, number, number] = [
+  0.5 - TILE_HALF / (2 * HALF),
+  TILE_START,
+  0.5 + TILE_HALF / (2 * HALF),
+  TILE_START + 2 * SPACING,
+];
+/** {@link SPRAY_TILE}'s size in branch lengths of the cut-out: across, along. */
+export const SPRAY_TILE_SIZE: readonly [number, number] = [2 * TILE_HALF, 2 * SPACING];
+
 /**
  * The needles' reach to a side at a shoot's base, in branch lengths of the cut-out, at shoot `density`: a frond whose
  * needles reach `n` metres is `n / sprayNeedleReach(density)` long (KB-PROCEDURAL-SHOOTSCALE1).
@@ -220,4 +241,26 @@ export function sprayImage(width: number, rows: number, density = 1): Uint8Array
   }
   images.set(key, alpha);
   return alpha;
+}
+
+/**
+ * The cut-out's outline at shoot `density`, `width` across by `rows` along as {@link sprayImage}: 255 in each row from
+ * its first texel drawn at the alpha cut to its last, the sky between its shoots filled and the ragged reach of their
+ * tips kept, 0 elsewhere (KB-PROCEDURAL-SHOOTSCALE3). A grown bough reads it once over its whole span (scatter
+ * `textures.outline`) while its shoots repeat a tile of the cut-out at the near fronds' size inside it.
+ */
+export function sprayOutline(width: number, rows: number, density = 1): Uint8Array {
+  const alpha = sprayImage(width, rows, density),
+    out = new Uint8Array(width * rows);
+  for (let y = 0; y < rows; y++) {
+    let a = -1,
+      b = -1;
+    for (let x = 0; x < width; x++)
+      if (alpha[y * width + x] >= 128) {
+        if (a < 0) a = x;
+        b = x;
+      }
+    if (a >= 0) out.fill(255, y * width + a, y * width + b + 1);
+  }
+  return out;
 }

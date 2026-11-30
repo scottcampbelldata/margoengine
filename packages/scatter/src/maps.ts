@@ -116,6 +116,26 @@ export interface ScatterTextures {
    * drawn). Each region is u0, v0, u1, v1 inside 0 to 1, u0 below u1 and v0 below v1. Default undefined (no repeat).
    */
   readonly repeat?: readonly [ScatterRegion | undefined, ScatterRegion | undefined, ScatterRegion | undefined];
+  /**
+   * An outline over a repeating ring's faces, one or undefined per ring (near, middle, far), each on a ring with a
+   * `repeat` region. Its uvs run 0 to `copies` (across u, along v), whole copies of the repeated region, and the
+   * outline's `region` is read once over them at the uv over `copies` with that uv's own screen rate: its alpha
+   * multiplies the repeated region's. So the repeat carries a fine pattern at the size it was drawn for while the
+   * outline carries the face's shape at the face's size, as a conifer bough repeats its shoots life size inside its
+   * spray's ragged outline (KB-PROCEDURAL-SHOOTSCALE3). Every stage that reads the repeated region's alpha reads the
+   * product: the coverage and hashed alpha, the cut-off, `edgeFade`, the capture and the shadow casters, on WebGPU and
+   * the WebGL2 layer alike; the colour stays the repeated region's. `copies` are two whole numbers from 1 to 4096.
+   * Default undefined (no outline).
+   */
+  readonly outline?: readonly [ScatterOutline | undefined, ScatterOutline | undefined, ScatterOutline | undefined];
+}
+
+/** A repeating ring's outline (`ScatterTextures.outline`): the atlas region read once over `copies` of the repeat. */
+export interface ScatterOutline {
+  /** The outline's atlas region: u0, v0, u1, v1 in texture coordinates. */
+  readonly region: ScatterRegion;
+  /** The repeated region's copies across the outline, along u and v: two whole numbers from 1 to 4096. */
+  readonly copies: readonly [number, number];
 }
 
 /** An atlas region of a scatter map (`ScatterTextures.repeat`): u0, v0, u1, v1, the corners in texture coordinates. */
@@ -123,6 +143,9 @@ export type ScatterRegion = readonly [number, number, number, number];
 
 /** Each ring's repeated region (`textures.repeat`): undefined for a ring that maps its uvs as they are. */
 export const repeatRings = (t: ScatterTextures): (ScatterRegion | undefined)[] => [...(t.repeat ?? [undefined, undefined, undefined])];
+
+/** Each ring's outline (`textures.outline`): undefined for a ring without one. */
+export const outlineRings = (t: ScatterTextures): (ScatterOutline | undefined)[] => [...(t.outline ?? [undefined, undefined, undefined])];
 
 /** Each ring's far coverage share (`textures.coverageFar`): undefined for a ring left as it is. */
 export const coverageFarRings = (t: ScatterTextures): (number | undefined)[] => {
@@ -220,6 +243,25 @@ export function checkTextures(textures: unknown, vertexCounts: readonly number[]
       'Scatter textures.repeat must be three regions or undefined (near, middle, far), each u0, v0, u1, v1 in 0 to 1 with u0 < u1 and v0 < v1',
       'scatter',
     );
+  const out = t.outline,
+    whole = (c: unknown) =>
+      Array.isArray(c) && c.length === 2 && c.every((v) => Number.isInteger(v) && v >= 1 && v <= 4096);
+  if (
+    out !== undefined &&
+    !(
+      Array.isArray(out) &&
+      out.length === 3 &&
+      out.every(
+        (o, i) =>
+          o === undefined ||
+          (typeof o === 'object' && o !== null && region(o.region) && o.region !== undefined && whole(o.copies) && rep?.[i]),
+      )
+    )
+  )
+    throw rangeError(
+      'Scatter textures.outline must be three outlines or undefined (near, middle, far), each { region, copies } on a ring with a repeat region: region u0, v0, u1, v1 in 0 to 1 with u0 < u1 and v0 < v1, copies two whole numbers 1 to 4096',
+      'scatter',
+    );
   const ring = (t.uvs as ArrayLike<unknown>)?.[0];
   const list =
     typeof ring === 'object' && ring !== null ? (t.uvs as readonly ArrayLike<number>[]) : [t.uvs, t.uvs, t.uvs];
@@ -247,7 +289,7 @@ export const coverageRings = (t: ScatterTextures): [boolean, boolean, boolean] =
 /**
  * Level-0 texels of a `width` by `height` map that only coverage rings draw, as 1: inside the uv rectangle of a ring in
  * `soft` and outside every other ring's (a rectangle reaching past 0 to 1 takes the whole axis, as the sampler repeats
- * it; a ring with a `repeat` region takes the region). A cut ring's texels are 0 and texels no ring's rectangle reaches 2. Undefined when no texel is 1.
+ * it; a ring with a `repeat` region takes the region, and its `outline` region too). A cut ring's texels are 0 and texels no ring's rectangle reaches 2. Undefined when no texel is 1.
  */
 export function plainTexels(
   uvs: readonly Float32Array[],
@@ -255,6 +297,7 @@ export function plainTexels(
   width: number,
   height: number,
   repeat: readonly (ScatterRegion | undefined)[] = [],
+  outline: readonly (ScatterOutline | undefined)[] = [],
 ): Uint8Array | undefined {
   if (!soft.some(Boolean)) return undefined;
   const rect = (uv: Float32Array, r?: ScatterRegion): number[] | undefined => {
@@ -289,8 +332,14 @@ export function plainTexels(
   const paint = (r: number[] | undefined, value: number) => {
     if (r) for (let y = r[2]; y < r[3]; y++) mask.fill(value, y * width + r[0], y * width + r[1]);
   };
-  uvs.forEach((uv, i) => soft[i] && paint(rect(uv, repeat[i]), 1));
-  uvs.forEach((uv, i) => !soft[i] && paint(rect(uv, repeat[i]), 0));
+  // A ring's outline region (`textures.outline`) is its texels too.
+  for (const value of [1, 0])
+    uvs.forEach((uv, i) => {
+      if (soft[i] !== (value === 1)) return;
+      paint(rect(uv, repeat[i]), value);
+      const o = outline[i]?.region;
+      if (o) paint(rect(uv, o), value);
+    });
   return mask.includes(1) ? mask : undefined;
 }
 
@@ -392,7 +441,14 @@ export function farShares(
   shares.forEach((share, i) => {
     if (share === undefined || !uvs[i]) return;
     const r = repeatRings(t)[i],
+      o = outlineRings(t)[i],
       outline = r ? regionOutline(uvs[i], indices[i], width, height, r) : outlineTexels(uvs[i], indices[i], width, height);
+    // An outline region (`textures.outline`) is read once over the ring: its uvs over the copies, unfolded.
+    if (o) {
+      const once = uvs[i].map((v, k) => v / o.copies[k & 1]),
+        more = regionOutline(once, indices[i], width, height, o.region);
+      for (let p = 0; p < more.length; p++) outline[p] |= more[p];
+    }
     let group = groups.find((g) => g.share === share);
     if (!group) groups.push((group = { mask: new Uint8Array(width * height), share }));
     for (let p = 0; p < outline.length; p++) if (outline[p] && plain[p] === 1) group.mask[p] = 1;
@@ -801,7 +857,7 @@ export function chainsOf(
     const p = pixelsOf(image);
     if (kind !== 'color')
       return mipChain(p.data, p.width, p.height, kind, 0, undefined, kind === 'normal' && (t.edgeFade ?? false));
-    const plain = plainTexels(uvs, coverageRings(t), p.width, p.height, repeatRings(t));
+    const plain = plainTexels(uvs, coverageRings(t), p.width, p.height, repeatRings(t), outlineRings(t));
     return mipChain(
       plain ? premultiplied(p.data, plain) : p.data,
       p.width,
@@ -977,18 +1033,42 @@ const vec2 = (x: number, y: number) => `vec2f(${x.toFixed(7)},${y.toFixed(7)})`;
  * never reaches the atlas past it: at a seam the region's edge texels clamp, as an atlas sampled with clamp-to-edge
  * does, instead of blending in a neighbour (texture atlas filtering: NVIDIA, "Improve Batching Using Texture Atlases",
  * SDK white paper WP-01387-001, 2004). Returns the folded uv's name, the declarations, the rates' declarations (in
- * the first) and the unbroken uv.
+ * the first) and the unbroken uv. With `outline` (`textures.outline`) the declarations also read the outline region's
+ * alpha once over the copies (`sout`, at the uv over the copies with its own rate, clamped as the fold is), and the
+ * fifth entry multiplies an alpha by it.
  */
-function tileShader(region: ScatterRegion): [string, string, string, string] {
+function tileShader(region: ScatterRegion, outline?: ScatterOutline): [string, string, string, string, string] {
   const o = vec2(region[0], region[1]),
-    s = vec2(region[2] - region[0], region[3] - region[1]);
+    s = vec2(region[2] - region[0], region[3] - region[1]),
+    // A read's footprint is held to a quarter of its region's smaller side (KB-SCATTER-REPEATMIP1): a coarser level's
+    // texels straddle the region's edge (the region sits anywhere in the atlas, not on that level's grid), so
+    // grazing faces read past a quarter blended the atlas round the region in: pale slivers across repeated boughs.
+    cap = (size: string, r1: string, r2: string) =>
+      `min(1.0,0.25*min(${size}.x*sdim.x,${size}.y*sdim.y)/max(max(length(${r1}*sdim),length(${r2}*sdim)),1e-20))`,
+    edge = (r1: string, r2: string) =>
+      `0.5*exp2(ceil(max(log2(max(max(length(${r1}*sdim),length(${r2}*sdim)),1e-20)),0.0)))/sdim`;
+  let more = '';
+  if (outline) {
+    const r = outline.region,
+      oo = vec2(r[0], r[1]),
+      os = vec2(r[2] - r[0], r[3] - r[1]),
+      inv = vec2(1 / outline.copies[0], 1 / outline.copies[1]);
+    more =
+      `let souv=clamp(i.uv*${inv},vec2f(0.0),vec2f(1.0));let sor1=dpdx(i.uv)*${inv}*${os};let sor2=dpdy(i.uv)*${inv}*${os};` +
+      `let socap=${cap(os, 'sor1', 'sor2')};let sou1=sor1*socap;let sou2=sor2*socap;` +
+      `let soedge=${edge('sou1', 'sou2')};` +
+      `let sout=textureSampleGrad(scatterBase,scatterSampler,clamp(${oo}+souv*${os},${oo}+soedge,${oo}+${os}-soedge),sou1,sou2).a;`;
+  }
   return [
     'suv',
-    `let suv1=dpdx(i.uv)*${s};let suv2=dpdy(i.uv)*${s};let sdim=vec2f(textureDimensions(scatterBase));` +
-      `let sedge=0.5*exp2(ceil(max(log2(max(max(length(suv1*sdim),length(suv2*sdim)),1e-20)),0.0)))/sdim;` +
-      `let suv=clamp(${o}+fract(i.uv)*${s},${o}+sedge,${o}+${s}-sedge);`,
+    `let sdim=vec2f(textureDimensions(scatterBase));let sraw1=dpdx(i.uv)*${s};let sraw2=dpdy(i.uv)*${s};` +
+      `let scap=${cap(s, 'sraw1', 'sraw2')};let suv1=sraw1*scap;let suv2=sraw2*scap;` +
+      `let sedge=${edge('suv1', 'suv2')};` +
+      `let suv=clamp(${o}+fract(i.uv)*${s},${o}+sedge,${o}+${s}-sedge);` +
+      more,
     '',
     `(${o}+i.uv*${s})`,
+    outline ? '*sout' : '',
   ];
 }
 
@@ -1005,6 +1085,7 @@ export function texturedFragment(
   coverage?: 'samples' | 'hashed',
   edgeFade = false,
   tile?: ScatterRegion,
+  outline?: ScatterOutline,
 ): string {
   const at = code.indexOf('@fragment fn fragment');
   if (at < 0) throw typeError('Scatter textures need a lit shader with a fragment stage', 'scatter');
@@ -1014,9 +1095,11 @@ export function texturedFragment(
     // Scatter's positiveColor stage copies its input to a `var i` first: the maps are read after that line.
     open = body.slice(brace).trimStart().startsWith('var i=') ? body.indexOf('\n', brace + 1) + 1 : brace;
   // A repeated region (`textures.repeat`): the region's texel at the folded uv, its rate the unbroken uv's.
-  const [uv, read, rates, wide] = tile
-      ? tileShader(tile)
-      : ['i.uv', '', 'let suv1=dpdx(i.uv);let suv2=dpdy(i.uv);', 'i.uv'],
+  // With an outline (`textures.outline`) every alpha read is the region's times the outline's.
+  const [uv, read, rates, wide, times] = tile
+      ? tileShader(tile, outline)
+      : ['i.uv', '', 'let suv1=dpdx(i.uv);let suv2=dpdy(i.uv);', 'i.uv', ''],
+    alpha = `surfBase.a${times}`,
     map = (m: string) =>
       tile ? `textureSampleGrad(${m},scatterSampler,suv,suv1,suv2)` : `textureSample(${m},scatterSampler,i.uv)`;
   const sample =
@@ -1026,14 +1109,14 @@ export function texturedFragment(
     `let surfMap=${map('scatterNormal')}.xyz*2.0-1.0;` +
     `let sdp1=dpdx(i.position);let sdp2=dpdy(i.position);${rates}` +
     (coverage
-      ? `let surfAlpha=${coverage === 'samples' ? `scatterSharp(${uv},suv1,suv2,surfBase.a)` : 'surfBase.a'}${edgeFade ? `*scatterEdgeKeep(${uv},suv1,suv2,${edgeFadeShader})` : ''};`
+      ? `let surfAlpha=${coverage === 'samples' ? `scatterSharp(${uv},suv1,suv2,${alpha})` : alpha}${edgeFade ? `*scatterEdgeKeep(${uv},suv1,suv2,${edgeFadeShader})` : ''};`
       : '') +
     (coverage === 'hashed'
       ? `if(surfAlpha<scatterHashed(${wide})){discard;}`
       : coverage === 'samples'
         ? `scatterAlpha=surfAlpha;scatterSalt=scatterCell(${uv},suv1,suv2);`
         : cut > 0
-          ? `if(surfBase.a<${cut.toFixed(6)}){discard;}`
+          ? `if(${alpha}<${cut.toFixed(6)}){discard;}`
           : '') +
     (coverage
       ? 'var surfColor=min(surfBase.rgb/max(surfBase.a,0.0039216),vec3f(1.0))*i.color;'
@@ -1116,7 +1199,14 @@ export function texturedVertex(code: string, location: number): string {
  * Edits a shadow vertex stage (Scatter's depth-only casters) to take texture coordinates and add a fragment stage
  * that drops texels under the cut-off, so cut-out leaves cast leaf-shaped shadows.
  */
-export function texturedShadow(code: string, cut: number, hashed = false, tile?: ScatterRegion): string {
+export function texturedShadow(
+  code: string,
+  cut: number,
+  hashed = false,
+  tile?: ScatterRegion,
+  outline?: ScatterOutline,
+): string {
+  const t = tile && tileShader(tile, outline);
   const head = '->@builtin(position) @invariant vec4f {',
     back = /\n return (frame\.light\*[^\n]+);\n\}/;
   if (!code.includes(head) || !back.test(code))
@@ -1131,7 +1221,7 @@ export function texturedShadow(code: string, cut: number, hashed = false, tile?:
       .replace(head, '->ScatterShadow {')
       .replace(back, '\n var o:ScatterShadow;o.clip=$1;o.uv=uv;return o;\n}') +
     `
-${hashed ? hashedAlphaShader : ''}@fragment fn fragment(i:ScatterShadow) {${tile ? tileShader(tile)[1] : ''}if(${tile ? 'textureSampleGrad(scatterBase,scatterSampler,suv,suv1,suv2)' : 'textureSample(scatterBase,scatterSampler,i.uv)'}.a<${hashed ? `scatterHashed(${tile ? tileShader(tile)[3] : 'i.uv'})` : cut.toFixed(6)}){discard;}}
+${hashed ? hashedAlphaShader : ''}@fragment fn fragment(i:ScatterShadow) {${t ? t[1] : ''}if(${t ? 'textureSampleGrad(scatterBase,scatterSampler,suv,suv1,suv2)' : 'textureSample(scatterBase,scatterSampler,i.uv)'}.a${t ? t[4] : ''}<${hashed ? `scatterHashed(${t ? t[3] : 'i.uv'})` : cut.toFixed(6)}){discard;}}
 `
   );
 }

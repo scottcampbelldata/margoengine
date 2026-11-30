@@ -273,6 +273,11 @@ export interface ScatterOptions {
     states?: ScatterStateSource;
 }
 
+export interface ScatterOutline {
+    readonly region: ScatterRegion;
+    readonly copies: readonly [number, number];
+}
+
 export type ScatterRegion = readonly [number, number, number, number];
 
 export interface ScatterSkyOcclusion {
@@ -308,6 +313,7 @@ export interface ScatterTextures {
     readonly coverageFar?: number | readonly [number | undefined, number | undefined, number | undefined];
     readonly coverageFarLevels?: readonly [number, number];
     readonly repeat?: readonly [ScatterRegion | undefined, ScatterRegion | undefined, ScatterRegion | undefined];
+    readonly outline?: readonly [ScatterOutline | undefined, ScatterOutline | undefined, ScatterOutline | undefined];
 }
 
 export interface ScatterThinningSource {

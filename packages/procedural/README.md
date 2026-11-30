@@ -1567,7 +1567,7 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   flat blade (KB-PROCEDURAL-SPRAYBLADES1); a whorl's hub stays whole. The middle ring draws whole sprays: at its
   distances the cut-out is finer than a pixel and drew the crown's gap as an even veil. A live tree's sprays are solved
   against its own crown (KB-PROCEDURAL-CROWNGAP1) and reported in `sprays`, `{beer, gap: [near, middle], density,
-  breadth: [near, middle], fronds}`. The near ring's sprays are fronds a size in metres (KB-PROCEDURAL-SHOOTSCALE1):
+  breadth: [near, middle], fronds, boughs, copies}`. The near ring's sprays are fronds a size in metres (KB-PROCEDURAL-SHOOTSCALE1):
   each one triangle of the cut-out, tapering from its base like a branch's lateral shoot system, drawn at the cut-out's
   `density` cap, as long as puts its needles' reach to a side at the species' mean measured needle length
   (`CONIFER_SPECIES[id].needleLength`, Flora of North America; the cedar's fronds are its measured flat sprays,
@@ -1575,7 +1575,17 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   branch's outline), a cedar's 0.33 m. They stand at an even density over each spray's outline, cupped and upright
   band alike, and their count (`fronds`) is the least whose side gap (level, inside the crown's cone) meets `beer`, the
   gap Beer-Lambert gives through the cone with the crown's `extinction`. The fronds stay life size at every age: a live near ring keeps up to 48 whorls, so its branch outlines cover the crown and the count stays near Beer's, 2,927 to 68,482 near triangles a tree (a Douglas-fir sapling to an old cedar; the per-tree and per-frame cost is derived in docs/limits.md, KB-PROCEDURAL-SHOOTSCALE1, KB-PROCEDURAL-SHOOTSCALE2). The middle ring stands the same fronds on its 24 whorls, grown until they fit under 2,000 triangles and a third of the near ring's (0.62 to 2.40 m, 852 to 1,980 triangles a tree), drawn through the same needle cut-out (alpha to coverage, never solid), as many as draw the near
-  ring's gap (`sprays.boughs`, KB-PROCEDURAL-MIDPLATES1). All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
+  ring's gap (`sprays.boughs`, KB-PROCEDURAL-MIDPLATES1). A bough repeats a tile of the cut-out at the near frond's
+  size inside the cut-out's outline read once (scatter `textures.repeat` and `textures.outline`, set on the middle ring
+  as `textures.repeat[1]` and `textures.outline[1]`, KB-PROCEDURAL-SHOOTSCALE3), so a bough grown 6.8 times a near
+  frond (an old cedar) draws its shoots at the near ring's scale at the hand-over instead of 6.8 times as far apart,
+  and keeps its spray's tapering, ragged outline. The tile is two shoot spacings of the twig axis and its two ranks of
+  shoots, past the hub, seamless along. The outline (`sprayOutline`) is the cut-out filled between each row's first and
+  last needles. A ring takes one count of tiles across and along the whole cut-out (`sprays.copies`, the median
+  bough's growth in tiles, whole numbers: 3 x 6 on a Douglas-fir sapling to 23 x 38 on an old cedar), each bough's uvs
+  its cut-out place times them, and the hubs one point on the tile's twig axis in the cut-out's hub. The image and
+  normal map then carry a second square below the imposter's for the outline (twice as tall). The gap solver reads
+  the tile and the outline together. All twenty species and ages meet their gap within 0.006 in both rings. Far off nothing changes:
   box-filtered mips keep each spray's share, so a far crown keeps the gap its rings draw near. `cutout: false` draws
   solid fronds.
 - `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near fronds, in metres (the median over the

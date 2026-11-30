@@ -263,6 +263,11 @@ interface ScatterOptions {
     states?: ScatterStateSource;
 }
 
+interface ScatterOutline {
+    readonly region: ScatterRegion;
+    readonly copies: readonly [number, number];
+}
+
 type ScatterPassContext = Extract<PassContext, {
     backend: 'webgpu';
 }>;
@@ -302,6 +307,7 @@ interface ScatterTextures {
     readonly coverageFar?: number | readonly [number | undefined, number | undefined, number | undefined];
     readonly coverageFarLevels?: readonly [number, number];
     readonly repeat?: readonly [ScatterRegion | undefined, ScatterRegion | undefined, ScatterRegion | undefined];
+    readonly outline?: readonly [ScatterOutline | undefined, ScatterOutline | undefined, ScatterOutline | undefined];
 }
 
 interface ScatterThinningSource {

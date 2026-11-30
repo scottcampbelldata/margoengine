@@ -6,7 +6,7 @@
 // the unit). One raster records, per cell, the least shoot density at which a spray covers it, so the gap at every
 // density is a count, and the density that meets the needles' gap is a quantile.
 import type { GeometryData } from '@margoengine/geometry/utils';
-import { sprayAcross, sprayTexelThresholds } from './conifer-cutout.js';
+import { SPRAY_TILE, sprayAcross, sprayOutline, sprayTexelThresholds } from './conifer-cutout.js';
 
 /** The cone a crown's gap is measured in: `ConiferCrownLight`'s fields. */
 export interface GapCone {
@@ -39,6 +39,10 @@ const AZIMUTHS = 4;
  * under it is drawn; without, every spray is whole. With `keys` (one a triangle) a cell instead takes the least key of
  * the triangles that cover it, the cut-out's texels counted only where drawn at `density`: then `at` and `densityFor`
  * read keys, the gap with every triangle of key at most k drawn (KB-PROCEDURAL-SHOOTSCALE1, the near ring's fronds).
+ * With `tiles` (`uv` two a vertex, across and along in copies of the cut-out's `SPRAY_TILE`, `copies` of it over the
+ * whole cut-out) a texel is held where the tile is drawn at their fraction and the cut-out's outline at `density`
+ * (`sprayOutline`) at their place over `copies`, as scatter's `textures.repeat` with `textures.outline` draws a grown
+ * bough (KB-PROCEDURAL-SHOOTSCALE3).
  */
 export function crownGap(
   canopy: GeometryData,
@@ -47,11 +51,13 @@ export function crownGap(
   rows = 0,
   keys?: ArrayLike<number>,
   density = Infinity,
+  tiles?: { readonly uv: ArrayLike<number>; readonly copies: readonly [number, number] },
 ): CrownGap {
   const P = canopy.positions,
     I = canopy.indices,
     U = canopy.uvs,
     texel = width > 0 ? sprayTexelThresholds(width, rows) : undefined,
+    outline = tiles && width > 0 ? sprayOutline(width, rows, density) : undefined,
     y0 = cone.height - cone.radius[1],
     y1 = cone.height + cone.radius[1],
     rb = cone.radius[0],
@@ -96,14 +102,28 @@ export function crownGap(
           if (w0 < 0 || w1 < 0 || w2 < 0) continue;
           let d = keys ? keys[t / 3] : 0;
           if (texel) {
-            const along = w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
-              across =
-                w0 * sprayAcross(U[i0 * 2], U[i0 * 2 + 1]) +
-                w1 * sprayAcross(U[i1 * 2], U[i1 * 2 + 1]) +
-                w2 * sprayAcross(U[i2 * 2], U[i2 * 2 + 1]),
+            const T = tiles?.uv,
+              tv = T && w0 * T[i0 * 2 + 1] + w1 * T[i1 * 2 + 1] + w2 * T[i2 * 2 + 1],
+              tu = T && w0 * T[i0 * 2] + w1 * T[i1 * 2] + w2 * T[i2 * 2],
+              // A copy's fraction in the tile's span of the cut-out.
+              fold = (v: number, a: number, b: number) => a + (v - Math.floor(v)) * (b - a),
+              along = T
+                ? fold(tv!, SPRAY_TILE[1], SPRAY_TILE[3])
+                : w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
+              across = T
+                ? fold(tu!, SPRAY_TILE[0], SPRAY_TILE[2])
+                : w0 * sprayAcross(U[i0 * 2], U[i0 * 2 + 1]) +
+                  w1 * sprayAcross(U[i1 * 2], U[i1 * 2 + 1]) +
+                  w2 * sprayAcross(U[i2 * 2], U[i2 * 2 + 1]),
               sx = Math.round(Math.min(1, Math.max(0, across)) * (width - 1)),
               sy = Math.round(Math.min(1, Math.max(0, along)) * (rows - 1));
-            const held = texel[sy * width + sx];
+            let held = texel[sy * width + sx];
+            // Outside the cut-out's outline read once over the copies, nothing is drawn.
+            if (outline) {
+              const ox = Math.round(Math.min(1, Math.max(0, tu! / tiles!.copies[0])) * (width - 1)),
+                oy = Math.round(Math.min(1, Math.max(0, tv! / tiles!.copies[1])) * (rows - 1));
+              if (!outline[oy * width + ox]) held = Infinity;
+            }
             if (!keys) d = held;
             else if (held > density) continue;
           }

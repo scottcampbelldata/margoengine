@@ -692,7 +692,45 @@ screen rate of the unbroken uv (`textureSampleGrad`), so the mip level holds acr
 own rate would draw a line of the coarsest level, and keeps half a texel of the level it reads inside the region, so
 the filter clamps at the region's edge instead of blending in its atlas neighbour: the colour pass, coverage and the
 hashed test, `edgeFade`, the capture and the shadow casters, on WebGPU and the WebGL2 layer. `coverageFar` and the
-premultiplied coverage texels take the region. A ring with a region draws through its own pipeline.
+premultiplied coverage texels take the region. A ring with a region draws through its own pipeline. A read's
+footprint is held to a quarter of the region's smaller side (KB-SCATTER-REPEATMIP1): a coarser level's texels straddle
+the region's edge, since the region is not on that level's grid, and grazing faces read past it blended the atlas
+round the region in. Past that a face samples its region under-filtered rather than wrong.
+
+`outline` (default undefined) gives a repeating ring a shape at its faces' own size: one `{region, copies}` or
+undefined per ring, each on a ring with a `repeat` region. The ring's uvs run 0 to `copies` (two whole numbers,
+across u and along v), whole copies of the repeated region, and the outline `region` is read once over them, at the
+uv over `copies` with that uv's own rate: its alpha multiplies the repeated region's in every stage that reads alpha
+(coverage, hashed test, cut-off, `edgeFade`, capture, shadow casters), while the colour stays the repeat's. A grown
+conifer bough repeats its shoots life size inside its spray's ragged outline this way
+(KB-PROCEDURAL-SHOOTSCALE3; `coniferLevels` sets it on the middle ring). The outline region's texels count as the
+ring's for `coverageFar` and the premultiplied coverage texels.
+
+```ts
+import {Engine, Geometry, PbrMaterial} from 'margoengine';
+import {Scatter} from 'margoengine/scatter';
+const engine = await Engine.create(document.querySelector('canvas')!);
+// A 4 by 2 atlas: top row a three-texel pattern (leaf, gap, leaf) after a texel the card must not show; bottom row
+// the card's outline, solid in its middle two texels.
+const g = [60, 140, 50];
+const atlas = {
+  width: 4,
+  height: 2,
+  data: new Uint8Array([200, 40, 40, 255, ...g, 255, ...g, 0, ...g, 255, ...g, 0, ...g, 255, ...g, 255, ...g, 0]),
+};
+// One upright card 3 m wide: the pattern three times along it, inside the outline read once.
+const card = new Geometry([0, 0, 0, 3, 0, 0, 3, 1, 0, 0, 1, 0], [0, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1], [0, 1, 2, 0, 2, 3]);
+const hedge = Scatter.attach(engine, card, {
+  count: 200,
+  material: new PbrMaterial({color: [1, 1, 1], roughness: 0.8}),
+  textures: {
+    uvs: [0, 1, 3, 1, 3, 0, 0, 0],
+    baseColor: atlas,
+    repeat: [undefined, [0.25, 0, 1, 0.5], undefined],
+    outline: [undefined, {region: [0, 0.5, 1, 1], copies: [3, 1]}, undefined],
+  },
+});
+```
 
 ```ts
 import {Engine, Geometry, PbrMaterial} from 'margoengine';

@@ -22,6 +22,7 @@ import {
   chainsOf,
   coverageRings,
   repeatRings,
+  outlineRings,
   cutoffOf,
   interleave,
   texturedFragment,
@@ -32,8 +33,9 @@ import {
   writesOneColour,
   type MipChain,
   type ScatterRegion,
+  type ScatterOutline,
 } from './maps.js';
-export type { ScatterImage, ScatterRegion, ScatterTextures } from './maps.js';
+export type { ScatterImage, ScatterOutline, ScatterRegion, ScatterTextures } from './maps.js';
 import {
   crownLightStage,
   crownLightValues,
@@ -581,6 +583,8 @@ export class Scatter implements EnginePlugin {
   private readonly edgeFade: boolean = false;
   /** Per ring: the atlas region its uvs repeat (`textures.repeat`), drawn by its own stages; undefined maps uvs as given. */
   private readonly repeat: readonly (ScatterRegion | undefined)[] = [undefined, undefined, undefined];
+  /** Per ring: the outline over its repeat (`textures.outline`), read by the same stages; undefined without one. */
+  private readonly outline: readonly (ScatterOutline | undefined)[] = [undefined, undefined, undefined];
   /** Each shared colour pipeline's `colourPipeline` arguments, so a ring with a `repeat` region takes its own twin. */
   private readonly stageArgs = new WeakMap<GPURenderPipeline, Parameters<Scatter['colourPipeline']>>();
   /** The shadow stages of the rings with a `repeat` region, by ring, list and hashed test. */
@@ -782,6 +786,7 @@ export class Scatter implements EnginePlugin {
       this.soft = coverageRings(options.textures);
       this.edgeFade = options.textures.edgeFade ?? false;
       this.repeat = repeatRings(options.textures);
+      this.outline = outlineRings(options.textures);
     }
     const leaf = options.leafTransmission;
     if (
@@ -1545,6 +1550,7 @@ export class Scatter implements EnginePlugin {
         soft,
         share,
         tile === undefined ? undefined : this.repeat[tile],
+        tile === undefined ? undefined : this.outline[tile],
       );
       if (code === undefined) return undefined;
       const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, lit) : code });
@@ -1634,6 +1640,7 @@ export class Scatter implements EnginePlugin {
     soft = false,
     share: FadeShare = 'all',
     tile?: ScatterRegion,
+    outline?: ScatterOutline,
   ): string | undefined {
     const cover = part === 'cover' || part === 'tip',
       // The band split's solid share draws like a Scatter without the fade: no fade varying, mask or discard.
@@ -1713,6 +1720,7 @@ export class Scatter implements EnginePlugin {
           soft ? (samples ? 'samples' : 'hashed') : undefined,
           soft && this.edgeFade,
           tile,
+          outline,
         );
       if (lit && this.contact)
         code = contactStages(
@@ -2122,6 +2130,7 @@ export class Scatter implements EnginePlugin {
       soft,
       share,
       tile === undefined ? undefined : this.repeat[tile],
+        tile === undefined ? undefined : this.outline[tile],
     );
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });
@@ -2397,7 +2406,7 @@ export class Scatter implements EnginePlugin {
                   `${i}:${culled}:${hashed}`,
                   shadowDepth(
                     d,
-                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region), 0, culled ? 3 : 2),
+                    this.poseCode(this.shadowText(culled ? shadowListCode : shadowCode, hashed, region, this.outline[i]), 0, culled ? 3 : 2),
                     true,
                   ),
                 )
@@ -2422,10 +2431,10 @@ export class Scatter implements EnginePlugin {
    * A shadow vertex stage for `textures`: uvs in and, with a cut-out, a fragment stage dropping cut texels (`soft`: a
    * hashed alpha test, for the rings drawing alpha as coverage).
    */
-  private shadowText(code: string, soft = false, tile?: ScatterRegion): string {
+  private shadowText(code: string, soft = false, tile?: ScatterRegion, outline?: ScatterOutline): string {
     if (!this.uvs) return code;
     return this.cut > 0 || soft
-      ? texturedShadow(code, this.cut, soft, tile)
+      ? texturedShadow(code, this.cut, soft, tile, outline)
       : code.replace('@location(1) n:vec3f,', '@location(1) n:vec3f,@location(2) uv:vec2f,');
   }
   /** The bind group `at` of the maps for `pipeline`: the sampler and the first `maps` maps (3 in colour, 1 in shadow). */

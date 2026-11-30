@@ -5,6 +5,11 @@
 ```ts
 import { GeometryData } from "@margoengine/geometry";
 
+export interface BoughTiles {
+    readonly uv: Float32Array;
+    readonly copies: readonly [number, number];
+}
+
 export const CONIFER_AGES: Readonly<Record<ConiferAge, number>>;
 
 export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData>>;
@@ -86,6 +91,15 @@ export interface ConiferLevels {
         readonly normal?: ConiferImage;
         readonly alphaCutoff: number;
         readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+        readonly repeat?: readonly [undefined, readonly [number, number, number, number], undefined];
+        readonly outline?: readonly [
+            undefined,
+            {
+                readonly region: readonly [number, number, number, number];
+                readonly copies: readonly [number, number];
+            },
+            undefined
+        ];
     };
     readonly sprays?: ConiferSprays;
     readonly shoot?: number;
@@ -148,6 +162,7 @@ export interface ConiferSprays {
     readonly beer: number;
     readonly gap: readonly [number, number];
     readonly density: number;
+    readonly copies: readonly [number, number];
     readonly breadth: readonly [number, number];
     readonly boughs: number;
     readonly fronds: number;

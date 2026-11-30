@@ -37,9 +37,12 @@ import {
 import {
   FROND_BASE,
   SPRAY_HALF,
+  SPRAY_TILE,
+  SPRAY_TILE_SIZE,
   sprayAcross,
   sprayDensityCap,
   sprayNeedleReach,
+  sprayOutline,
   sprayImage,
   sprayProfile,
   sprayShootGap,
@@ -218,9 +221,16 @@ class Mesh {
   bend: number[] = [];
   /** The lowest point of spray outlines the mesh stands fronds in instead of drawing (KB-PROCEDURAL-SHOOTSCALE1). */
   low = Infinity;
+  /**
+   * The middle ring's boughs (KB-PROCEDURAL-SHOOTSCALE3): 1 for a bough's vertex, 0 for every other (the whorls' hubs);
+   * and each bough's growth over the near frond on its branch, along and across.
+   */
+  boughs?: number[];
+  grow: [number, number][] = [];
   vertex(x: number, y: number, z: number, u: number, v: number, bx = 0, by = 0, bz = 0): number {
     this.p.push(x, y, z);
     this.uv.push(u, v);
+    this.boughs?.push(0);
     this.bend.push(bx, by, bz);
     return this.p.length / 3 - 1;
   }
@@ -569,6 +579,13 @@ function fronds(
         const [cx, cy, cz] = job.centre,
           first = m.p.length / 3;
         corners.forEach(([x, cy2, z], c) => m.vertex(x, cy2, z, uv[c][0], uv[c][1], x - cx, cy2 - cy, z - cz));
+        // A bough (KB-PROCEDURAL-SHOOTSCALE3): its growth over the near frond on its branch (the species' frond, or
+        // the branch's outline where that is shorter), along and across, for the ring's copy count (`boughTiles`).
+        if (m.boughs && base < Infinity) {
+          const frond = Math.min(base, 0.88 * job.length);
+          m.boughs.fill(1, m.boughs.length - 3);
+          m.grow.push([length / frond, side / (SPRAY_HALF * frond)]);
+        }
         // Front up on the cupped band; the upright band's fronts alternate sides (KB-PROCEDURAL-SPRAYFACING1).
         if (up && job.flip !== ((i & 1) === 1)) m.i.push(first, first + 1, first + 2);
         else m.i.push(first, first + 2, first + 1);
@@ -608,6 +625,45 @@ interface FrondPlan {
    * grown to the ring's triangles, through the needle cut-out, in place of whole sprays.
    */
   readonly boughs?: boolean;
+}
+
+/**
+ * The middle ring's boughs in copies of the cut-out's repeating tile (KB-PROCEDURAL-SHOOTSCALE3): `uv`, two a vertex,
+ * across and along, a bough's cut-out place times `copies`, the ring-wide count of tiles across and along the whole
+ * cut-out, so each bough is whole copies and its place over `copies` is its place on the cut-out once (scatter
+ * `textures.outline`). The hubs' vertices all take one point on the tile's twig axis inside the cut-out's hub.
+ */
+export interface BoughTiles {
+  readonly uv: Float32Array;
+  readonly copies: readonly [number, number];
+}
+const tilesOf = new WeakMap<ConiferMesh, BoughTiles>();
+
+// A bough ring's tiles (`BoughTiles`) from its canopy: the copies the median bough's growth over its near frond takes
+// (the tile at the near frond's size), at least one.
+function boughTiles(canopy: GeometryData, boughs: readonly number[], grow: readonly [number, number][]): BoughTiles {
+  const median = (k: 0 | 1) => {
+      const g = grow.map((r) => r[k]).sort((a, b) => a - b);
+      return g.length ? g[g.length >> 1] : 1;
+    },
+    copies: [number, number] = [
+      Math.max(1, Math.round(median(1) / (SPRAY_TILE[2] - SPRAY_TILE[0]))),
+      Math.max(1, Math.round(median(0) / (SPRAY_TILE[3] - SPRAY_TILE[1]))),
+    ],
+    // A half copy is the tile's twig axis, needles at every density: the hubs take it at the cut-out's middle across
+    // and in its hub along (under FROND_BASE), solid there too, one point so solid at every distance.
+    hub = [Math.floor(0.5 * copies[0]) + 0.5, Math.floor((FROND_BASE / 2) * copies[1]) + 0.5],
+    U = canopy.uvs,
+    uv = new Float32Array(U.length);
+  for (let k = 0; k < U.length; k += 2)
+    if (boughs[k / 2]) {
+      uv[k] = sprayAcross(U[k], U[k + 1]) * copies[0];
+      uv[k + 1] = U[k] * copies[1];
+    } else {
+      uv[k] = hub[0];
+      uv[k + 1] = hub[1];
+    }
+  return { uv, copies };
 }
 
 // Each near mesh's fronds: every canopy triangle's key (0 for the hub and leader), the key they were cut at, and the
@@ -655,7 +711,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   const form = coniferForm(species, options),
     rand = random(seed * 2654435761 + 97),
     trunk = new Mesh(),
-    canopy = new Mesh(),
+    canopy = Object.assign(new Mesh(), plan?.boughs ? { boughs: [] as number[] } : {}),
     top = stem(trunk, s, form, detail, condition, rand),
     H = form.height,
     reach = profile(s, form.age),
@@ -827,7 +883,16 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
       key = ((plan?.over ?? 1) * count) / Math.max(1e-9, outline * OUTLINE_SHARE);
     }
     const lengths: [number, number][] = [],
-      keys = fronds(canopy, jobs, size, key, bottom, seed, lengths, plan?.boughs ? frondSize(s, density) : Infinity),
+      keys = fronds(
+        canopy,
+        jobs,
+        size,
+        key,
+        bottom,
+        seed,
+        lengths,
+        plan?.boughs ? frondSize(s, density) : Infinity,
+      ),
       all = new Float32Array(solid + keys.length);
     all.set(keys, solid);
     cut = { keys: all, key, count: keys.length, size, solid };
@@ -846,6 +911,7 @@ function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: 
   };
   if (built.length) spraysOf.set(mesh, built);
   if (cut) frondsOf.set(mesh, cut);
+  if (canopy.boughs && canopy.grow.length) tilesOf.set(mesh, boughTiles(needles, canopy.boughs, canopy.grow));
   return mesh;
 }
 
@@ -1179,6 +1245,12 @@ export interface ConiferSprays {
    * narrows to a texel (1 is the layout drawn before densities were solved).
    */
   readonly density: number;
+  /**
+   * The middle ring's copies of the cut-out's repeating tile across and along the whole cut-out (scatter
+   * `textures.outline`, KB-PROCEDURAL-SHOOTSCALE3): the median bough's growth over its near frond in tiles, so the
+   * boughs draw their shoots at the near ring's scale inside the cut-out's outline read once.
+   */
+  readonly copies: readonly [number, number];
   /** The near and middle sprays' width over the species': both 1, their fronds and boughs counted instead. */
   readonly breadth: readonly [number, number];
   /**
@@ -1215,6 +1287,23 @@ export interface ConiferLevels {
      * into partial coverage with distance instead of breaking into single pixels; the imposter stays cut.
      */
     readonly alphaCoverage?: readonly [boolean, boolean, boolean];
+    /**
+     * With the cut-out on a live tree, scatter's `textures.repeat`: the middle ring's boughs repeat a seamless tile of
+     * the spray cut-out (its twig axis and two ranks of shoots, inside `sprayRegion`), their uvs in copies of it, so a
+     * bough grown g times the species' frond draws its shoots life size instead of g times, with no empty corners
+     * between copies (KB-PROCEDURAL-SHOOTSCALE3).
+     */
+    readonly repeat?: readonly [undefined, readonly [number, number, number, number], undefined];
+    /**
+     * With `repeat`, scatter's `textures.outline`: the cut-out's outline (`sprayOutline`) in a second square below the
+     * imposter's, read once over each bough's `copies` of the tile, so a bough keeps its spray's ragged outline while
+     * its shoots repeat life size (KB-PROCEDURAL-SHOOTSCALE3). The image and normal map are then twice as tall.
+     */
+    readonly outline?: readonly [
+      undefined,
+      { readonly region: readonly [number, number, number, number]; readonly copies: readonly [number, number] },
+      undefined,
+    ];
   };
   /** A live tree's crown gap and the spray density and width solved for it. */
   readonly sprays?: ConiferSprays;
@@ -1256,17 +1345,26 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       ...(cutout === undefined ? {} : { cutout }),
       ...(fit ? { density: fit.sprays.density } : {}),
     }),
+    // The middle ring's boughs repeat the cut-out's tile inside its outline (KB-PROCEDURAL-SHOOTSCALE3): the image
+    // grows a second square below, the outline in its right half's rows where the cut-out sits in the first, so every
+    // v of the first halves.
+    tiles = fit && imp.sprayRegion ? tilesOf.get(fit.middle) : undefined,
+    grown = tiles && fit ? outlinedImage(imp, size, fit.sprays.density) : undefined,
+    k = grown ? 0.5 : 1,
+    halve = (r: readonly [number, number, number, number]): [number, number, number, number] => [r[0], r[1] * k, r[2], r[3] * k],
+    region = imp.sprayRegion && halve(imp.sprayRegion),
     // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out (solid without one).
     sprays = (g: GeometryData) => {
-      const u = new Float32Array((g.positions.length / 3) * 2),
-        region = imp.sprayRegion;
-      for (let k = 0; k < u.length; k += 2) {
-        const across = sprayAcross(g.uvs[k], g.uvs[k + 1]);
-        u[k] = region ? region[0] + across * (region[2] - region[0]) : imp.solidUv[0];
-        u[k + 1] = region ? region[1] + g.uvs[k] * (region[3] - region[1]) : imp.solidUv[1];
+      if (tiles && g === middle.canopy) return Float32Array.from(tiles.uv);
+      const u = new Float32Array((g.positions.length / 3) * 2);
+      for (let k2 = 0; k2 < u.length; k2 += 2) {
+        const across = sprayAcross(g.uvs[k2], g.uvs[k2 + 1]);
+        u[k2] = region ? region[0] + across * (region[2] - region[0]) : imp.solidUv[0];
+        u[k2 + 1] = region ? region[1] + g.uvs[k2] * (region[3] - region[1]) : imp.solidUv[1] * k;
       }
       return u;
     },
+    far = grown ? imp.geometry.uvs.map((v, i) => (i & 1 ? v * k : v)) : imp.geometry.uvs,
     none = geometryData(
       [0, 0, 0, 0, 0.001, 0, 0.001, 0, 0],
       [0, 1, 0, 0, 1, 0, 0, 1, 0],
@@ -1279,13 +1377,19 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     canopy: [near.canopy, middle.canopy, imp.geometry],
     ...(crown ? { crown } : {}),
     textures: {
-      uvs: [sprays(near.canopy), sprays(middle.canopy), imp.geometry.uvs],
-      baseColor: imp.image,
-      ...(imp.normal ? { normal: imp.normal } : {}),
+      uvs: [sprays(near.canopy), sprays(middle.canopy), far],
+      baseColor: grown?.image ?? imp.image,
+      ...(imp.normal ? { normal: grown?.normal ?? imp.normal } : {}),
       alphaCutoff: 0.5,
-      ...(imp.sprayRegion
+      ...(region
         ? {
             alphaCoverage: [true, true, false] as const,
+            ...(tiles && grown
+              ? {
+                  repeat: [undefined, tileRegion(region), undefined] as const,
+                  outline: [undefined, { region: grown.outline, copies: tiles.copies }, undefined] as const,
+                }
+              : {}),
           }
         : {}),
     },
@@ -1293,6 +1397,50 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     ...(fit && imp.sprayRegion ? { shoot: shootSize(near, fit.sprays.density) } : {}),
   };
 }
+
+// The imposter's image and normal map with a second square below (KB-PROCEDURAL-SHOOTSCALE3): its right half's rows
+// hold the cut-out's outline at `density` (`sprayOutline`, alpha only, the needle colour of the cut-out texel above
+// it), the rest empty and flat, so scatter's `textures.outline` reads a bough's ragged outline once over its repeat.
+function outlinedImage(
+  imp: ConiferImposter,
+  size: number,
+  density: number,
+): { image: ConiferImage; normal?: ConiferImage; outline: [number, number, number, number] } {
+  const W = size / 2,
+    rows = Math.floor((size * 13) / 16),
+    mask = sprayOutline(W, rows, density),
+    data = new Uint8Array(size * size * 8);
+  data.set(imp.image.data);
+  for (let y = 0; y < size; y++)
+    for (let x = 0; x < size; x++) {
+      const o = ((size + y) * size + x) * 4,
+        from = (Math.min(y, rows - 1) * size + Math.max(x, W)) * 4;
+      for (let c = 0; c < 3; c++) data[o + c] = imp.image.data[from + c];
+      data[o + 3] = x >= W && y < rows ? mask[y * W + x - W] : 0;
+    }
+  let normal: ConiferImage | undefined;
+  if (imp.normal) {
+    const nd = new Uint8Array(size * size * 8);
+    nd.set(imp.normal.data);
+    for (let o = size * size * 4; o < nd.length; o += 4) nd.set([128, 128, 255, 255], o);
+    normal = { width: size, height: size * 2, data: nd };
+  }
+  const iu = 0.5 / size,
+    iv = 0.5 / (2 * size);
+  return {
+    image: { width: size, height: size * 2, data },
+    ...(normal ? { normal } : {}),
+    outline: [0.5 + iu, 0.5 + iv, 1 - iu, (size + rows) / (2 * size) - iv],
+  };
+}
+
+// The cut-out's repeating tile (`SPRAY_TILE`) in the image, from the cut-out's region there.
+const tileRegion = (r: readonly [number, number, number, number]): [number, number, number, number] => [
+  r[0] + SPRAY_TILE[0] * (r[2] - r[0]),
+  r[1] + SPRAY_TILE[1] * (r[3] - r[1]),
+  r[0] + SPRAY_TILE[2] * (r[2] - r[0]),
+  r[1] + SPRAY_TILE[3] * (r[3] - r[1]),
+];
 
 // The near ring's shoot gap in metres (ConiferLevels.shoot): each frond's cut-out gap on its own scale, the median by
 // frond area (length x widest half width), so half the crown's needles still show their shoots where it holds a pixel.
@@ -1399,15 +1547,17 @@ function fitSprays(
     // Boughs through the cut-out, their size starting where the near fronds' needle area (0.645 of each at the cap) fits the
     // middle ring's triangles.
     room = Math.min(MIDDLE_TRIANGLES, Math.floor(nearTriangles / 3) - 1),
+    // The boughs repeat the cut-out's tile at the near fronds' scale inside the cut-out's outline read once
+    // (KB-PROCEDURAL-SHOOTSCALE3): a texel is drawn where both are.
     middle = fitFronds(
       (plan) => conifer(species, { ...options, detail: 1 }, 1, { ...plan, boughs: true }),
-      (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density),
+      (mesh) => crownGap(mesh.canopy, cone, texels, rows, frondsOf.get(mesh)?.keys, density, tilesOf.get(mesh)),
       () => nearGap,
       room,
       density,
       nearCut.size * Math.sqrt(Math.max(1, (0.645 * nearCut.count) / room)),
-    ),
-    midGap = middle.gap.at(middle.key);
+    );
+  const midGap = middle.gap.at(middle.key);
   return {
     near: near.mesh,
     middle: middle.mesh,
@@ -1418,6 +1568,7 @@ function fitSprays(
       breadth: [1, 1],
       fronds: nearCut.count,
       boughs: frondsOf.get(middle.mesh)?.count ?? 0,
+      copies: tilesOf.get(middle.mesh)?.copies ?? [1, 1],
     },
   };
 }
