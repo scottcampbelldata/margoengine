@@ -545,7 +545,12 @@ pelvis, not Character Creator's even skirt weights, so at bent hips the back of 
 swinging round with the thighs as a ring (KB-SKIN-SKIRT1). Character Creator deletes the body hidden under clothes on
 export, so by default a body under the clothes (capsules on the skeleton, sized from the ANSUR II survey's mean
 girths, met as each particle's backstop) lets the sleeves fall the air they were modelled with and hang onto the arms instead of standing round them as
-balloons (KB-CLOTH-PUFF1).
+balloons (KB-CLOTH-PUFF1). A coat or skirt that comes with its hem shut by a disc of faces across the legs (the old
+man's Character Creator coat does) has that cap taken out: the faces a leg's bone passes through, and the faces joined to
+them that face along the bone, are neither simulated nor drawn (`worn.indices` holds the triangles drawn), and a piece
+of the skirt left held by nothing rides the cloth instead of falling (KB-CLOTH-CAP1). A piece with no cloth of its own,
+such as a facing between two front panels, rides one stretch of the cloth, walked out along its mesh from the cloth it
+joins, never the two panels it lies between (KB-CLOTH-FACING1).
 
 ```ts
 import {Engine} from 'margoengine';

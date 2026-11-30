@@ -1664,25 +1664,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   shells sampled (main) and fixes the fold at the hem band itself, for example the hem's band and the lining's bottom
   row joined to the shell by stitch edges so the two sheets cannot part.
 
-- **Found 2026-11-29: the coat's hem is shut by a cap (KB-CLOTH-CAP1, not landed).** The old man's coat has a disc of
-  about 20,000 faces at 0.46 to 0.56 m (normals down) closing its hem across both legs; the calf bones pierce it. Both
-  shells' cloth samples it, so it ties the front hem to the back and the left leg to the right: through the 30 degree
-  stride its cloth edges stretch up to 7.8 times (288 over 30 percent), 800 of main's 2,012 growing drawn edges are at
-  the hem's centre (0, 0.5, 0), and on the frames it is the crumpled, shredded hem. Tried in the worktree (diff kept as
-  `test-results/p6y-cap.diff`): `capFaces` takes out the faces a leg's bone pierces and every face joined to them facing
-  within 60 degrees of the bone, from the cloth and from the drawing (`WornGarment.indices`); `heldOnly` drops a piece of a
-  skirt that nothing worn holds (four fringe pieces joined only through the cap fell 50 cm, their reach at the hem being
-  0.62 m), its vertices riding the nearest cloth. Two synthetic tests pass with it (a capped test coat strides bit for bit
-  as the plain one; a loose strip by the hem stays within 3 cm, 43.4 cm without `heldOnly`). The stride: 398 drawn edges
-  grow more than 2 cm (main 2,012), worst 19.8 cm (main 9.5). The worst is at the front hem's centre, where the facing
-  between the two front panels rides one panel's cloth triangle on one side of an edge and the other panel's on the
-  other (vertices 7,291 and 7,372, 2 mm apart at rest, 20 cm apart after the stride); main hid it because the cap tied
-  the panels together. The cap's own vertices, in no drawn triangle, need a unit normal to be drawn (the walk page
-  refused them); the diff gives them the normal of the cloth they ride. On the side frame at 1.2 s the hem is clean (no
-  spikes, no shreds) where main's is torn, but the skirt still stands as a lumpy bell and the waist ledge with its holes
-  remains. Stitch edges between regions that meet along the mesh but lie over 3 spacings apart along the
-  cloth found no such pair there (no change). Not landed because the worst edge is over main's; next: bind the facing's
-  vertices to one panel (its own region's triangles only, or the panel its mesh path to the cloth reaches first).
+- **Fixed 2026-11-29: the coat's hem was shut by a cap (KB-CLOTH-CAP1), and two binding faults it hid
+  (KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1); see their entry below.** The 30 degree stride now grows 144 drawn edges more
+  than 2 cm, worst 5.9 cm (main had 2,012, worst 9.5 cm). The waist ledge and the skirt's shape stay open here.
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,
@@ -1711,6 +1695,37 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the coordinator.
 - Probe: the test's seated case with environment switches for passes, triangle order, friction, self contact, legs,
   hold length and a position dump (outside the tree; the next lane rebuilds it from this entry).
+
+### Fixed 2026-11-29: a coat's hem shut by a cap tore at the knees, and loose vertices rode two places at once (KB-CLOTH-CAP1, KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1, humans cloth)
+
+- **Repro:** the old man's coat (`civ_old_man-clothversion.glb`, 179,876 vertices) in a 30 degree stride from a settle,
+  no stepping: 2,012 drawn edges grew more than 2 cm, worst 9.5 cm, and the frames showed a shredded hem.
+- **Cause 1 (CAP1):** the coat's hem is closed by a disc of about 20,000 faces at 0.46 to 0.56 m (normals down) that the
+  calf bones pierce. Both shells' cloth sampled it, so it tied the front hem to the back and the left leg to the right,
+  and its cloth edges stretched up to 7.8 times. Four fringe pieces joined to the rest only through the cap fell 50 cm.
+- **Cause 2 (FACING1):** a piece of the garment with no cloth of its own (a region too narrow for a seed, or a piece
+  `heldOnly` drops) had each vertex ride the cloth triangle closest to it anywhere. The facing between the coat's two
+  front panels lies about 5 cm from both, so its vertices 7,291 and 7,372, 2 mm apart at rest, rode one panel and the
+  other and were 20 cm apart after the stride (worst 19.8 cm once the cap was out).
+- **Cause 3 (RIDEFLIP1):** each drawn vertex's offset is solved at rest in a basis of its triangle's two edge directions
+  and the cloth's smooth normal there, or the triangle's own normal when the smooth one is 78 degrees or more off it.
+  `sync` made that choice again from the moved cloth. Where a crease turned the smooth normal past 78 degrees, the
+  offset (whose parts are large and cancel only in the basis it was solved in) was read in the other basis and threw
+  the vertex: 116 drawn edges at the coat's hip (-0.2, 0.9, 0.1) grew up to 9.8 cm.
+- **Fix:** `capFaces` takes the faces a leg's bone pierces, and the faces joined to them within 60 degrees of the bone,
+  out of the cloth and the drawing (`WornGarment.indices`); `heldOnly` drops a piece of a skirt nothing worn holds. A
+  vertex with no cloth of its own now rides the triangles round the one a bound mesh neighbour rides, walked out along
+  the mesh, and a piece reaching no bound vertex starts from its vertex closest to the cloth. The basis is chosen once
+  at rest and kept (`embedSmooth`). Regressions in `packages/humans/test/cloth.test.js`: "a cap shutting the hem across
+  the legs is neither simulated nor drawn" and "a piece of a skirt held by nothing (a fringe left by its cap) rides the
+  cloth" (CAP1; 43.4 cm without `heldOnly`); "a piece of a skirt held by nothing rides one stretch of the cloth" (FACING1;
+  a strip across the test coat's front opening grew an edge 22.1 cm without the fix, 0.0 with it); "a vertex rides its
+  cloth in the basis it was bound in" (RIDEFLIP1; a vertex 7.2 mm off its triangle jumped 9.04 mm in one step of a
+  creasing sweep without the fix).
+- **After:** 144 drawn edges grow more than 2 cm in the stride, worst 5.9 cm (vertices 103,225 and 103,285 at the hem,
+  which ride neighbouring triangles sharing two particles; their offsets are 3 cm). Frames of the walk (0.5 s three-quarter, 0.85 s back, 1.2 s side): the hem is
+  clean in all three, no shreds or spikes at the knees. Still wrong on them: the waist ledge with holes where the trousers
+  show (KB-CLOTH-WAIST1), the skirt's front lumpy from the side, frayed cuffs and puffed sleeves (KB-CLOTH-PUFF1).
 
 ### Fixed 2026-11-29: a settled coat drops 2 mm on its first frames, by its mesh's order (KB-CLOTH-SETTLEREST1, humans cloth)
 

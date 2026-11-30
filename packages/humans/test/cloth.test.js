@@ -483,3 +483,230 @@ test('a sleeve modelled round the air falls onto the arm of the body under the c
   // No part of the sleeve sinks into the arm: the forearm's narrowest capsule is the mean of its forearm and wrist girths.
   assert.ok(lowest > forearm - 0.002, `the sleeve stays ${(lowest * 100).toFixed(1)} cm off the arm's axis or more`);
 });
+
+/**
+ * The overcoat with its hem shut by a disc at the knees, as a Character Creator coat comes (KB-CLOTH-CAP1): three rings
+ * and a centre inside the hem ring, each new vertex weighted as the hem vertex at its angle, appended after the coat's.
+ */
+function cappedOvercoat() {
+  const g = overcoat(),
+    cols = 40,
+    hem = g.positions.length / 3 - cols,
+    positions = Array.from(g.positions),
+    joints = Array.from(g.joints),
+    weights = Array.from(g.weights),
+    indices = Array.from(g.indices),
+    rings = [hem];
+  for (const f of [0.75, 0.5, 0.25]) {
+    rings.push(positions.length / 3);
+    for (let k = 0; k < cols; k++) {
+      positions.push(f * positions[3 * (hem + k)], HEM, f * positions[3 * (hem + k) + 2]);
+      joints.push(...g.joints.slice(4 * (hem + k), 4 * (hem + k) + 4));
+      weights.push(...g.weights.slice(4 * (hem + k), 4 * (hem + k) + 4));
+    }
+  }
+  const centre = positions.length / 3;
+  positions.push(0, HEM, 0);
+  joints.push(...g.joints.slice(4 * hem, 4 * hem + 4));
+  weights.push(...g.weights.slice(4 * hem, 4 * hem + 4));
+  for (let r = 0; r + 1 < rings.length; r++)
+    for (let k = 0; k < cols; k++) {
+      const a = rings[r] + k,
+        b = rings[r] + ((k + 1) % cols),
+        c = rings[r + 1] + k,
+        d = rings[r + 1] + ((k + 1) % cols);
+      indices.push(a, c, b, b, c, d);
+    }
+  for (let k = 0; k < cols; k++) indices.push(rings[3] + k, centre, rings[3] + ((k + 1) % cols));
+  return {
+    ...g,
+    positions: new Float32Array(positions),
+    joints: new Uint32Array(joints),
+    weights: new Float32Array(weights),
+    indices: new Uint32Array(indices),
+    capFaces: indices.length / 3 - g.indices.length / 3,
+  };
+}
+
+/** The coat's cloth after a 30 degree stride from a settle, as the other stride tests run it. */
+async function strideCoat(coat) {
+  const physics = new Physics(null),
+    soft = await SoftBodies.attach(physics);
+  soft.substeps = 4;
+  const cloth = GarmentCloth.create(physics, soft, [coat], bones, { spacing: 0.06, under: trousers().positions });
+  cloth.settle(poseSkin(body, {}), 0.25);
+  for (let f = 1; f <= 30; f++) {
+    const t = 0.5 - 0.5 * Math.cos((Math.PI * f) / 30);
+    cloth.pose(poseSkin(body, Object.fromEntries(Object.entries(STRIDE).map(([k, q]) => [k, slerpFromIdentity(q, t)]))));
+    physics.step();
+  }
+  cloth.sync();
+  const worn = cloth.garment(coat.name),
+    out = {
+      indices: Uint32Array.from(worn.indices),
+      positions: Float32Array.from(worn.positions),
+      normals: Float32Array.from(worn.normals),
+    };
+  cloth.dispose();
+  physics.dispose();
+  return out;
+}
+
+test('a cap shutting the hem across the legs is neither simulated nor drawn, and the coat strides as without it (KB-CLOTH-CAP1)', async () => {
+  // A leg's bone crosses no cloth a person wears, so the disc it pierces at the knees is a cap: left in, it ties the hem's
+  // front to its back across both legs and a stride tears it. Taken out, the coat is the coat without the cap, so its
+  // cloth is the same and its vertices land on the same places, to the bit.
+  const capped = cappedOvercoat(),
+    plain = overcoat(),
+    a = await strideCoat(capped),
+    b = await strideCoat(plain);
+  assert.deepEqual(Array.from(a.indices), Array.from(plain.indices), `${capped.capFaces} cap faces drawn`);
+  assert.deepEqual(Array.from(b.indices), Array.from(plain.indices), 'a coat with no cap keeps every face');
+  let most = 0;
+  for (let i = 0; i < b.positions.length; i++) most = Math.max(most, Math.abs(a.positions[i] - b.positions[i]));
+  assert.equal(most, 0, `the coat's vertices differ by ${most} m`);
+  // The cap's vertices are drawn with the rest though no triangle uses them: each a unit normal, as a renderer checks.
+  for (let i = 0; i < a.normals.length; i += 3)
+    assert.ok(Math.abs(Math.hypot(a.normals[i], a.normals[i + 1], a.normals[i + 2]) - 1) < 1e-3, `vertex ${i / 3} normal`);
+});
+
+test('a piece of a skirt held by nothing (a fringe left by its cap) rides the cloth instead of falling (KB-CLOTH-CAP1)', async () => {
+  // A strip 16 by 9 cm hanging 1 cm outside the hem's side, joined to nothing, weighted as the hem: on its own its reach
+  // there (over half a metre) let it drop to the floor through the stride. Dropped from the cloth, it rides the nearest
+  // cloth triangle, so it keeps within 3 cm of the hem vertex it was next to at rest.
+  const g = overcoat(),
+    hem = g.positions.length / 3 - 40,
+    first = g.positions.length / 3,
+    positions = Array.from(g.positions),
+    joints = Array.from(g.joints),
+    weights = Array.from(g.weights),
+    indices = Array.from(g.indices),
+    x0 = g.positions[3 * hem] + 0.01;
+  for (let j = 0; j < 4; j++)
+    for (let i = 0; i < 5; i++) {
+      positions.push(x0, HEM + 0.03 * j, -0.08 + 0.04 * i);
+      joints.push(...g.joints.slice(4 * hem, 4 * hem + 4));
+      weights.push(...g.weights.slice(4 * hem, 4 * hem + 4));
+    }
+  for (let j = 0; j < 3; j++)
+    for (let i = 0; i < 4; i++) {
+      const a = first + 5 * j + i;
+      indices.push(a, a + 1, a + 5, a + 1, a + 6, a + 5);
+    }
+  const coat = {
+      ...g,
+      positions: new Float32Array(positions),
+      joints: new Uint32Array(joints),
+      weights: new Float32Array(weights),
+      indices: new Uint32Array(indices),
+    },
+    { positions: now } = await strideCoat(coat);
+  const at = (q, v) => [q[3 * v], q[3 * v + 1], q[3 * v + 2]],
+    gap = (q, u, v) => Math.hypot(...at(q, u).map((x, k) => x - at(q, v)[k]));
+  let worst = 0;
+  for (let v = first; v < first + 20; v++) {
+    let near = hem;
+    for (let u = hem; u < first; u++) if (gap(positions, u, v) < gap(positions, near, v)) near = u;
+    worst = Math.max(worst, Math.abs(gap(now, near, v) - gap(positions, near, v)));
+  }
+  assert.ok(worst < 0.03, `the strip moved ${(worst * 100).toFixed(1)} cm from the hem`);
+});
+
+test('a piece of a skirt held by nothing rides one stretch of the cloth, not the two it lies between (KB-CLOTH-FACING1)', async () => {
+  // A strip 24 by 3 cm across the coat's front opening at the hem, joined to nothing, as a Character Creator coat's facing
+  // lies between its two front panels. Each of its vertices riding the cloth triangle closest to it, its left half rode
+  // the left front edge and its right half the right one, and the edge between them tore as the stride pulled them
+  // apart. Ridden from one stretch of the cloth, walked along the mesh, no edge of it grows by as much as its own 2 cm.
+  const g = overcoat(),
+    first = g.positions.length / 3,
+    hem = first - 40,
+    cols = 13,
+    positions = Array.from(g.positions),
+    joints = Array.from(g.joints),
+    weights = Array.from(g.weights),
+    indices = Array.from(g.indices),
+    z = g.positions[3 * (hem + 10) + 2] - 0.03;
+  for (let j = 0; j < 2; j++)
+    for (let i = 0; i < cols; i++) {
+      positions.push(-0.12 + 0.02 * i, HEM + 0.01 + 0.03 * j, z);
+      joints.push(...g.joints.slice(4 * hem, 4 * hem + 4));
+      weights.push(...g.weights.slice(4 * hem, 4 * hem + 4));
+    }
+  for (let i = 0; i + 1 < cols; i++) {
+    const a = first + i;
+    indices.push(a, a + 1, a + cols, a + 1, a + cols + 1, a + cols);
+  }
+  const coat = {
+      ...g,
+      positions: new Float32Array(positions),
+      joints: new Uint32Array(joints),
+      weights: new Float32Array(weights),
+      indices: new Uint32Array(indices),
+    },
+    { positions: now } = await strideCoat(coat);
+  const gap = (q, u, v) => Math.hypot(q[3 * u] - q[3 * v], q[3 * u + 1] - q[3 * v + 1], q[3 * u + 2] - q[3 * v + 2]);
+  let worst = 0;
+  for (let i = 0; i + 1 < cols; i++)
+    for (const a of [first + i, first + cols + i]) worst = Math.max(worst, gap(now, a, a + 1) - gap(positions, a, a + 1));
+  assert.ok(worst < 0.02, `an edge of the strip grew ${(worst * 100).toFixed(1)} cm`);
+});
+
+test('a vertex rides its cloth in the basis it was bound in, so a creasing cloth never throws it (KB-CLOTH-RIDEFLIP1)', async () => {
+  // The vertex held farthest off its cloth triangle along the normal, and the cloth round that triangle sheared up on one
+  // side and down on the other in 80 small steps until its corners' normals lie almost in the triangle's plane: the
+  // triangle itself never moves. Deciding the basis again from the moved cloth swapped the smooth normal for the
+  // triangle's as they passed 78 degrees apart, and the vertex jumped by its offset; kept, it moves a little each step.
+  const physics = new Physics(null),
+    soft = await SoftBodies.attach(physics),
+    coat = overcoat(),
+    cloth = GarmentCloth.create(physics, soft, [coat], bones, { spacing: 0.06, under: trousers().positions }),
+    w = cloth.worn[0],
+    tris = w.simTris,
+    ringOf = (t) => {
+      const corners = [tris[3 * t], tris[3 * t + 1], tris[3 * t + 2]],
+        ring = new Set();
+      for (let s = 0; s < tris.length; s += 3)
+        if ([0, 1, 2].some((k) => corners.includes(tris[s + k])))
+          for (let k = 0; k < 3; k++) if (!corners.includes(tris[s + k])) ring.add(tris[s + k]);
+      return { corners, ring };
+    },
+    // A drawn vertex inside the cloth (its triangle ringed all round), held farthest off along the normal.
+    v = [...new Set(w.renderTris)]
+      .filter((u) => w.embedTri[u] >= 0)
+      .sort((a, b) => Math.abs(w.embedOffset[3 * b + 2]) - Math.abs(w.embedOffset[3 * a + 2]) || a - b)
+      .find((u) => ringOf(w.embedTri[u]).ring.size >= 6);
+  const lift = Math.abs(w.embedOffset[3 * v + 2]),
+    { corners, ring } = ringOf(w.embedTri[v]),
+    rest = w.body.particlePositions().slice(),
+    at = (i) => [rest[3 * i], rest[3 * i + 1], rest[3 * i + 2]],
+    sub = (a, b) => a.map((x, k) => x - b[k]),
+    cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    unit = (a) => a.map((x) => x / Math.hypot(...a)),
+    [p0, p1, p2] = corners.map(at),
+    e = unit(sub(p1, p0)),
+    n = unit(cross(sub(p1, p0), sub(p2, p0)));
+  assert.ok(lift > 0.001, `the vertex lies ${(lift * 1000).toFixed(1)} mm off`);
+  const vertex = w.welded.indexOf(v),
+    centre = [0, 1, 2].map((k) => (p0[k] + p1[k] + p2[k]) / 3),
+    seen = () => Array.from(cloth.garment(coat.name).positions.subarray(3 * vertex, 3 * vertex + 3));
+  let last,
+    worst = 0;
+  for (let step = 0; step <= 80; step++) {
+    const shear = 12 * (step / 80) ** 2;
+    for (const i of ring) {
+      const p = at(i),
+        h = shear * sub(p, centre).reduce((a, x, k) => a + x * e[k], 0);
+      w.body.setParticlePosition(
+        i,
+        p.map((x, k) => x + h * n[k]),
+      );
+    }
+    cloth.sync();
+    const now = seen();
+    if (last) worst = Math.max(worst, Math.hypot(...sub(now, last)));
+    last = now;
+  }
+  cloth.dispose();
+  physics.dispose();
+  assert.ok(worst < 0.2 * lift, `the vertex jumped ${(worst * 1000).toFixed(2)} mm in a step, off by ${(lift * 1000).toFixed(1)} mm`);
+});

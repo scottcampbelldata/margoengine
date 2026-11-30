@@ -109,6 +109,11 @@ export interface WornGarment {
   readonly positions: Float32Array;
   /** Unit normals of `positions` (area weighted over the welded mesh), after {@link GarmentCloth.sync}. */
   readonly normals: Float32Array;
+  /**
+   * The triangles to draw, 3 indices of the garment's vertices each: the garment's own less any cap that shuts a limb's
+   * opening (a coat's hem closed at the knees), which is neither simulated nor drawn.
+   */
+  readonly indices: Uint32Array;
 }
 
 const TINY = 1e-12;
@@ -317,6 +322,48 @@ function sample(
   return { seeds: Uint32Array.from(kept), label, triangles: Uint32Array.from(out) };
 }
 
+/**
+ * The cloth less every piece of it that holds on to nothing (KB-CLOTH-CAP1): a piece joined to no seed for which `held`
+ * is true (a skirt's fringe joined to the rest only by a cap, a flap modelled apart) would fall as far as its reach lets
+ * it, half a metre at a coat's hem. Its seeds and triangles are dropped, so its vertices ride the cloth's nearest triangle
+ * as a dropped region's do.
+ */
+function heldOnly(
+  sampled: { seeds: Uint32Array; label: Uint32Array; triangles: Uint32Array },
+  held: (vertex: number) => boolean,
+): { seeds: Uint32Array; label: Uint32Array; triangles: Uint32Array } {
+  const { seeds, label, triangles } = sampled,
+    root = Int32Array.from(seeds, (_, i) => i),
+    find = (x: number): number => {
+      while (root[x] !== x) x = root[x] = root[root[x]!]!;
+      return x;
+    };
+  for (let t = 0; t < triangles.length; t += 3) {
+    root[find(triangles[t]!)] = find(triangles[t + 1]!);
+    root[find(triangles[t + 1]!)] = find(triangles[t + 2]!);
+  }
+  const holds = new Uint8Array(seeds.length);
+  seeds.forEach((w, i) => {
+    if (held(w)) holds[find(i)] = 1;
+  });
+  const used = new Int32Array(seeds.length).fill(-1),
+    kept: number[] = [];
+  seeds.forEach((w, i) => {
+    if (!holds[find(i)]) return;
+    used[i] = kept.length;
+    kept.push(w);
+  });
+  if (kept.length === seeds.length) return sampled;
+  const out: number[] = [];
+  for (let t = 0; t < triangles.length; t += 3)
+    if (used[triangles[t]!]! >= 0) out.push(used[triangles[t]!]!, used[triangles[t + 1]!]!, used[triangles[t + 2]!]!);
+  return {
+    seeds: Uint32Array.from(kept),
+    label: label.map((r) => (r < seeds.length && used[r]! >= 0 ? used[r]! : 0xffffffff)),
+    triangles: Uint32Array.from(out),
+  };
+}
+
 const smoothstep = (e0: number, e1: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
@@ -363,6 +410,87 @@ function skinPoints(
     out[3 * i + 1] = p[1]!;
     out[3 * i + 2] = p[2]!;
   }
+}
+
+/**
+ * The faces of a garment that shut its opening round the legs (KB-CLOTH-CAP1): a Character Creator coat comes with its
+ * hem closed by a disc of faces at the knees, which a stride tears in two. A leg's bone (`segments`, its upper end then its
+ * lower end, 6 numbers each) passes through no coat or skirt, so a face it pierces is a cap; the cap is that face and
+ * every face joined to it whose normal turns along the bone (within 60 degrees, the seed's side; a cap curving up into
+ * the opening, as the coat's does at its front, keeps to that). Returns a flag a triangle.
+ */
+function capFaces(points: Float64Array, tris: Uint32Array, segments: readonly number[]): Uint8Array {
+  const nt = tris.length / 3,
+    normal = new Float64Array(3 * nt),
+    cap = new Uint8Array(nt),
+    stack: number[] = [],
+    dirs: number[][] = [];
+  for (let s = 0; s < segments.length; s += 6) {
+    const d = [segments[s + 3]! - segments[s]!, segments[s + 4]! - segments[s + 1]!, segments[s + 5]! - segments[s + 2]!],
+      l = Math.hypot(d[0]!, d[1]!, d[2]!);
+    dirs.push(l > TINY ? d.map((x) => x / l) : [0, 0, 0]);
+  }
+  const along = new Int32Array(nt).fill(-1),
+    sign = new Int8Array(nt);
+  for (let t = 0; t < nt; t++) {
+    const a = 3 * tris[3 * t]!,
+      b = 3 * tris[3 * t + 1]!,
+      c = 3 * tris[3 * t + 2]!,
+      u = [points[b]! - points[a]!, points[b + 1]! - points[a + 1]!, points[b + 2]! - points[a + 2]!],
+      v = [points[c]! - points[a]!, points[c + 1]! - points[a + 1]!, points[c + 2]! - points[a + 2]!],
+      n = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!],
+      l = Math.hypot(n[0]!, n[1]!, n[2]!);
+    if (!(l > TINY)) continue;
+    for (let k = 0; k < 3; k++) normal[3 * t + k] = n[k]! / l;
+    // Moller and Trumbore 1997: where the segment crosses the triangle's plane, inside all three sides.
+    for (let s = 0; s < segments.length; s += 6) {
+      const o = [segments[s]! - points[a]!, segments[s + 1]! - points[a + 1]!, segments[s + 2]! - points[a + 2]!],
+        d = [segments[s + 3]! - segments[s]!, segments[s + 4]! - segments[s + 1]!, segments[s + 5]! - segments[s + 2]!],
+        p = [d[1]! * v[2]! - d[2]! * v[1]!, d[2]! * v[0]! - d[0]! * v[2]!, d[0]! * v[1]! - d[1]! * v[0]!],
+        det = u[0]! * p[0]! + u[1]! * p[1]! + u[2]! * p[2]!;
+      if (Math.abs(det) < TINY) continue;
+      const bu = (o[0]! * p[0]! + o[1]! * p[1]! + o[2]! * p[2]!) / det;
+      if (bu < 0 || bu > 1) continue;
+      const q = [o[1]! * u[2]! - o[2]! * u[1]!, o[2]! * u[0]! - o[0]! * u[2]!, o[0]! * u[1]! - o[1]! * u[0]!],
+        bv = (d[0]! * q[0]! + d[1]! * q[1]! + d[2]! * q[2]!) / det,
+        at = (v[0]! * q[0]! + v[1]! * q[1]! + v[2]! * q[2]!) / det;
+      if (bv < 0 || bu + bv > 1 || at < 0 || at > 1) continue;
+      const dir = dirs[s / 6]!,
+        cos = (normal[3 * t]! * dir[0]! + normal[3 * t + 1]! * dir[1]! + normal[3 * t + 2]! * dir[2]!) || 1;
+      cap[t] = 1;
+      along[t] = s / 6;
+      sign[t] = cos > 0 ? 1 : -1;
+      stack.push(t);
+      break;
+    }
+  }
+  if (!stack.length) return cap;
+  // Faces by their welded sides, then the flood.
+  const sides = new Map<number, number[]>(),
+    nv = points.length / 3,
+    side = (a: number, b: number): number => Math.min(a, b) * nv + Math.max(a, b);
+  for (let t = 0; t < nt; t++)
+    for (let k = 0; k < 3; k++) {
+      const e = side(tris[3 * t + k]!, tris[3 * t + ((k + 1) % 3)]!),
+        list = sides.get(e);
+      if (list) list.push(t);
+      else sides.set(e, [t]);
+    }
+  while (stack.length) {
+    const t = stack.pop()!,
+      dir = dirs[along[t]!]!;
+    for (let k = 0; k < 3; k++)
+      for (const f of sides.get(side(tris[3 * t + k]!, tris[3 * t + ((k + 1) % 3)]!))!) {
+        if (cap[f]) continue;
+        const cos = normal[3 * f]! * dir[0]! + normal[3 * f + 1]! * dir[1]! + normal[3 * f + 2]! * dir[2]!;
+        if (sign[t]! * cos < 0.5) continue;
+        cap[f] = 1;
+        along[f] = along[t]!;
+        sign[f] = sign[t]!;
+        stack.push(f);
+      }
+  }
+  return cap;
 }
 
 /** Area-weighted vertex normals of triangles over points (3 a point) into `out` (unit length; zero where no triangle). */
@@ -555,6 +683,11 @@ interface Worn extends WornGarment {
   readonly embedTri: Int32Array;
   readonly embedBary: Float32Array;
   readonly embedOffset: Float32Array;
+  /**
+   * 1 where a vertex's offset is held along the cloth's smooth normal, 0 along its triangle's: chosen at rest and kept, as
+   * the offset is solved in that basis (KB-CLOTH-RIDEFLIP1).
+   */
+  readonly embedSmooth: Uint8Array;
   readonly restFrames: Float64Array;
   readonly target: Float64Array;
   readonly targetNormals: Float64Array;
@@ -562,6 +695,8 @@ interface Worn extends WornGarment {
   readonly simNormals: Float64Array;
   readonly frames: Float64Array;
   readonly weldedNormals: Float32Array;
+  /** Each welded vertex's normal of the cloth it rides, for one in no drawn triangle (a cap's). */
+  readonly rideNormals: Float32Array;
 }
 
 /** A leg capsule: the bones at its ends (bind positions in model space) and its radius. */
@@ -705,6 +840,19 @@ export class GarmentCloth {
       .filter((i): i is number => i !== undefined)
       .map((i) => bindPoints[3 * i + 1]!);
     const hipY = hipLine.length ? hipLine.reduce((a, b) => a + b, 0) / hipLine.length : bindPoints[3 * hips + 1]!;
+    // The legs' bones, hip to knee and knee to ankle: no coat or skirt crosses them (capFaces). Not the arms: a sleeve
+    // ends at the wrist joint and, modelled lying on the hand, crosses the forearm's bone there (the old man's coat does).
+    const limbs: number[] = [];
+    for (const side of ['left', 'right'] as const)
+      for (const [from, to] of [
+        ['UpperLeg', 'LowerLeg'],
+        ['LowerLeg', 'Foot'],
+      ] as const) {
+        const i = human.get(`${side}${from}`),
+          j = human.get(`${side}${to}`);
+        if (i !== undefined && j !== undefined)
+          limbs.push(...bindPoints.subarray(3 * i, 3 * i + 3), ...bindPoints.subarray(3 * j, 3 * j + 3));
+      }
     const parts = bodyOption === false ? [] : bodyUnder(human, bindPoints, bodySex, padding);
     let bodyParts = parts;
     // Each capsule stays inside the outer garments' cloth at rest, clear of every particle by the cloth's thickness, so
@@ -757,11 +905,42 @@ export class GarmentCloth {
       for (let i = 0; i < n; i++)
         transformPoint(toModel, g.positions[3 * i]!, g.positions[3 * i + 1]!, g.positions[3 * i + 2]!, model, 3 * i);
       const { id: welded, points } = weld(model),
-        weldedTris = new Uint32Array(g.indices.length);
-      for (let k = 0; k < g.indices.length; k++) weldedTris[k] = welded[g.indices[k]!]!;
+        allTris = new Uint32Array(g.indices.length);
+      for (let k = 0; k < g.indices.length; k++) allTris[k] = welded[g.indices[k]!]!;
+      // A cap shutting a limb's opening is neither simulated nor drawn: the opening stays open, as the garment is sewn.
+      const cap = fit === 'skin' ? new Uint8Array(allTris.length / 3) : capFaces(points, allTris, limbs),
+        kept: number[] = [];
+      for (let t = 0; t < cap.length; t++) if (!cap[t]) kept.push(3 * t);
+      if (!kept.length)
+        throw new RangeError(`Garment ${g.name} is all a cap across a limb's bone; pass the garment, not a cap`);
+      const weldedTris = new Uint32Array(3 * kept.length),
+        indices = new Uint32Array(3 * kept.length);
+      kept.forEach((o, t) => {
+        for (let k = 0; k < 3; k++) {
+          weldedTris[3 * t + k] = allTris[o + k]!;
+          indices[3 * t + k] = g.indices[o + k]!;
+        }
+      });
       const firstOf = new Int32Array(points.length / 3).fill(-1);
       for (let i = 0; i < n; i++) if (firstOf[welded[i]!]! < 0) firstOf[welded[i]!] = i;
-      const { seeds, label, triangles } = sample(points, weldedTris, spacing),
+      // A skirt's cloth is held where it is worn (`free` below 0.02, as its reach is set below); a piece of it worn
+      // nowhere is dropped (heldOnly).
+      const sampled = sample(points, weldedTris, spacing),
+        { seeds, label, triangles } =
+          fit === 'skirt' && !g.maxDistance
+            ? heldOnly(sampled, (w) => {
+                const src = firstOf[w]!;
+                let arm = 0,
+                  total = 0;
+                for (let k = 0; k < 4; k++) {
+                  const wt = Math.max(0, g.weights[4 * src + k]!);
+                  total += wt;
+                  if (isArm[g.joints[4 * src + k]!]) arm += wt;
+                }
+                const skirt = 1 - smoothstep(0.3, 0.7, total > TINY ? arm / total : 0);
+                return skirt * smoothstep(0, 0.1, hipY - points[3 * w + 1]!) < 0.02;
+              })
+            : sampled,
         count = seeds.length,
         restSim = new Float64Array(3 * count),
         restSkin = new Float64Array(3 * count),
@@ -770,7 +949,7 @@ export class GarmentCloth {
         // mesh at rest; the cloth's targets follow the same skin, so a layer met as the trousers stands where the
         // trousers are drawn (KB-CLOTH-TROUSERSHOW1: a linear blend sat centimetres inside them at a swung thigh).
         rotation = rotationCentres([
-          { positions: g.positions, triangles: g.indices, joints: g.joints, weights: g.weights, influences: 4 },
+          { positions: g.positions, triangles: indices, joints: g.joints, weights: g.weights, influences: 4 },
         ])[0]!,
         simJoints = new Uint32Array(4 * count),
         simWeights = new Float32Array(4 * count),
@@ -913,18 +1092,10 @@ export class GarmentCloth {
         wn = points.length / 3,
         embedTri = new Int32Array(wn).fill(-1),
         embedBary = new Float32Array(3 * wn),
-        embedOffset = new Float32Array(3 * wn);
+        embedOffset = new Float32Array(3 * wn),
+        embedSmooth = new Uint8Array(wn);
       const basis = new Float64Array(9);
-      // A garment that only rides its skin is drawn by its skin: it needs no embedding.
-      for (let v = 0; v < (fit === 'skin' ? 0 : wn); v++) {
-        const p = [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!],
-          regions = new Set<number>([label[v]!]);
-        for (let e = start[v]!; e < start[v + 1]!; e++) regions.add(label[to[e]!]!);
-        let candidates: number[] = [];
-        for (const r of regions) if (r < count) candidates.push(...around[r]!);
-        // A vertex of a dropped region with no cloth triangle near: the closest triangle anywhere.
-        if (!candidates.length)
-          candidates = Array.from({ length: triangles.length / 3 }, (_, t) => t).filter((t) => valid[t]);
+      const closest = (p: number[], candidates: Iterable<number>): [number, number, [number, number, number]] => {
         let best = -1,
           bestD = Infinity,
           bestB: [number, number, number] = [1, 0, 0];
@@ -944,7 +1115,12 @@ export class GarmentCloth {
             bestB = bary;
           }
         }
-        if (best < 0) continue;
+        return [best, bestD, bestB];
+      };
+      const bind = (v: number, candidates: Iterable<number>): void => {
+        const p = [points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!],
+          [best, , bestB] = closest(p, candidates);
+        if (best < 0) return;
         embedTri[v] = best;
         embedBary.set(bestB, 3 * v);
         const [i0, i1, i2] = [triangles[3 * best]!, triangles[3 * best + 1]!, triangles[3 * best + 2]!];
@@ -969,6 +1145,58 @@ export class GarmentCloth {
         else basis.set(f.subarray(6, 9), 6);
         const x = solve3(basis, off[0]!, off[1]!, off[2]!) ?? [0, 0, 0];
         embedOffset.set(x, 3 * v);
+        embedSmooth[v] = useSmooth ? 1 : 0;
+      };
+      // A garment that only rides its skin is drawn by its skin: it needs no embedding.
+      const loose: number[] = [];
+      for (let v = 0; v < (fit === 'skin' ? 0 : wn); v++) {
+        const regions = new Set<number>([label[v]!]);
+        for (let e = start[v]!; e < start[v + 1]!; e++) regions.add(label[to[e]!]!);
+        const candidates: number[] = [];
+        for (const r of regions) if (r < count) candidates.push(...around[r]!);
+        if (candidates.length) bind(v, candidates);
+        else loose.push(v);
+      }
+      // A vertex with no cloth of its own around (a dropped region's, a piece heldOnly dropped) rides the cloth its mesh
+      // reaches: the triangles round the one a bound neighbour rides, so no drawn edge joins two places the cloth does not
+      // (KB-CLOTH-FACING1: a coat's facing strip, 2 cm from both front panels, rode each where it was closer and tore 20 cm
+      // between them in a stride). A piece reaching no bound vertex starts at its vertex closest to the cloth.
+      const near = (t: number): Set<number> => {
+          const out = new Set<number>([t]);
+          for (let k = 0; k < 3; k++) for (const u of around[triangles[3 * t + k]!]!) out.add(u);
+          return out;
+        },
+        every = Array.from({ length: triangles.length / 3 }, (_, t) => t).filter((t) => valid[t]),
+        queue: number[] = [],
+        walk = (): void => {
+          for (let q = 0; q < queue.length; q++) {
+            const u = queue[q]!;
+            for (let e = start[u]!; e < start[u + 1]!; e++) {
+              const v = to[e]!;
+              if (embedTri[v]! >= 0) continue;
+              bind(v, near(embedTri[u]!));
+              if (embedTri[v]! >= 0) queue.push(v);
+            }
+          }
+          queue.length = 0;
+        };
+      for (const v of loose)
+        for (let e = start[v]!; e < start[v + 1]!; e++)
+          if (embedTri[to[e]!]! >= 0) {
+            queue.push(to[e]!);
+            break;
+          }
+      walk();
+      const rest = loose
+        .filter((v) => embedTri[v]! < 0)
+        .map((v) => [closest([points[3 * v]!, points[3 * v + 1]!, points[3 * v + 2]!], every)[1], v] as const)
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      for (const [, v] of rest) {
+        if (embedTri[v]! >= 0) continue;
+        bind(v, every);
+        if (embedTri[v]! < 0) continue;
+        queue.push(v);
+        walk();
       }
       worn.push({
         name: g.name,
@@ -981,6 +1209,7 @@ export class GarmentCloth {
         welded,
         weldedCount: wn,
         renderTris: weldedTris,
+        indices,
         simTris: triangles,
         restSim,
         restSkin,
@@ -990,6 +1219,7 @@ export class GarmentCloth {
         embedTri,
         embedBary,
         embedOffset,
+        embedSmooth,
         restFrames,
         target: new Float64Array(3 * count),
         targetNormals: new Float64Array(3 * count),
@@ -997,6 +1227,7 @@ export class GarmentCloth {
         simNormals: new Float64Array(3 * count),
         frames: new Float64Array(restFrames.length),
         weldedNormals: new Float32Array(3 * wn),
+        rideNormals: new Float32Array(3 * wn),
       });
     }
     // Capsules on the thighs and shins, sized by the points under the outer layers.
@@ -1232,7 +1463,11 @@ export class GarmentCloth {
           ny = b0 * w.simNormals[3 * i0 + 1]! + b1 * w.simNormals[3 * i1 + 1]! + b2 * w.simNormals[3 * i2 + 1]!,
           nz = b0 * w.simNormals[3 * i0 + 2]! + b1 * w.simNormals[3 * i1 + 2]! + b2 * w.simNormals[3 * i2 + 2]!;
         const nl = Math.hypot(nx, ny, nz);
-        if (nl > TINY && (nx * f[at + 6]! + ny * f[at + 7]! + nz * f[at + 8]!) / nl > 0.2) {
+        // The basis the offset was solved in at rest (KB-CLOTH-RIDEFLIP1): deciding it again from the moved cloth swapped a
+        // smooth normal 78 degrees off its triangle's for the triangle's at a crease, and the offset, solved with large
+        // parts that cancel only in its own basis, threw the vertex 9 cm. A smooth normal turned past the triangle's plane
+        // (none at rest is) falls back to the triangle's.
+        if (w.embedSmooth[v] && nl > TINY && nx * f[at + 6]! + ny * f[at + 7]! + nz * f[at + 8]! > 0) {
           nx /= nl;
           ny /= nl;
           nz /= nl;
@@ -1241,6 +1476,9 @@ export class GarmentCloth {
           ny = f[at + 7]!;
           nz = f[at + 8]!;
         }
+        w.rideNormals[3 * v] = nx;
+        w.rideNormals[3 * v + 1] = ny;
+        w.rideNormals[3 * v + 2] = nz;
         const oe = w.embedOffset[3 * v]!,
           ob = w.embedOffset[3 * v + 1]!,
           on = w.embedOffset[3 * v + 2]!;
@@ -1254,6 +1492,11 @@ export class GarmentCloth {
             on * (a === 0 ? nx : a === 1 ? ny : nz);
       }
       vertexNormals(out, w.renderTris, w.weldedNormals);
+      // A vertex in no drawn triangle (a cap's, KB-CLOTH-CAP1) is not seen, but its normal must be a unit one to be drawn
+      // with the rest: the normal of the cloth it rides.
+      for (let v = 0; v < w.weldedCount; v++)
+        if (w.weldedNormals[3 * v] === 0 && w.weldedNormals[3 * v + 1] === 0 && w.weldedNormals[3 * v + 2] === 0)
+          w.weldedNormals.set(w.rideNormals.subarray(3 * v, 3 * v + 3), 3 * v);
       const pos = w.positions as Float32Array,
         nor = w.normals as Float32Array;
       for (let i = 0; i < w.welded.length; i++) {
@@ -1876,7 +2119,7 @@ export async function clothPerson(
           [],
         ),
         images,
-        [[{ vertices: p.vertices.slice(), indices: p.indices.slice() }]],
+        [[{ vertices: p.vertices.slice(), indices: cloth.garments[k]!.indices.slice() }]],
       );
     kernel.use(sheet);
     p.node.visible = false;

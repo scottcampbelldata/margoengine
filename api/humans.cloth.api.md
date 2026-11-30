@@ -85,6 +85,7 @@ export interface WornGarment {
     readonly particles: number;
     readonly positions: Float32Array;
     readonly normals: Float32Array;
+    readonly indices: Uint32Array;
 }
 
 export function clothPerson(engine: Engine | EngineKernel, model: PBRModel, options?: ClothPersonOptions): Promise<ClothedPerson>;
