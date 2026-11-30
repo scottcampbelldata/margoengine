@@ -753,9 +753,25 @@ impl World {
 
     /// A pass, up to the vertex-block sweep.
     pub fn pass_head(&mut self, h: f32, pass: u32, iterations: u32) {
-        for e in 0..self.edges {
-            if !self.edge_after_sweep(e) {
-                self.solve_edge(e, h);
+        // The edges are swept forward on even passes and backward on odd ones, and the last pass of an odd count sweeps them
+        // both ways, so every piece's sweeps pair up: forward then backward, a symmetric Gauss-Seidel sweep (Saad 2003,
+        // 4.1.2). A forward sweep alone leaves the constraints' violation to an iteration matrix that is not self-adjoint,
+        // whose eigenvalues may be complex; position-based dynamics reads the velocity from the move, so a violation the
+        // piece leaves comes back in the next piece's prediction, and where that matrix's eigenvalue t over the piece is
+        // not real and non-negative a mode of stiff edges grows by a root of m^2 - 2 t m + t = 0 past 1 each piece: an undamped
+        // surface ball of 2000 Hz edges gained 2.2 times its internal kinetic energy each step in free flight
+        // (KB-SOFT-STIFFMODE1). Paired sweeps make the piece's iteration matrix self-adjoint and non-negative in the mass
+        // norm, t in [0, 1), where both roots lie inside the unit circle (|m|^2 = t). Starting each piece forward keeps that
+        // for any count of passes: the parity carried across pieces left an odd count unpaired.
+        let backward = pass % 2 == 1;
+        let both = iterations % 2 == 1 && pass + 1 == iterations;
+        for sweep in 0..if both { 2 } else { 1 } {
+            let reverse = backward || sweep == 1;
+            for k in 0..self.edges {
+                let e = if reverse { self.edges - 1 - k } else { k };
+                if !self.edge_after_sweep(e) {
+                    self.solve_edge(e, h);
+                }
             }
         }
         if self.pre_flags & PRE_CLOTH_BLOCK != 0 {

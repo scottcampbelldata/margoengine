@@ -88,3 +88,36 @@ test('a cells soft volume gains no energy from a soft gel to a hard rubber, near
   ])
     await drop(`cells, ${label}`, () => SoftBodyDesc.volume(ball(), { tier: 'cells', material }), speed, 240);
 });
+
+// KB-SOFT-STIFFMODE1: a forward Gauss-Seidel sweep of stiff edges left a mode whose violation the next piece's prediction
+// carried back as a velocity and grew: an undamped surface ball of 2000 Hz edges gained 2.2 times its internal kinetic energy
+// a step in free flight at 2 passes, 2.3 at 1. The edges now sweep forward and backward in pairs each piece (soft-kernel
+// world.rs, `pass_head`). Bound: with no damping and nothing touching it, the ball's kinetic energy about its centre of mass
+// can only come from rounding. In its frame (frame.rs) a particle within 0.5 m of the centre holds its position to 2^-25 m,
+// so the velocity a piece reads from its move, (x - px) / h, is off by at most q = 2^-25 / h, and each piece adds at most
+// half the mass times q^2 to that energy: over 240 pieces of 1/480 s, 6.3e-6 J for this 257 kg ball. The growing mode
+// passed that bound at step 7 at 2 passes and near step 12 at 1.
+test('a stiff undamped surface ball holds no growing internal mode in free flight at 1, 2 and 3 passes (KB-SOFT-STIFFMODE1)', async () => {
+  for (const iterations of [1, 2, 3]) {
+    const physics = new Physics(null),
+      soft = await SoftBodies.attach(physics, { iterations }),
+      desc = SoftBodyDesc.volume(ball(), { stiffness: 2000, damping: 0 }).setTranslation([0, 1.5, 0]),
+      body = soft.create(desc),
+      n = body.numParticles(),
+      masses = desc.resolvedMasses(),
+      mass = masses.reduce((s, m) => s + m, 0),
+      h = 1 / 60 / 8,
+      quantum = 2 ** -25 / h;
+    for (let step = 1; step <= 30; step++) {
+      physics.step();
+      const v = body.particleVelocities(),
+        mean = [0, 1, 2].map((k) => masses.reduce((s, m, i) => s + m * v[3 * i + k], 0) / mass);
+      let internal = 0;
+      for (let i = 0; i < n; i++)
+        for (let k = 0; k < 3; k++) internal += 0.5 * masses[i] * (v[3 * i + k] - mean[k]) ** 2;
+      const bound = 8 * step * 0.5 * mass * quantum ** 2;
+      assert.ok(internal <= bound, `${iterations} passes: ${internal} J about the centre at step ${step}, past ${bound} J`);
+    }
+    physics.dispose();
+  }
+});

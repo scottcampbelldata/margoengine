@@ -261,22 +261,41 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   step's acceleration in its closed form, or to be taken inside the step's pieces.
 - **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owner (SOFT-01).
 
-### Open 2026-11-29: a stiff undamped surface soft volume has an internal mode that grows 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
+### Fixed 2026-11-29: a stiff undamped surface soft volume had an internal mode that grew 2.2 times a step in free flight (KB-SOFT-STIFFMODE1, physics soft)
 
 - **Repro:** `packages/physics/tests/soft-volume-extremes.test.js` "a surface soft volume gains no energy at the ends of its
-  stiffness, damping and speed": `surface, stiff, undamped: energy 3786.8 J past the 3778.7 J it started with at step 26`.
-  Fails on main from 4cc36ec8ec and passes at its parent a8ea132a56 (the test was added at 497bdbe390, 05:44 the same day,
-  and passed from then to a8ea132a56).
-- **Cause, as far as found:** `SoftBodyDesc.volume(sphere(0.4, 16, 12), { stiffness: 2000, damping: 0 })` dropped from
-  1 m holds a mode whose kinetic energy about the centre of mass grows by 2.2 times every 1/60 s step while it falls,
-  before it meets the floor, at both commits. Before 4cc36ec8ec it starts from about 1e-9 J under a rounding floor of
-  2e-6 J and is 0.58 J at step 27 when the ball lands, so the total energy still falls; in the frame it starts from 1.4e-7
-  J at step 2, is 21 J at step 26, and the total passes its start. So the frame seeds the mode about 100 times larger, and
-  the growth itself is older: an undamped surface volume at the top of its stiffness range is unstable in flight at the
-  default substeps. Not traced further.
-- **Owner:** SOFT-04 and SOFT-06 (Claude (laptop)), the volume's solvers, with KB-SOFT-F32MOMENTUM1's frame. The test is
-  right: with no work but gravity's, the energy cannot rise.
-- **Ruling (manager, 2026-11-30):** the test is right; the code is fixed by its owners (SOFT-04, SOFT-06).
+  stiffness, damping and speed": `surface, stiff, undamped: energy 3786.8 J past the 3778.7 J it started with at step 26`,
+  failing on main from 4cc36ec8ec. `SoftBodyDesc.volume(sphere(0.4, 16, 12), { stiffness: 2000, damping: 0 })` falling
+  freely gained 2.2 times its kinetic energy about its centre of mass every 1/60 s step at 2 passes (2.3 at 1, 1.45 at 4,
+  still growing at 16), with its volume and bend edges off and with no gravity and no air too, so the structural edges
+  alone held it. The frame of KB-SOFT-F32MOMENTUM1 only seeded it about 100 times larger.
+- **Cause:** the compliant edges (`solve_edge`, XPBD) were swept forward in every pass. A forward Gauss-Seidel sweep's
+  iteration matrix is not self-adjoint and its eigenvalues may be complex. Position-based dynamics reads the velocity from
+  the move, so the violation a piece leaves, c' = T (c + u), comes back in the next piece's prediction as
+  u' = T (c + u) - c (u the prediction's own stretch): per mode of T's eigenvalue t over the piece, m^2 - 2 t m + t = 0.
+  For t real in [0, 1) both roots have |m|^2 = t < 1; for a t near the negative real axis (a complex eigenvalue squared by
+  two passes) one root passes 1. A model of the same sphere's 528 edges in f64 reproduced it: 1.63 a step forward, 0.996
+  swept in pairs.
+- **Fix:** `pass_head` (soft-kernel world.rs) sweeps the edges forward on even passes and backward on odd ones, each piece
+  starting forward, and the last pass of an odd count sweeps them both ways, so every piece's sweeps pair into symmetric
+  Gauss-Seidel sweeps (Saad 2003, 4.1.2), whose iteration matrix is self-adjoint and non-negative in the mass norm. Carrying
+  the parity across pieces is not enough: at 1 pass the model's ball reached 200 J. The default of 2 passes does the same
+  work as before; an odd count does one more edge sweep.
+- **Regression:** "a stiff undamped surface ball holds no growing internal mode in free flight at 1, 2 and 3 passes
+  (KB-SOFT-STIFFMODE1)" in the same file: the energy about the centre stays under the rounding bound of the frame's
+  positions (half the mass times (2^-25 / h)^2 a piece; 6.3e-6 J by step 30), which the old sweep passed at step 7.
+
+### Fixed 2026-11-29: the rubber cells' Arruda-Boyce series had a wrong fourth coefficient (KB-SOFT-ABCOEFF1, physics soft)
+
+- **Repro:** `cargo test --lib chain_series` in `packages/physics/soft-kernel`: the chain slope of the series read
+  0.50075177242 at x = 0.05 against the exact (1/2) L^-1(x) / (3 x)'s 0.50075177245, off by 3e-11 where its truncation
+  allows 1e-13.
+- **Cause:** the fourth coefficient of the five-term series (soft-kernel rubber.rs `COEFFICIENTS`, and the volume-modulus
+  check in soft.ts `rubberWords` and the Treloar coupling test's copy) was 19/7050; Arruda and Boyce's is 19/7000
+  (1993, from the inverse Langevin series 3x + 9/5 x^3 + 297/175 x^5 + 1539/875 x^7 + 126117/67375 x^9, coefficient
+  C_i = a_(i-1) / (2 i 3^(i-1)) of its terms over 3 x). The stress moved by under 1e-4 of itself below the locking stretch.
+- **Fix:** 19/7000 in all three. **Regression:** `chain_series_is_arruda_boyce_to_its_truncation_order` (rubber.rs) holds
+  the series to the exact chain slope within x^10 at x = 0.05 and 0.1; it fails on 19/7050.
 
 ### Open 2026-11-29: a dynamic character under about 0.1 m tall stays down after a knock at the default upright frequency (KB-PHYS-DYNCHARSMALL1, physics)
 

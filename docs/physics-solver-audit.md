@@ -1665,6 +1665,13 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 
 ### SOFT-04 volumetric solids (landed a0de32ed1b): REOPENED
 
+- **2026-11-29, point 5, KB-SOFT-STIFFMODE1 fixed: stiff undamped surface volumes hold no growing mode (Claude laptop).**
+  The compliant edges were swept forward every pass; a forward Gauss-Seidel sweep's iteration matrix is not self-adjoint,
+  and with the velocity read from the move a stiff mode grew 2.2 times a step in free flight. `pass_head` (world.rs) now
+  pairs each piece's edge sweeps forward and backward (symmetric Gauss-Seidel; an odd count's last pass sweeps both ways).
+  `tests/soft-volume-extremes.test.js`, "holds no growing internal mode in free flight at 1, 2 and 3 passes" and "gains
+  no energy at the ends of its stiffness". Also KB-SOFT-ABCOEFF1: the rubber series' fourth Arruda-Boyce coefficient was
+  19/7050 for 19/7000 (rubber.rs `chain_series_is_arruda_boyce_to_its_truncation_order`).
 - **2026-11-29, point 5, KB-SOFT-CRACKRES1 closed (Claude laptop).** The same failure as KB-SOFT-LADDERCRACKS1,
   logged twice on 2026-11-28 and fixed by 8fa00a0154 (the test nucleates at the derived cell strain at rest). The case
   passes with 18 cracks in 18 frames before and after afe9eb6e65. Diani point 2 rerun after afe9eb6e65, group by group:

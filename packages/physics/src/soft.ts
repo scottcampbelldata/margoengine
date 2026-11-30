@@ -785,8 +785,8 @@ function rubberWords(material: CellMaterial): RubberWords {
   const [mu, lambda] = material.lame().map(Math.fround) as [number, number];
   const inverse = 1 / (locking * locking);
   const x = 3 * inverse;
-  const first = 0.5 + x * (0.1 + x * (33 / 1050 + x * (76 / 7050 + (2595 / 673750) * x)));
-  const second = inverse * (0.1 + x * (66 / 1050 + x * (228 / 7050 + (10380 / 673750) * x)));
+  const first = 0.5 + x * (0.1 + x * (33 / 1050 + x * (76 / 7000 + (2595 / 673750) * x)));
+  const second = inverse * (0.1 + x * (66 / 1050 + x * (228 / 7000 + (10380 / 673750) * x)));
   const chain = (0.5 * mu * (1 - transverse)) / first;
   const bulk = lambda + chain * (2 * first - 4 * second) + (8 * mu * transverse) / spread;
   if (!(mu > 0 && Number.isFinite(bulk) && bulk > 0))

@@ -18,7 +18,7 @@ const COEFFICIENTS: [f64; 5] = [
     0.5,
     1.0 / 20.0,
     11.0 / 1050.0,
-    19.0 / 7050.0,
+    19.0 / 7000.0,
     519.0 / 673750.0,
 ];
 
@@ -432,6 +432,29 @@ mod tests {
         let energy = law.invariants(i1, i2, j).0;
         let exact = 4.5 * (lambda + 2.0 * mu / 3.0) * e * e;
         assert!((energy - exact).abs() < 1e-3 * exact, "{energy} vs {exact}");
+    }
+
+    #[test]
+    fn chain_series_is_arruda_boyce_to_its_truncation_order() {
+        // KB-SOFT-ABCOEFF1: the fourth coefficient read 19 / 7050 for Arruda and Boyce's 19 / 7000 (1993, eq. 23). The
+        // series is the chain slope W'(I1) = (1/2) L^-1(x) / (3 x), x^2 = I1 / (3 lm^2), with L(y) = coth y - 1/y the
+        // Langevin function, expanded to x^8; its first omitted term is (1/2) (43733439 / 21896875) / 3 x^10 < x^10 / 2.
+        // At x = 0.1 that is under 5e-11, while the wrong coefficient moved the slope by 4 (19/7000 - 19/7050) (3 x^2)^3,
+        // 2.1e-9. The exact L^-1 is Newton's method on L(y) = x from y = 3 x.
+        for x in [0.05_f64, 0.1] {
+            let mut y = 3.0 * x;
+            for _ in 0..60 {
+                let (c, s) = (y.cosh() / y.sinh(), y.sinh());
+                let step = (c - 1.0 / y - x) / (1.0 / (y * y) - 1.0 / (s * s));
+                y -= step;
+                if step.abs() < 1e-17 {
+                    break;
+                }
+            }
+            let exact = 0.5 * y / (3.0 * x);
+            let series = chain(3.0 * x * x, 1.0).first;
+            assert!((series - exact).abs() < x.powi(10), "x {x}: series {series}, exact {exact}");
+        }
     }
 
     #[test]

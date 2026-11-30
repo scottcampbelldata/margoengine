@@ -12,7 +12,7 @@ const transverseScale = 0.5522319865067356 * unit;
 const spread = 6;
 const chainDerivative = (i1) => {
   const r = i1 / links;
-  return 0.5 + r * (0.1 + r * (33 / 1050 + r * (76 / 7050 + (2595 / 673750) * r)));
+  return 0.5 + r * (0.1 + r * (33 / 1050 + r * (76 / 7000 + (2595 / 673750) * r)));
 };
 const mu = 2 * (chainScale * chainDerivative(3) + transverseScale);
 const material = Object.assign(new CellMaterial(), {
