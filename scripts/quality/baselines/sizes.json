@@ -17452,6 +17452,12 @@
       "commit": "pending",
       "reason": "vfx/over-life: expand (a birth offset carried out with the size curve) and follow (the velocity along the launch held to the speed curve, with its CPU twin followStep), so a smoke column has structure across it and its churn cannot walk puffs a kilometre off the plume rise (KB-VFX-SMOKEROD1); 1,833 B gzip in entry-sizes.json (3612c8decb) to 2,327 B measured, ceiling 2,089 to 2,583 B. Both are WGSL added only when set, so a split would need a second entry sharing the slot-load edits. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/clouds 8,006 B gzip at its creation (09a33b8dd) to 9,548 B measured on main 0ed1983685 (ceiling 8,867 to 9,804 B): 6e8329a259 relief takes each puff's heap normal from the other puffs' density gradient (Levoy 1988) and 5476a65dfd detail moves each puff's soft edge by six band-limited noise octaves (Perlin 1985; Ebert et al. 2003), the two fixes that stop a Fauld column (fr060, fr002) reading as a stack of soft balls; resetTime (d825726a08) is the rest. Both are on by default, so every Clouds user draws them and a split would load in nearly every scene anyway; Clouds.attach is synchronous and builds its shader text there, so a split would put an import() and a second entry in front of the first frame, and the normal is part of the CPU layout every puff carries. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19077,7 +19083,7 @@
     "@margoengine/vfx": 41632,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,
-    "@margoengine/vfx/clouds": 8867,
+    "@margoengine/vfx/clouds": 9804,
     "@margoengine/vfx/curves": 1816,
     "@margoengine/vfx/debris": 3160,
     "@margoengine/vfx/depth-collide": 2195,
