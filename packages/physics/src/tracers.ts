@@ -500,6 +500,7 @@ export class TracerSolver implements Solver<TracerParams> {
   private spillVapour?: Region;
   private spillWater?: Region;
   private spillDropletOutflow?: Region;
+  private spillEntrained?: Region;
   private spillEmulsion?: Region;
   private spillSolutes?: Region;
   private dropletOwners?: Map<number, number>;
@@ -1042,6 +1043,8 @@ export class TracerSolver implements Solver<TracerParams> {
       this.spillWater = this.host.allocate('oil-spill-water', 8 * this.oilSpills.length, 'f64', 1);
     if (this.oilSpills.some((spill) => (spill.drops?.law.outflowRate ?? 0) > 0))
       this.spillDropletOutflow = this.host.allocate('oil-spill-droplet-outflow', 8 * this.oilSpills.length, 'f64', 1);
+    if (this.oilSpills.some((spill) => spill.drops?.law.trackEntrainment))
+      this.spillEntrained = this.host.allocate('oil-spill-entrained', 8 * this.oilSpills.length, 'f64', 1);
     if (this.oilSpills.some((spill) => spill.emulsification))
       this.spillEmulsion = this.host.allocate('oil-spill-emulsion', 8 * this.oilSpills.length, 'f64', 1);
     if (soluteWords > 0) this.spillSolutes = this.host.allocate('oil-spill-solutes', 8 * soluteWords, 'f64', 1);
@@ -1246,6 +1249,7 @@ export class TracerSolver implements Solver<TracerParams> {
     const outflow =
       this.spillDropletOutflow && (regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array);
     const emulsion = this.spillEmulsion && (regionWords(this.host.memory, this.spillEmulsion) as Float64Array);
+    const entrained = this.spillEntrained && (regionWords(this.host.memory, this.spillEntrained) as Float64Array);
     const solutes = this.spillSolutes && (regionWords(this.host.memory, this.spillSolutes) as Float64Array);
     const windFactors =
       emulsion &&
@@ -1271,7 +1275,16 @@ export class TracerSolver implements Solver<TracerParams> {
         if (!spill.drops || !(age > 0) || spill.mass <= (vapour?.[i] ?? 0) + immersed[i]! + (outflow?.[i] ?? 0))
           return undefined;
         const centre = radii[i] === 0 ? spill.position : this.oilCentre(spill, words);
-        return { centre, ...oilBreaking(spill.drops.law, centre[0], centre[1], time - 0.5 * Math.min(age, dt)) };
+        return {
+          centre,
+          ...oilBreaking(
+            spill.drops.law,
+            centre[0],
+            centre[1],
+            time - 0.5 * Math.min(age, dt),
+            this.materials[spill.material]!.density,
+          ),
+        };
       });
     for (let i = 0; i < this.oilSpills.length; i++) {
       const spill = this.oilSpills[i]!;
@@ -1342,13 +1355,21 @@ export class TracerSolver implements Solver<TracerParams> {
       }
       const wave = waves?.[i];
       if (immersed && wave && remaining > 0) {
-        const { rate, depth, fractional } = wave;
+        const { rate, depth, mode } = wave;
         if (rate > 0 && depth > 0) {
-          const amount = fractional
-            ? remaining * oneMinusExp(rate * (age - priorAge))
-            : Math.min(remaining, rate * (fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge)));
+          const amount =
+            mode === 'fractional'
+              ? remaining * oneMinusExp(rate * (age - priorAge))
+              : Math.min(
+                  remaining,
+                  rate *
+                    (mode === 'sweep'
+                      ? age - priorAge
+                      : fayAreaTime(spill.profile, age) - fayAreaTime(spill.profile, priorAge)),
+                );
           const transfer = this.entrainOil(spill, words, time, tick, amount, depth);
           immersed[i]! += transfer;
+          if (entrained && spill.drops?.law.trackEntrainment) entrained[i]! += transfer;
           book[1]! += transfer;
           book[2]! -= transfer;
           if (emulsion && transfer > 0) emulsion[i]! *= (remaining - transfer) / remaining;
@@ -2068,6 +2089,7 @@ export class TracerSolver implements Solver<TracerParams> {
     if (this.spillVapour) regions.push(this.spillVapour);
     if (this.spillWater) regions.push(this.spillWater);
     if (this.spillDropletOutflow) regions.push(this.spillDropletOutflow);
+    if (this.spillEntrained) regions.push(this.spillEntrained);
     if (this.spillEmulsion) regions.push(this.spillEmulsion);
     if (this.spillSolutes) regions.push(this.spillSolutes);
     if (this.dispersionAges) regions.push(this.dispersionAges);
@@ -2120,6 +2142,13 @@ export class TracerSolver implements Solver<TracerParams> {
     if (!this.spillDropletOutflow) return dissolved;
     const outflow = regionWords(this.host.memory, this.spillDropletOutflow) as Float64Array;
     return outflow.reduce((total, mass) => total + mass, dissolved);
+  }
+
+  /** Gross oil moved from a release into droplets, kg. Counts repeated entrainment when tracking is enabled. */
+  oilEntrainedMass(index: number): number | undefined {
+    this.requireAccepted();
+    if (!this.spillEntrained || !this.oilSpills[index]?.drops?.law.trackEntrainment) return undefined;
+    return (regionWords(this.host.memory, this.spillEntrained) as Float64Array)[index];
   }
 
   private sumOilSoluteLoss(kind: 'biodegraded' | 'flushOffset' | 'vapourOffset', initial = 0): number {

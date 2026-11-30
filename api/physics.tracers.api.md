@@ -136,6 +136,11 @@ export interface TracerBreakerExposure {
     energy: number;
     turnover: number;
     height: number;
+    sweep?: {
+        areaRate: number;
+        filmThickness: number;
+        mixingDepth?: number;
+    };
 }
 
 export interface TracerDiffusionKnot {
@@ -213,6 +218,7 @@ export interface TracerOilDispersion {
     maximumDiameter: number;
     classes?: number;
     breaking: TracerBreakerExposure | ((x: number, z: number, time: number) => TracerBreakerExposure);
+    trackEntrainment?: boolean;
     outflow?: {
         waterVolume: number;
         waterFlowRate: number;
@@ -356,6 +362,7 @@ export class TracerSolver implements Solver<TracerParams> {
     get evaporatedMass(): number;
     get biodegradedMass(): number;
     get flushedOilMass(): number;
+    oilEntrainedMass(index: number): number | undefined;
     oilSolute(index: number, solute: number): TracerOilSoluteMass | undefined;
     oilFilm(index: number): {
         centre: readonly [number, number];

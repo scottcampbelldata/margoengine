@@ -2194,6 +2194,111 @@ test('SEA-15 Poje drifter calibration improves nine held-out Cape Kennedy dye ex
   );
 });
 
+test('SEA-15 independently measured plunge geometry predicts absolute entrained oil volume', (t) => {
+  // Zeinstra-Helfrich et al. (2015), Fig. 3-5 in the thesis. The 20 cm plunge panel in full.
+  // Each range spans the plotted repeat frames at one measured oil thickness. Readout is ~0.01 mL.
+  const measured = [
+    [0.224, 0.23, 0.37],
+    [0.42, 0.44, 0.5],
+    [0.626, 0.53, 0.59],
+    [0.752, 0.7, 0.79],
+    [0.816, 0.76, 1.0],
+    [1.053, 1.16, 1.23],
+  ];
+  // Section 3.4.3, pure-water dye and frame measurements. No oil-volume output calibrates this area.
+  const sweptArea = 1113.7e-6;
+  const sweepDuration = 0.85;
+  const density = 850;
+  const areaCoveredByOil = 0.03;
+  const graphReadout = 0.01;
+  let squared = 0;
+  let referenceSquared = 0;
+  let covered = 0;
+  for (const [millimetres, low, high] of measured) {
+    const filmThickness = millimetres / 1000;
+    const tracer = new TracerSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+      capacity: 36,
+      bed: 0.3,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      oilSpills: [
+        {
+          mass: areaCoveredByOil * filmThickness * density,
+          material: { density, colour: [0.09, 0.06, 0.03], floats: true },
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 12,
+          dispersion: {
+            entrainmentCoefficient: 0,
+            maximumDiameter: 0.002,
+            trackEntrainment: true,
+            breaking: (_x, _z, time) => ({
+              energy: 0,
+              turnover: 0,
+              height: 0.2,
+              sweep: { areaRate: time < sweepDuration ? sweptArea / sweepDuration : 0, filmThickness },
+            }),
+          },
+        },
+      ],
+    });
+    world.advance(24);
+    const halfway = world.takeSnapshot();
+    world.advance(300);
+    const volume = (tracer.oilEntrainedMass(0) / density) * 1e6;
+    const reference = sweptArea * filmThickness * 1e6;
+    assert.ok(Math.abs(volume - reference) < graphReadout / 1000);
+    assert.equal(tracer.oilEntrainedMass(1), undefined);
+    const midpoint = (low + high) / 2;
+    squared += (volume - midpoint) ** 2;
+    // The paper's regression uses measurements from this panel. It is a comparison, not a solver input.
+    referenceSquared += (1.189 * millimetres - 0.062 - midpoint) ** 2;
+    if (volume >= low - graphReadout && volume <= high + graphReadout) covered++;
+    const budget = tracer.budget;
+    assert.ok(Math.abs(budget.surface + budget.water - budget.released) < 2e-15);
+    const hash = world.hash();
+    world.restoreSnapshot(halfway.bytes);
+    world.advance(300);
+    assert.equal(world.hash(), hash);
+    assert.equal((tracer.oilEntrainedMass(0) / density) * 1e6, volume);
+  }
+  const rms = Math.sqrt(squared / measured.length);
+  const fittedRms = Math.sqrt(referenceSquared / measured.length);
+  assert.equal(covered, 4);
+  assert.ok(rms <= fittedRms + graphReadout);
+  t.diagnostic(
+    `Absolute entrainment includes ${covered}/${measured.length} measurement spans. Midpoint RMS ${rms.toFixed(3)} mL; published in-sample fit ${fittedRms.toFixed(3)} mL.`,
+  );
+});
+
+test('SEA-15 rejects a nonphysical geometric oil sweep with the accepted parcel state intact', () => {
+  const tracer = new TracerSolver();
+  let areaRate = 0.001;
+  const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
+    oilSpills: [
+      {
+        mass: 0.02,
+        position: [0, 0],
+        spreadingCoefficient: 0,
+        dispersion: {
+          entrainmentCoefficient: 0,
+          maximumDiameter: 0.002,
+          trackEntrainment: true,
+          breaking: () => ({ energy: 0, turnover: 0, height: 0.2, sweep: { areaRate, filmThickness: 0.0004 } }),
+        },
+      },
+    ],
+  });
+  world.advance(1);
+  const budget = tracer.budget;
+  const gross = tracer.oilEntrainedMass(0);
+  areaRate = -1;
+  assert.throws(() => world.advance(2), { code: 'unsupported', message: /Use a finite nonnegative swept area rate/ });
+  assert.deepEqual(tracer.budget, budget);
+  assert.equal(tracer.oilEntrainedMass(0), gross);
+});
+
 test('SEA-15 Johansen volume sizing matches the published model on six independent North Sea camera medians', (t) => {
   // Nordam et al. (2026), Table 2, Oseberg leading-edge transects. Thickness, properties and waves were
   // measured separately. The two underwater targets at each station are 0.5 m and 1.5 m below the surface.

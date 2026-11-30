@@ -9,6 +9,15 @@ export interface TracerBreakerExposure {
   turnover: number;
   /** Breaking wave height, m. Supply significant wave height for Li entrainment. */
   height: number;
+  /** Use the local thickness and newly swept area to calculate geometric entrainment for this exposure. */
+  sweep?: {
+    /** Oil-covered surface newly swept by the plunge, m²/s. */
+    areaRate: number;
+    /** Local oil film thickness ahead of the plunge, m. */
+    filmThickness: number;
+    /** Mixing depth below the free surface, m. Defaults to 1.5 times the wave height. */
+    mixingDepth?: number;
+  };
 }
 
 /** Transfer floating oil into buoyant droplets by the Delvigne–Sweeney model. */
@@ -23,6 +32,8 @@ export interface TracerOilDispersion {
   classes?: number;
   /** Fixed conditions or time-varying conditions at the slick centre in the tracer origin cell. */
   breaking: TracerBreakerExposure | ((x: number, z: number, time: number) => TracerBreakerExposure);
+  /** Record all transfers from the slick to droplets, including repeated entrainment (default false). */
+  trackEntrainment?: boolean;
   /** Prescribed through-flow for suspended droplets in a uniformly mixed volume (default closed). */
   outflow?: {
     /** Mixed water volume, m³. */
@@ -64,6 +75,7 @@ export interface OilDispersionLaw {
   rateScale: number;
   fractional: boolean;
   outflowRate: number;
+  trackEntrainment: boolean;
   breaking: TracerOilDispersion['breaking'];
 }
 
@@ -180,6 +192,19 @@ function checkExposure(exposure: TracerBreakerExposure): void {
       'unsupported',
       'Oil breaker exposure is outside range; supply finite nonnegative energy, turnover and height.',
     );
+  if (exposure.sweep !== undefined) {
+    const area = exposure.sweep?.areaRate ?? -1;
+    const thickness = exposure.sweep?.filmThickness ?? -1;
+    const depth = exposure.sweep?.mixingDepth;
+    if (
+      !(area >= 0 && thickness > 0 && [area, thickness].every(Number.isFinite)) ||
+      (depth !== undefined && !(depth > 0 && Number.isFinite(depth)))
+    )
+      throw new MargoError(
+        'unsupported',
+        'Use a finite nonnegative swept area rate, positive oil film thickness and positive mixing depth.',
+      );
+  }
 }
 
 function liRateScale(
@@ -210,7 +235,14 @@ export function oilDispersionLaw(
   waterDensity: number,
   gravity: number,
 ): OilDispersionLaw {
-  const { minimumDiameter = 3e-6, maximumDiameter, classes = 24, breaking, outflow } = options;
+  const {
+    minimumDiameter = 3e-6,
+    maximumDiameter,
+    classes = 24,
+    breaking,
+    outflow,
+    trackEntrainment = false,
+  } = options;
   const fractional = 'model' in options;
   const coefficient = fractional
     ? liRateScale(options, oilDensity, waterDensity, gravity)
@@ -233,6 +265,8 @@ export function oilDispersionLaw(
       'Oil droplet classes exceed available capacity; reserve at least two whole classes within tracer capacity.',
     );
   if (typeof breaking !== 'function') checkExposure(breaking);
+  const exposure =
+    typeof breaking === 'function' ? breaking : { ...breaking, sweep: breaking.sweep && { ...breaking.sweep } };
   const ratio = maximumDiameter / minimumDiameter;
   const integral = (pow(maximumDiameter, 1.7) - pow(minimumDiameter, 1.7)) / 1.7;
   const rateScale = fractional ? coefficient : coefficient * integral;
@@ -256,8 +290,9 @@ export function oilDispersionLaw(
       rateScale,
       fractional,
       outflowRate,
+      trackEntrainment,
       classes: lognormalClasses(minimumDiameter, maximumDiameter, classes, median, log10Deviation),
-      breaking: typeof breaking === 'function' ? breaking : { ...breaking },
+      breaking: exposure,
     };
   }
   const bins: OilDropClass[] = [];
@@ -280,8 +315,9 @@ export function oilDispersionLaw(
     rateScale,
     fractional,
     outflowRate,
+    trackEntrainment,
     classes: bins,
-    breaking: typeof breaking === 'function' ? breaking : { ...breaking },
+    breaking: exposure,
   };
 }
 
@@ -290,18 +326,22 @@ export function oilBreaking(
   x: number,
   z: number,
   time: number,
-): { rate: number; depth: number; fractional: boolean } {
+  oilDensity: number,
+): { rate: number; depth: number; mode: 'fractional' | 'area' | 'sweep' } {
   const { breaking, rateScale, fractional } = law;
   const exposure = typeof breaking === 'function' ? breaking(x, z, time) : breaking;
   if (typeof breaking === 'function') checkExposure(exposure);
-  // ES.5 and ES.6. The slick footprint supplies the area covered by oil.
-  const depth = 1.5 * exposure.height;
-  const waveScale = fractional ? pow(exposure.height, 1.805) : pow(exposure.energy, 0.57);
-  const rate = rateScale * waveScale * exposure.turnover;
+  const { sweep } = exposure;
+  const depth = sweep?.mixingDepth ?? 1.5 * exposure.height;
+  // Zeinstra-Helfrich et al. (2016), section 4.4.3: a plunging crest captures the film over its swept area.
+  // ES.5 and ES.6 otherwise use the Delvigne–Sweeney flux on the evolving slick footprint.
+  const rate = sweep
+    ? oilDensity * sweep.filmThickness * sweep.areaRate
+    : rateScale * (fractional ? pow(exposure.height, 1.805) : pow(exposure.energy, 0.57)) * exposure.turnover;
   if (!(Number.isFinite(rate) && Number.isFinite(depth)))
     throw new MargoError(
       'unsupported',
-      'Oil breaker entrainment exceeds numeric range; use physical energy, turnover and wave height.',
+      'Oil breaker entrainment exceeds numeric range; use physical breaker and oil film inputs.',
     );
-  return { rate, depth, fractional };
+  return { rate, depth, mode: sweep ? 'sweep' : fractional ? 'fractional' : 'area' };
 }

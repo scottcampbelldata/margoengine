@@ -5919,6 +5919,13 @@ For a well-mixed tank, set `outflow` on either dispersion option. Give `waterVol
 m³/s. The default is closed. Exported droplets count toward `flushedOilMass`. Use that total with the remaining
 surface oil, suspended mass and other sinks when checking conservation. [Payne et al. (1984), Eqs. 5.2–5.11](https://espis.boem.gov/Final%20Reports/1404.pdf)
 
+For a plunge with a known sweep, put `sweep` on `breaking` with `areaRate` in m²/s and `filmThickness` in metres.
+That exposure entrains surface oil over the newly swept area. `mixingDepth` defaults to 1.5 times `height`.
+Use zero swept area between plunges and a film thickness representative of the oil ahead of the plunging crest.
+Set `trackEntrainment: true` on the dispersion option to read gross transferred kilograms from `oilEntrainedMass(index)`.
+That query returns `undefined` for releases without tracking. Gross mass includes oil entrained again after resurfacing.
+[Zeinstra-Helfrich et al. (2015)](https://doi.org/10.1016/j.marpolbul.2015.04.015) · [Zeinstra-Helfrich et al. (2016)](https://doi.org/10.1016/j.marpolbul.2016.06.063)
+
 ```ts
 import { TracerSolver } from 'margoengine/physics/tracers';
 import { PhysicsWorld } from 'margoengine/physics/world';
@@ -5927,13 +5934,17 @@ const oil = new TracerSolver();
 const world = new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(oil, {
   oilSpills: [{ mass: 0.025, position: [0, 0], spreadingCoefficient: 0, liDispersion: {
     oilViscosity: 0.02, oilWaterTension: 0.03, maximumDiameter: 0.006,
-    breaking: { energy: 0, turnover: 0.5, height: 0.3 },
+    breaking: (_x, _z, time) => ({
+      energy: 0, turnover: 0.5, height: 0.3,
+      sweep: time < 0.25 ? { areaRate: 0.001, filmThickness: 0.001 } : undefined,
+    }),
     johansen: { slickThickness: 0.001, significantWaveHeight: 0.3 },
     outflow: { waterVolume: 2.8, waterFlowRate: 0.0155 / 60 },
+    trackEntrainment: true,
   } }],
 });
 world.advance(2);
-console.log(oil.budget.water > 0, oil.flushedOilMass > 0); // true true
+console.log(oil.budget.water > 0, oil.flushedOilMass > 0, oil.oilEntrainedMass(0)! > 0); // true true true
 ```
 
 Set `bedWash` to lift sediment below a resolved propeller or thruster flow. Give the `water` field, the x–z

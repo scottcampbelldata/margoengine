@@ -521,6 +521,11 @@ first: each names its scope, its evidence file and how to reproduce it.
   exact first-order flushing between pulses. The later pulse draws only from the remaining slick. The exported,
   submerged and surface ledgers replay exactly. [Payne et al. (1984), Eqs. 5.2–5.11](https://espis.boem.gov/Final%20Reports/1404.pdf)
 
+- Absolute oil entrainment by a single plunge (SEA-15). The independently measured swept area and film
+  thickness predict four of six measurement spans. The midpoint RMS difference is 0.072 mL, compared with
+  0.075 mL for the paper's in-sample fit. The model transfers the volume over the swept area and replays it exactly.
+  [Zeinstra-Helfrich, thesis §3.4.3 and Fig. 3-5](https://edepot.wur.nl/389993)
+
 - Sediment pickup by propeller wash (SEA-15, 2026-11-26). A live rigid ship and propeller lift the flux predicted
   by the log-layer stress and van Rijn pickup equations. The same packed volume leaves TerrainBed and snapshot
   replay is exact. A stopped screw produces zero lift. A second fixture checks the bed's true area and tangential
