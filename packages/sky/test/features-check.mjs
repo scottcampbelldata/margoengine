@@ -1064,6 +1064,8 @@ const settingsBase = {
   // log-average luminance of 0.018, every row judged in the bottom of the 8-bit range (look.zenithStrength, a tint at
   // the same luminance, moved no pixel by 2 levels). Three stops meter it at 0.29, as the frame was before (0.30).
   'tonemap.exposure': 3,
+  // The curve row's default, null, keeps the Tonemap's own: written here, each base takes back what a moved row set.
+  'tonemap.curve': 'neutral',
   'sun.mode': 'angles',
   'sun.azimuth': 90,
   'sun.elevation': 15,
@@ -1190,6 +1192,14 @@ checks.settings = async (page, samples) => {
       // The haze's light below the eye shows on the ground the fog covers below the horizon (KB-SKY-HAZEBELOW1): fog
       // thick enough to cover the ground a few degrees down.
       'fog.lightDecay': { 'fog.density': 0.05 },
+      // The ground tint colours the sky below the horizon, which a fog hides: a pixel nothing was drawn on there takes
+      // the haze at infinity (KB-SKY-BAREBELOW1).
+      'look.groundColor': { 'fog.density': 0 },
+      'look.groundStrength': { 'fog.density': 0 },
+      // The clear air's share is its scattering over the haze's density, and a haze that hides fully keeps the sky's
+      // colour (KB-SKY-RAYLEIGHROW1): a thin one from the camera on. Under the page's default exp2 haze of 0.01 a
+      // metre the row moved no pixel by 2 levels, on Edge and Firefox alike.
+      'fog.rayleigh': { 'fog.density': 0.0005, 'fog.falloff': 'exp', 'fog.start': 0 },
     },
     // The weather's rows are null by default (follow the weather; with none given, the plain layer): a value each.
     chosen = {
@@ -1219,6 +1229,9 @@ checks.settings = async (page, samples) => {
       // 5 km, leaves the low air as it was).
       'fog.scaleHeight': 20,
       'fog.base': 30,
+      // The scene's far pillars stand 320 m out, where the row's mid value moves a channel under 2 levels: red at the
+      // row's top and no blue turn the haze warm.
+      'fog.rayleigh': [1e-4, 1.3558e-5, 0],
     },
     running = { timeScale: 0.5, 'clouds.speed': 40, 'volumetric.evolution': 20 };
   const cloudsOn = (on) => page.evaluate((v) => window.check.clouds(v), on);

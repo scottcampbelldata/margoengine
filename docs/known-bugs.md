@@ -2307,8 +2307,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
-- **sky test:gpu:** features-check.mjs:1259, "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}", the same
-  on both runs of the step. The reset the runner named was no reset (KB-GPU-FECSRESET1), so this is a real failure.
+- **sky test:gpu:** features-check.mjs:1259, "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}". Fixed
+  (KB-SKY-RAYLEIGHROW1).
 - **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Candidate cause, not yet proven:
   `withBoundedClose` in scripts/lib/browser.mjs kills the process tree only for a hosted Chromium.
 - **Not rerun here:** physics volumetric-solids (the physics owner's).
@@ -2414,6 +2414,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   it fills React's format string in where Chromium gives it with the tag appended.
 - **Fix:** the check prints each hint's message from the page and accepts React's complaint in both forms.
 - **Regression:** the check itself; it passes on native Firefox 161.0 and Edge 158.
+
+### Fixed 2026-11-29: the sky settings check judged three rows where they cannot show (KB-SKY-RAYLEIGHROW1, sky test; found by KB5076)
+
+- **Repro:** Edge 158 and native Firefox 161.0 (RTX A6000), `node packages/sky/test/features-check.mjs settings`:
+  "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}"; past it `look.groundColor`, `look.groundStrength`
+  and `tonemap.curve` moved no pixel. Not a Firefox failure: both browsers give the same numbers.
+- **Cause:** the check drifted, not the sky. (1) `fog.rayleigh` (2582a438c1) scales the haze's colour by the air's
+  scattering over the haze's density, only where the haze does not hide fully; under the page's default exp2 haze of
+  0.01 a metre the row's mid value moves a channel under 2 levels. (2) Since 849282246d (KB-SKY-BAREBELOW1) a fog covers
+  the whole sky below the horizon, and with it the ground tint. (3) The `tonemap.curve` row (995ee2b3a5) is null by
+  default, so the value the check "moved" to was 'neutral', the curve the page already had.
+- **Fix:** packages/sky/test/features-check.mjs: the rayleigh row is judged in a thin haze from the camera on, with red
+  at the row's top and no blue; the ground rows without fog; the base writes the curve 'neutral', so the row moves to
+  another one and later rows take it back.
+- **Regression:** the `settings` case itself; it passes on Edge 158 and native Firefox 161.0 at 1 and 4 samples.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
