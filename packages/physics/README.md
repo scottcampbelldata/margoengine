@@ -6589,6 +6589,7 @@ Each ship is `{row, model}` and takes these settings:
 - `midship`, `forward` and `up` in the body's frame (defaults the origin, +X and +Y).
 - `rudderRate`: default 2.32 degrees a second, the SOLAS 35-to-30 degrees in 28 s.
 - `thruster`: `{diameter, power, position, merit}` for a bow thruster. `merit` is its static merit coefficient C = T^(3/2) / (P sqrt(rho A)) (default 0.82; Beveridge 1971 measured 0.55 to 1.5 on models, 2 the ideal), so its thrust is (C / 2)^(2/3) of the momentum bound `thrusterThrust`; with way on its force and moment fall and rise again as Chislett's captive tests show (`thrusterAhead(U / U_j)`).
+- `sternThruster`: `{diameter, power, position, merit}` for a stern tunnel thruster, the same model as the bow's with its arm aft (default -0.42 L). With the bow thruster at the same arm both ways, the ship moves bodily sideways, as a ship leaving a quay without tugs does; `control(i).sternThruster` orders it from -1 to 1, positive pushing the stern to starboard.
 - `shaftDepth`: the propeller shaft's depth below the waterline, m (default the draught less 0.52 diameters, KCS's published propeller centre).
 - `thrusterOutlet`: `{halfSpan, depth}` in metres from the centreline and below the design waterline. Requires a
   thruster and a depth at least half its diameter. Omit it to keep the tunnel out of the water field.
@@ -6643,6 +6644,7 @@ Steer with `control(i)`:
 - `revolutions`, rev/s, negative astern; `revolutionsFor(i, speed)` gives the self-propulsion revolutions;
 - `rudder`, the order in radians, positive to starboard;
 - `thruster`, from -1 to 1;
+- `sternThruster`, from -1 to 1 (a `sternThruster` configured);
 - `heading`, radians on the ground plane from +X toward +Z (the way the ship turns to starboard), or null: the autopilot holds it;
 - `speed`, m/s through the water, or null: the telegraph sets the revolutions that hold that speed against the calm water's resistance and the last step's added resistance from waves and ice, trimmed by the speed's error while the ship gathers way, in place of `revolutions`;
 - `track`, `{waypoints: [[x, z], ...], lookahead, acceptance, loop}`, or null: the autopilot follows the waypoints by line of sight (Breivik and Fossen 2008), with a lookahead of 5 ship lengths and waypoints passed within 1 ship length along the track by default.

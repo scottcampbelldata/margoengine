@@ -2140,3 +2140,34 @@ test("banks and shallows against measurement: Vantorre et al.'s container ship a
       (e) => e.code === 'unsupported' && /shallow-water table/.test(e.message),
     );
 });
+
+test('a stern thruster pushes the stern across: with the bow thruster at the same arm, the ship moves bodily sideways', () => {
+  const M = KVLCC2_L7,
+    t = { diameter: 0.05, power: 20, position: 0.42 * M.length },
+    yawRate = (body) => body.angularVelocity[1];
+  // The bow thruster alone turns her one way, the stern thruster alone the other, each with the same push across.
+  const bow = plane({ thruster: t }),
+    stern = plane({ sternThruster: { ...t, position: -0.42 * M.length } });
+  bow.ships.control(0).thruster = 1;
+  stern.ships.control(0).sternThruster = 1;
+  bow.world.advance(30);
+  stern.world.advance(30);
+  assert.ok(Math.sign(yawRate(bow.body)) === -Math.sign(yawRate(stern.body)) && yawRate(bow.body) !== 0);
+  // The same push across (it falls with the speed through the water, which differs between the two by parts in 1e8).
+  assert.ok(
+    Math.abs(bow.ships.status(0).thruster - stern.ships.status(0).thruster) < 1e-6 * bow.ships.status(0).thruster,
+  );
+  // Both together at the same arm fore and aft: she moves across, turning only by the hull's own sway-yaw coupling (a
+  // thousandth of a single thruster's turn for the same sway).
+  const both = plane({ thruster: t, sternThruster: { ...t, position: -0.42 * M.length } });
+  both.ships.control(0).thruster = 1;
+  both.ships.control(0).sternThruster = 1;
+  both.world.advance(60);
+  const [, , vz] = both.body.linearVelocity,
+    single = Math.abs(yawRate(bow.body) / bow.body.linearVelocity[2]);
+  assert.ok(
+    Math.abs(vz) > 1e-4 && Math.abs(yawRate(both.body)) < 1e-3 * single * Math.abs(vz),
+    `${vz} m/s across, yawing ${yawRate(both.body)} (one thruster: ${single} rad/s for each m/s across)`,
+  );
+  assert.throws(() => plane({ sternThruster: { diameter: -1, power: 10 } }), /stern thruster/);
+});

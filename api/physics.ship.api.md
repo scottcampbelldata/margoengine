@@ -573,6 +573,12 @@ export interface Ship {
         readonly position?: number;
         readonly merit?: number;
     };
+    readonly sternThruster?: {
+        readonly diameter: number;
+        readonly power: number;
+        readonly position?: number;
+        readonly merit?: number;
+    };
     readonly shaftDepth?: number;
     readonly thrusterOutlet?: {
         readonly halfSpan: number;
@@ -605,6 +611,7 @@ export interface ShipControl {
     revolutions: number;
     rudder: number;
     thruster: number;
+    sternThruster: number;
     heading: number | null;
     track: ShipTrack | null;
     speed: number | null;

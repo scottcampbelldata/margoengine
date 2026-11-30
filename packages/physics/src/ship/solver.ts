@@ -134,6 +134,17 @@ export interface Ship {
     readonly merit?: number;
   };
   /**
+   * A stern thruster (a tunnel aft, as many survey ships and ferries carry to move bodily off a berth): its tunnel's
+   * diameter, m, its power, W, its place from the midship, m (default -0.42 L, aft), and its merit (default 0.82). Its push
+   * falls with way on as the bow thruster's does (Beveridge's measured ratios, the only open ones).
+   */
+  readonly sternThruster?: {
+    readonly diameter: number;
+    readonly power: number;
+    readonly position?: number;
+    readonly merit?: number;
+  };
+  /**
    * The propeller shaft's depth below the waterline at rest, m (default the draught less 0.52 diameters, KCS's: its propeller
    * centre 0.02913 L below the waterline, Tokyo 2015 CFD workshop, with draught 10.8 m and diameter 7.9 m; give the ship's own).
    */
@@ -219,6 +230,8 @@ export interface ShipControl {
   revolutions: number;
   rudder: number;
   thruster: number;
+  /** The stern thruster, -1 to 1 (positive pushes the stern to starboard; 0 without one). */
+  sternThruster: number;
   heading: number | null;
   track: ShipTrack | null;
   /**
@@ -404,6 +417,19 @@ export class ShipSolver implements Solver<ShipParams> {
         )
       )
         throw shipError('A thruster is {diameter in m above 0, power in W, position}; pass them.');
+      const st = ship.sternThruster;
+      if (
+        st &&
+        !(
+          st.diameter > 0 &&
+          st.power >= 0 &&
+          [st.diameter, st.power, st.position ?? 0].every(Number.isFinite) &&
+          (st.merit === undefined || (st.merit > 0 && st.merit <= 2))
+        )
+      )
+        throw shipError(
+          'A stern thruster is {diameter in m above 0, power in W, position, merit in (0, 2]}; pass them.',
+        );
       if (ship.thruster?.merit !== undefined && !(ship.thruster.merit > 0 && ship.thruster.merit <= 2))
         throw shipError(
           `A thruster's static merit coefficient lies in (0, 2], 2 the ideal straight duct (got ${ship.thruster.merit}); pass one, or leave it for 0.82.`,
@@ -462,7 +488,7 @@ export class ShipSolver implements Solver<ShipParams> {
         cavity: new VortexCavity(ship.gas ?? 1),
         ship,
         mmg,
-        control: { revolutions: 0, rudder: 0, thruster: 0, heading: null, track: null, speed: null },
+        control: { revolutions: 0, rudder: 0, thruster: 0, sternThruster: 0, heading: null, track: null, speed: null },
         status: {
           speed: 0,
           u: 0,
@@ -742,6 +768,19 @@ export class ShipSolver implements Solver<ShipParams> {
             index * THRUSTER_JET_WORDS,
           );
         }
+      }
+      // The stern thruster: its push across the stern, falling with way on as the bow thruster's does.
+      if (ship.sternThruster && ship.sternThruster.power > 0 && control.sternThruster !== 0) {
+        const { diameter, power } = ship.sternThruster,
+          merit = ship.sternThruster.merit ?? THRUSTER_MERIT_COEFFICIENT,
+          full = pow(merit / 2, 2 / 3) * thrusterThrust(power, diameter, this.density),
+          jet = Math.sqrt(full / (this.density * 0.25 * Math.PI * diameter * diameter)),
+          [force, moment] = thrusterAhead(Math.abs(u) / jet),
+          command = Math.max(-1, Math.min(1, control.sternThruster)),
+          stern = command * full * force;
+        Y += stern;
+        push += stern;
+        N += (ship.sternThruster.position ?? -0.42 * L) * command * full * moment;
       }
       // Suction toward a wall alongside: the return flow pressed through the gap.
       // The banks alongside (Vantorre et al. 2003), with last step's sinkage.
