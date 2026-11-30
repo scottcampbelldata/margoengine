@@ -24,7 +24,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   above the horizon was not, still a step of 8 levels.
 - **Fix:** the film takes the sky-coloured haze; `@margoengine/sky` fills a bare pixel below the horizon with what the
   sky draws at the horizon, cloud sheet included. The same pixels now read 204, 212, 209 above and below (RTX A6000,
-  WebGPU, one sample a pixel; WebGL2 not run). Regression: `packages/sky/test/sky.test.js`.
+  WebGPU, one sample a pixel). Checked on the WebGL2 layer on 2026-11-30: the same `walk` still differs from the WebGPU
+  one by a mean of 0.04 levels of 255 and shows no band. Regression: `packages/sky/test/sky.test.js`, and on a real GPU
+  `packages/sky/test/fog-below-check.mjs` (`MARGO_COMPAT=1` for WebGL2): under cloud covers of 0.36, 0.7 and 1 the fill
+  under the horizon is within 0.02 percent of the sky over it on both backends; the old shader steps 17 percent there
+  (measured on WebGPU).
 
 ### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
 

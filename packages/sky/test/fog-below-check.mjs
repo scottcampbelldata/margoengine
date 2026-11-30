@@ -13,7 +13,11 @@ import assert from 'node:assert/strict';
 import { BLANK, openBrowser } from '../../../scripts/browser.js';
 import { fogAirLight, fogBelowLight, FOG_RAYLEIGH } from '../dist/index.js';
 const port = 5236,
-  context = await openBrowser({ startPath: '/packages/sky/test/fog-below-check.html', openPath: BLANK, port }),
+  context = await openBrowser({
+    startPath: '/packages/sky/test/fog-below-check.html',
+    openPath: BLANK,
+    port,
+  }),
   { page, hardware } = context,
   pageErrors = [];
 page.on('pageerror', (e) => pageErrors.push(e.message));
@@ -110,7 +114,9 @@ try {
       blue = Math.max(blue, air.tinted[p + 2] / air.plain[p + 2]);
       tinted++;
     }
-  console.log(`air: ${tinted} ground pixels, worst off the CPU mirror ${airOff.toFixed(3)} of the tint, bluest ${blue.toFixed(3)}`);
+  console.log(
+    `air: ${tinted} ground pixels, worst off the CPU mirror ${airOff.toFixed(3)} of the tint, bluest ${blue.toFixed(3)}`,
+  );
   assert.ok(tinted > width * height * 0.2, `too little thin-hazed ground: ${tinted}`);
   assert.ok(blue > 1.15, `the thin haze is not bluer than the horizon: ${blue}`);
   // The black ground's own sheen and the half-float capture: within a quarter of the tint itself.
@@ -133,13 +139,40 @@ try {
         for (let c = 0; c < 3; c++) off = Math.max(off, Math.abs(bare.fogged[p + c] - color[c]) / color[c]);
         below++;
       } else {
-        for (let c = 0; c < 3; c++) assert.ok(Math.abs(bare.fogged[p + c] - bare.clear[p + c]) <= 1e-3 * bare.clear[p + c] + 1e-6, `sky ${x},${y}`);
+        for (let c = 0; c < 3; c++)
+          assert.ok(
+            Math.abs(bare.fogged[p + c] - bare.clear[p + c]) <= 1e-3 * bare.clear[p + c] + 1e-6,
+            `sky ${x},${y}`,
+          );
         above++;
       }
     }
-  console.log(`bare: ${below} pixels below the horizon off the fog colour by ${off.toExponential(2)}, ${above} sky pixels`);
+  console.log(
+    `bare: ${below} pixels below the horizon off the fog colour by ${off.toExponential(2)}, ${above} sky pixels`,
+  );
   assert.ok(below > width * height * 0.2 && above > width * 4, `bare: ${below} below, ${above} above`);
   assert.ok(off < 4e-3, `nothing drawn below the horizon is not the fog colour (off by ${off})`);
+  // KB-SKY-BARECLOUD1: with cloud sheets of three covers, the fill meets the sky across the horizon. Two rows a row
+  // off it on each side are averaged over the picture's width, green in linear light.
+  for (const coverage of [0.36, 0.7, 1]) {
+    const c = await page.evaluate((v) => window.check.clouded(v), coverage);
+    assert.equal(c.error, null);
+    assert.deepEqual(c.errors, []);
+    let horizon = 0;
+    while (norm([0, 1, 2].map((i) => forward[i] + up[i] * (1 - ((horizon + 0.5) / height) * 2) * t))[1] >= 0) horizon++;
+    const mean = (from) => {
+      let sum = 0;
+      for (let y = from; y < from + 2; y++) for (let x = 0; x < width; x++) sum += c.lit[(y * width + x) * 4 + 1];
+      return sum / (2 * width);
+    };
+    const over = mean(horizon - 3),
+      under = mean(horizon + 1),
+      step = Math.abs(under / over - 1);
+    console.log(
+      `clouded ${coverage}: sky over the horizon ${over.toFixed(4)}, fill under it ${under.toFixed(4)}, step ${step.toFixed(4)}`,
+    );
+    assert.ok(step < 0.02, `the fill below a clouded horizon steps ${step} from the sky above it`);
+  }
   assert.deepEqual(pageErrors, []);
   console.log('sky fog below the horizon check passed');
 } finally {
