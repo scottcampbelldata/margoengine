@@ -282,8 +282,9 @@ const captureId = (code: string): number => {
 // that writes TAA's motion (current minus previous position in uv, and the previous depth) as its own pass does. The
 // motion is taken from both positions relative to this frame's eye (TAA's `relative` matrices and origin), so a still
 // mesh far from the world origin reads no motion from the float32 rounding of the matrices' translation
-// (KB-SHOT-SUBVEL1); `clip` keeps the world matrices for the depth test against the vertex entry. A `current` with w 0
-// (the GLSL entry, which runs the user's own projection) falls back to the raster position.
+// (KB-SHOT-SUBVEL1); `clip` keeps the world matrices for the depth test against the vertex entry. The GLSL entry, which
+// runs the user's own projection, passes its clip position as `current`. A `current` with w 0 falls back to the raster
+// position.
 const velocityPrelude = `struct MargoBefore { viewProjection:mat4x4f, world:mat4x4f, time:f32, valid:f32, relativeCurrent:mat4x4f, relativePrevious:mat4x4f, origin:vec4f }
 @group(0) @binding(2) var<uniform> margoBefore:MargoBefore;
 struct MargoVelocity { @builtin(position) @invariant clip:vec4f, @location(0) previous:vec4f, @location(1) current:vec4f }

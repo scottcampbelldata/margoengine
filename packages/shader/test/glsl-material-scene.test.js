@@ -256,8 +256,9 @@ test("velocity: a second run of main with last frame's matrices and the named un
     /margoNow_viewMatrix=camera\.view;[\s\S]*margoNow_viewMatrix=camera\.view;/,
     "the view stays this frame's: last frame's projection takes the camera's move",
   );
-  // The GLSL entry runs the user's own projection, so its current position is the raster one (w 0).
-  assert.match(entry, /return MargoVelocity\(margoClip,margoPrevious,vec4f\(0\)\);/);
+  // Both positions reach the fragment through the user's own projection: against the raster position instead, the
+  // rasterizer's vertex snapping stayed in the motion, three half-float steps from the WGSL entry's (KB-SHADER-GLSLVEL1).
+  assert.match(entry, /return MargoVelocity\(margoClip,margoPrevious,margoClip\);/);
   assert.match(
     code,
     /fn margoBeforeProjection\(\)->mat4x4f\{return margoBefore\.viewProjection\*margoViewInverse\(\);\}/,

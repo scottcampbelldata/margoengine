@@ -1006,7 +1006,7 @@ console.log(picking.rawOf(hit) === mesh);
   two programs round the same expression differently otherwise (WGSL 12.10), and a pixel then gets no motion. The motion itself is taken from both positions relative to this frame's eye (TAA's `relative` matrices, in
   `margoBefore.relativeCurrent`, `relativePrevious` and `origin`), so a still mesh 1.6 km from the origin reads no motion
   from float32 rounding; `margoVelocity` fills `MargoVelocity`'s `current` for you. A GLSL material's velocity uses its
-  own matrices and the raster position, so it keeps that rounding far from the origin. Then `taa.add(raw)`: opaque meshes with the entry draw their
+  own matrices for both positions, so it keeps that rounding far from the origin. Then `taa.add(raw)`: opaque meshes with the entry draw their
   motion into TAA's velocity pass, with last frame kept per TAA view. Without the entry nothing changes.
 
 ```ts

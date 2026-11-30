@@ -178,7 +178,8 @@ export function sceneLink(source: GLSLProgramSource): GLSLSceneLink | undefined 
       );
     },
     // The velocity entry: main runs with this frame's values, then again from the same start with last frame's; each
-    // position is converted as the vertex entry converts it.
+    // position is converted as the vertex entry converts it. Both go to the fragment, so the rasterizer's vertex
+    // snapping moves them alike and cancels in their difference, as in the WGSL entry (KB-SHADER-GLSLVEL1).
     entry(
       params: string,
       lines: string,
@@ -205,7 +206,7 @@ export function sceneLink(source: GLSLProgramSource): GLSLSceneLink | undefined 
 ${lines}
 ${sets(false)}${copy}${kept.map((k) => `let margoKept_${k}=${k};\n`).join('')}${main}();
 ${clipOf('margoClip')}${kept.map((k) => `${k}=margoKept_${k};\n`).join('')}${sets(true)}${main}();
-${clipOf('margoPrevious')}return MargoVelocity(margoClip,margoPrevious,vec4f(0));
+${clipOf('margoPrevious')}return MargoVelocity(margoClip,margoPrevious,margoClip);
 }
 `;
     },

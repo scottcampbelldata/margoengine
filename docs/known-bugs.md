@@ -2262,7 +2262,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3).
-- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869.
+- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
+  gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
@@ -2352,6 +2353,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   short legs ask for it and must trace on the full device; Chromium must still give the level. The short-device fallback
   stays proven on Chromium and in traced-fallback.test.js.
 - **Regression:** packages/post/test/traced-leg.test.js; both GPU checks pass these legs on native Firefox 161.0.
+
+### Fixed 2026-11-29: a GLSL raw material's motion differed from the same move written in WGSL (KB-SHADER-GLSLVEL1, shader; found by KB5076)
+
+- **Repro:** Edge 158 and native Firefox 161.0 (RTX A6000), `node packages/shader/test/glsl-velocity-check.mjs`:
+  "velocity at x 41, y 17 channel 0: WGSL 0.007175445556640625, GLSL 0.0071868896484375", three half-float steps
+  (bound one).
+- **Cause:** 45f9ba5e79 (KB-SHOT-SUBVEL1) gave the WGSL entry a `current` varying, so both of its positions are
+  interpolated alike, and left the GLSL entry on the raster position, which keeps the rasterizer's vertex snapping in
+  the difference.
+- **Fix:** the GLSL entry passes its clip position as `current`. Far from the origin it still keeps the rounding of the
+  user's own matrices (docs/limits.md).
+- **Regression:** packages/shader/test/glsl-material-scene.test.js; glsl-velocity-check.mjs.
 
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
