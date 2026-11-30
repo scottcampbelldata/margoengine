@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { VFX } from '../dist/base.js';
-import { overLife } from '../dist/over-life.js';
+import { overLife, followStep } from '../dist/over-life.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 test('over-life validates growth, signed spin, zero speed and animated limits', () => {
   assert.throws(() => new VFX({ overLife: { size: [1, 2] } }), /overLife/);
@@ -97,4 +97,38 @@ test('overLife expand carries each birth out from the emitter with the size curv
   assert.ok(on.birth.includes(32 * 32), 'two vec4s a slot');
   assert.ok(!off.code.includes('birthOffset'), 'left out, the kernel is as before');
   assert.ok(off.code.includes('var birthNow=lifeBirth[i];'));
+});
+
+test('overLife follow holds the velocity along the launch to the speed curve, and leaves it free across (KB-VFX-SMOKEROD1)', () => {
+  for (const v of [{ size: [1, 2], follow: 4 }, { speed: [1, 1], follow: -1 }, { speed: [1, 1], follow: '4' }])
+    assert.throws(() => new VFX({ overLife: v }, { overLife }), /follow/);
+  const code = (follow) => {
+    const h = optionalGPU();
+    h.engine.stats = { drawCalls: 0 };
+    const effect = new VFX({ capacity: 32, overLife: { speed: [1, 0.5], ...(follow ? { follow } : {}) } }, { overLife });
+    h.engine.use(effect);
+    h.frame();
+    const out = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|');
+    effect.dispose();
+    h.cleanup();
+    return out;
+  };
+  assert.ok(code(4).includes('velocity-=along*dot(velocity-birth.xyz*lifeValue(1u,age),along)*(1.0-exp(-4.0*dt));'));
+  assert.ok(!code(0).includes('along'), 'off, the kernel is as before');
+  // A steady push along the launch: without follow the velocity runs away, with it the offset settles at a / rate.
+  const birth = [0, 5, 0],
+    a = [1, 3, 0];
+  let free = [0, 5, 0],
+    held = [0, 5, 0];
+  for (let i = 0; i < 600; i++) {
+    for (let k = 0; k < 3; k++) {
+      free[k] += a[k] * 0.1;
+      held[k] += a[k] * 0.1;
+    }
+    followStep(held, birth, 0.5, 4, 0.1);
+  }
+  assert.ok(Math.abs(free[1] - 2.5) > 150, 'the push adds up');
+  assert.ok(Math.abs(held[1] - 2.5 - 3 / 4) < 0.25, `held at about a / rate: ${held[1]}`);
+  assert.equal(held[0], free[0], 'across the launch the push acts in full');
+  assert.deepEqual(followStep([1, 2, 3], [0, 0, 0], 1, 4, 0.1), [1, 2, 3], 'no launch, nothing to follow');
 });

@@ -13,7 +13,10 @@ export interface VFXOverLife {
     size?: readonly number[];
     velocityLimit?: number | readonly number[];
     expand?: boolean;
+    follow?: number;
 }
+
+export function followStep(velocity: [number, number, number], birth: readonly [number, number, number], speedNow: number, rate: number, dt: number): [number, number, number];
 
 export const overLife: VFXExtension<VFXOverLife>;
 

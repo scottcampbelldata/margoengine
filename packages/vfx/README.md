@@ -790,7 +790,10 @@ velocity (forces stay additive), `size` multiplies the birth size (growth beyond
 world speed (a number or a curve). Curves are read every frame. `expand: true` (read at attach, needs `size`) carries
 each birth out from the emitter with the size curve: a particle born `o` from the emitter's position moves a further
 `o x (size(age) - size(0))`, a displacement that wind, drag and forces leave whole, so a cloud born over
-`emissionExtent` widens with its particles (a plume's cross-section; `Smoke` uses it). The spin is applied where the angle is drawn: the drawn
+`emissionExtent` widens with its particles (a plume's cross-section; `Smoke` uses it). `follow` (per second, 0..1000, read at attach,
+needs `speed`, default 0) relaxes the velocity's component along the birth velocity toward the speed curve's (birth
+velocity x `speed(age)`) at that rate, so forces and turbulence along the launch leave a bounded wobble about the curve
+instead of adding up over the life, while across it they act in full (`followStep` is its CPU twin). The spin is applied where the angle is drawn: the drawn
 angle is birth angle + angular velocity x age + initial life x the spin curve's integral over the life lived, and the
 stored birth angle never moves, so ribbons, random atlas frames and mesh tumble axes stay with their particle.
 
@@ -1175,7 +1178,10 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   column's width; a puff is one large eddy, `eddy` (0.5) of the column's width (Bhat and Narasimha 1996: about half
   in a heated plume; Turner 1973), born within (1 - eddy) of the source radius and carried out as the column widens
   (`overLife` `expand`), so the column has structure across it and its puffs' edges stay at its radius, and each puff
-  takes the smoke a full-width puff would on its smaller area (opacity 1 - (1 - opacity)^(1 / eddy^2); KB-VFX-SMOKEROD1); prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
+  takes the smoke a full-width puff would on its smaller area (opacity 1 - (1 - opacity)^(1 / eddy^2); KB-VFX-SMOKEROD1);
+  and its rise speed relaxes toward the column's with the parcel's 0.25 s (`overLife` `follow`), so the curl churn is a
+  wobble of about turbulence / 4 m/s about the rise (George, Alpert and Tamanini 1977 measured about 0.3 of the mean at
+  a plume's centreline) instead of a walk that, at 2.5 m/s^2, carried puffs up to a kilometre above or below it; prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
   source has burned, so a still or a seek partway up its rise shows only what has grown: `prewarm: 12`). The puffs' wind pulls their horizontal speed
   toward U (see Wind above), so the column leans atan(U / w); in calm air the same 0.25 s drag pulls it toward rest,
   so the curl-noise churn stirs the column and never adds up over a puff's minute of life into a walk that lays the

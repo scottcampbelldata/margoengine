@@ -48,6 +48,15 @@
 // the column and their edges reach its radius, and the soft puffs overlapping at random give the bell-shaped mean
 // edge. A puff carries the smoke a full-width puff would, on eddy^2 of its area, so its optical depth is 1 / eddy^2
 // times as much (opacity 1 - (1 - opacity)^(1 / eddy^2)) and the column's mean darkness stays what `opacity` set.
+//
+// The churn (`turbulence`, curl noise) is an acceleration. Across the column the wind's 0.25 s drag bounds it; along the
+// rise nothing did, so over a minute's life it walked puffs up to 1,000 m above or below the column's rise at the
+// Fauld crater fires' 2.5 m/s^2 (and about 200 m at the default 0.4), standing a white rod four times the plume's
+// height over them. A puff's rise speed now relaxes toward the column's with the same 0.25 s (`overLife.follow`), so
+// the churn is a wobble of about turbulence / 4 m/s about the rise: at the plume's centreline the measured turbulence
+// intensity is about 0.3 of the mean rise speed (George, Alpert and Tamanini, "Turbulence measurements in an
+// axisymmetric buoyant plume", Int. J. Heat Mass Transfer 20(11), 1145-1154, 1977,
+// https://doi.org/10.1016/0017-9310(77)90123-9), which a churn of a few m/s^2 on a rise of several m/s matches.
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { finiteVector } from '@margoengine/math/validate';
@@ -572,7 +581,9 @@ export class Smoke implements EnginePlugin {
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
       curves: { alpha: smokeAlphaCurve(this.lifetime) },
-      overLife: { speed: this.speed, size: this.size, expand: true },
+      // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
+      // parcel's 0.25 s, as its horizontal speed does toward the wind (KB-VFX-SMOKEROD1).
+      overLife: { speed: this.speed, size: this.size, expand: true, follow: STILL_AIR_DRAG },
       lit: this.lit,
       ...(options.depth ? { softness: 1, depth: options.depth } : {}),
       ...((options.prewarm ?? true)

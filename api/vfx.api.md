@@ -281,6 +281,7 @@ export interface VFXOverLife {
     size?: readonly number[];
     velocityLimit?: number | readonly number[];
     expand?: boolean;
+    follow?: number;
 }
 
 export interface VFXParticleLight {

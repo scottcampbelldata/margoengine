@@ -12254,6 +12254,12 @@ overlapping at random give the bell-shaped mean edge), carried out by the size c
 column radius (vfx/over-life `expand`, a displacement so the wind's drag leaves it whole), and a puff's opacity
 1 - (1 - opacity)^(1 / eddy^2), the optical depth of a full-width puff's smoke on eddy^2 of its area.
 
+The rise relaxes too (KB-VFX-SMOKEROD1, part 2): W. K. George, R. L. Alpert and F. Tamanini, "Turbulence measurements
+in an axisymmetric buoyant plume", Int. J. Heat Mass Transfer 20(11), 1145-1154, 1977,
+https://doi.org/10.1016/0017-9310(77)90123-9 (abstract read): the axial turbulence intensity at the centreline is about
+0.3 of the mean. Chosen here: the puff's rise speed relaxes toward the column's at the parcel drag's 4 per second
+(Crowe et al. 2011, eq. 1.5, already used across the column), which holds the curl churn to about turbulence / 4 m/s.
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage

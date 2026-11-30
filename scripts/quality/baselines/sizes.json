@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25515482,
+  "total": 25515976,
   "history": [
     {
       "date": "2026-10-24",
@@ -17446,6 +17446,12 @@
       "commit": "pending",
       "reason": "procedural/broadleaves 18,208 to 21,032 B gzip (ceiling 18,746 to 21,663): 190cd6eb38 leaf sprays at measured leaf size, shoot layout, LAI card count, capped largest-remainder middle ring and per-cluster far size solve (18,208 to 20,749); 58ecf9c1f2 species albedo atlas rows (20,871); 4d9dcd5247 bake mirrored from behind (21,021); e17d7ee552 bakedNormals for the far ring (21,032, +11 B; scatter root 42,512 to 42,664 inside its 43,257 ceiling). The bytes are the crown builders every broadleaf species uses at all three rings; a split (sprays or far solve in their own entries) would put a second import beside every broadleafLevels call and the far solve is needed by every crown that draws a far ring, so nobody would skip it. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/over-life: expand (a birth offset carried out with the size curve) and follow (the velocity along the launch held to the speed curve, with its CPU twin followStep), so a smoke column has structure across it and its churn cannot walk puffs a kilometre off the plume rise (KB-VFX-SMOKEROD1); 1,833 B gzip in entry-sizes.json (3612c8decb) to 2,327 B measured, ceiling 2,089 to 2,583 B. Both are WGSL added only when set, so a split would need a second entry sharing the slot-load edits. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19091,7 +19097,7 @@
     "@margoengine/vfx/node-system": 4959,
     "@margoengine/vfx/nodes": 3349,
     "@margoengine/vfx/obstacles": 1311,
-    "@margoengine/vfx/over-life": 2089,
+    "@margoengine/vfx/over-life": 2583,
     "@margoengine/vfx/ribbons": 3539,
     "@margoengine/vfx/schedule": 1197,
     "@margoengine/vfx/settings": 9979,

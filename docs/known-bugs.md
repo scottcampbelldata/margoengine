@@ -770,12 +770,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   full-width puff's smoke on its smaller area. New stills (lane-A `.lane/rod/`): fr057's smoke billows and is lit
   in lumps by the dump's glow; its high-pass detail over the smoke (box 600,0 to 1900,430) went from 0.54 to 1.92 at
   a 32 px blur and 0.67 to 3.41 at 64 px; fr058's dump column is a lumpy widening column, not a rod. Still open, worst
-  first: (1) fr058's crater fires' white MgO column reads as a bright smooth rod with a straight left edge (untraced:
-  likely the 470 MW glow lighting white puffs to one flat value; KB-VFX-WHITEROD1); (2) the smoke has no fine detail
+  first: (1) fr058's crater fires' white MgO column read as a bright rod about 1,100 m tall, four times the plume's
+  rise (fixed below); (2) the smoke has no fine detail
   (unchanged at an 8 px blur, 0.50 to 0.55): its puffs are plain soft discs, without the clouds' `detail` noise;
   (3) fr058's glowing foot shows concentric arcs (the young puffs lit from the source); (4) fr057's smoke still fills
   the upper 60% of the frame with a soft vertical edge on its left. Tests: `packages/vfx/test/smoke.test.js`
   (KB-VFX-SMOKEROD1), `packages/vfx/test/over-life.test.js` ("overLife expand").
+- **Fixed 2026-11-30, the crater fires' white rod (KB-VFX-SMOKEROD1, part 2; fr058):** tinting the crater fires' smoke
+  red (lane-A `.lane/rod/fr058red`) proved the white rod was their own column, about 1,100 m tall where Briggs and MTT
+  give 210 m at 40 s and 285 m at its 60 s life (`plumeRise`; 327 MW on a 30 m bed). Root cause in vfx/smoke: the curl
+  churn (`turbulence`, 2.5 m/s^2 there) is an acceleration; the wind's 0.25 s drag bounds it across the column, but
+  nothing bounded it along the rise, so over a minute it walked puffs up to 1,000 to 1,500 m above or below the
+  column's rise (a CPU copy of the kernel's update; about 200 m at the default 0.4). vfx/over-life gained `follow`
+  (the velocity along the launch relaxes toward the speed curve's), and Smoke sets it to the same 4 per second. The
+  churn is now a wobble of about turbulence / 4 m/s about the rise (George, Alpert and Tamanini 1977: about 0.3 of the
+  mean at a plume's centreline). Tests: `packages/vfx/test/smoke.test.js` ("the churn wobbles a puff"),
+  `packages/vfx/test/over-life.test.js` ("overLife follow").
+  New fr058 still (`.lane/rod/b-fr058`): the crater fires' two white columns and the dump's brown one now stand about
+  200 to 250 m, as the law says. Still open, worst first: (1) each column reads as a smooth cone with a flat top where
+  all its puffs fade at the 60 s life (the column fades only by the life's alpha curve, not by dilution as it widens,
+  and a 300 MW plume's rise is cut at its 60 s height); (2) the churn now moves a puff about turbulence / 4 m/s, well
+  under the 0.3 w the plume measurements give, so the column has no meanders; (3) no fine detail (a vfx `detail`
+  feature for billboards is in progress). In fr057 the dump's 60 m flame front stands clear of the trees; its smoke
+  reads as soft glow-lit billows with no fine lumps.
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

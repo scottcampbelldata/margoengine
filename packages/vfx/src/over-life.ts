@@ -18,6 +18,34 @@ export interface VFXOverLife {
    * drag and forces leave it whole. Needs `size`. Read at attach. Default false.
    */
   expand?: boolean;
+  /**
+   * Per second, 0..1000: the velocity's component along the birth velocity relaxes toward the speed curve's (birth
+   * velocity x `speed(age)`) at this rate, so forces and noise along the launch leave a bounded wobble about the curve
+   * instead of adding up over the life; across the launch they act freely (wind, drag). For a rising smoke puff it keeps
+   * the curl churn from walking it hundreds of metres above or below the plume's rise (KB-VFX-SMOKEROD1). Needs
+   * `speed`. Read at attach. Default 0 (off).
+   */
+  follow?: number;
+}
+
+/** The CPU twin of one step of `follow`: `velocity` (changed in place) after `dt` seconds toward `birth x speedNow`. */
+export function followStep(
+  velocity: [number, number, number],
+  birth: readonly [number, number, number],
+  speedNow: number,
+  rate: number,
+  dt: number,
+): [number, number, number] {
+  const length = Math.hypot(birth[0], birth[1], birth[2]);
+  if (!(length > 0) || !(rate > 0)) return velocity;
+  const k = 1 - Math.exp(-rate * dt),
+    a = [birth[0] / length, birth[1] / length, birth[2] / length],
+    off =
+      (velocity[0] - birth[0] * speedNow) * a[0]! +
+      (velocity[1] - birth[1] * speedNow) * a[1]! +
+      (velocity[2] - birth[2] * speedNow) * a[2]!;
+  for (let i = 0; i < 3; i++) velocity[i] -= a[i]! * off * k;
+  return velocity;
 }
 /** The draw stages' binding of the curves uniform. */
 const SPIN_BINDING = 27;
@@ -39,6 +67,8 @@ fn lifeValue(channel:u32,t:f32)->f32 {
 `;
 const declarations = `@group(0) @binding(26) var<storage,read_write> lifeBirth:array<vec4f>;
 ${curves(27)}`;
+/** A WGSL float literal of a finite number. */
+const wgslFloat = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 /** With `expand` each slot keeps two vec4s: its birth velocity and size, then its birth offset from the emitter. */
 const BIRTH = 'lifeBirth[i]',
   BIRTH_EXPAND = 'lifeBirth[2u*i]';
@@ -67,6 +97,12 @@ export const overLife: VFXExtension<VFXOverLife> = {
     if (value.expand !== undefined && typeof value.expand !== 'boolean')
       throw new TypeError('VFX overLife expand must be true or false');
     if (value.expand && !value.size) throw new TypeError('VFX overLife expand needs a size curve; pass {size, expand}');
+    if (value.follow !== undefined) {
+      if (typeof value.follow !== 'number' || !(value.follow >= 0 && value.follow <= 1000))
+        throw new RangeError('VFX overLife follow must be 0..1000 per second');
+      if (value.follow > 0 && !value.speed)
+        throw new TypeError('VFX overLife follow needs a speed curve; pass {speed, follow}');
+    }
     for (const key of ['spin', 'speed', 'size', 'velocityLimit'] as const) {
       const v = value[key];
       if (v === undefined) continue;
@@ -80,7 +116,8 @@ export const overLife: VFXExtension<VFXOverLife> = {
     }
   },
   simulation(code, value) {
-    const expand = value.expand === true,
+    const follow = value.follow ?? 0,
+      expand = value.expand === true,
       at = expand ? BIRTH_EXPAND : BIRTH;
     // The slot's stored life and birth velocity are read once, before this slot stores anything: a kernel that reads a
     // buffer back after storing to it runs on the WebGL2 layer's CPU tier, 95 s over the embers of one FireFront
@@ -119,7 +156,12 @@ export const overLife: VFXExtension<VFXOverLife> = {
       '  p.positionLife=vec4f(p.positionLife.xyz+p.velocitySize.xyz*dt,p.positionLife.w);',
       `  let totalLife=coldLife;let age=clamp(1-p.positionLife.w/totalLife,0.0,1.0);
   let previousAge=max(0.0,age-dt/totalLife);let birth=birthNow;
-  var velocity=p.velocitySize.xyz+birth.xyz*(lifeValue(1u,age)-lifeValue(1u,previousAge));
+  var velocity=p.velocitySize.xyz+birth.xyz*(lifeValue(1u,age)-lifeValue(1u,previousAge));${
+    follow > 0
+      ? `
+  let launch=length(birth.xyz);if(launch>0.0){let along=birth.xyz/launch;velocity-=along*dot(velocity-birth.xyz*lifeValue(1u,age),along)*(1.0-exp(-${wgslFloat(follow)}*dt));}`
+      : ''
+  }
   let cap=lifeValue(3u,age);let speed=length(velocity);
   if(lifeCurves.counts.w>0u && speed>cap){velocity*=cap/max(speed,1e-20);}
   p.velocitySize=vec4f(velocity,birth.w*lifeValue(2u,age));

@@ -19,6 +19,7 @@ import {
   ceilingJetSpeed,
 } from '../dist/smoke.js';
 import { evaluateNodes } from '../dist/nodes.js';
+import { followStep } from '../dist/over-life.js';
 import { optionalGPU as harness } from '../../../tests/support/optional-gpu.js';
 
 const optionalGPU = () => {
@@ -758,6 +759,62 @@ test('KB-VFX-SMOKEROD1: a puff is a large eddy, half the column wide, and the pu
     smoke.options.eddy = eddy;
     assert.throws(() => h.frame(), RangeError, `eddy ${eddy}`);
   }
+  smoke.dispose();
+  h.cleanup();
+});
+
+test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no longer walks it a kilometre up or down", () => {
+  // The simulation's curl noise (shader.ts, three octaves from frequency 1 / (8 r)) at the Fauld crater fires' 2.5
+  // m/s^2 on a 15 m source, its 0.25 s drag across, and the rise speed's curve along: before, nothing held the rise, and
+  // puffs ended up to 1,000 m above or below it after a minute (a white rod four times the plume's height).
+  const curl = (p, t, f0, amp) => {
+    const c = [0, 0, 0];
+    for (let o = 0, f = f0, a = 1; o < 3; o++, f *= 2.03, a *= 0.5) {
+      const q = p.map((v) => v * f + t * 0.3);
+      c[0] += (-Math.sin(q[1]) - Math.cos(q[2])) * a;
+      c[1] += (-Math.sin(q[2]) - Math.cos(q[0])) * a;
+      c[2] += (-Math.sin(q[0]) - Math.cos(q[1])) * a;
+    }
+    return c.map((v) => v * amp);
+  };
+  const h = optionalGPU(),
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius: 15, heat: 3.3e8, turbulence: 2.5, prewarm: false });
+  h.frame();
+  const o = smoke.effect.options,
+    { speed } = o.overLife,
+    w0 = o.velocity[1],
+    at = (a) => {
+      const x = Math.min(1, Math.max(0, a)) * (speed.length - 1),
+        k = Math.min(Math.floor(x), speed.length - 2);
+      return speed[k] + (speed[k + 1] - speed[k]) * (x - k);
+    };
+  assert.equal(o.overLife.follow, 4, "the rise relaxes with the parcel's 0.25 s");
+  const walk = (follow) => {
+    let worst = 0;
+    for (let s = 0; s < 64; s++) {
+      const p = [((s * 7) % 13) - 6, 0, ((s * 5) % 11) - 5],
+        v = [0, w0, 0],
+        dt = 0.1;
+      let law = 0;
+      for (let i = 1; i <= 600; i++) {
+        const c = curl(p, s + i * dt, 1 / 120, 2.5),
+          now = at((i * dt) / 60);
+        for (let k = 0; k < 3; k++) v[k] += c[k] * dt;
+        v[1] += w0 * (now - at(((i - 1) * dt) / 60));
+        v[0] *= Math.exp(-4 * dt);
+        v[2] *= Math.exp(-4 * dt);
+        if (follow) followStep(v, [0, w0, 0], now, follow, dt);
+        for (let k = 0; k < 3; k++) p[k] += v[k] * dt;
+        law += w0 * now * dt;
+      }
+      worst = Math.max(worst, Math.abs(p[1] - law));
+    }
+    return worst;
+  };
+  const before = walk(0),
+    after = walk(o.overLife.follow);
+  assert.ok(before > 300, `without follow the churn walks puffs ${before.toFixed(0)} m off the rise`);
+  assert.ok(after < 40, `with it at most ${after.toFixed(0)} m off a ${smoke.column(60).rise.toFixed(0)} m rise`);
   smoke.dispose();
   h.cleanup();
 });
