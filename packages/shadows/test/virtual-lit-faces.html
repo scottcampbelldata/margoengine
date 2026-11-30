@@ -24,21 +24,24 @@ const animation=Animation.attach(robot);animation.play('Walking');animation.play
 const radiance=Float32Array.from(engine.lighting.radiance);
 let shadows;
 const render=async(n=3)=>{device.pushErrorScope('validation');for(let i=0;i<n;i++){engine.render();await device.queue.onSubmittedWorkDone();}const e=await device.popErrorScope();if(e)errors.push(e.message);};
+// The tangent of the light's angular radius the check measures: its edge band and speckle bar are for this width.
+const LIGHT_SIZE=0.02;
 const attach=(options)=>{shadows?.dispose();shadows=undefined;if(!options)return;shadows=options.virtual?VirtualShadows.attach(engine,options.virtual):Shadows.attach(engine,options);shadows.add(robot);shadows.add(ball);shadows.add(floor,{castShadow:false});};
 // The direction towards the sun, normalised (core's default light).
 const d=engine.lighting.direction,l=Math.hypot(d[0],d[1],d[2]),sun=[d[0]/l,d[1]/l,d[2]/l];
 window.check={
-  // 'soft': the default filter. 'reference': one tight 4096 map over the scene, filter 'hard' (texels 30x finer than
+  // 'soft': the default filter at the light size scene() declares (the default is the sun's own, KB-SHADOW-VLFSIZE1).
+  // 'reference': one tight 4096 map over the scene, filter 'hard' (texels 30x finer than
   // the default first cascade's), the geometric shadow. 'open': no shadows. 'dark': no shadows, no sun.
   async show(state,options={}){
     engine.lighting.radiance.set(state==='dark'?[0,0,0]:radiance.subarray(0,3));
     const c=[0,1,0],at=[c[0]+sun[0]*20,c[1]+sun[1]*20,c[2]+sun[2]*20];
-    attach(state==='soft'?{virtual:{...options}}:state==='reference'?{resolution:4096,filter:'hard',frustum:{position:at,left:-6,right:6,bottom:-6,top:6,near:1,far:40}}:undefined);
+    attach(state==='soft'?{virtual:{lightSize:LIGHT_SIZE,...options}}:state==='reference'?{resolution:4096,filter:'hard',frustum:{position:at,left:-6,right:6,bottom:-6,top:6,near:1,far:40}}:undefined);
     await render(8);
     return errors.splice(0);
   },
   // Lets the test cast pixel rays onto the floor (y = 0) and solve the sphere's shadow edge.
-  scene(){const cam=engine.camera;return {position:[...cam.position],target:[...cam.target],fov:cam.fov,width:canvas.width,height:canvas.height,sun,lightSize:0.02,sphere:SPHERE};},
+  scene(){const cam=engine.camera;return {position:[...cam.position],target:[...cam.target],fov:cam.fov,width:canvas.width,height:canvas.height,sun,lightSize:LIGHT_SIZE,sphere:SPHERE};},
 };
 window.ready=true;
 </script></body></html>

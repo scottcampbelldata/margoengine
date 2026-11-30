@@ -2582,6 +2582,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   22,021 sea pixels and 11,891 or 11,892 buoy pixels.
 - **Regression:** packages/water/test/swell-film.browser.mjs.
 
+### Fixed 2026-11-30: the virtual lit-faces check measured its speckle bar at a light four times narrower than its scene (KB-SHADOW-VLFSIZE1, shadows test; found by KB5076)
+
+- **Repro:** main f7a76fe565, Edge 158 and native Firefox 161.0 alike, `node packages/shadows/test/lit-faces-browser.mjs
+  --page=virtual`: "the sphere's shadow edge is speckled: RMS 0.083" against a bar of 0.06.
+- **Cause:** 7754b0a48f (KB-TREELINE-TREESEP1) made the default `lightSize` the sun's own (0.00465, was 0.02). The
+  page's soft frame took the default while its `scene()` told the check the light was 0.02 wide. The number is the
+  root mean square of each edge pixel against its 5 x 5 mean, which a sharp edge raises with no noise: the sun-sized
+  frame's edge is clean when read at 3x.
+- **Fix:** the soft frame attaches the 0.02 light the scene declares. Every bar is unchanged: edge RMS 0.054, no lit
+  pixel darkened, none leaked. The cascade page's numbers do not move with the light size and it is unchanged.
+- **Regression:** the same command, in `shadows`' `test:gpu:virtual-filters`.
+
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 
 - **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
@@ -2613,6 +2625,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
+  Fails on Edge too. Fixed (KB-SHADOW-VLFSIZE1).
 - **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false. Fails on Edge too. Fixed
   (KB-WATER-SWELLFRAMES1).
 - **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
