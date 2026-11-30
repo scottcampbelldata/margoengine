@@ -19284,6 +19284,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: the hull girder's sea load costs five times the hull's own (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
+
+- **Repro:** a 222.5 m laker hull of 1,150 triangles (48 rings of 12), cut by `hullStrips` into 122 stations (1.83 m),
+  on a `SpectralSea.load` JONSWAP sea of 24 frequencies by 12 directions (H_s 7.62 m, 10 s): `addSea` takes about
+  0.29 s a call on the workstation, where the `HullSolver` step on the same hull and sea takes about 0.05 s; at frame
+  bays (243 stations) and 34 by 24 components, 1.45 s a call. A 3.75 h storm at 60 Hz is then about 100 hours of wall
+  time, so the film's theory runs stop at windows (channel-films `Docs/fitzgerald-theory-runs.md`).
+- **Cause:** `addSea` calls `wettedLoads` once a strip, and each strip's clipped and fanned triangles query the sea one
+  point at a time (`elevation`, then `pressure` at each quadrature point), so the cut multiplies the triangles about
+  five times and none of the queries uses the native sea's batched `sampleMany`. The load is right (its tests hold);
+  the work is not shared with the hull's own pass over the same wetted surface.
+- **Fix (not done):** batch the strips' sea queries through `sampleMany` (and the pair kernel for `NonlinearSea`), or
+  take the strips' loads from the HullSolver's own wetted pass, with identical output. Speed work waits on
+  `scripts/speed-phase.json`; the output must stay bit-identical, proved by the existing `tests/hull-girder-loads.test.js`.
+
 ### Fixed 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
 
 - **Repro:** a steel hatch cover, box half extents [7.3, 0.0079, 1.75] m, 6,350 kg, rotated 0.18 rad about its long axis,
@@ -19597,6 +19612,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
+### Open 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
+
+- **What:** `Sky`'s default `model` is `'preetham'`, whose published fit draws a clear sky's horizon warm with a low sun
+  (KB-SKY-PREETHAMHORIZON1: sun 21 degrees up, turbidity 2.8, x 0.3285, y 0.3341, linear blue over red 0.80) and
+  which Zotti, Wilkie and Purgathofer (WSCG 2007) found off measured skies. A default known to be wrong at low sun
+  needs a measured case before it stays or changes.
+- **To do:** compare Preetham (1999), Bruneton (`model: 'bruneton'`, Bruneton and Neyret 2008) and Hosek-Wilkie
+  (2012) against measured clear-sky radiance with a cited source (for example the Kider et al. 2014 sky capture,
+  "A Framework for the Experimental Comparison of Solar and Skydome Illumination", ACM TOG 33(6), whose data are
+  public), by RMS and per-channel error over sun elevations and turbidities, horizon chromaticity included; and
+  their cost per frame on the workstation GPU (sky pass time, table build time and memory). Hosek-Wilkie's
+  coefficients are published only in the authors' source code, so it enters the comparison only through its
+  published radiance values or a clean-room fit of its own (limits.md, Batch 168). Recommend the default with the
+  numbers. This row does not switch the default; that change is a separate decision.
+- **Owner:** `@margoengine/sky`.
+
 ### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 
 - **Repro:** evaluate `preetham()` (`packages/sky/src/preetham.ts`) for a sun 21 degrees up, turbidity 2.8, at 0.5 and
@@ -19888,8 +19919,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and silt (`FAULD_SAND`, `FAULD_FINES`) take the same share: the sand's dustfall grid was regenerated (8,470 t down
   at 30 minutes, now 339 t) and the silt's follows in its own commit (a 240-minute run). The new fr001 still (and a
   `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
-  `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
-  soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+  `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Its puffs read as soft balls:
+  fixed 2026-11-30 in vfx/clouds `detail` (default 0.6): a 128-texel puff drawn about 300 px across at 200 mm had no
+  fine lumps and a wide smooth edge; band-limited noise octaves (Perlin 1985; Ebert et al. 2003) now move each puff's
+  soft edge. fr060's high-pass detail at an 8 px blur went from 0.66 to 0.96 (16 px: 1.46 to 1.85); still open: the
+  interior lumps are all one size. Test: `packages/vfx/test/clouds.test.js` ("detail", two cases). Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
 - **Fixed 2026-11-30, no flame at the column's foot (fr002):** the record: the 21 MU Fauld memorial leaflet describes
   the column; the cited flame is Group Captain Storrar's incendiary dump, left to burn itself out (BBC Stoke, Rowe
   2008; Derby Telegraph, Goddard 2014; Waltham 2001, Mercian Geologist 15(2), 123-125); Wikipedia's black columns with
