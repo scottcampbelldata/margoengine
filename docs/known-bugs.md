@@ -3230,6 +3230,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   high and Seed-san high are better; Ranger middle (1 against 0), Mage middle (4 against 2) and RiggedFigure middle (8
   against 7, set by a nudged cell) are worse. Mage middle at 4 is over the old D2 table's 1 as well; this floor records
   where main stands and does not close that.
+- **Floor v4 (2026-11-30, a re-measure of floor v3 on the newer main; floor v3's table above stays beside it):** measured
+  once on main 23e76789b2, whose kernel sources were last changed by 47d4d2e7a7 (KB-PHYS-FOURPLATE1; 0239d1bf7c and
+  0a53f6b3f7, the cylinder and cone round sides, are in range too). Same method as floor v3: physics and ragdoll built on
+  that commit from a clean tree and frozen with scripts/freeze-dist.mjs, guard ok on both copies (main, and main with
+  only the 1e-6 step-height nudge made in the harness copy of balance.ts), `check:pinned-math` passing, 54 processes
+  under the 5 minute cap, seeds 1, 7 and 11. Result: all 126 cells equal floor v3's, so every figure's floor and every
+  total are unchanged (totals main 14/27/45, 14/25/44, 14/25/47; nudged 14/26/46, 14/28/45, 14/24/47). No cell is worse
+  and none is better; 47d4d2e7a7, 0239d1bf7c and 0a53f6b3f7 moved none. Floor v3's table is therefore also floor v4's.
 - **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
   its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
   KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
