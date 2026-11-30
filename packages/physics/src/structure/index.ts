@@ -244,6 +244,14 @@ export interface StructureParams {
   readonly settle?: number;
   /** Strength scale for film direction: every interface's strengths times this (default 1). */
   readonly strength?: number;
+  /**
+   * The rate, Hz, the structure's elements step at, at least (default 1920: 32 substeps of a 60 Hz step): each element asks
+   * its island for the substeps on top of the world's that take it there (`PhysicsBody.additionalSubsteps`), and its faces'
+   * joints reach a quarter of it (the soft step's bound). A brick wall struck by a short pulse rings at its own stiffness only
+   * when its joints are that stiff: at 240 Hz joints the wall in `structure.test.js` stays whole at 1.25 times the impulse
+   * that cracks it; at 480 Hz it stands at 0.8 times and cracks at 1.25 times, as the cantilever's modes say.
+   */
+  readonly substepRate?: number;
   /** Its rate level (default 0). */
   readonly rate?: RateLevel;
   /**
@@ -551,6 +559,8 @@ export class StructureSolver implements Solver<StructureParams> {
   private state?: Region;
   private facesRegion?: Region;
   private rate: RateLevel = 0;
+  /** The length of a substep of the structure's islands, s (`StructureParams.substepRate`). */
+  private substepLength = 1 / 240;
   private items: Interface[] = [];
   private elementBodies: PhysicsBody[] = [];
   private groundBody?: PhysicsBody;
@@ -686,6 +696,17 @@ export class StructureSolver implements Solver<StructureParams> {
         },
       }),
     );
+    // The structure's own substep rate: each element asks its island for the substeps that reach it, and the joints' springs
+    // are bounded by a quarter of the island's substep rate, not the world's.
+    const rateHz = params.substepRate ?? 1920;
+    if (!(rateHz > 0 && Number.isFinite(rateHz)))
+      throw invalidStructure(`A structure's substep rate is a finite number of hertz above 0 (got ${rateHz}).`);
+    const worldSubsteps = physics.substeps,
+      needed = Math.ceil(rateHz * physics.fixedTimestep - 1e-9),
+      extra = Math.min(1024, Math.max(0, needed - worldSubsteps));
+    if (extra > 0)
+      for (const body of this.elementBodies) if (body.type === 'dynamic') body.additionalSubsteps = extra;
+    this.substepLength = physics.fixedTimestep / (worldSubsteps + extra);
     const faces = findInterfaces(params.elements, tolerance).map((f) => ({
       ...f,
       material: framed(params.elements[f.a]!.material, params.elements[f.b]!.material),
@@ -928,7 +949,7 @@ export class StructureSolver implements Solver<StructureParams> {
       // The springs' own frequencies, held to a quarter of the rigid world's substep rate: stiffer than that the soft step
       // cannot follow them, and a face that rings would read loads it does not carry (the soft-step bound of Catto 2011).
       // A joint held there is stiffer per mass than the material; the stresses are its loads over its face all the same.
-      limit = 0.25 / physics.substepLength,
+      limit = 0.25 / this.substepLength,
       hertz = Math.min(limit, Math.sqrt(k * inverseMass) / (2 * Math.PI)),
       angular = Math.min(limit, Math.sqrt(bend * inverseInertia) / (2 * Math.PI)),
       // Damped critically for the step: the material's own few percent are below what the substeps resolve at that rate.
@@ -1321,8 +1342,8 @@ export class StructureSolver implements Solver<StructureParams> {
         n = rotate(q, it.local.normal),
         u = rotate(q, it.local.u),
         v = rotate(q, it.local.v),
-        force = it.joint.force,
-        torque = it.joint.torque,
+        force = it.joint.stepForce,
+        torque = it.joint.stepTorque,
         // The joint's force on b: along n pushes b off a (compression across the face).
         compression = dot(force, n) / it.area,
         shearForce = sub(force, scale(n, dot(force, n))),
@@ -1370,7 +1391,7 @@ export class StructureSolver implements Solver<StructureParams> {
       for (const k of this.elementFaces[pane]!) {
         const it = this.items[k]!;
         if (w[k * IWORDS] !== INTACT || it.joint.broken) continue;
-        push += (it.b === pane ? 1 : -1) * dot(it.joint.force, normal);
+        push += (it.b === pane ? 1 : -1) * dot(it.joint.stepForce, normal);
       }
       if (!(Math.abs(push) > breaks * v.area)) continue;
       for (const k of this.elementFaces[pane]!) if (w[k * IWORDS] === INTACT) this.fail(k, CRACKED, 'cracked');

@@ -447,6 +447,8 @@ type JointOptions = (JointBase & {
 interface JointOwner {
     readonly kernel: KernelWorld;
     readonly substepLength: number;
+    readonly fixedTimestep: number;
+    islandSubstepLength(body: number): number;
     removeJoint(joint: PhysicsJoint): void;
     holdsMultibody(joint: PhysicsJoint): boolean;
 }
@@ -687,6 +689,7 @@ class KernelWorld {
     setColliderState(collider: number, state: number): void;
     touchCollider(collider: number): void;
     setBodyEnabled(body: number, enabled: boolean): void;
+    get adaptiveIslands(): boolean;
     get solver(): Required<KernelSolverOptions>;
     setSolver(options: KernelSolverOptions): this;
     get counts(): {
@@ -1155,6 +1158,8 @@ class PhysicsJoint {
     set enabled(value: boolean);
     get force(): [number, number, number];
     get torque(): [number, number, number];
+    get stepForce(): [number, number, number];
+    get stepTorque(): [number, number, number];
     flip(): this;
     setLimits(min: number, max: number): this;
     clearLimits(): this;

@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: a brick house at Jarrett's Ca distance cracks far past "walls and roof standing" once its joints carry their real loads (KB-STRUCT-JARRETT-CA1, physics structure)
+
+- **Repro:** the house of `tests/coupling/structure-jarrett.test.js` at K 28 (75.5 m from 250 kg), with `rooms: true`
+  and `brickHouseEnclosure`: 3,135 interfaces failed 0.3 s after the charge (frame 90). The test (40 minutes, five houses)
+  was not run to completion with the change; its Ca and D asserts are expected to fail until the fix below lands.
+- **Cause:** the structure's joints now step at its own substep rate (1,920 Hz) and its faces are judged on their force
+  over the step, so a wall takes the load its modes give a short pulse (a free wall cracks within its closed-form
+  impulse, `structure.test.js`). Before, a 60 Hz-substep joint was too soft and its force was read from the last substep,
+  so Ca's front wall (19 kPa peak, +193 Pa s) stood by under-reading. With the loads right, the model house is weaker
+  than a real pre-war house: its 6 m end walls are held only at their two edges by unbonded corners, and its flat roof
+  deck is light and ties nothing.
+- **Fix (in progress):** a pre-war house built to its period's sources: a pitched plain-tile roof on rafters, purlins and
+  gables, ceiling joists tying the wall plates, bonded toothed quoins, floor joists bearing on the walls, and timber
+  judged in bending against its bending strength; then the five category runs again.
+
 ### Open 2026-11-30: storm-light draws white from dusk on: its cloud deck and weather are overbright on a lux-scale night (KB-SKY-STORMWHITE1, sky volumetric clouds and weather; found by lane A)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/storm-light-hours.json --stills --hour 21` (any hour from
