@@ -19,6 +19,8 @@ page.on('console', (m) => {
 });
 // The core step's bound sits between the build before KB-VFX-FLAMELOOK1's colour fix (--dist of 45e959d42e) and this one.
 const CORE_GREEN = 0.255;
+// The zones step's bound sits between the build before McCaffrey's profile (--dist of 8e7de36dd3: 0.276) and this one (0.297).
+const ZONE_GREEN = 0.287;
 const near = (measured, expected, share) => Math.abs(measured - expected) <= share * expected;
 async function step(name, run) {
   if (only && !only.includes(name)) return;
@@ -215,6 +217,26 @@ try {
     );
     console.log(
       `ok flame core: green over red ${c.midGreen.toFixed(3)} in the middle, ${c.rimGreen.toFixed(3)} at the rim (${c.hue.toFixed(3)}); luminance ${c.ratio.toFixed(3)} (${c.rows} rows)`,
+    );
+  });
+  // McCaffrey's continuous zone (KB-VFX-FLAMELOOK1): the middle of the band 0.25 to 0.38 L up, inside the continuous
+  // zone that holds the core's heat to 0.4 L, reaches the hot gas; the old straight fall with height (0.7 h) cooled it.
+  await step('zones', async () => {
+    const low = await page.evaluate(() => window.check.core(0.25, 0.38)),
+      high = await page.evaluate(() => window.check.core(0.6, 0.75));
+    assert.deepEqual([...low.errors, ...high.errors], []);
+    assert.ok(low.rows > 100 && high.rows > 20, `the bands have flame rows: ${low.rows}, ${high.rows}`);
+    console.log(`flame zones measured: low ${JSON.stringify(low)} high ${JSON.stringify(high)}`);
+    assert.ok(
+      low.midGreen >= ZONE_GREEN,
+      `the continuous zone is hot gas: green over red at least ${ZONE_GREEN}: ${low.midGreen.toFixed(3)}`,
+    );
+    assert.ok(
+      low.midGreen > high.midGreen,
+      `the continuous zone is hotter than the intermittent tongues: ${low.midGreen.toFixed(3)} against ${high.midGreen.toFixed(3)}`,
+    );
+    console.log(
+      `ok flame zones: green over red ${low.midGreen.toFixed(3)} at 0.25 to 0.38 L, ${high.midGreen.toFixed(3)} at 0.6 to 0.75 L`,
     );
   });
   await step('grazing', async () => {

@@ -24,6 +24,7 @@ import {
   flameEmissivity,
   flameCoreRadiance,
   flameLuminousFlux,
+  flameTemperatureRise,
   heskestadFlameLength,
   heskestadHeat,
   INCENDIARY_4LB,
@@ -1069,4 +1070,31 @@ test('a burning bed rises over its spread, holds fuel x heat / burnTime while ev
   // The 4 lb magnesium bomb: 0.567 kg x 24.7 MJ/kg over 600 s, about 23 kW each (TM 3-330; NIST-JANAF).
   const one = burningBed({ ...INCENDIARY_4LB, fuel: INCENDIARY_4LB.itemMass, area: 0.1 });
   assert.ok(Math.abs(one.power(1) - 23341.5) < 0.1, `one bomb ${one.power(1)} W`);
+});
+
+test("Flame heat follows McCaffrey's three zones: continuous to 0.4 L, intermittent to L, plume above (KB-VFX-FLAMELOOK1)", () => {
+  // McCaffrey 1979 (NBSIR 79-1910): dT / T0 = (kappa / (0.9 sqrt(2 g)))^2 z*^(2 eta - 1), z* = z / Q^(2/5), the tip at
+  // z* 0.20. Written here from the paper: kappa 6.8, 1.9, 1.1 and eta 1/2, 0, -1/3 over z* below 0.08, to 0.20, above.
+  const rise = (zs) => {
+    const k = (kappa, eta) => (kappa / (0.9 * Math.sqrt(2 * 9.81))) ** 2 * zs ** (2 * eta - 1);
+    return zs < 0.08 ? k(6.8, 0.5) : zs <= 0.2 ? k(1.9, 0) : k(1.1, -1 / 3);
+  };
+  const continuous = rise(0.04);
+  near(293 * continuous, 853, 0.01, "the continuous zone's excess, about 850 K over 293 K");
+  for (const h of [0, 0.2, 0.4]) assert.equal(flameTemperatureRise(h), 1, `continuous at ${h} L`);
+  assert.equal(flameTemperatureRise(-0.3), 1, 'below the base, the continuous zone');
+  for (const h of [0.5, 0.7, 1, 1.35, 2])
+    near(flameTemperatureRise(h), Math.min(1, rise(0.2 * h) / continuous), 1e-9, `McCaffrey at ${h} L`);
+  near(flameTemperatureRise(1), 0.39, 0.01, 'about 0.39 of the continuous excess at the mean flame height');
+  for (let h = 0; h < 3; h += 0.05)
+    assert.ok(flameTemperatureRise(h + 0.05) <= flameTemperatureRise(h) + 0.03, `falls with height at ${h} L`);
+  assert.throws(() => flameTemperatureRise(Number.NaN), RangeError);
+  const h = optionalGPU(),
+    flame = Flame.attach(h.engine, { position: [0, 0, 0], length: 2, footprint: [1, 1] });
+  h.frame();
+  const code = h.pipelines.findLast((p) => p.fragment?.entryPoint === 'fragment').fragment.module.code;
+  assert.match(code, /fn mccaffrey\(h:f32\)->f32/, 'the shader carries the profile');
+  assert.match(code, /let heat=clamp\(2\.0\*v\+0\.55-1\.56\*\(1\.0-mccaffrey\(h\)\),0\.0,1\.0\);/, 'the heat follows it');
+  assert.doesNotMatch(code, /-0\.7\*h/, 'no straight fall with height');
+  flame.dispose();
 });

@@ -1394,7 +1394,10 @@ front shows no layers or fixed hatch, frames averaged by motion blur or TAA conv
 same time is the same picture. `crowns` (tree spacing, metres) makes it a crown fire: each tree torches as its own
 tapering column that starts down in its crown and tops out at 0.6 to 1.4 flame lengths (crown flames one to two and a
 half times the stand height, Van Wagner 1977, Alexander and Cruz 2011), so the foot and crest are ragged.
-The flame is hottest low down, over the burning fuel (Butler et al. 2004), and along a line of fire its tips rise and fall
+The flame is hottest low down, over the burning fuel: its heat follows McCaffrey's (1979, NBSIR 79-1910) measured
+centreline temperature, the core's heat through the continuous zone up to 0.4 flame lengths, falling as 1 / z through the
+intermittent tongues to about 0.39 of it at the mean flame height and as z^(-5/3) in the plume above
+(`flameTemperatureRise(height)`, height in flame lengths; Butler et al. 2004 measured the same in crown fires), and along a line of fire its tips rise and fall
 as separate tongues 0.7 to 1.3 times the mean length (Albini 1981). `slope` (`[dy/dx, dy/dz]`) stands it on the ground's
 plane, so a line across a hillside is not cut by the slope, and `relief` (`FLAME_RELIEF` squared, 8 x 8, heights of the
 ground over that plane evenly over the footprint, row by row along its z axis) stands it on the ground between them, so a
@@ -1418,7 +1421,7 @@ in a `PostStack` bends the light through it, and `() => front.flameVolumes` does
 import {Engine} from 'margoengine/core';
 import {Clustered} from 'margoengine/clustered';
 import {LightGroups} from 'margoengine/clustered/groups';
-import {Flame, FLAME_RELIEF, byramFlameLength, flameCoreRadiance, flameEmissivity, flameLuminousFlux, flameReliefAt} from 'margoengine/vfx/flame';
+import {Flame, FLAME_RELIEF, byramFlameLength, flameCoreRadiance, flameEmissivity, flameLuminousFlux, flameReliefAt, flameTemperatureRise} from 'margoengine/vfx/flame';
 import {FLAME_LOOKS, applyFlameSettings} from 'margoengine/vfx/settings';
 
 const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
@@ -1438,6 +1441,7 @@ console.log(byramFlameLength(10000).toFixed(1), house.puffing.toFixed(2)); // 5.
 console.log(Math.round(flameLuminousFlux(1e6, 1760))); // about 150,000 lm from a 1 MW wood fire
 console.log(flameCoreRadiance({heat: 1e6, area: 5.57, kelvin: 2200}).toFixed(1)); // 4.5: a sunlit white card is 1
 console.log(flameEmissivity(2.5, 1, [0.5, 0.5]).toFixed(2)); // 0.59: a metre-tall flame lets the scene through
+console.log(flameTemperatureRise(0.3), flameTemperatureRise(1).toFixed(2)); // 1 0.39: continuous zone, then the tongues
 console.log(house.heatRelease, house.peakRadiance > crown.peakRadiance / 100); // 20000000 true
 ```
 

@@ -343,14 +343,14 @@ window.check.buried=async function(){
 //   hot gas inside and reads nearer the core's blackbody colour (0.31 at 2,200 K): 0.231 before (--dist of 45e959d42e),
 //   0.278 after. `ratio` (luminance) and `hue` (middle over rim) follow the flame zone's heat field and barely moved
 //   (2.41 and 1.09 before, 2.54 and 1.09 after); an 8 m flame is opaque and shows its surface either way.
-window.check.core=async function(){
+window.check.core=async function(lo=0.15,hi=0.3){
  const w=384,h=288,L=2.5,cy=0.22*L,dist=12,s=await bigScene({position:[0,cy,dist],target:[0,cy,0]},w,h,true),
   flame=Big.attach(s.e,{position:[0,0,0],length:L,footprint:[1.5,1.5],flicker:0,glow:0});
  await frames(s,2);
  Looks.applyFlameSettings(flame,{'flames.peak':0.8/flame.peakRadiance});
  await frames(s,10);
  const f=1/Math.tan(Math.PI/6),row=(y)=>Math.round((1-((y-cy)/(dist-0.75))*f)/2*h),lin=(v)=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;};
- const top=row(0.3*L),bottom=row(0.15*L),mid=[0,0,0],rim=[0,0,0];let rows=0;
+ const top=row(hi*L),bottom=row(lo*L),mid=[0,0,0],rim=[0,0,0];let rows=0;
  await frames(s,30,null,()=>{
   const d=pixels(s);
   for(let y=top;y<=bottom;y++){

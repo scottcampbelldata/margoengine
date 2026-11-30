@@ -756,6 +756,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer (RTX A6000). It still needs the baked voyage in the asset library. Regression:
   `tests/first-wake-voyage.test.js`, `tests/examples-page.test.js`.
 
+### Open 2026-11-30: AgX turns an overexposed orange salmon pink on its way to white, not yellow (KB-POST-AGXPINK1, post/tonemap)
+
+- **Repro:** `agx` of `packages/shared/agx.js` (the `Tonemap` default) on a 2,200 K flame colour, linear
+  [1.98, 0.786, 0.188] times k, sRGB-encoded: k 0.2 gives 164, 107, 51 (orange), k 1 gives 225, 184, 151, k 4 gives
+  250, 225, 207 (salmon pink), k 16 gives 255, 250, 240. The flame-check `graded` core reads 254, 220, 197.
+- **Seen:** blue climbs toward green as the colour brightens (blue over green 0.48 at k 0.2, 0.82 at k 1, 0.92 at k 4),
+  so a bright fire core turns pale pink where film and the eye see it go yellow, then white (red first, then green at
+  the shoulder, blue last).
+- **Cause, not yet traced:** AgX's inset and outset matrices and its per-channel sigmoid in log2 space desaturate a
+  bright saturated colour toward white along a path that is not the colour's own hue. Owner: post/tonemap; to be fixed
+  there with a test, after KB-VFX-FLAMELOOK1's hotter low gas (manager's ruling, 2026-11-30).
+
 ### Open 2026-11-30: the flame-check crown step fails on main (KB-VFX-FLAMECHECK1, vfx)
 
 - **Repro:** `node scripts/run-with-timeout.mjs --max=10 -- node packages/vfx/test/flame-check.mjs --only crown`
@@ -803,6 +815,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   read the same before and after (core over rim luminance 2.41 and 2.54 on the `core` scene; 8 m: hue ratio 1.26 and
   1.25). A yellow-white core on a large fire needs either hotter gas at the surface low in the flame (the heat field of
   `zone()`) or the frame's path to white (handoff 84: AgX turns an overexposed saturated orange pink, not yellow).
+- **Hotter low gas, done 2026-11-30 (manager's ruling: physics, not the tone curve):** the heat field follows McCaffrey's
+  (1979) measured centreline temperature, the core's heat through the continuous zone up to 0.4 L, falling as 1 / z
+  through the intermittent tongues and as z^(-5/3) in the plume, scaled so the heat at L and at the tip is what the old
+  straight fall gave (`flameTemperatureRise`). flame-check `zones`: green over red 0.276 to 0.297 at 0.25 to 0.38 L
+  (bound 0.287), `core` 0.278 to 0.298. The frame's path to white is filed as KB-POST-AGXPINK1.
 
 ### Open 2026-11-30: SEA-13 paints a ship's stern fully white at any speed, so a slow ship's wetted transom lays a solid foam sheet (KB-SEA13-STERNWHITE1, SEA-13, physics/foam)
 

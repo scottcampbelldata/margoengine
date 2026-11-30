@@ -56,6 +56,14 @@
 //   "Measurements of radiant emissive power and temperatures in crown fires", Canadian Journal of Forest Research 34(8),
 //   1577-1587, 2004, https://doi.org/10.1139/x04-060: the emissive power of a crown fire peaks low in the flame (the
 //   continuous zone over the burning fuel), where the flame is hottest; it falls toward the tips.
+// - B. J. McCaffrey, "Purely Buoyant Diffusion Flames: Some Experimental Results", NBSIR 79-1910, National Bureau of
+//   Standards, 1979, https://nvlpubs.nist.gov/nistpubs/Legacy/IR/nbsir79-1910.pdf: the centreline excess temperature of a
+//   buoyant flame in three zones of z / Q^(2/5) (m / kW^(2/5)), dT / T0 = (kappa / (0.9 sqrt(2 g)))^2 (z / Q^(2/5))^(2 eta - 1):
+//   continuous below 0.08 (kappa 6.8, eta 1/2, constant), intermittent from 0.08 to 0.20 (kappa 1.9, eta 0, falling as
+//   1 / z) and plume above (kappa 1.1, eta -1/3, falling as z^(-5/3)); the flame's tip at 0.20, so the zones stand at 0.4
+//   and 1 mean flame lengths. G. Heskestad, "Luminous heights of turbulent diffusion flames", Fire Safety Journal 5(2),
+//   103-108, 1983, https://doi.org/10.1016/0379-7112(83)90002-7, and B. W. Butler et al. 2004 (above) for crown fires
+//   find the same: the continuous lower part hottest, temperature falling through the intermittent tongues.
 // - R. C. Rothermel and H. E. Anderson, "Fire spread characteristics determined in the laboratory", USDA Forest Service
 //   Research Paper INT-30, 1966, and Albini 1981 ("A model for the wind-blown flame from a line fire", Combustion and
 //   Flame 43, 155-174): a line fire's flame stands on the fuel bed, following the ground, and its tips rise and fall
@@ -271,6 +279,8 @@ const FLAME_DEPTH_ORDER = 5.96;
 const DEPTH_AT = 0.5;
 /** The default flame zone of the volume: it tapers to nothing at this many flame lengths. */
 const TOP = 1.35;
+/** How far the heat field falls from the continuous zone to the flame's tip (see `mccaffrey` in the shader). */
+const HEAT_FALL = 1.56;
 /** The volume's box height over the flame length (room for the tips of the tongues). */
 const BOX_TOP = 2;
 /** Fewest ray steps through the box (a short ray). */
@@ -312,6 +322,26 @@ export const FLAME_RADIANT_FRACTION = 0.3;
  * the scene through, as real small flames do.
  */
 export const FLAME_ABSORPTION = 2.5;
+/** McCaffrey's (1979) kappa / (0.9 sqrt(2 g)) of the intermittent and plume zones over the continuous zone's, squared. */
+const INTERMITTENT_SHARE = (1.9 / 6.8) ** 2,
+  PLUME_SHARE = (1.1 / 6.8) ** 2;
+/** Where the flame's tip stands in z / Q^(2/5) (m / kW^(2/5)), and McCaffrey's continuous zone's top (0.08) in flame lengths. */
+const FLAME_TIP = 0.2,
+  CONTINUOUS_TOP = 0.4;
+/**
+ * A flame's centreline excess temperature at `height` mean flame lengths over its base, as a share of the continuous
+ * zone's (McCaffrey 1979, NBSIR 79-1910): 1 in the continuous zone up to 0.4 L, falling as 1 / z through the
+ * intermittent tongues to about 0.39 at the mean flame height L, and as z^(-5/3) in the plume above. Heights below the
+ * base read the continuous zone's. The flame's heat field follows it, so the low flame over the fuel is hottest.
+ * @throws RangeError for a height that is not a finite number.
+ * @example flameTemperatureRise(0.2); // 1 (continuous zone)
+ */
+export function flameTemperatureRise(height: number): number {
+  if (!Number.isFinite(height)) throw new RangeError('Flame height must be a finite number of flame lengths');
+  if (height <= CONTINUOUS_TOP) return 1;
+  const z = height * FLAME_TIP;
+  return Math.min(1, z <= FLAME_TIP ? INTERMITTENT_SHARE / z : PLUME_SHARE * z ** (-5 / 3));
+}
 /**
  * A flame zone's mean beam length, metres: 3.6 V / A (Hottel and Sarofim 1967), with V the wedge the flame zone fills
  * over its footprint (half the footprint times `length`) and A its surface ({@link flameArea}).
@@ -807,6 +837,12 @@ fn trees(q:vec3f,h0:f32)->vec2f {
   }}
   return best;
 }
+// McCaffrey's (1979) centreline excess temperature over the continuous zone's at h flame lengths ({@link flameTemperatureRise}).
+fn mccaffrey(h:f32)->f32 {
+  if(h<=${CONTINUOUS_TOP.toFixed(2)}){return 1.0;}
+  let z=h*${FLAME_TIP.toFixed(2)};
+  return min(1.0,select(${PLUME_SHARE.toFixed(7)}*pow(z,-5.0/3.0),${INTERMITTENT_SHARE.toFixed(7)}/z,z<=${FLAME_TIP.toFixed(2)}));
+}
 fn zone(q:vec3f)->vec2f {
   let L=u.base.w;var h=q.y/L;
   if(h<u.box.z/L||h>${BOX_TOP.toFixed(2)}){return vec2f(0.0);}
@@ -845,8 +881,10 @@ fn zone(q:vec3f)->vec2f {
   // A sharp luminous surface: the reaction zone of a diffusion flame is thin (Turns 2012, ch. 9), so the density
   // rises from nothing to full over a short step of the field.
   let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5));
-  // Hottest low in the flame, over the burning fuel (Butler et al. 2004): a hot base under cooler tips.
-  let heat=clamp(2.0*v+0.3-0.7*h+0.25*(1.0-smoothstep(0.0,0.15,h)),0.0,1.0);
+  // Hottest low in the flame, over the burning fuel: McCaffrey's continuous zone holds the core's heat up to 0.4 L and
+  // the intermittent tongues and plume cool above it (McCaffrey 1979; Butler et al. 2004). The scale ${HEAT_FALL} puts
+  // the heat at L and at the tip (1.35 L) where the old straight fall (0.7 h) had it, so only the low flame changes.
+  let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h)),0.0,1.0);
   return vec2f(density,heat);
 }
 fn encodeSrgb(c:vec3f)->vec3f {return select(1.055*pow(c,vec3f(1.0/2.4))-0.055,c*12.92,c<=vec3f(0.0031308));}

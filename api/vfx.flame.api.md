@@ -166,6 +166,8 @@ export function flameRamp(options?: FlameRampOptions): FlameStop[];
 
 export function flameReliefAt(relief: ArrayLike<number> | undefined, u: number, v: number): number;
 
+export function flameTemperatureRise(height: number): number;
+
 export function heskestadFlameLength(heat: number, diameter: number): number;
 
 export function heskestadHeat(length: number, diameter: number): number;
