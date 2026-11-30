@@ -82,8 +82,10 @@ export interface ThreeMFObjectInfo {
   itemPartNumber?: string;
   /**
    * Prints the node as a mixture of base materials (the materials extension's composite materials, chapter 4). It
-   * takes the place of the node's glTF material: its colour, textures, vertex colours and display properties are not
-   * written. Default none.
+   * takes the place of the node's glTF material colour in the print. A base colour texture, a base colour factor and
+   * vertex colours are layered over the mixture in a `multiproperties` whose first layer is the composite group
+   * (chapter 5), and the material's display properties go on the composite group, one entry a mixture (chapter 7).
+   * Default none.
    */
   composite?: ThreeMFComposite;
   /**
@@ -1344,7 +1346,10 @@ export async function export3MF(
     sliced = new Set<'fullres' | 'lowres'>(),
     layerParts: { part: string; resources: string[] }[] = [],
     /** A composite material group for each list of constituents, with the mixtures its triangles use. */
-    mixtures = new Map<string, { base: number; id: number; rows: Map<string, number> }>(),
+    mixtures = new Map<
+      string,
+      { base: number; id: number; rows: Map<string, number>; shown?: { kind: Look['kind']; xml: string } }
+    >(),
     seen = new Map<object, number>(),
     numbered = (value: object): number => {
       let at = seen.get(value);
@@ -1443,11 +1448,17 @@ export async function export3MF(
     if (!found) group.entries.set(key, (found = { index: group.entries.size, color, material }));
     return { group: group.id, index: found.index };
   };
-  /** The composite group of a node's constituents, which gives each mixture its index there. */
-  const mixtureOf = ({ materials }: ThreeMFComposite) => {
-    const key = JSON.stringify(materials);
+  /**
+   * The composite group of a node's constituents, which gives each mixture its index there. With display properties, it
+   * carries the node material's, so nodes of the same constituents but another look get a group of their own.
+   */
+  const mixtureOf = ({ materials }: ThreeMFComposite, material: Mat) => {
+    const { kind } = look(material),
+      xml = displayProperties && (kind !== 'metallic' || finished(material)) ? lookXml(material) : '',
+      key = JSON.stringify([materials, xml]);
     let found = mixtures.get(key);
-    if (!found) mixtures.set(key, (found = { base: id++, id: id++, rows: new Map() }));
+    if (!found)
+      mixtures.set(key, (found = { base: id++, id: id++, rows: new Map(), shown: xml ? { kind, xml } : undefined }));
     const { rows } = found;
     return {
       key,
@@ -1542,6 +1553,49 @@ export async function export3MF(
     );
     return ` displaypropertiesid="${at}"`;
   };
+  /** A `texture2dgroup` of the material's base colour texture at the coordinates `uvs` (each `u v`). */
+  const texture2dGroup = (material: Mat, uvs: Iterable<string>, display: string): number => {
+    const at = id++;
+    groups.push(
+      `<m:texture2dgroup id="${at}" texid="${textureId(material.baseColorTexture!)}"${display}>${[...uvs]
+        .map((uv) => {
+          const [u, v] = uv.split(' ');
+          return `<m:tex2coord u="${u}" v="${v}"/>`;
+        })
+        .join('')}</m:texture2dgroup>`,
+    );
+    return at;
+  };
+  /**
+   * The `multiproperties` of a mixture under colours or a texture, from its corners' `row [u v] tint` entries: the
+   * composite group first, as the one material a stack may name (chapter 5), then a colour group and the texture
+   * multiplied over it. A texture under a white tint takes no colour group. The layers carry no display properties:
+   * the composite group's are the stack's.
+   */
+  const compositeLayers = (palette: readonly string[], material: Mat, mixture: number, textured: boolean): number => {
+    const coordinates = new Map<string, number>(),
+      tints = new Map<string, number>(),
+      indexIn = (known: Map<string, number>, key: string): number => {
+        let at = known.get(key);
+        if (at === undefined) known.set(key, (at = known.size));
+        return at;
+      },
+      rows = palette.map((entry): [string, number, number] => {
+        const values = entry.split(' ');
+        return [
+          values[0],
+          indexIn(tints, values[values.length - 1]),
+          textured ? indexIn(coordinates, `${values[1]} ${values[2]}`) : -1,
+        ];
+      }),
+      white = textured && tints.size === 1 && tints.has('#FFFFFF'),
+      colors = white ? undefined : colorGroup([...tints.keys()]),
+      texture = textured ? texture2dGroup(material, coordinates.keys(), '') : undefined;
+    return multiplied(
+      [mixture, ...(colors === undefined ? [] : [colors]), ...(texture === undefined ? [] : [texture])],
+      rows.map(([row, tint, uv]) => `${row}${white ? '' : ` ${tint}`}${textured ? ` ${uv}` : ''}`),
+    );
+  };
   /**
    * The property group a textured shape's corners index, from their `u v tint` entries. White tints leave the texture
    * group alone; any other is a colour group under the texture, multiplied with it in a `multiproperties`, as is the
@@ -1559,17 +1613,7 @@ export async function export3MF(
         const [u, v, tint] = entry.split(' ');
         return `${indexIn(tints, tint)} ${indexIn(coordinates, `${u} ${v}`)}`;
       }),
-      image = textureId(material.baseColorTexture!),
-      display = textureDisplay(material);
-    const at = id++;
-    groups.push(
-      `<m:texture2dgroup id="${at}" texid="${image}"${display}>${[...coordinates.keys()]
-        .map((uv) => {
-          const [u, v] = uv.split(' ');
-          return `<m:tex2coord u="${u}" v="${v}"/>`;
-        })
-        .join('')}</m:texture2dgroup>`,
-    );
+      at = texture2dGroup(material, coordinates.keys(), textureDisplay(material));
     const translucent = look(material).kind === 'translucent',
       white = tints.size === 1 && tints.has('#FFFFFF');
     // With white alone, each entry is its own coordinate, so the corners' indices serve the texture group as they are.
@@ -1592,8 +1636,10 @@ export async function export3MF(
     colors?: (vertex: number) => string;
     textured: boolean;
     base: Base;
-    /** For a graded mixture, the composite group that `colors` indexes. */
+    /** For a graded or layered mixture, its composite group. */
     mixture?: number;
+    /** A mixture under colours or a texture: `colors` gives `row [u v] tint` entries for its `multiproperties`. */
+    layered?: boolean;
     /** Keeps each corner's source vertex, which displacement needs. */
     traced?: boolean;
   }
@@ -1627,7 +1673,8 @@ export async function export3MF(
         }
       }
       let group = 0;
-      if (part.mixture !== undefined) group = part.mixture;
+      if (part.mixture !== undefined)
+        group = part.layered ? compositeLayers(palette!, part.material, part.mixture, part.textured) : part.mixture;
       else if (palette)
         group = part.textured
           ? textureGroup(palette, part.material, part.base)
@@ -1637,7 +1684,8 @@ export async function export3MF(
       const { base } = part,
         plain = base.group === own.group && base.index === own.index ? '' : ` pid="${base.group}" p1="${base.index}"`;
       // A graded mixture's palette holds indices in its composite group; any other group is the palette, in order.
-      const entry = (corner: number): number | string => (part.mixture === undefined ? corner : palette![corner]);
+      const entry = (corner: number): number | string =>
+        part.mixture === undefined || part.layered ? corner : palette![corner];
       for (let t = 0; t < triangles.length; t += 3) {
         const colour = corners
           ? ` pid="${group}" p1="${entry(corners[t])}" p2="${entry(corners[t + 1])}" p3="${entry(corners[t + 2])}"`
@@ -1814,10 +1862,10 @@ export async function export3MF(
     const material = given ?? fallback;
     if (info.composite) {
       const { ratios } = info.composite,
-        mixture = mixtureOf(info.composite),
-        at = geometry.positions;
-      if (textureCoordinates(geometry, material) || vertexColors(geometry, material))
-        warn('3MF writes a composite node as its mixture alone, without its texture or vertex colours');
+        mixture = mixtureOf(info.composite, material),
+        at = geometry.positions,
+        coordinates = textureCoordinates(geometry, material),
+        layered = !!(coordinates || vertexColors(geometry, material));
       const graded =
           typeof ratios === 'function'
             ? (vertex: number): string =>
@@ -1825,6 +1873,23 @@ export async function export3MF(
             : undefined,
         index = typeof ratios === 'function' ? Number(graded!(geometry.indices[0])) : mixture.row(ratios),
         base = { group: mixture.group, index };
+      if (layered) {
+        const tint = tintOf(geometry, material),
+          row = graded ?? ((): string => String(index));
+        keys.push(
+          `${numbered(geometry)} ${mixture.key} ${typeof ratios === 'function' ? numbered(ratios) : index} ${coordinates ? `${textureId(material.baseColorTexture!)} ${JSON.stringify(material.baseColorTextureTransform ?? null)}` : ''} ${JSON.stringify(material.color)}`,
+        );
+        return {
+          geometry,
+          material,
+          positions,
+          colors: (vertex) => `${row(vertex)} ${coordinates ? `${coordinates(vertex)} ` : ''}${tint(vertex)}`,
+          textured: !!coordinates,
+          base,
+          mixture: mixture.group,
+          layered: true,
+        };
+      }
       // A shared object holds one geometry under one mixture, or one function of its vertices.
       keys.push(`${numbered(geometry)} ${mixture.key} ${typeof ratios === 'function' ? numbered(ratios) : index}`);
       return { geometry, material, positions, colors: graded, textured: false, base, mixture: graded && mixture.group };
@@ -2314,18 +2379,25 @@ export async function export3MF(
       ? [`<${element} id="${shown}">${list.map(({ material }) => lookXml(material)).join('')}</${element}>`, materials]
       : [materials];
   });
-  const mixtureXml = [...mixtures].flatMap(([key, { base, id: group, rows }]) => {
-    const materials = JSON.parse(key) as ThreeMFConstituent[];
+  const mixtureXml = [...mixtures].flatMap(([key, { base, id: group, rows, shown }]) => {
+    const [materials] = JSON.parse(key) as [ThreeMFConstituent[], string],
+      display = shown ? id++ : 0,
+      element = shown
+        ? `${shown.kind === 'translucent' ? 'm:translucent' : shown.kind === 'specular' ? 'm:pbspecular' : 'm:pbmetallic'}displayproperties`
+        : '';
     return [
+      // One display entry a mixture, as a property group's display properties index its entries (chapter 7).
+      ...(shown ? [`<${element} id="${display}">${shown.xml.repeat(rows.size)}</${element}>`] : []),
       `<basematerials id="${base}">${materials
         .map(({ name, color }) => `<base name="${escaped(name)}" displaycolor="${color}"/>`)
         .join('')}</basematerials>`,
-      `<m:compositematerials id="${group}" matid="${base}" matindices="${materials.map((_, i) => i).join(' ')}">` +
+      `<m:compositematerials id="${group}" matid="${base}" matindices="${materials.map((_, i) => i).join(' ')}"${display ? ` displaypropertiesid="${display}"` : ''}>` +
         `${[...rows.keys()].map((values) => `<m:composite values="${values}"/>`).join('')}</m:compositematerials>`,
     ];
   });
-  // Textures first: display properties of base materials never sample one, those of texture groups do.
-  const resources = [...baseXml, ...textureXml, ...groups, ...mixtureXml],
+  // Textures first: display properties of base materials never sample one, those of texture groups do. Composite
+  // groups before the other groups, as a multiproperties may name one first.
+  const resources = [...baseXml, ...textureXml, ...mixtureXml, ...groups],
     byId = indexed(resources),
     /** Each model part of one object, with the resources it needs: a part refers only to its own. */
     apart = objects
