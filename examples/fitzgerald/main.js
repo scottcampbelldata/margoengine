@@ -35,7 +35,7 @@ import { lit } from '@margoengine/vfx/lit';
 import { Material, createMesh, install } from '@margoengine/materials';
 import { macroVariation } from '@margoengine/materials/macro';
 import { sphereGeometry } from '@margoengine/geometry';
-import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, farLights, forward, inShip } from './course.js';
+import { ANDERSON, FITZ, PLACE, SHOTS, STATES, WIND, forward, inShip } from './course.js';
 import { RUN_UP, SEA0, bakeOptions, bakePath, lakeSea, rideOptions } from './ride.js';
 import { demoStatus } from '../demo-status.ts';
 
@@ -91,9 +91,13 @@ try {
     // gauge the shot files' focal lengths assume (fov = 2 atan(7 / mm)); apply() focuses on each frame's target.
     dof = new DOF({ aperture: 8, focalDistance: 300, filmGauge: 14 }),
     // The camera balanced for the ships' tungsten lamps in the storm's grey light (about 4,300 K), as night film was.
+    // Night is exposed night for night, as night cinematography does: the moonlit overcast about 3 stops under middle
+    // grey (ev 3, read off the fz007 frames). A real camera would not see it: at ISO 3200, f/1.4 and 1/48 s (EV100 1.5,
+    // middle grey 0.37 cd/m2) the deck under a 52% moon through thick snow cloud (about 0.001 lx, 3e-4 cd/m2) sits about
+    // 10 stops down, black but for her lamps. No daylight is faked: the light is the moon's through the deck.
     tonemap = new Tonemap({
       curve: 'agx',
-      exposure: Number(q.get('ev') ?? (isNight ? 1.5 : 0.6)),
+      exposure: Number(q.get('ev') ?? (isNight ? 3 : 0.6)),
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
     }),
@@ -262,7 +266,7 @@ try {
   // work/build_lights_v2.py): the masthead, range, stern and side lanterns light a 0.10 m globe, a deck lamp post's head
   // a 0.09 m globe, and a cabin's glow a bulb (the build's point radius, 0.08 m). The glTF carries no light size
   // (KHR_lights_punctual), so the page sets it; the floods (20,000 cd) stay off. The Anderson's stand-in lenses are
-  // 0.35 m spheres, and the far ships' lights lanterns like hers.
+  // 0.35 m spheres.
   const LANTERN_RADIUS = 0.1,
     LAMP_HEAD_RADIUS = 0.09,
     BULB_RADIUS = 0.08,
@@ -411,8 +415,7 @@ try {
     const anderLights = andersonLamps
       .filter((l) => l.kind !== 'cabin')
       .map((l) => ({ position: apply3(am, [l.at[2], l.at[1], -l.at[0]]), range: 1500, color: [1, 0.9, 0.75], intensity: 600, radius: LENS_RADIUS }));
-    const far = isNight ? farLights(T).map((l) => ({ ...l, range: 4000, radius: LANTERN_RADIUS })) : [];
-    lights.setLights([...shipLights, ...anderLights, ...far]);
+    lights.setLights([...shipLights, ...anderLights]);
     if (camera && shot.ride) {
       // The deck camera rides with her: the keys are in the world of her unlifted path; add her lift and tilt.
       const rest = inShip(FITZ, T, 0, 0, 0),

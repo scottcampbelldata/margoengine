@@ -106,7 +106,11 @@ export const SHOTS = [
   },
   {
     id: 'fz007', start: 44.5, length: 5.3, state: 'night', mm: 35, fitz: false,
-    about: "Snow curtain thinning over the dark lake, far ships' lights low on the horizon; slow dolly forward 1 m/s",
+    // No far lights: at 7:10 pm the squall hid the lake, and the record puts no light in sight of a camera at wave level
+    // looking down the lake. The Anderson was 10 to 17 miles astern, behind this view; the ship and shore lights her
+    // crew saw after the snow cleared (NTSB MAR-78/03, p. 5) were about 19 miles off and more, below the horizon of a
+    // 5 m eye (3.57 (sqrt 5 + sqrt 20) km is 24 km for a 20 m masthead).
+    about: 'Snow curtain thinning over the dark lake; slow dolly forward 1 m/s',
     camera: (T, u) => ({ position: inShip(FITZ, 44.5, -80 + u, 0, 5), target: inShip(FITZ, 44.5, 3000 + u, 400, 3) }),
   },
   {
@@ -115,12 +119,3 @@ export const SHOTS = [
     camera: (T, u, n) => ({ position: inShip(FITZ, 49.8, -60, 20, 14 - (8 * u) / n), target: inShip(FITZ, 49.8, 120, 0, -2) }),
   },
 ];
-
-/** Far ships' lights at night (fz007): the Anderson and the salties Avafors and Nanfri, miles off. World positions. */
-export function farLights(T) {
-  return [
-    { position: inShip(FITZ, T, 11000, -2600, 14), color: [1, 0.93, 0.8], intensity: 3000 },
-    { position: inShip(FITZ, T, 13500, 3200, 12), color: [1, 0.93, 0.8], intensity: 2500 },
-    { position: inShip(ANDERSON, T, 0, 0, 22), color: [1, 0.95, 0.85], intensity: 2500 },
-  ];
-}

@@ -6,6 +6,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: a storm sea of Beaufort 10 to 11 shows a few foam patches, not a sea streaked white (KB-WATER-STORMFOAM1, water; found by the Fitzgerald film lane, fz007 and fz008)
+
+- **Repro:** `examples/fitzgerald` shots fz007 and fz008 (night, a 24 m/s sea with `whitecaps: 1`, the Anderson's
+  logged 50 to 60 knots): at any exposure the water carries scattered foam blobs and no streaks; the NWS sea-state
+  guide's force 10 and 11 pages (blender-library `edmund-fitzgerald/references/seastate/`) show foam in great patches
+  blown in dense white streaks, the whole surface taking a white appearance.
+- **Cause:** `whitecaps` 1 is pinned to the most whitecap cover measured at sea, 7.6% (Callaghan et al. 2008,
+  `WHITECAP_MOST_COVER`), and the docs say it never covers more. That cover is the breaking crests' share, which
+  saturates at about 4 to 8% past 24 m/s; the white of a storm sea is the wind-blown foam streaks and spume, a second
+  regime the package does not draw, whose cover grows from near nothing at about 24 m/s toward full cover near 50 m/s
+  (L. H. Holthuijsen, M. D. Powell and J. D. Pietrzak, "Wind and waves in extreme hurricanes", J. Geophys. Res. 117,
+  C09003, 2012, https://doi.org/10.1029/2012JC007983).
+- **Fix (not done):** a streak-foam cover from the wind past the whitecap saturation, after Holthuijsen et al. 2012,
+  drawn as long down-wind streaks over the whole surface (lit by the sky as the whitecaps are), with a test of its
+  cover against wind speed and a real-GPU frame against the NWS force 10 and 11 pages.
+
 ### Open 2026-11-30: the hull girder's sea load costs five times the hull's own (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 
 - **Repro:** a 222.5 m laker hull of 1,150 triangles (48 rings of 12), cut by `hullStrips` into 122 stations (1.83 m),
