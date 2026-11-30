@@ -1087,6 +1087,16 @@ const bytes = await (await fetch('/studio.exr')).arrayBuffer();
 const {width, height, data} = parseEXR(bytes); // data: Float32Array RGBA, row 0 at the top
 ```
 
+`peakLuminance(image)` is the greatest scene-linear Rec.709 luminance (ITU-R BT.709) of any pixel of a decoded image,
+RGBA or RGB, in the file's own units, and 0 for a black one: how far above display white a window or a sun in the
+picture reaches.
+
+```ts
+import {parseEXR, peakLuminance} from 'margoengine/environment';
+const image = parseEXR(await (await fetch('/studio.exr')).arrayBuffer());
+console.log(peakLuminance(image));
+```
+
 An EXR that names another colour space decodes to linear sRGB / Rec.709 (D65) in all three readers (`parseEXR`,
 `parseTiledEXR` and `decodeEXR`). They follow the Color Interop Forum's [reading order](https://github.com/AcademySoftwareFoundation/ColorInterop/blob/main/Recommendations/04_OpenEXRFiles/OpenEXRFiles.md):
 
@@ -1290,7 +1300,7 @@ Five bindings, any group and binding numbers. `iblLayoutEntries(firstBinding)` a
 
 ### Entries without the decoders: `/main` and `/loaders`
 
-The root re-exports two files, so a bundler that takes the root namespace keeps both. `@margoengine/environment/main` is everything the root exports except the image decoders (`Environment`, the backgrounds, `AmbientLight`, `Fog`, the lighting plugins); `@margoengine/environment/loaders` is the decoders alone (`parseHDR`, `parseEXR`, `parseUltraHDR`, `decodeUltraHDR`, `loadEnvironmentImage`). Code that reads no image file imports `/main`, and the 36 KB of decoders stay out of its build. An app that loads files pays for the formats it meets only: `@margoengine/environment/load` is `loadEnvironmentImage` alone, and it picks the decoder from the file's signature and imports it (`dist/hdr.js`, `exr.js` or `ultrahdr.js`) on first use, so an app that loads `.hdr` files never requests the EXR or UltraHDR decoders. `/loaders` and the root export the same function beside the decoders, so a bundler that keeps their static imports keeps every decoder (Vite's bundler does, even for unused ones). `parseEnvironmentImage` is synchronous and holds the HDR and EXR parsers; an app that uses it beside `loadEnvironmentImage` keeps those two parsers once, in its main chunk, and still fetches the UltraHDR decoder only for a JPEG. `@margoengine/react` does this: only `<Environment src>` fetches `/loaders`.
+The root re-exports two files, so a bundler that takes the root namespace keeps both. `@margoengine/environment/main` is everything the root exports except the image decoders (`Environment`, the backgrounds, `AmbientLight`, `Fog`, the lighting plugins); `@margoengine/environment/loaders` is the decoders alone (`parseHDR`, `parseEXR`, `parseUltraHDR`, `decodeUltraHDR`, `loadEnvironmentImage`, and `peakLuminance`). Code that reads no image file imports `/main`, and the 36 KB of decoders stay out of its build. An app that loads files pays for the formats it meets only: `@margoengine/environment/load` is `loadEnvironmentImage` alone, and it picks the decoder from the file's signature and imports it (`dist/hdr.js`, `exr.js` or `ultrahdr.js`) on first use, so an app that loads `.hdr` files never requests the EXR or UltraHDR decoders. `/loaders` and the root export the same function beside the decoders, so a bundler that keeps their static imports keeps every decoder (Vite's bundler does, even for unused ones). `parseEnvironmentImage` is synchronous and holds the HDR and EXR parsers; an app that uses it beside `loadEnvironmentImage` keeps those two parsers once, in its main chunk, and still fetches the UltraHDR decoder only for a JPEG. `@margoengine/react` does this: only `<Environment src>` fetches `/loaders`.
 
 ```js
 import { Fog } from '@margoengine/environment/main';

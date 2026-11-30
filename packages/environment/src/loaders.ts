@@ -11,6 +11,7 @@ export {
 } from './hdr.js';
 export { parseEXR, type EXRImage, type EXRChannel, type EXRCompression } from './exr.js';
 export { parseEnvironmentImage } from './parse-image.js';
+export { peakLuminance } from './peak-luminance.js';
 export { loadEnvironmentImage } from './load.js';
 export {
   parseUltraHDR,

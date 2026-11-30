@@ -110,4 +110,6 @@ export function parseEnvironmentImage(source: ArrayBuffer | ArrayBufferView): Fl
 export function parseHDR(source: ArrayBuffer | ArrayBufferView, options?: HDRParseOptions): HDRImage;
 
 export function parseUltraHDR(source: ArrayBuffer | ArrayBufferView): UltraHDRParts;
+
+export function peakLuminance(image: FloatImage): number;
 ```

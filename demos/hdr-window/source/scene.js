@@ -1,23 +1,14 @@
 import { autoEngine } from '@margoengine/webgl2-compat/auto';
 import { ColorOutput, Environment, EnvironmentBackground, EnvironmentLighting } from '@margoengine/environment/main';
 import { loadPrefilteredEnvironment } from '@margoengine/environment/prefiltered';
-import { parseEXR } from '@margoengine/environment/loaders';
+import { parseEXR, peakLuminance } from '@margoengine/environment/loaders';
 import { Tonemap } from '@margoengine/tonemap';
 import { gallery } from './gallery.js';
 import bakedStats from './atrium-stats.json';
 import { fieldOptions } from './light-field.js';
 import bakedUrl from './atrium-ibl-packed.bin?url';
 
-const rec709=[.2126,.7152,.0722];
 const hdrMedia=()=>globalThis.matchMedia('(dynamic-range: high)').matches;
-
-function peakLight(image) {
-  let peak=0;
-  for(let i=0;i<image.data.length;i+=4){
-    peak=Math.max(peak,image.data[i]*rec709[0]+image.data[i+1]*rec709[1]+image.data[i+2]*rec709[2]);
-  }
-  return peak;
-}
 
 export async function openWindow(canvas,loadEXR,compatibilityLighting,force,earlyCompatibility,signal){
   let engine,tonemap,background,lighting,output,error,source='exr',mode='sdr';
@@ -66,7 +57,7 @@ export async function openWindow(canvas,loadEXR,compatibilityLighting,force,earl
       value=await Environment.attach(engine,image,{...fieldOptions,name:'window-'+key});
     }
     signal.throwIfAborted();
-    const environment={value,peak:image?peakLight(image):bakedStats.peak};
+    const environment={value,peak:image?peakLuminance(image):bakedStats.peak};
     environments.set(key,environment);
     return environment;
   }

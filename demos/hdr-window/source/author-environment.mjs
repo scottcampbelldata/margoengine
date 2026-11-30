@@ -5,7 +5,7 @@ import { resolve } from 'node:path';
 const checkout = process.env.MARGO_ENGINE_CHECKOUT;
 if (!checkout) throw new Error('Set MARGO_ENGINE_CHECKOUT to the verified Margo Engine checkout.');
 const {encodeEXR} = await import(pathToFileURL(resolve(checkout,'packages/environment/dist/exr-write.js')));
-const {parseEXR} = await import(pathToFileURL(resolve(checkout,'packages/environment/dist/exr.js')));
+const {parseEXR,peakLuminance} = await import(pathToFileURL(resolve(checkout,'packages/environment/dist/loaders.js')));
 const width=288,height=144;
 const data=new Float32Array(width*height*4);
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
@@ -60,11 +60,8 @@ const channels='RGB'.split('').map((name,offset)=>({name,type:'HALF',data,offset
 const exr=await encodeEXR({width,height,channels});
 await writeFile(new URL('atrium.exr',target),exr);
 // The stats the page reports without decoding the EXR: the peak scene-linear Rec.709 luminance of the file just
-// written (scene.js's peakLight over the decoded pixels, half floats as stored). WebGL2 loads a prefiltered cube
+// written (peakLuminance over the decoded pixels, half floats as stored). WebGL2 loads a prefiltered cube
 // instead of the image, so scene.js reads the figure from this file.
-const decoded=await parseEXR(exr);
-let peak=0;
-for(let i=0;i<decoded.data.length;i+=4)
-  peak=Math.max(peak,decoded.data[i]*.2126+decoded.data[i+1]*.7152+decoded.data[i+2]*.0722);
+const peak=peakLuminance(await parseEXR(exr));
 await writeFile(new URL('atrium-stats.json',target),JSON.stringify({peak})+String.fromCharCode(10));
 if(process.argv[2])await writeFile(process.argv[2],Buffer.from(data.buffer));

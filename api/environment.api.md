@@ -494,6 +494,8 @@ export function parseHDR(source: ArrayBuffer | ArrayBufferView, options?: HDRPar
 
 export function parseUltraHDR(source: ArrayBuffer | ArrayBufferView): UltraHDRParts;
 
+export function peakLuminance(image: FloatImage): number;
+
 export function projectEquirectSH(image: FloatImage): Float64Array;
 
 export function radianceToIrradianceSH(radiance: ArrayLike<number>): Float32Array;
