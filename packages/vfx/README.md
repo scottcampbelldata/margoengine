@@ -1864,6 +1864,8 @@ velocity, size, state, launch and landing times; `puffs(t)` the live landing puf
 Each cell's clods scatter about its centre with a tent two cells wide into the neighbours that hold spoil too, so
 no cell edge shows and none lands where the field holds none. With `repose` (radians, such as wet clay's
 `LOW_SPEED_GROUNDS.wetClay.repose`), a clod on ground steeper than it rolls down in metre steps to where it can rest.
+With a `camera` and `clear` (m), no clod's body lies within that radius of the camera across the ground: one placed
+there moves out to its edge, so a camera standing on a crater floor is not filled by a clod.
 
 `drawSpoil(instances, spoil, options)` (`@margoengine/vfx/debris`) draws a crater's broken ejecta lying round it as
 clods, from a spoil field such as `ejectaSpoil` of `@margoengine/physics/crater` gives: per cell, the expected number

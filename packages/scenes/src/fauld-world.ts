@@ -924,6 +924,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
               height,
               // A clod on a bench riser steeper than wet clay's repose rolls off it, as the field's spoil did.
               repose: LOW_SPEED_GROUNDS.wetClay.repose,
+              // The camera stands on clear ground: no clod within 3 m of it fills the lens.
+              clear: 3,
               meshSize: 1,
               color: (x, z) => {
                 const share = Math.min(1, Math.max(0, change.sample(x, z, FAULD_SETTLED).soil));

@@ -517,6 +517,12 @@ export interface SpoilScatterOptions {
    * settles them, are coarser than a crater's bench risers. Left out, clods lie where they are placed.
    */
   readonly repose?: number;
+  /**
+   * With a `camera`, the radius across the ground about it, m, inside which no clod's body lies (default 0): one placed
+   * there is moved out along the line from the camera until its edge is at the radius, so none is lost. The ground a
+   * camera stands on is clear, as a crew stands where it can, and no clod fills the lens.
+   */
+  readonly clear?: number;
 }
 
 /**
@@ -582,6 +588,9 @@ export function drawSpoil(
   const repose = options.repose;
   if (repose !== undefined && !(repose > 0 && repose < Math.PI / 2))
     throw new RangeError('drawSpoil: repose is an angle in (0, pi/2) radians; pass the ground\'s or leave it out.');
+  const clear = options.clear ?? 0;
+  if (!(clear >= 0 && Number.isFinite(clear)))
+    throw new RangeError('drawSpoil: clear is a radius of 0 or more m about the camera; pass one or leave it out.');
   const steepest = repose === undefined ? Infinity : Math.tan(repose),
     // Where a clod placed at (x, z) comes to rest: down the ground's slope in metre steps while it is steeper than repose.
     rest = (x: number, z: number): [number, number] => {
@@ -725,8 +734,20 @@ export function drawSpoil(
             v = v < 0 ? -v : v > 1 ? 2 - v : v;
           }
         }
-        const [x, z] = rest(x0 + u * source.cell, z0 + v * source.cell),
-          size = low * (high / low) ** hash(h * 5 + 3);
+        const size = low * (high / low) ** hash(h * 5 + 3);
+        let [x, z] = rest(x0 + u * source.cell, z0 + v * source.cell);
+        // Out of the camera's standing ground: its edge at the clear radius, along the line from the camera.
+        if (camera && clear > 0) {
+          const dx = x - camera[0],
+            dz = z - camera[2],
+            d = Math.hypot(dx, dz),
+            reach = clear + 0.5 * size;
+          if (d < reach) {
+            const a = d > 1e-6 ? Math.atan2(dz, dx) : 2 * Math.PI * hash(h * 5 + 6);
+            x = camera[0] + reach * Math.cos(a);
+            z = camera[2] + reach * Math.sin(a);
+          }
+        }
         // Too small for its own distance (the cell's cut is its nearest point's): left to the ground.
         if (size < detail * distance(x, z)) continue;
         const turn = 2 * Math.PI * hash(h * 5 + 4),

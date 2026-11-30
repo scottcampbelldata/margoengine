@@ -301,3 +301,22 @@ test('spoil: with a repose, no clod rests on ground steeper than it; each rolls 
   }
   assert.throws(() => drawSpoil(rested, field, { repose: 2 }), RangeError);
 });
+
+test("spoil: with a camera and a clear radius, no clod's body lies on the camera's standing ground, none lost", () => {
+  // fr062's camera stands on the crater floor 2 m up; a 6 m clod that rolled off a riser came to rest in front of the
+  // lens and filled the frame. Clods placed inside the clear radius move out to its edge.
+  const field = { columns: 1, rows: 1, cell: 20, origin: [-10, -10], sizes: [1, 4], counts: [200] },
+    camera = [0, 2, 0],
+    open = instances(10000),
+    cleared = instances(10000);
+  drawSpoil(open, field, { camera });
+  drawSpoil(cleared, field, { camera, clear: 3 });
+  const inside = (t) =>
+    t.matrices
+      .slice(0, t.count)
+      .filter((m) => Math.hypot(m[12], m[14]) < 3 + 0.5 * Math.hypot(m[0], m[2]) - 1e-4).length;
+  assert.ok(inside(open) > 0, 'some lie on it without a clear radius');
+  assert.equal(inside(cleared), 0);
+  assert.equal(cleared.count, open.count);
+  assert.throws(() => drawSpoil(cleared, field, { camera, clear: -1 }), RangeError);
+});
