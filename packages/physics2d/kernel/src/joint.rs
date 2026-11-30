@@ -30,7 +30,9 @@
 // impulse keeps one sign. A motor is a force F = k (target - x) + c (target speed - x'), taken implicitly: with
 // s = h (h k + c) and m the row's effective mass, the substep impulse is m s / (m + s) (-(h k / s) e + (h c / s) v_t - x'),
 // e = x - target, which is the soft row form with mass scale s / (m + s) and impulse scale m / (m + s), clamped to the
-// motor's most force times h. A spring joint is the same with no target. Angles come from the bodies' rotation pairs by
+// motor's most force times h. A spring joint is the same with no target. A row with stiffness up to omega h = 1 (a spring
+// joint, the distance joint's spring, a wheel's suspension, a spring motor) instead takes the exact map of its linear
+// oscillator once a substep, in the biased pass (`spring_step`), so an undamped spring keeps its amplitude and period. Angles come from the bodies' rotation pairs by
 // the kernel's own arc tangent (math.rs), built from + - * / and sqrt only, so the step stays deterministic; a revolute
 // limit reads the relative angle from -pi to pi, so limits lie within that range.
 use alloc::vec::Vec;
@@ -541,26 +543,109 @@ fn equality(pair: &mut Pair, row: &Coupled, error: f32, impulse: &mut f32, lock:
     row.push(pair, delta, lock);
 }
 
-/// A motor or spring row: x is the row's coordinate (angle or length), `m` its aims.
+/// A motor or spring row: x is the row's coordinate (angle or length), `m` its aims. A row with stiffness is a spring:
+/// it acts once a substep, in the biased pass, by `spring_step`'s exact map, and the relaxing pass leaves it alone, since
+/// solving it again at the moved coordinate would kick it a second time; a spring stiffer than the exact range is solved
+/// in both passes, as before. A row with damping only (a velocity motor) is
+/// the implicit damper of the soft row form in every pass, as before.
 #[inline]
-fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f32, lock: &mut [f32; 3], h: f32) {
+fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f32, lock: &mut [f32; 3], pass: &Pass) {
     let k = row.k;
     if !(k > 0.0) {
         return;
     }
+    let h = pass.h;
     let mass = 1.0 / k;
     let (stiffness, damping) = if m.per_mass != 0.0 { (m.stiffness * mass, m.damping * mass) } else { (m.stiffness, m.damping) };
-    let Some((ms, is, per_error)) = force_spring(stiffness, damping, mass, h) else {
-        return;
-    };
-    let s = h * (h * stiffness + damping);
-    let bias = per_error * (x - m.target_position) - h * damping * m.target_velocity / s;
     let v = row.speed(pair);
     let most = m.max_force * h;
-    let total = crate::math::clamp(*impulse - ms * mass * (v + bias) - is * *impulse, -most, most);
+    let exact = if stiffness > 0.0 { spring_step(stiffness * k, damping * k, h) } else { None };
+    let total = if let Some(step) = exact {
+        if !pass.biased {
+            return;
+        }
+        // v_new = (1 - ms) v - (pull / h) e + lead v_t: the impulse ms (held - m v) - m ((pull / h) e - lead v_t), held
+        // cancelled by its own warm start, so solving it again at the same coordinate changes nothing.
+        let pull = step.pull / h * (x - m.target_position) - step.lead * m.target_velocity;
+        crate::math::clamp(step.ms * *impulse - step.ms * mass * v - mass * pull, -most, most)
+    } else {
+        let Some((ms, is, per_error)) = force_spring(stiffness, damping, mass, h) else {
+            return;
+        };
+        let s = h * (h * stiffness + damping);
+        let bias = per_error * (x - m.target_position) - h * damping * m.target_velocity / s;
+        crate::math::clamp(*impulse - ms * mass * (v + bias) - is * *impulse, -most, most)
+    };
     let delta = total - *impulse;
     *impulse = total;
     row.push(pair, delta, lock);
+}
+
+/// One substep of a spring row, x'' = -k e - c (x' - v_t) per unit of the row's effective mass, e the coordinate less its
+/// target: v_new = (1 - ms) v - (pull / h) e + lead v_t, then the pose moves by h v_new.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpringStep {
+    pub ms: f32,
+    pub pull: f32,
+    pub lead: f32,
+}
+
+/// The stiffest spring, as omega h, that takes the exact map; a stiffer one keeps the soft step's implicit row.
+pub const EXACT_UNTIL: f64 = 1.0;
+
+/// The exact substep map of a spring of stiffness `k` and damping `c`, both per unit of effective mass, at substep `h`,
+/// or `None` past `EXACT_UNTIL`.
+///
+/// The soft step's implicit row (Catto, "Soft Constraints", GDC 2011; "Solver2D", 2024) is backward Euler in the
+/// spring: an undamped spring's map has determinant 1 / (1 + (omega h)^2) a substep, so it keeps (1 + (omega h)^2)^(-N/2)
+/// of its amplitude over the N = 2 pi / (omega h) substeps of a cycle, about 1 - 2 pi^2 f h: 11.6 percent lost a cycle
+/// at 1.5 Hz and 240 substeps a second, and twice that when the relaxing pass solves the row again at the moved pose.
+/// With the pose update x_new = x + h v_new fixed, the one map of the form v_new = (1 - ms) v - (pull / h) e whose
+/// eigenvalues are the continuous spring's own, exp((-zeta +- i sqrt(1 - zeta^2)) omega h), is the exact discretisation
+/// of the linear oscillator (Gautschi, "Numerical integration of ordinary differential equations based on trigonometric
+/// polynomials", Numer. Math. 3, 1961; Hairer, Lubich and Wanner, "Geometric Numerical Integration", 2nd ed.,
+/// Springer 2006, chapter XIII). Matching the determinant exp(-c h) and the trace 2 exp(-c h / 2) C, with
+/// C = cos(omega_d h) (cosh past critical damping), gives
+///
+///   1 - ms = d^2,  pull = (1 - d)^2 + 2 d (1 - C),  d = exp(-c h / 2),
+///
+/// so an undamped spring keeps its amplitude and period to rounding at any substep, and a damped one decays by
+/// exp(-zeta omega t) and rings at omega_d exactly. One row alone is stable for any stiffness (|trace| <= 1 + det; Tamis
+/// and Andrews, "Visualizing the stability of mass-spring systems", 2015, for the explicit step's bound), but rows
+/// coupled through shared bodies are not (a 20-ball chain with a 100:1 end mass diverged at omega h 1.05), and a spring
+/// near the substep rate would alias, so past `EXACT_UNTIL` the row keeps the implicit form, solved in both passes,
+/// which turns a stiff spring into a nearly rigid row as the soft step means it to. The map is worked in f64 with the
+/// kernel's pinned exp and sin, so the bits are the same on every build.
+pub fn spring_step(k: f32, c: f32, h: f32) -> Option<SpringStep> {
+    use margoengine_physics_kernel_common::pinned::{exp, sin};
+    let (k, c, h) = (k as f64, (c as f64).max(0.0), h as f64);
+    let (kk, cc) = (k * h * h, c * h);
+    if !(kk > 0.0) || !(kk <= EXACT_UNTIL * EXACT_UNTIL) || !cc.is_finite() {
+        return None;
+    }
+    let disc = 0.25 * cc * cc - kk;
+    let root = crate::math::sqrt64(disc.abs());
+    let ms = one_less_exp(cc);
+    // pull = 1 + d^2 - trace = (1 - l1)(1 - l2), l the map's eigenvalues: over critical damping both real,
+    // exp(-(cc / 2 -+ root)), with cc / 2 - root = kk / (cc / 2 + root) taken without cancelling; under it a pair,
+    // (1 - d)^2 + 4 d sin^2(root / 2).
+    let pull = if disc > 0.0 {
+        one_less_exp(kk / (0.5 * cc + root)) * one_less_exp(0.5 * cc + root)
+    } else {
+        let (d, s) = (exp(-0.5 * cc), sin(0.5 * root));
+        let less = one_less_exp(0.5 * cc);
+        less * less + 4.0 * d * s * s
+    };
+    Some(SpringStep { ms: ms as f32, pull: pull as f32, lead: ms as f32 })
+}
+
+/// 1 - exp(-x) for x >= 0, by its series where the difference would cancel.
+fn one_less_exp(x: f64) -> f64 {
+    if x < 1e-3 {
+        x * (1.0 - x * (0.5 - x * (1.0 / 6.0 - x / 24.0)))
+    } else {
+        1.0 - margoengine_physics_kernel_common::pinned::exp(-x)
+    }
 }
 
 /// Pushes every one-sided row and motor of a joint by what it holds: its warm start.
@@ -921,7 +1006,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
             if let Some(m) = motor {
                 let row = Coupled::new(pair, ANGLE, &locks(&joint.def, pair));
                 let x = pair.relative_angle(Rot::IDENTITY);
-                motor_row(pair, &row, x, &m, &mut joint.motor, &mut lock, pass.h);
+                motor_row(pair, &row, x, &m, &mut joint.motor, &mut lock, pass);
             }
             if let Some((lo, hi)) = limits {
                 let l = locks(&joint.def, pair);
@@ -935,7 +1020,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
             if let Some(m) = motor {
                 let d = pair.separation();
                 let row = Coupled::new(pair, pair.line(u, d), &locks(&joint.def, pair));
-                motor_row(pair, &row, u.dot(d), &m, &mut joint.motor, &mut lock, pass.h);
+                motor_row(pair, &row, u.dot(d), &m, &mut joint.motor, &mut lock, pass);
             }
             if let Some((lo, hi)) = limits {
                 let d = pair.separation();
@@ -958,7 +1043,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
             if distance > 0.0 {
                 let m = Motor { target_position: rest_length, target_velocity: 0.0, stiffness, damping, max_force: f32::INFINITY, per_mass: 0.0 };
                 let row = Coupled::new(pair, pair.along(u), &free);
-                motor_row(pair, &row, distance, &m, &mut joint.motor, &mut lock, pass.h);
+                motor_row(pair, &row, distance, &m, &mut joint.motor, &mut lock, pass);
             }
         }
         JointKind::Target { hertz, damping, max_force } => target_rows(joint, pair, hertz, damping, max_force, pass.h),
@@ -974,13 +1059,13 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
                 let d = pair.separation();
                 let row = Coupled::new(pair, pair.line(u, d), &locks(&joint.def, pair));
                 let mut impulse = lock[2];
-                motor_row(pair, &row, u.dot(d), &spring, &mut impulse, &mut lock, pass.h);
+                motor_row(pair, &row, u.dot(d), &spring, &mut impulse, &mut lock, pass);
                 lock[2] = impulse;
             }
             if let Some(m) = motor {
                 let row = Coupled::new(pair, ANGLE, &locks(&joint.def, pair));
                 let x = pair.relative_angle(Rot::IDENTITY);
-                motor_row(pair, &row, x, &m, &mut joint.motor, &mut lock, pass.h);
+                motor_row(pair, &row, x, &m, &mut joint.motor, &mut lock, pass);
             }
             if let Some((lo, hi)) = limits {
                 let d = pair.separation();
@@ -1004,7 +1089,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
                     Some((hertz, damping)) if hertz > 0.0 => {
                         let omega = core::f32::consts::TAU * hertz;
                         let m = Motor { target_position: length, target_velocity: 0.0, stiffness: omega * omega, damping: 2.0 * damping * omega, max_force: f32::INFINITY, per_mass: 1.0 };
-                        motor_row(pair, &along, distance, &m, &mut held, &mut none, pass.h);
+                        motor_row(pair, &along, distance, &m, &mut held, &mut none, pass);
                     }
                     Some(_) => {}
                 }
@@ -1014,7 +1099,7 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
                     inequality(pair, &back, hi - distance, &mut joint.upper, &mut none, pass);
                 }
                 if let Some(m) = motor {
-                    motor_row(pair, &along, distance, &m, &mut joint.motor, &mut none, pass.h);
+                    motor_row(pair, &along, distance, &m, &mut joint.motor, &mut none, pass);
                 }
                 lock[0] = held;
             }

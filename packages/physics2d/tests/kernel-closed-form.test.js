@@ -73,9 +73,8 @@ const script = (simd) => `
   // Distance joint with a spring: a mass pulled out to 1 m past the length, let go, in no gravity.
   const spring = (kind, mass, damping) => {
     const physics = world([0, 0]);
-    // The soft step damps a stiff spring a little for being first order in its substep (Catto 2024), 0.8 percent a cycle at
-    // 128 substeps and 22 percent at the default 4, so the spring is measured at 128.
-    physics.setSolver({ substeps: 128 });
+    // At the default substeps: the kernel steps a spring by its exact map (joint.rs spring_step, KB-PHYS2D-SPRINGLOSS1);
+    // the soft step's implicit row lost 22 percent of the amplitude a cycle here.
     const anchor = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] });
     const weight = physics.addBody(null, { position: [3, 0], canSleep: false, colliders: { shape: 'circle', radius: 0.1, mass, sensor: true } });
     if (kind === 'distance') physics.addJoint(anchor, weight, { type: 'distance', length: 2, spring: { hertz: 1.5, damping } });
@@ -176,7 +175,9 @@ for (const [name] of builds) {
         const period = (p[p.length - 1].t - p[0].t) / (p.length - 1);
         near(period, 2 * Math.PI * Math.sqrt(mass / (mass * omega * omega)), 0.02, `${kind}, ${mass} kg: the period`);
         const kept = (p[p.length - 1].height / p[0].height) ** (1 / (p.length - 1));
-        assert.ok(kept > 0.99 && kept <= 1, `${kind}, ${mass} kg: an undamped spring keeps its amplitude to the integrator's 1 percent a cycle (kept ${kept})`);
+        // The exact map's eigenvalues have modulus 1, so only float rounding is left: a tenth of a percent a cycle.
+        assert.ok(Math.abs(kept - 1) < 1e-3, `${kind}, ${mass} kg: an undamped spring keeps its amplitude a cycle (kept ${kept})`);
+        near(period, 1 / hertz, 1e-3, `${kind}, ${mass} kg: the period to a tenth of a percent`);
       }
       const zeta = 0.1;
       const p = peaks(m().spring[`${kind}:1:${zeta}`]);

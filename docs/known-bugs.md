@@ -6,6 +6,33 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: an undamped 2D spring lost a fifth of its amplitude a cycle at the default substeps (KB-PHYS2D-SPRINGLOSS1, physics2d kernel, DYN-02)
+
+- **Repro:** a 1 kg ball on a distance joint's spring of 1.5 Hz and no damping, pulled 1 m and let go at the default 4
+  substeps of 60 Hz: each peak was 0.781 of the last (21.9 percent lost a cycle; 56 percent at 5 Hz, 0.8 percent at 128
+  substeps). The spring joint and a wheel's suspension did the same. The period was right.
+- **Cause:** two losses in `motor_row` (`packages/physics2d/kernel/src/joint.rs`). The soft step's row is backward Euler
+  in the spring, determinant 1 / (1 + (omega h)^2) a substep, about 2 pi^2 f h of the amplitude a cycle (11.6 percent
+  here); and the relaxing pass, after the poses moved, solved the spring row again at the new length, a second implicit
+  kick that doubled the loss.
+- **Fix:** a row with stiffness up to omega h = 1 takes the exact map of its linear oscillator (`spring_step`: the one
+  map with the pose update x + h v whose eigenvalues are exp((-zeta +- i sqrt(1 - zeta^2)) omega h); Gautschi 1961,
+  Hairer, Lubich and Wanner 2006) once a substep, in the biased pass only. Loss a cycle is now under 0.001 percent at
+  any substep count, the damped decay matches exp(-2 pi zeta / sqrt(1 - zeta^2)) within 0.01 percent. Stiffer springs
+  keep the implicit row in both passes. Regression: `packages/physics2d/kernel/tests/spring_energy.rs` and
+  `packages/physics2d/tests/kernel-closed-form.test.js` (at the default substeps now; kept 0.781 a cycle on the old Wasm).
+
+### Open 2026-11-30: a stiff 2D spring chain with a 100:1 end mass diverges (KB-PHYS2D-STIFFCHAIN1, physics2d kernel)
+
+- **Repro:** 20 balls of 1 kg joined by distance joints' springs of 0.5 m, a 100 kg ball on the end, hung from a fixed
+  body and let fall from level, no damping: at 1 substep the speeds run to 1e10 m/s within 10 s at 80 Hz and 1000 Hz,
+  at 4 substeps to infinity at 1000 Hz (`chain` in the measurement kept with KB-PHYS2D-SPRINGLOSS1; the same before
+  and after that fix, since springs past omega h = 1 keep the implicit row). Rigid distance joints hold the same chain.
+- **Cause:** not yet found. Measured: solving these stiff rows in the biased pass only bounds them (172 and 720 m/s
+  peaks, still wrong), so the relaxing pass's second solve at the moved length feeds it; the rows are per unit of
+  effective mass, so the light links carry stiffness far above the substep rate with no cap, where the joint spring
+  (`joint_spring`) is held to a quarter of it.
+
 ### Fixed 2026-11-30: every shot of a storm opened dry and filled with snow over its first seconds (KB-SKY-WEATHERSTART1, sky/weather; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` fz007 (`Weather` snow at intensity 0.55, no lamps): the open still had no flake in
