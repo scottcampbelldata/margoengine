@@ -134,3 +134,10 @@ test('push:main runs check-kernel-stamps before it pushes, so kernel sources can
   assert.ok(stamps > 0, 'push-main.mjs does not run check-kernel-stamps.mjs');
   assert.ok(stamps < source.indexOf("run('git', ['push'"), 'check-kernel-stamps.mjs must run before the push');
 });
+
+test('push:main plans the GPU suites before it pushes, so a browser test file no chain runs cannot land (2026-11-30)', () => {
+  const source = readFileSync(resolve(import.meta.dirname, '../scripts/push-main.mjs'), 'utf8');
+  const plan = source.indexOf("here('gpu-package-tests.mjs'), '--list'");
+  assert.ok(plan > 0, 'push-main.mjs does not plan the GPU suites');
+  assert.ok(plan < source.indexOf("run('git', ['push'"), 'the GPU plan must run before the push');
+});
