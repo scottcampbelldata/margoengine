@@ -515,17 +515,21 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     'puffs/s',
     'Puffs born a second (at most the capacity attach made, rate x lifetime).',
   ),
-  mn(
-    'lifetime',
-    'source',
-    60,
-    1,
-    3600,
-    1,
-    's',
-    'Seconds a puff lives: the column is its rise at this age. Sets the capacity.',
-    false,
-  ),
+  {
+    ...mn(
+      'lifetime',
+      'source',
+      60,
+      1,
+      3600,
+      1,
+      's',
+      'Seconds a puff lives: the column is its rise at this age. Sets the capacity. null lives until the column fades from sight (2% contrast, at most 3,600 s; 60 under a ceiling).',
+      false,
+    ),
+    default: null,
+    nullable: true,
+  } as SmokeSetting,
   mn('airTemperature', 'air', 288.15, 200, 330, 0.1, 'K', 'Air temperature, for the buoyancy flux.'),
   mn(
     'stability',
@@ -537,6 +541,20 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     '1/s2',
     'Air stability (g/T) dtheta/dz: above 0 the column levels off and spreads (Briggs final rise). 0 is neutral.',
   ),
+  {
+    ...mn(
+      'ambient',
+      'air',
+      0,
+      0,
+      100,
+      0.01,
+      'm/s',
+      "The air's own vertical turbulence sigma_w: where it outlasts the plume's, the column breaks up, stops rising and spreads (Briggs 1975). null takes the wind's over grassland; 0 is calm.",
+    ),
+    default: null,
+    nullable: true,
+  } as SmokeSetting,
   followsWeather(
     mn('wind.x', 'wind', 0, -100, 100, 0.1, 'm/s', 'Wind east-west; null follows the fire or the weather.'),
     'wind',
@@ -576,6 +594,16 @@ export const SMOKE_SETTINGS: readonly SmokeSetting[] = [
     0.01,
     '',
     "The churn as a share of a plume's measured turbulence (0.24 of the rise speed, Shabbir and George 1994) in eddies a puff wide that grow with the column: 1 meanders as a plume does; 0 is a smooth column.",
+  ),
+  mn(
+    'retire',
+    'look',
+    1,
+    0,
+    1,
+    0.01,
+    '',
+    "How much of the plume's eddy merging is kept: 1 retires puffs as the column grows and the survivors carry their soot, so it stays lumpy and dense high up; 0 keeps every puff (an even haze).",
   ),
   mn(
     'glow',
@@ -641,10 +669,12 @@ const SMOKE_NUMBERS = [
   'lifetime',
   'airTemperature',
   'stability',
+  'ambient',
   'opacity',
   'eddy',
   'dilution',
   'turbulence',
+  'retire',
   'glow',
 ] as const;
 // The rows a fire front owns on each of its columns: the heat and the radius of the burning ground of its segment.
@@ -666,7 +696,13 @@ function writeSmoke(target: VfxSettingTarget, values: VfxSettingValues, column: 
   }
   const value = (name: string): unknown =>
     name in values ? values[name] : (base?.[name] ?? SMOKE_BY_NAME.get(name)!.default);
-  for (const key of SMOKE_NUMBERS) if (!column || !FRONT_OWNED.has(key)) o[key] = value(key);
+  // A nullable row at null (lifetime, ambient) leaves the option unset, so the column works it out.
+  for (const key of SMOKE_NUMBERS)
+    if (!column || !FRONT_OWNED.has(key)) {
+      const v = value(key);
+      if (v === null || v === undefined) delete o[key];
+      else o[key] = v;
+    }
   o.color = [...(value('color') as readonly number[])];
   const wx = value('wind.x') as number | null,
     wz = value('wind.z') as number | null;
@@ -700,20 +736,7 @@ export function applySmokeSettings(target: SmokeSettingTarget, values: VfxSettin
 export function smokeSettingValues(target: VfxSettingTarget): Record<string, VfxSettingValue> {
   const o = target.options as Record<string, unknown>,
     v = smokeSettingDefaults();
-  for (const key of [
-    'heat',
-    'radius',
-    'rate',
-    'lifetime',
-    'airTemperature',
-    'stability',
-    'opacity',
-    'eddy',
-    'dilution',
-    'turbulence',
-    'glow',
-  ])
-    if (typeof o[key] === 'number') v[key] = o[key] as number;
+  for (const key of SMOKE_NUMBERS) if (typeof o[key] === 'number') v[key] = o[key] as number;
   if (Array.isArray(o.color)) v.color = [o.color[0], o.color[1], o.color[2]];
   if (Array.isArray(o.wind)) {
     v['wind.x'] = o.wind[0];

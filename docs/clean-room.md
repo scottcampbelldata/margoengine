@@ -12335,6 +12335,29 @@ sampled at the phase the puff has crossed, and in time at its birth slice plus t
 as it crosses them. A CPU twin of the shader (smoke.test.js) shows u' = 0.22 w at every height and an rms spread of
 0.5 of the column's radius (the plume law's top-hat width) for a 20 kW, a 5 MW and a 330 MW fire.
 
+vfx/smoke breakup, life and survivors and vfx/curves `survive` (2026-11-30, KB-VFX-SMOKELIFE1, KB-VFX-SMOKEHAZE1):
+written from the texts only. D. Anfossi, D. Oettl, G. Tinarelli and others, "Plume Rise", ch. 6 of Air Quality
+Modeling, Theories, Methodologies, Computational Techniques, and Available Databases and Software, vol. I, EnviroComp,
+2003, https://www.apsi.tech/material/modeling/PlumeRise.pdf (section 2.3.1: the breakup model of G. A. Briggs, "Plume
+rise predictions", Lectures on Air Pollution and Environmental Impact Analyses, AMS, 1975, and 1984, and J. C. Weil,
+"Plume rise", Lectures on Air Pollution Modeling, AMS, 1988: rise ends where the ambient's dissipation rate exceeds the
+plume's; eq. 39, h = 1.2 (F / (u u*^2))^(3/5) (z_s + h)^(2/5) in neutral air; eq. 91, Van Dop 1992's plume
+dissipation W^2 / T_p); H. A. Panofsky and J. A. Dutton, Atmospheric Turbulence, Wiley, 1984 (sigma_w = 1.25 u* and
+eps = u*^3 / (k z) in the neutral surface layer); L. F. Richardson, Proc. R. Soc. Lond. A 110, 709-737, 1926,
+https://doi.org/10.1098/rspa.1926.0043, and J. P. L. C. Salazar and L. R. Collins, Annu. Rev. Fluid Mech. 41, 405-432,
+2009, https://doi.org/10.1146/annurev.fluid.40.111406.102224 (<r^2> = g eps t^3, g about 0.5); H. Koschmieder, Beitr.
+Phys. freien Atmos. 12, 1924 (the 2% threshold contrast); S. Corrsin and A. L. Kistler, NACA Report 1244, 1955,
+https://ntrs.nasa.gov/citations/19930092246 (the sharp turbulent front and intermittent edge); G. L. Brown and A.
+Roshko, J. Fluid Mech. 64(4), 775-816, 1974, and C. D. Winant and F. K. Browand, J. Fluid Mech. 63(2), 237-255, 1974
+(large eddies pair and merge as a shear flow grows). The Hanna, Briggs and Hosker handbook (DOE/TIC-11223, 1982) and
+Tory's plume-rise review were sought but not read (too large to fetch, and refused to automated fetches). Chosen here,
+and stated as choices: the plume's dissipation c w^3 / b with c = 0.8, derived so the bent-over plume breaks up at
+Briggs' eq. 39 with the source at the ground (checked within 1% at 3, 5 and 8 m/s), and applied to the calm plume too;
+height above ground the rise plus the source radius; past breakup the rise held; the default sigma_w from the wind
+by the log law over 0.05 m grassland (the fauld-explosion scene's own choice); the column's life where its mean
+optical depth across falls to the 2% contrast; the survivors' count 1.5 / eddy^3 a column-width stretch, the eddies
+filling the column once, each puff's random number fract(7 x birth angle / 2 pi).
+
 ## Avalanche: weather/avalanche (2026-11-17)
 
 Written from the papers' text and equations only; no other engine's or tool's code was read. Sources: S. B. Savage

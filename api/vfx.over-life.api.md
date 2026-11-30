@@ -16,6 +16,7 @@ export interface VFXOverLife {
     follow?: number;
     turbulence?: readonly number[];
     frequency?: readonly number[];
+    spacing?: number;
 }
 
 export function followStep(velocity: [number, number, number], birth: readonly [number, number, number], speedNow: number, rate: number, dt: number): [number, number, number];
@@ -51,6 +52,8 @@ interface VFXCurves {
         at: number;
         color: readonly [number, number, number];
     }[];
+    survive?: readonly number[];
+    spacing?: number;
 }
 
 interface VFXDepthCollide {

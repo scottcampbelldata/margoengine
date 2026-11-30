@@ -38,6 +38,8 @@ interface VFXCurves {
         at: number;
         color: readonly [number, number, number];
     }[];
+    survive?: readonly number[];
+    spacing?: number;
 }
 
 interface VFXDepthCollide {

@@ -19,7 +19,16 @@ import {
   ceilingJetSpeed,
   dilutedOpacity,
   PLUME_TURBULENCE,
+  breakupAge,
+  smokeLifetime,
+  windTurbulence,
+  BREAKUP_DISSIPATION,
+  RICHARDSON,
+  VISIBLE_CONTRAST,
+  prewarmSchedule,
+  smokeSpacing,
 } from '../dist/smoke.js';
+import { curves as curvesFeature } from '../dist/curves.js';
 import { evaluateNodes } from '../dist/nodes.js';
 import { followStep } from '../dist/over-life.js';
 import { optionalGPU as harness } from '../../../tests/support/optional-gpu.js';
@@ -130,6 +139,9 @@ test("Smoke writes the plume as its puffs' speed and size curves, within 7% of t
         position: [0, 0, 0],
         heat: 5e6,
         prewarm: false,
+        lifetime: 60,
+        // The plume law alone: at 15 m/s the wind's turbulence breaks a 5 MW column up within 3 m (KB-VFX-SMOKELIFE1).
+        ambient: 0,
         ...(U ? { wind: [U, 0] } : {}),
       });
     h.frame();
@@ -149,7 +161,7 @@ test("Smoke writes the plume as its puffs' speed and size curves, within 7% of t
 
 test('Smoke rewrites its curves in place when the wind or heat changes, and makes no GPU object after attach', () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 2, 0], prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 2, 0], prewarm: false, lifetime: 60 });
   h.frame();
   const { speed, size } = smoke.effect.options.overLife,
     before = [...speed],
@@ -176,10 +188,15 @@ test('Smoke rewrites its curves in place when the wind or heat changes, and make
 
 test("Smoke follows the wind rule of Fire: its own wind stays, without one it takes the fire's, and calm is upright", () => {
   const h = optionalGPU();
-  const own = Smoke.attach(h.engine, { position: [0, 0, 0], wind: [4, 0], prewarm: false });
+  const own = Smoke.attach(h.engine, { position: [0, 0, 0], wind: [4, 0], prewarm: false, lifetime: 60 });
   h.frame();
   assert.deepEqual(own.effect.options.wind, [4, 0]);
-  near(own.column(30).rise, plumeRise(30, buoyancyFlux(5e6), 4, 2).rise, 1e-12, 'the column bends in its own wind');
+  near(
+    own.column(30).rise,
+    plumeRise(30, buoyancyFlux(5e6), 4, 2, 0, undefined, windTurbulence(4)).rise,
+    1e-12,
+    'the column bends in its own wind (and breaks up in its turbulence)',
+  );
   own.setWind(undefined);
   h.frame();
   assert.equal(own.effect.options.wind, undefined, 'given back to the weather');
@@ -190,7 +207,12 @@ test("Smoke follows the wind rule of Fire: its own wind stays, without one it ta
   h.frame();
   assert.deepEqual(fed.effect.options.position, [1, 0.5, 2], 'stands on the flames');
   assert.deepEqual(fed.effect.options.wind, [3, 4]);
-  near(fed.column(10).rise, plumeRise(10, buoyancyFlux(20000), 5, 0.3).rise, 1e-12, "a hearth fire in the fire's wind");
+  near(
+    fed.column(10).rise,
+    plumeRise(10, buoyancyFlux(20000), 5, 0.3, 0, undefined, windTurbulence(5)).rise,
+    1e-12,
+    "a hearth fire in the fire's wind (broken up by its turbulence)",
+  );
   flames.options.wind = [0, 1];
   h.frame();
   assert.deepEqual(fed.effect.options.wind, [0, 1], 'follows the fire');
@@ -204,7 +226,7 @@ test('Smoke in calm air drags its puffs toward rest as a wind would toward itsel
   // of the wind rule toward rest; a wind takes the drag over (toward itself) and the still-air term goes to 0.
   const h = optionalGPU();
   const sample = { position: [0, 0, 0], velocity: [3, 5, -2], size: 1, color: [1, 1, 1], life: 1, age: 0 };
-  const calm = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false });
+  const calm = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60 });
   h.frame();
   const graph = calm.effect.options.nodes.graph;
   assert.deepEqual(
@@ -252,7 +274,7 @@ test('a puff shows within a second whatever its lifetime; the column keeps its f
   for (const life of [6, 60, 300]) {
     const a = smokeAlphaCurve(life),
       at = (sec) => {
-        const x = (sec / life) * (a.length - 1),
+        const x = (sec / life) ** (1 / smokeSpacing(life)) * (a.length - 1),
           i = Math.min(a.length - 2, Math.floor(x));
         return a[i] + (a[i + 1] - a[i]) * (x - i);
       };
@@ -264,7 +286,7 @@ test('a puff shows within a second whatever its lifetime; the column keeps its f
     near(at(0.8 * life), 0.5, 0.02, `${life} s life at 0.8 of its life`);
   }
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60, dilution: 0 });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60, dilution: 0, retire: 0 });
   assert.deepEqual(smoke.effect.options.curves.alpha, smokeAlphaCurve(60), 'without dilution the fade is the curve');
   smoke.dispose();
 });
@@ -287,7 +309,15 @@ test('dilution: a puff keeps its soot as it grows, so its optical depth falls as
     across = (z) => (tau(z) * z) / z ** (-1 / 3);
   near(across(8) / across(1), 8 ** (-2 / 3), 1e-9, 'z^(-2/3) across the column');
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, heat: 50e6, radius: 3, opacity: 0.5 }),
+    smoke = Smoke.attach(h.engine, {
+      position: [0, 0, 0],
+      prewarm: false,
+      heat: 50e6,
+      radius: 3,
+      opacity: 0.5,
+      lifetime: 60,
+      retire: 0,
+    }),
     alpha = smoke.effect.options.curves.alpha,
     size = smoke.effect.options.overLife.size,
     fade = smokeAlphaCurve(60),
@@ -309,7 +339,7 @@ test('dilution: a puff keeps its soot as it grows, so its optical depth falls as
 
 test('the column glows from below: a point at its source radiating 0.3 of the release lights the puffs; glow: 0 turns it off', () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [5, 10, -3], heat: 7e6, radius: 4, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [5, 10, -3], heat: 7e6, radius: 4, prewarm: false, lifetime: 60 });
   h.frame();
   const g = smoke.effect.options.lit.glow;
   assert.deepEqual([...g.position], [5, 10, -3]);
@@ -394,7 +424,7 @@ test('a fire front stands its columns on the flames: source as wide as the burni
 
 test('KB-VFX-GLOWUNITS1: a column and a front carry the noon sun their glow is referred to', async () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false, lifetime: 60 });
   h.frame();
   assert.equal(smoke.effect.options.lit.noon, undefined, 'unset: the lit default');
   smoke.options.noon = 5;
@@ -502,7 +532,7 @@ test("KB-VFX-FRONTSMOKE-LOOK1: a smoke look reaches a fire front's columns, made
 // fire and hiding the flame in a Fauld tunnel.
 test('a ceiling stops the column at the roof and spreads it there (Alpert 1972)', () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [4, 1, -2], ceiling: 3.2, heat: 2e5, radius: 0.4, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [4, 1, -2], ceiling: 3.2, heat: 2e5, radius: 0.4, prewarm: false, lifetime: 60 });
   h.frame();
   // The top meets the roof: rise + radius = headroom with the radius growing 1.2 alpha a metre.
   const spread = 1.2 * PLUME_ENTRAINMENT,
@@ -549,7 +579,7 @@ test('a ceiling stops the column at the roof and spreads it there (Alpert 1972)'
   smoke.options.ceiling = NaN;
   assert.throws(() => h.frame(), RangeError);
   smoke.dispose();
-  const open = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false });
+  const open = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 60 });
   assert.equal(open.effect.options.obstacles, undefined, 'open sky: no roof');
   open.options.ceiling = 3;
   assert.throws(() => h.frame(), TypeError, 'a roof is chosen at attach');
@@ -615,7 +645,7 @@ test('a gallery turns the layer along its two walls and keeps it between them (D
     TypeError,
     'walls need a roof',
   );
-  const roofOnly = Smoke.attach(h.engine, { position: [0, 0, 0], ceiling: 3, prewarm: false });
+  const roofOnly = Smoke.attach(h.engine, { position: [0, 0, 0], ceiling: 3, prewarm: false, lifetime: 60 });
   assert.equal(roofOnly.effect.options.obstacles.length, 1, 'no gallery, no walls');
   roofOnly.options.gallery = { axis: 'x', walls: [-1, 1] };
   assert.throws(() => h.frame(), TypeError, 'walls are chosen at attach');
@@ -637,7 +667,7 @@ test('ceiling jet speed: 0.96 (Q/H)^(1/3) by the axis, 0.195 Q^(1/3) H^(1/2) / r
 // KB-VFX-COLUMNAMBIENT1: the firelit pall's light reaches the puffs as `air` (VFXLit.air), on a column and through a front.
 test('KB-VFX-COLUMNAMBIENT1: a column and a front carry the light of the air round them', async () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false, lifetime: 60 });
   h.frame();
   assert.equal(smoke.effect.options.lit.air, undefined, 'unset: none');
   smoke.options.air = [0.004, 0.0016, 0.0004];
@@ -686,7 +716,7 @@ test('KB-VFX-COLUMNAMBIENT1: a column and a front carry the light of the air rou
 // pall's reflectance and the ground's albedo reach the puffs' light, on a column and through a front.
 test('KB-VFX-SMOKEFLAT1: a column and a front carry the pall reflectance and the ground albedo', async () => {
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], heat: 7e6, prewarm: false, lifetime: 60 });
   h.frame();
   assert.equal(smoke.effect.options.lit.airReflectance, undefined, 'unset: the lit default');
   assert.equal(smoke.effect.options.lit.ground, undefined, 'unset: the lit default');
@@ -763,7 +793,7 @@ test('KB-VFX-SMOKEROD1: a puff is a large eddy, half the column wide, and the pu
   // width; Turner 1973: they grow with it.
   for (const radius of [0.3, 2, 9]) {
     const h = optionalGPU(),
-      smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat: 4e6, prewarm: false });
+      smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat: 4e6, prewarm: false, lifetime: 60 });
     h.frame();
     const o = smoke.effect.options,
       { size, expand } = o.overLife;
@@ -786,7 +816,7 @@ test('KB-VFX-SMOKEROD1: a puff is a large eddy, half the column wide, and the pu
   }
   // eddy is an option: 1 is a full-width puff with the column's own opacity, born on the axis.
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], eddy: 1, opacity: 0.3, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], eddy: 1, opacity: 0.3, prewarm: false, lifetime: 60, retire: 0 });
   h.frame();
   assert.equal(smoke.effect.options.size, 4);
   assert.equal(smoke.effect.options.emissionExtent[0], 0);
@@ -818,7 +848,7 @@ test("KB-VFX-SMOKEROD1: the churn wobbles a puff about the column's rise; it no 
     return c.map((v) => v * amp);
   };
   const h = optionalGPU(),
-    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius: 15, heat: 3.3e8, turbulence: 2.5, prewarm: false });
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius: 15, heat: 3.3e8, turbulence: 2.5, prewarm: false, lifetime: 60 });
   h.frame();
   const o = smoke.effect.options,
     { speed } = o.overLife,
@@ -883,7 +913,7 @@ test("KB-VFX-SMOKEMEANDER1: the churn is the plume's measured turbulence in eddi
     [3.3e8, 15], // a Fauld crater fire
     [2e4, 0.3], // a hearth
   ]) {
-    const smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat, prewarm: false });
+    const smoke = Smoke.attach(h.engine, { position: [0, 0, 0], radius, heat, prewarm: false, lifetime: 60 });
     h.frame();
     const o = smoke.effect.options,
       L = o.overLife,
@@ -945,4 +975,164 @@ test("KB-VFX-SMOKEMEANDER1: the churn is the plume's measured turbulence in eddi
     smoke.dispose();
   }
   h.cleanup();
+});
+
+// KB-VFX-SMOKELIFE1 (fr058): every column ended flat where a fixed 60 s life ran out, and dilution alone never ends a calm
+// column. The air's own turbulence breaks a plume up where its dissipation rate exceeds the plume's (Briggs 1975; Anfossi
+// et al. 2003 eq. 39), and from there its eddies spread it (Richardson 1926); a puff lives until the column's contrast
+// across it falls to 2% (Koschmieder 1924).
+test("KB-VFX-SMOKELIFE1: a column breaks up where the air's turbulence outlasts its own, at Briggs' neutral rise", () => {
+  const F = buoyancyFlux(5e6);
+  // u* = 0.4 U / ln(10 / 0.05) and sigma_w = 1.25 u* (Panofsky and Dutton 1984), by hand for 3 m/s: 0.2830.
+  near(windTurbulence(3), (1.25 * 0.4 * 3) / Math.log(200), 1e-12, 'sigma_w of a 3 m/s wind over grass');
+  assert.equal(windTurbulence(0), 0, 'calm air: smoke rises vertically (Beaufort 0)');
+  assert.equal(breakupAge(F, 0, 2, 0), Infinity, 'no ambient turbulence, no breakup');
+  // Briggs' neutral breakup rise with a source at the ground, h = 1.2^(5/3) F / (U u*^2) (Anfossi eq. 39, z_s = 0):
+  // 387.6 m at 3 m/s, 83.7 m at 5 m/s, 20.4 m at 8 m/s.
+  for (const U of [3, 5, 8]) {
+    const sigma = windTurbulence(U),
+      u = sigma / 1.25,
+      t = breakupAge(F, U, 0.01, sigma),
+      p = plumeRise(t, F, U, 0.01, 0, undefined, sigma);
+    near(p.rise, (1.2 ** (5 / 3) * F) / (U * u * u), 0.01, `the breakup rise at ${U} m/s`);
+    // There the plume's c w^3 / b equals the air's u*^3 / (k z).
+    near((BREAKUP_DISSIPATION * p.speed ** 3) / p.radius, u ** 3 / (0.4 * (p.rise + 0.01)), 1e-6, `at ${U} m/s`);
+    // Past it: no rise, no speed, and a radius whose 2/3 power grows by (g eps)^(1/3) a second (Richardson).
+    const q = plumeRise(t + 100, F, U, 0.01, 0, undefined, sigma);
+    assert.ok(q.broken && q.level && q.speed === 0, 'broken up and level');
+    near(q.rise, p.rise, 1e-9, 'it rises no further');
+    const eps = u ** 3 / (0.4 * (p.rise + 0.01));
+    near(q.radius ** (2 / 3) - p.radius ** (2 / 3), Math.cbrt(RICHARDSON * eps) * 100, 1e-6, 'Richardson spread');
+    assert.ok(!plumeRise(t * 0.99, F, U, 0.01, 0, undefined, sigma).broken, 'whole before it');
+  }
+  // A Smoke takes the wind's turbulence by default: its column stops rising at breakup, its puffs churned by the air.
+  const h = optionalGPU(),
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, wind: [5, 0], lifetime: 600 }),
+    tb = breakupAge(F, 5, 2, windTurbulence(5));
+  assert.ok(tb > 60 && tb < 400, `breakup at ${tb} s`);
+  assert.equal(smoke.column(tb + 10).broken, true);
+  assert.equal(smoke.column(tb - 10).broken, false);
+  const { speed, turbulence } = smoke.effect.options.overLife,
+    w0 = smoke.effect.options.velocity[1];
+  assert.equal(speed.at(-1), 0, 'no rise past breakup');
+  near(turbulence.at(-1) * PLUME_TURBULENCE * w0, windTurbulence(5), 1e-9, "past breakup the churn is the air's sigma_w");
+  smoke.options.ambient = 0;
+  h.frame();
+  assert.equal(smoke.column(tb + 10).broken, false, 'ambient 0 turns breakup off, read every frame');
+  assert.ok(speed.at(-1) > 0);
+  smoke.options.ambient = -1;
+  assert.throws(() => h.frame(), /ambient/);
+  smoke.dispose();
+  h.cleanup();
+});
+
+test('KB-VFX-SMOKELIFE1: a puff lives until the column fades to 2% contrast across it, at most an hour', () => {
+  // The column's optical depth at age t is the source's times (|v0| / |v|) (b / b0)^(1 - 2 dilution).
+  const F = buoyancyFlux(5e6),
+    contrast = (t, U) => {
+      const sigma = windTurbulence(U),
+        p0 = plumeRise(0, F, U, 2, 0, undefined, sigma),
+        p = plumeRise(t, F, U, 2, 0, undefined, sigma);
+      return 1 - Math.exp(Math.log(0.5) * ((Math.hypot(p0.speed, U) / Math.hypot(p.speed, U)) * (p0.radius / p.radius)));
+    };
+  for (const U of [0, 1.5, 3]) {
+    const life = smokeLifetime(F, U, 2, 0.5);
+    assert.ok(contrast(life, U) <= VISIBLE_CONTRAST + 1e-12, `${U} m/s: gone at ${life} s`);
+    assert.ok(contrast(life - 1, U) > VISIBLE_CONTRAST, `${U} m/s: still seen a second before`);
+  }
+  // Calm air: the 5 MW column's optical depth falls only as its speed times its width grows: 2,990 s.
+  near(smokeLifetime(F, 0, 2, 0.5), 2990, 0.002, 'a calm house fire');
+  assert.ok(smokeLifetime(F, 3, 2, 0.5) < smokeLifetime(F, 0, 2, 0.5), 'a wind spreads it sooner');
+  assert.equal(smokeLifetime(buoyancyFlux(330e6), 0, 15, 0.5), 3600, 'a column that never fades lives the hour');
+  assert.equal(smokeLifetime(F, 0, 2, 0.5, { dilution: 0 }), 3600, 'without dilution a calm column never fades');
+  assert.ok(smokeLifetime(F, 0, 2, 0.2) < smokeLifetime(F, 0, 2, 0.8), 'a fainter column fades sooner');
+  // Smoke's default: that age at attach, the slots rate x life; 60 under a roof; a lifetime given wins.
+  const h = optionalGPU(),
+    open = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, wind: [3, 0] }),
+    roofed = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, ceiling: 4 }),
+    set = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, lifetime: 30 });
+  assert.deepEqual([...open.effect.options.lifetime], [smokeLifetime(F, 3, 2, 0.5), smokeLifetime(F, 3, 2, 0.5)]);
+  assert.equal(open.capacity, Math.max(64, Math.ceil(20 * smokeLifetime(F, 3, 2, 0.5) * 1.05) + 16));
+  assert.equal(roofed.effect.options.lifetime[0], 60);
+  assert.equal(set.effect.options.lifetime[0], 30);
+  // A life past 600 s prewarms in steps the schedule takes (at most 1 s, at most 10,000 of them) and the still-air
+  // drag of 4 a second stays stable under (dt x 4 at most 1 below 2,500 s, under 2 always); a 3,600 s life threw.
+  const long = Smoke.attach(h.engine, { position: [0, 0, 0], lifetime: 3600 }),
+    { prewarm, step } = long.effect.options.schedule;
+  assert.equal(prewarm, 3600);
+  assert.ok(step <= 1 && Math.ceil(prewarm / step) <= 10000 && 4 * step < 2, `step ${step}`);
+  for (const [life, want] of [
+    [30, 0.1],
+    [120, 0.2],
+    [600, 0.25],
+    [2500, 0.25],
+    [3600, 0.36],
+  ])
+    near(prewarmSchedule(true, life).step, want, 1e-12, `${life} s`);
+  assert.deepEqual(prewarmSchedule(12, 3600), { prewarm: 12, step: 0.1 }, 'seconds burned');
+  for (const s of [open, roofed, set, long]) s.dispose();
+  h.cleanup();
+});
+
+// KB-VFX-SMOKEHAZE1 (fr057): high up a column the puffs a sight line crossed grew as rate x b / |v| (z^(4/3)), each
+// fainter, so the top drew as the mean of many faint puffs, an even haze. A plume's large eddies merge and stay few and
+// dense with clear air between them (Brown and Roshko 1974; Corrsin and Kistler 1955).
+test('KB-VFX-SMOKEHAZE1: puffs retire as the column grows, a column width of path holds the eddies that fill it, and the survivors keep the soot', () => {
+  const h = optionalGPU(),
+    smoke = Smoke.attach(h.engine, { position: [0, 0, 0], prewarm: false, heat: 50e6, radius: 3, lifetime: 300 }),
+    { alpha, survive } = smoke.effect.options.curves,
+    size = smoke.effect.options.overLife.size,
+    F = buoyancyFlux(50e6),
+    fill = 1.5 / 0.5 ** 3,
+    born = 1 - Math.pow(0.5, 1 / 0.25),
+    peak = smoke.effect.options.color[3];
+  assert.equal(fill, 12);
+  assert.ok(survive[0] > 0.99, 'nearly all drawn at the source, where few puffs share a column width of path');
+  for (let k = 0; k < 32; k++) {
+    const p = plumeRise((k / 31) ** smokeSpacing(300) * 300, F, 0, 3),
+      crowd = (20 * 2 * p.radius) / p.speed;
+    near(survive[k], Math.min(1, fill / crowd), 1e-9, `the share at age sample ${k}`);
+    if (k) assert.ok(survive[k] <= survive[k - 1], 'a retired puff stays retired');
+    // Soot kept: a survivor's optical depth times the share drawn is the diluted puff's.
+    const tau = -Math.log(1 - (alpha[k] * peak) / smokeAlphaCurve(300)[k]);
+    assert.equal(smoke.effect.options.curves.spacing, smokeSpacing(300));
+    if (smokeAlphaCurve(300)[k] > 0.01)
+      near(tau * survive[k], -Math.log(1 - dilutedOpacity(born, size[k] / size[0])), 1e-6, `soot at sample ${k}`);
+  }
+  assert.ok(survive.at(-1) < 0.1, `most retire high up: ${survive.at(-1)}`);
+  assert.ok(peak >= born && peak <= 1);
+  // retire 0 keeps every puff (read every frame, in place); out of range throws.
+  smoke.options.retire = 0;
+  h.frame();
+  assert.equal(smoke.effect.options.curves.survive, survive);
+  assert.deepEqual([...survive], new Array(32).fill(1));
+  smoke.options.retire = 2;
+  assert.throws(() => h.frame(), /retire/);
+  smoke.dispose();
+  h.cleanup();
+  // The draw: each particle's own number from its birth angle against the share at its age; a retired one is not
+  // rasterised, and the share's samples reach the uniform's fourth count.
+  const billboard =
+      'struct Out {}\nlet p=Particle(particles[at],particles[at+1],particles[cold],particles[cold+1]);\n' +
+      'o.color=vec4f(p.color.rgb,p.color.a*clamp(p.positionLife.w/p.rotation.z,0.0,1.0)/(grow*grow));return o;',
+    code = curvesFeature.patch(billboard, { alpha: [1, 0], survive: [1, 0.5] });
+  // The fade runs over the top 0.02 of the share, not 0.02 of all particles: at a 1% share (a 1.3 GW column 40 s up)
+  // an absolute 0.02 left every survivor at most half drawn, and the column a faint wisp (fr058).
+  assert.match(code, /let share=sampleCurve\(24u,curves\.counts\.w,age\);let keep=clamp\(\(share-fract\(raw\.rotation\.x\*1\.1140846\)\)\*50\.0\/max\(share,1e-6\),0\.0,1\.0\)/);
+  assert.match(code, /if\(keep<=0\.0\)\{o\.clip=vec4f\(0\.0,0\.0,0\.0,1\.0\);\}return o;/);
+  assert.doesNotMatch(curvesFeature.patch(billboard, { alpha: [1, 0] }), /keep/, 'no share, no edit');
+  assert.throws(() => curvesFeature.validate({ survive: [1, 1.5] }), RangeError);
+  let written;
+  const owned = [],
+    made = curvesFeature.create({ createBuffer: (d) => ({ size: d.size }) }, owned);
+  made.write({ writeBuffer: (_b, _o, v) => (written = new Float32Array(v)) }, { alpha: [1, 0.5, 0], survive: [1, 0.25] });
+  assert.equal(owned[0].size, 16 + 33 * 16);
+  const counts = new Uint32Array(written.buffer, 0, 4);
+  assert.deepEqual([...counts], [0, 3, 0, 2]);
+  assert.deepEqual([...written.slice(4 + 24 * 4, 4 + 24 * 4 + 2)], [1, 0.25]);
+  assert.equal(written[4 + 128], 0, 'no spacing: 0, which the shader reads as even');
+  made.write({ writeBuffer: (_b, _o, v) => (written = new Float32Array(v)) }, { alpha: [1, 0], spacing: 2.25 });
+  assert.equal(written[4 + 128], 2.25, 'the spacing rides in the 33rd vec4');
+  assert.throws(() => curvesFeature.validate({ alpha: [1, 0], spacing: 0.5 }), RangeError);
+  assert.match(curvesFeature.patch(billboard, { alpha: [1, 0] }), /let w=curves\.values\[32u\]\.x;let x=pow\(clamp\(t,0\.0,1\.0\),1\.0\/select\(1\.0,w,w>0\.0\)\)/);
 });

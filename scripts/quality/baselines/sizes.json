@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25534376,
+  "total": 25535707,
   "history": [
     {
       "date": "2026-10-24",
@@ -17500,6 +17500,12 @@
       "commit": "pending",
       "reason": "Lane B 2026-11-30, measured on dist built from 3681005419 (vfx, post fresh by their stamps; before = the size each ceiling was recorded for). vfx/flame 13,468 to 18,781 B gzip (ceiling 13,873 to 19,345; 15,168 at 8e7de36dd3): the KB-VFX-FLAMEHEAT1, KB-VFX-FLAMELOOK1 and KB-VFX-FLAMECHECK1 fixes (heat release in scene light, soot-weighted emission, per-footprint ground, McCaffrey's heat zones, the hue-preserving clip above display white, crown width and Sugawa merge height); vfx root 40,419 to 42,016 (ceiling 41,632 to 43,277), which carries flame, smoke and over-life; vfx/fire 2,290 to 2,565 (ceiling 2,546 to 2,821): flameLength and the heat-release core; vfx/debris 2,904 to 3,601 (ceiling 3,160 to 3,857): EARTH-06 spoil clods (59834e9899); post/mrt 5,149 to 5,416, post/depth 5,264 to 5,534, post/depth-downsample 7,512 to 7,780 (ceilings 5,405 to 5,672, 5,520 to 5,790, 7,768 to 8,036): SceneTargets' targetSrgb masks (28465b7010) and unjittered TAA draw (f2f994fb19), in the shared mrt chunk depth and depth-downsample import. All are WGSL and option code on the synchronous attach or draw path of the entry that uses them; a split behind import() would delay the first frame drawn with them. AgX's Bezold-Bruecke shift (0e082a1771) passed no ceiling: tonemap, post, voxel-pathtracer within budget. Core and stage unchanged.",
       "grew": 7
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/smoke 4,863 to 5,780 B gzip (ceiling 5,119 to 5,966): KB-VFX-SMOKELIFE1 and KB-VFX-SMOKEHAZE1, the plume breakup (Briggs 1975) with Richardson spread past it, the default life where the column fades to 2% contrast, and the puff survival curve with the soot handed to survivors; vfx/settings 10,193 to 10,430 B (ceiling 10,383 to 10,743): the ambient and retire rows and the nullable lifetime row; vfx/curves 1,560 to 1,739 B (inside its 1,816 ceiling): the survive curve and the samples' spacing; vfx/over-life 2,823 to 2,951 B (inside its 3,079 ceiling): the spacing; the vfx root 42,016 to 42,327 B (ceiling 41,632 to 43,401; it was already 384 B over on main after KB-VFX-SMOKEMEANDER1, which raised the smoke and over-life ceilings but not the root's that bundles them). The breakup and life are a few closed forms and a bisection run when the column's inputs change; a split would only add an import() to the same synchronous attach. Core and stage unchanged.",
+      "grew": 3
     }
   ],
   "items": {
@@ -19123,7 +19129,7 @@
     "@margoengine/usdz/skel": 4372,
     "@margoengine/usdz/subdiv": 4929,
     "@margoengine/usdz/worker": 16231,
-    "@margoengine/vfx": 43277,
+    "@margoengine/vfx": 43401,
     "@margoengine/vfx/base": 14674,
     "@margoengine/vfx/blown-sand": 11393,
     "@margoengine/vfx/clouds": 9804,
@@ -19150,11 +19156,11 @@
     "@margoengine/vfx/over-life": 3079,
     "@margoengine/vfx/ribbons": 3539,
     "@margoengine/vfx/schedule": 1197,
-    "@margoengine/vfx/settings": 10383,
+    "@margoengine/vfx/settings": 10743,
     "@margoengine/vfx/shadows": 3061,
     "@margoengine/vfx/shapes": 3848,
     "@margoengine/vfx/skinned": 2314,
-    "@margoengine/vfx/smoke": 5119,
+    "@margoengine/vfx/smoke": 5966,
     "@margoengine/vfx/soft": 1493,
     "@margoengine/vfx/solid": 3969,
     "@margoengine/vfx/sort": 1280,

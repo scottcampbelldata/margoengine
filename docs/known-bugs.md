@@ -1242,6 +1242,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   where the 60 s life runs out (the next item: the life from dilution needs the ambient air's turbulence, since a
   plume's own dilution alone leaves a calm 5 MW column visible for 50 minutes and 3.6 km). Tests:
   `packages/vfx/test/smoke.test.js` and `packages/vfx/test/over-life.test.js` (KB-VFX-SMOKEMEANDER1).
+- **Fixed 2026-11-30, every smoke column ending flat at one height (KB-VFX-SMOKELIFE1; fr058):** root cause in
+  vfx/smoke: a puff lived a fixed 60 s, so every column ended where that age's rise put it, and dilution alone never
+  ends one (a calm 5 MW column stays visible 50 minutes). A column now breaks up where the air's dissipation
+  u*^3 / (0.4 z) exceeds the plume's 0.8 w^3 / b (Briggs 1975; the constant set so the bent-over plume breaks up at
+  Briggs' neutral rise, within 0.3% at 2 to 8 m/s), then holds its height, widens by Richardson's law and churns at the
+  air's sigma_w (new option `ambient`, default from the wind by the log law); and a puff lives, by default, until the
+  column's contrast across it falls to 2% (`smokeLifetime`, at most 3,600 s; 60 s under a ceiling). Two latent bugs
+  this exposed, fixed with it: (1) the prewarm step was life / 600, over the schedule's 1 s limit past a 600 s life,
+  so a long life threw on attach (`prewarmSchedule`); (2) 32 even curve samples over a 3,600 s life were 116 s apart,
+  so a minute-old puff took its rise, width and fade from one straight segment and fr058's white crater columns stood
+  as smooth tubes: `overLife.spacing` and `curves.spacing` crowd the samples toward birth, set by `smokeSpacing` so the
+  first interval stays a 60 s life's 1.94 s. New fr058 (`.lane/rod/t-fr058`): the white crater smoke is a lumpy
+  billowing cloud instead of two tubes, and the dump's brown column bends with the wind as a broken billow. Weak spot,
+  honestly: the white smoke is still bright and soft inside. Tests: `packages/vfx/test/smoke.test.js`
+  (KB-VFX-SMOKELIFE1) and `packages/vfx/test/over-life.test.js` ("spacing").
+- **Fixed 2026-11-30, high smoke turning to an even haze (KB-VFX-SMOKEHAZE1; fr057):** root cause in vfx/smoke: the
+  puffs a sight line crosses grow as rate x b / |v| up the column, so the high column drew hundreds of thin overlapping
+  puffs, an even haze, where a real plume's large eddies merge and stay few, dense and sharp-edged (Brown and Roshko
+  1974; Winant and Browand 1974; Corrsin and Kistler 1955). vfx/curves gains `survive`: each particle's fixed random
+  number against a share curve retires it (its triangle collapses); Smoke keeps 1.5 / eddy^3 puffs a column-width
+  stretch (`retire`, default 1) and hands the retired puffs' soot to the survivors, so the column's mean optical depth,
+  rise and width are unchanged. A bug in the first cut, caught on the fr058 still and fixed before landing: the retiring
+  fade ran over an absolute 0.02 of all particles, so below a 2% share every survivor was drawn at most half opaque
+  and a 1.3 GW column 40 s up (1% kept) a faint wisp; it now runs over the top 0.02 of the share. New fr057
+  (`.lane/rod/t-fr057`): the high smoke is no longer an even haze. Weak spot, honestly: up close the survivors are a few
+  giant, soft, evenly fire-lit lumps with little detail inside (the next item, puff interior sizes). Test:
+  `packages/vfx/test/smoke.test.js` (KB-VFX-SMOKEHAZE1).
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes

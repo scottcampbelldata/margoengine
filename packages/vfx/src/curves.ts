@@ -9,11 +9,11 @@ export const MAX_CURVE_SAMPLES = 32;
 export const MAX_GRADIENT_STOPS = 8;
 
 const declarations = /* wgsl */ `
-struct Curves {counts:vec4u,values:array<vec4f,24>}
+struct Curves {counts:vec4u,values:array<vec4f,33>}
 @group(0) @binding(7) var<uniform> curves:Curves;
 fn sampleCurve(base:u32,n:u32,t:f32)->f32 {
   if(n<2u){return 1.0;}
-  let x=clamp(t,0.0,1.0)*f32(n-1u);let i=min(u32(x),n-2u);let j=i+1u;
+  let w=curves.values[32u].x;let x=pow(clamp(t,0.0,1.0),1.0/select(1.0,w,w>0.0))*f32(n-1u);let i=min(u32(x),n-2u);let j=i+1u;
   return mix(curves.values[base+i/4u][i%4u],curves.values[base+j/4u][j%4u],x-f32(i));
 }
 fn sampleGradient(n:u32,t:f32)->vec3f {
@@ -49,8 +49,8 @@ function checkCurve(curve: unknown, name: string): void {
 }
 
 /**
- * The `curves` feature: size, opacity and colour over each particle's life. Pass it as `{curves}` to `VFX` from
- * `@margoengine/vfx/base`; the root `VFX` has it. Which of the three curves are set is read at attach; their values
+ * The `curves` feature: size, opacity, colour and the share still drawn (`survive`) over each particle's life. Pass it as `{curves}` to `VFX` from
+ * `@margoengine/vfx/base`; the root `VFX` has it. Which of the four curves are set is read at attach; their values
  * can change every frame.
  */
 export const curves: NonNullable<VFXFeatures['curves']> = {
@@ -59,6 +59,8 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
       throw new TypeError('VFX curves must be an object with size, alpha or color; pass e.g. {size: [0, 1, 0]}');
     if (c.size !== undefined) checkCurve(c.size, 'size');
     if (c.alpha !== undefined) checkCurve(c.alpha, 'alpha');
+    if (c.survive !== undefined) checkCurve(c.survive, 'survive');
+    if (c.spacing !== undefined) range(c.spacing, 'spacing', 1, 8);
     if (c.color !== undefined) {
       if (!Array.isArray(c.color) || c.color.length < 2 || c.color.length > MAX_GRADIENT_STOPS)
         throw new TypeError(
@@ -84,21 +86,28 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
       /* wgsl */ `let raw=Particle(particles[at],particles[at+1],particles[cold],particles[cold+1]);
   let age=1.0-clamp(raw.positionLife.w/raw.rotation.z,0.0,1.0);var p=raw;${c.size ? 'p.velocitySize.w=raw.velocitySize.w*sampleCurve(0u,curves.counts.x,age);' : ''}`,
     );
+    // `survive`: the particle's own random number, from its birth angle (uniform over 0..2 pi, so seven turns of it are
+    // uniform over 0..1 and not the angle drawn), against the share still drawn at its age; a retired particle's
+    // triangle collapses to a point, so it costs no fragments.
     return once(
       code,
       output,
       `o.color=vec4f(p.color.rgb${c.color ? '*sampleGradient(curves.counts.z,age)' : ''},p.color.a*${
         c.alpha ? 'sampleCurve(8u,curves.counts.y,age)' : 'clamp(p.positionLife.w/p.rotation.z,0.0,1.0)'
-      }/(grow*grow));`,
+      }/(grow*grow)${
+        c.survive
+          ? ');let share=sampleCurve(24u,curves.counts.w,age);let keep=clamp((share-fract(raw.rotation.x*1.1140846))*50.0/max(share,1e-6),0.0,1.0);o.color.a*=keep;if(keep<=0.0){o.clip=vec4f(0.0,0.0,0.0,1.0);}'
+          : ');'
+      }`,
     );
   },
   create(device, owned) {
     const buffer = device.createBuffer({
-      size: 16 + 24 * 16,
+      size: 16 + 33 * 16,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
     });
     owned.push(buffer);
-    const values = new Float32Array(4 + 96),
+    const values = new Float32Array(4 + 132),
       counts = new Uint32Array(values.buffer, 0, 4);
     return {
       entries: [{ binding: 7, resource: { buffer } }],
@@ -108,11 +117,14 @@ export const curves: NonNullable<VFXFeatures['curves']> = {
         for (const [slot, curve] of [
           [0, c.size],
           [8, c.alpha],
+          [24, c.survive],
         ] as const)
           if (curve) {
-            counts[slot / 8] = curve.length;
+            counts[slot === 24 ? 3 : slot / 8] = curve.length;
             values.set(curve, 4 + slot * 4);
           }
+        // Unset leaves 0, which the shader reads as 1 (even).
+        if (c.spacing !== undefined) values[4 + 128] = c.spacing;
         if (c.color) {
           counts[2] = c.color.length;
           c.color.forEach((s, i) => values.set([s.color[0], s.color[1], s.color[2], s.at], 4 + (16 + i) * 4));

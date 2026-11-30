@@ -165,6 +165,7 @@ interface PlumePoint {
     radius: number;
     bent: boolean;
     level: boolean;
+    broken: boolean;
 }
 
 class Smoke implements EnginePlugin {
@@ -204,6 +205,8 @@ interface SmokeOptions {
     gallery?: SmokeGallery;
     wind?: VFXWind;
     lifetime?: number;
+    ambient?: number;
+    retire?: number;
     rate?: number;
     color?: Vec3;
     opacity?: number;
@@ -289,6 +292,8 @@ interface VFXCurves {
         at: number;
         color: readonly [number, number, number];
     }[];
+    survive?: readonly number[];
+    spacing?: number;
 }
 
 interface VFXDepthCollide {

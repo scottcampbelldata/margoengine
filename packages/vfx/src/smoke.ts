@@ -81,6 +81,51 @@
 // w ~ z^(-1/3), b ~ z; Papanicolaou and List 1988 measured it) and the optical depth across the column, c x b, as
 // z^(-2/3). A puff is a parcel that keeps its soot as it grows, so its own optical depth falls as 1 / size^2; summed
 // over the puffs a sight line crosses that gives the same z^(-2/3) (smoke.test.js "dilution" checks it).
+//
+// Breakup and life (`ambient`, `lifetime`). Dilution alone never ends a column: across it the optical depth falls only
+// as 1 / (|v| b) (puffs a metre of path, rate / |v|, each of optical depth ~ 1 / b^2 over a width ~ b), so a calm 5 MW
+// column took 50 minutes to fade to sight and a 330 MW one never did, and a fixed 60 s life cut every column off flat
+// at the height it reached by then (Fauld fr058). The air's own turbulence ends a plume: its rise finishes where the
+// ambient's dissipation rate of turbulent kinetic energy exceeds the plume's own, which "breaks up" the plume's
+// structure, and from there the ambient eddies spread it (the breakup model: G. A. Briggs, "Plume rise predictions",
+// Lectures on Air Pollution and Environmental Impact Analyses, AMS, 1975, and "Plume rise and buoyancy effects", 1984;
+// J. C. Weil, "Plume rise", Lectures on Air Pollution Modeling, AMS, 1988; as summarised in D. Anfossi et al., "Plume
+// Rise", ch. 6 of Air Quality Modeling vol. I, 2003, https://www.apsi.tech/material/modeling/PlumeRise.pdf, section
+// 2.3.1, whose eq. 39 is Briggs' neutral breakup rise h = 1.2 (F / (U u*^2))^(3/5) (z_s + h)^(2/5)).
+// - The plume's dissipation rate, as for any turbulent flow, scales as its velocity cubed over its eddy size
+//   (Tennekes and Lumley 1972, ch. 1; Van Dop 1992's W^2 / T_p in Anfossi eq. 91): eps_p = c w^3 / b with b the
+//   column's radius, its largest eddies' size. c = 0.8 makes the bent-over plume (b = 0.5 z) break up where Briggs'
+//   eq. 39 has it: there the 2/3 law gives z = 1.82 F / (U c'^2 u*^2) where w = c' u*, which is 1.2^(5/3) F / (U u*^2)
+//   for c' = 1.16, and 2 c w^3 / z = u*^3 / (0.4 z) gives c = 0.4^-1 / (2 x 1.16^3) = 0.8.
+// - The ambient's, in the surface layer of neutral air: eps_a = u*^3 / (k z) with von Karman's k = 0.4 and z the
+//   height above the ground (H. A. Panofsky and J. A. Dutton, Atmospheric Turbulence, Wiley, 1984, ch. 7), here the
+//   rise plus the source radius (a fire on the ground). `ambient` is the air's vertical turbulence sigma_w = 1.25 u*
+//   (Panofsky and Dutton's neutral ratio, which fauld-explosion's boundary layer uses too); by default it follows the
+//   wind U at the source by the log law u* = k U / ln(10 m / 0.05 m), a 10 m wind over grassland. Calm air has none:
+//   on the Beaufort scale, force 0 is the calm in which smoke rises vertically (WMO, Manual on Codes, No. 306).
+// - Past breakup the column stops rising (Briggs: the rise is asymptotic there; the column levels off as in stable air)
+//   and widens by the ambient eddies as a cloud of size b in the inertial range does, by Richardson's law
+//   <r^2> = g eps t^3, so b^(2/3) grows by g^(1/3) eps_a^(1/3) a second (L. F. Richardson, "Atmospheric diffusion shown
+//   on a distance-neighbour graph", Proc. R. Soc. Lond. A 110(756), 709-737, 1926,
+//   https://doi.org/10.1098/rspa.1926.0043; g about 0.5, J. P. L. C. Salazar and L. R. Collins, "Two-particle dispersion
+//   in isotropic turbulent flows", Annu. Rev. Fluid Mech. 41, 405-432, 2009,
+//   https://doi.org/10.1146/annurev.fluid.40.111406.102224), and its puffs churn by the ambient's sigma_w.
+// - A puff lives, by default, until the column's contrast across it falls to 2%, the threshold contrast of sight
+//   (H. Koschmieder, "Theorie der horizontalen Sichtweite", Beitr. Phys. freien Atmos. 12, 1924): {@link smokeLifetime},
+//   at most 3,600 s. The column's optical depth across at age t is its `opacity`'s at the source times
+//   (|v0| / |v|) (b / b0)^(1 - 2 dilution), |v| the puffs' speed along the path (rise and wind).
+//
+// Survivors (`retire`). High up a column the puffs a sight line crosses grow in number as rate x b / |v| (z^(4/3) in
+// the calm plume), each fainter, so the top drew as the mean of many faint puffs, an even haze (Fauld fr057). A real
+// plume's large eddies stay few and dense, with clear air between them and a sharp edge (S. Corrsin and A. L. Kistler,
+// "Free-stream boundaries of turbulent flows", NACA Report 1244, 1955, https://ntrs.nasa.gov/citations/19930092246:
+// the turbulent front is sharp and the flow at the edge intermittent), because eddies pair and merge as they grow
+// (G. L. Brown and A. Roshko, "On density effects and large structure in turbulent mixing layers", J. Fluid Mech.
+// 64(4), 775-816, 1974, https://doi.org/10.1017/S002211207400190X; C. D. Winant and F. K. Browand, "Vortex pairing",
+// J. Fluid Mech. 63(2), 237-255, 1974, https://doi.org/10.1017/S0022112074001121), so the eddies in a stretch of
+// column as long as it is wide stay about as many as fill it once: (2 b x pi b^2) / ((4/3) pi (eddy b)^3) =
+// 1.5 / eddy^3 (12 at eddy 0.5), a model choice. So puffs retire at random past that count (`curves.survive`) and the
+// survivors take the retired puffs' soot: the column's mean optical depth is unchanged, its rise and size curves too.
 import type { EngineKernel } from '@margoengine/core';
 import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
 import { finiteVector } from '@margoengine/math/validate';
@@ -159,17 +204,45 @@ export const SMOKE_FADE_IN = 1;
  * large fires). The column's glow from below radiates this over the convective 0.7 of the release.
  */
 export const RADIANT_FRACTION = 0.3;
+/** von Karman's constant. */
+const KARMAN = 0.4;
+/** sigma_w / u* in neutral air (Panofsky and Dutton 1984). */
+export const SIGMA_W_RATIO = 1.25;
+/** The ground's roughness length under the default `ambient`, metres: grassland. */
+export const SMOKE_ROUGHNESS = 0.05;
+/** c of the plume's dissipation rate c w^3 / b, set so the bent-over plume breaks up at Briggs' neutral rise (module notes). */
+export const BREAKUP_DISSIPATION = 0.8;
+/** Richardson's constant g of <r^2> = g eps t^3 (Salazar and Collins 2009). */
+export const RICHARDSON = 0.5;
+/** The threshold contrast of sight (Koschmieder 1924): a column fainter than this across is gone. */
+export const VISIBLE_CONTRAST = 0.02;
+/** The longest default life, seconds. */
+const LONGEST_LIFE = 3600;
+
+/** The first interval of a 60 s life's 32 samples, seconds: a longer life's samples crowd toward birth to keep it. */
+const FIRST_SAMPLE = 60 / (SAMPLES - 1);
+/**
+ * Where a column's 32 curve samples sit over a `lifetime`-second life (`overLife.spacing`, `curves.spacing`): sample k
+ * at normalized life (k / 31)^spacing, with the first interval a 60 s life's 1.94 s, so a long life resolves its young
+ * column as a minute's life did; 1 (even) at 60 s or less. A 3,600 s life's even samples were 116 s apart, and the
+ * column's first minute, its rise, width and fade, came from one straight segment (KB-VFX-SMOKELIFE1).
+ */
+export function smokeSpacing(lifetime: number): number {
+  return Math.min(8, Math.max(1, Math.log(lifetime / FIRST_SAMPLE) / Math.log(SAMPLES - 1)));
+}
 
 /**
- * A puff's opacity over its normalized life: full after {@link SMOKE_FADE_IN} seconds whatever the lifetime (within the
- * 32 samples' spacing: a long life starts part-opaque, with the fade's mean opacity over its first sample), then
- * the column's old shape (full to 0.4 of the life, 0.85 at 0.6, 0.5 at 0.8, gone at the end), 32 samples.
+ * A puff's opacity over its normalized life, 32 samples at the {@link smokeSpacing} of the life: full after
+ * {@link SMOKE_FADE_IN} seconds whatever the lifetime (within the first sample's interval: a life past 31 s starts
+ * part-opaque, with the fade's mean opacity over that interval), then the column's old shape (full to 0.4 of the
+ * life, 0.85 at 0.6, 0.5 at 0.8, gone at the end).
  */
 export function smokeAlphaCurve(lifetime: number): number[] {
   const out: number[] = [],
-    tail = [1, 1, 1, 0.85, 0.5, 0];
+    tail = [1, 1, 1, 0.85, 0.5, 0],
+    spacing = smokeSpacing(lifetime);
   for (let k = 0; k < SAMPLES; k++) {
-    const u = k / (SAMPLES - 1),
+    const u = (k / (SAMPLES - 1)) ** spacing,
       x = u * 5,
       i = Math.min(4, Math.floor(x)),
       shape = tail[i]! + (tail[i + 1]! - tail[i]!) * (x - i);
@@ -177,7 +250,7 @@ export function smokeAlphaCurve(lifetime: number): number[] {
   }
   // The first interval of a long life is wider than the fade: its start takes the value whose straight line to the
   // next sample has the fade's mean opacity there (1 - F / spacing), so a puff is not hidden for a whole sample.
-  out[0] = Math.max(0, 1 - SMOKE_FADE_IN / (lifetime / (SAMPLES - 1)));
+  out[0] = Math.max(0, 1 - SMOKE_FADE_IN / (lifetime * (1 / (SAMPLES - 1)) ** spacing));
   return out;
 }
 
@@ -229,39 +302,25 @@ export interface PlumePoint {
   radius: number;
   /** True where the bent-over plume (the wind's) is the lower one. */
   bent: boolean;
-  /** True where the column has reached its final rise in stable air. */
+  /** True where the column has stopped rising: its final rise in stable air, or past breakup. */
   level: boolean;
+  /** True past breakup, where the ambient's turbulence has taken over from the plume's own ({@link plumeRise} `ambient`). */
+  broken: boolean;
 }
 
-/**
- * The smoke column `seconds` after a puff left the source: the lower of the calm plume of MTT 1956 and the bent-over
- * plume of Briggs 1969, capped at Briggs' final rise in stable air (see the module notes), with its radius.
- * @param flux Buoyancy flux, m^4/s^3 ({@link buoyancyFlux}), 0 or more.
- * @param wind Wind speed, m/s, 0 or more (0 is calm: no bending).
- * @param radius Source radius, metres, above 0.
- * @param stability Air stability s, 1/s^2, 0 or more ({@link airStability}); 0 is neutral (no ceiling). Default 0.
- */
-export function plumeRise(
-  seconds: number,
-  flux: number,
-  wind: number,
-  radius: number,
-  stability = 0,
-  out?: PlumePoint,
-): PlumePoint {
+/** The rise of a plume no ambient turbulence breaks up (calm or bent over, whichever is lower), into `p`. */
+function riseOf(seconds: number, flux: number, wind: number, radius: number, p: PlumePoint): PlumePoint {
   const a = PLUME_ENTRAINMENT,
     W = Math.cbrt((25 * flux) / (48 * a * a)),
     z0 = radius / (1.2 * a),
     t = Math.max(0, seconds),
     Z = t > 0 ? ((4 / 3) * W * t + z0 ** (4 / 3)) ** 0.75 : z0,
     calm = Z - z0,
-    calmSpeed = W / Math.cbrt(Z),
-    p = out ?? { rise: 0, speed: 0, radius: 0, bent: false, level: false };
+    calmSpeed = W / Math.cbrt(Z);
   p.rise = calm;
   p.speed = calmSpeed;
   p.radius = 1.2 * a * Z;
   p.bent = false;
-  p.level = false;
   if (wind > 1e-6) {
     // The bent-over plume from its own virtual origin: the 2/3 law's radius gamma z is r0 a time tv before the
     // source, so the column leaves the source at its width and at a finite speed.
@@ -278,6 +337,75 @@ export function plumeRise(
       p.bent = true;
     }
   }
+  return p;
+}
+
+/** The ambient's dissipation rate at `height` metres over the ground for a vertical turbulence `ambient` (module notes). */
+const ambientDissipation = (ambient: number, height: number): number =>
+  (ambient / SIGMA_W_RATIO) ** 3 / (KARMAN * Math.max(height, 1e-3));
+
+/**
+ * The age, seconds, at which the plume's own dissipation rate falls below the ambient's ({@link plumeRise} `ambient`):
+ * Infinity without ambient turbulence or past 100,000 s. The ratio of the two only falls as the plume rises.
+ */
+export function breakupAge(flux: number, wind: number, radius: number, ambient: number): number {
+  if (!(ambient > 0) || !(flux > 0)) return Infinity;
+  const p: PlumePoint = { rise: 0, speed: 0, radius: 0, bent: false, level: false, broken: false },
+    over = (t: number): boolean => {
+      riseOf(t, flux, wind, radius, p);
+      return (BREAKUP_DISSIPATION * p.speed ** 3) / p.radius < ambientDissipation(ambient, p.rise + radius);
+    };
+  if (over(0)) return 0;
+  let lo = 0,
+    hi = 1;
+  while (!over(hi)) {
+    lo = hi;
+    hi *= 2;
+    if (hi > 1e5) return Infinity;
+  }
+  for (let i = 0; i < 48; i++) {
+    const mid = (lo + hi) / 2;
+    if (over(mid)) hi = mid;
+    else lo = mid;
+  }
+  return hi;
+}
+
+/**
+ * The smoke column `seconds` after a puff left the source: the lower of the calm plume of MTT 1956 and the bent-over
+ * plume of Briggs 1969, ending at breakup where the air's own turbulence takes over and capped at Briggs' final rise in
+ * stable air (see the module notes), with its radius.
+ * @param flux Buoyancy flux, m^4/s^3 ({@link buoyancyFlux}), 0 or more.
+ * @param wind Wind speed, m/s, 0 or more (0 is calm: no bending).
+ * @param radius Source radius, metres, above 0.
+ * @param stability Air stability s, 1/s^2, 0 or more ({@link airStability}); 0 is neutral (no ceiling). Default 0.
+ * @param ambient The air's vertical turbulence sigma_w, m/s, 0 or more ({@link windTurbulence}): past breakup the
+ * column stops rising and widens by Richardson's law. Default 0 (no breakup).
+ * @param breakup The breakup age when the caller has it ({@link breakupAge}); computed when omitted.
+ */
+export function plumeRise(
+  seconds: number,
+  flux: number,
+  wind: number,
+  radius: number,
+  stability = 0,
+  out?: PlumePoint,
+  ambient = 0,
+  breakup = breakupAge(flux, wind, radius, ambient),
+): PlumePoint {
+  const p = out ?? { rise: 0, speed: 0, radius: 0, bent: false, level: false, broken: false };
+  p.level = false;
+  p.broken = false;
+  const t = Math.max(0, seconds);
+  if (t > breakup) {
+    // Past breakup: the rise it reached, no rise speed, and a width the ambient's eddies grow (Richardson).
+    riseOf(breakup, flux, wind, radius, p);
+    const eps = ambientDissipation(ambient, p.rise + radius);
+    p.radius = (p.radius ** (2 / 3) + Math.cbrt(RICHARDSON * eps) * (t - breakup)) ** 1.5;
+    p.speed = 0;
+    p.level = true;
+    p.broken = true;
+  } else riseOf(t, flux, wind, radius, p);
   if (stability > 0) {
     const ceiling =
       wind > 1e-6
@@ -294,6 +422,55 @@ export function plumeRise(
     }
   }
   return p;
+}
+
+/**
+ * The ambient turbulence sigma_w, m/s, that a wind of `wind` m/s at 10 m over ground of roughness `roughness` metres
+ * gives in neutral air: 1.25 u* with u* = 0.4 U / ln(10 / z0) (Panofsky and Dutton 1984). 0 in calm air.
+ */
+export function windTurbulence(wind: number, roughness = SMOKE_ROUGHNESS): number {
+  return wind > 0 ? (SIGMA_W_RATIO * KARMAN * wind) / Math.log(10 / roughness) : 0;
+}
+
+/** {@link smokeLifetime}'s settings beyond the plume's. */
+export interface SmokeLifetimeOptions {
+  /** Air stability s, 1/s^2 ({@link airStability}). Default 0. */
+  stability?: number;
+  /** The share of a puff's thinning kept, 0..1 ({@link SmokeOptions.dilution}). Default 1. */
+  dilution?: number;
+  /** The air's vertical turbulence sigma_w, m/s. Default {@link windTurbulence} of the wind. */
+  ambient?: number;
+}
+
+/**
+ * The age, seconds, at which a column's contrast across it falls to {@link VISIBLE_CONTRAST} (see the module notes), at
+ * most 3,600 and at least {@link SMOKE_FADE_IN}: the default `lifetime` of {@link Smoke} under open sky. The column's
+ * optical depth at age t is its source opacity's times (|v0| / |v|) (b / b0)^(1 - 2 dilution), |v| = hypot(rise
+ * speed, wind), checked each second.
+ * @param opacity The column's opacity at the source, 0..1 ({@link SmokeOptions.opacity}).
+ * @example smokeLifetime(buoyancyFlux(5e6), 3, 2, 0.5); // a house fire's column in a 3 m/s wind, in seconds
+ */
+export function smokeLifetime(
+  flux: number,
+  wind: number,
+  radius: number,
+  opacity: number,
+  options: SmokeLifetimeOptions = {},
+): number {
+  const { stability = 0, dilution = 1, ambient = windTurbulence(wind) } = options;
+  if (!(opacity > 0)) return SMOKE_FADE_IN;
+  const tau = opacity >= 1 ? Infinity : -Math.log(1 - opacity),
+    end = -Math.log(1 - VISIBLE_CONTRAST),
+    breakup = breakupAge(flux, wind, radius, ambient),
+    p = plumeRise(0, flux, wind, radius, stability, undefined, ambient, breakup),
+    v0 = Math.hypot(p.speed, wind),
+    b0 = p.radius;
+  for (let t = 1; t <= LONGEST_LIFE; t++) {
+    plumeRise(t, flux, wind, radius, stability, p, ambient, breakup);
+    const v = Math.hypot(p.speed, wind);
+    if (v > 0 && tau * (v0 / v) * (p.radius / b0) ** (1 - 2 * dilution) <= end) return Math.max(SMOKE_FADE_IN, t);
+  }
+  return LONGEST_LIFE;
 }
 
 /**
@@ -452,8 +629,28 @@ export interface SmokeOptions {
    * here overrides the weather (the rule of `Fire`).
    */
   wind?: VFXWind;
-  /** Seconds a puff lives: the column's height is its rise at this age. Above 0, at most 3,600. Read at attach. Default 60. */
+  /**
+   * Seconds a puff lives: the column's height is its rise at this age. Above 0, at most 3,600. Read at attach. Default:
+   * the age at which the column's contrast across it falls to 2% ({@link smokeLifetime} of the attach-time heat, wind,
+   * radius, opacity, stability, dilution and `ambient`), so a column ends where it fades from sight, not flat at a
+   * fixed age; 60 under a `ceiling`. The puff slots are `rate x lifetime`: a calm column that never fades lives
+   * 3,600 s, 72,000 slots at the default rate (`docs/limits.md`).
+   */
   lifetime?: number;
+  /**
+   * The air's own vertical turbulence sigma_w, m/s, 0 to 100: where the plume's own dissipation rate falls below the
+   * air's, the column breaks up, stops rising and widens by the air's eddies, its puffs churned at sigma_w (Briggs 1975;
+   * see {@link plumeRise}). Read every frame (the default `lifetime` reads it at attach). Default: the wind's in neutral
+   * air over grassland ({@link windTurbulence}), 0 in calm air, where a column rises straight on (Beaufort force 0).
+   */
+  ambient?: number;
+  /**
+   * The share of the plume's eddy merging kept, 0..1: 1 retires puffs at random as the column grows, so a stretch of
+   * column as long as it is wide holds about as many as fill it (1.5 / eddy^3), and the survivors carry the retired
+   * puffs' soot, so high up it draws as a few dense lumps with clear air between them instead of an even haze; 0 keeps
+   * every puff. Read every frame. Default 1.
+   */
+  retire?: number;
   /** Puffs born a second, above 0 (at most the capacity, `rate x lifetime`, that attach made). Default 20. */
   rate?: number;
   /** Smoke colour, linear RGB 0..1. Default [0.3, 0.29, 0.28] (wood smoke grey). */
@@ -488,7 +685,7 @@ export interface SmokeOptions {
   turbulence?: number;
   /**
    * Fill the column before the first frame: true to its full height (simulated in steps of 0.1 s, or a 600th of a long
-   * life), or a number of seconds the source has been burning, 0 to `lifetime`, for a column that has only grown that far
+   * life, at most 0.25 s and at least a 10,000th of it; {@link prewarmSchedule}), or a number of seconds the source has been burning, 0 to `lifetime`, for a column that has only grown that far
    * (a still or a seek partway up its rise). Read at attach. Default true.
    */
   prewarm?: boolean | number;
@@ -553,6 +750,17 @@ const unit = (v: number, label: string, min: number, max: number, open = false):
   return v;
 };
 
+/**
+ * The prewarm of a column `lifetime` seconds long: the seconds burned (all of the life for `true`) in steps of 0.1 s, or
+ * a 600th of a long prewarm, at most 0.25 s so the still-air drag of 4 a second, stepped explicitly, stays stable
+ * (dt x 4 at most 1), and at least a 10,000th of it, the schedule's limit. The 600th alone gave 1 to 6 s steps past a
+ * 600 s life, which the schedule refuses (over 1 s) and the drag overshoots (KB-VFX-SMOKELIFE1).
+ */
+export function prewarmSchedule(prewarm: boolean | number | undefined, lifetime: number): { prewarm: number; step: number } {
+  const seconds = typeof prewarm === 'number' ? Math.min(prewarm, lifetime) : lifetime;
+  return { prewarm: seconds, step: Math.max(seconds / 10000, Math.min(0.25, Math.max(0.1, seconds / 600))) };
+}
+
 let nextId = 0;
 
 /**
@@ -584,8 +792,11 @@ export class Smoke implements EnginePlugin {
   /** The life's fade ({@link smokeAlphaCurve}) and the curve drawn: the fade times each age's dilution. */
   private readonly fade: number[];
   private readonly alpha: number[];
-  private readonly point: PlumePoint = { rise: 0, speed: 0, radius: 0, bent: false, level: false };
-  private readonly key = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
+  /** The share of puffs still drawn over life (`curves.survive`), and a puff's opacity at birth. */
+  private readonly survive: number[] = new Array(SAMPLES).fill(1);
+  private born = 0;
+  private readonly point: PlumePoint = { rise: 0, speed: 0, radius: 0, bent: false, level: false, broken: false };
+  private readonly key = [NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN, NaN];
   private readonly velocity: [number, number, number] = [0, 0, 0];
   private readonly extent: [number, number, number] = [0, 0, 0];
   private readonly rgba: [number, number, number, number] = [0, 0, 0, 0];
@@ -615,7 +826,22 @@ export class Smoke implements EnginePlugin {
             arrive: { op: 'const', value: 0 },
             push: [0, 0, 0],
           };
-    this.lifetime = unit(options.lifetime ?? 60, 'lifetime', 0, 3600, true);
+    this.lifetime = unit(
+      options.lifetime ??
+        (options.ceiling !== undefined
+          ? 60
+          : smokeLifetime(
+              buoyancyFlux(this.heat(), options.airTemperature),
+              this.wind(),
+              this.radius(),
+              options.opacity ?? 0.5,
+              { stability: options.stability ?? 0, dilution: options.dilution ?? 1, ambient: this.ambient() },
+            )),
+      'lifetime',
+      0,
+      3600,
+      true,
+    );
     this.fade = smokeAlphaCurve(this.lifetime);
     this.alpha = [...this.fade];
     if (
@@ -650,7 +876,7 @@ export class Smoke implements EnginePlugin {
       angularVelocity: 0.05,
       ...(options.wind ? { wind: options.wind } : {}),
       ...(options.texture ? { texture: options.texture } : {}),
-      curves: { alpha: this.alpha },
+      curves: { alpha: this.alpha, survive: this.survive, spacing: smokeSpacing(this.lifetime) },
       // Fine lumps on each puff's soft edge, the clouds' band-limited noise (KB-VFX-SMOKEROD1, part 3).
       detail: unit(options.detail ?? 0.6, 'detail', 0, 1),
       // The churn is a wobble about the rise, not a drift: a puff's rise speed relaxes toward the column's with the
@@ -663,17 +889,11 @@ export class Smoke implements EnginePlugin {
         follow: STILL_AIR_DRAG,
         turbulence: this.churn,
         frequency: this.eddies,
+        spacing: smokeSpacing(this.lifetime),
       },
       lit: this.lit,
       ...(options.depth ? { softness: 1, depth: options.depth } : {}),
-      ...((options.prewarm ?? true)
-        ? {
-            schedule: {
-              prewarm: typeof options.prewarm === 'number' ? Math.min(options.prewarm, this.lifetime) : this.lifetime,
-              step: Math.max(0.1, this.lifetime / 600),
-            },
-          }
-        : {}),
+      ...((options.prewarm ?? true) ? { schedule: prewarmSchedule(options.prewarm, this.lifetime) } : {}),
       // A roof stops a puff dead (no bounce) and the jet under it carries it out.
       ...(this.roof ? { obstacles: [this.roof.box, ...(this.roof.walls ?? [])], bounce: 0 } : {}),
       nodes: {
@@ -720,6 +940,10 @@ export class Smoke implements EnginePlugin {
   private radius(): number {
     return this.options.radius ?? (this.options.fire ? 0.3 : 2);
   }
+  /** The air's vertical turbulence, m/s (see {@link SmokeOptions.ambient}). */
+  private ambient(): number {
+    return this.options.ambient ?? windTurbulence(this.wind());
+  }
   /** A puff's width as a share of the column's (see {@link SmokeOptions.eddy}). */
   private eddy(): number {
     return this.options.eddy ?? DEFAULT_EDDY;
@@ -762,13 +986,15 @@ export class Smoke implements EnginePlugin {
     unit(o.rate ?? 20, 'rate', 0, 100000, true);
     unit(o.turbulence ?? 1, 'turbulence', 0, 1000);
     unit(o.dilution ?? 1, 'dilution', 0, 1);
+    unit(o.retire ?? 1, 'retire', 0, 1);
+    unit(this.ambient(), 'ambient', 0, 100);
     const opacity = unit(o.opacity ?? 0.5, 'opacity', 0, 1),
       eddy = unit(this.eddy(), 'eddy', 0.05, 1),
       color = o.color ?? [0.3, 0.29, 0.28];
     finiteVector(color, 3, 'Smoke color');
     for (let i = 0; i < 3; i++) this.rgba[i] = unit(color[i], 'color channel', 0, 1);
     // The smoke of a full-width puff on eddy^2 of its area: optical depth 1 / eddy^2 times a full-width puff's.
-    this.rgba[3] = opacity >= 1 ? 1 : 1 - Math.pow(1 - opacity, 1 / (eddy * eddy));
+    this.born = opacity >= 1 ? 1 : 1 - Math.pow(1 - opacity, 1 / (eddy * eddy));
     // Born within (1 - eddy) of the source radius, so a puff's edge reaches the column's radius and no further; the
     // births spread with the column (overLife expand), in a gallery along it too, so the layer leaves both ways.
     this.extent[0] = this.extent[2] = radius * (1 - eddy);
@@ -865,8 +1091,16 @@ export class Smoke implements EnginePlugin {
       headroom = o.ceiling === undefined ? Infinity : o.ceiling - this.at[1],
       half = this.halfWidth(),
       dilution = o.dilution ?? 1,
+      ambient = this.ambient(),
+      retire = o.retire ?? 1,
+      rate = o.rate ?? 20,
+      eddy = this.eddy(),
       key = this.key;
     if (
+      key[9] === ambient &&
+      key[10] === retire &&
+      key[11] === rate &&
+      key[12] === eddy &&
       key[0] === flux &&
       key[1] === wind &&
       key[2] === radius &&
@@ -874,11 +1108,15 @@ export class Smoke implements EnginePlugin {
       key[4] === this.lifetime &&
       key[5] === headroom &&
       key[6] === half &&
-      key[7] === this.rgba[3] &&
+      key[7] === this.born &&
       key[8] === dilution
     )
       return;
-    key[7] = this.rgba[3];
+    key[9] = ambient;
+    key[10] = retire;
+    key[11] = rate;
+    key[12] = eddy;
+    key[7] = this.born;
     key[8] = dilution;
     key[5] = headroom;
     key[6] = half;
@@ -892,23 +1130,47 @@ export class Smoke implements EnginePlugin {
     const p = this.point,
       w0 = plumeRise(0, flux, 0, radius, 0, p).speed;
     this.velocity[1] = w0;
-    const roof = headroom === Infinity ? undefined : underRoof(headroom, radius, half);
+    const roof = headroom === Infinity ? undefined : underRoof(headroom, radius, half),
+      breakup = roof ? Infinity : breakupAge(flux, wind, radius, ambient),
+      spacing = smokeSpacing(this.lifetime),
+      // Puffs that fill a stretch of column as long as it is wide (see the module notes).
+      fill = 1.5 / (eddy * eddy * eddy);
     for (let k = 0; k < SAMPLES; k++) {
-      plumeRise((k / (SAMPLES - 1)) * this.lifetime, flux, wind, radius, stability, p);
+      plumeRise((k / (SAMPLES - 1)) ** spacing * this.lifetime, flux, wind, radius, stability, p, ambient, breakup);
       // From the roof on the speed curve holds still: its changes add to a puff's velocity, and one that went on
       // slowing would pull the puffs the roof stopped back down.
       const stopped = roof !== undefined && k > 0 && p.rise >= roof.rise;
       this.speed[k] = stopped ? this.speed[k - 1]! : w0 > 0 ? Math.min(1000, p.speed / w0) : 0;
       this.size[k] = Math.min(1000, (roof ? Math.min(p.radius, roof.radius) : p.radius) / radius);
-      this.churn[k] = this.speed[k]!;
+      // Past breakup the air's eddies churn the puffs at its sigma_w, in place of the plume's own 0.24 w.
+      this.churn[k] = p.broken
+        ? w0 > 0
+          ? Math.min(1000, ambient / (PLUME_TURBULENCE * w0))
+          : 0
+        : this.speed[k]!;
       this.eddies[k] = Math.min(1000, 1 / Math.max(this.size[k]!, 1e-3));
+      // The share still drawn: the filling count over the puffs a column width of path holds, rate x 2 b / |v|, never
+      // rising with age (a retired puff stays retired). Under a roof the layer keeps every puff.
+      // Puffs that do not move along the path (a calm layer levelled off) hold the share they had.
+      const along = Math.hypot(p.speed, wind),
+        before = k > 0 ? this.survive[k - 1]! : 1,
+        share =
+          roof || retire <= 0 ? 1 : along > 0 ? Math.min(1, (fill * along) / (rate * 2 * this.size[k]! * radius)) ** retire : before;
+      this.survive[k] = Math.min(before, share);
     }
-    // A puff keeps its soot as it grows (dilutedOpacity): the life's fade times its opacity at that size over its
-    // opacity at birth, which the colour's alpha carries.
-    const born = this.rgba[3];
-    for (let k = 0; k < SAMPLES; k++)
-      this.alpha[k] =
-        this.fade[k]! * (born > 0 && born < 1 ? dilutedOpacity(born, this.size[k]! / this.size[0]!, dilution) / born : 1);
+    // A puff keeps its soot as it grows (dilutedOpacity), and a survivor takes the retired puffs' too: its optical
+    // depth is the birth's times size^(-2 dilution) / survive. The colour's alpha carries the most opaque age (the
+    // birth's unless survivors grow darker), the curve the life's fade times each age's opacity over that.
+    const born = this.born;
+    let peak = born;
+    for (let k = 0; k < SAMPLES; k++) {
+      const depth = Math.pow(this.size[k]! / this.size[0]!, -2 * dilution) / this.survive[k]!,
+        opacity = born >= 1 ? 1 : 1 - Math.pow(1 - born, depth);
+      this.alpha[k] = opacity;
+      peak = Math.max(peak, this.fade[k]! * opacity);
+    }
+    this.rgba[3] = peak;
+    for (let k = 0; k < SAMPLES; k++) this.alpha[k] = peak > 0 ? Math.min(1, this.fade[k]! * (this.alpha[k]! / peak)) : 0;
   }
   /**
    * The column now: rise, speed and radius at a puff age of `seconds` for the wind it follows this frame. Under a
@@ -916,7 +1178,15 @@ export class Smoke implements EnginePlugin {
    */
   column(seconds: number): PlumePoint {
     const o = this.options,
-      p = plumeRise(seconds, buoyancyFlux(this.heat(), o.airTemperature), this.wind(), this.radius(), o.stability ?? 0);
+      p = plumeRise(
+        seconds,
+        buoyancyFlux(this.heat(), o.airTemperature),
+        this.wind(),
+        this.radius(),
+        o.stability ?? 0,
+        undefined,
+        o.ceiling === undefined ? this.ambient() : 0,
+      );
     if (o.ceiling !== undefined) {
       const roof = underRoof(o.ceiling - this.at[1], this.radius(), this.halfWidth());
       if (p.rise >= roof.rise) {

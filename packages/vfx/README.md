@@ -64,16 +64,23 @@ debris.burst(24);
 particles with a 2 x 2 atlas at 1x and 4x MSAA and checks each one's centre and four points near its corners against
 the frame it must show (the shader's hash of its birth angle for `'random'`, its age quarter for `'lifetime'`).
 
-`curves: {size, alpha, color}` shapes each particle over its life (birth 0, death 1):
+`curves: {size, alpha, color, survive}` shapes each particle over its life (birth 0, death 1):
 
 - `size: [0, 1, 0.5]`: 2 to 32 multipliers of `size` (each 0..1), evenly spaced over the life and interpolated
   linearly. The curve can only shrink a particle, never grow it past `size`, so culling stays exact.
 - `alpha: [0, 1, 1, 0]`: 2 to 32 opacities (each 0..1); replaces the default fade-out, so end with 0 to fade away.
 - `color: [{at: 0, color: [1, 1, 1]}, {at: 1, color: [1, 0.2, 0]}]`: 2 to 8 stops ascending by `at`, linear RGB 0..16,
   multiplying the particle `color` (use `color: [1, 1, 1, 1]` to draw the gradient as it is).
+- `survive: [1, 1, 0.3]`: 2 to 32 shares (each 0..1) of the particles still drawn at that age. Each particle draws a
+  fixed random number at birth (from its birth angle) and fades out, over the top 0.02 of the share, once the curve falls
+  below it, so a falling curve retires particles one by one at random; a retired particle's triangle collapses to a
+  point and costs no fragments. Pass a curve that does not rise (a higher later sample brings back particles a lower
+  one retired). `Smoke` uses it so the eddies in a stretch of column stay as few as fill it (KB-VFX-SMOKEHAZE1).
+- `spacing: 2`: 1..8 (default 1, even), where the samples of `size`, `alpha` and `survive` sit over the life: sample
+  k of n at (k / (n - 1))^spacing, crowded toward birth above 1. The colour stops keep their `at`.
 
 Set at least one; a curve left out keeps the stock size or fade. Which curves are set is read at attach, their numbers
-every frame. The shader samples them in the billboard stage only (one 400-byte uniform), so the simulation is unchanged.
+every frame. The shader samples them in the billboard stage only (one 544-byte uniform), so the simulation is unchanged.
 
 `emitter` says where births start and which way they fly; `speed` (world units per second, -1000..1000, default 0,
 negative flies inward) pushes along the shape's direction, on top of `velocity` and `spread`; `position` and
@@ -799,7 +806,10 @@ that rides on the flow, as a plume's turbulence falls with its rise speed and it
 the launch the noise is sampled at the particle's offset from the emitter times the frequency, along it at the phase
 the particle has crossed (the frequency integrated over the distance `speed` carried it), and in time at the slice it
 was born into plus that phase, so it meets eddies at their own spacing and they change only as it crosses them (an
-eddy turns over in about the time a particle takes to cross it); particles of one age stray together. The spin is applied where the angle is drawn: the drawn
+eddy turns over in about the time a particle takes to cross it); particles of one age stray together. `spacing`
+(1..8, default 1) sets where every curve's samples sit over the life: sample k of n at (k / (n - 1))^spacing, so above
+1 they crowd toward birth, where a power law such as a plume's rise changes fastest (`Smoke` sets it from its life,
+`smokeSpacing`). The spin is applied where the angle is drawn: the drawn
 angle is birth angle + angular velocity x age + initial life x the spin curve's integral over the life lived, and the
 stored birth angle never moves, so ribbons, random atlas frames and mesh tumble axes stay with their particle.
 
@@ -1230,16 +1240,43 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   stray about their own width and puffs of one height stray together: the column meanders and its top is ragged, and
   the rms spread of the puffs stays the plume law's width (a top-hat's half radius) at every height
   (`smoke.test.js` KB-VFX-SMOKEMEANDER1). `turbulence` scales it; 0 is a smooth column.
+- Breakup, life and survivors (KB-VFX-SMOKELIFE1, KB-VFX-SMOKEHAZE1). Dilution alone never ends a column (its optical
+  depth across falls only as 1 / (|v| b)), and a fixed 60 s life cut every column off flat. The air's own turbulence
+  ends a plume: its rise finishes where the air's dissipation rate u*^3 / (0.4 z) (neutral surface layer, Panofsky and
+  Dutton 1984) exceeds the plume's 0.8 w^3 / b (the breakup model of Briggs 1975, its constant set so a bent-over plume
+  breaks up at Briggs' neutral rise, eq. 39 of Anfossi et al. 2003, within 1% at 3 to 8 m/s), and from there the
+  column stops rising, widens by Richardson's law (b^(2/3) grows by (0.5 eps)^(1/3) a second; Richardson 1926,
+  Salazar and Collins 2009) and its puffs churn at the air's sigma_w. `ambient` is that sigma_w = 1.25 u*; by default
+  `windTurbulence(U)`, u* = 0.4 U / ln(10 m / 0.05 m) (a 10 m wind over grassland), 0 in calm air, where smoke rises
+  vertically (Beaufort force 0). A puff then lives, by default, until the column's contrast across it falls to 2%, the
+  threshold of sight (Koschmieder 1924): `smokeLifetime(F, U, r, opacity)`, 2,990 s for a calm 5 MW fire and an hour
+  for a column that never fades, so the column ends where it fades from sight. High up, the puffs a sight line crosses
+  grow as rate x b / |v|, which drew an even haze; a real plume's large eddies merge and stay few, dense and sharp-edged
+  (Brown and Roshko 1974, Winant and Browand 1974, Corrsin and Kistler 1955). So puffs retire at random (`curves`
+  `survive`) once a column-width stretch of path holds more than fill it once, 1.5 / eddy^3 (12 at eddy 0.5), and the
+  survivors carry the retired puffs' soot: the column's mean optical depth, rise and width are unchanged (`retire`,
+  default 1; 0 keeps every puff).
+
+  ```js
+  import {smokeLifetime, breakupAge, buoyancyFlux, windTurbulence} from 'margoengine/vfx/smoke';
+  const F = buoyancyFlux(5e6);
+  console.log(smokeLifetime(F, 0, 2, 0.5)); // 2990: a calm house fire's column fades from sight after 50 minutes
+  console.log(breakupAge(F, 5, 2, windTurbulence(5)).toFixed(0)); // its rise ends this many seconds up in a 5 m/s wind
+  ```
 - Wind: a `wind` of its own (`[x, z]` m/s or a field) overrides the weather; without one, a `WeatherDrive` in the scene
   writes the weather's wind on the puffs and the column bends with it, the rule of `Fire`. `fire`: stand the column on
   a `Fire` (`Smoke.attach(engine, {fire})`): it takes the flames' position and their wind, 20 kW and a 0.3 m source by
   default (a wood hearth).
 - Options, read every frame: `position`, `heat` (default 5 MW), `radius` (2 m), `airTemperature` (288.15 K),
-  `stability` (0, neutral), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5, the
+  `stability` (0, neutral), `ambient` (the air's own vertical turbulence sigma_w, m/s, 0..100; default the wind's,
+  see Breakup below), `wind`, `rate` (20 puffs/s), `color` (linear [0.3, 0.29, 0.28]), `opacity` (0.5, the
   column's as one full-width puff would draw it), `eddy` (0.5, a puff's share of the column's width, 0.05..1),
   `dilution` (1, how much a puff thins as it grows, 0..1),
-  `turbulence` (1: the churn as a share of a plume's measured turbulence, see Meanders below), `glow` (1: the fire's glow from below, see next). Read at attach: `lifetime`
-  (60 s: the column is a puff's rise at that age; the capacity is rate x lifetime), `prewarm` (true, in steps of 0.1 s
+  `turbulence` (1: the churn as a share of a plume's measured turbulence, see Meanders below), `retire` (1: the
+  share of the plume's eddy merging kept, 0..1, see Breakup below), `glow` (1: the fire's glow from below, see next).
+  Read at attach: `lifetime` (default the age at which the column fades to 2% contrast across it, `smokeLifetime`, at
+  most 3,600 s; 60 s under a `ceiling`: the column is a puff's rise at that age; the capacity is rate x lifetime),
+  `prewarm` (true, in steps of 0.1 s
   or a 600th of a long life), `texture` (a puff sprite; default a soft disc), `detail` (0.6: fine lumps on each
   puff's soft edge, `@margoengine/vfx/detail`; 0 for plain discs), `lights`,
   `shadows` and `depth` (puffs fade 1 m before surfaces). `setHeat`, `setWind`, `setFog`, `refill` (empty the column

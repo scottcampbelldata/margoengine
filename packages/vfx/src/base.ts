@@ -522,6 +522,19 @@ export interface VFXCurves {
   alpha?: readonly number[];
   /** 2 to 8 stops ascending by `at` (0..1) with a linear RGB `color` (each 0..16) that multiplies the particle `color`: pass `color: [1, 1, 1, 1]` to draw the gradient as it is. */
   color?: readonly { at: number; color: readonly [number, number, number] }[];
+  /**
+   * 2 to 32 shares, each 0..1, evenly spaced over the life: the share of the particles still drawn at that age. Each
+   * particle draws a fixed random number at its birth (from its birth angle) and fades out, over 0.02 of the share, once
+   * the curve falls below it, so a curve that falls retires particles one by one at random; a rising curve brings none
+   * back that a lower sample retired earlier (pass a curve that does not rise). Retired particles are not rasterised.
+   * Default: all drawn.
+   */
+  survive?: readonly number[];
+  /**
+   * Where the samples of `size`, `alpha` and `survive` sit over the life, 1..8: sample k of n at normalized life
+   * (k / (n - 1))^spacing, crowding them toward birth above 1 (the colour stops keep their `at`). Default 1 (even).
+   */
+  spacing?: number;
 }
 /**
  * An emitter shape. Births start at `position` (plus `emissionExtent`) offset by the shape and move along the shape's

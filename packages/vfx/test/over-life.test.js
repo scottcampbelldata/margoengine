@@ -178,3 +178,33 @@ test('overLife turbulence and frequency scale the curl churn over life, along th
   assert.ok(strength.simulation.includes('return curl*f.physics.x*lifeValue(4u,churnAge);'));
   assert.ok(strength.simulation.includes('let q=p*frequency+f.emitterTime.w*0.3;'));
 });
+
+// KB-VFX-SMOKELIFE1: a 3,600 s smoke life's 32 even samples were 116 s apart, so a minute-old puff took its whole speed
+// and size from one straight segment (Fauld fr058's white columns stood as smooth tubes). `spacing` crowds them toward
+// birth: sample k at (k / (n - 1))^spacing of the life.
+test('overLife spacing crowds the samples toward birth: the uniform carries it, every lookup and integral follows it (KB-VFX-SMOKELIFE1)', () => {
+  for (const bad of [0.5, 9, '2']) assert.throws(() => new VFX({ overLife: { size: [1, 2], spacing: bad } }, { overLife }), /spacing/);
+  const run = (value) => {
+    const h = optionalGPU();
+    h.engine.stats = { drawCalls: 0 };
+    const effect = new VFX({ capacity: 16, velocity: [0, 3, 0], overLife: value }, { overLife });
+    h.engine.use(effect);
+    h.frame();
+    const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
+      curve = h.resources.find((r) => r.size === 800);
+    const out = { simulation, values: new Float32Array(curve.data.slice(0)) };
+    effect.dispose();
+    h.cleanup();
+    return out;
+  };
+  assert.equal(run({ size: [1, 2] }).values[7], 0, 'unset: 0, read as even');
+  const warped = run({ speed: [1, 0.5], frequency: [1, 0.5], spacing: 2.5 });
+  assert.equal(warped.values[7], 2.5, 'the fourth more count carries it');
+  assert.ok(warped.simulation.includes('fn lifeWarp()->f32 {let w=bitcast<f32>(lifeCurves.more.w);return select(1.0,w,w>0.0);}'));
+  assert.ok(warped.simulation.includes('let x=pow(clamp(t,0.0,1.0),1.0/lifeWarp())*f32(n-1u);'), 'the lookup');
+  assert.ok(warped.simulation.includes('let a=pow(f32(k)/31.0,lifeWarp());'), 'the phase integral');
+  // The lookup by hand: at spacing 2.5 the samples [1, 0.5] of a 2-sample curve, at a quarter of the life, read
+  // 1 - 0.5 x 0.25^(1/2.5) = 0.7128 (an even lookup reads 0.875).
+  const x = 0.25 ** (1 / 2.5);
+  assert.ok(Math.abs(1 + (0.5 - 1) * x - 0.7128) < 1e-4);
+});

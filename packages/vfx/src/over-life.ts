@@ -40,6 +40,13 @@ export interface VFXOverLife {
    * eddies that grow with it at their own spacing and particles of one age stray together. Default 1 throughout.
    */
   frequency?: readonly number[];
+  /**
+   * Where the samples sit over the life, 1..8: sample k of n at normalized life (k / (n - 1))^spacing, so above 1 they
+   * crowd toward birth, where a power law such as a plume's rise changes fastest (a 3,600 s life's 32 even samples
+   * are 116 s apart, and a minute-old puff took its whole speed and size from the first straight segment). Applies to
+   * every curve of `overLife`. Default 1 (even).
+   */
+  spacing?: number;
 }
 
 /** The CPU twin of one step of `follow`: `velocity` (changed in place) after `dt` seconds toward `birth x speedNow`. */
@@ -73,9 +80,10 @@ const once = (code: string, from: string, to: string): string => {
 /** The curves uniform at `binding` and the piecewise-linear sample of a channel at normalized life t. */
 const curves = (binding: number) => `struct OverLife {counts:vec4u,more:vec4u,values:array<vec4f,48>}
 @group(0) @binding(${binding}) var<uniform> lifeCurves:OverLife;
+fn lifeWarp()->f32 {let w=bitcast<f32>(lifeCurves.more.w);return select(1.0,w,w>0.0);}
 fn lifeValue(channel:u32,t:f32)->f32 {
  var n=0u;if(channel<4u){n=lifeCurves.counts[channel];}else{n=lifeCurves.more[channel-4u];}if(n==0u){return select(1.0,0.0,channel==0u);}
- let x=clamp(t,0.0,1.0)*f32(n-1u);let k=min(u32(x),n-2u);let base=channel*8u;
+ let x=pow(clamp(t,0.0,1.0),1.0/lifeWarp())*f32(n-1u);let k=min(u32(x),n-2u);let base=channel*8u;
  let a=lifeCurves.values[base+k/4u][k%4u];let j=k+1u;let b=lifeCurves.values[base+j/4u][j%4u];return mix(a,b,x-f32(k));
 }
 `;
@@ -95,7 +103,7 @@ const BIRTH = 'lifeBirth[i]',
  */
 const drawnSpin = `${curves(SPIN_BINDING)}fn spinIntegral(t:f32)->f32 {
  let n=lifeCurves.counts.x;if(n<2u){return 0.0;}let end=clamp(t,0.0,1.0);var sum=0.0;
- for(var k=0u;k+1u<n;k++){let a=f32(k)/f32(n-1u);let b=min(end,f32(k+1u)/f32(n-1u));if(b>a){sum+=(lifeValue(0u,a)+lifeValue(0u,b))*(b-a)*0.5;}}
+ for(var k=0u;k+1u<n;k++){let a=pow(f32(k)/f32(n-1u),lifeWarp());let b=min(end,pow(f32(k+1u)/f32(n-1u),lifeWarp()));if(b>a){sum+=(lifeValue(0u,a)+lifeValue(0u,b))*(b-a)*0.5;}}
  return sum;
 }
 fn drawnSpin(life:f32,left:f32)->f32 {return select(0.0,life*spinIntegral(1-left/life),life>0);}
@@ -113,6 +121,8 @@ export const overLife: VFXExtension<VFXOverLife> = {
     if (value.expand !== undefined && typeof value.expand !== 'boolean')
       throw new TypeError('VFX overLife expand must be true or false');
     if (value.expand && !value.size) throw new TypeError('VFX overLife expand needs a size curve; pass {size, expand}');
+    if (value.spacing !== undefined && (typeof value.spacing !== 'number' || !(value.spacing >= 1 && value.spacing <= 8)))
+      throw new RangeError('VFX overLife spacing must be 1..8; pass 2 to crowd the samples toward birth');
     if (value.follow !== undefined) {
       if (typeof value.follow !== 'number' || !(value.follow >= 0 && value.follow <= 1000))
         throw new RangeError('VFX overLife follow must be 0..1000 per second');
@@ -168,7 +178,7 @@ export const overLife: VFXExtension<VFXOverLife> = {
         `var<private> churnAge:f32;var<private> churnAlong:vec3f;var<private> churnPhase:f32;var<private> churnBorn:f32;
 fn churnAt(age:f32,birth:vec3f,life:f32){churnAge=age;${
           along
-            ? 'let n=length(birth);churnAlong=select(vec3f(0),birth/max(n,1e-30),n>0.0);var s=0.0;for(var k=0u;k<31u;k++){let a=f32(k)/31.0;if(a>=age){break;}let b=min(age,f32(k+1u)/31.0);s+=(lifeValue(1u,a)*lifeValue(5u,a)+lifeValue(1u,b)*lifeValue(5u,b))*(b-a)*0.5;}churnPhase=f.physics.y*n*life*s;churnBorn=f.emitterTime.w-age*life;'
+            ? 'let n=length(birth);churnAlong=select(vec3f(0),birth/max(n,1e-30),n>0.0);var s=0.0;for(var k=0u;k<31u;k++){let a=pow(f32(k)/31.0,lifeWarp());if(a>=age){break;}let b=min(age,pow(f32(k+1u)/31.0,lifeWarp()));s+=(lifeValue(1u,a)*lifeValue(5u,a)+lifeValue(1u,b)*lifeValue(5u,b))*(b-a)*0.5;}churnPhase=f.physics.y*n*life*s;churnBorn=f.emitterTime.w-age*life;'
             : ''
         }}
 fn curlNoise(`,
@@ -266,6 +276,8 @@ fn curlNoise(`,
             values.set(list, 8 + i * 32);
           }
         }
+        // The spacing rides in the unused fourth `more` count as a float's bits; unset leaves 0, which reads as 1.
+        if (v.spacing !== undefined) values[7] = v.spacing;
         c.device.queue.writeBuffer(buffer, 0, values);
       },
     };

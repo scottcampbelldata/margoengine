@@ -10,6 +10,8 @@ import { FilmClock } from "@margoengine/math/clock";
 
 export const BENT_PLUME_RADIUS = 0.5;
 
+export const BREAKUP_DISSIPATION = 0.8;
+
 export const DEFAULT_EDDY = 0.5;
 
 export const PLUME_ENTRAINMENT = 0.093;
@@ -22,11 +24,18 @@ export interface PlumePoint {
     radius: number;
     bent: boolean;
     level: boolean;
+    broken: boolean;
 }
 
 export const RADIANT_FRACTION = 0.3;
 
+export const RICHARDSON = 0.5;
+
+export const SIGMA_W_RATIO = 1.25;
+
 export const SMOKE_FADE_IN = 1;
+
+export const SMOKE_ROUGHNESS = 0.05;
 
 export const STABLE_CALM_RISE = 5;
 
@@ -58,6 +67,12 @@ export interface SmokeGallery {
     walls: readonly [number, number];
 }
 
+export interface SmokeLifetimeOptions {
+    stability?: number;
+    dilution?: number;
+    ambient?: number;
+}
+
 export interface SmokeOptions {
     position?: Vec3;
     fire?: SmokeSource;
@@ -69,6 +84,8 @@ export interface SmokeOptions {
     gallery?: SmokeGallery;
     wind?: VFXWind;
     lifetime?: number;
+    ambient?: number;
+    retire?: number;
     rate?: number;
     color?: Vec3;
     opacity?: number;
@@ -102,7 +119,11 @@ export interface SmokeSource {
 
 export const TWO_THIRDS_LAW = 1.6;
 
+export const VISIBLE_CONTRAST = 0.02;
+
 export function airStability(lapse: number, airTemperature?: number): number;
+
+export function breakupAge(flux: number, wind: number, radius: number, ambient: number): number;
 
 export function buoyancyFlux(heat: number, airTemperature?: number): number;
 
@@ -110,9 +131,20 @@ export function ceilingJetSpeed(heat: number, height: number, distance?: number)
 
 export function dilutedOpacity(opacity: number, size: number, dilution?: number): number;
 
-export function plumeRise(seconds: number, flux: number, wind: number, radius: number, stability?: number, out?: PlumePoint): PlumePoint;
+export function plumeRise(seconds: number, flux: number, wind: number, radius: number, stability?: number, out?: PlumePoint, ambient?: number, breakup?: number): PlumePoint;
+
+export function prewarmSchedule(prewarm: boolean | number | undefined, lifetime: number): {
+    prewarm: number;
+    step: number;
+};
 
 export function smokeAlphaCurve(lifetime: number): number[];
+
+export function smokeLifetime(flux: number, wind: number, radius: number, opacity: number, options?: SmokeLifetimeOptions): number;
+
+export function smokeSpacing(lifetime: number): number;
+
+export function windTurbulence(wind: number, roughness?: number): number;
 
 // Not exported from this entry, but used by the exports above:
 
@@ -201,6 +233,8 @@ interface VFXCurves {
         at: number;
         color: readonly [number, number, number];
     }[];
+    survive?: readonly number[];
+    spacing?: number;
 }
 
 interface VFXDepthCollide {
