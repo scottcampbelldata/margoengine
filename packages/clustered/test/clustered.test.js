@@ -112,6 +112,27 @@ test('clustered steady frames reuse patched shaders and avoid temporary uniform 
   }
 });
 
+test('ClusteredOptions.intensityScale sets the starting scale, a number or a callback, and rejects a bad one', () => {
+  assert.equal(new Clustered().intensityScale, 1);
+  assert.equal(new Clustered({ intensityScale: 0.25 }).intensityScale, 0.25);
+  const scale = () => 3;
+  assert.equal(new Clustered({ intensityScale: scale }).intensityScale, scale);
+  for (const bad of [-1, Number.NaN, Number.POSITIVE_INFINITY, '2'])
+    assert.throws(() => new Clustered({ intensityScale: bad }), RangeError);
+  const h = optionalGPU(),
+    lights = new Clustered({ grid: [2, 2, 2], intensityScale: () => 0 });
+  lights.setLights([{ position: [0, 2, 1], range: 6, intensity: 18 }]);
+  h.engine.use(lights);
+  try {
+    h.context.shader = wgsl;
+    h.context.bindings.length = 0;
+    h.engine.frameGraph.execute(h.context);
+    assert.equal(new Uint32Array(lights.bindings()[0].resource.buffer.data)[19], 0, 'the callback scales the lights');
+  } finally {
+    lights.dispose();
+  }
+});
+
 // Orthographic cameras (@margoengine/cameras): the package reads only camera.matrix, so slices are linear and cells are boxes.
 test('clustered: orthographic cameras get linear depth slices whose cells contain every fragment that samples them', () => {
   const h = optionalGPU(),

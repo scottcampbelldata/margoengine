@@ -156,9 +156,8 @@ function assemble(created) {
   canvas=created.canvas;
   engine=created;
   engine.onError=fail;
-  cluster=Clustered.attach(engine,{grid:[7,5,13],maxLights:4096});
   // The street lamps in candela, in the sky's units (luxScale: 1 on the night's lux scale).
-  cluster.intensityScale=()=>sky.luxScale;
+  cluster=Clustered.attach(engine,{grid:[7,5,13],maxLights:4096,intensityScale:()=>sky.luxScale});
   city??=prepareCity(signal);
   city.mount(engine);
   performance.mark('margo-city-geometry-ready');

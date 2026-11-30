@@ -165,6 +165,7 @@ interface ClusteredOptions {
     grid?: readonly [number, number, number];
     shadows?: LocalShadowOptions;
     maxLights?: number;
+    intensityScale?: number | (() => number);
 }
 
 interface ClusteredReceiver {

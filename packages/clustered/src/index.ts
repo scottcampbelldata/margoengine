@@ -107,6 +107,11 @@ export interface ClusteredOptions {
    * still lists at most 1,024 lights, and culling tests every light per cluster, so its cost grows with the count.
    */
   maxLights?: number;
+  /**
+   * The starting {@link Clustered.intensityScale}: a number, or a callback sampled each render (for example a sky's
+   * `luxScale`, so lamps in candela follow the sky's units). Default 1. It can be changed later on the instance.
+   */
+  intensityScale?: number | (() => number);
 }
 /** The highest `ClusteredOptions.maxLights`. */
 export const MAX_CLUSTERED_LIGHTS = 65536;
@@ -402,6 +407,10 @@ export class Clustered implements EnginePlugin {
         'Invalid cluster grid; pass [x, y, z] integers from 1 to 128 whose product is at most 32768',
       );
     this.grid = [...grid] as [number, number, number];
+    const scale = options.intensityScale ?? 1;
+    if (typeof scale !== 'function' && !(Number.isFinite(scale) && scale >= 0))
+      throw new RangeError('Invalid clustered intensity scale; pass a finite number of 0 or more, or a function');
+    this.intensityScale = scale;
     const maxLights = options.maxLights ?? LIGHT_PAGE;
     if (!Number.isInteger(maxLights) || maxLights < 1 || maxLights > MAX_CLUSTERED_LIGHTS)
       throw new RangeError('Invalid maxLights; pass an integer from 1 to 65,536');
