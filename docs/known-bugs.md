@@ -319,6 +319,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
+### Open 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
+
+- **What:** `Sky`'s default `model` is `'preetham'`, whose published fit draws a clear sky's horizon warm with a low sun
+  (KB-SKY-PREETHAMHORIZON1: sun 21 degrees up, turbidity 2.8, x 0.3285, y 0.3341, linear blue over red 0.80) and
+  which Zotti, Wilkie and Purgathofer (WSCG 2007) found off measured skies. A default known to be wrong at low sun
+  needs a measured case before it stays or changes.
+- **To do:** compare Preetham (1999), Bruneton (`model: 'bruneton'`, Bruneton and Neyret 2008) and Hosek-Wilkie
+  (2012) against measured clear-sky radiance with a cited source (for example the Kider et al. 2014 sky capture,
+  "A Framework for the Experimental Comparison of Solar and Skydome Illumination", ACM TOG 33(6), whose data are
+  public), by RMS and per-channel error over sun elevations and turbidities, horizon chromaticity included; and
+  their cost per frame on the workstation GPU (sky pass time, table build time and memory). Hosek-Wilkie's
+  coefficients are published only in the authors' source code, so it enters the comparison only through its
+  published radiance values or a clean-room fit of its own (limits.md, Batch 168). Recommend the default with the
+  numbers. This row does not switch the default; that change is a separate decision.
+- **Owner:** `@margoengine/sky`.
+
 ### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 
 - **Repro:** evaluate `preetham()` (`packages/sky/src/preetham.ts`) for a sun 21 degrees up, turbidity 2.8, at 0.5 and
