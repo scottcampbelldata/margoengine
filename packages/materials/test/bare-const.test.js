@@ -3,12 +3,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { wgslConstLetReads } from '../../../scripts/support/wgsl-guard.js';
-import { pbrShader } from '../../gltf/src/shader.ts';
+import { pbrShader, physicalShader } from '../../gltf/src/shader.ts';
 import { Material } from '../dist/index.js';
 
 test('the shader of a material without maps holds no constant composite in a let read by component', () => {
   const code = new Material().shader(pbrShader, 2);
   // The renderer's modules declare overrides, where Firefox's limit applies.
+  assert.deepEqual(wgslConstLetReads(`override MODE:u32=0u;\n${code}`), []);
+  assert.match(code, /const mr=vec4f\(1\);/);
+});
+
+test('a physical material without maps (the eruption film ground) holds no constant let read by component (KB-WEATHER-ERUPTIONCONSTLET1)', () => {
+  const material = new Material({ color: [1, 1, 1, 1], roughness: 0.93, diffuseRoughness: 0.65 }),
+    code = material.shader(physicalShader(), 2);
+  assert.match(code, /margoPhysicalMaps/, 'drawn by the physical-maps shader');
   assert.deepEqual(wgslConstLetReads(`override MODE:u32=0u;\n${code}`), []);
   assert.match(code, /const mr=vec4f\(1\);/);
 });

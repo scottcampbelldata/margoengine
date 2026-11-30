@@ -1920,13 +1920,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   reset the face" (1 !== 0). One run each, with other GPU work on the PC. Both are before the reduced-motion step.
 - **Cause:** not traced. Each compares two canvas screenshots byte for byte.
 
-### Open 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, weather or materials; found by KB5076)
+### Fixed 2026-11-29: the eruption film builds a shader Firefox would refuse (KB-WEATHER-ERUPTIONCONSTLET1, materials; found by KB5076)
 
 - **Repro:** native Firefox 161.0, fresh build of main 1da619dbec, `weather/test:gpu:eruption-film`: the film passes its
   assertions and the close fails on the WGSL guard: module fb229bba4b44 line 95, `let mr=vec4f(1);` in a module with
   overrides (KB-FF-CONSTLET1's shape).
-- **Cause:** not traced. materials' bare shader already writes this read as a `const` (KB-FF-CONSTLET2), so another
-  path builds this module.
+- **Cause:** the film's ground is a `Material` with `diffuseRoughness`, which draws by materials' physical-maps
+  shader (`physical-maps.ts` `specialize`). With no maps, that shader replaces each map read with the constant a
+  missing map holds and left gltf/pbr's `let mr=` as `let mr=vec4f(1);`, then read `mr.g`: the constant composite in a
+  `let` read by component that Firefox fails under overrides. `bareShader` already writes it as a `const`
+  (KB-FF-CONSTLET2); this second rewrite did not. Reproduced in node with the WGSL guard (`wgslConstLetReads`).
+- **Fix:** `specialize` declares those whole constant reads `const` (the same values), as `bareShader` does. Not
+  re-run in Firefox here. Regression: `packages/materials/test/bare-const.test.js` ("a physical material without
+  maps ...").
 
 ### Open 2026-11-29: Firefox ignores reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)
 
