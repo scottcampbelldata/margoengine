@@ -6,6 +6,53 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
+
+- **Repro:** from the repository root, with `MARGO_ASSET_LIBRARY` set to the asset library,
+  `node tools/shot/cli.mjs examples/underwater-cable/shot.json --stills --out <dir>` (and `showcase.shot.json` for the
+  second cut). Seen on the seven 1920 x 1080 stills of 2026-11-29 (RTX A6000, WebGPU), judged by eye:
+  `submarine` and `return` draw the 44 m submarine as one flat dark blue-black shape with no lit side, panel or
+  highlight; `inspection`, `joint` and `cable` show no caustic pattern on the sand and no light shafts, though the
+  page attaches `Caustics` and `Underwater` with `shafts: 2.15`; `waterline` shows the ship's hull from below as one
+  faint translucent triangle, no water surface and no Snell window, with dark detached streaks floating above the
+  diver; `vessel` smears a yellow-green patch down the right edge of the sea; the divers are smooth mannequins built
+  from primitives with a scanned head, a bare red patch at the neck, mitten hands, no mask glass and no bubbles; the
+  seabed plants are flat blades; `cable` pinches the cable into a cut end at each sharp bend of its route. Worse in the
+  nine stills of `showcase.shot.json`: in `waterline`, `rise`, `bow`, `foam`, `wake` and `final` the sea shows a large
+  hard-edged tan and turquoise rectangle (the seabed seen through the surface only inside the set's own square) and the
+  ship floats above the water with no contact line or hull reflection under it (clearest in `waterline` and `wake`);
+  `under-hull` draws the hull as a flat grey mass.
+- **Cause:** not yet traced; each is its own hunt. Likely owners, to be proven: the underwater in-scattering and the
+  submarine's lights (`@margoengine/water/underwater`, the scene's lighting), `@margoengine/water/caustics` under a
+  stack with `Underwater`, the surface's refraction and depth over the bed and the ship's draught against the wave
+  height (`@margoengine/water`, `set.js`, `timeline.js`), the surface seen from below (`@margoengine/water/underwater`), the planar reflection's edge
+  (`@margoengine/water/reflector`), a real diver (`@margoengine/humans`) in place of `diver.js`'s primitives, and the
+  tube's corners (`set.js`'s route or the geometry package's sweep). The shot files also render at one sample a pixel
+  with no supersampling, below the showcase films' 2x and 4x MSAA.
+
+### Open 2026-11-29: The Glass Bench stills: stair-stepped metal edges, speckled blur, a faint caustic, a lens that reads as a dark hole with a hard white dot, and flat brass (KB-FILMS-GLASSSTILLS1, dof, studio, materials, glass-bench)
+
+- **Repro:** `node tools/shot/cli.mjs examples/glass-bench/shot.json --stills --out <dir>`. Seen on the eight 1920 x
+  1080 stills of 2026-11-29 (RTX A6000, WebGPU), judged by eye at full size: `rim` and `adjustment` step along the
+  in-focus brass ring and knurled knob; the blurred parts of `adjustment` and `rim` carry a speckled grain; `caustic`
+  shows the focused light as a faint soft blob on the grid with no caustic structure; `bench` and `polish` show the
+  lens as mostly dark with one broad flat pale band for its reflection; `focus-before` and `focus-after` show a hard
+  white dot floating in the glass; the brass reads as flat washed paint with no brushed or turned finish; the backdrop
+  is nearly black and empty.
+- **Cause:** the stair steps follow the shot file's `msaa` 1 with no supersampling. The rest is not yet traced; likely
+  owners, to be proven: the blur's sampling noise (`@margoengine/dof`), the photon pass
+  (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
+  `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
+
+### Open 2026-11-29: First Wake cannot load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
+
+- **Repro:** on a checkout without `examples/first-wake/assets/`, run `npm run dev:examples` and open
+  `/examples/first-wake/`: `dawn.hdr` and the hull, screw and quay models answer 404.
+- **Cause:** the page reads `./assets/` beside itself (git-ignored), and the files now live in the asset library's
+  `underwater-first-wake` folder (moved 2026-11-28). The showcase films resolve the library through `assets.js`;
+  First Wake, its `bake-voyage.mjs` and `prepare-propeller.py` still name the old folder. Until then the files have to
+  be copied back into `examples/first-wake/assets/`.
+
 ### Fixed 2026-11-29: a Fauld blast shot with the mud and depth of field could not render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, shared, terrain, scenes)
 
 - **Repro (before):** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also

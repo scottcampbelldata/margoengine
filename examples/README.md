@@ -66,6 +66,8 @@ backend can run it.
 | [molten-words/](molten-words/index.html) | Any typed word as dripping liquid chrome |
 | [cathedral-light/](cathedral-light/index.html) | Sun through stained glass into a dusty hall, with a time-of-day slider |
 | [cad-viewer/](cad-viewer/index.html) | A STEP part in a CAD viewer: orbit and view cube, sections, dimensions and measurements ([details](cad-viewer/README.md)) |
+| [glass-bench/](glass-bench/index.html) | The Glass Bench: an optical test station with a glass lens, a micrometer, a calibration grid and photon-traced light ([details](glass-bench/README.md)) |
+| [underwater-cable/](underwater-cable/index.html) | Below the Swell: a survey ship, a submarine and two divers at a subsea cable joint; reads the asset library ([details](underwater-cable/README.md)) |
 | [biomes/](biomes/index.html) | A 4 km landscape from a biome map: climate controls, a Koppen and layer map, biome painting and height and mask exports |
 
 The same server also serves the loader examples:
