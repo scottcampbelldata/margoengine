@@ -811,7 +811,9 @@ test('a render whose device is lost names why the device was lost', async () => 
   await settle();
   await assert.rejects(
     tracer.capture({ width: 8, height: 8, samples: 1 }),
-    (e) => isMargo('failed')(e) && /lost its GPU device during the render \(unknown: The WebGL2 context was lost\)/.test(e.message),
+    (e) =>
+      isMargo('failed')(e) &&
+      /lost its GPU device during the render \(unknown: The WebGL2 context was lost\)/.test(e.message),
   );
   tracer.dispose();
 });
@@ -1045,4 +1047,129 @@ test('dispose leaves the scene the tracer joined, never the active one', async (
   engine.removePlugin = (name) => active.push(name);
   tracer.dispose();
   assert.deepEqual({ own, active }, { own: [tracer.name], active: [] });
+});
+
+// Regression (KB-VPT-COLDWASTE1, 2026-11-30): attach compiled the id kernel and the denoiser's three before `ready`
+// whatever the settings, about 20 s of a 60 s cold compile on the WebGL2 layer for an image that runs none of them.
+// The work count is the pipelines a device is asked for.
+function counted(gate) {
+  const device = fakeDevice(),
+    compiled = [],
+    compile = device.createComputePipelineAsync;
+  device.createComputePipelineAsync = async (d) => {
+    compiled.push(d.compute.entryPoint);
+    await gate?.(d.compute.entryPoint);
+    return compile(d);
+  };
+  return { harness: fakeEngine(device), compiled };
+}
+const DENOISER = ['atrous', 'combine', 'prepare'];
+// A kernel held back that something waits for must fail the case, not hang the file.
+const HANG = { timeout: 30_000 };
+
+test(
+  'only the kernels the first image runs compile: no denoiser without denoise, no id kernel without AOVs',
+  HANG,
+  async () => {
+    const { harness, compiled } = counted(),
+      { tracer, frame } = await ready({ maxSamples: 2 }, harness);
+    frame();
+    frame();
+    await tracer.renderImage({ width: 4, height: 4, samples: 1 });
+    assert.deepEqual(compiled.toSorted(), ['preview', 'tables', 'trace']);
+    // Each is compiled by the first render that needs it, and once.
+    for (let i = 0; i < 2; i++) await tracer.renderImage({ width: 4, height: 4, samples: 1, aovs: true });
+    assert.deepEqual(compiled.slice(3), ['ids']);
+    for (let i = 0; i < 2; i++) await tracer.renderImage({ width: 4, height: 4, samples: 1, denoise: true });
+    assert.deepEqual(compiled.slice(4).toSorted(), DENOISER);
+    assert.equal(tracer.status, 'ready');
+    tracer.dispose();
+  },
+);
+
+test('with denoise on at attach, ready waits for the denoiser and the first image is denoised', HANG, async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve)),
+    { harness, compiled } = counted((entry) => (entry === 'combine' ? held : undefined)),
+    tracer = VoxelPathTracer.attach(harness.engine, { scene: simpleScene(), denoise: true });
+  let done = false;
+  tracer.ready.then(() => (done = true));
+  await settle();
+  assert.equal(done, false);
+  release();
+  await tracer.ready;
+  assert.deepEqual(compiled.toSorted(), [...DENOISER, 'preview', 'tables', 'trace'].toSorted());
+  harness.frame();
+  await settle();
+  assert.deepEqual(kinds(harness.frame()), ['1 dispatch', '13 dispatch', 'draw3']);
+  tracer.dispose();
+});
+
+test(
+  'denoise turned on later shows the undenoised image, not converged, until the denoiser has compiled',
+  HANG,
+  async () => {
+    let release;
+    const held = new Promise((resolve) => (release = resolve)),
+      { harness, compiled } = counted((entry) => (DENOISER.includes(entry) ? held : undefined)),
+      { tracer, frame } = await ready({ maxSamples: 1 }, harness);
+    frame();
+    assert.ok(tracer.stats.converged);
+    tracer.setOptions({ denoise: true });
+    assert.deepEqual(kinds(frame()).slice(-1), ['draw3']);
+    await settle();
+    assert.deepEqual(kinds(frame()), ['draw3'], 'the traced image, undenoised');
+    assert.equal(tracer.stats.converged, false);
+    assert.deepEqual(compiled.filter((e) => DENOISER.includes(e)).toSorted(), DENOISER, 'asked for once');
+    release();
+    await settle();
+    assert.deepEqual(kinds(frame()), ['13 dispatch', 'draw3']);
+    assert.ok(tracer.stats.converged);
+    tracer.dispose();
+  },
+);
+
+test('a render traces the scene it started with, whatever setScene does while its kernels compile', HANG, async () => {
+  let release;
+  const held = new Promise((resolve) => (release = resolve)),
+    { harness, compiled } = counted((entry) => (entry === 'ids' ? held : undefined)),
+    { tracer, device } = await ready({}, harness),
+    // The voxel words the last trace bind group (11 entries) reads.
+    voxels = () => {
+      const group = device.groups.findLast((g) => g.entries.length === 11);
+      return [...new Uint32Array(group.entries.find((e) => e.binding === 2).resource.buffer.data)];
+    },
+    options = { width: 4, height: 4, samples: 1 };
+  await tracer.renderImage(options);
+  const first = voxels();
+  const job = tracer.renderImage({ ...options, aovs: true });
+  await settle();
+  assert.ok(compiled.includes('ids'), 'the render waits for its id kernel');
+  tracer.setScene(simpleScene({ revision: 2, models: [model('m', [8, 8, 8], () => 1, 2)] }));
+  release();
+  await job;
+  assert.deepEqual(voxels(), first);
+  await tracer.renderImage(options);
+  assert.notDeepEqual(voxels(), first, 'the next render traces the new scene');
+  tracer.dispose();
+});
+
+test('a denoiser that does not compile fails the tracer and is reported once', HANG, async () => {
+  const lost = new Error('no denoiser'),
+    { harness } = counted((entry) => (entry === 'atrous' ? Promise.reject(lost) : undefined)),
+    { tracer, context, engine, camera } = await ready({}, harness);
+  tracer.setOptions({ denoise: true });
+  // frame() asserts no errors, so the graph runs directly here.
+  const run = () => {
+    camera.update(context.width / context.height, true);
+    engine.frameGraph.execute(context);
+  };
+  run();
+  await settle();
+  run();
+  await assert.rejects(tracer.renderImage({ width: 4, height: 4, samples: 1, denoise: true }), lost);
+  assert.deepEqual(engine.errors, [lost]);
+  assert.equal(tracer.status, 'failed');
+  assert.equal(tracer.error, lost);
+  tracer.dispose();
 });

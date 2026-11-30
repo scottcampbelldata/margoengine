@@ -659,7 +659,7 @@ test("on the WebGL2 layer trace compiles as the route's staged fragment programs
   // The preview kernel is one program holding a closest hit and a shadow ray, slower for Direct3D's compiler than the
   // whole staged tracer, so the route does without it (docs/limits.md).
   assert.ok(!layer.kernels.includes('preview'), 'no preview kernel on the route');
-  assert.ok(layer.kernels.includes('add') && layer.kernels.includes('ids'));
+  assert.ok(layer.kernels.includes('add'));
   const native = await compiled(undefined);
   assert.equal(native.finish, undefined);
   assert.deepEqual(native.draws, []);

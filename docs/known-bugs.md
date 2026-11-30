@@ -3757,7 +3757,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     written (the 19 constant compiles took 13.6 s of 59.1 s of D3DCompile on Edge). Only the browser can skip that
     compile; the layer cannot change what it is given;
   - single-output kernels' links, 11.2 s on Firefox, most of it kernels this image never runs (KB-VPT-COLDWASTE1
-    below, cause 3).
+    below, cause 3; fixed 2026-11-30, the remaining time not measured again).
 - **Runner change, not a fix of the above:** scripts/composition-browser-tests.mjs runs the same scenes, samples and assertions on up to three browsers at
   once (`--lanes`), the layer's tracer rows first (scripts/support/composition-run.mjs `runLanes`). Each browser has a
   GPU process of its own: three c2-013 runs side by side took 79 s each against 72 s alone. The 600 s limit and the
@@ -3808,22 +3808,29 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the WebGL2 layer on both browsers are right). With `acc+=two` before `f++` it is right.
 - **Cause:** not traced inside the browser; the values fit the `let`'s expression being evaluated where it is used.
 
-### Open 2026-11-30: the voxel path tracer compiles programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
+### Fixed 2026-11-30: the voxel path tracer compiled programs its first image does not use, and its MRT stages twice (KB-VPT-COLDWASTE1, voxel-pathtracer and webgl2-compat; found by lane D)
 
 - **Repro:** c2-013 on the WebGL2 layer, native Firefox 161.0, RTX A6000 (ANGLE Direct3D 11), `denoise: false`, each
   program's link and first draw timed by a synchronous query after the call.
 - **Measured:** about 20 s of 60 s of compile went to programs that image never runs: the denoiser's prepare, atrous
-  and combine kernels (about 17 s, one 9.9 s) and the ids kernel (2.7 s), all compiled before `ready` whatever
-  `denoise` says (packages/voxel-pathtracer/src/tracer.ts, the `Promise.all` of `#state`). And ANGLE's Direct3D 11
-  link compiles a pixel shader for one output: a 7-output staged program compiled again at its first draw (1.8 s to
-  link, 2.1 to 2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge; 1
-  target after the link draws in 1 ms). Binding the 7 targets before the link changed nothing on Firefox. The layer now
-  links such a program with a constant at location 0 (KB-FF-COMPOSETIME1 cause 2), so its outputs compile once; the
-  unused kernels remain.
-- **Since KB-FF-COMPOSETIME1's cause 1 (2026-11-30):** the denoiser's share is lower (its slowest kernel links in 0.9 s,
-  not 9.9 to 11.7 s); they still compile when unused.
-- **Next:** compile the denoise and ids kernels when first needed (a viewport whose denoise turns on needs a rule for
-  the frames before they are ready); look for a program layout whose link-time pixel shader is cheap.
+  and combine kernels (about 17 s, one 9.9 s; 0.9 s at most after KB-FF-COMPOSETIME1's cause 1) and the ids kernel
+  (2.7 s).
+- **Cause:** the `Promise.all` of `#state` (packages/voxel-pathtracer/src/tracer.ts) compiled all four before `ready`
+  whatever `denoise` says and whether or not a render asks for AOVs. Second part: ANGLE's Direct3D 11 link compiles a
+  pixel shader for one output, so a 7-output staged program compiled again at its first draw (1.8 s to link, 2.1 to
+  2.4 s more at the first 7-target draw, on a plain WebGL2 page with no Margo code, Firefox and Edge).
+- **Fix:** the id kernel compiles at the first render with AOVs; the denoiser's compile before `ready` only when
+  `denoise` is on at `attach`, else at the first image that is denoised (the viewport shows the traced image undenoised,
+  not converged, until they are there; a render waits for them). The second part was fixed by KB-FF-COMPOSETIME1's
+  cause 2: the layer links such a program with a constant at location 0, so its outputs compile once.
+- **Work count** (a recording device, `denoise` off): the compute pipelines asked for before the first image went from 7
+  (`preview`, `trace`, `ids`, `prepare`, `atrous`, `tables`, `combine`) to 3; the WebGL2 route, which has no preview,
+  four programs fewer. Not measured: the first image's time on Firefox since this change.
+- **Regression:** packages/voxel-pathtracer/tests/tracer.test.js "only the kernels the first image runs compile: no
+  denoiser without denoise, no id kernel without AOVs", "with denoise on at attach, ready waits for the denoiser and
+  the first image is denoised", "denoise turned on later shows the undenoised image, not converged, until the denoiser
+  has compiled", "a denoiser that does not compile fails the tracer and is reported once" and "a render traces the
+  scene it started with, whatever setScene does while its kernels compile".
 
 ### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
 

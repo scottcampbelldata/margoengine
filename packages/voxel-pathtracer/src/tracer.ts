@@ -161,7 +161,9 @@ type TraceKernel = GPUComputePipeline | RouteKernel;
 
 interface Pipelines {
   trace: TraceKernel;
-  ids: GPUComputePipeline;
+}
+/** The denoiser's kernels. */
+interface DenoisePipelines {
   prepare: GPUComputePipeline;
   atrous: GPUComputePipeline;
   combine: GPUComputePipeline;
@@ -190,20 +192,29 @@ interface Gpu {
   pipelines?: Pipelines;
   /** The preview kernel, ready long before the full pipelines. */
   preview?: GPUComputePipeline;
-  /** The trace module, and its coverage kernel compiled at the first transparent render. */
-  traceModule?: GPUShaderModule;
-  coverage?: Promise<GPUComputePipeline>;
   /**
-   * The tracing kernels that read model material tables (TABLES), compiled when a scene first has them, and their
-   * coverage kernel.
+   * The trace module, and its kernels compiled when first needed: `ids` at the first render with AOVs, `coverage` at the
+   * first transparent render (the `Tables` ones read model material tables).
    */
-  tableKernelsPending?: Promise<{ trace: TraceKernel; ids: GPUComputePipeline }>;
-  tableKernels?: { trace: TraceKernel; ids: GPUComputePipeline };
+  traceModule?: GPUShaderModule;
+  ids?: Promise<GPUComputePipeline>;
+  coverage?: Promise<GPUComputePipeline>;
+  idsTables?: Promise<GPUComputePipeline>;
+  coverageTables?: Promise<GPUComputePipeline>;
+  /**
+   * The denoiser's kernels, compiled with the tracer when `denoise` is on then, else when an image is first denoised
+   * (KB-VPT-COLDWASTE1). `denoiseAwaited`: the viewport asked for them and reports their failure.
+   */
+  denoisePending?: Promise<DenoisePipelines>;
+  denoise?: DenoisePipelines;
+  denoiseAwaited?: boolean;
+  /** The tracing kernel that reads model material tables (TABLES), compiled when a scene first has them. */
+  tableKernelPending?: Promise<TraceKernel>;
+  tableKernel?: TraceKernel;
   /** On the WebGL2 layer: how `trace` runs there (compat.ts), and what each trace bind group binds, for that route. */
   route?: Promise<TraceRoute>;
   routeReady?: TraceRoute;
   inputs?: WeakMap<GPUBindGroup, TraceInputs>;
-  tableCoverage?: Promise<GPUComputePipeline>;
   display: Map<string, { pipeline?: GPURenderPipeline }>;
   buffers: SceneBuffers;
   /** Energy-compensation albedo tables (uniform) and the storage buffer the GPU integrates them into. */
@@ -320,6 +331,8 @@ interface ViewState {
   restarted: boolean;
   /** The view shows preview samples (the full tracer is still compiling). */
   previewing: boolean;
+  /** The view's image shows undenoised while the denoiser's kernels compile. */
+  raw?: boolean;
   // Whether the view's last draw showed the traced image (false while the display pipeline for its target compiles).
   shown: boolean;
   frameMs: number;
@@ -525,7 +538,7 @@ export class VoxelPathTracer implements EnginePlugin {
       samples: v.previewing ? 0 : v.samples,
       frameMs: v.frameMs,
       gpuBytes: this.#bytes,
-      converged: v.shown && !v.previewing && v.samples >= this.#settings.maxSamples,
+      converged: v.shown && !v.previewing && !v.raw && v.samples >= this.#settings.maxSamples,
       width: v.width,
       height: v.height,
       requestedWidth: v.requested[0],
@@ -540,7 +553,9 @@ export class VoxelPathTracer implements EnginePlugin {
 
   /**
    * Compatible addition: resolves once the compute pipelines are compiled on the current device (a new promise
-   * after a device restore); rejects with the compile error, or MargoError `disposed`.
+   * after a device restore); rejects with the compile error, or MargoError `disposed`. The denoiser's are among them
+   * when `denoise` is on then; otherwise they compile when an image is first denoised, and the id kernel at the first
+   * render with AOVs.
    */
   get ready(): Promise<void> {
     return this.#ready;
@@ -1084,7 +1099,6 @@ export class VoxelPathTracer implements EnginePlugin {
     if (this.#status !== 'compiling') this.#newReady();
     this.#status = 'compiling';
     const trace = (gpu.traceModule = device.createShaderModule({ code: this.tracingSource() })),
-      denoise = device.createShaderModule({ code: DENOISE }),
       tables = device.createShaderModule({ code: TABLES }),
       layout = (l: GPUBindGroupLayout) => device.createPipelineLayout({ bindGroupLayouts: [l] }),
       compute = (module: GPUShaderModule, entryPoint: string, l: GPUBindGroupLayout) =>
@@ -1104,15 +1118,14 @@ export class VoxelPathTracer implements EnginePlugin {
         },
         () => {},
       );
+    // Only what these settings' first image runs (KB-VPT-COLDWASTE1): the id kernel waits for a render with AOVs, and
+    // without `denoise` the denoiser's wait for the first image that is denoised.
     Promise.all([
       this.#trace(gpu, false),
-      compute(trace, 'ids', traceLayout),
-      compute(denoise, 'prepare', denoiseLayout),
-      compute(denoise, 'atrous', denoiseLayout),
       compute(tables, 'tables', tablesLayout),
-      compute(denoise, 'combine', denoiseLayout),
+      this.#settings.denoise !== false ? this.#denoiser(gpu) : undefined,
     ]).then(
-      ([t, ids, prepare, atrous, table, combine]) => {
+      ([t, table]) => {
         if (this.#gpu !== gpu || this.#disposed) return;
         // Integrate the albedo tables once per device; queue order puts them before any trace.
         const encoder = device.createCommandEncoder(),
@@ -1129,7 +1142,7 @@ export class VoxelPathTracer implements EnginePlugin {
         pass.end();
         encoder.copyBufferToBuffer(gpu.tableScratch, 0, gpu.tables, 0, TABLE_VEC4 * 16);
         device.queue.submit([encoder.finish()]);
-        gpu.pipelines = { trace: t, ids, prepare, atrous, combine };
+        gpu.pipelines = { trace: t };
         this.#status = 'ready';
         this.#settle?.[0]();
       },
@@ -1660,7 +1673,7 @@ export class VoxelPathTracer implements EnginePlugin {
 
   // `keep`: this frame's estimates become the history the next frames read (a restart, or there was none).
   #encodeDenoise(gpu: Gpu, encoder: GPUCommandEncoder, t: Targets, keep = false): void {
-    const p = gpu.pipelines!,
+    const p = gpu.denoise!,
       pass = encoder.beginComputePass(),
       x = Math.ceil(t.width / 8),
       y = Math.ceil(t.height / 8);
@@ -1758,24 +1771,52 @@ export class VoxelPathTracer implements EnginePlugin {
     return gpu.route ? gpu.route.then((route) => route.kernel(tables)) : this.#traceKernel(gpu, 'trace', tables);
   }
 
-  // The trace and id kernels for the current scene: the base ones, or (a scene with model material tables) the TABLES
-  // ones, compiled the first time they are needed.
-  #tableKernels(gpu: Gpu): Promise<{ trace: TraceKernel; ids: GPUComputePipeline }> {
-    gpu.tableKernelsPending ??= Promise.all([this.#trace(gpu, true), this.#traceKernel(gpu, 'ids', true)]).then(
-      ([trace, ids]) => {
-        if (this.#gpu === gpu) gpu.tableKernels = { trace, ids };
-        return { trace, ids };
+  // The trace kernel for a scene with model material tables (TABLES), compiled the first time it is needed.
+  #tableKernel(gpu: Gpu): Promise<TraceKernel> {
+    gpu.tableKernelPending ??= this.#trace(gpu, true).then(
+      (trace) => {
+        if (this.#gpu === gpu) gpu.tableKernel = trace;
+        return trace;
       },
-      (error) => {
-        if (this.#gpu === gpu && !this.#disposed) {
-          this.#status = 'failed';
-          this.#error = error;
-          this.#engine?.onError(error);
-        }
-        throw error;
-      },
+      (error) => this.#compileFailed(gpu, error),
     );
-    return gpu.tableKernelsPending;
+    return gpu.tableKernelPending;
+  }
+
+  // A kernel of the trace module a render needs beside `trace` (`ids` for AOVs, `coverage` for transparency),
+  // compiled the first time one does.
+  #extraKernel(gpu: Gpu, name: 'ids' | 'coverage', tables: boolean): Promise<GPUComputePipeline> {
+    const key = tables ? (`${name}Tables` as const) : name;
+    return (gpu[key] ??= this.#traceKernel(gpu, name, tables).catch((error: unknown) =>
+      this.#compileFailed(gpu, error),
+    ));
+  }
+
+  // The denoiser's kernels, compiled the first time they are needed. The caller handles a failure.
+  #denoiser(gpu: Gpu): Promise<DenoisePipelines> {
+    if (gpu.denoisePending) return gpu.denoisePending;
+    const device = gpu.device,
+      module = device.createShaderModule({ code: DENOISE }),
+      layout = device.createPipelineLayout({ bindGroupLayouts: [gpu.denoiseLayout] }),
+      compile = (entryPoint: string) =>
+        device.createComputePipelineAsync({
+          label: `voxel-pathtracer ${entryPoint}`,
+          layout,
+          compute: { module, entryPoint },
+        });
+    return (gpu.denoisePending = Promise.all([compile('prepare'), compile('atrous'), compile('combine')]).then(
+      ([prepare, atrous, combine]) => (gpu.denoise = { prepare, atrous, combine }),
+    ));
+  }
+
+  // A kernel compiled after `ready` failed: the tracer has failed, as when one of the first ones does.
+  #compileFailed(gpu: Gpu, error: unknown): never {
+    if (this.#gpu === gpu && !this.#disposed && this.#error !== error) {
+      this.#status = 'failed';
+      this.#error = error;
+      this.#engine?.onError(error);
+    }
+    throw error;
   }
   #tablesNeeded(): boolean {
     return this.#snapshot.materials.length > 256 * MATERIAL_FLOATS;
@@ -1961,8 +2002,8 @@ export class VoxelPathTracer implements EnginePlugin {
     const gpu = this.#state(c.device);
     if ((!gpu.pipelines && !gpu.preview) || gpu.lost) return;
     // A scene with model material tables waits for its kernels (the raster frame shows meanwhile).
-    if (this.#tablesNeeded() && !gpu.tableKernels) {
-      if (gpu.pipelines) this.#tableKernels(gpu).catch(() => {});
+    if (this.#tablesNeeded() && !gpu.tableKernel) {
+      if (gpu.pipelines) this.#tableKernel(gpu).catch(() => {});
       return;
     }
     this.#syncScene(gpu);
@@ -2061,7 +2102,7 @@ export class VoxelPathTracer implements EnginePlugin {
     } else if (v.routeJob) {
       // The view's WebGL2 route trace is still running (#routeViewport): nothing new this frame.
     } else if (!this.#capturing && v.samples < o.maxSamples) {
-      const pipeline = (this.#tablesNeeded() ? gpu.tableKernels : gpu.pipelines)!.trace,
+      const pipeline = this.#tablesNeeded() ? gpu.tableKernel! : gpu.pipelines!.trace,
         count = Math.min(o.samplesPerFrame === 'auto' ? this.#auto : o.samplesPerFrame, o.maxSamples - v.samples);
       if (
         !this.#traceViewport(
@@ -2097,7 +2138,15 @@ export class VoxelPathTracer implements EnginePlugin {
     // The image on screen: the view's camera's, or on the WebGL2 route the one held from an earlier camera.
     const shown = v.samples || v.held;
     if (!shown) return;
-    const denoised = !v.previewing && o.denoise !== false && view.denoiseGroups !== undefined;
+    // `denoise` turned on after the tracer compiled without the denoiser: the image shows undenoised until it is there.
+    v.raw = o.denoise !== false && !gpu.denoise;
+    if (v.raw && gpu.pipelines && !gpu.denoiseAwaited) {
+      gpu.denoiseAwaited = true;
+      this.#denoiser(gpu)
+        .catch((error: unknown) => this.#compileFailed(gpu, error))
+        .catch(() => {});
+    }
+    const denoised = !v.previewing && !v.raw && o.denoise !== false && view.denoiseGroups !== undefined;
     // 'auto': every frame while the image is sparse, then as the samples grow by a quarter, and at convergence.
     const due =
       o.denoise === true ||
@@ -2258,8 +2307,7 @@ export class VoxelPathTracer implements EnginePlugin {
     camera.project = engineCamera.project;
     camera.update(o.width / o.height, true);
     const tables = this.#tablesNeeded(),
-      kernels = tables ? await this.#tableKernels(gpu) : gpu.pipelines;
-    this.#alive();
+      baseKernel = gpu.pipelines.trace;
     this.#syncScene(gpu);
     const snapshot = this.#snapshot,
       layout = gpu.layout!,
@@ -2292,11 +2340,14 @@ export class VoxelPathTracer implements EnginePlugin {
         staging = [0, ...(aovs ? [1, 2] : []), ...(o.transparent && o.denoise ? [3] : [])].map(() =>
           make(bytes, GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST),
         ),
-        coverage = o.transparent
-          ? await (tables
-              ? (gpu.tableCoverage ??= this.#traceKernel(gpu, 'coverage', true))
-              : (gpu.coverage ??= this.#traceKernel(gpu, 'coverage', false)))
-          : undefined;
+        // The kernels this render runs that may not be compiled yet, side by side. The scene is copied above, so a
+        // setScene while they compile does not change what the render traces.
+        [trace, ids, coverage] = await Promise.all([
+          tables ? this.#tableKernel(gpu) : baseKernel,
+          aovs ? this.#extraKernel(gpu, 'ids', tables) : undefined,
+          o.transparent ? this.#extraKernel(gpu, 'coverage', tables) : undefined,
+          o.denoise ? this.#denoiser(gpu).catch((error: unknown) => this.#compileFailed(gpu, error)) : undefined,
+        ]);
       let group: GPUBindGroup | undefined,
         submitted = 0,
         pending = 0,
@@ -2312,6 +2363,7 @@ export class VoxelPathTracer implements EnginePlugin {
             `VoxelPathTracer lost its GPU device during the render${gpu.lostWhy ? ` (${gpu.lostWhy})` : ''}; render again`,
           );
       };
+      check();
       for (let y0 = 0; y0 < o.height; y0 += TILE) {
         const rows = Math.min(TILE, o.height - y0),
           band = {
@@ -2346,7 +2398,7 @@ export class VoxelPathTracer implements EnginePlugin {
           for (let s = 0; s < o.samples; s += batch) {
             check();
             const count = Math.min(batch, o.samples - s);
-            if ('sums' in kernels.trace) {
+            if ('sums' in trace) {
               this.#writeFrame(
                 device,
                 frame,
@@ -2362,7 +2414,7 @@ export class VoxelPathTracer implements EnginePlugin {
                 o.transparent,
               );
               await (gpu.routeReady as TraceRoute).run(
-                kernels.trace,
+                trace,
                 (gpu.inputs as WeakMap<GPUBindGroup, TraceInputs>).get(group!)!,
                 w,
                 h,
@@ -2417,7 +2469,7 @@ export class VoxelPathTracer implements EnginePlugin {
               );
               const e = device.createCommandEncoder(),
                 pass = e.beginComputePass();
-              pass.setPipeline(kernels.trace);
+              pass.setPipeline(trace);
               pass.setBindGroup(0, banded);
               pass.dispatchWorkgroups(Math.ceil(k.cols / 8), Math.ceil(k.rows / 8));
               pass.end();
@@ -2456,7 +2508,7 @@ export class VoxelPathTracer implements EnginePlugin {
               0,
               o.transparent,
             );
-            for (const pipeline of [aovs ? kernels.ids : undefined, coverage]) {
+            for (const pipeline of [ids, coverage]) {
               if (!pipeline) continue;
               const pass = e.beginComputePass();
               pass.setPipeline(pipeline);

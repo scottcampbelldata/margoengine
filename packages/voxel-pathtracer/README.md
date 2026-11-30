@@ -550,6 +550,11 @@ disposal releases them.
 - `ready` resolves when the compute pipelines are compiled (they compile in the background from `attach`), rejects with
   the compile error (`status` `'failed'`, `error`), or with `MargoError` `disposed`. A device restore starts a new
   `ready`. Frames before it show the raster image; they never throw.
+- Only the kernels these settings' images run compile before `ready`. The denoiser's three compile there when `denoise`
+  is on at `attach` (or on a device restore); turned on later, they compile at the first frame or render that denoises:
+  until they are there the viewport shows the traced image undenoised and `stats.converged` stays false, and a render
+  waits for them. The id kernel compiles at the first render with AOVs, `coverage` at the first transparent one. A
+  kernel that does not compile there sets `status` `'failed'` and is reported through `engine.onError`.
 - Lost devices: after `engine.rebootDevice()` (or the engine's own recovery) everything is rebuilt on the new device
   from the CPU copy of the scene and accumulation restarts (measured: the same converged image again, bit for bit).
 - `dispose()` removes the pass and the plugin, destroys every GPU buffer, rejects pending captures and leaves the engine
