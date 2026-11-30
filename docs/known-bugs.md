@@ -6837,6 +6837,13 @@ station even when lower cuts had a wetted profile. The station now uses the keel
 cut and looks for breadth across the lower cuts. `packages/physics/tests/coupling/hull-slamming-workers.test.js`
 checks the retained stations of a sheer hull and exact agreement of the native and TypeScript tables.
 
+### Fixed 2026-11-30: an airborne hull felt water forces (KB-SEA-AIRLOAD1, physics seakeeping)
+
+The strip model kept the reference roll, sway and yaw inertia while the hull was dry. Radiation, diffraction and drift
+could still act above the surface. In a calm-air control a sideways push produced a spurious water load of 231 N.
+The solver now uses the actual wetted area and resets the motion history before re-entry. The two regressions in
+`packages/physics/tests/coupling/seakeeping.test.js` check zero exterior load and exact re-entry replay.
+
 ### Fixed 2026-11-28: the roll-decay test used a free hull for a hinged box (KB-SEA-HEELDECAY1, physics seakeeping)
 
 - **Repro:** `node --test --test-name-pattern="let go heeled" packages/physics/tests/coupling/seakeeping.test.js`.

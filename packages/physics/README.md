@@ -5011,6 +5011,8 @@ console.log(shipPressure(wigley, { speed: 1.32, density: 1000 }).pressure(1.2, 0
 
 ### A hull on the sea (`@margoengine/physics/seakeeping`)
 
+When the hull leaves the water, its exterior water loads stop. Re-entry starts a fresh radiation history.
+
 `HullSolver` is the water's load on rigid hulls (SEA-08), for the physics framework's rigid solver.
 Keep the sea in the hull solver's origin cell. If the rigid solver uses a different cell in a world with a nondefault
 cell size, pass that size in metres as `originCellSize` (default 4096). If a sea query fails or a load would overflow

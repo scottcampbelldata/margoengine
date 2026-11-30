@@ -12756,6 +12756,11 @@ world bytes through restore and replay. The original EF-6, CY-2 and CY-6 cuts re
 
 ### Ship seakeeping evidence and limits (SEA-08)
 
+A fully airborne hull has zero exterior water load. Its radiation and forward-course motion history reset before re-entry.
+The strip diffraction model keeps sampling the incident water while the hull is dry. The dry-to-wet test compares the
+first accepted load with a fresh entry and replays the result after restoring a snapshot. Radiation and drift use the
+reference draft until the wetted area reaches zero.
+
 The optional three-dimensional panel bake evaluates independently sampled reference-frequency systems,
 with ordered f64x2 complex elimination and a scalar tail. Set `threads` to 1, 2 or 4. The serial path
 is the default. Parallel baking uses independent Wasm memories and completes or rejects the entire response.

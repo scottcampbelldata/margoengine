@@ -339,7 +339,10 @@ export class HullSolver implements Solver<HullParams> {
       if (typeof wake.panels !== 'function')
         throw hullError('state', 'Pass shipPressure from @margoengine/physics/ship-waves as the wake panels option.');
       if (!this.wakeAdvance)
-        throw hullError('state', 'The wake panels tier replaces the advancing source. You must set advance: true with it.');
+        throw hullError(
+          'state',
+          'The wake panels tier replaces the advancing source. You must set advance: true with it.',
+        );
       if (wake.reaction !== undefined)
         throw hullError(
           'state',
@@ -1228,7 +1231,8 @@ export class HullSolver implements Solver<HullParams> {
         if (loads.area > 0) this.diffractPanels(hull.panels, pose, t, loads);
       } else if (this.diffraction)
         this.diffract(hull, bodies, at, pose, centre, context.tick, t, 1 / rateOf(context.level), speed, loads);
-      if (this.drift) this.driftLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), loads);
+      if (this.drift && loads.area > 0)
+        this.driftLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), loads);
       if (this.slamming) this.slamLoad(hull, pose, centre, t, 1 / rateOf(context.level), loads);
       if (this.greenWater) this.deckLoad(hull, bodies, at, pose, centre, t, 1 / rateOf(context.level), context, loads);
       const points = this.floodLoad(
@@ -1691,6 +1695,8 @@ export class HullSolver implements Solver<HullParams> {
       this.journal.capture(this.host!.memory, ring.byteOffset + (base + 2 * slot) * 8, 2);
       ring[base + 2 * slot] = heave;
       ring[base + 2 * slot + 1] = sway;
+      // Keep the incident field's history ready for re-entry, without scattering it in air.
+      if (loads.area === 0) return;
       let k33 = 0,
         k22 = 0,
         k24 = 0;
@@ -1712,6 +1718,7 @@ export class HullSolver implements Solver<HullParams> {
       body[3]! += m4;
       body[4]! -= strip.x * f2;
     });
+    if (loads.area === 0) return;
     const sea = this.wavesOf();
     const course = this.course[index];
     if (course && sea && memory.waveResponses) {
@@ -2470,7 +2477,7 @@ export class HullSolver implements Solver<HullParams> {
         centre[1] - pose.position[1],
         centre[2] - pose.position[2],
       ]),
-      memory = !hull.panels || hull.course ? this.memoryOf(hull, bodies, at, local, dt) : null;
+      memory = loads.area > 0 && (!hull.panels || hull.course) ? this.memoryOf(hull, bodies, at, local, dt) : null;
     if (!(bodies[at + 16]! > 0)) return;
     const lags = this.lags,
       index = this.hulls.indexOf(hull),
@@ -2488,22 +2495,34 @@ export class HullSolver implements Solver<HullParams> {
             fit.modes.length * PANEL_MODE_WORDS,
           )
         : null;
-    if (hull.panels && loads.area === 0) {
+    const course = this.course[index];
+    const words = courseWords(lags);
+    const history = course
+      ? new Float64Array(
+          this.host!.memory.buffer,
+          this.courseHistory!.byteOffset + course.historyIndex * words * 8,
+          words,
+        )
+      : null;
+    if (loads.area === 0) {
       if (last[0] === 1) {
         this.journal.capture(this.host!.memory, ring.byteOffset, ring.length);
         ring.fill(0);
         modeState?.fill(0);
+        if (history) {
+          this.journal.capture(this.host!.memory, history.byteOffset, 1);
+          history[0] = 0;
+        }
       }
       last.fill(0);
       return;
     }
     const force = [0, 0, 0, 0, 0, 0];
-    const course = this.course[index];
     const diagonal = memory?.pairs[0];
     let courseSamples = 0;
     let lateralSlope = 0;
     let courseRoll = 0;
-    if (course && memory && diagonal) {
+    if (course && history && memory && diagonal) {
       const forward = rotate(q, [1, 0, 0]);
       const up = rotate(q, [0, 1, 0]);
       const horizontal = hypot(forward[0], forward[2]);
@@ -2523,12 +2542,6 @@ export class HullSolver implements Solver<HullParams> {
       // The steady horizontal course has a component along the tilted body's up axis.
       // Remove that component before ordinary radiation, then add the exact vertical speed terms.
       velocity[1] -= horizontalSpeed * (x * up[0] + z * up[2]);
-      const words = courseWords(lags);
-      const history = new Float64Array(
-        this.host!.memory.buffer,
-        this.courseHistory!.byteOffset + course.historyIndex * words * 8,
-        words,
-      );
       this.journal.capture(this.host!.memory, history.byteOffset, 1);
       this.journal.capture(this.host!.memory, history.byteOffset + (1 + 2 * slot) * 8, 2);
       [force[1], force[5]] = courseLoad(
@@ -2658,18 +2671,20 @@ export class HullSolver implements Solver<HullParams> {
       body =
         this.addedMass && hull.panels && loads.area > 0
           ? Float64Array.from(hull.panels.infiniteMass)
-          : this.addedMass && !hull.panels
+          : this.addedMass && !hull.panels && loads.area > 0
             ? addedMassInfinite(hullSections(hull.mesh, waterline, this.stations), local, density)
             : new Float64Array(36),
       memory =
-        this.addedMass && (!hull.panels || hull.bilgeKeels?.length) ? this.memoryOf(hull, bodies, at, local, dt) : null;
+        this.addedMass && ((!hull.panels && loads.area > 0) || hull.bilgeKeels?.length)
+          ? this.memoryOf(hull, bodies, at, local, dt)
+          : null;
     if (
       hull.panels &&
       hypot(local[0] - hull.panels.centre[0], local[1] - hull.panels.centre[1], local[2] - hull.panels.centre[2]) > 1e-4
     )
       throw hullError('state', 'Use the rigid body’s local centre of mass when baking hull panels.');
     // The lateral block (sway, roll, yaw), from the radiation at the still-water draft.
-    if (memory && !hull.panels) for (let k = 0; k < 36; k++) body[k]! += memory.lateralInfinite[k]!;
+    if (memory && !hull.panels && loads.area > 0) for (let k = 0; k < 36; k++) body[k]! += memory.lateralInfinite[k]!;
     if (memory && hull.surgeAddedMass && loads.area > 0 && !(this.claim & CLAIM_ADDED_MASS)) {
       let surge = this.surgeMasses.get(hull);
       if (surge === undefined) {
@@ -2695,7 +2710,16 @@ export class HullSolver implements Solver<HullParams> {
       for (const k of [0, 2, 4]) for (let j = 0; j < 6; j++) body[6 * k + j] = body[6 * j + k] = 0;
     let any = points.length > 0;
     for (let k = 0; k < 36; k++) any ||= body[k] !== 0;
-    if (!any) return f;
+    const index = this.hulls.indexOf(hull);
+    const last = new Float64Array(
+      this.host!.memory.buffer,
+      this.carry!.byteOffset + index * CARRY_WORDS * 8,
+      CARRY_WORDS,
+    );
+    if (!any) {
+      last.fill(0);
+      return f;
+    }
     // Into world axes: A_world = T A T^T, T the rotation on both the linear and the angular block.
     const r = [rotate(q, [1, 0, 0]), rotate(q, [0, 1, 0]), rotate(q, [0, 0, 1])],
       R = (i: number, j: number) => r[j]![i]!,
@@ -2744,9 +2768,7 @@ export class HullSolver implements Solver<HullParams> {
     for (let k = 0; k < 36; k++) system[k] = m[k]! + a[k]!;
     if (wet && inertia[0]! > 0 && inertia[4]! > 0 && inertia[8]! > 0) writeWetMobility(wet, hull.row, m, system);
     // Every other load, from the last step: M (v - v_last) / dt - held_last - W.
-    const index = this.hulls.indexOf(hull),
-      last = new Float64Array(this.host!.memory.buffer, this.carry!.byteOffset + index * CARRY_WORDS * 8, CARRY_WORDS),
-      velocity = [
+    const velocity = [
         bodies[at + 10]!,
         bodies[at + 11]!,
         bodies[at + 12]!,

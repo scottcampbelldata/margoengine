@@ -956,6 +956,104 @@ test('HullSolver roll damping uses the selected carried inertia', async () => {
   assert.equal(heldMoment({ carried: true, rollDamping: true, elevation: D }), 0, 'a dry hull has no water drag');
 });
 
+test('HullSolver applies no exterior water load to a fully airborne hull', (context) => {
+  const mesh = boxMesh([L, D, B]);
+  const calm = { density: SEA_WATER, elevation: () => 0 };
+  const beamSea = oneWave(0.3, 2, 3, 6);
+  const cases = [
+    ['added inertia', calm, { radiation: false }],
+    ['radiation and course', calm, { course: { speed: 1, lateralHeading: 0 } }],
+    ['diffraction', beamSea, { addedMass: false, radiation: false }],
+    ['drift', beamSea, { addedMass: false, radiation: false, diffraction: false, drift: true }],
+  ];
+  for (const [label, sea, options] of cases) {
+    using physics = new Physics(null, { fixedTimestep: 1 / 60, substeps: 1 });
+    const body = physics.addBody(null, {
+      position: [0, 3 * D, 0],
+      linearVelocity: [1, 0, 0.75],
+      angularVelocity: [0.2, 0, 0],
+      colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass: SEA_WATER * L * B * T },
+    });
+    const hull = new HullSolver();
+    const { course, ...settings } = options;
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+      .add(new RigidSolver(), { physics })
+      .add(hull, {
+        hulls: [{ row: body.row, mesh, course }],
+        sea,
+        memory: 2,
+        drag: false,
+        rollDamping: false,
+        drift: false,
+        greenWater: false,
+        slamming: false,
+        ...settings,
+      })
+      .couple(['hull', 'rigid'], 'staggered');
+    body.addForce([0, 0, 1_000]);
+    const samples = [];
+    for (let frame = 1; frame <= 4; frame++) {
+      world.advance(frame);
+      const { region } = hull.exportPorts(frame)[0];
+      const loads = new Float64Array(world.memory.buffer, region.byteOffset + body.row * FORCE_WORDS * 8, 6);
+      samples.push(Math.max(...loads.map(Math.abs)));
+    }
+    assert.ok(body.position[1] > 2 * D, 'the hull stayed above every wave');
+    context.diagnostic(`${label}: ${Math.max(...samples)} maximum component`);
+    assert.ok(
+      samples.every((load) => load === 0),
+      `${label}: ${samples}`,
+    );
+  }
+});
+
+test('HullSolver re-entry after a dry interval starts a fresh radiation history and replays', () => {
+  const mesh = boxMesh([L, D, B]);
+  const wetY = D / 2 - T;
+  const enter = (startedWet) => {
+    using physics = new Physics(null, { fixedTimestep: 1 / 60, substeps: 1 });
+    const body = physics.addBody(null, {
+      position: [0, wetY, 0],
+      linearVelocity: [1, 0.5, 0.75],
+      angularVelocity: [0.2, 0.1, 0.15],
+      colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass: SEA_WATER * L * B * T },
+    });
+    const hull = new HullSolver();
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 } })
+      .add(new RigidSolver(), { physics })
+      .add(hull, {
+        hulls: [{ row: body.row, mesh, course: { speed: 1, lateralHeading: 0 } }],
+        sea: { elevation: (_x, _z, t) => ((startedWet && t < 3 / 60) || t >= 6 / 60 ? 0 : -3 * D) },
+        memory: 2,
+        drag: false,
+        drift: false,
+        slamming: false,
+      })
+      .couple(['hull', 'rigid'], 'staggered');
+    world.advance(3);
+    world.advance(4);
+    const snapshot = world.takeSnapshot();
+    const land = () => {
+      body.setPosition([0, wetY - 0.05, 0]);
+      body.setRotation([0, 0, 0, 1]);
+      body.setLinearVelocity([1, -0.25, 0.125]);
+      body.setAngularVelocity([0, 0, 0.1]);
+      world.advance(7);
+      const { region } = hull.exportPorts(7)[0];
+      return Array.from(new Float64Array(world.memory.buffer, region.byteOffset + body.row * FORCE_WORDS * 8, 6));
+    };
+    const load = land();
+    const hash = world.hash();
+    world.restoreSnapshot(snapshot.bytes);
+    assert.deepEqual(land(), load);
+    assert.equal(world.hash(), hash);
+    return load;
+  };
+  const fresh = enter(false);
+  assert.ok(fresh[1] > 0, 'the re-entered hull feels water');
+  assert.deepEqual(enter(true), fresh);
+});
+
 test('HullSolver bilge keel inertia opposes wet normal acceleration and counts baked geometry once', async () => {
   const mass = SEA_WATER * L * B * T;
   const representedMass = 1 / Math.fround(1 / mass);
