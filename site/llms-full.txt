@@ -21305,6 +21305,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `a_heavy_box_stands_on_a_light_one`, `a_cube_dropped_flat_lands_flat` and `compound.rs` `compound_boxes_stack`. The
   replay fixture's hashes move from their first record: its bodies rest on a fixed floor and on each other, and their
   light points let go of their anchors again.
+- **The 63 cells after the fix:** falls a cell (of 140 pushes), seeds 1/7/11, main (i) against the fixed kernel, both
+  on the same frozen physics and ragdoll dists of 3884dda716 with only the blueprint swapped:
+
+  | Figure | Low main | Low fixed | Mid main | Mid fixed | High main | High fixed | Floor v2 (low, mid, high) |
+  | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 3/3/3 | 3/2/3 | 0, 0, 4 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 1/0/1 | 0/0/0 | 0, 0, 1 |
+  | Ranger | 0/0/0 | 0/0/0 | 1/1/1 | 1/1/1 | 4/3/4 | 4/3/4 | 0, 0, 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0/0/0 | 0/0/0 | 3/3/3 | 3/3/3 | 0, 0, 3 |
+  | Mage | 0/0/0 | 0/0/0 | 4/3/2 | 4/3/3 | 3/4/4 | 3/3/4 | 0, 2, 4 |
+  | Seed-san | 11/11/11 | 11/11/11 | 15/15/15 | 15/15/15 | 16/15/16 | 15/15/16 | 11, 15, 17 |
+  | RiggedFigure | 3/3/3 | 3/3/3 | 6/6/6 | 7/6/6 | 17/17/18 | 17/18/17 | 3, 7, 18 |
+
+  Totals low/mid/high, seeds 1/7/11: main 14/26/47, 14/25/45, 14/24/49; fixed 14/27/45, 14/25/44, 14/25/47. Nine
+  cells differ, each by one fall: six fewer (Knight high s7, Barbarian high s1 and s11, Mage high s7, Seed-san high s1,
+  RiggedFigure high s11) and three more (Mage mid s11, RiggedFigure mid s1 and high s7). Main itself at 3884dda716 is
+  already over floor v2 in Ranger mid (1 on every seed against 0) and Mage mid s1 and s7 (4 and 3 against 2):
+  f125479f01 (KB-PHYS-DAMPKICK1) moved the cells after floor v2 was measured, so floor v2 is no longer main's floor.
+  The fixed kernel adds Mage mid s11 (3 against 2). The floor is to be measured again on one pinned commit through the
+  freeze guard (rulings R10 and R11), not compared against floor v2.
 
 ### Open 2026-11-30: since 0abfaa7eef a plate of two or four colliders slides more than 1 mm on the storm deck (KB-PHYS-FOURPLATE1, physics kernel)
 
