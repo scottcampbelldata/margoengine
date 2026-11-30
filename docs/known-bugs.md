@@ -562,8 +562,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   weights the outside's grain to the inside's blocks, each frame's blocks its own, and reports the batch-means `se`.
   Same frames: 1.0033 (se 0.0062) and 0.9971 (se 0.0069). Regression: `packages/headless/tests/look-clean.test.js`
   'regression KB-LOOK-TV-PENUMBRAPLANTS2'.
-- **Still open:** early fails bound 1 by half a standard error. The bound has no allowance for sampling error, so a
-  penumbra that adds no grain fails it about half the time; how it should treat `se` needs a ruling (bound unchanged).
+- **Closed by the manager's ruling (2026-11-30):** early failed bound 1 by half a standard error; an exact bound fails a
+  penumbra that adds no grain about half the time. The bound stays 1 and is tested as a statistic: the row fails when
+  the ratio is over 1 by more than 2 standard errors (one-sided, `PENUMBRA_PLANTS_SE`; a neutral penumbra then fails
+  about 2.3 percent of the time) and cannot pass with a standard error over 0.01 (`PENUMBRA_PLANTS_MAX_SE`), so a thin
+  sample cannot pass on its error; a ratio over its allowance fails as measured grain however wide its error. One frame
+  is batched by its blocks (the ratio estimator's error, Cochran 1977, section 6.4). Valley-aerial 1.0033 (se 0.0062)
+  and 0.9971 (se 0.0069) pass. Town-street read se 0.013 over 15 frames, so its pool is 30 (judge it on a render of 2.1 s
+  or more; the 1.1 s cut holds 17). Still catches grain, on the real valley-aerial frames (.lane/ppinject.mjs, Gaussian
+  grain added to the penumbra plants of all 15 frames): sigma 0.25 codes reads 1.106 / 1.099 and fails; 1 code 2.53 /
+  2.55, fails. No stored real build shows penumbra-plant grain to test it on: the pre-045f7e0a41 stem-column rail-line
+  (7e107fda29, 15 frames) reads 0.803 / 0.820 and passes, since that speckle (the flame wall through one-pixel holes)
+  falls in and out of the penumbra alike; valley-aerial built with the soft filter's turn held still (5feaab3d71 undone)
+  reads 1.0001 / 0.9938 and with 2 comparison taps 0.9941 / 0.9899, the ground penumbra 0.499 against 0.512, so the
+  scene's TAA averages the filter's noise away and neither build is grainy there. Regression:
+  `packages/headless/tests/look-clean.test.js` 'regression KB-LOOK-TV-PENUMBRAPLANTS2: penumbraPlants tests its bound as
+  a statistic'.
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 

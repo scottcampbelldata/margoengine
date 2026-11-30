@@ -73,7 +73,7 @@
       "mid": 1
     },
     "probePool": {
-      "frames": 15,
+      "frames": 30,
       "step": 2
     },
     "lookFamily": "animatedFeature",

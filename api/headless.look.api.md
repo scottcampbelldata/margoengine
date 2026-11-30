@@ -320,6 +320,10 @@ export const PARALLAX_STEP = 1.25;
 
 export const PENUMBRA_MIN_PIXELS: number;
 
+export const PENUMBRA_PLANTS_MAX_SE = 0.01;
+
+export const PENUMBRA_PLANTS_SE = 2;
+
 export interface PenumbraOptions {
     mask?: LookMask;
     plants?: LookMask;

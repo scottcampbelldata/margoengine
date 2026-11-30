@@ -9608,9 +9608,11 @@ interior pixels (5 percent relative standard error), and report the check as mis
 `plants` mask reads the whole penumbra and does not run `penumbraPlants`; the plant check compares plants to plants, so
 a frame whose plants are all in the penumbra cannot be judged by it. Since 2026-11-30 (KB-LOOK-TV-PENUMBRAPLANTS2) the
 two sides are compared within each block of each frame (a tenth of the shorter side), so plants of different detail
-in different parts of the frame no longer bias it; plants of different detail within one block still can. Its bound of
-1 has no allowance for sampling error: a penumbra that adds no grain reads above 1 about half the time, by up to a few
-standard errors (`detail.se`, about 0.006 to 0.009 over a 15-frame pool of the valley-aerial shot).
+in different parts of the frame no longer bias it; plants of different detail within one block still can. Its bound
+of 1 is tested as a statistic (manager's ruling, 2026-11-30): the row fails when the ratio is over 1 by more than 2
+standard errors (`detail.se`, one-sided, so a neutral penumbra fails about 2.3 percent of the time), and cannot pass
+with a standard error over 0.01; a shot that reads more pools more frames (town-street's pool is 30 frames, its 15
+read 0.013). The valley-aerial 15-frame pool reads 0.006 to 0.007.
 
 
 T4 `shimmerMoving` fits a local brightness gain only under a water surface mask (`waterSurface`, the shot pages'

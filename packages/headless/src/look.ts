@@ -2469,11 +2469,27 @@ export function penumbraPlants(
       outsidePixels: outside.detail.pixels,
       ...(pool?.length ? { frames: pool.length + 1 } : {}),
     };
-  // The batch-means standard error, each frame one batch, as T6 reports it (Schmeiser 1982).
+  // The batch-means standard error, each frame one batch, as T6 reports it (Schmeiser 1982). One frame is batched by
+  // its blocks instead, the ratio estimator's standard error (Cochran 1977, Sampling Techniques, section 6.4).
+  let se = Number.NaN;
   if (each.length > 1) {
     const mean = each.reduce((a, v) => a + v, 0) / each.length;
-    detail.se = Math.round(Math.sqrt(each.reduce((a, v) => a + (v - mean) ** 2, 0) / (each.length - 1) / each.length) * 1e4) / 1e4;
+    se = Math.sqrt(each.reduce((a, v) => a + (v - mean) ** 2, 0) / (each.length - 1) / each.length);
+  } else if (blocked && inSum && outSum) {
+    const b = sums[0]!.blocks!,
+      r = inSum / outSum;
+    let n = 0,
+      sq = 0;
+    for (let k = 0; k < b.length; k += 4) {
+      if (!b[k + 1] || !b[k + 3]) continue;
+      sq += (b[k]! - r * ((b[k + 1]! * b[k + 2]!) / b[k + 3]!)) ** 2;
+      n++;
+    }
+    if (n > 1) se = Math.sqrt((sq * n) / (n - 1)) / outSum;
   }
+  // The ratio's own grain scale: grainOf is linear in the summed responses, so the standard error of the per-frame
+  // ratios of sums is the ratio's.
+  if (Number.isFinite(se)) detail.se = Math.round(se * 1e4) / 1e4;
   const short = inside.missing ?? outside.missing;
   if (short || !outside.value)
     return {
@@ -2481,8 +2497,31 @@ export function penumbraPlants(
       pass: false,
       missing: short ?? 'grain on the plants out of the penumbra',
     };
-  return result('penumbraPlants', inside.value / outside.value, use, detail);
+  // The bound is tested as a statistic, not an exact number (manager's ruling, 2026-11-30, KB-LOOK-TV-PENUMBRAPLANTS2):
+  // a neutral penumbra reads its bound plus or minus its sampling error, so it fails only when the ratio is over the
+  // upper bound by more than PENUMBRA_PLANTS_SE standard errors (one-sided), and a sample whose standard error is over
+  // PENUMBRA_PLANTS_MAX_SE cannot pass: the shot pools more frames.
+  // A ratio over the bound by more than its allowance fails as measured, however wide its error.
+  const value = inside.value / outside.value,
+    row = result('penumbraPlants', value, use, detail),
+    grainy = value - row.bound[1] > PENUMBRA_PLANTS_SE * se;
+  if (value < row.bound[0] || grainy) return { ...row, pass: false };
+  if (!Number.isFinite(se) || se > PENUMBRA_PLANTS_MAX_SE)
+    return {
+      ...row,
+      pass: false,
+      missing: `a standard error of ${PENUMBRA_PLANTS_MAX_SE} or less (${Number.isFinite(se) ? se.toFixed(4) : 'none'}): pool more frames`,
+    };
+  return { ...row, pass: true };
 }
+
+/**
+ * How many standard errors {@link penumbraPlants} lets its ratio stand over the upper bound before it fails: 2, one-sided
+ * (a neutral penumbra fails about 2.3 percent of the time, not half of it).
+ */
+export const PENUMBRA_PLANTS_SE = 2;
+/** The largest standard error {@link penumbraPlants} passes with: 0.01, so a thin sample cannot pass on its error. */
+export const PENUMBRA_PLANTS_MAX_SE = 0.01;
 
 import { shimmerMoving, motionBlur, type LookDistance, type LookMotion, type MovingFrames } from './look-motion.js';
 export {
