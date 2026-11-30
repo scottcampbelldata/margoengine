@@ -30,6 +30,7 @@ export class Imposter {
     glow?: GPUTexture;
     leaf?: GPUTexture;
     up?: GPUTexture;
+    transmit?: GPUTexture;
     uniform?: GPUBuffer;
     device?: GPUDevice;
     private constructor();
@@ -57,6 +58,7 @@ export interface ImposterData {
     parallaxSteps?: number;
     leaf?: Uint8Array;
     up?: Uint8Array;
+    transmit?: Uint8Array;
 }
 
 export class ImposterFrames {

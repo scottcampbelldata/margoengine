@@ -130,6 +130,11 @@ export interface ImposterData {
    * it existed draws the two-moment lobe alone.
    */
   up?: Uint8Array;
+  /**
+   * RGBA8 sRGB atlas of a bake whose materials pass light through (KHR_materials_diffuse_transmission): the transmission
+   * colour times its factor, premultiplied by coverage as the colour is. Data exported before it existed draws none.
+   */
+  transmit?: Uint8Array;
 }
 
 // Octahedral directions with +y at the grid centre and -y at the corners; the sign helper keeps zero on the positive side.
@@ -241,7 +246,7 @@ export function bakeShader(code: string, group: number): string {
       found = true;
       return (
         head +
-        `\n  let lod_face=-cross(dpdx(i.position),dpdy(i.position));\n  if(lod_bake.x<4.0){return lod_bake_out(s,i.clip.z,lod_face,i.uv.z);}`
+        `\n  let lod_face=-cross(dpdx(i.position),dpdy(i.position));\n  if(lod_bake.x<5.0){return lod_bake_out(s,i.clip.z,lod_face,i.uv.z);}`
       );
     },
   );
@@ -251,7 +256,7 @@ export function bakeShader(code: string, group: number): string {
       "Imposter baking requires the gltf/pbr shader; pass the shader of a gltf/pbrModel",
     );
   return (
-    `@group(${group}) @binding(96) var<uniform> lod_bake:vec4f;\n${octWGSL}\nfn lod_bake_out(s:Surface,z:f32,face:vec3f,leaf:f32)->vec4f {if(lod_bake.x<0.5){return vec4f(s.base.rgb,1.0);}if(lod_bake.x>2.5){return vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),normalize(face),dot(face,face)>0.0)),select(0.0,1.0,leaf>0.0),1.0);}if(lod_bake.x>1.5){return vec4f(s.emissive,1.0);}return vec4f(lod_encode(normalize(s.n)),z*2.0-1.0,round(s.roughness*31.0)*32.0+round(s.metal*31.0));}\n` +
+    `@group(${group}) @binding(96) var<uniform> lod_bake:vec4f;\n${octWGSL}\nfn lod_dt(s:Surface)->vec4f {return ${/struct Surface \{[^}]*\bdt:vec4f/.test(code) ? "s.dt" : "vec4f(0.0)"};}\nfn lod_bake_out(s:Surface,z:f32,face:vec3f,leaf:f32)->vec4f {let dt=lod_dt(s);if(lod_bake.x>3.5){return vec4f(dt.rgb*dt.w,1.0);}if(lod_bake.x<0.5){return vec4f(s.base.rgb*(1.0-dt.w),1.0);}if(lod_bake.x>2.5){return vec4f(lod_encode(select(vec3f(0.0,1.0,0.0),normalize(face),dot(face,face)>0.0)),select(0.0,1.0,leaf>0.0),1.0);}if(lod_bake.x>1.5){return vec4f(s.emissive,1.0);}return vec4f(lod_encode(normalize(s.n)),z*2.0-1.0,round(s.roughness*31.0)*32.0+round(s.metal*31.0));}\n` +
     out
   );
 }
@@ -316,6 +321,21 @@ export function upResolveCode(samples: number): string {
  for(var y=0u;y<${samples}u;y++){for(var x=0u;x<${samples}u;x++){let t=vec2i(o+vec2u(x,y));
   if(textureLoad(albedo,t,0).a>0.5){up+=max(lod_decode(textureLoad(normal,t,0).xy).y,0.0);k+=1.0;}}}
  return vec4f(up/max(k,1.0),0.0,0.0,1.0);
+}`;
+}
+/**
+ * A transmissive bake's light through it (KB-SCATTER-TEXTUREDLOD1): per texel the mean over the subsamples of the
+ * transmission colour times its factor, each weighted by the albedo's coverage there, so the atlas is premultiplied by
+ * coverage as the colour is, and the draw divides both by the same alpha. A pass of its own, as {@link upResolveCode}:
+ * the soft resolve's targets are at WebGPU's 32 bytes a sample.
+ */
+export function transmitResolveCode(samples: number): string {
+  return `@group(0) @binding(0) var albedo:texture_2d<f32>;@group(0) @binding(1) var transmit:texture_2d<f32>;
+@vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {let p=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));return vec4f(p[i],0,1);}
+@fragment fn fragment(@builtin(position) p:vec4f)->@location(0) vec4f {
+ let o=vec2u(p.xy)*${samples}u;var t=vec3f(0.0);var a=0.0;
+ for(var y=0u;y<${samples}u;y++){for(var x=0u;x<${samples}u;x++){let at=vec2i(o+vec2u(x,y));let c=textureLoad(albedo,at,0).a;t+=textureLoad(transmit,at,0).rgb*c;a+=c;}}
+ let count=${samples * samples}.0;return vec4f(t/count,a/count);
 }`;
 }
 /**
@@ -541,11 +561,14 @@ export class Imposter {
   glow?: GPUTexture; /** @internal */
   leaf?: GPUTexture; /** @internal */
   up?: GPUTexture; /** @internal */
+  transmit?: GPUTexture; /** @internal */
   uniform?: GPUBuffer; /** @internal */
   device?: GPUDevice;
   private source?: Part[] | PBRModel;
   private data?: ImposterData;
   private readonly emissive: boolean;
+  /** Holds a transmission atlas: a glTF source with KHR_materials_diffuse_transmission, or `transmit` data. */
+  private readonly transmits: boolean;
   private readonly pose?: () => void;
   private readonly margin: number;
   private constructor(
@@ -619,6 +642,10 @@ export class Imposter {
     this.leafy = data
       ? !!data.leaf
       : Array.isArray(this.source) && this.source.some((p) => p.leaf);
+    this.transmits = data
+      ? !!data.transmit
+      : this.source instanceof PBRModel &&
+        this.source.primitives.some((p) => !!p.material.extended?.diffuseTransmission);
     if (this.leafy && !this.foliage)
       throw new RangeError(
         "Imposter leafTransmission parts need a foliage bake; pass foliage: true",
@@ -664,6 +691,9 @@ export class Imposter {
           (data.leaf instanceof Uint8Array &&
             data.leaf.length === size * size * 4 &&
             !!data.foliage)) &&
+        (data.transmit === undefined ||
+          (data.transmit instanceof Uint8Array &&
+            data.transmit.length === size * size * 4)) &&
         (data.up === undefined ||
           (data.up instanceof Uint8Array &&
             data.up.length === size * size &&
@@ -756,6 +786,24 @@ export class Imposter {
         { bytesPerRow: 4 },
         [1, 1],
       );
+    // A transmissive source's light through it; otherwise the shader reads one black texel.
+    this.transmit = device.createTexture({
+      size: this.transmits ? [size, size] : [1, 1],
+      format: "rgba8unorm-srgb",
+      mipLevelCount: this.transmits ? this.color.mipLevelCount : 1,
+      usage:
+        GPUTextureUsage.TEXTURE_BINDING |
+        GPUTextureUsage.COPY_DST |
+        GPUTextureUsage.COPY_SRC |
+        GPUTextureUsage.RENDER_ATTACHMENT,
+    });
+    if (!this.transmits)
+      device.queue.writeTexture(
+        { texture: this.transmit },
+        new Uint8Array(4),
+        { bytesPerRow: 4 },
+        [1, 1],
+      );
     this.uniform = device.createBuffer({
       size: 64,
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -806,6 +854,13 @@ export class Imposter {
           { bytesPerRow: size },
           [size, size],
         );
+      if (this.data.transmit)
+        device.queue.writeTexture(
+          { texture: this.transmit },
+          this.data.transmit as Uint8Array<ArrayBuffer>,
+          { bytesPerRow: size * 4 },
+          [size, size],
+        );
       if (this.data.emissive)
         device.queue.writeTexture(
           { texture: this.glow },
@@ -816,6 +871,7 @@ export class Imposter {
     } else this.bake(device, this.source!);
     mipmaps(device, this.color);
     if (full) mipmaps(device, this.glow);
+    if (this.transmits) mipmaps(device, this.transmit);
     device.queue.writeBuffer(
       this.uniform,
       0,
@@ -939,6 +995,8 @@ export class Imposter {
         depth = target("depth32float"),
         glow = this.emissive ? target("rgba8unorm-srgb") : undefined,
         leafTarget = this.leafy ? target("rgba16float") : undefined,
+        transmitTarget = this.transmits ? target("rgba8unorm-srgb") : undefined,
+        transmitView = transmitTarget?.createView(),
         views = [albedo, normal, depth].map((texture) => texture.createView()),
         glowView = glow?.createView(),
         leafView = leafTarget?.createView();
@@ -1008,7 +1066,38 @@ export class Imposter {
           }),
         };
       }
-      const modes = [0, 1, 2, 3].map((mode) => {
+      // The light through a transmissive source, resolved in a pass of its own against the albedo's coverage.
+      let transmitResolve:
+        | { pipeline: GPURenderPipeline; group: GPUBindGroup; view: GPUTextureView; target: GPUTexture }
+        | undefined;
+      if (transmitView) {
+        const module = device.createShaderModule({
+            code: transmitResolveCode(this.samples),
+          }),
+          pipeline = device.createRenderPipeline({
+            layout: "auto",
+            vertex: { module, entryPoint: "vertex" },
+            fragment: {
+              module,
+              entryPoint: "fragment",
+              targets: [{ format: "rgba8unorm-srgb" }],
+            },
+          }),
+          resolved = target("rgba8unorm-srgb", fs);
+        transmitResolve = {
+          pipeline,
+          target: resolved,
+          view: resolved.createView(),
+          group: device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [views[0], transmitView].map((resource, binding) => ({
+              binding,
+              resource,
+            })),
+          }),
+        };
+      }
+      const modes = [0, 1, 2, 3, 4].map((mode) => {
         const buffer = device.createBuffer({
           size: 16,
           usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -1113,6 +1202,24 @@ export class Imposter {
             context.format = "rgba16float";
             model.draw(context, "beauty", leafView, views[2]);
           }
+          if (transmitView) {
+            encoder
+              .beginRenderPass({
+                colorAttachments: [
+                  {
+                    view: transmitView,
+                    loadOp: "clear",
+                    storeOp: "store",
+                    clearValue: [0, 0, 0, 0],
+                  },
+                ],
+                depthStencilAttachment: clearDepth,
+              })
+              .end();
+            mode = 4;
+            context.format = "rgba8unorm-srgb";
+            model.draw(context, "beauty", transmitView, views[2]);
+          }
           {
             const pass = encoder.beginRenderPass({
               colorAttachments: outViews.map((view) => ({
@@ -1145,6 +1252,27 @@ export class Imposter {
             encoder.copyTextureToTexture(
               { texture: upTarget! },
               { texture: this.up!, origin: [i * fs, j * fs] },
+              [fs, fs],
+            );
+          }
+          if (transmitResolve) {
+            const pass = encoder.beginRenderPass({
+              colorAttachments: [
+                {
+                  view: transmitResolve.view,
+                  loadOp: "clear",
+                  storeOp: "store",
+                  clearValue: [0, 0, 0, 0],
+                },
+              ],
+            });
+            pass.setPipeline(transmitResolve.pipeline);
+            pass.setBindGroup(0, transmitResolve.group);
+            pass.draw(3);
+            pass.end();
+            encoder.copyTextureToTexture(
+              { texture: transmitResolve.target },
+              { texture: this.transmit!, origin: [i * fs, j * fs] },
               [fs, fs],
             );
           }
@@ -1210,7 +1338,8 @@ export class Imposter {
       emissive =
         this.emissive || this.foliage ? await read(this.glow!, 4) : undefined,
       leaf = this.leafy ? await read(this.leaf!, 4) : undefined,
-      up = this.foliage ? await read(this.up!, 1) : undefined;
+      up = this.foliage ? await read(this.up!, 1) : undefined,
+      transmit = this.transmits ? await read(this.transmit!, 4) : undefined;
     return {
       frames: this.frames,
       frameSize: this.frameSize,
@@ -1226,6 +1355,7 @@ export class Imposter {
       ...(emissive ? { emissive } : {}),
       ...(leaf ? { leaf } : {}),
       ...(up ? { up } : {}),
+      ...(transmit ? { transmit } : {}),
     };
   }
   private release(): void {
@@ -1234,12 +1364,14 @@ export class Imposter {
     this.glow?.destroy();
     this.leaf?.destroy();
     this.up?.destroy();
+    this.transmit?.destroy();
     this.uniform?.destroy();
     this.color =
       this.normal =
       this.glow =
       this.leaf =
       this.up =
+      this.transmit =
       this.uniform =
         undefined;
     this.device = undefined;
@@ -1404,6 +1536,7 @@ struct Instance {m:mat4x4f,color:vec4f,emissive:vec4f}
 @group(0) @binding(6) var glowMap:texture_2d<f32>;
 @group(0) @binding(7) var leafMap:texture_2d<f32>;
 @group(0) @binding(9) var upMap:texture_2d<f32>;
+@group(0) @binding(11) var transmitMap:texture_2d<f32>;
 ${fadeTest}
 struct Out {@builtin(position) clip:vec4f,@location(0) p:vec3f,@location(1) @interpolate(flat) eye:vec3f,@location(2) @interpolate(flat) a:vec4f,@location(3) @interpolate(flat) b:vec2f,@location(4) @interpolate(flat) w:vec3f,@location(5) @interpolate(flat) id:u32}
 struct Pixel {@location(0) color:vec4f,@builtin(frag_depth) depth:f32}
@@ -1426,7 +1559,7 @@ ${coverWGSL}
  let c=atlas.center.xyz;let r=atlas.center.w;let n=atlas.grid.x;let size=vec2f(textureDimensions(normalMap));let ray=i.p-i.eye;
  let tiles=array<vec2f,3>(i.a.xy,i.a.zw,i.b);let weights=array<f32,3>(i.w.x,i.w.y,i.w.z);let levels=f32(textureNumLevels(colorMap))-1.0;
  // Everything is blended by the view weights (no single "best" view), so nothing switches abruptly while the camera turns.
- let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var up=0.0;var cover=0.0;var face=vec3f(0.0);var leafOwn=0.0;
+ let foliage=atlas.look.y>0.5;var acc=vec4f(0.0);var emit=vec3f(0.0);var normal=select(vec3f(0.0,1e-5,0.0),vec3f(0.0),foliage);var along=0.0;var surface=vec2f(0.0);var own=0.0;var yy=0.0;var up=0.0;var cover=0.0;var face=vec3f(0.0);var leafOwn=0.0;var thru=vec3f(0.0);
  let soft=atlas.look.x>0.5;let top=min(levels,log2(atlas.grid.w));
  for(var k=0;k<3;k++){
   // Reproject the pixel's ray onto view k's plane through the centre.
@@ -1450,7 +1583,7 @@ ${coverWGSL}
   // A soft bake's coverage is read Catmull-Rom: its texels are box means already, so a bilinear tent spreads the crown.
   if(soft&&inside>0.5){let l0=min(floor(lod),top);var cv=lod_cover(tiles[k],at,i32(l0));let t=select(0.0,fract(lod),lod<top);
    if(t>0.0){cv=mix(cv,lod_cover(tiles[k],at,i32(l0)+1),t);}cover+=weights[k]*cv;}
-  let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;
+  let weight=weights[k]*sample.a;acc+=weights[k]*sample;emit+=weights[k]*textureSampleLevel(glowMap,colorSampler,at,lod).rgb*inside;thru+=weights[k]*textureSampleLevel(transmitMap,colorSampler,at,lod).rgb*inside;
   if(foliage){let t=vec2i(clamp(at*size,vec2f(0.0),size-1.0));let texel=weights[k]*textureLoad(colorMap,t,0).a*inside;normal+=lod_decode(nd.xy)*second/31.0*texel;yy+=textureLoad(glowMap,t,0).a*texel;up+=textureLoad(upMap,t,0).r*texel;own+=texel;
    if(atlas.leaf.x>0.5){let q=textureLoad(leafMap,t,0);face+=lod_decode(q.xy*2.0-1.0)*q.z*texel*q.w;leafOwn+=texel*q.w;}}
   else{normal+=lod_decode(nd.xy)*weight;}
@@ -1465,7 +1598,7 @@ ${coverWGSL}
  // Alpha 0 is no surface at all, whatever a steep neighbour does to fwidth: \`along\` holds no depth there, and the pixel would land on the eye, in front of everything.
  if(alpha<=0.000001||coverage<=select(fract(52.9829189*fract(dot(i.clip.xy,vec2f(0.06711056,0.00583715)))),0.0,frame.options.y>0.5)){discard;}
  let instance=instances[i.id];let m=instance.m;let world=(m*vec4f(i.eye+ray*(along/max(alpha,0.000001)),1.0)).xyz;let clip=frame.camera*vec4f(world,1.0);
- let albedo=acc.rgb/max(alpha,0.0001)*instance.color.rgb;let glow=emit/max(alpha,0.0001)+instance.emissive.rgb;let rm=surface/max(alpha,0.000001)/31.0;let rough=clamp(rm.x,0.045,1.0);
+ let albedo=acc.rgb/max(alpha,0.0001)*instance.color.rgb;let glow=emit/max(alpha,0.0001)+instance.emissive.rgb;let through=thru/max(alpha,0.0001)*instance.color.rgb;let rm=surface/max(alpha,0.000001)/31.0;let rough=clamp(rm.x,0.045,1.0);
  let metal=select(clamp(rm.y,0.0,1.0),0.0,foliage);let mean=select(vec3f(0.0),normal/max(own,0.000001),own>0.000001);let spread=select(1.0,clamp(length(mean),0.0,1.0),foliage);
  // Light through leaves (scatter's far ring): the mean face toward the view of the leaf texels and their share.
  let leafMean=select(vec3f(0.0),face/max(leafOwn,0.000001),leafOwn>0.000001);let leafShare=select(0.0,leafOwn/max(own,0.000001),own>0.000001);
@@ -1478,12 +1611,15 @@ ${coverWGSL}
  // foliage the spread is 1 and both are the plain BRDF.
  let a=rough*rough;let a2=min(a*a+2.0*(1.0-spread*spread)/max(spread*(3.0-spread*spread),0.0001),1.0);let d=${/* @__PURE__ */ ggxDOf("nn", "h")};let g=${smithGCorrelatedFloat};
  let f0=mix(vec3f(0.04),albedo,metal);let fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);let lobe=select(nl,lod_leaf_up(mean,select(1.0/3.0,yy/max(own,0.000001),own>0.000001),select(-1.0,up/max(own,0.000001),own>0.000001&&atlas.leaf.y>0.5),normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l)),foliage);
- var direct=((1.0-(0.04+0.96*pow(1.0-vh,5.0)))*(1.0-metal)*albedo/3.14159265*lobe+d*g*fresnel/max(4.0*nl*nv,0.0001)*nl)*frame.radiance.rgb*frame.light.w;
+ // Light through the surface (KHR_materials_diffuse_transmission): the transmission colour lit from behind, max(-n.l, 0)
+ // (a foliage texel's lobe mean of it, lod_leaf toward -l), as gltf/pbr's diffuse splits reflection and transmission.
+ let back=select(clamp(-dot(nn,l),0.0,1.0),lod_leaf(mean,select(1.0/3.0,yy/max(own,0.000001),own>0.000001),-normalize(transpose(mat3x3f(m[0].xyz,m[1].xyz,m[2].xyz))*l)),foliage);
+ var direct=((1.0-(0.04+0.96*pow(1.0-vh,5.0)))*(1.0-metal)*(albedo*lobe+through*back)/3.14159265+d*g*fresnel/max(4.0*nl*nv,0.0001)*nl)*frame.radiance.rgb*frame.light.w;
  /*lod:direct*/
  var color:vec3f;
  // Match the source's renderer: gltf/pbr (hemisphere fill) or core (flat ambient), both Khronos PBR Neutral.
- if(atlas.grid.z>0.5){color=glow+direct+(albedo*(1.0-metal)+f0*0.5)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(spread*nn.y*0.5+0.5,0.0,1.0))*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
- else{color=glow+direct+albedo*(1.0-metal)*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
+ if(atlas.grid.z>0.5){color=glow+direct+((albedo*(1.0-metal)+f0*0.5)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(spread*nn.y*0.5+0.5,0.0,1.0))+through*(1.0-metal)*mix(vec3f(0.35,0.3,0.25),vec3f(1.0),clamp(-spread*nn.y*0.5+0.5,0.0,1.0)))*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
+ else{color=glow+direct+(albedo+through)*(1.0-metal)*frame.radiance.w;if(frame.options.x<0.5){color=srgb(pbrNeutral(max(color,vec3f(0.0))));}}
  return Pixel(vec4f(color,coverage),clamp(clip.z/clip.w,0.0,1.0));
 }`;
 

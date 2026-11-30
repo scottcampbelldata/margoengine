@@ -13,10 +13,10 @@ const url='/examples/assets/khronos-samples/DiffuseTransmissionPlant.glb';
 let engine,canvas,scatter,models,shadows;
 const errors=[];
 window.check={
- async show({reference=false,normal=true,mask=true,cast=true,samples=4,restore=false,surface=false,field=0,lod,farCast=true}={}){
+ async show({reference=false,normal=true,mask=true,cast=true,samples=4,restore=false,surface=false,field=0,lod,farCast=true,px=320}={}){
   engine?.dispose();canvas?.remove();
   globalThis.margoLow=samples===1?1:undefined;
-  canvas=document.body.appendChild(document.createElement('canvas'));
+  canvas=document.body.appendChild(document.createElement('canvas'));canvas.style.width=canvas.style.height=px+"px";
   engine=await Engine.create(canvas,{backend:'webgpu',preserveDrawingBuffer:true,camera:field?{position:[0,2.2,-2],target:[0,0,9],near:0.05,far:60}:{position:[0.9,0.9,1.8],target:[0,0.3,0],near:0.01,far:20}});
   engine.gpu.addEventListener('uncapturederror',e=>errors.push(e.error.message));
   engine.onError=e=>errors.push(String(e));

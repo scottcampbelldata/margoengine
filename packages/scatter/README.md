@@ -999,18 +999,19 @@ console.log(scatter.count, scatter.getMatrixAt(0)[12]); // 50 -5
   authored `alphaCutoff`. Textures, normal maps and extensions are the model's own, unchanged. The PBR renderer owns
   every draw and rebuilds after a device restore.
 - Shadows: pass `scatter.model` to the shadows plugin, as for any glTF model.
-- Distance LOD (opt-in, needs `@margoengine/lod`): `TexturedScatter.attach(engine, plant, placements, {lod: {}})` keeps
-  instance rows only for grid cells near the camera. A copy draws whole until it is `pixels` rows tall on screen
+- Distance LOD (on by default from `minCount`, 256 copies; needs `@margoengine/lod`, and without it every copy draws
+  whole): `TexturedScatter.attach(engine, plant, placements)` keeps instance rows only for grid cells near the camera. A copy draws whole until it is `pixels` rows tall on screen
   (default: its imposter's frame size, 64 for a MASK plant), cross-fades over `band` (default 0.25) of that size ratio
   with complementary dither masks, and past that draws only as an octahedral imposter of the whole plant, baked from the
   model on first need (or pass `imposter`), from one plant: the model's own glTF instances, not the field. The
   imposters are shaded as `LODSystem` shades a glTF source's (lod's gltf shading, Khronos PBR Neutral); add
   `shadows.add(scatter)` so they cast and receive shadows (`scatter.addLighting` takes the effect). `await scatter.ready`
-  settles on the first frame the LOD draws (it rejects with `'unsupported'` when `@margoengine/lod` cannot load; every copy
-  then stays whole); `scatter.bands()` counts the copies drawn whole, fading and as imposters for the last main view.
-  Below `minCount` (default 256) copies there is no LOD. The imposter bake keeps the base colour but not a glTF
-  diffuse transmission colour, so a plant whose back-lit leaves read a colour of their own (DiffuseTransmissionPlant's
-  red) reads greener far away (open as KB-SCATTER-TEXTUREDLOD1); far copies are not pickable.
+  settles on the first frame the LOD draws (with an explicit `lod` option it rejects with `'unsupported'` when
+  `@margoengine/lod` cannot load; every copy then stays whole); `scatter.bands()` counts the copies drawn whole, fading
+  and as imposters for the last main view. Below `minCount` (default 256) copies, or with `lod: false`, there is no
+  LOD. The imposter keeps a glTF diffuse transmission colour (DiffuseTransmissionPlant's red back-lit leaves); on the
+  26 x 26 field below its rows are as close to the field drawn 3 x 3 times larger as the whole copies are (mean 7.74
+  against 7.92 over the band and the imposters). Far copies are not pickable.
 
 ```ts
 import {Engine} from 'margoengine/core';
@@ -1023,7 +1024,7 @@ const plant = await loadGLTF(engine, '/DiffuseTransmissionPlant.glb');
 const placements = new Float32Array(26 * 26 * 16);
 for (let k = 0; k < 26 * 26; k++)
   placements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ((k % 26) - 12.5) * 0.8, 0, Math.floor(k / 26) * 0.8, 1], k * 16);
-const field = TexturedScatter.attach(engine, plant, placements, {lod: {}});
+const field = TexturedScatter.attach(engine, plant, placements); // LOD on: 676 copies
 shadows.add(field.model); // the copies drawn whole
 shadows.add(field); // the imposters
 engine.start();

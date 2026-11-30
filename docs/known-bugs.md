@@ -1361,16 +1361,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the strip above 8 lit pixels against 5 (the taller silhouettes gone). The strip is now shaded as LODSystem shades
   a gltf/pbr source's imposters (lod's gltf shading, `imposterLighting` with the effects of `shadows.add(scatter)`)
   in place of core's lit shader: mean 1.23, strip 12.2.
-- **Still open, why it is not the default:** the imposter rows still read greener (green 58.0 against 51.0, red
-  58.5 against 64.6 in the horizon strip). The red is the plant's terracotta pots (DiffuseTransmissionPlant). Ruled
-  out, each measured on the same field: shading (with the sun at 0, ambient only, the strip still reads red 25.1
-  against 29.9, green 24.3 against 22.0), shadows (none on either side: the same gap), the pot's emission (an
-  `emissive` bake: no change), the diffuse transmission (factor 0.1 on the leaves), and the bake's resolution (32
-  frames, 128-texel frames or one sample: within 0.1 of the default). Every copy drawn as an imposter shows the big
-  leaves smeared over the pot rims and soil, so the far rows cover more of the pot than the whole plants do. Next:
-  find why the imposter's coverage spreads at grazing views (the parallax reprojection of the nearest views, or the
-  soft coverage) and bound the difference in the browser test from a match, then make the LOD the default. Owner:
-  `@margoengine/lod` (the imposter), `@margoengine/scatter`.
+- **The look gap found and fixed (2026-11-30), the LOD now the default:** the imposter rows read greener (green 58.0
+  against 51.0, red 58.5 against 64.6 in the horizon strip). Cause: the leaves' KHR_materials_diffuse_transmission,
+  which gltf/pbr draws as base x (1 - factor) reflected plus the red transmission colour x factor lit from behind; the
+  bake kept the base colour alone. The earlier note that ruled it out went by its factor (0.1); measured, setting it to
+  0 on the whole field moves the strip's red from 64.6 to 55.0, against the sun behind the far rows. Fix in
+  `@margoengine/lod`: the bake writes the reflected share as albedo and a fifth pass keeps the transmission colour x
+  factor in an RGBA8 sRGB atlas (coverage premultiplied, its own resolve), which the draw lights from behind (max(-n.l,
+  0); a foliage texel's lobe mean of it, lod_leaf toward -l) and in the sky fill from below, as gltf/pbr does. The rest
+  of the gap is the whole copies' own error: drawn 3 x 3 times larger and box-filtered down, the whole field's horizon
+  strip reads green 59.6 (far MASK leaves thin out at 1x), so the imposters' fuller rows are nearer the truth. Against
+  that truth: the horizon strip 9.83 with LOD against 10.08 whole, rows 120 to 180 7.74 against 7.92; the old bake
+  scored 11.64 on the strip. The browser test now asserts the LOD is at least as close to the supersampled field as
+  whole copies are, and `TexturedScatter` draws with LOD by default from `minCount` (256) copies (`lod: false` keeps
+  every copy whole). Tests: packages/lod/test/imposter-transmit.test.js, packages/scatter/test/textured.browser.mjs,
+  packages/scatter/test/textured-lod.test.js ("LOD is the default"). Left: the Solar Field back at 959 a hectare with
+  its work count before and after (this row closes then). Owner: `@margoengine/lod` (the imposter), `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 

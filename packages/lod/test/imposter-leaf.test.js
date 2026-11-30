@@ -14,7 +14,7 @@ test('the bake has a leaf pass: the card face toward the view and the part flag 
     2,
   );
   assert.ok(out.includes('let lod_face=-cross(dpdx(i.position),dpdy(i.position));'));
-  assert.ok(out.includes('if(lod_bake.x<4.0){return lod_bake_out(s,i.clip.z,lod_face,i.uv.z);}'));
+  assert.ok(out.includes('if(lod_bake.x<5.0){return lod_bake_out(s,i.clip.z,lod_face,i.uv.z);}'));
   assert.match(out, /if\(lod_bake\.x>2\.5\)\{return vec4f\(lod_encode\(/);
 });
 

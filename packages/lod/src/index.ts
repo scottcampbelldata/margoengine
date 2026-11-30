@@ -906,6 +906,7 @@ export class LODSystem implements EnginePlugin {
             { binding: 6, resource: imp.glow!.createView() },
             { binding: 7, resource: imp.leaf!.createView() },
             { binding: 9, resource: imp.up!.createView() },
+            { binding: 11, resource: imp.transmit!.createView() },
           ],
         });
       }
@@ -1142,6 +1143,7 @@ export class LODSystem implements EnginePlugin {
             { binding: 6, resource: imp.glow!.createView() },
             { binding: 7, resource: imp.leaf!.createView() },
             { binding: 9, resource: imp.up!.createView() },
+            { binding: 11, resource: imp.transmit!.createView() },
           ],
         });
       }

@@ -59,7 +59,11 @@ const cached = Imposter.fromData(engine, data); // ... and skip the bake next lo
 - **Imposters** bake `frames`² orthographic views over the whole sphere of directions (octahedral layout) on the
   GPU, through gltf/pbr's own shader with an early return, so base-colour textures, vertex colours, normal maps,
   alpha masks and `@margoengine/materials` maps are all captured. The atlas stores albedo + coverage (RGBA8 sRGB, with
-  mips) and normal + depth + roughness/metalness (RGBA16F). At runtime each instance is a camera-facing quad that
+  mips) and normal + depth + roughness/metalness (RGBA16F). A glTF source with KHR_materials_diffuse_transmission
+  (Khronos's DiffuseTransmissionPlant) bakes its diffuse split as gltf/pbr draws it: the albedo is the reflected share,
+  base x (1 - factor), and a fifth pass keeps the transmission colour x factor (RGBA8 sRGB, with mips, coverage
+  premultiplied), which the draw lights from behind (max(-n.l, 0), a foliage texel's lobe mean of it) and in the sky
+  fill from below. At runtime each instance is a camera-facing quad that
   reprojects the pixel's ray onto the three nearest views (with one depth parallax step per view, so the views agree on
   the surface), blends colour, normal, depth and roughness/metalness by the view weights, relights with the engine light (matching core
   or gltf/pbr shading, whichever the source used) and writes per-pixel depth, so imposters occlude and are occluded

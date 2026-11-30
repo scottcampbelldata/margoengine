@@ -239,6 +239,21 @@ test('lod: false and fewer copies than minCount draw every copy whole', async ()
   engine.dispose();
 });
 
+test('LOD is the default from minCount copies; under it every copy draws whole (KB-SCATTER-TEXTUREDLOD1)', async () => {
+  const { engine, model, imposter } = await fixture();
+  const field = TexturedScatter.attach(engine, model, grid(20));
+  await loaded(field);
+  field.dispose();
+  const few = TexturedScatter.attach(engine, model, grid(15));
+  await few.ready;
+  assert.equal(few.lod, undefined, '225 copies, under the 256 default');
+  assert.equal(model.primitives[0].instances.count, 225);
+  few.dispose();
+  imposter.dispose();
+  model.dispose();
+  engine.dispose();
+});
+
 test('the imposter bakes one plant: the model own instances in its pose, never the scatter rows (KB-SCATTER-LODBAKEPOSE1)', async () => {
   const { engine, model, imposter } = await fixture();
   const primitive = model.primitives[0],

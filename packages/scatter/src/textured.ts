@@ -16,8 +16,9 @@ export interface TexturedScatterOptions {
   /**
    * Distance LOD: copies near the camera draw whole, then cross-fade over a screen-size band into an octahedral imposter
    * of the whole plant (needs `@margoengine/lod`), which every farther copy draws instead, lit as the glTF plant is
-   * (lod's gltf shading) and casting and receiving shadows through `shadows.add(scatter)`. Off by default (and with `false`): every copy draws whole, as it does below `minCount`
-   * (256) copies.
+   * (lod's gltf shading) and casting and receiving shadows through `shadows.add(scatter)`. On by default from `minCount`
+   * (256) copies; `false`, or fewer copies, draws every copy whole. Without `@margoengine/lod` installed the default
+   * draws every copy whole, and an explicit `lod` option rejects `ready`.
    */
   lod?: false | TexturedLodOptions;
 }
@@ -108,7 +109,8 @@ export class TexturedScatter implements EnginePlugin {
       for (const part of this.parts) part.rows.dispose();
       throw error;
     }
-    const lod = options.lod;
+    const lod = options.lod ?? {},
+      asked = options.lod !== undefined;
     if (lod && (lod.minCount ?? 256) <= this.count) {
       this.ready = import('./textured-lod.js').then(
         ({ TexturedLod }) => {
@@ -128,6 +130,7 @@ export class TexturedScatter implements EnginePlugin {
           return this.lod.ready;
         },
         () => {
+          if (!asked) return;
           throw new MargoError(
             'unsupported',
             'TexturedScatter lod needs @margoengine/lod; install it or pass lod: false. See https://margoengine.com/errors#unsupported',

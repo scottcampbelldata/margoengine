@@ -9,17 +9,36 @@ browser.page.on('pageerror', (e) => errors.push(e.message));
 browser.page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
-// Rows `from` and down (0: the whole picture).
-const difference = (a, b, from = 0) => {
+// Rows `from` up to `to` (default: the whole picture).
+const difference = (a, b, from = 0, to = a.height) => {
   let sum = 0,
     changed = 0;
-  for (let i = from * a.width * 4; i < a.data.length; i += 4) {
+  for (let i = from * a.width * 4; i < to * a.width * 4; i += 4) {
     let d = 0;
     for (let k = 0; k < 3; k++) d += Math.abs(a.data[i + k] - b.data[i + k]);
     sum += d;
     if (d > 6) changed++;
   }
-  return { mean: sum / (a.width * (a.height - from) * 3), changed };
+  return { mean: sum / (a.width * (to - from) * 3), changed };
+};
+// A picture drawn k times larger, box-filtered down k x k in linear light: the supersampled truth of a field.
+const downsample = (big, width) => {
+  const k = big.width / width,
+    out = { width, height: big.height / k, data: new Uint8Array(width * (big.height / k) * 4) };
+  const linear = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4),
+    encode = (v) => Math.round(255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055));
+  for (let y = 0; y < out.height; y++)
+    for (let x = 0; x < width; x++)
+      for (let c = 0; c < 4; c++) {
+        let sum = 0;
+        for (let j = 0; j < k; j++)
+          for (let i = 0; i < k; i++) {
+            const v = big.data[((y * k + j) * big.width + x * k + i) * 4 + c];
+            sum += c < 3 ? linear(v) : v;
+          }
+        out.data[(y * width + x) * 4 + c] = c < 3 ? encode(sum / k / k) : sum / k / k;
+      }
+  return out;
 };
 await runSuite(
   async () => {
@@ -57,16 +76,26 @@ await runSuite(
       whole.instances.every((n) => n === 676) && lodded.instances.every((n) => n < 676 && n >= near + fade),
       `rows only for near cells: ${lodded.instances}`,
     );
-    // The lower half holds only copies drawn whole (the band starts past it): the same pixels as without LOD. The
-    // imposters above it keep the plant's base colour but not its diffuse transmission colour and read greener: that
-    // look gap is open in docs/known-bugs.md (KB-SCATTER-TEXTUREDLOD1), logged here, and the LOD stays opt-in until it
-    // closes.
+    // The lower half holds only copies drawn whole (the band starts past it): the same pixels as without LOD. Above it
+    // (rows 120 to 180: the band and the imposters) the field drawn with LOD is at least as close to the truth, the
+    // whole field drawn 3 x 3 times larger and box-filtered down, as the whole field at the same size is: far copies
+    // drawn whole thin out (their MASK leaves minify), and the imposters keep the light through the leaves
+    // (KHR_materials_diffuse_transmission; KB-SCATTER-TEXTUREDLOD1: without it, 11.64 against 10.08 on rows 120-140).
+    const truth = downsample((await field({ lod: false, px: 960 })).picture, whole.picture.width);
     const lodVsWhole = difference(whole.picture, lodded.picture),
       nearHalf = difference(whole.picture, lodded.picture, 180),
-      farShadow = difference(lodded.picture, uncast.picture);
+      farShadow = difference(lodded.picture, uncast.picture),
+      wholeFar = difference(truth, whole.picture, 120, 180),
+      lodFar = difference(truth, lodded.picture, 120, 180),
+      wholeHorizon = difference(truth, whole.picture, 120, 140),
+      lodHorizon = difference(truth, lodded.picture, 120, 140);
     console.log(
       'textured lod',
-      JSON.stringify({ bands: lodded.bands, rows: lodded.instances, lodVsWhole, nearHalf, farShadow }),
+      JSON.stringify({ bands: lodded.bands, rows: lodded.instances, lodVsWhole, nearHalf, farShadow, wholeFar, lodFar, wholeHorizon, lodHorizon }),
+    );
+    assert.ok(
+      lodFar.mean <= wholeFar.mean && lodHorizon.mean <= wholeHorizon.mean,
+      `LOD as close to the supersampled field as whole copies: ${JSON.stringify({ wholeFar, lodFar, wholeHorizon, lodHorizon })}`,
     );
     assert.ok(nearHalf.mean < 0.15, `copies drawn whole are unchanged: ${JSON.stringify(nearHalf)}`);
     assert.ok(farShadow.changed > 100, `imposters cast shadows (shadows.add(scatter)): ${JSON.stringify(farShadow)}`);
