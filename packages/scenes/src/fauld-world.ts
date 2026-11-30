@@ -884,9 +884,14 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           mudstone = [0.36, 0.2, 0.14],
           // The marl's base colour, measured over its maps' painted texels: 0.855 in sRGB, 0.70 linear.
           albedo = 0.7;
-        const spoil = dig.spoil,
-          draw = (camera?: readonly [number, number, number]) =>
-            drawSpoil(clods, spoil, {
+        // The spoil settled on the crater as it stands: what landed on its walls steeper than wet clay's repose
+        // (LOW_SPEED_GROUNDS.wetClay, 25.5 degrees, Pre-Gondola I Bravo's final wall) slid to the benches and the floor.
+        const { settleSpoil, LOW_SPEED_GROUNDS } = await import('@margoengine/physics/crater'),
+          spoil = settleSpoil(dig.spoil, height, LOW_SPEED_GROUNDS.wetClay.repose),
+          // The clods under the instances' cut lie on the ground as fine rubble (GroundChange.setRubble), so the
+          // ground between the drawn clods reads as broken spoil, not smooth soil.
+          draw = (camera?: readonly [number, number, number]) => {
+            const drawn = drawSpoil(clods, spoil, {
               height,
               meshSize: 1,
               color: (x, z) => {
@@ -896,6 +901,15 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
               seed: 1944,
               ...(camera ? { camera } : {}),
             });
+            change.setRubble({
+              origin: spoil.origin,
+              cell: spoil.cell,
+              columns: spoil.columns,
+              rows: spoil.rows,
+              coverage: drawn.ground,
+            });
+            return drawn;
+          };
         draw();
         spoilFor = draw;
       }

@@ -85,6 +85,7 @@ export interface SpoilScatterResult {
     readonly smallest: number;
     readonly share: number;
     readonly detail: number;
+    readonly ground: Float32Array;
 }
 
 export interface SpoilScatterSource {

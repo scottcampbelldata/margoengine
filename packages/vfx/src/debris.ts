@@ -522,6 +522,13 @@ export interface SpoilScatterResult {
   readonly smallest: number;
   readonly share: number;
   readonly detail: number;
+  /**
+   * The share of each cell's ground (at c + r * columns, as the source's grid) the clods left undrawn cover, 0 to 1: a
+   * Poisson scatter of discs leaves a point bare with the chance exp(-A), A the discs' projected area per area, so the
+   * cover is 1 - exp(-A) with A from the expected clods under the cell's cut (at its centre) and their mean size squared.
+   * For a ground layer (`GroundChange.setRubble` of @margoengine/terrain/ground-change) to draw them as rubble.
+   */
+  readonly ground: Float32Array;
 }
 
 /**
@@ -700,7 +707,29 @@ export function drawSpoil(
     }
   }
   target.count = n;
+  // The cover of the clods left to the ground: in each cell, those of each bin under the cut at its centre, their
+  // projected area pi l^2 / 4 at the mean l^2 of sizes even in their logarithm from the bin's low edge to the cut.
+  const ground = new Float32Array(cells),
+    cellArea = source.cell * source.cell;
+  for (let f = 0; f < filled.length; f++) {
+    const i = filled[f]!,
+      c = i % source.columns,
+      r = (i - c) / source.columns,
+      cut = detail * distance(source.origin[0] + (c + 0.5) * source.cell, source.origin[1] + (r + 0.5) * source.cell);
+    let projected = 0;
+    for (let k = 0; k < bins; k++) {
+      const n0 = source.counts[i * bins + k]!,
+        a = breakup * source.sizes[k]!,
+        top = Math.min(breakup * source.sizes[k + 1]!, cut);
+      if (!(n0 > 0) || !(top > a)) continue;
+      const below = 1 - above(k, top),
+        squared = (top * top - a * a) / (2 * Math.log(top / a));
+      projected += n0 * pieces * below * (Math.PI / 4) * squared;
+    }
+    ground[i] = 1 - Math.exp(-projected / cellArea);
+  }
   return {
+    ground,
     drawn: n,
     smallest: Number.isFinite(smallest) ? smallest : 0,
     share: wanted > 0 && detail > 0 ? expectedAt(detail) / wanted : 1,

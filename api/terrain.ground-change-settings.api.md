@@ -116,6 +116,13 @@ class GroundChange implements EnginePlugin, TerrainLighting {
     setTime(seconds: number): this;
     advanceTime(delta: number): void;
     onPreUpdate(delta: number): void;
+    setRubble(rubble: {
+        readonly origin: readonly [number, number];
+        readonly cell: number;
+        readonly columns: number;
+        readonly rows: number;
+        readonly coverage: ArrayLike<number>;
+    } | null): void;
     setLook(look: GroundLook): void;
     onChange(listener: (rect: GroundRect) => void): () => void;
     update(): GroundRect | undefined;
@@ -204,6 +211,7 @@ interface GroundRect {
 interface GroundSample extends GroundCover {
     height: number;
     change: number;
+    rubble: number;
 }
 
 interface GroundScatterMaps {

@@ -1828,7 +1828,10 @@ hold them all, a clod is drawn when it is at least `detail` of its distance from
 the smallest that fits: the small clods fill the ground near the camera and only the largest are drawn far out, each
 size at the field's own count wherever it passes, never thinned, so the drawn mass per area is the field's down to the
 cut. With no `camera`, the cut is a size: the largest down to what fits. `meshSize` is the mesh's own size at a scale of 1 (1 m) and `colors` the clods' colours in turn; or give `color(x, z)`, the ground's colour, read where each cell's spoil left the ground (the field's `launch`), each clod varied by `tone` (0.15) in brightness: the clods are the ground they were thrown from. It returns the
-clods drawn, the smallest size reached, the share of the field's clods drawn and the `detail` used (0 when all fit).
+clods drawn, the smallest size reached, the share of the field's clods drawn, the `detail` used (0 when all fit) and
+`ground`, the share of each cell's ground the clods left undrawn cover, 1 - exp(-A) (a Poisson scatter of discs leaves a
+point bare with the chance exp(-A), A their projected area per area), for `GroundChange.setRubble` of
+`@margoengine/terrain/ground-change` to draw them as rubble between the clods.
 
 ```ts
 import { drawSpoil } from '@margoengine/vfx/debris';

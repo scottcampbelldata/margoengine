@@ -805,3 +805,29 @@ test('a roofed tube has skylights: holes showing the fresh stream until the tube
   assert.deepEqual(again, found);
   assert.notDeepEqual(other, found);
 });
+
+test("fine rubble lies where the spoil's undrawn clods cover the ground: setRubble's cover, read back by sample", () => {
+  // A 2 by 2 grid of 20 m cells over the change's 40 m square: cover 0, 0.2, 0.6 and 1, read at the cells' centres and
+  // blended between them. The ground between the crater's clods drew as smooth soil, with nothing of the 3.4 million
+  // fragments under the clods' cut.
+  const change = new GroundChange({ grid: grid(40, 160), events: [] }),
+    rubble = { origin: [-20, -20], cell: 20, columns: 2, rows: 2, coverage: [0, 0.2, 0.6, 1] };
+  change.setRubble(rubble);
+  for (const [x, z, want] of [
+    [-10, -10, 0],
+    [10, -10, 0.2],
+    [-10, 10, 0.6],
+    [10, 10, 1],
+    [0, -10, 0.1],
+    [0, 0, 0.45],
+  ])
+    assert.ok(Math.abs(change.sample(x, z, 0).rubble - want) < 1.5 / 255, `${x}, ${z}: ${change.sample(x, z, 0).rubble}`);
+  change.setRubble(null);
+  assert.equal(change.sample(10, 10, 0).rubble, 0);
+  for (const bad of [
+    { ...rubble, coverage: [0, 0, 0] },
+    { ...rubble, coverage: [0, 0, 0, 1.5] },
+    { ...rubble, cell: 0 },
+  ])
+    assert.throws(() => change.setRubble(bad), RangeError);
+});

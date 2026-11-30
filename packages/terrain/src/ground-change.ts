@@ -143,6 +143,8 @@ export interface GroundSample extends GroundCover {
   height: number;
   /** The change from the base, metres (negative where cut). */
   change: number;
+  /** The fine rubble's cover, 0 to 1 (`setRubble`). */
+  rubble: number;
 }
 
 const LOOK = {
@@ -202,6 +204,37 @@ let nextId = 0;
  * fail to compile (two `groundLook` at one binding, KB-SCENES-MUDDOF1). One change takes any number of events.
  */
 const owners = new WeakMap<Terrain, GroundChange>();
+const rubbleCode = (s: string) => /* wgsl */ `
+fn groundRubbleHash${s}(c:vec2i)->vec2f {
+ var h=(bitcast<u32>(c.x)*0x8da6b343u)^(bitcast<u32>(c.y)*0xd8163841u);h^=h>>16u;h*=0x7feb352du;h^=h>>15u;h*=0x846ca68bu;h^=h>>16u;
+ let g=(h^0x9e3779b9u)*0x85ebca6bu;
+ return vec2f(f32(h>>8u),f32((g^(g>>13u))>>8u))*5.9604645e-8;
+}
+// Broken stones of about \`size\` m: one in each Worley cell (Worley 1996, "A cellular texture basis function") with the
+// chance k, round, 0.3 to 0.45 of the cell across, domed half its radius high and of its own brightness, the ground
+// showing between them with a darker skirt where each stone meets it; faded to the mean shade from 150 to 450 sizes off,
+// where the stones would be under a pixel. Returns (brightness, slope).
+fn groundStones${s}(p:vec2f,size:f32,k:f32,far:f32)->vec3f {
+ let fade=1.0-smoothstep(150.0*size,450.0*size,far);let mean=1.0-0.12*k;
+ if(fade<=0.0||k<=0.0){return vec3f(mix(1.0,mean,step(0.0,k)),0.0,0.0);}
+ let q=p/size;let i=vec2i(floor(q));let f=q-floor(q);var d1=9.0;var at=vec2f(0.0);var id=vec2i(0);
+ for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
+  let c=i+vec2i(x,y);let o=vec2f(f32(x),f32(y))+groundRubbleHash${s}(c)*0.8+0.1-f;let d=dot(o,o);
+  if(d<d1){d1=d;at=o;id=c;}
+ }}
+ let h=groundRubbleHash${s}(id+vec2i(7919,104729));
+ if(h.x>=k){return vec3f(mix(mean,1.0,fade),0.0,0.0);}
+ let r=sqrt(d1);let R=0.3+0.15*h.y;
+ let stone=1.0-smoothstep(R-0.05,R,r);let skirt=(1.0-stone)*(1.0-smoothstep(R,R+0.12,r));
+ let shade=mix(1.0-0.3*skirt,0.75+0.45*fract(h.y*7.31),stone);
+ return vec3f(mix(mean,shade,fade),at/R*stone*fade);
+}
+fn groundRubble${s}(p:vec2f,k:f32,far:f32)->vec3f {
+ let a=groundStones${s}(p,0.4,0.6*k,far);let b=groundStones${s}(p+vec2f(0.37,0.11),0.12,k,far);
+ return vec3f(a.x*b.x,a.yz+b.yz);
+}
+`;
+
 /**
  * Ground that changes over film time: events (gully, bank, scour, slide, mud, ash, lava, burn, crater) change a heightfield
  * mesh's or a clipmap terrain's heights and colours each frame, the same at any time however it is reached.
@@ -233,6 +266,9 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   readonly #delta: Float32Array;
   readonly #cover: Uint8Array;
   readonly #heat: Uint8Array;
+  /** The fine rubble's cover per vertex, its red byte (`setRubble`); rgba so a terrain takes it as a cover layer. */
+  readonly #rubble: Uint8Array;
+  #rubbleTexture?: GPUTexture;
   #time: number;
   #shown = Number.NaN;
   #forced: GroundRect[] = [];
@@ -329,6 +365,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     this.#delta = new Float32Array(count);
     this.#cover = new Uint8Array(count * 4);
     this.#heat = new Uint8Array(count * 4);
+    this.#rubble = new Uint8Array(count * 4);
     this.#base = new Float32Array(count);
     const base = options.base;
     if (typeof base === 'function') {
@@ -449,6 +486,73 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   onPreUpdate(delta: number): void {
     if (this.options.clock) this.setTime(this.options.clock());
     else this.advanceTime(delta);
+  }
+
+  /**
+   * Lays fine rubble over the ground: broken stones of about 0.4 and 0.12 m, each domed and of its own brightness with
+   * dark gaps between them, over the share of the ground `rubble.coverage` gives (0 to 1) on its own grid of `cell` m
+   * cells (`columns` by `rows`, the first at `origin`, cell c + r * columns, read at cell centres and blended between
+   * them), such as the ground cover `drawSpoil` of @margoengine/vfx/debris returns for the clods it leaves undrawn. The
+   * stones fade to their mean shade far off, where they would alias. `null` clears it.
+   * @throws RangeError for a grid of the wrong shape or a coverage outside 0 to 1.
+   */
+  setRubble(
+    rubble: {
+      readonly origin: readonly [number, number];
+      readonly cell: number;
+      readonly columns: number;
+      readonly rows: number;
+      readonly coverage: ArrayLike<number>;
+    } | null,
+  ): void {
+    this.#live();
+    const out = this.#rubble;
+    out.fill(0);
+    if (rubble) {
+      const { origin, cell, columns, rows, coverage } = rubble;
+      if (
+        !(cell > 0 && Number.isFinite(cell)) ||
+        !(Number.isInteger(columns) && columns >= 1 && Number.isInteger(rows) && rows >= 1) ||
+        coverage.length !== columns * rows ||
+        !(Number.isFinite(origin?.[0]) && Number.isFinite(origin?.[1]))
+      )
+        throw new RangeError('GroundChange rubble needs a grid: cell above 0, whole columns and rows, coverage columns x rows.');
+      for (let k = 0; k < coverage.length; k++)
+        if (!(coverage[k]! >= 0 && coverage[k]! <= 1))
+          throw new RangeError(`GroundChange rubble coverage is 0 to 1 (got ${coverage[k]} at ${k}).`);
+      const [nx, nz] = this.sides,
+        at = (c: number, r: number) =>
+          coverage[Math.min(columns - 1, Math.max(0, c)) + Math.min(rows - 1, Math.max(0, r)) * columns]!;
+      for (let j = 0; j < nz; j++)
+        for (let i = 0; i < nx; i++) {
+          const x = this.origin[0] + (i / (nx - 1)) * this.size[0],
+            z = this.origin[1] + (j / (nz - 1)) * this.size[1],
+            fx = (x - origin[0]) / cell - 0.5,
+            fz = (z - origin[1]) / cell - 0.5;
+          if (fx < -0.5 || fz < -0.5 || fx > columns - 0.5 || fz > rows - 0.5) continue;
+          const c = Math.floor(fx),
+            r = Math.floor(fz),
+            tx = fx - c,
+            tz = fz - r,
+            v = (at(c, r) * (1 - tx) + at(c + 1, r) * tx) * (1 - tz) + (at(c, r + 1) * (1 - tx) + at(c + 1, r + 1) * tx) * tz;
+          out[(i + j * nx) * 4] = Math.round(v * 255);
+        }
+    }
+    this.#sendRubble();
+  }
+
+  /** The rubble's cover to the GPU: the terrain's fourth cover layer, or the mesh's own texture. */
+  #sendRubble(): void {
+    const device = this.#engine?.gpu,
+      [nx, nz] = this.sides;
+    if (!device) return;
+    if (this.#terrainTexture) {
+      device.queue.writeTexture({ texture: this.#terrainTexture, origin: [0, 0, 3] }, this.#rubble, { bytesPerRow: nx * 4 }, [nx, nz]);
+      // The terrain keeps what it drew of its ground: it draws it again with the rubble.
+      this.#terrain?.invalidate();
+    }
+    else if (this.#rubbleTexture)
+      device.queue.writeTexture({ texture: this.#rubbleTexture }, this.#rubble, { bytesPerRow: nx * 4 }, [nx, nz]);
   }
 
   /** Changes the look; a field left out keeps its value, `rain: null` hands the rain back to the weather. */
@@ -597,6 +701,9 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         sampleEvent(e, x, z, t, base, out);
     const result = { height: base + out[0], change: out[0] } as GroundSample;
     COVER_CHANNELS.forEach((c, k) => (result[c] = Math.min(Math.max(out[k + 1], 0), 1)));
+    const rub = (a: number, b: number) => this.#rubble[(Math.min(b, nz) * this.side + Math.min(a, nx)) * 4]! / 255;
+    result.rubble =
+      (rub(i, j) * (1 - tx) + rub(i + 1, j) * tx) * (1 - tz) + (rub(i, j + 1) * (1 - tx) + rub(i + 1, j + 1) * tx) * tz;
     return result;
   }
 
@@ -677,12 +784,14 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       );
     this.#coverTexture = texture();
     this.#heatTexture = texture();
+    this.#rubbleTexture = texture();
     this.#lookBuffer = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#lookDirty = true;
     this.#source = '';
     // The full cover goes up once; frames then send what changed.
     device.queue.writeTexture({ texture: this.#coverTexture }, this.#cover, { bytesPerRow: n * 4 }, [n, n]);
     device.queue.writeTexture({ texture: this.#heatTexture }, this.#heat, { bytesPerRow: n * 4 }, [n, n]);
+    device.queue.writeTexture({ texture: this.#rubbleTexture }, this.#rubble, { bytesPerRow: n * 4 }, [n, n]);
   }
 
   registerPasses(graph: FrameGraph): void {
@@ -717,12 +826,13 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         if (this.#source !== c.shader) {
           this.#source = c.shader;
           this.#binding = 44;
-          while ([0, 1, 2].some((d) => c.bindings.some((entry) => entry.binding === this.#binding + d)))
+          while ([0, 1, 2, 3].some((d) => c.bindings.some((entry) => entry.binding === this.#binding + d)))
             this.#binding++;
           this.#entries = [
             { binding: this.#binding, resource: this.#coverTexture!.createView() },
             { binding: this.#binding + 1, resource: this.#heatTexture!.createView() },
             { binding: this.#binding + 2, resource: { buffer: this.#lookBuffer! } },
+            { binding: this.#binding + 3, resource: this.#rubbleTexture!.createView() },
           ];
           this.#shader = this.#patch(c.shader, mesh.id);
         }
@@ -865,7 +975,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       );
     this.#engine = engine;
     this.#terrainTexture = device.createTexture({
-      size: [nx, nz, 3],
+      size: [nx, nz, 4],
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
@@ -877,7 +987,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     ];
     this.#writeLook(device);
     const bytes = new Uint8Array(this.#delta.buffer, this.#delta.byteOffset, this.#delta.byteLength);
-    [this.#cover, this.#heat, bytes].forEach((data, layer) =>
+    [this.#cover, this.#heat, bytes, this.#rubble].forEach((data, layer) =>
       device.queue.writeTexture(
         { texture: this.#terrainTexture!, origin: [0, 0, layer] },
         data,
@@ -1133,12 +1243,16 @@ fn groundCrumb${s}(q:vec2f,k:f32)->f32 {
 fn groundCrumbSlope${s}(q:vec2f,k:f32)->vec2f {
  return k*(0.012*1.7*terrainNoise(q*1.7).yz+0.006*5.3*terrainNoise(q*5.3+vec2f(3.1)).yz);
 }
+${rubbleCode(s)}
 fn groundShade${s}(p:vec3f,color:vec3f)->vec3f {
  let L=groundLook${s};let uv=(p.xz-frame.map.xy)/frame.map.zw;
  if(any(uv<vec2f(0))||any(uv>vec2f(1))){return color;}
  let f=uv*L[7].xy;let a=groundTexel${s}(f,0);let st=groundTexel${s}(f,1);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
+ // Fine rubble (setRubble): broken stones over the cover, before the wet darkening.
+ let rk=groundTexel${s}(f,3).r;
+ if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)).x;}
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
  c=mix(c,L[1].rgb*crumb,a.r);
@@ -1165,6 +1279,9 @@ fn groundTilt${s}(i:Output)->Output {
  // Crumbs where fresh soil or mud lies.
  let cover=max(groundTexel${s}(f,1).b,groundTexel${s}(f,0).r);
  if(cover>0.0){g+=cover*groundCrumbSlope${s}(i.position.xz,groundLook${s}[7].z);}
+ // And the rubble's stones, each domed.
+ let rk=groundTexel${s}(f,3).r;
+ if(rk>0.0){g+=groundRubble${s}(i.position.xz,rk,distance(frame.eye.xyz,i.position)).yz;}
  if(g.x==0.0&&g.y==0.0){return j;}
  let n=normalize(i.normal);let ny=max(n.y,1e-4);let h=vec2f(-n.x/ny+g.x,-n.z/ny+g.y);
  j.normal=normalize(vec3f(-h.x,1.0,-h.y));return j;
@@ -1240,7 +1357,9 @@ fn groundTilt${s}(i:Output)->Output {
 @group(0) @binding(${b}) var groundSurface${s}:texture_2d<f32>;
 @group(0) @binding(${b + 1}) var groundState${s}:texture_2d<f32>;
 @group(0) @binding(${b + 2}) var<uniform> groundLook${s}:array<vec4f,8>;
+@group(0) @binding(${b + 3}) var groundRubbleMap${s}:texture_2d<f32>;
 var<private> groundGlow${s}:vec3f;
+${rubbleCode(s)}
 fn groundTexel${s}(t:texture_2d<f32>,f:vec2f)->vec4f {
  let n=vec2i(groundLook${s}[7].xy);let lo=vec2i(floor(f));let hi=min(lo+1,n);let w=f-floor(f);
  return mix(mix(textureLoad(t,lo,0),textureLoad(t,vec2i(hi.x,lo.y),0),w.x),mix(textureLoad(t,vec2i(lo.x,hi.y),0),textureLoad(t,hi,0),w.x),w.y);
@@ -1254,6 +1373,8 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
  let f=uv*L[7].xy;let a=groundTexel${s}(groundSurface${s},f);let st=groundTexel${s}(groundState${s},f);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
+ let rk=groundTexel${s}(groundRubbleMap${s},f).r;
+ if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)).x;}
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
  c=mix(c,L[1].rgb*crumb,a.r);
@@ -1292,6 +1413,8 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
   #release(): void {
     this.#coverTexture?.destroy();
     this.#heatTexture?.destroy();
+    this.#rubbleTexture?.destroy();
+    this.#rubbleTexture = undefined;
     this.#lookBuffer?.destroy();
     this.#terrainTexture?.destroy();
     this.#scatterHeight?.destroy();

@@ -1702,8 +1702,14 @@ engine.start();
 - The mesh must be a `heightfieldGeometry` on the same grid at the identity transform (any vertex order). The mesh's
   culling sphere grows over any raise past it, so ground lifted at the edge of a small mesh is never culled early.
   `dispose()` or `engine.removePlugin(change.name)` gives the mesh its base heights, normals and sphere back, on the GPU
-  and in the CPU copy. Memory: 8 bytes of cover textures and 25 bytes of CPU grids a
-  vertex (26 MiB at 1,024 cells a side).
+  and in the CPU copy. Memory: 12 bytes of cover textures and 29 bytes of CPU grids a
+  vertex (30 MiB at 1,024 cells a side).
+- `change.setRubble({origin, cell, columns, rows, coverage})` lays fine rubble over the ground: round broken stones of
+  about 0.4 and 0.12 m, 0.3 to 0.45 of their Worley cell across (Worley 1996), each domed and of its own brightness with
+  a darker skirt where it meets the ground, over the share of the ground `coverage` gives (0 to 1, on its own grid of
+  `cell` m cells, read at cell centres and blended), such as the ground cover `drawSpoil` of `@margoengine/vfx/debris`
+  returns for the clods it leaves undrawn. The stones fade to their mean shade from 150 to 450 of their sizes off,
+  where they would be under a pixel; `sample(x, z).rubble` reads the cover back; `null` clears it.
 
 Checked by `test/ground-change.test.js` against each law (Sumer's scour curve to 1e-9, Pyle's halving, Hon's crust,
 Alexander's length to breadth to 3%, volumes kept to 2 to 5%, the same grid whatever order the times come in) and on a

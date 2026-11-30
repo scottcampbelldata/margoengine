@@ -194,6 +194,25 @@ test("spoil: with a camera, small clods near it at the field's own count, only t
   for (const c of clods) assert.ok(c.size >= drawn.detail * c.r * (1 - 1e-6), `${c.size} m at ${c.r} m`);
   const far = clods.filter((c) => c.r > 4 * reach);
   assert.ok(far.length > 100 && far.every((c) => c.size >= 0.5 - 1e-6), `${far.length} beyond ${4 * reach} m`);
+  // What is left undrawn lies as rubble on the ground: little in the camera's own cell, none when every clod is drawn,
+  // and in a
+  // far cell 1 - exp(-A), A the projected area per area of the clods under its cut, which follows the field's mass.
+  const at = (x, z) => Math.floor((x + 100) / 5) + 40 * Math.floor((z + 100) / 5);
+  assert.ok(drawn.ground[at(0, 0)] < 0.2, `${drawn.ground[at(0, 0)]} at the camera`);
+  assert.ok(drawSpoil(instances(1000), SPOIL).ground.every((g) => g === 0), 'all drawn, no rubble');
+  const outer = at(92.5, 92.5),
+    d = Math.hypot(92.5, 1.7, 92.5),
+    cut = drawn.detail * d;
+  let A = 0;
+  [0.125, 0.25, 0.5].forEach((lo, k) => {
+    const top = Math.min(2 * lo, cut);
+    if (top > lo) A += (([400, 40, 4][k] * 8 * Math.log(top / lo)) / Math.log(2)) * (Math.PI / 4) * ((top * top - lo * lo) / (2 * Math.log(top / lo)));
+  });
+  assert.ok(Math.abs(drawn.ground[outer] - (1 - Math.exp(-A / 25))) < 1e-5, `${drawn.ground[outer]} against ${1 - Math.exp(-A / 25)}`);
+  assert.ok(drawn.ground[outer] > 0.5, 'the far blanket of 0.125 to 0.5 m clods covers most of the ground');
+  // Half the spoil, a thinner rubble.
+  const half = drawSpoil(instances(20000), { ...field, counts: counts.map((n) => n / 2) }, { camera });
+  assert.ok(half.ground[outer] < drawn.ground[outer]);
   // The same camera, the same clods; refused, a camera that is not a point.
   const again = instances(20000);
   drawSpoil(again, field, { camera });
