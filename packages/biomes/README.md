@@ -184,7 +184,10 @@ the camera must travel beyond the fixed outer ring and `clipmap.levels` limits i
 Past the world's edge, `horizon` draws far ground out to the horizon (`horizonHeights`). Each far corner continues the
 mean of a stretch of the world's edge round its nearest edge texel, an eighth of its distance wide each way
 (`HORIZON_SPREAD`): a valley leaving the world keeps going near the edge, and further out the edge's heights and
-materials blur together instead of running outward as streaks. Over the same ramp in which the heights give way to
+materials blur together instead of running outward as streaks. Over its first 500 m out the far ground takes relief
+of its own, as rough as its stretch of edge (the edge heights' standard deviation 500 m either side, in octaves from
+1 km to 64 m at the k^-2 spectrum of measured topography, Turcotte 1987), fading as the mountains come in, so the
+ground just past the edge is never a level plain. Over the same ramp in which the heights give way to
 mountains (`far.blend`), the far ground's materials give way to what the world's own ground wears at the far corner's
 height (`horizonAltitudeMeans`, the world's mean weights in 64 height bands; a far peak above the world's top takes its
 top band), so far summits are rock where the world's summits are rock and far valleys keep the valley floor's ground.

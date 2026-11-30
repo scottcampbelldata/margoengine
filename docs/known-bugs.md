@@ -1013,6 +1013,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   profile flat for kilometres before its mountains rise. Next: evaluate `horizonHeights` on the film's grid along the
   `credit` camera's left bearing (CPU, no GPU) to see whether the edge mean (`HORIZON_SPREAD`) or the 3 km fade to the
   mountains leaves it level, and fix it in the package with a test on the profile's relief.
+- **Measured 2026-11-30, the ring's profile** (`horizonHeights` on the film's 1,025 x 1,025 USGS grid, bounds 8,192 m,
+  seed 294876, read every 10 degrees of bearing from the edge outward; lane E `.lane/horizon/profile.mjs`): over the
+  first 2 km past the edge the ring changes by only 56 to 120 m on several bearings (240, 270, 280, 290 degrees: e.g.
+  3,260, 3,294, 3,327, 3,328, 3,337, 3,358 m at 0, 0.25, 0.5, 1, 1.5 and 2 km), against relief of 400 to 800 m inside
+  the world. Cause: past the edge every corner holds its stretch of edge's mean height, the same at every distance out
+  (a radial extrusion with no relief of its own), and the mountains enter as w^2 of a 3 km smoothstep (0.07 of their
+  height at 1 km), so the first 1 to 2 km is the edge's profile drawn straight out: level ground. Fix to build: relief
+  that starts at the edge with the world's own local roughness (its fine octaves within a few hundred metres, the
+  massifs on the existing ramp), with a test that the ring's height varies along every bearing within the first 500 m
+  as much as the world's ground does along the edge.
+- **Fixed in the package, the ring's relief (2026-11-30):** `horizonHeights` adds relief of the edge's own roughness
+  past the edge: the standard deviation of the edge's heights 500 m either side of the nearest edge texel, times
+  zero-mean gradient noise of unit deviation in five octaves from 1,024 m to 64 m, each 1 / sqrt(2) of the last (the
+  k^-2 spectrum of Earth's topography profiles, Turcotte, J. Geophys. Res. 92(B4), 1987), coming in over the first
+  500 m (a smoothstep, 0 on the edge so the ring still meets the world) and fading with the edge's profile as the
+  mountains rise. On the film's grid the 2 km past the edge at 240 degrees now steps up to 145 m in 125 m (22 m
+  before). Regression: `packages/biomes/tests/horizon.test.js` (KB-FILMS-TREELINESTILLS1: the ring 256 to 1,280 m out
+  against the edge's spread, median over 32 lines 0.63, 0.20 before; a level world stays level).
+- **Still open, the plain in `credit` (2026-11-30):** re-rendered with that fix (lane E `.lane/clouds/ringfix`, against
+  `.lane/clouds/d024`): the left of the frame under the far ranges gains faint mottling (mean horizontal step over
+  x 0 to 250, y 420 to 560: 0.58 to 0.61 sRGB levels) but still reads as one broad pale slope. So most of what shows
+  there lies beyond the first kilometre or two past the edge, where the ring is the mountains' field: next, find the
+  distance out of those pixels (depth readback, or the camera's ray against the ring) and trace that field's relief
+  there before changing anything.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
@@ -1434,6 +1458,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`busy`, no event-loop turns) did not finish inside its 15 min cap. Next: run `accepted` and `idle` with Chrome's
   `--js-flags=--expose-gc` and a `gc()` before each capture (deterministic deletes); if both then draw one picture, the
   GC-timed `delete*` calls are the cause and the fix is to delete GL objects at fixed points, not on finalization.
+- **Narrowed 2026-11-30, not the collector:** with Chrome's `--js-flags=--expose-gc` (`.lane/wake/gc.log`,
+  `counts-gc.log`, `counts-nogc.log`), `accepted` draws stern 17c733 and bow 09a727 with three `gc()` calls before each
+  capture and without them alike, and the WebGL2 layer's `GLObjects` counts are the same in both before each capture
+  (bow: 1,772 buffers and 436 textures made, 26 and 27 deleted), so a forced collection deletes nothing more and
+  changes no pixel: GC-timed deletes are ruled out. `idle` (14 s wait) under the same flag still draws a different bow
+  (b2d39c). The flag itself moves both shots' pictures (from c121b0 and c32a9d without it), so the frame also depends
+  on how the browser was started, not only on the scene's inputs. Next: what a 14 s wait changes that no GL call shows,
+  starting from the 6 fence syncs made between stern and bow (`clientWaitSync` polling, so a readback or upload whose
+  result lands a frame earlier or later with time) and the compat layer's async readbacks and pipeline compiles.
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 

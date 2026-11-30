@@ -383,3 +383,65 @@ test('horizonEdgeMean averages round the edge loop, across its corners, and the 
   assert.equal(out[4], 28 / 8, 'wider than the loop: the whole edge'); // float division
   assert.throws(() => horizonEdgeMean(grid, { nearest, spread }, data, 2), RangeError);
 });
+
+test('regression KB-FILMS-TREELINESTILLS1: the ground past the edge carries the edge\'s roughness, not a level plain', () => {
+  // A 4 km world on 16 m texels, rolling ground of about 140 m standard deviation along every edge.
+  const width = 257,
+    texel = 16,
+    heights = new Float32Array(width * width);
+  for (let j = 0; j < width; j++)
+    for (let i = 0; i < width; i++) {
+      const x = i * texel,
+        z = j * texel;
+      heights[j * width + i] = 3000 + 150 * Math.sin(x / 260) * Math.cos(z / 310) + 120 * Math.sin((x + 2 * z) / 470);
+    }
+  const far = horizonHeights({ bounds: [0, 0, 4096, 4096], heights, width, depth: width, seed: 11 }),
+    at = (x, z) => {
+      const i = Math.round((x - far.origin[0]) / far.texel), // float division
+        j = Math.round((z - far.origin[1]) / far.texel); // float division
+      return far.heights[j * far.width + i];
+    },
+    // Standard deviation about the least-squares line, so the edge profile's slow blend toward the mean is not counted.
+    detrended = (ys) => {
+      const n = ys.length,
+        mx = (n - 1) / 2, // float division
+        my = ys.reduce((s, y) => s + y, 0) / n; // float division
+      let sxy = 0,
+        sxx = 0;
+      ys.forEach((y, i) => ((sxy += (i - mx) * (y - my)), (sxx += (i - mx) ** 2)));
+      const b = sxy / sxx; // float division
+      return Math.sqrt(ys.reduce((s, y, i) => s + (y - my - b * (i - mx)) ** 2, 0) / n); // float division
+    };
+  // Each side, every 512 m along it: the ring 256 to 1,280 m out against the edge's own spread over 1 km about it.
+  const lines = [];
+  for (let s = 256; s < 4096; s += 512)
+    lines.push(
+      [s, 0, 0, -1],
+      [s, 4096, 0, 1],
+      [0, s, -1, 0],
+      [4096, s, 1, 0],
+    );
+  const ratios = [];
+  for (const [x, z, dx, dz] of lines) {
+    const ring = [],
+      edge = [];
+    for (let d = 256; d <= 1280; d += 32) ring.push(at(x + dx * d, z + dz * d));
+    for (let t = -512; t <= 512; t += 16) {
+      const along = (v) => Math.min(4096, Math.max(0, v + t));
+      edge.push(dx ? at(x, along(z)) : at(along(x), z));
+    }
+    const own = detrended(ring),
+      spread = detrended(edge);
+    ratios.push(own / spread); // float division
+  }
+  // The median over the 32 lines: 0.20 with the edge's profile drawn straight out (its spread widening with distance
+  // is all the relief it had), 0.63 with the edge's roughness carried out; one line's noise can be quiet by chance.
+  ratios.sort((a, b) => a - b);
+  const median = (ratios[15] + ratios[16]) / 2; // float division
+  assert.ok(median > 0.4, `the ring 256 to 1,280 m out against the edge's spread, median ${median.toFixed(3)}`);
+  // On the edge itself nothing moves (the ring meets the world), and a level world keeps level ground past its edge.
+  for (let s = 0; s <= 4096; s += 256) assert.equal(at(s, 0), heights[s / texel]); // float division: exact
+  const flat = new Float32Array(width * width).fill(500),
+    level = horizonHeights({ bounds: [0, 0, 4096, 4096], heights: flat, width, depth: width, seed: 11 });
+  assert.ok(level.heights.every((h) => h === 500 || h === 500 - HORIZON_SKIRT));
+});

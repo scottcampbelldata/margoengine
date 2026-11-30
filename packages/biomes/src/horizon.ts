@@ -83,6 +83,46 @@ const ROUND = 0.15;
 const DAMP = 0.08;
 
 const smooth = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));
+// The world's own relief past its edge (KB-FILMS-TREELINESTILLS1, the flat far plain): every corner past the edge
+// holds its stretch of edge's mean, the same at any distance out, so without relief of its own the first kilometre or
+// two drew as level ground before the mountains stood up. Metres over which the edge's roughness comes in, and the
+// half-width of the stretch of edge it is measured over (its standard deviation about the stretch's mean).
+const ROUGH = 500;
+// Its octaves: wavelengths 1,024 m down to 64 m (two ring texels), each 1 / sqrt(2) of the one before, the k^-2 power
+// spectrum of Earth's topography profiles (D. L. Turcotte, "A fractal interpretation of topography and geoid spectra
+// on the Earth, Moon, Venus, and Mars", J. Geophys. Res. 92(B4), 1987).
+const DETAIL_WAVE = 1024;
+const DETAIL_OCTAVES = 5;
+let detailScale = 0;
+// One over the octaves' standard deviation: one octave's, sampled once on a fixed 256 x 256 grid over 32 x 32 lattice
+// cells, times the root sum of the octaves' squared weights (the octaves are independent).
+function detailNorm(): number {
+  if (!detailScale) {
+    let sum = 0;
+    for (let j = 0; j < 256; j++)
+      for (let i = 0; i < 256; i++) {
+        gradientNoise(0, (i + 0.5) / 8, (j + 0.5) / 8); // float division: 8 samples a lattice cell
+        sum += N[0] * N[0];
+      }
+    let weights = 0;
+    for (let o = 0; o < DETAIL_OCTAVES; o++) weights += 0.5 ** o;
+    detailScale = 1 / Math.sqrt((sum / 65536) * weights); // float division: the mean square
+  }
+  return detailScale;
+}
+// Zero-mean relief of standard deviation about 1 at world (x, z) metres.
+function detail(seed: number, x: number, z: number): number {
+  let sum = 0,
+    weight = 1,
+    f = 1 / DETAIL_WAVE; // float division: lattice cells a metre
+  for (let o = 0; o < DETAIL_OCTAVES; o++) {
+    gradientNoise(seed + 7919 * (o + 1), x * f, z * f);
+    sum += weight * N[0];
+    weight *= Math.SQRT1_2;
+    f *= 2;
+  }
+  return sum * detailNorm();
+}
 
 // Gradient noise at lattice coordinates (x, z) with its derivatives, into N: value (about -0.7 to 0.7), d/dx, d/dz.
 // Each lattice corner's gradient is a unit vector at an angle hashed from (seed, corner); quintic fade.
@@ -196,7 +236,9 @@ export function horizonMountains(seed: number, x: number, z: number): number {
  * exactly at the edge. Inside the world the ring stands {@link HORIZON_SKIRT} m under it (its ground hides it there,
  * and the first row of cells inside closes any crack); past the edge the edge's height carries straight out and blends
  * over up to 3 km toward the world's mean edge height plus mountains ({@link horizonMountains}) up to about its relief
- * (highest less lowest). Cost: one mountain sample per ring corner, about 3.2 million for an 8 km world (2 to 5 s) and
+ * (highest less lowest). Over its first 500 m out it takes relief of its own as rough as its stretch of edge (the
+ * standard deviation of the edge's heights 500 m either side), fading with the edge's profile, so the ground past the
+ * edge is never drawn level. Cost: one mountain sample per ring corner, about 3.2 million for an 8 km world (2 to 5 s) and
  * 800,000 for a 4 km one.
  * @example
  * const far = horizonHeights({ bounds: world.bounds, heights, width, depth, seed: 7 });
@@ -269,6 +311,16 @@ export function horizonHeights(source: HorizonSource): HorizonHeights {
     }
   // Each corner past the edge carries on the mean of its stretch of edge, then gives way to the mountains.
   const edgeHeights = horizonEdgeMean({ width, depth }, { nearest, spread }, heights, 1);
+  // The edge's roughness: the mean and mean square of its heights about the edge's mean over ROUGH m either side.
+  const deviations = new Float64Array(heights.length * 2),
+    wide = new Float32Array(spread.length);
+  for (let i = 0; i < heights.length; i++) {
+    const h = heights[i] - mean;
+    deviations[2 * i] = h;
+    deviations[2 * i + 1] = h * h;
+  }
+  for (let c = 0; c < spread.length; c++) wide[c] = spread[c] > 0 ? ROUGH / texel : 0; // float division: world texels
+  const moments = horizonEdgeMean({ width, depth }, { nearest, spread: wide }, deviations, 2);
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       const gi = i - ring,
@@ -282,7 +334,12 @@ export function horizonHeights(source: HorizonSource): HorizonHeights {
         w = smooth(d / ramp); // float division: 0 at the edge, 1 a ramp out
       blend[c] = w;
       // The mountains rise by w squared, so the edge's own valleys run out a while before the ranges stand up in them.
-      out[c] = w ? e + (mean - e) * w + w * w * relief * horizonMountains(seed, x, z) : e;
+      // The edge's own roughness comes in over ROUGH m and gives way with the edge's profile.
+      const rough = Math.sqrt(Math.max(0, moments[2 * c + 1] - moments[2 * c] * moments[2 * c])),
+        near = smooth(d / ROUGH) * (1 - w) * rough; // float division
+      out[c] =
+        (w ? e + (mean - e) * w + w * w * relief * horizonMountains(seed, x, z) : e) +
+        (near > 0 ? near * detail(seed, x, z) : 0);
     }
   // A cell is a hole when all four corners are inside the world and it is not on the first row inside (the skirt).
   for (let j = 0; j < nz - 1; j++)
