@@ -35,6 +35,7 @@ import { RandomStream, solverNumber } from '@margoengine/math/random';
 import { oneMinusExp } from './ageing/processes.js';
 import { SWIM_WAKE_FIELD, SWIM_WAKE_LAYOUT, SWIM_WAKE_WORDS } from './life/wake.js';
 import { tracerError } from './tracer-errors.js';
+import { type FinGapStress, finGapRimStress, type TracerFinGap } from './tracer-fin-gap.js';
 import type { TracerRandomKernel } from './tracer-random-kernel.js';
 import { BED_EROSION_GRID_FIELD, bedErosionFields } from './earth/bed-erosion.js';
 import { BED_CHANGE_FIELD } from './earth/bed.js';
@@ -129,6 +130,7 @@ export {
 } from './tracer-random-kernel.js';
 export type { TracerDiffusionKnot, TracerHorizontalDispersion } from './tracer-diffusion.js';
 export type { TracerBedWash } from './tracer-bed-wash.js';
+export type { TracerFinGap } from './tracer-fin-gap.js';
 export type { TracerFingasOilEvaporation, TracerOilEvaporation } from './tracer-evaporation.js';
 export { SwimVortexWake, type SwimVortexWakeParams } from './tracer-wake/solver.js';
 export type { TracerOilEmulsion, TracerOilEmulsification } from './tracer-emulsion.js';
@@ -204,6 +206,9 @@ export interface TracerBedJets {
   grains?: TracerMaterial;
   /** Wall stress model. Default 'wall-jet', with 'footprint' for clearances below one jet diameter. */
   shear?: 'wall-jet' | 'footprint';
+  /** Sample bed-normal plate motion of a swimmer's pectoral fins by body row and world time. Uses squeeze-flow
+   * shear beneath the fin within one jet diameter for a supplied sample. Default uses the momentum footprint. */
+  finGap?: (body: number, time: number) => TracerFinGap | undefined;
   /** Resolve the developing turbulent wall layer between two and four diameters. Defaults to true for wall-jet shear. */
   turbulentTransition?: boolean;
   /** Half the bedform height or the equivalent roughness height, m. The fin-jet default and minimum are 1% of local water depth. */
@@ -375,6 +380,7 @@ interface JetBed {
   limit: number;
   suspensionReferenceHeight: number;
   turbulentTransition: boolean;
+  finGap?: TracerBedJets['finGap'];
   rings?: Float64Array;
 }
 
@@ -730,6 +736,7 @@ export class TracerSolver implements Solver<TracerParams> {
         material = 'sand',
         grains: customGrains,
         shear = 'wall-jet',
+        finGap,
         turbulentTransition = shear === 'wall-jet',
         suspensionReferenceHeight = 0,
         criticalShields,
@@ -764,6 +771,8 @@ export class TracerSolver implements Solver<TracerParams> {
           'unsupported',
           'Turbulent transition uses the radial wall jet; set turbulentTransition to a boolean and use wall-jet shear when enabled.',
         );
+      if (finGap !== undefined && (typeof finGap !== 'function' || shear !== 'wall-jet' || !this.useBedJets))
+        throw tracerError('unsupported', 'Use a finGap sampler with wall-jet shear and enable swimmer bed jets.');
       if (
         typeof denseSand !== 'boolean' ||
         (denseSand && ((!customGrains && material === 'silt') || erodibility !== undefined))
@@ -798,6 +807,7 @@ export class TracerSolver implements Solver<TracerParams> {
         dampingStress: denseSand ? (grains.density - waterDensity) * this.g * diameter : Infinity,
         limit: availableMass,
         suspensionReferenceHeight,
+        finGap,
         turbulentTransition,
         rings:
           this.useBedJets && shear === 'wall-jet'
@@ -1776,17 +1786,36 @@ export class TracerSolver implements Solver<TracerParams> {
         impulseZ = wake[w + 5]!;
       const downward = -(normalX * impulseX + normalY * impulseY + normalZ * impulseZ);
       const height = (y - floor) * normalY;
-      if (!(downward > 0 && height > 0)) continue;
+      const pectoral = (w / SWIM_WAKE_WORDS) % 2 === 1;
+      const gap = pectoral ? bed.finGap?.(Math.floor(w / (2 * SWIM_WAKE_WORDS)), time) : undefined;
+      if (
+        gap !== undefined &&
+        !(gap && gap.clearance > 0 && Number.isFinite(gap.clearance) && Number.isFinite(gap.approachSpeed))
+      )
+        throw tracerError(
+          'unsupported',
+          'Return a finite positive fin clearance and a finite bed-normal approach speed, or omit the sample.',
+        );
+      const squeeze =
+        gap && gap.clearance < 2 * radius
+          ? finGapRimStress(gap, radius, this.params.waterDensity, this.params.viscosity)
+          : undefined;
+      if (squeeze && (!Number.isFinite(squeeze.linear) || !Number.isFinite(squeeze.quadratic)))
+        throw tracerError(
+          'unsupported',
+          'Fin-gap wall stress exceeds numeric range. Use physical fin clearance and approach speed.',
+        );
+      if (!(height > 0 && (squeeze || downward > 0))) continue;
       // The jet strikes the tangent plane below the source. Its normal impulse supplies the round-jet model.
-      const offsetX = height * (impulseX / downward),
-        offsetZ = height * (impulseZ / downward),
+      const offsetX = squeeze ? 0 : height * (impulseX / downward),
+        offsetZ = squeeze ? 0 : height * (impulseZ / downward),
         centreX = x + offsetX,
         centreZ = z + offsetZ;
-      const rings = height >= 2 * radius ? bed.rings : undefined;
+      const rings = squeeze || height >= 2 * radius ? bed.rings : undefined;
       const spread = rings ? radius : radius + 0.1 * hypot(height * (impulseY / downward), offsetX, offsetZ);
       const area = Math.PI * spread * spread;
       const rate = rings
-        ? this.radialPickup(height, radius, downward / dt, bed, rings)
+        ? this.radialPickup(height, radius, downward / dt, bed, rings, squeeze)
         : pickupRate((0.05 * downward) / (dt * area), bed) * area;
       const mass = Math.min(rate * dt, bed.limit - book[lifted]!);
       if (!(mass > 0 && Number.isFinite(mass))) continue;
@@ -1909,30 +1938,48 @@ export class TracerSolver implements Solver<TracerParams> {
     }
   }
 
-  private radialPickup(height: number, radius: number, force: number, bed: JetBed, rings: Float64Array): number {
+  private radialPickup(
+    height: number,
+    radius: number,
+    force: number,
+    bed: JetBed,
+    rings: Float64Array,
+    squeeze?: FinGapStress,
+  ): number {
     const { waterDensity, viscosity } = this.params;
     // Match the delivered normal momentum to a top-hat circular jet at the source.
-    const speed = Math.sqrt(force / (waterDensity * Math.PI * radius * radius));
-    const jet = wallJetProfile(height, 2 * radius, speed, waterDensity, viscosity, bed.turbulentTransition);
-    const outer = Math.max(1, pow((jet.scale * jet.outer) / bed.threshold, 1 / 2.3));
+    const jet = squeeze
+      ? undefined
+      : wallJetProfile(
+          height,
+          2 * radius,
+          Math.sqrt(force / (waterDensity * Math.PI * radius * radius)),
+          waterDensity,
+          viscosity,
+          bed.turbulentTransition,
+        );
+    const scale = squeeze ? radius : height;
+    const outer = jet ? Math.max(1, pow((jet.scale * jet.outer) / bed.threshold, 1 / 2.3)) : 1;
     if (!Number.isFinite(outer)) return 0;
 
     let innerSquared = 0;
     let rate = 0;
     const stretch = pow(outer, 1 / JET_OUTER_RINGS);
     // Keep the two samples of an annulus on the same side of the modelled shear jump.
-    const transitionRadius = jet.transition?.radius ?? 0;
+    const transitionRadius = jet?.transition?.radius ?? 0;
     const transitionRing = Math.round(transitionRadius * JET_CORE_RINGS);
     let wallRadius = 1;
     for (let i = 1; i <= JET_CORE_RINGS + JET_OUTER_RINGS; i++) {
       const nominalRadius = i <= JET_CORE_RINGS ? i / JET_CORE_RINGS : (wallRadius *= stretch);
       const radial = i === transitionRing ? transitionRadius : nominalRadius;
-      const outerSquared = height * radial * (height * radial);
+      const outerSquared = scale * radial * (scale * radial);
       const widthSquared = outerSquared - innerSquared;
       // Integrate in squared radius, where the area element is constant, with two-point Gauss–Legendre quadrature.
-      const near = Math.sqrt(innerSquared + (0.5 - GAUSS_OFFSET) * widthSquared) / height;
-      const far = Math.sqrt(innerSquared + (0.5 + GAUSS_OFFSET) * widthSquared) / height;
-      const flux = pickupRate(evaluateWallJet(jet, near), bed) + pickupRate(evaluateWallJet(jet, far), bed);
+      const near = Math.sqrt(innerSquared + (0.5 - GAUSS_OFFSET) * widthSquared) / scale;
+      const far = Math.sqrt(innerSquared + (0.5 + GAUSS_OFFSET) * widthSquared) / scale;
+      const nearStress = squeeze ? near * (squeeze.linear + near * squeeze.quadratic) : evaluateWallJet(jet!, near);
+      const farStress = squeeze ? far * (squeeze.linear + far * squeeze.quadratic) : evaluateWallJet(jet!, far);
+      const flux = pickupRate(nearStress, bed) + pickupRate(farStress, bed);
       rate += flux * (Math.PI * widthSquared * 0.5);
       const ring = 2 * (i - 1);
       rings[ring] = outerSquared;

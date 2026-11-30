@@ -451,6 +451,9 @@ first: each names its scope, its evidence file and how to reproduce it.
   changes 229 WebGPU and 235 WebGL2 pixels. Run `node packages/water/test/shallow-surface.browser.mjs` with
   and without `--compat` after building Physics and Water.
 
+- Moving fin–bed gap (SEA-15). The plate kinematics match the published Steiner et al. (2025) model's full-trace
+  RMS error of 0.00774 m/s on 75 separately measured gap velocities. The production pickup path uses the live pectoral
+  packet and distinguishes approach, rest and retraction in the replay test. [Reproduction](reproduce.md#sea-15-parcel-diffusion-and-scour)
 - Thin Gaussian ring convection (SEA-15). The swimmer's tracer wake matches the Fukumoto–Moffatt (2008) model's
   0.178 m/s RMS error against six independently tracked convection speeds from Jha–Govardhan (2015). The preceding
   Gaussian core-velocity estimate gives 0.196 m/s. All six predicted speeds remain low. The measured paper reports

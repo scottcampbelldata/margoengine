@@ -5972,8 +5972,12 @@ console.log(cargo.budget.released); // 0 until a connected hold reports cargo ou
 For a ray, enable `bedJets` to couple swimming impulses to the erodible bed. A downward fin impulse spreads
 as it reaches the bed. The default `shear: 'wall-jet'` computes a radial submerged-jet wall stress with zero
 shear at stagnation, an off-centre peak and an outward decay. Eroded mass is integrated over the affected annuli.
-Use `shear: 'footprint'` for an average stress over a single footprint. Clearances shorter than one nozzle diameter
-use this simpler model. Sand (default) or silt lifts where shear exceeds the Soulsby–Whitehouse threshold for the
+Use `shear: 'footprint'` for an average stress over a single footprint. For gaps shorter than one nozzle diameter,
+the default uses the momentum footprint. Pass `bedJets.finGap(body, time)` to use plate squeeze flow for a pectoral
+fin with measured or authored bed-normal motion. Return `{ clearance, approachSpeed }` in metres and metres per
+second. Positive speed closes the gap and negative speed opens it. Return `undefined` to use the momentum-driven
+model for that sample. Use the same local bed to compute the clearance and to receive eroded mass. Sand (default)
+or silt lifts where shear exceeds the Soulsby–Whitehouse threshold for the
 grain size, water density and viscosity. The default van Rijn pick-up
 rate increases with the three-halves power of relative excess stress. Give `criticalShields` to override onset,
 or set `erodibility` to use a linear rate in kg/m²/s at unit excess stress for a prescribed bed. `availableMass`
@@ -5987,6 +5991,35 @@ above bedrock and use one sediment writer on it. The layer loses the mass carrie
 the grains settle. Each vertex supplies its own mobile stock, so erosion can continue next to exposed bedrock.
 Both modes are off by default. The [rendered coupling fixture](../environment/tests/swim-sediment.html)
 uses the moving bed mesh as well as the rising, drifting and settling sand.
+
+```ts
+import { SwimSolver } from 'margoengine/physics/life';
+import { TracerSolver } from 'margoengine/physics/tracers';
+import { PhysicsWorld } from 'margoengine/physics/world';
+
+const swim = await SwimSolver.load();
+const sediment = new TracerSolver('sediment', { bedJets: true });
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
+world.add(swim, {
+  bodies: [{
+    position: [0, -0.42, 0], mass: 4, length: 0.5, width: 0.3, height: 0.08,
+    tail: { amplitude: 0, span: 0.1, wavelength: 0.6 },
+    fins: { area: 0.05 },
+  }],
+});
+world.add(sediment, {
+  bed: 0.5,
+  bedJets: {
+    finGap: (_body, time) => ({
+      clearance: 0.04 + 0.03 * Math.cos(2 * Math.PI * time),
+      approachSpeed: 0.06 * Math.PI * Math.sin(2 * Math.PI * time),
+    }),
+  },
+});
+world.couple([swim.id, sediment.id], 'staggered');
+world.advance(24);
+console.log(sediment.jetErosion);
+```
 
 For depth-averaged tail wake transport, give `SwimSolver` and `TracerSolver` the same
 `ShallowWaterSolver.flow`. Register `SwimDragToWater.actuators()` with the same bed and density

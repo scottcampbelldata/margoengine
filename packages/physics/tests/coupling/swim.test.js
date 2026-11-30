@@ -13,6 +13,8 @@ import { SchoolSolver } from '@margoengine/physics/schooling';
 import { SpectralSea } from '@margoengine/physics/sea';
 import { submergedJetWallShear, TracerSolver } from '@margoengine/physics/tracers';
 import { PhysicsWorld, worldMemory } from '@margoengine/physics/world';
+import { finGapRadialSpeed } from '../../src/tracer-fin-gap.ts';
+import diskGap from '../data/sea15-steiner-disk-gap.json' with { type: 'json' };
 import { frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
 const zero = [0, 0, 0];
@@ -407,6 +409,85 @@ test('BB-7 the live pectoral wall jet integrates annular pickup and replays its 
   shallow.add(exposed, { bed: 0.5, bedJets: { suspensionReferenceHeight: 0.5 } });
   shallow.advance(1);
   assert.equal(exposed.jetErosion, 0);
+});
+
+test('SEA-15 fin gap flow matches the published disk model on 75 independent PIV velocities', (t) => {
+  const { diameterM, strokeM, durationS, finalGapM, radialSpeedsMps } = diskGap;
+  const radius = 0.5 * diameterM;
+  const maxSpeed = (0.5 * Math.PI * strokeM) / durationS;
+  let rms = 0;
+  let modelRms = 0;
+  let resolvedRms = 0;
+  let resolvedCount = 0;
+  for (const [index, observed] of radialSpeedsMps.entries()) {
+    const phase = (index + 0.5) / radialSpeedsMps.length;
+    const angle = Math.PI * phase;
+    const approachSpeed = maxSpeed * Math.sin(angle);
+    const clearance = finalGapM + 0.5 * strokeM * (1 + Math.cos(angle));
+    const speed = finGapRadialSpeed({ clearance, approachSpeed }, radius);
+    // Steiner et al. (2025), Eq. 7, independently expressed in terms of the stroke.
+    const published = (radius * maxSpeed * Math.sin(angle)) / (2 * finalGapM + strokeM * (1 + Math.cos(angle)));
+    rms += (speed - observed) ** 2;
+    modelRms += (published - observed) ** 2;
+    if (phase <= 0.9) {
+      resolvedRms += (speed - observed) ** 2;
+      resolvedCount++;
+    }
+  }
+  assert.equal(radialSpeedsMps.length, 75);
+  const error = Math.sqrt(rms / radialSpeedsMps.length);
+  close(error, Math.sqrt(modelRms / radialSpeedsMps.length), 8 * Number.EPSILON);
+  t.diagnostic(JSON.stringify({ error, resolvedError: Math.sqrt(resolvedRms / resolvedCount), resolvedCount }));
+});
+
+test('SEA-15 near-bed pectoral plate motion separates approach, rest and retraction through replay', async () => {
+  const area = 0.05;
+  const radius = Math.sqrt(area / Math.PI);
+  const grains = { density: 2650, diameter: 250e-6, colour: [0.4, 0.3, 0.2] };
+  const ray = {
+    ...coast,
+    position: [0, -0.42, 0],
+    tail: noTail,
+    fins: { area, strokeAmplitude: 0.2, strokeFrequency: 1, momentArm: 0 },
+    steering: [0, 1, 0],
+  };
+  const setup = async (approachSpeed) => {
+    const swimmer = await SwimSolver.load();
+    const tracer = new TracerSolver('tracers', { bedJets: true });
+    const world = put(swimmer, [ray]).add(tracer, {
+      bed: 0.5,
+      bedJets: {
+        grains,
+        availableMass: 1,
+        finGap: (body, time) => {
+          assert.equal(body, 0);
+          return { clearance: 0.04 - (time - 0.5 * sec) * approachSpeed, approachSpeed };
+        },
+      },
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+    });
+    world.couple([swimmer.id, tracer.id], 'staggered');
+    return { world, tracer };
+  };
+  const approaching = await setup(0.3);
+  const resting = await setup(0);
+  const retracting = await setup(-0.3);
+  for (const entry of [approaching, resting, retracting]) entry.world.advance(1);
+  const mass = approaching.tracer.jetErosion;
+  assert.ok(mass > 0);
+  assert.equal(resting.tracer.jetErosion, 0);
+  assert.ok(retracting.tracer.jetErosion > mass);
+  assert.ok(
+    [...approaching.tracer.particlesOf()].every(({ position }) => Math.hypot(position[0], position[2]) <= radius),
+  );
+  const save = approaching.world.takeSnapshot();
+  approaching.world.advance(6);
+  close(approaching.tracer.budget.water + approaching.tracer.budget.bed, approaching.tracer.jetErosion);
+  const hash = approaching.world.hash();
+  approaching.world.restoreSnapshot(save.bytes);
+  approaching.world.advance(6);
+  assert.equal(approaching.world.hash(), hash);
 });
 
 test('SEA-15 the native pectoral jet lifts sand in the secondary shear layer by default', async () => {

@@ -111,6 +111,7 @@ export interface TracerBedJets {
     material?: 'sand' | 'silt';
     grains?: TracerMaterial;
     shear?: 'wall-jet' | 'footprint';
+    finGap?: (body: number, time: number) => TracerFinGap | undefined;
     turbulentTransition?: boolean;
     suspensionReferenceHeight?: number;
     criticalShields?: number;
@@ -140,6 +141,11 @@ export interface TracerBreakerExposure {
 export interface TracerDiffusionKnot {
     depth: number;
     diffusivity: number;
+}
+
+export interface TracerFinGap {
+    clearance: number;
+    approachSpeed: number;
 }
 
 export interface TracerFingasOilEvaporation {

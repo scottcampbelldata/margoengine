@@ -875,6 +875,8 @@ The same test file transcribes the October whole-oil biodegradation means and sa
 
 The SEA-15 tail wake limits cite two observed ring propagation speeds from B. P. Epps and A. H. Techet (2007), *Impulse generated during unsteady maneuvering of swimming fish*, Table 1. The article is copyright Springer and is available as an author-hosted copy. Only factual values are used. No article content or illustrations are included. [Article](https://doi.org/10.1007/s00348-007-0401-4)
 
+`packages/physics/tests/data/sea15-steiner-disk-gap.json` transcribes 75 measured radial speeds from Figure 5(a) and the four setup dimensions of Joanne Steiner, Cyprien Morize, Ivan Delbende, Alban Sauret and Philippe Gondret (2025), *Vortex ring induced by a disk translating toward or away from a wall*, © American Physical Society 2025. It contains numeric measurements only. The figure, text and implementation are absent. [Article](https://doi.org/10.1103/ynxr-zmg2)
+
 `packages/physics/scripts/sea15-vortex-ring-measured.mjs` transcribes six sets of ring radii, circulation and initial convection speeds from Table 1 of Narsing K. Jha and R. N. Govardhan (2015), *Interaction of a vortex ring with a single bubble: bubble and vorticity dynamics*, © Cambridge University Press 2015. The script contains numeric facts and original analysis code. The paper, figures and implementations are absent. [Article](https://doi.org/10.1017/jfm.2015.256)
 
 ### FLUID-07 inclined silicone-oil drop measurements
