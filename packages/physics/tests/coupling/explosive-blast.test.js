@@ -145,7 +145,7 @@ test('the blast publishes its load over the ground once a charge goes off, as gr
   const { world, blast } = build();
   // Before the charge: nothing over the ground.
   world.advance(1);
-  assert.deepEqual(blast.groundLoadAt(5, 5), [0, 0, 0, -1, 0]);
+  assert.deepEqual(blast.groundLoadAt(5, 5), [0, 0, 0, -1, 0, 0, 0]);
   world.advance(5);
   // After: each cell as groundLoad gives it from the explosions row.
   const budget = energyBudget(chargeEnergy(1), 0),

@@ -9,8 +9,9 @@
 //   impulse over the positive phase with q(t) = q0 (p(t) / p0)^2 under the Friedlander p(t), as `dragImpulseSoFar` takes it
 //   for the bodies the BlastSolver drags (the dynamic pressure falls faster than the overpressure behind the shock);
 // - open field: no shielding by buildings or terrain, no reflection off them, the bed's height only setting the distance.
-// Several charges: the peaks take the largest, the impulses add, the arrival is the first wave's and the duration the
-// strongest wave's (by peak dynamic pressure).
+// Several charges: the peaks take the largest, the impulses add, the arrival is the first wave's and the duration and
+// the way the wind blows the strongest wave's (by peak dynamic pressure): the drag behind a shock blows away from its
+// charge, along the ground from the charge's place to the cell's, which way a tree it fells falls.
 import type { Vec3 } from '@margoengine/math';
 import type { FieldDescriptor } from '../world/solver.js';
 import { type Atmosphere, blastAt, dragImpulseSoFar } from './blast.js';
@@ -20,17 +21,19 @@ import { invalidExplosive } from './errors.js';
 /**
  * Words of a cell of the `'<id>:ground-load'` field (layout 1, f64, row-major cells, x fastest then z): peak side-on
  * overpressure Pa, peak dynamic pressure Pa, the dynamic pressure's positive-phase impulse Pa s, the first arrival s (-1
- * before any wave) and the strongest wave's positive-phase duration s.
+ * before any wave), the strongest wave's positive-phase duration s, and the way its wind blows across the ground as a
+ * unit [x, z] (away from its charge; [0, 0] before any wave or right over the charge).
  */
-export const GROUND_LOAD_WORDS = 5;
+export const GROUND_LOAD_WORDS = 7;
 
 /** The descriptor of the blast's `'<id>:ground-load'` field: the blast over the ground, cell by cell ({@link groundLoad}). */
 export function groundLoadField(id: string): FieldDescriptor {
   return {
     name: `${id}:ground-load`,
     kind: 'uniformGrid',
-    quantity: 'peak overpressure, peak dynamic pressure, dynamic-pressure impulse, arrival and positive-phase duration',
-    unit: 'Pa, Pa, Pa s, s, s',
+    quantity:
+      'peak overpressure, peak dynamic pressure, dynamic-pressure impulse, arrival, positive-phase duration and the wind direction x, z',
+    unit: 'Pa, Pa, Pa s, s, s, 1, 1',
     centring: 'cell',
   };
 }
@@ -58,8 +61,8 @@ export interface GroundLoadCharge {
 
 /**
  * The blast over the ground: for each cell of `grid`, at its centre on the bed (`height(x, z)`, default flat at 0), the
- * peak side-on overpressure, peak dynamic pressure, dynamic-pressure impulse, first arrival and the strongest wave's
- * duration of every charge (GROUND_LOAD_WORDS words a cell, row-major, x fastest), open field. Written into `out` when given
+ * peak side-on overpressure, peak dynamic pressure, dynamic-pressure impulse, first arrival, the strongest wave's
+ * duration and the way its wind blows of every charge (GROUND_LOAD_WORDS words a cell, row-major, x fastest), open field. Written into `out` when given
  * (its length the grid's cells times GROUND_LOAD_WORDS). A charge with no air energy blasts nothing.
  * @throws MargoError (`unsupported`) for a grid or charge it cannot use.
  * @example
@@ -99,7 +102,7 @@ export function groundLoad(
       );
   for (let i = 0; i < cells; i++) {
     const o = i * GROUND_LOAD_WORDS;
-    load[o] = load[o + 1] = load[o + 2] = load[o + 4] = 0;
+    load[o] = load[o + 1] = load[o + 2] = load[o + 4] = load[o + 5] = load[o + 6] = 0;
     load[o + 3] = -1;
   }
   for (const c of charges) {
@@ -125,6 +128,10 @@ export function groundLoad(
       if (wave.dynamic > load[o + 1]!) {
         load[o + 1] = wave.dynamic;
         load[o + 4] = wave.duration;
+        // Its wind blows away from the charge, along the ground.
+        const across = Math.hypot(x - c.position[0], z - c.position[2]);
+        load[o + 5] = across > 1e-9 ? (x - c.position[0]) / across : 0;
+        load[o + 6] = across > 1e-9 ? (z - c.position[2]) / across : 0;
       }
       load[o + 2] = load[o + 2]! + dragImpulseSoFar(wave, wave.duration);
       load[o + 3] = load[o + 3]! < 0 ? time + wave.arrival : Math.min(load[o + 3]!, time + wave.arrival);

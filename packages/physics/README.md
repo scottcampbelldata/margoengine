@@ -12268,7 +12268,7 @@ const blast = new BlastSolver(source.explosionsField, 'blast', { faces: facesFie
 console.log(blast.faceLoadsField?.name); // 'blast:faceLoads'
 ```
 
-`groundLoad(charges, grid, height)` gives the blast over the ground, open field, on a grid of `cell` m cells (`{origin, cell, columns, rows}`), at each cell's centre on the bed: peak side-on overpressure, peak dynamic pressure (Rankine-Hugoniot), the dynamic pressure's positive-phase impulse, the first arrival and the strongest wave's duration, `GROUND_LOAD_WORDS` (5) numbers a cell in the layout of the `'<id>:ground-load'` field (`groundLoadField(id)`). Charges are as the `explosions` field publishes them, `{position, time, air, ground}` (J): several take the largest peaks, the summed impulses and the first arrival. It is what crops, hedges and trees took from a blast.
+`groundLoad(charges, grid, height)` gives the blast over the ground, open field, on a grid of `cell` m cells (`{origin, cell, columns, rows}`), at each cell's centre on the bed: peak side-on overpressure, peak dynamic pressure (Rankine-Hugoniot), the dynamic pressure's positive-phase impulse, the first arrival, the strongest wave's duration and the way its wind blows across the ground as a unit [x, z] (away from its charge, the way a tree it fells falls), `GROUND_LOAD_WORDS` (7) numbers a cell in the layout of the `'<id>:ground-load'` field (`groundLoadField(id)`). Charges are as the `explosions` field publishes them, `{position, time, air, ground}` (J): several take the largest peaks, the summed impulses and the first arrival. It is what crops, hedges and trees took from a blast.
 
 ```js
 import { groundLoad, GROUND_LOAD_WORDS } from '@margoengine/physics/explosive';

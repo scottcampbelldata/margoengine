@@ -31,6 +31,8 @@ test('each cell takes the blast of a charge at its centre on the bed: overpressu
     assert.ok(near(load[o], wave.overpressure) && near(load[o + 1], wave.dynamic), `cell ${i}`);
     assert.ok(near(load[o + 2], dragImpulseSoFar(wave, wave.duration)) && near(load[o + 3], 2 + wave.arrival));
     assert.ok(near(load[o + 4], wave.duration));
+    // Its wind blows away from the charge along the ground: the unit vector from the charge's place to the cell's.
+    assert.ok(near(load[o + 5], x / Math.hypot(x, z)) && near(load[o + 6], z / Math.hypot(x, z)));
     // Rankine-Hugoniot's dynamic pressure behind the shock: 5 p^2 / (2 (p + 7 p0)).
     assert.ok(near(load[o + 1], (5 * load[o] ** 2) / (2 * (load[o] + 7 * 101325))));
   }
@@ -47,6 +49,9 @@ test('two charges: the largest peaks, the impulses added, the first arrival, the
     strong = la[1] > lb[1] ? la : lb;
   assert.ok(near(both[0], Math.max(la[0], lb[0])) && near(both[1], Math.max(la[1], lb[1])));
   assert.ok(near(both[2], la[2] + lb[2]) && near(both[3], Math.min(la[3], lb[3])) && near(both[4], strong[4]));
+  // The wind's way is the strongest wave's: away from its charge.
+  assert.ok(near(both[5], strong[5]) && near(both[6], strong[6]));
+  assert.ok(near(Math.hypot(both[5], both[6]), 1));
 });
 
 test("a buried charge blasts the ground with its airborne share; one with none blasts nothing; a bad grid is refused", () => {
@@ -60,7 +65,7 @@ test("a buried charge blasts the ground with its airborne share; one with none b
   // 300 m from the store, the free-air equivalent of twice its air share on the surface-burst curves.
   assert.ok(near(fauld[1], blastAt(2 * share * E, Math.hypot(300, 35), {}, true).dynamic));
   const none = groundLoad([{ position: [0, -35, 0], air: 0, ground: E }], grid);
-  assert.deepEqual(Array.from(none), [0, 0, 0, -1, 0]);
+  assert.deepEqual(Array.from(none), [0, 0, 0, -1, 0, 0, 0]);
   for (const bad of [{ origin: [0, 0], cell: 0, columns: 1, rows: 1 }, { origin: [0], cell: 1, columns: 1, rows: 1 }, { origin: [0, 0], cell: 1, columns: 1.5, rows: 1 }])
     assert.throws(() => groundLoad([], bad), (e) => e.code === 'unsupported');
   assert.throws(() => groundLoad([{ position: [0, 0, 0], air: -1, ground: 0 }], grid), (e) => e.code === 'unsupported');

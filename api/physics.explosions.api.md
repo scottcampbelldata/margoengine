@@ -92,7 +92,15 @@ export class BlastSolver implements Solver<BlastParams> {
     describe(): SolverDescription;
     init(host: SolverHost, params: BlastParams): void;
     step(context: StepContext, _dt: number): void;
-    groundLoadAt(x: number, z: number): readonly [overpressure: number, dynamic: number, impulse: number, arrival: number, duration: number] | null;
+    groundLoadAt(x: number, z: number): readonly [
+        overpressure: number,
+        dynamic: number,
+        impulse: number,
+        arrival: number,
+        duration: number,
+        windX: number,
+        windZ: number
+    ] | null;
     interiorPressure(envelopeId: number): number;
     exportPorts(tick: number): readonly Port[];
     importPorts(_tick: number): void;
@@ -385,7 +393,7 @@ export interface FragmentShape {
     readonly flatness?: number;
 }
 
-export const GROUND_LOAD_WORDS = 5;
+export const GROUND_LOAD_WORDS = 7;
 
 export const GUN_SAMPLES = 128;
 

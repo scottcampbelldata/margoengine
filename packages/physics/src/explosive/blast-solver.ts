@@ -953,13 +953,24 @@ export class BlastSolver implements Solver<BlastParams> {
   /**
    * The blast over the ground in the cell under (x, z) (`BlastOptions.ground`): peak side-on overpressure, Pa; peak dynamic
    * pressure, Pa; dynamic-pressure impulse, Pa s; first arrival, s (-1 before any wave); the strongest wave's
-   * positive-phase duration, s. Null outside the grid.
+   * positive-phase duration, s; and the way its wind blows across the ground, a unit [windX, windZ] away from its charge
+   * ([0, 0] before any wave or right over the charge), the way a tree it fells falls. Null outside the grid.
    * @throws MargoError (`unsupported`) without a ground grid.
    */
   groundLoadAt(
     x: number,
     z: number,
-  ): readonly [overpressure: number, dynamic: number, impulse: number, arrival: number, duration: number] | null {
+  ):
+    | readonly [
+        overpressure: number,
+        dynamic: number,
+        impulse: number,
+        arrival: number,
+        duration: number,
+        windX: number,
+        windZ: number,
+      ]
+    | null {
     if (!this.ground) throw invalidExplosive('This blast gathers no ground load; give BlastOptions.ground.');
     const { origin, cell, columns, rows } = this.ground.grid,
       c = Math.floor((x - origin[0]) / cell),
@@ -967,7 +978,7 @@ export class BlastSolver implements Solver<BlastParams> {
     if (!(c >= 0 && c < columns && r >= 0 && r < rows)) return null;
     const o = (c + r * columns) * GROUND_LOAD_WORDS,
       v = this.groundView();
-    return [v[o]!, v[o + 1]!, v[o + 2]!, v[o + 3]!, v[o + 4]!];
+    return [v[o]!, v[o + 1]!, v[o + 2]!, v[o + 3]!, v[o + 4]!, v[o + 5]!, v[o + 6]!];
   }
 
   /** The world time the blast has stepped to, s. */
