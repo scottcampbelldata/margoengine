@@ -24526,8 +24526,8 @@ Repro: `node scripts/reference-rendering/environment.mjs --decompose`, then with
   pixels, max 0.
 - **Rechecked 2026-11-30, not reproduced, still open (lane D, main dfadf14eec, webgl2-compat built at 42404a9ef8):**
   three rounds of two layer runs (ANGLE Vulkan) of `--compat analytic viewport` at once beside a WebGPU page tracing
-  The Voxel Night Shop at 3840 x 2160 (about 0.67 s of trace kernel a frame; the layer's viewport frame read 5.0 to
-  5.2 s against 2.7 to 4.4 s on 2026-11-27): 6 of 6 `restored` 0 differing pixels (`.lane/vstill/loaded.sh` in lane
+  The Voxel Night Shop at 3840 x 2160 (about 0.67 s of trace kernel a frame; the layer's traced frames took 5.0 to
+  5.2 s each under it): 6 of 6 `restored` 0 differing pixels (`.lane/vstill/loaded.sh` in lane
   D, logs kept). A lead not proven: KB-FF-QUIVERRESTORE1's fix (42404a9ef8) changed what the layer does in the first
   frame after a device replacement, the frame this case compares; that failure was one-level pixels on Firefox, and
   this one 5,723 pixels by up to 91 levels.
