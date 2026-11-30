@@ -658,6 +658,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** the runner's coverage guard (scripts/gpu-package-tests.mjs: every browser test file is reached by a
   package GPU script).
 
+### Fixed 2026-11-30: sciviz's entries check waited for a console line Firefox does not print for a 404 (KB-FF-404LINE1, sciviz test; found by lane D)
+
+- **Repro:** native Firefox 161.0, `sciviz test:browser`, tests/entries-browser.mjs: "every expected 404 happened",
+  no path counted where one map tile is missing on purpose (Edge passes).
+- **Cause:** the check counted the missing file from Chromium's console error for it. Firefox prints none.
+- **Fix:** the 404 paths are read from the page's responses and must be exactly the expected ones, so an unexpected 404
+  now fails on every browser; Chromium's console line for an expected path stays allowed. Passes on Edge 158; Firefox
+  161 gets past it to KB-FF-QUIVERRESTORE1.
+- **Regression:** packages/sciviz/tests/entries-browser.mjs.
+
+### Open 2026-11-30: on native Firefox the WebGL2 layer's quiver draws other pixels after a device replacement (KB-FF-QUIVERRESTORE1, sciviz or webgl2-compat; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
+  second (compatibility) run fails in case `replace-quiver`, "actual device replacement preserves every rendered
+  pixel". The native WebGPU run passes there, and Edge 158 passes both.
+- **Cause:** not traced. The rest of `sciviz test:browser` after this script has not run on Firefox.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going

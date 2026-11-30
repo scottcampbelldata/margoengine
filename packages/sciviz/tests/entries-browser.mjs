@@ -19,23 +19,27 @@ async function run(compat) {
   const context = await openBrowser({ startPath: `/packages/sciviz/tests/entries.html?${query}`, port: compat ? 5246 : 5245 });
   const { page, hardware } = context;
   const errors = [],
+    logged = [],
     missed = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // A case may ask for a file it knows is not there (a map tile, to count it as missing): it names the path in
-  // window.expectedMissing, and the browser's 404 line for exactly that path is the one console error allowed.
-  page.on('console', async (m) => {
-    if (m.type() !== 'error') return;
-    const path = new URL(m.location().url || 'about:blank').pathname,
-      expected = / 404 /.test(m.text()) && (await page.evaluate(() => window.expectedMissing ?? []).catch(() => []));
-    if (expected && expected.includes(path)) missed.push(path);
-    else errors.push(m.text());
+  // window.expectedMissing. The 404 answers must be exactly those paths, read from the responses, since Firefox prints
+  // no console line for one (KB-FF-404LINE1); Chromium's 404 line for such a path is the one console error allowed.
+  page.on('response', (r) => {
+    if (r.status() === 404) missed.push(new URL(r.url()).pathname);
+  });
+  page.on('console', (m) => {
+    if (m.type() === 'error') logged.push({ text: m.text(), url: m.location().url });
   });
   page.setDefaultTimeout(300_000);
   try {
     await page.waitForFunction(() => window.entriesReady === true);
     const report = await page.evaluate(() => window.runEntryChecks());
+    const expected = await page.evaluate(() => window.expectedMissing ?? []);
+    for (const { text, url } of logged)
+      if (!(/ 404 /.test(text) && expected.includes(new URL(url || 'about:blank').pathname))) errors.push(text);
     assert.deepEqual(errors, []);
-    assert.deepEqual(missed.sort(), (await page.evaluate(() => window.expectedMissing ?? [])).sort(), 'every expected 404 happened');
+    assert.deepEqual(missed.sort(), expected.sort(), 'the 404 answers are the expected ones');
     return { hardware, report };
   } finally {
     await context.close();
