@@ -469,6 +469,7 @@ interface Compartment {
     readonly mesh: HullMesh;
     readonly permeability?: number;
     readonly water?: number;
+    readonly air?: number;
     readonly cargo?: CompartmentCargo;
 }
 
@@ -699,6 +700,28 @@ interface Deck {
     readonly dx: number;
     readonly dz: number;
     readonly height: Float64Array;
+    readonly edges?: {
+        readonly wall: Float64Array;
+        readonly open: Float64Array;
+    };
+}
+
+interface DeckCoaming {
+    readonly x: readonly [number, number];
+    readonly z: readonly [number, number];
+    readonly height: number;
+}
+
+interface DeckFreeingPort {
+    readonly x: readonly [number, number];
+    readonly side?: 1 | -1 | 0;
+    readonly open?: number;
+}
+
+interface DeckStructures {
+    readonly coamings?: readonly DeckCoaming[];
+    readonly bulwark?: number;
+    readonly ports?: readonly DeckFreeingPort[];
 }
 
 class DynamicCharacter {
@@ -847,6 +870,7 @@ interface HoltropHull {
 interface Hull {
     readonly row: number;
     readonly mesh: HullMesh;
+    readonly deck?: DeckStructures;
     readonly course?: HullCourse;
     readonly bilgeKeels?: readonly HullBilgeKeel[];
     readonly surgeAddedMass?: boolean;
