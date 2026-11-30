@@ -79,6 +79,8 @@ export const skinRoughness: {
     readonly cheeks: number;
 };
 
+export const skinSurfaceReflectance: number;
+
 export function skinTable(size?: number, profile?: SkinDiffusion): Float32Array;
 
 export const skinTones: Readonly<Record<SkinTone, Readonly<Required<SkinPhysiology>>>>;

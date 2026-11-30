@@ -1263,7 +1263,7 @@ nothing to blur. A normal map scatters too: red reads a softer normal than green
 | --- | --- |
 | `unitsPerMeter` | Scene units in a metre, above 0 (default 1, the unit of glTF). The profile is in real lengths, so a model in centimetres needs 100 |
 | `thickness` | With the material's `subsurface` above 0: the depth of skin, in scene units, that `subsurfaceThickness` 1 (times the red of `subsurfaceThicknessMap`) stands for, above 0 (default 0.004, 4 mm at `unitsPerMeter` 1) |
-| `melanin` | Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.018 very light to 0.17 dark, see `skinTones`). Default none: the published profile. Set with the three below, the profile is that of skin made of them (0.025 for any left out) |
+| `melanin` | Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.019 very light to 0.24 dark, see `skinTones`). Default none: the published profile. Set with the three below, the profile is that of skin made of them (0.025 for any left out) |
 | `melaninBlend` | Share of the melanin that is eumelanin (brown-black), the rest pheomelanin (yellow-red), 0 to 1 (default 0.7 once any of the four is set; human epidermis holds about 74% at every skin colour, Del Bino et al. 2015) |
 | `hemoglobin` | Volume fraction of blood in the dermis, 0.001 to 0.2 (default 0.013 once any of the four is set; median 0.011 in 3,526 forearms, Jonasson et al. 2023) |
 | `oxygenation` | Share of the hemoglobin carrying oxygen, 0 to 1 (default 0.75 once any of the four is set) |
@@ -1385,9 +1385,12 @@ spectra), fitted with d'Eon and Luebke's Gaussians and two narrower ones (`skinP
 gives the matching diffuse colour in linear sRGB and `skinReflectance` the spectrum, 380 to 780 nm every 4
 (`skinWavelengths`), both from exact transport through the layers (adding and doubling) and the CIE 1931 observer under
 D65. Fair skin keeps the red and yellow of measured skin and dark skin is mostly eumelanin, as chemistry finds it: with
-a physiology in the published ranges the model comes within 0.013 to 0.020 of the five fairest NIST forearm spectra
-and 0.4 to 1.0 CIELAB units of their colour, and the default is CIELAB 65.8, 10.6, 14.2 (lightness, redness,
-yellowness, mirror reflection included). Call `skinColor` once per skin tone (about 40 ms). Measured against that
+a physiology in the published ranges the model comes within 0.017 to 0.025 of the five fairest NIST forearm spectra
+and 0.3 to 0.8 CIELAB units of their colour, and the default is CIELAB 66.2, 10.3, 13.7 (lightness, redness,
+yellowness, mirror reflection included). The surface is the stratum corneum, index 1.51 over the tissue's 1.4 (Tearney
+et al. 1995), so it reflects 4.3% of a normal beam as a mirror (`skinSurfaceReflectance`; 4 to 7% is measured on skin
+of every colour, Anderson and Parrish 1981); add it to `skinReflectance` to compare with a spectrophotometer that
+includes the specular reflection. Call `skinColor` once per skin tone (about 40 ms). Measured against that
 model, the published profile holds fair skin (median reach within a factor of 2 per colour) but spreads light about
 4.6 times too far at melanin 0.3, whose epidermis absorbs the light the dermis would spread; the model's own fit holds
 its profile within 0.025 of the light at every radius. `diffusionReflectance(scatter, absorb, ior)` is the total
@@ -1400,34 +1403,35 @@ spreads furthest under skin, so a port loses red that the total keeps (about 6% 
 8 mm port). Compare a measurement with the model read the way it was measured.
 
 ```ts
-import { skinReflectance, skinTones } from 'margoengine/materials/skin';
+import { skinReflectance, skinSurfaceReflectance, skinTones } from 'margoengine/materials/skin';
 const total = skinReflectance(skinTones.light);
 const read = skinReflectance(skinTones.light, { aperture: 4, illuminated: 5.5 });
 console.log(read[67] / total[67]); // the share at 648 nm the 8 mm port collects
+const specularIncluded = Array.from(read, (v) => v + skinSurfaceReflectance); // what a d/8 SCI reading shows
 ```
 
 `skinTones` holds a physiology for each of the six skin colour groups of the individual typology angle (ITA, from
 CIELAB lightness and yellowness; Chardon et al. 1991, Del Bino and Bernerd 2013): `veryLight`, `light`, `intermediate`,
 `tan`, `brown` and `dark`. Each is fitted (not measured): this model's least-squares fit to the mean cheek spectrum of
 its group in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025, 2,511 cheeks of Caucasian,
-Chinese, Japanese, Thai, Iraqi, Arabian, South Asian and African adults), read through the 8 mm port with the mirror
-reflection, the blend held at Del Bino's 74% eumelanin and blood and oxygen inside their published ranges. Each comes
-within 0.9 to 2.2 CIELAB units of its group's measured colour, its spectrum within 0.009. Any melanin between them, at
-the default blend, blood and oxygen, lands within 1.4 to 2.3 units of the measured cheeks of its typology angle down to
-ITA -15, a little less red than measured; darker skin needs more blood than the default (the `dark` fit takes 10%, the most the ranges allow;
-docs/limits.md). The same fit reaches every ethnic group's mean in that archive within 0.3 to 2.5 units, on the inner
-arm and the cheek. No open spectra of Hispanic or Latino skin were found, so that skin is placed only by the Mexican
+Chinese, Japanese, Thai, Iraqi, Arabian, South Asian and African adults) and that group's mean colour together, read
+through the 8 mm port with the mirror reflection, the blend held at Del Bino's 74% eumelanin and blood and oxygen
+inside their published ranges. Each comes within 0.1 to 0.5 CIELAB units of its group's measured colour, its spectrum
+within 0.010, at 1.5% to 2.6% dermal blood (the `dark` fit 2.6% at 58% oxygen). Any melanin at the default blend, blood
+and oxygen lands within 0.1 to 2.5 units of the measured cheeks of its typology angle, the darkest (ITA below -45)
+included at 0.7; the lighter tones are a little less red than measured (docs/limits.md). The same fit reaches every
+ethnic group's mean in that archive within 0.1 to 2.8 units, on the inner arm and the cheek. No open spectra of Hispanic or Latino skin were found, so that skin is placed only by the Mexican
 median ITA of 15.4 (PRODER 2019), inside `tan`. Each group of the table holds people of many origins (the cheeks it
 holds most of are named):
 
 | Preset | ITA group | Measured cheek CIELAB | melanin | melaninBlend | hemoglobin | oxygenation | Most of its cheeks |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `veryLight` | above 55 | 67.9, 10.4, 11.3 | 0.0179 | 0.74 | 0.0132 | 0.81 | Caucasian, Japanese, Chinese |
-| `light` | 41 to 55 | 64.8, 11.0, 13.9 | 0.0271 | 0.74 | 0.0127 | 0.87 | Caucasian, Chinese |
-| `intermediate` | 28 to 41 | 61.1, 11.8, 16.2 | 0.0387 | 0.74 | 0.0141 | 0.95 | Thai, Caucasian, Chinese |
-| `tan` | 10 to 28 | 56.9, 11.6, 18.3 | 0.055 | 0.74 | 0.0135 | 0.9 | Thai, Chinese, South Asian; the median Mexican adult (ITA 15.4, PRODER 2019) |
-| `brown` | -30 to 10 | 48.2, 11.4, 18.7 | 0.094 | 0.74 | 0.0173 | 0.58 | African, Thai, South Asian |
-| `dark` | below -30 | 35.8, 9.3, 11.8 | 0.1718 | 0.74 | 0.1 | 0.39 | African (the African mean cheek, ITA -34) |
+| `veryLight` | above 55 | 67.9, 10.4, 11.3 | 0.0186 | 0.74 | 0.0152 | 0.903 | Caucasian, Japanese, Chinese |
+| `light` | 41 to 55 | 64.8, 11.0, 13.9 | 0.0281 | 0.74 | 0.0155 | 0.964 | Caucasian, Chinese |
+| `intermediate` | 28 to 41 | 61.1, 11.8, 16.2 | 0.0404 | 0.74 | 0.0169 | 0.993 | Thai, Caucasian, Chinese |
+| `tan` | 10 to 28 | 56.9, 11.6, 18.3 | 0.0588 | 0.74 | 0.015 | 0.993 | Thai, Chinese, South Asian; the median Mexican adult (ITA 15.4, PRODER 2019) |
+| `brown` | -30 to 10 | 48.2, 11.4, 18.7 | 0.1082 | 0.74 | 0.0156 | 0.93 | African, Thai, South Asian |
+| `dark` | below -30 | 35.8, 9.3, 11.8 | 0.2352 | 0.74 | 0.0257 | 0.577 | African (the African mean cheek, ITA -34) |
 
 ```ts
 import { skinColor, skinTones } from 'margoengine/materials/skin';

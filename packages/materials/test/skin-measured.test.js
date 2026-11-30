@@ -22,6 +22,7 @@ import {
   skinProfileOf,
   skinPublishedProfile,
   skinReflectance,
+  skinSurfaceReflectance,
   skinTones,
   skinWavelengths,
 } from '../dist/skin.js';
@@ -120,8 +121,10 @@ const labOfRgb = ([r, g, b]) => {
 };
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]),
   typology = ([l, , b]) => (Math.atan((l - 50) / b) * 180) / Math.PI,
-  // The mirror reflection a d/8 or 8/h instrument includes: normal Fresnel at index 1.4, ((1.4 - 1) / 2.4)^2.
-  mirror = 0.0278,
+  // The mirror reflection a d/8 or 8/h instrument includes: the model's own surface, the stratum corneum (index 1.51)
+  // over the tissue (1.4), 0.0426 at normal incidence. The bare 1.4 surface's 0.0278 left dark skin's blue a third
+  // short of measured and sent the fits to excess deoxygenated blood to make up the red.
+  mirror = skinSurfaceReflectance,
   // A Konica Minolta CM-2600d's 8 mm aperture, as the archive's cheeks were read: it reads a spot 8 mm across in a
   // lit one 11 mm across (the instrument's specification, MAV). Light that leaves past the read spot is lost, red most.
   port = { aperture: 4, illuminated: 5.5 },
@@ -188,7 +191,7 @@ test("skin's spectrum carries hemoglobin's measured bands and darkens with melan
   assert.ok(at(556) > at(548) && at(556) > at(576));
   // Red passes blood: skin reflects more at 650 nm than at 550 nm. Melanin darkens every wavelength and blue most
   // (eumelanin absorbs as lambda^-3.33, pheomelanin as lambda^-4.75), so the blue to red ratio falls through every
-  // measured tone, and at the `dark` preset's melanin (0.17) and past it sits below the darkest of NIST's 100
+  // measured tone, and at melanin 0.17 and past it (the `dark` preset takes 0.24) sits below the darkest of NIST's 100
   // forearms, R452 / R648 0.20 (Cooksey et al. 2017). The old model's ratio rose again past melanin 0.05, to 0.38 at
   // 0.1: melanin spread through 0.25 mm sent blue back from inside the pigment.
   let last = Infinity,
@@ -228,6 +231,11 @@ const inPublishedRanges = (name, { melanin, melaninBlend, hemoglobin, oxygenatio
   assert.ok(hemoglobin >= 0.001 && hemoglobin <= 0.1, `${name}: blood ${hemoglobin}`);
   assert.ok(oxygenation >= 0.39 && oxygenation <= 0.993, `${name}: oxygen ${oxygenation}`);
 };
+// Blood a real dermis holds, 0.5% to 3% (median 1.1%, quartiles 0.71% and 1.6%, in the upper dermis of 3,526
+// forearms, Jonasson et al. 2023; the published range of Donner et al. 2008 reaches 10%, far past it), so a fit that
+// needs more blood than skin has fails. The `dark` preset once took 10% at 39% oxygen, and the African cheek 6.2%.
+const physiological = (name, { hemoglobin }) =>
+  assert.ok(hemoglobin >= 0.005 && hemoglobin <= 0.03, `${name}: blood ${hemoglobin}`);
 
 test('skin colour reaches the ColorChecker skin patches within the published parameter ranges', () => {
   // The light skin and dark skin patches of the ColorChecker (McCamy, Marcus and Davidson 1976, made to match the
@@ -236,7 +244,7 @@ test('skin colour reaches the ColorChecker skin patches within the published par
     patches = { light: labOfRgb([194, 150, 130].map(linear)), dark: labOfRgb([115, 82, 68].map(linear)) },
     best = { light: Infinity, dark: Infinity },
     tries = {
-      light: [[0.01, 0.015, 0.02, 0.025, 0.03, 0.04], [0.005, 0.01, 0.02, 0.05], [0.75]],
+      light: [[0.01, 0.015, 0.02, 0.025, 0.03, 0.04], [0.005, 0.01, 0.02, 0.05], [0.75, 0.99]],
       dark: [[0.07, 0.09, 0.11, 0.14], [0.02, 0.05, 0.1], [0.6, 0.99]],
     };
   for (const [name, [melanins, bloods, oxygens]] of Object.entries(tries))
@@ -261,33 +269,34 @@ test('skin colour reaches the ColorChecker skin patches within the published par
 test('fair skin has the spectrum and colour of measured fair skin, not a grey one', () => {
   // The five fairest of NIST's 100 inner-forearm spectra (Cooksey, Allen and Tsai 2017, 8/h, 25 mm port, its mirror
   // reflection included), every 20 nm from 400 to 720 nm, their CIELAB from the CIE 1931 observer and D65 at 1 nm, and
-  // the least-squares physiology inside the published ranges for each (the port is wide enough to lose no light).
+  // the physiology inside the published ranges fitted to each, spectrum and colour together as for the archive below
+  // (the port is wide enough to lose no light).
   // Before the 2026-11-29 fixes no physiology came within 0.045 of any of them, or nearer than 4.0 CIELAB units.
   const measured = [
     [
       [0.284, 0.263, 0.303, 0.385, 0.409, 0.432, 0.442, 0.415, 0.423, 0.422, 0.564, 0.632, 0.652, 0.661, 0.671, 0.68, 0.679],
       [73.6, 8.1, 13.2],
-      { melanin: 0.0132, melaninBlend: 0.74, hemoglobin: 0.0046, oxygenation: 0.57 },
+      { melanin: 0.0141, melaninBlend: 0.74, hemoglobin: 0.0047, oxygenation: 0.641 },
     ],
     [
       [0.297, 0.277, 0.311, 0.381, 0.396, 0.416, 0.422, 0.407, 0.418, 0.423, 0.543, 0.606, 0.627, 0.639, 0.651, 0.662, 0.664],
       [72.9, 8.3, 11.9],
-      { melanin: 0.0131, melaninBlend: 0.74, hemoglobin: 0.0056, oxygenation: 0.39 },
+      { melanin: 0.0137, melaninBlend: 0.74, hemoglobin: 0.0062, oxygenation: 0.476 },
     ],
     [
       [0.233, 0.234, 0.279, 0.371, 0.403, 0.425, 0.427, 0.395, 0.401, 0.402, 0.544, 0.617, 0.642, 0.657, 0.672, 0.686, 0.688],
       [72.5, 8.2, 13.5],
-      { melanin: 0.0154, melaninBlend: 0.74, hemoglobin: 0.005, oxygenation: 0.69 },
+      { melanin: 0.016, melaninBlend: 0.74, hemoglobin: 0.0051, oxygenation: 0.691 },
     ],
     [
       [0.253, 0.243, 0.28, 0.379, 0.41, 0.432, 0.429, 0.393, 0.399, 0.408, 0.53, 0.594, 0.615, 0.626, 0.638, 0.651, 0.651],
       [72.3, 7, 12.3],
-      { melanin: 0.0145, melaninBlend: 0.74, hemoglobin: 0.0058, oxygenation: 0.39 },
+      { melanin: 0.0153, melaninBlend: 0.74, hemoglobin: 0.0058, oxygenation: 0.39 },
     ],
     [
       [0.228, 0.227, 0.266, 0.344, 0.366, 0.39, 0.406, 0.402, 0.409, 0.428, 0.536, 0.597, 0.62, 0.634, 0.649, 0.662, 0.665],
       [72.3, 7.7, 16.2],
-      { melanin: 0.0193, melaninBlend: 0.74, hemoglobin: 0.0029, oxygenation: 0.52 },
+      { melanin: 0.0203, melaninBlend: 0.74, hemoglobin: 0.003, oxygenation: 0.66 },
     ],
   ];
   for (const [spectrum, target, physiology] of measured) {
@@ -309,120 +318,122 @@ test('fair skin has the spectrum and colour of measured fair skin, not a grey on
 
 // Group means of the International Skin Spectra Archive (Lu, Xiao, Pointer et al., Scientific Data 2025, CC BY 4.0;
 // d/8 with the mirror reflection, its own D65 CIELAB): name, records, mean colour, mean spectrum every 20 nm from 400
-// to 700 nm, and the least-squares physiology of this model to that spectrum every 10 nm, read through the 8 mm port,
-// with the blend at 74% eumelanin and the rest inside the published ranges.
+// to 700 nm, and the physiology of this model fitted to both, read through the 8 mm port, with the blend at 74%
+// eumelanin and the rest inside the published ranges: least squares on the 16 reflectances and the colour together, a
+// CIELAB unit weighing as 0.032 of reflectance (the squared colour difference times 0.001), since the archive's mean
+// colour is a measurement of its own, the mean of every record's CIELAB, not the colour of the mean spectrum.
 const archive = [
   [
     'Caucasian inner arm',
     171,
     [63.5, 6, 13.5],
     [0.167, 0.166, 0.199, 0.266, 0.292, 0.308, 0.311, 0.295, 0.299, 0.313, 0.393, 0.435, 0.449, 0.458, 0.465, 0.472],
-    { melanin: 0.0289, melaninBlend: 0.74, hemoglobin: 0.0168, oxygenation: 0.39 },
+    { melanin: 0.0317, melaninBlend: 0.74, hemoglobin: 0.0133, oxygenation: 0.39 },
   ],
   [
     'Japanese inner arm',
     118,
     [66.3, 7.1, 16.5],
     [0.176, 0.18, 0.211, 0.269, 0.295, 0.318, 0.333, 0.325, 0.335, 0.349, 0.438, 0.488, 0.509, 0.521, 0.534, 0.543],
-    { melanin: 0.0287, melaninBlend: 0.74, hemoglobin: 0.0054, oxygenation: 0.483 },
+    { melanin: 0.0305, melaninBlend: 0.74, hemoglobin: 0.0054, oxygenation: 0.613 },
   ],
   [
     'Chinese inner arm',
     317,
     [61.9, 7.5, 16.3],
     [0.133, 0.142, 0.173, 0.226, 0.252, 0.273, 0.282, 0.27, 0.281, 0.296, 0.378, 0.424, 0.444, 0.457, 0.469, 0.481],
-    { melanin: 0.0391, melaninBlend: 0.74, hemoglobin: 0.0086, oxygenation: 0.39 },
+    { melanin: 0.0407, melaninBlend: 0.74, hemoglobin: 0.009, oxygenation: 0.39 },
   ],
   [
     'Thai inner arm',
     700,
     [59.8, 7.2, 19],
     [0.106, 0.117, 0.148, 0.193, 0.217, 0.237, 0.251, 0.252, 0.264, 0.284, 0.352, 0.389, 0.41, 0.425, 0.44, 0.449],
-    { melanin: 0.0519, melaninBlend: 0.74, hemoglobin: 0.0049, oxygenation: 0.39 },
+    { melanin: 0.0539, melaninBlend: 0.74, hemoglobin: 0.0053, oxygenation: 0.39 },
   ],
   [
     'Iraqi inner arm',
     148,
     [60.5, 6.7, 16.3],
     [0.126, 0.138, 0.17, 0.212, 0.234, 0.253, 0.264, 0.262, 0.275, 0.29, 0.357, 0.391, 0.409, 0.421, 0.43, 0.431],
-    { melanin: 0.0446, melaninBlend: 0.74, hemoglobin: 0.0099, oxygenation: 0.39 },
+    { melanin: 0.0458, melaninBlend: 0.74, hemoglobin: 0.0103, oxygenation: 0.39 },
   ],
   [
     'Arabian inner arm',
     107,
     [62.9, 7.5, 17],
     [0.145, 0.154, 0.182, 0.235, 0.259, 0.279, 0.291, 0.288, 0.299, 0.314, 0.394, 0.44, 0.463, 0.478, 0.494, 0.507],
-    { melanin: 0.0365, melaninBlend: 0.74, hemoglobin: 0.0068, oxygenation: 0.39 },
+    { melanin: 0.0388, melaninBlend: 0.74, hemoglobin: 0.0069, oxygenation: 0.45 },
   ],
   [
     'South Asian inner arm',
     116,
     [54.3, 8.2, 17.7],
     [0.086, 0.097, 0.118, 0.155, 0.176, 0.193, 0.202, 0.199, 0.21, 0.225, 0.286, 0.326, 0.349, 0.367, 0.385, 0.401],
-    { melanin: 0.061, melaninBlend: 0.74, hemoglobin: 0.0202, oxygenation: 0.39 },
+    { melanin: 0.0696, melaninBlend: 0.74, hemoglobin: 0.0132, oxygenation: 0.39 },
   ],
   [
     'African inner arm',
     15,
     [42.8, 9.8, 18.1],
     [0.05, 0.055, 0.063, 0.077, 0.087, 0.097, 0.107, 0.114, 0.125, 0.139, 0.173, 0.202, 0.225, 0.249, 0.274, 0.298],
-    { melanin: 0.1276, melaninBlend: 0.74, hemoglobin: 0.0261, oxygenation: 0.39 },
+    { melanin: 0.1627, melaninBlend: 0.74, hemoglobin: 0.0054, oxygenation: 0.558 },
   ],
   [
     'Caucasian cheek',
     539,
     [61.7, 13.1, 14.1],
     [0.167, 0.168, 0.195, 0.231, 0.251, 0.271, 0.275, 0.255, 0.268, 0.275, 0.408, 0.473, 0.493, 0.505, 0.514, 0.522],
-    { melanin: 0.0322, melaninBlend: 0.74, hemoglobin: 0.0204, oxygenation: 0.952 },
+    { melanin: 0.0333, melaninBlend: 0.74, hemoglobin: 0.0265, oxygenation: 0.993 },
   ],
   [
     'Japanese cheek',
     118,
     [64.3, 12.2, 15.2],
     [0.181, 0.184, 0.213, 0.248, 0.269, 0.292, 0.302, 0.287, 0.3, 0.306, 0.436, 0.507, 0.535, 0.55, 0.564, 0.574],
-    { melanin: 0.0266, melaninBlend: 0.74, hemoglobin: 0.0167, oxygenation: 0.993 },
+    { melanin: 0.029, melaninBlend: 0.74, hemoglobin: 0.0158, oxygenation: 0.993 },
   ],
   [
     'Chinese cheek',
     423,
     [61, 11.5, 15],
     [0.146, 0.154, 0.184, 0.218, 0.239, 0.261, 0.268, 0.254, 0.264, 0.273, 0.385, 0.448, 0.473, 0.488, 0.501, 0.512],
-    { melanin: 0.0359, melaninBlend: 0.74, hemoglobin: 0.0172, oxygenation: 0.86 },
+    { melanin: 0.0379, melaninBlend: 0.74, hemoglobin: 0.0206, oxygenation: 0.953 },
   ],
   [
     'Thai cheek',
     699,
     [58.6, 10.1, 18.6],
     [0.114, 0.122, 0.149, 0.18, 0.2, 0.221, 0.235, 0.235, 0.248, 0.268, 0.35, 0.396, 0.42, 0.438, 0.455, 0.466],
-    { melanin: 0.0507, melaninBlend: 0.74, hemoglobin: 0.0084, oxygenation: 0.656 },
+    { melanin: 0.0547, melaninBlend: 0.74, hemoglobin: 0.0097, oxygenation: 0.907 },
   ],
   [
     'Iraqi cheek',
     149,
     [57.9, 11.8, 15.8],
     [0.12, 0.131, 0.158, 0.187, 0.204, 0.222, 0.228, 0.223, 0.237, 0.253, 0.347, 0.398, 0.422, 0.436, 0.448, 0.451],
-    { melanin: 0.047, melaninBlend: 0.74, hemoglobin: 0.0157, oxygenation: 0.656 },
+    { melanin: 0.0492, melaninBlend: 0.74, hemoglobin: 0.0245, oxygenation: 0.913 },
   ],
   [
     'Arabian cheek',
     107,
     [59.8, 13.9, 17.6],
     [0.132, 0.137, 0.163, 0.196, 0.216, 0.236, 0.246, 0.238, 0.251, 0.266, 0.384, 0.455, 0.485, 0.505, 0.525, 0.541],
-    { melanin: 0.0376, melaninBlend: 0.74, hemoglobin: 0.0211, oxygenation: 0.993 },
+    { melanin: 0.0421, melaninBlend: 0.74, hemoglobin: 0.0196, oxygenation: 0.993 },
   ],
   [
     'South Asian cheek',
     198,
     [55.1, 9.6, 17.5],
     [0.097, 0.109, 0.131, 0.158, 0.177, 0.195, 0.207, 0.206, 0.219, 0.232, 0.307, 0.349, 0.371, 0.388, 0.404, 0.418],
-    { melanin: 0.0592, melaninBlend: 0.74, hemoglobin: 0.0135, oxygenation: 0.39 },
+    { melanin: 0.0643, melaninBlend: 0.74, hemoglobin: 0.0149, oxygenation: 0.597 },
   ],
   [
     'African cheek',
     278,
     [40.1, 10.2, 14.8],
     [0.055, 0.058, 0.065, 0.072, 0.079, 0.086, 0.094, 0.1, 0.11, 0.122, 0.154, 0.181, 0.202, 0.225, 0.249, 0.273],
-    { melanin: 0.1307, melaninBlend: 0.74, hemoglobin: 0.0622, oxygenation: 0.39 },
+    { melanin: 0.1705, melaninBlend: 0.74, hemoglobin: 0.0283, oxygenation: 0.669 },
   ],
 ];
 
@@ -432,6 +443,7 @@ test('skin reaches the measured skin of every ethnic group in the archive, inner
   // bounds the colour here. Measured 0.3 to 2.5; the Arabian and Iraqi cheeks are the farthest (docs/limits.md).
   for (const [name, , target, spectrum, physiology] of archive) {
     inPublishedRanges(name, physiology);
+    if (name.startsWith('African')) physiological(name, physiology);
     const r = readBy8mm(physiology),
       rms = rmsAgainst(r, spectrum),
       error = distance(labOf(r), target);
@@ -491,6 +503,10 @@ test('the skinTones presets are the fits to their typology groups, very light to
   for (const [tone, [, target, spectrum]] of Object.entries(groups)) {
     const physiology = skinTones[tone];
     inPublishedRanges(tone, physiology);
+    physiological(tone, physiology);
+    // Dark skin at physiological blood and oxygen: neither on a limit of its range (it once took both).
+    if (tone === 'dark')
+      assert.ok(physiology.oxygenation > 0.39 && physiology.oxygenation < 0.993, JSON.stringify(physiology));
     const r = readBy8mm(physiology),
       got = labOf(r),
       rms = rmsAgainst(r, spectrum),
@@ -530,10 +546,11 @@ test('any melanin between the presets lands on measured skin, not only the prese
           return l0.map((v, c) => v + t * (l1[c] - v));
         }
     };
-  // Melanin alone at the default blend, blood and oxygen, set to each bin's lightness (L*): every bin lighter than
-  // ITA -15, 1,960 cheeks, within the colour bound. Darker bins need more blood than the default (docs/limits.md).
-  // The two-layer model, its melanin spread through 0.25 mm, missed these bins by 1.8 to 7.2 at its own defaults.
-  for (const [[low], , target] of bins.filter(([[low]]) => low >= -15)) {
+  // Melanin alone at the default blend, blood and oxygen, set to each bin's lightness (L*): every bin, all 2,511
+  // cheeks, the darkest included, within the colour bound. With the bare 1.4 surface the bins below ITA -15 were 2.9
+  // to 6.0 away (the darkest 6.0, too yellow and too red), and the two-layer model, its melanin spread through 0.25
+  // mm, missed the lighter bins by 1.8 to 7.2 at its own defaults.
+  for (const [[low], , target] of bins) {
     let lo = Math.log(0.001),
       hi = Math.log(0.5);
     for (let i = 0; i < 16; i++) {

@@ -11463,22 +11463,36 @@ in the papillary layer. The multipole stays for the profile, the top 0.25 mm dif
 thinner than a red free path, and a point source a free path deep fell below them, turning the profile negative).
 `skinReflectance(p, { aperture, illuminated })` models a spectrophotometer port by the overlap of two discs in the
 Hankel domain; the archive's d/8 instruments lose about 6% of fair skin's red through an 8 mm port, which is what had
-pinned the presets' fitted oxygen at 99 to 100%. Evidence: `skin-measured.test.js` (Jensen 2001 measured Rd within 0.012;
+pinned the presets' fitted oxygen at 99 to 100%. Root cause of dark skin needing more blood than skin holds (also
+2026-11-29): the surface. Donner and Jensen's index 1.4 throughout reflects 2.8% as a mirror; skin's surface is the
+stratum corneum, index 1.51 in vivo (Tearney et al. 1995), and reflects 4 to 7% at every skin colour (Scheuplein 1964,
+Anderson and Parrish 1981). A d/8 instrument reads that mirror on top of the diffuse light, and dark skin's diffuse blue
+is only 2 to 3%, so the missing 1.5% was a third of its blue: fits took too little melanin and made up the red with
+deoxygenated blood. `surface` in skin-spectrum.ts is now an incoherent stratum corneum film over the 1.4 tissue (4.26%
+at normal incidence, `skinSurfaceReflectance`), used for the transport's top and the diffusion boundary; the tests add
+that mirror. The presets, archive groups and NIST forearms are fitted to spectrum and colour together. Measured with
+melanin alone at the default blend, 1.3% blood and 75% oxygen against the archive's cheeks by ITA bin: before 5.96,
+4.07, 2.88 for the bins below -45, -45 to -30 and -30 to -15, after 0.74, 0.14, 0.42; the lighter bins 1.37 to 2.48
+(before 1.35 to 2.29). Tried and not kept: blood in the papillary dermis (Jonasson's upper dermis holds 1.1%) brings
+every bin within 1.3 at the defaults, but unpackaged its Soret band takes 0.03 to 0.06 of reflectance at 400 to 440 nm
+and, packaged in 5 or 10 um vessels, it breaks the inner-arm fits (3.2 to 4.2 CIELAB). Evidence: `skin-measured.test.js` (Jensen 2001 measured Rd within 0.012;
 `skinColor` within 0.012 CIELAB of the test's own 5 nm CIE sum; the hemoglobin bands; the five fairest NIST forearm
-spectra of Cooksey et al. 2017 fitted within 0.020 rms and 1.0 CIELAB; the six `skinTones` presets, each fitted to its
-ITA group's mean cheek in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025) through the 8 mm
-port, within 0.9 to 2.2 CIELAB (committed model 3.4 to 7.8); any melanin at the default blend, blood and oxygen within
-1.4 to 2.3 of the cheeks at its ITA down to -15 (the two-layer model 1.8 to 7.2), and halfway physiologies between presets within
-2.5; all sixteen ethnic groups, inner arm and cheek, within 0.3 to 2.5; the ColorChecker skin patches within 2.4 and
-3.9; the fit within 0.025 of the Bessel-transformed model profile, the published fit within a factor of 2 for fair skin
+spectra of Cooksey et al. 2017 fitted within 0.025 rms and 0.3 to 0.8 CIELAB; the six `skinTones` presets, each fitted
+to its ITA group's mean cheek in the International Skin Spectra Archive (Lu, Xiao, Pointer et al. 2025) through the 8
+mm port, within 0.1 to 0.5 CIELAB at 1.5 to 2.6% blood, `dark` at 2.6% and 58% oxygen; any melanin at the default
+blend, blood and oxygen within 0.1 to 2.5 of the cheeks at its ITA in every bin (the two-layer model 1.8 to 7.2), and
+halfway physiologies between presets within 2.5; all sixteen ethnic groups, inner arm and cheek, within 0.1 to 2.8, the
+African cheek and inner arm at 2.8% and 0.5% blood (were 6.2% and 2.6%); the ColorChecker skin patches within 1.2 and
+3.6; the fit within 0.025 of the Bessel-transformed model profile, the published fit within a factor of 2 for fair skin
 and 4.6 times too wide at melanin 0.3, Christensen and Burley 2015 within a factor of 2.5). Tolerances are cited: 2.5
 CIELAB is the archive's mean difference between its 3 mm and 8 mm apertures (2.48; 3.04 at the firmer pressure bounds
 single-dataset groups), 0.028 rms the largest difference between two laboratories' mean cheeks of one population in the
 archive. `features-browser.mjs skin` on an RTX A6000, WebGPU and the WebGL2 layer, a 5 mm sphere at melanin 0.3 within
-an 8-bit step and 1% of its own table (run before the 2026-11-29 changes, not rerun). Missing: dark skin below ITA -15
-needs more blood than measured (the `dark` fit takes 10% at 39% oxygen; cause open); the red runs 0.02 to 0.04 high at
+an 8-bit step and 1% of its own table (run before the 2026-11-29 changes, not rerun). The renderer's GGX highlight takes the
+surface's F0, `skinSurfaceReflectance` 0.0426 (was 0.028). Missing: `intermediate` and `tan` fit at the top
+of the oxygen range, 99.3%, and the lighter bins are 1.4 to 2.5 less red at the defaults than the cheeks; the red runs 0.02 to 0.04 high at
 660 to 700 nm on pale, low-blood skin, so inner-arm fits take the lowest oxygen in range; at the default oxygen skin is
-1.2 to 2.2 a* less red than measured cheeks; open measured Hispanic or Latino spectra (placed by ITA only); the GPU
+1.4 to 2.5 a* less red than measured cheeks; open measured Hispanic or Latino spectra (placed by ITA only); the GPU
 frame rerun; a photograph; single scattering and the oil layer.
 
 ## Eye optics and tear film (section 5 evidence, 2026-11-18)

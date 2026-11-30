@@ -2,7 +2,7 @@
 // skinDetail. The shader checks read the generated WGSL; the bakes are checked by their numbers.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { skin } from '../dist/skin.js';
+import { skin, skinSurfaceReflectance } from '../dist/skin.js';
 import { eye } from '../dist/eye.js';
 import { irisTexture, irisTextureAsync, irisStromaColor, scleraTexture } from '../dist/iris.js';
 import { skinDetailHeights } from '../dist/skin-detail.js';
@@ -27,6 +27,15 @@ const reserved = new Set(
   writeonly yield`.split(/\s+/),
 );
 const declared = (wgsl) => [...wgsl.matchAll(/\b(?:let|var|fn)\s+([A-Za-z_][A-Za-z0-9_]*)/g)].map((m) => m[1]);
+
+// The highlight's F0 was d'Eon and Luebke's 0.028 (index 1.4) after the spectral model's surface became the stratum
+// corneum's 0.0426, so the rendered mirror and the model's colour disagreed.
+test("skin's highlight reflects the same surface as its spectral model", () => {
+  assert.ok(skinSurfaceReflectance > 0.04 && skinSurfaceReflectance < 0.045, `surface ${skinSurfaceReflectance}`);
+  const wgsl = skin().shader(source, 2),
+    f0 = Number(/let fresnel=([0-9.]+)\+/.exec(wgsl)?.[1]);
+  assert.ok(Math.abs(f0 - skinSurfaceReflectance) < 1e-4, `the highlight's F0 is ${f0}`);
+});
 
 test('skin micro is off by default and, on, adds the dermal relief after the skin statements and the sebum lobe', () => {
   const plain = skin().shader(source, 2),

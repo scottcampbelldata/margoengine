@@ -6,7 +6,9 @@
 //   D(theta, r) = int cos+(theta + x) R(2 r sin(x / 2)) dx / int R(2 r sin(x / 2)) dx, x over the whole circle,
 // read per pixel with the curvature |dN| / |dP| from screen derivatives, in one pass, with nothing to blur. Fine detail
 // scatters too, so red reads a normal between the mesh's and the normal map's, green closer to the map, and blue the map.
-// The specular lobe is GGX with skin's index of 1.4 (F0 0.028, d'Eon and Luebke).
+// The specular lobe is GGX whose F0 is skin's measured surface reflectance, `skinSurfaceReflectance` (0.0426: a stratum
+// corneum of index 1.51 over tissue of 1.4, Tearney et al. 1995), the same mirror the spectral model reflects; it was
+// d'Eon and Luebke's 0.028 (index 1.4), so the picture's highlight and the model's colour disagreed.
 // Given what the skin is made of (melanin, blood), the profile is instead the spectral model of Donner and Jensen 2006,
 // with the melanin in a measured 0.075 mm epidermis, fitted with the same Gaussians (skin-spectrum.ts): measured against
 // that model, the published fit holds fair skin, but it spreads red about 4.6 times too far at melanin 0.3, whose
@@ -25,13 +27,14 @@ import { float, localShaded, shaded, vec3, within } from './character-light.js';
 import { mipTexture } from './mips.js';
 import { whiteTexture } from '../../shared/white-texture.js';
 import type { MaterialFeature, Texture } from './built-material.js';
-import { skinColor, skinPhysiology, skinProfileOf, type SkinPhysiology } from './skin-spectrum.js';
+import { skinColor, skinPhysiology, skinProfileOf, skinSurfaceReflectance, type SkinPhysiology } from './skin-spectrum.js';
 export {
   diffusionReflectance,
   skinColor,
   skinFrequency,
   skinProfileOf,
   skinReflectance,
+  skinSurfaceReflectance,
   skinTones,
   skinWavelengths,
   type SkinInstrument,
@@ -370,7 +373,7 @@ fn margoSkinRead(n:vec3f,l:vec3f)->vec3f {return textureSampleLevel(margoSkinMap
 fn margoSkinLight(n:vec3f,v:vec3f,l:vec3f,base:vec3f)->vec3f {
   let h=(v+l)/max(length(v+l),0.0001); let nl=clamp(dot(n,l),0.0,1.0); let nv=clamp(dot(n,v),0.0001,1.0);
   let nh=clamp(dot(n,h),0.0,1.0); let vh=clamp(dot(v,h),0.0,1.0); let a=margoSkinRoughness*margoSkinRoughness; let a2=a*a;
-  let d=${ggxD}; let g=${smithGCorrelated}; let fresnel=0.028+0.972*pow(1-vh,5.0);
+  let d=${ggxD}; let g=${smithGCorrelated}; let fresnel=${skinSurfaceReflectance.toFixed(5)}+${(1 - skinSurfaceReflectance).toFixed(5)}*pow(1-vh,5.0);
   let scattered=vec3f(margoSkinRead(normalize(mix(margoSkinMesh,n,0.25)),l).r,margoSkinRead(normalize(mix(margoSkinMesh,n,0.6)),l).g,margoSkinRead(n,l).b);
   ${
     fuzz

@@ -1,25 +1,34 @@
 // Skin from what is in it, after the spectral model of Donner and Jensen ("A Spectral BSSRDF for Shading Human Skin",
 // EGSR 2006): melanin, a blend of brown-black eumelanin and yellow-red pheomelanin (their Eq. 3 to 6), over a dermis
 // that holds blood, oxy- and deoxy-hemoglobin (Eq. 7), with the reduced scattering of Eq. 8 (after Bashkatov et al.
-// 2005) and the index 1.4 throughout. Their 0.25 mm epidermis is kept as the scattering of the top 0.25 mm, but only its
-// top 0.075 mm, the measured epidermis (stratum corneum 18 and cellular epidermis 57 micrometres on the forearm,
-// Sandby-Moller, Poulsen and Wulf 2003; median 63 in 3,526 forearms, Jonasson et al. 2023), holds the melanin. The
-// 0.175 mm below it is papillary dermis, scattering as the epidermis does, with the tissue baseline and water and no
-// blood; the blood's dermis, deep enough to count as endless, scatters half as much. Melanin spread through all 0.25 mm
-// sent back, from inside the pigment, blue light that never met it twice: dark skin read grey, and fits made dark skin
-// of pheomelanin, whose steeper spectrum (lambda^-4.75 against eumelanin's lambda^-3.33) hid it. With the melanin where
-// it is, every skin group of the ISSA archive fits as mostly eumelanin, as chemistry finds it (74% in every skin colour,
-// Del Bino et al. 2015). Hemoglobin's absorption is the measured molar extinction compiled by Prahl (OMLC, from Gratzer
-// and Kollias), every 4 nm from 380 to 780 nm, at 150 g of hemoglobin a litre of blood. The rest of the tissue absorbs
-// as the exponential term of the bloodless-skin baseline of Eq. 5 (after Jacques 1998) and, in both dermal layers,
-// measured water (Pope and Fry 1997 to 720 nm, Segelstein 1981 above) at the 65% of Choudhury et al. 2010 (in Jacques
+// 2005) and the index 1.4 in the tissue, under a surface of stratum corneum (see `surface`). Their 0.25 mm epidermis
+// is kept as the scattering of the top 0.25 mm, but only its top 0.075 mm, the measured epidermis (stratum corneum 18
+// and cellular epidermis 57 micrometres on the forearm, Sandby-Moller, Poulsen and Wulf 2003; median 63 in 3,526
+// forearms, Jonasson et al. 2023), holds the melanin. The 0.175 mm below it is papillary dermis, scattering as the
+// epidermis does, with the tissue baseline and water and no blood (in vivo the upper 0.2 mm of dermis holds blood,
+// median 1.1% in 3,526 forearms, Jonasson et al. 2023; put there unpackaged, its Soret band took 0.03 to 0.06 of
+// reflectance from 400 to 440 nm that measured skin keeps, and with vessel packaging it broke the inner-arm fits, so
+// it stays out, docs/limits.md). The blood's dermis, deep enough to count as endless, scatters half as much. Melanin
+// spread through all 0.25 mm sent back, from inside the pigment, blue light that never met it twice: dark skin read
+// grey, and fits made dark skin of pheomelanin, whose steeper spectrum (lambda^-4.75 against eumelanin's lambda^-3.33)
+// hid it. With the melanin where it is, every skin group of the ISSA archive fits as mostly eumelanin, as chemistry
+// finds it (74% in every skin colour, Del Bino et al. 2015). Hemoglobin's absorption is the measured molar extinction
+// compiled by Prahl (OMLC, from Gratzer and Kollias), every 4 nm from 380 to 780 nm, at 150 g of hemoglobin a litre of
+// blood. The rest of the tissue absorbs as the exponential term of the bloodless-skin baseline of Eq. 5 (after Jacques
+// 1998) and, in both dermal layers, measured water (Pope and Fry 1997 to 720 nm, Segelstein 1981 above) at the 65% of Choudhury et al. 2010 (in Jacques
 // 2013). The baseline's constant, 0.0244 / mm, is left out: it came from unpublished bloodless rat skin, and alone it is
 // 2 to 7 times the whole dermal absorption measured in vivo from 650 to 700 nm in 3,526 forearms (Jonasson et al., JBO
 // 2023, inverse Monte Carlo).
 // The spectrum and colour are the exact transport of the three layers by adding and doubling (van de Hulst 1980; Prahl
 // 1995): Henyey-Greenstein scattering with the anisotropy of van Gemert et al. 1989, g = 0.62 + 0.00029 lambda, scaled
 // by delta-M (Wiscombe 1977), on Gauss nodes below the critical angle and Gauss-Radau nodes above it, under a normal
-// beam through a Fresnel top.
+// beam through the surface. The surface is the stratum corneum, dry keratin of index 1.51 measured in vivo (Tearney et
+// al. 1995), a film over the tissue's 1.4: it reflects 4.3% of a normal beam as a mirror, inside the 4 to 7% measured
+// on skin of every colour (Scheuplein 1964; Anderson and Parrish 1981), and the BioSpec model's layers take it too
+// (1.55; Krishnaswamy and Baranoski 2004). Donner and Jensen's single 1.4 reflects 2.8%: a spectrophotometer reads that
+// mirror on top of the diffuse light, and on dark skin, whose diffuse blue is 2 to 3%, the missing 1.5% was a third of
+// the blue it reads, so dark skin fitted with too little melanin and made up the red with deoxygenated blood (10% at
+// 39% oxygen in the `dark` preset, where dermis holds about 1%).
 // The shape of the light's spread (`skinFrequency`, `skinProfileOf`) is the multipole diffusion of Donner and Jensen
 // ("Light Diffusion in Multi-Layered Translucent Materials", SIGGRAPH 2005) in the frequency domain, where layers add
 // as in Kubelka and Munk, R = R1 + T1 R2 T2 / (1 - R1' R2) with T2 a layer's transmittance from below, at every
@@ -34,7 +43,7 @@
 /** What a skin is made of: the parameters of Donner and Jensen 2006 less its oil. */
 export interface SkinPhysiology {
   /**
-   * Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.02 very light to 0.17 dark, see
+   * Volume fraction of melanin in the epidermis, 0 to 0.5 (measured skin: about 0.019 very light to 0.24 dark, see
    * `skinTones`; Jacques 1998 gives 1.3% to 43% melanosomes, light to dark). Default 0.025.
    */
   melanin?: number;
@@ -45,12 +54,12 @@ export interface SkinPhysiology {
   melaninBlend?: number;
   /**
    * Volume fraction of blood in the dermis below the papillary layer, 0.001 to 0.2. Default 0.013 (median 0.011 in the
-   * upper dermis of 3,526 forearms, Jonasson et al. 2023; the `skinTones` fits take 0.013 to 0.017 below dark skin).
+   * upper dermis of 3,526 forearms, Jonasson et al. 2023; see `skinTones` for the fits).
    */
   hemoglobin?: number;
   /**
    * Share of the hemoglobin carrying oxygen, 0 to 1. Default 0.75 (Donner and Jensen; median 0.50, quartiles 0.41 and
-   * 0.60, in forearms, Jonasson et al. 2023; the `skinTones` fits take 0.58 to 0.95 below dark skin).
+   * 0.60, in forearms, Jonasson et al. 2023; see `skinTones` for the fits).
    */
   oxygenation?: number;
 }
@@ -59,23 +68,24 @@ export type SkinTone = 'veryLight' | 'light' | 'intermediate' | 'tan' | 'brown' 
 /**
  * A physiology for each skin colour group of the individual typology angle, ITA = atan((L* - 50) / b*): very light
  * above 55 degrees, light 41 to 55, intermediate 28 to 41, tan 10 to 28, brown -30 to 10, dark below -30 (Chardon,
- * Cretois and Hourseau 1991; Del Bino and Bernerd 2013). Each is fitted (not measured) by least squares, 400 to 700 nm
- * every 10, to the mean cheek spectrum of every record in its group of the International Skin Spectra Archive (Lu,
- * Xiao, Pointer et al., Scientific Data 2025, 2,511 cheeks of Caucasian, Chinese, Japanese, Thai, Iraqi, Arabian,
- * South Asian and African subjects, CC BY 4.0), as its d/8 instruments read it through an 8 mm port (`SkinInstrument`,
- * mirror reflection included), with the blend held at the 74% eumelanin of Del Bino et al. 2015 and blood and oxygen
- * inside their published ranges. Read that way each lands within 0.9 to 2.2 CIELAB units of its group's measured
- * colour (skin-measured.test.js). The dark group's fit takes the most blood and least oxygen the ranges allow, 10% at
- * 39%, where measured dermis holds about 1% (docs/limits.md). No open spectra of Hispanic or Latino skin were
- * found; Mexican adults' median ITA of 15.4 (PRODER 2019) falls in `tan`.
+ * Cretois and Hourseau 1991; Del Bino and Bernerd 2013). Each is fitted (not measured) by least squares on the mean
+ * cheek spectrum, 400 to 700 nm every 20, and the mean colour of every record in its group of the International Skin
+ * Spectra Archive (Lu, Xiao, Pointer et al., Scientific Data 2025, 2,511 cheeks of Caucasian, Chinese, Japanese, Thai,
+ * Iraqi, Arabian, South Asian and African subjects, CC BY 4.0), together, a CIELAB unit weighing as 0.032 of
+ * reflectance, as its d/8 instruments read it through an 8 mm port (`SkinInstrument`, the mirror reflection
+ * `skinSurfaceReflectance` included), with the blend held at the 74% eumelanin of Del Bino et al. 2015 and blood and
+ * oxygen inside their published ranges. Read that way each lands within 0.1 to 0.5 CIELAB units of its group's
+ * measured colour, its spectrum within 0.010 rms (skin-measured.test.js). Every fit takes 1.5% to 2.6% blood, the
+ * dark group 2.6% at 58% oxygen; `intermediate` and `tan` take the most oxygen the range allows (docs/limits.md). No
+ * open spectra of Hispanic or Latino skin were found; Mexican adults' median ITA of 15.4 (PRODER 2019) falls in `tan`.
  */
 export const skinTones: Readonly<Record<SkinTone, Readonly<Required<SkinPhysiology>>>> = Object.freeze({
-  veryLight: Object.freeze({ melanin: 0.0179, melaninBlend: 0.74, hemoglobin: 0.0132, oxygenation: 0.81 }),
-  light: Object.freeze({ melanin: 0.0271, melaninBlend: 0.74, hemoglobin: 0.0127, oxygenation: 0.87 }),
-  intermediate: Object.freeze({ melanin: 0.0387, melaninBlend: 0.74, hemoglobin: 0.0141, oxygenation: 0.95 }),
-  tan: Object.freeze({ melanin: 0.055, melaninBlend: 0.74, hemoglobin: 0.0135, oxygenation: 0.9 }),
-  brown: Object.freeze({ melanin: 0.094, melaninBlend: 0.74, hemoglobin: 0.0173, oxygenation: 0.58 }),
-  dark: Object.freeze({ melanin: 0.1718, melaninBlend: 0.74, hemoglobin: 0.1, oxygenation: 0.39 }),
+  veryLight: Object.freeze({ melanin: 0.0186, melaninBlend: 0.74, hemoglobin: 0.0152, oxygenation: 0.903 }),
+  light: Object.freeze({ melanin: 0.0281, melaninBlend: 0.74, hemoglobin: 0.0155, oxygenation: 0.964 }),
+  intermediate: Object.freeze({ melanin: 0.0404, melaninBlend: 0.74, hemoglobin: 0.0169, oxygenation: 0.993 }),
+  tan: Object.freeze({ melanin: 0.0588, melaninBlend: 0.74, hemoglobin: 0.015, oxygenation: 0.993 }),
+  brown: Object.freeze({ melanin: 0.1082, melaninBlend: 0.74, hemoglobin: 0.0156, oxygenation: 0.93 }),
+  dark: Object.freeze({ melanin: 0.2352, melaninBlend: 0.74, hemoglobin: 0.0257, oxygenation: 0.577 }),
 });
 /** Hemoglobin molar extinction in 1 / (cm M), oxy then deoxy, every 4 nm from 380 nm (Prahl, OMLC). */
 const blood = [
@@ -236,10 +246,20 @@ function layers(p?: SkinPhysiology): { epidermis: Layer; papillary: Layer; dermi
     };
   });
 }
+/** The tissue's index and the stratum corneum's on top of it (see `surface`). */
+const index = 1.4,
+  corneum = 1.51;
 /** Depths in millimetres: the melanin's epidermis and the papillary dermis under it, 0.25 mm together. */
 const epidermis = 0.075,
   papillary = 0.175,
-  air = boundary(1.4);
+  // The diffusion's boundary under the same surface: its hemispherical reflectance for diffuse light from inside,
+  // 2 int R(mu) mu dmu, by the midpoint rule on 4,000 cosines, in A = (1 + R) / (1 - R).
+  air = (() => {
+    let sum = 0;
+    for (let i = 0; i < 4000; i++) sum += surface((i + 0.5) / 4000) * ((i + 0.5) / 4000);
+    const r = (2 * sum) / 4000;
+    return (1 + r) / (1 - r);
+  })();
 /**
  * Reflectance of the skin at frequency `k` (rad/mm), per wavelength. Diffusion cannot see layers thinner than a
  * transport mean free path (about 0.2 mm in red), and the epidermis (0.075 mm) and papillary dermis (0.175 mm) each
@@ -423,8 +443,7 @@ export function skinProfileOf(physiology?: SkinPhysiology): [number, number, num
 
 // The colour: exact transport through the three layers by adding and doubling. Matrices act on fluxes, entry [i][j] the
 // flux leaving in direction i per unit of flux arriving from direction j, both cosines from the quadrature below.
-const index = 1.4,
-  critical = Math.sqrt(1 - 1 / (index * index));
+const critical = Math.sqrt(1 - 1 / (index * index));
 const legendre = (x: number, count: number) => {
   const p = [1, x];
   for (let l = 2; l < count; l++) p.push(((2 * l - 1) * x * p[l - 1] - (l - 1) * p[l - 2]) / l);
@@ -554,16 +573,35 @@ function layerMatrices({ absorb, scatter }: Layer, depth: number, w: number): [M
   }
   return [r, t];
 }
-const fresnel = (mu: number) => {
-  const sine = Math.sqrt(1 - mu * mu) * index;
-  if (sine >= 1) return 1;
-  const out = Math.sqrt(1 - sine * sine),
-    s = (index * mu - out) / (index * mu + out),
-    p = (mu - index * out) / (mu + index * out);
+/** Unpolarised Fresnel reflectance between indices `a` and `b` for light whose sine times index is `invariant`. */
+function interface_(a: number, b: number, invariant: number): number {
+  const ca = Math.sqrt(1 - (invariant / a) ** 2),
+    cb = Math.sqrt(1 - (invariant / b) ** 2),
+    s = (a * ca - b * cb) / (a * ca + b * cb),
+    p = (a * cb - b * ca) / (a * cb + b * ca);
   return (s * s + p * p) / 2;
-};
-const inside = quadrature.mu.map(fresnel),
-  normal = ((index - 1) / (index + 1)) ** 2;
+}
+/**
+ * Reflectance of skin's surface for light in the tissue at cosine `mu`, the same from air at the matching angle: the
+ * stratum corneum, dry keratin of index 1.51 (Tearney et al. 1995), over tissue of 1.4, an incoherent film (18 um,
+ * many wavelengths deep) between air and the tissue. At normal incidence it reflects 4.3% (Anderson and Parrish 1981
+ * and Scheuplein 1964 measure 4 to 7% at every skin colour) where a bare 1.4 surface reflects 2.8%. The film adds no
+ * total internal reflection (n sin theta is kept through it), so light escapes inside the same cone.
+ */
+function surface(mu: number): number {
+  const invariant = Math.sqrt(1 - mu * mu) * index;
+  if (invariant >= 1) return 1;
+  const top = interface_(1, corneum, invariant),
+    under = interface_(corneum, index, invariant);
+  return top + ((1 - top) ** 2 * under) / (1 - top * under);
+}
+const inside = quadrature.mu.map(surface),
+  normal = surface(1);
+/**
+ * The share of a normal beam that skin's surface reflects as a mirror, 0.0426: the stratum corneum's film (`surface`).
+ * `skinReflectance` leaves it out; a d/8 or 8/h spectrophotometer with its specular port closed reads it on top.
+ */
+export const skinSurfaceReflectance: number = normal;
 /** Diffuse reflectance of the skin at each wavelength: a normal beam enters, its mirror reflection left out. */
 function transport(stack: ReturnType<typeof layers>): Float64Array {
   const top = new Float64Array(size * size);

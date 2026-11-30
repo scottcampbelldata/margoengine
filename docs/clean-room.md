@@ -1765,6 +1765,55 @@ Hankel domain), was derived here; Konica Minolta's CM-2600d specification gives 
 mean free path deep falls below layers that thin. Colour: CIE 1931 2 degree observer and D65 (CIE datasets, CC BY-SA
 4.0, THIRD-PARTY-NOTICES.md). No companion code or engine source was read.
 
+### Dark skin: the stratum corneum's surface and blood in the papillary dermis (materials, 2026-11-29)
+
+Read for the surface in `packages/materials/src/skin-spectrum.ts` (`surface`, `skinSurfaceReflectance`) and the
+tightened `packages/materials/test/skin-measured.test.js`: Tearney, Brezinski, Southern, Bouma, Hee and Fujimoto,
+"Determination of the refractive index of highly scattering human tissue by optical coherence tomography" (Optics
+Letters 20(21), 2258, 1995, https://doi.org/10.1364/OL.20.002258), for the stratum corneum's index in vivo, 1.51 (with
+1.34 for the living epidermis and 1.41 for dermis, as Knuttel and Boehlau-Godau, Journal of Biomedical Optics 5(1), 83,
+2000, https://doi.org/10.1117/1.429972, list them); Scheuplein, "A survey of some fundamental aspects of the absorption
+and reflection of light by tissue" (Journal of the Society of Cosmetic Chemists 15, 111, 1964) and Anderson and
+Parrish, "The optics of human skin" (Journal of Investigative Dermatology 77(1), 13, 1981,
+https://doi.org/10.1111/1523-1747.ep12479191), for the regular reflectance of 4 to 7% of a near-normal beam at every
+skin colour from 250 to 3,000 nm; Tuchin, *Tissue Optics* (SPIE, 2000), for 5 to 7%; Krishnaswamy and Baranoski, "A
+biophysically-based spectral model of light interaction with human skin" (Computer Graphics Forum 23(3), 331, 2004,
+and the technical report CS-2004-01, University of Waterloo, Table 2), whose layers take a stratum corneum of index
+1.55 over an epidermis of 1.4; Ding, Lu, Wooden, Kragel and Hu, "Refractive indices of human skin tissues at eight
+wavelengths and estimated dispersion relations between 300 and 1600 nm" (Physics in Medicine and Biology 51, 1479,
+2006, https://doi.org/10.1088/0031-9155/51/6/008), for the index of epidermis with its stratum corneum kept (1.46 at
+1,300 nm in vitro, higher than in vivo); Saiko, "Light confinement in stratum corneum" (arXiv 2309.13146, 2023), for the
+stratum corneum as a dry, protein-rich layer of higher index than the tissue under it. Considered for the dark-skin
+fault and not needed once the surface was right: Thong, Jee, Sun and Boissy, "The patterns of melanosome distribution
+in keratinocytes of human skin as one determining factor of skin colour" (British Journal of Dermatology 149(3), 498,
+2003, https://doi.org/10.1046/j.1365-2133.2003.05473.x), for singly dispersed, larger melanosomes in dark skin (88.9%
+single against 84.5% clustered in light skin), which bears on a pigment-packaging (sieve) flattening of melanin's
+spectrum; Alaluf, Atkins, Barrett et al., "Ethnic variation in melanin content and composition in photoexposed and
+photoprotected human skin" (Pigment Cell Research 15(2), 112, 2002), for melanosome size by ethnic group; Zonios,
+Dimou, Bassukas et al. 2008 (above) for melanin's in vivo slope. For the blood in the papillary dermis: Jonasson et al. 2023 (above), whose
+three-layer inverse Monte Carlo model puts a 0.2 mm upper dermis, "approximating the upper vascular plexus", directly
+under the epidermis, with a median blood fraction of 0.011 (quartiles 0.0071 and 0.016) against 0.0075 in the dermis
+below, read from the article at https://pmc.ncbi.nlm.nih.gov/articles/PMC10704088; Krishnaswamy and Baranoski 2004
+(above), Table 2, whose papillary dermis holds 1.2% blood over a reticular 0.91%. The 2026-11-29 three-layer record
+above cites Krishnaswamy and Baranoski for a bloodless papillary layer; their table gives it blood, so that layer now
+carries the dermis's blood fraction. The previous trials (a steeper or flatter eumelanin exponent, a thinner
+epidermis over blood, vessel packaging, blood in the papillary dermis) are recorded in docs/limits.md; blood in the
+papillary dermis failed then because it was tried alone: it moves only the lighter bins, and the surface moves the
+dark ones (measured here, melanin alone at the default blood and oxygen: the surface alone leaves the bins from ITA 0
+up 1.4 to 2.5 from the cheeks, too little red; the papillary blood alone leaves the bins below ITA -15 3.0 to 6.2
+away; both together 0.3 to 1.3 in every bin). Why the surface and not the
+other candidates for the dark bins: the model's miss on the darkest cheeks, matched in lightness, was a
+near-constant shortfall of about 0.01 in reflectance from 400 to 500 nm and an excess of 0.01 from 600 to 680 nm,
+where the diffuse blue is 0.01 to 0.02: a fixed extra reflection on top, which matters only where the diffuse light is
+small, is that shape, and it is measured; a packaging or dispersion change would need a fitted parameter. The
+incoherent two-interface film (reflectance R1 + (1 - R1)^2 R2 / (1 - R1 R2), Fresnel at each face, n sin theta kept
+through the film) and the boundary's hemispherical reflectance were written here from those descriptions. The
+`skinTones`, archive-site and NIST fits were computed again here (Nelder and Mead, "A simplex method for function
+minimization", The Computer Journal 7(4), 308, 1965) on the test's 20 nm group mean spectra and the archive's mean colours
+together (a CIELAB unit weighing as 0.032 of reflectance), since a spectrum-only fit left the reddest cheek (Arabian)
+3.2 units from its measured colour. No companion code or engine
+source was read.
+
 ### Blinking (humans, 2026-11-29)
 
 Read for `packages/humans/src/blink.ts`: Casse, Sauvage, Adenis and Robert, "Videonystagmography to assess blinking"
