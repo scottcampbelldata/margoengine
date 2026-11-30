@@ -198,6 +198,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the radiance's mip moved the boards' radiance from 0.00034 to 0.00033 and the far to near ratio from 1.31 to 1.24;
   widening the environment BRDF as well gave 0.86 by losing about 17 percent of the energy each facet keeps. Neither
   touches the n . v gap, so neither landed.
+- **Measured again (2026-11-29, the same tele3 frames, alder x 460 to 560, y 110 to 530, each debug output divided by
+  a frame drawing 1.0 so auto exposure cancels):** the far boards' signed n . v averages 0.24 against the near cards'
+  0.60, and 30 percent of board pixels shade with a normal facing away from the eye (near 6 percent). 58 percent of
+  board pixels see their board from behind, where n . v averages about 0.24 against about 0.44 from the front, and the
+  baked texel normals' z averages 0.59 (about 54 degrees off the board's plane normal).
+- **Also ruled out, on the GPU:** (1) `scatterCrownSide` cancelling to a normal in the board's plane when the seen face
+  is a hair off the stored normal (its `dot(b,b)>1e-6` raised to 1e-2): far n . v 0.571 to 0.586 of the near's, sky
+  reflection far over near 1.527 to 1.528. Raised to 0.3 or 1.5 it only swaps in the board's plane. (2) the tangent
+  frame's one scale for u and v (`scatterPerturb`, Schueler 2006) on the 512 x 1024 atlas, each axis normalised on its
+  own: far over near n . v 0.580, sky 1.425 (it also moves the near crown). Neither is the cause.
 - **Fix direction:** store what the near crown sides by the eye: per texel the cards' way out and their unsigned face
   (a second normal map), and side each by the view in the shader as `scatterCrownSide` does; or bake each board's
   normals over views off its axis. Repro tools: the KB-PROCEDURAL-BAKEBACK1 frames with debug outputs of n . v, the
