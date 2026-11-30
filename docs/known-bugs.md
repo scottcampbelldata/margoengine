@@ -90,6 +90,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and saturation after the curve), and Margo's look families add `grade.saturation` 1.12 on AgX; `PresetScene` adds
   none. Not fixed: the grade for preset scenes (a saturation and contrast look after AgX, or exposure per preset on
   AgX) needs the manager's choice, judged on the Dune Coast, Fauld and golden-hour stills.
+- **Exposure metered (2026-11-29):** each preset's exposure is now an incident reading of its own light, an 18% card
+  on level ground on AgX's 0.18 (ISO 2720; `meteredExposure`, `PresetScene.meter()`, `attach(.., {meter: true})` for
+  scenes that move the sun; Fauld and the Dune Coast meter their own). Measured on the GPU (night-check scenes): noon
+  -0.83, golden hour +2.03, overcast +1.22 (was +2.3), dawn +2.36, and a grey card shows sRGB 129 to 133 in all four.
+  The Dune Coast's sand (its own 1903 sun, metered) moved from sRGB 172,166,154 at saturation 0.10 to 161,154,142 at
+  0.12 (`.lane/agxsand/dune` in the lane-A worktree, lower third of each frame). Still under the photographs' 0.15 to
+  0.25, so the rest is the look after AgX (or the sand's albedo, about 0.5 against dune sand's 0.35 to 0.45 broadband):
+  the next step of the ruling, judged against photographs of dune sand.
 
 ### Open 2026-11-29: Fauld outdoor stills: a pale peach fireball, a brown rod in the blast column, flat diamond far trees, empty frames and a dark yard fire (KB-SCENES-FAULDSTILLS1, scenes, vfx, biomes)
 

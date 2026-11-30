@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS } from '../dist/day-presets.js';
-import { PresetScene, SCENE_PRESETS, scenePresetNames, sunScene } from '../dist/scenes.js';
+import { PresetScene, SCENE_PRESETS, meteredExposure, scenePresetNames, sunScene } from '../dist/scenes.js';
 
 test('the scene presets pair each day preset with fog, bloom and a grade, frozen', () => {
   assert.deepEqual(scenePresetNames, ['noon', 'goldenHour', 'overcast', 'dawn']);
@@ -19,7 +19,26 @@ test('the scene presets pair each day preset with fog, bloom and a grade, frozen
   );
   // The grade lifts the dimmer scenes back toward noon: more exposure where the presets light the ground less.
   const e = (n) => SCENE_PRESETS[n].tonemap.exposure;
-  assert.ok(e('noon') === 0 && e('goldenHour') > 0 && e('overcast') > e('goldenHour') && e('dawn') > e('goldenHour'));
+  assert.ok(
+    e('noon') < 0 && e('goldenHour') > e('overcast') && e('overcast') > e('noon') && e('dawn') > e('goldenHour'),
+  );
+});
+
+test('KB-SKY-AGXSAND1: each preset exposure is the incident reading of its own light, a grey card on 0.18', () => {
+  // An 18% card under level-ground light L (radiance per unit albedo) reads 0.18 L; the exposure puts it on 0.18.
+  assert.equal(meteredExposure([1, 1, 1]), 0);
+  assert.ok(Math.abs(meteredExposure([0.25, 0.25, 0.25]) - 2) < 1e-12);
+  assert.ok(Math.abs(meteredExposure([0, 1 / 0.7152, 0])) < 1e-12, 'Rec. 709 luminance weights');
+  // The level-ground light each preset's sky and sun gave on a real GPU (night-check scenes, 2026-11-29): the
+  // presets store that reading. Overcast was +2.3, set by eye on Neutral: 1.1 stops over it, the grey-white sand.
+  const level = { noon: 1.776, goldenHour: 0.245, overcast: 0.429, dawn: 0.194 };
+  for (const name of scenePresetNames) {
+    const want = meteredExposure([level[name], level[name], level[name]]);
+    assert.ok(Math.abs(SCENE_PRESETS[name].tonemap.exposure - want) < 0.02, `${name}: ${want}`);
+  }
+  for (const bad of [[1, 1], [1, -1, 1], [1, Number.NaN, 1], [0, 0, 0], 'grey'])
+    assert.throws(() => meteredExposure(bad), RangeError);
+  assert.throws(() => PresetScene.attach({ use() {} }, 'noon', { meter: 'yes' }), /meter must be true or false/);
 });
 
 test('invalid presets throw before anything is attached', () => {

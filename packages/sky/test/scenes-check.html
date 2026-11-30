@@ -4,7 +4,7 @@
 // near the camera, and in HDR the fog's transmittance to a block 1.4 km away. Driven by night-check.mjs.
 import {Engine,PbrMaterial,box} from '/packages/core/dist/index.js';
 import {sceneSamples} from '/packages/core/dist/quality.js';
-import {PresetScene,scenePresetNames} from '/packages/sky/dist/scenes.js';
+import {PresetScene,SCENE_PRESETS,scenePresetNames} from '/packages/sky/dist/scenes.js';
 import {waitForPipelines} from '/scripts/support/gpu-ready.js';
 import {isCompatDevice} from '/packages/webgl2-compat/dist/device.js';
 if(new URLSearchParams(location.search).get('samples')==='1')globalThis.margoLow=1;
@@ -42,10 +42,12 @@ async function frame(){
 // thick it shows only the fog's colour: the share of the block's own light left is the fog's transmittance.
 async function look(scene){
  engine.camera.position=[0,2,0];engine.camera.target=[0,0,0.5];await frame();const g=(await frame())(64,48);
+ // The preset's exposure against an incident reading of the same frame's light (meter() sets it; the preset's is put back).
+ const preset=scene.tonemap.options.exposure,metered=await scene.meter();scene.tonemap.options.exposure=preset;
  engine.camera.target=[0,100,-1500];const fog=scene.sky.options.fog,density=fog.density,block=async()=>{await hdr(scene);const f=await hdr(scene);return f.at(f.w>>1,f.h>>1);};
  const b=await block();fog.density=0;const clear=await block();fog.density=1;const full=await block();fog.density=density;
  const d=(a,c)=>a.reduce((s,x,i)=>s+Math.abs(x-c[i]),0);
- return {ground:g,block:b,clear,full,transmittance:d(b,full)/d(clear,full)};
+ return {ground:g,block:b,clear,full,transmittance:d(b,full)/d(clear,full),exposure:{preset,metered}};
 }
 window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
  async run(){
@@ -57,6 +59,15 @@ window.check={dispose:()=>engine.dispose(),samples:sceneSamples,
   // One scene switched from noon to dawn, against dawn attached fresh; then removed with using.
   {
    using scene=PresetScene.attach(engine,'noon');await look(scene);scene.set('dawn');out.switched=await look(scene);
+  }
+  // A scene that moves the sun meters its own light (meter: true): a November sun 14 degrees up under the overcast.
+  {
+   using scene=PresetScene.attach(engine,{...SCENE_PRESETS.overcast,day:{...SCENE_PRESETS.overcast.day,elevation:14}},{meter:true});
+   engine.camera.position=[0,2,0];engine.camera.target=[0,0,0.5];await waitForPipelines(frame);
+   for(let i=0;i<4;i++){await frame();await device.queue.onSubmittedWorkDone();await new Promise(r=>setTimeout(r,0));}
+   const auto=scene.tonemap.options.exposure,read=await scene.meter();
+   const hg=await hdr(scene),light={d:Array.from(engine.lighting.direction),c:Array.from(engine.lighting.radiance),sky:await scene.sky.irradiance()};
+   out.lowSun={auto,read,stored:SCENE_PRESETS.overcast.tonemap.exposure,ground:(await frame())(64,48),hdr:hg.at(hg.w>>1,hg.h>>1),light};
   }
   out.plugins={before,after:plugins()};
   const error=await device.popErrorScope();

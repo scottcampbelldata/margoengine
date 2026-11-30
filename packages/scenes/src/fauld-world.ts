@@ -573,17 +573,23 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
     const { world, farm } = ground;
     let height = ground.height;
     const sun = sunPath({ latitude: degrees(52.84), dayOfYear: 332, hour: settings.hour ?? sky.hour }),
-      preset = PresetScene.attach(engine, {
-        ...SCENE_PRESETS[sky.preset],
-        day: {
-          ...DAY_PRESETS[sky.preset === 'dawn' ? 'overcast' : sky.preset],
-          azimuth: sun.azimuth.degrees,
-          elevation: Math.max(skyName === 'night' ? -12 : 1, sun.elevation.degrees),
+      // The sun is the date's and hour's, not the preset's, so the scene meters its own light (KB-SKY-AGXSAND1): a
+      // November sun 14 degrees up under the overcast lights the ground about 1.7 stops less than the preset's 45.
+      preset = PresetScene.attach(
+        engine,
+        {
+          ...SCENE_PRESETS[sky.preset],
+          day: {
+            ...DAY_PRESETS[sky.preset === 'dawn' ? 'overcast' : sky.preset],
+            azimuth: sun.azimuth.degrees,
+            elevation: Math.max(skyName === 'night' ? -12 : 1, sun.elevation.degrees),
+          },
+          fog:
+            3.912 /
+            (skyName === 'mist' ? 2500 : skyName === 'grey' || skyName === 'rain' || skyName === 'snow' ? 6000 : 16000),
         },
-        fog:
-          3.912 /
-          (skyName === 'mist' ? 2500 : skyName === 'grey' || skyName === 'rain' || skyName === 'snow' ? 6000 : 16000),
-      });
+        { meter: true },
+      );
     disposers.push(() => preset.dispose());
     preset.post.addEffect(new GTAO({ radius: 2, slices: 3, steps: 8 }), 0);
     // A real lens, never a pinhole: the film's f-stop and focus on the film pipeline's Super 35 filmback.

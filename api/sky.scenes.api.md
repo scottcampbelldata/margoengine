@@ -13,9 +13,14 @@ export class PresetScene implements Disposable {
     readonly bloom: Bloom;
     readonly tonemap: Tonemap;
     readonly post: PostStack;
-    static attach(engine: EngineKernel, input: ScenePresetInput): PresetScene;
+    static attach(engine: EngineKernel, input: ScenePresetInput, options?: {
+        meter?: boolean;
+    }): PresetScene;
     private constructor();
     set(input: ScenePresetInput): this;
+    meter({ signal }?: {
+        signal?: AbortSignal;
+    }): Promise<number | undefined>;
     dispose(): void;
     [Symbol.dispose](): void;
 }
@@ -41,6 +46,8 @@ export interface ScenePreset {
 export type ScenePresetInput = ScenePresetName | ScenePreset;
 
 export type ScenePresetName = (typeof scenePresetNames)[number];
+
+export function meteredExposure(level: readonly [number, number, number]): number;
 
 export const scenePresetNames: readonly ["noon", "goldenHour", "overcast", "dawn"];
 

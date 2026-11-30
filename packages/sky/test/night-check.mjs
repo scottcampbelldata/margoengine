@@ -65,11 +65,12 @@ const checks = {
       console.log(
         `  scenes ${samples}x ${name}: ground on screen ${r[name].ground}, fog transmittance ${r[name].transmittance.toFixed(4)} (exp(-density x d) ${Math.exp(-expected[name] * 1403).toFixed(4)})`,
       );
-    // On screen (8-bit, after bloom and the grade) every scene's lit ground is within a factor of two of noon's,
-    // though the presets light it 0.2 to 0.7 times as much in HDR: the grade's exposure brings it back.
+    // On screen (8-bit, after bloom and the grade) every scene's lit grey ground is within 10% of noon's, though the
+    // presets light it 0.1 to 0.25 times as much in HDR: the metered exposure brings it back (130, 129, 132 and 133
+    // measured, 2026-11-29; the white balance, contrast and the 0.04 stop rounding of the stored readings make the rest).
     for (const name of names) {
       const k = mean(r[name].ground) / mean(r.noon.ground);
-      assert.ok(k > 0.5 && k < 2, `${name} ground ${k.toFixed(2)} of noon on screen`);
+      assert.ok(k > 0.9 && k < 1.1, `${name} ground ${k.toFixed(2)} of noon on screen`);
     }
     // The fog leaves exp(-density x distance) of the block's own light (Beer-Lambert, the 'exp' falloff from 0 m):
     // within 0.02, the reach of the block's depth across the centre texel and of half-float colour.
@@ -80,6 +81,33 @@ const checks = {
         `${name} transmittance ${r[name].transmittance}, want ${want}`,
       );
     }
+    // Each preset's exposure is the incident reading of its own light (KB-SKY-AGXSAND1): an 18% grey card on level
+    // ground lands on AgX's middle grey 0.18, within 0.1 stop (the presets store the reading to 0.01 stop; the rest is
+    // the sky's light across GPUs).
+    for (const name of names) {
+      const { preset, metered } = r[name].exposure;
+      console.log(`  scenes ${samples}x ${name}: exposure ${preset} against metered ${metered.toFixed(3)}`);
+      assert.ok(Math.abs(preset - metered) < 0.1, `${name} exposure ${preset}, metered ${metered}`);
+    }
+    // meter: true follows the scene's own sun: under a November sun 14 degrees up the overcast deck passes no beam
+    // and the ground gets less sky light than at the preset's 45, so the reading opens up, every frame reads the same,
+    // and the grey ground stays on screen where the presets put it (within 10% of the preset's).
+    const low = r.lowSun;
+    console.log(
+      `  scenes ${samples}x low sun: metered ${low.auto.toFixed(3)} (read again ${low.read.toFixed(3)}, stored ${low.stored}), ground on screen ${low.ground}, HDR ${low.hdr.map((v) => v.toFixed(4))}, sky light ${low.light.sky.map((v) => v.toFixed(4))}, sun ${low.light.d[3]}`,
+    );
+    assert.ok(Math.abs(low.auto - low.read) < 1e-6, 'the per-frame reading is the reading');
+    assert.ok(low.auto > low.stored + 0.3, 'a lower sun opens the exposure');
+    const level = low.light.sky.map(
+        (v, i) =>
+          v +
+          (low.light.d[3] * Math.max(0, low.light.d[1] / Math.hypot(...low.light.d.slice(0, 3))) * low.light.c[i]) /
+            Math.PI,
+      ),
+      y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2];
+    assert.ok(Math.abs(Math.log2(1 / y) - low.auto) < 1e-3, `the reading is the level light ${level}`);
+    const k = mean(low.ground) / mean(r.overcast.ground);
+    assert.ok(k > 0.9 && k < 1.1, `low-sun ground ${k.toFixed(2)} of the preset's on screen`);
     // set() switches a running scene to the picture of one attached fresh, and dispose removes every plugin it added.
     r.switched.ground.forEach((x, i) =>
       assert.ok(Math.abs(x - r.dawn.ground[i]) <= 2, `switched ${r.switched.ground} against ${r.dawn.ground}`),

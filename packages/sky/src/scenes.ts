@@ -38,13 +38,42 @@ export interface ScenePreset {
 
 // Margo design values. Fog density from the visibility it gives (Koschmieder 1924: an object fades to 2% contrast at
 // 3.912 / density metres): noon's clear air about 20 km, golden hour's haze 10 km, overcast 2 km, dawn's mist 600 m.
-// Exposure brings each scene's lit ground back near noon's on screen: the presets light it 0.2 to 0.7 times as much
-// (2.3 stops less overcast). Golden hour is warmed a little more and dawn cooled a little (white balance), and both
+// Exposure is metered, as an incident-light meter sets a camera: the light falling on level open ground (the sun's beam
+// and the sky's diffuse light, as the scene is shaded with them) is read, and the exposure set so that an 18% grey
+// card under it lands on 0.18, the middle grey AgX's log encoding is centred on (Sobotka et al. 2023; it draws sRGB
+// 118). ISO 2720:1974 (photographic exposure meters, the incident calibration constant C about 250 against the
+// reflected meter's K = 12.5) gives the reflectance an incident reading places at the reflected meter's middle grey as
+// pi K / C, about 0.16, near the 18% card; the sunny-16 rule (EV 15 at ISO 100 for about 100 klux) is the same reading
+// of horizontal daylight. The values below are `meter()` at each preset's own sun on a real GPU (night-check scenes,
+// 2026-11-29, NVIDIA Ampere: level ground of albedo 1 at luminance 1.78 at noon, 0.245 golden hour, 0.43 overcast,
+// 0.19 dawn), so a grey card reads the same on screen in every preset (sRGB 129 to 133) and the frame keeps its colour:
+// overcast's former +2.3, set on Neutral by eye, put sand 1.1 stops over its reading, where AgX runs bright warm colour
+// toward white (KB-SKY-AGXSAND1). A scene that moves the sun (a date and hour) attaches with `meter: true`. Golden hour is warmed a little more and dawn cooled a little (white balance), and both
 // get a soft vignette and more bloom around the low sun. Every preset draws on AgX (T. J. Sobotka et al., AgX, the
 // Blender 4.0 default view transform, 2023), not Tonemap's default Khronos PBR Neutral (Khronos Group, "PBR Neutral
 // Tone Mapping", 2024): Neutral subtracts a toe offset from each channel below 0.08, so under warm sun, fire or a warm
 // white balance the smallest channel goes to 0 (55.9 percent of non-dark pixels on a fire-lit Timber Valley frame, 0.03
 // under AgX; KB-SCENES-NEUTRALCLIP1), and a film that mixes preset and AgX shots would switch curve between them.
+const METERED = { noon: -0.83, goldenHour: 2.03, overcast: 1.22, dawn: 2.36 } as const;
+// The card an incident reading is taken for and the value it lands on: 18% grey on AgX's middle grey 0.18.
+const METER_GREY = 0.18,
+  METER_CARD = 0.18;
+/**
+ * The exposure in stops an incident-light meter gives for the light on level ground: `level` is that ground's radiance
+ * per unit albedo (irradiance over pi, linear RGB, in the engine light's units), and the result puts an 18% grey card
+ * under it on 0.18, AgX's middle grey. `PresetScene.meter()` reads `level` from the sky and the engine's sun.
+ * @throws RangeError for a `level` that is not three finite numbers >= 0 with some light.
+ * @example
+ * meteredExposure([1.69, 1.78, 1.98]); // about -0.83: clear noon
+ */
+export function meteredExposure(level: readonly [number, number, number]): number {
+  if (!Array.isArray(level) || level.length !== 3 || level.some((v) => !(Number.isFinite(v) && v >= 0)))
+    throw new RangeError('meteredExposure needs the level ground light as three finite numbers >= 0');
+  // Rec. 709 luminance: the engine lights in linear Rec. 709.
+  const y = 0.2126 * level[0] + 0.7152 * level[1] + 0.0722 * level[2];
+  if (!(y > 0)) throw new RangeError('meteredExposure needs some light on the ground (all three values are 0)');
+  return Math.log2(METER_GREY / (METER_CARD * y));
+}
 const scene = (p: ScenePreset): ScenePreset =>
   Object.freeze({ ...p, bloom: Object.freeze({ ...p.bloom }), tonemap: Object.freeze({ ...p.tonemap }) });
 /** The four scene presets. Frozen; copy one with `{...SCENE_PRESETS.noon, fog: 0.001}` to make another. */
@@ -53,25 +82,25 @@ export const SCENE_PRESETS: Readonly<Record<ScenePresetName, ScenePreset>> = Obj
     day: DAY_PRESETS.noon,
     fog: 3.912 / 20000,
     bloom: { strength: 0.03, threshold: 1.5 },
-    tonemap: { curve: 'agx', exposure: 0, contrast: 1, temperature: 6500, vignette: 0 },
+    tonemap: { curve: 'agx', exposure: METERED.noon, contrast: 1, temperature: 6500, vignette: 0 },
   }),
   goldenHour: scene({
     day: DAY_PRESETS.goldenHour,
     fog: 3.912 / 10000,
     bloom: { strength: 0.08, threshold: 1 },
-    tonemap: { curve: 'agx', exposure: 1.5, contrast: 1.05, temperature: 7200, vignette: 0.15 },
+    tonemap: { curve: 'agx', exposure: METERED.goldenHour, contrast: 1.05, temperature: 7200, vignette: 0.15 },
   }),
   overcast: scene({
     day: DAY_PRESETS.overcast,
     fog: 3.912 / 2000,
     bloom: { strength: 0.02, threshold: 1.5 },
-    tonemap: { curve: 'agx', exposure: 2.3, contrast: 0.95, temperature: 6500, vignette: 0 },
+    tonemap: { curve: 'agx', exposure: METERED.overcast, contrast: 0.95, temperature: 6500, vignette: 0 },
   }),
   dawn: scene({
     day: DAY_PRESETS.dawn,
     fog: 3.912 / 600,
     bloom: { strength: 0.06, threshold: 1 },
-    tonemap: { curve: 'agx', exposure: 2.5, contrast: 1, temperature: 6000, vignette: 0.15 },
+    tonemap: { curve: 'agx', exposure: METERED.dawn, contrast: 1, temperature: 6000, vignette: 0.15 },
   }),
 });
 
@@ -118,6 +147,8 @@ export function sunScene(azimuth: number, elevation: number): ScenePreset {
     ...(night ? { bloom: NIGHT_BLOOM, tonemap: NIGHT_GRADE } : {}),
   });
 }
+
+let meters = 0;
 
 /** A preset name or a {@link ScenePreset}. */
 export type ScenePresetInput = ScenePresetName | ScenePreset;
@@ -166,12 +197,42 @@ export class PresetScene implements Disposable {
   readonly post: PostStack;
   private disposed = false;
 
-  /** Attaches the scene's sky and post stack to `engine`. @throws RangeError for an unknown name or invalid preset. */
-  static attach(engine: EngineKernel, input: ScenePresetInput): PresetScene {
-    return new PresetScene(engine, resolve(input));
+  /**
+   * Attaches the scene's sky and post stack to `engine`. With `meter: true` the scene meters its own light before
+   * every frame (see {@link PresetScene.meter}): the exposure follows a sun or weather the scene moves, from the frame
+   * after the reading. Default off: the preset's stored exposure, which is that reading at the preset's own sun.
+   * @throws RangeError for an unknown name or invalid preset, or a `meter` that is not a boolean.
+   */
+  static attach(engine: EngineKernel, input: ScenePresetInput, options: { meter?: boolean } = {}): PresetScene {
+    if (options.meter !== undefined && typeof options.meter !== 'boolean')
+      throw new RangeError('PresetScene meter must be true or false');
+    const scene = new PresetScene(engine, resolve(input));
+    if (options.meter) scene.meterEachFrame();
+    return scene;
   }
 
-  private constructor(engine: EngineKernel, preset: ScenePreset) {
+  private metering?: Promise<unknown>;
+  private meterPlugin?: string;
+  private meterEachFrame(): void {
+    const name = `preset-scene-meter-${++meters}`;
+    this.engine.use({
+      name,
+      setup() {},
+      onPreUpdate: () => {
+        // One reading at a time: a frame drawn while the last is read keeps the exposure it has.
+        if (this.metering || this.disposed) return;
+        this.metering = this.meter()
+          .catch((error: unknown) => this.engine.onError(error))
+          .finally(() => (this.metering = undefined));
+      },
+    });
+    this.meterPlugin = name;
+  }
+
+  private constructor(
+    private readonly engine: EngineKernel,
+    preset: ScenePreset,
+  ) {
     this.bloom = new Bloom({ strength: preset.bloom.strength, threshold: preset.bloom.threshold });
     this.tonemap = new Tonemap({ ...preset.tonemap });
     this.post = PostStack.attach(engine, [this.bloom, this.tonemap]);
@@ -199,10 +260,37 @@ export class PresetScene implements Disposable {
     return this;
   }
 
+  /**
+   * Meters the exposure from the light the last drawn frame was shaded with, as an incident-light meter on level open
+   * ground: the sky's diffuse light there (`sky.irradiance()`) plus the engine sun's beam at its height, and sets
+   * `tonemap.options.exposure` to it (see {@link meteredExposure}). Call it after the scene's sun is set and a frame is
+   * drawn, and again when the sun or the weather moves, or attach with `meter: true`; the presets' own exposures are
+   * this reading at their own sun. Resolves the exposure in stops, or undefined (exposure unchanged) before the sky's
+   * first lit frame.
+   * @throws MargoError `'disposed'` after `dispose()`; the signal's reason when aborted.
+   * @example
+   * const day = { ...DAY_PRESETS.overcast, elevation: 14 };
+   * const scene = PresetScene.attach(engine, { ...SCENE_PRESETS.overcast, day });
+   * engine.render({ delta: 0 });
+   * await scene.meter(); // the exposure for a November sun 14 degrees up, about 2.95
+   */
+  async meter({ signal }: { signal?: AbortSignal } = {}): Promise<number | undefined> {
+    if (this.disposed) throw new MargoError('disposed', 'This PresetScene was disposed; attach a new one.');
+    const sky = await this.sky.irradiance([0, 1, 0], { signal });
+    if (!sky || this.disposed) return undefined;
+    const { direction: d, radiance: c } = this.engine.lighting,
+      length = Math.hypot(d[0], d[1], d[2]),
+      beam = length > 0 ? (d[3] * Math.max(0, d[1] / length)) / Math.PI : 0,
+      exposure = meteredExposure([sky[0] + beam * c[0], sky[1] + beam * c[1], sky[2] + beam * c[2]]);
+    this.tonemap.options.exposure = exposure;
+    return exposure;
+  }
+
   /** Removes the sky and the post stack from the engine. Safe to call twice. */
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.meterPlugin) this.engine.removePlugin(this.meterPlugin);
     this.sky.dispose();
     this.post.dispose();
   }

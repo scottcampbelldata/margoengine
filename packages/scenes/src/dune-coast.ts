@@ -494,19 +494,24 @@ export function attach(engine: EngineKernel, settings: DuneCoastSettings = {}): 
     { base: bare, wind, change, height } = shaped(s),
     meshes: Mesh[] = [],
     disposers: (() => void)[] = [];
-  // Sun for the date and hour, then the sky preset of the weather with that sun.
+  // Sun for the date and hour, then the sky preset of the weather with that sun, metered for that sun's light
+  // (KB-SKY-AGXSAND1: a preset's stored exposure is its own sun's).
   const sun = sunPath({ latitude: degrees(s.latitude), dayOfYear: dayOfYear(s.date), hour: s.hour }),
     base = s.weather === 'overcast' ? SCENE_PRESETS.overcast : SCENE_PRESETS.noon,
-    preset = PresetScene.attach(engine, {
-      ...base,
-      day: {
-        ...(s.weather === 'overcast' ? DAY_PRESETS.overcast : DAY_PRESETS.noon),
-        azimuth: sun.azimuth.degrees,
-        elevation: Math.max(1, sun.elevation.degrees),
-        clouds: s.weather === 'overcast' ? 1 : 0.35,
+    preset = PresetScene.attach(
+      engine,
+      {
+        ...base,
+        day: {
+          ...(s.weather === 'overcast' ? DAY_PRESETS.overcast : DAY_PRESETS.noon),
+          azimuth: sun.azimuth.degrees,
+          elevation: Math.max(1, sun.elevation.degrees),
+          clouds: s.weather === 'overcast' ? 1 : 0.35,
+        },
+        fog: 3.912 / s.visibility,
       },
-      fog: 3.912 / s.visibility,
-    });
+      { meter: true },
+    );
   disposers.push(() => preset.dispose());
   // Without occlusion the sky light reaches a shed's inside and a model's foot as fully as the open sand, so a building
   // reads as a lit cut-out pasted on the ground.

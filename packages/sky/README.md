@@ -2488,10 +2488,33 @@ throw `RangeError` before anything is attached; `set` after `dispose` throws `Ma
 
 | Preset | Fog (visibility) | Bloom strength, threshold | Exposure | Contrast | White balance | Vignette |
 | --- | --- | --- | --- | --- | --- | --- |
-| `noon` | 20 km | 0.03, 1.5 | 0 | 1 | 6500 K | 0 |
-| `goldenHour` | 10 km | 0.08, 1 | +1.5 | 1.05 | 7200 K (warmer) | 0.15 |
-| `overcast` | 2 km | 0.02, 1.5 | +2.3 | 0.95 | 6500 K | 0 |
-| `dawn` | 600 m (mist) | 0.06, 1 | +2.5 | 1 | 6000 K (cooler) | 0.15 |
+| `noon` | 20 km | 0.03, 1.5 | -0.83 | 1 | 6500 K | 0 |
+| `goldenHour` | 10 km | 0.08, 1 | +2.03 | 1.05 | 7200 K (warmer) | 0.15 |
+| `overcast` | 2 km | 0.02, 1.5 | +1.22 | 0.95 | 6500 K | 0 |
+| `dawn` | 600 m (mist) | 0.06, 1 | +2.36 | 1 | 6000 K (cooler) | 0.15 |
+
+Each exposure is metered, as an incident-light meter sets a camera: the light on level open ground (the sun's beam
+and the sky's diffuse light) is read, and the exposure puts an 18% grey card under it on 0.18, the middle grey AgX's
+encoding is centred on (sRGB 118). ISO 2720:1974 gives an incident meter's calibration (C about 250 against the
+reflected meter's K = 12.5), which places a card of reflectance pi K / C, about 0.16, at the reflected meter's middle
+grey; the sunny-16 rule is the same reading of clear noon. The table is that reading at each preset's own sun, so a
+grey card shows the same in every preset. A scene that moves the sun (a date and hour) or the weather attaches with
+`{meter: true}`: before every frame it reads the light the last frame was shaded with and sets `tonemap.options.exposure`
+from it. `await scene.meter()` takes one reading by hand and resolves the stops; `meteredExposure([r, g, b])` turns a
+level-ground light (irradiance over pi per unit albedo) into stops.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {DAY_PRESETS} from 'margoengine/sky/day-presets';
+import {PresetScene, SCENE_PRESETS} from 'margoengine/sky/scenes';
+
+const canvas = document.querySelector<HTMLCanvasElement>('canvas')!;
+const engine = await Engine.create(canvas, {backend: 'webgpu'});
+// A November noon in England: the overcast with the sun 14 degrees up, metered for its own light (about +2.95).
+const day = {...DAY_PRESETS.overcast, elevation: 14};
+const scene = PresetScene.attach(engine, {...SCENE_PRESETS.overcast, day}, {meter: true});
+engine.start();
+```
 
 `sunScene(azimuth, elevation)` gives the scene preset for a sun where it is (degrees, as `sunPath` gives them):
 `noon`'s look with the sun 20 degrees up or more, `goldenHour`'s below that, and a moonlit night with the sun below the
@@ -2515,7 +2538,7 @@ engine.start();
 ```
 
 The fog is exponential from the camera, density 3.912 / visibility (the distance where an object fades to 2%
-contrast); the exposure brings each scene's lit ground back near noon's on screen. The fog takes the clear sky's
+contrast); the metered exposure brings each scene's lit ground back to noon's on screen. The fog takes the clear sky's
 colour in each direction, so under overcast a far object fades a little bluer than the cloud above it.
 
 ## Scene kits
