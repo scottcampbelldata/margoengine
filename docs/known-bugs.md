@@ -2248,6 +2248,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Totals main 14/24/48, 13/23/48, 14/23/49; nudged 14/22/50, 14/22/49, 14/23/48. Seed-san's middle band at 15 or better
   stands. Main itself is over the old table in one cell, Mage middle seed 1 (2 against 1): that is the kernel's move,
   filed as KB-RAGDOLL-FINECONECELLS1, which this floor does not close.
+- **Floor v3, the D2 floor on the fixed kernel (the manager's ruling R10, 2026-11-30; it replaces floor v2 as the floor
+  from now on, and the tables above are kept as the record):** measured once on main 4ba7326d3b, whose kernel sources
+  were last changed by 583902ec28 (KB-RAGDOLL-FINECONECELLS1). Physics and ragdoll rebuilt on that commit with a clean
+  tree and frozen with scripts/freeze-dist.mjs (main, and main with only the 1e-6 step-height nudge, made in the harness
+  copy of balance.ts so the frozen dists are identical and the guard passes on both); `check:pinned-math` passing; 140
+  pushes a band a seed, the floor the worst of the six. Falls per figure and band, seeds 1/7/11:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/2/3 | 3/3/3 | 3 (v2 4) |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 (v2 1) |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 (v2 0) | 4/3/4 | 4/3/4 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 4/3/3 | 4/4/3 | 4 (v2 2) | 3/3/4 | 3/3/3 | 4 |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 15/15/15 | 15/15/15 | 15 | 15/15/16 | 15/15/16 | 16 (v2 17) |
+  | RiggedFigure | 3/3/3 | 3/3/3 | 3 | 7/6/6 | 6/8/5 | 8 (v2 7) | 17/18/17 | 18/18/18 | 18 |
+
+  Totals main 14/27/45, 14/25/44, 14/25/47; nudged 14/26/46, 14/28/45, 14/24/47. Against floor v2: Knight high, Barbarian
+  high and Seed-san high are better; Ranger middle (1 against 0), Mage middle (4 against 2) and RiggedFigure middle (8
+  against 7, set by a nudged cell) are worse. Mage middle at 4 is over the old D2 table's 1 as well; this floor records
+  where main stands and does not close that.
 - **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
   its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
   KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
