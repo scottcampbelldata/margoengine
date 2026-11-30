@@ -5521,6 +5521,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   be wrong.
 - **Cause:** not traced to a pass or a draw; it needs the forest shot alone on the GPU, with passes turned off one at
   a time.
+- **Not reproduced (2026-11-30, lane D):** the System log goes back to 2026-11-28 01:56 and holds 1,701 of these
+  events, all on `\Device\Video3` from 2026-11-29 08:12 to 2026-11-30 03:52, none before or since. With nothing else
+  rendering, each of these runs logged none: the fire-line stills on main 6861dcc22a (218 s, its 30 frames), the page
+  running free at 3840 x 2160 for 60 s (567 frames, every plugin on), both of those at once (445 frames beside the
+  stills), the stills with scatter as it was before fc0c4704ab (hardware alpha to coverage; the events stopped six minutes
+  after it landed), and the stills with all 35 packages the scene loads built at 7213225b1f, main at 2026-11-29 12:29,
+  inside the hour that logged 303. So the scene's own work, then or now, does not raise them alone or beside a second
+  forest render. The window's start and end match nothing in the System or Application logs; event 153 ("Error occurred
+  on GPUID: 100") was logged at 2026-11-29 23:37 and 2026-11-30 07:26. What else used the GPU in that window is not
+  recorded. Left open: if the events come back, the run that overlaps them names the other GPU users of the time.
 
 ### Fixed 2026-11-29: the node builder bound a constant vector with `let`, which Firefox fails (KB-FF-CONSTLET3, shader; found by lane D)
 
