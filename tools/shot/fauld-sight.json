@@ -340,11 +340,11 @@
   "lens": null
  },
  "fr065": {
-  "distance": 7,
-  "turn": 0,
-  "lift": 2.5,
+  "distance": 6,
+  "turn": 30,
+  "lift": 0.5,
   "clear": true,
-  "subject": 1,
+  "subject": 0.867,
   "foreground": 0,
   "centre": 0,
   "lens": null
