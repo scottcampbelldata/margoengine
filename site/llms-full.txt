@@ -19121,7 +19121,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`packages/terrain/test/bindings.test.js`); `fauld-blast` draws on the `before` world and refuses another era, and
   the seven mud shot files ask for it (`packages/scenes/test/fauld.test.js`). fr006 and fr078 to fr083 render.
 
-### Open 2026-11-29: on AgX the Dune Coast's bright sand loses half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
+### Fixed 2026-11-30: on AgX the Dune Coast's bright sand lost half its colour and reads grey-white (KB-SKY-AGXSAND1, sky, tonemap)
 
 - **Repro:** `node packages/scenes/test/dune-coast-still.mjs --w=1920 --h=1080 --out=<dir>`: open sand reads sRGB
   172,166,155 (HSV saturation 0.10) under the overcast sky's 193, a flat, nearly colourless frame. Per pixel on the
@@ -19142,6 +19142,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.12 (`.lane/agxsand/dune` in the lane-A worktree, lower third of each frame). Still under the photographs' 0.15 to
   0.25, so the rest is the look after AgX (or the sand's albedo, about 0.5 against dune sand's 0.35 to 0.45 broadband):
   the next step of the ruling, judged against photographs of dune sand.
+- **Sand albedo measured (2026-11-30):** the manager's ruling, a measured value before any look. The Dune Coast's sand
+  default, linear 0.52, 0.46, 0.35, has luminance 0.47, above dry sand's measured 0.35 to 0.45 (T. R. Oke, "Boundary
+  Layer Climates", 2nd ed., 1987, table 1.1). It now takes `DRY_SAND` of `@margoengine/terrain` (0.5, 0.42, 0.29,
+  luminance 0.43, the TerrainColors default). The seven Dune Coast stills' lower thirds read HSV saturation 0.16 to
+  0.20 (were 0.11 to 0.16) at about the same brightness (sRGB about 159,150,134), inside the photographs' 0.15 to 0.25,
+  so no look after AgX is added for sand. Test: `packages/scenes/test/scenes.test.js` (KB-SKY-AGXSAND1). Left as is
+  by measurement: the preset scenes draw on AgX's base view with no look, and no measured frame now asks for one.
 
 ### Open 2026-11-29: Fauld outdoor stills: a pale peach fireball, a brown rod in the blast column, flat diamond far trees, empty frames and a dark yard fire (KB-SCENES-FAULDSTILLS1, scenes, vfx, biomes)
 
@@ -20708,25 +20715,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   shells sampled (main) and fixes the fold at the hem band itself, for example the hem's band and the lining's bottom
   row joined to the shell by stitch edges so the two sheets cannot part.
 
-- **Found 2026-11-29: the coat's hem is shut by a cap (KB-CLOTH-CAP1, not landed).** The old man's coat has a disc of
-  about 20,000 faces at 0.46 to 0.56 m (normals down) closing its hem across both legs; the calf bones pierce it. Both
-  shells' cloth samples it, so it ties the front hem to the back and the left leg to the right: through the 30 degree
-  stride its cloth edges stretch up to 7.8 times (288 over 30 percent), 800 of main's 2,012 growing drawn edges are at
-  the hem's centre (0, 0.5, 0), and on the frames it is the crumpled, shredded hem. Tried in the worktree (diff kept as
-  `test-results/p6y-cap.diff`): `capFaces` takes out the faces a leg's bone pierces and every face joined to them facing
-  within 60 degrees of the bone, from the cloth and from the drawing (`WornGarment.indices`); `heldOnly` drops a piece of a
-  skirt that nothing worn holds (four fringe pieces joined only through the cap fell 50 cm, their reach at the hem being
-  0.62 m), its vertices riding the nearest cloth. Two synthetic tests pass with it (a capped test coat strides bit for bit
-  as the plain one; a loose strip by the hem stays within 3 cm, 43.4 cm without `heldOnly`). The stride: 398 drawn edges
-  grow more than 2 cm (main 2,012), worst 19.8 cm (main 9.5). The worst is at the front hem's centre, where the facing
-  between the two front panels rides one panel's cloth triangle on one side of an edge and the other panel's on the
-  other (vertices 7,291 and 7,372, 2 mm apart at rest, 20 cm apart after the stride); main hid it because the cap tied
-  the panels together. The cap's own vertices, in no drawn triangle, need a unit normal to be drawn (the walk page
-  refused them); the diff gives them the normal of the cloth they ride. On the side frame at 1.2 s the hem is clean (no
-  spikes, no shreds) where main's is torn, but the skirt still stands as a lumpy bell and the waist ledge with its holes
-  remains. Stitch edges between regions that meet along the mesh but lie over 3 spacings apart along the
-  cloth found no such pair there (no change). Not landed because the worst edge is over main's; next: bind the facing's
-  vertices to one panel (its own region's triangles only, or the panel its mesh path to the cloth reaches first).
+- **Fixed 2026-11-29: the coat's hem was shut by a cap (KB-CLOTH-CAP1), and two binding faults it hid
+  (KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1); see their entry below.** The 30 degree stride now grows 144 drawn edges more
+  than 2 cm, worst 5.9 cm (main had 2,012, worst 9.5 cm). The waist ledge and the skirt's shape stay open here.
 - **Found on main 2026-11-29 evening, not this lane's change:** the cloth tests "a Character Creator coat skirt hangs
   behind bent hips" (back hem z -0.044 m, wants under -0.05) and "settled cloth starts at rest" (2.06 mm, wants under 2)
   fail with main's own cloth.ts and physics. Bisected to 2c7741e95d (KB-SOFT-STIFFMODE1, edges swept in symmetric pairs,
@@ -20755,6 +20746,37 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the coordinator.
 - Probe: the test's seated case with environment switches for passes, triangle order, friction, self contact, legs,
   hold length and a position dump (outside the tree; the next lane rebuilds it from this entry).
+
+### Fixed 2026-11-29: a coat's hem shut by a cap tore at the knees, and loose vertices rode two places at once (KB-CLOTH-CAP1, KB-CLOTH-FACING1, KB-CLOTH-RIDEFLIP1, humans cloth)
+
+- **Repro:** the old man's coat (`civ_old_man-clothversion.glb`, 179,876 vertices) in a 30 degree stride from a settle,
+  no stepping: 2,012 drawn edges grew more than 2 cm, worst 9.5 cm, and the frames showed a shredded hem.
+- **Cause 1 (CAP1):** the coat's hem is closed by a disc of about 20,000 faces at 0.46 to 0.56 m (normals down) that the
+  calf bones pierce. Both shells' cloth sampled it, so it tied the front hem to the back and the left leg to the right,
+  and its cloth edges stretched up to 7.8 times. Four fringe pieces joined to the rest only through the cap fell 50 cm.
+- **Cause 2 (FACING1):** a piece of the garment with no cloth of its own (a region too narrow for a seed, or a piece
+  `heldOnly` drops) had each vertex ride the cloth triangle closest to it anywhere. The facing between the coat's two
+  front panels lies about 5 cm from both, so its vertices 7,291 and 7,372, 2 mm apart at rest, rode one panel and the
+  other and were 20 cm apart after the stride (worst 19.8 cm once the cap was out).
+- **Cause 3 (RIDEFLIP1):** each drawn vertex's offset is solved at rest in a basis of its triangle's two edge directions
+  and the cloth's smooth normal there, or the triangle's own normal when the smooth one is 78 degrees or more off it.
+  `sync` made that choice again from the moved cloth. Where a crease turned the smooth normal past 78 degrees, the
+  offset (whose parts are large and cancel only in the basis it was solved in) was read in the other basis and threw
+  the vertex: 116 drawn edges at the coat's hip (-0.2, 0.9, 0.1) grew up to 9.8 cm.
+- **Fix:** `capFaces` takes the faces a leg's bone pierces, and the faces joined to them within 60 degrees of the bone,
+  out of the cloth and the drawing (`WornGarment.indices`); `heldOnly` drops a piece of a skirt nothing worn holds. A
+  vertex with no cloth of its own now rides the triangles round the one a bound mesh neighbour rides, walked out along
+  the mesh, and a piece reaching no bound vertex starts from its vertex closest to the cloth. The basis is chosen once
+  at rest and kept (`embedSmooth`). Regressions in `packages/humans/test/cloth.test.js`: "a cap shutting the hem across
+  the legs is neither simulated nor drawn" and "a piece of a skirt held by nothing (a fringe left by its cap) rides the
+  cloth" (CAP1; 43.4 cm without `heldOnly`); "a piece of a skirt held by nothing rides one stretch of the cloth" (FACING1;
+  a strip across the test coat's front opening grew an edge 22.1 cm without the fix, 0.0 with it); "a vertex rides its
+  cloth in the basis it was bound in" (RIDEFLIP1; a vertex 7.2 mm off its triangle jumped 9.04 mm in one step of a
+  creasing sweep without the fix).
+- **After:** 144 drawn edges grow more than 2 cm in the stride, worst 5.9 cm (vertices 103,225 and 103,285 at the hem,
+  which ride neighbouring triangles sharing two particles; their offsets are 3 cm). Frames of the walk (0.5 s three-quarter, 0.85 s back, 1.2 s side): the hem is
+  clean in all three, no shreds or spikes at the knees. Still wrong on them: the waist ledge with holes where the trousers
+  show (KB-CLOTH-WAIST1), the skirt's front lumpy from the side, frayed cuffs and puffed sleeves (KB-CLOTH-PUFF1).
 
 ### Fixed 2026-11-29: a settled coat drops 2 mm on its first frames, by its mesh's order (KB-CLOTH-SETTLEREST1, humans cloth)
 
@@ -21817,18 +21839,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open:** the check needs an exact oracle for this conversion (as `derivativeBranch` has), holding the layer to the
   rounded value everywhere and reporting native; the cases after `bitmapCopies` are unrun on Firefox until then.
 
-### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
+### Fixed 2026-11-30: the rapier parity count refused a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 
 - **Repro:** main 85756c98c9, `node scripts/check-rapier-parity.mjs`: row X-52 of docs/rapier-parity.md has a Status that
   starts with none of DONE, PARTIAL, BUILDING, PLANNED, MISSING, N/A. `tests/process-exit-check.test.js` ("the fixed
   check scripts end by their event loop") fails with it.
 - **Cause:** 646cdcc0a4 wrote "NOT BUILT, by decision" as the row's status.
+- **Fix:** X-52's status is MISSING, which is what the code proves: no discrete elastic rods solver exists in
+  `packages/physics` (the rods are Kugelstadt and Schömer's Cosserat model, X-51), and the status key gives MISSING
+  for "not built". The decision text stays after it. The check is right and is unchanged. While it threw, the Summary
+  table drifted from rows other landings set, so it is recounted from the rows (Part 1 DONE 239, PARTIAL 7; Part 2
+  85 rows, DONE 50, PARTIAL 20, MISSING 15). Regression: `tests/rapier-parity-summary.test.js` ("the parity file
+  summary equals the count of its rows") and `tests/process-exit-check.test.js` fail before and pass after.
 
-### Open 2026-11-29: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
+### Fixed 2026-11-30: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
 
 - **Repro:** main 85756c98c9, `node --test tests/process-exit-check.test.js`: "the repository matches
   scripts/support/exit-owed.json exactly" fails on packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs.
 - **Cause:** line 19 ends a usage error with `process.exit(2)` (KB-OWN-EXIT2).
+- **Fix:** the usage error sets `process.exitCode = 2` and the script ends by its event loop; its work is in a function
+  the usage path does not call.
+- **Regression:** tests/process-exit-check.test.js (the owed-list case, and the usage run in "the part 3 scripts end by
+  their event loop with the code they set").
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
@@ -23555,6 +23587,27 @@ both registry mirrors and the snapshot fingerprint.
   not because they are dimmer: a diffuse puff can never be brighter than the flame that lights it, and here it reads
   white while the flames read yellow. Decision for the manager: the lit puffs take the flames' shoulder (vfx), or the
   scene's exposure and tonemap answer for both; the check stays as it is.
+  Ruled 2026-11-29 (the manager: with AgX the default display curve, the whole frame goes through the one scene
+  curve and exposure); done in vfx flame, the check unchanged. Why the flames had a curve of their own: the volume
+  flames of 2026-11-17 (docs/clean-room.md "Flame volumes", "chosen here": shoulder gain 4, capped so the core's
+  weakest channel stays under 1 - e^(-2) of the peak) were made to read yellow-white and never blow out on a target
+  with no tonemap; the history before e2177dc6e5 (the public sync) is not in this repository. Now `Flame` writes the
+  radiance its gas has, linear: the core's brightest channel is `peak` x `radiance` (u[36]), the shoulder and its
+  gain are gone, and the frame's exposure and AgX map the flame with the puffs it lights. Measured on 1.1 s renders of
+  this tree (`.lane/st/tsb-base`, `tsb-linear` in lane B, untracked): early skyClip 0.548 percent (2,128 of 388,575
+  sky px) to 0.259 (1,007), pass at bound 0.5; mid 0 both. The clipped patch round (1454, 137) shrank but stays: the
+  white lit puff (KB above) still clips; the share that went was flame light seen through it (clipped px inside the
+  flame mask 2,022 to 993). Look, judged on the early and mid probes: worse as fire. Flame pixels (flame AOV, early)
+  mean sRGB 171 / 105 / 33 to 128 / 70 / 27, 99th percentile 223 / 182 / 92 to 186 / 129 / 108: about a stop darker,
+  with no luminous yellow core, the fronts reading as translucent orange smears, while the lit puff beside them stays
+  white, so a diffuse puff now reads far brighter than the flame that lights it. Cause: the timber-valley flames run
+  at `flames.peak` 1 x `flames.radiance` 0.75 (animatedFeature), a display-referred level from the shoulder days,
+  where the smoke's glow (vfx lit.ts) is metered from the fire's heat release in scene light. Open (decision): meter
+  the flame volume's peak radiance in scene light from its heat release, as its glow and lights are, so flame and puff
+  share one source; the flame then grades through AgX as the brightest thing in frame. Regression:
+  `packages/vfx/test/flame.test.js` ("Flame has no tone curve of its own"), `packages/vfx/test/flame-check.mjs` `big`
+  (no channel of the brightest pixel passes the core gas's own blackbody colour: peak 1 core 252 / 149 / 45 against
+  255 / 151; a shoulder put green near 220) and `graded` (AgX at peak 4: core 233 / 185 / 147, no white pixel).
 - **Rail-line bounce and blowup penumbra (traced 2026-11-29 to 7e107fda29, KB-LOOK-TV-PENUMBRAPLANTS1):** procedural
   `src` swapped to 7e107fda29^, 7e107fda29 and 190cd6eb38 with every other package at main 814370bcf7 (1.1 s renders):
   at 7e107fda29^ rail-line bounce reads 99.5 / 99.3 percent (1,078 fully shadowed ground px) and blowup penumbra 0.470 /
@@ -23572,22 +23625,42 @@ both registry mirrors and the snapshot fingerprint.
   check needs 30). The camera looks down an open, sunlit track with the sun behind it, so every trunk's shadow falls
   away from the lens behind its own tree, and no rock, building or terrain shadow is in frame. So the shot has no
   usable umbra; the check stays as it is and still reports "not run" with its count. Decision for the manager.
-- **Blowup mid shimmerMoving, a near conifer switching rings (traced 2026-11-29, open, KB-BIOMES-RINGPOP1):**
-  045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5; 2,281 to
-  11,987 off px): a tree about 17 m off (x 751 to 848, rows 719 to 923) draws as the middle ring in `mid` and the near
-  ring in `mid.next`. The column foliage changes each crown's fitted sprays, so `ConiferLevels.shoot` (the near ring's
-  screen-space end, scatter `lodSize`) moves: Douglas-fir 0.0245 to 0.0242 m, larch 0.0220 to 0.0210, grand fir 0.0305
-  to 0.0395. Proof: the landed build with each species' `shoot` scaled back to the parent's value reads 0.146 percent
-  (2,241 off px), the parent's figure. The defect is older than 045f7e0a41: biomes draws its object rings with a hard
-  switch (`lodFade: 0`, objects.ts), so any tree its ring end crosses while the camera moves changes mesh in one frame.
-  045f7e0a41 only moved one boundary onto the probe's two frames. A dithered cross-fade is in scatter already
-  (`lodFade`, screen-door after Mulder, Groen and van Wijk, "Pixel masks for screen-door transparency", IEEE
-  Visualization 1998; the blend problem: Giegl and Wimmer, "Unpopping: Solving the Image-Space Blend Problem for Smooth
-  Discrete LOD Transitions", Computer Graphics Forum 26(1), 2007), but biomes turned it off because it cost 1.2 ms at
-  shot 01 and 5.6 ms at shot 02 with shadows on the A6000 against a 0.5 ms limit (`packages/biomes/tests/objects.test.js`):
-  the fade's `discard` goes into every instance's pipeline, colour and shadow. Fix to decide: a scatter split that
-  draws only the instances inside the fade band with the `discard` pipeline (the rest keep early depth and back-face
-  culling), or a budget change (Scott's). Reverting 045f7e0a41 would hide this pop from the probe, not remove it.
+  Ruled and fixed 2026-11-29 (the manager: not run with the measured reason, never a pass; bounce stays checked
+  where there is an umbra), in headless look: `bounce` and `shadowTint` need `GROUND_MIN_PIXELS` (30) umbra and lit
+  ground pixels on every probe, with or without the `over` mask. Before, the floor held only with `over`, so a probe
+  without it read a value from a handful of umbra pixels, which could pass. Too few is now a row with `notRun: true`,
+  `pass: false`, a NaN value and `missing` naming the count against the 30 needed (an empty shadow mask too, which
+  `checkProbe` used to drop without a row); `lookReport` prints it "not run", outside the probe's verdict, and the shot
+  tool prints `look check not run: ...`; a bound the shot names itself in `lookBounds` still fails it. The general rule,
+  not a rail-line case. Rail-line record (look.md / look.json of each render): early and mid bounce and shadowTint
+  "not run: needs 30 each of lit and shadowed ground pixels, the shadowed in full umbra, nothing drawn over: counted
+  24 umbra" (early) and "28 umbra" (mid) over 15 frames, on a 1.1 s render of this tree (`.lane/st/rl-umbra` in lane B,
+  untracked; the 11 to 12 above were counted on main 0353667f8e, before lane B's uncommitted scatter fade work, and a
+  render on 190cd6eb38 counted 0). Mid's 28 is two pixels under the floor: slivers between grass, not an opaque
+  caster's umbra, so a run that counts 30 of them measures what the ruling says the shot does not have. Regression: `packages/headless/tests/look-clean.test.js` ("T6 with fewer than 30 umbra pixels reports
+  not run with its count, never a pass": 25 umbra pixels with and without `over` not run and never a pass, 36 run and
+  pass, two pooled frames of 25 run; the report's verdict; a shot-named bound fails), `tests/shot-look.test.js`.
+- **Blowup mid shimmerMoving, a near conifer switching rings (fixed 2026-11-29, KB-BIOMES-RINGPOP1):**
+  045f7e0a41 (stem column foliage) took blowup mid `shimmerMoving` from 0.150 to 0.784 percent (bound 0.5): a tree
+  about 17 m off drew as the middle ring in `mid` and the near ring in `mid.next`, because biomes drew its object rings
+  with a hard switch (`lodFade: 0`, objects.ts) and the column foliage moved `ConiferLevels.shoot` (the near ring's
+  screen-space end) onto the probe's two frames. The hard switch was there because scatter's dithered cross-fade
+  (screen-door after Mulder, Groen and van Wijk, "Pixel masks for screen-door transparency", IEEE Visualization 1998;
+  Giegl and Wimmer, "Unpopping", Computer Graphics Forum 26(1), 2007) put its `discard` into every instance's colour
+  stage (1.2 to 5.6 ms a frame on the A6000, limit 0.5). Fix (Scott's ruling via the manager: no revert, no budget
+  raise): scatter splits each fading opaque ring. A compute pass lists, per ring, the instances the cull marked as
+  fading; the colour pass draws the rest with a stage that has no dither and no `discard` (band instances go outside
+  the clip volume there) and the listed ones with the dithered stage (`splitsFade`, `bandLists`, `bandCommands`).
+  Biomes object rings now fade over scatter's default band. Blowup mid `shimmerMoving` reads 0.144 (early 0.093).
+  Work count, cameras 01 and 02 of `packages/biomes/tests/objects-frame-check.html` with shadows (44 meshes): instances
+  through the discarding stage went from 16,108 (1.48 M triangles) to 20 (10,460) at 01, and from 26,355 (5.35 M) to
+  136 (79,652) at 02. The split's extra work is those band instances' collapsed vertices and one list thread per ring
+  slot (about 0.7 M early-out threads a frame). The ms figure against the 0.5 ms budget waits for a quiet machine:
+  the paired A/B on 2026-11-29 ran under a concurrent render (the hard-switch baseline itself went from 14 to 161 ms
+  between rounds), so it is on the busy-retest list. Covered rings, captures, veils and the WebGL2 compat route keep
+  the one dithered stage. Regressions: `packages/scatter/test/scatter.test.js` ("the LOD dither discard is compiled
+  only when instances can fade"), `packages/scatter/test/lod.browser.mjs` (band counts and slot list),
+  `packages/biomes/tests/objects.test.js`.
 - **Rail-line penumbra mid (fixed 2026-11-29, headless look and shot tool):** `penumbra` now pools the shot's
   `probePool` frames as `bounce` does (`PenumbraOptions.pool`, `penumbraSample`, `LookProbe.penumbraPool`; the shot
   tool writes each pooled frame's 8-bit `file`), summing every frame's absolute Laplacian responses as one larger frame.
@@ -53413,11 +53486,17 @@ after upload; there is no per-frame CPU sampling or allocation.
 shoreline darkening to one ordinary terrain mesh using its mesh ID. It preserves
 the existing PBR/shadow shader and caches the patch. Options are captured at
 attachment, and every one has a default, so `TerrainColors.attach(engine, mesh)` alone gives sand at sea level
-(world Y 0, as `@margoengine/water`), grass over the rest and rock on slopes past about 35 degrees:
+(world Y 0, as `@margoengine/water`), grass over the rest and rock on slopes past about 35 degrees. A scene that
+colours other parts with its sand (a floor, blown grains) takes the same measured value from `DRY_SAND`:
+
+```js
+import {DRY_SAND} from '@margoengine/terrain';
+console.log(DRY_SAND); // [0.5, 0.42, 0.29], frozen
+```
 
 | Option | Default | Source |
 | --- | --- | --- |
-| `sand` | `[0.5, 0.42, 0.29]` | dry sand albedo 0.35 to 0.45 (Oke 1987, table 1.1) |
+| `sand` | `[0.5, 0.42, 0.29]`, exported as `DRY_SAND` | dry sand albedo 0.35 to 0.45 (Oke 1987, table 1.1); luminance 0.43 |
 | `meadow` | `[0.133, 0.263, 0.033]`, `[0.274, 0.342, 0.064]` | grass albedo 0.16 to 0.26 (Oke 1987); the biomes package's grass and meadow |
 | `stone` | `[0.253, 0.223, 0.187]` | the biomes package's rock |
 | `shore` | `[0.3, 1.5]` m | beaches up to 1.5 m above sea level |
@@ -53436,11 +53515,6 @@ Ranges must be increasing; colors are linear RGB in 0..1. Other meshes keep thei
 "Boundary Layer Climates", 2nd ed., 1987; J. Lekner and M. Dorf, "Why some things are darker when wet", Applied Optics
 27(7), 1988, https://doi.org/10.1364/AO.27.001278 ; J. Carrigy, "Experiments on the angles of repose of granular
 materials", Sedimentology 14, 1970, https://doi.org/10.1111/j.1365-3091.1970.tb00184.x
-
-```ts
-import {Engine} from 'margoengine/core';
-import {TerrainColors, heightfield} from 'margoengine/terrain';
-```
 
 [README continues: https://margoengine.com/llms/packages/terrain.md]
 
