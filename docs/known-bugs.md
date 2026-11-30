@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: The Solar Field's stills are not right: an island of hero rows, flat ground and plain under-panel parts (KB-FILMS-SOLARSTILLS1, showcase films, solar)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/the-solar-field.shot.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set. Ten 1920 x 1080 stills, 2026-11-30 (RTX A6000, WebGPU), judged by eye after
+  KB-FILMS-SOLARFOG1's fix (no band under the horizon now). Not put through a stills gate: the channel-films gate takes
+  films with a manifest and shot list there, and the Solar Field has none, so no still is approved.
+- **Faults:** `warm` and `credit` show a block of about four rows by four tables drawn lighter, with the cell grid
+  showing, in the middle of the field, where every other row is a flat dark blue; `credit` also draws its far blocks a
+  darker, flatter blue than the near ones; the ground in every aerial (`rows-level`, `drive`, `warm`, `credit`) is one
+  even orange-brown with fine grain and no scrub, stones or tyre tracks; `array`, under the panels, shows the slew drive
+  and the boxes as plain grey and black shapes with no fasteners, labels or wear.
+- **Cause:** not traced. Suspects to prove: the hero rows and the instanced field rows draw the panel with different
+  materials or levels of detail (`examples/showcase-films` solar module and its scatter, then the owning package), the
+  ground material at aerial distance (`@margoengine/terrain`), and the tracker parts' models.
+
 ### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
 - **Repro:** `node tools/shot/cli.mjs examples/showcase-films/above-the-treeline.shot.json --stills --out <dir>` with
@@ -137,10 +152,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
     hull's image into single-pixel dashes of bright sky. Without `SSR` the water under the hull is sky alone and the
     ship floats entirely.
   - `ShipWakes`' contact foam is off in the film (`waterlineFoam: 0`) and Water's is 0.16 m wide.
-- **Cause:** to be proven inside the two packages: which term of `acceptedSeaFoam` draws the slab (the active froth
-  through `foamLaceCoverage` is the first suspect), and whether water close to a hull needs the planar reflection
-  (`@margoengine/water/reflector`) or a filtered rough trace in place of the mirror ray. The baked seakeeping voyage
-  (probe 65.98 s, re-baked 2026-11-30) shows the same slab and the same reflection.
+- **Cause, the slab (proven 2026-11-30):** the foam solver's coverage, not the foam surface's drawing of it. Dumped at
+  the probe (vessel 59.23 s), the SEA-13 grid holds 0.9 to 1.0 total coverage, all of it residual (active 0), over the
+  24 m strip astern of the transom: `physics/foam` paints the stern "two beams long and fully white" at any speed over
+  0.2 m/s, and the ship makes 1.43 m/s here (Froude 0.055, transom draught Froude about 0.17, a wetted transom with no
+  breaking). Full coverage draws as a full sheet whatever the breakup, so the edges seen are the hull above and a near
+  wave crest below. Owner: SEA-13 (Codex); the decision is with the manager. In the foam surface, three octaves left a
+  close view's foam edge a smooth contour (box-counting dimension 1.00); fixed 2026-11-30 with two fine octaves
+  (1.18, against 1.05 to 1.25 measured by Raizer et al. 1994), regression in `packages/water/test/foam-surface.test.js`.
+- **Cause, the broken reflection (proven 2026-11-30):** SSR's mirror path aliasing pixel-scale ripple normals. The same
+  still with `steps` 256 and `thickness` 0.6 (film: 56 and 0.18) is unchanged, so no ray runs out or passes behind the
+  hull; with `stochastic: false` it is unchanged, so the rough path's single sample is not it. Each pixel traces one
+  mirror ray along its own normal, and neighbouring normals of the resolved ripples send it to the hull or past it, so
+  the hull's image breaks into single-pixel dashes of sky. To build in `@margoengine/post/ssr`: trace and resolve the
+  reflection over the pixel's normal distribution, reusing neighbours' hits weighted by this pixel's lobe (T. Stachowiak
+  and Y. Uludag, "Stochastic Screen-Space Reflections", SIGGRAPH 2015 Advances), proven on this still on WebGPU.
 
 ### Fixed 2026-11-30: First Wake could not load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
 
