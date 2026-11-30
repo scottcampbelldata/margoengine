@@ -477,3 +477,13 @@ test('KB-SCENES-NIGHTSUN1: the animatedFeature family holds no clock and no sun,
     assert.equal(row in SKY_LOOKS.animatedFeature, false, row);
   assert.equal(SKY_LOOKS.animatedFeature.model, 'bruneton');
 });
+
+test('KB-LOOK-SKYCLIP-SUN1: the animatedFeature family draws the sun disc at the real sun size', async () => {
+  const { SUN_ANGULAR_RADIUS } = await import('@margoengine/sky');
+  // look.sunDiscSize is a multiple of the drawn disc's 0.014 rad; the family's disc is the solar semidiameter.
+  const radius = SKY_LOOKS.animatedFeature['look.sunDiscSize'] * 0.014;
+  assert.ok(Math.abs(radius - SUN_ANGULAR_RADIUS) < 1e-9, String(radius));
+  assert.ok(Math.abs(2 * radius - 0.0093) < 1e-4, 'about 0.0093 rad across');
+  const shader = await readFile(new URL('../src/celestial.ts', import.meta.url), 'utf8');
+  assert.match(shader, /SUN_RADIUS=\$\{DRAWN_SUN_RADIUS\}/);
+});

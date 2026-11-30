@@ -1,7 +1,8 @@
 // Margo stylised sun and moon: radii 0.014 / 0.018 rad are enlarged for readability (the real sun is about
 // 0.00465 rad); the glow width (/8) and the moon's x4 + pow 8 x 0.025 limb are Margo tuning.
+import { DRAWN_SUN_RADIUS } from './sun-size.js';
 export const celestialShader = /* wgsl */ `
-const SUN_RADIUS=0.014;const MOON_RADIUS=0.018;
+const SUN_RADIUS=${DRAWN_SUN_RADIUS};const MOON_RADIUS=0.018;
 fn celestialProfile(ray:vec3f,direction:vec3f,radius:f32,angularFootprint:f32)->vec2f {
  let angle=atan2(length(cross(ray,direction)),clamp(dot(ray,direction),-1.0,1.0));
  let edge=max(0.0002,angularFootprint*0.5);

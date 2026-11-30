@@ -356,6 +356,9 @@ the `bruneton`, `clouds` and `look` entries for them. A name not in the table th
 its row's range or kind a `RangeError`. Notes:
 
 - `clouds.coverage` 0 is the default and removes the sheet; above 0 the sheet's other rows apply.
+- The `animatedFeature` family (a picture style, no clock and no sun) draws the sun disc at the real sun's size:
+  `look.sunDiscSize` is `SUN_ANGULAR_RADIUS / 0.014` (0.332), the mean solar semidiameter 0.004653 rad over the drawn
+  disc's 0.014 rad, so its disc is about 0.0093 rad across. The other looks keep the larger stylised disc.
 - `fog.*` applies only while the sky has `fog`, which carries the scene depth; `fog.color` null takes the sky's
   colour in the view direction. The table's top of `fog.start` (10,000 m) and `fog.height` (1) is a slider's reach;
   the `fog` option itself has no upper limit there.

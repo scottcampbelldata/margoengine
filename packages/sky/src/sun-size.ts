@@ -5,3 +5,9 @@
  * `@margoengine/shadows` takes its tangent as the default `lightSize` (`SUN_LIGHT_SIZE`).
  */
 export const SUN_ANGULAR_RADIUS = 0.004653;
+
+/**
+ * The radius the sky's stylised sun disc is drawn at when `look.sunDiscSize` is 1, radians (`SUN_RADIUS` in the
+ * celestial shader), about 3 times the real sun so a small frame shows it. `look.sunDiscSize` is a multiple of this.
+ */
+export const DRAWN_SUN_RADIUS = 0.014;

@@ -22,6 +22,7 @@ import {
   type SettingRow,
 } from '../../shared/settings.js';
 import { sunDirectionFromAngles, type Sky, type SkyGradientStop } from './base.js';
+import { DRAWN_SUN_RADIUS, SUN_ANGULAR_RADIUS } from './sun-size.js';
 
 /** A colour value: linear RGB. */
 export type SkySettingColor = readonly [number, number, number];
@@ -1078,15 +1079,17 @@ export const SKY_LOOKS = {
     'look.zenithStrength': 0.5,
   },
   /**
-   * The animatedFeature family: a fuller zenith, a warm horizon tint, a larger sun disc, rounder cloud shapes (a wider
-   * repeat, more march steps), a warm key and a little more colour. A family is a picture style for any hour, so it
-   * holds no clock and no sun: the scene's time of day stays (KB-SCENES-NIGHTSUN1).
+   * The animatedFeature family: a fuller zenith, a warm horizon tint, the sun disc at the real sun's size, rounder
+   * cloud shapes (a wider repeat, more march steps), a warm key and a little more colour. A family is a picture style
+   * for any hour, so it holds no clock and no sun: the scene's time of day stays (KB-SCENES-NIGHTSUN1). The disc is
+   * the mean solar semidiameter, 0.004653 rad (15' 59.6", Auwers 1891, as tabulated in the Astronomical Almanac; about
+   * 0.0093 rad across), so a film frame clips no more sky round the sun than a camera would (KB-LOOK-SKYCLIP-SUN1).
    */
   animatedFeature: {
     model: 'bruneton',
     'look.zenithStrength': 0.35,
     'look.horizonStrength': 0.3,
-    'look.sunDiscSize': 2.2,
+    'look.sunDiscSize': SUN_ANGULAR_RADIUS / DRAWN_SUN_RADIUS,
     'look.sunDiscSoftness': 0.6,
     'look.cloudDensity': 1.2,
     'volumetric.steps': 96,

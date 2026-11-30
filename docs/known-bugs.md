@@ -3572,16 +3572,17 @@ both registry mirrors and the snapshot fingerprint.
 - **Blowup mid bounce (measured 2026-11-29, not a defect):** the 100.64 percent of a 1.1 s render was its pool clamped
   to frames 4 to 32 round the probe at frame 30. On the full 12 s render (the pool centred on the probe) mid reads
   98.9 percent (se 0.85, 2,585 lit and 64 shadowed pixels over 15 frames) and early 96.2; shadowTint passes on both.
-- **Town-street skyClip early (traced 2026-11-29, passes on main dfafb65b67 at 0.478 percent, bound 0.5):** the
-  clipped sky is the sun's disc and nothing else: on 7acfe401ce, 2,096 of the 409,858 sky-mask pixels (0.511 percent)
-  clipped, every one within 28 px of the sun at (1454, 137). The `animatedFeature` family draws the disc at
-  `look.sunDiscSize` 2.2 x the sky's 0.014 rad, 0.031 rad, about 6.6 times the real sun's 0.00465 rad, a 40 px radius
-  at fov 45 on 1,080 rows whose soft edge (softness 0.6) leaves a clipped core of about 28 px; the `lights` row counts
-  the same disc. The sky fills 21 percent of this frame, so the one disc is near 0.5 percent of it; main now passes
-  because trees cover a little more of it. The margin stays thin while the family's sun is this large; the choice
-  between a smaller family sun (a picture-style change) and skyClip leaving out the disc `lights` already counts (a
-  change to the check) is the manager's. Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json
-  --once --seconds 1.1`.
+- **Town-street skyClip early (open, re-traced 2026-11-29; the earlier trace to the sun disc was wrong):** the
+  `animatedFeature` sky family now draws the sun disc at the real sun's size (`look.sunDiscSize` =
+  `SUN_ANGULAR_RADIUS / 0.014`, 0.332, a 0.004653 rad semidiameter, about 0.0093 rad across, was 2.2 x 0.014 rad;
+  regression `packages/sky/test/settings.test.js` "KB-LOOK-SKYCLIP-SUN1"), but the clipped patch did not move: on main
+  814370bcf7 with the real disc, 2,017 clipped pixels round the sun at (1454, 137), box 1,425 to 1,484 by 113 to 161, the
+  same box and count as with the 2.2 disc; with `look.sunDiscIntensity` 0 it still clips (2,084 px, skyClip 0.564
+  percent, bound 0.5). So the 60 px plateau (about 0.044 rad across at fov 45 on 1,080 rows) is not the disc. The
+  `over` mask reads 0.81 to 0.85 and the `flame` mask 1 over the whole sky there, so the likeliest source is the sun's
+  forward-scattered lobe in the smoke and haze drawn over the sky (not traced to its package yet). Real-disc run
+  skyClip 0.548 percent (main without it 0.478; the sky mask shrank from 478,322 to 410,151 px, which raises the same
+  patch's share). Repro: `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --once --seconds 1.1`.
 - **Rail-line and creek bounce, blowup penumbra (found 2026-11-29 on main dfafb65b67, open, not traced):** rail-line now
   reads bounce and shadowTint "not run" on both probes (0 fully shadowed ground pixels left over 15 frames; 99.4 / 99.2
   percent on 7acfe401ce), and blowup penumbra fails at 0.921 / 0.872 codes (bound 0.7; 0.461 / 0.512 on 7acfe401ce).
