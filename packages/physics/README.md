@@ -4419,10 +4419,13 @@ console.log(sea.waveCount > 2000); // true: from 90 m waves to centimetre ripple
 the sea's waves drives at second order (Sharma and Dean 1981, in Dalzell's 1999 form, any depth and directions), among the
 waves up to 2.5 times the peak frequency (`sea.boundCount` of them), so crests stand higher and sharper and troughs flatter.
 It gives one wave Stokes's second harmonic and two waves the closed forms of Longuet-Higgins (1963), Longuet-Higgins and
-Stewart's set-down (1962) and Rayleigh's standing wave (`tests/sea-order2.test.js`). It adds to the height, the normal and
-the surface's cut of `pressure`; the water's velocity and dynamic pressure stay first order, and `waveComponents` gives the
-linear waves. Each sample costs a pair sum, about n^2 / 2 for the n paired waves; more than 2048 of them, or water too
-shallow for Stokes theory (an Ursell number Hs Lp^2 / D^3 of 40 or more, Hedges 1995), throws a coded `MargoError`.
+Stewart's set-down (1962) and Rayleigh's standing wave (`tests/sea-order2.test.js`). Its bound potential adds to the
+water's velocity (`sea.water.sample`), the surface velocity and `pressure`, with Bernoulli's -rho |grad phi1|^2 / 2, so a
+hull's pressure integral carries the second-order loads and their mean drift (`tests/sea-order2-flow.test.js`: Stokes's
+second order, Longuet-Higgins and Stewart's 1960 difference potential, the surface's pressure 0 to third order). Given
+room, `waveComponents` also writes the strongest bound waves after the linear ones, so Water draws them. Each sample costs
+a pair sum or two, about n^2 / 2 each for the n paired waves; more than 2048 of them, or water too shallow for Stokes theory
+(an Ursell number Hs Lp^2 / D^3 of 40 or more, Hedges 1995), throws a coded `MargoError`.
 
 ```ts
 import {SpectralSea} from 'margoengine/physics/sea';
@@ -4439,6 +4442,9 @@ jonswap({height: 4, period: 9, direction: 0}, spectrum);
 const sea = new SpectralSea({waves: spectrum, order: 2});
 console.log(sea.order, sea.boundCount > 0); // 2 true
 console.log(sea.sample(0, 0, 12).height); // m, the bound waves included
+console.log(sea.water.sample(0, -2, 0, 12).velocity); // m/s, the bound potential's included
+const drawn = new Float32Array(4 * 896); // a renderer's room, Water's 896 waves
+console.log(sea.waveComponents(12, drawn) > sea.waveCount); // true: the strongest bound waves follow the linear ones
 ```
 
 Against measured crests: a sea made from CDIP buoy 100's spectrum at `order: 2` gives the buoy's mean crest and highest

@@ -83,9 +83,10 @@ for (const [name, options] of Object.entries(seas))
         pairs = (b * (b + 1)) / 2;
       assert.equal(work.threads, threads);
       assert.equal(work.points, 37);
-      assert.equal(work.pairs, 37 * pairs);
+      // Two pair sums a place at order 2: the bound waves' height and slopes, and their potential's surface velocity.
+      assert.equal(work.pairs, 2 * 37 * pairs);
       // Row i of the pair table holds b - i pairs, and each of the ceil(b / 2) odd rows leaves its last out of the lanes.
-      assert.equal(work.pairs - work.lanes, 37 * Math.ceil(b / 2));
+      assert.equal(work.pairs - work.lanes, 2 * 37 * Math.ceil(b / 2));
       if (!options.choppiness) assert.equal(work.waves, 37 * sea.waveCount);
       else assert.ok(work.waves >= 2 * 37 * sea.waveCount);
       assert.deepEqual(
@@ -106,7 +107,7 @@ test('a native batch of more than one call (4096 places) keeps the bits and coun
   assert.deepEqual(sea.sampleMany(points, 3), scalar.sampleMany(points, 3));
   const b = sea.boundCount;
   assert.equal(sea.readNativeWork().points, 4100);
-  assert.equal(sea.readNativeWork().pairs, (4100 * b * (b + 1)) / 2);
+  assert.equal(sea.readNativeWork().pairs, 4100 * b * (b + 1));
 });
 
 test('a native sea follows refresh and setLook, and refuses queries once disposed', async () => {

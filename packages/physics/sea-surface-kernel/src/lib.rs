@@ -2,7 +2,8 @@
 // packages/physics/src/sea/surface.ts, step for step, so a native query gives the TypeScript query's bits. Each point is
 // a sum over the sea's linear waves (their height, slope, surface velocity and a choppy sea's displacement Jacobian, the
 // dynamic pressure at a depth, or the water's velocity below) and, at order 2, a sum over every pair of its bound waves
-// (Sharma and Dean 1981 in J. F. Dalzell's 1999 form; the pair coefficients come from the TypeScript refresh). The pair
+// (Sharma and Dean 1981 in J. F. Dalzell's 1999 form; the pair coefficients come from the TypeScript refresh), and below
+// the surface their bound potential's velocity and -d phi2 / dt, a depth factor (one exponential) a pair. The pair
 // sum runs two pairs to an f64x2 lane, each lane its own accumulator, with the scalar tail of a row in lane 0, and the
 // lanes added at the end: the TypeScript sum keeps the same two accumulators. Threads split the points; a point's sums
 // never depend on the part that evaluates it. Trigonometry and exponentials are kernel-common's pinned maths, the twins
@@ -11,7 +12,8 @@
 #![cfg(target_arch = "wasm32")]
 
 use core::arch::wasm32::{
-    f64x2_add, f64x2_extract_lane, f64x2_mul, f64x2_splat, f64x2_sub, v128, v128_load,
+    f64x2, f64x2_add, f64x2_extract_lane, f64x2_mul, f64x2_replace_lane, f64x2_splat, f64x2_sqrt, f64x2_sub, v128,
+    v128_load,
 };
 use margoengine_physics_kernel_common::pinned::{cos, exp, sin};
 
@@ -37,7 +39,7 @@ const TWO_PI: f64 = 6.283185307179586;
 /// Newton steps of a choppy sea's label solve (surface.ts LABEL_STEPS).
 const LABEL_STEPS: usize = 24;
 /// Words a point's answer takes in `out`.
-const OUT: usize = 14;
+const OUT: usize = 20;
 /// What a job asks for, per point.
 const SURFACE: u32 = 0;
 // 1: the height alone (and the bound height), handled by the branch that is neither the surface nor the water.
@@ -51,7 +53,8 @@ struct Job {
     depth: f64,
     /// Eight rows of `count`: amplitude, kx, kz, k, omega, phase, coth(k D) and the pressure lift.
     waves: *const f64,
-    /// The pair table: `bound (bound + 1) / 2` sum coefficients, then as many difference coefficients, rows i <= j.
+    /// The pair table, six rows of `bound (bound + 1) / 2` (pairs i <= j): the sum and difference height coefficients,
+    /// their potentials P / (1 + E) and their bottom images E = e^(-2 kappa D).
     pairs: *const f64,
     /// Three numbers a point: x, z and y (y read by the pressure and water queries).
     points: *const f64,
@@ -142,6 +145,10 @@ struct Sea {
     lift: Row,
     plus: Row,
     minus: Row,
+    sum_potential: Row,
+    difference_potential: Row,
+    sum_image: Row,
+    difference_image: Row,
 }
 
 impl Sea {
@@ -190,6 +197,109 @@ impl Sea {
             step += 1;
         }
         (px, pz, terms)
+    }
+
+    /// Wave i's orbital velocity (x, z, up) at the level (0 or below) for its cos and sin there (surface.ts `orbit`).
+    fn orbit(&self, i: usize, cv: f64, sn: f64, level: f64) -> (f64, f64, f64) {
+        let (a, k, om) = (self.amp[i], self.k[i], self.omega[i]);
+        let rise = exp(k * level);
+        let (mut ch, mut sh) = (rise, rise);
+        if !self.deep {
+            let fall = exp(-k * (level + 2.0 * self.depth));
+            let denominator = one_less_exp(2.0 * k * self.depth);
+            ch = (rise + fall) / denominator;
+            sh = (rise * one_less_exp(2.0 * k * (level + self.depth))) / denominator;
+        }
+        let horizontal = (a * om * ch * cv) / k;
+        (horizontal * self.kx[i], horizontal * self.kz[i], a * om * sh * sn)
+    }
+
+    /// The bound potential at `level` (0 or below) at the point whose paired waves' cos and sin are in `c` / `s`
+    /// (surface.ts `boundFlow`): its velocity (x, z, up) and -d phi2 / dt, and the pair terms done in lanes. The depth
+    /// factors' exponentials are scalar, a lane each; the rest runs two pairs to an f64x2 lane.
+    unsafe fn flow_at(&self, c: Row, s: Row, level: f64) -> ([f64; 4], f64) {
+        let b = self.b;
+        let zero = f64x2_splat(0.0);
+        let (mut ux, mut uz, mut w, mut q) = (zero, zero, zero, zero);
+        let mut lanes = 0.0;
+        let mut p = 0;
+        let load = |row: Row, at: usize| -> v128 { unsafe { v128_load(row.0.add(at).cast()) } };
+        // rise = e^(kappa y) (1 at the still level) and its bottom image E / rise (0 where E is).
+        let factor = |k: f64, e: f64| -> (f64, f64) {
+            let rise = if level == 0.0 { 1.0 } else { exp(k * level) };
+            (rise, if e > 0.0 { e / rise } else { 0.0 })
+        };
+        let first = |v: v128| f64x2_extract_lane::<0>(v);
+        let second = |v: v128| f64x2_extract_lane::<1>(v);
+        let two = |a: v128, b: v128| f64x2_add(a, b);
+        for i in 0..b {
+            let (ci, si, kxi, kzi, wi) = (c[i], s[i], self.kx[i], self.kz[i], self.omega[i]);
+            let (vci, vsi, vkxi, vkzi, vwi) =
+                (f64x2_splat(ci), f64x2_splat(si), f64x2_splat(kxi), f64x2_splat(kzi), f64x2_splat(wi));
+            let mut j = i;
+            while j + 1 < b {
+                let (cj, sj) = (load(c, j), load(s, j));
+                let (kxj, kzj, wj) = (load(self.kx, j), load(self.kz, j), load(self.omega, j));
+                let cc = f64x2_mul(vci, cj);
+                let ss = f64x2_mul(vsi, sj);
+                let sc = f64x2_mul(vsi, cj);
+                let cs = f64x2_mul(vci, sj);
+                let (sx, sz) = (f64x2_add(vkxi, kxj), f64x2_add(vkzi, kzj));
+                let (dx, dz) = (f64x2_sub(vkxi, kxj), f64x2_sub(vkzi, kzj));
+                let sk = f64x2_sqrt(f64x2_add(f64x2_mul(sx, sx), f64x2_mul(sz, sz)));
+                let dk = f64x2_sqrt(f64x2_add(f64x2_mul(dx, dx), f64x2_mul(dz, dz)));
+                let (se, de) = (load(self.sum_image, p), load(self.difference_image, p));
+                let (s0, s1) = (factor(first(sk), first(se)), factor(second(sk), second(se)));
+                let (d0, d1) = (factor(first(dk), first(de)), factor(second(dk), second(de)));
+                let (s_rise, s_fall) = (f64x2(s0.0, s1.0), f64x2(s0.1, s1.1));
+                let (d_rise, d_fall) = (f64x2(d0.0, d1.0), f64x2(d0.1, d1.1));
+                let (sp, dp) = (load(self.sum_potential, p), load(self.difference_potential, p));
+                let sf = f64x2_mul(sp, f64x2_add(s_rise, s_fall));
+                let df = f64x2_mul(dp, f64x2_add(d_rise, d_fall));
+                let sv = f64x2_mul(f64x2_mul(sp, sk), f64x2_sub(s_rise, s_fall));
+                let dv = f64x2_mul(f64x2_mul(dp, dk), f64x2_sub(d_rise, d_fall));
+                let s_cos = f64x2_sub(cc, ss);
+                let d_cos = f64x2_add(cc, ss);
+                ux = two(ux, two(f64x2_mul(f64x2_mul(sf, sx), s_cos), f64x2_mul(f64x2_mul(df, dx), d_cos)));
+                uz = two(uz, two(f64x2_mul(f64x2_mul(sf, sz), s_cos), f64x2_mul(f64x2_mul(df, dz), d_cos)));
+                w = two(w, two(f64x2_mul(sv, f64x2_add(sc, cs)), f64x2_mul(dv, f64x2_sub(sc, cs))));
+                q = two(
+                    q,
+                    two(
+                        f64x2_mul(f64x2_mul(sf, f64x2_add(vwi, wj)), s_cos),
+                        f64x2_mul(f64x2_mul(df, f64x2_sub(vwi, wj)), d_cos),
+                    ),
+                );
+                lanes += 2.0;
+                j += 2;
+                p += 2;
+            }
+            if j < b {
+                // An odd row's last pair goes into lane 0, as one more lane-0 step (the TypeScript does the same).
+                let (cj, sj, kxj, kzj, wj) = (c[j], s[j], self.kx[j], self.kz[j], self.omega[j]);
+                let (cc, ss, sc, cs) = (ci * cj, si * sj, si * cj, ci * sj);
+                let (sx, sz, dx, dz) = (kxi + kxj, kzi + kzj, kxi - kxj, kzi - kzj);
+                let sk = first(f64x2_sqrt(f64x2_splat(sx * sx + sz * sz)));
+                let dk = first(f64x2_sqrt(f64x2_splat(dx * dx + dz * dz)));
+                let (s_rise, s_fall) = factor(sk, self.sum_image[p]);
+                let (d_rise, d_fall) = factor(dk, self.difference_image[p]);
+                let (sp, dp) = (self.sum_potential[p], self.difference_potential[p]);
+                let (sf, df) = (sp * (s_rise + s_fall), dp * (d_rise + d_fall));
+                let (sv, dv) = (sp * sk * (s_rise - s_fall), dp * dk * (d_rise - d_fall));
+                let (s_cos, d_cos) = (cc - ss, cc + ss);
+                let u0 = first(ux) + (sf * sx * s_cos + df * dx * d_cos);
+                let v0 = first(uz) + (sf * sz * s_cos + df * dz * d_cos);
+                let w0 = first(w) + (sv * (sc + cs) + dv * (sc - cs));
+                let q0 = first(q) + (sf * (wi + wj) * s_cos + df * (wi - wj) * d_cos);
+                ux = f64x2_replace_lane::<0>(ux, u0);
+                uz = f64x2_replace_lane::<0>(uz, v0);
+                w = f64x2_replace_lane::<0>(w, w0);
+                q = f64x2_replace_lane::<0>(q, q0);
+                p += 1;
+            }
+        }
+        let sum = |v: v128| first(v) + second(v);
+        ([sum(ux), sum(uz), sum(w), sum(q)], lanes)
     }
 
     /// The bound waves at the point whose cos and sin are in `c` / `s` (surface.ts `boundAt`): height and slopes, and
@@ -264,35 +374,55 @@ impl Sea {
     unsafe fn point(&self, mode: u32, x: f64, z: f64, y: f64, mut c: Row, mut s: Row, mut out: Row, work: &mut Work) {
         work.points += 1.0;
         if mode == WATER {
-            // surface.ts `below`: the water's velocity at depth, at the unmoved place.
+            // surface.ts `below`: the water's velocity at depth, at the unmoved place; at order 2 the bound potential's
+            // and the first-order velocity's d/dy (its Taylor term above the still water).
             let level = if y < 0.0 { y } else { 0.0 };
             let (mut ux, mut uz, mut w) = (0.0, 0.0, 0.0);
+            let (mut zx, mut zz, mut zw) = (0.0, 0.0, 0.0);
             for i in 0..self.n {
-                let (a, kx, kz, k, om) = (self.amp[i], self.kx[i], self.kz[i], self.k[i], self.omega[i]);
                 let theta = self.theta(i, x, z);
-                let rise = exp(k * level);
-                let (mut ch, mut sh) = (rise, rise);
-                if !self.deep {
-                    let fall = exp(-k * (level + 2.0 * self.depth));
-                    let denominator = one_less_exp(2.0 * k * self.depth);
-                    ch = (rise + fall) / denominator;
-                    sh = (rise * one_less_exp(2.0 * k * (level + self.depth))) / denominator;
+                let cv = cos(theta);
+                let sn = sin(theta);
+                let (u, v, up) = self.orbit(i, cv, sn, level);
+                ux += u;
+                uz += v;
+                w += up;
+                if self.b > 0 {
+                    let rate = self.amp[i] * self.omega[i];
+                    zx += rate * self.kx[i] * cv;
+                    zz += rate * self.kz[i] * cv;
+                    zw += rate * self.k[i] * self.coth[i] * sn;
+                    if i < self.b {
+                        c[i] = cv;
+                        s[i] = sn;
+                    }
                 }
-                let horizontal = (a * om * ch * cos(theta)) / k;
-                ux += horizontal * kx;
-                uz += horizontal * kz;
-                w += a * om * sh * sin(theta);
             }
             work.waves += self.n as f64;
             out[0] = ux;
             out[1] = uz;
             out[2] = w;
+            if self.b > 0 {
+                let ([fx, fz, fw, _], lanes) = unsafe { self.flow_at(c, s, level) };
+                work.pairs += (self.b * (self.b + 1) / 2) as f64;
+                work.lanes += lanes;
+                out[3] = fx;
+                out[4] = fz;
+                out[5] = fw;
+                out[6] = zx;
+                out[7] = zz;
+                out[8] = zw;
+            }
             return;
         }
         let (px, pz, terms) = self.label(x, z);
         work.waves += terms + self.n as f64;
         // The bound waves read the unmoved place; a sea with them is never choppy, so (px, pz) is (x, z) there.
         let shared = self.chop == 0.0;
+        let (mut zx, mut zz, mut zw) = (0.0, 0.0, 0.0);
+        let pressure = mode == PRESSURE;
+        let level = if y < 0.0 { if self.deep || y > -self.depth { y } else { -self.depth } } else { 0.0 };
+        let (mut fx, mut fz, mut fw, mut tilt) = (0.0, 0.0, 0.0, 0.0);
         if mode == SURFACE {
             let mut v = [0.0f64; 9];
             for i in 0..self.n {
@@ -318,6 +448,12 @@ impl Sea {
                     c[i] = cv;
                     s[i] = sn;
                 }
+                if self.b > 0 {
+                    let rate = a * om;
+                    zx += rate * kx * cv;
+                    zz += rate * kz * cv;
+                    zw += rate * k * q * sn;
+                }
             }
             out[0] = px;
             out[1] = pz;
@@ -325,8 +461,6 @@ impl Sea {
                 out[2 + at] = value;
             }
         } else {
-            let pressure = mode == PRESSURE;
-            let level = if y < 0.0 { if self.deep || y > -self.depth { y } else { -self.depth } } else { 0.0 };
             let (mut h, mut dynamic) = (0.0, 0.0);
             for i in 0..self.n {
                 let theta = self.theta(i, px, pz);
@@ -344,6 +478,15 @@ impl Sea {
                 if i < self.b && shared {
                     c[i] = cv;
                     s[i] = sin(theta);
+                }
+                if pressure && i < self.b {
+                    // The paired waves' first-order velocity at the level (Bernoulli's |grad phi1|^2) and the pressure's
+                    // d/dy at 0.
+                    let (u, v, up) = self.orbit(i, cv, sin(theta), level);
+                    fx += u;
+                    fz += v;
+                    fw += up;
+                    tilt += ((self.amp[i] * self.lift[i] * self.k[i]) / self.coth[i]) * cv;
                 }
             }
             out[0] = px;
@@ -373,6 +516,25 @@ impl Sea {
         out[11] = h2;
         out[12] = if mode == SURFACE { dx2 } else { 0.0 };
         out[13] = if mode == SURFACE { dz2 } else { 0.0 };
+        if mode == SURFACE || pressure {
+            let ([ux2, uz2, w2, rate], more) = unsafe { self.flow_at(c, s, if pressure { level } else { 0.0 }) };
+            work.pairs += pairs;
+            work.lanes += more;
+            if pressure {
+                out[14] = rate;
+                out[15] = fx;
+                out[16] = fz;
+                out[17] = fw;
+                out[18] = tilt;
+            } else {
+                out[14] = ux2;
+                out[15] = uz2;
+                out[16] = w2;
+                out[17] = zx;
+                out[18] = zz;
+                out[19] = zw;
+            }
+        }
     }
 }
 
@@ -409,6 +571,10 @@ unsafe extern "C" fn sea_surface_thread_phase(job: &Job, stage: u32, part: usize
         lift: row(7),
         plus,
         minus: Row(unsafe { plus.0.add(size) }),
+        sum_potential: Row(unsafe { plus.0.add(2 * size) }),
+        difference_potential: Row(unsafe { plus.0.add(3 * size) }),
+        sum_image: Row(unsafe { plus.0.add(4 * size) }),
+        difference_image: Row(unsafe { plus.0.add(5 * size) }),
     };
     let c = Row(unsafe { job.scratch.add(2 * b * part) });
     let s = Row(unsafe { c.0.add(b) });

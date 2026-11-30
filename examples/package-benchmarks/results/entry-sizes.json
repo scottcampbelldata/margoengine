@@ -20403,14 +20403,14 @@
       "brotli": 1712
     },
     "packages/physics/dist/sea-surface-kernel.wasm": {
-      "raw": 8087,
-      "gzip": 3286,
-      "brotli": 3016
+      "raw": 12656,
+      "gzip": 4702,
+      "brotli": 4238
     },
     "packages/physics/dist/sea-surface-kernel-shared.wasm": {
-      "raw": 8087,
-      "gzip": 3286,
-      "brotli": 3016
+      "raw": 12656,
+      "gzip": 4702,
+      "brotli": 4237
     },
     "packages/physics/dist/wave-transport-kernel.wasm": {
       "raw": 4150,

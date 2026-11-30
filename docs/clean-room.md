@@ -13908,6 +13908,28 @@ exercise the same public bake as imported and procedural hulls.
   a place's sum, so no reduction crosses a thread. The lanes are the fixed-width SIMD of the WebAssembly Core
   Specification 2.0 (W3C, 2024, https://www.w3.org/TR/wasm-core-2/), whose f64x2 add and multiply are IEEE 754 per lane
   with no fused multiply-add, so a lane rounds as a scalar does. No other engine's code was read.
+- The second-order flow (`SpectralSea` `order: 2` velocity, pressure and drawn bound waves, 2026-11-29, P10 point 1
+  third piece and point 6 piece 2, `tests/sea-order2-flow.test.js`): the pair potential is derived here, not taken from
+  a paper's formula, from the second-order free-surface condition g phi2_z + phi2_tt = -d/dt |grad phi1|^2 - eta1
+  d/dz(g phi1_z + phi1_tt) at z = 0 of J. N. Sharma and R. G. Dean (1981, cited above) and J. F. Dalzell (1999, cited
+  above), solved pair by pair over a flat bottom. It is checked against three closed forms read in their papers or text:
+  Stokes's second-order potential and pressure in R. G. Dean and R. A. Dalrymple, "Water Wave Mechanics for Engineers
+  and Scientists", World Scientific, 1991, ch. 11 (https://doi.org/10.1142/1232), with the Bernoulli constant that keeps
+  the mean level the still water's; the deep difference potential of M. S. Longuet-Higgins and R. W. Stewart, "Changes in
+  the form of short gravity waves on long waves and tidal currents", Journal of Fluid Mechanics 8(4), 565-583, 1960
+  (https://doi.org/10.1017/S0022112060000803); and the dynamic surface condition itself, whose residual must fall as the
+  cube of the amplitude. Above the still level the first-order terms take their Taylor step about z = 0, the consistent
+  second-order continuation (the perturbation expansion of the surface conditions in Sharma and Dean; compared in
+  J. D. Wheeler, "Method for calculating forces produced by irregular waves", Journal of Petroleum Technology 22(3),
+  359-367, 1970, https://doi.org/10.2118/2712-PA, and its stretching alternatives, which are not second-order
+  consistent). The loads a hull takes follow from its pressure integral over the wetted surface, the near-field method of
+  J. A. Pinkster, "Low frequency second order wave exciting forces on floating structures", doctoral thesis, Delft
+  University of Technology, 1980 (https://repository.tudelft.nl/record/uuid:d6d42e9c-c349-47e5-8d63-5c6454196b04), whose
+  incident-wave terms (Bernoulli's quadratic, the second-order potential, the relative elevation at the waterline) this
+  covers; its diffraction terms, and the far-field drift of M. Maruo, "The drift of a body floating on waves", Journal of
+  Ship Research 4, 1-10, 1960, need the body's scattered waves and are not the sea's. The bound waves a renderer draws are
+  the pair table's own terms, each a sinusoid at k_i +- k_j, chosen largest first by a heap (no other source). No other
+  engine's or library's code was read.
 
 ### The world's region allocator (`Arena` in `@margoengine/physics/world`, 2026-11-26)
 

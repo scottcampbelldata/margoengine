@@ -470,16 +470,23 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   scatter, or no farther off than Forristall's (2000) second-order crest model, which reads them 3 to 8 % high
   (`tests/sea-measured.test.js`); and `choppiness` (0 to 1) moves the surface's particles along their orbits with a
   query for the particle over a place (`tests/sea-choppy.test.js`: Gerstner's trochoid with Stokes's second harmonic,
-  the particle's velocity, the moved surface's normal). Open for point 1: second-order velocity and dynamic pressure
-  (and the drift force) and drawing an order-2 sea's bound waves, which wait for point 6's native pair sum (the reason is
-  in `docs/limits.md`, "Sea surface").
+  the particle's velocity, the moved surface's normal). Third piece (2026-11-29, with point 6's second): met. The bound
+  potential (derived from Sharma and Dean's free-surface condition) adds to the water's velocity, the surface velocity and
+  the pressure, with Bernoulli's -rho |grad phi1|^2 / 2 and its constant, consistent to second order up to the crest
+  (`tests/sea-order2-flow.test.js`: Stokes's second order over a bottom and Longuet-Higgins and Stewart's (1960) deep
+  difference potential to 1e-12, the pressure at the second-order surface 0 to third order in any directions and depth),
+  so a hull's pressure integral carries the incident waves' second-order loads, their mean drift and slow drift included
+  (a submerged box's mean lift is the closed form to 1e-9); `waveComponents` writes the strongest bound waves into the
+  room a renderer gives (all of them reproduce `elevation` to f32; Water's 896 hold 34 to 40 % of a storm sea's bound
+  variance, `docs/limits.md`). The drift a body's own scattered waves make is the hull's, not the sea's.
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript
   sea's bits on every query (the pair sum's two running sums are now the TypeScript order too). `sampleMany` splits a
   batch of places among 1, 2 or 4 participants; `readNativeWork()` counts places, wave terms, pair terms and lane terms
-  (`tests/sea-native.test.js`, near the cell and 1e8 m out in it). Open for point 6: the second-order velocity, dynamic
-  pressure and drift force on this path, which close point 1.
+  (`tests/sea-native.test.js`, near the cell and 1e8 m out in it). Second piece (2026-11-29): met. The bound potential's
+  velocity and -d phi2 / dt run natively with the TypeScript bits on every query (an exponential a pair below the still
+  level, a lane each, the rest two pairs to an f64x2 lane), and the work counts count both pair sums.
 - **Point 7, directable for film (2026-11-29, Claude laptop):** met. A seed picks the sea, `waveHit` of the loads places
   a NewWave, and `SpectralSea` `look` (or `setLook` live) steers the look: `steepness` scales every height at its length
   and `swell` mixes a share of the variance into a long-crested JONSWAP band (cos^(2s) spread), the height kept and every

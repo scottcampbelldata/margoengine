@@ -11,7 +11,7 @@ const CONTROL = 96;
 const WORK = 128;
 const WORK_WORDS = 4;
 /** Numbers of a point's answer, and the points one batch call stages. */
-export const SEA_OUT = 14;
+export const SEA_OUT = 20;
 export const SEA_BATCH = 4096;
 
 /** Work by one native participant in the last accepted call: points, linear wave terms, pair terms and lane terms. */
@@ -173,7 +173,7 @@ export async function loadSeaKernel({
   let pairsAt = wavesAt,
     scratchAt = wavesAt,
     staged = false;
-  const need = (waves: number, bound: number) => wavesAt + 8 * (8 * waves + bound * (bound + 1) + 2 * bound * threads);
+  const need = (waves: number, bound: number) => wavesAt + 8 * (8 * waves + 3 * bound * (bound + 1) + 2 * bound * threads);
   const kernel: SeaKernel = {
     reserve(waves, bound) {
       const bytes = need(waves, bound),
@@ -196,8 +196,8 @@ export async function loadSeaKernel({
       for (const [r, row] of rows.entries()) numbers.set(row.subarray(0, n), wavesAt / 8 + r * n);
       pairsAt = wavesAt + 64 * n;
       const size = (b * (b + 1)) / 2;
-      numbers.set(state.pairs.subarray(0, 2 * size), pairsAt / 8);
-      scratchAt = pairsAt + 16 * size;
+      numbers.set(state.pairs.subarray(0, 6 * size), pairsAt / 8);
+      scratchAt = pairsAt + 48 * size;
       const job = JOB / 8;
       numbers[job] = 0;
       numbers[job + 1] = state.chop;
