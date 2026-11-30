@@ -19390,6 +19390,24 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: the dawn preset lit a wall facing its sun blue, below the warmth the day-presets check holds (KB-SKY-DAWNFLOOR1, sky)
+
+- **Repro (before):** `node packages/sky/test/night-check.mjs day-presets` on main from 0bedd1500d: "dawn warmer than
+  noon" fails, the dawn wall's red over blue 1.21 against twice noon's 0.83 (1.66); the golden-hour and dawn undersides
+  read 0.39 and 0.71 of their ground, above the 0.35 the same check holds.
+- **Cause:** the day presets' diffuse floors (`lighting.ambient.day`, a per-channel max under the sky's own light) were
+  Margo design values set while the low sun's Preetham sky was about five times too bright. 91022bd978
+  (KB-SKY-BRUNETONAEROSOL1) made the dawn sun's beam through measured haze almost nothing (0.00147 of intensity 5), so
+  the dawn wall is lit by the sky; 0bedd1500d (KB-SKY-LOWSUNLEVEL1) then brought that sky down to USNO's measured
+  level, and dawn's blue floor of 0.065 stood 3.6 times above all the measured light on level ground (1,234 lux, 0.018
+  at intensity 5), so it replaced the sky's blue on the wall and its light under a ceiling. Bisected on the GPU check:
+  4.48 before 91022bd978, 1.77 at it (passing), 1.21 at 0bedd1500d.
+- **Fix:** golden hour's and dawn's floors keep their tints at about half the KB-SKY-FLOOR1 bound, a fifth of the
+  measured light on level ground (`groundIlluminance`): [0.006, 0.005, 0.0045] and [0.0012, 0.0014, 0.0022]. The check
+  reads dawn 1.73, golden hour 2.30, undersides 0.20 and 0.22; the scenes check's dawn meter moved 4.17 to 4.25 and is
+  stored. The 1.66 bound is unchanged. Regression: `packages/sky/test/day-presets.test.js` ("KB-SKY-DAWNFLOOR1: every
+  preset floor stays under a fifth of the measured light on level ground"), which fails on the old floors.
+
 ### Fixed 2026-11-30: ShipSplash threw no spray where a sea struck a hull's side (KB-WATER-SIDESPRAY1, water)
 
 - **Repro (before):** the Fitzgerald film's fz006 (alongside, 7 m seas on her quarter): spray only at her stem, none
