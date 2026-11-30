@@ -344,6 +344,14 @@ export interface FlameOptions extends FlameRampOptions {
    */
   slope?: readonly [number, number];
   /**
+   * The ground's height over the `slope` plane, metres, at {@link FLAME_RELIEF} x {@link FLAME_RELIEF} points evenly
+   * over the footprint (row by row along its z axis, each row along its x axis, the first and last points on its edges),
+   * each within 1,000 m: the flame stands on the ground between them (bilinear) instead of on the plane, so a long
+   * stretch over a rise or a hollow is neither buried in the rise nor floating over the hollow, and its glow and lights
+   * follow it (KB-VFX-FLAMELOOK1). Read every frame. Default none (the plane).
+   */
+  relief?: ArrayLike<number>;
+  /**
    * The light the flame throws into the air and onto the ground around it, as a multiple of the physical, 0 to 8: the
    * smoky air within `glowRadius` flame lengths glows with the light it scatters (Sun et al. 2005), and the ground plane
    * (`slope`) is lit by it. Without `depth`, surfaces standing in that light (trees) take the light of the ground
@@ -420,7 +428,31 @@ export interface FlameOptions extends FlameRampOptions {
 }
 
 const clamp01 = (v: number): number => Math.min(Math.max(v, 0), 1);
-const UNIFORM_FLOATS = 48 + TABLE * 4 + 16;
+/** Points a side of a flame's `relief` grid over its footprint (8: 64 heights, two to three flame lengths apart at most on a front's longest stretches). */
+export const FLAME_RELIEF = 8;
+/** Throws unless `relief` is {@link FLAME_RELIEF} squared finite heights within 1,000 m. */
+function checkRelief(relief: ArrayLike<number>): void {
+  if (relief === null || typeof relief !== 'object' || relief.length !== FLAME_RELIEF * FLAME_RELIEF)
+    throw new RangeError(`Flame relief must hold ${FLAME_RELIEF * FLAME_RELIEF} heights (${FLAME_RELIEF} x ${FLAME_RELIEF} over the footprint)`);
+  for (let i = 0; i < relief.length; i++) rampIn(relief[i]!, 'relief', -1000, 1000);
+}
+/**
+ * The ground's height over a flame's plane at a point of its footprint, `(u, v)` each -1 to 1 across it (clamped
+ * outside): bilinear between the `relief` grid's points, as the shader reads it. 0 without a relief.
+ */
+export function flameReliefAt(relief: ArrayLike<number> | undefined, u: number, v: number): number {
+  if (!relief) return 0;
+  const n = FLAME_RELIEF - 1,
+    fu = Math.min(Math.max((u * 0.5 + 0.5) * n, 0), n),
+    fv = Math.min(Math.max((v * 0.5 + 0.5) * n, 0), n),
+    i = Math.min(Math.floor(fu), n - 1),
+    j = Math.min(Math.floor(fv), n - 1),
+    a = fu - i,
+    b = fv - j,
+    at = (x: number, z: number) => relief[z * FLAME_RELIEF + x]!;
+  return (1 - b) * ((1 - a) * at(i, j) + a * at(i + 1, j)) + b * ((1 - a) * at(i, j + 1) + a * at(i + 1, j + 1));
+}
+const UNIFORM_FLOATS = 48 + TABLE * 4 + 16 + 4 + FLAME_RELIEF * FLAME_RELIEF;
 /** Where the extra vec4 starts: x the frame's dither shift, y the crown spacing, z the glow radius (m), w the glow sources. */
 const EXTRA = 48 + TABLE * 4;
 /** The ground vec4: x, z slope in the footprint's axes, z the ground albedo, w the haze. */
@@ -429,6 +461,10 @@ const GROUND = EXTRA + 4;
 const GLOW = EXTRA + 8;
 /** The outer (glow) box vec4: x its margin past the footprint, y its top, z, w the world slope. */
 const OUTER = EXTRA + 12;
+/** The relief vec4: x, y the lowest and highest ground over the plane, z, w the footprint's half sizes the grid spans. */
+const RELIEF_SPAN = EXTRA + 16;
+/** The relief grid's heights, {@link FLAME_RELIEF} squared, four to a vec4. */
+const RELIEF = EXTRA + 20;
 /** The flame pipelines of each device, by target format, depth format, samples, fog and depth. */
 const PIPELINES = new WeakMap<GPUDevice, Map<string, GPURenderPipeline[]>>();
 let nextId = 0;
@@ -562,7 +598,7 @@ export function watchFlameCoverage(engine: EngineKernel): FlameCoverage {
 // the ray at it. The depth pass takes no clip: it writes the very depth a `depth()` option may hand back, which WebGPU
 // refuses to sample in the same pass (KB-SCENES-TUNNELGPU1), and its depth test keeps what stands in front.
 const shader = (samples: number, fogged: boolean, encode: boolean, depth: boolean, clip = depth): string => /* wgsl */ `
-struct F {camera:mat4x4f,eye:vec4f,base:vec4f,shape:vec4f,turn:vec4f,motion:vec4f,look:vec4f,box:vec4f,forward:vec4f,ramp:array<vec4f,${TABLE}>,extra:vec4f,ground:vec4f,glow:vec4f,outer:vec4f}
+struct F {camera:mat4x4f,eye:vec4f,base:vec4f,shape:vec4f,turn:vec4f,motion:vec4f,look:vec4f,box:vec4f,forward:vec4f,ramp:array<vec4f,${TABLE}>,extra:vec4f,ground:vec4f,glow:vec4f,outer:vec4f,relief:vec4f,grid:array<vec4f,${(FLAME_RELIEF * FLAME_RELIEF) / 4}>}
 @group(0) @binding(0) var<uniform> u:F;
 ${fogged ? fogWgsl(0, 5) : ''}
 ${clip ? softDepthWgsl(samples) : ''}
@@ -579,11 +615,28 @@ fn toLocal(v:vec3f)->vec3f {
   r.y-=u.ground.x*r.x+u.ground.y*r.z;
   return vec3f(r.x-u.shape.z*r.y,r.y,r.z-u.shape.w*r.y);
 }
+// The ground over the plane at a footprint point (x, z metres in its axes): bilinear between the relief grid's points,
+// clamped at the footprint's edges (KB-VFX-FLAMELOOK1). 0 without a relief (its heights are 0).
+fn cell(i:u32,j:u32)->f32 {let k=j*${FLAME_RELIEF}u+i;return u.grid[k>>2u][k&3u];}
+fn reliefAt(x:f32,z:f32)->f32 {
+  let n=${FLAME_RELIEF - 1}.0;
+  let fu=clamp((x/max(u.relief.z,1e-6)*0.5+0.5)*n,0.0,n);let fv=clamp((z/max(u.relief.w,1e-6)*0.5+0.5)*n,0.0,n);
+  let i=min(u32(fu),${FLAME_RELIEF - 2}u);let j=min(u32(fv),${FLAME_RELIEF - 2}u);let a=fu-f32(i);let b=fv-f32(j);
+  return mix(mix(cell(i,j),cell(i+1u,j),a),mix(cell(i,j+1u),cell(i+1u,j+1u),a),b);
+}
+// A local point (over the plane, before the lean) as a point over the ground: the flame zone stands on the ground the
+// relief describes, not on the plane, so it is neither buried in a rise nor floating over a hollow. Its height over
+// the ground is a terrain-following coordinate (Phillips 1957; Gal-Chen and Somerville 1975).
+fn overGround(q:vec3f)->vec3f {let g=reliefAt(q.x+u.shape.z*q.y,q.z+u.shape.w*q.y);return vec3f(q.x+u.shape.z*g,q.y-g,q.z+u.shape.w*g);}
+// How far the relief moves the zone sideways through the lean: the boxes grow by it.
+fn reliefPad()->f32 {return max(abs(u.shape.z),abs(u.shape.w))*max(abs(u.relief.x),abs(u.relief.y));}
 fn corner(v:u32,margin:f32,top:f32)->Out {
   var corners=array<u32,36>(0u,2u,1u,1u,2u,3u,4u,5u,6u,5u,7u,6u,0u,1u,4u,1u,5u,4u,2u,6u,3u,3u,6u,7u,0u,4u,2u,2u,4u,6u,1u,3u,5u,3u,7u,5u);
   let k=corners[v];
   let c=vec3f(f32(k&1u),f32((k>>1u)&1u),f32((k>>2u)&1u));
-  let w=toWorld(vec3f((c.x*2.0-1.0)*(u.shape.x+margin),mix(u.box.z,top,c.y),(c.z*2.0-1.0)*(u.shape.y+margin)));
+  // The box reaches from below the lowest ground to over the highest.
+  let pad=margin+reliefPad();
+  let w=toWorld(vec3f((c.x*2.0-1.0)*(u.shape.x+pad),mix(u.box.z+u.relief.x,top+u.relief.y,c.y),(c.z*2.0-1.0)*(u.shape.y+pad)));
   var o:Out;o.clip=u.camera*vec4f(w,1.0);o.world=w;return o;
 }
 // The flame's box, and the larger box of its glow.
@@ -665,8 +718,8 @@ fn rayOf(i:Out,margin:f32,top:f32,glow:bool)->Ray {
   var r:Ray;
   let ray=i.world-u.eye.xyz;let along=length(ray);r.rd=ray/along;
   r.o=toLocal(u.eye.xyz-u.base.xyz);r.d=toLocal(r.rd);
-  let m=vec2f(u.shape.x,u.shape.y)+margin;
-  let box=boxHit(r.o,r.d,vec3f(-m.x,u.box.z,-m.y),vec3f(m.x,top,m.y));
+  let m=vec2f(u.shape.x,u.shape.y)+margin+reliefPad();
+  let box=boxHit(r.o,r.d,vec3f(-m.x,u.box.z+u.relief.x,-m.y),vec3f(m.x,top+u.relief.y,m.y));
   let enter=box.x;let leave=box.y;
   // One fragment marches per pixel: the far face with the scene depth, the near face (depth-tested) without; the glow
   // also takes the far face when the camera stands inside its box (its depth is then the camera's, which passes).
@@ -677,7 +730,12 @@ fn rayOf(i:Out,margin:f32,top:f32,glow:bool)->Ray {
   // fire; a crown fire's position is the canopy's base, so its ground lies 0.3 flame lengths below the box's bottom.
   var ground=-1.0;
   let floor=select(0.0,u.box.z+0.16*u.base.w,u.extra.y>0.0);
-  if(r.d.y<0.0){let tg=(floor-r.o.y)/r.d.y;if(tg>max(enter,0.0)&&tg<end){end=tg;ground=tg;}}
+  // Over a relief the ground is found by fixed-point steps from the plane's hit: the ray's height at the ground's.
+  if(r.d.y<0.0){
+    var tg=(floor-r.o.y)/r.d.y;
+    for(var k=0;k<4;k++){let p=r.o+r.d*tg;tg=(floor+reliefAt(p.x+u.shape.z*p.y,p.z+u.shape.w*p.y)-r.o.y)/r.d.y;}
+    if(tg>max(enter,0.0)&&tg<end){end=tg;ground=tg;}
+  }
   r.span=vec4f(max(enter,0.0),end,ground,select(0.0,1.0,mine&&end>max(enter,0.0)));
   return r;
 }
@@ -697,13 +755,13 @@ fn march(o:vec3f,d:vec3f,t0:f32,t1:f32,pixel:vec2f,stopAt:f32)->March {
   var last=t;var entered=false;
   for(var n=0;n<${MAX_STEPS};n++){
     if(t>t1){break;}
-    var z=zone(o+d*t);
+    var z=zone(overGround(o+d*t));
     // The first sample inside the flame: bisect back to the luminous surface, so where a ray meets the flame (and the
     // samples after it) does not hang on the dither, which drew a hatch over grazing views.
     if(z.x>0.0&&!entered){
       entered=true;var a0=last;var b0=t;
-      for(var r=0;r<5;r++){let mid=0.5*(a0+b0);if(zone(o+d*mid).x>0.0){b0=mid;}else{a0=mid;}}
-      t=b0;z=zone(o+d*t);
+      for(var r=0;r<5;r++){let mid=0.5*(a0+b0);if(zone(overGround(o+d*mid)).x>0.0){b0=mid;}else{a0=mid;}}
+      t=b0;z=zone(overGround(o+d*t));
     }
     last=t;
     if(z.x>0.0){
@@ -727,11 +785,18 @@ fn glowAt(e:vec3f,rd:vec3f,ta:f32,tb:f32,tg:f32)->vec3f {
   if(n<=0||tb<=ta){return vec3f(0.0);}
   let L=u.base.w;let R=u.extra.z;let a2=0.0625*L*L;let kR=1.0/(R*R+a2);
   let long=u.shape.x>=u.shape.y;let span=1.6*max(u.shape.x,u.shape.y);
-  let normal=normalize(vec3f(-u.outer.z,1.0,-u.outer.w));
+  var normal=normalize(vec3f(-u.outer.z,1.0,-u.outer.w));
+  // The lit ground's normal takes the relief's slope there, turned from the footprint's axes to the world's.
+  if(tg>0.0){
+    let q=toLocal(e+rd*tg-u.base.xyz);let px=q.x+u.shape.z*q.y;let pz=q.z+u.shape.w*q.y;
+    let hx=u.relief.z/${FLAME_RELIEF - 1}.0+1e-3;let hz=u.relief.w/${FLAME_RELIEF - 1}.0+1e-3;
+    let du=(reliefAt(px+hx,pz)-reliefAt(px-hx,pz))/(2.0*hx);let dv=(reliefAt(px,pz+hz)-reliefAt(px,pz-hz))/(2.0*hz);
+    normal=normalize(vec3f(-(u.outer.z+du*u.turn.x+dv*u.turn.y),1.0,-(u.outer.w-du*u.turn.y+dv*u.turn.x)));
+  }
   var air=0.0;var lit=0.0;
   for(var k=0;k<n;k++){
     let a=select(0.0,(f32(k)/f32(max(n-1,1))-0.5)*span,n>1);
-    let s=toWorld(select(vec3f(0.0,u.glow.w,a),vec3f(a,u.glow.w,0.0),long));
+    let s=toWorld(select(vec3f(0.0,u.glow.w+reliefAt(0.0,a),a),vec3f(a,u.glow.w+reliefAt(a,0.0),0.0),long));
     let es=s-e;let tc=dot(es,rd);let h2=max(dot(es,es)-tc*tc,0.0);
     let c2=R*R-h2;
     if(c2>0.0){
@@ -904,6 +969,7 @@ export class Flame implements EnginePlugin {
       rampIn(o.slope[0], 'slope x', -10, 10);
       rampIn(o.slope[1], 'slope z', -10, 10);
     }
+    if (o.relief !== undefined) checkRelief(o.relief);
     rampIn(o.glow ?? 1, 'glow', 0, 8);
     if (o.castShadow !== undefined && typeof o.castShadow !== 'boolean')
       throw new TypeError('Flame castShadow must be true or false; pass a boolean');
@@ -1156,6 +1222,20 @@ export class Flame implements EnginePlugin {
     u[41] = BOX_TOP * L;
     u[42] = (o.crowns ? -0.46 : -0.16) * L;
     u[43] = length > 0 ? EXTINCTION : 0;
+    // The ground under the footprint over the plane: its range sizes the boxes, its grid the shader reads.
+    const relief = o.relief;
+    let lo = 0,
+      hi = 0;
+    for (let i = 0; i < FLAME_RELIEF * FLAME_RELIEF; i++) {
+      const g = relief ? relief[i]! : 0;
+      u[RELIEF + i] = g;
+      lo = Math.min(lo, g);
+      hi = Math.max(hi, g);
+    }
+    u[RELIEF_SPAN] = lo;
+    u[RELIEF_SPAN + 1] = hi;
+    u[RELIEF_SPAN + 2] = fp[0] / 2;
+    u[RELIEF_SPAN + 3] = fp[1] / 2;
     // The dither's shift follows the flame's clock (a 240 Hz count, wrapped so float32 keeps it exact): each new frame
     // or motion-blur sub-frame moves it, and a frame drawn again at the same time draws the same picture.
     u[EXTRA] = Math.floor(this.clock * 240) % 4096;
@@ -1255,7 +1335,7 @@ export class Flame implements EnginePlugin {
         ),
         p = light.position as unknown as number[];
       p[0] = o.position[0] + c * lx + s * lz;
-      p[1] = o.position[1] + 0.35 * L;
+      p[1] = o.position[1] + 0.35 * L + flameReliefAt(o.relief, lx / Math.max(fp[0] / 2, 1e-6), lz / Math.max(fp[1] / 2, 1e-6));
       p[2] = o.position[2] - s * lx + c * lz;
       light.range = 30 * L;
       light.radius = 0.25 * Math.min(L, Math.max(fp[0], fp[1]) / n + 0.2 * L);

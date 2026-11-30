@@ -1248,7 +1248,10 @@ tapering column that starts down in its crown and tops out at 0.6 to 1.4 flame l
 half times the stand height, Van Wagner 1977, Alexander and Cruz 2011), so the foot and crest are ragged.
 The flame is hottest low down, over the burning fuel (Butler et al. 2004), and along a line of fire its tips rise and fall
 as separate tongues 0.7 to 1.3 times the mean length (Albini 1981). `slope` (`[dy/dx, dy/dz]`) stands it on the ground's
-plane, so a line across a hillside is not cut by the slope. It lights the air and the ground around it with no light
+plane, so a line across a hillside is not cut by the slope, and `relief` (`FLAME_RELIEF` squared, 8 x 8, heights of the
+ground over that plane evenly over the footprint, row by row along its z axis) stands it on the ground between them, so a
+long stretch over a rise or a hollow is neither buried nor floating; `flameReliefAt(relief, u, v)` reads it the way the
+shader does. It lights the air and the ground around it with no light
 setup: the light it scatters in the haze (`haze`, per metre, default 0.0005; a `FireFront` gives its flames 0.003) is
 Sun et al. 2005's closed form for a point source, and the ground plane within `glowRadius` (3) flame lengths takes its
 light at `groundAlbedo` (0.15; 0 with `lights`, whose point lights light the scene); `glow` scales both, 0 turns
@@ -1267,7 +1270,7 @@ in a `PostStack` bends the light through it, and `() => front.flameVolumes` does
 import {Engine} from 'margoengine/core';
 import {Clustered} from 'margoengine/clustered';
 import {LightGroups} from 'margoengine/clustered/groups';
-import {Flame, byramFlameLength, flameCoreRadiance, flameLuminousFlux} from 'margoengine/vfx/flame';
+import {Flame, FLAME_RELIEF, byramFlameLength, flameCoreRadiance, flameLuminousFlux, flameReliefAt} from 'margoengine/vfx/flame';
 import {FLAME_LOOKS, applyFlameSettings} from 'margoengine/vfx/settings';
 
 const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
@@ -1278,6 +1281,9 @@ const house = Flame.attach(engine, {position: [0, 3, 0], heat: 20e6, footprint: 
 const crown = Flame.attach(engine, {position: [40, 0, 0], intensity: 10000, footprint: [30, 4], crowns: 8, lights});
 // A line of fire across a 30 percent hillside in smoky air: it stands on the slope and lights the haze around it.
 const line = Flame.attach(engine, {position: [0, 0, 60], length: 6, footprint: [40, 4], slope: [0.3, 0], haze: 0.003});
+// Over a swell: the ground rises 2 m over that plane in the middle of the line and the flames follow it.
+line.options.relief = Array.from({length: FLAME_RELIEF ** 2}, (_, k) => 2 * Math.sin((Math.PI * (k % FLAME_RELIEF)) / (FLAME_RELIEF - 1)));
+console.log(flameReliefAt(line.options.relief, 0, 0).toFixed(2)); // 1.95: 2 m at the middle, between grid points
 applyFlameSettings(house, {...FLAME_LOOKS.animatedFeature, 'flames.core': 2400, 'flames.tongues': 0.8});
 house.options.footprint = [8, 6]; // it spreads; the same uniform, rewritten in place
 console.log(byramFlameLength(10000).toFixed(1), house.puffing.toFixed(2)); // 5.4 0.54
@@ -1333,7 +1339,8 @@ console.log(coverage.texture?.format); // 'r8unorm'
   building's heat over its vent (`structureVent`, 0.1 of the floor). `flame: {lights}` lights the land, smoke and
   buildings from every volume (a bare `Clustered` is shared through a `LightGroups`). They are a fixed pool: the volumes
   move between stretches and no GPU object is made as the fire spreads. `front.flames()` lists what is drawn, with the
-  ground's `slope` across each stretch, which the volume stands on. Each front volume throws embers (`flameEmbers`,
+  ground's `slope` across each stretch, which the volume stands on, and gives each front volume the ground's `relief`
+  over that plane under its footprint, so it stands on the ground itself. Each front volume throws embers (`flameEmbers`,
   default true; `front.flameEmbers` lists the effects): the hearth kit's embers scaled to a 20 m flame, born over the
   footprint a third of the flame up, their rate and launch speed growing as sqrt(L / 20) (embers loft with the plume,
   Sardoy et al. 2007), carried ahead of the front by the open wind; the ember rows of `FLAME_SETTINGS` scale them.

@@ -99,6 +99,7 @@ interface FlameOptions extends FlameRampOptions {
     yaw?: number;
     wind?: VFXWind;
     slope?: readonly [number, number];
+    relief?: ArrayLike<number>;
     glow?: number;
     haze?: number;
     groundAlbedo?: number;

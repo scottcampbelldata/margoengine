@@ -12136,6 +12136,13 @@ Added 2026-11-17 (KB-FLAME-FRONTEMBERS1, the front flames' look against USFS pho
   flame, over the burning fuel.
 - F. A. Albini, "A model for the wind-blown flame from a line fire", Combustion and Flame 43, 155-174, 1981. Used: a
   line fire's flame stands on the fuel bed and its tips are separate tongues around the mean length.
+- N. A. Phillips, "A coordinate system having some special advantages for numerical forecasting", Journal of
+  Meteorology 14(2), 184-185, 1957, https://doi.org/10.1175/1520-0469(1957)014<0184:ACSHSA>2.0.CO;2; T. Gal-Chen and
+  R. C. J. Somerville, "On the use of a coordinate transformation for the solution of the Navier-Stokes equations",
+  Journal of Computational Physics 17(2), 209-228, 1975, https://doi.org/10.1016/0021-9991(75)90037-6. Used: a
+  terrain-following coordinate, height over the ground under a point instead of over one plane, so the flame zone
+  (`relief`, a bilinear grid of the ground over the slope plane across the footprint) stands on a rise and in a hollow
+  alike (KB-VFX-FLAMELOOK1, 2026-11-30).
 - N. Sardoy et al. 2007 (above, fire fronts). Used: embers loft with the plume, whose speeds go as sqrt(g L), so the
   launch speed of the front's embers grows as sqrt(L).
 - J. H. Lambert, Photometria, 1760. Used: the ground's irradiance from a point source, I cos / d^2, reflected as albedo / pi.

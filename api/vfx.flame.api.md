@@ -17,6 +17,8 @@ export const FLAME_PEAK = 1;
 
 export const FLAME_RADIANT_FRACTION = 0.3;
 
+export const FLAME_RELIEF = 8;
+
 export class Flame implements EnginePlugin {
     readonly name: string;
     readonly options: FlameOptions;
@@ -57,6 +59,7 @@ export interface FlameOptions extends FlameRampOptions {
     yaw?: number;
     wind?: VFXWind;
     slope?: readonly [number, number];
+    relief?: ArrayLike<number>;
     glow?: number;
     haze?: number;
     groundAlbedo?: number;
@@ -128,6 +131,8 @@ export function flameCoreRadiance(options: FlameRadianceOptions): number;
 export function flameLuminousFlux(heat: number, kelvin: number, radiantFraction?: number): number;
 
 export function flameRamp(options?: FlameRampOptions): FlameStop[];
+
+export function flameReliefAt(relief: ArrayLike<number> | undefined, u: number, v: number): number;
 
 export function heskestadFlameLength(heat: number, diameter: number): number;
 
