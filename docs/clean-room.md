@@ -13989,6 +13989,10 @@ exercise the same public bake as imported and procedural hulls.
   - J. Tessendorf, "Simulating Ocean Water", SIGGRAPH 2001 course notes: the Phillips spectrum A exp(-1 / (k L)^2) k^-4
     |k^ . w^|^2 with the exp(-k^2 l^2) cut, written as E(f, theta) = P k dk/df; its PM identity and peak derived here.
   - DNV-RP-C205 3.5.7.2 (moments of uncorrelated systems add) for `sumSpectra`.
+  - The rival table of P10 point 3 (docs/physics-parity-bar.md) was compiled from public docs, API pages, live example
+    GUIs and papers. Two of its rows (PlayCanvas water and three.js `Water2`) were first written from web-search
+    summaries that turned out to quote those projects' source files; both rows were rewritten on 2026-11-30 from
+    public docs and forum replies only, with those details removed, and no Margo code was written from them.
   The moments of each are checked against closed forms derived here (Gamma integrals, the incomplete gamma tails) and
   DNV-RP-C205's published PM periods T1 = 0.7718 Tp and Tz = 0.7104 Tp.
 - The native sea (`SpectralSea.load`, `sampleMany`, the sea-surface-kernel crate, 2026-11-29, P10 point 6 piece 1,

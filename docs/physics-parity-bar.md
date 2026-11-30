@@ -542,7 +542,7 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   | Normal-map input (waterNormals, bumpTexture) | T-W, T-WM, B-WM | met by procedural ripples (W `chop`); no texture input (not needed) |
   | Glitter / roughness at distance (LEAN) | WO | met: W Toksvig footprint + Cox-Munk lobe (`test/glitter.browser.mjs`) |
   | Subsurface scattering on crests | WO, B-OD SSS | met: `@margoengine/water/scatter` (W only; not FO: **water**) |
-  | Underwater, caustics | WP, PC fog | met: `water/underwater`, `water/caustics`, W fog |
+  | Underwater, caustics | WP, PC toon tutorial (under-water pass) | met: `water/underwater`, `water/caustics`, W fog |
   | Buoyancy | WP, B-OD, PC tutorial | met: `floating` + `seaSurface` (SEA-12 DONE) |
   | Height query on CPU | B-OD (readback), WP | met: SS/W/FO `sample` on CPU, no readback |
   | GPU readback | B-OD | met: FO `readFrame({signal})` |
