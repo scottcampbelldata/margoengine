@@ -232,3 +232,112 @@ function nearest(grid: Float32Array, missing: Uint8Array, width: number, height:
       }
   }
 }
+
+/** A layer's height and slope rule, as `Terrain`'s `TerrainLayer` takes it. */
+export interface GridLayerRule {
+  /** World Y range [min, max), min < max. */
+  height: readonly [number, number];
+  /** Slope range (1 - normal.y), 0 <= min < max <= 1. */
+  slope: readonly [number, number];
+}
+/** Options of {@link gridLayerWeights}. */
+export interface GridWeightOptions {
+  /** Texels across (x), an integer 2 to 65,536. */
+  width: number;
+  /** Texels down (z), an integer 2 to 65,536. */
+  height: number;
+  /** Row-major world heights, `width * height` finite numbers, row 0 at the minimum z, column 0 at the minimum x. */
+  heights: ArrayLike<number>;
+  /** Ground extent in world units along x and z, each above 0 to 100,000: the terrain's `size`. */
+  size: readonly [number, number];
+  /** The terrain's layers, 1 to 16, in order: the rules their weights come from. */
+  layers: readonly GridLayerRule[];
+}
+const smooth = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a))); // float division: weights are bytes
+  return t * t * (3 - 2 * t);
+};
+/**
+ * Painted layer weights for `Terrain` (`TerrainTextures.weights`) from a height grid and the layers' height and slope
+ * rules, so a terrain that needs painted weights (for `tint`, `patches` or rock `debris`) takes them from the survey its
+ * heights come from instead of one texel. Each texel weighs every layer by the rule the terrain's shader applies
+ * without weights: smoothstep in and out over 5 percent of the height range (at least 0.01) and over 0.05 of slope,
+ * the slope 1 - normal.y of the grid's central-difference normal (one-sided at the edges). The weights are scaled to
+ * sum to 255 (largest remainders take the rounding), and a texel no rule covers goes to layer 0, as the shader falls
+ * back to it. Returns `max(2, ceil(layers / 4))` row-major RGBA8 arrays of `width * height * 4` bytes, layer i in
+ * channel i % 4 of array i / 4, ready for `queue.writeTexture` into `rgba8unorm` textures of `width` x `height`.
+ * @example
+ * import { gridLayerWeights } from '@margoengine/terrain/height-grid';
+ * const heights = new Float32Array(64 * 64).map((_, k) => (k % 64) * 2); // a 63 degree ramp along x
+ * const [weights] = gridLayerWeights({
+ *   width: 64, height: 64, heights, size: [63, 63],
+ *   layers: [{ height: [-1e6, 1e6], slope: [0, 0.2] }, { height: [-1e6, 1e6], slope: [0.2, 1] }],
+ * });
+ * weights[4 * 2080 + 1]; // 255: the ramp is all layer 1 (rock)
+ * @throws RangeError for a grid size, a heights array of another length or a non-finite height, a size, or a layer
+ * count or rule out of range.
+ */
+export function gridLayerWeights(options: GridWeightOptions): Uint8Array[] {
+  const { width, height, heights, size, layers } = options;
+  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width > 65536 || height > 65536)
+    throw new RangeError('Invalid grid layer weights; width and height are integers from 2 to 65536.');
+  if (heights?.length !== width * height)
+    throw new RangeError(`Invalid grid layer weights; heights needs ${width * height} numbers, got ${heights?.length}.`);
+  if (size?.length !== 2 || !(size[0] > 0 && size[0] <= 100000 && size[1] > 0 && size[1] <= 100000))
+    throw new RangeError('Invalid grid layer weights; size is [x, z], each above 0 to 100000.');
+  if (!Array.isArray(layers) || layers.length < 1 || layers.length > 16)
+    throw new RangeError('Invalid grid layer weights; layers holds 1 to 16 rules.');
+  for (const l of layers)
+    if (
+      !(l?.height?.length === 2 && l.height[0] < l.height[1]) ||
+      !(l.slope?.length === 2 && l.slope[0] >= 0 && l.slope[0] < l.slope[1] && l.slope[1] <= 1)
+    )
+      throw new RangeError('Invalid grid layer weights; each rule has height [min, max) and slope 0 <= min < max <= 1.');
+  for (let k = 0; k < heights.length; k++)
+    if (!Number.isFinite(heights[k])) throw new RangeError('Invalid grid layer weights; every height must be finite.');
+  const n = layers.length,
+    out = Array.from({ length: Math.max(2, Math.ceil(n / 4)) }, () => new Uint8Array(width * height * 4)),
+    dx = size[0] / (width - 1), // float division: texel spacing
+    dz = size[1] / (height - 1), // float division
+    bands = layers.map((l) => Math.max(0.01, (l.height[1] - l.height[0]) * 0.05)),
+    w = new Float64Array(n),
+    bytes = new Int32Array(n),
+    order = Array.from({ length: n }, (_, i) => i);
+  for (let j = 0; j < height; j++)
+    for (let i = 0; i < width; i++) {
+      const k = j * width + i,
+        i0 = Math.max(0, i - 1),
+        i1 = Math.min(width - 1, i + 1),
+        j0 = Math.max(0, j - 1),
+        j1 = Math.min(height - 1, j + 1),
+        gx = (heights[j * width + i1] - heights[j * width + i0]) / ((i1 - i0) * dx), // float division: gradient
+        gz = (heights[j1 * width + i] - heights[j0 * width + i]) / ((j1 - j0) * dz), // float division
+        slope = 1 - 1 / Math.sqrt(1 + gx * gx + gz * gz), // float division: 1 - normal.y
+        y = heights[k];
+      let total = 0;
+      for (let l = 0; l < n; l++) {
+        const r = layers[l],
+          b = bands[l];
+        w[l] =
+          smooth(r.height[0] - b, r.height[0] + b, y) *
+          (1 - smooth(r.height[1] - b, r.height[1] + b, y)) *
+          smooth(r.slope[0] - 0.05, r.slope[0] + 0.05, slope) *
+          (1 - smooth(r.slope[1] - 0.05, r.slope[1] + 0.05, slope));
+        total += w[l];
+      }
+      if (!(total > 1e-5)) {
+        out[0][k * 4] = 255;
+        continue;
+      }
+      let left = 255;
+      for (let l = 0; l < n; l++) {
+        w[l] = (w[l] * 255) / total; // float division: share of 255
+        bytes[l] = Math.floor(w[l]);
+        left -= bytes[l];
+      }
+      order.sort((a, b) => w[b] - bytes[b] - (w[a] - bytes[a]) || a - b);
+      for (let m = 0; m < left; m++) bytes[order[m]]++;
+      for (let l = 0; l < n; l++) out[l >> 2][k * 4 + (l & 3)] = bytes[l];
+    }
+  return out;
+}

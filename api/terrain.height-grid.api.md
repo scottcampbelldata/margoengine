@@ -29,5 +29,20 @@ export interface GridHeightOptions {
     flipRows?: boolean;
 }
 
+export interface GridLayerRule {
+    height: readonly [number, number];
+    slope: readonly [number, number];
+}
+
+export interface GridWeightOptions {
+    width: number;
+    height: number;
+    heights: ArrayLike<number>;
+    size: readonly [number, number];
+    layers: readonly GridLayerRule[];
+}
+
 export function gridHeightField(options: GridHeightOptions): GridHeightField;
+
+export function gridLayerWeights(options: GridWeightOptions): Uint8Array[];
 ```

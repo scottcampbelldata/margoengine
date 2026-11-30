@@ -244,6 +244,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   gravelly sand, everywhere) and fades the survey's aerial colour in only from 570 to 965 m out, so the whole field
   stands on one tiled texture with no scrub, stones or tracks. Open: build the ground from the packages that place
   ground cover and wear (`@margoengine/biomes`, decals), not one layer.
+- **The weight map (2026-11-30):** `@margoengine/terrain/height-grid` gains `gridLayerWeights`, painted weights baked
+  from a height grid by the layers' height and slope rules (regression: `packages/terrain/test/grid-weights.test.js`).
+  The film now takes its weights from the Antelope Valley survey, gravelly sand on the floor and rocky ground past
+  about 14 to 20 degrees, with `patches` where they meet. Judged on the nine stills: the far butte flanks take the
+  rock layer, but the valley floor under the field is flat, so it stays one sand layer and the faults above remain.
+  Still open: scrub, stones and tyre tracks, from `@margoengine/biomes` scatter and decals.
 - **Traced, the tracker parts:** the slew drive, motor and boxes under the panels are the film's own box and cylinder
   primitives (`shop.box`, `shop.ring`), with no fasteners, labels or wear. Open: a modelled tracker drive from the
   asset library (Blender, CC0), loaded like the film's other models.
@@ -300,6 +306,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `detail` at 0 loses the regular pattern on the far slope (high-pass deviation of the slope 6.31 to 4.11 sRGB levels),
   so the detail texture repeats unfaded at that distance. Open in the terrain material that draws `detail`
   (`@margoengine/terrain` through `@margoengine/biomes`): fade or vary it with distance, with a regression test.
+- **Part fixed, the layer repeat (2026-11-30, KB-TREELINE-FARGRAIN1):** every terrain layer's colour now fades to its
+  mean as one 4 m repeat shrinks from 32 to 8 pixels across the view (`packages/terrain/test/far-fade.browser.mjs`:
+  5.42 to 0.33 at 6 pixels). On the re-rendered `trees` still the far slope's high-pass deviation (rows 250 to 450,
+  columns 800 to 1400, 3 px Gaussian) fell only from 6.4 to 5.6, against 2.8 with `detail` 0, and the streaks look
+  the same. Still open. Lead: the macro tone (`macro` 0.61 on rock, 0.42 on gravel) samples the same texture at 1/24 of
+  its scale with every octave, so at 1 to 3 km its 1.5 m and 0.4 m octaves draw as stretched scales. Next: one `trees`
+  probe with rock and gravel `macro` 0, then keep only the coarse octave in `terrainMacro` (a minimum mip) if that is it.
+- **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
+  approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
+  `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 

@@ -1,4 +1,5 @@
 import { Terrain } from '@margoengine/terrain';
+import { gridLayerWeights } from '@margoengine/terrain/height-grid';
 import { asset } from './environment-films.js';
 import { clamp, ramp } from './film.js';
 import { asset as libraryAsset } from './assets.js';
@@ -48,6 +49,18 @@ export async function loadSolarLandscape() {
     );
   }
 
+  // Ground layers from the survey's own slopes: gravelly sand on the valley floor, rocky ground on the buttes' flanks
+  // past about 14 to 20 degrees (slope 0.03 to 0.06), the overlap drawn as crisp patches.
+  const weightBytes = gridLayerWeights({
+    width: samples,
+    height: samples,
+    heights,
+    size: extent,
+    layers: [
+      { height: [-1e4, 1e4], slope: [0, 0.06] },
+      { height: [-1e4, 1e4], slope: [0.03, 1] },
+    ],
+  });
   const crop = canvas(2048);
   crop.drawImage(aerial, 0, 0, 2048, 2048);
   const tintData = crop.getImageData(0, 0, 2048, 2048);
@@ -80,7 +93,7 @@ export async function loadSolarLandscape() {
   const maps = (device) => {
     const heightmap = makeTexture(device, heights, [samples, samples], 'r32float');
     const tint = makeTexture(device, tintData.data, [2048, 2048], 'rgba8unorm-srgb');
-    const weight = makeTexture(device, new Uint8Array([255, 0, 0, 0]), [1, 1], 'rgba8unorm');
+    const weights = weightBytes.map((bytes) => makeTexture(device, bytes, [samples, samples], 'rgba8unorm'));
     const layers = device.createTexture({
       size: [512, 512, 4],
       mipLevelCount: 10,
@@ -98,7 +111,7 @@ export async function loadSolarLandscape() {
         );
       }
     }
-    return { heightmap, layers, tint, weights: [weight, weight] };
+    return { heightmap, layers, tint, weights };
   };
   return {
     sample,
@@ -111,6 +124,7 @@ export async function loadSolarLandscape() {
         levels: 9,
         cellSize: 1,
         clipmapAnchor: [0, 0],
+        patches: { size: 23, contrast: 0.6, warp: 0.65 },
         layers: Array.from({ length: 4 }, (_, i) => ({
           height: [-1000, 2500],
           slope: [0, 1],

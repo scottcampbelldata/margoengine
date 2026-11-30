@@ -470,6 +470,22 @@ engine.camera.position = [0, 1.7, -20];
 engine.camera.target = [0, 0, 0];
 ```
 
+## Far ground: the layer repeat fades to its mean
+
+Mips average a layer texture's neighbouring texels but keep its repeat, so where one repeat (4 m at `scale` 0.25)
+spans only a few pixels, distant ground draws its own tile every few pixels: a regular grain no real slope has. Every
+layer's colour therefore fades to the layer's mean (its 1-texel top mip) as a repeat shrinks across the view from 32
+pixels to 8, on both shaders (rules and painted weights), with no option to set. The pixel's narrow axis decides it,
+the detail the anisotropic sampler keeps across the view, so grazing ground near the eye keeps its texture. `macro`
+and `patches` are separate samples and still vary far ground. Seen straight down from 147 m, where a 4 m repeat spans 6
+pixels, the ground's luma deviation falls from 5.42 to 0.33 levels (`test/far-fade.browser.mjs`, RTX A6000).
+
+Sources: P. Norton, A. Rockwood and P. Skolmoski, "Clamping: A Method of Antialiasing Textured Surfaces by Bandwidth
+Limiting in Object Space", SIGGRAPH 1982 (a component fades to its mean once the footprint reaches its period); S.
+Lefebvre and F. Neyret, "Pattern Based Procedural Textures", I3D 2003, and I. Quilez, "Texture Repetition"
+(iquilezles.org) on repetition becoming visible; J. Andersson, "Terrain Rendering in Frostbite Using Procedural Shader
+Splatting", SIGGRAPH 2007 course (detail faded with distance). Our own code from those descriptions.
+
 ## Relief and far detail: `bump` and `macro`
 
 Past about 50 m a layer texture's mips average it to its mean colour, and the ground is lit by the vertex normal only,
@@ -1293,6 +1309,25 @@ const mesh = heightfield(ground, {size: [300, 300], resolution: 96});
 | `fill` | `'nearest'` | what a missing sample becomes: a number (world height), `'nearest'` valid texel over the eight neighbours, `'min'` or `'mean'` of the valid heights; a grid with no valid sample needs a number |
 | `registration` | `'point'` | `'point'`: texel (0, 0) at the corner and the last at `origin + size`, as `Terrain` and `TerrainQuery` read heights; `'area'`: texels are cells centred half a cell in (GeoTIFF PixelIsArea) |
 | `flipRows` | false | row 0 at the maximum z (a south-up grid) |
+
+`gridLayerWeights(options)` bakes the painted weights `Terrain` takes (`TerrainTextures.weights`, needed for `tint`,
+`patches` and rock `debris`) from the same grid, by height and slope rules like the layers': each texel weighs every
+rule as the terrain's shader does without weights (smoothstep over 5 percent of the height range and 0.05 of slope,
+the slope 1 - normal.y of the grid's central-difference normal), scaled to sum to 255; a texel no rule covers goes to
+layer 0. It returns `max(2, ceil(layers / 4))` row-major RGBA8 arrays of `width * height * 4` bytes, layer i in channel
+i % 4 of array i / 4. Options: `width`, `height`, `heights` (world heights, finite), `size` and `layers` (1 to 16
+`{height: [min, max], slope: [min, max]}` rules); `RangeError` outside.
+
+```ts
+import {gridLayerWeights} from 'margoengine/terrain/height-grid';
+const heights = new Float32Array(64 * 64).map((_, k) => (k % 64) * 2); // a 63 degree ramp along x
+const [weights] = gridLayerWeights({
+  width: 64, height: 64, heights, size: [63, 63],
+  layers: [{height: [-1e6, 1e6], slope: [0, 0.2]}, {height: [-1e6, 1e6], slope: [0.2, 1]}],
+});
+console.log(weights[4 * 2080 + 1]); // 255: the ramp is all layer 1 (rock)
+// device.queue.writeTexture({texture}, weights, {bytesPerRow: 64 * 4}, [64, 64]) into an rgba8unorm texture
+```
 
 Sources: bilinear interpolation, W. Press and others, Numerical Recipes, 3rd ed., 2007, section 3.6; no-data values,
 the GDAL raster data model (https://gdal.org/user/raster_data_model.html); PixelIsArea and PixelIsPoint, OGC GeoTIFF
