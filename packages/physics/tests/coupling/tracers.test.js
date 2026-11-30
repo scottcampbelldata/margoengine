@@ -44,10 +44,12 @@ test('SEA-15 real tail momentum returns through the water and carries a conserva
   const side = 2;
   const initialZ = -0.05;
   const setup = async (withWake) => {
-    const bed = bedSurface(
-      { columns: 1, rows: 1, width: side, depth: side, centre: [0, 0] },
-      [-depth, -depth, -depth, -depth],
-    );
+    const bed = bedSurface({ columns: 1, rows: 1, width: side, depth: side, centre: [0, 0] }, [
+      -depth,
+      -depth,
+      -depth,
+      -depth,
+    ]);
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 } });
     const hydro = new ShallowWaterSolver();
     const swimmer = await SwimSolver.load();
@@ -62,22 +64,24 @@ test('SEA-15 real tail momentum returns through the water and carries a conserva
     const flow = hydro.flow;
     world.add(swimmer, {
       flow,
-      bodies: [{
-        position: [-0.5, -0.25, -0.3],
-        velocity: [0, 0, 0.15],
-        mass: 8,
-        volume: 8 / density,
-        length: 0.5,
-        width: 0.12,
-        height: 0.12,
-        tail: { amplitude: 0.13, span: 0.22, wavelength: 0.75 },
-        frequency: 1.6,
-        wettedArea: 0,
-        formDragArea: 0,
-        crossflowDrag: [0, 0],
-        axialAddedMassRatio: 0,
-        steering: [0, 0, 1],
-      }],
+      bodies: [
+        {
+          position: [-0.5, -0.25, -0.3],
+          velocity: [0, 0, 0.15],
+          mass: 8,
+          volume: 8 / density,
+          length: 0.5,
+          width: 0.12,
+          height: 0.12,
+          tail: { amplitude: 0.13, span: 0.22, wavelength: 0.75 },
+          frequency: 1.6,
+          wettedArea: 0,
+          formDragArea: 0,
+          crossflowDrag: [0, 0],
+          axialAddedMassRatio: 0,
+          steering: [0, 0, 1],
+        },
+      ],
     });
     const order = [swimmer.id];
     if (withWake) {
@@ -106,7 +110,10 @@ test('SEA-15 real tail momentum returns through the water and carries a conserva
       const wake = world.fields.port(SWIM_WAKE_FIELD.name);
       assert.equal(wake.tick, frame - 1);
       const values = regionWords(world.memory, wake.region);
-      assert.ok(values[11] === 0 && values[12] === 0 && values[13] === 0, 'The configuration has no active pectoral stroke.');
+      assert.ok(
+        values[11] === 0 && values[12] === 0 && values[13] === 0,
+        'The configuration has no active pectoral stroke.',
+      );
       impulse += values[5];
       expectedZ += (impulse * dt) / (density * depth * side * side);
     }
@@ -166,8 +173,12 @@ test('SEA-15 a live tail sheds finite-core rings, moves dye and balances impulse
     world.add(swimmer, { flow, bodies: [body] });
     if (enabled) world.add(wake, { swim: swimmer, density, coreRatio, capacity: 2 });
     world.add(dye, {
-      water: flow, waterDensity: density, horizontalDiffusivity: 0, verticalDiffusivity: 0,
-      capacity: 1, sources: [{ material: 'dye', position: dyeStart, rate: 60, stop: 1 / 60 }],
+      water: flow,
+      waterDensity: density,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      capacity: 1,
+      sources: [{ material: 'dye', position: dyeStart, rate: 60, stop: 1 / 60 }],
     });
     world.couple(enabled ? [swimmer.id, wake.id, dye.id] : [swimmer.id, dye.id], 'staggered');
     return { world, swimmer, wake, dye };
@@ -228,7 +239,9 @@ test('SEA-15 a live tail sheds finite-core rings, moves dye and balances impulse
   control.world.advance(70);
   assert.deepEqual(control.dye.particlesOf().next().value.position, dyeStart);
   assert.ok(swimmer.read(0).velocity[2] < control.swimmer.read(0).velocity[2]);
-  t.diagnostic(JSON.stringify({ axialSpeed, tailImpulse: impulse[2], dyeDisplacement: parcel.position[2] - dyeStart[2] }));
+  t.diagnostic(
+    JSON.stringify({ axialSpeed, tailImpulse: impulse[2], dyeDisplacement: parcel.position[2] - dyeStart[2] }),
+  );
 });
 
 test('SEA-15 an authored ray pose places the real fin wake on the moving bed path and preserves its stroke', async () => {
@@ -236,20 +249,32 @@ test('SEA-15 an authored ray pose places the real fin wake on the moving bed pat
   const swim = await SwimSolver.load();
   const terrain = new TerrainBed();
   const tracer = TracerSolver.withBedChange();
-  world.add(terrain, { columns: 48, rows: 48, width: 6, depth: 6,
-    elevations: () => -0.5, bedrock: () => -0.55 });
-  world.add(swim, { bodies: [{
-    position: [0, -0.2, 0], mass: 8, volume: 8 / 1025, length: 1, width: 0.2, height: 0.2,
-    tail: { amplitude: 0, span: 0.16, wavelength: 0.85 },
-    steering: [0, 1, 0],
-    fins: { area: 0.05, strokeAmplitude: 0.2, strokeFrequency: 1, momentArm: 0.12 },
-  }] });
-  world.add(tracer, { bed: terrain.bed, bedJets: { mobileLayer: { thickness: 0.03, porosity: 0.4 } },
-    horizontalDiffusivity: 0, verticalDiffusivity: 0 });
+  world.add(terrain, { columns: 48, rows: 48, width: 6, depth: 6, elevations: () => -0.5, bedrock: () => -0.55 });
+  world.add(swim, {
+    bodies: [
+      {
+        position: [0, -0.2, 0],
+        mass: 8,
+        volume: 8 / 1025,
+        length: 1,
+        width: 0.2,
+        height: 0.2,
+        tail: { amplitude: 0, span: 0.16, wavelength: 0.85 },
+        steering: [0, 1, 0],
+        fins: { area: 0.05, strokeAmplitude: 0.2, strokeFrequency: 1, momentArm: 0.12 },
+      },
+    ],
+  });
+  world.add(tracer, {
+    bed: terrain.bed,
+    bedJets: { mobileLayer: { thickness: 0.03, porosity: 0.4 } },
+    horizontalDiffusivity: 0,
+    verticalDiffusivity: 0,
+  });
   world.couple([swim.id, 'tracers', 'bed'], 'staggered');
   // The start pose is a 90° yaw around +y. The fin arm is along the negative local z axis.
   const orientation = [0, 1, 0, 1];
-  const position = (frame) => [0.75 + frame / 120, -0.20, 1.0];
+  const position = (frame) => [0.75 + frame / 120, -0.2, 1.0];
   const advance = (first, last) => {
     for (let frame = first; frame <= last; frame++) {
       const before = swim.read(0).finDisplacement;
@@ -305,29 +330,43 @@ test('SEA-15 a failed second water sample preserves accepted parcels, source bal
         },
       },
     });
-    return { tracer, world, arm: () => { badSecondSample = true; calls = 0; }, disarm: () => { badSecondSample = false; } };
+    return {
+      tracer,
+      world,
+      arm: () => {
+        badSecondSample = true;
+        calls = 0;
+      },
+      disarm: () => {
+        badSecondSample = false;
+      },
+    };
   };
-  const trial = setup(), control = setup();
+  const trial = setup(),
+    control = setup();
   trial.world.advance(1);
   control.world.advance(1);
   const before = [...trial.tracer.particlesOf()];
   assert.equal(before.length, 3);
   const budget = trial.tracer.budget;
-  const acceptedBytes = () => trial.tracer.stateRegions().map((region) =>
-    new Uint8Array(trial.world.memory.buffer, region.byteOffset, region.byteLength).slice(),
-  );
+  const acceptedBytes = () =>
+    trial.tracer
+      .stateRegions()
+      .map((region) => new Uint8Array(trial.world.memory.buffer, region.byteOffset, region.byteLength).slice());
   const bytes = acceptedBytes();
   const ports = trial.tracer.exportPorts(1);
   trial.arm();
   assert.throws(() => trial.world.advance(2), {
-    code: 'failed', message: /Return three finite velocity components in m\/s.*#water-tracers/,
+    code: 'failed',
+    message: /Return three finite velocity components in m\/s.*#water-tracers/,
   });
   assert.deepEqual([...trial.tracer.particlesOf()], before);
   assert.deepEqual(trial.tracer.budget, budget);
   assert.deepEqual(acceptedBytes(), bytes);
   assert.deepEqual(trial.tracer.exportPorts(1), ports);
   assert.throws(() => trial.tracer.concentration([0, 0, 0], [0, 1, 1], [2, 2, 2]), {
-    code: 'unsupported', message: /Give increasing metre bounds.*#water-tracers/,
+    code: 'unsupported',
+    message: /Give increasing metre bounds.*#water-tracers/,
   });
   trial.disarm();
   trial.world.advance(2);
@@ -341,25 +380,27 @@ test('SEA-15 supplied water is sampled in its own signed origin cell and replays
   const setup = (fieldCell, expected) => {
     const tracer = new TracerSolver();
     const queried = [];
-    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, cellSize }).add(tracer, {
-      cellSize,
-      capacity: 3,
-      breaches: 0,
-      horizontalDiffusivity: 0,
-      verticalDiffusivity: 0,
-      sources: [{ material: 'dye', position: [2, -3, 4], rate: 60, stop: 1 / 60 }],
-      water: {
-        ...water,
-        cell: fieldCell,
-        sample(x, y, z, _time, out) {
-          queried.push([x, y, z]);
-          out.velocity[0] = x >= expected[0] ? 0.5 : -0.5;
-          out.velocity[1] = 0;
-          out.velocity[2] = 0;
-          return out;
+    const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, cellSize })
+      .add(tracer, {
+        cellSize,
+        capacity: 3,
+        breaches: 0,
+        horizontalDiffusivity: 0,
+        verticalDiffusivity: 0,
+        sources: [{ material: 'dye', position: [2, -3, 4], rate: 60, stop: 1 / 60 }],
+        water: {
+          ...water,
+          cell: fieldCell,
+          sample(x, y, z, _time, out) {
+            queried.push([x, y, z]);
+            out.velocity[0] = x >= expected[0] ? 0.5 : -0.5;
+            out.velocity[1] = 0;
+            out.velocity[2] = 0;
+            return out;
+          },
         },
-      },
-    }).setCell('tracers', tracerCell);
+      })
+      .setCell('tracers', tracerCell);
     world.advance(1);
     assert.deepEqual(queried[0], expected);
     return { world, tracer };
@@ -491,7 +532,10 @@ test('SEA-15 wax and constant-rate oil releases validate their time and forcing 
   assert.throws(() => add({ yieldStress: 1, evaporation: {} }), /gravity-spreading law/);
   assert.throws(() => add({ yieldStress: 1, dispersion: {} }), /gravity-spreading law/);
   assert.throws(() => add({ releaseDuration: Infinity }), /nonnegative duration/);
-  assert.throws(() => add({ releaseDuration: 1, yieldStress: 1, evaporation: {} }), /fed oil patch uses gravity spreading/);
+  assert.throws(
+    () => add({ releaseDuration: 1, yieldStress: 1, evaporation: {} }),
+    /fed oil patch uses gravity spreading/,
+  );
   assert.throws(() => add({ releaseDuration: 1, spreadingCoefficient: 0.001 }), /fed oil patch uses gravity spreading/);
 });
 
@@ -501,6 +545,8 @@ test('SEA-15 a metered wax release predicts the held-out coherent radii and repl
   const blends = [
     { density: 893.1, shear: 1.65, radii: [0.77, 0.71, 0.79], thicknesses: [0.0054, 0.0065, 0.0051] },
     { density: 892.4, shear: 13.6, radii: [0.77], thicknesses: [0.0057] },
+    // A second independent rheometry method for the same fractured run. The outcome is still one measurement.
+    { density: 892.4, shear: 44.6, radii: [0.77], thicknesses: [0.0057] },
   ];
   const volume = 0.004;
   const duration = 120;
@@ -576,13 +622,23 @@ test('SEA-15 a metered wax release predicts the held-out coherent radii and repl
       assert.ok(Math.abs(film.radius - radiusMean) <= Math.hypot(scatter(blend.radii, radiusMean), 0.005));
       assert.ok(Math.abs(film.radius - radiusMean) <= Math.abs(publishedRadius - radiusMean) + 0.005);
       assert.ok(
-        Math.abs(film.centreThickness - thicknessMean) <= Math.hypot(scatter(blend.thicknesses, thicknessMean), 0.00005),
+        Math.abs(film.centreThickness - thicknessMean) <=
+          Math.hypot(scatter(blend.thicknesses, thicknessMean), 0.00005),
       );
     }
     t.diagnostic(
-      `Wax blend ${index === 0 ? 20 : 30}%: ${film.radius.toFixed(3)} m, measured ${radiusMean.toFixed(3)} m, published coherent law ${publishedRadius.toFixed(3)} m. Centre thickness ${(1000 * film.centreThickness).toFixed(2)} mm, measured ${(1000 * thicknessMean).toFixed(2)} mm.`,
+      `Wax blend ${index === 0 ? 20 : 30}% at ${blend.shear} Pa: ${film.radius.toFixed(3)} m, measured ${radiusMean.toFixed(3)} m, published coherent law ${publishedRadius.toFixed(3)} m. Centre thickness ${(1000 * film.centreThickness).toFixed(2)} mm, measured ${(1000 * thicknessMean).toFixed(2)} mm.`,
     );
   }
+  const fracturedRadius = blends[1].radii[0];
+  const largestCoherentRadius = tracer.oilFilm(1).radius;
+  const smallestCoherentRadius = tracer.oilFilm(2).radius;
+  assert.ok(smallestCoherentRadius < largestCoherentRadius && largestCoherentRadius < fracturedRadius - 0.005);
+  t.diagnostic(
+    `Fractured radius disagreement across the two rheometry methods and half a table unit: ${(
+      fracturedRadius - 0.005 - largestCoherentRadius
+    ).toFixed(3)} to ${(fracturedRadius + 0.005 - smallestCoherentRadius).toFixed(3)} m.`,
+  );
   const hash = world.hash();
   world.restoreSnapshot(snapshot.bytes);
   world.advance(180 * rate);
@@ -866,14 +922,16 @@ test('SEA-15 Fingas evaporation preserves water and dry oil balances and replays
     const tracer = new TracerSolver();
     const world = new PhysicsWorld({ rate: { num: 1, den: 1 } }).add(tracer, {
       capacity: 2,
-      oilSpills: [{
-        mass: 1,
-        position: [0, 0],
-        spreadingCoefficient: 0,
-        parcels: 2,
-        fingasEvaporation: { model, temperature: 298.15, distilledMassFractionAt180C: 0.2 },
-        ...extra,
-      }],
+      oilSpills: [
+        {
+          mass: 1,
+          position: [0, 0],
+          spreadingCoefficient: 0,
+          parcels: 2,
+          fingasEvaporation: { model, temperature: 298.15, distilledMassFractionAt180C: 0.2 },
+          ...extra,
+        },
+      ],
     });
     return { world, tracer };
   };
@@ -905,7 +963,13 @@ test('SEA-15 Fingas evaporation preserves water and dry oil balances and replays
 test('SEA-15 Fingas evaporation reduces the held-out Sierra field sample error against Fay exposure', (t) => {
   // SINTEF, OCS MMS 2005-020 Task 7, §5.1 and Tables 5.2, 5.4 and 5.5.
   // The weathered, de-watered Sierra slick samples are held out. Distillation and wind are separate inputs.
-  const observations = [[0.4, 0.036], [0.7, 0.041], [0.9, 0.06], [3.1, 0.119], [7.2, 0.125]];
+  const observations = [
+    [0.4, 0.036],
+    [0.7, 0.041],
+    [0.9, 0.06],
+    [3.1, 0.119],
+    [7.2, 0.125],
+  ];
   const temperature = 288.15; // Fig. 5.1 models both trials at 15 °C.
   const density = 893;
   const mass = 25 * density;
@@ -915,10 +979,19 @@ test('SEA-15 Fingas evaporation reduces the held-out Sierra field sample error a
 
   // Stiver–Mackay comparison. Linearize the separately measured volatile part of the true boiling curve
   // through the 240 °C cut, using every tabulated point in the first quarter of distilled volume.
-  const cuts = [[0.0143, 65], [0.0304, 90], [0.0957, 150], [0.1383, 180], [0.2449, 240]];
+  const cuts = [
+    [0.0143, 65],
+    [0.0304, 90],
+    [0.0957, 150],
+    [0.1383, 180],
+    [0.2449, 240],
+  ];
   const meanCut = cuts.reduce((sum, [fraction]) => sum + fraction, 0) / cuts.length;
   const meanTemperature = cuts.reduce((sum, [, celsius]) => sum + celsius + 273.15, 0) / cuts.length;
-  const covariance = cuts.reduce((sum, [fraction, c]) => sum + (fraction - meanCut) * (c + 273.15 - meanTemperature), 0);
+  const covariance = cuts.reduce(
+    (sum, [fraction, c]) => sum + (fraction - meanCut) * (c + 273.15 - meanTemperature),
+    0,
+  );
   const spread = cuts.reduce((sum, [fraction]) => sum + (fraction - meanCut) ** 2, 0);
   const distillationSlope = covariance / spread;
   const initialBoilingPoint = meanTemperature - distillationSlope * meanCut;
@@ -947,7 +1020,9 @@ test('SEA-15 Fingas evaporation reduces the held-out Sierra field sample error a
     });
     fingasSquared += (estimated - measured) ** 2;
     exposureSquared += (fromArea - measured) ** 2;
-    t.diagnostic(`${hours} h: ${[estimated, fromArea, measured].map((value) => (100 * value).toFixed(2)).join(' / ')} wt% (Fingas / exposure / sample).`);
+    t.diagnostic(
+      `${hours} h: ${[estimated, fromArea, measured].map((value) => (100 * value).toFixed(2)).join(' / ')} wt% (Fingas / exposure / sample).`,
+    );
   }
   const rms = (squared) => (100 * Math.sqrt(squared / observations.length)).toFixed(2);
   t.diagnostic(`Sierra field residue RMS: ${rms(fingasSquared)} / ${rms(exposureSquared)} percentage points.`);
@@ -1121,7 +1196,10 @@ test('SEA-15 submerged source components lose only their own mass and replay the
     );
   }
   assert.throws(
-    () => new PhysicsWorld().add(new TracerSolver(), { sources: [{ ...source, material: 'oil', biodegradationHalfLife: 0.5 }] }),
+    () =>
+      new PhysicsWorld().add(new TracerSolver(), {
+        sources: [{ ...source, material: 'oil', biodegradationHalfLife: 0.5 }],
+      }),
     { code: 'unsupported', message: /submerged source/ },
   );
 });
@@ -2261,7 +2339,10 @@ test('SEA-15 shared sediment writers receive only accepted bed cuts and replay p
   };
   const close = (actual, expected) =>
     assert.ok(Math.abs(actual - expected) <= 8 * Number.EPSILON * volumeMass, `${actual} vs ${expected}`);
-  const differentFootprint = bedSurface({ columns: 1, rows: 1, width: 3, depth: 2, centre: [0, 0] }, new Float32Array(4).fill(floor));
+  const differentFootprint = bedSurface(
+    { columns: 1, rows: 1, width: 3, depth: 2, centre: [0, 0] },
+    new Float32Array(4).fill(floor),
+  );
   const incompatible = setup({ value: false }, differentFootprint);
   assert.throws(() => incompatible.world.advance(1), { code: 'unsupported', message: /use the live TerrainBed grid/ });
   assert.deepEqual(incompatible.terrain.elevations(), new Float64Array(4).fill(floor));
@@ -2332,10 +2413,16 @@ test('SEA-15 developed radial wall flow transports the water parcels and closes 
   assert.deepEqual(water.sample(radius, y, 0, 0.1).velocity, [0, 0, 0]);
   assert.throws(() => submergedJetWallFlow({ jet: { ...jet, height: 0.03 }, bed }), { code: 'unsupported' });
   const tracer = new TracerSolver();
-  new PhysicsWorld({ rate: { num: 60, den: 1 } }).add(tracer, {
-    bed, water, capacity: 1, horizontalDiffusivity: 0, verticalDiffusivity: 0,
-    sources: [{ material: 'dye', rate: 60, stop: dt, position: [radius, y, 0] }],
-  }).advance(1);
+  new PhysicsWorld({ rate: { num: 60, den: 1 } })
+    .add(tracer, {
+      bed,
+      water,
+      capacity: 1,
+      horizontalDiffusivity: 0,
+      verticalDiffusivity: 0,
+      sources: [{ material: 'dye', rate: 60, stop: dt, position: [radius, y, 0] }],
+    })
+    .advance(1);
   const parcel = [...tracer.particlesOf()][0];
   assert.equal(parcel.position[0], radius + right[0] * dt);
   assert.equal(parcel.mass, 1);
@@ -2837,11 +2924,10 @@ test('SEA-15 freshwater equilibrium settling reaches the held-out Wax Lake fall 
   };
   // All positive tracked fall speeds in floccam.csv, Wf21B-DP08-FC02, in mm/s.
   const observed = [
-    3.70587461, 0.580658974, 0.665234287, 1.258425093, 0.728962527, 0.609308921, 0.577926915, 0.78988115,
-    0.627351738, 0.733082677, 1.352438607, 1.276182138, 1.195655235, 1.504478349, 1.562813894, 0.854223462,
-    0.988755547, 0.756620191, 0.818186647, 0.997035888, 0.481424431, 0.927971512, 0.657497106, 0.790830494,
-    0.782130241, 0.739997659, 0.805235555, 0.604647112, 0.657060757, 0.575571018, 0.659079373, 0.871588527,
-    0.565292008, 0.521723799,
+    3.70587461, 0.580658974, 0.665234287, 1.258425093, 0.728962527, 0.609308921, 0.577926915, 0.78988115, 0.627351738,
+    0.733082677, 1.352438607, 1.276182138, 1.195655235, 1.504478349, 1.562813894, 0.854223462, 0.988755547, 0.756620191,
+    0.818186647, 0.997035888, 0.481424431, 0.927971512, 0.657497106, 0.790830494, 0.782130241, 0.739997659, 0.805235555,
+    0.604647112, 0.657060757, 0.575571018, 0.659079373, 0.871588527, 0.565292008, 0.521723799,
   ];
   const grain = { density: 2650, diameter: 1.52641e-6, colour: [0.45, 0.35, 0.2] };
   const makeWorld = (freshwaterSettling) => {
@@ -2890,5 +2976,13 @@ test('SEA-15 freshwater equilibrium settling reaches the held-out Wax Lake fall 
   assert.ok(error(prediction) <= scatter);
   assert.ok(error(prediction) <= error(archivedPrediction));
   assert.ok(error(original.fall()) > scatter);
-  t.diagnostic(JSON.stringify({ measuredGeometricMean: Math.exp(logMean), logScatter: scatter, prediction, archivedPrediction, original: original.fall() }));
+  t.diagnostic(
+    JSON.stringify({
+      measuredGeometricMean: Math.exp(logMean),
+      logScatter: scatter,
+      prediction,
+      archivedPrediction,
+      original: original.fall(),
+    }),
+  );
 });
