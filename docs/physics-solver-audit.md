@@ -5155,6 +5155,11 @@ Dynamic inflow and eyewall structure, reciprocal air–water feedback, remaining
 
 Slender footprint pressure, cumulative same-peak compaction, remaining belt and animal coupling, and the original film takes remain open. The row stays REOPENED at four points.
 
+#### EARTH-05 clay body row (G7, Fitzgerald film lane)
+
+- `ClaySoil` (`packages/physics/src/terramechanics/clay.ts`) gives any rigid collider a contact silhouette, True's (1975) undrained bearing law with strain rate, drag, side adhesion, buoyancy and added mass, a cut bed and a berm. `packages/physics/tests/coupling/clay-soil.test.js` checks five points. A 1 m plate loaded to the D = 0.3 m bearing load stops within 2 mm of it and holds still for 480 steps. A 300 lb penetrator dropped at 60 ft/s reaches 39.82 ft against True's worked example of 38 ft (a published prediction, none of its numbers tuned the solver). The berm holds the cut volume less 25 percent compaction to 1e-12, and the bed volume moves by the compaction to 1e-9. The bed takes the opposite of every impulse to 1e-9. Snapshots and both memories replay to one hash.
+- Open: measured-embedment validation (True's Mare Island drops), horizontal sliding resistance and suction on pull-out.
+
 ### EARTH-08 Seismic waves and ground shaking
 
 #### EARTH-08 four-point pass

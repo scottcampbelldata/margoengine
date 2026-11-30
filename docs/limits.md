@@ -12306,6 +12306,35 @@ not measured. Measured: new entry 1,282 B min+gzip; tonemap root, grade, hue, co
 within 0.5 of an 8-bit level of a CPU oracle on WebGPU and the WebGL2 layer (`tests/enhance-browser.mjs`). Margo's
 units are its own, so values from another engine's colour enhancement do not carry over one to one.
 
+### Rigid bodies on undrained clay (EARTH-05 ClaySoil)
+
+`ClaySoil` treats the clay as rigid-plastic. Below its bearing capacity it holds a body still. At the capacity
+it yields and cuts the bed under the body's silhouette to its underside. The capacity is True's dynamic law
+(True 1975, "Penetration of Projectiles into Seafloor Soils", CEL TR R-822,
+https://archive.org/details/DTIC_ADA011808). The bearing factor and the 1.0 strain-rate floor follow the NCEL
+Handbook for Marine Geotechnical Engineering (2012, Eqs. 4-16, 4-22, 8-6 and 8-9,
+https://apps.dtic.mil/sti/citations/ADA556807). Skempton's 1951 chart was not read. The Handbook form gives
+9.9 for a deep square where Skempton's chart gives 9.0. Set `bearingFactor` on a body to use another value.
+
+- Only vertical bearing is modelled. Horizontal sliding resistance, a tilted body's sideways load and suction
+  on pull-out are not. A body is held level by a torque capped at its resultant moved to the silhouette edge.
+- The silhouette comes from vertical rays at bed vertices, so its area and centroid are good to a cell. The
+  four-direction Crofton perimeter is exact for square cells on axis-aligned edges and an estimate in other
+  directions. Use cells at most a tenth of the body's width.
+- The berm is a linear ramp to `bermReach` around the silhouette edge, meant for embedment shallower than the
+  body's width. Volume that falls outside the bed window is reported as `exported`.
+- True's added mass (twice the displaced soil) scales only gravity's share of the load, the one load the
+  solver knows. Loads from other solvers are not scaled.
+- Buoyancy from other solvers (seakeeping, water) is not known to the hold. A body they lighten lifts by their
+  share of g dt^2 in a step and settles back.
+- The clay steps at the rigid kernel's rate and its force acts on the next rigid step. A body resting on the
+  cut surface keeps a speculative contact (gaps that close within a step), so it never falls a step into it.
+- Strength is su = strength + gradient times depth below the mudline the solver saw first. Remoulding,
+  consolidation and drained creep are not modelled; a load at the capacity sinks until the capacity grows.
+- The dropped-penetrator check uses True's published worked example (300 lb, 60 ft/s, 38 ft predicted), which
+  is his own prediction, not field data: Margo reaches 39.82 ft. Validation against measured embedment
+  (True's Mare Island drops) remains open.
+
 ### Granular material points (EARTH-01)
 
 The native entry uses sparse 3D quadratic MLS transfer, Hencky sand with a

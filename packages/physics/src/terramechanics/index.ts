@@ -17,6 +17,17 @@ import { soilError } from './errors.js';
 import { bindSoil, type Builds, loadSoil, type NativeSoil } from './kernel.js';
 
 export {
+  type ClayBody,
+  type ClayBudget,
+  type ClayMaterial,
+  ClaySoil,
+  type ClaySoilOptions,
+  type ClaySoilParams,
+  type ClayStrainRate,
+  clayBearingFactor,
+  clayStrainRateFactor,
+} from './clay.js';
+export {
   ResistiveSoil,
   type ResistiveSoilCoefficients,
   type ResistiveSoilOptions,

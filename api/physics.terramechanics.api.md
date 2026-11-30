@@ -7,6 +7,87 @@ import { EngineKernel, EnginePlugin, Geometry, Mesh } from "@margoengine/core";
 import { Mesh } from "@margoengine/core/extension";
 import { Bed, BedGrid } from "@margoengine/math/fields";
 
+export interface ClayBody {
+    readonly collider: PhysicsCollider;
+    readonly drag?: number;
+    readonly sideAdhesion?: number;
+    readonly bearingFactor?: number;
+    readonly shearLength?: number;
+    readonly bermReach?: number;
+}
+
+export interface ClayBudget {
+    readonly removed: number;
+    readonly deposited: number;
+    readonly compacted: number;
+    readonly exported: number;
+}
+
+export interface ClayMaterial {
+    readonly strength?: number;
+    readonly gradient?: number;
+    readonly density?: number;
+    readonly sensitivity?: number;
+    readonly waterDensity?: number;
+    readonly compaction?: number;
+    readonly strainRate?: ClayStrainRate;
+}
+
+export class ClaySoil implements Solver<ClaySoilParams> {
+    readonly id: string;
+    constructor(options?: ClaySoilOptions);
+    describe(): {
+        id: string;
+        rate: RateLevel;
+        stableRate: () => RateLevel;
+        fields: ({
+            field: import("../world/solver.js").FieldDescriptor;
+            access: 'read';
+        } | {
+            field: import("../world/solver.js").FieldDescriptor;
+            access: 'accumulate';
+        })[];
+    };
+    init(host: SolverHost, params: ClaySoilParams): void;
+    step(context: StepContext, dt: number): void;
+    read(row: number): {
+        readonly force: Point;
+        readonly torque: Point;
+    };
+    contact(index: number): {
+        readonly area: number;
+        readonly embedment: number;
+        readonly bearingFactor: number;
+        readonly strainRate: number;
+        readonly yielding: boolean;
+    };
+    budget(): ClayBudget;
+    bedImpulse(): Point;
+    exportPorts(tick: number): readonly Port[];
+    importPorts(): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+}
+
+export interface ClaySoilOptions {
+    readonly id?: string;
+}
+
+export interface ClaySoilParams {
+    readonly terrain: BedShape;
+    readonly physics: Physics;
+    readonly bodies: readonly ClayBody[];
+    readonly material?: ClayMaterial;
+    readonly cellSize?: number;
+}
+
+export interface ClayStrainRate {
+    readonly maximum?: number;
+    readonly coefficient?: number;
+    readonly constant?: number;
+    readonly minimum?: number;
+}
+
 export interface LeggedSoilPatch {
     readonly row: number;
     readonly length: number;
@@ -304,6 +385,10 @@ export interface WheelSoilBinding {
     readonly ground?: PhysicsCollider;
     readonly forward?: Point;
 }
+
+export function clayBearingFactor(depth: number, width: number, length: number): number;
+
+export function clayStrainRateFactor(normalisedVelocity: number, { maximum, coefficient, constant, minimum }?: ClayStrainRate): number;
 
 export function soilPatchField(name?: string): FieldDescriptor;
 
@@ -2091,6 +2176,8 @@ interface PhysicsSnapshot {
     readonly stepCount?: number;
     readonly accumulator?: number;
 }
+
+type Point = [number, number, number];
 
 type Point = readonly [number, number, number];
 

@@ -13062,6 +13062,56 @@ quaternion XYZW, signed spin in rad/s, angle in radians and normal load in N. Co
 with the accepted chassis transform. Rows follow the soil patch ordering. Belt slots contain zeros.
 [Executable accepted-pose example](tests/terramechanics-film.fixture.js).
 
+Use `ClaySoil` when any rigid collider (a hatch cover, a hull plate, a dropped penetrator) should sink into
+soft undrained clay, raise a berm and stay put. Each step it reads the body's contact silhouette with
+vertical rays from the bed vertices under its box. It holds the body while the load stays below the
+bearing capacity and yields at the capacity, cutting the bed to the body's underside. Capacity is True's
+dynamic law: strain-rate factor times undrained strength times (bearing factor times area plus side
+adhesion over sensitivity), plus fluid drag and the soil's buoyancy. The bearing factor defaults to the
+NCEL Handbook's depth and shape form of the Prandtl value (5.14 for a surface strip, 9.9 for a deep square).
+`material.strength` and `gradient` give su = strength + gradient times depth in Pa. Defaults: 0 Pa and
+1569.064 Pa/m (True's 160 kgf/m^2 per m deep-sea profile), density 1547 kg/m^3, sensitivity 3,
+`waterDensity` 1000 kg/m^3, `compaction` 0 and True's 1975 strain-rate constants (5, 980.665 Pa s, 0.04, floor 1).
+Each body takes `drag` (0.7), `sideAdhesion` (1), and optional `bearingFactor`, `shearLength` (default the
+equivalent diameter) and `bermReach` (default the silhouette width). The cut volume, less `compaction`,
+is laid on a berm that falls linearly to `bermReach` beyond the silhouette edge. `soil.budget()` reports
+the removed, deposited, compacted and exported volumes, and `soil.bedImpulse()` the impulse the bed took.
+
+```ts
+import { Physics } from '@margoengine/physics';
+import { TerrainBed } from '@margoengine/physics/earth';
+import { ClaySoil } from '@margoengine/physics/terramechanics';
+import { PhysicsWorld, RigidSolver, worldMemory } from '@margoengine/physics/world';
+
+await Physics.load();
+const terrain = { columns: 40, rows: 40, width: 2, depth: 2, centre: [0, 0] as [number, number] };
+const world = new PhysicsWorld({ rate: { num: 120, den: 1 }, memory: worldMemory(false) });
+using physics = new Physics(null, { arena: world.arena, fixedTimestep: 1 / 120 });
+const hatch = physics.addBody(null, {
+  type: 'dynamic',
+  position: [0.025, 0.02, 0.025],
+  linearVelocity: [0, -3, 0],
+  colliders: { shape: 'box', halfExtents: [0.4, 0.02, 0.4], mass: 250 },
+});
+const soil = new ClaySoil();
+world.add(new TerrainBed(), { ...terrain, elevations: () => 0 });
+world.add(new RigidSolver(), { physics });
+world.add(soil, {
+  terrain,
+  physics,
+  material: { strength: 300, gradient: 1500, compaction: 0.1 },
+  bodies: [{ collider: hatch.colliders[0]! }],
+});
+world.couple(['bed', 'rigid', soil.id], 'staggered');
+for (let frame = 1; frame <= 120; frame++) world.advance(frame);
+console.log(soil.contact(0).embedment, soil.budget());
+```
+
+The clay steps at the rigid kernel's rate, and its force acts on the next rigid step. Validation: a
+plate at rest stops at the bearing depth, a dropped penetrator reaches True's worked example, the berm
+holds the cut volume less compaction, and the bed takes the opposite of every impulse.
+[Clay examples](tests/coupling/clay-soil.test.js).
+
 Use `ResistiveSoil` when forces should follow the shape, depth and velocity of a moving leg
 through dry grains. It reads the active bed, integrates the published anisotropic stress law
 on thin strips, and returns the force and moment to the real rigid body. Supply the nine
