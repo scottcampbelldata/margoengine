@@ -61,8 +61,25 @@ function rig(options) {
 }
 const uniform = (h) => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
 
+// KB-SKY-WEATHERSTART1: the amount rose from 0 over fadeSeconds after every attach and seek, so a shot that opens in a
+// squall opened dry (fz007's first frame had no snow). A Weather starts in the weather it is given.
+test('a Weather starts at its intensity, wet and snow-covered, and again after resetTime (KB-SKY-WEATHERSTART1)', () => {
+  const w = new Weather({ precipitation: 'snow', intensity: 0.55, fadeSeconds: 4 });
+  w.onPreUpdate(0);
+  assert.equal(w.amount, 0.55, 'the first frame, at time 0, is in the squall');
+  assert.equal(w.snowCover, 0.55);
+  w.onPreUpdate(10);
+  assert.equal(w.amount, 0.55);
+  w.resetTime();
+  w.onPreUpdate(0);
+  assert.equal(w.amount, 0.55, 'a seek starts in it too');
+});
+
 test('amount eases to the intensity over fadeSeconds and holds', () => {
-  const w = new Weather({ intensity: 1, fadeSeconds: 4 });
+  const w = new Weather({ intensity: 0, fadeSeconds: 4 });
+  w.onPreUpdate(0);
+  assert.equal(w.amount, 0, 'it starts dry');
+  w.options.intensity = 1;
   w.onPreUpdate(1);
   assert.equal(w.amount, 0.25);
   w.onPreUpdate(2);

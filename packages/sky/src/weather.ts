@@ -243,7 +243,7 @@ export interface WeatherOptions {
   precipitation?: 'rain' | 'snow' | 'sleet' | 'none';
   /** With `'sleet'`: the share of the precipitation that falls as snow, 0 to 1; the rest is rain. Default 0.5. */
   snowShare?: number;
-  /** Target amount, 0 (dry) to 1 (storm). The visible {@link Weather.amount} eases to it over `fadeSeconds`. Default 0.5, or {@link rainIntensity} of `rainRate` when that is given. */
+  /** Target amount, 0 (dry) to 1 (storm). The visible {@link Weather.amount} starts at it and eases to a changed one over `fadeSeconds`. Default 0.5, or {@link rainIntensity} of `rainRate` when that is given. */
   intensity?: number;
   /**
    * Rain rate in millimetres of water per hour, 0 to 300. The rain's drops then fall at the speed of the drops that carry
@@ -259,7 +259,7 @@ export interface WeatherOptions {
    * round the camera is the rain the shafts draw there and stops when the camera walks out from under them. Default none.
    */
   rainFrom?: { rainRateAt(position: readonly [number, number, number]): number };
-  /** Seconds the amount takes to move across its whole range, 0 or more (0 jumps). Default 4. */
+  /** Seconds the amount takes to move across its whole range after the first update, 0 or more (0 jumps). Default 4. */
   fadeSeconds?: number;
   /** Horizontal wind in metres per second, world X and Z. Rain slants and snow drifts with it. Default [0, 0]. */
   wind?: readonly [number, number];
@@ -1138,6 +1138,9 @@ export class Weather implements EnginePlugin {
   // to wind * time.
   private readonly drift = [0, 0];
   private level = 0;
+  // False until the first update after construction or resetTime: that update starts the weather in the state its
+  // options give (KB-SKY-WEATHERSTART1), and the fades and approaches ease only later changes.
+  private begun = false;
   // The rain rate this frame: `rainFrom` at the camera, else `rainRate` (step sets it).
   private rateNow: number | undefined;
   private flashLevel = 0;
@@ -1182,7 +1185,10 @@ export class Weather implements EnginePlugin {
   get reactiveMask(): GPUTexture | undefined {
     return this.maskDrawn ? this.mask : undefined;
   }
-  /** Visible precipitation, 0..1: eases toward `options.intensity` over `options.fadeSeconds`. */
+  /**
+   * Visible precipitation, 0..1: the target (`options.intensity`) from the first update after construction or
+   * `resetTime`, then easing toward a changed target over `options.fadeSeconds`.
+   */
   get amount(): number {
     return this.level;
   }
@@ -1361,7 +1367,8 @@ export class Weather implements EnginePlugin {
   /**
    * Puts the weather's clocks back as a fresh one with the same options has them, so a later `seek` (`resetClocks`
    * from `@margoengine/cutscene/seek` calls it on every clock) gives what a fresh world seeked there gives
-   * (GAP-FILM-RESET): time, wind drift, fade level, wetness and snow cover to 0, no live strike or flash, and the
+   * (GAP-FILM-RESET): time and wind drift to 0, the amount, wetness and snow cover taken again from the options at the
+   * next update (KB-SKY-WEATHERSTART1), no live strike or flash, and the
    * lightning schedule back to its seed, so the same strikes fall at the same moments again. Listeners stay.
    */
   resetTime(): void {
@@ -1370,6 +1377,7 @@ export class Weather implements EnginePlugin {
     this.drift[0] = this.drift[1] = 0;
     this.level = this.flashLevel = this.lightLevel = 0;
     this.wet = this.snow = 0;
+    this.begun = false;
     this.last = undefined;
     this.state = 0x9e3779b9;
     this.seeded = Number.NaN;
@@ -1420,9 +1428,14 @@ export class Weather implements EnginePlugin {
     const wind = o.wind ?? [0, 0];
     this.drift[0] += wind[0] * delta;
     this.drift[1] += wind[1] * delta;
+    // A Weather starts in the weather it is given: a shot that opens in a squall has the squall's snow from its first
+    // frame. Until 2026-11-30 the amount rose from 0 over fadeSeconds (4 s) after every attach and seek, so each shot
+    // of a storm opened dry and filled with snow over its first seconds (KB-SKY-WEATHERSTART1, fz007).
+    const first = !this.begun;
+    this.begun = true;
     this.level =
-      fade === 0
-        ? target
+      fade === 0 || first
+        ? Math.max(0, Math.min(1, target))
         : Math.max(
             0,
             Math.min(
@@ -1436,8 +1449,11 @@ export class Weather implements EnginePlugin {
         value + (goal - value) * (1 - Math.exp(-delta / (goal > value ? up : down))),
       rain = this.rainShare,
       snow = precipitation === 'none' ? 0 : 1 - rain;
-    this.wet = approach(this.wet, rain > 0 ? Math.min(1, this.level * 1.5) * rain : 0, 20, 90);
-    this.snow = approach(this.snow, snow > 0 ? this.level * snow : 0, 120, 300);
+    const wetGoal = rain > 0 ? Math.min(1, this.level * 1.5) * rain : 0,
+      snowGoal = snow > 0 ? this.level * snow : 0;
+    // Ground wetness and snow cover start where the weather has long held them, as the amount does.
+    this.wet = first ? wetGoal : approach(this.wet, wetGoal, 20, 90);
+    this.snow = first ? snowGoal : approach(this.snow, snowGoal, 120, 300);
     this.storm(delta);
     this.advance(delta);
   }

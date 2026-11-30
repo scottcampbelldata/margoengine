@@ -1905,7 +1905,10 @@ stopLightning(); stopThunder();
 ```
 
 Options are read every frame from `weather.options`; change them live. `intensity` (0 to 1) is the target and
-`weather.amount` the eased value, reaching it over `fadeSeconds` (default 4). Fields and defaults:
+`weather.amount` the eased value: a Weather starts at its target, wet and snow-covered as that weather leaves the ground,
+on its first update (and again after `resetTime`, so a seek opens in the storm too), and eases to a changed target over
+`fadeSeconds` (default 4). Until 2026-11-30 every attach rose from dry over those 4 s, so a shot opening in a squall
+opened with no snow (KB-SKY-WEATHERSTART1). Fields and defaults:
 
 | Option | Default | Meaning |
 | --- | --- | --- |

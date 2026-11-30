@@ -6,6 +6,15 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: every shot of a storm opened dry and filled with snow over its first seconds (KB-SKY-WEATHERSTART1, sky/weather; found by the Fitzgerald film lane, fz007)
+
+- **Repro:** `examples/fitzgerald` fz007 (`Weather` snow at intensity 0.55, no lamps): the open still had no flake in
+  frame; the end still, 5.3 s later, was full of them.
+- **Cause:** `Weather.amount` started at 0 and rose to `intensity` over `fadeSeconds` (4 s) after every attach and every
+  `resetTime` (a seek), so each shot began dry; ground wetness and snow cover started at 0 and took 20 and 120 s.
+- **Fix:** the first update after construction or `resetTime` takes the target, wetness and snow cover as they are;
+  the fades ease only later changes. Regression: `packages/sky/test/weather.test.js` (KB-SKY-WEATHERSTART1).
+
 ### Open 2026-11-30: a snow squall under a closed deck at night draws as an even darkening of the sky, not a hanging curtain (KB-SKY-SQUALLEDGE1, sky and weather; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` shot fz007 with the page's fog turned off, rendered with and without the deck's three
