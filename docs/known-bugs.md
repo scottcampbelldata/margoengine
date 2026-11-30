@@ -372,6 +372,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sciviz/tests/write-box.test.js, and packages/sciviz/tests/bricks-browser.mjs "a small budget
   holds" on Firefox.
 
+### Open 2026-11-30: on native Firefox the 65th engine of a page cannot start (KB-FF-DEVICEKEEP1, core; found by lane D)
+
+- **Repro:** native Firefox 161.0, RTX A6000: create and dispose 64 sciviz figures (or engines) on one page; the next
+  `Engine.create` rejects with `OperationError: Not enough memory left` from `requestDevice`. `sciviz test:browser`
+  "removing a bricked layer from the figure frees it" is that 65th figure. Edge 158 collects every one.
+- **Cause:** Firefox 161 makes at most 64 `GPUDevice` objects a page and frees a place only when the object is
+  collected, not on `destroy()`; it never collects a device that has an event listener (24 of 24 dropped devices with
+  an `uncapturederror` listener stayed through forced collections, 0 of 24 without one or with it removed). Core's
+  renderer adds that listener and never removes it. A canvas still configured with a device keeps it too.
+- **Fix:** written and checked, waiting on a size gate decision: core removes the listener when its device is destroyed
+  (+8 B in core, which passes the core + glTF gate of 30,720 B by 6 B). With it all 16 brick checks pass on Firefox.
+- **Application code:** a listener an application adds to `engine.gpu` keeps that device the same way until it is
+  removed.
+
+### Open 2026-11-30: `scenes test:gpu` cannot finish in its 600 s limit (KB-SCENES-TVSLOW1, vfx and scenes; found by lane D)
+
+- **Repro:** `node scripts/gpu-package-tests.mjs --serial --no-build --select="scenes test:gpu"`: killed as hung after
+  600 s, in `timber-valley-still.mjs`. It is not hung: each step prints as it goes.
+- **Cause:** the script is four checks under the one 600 s package limit, two of them with limits of their own of 600 s
+  and 1,500 s. `timber-valley-still.mjs` draws 12 stills, each building the valley again. One `view=town` still, RTX
+  A6000 shared with other GPU work: Edge 158 builds it in 65 to 69 s and draws its 60 frames in 43 to 53 s; Firefox 161
+  in 65 to 68 s and 30 to 35 s. About 48 s of the build is the fire burning its 1,800 s on the CPU, in
+  packages/vfx/src/fire-front.ts (sampled self time: `advance` 21 to 25 s, `carryOn` 13 to 15 s, `exposeStructures`
+  8 s). The frames wait on the GPU queue (`writeTexture` blocks behind it; 1,024 row writes alone cost 7 ms).
+- **Fix:** not made. The fire's burn-in is the CPU loop to make faster (Rust and Wasm, same output).
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -380,11 +406,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   "removing a bricked layer from the figure frees it", then fails: `Figure.create` for the 64th figure of the page
   rejects with `OperationError: Not enough memory left`. No figure is left undisposed, every texture the page made was
   destroyed (1.05 GB in all, one atlas of 426 MB), and 150 figures or 150 bare devices in a loop do not give it.
+  Cause found: KB-FF-DEVICEKEEP1 above.
 - **sky test:gpu** passes its 600 s limit (601.7 s with other GPU work; Edge 158 passes it in 457 s). Whether any check
   in it fails on Firefox past that point is not known.
 - **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
   the same (KB-VFX-FLAMECHECK1).
-- **Cause:** not established.
+- **Cause:** not established for sky and vfx.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
 
