@@ -12,9 +12,10 @@ const DRAFT = 9.5 * SCALE;
 const DENSITY = 1000;
 const MASS = DENSITY * (24_742_000 / 1025) * SCALE ** 3;
 const SPEED = 0.25 * Math.sqrt(GRAVITY * LENGTH);
-// The source does not specify the amplitude or tank depth of these small-wave RAOs.
-const AMPLITUDE = 0.006;
+// Mortola (2013), §4.2 and Figures 4.11–4.12, compares the same measurements at H/λ = 1/120.
+// The tank depth remains unspecified. The comparison wavelengths satisfy the deep-water approximation.
 const DEPTH = 12;
+const amplitudeAt = (omega) => (Math.PI * GRAVITY) / (120 * omega ** 2);
 
 await Physics.load();
 
@@ -34,8 +35,9 @@ test('S175 measured head-sea motion below resonance matches the published predic
   // The loft draft correction is 66 mm at full scale with 12 profile divisions.
   assert.ok(Math.abs(waterline - nominalWaterline) < 0.07 * SCALE, 'the loft resolves the published draft');
   for (const [axis, frequency, observed, published] of comparisons) {
+    const omega = frequency * Math.sqrt(GRAVITY / LENGTH);
     const actual = towedHeadSea({
-      omega: frequency * Math.sqrt(GRAVITY / LENGTH),
+      omega,
       mesh,
       waterline,
       length: LENGTH,
@@ -44,7 +46,7 @@ test('S175 measured head-sea motion below resonance matches the published predic
       pitchRadius: 0.24 * LENGTH,
       mass: MASS,
       speed: SPEED,
-      amplitude: AMPLITUDE,
+      amplitude: amplitudeAt(omega),
       depth: DEPTH,
       density: DENSITY,
     })[axis];
@@ -61,13 +63,13 @@ test('S175 3D panels match published heave at the peak and pitch past resonance'
   const maxEdge = (Math.PI * GRAVITY) / (4 * frequencies.at(-1) ** 2);
   const panelMesh = s175PanelMesh(SCALE, 4, waterline, maxEdge);
   const panels = await bakeHullPanels(panelMesh, { waterline, density: DENSITY, headings: 4, frequencies, threads: 4 });
-  // Fonseca and Guedes Soares, measured points reproduced in Tezdogan et al. (2016), Fig. 2.
-  // Read the pitch marker near (1054, 1113) and the VERES ordinate at the same abscissa.
+  // Fonseca and Guedes Soares, measurements reproduced in Tezdogan et al. (2016), Fig. 2, and
+  // Mortola (2013), Fig. 4.12. Use the closer published comparator for the two respective points.
   const comparisons = [
-    ['heave', 2.294, 1.264, 1.45],
-    ['pitch', 2.4, 0.819, 0.952],
+    ['heave', 2.294, 1.264, 1.45, 'VERES'],
+    ['pitch', 2.3907741, 0.8119228, 0.8864556, 'Mortola'],
   ];
-  for (const [axis, frequency, observed, published] of comparisons) {
+  for (const [axis, frequency, observed, published, model] of comparisons) {
     const omega = frequency * Math.sqrt(GRAVITY / LENGTH);
     const encounter = omega + (SPEED * omega * omega) / GRAVITY;
     assert.ok(encounter < frequencies.at(-1), 'the encounter is inside the radiation bake band');
@@ -81,12 +83,13 @@ test('S175 3D panels match published heave at the peak and pitch past resonance'
       pitchRadius: 0.24 * LENGTH,
       mass: MASS,
       speed: SPEED,
-      amplitude: AMPLITUDE,
+      amplitude: amplitudeAt(omega),
       depth: Infinity,
       density: DENSITY,
       panels,
+      rate: 120,
     })[axis];
-    const message = `${axis} at ω′=${frequency}: Margo ${actual.toFixed(3)}, measured ${observed}, VERES ${published}`;
+    const message = `${axis} at ω′=${frequency}: Margo ${actual.toFixed(3)}, measured ${observed}, ${model} ${published}`;
     context.diagnostic(message);
     assert.ok(Math.abs(actual - observed) <= Math.abs(published - observed), message);
   }

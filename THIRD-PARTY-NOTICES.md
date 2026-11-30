@@ -1298,9 +1298,12 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   Vertical Motions and Loads of a Containership in Regular Waves*, 2004,
   [DOI 10.5957/jsr.2004.48.2.118](https://doi.org/10.5957/jsr.2004.48.2.118), reproduced with the
   VERES prediction in Fig. 2, p. 1662 of [Tezdogan et al. (2016)](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf).
-  Four transcribed marker and curve values are in `packages/physics/tests/coupling/s175-motion.test.js`.
-  The original measured data have no separate licence stated in the reproduction. The fixture contains
-  numerical facts only.
+  The incident wave steepness and the second published comparator come from Giuseppe Mortola,
+  *Nonlinear Analysis of Waves Induced Motions and Loads in Large Amplitude Waves*, 2013,
+  [§4.2 and Figs. 4.11–4.12](https://stax.strath.ac.uk/downloads/cz30ps900?locale=en).
+  Marker positions and the comparator's value at the same abscissa were read from the vector paths.
+  The transcribed numerical values are in `packages/physics/tests/coupling/s175-motion.test.js`.
+  The original measured data have no separate licence stated in the reproductions.
 
 ## A circular cylinder's measured drag through the drag crisis (SOFT-02, 2026-11-29)
 

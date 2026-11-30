@@ -4,7 +4,6 @@ import { SpectralSea } from '../../dist/sea.js';
 import { GRAVITY, HullSolver } from '../../dist/seakeeping.js';
 import { PhysicsWorld, RigidSolver } from '../../dist/world.js';
 
-const DT = 1 / 60;
 const MEMORY = 20;
 
 function headSea(omega, { speed, amplitude, depth, density }) {
@@ -40,10 +39,12 @@ export function towedHeadSea({
   depth,
   density,
   panels,
+  rate = 60,
 }) {
   const { sea, waveNumber, encounter } = headSea(omega, { speed, amplitude, depth, density });
   const gravity = [0, -GRAVITY, 0];
-  using physics = new Physics(null, { fixedTimestep: DT, gravity, substeps: 1 });
+  const dt = 1 / rate;
+  using physics = new Physics(null, { fixedTimestep: dt, gravity, substeps: 1 });
   const pitchInertia = mass * pitchRadius ** 2;
   const body = physics.addBody(null, {
     position: [0, -waterline, 0],
@@ -56,12 +57,13 @@ export function towedHeadSea({
       massProperties: { mass, centerOfMass: [0, 0, 0], principalInertia: [1, pitchInertia, pitchInertia] },
     },
   });
-  const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity })
+  const world = new PhysicsWorld({ rate: { num: rate, den: 1 }, gravity })
     .add(new RigidSolver(), { physics })
     .add(new HullSolver(), {
       hulls: [{ row: body.row, mesh, course: { speed }, ...(panels ? { panels, panelRadiation: 'passive' } : {}) }],
       sea,
       gravity,
+      level: Math.log2(rate / 60),
       memory: MEMORY,
       drift: false,
       drag: false,
@@ -71,8 +73,8 @@ export function towedHeadSea({
     })
     .couple(['hull', 'rigid'], 'staggered');
 
-  const span = (5 * 2 * Math.PI) / (encounter * DT);
-  const end = Math.ceil(MEMORY / DT + 2 * span);
+  const span = (5 * 2 * Math.PI) / (encounter * dt);
+  const end = Math.ceil(MEMORY / dt + 2 * span);
   const start = end - span;
   // Take the first sinusoidal component, integrating exactly five encounters at the tail.
   const integral = [0, 0, 0, 0];
@@ -81,7 +83,7 @@ export function towedHeadSea({
     // The carriage holds the horizontal speed; heave and pitch are free.
     body.setLinearVelocity([speed, body.linearVelocity[1], 0]);
     world.advance(step);
-    const phase = encounter * step * DT;
+    const phase = encounter * step * dt;
     const cos = Math.cos(phase);
     const sin = Math.sin(phase);
     const height = body.position[1] + waterline;
