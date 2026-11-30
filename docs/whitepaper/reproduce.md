@@ -5167,6 +5167,13 @@ Build Physics and run `node --test --test-name-pattern "bilge keel damping" pack
 
 Build Physics and run `node --test --test-name-pattern "bilge keel damping|bilge keel inertia" packages/physics/tests/coupling/seakeeping.test.js`. The heave case checks the denominator of the held normal acceleration with the horizontal plates wet and dry. The separate forward-roll case recovers its viscous moment through the coupled sway and roll added-inertia matrix.
 
+### SEA-08 short-wave section radiation
+
+Build Physics and run `node --test --test-name-pattern "section radiation stays finite" packages/physics/tests/seakeeping.test.js`.
+The semicircle provides an exact infinite-frequency heave added mass. At nondimensional wave number 1000
+the test holds that limit, vanishing heave damping and finite sway coefficients on the same short-wave table
+range that a much narrower hull section can request.
+
 ### SEA-08 independently measured roll decay
 
 Build Physics and run `node --test --test-name-pattern "held-out Irkal BK10" packages/physics/tests/coupling/seakeeping.test.js`. The recorded mass, shape and bearings are inputs, then the test recovers decay from five positive peaks at 120 and 240 Hz. It checks both against the published repeat standard deviation. Natural-period and bare-damping residuals are recorded alongside the comparison.

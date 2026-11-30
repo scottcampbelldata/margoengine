@@ -12766,6 +12766,12 @@ yaw loads with a maximum relative complex error of 0.326% against the STF equati
 panel bake uses zero-speed radiation and diffraction at its specified depth. Its finite-depth hemisphere check
 resolves the bed effect and recovers the deep-water coefficients as the bed recedes.
 
+The section radiation potential remains finite when a sharp stem makes the frequency table cover wavelengths
+hundreds of times shorter than a wider section's draft. The Ursell multipoles now evaluate the scaled
+exponential integral directly in that range. At kR = 1000 the semicircle regression recovers the exact heave
+added-mass limit to 0.043% and retains finite sway coefficients. This is a numerical regression against the
+analytic limit. Tank validation is separate.
+
 Kajitani’s fixed Wigley values at 2x/L = −0.95 are 31.90 mm and 38.94 mm at Froude 0.267 and 0.316,
 using the Table I normalization of 2gζ/U². The 25 mm linear wake gave 31.49 mm and 33.05 mm at those
 stations. For the maximum over the nine bow stations, the separate nonlinear steady tier is at the state of the

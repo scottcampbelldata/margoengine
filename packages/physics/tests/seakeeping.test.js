@@ -307,6 +307,24 @@ test('a heaving half circle: the pressure and the waves give the same damping, a
   assert.ok(low.a > at(0.01).a && at(0.01).a > at(0.2).a, 'and a grows as the frequency falls');
 });
 
+test('section radiation stays finite at the short wavelengths of a mixed-width hull table', () => {
+  const radius = 1;
+  const density = SEA_WATER;
+  const section = lewisForm(2 * radius, radius, (Math.PI * radius ** 2) / 2);
+  // The common hull table is sized for its finest section. On a wider circular section the
+  // same frequencies can put k * radius beyond the range of an unscaled exponential.
+  const omega = Math.sqrt((1_000 * GRAVITY) / radius);
+  const heave = heaveSection(section, omega, density, GRAVITY);
+  const lateral = lateralSection(section, omega, density, 0, GRAVITY);
+  const limit = (density * Math.PI * radius ** 2) / 2;
+  // The Dirichlet limit is half the mass for the mirrored circular section. At kR = 1000
+  // the first finite-frequency correction is of order 1 / (kR).
+  assert.ok(Math.abs(heave.addedMass / limit - 1) < 0.001, `heave added mass ${heave.addedMass}`);
+  assert.ok(heave.damping >= 0 && heave.damping / (limit * omega) < 0.001, `heave damping ${heave.damping}`);
+  assert.ok(Number.isFinite(lateral.sway.addedMass) && lateral.sway.addedMass > 0, 'finite positive sway inertia');
+  assert.ok(Number.isFinite(lateral.sway.damping) && lateral.sway.damping >= 0, 'finite nonnegative sway damping');
+});
+
 test('a swaying and rolling section: its waves give its damping again, its couplings are reciprocal, a half circle rolls freely', () => {
   // Journee and Massie eqs. 7.70-7.112, the antisymmetric problem (radiation.ts, lateralSection). For each motion the damping
   // from the pressure equals the energy its waves carry away, rho g^2 / (w^3 |motion / wave|^2); the roll moment of a sway

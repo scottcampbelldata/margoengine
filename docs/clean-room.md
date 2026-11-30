@@ -16076,6 +16076,10 @@ These are this package's own, each checked:
 - **The closed form of the waves' integral**, -e^{ikz} E1(ikz). It was checked against direct quadrature of the book's
   integrals before use. E1 is by its power series (Abramowitz and Stegun, *Handbook of Mathematical Functions*, 1964, eq.
   5.1.11), and the complex angle by Newton steps on the pinned sine and cosine.
+- **The large-argument evaluation.** NIST's *Digital Library of Mathematical Functions*, Chapter 6,
+  [Eq. 6.12.1](https://dlmf.nist.gov/6.12.E1) and [Eq. 6.4.3](https://dlmf.nist.gov/6.4.E3), gives
+  the asymptotic expansion of the scaled exponential integral and its continuation on the lower edge of the cut.
+  Margo evaluates the scaled potential directly to keep the short-wave coefficients finite on mixed-width hulls.
 - **The energy check.** The damping from the pressure must equal rho g^2 Abar^2 / w^3, the energy the waves carry away.
   The high- and low-frequency limits of the half circle (a -> 1; b -> 8 / pi) follow from the free-surface condition and
   the waves' amplitude ratio.

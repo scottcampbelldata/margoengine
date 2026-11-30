@@ -12,8 +12,9 @@
 // N33 = rho g^2 Abar^2 / w^3, Abar the waves' amplitude over the hull's. The two must agree, which the tests hold.
 //
 // The integral part of the waves' potential is -e^{ikz} E1(ikz) (z = x + i y), its stream function the imaginary part:
-// checked against direct quadrature of the book's integrals (eq. 7.74) before it was used. E1 by its series, which converges
-// everywhere and, for the arguments here (|k z| up to a few tens), keeps its accuracy in f64.
+// checked against direct quadrature of the book's integrals (Eq. 7.74). For large arguments evaluate the scaled integral
+// directly. On a long hull the frequencies needed for the finest sections can drive k y above the floating-point
+// exponential range on other sections.
 import { cos, exp, hypot, ln, sin } from '@margoengine/math/pinned';
 import type { LewisForm } from './strips.js';
 
@@ -69,9 +70,40 @@ function e1(re: number, im: number, belowCut = false): [number, number] {
 
 /** -i e^{-ikw} E1(-ikw), w = x - i y: its real part is the integral of psi_Bs, its imaginary part that of phi_Bs. */
 function waveIntegral(k: number, x: number, y: number): [number, number] {
-  const ar = -k * y,
-    ai = -k * x,
-    [er, ei] = e1(ar, ai, x === 0),
+  const ar = -k * y;
+  const ai = -k * x;
+  // Near the cut keep the convergent series until the exponentially small branch term
+  // is below the absolute precision of the scaled potential.
+  if (hypot(ar, ai) >= 24 && (Math.abs(ai) >= -ar || ar <= -40)) {
+    // DLMF 6.12.1. Expand exp(z) E1(z) directly in inverse powers of z.
+    // Stop at binary64 precision or the least term, before the asymptotic series diverges.
+    const scale = Math.max(Math.abs(ar), Math.abs(ai));
+    const re = ar / scale;
+    const im = ai / scale;
+    const divisor = re * re + im * im;
+    const rr = re / divisor / scale;
+    const ri = -im / divisor / scale;
+    let sr = rr;
+    let si = ri;
+    let tr = rr;
+    let ti = ri;
+    let previous = hypot(tr, ti);
+    for (let n = 1; n <= 64; n++) {
+      const nr = -n * (tr * rr - ti * ri);
+      const ni = -n * (tr * ri + ti * rr);
+      const size = hypot(nr, ni);
+      if (size >= previous) break;
+      sr += nr;
+      si += ni;
+      if (size <= Number.EPSILON * hypot(sr, si)) break;
+      tr = nr;
+      ti = ni;
+      previous = size;
+    }
+    // The keel lies on the lower edge of the negative real cut (DLMF 6.4.3).
+    return [x === 0 ? Math.PI * exp(ar) : si, -sr];
+  }
+  const [er, ei] = e1(ar, ai, x === 0),
     m = exp(ar),
     cr = m * cos(ai),
     ci = m * sin(ai),
