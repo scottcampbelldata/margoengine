@@ -2,12 +2,17 @@
 // stopped, while any file is unmerged or holds a conflict marker, or when HEAD does not contain origin/main; then it
 // runs the quick pre-push checks (whitespace, banned terms of the changed files, mass deletion) and pushes HEAD to main.
 // Three lanes pushed from a stopped rebase on 2026-11-25; this makes that impossible rather than a rule to remember.
+// It also refuses an empty push and a commit email other than the noreply address, and after the push checks that
+// HEAD is on origin/main. A bare `git push` after `npm run rebase:main | tail -2 &&` once ran from a stopped rebase,
+// because the chain read the pipe's exit code (2026-11-29): land with `npm run rebase:main && npm run push:main`.
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const git = (args, opts = {}) => execFileSync('git', args, { encoding: 'utf8', ...opts }).trim();
+const NOREPLY = '251750033+scottcampbelldata@users.noreply.github.com';
+const here = (file) => resolve(import.meta.dirname, file);
 
 /** Why HEAD must not be pushed now, or null. `state` is injectable for tests. */
 export function blockReason(state) {
@@ -17,6 +22,9 @@ export function blockReason(state) {
   if (!state.containsUpstream) return 'HEAD does not contain origin/main; rebase onto origin/main first';
   if (state.dirty)
     return 'the working tree has uncommitted changes to tracked files; commit or discard them so the checks see what is pushed';
+  if (!state.ahead) return 'HEAD has no commits that origin/main lacks; nothing to push';
+  if (state.emails.length)
+    return `commits carry an email other than the noreply address: ${state.emails.join(', ')}; rewrite them first`;
   return null;
 }
 
@@ -48,7 +56,11 @@ function readState() {
     containsUpstream = false;
   }
   const dirty = git(['status', '--porcelain', '--untracked-files=no']).length > 0;
-  return { inProgress, unmerged, markers, containsUpstream, dirty };
+  const ahead = containsUpstream ? git(['rev-list', '--count', 'origin/main..HEAD']) !== '0' : false;
+  const emails = [...new Set(git(['log', 'origin/main..HEAD', '--format=%ae%n%ce']).split('\n'))].filter(
+    (email) => email && email !== NOREPLY,
+  );
+  return { inProgress, unmerged, markers, containsUpstream, dirty, ahead, emails };
 }
 
 function main() {
@@ -59,16 +71,24 @@ function main() {
     return 1;
   }
   const run = (cmd, args) => execFileSync(cmd, args, { stdio: 'inherit' });
-  if (!existsSync('scripts/check-mass-deletion.mjs') || !existsSync('scripts/check-banned-terms.mjs')) {
+  if (!existsSync(here('check-mass-deletion.mjs')) || !existsSync(here('check-banned-terms.mjs'))) {
     console.error('push:main refused: scripts/check-mass-deletion.mjs or scripts/check-banned-terms.mjs is missing');
     return 1;
   }
   // The tree is clean (blockReason refuses a dirty one), so the working tree is HEAD: the checks see what is pushed.
   run('git', ['diff', '--check', 'origin/main...HEAD']);
-  run('node', ['scripts/check-banned-terms.mjs', '--changed']);
-  run('node', ['scripts/check-mass-deletion.mjs']);
+  run(process.execPath, [here('check-banned-terms.mjs'), '--changed']);
+  run(process.execPath, [here('check-mass-deletion.mjs')]);
+  const head = git(['rev-parse', 'HEAD']);
   run('git', ['push', 'origin', 'HEAD:main']);
-  console.log(`push:main: pushed ${git(['rev-parse', '--short', 'HEAD'])}`);
+  git(['fetch', '-q', 'origin', 'main']);
+  try {
+    execFileSync('git', ['merge-base', '--is-ancestor', head, 'origin/main']);
+  } catch {
+    console.error(`push:main: ${head} is not on origin/main after the push`);
+    return 1;
+  }
+  console.log(`push:main: ${head.slice(0, 10)} is on origin/main`);
   return 0;
 }
 

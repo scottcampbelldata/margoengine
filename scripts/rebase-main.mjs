@@ -390,13 +390,15 @@ function main() {
   );
   if (mass.status !== 0) stop(`${mass.stderr || mass.stdout}Do not push these commits.`);
   // No commit to push names a co-author (231ec6af8e reached main with a Co-Authored-By line).
-  const coAuthor = run(process.execPath, [resolve(import.meta.dirname, 'check-co-author.mjs'), '--range', 'origin/main..HEAD'], {
-    allowFail: true,
-  });
-  if (coAuthor.status !== 0) stop(`${coAuthor.stderr || coAuthor.stdout}Do not push these commits.`);
-  console.log(
-    'rebase:main: done, no conflict markers. Run your checks, then push at once with git push origin HEAD:main.',
+  const coAuthor = run(
+    process.execPath,
+    [resolve(import.meta.dirname, 'check-co-author.mjs'), '--range', 'origin/main..HEAD'],
+    {
+      allowFail: true,
+    },
   );
+  if (coAuthor.status !== 0) stop(`${coAuthor.stderr || coAuthor.stdout}Do not push these commits.`);
+  console.log('rebase:main: done, no conflict markers. Run your checks, then push at once with npm run push:main.');
 }
 
 try {
