@@ -6,6 +6,21 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-30: the hull girder's sea load costs five times the hull's own (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
+
+- **Repro:** a 222.5 m laker hull of 1,150 triangles (48 rings of 12), cut by `hullStrips` into 122 stations (1.83 m),
+  on a `SpectralSea.load` JONSWAP sea of 24 frequencies by 12 directions (H_s 7.62 m, 10 s): `addSea` takes about
+  0.29 s a call on the workstation, where the `HullSolver` step on the same hull and sea takes about 0.05 s; at frame
+  bays (243 stations) and 34 by 24 components, 1.45 s a call. A 3.75 h storm at 60 Hz is then about 100 hours of wall
+  time, so the film's theory runs stop at windows (channel-films `Docs/fitzgerald-theory-runs.md`).
+- **Cause:** `addSea` calls `wettedLoads` once a strip, and each strip's clipped and fanned triangles query the sea one
+  point at a time (`elevation`, then `pressure` at each quadrature point), so the cut multiplies the triangles about
+  five times and none of the queries uses the native sea's batched `sampleMany`. The load is right (its tests hold);
+  the work is not shared with the hull's own pass over the same wetted surface.
+- **Fix (not done):** batch the strips' sea queries through `sampleMany` (and the pair kernel for `NonlinearSea`), or
+  take the strips' loads from the HullSolver's own wetted pass, with identical output. Speed work waits on
+  `scripts/speed-phase.json`; the output must stay bit-identical, proved by the existing `tests/hull-girder-loads.test.js`.
+
 ### Fixed 2026-11-30: LoadSolver (SEA-12) neither flutters nor tumbles a flat plate falling through water (KB-LOADS-PLATEFALL1, physics/loads; found by the Fitzgerald film lane, G3)
 
 - **Repro:** a steel hatch cover, box half extents [7.3, 0.0079, 1.75] m, 6,350 kg, rotated 0.18 rad about its long axis,
