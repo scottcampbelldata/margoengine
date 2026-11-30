@@ -1583,6 +1583,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   | Seed-san | 11/11/11 (main 11/11/11) | 15/15/15 (main 20/19/19) | 16/15/16 (main 17/17/17) | held, mid at 15 |
 
   Totals 16/24/50, 15/25/47, 16/25/48 (main 16/29/51, 15/29/49, 16/29/49). The bar is met.
+- **Floor v2, the D2 floor on the new kernel (the manager's ruling, 2026-11-30: the floor follows main; it applies from
+  now on, and the table above is kept as the record):** measured on main cd8ab9c3ec, whose kernel sources were last
+  changed by 0abfaa7eef (KB-PHYS-FINECONE1) and built by 4feaa47081. Physics and ragdoll rebuilt and frozen with
+  scripts/freeze-dist.mjs (main, and main with only the 1e-6 step-height nudge), the stale-dist guard passing at the
+  freeze and after the last run; 140 pushes a band a seed, the floor the worst of the six. Falls per figure and band,
+  seeds 1/7/11:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 4/4/3 | 4/4/3 | 4 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 (was 1) | 3/3/3 | 4/3/3 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 2/1/1 | 1/0/1 | 2 (was 1) | 4/3/4 | 4/4/3 | 4 (was 5) |
+  | Seed-san | 11/10/11 | 11/11/11 | 11 | 15/15/15 | 15/15/15 | 15 (was 20) | 16/16/17 | 16/16/17 | 17 |
+  | RiggedFigure | 3/3/3 | 3/3/3 | 3 (was 5) | 7/7/7 | 6/7/7 | 7 (was 8) | 17/18/18 | 18/18/18 | 18 |
+
+  Totals main 14/24/48, 13/23/48, 14/23/49; nudged 14/22/50, 14/22/49, 14/23/48. Seed-san's middle band at 15 or better
+  stands. Main itself is over the old table in one cell, Mage middle seed 1 (2 against 1): that is the kernel's move,
+  filed as KB-RAGDOLL-FINECONECELLS1, which this floor does not close.
 - **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
   its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
   KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
@@ -1602,6 +1622,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Zhang and Fu, 2016, https://arxiv.org/abs/1601.06616 (eq. IV.1 and IV.3: step length tied to swing time, no delay);
   Griffin and others, 2017, https://arxiv.org/abs/1703.00477 (eq. 2 and 4: the capture point runs from the centroidal
   moment pivot). No paper found models swing delay or centre of pressure lag as plant dynamics.
+
+### Open 2026-11-30: kernel commit 0abfaa7eef moved 16 of the 63 ragdoll push cells and put Mage's middle band over the D2 floor (KB-RAGDOLL-FINECONECELLS1, ragdoll, physics kernel)
+
+- **Owner:** the lane of KB-PHYS-FINECONE1, which changed `kernel/src/solver.rs` (`turn_kinematic_levers`, `cut_anchor`),
+  `batch.rs`, `integrate.rs` and `world.rs`: the DYN-01 row of docs/physics-work-queue.md (Claude (laptop), on Scott's
+  order, 2026-11-27). The FINECONE1 entry names no lane. Ragdoll lane P measured it and changes nothing in the kernel.
+- **Repro:** `packages/ragdoll/scripts/push-sweep.mjs --bands` (140 pushes a band a seed, seeds 1, 7 and 11) on a frozen
+  copy of main before and after 0abfaa7eef. Before: plan 5's control on e3cc914164 (kernel sources those of 0abfaa7eef's
+  parent, guard passing). After: main cd8ab9c3ec (the floor v2 of KB-RAGDOLL-SEEDSANMID1). Between the two the only
+  changes to the kernel sources, the built kernel (`wasm.ts`, `wasm-scalar.ts`, `wasm-threads.ts`) or the ragdoll sources
+  are 0abfaa7eef and its rebuilt kernel 4feaa47081, and no other changed physics file is in the import graph of the
+  `@margoengine/physics` root that the ragdoll loads, so the pair isolates 0abfaa7eef. The two commits were not run
+  one by one.
+- **The 16 cells, falls before and after:**
+
+  | Figure | Band | Seed | Before | After |
+  | --- | --- | --- | --- | --- |
+  | Knight | high | 7 | 3 | 4 |
+  | Ranger | middle | 1, 7, 11 | 1, 1, 1 | 0, 0, 0 |
+  | Ranger | high | 1, 11 | 4, 4 | 3, 3 |
+  | Mage | middle | 1 | 0 | 2 (old floor 1) |
+  | Mage | high | 1, 7, 11 | 5, 4, 3 | 4, 3, 4 |
+  | Seed-san | low | 7 | 11 | 10 |
+  | Seed-san | middle | 1, 11 | 14, 14 | 15, 15 |
+  | Seed-san | high | 1, 7, 11 | 15, 15, 16 | 16, 16, 17 |
+
+  Eight cells fell more (Knight high s7, Mage middle s1, Mage high s11, Seed-san middle s1 and s11, high on every seed)
+  and eight fewer. Totals low/mid/high, seeds 1/7/11: before 14/22/49, 14/24/47, 14/23/48; after 14/24/48, 13/23/48,
+  14/23/49. The other 47 cells hold their counts. Mage middle seed 1 is the one cell over the old D2 table.
+- **Cause:** not traced. The kernel fix changes how every contact's anchor is cut (`cut_anchor` keeps a touching point's
+  anchor whole through a substep it carries no load) and turns a kinematic body's levers each substep; a foot that
+  touches with little load is the case the first change names, so the ragdoll's arithmetic moves for every figure.
+- **Done when:** a trace shows the movement is right: for Mage middle seed 1 and at least one cell that fell more for
+  each of Knight and Seed-san, the first frame where the pushes part from the parent's run, what the contact reads there
+  under each kernel, and why the new reading is the physically right one. A floor measured again on this kernel (floor v2,
+  KB-RAGDOLL-SEEDSANMID1) never closes this row. If the trace shows the movement is wrong, the fix goes in the kernel by
+  its owner, with a regression test.
 
 ### Open 2026-11-29: the carry over a landed foot acts on Seed-san alone, gated on its short heel (KB-RAGDOLL-FOLLOWTHROUGH1, ragdoll)
 
