@@ -1276,6 +1276,20 @@ quotes the A b′ products of Table 4 and the drop-weight result of Fig. 17 (gra
   numbers, printed page 23), in `packages/physics/tests/fixtures/kajitani-wigley-1983.js`. Data only; no text, figure
   or code.
 
+## S175 container ship offsets and measured head-wave motion (SEA-08)
+
+- **Geometry:** Claude Daley, *Ship Structures*, Memorial University of Newfoundland, 2019, printed p. 52,
+  [longitudinal offsets and half-breadths](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf).
+  The 28 stations in `packages/physics/tests/data/s175-offsets.json` contain the numerical positions and
+  offsets. The mesh is a Margo loft. The source PDF states no separate licence for these data.
+- **Measurements:** N. Fonseca and C. Guedes Soares, *Experimental Investigation of the Nonlinear Effects on the
+  Vertical Motions and Loads of a Containership in Regular Waves*, 2004,
+  [DOI 10.5957/jsr.2004.48.2.118](https://doi.org/10.5957/jsr.2004.48.2.118), reproduced with the
+  VERES prediction in Fig. 2, p. 1662 of [Tezdogan et al. (2016)](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf).
+  Four transcribed marker and curve values are in `packages/physics/tests/coupling/s175-motion.test.js`.
+  The original measured data have no separate licence stated in the reproduction. The fixture contains
+  numerical facts only.
+
 ## A circular cylinder's measured drag through the drag crisis (SOFT-02, 2026-11-29)
 
 - **Source:** A. Pasam, D. Tudball Smith, J. D. Holmes, D. Burton and M. C. Thompson, "The influence of surface roughness

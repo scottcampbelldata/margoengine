@@ -5174,6 +5174,15 @@ The semicircle provides an exact infinite-frequency heave added mass. At nondime
 the test holds that limit, vanishing heave damping and finite sway coefficients on the same short-wave table
 range that a much narrower hull section can request.
 
+### SEA-08 advancing S175 head-sea shoulder
+
+Build Physics and run `node --test --test-name-pattern "S175 measured head-sea motion below resonance" packages/physics/tests/coupling/s175-motion.test.js`.
+The rigid solver travels on a constrained carriage in one head-wave component at Froude 0.25. The live
+hull heaves and pitches for two five-encounter windows after filling the radiation history. The final
+window supplies the heave-amplitude and pitch-slope ratios against independently measured data. The
+published model and the measurements are read at the same abscissae. The heave peak and the descending
+branch residuals are recorded in `docs/limits.md`.
+
 ### SEA-08 independently measured roll decay
 
 Build Physics and run `node --test --test-name-pattern "held-out Irkal BK10" packages/physics/tests/coupling/seakeeping.test.js`. The recorded mass, shape and bearings are inputs, then the test recovers decay from five positive peaks at 120 and 240 Hz. It checks both against the published repeat standard deviation. Natural-period and bare-damping residuals are recorded alongside the comparison.

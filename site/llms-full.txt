@@ -6523,7 +6523,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Character-ragdoll bridge (`@margoengine/ragdoll/character`, 2026-11-27) | By method: the capsule takes one collision group of the 16 (default 14, or the highest the ragdoll leaves free), so a ragdoll that fills all 16 is refused. A knockdown hands the fall the velocities the hit boxes had at the last step, so a character that stopped walking a step before is hit standing still. Recovery puts the capsule on the first fixed surface under the hips (a raycast of 100 m), and with no get-up clip blends the bones back where they lie. The bridge keeps no state in a physics snapshot: a restore needs the bridge in the state it had then. |
 | Shared physics debug view (`@margoengine/physics/debug-view`, 2026-11-27) | Enforced: a positive `width`, a live world attached to the engine. By method: everything is drawn as one segment line of `@margoengine/lines`, which needs WebGPU: on the WebGL2 compatibility layer `attach` rejects with Lines' coded `webgpu` error, so pass a `sink` and draw `collect()`'s buffers yourself (one `gl.drawArrays(gl.LINES, ...)`). Lines are rebuilt each frame on the CPU from every source, so a large world costs a buffer copy a frame; no speed figure yet (speed phase). Shapes other than spheres, boxes, capsules, cylinders and cones draw as the box around them, as `physics.debugRender` does. |
 | Character walk and jump (`CharacterController.walk`, `jump`, 2026-11-27) | Enforced: a positive finite jump speed, three finite numbers for a velocity, six for a state. By method: gravity is the world's, taken along `up` only (a gravity across `up` is left out); the walk velocity is followed in the air as on the ground (full air control, as Rapier's controller and the three.js example leave it), so ease it yourself for less; a jump is allowed only when the last move ended grounded (no grace time after leaving a ledge). Landing and a ceiling zero the speed along `up`; a platform rising under a jump adds its speed to the take-off step only. The controller's state is not in `physics.takeSnapshot()`: take `takeState()` with it. |
-| Balance (`@margoengine/ragdoll/balance`, 2026-11-06) | By method: it stands on joint torques alone by default, every one a pair inside the body with the ankle held to what the sole answers; `carry` is an outside force, off unless set. It adds inertia to feet and shins (0.012 of the whole mass times the leg's length squared) brings the character's island to 8 solver passes at the least, and gives a hull foot a flat sole of four corners while it balances. Its torques are forces through the whole step, so a world set above 8 only helps: over 24 roundings at 8, 10 and 16 passes no figure steps late or falls, and no hips drift 0.0020 m. A stance knee takes its torque from the balance with a spring beside it that has no damper and grows with how far the knee is off its bend, full at 0.15 rad, so `motors.setStrength` does not reach it. It stands and steps at the heading it was added at: no turning or walking. Flat ground only, at the height of the feet; no stairs or slopes. `motors.hit` weakens a limb's motor, not the balance torques, which follow the global `strength` only. Measured over 24 hull roundings each at 8 passes: all seven figures settle with no step after the first second, at 0.0006 m/s at most. Worst drift of the hips over five seconds: Knight.glb 0.0009 m, Barbarian 0.0004, Ranger 0.0006, Rogue 0.0010, Mage 0.0003, Seed-san 0.0019, RiggedFigure 0.0005; no foot slides more than 0.0012 m. On 96 other roundings at 8 passes one Seed-san foot slid 0.0020 m and 8 of the 672 figure runs shook a bone over 0.005 m/s; at 10, 16 and 20 passes none did (known-bugs.md, "A standing figure can shake"). Pushes of 1.5 m/s in four directions over 32 roundings on Knight.glb: 125 of 128 pass the push test's reading and none fall; the old assist passed 122 and fell in none, holding about half the weight from outside. The other three are still stepping six seconds after the push and stand still by fourteen. Those 128 pushes at 8 / 10 / 16 passes, failing the reading / falling within four seconds: Knight 3/0, 1/0, 7/0; Rogue 1/0, 4/0, 2/0; Ranger 7/0, 8/0, 8/0; Mage 21/0, 25/0, 13/0; Barbarian 29/9, 36/14, 43/30; RiggedFigure 96/95, 92/88, 96/96; Seed-san 113/108, 121/120, 128/128. Falls in 128 pushes at 8 passes at 0.5 / 1 / 1.5 m/s: Knight, Ranger, Rogue and Mage 0 / 0 / 0, Barbarian 0 / 8 / 9, RiggedFigure 60 / 63 / 95, Seed-san 69 / 93 / 108, so only the first four stay up at 1.5 m/s and RiggedFigure and Seed-san do not reliably take 0.5 (known-bugs.md, "A push throws"). Split stance (2026-11-29, KB-RAGDOLL-SEEDSANMID1): with both feet down, apart by more than `stepTrigger`, and the capture point over neither sole, the body is carried over the nearer foot so the other can come in; this acts only on a foot whose heel is shorter than a quarter of its sole (Seed-san), a special case until KB-RAGDOLL-FOLLOWTHROUGH1 lifts it, and leaves the six other figures bit-identical. Not measured: speed, including the cost of the added passes. |
+| Balance (`@margoengine/ragdoll/balance`, 2026-11-06) | By method: it stands on joint torques alone by default, every one a pair inside the body with the ankle held to what the sole answers; `carry` is an outside force, off unless set. It adds inertia to feet and shins (0.012 of the whole mass times the leg's length squared) brings the character's island to 8 solver passes at the least, and gives a hull foot a flat sole of four corners while it balances. Its torques are forces through the whole step, so a world set above 8 only helps: over 24 roundings at 8, 10 and 16 passes no figure steps late or falls, and no hips drift 0.0020 m. A stance knee takes its torque from the balance with a spring beside it that has no damper and grows with how far the knee is off its bend, full at 0.15 rad, so `motors.setStrength` does not reach it. It stands and steps at the heading it was added at: no turning or walking. Flat ground only, at the height of the feet; no stairs or slopes. `motors.hit` weakens a limb's motor, not the balance torques, which follow the global `strength` only. Measured over 24 hull roundings each at 8 passes: all seven figures settle with no step after the first second, at 0.0006 m/s at most. Worst drift of the hips over five seconds: Knight.glb 0.0009 m, Barbarian 0.0004, Ranger 0.0006, Rogue 0.0010, Mage 0.0003, Seed-san 0.0019, RiggedFigure 0.0005; no foot slides more than 0.0012 m. On 96 other roundings at 8 passes one Seed-san foot slid 0.0020 m and 8 of the 672 figure runs shook a bone over 0.005 m/s; at 10, 16 and 20 passes none did (known-bugs.md, "A standing figure can shake"). Pushes of 1.5 m/s in four directions over 32 roundings on Knight.glb: 125 of 128 pass the push test's reading and none fall; the old assist passed 122 and fell in none, holding about half the weight from outside. The other three are still stepping six seconds after the push and stand still by fourteen. Those 128 pushes at 8 / 10 / 16 passes, failing the reading / falling within four seconds: Knight 3/0, 1/0, 7/0; Rogue 1/0, 4/0, 2/0; Ranger 7/0, 8/0, 8/0; Mage 21/0, 25/0, 13/0; Barbarian 29/9, 36/14, 43/30; RiggedFigure 96/95, 92/88, 96/96; Seed-san 113/108, 121/120, 128/128. Falls in 128 pushes at 8 passes at 0.5 / 1 / 1.5 m/s: Knight, Ranger, Rogue and Mage 0 / 0 / 0, Barbarian 0 / 8 / 9, RiggedFigure 60 / 63 / 95, Seed-san 69 / 93 / 108, so only the first four stay up at 1.5 m/s and RiggedFigure and Seed-san do not reliably take 0.5 (known-bugs.md, "A push throws"). Split stance (2026-11-29, KB-RAGDOLL-SEEDSANMID1): with both feet down, apart by more than `stepTrigger`, and the capture point over neither sole, the body is carried over the nearer foot so the other can come in; this acts only on a foot whose heel is shorter than a quarter of its sole (Seed-san), a special case until KB-RAGDOLL-FOLLOWTHROUGH1 lifts it, and leaves the six other figures bit-identical. Step trigger (2026-11-30, KB-RAGDOLL-SEEDSANLOW1): a step also starts once the capture point leaves the hull of both planted soles; the five KayKit figures stay bit-identical and no band of Seed-san or RiggedFigure falls more on seeds 1, 7 and 11 (Seed-san 11/11/11, 14/15/14 and 15/15/16 low, middle and high; RiggedFigure 3/3/3, 7/7/7 and 17/18/18). Seed-san still falls backward and sideways in every band (KB-RAGDOLL-SEEDSANLOW1, BACK1, SIDE1). Not measured: speed, including the cost of the added passes. |
 | Uneven bone scales in ragdolls (`@margoengine/ragdoll`, 2026-11-06) | Enforced: zero and mirrored bones are refused. By method: any positive scale is taken. Bodies are rigid and sized in world units when the ragdoll is built, so a scale animated afterwards does not resize them. A bone's own uneven scale costs nothing: a fall with a stretched spine matches the same rig built unstretched to under 1 mm. A bone turned under an uneven scale above it is skewed, so the bones drawn below it stretch as it turns, as in IK, while the bodies keep their joint distance; the pose holds exactly where the bone went limp and drifts from its body as it turns away. A hull fitted to a skewed bone takes the scales of the bone's axes and not the skew. Proved on Seed-san's own scales (`hair_E`, 0.9995, 1, 0.9986); scales as large as 0.1, 3, 40 only on a stand-in rig. |
 | Swept collision (`@margoengine/kinematics-constraints/swept`, 2026-11-06) | By method: colliders hold still during a check, so a moving obstacle needs its own stepping. The path checked is the shortest arc per bone for a chain, and the shortest arc about the hull's origin for a hull; if your animation plays another path, this one is certified, not yours. A contact is any gap at or below `minClearance` plus `tolerance` (1e-4), and a motion that starts there stops at time 0, so keep `minClearance` below the gap the pose was solved with. A gap of `d` and a speed bound of `s` give a step of `d / s`, so a motion that grazes a surface for a long way takes many steps: past the budget of 4,096 poses it ends `exhausted`, which is not clear; raise `maxSteps` or `tolerance`. |
 | Robot swept collision (`@margoengine/robot-planning`, `sweepRobot`, 2026-11-06) | By method: as the swept collision row above, on the straight line in joint space between the two poses; if your animation plays another path, this one is certified, not yours. Self collision is checked only with `selfCollision: true`, on the pairs `Robot.selfCollisionPairs` lists. |
@@ -17549,6 +17549,17 @@ published scale and scatter without tuning to the elevations. It is a fixed-trim
 Advance in incident waves, the exact stem and a freely pitching Wigley are separate cases.
 [Park, Lee and Kim](https://doi.org/10.3744/SNAK.2014.51.5.396) · [Kajitani et al.](https://archive.org/details/DTIC_ADP003037) · [Raven, 1996](https://resolver.tudelft.nl/uuid:e407e639-2a0e-476c-bc8d-446525756f16)
 
+For the S175 head-sea run at Froude 0.25, Daley's offset table supplies the independent hull geometry, and
+Fonseca and Guedes Soares supply the motion targets through Tezdogan et al. Fig. 2. On the approaching
+resonance shoulder, heave is 1.062 and 1.224 against 1.048 and 1.201 measured. The published VERES
+values read 1.150 and 1.275. Pitch is 1.225 and 1.230 against 1.257 and 1.278 measured, with VERES at
+1.203 and 1.198. At the heave peak, ω′ = 2.294, Margo is 1.546 versus 1.264 measured and 1.450 published.
+The descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.213 published. These latter
+points remain open. Figure 2 omission of replicate uncertainty, amplitude and depth limits comparison
+to the reported curves. The fixture uses a 6 mm incident amplitude and a 12 m deep-water approximation,
+and restores the published displacement with a 66 mm full-scale draft correction for the 12-division loft.
+[Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf)
+
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural
 16.8 m hull. It shows +0.345/−0.399 m heave, +1.16/−1.51° pitch, and 6.70° roll against 0.02° in the
 calm control. The rendered wake follows the signed sources from the accepted hull. Snapshots and full
@@ -19123,6 +19134,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and saturation after the curve), and Margo's look families add `grade.saturation` 1.12 on AgX; `PresetScene` adds
   none. Not fixed: the grade for preset scenes (a saturation and contrast look after AgX, or exposure per preset on
   AgX) needs the manager's choice, judged on the Dune Coast, Fauld and golden-hour stills.
+- **Exposure metered (2026-11-29):** each preset's exposure is now an incident reading of its own light, an 18% card
+  on level ground on AgX's 0.18 (ISO 2720; `meteredExposure`, `PresetScene.meter()`, `attach(.., {meter: true})` for
+  scenes that move the sun; Fauld and the Dune Coast meter their own). Measured on the GPU (night-check scenes): noon
+  -0.83, golden hour +2.03, overcast +1.22 (was +2.3), dawn +2.36, and a grey card shows sRGB 129 to 133 in all four.
+  The Dune Coast's sand (its own 1903 sun, metered) moved from sRGB 172,166,154 at saturation 0.10 to 161,154,142 at
+  0.12 (`.lane/agxsand/dune` in the lane-A worktree, lower third of each frame). Still under the photographs' 0.15 to
+  0.25, so the rest is the look after AgX (or the sand's albedo, about 0.5 against dune sand's 0.35 to 0.45 broadband):
+  the next step of the ruling, judged against photographs of dune sand.
 
 ### Open 2026-11-29: Fauld outdoor stills: a pale peach fireball, a brown rod in the blast column, flat diamond far trees, empty frames and a dark yard fire (KB-SCENES-FAULDSTILLS1, scenes, vfx, biomes)
 
@@ -19974,6 +19993,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   round 1 (weight and upright moment over one support polygon in split stance; `support.ts` is built).
 - **Done when:** the gate is gone, every figure's cells are held on the D2 floor of KB-RAGDOLL-SEEDSANMID1 with
   Seed-san's middle band at 15 or better, and the regression tests there pass (Ranger forward at 1 m/s takes 1 step).
+- **2026-11-30:** the stage 1 hull trigger (KB-RAGDOLL-SEEDSANLOW1) meets none of the three prerequisites; the gate stays.
 
 ### Open 2026-11-30: standing at a sole edge, Seed-san lets its trunk go and steps late (KB-RAGDOLL-SEEDSANLOW1, ragdoll)
 
@@ -20004,10 +20024,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   either, so `share` is 0 and the trunk is let go exactly when the body stands at a sole's edge. Seed-san's 0.030 m heel and
   0.045 m half width put it there from 0.4 m/s. The second link is in `control`: the step waits on a fixed `stepTrigger`
   from the line between the feet, not on the capture point leaving the base of support.
+- **Second link fixed 2026-11-30 (plan 4b stage 1, `RagdollBalance.offSupport`, packages/ragdoll/src/balance.ts):** a step is
+  also called for once the capture point leaves the base of support, the convex hull of both planted soles across the ground
+  (A. M. Andrew's monotone chain, IPL 1979), whichever of that and `stepTrigger` comes first. With both feet down the body is
+  zero-step capturable only while the point is inside that hull, and the ankle strategy holds only that long (sources below).
+  Pushed backward at 0.4, 0.5 and 0.6 m/s, seeds 1, 7 and 11, the point leaves both soles at frame 1 and the step now starts
+  at frame 1 (main 35, 24 and 16 on every seed). Pushed left at 1 m/s the first step is now the outer foot, at frame 1, before
+  the inner foot lifts (main the inner foot at frame 11, KB-RAGDOLL-SEEDSANSIDE1); it still falls there. No new constant.
+- **Measured (frozen copy of 27561d9084, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs, the
+  stale-dist guard passing; 63 cells, falls a band on seeds 1/7/11, against the D2 floor of KB-RAGDOLL-SEEDSANMID1):** the
+  control equals the floor table's main columns. Every bone of the five KayKit figures hashes the same as main through 8
+  pushes each (forward, back, left and right at 1 and 1.5 m/s), and their 45 band rows are main's: held, bit-identical.
+
+  | Figure | Low main | Low stage 1 | Low floor | Mid main | Mid stage 1 | Mid floor | High main | High stage 1 | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight, Barbarian, Ranger, Rogue, Mage | = main | = main | | = main | = main | | = main | = main | |
+  | Seed-san | 11/11/11 | 11/11/11 | 11 | 15/15/15 | 14/15/14 | 15 | 16/15/16 | 15/15/16 | 17 |
+  | RiggedFigure | 5/4/5 | 3/3/3 | 5 | 8/8/8 | 7/7/7 | 8 | 17/18/18 | 17/18/18 | 18 |
+
+  0 of 63 cells over the floor; Seed-san's middle band at 15 or better. The first link, the upright share at 0 while
+  standing at a sole's edge, is open, so the low band still reads 11 and this row stays Open.
+- **Next (manager ruling R2, 2026-11-30):** a planner on the standing phase: with the capture point inside a sole the trunk
+  must be held (`share` above 0). It starts from Mage pushed right at 1 m/s on main (below) and from Mage left 0.95 and 1.05
+  m/s under the pooled two-sole bound, which on seed 1 fall where main stands. The pooled bound (Stephens eq. 5.6, 5.7 and
+  5.11) on top of stage 1 gave Seed-san's low band its first gain, 9/9/9 on seeds 1/7/11, but put Mage's middle band at 2 on
+  seed 1 (floor 1), so it is not buildable until those two pushes are traced. No step-time stage is planned (the dead ends
+  are in KB-RAGDOLL-SEEDSANBACK1).
+- **Regression:** `packages/ragdoll/tests/balance.test.js` "Seed-san steps as soon as a backward push takes the capture point
+  out of both soles" (fails on main: the step starts at frame 35 at 0.4 m/s, the point out of both soles from frame 1) and
+  "Seed-san pushed sideways at 1 m/s steps the outer foot first" (fails on main: leftward the inner foot steps first);
+  guard "Barbarian pushed hard sideways takes the steps it took before and stands" (left 1.45 and right 1.55 m/s, seed 1:
+  3 and 4 steps and standing, as on main; it fails with the landing check of KB-RAGDOLL-SEEDSANSIDE1's dead end).
 - **Other figures:** RiggedFigure (heel 0.083 m) pushed backward and left at 0.6 m/s, seed 1: `share` 0 on every standing
   frame, the trunk 0.22 and 0.18 rad over, the unloaded inner foot skating at 0.3 to 1.1 m/s; it falls backward and left
   from 0.55 m/s (10 and 8 of the 15 band speeds on seed 1). The KayKit soles (heel 0.114 m, half width 0.12 m) keep the
-  capture point inside at these speeds.
+  capture point inside at these speeds, but the same link shows on Mage pushed right at 1 m/s on main: on frames 1 to 16
+  the capture point lies 0.040 to 0.085 m inside the outer sole (half width 0.097 m), no step is due, `share` is 0 on all
+  16, the trunk rolls to 0.139 rad, the inner foot lifts 0.040 m, and a gather starts a stagger of 4 to 8 steps.
 - **Probes, measured, not fixes** (Seed-san, seed 1, backward / left / right at the 15 band speeds, falls 15 / 13 / 13 on
   main; `.lane/seedsan-rest/w/harness/mkp.py`): a step once the capture point leaves the hull of both soles 15 / 12 / 13; the
   upright bound pooled over both soles with the turn shared by weight 15 / 13 / 13, the same pushes falling (the loaded foot
@@ -20018,9 +20071,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   base of support (eq. 3.15), and when the centre of pressure saturates at the foot's edge, the hip strategy turns the trunk
   to move the centroidal moment pivot past that edge (eq. 3.16 to 3.26), with a step when that cannot bring the state back;
   the trunk is driven, never let go. Section 5.2 shares the wanted force and moment over both feet under each foot's centre
-  of pressure and friction limits (eq. 5.1 to 5.12), so an unloaded foot does not zero the other's. Koolen et al., IJRR
-  2012 (KB-RAGDOLL-SEEDSANMID1) for stepping once the point leaves the base of support. A planner is needed: it changes
-  every figure and must hold the D2 floor.
+  of pressure and friction limits (eq. 5.1 to 5.12), so an unloaded foot does not zero the other's. For stepping once the
+  point leaves the base of support (stage 1): J. Rebula, T. Koolen, T. de Boer, J. Pratt, draft of "Capturability-based analysis and control of legged
+  locomotion", Part 1, March 2011, Corollaries 2 and 3 (Part 2, eq. 14, for one step), read in T. Koolen,
+  "Capturability-based analysis and control of legged locomotion", MSc thesis, TU Delft, 2011,
+  https://repository.tudelft.nl/file/File_4dbf5f98-7569-44a7-ac93-14c79766b89e. The published text (Koolen et al., IJRR
+  31(9), 2012) could not be opened (SAGE answered 403; OpenAlex and Semantic Scholar list no open copy) and is not cited
+  as read here; and Stephens
+  2011 above, eq. 3.15. A planner is needed for the first link: it changes every figure and must hold the D2 floor.
 
 ### Open 2026-11-30: pushed backward, Seed-san's stance knee is driven straight and its foot swept forward (KB-RAGDOLL-SEEDSANBACK1, ragdoll)
 
@@ -20061,6 +20119,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   section 6.1 (eq. 6.1): the virtual force is bounded by what the joint limits allow, solved statically, and the Jacobian is
   singular near a straight knee. Pratt et al., IJRR 2001 was not opened. The step time with the heel as m is our own bound
   (KB2208, Khadiv et al. 2020); no source was found for it. A planner is needed: `carryWeight` carries every figure.
+- **Dead ends, measured 2026-11-30 (plan 4b, not landed; manager ruling R2):** C, a step no shorter than the stance foot's
+  friction lets the swing leg move, T >= sqrt(6 m_swing L / (mu M g)) with mu the kernel's pair friction (0.55 here), never
+  past `stepTime` or the reach bound `stepDuration` already has; and D, a step longer than the sole-crossing time aimed
+  where the capture point will be at touchdown, p + (x - p) e^(omega T) from the stance sole's nearest point. Built on the
+  stage 1 trigger (KB-RAGDOLL-SEEDSANLOW1), 15 of the 63 cells of the D2 floor go over: Barbarian high 4/4/4, Ranger high
+  7/9/8, Mage middle 2/5/4 and high 10/10/10, RiggedFigure middle 14/14/13 (seeds 1/7/11); Seed-san 11/11/11, 15/15/15,
+  14/15/16. The longer first step loses the backward pushes KayKit's shortest step wins (Barbarian back 1.45 to 1.6 m/s).
+  Traced in plan 4's form (the trigger, C and D, `lifted` off), seed 1: Mage left 0.9 m/s, step 4, frame 117: C puts 0.294
+  s where main takes 0.135 s and D aims 0.576 m out against 0.407 m; fallen at frame 204 (C and D alone, `lifted` kept,
+  fall the same push). Seed-san forward 1.5 m/s: step 1 is main's to the bit, then C stretches step 2 from 0.280 to 0.330
+  s, past `stepTime`; 6 steps, fallen (main 3, stands). Acting only when the stance foot is pressed still drops Mage
+  right 1 m/s. Plan 4's backward gain for C and D came from turning `lifted` off: with `lifted` kept they stand 1 of 15
+  backward pushes on seed 1, not 4. What the sources settle is the form, not that it holds here: M. Khadiv, A. Herzog,
+  S. A. A. Moosavian, L. Righetti, "Walking control based on step timing adaptation", read as
+  https://arxiv.org/abs/1704.01271v3 (2020, the authors' text; IEEE's typeset copy not opened), eq. 6, 8, 9, 13 to 15, 20
+  and 21, section VII (the swing foot's acceleration bounds the time, a_max T^2 / 4) and Appendix B, eq. 32; taking a_max
+  from friction is ours (Stephens eq. 5.8). The next stage is the standing phase (KB-RAGDOLL-SEEDSANLOW1), not a step time.
 
 ### Open 2026-11-30: pushed sideways from 0.9 m/s, Seed-san steps the inner foot across or steps too fast, and lands on its toes (KB-RAGDOLL-SEEDSANSIDE1, ragdoll)
 
@@ -20097,12 +20172,56 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Probes, measured, not fixes** (Seed-san left / right, seed 1, 15 band speeds, 13 / 13 falls on main): the `lifted` rule
   off 13 / 13; step time without the sole-crossing bound 13 / 13; lift held to 1 g 13 / 13; the hull trigger 12 / 13; the
   unloaded foot's plant held 12 / 13; the knee cut of KB-RAGDOLL-SEEDSANBACK1 13 / 13.
-- **Fix direction (sources, papers only):** Koolen et al., IJRR 2012 (KB-RAGDOLL-SEEDSANMID1): a one-step capture needs the
+- **Stage 1 (2026-11-30, the hull trigger of KB-RAGDOLL-SEEDSANLOW1):** pushed left at 1 m/s on seeds 1, 7 and 11 the step
+  now starts at frame 1, before the inner foot lifts, and the landing check takes the outer foot (main the inner, at frame
+  11); right, the outer foot at frame 1 too (main at frame 10). It still falls both ways in 5 to 9 steps: causes (2) to (4)
+  stand. The `lifted` rule itself misreads a foot on its toes (KB-RAGDOLL-LIFTEDTOE1).
+- **Dead end: the landing check ahead of `lifted` (plan 4 stage 1's B, dropped by manager ruling R1, 2026-11-30):** it
+  swings the only loaded foot. Barbarian pushed left at 1.45 and right at 1.55 m/s, seed 1: steps 1 and 2 are main's to the
+  bit; at step 3, frame 14, the inner foot is 0.031 to 0.056 m in the air with no load and the outer foot carries 3.8 to 4.7
+  body weights. Both landings hold the capture point (0.011 and 0.046 m from the line between the feet, trigger 0.075 m), B
+  ranks them and swings the loaded foot, no foot is pressed on frame 17, and it takes 8 to 11 steps and falls; main swings
+  the foot in the air and stands in 3 or 4. Mage pushed right at 1 m/s, seed 7: steps 1 to 3 are main's; at step 4, frame
+  101, foot A carries 0.77 body weights and foot B is 0.10 m up with no load; B swings A (its landing 0.083 m from the line
+  against 0.140 m), 14 steps, fallen; main swings B and stands in 8. With the trigger it read Barbarian high 5/3/5 (floor 1)
+  and Mage middle 1/2/1 (floor 1). No source ranks two landings that both hold the point, and in both drafts read the leg
+  that swings is the one bearing no weight, so B has no source.
+- **Dead ends sideways, C and D (KB-RAGDOLL-SEEDSANBACK1), in plan 4's form:** Mage right 1 m/s, seed 1, step 3, frame 80: C 0.199 s
+  against main's 0.163 s and D 0.430 m out against 0.369 m; with `lifted` turned off a later step swings the loaded foot
+  (0.71 body weights) with the other 0.14 m up. Left 0.9 m/s falls as there.
+- **Fix direction (sources, papers only):** J. Rebula, T. Koolen, T. de Boer, J. Pratt, draft of "Capturability-based analysis and control of legged
+  locomotion", Part 1, March 2011, Corollaries 2 and 3 (Part 2, eq. 14, for one step), read in T. Koolen,
+  "Capturability-based analysis and control of legged locomotion", MSc thesis, TU Delft, 2011,
+  https://repository.tudelft.nl/file/File_4dbf5f98-7569-44a7-ac93-14c79766b89e. The published text (Koolen et al., IJRR
+  31(9), 2012) could not be opened (SAGE answered 403; OpenAlex and Semantic Scholar list no open copy) and is not cited
+  as read here: a one-step capture needs the
   new base of support to hold the capture point, which a foot landed inside the point cannot; Stephens 2011 (thesis above),
   section 3.3 and 8.1 (table 8.1): his controller reckons with a smaller foot than the real one, so it steps or bends at the
   hips before the centre of pressure reaches the edge, where the foot turns. The swing sole within the ankle cone (SIMBICON,
   Yin, Loken and van de Panne 2007, keeps the swing foot parallel to the ground, as `swingFoot` cites) has no source for the
   limit case. A planner is needed, with KB-RAGDOLL-SEEDSANBACK1's.
+
+### Open 2026-11-30: `lifted` reads the ankle's height, so a loaded foot standing on its toes counts as off the ground (KB-RAGDOLL-LIFTEDTOE1, ragdoll)
+
+- **What:** `RagdollBalance.lifted` (packages/ragdoll/src/balance.ts) is true when a planted foot's ankle stands more than
+  `LIFTED` of the lift above the floor, and `startStep` then steps that foot first, "a foot off the ground holds nothing
+  up". A foot pitched onto its toes raises its ankle while it still stands and carries weight, so `lifted` swings a loaded
+  foot.
+- **Repro:** in the lane P worktree, `bash .lane/plan4b-probe/w/harness/tr.sh e7d Seed-san b 1 1` (e7 is main's
+  `balance.ts` with the stage 1 trigger and plan 4b's C and D, `lifted` kept; d adds read-only trace stores). Step 1 holds
+  (0.270 to 0.300 s, main 0.111 s); at frame 18 the foot just landed stands on its toes (pitch 0.20 rad), its ankle 0.038 m
+  up against a threshold of 0.0275 m while it carries 0.27 to 0.57 body weights; `lifted` calls it off the ground and
+  swings it again, 1.07 to 1.18 m back; fallen. With `lifted` off the unloaded front foot steps and it stands in 2 steps.
+  Main reads the same way: `tr.sh md Seed-san f 1.5 1`, frame 17, the ankle 0.072 m up while the foot carries 0.79 body
+  weights, harmless on that push.
+- **Cause:** the test reads where the ankle is, not whether the sole touches or the ground presses it.
+- **Corrections probed, both failed the D2 floor of KB-RAGDOLL-SEEDSANMID1 (plan 4b, not landed):** (1) `lifted` read from the
+  sole's lowest corner, not the ankle: Barbarian pushed left at 1.45 and 1.6 and right at 1.55 m/s falls where main stands;
+  (2) `lifted` only while the foot carries no load (`leg.load` 0, the kernel's contact force over the last step): Mage
+  pushed right at 1 m/s falls on seeds 1 and 7, and Seed-san forward at 1.6 m/s falls. Turning `lifted` off and ranking the
+  landing check above it swing loaded feet too (KB-RAGDOLL-SEEDSANSIDE1).
+- **Fix:** its own fix, after the standing phase (KB-RAGDOLL-SEEDSANLOW1's first link) lands, from its own plan, holding
+  the D2 floor, with a regression test that a loaded foot on its toes is not stepped as lifted.
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 
@@ -21450,11 +21569,13 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
 - **sciviz test:browser:export-media:** "mp4 dimensions and deterministic duration".
 - **webgl2-compat test:gpu:** features-browser.mjs:131, "msaaAspects (compat) threw": this Firefox's WebGL2 has no
-  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error.
+  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error. The check now
+  asserts that refusal (KB-FF-STENCIL1); the step then stops at `bitmapCopies` (KB-FF-PREMULTRUNC1).
 - **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
   "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
-- **root test:composition:browser:** "Expected 5 scene draws, got 6".
+- **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
+  not rerun on Firefox since.
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
@@ -21668,6 +21789,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** one name pattern replaced the number and swizzle patterns (108 B back, same results); the ceilings are 9,770 B
   and 21,200 B for the measured 9,762 B and 21,194 B, under the optional-package size rule, reason in the test.
 - **Regression:** the size test itself; packages/shader/test/constant-bindings.test.js.
+
+### Fixed 2026-11-29: the composition check did not count the particle mask draw (KB-COMPOSE-TAADRAWS1, tests; found by KB5076)
+
+- **Repro:** Edge 158, main 1f4637773a, `npm run test:composition:browser`: c2-009 (taa+pixel+moon+vfx+text) and then
+  c2-010 (with creative) "Expected 5 scene draws, got 6".
+- **Cause:** 3717a119f6 (KB-TAA-PARTICLEMASK1) draws particle coverage into TAA's reactive mask, a second draw that
+  tests/composition/harness.ts did not expect. creative's GPUParticles are VFX particles.
+- **Fix:** under TAA each particle member is expected to draw twice. Edge 158: 276 of 276 pairs pass.
+- **Regression:** `npm run test:composition:browser` (the exact count).
+
+### Fixed 2026-11-29: the compat feature check failed on a WebGL2 without stencil texturing (KB-FF-STENCIL1, webgl2-compat test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/webgl2-compat/test/features-browser.mjs`: "msaaAspects (compat) threw".
+- **Cause:** the layer's documented refusal; the check expected the draw on every browser.
+- **Fix:** off Chromium, where the browser's WebGL2 has no WEBGL_stencil_texturing, the check asserts native draws and
+  the layer refuses with code `unsupported`, and prints the case as not run on the layer.
+- **Regression:** packages/webgl2-compat/test/stencil-refusal.test.js.
+
+### Open 2026-11-29: native Firefox truncates when a bitmap copy premultiplies (KB-FF-PREMULTRUNC1, below Margo, webgl2-compat test; found by lane D)
+
+- **Repro:** native Firefox 161.0, `node packages/webgl2-compat/test/features-browser.mjs`: "bitmapCopies: compat differs
+  from native", e.g. `none/1/whole/up/premultiplied[76]`: native 42, compat 43.
+- **Measured:** that byte is source 85 at alpha 128: 85 x 128 / 255 = 42.67. Byte 88 is 196 at alpha 1 (0.77): native
+  0, compat 1. The layer rounds to nearest; Firefox's native copy gives the truncated value. Only these first eight
+  differences were read.
+- **Open:** the check needs an exact oracle for this conversion (as `derivativeBranch` has), holding the layer to the
+  rounded value everywhere and reporting native; the cases after `bitmapCopies` are unrun on Firefox until then.
 
 ### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 

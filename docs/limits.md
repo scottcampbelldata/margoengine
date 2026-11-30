@@ -12781,6 +12781,17 @@ published scale and scatter without tuning to the elevations. It is a fixed-trim
 Advance in incident waves, the exact stem and a freely pitching Wigley are separate cases.
 [Park, Lee and Kim](https://doi.org/10.3744/SNAK.2014.51.5.396) · [Kajitani et al.](https://archive.org/details/DTIC_ADP003037) · [Raven, 1996](https://resolver.tudelft.nl/uuid:e407e639-2a0e-476c-bc8d-446525756f16)
 
+For the S175 head-sea run at Froude 0.25, Daley's offset table supplies the independent hull geometry, and
+Fonseca and Guedes Soares supply the motion targets through Tezdogan et al. Fig. 2. On the approaching
+resonance shoulder, heave is 1.062 and 1.224 against 1.048 and 1.201 measured. The published VERES
+values read 1.150 and 1.275. Pitch is 1.225 and 1.230 against 1.257 and 1.278 measured, with VERES at
+1.203 and 1.198. At the heave peak, ω′ = 2.294, Margo is 1.546 versus 1.264 measured and 1.450 published.
+The descending branch at ω′ = 2.391 gives 1.501 versus 1.116 measured and 1.213 published. These latter
+points remain open. Figure 2 omission of replicate uncertainty, amplitude and depth limits comparison
+to the reported curves. The fixture uses a 6 mm incident amplitude and a 12 m deep-water approximation,
+and restores the published displacement with a 66 mm full-scale draft correction for the 12-division loft.
+[Daley offsets](https://www.engr.mun.ca/~cdaley/6002/Lects_6002_19g.pdf) · [Tezdogan et al., Fig. 2](https://strathprints.strath.ac.uk/56758/1/Tezdogan_etal_TRA2016_assessing_the_impact_of_a_slow_steaming_approach.pdf)
+
 The fixed-camera lake test derives the render mesh and the closed simulation mesh from the same procedural
 16.8 m hull. It shows +0.345/−0.399 m heave, +1.16/−1.51° pitch, and 6.70° roll against 0.02° in the
 calm control. The rendered wake follows the signed sources from the accepted hull. Snapshots and full
