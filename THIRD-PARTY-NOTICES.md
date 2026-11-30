@@ -366,6 +366,14 @@ F. Waquet and others, Atmos. Chem. Phys. 14, 1755-1768, 2014, https://doi.org/10
 and others, Atmos. Chem. Phys. 14, 10649-10661, 2014, https://doi.org/10.5194/acp-14-10649-2014 (CC BY 3.0). Measured
 physical data only, no program code.
 
+## Measured wildfire flame temperatures (vfx flame, 2026-11-30)
+
+packages/vfx/src/flame.ts `SKIN_SPREAD` is sized to the band of radiating temperatures measured from the air over
+Brazilian wildfires by P. J. Riggan and others, "Remote measurement of energy and carbon flux from wildfires in Brazil",
+Ecological Applications 14(3), 855-872, 2004, https://doi.org/10.1890/02-5162 (over 90% of the radiant energy at 830 to
+1,440 K; flames sometimes over 1,600 K along the leading edge; three numbers quoted with credit from the abstract).
+Measured physical data only, no program code.
+
 ## Measured clear-sky radiance (sky model comparison, 2026-11-30)
 
 packages/sky/test/fixtures/kider2014/captures.json holds CIE XYZ at the 81 sample directions of seven clear-sky

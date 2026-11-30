@@ -368,6 +368,30 @@ window.check.core=async function(lo=0.15,hi=0.3){
  const Y=(c)=>0.2126*c[0]+0.7152*c[1]+0.0722*c[2];
  const out={ratio:Y(mid)/Y(rim),hue:(mid[1]/mid[0])/(rim[1]/rim[0]),midGreen:mid[1]/mid[0],rimGreen:rim[1]/rim[0],rows,top,bottom,errors:s.errs};s.e.dispose();return out;
 };
+// - skin: an 8 m front's continuous zone (0.08 to 0.35 L up, the middle 60% of its width) shows a spread of temperatures,
+//   not one: the 5th to 95th percentile of its pixels' green over red (the blackbody's colour, rising with temperature)
+//   spans more than the bound between the build before KB-VFX-FLAMELOOK1's skin spread and this one.
+window.check.skin=async function(){
+ const w=384,h=288,L=8,cy=0.22*L,dist=30,s=await bigScene({position:[0,cy,dist],target:[0,cy,0]},w,h,true),
+  flame=Big.attach(s.e,{position:[0,0,0],length:L,footprint:[14,8],glow:0});
+ await frames(s,2);
+ Looks.applyFlameSettings(flame,{'flames.peak':0.8/flame.peakRadiance});
+ await frames(s,10);
+ const f=1/Math.tan(Math.PI/6),row=(y)=>Math.round((1-((y-cy)/(dist-4))*f)/2*h),lin=(v)=>{v/=255;return v<=0.04045?v/12.92:((v+0.055)/1.055)**2.4;};
+ const top=row(0.35*L),bottom=row(0.08*L),ratios=[];
+ await frames(s,15,null,()=>{
+  const d=pixels(s);
+  for(let y=top;y<=bottom;y++){
+   const lum=[];for(let x=0;x<w;x++){const p=(y*w+x)*4;lum.push(0.2126*lin(d[p])+0.7152*lin(d[p+1])+0.0722*lin(d[p+2]));}
+   const bg=Math.max(lum[0],lum[w-1]);let x0=-1,x1=-1;
+   for(let x=0;x<w;x++)if(lum[x]>bg+0.02){if(x0<0)x0=x;x1=x;}
+   if(x0<0||x1-x0<80)continue;
+   for(let x=Math.round(x0+0.2*(x1-x0));x<=Math.round(x1-0.2*(x1-x0));x++){const p=(y*w+x)*4,r=lin(d[p]);if(r>0.02)ratios.push(lin(d[p+1])/r);}
+  }
+ });
+ ratios.sort((a,b)=>a-b);const at=(q)=>ratios[Math.floor(q*(ratios.length-1))]??0;
+ const out={low:at(0.05),mid:at(0.5),high:at(0.95),spread:at(0.95)-at(0.05),pixels:ratios.length,top,bottom,errors:s.errs};s.e.dispose();return out;
+};
 // - scene: a flame over the scene's own captured depth (PostStack.depthTexture) and in fog draws with no GPU error, its
 //   depth pass included (KB-SCENES-TUNNELGPU1), and a wall between the camera and the flame still hides it.
 window.check.scene=async function(){

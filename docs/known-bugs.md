@@ -1078,6 +1078,27 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   through the intermittent tongues and as z^(-5/3) in the plume, scaled so the heat at L and at the tip is what the old
   straight fall gave (`flameTemperatureRise`). flame-check `zones`: green over red 0.276 to 0.297 at 0.25 to 0.38 L
   (bound 0.287), `core` 0.278 to 0.298. The frame's path to white is filed as KB-POST-AGXPINK1.
+- **Skin spread and ragged foot, done 2026-11-30.** Root cause of the flat colour: a large flame is optically thick,
+  so a ray shows only the skin where `zone()`'s field v crosses 0, and the heat there was `2v + 0.55` less the height
+  fall: every visible point of the continuous zone had one heat (a CPU twin of `zone()`, `test/flame-zone-twin.js`,
+  reads 0.550 at all of them, and the seen colour's 5th to 95th percentile excess temperature spans 1.2 to 1). A second
+  noise at the tongue scale, independent of the shape's and carried with the flow, now moves the heat by up to
+  `SKIN_SPREAD` (1.0) times McCaffrey's share, so the continuous zone shows hot yellow and dull red patches while the
+  tongues and plume stay cool. Measured target: Riggan et al. 2004 (abstract) put over 90% of the radiant energy of
+  imaged fire lines at 830 to 1,440 K, an excess ratio of 2.15; the twin's continuous zone now spans 1.97 by area (the
+  energy-weighted ratio is 1.59, see docs/limits.md). The foot: the flame lifts off the fuel in patches a quarter flame
+  length across, up to `FOOT_LIFT` (0.25) flame lengths (peaks and troughs along a front's base, Finney et al. 2015;
+  the patch size is Margo's choice), through the flame's whole depth (a gap that varied across the depth was filled by
+  the flame behind it), crown fires too: the ground shows under 28% of an 8 m front at 0.06 flame lengths, none before,
+  and the crown check reads 3.7 separate columns low down (2.7 before). Proof: `test/flame-zone.test.js` (CPU, fails on the old field) and flame-check `skin` on an RTX
+  A6000: an 8 m front's continuous zone spans green over red 0.194 to 0.312 (spread 0.118) against 0.240 to 0.303 (0.062)
+  on c46cc798fd's build (bound 0.083), median 0.263 against 0.275; `core` 0.299, `zones` 0.298 and 0.281, puff
+  0.810 Hz, height 2.75 m and crown 3.7 columns (bound 2) pass.
+- **Still open on the town-street frames (2026-11-30, frame 0 of the shot, RTX A6000).** The right front shows more
+  light and dark patches than before; the left front reads paler and still smooth with painted streaks, and both feet
+  are still one straight edge on the ground. Likely cause (not yet proven): these crown-fire stretches lean along their
+  long axis, the axis the gap noise varies along, so flame leaning in from upwind covers each trough; the gaps should
+  vary across the lean. The skin patches (a quarter of a 34 m flame) are smeared into streaks by the same lean.
 
 ### Open 2026-11-30: SEA-13 paints a ship's stern fully white at any speed, so a slow ship's wetted transom lays a solid foam sheet (KB-SEA13-STERNWHITE1, SEA-13, physics/foam)
 

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25558991,
+  "total": 25559638,
   "history": [
     {
       "date": "2026-10-24",
@@ -17542,6 +17542,12 @@
       "commit": "pending",
       "reason": "brickHouse's wall plates and lintels, so a house stands under its own weight: @margoengine/physics/structure measures 13,227 B gzip on the Mac build (ceiling 13,135 B, set at 12,752 B measured). It is the house builder's own geometry, in the entry that builds the house. Ceiling measured + max(3%, 256 B).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "Lane B KB-VFX-FLAMELOOK1 skin spread and ragged foot: vfx/flame 18,781 to 19,410 B gzip (ceiling 19,345 to 19,992, measured + 3%). WGSL in the flame shader's zone(): a second noise at the tongue scale for the skin's temperature spread (Riggan et al. 2004) and a gap noise lifting the foot. It is on the synchronous draw path of every flame; a split behind import() would delay the first frame drawn with it. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19179,7 +19185,7 @@
     "@margoengine/vfx/fields": 2079,
     "@margoengine/vfx/fire": 2821,
     "@margoengine/vfx/fire-front": 12380,
-    "@margoengine/vfx/flame": 19345,
+    "@margoengine/vfx/flame": 19992,
     "@margoengine/vfx/flipbook": 1167,
     "@margoengine/vfx/flocking": 27650,
     "@margoengine/vfx/gunfire": 12657,

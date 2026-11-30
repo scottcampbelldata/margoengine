@@ -21,6 +21,9 @@ page.on('console', (m) => {
 const CORE_GREEN = 0.255;
 // The zones step's bound sits between the build before McCaffrey's profile (--dist of 8e7de36dd3: 0.276) and this one (0.297).
 const ZONE_GREEN = 0.287;
+// The skin step's bound sits between the build before KB-VFX-FLAMELOOK1's skin spread (--dist of c46cc798fd: 0.062)
+// and this one (0.118).
+const SKIN_SPREAD = 0.083;
 const near = (measured, expected, share) => Math.abs(measured - expected) <= share * expected;
 async function step(name, run) {
   if (only && !only.includes(name)) return;
@@ -232,6 +235,18 @@ try {
     console.log(
       `ok flame zones: green over red ${low.midGreen.toFixed(3)} at 0.25 to 0.38 L, ${high.midGreen.toFixed(3)} at 0.6 to 0.75 L`,
     );
+  });
+  // KB-VFX-FLAMELOOK1: an optically thick front shows a spread of temperatures (Riggan et al. 2004), not one skin heat.
+  await step('skin', async () => {
+    const k = await page.evaluate(() => window.check.skin());
+    assert.deepEqual(k.errors, []);
+    console.log(`flame skin measured: ${JSON.stringify(k)}`);
+    assert.ok(k.pixels > 5000, `the continuous zone has pixels to measure: ${k.pixels}`);
+    assert.ok(
+      k.spread >= SKIN_SPREAD,
+      `the skin's green over red spans at least ${SKIN_SPREAD} (5th to 95th percentile): ${k.spread.toFixed(3)}`,
+    );
+    console.log(`ok flame skin: green over red ${k.low.toFixed(3)} to ${k.high.toFixed(3)} (${k.pixels} pixels)`);
   });
   await step('grazing', async () => {
     const g = await page.evaluate(() => window.check.grazing());

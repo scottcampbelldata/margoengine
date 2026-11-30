@@ -64,6 +64,15 @@
 //   and 1 mean flame lengths. G. Heskestad, "Luminous heights of turbulent diffusion flames", Fire Safety Journal 5(2),
 //   103-108, 1983, https://doi.org/10.1016/0379-7112(83)90002-7, and B. W. Butler et al. 2004 (above) for crown fires
 //   find the same: the continuous lower part hottest, temperature falling through the intermittent tongues.
+// - P. J. Riggan, R. G. Tissell, R. N. Lockwood, J. A. Brass, J. A. R. Pereira, H. S. Miranda, A. C. Miranda, T. Campos
+//   and R. Higgins, "Remote measurement of energy and carbon flux from wildfires in Brazil", Ecological Applications
+//   14(3), 855-872, 2004, https://doi.org/10.1890/02-5162 (abstract read): over 90% of the radiant energy of the fires
+//   they imaged came from 830 to 1,440 K, and flames sometimes passed 1,600 K along the leading edge of a spreading line;
+//   the spread of the skin's temperature (`SKIN_SPREAD`) is sized to that band's ratio of excess temperatures.
+// - M. A. Finney and others, "Role of buoyant flame dynamics in wildfire spread", PNAS 112(32), 9833-9838, 2015,
+//   https://doi.org/10.1073/pnas.1504498112 (abstract read): a flame front's base divides into peaks and troughs, from
+//   the buoyant inflow's instability; the ragged foot (`FOOT_LIFT`) lifts the flame off the fuel in patches. Its patch
+//   size, a quarter flame length, is Margo's choice, not a measured spacing.
 // - R. C. Rothermel and H. E. Anderson, "Fire spread characteristics determined in the laboratory", USDA Forest Service
 //   Research Paper INT-30, 1966, and Albini 1981 ("A model for the wind-blown flame from a line fire", Combustion and
 //   Flame 43, 155-174): a line fire's flame stands on the fuel bed, following the ground, and its tips rise and fall
@@ -283,6 +292,16 @@ const TOP = 1.35;
 const CROWN_SURFACE = 0.25 / 2.6;
 /** How far the heat field falls from the continuous zone to the flame's tip (see `mccaffrey` in the shader). */
 const HEAT_FALL = 1.56;
+/**
+ * How far the skin noise moves the heat either way (see `zone` in the shader). Riggan et al. (2004, Ecological
+ * Applications 14(3):855-872, airborne imaging spectrometry over Brazilian fires) measured over 90% of the radiant
+ * energy at 830 to 1,440 K, an excess over the air of 2.15 to 1, with the leading edge sometimes over 1,600 K. 1.0
+ * spreads the continuous zone's seen surface to an excess ratio of about 2 (5th to 95th percentile, CPU twin in
+ * test/flame-zone-twin.js) from 1.2 with none, while the zone's mean colour stays the core's (the core and zones checks).
+ */
+const SKIN_SPREAD = 1.0;
+/** How high, in flame lengths, the flame lifts off the fuel in the gaps of its ragged foot. */
+const FOOT_LIFT = 0.25;
 /** The volume's box height over the flame length (room for the tips of the tongues). */
 const BOX_TOP = 2;
 /** Fewest ray steps through the box (a short ray). */
@@ -917,11 +936,24 @@ fn zone(q:vec3f)->vec2f {
   }
   // A sharp luminous surface: the reaction zone of a diffusion flame is thin (Turns 2012, ch. 9), so the density
   // rises from nothing to full over a short step of the field.
-  let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5));
+  // A ragged foot: the front's base breaks into peaks and troughs along the line (Finney et al. 2015), so the flame
+  // lifts off the fuel in troughs about a quarter flame length along it, up to ${FOOT_LIFT} flame lengths, through the
+  // flame's whole depth, drifting at half the puffing rate: the ground shows under them, instead of one straight edge
+  // along the front (KB-VFX-FLAMELOOK1). A gap that varied across the depth too was filled by the flame behind it. A crown
+  // fire's foot lifts the same way (the town-street fronts are crown fires).
+  let gap=vnoise3(vec3f(along/(0.25*L)+11.3,0.5*u.turn.z*u.eye.w+4.1*u.look.w,27.9));
+  let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*max(2.0*gap-1.0,0.0));
   // Hottest low in the flame, over the burning fuel: McCaffrey's continuous zone holds the core's heat up to 0.4 L and
   // the intermittent tongues and plume cool above it (McCaffrey 1979; Butler et al. 2004). The scale ${HEAT_FALL} puts
   // the heat at L and at the tip (1.35 L) where the old straight fall (0.7 h) had it, so only the low flame changes.
-  let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h)),0.0,1.0);
+  // The skin's temperature spreads like a real front's (KB-VFX-FLAMELOOK1): an optically thick flame shows only the
+  // skin where v crosses 0, which the field alone gives one heat, so a second noise at the tongue scale, independent of
+  // n and carried with the flow, moves it by up to ${SKIN_SPREAD} either way: hot yellow patches and dull red ones. Sized
+  // so the seen surface's excess temperature spans a ratio near Riggan et al.'s (2004) measured 830 to 1,440 K band.
+  // The swing scales with the local excess temperature (McCaffrey's share), so the cool tongues and the plume stay cool
+  // and keep their puffing (a modelling choice: a measured rms of the fluctuation, Cox and Chitty 1982, is not read).
+  let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));
+  let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);
   return vec2f(density,heat);
 }
 fn encodeSrgb(c:vec3f)->vec3f {return select(1.055*pow(c,vec3f(1.0/2.4))-0.055,c*12.92,c<=vec3f(0.0031308));}

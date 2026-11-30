@@ -1023,6 +1023,22 @@ counts, all-zero masks leave the result byte-identical), `tests/shot-motion.test
 watched). Town-street render: early 1.605 to 0.411, mid 2.032 to 0.128. Missing: the near grass band that fails with the
 fire off (0.928 early, 1.243 calm) is a render defect still open.
 
+### Section 5 evidence: an optically thick flame shows a spread of skin temperatures and a ragged foot (vfx flame, KB-VFX-FLAMELOOK1, 2026-11-30)
+
+A large flame absorbs 2.5 per metre, so a ray sees only the skin where `zone()`'s field crosses 0, and the heat there
+was one value for the whole continuous zone. The heat now adds `SKIN_SPREAD` (1.0) times McCaffrey's share times a
+three-octave value noise at the tongue scale (independent of the shape's noise, advected with the flow), and a flame's
+foot lifts by up to `FOOT_LIFT` (0.25 L) through its whole depth where a gap noise along the line (a quarter
+flame length) is high. Evidence:
+`packages/vfx/test/flame-zone.test.js` drives a float64 twin of `zone()` (`flame-zone-twin.js`, the shader's lines checked
+by text) through a ray march with the shader's absorption: the seen continuous zone's excess temperature ratio is 1.97
+(1.2 without the spread; Riggan et al. 2004 measured 2.15), and the ground shows under 28% of the foot at 0.06 L (none
+before).
+`packages/vfx/test/flame-check.mjs` `skin` on an RTX A6000 (WebGPU and the WebGL2 layer, the same figures): green over red spread 0.118 against 0.062 on the
+build before (bound 0.083), median 0.263 against 0.275; core, zones, puff, height and crown unchanged within their bounds. Missing:
+a measured rms of the temperature fluctuation (Cox and Chitty 1982 not read), a measured peak spacing for the foot, a
+second GPU vendor.
+
 ### Section 5 evidence: display clipping keeps hue, and AgX carries the Bezold-Bruecke shift (vfx flame, shared/agx.js, 2026-11-30)
 
 A flame drawn straight to an 8-bit target with no tone curve is scaled by its brightest channel above display white
