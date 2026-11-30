@@ -18069,6 +18069,16 @@ conservation and a closed stream function around an obstacle, and a well, all ag
   AWWA 24, 1904), for ρ a Δv; E. B. Wylie and V. L. Streeter, *Fluid Transients in Systems*, Prentice Hall, 1993
   (print), chapters 1 and 2, for the elastic wave speed with its three restraint cases and the lumped compliance
   C = A L / (ρ a²).
+- Pipe transients: E. B. Wylie and V. L. Streeter, *Fluid Transients in Systems*, 1993, ch. 3, the characteristic
+  form on a staggered grid at Courant number one; E. B. Wylie, [Simulation of vaporous and gaseous cavitation](https://doi.org/10.1115/1.3243120),
+  1984, the discrete gas cavity model; A. Bergant and A. R. Simpson, [Pipeline column separation flow regimes](https://doi.org/10.1061/(ASCE)0733-9429(1999)125:8(835)),
+  1999, and A. Bergant, U. Karadžić, J. Vítkovský, I. Vušanović and A. R. Simpson, [A discrete gas-cavity model
+  that considers the frictional effects of unsteady pipe flow](https://www.sv-jme.eu/sl/article/a-discrete-gas-cavity-model-that-considers-the-frictional-effects-of-unsteady-pipe-flow/),
+  2005, the weighted gas continuity over 2 dt, the momentum correction factor and the Adelaide measurements;
+  W. Zielke, [Frequency-dependent friction in transient pipe flow](https://doi.org/10.1115/1.3605049), 1968, the
+  convolution; A. E. Vardy and J. M. B. Brown, [Transient turbulent friction in smooth pipe flows](https://doi.org/10.1016/S0022-460X(02)01404-7),
+  2003, the turbulent weight; J. P. Vítkovský et al., 2004, the recursive sum of exponentials, as described. Own:
+  the exponential sum from the trapezoidal rule on 1/√τ = (1/√π) ∫ s^½ e^(−sτ) d(ln s).
 - Hydraulic ram: G. O. Lungudi, S. Cohen, S. Nasraoui, C. Dupont, S. G. Salinas-Rodriguez, M. Kennedy and D. Ferras,
   [Numerical and experimental analyses of hydraulic rams](https://doi.org/10.1080/00221686.2024.2401899), 2024, for the
   cycle's phases (acceleration, waste closure, delivery, recoil); the d'Aubuisson (1840) and Rankine (1872)

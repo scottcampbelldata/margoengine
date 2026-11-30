@@ -280,6 +280,38 @@ export interface PipeRun {
     readonly gravity?: number;
 }
 
+export interface PipeTransientInput {
+    readonly length: number;
+    readonly diameter: number;
+    readonly waveSpeed: number;
+    readonly roughness?: number;
+    readonly elevation?: readonly [number, number];
+    readonly reservoirHead: number;
+    readonly velocity: number;
+    readonly closure?: (time: number) => number;
+    readonly closeTime?: number;
+    readonly reaches?: number;
+    readonly friction?: TransientFriction;
+    readonly cavitation?: TransientCavitation;
+    readonly gasFraction?: number;
+    readonly momentumCorrection?: number;
+    readonly liquid?: Liquid;
+    readonly atmosphere?: number;
+    readonly gravity?: number;
+}
+
+export interface PipeTransientRun {
+    readonly step: number;
+    readonly times: Float64Array;
+    readonly valveHead: Float64Array;
+    readonly midpointHead: Float64Array;
+    readonly valveFlow: Float64Array;
+    readonly valveCavity: Float64Array;
+    readonly valveVapourHead: number;
+    readonly frictionFactor: number;
+    readonly reynolds: number;
+}
+
 export interface PlugTracer {
     readonly volume: number;
     positionAt(passed: number): number;
@@ -351,6 +383,10 @@ export interface SiphonInput extends PipeRun {
     readonly atmosphere?: number;
 }
 
+export type TransientCavitation = 'gas' | 'none';
+
+export type TransientFriction = 'quasi-steady' | 'unsteady';
+
 export interface UniformChannel {
     readonly discharge: number;
     readonly bottomWidth: number;
@@ -394,6 +430,11 @@ export function hingedBellows(input: BellowsInput): Bellows;
 
 export function hydraulicJump(input: HydraulicJumpInput): HydraulicJump;
 
+export function inverseRootExponentials(tauMin: number, tauMax: number): {
+    m: Float64Array;
+    n: Float64Array;
+};
+
 export function jetAfterFall(speed: number, fall: number, gravity?: number): FallenJet;
 
 export function jetPoint(origin: readonly [number, number, number], velocity: readonly [number, number, number], time: number, gravity?: number): [number, number, number];
@@ -415,6 +456,8 @@ export function pipeFlow(run: PipeRun & {
 
 export function pipeLoss(run: PipeRun, speed: number): PipeLoss;
 
+export function pipeTransient(input: PipeTransientInput, duration: number): PipeTransientRun;
+
 export function pipeWaveSpeed(pipe: ElasticPipe): number;
 
 export function plugTracer(areaAt: (x: number) => number, start: number, end: number, steps?: number): PlugTracer;
@@ -428,6 +471,8 @@ export function siphon(input: SiphonInput): Siphon;
 export function solveNetwork(network: PipeNetwork, options?: NetworkSolveOptions): NetworkSolution;
 
 export function specificEnergy(depth: number, speed: number, gravity?: number): number;
+
+export function vardyBrownDecay(reynolds: number): number;
 
 export function venturi(input: VenturiInput & {
     readonly flow: number;

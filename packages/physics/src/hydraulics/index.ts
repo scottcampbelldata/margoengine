@@ -85,3 +85,12 @@ export {
   type PipeNetwork,
   solveNetwork,
 } from './network.js';
+export {
+  inverseRootExponentials,
+  type PipeTransientInput,
+  type PipeTransientRun,
+  pipeTransient,
+  type TransientCavitation,
+  type TransientFriction,
+  vardyBrownDecay,
+} from './transient.js';

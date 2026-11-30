@@ -9992,8 +9992,30 @@ links [its help](https://margoengine.com/errors#pipe-hydraulics).
   `rollerFitted` false below F1 about 1.50 where the fit gives none, Chow's jump type), `criticalDepth`, `specificEnergy`, `froudeNumber` and Manning's `normalDepth` for rectangles and
   trapezoids.
 
-These are steady and lumped models: there is no distributed pressure-wave (method of characteristics) solver yet,
-no cavitation column separation, and no `PhysicsWorld` solver wrapper; see `docs/limits.md`.
+- **Pipe transients.** `pipeTransient(input, seconds)` runs water hammer and column separation in a
+  reservoir-pipe-valve line by the method of characteristics: a discrete gas cavity at every section (Wylie's
+  model, void fraction 1e-7 by default), so a column parts where the pressure falls to the vapour pressure and its
+  collapse makes the surge, and quasi-steady Darcy friction plus, by default, Vardy and Brown's unsteady friction.
+  `friction: 'quasi-steady'` and `cavitation: 'none'` are the faster tiers; `momentumCorrection` carries the
+  velocity profile's inertia. It returns the head at the valve and the midpoint, the valve's flow and its cavity,
+  each step.
+
+```ts
+import { pipeTransient } from '@margoengine/physics/hydraulics';
+
+// A 37 m copper line rising 2 m to a valve shut in 9 ms, fed at 22 m of head at 1.4 m/s.
+const run = pipeTransient(
+  {
+    length: 37.23, diameter: 0.0221, waveSpeed: 1319, roughness: 1.5e-6, elevation: [0, 2.03],
+    reservoirHead: 22, velocity: 1.4, closeTime: 0.009, reaches: 64,
+  },
+  1.2,
+);
+const peak = Math.max(...run.valveHead);
+console.log(peak > 200, Math.min(...run.valveHead) < -8); // true true: the hammer, then the column parts
+```
+
+These are functions with no `PhysicsWorld` solver wrapper, and the network is steady; see `docs/limits.md`.
 
 ## Glacier and ice-sheet flow
 

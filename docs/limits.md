@@ -11022,8 +11022,21 @@ departs most near 4,000), Torricelli and the closed-form basin equalisation agai
 momentum balanced, Chow's tabled depth ratio 8.0 at F1 = 6.0, and the three-reservoir network against bisection
 within 1e-9 m. Limits by method:
 
-- Pipe and channel flow are steady (no distributed transients, no method of characteristics, no column separation
-  after cavitation; `siphon` reports `cavitates` but does not model the broken column).
+- Pipe and channel flow are steady, except `pipeTransient`: water hammer and column separation in one
+  reservoir-pipe-valve line by the method of characteristics (a staggered grid at Courant number one) with a discrete
+  gas cavity at every section and Vardy-Brown unsteady friction. It covers a single uniform pipe with a reservoir at
+  one end and a closing valve at the other: no networks, branches, pumps or air valves in a transient, no
+  fluid-structure interaction, and the valve's flow is prescribed through its closure (it does not respond to the
+  head). `siphon` reports `cavitates` but does not model the broken column.
+- Measured: the Adelaide apparatus of Bergant et al. (2005), run as `packages/physics/scripts/hydro07-column-separation-measured.mjs`
+  with their stated inputs (37.23 m copper pipe, 1319 m/s, 9 ms closure, 22 m tank, void fraction 1e-7, their
+  momentum correction factors), nothing fitted. At 0.30 m/s the maximum valve head is 98.54 m with unsteady friction
+  and 100.09 m quasi-steady, against 95.6 m measured (transducers +-0.7%) and 95.1 m and 99.6 m for the authors'
+  own discrete gas cavity model. At 1.40 m/s the first cavity at the valve lasts 0.308 s with unsteady friction and
+  0.316 s quasi-steady, against 0.318 s measured and 0.325 s and 0.331 s for theirs. The maximum head is 215.6 m
+  (unsteady) and 212.1 m (quasi-steady) against 210.9 m measured. The unsteady friction implemented from the
+  published weighting function lowers the 0.30 m/s collapse peak by 1.5 m where the authors' lowers it by 4.5 m, so
+  the peak is not yet at the state of the art: the cause of that difference is not found.
 - Minor losses are single K values; Venturi and orifice coefficients are inputs with handbook defaults (ISO 5167-4
   machined Venturi 0.995, sharp orifice 0.61).
 - `HydraulicRam` is one lumped drive line (inertance, compliance and resistance) with an air vessel under a
@@ -11040,8 +11053,9 @@ within 1e-9 m. Limits by method:
 - The confined solve's stream function (`solveConfinedFlow`, `traceStreamlines`) exists only for a divergence-free
   flow. With sources, or fixed cells that take in or give out water inside the grid, it is NaN and tracing is refused.
 - These are functions, not a `PhysicsWorld` solver: nothing steps with the world or couples to the shallow water.
+  No film uses the entry.
 
-The optional entry measures 7,681 B min+gzip and loads no Wasm. Core and stage gain zero bytes.
+The optional entry measures 9,418 B min+gzip and loads no Wasm. Core and stage gain zero bytes.
 
 ### Grounded glacier and ice-sheet flow (ICE-02)
 
