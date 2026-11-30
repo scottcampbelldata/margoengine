@@ -9784,7 +9784,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
     A6000 and 2,677 on AMD). Both GPUs and the WebGL2 layer now read 560 to 562 rain-only pixels, 0 mismatches; the 1 %
     budget is unchanged. Regression: `node packages/sky/test/features-check.mjs sleet` under `MARGO_GPU=amd` (failed
     before: 131 against 90).
-- **Cause:** sleet's is above (the check); the sphere light's and the biomes check's wait for the Arc; each is owed to its package (core lighting, biomes, post, sky),
+- **Status 2026-11-29:** on the Arc 140V the clustered, SSAO and sky checks pass (sleet's last fault was the check's, fixed
+  99f3a10590); the biomes check is slow there, not stalled, and waits for the speed phase. Earlier: each is owed to its package (core lighting, biomes, post, sky),
   found and fixed with its own regression. Two more were fixed: the material back-side check (KB-PICK-MIRRORROWS1)
   and the OIT real-file check (KB-OIT-BLENDTHICK1), both above. On an RTX A6000 (2026-11-27) the SSAO check and sleet pass.
 
@@ -9829,6 +9830,14 @@ checks the retained stations of a sheer hull and exact agreement of the native a
     0.00142 against 2^-10 at 1x).
   - `node packages/biomes/tests/browser-check.mjs`: no device loss, but it runs past the 5-minute cap (only its adapter
     line printed), where the RTX A6000 takes 1 min 18 s; not yet known whether it is slow or stalled on the Arc.
+    **Slow, not stalled (2026-11-29, one diagnostic run under a 10-minute cap, origin/main 99f3a10590):** the page's
+    `check.run()` finishes in 9 min 51 s with no validation or uncaptured errors (the step values were not judged in
+    this run). Seconds from page ready, each stage's start: views 0, `noon` 11, `alpine` 18, `clip` 78, `edge` 93,
+    `edited` 122, `far` 429, done 581. `edited` (307 s) never waits on its own limits: its gated view makes all 120
+    jobs in 16 s and the paced copy needs 179 frames (18 s); the rest is four 2,048 m worlds with 4 workers built
+    and attached (34, 50, 77, 46 and 36 s per block on this CPU). `far` (152 s) is the CPU ray march of three
+    720 x 450 green shares, already once per world (cdd89aacba). Time only: the build phase defers it
+    (`scripts/speed-phase.json`), so this row waits for the speed phase.
 
 ### Fixed 2026-11-27: flame-check `graded` failed on main on both backends (KB-FLAME-GRADEDBG1, vfx)
 
