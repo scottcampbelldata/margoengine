@@ -91,6 +91,14 @@ export interface GroundLook {
    */
   crumbs?: number;
   /**
+   * The ground's layers, for the faces a change cuts: each `{depth, color}` the top of a layer in metres below the
+   * original ground and its colour (linear RGB), deepest last, up to 6. A steep cut face (from about 26 degrees) shows
+   * the layer at its depth below the ground it was cut from, in beds that wander a little (value noise, about 0.6 m
+   * over 30 m) and thin laminations; shallower than the first layer it is fresh soil, and benches and floors keep the
+   * soil's (the fallback's) colour. Cut depths are kept to 128 m. Default none: cut faces are fresh soil.
+   */
+  strata?: readonly { readonly depth: number; readonly color: Color }[];
+  /**
    * Wetness of all cut soil, mud and ash from rain, 0 to 1, or null to follow the weather (a `WeatherDrive` writes its
    * rain here). Default null (dry until a weather drives it).
    */
@@ -160,6 +168,7 @@ const LOOK = {
   wetDarkening: 0.55,
   wetGloss: 0.5,
   crumbs: 1,
+  strata: [] as readonly { readonly depth: number; readonly color: Color }[],
   rain: null,
 } as const;
 /** The look every option takes when left out. */
@@ -180,6 +189,26 @@ function checkLook(look: GroundLook): void {
     if (v !== undefined && !(typeof v === 'number' && v >= 0 && v <= 1))
       throw new RangeError(`Invalid ground change ${k}; give a number from 0 to 1.`);
   }
+  if (look.strata !== undefined) {
+    const st = look.strata;
+    if (
+      !Array.isArray(st) ||
+      st.length > STRATA ||
+      !st.every(
+        (l, k) =>
+          l &&
+          Number.isFinite(l.depth) &&
+          l.depth >= 0 &&
+          (k === 0 || l.depth > st[k - 1]!.depth) &&
+          Array.isArray(l.color) &&
+          l.color.length === 3 &&
+          l.color.every((x: unknown) => typeof x === 'number' && x >= 0 && x <= 1),
+      )
+    )
+      throw new RangeError(
+        `Invalid ground change strata; give up to ${STRATA} {depth, color}, depths 0 or more and increasing, colours three numbers 0 to 1.`,
+      );
+  }
   if (look.crumbs !== undefined && !(typeof look.crumbs === 'number' && look.crumbs >= 0 && look.crumbs <= 2))
     throw new RangeError('Invalid ground change crumbs; give a number from 0 to 2.');
   if (look.glow !== undefined && !(typeof look.glow === 'number' && look.glow >= 0 && look.glow <= 100))
@@ -197,6 +226,41 @@ function checkLook(look: GroundLook): void {
     throw new RangeError('Invalid ground change rain; give a number from 0 to 1, or null to follow the weather.');
 }
 
+/** Layers a cut face can show (`strata`). */
+const STRATA = 6;
+/** Metres of cut the cover layer's green byte spans: cut depths are kept to this. */
+const CUT_RANGE = 128;
+/**
+ * The colour a cut face shows `depth` m below the ground it was cut from: `soil` above the first layer, then each
+ * layer of `strata` blended over 0.3 m about its top, as the shader takes it (without the beds' wander and the
+ * laminations). For checking a look's layers on the CPU.
+ * @example strataColor([{depth: 2, color: [0.4, 0.2, 0.1]}], [0.3, 0.21, 0.13], 5); // [0.4, 0.2, 0.1]
+ */
+export function strataColor(
+  strata: readonly { readonly depth: number; readonly color: Color }[],
+  soil: Color,
+  depth: number,
+): [number, number, number] {
+  const c: [number, number, number] = [soil[0], soil[1], soil[2]];
+  for (const layer of strata) {
+    const t = Math.min(1, Math.max(0, (depth - (layer.depth - 0.15)) / 0.3)),
+      w = t * t * (3 - 2 * t);
+    for (let i = 0; i < 3; i++) c[i] = c[i]! + (layer.color[i]! - c[i]!) * w;
+  }
+  return c;
+}
+
+/**
+ * How much of a rubble stone of `size` m still draws `distance` m off, where a screen pixel spans `pixelAngle` radians
+ * (the camera's vertical field over the drawing height): 1 from 3 pixels across, 0 under 1, smooth between; below it
+ * the stones are their mean shade, as the shader takes it.
+ * @example rubbleFade(0.12, 50, (2 * Math.tan((32.5 * Math.PI) / 360)) / 720); // 1: a 12 cm stone at 50 m, 3 px
+ */
+export function rubbleFade(size: number, distance: number, pixelAngle: number): number {
+  const t = Math.min(1, Math.max(0, (size / Math.max(distance * pixelAngle, 1e-6) - 1) / 2));
+  return t * t * (3 - 2 * t);
+}
+
 let nextId = 0;
 /**
  * The GroundChange that owns each terrain: it writes the terrain's heightmap from the base it read back and binds its
@@ -212,10 +276,10 @@ fn groundRubbleHash${s}(c:vec2i)->vec2f {
 }
 // Broken stones of about \`size\` m: one in each Worley cell (Worley 1996, "A cellular texture basis function") with the
 // chance k, round, 0.3 to 0.45 of the cell across, domed half its radius high and of its own brightness, the ground
-// showing between them with a darker skirt where each stone meets it; faded to the mean shade from 150 to 450 sizes off,
-// where the stones would be under a pixel. Returns (brightness, slope).
-fn groundStones${s}(p:vec2f,size:f32,k:f32,far:f32)->vec3f {
- let fade=1.0-smoothstep(150.0*size,450.0*size,far);let mean=1.0-0.12*k;
+// showing between them with a darker skirt where each stone meets it; faded to the mean shade as a stone falls from 3
+// to 1 screen pixels across (foot: the metres a pixel spans there, rubbleFade). Returns (brightness, slope).
+fn groundStones${s}(p:vec2f,size:f32,k:f32,foot:f32)->vec3f {
+ let fade=smoothstep(1.0,3.0,size/max(foot,1e-6));let mean=1.0-0.12*k;
  if(fade<=0.0||k<=0.0){return vec3f(mix(1.0,mean,step(0.0,k)),0.0,0.0);}
  let q=p/size;let i=vec2i(floor(q));let f=q-floor(q);var d1=9.0;var at=vec2f(0.0);var id=vec2i(0);
  for(var y=-1;y<=1;y++){for(var x=-1;x<=1;x++){
@@ -229,8 +293,8 @@ fn groundStones${s}(p:vec2f,size:f32,k:f32,far:f32)->vec3f {
  let shade=mix(1.0-0.3*skirt,0.75+0.45*fract(h.y*7.31),stone);
  return vec3f(mix(mean,shade,fade),at/R*stone*fade);
 }
-fn groundRubble${s}(p:vec2f,k:f32,far:f32)->vec3f {
- let a=groundStones${s}(p,0.4,0.6*k,far);let b=groundStones${s}(p+vec2f(0.37,0.11),0.12,k,far);
+fn groundRubble${s}(p:vec2f,k:f32,foot:f32)->vec3f {
+ let a=groundStones${s}(p,0.4,0.6*k,foot);let b=groundStones${s}(p+vec2f(0.37,0.11),0.12,k,foot);
  return vec3f(a.x*b.x,a.yz+b.yz);
 }
 `;
@@ -301,7 +365,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   #coverTexture?: GPUTexture;
   #heatTexture?: GPUTexture;
   #lookBuffer?: GPUBuffer;
-  #lookData = new Float32Array(32);
+  #lookData = new Float32Array(64);
   #lookDirty = true;
   #entries: GPUBindGroupEntry[] = [];
   #source = '';
@@ -509,7 +573,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
   ): void {
     this.#live();
     const out = this.#rubble;
-    out.fill(0);
+    for (let k = 0; k < out.length; k += 4) out[k] = 0;
     if (rubble) {
       const { origin, cell, columns, rows, coverage } = rubble;
       if (
@@ -541,6 +605,26 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
         }
     }
     this.#sendRubble();
+  }
+
+  /** The angle one screen pixel spans: the camera's vertical field of view over the canvas's drawing height. */
+  #pixelAngle(): number {
+    const e = this.#engine as unknown as { camera?: { fov?: number }; canvas?: { height?: number } } | undefined,
+      fov = ((e?.camera?.fov ?? 45) * Math.PI) / 180,
+      height = e?.canvas?.height || 1080;
+    return (2 * Math.tan(fov / 2)) / height;
+  }
+
+  /** The cut's depth below the base in the rubble layer's green byte, over `r`: what a cut face's strata read. */
+  #cutDepths(r: GroundRect): void {
+    const nx = this.sides[0],
+      d = this.#delta,
+      out = this.#rubble;
+    for (let j = r.z0; j <= r.z1; j++)
+      for (let i = r.x0; i <= r.x1; i++) {
+        const k = j * nx + i;
+        out[k * 4 + 1] = Math.round(Math.min(1, Math.max(0, -d[k]! / CUT_RANGE)) * 255);
+      }
   }
 
   /** The rubble's cover to the GPU: the terrain's fourth cover layer, or the mesh's own texture. */
@@ -787,7 +871,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     this.#coverTexture = texture();
     this.#heatTexture = texture();
     this.#rubbleTexture = texture();
-    this.#lookBuffer = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#lookBuffer = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#lookDirty = true;
     this.#source = '';
     // The full cover goes up once; frames then send what changed.
@@ -915,6 +999,11 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       width,
       height,
     ]);
+    this.#cutDepths(r);
+    device.queue.writeTexture({ texture: this.#rubbleTexture!, origin: [r.x0, r.z0] }, this.#rubble, layout, [
+      width,
+      height,
+    ]);
     this.options.shadows?.invalidate();
   }
 
@@ -981,7 +1070,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       format: 'rgba8unorm',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
     });
-    this.#lookBuffer = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.#lookBuffer = device.createBuffer({ size: 256, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.#lookDirty = true;
     this.#terrainEntries = [
       { binding: TERRAIN_BINDING, resource: this.#terrainTexture.createView({ dimension: '2d-array' }) },
@@ -1066,7 +1155,8 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
     ]);
     const layout = { offset: (r.z0 * nx + r.x0) * 4, bytesPerRow: nx * 4 },
       bytes = new Uint8Array(d.buffer, d.byteOffset, d.byteLength);
-    [this.#cover, this.#heat, bytes].forEach((data, layer) =>
+    this.#cutDepths(r);
+    [this.#cover, this.#heat, bytes, this.#rubble].forEach((data, layer) =>
       device.queue.writeTexture({ texture: this.#terrainTexture!, origin: [r.x0, r.z0, layer] }, data, layout, [
         width,
         height,
@@ -1279,7 +1369,7 @@ export class GroundChange implements EnginePlugin, TerrainLighting {
       b = TERRAIN_BINDING;
     const own = /* wgsl */ `
 @group(${group}) @binding(${b}) var groundCover${s}:texture_2d_array<f32>;
-@group(${group}) @binding(${b + 1}) var<uniform> groundLook${s}:array<vec4f,8>;
+@group(${group}) @binding(${b + 1}) var<uniform> groundLook${s}:array<vec4f,16>;
 var<private> groundGlow${s}:vec3f;
 var<private> groundGloss${s}:f32;
 fn groundTexel${s}(f:vec2f,layer:i32)->vec4f {
@@ -1303,15 +1393,28 @@ fn groundCrumbSlope${s}(q:vec2f,k:f32)->vec2f {
  return k*(0.012*1.7*terrainNoise(q*1.7).yz+0.006*5.3*terrainNoise(q*5.3+vec2f(3.1)).yz);
 }
 ${rubbleCode(s)}
-fn groundShade${s}(p:vec3f,color:vec3f)->vec3f {
+// The layer a cut face shows d m below the ground it was cut from (groundLook[8..13]: colour, top depth; [14].x their
+// count): soil above the first, each layer blended over 0.3 m about its top, the beds wandering about 0.6 m over 30 m
+// and laminated every 0.4 m or so.
+fn groundStrata${s}(L:array<vec4f,16>,depth:f32,p:vec2f)->vec3f {
+ let d=depth+0.6*(terrainNoise(p*0.033).x-0.5)+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
+ var look=L;var c=look[0].rgb;let n=i32(look[14].x);
+ for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];c=mix(c,layer.rgb,smoothstep(layer.w-0.15,layer.w+0.15,d));}
+ return c*(1.0+0.06*sin(d*15.7)+0.04*(terrainNoise(vec2f(d*2.5,p.x*0.02)).x-0.5));
+}
+
+fn groundShade${s}(p:vec3f,color:vec3f,nrm:vec3f)->vec3f {
  let L=groundLook${s};let uv=(p.xz-frame.map.xy)/frame.map.zw;
  if(any(uv<vec2f(0))||any(uv>vec2f(1))){return color;}
  let f=uv*L[7].xy;let a=groundTexel${s}(f,0);let st=groundTexel${s}(f,1);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
+ // A steep cut face shows the layer at its depth below the ground it was cut from (strata; the cover's green byte).
+ let cut=groundTexel${s}(f,3).g*${CUT_RANGE.toFixed(1)};
+ if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p.xz)*crumb,k);}}
  // Fine rubble (setRubble): broken stones over the cover, before the wet darkening.
  let rk=groundTexel${s}(f,3).r;
- if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)).x;}
+ if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)*L[15].x).x;}
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
  c=mix(c,L[1].rgb*crumb,a.r);
@@ -1340,7 +1443,7 @@ fn groundTilt${s}(i:Output)->Output {
  if(cover>0.0){g+=cover*groundCrumbSlope${s}(i.position.xz,groundLook${s}[7].z);}
  // And the rubble's stones, each domed.
  let rk=groundTexel${s}(f,3).r;
- if(rk>0.0){g+=groundRubble${s}(i.position.xz,rk,distance(frame.eye.xyz,i.position)).yz;}
+ if(rk>0.0){g+=groundRubble${s}(i.position.xz,rk,distance(frame.eye.xyz,i.position)*groundLook${s}[15].x).yz;}
  if(g.x==0.0&&g.y==0.0){return j;}
  let n=normalize(i.normal);let ny=max(n.y,1e-4);let h=vec2f(-n.x/ny+g.x,-n.z/ny+g.y);
  j.normal=normalize(vec3f(-h.x,1.0,-h.y));return j;
@@ -1358,7 +1461,7 @@ fn groundTilt${s}(i:Output)->Output {
       (code.includes('fn terrainNoise(') ? '' : noiseCode) +
       own +
       code +
-      `\n${terrainColorHead}return groundShade${s}(position,terrainColorUnchanged${s}(position,normal));}` +
+      `\n${terrainColorHead}return groundShade${s}(position,terrainColorUnchanged${s}(position,normal),normal);}` +
       `\n${terrainFragmentHead}return groundChangeInner${s}(groundTilt${s}(i));}`;
     if (this.#shaders.size >= 16) this.#shaders.clear();
     this.#shaders.set(key, code);
@@ -1390,9 +1493,23 @@ fn groundTilt${s}(i:Output)->Output {
       this.sides[1] - 1,
       l.crumbs,
       0,
+      // The layers a cut face shows: colour and top depth each, then how many.
+      ...Array.from({ length: STRATA }, (_, k) => {
+        const layer = l.strata[k];
+        return layer ? [...layer.color, layer.depth] : [0, 0, 0, 0];
+      }).flat(),
+      l.strata.length,
+      0,
+      0,
+      0,
+      // The angle one screen pixel spans (the camera's vertical field over the drawing height): the rubble's fade.
+      this.#pixelAngle(),
+      0,
+      0,
+      0,
     ];
     let same = !this.#lookDirty;
-    for (let k = 0; k < 32; k++)
+    for (let k = 0; k < 64; k++)
       if (f[k] !== Math.fround(want[k])) {
         f[k] = want[k];
         same = false;
@@ -1415,10 +1532,20 @@ fn groundTilt${s}(i:Output)->Output {
     const own = /* wgsl */ `
 @group(0) @binding(${b}) var groundSurface${s}:texture_2d<f32>;
 @group(0) @binding(${b + 1}) var groundState${s}:texture_2d<f32>;
-@group(0) @binding(${b + 2}) var<uniform> groundLook${s}:array<vec4f,8>;
+@group(0) @binding(${b + 2}) var<uniform> groundLook${s}:array<vec4f,16>;
 @group(0) @binding(${b + 3}) var groundRubbleMap${s}:texture_2d<f32>;
 var<private> groundGlow${s}:vec3f;
 ${rubbleCode(s)}
+// The layer a cut face shows d m below the ground it was cut from (groundLook[8..13]: colour, top depth; [14].x their
+// count): soil above the first, each layer blended over 0.3 m about its top, the beds wandering about 0.6 m over 30 m
+// and laminated every 0.4 m or so.
+fn groundStrata${s}(L:array<vec4f,16>,depth:f32,p:vec2f)->vec3f {
+ let d=depth+0.6*(terrainNoise(p*0.033).x-0.5)+0.2*(terrainNoise(p*0.31+vec2f(7.3)).x-0.5);
+ var look=L;var c=look[0].rgb;let n=i32(look[14].x);
+ for(var k=0;k<6;k++){if(k>=n){break;}let layer=look[8+k];c=mix(c,layer.rgb,smoothstep(layer.w-0.15,layer.w+0.15,d));}
+ return c*(1.0+0.06*sin(d*15.7)+0.04*(terrainNoise(vec2f(d*2.5,p.x*0.02)).x-0.5));
+}
+
 fn groundTexel${s}(t:texture_2d<f32>,f:vec2f)->vec4f {
  let n=vec2i(groundLook${s}[7].xy);let lo=vec2i(floor(f));let hi=min(lo+1,n);let w=f-floor(f);
  return mix(mix(textureLoad(t,lo,0),textureLoad(t,vec2i(hi.x,lo.y),0),w.x),mix(textureLoad(t,vec2i(lo.x,hi.y),0),textureLoad(t,hi,0),w.x),w.y);
@@ -1426,14 +1553,16 @@ fn groundTexel${s}(t:texture_2d<f32>,f:vec2f)->vec4f {
 fn groundCrumb${s}(q:vec2f,k:f32)->f32 {
  return 1.0+k*(0.22*(terrainNoise(q*1.7).x*2.0-1.0)+0.12*(terrainNoise(q*5.3+vec2f(3.1)).x*2.0-1.0));
 }
-fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
+fn groundShade${s}(p:vec3f,color:vec3f,rough:f32,nrm:vec3f)->vec4f {
  let L=groundLook${s};let g=L[6];let uv=(p.xz-g.xy)/g.zw;
  if(any(uv<vec2f(0))||any(uv>vec2f(1))){return vec4f(color,rough);}
  let f=uv*L[7].xy;let a=groundTexel${s}(groundSurface${s},f);let st=groundTexel${s}(groundState${s},f);
  let crumb=groundCrumb${s}(p.xz,L[7].z);
  var c=mix(color,L[0].rgb*crumb,st.b);
+ let cut=groundTexel${s}(groundRubbleMap${s},f).g*${CUT_RANGE.toFixed(1)};
+ if(L[14].x>0.0&&cut>0.05){let k=st.b*smoothstep(0.1,0.35,1.0-normalize(nrm).y)*smoothstep(0.05,0.5,cut);if(k>0.0){c=mix(c,groundStrata${s}(L,cut,p.xz)*crumb,k);}}
  let rk=groundTexel${s}(groundRubbleMap${s},f).r;
- if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)).x;}
+ if(rk>0.0){c*=groundRubble${s}(p.xz,rk,distance(frame.eye.xyz,p)*L[15].x).x;}
  c=mix(c,mix(L[3].rgb,L[4].rgb,st.a),a.b);
  c=mix(c,L[2].rgb,a.g);
  c=mix(c,L[1].rgb*crumb,a.r);
@@ -1455,7 +1584,7 @@ fn groundShade${s}(p:vec3f,color:vec3f,rough:f32)->vec4f {
       (code.includes('fn terrainNoise(') ? '' : noiseCode) +
       own +
       code.slice(0, at) +
-      `if(i.terrainId==${id + 1}.0){let gs=groundShade${s}(i.position,i.color,i.material.x);i.color=gs.rgb;i.material.x=gs.a;}` +
+      `if(i.terrainId==${id + 1}.0){let gs=groundShade${s}(i.position,i.color,i.material.x,i.normal);i.color=gs.rgb;i.material.x=gs.a;}` +
       code.slice(at);
     const lit = code.replace(/let linear=([^;]+);/, `let linear=$1+groundGlow${s};`);
     return lit === code ? code : lit;

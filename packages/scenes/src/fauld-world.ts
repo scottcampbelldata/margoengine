@@ -38,7 +38,7 @@ import { Shadows } from '@margoengine/shadows';
 import { GTAO } from '@margoengine/post/gtao';
 import { ContactShadows } from '@margoengine/post/contact-shadows';
 import { DOF } from '@margoengine/dof';
-import { FAULD_BLASTS, fauldDig, fauldGypsum } from './fauld-dig.js';
+import { FAULD_BLASTS, FAULD_STRATA, fauldDig, fauldGypsum } from './fauld-dig.js';
 import { libraryMesh } from './library-mesh.js';
 import { libraryParts } from './library-parts.js';
 
@@ -789,6 +789,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           shadows,
           // The spoil thrown over the fields is the same wet red marl as the plough, not the terrain's default dry soil.
           soil: FAULD_THROWN_SOIL,
+          // Its cut walls show the ground the store lay in, bed by bed.
+          strata: FAULD_STRATA,
         });
       disposers.push(() => change.dispose());
       // The plants keep their roots where they grew: the blanket and spoil bury them by their depth.

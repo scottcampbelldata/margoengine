@@ -38,6 +38,24 @@ export const FAULD_WIND = Object.freeze({ speed: 1.5, from: 345, toward: 15 });
 export const FAULD_STORE = Object.freeze({ depth: 35, ground: 'wetSoftRock' as const });
 
 /**
+ * The ground the store lay in, top down, as a crater's cut faces show it (GroundChange's `strata`): each layer's top, m
+ * below the 1944 surface, and its colour, linear RGB. Under the soil and till (to 1.5 m) the red-brown Mercia Mudstone,
+ * with a band of its green-grey mudstone, then the gypsum beds the mine worked, the store about 35 m down in them
+ * (Waltham 2001; Fielder and Guest 1968), and red-brown mudstone under them. The British Geological Survey describes
+ * the group as "mainly red and, less commonly, green and grey mudstone and siltstone" with gypsum seams mined
+ * underground, the Tutbury Gypsum among them ("gypsum-stone and mudstone", BGS Lexicon). The layers' depths and the
+ * colours are a model choice: no measured section of the Fauld workings was found in open sources.
+ */
+export const FAULD_STRATA: readonly { readonly depth: number; readonly color: readonly [number, number, number] }[] =
+  Object.freeze([
+    { depth: 1.5, color: [0.36, 0.2, 0.14] },
+    { depth: 12, color: [0.3, 0.31, 0.27] },
+    { depth: 13, color: [0.36, 0.2, 0.14] },
+    { depth: 28, color: [0.78, 0.76, 0.72] },
+    { depth: 34, color: [0.36, 0.2, 0.14] },
+  ] as const);
+
+/**
  * Whether the thrown block `index` (of the blast's rock, or of fauldDig's landed blocks) is the store's white gypsum: one in
  * five, the rest the red-brown mudstone of the beds round it (a model choice: the gypsum's share of the thrown rock was not
  * measured).

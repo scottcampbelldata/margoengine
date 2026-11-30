@@ -192,6 +192,10 @@ export interface GroundLook {
     wetDarkening?: number;
     wetGloss?: number;
     crumbs?: number;
+    strata?: readonly {
+        readonly depth: number;
+        readonly color: Color;
+    }[];
     rain?: number | null;
 }
 
@@ -332,6 +336,8 @@ export function lengthToBreadth(wind: number): number;
 
 export function resolveEvent(event: GroundEvent, order: number, top: number): ResolvedEvent;
 
+export function rubbleFade(size: number, distance: number, pixelAngle: number): number;
+
 export const runoutProgress: (p: number) => number;
 
 export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, base: number, out: Float64Array): void;
@@ -339,6 +345,11 @@ export function sampleEvent(e: ResolvedEvent, x: number, z: number, t: number, b
 export const scourProgress: (p: number) => number;
 
 export function slideVolume(e: ResolvedEvent, p: number): number;
+
+export function strataColor(strata: readonly {
+    readonly depth: number;
+    readonly color: Color;
+}[], soil: Color, depth: number): [number, number, number];
 
 // Not exported from this entry, but used by the exports above:
 

@@ -1713,8 +1713,14 @@ engine.start();
   about 0.4 and 0.12 m, 0.3 to 0.45 of their Worley cell across (Worley 1996), each domed and of its own brightness with
   a darker skirt where it meets the ground, over the share of the ground `coverage` gives (0 to 1, on its own grid of
   `cell` m cells, read at cell centres and blended), such as the ground cover `drawSpoil` of `@margoengine/vfx/debris`
-  returns for the clods it leaves undrawn. The stones fade to their mean shade from 150 to 450 of their sizes off,
-  where they would be under a pixel; `sample(x, z).rubble` reads the cover back; `null` clears it.
+  returns for the clods it leaves undrawn. A stone fades to its mean shade as it falls from 3 to 1 screen pixels
+  across, from the camera's field of view over the drawing height (`rubbleFade(size, distance, pixelAngle)` gives the
+  share drawn); `sample(x, z).rubble` reads the cover back; `null` clears it.
+- `strata` (look, default none): the ground's layers for the faces a change cuts, `{depth, color}` each, the top of a
+  layer in metres below the original ground, deepest last, up to 6. A steep cut face (from about 26 degrees) shows the
+  layer at its depth, in beds that wander about 0.6 m over 30 m with thin laminations; above the first layer it is fresh
+  soil, and benches and floors keep the soil's colour. Cut depths are kept to 128 m. `strataColor(strata, soil, depth)`
+  gives a depth's colour without the wander.
 
 Checked by `test/ground-change.test.js` against each law (Sumer's scour curve to 1e-9, Pyle's halving, Hon's crust,
 Alexander's length to breadth to 3%, volumes kept to 2 to 5%, the same grid whatever order the times come in) and on a

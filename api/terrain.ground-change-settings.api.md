@@ -201,6 +201,10 @@ interface GroundLook {
     wetDarkening?: number;
     wetGloss?: number;
     crumbs?: number;
+    strata?: readonly {
+        readonly depth: number;
+        readonly color: Color;
+    }[];
     rain?: number | null;
 }
 

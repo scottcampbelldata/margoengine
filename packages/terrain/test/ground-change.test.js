@@ -859,3 +859,45 @@ test("plants keep their roots where they grew: the root ground is the base under
   assert.equal(root.heightmap(), undefined, 'no texture before attach');
   assert.deepEqual(root.bounds, change.scatterGround().bounds);
 });
+
+test("a crater's cut face shows the ground's layers at their depths: strataColor and the look that carries them", async () => {
+  // Fauld's 1944 walls drew as one fur of soil; a fresh cut shows its beds. The layers' colours blend over 0.3 m about
+  // each top, soil above the first; a look refuses layers out of order or too many.
+  const { strataColor, GROUND_LOOK_DEFAULTS } = await import('../dist/ground-change.js'),
+    soil = [0.3, 0.21, 0.13],
+    strata = [
+      { depth: 2, color: [0.36, 0.18, 0.12] },
+      { depth: 25, color: [0.8, 0.78, 0.74] },
+      { depth: 30, color: [0.36, 0.18, 0.12] },
+    ],
+    near = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-9);
+  assert.ok(near(strataColor(strata, soil, 0.5), soil), 'soil above the first layer');
+  assert.ok(near(strataColor(strata, soil, 10), strata[0].color), 'the marl at 10 m');
+  assert.ok(near(strataColor(strata, soil, 27), strata[1].color), 'the gypsum at 27 m');
+  assert.ok(near(strataColor(strata, soil, 40), strata[2].color), 'the marl under it');
+  const half = strataColor(strata, soil, 25);
+  assert.ok(near(half, soil.map((_, i) => (strata[0].color[i] + strata[1].color[i]) / 2)), 'half way at a top');
+  assert.deepEqual(GROUND_LOOK_DEFAULTS.strata, []);
+  const change = new GroundChange({ grid: grid(10, 20), events: [], strata });
+  assert.equal(change.look.strata.length, 3);
+  for (const bad of [
+    [{ depth: 5, color: soil }, { depth: 2, color: soil }],
+    [{ depth: -1, color: soil }],
+    Array.from({ length: 7 }, (_, k) => ({ depth: k, color: soil })),
+    [{ depth: 1, color: [2, 0, 0] }],
+  ])
+    assert.throws(() => change.setLook({ strata: bad }), RangeError);
+});
+
+test("rubble stones draw while they cover pixels: the fade follows the lens's pixel footprint, not a fixed distance", async () => {
+  // fr062's lens (32.5 degrees over 720 px): a 12 cm stone at 50 m spans about 3 pixels and draws; it faded out by a
+  // fixed 450 sizes (54 m), so the bowl's rubble at 40 to 60 m showed none. Under a pixel it is its mean shade.
+  const { rubbleFade } = await import('../dist/ground-change.js'),
+    pixel = (2 * Math.tan((32.5 * Math.PI) / 360)) / 720;
+  assert.ok(rubbleFade(0.12, 50, pixel) > 0.95, String(rubbleFade(0.12, 50, pixel)));
+  assert.ok(rubbleFade(0.4, 150, pixel) > 0.95);
+  assert.equal(rubbleFade(0.12, 300, pixel), 0);
+  // A wider lens or fewer pixels fade it sooner; the fade only falls with distance.
+  assert.ok(rubbleFade(0.12, 80, pixel * 2) < rubbleFade(0.12, 80, pixel));
+  for (let d = 10; d < 400; d += 10) assert.ok(rubbleFade(0.12, d + 10, pixel) <= rubbleFade(0.12, d, pixel));
+});
