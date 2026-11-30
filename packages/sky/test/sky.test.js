@@ -472,7 +472,7 @@ test('exponential height fog with a fixed colour packs its uniform every frame',
   sky.options.fog.density = 0.02;
   Object.assign(sky.options.fog, { scaleHeight: 500, base: 80 });
   h.frame();
-  assert.deepEqual(values().slice(8, 12), [0.002, 80, 0, 0], 'the height falloff: 1 / scaleHeight and the base');
+  assert.deepEqual(values().slice(8, 12), [500, 80, 0, 0], 'the height falloff: the scale height and the base');
   assert.deepEqual(values().slice(0, 5), [0.02, 0, 1, 0.065, 0.5]);
   delete sky.options.fog.color;
   delete sky.options.fog.falloff;
