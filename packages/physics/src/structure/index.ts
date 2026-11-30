@@ -6,7 +6,9 @@
 // couple are read as the stresses over its face: the normal stress with the bending at its edges (sigma = N / A +- M / S),
 // the shear with the torsion (tau = V / A + T / (0.208 a b^2)). It cracks when its edge is pulled past the tensile strength
 // f_t, slides when its shear passes Coulomb's c + mu sigma (Mohr-Coulomb, sigma the compression across it), crushes when
-// its edge is pressed past f_c; a steel member's interface yields to a plastic hinge at its plastic moment and holds that
+// its edge is pressed past f_c (a member given a bending strength f_m, timber, fails by EN 1995-1-1's interactions of its
+// axial stress and bending instead: sigma_t / f_t + sigma_m / f_m or (sigma_c / f_c)^2 + sigma_m / f_m reaching 1); a
+// steel member's interface yields to a plastic hinge at its plastic moment and holds that
 // moment as it turns, until it has turned its rotation capacity. A failed joint breaks (the kernel's break, so snapshots and
 // replays keep it) and the elements meet as bodies from then on: collapse, debris and rubble are the rigid world's.
 //
@@ -78,6 +80,15 @@ export interface StructuralMaterial {
   readonly youngs: number;
   /** Tensile strength across a face (a mortar joint's bond, a member's own), Pa. */
   readonly tensile: number;
+  /**
+   * For a member that bends (timber): its bending strength, the modulus of rupture f_m, Pa. A face of it fails when its
+   * axial and bending stresses reach sigma_t / f_t + sigma_m / f_m = 1 pulled (cracked), or (sigma_c / f_c)^2 +
+   * sigma_m / f_m = 1 pressed (cracked where the bending's share is the larger, crushed where the push's is), EN 1995-1-1
+   * 6.2.3 and 6.2.4, in place of its edges' checks: a wood's pressed side yields, so it bends to f_m, past f_t and f_c.
+   * Omit it for masonry, whose bed joint cracks at its edge at `tensile`. A ductile member (`yield`) bends by its plastic
+   * hinge instead.
+   */
+  readonly bending?: number;
   /** Cohesion c of the face in shear, Pa. */
   readonly cohesion: number;
   /** Friction coefficient mu of the face, and of the elements' surfaces once apart. */
@@ -126,11 +137,35 @@ export const STRUCTURAL_MATERIALS = Object.freeze({
     density: 420,
     youngs: 11e9,
     tensile: 14.5e6,
+    bending: 24e6,
     cohesion: 4e6,
     friction: 0.5,
     compressive: 21e6,
     damping: 0.05,
     source: 'EN 338:2016, strength class C24',
+  }),
+  /**
+   * Baltic redwood and whitewood (Scots pine and Norway spruce from Finland, the Baltic states and north-west Russia), the
+   * carcassing timber of British houses before the war, imported ungraded: mean values of ungraded structural-size timber
+   * tested to EN 408 at 12 percent moisture, bending adjusted to a 150 mm depth (A. Ranta-Maunus, Strength of European
+   * timber, Part 1, VTT Publications 706, 2009, Tables 2, 4 and 6). Bending f_m: 43 MPa, the mean of 6,040 spruce and pine
+   * pieces from Finland, Estonia, Latvia and Russia (spruce 37.9 to 47.8 MPa by region, pine 31.3 to 45.8, COV 0.23 to
+   * 0.35); tension 32 MPa, the mean of 797 Finnish and Russian spruce pieces; stiffness 11.9 GPa and density 450 kg/m^3
+   * their means. Shear and compression have no ungraded means there: they keep C24's characteristic 4 and 21 MPa, which
+   * are low. The slow-grown wood of the period was, if anything, stronger than the faster-grown forest tested.
+   */
+  timberBaltic: Object.freeze<StructuralMaterial>({
+    name: 'Baltic redwood and whitewood, ungraded',
+    density: 450,
+    youngs: 11.9e9,
+    tensile: 32e6,
+    bending: 43e6,
+    cohesion: 4e6,
+    friction: 0.5,
+    compressive: 21e6,
+    damping: 0.05,
+    source:
+      'A. Ranta-Maunus (2009) Strength of European timber, Part 1, VTT Publications 706, Tables 2, 4 and 6 (ungraded spruce and pine, EN 408, 12 % moisture, 150 mm depth); shear and compression EN 338:2016 C24',
   }),
   /** A nailed or pegged timber connection: its strength, not the wood's (a fraction of the member's). */
   timberJoint: Object.freeze<StructuralMaterial>({
@@ -517,7 +552,9 @@ function checkSection(s: StructuralSection): void {
   if (
     !s ||
     !positive(s.area) ||
-    ![s.inertia, s.elastic, s.plastic].every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(positive)) ||
+    ![s.inertia, s.elastic, s.plastic].every(
+      (pair) => Array.isArray(pair) && pair.length === 2 && pair.every(positive),
+    ) ||
     (s.shearArea !== undefined && !positive(s.shearArea)) ||
     (s.torsion !== undefined && !positive(s.torsion))
   )
@@ -534,6 +571,8 @@ function checkMaterial(m: StructuralMaterial, at: string): void {
       throw invalidStructure(`The ${key} of ${at}'s material is a finite number above 0 (got ${m[key]}).`);
   if (!(m.friction >= 0 && Number.isFinite(m.friction)))
     throw invalidStructure(`The friction of ${at}'s material is a finite number of 0 or more (got ${m.friction}).`);
+  if (m.bending !== undefined && !(m.bending > 0 && Number.isFinite(m.bending)))
+    throw invalidStructure(`A member's bending strength is a finite number above 0 Pa (got ${m.bending}).`);
   if (m.yield !== undefined && !(m.yield > 0 && Number.isFinite(m.yield)))
     throw invalidStructure(`A ductile material's yield stress is above 0 Pa (got ${m.yield}).`);
   if (m.rotationCapacity !== undefined && !(m.rotationCapacity > 0))
@@ -704,8 +743,7 @@ export class StructureSolver implements Solver<StructureParams> {
     const worldSubsteps = physics.substeps,
       needed = Math.ceil(rateHz * physics.fixedTimestep - 1e-9),
       extra = Math.min(1024, Math.max(0, needed - worldSubsteps));
-    if (extra > 0)
-      for (const body of this.elementBodies) if (body.type === 'dynamic') body.additionalSubsteps = extra;
+    if (extra > 0) for (const body of this.elementBodies) if (body.type === 'dynamic') body.additionalSubsteps = extra;
     this.substepLength = physics.fixedTimestep / (worldSubsteps + extra);
     const faces = findInterfaces(params.elements, tolerance).map((f) => ({
       ...f,
@@ -944,7 +982,9 @@ export class StructureSolver implements Solver<StructureParams> {
       inverseMass = 1 / ma + 1 / mb,
       // The face's bending stiffness: a rectangle's mean E (I_u + I_v) / 2 L (E (a b^3 + b a^3) / 24 L); a section's E I / L
       // about the axis its hinge turns on (that of its smaller plastic modulus), as a plate or a stiffener bends.
-      bend = (m.youngs * (f.section ? section.hinge : (section.inertia[0] + section.inertia[1]) / 2)) / Math.max(length, 1e-6),
+      bend =
+        (m.youngs * (f.section ? section.hinge : (section.inertia[0] + section.inertia[1]) / 2)) /
+        Math.max(length, 1e-6),
       inverseInertia = 1 / inertiaOf(ea, ma) + 1 / inertiaOf(eb, mb),
       // The springs' own frequencies, held to a quarter of the rigid world's substep rate: stiffer than that the soft step
       // cannot follow them, and a face that rings would read loads it does not carry (the soft-step bound of Catto 2011).
@@ -998,6 +1038,7 @@ export class StructureSolver implements Solver<StructureParams> {
         : {
             ...m,
             tensile: m.tensile * strength,
+            ...(m.bending ? { bending: m.bending * strength } : {}),
             cohesion: m.cohesion * strength,
             compressive: m.compressive * strength,
             ...(m.yield ? { yield: m.yield * strength } : {}),
@@ -1373,6 +1414,18 @@ export class StructureSolver implements Solver<StructureParams> {
         else if (-compression > m.tensile) this.fail(i, CRACKED, 'cracked');
         // A section (a bolt, a stiffener's web) shears through once its shear passes the steel's shear strength.
         else if (it.sectioned && shear + torsion > m.cohesion) this.fail(i, SLID, 'slid');
+        continue;
+      }
+      if (m.bending !== undefined) {
+        // A member that bends (timber): tension with bending (EN 1995-1-1 6.2.3) cracks it; compression with bending
+        // (6.2.4, (sigma_c / f_c)^2 + sigma_m / f_m) breaks it, cracked where the bending's share is the larger, crushed
+        // where the push's is. Its edges alone say nothing: its pressed side yields, so it holds f_m, past f_t and f_c.
+        const pulled = compression < 0,
+          axial = pulled ? -compression / m.tensile : (compression / m.compressive) ** 2,
+          bent = bending / m.bending,
+          cracks = pulled || bent >= axial;
+        if (axial + bent >= 1) this.fail(i, cracks ? CRACKED : CRUSHED, cracks ? 'cracked' : 'crushed');
+        else if (shear + torsion > m.cohesion + m.friction * Math.max(0, compression)) this.fail(i, SLID, 'slid');
         continue;
       }
       if (-edge > m.tensile) this.fail(i, CRACKED, 'cracked');

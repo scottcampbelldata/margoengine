@@ -157,6 +157,7 @@ export interface MasonryWallOptions {
 export const STRUCTURAL_MATERIALS: Readonly<{
     brickLime: Readonly<StructuralMaterial>;
     timberC24: Readonly<StructuralMaterial>;
+    timberBaltic: Readonly<StructuralMaterial>;
     timberJoint: Readonly<StructuralMaterial>;
     steelS275: Readonly<StructuralMaterial>;
     glassAnnealed: Readonly<StructuralMaterial>;
@@ -210,6 +211,7 @@ export interface StructuralMaterial {
     readonly density: number;
     readonly youngs: number;
     readonly tensile: number;
+    readonly bending?: number;
     readonly cohesion: number;
     readonly friction: number;
     readonly compressive: number;

@@ -99,6 +99,45 @@ test('a steel post yields at its plastic moment and turns on as a hinge', () => 
   assert.ok(Math.abs(yielded - expected) < 0.05 * expected, `yielded at ${yielded} N against ${expected}`);
 });
 
+test('a timber post bent by a load at its top cracks at its bending strength, and pulled straight at its tensile strength', () => {
+  // Baltic timber (f_m 43 MPa, f_t 32 MPa), a post 2 m tall of 0.1 by 0.05 m in four elements. Bent about z by a rising
+  // load along x at its top, its base cracks when M / S reaches f_m (S = 0.05 * 0.1^2 / 6), not at f_t, 26 percent sooner.
+  const L = 2,
+    timber = STRUCTURAL_MATERIALS.timberBaltic,
+    S = (0.05 * 0.1 * 0.1) / 6,
+    A = 0.05 * 0.1,
+    lever = L - L / 8;
+  const crackAt = (load, rate) => {
+    const { structure, world } = make(column(4, [0.1, L / 4, 0.05], timber));
+    let force = 0,
+      cracked = null;
+    structure.onFailure((f) => {
+      if (cracked === null)
+        cracked = {
+          force,
+          state: f.mode,
+          base: structure.interfaces[f.index].b === 0,
+        };
+    });
+    for (let frame = 1; frame <= 60 * 30 && cracked === null; frame++) {
+      force = rate * (frame / 60);
+      structure.bodies.at(-1).resetForces().addForce(load(force));
+      world.advance(frame);
+    }
+    return cracked;
+  };
+  const bent = crackAt((f) => [f, 0, 0], 200),
+    expected = (timber.bending * S) / lever;
+  assert.ok(bent && bent.base && bent.state === 'cracked', `the base cracked (${JSON.stringify(bent)})`);
+  assert.ok(Math.abs(bent.force - expected) < 0.05 * expected, `cracked at ${bent.force} N against ${expected}`);
+  // Pulled up along its axis, a joint parts at f_t A (its joints carry the pull less the 11 N elements above each, all
+  // within a frame's rise of the load, so any of them may go first).
+  const pulled = crackAt((f) => [0, f, 0], 20000),
+    tension = timber.tensile * A;
+  assert.ok(pulled && pulled.state === 'cracked', `a joint parted (${JSON.stringify(pulled)})`);
+  assert.ok(Math.abs(pulled.force - tension) < 0.05 * tension, `parted at ${pulled.force} N against ${tension}`);
+});
+
 test('the exposed faces are published for the blast, and the world seeks bit for bit', () => {
   const { structure, world } = make(column(3, [1, 1, 0.5], STRUCTURAL_MATERIALS.brickLime));
   world.advance(1);
@@ -342,7 +381,11 @@ test('a brick house stands under its own weight for 4 s with no interface failed
   // own weight nothing cracks. (Joists and boards glued end on to the walls' faces, a roof bearing straight on the bricks and
   // a unit bridging each window head on a few centimetres cracked 256 interfaces as the checks began at 1 s.)
   const physics = new Physics(null, { gravity: [0, -9.81, 0], fixedTimestep: 1 / 60 });
-  physics.addBody(null, { type: 'fixed', position: [0, -0.5, 0], colliders: { shape: 'box', halfExtents: [50, 0.5, 50] } });
+  physics.addBody(null, {
+    type: 'fixed',
+    position: [0, -0.5, 0],
+    colliders: { shape: 'box', halfExtents: [50, 0.5, 50] },
+  });
   const elements = brickHouse({ centre: [0, 0, 0] }),
     structure = new StructureSolver('house'),
     world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -9.81, 0] })
