@@ -16,6 +16,7 @@ import type { GirderJoint, GirderJointEnd } from '../crush/girder-joint.js';
 import { GIRDER_SEAM_BROKEN_WORD, GIRDER_SEAM_LAYOUT, GIRDER_SEAM_QUANTITY, GIRDER_SEAM_WORDS } from '../crush/port.js';
 import type { Vec3 } from '../seakeeping/wetted.js';
 import { regionWords } from '../world/memory.js';
+import { BODY_WORDS, IMPULSE_WORDS } from '../world/solvers/rigid.js';
 import type {
   FieldDescriptor,
   Port,
@@ -474,6 +475,63 @@ export function addWrench(loads: StationLoads, force: Vec3, moment: Vec3, about:
   const b = loads.bucket(p[0]);
   loads.addAt(b, p, force);
   loads.addMoment(b, [along * force[0], along * force[1], along * force[2]]);
+}
+
+/** One rigid row's contact load over a step, in the body's own axes: what `addBodyImpulse` put on the stations. */
+export interface BodyImpulseLoad {
+  /** Mean force over the step, N. */
+  readonly force: Vec3;
+  /** Its mean moment about the centre of mass, N m. */
+  readonly moment: Vec3;
+  /** The centre of mass in the body frame, m. */
+  readonly centre: Vec3;
+}
+
+/**
+ * Adds one rigid row's impulse for a step as the hull girder's load: `impulses` holds a `bodyImpulses` contributor's
+ * rows (a linear impulse, N s, and an angular impulse about the centre of mass, N m s, world axes, `IMPULSE_WORDS` a
+ * row: the CrushSolver's live contact reactions), `bodies` the RigidSolver's `bodies` rows the contact was found on
+ * (its pose turns the impulse into the body's axes). The impulse over `h` is a mean force, placed by `addWrench` where
+ * its line of action meets the plane y = `plane` (the keel, for a grounding). The sum of the stations' forces times h is
+ * the row's impulse exactly; several contacts on one row in one step become one point load at their resultant.
+ */
+export function addBodyImpulse(
+  loads: StationLoads,
+  bodies: ArrayLike<number>,
+  impulses: ArrayLike<number>,
+  row: number,
+  h: number,
+  plane = 0,
+): BodyImpulseLoad {
+  const b = row * BODY_WORDS,
+    j = row * IMPULSE_WORDS;
+  if (!Number.isSafeInteger(row) || row < 0 || b + BODY_WORDS > bodies.length || j + IMPULSE_WORDS > impulses.length)
+    throw new MargoError('state', 'Choose a body row inside both the bodies and the impulse rows.');
+  if (!(h > 0) || !Number.isFinite(h)) throw new MargoError('state', 'Give the step length as a finite positive time.');
+  // The body's rotation (x, y, z, w) taken back: v_body = q^-1 v q.
+  const x = -bodies[b + 3]!,
+    y = -bodies[b + 4]!,
+    z = -bodies[b + 5]!,
+    w = bodies[b + 6]!,
+    n = x * x + y * y + z * z + w * w;
+  const back = (v: Vec3, s: number): [number, number, number] => {
+    const tx = (2 * (y * v[2] - z * v[1])) / n, // float division: unnormalised quaternion
+      ty = (2 * (z * v[0] - x * v[2])) / n, // float division
+      tz = (2 * (x * v[1] - y * v[0])) / n; // float division
+    return [
+      s * (v[0] + w * tx + (y * tz - z * ty)),
+      s * (v[1] + w * ty + (z * tx - x * tz)),
+      s * (v[2] + w * tz + (x * ty - y * tx)),
+    ];
+  };
+  const at = (k: number): Vec3 => [impulses[k]!, impulses[k + 1]!, impulses[k + 2]!];
+  const load: BodyImpulseLoad = {
+    force: back(at(j), 1 / h), // float division: mean force over the step
+    moment: back(at(j + 3), 1 / h), // float division
+    centre: back([bodies[b + 7]! - bodies[b]!, bodies[b + 8]! - bodies[b + 1]!, bodies[b + 9]! - bodies[b + 2]!], 1),
+  };
+  addWrench(loads, load.force, load.moment, load.centre, plane);
+  return load;
 }
 
 /** Settings for the seam that carries a broken station between the two rigid parts. */

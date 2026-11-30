@@ -6025,3 +6025,11 @@ The checks: `packages/physics/tests/coupling/hull-girder.test.js` (signs, break 
 
 Still open for the item: torsion and warping of the open deck, whipping, fatigue, automatic tearing, the live binding of crush contact rows to the girder (J5), and real Fitzgerald scantlings (the section is a proxy).
 
+
+### BREAK-03 note: the crush contact rows reach the hull girder, added by the Fitzgerald film lane (2026-11-30)
+
+`addBodyImpulse` (`@margoengine/physics/hull-girder`, structure plan J5) closes the J5 binding: each step the CrushSolver's live contact row for a hull reaches the `HullGirderSolver` as a point load at the keel, balanced by the hull's own inertia, on the Six Fathom Shoal scene (NOAA depths). No crush file changed.
+
+The checks: `packages/physics/tests/coupling/hull-girder-grounding.test.js` (the helper on a turned row, impulse ledger against the hull's momentum, closure of the free girder, energy ledger with the contact step's first-order loss, convergence at 60, 120 and 240 Hz, seek replay).
+
+Still open for the item: the Pedersen (1994) grounding case (inputs not in an open source), a contact patch spread along the girder instead of one resultant a row, a measured crushing curve for her bottom, and a wave-driven strike (J6).

@@ -24070,3 +24070,21 @@ against the section's own collapse envelope and shear capacity; the edge whose u
 step breaks, at that crossing; a wrench is reduced to its line of action (statics) and placed where that line meets
 the bottom; the broken section's Smith elements become the fibres of the existing GirderJointSolver seam, bent in
 the direction it broke.
+
+## The grounding on the hull girder (`@margoengine/physics/hull-girder` `addBodyImpulse`, Fitzgerald structure plan J5, 2026-11-30)
+
+Written from the texts below and the entry's own J3 code; no other project's source read.
+
+- Pedersen, P.T. (1994), "Ship grounding and hull-girder strength", Marine Structures 7(1), 1-29: grounding as a
+  time-varying reaction on the hull girder balanced by the hull's inertia (named for the idea; its full text and inputs
+  were not found in an open source, so its case is not run and nothing is taken from its equations).
+- Hughes, O.F. and Paik, J.K., *Ship Structural Analysis and Design*, SNAME 2010, ISBN 978-0-939773-78-3: the free
+  hull in balance with its inertia, so the internal shear and moment close at both ends.
+- NOAA Office of Coast Survey, ENC cell US2GRLBC (S-57, IHO S-57 edition 3.1, the ISO/IEC 8211 encoding read from its
+  public specification): the Six Fathom Shoal sounding. NOAA NCEI, Bathymetry of Lake Superior, 3 arc-second grid: the
+  plateau depth. USCG Marine Board report (1977) p. 25 for the shoal's place, four miles north of Caribou Island.
+
+What Margo does with them: a contributor's impulse row is taken back into the body's axes by its quaternion
+(conjugate rotation, divided by the quaternion's squared length), divided by the step into a mean force and moment,
+and reduced to its line of action at the keel (statics, as `addWrench`); the test balances it with the hull's own
+d'Alembert inertia and keeps an impulse and energy ledger against the rigid body.

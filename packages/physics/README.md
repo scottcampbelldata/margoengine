@@ -5758,6 +5758,55 @@ IACS UR S11A Annex 3); IACS UR W11, "Normal and higher strength hull structural 
 (1994), "Ship grounding and hull-girder strength", Marine Structures 7, for grounding as a reaction on the girder
 (not read; the reduction of a wrench to its line of action is plain statics).
 
+### A grounding on the girder (`addBodyImpulse`, `@margoengine/physics/hull-girder`)
+
+`addBodyImpulse` brings a solver's contact on a rigid body into the hull girder, step by step. Give it the
+`bodies` rows the contact was found on (the RigidSolver's port), a `bodyImpulses` contributor's rows (a linear
+impulse and an angular impulse about the centre of mass, world axes: the `CrushSolver`'s live reactions for a hull
+bottom on rock), the hull's row, the step length and the keel plane. It turns the impulse into the body's axes,
+divides it by the step into a mean force and its moment, and adds it with `addWrench` where its line of action meets
+the keel. It returns that force, moment and the centre of mass in body axes, so your load function can add the
+hull's own inertia under the same push (`addWeight` with a `motion`), and the girder of a free hull closes at its far
+end. Inside a `PhysicsWorld`, give the `HullGirderSolver` `reads: [BODIES_FIELD, crush.damageField]` so it steps after
+the crush in each tick and sees that tick's contact.
+
+```ts
+import { addBodyImpulse, StationLoads, stationEdges } from '@margoengine/physics/hull-girder';
+import { BODY_WORDS, IMPULSE_WORDS } from '@margoengine/physics/world';
+
+// One hull row, upright at the origin, given 3e7 N s up and a bow-up angular impulse in one 1/60 s step.
+const bodies = new Float32Array(BODY_WORDS);
+bodies.set([0, 0, 0, 0, 0, 0, 1, 0, 0, 0]); // position, rotation (x, y, z, w), centre of mass
+const impulses = new Float64Array(IMPULSE_WORDS);
+impulses.set([0, 3e7, 0, 0, 0, 3e9]);
+const loads = new StationLoads(stationEdges(-109, 109, 72));
+const contact = addBodyImpulse(loads, bodies, impulses, 0, 1 / 60, -5.9);
+// The line of action is 100 m forward: the moment over the force.
+if (Math.abs(contact.force[1] - 1.8e9) > 1) throw new Error('Expected the mean force over the step');
+if (loads.bucket(100) !== loads.bucket(contact.moment[2] / contact.force[1])) throw new Error('Expected the load at x = 100');
+```
+
+The Six Fathom Shoal scene (`tests/coupling/fixtures/six-fathom-shoal.json`) holds the shoal as NOAA charts it (least
+depth 9.6 m from the ENC US2GRLBC sounding at 47.44846 N, 85.81602 W, 4 nautical miles north of Caribou Island; a
+17.8 m plateau from the NCEI 90 m grid), the Fitzgerald's particulars (216.7 m between perpendiculars, 22.86 m
+beam, 11.89 m depth, 8.33 m loaded draft) and, marked stated, what no source gives: the crest's shape (a Gaussian of
+60 m radius), her mass (block coefficient 0.86), the trough she meets the crest in (1.5 m below her draft, sinking at
+0.5 m/s), her bottom's crushing curve and a proxy midship section.
+
+Proof (`tests/coupling/hull-girder-grounding.test.js`): `addBodyImpulse` against a turned row with its centre off
+its origin, to 1e-12; over the 30 s pass at 7.29 m/s the stations carry the impulse the hull's momentum takes, to
+1e-6 of her momentum (f32 velocities), and the free girder closes at its far end to 2e-6 of the peak moment; the
+energy ledger, kinetic energy in = crush work + loss + what remains, where the loss (1.29, 0.67 and 0.34 MJ at 60, 120
+and 240 Hz, under 0.14 % of the 947 MJ) is the contact's backward Euler step and halves with the step; the girder's
+elastic strain, which a rigid hull does not hold, peaks at 4.0 MJ, 0.4 % of her kinetic energy but about two thirds of
+the 5.9 to 6.6 MJ of crush work; the peak moment (876, 883 and 887 MN m) and utilisation (0.631, 0.636 and 0.639,
+no break on the proxy section) move under 1 % from 120 to 240 Hz; a seek replays the strike bit for bit.
+
+Not yet: the Pedersen (1994) grounding case is not run (its inputs are not in an open source); several contacts on
+one row in one step become one point load at their resultant; the strike is a stated trough with no waves (the
+film's wave-driven run replaces it); the bottom's crushing curve and the section are proxies. Limits:
+[docs/limits.md](../../docs/limits.md).
+
 ### Into the water and out of it (`EntrySolver`, `@margoengine/physics/entry`)
 
 `EntrySolver` is SEA-14: bodies striking the water, going under, breaking out and falling back, a cannonball, a diver, a

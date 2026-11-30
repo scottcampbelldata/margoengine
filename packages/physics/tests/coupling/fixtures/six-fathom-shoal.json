@@ -1,0 +1,51 @@
+{
+  "about": "Scene config for the Six Fathom Shoal grounding theory (Fitzgerald structure plan J5): the shoal from NOAA data, the ship's particulars, the approach and the proxy bottom and section. Every value says where it comes from; 'stated' values are chosen for the run and must be replaced when a source gives them. Lengths m, masses kg, speeds m/s, forces N.",
+  "shoal": {
+    "name": "Six Fathom Shoal",
+    "latitude": 47.44846,
+    "longitude": -85.81602,
+    "leastDepth": 9.6,
+    "leastDepthSource": "measured: NOAA ENC cell US2GRLBC (revision 2026-09-22), the SG3D sounding at 47.44846 N, 85.81602 W, read from the S-57 file on 2026-11-30. It lies 7.4 km (4.0 nautical miles) north of Caribou Island's north end (47.382 N in the NCEI grid), where the USCG Marine Board report (1977) p. 25 puts a six-fathom shoal about four miles north of the island. 9.6 m is 5.2 fathoms.",
+    "surroundDepth": 17.8,
+    "surroundSource": "measured: NOAA NCEI Bathymetry of Lake Superior, 3 arc-second grid (about 90 m cells, lake datum), the cell at the sounding; 17.6 to 19.1 m within 1.4 km. The grid smooths the crest away, so it gives the plateau, not the least depth.",
+    "crestRadius": 60,
+    "crestRadiusSource": "stated: neither source resolves the crest's shape. The bed is the plateau with a Gaussian rise to the least depth, exp(-r^2 / (2 R^2)), R = 60 m. Replace when a survey of the crest is found.",
+    "files": "C:/Development/Assets/blender-library/edmund-fitzgerald/references/shoal/ (US2GRLBC.zip, superior_lld.geotiff.tar.gz, SOURCES.md); reference data, never in git."
+  },
+  "ship": {
+    "lengthBetweenPerpendiculars": 216.7,
+    "lengthSource": "measured: 711 ft between perpendiculars (fitzgerald-factcheck.md; USCG Marine Board report 1977, p. 1 gives 729 ft overall).",
+    "beam": 22.86,
+    "beamSource": "measured: 75 ft (USCG Marine Board report 1977, p. 1).",
+    "depth": 11.89,
+    "depthSource": "measured: 39 ft moulded depth (fitzgerald-factcheck.md).",
+    "draft": 8.33,
+    "draftSource": "stated by the film lane: her loaded draft, 27 ft 4 in.",
+    "blockCoefficient": 0.86,
+    "blockCoefficientSource": "stated: no source read gives her displacement or lightship weight; a full-bodied lake bulk carrier's block coefficient.",
+    "density": 1000,
+    "densitySource": "fresh water, kg/m^3."
+  },
+  "approach": {
+    "speed": 7.29,
+    "speedSource": "measured: about 16.3 mph at full speed (USCG Marine Board report 1977, p. 21). Her speed over the shoal in the storm is not known; this is the upper end.",
+    "trough": 1.5,
+    "heaveRate": -0.5,
+    "troughSource": "stated: the keel 1.5 m below its still-water draft and moving down at 0.5 m/s as she meets the crest (a trough with no wave model in this test). Still water clears the crest by 1.27 m, so contact needs a trough at least that deep. The film's wave-driven run (J6) replaces this with the HullSolver's own heave and pitch."
+  },
+  "bottom": {
+    "stations": 21,
+    "span": 200,
+    "material": { "stiffness": 500000000, "yieldForce": 30000000, "hardening": 30000000, "stroke": 1.5 },
+    "materialSource": "stated proxy: a double bottom crushed on rock, 30 MN to start yielding, hardening 30 MN a metre of stroke, crushed through over 1.5 m. No published crushing curve for her bottom was found; replace with a Simonsen or Pedersen-type rock-indentation curve when her scantlings are known."
+  },
+  "section": {
+    "frameSpacing": 0.91,
+    "deckThickness": 0.019,
+    "bottomThickness": 0.019,
+    "sideThickness": 0.016,
+    "stiffener": { "kind": "flat", "webHeight": 0.25, "webThickness": 0.015 },
+    "spacing": 0.8,
+    "source": "proxy: the README's inferred 19 mm plating and a flat-bar longitudinal at 0.8 m on deck and bottom, sides transversely framed, frame bay 0.91 m (the plan's 3 ft bay). Not her scantlings: no midship section has been found."
+  }
+}
