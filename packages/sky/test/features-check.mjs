@@ -647,15 +647,20 @@ const checks = {
     assert.equal(r.error, null);
     assert.deepEqual(r.errors, []);
     // Sleet is the rain drawn alone and the snow drawn alone: where only one of them draws (its particles' coverage,
-    // read at a million times their brightness), sleet matches it, and it touches nothing either leaves alone. Where a
-    // flake too faint to move the frame lies over a streak (or a faint streak over a flake), the blend's rounding may
-    // take one step: the RTX A6000 rounds to nearest and AMD RDNA2 toward zero (KB-GPU-PRECHECKS1).
+    // read at a million times their brightness), sleet matches it, and it touches nothing either leaves alone.
     assert.ok(r.rainOnly > 100 && r.snowOnly > 100, `both kinds drawn: ${JSON.stringify(r)}`);
     // A flake too faint to move the bare frame by a half-float step can still tip the rain's own value by one step
     // (2^-10 relative, the 10-bit mantissa of the HDR target): no pixel may differ by more, and few by that.
     assert.ok(r.worst <= 2 ** -10, `sleet off by more than one half-float step: ${JSON.stringify(r)}`);
-    assert.ok(r.rainUnderFlake > 100, `rain under faint flakes compared: ${JSON.stringify(r)}`);
-    assert.ok(r.worstFaint <= 2 ** -10, `sleet under a faint particle off by more than one step: ${JSON.stringify(r)}`);
+    // Where both draw, sleet is the snow alone laid over the rain alone: the check draws exactly that (the snow over the
+    // stored rain frame), and the same blends over the same values give the same bits on any GPU, whichever way it
+    // rounds. A one-step bound taken from the snow's own coverage failed over bright streaks on the Intel Arc 140V
+    // (KB-GPU-PRECHECKS1). Only a 4x pixel whose samples differ (an edge) has the reference laid over their mean: under
+    // 8 steps there, derived in sleet-check.html from the rounding each composite and resolve may add.
+    assert.ok(r.both > 100, `pixels where both kinds draw: ${JSON.stringify(r)}`);
+    assert.equal(r.refMismatch, 0, `sleet is not the snow laid over the rain: ${JSON.stringify(r)}`);
+    if (samples === 1) assert.equal(r.mixed, 0, `a 1x pixel with differing samples: ${JSON.stringify(r)}`);
+    assert.ok(r.edgeWorst < 8, `sleet at an edge 8 steps or more off the reference: ${JSON.stringify(r)}`);
     assert.ok(
       r.rainMismatch + r.snowMismatch + r.faint <= 0.01 * (r.rainOnly + r.snowOnly),
       `too many steps: ${JSON.stringify(r)}`,

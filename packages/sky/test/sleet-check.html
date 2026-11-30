@@ -8,6 +8,8 @@ import {Bloom} from '/packages/post/dist/bloom.js';
 import {Sky} from '/packages/sky/dist/index.js';
 import {Weather} from '/packages/sky/dist/compat-clouds.js';
 import {waitForPipelines} from '/scripts/support/gpu-ready.js';
+import {overlayPass} from '/packages/shared/pass.js';
+import {applyView} from '/packages/shared/view-rect.js';
 if(new URLSearchParams(location.search).get('samples')==='1')globalThis.margoLow=1;
 const engine=await Engine.create(document.querySelector('canvas'),{backend:'webgpu',camera:{position:[0,1.5,0],target:[0,1.5,-10],near:0.1,far:2000}}),device=engine.gpu,errors=[];
 engine.stop();
@@ -17,6 +19,21 @@ const sky=new Sky({hours:11,timeScale:0});engine.use(sky);
 engine.createMesh().setGeometry(box(400,0.2,400)).setMaterial(new PbrMaterial({color:'#4a4a4a',roughness:0.9}));
 const weather=new Weather({intensity:0,fadeSeconds:0});engine.use(weather);
 const module=device.createShaderModule({code:'@group(0) @binding(0) var image:texture_2d<f32>;@group(0) @binding(1) var<storage,read_write> result:array<vec4f>;@compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) id:vec3u){let s=textureDimensions(image);if(any(id.xy>=s)){return;}result[id.y*s.x+id.x]=textureLoad(image,vec2i(id.xy),0);}'});
+// The reference: a stored frame written into every sample of the target after the sky (order 5) and before the
+// weather's particles (order 6), so a frame drawn with it holds the snow alone laid over that stored frame. `op`
+// 'max' or 'min' blends the stored frame into what the scene drew instead of replacing it (see `mixed` below).
+const referenceCode='@vertex fn vertex(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {return vec4f(array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3))[i],0,1);}@group(0) @binding(0) var<storage,read> stored:array<vec4f>;@group(0) @binding(1) var<uniform> size:vec4u;@fragment fn fragment(@builtin(position) p:vec4f)->@location(0) vec4f {return stored[u32(p.y)*size.x+u32(p.x)];}';
+const reference={name:'sleet-reference',stored:undefined,op:undefined,pipelines:new Map(),descriptor:overlayPass(),setup(){},
+ registerPasses(graph){graph.add({name:'sleet-reference:stored',order:5.9,execute:(c)=>{
+  if(!this.stored)return;
+  const key=(this.op??'')+':'+c.format+':'+c.descriptor.multisample.count;let pipeline=this.pipelines.get(key);
+  if(!pipeline){const module=device.createShaderModule({code:referenceCode}),blend=this.op&&{color:{operation:this.op,srcFactor:'one',dstFactor:'one'},alpha:{operation:this.op,srcFactor:'one',dstFactor:'one'}};
+   pipeline=device.createRenderPipeline({layout:'auto',vertex:{module,entryPoint:'vertex'},fragment:{module,entryPoint:'fragment',targets:[{format:c.format,blend}]},multisample:c.descriptor.multisample,depthStencil:{format:c.descriptor.depthStencil.format,depthCompare:'always',depthWriteEnabled:false}});this.pipelines.set(key,pipeline);}
+  if(!this.buffer){this.buffer=device.createBuffer({size:this.stored.byteLength,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST});this.size=device.createBuffer({size:16,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});device.queue.writeBuffer(this.size,0,new Uint32Array([c.width,0,0,0]));}
+  if(this.written!==this.stored){device.queue.writeBuffer(this.buffer,0,this.stored);this.written=this.stored;}
+  const d=this.descriptor;d.colorAttachments[0].view=c.color;d.depthStencilAttachment.view=c.depth;const pass=c.encoder.beginRenderPass(d);applyView(pass,c);
+  pass.setPipeline(pipeline);pass.setBindGroup(0,device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:this.buffer}},{binding:1,resource:{buffer:this.size}}]}));pass.draw(3);pass.end();}});}};
+engine.use(reference);
 const pipeline=device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'main'}});
 async function read(texture){
  const bytes=texture.width*texture.height*16,output=device.createBuffer({size:bytes,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC}),staging=device.createBuffer({size:bytes,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
@@ -44,18 +61,37 @@ window.check={samples:sceneSamples,
   // more (where 1 - alpha drops below 1 in f32) shows at this brightness on every GPU.
   set({precipitation:'rain',intensity:0.3,brightness:1e6});await waitForPipelines(frame);const rainCover=await frame();
   set({precipitation:'snow',intensity:0.3,lightning:{rate:0,seed:1+0x51ed27},brightness:1e6});await waitForPipelines(frame);const snowCover=await frame();
+  // The snow alone drawn over the stored rain frame; and the stored bare frame blended by max and by min into the bare
+  // scene (no particles): a pixel whose samples all hold the stored value reads it back from both.
+  const over=async(stored,op)=>{reference.stored=stored;reference.op=op;await waitForPipelines(frame);const f=await frame();reference.stored=reference.op=undefined;return f;};
+  set({precipitation:'snow',intensity:0.3,lightning:{rate:0,seed:1+0x51ed27}});const snowOverRain=await over(rain);
+  set({precipitation:'rain',intensity:0});const high=await over(bare,'max'),low=await over(bare,'min');
   // Where only the rain draws, sleet must equal the rain alone (worst: the largest relative step where it does not);
-  // where only the snow does, likewise; where neither does, sleet must leave the frame as it was. Where both draw but
-  // one of them too faintly to move the frame alone, sleet must stay within one step of the other (worstFaint).
+  // where only the snow does, likewise; where neither does, sleet must leave the frame as it was.
+  // Everywhere, sleet is the snow alone laid over the rain alone, and the bound comes from the blend. A flake of alpha
+  // a and colour c takes a background x to a c + (1 - a) x, rounded to the half-float target in a direction the
+  // vendor picks (Vulkan and D3D leave it open). Its rounding depends on x: on the Intel Arc 140V at 1x a white flake
+  // of a = 2.4e-5 (exact effect +0.36 step) left the bare sky as it was and took two steps off a brighter rain streak
+  // (KB-GPU-PRECHECKS1). Each blend errs by under one step per rounding and a pixel holds an unknown number of flakes,
+  // so no bound taken from where or how strongly the snow draws alone holds over a streak. The same blends over the
+  // same stored values give the same bits, though: sleet must equal `snowOverRain` bit for bit (refMismatch 0), over
+  // the bare frame and over a streak alike. The one exception is a 4x pixel whose samples differ (a primitive's edge,
+  // `mixed`, read from the max and min frames): the stored rain is their resolved mean, so the reference lays the
+  // snow over the mean and sleet over each sample. Over is affine in its background, so only rounding separates them:
+  // sleet is the mean of four composites (each may round its factor 1 - alpha, its destination term and its sum:
+  // under 3 steps) and a resolve (under 1); the reference is one composite (under 3) over the rain's resolve (under
+  // 1, times 1 - alpha <= 1). Under 8 steps in all, a step being the half-float spacing at four times the largest of
+  // the pixel's values (no sample of a non-negative pixel exceeds four times their mean): `edgeWorst`, in steps.
   const differs=(a,b,p)=>a[p]!==b[p]||a[p+1]!==b[p+1]||a[p+2]!==b[p+2];
-  const out={rainOnly:0,snowOnly:0,both:0,rainUnderFlake:0,snowUnderStreak:0,worstFaint:0,rainMismatch:0,snowMismatch:0,extra:0,faint:0,worst:0,negative:0};
+  const out={rainOnly:0,snowOnly:0,both:0,mixed:0,refMismatch:0,edgeWorst:0,rainMismatch:0,snowMismatch:0,extra:0,faint:0,worst:0,negative:0};
   const step=(a,b,p)=>{let w=0;for(let k=0;k<3;k++)w=Math.max(w,Math.abs(a[p+k]-b[p+k])/Math.max(Math.abs(b[p+k]),6.1e-5));return w;};
+  const spacing=(x)=>x<2**-14?2**-24:2**(Math.floor(Math.log2(x))-10);
   for(let p=0;p<bare.length;p+=4){
+   if(differs(high,bare,p)||differs(low,bare,p)){out.mixed++;
+    for(let k=0;k<3;k++)out.edgeWorst=Math.max(out.edgeWorst,Math.abs(sleet[p+k]-snowOverRain[p+k])/spacing(4*Math.max(Math.abs(sleet[p+k]),Math.abs(rain[p+k]),Math.abs(snowOverRain[p+k]))));}
+   else if(differs(sleet,snowOverRain,p))out.refMismatch++;
    const r=differs(rainCover,bare,p),s=differs(snowCover,bare,p);
-   if(r&&s){out.both++;
-    const r1=differs(rain,bare,p),s1=differs(snow,bare,p);
-    if(r1&&!s1){out.rainUnderFlake++;out.worstFaint=Math.max(out.worstFaint,step(sleet,rain,p));}
-    else if(s1&&!r1){out.snowUnderStreak++;out.worstFaint=Math.max(out.worstFaint,step(sleet,snow,p));}}
+   if(r&&s)out.both++;
    else if(r){out.rainOnly++;if(differs(sleet,rain,p)){out.rainMismatch++;out.worst=Math.max(out.worst,step(sleet,rain,p));}}
    else if(s){out.snowOnly++;if(differs(sleet,snow,p)){out.snowMismatch++;out.worst=Math.max(out.worst,step(sleet,snow,p));}}
    // At 4x a pixel each kind alone moves by less than a half-float step in the resolved mean can tip by one step when

@@ -9797,14 +9797,24 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   - `... features-check.mjs sleet`: **fails at 4x**, "sleet under a faint particle off by more than one step",
     worstFaint 0.001079 against 2^-10 (673 rain-under-flake pixels, 1 over). The pixel (25209, blue): bare 0.0715942,
     snow alone 0.0715942 (unmoved), rain alone 0.1131592, sleet 0.1130371, two half-float steps (2^-14 each) darker.
-    **Cause, in the check:** sleet draws its snow after its rain through the particle overlay's straight alpha blend, so
-    a flake of alpha a and colour c leaves sleet = rain + a (c - rain), while alone it moves the bare frame by
-    a (c - bare) only. A flake coloured near the background does not move the bare frame at all however large a is, yet
-    darkens a bright streak behind it by a (rain - bare). The "faint" class (covered, but not moving the frame alone)
-    therefore bounds nothing, and the one-step rule held on the RTX A6000 and AMD by the scene's luck. Not fixed: the
-    check needs each such pixel's flake alpha to bound a (rain - bare), and the coverage frames at brightness 1e6 give a c,
-    not a. Next: classify by alpha (draw the snow's coverage with a fixed white colour) and bound
-    |sleet - rain| by a (rain - bare) plus one step, or draw a reference of the snow over the rain frame.
+    **Fixed 2026-11-29, a fault of the check.** Rerun on origin/main 1cd3e438c7 (after 5ad355064c, which lays 4x
+    particles in a one-sample layer): 4x passes and **1x fails** the same rule, worstFaint 0.00142 (419 rain-under-flake
+    pixels; pixel 102524 blue: bare 0.0712891 and snow alone the same, rain 0.0862427, sleet 0.0861206, two steps
+    darker). **Cause, measured:** not the a (rain - bare) term first suspected here. The snow is white (c = 1), and a
+    frame of the snow at brightness 1024 gives that pixel's alpha, 2.4e-5: the exact effect of the flakes on the rain
+    is a (1 - rain) = +0.36 step, so sleet should not fall at all, and a (rain - bare) is 4e-7 of a step. The two steps
+    are the blend's rounding to the half-float target, whose direction the vendor picks: the Arc's depends on the
+    background value, so a flake that leaves the bare sky as it was can take a step off a brighter streak, once per
+    flake at 1x, where each flake blends straight into the frame. No bound taken from where or how strongly the snow
+    draws alone can hold there. **Fix:** `packages/sky/test/sleet-check.html` draws the snow alone over the stored rain
+    frame (a pass of the page writes it into every sample after the sky and before the particles) and requires sleet
+    to equal that bit for bit, over the bare frame and over a streak alike: the same blends over the same values give
+    the same bits whichever way a GPU rounds. A 4x pixel whose samples differ (an edge, read from the bare frame blended
+    by max and by min) has the reference laid over the samples' mean instead; there the bound is derived in the page
+    from the roundings each composite and resolve may add, under 8 steps. On the Arc both sample counts now read 0
+    mismatches (4x: 256 edge pixels, worst 0.25 step; 1x: none mixed), on WebGPU and with `MARGO_COMPAT=1`.
+    Regression: `node packages/sky/test/features-check.mjs sleet` on the Intel Arc 140V (failed before: worstFaint
+    0.00142 against 2^-10 at 1x).
   - `node packages/biomes/tests/browser-check.mjs`: no device loss, but it runs past the 5-minute cap (only its adapter
     line printed), where the RTX A6000 takes 1 min 18 s; not yet known whether it is slow or stalled on the Arc.
 
