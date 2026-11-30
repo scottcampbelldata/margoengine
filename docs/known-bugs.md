@@ -1498,6 +1498,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   old field). Town-street frame 0 after (RTX A6000): the streaks are gone, both fronts show billowing tongues and
   patches; the right front's foot is broken and the left lot's foot lifts at its right end (shrubs show under it), but
   the left half of that foot is still nearly one flat edge. Still open: that flat run.
+- **Flat run: root found and fixed (2026-11-30, lane B).** The troughs came from value noise a quarter flame length
+  across, (2g - 1) clipped at 0, so a stretch where the noise stayed under a half had no trough at all: on the twin the
+  8.4 m lot under a 10 m flame (24 times, 8 seeds) showed no trough across 80 percent of its width (0.67 L, the whole
+  scan) at half the moments, seen along either axis, and the drift made it come and go (frame 0 flat, frame 20 broken).
+  Real fronts are not like that: peaks and troughs repeat along the base at lambda = 0.43 L + 0.16 m (M. A. Finney et
+  al., "Role of buoyant flame dynamics in wildfire spread", PNAS 112(32), 9833-9838, 2015, Fig. 1I, R^2 0.90, full text
+  read) and move sideways back and forth along the front. Each axis's troughs are now a cosine of that wavelength whose
+  phase meanders by up to half a wavelength (value noise over two wavelengths, drifting as before): the longest closed
+  run is 0.28 L median, 0.32 to 0.34 L at worst, and the lot still opens 0.1 to 0.5 of its columns from both sides.
+  Proof: `test/flame-zone.test.js` "a burning lot's foot breaks every wavelength Finney et al. measured" (fails on the
+  old noise, median 0.67 L). vfx/flame 19,966 to 19,838 B gzip (the shader's foot comment, which ships in the WGSL, was
+  cut to its facts). Town-street frames after: below. Still open: the small smear at the right front's lower right.
 
 ### Fixed 2026-11-30: sky settings.test and defaults-unchanged.test fail on main (KB-SKY-SETTINGSTEST1, sky; manager's row)
 

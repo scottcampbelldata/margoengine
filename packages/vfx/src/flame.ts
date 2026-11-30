@@ -70,9 +70,11 @@
 //   they imaged came from 830 to 1,440 K, and flames sometimes passed 1,600 K along the leading edge of a spreading line;
 //   the spread of the skin's temperature (`SKIN_SPREAD`) is sized to that band's ratio of excess temperatures.
 // - M. A. Finney and others, "Role of buoyant flame dynamics in wildfire spread", PNAS 112(32), 9833-9838, 2015,
-//   https://doi.org/10.1073/pnas.1504498112 (abstract read): a flame front's base divides into peaks and troughs, from
-//   the buoyant inflow's instability; the ragged foot (`FOOT_LIFT`) lifts the flame off the fuel in patches. Its patch
-//   size, a quarter flame length, is Margo's choice, not a measured spacing.
+//   https://doi.org/10.1073/pnas.1504498112 (full text read, USDA Forest Service copy rmrs_2015_finney_m001.pdf): a
+//   flame front's base divides into peaks and troughs, from the buoyant inflow's instability, that move sideways back
+//   and forth along the front. Their spacing scales with flame length, lambda = 0.43 L + 0.16 m (Fig. 1I, R^2 0.90,
+//   gas burner to a 15 m crown fire); the ragged foot (`FOOT_LIFT`) repeats at that wavelength, its phase meandering by
+//   half a wavelength. How far the troughs lift is Margo's choice, not a measured value.
 // - R. C. Rothermel and H. E. Anderson, "Fire spread characteristics determined in the laboratory", USDA Forest Service
 //   Research Paper INT-30, 1966, and Albini 1981 ("A model for the wind-blown flame from a line fire", Combustion and
 //   Flame 43, 155-174): a line fire's flame stands on the fuel bed, following the ground, and its tips rise and fall
@@ -948,15 +950,11 @@ fn zone(q:vec3f)->vec2f {
   }
   // A sharp luminous surface: the reaction zone of a diffusion flame is thin (Turns 2012, ch. 9), so the density
   // rises from nothing to full over a short step of the field.
-  // A ragged foot: the front's base breaks into peaks and troughs along the line (Finney et al. 2015), so the flame
-  // lifts off the fuel in troughs about a quarter flame length along it, up to ${FOOT_LIFT} flame lengths, through the
-  // flame's whole depth, drifting at half the puffing rate: the ground shows under them, instead of one straight edge
-  // along the front (KB-VFX-FLAMELOOK1). A gap that varied across the depth too was filled by the flame behind it. A crown
-  // fire's foot lifts the same way (the town-street fronts are crown fires). A compact fire (a burning lot, a square
-  // stretch) is seen through from both sides, so it has troughs along each axis, each set straight through the other
-  // axis: with one set only, a camera looking along it saw a straight foot (the town-street lots at 24 and 34 m).
+  // A ragged foot (KB-VFX-FLAMELOOK1): a front's base breaks into peaks and troughs a wavelength 0.43 L + 0.16 m apart
+  // (Finney et al. 2015, Fig. 1I), meandering sideways; troughs lift the flame off the fuel through its whole depth, up
+  // to ${FOOT_LIFT} L, so the ground shows. A compact fire is seen from both sides, so it has troughs along each axis.
   let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;
-  let gx=vnoise3(vec3f(q.x/(0.25*L)+11.3,drift,27.9));let gz=vnoise3(vec3f(q.z/(0.25*L)+11.3,drift,61.7));
+  let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));
   let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);
   let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);
   // Hottest low in the flame, over the burning fuel: McCaffrey's continuous zone holds the core's heat up to 0.4 L and

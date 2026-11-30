@@ -45,7 +45,7 @@ test("the shader still writes the expressions the twin mirrors", () => {
     "let skin=0.57*vnoise3(p+vec3f(41.3,5.9,23.7))+0.29*vnoise3(p*2.03+vec3f(8.1,29.3,3.3))+0.14*vnoise3(p*4.07+vec3f(19.9,13.1,37.7));",
     "let heat=clamp(2.0*v+0.55-${HEAT_FALL}*(1.0-mccaffrey(h))+${SKIN_SPREAD}*mccaffrey(h)*(smoothstep(0.3,0.7,skin)-0.5)*2.0,0.0,1.0);",
     "let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;",
-    "let gx=vnoise3(vec3f(q.x/(0.25*L)+11.3,drift,27.9));let gz=vnoise3(vec3f(q.z/(0.25*L)+11.3,drift,61.7));",
+    "let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));",
     "let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);",
     "let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);",
     "let l=vec3f(u.shape.z,1.0,u.shape.w);let a=normalize(l);let b1=normalize(vec3f(1.0,-u.shape.z,0.0));let b2=cross(b1,a);",
@@ -144,6 +144,51 @@ test("a compact fire's foot is ragged from both sides (KB-VFX-FLAMELOOK1)", () =
   }
   // A long front seen down its line still shows a wall, as a real one does: its troughs run across the line only.
   assert.equal(open(0.25, { fp: [86, 23], L: 33, along: "x" }), 0);
+});
+
+/**
+ * The longest run of closed columns (flame lengths) across a fire's middle 80 percent, seen along `along`, at each of
+ * 24 times and 8 seeds: a run as wide as the scan is a foot with no trough at that moment.
+ */
+function closedRuns({ fp, L, along, footNoise }) {
+  const runs = [];
+  for (let t = 0; t < 24; t++)
+    for (let k = 0; k < 8; k++) {
+      const u = { ...surfaceFlame({ time: t * 0.37, seed: k * 0.173, fp, L }), footNoise },
+        across = along === "z" ? u.sx : u.sy,
+        depth = along === "z" ? u.sy : u.sx,
+        N = 96;
+      let run = 0,
+        best = 0;
+      for (let i = 0; i < N; i++) {
+        const a = -0.8 * across + (1.6 * across * (i + 0.5)) / N;
+        let hit = false;
+        for (let d = depth + 0.3 * u.L; d > -depth - 0.3 * u.L && !hit; d -= 0.02 * u.L)
+          hit = zone(along === "z" ? [a, 0.06 * u.L, d] : [d, 0.06 * u.L, a], u).density > 0.5;
+        run = hit ? run + 1 : 0;
+        best = Math.max(best, run);
+      }
+      runs.push((best * 1.6 * across) / N / u.L);
+    }
+  return runs.sort((a, b) => a - b);
+}
+
+test("a burning lot's foot breaks every wavelength Finney et al. measured, at every moment (KB-VFX-FLAMELOOK1)", () => {
+  // Peaks and troughs along a front's base repeat at lambda = 0.43 L + 0.16 m (Finney et al. 2015, PNAS 112(32),
+  // Fig. 1I, R^2 0.90). Value noise a quarter flame length across left the 8.4 m lot (L 10 m) with no trough at all
+  // across 80 percent of its width at half the moments: the town-street shot's flat foot in frame 0.
+  const lot = { fp: [8.4, 8.4], L: 10 };
+  for (const along of ["x", "z"]) {
+    const before = closedRuns({ ...lot, along, footNoise: true }),
+      after = closedRuns({ ...lot, along }),
+      median = (r) => r[r.length >> 1],
+      p90 = (r) => r[Math.floor(0.9 * (r.length - 1))];
+    assert.ok(median(before) > 0.6, `the old foot was closed across the lot at half the moments: ${median(before).toFixed(2)} L`);
+    assert.ok(
+      p90(after) <= 0.5,
+      `seen along ${along}, nine moments in ten the longest closed run is under half a flame length: ${p90(after).toFixed(2)} L`,
+    );
+  }
 });
 
 /** World correlation length (m, autocorrelation 0.5) of the tongue noise along the direction d through a flame leaning lx. */

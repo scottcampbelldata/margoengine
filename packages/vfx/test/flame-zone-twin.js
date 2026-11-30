@@ -179,8 +179,13 @@ export function zone(q, u, heatOf) {
   }
   const fields = { v, h, n, p, wx, wz, q, u };
   const drift = 0.5 * u.f * u.time + 4.1 * u.seed,
-    gx = vnoise3(q[0] / (0.25 * L) + 11.3, drift, 27.9),
-    gz = vnoise3(q[2] / (0.25 * L) + 11.3, drift, 61.7),
+    lam = 0.43 * L + 0.16,
+    gx = u.footNoise
+      ? vnoise3(q[0] / (0.25 * L) + 11.3, drift, 27.9)
+      : 0.5 + 0.5 * Math.cos(6.2832 * (q[0] / lam + 0.5 * vnoise3((q[0] / lam) * 0.5 + 11.3, drift, 27.9))),
+    gz = u.footNoise
+      ? vnoise3(q[2] / (0.25 * L) + 11.3, drift, 61.7)
+      : 0.5 + 0.5 * Math.cos(6.2832 * (q[2] / lam + 0.5 * vnoise3((q[2] / lam) * 0.5 + 11.3, drift, 61.7))),
     lift = u.footLift ?? FOOT_LIFT,
     trough = Math.max(
       smoothstep(0.4, 0.8, u.sx / u.sy) * (2 * gx - 1),
