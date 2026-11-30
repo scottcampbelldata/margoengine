@@ -46,6 +46,14 @@ function rig(options = {}) {
     material: new PbrMaterial({ color: [0.2, 0.5, 0.1], roughness: 0.7 }),
     ...options,
   });
+  // Core's lit shader in every frame (the harness's frame sets a stand-in with no vertex stage): the colour pass
+  // splits its fade band at the stage's instance read (KB-BIOMES-RINGPOP1).
+  const frame = h.frame;
+  h.frame = () => {
+    h.context.shader = wgsl;
+    h.engine.frameGraph.execute(h.context);
+  };
+  void frame;
   h.engine.use(scatter);
   const passes = [];
   const hook = (tag, formats = ['rgba16float', 'r8unorm']) => ({
@@ -74,8 +82,14 @@ test("a lit Scatter draws its three rings into a capture hook's pass with its ow
   const a = r.hook('a'),
     stop = r.scatter.setCapture(a);
   const first = r.capture();
-  assert.equal(first.draws, 3, 'near, middle and far ring');
-  assert.equal(first.made.length, 1);
+  // Each ring twice (KB-BIOMES-RINGPOP1): its instances outside the fade band with no dither, then the band's,
+  // marked in the vertex stage (a capture may be recorded before the colour pass lists them).
+  assert.equal(first.draws, 6, 'near, middle and far ring, solid then band');
+  assert.equal(first.made.length, 2);
+  assert.ok(first.made[0].vertex.module.code.includes('if(data.rotation.w!=0.0){var hidden:Output;'), 'solid share');
+  assert.ok(first.made[1].vertex.module.code.includes('if(data.rotation.w==0.0){var hidden:Output;'), 'band share');
+  assert.doesNotMatch(first.made[0].fragment.module.code, /lodVisible/, 'the solid share has no dither');
+  assert.match(first.made[1].fragment.module.code, /lodVisible/, 'the band share keeps it');
   const [pipeline] = first.made,
     code = pipeline.fragment.module.code;
   assert.ok(code.startsWith('// effect a\n'));
@@ -97,7 +111,7 @@ test("a lit Scatter draws its three rings into a capture hook's pass with its ow
   const b = r.hook('b', ['rgba8unorm']);
   r.scatter.setCapture(b);
   const second = r.capture();
-  assert.equal(second.made.length, 1);
+  assert.equal(second.made.length, 2, 'its solid and band shares');
   assert.ok(second.made[0].fragment.module.code.startsWith('// effect b\n'));
   r.scatter.setCapture(a);
   assert.equal(r.capture().made.length, 0);
@@ -139,7 +153,7 @@ test('replaced instance buffers are bound in the next capture, not the destroyed
   r.scatter.setCapture(hook);
   const buffer = (group) => group.descriptor.entries[0].resource.buffer;
   r.capture();
-  assert.deepEqual(bound.map(buffer), r.scatter.instances, 'each ring group binds its ring');
+  assert.deepEqual(bound.map(buffer), [...r.scatter.instances, ...r.scatter.instances], 'each ring group binds its ring, once a share');
   const old = r.scatter.instances[0];
   r.scatter.instances[0] = device.createBuffer({ size: old.size, usage: old.usage });
   old.destroy();

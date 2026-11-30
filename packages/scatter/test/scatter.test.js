@@ -9,8 +9,10 @@ test('scatter distributes on GPU and issues three bounded indirect LOD draws', (
     effect = new Scatter([box(), box(0.5), box(0.25)], { count: 64 });
   h.engine.use(effect);
   h.frame();
-  assert.equal(h.counts.compute, 1);
-  assert.equal(h.counts.indirect, 3);
+  // The cull, then the fade band's slot lists (KB-BIOMES-RINGPOP1): three meshes fade between their rings.
+  assert.equal(h.counts.compute, 2);
+  // Each ring's solid share, then its band's from the band's own draw arguments.
+  assert.equal(h.counts.indirect, 6);
   effect.onDeviceRestored(h.engine);
   h.frame();
   effect.dispose();
@@ -149,7 +151,11 @@ test('blades shade grass from root to tip and bend lit normals toward the ground
     );
     h.engine.use(effect);
     h.engine.frameGraph.execute(h.context);
-    const code = h.pipelines.find((p) => p.fragment).vertex.module.code,
+    // Every colour stage: with a fade the band's share (the dithered one) follows the solid share.
+    const code = h.pipelines
+        .filter((p) => p.fragment)
+        .map((p) => p.vertex.module.code)
+        .join(String.fromCharCode(10)),
       material = effect.materialUniform && Array.from(new Float32Array(effect.materialUniform.data));
     effect.dispose();
     return { code, material };

@@ -283,25 +283,36 @@ struct Band {lists:vec4u}
 /** The binding of the fade band's slot list in a ring group (after the instances, material, count and pose entries). */
 const BAND_BINDING = 15;
 /**
- * A colour stage's share of a fading ring: 'all' every instance with the dither (the compat route, covered parts and
- * captures), 'solid' the instances outside the fade band with no dither and no discard (a band instance's vertices
- * land outside the clip volume), 'band' only the band's instances, read through the ring's slot list, dithered.
+ * A colour stage's share of a fading ring: 'all' every instance with the dither (a Scatter without a fade band),
+ * 'solid' the instances outside the fade band with no dither and no discard (a band instance's vertices land outside
+ * the clip volume), 'band' only the band's instances, read through the ring's slot list, dithered, and 'mark' only the
+ * band's instances, dithered, from a draw of every instance that puts the others outside the clip volume: the share of
+ * a pass with no slot list of this frame (the compat route, which has no compute, captures and veils, which may be
+ * recorded before the colour pass lists the band).
  */
-type FadeShare = 'all' | 'solid' | 'band';
+type FadeShare = 'all' | 'solid' | 'band' | 'mark';
 function fadeShare(code: string, share: FadeShare, group: number): string {
   if (share === 'all') return code;
   const read = 'let data=instances[index];';
-  if (code.split(read).length !== 2)
+  // The vertex stage's first read is where an instance of the other share leaves; a capture's stage reads the
+  // instance again for its motion (velocity.ts), and the band's share reads every one through the list.
+  if (!code.includes(read))
     throw new MargoError('unsupported', 'Scatter fade band needs the instance read it was written for');
+  const hide = (test: string) =>
+    code.replace(read, read + `if(data.rotation.w${test}0.0){var hidden:Output;hidden.clip=vec4f(0,0,-1,1);return hidden;}`);
   return share === 'solid'
-    ? code.replace(read, read + 'if(data.rotation.w!=0.0){var hidden:Output;hidden.clip=vec4f(0,0,-1,1);return hidden;}')
-    : code
-        .replace(read, 'let data=instances[bandList[index]];')
+    ? hide('!=')
+    : share === 'mark'
+      ? hide('==')
+      : code
+        .replaceAll(read, 'let data=instances[bandList[index]];')
         .replace(
           '@vertex fn vertex',
           `@group(${group}) @binding(${BAND_BINDING}) var<storage,read> bandList:array<u32>;\n@vertex fn vertex`,
         );
 }
+/** The shares a pass with no slot list of this frame draws a ring in: solid then marked band, or all with no split. */
+const veilShares = (split: boolean): FadeShare[] => (split ? ['solid', 'mark'] : ['all']);
 /** The depth-only pipeline of a shadow vertex shader (24-byte core vertices). */
 function shadowDepth(d: GPUDevice, code: string, uvs = false): GPURenderPipeline {
   const module = d.createShaderModule({ code });
@@ -1764,10 +1775,12 @@ export class Scatter implements EnginePlugin {
       (culled ? ':culled' : '') +
       (own ? ':own' : '') +
       this.stageKey();
-    // A fading ring's opaque part draws in two shares: the instances outside the band undithered, then the band's.
+    // A fading ring draws every part in two shares: the instances outside the band undithered, then the band's.
     const split = this.splitsFade();
-    if (split) this.bandLists(c);
+    if (split && !this.route) this.bandLists(c);
     const share: FadeShare = split ? 'solid' : 'all',
+      // The band's share: through this frame's slot list, or on the compat route (no compute) marked in the vertex stage.
+      bandShare: FadeShare = this.route ? 'mark' : 'band',
       parts = [0, 1, 2].map((i) => (this.drawsRing(i) ? this.coverRing(i) : undefined)),
       opaque = this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, false, share)!,
       softOpaque =
@@ -1775,47 +1788,56 @@ export class Scatter implements EnginePlugin {
           ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true, share)!
           : undefined,
       opaqueBand = split
-        ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, false, 'band')!
+        ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, false, bandShare)!
         : undefined,
       softBand =
         split && softOpaque
-          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true, 'band')!
+          ? this.colourPipeline(c, key, lit, culled, own, 'opaque', false, undefined, true, bandShare)!
           : undefined,
-      cover = parts.includes('cover') ? this.colourPipeline(c, key, lit, culled, own, 'cover') : undefined,
-      tip = parts.includes('split') ? this.colourPipeline(c, key, lit, culled, own, 'tip') : undefined,
-      body = tip && this.colourPipeline(c, key, lit, culled, own, 'body')!,
-      coverDepth = cover && this.colourPipeline(c, key, lit, culled, own, 'cover', true),
-      tipDepth = tip && this.colourPipeline(c, key, lit, culled, own, 'tip', true);
+      // A covered stage and its band twin (none without the split): the twin draws right after it, ring for ring.
+      pair = (part: 'cover' | 'tip' | 'body', depth = false) => {
+        const one = this.colourPipeline(c, key, lit, culled, own, part, depth, undefined, false, share);
+        if (!one) return undefined;
+        return split
+          ? [one, this.colourPipeline(c, key, lit, culled, own, part, depth, undefined, false, bandShare)!]
+          : [one];
+      },
+      cover = parts.includes('cover') ? pair('cover') : undefined,
+      tip = parts.includes('split') ? pair('tip') : undefined,
+      body = tip && pair('body')!,
+      coverDepth = cover && pair('cover', true),
+      tipDepth = tip && pair('tip', true);
     // Opaque parts first, near to far, writing depth; then the covered parts far to near, blended over them; then the
     // covered parts' depth where they cover (KB-SCENES-DUNE-GTAO1), after all the blending, so no blade's depth hides a
     // blade behind it that blends later, and ambient occlusion, depth of field and later meshes see the grass. A stage
     // that cannot carry coverage (see `coverCode`) draws its rings opaque.
-    const draws: [number, NonNullable<typeof cover>][] = [],
+    const draws: ScatterHeldDraw[] = [],
       held = this.heldDepth;
     held.encoder = held.view = undefined;
     held.draws.length = 0;
     for (let i = 0; i < 3; i++) {
       const part = parts[i];
       if (part === undefined) continue;
-      if (part === 'split' && body) draws.push([i, body]);
+      if (part === 'split' && body) draws.push([i, body[0]!]);
       else if (!(part === 'cover' && cover)) draws.push([i, softOpaque && this.soft[i] ? softOpaque : opaque]);
     }
     if (opaqueBand)
       for (let i = 0; i < 3; i++) {
         const part = parts[i];
-        if (part === undefined || (part === 'split' && body) || (part === 'cover' && cover)) continue;
-        draws.push([i, softBand && this.soft[i] ? softBand : opaqueBand]);
+        if (part === undefined || (part === 'cover' && cover)) continue;
+        if (part === 'split' && body) draws.push([i, body[1]!]);
+        else draws.push([i, softBand && this.soft[i] ? softBand : opaqueBand]);
       }
     for (let i = 2; i >= 0; i--) {
-      if (parts[i] === 'cover' && cover) draws.push([i, cover]);
-      else if (parts[i] === 'split' && tip) draws.push([i, tip]);
+      if (parts[i] === 'cover' && cover) for (const use of cover) draws.push([i, use]);
+      else if (parts[i] === 'split' && tip) for (const use of tip) draws.push([i, use]);
     }
     // An effect that reads the surface under the covered parts (ambient occlusion: the ambient light a hashed depth
     // pixel holds is mostly that surface's) takes it before their depth lands; the depth then draws at 1.52.
     const depths = underWanted(c.device) ? held.draws : draws;
     for (let i = 2; i >= 0; i--) {
-      if (parts[i] === 'cover' && coverDepth) depths.push([i, coverDepth]);
-      else if (parts[i] === 'split' && tipDepth) depths.push([i, tipDepth]);
+      if (parts[i] === 'cover' && coverDepth) for (const use of coverDepth) depths.push([i, use]);
+      else if (parts[i] === 'split' && tipDepth) for (const use of tipDepth) depths.push([i, use]);
     }
     if (held.draws.length) {
       held.encoder = c.encoder;
@@ -1877,23 +1899,26 @@ export class Scatter implements EnginePlugin {
     for (let i = 0; i < 3; i++) {
       const part = this.drawsRing(i) ? this.coverRing(i) : 'opaque';
       if (part === 'opaque') continue;
-      const stage = part === 'split' ? 'tip' : 'cover',
-        use = this.colourPipeline(c, veiled.key, lit, veiled.culled, false, stage, false, format);
-      if (!use) continue;
-      if (!pass) {
-        this.attachment.view = c.color;
-        this.depthAttachment.view = c.depth;
-        pass = c.encoder.beginRenderPass(this.presentation);
-        applyView(pass, c);
+      const stage = part === 'split' ? 'tip' : 'cover';
+      // A veil may be recorded before this frame lists its band: its band share is marked in the vertex stage.
+      for (const share of veilShares(this.splitsFade())) {
+        const use = this.colourPipeline(c, veiled.key, lit, veiled.culled, false, stage, false, format, false, share);
+        if (!use) continue;
+        if (!pass) {
+          this.attachment.view = c.color;
+          this.depthAttachment.view = c.depth;
+          pass = c.encoder.beginRenderPass(this.presentation);
+          applyView(pass, c);
+        }
+        pass.setPipeline(use.pipeline);
+        if (lit) pass.setBindGroup(0, use.lighting!);
+        if (this.maps) pass.setBindGroup(2, this.mapGroup(c.device, use.pipeline, 2, 3));
+        pass.setBindGroup(lit ? 1 : 0, use.groups[i]);
+        pass.setVertexBuffer(0, this.vertices[i]);
+        pass.setIndexBuffer(this.indices[i], 'uint32');
+        if (this.route) pass.drawIndexed(this.geometries[i].indices.length, this.ringCapacity());
+        else pass.drawIndexedIndirect(this.colourCommands(), i * 20);
       }
-      pass.setPipeline(use.pipeline);
-      if (lit) pass.setBindGroup(0, use.lighting!);
-      if (this.maps) pass.setBindGroup(2, this.mapGroup(c.device, use.pipeline, 2, 3));
-      pass.setBindGroup(lit ? 1 : 0, use.groups[i]);
-      pass.setVertexBuffer(0, this.vertices[i]);
-      pass.setIndexBuffer(this.indices[i], 'uint32');
-      if (this.route) pass.drawIndexed(this.geometries[i].indices.length, this.ringCapacity());
-      else pass.drawIndexedIndirect(this.colourCommands(), i * 20);
     }
     pass?.end();
     return !!pass;
@@ -1955,15 +1980,19 @@ export class Scatter implements EnginePlugin {
         declarations +
         '\0' +
         c.shader;
+    // A capture may be recorded before this frame lists its band: a fading ring's band share is marked in the vertex
+    // stage, after its solid share, which has no dither and no discard.
     const parts = [0, 1, 2].map((i) => this.coverRing(i)),
-      opaque = this.capturePipeline(c, hook, key, 'opaque', declarations)!,
-      softOpaque =
-        this.uvs && this.soft.some(Boolean)
-          ? this.capturePipeline(c, hook, key, 'opaque', declarations, true)!
+      stages = veilShares(this.splitsFade()).map((share) => ({
+        opaque: this.capturePipeline(c, hook, key, 'opaque', declarations, false, share)!,
+        softOpaque:
+          this.uvs && this.soft.some(Boolean)
+            ? this.capturePipeline(c, hook, key, 'opaque', declarations, true, share)!
+            : undefined,
+        covered: parts.some((p) => p !== 'opaque')
+          ? this.capturePipeline(c, hook, key, 'cover', declarations, false, share)
           : undefined,
-      covered = parts.some((p) => p !== 'opaque')
-        ? this.capturePipeline(c, hook, key, 'cover', declarations)
-        : undefined;
+      }));
     this.writeMaterial(c.device);
     const view = c.view?.index ?? 0;
     let uniform = this.captureUniforms[view];
@@ -1980,6 +2009,7 @@ export class Scatter implements EnginePlugin {
     }
     const pass = hook.begin();
     let current: GPURenderPipeline | undefined, rings: GPUBindGroup[] | undefined;
+    for (const { opaque, softOpaque, covered } of stages)
     for (let i = 0; i < 3; i++) {
       const use = parts[i] !== 'opaque' && covered ? covered : softOpaque && this.soft[i] ? softOpaque : opaque;
       if (use !== current) {
@@ -2011,11 +2041,12 @@ export class Scatter implements EnginePlugin {
     part: 'opaque' | 'cover',
     declarations: string,
     soft = false,
+    share: FadeShare = 'all',
   ): GPURenderPipeline | undefined {
-    const id = key + ':' + part + (soft ? ':soft' : '');
+    const id = key + ':' + part + (soft ? ':soft' : '') + (share === 'all' ? '' : ':' + share);
     let pipeline = this.capturePipelines.get(id);
     if (pipeline) return pipeline;
-    const code = this.stageCode(c, true, part, part === 'cover', declarations, soft);
+    const code = this.stageCode(c, true, part, part === 'cover', declarations, soft, share);
     if (code === undefined) return undefined;
     const module = c.device.createShaderModule({ code: this.route ? this.route.vertex(code, true) : code });
     pipeline = c.device.createRenderPipeline({
@@ -2053,10 +2084,13 @@ export class Scatter implements EnginePlugin {
   /**
    * Whether the colour pass splits each fading ring (KB-BIOMES-RINGPOP1): the instances inside the fade band draw with
    * the dithered stage, which discards, and every other one with a stage that has no discard, so the fade's cost (late
-   * depth on every fragment of the ring) is paid only where instances fade. The compat route keeps one stage.
+   * depth on every fragment of the ring) is paid only where instances fade. Every part splits: opaque, covered (cover,
+   * tip, body and their depths), veils and captures. The compat route, which has no compute for the band's slot list,
+   * and captures and veils, which may be recorded before this frame lists it, draw the band's share marked in the
+   * vertex stage ('mark').
    */
   protected splitsFade(): boolean {
-    return this.fade && !this.route;
+    return this.fade;
   }
   private releaseBand(): void {
     const b = this.band;
