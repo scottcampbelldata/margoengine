@@ -5211,12 +5211,15 @@ both registry mirrors and the snapshot fingerprint.
   passive finger excursion), then a `tenodesis` coupling in `human.couplings` and a rule in
   `packages/rigging/src/coupling.ts` with the same fill semantics as `finger-curl`.
 
-### Open 2026-11-28: the UAL mannequins have no naming `fitHuman` knows, so they get no body (KB-HUM-UALNAMES1, rigging)
+### Fixed 2026-11-29: the UAL mannequins have no naming `fitHuman` knows, so they get no body (KB-HUM-UALNAMES1, rigging)
 
 - **Repro:** `addPerson` on Quaternius's UAL1 mannequin (`UAL1_Standard_RM.glb`, Unreal names `upperarm_l`,
   `lowerarm_l`, ...): `person.body` is undefined and no clip is held.
 - **Cause:** `fitHuman`'s namings (`packages/rigging/src/anatomy-human.ts`) have no Unreal mannequin preset.
-- **Until then:** `anatomy: {map}` names the joints by hand.
+- **Fix:** f5bac35085 (KB-RIG-UENAMING1) gave the human anatomy table an Unreal mannequin naming, so `fitHuman`
+  reads UAL1's `upperarm_l`, `lowerarm_l`, ... and `addPerson`'s naming check (`human.naming`) now passes for it.
+- **Regression:** packages/rigging/tests/anatomy-human-bundled.test.js ("the bundled Quaternius mannequin is read by
+  its Unreal mannequin names and fits"), 4 of 4 passing at a441924971.
 
 ### Fixed 2026-11-28: on the WebGL2 layer a page linked its synchronous pipelines one at a time (KB-COMPAT-SYNCLINK1, webgl2-compat)
 

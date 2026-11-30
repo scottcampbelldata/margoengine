@@ -13147,8 +13147,6 @@ Core and stage are unchanged.
   median over the frames within 30 degrees of the side) and takes their zero back by it, never past Ludewig et al.
   2009's rhythm for the rest arm's lift. A model with no clip that hangs the arms keeps the rest as the collarbone's
   zero unless its rest bone already reads raised (KB-RIG-CLAVICLE1).
-- A rig with no naming `fitHuman` knows (the UAL mannequins' Unreal names among them) gets no body unless
-  `anatomy: {map}` names its joints (KB-HUM-UALNAMES1).
 - Measured on the Fauld cast's Character Creator old man, three clips: hands and forearms no longer change; the ring
   fingers rest 12.8 degrees past their supination stop (KB-RIG-RINGROLL1), the thumbs are held up to 22 degrees off
   the walk (KB-RIG-THUMB1), the calf 4.7 and the toes 2. The walk's left collarbone reads 4.2 past its depression stop
