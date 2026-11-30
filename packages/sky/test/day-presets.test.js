@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DAY_PRESETS, applyDayPreset, dayLight, dayPreset, dayPresetNames } from '../dist/day-presets.js';
 import { SUN_ILLUMINANCE, Sky, groundIlluminance } from '../dist/index.js';
+import { DARK_SKY } from '../dist/night.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 const close = (a, b, eps, what) =>
@@ -122,6 +123,12 @@ test('KB-SCENES-NIGHTSUN1: a preset with the sun below the horizon draws the nig
   }
   const o = dayPreset({ ...DAY_PRESETS.noon, elevation: -20 });
   assert.deepEqual(o.night, {}, 'stars and a phased moon at their defaults');
+  // KB-SKY-NIGHTGAIN1 step 4: the night's floor is the dark sky's zenith luminance (79 nL) at the preset's scale, not
+  // 0.01 to 0.03 units at every intensity (on the lux scale 60 times the dark sky).
+  const floor = o.lighting.ambient.night,
+    y = 0.2126 * floor[0] + 0.7152 * floor[1] + 0.0722 * floor[2];
+  assert.ok(Math.abs(y / ((DARK_SKY.zenith * o.lighting.intensity) / SUN_ILLUMINANCE) - 1) < 1e-4, `floor ${floor}`);
+  assert.ok(floor[2] > floor[0], 'the night blue');
   assert.deepEqual(o.lighting.moon, {}, "the sky's own moonlight");
   assert.ok(o.sunDirection[1] < 0, 'the sun stays below the horizon');
   assert.doesNotThrow(() => new Sky(o), 'the sky takes the night options');

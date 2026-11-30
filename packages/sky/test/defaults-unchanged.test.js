@@ -93,6 +93,8 @@
 // design colours, so `lighting` and the day presets upload new night colours and glow in their night frames, and the
 // stylized night's WGSL gained the moonlit-sky branch, so every configuration with the night entry (night, skyMoon and
 // the day presets) changed text. A backdrop's night (night, skyMoon) uploads and draws as before.
+// Recorded again with KB-SKY-NIGHTGAIN1 step 4, the floors (2026-11-30): a day preset's night floor is the dark sky's
+// zenith luminance at its scale, so day-dawn, whose dusk reaches night, uploads a lower night floor; nothing else changed.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

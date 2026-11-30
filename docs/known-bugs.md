@@ -254,8 +254,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (eq. 15 and 21) in place of the stylized glow, and a disc carrying the moon's lux through the air over the disc
   drawn (`packages/sky/test/moonlight.test.js`). A backdrop sky keeps its design night. Still open in step 4: the
   stylized stars' measured magnitudes, the Milky Way, aurora and `AstroSky` on the lux scale, Hillaire's baked night,
-  the fog's night constant (fog.ts) and the night floors (`skyEnvironmentFloor.night`, day-presets NIGHT_FLOOR, sun.ts,
-  snowNight's ambient); the snowNight and whiteout kits' hand colours and sky `exposure`. Open beside it: day/night
+  the fog's night constant (fog.ts) and the night floors (`skyEnvironmentFloor.night`, sun.ts, snowNight's ambient;
+  the day presets' night floor is now the dark sky at the preset's scale, `packages/sky/test/day-presets.test.js`); the snowNight and whiteout kits' hand colours and sky `exposure`. Open beside it: day/night
   pages lit at intensity 1 to 6 (the-night-city, storm-light, voxel-sandbox, windy-meadow, gameplay-sandbox,
   mountain-day, night-storm-sky, the-sky-clock) now draw their night dome at their own scale, black against their
   hand-set moons; how a day/night cycle crosses to the lux scale is with the manager.

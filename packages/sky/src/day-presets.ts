@@ -3,6 +3,7 @@
 // gives always matches the sky it draws. What each preset stores is where the sun is, how hazy and cloudy the air is,
 // how strong the direct sun is overhead and the least diffuse light any side receives.
 import { overcastShare, sunDirectionFromAngles, sunlight } from './base.js';
+import { SUN_ILLUMINANCE } from './twilight.js';
 import type { SkyOptions } from './base.js';
 
 /** Three numbers: a direction or a linear RGB colour. */
@@ -90,7 +91,17 @@ export const DAY_PRESETS: Readonly<Record<DayPresetName, DayPreset>> = Object.fr
   }),
 });
 
-const NIGHT_FLOOR: Vec3 = [0.01, 0.015, 0.03];
+// The night's floor of diffuse light, irradiance over pi: the dark night sky's luminance at the zenith, 2.5147e-4 cd/m2
+// (Krisciunas and Schaefer 1991, eq. 2; DARK_SKY of ./night.js), as level ground under it reads, in the preset's units
+// (SUN_ILLUMINANCE / intensity cd/m2 a unit) and the night's blue hue (KB-SKY-NIGHTGAIN1). It was [0.01, 0.015, 0.03]
+// engine units at every intensity: on the lux scale of a sunScene night about 60 times the dark sky, half the moon's.
+const NIGHT_FLOOR_HUE: Vec3 = [0.01, 0.015, 0.03],
+  DARK_SKY_ZENITH = 2.5147e-4,
+  nightFloor = (intensity: number): Vec3 => {
+    const y = 0.2126 * NIGHT_FLOOR_HUE[0] + 0.7152 * NIGHT_FLOOR_HUE[1] + 0.0722 * NIGHT_FLOOR_HUE[2],
+      s = (DARK_SKY_ZENITH * intensity) / SUN_ILLUMINANCE / y;
+    return [NIGHT_FLOOR_HUE[0] * s, NIGHT_FLOOR_HUE[1] * s, NIGHT_FLOOR_HUE[2] * s];
+  };
 
 /** A preset name or a {@link DayPreset} (yours or a changed copy of one). */
 export type DayPresetInput = DayPresetName | DayPreset;
@@ -145,7 +156,7 @@ export function dayPreset(input: DayPresetInput): SkyOptions {
     exposure: p.exposure,
     lighting: {
       intensity: p.intensity,
-      ambient: { day: [p.ambient[0], p.ambient[1], p.ambient[2]], night: [...NIGHT_FLOOR] },
+      ambient: { day: [p.ambient[0], p.ambient[1], p.ambient[2]], night: nightFloor(p.intensity) },
     },
   };
   if (p.clouds > 0) options.clouds = { coverage: p.clouds };
