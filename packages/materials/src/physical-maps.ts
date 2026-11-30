@@ -93,7 +93,7 @@ fn margoPhysicalFrame(i:Out,n:vec3f,k:u32)->mat3x3f {
   // A whole read of a missing map left as a constant (gltf/pbr's `let mr=`, then `mr.g`) must be a const, as bareShader
   // writes it: Firefox fails a pipeline with overrides over a `let` holding a constant composite read by component
   // (KB-FF-CONSTLET1, KB-WEATHER-ERUPTIONCONSTLET1).
-  code = code.replace(/\blet (\w+)=(vec4f\((?:1|0\.5,0\.5,1,1|1,0\.5,1,1)\));/g, 'const $1=$2;');
+  code = code.replace(/\blet (\w+)=(vec4f\((?:1|0\.5,0\.5,1,1|1,0\.5,1,1)\)(?:\.xyz\*2-1)?);/g, 'const $1=$2;');
   if (slots[7])
     code = code.replace(
       's.cn=normalize(t*cm.x*f.coat.z+b*cm.y*f.coat.z+n*cm.z)',

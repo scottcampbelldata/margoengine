@@ -15,7 +15,8 @@ export interface VertexInputs {
 const ALL: readonly number[] = [0, 1, 2, 3, 4];
 // The tangent frame of `surface`, then the mapped normal it exists for.
 const frame = /\n {2}var t=i\.tangent[^]*?\n {2}s\.n=normalize\(t\*sampledNormal[^;]*;/;
-const flatNormal = 'let sampledNormal=vec4f(0.5,0.5,1,1).xyz*2-1;';
+// A `let` as gltf/pbr writes it, or a `const` as a material without maps does (KB-FF-CONSTLET5).
+const flatNormal = /(?:let|const) sampledNormal=vec4f\(0\.5,0\.5,1,1\)\.xyz\*2-1;/;
 const coordinates = /\nfn uv\(i:Out, ?\w+:f32\)->vec2f \{[^\n]*\}(?=\n)/;
 
 /** With a flat normal the frame's two terms are exact zeros, so the normal is `n`; the frame goes unless later text uses it. */
@@ -24,7 +25,7 @@ function dropFlatFrame(code: string): string {
   const start = code.indexOf('fn surface('),
     body = code.slice(start),
     found = frame.exec(body);
-  if (start < 0 || !found || !code.includes(flatNormal)) return code;
+  if (start < 0 || !found || !flatNormal.test(code)) return code;
   const after = body.slice(found.index + found[0].length),
     end = after.indexOf('\n  return s;');
   if (end < 0 || /\b(t|b|dp1|dp2|duv1|duv2)\b/.test(after.slice(0, end))) return code;
@@ -48,6 +49,15 @@ function dropOutput(code: string, field: string): string {
     .slice(0, start)
     .replace(new RegExp(`(struct Out \\{[^}]*?),?\\s*@location\\(\\d+\\) ${field}:vec4f`), '$1');
   return (head + written + code.slice(end)).replace(field === 'uv' ? coordinates : '', '');
+}
+
+/**
+ * `code` with each missing map's texture read left as its constant, whole or as a normal's xyz*2-1, in a `const`:
+ * Firefox fails a pipeline with overrides over a `let` holding a constant composite read by component
+ * (KB-FF-CONSTLET5). Runs on the final text, after the patches that anchor on the `let`.
+ */
+export function constantReads(code: string): string {
+  return code.replace(/\blet (\w+)=(vec4f\((?:1|0\.5,0\.5,1,1|1,0\.5,1,1)\)(?:\.xyz\*2-1)?);/g, 'const $1=$2;');
 }
 
 /** Vertex buffer slot of the third and fourth UV sets, past the instance buffer's: unused slots between stay empty. */

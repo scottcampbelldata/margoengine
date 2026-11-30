@@ -135,6 +135,11 @@ class Baker implements TextureBaker<WebGPUBakedTexture> {
       pass.end();
       device.queue.submit([encoder.finish()]);
       await wait(device.queue.onSubmittedWorkDone(), this.lifecycle.signal, signal);
+      // WebGPU lets the queue wait resolve on a lost device, and Firefox 161 resolves it just before `lost`
+      // (KB-FF-BAKELOSS1). It delivers `lost` with the wait the loss ended, so a promise asked for afterwards is
+      // answered after it; an empty error scope's pop is one that waits for no GPU work.
+      device.pushErrorScope('validation');
+      await wait(device.popErrorScope(), this.lifecycle.signal, signal);
       if (this.disposed) throw fault('disposed', 'Texture baker was disposed during the bake', 'procedural');
       this.lifecycle.signal.throwIfAborted();
       signal?.throwIfAborted();

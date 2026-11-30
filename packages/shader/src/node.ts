@@ -1054,9 +1054,13 @@ const NUMBERS = /(?<![\w.])(?:0[xX][\da-fA-F]+[iuh]?|(?:\d+\.\d*|\.\d+|\d+)(?:[e
   // Type constructors, literals and builtins WGSL evaluates at compile time.
   CONSTANT_WORDS =
     /^(?:vec[234][fhiu]?|mat[234]x[234][fh]?|f32|f16|i32|u32|bool|true|false|abs|acos|asin|atan|atan2|ceil|clamp|cos|cosh|cross|degrees|determinant|distance|dot|exp|exp2|floor|fract|inverseSqrt|length|log|log2|max|min|mix|normalize|pow|radians|reflect|round|saturate|sign|sin|sinh|smoothstep|sqrt|step|tan|tanh|transpose|trunc)$/;
+/** A swizzle after a name or a closing bracket: no name of its own. */
+const SWIZZLE = /(?<=[\w)\]])\.(?:[xyzw]{1,4}|[rgba]{1,4})\b/g;
 /** True when `code` names nothing but constant words and `consts`, so WGSL builds it at compile time. */
 const isConstant = (code: string, consts: Set<string>): boolean =>
-  (code.replace(NUMBERS, ' ').match(/[A-Za-z_]\w*/g) ?? []).every((w) => CONSTANT_WORDS.test(w) || consts.has(w));
+  (code.replace(NUMBERS, ' ').replace(SWIZZLE, '').match(/[A-Za-z_]\w*/g) ?? []).every(
+    (w) => CONSTANT_WORDS.test(w) || consts.has(w),
+  );
 /** Emits one stage. Expressions referenced more than once become `let ndN` (`const ndN` for a constant vector or matrix); everything else is inlined. */
 export class Builder {
   inFn = false;
@@ -1085,8 +1089,8 @@ export class Builder {
     }
     if (c.flags & LEAF || !this.program.shared(c)) return code;
     const name = this.program.name();
-    // Firefox fails a pipeline with overrides when a `let` holds a constant composite read by component, so such a value
-    // is a `const` of the same type (KB-FF-CONSTLET3).
+    // Firefox fails a pipeline with overrides when a `let` holds a constant composite read by component, so such a
+    // value, a swizzle of a constant included (KB-FF-CONSTLET4), is a `const` of the same type (KB-FF-CONSTLET3).
     if ((sizeOf(c.type) > 1 || isMatrix(c.type)) && isConstant(code, this.consts)) {
       this.consts.add(name);
       this.line(`const ${name}: ${c.type} = ${code};`);

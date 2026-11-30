@@ -1138,7 +1138,7 @@ function bareShader(source: string): string {
   );
   // A whole read left as a constant (gltf/pbr's `let mr=`, then `mr.g`) must be a const: Firefox fails a pipeline
   // with overrides over a `let` holding a constant composite read by component (KB-FF-CONSTLET1).
-  out = out.replace(/\blet (\w+)=(vec4f\((?:1|0\.5,0\.5,1,1)\));/g, 'const $1=$2;');
+  out = out.replace(/\blet (\w+)=(vec4f\((?:1|0\.5,0\.5,1,1)\)(?:\.xyz\*2-1)?);/g, 'const $1=$2;');
   if (count !== 5 || dropped.some((name) => new RegExp(`\\b${name}\\b`).test(out!)))
     throw new MargoError('unsupported', 'Materials require the standard gltf/pbr shader; draw the mesh with gltf/pbr');
   if (bareCode.size >= 64) bareCode.clear();

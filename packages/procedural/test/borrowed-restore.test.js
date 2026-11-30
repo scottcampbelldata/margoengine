@@ -22,6 +22,8 @@ function device() {
       },
       createBuffer: () => ({ destroy() {} }),
       createBindGroup: (x) => x,
+      pushErrorScope() {},
+      popErrorScope: async () => null,
       createCommandEncoder: () => ({
         beginComputePass: () => ({ setPipeline() {}, setBindGroup() {}, dispatchWorkgroups() {}, end() {} }),
         finish: () => ({}),

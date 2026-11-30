@@ -2304,7 +2304,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   --keep-going --no-build --select=<step>`). One run each; none has been compared with Edge unless stated. The chunk of
   shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
 - **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu". Fixed (KB-FF-COMPATLEG1).
-- **procedural test:gpu:** "In-flight lost bake did not fail with a code".
+- **procedural test:gpu:** "In-flight lost bake did not fail with a code". Fixed (KB-FF-BAKELOSS1); the step passes.
 - **react test:browser:extras:** "the lowercase tag hint prints, got Error". Fixed (KB-FF-HINTTEXT1).
 - **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
 - **sciviz test:browser:2:** "Cinematic accumulation timed out".
@@ -2318,7 +2318,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **root test:composition:browser:** "Expected 5 scene draws, got 6".
 - **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
-  overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3).
+  overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
+  stopped in readback-check.mjs (KB-FF-READBACK2), browser-check.mjs (KB-FF-CONSTLET5) and
+  utils-check.mjs (KB-FF-CONSTLET4), all fixed. It now stops at subgroups-check.mjs, which demands an adapter with
+  subgroups and shader-f16; Firefox 161 gives none, and the later checks have not run there.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
@@ -2447,6 +2450,58 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   another one and later rows take it back.
 - **Regression:** the `settings` case itself; it passes on Edge 158 and native Firefox 161.0 at 1 and 4 samples.
 
+### Fixed 2026-11-29: a physical material with no normal map was still flagged for Firefox (KB-FF-CONSTLET5, gltf and materials; found by lane D)
+
+- **Repro:** with KB-FF-CONSTLET4's guard, `shader/test:gpu` browser-check.mjs "variants":
+  `let sampledNormal=vec4f(0.5,0.5,1,1).xyz*2-1` and `let cm=...` of a missing (clearcoat) normal map, each read by
+  component in a module with overrides.
+- **Cause:** materials rewrote only whole constant reads to `const`, and gltf/pbr's own sparse and factor shaders
+  rewrote none.
+- **Fix:** materials' two rewrites take the `.xyz*2-1` form, gltf/pbr rewrites the text it compiles
+  (`constantReads`, packages/gltf/src/vertex-inputs.ts), and the flat tangent frame is dropped for either spelling.
+- **Regression:** packages/materials/test/bare-const.test.js.
+
+### Fixed 2026-11-29: a texture bake succeeded on a destroyed device on Firefox (KB-FF-BAKELOSS1, procedural; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `procedural/test:gpu` textures-browser.mjs: "In-flight lost bake did not fail with a
+  code" after `device.destroy()` during a bake.
+- **Cause:** WebGPU lets `onSubmittedWorkDone` resolve on a lost device. Chromium settles `device.lost` first; Firefox
+  161 resolves the wait just before `lost` (3 of 3 probes), so both bakers returned a texture of a dead device.
+- **Fix:** packages/procedural/src/textures.ts and textures-pbr.ts ask for one more answer after the wait, an empty
+  error scope's pop. Firefox delivers `lost` with the wait the loss ended (20 of 20 destroys during a wait), so the pop
+  answers after it; it waits for no GPU work (0.10 ms on Firefox 161, 0.08 ms on Edge 158, where a queue wait is
+  97.5 ms and 0.12 ms). A destroy that the GPU hears of after it finished the work is a loss after the bake.
+- **Regression:** packages/procedural/test/textures.test.js and textures-pbr.test.js "a queue wait that resolves
+  before the device reports its loss"; `procedural/test:gpu` passes whole on native Firefox 161.0.
+
+### Fixed 2026-11-29: a readback cut off by a lost device blamed the unmapped buffer on Firefox (KB-FF-READBACK2, shader; found by lane D)
+
+- **Repro:** native Firefox 161.0, `shader/test:gpu` readback-check.mjs: "loss reason at mapping", the job failed with
+  'Compute readback "loss-mapping" failed: Buffer unmapped'.
+- **Cause:** Firefox rejects a pending map at `destroy()` and settles `device.lost` 25 to 100 ms later;
+  packages/shader/src/readback.ts gave `lost` 50 ms. An error scope pop alone answers before `lost` there (20 of 20).
+- **Fix:** no timer: a failed GPU call waits for the queue, which Firefox answers with `lost`, then for an error scope
+  pop, which answers after it (40 of 40 destroys during a map).
+- **Regression:** packages/shader/test/readback.test.js "a map refused before the device reports its loss"; readback-check.mjs.
+
+### Fixed 2026-11-29: normalMap of a constant colour with a mesh's tangents failed on Firefox (KB-FF-CONSTLET4, shader and scripts; found by lane D)
+
+- **Repro:** native Firefox 161.0, `shader/test:gpu` utils-check.mjs "normalTangents": "Pipeline constant error ...
+  Function [2] 'surface' is invalid".
+- **Cause:** KB-FF-CONSTLET3 made constant vectors `const` but took a swizzle for a run time name, so
+  `let nd1 = nd0.xy * 1.0` stayed a `let` read by component. The WGSL guard missed it too: it knew no constant's name.
+  Measured: under an override Firefox fails every component read of a `let` computed, swizzled or copied from a local
+  `const`, or computed or swizzled from a module one; a bare module const builds.
+- **Fix:** packages/shader/src/node.ts reads past swizzles; scripts/support/wgsl-guard.js flags those shapes.
+- **Regression:** packages/shader/test/constant-bindings.test.js (KB-FF-CONSTLET4); tests/wgsl-const-let.test.js.
+
+### Open 2026-11-29: check:wgsl fails on 13 errors in oit and hail templates (KB-WGSL-GATEFRAG1, scripts, oit, weather; found by lane D)
+
+- **Repro:** Edge 158, packages built, `npm run check:wgsl`: 13 errors, in oit exact.ts and peel.ts `resolve(...)`
+  ("expected '=' for assignment" and the return rule) and weather hail.ts `shaderTail` ("module-scope 'let'").
+- **Cause:** not traced. All three are templates that the gate compiles on their own; whether it calls them wrongly or
+  one is broken is not checked.
+
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
@@ -2513,7 +2568,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `let` read by component that Firefox fails under overrides. `bareShader` already writes it as a `const`
   (KB-FF-CONSTLET2); this second rewrite did not. Reproduced in node with the WGSL guard (`wgslConstLetReads`).
 - **Fix:** `specialize` declares those whole constant reads `const` (the same values), as `bareShader` does. Not
-  re-run in Firefox here. Regression: `packages/materials/test/bare-const.test.js` ("a physical material without
+  re-run in Firefox in that change; the film step passes on native Firefox 161.0 (lane D, 2026-11-29). Regression:
+  `packages/materials/test/bare-const.test.js` ("a physical material without
   maps ...").
 
 ### Open 2026-11-29: Firefox ignores reducedMotion and colorScheme on a new browser context (KB-FF-MEDIA2, scripts; found by KB5076)

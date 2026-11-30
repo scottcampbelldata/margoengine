@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { wgslConstLetReads } from '../../../scripts/support/wgsl-guard.js';
-import { pbrShader, physicalShader } from '../../gltf/src/shader.ts';
+import { factorPhysicalShader, pbrShader, physicalShader } from '../../gltf/src/shader.ts';
+import { constantReads } from '../../gltf/src/vertex-inputs.ts';
 import { Material } from '../dist/index.js';
 
 test('the shader of a material without maps holds no constant composite in a let read by component', () => {
@@ -19,4 +20,11 @@ test('a physical material without maps (the eruption film ground) holds no const
   assert.match(code, /margoPhysicalMaps/, 'drawn by the physical-maps shader');
   assert.deepEqual(wgslConstLetReads(`override MODE:u32=0u;\n${code}`), []);
   assert.match(code, /const mr=vec4f\(1\);/);
+});
+
+test("gltf/pbr's own missing normal maps compile with no constant let read by component (KB-FF-CONSTLET5)", () => {
+  const source = factorPhysicalShader();
+  assert.notDeepEqual(wgslConstLetReads('override MODE:u32=0u;\n' + source), []);
+  assert.deepEqual(wgslConstLetReads('override MODE:u32=0u;\n' + constantReads(source)), []);
+  assert.match(constantReads(source), /const cm=vec4f\(0\.5,0\.5,1,1\)\.xyz\*2-1;/);
 });

@@ -51,6 +51,10 @@ function fake() {
     createBindGroup() {
       return {};
     },
+    pushErrorScope() {},
+    popErrorScope() {
+      return Promise.resolve(null);
+    },
     createCommandEncoder() {
       return {
         beginComputePass() {
@@ -156,6 +160,20 @@ test('hostile texture options allocate nothing; lifecycle handles in-flight abor
   await assert.rejects(inFlight, linked('failed'));
   assert.ok(g.textures[0].destroyed);
   await assert.rejects(second.bake(), linked('failed'));
+});
+test('a queue wait that resolves before the device reports its loss still fails the bake (KB-FF-BAKELOSS1)', async () => {
+  const f = fake();
+  using baker = await createTextureBaker(f.device);
+  // Firefox 161: the queue wait resolves on a destroyed device before `lost` does; a later request answers after it.
+  f.device.popErrorScope = () => {
+    f.lose();
+    return new Promise((resolve) => setImmediate(resolve, null));
+  };
+  const pending = baker.bake();
+  f.finish();
+  await assert.rejects(pending, linked('failed'));
+  assert.ok(f.textures[0].destroyed);
+  assert.ok(f.buffers[0].destroyed);
 });
 test('completed outputs detach independently and baker disposal releases retained outputs', async () => {
   const f = fake(),

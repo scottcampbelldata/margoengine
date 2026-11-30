@@ -153,7 +153,16 @@ export function wgslGuard(probe) {
     const typed = /^(vec[234][fhiu]?|mat[234]x[234][fh]?|mat[234]x[234])$/,
       number = /(?<![\w.])(?:0[xX][\da-fA-F]+[iuh]?|(?:\d+\.\d*|\.\d+|\d+)(?:[eE][-+]?\d+)?[fhiu]?)/g,
       reads = [];
+    // Module constants (outside every brace) and, per function, its own: a bare module const builds, a bare local one
+    // fails, and so does anything computed or swizzled from either (KB-FF-CONSTLET4).
+    const declared = [...text.matchAll(/\bconst\s+([A-Za-z_]\w*)/g)].map((c) => {
+      const before = text.slice(0, c.index);
+      return { name: c[1], at: c.index, local: before.split('{').length !== before.split('}').length };
+    });
     for (const m of text.matchAll(/\blet\s+([A-Za-z_]\w*)\s*(?::[^=;]+)?=/g)) {
+      const fn = [...text.slice(0, m.index).matchAll(/\bfn\s+[A-Za-z_]\w*/g)].at(-1)?.index ?? 0,
+        locals = new Set(declared.filter((c) => c.local && c.at > fn && c.at < m.index).map((c) => c.name)),
+        modules = new Set(declared.filter((c) => !c.local && !locals.has(c.name)).map((c) => c.name));
       let end = m.index + m[0].length;
       for (let depth = 0; end < text.length; end++) {
         const c = text[end];
@@ -165,13 +174,14 @@ export function wgslGuard(probe) {
           .slice(m.index + m[0].length, end)
           .replace(number, ' 0 ')
           .trim(),
-        names = init.match(/[A-Za-z_]\w*/g) ?? [];
+        // Member accesses and swizzles name nothing of their own.
+        names = init.replace(/(?<=[\w)\]])\s*\.\s*[A-Za-z_]\w*/g, '').match(/[A-Za-z_]\w*/g) ?? [];
       // A bare name (a module const) builds, and so does a zero value (`vec4f(0)`, `vec3f()`: `let l=vec4f(0)` read
       // as `l.a` builds in Firefox, while `vec3f(0,0,0)` written out fails).
-      if (/^[A-Za-z_]\w*$/.test(init) || !names.length) continue;
+      if ((/^[A-Za-z_]\w*$/.test(init) && !locals.has(init)) || !names.length) continue;
       if (/^\s*\w+(?:<\w+>)?\(\s*(?:0(?:\.0*)?[fhiu]?)?\s*\)\s*$/.test(text.slice(m.index + m[0].length, end)))
         continue;
-      if (!names.every((n) => allowed.has(n) || typed.test(n))) continue;
+      if (!names.every((n) => allowed.has(n) || typed.test(n) || locals.has(n) || modules.has(n))) continue;
       const next = text.slice(end).search(/\n\s*(?:@[^\n]*\s)?fn\s/),
         scope = text.slice(end, next < 0 ? text.length : end + next);
       const single = `\\.\\s*(?![xyzw]{2,4}\\b|[rgba]{2,4}\\b)[A-Za-z_]\\w*|\\[\\s*\\d+[iu]?\\s*\\]`;

@@ -58,6 +58,7 @@ function fakeDevice({
       };
     },
     queue: {
+      onSubmittedWorkDone: () => Promise.resolve(),
       writeBuffer: (buffer, offset, data) =>
         buffer.bytes.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength), offset),
       submit(list) {
@@ -155,6 +156,26 @@ test('device loss during the job rejects with its reason; a lost device fails at
   assert.equal(log.buffers.find((buffer) => buffer.label === 'lost:readback').destroyed, true);
   // Already lost: settles from the resolved lost promise, not from the never-settling map.
   await assert.rejects(computeReadback(device, 4, body(output), output), failedWith(/lost/));
+});
+
+test('a map refused before the device reports its loss still fails as that loss (KB-FF-READBACK2)', async () => {
+  // Firefox 161: destroy() refuses the pending map at once; `lost` settles with the queue wait the loss ends, long
+  // after, and a request made after that wait answers after `lost`.
+  let refuse;
+  const { device, lose } = fakeDevice({ map: () => new Promise((_, reject) => (refuse = reject)) }),
+    output = storage(4, 'u32'),
+    job = computeReadback(device, 4, body(output), output, { name: 'early' });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  device.queue.onSubmittedWorkDone = () =>
+    new Promise((resolve) =>
+      setTimeout(() => {
+        resolve();
+        lose('destroyed', 'Device was destroyed.');
+      }, 100),
+    );
+  device.popErrorScope = () => new Promise((resolve) => setImmediate(resolve, null));
+  refuse(new DOMException('Buffer unmapped', 'AbortError'));
+  await assert.rejects(job, failedWith(/lost \(destroyed: Device was destroyed\.\).*"early"/));
 });
 
 test('an engine target: disposed, WebGL2 and disposal during the job', async () => {

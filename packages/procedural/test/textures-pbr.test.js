@@ -41,6 +41,8 @@ function fixture() {
       return b;
     },
     createBindGroup: (d) => d,
+    pushErrorScope() {},
+    popErrorScope: async () => null,
     createCommandEncoder: () => ({
       beginComputePass: () => ({
         setPipeline() {},
@@ -175,6 +177,18 @@ test('in-flight abort, dispose and device loss release incomplete outputs', asyn
     baker.dispose();
     if (kind === 'loss') await assert.rejects(baker.bake());
   }
+});
+test('a queue wait that resolves before the device reports its loss still fails the bake (KB-FF-BAKELOSS1)', async () => {
+  const f = fixture();
+  using baker = await createPBRTextureBaker(f.device);
+  // Firefox 161: the queue wait resolves on a destroyed device before `lost` does; a later request answers after it.
+  f.device.popErrorScope = () => {
+    f.lose();
+    return new Promise((resolve) => setImmediate(resolve, null));
+  };
+  await assert.rejects(baker.bake({ width: 16, height: 16 }), (e) => e.code === 'failed');
+  assert.ok(f.textures.every((t) => t.destroyed === 1));
+  assert.ok(f.buffers.every((b) => b.destroyed === 1));
 });
 test('concurrent bakes retain distinct uniform data and disposing one preserves the other', async () => {
   const f = fixture();

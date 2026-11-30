@@ -21,6 +21,16 @@ test('a shared constant vector or matrix is a const, so no component of a let is
   assert.match(code, /const \w+: vec3f = nd\d+ \* 2\.0;/, 'a value built from a const is one too');
 });
 
+test('a swizzle of a constant is a const too, as normalMap of a constant colour takes its xy (KB-FF-CONSTLET4)', () => {
+  const code = compute((i) => {
+    const m = vec3(0.5, 1, 0.5).mul(2).sub(1),
+      xy = m.xy.mul(float(1));
+    return xy.x.mul(i.toFloat()).add(xy.y).add(m.z);
+  });
+  assert.deepEqual(flagged(code), [], code);
+  assert.match(code, /const nd\d+: vec2f = nd\d+\.xy \* 1\.0;/);
+});
+
 test('a shared value that reads anything at run time stays a let', () => {
   const code = compute((i) => {
     const m = vec3(i.toFloat(), 1, 0).mul(uniform(2)),

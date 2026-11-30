@@ -277,6 +277,11 @@ class Baker implements PBRTextureBaker {
       }
       this.device.queue.submit([encoder.finish()]);
       await waiting(this.device.queue.onSubmittedWorkDone(), signal);
+      // WebGPU lets the queue wait resolve on a lost device, and Firefox 161 resolves it just before `lost`
+      // (KB-FF-BAKELOSS1). It delivers `lost` with the wait the loss ended, so a promise asked for afterwards is
+      // answered after it; an empty error scope's pop is one that waits for no GPU work.
+      this.device.pushErrorScope('validation');
+      await waiting(this.device.popErrorScope(), signal);
       const outputs = this.outputs;
       let disposed = false;
       const output: PBRTextureSet = {

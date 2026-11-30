@@ -27,6 +27,15 @@ test('a let holding a constant composite read by component is flagged in a modul
     'let x=vec3f(0.04)*2.0;return vec3f(x.r);',
     'let x=vec3f(f32(MODE));return vec3f(x.r);',
     'let x:vec3f=vec3f(1e-3);return vec3f(x.r);',
+    // KB-FF-CONSTLET4: computed or swizzled from a constant, and a local constant under another name.
+    'const c=vec3f(0.5);let x=c.xy*1.0;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=c*2.0;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=c.xy;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=c;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=vec2f(c.x,1.0);return vec3f(x.y);',
+    'let x=K.xy;return vec3f(x.x);',
+    'let x=K*1.0;return vec3f(x.x);',
+    'let x=vec4f(0.04).rgb;return vec3f(x.r);',
   ])
     assert.deepEqual(names(shader(body)), ['x'], body);
 });
@@ -47,6 +56,10 @@ test('const, inline literals, module consts, runtime values and whole-vector use
     'let l=vec4f(0);return vec3f(l.a);',
     'let l=vec4f(0.0);return vec3f(l.a);',
     'let l=vec3f();return vec3f(l.x);',
+    'const c=vec3f(0.5);const x=c.xy*1.0;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=c.xy*nl;return vec3f(x.x);',
+    'const c=vec3f(0.5);let x=c.x;return vec3f(x);',
+    'const c=vec3f(0.5);let x=c.xy*1.0;return vec3f(x*nl,0.0);',
   ])
     assert.deepEqual(names(shader(body)), [], body);
   assert.deepEqual(names(shader('let x=vec3f(0.04);return vec3f(x.r);', '')), [], 'no override: Firefox builds it');

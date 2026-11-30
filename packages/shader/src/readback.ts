@@ -114,14 +114,13 @@ export async function computeReadback<T extends StorageType>(
               `GPU device was lost (${info.reason}: ${info.message}) during compute readback "${name}"; run it again on a live device`,
             ),
       );
-    // A GPU promise that rejects because the device went away settles as that loss: give device.lost a moment first.
-    // A disposed engine needs no wait: Firefox 161 rejects the pending map ("Buffer unmapped") at disposal and reports
-    // the loss later than that moment, so the job failed with 'failed' there (KB-FF-READBACK1).
+    // A GPU promise that rejects because the device went away settles as that loss. Firefox 161 rejects a pending map
+    // ("Buffer unmapped") at destroy() and settles `lost` up to 100 ms later, with the queue wait the loss ends, so an
+    // error scope asked for after that wait answers after `lost` (KB-FF-READBACK2). A disposed engine needs no wait
+    // (KB-FF-READBACK1).
     const failed = (error: unknown) => {
       if (runtime?.disposed) return settle(disposed());
-      let pause: ReturnType<typeof setTimeout> | undefined;
-      void Promise.race([device.lost, new Promise((wait) => (pause = setTimeout(wait, 50)))]).then(() => {
-        clearTimeout(pause);
+      const report = () =>
         settle(
           runtime?.disposed
             ? disposed()
@@ -130,7 +129,11 @@ export async function computeReadback<T extends StorageType>(
                 `Compute readback "${name}" failed: ${error instanceof Error ? error.message : String(error)}`,
               ),
         );
-      });
+      void (async () => {
+        await device.queue.onSubmittedWorkDone();
+        device.pushErrorScope('validation');
+        await device.popErrorScope();
+      })().then(report, report);
     };
     signal?.addEventListener('abort', abort, { once: true });
     const stopLoss = observeDeviceLoss(device, lost),

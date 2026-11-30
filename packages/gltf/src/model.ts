@@ -56,6 +56,7 @@ import {
   laterUVLayout,
   laterUVShader,
   laterUVSlot,
+  constantReads,
   vertexInputs,
   vertexLayout,
   whiteColours,
@@ -5682,7 +5683,7 @@ export class PBRModel implements EnginePlugin {
       checkDrawLimits(c.device, code, m, transmission, this.lighting);
       const inputs = vertexInputs(code, white),
         // The text the device compiles: hardware clip distances add the vertex stage's reads of the clip planes.
-        compiled = markedClipDistances(laterUV ? laterUVShader(inputs.code) : inputs.code),
+        compiled = markedClipDistances(constantReads(laterUV ? laterUVShader(inputs.code) : inputs.code)),
         module = c.device.createShaderModule({ code: compiled }),
         format = mode === 'beauty' ? c.format : 'rgba16float';
       const descriptor: GPURenderPipelineDescriptor = {
