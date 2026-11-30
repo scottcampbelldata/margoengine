@@ -9,6 +9,7 @@ import { PostStack } from '@margoengine/post/stack';
 import { Bloom } from '@margoengine/post/bloom';
 import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
+import { NightVision } from '@margoengine/tonemap/night';
 import { TAA } from '@margoengine/taa';
 import { Sky } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
@@ -22,6 +23,7 @@ import { degrees } from '@margoengine/sky/sun';
 import { Clustered } from '@margoengine/clustered';
 import { VolumetricFog } from '@margoengine/environment/volumetric';
 import { Water } from '@margoengine/water';
+import { streakCoverage } from '@margoengine/water/sea-state';
 import { SpectralSea } from '@margoengine/physics/sea';
 import { jonswap } from '@margoengine/physics/waves';
 import { Floater, ShipSplash, ShipWakes } from '@margoengine/water/ships';
@@ -100,6 +102,10 @@ try {
       exposure: Number(q.get('ev') ?? (isNight ? 3 : 0.6)),
       contrast: 1.08,
       temperature: Number(q.get('kelvin') ?? 4300),
+      // What the eye sees at that light (@margoengine/tonemap/night: Jensen et al. 2000, Thompson, Shirley and Ferwerda
+      // 2002): the deck's 3e-4 cd/m2 against the sky's 0.008 in scene units makes a scene value of 1 about 0.04 cd/m2,
+      // so the lake goes to rod vision (one blue, the Purkinje shift, fine texture lost) and only her lamps keep colour.
+      extensions: isNight ? [new NightVision({ luminance: Number(q.get('nits') ?? 0.04), fov: () => engine.camera.fov })] : [],
     }),
     stack = PostStack.attach(engine, [dof, bloom, tonemap]);
   TAA.attach(engine, { depth: () => stack.depthTexture });
@@ -184,6 +190,9 @@ try {
     // Beaufort 10 to 11; USCG Marine Board report, 1977). Callaghan et al. (2008)'s coverage holds at its 7.6% upper
     // value past 23 m/s, which `whitecaps` 1 draws: the storm's foam, set by the logged wind, not the 24 m/s sea.
     whitecaps: 1,
+    // The wind-blown streaks too follow the logged wind, not the sea's: the Anderson's 50 to 60 knots, 28.3 m/s at its
+    // middle, lays streaks over about 19% of the lake past the crests' 7.6% (Holthuijsen, Powell and Pietrzak 2012).
+    streaks: streakCoverage(28.3),
     chop: 0.85,
     // The sea's surface particles drawn where their orbits carry them (Gerstner crests, Tessendorf's lambda 1). The ride's
     // sea stays linear, so the ride bakes keep their keys: the drawn crest and trough heights are the ride's, the flanks
