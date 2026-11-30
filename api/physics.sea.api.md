@@ -63,6 +63,7 @@ export class SpectralSea implements SeaSurface {
     elevation(x: number, z: number, t: number): number;
     pressure(x: number, y: number, z: number, t: number): number;
     waveComponents(t: number, out: Float32Array): number;
+    get choppiness(): number;
     get order(): 1 | 2;
     get boundCount(): number;
     get look(): SeaLook | undefined;
@@ -83,6 +84,7 @@ export interface SpectralSeaOptions {
     patches?: readonly SeaPatch[];
     look?: SeaLook;
     order?: 1 | 2;
+    choppiness?: number;
 }
 
 export interface SubmergedWakeSource {

@@ -13769,6 +13769,20 @@ exercise the same public bake as imported and procedural hulls.
   set-down); Lord Rayleigh, "Deep water waves, progressive or stationary, to the third order of approximation", Proc. R.
   Soc. A 91, 345-353, 1915 (the standing wave). The pair sum by products of each wave's cos and sin, the pair table and the
   Richardson limits of the test are own construction.
+- The crest check and the choppy surface (2026-11-29, P10 points 1 and 2, `tests/sea-measured.test.js` crests and
+  `tests/sea-choppy.test.js`): the crest model held against is G. Z. Forristall, "Wave crest distributions: observations
+  and second-order theory", J. Phys. Oceanogr. 30(8), 1931-1943, 2000,
+  https://doi.org/10.1175/1520-0485(2000)030<1931:WCDOAS>2.0.CO;2, its short-crested Weibull fit alpha = 0.3536 + 0.2568 S1
+  + 0.08 Ur, beta = 2 - 1.7912 S1 - 0.5302 Ur + 0.2824 Ur^2 with S1 = 2 pi Hs / (g T01^2), as restated by the Coastal Wiki
+  article "Statistical description of wave parameters" (https://www.coastalwiki.org/traits/Statistical_description_of_wave_parameters,
+  read 2026-11-29; the paper's host refused the download). Why a Waverider reads crests under Eulerian second-order theory:
+  M. S. Longuet-Higgins, "Eulerian and Lagrangian aspects of surface waves", J. Fluid Mech. 173, 683-707, 1986,
+  https://doi.org/10.1017/S0022112086001325. The choppy surface is the Gerstner (trochoidal) surface of A. Fournier and W. T.
+  Reeves, "A simple model of ocean waves", SIGGRAPH 1986, 75-84, https://doi.org/10.1145/15922.15894, with the choppiness
+  lambda and the displacement -i k / |k| h of J. Tessendorf, "Simulating Ocean Water", SIGGRAPH course notes, 2004 (eqs.
+  44-45); the finite-depth orbit coth(k D) is linear theory's (Lamb 1932, art. 229). The Newton inversion with the analytic
+  Jacobian, the cusp's upward normal, the trochoid's mean level -kA^2 / 2 and second harmonic kA^2 / 2 of the test are own
+  derivation (Stokes 1847 for the harmonic it matches).
 - The look for film (2026-11-29, P10 point 7, `SpectralSea` `look` and `setLook`, `tests/sea-look.test.js`): the limiting
   average steepness S_p = 2 pi Hs / (g Tp^2) of 1/15 at Tp 8 s or less, 1/25 at 15 s or more and linear between is DNV,
   "Recommended practice DNV-RP-C205: Environmental conditions and environmental loads", Det Norske Veritas, 2010 and

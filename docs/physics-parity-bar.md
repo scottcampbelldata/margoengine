@@ -465,7 +465,14 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   1, the fast linear tier) adds the second-order bound waves of every pair of waves up to 2.5 f_p (Sharma and Dean 1981,
   Dalzell 1999), refused past 2048 paired waves or an Ursell number of 40; `tests/sea-order2.test.js` holds it to
   Stokes's harmonic over a bottom, Longuet-Higgins's deep pairs, Longuet-Higgins and Stewart's set-down and Rayleigh's
-  standing wave. Open: the crest check against the CDIP buoy (closes point 2) and the choppy horizontal query.
+  standing wave. Second piece (2026-11-29): the crest check closes point 2's crests: a sea made from CDIP buoy 100's
+  spectrum at `order: 2` gives the buoy's mean crest and highest third and tenth (held out) within a 3-hour record's
+  scatter, or no farther off than Forristall's (2000) second-order crest model, which reads them 3 to 8 % high
+  (`tests/sea-measured.test.js`); and `choppiness` (0 to 1) moves the surface's particles along their orbits with a
+  query for the particle over a place (`tests/sea-choppy.test.js`: Gerstner's trochoid with Stokes's second harmonic,
+  the particle's velocity, the moved surface's normal). Open for point 1: second-order velocity and dynamic pressure
+  (and the drift force) and drawing an order-2 sea's bound waves, which wait for point 6's native pair sum (the reason is
+  in `docs/limits.md`, "Sea surface").
 - **Point 7, directable for film (2026-11-29, Claude laptop):** met. A seed picks the sea, `waveHit` of the loads places
   a NewWave, and `SpectralSea` `look` (or `setLook` live) steers the look: `steepness` scales every height at its length
   and `swell` mixes a share of the variance into a long-crested JONSWAP band (cos^(2s) spread), the height kept and every

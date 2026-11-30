@@ -4434,6 +4434,34 @@ console.log(sea.order, sea.boundCount > 0); // 2 true
 console.log(sea.sample(0, 0, 12).height); // m, the bound waves included
 ```
 
+Against measured crests: a sea made from CDIP buoy 100's spectrum at `order: 2` gives the buoy's mean crest and highest
+third and tenth of crests in two storms (held out) within a 3-hour record's scatter, or no farther off than Forristall's
+(2000) published second-order crest model, which reads them 3 to 8 % high (`tests/sea-measured.test.js`).
+
+**Choppy waves: the surface's horizontal motion.** `choppiness` (0 to 1, default 0; Tessendorf's lambda) moves each
+surface particle along its linear orbit, so crests stand sharper and troughs flatter on the fast linear tier, and a query
+at (x, z) answers for the particle that is there (`sample`, `elevation`, `pressure`; the velocity is the particle's).
+At 1 it is linear theory's own surface (Gerstner's wave): one deep wave gets Stokes's second harmonic, kA^2 / 2
+(`tests/sea-choppy.test.js`). It is a look, not a second-order sea, and is refused with `order: 2`; `waveComponents`
+gives the unmoved waves.
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 4, period: 9, direction: 0}, spectrum);
+const sea = new SpectralSea({waves: spectrum, choppiness: 1});
+console.log(sea.choppiness); // 1
+console.log(sea.sample(3, 0, 12).normal); // the moved surface's unit normal
+```
+
 **The look for film: steepness and swell.** `look: {steepness?, swell?}` (or `sea.setLook(look)` live) reshapes the
 spectrum the sea sums and keeps it a sea that can be. `steepness` (default 1, 0 or more) multiplies every wave's height at
 its own length. `swell: {share, period, direction, spread?, peakedness?}` moves `share` (0 to 1) of the sea's variance into

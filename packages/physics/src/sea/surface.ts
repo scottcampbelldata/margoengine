@@ -68,6 +68,8 @@ const turn = (theta: number): number => theta - TWO_PI * Math.floor(theta / TWO_
 /** The farthest place from the cell, m, and the latest time, s, a sea answers (a floating origin covers more). */
 const FARTHEST = 1e9,
   LATEST = 1e10;
+/** Newton steps that find the surface particle over a place on a choppy sea (it converges in 3 to 5 off a fold). */
+const LABEL_STEPS = 24;
 /** The shallowest water that holds waves, m (a sea over shallower water is flat). */
 const WAVE_DEPTH = 1e-3;
 /** The random-number stream of the waves' phases (an id of its own among the world's streams). */
@@ -152,6 +154,17 @@ export interface SpectralSeaOptions {
    * Hs Lp^2 / D^3 is 40 or more (shallow water, where Stokes theory gives way to cnoidal waves: Hedges 1995). Default 1.
    */
   order?: 1 | 2;
+  /**
+   * The horizontal motion of the surface, 0 to 1 (Tessendorf's choppiness lambda): with it each surface particle sits at
+   * its still position moved by lambda times its linear orbit, -A coth(k D) sin(theta) along each wave, and a query at
+   * (x, z) answers for the particle that is there (found by Newton's method on the displacement). 1 is linear theory's own
+   * surface particles (the Gerstner wave, Fournier and Reeves 1986), whose crests stand sharper and troughs flatter: in
+   * deep water one wave's second harmonic is Stokes's, kA^2 / 2. The velocity is the particle's; the pressure is the
+   * linear field at the particle's still position, the water below the linear field. Cannot be set with order 2, which
+   * holds the bound waves this approximates. Water (`@margoengine/water`) draws the linear heights of `waveComponents`,
+   * not this. Default 0.
+   */
+  choppiness?: number;
 }
 
 /**
@@ -304,6 +317,10 @@ export class SpectralSea implements SeaSurface {
   private readonly second = [0, 0, 0];
   // The latest time the sea was asked about: the debug view's default time.
   private latest = 0;
+  // Choppiness, and the still position of the surface particle over the place last asked (its label).
+  private readonly chop: number;
+  private lx = 0;
+  private lz = 0;
   private readonly local = {
     height: 0,
     slope: [0, 0] as [number, number],
@@ -327,7 +344,15 @@ export class SpectralSea implements SeaSurface {
       patches = [],
       look,
       order = 1,
+      choppiness = 0,
     } = options ?? ({} as never);
+    if (!(choppiness >= 0 && choppiness <= 1))
+      throw seaError(`A sea's choppiness is 0 to 1 (got ${choppiness}); 1 is linear theory's own surface particles.`);
+    if (choppiness > 0 && order === 2)
+      throw seaError(
+        'An order-2 sea holds its bound waves, which choppiness approximates; pass choppiness 0 with order 2, or order 1.',
+      );
+    this.chop = choppiness;
     if (order !== 1 && order !== 2)
       throw seaError(`A sea's order is 1 (linear waves) or 2 (with their bound waves) (got ${order}); pass one.`);
     this.waveOrder = order;
@@ -393,9 +418,12 @@ export class SpectralSea implements SeaSurface {
   elevation(x: number, z: number, t: number): number {
     within(x, 0, z, t);
     this.latest = t;
+    this.label(x, z, t);
+    const px = this.lx,
+      pz = this.lz;
     let h = 0;
     for (let n = 0; n < this.count; n++)
-      h += this.amp[n]! * cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
+      h += this.amp[n]! * cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
     h += this.boundHeight(x, z, t, false);
     for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
     return h;
@@ -427,11 +455,14 @@ export class SpectralSea implements SeaSurface {
     const deep = !(this.depth < Infinity),
       // Below the bottom (a body dug into the sea floor) the waves' factor is the bottom's, so it stays finite.
       level = y < 0 ? (deep || y > -this.depth ? y : -this.depth) : 0;
+    this.label(x, z, t);
+    const px = this.lx,
+      pz = this.lz;
     let dynamic = 0,
       h = 0;
     for (let n = 0; n < this.count; n++) {
       const k = this.k[n]!,
-        c = cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
+        c = cos(turn(this.kx[n]! * px + this.kz[n]! * pz - this.omega[n]! * t + this.phase[n]!));
       h += this.amp[n]! * c;
       const factor = deep
         ? exp(k * level)
@@ -469,6 +500,62 @@ export class SpectralSea implements SeaSurface {
       out[4 * i + 3] = phase - TWO_PI * Math.floor(phase / TWO_PI);
     }
     return n;
+  }
+
+  /** The sea's choppiness, 0 to 1: how far its surface particles move with their orbits (0, heights alone). */
+  get choppiness(): number {
+    return this.chop;
+  }
+
+  /**
+   * The still position (lx, lz) of the surface particle over (x, z) at time t on a choppy sea: the root of
+   * p + lambda xi(p) = x, xi = -sum A coth(k D) k / |k| sin(theta), by Newton's method with the displacement's Jacobian
+   * (half a fixed-point step where the Jacobian's determinant is under 0.1, near a fold). (x, z) itself at choppiness 0.
+   */
+  private label(x: number, z: number, t: number): void {
+    let px = x,
+      pz = z;
+    const l = this.chop,
+      deep = !(this.depth < Infinity),
+      tolerance = 1e-9 + 4e-16 * (Math.abs(x) + Math.abs(z));
+    for (let step = 0; l > 0 && step < LABEL_STEPS; step++) {
+      let sx = 0,
+        sz = 0,
+        jxx = 0,
+        jxz = 0,
+        jzz = 0;
+      for (let n = 0; n < this.count; n++) {
+        const kx = this.kx[n]!,
+          kz = this.kz[n]!,
+          k = this.k[n]!,
+          theta = turn(kx * px + kz * pz - this.omega[n]! * t + this.phase[n]!),
+          q = deep ? 1 : (1 + exp(-2 * k * this.depth)) / oneLessExp(2 * k * this.depth),
+          f = (this.amp[n]! * q) / k,
+          s = sin(theta),
+          c = cos(theta);
+        sx -= f * kx * s;
+        sz -= f * kz * s;
+        jxx -= f * kx * kx * c;
+        jxz -= f * kx * kz * c;
+        jzz -= f * kz * kz * c;
+      }
+      const rx = px + l * sx - x,
+        rz = pz + l * sz - z;
+      if (rx * rx + rz * rz <= tolerance * tolerance) break;
+      const axx = 1 + l * jxx,
+        axz = l * jxz,
+        azz = 1 + l * jzz,
+        det = axx * azz - axz * axz;
+      if (det > 0.1) {
+        px -= (azz * rx - axz * rz) / det;
+        pz -= (axx * rz - axz * rx) / det;
+      } else {
+        px -= 0.5 * rx;
+        pz -= 0.5 * rz;
+      }
+    }
+    this.lx = px;
+    this.lz = pz;
   }
 
   /** The order of the sea's waves: 1 linear, 2 with their bound waves. */
@@ -827,19 +914,26 @@ export class SpectralSea implements SeaSurface {
       deep = !(this.depth < Infinity);
     within(x, 0, z, t);
     this.latest = t;
+    this.label(x, z, t);
+    const px = this.lx,
+      pz = this.lz;
     let h = 0,
       dx = 0,
       dz = 0,
       ux = 0,
       uz = 0,
-      w = 0;
+      w = 0,
+      // The displacement's Jacobian d xi / d p (symmetric) on a choppy sea.
+      jxx = 0,
+      jxz = 0,
+      jzz = 0;
     for (let n = 0; n < this.count; n++) {
       const a = this.amp[n]!,
         kx = this.kx[n]!,
         kz = this.kz[n]!,
         k = this.k[n]!,
         om = this.omega[n]!,
-        theta = turn(kx * x + kz * z - om * t + this.phase[n]!),
+        theta = turn(kx * px + kz * pz - om * t + this.phase[n]!),
         c = cos(theta),
         sn = sin(theta),
         // coth(k D) at the surface: (1 + e^(-2 k D)) / (1 - e^(-2 k D)); 1 in deep water. The denominator keeps its
@@ -852,24 +946,45 @@ export class SpectralSea implements SeaSurface {
       ux += horizontal * kx;
       uz += horizontal * kz;
       w += a * om * sn;
+      if (this.chop > 0) {
+        const f = (a * q * c) / k;
+        jxx -= f * kx * kx;
+        jxz -= f * kx * kz;
+        jzz -= f * kz * kz;
+      }
     }
+    // The surface's tangents along the particles' still positions, (dX/dp, dh/dp): a patch's height at the moved place
+    // adds its slope times dX/dp (the chain rule). At choppiness 0 they are (1, dh/dx, 0) and (0, dh/dz, 1).
+    const l = this.chop,
+      txx = 1 + l * jxx,
+      txz = l * jxz,
+      tzx = l * jxz,
+      tzz = 1 + l * jzz;
+    let txy = dx,
+      tzy = dz;
     for (const patch of this.patches) {
-      const l = patch.sample(x, z, this.local);
-      h += l.height;
-      dx += l.slope[0];
-      dz += l.slope[1];
-      ux += l.velocity[0];
-      w += l.velocity[1];
-      uz += l.velocity[2];
+      const p = patch.sample(x, z, this.local);
+      h += p.height;
+      txy += p.slope[0] * txx + p.slope[1] * txz;
+      tzy += p.slope[0] * tzx + p.slope[1] * tzz;
+      ux += p.velocity[0];
+      w += p.velocity[1];
+      uz += p.velocity[2];
     }
+    // An order-2 sea's bound waves (never choppy, so the tangents are unmoved).
     h += this.boundHeight(x, z, t, true);
-    dx += this.second[1]!;
-    dz += this.second[2]!;
-    const length = Math.sqrt(dx * dx + 1 + dz * dz);
+    txy += this.second[1]!;
+    tzy += this.second[2]!;
+    // The normal is Tz x Tx (up out of the water): (-dh/dx, 1, -dh/dz) on an unmoved surface.
+    const nx = tzy * txz - tzz * txy,
+      ny = tzz * txx - tzx * txz,
+      nz = tzx * txy - tzy * txx,
+      length = Math.sqrt(nx * nx + ny * ny + nz * nz);
     s.height = h;
-    s.normal[0] = -dx / length;
-    s.normal[1] = 1 / length;
-    s.normal[2] = -dz / length;
+    // At a cusp (a choppy wave of slope kA exactly 1 at its crest) both tangents vanish; the surface's limit there is up.
+    s.normal[0] = length > 0 ? nx / length : 0;
+    s.normal[1] = length > 0 ? ny / length : 1;
+    s.normal[2] = length > 0 ? nz / length : 0;
     this.currentAt(x, h, z, t, s.current);
     s.velocity[0] = ux + s.current[0];
     s.velocity[1] = w + s.current[1];
