@@ -19595,14 +19595,35 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/sky/test/particle-layer.test.js "a layer for a normalized frame clamps each fragment to 0
   to 1, as the direct blend does", and the check above (`sky test:gpu`).
 
+### Open 2026-11-30: the eruption test page fails on Edge and Firefox (KB-WEATHER-ERUPTIONPAGE1, EARTH-09; found by lane D)
+
+- **Repro:** `node scripts/test-pages-browser.mjs --page=eruption`, Edge 158 and native Firefox 161.0, RTX A6000: "stepping
+  drew another column than a seek" (twice), "the column stands 0 m, outside Mastin's band about 9342 m", "the column
+  stands 14713 m, outside Mastin's band about 25702 m" and "rejected: RangeError: Invalid ground ash event; thickness
+  must be a number above 0 to 100".
+- **Seen in Node** (the built package, the page's options): before the start (film time 1) and at 21,600 s `column()`
+  gives top 0 and steady top 0 while `peakRate()` stays above 0, so the page's Mastin check fires there. Stepped and
+  sought columns are equal in Node at 1, 122, 2,400 and 21,600 s, so that difference needs the page's own sequence
+  (settings rows applied, then compared).
+- **Cause:** not established. EARTH-09's owner holds the solver (docs/physics-work-queue.md, REOPENED at 208b7d8e4f).
+
+### Fixed 2026-11-30: the tornado test page called the map's clamped wind wrong (KB-EXAMPLES-TORNADOWIND1, examples; found by lane D)
+
+- **Repro:** `node scripts/test-pages-browser.mjs --page=tornado`, Edge 158 and native Firefox 161.0: near the core the
+  weather at the camera had 60 m/s where `Tornado.weatherAt` gave 87.8.
+- **Cause:** the page compared the two as they were; `WeatherRegions` counts a storm wind over the state's 60 m/s as 60,
+  as documented.
+- **Fix:** the page compares with the tornado's wind held to `STATE_FIELDS.wind`'s top. The page passes on both.
+- **Regression:** packages/weather/tests/regions.test.js (the clamp) and the page's own check.
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
   --no-build --select=<step>`, one run each while other GPU work ran.
 - **sciviz test:browser** (passes on Edge): "a small budget holds: coarser bricks cover the box, no holes against the
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
-- **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
-  188): the brightest is 255", and the step passed its 600 s limit.
+- **vfx test:gpu** passed its 600 s limit. Its "big" failure ("the brightest is 255") is not Firefox's: Edge 158 gives
+  the same (KB-VFX-FLAMECHECK1).
 - **Cause:** not established.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
@@ -20754,10 +20775,19 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `packages/scatter/test/leaf-transmission.test.js` ("a baked ring reads Sky's reflection through its texels'
   spread ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas size ...", texel
   length). The earlier "ruled out" line above tested the same lobe while n . v was still the larger cause.
+- **Conifer far ring (2026-11-30):** `coniferLevels`' far cards carry a tangent-space map baked side on about each
+  card, and under `crownLight` they too bent the near sprays' crown blend: over tele3 frames of pole Douglas-firs and
+  grand firs (radius 250 against 3,000, the big crown x 480 to 660, y 0 to 360), n . v -0.059 (54.6 percent facing
+  away) against the near ring's 0.558 (3.8 percent). `coniferLevels` now sets `textures.bakedNormals: [false, false,
+  true]`: 0.583 (p50 0.685, 11.7 percent away), the specular sky term 0.00040 against 0.00039. The conifer bake still
+  stores unit texels, so its spread is not read. Regression: `packages/procedural/test/conifers.test.js` ("a conifer's
+  far cards name their normal map baked about each card ..."). Repro: lane C `.lane/oak/cf.mjs`, `.lane/oak/cf2.sh`,
+  `.lane/oak/cfm.py`.
 - **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
   times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
   the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
-  keeps the texel's roughness (core's direct GGX is not widened by the spread). Repro tools: lane C `.lane/oak/bs8.sh`
+  keeps the texel's roughness (core's direct GGX is not widened by the spread). The far conifer cards face away on
+  11.7 percent of pixels against the near ring's 3.8, and read denser and darker than the lacy near ring at 150 m. Repro tools: lane C `.lane/oak/bs8.sh`
   (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
@@ -23479,7 +23509,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error. The check now
   asserts that refusal (KB-FF-STENCIL1); the step then stops at `bitmapCopies` (KB-FF-PREMULTRUNC1).
 - **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
-  "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
+  "Invalid ground ash event"; Edge 158 too, KB-WEATHER-ERUPTIONPAGE1), tornado page (the camera's weather is not the
+  tornado's; Edge too, fixed, KB-EXAMPLES-TORNADOWIND1), "Render recursion"; the
   earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
 - **root test:composition:browser:** "Expected 5 scene draws, got 6", on Edge too. Fixed (KB-COMPOSE-TAADRAWS1);
   not rerun on Firefox since. Rerun 2026-11-30: every pair passes, past the step's limit (KB-FF-COMPOSETIME1).
