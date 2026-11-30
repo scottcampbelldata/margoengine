@@ -12192,23 +12192,28 @@ A strike digs a crater too. `impactCrater(mass, speed, angle, ground, density, g
 - The ground's constants are his Table 1 (`IMPACT_GROUNDS`: `drySand`, `drySoil`, `wetSoil`, `softRock`, `hardRock`). Rock's strength falls with the crater's size as (10 cm / D)^(1/4).
 - The bowl's radius and depth are his Table 2's Kr and Kd times V^(1/3). It returns those, the rim at 1.3 R, the ejecta (80 percent of the bowl) and the time to form.
 
-`ejectaBlocks(crater, ground, { smallest })` throws a crater's blocks:
+`ejectaBlocks(crater, ground, { smallest, coherent, coherentExponent, reach })` throws a crater's coherent missiles, the blocks that strike as one:
 
-- The largest is Lee et al.'s 0.25 D^0.7 (1996), inside Moore's range for lunar and explosion craters.
-- The sizes below it follow Gault, Shoemaker and Moore's (1963) mass law, the ground's ejected share of the crater's mass.
-- Each leaves at 45 degrees by the point-source speed law FIRE-05 uses, held to spallation's v_rim B / l.
+- The largest fragment is Lee et al.'s 0.25 D^0.7 (1996), inside Moore's range for lunar and explosion craters. The sizes below it follow Gault, Shoemaker and Moore's (1963) mass law over the ground's ejected share of the crater's mass.
+- Of those, a fragment of size l stays coherent with the chance `coherent` (l / B)^`coherentExponent` (defaults 0.152 and 2.4). Each leaves at 45 degrees by the point-source speed law FIRE-05 uses, held to spallation's v_rim B / l and to landing at most `reach` crater radii out (default 11.55).
+- The three defaults are fitted to Sedan's missiles (Nordyke and Williamson 1965): its "many hundred" impact craters of 2 m and up, read as 500; their median 2 sqrt 2 times their missile, the middle of the measured 2 to 4; and its farthest at 2,140 m. Pass `coherent: 1, coherentExponent: 0` for every fragment.
 
-`blockLanding(block, centre, height)` brings one down on the ground. Fauld's blocks dig a few thousand secondaries over 5 m across, as Fielder and Guest counted; the largest is 3.9 % of the primary, just under the 4 to 11.5 % of non-explosive secondaries (docs/limits.md).
+`blockLanding(block, centre, height)` brings one down on the ground. `lowSpeedCrater(diameter, density, speed, angle, ground, gravity)` is the pit a slow block digs:
+
+- It uses Uehara et al.'s (2003) low-speed law, measured for balls in dry sand and holding for granular clods (Corrales-Machin et al. 2023). The diameter goes as the impact energy to the 1/4, and the normal part of the speed counts as a fall.
+- The grounds are `LOW_SPEED_GROUNDS.drySand` and `wetClay`. A block denser than 4,000 kg/m^3 is refused; use `impactCrater` for it.
+
+Held out, Fauld's largest secondary is 7.2 % of the primary, inside the 4 to 11.5 % of non-explosive secondaries. Its missiles dig about 110 over 5 m across, under the few thousand Fielder and Guest counted, many of which live bombs dug (docs/limits.md).
 
 ```ts
-import { blockLanding, CRATER_GROUNDS, craterSize, ejectaBlocks, IMPACT_GROUNDS, impactCrater } from '@margoengine/physics/crater';
+import { blockLanding, CRATER_GROUNDS, craterSize, ejectaBlocks, LOW_SPEED_GROUNDS, lowSpeedCrater } from '@margoengine/physics/crater';
 
 const fauld = craterSize(5.34e6 * 0.45359237 * 4.184e6, 35, CRATER_GROUNDS.wetSoftRock, 9.81);
-const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 3 });
+const blocks = ejectaBlocks(fauld, CRATER_GROUNDS.wetSoftRock, { smallest: 0.25 });
 const big = blocks.reduce((a, b) => (b.diameter > a.diameter ? b : a));
 const land = blockLanding(big, [0, 0], () => 0);
-const pit = impactCrater(big.mass, land.speed, land.angle, IMPACT_GROUNDS.wetSoil, 2100);
-console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 3500 '11.3' '9.2'
+const pit = lowSpeedCrater(big.diameter, 2100, land.speed, land.angle, LOW_SPEED_GROUNDS.wetClay);
+console.log(blocks.length, big.diameter.toFixed(1), (2 * pit.radius).toFixed(1)); // 257 '11.1' '16.8'
 ```
 
 ## Gravity currents (`@margoengine/physics/gravity-current`)

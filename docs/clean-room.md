@@ -22255,6 +22255,19 @@ through its standard statement), laid into a `Clouds` as `Debris` lays its landi
   20 t of nitromethane 13.7 m down in Bearpaw clay shale, its apparent radius 22 m and depth 8.5 m, depth over radius
   0.38, the wet soft rock's `slump`; and Table I's final slopes of the nuclear craters (31 to 38 degrees), which no dry
   crater exceeds.
+- J. S. Uehara, M. A. Ambroso, R. P. Ojha and D. J. Durian, "Low-speed impact craters in loose granular media", PRL 90,
+  194301, 2003 (arXiv cond-mat/0301549, read): eqs 2 and 3, the crater's diameter and depth from a ball's density, size and
+  drop, the materials of Table I (beach sand 1.59 g/cm^3, repose 38 degrees), the diameter law failing above 4 g/cm^3:
+  `lowSpeedCrater`. F. Corrales-Machin, Y. Nahmad-Molinari, G. Viera-Lopez and R. Bartali, arXiv 2311.00898, 2023 (read):
+  granular projectiles into loose sand follow the same diameter law (their fit's repose 38.9 degrees against the sand's
+  measured 40 to 44), and they report Pacheco-Vazquez and Ruiz-Suarez (PRL 107, 218001, 2011, not obtained) found the
+  same; R. Bartali et al., arXiv 1302.0259, 2013 (read): granular craters' volume as D^2.4, flatter, not wider. Hence
+  the law for clods in loose ground.
+- M. D. Nordyke and M. M. Williamson, PNE-242F, 1965, section 6.2 (read): Sedan's missiles, "agglomerated masses of
+  alluvium", "many hundred" impact craters out to 2,140 m, the largest 40 to 60 m across about 300 m out; the reach,
+  coherent share and its size exponent are fitted to these (blocks.ts). G. Fielder and J. E. Guest 1968, pp. 111-112
+  (read, by OCR of the scan): Roberts's 4 to 11.5 percent and Fielder's 5 to 10 percent for non-explosive secondaries,
+  and many of Fauld's secondaries dug by live bombs.
 - K. R. Housen and K. A. Holsapple, "Ejecta from impact craters", Icarus 211, 856-875, 2011, as Table B1 and eqs 1 and 2
   of arXiv 2205.06607 (2022, ejecta on Ryugu) reprint it (read): the gravity-regime launch speed C1 (H1 (4 pi / 3)^(1/3))^(-(2 +
   mu) / (2 mu)) sqrt(g R) (x / R)^(-1 / mu) (1 - x / (n2 R))^p, the volume k x^3 launched from inside x, and the dry sand

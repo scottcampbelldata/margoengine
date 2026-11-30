@@ -184,7 +184,7 @@ test("fauld-blast's crater is sized by the crater physics: the releases as one c
   await assert.rejects(blast.fauldDig([{ at: 0, at_: [0, 0], tnt: 0 }]), RangeError);
 });
 
-test("given the ground, fauld-blast's crater throws its blocks: secondaries where they land, rays from their mass", async () => {
+test("given the ground, fauld-blast's crater throws its blocks: secondaries where its missiles land, rays from every fragment's mass", async () => {
   const plain = await blast.fauldDig(blast.FAULD_BLASTS);
   assert.equal(plain.secondaries, null);
   assert.equal(plain.event.rays, undefined, 'without the ground the crater keeps its noise rays and pits');
@@ -192,7 +192,12 @@ test("given the ground, fauld-blast's crater throws its blocks: secondaries wher
     pits = dig.secondaries.craters,
     vent = Math.sqrt((2 * 0.4 * dig.depth) / 9.80665);
   assert.equal(dig.secondaries.kind, 'craters');
-  assert.ok(dig.blocks > 1000 && pits.length > 1000 && pits.length <= dig.blocks, `${pits.length} of ${dig.blocks}`);
+  // Its coherent missiles (EARTH-06, fitted to Sedan): a few hundred, each digging a pit, under Fielder and Guest's few
+  // thousand, many of which live bombs dug.
+  assert.ok(
+    dig.blocks > 100 && dig.blocks < 1000 && pits.length > 50 && pits.length <= dig.blocks,
+    `${pits.length} of ${dig.blocks}`,
+  );
   // Every pit after the dome vents, beyond the bowl's centre, at least the smallest kept (0.75 m) and no deeper than wide.
   for (const p of pits) {
     assert.ok(p.start > vent && p.radius >= 0.75 && p.depth < p.radius);
@@ -206,7 +211,7 @@ test("given the ground, fauld-blast's crater throws its blocks: secondaries wher
   assert.equal(dig.event.blocks, false);
   assert.equal(dig.landed.length, dig.blocks);
   for (const b of dig.landed)
-    assert.ok(b.diameter >= 2 && Number.isFinite(b.height) && Math.hypot(...b.at) > 0.5 * dig.radius);
+    assert.ok(b.diameter >= 0.25 && Number.isFinite(b.height) && Math.hypot(...b.at) > 0.5 * dig.radius);
   // The same ground for the same releases (seeded).
   const again = await blast.fauldDig(blast.FAULD_BLASTS, 9.80665, { height: () => 0 });
   assert.deepEqual(again.secondaries.craters, pits);
@@ -345,7 +350,10 @@ test('regression: the crater spoil is measured red-brown mudstone soil, not pale
   assert.deepEqual([...marl.color], [...SURFACES.redSand.color]);
   assert.equal(SURFACES.redSand.provenance, 'measured');
   const luminance = 0.2126 * marl.color[0] + 0.7152 * marl.color[1] + 0.0722 * marl.color[2];
-  assert.ok(luminance < 0.25 && marl.color[0] > marl.color[1] && marl.color[1] > marl.color[2], `luminance ${luminance}`);
+  assert.ok(
+    luminance < 0.25 && marl.color[0] > marl.color[1] && marl.color[1] > marl.color[2],
+    `luminance ${luminance}`,
+  );
 });
 
 // KB-SCENES-MUDDOF1: the mud shots asked for the 1944 world, whose settled crater's GroundChange then sat under the
@@ -389,7 +397,10 @@ test("regression: Fauld's column carries the dust its yield lofts, and its sand 
     tnt = blast.FAULD_BLASTS.reduce((sum, b) => sum + b.tnt, 0),
     mass = (await blast.fauldDig(blast.FAULD_BLASTS)).volume * blast.FAULD_ROCK.density,
     share = burstDust(tnt) / mass;
-  assert.ok(Math.abs(blast.FAULD_LOAD.dust / share - 1) < 0.15, `FAULD_LOAD.dust ${blast.FAULD_LOAD.dust} against ${share}`);
+  assert.ok(
+    Math.abs(blast.FAULD_LOAD.dust / share - 1) < 0.15,
+    `FAULD_LOAD.dust ${blast.FAULD_LOAD.dust} against ${share}`,
+  );
   // The sand and silt that fall from it (fauld-grains.ts, data bundled into the explosion's chunk; read its source).
   const grains = readFileSync(new URL('../src/fauld-grains.ts', import.meta.url), 'utf8');
   assert.equal(Number(grains.match(/fines: ([\d.]+),/)[1]), blast.FAULD_LOAD.dust);

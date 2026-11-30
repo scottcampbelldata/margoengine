@@ -5110,6 +5110,22 @@ This is a complete sweep at the row's first verification, by the eight points an
 3. **Sedan's blanket beyond 2 radii has a hand-set bound.** The launch speed is calibrated to half within 2 radii. The held-out shares, 73% within 3 radii against 80, and 92% within 10 against 97, are held to `< 0.1`. Derive that bound from Nordyke and Williamson's (1965) measurement of the blanket. Or compare against Housen and Holsapple's (2011) published ejecta scaling for Sedan and hold the solver at least as close.
 4. **The largest block's record.** The largest block, 3.9% of the primary against Roberts's 4 to 11.5%, is recorded as "a measured miss". If it is Lee et al.'s law's own prediction, say so in `docs/limits.md` as at the state of the art, naming the law and its published accuracy. If not, hold it to the measured range.
 
+**Items 1 to 4, done (2026-11-30).**
+- **1, 2 and 3:** 0443744f1a.
+  - Fauld's depth is held inside DNA-EM-1's own prediction, 42.4 to 44.4 m, from its Fig. 2-82 read to ±0.03 of a decade.
+  - Stagecoach 1 is no farther off than DNA-EM-1's deep-burial law given its measured volume (+115% against +132%).
+  - Sedan's blanket is at least as close as Housen and Holsapple's (2011) scaling given the same datum.
+- **4, the cause:** 3.9% was not Lee et al.'s prediction. Holsapple's point-source scaling gave pits narrower than their blocks at tens of m/s, below the 1 km/s his data reach. The old Fauld count, 1,560 over 5 m, matched only because those small pits offset a block population of every fragment.
+- **4, the fix:** a slow block's pit is Uehara et al.'s (2003) low-speed law, which holds for clods in loose ground (Corrales-Machin et al. 2023; Bartali et al. 2013). The missiles are the coherent fragments.
+- **4, fitted to Sedan** (Nordyke and Williamson 1965, section 6.2):
+  - the reach, 2,140 m;
+  - the share, 500 impact craters of 2 m and up, the "many hundred";
+  - the exponent, the median crater 2 sqrt 2 times its missile, from the measured 2 to 4.
+- **4, held out, Fauld:**
+  - the largest secondary 7.2% over five seeds, inside Roberts's 4 to 11.5%;
+  - about 110 over 5 m, under Fielder and Guest's few thousand. That is an upper bound only, since they found many dug by live bombs, which the model does not make.
+- **4, semi-held-out (Sedan, the event fitted, another measurement):** its largest secondary, 40 to 60 m, against the model's 21 m, a miss, recorded in `docs/limits.md` with its cause. No published model predicting it was found.
+
 #### HYDRO-07 four-point pass
 
 Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2, 3, 6 and 7 stay open.

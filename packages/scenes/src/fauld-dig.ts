@@ -5,9 +5,11 @@
 // share of the bowl thrown out (bulked) and the ejecta's launch speed at the rim set the terrain's crater event
 // (`GroundChange` of @margoengine/terrain/ground-change: the heave dome, then the bowl, lip and ejecta blanket) and the
 // thrown earth's and gypsum's launch (`Debris` of @margoengine/vfx/debris). Given the ground, the crater's blocks fly
-// too (EARTH-06's `ejectaBlocks`: Lee et al.'s largest, Gault, Shoemaker and Moore's sizes, the point-source launch),
-// land on it (`blockLanding`) and dig the secondary craters (`impactCrater` into wet soil, Holsapple's scaling) that
-// Fielder and Guest counted in their thousands round Fauld, and the blanket's rays follow the mass they landed with.
+// too (EARTH-06's `ejectaBlocks`: Lee et al.'s largest, Gault, Shoemaker and Moore's sizes, the point-source launch, and
+// of them the coherent missiles Sedan's secondaries fit, within its reach), land on it (`blockLanding`) and dig the
+// secondary craters (`lowSpeedCrater` into wet clay, Uehara et al.'s low-speed law). Fielder and Guest counted a few
+// thousand round Fauld, many dug by live bombs thrown out, which no model here makes; the missiles dig about a hundred
+// over 5 m. The blanket's rays follow the mass every fragment landed with.
 import type { CraterEvent, CratersEvent } from '@margoengine/terrain/ground-change';
 
 /**
@@ -62,7 +64,7 @@ export interface FauldDig {
 export interface FauldDigOptions {
   /** The ground's height at (x, z), m: given, the blocks fly and land on it and dig the secondaries. */
   readonly height?: (x: number, z: number) => number;
-  /** The smallest block thrown, m. Default 2 (its crater about a metre across, the terrain's texel). */
+  /** The smallest fragment counted into the blanket's rays, m. Default 2. The missiles count from 0.25 m. */
   readonly smallest?: number;
 }
 
@@ -87,7 +89,7 @@ export async function fauldDig(
     throw new RangeError(
       'fauld dig: pass one or more releases, each with TNT above 0 kg and a film time of 0 or more.',
     );
-  const { craterSize, CRATER_GROUNDS, ejectaBlocks, blockLanding, impactCrater, IMPACT_GROUNDS } = await import(
+  const { craterSize, CRATER_GROUNDS, ejectaBlocks, blockLanding, lowSpeedCrater, LOW_SPEED_GROUNDS } = await import(
     '@margoengine/physics/crater'
   );
   const ground = CRATER_GROUNDS[FAULD_STORE.ground],
@@ -109,16 +111,34 @@ export async function fauldDig(
   if (options.height) {
     const height = options.height,
       vent = start + Math.sqrt((2 * 0.4 * size.depth) / gravity),
-      blocks = ejectaBlocks(size, ground, { smallest: options.smallest ?? 2, seed: 1944, gravity }),
+      // Every fragment for the rays; the coherent missiles for the secondaries and the blocks left lying.
+      fragments = ejectaBlocks(size, ground, {
+        smallest: options.smallest ?? 2,
+        seed: 1944,
+        gravity,
+        coherent: 1,
+        coherentExponent: 0,
+      }),
+      blocks = ejectaBlocks(size, ground, { smallest: 0.25, seed: 1944, gravity }),
       mass = new Array<number>(RAY_SECTORS).fill(0),
       pits: CratersEvent['craters'][number][] = [],
       rest: { at: readonly [number, number]; height: number; diameter: number }[] = [];
     thrown = blocks.length;
+    for (const fragment of fragments) {
+      const land = blockLanding(fragment, centre, height, gravity),
+        turn = Math.atan2(land.at[1] - centre[1], land.at[0] - centre[0]) / (2 * Math.PI);
+      mass[((Math.round(turn * RAY_SECTORS) % RAY_SECTORS) + RAY_SECTORS) % RAY_SECTORS]! += fragment.mass;
+    }
     for (const block of blocks) {
       const land = blockLanding(block, centre, height, gravity),
-        pit = impactCrater(block.mass, land.speed, land.angle, IMPACT_GROUNDS.wetSoil, ground.density, gravity),
-        turn = Math.atan2(land.at[1] - centre[1], land.at[0] - centre[0]) / (2 * Math.PI);
-      mass[((Math.round(turn * RAY_SECTORS) % RAY_SECTORS) + RAY_SECTORS) % RAY_SECTORS]! += block.mass;
+        pit = lowSpeedCrater(
+          block.diameter,
+          ground.density,
+          land.speed,
+          land.angle,
+          LOW_SPEED_GROUNDS.wetClay,
+          gravity,
+        );
       rest.push({ at: land.at, height: land.height, diameter: block.diameter });
       if (pit.radius >= SMALLEST_PIT)
         pits.push({

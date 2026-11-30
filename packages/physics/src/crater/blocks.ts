@@ -16,7 +16,7 @@
 //   measured exponents vary with crater size and none was measured below 0.8 km).
 // - The flight: drag left out (a block a metre across loses under a tenth of its range at these speeds), landing on the
 //   ground's own height.
-import { atan2, cos, pow, sin } from '@margoengine/math/pinned';
+import { atan2, cos, exp, ln, pow, sin } from '@margoengine/math/pinned';
 import { RandomStream } from '@margoengine/math/random';
 import { craterError } from './errors.js';
 import type { CraterGround, CraterSize } from './law.js';
@@ -31,6 +31,20 @@ export interface EjectaBlockOptions {
   readonly massExponent?: number;
   /** Blocks' density, kg/m^3. Default the ground's. */
   readonly density?: number;
+  /**
+   * The share of fragments of the largest block's size thrown as coherent missiles, 0 to 1: blocks that strike as one
+   * and dig a secondary. Smaller fragments stay coherent less often, as (l / B)^`coherentExponent`. Default
+   * {@link COHERENT_SHARE}, fitted to Sedan. 1 with an exponent of 0 throws every fragment of Gault, Shoemaker and
+   * Moore's sizes.
+   */
+  readonly coherent?: number;
+  /** How fast coherence falls with size, beta in (l / B)^beta, 0 to 6. Default {@link COHERENT_EXPONENT}, fitted to Sedan. */
+  readonly coherentExponent?: number;
+  /**
+   * The farthest a block lands from the crater's centre, in crater radii, above 1. Default {@link THROW_REACH}, Sedan's:
+   * no block leaves faster than lands it there.
+   */
+  readonly reach?: number;
   /** Most blocks to throw, 1 to 1,000,000; more is refused (raise `smallest`). Default 200,000. */
   readonly limit?: number;
   /** Seed of the sizes, speeds and directions, a whole number 0 to 2^32 - 1. Default 1. */
@@ -61,13 +75,23 @@ export interface BlockLanding {
   readonly angle: number;
 }
 
-/** The expected number of blocks from l0 to B: (6 Me alpha) / (pi rho B^alpha (3 - alpha)) (l0^(alpha - 3) - B^(alpha - 3)). */
-function blockCount(ejected: number, alpha: number, density: number, smallest: number, largest: number): number {
-  return (
-    ((6 * ejected * alpha) / (Math.PI * density * pow(largest, alpha) * (3 - alpha))) *
-    (pow(smallest, alpha - 3) - pow(largest, alpha - 3))
-  );
-}
+/**
+ * The coherent missiles Sedan threw. Nordyke and Williamson (PNE-242F, 1965, section 6.2, read): besides the ejecta thrown
+ * "as a more or less homogeneous mass", agglomerated masses of alluvium flew farther and dug "many hundred" impact
+ * craters, the farthest 2,140 m out, the largest 40 to 60 m across, each 2 to 4 times its missile. A fragment of size l
+ * among Gault, Shoemaker and Moore's sizes up to Lee et al.'s largest B stays coherent with the chance
+ * COHERENT_SHARE (l / B)^COHERENT_EXPONENT. Both are fitted to Sedan (crater-secondaries.test.js), each secondary dug by
+ * lowSpeedCrater on dry sand: the exponent so its secondaries of 2 m and up are, at the median, 2 sqrt 2 times their
+ * missiles (the geometric middle of the measured 2 to 4; their middle half then spans 2.0 to 4.0), the share so they
+ * number 500, read as "many hundred" counted down to 2 m across.
+ */
+export const COHERENT_SHARE = 0.152;
+export const COHERENT_EXPONENT = 2.4;
+/**
+ * The farthest a block lands from its crater's centre, in crater radii: Sedan's farthest impact craters, 2,140 m from
+ * ground zero (Nordyke and Williamson 1965, section 6.2) over its 185.3 m apparent radius. Fitted to Sedan.
+ */
+export const THROW_REACH = 2140 / 185.3;
 
 /**
  * The blocks of `smallest` m and up that the crater `crater` throws from `ground`: the ground's ejected share of the
@@ -88,6 +112,9 @@ export function ejectaBlocks(
     alpha = options.massExponent ?? 0.4,
     smallest = options.smallest ?? 1,
     limit = options.limit ?? 200000,
+    coherent = options.coherent ?? COHERENT_SHARE,
+    beta = options.coherentExponent ?? COHERENT_EXPONENT,
+    reach = options.reach ?? THROW_REACH,
     seed = options.seed ?? 1,
     R = crater?.radius;
   if (!(R >= 0 && Number.isFinite(R) && crater.volume >= 0))
@@ -97,6 +124,9 @@ export function ejectaBlocks(
     ['smallest', smallest > 0 && Number.isFinite(smallest), smallest],
     ['largest', largest > 0 && Number.isFinite(largest), largest],
     ['massExponent', alpha >= 0.1 && alpha <= 1, alpha],
+    ['coherent', coherent >= 0 && coherent <= 1, coherent],
+    ['coherentExponent', beta >= 0 && beta <= 6, beta],
+    ['reach', reach > 1 && Number.isFinite(reach), reach],
     ['density', density > 0 && Number.isFinite(density), density],
     ['limit', Number.isInteger(limit) && limit >= 1 && limit <= 1000000, limit],
     ['seed', Number.isInteger(seed) && seed >= 0 && seed <= 0xffffffff, seed],
@@ -104,11 +134,16 @@ export function ejectaBlocks(
   ] as const)
     if (!ok)
       throw craterError(
-        `ejectaBlocks ${name} is out of range (got ${value}): smallest and largest above 0 m, massExponent 0.1 to 1, density and gravity above 0, limit a whole number 1 to 1,000,000, seed a whole number 0 to 2^32 - 1.`,
+        `ejectaBlocks ${name} is out of range (got ${value}): smallest and largest above 0 m, massExponent 0.1 to 1, coherent 0 to 1, coherentExponent 0 to 6, reach above 1, density and gravity above 0, limit a whole number 1 to 1,000,000, seed a whole number 0 to 2^32 - 1.`,
       );
   if (R === 0 || crater.volume === 0 || smallest >= largest) return [];
+  // The coherent blocks: dN/dl = K (3 - alpha) l^(alpha - 4) thinned by coherent (l / B)^beta, so l^(e - 1), e = alpha - 3
+  // + beta, between the smallest and the largest.
   const ejected = (ground.ejected ?? 0.6) * crater.volume * ground.density,
-    count = Math.round(blockCount(ejected, alpha, density, smallest, largest));
+    e = alpha - 3 + beta,
+    scale = (6 * ejected * alpha * coherent) / (Math.PI * density * pow(largest, alpha + beta)),
+    flat = Math.abs(e) < 1e-9,
+    count = Math.round(scale * (flat ? ln(largest / smallest) : (pow(largest, e) - pow(smallest, e)) / e));
   if (count > limit)
     throw craterError(
       `This crater throws ${count} blocks of ${smallest} m and up, past the limit of ${limit}; raise smallest or limit.`,
@@ -116,21 +151,28 @@ export function ejectaBlocks(
   const random = new RandomStream(seed, 0x45415236),
     rim = (ground.launch ?? 0.78) * Math.sqrt(gravity * R),
     mu = ground.mu,
-    a = pow(smallest, alpha - 3),
-    b = pow(largest, alpha - 3),
+    a = flat ? ln(smallest) : pow(smallest, e),
+    b = flat ? ln(largest) : pow(largest, e),
     blocks: EjectaBlock[] = [];
   for (let i = 0; i < count; i++) {
     // The size by the inverse of the number above it, between smallest and largest.
-    const diameter = pow(a - random.uniform(0, i, 0) * (a - b), 1 / (alpha - 3)),
-      // The share of the ejecta faster: (0, 1], 1 at the rim; the speed from it, held to spallation's v_rim B / l.
+    const draw = a - random.uniform(0, i, 0) * (a - b),
+      diameter = flat ? exp(draw) : pow(draw, 1 / e),
+      // The share of the ejecta faster: (0, 1], 1 at the rim; the speed from it, held to spallation's v_rim B / l and to
+      // the reach (at 45 degrees on the flat a block leaving at v from x lands at x + v^2 / g).
       share = 1 - random.uniform(0, i, 1),
-      speed = Math.min(rim * pow(share, -1 / (3 * mu)), (rim * largest) / diameter);
+      from = R * pow(share, 1 / 3),
+      speed = Math.min(
+        rim * pow(share, -1 / (3 * mu)),
+        (rim * largest) / diameter,
+        Math.sqrt(gravity * Math.max(0, reach * R - from)),
+      );
     blocks.push({
       diameter,
       mass: (density * Math.PI * diameter * diameter * diameter) / 6,
       speed,
       azimuth: 2 * Math.PI * random.uniform(0, i, 2),
-      from: R * pow(share, 1 / 3),
+      from,
     });
   }
   return blocks;

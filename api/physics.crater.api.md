@@ -14,6 +14,10 @@ export interface BlockLanding {
     readonly angle: number;
 }
 
+export const COHERENT_EXPONENT = 2.4;
+
+export const COHERENT_SHARE = 0.152;
+
 export const CRATER_GROUNDS: Readonly<Record<'drySand' | 'drySoil' | 'wetSoil' | 'softRock' | 'wetSoftRock' | 'hardRock' | 'ice', CraterGround>>;
 
 export const CRATER_LAYOUT = 1;
@@ -116,6 +120,9 @@ export interface EjectaBlockOptions {
     readonly largest?: number;
     readonly massExponent?: number;
     readonly density?: number;
+    readonly coherent?: number;
+    readonly coherentExponent?: number;
+    readonly reach?: number;
     readonly limit?: number;
     readonly seed?: number;
     readonly gravity?: number;
@@ -146,6 +153,22 @@ export interface ImpactGround {
     readonly kd: number;
 }
 
+export const LOW_SPEED_GROUNDS: Readonly<Record<'drySand' | 'wetClay', LowSpeedGround>>;
+
+export interface LowSpeedCrater {
+    readonly radius: number;
+    readonly depth: number;
+    readonly volume: number;
+    readonly formation: number;
+}
+
+export interface LowSpeedGround {
+    readonly density: number;
+    readonly repose: number;
+}
+
+export const THROW_REACH: number;
+
 export function blockLanding(block: EjectaBlock, centre: readonly [number, number], height: (x: number, z: number) => number, gravity?: number, horizon?: number): BlockLanding;
 
 export function checkGround(ground: CraterGround): void;
@@ -159,6 +182,8 @@ export function craterSize(energy: number, depth: number, ground: CraterGround, 
 export function ejectaBlocks(crater: CraterSize, ground: CraterGround, options?: EjectaBlockOptions): EjectaBlock[];
 
 export function impactCrater(mass: number, speed: number, angle: number, ground: ImpactGround, density?: number, gravity?: number): ImpactCrater;
+
+export function lowSpeedCrater(diameter: number, density: number, speed: number, angle: number, ground: LowSpeedGround, gravity?: number): LowSpeedCrater;
 
 // Not exported from this entry, but used by the exports above:
 
