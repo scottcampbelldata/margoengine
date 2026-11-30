@@ -18,7 +18,7 @@
 //   each a double sum over y_B^i (i = 1, 2) and (T / (h_eff - T))^k (k = 0, 1, 2), its coefficients each a + b (a ratio of
 //   the hull's particulars), h_eff the depth less the mean sinkage. y_B = (B / 2) (1 / y_starboard - 1 / y_port), signed
 //   so its square term reads y_B |y_B| as the paper's note on page 9 asks.
-import { pow, sin } from '@margoengine/math/pinned';
+import { exp, ln, pow, sin } from '@margoengine/math/pinned';
 import { shipError } from './errors.js';
 import { atan2 } from './propeller.js';
 import { SEA_WATER_VISCOSITY } from './resistance.js';
@@ -112,6 +112,45 @@ export function bankInRange(hull: BankHull, depth: number): boolean {
   );
 }
 
+/**
+ * The hull the propeller's regression is evaluated on: the nearest, in log L/B and log B/T, to `hull` inside its range
+ * (page 9: 6.0 to 7.3, 2.6 to 3.0, L/T 17.8 to 21.5, C_B 0.56 to 0.84), as its ratios. The regression is a polynomial
+ * in the ratios fitted inside that range, and outside it reverses: at KVLCC2's L/B 5.5 a propeller at bollard pull pushed
+ * the stern off the bank and the bow onto it, where every tested hull's stern is drawn in. Held at the range's edge it
+ * keeps the measured direction and the size of the nearest fitted hull's effect.
+ */
+function heldRatios(L: number, B: number, T: number, CB: number): Record<Row[2], number> {
+  const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v)),
+    lb = [ln(6), ln(7.3)] as const,
+    bt = [ln(2.6), ln(3)] as const,
+    lt = [ln(17.8), ln(21.5)] as const;
+  let a = clamp(ln(L / B), lb[0], lb[1]),
+    b = clamp(ln(B / T), bt[0], bt[1]);
+  // Then L/T = (L/B)(B/T) into its range: the shortfall shared between the two, what one cannot take going to the other.
+  const short = clamp(a + b, lt[0], lt[1]) - (a + b);
+  if (short !== 0) {
+    const a1 = clamp(a + short / 2, lb[0], lb[1]);
+    b = clamp(b + short - (a1 - a), bt[0], bt[1]);
+    a = a1;
+  }
+  const cb = clamp(CB, 0.56, 0.84),
+    LB = exp(a),
+    BT = exp(b),
+    LT = LB * BT;
+  return {
+    invCB: 1 / cb,
+    CBLT: cb * LT,
+    LT,
+    BT,
+    TL: 1 / LT,
+    BL: 1 / LB,
+    TB: 1 / BT,
+    LB,
+    CBTL: cb / LT,
+    CBTB: cb / BT,
+  };
+}
+
 /** Σ c_ik y_B^i x^k over i = 1, 2 (y_B then y_B |y_B|) and k = 0, 1, 2, with the coefficients from `rows` at `offset`. */
 function sum(rows: readonly Row[], offset: number, ratios: Record<Row[2], number>, yB: number, x: number): number {
   let total = 0;
@@ -163,18 +202,7 @@ export function bankLoads(
     throw shipError(
       `The water under a ship beside a bank is deeper than its draught and sinkage (got ${depth} m for ${T} m and ${sinkage} m); pass the depth.`,
     );
-  const ratios: Record<Row[2], number> = {
-      invCB: 1 / CB,
-      CBLT: (CB * L) / T,
-      LT: L / T,
-      BT: B / T,
-      TL: T / L,
-      BL: B / L,
-      TB: T / B,
-      LB: L / B,
-      CBTL: (CB * T) / L,
-      CBTB: (CB * T) / B,
-    },
+  const ratios = heldRatios(L, B, T, CB),
     x = Number.isFinite(depth) ? T / (depth - sinkage - T) : 0,
     // Going astern neither part reaches: the hull's part is left out.
     speed = u > 0 ? u : 0,

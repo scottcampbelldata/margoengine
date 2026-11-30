@@ -1031,6 +1031,23 @@ test("a bank alongside draws a ship in and turns its bow away, and pushes it off
   // The propeller ahead adds its own part (Vantorre et al.'s), which grows with its thrust; astern the hull's part is left out.
   assert.notEqual(at(C, 1.5, 0.3, 20).Y, s.Y);
   assert.equal(bankLoads(C, 0.3, 1.5 * C.draught, -0.4, 0, 1000, 9.81).Y, 0);
+  // Its regression holds only for hulls like those tested (page 9: 6.0 < L/B < 7.3, 2.6 < B/T < 3.0, 17.8 < L/T < 21.5,
+  // 0.56 < C_B < 0.84): a hull outside, such as KVLCC2 (L/B 5.5), takes the nearest tested hull's, so at bollard pull the
+  // propeller draws it to the bank (section 4.5) with the force on the hull, where the polynomial run outside put it 32
+  // ship lengths ahead of the bow and turned her onto the bank.
+  const kvlcc2 = { length: 320, beam: 58, draught: 20.8, block: 0.81, diameter: 9.86 };
+  for (const ratio of [1.2, 1.5]) {
+    const own = bankLoads(kvlcc2, 0.5, ratio * kvlcc2.draught, 0, 2e6, 1025, 9.81),
+      tested = at(C, ratio, 0.5, 20, 0);
+    assert.ok(
+      !own.inRange && own.Y > 0 && Math.abs(own.N / (own.Y * kvlcc2.length)) < 0.5 && tested.Y > 0 && tested.N < 0,
+      `KVLCC2 at bollard pull, h/T ${ratio}: ${own.Y} N at ${own.N / own.Y} m`,
+    );
+  }
+  // Just outside the range it is the hull at its edge: L/B 5.99 gives what L/B 6.0 gives.
+  const edge = (lb) =>
+    bankLoads({ length: 4, beam: 4 / lb, draught: 4 / lb / 3, block: 0.7, diameter: 0.12 }, 0.5, 2 / lb, 0, 20, 1000, 9.81);
+  assert.ok(Math.abs(edge(5.99).Y / edge(6.0).Y - 1) < 0.01 && Math.abs(edge(5.99).N / edge(6.0).N - 1) < 0.01);
   // The boundary layer (Lataire's delta_BLI) eats into the aft attraction at model scale in a thin under-keel gap; at full
   // scale (x 50) the same h/T keeps more of it.
   const model = at(D, 1.07, 0.78),
