@@ -459,6 +459,11 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   damping times its measured heave squared (0.5 %; the stepped damping is the kernel's to w dt), and its waves' load
   averages to zero (2 % of its swing; the drift force is second order). Heave alone in the test: a free sphere drifts down
   the swell and pitches with almost no damping, so it never reaches a steady swing to judge.
+- **Point 1, the high-fidelity tier (2026-11-29, Claude laptop):** first piece landed. `SpectralSea` `order: 2` (default
+  1, the fast linear tier) adds the second-order bound waves of every pair of waves up to 2.5 f_p (Sharma and Dean 1981,
+  Dalzell 1999), refused past 2048 paired waves or an Ursell number of 40; `tests/sea-order2.test.js` holds it to
+  Stokes's harmonic over a bottom, Longuet-Higgins's deep pairs, Longuet-Higgins and Stewart's set-down and Rayleigh's
+  standing wave. Open: the crest check against the CDIP buoy (closes point 2) and the choppy horizontal query.
 - **Point 7, directable for film (2026-11-29, Claude laptop):** met. A seed picks the sea, `waveHit` of the loads places
   a NewWave, and `SpectralSea` `look` (or `setLook` live) steers the look: `steepness` scales every height at its length
   and `swell` mixes a share of the variance into a long-crested JONSWAP band (cos^(2s) spread), the height kept and every

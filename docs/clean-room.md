@@ -13749,6 +13749,26 @@ exercise the same public bake as imported and procedural hulls.
   in 1 - e^(-x)). The 1 mm floor of water that holds waves: J. McCowan, "On the highest wave of permanent type",
   Philosophical Magazine 38(233), 351-358, 1894, https://doi.org/10.1080/14786449408620643 (a wave is at most 0.78 of the
   depth high). `oneLessExp` is the Taylor series of 1 - e^(-u) in Horner form, own construction.
+- The second-order tier (2026-11-29, P10 point 1, `SpectralSea` `order: 2`, `tests/sea-order2.test.js`): the kernels are
+  J. N. Sharma and R. G. Dean, "Second-order directional seas and associated wave forces", Society of Petroleum Engineers
+  Journal 21(1), 129-140, 1981, https://doi.org/10.2118/8584-PA, in the form of J. F. Dalzell, "A note on finite depth
+  second-order wave-wave interactions", Applied Ocean Research 21(3), 105-111, 1999,
+  https://doi.org/10.1016/S0141-1187(99)00008-5, as set out (with the self-interaction rule and the 2.5 f_p cut) in the
+  appendix of T. A. A. Adcock, P. H. Taylor and S. Draper, "The second order contribution to wave crest amplitude: random
+  simulations and NewWave", Proc. 25th ISOPE, 2015 (open copy https://users.ox.ac.uk/~spet1235/2015-TPC-0515%20Adcock.pdf;
+  downloaded, read and deleted). G. Z. Forristall, "Wave crest distributions: observations and second-order theory", J.
+  Phys. Oceanogr. 30, 1931-1943, 2000 (as Adcock et al. quote it: truncation at 4 to 5 f_p) and P. A. E. M. Janssen, "On
+  some consequences of the canonical transformation in the Hamiltonian theory of water waves", J. Fluid Mech. 637, 1-44,
+  2009 (the tail's cancellation) for the cut. The validity bound is the Ursell number H L^2 / d^3 of 40 of T. S. Hedges,
+  "Regions of validity of analytical wave theories", Proc. ICE Water Maritime and Energy 112, 111-114, 1995 (as secondary
+  sources give it). The test's closed forms: G. G. Stokes, "On the theory of oscillatory waves", Trans. Camb. Phil. Soc. 8,
+  1847 (the second harmonic over a bottom); M. S. Longuet-Higgins, "The effect of non-linearities on statistical
+  distributions in the theory of sea waves", J. Fluid Mech. 17, 459-480, 1963, and M. A. Tayfun, "Narrow-band nonlinear sea
+  waves", J. Geophys. Res. 85(C3), 1548-1552, 1980 (deep collinear pairs); M. S. Longuet-Higgins and R. W. Stewart, "Radiation
+  stress and mass transport in gravity waves, with application to 'surf beats'", J. Fluid Mech. 13, 481-504, 1962 (the
+  set-down); Lord Rayleigh, "Deep water waves, progressive or stationary, to the third order of approximation", Proc. R.
+  Soc. A 91, 345-353, 1915 (the standing wave). The pair sum by products of each wave's cos and sin, the pair table and the
+  Richardson limits of the test are own construction.
 - The look for film (2026-11-29, P10 point 7, `SpectralSea` `look` and `setLook`, `tests/sea-look.test.js`): the limiting
   average steepness S_p = 2 pi Hs / (g Tp^2) of 1/15 at Tp 8 s or less, 1/25 at 15 s or more and linear between is DNV,
   "Recommended practice DNV-RP-C205: Environmental conditions and environmental loads", Det Norske Veritas, 2010 and

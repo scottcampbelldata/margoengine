@@ -4408,6 +4408,32 @@ console.log(significantHeight(spectrum).toFixed(1)); // 2.6 (m)
 console.log(sea.waveCount > 2000); // true: from 90 m waves to centimetre ripples
 ```
 
+**Second order: crests that stand higher.** `order: 2` (default 1, the fast linear tier) adds the bound waves each pair of
+the sea's waves drives at second order (Sharma and Dean 1981, in Dalzell's 1999 form, any depth and directions), among the
+waves up to 2.5 times the peak frequency (`sea.boundCount` of them), so crests stand higher and sharper and troughs flatter.
+It gives one wave Stokes's second harmonic and two waves the closed forms of Longuet-Higgins (1963), Longuet-Higgins and
+Stewart's set-down (1962) and Rayleigh's standing wave (`tests/sea-order2.test.js`). It adds to the height, the normal and
+the surface's cut of `pressure`; the water's velocity and dynamic pressure stay first order, and `waveComponents` gives the
+linear waves. Each sample costs a pair sum, about n^2 / 2 for the n paired waves; more than 2048 of them, or water too
+shallow for Stokes theory (an Ursell number Hs Lp^2 / D^3 of 40 or more, Hedges 1995), throws a coded `MargoError`.
+
+```ts
+import {SpectralSea} from 'margoengine/physics/sea';
+import {jonswap} from 'margoengine/physics/waves';
+
+const spectrum = {
+  frequencies: Float64Array.from({length: 34}, (_, i) => 0.04 * 25 ** (i / 33)),
+  directions: Float64Array.from({length: 24}, (_, j) => (2 * Math.PI * j) / 24),
+  energy: new Float64Array(34 * 24),
+  depth: Infinity,
+  density: 1025,
+};
+jonswap({height: 4, period: 9, direction: 0}, spectrum);
+const sea = new SpectralSea({waves: spectrum, order: 2});
+console.log(sea.order, sea.boundCount > 0); // 2 true
+console.log(sea.sample(0, 0, 12).height); // m, the bound waves included
+```
+
 **The look for film: steepness and swell.** `look: {steepness?, swell?}` (or `sea.setLook(look)` live) reshapes the
 spectrum the sea sums and keeps it a sea that can be. `steepness` (default 1, 0 or more) multiplies every wave's height at
 its own length. `swell: {share, period, direction, spread?, peakedness?}` moves `share` (0 to 1) of the sea's variance into

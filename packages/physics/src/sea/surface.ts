@@ -72,6 +72,22 @@ const FARTHEST = 1e9,
 const WAVE_DEPTH = 1e-3;
 /** The random-number stream of the waves' phases (an id of its own among the world's streams). */
 const PHASE_STREAM = 0x5ea02;
+/**
+ * Order 2: waves interact up to this many times the peak frequency; at most this many of them (a pair table of 2.1
+ * million pairs, 34 MB); and the Ursell number Hs Lp^2 / D^3 below which Stokes theory holds (Hedges 1995).
+ */
+const BOUND_CUT = 2.5,
+  MAX_BOUND = 2048,
+  URSELL_LIMIT = 40;
+
+/** tanh(x) for x >= 0 with pinned exp (1 at and beyond 20, where it is 1 to double precision). */
+const tanhOf = (x: number): number => (x < 20 ? oneLessExp(2 * x) / (1 + exp(-2 * x)) : 1);
+/** 1 / sinh(x)^2 for x > 0: 4 e^(-2x) / (1 - e^(-2x))^2, keeping its digits for small x. */
+const inverseSinh2 = (x: number): number => {
+  const e = exp(-2 * x),
+    q = oneLessExp(2 * x);
+  return (4 * e) / (q * q);
+};
 
 // The debug view's colours: crests and troughs as the wake's (WakeSolver.debugRender), the surface velocity in orange.
 const CREST = [0.4, 0.9, 1, 1] as const,
@@ -126,6 +142,16 @@ export interface SpectralSeaOptions {
   patches?: readonly SeaPatch[];
   /** How the sea looks: its steepness and a swell mixed in (default the spectrum as it is). See {@link SeaLook}. */
   look?: SeaLook;
+  /**
+   * The order of the waves: 1, the fast tier, sums linear waves (crests and troughs alike); 2, the high-fidelity tier,
+   * adds the bound waves every pair of the sea's waves up to 2.5 times its peak frequency drives at second order
+   * (Sharma and Dean 1981 in Dalzell's 1999 form, finite depth and any directions), so crests stand higher and sharper and
+   * troughs flatter, as measured seas' do. Order 2 adds to the height, slope (normal) and the surface's cut of the
+   * pressure; the water's velocity and dynamic pressure stay first order. It costs a pair sum per sample (about n^2 / 2
+   * for the n waves below the cut) and is refused for more than 2048 waves below the cut or a sea whose Ursell number
+   * Hs Lp^2 / D^3 is 40 or more (shallow water, where Stokes theory gives way to cnoidal waves: Hedges 1995). Default 1.
+   */
+  order?: 1 | 2;
 }
 
 /**
@@ -259,7 +285,7 @@ export class SpectralSea implements SeaSurface {
   private count = 0;
   // Scratch of refresh: each direction's draw and the bin's waves in their seeded order.
   private lots = new Float64Array(0);
-  private order = new Int32Array(0);
+  private ranks = new Int32Array(0);
   private depth = Infinity;
   private waterDensity = 0;
   private readonly flow: FlowSample = { velocity: [0, 0, 0], density: 0, temperature: 0 };
@@ -267,6 +293,15 @@ export class SpectralSea implements SeaSurface {
   // The look (checked and copied) and the energies it shapes the spectrum into.
   private seaLook?: SeaLook;
   private looked = new Float64Array(0);
+  // Order 2: the first `bound` waves (those up to 2.5 f_p) interact; `pairs` holds, for i <= j in row order, the sum and
+  // difference coefficients a_i a_j B+ and a_i a_j B- (halved and 0 on the diagonal), and cosAt / sinAt each wave's
+  // cos and sin at the point being sampled.
+  private readonly waveOrder: 1 | 2;
+  private bound = 0;
+  private pairs = new Float64Array(0);
+  private cosAt = new Float64Array(0);
+  private sinAt = new Float64Array(0);
+  private readonly second = [0, 0, 0];
   // The latest time the sea was asked about: the debug view's default time.
   private latest = 0;
   private readonly local = {
@@ -291,7 +326,11 @@ export class SpectralSea implements SeaSurface {
       surfaceTension = 0,
       patches = [],
       look,
+      order = 1,
     } = options ?? ({} as never);
+    if (order !== 1 && order !== 2)
+      throw seaError(`A sea's order is 1 (linear waves) or 2 (with their bound waves) (got ${order}); pass one.`);
+    this.waveOrder = order;
     if (!waves || typeof waves !== 'object')
       throw seaError('A sea needs its waves: pass a WaveSpectrumField or a spectrum as `waves`.');
     if (!(gravity > 0 && Number.isFinite(gravity)))
@@ -357,8 +396,24 @@ export class SpectralSea implements SeaSurface {
     let h = 0;
     for (let n = 0; n < this.count; n++)
       h += this.amp[n]! * cos(turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!));
+    h += this.boundHeight(x, z, t, false);
     for (const patch of this.patches) h += patch.sample(x, z, this.local).height;
     return h;
+  }
+
+  /** An order-2 sea's bound waves at (x, z, t): their height (0 at order 1), and with `slope` their slopes in second. */
+  private boundHeight(x: number, z: number, t: number, slope: boolean): number {
+    if (this.bound === 0) {
+      this.second[0] = this.second[1] = this.second[2] = 0;
+      return 0;
+    }
+    for (let n = 0; n < this.bound; n++) {
+      const theta = turn(this.kx[n]! * x + this.kz[n]! * z - this.omega[n]! * t + this.phase[n]!);
+      this.cosAt[n] = cos(theta);
+      this.sinAt[n] = sin(theta);
+    }
+    this.boundAt(slope);
+    return this.second[0]!;
   }
 
   /**
@@ -387,7 +442,8 @@ export class SpectralSea implements SeaSurface {
     // of its own dynamic pressure at depths small next to its wavelengths.
     let local = 0;
     for (const patch of this.patches) local += patch.sample(x, z, this.local).height;
-    if (y >= h + local) return 0;
+    // An order-2 sea's bound waves move the surface (its cut of the pressure); their dynamic pressure is second order.
+    if (y >= h + this.boundHeight(x, z, t, false) + local) return 0;
     return this.waterDensity * this.g * (dynamic + local - y);
   }
 
@@ -413,6 +469,16 @@ export class SpectralSea implements SeaSurface {
       out[4 * i + 3] = phase - TWO_PI * Math.floor(phase / TWO_PI);
     }
     return n;
+  }
+
+  /** The order of the sea's waves: 1 linear, 2 with their bound waves. */
+  get order(): 1 | 2 {
+    return this.waveOrder;
+  }
+
+  /** How many of the sea's waves pair into bound waves (0 at order 1): those up to 2.5 times its peak frequency. */
+  get boundCount(): number {
+    return this.bound;
   }
 
   /** The sea's look (a checked copy), or undefined for the spectrum as it is. */
@@ -507,6 +573,150 @@ export class SpectralSea implements SeaSurface {
   }
 
   /**
+   * The frequency up to which an order-2 sea's waves interact, Hz: 2.5 times the peak of the energies it sums (Adcock,
+   * Taylor and Draper 2015: the crest is set by the waves about the peak, and the tail's pairs are largely cancelled at
+   * third order, Janssen 2009). Refuses, before the sea changes, more than MAX_BOUND waves below it (the pair table's
+   * size) and a sea whose Ursell number Hs Lp^2 / D^3 is 40 or more (Hedges 1995).
+   */
+  private boundCut(s: WaveSpectrumSample, shaped: ArrayLike<number>): number {
+    const { frequencies: fs, directions: ds } = s,
+      nf = fs.length,
+      nd = ds.length,
+      dtheta = TWO_PI / nd;
+    let best = 0,
+      fp = 0,
+      m0 = 0;
+    for (let i = 0; i < nf; i++) {
+      let e = 0;
+      for (let j = 0; j < nd; j++) e += shaped[i * nd + j]!;
+      m0 += e * (nf > 1 ? bandWidth(fs, i) : fs[i]!) * dtheta;
+      if (e > best) {
+        best = e;
+        fp = fs[i]!;
+      }
+    }
+    if (!(fp > 0) || !(s.depth >= WAVE_DEPTH)) return 0;
+    const cut = BOUND_CUT * fp;
+    let waves = 0;
+    for (let i = 0; i < nf && fs[i]! <= cut; i++)
+      for (let j = 0; j < nd; j++) if (shaped[i * nd + j]! > 0) waves++;
+    if (waves > MAX_BOUND)
+      throw seaError(
+        `An order-2 sea pairs its waves up to ${BOUND_CUT} times its peak frequency, at most ${MAX_BOUND} of them (got ${waves}); pass a coarser grid there, or order 1.`,
+      );
+    if (s.depth < Infinity) {
+      const lp = TWO_PI / wavenumber(fp, s.depth, this.g, 0),
+        ursell = (4 * Math.sqrt(m0) * lp * lp) / (s.depth * s.depth * s.depth);
+      if (!(ursell < URSELL_LIMIT))
+        throw seaError(
+          `An order-2 sea holds where Stokes theory does, an Ursell number Hs Lp^2 / D^3 under ${URSELL_LIMIT} (got ${ursell}); this water is too shallow for its waves, pass order 1.`,
+        );
+    }
+    return cut;
+  }
+
+  /** Fills the pair table of an order-2 sea from its waves (amplitudes included), with Dalzell's kernels. */
+  private pairKernels(): void {
+    const b = this.bound,
+      size = (b * (b + 1)) / 2;
+    if (this.pairs.length !== 2 * size) this.pairs = new Float64Array(2 * size);
+    if (this.cosAt.length !== b) {
+      this.cosAt = new Float64Array(b);
+      this.sinAt = new Float64Array(b);
+    }
+    const d = this.depth;
+    let p = 0;
+    for (let i = 0; i < b; i++)
+      for (let j = i; j < b; j++, p += 2) {
+        const aa = this.amp[i]! * this.amp[j]!;
+        if (i === j) {
+          // A wave with itself: half its sum kernel (the double sum counts the pair once), and no difference wave (its
+          // finite-depth limit is a mean level, ambiguous for one wave: Dalzell 1999; Adcock et al. 2015 set it to 0).
+          this.pairs[p] = 0.5 * aa * this.kernel(i, j, 1);
+          this.pairs[p + 1] = 0;
+        } else {
+          this.pairs[p] = aa * this.kernel(i, j, 1);
+          this.pairs[p + 1] = aa * this.kernel(i, j, -1);
+        }
+      }
+  }
+
+  /**
+   * The second-order kernel B+ (sign 1) or B- (sign -1) of waves i and j, rad/m: the bound wave of the pair at the sum or
+   * difference of their phases is a_i a_j B (Sharma and Dean 1981, in J. F. Dalzell's form, "A note on finite depth
+   * second-order wave-wave interactions", Applied Ocean Research 21, 1999, as Adcock, Taylor and Draper 2015 set it out):
+   *   B = (w_i^2 + w_j^2) / (2 g) -+ beta gamma / delta + (w_i +- w_j) zeta / (2 g delta), with
+   *   beta = w_i w_j / (2 g) (1 -+ cos(theta_i - theta_j) / (tanh(k_i D) tanh(k_j D))),
+   *   gamma, delta = (w_i +- w_j)^2 +- g |k_i +- k_j| tanh(|k_i +- k_j| D),
+   *   zeta = w_i^3 / sinh^2(k_i D) +- w_j^3 / sinh^2(k_j D).
+   * With one wave it gives Stokes's second harmonic, k (3 - tanh^2) / (2 tanh^3); two deep collinear waves give
+   * (k_i + k_j) / 2 and -|k_i - k_j| / 2 (tests/sea-order2.test.js).
+   */
+  private kernel(i: number, j: number, sign: 1 | -1): number {
+    const g = this.g,
+      d = this.depth,
+      deep = !(d < Infinity),
+      wi = this.omega[i]!,
+      wj = this.omega[j]!,
+      ki = this.k[i]!,
+      kj = this.k[j]!,
+      vx = this.kx[i]! + sign * this.kx[j]!,
+      vz = this.kz[i]! + sign * this.kz[j]!,
+      kv = Math.sqrt(vx * vx + vz * vz),
+      w = wi + sign * wj,
+      along = (this.kx[i]! * this.kx[j]! + this.kz[i]! * this.kz[j]!) / (ki * kj),
+      beta = ((wi * wj) / (2 * g)) * (1 - (sign * along) / (deep ? 1 : tanhOf(ki * d) * tanhOf(kj * d))),
+      tv = deep ? 1 : tanhOf(kv * d),
+      gamma = w * w + g * kv * tv,
+      delta = w * w - g * kv * tv,
+      zeta = deep ? 0 : (wi * wi * wi) * inverseSinh2(ki * d) + sign * (wj * wj * wj) * inverseSinh2(kj * d);
+    return (wi * wi + wj * wj) / (2 * g) - (sign * beta * gamma) / delta + (w * zeta) / (2 * g * delta);
+  }
+
+  /**
+   * The bound waves at the point whose waves' cos and sin are in cosAt / sinAt: the height into second[0] and, with
+   * `slope`, its x and z slopes into second[1] and second[2].
+   */
+  private boundAt(slope: boolean): void {
+    const b = this.bound,
+      c = this.cosAt,
+      sn = this.sinAt,
+      kx = this.kx,
+      kz = this.kz,
+      pairs = this.pairs;
+    let h = 0,
+      dx = 0,
+      dz = 0,
+      p = 0;
+    for (let i = 0; i < b; i++) {
+      const ci = c[i]!,
+        si = sn[i]!,
+        kxi = kx[i]!,
+        kzi = kz[i]!;
+      for (let j = i; j < b; j++, p += 2) {
+        const plus = pairs[p]!,
+          minus = pairs[p + 1]!,
+          cc = ci * c[j]!,
+          ss = si * sn[j]!;
+        // cos(a + b) = cc - ss and cos(a - b) = cc + ss.
+        h += plus * (cc - ss) + minus * (cc + ss);
+        if (slope) {
+          const sc = si * c[j]!,
+            cs = ci * sn[j]!,
+            // d/dx cos(a +- b) = -(kx_a +- kx_b) sin(a +- b), sin(a + b) = sc + cs, sin(a - b) = sc - cs.
+            sum = plus * (sc + cs),
+            difference = minus * (sc - cs);
+          dx -= sum * (kxi + kx[j]!) + difference * (kxi - kx[j]!);
+          dz -= sum * (kzi + kz[j]!) + difference * (kzi - kz[j]!);
+        }
+      }
+    }
+    this.second[0] = h;
+    this.second[1] = dx;
+    this.second[2] = dz;
+  }
+
+  /**
    * Reads the spectrum again (the wave solver moves it on with the world clock) and sets the waves' amplitudes from it. A
    * wave keeps its phase, so the sea changes smoothly as its spectrum grows or decays.
    * @throws MargoError (code 'state') for a spectrum whose energy does not match its frequencies and directions, whose
@@ -550,7 +760,8 @@ export class SpectralSea implements SeaSurface {
       throw seaError(`A spectrum's depth is at least 0 m, Infinity for deep water (got ${s.depth}).`);
     if (s.depth > 0 && !(Number.isFinite(s.density) && s.density > 0))
       throw seaError(`Water has a finite density above 0 (got ${s.density} kg/m^3); pass about 1025 for sea water.`);
-    const shaped = this.shape(s);
+    const shaped = this.shape(s),
+      cut = this.waveOrder === 2 ? this.boundCut(s, shaped) : 0;
     this.spectrum = s;
     this.depth = s.depth;
     this.waterDensity = s.depth > 0 ? s.density : 0;
@@ -562,8 +773,9 @@ export class SpectralSea implements SeaSurface {
       capillarity = this.tension > 0 && this.waterDensity > 0 ? this.tension / this.waterDensity : 0,
       random = new Uint32Array(4),
       lots = this.lots.length >= nd ? this.lots : (this.lots = new Float64Array(nd)),
-      order = this.order.length >= nd ? this.order : (this.order = new Int32Array(nd));
-    let n = 0;
+      order = this.ranks.length >= nd ? this.ranks : (this.ranks = new Int32Array(nd));
+    let n = 0,
+      bound = 0;
     for (let i = 0; i < nf; i++) {
       const fi = fs[i]!,
         df = nf > 1 ? bandWidth(fs, i) : fi;
@@ -600,8 +812,12 @@ export class SpectralSea implements SeaSurface {
         this.phase[n] = (TWO_PI * random[0]!) / 4294967296;
         n++;
       }
+      // The bins run up in frequency, so the waves of the bins up to the cut come first.
+      if (fi <= cut) bound = n;
     }
     this.count = n;
+    this.bound = bound;
+    if (bound > 0) this.pairKernels();
     return this;
   }
 
@@ -646,6 +862,9 @@ export class SpectralSea implements SeaSurface {
       w += l.velocity[1];
       uz += l.velocity[2];
     }
+    h += this.boundHeight(x, z, t, true);
+    dx += this.second[1]!;
+    dz += this.second[2]!;
     const length = Math.sqrt(dx * dx + 1 + dz * dz);
     s.height = h;
     s.normal[0] = -dx / length;
