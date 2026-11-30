@@ -857,6 +857,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   passed), where before the fix it failed every time. That failure's pixels were not recorded; the check now prints how
   many differ, by how much and where. Not traced: whether a second thing still comes between the clear and the draw in
   some runs (a texture view copy, a resolve, another command buffer) or it is something else.
+- **Not reproduced since (2026-11-30, lane D, Firefox 161, main 6861dcc22a):** 17 of 17 runs of the script passed with
+  no restored pixel different: 4 right after the bricks script, 8 after the sciviz and bricks scripts in the order
+  `test:browser` runs them, and 5 while the timber-valley page drew 3,362 frames at 3840 x 2160 in Edge beside them.
+  A trace of every WebGL2 call of `--only=replace-quiver` on the layer shows the restored first frame filling its
+  storage data textures, then binding its multisampled target, clearing and drawing with no call between, in the
+  order of the original's last frame. If it fails again, keep the printed pixels and box and trace that run's calls.
 - **Rest of the step:** the other eight scripts of `sciviz test:browser` pass on Firefox 161, one at a time.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
