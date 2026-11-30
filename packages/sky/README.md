@@ -453,7 +453,7 @@ over the empty sky.
 | `type` | none | `'cumulus'`, `'stratus'` or `'storm'` forces that type's base, tops and density whatever the `weather` says (with no weather its `cloud` is 0.5); `'hurricane'` is the hurricane deck, 500 to 15,000 m, drawing the default storm at the origin; `'scud'` is ragged low cloud under a rain deck (below); `cloudLayerFor(weather, out, type)` gives the same layer |
 | `above` | none | the layer over this one (scud under a rain deck): linked light, one sky deck and environment map, air bands and draw order (below); this layer's tops must be at or below its base (`RangeError`) |
 | `shear` | 0 (1.5 x thickness for scud) | metres the tops lead the base along the wind, so the shapes lean downwind as wind shear tilts real cloud (-20,000 to 20,000); live |
-| `rain` | none | rain shafts hanging from the base, `{cells, steps?, streaks?}`: at most 8 cells `{x, z, radius, rate, velocity?, reach?}` (rate in mm/h at the base, 0 to 300), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
+| `rain` | none | rain or snow shafts hanging from the base, `{cells, steps?, streaks?, precipitation?, snowVisibility?}` (`precipitation` 'rain' or 'snow', default 'rain'; `snowVisibility` 50 to 20,000 m at 1 mm/h, default 800): at most 8 cells `{x, z, radius, rate, velocity?, reach?}` (rate in mm/h at the base, 0 to 300), `steps` 4 to 128 (16; they grow with distance from the camera, so raise it when small cells far off look noisy), `streaks` 0 to 1 (0.6); loads by `import()` on first use (below); live |
 | `hurricane` | none | a `Hurricane` (or its options) shaping the layer: eye, eyewall, moat, bands, shield and canopy, turning and moving with the storm (below); `coverage` then scales its cover, and the weather drive leaves the layer's coverage, density and drift to it |
 | `coverage` | 0.5 | share of the sky covered, 0 to 1; 0 draws nothing |
 | `bottom`, `top` | 1500, 4000 | the layer's base and tops in metres above the ground (100 to 20,000) |
@@ -649,6 +649,41 @@ Sources: J. S. Marshall and W. McK. Palmer, "The distribution of raindrops with 
 https://doi.org/10.1175/1520-0469(1948)005%3C0165:TDORWS%3E2.0.CO;2 (drop sizes and the extinction they give); D.
 Atlas, R. C. Srivastava and R. S. Sekhon, "Doppler radar characteristics of precipitation at vertical incidence", Rev.
 Geophys. Space Phys. 11(1), 1 to 35, 1973, https://doi.org/10.1029/RG011i001p00001 (fall speed of a drop).
+
+#### Snow squalls: `precipitation: 'snow'`
+
+With `precipitation: 'snow'` the cells drop snow instead: a lake-effect squall's curtain. Snow falls at the 1.0 m/s of
+the mean 4.2 mm aggregate (Locatelli and Hobbs 1974, V = 0.8 D^0.16, as `snowflakeFallSpeed`), so a cell standing still
+in a gale trails its curtain about nine times as far downwind as rain, nearly flat; a cell that rides the wind
+(`velocity` equal to it) hangs its curtain upright as it passes, as squall cells do. Snow is far thicker than rain of
+the same melted rate: its extinction is Koschmieder's 3.912 / visibility at a visibility of `snowVisibility` metres at 1
+mm/h, inversely as the rate (both are linear in the number of flakes for one size spectrum; Rasmussen et al. 1999). The
+default 800 m puts 2 mm/h at 400 m, the quarter mile of a heavy-snow report. `cloudShaftExtinction(options, rate)` is the
+CPU twin of the extinction.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {VolumetricClouds, cloudShaftExtinction} from 'margoengine/sky/volumetric-clouds';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+// A low overcast in a 22 m/s north-west gale with two snow squalls riding the wind.
+const options = {
+  coverage: 0.97, bottom: 420, top: 2400, density: 0.045, wind: [15.6, -15.6] as [number, number],
+  rain: {precipitation: 'snow' as const, streaks: 0.7, cells: [
+    {x: 0, z: -1500, radius: 250, rate: 3, velocity: [15.6, -15.6] as [number, number]},
+    {x: 1200, z: -3500, radius: 400, rate: 2.5, velocity: [15.6, -15.6] as [number, number]},
+  ]},
+};
+const deck = VolumetricClouds.attach(engine, options);
+await deck.ready;
+console.log(Math.round(3.912 / cloudShaftExtinction(options, 2))); // 400
+```
+
+Sources: A. L. Locatelli and P. V. Hobbs, "Fall speeds and masses of solid precipitation particles", J. Geophys. Res.
+79(15), 2185 to 2197, 1974, https://doi.org/10.1029/JC079i015p02185; R. M. Rasmussen, J. Vivekanandan, J. Cole, B. Myers
+and C. Masters, "The Estimation of Snowfall Rate Using Visibility", J. Appl. Meteorol. 38(10), 1542 to 1563, 1999,
+https://doi.org/10.1175/1520-0450(1999)038%3C1542:TEOSRU%3E2.0.CO;2; H. Koschmieder, "Theorie der horizontalen
+Sichtweite", Beitr. Phys. freien Atmos. 12, 33 to 53, 1924; Office of the Federal Coordinator for Meteorology, Federal
+Meteorological Handbook No. 1, Surface Weather Observations and Reports, FCM-H1-2019 (snow intensity by visibility).
 
 ### Hurricanes: the eye, the eyewall and the rain bands
 

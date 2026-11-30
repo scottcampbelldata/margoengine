@@ -68,6 +68,8 @@ interface CloudRain {
     cells: readonly CloudRainCell[];
     steps?: number;
     streaks?: number;
+    precipitation?: 'rain' | 'snow';
+    snowVisibility?: number;
 }
 
 interface CloudRainCell {

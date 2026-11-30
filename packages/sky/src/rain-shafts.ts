@@ -11,7 +11,9 @@
 // carried down the fall line breaks the shaft into curtains (`streaks`, 0 for an even shaft). Extinction is that of
 // Marshall and Palmer's drops, N(D) = N0 exp(-L D) with N0 = 8000 per m^3 per mm and L = 4.1 R^-0.21 per mm, at the
 // geometric-optics extinction efficiency 2: sigma = 2 (pi / 4) N0 2 / L^3 = pi N0 / L^3 (D in mm, 1e-6 m^2 per mm^2) =
-// 3.647e-4 R^0.63 per metre (R in mm/h). The
+// 3.647e-4 R^0.63 per metre (R in mm/h); a snow shaft (`precipitation: 'snow'`) takes 3.912 R / `snowVisibility`
+// and the 1.0 m/s fall of the mean aggregate instead (`cloudShaftExtinction`, CLOUD_SNOW_FALL). The law's k and p ride
+// in cells 1 and 2's spare floats. The
 // drops scatter the light round them isotropically, as the layer's mist does: the ground's (the sky light's lower half
 // and the ground lights at the drop's own place and height) and the deck's, plus the sun and moon through the deck.
 // The steps grow with distance (cloudStepPower, the cloud march's spacing) from a second step of a quarter of the
@@ -67,7 +69,7 @@ fn cloudRain(d:vec3f,far:f32,jitter:f32)->vec4f {
    let fibre=smoothstep(0.35,0.65,textureSampleLevel(erosionNoise,noiseSampler,vec3f(s.x,s.y,0.5),0.0).r);
    rate*=mix(1.0,2.0*fibre,streaks);
   }
-  let sigma=3.647e-4*pow(rate,0.63);let step=exp(-sigma*dt);
+  let sigma=clouds.rainCells[3].w*pow(rate,clouds.rainCells[5].w);let step=exp(-sigma*dt);
   let source=0.5*((1.0+r)*(sky+cloudGroundTrack((e+d*t0).xz,(e+d*t1).xz,max(h,0.0)))+(1.0-r)*above)+lit;
   light+=transmittance*(1.0-step)*source;transmittance*=step;
  }

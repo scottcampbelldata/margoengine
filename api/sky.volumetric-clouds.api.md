@@ -10,6 +10,8 @@ export const CLOUD_FLOATS = 388;
 
 export const CLOUD_LAYER_NAME = "sky:volumetric-clouds";
 
+export const CLOUD_SNOW_FALL: number;
+
 export interface CloudGroundLight {
     color: Vec3;
     x: number;
@@ -32,6 +34,8 @@ export interface CloudRain {
     cells: readonly CloudRainCell[];
     steps?: number;
     streaks?: number;
+    precipitation?: 'rain' | 'snow';
+    snowVisibility?: number;
 }
 
 export interface CloudRainCell {
@@ -183,6 +187,8 @@ export function cloudRainBase(options: VolumetricCloudOptions, x: number, z: num
 export function cloudRainFall(options: VolumetricCloudOptions): number;
 
 export function cloudRainRate(options: VolumetricCloudOptions, x: number, y: number, z: number, seconds?: number): number;
+
+export function cloudShaftExtinction(options: VolumetricCloudOptions, rate: number): number;
 
 export function cloudTransmission(tau: number): number;
 

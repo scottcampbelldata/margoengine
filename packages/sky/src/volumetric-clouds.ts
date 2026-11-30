@@ -293,6 +293,25 @@ export interface CloudRain {
   steps?: number;
   /** How much a streak noise carried down the fall line breaks the shafts into curtains, 0 (even) to 1. Default 0.6. */
   streaks?: number;
+  /**
+   * What falls from the cells: `'rain'` (the default) or `'snow'`, a snow squall's curtain. Snow falls at the 1.0 m/s of
+   * the mean 4.2 mm aggregate (Locatelli and Hobbs 1974, V = 0.8 D^0.16, as `snowflakeFallSpeed` of
+   * `@margoengine/sky/weather`), about a ninth of a rain shaft's speed, so in a wind its curtain trails nine times as far
+   * downwind and leans nearly flat in a gale, as snow streamers under a lake-effect deck do. Its extinction is
+   * Koschmieder's 3.912 / visibility (Koschmieder 1924) at the visibility `snowVisibility` gives, inversely as the rate:
+   * for one size spectrum both the extinction and the melted rate are linear in the number of flakes (R. M. Rasmussen,
+   * J. Vivekanandan, J. Cole, B. Myers and C. Masters, "The Estimation of Snowfall Rate Using Visibility", J. Appl.
+   * Meteorol. 38(10), 1542 to 1563, 1999, https://doi.org/10.1175/1520-0450(1999)038<1542:TEOSRU>2.0.CO;2).
+   */
+  precipitation?: 'rain' | 'snow';
+  /**
+   * With `precipitation: 'snow'`: the visibility in metres at a melted rate of 1 mm/h, 50 to 20,000; at R mm/h it is
+   * this over R. Default 800: dry aggregates, inside the factor of 3 to 10 Rasmussen et al. (1999) find between storms,
+   * and putting 2 mm/h at 400 m, the quarter mile under which the US weather services report heavy snow (Federal
+   * Meteorological Handbook No. 1, Surface Weather Observations and Reports, FCM-H1, 2019, section 8.5.2.5). Lower it
+   * for wet or large flakes, raise it for small dry crystals.
+   */
+  snowVisibility?: number;
 }
 /** {@link CloudRain.cells}: one rain cell, as `RainCell` of `@margoengine/weather` with its centre split in two. */
 export interface CloudRainCell {
@@ -990,12 +1009,28 @@ export function rainShaftsFor(options: VolumetricCloudOptions): RainShafts | und
 }
 /** Extinction of rain of `rate` mm/h, per metre: Marshall and Palmer's drops at extinction efficiency 2, 3.647e-4 R^0.63. */
 export const rainExtinction = (rate: number): number => 3.647e-4 * Math.max(rate, 0) ** 0.63;
+/** The fall speed of snow under a deck, m/s: Locatelli and Hobbs's 0.8 D^0.16 for the mean 4.2 mm aggregate (1.0 m/s). */
+export const CLOUD_SNOW_FALL = 0.8 * 4.2 ** 0.16;
+/** Extinction law of the shafts of `rain` as `k R^p` per metre (R in mm/h): Marshall-Palmer rain, or snow by visibility. */
+function shaftExtinctionLaw(rain: CloudRain | undefined): readonly [number, number] {
+  return rain?.precipitation === 'snow' ? [3.912 / (rain.snowVisibility ?? 800), 1] : [3.647e-4, 0.63];
+}
+/**
+ * Extinction per metre of the shafts of `options.rain` where the rate is `rate` mm/h: {@link rainExtinction} for rain,
+ * 3.912 R / `snowVisibility` for snow (CloudRain.precipitation). The shader takes the same law.
+ * @example cloudShaftExtinction({ rain: { cells: [], precipitation: 'snow' } }, 2); // 0.00978, a 400 m visibility
+ */
+export function cloudShaftExtinction(options: VolumetricCloudOptions, rate: number): number {
+  const [k, p] = shaftExtinctionLaw(options.rain);
+  return k * Math.max(rate, 0) ** p;
+}
 /**
  * The fall speed, m/s, that carries the rain of `options.rain` down from the base: that of the median drop of its
  * strongest cell (Marshall and Palmer 1948, D0 = (3.67 / 4.1) R^0.21 mm; Atlas, Srivastava and Sekhon 1973, v = 9.65 -
  * 10.3 e^(-0.6 D); as `rainFall` of `@margoengine/sky/weather`). 9 m/s without cells.
  */
 export function cloudRainFall(options: VolumetricCloudOptions): number {
+  if (options.rain?.precipitation === 'snow') return CLOUD_SNOW_FALL;
   let peak = 0;
   for (const c of options.rain?.cells ?? []) peak = Math.max(peak, c.rate);
   return peak > 0 ? Math.max(0.1, 9.65 - 10.3 * Math.exp(-0.6 * (3.67 / 4.1) * Math.max(peak, 0.01) ** 0.21)) : 9;
@@ -1073,6 +1108,8 @@ function writeRain(
   // smallest cell or ground light radius, so the light of a small lit disc under the camera is sampled where it
   // changes instead of by one step in hundreds of metres (cloudStepPower, as the cloud march spaces its steps).
   v[331] = rainNearStep(options);
+  // The extinction law k R^p (cells 1 and 2's spare floats, written for any count of cells): rain or snow.
+  [v[339], v[347]] = shaftExtinctionLaw(rain);
 }
 /**
  * The longest second step of the rain march, metres: a quarter of the smallest radius among the rain cells and the
@@ -1276,6 +1313,8 @@ export class VolumetricClouds implements EnginePlugin {
           !Number.isInteger(r.steps ?? 16) ||
           !inRange(r.steps ?? 16, 4, 128) ||
           !inRange(r.streaks ?? 0.6, 0, 1) ||
+          (r.precipitation !== undefined && r.precipitation !== 'rain' && r.precipitation !== 'snow') ||
+          !inRange(r.snowVisibility ?? 800, 50, 20000) ||
           cells.some(
             (c: CloudRainCell) =>
               typeof c !== 'object' ||
@@ -1292,7 +1331,7 @@ export class VolumetricClouds implements EnginePlugin {
           );
       if (bad)
         throw new RangeError(
-          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000}, integer steps 4 to 128, streaks 0 to 1}',
+          'Invalid VolumetricClouds rain; give {cells: at most 8 of {x, z within 1e7, radius 1 to 1e6, rate 0 to 300 mm/h, velocity [x, z] within 200 m/s, reach 0 to 20000}, integer steps 4 to 128, streaks 0 to 1, precipitation rain or snow, snowVisibility 50 to 20000 m}',
         );
     }
     const { coverage, bottom, top, density } = layerOf(o, this.layer);

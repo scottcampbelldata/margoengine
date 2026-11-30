@@ -12,6 +12,7 @@ import {
   withStorm,
   wantsRain,
   loadRainShafts,
+  cloudShaftExtinction,
 } from '@margoengine/sky/volumetric-clouds';
 import { Weather, rainFall, rainIntensity } from '@margoengine/sky/weather';
 
@@ -110,4 +111,33 @@ test('Weather rainFrom reads the rain at the camera each step', () => {
   weather.advanceTime(0.1);
   assert.equal(weather.amount, 0, 'out from under the shaft the rain stops');
   assert.throws(() => new Weather({ rainFrom: {} }).advanceTime(0.1), TypeError);
+});
+
+test('a snow shaft falls at the mean aggregate speed and dims by visibility, inversely as the rate (KB-SKY-SNOWSHAFT1)', () => {
+  // Locatelli and Hobbs 1974: V = 0.8 D^0.16 m/s, D = 4.2 mm the mean flake of snowflakeDiameter at 1 mm/h.
+  const snow = (cells, extra = {}) => deck({ cells, precipitation: 'snow', ...extra }, [24, 0]);
+  const o = snow([{ x: 0, z: 0, radius: 800, rate: 2 }]);
+  assert.ok(Math.abs(cloudRainFall(o) - 0.8 * 4.2 ** 0.16) < 1e-12);
+  assert.ok(cloudRainFall(o) < 1.1 && cloudRainFall(o) > 0.95);
+  // Koschmieder: the default puts 2 mm/h at 400 m, the heavy-snow quarter mile; a given visibility scales it.
+  assert.ok(Math.abs(3.912 / cloudShaftExtinction(o, 2) - 400) < 1e-9);
+  assert.ok(Math.abs(3.912 / cloudShaftExtinction(snow([], { snowVisibility: 1500 }), 0.5) - 3000) < 1e-9);
+  // Rain keeps Marshall-Palmer, and snow at the same rate is far thicker than rain.
+  const r = deck({ cells: [{ x: 0, z: 0, radius: 800, rate: 2 }] });
+  assert.equal(cloudShaftExtinction(r, 2), rainExtinction(2));
+  assert.ok(cloudShaftExtinction(o, 2) > 10 * rainExtinction(2));
+  // In a 24 m/s gale the flakes now 100 m up left the 650 m base 550 / 1.0 s ago, about 13 km upwind of here.
+  const tau = 550 / cloudRainFall(o);
+  assert.ok(Math.abs(cloudRainRate(o, 24 * tau, 100, 0) - 2) < 1e-9);
+  assert.ok(cloudRainRate(o, 0, 100, 0) < 1e-6, 'nothing straight under the cell: the curtain trails downwind');
+});
+
+test('snow shaft options are checked', () => {
+  for (const rain of [
+    { cells: [], precipitation: 'hail' },
+    { cells: [], precipitation: 'snow', snowVisibility: 10 },
+    { cells: [], precipitation: 'snow', snowVisibility: 30000 },
+  ])
+    assert.throws(() => new VolumetricClouds(deck(rain)), RangeError, JSON.stringify(rain));
+  assert.doesNotThrow(() => new VolumetricClouds(deck({ cells: [], precipitation: 'snow', snowVisibility: 800 })));
 });
