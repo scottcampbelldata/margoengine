@@ -25105,7 +25105,7 @@ voxel path tracer is excluded on this hardware (hardware check).
 
 ## Open defects
 
-### Open 2026-11-30: the Fauld shot generator checks 1944 sight lines over the old crater model, not the dug ground (KB-SHOT-FAULDDIGSIGHT1, shot tools)
+### Fixed 2026-11-30: the Fauld shot generator checked 1944 sight lines over the old crater model, not the dug ground (KB-SHOT-FAULDDIGSIGHT1, shot tools)
 
 - **Repro:** `node tools/shot/fauld-shots.mjs --only=fr065 --library=... --dem=... --csv=...`, then
   `node packages/scenes/test/fauld-still.mjs --shots=fr065 ...`: the camera, 6 block widths from the one-tonne gypsum block
@@ -25114,8 +25114,12 @@ voxel path tracer is excluded on this hardware (hardware check).
   while the 1944 places draw `fauldDig`'s crater, secondaries and blanket through the terrain's GroundChange, which needs
   an engine to sample. fr062 and fr065 are therefore placed from the dig without a sight check (`REAL` in
   `tools/shot/fauld-shots.mjs`), and every other 1944 crater row is checked over the wrong ground.
-- **Fix:** the sight tool samples the dig's events on the CPU (the terrain's ground model resolves and samples events
-  without an engine) for its 1944 ground; the two placed rows then go back to the normal search over it.
+- **Fix:** `tools/shot/fauld-sight.mjs`'s `dugGround` lays the 1944 ground as the places do: the filled ground, dug by
+  `fauldDig` and sampled on the CPU with the terrain's `resolveEvent` and `sampleEvent` at the settled time. Its covers
+  clear the plants under them, and its landed blocks block sight lines. fr062 and fr065 start from the dig's bowl and a
+  one-tonne gypsum block, then go through the normal search. All 102 rows were regenerated and see their subjects.
+- **Regression test:** `tests/fauld-shots-sight.test.js`: a camera on the dug bowl's rim sees its floor over the dug
+  ground; the dig's covers clear the bowl's plants and leave the far fields planted.
 
 ### Fixed 2026-11-29: a cut-out scatter map's colour mips took the colour under its transparent texels (KB-SCATTER-MIPCOLOUR1, scatter)
 

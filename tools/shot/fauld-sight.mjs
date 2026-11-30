@@ -11,7 +11,40 @@ import {
   layFauldGround,
 } from '../../packages/scenes/dist/fauld-countryside.js';
 import { libraryMesh } from '../../packages/scenes/dist/library.js';
+import { FAULD_BLASTS, fauldDig, fauldGypsum } from '../../packages/scenes/dist/fauld-blast.js';
+import { COVER_CHANNELS, resolveEvent, sampleEvent } from '../../packages/terrain/dist/ground-change.js';
 import { nearestRank } from '../../scripts/lib/percentile.mjs';
+
+/** The film second the 1944 places show their dug ground at (fauld-world's FAULD_SETTLED). */
+const SETTLED = 3600;
+/** The covers that clear plants (as the terrain's GroundChange keeps a plant only where none lies). */
+const CLEARING = ['mud', 'ash', 'char', 'lava', 'soil'].map((c) => COVER_CHANNELS.indexOf(c) + 1);
+
+/**
+ * The 1944 ground as the places draw it: the filled ground dug by `fauldDig` (its crater and its blocks' secondaries),
+ * each event resolved against the ground's highest point and sampled in order at the settled film time, as the terrain's
+ * GroundChange samples them on the CPU; and whether its covers have cleared the plants at a place. The dust falls change
+ * the height by millimetres and are left out.
+ */
+export async function dugGround(ground) {
+  const dig = await fauldDig(FAULD_BLASTS, 9.80665, { height: ground.height });
+  let top = -Infinity;
+  for (let x = -FAULD_SIZE / 2; x <= FAULD_SIZE / 2; x += 50)
+    for (let z = -FAULD_SIZE / 2; z <= FAULD_SIZE / 2; z += 50) top = Math.max(top, ground.height(x, z));
+  const events = [dig.event, dig.secondaries]
+    .filter(Boolean)
+    .map((e, order) => resolveEvent(e, order, top))
+    .sort((a, b) => a.start - b.start || a.order - b.order);
+  const sample = (x, z) => {
+    const base = ground.height(x, z),
+      out = new Float64Array(9);
+    for (const e of events)
+      if (x >= e.bounds[0] && x <= e.bounds[2] && z >= e.bounds[1] && z <= e.bounds[3])
+        sampleEvent(e, x, z, SETTLED, base, out);
+    return { height: base + out[0], cleared: Math.max(...CLEARING.map((k) => out[k])) > 0.5 };
+  };
+  return { dig, height: (x, z) => sample(x, z).height, cleared: (x, z) => sample(x, z).cleared };
+}
 
 /** Plants are read this far from the lens at most, metres: farther ones are too small to cover a frame. */
 const REACH = 600;
@@ -96,12 +129,25 @@ export function fauldSight({ library, dem: demPath }) {
   };
   const make = async (era) => {
     plants ??= await cylinders();
-    const crater =
-        era === 'before' ? undefined : { geometry: { positions: await model(`crater/crater_inner_${era}`) } },
-      ground = await layFauldGround({ era, dem, ...(crater ? { crater } : {}) }),
+    // Today's hollow is its model's; 1944's crater is the dig's, as the places draw it (dugGround), not a model.
+    const crater = era === 'today' ? { geometry: { positions: await model('crater/crater_inner_today') } } : undefined,
+      laid = await layFauldGround({ era, dem, ...(crater ? { crater } : {}) }),
+      dug = era === '1944' ? await dugGround(laid) : null,
+      ground = dug ? { world: laid.world, exclusions: laid.exclusions, height: dug.height } : laid,
       placement = BiomePlacement.attach(ground.world, { exclusions: ground.exclusions }),
       meshes = new Map(placement.species.map((s) => [s.key, s.mesh])),
       tiles = new Map();
+    const blocks = (dug?.dig.landed ?? []).map((b, i) => {
+      const y = dug.height(b.at[0], b.at[1]);
+      return {
+        x: b.at[0],
+        z: b.at[1],
+        bottom: y,
+        top: y + (fauldGypsum(i) ? 0.34 : 0.33) * b.diameter,
+        radius: b.diameter / 2,
+        opacity: 1,
+      };
+    });
     const tile = async (x, z) => {
       const key = x + z * ground.world.tilesX;
       let list = tiles.get(key);
@@ -109,9 +155,9 @@ export function fauldSight({ library, dem: demPath }) {
         const placed = await placement.tile(x, z),
           heights = [];
         placed.forEachInstance((p) => {
-          // Fallen logs lie below any sight line.
+          // Fallen logs lie below any sight line; the dug ground's covers have cleared the plants under them.
           const parts = plants[meshes.get(p.key)];
-          if (parts && p.age !== 3) heights.push({ x: p.x, z: p.z, scale: p.scale, parts });
+          if (parts && p.age !== 3 && !dug?.cleared(p.x, p.z)) heights.push({ x: p.x, z: p.z, scale: p.scale, parts });
         });
         list = heights.flatMap(({ x: px, z: pz, scale, parts }) => {
           const y = ground.height(px, pz);
@@ -140,6 +186,9 @@ export function fauldSight({ library, dem: demPath }) {
         for (let j = index(z - r, ground.world.tilesZ); j <= index(z + r, ground.world.tilesZ); j++)
           for (let i = index(x - r, ground.world.tilesX); i <= index(x + r, ground.world.tilesX); i++)
             for (const c of await tile(i, j)) if (Math.hypot(c.x - x, c.z - z) - c.radius < r) out.push(c);
+        // The blocks the blast landed, as the 1944 places draw them, half buried: a gypsum block stands a third of its
+        // width out of the ground and a mudstone block (rock_07) about a third too; each blocks sight as a solid column.
+        for (const b of blocks) if (Math.hypot(b.x - x, b.z - z) - b.radius < r) out.push(b);
         return out;
       },
     };

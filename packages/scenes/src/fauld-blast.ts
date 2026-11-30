@@ -40,7 +40,13 @@ export {
   fauldSurge,
   fauldSurgeDust,
 } from './fauld-surge.js';
-import { attachFauldWorld, FAULD_PLACES, type FauldWorld, type FauldWorldSettings } from './fauld-world.js';
+import {
+  attachFauldWorld,
+  FAULD_PLACES,
+  FAULD_THROWN_SOIL,
+  type FauldWorld,
+  type FauldWorldSettings,
+} from './fauld-world.js';
 
 export {
   FAULD_BLASTS,
@@ -371,6 +377,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
         events: dig.secondaries ? [dig.event, dig.secondaries] : [dig.event],
         clock: () => Math.max(film, 0),
         shadows: world.shadows,
+        // The thrown earth is the wet marl the fields are, not the terrain's default dry soil (fr064 read as sand).
+        soil: FAULD_THROWN_SOIL,
       });
     disposers.push(() => crater.dispose());
     // The thrown rock, each piece an instance of a library rock (Poly Haven rock_07, CC0, about 0.25 m across, scaled to a

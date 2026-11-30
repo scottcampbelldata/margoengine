@@ -11,28 +11,28 @@
         {
           "time": 0,
           "position": [
-            104.65,
+            -166.205,
             35.7,
-            224.839
+            -116.554
           ],
           "target": [
-            -1.451,
+            0.752,
             2,
-            0.675
+            -1.073
           ],
           "fov": 5.94
         },
         {
           "time": 5.083333333333333,
           "position": [
-            103.363,
+            -163.708,
             35.7,
-            222.074
+            -114.803
           ],
           "target": [
-            1.451,
+            -0.752,
             2,
-            -0.675
+            1.073
           ],
           "fov": 5.94,
           "ease": "smoothstep"
@@ -56,7 +56,7 @@
         "sky": "snow",
         "focus": "0,0",
         "stop": "8",
-        "focusDistance": "245.9"
+        "focusDistance": "201.3"
       },
       "engine": "fauldStill.engine",
       "ground": "fauldStill.height",
@@ -80,7 +80,7 @@
         2,
         0
       ],
-      "size": 46
+      "size": 37
     }
   }
 }

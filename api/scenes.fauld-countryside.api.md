@@ -107,6 +107,8 @@ export const FAULD_SLOTS: Readonly<{
     };
 }>;
 
+export const FAULD_THROWN_SOIL: readonly [number, number, number];
+
 export const FAULD_WET_SOIL: number;
 
 export type FauldCountrysideSettings = FauldWorldSettings;

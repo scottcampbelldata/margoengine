@@ -292,10 +292,10 @@ const TURNS = [0, ...[6, 12, 18, 24, 30, 36, 42, 48, 60, 72, 84, 96, 108, 120, 1
 // Elsewhere the subject's foot must show too: 85 percent of its points, so a bank just before it does not hide it.
 const OPEN = { subject: 0.85 };
 const WOODED = { subject: 0.2, near: 0.2, foreground: 0.25, centre: 0.15 };
-// Rows framed on the physics crater itself (fauldDig as the 1944 places dig it: its bowl and the blocks it lands), placed
-// from the dig rather than searched: the sight scene's 1944 ground is the crater model, not the dig. Each gives the aim's
-// place [x, z] and height over the ground, the camera's bearing from it (radians, 0 east, pi/2 south), its distance and
-// height, and the subject's width.
+// Rows framed on the physics crater itself (fauldDig as the 1944 places dig it: its bowl and the blocks it lands): each
+// gives the aim's place [x, z] and height over the ground, the camera's first bearing from it (radians, 0 east, pi/2
+// south), its distance and height, and the subject's width; the sight search then turns, lifts or steps it in over the
+// dug ground (fauld-sight.mjs's dugGround) as for any row.
 let dug;
 const dig = async () => (dug ??= await fauldDig(FAULD_BLASTS, 9.80665, { height: (await sight('before')).ground }));
 const REAL = {
@@ -314,8 +314,8 @@ const REAL = {
       size: 60,
     };
   },
-  // The gypsum where the physics lands it: the nearest white block of about a tonne (0.7 to 1.3 m: a tonne of gypsum at
-  // 2,300 kg/m^3 is a 0.94 m sphere) that a camera at eye height 6 of its widths off (over the rim of the pit it dug) can see clear of the others: no other block
+  // The gypsum where the physics lands it, in a field: the nearest white block of about a tonne (0.7 to 1.3 m: a tonne
+  // of gypsum at 2,300 kg/m^3 is a 0.94 m sphere) with no other block within 15 m that a camera at eye height 6 of its widths off (over the rim of the pit it dug) can see clear of the others: no other block
   // within its own half width and a metre of the sight line or of the camera. The side is the first clear one turning
   // from the crater's.
   fr065: async () => {
@@ -329,7 +329,14 @@ const REAL = {
       },
       blocks = d.landed
         .map((b, i) => ({ ...b, gypsum: fauldGypsum(i) }))
-        .filter((b) => b.gypsum && b.diameter >= 0.7 && b.diameter <= 1.3)
+        // Alone in its field, as the shot list has it: no other block within 15 m.
+        .filter(
+          (b) =>
+            b.gypsum &&
+            b.diameter >= 0.7 &&
+            b.diameter <= 1.3 &&
+            d.landed.every((o) => o.at === b.at || Math.hypot(o.at[0] - b.at[0], o.at[1] - b.at[1]) > 15),
+        )
         .sort((a, b) => Math.hypot(a.at[0] - cx, a.at[1] - cz) - Math.hypot(b.at[0] - cx, b.at[1] - cz));
     for (const block of blocks) {
       const out = Math.atan2(block.at[1] - cz, block.at[0] - cx),
@@ -540,16 +547,7 @@ for (const r of parse(csv)) {
       }
     return best;
   };
-  // A row placed on the physics crater keeps its place: its sight is the dig's, which the sight scene does not hold.
-  let best = real
-    ? {
-        keys: move(home, 0, dist),
-        turn: 0,
-        lift: 0,
-        distance: dist,
-        clearance: { clear: true, subject: null, foreground: null, centre: null, lens: null },
-      }
-    : await search(steps, false);
+  let best = await search(steps, false);
   // Blocked from the row's distance at every turn and lift: step in towards the subject, the farthest clear one first.
   if (!best.clearance.clear) {
     const nearer = APPROACH.map((f) => Math.round(f * dist)).filter(

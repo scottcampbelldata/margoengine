@@ -314,9 +314,9 @@
   "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": null,
-  "foreground": null,
-  "centre": null,
+  "subject": 1,
+  "foreground": 0,
+  "centre": 0,
   "lens": null
  },
  "fr063": {
@@ -342,11 +342,11 @@
  "fr065": {
   "distance": 7,
   "turn": 0,
-  "lift": 0,
+  "lift": 2.5,
   "clear": true,
-  "subject": null,
-  "foreground": null,
-  "centre": null,
+  "subject": 1,
+  "foreground": 0,
+  "centre": 0,
   "lens": null
  },
  "fr066": {
@@ -420,11 +420,11 @@
   "lens": null
  },
  "fr073": {
-  "distance": 248,
-  "turn": -60,
+  "distance": 203,
+  "turn": -96,
   "lift": 34,
   "clear": true,
-  "subject": 0.867,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -441,7 +441,7 @@
  },
  "fr075": {
   "distance": 128,
-  "turn": 0,
+  "turn": -6,
   "lift": 0,
   "clear": true,
   "subject": 1,
@@ -451,10 +451,10 @@
  },
  "fr076": {
   "distance": 25,
-  "turn": 6,
+  "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.933,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -481,10 +481,10 @@
  },
  "fr079": {
   "distance": 300,
-  "turn": 84,
+  "turn": 60,
   "lift": 0,
   "clear": true,
-  "subject": 0.667,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -501,10 +501,10 @@
  },
  "fr081": {
   "distance": 450,
-  "turn": 24,
+  "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.86,
+  "subject": 0.645,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -581,7 +581,7 @@
  },
  "fr089": {
   "distance": 160,
-  "turn": 0,
+  "turn": 84,
   "lift": 14,
   "clear": true,
   "subject": 1,
@@ -660,11 +660,11 @@
   "lens": null
  },
  "fr108": {
-  "distance": 248,
-  "turn": 36,
-  "lift": 34,
+  "distance": 158,
+  "turn": 12,
+  "lift": 22,
   "clear": true,
-  "subject": 0.867,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
@@ -681,17 +681,17 @@
  },
  "fr110": {
   "distance": 25,
-  "turn": -18,
+  "turn": 0,
   "lift": 0,
   "clear": true,
-  "subject": 0.933,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
  },
  "fr111": {
   "distance": 128,
-  "turn": 0,
+  "turn": 12,
   "lift": 0,
   "clear": true,
   "subject": 1,
@@ -711,20 +711,20 @@
  },
  "fr113": {
   "distance": 128,
-  "turn": 0,
+  "turn": 12,
   "lift": 0,
   "clear": true,
-  "subject": 0.933,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null
  },
  "fr114": {
-  "distance": 248,
-  "turn": -30,
+  "distance": 203,
+  "turn": 120,
   "lift": 34,
   "clear": true,
-  "subject": 0.867,
+  "subject": 1,
   "foreground": 0,
   "centre": 0,
   "lens": null

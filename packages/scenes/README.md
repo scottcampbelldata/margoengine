@@ -309,9 +309,12 @@ into the filled ridge and settled (`fauldDig` with the ground: EARTH-06's crater
 blanket's rays, drawn by the terrain's GroundChange, cameras and props standing on the changed ground), or the wooded
 hollow today (`era: 'today'`) stamped into the terrain from its model's heights. The blocks it threw lie where they came
 to rest, half buried: one in five the store's white gypsum (`fauldGypsum`), drawn with the library's four gypsum blocks
-scaled to each, the rest red-brown mudstone as rock_07. Shots fr062 (inside the bowl, across its floor to the far wall)
-and fr065 (the nearest gypsum block of about a tonne a camera sees clear of the others) are framed on this dug crater by
-`tools/shot/fauld-shots.mjs`, not searched over the sight scene's older crater model. In 1944 the column's sand lies on the
+scaled to each (white alabaster with thin marl partings, baked onto them by
+`examples/assets/blender-library/fauld/bake_gypsum.py`), the rest red-brown mudstone as rock_07. In 1944 the clipmap has
+twice its default vertices, so the rim seen from the bowl is not cut into straight segments. Every 1944 shot is
+sight-checked by `tools/shot/fauld-shots.mjs` over this dug ground, its landed blocks and the plants its covers leave.
+fr062 starts inside the bowl, looking across its floor to the far wall. fr065 starts at the nearest gypsum block of
+about a tonne. Both then go through the normal search. In 1944 the column's sand lies on the
 fields as well, grey where it is thick (the terrain's `fall` event):
 - The lofted mass is graded by the Mercia Mudstone's measured grading into four sand classes, 0.06 to 4 mm
   (`FAULD_SAND`).

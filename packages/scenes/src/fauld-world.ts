@@ -226,6 +226,8 @@ export const FAULD_PLANT_MODELS: Readonly<Record<string, string>> = Object.freez
  */
 export const FAULD_WET_SOIL = 1 - (0.4 * (1 - Math.exp(-3 * 0.75))) / (1 - Math.exp(-3));
 const wet = (c: readonly number[]) => [c[0]! * FAULD_WET_SOIL, c[1]! * FAULD_WET_SOIL, c[2]! * FAULD_WET_SOIL] as const;
+/** The earth a blast throws over the fields, linear RGB: the Mercia Mudstone's reddish soil (red sand), wet. */
+export const FAULD_THROWN_SOIL = wet(SURFACES.redSand.color);
 const mix = (a: readonly number[], b: readonly number[]) =>
   [(a[0]! + b[0]!) / 2, (a[1]! + b[1]!) / 2, (a[2]! + b[2]!) / 2] as const;
 
@@ -670,6 +672,9 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
       exclusions: ground.exclusions,
       radius,
       meshes: registry,
+      // In 1944 the crater's rim stands against the sky from the bowl: twice the clipmap's vertices put a vertex every
+      // 4 m on it from 200 m off (the heightmap's 5 m texels below that), where the default 8 m drew it as straight cuts.
+      ...(era === '1944' ? { clipmap: { resolution: 128 } } : {}),
       ...(signal ? { signal } : {}),
     });
     disposers.push(() => view.dispose());
@@ -732,13 +737,14 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
           clock: () => FAULD_SETTLED,
           shadows,
           // The spoil thrown over the fields is the same wet red marl as the plough, not the terrain's default dry soil.
-          soil: wet(SURFACES.redSand.color),
+          soil: FAULD_THROWN_SOIL,
         });
       disposers.push(() => change.dispose());
       height = (x: number, z: number) => base(x, z) + change.sample(x, z, FAULD_SETTLED).change;
       // The thrown blocks where they came to rest (fauldDig's `landed`), half buried as Fielder and Guest found them: a
       // fifth of them the white gypsum of the store's beds (fauldGypsum), as the library's four gypsum blocks
-      // (margo-library/fauld/crater/crater_gypsum_1 to 4, about 1.25 m wide, scaled to each block's width), the rest
+      // (margo-library/fauld/crater/crater_gypsum_1 to 4, about 1.25 m wide, scaled to each block's width, with the
+      // white alabaster and thin marl partings examples/assets/blender-library/fauld/bake_gypsum.py bakes onto them), the rest
       // red-brown mudstone, as Poly Haven's rock_07 (CC0, about 0.25 m across, scaled to each block). A colour factor
       // cannot lighten rock_07's dark scan to white, so the gypsum has its own models.
       const [{ loadGLTF: loadPBR }, { PBRInstances }] = await Promise.all([
@@ -748,7 +754,7 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         open = (file: string) => loadPBR(engine, join(library, file), signal ? { signal } : {}),
         [rock, ...gypsums] = await Promise.all([
           open('big-burn-1910/rocks/rock_07/rock_07_2k.gltf'),
-          ...[1, 2, 3, 4].map((n) => open(`margo-library/fauld/crater/crater_gypsum_${n}.gltf`)),
+          ...[1, 2, 3, 4].map((n) => open(`margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
         ]),
         white = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [{ block, i }] : [])),
         brown = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [] : [{ block, i }])),

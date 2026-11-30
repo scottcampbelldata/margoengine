@@ -490,5 +490,7 @@ test("regression: the fields' albedo is measured, the soil wet at field capacity
   for (const k of [0, 1, 2]) {
     assert.ok(Math.abs(looks.plough.color[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
     assert.ok(Math.abs(looks.mud.color[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
+    // The earth both the blast and the 1944 places throw over the fields is the same wet marl (fr064 read as sand).
+    assert.ok(Math.abs(countryside.FAULD_THROWN_SOIL[k] - wet * SURFACES.redSand.color[k]) < 1e-12);
   }
 });

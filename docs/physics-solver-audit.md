@@ -4905,6 +4905,20 @@ Checked: pass 25's one item, now closed by the lane manager's ruling, the arriva
 
 ## Pass 30, 2026-11-29 (`main` at f996bc63d)
 
+### FIRE-04 explosive blast loading, 2026-11-29 and 30 changes (`@margoengine/physics/explosive`, commits e027489c3, bddb5387d, f44ed1bff, 7c3cb4fcd and cd8ab9c3e), owner Claude: OPEN on one item
+
+**Fixed, each with its regression test.**
+- **Step level** (e027489c3): the blast stepped at 60 Hz in any world, so a wall's millisecond load came in one lump up to 16.7 ms late. It now steps at the level that resolves the shortest positive phase in eight steps while a wave is on what it loads (`coupling/explosive-faces.test.js`).
+- **Near-normal reflection** (bddb5387d): 4311eaa2c's closed-form weak shock, the middle root of NACA 1135's cubic, rounded the root away between 1e-6 and 1e-4 rad off square (1.34 at 3.5e-6 rad, 182 at 1e-5, against 2.69). The weak shock is now bisected in its normal Mach number (`explosive-blast.test.js`).
+- **Faces in their bodies' frames** (f44ed1bff, FACE_LAYOUT 2): a moving wall's faces trailed it; they are now placed from the live poses at every step.
+
+**Added.** `unrelieved` sealed fronts (7c3cb4fcd), whose reflected pulse carries the charted reflected impulse (DDESB TP 20 Table 2-8), within 2 % in a world. Rooms filled through their openings (cd8ab9c3e): isentropic nozzle flow at a sharp edge's pi / (pi + 2), the room adiabatic. Against UFC 3-340-02's worked Example 2A-12 it gives 1.51 psi at 31 ms; the chart method gives 1.41 psi at 27.5 to 33 ms.
+
+**Open: the measured check of the room fill.**
+- Ram, Nof and Sadot 2016 is paywalled (HTTP 403), and no open copy was found.
+- Sochet, Gault and Hakenholz 2019 (IntechOpen, open; Table 3 and Figure 2 read from the page) measures the receiving room through a 6 ms record. Its rooms fill in about 45 ms (V / (Cd A c): 0.073 m^3 through 0.00768 m^2), so its 0.2 to 1.0 bar receiving-room peaks are the shock transmitted through the opening, not the fill.
+- FIRE-04 does not yet model that transmitted shock, so the fill stays unchecked on measured data. The transmitted wave, held out against Sochet's seventeen receiving-room peaks, is the next item, pending the lane manager's order.
+
 ### EARTH-03 particle-laden gravity currents and the base surge, third check (`@margoengine/physics/gravity-current`, commit f996bc63d), owner Claude: REOPENED on two test-only items
 
 Only pass 27's two items and what their fix changed were checked. The list is complete.

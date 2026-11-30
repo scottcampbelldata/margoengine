@@ -97,11 +97,39 @@ test('a low-poly trunk with no vertex 0.3 to 1.5 m up still gets its radius, fro
     [0, 0.5],
     [2.1, 0.4],
   ])
-    for (let k = 0; k < 7; k++) positions.push(r * Math.cos((k * 2 * Math.PI) / 7), y, r * Math.sin((k * 2 * Math.PI) / 7));
+    for (let k = 0; k < 7; k++)
+      positions.push(r * Math.cos((k * 2 * Math.PI) / 7), y, r * Math.sin((k * 2 * Math.PI) / 7));
   // A crown, 6 m wide, 3 to 12 m up.
   for (let y = 3; y <= 12; y++) for (let k = 0; k < 8; k++) positions.push(3 * Math.cos(k), y, 3 * Math.sin(k));
   const [trunk, crown] = plantCylinders(positions, 0.35, false);
   assert.ok(trunk.radius >= 0.4 && trunk.radius <= 0.5, `trunk ${trunk.radius}`);
   assert.ok(crown.radius > 2.5, `crown ${crown.radius}`);
   assert.ok(Number.isFinite(trunk.top) && trunk.top > 0, `trunk top ${trunk.top}`);
+});
+
+test('regression: 1944 sight lines run over the dug crater, so a camera on its rim sees its floor (KB-SHOT-FAULDDIGSIGHT1)', async () => {
+  // The sight tool checked 1944 cameras over the old crater model while the places draw fauldDig's crater, so cameras
+  // placed in the dug bowl framed walls and pit sides they could not see. It now samples the dig's ground events.
+  const { dugGround } = await import('../tools/shot/fauld-sight.mjs');
+  const flat = { height: () => 100 },
+    dug = await dugGround(flat),
+    { center, radius } = dug.dig.event;
+  assert.ok(
+    100 - dug.height(center[0], center[1]) > 40,
+    `the bowl is dug: floor at ${dug.height(center[0], center[1])} m`,
+  );
+  const at = (x, z, up) => [x, dug.height(x, z) + up, z],
+    position = at(center[0] + 0.95 * radius, center[1], 2),
+    floor = at(center[0] - 0.3 * radius, center[1], 0);
+  const seen = sightClearance(
+    { position, target: floor, fov: 30, subject: { centre: floor, width: 20, height: 2 } },
+    { ground: dug.height },
+    OPEN,
+  );
+  assert.ok(seen.clear, `the floor from the rim: ${JSON.stringify(seen)}`);
+  // Under the old, undug ground the same floor point lay 40 m and more below the surface.
+  assert.ok(floor[1] < flat.height() - 40);
+  // The dig's covers clear plants in the bowl and leave the far fields planted.
+  assert.equal(dug.cleared(center[0], center[1]), true);
+  assert.equal(dug.cleared(center[0] + 1500, center[1] + 1500), false);
 });
