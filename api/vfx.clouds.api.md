@@ -50,6 +50,7 @@ export interface CloudPuff {
     sky: number;
     normal: [number, number, number];
     emission: [number, number, number];
+    seed: number;
     color: [number, number, number, number];
     fade: number;
 }
@@ -97,6 +98,7 @@ export interface CloudsOptions {
     ambient?: number;
     density?: number;
     relief?: number;
+    detail?: number;
     softness?: number;
     depth?: () => GPUTexture | undefined;
 }
@@ -123,6 +125,8 @@ export interface FogLike {
 export function defaultPuffTexture(size?: number): CloudPixels;
 
 export function layoutPuffs(segments: number, bounds: Vec3, concentrate: 'inside' | 'outside' | 'random', volume: number, smallestVolume: number, seed: number, distribute?: CloudOptions['distribute'], tints?: Float32Array): Float32Array;
+
+export function puffDetail(u: number, v: number, footprint: number, seed: number): number;
 
 export const scattered: (depth: number) => number;
 

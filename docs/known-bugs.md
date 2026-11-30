@@ -641,8 +641,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and silt (`FAULD_SAND`, `FAULD_FINES`) take the same share: the sand's dustfall grid was regenerated (8,470 t down
   at 30 minutes, now 339 t) and the silt's follows in its own commit (a 240-minute run). The new fr001 still (and a
   `dome` probe before the vent, from tools/shot/fauld-shots.mjs) shows a charcoal column. Tests:
-  `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Still open: its puffs read as
-  soft balls. Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
+  `packages/physics/tests/plume-optics.test.js`, `packages/scenes/test/fauld.test.js`. Its puffs read as soft balls:
+  fixed 2026-11-30 in vfx/clouds `detail` (default 0.6): a 128-texel puff drawn about 300 px across at 200 mm had no
+  fine lumps and a wide smooth edge; band-limited noise octaves (Perlin 1985; Ebert et al. 2003) now move each puff's
+  soft edge. fr060's high-pass detail at an 8 px blur went from 0.66 to 0.96 (16 px: 1.46 to 1.85); still open: the
+  interior lumps are all one size. Test: `packages/vfx/test/clouds.test.js` ("detail", two cases). Tests: `packages/weather/tests/thermal.test.js` (KB-SCENES-FAULDSTILLS1, two cases).
 - **Fixed 2026-11-30, no flame at the column's foot (fr002):** the record: the 21 MU Fauld memorial leaflet describes
   the column; the cited flame is Group Captain Storrar's incendiary dump, left to burn itself out (BBC Stoke, Rowe
   2008; Derby Telegraph, Goddard 2014; Waltham 2001, Mercian Geologist 15(2), 123-125); Wikipedia's black columns with

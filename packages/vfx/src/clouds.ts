@@ -9,6 +9,13 @@
 // M. Levoy, "Display of Surfaces from Volume Data", IEEE Computer Graphics and Applications 8(3), 29-37, 1988,
 // https://doi.org/10.1109/38.511: a volume is shaded as a surface whose normal is the gradient of its density, so with
 // `relief` a heap of puffs takes the gradient of the summed puff densities as its normal, the puff a lobe on it.
+// K. Perlin, "An Image Synthesizer", SIGGRAPH 1985, https://doi.org/10.1145/325165.325247 (sums of noise octaves);
+// D. S. Ebert, F. K. Musgrave, D. Peachey, K. Perlin and S. Worley, "Texturing and Modeling: A Procedural Approach",
+// 3rd ed., Morgan Kaufmann 2003, ch. 2 (an octave is kept only while it is under the pixel's Nyquist frequency, faded out
+// as it nears it); A. Schneider, "The Real-Time Volumetric Cloudscapes of Horizon Zero Dawn", SIGGRAPH 2015 Advances in
+// Real-Time Rendering (a cloud's base shape eroded at its edges by finer noise): with `detail` a puff drawn larger than
+// its texture gains the finer octaves its texture cannot hold, at its soft edge only, so a telephoto heap is not a pile
+// of smooth balls.
 import type { EngineKernel } from '@margoengine/core';
 import type { Engine, EnginePlugin, FrameGraph, PassContext } from '@margoengine/core/extension';
 import { parseColor, type ColorInput } from '@margoengine/math/color';
@@ -116,6 +123,15 @@ export interface CloudsOptions {
    * also counts multiple scattering (three octaves, Wrenninge et al. 2013). 0 keeps flat puffs. Default 0.
    */
   relief?: number;
+  /**
+   * 0..1: how far noise octaves move each puff's soft edge, so a heap reads as lumpy billows, not smooth balls, at any
+   * size on screen: six octaves of value noise from 8 to 256 cycles across the quad, amplitudes halving from 0.5, each
+   * kept while it is under a quarter cycle a pixel and faded out by half a cycle (the pixel's Nyquist limit), so a puff
+   * drawn small takes only the octaves it can show and never shimmers. The coverage a moves by `detail` x the noise x
+   * 4 a (1 - a), so an opaque centre and a clear corner stay as they are. {@link puffDetail} is the noise. 0 is off.
+   * Default 0.6.
+   */
+  detail?: number;
   /** World units over which a puff fades out in front of the surface behind it (needs `depth`); 0 is off. Default 0. */
   softness?: number;
   /**
@@ -145,6 +161,8 @@ export interface CloudPuff {
   normal: [number, number, number];
   /** Light the puff gives off, linear RGB. */
   emission: [number, number, number];
+  /** A whole number fixed for the puff (from its layout's start angle) that picks its `detail` pattern. */
+  seed: number;
   /** Linear RGB and opacity (before the near fade). */
   color: [number, number, number, number];
   /** The cloud's `fade`. */
@@ -163,7 +181,7 @@ export interface CloudsStats {
   drawn: number;
 }
 
-const FLOATS = 20; // centre xyz + size, colour rgb + alpha, angle, light, fade, sky, emission rgb + 0, heap normal xyz + 0
+const FLOATS = 20; // centre xyz + size, colour rgb + alpha, angle, light, fade, sky, emission rgb + seed, heap normal xyz + 0
 const UNIFORM_FLOATS = 36;
 let nextId = 0;
 
@@ -273,6 +291,65 @@ export function layoutPuffs(
   }
   return out;
 }
+
+/** Octaves of {@link puffDetail}: the first's cycles across the quad, the count, the first's amplitude. */
+const DETAIL_FIRST = 8,
+  DETAIL_OCTAVES = 6;
+const detailHash = (x: number, y: number, seed: number): number => {
+  let h = (Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841) ^ Math.imul(seed, 0xcb1ab31f)) >>> 0;
+  h = Math.imul(h ^ (h >>> 16), 0x7feb352d) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x846ca68b) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return (h >>> 8) / 16777216;
+};
+const detailNoise = (x: number, y: number, seed: number): number => {
+  const cx = Math.floor(x),
+    cy = Math.floor(y),
+    fx = x - cx,
+    fy = y - cy,
+    wx = fx * fx * (3 - 2 * fx),
+    wy = fy * fy * (3 - 2 * fy),
+    a = detailHash(cx, cy, seed) + (detailHash(cx + 1, cy, seed) - detailHash(cx, cy, seed)) * wx,
+    b = detailHash(cx, cy + 1, seed) + (detailHash(cx + 1, cy + 1, seed) - detailHash(cx, cy + 1, seed)) * wx;
+  return (a + (b - a) * wy) * 2 - 1;
+};
+
+/**
+ * The noise `detail` moves a puff's edge by, at quad coordinates (u, v) in 0..1 with `footprint` quad widths a pixel and
+ * the puff's `seed` (the CPU twin of the shader's): Perlin's sum of octaves of smoothed value noise in -1..1, from 8
+ * cycles across the quad, amplitudes 0.5, 0.25, ..., each kept in full under a quarter cycle a pixel and faded to nothing
+ * at half (Ebert et al. 2003, ch. 2). A puff drawn under 2 pixels across (footprint 0.5 or more) gets none.
+ */
+export function puffDetail(u: number, v: number, footprint: number, seed: number): number {
+  let sum = 0;
+  for (let k = 0, f = DETAIL_FIRST, amp = 0.5; k < DETAIL_OCTAVES; k++, f *= 2, amp /= 2) {
+    const keep = Math.min(Math.max(2 - 4 * f * footprint, 0), 1);
+    if (keep > 0) sum += amp * keep * detailNoise(u * f, v * f, (seed + Math.imul(k, 0x9e3779b9)) >>> 0);
+  }
+  return sum;
+}
+
+// puffDetail in WGSL: u32 arithmetic wraps as Math.imul does.
+const DETAIL_WGSL = `fn detailHash(x:i32,y:i32,s:u32)->f32 {
+  var h=(bitcast<u32>(x)*0x8da6b343u)^(bitcast<u32>(y)*0xd8163841u)^(s*0xcb1ab31fu);
+  h=(h^(h>>16u))*0x7feb352du;h=(h^(h>>15u))*0x846ca68bu;h=h^(h>>16u);
+  return f32(h>>8u)*(1.0/16777216.0);
+}
+fn detailNoise(p:vec2f,s:u32)->f32 {
+  let c=floor(p);let f=p-c;let w=f*f*(3.0-2.0*f);let x=i32(c.x);let y=i32(c.y);
+  let a=mix(detailHash(x,y,s),detailHash(x+1,y,s),w.x);
+  let b=mix(detailHash(x,y+1,s),detailHash(x+1,y+1,s),w.x);
+  return mix(a,b,w.y)*2.0-1.0;
+}
+fn puffDetail(uv:vec2f,footprint:f32,s:u32)->f32 {
+  var sum=0.0;var f=${DETAIL_FIRST}.0;var amp=0.5;
+  for (var k=0u;k<${DETAIL_OCTAVES}u;k++) {
+    let keep=clamp(2.0-4.0*f*footprint,0.0,1.0);
+    if (keep>0.0) {sum+=amp*keep*detailNoise(uv*f,s+k*0x9e3779b9u);}
+    f*=2.0;amp*=0.5;
+  }
+  return sum;
+}`;
 
 /** Transmittance with multiple scattering: sum of 0.5^i exp(-0.25^i depth), i = 0..2, over 1.75. */
 export const scattered = (depth: number): number =>
@@ -387,7 +464,7 @@ struct Frame {camera:mat4x4f,right:vec4f,up:vec4f,eye:vec4f,light:vec4f,lightCol
 @group(0) @binding(1) var puffTexture:texture_2d<f32>;
 @group(0) @binding(2) var puffSampler:sampler;
 ${samples ? softDepthWgsl(samples) : ''}${fogged ? fogWgsl(0, 5) : ''}
-struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) color:vec4f,@location(2) world:vec3f,@location(3) viewDepth:f32,@location(4) offset:vec2f,@location(5) back:vec3f,@location(6) shade:vec2f,@location(7) glow:vec3f,@location(8) heap:vec3f}
+struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) color:vec4f,@location(2) world:vec3f,@location(3) viewDepth:f32,@location(4) offset:vec2f,@location(5) back:vec3f,@location(6) shade:vec2f,@location(7) glow:vec3f,@location(8) heap:vec3f,@location(9) @interpolate(flat) seed:u32}
 @vertex fn vertex(@builtin(vertex_index) v:u32,@location(0) centre:vec4f,@location(1) tint:vec4f,@location(2) extra:vec4f,@location(3) glow:vec4f,@location(4) heap:vec4f)->Out {
   let corner=vec2f(f32(v&1u),f32(v>>1u))*2.0-1.0;
   let c=cos(extra.x);let s=sin(extra.x);
@@ -408,6 +485,7 @@ struct Out {@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) col
   o.back=-toPuff/max(distance,1e-6);
   o.shade=vec2f(extra.y*0.75*(1.0+cosine*cosine),extra.w);
   o.glow=glow.rgb;
+  o.seed=u32(glow.w);
   o.heap=heap.xyz;
   o.color=vec4f(tint.rgb,tint.a*near);
   return o;
@@ -418,10 +496,14 @@ ${
 fn contrast(x:f32)->f32 {let y=0.5*pow(2.0*select(x,1.0-x,x>0.5),2.0);return select(y,1.0-y,x>0.5);}`
     : ''
 }
+${DETAIL_WGSL}
 fn encodeSrgb(c:vec3f)->vec3f {return select(1.055*pow(c,vec3f(1.0/2.4))-0.055,c*12.92,c<=vec3f(0.0031308));}
 @fragment fn fragment(i:Out)->@location(0) vec4f {
   let t=textureSample(puffTexture,puffSampler,i.uv);
-  var a=t.a*i.color.a;
+  // detail (frame.up.w): the octaves past the texture, band-limited to the pixel, move the soft edge only.
+  let footprint=max(length(dpdx(i.uv)),length(dpdy(i.uv)));
+  let cover=clamp(t.a+frame.up.w*puffDetail(i.uv,footprint,i.seed)*4.0*t.a*(1.0-t.a),0.0,1.0);
+  var a=cover*i.color.a;
   ${samples ? 'a*=contrast(clamp(softGap(i.clip,i.viewDepth),0.0,1.0));' : ''}
   var rgb=i.color.rgb*t.rgb;
   if (frame.lightColor.w>0.5) {
@@ -545,6 +627,7 @@ export class Clouds implements EnginePlugin {
     number(o.ambient, 0.55, 'Clouds ambient', 0);
     number(o.density, 1, 'Clouds density', 0);
     number(o.relief, 0, 'Clouds relief', 0, 1);
+    number(o.detail, 0.6, 'Clouds detail', 0, 1);
     const softness = number(o.softness, 0, 'Clouds softness', 0);
     if (softness > 0 && typeof o.depth !== 'function')
       throw new TypeError(
@@ -611,6 +694,7 @@ export class Clouds implements EnginePlugin {
               ? [tints[i], tints[i + 1], tints[i + 2], opacity]
               : [rgb[0], rgb[1], rgb[2], opacity],
           emission: tints.length ? [tints[i + 3], tints[i + 4], tints[i + 5]] : [0, 0, 0],
+          seed: Math.floor((layout[i + 4] / (2 * Math.PI)) * 65536) >>> 0,
           fade,
         });
       }
@@ -722,7 +806,7 @@ export class Clouds implements EnginePlugin {
       d[i * FLOATS + 10] = puff.fade;
       d[i * FLOATS + 11] = puff.sky;
       d.set(puff.emission, i * FLOATS + 12);
-      d[i * FLOATS + 15] = 0;
+      d[i * FLOATS + 15] = puff.seed;
       d.set(puff.normal, i * FLOATS + 16);
       d[i * FLOATS + 19] = 0;
     });
@@ -781,6 +865,7 @@ export class Clouds implements EnginePlugin {
       u[28 + i] = light[i] / length;
     }
     u[19] = o.relief ?? 0;
+    u[23] = o.detail ?? 0.6;
     u[31] = o.ambient ?? 0.55;
     parseColor(o.lightColor ?? [1, 1, 1], u, 32);
     u[35] = (o.shading ?? 'scatter') === 'scatter' ? 1 : 0;

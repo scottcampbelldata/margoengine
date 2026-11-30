@@ -12028,6 +12028,19 @@ each frame (a few hundred puffs cost microseconds) and one instance buffer write
 is shared with the particles rather than copied.
 
 
+Puff edge detail, `detail` (2026-11-30, KB-SCENES-FAULDSTILLS1 fr060): K. Perlin, "An Image Synthesizer", SIGGRAPH 1985,
+https://doi.org/10.1145/325165.325247 (a sum of noise octaves, each twice the frequency and half the amplitude); D. S.
+Ebert, F. K. Musgrave, D. Peachey, K. Perlin and S. Worley, "Texturing and Modeling: A Procedural Approach", 3rd ed.,
+Morgan Kaufmann 2003, ch. 2 (an octave is kept only while it is under the pixel's Nyquist frequency and faded out as it
+nears it, so procedural detail never aliases); A. Schneider, "The Real-Time Volumetric Cloudscapes of Horizon Zero
+Dawn", SIGGRAPH 2015 Advances in Real-Time Rendering course (a cloud's base shape eroded at its edges by finer noise).
+Compared with a larger fixed texture (still magnified at telephoto and blurred when small) and with weakening the
+sphere lobe of `relief` (handoff 15: cut local contrast without breaking the round outline): only band-limited
+octaves add detail at every on-screen size. What Margo does: smoothed value noise on an integer hash, six octaves from
+8 cycles across the quad, amplitudes from 0.5, each kept in full under a quarter cycle a pixel and faded to nothing at
+half; the coverage a moves by `detail` x noise x 4 a (1 - a), so only the soft edge moves; a per-puff seed from its
+layout. The hash, octave count and 0.6 default are model choices. Papers and books only; no code read.
+
 ## Wind-blown sand: vfx/blown-sand (2026-11-17)
 
 Written from the papers and books below, read as text; no other engine's or project's code was read.

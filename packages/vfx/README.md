@@ -1633,7 +1633,11 @@ console.log(clouds.clouds.length); // 2
   the puff (Levoy 1988; `puff.normal` in `clouds.puffs()`), plus the puff's sphere normal, so a column of many puffs
   shades as one body, not a stack of balls; the half-Lambert of that normal for the direct light, the sky it faces and
   the sky light left under the puffs above it for the ambient, and three octaves of multiple scattering through the
-  cloud, so a heap of puffs reads as a cauliflower cloud with lit tops and dark undersides), `softness` (0; world units over which a puff fades into the surface behind
+  cloud, so a heap of puffs reads as a cauliflower cloud with lit tops and dark undersides), `detail` (0.6, 0 to 1: how far
+  noise octaves move each puff's soft edge, so a heap reads as lumpy billows, not smooth balls, at any size on screen:
+  six octaves of value noise from 8 cycles across the quad, each kept only while it is under the pixel's Nyquist limit,
+  so a small puff takes only what it can show and never shimmers; `puffDetail(u, v, footprint, seed)` is the noise,
+  `puff.seed` picks each puff's pattern), `softness` (0; world units over which a puff fades into the surface behind
   it) with `depth` (the scene depth, `() => depthTexture.texture` with `DepthTexture` from
   `@margoengine/post/depth`). `setFog(fog)` fogs the puffs with an `@margoengine/environment` `Fog`.
 - A cloud (`clouds.add(options)`, options read every frame; `cloud.matrix` is its world matrix, `cloud.remove()` takes

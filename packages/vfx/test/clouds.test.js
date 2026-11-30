@@ -2,7 +2,7 @@
 // the one instanced draw, on the fake GPU. The real-GPU checks are test/clouds-check.mjs.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Clouds, layoutPuffs, defaultPuffTexture, scattered } from '../dist/clouds.js';
+import { Clouds, layoutPuffs, defaultPuffTexture, scattered, puffDetail } from '../dist/clouds.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 // Reversed-Z perspective times look-at, column-major, as core's Camera builds it.
@@ -337,6 +337,58 @@ test('softness samples the scene depth with the contrast curve; it needs a depth
   assert.match(code, /texture_depth_2d/);
   assert.match(code, /a\*=contrast\(clamp\(softGap\(i\.clip,i\.viewDepth\),0\.0,1\.0\)\)/);
   assert.ok(h.groups.at(-1).entries.some((e) => e.binding === 12));
+  h.cleanup();
+});
+
+// KB-SCENES-FAULDSTILLS1 (fr060): the column's puffs read as a pile of soft balls. At 200 mm from 2 km a puff is drawn
+// about 300 pixels across from a 128-texel texture whose finest lumps are 32 cycles across, so its wide radial edge
+// drew smooth; `detail` moves each puff's soft edge by band-limited octaves (Perlin 1985; Ebert et al. 2003, ch. 2).
+test("detail: octaves from 8 cycles a quad, each faded out by the pixel's Nyquist limit, so a small puff takes only what it can show", () => {
+  // A puff under 2 pixels across takes none; one 24 pixels across only the first octave (8 cycles: a third of a cycle a
+  // pixel, two thirds kept) and none of the 16-cycle one (two thirds of a cycle a pixel, past Nyquist).
+  for (const [u, v] of [[0.13, 0.71], [0.5, 0.5], [0.92, 0.04]]) assert.equal(puffDetail(u, v, 0.5, 7), 0);
+  const sample = (footprint, seed = 3) => {
+    const out = [];
+    for (let j = 0; j < 64; j++) for (let i = 0; i < 64; i++) out.push(puffDetail((i + 0.5) / 64, (j + 0.5) / 64, footprint, seed));
+    return out;
+  };
+  const rough = (xs) => {
+      // Mean square step between neighbouring samples: the high-frequency share.
+      let sum = 0;
+      for (let j = 0; j < 64; j++) for (let i = 0; i < 63; i++) sum += (xs[j * 64 + i + 1] - xs[j * 64 + i]) ** 2;
+      return sum / (64 * 63);
+    },
+    small = sample(1 / 24),
+    big = sample(1 / 1024);
+  assert.ok(small.every((x) => Math.abs(x) <= 0.5 * (2 / 3) + 1e-12), 'one octave, two thirds kept, at 24 pixels');
+  assert.ok(big.some((x) => Math.abs(x) > 0.3), 'every octave at 1024 pixels');
+  assert.ok(rough(big) > 4 * rough(small), `finer octaves drawn large: ${rough(big).toExponential(2)} against ${rough(small).toExponential(2)}`);
+  const mean = big.reduce((a, b) => a + b, 0) / big.length;
+  assert.ok(Math.abs(mean) < 0.1, `about zero on average (${mean.toFixed(3)}), so a puff keeps its size`);
+  assert.deepEqual(sample(1 / 1024), big, 'the same every time');
+  assert.notDeepEqual(sample(1 / 1024, 4), big, 'another seed, another pattern');
+});
+
+test('detail: the shader erodes only the soft edge by the same noise, seeded per puff, and checks the option', () => {
+  assert.throws(() => new Clouds({ detail: 2 }), /Clouds detail/);
+  const h = optionalGPU();
+  const clouds = new Clouds({ frustumCulled: false, detail: 0.4 });
+  h.engine.use(clouds);
+  clouds.add({ segments: 3, seed: 5 });
+  h.frame();
+  const code = h.pipelines.at(-1).vertex.module.code;
+  assert.match(code, /fn puffDetail\(uv:vec2f,footprint:f32,s:u32\)/);
+  assert.match(code, /var f=8\.0;var amp=0\.5;/);
+  assert.match(code, /k<6u/);
+  assert.match(code, /keep=clamp\(2\.0-4\.0\*f\*footprint,0\.0,1\.0\)/);
+  assert.match(code, /cover=clamp\(t\.a\+frame\.up\.w\*puffDetail\(i\.uv,footprint,i\.seed\)\*4\.0\*t\.a\*\(1\.0-t\.a\),0\.0,1\.0\)/);
+  // Each puff's seed rides in its instance (float 15) and is fixed by its layout, not its draw order.
+  const seeds = clouds.puffs().map((p) => p.seed);
+  assert.equal(new Set(seeds).size, 3);
+  assert.ok(seeds.every((x) => Number.isInteger(x) && x >= 0 && x < 65536));
+  h.frame();
+  assert.deepEqual(clouds.puffs().map((p) => p.seed), seeds);
+  clouds.dispose();
   h.cleanup();
 });
 

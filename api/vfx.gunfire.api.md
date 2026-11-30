@@ -460,6 +460,7 @@ interface CloudPuff {
     sky: number;
     normal: [number, number, number];
     emission: [number, number, number];
+    seed: number;
     color: [number, number, number, number];
     fade: number;
 }
@@ -507,6 +508,7 @@ interface CloudsOptions {
     ambient?: number;
     density?: number;
     relief?: number;
+    detail?: number;
     softness?: number;
     depth?: () => GPUTexture | undefined;
 }
