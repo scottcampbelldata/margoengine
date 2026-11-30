@@ -12,7 +12,7 @@ import { fence, fenceDone } from './tasks.js';
 import { drawnClear } from './fresh-clears.js';
 import { drawBufferOf, linkOutput, movedTarget } from './link-output.js';
 import { type BoundGroup, CompatComputePassEncoder, type CompatComputePipeline, layoutEntry } from './compute.js';
-import { ColorSnap, OP, Tape, type TapePool } from './tape.js';
+import { ColorSnap, OP, type Reads, Tape, type TapePool } from './tape.js';
 import {
   type BlockWrite,
   type Bound,
@@ -1006,6 +1006,8 @@ interface PassDescriptor {
     readonly stencilReadOnly: boolean;
   };
   readonly queries?: CompatQuerySet;
+  /** The bind groups with storage buffers the pass's run sets (tape.ts Reads). */
+  readonly reads?: Reads;
 }
 
 const color = (c: GPUColor | undefined): number[] =>
@@ -1412,7 +1414,11 @@ export class CompatRenderPassEncoder extends DrawRecorder {
   /** Runs the bundles' draws; the pass's pipeline, bind groups and buffers are reset before and after, as in WebGPU. */
   executeBundles(bundles: Iterable<CompatRenderBundle>): void {
     const list = [...bundles];
-    for (const b of list) this.tape.use(b.uses);
+    for (const b of list) {
+      this.tape.use(b.uses);
+      const { reads } = b.ops;
+      for (let i = 0; i < reads.length; i++) this.tape.reads.add(reads.list[i] as CompatBindGroup);
+    }
     this.tape.obj(OP.EXECUTE_BUNDLES, list);
   }
   end(): void {
@@ -2563,6 +2569,14 @@ export class Replayer {
       standIns = pass.standIns;
     this.device.passes.run++;
     this.device.pacePass();
+    // The storage data textures draws read are copies made on other render targets, so a run of passes brings up to
+    // date all it reads before its first pass binds and clears its targets (nothing inside a run can change a storage
+    // buffer; a later pass of the run finds them current). Made at the draw, between a target's clear and it, that work
+    // changed pixels of a multisampled target on Firefox's Direct3D 11: the first frame after a device replacement
+    // differed from every later one (KB-FF-QUIVERRESTORE1). Leaving a target mid-pass also costs a store and a load of
+    // it on a tiling GPU.
+    const { reads } = desc;
+    if (reads) for (let i = 0; i < reads.length; i++) (reads.list[i] as CompatBindGroup).prepareStorage();
     for (let i = 0; i < n; i++) {
       const c = cs[i];
       standIns[i] =

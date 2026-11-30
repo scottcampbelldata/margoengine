@@ -715,12 +715,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   161 gets past it to KB-FF-QUIVERRESTORE1.
 - **Regression:** packages/sciviz/tests/entries-browser.mjs.
 
-### Open 2026-11-30: on native Firefox the WebGL2 layer's quiver draws other pixels after a device replacement (KB-FF-QUIVERRESTORE1, sciviz or webgl2-compat; found by lane D)
+### Fixed 2026-11-30: on native Firefox the WebGL2 layer drew other pixels in the first frame after a device replacement (KB-FF-QUIVERRESTORE1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node packages/sciviz/tests/entries-browser.mjs`: the
-  second (compatibility) run fails in case `replace-quiver`, "actual device replacement preserves every rendered
-  pixel". The native WebGPU run passes there, and Edge 158 passes both.
-- **Cause:** not traced. The rest of `sciviz test:browser` after this script has not run on Firefox.
+  second (compatibility) run failed in case `replace-quiver`, "actual device replacement preserves every rendered
+  pixel": 6 pixels of one arrow column differed by one level. The next frame matched the original, as did Edge 158 and
+  native WebGPU.
+- **Cause:** the layer made and filled the data texture a draw reads a storage buffer through at the draw itself, on
+  other render targets, between the clear of the pass's multisampled targets (here an earlier pass of the same frame)
+  and the draw. All GL state, uniforms and data at the draw were identical in both frames; binding another target there
+  in a later frame gave the same 6 pixels, and one more clear before the draw removed them. That happens whenever the
+  textures are made again: after a device replacement, and for every buffer that changed since the last frame.
+- **Fix:** packages/webgl2-compat/src/device: a command buffer's replay brings the storage data textures of a run of
+  render passes up to date before the run's first pass begins (tape.ts `Reads`, `CompatBindGroup.prepareStorage`).
+  A copy or compute pass between render passes starts a new run. Texture view copies and resolves for sampling are
+  still made at the draw (no difference seen from them).
+- **Regression:** packages/webgl2-compat/test/pass-storage-order.test.js (3 of its 4 cases fail without the fix) and
+  packages/sciviz/tests/entries-browser.mjs on Firefox. The rest of `sciviz test:browser` after this script is the next
+  thing to run on Firefox.
 
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 

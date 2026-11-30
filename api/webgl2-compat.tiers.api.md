@@ -154,7 +154,9 @@ class CompatBindGroup {
     readonly entries: Map<number, Bound>;
     readonly invalid: string | null;
     readonly uses: Usable[];
+    readonly storage: boolean;
     constructor(device: CompatDevice, descriptor: GPUBindGroupDescriptor);
+    prepareStorage(): void;
     storageTexture(): {
         texture: WebGLTexture;
         shift: number;
@@ -1179,12 +1181,15 @@ interface PassDescriptor {
         readonly stencilReadOnly: boolean;
     };
     readonly queries?: CompatQuerySet;
+    readonly reads?: Reads;
 }
 
 class PassSnap {
     readonly colors: (ColorSnap | null)[];
     depth: DepthSnap | undefined;
     queries: CompatQuerySet | undefined;
+    readonly own: Reads;
+    reads: Reads;
     readonly slots: ColorSnap[];
     readonly depthSlot: DepthSnap;
     constructor(count: number);
@@ -1211,6 +1216,13 @@ type Readback = {
     apply(): void;
     discard?(): void;
 };
+
+class Reads {
+    readonly list: (CompatBindGroup | undefined)[];
+    length: number;
+    add(group: CompatBindGroup): void;
+    clear(): void;
+}
 
 interface ReplayCursor {
     i: number;
@@ -1347,6 +1359,7 @@ class Tape {
     readonly uses: Uses;
     usesLength: number;
     computePipeline: boolean;
+    reads: Reads;
     op(code: number): void;
     obj(code: number, o: unknown): void;
     num(code: number, a: number): void;

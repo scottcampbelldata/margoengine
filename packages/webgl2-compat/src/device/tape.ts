@@ -88,12 +88,33 @@ export class DepthSnap {
   stencilReadOnly = false;
 }
 
+/**
+ * The bind groups with storage buffers a run of render passes sets (passes recorded one right after another, with no
+ * other command between them; a render bundle's tape holds its own list), `length` of them counting: the replay brings
+ * their data textures up to date before the run's first pass begins (Replayer.beginPass). A count and not the array's
+ * length, so a pooled list keeps its room from frame to frame.
+ */
+export class Reads {
+  readonly list: (CompatBindGroup | undefined)[] = [];
+  length = 0;
+  add(group: CompatBindGroup): void {
+    if (this.length === 0 || this.list[this.length - 1] !== group) this.list[this.length++] = group;
+  }
+  clear(): void {
+    for (let i = 0; i < this.length; i++) this.list[i] = undefined;
+    this.length = 0;
+  }
+}
+
 /** A render pass's descriptor, copied when the pass begins (callers may change theirs): the object a tape recycles. */
 export class PassSnap {
   /** Exactly the pass's attachment count long, so the replay reads `colors.length` as WebGPU's count. */
   readonly colors: (ColorSnap | null)[];
   depth: DepthSnap | undefined = undefined;
   queries: CompatQuerySet | undefined = undefined;
+  readonly own = new Reads();
+  /** The list of the pass's run: its own for the run's first pass. */
+  reads = this.own;
   readonly slots: ColorSnap[] = [];
   readonly depthSlot = new DepthSnap();
   constructor(count: number) {
@@ -112,6 +133,8 @@ export class PassSnap {
     (this.depthSlot as { view: unknown }).view = undefined;
     this.depth = undefined;
     this.queries = undefined;
+    this.own.clear();
+    this.reads = this.own;
   }
 }
 
@@ -133,6 +156,10 @@ export class Tape {
    * and not on the pass encoder, which WebGPU hands back per pass: one field fewer on an object every frame makes.
    */
   computePipeline = false;
+  /** The list of a tape that is a render bundle's: what its bind groups read. */
+  private readonly own = new Reads();
+  /** Where SET_BIND_GROUP records what it reads: the list of the run of passes being recorded, else the tape's own. */
+  reads = this.own;
   /** Pass snapshots taken since the last reset, in order; the first `snapped` are in use. */
   private readonly snaps: PassSnap[] = [];
   private snapped = 0;
@@ -273,6 +300,7 @@ export class Tape {
     for (let i = 0; i < count; i++) n[at++] = (offsets as ArrayLike<number>)[start + i];
     this.nl = at;
     this.objs[this.ol++] = group;
+    if (code === OP.SET_BIND_GROUP && group?.storage) this.reads.add(group);
   }
   /** A buffer to buffer copy. */
   copyBuffer(src: unknown, dst: unknown, srcOffset: number, dstOffset: number, size: number): void {
@@ -351,6 +379,8 @@ export class Tape {
     let snap = this.snaps[this.snapped];
     if (!snap || snap.colors.length !== count) this.snaps[this.snapped] = snap = new PassSnap(count);
     this.snapped++;
+    // A pass that follows a pass joins its run: nothing between them can change a buffer.
+    this.reads = snap.reads = this.length && this.codes[this.length - 1] === OP.END_PASS ? this.reads : snap.own;
     return snap;
   }
 
@@ -363,6 +393,8 @@ export class Tape {
     for (let i = 0; i < this.snapped; i++) this.snaps[i].clear();
     this.length = this.nl = this.ol = this.usesLength = this.snapped = 0;
     this.computePipeline = false;
+    this.own.clear();
+    this.reads = this.own;
   }
 }
 

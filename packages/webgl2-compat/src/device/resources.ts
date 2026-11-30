@@ -1495,6 +1495,8 @@ export class CompatBindGroup {
   readonly invalid: string | null = null;
   /** The buffers and textures it binds (an external texture's copy belongs to the device, so it is not listed). */
   readonly uses: Usable[] = [];
+  /** Whether it is valid and binds a storage buffer, which a draw reads through a data texture (prepareStorage). */
+  readonly storage: boolean = false;
   /** The shared data texture of the group's storage bindings without a dynamic offset (see storageTexture()). */
   private shared: {
     texture: WebGLTexture;
@@ -1576,6 +1578,21 @@ export class CompatBindGroup {
         this.invalid = `createBindGroup${this.label ? ` '${this.label}'` : ''}: its storage bindings total ${rows * 16} bytes, over the ${most * 16} bytes one WebGL2 data texture holds on this context; split them across bind groups`;
     }
     if (this.invalid) device.validationError(this.invalid);
+    else this.storage = this.layout.entries.some((l) => l.buffer && (l.buffer.type ?? 'uniform') !== 'uniform');
+  }
+
+  /**
+   * Brings up to date every data texture a draw reads this group's storage buffers through: the shared one, and each
+   * buffer's own for a binding with a dynamic offset.
+   */
+  prepareStorage(): void {
+    this.storageTexture();
+    for (let i = 0; i < this.layout.dynamic.length; i++) {
+      const binding = this.layout.dynamic[i],
+        type = this.layout.entries.find((l) => l.binding === binding)?.buffer?.type,
+        bound = this.entries.get(binding);
+      if ((type ?? 'uniform') !== 'uniform' && bound?.kind === 'buffer') bound.buffer.dataTexture();
+    }
   }
 
   /**

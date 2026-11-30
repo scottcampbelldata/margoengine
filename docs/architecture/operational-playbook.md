@@ -4198,6 +4198,13 @@ Mapping details:
   rows (1 GiB at 8,192); before that a group past 256 MiB in total was refused, a WebGPU rule the layer had added.
   Evidence: `device.test.js` (a 360 MB group on an 8,192 context gets a 4,096 x 5,494 texture) and the 3,000,000-splat
   case of `packages/splats/test/gpu/scale-check.mjs` with MARGO_COMPAT=1.
+- Those textures are made and filled before a run of render passes begins (passes recorded one right after another),
+  never between a target's clear and a draw (2026-11-30, KB-FF-QUIVERRESTORE1: on native Firefox 161, ANGLE
+  Direct3D 11, RTX A6000, leaving a multisampled target between its clear and its draw changed 6 pixels by one level,
+  so the first frame after a device replacement differed from the later ones). Evidence: `pass-storage-order.test.js`
+  (call order on a stand-in context) and `packages/sciviz/tests/entries-browser.mjs` on Firefox and Edge. Still made at
+  the draw, so still inside a pass: texture view copies and multisample resolves for sampling; no pixel difference from
+  them has been seen.
 - Linear HDR targets: a pass's colour target holds linear light when its format is any float format (`linearHdr`,
   `packages/shared/hdr-format.js`), which covers PostStack's `rg11b10ufloat` capture at WebGPU's compatibility level as
   well as `rgba16float`. Packages skip their display encoding and clamp only then; `tests/hdr-format.test.js` fails any
