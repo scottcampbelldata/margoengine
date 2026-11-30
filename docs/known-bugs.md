@@ -808,9 +808,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   frames of a mature cedar stand (`.lane/near`, lane C) show two new faults: a regular diamond lattice of sky (the
   near frond's triangle repeated on a grid of rectangles, its two empty corners in every copy) and pale bars across
   the boughs (each copy repeats the cut-out's whole hub rows). A copy also covers about half what one copy a bough
-  did, so a white pine sapling's middle ring cannot meet the near gap with them. Next: a copy that tiles without
-  empty corners (the frond triangle and its inverse interleaved, or a stochastic per-cell offset) and the region
-  without the hub rows; the work in progress is in lane C's worktree.
+  did, so a white pine sapling's middle ring cannot meet the near gap with them.
+- **Tried, not landed (2026-11-30, second):** boughs repeating a seamless tile of the cut-out: two shoot spacings of
+  the twig axis and its two ranks, 0.1 branch lengths each side, from 0.2 along (past the hub; the drawn texels one
+  period apart differ in 2 to 5 percent, all rounding), the whorls' hubs on its twig axis. It meets every number:
+  metres an image unit within 5 percent of the near ring's on all 20 species and ages, every row and quarter of the
+  tile holding needles and sky, every middle ring meeting the near gap (720 to 1,965 triangles). The frames are worse
+  than main's: a bough is now filled to its triangle's edges (about 0.7 of its texels needles everywhere), so mature
+  cedar and Douglas-fir boughs past the near ring draw as near-solid flat triangles with straight edges and bright
+  sunlit streaks, where one copy a bough keeps the spray's tapering, ragged outline. The shoots' scale and the bough's
+  outline need two mappings: the tile at the near fronds' scale for the shoots and the whole cut-out once for the
+  outline. Next: scatter `textures.repeat` with an outline mask (a second region sampled at the unrepeated uv over a
+  ring-wide copy count, every bough tiled a whole number of copies), or a second uv set; either is a scatter feature.
 
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 
