@@ -287,6 +287,7 @@ export interface LookResult {
     pass: boolean;
     unit: string;
     missing?: string;
+    notRun?: true;
     empty?: string;
     mask?: string;
     detail: Record<string, number>;
