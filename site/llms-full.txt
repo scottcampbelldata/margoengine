@@ -270,6 +270,10 @@ game guides use (`examples/assets/`, both CC0, named in its `NOTICE.md`), this R
 
 ## Demos
 
+The films made with the engine are listed at [margoengine.com/examples](https://margoengine.com/examples/), with a
+picture and the source of each; the ones whose files are all in this repository run there in the browser
+([how that page is built](examples/live/README.md)).
+
 [![Orrery: a brass clockwork orrery under a glass dome, rendered live by Margo Engine](site/images/orrery.jpg)](examples/orrery/README.md)
 
 [Orrery](examples/orrery/README.md): real planet positions for any date you pick, within arcminutes, checked against
@@ -6026,7 +6030,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | TAA temporal stability at silhouettes (`@margoengine/taa`, 2026-11-27, KB-TAA-EDGE1) | The same path and bound as the TAAUpscale row above, `TAA` at full size with its defaults: at most 0.25 fast and slow, asserted on WebGPU and the WebGL2 layer. RTX A6000: 0.179 fast and 0.225 slow on WebGPU (3.26 and 2.92 before closest-depth motion and the footprint test); a box crossing the wall leaves 0 red pixels behind it on both backends. The WebGL2 layer at 4x reads 0.175 and 0.231 (2.89 and 0.335 before mixed pixels took their nearest surface, KB-TAA-COMPATEDGE2); at `antialias: false` it reads 0.275 and 0.147, as WebGPU does. On the layer at 4x, surfaces closer than 1.6 times in depth sharing a pixel still mix their motions by coverage. | The slow figure sits 10% under the bound. A pixel uncovered within one pixel of an old edge keeps history and relies on the colour clamp there, as TAAUpscale. | Edges against a far background hold still while the camera moves. | `stochastic` for noise-cut surfaces keeps its own 3x3 range test. |
 | Raw mesh shared buffers (`@margoengine/shader/raw`) | Enforced by method: meshes share a buffer only when every packed byte is equal, compared on upload. | Comparing needs the bytes, so each shared buffer keeps a CPU copy of them until its meshes have left it. | One more CPU copy per distinct stream, and a first write to a shared buffer makes that mesh a new GPU buffer. | Build meshes from different data, or write to them, and they hold their own buffers. |
 | Raw meshes in other passes (`@margoengine/shader/raw`, 2026-11-06) | By method: raw meshes cast into `Shadows`, write the SSAO G-buffer through `gbufferEntry`, are frustum culled and are picked. `VirtualShadows` and `LocalShadows` reject custom casters; SSR, SSGI, scene targets, `LightBounce` and the node `ScenePass` see a raw mesh's surface only through `captureEntry` (2026-11-27; in a `ScenePass` `color` is its base colour unless the entry writes `margoBeauty`), GTAO through `gbufferEntry`, and TAA velocity a mesh's own motion only through `velocityEntry` (LIM-533). A pick covers a whole mesh: no instance index, and `discard` does not cut it. | These passes each take a different contract; a raw shader is opaque code, so the engine cannot derive velocity or per-instance IDs from it. Uniform arrays hold 16-byte elements and struct fields are plain types, as WGSL's uniform layout rules require of a generated layout. | Without those entries these passes see only the depth of a raw mesh, TAA velocity too unless the material has `velocityEntry`, and a pick covers a whole mesh. | Culling trusts the sphere of `position` or `bounds`, so a vertex shader that moves points outside it needs `bounds` or `frustumCulled: false`. |
-| Subgroups and half floats (`@margoengine/shader/subgroups`, 2026-11-06) | By method: compute passes only; a pass using subgroups runs whole workgroups. | `enable` must open a WGSL module, which a material's assembled shader does not offer. | The fallback is a subgroup of one lane and f32, so f16 rounding and overflow differ between devices. No speed is claimed: neither path has been timed. | Storage buffers have no f16 element type; `packHalf2` keeps two floats in a u32. |
+| Subgroups and half floats (`@margoengine/shader/subgroups`, 2026-11-06) | By method: compute passes only; a pass using subgroups runs whole workgroups. | `enable` must open a WGSL module, which a material's assembled shader does not offer. | The fallback is a subgroup of one lane and f32, so f16 rounding and overflow differ between devices. No speed is claimed: neither path has been timed. Native Firefox 161 on the RTX A6000 offers `shader-f16` and not `subgroups` (2026-11-29): the fallback passes there and the subgroup hardware path is not run. | Storage buffers have no f16 element type; `packHalf2` keeps two floats in a u32. |
 | Hashed alpha (`@margoengine/materials/alpha-hash`, 2026-11-06) | By method: coverage matches opacity within 0.02 at seven opacities on one surface, and `TAA` with `stochastic` takes a 50% quad's per-pixel spread from 0.50 to 0.16 of white after 48 frames (RTX A6000). | Picking and TAA velocity cut at `cutoff`, not by noise; shadow maps (`Shadows`, `VirtualShadows`, clustered local and integrated maps) and staging's contact shadows cut by the same object-space hash at one cell per shadow-map texel (2026-11-15), so a 30% surface casts about 30% of its shadow; instanced copies share one pattern. | `stochastic` adds a pixel of ghosting along moving edges; a blended material ignores the feature; a hashed shadow is grain filtered by the shadow's own PCF, not averaged over frames. | `cutoff` (default 0.5) sets where picking and TAA velocity cut, and `scale` sets the colour pass's grain size; leave `TAA` `stochastic` off to avoid the ghosting, at the price of grain. |
 | Exact transparency (`@margoengine/oit/exact`, 2026-11-06) | Holds the nearest `layers` per pixel (default 8, at most 32) and 8,388,608 fragments a frame on a default device, hidden ones included: 4 screen layers at 1920x1080, 1 at 3840x2160. | By method: four 50% layers land within 0.66 of 255 of blending worked out by hand at 1x and 4x MSAA, and crossing sheets swap at the line (RTX A6000). Time not measured. | A short list drops fragments for the few frames before it grows, and past the limit for good (`stats.dropped`); it never shrinks. Half-float colour. Needs fragment storage buffers. | Transmission and custom blending stay on the sorted path. |
 | Moment transparency (`@margoengine/oit/moments`, 2026-11-06; trigonometric moments 2026-11-07) | Still an approximation: a layer dims itself by a quarter of its own optical depth. Every model draws twice; a material's texture budget falls from 16 to 14. 24 bytes per pixel, 96 more under 4x MSAA. | By method: worst channel 2.34 of 255 for four layers and 0.26 for two dense ones against 13.26 and 71.81 for weighted blending, at 1x and 4x MSAA (Apple M6, Chrome). Half-float sums: one rounding step in every channel moves a transmittance by under 0.001 for one to four layers; many more layers in a pixel are not measured. Time not measured. | Accuracy follows the depth range, by default a box measured on the first frame after `add` or `fit`: a model moved far from it loses depth order until `fit()`. Transmission and custom blending stay on the sorted path. | Call `fit()` after moving a model far from the measured depth box, or set `depthRange` by hand. |
@@ -6263,7 +6267,7 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Limit | Starts at | Why | What you see | Escape hatch |
 | --- | --- | --- | --- | --- |
 | Mechanism poses (`@margoengine/machinery/mechanisms`, 2026-11-27) (LIM-679) | Enforced by method: each function is the rigid, frictionless, backlash-free closed form of its mechanism. The Geneva drive is external with tangential pin entry; the harmonic drive ratio assumes a two-lobe wave generator and `flexsplinePoint` is a drawing aid, not an elastic flexspline; the Watt governor is Maxwell's conical-pendulum equilibrium (massless arms, no sleeve load, no hunting dynamics); the Archimedes screw bucket is a 1,600-slice integral (within 1e-7 m^3 of 6,400 slices on the demo screw). Entry 3,864 B gzip. | Closed forms are the exact solution a joint model tracks and a readout shows. | The physics-joint models in `tests/machinery-mechanisms-physics.test.js` (a hinge motor, sliders, a pin in a slot, a gear joint) follow the poses to 2e-4 m and 2e-3 rad at 60 Hz. | For loads, friction, backlash or governor dynamics, build the mechanism from `@margoengine/physics` joints and step it. |
-| Mechanism rigs on physics (`@margoengine/machinery/rigs`, 2026-11-27) (LIM-680) | Enforced by method: fourteen rigs (Scotch yoke, Geneva, Oldham, epicyclic, harmonic drive, ball-and-disk integrator, Archimedes screw, stroboscope, toggle press, gimbal, differential, Watt governor, rose engine, Reuleaux drive) on `@margoengine/physics` joints, with no gravity, friction or load but the governor's gravity and hinge drag; the input is a position-driven body stepped at most 2 degrees per 60 Hz step. Measured gaps against the closed forms: 1.4 µm (yoke), 0.004 degrees (Geneva), 2 µm (Oldham), 0.0003 degrees (epicyclic), 0.00002 degrees (harmonic), 0.0002 degrees (integrator), 2.3 µm over 4.7 turns (screw; the gear and rack rows read their error from the poses since 2026-11-28, so a rack driven 100 turns holds the exact travel to 3.7 µm from z 0 and 9.8 µm from z 50 m, `packages/physics/kernel/tests/coupling_exact.rs`), 0.0004 degrees (stroboscope), 4.4 µm (toggle press), 0.0001 degrees (gimbal), 0.005 degrees over 14 turns (differential), and the governor's arms settled within 0.001 degrees of Maxwell's balance about 4 s after a speed change (at 32 substeps; at 8 they settle 0.04 to 0.1 degrees off, KB-PHYS-SPINBIAS1), 41 µm (rose engine: a follower held 0.2 m off its centre in the groove of a rosette, the path row's steady lag a h^2 / 2c) and 0.72 mm of a 456 mm width at 2 degrees a step, 0.10 mm at 3 (Reuleaux drive: a hull triangle between four fixed walls; measured again 2026-11-28, cause open, KB-PHYS-REULEAUXWALLS1), tested to 2e-5 m and 5e-4 rad (`packages/machinery/test/rigs.test.js`). A demo that loads a rig carries the physics solver: the four mechanism demo zips grew from about 0.32 MB to 1.25 MB. | The solver holding the exact pose is the claim; loads are not modelled yet. | `packages/machinery/test/rigs.test.js` | The Sarrus rig is still to build: the solver holds its overconstrained loop only to 3.4 mm, and the fix (a wrong sum in the push's turn bound; 1.4e-5 m with it) is built and waits on the run-away it uncovers in islands that step at a finer level (KB-PHYS-SARRUSLOOP1, KB-PHYS-LEVELSPIN1, both open). A follower in a three-lobed groove sits a h^2 / (2 c) from the exact pose over 50 turns, 17 µm at the default share c of 0.2 and 3.5 µm at 1 (KB-PHYS-PATHMOVINGBASE1 fixed). |
+| Mechanism rigs on physics (`@margoengine/machinery/rigs`, 2026-11-27) (LIM-680) | Enforced by method: fourteen rigs (Scotch yoke, Geneva, Oldham, epicyclic, harmonic drive, ball-and-disk integrator, Archimedes screw, stroboscope, toggle press, gimbal, differential, Watt governor, rose engine, Reuleaux drive) on `@margoengine/physics` joints, with no gravity, friction or load but the governor's gravity and hinge drag; the input is a position-driven body stepped at most 2 degrees per 60 Hz step. Measured gaps against the closed forms: 1.4 µm (yoke), 0.004 degrees (Geneva), 2 µm (Oldham), 0.0003 degrees (epicyclic), 0.00002 degrees (harmonic), 0.0002 degrees (integrator), 2.3 µm over 4.7 turns (screw; the gear and rack rows read their error from the poses since 2026-11-28, so a rack driven 100 turns holds the exact travel to 3.7 µm from z 0 and 9.8 µm from z 50 m, `packages/physics/kernel/tests/coupling_exact.rs`), 0.0004 degrees (stroboscope), 4.4 µm (toggle press), 0.0001 degrees (gimbal), 0.005 degrees over 14 turns (differential), and the governor's arms settled within 0.001 degrees of Maxwell's balance about 4 s after a speed change (at 32 substeps; at 8 they settle 0.04 to 0.1 degrees off, KB-PHYS-SPINBIAS1), 41 µm (rose engine: a follower held 0.2 m off its centre in the groove of a rosette, the path row's steady lag a h^2 / 2c) and 0.72 mm of a 456 mm width at 2 degrees a step, 0.10 mm at 3 (Reuleaux drive: a hull triangle between four fixed walls; measured again 2026-11-28, cause open, KB-PHYS-REULEAUXWALLS1), tested to 2e-5 m and 5e-4 rad (`packages/machinery/test/rigs.test.js`). A demo that loads a rig carries the physics solver: the four mechanism demo zips grew from about 0.32 MB to 1.25 MB. | The solver holding the exact pose is the claim; loads are not modelled yet. | `packages/machinery/test/rigs.test.js` | The Sarrus rig is still to build in `@margoengine/machinery/rigs`; the solver now holds its overconstrained loop to 1.3 µm driven and 0.8 µm at rest (KB-PHYS-SARRUSLOOP1 fixed, `packages/physics/kernel/tests/sarrus_loop.rs`). A follower in a three-lobed groove sits a h^2 / (2 c) from the exact pose over 50 turns, 17 µm at the default share c of 0.2 and 3.5 µm at 1 (KB-PHYS-PATHMOVINGBASE1 fixed). |
 | CAD bench (`@margoengine/machinery/bench`, 2026-11-28) (LIM-682) | By method: finishes are core `PbrMaterial` metals (colour, roughness, metalness only), so machining marks, anisotropic lathe highlights and the oxide interference of anodising are not drawn; anodised is a measured aluminium F0 times a dye tint, a common art approximation, not a thin-film model. Edges are `@margoengine/lines` segments from a CPU dihedral test, built once per `show` (no GPU culling or level of detail, unlike `machinery/edges` `FeatureEdges`, which is WebGPU only). The deck's black granite is the measured basalt albedo standing in for diabase. Entry 2,361 B gzip (plus lines and the presets it imports). | Core's material is what both backends draw, shadow and light with the IBL; lines draw on the WebGL2 layer. | `packages/machinery/test/bench.test.js`, `packages/machinery/test/bench-check.mjs` (WebGPU and the WebGL2 layer) | For a mesh with hundreds of thousands of edges, or anisotropy and clearcoat, use `FeatureEdges` and materials' `PbrMaterial` on WebGPU. |
 | Hand-built meshes and parts (`@margoengine/geometry/builder`, `/parts`, 2026-11-28) | Enforced by method: vertex colours are linear RGBA, four floats per vertex; the builder's weld distance is 1e-7 and its crease angle defaults to 30 degrees; a ring-sector contact shadow needs a falloff exponent above 0; a pipe, helix or ribbon along a curve keeps its frame by rotation-minimizing frames with the double-reflection step, so it does not twist but a closed curve's end frame can differ from its start by the curve's holonomy; no boolean cuts. Sources: Wang, Juttler, Zheng and Liu, "Computation of rotation minimizing frames" (ACM Transactions on Graphics, 2008); Thurmer and Wuthrich, "Computing vertex normals from polygonal facets" (Journal of Graphics Tools, 1998); Piegl and Tiller, "The NURBS Book" (Springer, 1997). | Plain mesh building is arithmetic over arrays, so no limit beyond the 1,000,000 vertices of a geometry. | A closed pipe shows a small twist seam where its first and last frames meet. | Rotate the pipe's start frame by the holonomy, or sweep with `@margoengine/geometry` sweeps. |
 | NURBS surfaces (`@margoengine/geometry/nurbs`) | Enforced by method: no trimming curves, knot insertion or degree elevation; `NurbsCurve.tessellate` halves a span at most 12 times. | Trimming needs a boundary representation, which this engine does not carry; revolves, control nets and whole patches do not. | A trimmed patch meshes untrimmed. | Cut the mesh with `@margoengine/mesh-edit`. |
@@ -19029,6 +19033,60 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: Horse at the Ridge: a flat pale band with a straight top edge lies behind the hills (KB-FILMS-HORSEBAND1, showcase films, sky)
+
+- **Repro:** `node tools/shot/cli.mjs examples/showcase-films/horse-at-the-ridge.shot.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set, probe `walk` (seen at one sample a pixel, 2026-11-29): between the hills and the sky a
+  flat white-grey band with a ruler-straight upper edge runs across the left half of the frame.
+- **Cause:** not yet traced (the film's panorama behind the terrain's far edge is the first place to look).
+
+### Open 2026-11-29: Below the Swell stills: a flat black submarine, no caustics or light shafts on the seabed, a hull that reads as a pale fin from under water, and mannequin divers (KB-FILMS-SWELLSTILLS1, water, humans, scenes, underwater-cable)
+
+- **Repro:** from the repository root, with `MARGO_ASSET_LIBRARY` set to the asset library,
+  `node tools/shot/cli.mjs examples/underwater-cable/shot.json --stills --out <dir>` (and `showcase.shot.json` for the
+  second cut). Seen on the seven 1920 x 1080 stills of 2026-11-29 (RTX A6000, WebGPU), judged by eye:
+  `submarine` and `return` draw the 44 m submarine as one flat dark blue-black shape with no lit side, panel or
+  highlight; `inspection`, `joint` and `cable` show no caustic pattern on the sand and no light shafts, though the
+  page attaches `Caustics` and `Underwater` with `shafts: 2.15`; `waterline` shows the ship's hull from below as one
+  faint translucent triangle, no water surface and no Snell window, with dark detached streaks floating above the
+  diver; `vessel` smears a yellow-green patch down the right edge of the sea; the divers are smooth mannequins built
+  from primitives with a scanned head, a bare red patch at the neck, mitten hands, no mask glass and no bubbles; the
+  seabed plants are flat blades; `cable` pinches the cable into a cut end at each sharp bend of its route. Worse in the
+  nine stills of `showcase.shot.json`: in `waterline`, `rise`, `bow`, `foam`, `wake` and `final` the sea shows a large
+  hard-edged tan and turquoise rectangle (the seabed seen through the surface only inside the set's own square) and the
+  ship floats above the water with no contact line or hull reflection under it (clearest in `waterline` and `wake`);
+  `under-hull` draws the hull as a flat grey mass.
+- **Cause:** not yet traced; each is its own hunt. Likely owners, to be proven: the underwater in-scattering and the
+  submarine's lights (`@margoengine/water/underwater`, the scene's lighting), `@margoengine/water/caustics` under a
+  stack with `Underwater`, the surface's refraction and depth over the bed and the ship's draught against the wave
+  height (`@margoengine/water`, `set.js`, `timeline.js`), the surface seen from below (`@margoengine/water/underwater`), the planar reflection's edge
+  (`@margoengine/water/reflector`), a real diver (`@margoengine/humans`) in place of `diver.js`'s primitives, and the
+  tube's corners (`set.js`'s route or the geometry package's sweep). The shot files also render at one sample a pixel
+  with no supersampling, below the showcase films' 2x and 4x MSAA.
+
+### Open 2026-11-29: The Glass Bench stills: stair-stepped metal edges, speckled blur, a faint caustic, a lens that reads as a dark hole with a hard white dot, and flat brass (KB-FILMS-GLASSSTILLS1, dof, studio, materials, glass-bench)
+
+- **Repro:** `node tools/shot/cli.mjs examples/glass-bench/shot.json --stills --out <dir>`. Seen on the eight 1920 x
+  1080 stills of 2026-11-29 (RTX A6000, WebGPU), judged by eye at full size: `rim` and `adjustment` step along the
+  in-focus brass ring and knurled knob; the blurred parts of `adjustment` and `rim` carry a speckled grain; `caustic`
+  shows the focused light as a faint soft blob on the grid with no caustic structure; `bench` and `polish` show the
+  lens as mostly dark with one broad flat pale band for its reflection; `focus-before` and `focus-after` show a hard
+  white dot floating in the glass; the brass reads as flat washed paint with no brushed or turned finish; the backdrop
+  is nearly black and empty.
+- **Cause:** the stair steps follow the shot file's `msaa` 1 with no supersampling. The rest is not yet traced; likely
+  owners, to be proven: the blur's sampling noise (`@margoengine/dof`), the photon pass
+  (`@margoengine/studio/caustics`), the glass's reflection and the lamp's highlight (`@margoengine/materials`,
+  `@margoengine/gltf/transmission`, `@margoengine/clustered/area`) and the film's brass material.
+
+### Open 2026-11-29: First Wake cannot load its models from a fresh checkout (KB-FILMS-WAKEASSETS1, first-wake)
+
+- **Repro:** on a checkout without `examples/first-wake/assets/`, run `npm run dev:examples` and open
+  `/examples/first-wake/`: `dawn.hdr` and the hull, screw and quay models answer 404.
+- **Cause:** the page reads `./assets/` beside itself (git-ignored), and the files now live in the asset library's
+  `underwater-first-wake` folder (moved 2026-11-28). The showcase films resolve the library through `assets.js`;
+  First Wake, its `bake-voyage.mjs` and `prepare-propeller.py` still name the old folder. Until then the files have to
+  be copied back into `examples/first-wake/assets/`.
+
 ### Fixed 2026-11-29: a Fauld blast shot with the mud and depth of field could not render: "Another effect owns scene capture" (KB-SCENES-MUDDOF1, shared, terrain, scenes)
 
 - **Repro (before):** `node tools/shot/cli.mjs tools/shot/shots/fauld-fr006.json --stills --out <dir>` (also
@@ -21395,8 +21453,9 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
   overrides (the KB-FF-CONSTLET1 class). Fixed (KB-FF-CONSTLET3); the rerun then
   stopped in readback-check.mjs (KB-FF-READBACK2), browser-check.mjs (KB-FF-CONSTLET5) and
-  utils-check.mjs (KB-FF-CONSTLET4), all fixed. It now stops at subgroups-check.mjs, which demands an adapter with
-  subgroups and shader-f16; Firefox 161 gives none, and the later checks have not run there.
+  utils-check.mjs (KB-FF-CONSTLET4), all fixed. subgroups-check.mjs demanded an adapter with subgroups and
+  shader-f16; Firefox 161 offers shader-f16 only. Fixed (KB-FF-SUBGROUPS1): the check verifies the one-lane fallback
+  there and prints the subgroup hardware path as not run. Every later step then passed there; the step passes.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
@@ -21570,13 +21629,52 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** packages/shader/src/node.ts reads past swizzles; scripts/support/wgsl-guard.js flags those shapes.
 - **Regression:** packages/shader/test/constant-bindings.test.js (KB-FF-CONSTLET4); tests/wgsl-const-let.test.js.
 
-### Open 2026-11-29: check:wgsl fails on 13 errors in oit and hail templates (KB-WGSL-GATEFRAG1, scripts, oit, weather; found by lane D)
+### Fixed 2026-11-29: check:wgsl failed on 13 errors in oit and hail templates (KB-WGSL-GATEFRAG1, scripts, oit; found by lane D)
 
 - **Repro:** Edge 158, packages built, `npm run check:wgsl`: 13 errors, in oit exact.ts and peel.ts `resolve(...)`
   ("expected '=' for assignment" and the return rule) and weather hail.ts `shaderTail` ("module-scope 'let'").
-- **Cause:** not traced. All three are templates that the gate compiles on their own; whether it calls them wrongly or
-  one is broken is not checked.
+- **Cause:** no shader was broken; the gate was handed wrong inputs. (1) oit typed `resolve`'s `kind` as `number`, so
+  the gate called it with its two plain numbers, 1 and 4. Kind 4 indexes past the three bodies and writes
+  `undefined` into the source; kinds 0 and 2 were never compiled. (2) The gate listed only constants whose own text has
+  an entry point, so it compiled hail's `shaderTail` (the body of a function its header opens) alone, and never the
+  joined `shader` and `sourceShader`.
+- **Fix:** `kind` is `0 | 1 | 2`; the gate lists every constant (scripts/support/wgsl-probe.mjs) and excuses a source
+  that fails only when its whole text is part of one that compiled. Edge 158 after: 0 errors, 785 distinct sources
+  (747 before).
+- **Regression:** tests/wgsl-probe.test.js.
 
+### Fixed 2026-11-29: the subgroups check failed on a browser without the feature (KB-FF-SUBGROUPS1, shader test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/shader/test/subgroups-check.mjs`: "this check is meant for an adapter
+  with subgroups and shader-f16", and the sixteen shader runs after it never ran there.
+- **Cause:** the check knew one browser without the features, the WebGL2 layer. The engine's fallback was never wrong.
+- **Fix:** packages/shader/test/subgroups-paths.js judges each path by the adapter's own features. Firefox 161 offers
+  `shader-f16` alone: its f16 path runs, the one-lane fallback is verified, and the subgroup hardware path is printed
+  `NOT RUN` with the reason. Chromium without either feature still fails.
+- **Regression:** packages/shader/test/subgroups-compat-branch.test.js.
+
+### Fixed 2026-11-29: the shader bundle passed its size budget (KB-SHADER-SIZE1, shader; found by lane D)
+
+- **Repro:** main 85756c98c9, built, the size test in packages/shader/test/shader.test.js: minimal 9,870 B against
+  9,480 B, whole 21,301 B against 20,910 B.
+- **Cause:** the constant detection of 731c7d0b22 (KB-FF-CONSTLET3, 357 B) and b45f204806 (KB-FF-CONSTLET4, 36 B);
+  neither push ran the size test.
+- **Fix:** one name pattern replaced the number and swizzle patterns (108 B back, same results); the ceilings are 9,770 B
+  and 21,200 B for the measured 9,762 B and 21,194 B, under the optional-package size rule, reason in the test.
+- **Regression:** the size test itself; packages/shader/test/constant-bindings.test.js.
+
+### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
+
+- **Repro:** main 85756c98c9, `node scripts/check-rapier-parity.mjs`: row X-52 of docs/rapier-parity.md has a Status that
+  starts with none of DONE, PARTIAL, BUILDING, PLANNED, MISSING, N/A. `tests/process-exit-check.test.js` ("the fixed
+  check scripts end by their event loop") fails with it.
+- **Cause:** 646cdcc0a4 wrote "NOT BUILT, by decision" as the row's status.
+
+### Open 2026-11-29: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
+
+- **Repro:** main 85756c98c9, `node --test tests/process-exit-check.test.js`: "the repository matches
+  scripts/support/exit-owed.json exactly" fails on packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs.
+- **Cause:** line 19 ends a usage error with `process.exit(2)` (KB-OWN-EXIT2).
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
@@ -25453,8 +25551,15 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   path. The lead: the box-against-hull contact may take the normal of a hull facet (0.94 degrees a facet at 64 points)
   where the wall's own normal is exact, so four contacts push a little sideways as the facets pass. Physics lane.
 
-### Open 2026-11-28: a Sarrus linkage's loop error grows as it moves and stays when it stops (KB-PHYS-SARRUSLOOP1, physics solver)
+### Fixed 2026-11-29: a Sarrus linkage's loop error grew as it moved and stayed when it stopped (KB-PHYS-SARRUSLOOP1, physics solver)
 
+- **Fixed by:** 4ebf2be3a0 (2026-11-28, KB-RAGDOLL-LIMPDRAW1), which replaced the `carried` hand-off below with a sum of
+  every joint's gain on each body of the path (`LOCK_SUM_*`), the same correction found here, without closing this entry.
+  Rechecked 2026-11-29 with `packages/physics/kernel/tests/sarrus_loop.rs`
+  (`a_sarrus_linkage_keeps_its_deck_on_the_line_driven_and_at_rest`: a position-driven crank and four 1 kg point links of
+  radius 0.02 m on five hinges, links 0.8 m, no gravity, 48 to 74 degrees, down to 30 and back to 48 at 2 degrees a 60 Hz
+  step, then 300 steps at rest): the deck's gap from `sarrusPose` is at worst 1.3e-6 m driven and 8.4e-7 m at rest on
+  `main`, and 3.5e-3 m both ways on the kernel before 4ebf2be3a0 (bars 1e-4 and 1e-5 m). The history follows.
 - **Repro:** the parked rig `sarrus-rig.ts` (links 0.8 m, four 1 kg point links of radius 0.02 m, five hinges from a
   fixed base and a position-driven crank, no gravity, 2 degree 60 Hz steps from 48 degrees). The deck's gap from
   `sarrusPose` reads 2.2e-5 m at 49 degrees, 3.4e-4 at 56, 2.1e-3 after 73 and back to 30, 3.4e-3 back at 48, and holds
@@ -25496,7 +25601,8 @@ checks the retained stations of a sheer hull and exact agreement of the native a
 ### Open 2026-11-28: an island's substep level and its spin feed each other (KB-PHYS-LEVELSPIN1, physics solver)
 
 - **Repro:** the replay scene (`kernel/tests/replay.rs`) with `adaptive_substeps` on and `push_share` summing a shared
-  body's gains rightly (the fix of KB-PHYS-SARRUSLOOP1 above, not on `main`). Fixture seed, sweeps: the fastest spin is
+  body's gains rightly (the fix of KB-PHYS-SARRUSLOOP1 above, on `main` since 4ebf2be3a0 in the form of KB-RAGDOLL-LIMPDRAW1's
+  sum; whether the run-away still shows there was not rechecked on 2026-11-29). Fixture seed, sweeps: the fastest spin is
   67 rad/s at step 1900 with its island at level 1, 528 at step 1920 (level 4), 2,226 at 1937 (level 6), 33,845 at 1940
   (level 6), 4.4e8 at 1948 (level 7), then not a number. Seed 3, block solver: 6.6e8 rad/s at step 509. On `main` the
   same scene reaches 4,431 rad/s (sweeps) and 4,660 (block, seed 1) with levels on.
@@ -25539,7 +25645,7 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   is no load, and a joint's own push is the one thing the joints do not remember); the spin rule's own cause, the
   inverse inertia the contacts' relaxing pass reads at the turned pose, taken from the rows' pose so the level need not
   answer spin at all; a level held where the last raise did not lower the turn a substep.
-- **For:** the physics lane. KB-PHYS-SARRUSLOOP1's fix waits on this.
+- **For:** the physics lane. KB-PHYS-SARRUSLOOP1 no longer waits on this (fixed 2026-11-29, above).
 
 ### Open 2026-11-28: a ball on a spinning hinge settles off its balance in proportion to its inertia (KB-PHYS-SPINBIAS1, physics solver)
 
@@ -25682,18 +25788,24 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   where summing the speed left it 2.7 cm out from the origin; a 3:1 gear at x 1, 50 and 500 m holds 4.1e-7 rad over
   100 turns, where it was 2.5e-5 rad. Regression: `packages/physics/kernel/tests/coupling_exact.rs`
   (`a_rack_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`,
-  `a_gear_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`). A coordinates coupling (`coupleDofs`) still sums
-  its speed; it is listed below.
+  `a_gear_keeps_the_exact_ratio_for_a_hundred_turns_wherever_it_stands`). A coordinates coupling (`coupleDofs`) reads its
+  error from the poses too (KB-PHYS-COORDSDRIFT1 below).
 
-### Open 2026-11-28: a coordinates coupling's error is the sum of its speed (KB-PHYS-COORDSDRIFT1, physics mechanisms)
+### Fixed 2026-11-29: a coordinates coupling's error was the sum of its speed (KB-PHYS-COORDSDRIFT1, physics mechanisms)
 
-- **Repro:** the same class as KB-PHYS-COUPLINGDRIFT1, on `coupleDofs` (kind COORDS): its error is `error + speed * h`
-  each substep in `track_couplings`, so over long runs its two joint coordinates part from the ratio by the f32 rounding
-  of the poses. Measured 2026-11-28 on `main`: an arm three hinges deep with `coupleDofs(..., { ratio: 2 })` on its second
-  and third, spun by two torque impulses with no gravity, reads |q2 + 2 q3| of 4.3e-7 rad at 1.5 s, 4.5e-4 at 10 s,
-  7.5e-3 at 60 s and 0.11 rad at 600 s; the worst over the ten minutes is 0.88 rad.
-- **Cause:** the row's two coordinates are a hinge angle or a slide of each child in its parent's frame, which the row
-  does not read from the poses. The fix is to read them as the joint's own measure does (`joint_measure`). Physics lane.
+- **Repro:** the same class as KB-PHYS-COUPLINGDRIFT1, on `coupleDofs` (kind COORDS): its error was `error + speed * h` each
+  substep in `track_couplings`, so over long runs its two joint coordinates parted from the ratio by the f32 rounding of the
+  poses. Measured 2026-11-28: an arm three hinges deep with `coupleDofs(..., { ratio: 2 })` on its second and third, spun by
+  two kicks with no gravity, read |q2 + 2 q3| of 4.5e-4 rad at 10 s, 7.5e-3 at 60 s and 0.11 rad at 600 s.
+- **Cause:** the row's two coordinates (a hinge angle or a slide of each child in its parent's frame) were not read from the
+  poses.
+- **Fix:** a34ba647ff (2026-11-28, landed under KB2161 without closing this entry) reads them from the poses after every
+  substep and after the lock projection (`read_coords_error` and `project_coords` in `kernel/src/couplings.rs`): each
+  side's twist of its child in its parent's frame about the hinge axis, whole turns counted as a gear's are, or its child's
+  travel along the slide. Rechecked 2026-11-29 on the same arm for ten minutes (36,000 steps, the coupled link 77 rad round):
+  worst |q2 + 2 q3| 4.3e-6 rad and not growing (the worst is at 38 s); with the pose read switched off, 0.30 rad at 600 s.
+- **Regression:** `a_coordinates_coupling_holds_for_ten_minutes_of_turning` in `packages/physics/kernel/tests/couplings.rs`
+  (bar 1e-4 rad).
 
 ### Fixed 2026-11-28: the physics preview render check ignored MARGO_COMPAT (KB-PHYS-PREVIEWCOMPAT1, physics scripts)
 
@@ -57079,6 +57191,8 @@ export const App = () => <Canvas style={{ height: 400 }}><Suspense fallback={nul
 - `examples/molten-words/index.html`: Any typed word as dripping liquid chrome
 - `examples/cathedral-light/index.html`: Sun through stained glass into a dusty hall, with a time-of-day slider
 - `examples/cad-viewer/index.html`: A STEP part in a CAD viewer: orbit and view cube, sections, dimensions and measurements
+- `examples/glass-bench/index.html`: The Glass Bench: an optical test station with a glass lens, a micrometer, a calibration grid and photon-traced light
+- `examples/underwater-cable/index.html`: Below the Swell: a survey ship, a submarine and two divers at a subsea cable joint; reads the asset library
 - `examples/biomes/index.html`: A 4 km landscape from a biome map: climate controls, a Koppen and layer map, biome painting and height and mask exports
 - `examples/blender-loader/`: Loading a `.margo` file exported from Blender
 - `examples/usdz-loader/`: Loading USDZ and USDA files
