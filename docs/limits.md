@@ -12182,10 +12182,17 @@ dissipated mechanical energy. Bubble geometry, gas resonance and acoustic radiat
 
 ### Position-based particle water (FLUID-02)
 
-The dedicated PBF entry measures 6,244 B gzip. Each Wasm variant is 24,616 B raw and 9,145 B (plain) or 9,152 B
-(shared) gzip.
+The dedicated PBF entry measures 6,244 B gzip. The Wasm variants are 26,177 B (plain) and 26,173 B (shared) raw,
+9,718 B and 9,719 B by `gzip -9` (24,616 B raw before the Gauss-Seidel sweep of KB-PBF-CLAMP1: the in-place
+heapsort of the sweep order and the per-constraint scatter).
 
-The fast and precise presets apply four and twelve projections per advective substep. A closed box can keep or
+The fast and precise presets split each world step into four and twelve small steps (more when the CFL bound
+asks), each with one Gauss-Seidel sweep of the density constraints ordered from the floor up (KB-PBF-CLAMP1). No
+energy rescale or global correction clamp remains. A resting 10 × 30 × 10 column 60 cm tall holds 95% of its
+height on a closed floor at the fast preset (100.5% on a sampled floor, 100.3% with eight steps), with a steady
+jitter of about 0.15 m/s rms that is still open in docs/known-bugs.md (KB-PBF-CLAMP1: the Poly6 density with a
+Spiky gradient is not a conservative projection). On that column the fast preset evaluates 3,129,075 candidate
+pairs a frame, against 7,388,316 for the old four Jacobi iterations. A closed box can keep or
 release each face. An open face leaves the particles in the native set with their existing mass and momentum. A
 closed face lends the density of the solid past it (the Poly6 integral over the half-space, with the edge and
 corner overlaps of two or three faces to 1e-7), so water by a wall is not squeezed to make up the missing kernel.

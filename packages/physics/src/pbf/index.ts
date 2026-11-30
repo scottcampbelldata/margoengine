@@ -98,9 +98,12 @@ export interface PbfParams {
   readonly bounds?: readonly [lower: Vec3, upper: Vec3];
   /** Closed faces `[−X,+X,−Y,+Y,−Z,+Z]`. Default all true. Open faces keep water in the particle set. */
   readonly walls?: readonly [boolean, boolean, boolean, boolean, boolean, boolean];
-  /** Fast mode uses four density iterations, precise mode twelve. Default `fast`. */
+  /**
+   * Fast mode makes each world step four small steps of one Gauss-Seidel density sweep, precise mode twelve.
+   * Default `fast`.
+   */
   readonly profile?: 'fast' | 'precise';
-  /** Override the projection iterations per advective substep. */
+  /** Override the small steps per world step, each with one density sweep. More are taken when the CFL bound asks. */
   readonly iterations?: number;
   /** Nondimensional constraint mixing. Default 0.02. */
   readonly relaxation?: number;
@@ -116,7 +119,7 @@ export interface PbfParams {
   readonly vorticity?: number;
   /** Tangential velocity removed by a contact, from 0 to 1. Default 0.1. */
   readonly friction?: number;
-  /** Relative early-exit threshold with neither artificial pressure nor cohesion. Default 0. */
+  /** Compression below which a constraint is left alone, with neither artificial pressure nor cohesion. Default 0. */
   readonly tolerance?: number;
   /** Fixed or body-attached solid boundaries. Default none. */
   readonly boundaries?: readonly PbfBoundary[];
@@ -139,7 +142,7 @@ type State = {
   readonly boundary: Region;
   readonly shapes: Region;
   readonly impulses: Region;
-  readonly pressureImpulses: Region;
+  readonly order: Region;
   readonly surfaces: readonly PreparedBoundary[];
   readonly bodyCapacity: number;
   readonly sampleCount: number;
@@ -241,8 +244,8 @@ export class PbfSolver implements Solver<PbfParams> {
         ((3 * PBF_PARTICLE_WORDS + WORK_WORDS) * words +
           BOUNDARY_WORDS * sampleCount +
           SOLID_WORDS * surfaces.length +
-          2 * IMPULSE_WORDS * bodyCapacity) +
-      4 * (bucketCount * BUCKET_WORDS + 2 * (capacity + sampleCount));
+          IMPULSE_WORDS * bodyCapacity) +
+      4 * (bucketCount * BUCKET_WORDS + 2 * (capacity + sampleCount) + words);
     if (bytes >= MAX_MEMORY_PAGES * 65536)
       throw inputRangeError(
         'PBF grid and state exceed the wasm32 arena. Reserve fewer points or use coarser boundary sampling.',
@@ -286,7 +289,7 @@ export class PbfSolver implements Solver<PbfParams> {
       boundary: f64('pbf-boundaries', sampleCount * BOUNDARY_WORDS),
       shapes: f64('pbf-solids', surfaces.length * SOLID_WORDS),
       impulses: f64('pbf-body-impulses', bodyCapacity * IMPULSE_WORDS),
-      pressureImpulses: f64('pbf-pressure-impulses', bodyCapacity * IMPULSE_WORDS),
+      order: host.allocate('pbf-sweep-order', Math.max(1, words) * 4, 'u32', PBF_LAYOUT),
     };
     this.state = state;
     numbers(state, state.settings).set(settings);
@@ -361,7 +364,7 @@ export class PbfSolver implements Solver<PbfParams> {
       state.shapes.byteOffset,
       state.surfaces.length,
       state.impulses.byteOffset,
-      state.pressureImpulses.byteOffset,
+      state.order.byteOffset,
       state.bodyCapacity,
       state.settings.byteOffset,
       state.stats.byteOffset,

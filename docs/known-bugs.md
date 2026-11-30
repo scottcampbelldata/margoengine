@@ -12711,6 +12711,47 @@ The low camera check isolates the original band mechanism. The original film sti
   Fedkiw 2003) in substeps of one sweep, smoothing once a frame, with the C0 split, measured against the fast
   preset's 10 neighbour passes a frame; then the clamps go. Estimate 4 to 6 agent hours with the Martin-Moyce surge,
   energy and rest tests (`pbf.test.js`).
+- **Cause 1 solver landed 2026-11-30 (bugs-physics lane), clamps removed:** each world step is now `iterations`
+  small steps (fast 4, precise 12, more when the CFL bound asks) of one Gauss-Seidel sweep of the density
+  constraints, ordered from the floor up by an in-place heapsort (shock-propagation order, Guendelman, Bridson and
+  Fedkiw 2003, "Nonconvex rigid bodies with stacking", ACM TOG 22(3), as cited in Macklin et al. 2014 section 5.2),
+  with contacts met at once inside the sweep and XSPH once a world step. `limit_mechanical_energy`, the work clamp
+  and the global trust-radius scale are gone. A start inside a closed face's margin is moved before the step
+  (pre-stabilization, Macklin et al. 2014 section 4.4), since with small steps its correction otherwise became a
+  velocity that grows as the step shrinks (their section 4.4 says the same). The 10 × 30 × 10 column now holds
+  95% at the fast preset on a closed floor (82% after 2 s with the clamped Jacobi solver, still sinking), 100.5% on
+  a sampled box floor and 100.3% with 8 steps, never above its release energy and never above its rest top.
+  Work: 3,129,075 candidate pair evaluations a frame on that column against 7,388,316 (the old fast preset).
+  Regression: `a tall resting column keeps its height without the clamps` in
+  `packages/physics/tests/coupling/pbf.test.js`; Martin-Moyce and the other PBF cases pass.
+- **Tried and dropped:** the start-of-step split (only the compression this step's motion made, ∇C · Δx, becomes
+  velocity; the rest moves the position and the step's start together, the PBD form of the density and divergence
+  split of Bender and Koschier 2015). With one sweep a step it ratchets the column to 34% (75% before the wall
+  start was clamped too), as the floor form did for the last lane: the velocity part of an unconverged sweep leaves
+  an approach velocity that the positional part never removes.
+- **Still open, cause 3 (found 2026-11-30): the projection is not conservative.** The column keeps a steady jitter of
+  about 0.15 m/s rms (not growing; strongest at the bottom, 0.28 m/s in the lowest eighth; 0.06 m/s by the side
+  walls). It is not convergence: ten sweeps a step leave 0.12 m/s. With both clamps off, the energy of each phase
+  summed inside `solve_pbf` (an experiment build) shows the projection returning slightly more than the prediction
+  removes (about 1.3 mJ a frame on the column), balanced only by XSPH. The density uses Poly6 but the constraint
+  gradient is Spiky's (Macklin and Müller 2013, section 3, after Müller et al. 2003), so the move is not along
+  ∇C and a closed path can do work. Bender and Koschier 2015, section 3.4, require one kernel for both for this
+  reason. With the Poly6 gradient the gain goes (the projection then only loses energy and the jitter decays to
+  0.023 m/s with ten sweeps), but the particles pair up (median nearest neighbour 0.04 spacings, 92% height), the
+  pairing instability of kernels whose Fourier transform goes negative (Dehnen and Aly 2012, MNRAS 425(2), 1068,
+  arXiv:1204.2471). Spiky for both expands the column to 140% (its lattice sum at two spacings is far from rest).
+  Next: one positive-definite kernel (Wendland C2 or C4, Dehnen and Aly 2012) for density and gradient, its rest
+  sum calibrated at the default support, and the walls' half-space and edge integrals in `walls.rs` redone for it.
+  Experiment kernel: scratchpad `pbfclamp-gs-experiment.rs` (flags SPLIT_OFF, ENERGY, SWEEPS, POLY6_GRADIENT,
+  WENDLAND, SPIKY_DENSITY; per-phase energy in statistics[2..5]).
+- **Citations checked 2026-11-30 against the PDFs:** Macklin et al. 2014 ("Unified Particle Physics for Real-Time
+  Applications", ACM TOG 33(4)) sections 4.2 (constraint averaging), 4.3 (SOR), 4.4 (pre-stabilization, contacts
+  only) and 5.2 (stiff stacks, shock propagation); Macklin, Storey, Lu, Terdiman, Chentanez, Jeschke and Müller
+  2019 ("Small Steps in Physics Simulation", SCA 2019) section 3 (external forces move positions by Δt²) and 6.4
+  (PBF column with substeps); Macklin and Müller 2013 ("Position Based Fluids", ACM TOG 32(4)) equations 11 to 14;
+  Bender and Koschier 2015 ("Divergence-Free Smoothed Particle Hydrodynamics", SCA 2015) sections 3.2 to 3.4 and
+  2017 (IEEE TVCG) on the resting pillar. Harada et al. 2007, Koschier and Bender 2017 and Baker et al. 2011 were
+  not rechecked.
 
 ### Fixed 2026-11-26: Picking attached to a scene of more than 4096 gltf/pbr models stopped every frame (KB-PICK-BUDGET1, selection)
 

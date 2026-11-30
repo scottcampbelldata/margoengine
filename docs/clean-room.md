@@ -1143,12 +1143,24 @@ and 0.9 m length, the result is 1.168 s against the 1.165 s reference, a differe
 ### Position-based particle liquids (FLUID-02)
 
 Miles Macklin and Matthias Müller (2013), *Position Based Fluids*, equations 1–14 and 15–17, supplies the
-Jacobi density constraint, kernel-relative artificial pressure, vorticity confinement and XSPH transport.
+density constraint (solved here by Gauss-Seidel, one constraint at a time), kernel-relative artificial
+pressure, vorticity confinement and XSPH transport.
 Matthias Müller, David Charypar and Markus Gross (2003), *Particle-Based Fluid Simulation for Interactive
 Applications*, equations 20–21, gives the three-dimensional Poly6 and Spiky kernels. The PBF solve works
 in support-normalized coordinates, with particle rest volume as its kernel weight. The artificial pressure
-exponent is four and the reference distance is 0.3 support radii. A global correction scale limits a single
-Jacobi update to the 0.4-support advective interval without disturbing paired pressure reactions.
+exponent is four and the reference distance is 0.3 support radii, half applied by each endpoint's constraint.
+Each world step is split into small steps of one sweep each (Miles Macklin, Kier Storey, Michelle Lu, Pierre
+Terdiman, Nuttapong Chentanez, Stefan Jeschke and Matthias Müller (2019), *Small Steps in Physics Simulation*,
+SCA, sections 3 and 6.4: the load an external force adds falls as the square of the step). The sweep runs from
+the floor up, the order of shock propagation (Eran Guendelman, Robert Bridson and Ronald Fedkiw (2003),
+*Nonconvex Rigid Bodies with Stacking*, ACM TOG 22(3), as described in Miles Macklin, Matthias Müller, Nuttapong
+Chentanez and Tae-Yong Kim (2014), *Unified Particle Physics for Real-Time Applications*, ACM TOG 33(4),
+section 5.2), without freezing the lower layers, so each projection stays equal and opposite. A start inside a
+closed face's margin is moved before the step, the pre-stabilization of that paper's section 4.4. Jan Bender
+and Dan Koschier (2015), *Divergence-Free Smoothed Particle Hydrodynamics*, SCA, section 3.4, explains why the
+density and its gradient need one kernel (still open here, KB-PBF-CLAMP1), and Walter Dehnen and Hossam Aly
+(2012), *Improving convergence in smoothed particle hydrodynamics simulations without pairing instability*,
+MNRAS 425(2), arXiv:1204.2471, why a Poly6 gradient pairs particles.
 The closed `walls` faces lend the density of the solid past them, following the wall weight function of
 Takahiro Harada, Seiichi Koshizuka and Yoichiro Kawaguchi (2007), *Smoothed Particle Hydrodynamics in Complex
 Shapes*, Spring Conference on Computer Graphics, https://doi.org/10.1145/2614348.2614375 (the wall weight as the
@@ -1163,6 +1175,9 @@ the artificial pressure acts on a pair while either density constraint is active
 *Small Steps in Physics Simulation*, §6.4 discusses substepping for position-based liquids.
 [Macklin and Müller](https://mmacklin.com/pbf_sig_preprint.pdf),
 [Macklin et al.](https://mmacklin.com/smallsteps.pdf),
+[Macklin et al. 2014](https://mmacklin.com/uppfrta_preprint.pdf),
+[Bender and Koschier](https://animation.rwth-aachen.de/media/papers/2015-SCA-DFSPH.pdf),
+[Dehnen and Aly](https://arxiv.org/abs/1204.2471),
 [Müller, Charypar and Gross](https://cgl.ethz.ch/Downloads/Publications/Papers/2003/Mue03b/Mue03b.pdf).
 
 Matthias Teschner, Bruno Heidelberger, Matthias Müller, Danat Pomeranets and Markus Gross (2003), *Optimized

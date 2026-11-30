@@ -16,7 +16,7 @@ export interface PbfKernel {
     shapes: number,
     shapeCount: number,
     impulses: number,
-    pressureImpulses: number,
+    order: number,
     bodyCount: number,
     settings: number,
     stats: number,

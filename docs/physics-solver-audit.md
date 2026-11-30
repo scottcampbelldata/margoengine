@@ -1872,7 +1872,7 @@ Superhelices, calibrated moving clumps and horse bundles, guide interpolation, p
 - **Fails points:** 1 to 8.
 - **To do before it can be VERIFIED:**
   1. Incompressibility: test hydrostatic pressure ρgh and a column at rest with a derived density-error bound, and the Martin and Moyce residual column height.
-  2. Remove the global clamps and fix their cause with substeps (Macklin and Müller 2013 §5): `pbf-kernel/src/lib.rs:401` rescales every particle's velocity to an energy budget, and `lib.rs:356-362` and `680-689` shrink every correction when any one is large. They couple unrelated regions, and `coupling/pbf.test.js:45` passes because of them (KB-PBF-CLAMP1).
+  2. Remove the global clamps and fix their cause with substeps (Macklin and Müller 2013 §5): `pbf-kernel/src/lib.rs:401` rescales every particle's velocity to an energy budget, and `lib.rs:356-362` and `680-689` shrink every correction when any one is large. They couple unrelated regions, and `coupling/pbf.test.js:45` passes because of them (KB-PBF-CLAMP1). Done 2026-11-30: both clamps and the global scale are gone, replaced by an ordered Gauss-Seidel sweep in small steps; the 10 × 30 × 10 column holds 95% (regression `a tall resting column keeps its height without the clamps`). A steady 0.15 m/s jitter from the Poly6 density with a Spiky gradient stays open in KB-PBF-CLAMP1.
   3. A second validation case not used for tuning: Koshizuka and Oka 1996 or Lobovsky et al. 2014 dam-break pressure probes.
   4. Put the fast and accurate tiers behind one API (today `PbfSolver` and `DfsphSolver`; "precise" is the same PBF solve with 12 iterations).
   5. Coded errors in `src/pbf/index.ts` and `boundary.ts` (`TypeError` and `RangeError` today).

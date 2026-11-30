@@ -13095,8 +13095,8 @@ skin Kelvin, crust thickness and altitude from the same published grid.
 ### Position-based water for interactive pours and splashes
 
 `@margoengine/physics/pbf` advances a free-surface liquid on the physics clock. Its sparse native neighbour search
-works in local cell coordinates. Choose `fast` for four density projections per advective substep or `precise`
-for twelve. Both profiles solve positive pressure at open interfaces. The optional `cohesive` setting restores
+works in local cell coordinates. Choose `fast` to split each world step into four small steps with one Gauss-Seidel density
+sweep each, ordered from the floor up, or `precise` for twelve. Both profiles solve positive pressure at open interfaces. The optional `cohesive` setting restores
 the signed constraint for stylized sheets and droplets. `tensile` sets the artificial pressure at 60 Hz.
 Its positional displacement scales with the square of each substep. Free-water pairs with both density
 constraints inactive remain at rest.

@@ -18,6 +18,28 @@ function near(actual, expected, error = 1e-11) {
   assert.ok(Math.abs(actual - expected) <= error, `${actual} vs ${expected} ± ${error}`);
 }
 
+/**
+ * One ordered Gauss-Seidel sweep over a pair on the x axis (support 1, gravity off): constraint 0 then constraint 1,
+ * each moving both particles apart by its multiplier along the Spiky gradient (Macklin and Müller 2013, equations
+ * 11–12), with half of the pair's artificial pressure (equations 13–14) from each endpoint. Returns how far particle 0
+ * moved along x and the final separation.
+ */
+function pairSweep(r, volume, relaxation, half, q = 0.3) {
+  const W = (x) => POLY6 * (1 - x * x) ** 3;
+  let separation = r;
+  let shift = 0;
+  for (let k = 0; k < 2; k++) {
+    const density = volume * (W(0) + W(separation));
+    if (density <= 1) break;
+    const gradient = (45 / Math.PI) * (1 - separation) ** 2 * volume;
+    const lambda = -(density - 1) / (2 * gradient * gradient + relaxation);
+    const move = (lambda - half * (W(separation) / W(q)) ** 4) * gradient;
+    shift += move;
+    separation -= 2 * move;
+  }
+  return { shift, separation };
+}
+
 const solve = async (params, worldOptions = {}, options = {}) => {
   const world = new PhysicsWorld({ rate: RATE, gravity: ZERO, ...worldOptions });
   const pbf = await PbfSolver.load(world.memory, options);
@@ -103,7 +125,54 @@ test('static contacts and density corrections do not create mechanical energy', 
   }
 });
 
-test('the first native Jacobi projection matches equations 11–14 and preserves pair momentum', async () => {
+test('a tall resting column keeps its height without the clamps and never gains energy (KB-PBF-CLAMP1)', async () => {
+  // 10 × 30 × 10 particles 60 cm tall at rest on a closed floor, fast preset. The old Jacobi sum overshot (eigen ratio
+  // 2.82), so it needed a global energy rescale and a work clamp, and the column sank (82% after 2 s, still falling).
+  // An ordered Gauss-Seidel sweep in four small steps holds it: the bound is the 95% it reaches, less the spread of
+  // the settling bounce (94.9% to 95.9%). The kernel never had more energy than at release, nothing rises above the
+  // column's rest top (the unclamped Jacobi sum threw particles to 1.64 heights), and the jitter does not grow.
+  const [nx, ny, nz] = [10, 30, 10];
+  const spacing = 0.02;
+  const gravity = 9.81;
+  const particles = [];
+  for (let i = 0; i < nx; i++)
+    for (let j = 0; j < ny; j++)
+      for (let k = 0; k < nz; k++) particles.push({ position: [(i + 0.5) * spacing, (j + 0.5) * spacing, (k + 0.5) * spacing] });
+  const { world, pbf } = await solve(
+    { particles, spacing, bounds: [[0, 0, 0], [nx * spacing, 1, nz * spacing]] },
+    { gravity: [0, -gravity, 0] },
+  );
+  const rest = ny * spacing;
+  const measure = () => {
+    let energy = 0;
+    let height = 0;
+    let top = 0;
+    let squares = 0;
+    for (let i = 0; i < particles.length; i++) {
+      const { position, velocity, mass } = pbf.sample(i);
+      const speed2 = velocity.reduce((sum, v) => sum + v * v, 0);
+      energy += mass * (0.5 * speed2 + gravity * position[1]);
+      height += (2 * position[1]) / particles.length / rest;
+      top = Math.max(top, position[1] / rest);
+      squares += speed2 / particles.length;
+    }
+    return { energy, height, top, rms: Math.sqrt(squares) };
+  };
+  const release = measure().energy;
+  let second;
+  for (let frame = 1; frame <= 120; frame++) {
+    world.advance(frame);
+    const state = measure();
+    assert.ok(state.energy <= release, `frame ${frame}: ${state.energy} J above the ${release} J at release`);
+    assert.ok(state.top < 1, `frame ${frame}: a particle at ${state.top} column heights`);
+    if (frame >= 30) assert.ok(state.height >= 0.94, `frame ${frame}: ${state.height} of the column height`);
+    if (frame === 60) second = state.rms;
+    if (frame === 120) assert.ok(state.rms <= second, `jitter grew from ${second} to ${state.rms} m/s`);
+  }
+  assert.equal(pbf.statistics.substeps, 4);
+});
+
+test('the first native Gauss-Seidel sweep matches equations 11–14 constraint by constraint and preserves pair momentum', async () => {
   const r = 0.2;
   const spacing = 0.75;
   const correction = 0.003;
@@ -113,8 +182,9 @@ test('the first native Jacobi projection matches equations 11–14 and preserves
   const W = (x) => POLY6 * (1 - x * x) ** 3;
   const density = volume * (W(0) + W(r));
   const gradient = (45 / Math.PI) * (1 - r) ** 2 * volume;
-  const lambda = -(density - 1) / (2 * gradient * gradient + relaxation);
-  const delta = (2 * lambda - correction * (W(r) / W(q)) ** 4) * gradient;
+  // The sweep runs constraint 0, then constraint 1 on the moved pair; the 60 Hz step keeps the coefficient as given.
+  const { shift } = pairSweep(r, volume, relaxation, correction / 2, q);
+  assert.ok(Math.abs(shift) > 0 && W(r) > 0 && gradient > 0);
   const { world, pbf } = await solve({
     ...relaxed,
     spacing,
@@ -126,8 +196,8 @@ test('the first native Jacobi projection matches equations 11–14 and preserves
   });
   near(pbf.sample(0).density, 1000 * density);
   world.advance(1);
-  near(pbf.sample(0).position[0], -r / 2 + delta);
-  near(pbf.sample(1).position[0], r / 2 - delta);
+  near(pbf.sample(0).position[0], -r / 2 + shift);
+  near(pbf.sample(1).position[0], r / 2 - shift);
   near((pbf.sample(0).velocity[0] + pbf.sample(1).velocity[0]) * pbf.sample(0).mass, 0);
   assert.ok(pbf.statistics.peakCompression < density - 1);
 });
@@ -185,7 +255,7 @@ test('artificial pressure preserves underfilled rest and scales displacement wit
   near(pbf.sample(0).position[0], -0.04);
   near(pbf.sample(1).position[0], 0.04);
 
-  const displacements = [];
+  // Each step's artificial pressure coefficient is the 60 Hz value times (60 dt)², half from each endpoint.
   for (const rate of [60, 120]) {
     const positions = [];
     for (const tensile of [0, 0.003]) {
@@ -203,12 +273,12 @@ test('artificial pressure preserves underfilled rest and scales displacement wit
       );
       fixture.world.advance(1);
       assert.equal(fixture.pbf.statistics.substeps, 1);
+      const half = (tensile / 2) * (60 / rate) ** 2;
+      near(fixture.pbf.sample(0).position[0], -0.1 + pairSweep(0.2, 0.75 ** 3, 0.02, half).shift);
       positions.push(fixture.pbf.sample(0).position[0]);
     }
-    displacements.push(positions[0] - positions[1]);
+    assert.ok(positions[0] > positions[1]);
   }
-  assert.ok(displacements[0] > 0);
-  near(displacements[1] * 4, displacements[0]);
 });
 
 test('XSPH blends equal and opposite velocities by the kernel weight and dissipates their kinetic energy', async () => {
@@ -295,7 +365,8 @@ test('both profiles use sparse 27-cell candidates with linear work on separated 
     world.advance(1);
     assert.equal(pbf.statistics.projections, iterations);
     assert.equal(pbf.statistics.pairEvaluations, (iterations + 1) * particles.length);
-    assert.equal(pbf.statistics.substeps, 1);
+    // Each sweep is its own small step (Macklin et al. 2019).
+    assert.equal(pbf.statistics.substeps, iterations);
   }
 });
 

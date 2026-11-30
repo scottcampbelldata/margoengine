@@ -192,6 +192,20 @@ fn clip_solid(object: &Solid, p: Vec3, radius: f64) -> Option<(Vec3, f64)> {
     Some((rotate(normal, object.rotation, false), push))
 }
 
+/// Moves a point inside the closed faces' contact margin, with no velocity or reaction.
+#[cfg(feature = "pbf")]
+fn hold_inside(settings: &Settings, point: &mut Vec3) {
+    let walls = settings.walls as u32;
+    for axis in 0..3 {
+        if (walls & (1 << (2 * axis))) != 0 {
+            point[axis] = point[axis].max(settings.lower[axis] + settings.radius);
+        }
+        if (walls & (1 << (2 * axis + 1))) != 0 {
+            point[axis] = point[axis].min(settings.upper[axis] - settings.radius);
+        }
+    }
+}
+
 #[cfg(feature = "pbf")]
 fn contacts(
     settings: &Settings,
@@ -309,10 +323,59 @@ fn estimate_density(
     maximum
 }
 
+/// Neighbours a constraint keeps for its scatter; a denser cluster walks the grid a second time.
 #[cfg(feature = "pbf")]
-fn project_density(
-    points: &[Particle],
+const LISTED: usize = 192;
+
+/// Sorts `order` bottom to top along gravity (index breaks ties), so one Gauss-Seidel sweep carries a column's
+/// load from its floor up within the sweep, as shock propagation does for stacks (Guendelman, Bridson and Fedkiw
+/// 2003). Heapsort: in place, no allocation and the same permutation from any start.
+#[cfg(feature = "pbf")]
+fn order_along_gravity(order: &mut [u32], points: &[Particle], gravity: Vec3) {
+    let n = order.len();
+    for (k, slot) in order.iter_mut().enumerate() {
+        *slot = k as u32;
+    }
+    let height = |k: u32| -dot(item(points, k as usize).position, gravity);
+    let below = |a: u32, b: u32| {
+        let (ha, hb) = (height(a), height(b));
+        ha < hb || (ha == hb && a < b)
+    };
+    let sift = |order: &mut [u32], mut root: usize, end: usize| {
+        loop {
+            let mut child = 2 * root + 1;
+            if child >= end {
+                return;
+            }
+            if child + 1 < end && below(*item(order, child), *item(order, child + 1)) {
+                child += 1;
+            }
+            if !below(*item(order, root), *item(order, child)) {
+                return;
+            }
+            order.swap(root, child);
+            root = child;
+        }
+    };
+    for root in (0..n / 2).rev() {
+        sift(order, root, n);
+    }
+    for end in (1..n).rev() {
+        order.swap(0, end);
+        sift(order, 0, end);
+    }
+}
+
+/// One Gauss-Seidel sweep of the density constraints (Macklin and Müller 2013, equations 1 to 12, solved per
+/// constraint as in position-based dynamics): each compressed particle's constraint is projected alone and moves
+/// it and its neighbours at once, so the next constraint sees the moved positions. The pair moves are equal and
+/// opposite, so each projection keeps momentum, and a projected constraint cannot overshoot the way a Jacobi sum
+/// of every neighbour's full correction does. Returns the largest compression met.
+#[cfg(feature = "pbf")]
+fn sweep(
+    points: &mut [Particle],
     work: &mut [Work],
+    order: &[u32],
     boundary: &[Boundary],
     shapes: &[Solid],
     grid: &Grid<'_>,
@@ -322,77 +385,135 @@ fn project_density(
     reactions: &mut [Reaction],
     evaluations: &mut f64,
 ) -> f64 {
+    let n = points.len();
     let tensile_reference = kernel(settings.tensile_distance * settings.tensile_distance);
     // The position coefficient is specified at 60 Hz. A constant acceleration
     // produces a displacement proportional to the square of the step.
     let reference_steps = dt * 60.0;
-    let tensile = settings.tensile * reference_steps * reference_steps;
-    let mut longest: f64 = 0.0;
-    for i in 0..points.len() {
-        let current = item(points, i).position;
-        // A closed face cannot move, so its part of the constraint gradient moves this particle alone.
-        let (_, slope) = walls::density(
-            current,
+    // Each endpoint's constraint applies half of the pair's artificial pressure.
+    let tensile = 0.5 * settings.tensile * reference_steps * reference_steps;
+    let limit = if settings.cohesive == 0.0 { 0.0 } else { -0.5 };
+    // The early-exit tolerance leaves a constraint alone below it, when no artificial pressure needs the pass.
+    let skip = if tensile == 0.0 { settings.tolerance } else { 0.0 };
+    let mut listed = [0u32; LISTED];
+    let mut maximum: f64 = 0.0;
+    for &next in order {
+        let i = next as usize;
+        let centre = item(points, i).position;
+        let mut density = 0.0;
+        let mut fluid = ZERO;
+        let mut solid = ZERO;
+        let mut neighbours = 0.0;
+        let mut count = 0;
+        grid.nearby(centre, |j| {
+            let (p, weight) = if j < n {
+                (item(points, j).position, item(points, j).mass * volume_scale)
+            } else {
+                let sample = item(boundary, j - n);
+                (sample.position, sample.volume)
+            };
+            let offset = scale(sub(centre, p), 1.0 / settings.support);
+            let d2 = norm2(offset);
+            *evaluations += 1.0;
+            density += weight * kernel(d2);
+            if i == j || d2 >= 1.0 {
+                return;
+            }
+            let g = scale(gradient(offset, d2, i, j), weight);
+            if j < n {
+                fluid = add(fluid, g);
+                neighbours += norm2(g);
+                if count < LISTED {
+                    *item_mut(&mut listed, count) = j as u32;
+                }
+                count += 1;
+            } else {
+                solid = add(solid, g);
+            }
+        });
+        let (wall, slope) = walls::density(
+            centre,
             settings.lower,
             settings.upper,
             settings.support,
             settings.walls as u32,
         );
-        let mut delta = scale(slope, settings.support * item(work, i).lambda);
-        grid.nearby(current, |j| {
-            if i == j {
-                return;
-            }
-            let (position, weight) = if j < points.len() {
-                (
-                    item(points, j).position,
-                    item(points, j).mass * volume_scale,
-                )
+        let compression = density + wall - 1.0;
+        maximum = maximum.max(compression);
+        // Kernel deficiency in an open interface is not negative pressure (see estimate_density).
+        let c = compression.max(limit);
+        if c <= skip && settings.cohesive == 0.0 {
+            item_mut(work, i).lambda = 0.0;
+            continue;
+        }
+        let total = add(add(fluid, solid), slope);
+        let lambda = -c / (norm2(total) + neighbours + settings.relaxation);
+        item_mut(work, i).lambda = lambda;
+        // Solids never pull (the min), and a closed face cannot move, so its share moves this particle alone.
+        let own = scale(
+            add(scale(add(fluid, slope), lambda), scale(solid, lambda.min(0.0))),
+            settings.support,
+        );
+        item_mut(points, i).position = add(centre, own);
+        let mass = item(points, i).mass;
+        let mut scatter = |j: usize| {
+            let (p, weight) = if j < n {
+                (item(points, j).position, item(points, j).mass * volume_scale)
             } else {
-                let sample = item(boundary, j - points.len());
+                let sample = item(boundary, j - n);
                 (sample.position, sample.volume)
             };
-            let offset = scale(sub(current, position), 1.0 / settings.support);
+            let offset = scale(sub(centre, p), 1.0 / settings.support);
             let d2 = norm2(offset);
             *evaluations += 1.0;
-            if d2 >= 1.0 {
+            if i == j || d2 >= 1.0 {
                 return;
             }
             let g = gradient(offset, d2, i, j);
-            let coefficient = if j < points.len() {
-                let pressure = item(work, i).lambda + item(work, j).lambda;
-                if tensile == 0.0 || (pressure == 0.0 && settings.cohesive == 0.0) {
-                    pressure
-                } else {
-                    let ratio = kernel(d2) / tensile_reference;
-                    let square = ratio * ratio;
-                    pressure - tensile * square * square
-                }
-            } else {
-                item(work, i).lambda.min(0.0)
-            };
-            let contribution = scale(g, settings.support * weight * coefficient);
-            delta = add(delta, contribution);
-            if j >= points.len() {
-                let sample = item(boundary, j - points.len());
+            if j >= n {
+                // The solid's share of this particle's move is its reaction.
+                let sample = item(boundary, j - n);
+                let share = scale(g, settings.support * weight * lambda.min(0.0));
                 record_impulse(
                     reactions,
                     item(shapes, sample.shape as usize),
                     sample.position,
-                    scale(contribution, -item(points, i).mass / dt),
+                    scale(share, -mass / dt),
                 );
+                return;
             }
-        });
-        item_mut(work, i).correction = delta;
-        longest = longest.max(norm2(delta));
+            let mut coefficient = lambda;
+            if tensile != 0.0 {
+                // Artificial pressure (Macklin and Müller 2013, equation 13) as an equal and opposite pair push.
+                let ratio = kernel(d2) / tensile_reference;
+                let square = ratio * ratio;
+                let push = scale(g, -settings.support * weight * tensile * square * square);
+                let row = item_mut(points, i);
+                row.position = add(row.position, push);
+                coefficient -= tensile * square * square;
+            }
+            let row = item_mut(points, j);
+            row.position = sub(row.position, scale(g, settings.support * weight * coefficient));
+            // A moved neighbour meets the faces and solids at once, so the next constraint sees it held there.
+            contacts(settings, item_mut(points, j), item_mut(work, j), shapes, reactions, dt);
+        };
+        if count <= LISTED {
+            for k in 0..count {
+                scatter(*item(&listed, k) as usize);
+            }
+            if !shapes.is_empty() {
+                grid.nearby(centre, |j| {
+                    if j >= n {
+                        scatter(j);
+                    }
+                });
+            }
+        } else {
+            grid.nearby(centre, scatter);
+        }
+        contacts(settings, item_mut(points, i), item_mut(work, i), shapes, reactions, dt);
     }
-    // A common trust radius preserves the action/reaction sum and keeps all points within the neighbour halo.
-    let limit = 0.4 * settings.support;
-    if longest > limit * limit {
-        limit / sqrt(longest)
-    } else {
-        1.0
-    }
+    maximum
 }
 
 #[cfg(feature = "pbf")]
@@ -428,40 +549,6 @@ fn recover_velocity(
         p.velocity = add(p.velocity, delta);
         if let Some(body) = object {
             record_impulse(reactions, body, surface, scale(delta, -p.mass));
-        }
-    }
-}
-
-#[cfg(feature = "pbf")]
-fn limit_mechanical_energy(points: &mut [Particle], work: &[Work], gravity: Vec3, incoming: f64) {
-    let mut budget = incoming;
-    let mut energy = 0.0;
-    let mut momentum = ZERO;
-    let mut mass = 0.0;
-    for (p, state) in points.iter().zip(work) {
-        budget += 2.0 * p.mass * dot(gravity, sub(p.position, state.previous));
-        energy += p.mass * norm2(p.velocity);
-        momentum = add(momentum, scale(p.velocity, p.mass));
-        mass += p.mass;
-    }
-    if energy <= budget || !energy.is_finite() {
-        return;
-    }
-    let mean = scale(momentum, 1.0 / mass);
-    let translation = mass * norm2(mean);
-    if budget <= translation {
-        let retain = if translation > 0.0 {
-            sqrt(budget.max(0.0) / translation)
-        } else {
-            0.0
-        };
-        for p in points {
-            p.velocity = scale(mean, retain);
-        }
-    } else {
-        let retain = sqrt((budget - translation) / (energy - translation));
-        for p in points {
-            p.velocity = add(mean, scale(sub(p.velocity, mean), retain));
         }
     }
 }
@@ -608,7 +695,7 @@ pub unsafe extern "C" fn solve_pbf(
     shapes_ptr: *const Solid,
     shape_count: usize,
     reaction_ptr: *mut Reaction,
-    correction_ptr: *mut Reaction,
+    order_ptr: *mut u32,
     body_count: usize,
     settings: *const Settings,
     statistics: *mut [f64; 6],
@@ -623,7 +710,7 @@ pub unsafe extern "C" fn solve_pbf(
         boundary,
         shapes,
         reactions,
-        corrections,
+        order,
         settings,
         statistics,
     ) = unsafe {
@@ -636,7 +723,7 @@ pub unsafe extern "C" fn solve_pbf(
             core::slice::from_raw_parts(boundary_ptr, boundary_count),
             core::slice::from_raw_parts(shapes_ptr, shape_count),
             core::slice::from_raw_parts_mut(reaction_ptr, body_count),
-            core::slice::from_raw_parts_mut(correction_ptr, body_count),
+            core::slice::from_raw_parts_mut(order_ptr, count),
             &*settings,
             &mut *statistics,
         )
@@ -662,14 +749,16 @@ pub unsafe extern "C" fn solve_pbf(
     if !requested.is_finite() || requested >= (usize::MAX - 1) as f64 {
         return 1;
     }
-    let substeps = 1 + requested as usize;
+    // Small steps of one sweep each (Macklin et al. 2019): the load a step adds, g h², falls as the square of the
+    // step while a sweep's work stays the same, so the residual left to turn into velocity is small.
+    let substeps = (1 + requested as usize).max(settings.iterations as usize);
     let step = dt / substeps as f64;
     let volume_scale =
         1.0 / (settings.rest * settings.support * settings.support * settings.support);
     let mut grid = Grid::new(buckets, next, used, 1.0 / settings.support);
     let mut evaluations = 0.0;
     let mut rounds = 0.0;
-    let mut compression = 0.0;
+    let compression;
     if dt == 0.0 {
         rebuild(&mut grid, points, boundary);
         statistics[4] = estimate_density(
@@ -685,17 +774,12 @@ pub unsafe extern "C" fn solve_pbf(
         grid.clear();
         return 0;
     }
-    // Prescribed static walls cannot supply mechanical work. Live moving bodies exchange separate impulses instead.
-    let stationary = shapes.iter().all(|body| {
-        body.active == 0.0 || (body.body < 0.0 && norm2(body.linear) + norm2(body.angular) == 0.0)
-    });
+    order_along_gravity(order, points, settings.gravity);
     for _ in 0..substeps {
-        let incoming = if stationary {
-            points.iter().map(|p| p.mass * norm2(p.velocity)).sum()
-        } else {
-            0.0
-        };
         for (p, w) in points.iter_mut().zip(work.iter_mut()) {
+            // Pre-stabilization (Macklin et al. 2014, section 4.4): a start inside a closed face's margin moves with
+            // its predicted position, so the correction is not a velocity that grows as the step shrinks.
+            hold_inside(settings, &mut p.position);
             w.previous = p.position;
             w.contact = ZERO;
             w.contact_solid = -1.0;
@@ -703,83 +787,46 @@ pub unsafe extern "C" fn solve_pbf(
             p.position = add(p.position, scale(p.velocity, step));
             contacts(settings, p, w, shapes, reactions, step);
         }
-        for _ in 0..settings.iterations as usize {
-            rebuild(&mut grid, points, boundary);
-            compression = estimate_density(
-                points,
-                work,
-                boundary,
-                &grid,
-                settings,
-                volume_scale,
-                &mut evaluations,
-            );
-            if settings.tolerance > 0.0
-                && compression < settings.tolerance
-                && settings.tensile == 0.0
-                && settings.cohesive == 0.0
-            {
-                break;
-            }
-            corrections.fill([0.0; 6]);
-            let mut fraction = project_density(
-                points,
-                work,
-                boundary,
-                shapes,
-                &grid,
-                settings,
-                volume_scale,
-                step,
-                corrections,
-                &mut evaluations,
-            );
-            if stationary && settings.gravity != ZERO {
-                let mut available = incoming;
-                let mut work_requested = 0.0;
-                for (p, w) in points.iter().zip(work.iter()) {
-                    available += 2.0 * p.mass * dot(settings.gravity, sub(p.position, w.previous));
-                    work_requested += 2.0 * p.mass * dot(settings.gravity, w.correction);
-                }
-                if work_requested < 0.0 {
-                    fraction = fraction.min(available.max(0.0) / -work_requested);
-                }
-            }
-            for (reaction, correction) in reactions.iter_mut().zip(corrections.iter()) {
-                for axis in 0..6 {
-                    reaction[axis] += fraction * correction[axis];
-                }
-            }
-            for (p, w) in points.iter_mut().zip(work.iter_mut()) {
-                p.position = add(p.position, scale(w.correction, fraction));
-                contacts(settings, p, w, shapes, reactions, step);
-            }
-            rounds += 1.0;
-        }
-        recover_velocity(points, work, shapes, reactions, settings, step);
-        if stationary {
-            limit_mechanical_energy(points, work, settings.gravity, incoming);
-        }
         rebuild(&mut grid, points, boundary);
-        compression = estimate_density(
+        sweep(
             points,
             work,
+            order,
             boundary,
-            &grid,
-            settings,
-            volume_scale,
-            &mut evaluations,
-        );
-        smooth(
-            points,
-            work,
+            shapes,
             &grid,
             settings,
             volume_scale,
             step,
+            reactions,
             &mut evaluations,
         );
+        for (p, w) in points.iter_mut().zip(work.iter_mut()) {
+            contacts(settings, p, w, shapes, reactions, step);
+        }
+        rounds += 1.0;
+        recover_velocity(points, work, shapes, reactions, settings, step);
     }
+    // XSPH smoothing and confinement act once a world step on the settled positions.
+    rebuild(&mut grid, points, boundary);
+    compression = estimate_density(
+        points,
+        work,
+        boundary,
+        &grid,
+        settings,
+        volume_scale,
+        &mut evaluations,
+    );
+    smooth(
+        points,
+        work,
+        &grid,
+        settings,
+        volume_scale,
+        dt,
+        &mut evaluations,
+    );
     statistics[1] = substeps as f64;
     statistics[2] = rounds;
     statistics[3] = evaluations;
