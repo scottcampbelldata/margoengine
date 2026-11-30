@@ -7,6 +7,7 @@
 // - A mesh: its volume and second moments of volume by signed tetrahedra, their principal axes, and the ellipsoid with the
 //   same moments, semi-axes sqrt(5 I_i / V) (a solid ellipsoid has int x^2 dV = V a^2 / 5).
 
+import { exp, ln } from '@margoengine/math/pinned';
 import { invalidLoad } from './errors.js';
 const PI = 3.141592653589793;
 
@@ -19,13 +20,15 @@ export function ellipsoidAlphas(axes: readonly [number, number, number]): [numbe
   // integrated over t = ln u by Simpson's rule from 1e-10 of the one to 1e10 times the other, with the flat head added
   // whole: a plate 1/900 as thick as it is long keeps its alphas (a fixed grid in x = u / (s + u) lost the thin axis
   // and returned a negative added mass, KB-LOADS-THINPLATE1).
-  const low = Math.min(a, b, c) ** 2 * 1e-10,
-    t0 = Math.log(low),
+  const thin = Math.min(a, b, c),
+    thick = Math.max(a, b, c),
+    low = thin * thin * 1e-10,
+    t0 = ln(low),
     n = 4000,
-    h = (Math.log(Math.max(a, b, c) ** 2 * 1e10) - t0) / n,
+    h = (ln(thick * thick * 1e10) - t0) / n,
     out: [number, number, number] = [0, 0, 0];
   for (let k = 0; k <= n; k++) {
-    const u = Math.exp(t0 + k * h),
+    const u = exp(t0 + k * h),
       root = Math.sqrt((a * a + u) * (b * b + u) * (c * c + u)),
       weight = ((k === 0 || k === n ? 1 : k % 2 ? 4 : 2) * h * u) / 3;
     out[0] += weight / ((a * a + u) * root);
