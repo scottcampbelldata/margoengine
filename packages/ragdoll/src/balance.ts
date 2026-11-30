@@ -411,6 +411,10 @@ export class RagdollBalance {
     else if (!swinging) this.gather();
     const moving = a.swing ? a : b.swing ? b : null;
     let support = centre;
+    // With both feet down, apart, and the capture point over neither sole, the body is carried over the nearer foot so
+    // that `gather` can free the other (KB-RAGDOLL-SEEDSANMID1).
+    const near = moving ? null : this.carryOver();
+    if (near) support = this.aim(near, near.plant);
     if (moving) {
       const other = moving === a ? b : a,
         t = ease(Math.min(1, moving.swing!.t)),
@@ -857,6 +861,32 @@ export class RagdollBalance {
       this.steps++;
       return;
     }
+  }
+
+  /**
+   * The foot to carry the weight over before the feet are gathered, or null. {@link gather} frees a foot once the other alone
+   * stops the fall, the capture point inside its sole (zero-step capturable: T. Koolen et al., IJRR 2012). A body held at the
+   * midpoint of two feet whose soles do not reach it never meets that: no step is called for, the point being near the line
+   * between the feet, and none is gathered. Holding it over the stood-on point ({@link aim}) of the foot nearer the capture point
+   * is the least that does. It acts only with both feet down, the capture point over neither sole and the feet farther than
+   * `stepTrigger` from their rest stance, the measure `gather` uses.
+   *
+   * It is gated on a foot whose heel is shorter than {@link STANCE_HEEL} of its sole, the test `aim` already makes, so it acts
+   * for Seed-san alone: a short heel cannot hold the capture point fore and aft. On every other figure the same carry costs
+   * steps and falls, since a landed foot that bears no load still skates. The gate is a special case until the follow-through
+   * for every figure lifts it (KB-RAGDOLL-FOLLOWTHROUGH1, docs/known-bugs.md).
+   */
+  private carryOver(): Leg | null {
+    const [a, b] = this.legs;
+    if (!this.legs.some((leg) => STANCE_HEEL * (leg.sole.front + leg.sole.back) > leg.sole.back)) return null;
+    if (this.over(a) || this.over(b)) return null;
+    const off = minus(minus(a.plant, b.plant), this.stanceLine);
+    if (size(minus(off, times(this.up, dot(off, this.up)))) <= this.trigger) return null;
+    const far = (leg: Leg): number => {
+      const gap = minus(this.capture, this.aim(leg, leg.plant));
+      return size(minus(gap, times(this.up, dot(gap, this.up))));
+    };
+    return far(a) <= far(b) ? a : b;
   }
 
   private startStep(): void {

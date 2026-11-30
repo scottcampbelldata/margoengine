@@ -265,20 +265,47 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   asleep where it stands" and "a chassis asked to sleep goes at the next step", and kernel `tests/sleep.rs`
   `a_sleep_request_holds_against_an_impulse_landed_without_waking`.
 
-### Open 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
+### Fixed 2026-11-29: Seed-san falls more in the middle push band since the hip-joint step fix (KB-RAGDOLL-SEEDSANMID1, ragdoll)
 
 - **Repro:** `node packages/ragdoll/scripts/push-sweep.mjs --bands`, Seed-san, 140 pushes a band at 0.9 to 1.1 m/s, seeds
   1, 7 and 11: falls low/mid/high 11/15/20 on every seed with `balance.ts` from before f636d3a63d, 11/20/17, 11/19/17,
   11/19/17 on main since. Pushed forward it falls at every speed of the band: the front foot stays planted with little
   weight (0.16 to 0.3 of body weight) and slides 0.13 m at the friction limit, and the gather step can lift it, leaving
   the trailing foot alone.
-- **Cause, open:** one of f636d3a63d's parts (KB2208): the landing reckoned from each leg's hip joint, the hips sunk to
-  sqrt(L^2 - d^2) through a step, or the stance foot bounded by its sole as it lies. Not its step-time reach: reverting
-  only `stepDuration` to the old reach leaves Seed-san at 11/20/20 on every seed and raises the totals from 16/29/51,
-  15/29/49, 16/29/49 to 19/39/58, 19/39/56, 19/40/59, so that revert was not landed. A full revert of f636d3a63d would
-  undo two bug fixes with regression tests and make every total band worse (17/31/52, 18/31/54, 18/31/56), so it
-  does not restore the floor either. Next: bisect the three parts on all three seeds, then fix forward with the two-sole
-  bound (weight and upright moment over one support polygon in split stance).
+- **First reading (kept for the record):** reverting only `stepDuration` to the old reach left Seed-san at 11/20/20 on
+  every seed and raised the totals from 16/29/51, 15/29/49, 16/29/49 to 19/39/58, 19/39/56, 19/40/59; a full revert of
+  f636d3a63d would undo two bug fixes with regression tests and made every total band worse (17/31/52, 18/31/54,
+  18/31/56). Neither was landed.
+- **Cause:** the whole regression of the middle band is the forward push (before: back, left and right at five speeds;
+  main: those and forward). Forward at 1 m/s the first step lands at frame 12 and catches the body, but `landing` puts
+  the ankle half a stance (0.090 m) beside the capture point and the sole reaches 0.045 m that way, so the point lies
+  over neither sole. It lies within `stepTrigger` of the line between the feet, so `startStep` does not fire, and
+  `gather` needs it over one sole, so nothing fires. Fore and aft it sits 0.005 to 0.028 m behind the landed ankle on a
+  0.030 m heel and leaves the sole by frame 30. The body is then held midway in a split stance for 37 to 123 frames
+  (second step at frame 96 at 0.9 m/s, 135 at 1.0, 54 at 1.1): the hips reach 0.53 rad off vertical, the feet slide,
+  and the late step fails. The hip-joint landing (KB2208 (a)) made the first step long enough to reach this state; the
+  old code escaped it by an accident (two short shuffles, feet side by side). RiggedFigure's foot lands 0.025 m inward
+  on a 0.083 m heel, so the point is over the landed sole 4 frames later and `gather` fires by itself; KayKit's soles
+  (0.29 to 0.43 m long, 0.20 to 0.25 m wide) hold a split stance as it stands.
+- **Fix (stage 1, `RagdollBalance.carryOver`, packages/ragdoll/src/balance.ts):** `gather` frees a foot once the other
+  alone is zero-step capturable, the capture point inside its sole (Koolen et al. 2012); a body held at the midpoint of
+  feet whose soles do not reach the point never meets that, and holding it over the stood-on point (`aim`) of the foot
+  nearer the capture point is the least that does. With both feet down, the point over neither sole and the feet
+  farther than `stepTrigger` from their rest stance (the measure `gather` uses), `control` holds the body over that
+  foot. No new constant. Seed-san forward 0.9 to 1.1 m/s, seeds 1, 7 and 11: the second step starts 3 frames after the
+  first lands (main 37 to 123), it stands through 600 frames (main falls on all nine), its feet end 0.071 to 0.085 m off
+  rest (trigger 0.146) and it leans at most 0.13 to 0.24 rad (main 0.82 to 0.96).
+- **The gate (D1, Scott's yes, 2026-11-30):** the carry acts only when a foot's heel is shorter than `STANCE_HEEL` (a
+  quarter) of its sole, the test `aim` already makes, which only Seed-san meets (heel 0.030 m of a 0.228 m sole). This
+  is a special case until stage 2 lifts it (KB-RAGDOLL-FOLLOWTHROUGH1 below). Its physical link is partial: the short
+  heel explains why the landed foot cannot hold the point fore and aft, while the sideways miss is there by
+  construction on every figure. Why gated: given to every figure the same carry failed 36 of 63 cells of the floor
+  (totals 19/36/72, 17/44/67, 19/38/62); Ranger pushed forward at 1 m/s took 15, 4 and 17 steps (main 1) and fell on
+  seed 11, and RiggedFigure's middle band read 10/12/10 against a floor of 8. No derived quantity separates Seed-san
+  from RiggedFigure for this (sole width over `stepTrigger` 0.62 against 0.86, KayKit 2.6 to 3.3).
+- **The no-op finding:** step height times (1 + 1e-6), 0.1 micrometre, moved 7 of the 63 cells (4 of 27 screened
+  worse: RiggedFigure high s1 17 to 18, low s7 4 to 5, Knight high s11 3 to 4, Mage high s11 3 to 5), so only a
+  change that is bit-identical for a figure holds that figure's cells on a reading against main; hence the floor below.
 - **Bar:** no band worse than main on any figure or seed, and Seed-san's middle band at 15 or better.
 - **Noise floor (D2, the manager's ruling, 2026-11-29; it applies from now on):** a figure whose arithmetic stays
   bit-identical to main is held. A cell a change touches fails only if its falls are above the floor: main's worst over
@@ -298,6 +325,55 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   | Mage | 0/0/0 | 0/0/0 | 0 | 0/1/1 | 1/1/1 | 1 | 5/4/3 | 4/4/5 | 5 |
   | Seed-san | 11/11/11 | 11/11/11 | 11 | 20/19/19 | 20/19/19 | 20 | 17/17/17 | 17/17/17 | 17 |
   | RiggedFigure | 5/4/5 | 5/5/5 | 5 | 8/8/8 | 7/8/8 | 8 | 17/18/18 | 18/18/18 | 18 |
+
+- **Measured after (frozen copy of f8a127c4cc, physics and ragdoll rebuilt and frozen with scripts/freeze-dist.mjs;
+  main's `balance.ts` gives the same bone hashes on it as on 2a144fd856's copy):** every bone of the six other figures,
+  through every frame of 8 pushes each (forward, back, left and right at 1 and 1.5 m/s), hashes the same as main, and
+  their 54 band rows are line for line main's. Falls low/mid/high, seeds 1/7/11, against the floor:
+
+  | Figure | Low | Mid | High | Against the floor |
+  | --- | --- | --- | --- | --- |
+  | Knight, Barbarian, Ranger, Rogue, Mage, RiggedFigure | = main | = main | = main | held, bit-identical |
+  | Seed-san | 11/11/11 (main 11/11/11) | 15/15/15 (main 20/19/19) | 16/15/16 (main 17/17/17) | held, mid at 15 |
+
+  Totals 16/24/50, 15/25/47, 16/25/48 (main 16/29/51, 15/29/49, 16/29/49). The bar is met.
+- **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
+  its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
+  KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
+- **Regression:** `packages/ragdoll/tests/balance.test.js` "Seed-san brings its feet together straight after a forward
+  step and stands" (fails on main: no second step within `stepTime` of the first landing, and a fall); the gate's guard
+  "Ranger, Knight and RiggedFigure step after a 1 m/s forward push as before and stand" (fails ungated); and "Seed-san
+  first forward step lands when and past where the trace says" (passes on main and after: the foot is down
+  ceil(T / dt) + 1 frames from the trigger, 13, 13 and 18 at 0.9, 1.0 and 1.5 m/s; it lands 0.057, 0.057 and 0.114 m
+  past where it was sent; the capture point at touchdown is 0.248, 0.283 and 0.493 m ahead, so no step plan from a
+  predicted landing time or a constant centre of pressure fits this figure).
+- **Sources:** T. Koolen, T. de Boer, J. Rebula, A. Goswami, J. Pratt, "Capturability-based analysis and control of
+  legged locomotion, Part 1: Theory and application to three simple gait models", IJRR 31(9), 2012, read as the
+  submitted manuscript in chapter 3 of T. de Boer's thesis, TU Delft, 2012, doi 10.4233/uuid:795fa8f5-84a0-4673-810c-a8265e29791c
+  (sections 3.5 and 3.6: zero-step capturable if and only if the capture point lies in the base of support; no centre
+  of pressure lag modelled); M. Khadiv, A. Herzog, S. A. A. Moosavian, L. Righetti, "Walking control based on step
+  timing adaptation", IEEE T-RO 36(3), 2020, https://arxiv.org/abs/1704.01271 (eq. 3 and 8; no landing delay);
+  Zhang and Fu, 2016, https://arxiv.org/abs/1601.06616 (eq. IV.1 and IV.3: step length tied to swing time, no delay);
+  Griffin and others, 2017, https://arxiv.org/abs/1703.00477 (eq. 2 and 4: the capture point runs from the centroidal
+  moment pivot). No paper found models swing delay or centre of pressure lag as plant dynamics.
+
+### Open 2026-11-29: the carry over a landed foot acts on Seed-san alone, gated on its short heel (KB-RAGDOLL-FOLLOWTHROUGH1, ragdoll)
+
+- **What:** `RagdollBalance.carryOver` (KB-RAGDOLL-SEEDSANMID1) holds the body over the nearer foot when both feet
+  stand apart and the capture point is over neither sole, so `gather` can free the other foot. It is gated on a heel
+  shorter than `STANCE_HEEL` of its sole, which only Seed-san has: a rule by figure geometry, a special case until this
+  row closes (Scott's D1 yes, 2026-11-30). The general follow-through, for every figure, lifts the gate.
+- **Why not now:** ungated, it failed 36 of the 63 cells of the D2 floor (KB-RAGDOLL-SEEDSANMID1). Pushed forward at
+  1 m/s, Ranger took 15, 4 and 17 steps (main 1) and fell on seed 11; Knight took 4 (main 1); RiggedFigure 5, 9 and 8
+  (main 2) and fell on seeds 7 and 11; RiggedFigure's middle band read 10/12/10 against a floor of 8. Giving the whole
+  pull to the holding foot did not spare RiggedFigure (mid 10/11/11), and waiting until the capture point stops coming
+  nearer lost all five of Seed-san's middle speeds.
+- **Needed first, each from its own plan:** (1) a landed foot that bears no load kept from skating (its plant follows
+  it today, so a carry away from it drags it); (2) `gather` landing inside KayKit's 0.075 m `stepTrigger` (its landing
+  error is 0.06 to 0.10 m, so a gathered foot lands past the trigger and steps again); (3) the two-sole turn bound from
+  round 1 (weight and upright moment over one support polygon in split stance; `support.ts` is built).
+- **Done when:** the gate is gone, every figure's cells are held on the D2 floor of KB-RAGDOLL-SEEDSANMID1 with
+  Seed-san's middle band at 15 or better, and the regression tests there pass (Ranger forward at 1 m/s takes 1 step).
 
 ### Fixed 2026-11-29: a camera-following GrassScatter gave each clump new blades as the camera moved (KB-SCATTER-FOLLOWSEED1, scatter)
 

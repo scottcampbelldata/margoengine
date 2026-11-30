@@ -615,3 +615,106 @@ rtest('Seed-san stands its first step on a flat stance foot', async () => {
     rig.dispose();
   }
 });
+
+/** The feet's distance from their rest stance beside each other, across the ground, m. */
+const offRest = (keeper) => {
+  const [a, b] = keeper.legs,
+    off = [0, 2].map((k) => a.plant[k] - b.plant[k] - keeper.stanceLine[k]);
+  return Math.hypot(off[0], off[1]);
+};
+
+// KB-RAGDOLL-SEEDSANMID1: pushed forward at 0.9 to 1.1 m/s, Seed-san's first step landed its ankle half a stance beside the
+// capture point, which then lay over neither sole and near the line between the feet. No step was called for and `gather`
+// freed no foot, so it stood split 37 to 123 frames, its hips up to 0.53 rad off vertical, its feet sliding, and fell. The body
+// is now carried over the nearer foot and the other steps in beside it.
+test('Seed-san brings its feet together straight after a forward step and stands', { timeout: 300_000 }, async () => {
+  for (const seed of [1, 7, 11])
+    for (const speed of [0.9, 1, 1.1]) {
+      const { rig, keeper, push } = await pushed(seedSan, 'forward', speed, seed),
+        label = `seed ${seed}, ${speed} m/s`,
+        within = Math.ceil(keeper.stepTime * 60);
+      let first = -1,
+        landed = -1,
+        second = -1,
+        steps = keeper.steps;
+      push();
+      for (let f = 1; f <= 600 && keeper.state !== 'fallen'; f++) {
+        rig.frames(1);
+        if (keeper.steps !== steps) {
+          if (first < 0) first = keeper.legs.findIndex((leg) => leg.swing);
+          else if (second < 0) second = f;
+          steps = keeper.steps;
+        }
+        if (first >= 0 && landed < 0 && !keeper.legs[first].swing) landed = f;
+      }
+      assert.ok(landed > 0, `${label}: the first step lands`);
+      assert.ok(
+        second > 0 && second - landed <= within,
+        `${label}: the second step starts ${second < 0 ? 'never' : `${second - landed} frames`} after the first lands, not within stepTime (${within} frames)`,
+      );
+      assert.notEqual(keeper.state, 'fallen', `${label}: stands at frame 600`);
+      const off = offRest(keeper);
+      assert.ok(off <= keeper.trigger, `${label}: the feet stand ${off} m from their rest stance, past stepTrigger ${keeper.trigger} m`);
+      rig.dispose();
+    }
+});
+
+// The gate on that carry (KB-RAGDOLL-FOLLOWTHROUGH1): it acts only on a heel shorter than a quarter of its sole. Given to every
+// figure it cost the others steps and falls: pushed forward at 1 m/s Ranger took 15, 4 and 17 steps on seeds 1, 7 and 11 and fell
+// on 11, Knight 4, and RiggedFigure 5, 9 and 8 and fell on 7 and 11. Main takes 1, 1 and 2 on every seed and stands.
+test('Ranger, Knight and RiggedFigure step after a 1 m/s forward push as before and stand', { timeout: 120_000 }, async () => {
+  for (const [name, entry, want] of [
+    ['Ranger', figures.Ranger, 1],
+    ['Knight', kin('Knight'), 1],
+    ['RiggedFigure', figures.RiggedFigure, 2],
+  ])
+    for (const seed of [1, 7, 11]) {
+      const { rig, keeper, push } = await pushed(entry, 'forward', 1, seed),
+        before = keeper.steps;
+      push();
+      rig.frames(240);
+      assert.equal(keeper.steps - before, want, `${name}, seed ${seed}: steps after the push`);
+      assert.equal(keeper.state, 'standing', `${name}, seed ${seed}: stands`);
+      rig.dispose();
+    }
+});
+
+// The step model against the trace (KB-RAGDOLL-SEEDSANMID1, plan 3). Seed-san pushed forward, its first step: the foot is down
+// the frame after the swing ends, ceil(T / dt) + 1 frames from the trigger, within one frame; it lands past where it was sent
+// (the hips lead where they are wanted and the swing does not brake); and the capture point at touchdown, from the stance ankle,
+// is within half a sole of what the trace gave on 2026-11-29. A fix planned from a predicted landing time or place (a motor lag,
+// a constant centre of pressure) has this to answer to.
+test('Seed-san first forward step lands when and past where the trace says', { timeout: 120_000 }, async () => {
+  const dt = 1 / 60,
+    traced = { 0.9: 0.248, 1: 0.283, 1.5: 0.493 };
+  for (const speed of [0.9, 1, 1.5]) {
+    const { rig, keeper, push } = await pushed(seedSan, 'forward', speed, 1),
+      legs = keeper.legs;
+    push();
+    let i = -1,
+      plan = null,
+      down = null;
+    for (let f = 1; f <= 60 && !down; f++) {
+      rig.frames(1);
+      if (!plan) {
+        i = legs.findIndex((leg) => leg.swing);
+        if (i < 0) continue;
+        const stance = legs[1 - i],
+          at = stance.plant[2];
+        plan = { f, at, time: legs[i].swing.time, to: legs[i].swing.to[2] - at, half: (stance.sole.front + stance.sole.back) / 2 };
+      }
+      const foot = legs[i].foot.body;
+      if (!legs[i].swing && foot.position[1] - keeper.floor < 0.004 && f - plan.f > 2)
+        down = { frames: f - plan.f + 1, landed: foot.position[2] - plan.at, capture: keeper.capture[2] - plan.at };
+    }
+    assert.ok(down, `${speed} m/s: the first step is down within 60 frames`);
+    const want = Math.ceil(plan.time / dt) + 1;
+    assert.ok(Math.abs(down.frames - want) <= 1, `${speed} m/s: down ${down.frames} frames after the trigger, not ${want}`);
+    assert.ok(down.landed > plan.to, `${speed} m/s: landed ${down.landed} m out, short of the ${plan.to} m it was sent`);
+    assert.ok(
+      Math.abs(down.capture - traced[speed]) <= plan.half,
+      `${speed} m/s: the capture point is ${down.capture} m ahead at touchdown, past half a sole (${plan.half} m) from ${traced[speed]} m`,
+    );
+    rig.dispose();
+  }
+});
