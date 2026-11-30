@@ -7,7 +7,7 @@
 <body style="margin:0">
 <canvas style="width:400px;height:300px"></canvas>
 <script type="module">
-// Milestone M6: one package route per page load, ?mode=native|compat&case=dof|splats|instances|meshes|dynamic, in exact-pixel
+// Milestone M6: one package route per page load, ?mode=native|compat&case=dof|splats|instances|meshes|dynamic|shadows|scatter, in exact-pixel
 // mode (exactSize, one sample). On the layer each package loads its route lazily; until then it runs its WebGPU route
 // on the layer's generic tiers, so the page renders frames until a frame's compute dispatches are the route's own
 // (`window.check.route`), then the driver compares the canvas with the native one.
@@ -42,6 +42,9 @@ const routes = {
   // Nearest depth: 2048 to 128 to 8 texels, then one word per layer. The casters stand still, so it runs once: the
   // totals since the start are checked (no CPU-tier dispatch at all).
   shadows: { fragment: 2, scatter: 1, cpu: 0, once: true },
+  // The cull and the ring compaction are point draws (scatter/src/compat.ts); the prefix count over the rings runs on
+  // the layer's scatter tier (shared/prefix.js).
+  scatter: { fragment: 0, scatter: 12, cpu: 0 },
 };
 const cases = {
   async dof(engine) {
@@ -78,6 +81,20 @@ const cases = {
     while (mode === 'compat' && !shadows.nearestRoute) await new Promise((r) => setTimeout(r, 0));
     shadows.add(floor, { static: true });
     for (const mesh of engine.scene.meshes.values()) if (mesh !== floor) shadows.add(mesh);
+  },
+  // Three LOD rings with fade bands in view (KB-BIOMES-RINGPOP1): the route draws each ring's instances outside the
+  // band undithered, then the band's marked in the vertex stage; native WebGPU draws the band through its slot list.
+  async scatter(engine) {
+    const { Scatter } = await import('/packages/scatter/dist/index.js');
+    const scatter = Scatter.attach(engine, [box(0.4, 0.8, 0.4), box(0.5, 0.6, 0.5), box(0.6, 0.4, 0.6)], {
+      count: 3000,
+      area: [24, 24],
+      center: [0, 0, -4],
+      lod: [6, 11, 20],
+      lodFade: 2,
+      seed: 7,
+    });
+    await scatter.ready;
   },
   async meshes(engine) {
     boxes(engine, 40);

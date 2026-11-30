@@ -61,7 +61,7 @@ function compare(a, b) {
 }
 
 try {
-  for (const name of ['dof', 'splats', 'instances', 'meshes', 'dynamic', 'shadows']) {
+  for (const name of ['dof', 'splats', 'instances', 'meshes', 'dynamic', 'shadows', 'scatter']) {
     const native = await render('native', name);
     const compat = await render('compat', name);
     const m = compare(native.image, compat.image);
