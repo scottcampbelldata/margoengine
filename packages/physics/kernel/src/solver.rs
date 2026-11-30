@@ -646,6 +646,32 @@ impl World {
         r.x * r.x + r.y * r.y + r.z * r.z > half * half
     }
 
+    /// After a substep's poses: the levers of every kinematic body in a pair, turned to where its pose has turned them. A
+    /// kinematic body takes no impulse, so its lever only says where its surface moves, w x r: the step's lever, made at its
+    /// first pose, misses that by w x (t x r) once the body has turned by t. A deck turning 8e-4 rad in a step put its point
+    /// 60 m out under a plate 2.3 mm/s off its true speed by the step's end; the plate followed that speed and snapped back
+    /// in one substep when the next step made its rows, past the cone friction holds in a substep from 32 substeps on
+    /// (KB-PHYS-FINECONE1). Turned with its pose, the lever is where its surface is, as `tally_drift` reads it, so the speed a
+    /// row measures is the speed it applies at. It moves no mass, so no energy. A dynamic body's levers stay the step's
+    /// (`refresh_turned_contacts`).
+    fn turn_kinematic_levers(&mut self) {
+        for i in self.window.pairs.0..self.window.pairs.1 {
+            let row = self.uu(SOLVE_PAIRS, i) as usize;
+            let (a, b) = self.pair_bodies(row as u32);
+            for (body, arm, anchor) in [(a, CONTACT_ARM_A_X, CONTACT_ANCHOR_A_X), (b, CONTACT_ARM_B_X, CONTACT_ANCHOR_B_X)] {
+                let kind = self.flags(body) & KIND;
+                if kind != KINEMATIC_POSITION && kind != KINEMATIC_VELOCITY {
+                    continue;
+                }
+                let rotation = self.pose_rotation(body);
+                for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
+                    let at = row * MANIFOLD + k;
+                    self.set_v(arm, at, rotation.rotate(self.v(anchor, at)));
+                }
+            }
+        }
+    }
+
     /// After a substep's poses: the world inverse inertia of every body that has turned, and the effective masses of the contacts it is in,
     /// made again from where it is. The step's contact rows are made once, from the pose the step began with. An impulse `P` at a lever `r`
     /// changes the spin by `W (r x P)` with `W` the inverse inertia in the world's axes, and the kinetic energy it changes by is `P` times the
@@ -655,6 +681,7 @@ impl World {
     /// moved on by the turn is the sticky friction's to follow, which a lever refreshed with it would not let rest: Catto, "Solver2D", 2024,
     /// keeps anchors fixed over a step), and a lever is exact for every impulse as long as the speed it measures is the speed it applies at.
     pub fn refresh_turned_contacts(&mut self) {
+        self.turn_kinematic_levers();
         let mut any = false;
         let (list, from, to) = self.window.bodies;
         for slot in from..to {
@@ -1043,6 +1070,29 @@ impl World {
         }
     }
 
+    /// Point `at`'s anchor once the relaxing pass has found its cone short, by `cut` (below 1), of what holding it asks: the
+    /// anchor comes along with the body to where the cone holds it, its drift scaled by the cut. A point that still touches
+    /// (its gap within the slop, where resting points are held) but carries no load in the substep, its normal impulse 0 once
+    /// the push is out, keeps its anchor whole: its friction holds nothing in that substep and takes up the slide in the
+    /// substeps that load it, so the cone a prop's friction meets is the step's and not one substep's. Scaled by that cut of
+    /// 0, the anchor was let go of whole whenever a point went light for one substep: a deck driven to its pose at one speed
+    /// a step drops away from a plate 60 m from its pitch axis at each step's start through each low of the pitch, the
+    /// plate's points go light in that first substep and slide 3.5 um under the slope's pull, and the 8 um the anchors
+    /// were pulling back went with them each step, 0.5 mm/s of slip through friction five times what the plate needs
+    /// (KB-PHYS-FINECONE1, `a_plate_rides_a_deck_turning_about_an_axis_far_away`). A point apart lets go as before: it is
+    /// not where it touched, and a sliding box's points that come down would pull it back to where they first met.
+    pub(crate) fn cut_anchor(&mut self, at: usize, cut: f32) {
+        if self.s(CONTACT_NORMAL_IMPULSE, at) <= 0.0 {
+            let row = at / MANIFOLD;
+            let (a, b) = self.pair_bodies(row as u32);
+            let gap = self.point_gaps(row, a, b, self.window.h, self.window.substep as usize)[at % MANIFOLD];
+            if gap <= self.header().contact_slop {
+                return;
+            }
+        }
+        self.set_v(CONTACT_DRIFT_X, at, self.v(CONTACT_DRIFT_X, at).scale(cut));
+    }
+
     /// One pass over the points. `biased`: the soft pass, which pushes; otherwise the relaxing one, which takes the push's
     /// speed back out. `least`: a pair joins only when its island asks for at least this many extra passes (see `step`).
     /// `last`: the last relaxing pass, after which what the points hold is what they gave in this substep.
@@ -1247,7 +1297,7 @@ impl World {
             let cut = w.s(CONTACT_CUT, at);
             if cut < 1.0 {
                 any = true;
-                w.set_v(CONTACT_DRIFT_X, at, w.v(CONTACT_DRIFT_X, at).scale(cut));
+                w.cut_anchor(at, cut);
             }
         });
         if any {
@@ -1350,8 +1400,7 @@ impl World {
             next = next.scale(cut);
             if !biased {
                 for k in 0..count {
-                    let at = row * MANIFOLD + k;
-                    self.set_v(CONTACT_DRIFT_X, at, self.v(CONTACT_DRIFT_X, at).scale(cut));
+                    self.cut_anchor(row * MANIFOLD + k, cut);
                 }
             }
         }

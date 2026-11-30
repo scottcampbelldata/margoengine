@@ -11210,38 +11210,40 @@ The low camera check isolates the original band mechanism. The original film sti
   (`packages/physics/kernel/tests/solver.rs`): the spin is within the fourth-order bound of the poses' turn at every substep
   of a half-radian step, and b - a misses by ten times more.
 
-### Open 2026-11-26: a prop on a moving deck slips at 32 substeps and more, though friction holds it at 8 and 16 (KB-PHYS-FINECONE1, physics kernel)
+### Fixed 2026-11-30: a prop on a moving deck slipped at 32 substeps and more, though friction held it at 8 and 16 (KB-PHYS-FINECONE1, physics kernel)
 
 - **Repro:** `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` (`packages/physics/kernel/tests/solver.rs`)
-  with the world's substeps set to 32 or 64: the plate, at friction five times its need, slips about 4 cm in six minutes,
-  where at 8 and 16 it holds within 0.2 mm.
-- **Cause, as measured:** the contacts are soft constraints of 120 Hz and damping ratio 10, so at fine substeps the
-  anchors' pull back of a drift d is close to a fixed speed (bias_rate d, about 37 d per second), set in one pushing
-  substep. The relaxing pass then takes that speed back in one go. That impulse does not shrink with the substep, but the
-  friction cone a substep holds, mu N h, does. Past about 32 substeps (h under 1/2,000 s) the take-back alone saturates
-  the cone at the plate's corners, and each saturation cuts the anchors a little, so the plate slips by the cuts.
-  Clamping the anchors to what the cone can pull in a substep instead made a cube at tan 0.49 against mu 0.5 creep and a
-  pyramid sleep late, so it was not kept. Gating the relaxing pass's cut by the impulse's direction, or by the impulse
-  the pushing pass held, took the 32-substep slip from 4 cm to 2.5 mm, but let a resting chair rock and creep
-  (`a_chair_rests_on_a_floor_tilted_near_its_friction` guards it, KB-PHYS-MULTIPAIRCREEP1), so neither was kept.
-- **Found 2026-11-29 (bugs-laptop lane, traced per sweep):** on `main` now 32 substeps hold (0.12 mm) and 64 slide
-  11.7 cm. The cuts come in a step's first pushing sweep, from a slide of about 1.2 mm/s while the anchors' drift is
-  only 18 um, so the anchors' pull is not what saturates. The cause is the levers: a step's rows keep the deck's lever
-  of its first pose, the deck turns 8e-4 rad in a step at its fastest, and its point 60 m out under the plate reads
-  w x (t x r), up to 2.3 mm/s, off its true speed by the step's end. The plate follows that speed and snaps back when the
-  next step makes its rows, in one substep, and friction's cone holds only mu g h a substep (1.3 mm/s at 64).
-  Turning a kinematic body's levers with it each substep, from its anchors and its staged pose (it takes no impulse, so
-  no mass or energy moves), holds the smooth-path plate within 0.09 mm at 8, 16, 32 and 64 substeps, and
-  `a_block_slides_only_above_tan_t_equal_to_mu`, `a_chair_rests_on_a_floor_tilted_near_its_friction`,
-  `a_heavy_box_stands_on_a_light_one` and `a_cube_dropped_flat_lands_flat` still pass. Not landed: it breaks
-  `a_plate_rides_a_deck_turning_about_an_axis_far_away` (one speed a step): 3.1 mm in 36 s against its 1 mm bar,
-  where it held. That plate slides at about 0.5 mm/s through each extreme of the pitch (the old levers swing it
-  0.2 mm and back), whether the levers turn after the poses or at the substep's start. Next: find why a deck whose
-  spin jumps each step loses its anchors near the extreme once its levers follow it (the stale pair normal is the
-  untested lead), then land the lever turn with the 64-substep case added to the smooth-path test.
-- **Plan:** ration the anchors' pull to the cone over the step rather than the substep, or solve the anchor and the
-  relaxing take-back as one friction row. Until then, keep a world that carries loose props on a moving deck at 16
-  substeps or fewer (the default is 8).
+  with the world's substeps set to 32 or 64: the plate, at friction five times its need, slid 0.12 mm and 11.7 cm in six
+  minutes (4 cm at 32 on 2026-11-26), where at 8 and 16 it held within 0.09 mm.
+- **Cause 1, the levers:** a step's rows kept the deck's lever of its first pose. The deck turns 8e-4 rad in a step at its
+  fastest, and its point 60 m out under the plate then reads w x (t x r) off its true speed, up to 2.3 mm/s by the step's
+  end. The plate followed that speed and snapped back in one substep when the next step made its rows, and friction's cone
+  holds only mu g h a substep (1.3 mm/s at 64). (Traced per sweep on 2026-11-29: the cuts came in a step's first pushing
+  sweep, from a slide of 1.2 mm/s while the anchors' drift was 18 um, so the anchors' pull of the 2026-11-26 reading was
+  not what saturated.)
+- **Cause 2, found once the levers turned:** with them turned, `a_plate_rides_a_deck_turning_about_an_axis_far_away` (a
+  deck driven to its pose at one speed a step) slid 3.1 mm in 36 s against its 1 mm bar, all through each low of the
+  pitch. There the deck's speed jumps down away from the plate at each step's start (34 mm/s at 60 m), the plate's
+  points carry no load once the relaxing pass has taken the push out, and a point's cone of 0 cut its anchor by 0, let go
+  of whole: the 8 um the anchors were pulling back (the slide of that light substep under the slope's pull, 3.5 um, and
+  what was left of the substeps before) went each step, 0.5 mm/s. The old levers lost the anchors the same way, 8.3 um a
+  step; their error swung the plate 0.3 mm each way round the low and hid it (0.54 mm worst, creeping 0.11 mm a pitch).
+  The stale pair normal, the 2026-11-29 lead, is not it: the normal turned with the deck each substep moved the slide
+  from 3.09 to 3.11 mm.
+- **Fix:** `turn_kinematic_levers` (`kernel/src/solver.rs`, from `refresh_turned_contacts`): after each substep's poses,
+  a kinematic body's levers in every pair are its anchors turned by its pose now (it takes no impulse, so no mass or
+  energy moves). `cut_anchor`: a point that still touches (its gap within the contact slop) but carries no load in the
+  substep keeps its anchor whole, so its friction takes the slide up in the substeps that load it; a point that is apart
+  lets go as before, and a loaded point is cut by its cone as before. Every cut site goes through it (point rows, patches,
+  the simplified model). Clamping the anchors to what the cone can pull in a substep (2026-11-26) made a cube creep and a
+  pyramid sleep late; gating every cut by the impulse's direction or the pushing pass's impulse let a resting chair rock
+  and creep; letting an unloaded point's anchor follow its slide of that substep took the turning plate to 3.9 mm. None
+  was kept.
+- **Regression:** `a_plate_rides_a_deck_turning_about_an_axis_far_away`, bar 1 mm unchanged: 0.10 mm (0.54 mm before, 3.1 mm
+  with the levers turned alone); `a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps` now at 8, 16, 32 and
+  64 substeps within 1 mm: 0.088, 0.088, 0.11 and 0.088 mm. `a_block_slides_only_above_tan_t_equal_to_mu`,
+  `a_chair_rests_on_a_floor_tilted_near_its_friction`, `a_heavy_box_stands_on_a_light_one`, `a_cube_dropped_flat_lands_flat`
+  and `compound_boxes_stack` pass unchanged.
 
 ### Fixed 2026-11-26: a prop on a deck driven to its pose slipped at each step's change of speed (KB-PHYS-KINJUMP1, physics kernel)
 

@@ -284,8 +284,7 @@ impl World {
                 for (k, cut) in cuts.iter().enumerate().take(count) {
                     let cut = cut.lane(i);
                     if cut < 1.0 {
-                        let at = rows.jobs[i].row * MANIFOLD + k;
-                        self.set_v(CONTACT_DRIFT_X, at, self.v(CONTACT_DRIFT_X, at).scale(cut));
+                        self.cut_anchor(rows.jobs[i].row * MANIFOLD + k, cut);
                     }
                 }
             }

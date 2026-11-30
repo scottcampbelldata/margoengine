@@ -826,8 +826,8 @@ nothing more.
 - Far from the origin, keep the world's zero under the deck with `physics.shiftOrigin` (next section): f32 poses 1 km out
   round each move the same way, and a deck there at 17 m/s loses its props 0.47 m a minute without it, 1.6 mm with it
   (KB-PHYS-POSEROUND1).
-- Up to 16 substeps a prop holds where friction holds it; from 32 it still slips slowly (`docs/known-bugs.md`,
-  KB-PHYS-FINECONE1).
+- A prop holds where friction holds it at any substeps, 8 to 64: a kinematic deck's levers turn with it each substep, and a
+  point that goes light for a substep keeps its anchor (KB-PHYS-FINECONE1, fixed 2026-11-30).
 - A prop may touch through several colliders (a chair on four legs): the pairs between two bodies whose normals agree
   solve their friction as one patch, so it holds where one box would, within 2 mm on the storm deck of
   `tests/deck-props.test.js` (KB-PHYS-MULTIPAIRCREEP1, fixed 2026-11-28).

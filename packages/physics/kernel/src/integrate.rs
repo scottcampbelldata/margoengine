@@ -389,6 +389,7 @@ impl World {
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn run_substep(&mut self, h: f32, substep: u32, substeps: u32, stiffness: Soft, inner: &mut f64, staged: bool, ends: bool) {
         self.window.substep = substep;
+        self.window.h = h;
         if staged {
             self.window.kin = Some(substep);
         }
@@ -504,6 +505,7 @@ impl World {
                 substep: 0,
                 into: 0.0,
                 strike: false,
+                h: 0.0,
             }
         } else {
             let end = |start: usize, count: usize| start + count;
@@ -521,6 +523,7 @@ impl World {
                 substep: 0,
                 into: 0.0,
                 strike: false,
+                h: 0.0,
             }
         }
     }

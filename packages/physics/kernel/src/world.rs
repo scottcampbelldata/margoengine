@@ -188,6 +188,8 @@ pub struct Window {
     /// Set while a strike piece finds its pairs' points again: colliders are placed at their bodies' poses as the solve reads
     /// them (`World::collider_pose`), so a kinematic body is found where the piece has it.
     pub strike: bool,
+    /// The length of the substep or strike piece being solved, which its points' gaps are read at (`World::cut_anchor`).
+    pub h: f32,
 }
 
 pub struct World {
@@ -960,7 +962,7 @@ impl World {
 
     pub fn whole_window(&self) -> Window {
         let h = self.header();
-        Window { bodies: (AWAKE, 0, h.awake as usize), pairs: (0, h.solving as usize), joints: (0, h.joint_solving as usize), couplings: (0, h.coupling_rows as usize), kin: None, substeps: 0, impacts: 0, mb_call: 0, substep: 0, into: 0.0, strike: false }
+        Window { bodies: (AWAKE, 0, h.awake as usize), pairs: (0, h.solving as usize), joints: (0, h.joint_solving as usize), couplings: (0, h.coupling_rows as usize), kin: None, substeps: 0, impacts: 0, mb_call: 0, substep: 0, into: 0.0, strike: false, h: 0.0 }
     }
 
     /// FNV-1a over the world's state, the replay proof's fingerprint: the header's scalars and every column but those of `SCRATCH`, which

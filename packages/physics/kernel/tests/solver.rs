@@ -638,7 +638,10 @@ fn a_plate_rides_a_deck_turning_about_an_axis_far_away() {
     // world's 8 substeps. The slide was tallied from the speeds at the step's levers, which miss how the turning deck
     // carries the plate's anchor round (its w^2 r, always the same way): the plate slid 4 mm a pitch, 1.4 cm in 36 s. Tallied
     // as the move of each anchor's material points, it rides. (Over minutes a deck driven to its pose at one speed a step still makes the plate slip at each
-    // step's change of speed, KB-PHYS-KINJUMP1, which a smooth path ends.)
+    // step's change of speed, KB-PHYS-KINJUMP1, which a smooth path ends.) With the deck's levers turned with it each substep
+    // (KB-PHYS-FINECONE1) the plate slid 3.1 mm here: at each step's start through each low of the pitch the deck drops away
+    // from it, its points go light for a substep, and the relaxing pass let go of their anchors whole each time, 8 um a step.
+    // An anchor that carries no load follows its body by its slide in that substep and keeps the rest (`cut_anchor`).
     let mut w = world(4);
     let deck = w.add_body(KINEMATIC_POSITION).unwrap();
     w.add_collider(deck, SHAPE_BOX, [70.0, 0.5, 8.0], [0.0; 3], IDENTITY, 0.0).unwrap();
@@ -679,8 +682,11 @@ fn a_plate_rides_a_deck_on_a_smooth_path_for_minutes_at_any_substeps() {
     // The pitching deck of `a_plate_rides_a_deck_turning_about_an_axis_far_away`, given the spin it is to reach each target
     // with (SMOOTH_PATH): it moves along the cubic of its poses and spins, so its speed changes through the step and not at
     // its start. Driven to its pose at one speed a step, the plate slipped 3.6 mm in six minutes at 8 substeps
-    // (KB-PHYS-KINJUMP1); on the smooth path it holds at 8 and 16. (From 32 substeps it still slips: KB-PHYS-FINECONE1.)
-    for substeps in [8u32, 16] {
+    // (KB-PHYS-KINJUMP1); on the smooth path it holds at 8 and 16. At 64 it slid 11.7 cm while the deck's levers stayed
+    // those of the step's first pose, 2.3 mm/s off the speed of its point under the plate by the step's end, which the plate
+    // snapped back from in one substep when the next step made its rows (KB-PHYS-FINECONE1); turned with the deck each
+    // substep, they hold it at 32 and 64 as well.
+    for substeps in [8u32, 16, 32, 64] {
         let mut w = world(4);
         w.header_mut().substeps = substeps;
         let deck = w.add_body(KINEMATIC_POSITION).unwrap();
