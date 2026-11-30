@@ -1111,6 +1111,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   check's rule (the yellow-white path belongs to the frame's curve); a scene with `Tonemap` draws to a float target and
   is unchanged.
 
+### Fixed 2026-11-30: the smoke check held a broken-up column to the plain plume law (KB-VFX-SMOKERISECHECK1, vfx test; found by lane D)
+
+- **Repro:** `node packages/vfx/test/smoke-check.mjs` (RTX A6000), Edge 158 and native Firefox 161.0: "15 m/s: heights
+  against the plume law 0.957".
+- **Cause:** since KB-VFX-SMOKELIFE1 a `Smoke` takes the wind's turbulence as its default `ambient`, and at 15 m/s that
+  breaks a 5 MW column up at its source (`breakupAge` 0): it stops rising, as designed. The check still compared it
+  with `plumeRise` without breakup; the Node test had been given `ambient: 0`.
+- **Fix:** the check's rise columns attach with `ambient: 0` too. All four winds pass (law 0.03 to 0.54 %).
+- **Regression:** packages/vfx/test/smoke-check.mjs (the rise step).
+
+### Open 2026-11-30: four vfx GPU assertions fail on main since this morning's smoke changes (KB-VFX-SMOKEGPU1, vfx; found by lane D)
+
+- **Repro:** packages built, RTX A6000, Edge 158; native Firefox 161.0 fails the same three scripts. Each commit named
+  was found by building packages/vfx from older commits and running the check.
+- **smoke-check, roof:** "a settled puff left its layer", 0.4296 m off against half the layer, 0.4257 m. 0.254 m at
+  7463836841, 0.4296 m from fd6b5e425c on (a puff's rise relaxing toward the column's).
+- **smoke-check, gallery:** "the layer broke into separate puffs" at 7463836841, widest gap 2.30 m against 1.70 m. Not
+  reached on main, since the roof step fails first.
+- **flame-check, order:** "a dark column in front of the flame covers it": 1811 of 2371 flame pixels still show, where
+  13ddc0d762 leaves 1331. Fails from 5e683da2df on (smoke breakup and survivors).
+- **gunfire-check, hull:** "a burning hull draws flames and dark smoke": 52 dark pixels against 200 at 7463836841,
+  331 at its parent (a puff as one large eddy); 58 to 60 on main. Flame pixels also read 29 against 30 at that parent;
+  af80be08d8 passes the whole check (36 flame, 322 dark pixels).
+- **Cause:** the commits above are known; whether each look change or its check is wrong is not established.
+
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 
 - **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-town-street.json --stills --out <dir>` (RTX A6000,

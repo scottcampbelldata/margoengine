@@ -28,7 +28,9 @@ async function read(e,buffer){
 const L=20,dt=1/30,frames=300;
 async function column(U){
  const {e,errs}=await scene();
- const smoke=Smoke.attach(e,{position:[0,0,0],heat:5e6,lifetime:L,rate:10,turbulence:0,prewarm:false,...(U?{wind:[U,0]}:{})});
+  // The plume law alone, as in smoke.test.js: at 15 m/s the wind's turbulence (the default `ambient`) breaks a 5 MW
+ // column up at its source, past which it neither rises nor follows the law (KB-VFX-SMOKELIFE1, KB-VFX-SMOKERISECHECK1).
+const smoke=Smoke.attach(e,{position:[0,0,0],heat:5e6,lifetime:L,rate:10,turbulence:0,ambient:0,prewarm:false,...(U?{wind:[U,0]}:{})});
  for(let f=0;f<frames;f++)await step(e,dt);
  const p=await read(e,smoke.effect.gpuState.particles);
  const {speed}=smoke.effect.options.overLife,w0=smoke.effect.options.velocity[1],n=speed.length;
