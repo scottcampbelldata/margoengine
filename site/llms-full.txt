@@ -6366,6 +6366,8 @@ FXAA a depthless line's one-pixel rim is partly covered, colour and alpha alike,
 | Terrain layer materials (`@margoengine/terrain/layers-pbr`, 2026-11-07) | Enforced: `normal` 0 to 2, `occlusion` 0 to 1, `roughness` 0 to 2 (result 0.02 to 1), `heightBlend` 0 to 1; maps are `rgba8unorm` or `rgba16float` arrays with one layer per terrain layer. By method: dielectric only (B of the surface map is ignored); AO darkens the terrain's own ambient term, not image-based light another effect adds; height blending is one pass (each weight times 2^(8 heightBlend (height - 1))), not a two-pass depth cut-off; where no layer's rule applies the vertex normal and terrain roughness are used; SSR's capture keeps the terrain's normal and roughness; it must be attached before an effect that replaces the terrain shader; proved on one GPU, a Radeon 680M; cost not timed (LIM-430). | A lighting effect patch keeps the root terrain entry and its shader unchanged for everyone who does not import it. | Reflections on wet rock show no normal-map detail; IBL is not occluded. | Bake AO into the colour for IBL scenes; give layers that need sharp height cuts a high `heightBlend`. |
 | Terrain height streaming (`@margoengine/terrain/stream`, 2026-11-07) | Enforced: `tileTexels` 2 to 1,024, an even `window` of 2 to 16 tiles whose texels fit the device's 2D texture limit, `weights` 0 to 4 (4 layers each), `concurrency` 1 to 64; tiles are r32float heights and rgba8unorm weights. By method: the window follows the engine camera only and moves when the camera is more than 0.75 of a tile from its centre, so ground at least (window / 2 - 0.75) tiles away on each axis is in it and nothing past the window is drawn unless `far` adds the coarser ring (next row); exposed tiles show `fill` until they load; a tile whose load rejects is retried up to `retries` times (0 to 16, default 2) after a jittered exponential wait (`retryDelay` 250 ms base, 30 s cap), then keeps `fill` until it leaves the window or `retry()` starts it over; a tile of the wrong shape is not retried; a normal map and a tint stream with the heights when asked (`normals`, `tint`; unloaded normals face up, to 1/255); painted weights sit where any terrain's weights sit over its bounds (texel centres, up to half a texel from the height samples), so a window move shifts them by 1 / window of a texel; memory is three window-sized copies of 4 bytes a texel plus two per weight texture, normal map and tint and one shared RGBA8 scratch; proved on one GPU, a Radeon 680M; cost not timed (LIM-435). | Scrolling with GPU copies keeps the root terrain shader, which clamps rather than wraps, unchanged for everyone who does not stream. | Without a far ring a world bigger than the window shows only the window's ground. | Pass `far: terrainFar(...)` (`@margoengine/terrain/far`), pick a window and tile size whose half-width covers the view distance, or draw far ground with `@margoengine/biomes/far` or a skybox. |
 | Terrain far ring (`@margoengine/terrain/far`, 2026-11-27) | Enforced: `scale` 2 to 64, `tileTexels` 4 to 1,024 (both windows), an even `window` 2 to 16, `blend` above 0 and at most the near reach, `fade` 0 s or more; the far window must reach past the near one (RangeError); one stream per ring. By method: one coarser data level, drawn in a square of `reach` = (window / 2 - 0.75) far tiles less two far samples around the camera; near heights alone to (window / 2 - 0.75) near tiles less two samples less `blend`; a near tile missing, failed or null shows the far ground and fades in; a far tile not loaded yet shows `fill`, only at start and after a jump of the camera (at its usual speed far tiles change only past `reach`); a camera moving more than a near sample a frame can move the blend over a tile exposed the same frame by that excess over `blend`; `levels` defaults to reach the ring, 12 at most. `/deform`, `/displace` and `/relief-lighting` read the near window only (its edge values past it); `TerrainVirtualTexture` bakes the blend as it was until `invalidate`d; `TerrainQuery` sees the near window's heights alone (`far.heightAt` gives the drawn ones); checked on one GPU, an RTX A6000, WebGPU and the WebGL2 layer; cost not timed. | A blend in the height function, the transition region of a geometry clipmap, needs one mesh and so has no seam, and moves with the camera, so window moves are invisible. | One coarse level: a very long view needs a large `scale`, whose far ground is coarse close to the blend. | Choose `scale` and the far `window` for the view; widen `blend` or the near window where the two levels differ visibly. |
+| Terrain far layer fade (`@margoengine/terrain`, 2026-11-30, KB-TREELINE-FARGRAIN1) | By method: every layer's colour fades to its top-mip mean as one texture repeat shrinks across the view from 32 pixels to 8, set by the pixel's narrow axis; fixed thresholds, no option. Proved on one GPU, an RTX A6000, WebGPU (`test/far-fade.browser.mjs`: 4 m repeat at 6 pixels, luma deviation 5.42 before, 0.33 after); the WebGL2 layer runs the same shader text, not measured. | A repeat that small shows as a regular grain; its mean is what the pixel would average over many repeats. | Texture detail finer than a repeat is gone past that distance even where it was not regular; far ground varies only by `macro`, `patches`, weights and lighting. | Raise `macro` or use `patches` for far variation; a larger repeat (smaller `scale`) moves the fade farther out. |
+| Grid layer weights (`gridLayerWeights`, `@margoengine/terrain/height-grid`, 2026-11-30) | Enforced: `width`, `height` 2 to 65,536, finite heights of `width * height`, `size` above 0 to 100,000, 1 to 16 rules with height min < max and slope 0 <= min < max <= 1 (RangeError). By method: the terrain shader's own height and slope smoothsteps on the grid's central-difference normal, one weight a grid texel (bilinear between texels when sampled), bytes summing to 255. CPU only, `width * height * layers` rule evaluations (1.05 million texels x 2 rules for the Solar Field). | One texel a grid sample keeps the weights on the survey's own lattice. | Height and slope only: no curvature, aspect, imagery or wetness rules; features smaller than a grid texel do not show. | Paint over the result, or combine it with `patches`. |
 | Terrain sculpt brushes (`@margoengine/terrain/sculpt`, 2026-11-07) | Enforced: an `r32float` heightmap and `rgba8unorm` weights created with usage 15 (storage, copy source and destination, sampled); `radius` and `amount` above 0, `strength` 0 to 1, `layer` within the terrain's layers, `undoLimit` 0 to 1,000 (default 32). By method: brushes work in the heightmap's texels (one dab is one compute pass over the brush's rectangle, at most one submit per dab and weight texture); paint moves weights at least one 8-bit step a dab; `heights` and `weights` follow the GPU only once a stroke's rectangle is read back (`flush()`), and `flatten`'s default height is read from them when the stroke begins; undo and redo wait for pending read backs and must be awaited before the next dab; an rgba16float or rgba8unorm heightmap is not sculptable; proved on one GPU, a Radeon 680M; cost not timed (LIM-437). | A copy of the brush rectangle is read and the terrain's texture written, so no texel is read while another invocation writes it, on any GPU. | A dab right after `undo()` without awaiting it can be overwritten by the undo. | `await sculpt.undo()` before the next dab; use an r32float heightmap for terrain that is edited. |
 | Terrain holes (`@margoengine/terrain/holes`, 2026-11-07) | Enforced: an `r8unorm` or `rgba8unorm` one-layer mask (R below 0.5 is a hole), 1 to 8,192 cells a side in `TerrainHoles`. By method: holes are whole mask cells, cut by cell centre, and their rims are vertical cuts through the surface (no cave walls or skirt: a mesh draws the opening's sides); the clipmap's vertices are not removed, so a hole costs what ground costs to draw; a `TerrainQuery` ray is exact with one mask cell per heightmap cell or coarser by a whole factor, and with a finer mask skips a cell hit inside a hole whole; proved on one GPU, a Radeon 680M; cost not timed (LIM-456). | A per-fragment mask test in every pass keeps shadows, reflections and occlusion in step with what is drawn, at one texel load a fragment. | A hole has no walls: through it, the ground beyond and below shows, but not the sides of the opening. | Model cave mouths and tunnel walls as meshes around the hole. |
 | Terrain runtime virtual texture (`@margoengine/terrain/rvt`, 2026-11-07) | Enforced: `texel` above 0, `size` 256, 512, 1,024, 2,048 or 4,096, 1 to 12 levels, `steep` 0 to 1, up to 4,096 decals, `rgba8unorm-srgb` or `rgba16float`; not with `TerrainMaterials`. By method: the cache holds colour only and is baked top down, so ground steeper than `steep` and ground past the coarsest level draw with the terrain's own shader; `bump` relief shows only there; edits to heights, weights, tint or streamed tiles show after `invalidate(area)`; a road is a decal a segment, so sharp bends leave a gap on their outer side; decal edges blend over about two pixels; proved on one GPU, a Radeon 680M; cost not timed (LIM-463). | Baking the layer blend once into a camera-centred cache makes a pixel of ground cost one or two samples whatever the number of layers and decals, and lets other materials match the ground they stand on. | The cache is colour only: normals, roughness and relief come from the terrain's own shader where it draws. | Keep `steep` below the slopes that stretch; call `invalidate(area)` after sculpting or painting; give roads more points at sharp bends. |
@@ -19520,6 +19522,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   gravelly sand, everywhere) and fades the survey's aerial colour in only from 570 to 965 m out, so the whole field
   stands on one tiled texture with no scrub, stones or tracks. Open: build the ground from the packages that place
   ground cover and wear (`@margoengine/biomes`, decals), not one layer.
+- **The weight map (2026-11-30):** `@margoengine/terrain/height-grid` gains `gridLayerWeights`, painted weights baked
+  from a height grid by the layers' height and slope rules (regression: `packages/terrain/test/grid-weights.test.js`).
+  The film now takes its weights from the Antelope Valley survey, gravelly sand on the floor and rocky ground past
+  about 14 to 20 degrees, with `patches` where they meet. Judged on the nine stills: the far butte flanks take the
+  rock layer, but the valley floor under the field is flat, so it stays one sand layer and the faults above remain.
+  Still open: scrub, stones and tyre tracks, from `@margoengine/biomes` scatter and decals.
 - **Traced, the tracker parts:** the slew drive, motor and boxes under the panels are the film's own box and cylinder
   primitives (`shop.box`, `shop.ring`), with no fasteners, labels or wear. Open: a modelled tracker drive from the
   asset library (Blender, CC0), loaded like the film's other models.
@@ -19543,6 +19551,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open, part 2:** 100.54 is still about 1.5 points over the 99 the light gives. Not traced: light other than the sun
   and sky on the shadowed ground (the fires), or the albedo AOV against the albedo the ground is shaded with. Before
   the haze the GTAO pass is not in the light either. The bound stays at 100.
+- **Ruled out (2026-11-30):** the fires' light on the ground. With every flame volume's ground glow off (the timber
+  page with `groundAlbedo` 0 on each volume, one render) mid reads 100.08 and early 99.5, against 100.54 and 97.97
+  with it: within the 0.55 standard error, and early moves up, not down. With `fire: 'none'` the smoke goes and
+  the light with it (diffuse falls, bound 10 to 35), bounce 10.2, so that is no A/B. Next: the albedo AOV against the
+  albedo the terrain shades with (wet, burnt and detail layers), and the sky light each mask's ground sees (normals,
+  open sky).
 
 ### Open 2026-11-30: Above the Treeline stills are not right: a taupe horizon sky, soft blob clouds, grain on far ground and a flat far plain (KB-FILMS-TREELINESTILLS1, sky, terrain, showcase films)
 
@@ -19570,6 +19584,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   `detail` at 0 loses the regular pattern on the far slope (high-pass deviation of the slope 6.31 to 4.11 sRGB levels),
   so the detail texture repeats unfaded at that distance. Open in the terrain material that draws `detail`
   (`@margoengine/terrain` through `@margoengine/biomes`): fade or vary it with distance, with a regression test.
+- **Part fixed, the layer repeat (2026-11-30, KB-TREELINE-FARGRAIN1):** every terrain layer's colour now fades to its
+  mean as one 4 m repeat shrinks from 32 to 8 pixels across the view (`packages/terrain/test/far-fade.browser.mjs`:
+  5.42 to 0.33 at 6 pixels). On the re-rendered `trees` still the far slope's high-pass deviation (rows 250 to 450,
+  columns 800 to 1400, 3 px Gaussian) fell only from 6.4 to 5.6, against 2.8 with `detail` 0, and the streaks look
+  the same. Still open. Lead: the macro tone (`macro` 0.61 on rock, 0.42 on gravel) samples the same texture at 1/24 of
+  its scale with every octave, so at 1 to 3 km its 1.5 m and 0.4 m octaves draw as stretched scales. Next: one `trees`
+  probe with rock and gravel `macro` 0, then keep only the coarse octave in `terrainMacro` (a minimum mip) if that is it.
+- **Re-rendered 2026-11-30, all ten probes with Bruneton and the fade** (`.lane/tl/fade` in the lane E worktree, not
+  approved; no stills gate takes this film): blue sky and pale horizon throughout; the far-slope streaks above stay in
+  `trees`, `edge`, `treeline` and `alpine`; blob clouds and the flat far plain in `credit` not yet traced.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
@@ -19684,8 +19708,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   lengths (`test/flame-relief.test.js`).
 - **Cause of the cut: open.** The town-street still with `relief` keeps the cut and the strip (a flat band with slanted
   ends, in the flame coverage mask, below a band of uncovered ground). The volume that draws it is not yet named: the
-  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. Next: dump
-  the page's `fireFront.flameVolumes` (position, footprint, kind, relief) in the shot page and the ground under each.
+  CPU replay cannot reproduce the scene's gusting wind, and the scene does not attach on the stub engine. The page's
+  dump of every volume (0.95 s) puts the left flame on the house flame at (-1374, 878.1, 58), 19 to 27 m from the
+  camera. Building flames had no `relief` (their base on the lot centre's height); they now take it too, over the
+  share of the lot they burn on (`test/flame-relief.test.js`, burning building). The strip stays: the ground under
+  it is 14 to 15 m away and smooth (the `distance` probe has no step between the cut and the strip), nearer than any
+  house volume, and it stays with the flames' ground glow off. So something draws flame over ground nearer than the
+  volume: a second, offset draw of the same flame, or a ray end read from a different depth. Next: the strip's
+  rows in a still with the camera held, the flame pass's depth source and viewport against the scene's.
 - **Still open:** the colour. The temperature table is raw blackbody (2200 K is deep orange) with no white balance to the
   scene's light, and each ray's colour is its mean over its opacity, which flattens it to one colour; the core needs
   emission integrated along the ray.
@@ -20084,9 +20114,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   frames of a mature cedar stand (`.lane/near`, lane C) show two new faults: a regular diamond lattice of sky (the
   near frond's triangle repeated on a grid of rectangles, its two empty corners in every copy) and pale bars across
   the boughs (each copy repeats the cut-out's whole hub rows). A copy also covers about half what one copy a bough
-  did, so a white pine sapling's middle ring cannot meet the near gap with them. Next: a copy that tiles without
-  empty corners (the frond triangle and its inverse interleaved, or a stochastic per-cell offset) and the region
-  without the hub rows; the work in progress is in lane C's worktree.
+  did, so a white pine sapling's middle ring cannot meet the near gap with them.
+- **Tried, not landed (2026-11-30, second):** boughs repeating a seamless tile of the cut-out: two shoot spacings of
+  the twig axis and its two ranks, 0.1 branch lengths each side, from 0.2 along (past the hub; the drawn texels one
+  period apart differ in 2 to 5 percent, all rounding), the whorls' hubs on its twig axis. It meets every number:
+  metres an image unit within 5 percent of the near ring's on all 20 species and ages, every row and quarter of the
+  tile holding needles and sky, every middle ring meeting the near gap (720 to 1,965 triangles). The frames are worse
+  than main's: a bough is now filled to its triangle's edges (about 0.7 of its texels needles everywhere), so mature
+  cedar and Douglas-fir boughs past the near ring draw as near-solid flat triangles with straight edges and bright
+  sunlit streaks, where one copy a bough keeps the spray's tapering, ragged outline. The shoots' scale and the bough's
+  outline need two mappings: the tile at the near fronds' scale for the shoots and the whole cut-out once for the
+  outline. Next: scatter `textures.repeat` with an outline mask (a second region sampled at the unrepeated uv over a
+  ring-wide copy count, every bough tiled a whole number of copies), or a second uv set; either is a scatter feature.
 
 ### Open 2026-11-30: a conifer sapling stacks its near fronds in too few branch outlines (KB-PROCEDURAL-SAPLINGFILL1, procedural)
 
@@ -20859,6 +20898,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   | Seed-san | 11/11/11 (main 11/11/11) | 15/15/15 (main 20/19/19) | 16/15/16 (main 17/17/17) | held, mid at 15 |
 
   Totals 16/24/50, 15/25/47, 16/25/48 (main 16/29/51, 15/29/49, 16/29/49). The bar is met.
+- **Floor v2, the D2 floor on the new kernel (the manager's ruling, 2026-11-30: the floor follows main; it applies from
+  now on, and the table above is kept as the record):** measured on main cd8ab9c3ec, whose kernel sources were last
+  changed by 0abfaa7eef (KB-PHYS-FINECONE1) and built by 4feaa47081. Physics and ragdoll rebuilt and frozen with
+  scripts/freeze-dist.mjs (main, and main with only the 1e-6 step-height nudge), the stale-dist guard passing at the
+  freeze and after the last run; 140 pushes a band a seed, the floor the worst of the six. Falls per figure and band,
+  seeds 1/7/11:
+
+  | Figure | Low main | Low nudged | Low floor | Mid main | Mid nudged | Mid floor | High main | High nudged | High floor |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Knight | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 4/4/3 | 4/4/3 | 4 |
+  | Barbarian | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 1/1/1 | 1/1/1 | 1 |
+  | Ranger | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 (was 1) | 3/3/3 | 4/3/3 | 4 |
+  | Rogue | 0/0/0 | 0/0/0 | 0 | 0/0/0 | 0/0/0 | 0 | 3/3/3 | 3/3/3 | 3 |
+  | Mage | 0/0/0 | 0/0/0 | 0 | 2/1/1 | 1/0/1 | 2 (was 1) | 4/3/4 | 4/4/3 | 4 (was 5) |
+  | Seed-san | 11/10/11 | 11/11/11 | 11 | 15/15/15 | 15/15/15 | 15 (was 20) | 16/16/17 | 16/16/17 | 17 |
+  | RiggedFigure | 3/3/3 | 3/3/3 | 3 (was 5) | 7/7/7 | 6/7/7 | 7 (was 8) | 17/18/18 | 18/18/18 | 18 |
+
+  Totals main 14/24/48, 13/23/48, 14/23/49; nudged 14/22/50, 14/22/49, 14/23/48. Seed-san's middle band at 15 or better
+  stands. Main itself is over the old table in one cell, Mage middle seed 1 (2 against 1): that is the kernel's move,
+  filed as KB-RAGDOLL-FINECONECELLS1, which this floor does not close.
 - **Still open under KB2208 ("A push throws RiggedFigure and Seed-san"):** Seed-san's low band (11 on every seed) and
   its falls backward, left and right in every band; at 1.55 m/s it still falls forward on seeds 1 and 11.
   KB-RAGDOLL-STANDCREEP1 (kernel) feeds the slow slide; when it moves, rerun the regression and the control row.
@@ -20878,6 +20937,43 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Zhang and Fu, 2016, https://arxiv.org/abs/1601.06616 (eq. IV.1 and IV.3: step length tied to swing time, no delay);
   Griffin and others, 2017, https://arxiv.org/abs/1703.00477 (eq. 2 and 4: the capture point runs from the centroidal
   moment pivot). No paper found models swing delay or centre of pressure lag as plant dynamics.
+
+### Open 2026-11-30: kernel commit 0abfaa7eef moved 16 of the 63 ragdoll push cells and put Mage's middle band over the D2 floor (KB-RAGDOLL-FINECONECELLS1, ragdoll, physics kernel)
+
+- **Owner:** the lane of KB-PHYS-FINECONE1, which changed `kernel/src/solver.rs` (`turn_kinematic_levers`, `cut_anchor`),
+  `batch.rs`, `integrate.rs` and `world.rs`: the DYN-01 row of docs/physics-work-queue.md (Claude (laptop), on Scott's
+  order, 2026-11-27). The FINECONE1 entry names no lane. Ragdoll lane P measured it and changes nothing in the kernel.
+- **Repro:** `packages/ragdoll/scripts/push-sweep.mjs --bands` (140 pushes a band a seed, seeds 1, 7 and 11) on a frozen
+  copy of main before and after 0abfaa7eef. Before: plan 5's control on e3cc914164 (kernel sources those of 0abfaa7eef's
+  parent, guard passing). After: main cd8ab9c3ec (the floor v2 of KB-RAGDOLL-SEEDSANMID1). Between the two the only
+  changes to the kernel sources, the built kernel (`wasm.ts`, `wasm-scalar.ts`, `wasm-threads.ts`) or the ragdoll sources
+  are 0abfaa7eef and its rebuilt kernel 4feaa47081, and no other changed physics file is in the import graph of the
+  `@margoengine/physics` root that the ragdoll loads, so the pair isolates 0abfaa7eef. The two commits were not run
+  one by one.
+- **The 16 cells, falls before and after:**
+
+  | Figure | Band | Seed | Before | After |
+  | --- | --- | --- | --- | --- |
+  | Knight | high | 7 | 3 | 4 |
+  | Ranger | middle | 1, 7, 11 | 1, 1, 1 | 0, 0, 0 |
+  | Ranger | high | 1, 11 | 4, 4 | 3, 3 |
+  | Mage | middle | 1 | 0 | 2 (old floor 1) |
+  | Mage | high | 1, 7, 11 | 5, 4, 3 | 4, 3, 4 |
+  | Seed-san | low | 7 | 11 | 10 |
+  | Seed-san | middle | 1, 11 | 14, 14 | 15, 15 |
+  | Seed-san | high | 1, 7, 11 | 15, 15, 16 | 16, 16, 17 |
+
+  Eight cells fell more (Knight high s7, Mage middle s1, Mage high s11, Seed-san middle s1 and s11, high on every seed)
+  and eight fewer. Totals low/mid/high, seeds 1/7/11: before 14/22/49, 14/24/47, 14/23/48; after 14/24/48, 13/23/48,
+  14/23/49. The other 47 cells hold their counts. Mage middle seed 1 is the one cell over the old D2 table.
+- **Cause:** not traced. The kernel fix changes how every contact's anchor is cut (`cut_anchor` keeps a touching point's
+  anchor whole through a substep it carries no load) and turns a kinematic body's levers each substep; a foot that
+  touches with little load is the case the first change names, so the ragdoll's arithmetic moves for every figure.
+- **Done when:** a trace shows the movement is right: for Mage middle seed 1 and at least one cell that fell more for
+  each of Knight and Seed-san, the first frame where the pushes part from the parent's run, what the contact reads there
+  under each kernel, and why the new reading is the physically right one. A floor measured again on this kernel (floor v2,
+  KB-RAGDOLL-SEEDSANMID1) never closes this row. If the trace shows the movement is wrong, the fix goes in the kernel by
+  its owner, with a regression test.
 
 ### Open 2026-11-29: the carry over a landed foot acts on Seed-san alone, gated on its short heel (KB-RAGDOLL-FOLLOWTHROUGH1, ragdoll)
 
