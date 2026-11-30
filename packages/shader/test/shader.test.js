@@ -612,5 +612,9 @@ test('importing a colour node and NodeMaterial leaves post, compute and textures
   // per-vertex array as one f32 a vertex, the form the loaders give their extra scalars (KB1867b: loader geometry could
   // not feed a node material's attribute). attribute() is shaken out of the minimal bundle; converting in the loaders
   // instead would change LoadedGeometry.attributes for every reader of PCD intensity or VTK scalars.
-  assert.ok(minimal.gzip < 9480 && all.gzip < 20910, `size budget: minimal ${minimal.gzip}, whole ${all.gzip}`);
+  // Then 9,770 B and 21,200 B (2026-11-29, minimal 9,477 B to 9,762 B, whole 20,909 B to 21,194 B): the builder binds a
+  // shared constant vector or matrix with `const` (KB-FF-CONSTLET3 and KB-FF-CONSTLET4: Firefox fails the pipeline of a
+  // graph with overrides over such a `let`). It was 9,870 B and 21,301 B until the two name patterns became one. The
+  // builder is what NodeMaterial compiles with, so a split entry would leave NodeMaterial with the failure.
+  assert.ok(minimal.gzip < 9770 && all.gzip < 21200, `size budget: minimal ${minimal.gzip}, whole ${all.gzip}`);
 });

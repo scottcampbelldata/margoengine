@@ -2374,7 +2374,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   stopped in readback-check.mjs (KB-FF-READBACK2), browser-check.mjs (KB-FF-CONSTLET5) and
   utils-check.mjs (KB-FF-CONSTLET4), all fixed. subgroups-check.mjs demanded an adapter with subgroups and
   shader-f16; Firefox 161 offers shader-f16 only. Fixed (KB-FF-SUBGROUPS1): the check verifies the one-lane fallback
-  there and prints the subgroup hardware path as not run.
+  there and prints the subgroup hardware path as not run. Every later step then passed there; the step passes.
 - **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869. Edge 158
   gives the same numbers. Fixed (KB-SHADER-GLSLVEL1).
 - **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
@@ -2561,6 +2561,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   that fails only when its whole text is part of one that compiled. Edge 158 after: 0 errors, 785 distinct sources
   (747 before).
 - **Regression:** tests/wgsl-probe.test.js.
+
+### Fixed 2026-11-29: the subgroups check failed on a browser without the feature (KB-FF-SUBGROUPS1, shader test; found by KB5076)
+
+- **Repro:** native Firefox 161.0, `node packages/shader/test/subgroups-check.mjs`: "this check is meant for an adapter
+  with subgroups and shader-f16", and the sixteen shader runs after it never ran there.
+- **Cause:** the check knew one browser without the features, the WebGL2 layer. The engine's fallback was never wrong.
+- **Fix:** packages/shader/test/subgroups-paths.js judges each path by the adapter's own features. Firefox 161 offers
+  `shader-f16` alone: its f16 path runs, the one-lane fallback is verified, and the subgroup hardware path is printed
+  `NOT RUN` with the reason. Chromium without either feature still fails.
+- **Regression:** packages/shader/test/subgroups-compat-branch.test.js.
+
+### Fixed 2026-11-29: the shader bundle passed its size budget (KB-SHADER-SIZE1, shader; found by lane D)
+
+- **Repro:** main 85756c98c9, built, the size test in packages/shader/test/shader.test.js: minimal 9,870 B against
+  9,480 B, whole 21,301 B against 20,910 B.
+- **Cause:** the constant detection of 731c7d0b22 (KB-FF-CONSTLET3, 357 B) and b45f204806 (KB-FF-CONSTLET4, 36 B);
+  neither push ran the size test.
+- **Fix:** one name pattern replaced the number and swizzle patterns (108 B back, same results); the ceilings are 9,770 B
+  and 21,200 B for the measured 9,762 B and 21,194 B, under the optional-package size rule, reason in the test.
+- **Regression:** the size test itself; packages/shader/test/constant-bindings.test.js.
 
 ### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 
