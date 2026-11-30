@@ -21,6 +21,126 @@ export interface BrickHouseOptions {
     readonly segment?: number;
 }
 
+export interface DeckWaterGrid {
+    readonly nx: number;
+    readonly nz: number;
+    readonly x0: number;
+    readonly z0: number;
+    readonly dx: number;
+    readonly dz: number;
+    readonly height: ArrayLike<number>;
+    readonly depth: ArrayLike<number>;
+}
+
+export const FITZGERALD_HATCH_COVER: HatchCoverOptions;
+
+export const FRESH_WATER = 1000;
+
+export const HATCH_COVER_STEEL: StructuralMaterial;
+
+export const HATCH_COVER_WORDS = 6;
+
+export interface HatchCoverCapacity {
+    readonly plasticMoment: number;
+    readonly weight: number;
+    readonly resting: number;
+    readonly builtIn: number;
+    readonly panel: number;
+    readonly heads: {
+        readonly resting: number;
+        readonly builtIn: number;
+        readonly panel: number;
+    };
+}
+
+export interface HatchCoverModel {
+    readonly elements: readonly StructuralElement[];
+    readonly connections: readonly StructuralConnection[];
+    readonly strips: readonly (readonly number[])[];
+    readonly supports: readonly number[];
+    readonly spanJoints: readonly number[];
+    readonly clampJoints: readonly number[];
+    readonly section: StructuralSection;
+    readonly span: number;
+    readonly centre: Vec3;
+    readonly options: Required<Omit<HatchCoverOptions, 'stiffener' | 'mass'>> & {
+        readonly stiffener?: HatchCoverStiffener;
+        readonly mass: number;
+    };
+}
+
+export interface HatchCoverOptions {
+    readonly length: number;
+    readonly width: number;
+    readonly plate: number;
+    readonly opening?: number;
+    readonly bearing?: number;
+    readonly coaming?: number;
+    readonly gasket?: number;
+    readonly stiffener?: HatchCoverStiffener;
+    readonly mass?: number;
+    readonly material?: StructuralMaterial;
+    readonly edges?: 'resting' | 'clamped' | 'fixed';
+    readonly clamps?: {
+        readonly count: number;
+        readonly diameter: number;
+        readonly material?: StructuralMaterial;
+    };
+    readonly segments?: number;
+    readonly strips?: number;
+}
+
+export interface HatchCoverParams {
+    readonly physics: Physics;
+    readonly covers: readonly HatchCoverPlacement[];
+    readonly settle?: number;
+    readonly rate?: RateLevel;
+}
+
+export interface HatchCoverPlacement {
+    readonly cover: HatchCoverOptions;
+    readonly centre: Vec3;
+    readonly pressure: LateralPressure;
+}
+
+export class HatchCoverSolver implements Solver<HatchCoverParams> {
+    readonly id: string;
+    readonly coversField: FieldDescriptor;
+    readonly structure: StructureSolver;
+    constructor(id?: string);
+    describe(): SolverDescription;
+    init(host: SolverHost, params: HatchCoverParams): void;
+    step(context: StepContext, dt: number): void;
+    read(index: number): HatchCoverState;
+    get covers(): readonly HatchCoverModel[];
+    joints(index: number): {
+        readonly span: readonly number[];
+        readonly clamps: readonly number[];
+    };
+    exportPorts(tick: number): readonly Port[];
+    importPorts(): void;
+    stateRegions(): readonly Region[];
+    extraState(): readonly Region[];
+}
+
+export interface HatchCoverState {
+    readonly sag: number;
+    readonly utilisation: number;
+    readonly hinges: number;
+    readonly slide: number;
+    readonly clampsBroken: number;
+    readonly broken: boolean;
+    readonly mode: 'intact' | 'torn' | 'dislodged' | 'sunk' | 'lifted';
+}
+
+export interface HatchCoverStiffener {
+    readonly height: number;
+    readonly thickness: number;
+    readonly spacing: number;
+}
+
+export type LateralPressure = (x: number, z: number, t: number) => number;
+
 export interface MasonryWallOptions {
     readonly start: Vec3;
     readonly along: 'x' | 'z';
@@ -49,6 +169,7 @@ export interface StructuralConnection {
     readonly normal: Vec3;
     readonly size: readonly [number, number];
     readonly material?: StructuralMaterial;
+    readonly section?: StructuralSection;
 }
 
 export interface StructuralElement {
@@ -73,6 +194,9 @@ export interface StructuralInterface {
     readonly normal: number;
     readonly shear: number;
     readonly edge: number;
+    readonly moment: number;
+    readonly plasticMoment: number;
+    readonly stiffness: number;
 }
 
 export interface StructuralMaterial {
@@ -87,6 +211,15 @@ export interface StructuralMaterial {
     readonly rotationCapacity?: number;
     readonly damping?: number;
     readonly source: string;
+}
+
+export interface StructuralSection {
+    readonly area: number;
+    readonly inertia: readonly [number, number];
+    readonly elastic: readonly [number, number];
+    readonly plastic: readonly [number, number];
+    readonly shearArea?: number;
+    readonly torsion?: number;
 }
 
 export interface StructureParams {
@@ -156,9 +289,35 @@ export interface WallOpening {
 
 export function brickHouse(options: BrickHouseOptions): StructuralElement[];
 
+export function deckWaterPressure(read: (t: number) => DeckWaterGrid | undefined, centre: readonly [number, number], density?: number, gravity?: number): LateralPressure;
+
+export function hatchCover(options: HatchCoverOptions, centre?: Vec3): HatchCoverModel;
+
+export function hatchCoverCapacity(options: HatchCoverOptions, gravity?: number, water?: number): HatchCoverCapacity;
+
+export function headPressure(head: number, density?: number, gravity?: number): LateralPressure;
+
 export function invalidStructure(message: string): MargoError;
 
 export function masonryWall(options: MasonryWallOptions): StructuralElement[];
+
+export function rampPressure(rate: number, options?: {
+    readonly start?: number;
+    readonly from?: number;
+}): LateralPressure;
+
+export function stiffenedSection(b: number, t: number, bars: {
+    readonly height: number;
+    readonly thickness: number;
+    readonly offsets: readonly number[];
+} | undefined): StructuralSection & {
+    readonly neutral: number;
+    readonly plasticNeutral: number;
+};
+
+export function sumPressures(...fields: readonly LateralPressure[]): LateralPressure;
+
+export function uniformPressure(pressure: number): LateralPressure;
 
 // Not exported from this entry, but used by the exports above:
 

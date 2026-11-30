@@ -13505,6 +13505,18 @@ Written clean room from the papers, standards and reports below; no structural o
 - P. M. Jarrett, "Measurement of the Effects of Explosions on Buildings", UK Explosives Storage and Transport Committee, 1968 (the house-damage categories against R = K W^(1/3) / (1 + (3175 / W)^2)^(1/6)).
 - US Department of Defense, *UFC 3-340-02, Structures to Resist the Effects of Accidental Explosions*, 2008, ch. 2 (the reflected pressure and the clearing time used only by the test's stand-in envelope load).
 
+### Joint sections, hatch covers and lateral pressure (`@margoengine/physics/structure`, 2026-11-30, BREAK-02, Fitzgerald structure plan J4)
+
+Written clean room from the books, rules and reports below; no structural, ship-structure or applied-element program's source was read. A connection may carry a section (area, the two second moments, elastic and plastic moduli, shear area and torsion constant) in place of the face's rectangle: the joint's bending stiffness is E I / L about its weaker plastic axis, its hinge caps at f_y Z, and its stresses are read as N / A, V / A_s, T / J and the biaxial M_u / S_u + M_v / S_v. A hatch cover is a plate strip grid with the stiffeners' T section on its span joints, resting on bearing boxes by contact (not glued) and held by clamp connections with a bolt's section; a lateral pressure is a follower force on each element's area. A rigid element's joint stiffness is now bounded by its least moment of inertia about the axes its face bends it on (the old estimate, 2/9 m |h|^2, overstated a thin plate's bending inertia and let its joints ring loose).
+
+- B. G. Neal, *The Plastic Methods of Structural Analysis*, 3rd ed., Chapman and Hall, 1977 (the collapse loads 8 M_p / L^2 simply supported and 16 M_p / L^2 built in, and the plastic modulus of a T).
+- O. F. Hughes and J. K. Paik, *Ship Structural Analysis and Design*, SNAME, 2010, ch. 8 and 9 (stiffened plate sections, the effective plate flange and the panel's plastic collapse 16 m_p / s^2).
+- US Code of Federal Regulations, 46 CFR 45.145, *Hatch covers* (the 250 lb/ft^2 design load, 4.25 times ultimate over working stress, deflection 0.0028 L, plate at least 1 percent of the stiffener spacing), https://www.ecfr.gov/current/title-46/chapter-I/subchapter-E/part-45/subpart-B/section-45.145; used for the proxy stiffener, which is marked as a proxy.
+- IACS Recommendation No. 14, *Hatch cover securing and the prevention of water ingress*, rev. 2 (cleat and bolt sizes; the 19 mm proxy clamp bolt).
+- US Coast Guard, *Marine Casualty Report: SS Edmund Fitzgerald*, USCG 16732/64216, 1977, and NTSB, *Marine Accident Report MAR-78-3*, 1978 (cover size, 6.35 t mass, 68 clamps, coaming height and the 12.5 ft head named as enough to fail the covers).
+- E. Catto, "Soft Constraints: Reinventing the Spring", GDC 2011 (the soft step's stiffness bound, which needs the body's least inertia).
+- T. Yao, M. Fujikubo, D. Yanagihara et al., "Buckling collapse strength of hatch covers under lateral pressure", Marine Structures 16(8), 2003, pp. 687-709: named as the held-out comparison; the paper was not reachable, so that test is open.
+
 ### Shape matching (`@margoengine/physics/soft`, 2026-11-24)
 
 - M. Müller, B. Heidelberger, M. Teschner and M. Gross, "Meshless Deformations Based on Shape Matching", ACM TOG 24(3), 2005.

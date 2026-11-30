@@ -6972,6 +6972,50 @@ console.log(Math.abs(mud.obstacleMomentum[0] + wall.flowImpulse.total[0] - wall.
 
 Validated (`tests/coupling/structure.test.js`, `structure-jarrett.test.js`): a cantilever wall cracks at its base within 5 percent of (f_t + rho g H) t^2 / (3 H^2) and a steel post hinges within 5 percent of its plastic moment; a free-standing wall falls 5 m from a 100 kg charge and stands at 150 m; and a `brickHouse` at Jarrett's (1968) category distances from a 250 kg charge, loaded by FIRE-04, takes A (89 percent of the brickwork destroyed), B (79 percent, where Jarrett's band ends at 75), Cb (the roof 60 percent and the walls 19 percent down), Ca (the roof up, 1 percent of the brickwork moved) and D (nothing moved), damage falling with distance (`docs/limits.md`).
 
+#### Joint sections and hatch covers (`HatchCoverSolver`, BREAK-02)
+
+A `StructuralConnection` may carry a `section` (area, `inertia`, `elastic` and `plastic` moduli about the face's two
+axes, optional `shearArea` and `torsion`), so a stiffened plate's joint bends, yields and hinges as its T does, not as
+the face's rectangle. `hatchCover` builds a cover from plate strips with the stiffeners' section on the span joints,
+resting on bearings by contact and held by clamps (`edges: 'resting' | 'clamped' | 'fixed'`); `HatchCoverSolver` loads
+each cover with a lateral pressure (`uniformPressure`, `rampPressure`, `headPressure`, `deckWaterPressure` from a deck
+water grid, or your own `(x, z, t) => Pa`) and reports how it fails: `torn` (a span joint broke), `dislodged`, `sunk`
+below its coaming or `lifted` off its gasket. The failure comes from the steel under the load, never from a timer.
+`FITZGERALD_HATCH_COVER` is the Edmund Fitzgerald's cover (sourced size, mass and clamps; the stiffener is a proxy,
+the 46 CFR 45.145 minimum).
+
+```js
+import { loadKernel, Physics } from '@margoengine/physics';
+import {
+  HATCH_COVER_STEEL,
+  HatchCoverSolver,
+  hatchCoverCapacity,
+  rampPressure,
+} from '@margoengine/physics/structure';
+import { PhysicsWorld, RigidSolver } from '@margoengine/physics/world';
+
+await loadKernel();
+const gravity = [0, -9.81, 0];
+const strip = { length: 1.1, width: 0.5, plate: 0.04, opening: 1.0, bearing: 0.01, segments: 2, edges: 'resting',
+  material: { ...HATCH_COVER_STEEL, friction: 0 } };
+const physics = new Physics(null, { gravity, fixedTimestep: 1 / 60, substeps: 32 });
+const covers = new HatchCoverSolver('covers');
+const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity }).add(new RigidSolver(), { physics });
+// The pressure climbs 50 kPa a second once the cover has settled for half a second.
+world.add(covers, { physics, settle: 0.5, covers: [{ cover: strip, centre: [0, 1, 0], pressure: rampPressure(50000, { from: 0.5 }) }] });
+let frame = 0;
+while (!covers.read(0).broken && frame < 1200) world.advance(++frame);
+console.log(covers.read(0).mode, frame / 60 - 0.5); // 'torn' after about 15 s, at 50 kPa a second
+console.log(Math.round(hatchCoverCapacity(strip, 9.81).resting)); // the 8 M_p / L^2 mechanism pressure, Pa
+physics.dispose();
+```
+
+Validated (`tests/coupling/structure-hatch.test.js`): a strip resting on its bearings yields at 8 M_p / L^2 and a
+built-in one at 16 M_p / L^2, each within 3 percent, the built-in ends first; the Fitzgerald cover (under 200 elements,
+6,350 kg) tears under a downward head at 0.97 to 1.25 times its resting mechanism; under uplift a loose cover lifts at
+its own weight while a clamped one holds past 20 times it; a broken cover opens the hold through the hull opening on
+its row; the covers replay bit for bit. The Yao (2003) comparison is open (`docs/limits.md`).
+
 ### A structure's elements and face springs, solved implicitly (`ElasticStructure`, `@margoengine/physics/structure-elastic`)
 
 `ElasticStructure` steps rigid elements joined across their faces by springs of the face's own stiffness: `G A / L`

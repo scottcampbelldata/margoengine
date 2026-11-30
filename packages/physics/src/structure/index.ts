@@ -40,6 +40,32 @@ export {
   masonryWall,
   type WallOpening,
 } from './buildings.js';
+export {
+  FITZGERALD_HATCH_COVER,
+  HATCH_COVER_STEEL,
+  HATCH_COVER_WORDS,
+  type HatchCoverCapacity,
+  hatchCover,
+  hatchCoverCapacity,
+  type HatchCoverModel,
+  type HatchCoverOptions,
+  type HatchCoverParams,
+  type HatchCoverPlacement,
+  HatchCoverSolver,
+  type HatchCoverState,
+  type HatchCoverStiffener,
+  stiffenedSection,
+} from './hatch-cover.js';
+export {
+  deckWaterPressure,
+  type DeckWaterGrid,
+  FRESH_WATER,
+  headPressure,
+  type LateralPressure,
+  rampPressure,
+  sumPressures,
+  uniformPressure,
+} from './pressure-loads.js';
 
 /** What an element is made of, and how the faces between elements hold. */
 export interface StructuralMaterial {
@@ -137,6 +163,26 @@ export interface StructuralElement {
   readonly fixed?: boolean;
 }
 
+/**
+ * The section a connection carries, when it is not the solid rectangle of its `size`: a stiffener with its plate, a
+ * bolt, an I beam. Axes are the connection's own: u is the world's up laid into the face (x where the face is level), v
+ * is the normal crossed with u. Bending about u stresses the section along v.
+ */
+export interface StructuralSection {
+  /** The steel area across the face, m^2: axial stiffness E A / L and the normal stress N / A. */
+  readonly area: number;
+  /** Second moments of area about u and about v, m^4: the bending stiffness E I / L. */
+  readonly inertia: readonly [number, number];
+  /** Elastic section moduli about u and about v (to the farther fibre), m^3: the edge stress M / S. */
+  readonly elastic: readonly [number, number];
+  /** Plastic section moduli about u and about v, m^3: a ductile member's hinge holds f_y Z of the smaller. */
+  readonly plastic: readonly [number, number];
+  /** The area that carries shear, m^2 (default `area`): a ductile section slides once V / A_s passes its cohesion. */
+  readonly shearArea?: number;
+  /** Torque over peak shear stress, m^3 (default the rectangle of `size`, 0.208 a b^2). */
+  readonly torsion?: number;
+}
+
 /** A face between two elements that are not face to face (a rafter on a wall plate): where, which way and how big. */
 export interface StructuralConnection {
   readonly a: number;
@@ -148,6 +194,8 @@ export interface StructuralConnection {
   readonly size: readonly [number, number];
   /** The material whose strength the connection has (default the weaker of the two elements'). */
   readonly material?: StructuralMaterial;
+  /** Its section, where it is not the solid rectangle of `size` (default that rectangle). */
+  readonly section?: StructuralSection;
 }
 
 /** What a {@link StructureSolver} is made from. */
@@ -182,7 +230,7 @@ export interface StructureParams {
   /**
    * A flow of mud or debris the walls stand in (EARTH-02, made with `new StructureSolver(id, { flow })`): its grid (the
    * granular flow's own), its bulk density, kg/m^3, and the drag of a face square to the flow (default 1, the stagnation
-   * pressure: a face takes ½ ρ C u² of the flow's speed into it). Required with `flow`.
+   * pressure: a face takes Ãƒâ€šÃ‚Â½ ÃƒÂÃ‚Â C uÃƒâ€šÃ‚Â² of the flow's speed into it). Required with `flow`.
    */
   readonly flow?: {
     readonly grid: {
@@ -209,6 +257,15 @@ export interface StructuralInterface {
   readonly normal: number;
   readonly shear: number;
   readonly edge: number;
+  /** Its last bending moment across the face, N m, and the plastic moment a ductile one holds (0 for a brittle one). */
+  readonly moment: number;
+  readonly plasticMoment: number;
+  /**
+   * The share of the face's bending stiffness its joint keeps, 1 or less: the rigid world's soft step bounds a joint's
+   * springs at a quarter of its substep rate (Catto 2011), so a slender element turns more than its steel would. More
+   * substeps (Physics `substeps`) or longer elements raise it.
+   */
+  readonly stiffness: number;
 }
 
 /** A failure: which interface, how, and when (the solver's step count). */
@@ -224,8 +281,8 @@ const LAYOUT = 1;
 /** The layout of the faces field: FIRE-04's FACE_LAYOUT, each face in its body's frame. */
 const FACES_LAYOUT = 2;
 const F64 = 8;
-// Interface state words: state code, normal, shear, edge, hinge rotation, hinge reference twist (3), failed step.
-const IWORDS = 9;
+// Interface state words: state code, normal, shear, edge, hinge rotation, hinge reference twist (3), failed step, moment.
+const IWORDS = 10;
 const INTACT = 0;
 const CRACKED = 1;
 const SLID = 2;
@@ -250,6 +307,15 @@ interface Interface {
   material: StructuralMaterial;
   /** A ductile interface's turning stiffness as the joint has it, N m/rad (0 for a brittle one). */
   turning: number;
+  /** The share of the face's bending stiffness its joint keeps (1, or less where the soft step's bound caps it). */
+  share: number;
+  /** Its section: elastic moduli about u and v, the plastic modulus its hinge holds, shear area, torsion modulus. */
+  elastic: readonly [number, number];
+  plastic: number;
+  shearArea: number;
+  torsion: number;
+  /** Whether a connection gave it a section (then a ductile one is checked in shear too). */
+  sectioned: boolean;
   /** The frame the normal and axes are in: body a's rotation at the start (its inverse carries world to a's frame). */
   local: { normal: Vec3; u: Vec3; v: Vec3 };
 }
@@ -343,6 +409,58 @@ function findInterfaces(
           }
   });
   return found;
+}
+
+/** A face's section: the connection's own, or the solid rectangle of its two sides. */
+function sectionOf(f: { sizeU: number; sizeV: number; section?: StructuralSection }): {
+  area: number;
+  inertia: readonly [number, number];
+  elastic: readonly [number, number];
+  plastic: number;
+  hinge: number;
+  shearArea: number;
+  torsion: number;
+} {
+  const a = Math.max(f.sizeU, f.sizeV),
+    b = Math.min(f.sizeU, f.sizeV),
+    torsion = 0.208 * a * b * b;
+  if (f.section) {
+    const s = f.section;
+    return {
+      area: s.area,
+      inertia: s.inertia,
+      elastic: s.elastic,
+      plastic: Math.min(s.plastic[0], s.plastic[1]),
+      hinge: s.plastic[0] <= s.plastic[1] ? s.inertia[0] : s.inertia[1],
+      shearArea: s.shearArea ?? s.area,
+      torsion: s.torsion ?? torsion,
+    };
+  }
+  const u = f.sizeU,
+    v = f.sizeV;
+  return {
+    area: u * v,
+    inertia: [(u * v * v * v) / 12, (v * u * u * u) / 12],
+    elastic: [(u * v * v) / 6, (v * u * u) / 6],
+    plastic: (a * b * b) / 4,
+    hinge: Math.min((u * v * v * v) / 12, (v * u * u * u) / 12),
+    shearArea: u * v,
+    torsion,
+  };
+}
+
+function checkSection(s: StructuralSection): void {
+  const positive = (x: unknown) => typeof x === 'number' && x > 0 && Number.isFinite(x);
+  if (
+    !s ||
+    !positive(s.area) ||
+    ![s.inertia, s.elastic, s.plastic].every((pair) => Array.isArray(pair) && pair.length === 2 && pair.every(positive)) ||
+    (s.shearArea !== undefined && !positive(s.shearArea)) ||
+    (s.torsion !== undefined && !positive(s.torsion))
+  )
+    throw invalidStructure(
+      'A connection section has an area, two second moments, two elastic and two plastic moduli, all finite and above 0.',
+    );
 }
 
 function checkMaterial(m: StructuralMaterial, at: string): void {
@@ -516,6 +634,7 @@ export class StructureSolver implements Solver<StructureParams> {
           normal[0] * u[1] - normal[1] * u[0],
         ];
       if (c.material) checkMaterial(c.material, 'a connection');
+      if (c.section !== undefined) checkSection(c.section);
       faces.push({
         a: c.a,
         b: c.b,
@@ -526,6 +645,7 @@ export class StructureSolver implements Solver<StructureParams> {
         sizeU: c.size[0],
         sizeV: c.size[1],
         material: c.material ?? weaker(params.elements[c.a]!.material, params.elements[c.b]!.material),
+        ...(c.section ? { section: c.section } : {}),
       });
     }
     // The ground: one fixed body, joined to every element whose bottom lies on it.
@@ -618,12 +738,14 @@ export class StructureSolver implements Solver<StructureParams> {
       sizeU: number;
       sizeV: number;
       material: StructuralMaterial;
+      section?: StructuralSection;
     },
     strength: number,
   ): Interface {
     const bodyA = f.a < 0 ? this.groundBody! : this.elementBodies[f.a]!,
       bodyB = this.elementBodies[f.b]!,
-      area = f.sizeU * f.sizeV,
+      section = sectionOf(f),
+      area = section.area,
       ea = f.a < 0 ? undefined : params.elements[f.a]!,
       eb = params.elements[f.b]!,
       // The spring length: centre to centre along the normal (the ground: the element's own half height).
@@ -634,14 +756,25 @@ export class StructureSolver implements Solver<StructureParams> {
       k = (m.youngs * area) / Math.max(length, 1e-6),
       massOf = (e: StructuralElement | undefined, body: PhysicsBody) =>
         !e || e.fixed ? Number.POSITIVE_INFINITY : body.mass,
-      inertiaOf = (e: StructuralElement | undefined, mass: number) =>
-        !e || e.fixed ? Number.POSITIVE_INFINITY : (2 * mass * dot(e.halfExtents, e.halfExtents)) / 9,
+      // The box's least moment of inertia about an axis the face bends it on, m (b^2 + c^2) / 3 of its half extents for each
+      // box axis lying in the face (the axis along the normal is its twist): the face's bending spring turns it about
+      // those, so the quicker of them bounds it. (A mean over the axes, 2 m |h|^2 / 9, is the same for a cube but
+      // overstates a plate's bending inertia threefold, and its springs then ring past the soft step and grow.)
+      inertiaOf = (e: StructuralElement | undefined, mass: number) => {
+        if (!e || e.fixed) return Number.POSITIVE_INFINITY;
+        const [x, y, z] = e.halfExtents.map((h) => h * h) as [number, number, number],
+          n = e.rotation ? rotate(conjugate(e.rotation), f.normal) : f.normal,
+          about = [y + z, x + z, x + y];
+        let least = Number.POSITIVE_INFINITY;
+        for (let i = 0; i < 3; i++) if (Math.abs(n[i]!) < 0.5) least = Math.min(least, about[i]!);
+        return (mass * (least === Number.POSITIVE_INFINITY ? Math.min(...about) : least)) / 3;
+      },
       ma = massOf(ea, bodyA),
       mb = massOf(eb, bodyB),
       inverseMass = 1 / ma + 1 / mb,
-      bend =
-        (m.youngs * (f.sizeU * f.sizeV * f.sizeV * f.sizeV + f.sizeV * f.sizeU * f.sizeU * f.sizeU)) /
-        (24 * Math.max(length, 1e-6)),
+      // The face's bending stiffness: a rectangle's mean E (I_u + I_v) / 2 L (E (a b^3 + b a^3) / 24 L); a section's E I / L
+      // about the axis its hinge turns on (that of its smaller plastic modulus), as a plate or a stiffener bends.
+      bend = (m.youngs * (f.section ? section.hinge : (section.inertia[0] + section.inertia[1]) / 2)) / Math.max(length, 1e-6),
       inverseInertia = 1 / inertiaOf(ea, ma) + 1 / inertiaOf(eb, mb),
       // The springs' own frequencies, held to a quarter of the rigid world's substep rate: stiffer than that the soft step
       // cannot follow them, and a face that rings would read loads it does not carry (the soft-step bound of Catto 2011).
@@ -653,26 +786,28 @@ export class StructureSolver implements Solver<StructureParams> {
       damping = Math.max(1, m.damping ?? 0.05);
     const local = (body: PhysicsBody, point: Vec3) => rotate(conjugate(body.rotation), sub(point, body.position));
     let joint: PhysicsJoint,
-      turning = 0;
+      turning = 0,
+      // The share of the face's bending stiffness the joint keeps under the soft step's bound.
+      omega = angular * 2 * Math.PI,
+      share = (omega * omega) / Math.max(bend * inverseInertia, 1e-300);
     if (m.yield !== undefined) {
       // A ductile member: a ball joint holding the faces together, and a spring of the face's bending stiffness toward the
       // turn it was built with, capped at the plastic moment f_y Z (Z = a b^2 / 4 of the solid rectangle about its weaker
-      // axis): elastic, then perfectly plastic, a plastic hinge (Neal 1977).
+      // axis, or the section's smaller plastic modulus): elastic, then perfectly plastic, a plastic hinge (Neal 1977).
       joint = physics.addJoint(bodyA, bodyB, {
         type: 'spherical',
         anchorA: local(bodyA, f.point),
         anchorB: local(bodyB, f.point),
         softness: { hertz, damping },
       });
-      const thin = Math.min(f.sizeU, f.sizeV),
-        wide = Math.max(f.sizeU, f.sizeV),
-        plastic = (m.yield * strength * wide * thin * thin) / 4,
+      const plastic = m.yield * strength * section.plastic,
         effective = 1 / Math.max(inverseInertia, 1e-30),
         relative = this.relativeQuat(bodyA, bodyB),
         // The same bound as the springs': no stiffer than the soft step follows at a quarter of the substep rate.
         omega = 2 * Math.PI * limit,
         stiffness = Math.min(bend, omega * omega * effective);
       turning = stiffness;
+      share = stiffness / bend;
       joint.setRotationMotor(relative, {
         model: 'force',
         stiffness,
@@ -709,6 +844,12 @@ export class StructureSolver implements Solver<StructureParams> {
       area,
       material: scaled,
       turning,
+      share: Math.min(1, share),
+      elastic: section.elastic,
+      plastic: section.plastic,
+      shearArea: section.shearArea,
+      torsion: section.torsion,
+      sectioned: f.section !== undefined,
       local: { normal: rotate(qa, f.normal), u: rotate(qa, f.u), v: rotate(qa, f.v) },
     };
   }
@@ -882,8 +1023,8 @@ export class StructureSolver implements Solver<StructureParams> {
 
   /**
    * The mud's push on the walls standing in it, this step: on each envelope face that looks sideways and stands below the
-   * flow's surface, the stagnation pressure of the flow's speed into the face (½ ρ C u², the face toward the flow only) and
-   * the flow's own weight above the submerged part's middle (ρ g d), over the submerged area. Its impulse goes to the
+   * flow's surface, the stagnation pressure of the flow's speed into the face (Ãƒâ€šÃ‚Â½ ÃƒÂÃ‚Â C uÃƒâ€šÃ‚Â², the face toward the flow only) and
+   * the flow's own weight above the submerged part's middle (ÃƒÂÃ‚Â g d), over the submerged area. Its impulse goes to the
    * element at the submerged part's middle; the reaction goes to the flow's cell, so momentum passes from one to the other.
    */
   private loadByFlow(context: StepContext, dt: number): void {
@@ -976,26 +1117,21 @@ export class StructureSolver implements Solver<StructureParams> {
         // The joint's force on b: along n pushes b off a (compression across the face).
         compression = dot(force, n) / it.area,
         shearForce = sub(force, scale(n, dot(force, n))),
-        shear = Math.sqrt(dot(shearForce, shearForce)) / it.area,
-        a = Math.max(it.sizeU, it.sizeV),
-        b = Math.min(it.sizeU, it.sizeV),
-        torsion = Math.abs(dot(torque, n)) / (0.208 * a * b * b),
-        // Bending about u varies the stress along v: section modulus sizeU sizeV^2 / 6; about v, sizeV sizeU^2 / 6.
-        bending =
-          Math.abs(dot(torque, u)) / ((it.sizeU * it.sizeV * it.sizeV) / 6) +
-          Math.abs(dot(torque, v)) / ((it.sizeV * it.sizeU * it.sizeU) / 6),
+        shear = Math.sqrt(dot(shearForce, shearForce)) / it.shearArea,
+        torsion = Math.abs(dot(torque, n)) / it.torsion,
+        // Bending about u varies the stress along v: the rectangle's modulus sizeU sizeV^2 / 6; about v, sizeV sizeU^2 / 6.
+        bending = Math.abs(dot(torque, u)) / it.elastic[0] + Math.abs(dot(torque, v)) / it.elastic[1],
         edge = compression - bending,
         peak = compression + bending,
         m = it.material;
       w[at + 1] = compression;
       w[at + 2] = shear + torsion;
       w[at + 3] = edge;
+      w[at + 9] = hypot(dot(torque, u), dot(torque, v));
       if (!checking) continue;
       if (m.yield !== undefined) {
         // A plastic hinge: yielding once its moment reaches the cap (the motor's), broken once it has turned its capacity.
-        const thin = Math.min(it.sizeU, it.sizeV),
-          wide = Math.max(it.sizeU, it.sizeV),
-          plastic = (m.yield * wide * thin * thin) / 4,
+        const plastic = m.yield * it.plastic,
           tu = dot(torque, u),
           tv = dot(torque, v),
           moment = Math.sqrt(tu * tu + tv * tv);
@@ -1004,6 +1140,8 @@ export class StructureSolver implements Solver<StructureParams> {
         const plasticTurn = Math.max(0, this.hingeTurn(it, at, w) - moment / it.turning);
         if (w[at] === HINGE && plasticTurn > (m.rotationCapacity ?? 0.1)) this.fail(i, BROKEN, 'broken');
         else if (-compression > m.tensile) this.fail(i, CRACKED, 'cracked');
+        // A section (a bolt, a stiffener's web) shears through once its shear passes the steel's shear strength.
+        else if (it.sectioned && shear + torsion > m.cohesion) this.fail(i, SLID, 'slid');
         continue;
       }
       if (-edge > m.tensile) this.fail(i, CRACKED, 'cracked');
@@ -1103,6 +1241,9 @@ export class StructureSolver implements Solver<StructureParams> {
       normal: w[i * IWORDS + 1]!,
       shear: w[i * IWORDS + 2]!,
       edge: w[i * IWORDS + 3]!,
+      moment: w[i * IWORDS + 9]!,
+      plasticMoment: it.material.yield === undefined ? 0 : it.material.yield * it.plastic,
+      stiffness: it.share,
     }));
   }
 

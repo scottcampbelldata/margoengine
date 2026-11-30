@@ -856,7 +856,7 @@ forces (both), spatial audio (Babylon), N-body gravity (three.js protoplanet).
 | ID | Solver | Rivals | Must have | Status today | Verdict |
 |---|---|---|---|---|---|
 | BREAK-01 | Fracture and destruction | T ammo convex break | P9 | DONE 2026-11-29, 8 of 8 (physics/breakable; see P9) | PERFECT |
-| BREAK-02 | Structural collapse | none | Base | LANDED 2026-11-29: `StructureSolver`, `masonryWall`, `brickHouse`; faces loaded by FIRE-04; Jarrett's categories | MEETS |
+| BREAK-02 | Structural collapse | none | Base | LANDED 2026-11-29: `StructureSolver`, `masonryWall`, `brickHouse`; faces loaded by FIRE-04; Jarrett's categories. 2026-11-30 (Fitzgerald J4): joint sections (`StructuralConnection.section`), `hatchCover` and `HatchCoverSolver` under lateral pressure, 8 and 16 M_p / L^2 within 3 percent; the Yao (2003) held-out check is open | MEETS |
 | BREAK-03 | Ductile crushing | none | Base | REOPENED | MEETS |
 | BREAK-04 | Exterior ballistics | none (projectiles are rigid bodies with CCD under P1) | Base | DONE 2026-11-29, 8 of 8 (physics/ballistics; each point's commit and test in docs/physics-solver-audit.md, BREAK-04; extras complete: quick start, three.js note, `examples/physics-ballistics.html` and the `BallisticsDebug` source for `physics/debug-view`) | DON'T BUILD |
 | BREAK-05 | Terminal ballistics | none | Base | DONE 2026-11-29, 8 of 8 (physics/ballistics; each point's commit and test in docs/physics-solver-audit.md, BREAK-05; extras complete: quick start, three.js note, `examples/physics-ballistics.html` with its strikes and the `BallisticsDebug` source's strike records for `physics/debug-view`) | DON'T BUILD |
