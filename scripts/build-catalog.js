@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { generate as generateLlms } from './build-llms.mjs';
 import { PACKAGE_LISTS, withPackageList } from './package-lists.js';
 import { packageCountFiles, restatePackageCount } from './support/public-truth.mjs';
 
@@ -207,6 +208,8 @@ for (const file of packageCountFiles(resolve('.'))) {
     after = restatePackageCount(before, entries.length);
   if (after !== before) await writeFile(file, after);
 }
+// The llms files copy README.md and docs/, so they are regenerated from the restated sources, never restated alone.
+for (const [file, text] of Object.entries(generateLlms())) await writeFile(file, text);
 const atThisVersion = entries.filter((entry) => entry.published).length;
 const namesOnNpm = entries.filter((entry) => registryOf.get(entry.id) === 'found').length;
 const notOnNpm = entries.filter((entry) => registryOf.get(entry.id) === 'missing').map((entry) => entry.package);

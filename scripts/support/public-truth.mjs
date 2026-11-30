@@ -91,7 +91,13 @@ export function packageCountFiles(root) {
   return [...new Set([...COUNT_FILES, ...pages])].filter((path) => existsSync(join(root, path)));
 }
 
-/** Files that state a package count in public (the HTML pages under site/whitepaper are added by name). */
+/**
+ * Files that state a package count in public (the HTML pages under site/whitepaper are added by name). site/llms.txt
+ * and site/llms-full.txt are not listed: they are generated copies of README.md, docs/ and api/
+ * (scripts/build-llms.mjs, kept current by `npm run hygiene`), so their counts are the sources' counts. Restating the
+ * copies directly also rewrote phrases copied from files that are not count statements ("all 35 packages the scene
+ * loads" in docs/known-bugs.md) and left the copy unlike its source (KB-PT-LLMSCOPY1).
+ */
 export const COUNT_FILES = [
   'README.md',
   'docs/README.md',
@@ -100,8 +106,6 @@ export const COUNT_FILES = [
   'docs/api-surface.md',
   'docs/whitepaper/claims.md',
   'site/index.html',
-  'site/llms.txt',
-  'site/llms-full.txt',
 ];
 
 /** Where the measured Node test count lives; the white paper's statements are checked against it. */

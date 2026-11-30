@@ -1650,9 +1650,24 @@ shadows 593 B (as in the web row), post 386 B (no light rim on a transparent can
 approved changes and bug fixes through multi-draw, c04ed9040d) and bvh 345 B (the posed raycasts above). The other
 packages together fell by 2,657 B, most of it text, environment and controls.
 
+The game row rose again from 399,110 B on 2026-11-30, after it passed the 3 percent check (416,023 B, 4.2 percent).
+Taking one package at a time back to its build at f1ed195fc2 (2026-11-27) gives 16,961 B against the 16,913 B
+measured: sky 5,856 B (the measured night and twilight sky on a lit dome, ff56af6064, b519b1645b, 6d93d33e21,
+d642d7f53a and b367ac4ab5; 'auto' intensity following twilight, ba6ef71608; one sky light at every turbidity,
+b9d0a8689b; the fog haze's own aerosol light, fafdf64385), animator 4,864 B (IK that obeys a fitted body's anatomy,
+c17577b174 and 68f7e4f1b5; root motion from the bone the walk moves, ecfb38746c; biped stepping, a20b94c768), vfx 3,033 B
+(flame feet at the measured wavelength and per-pixel shutter time, 8285e40f13, 8b0dea0184 and 66d0c3f23c; smoke puffs
+over the billow sizes, df711e872b and f986ac9402; spoil clods and rubble, 581af5e2e7 and 5be96f29d6), animation 1,456 B
+(skinning about optimized centres of rotation, 03ce94e31b; sparse morph deltas on the GPU, fad1bba287), gltf 976 B
+(scene environment lighting without `lighting.add`, 91c62a7966; loads attaching in call order, eb7aadfd42; glTF
+extras for clipping and strokes, ee25097126), materials 906 B (skin and eye, 0053ff4a16 and 49619c741d; macroVariation,
+f73018431a), clustered 654 B (`intensityScale`, aad87a31dc; snow under lamps, 6269da79db; the sphere light's cap,
+71a26fc87a), tonemap 217 B, shadows 116 B and core 42 B. Environment fell by 1,044 B (lighting no longer ships
+ImageBackground's shader, 993b014c8a) and post by 115 B.
+
 | Kit | For | Everything in it, at startup |
 | --- | --- | --- |
-| `margoengine/game` | Games | 399,110 B |
+| `margoengine/game` | Games | 416,023 B |
 | `margoengine/viz` | Visualization | 284,907 B |
 | `margoengine/web` | Web scenes | 106,118 B |
 
@@ -5882,6 +5897,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Lamp-lit snow (`Weather` `lamps`, `Clustered.lamps`, `shared/lamp-scatter.js`, 2026-11-30) | Enforced: `lamps` has `lamps()` (TypeError), `lampAlbedo` 0 to 1, `lampPhase` g within ±0.99 and share 0 to 1, `lens.maxBlur` 1 to 1,000 (RangeError). By method: single scattering from the clusterer's point and spot lamps, `albedo * colour * intensity * falloff * cone * phase` (two Henyey-Greenstein lobes, forward 0.85, back -0.3, share 0.15), once per flake at its centre in the vertex stage and added flat to the flake; the WGSL matches the closed form within 2e-4 on one GPU (Direct3D 12, `weather-lamps-gpu.mjs`) and the CPU mirror `lampRadiance` is pinned in `weather-lamps.test.js`. A flake's circle of confusion is capped at `lens.maxBlur` (default 1.2 percent of the long side) with its light kept. | One loop over the cell's lamps per flake keeps the cost per flake, not per pixel, so 500,000 flakes cost 500,000 lookups. | Lamp shadows and area, directional and IES lights are not read (the ship's hull does not shade the snow from a lamp); the flake takes the lamp at its centre, so a big near disc glows evenly; no multiple scattering between flakes; rain streaks and `Spindrift` are not yet lit (the spray hookup waits on `water/spindrift.ts`). The brightness is the lamp's irradiance times albedo over 4 pi, not tuned to a look. | Light a lamp's glow in fog with `VolumetricFog` as well; set `lampAlbedo` lower for wet snow; judge the look on a real frame before adding gain. |
 | Lamp-lit spray (`VFX` `lit.lamps`, `Clustered.lamps`, `shared/lamp-scatter.js`, 2026-11-30) | Enforced: `lamps` has `lamps()` and is not given with `lights` (TypeError), `lampAlbedo` 0 to 1, `lampPhase` g within ±0.99 and share 0 to 1 (RangeError, checked at attach and every frame). By method: single scattering from the clusterer's point and spot lamps, `colour * albedo * lamp colour * intensity * falloff * cone * phase` (two Henyey-Greenstein lobes, default forward 0.9, back -0.3, share 0.1), per pixel at the lit ball's surface point, the same `lampScatter` WGSL as lamp-lit snow; the shader compiles on Direct3D 12 for both the legacy and the decay light terms, and `lit-check.mjs` draws a particle lit from behind at 3 m and 8 m in a real engine: centre, quarter and half radius read 161, 66, 12 and 29, 19, 6 against `lampRadiance`'s 160.9, 66.1, 12.1 and 29.5, 18.6, 5.7 (8-bit, within 1). Without `lamps` the shader and its 128 B uniform are as before (`lit-lamps.test.js`). | One loop over the pixel's cluster cell per billboard pixel, as `lights`; the uniform grows from 128 to 144 B only with lamps. | Lamp shadows and area, directional and IES lights are not read (the hull does not shade the spray from a lamp); `lights` and `lamps` cannot both be given; no multiple scattering between drops; ribbons and mesh particles are not lamp-lit; `Spindrift` and whitewater in `@margoengine/water` have their own draws and take lamps there, not through this option. | Give spray its lamps here and snow its lamps through Weather with the same `Clustered`; lower `lampAlbedo` for dirty or foamy water; judge the look on a real frame before adding gain. |
 | Sky fog below the horizon (`fog.lightDecay` on `Sky`, `@margoengine/sky/fog`, 2026-11-27) | Enforced: `lightDecay` three finite numbers of 0 or more (RangeError). By method: a ray below the horizon takes the fog's colour (the horizon's radiance in its azimuth, or `color`) times `(1 - e^(-x (1 + c))) / ((1 + c) (1 - e^(-x)))`, c = k sin(down), exact for a layer the same in every horizontal direction (KB-SKY-HAZEBELOW1); measured on one GPU, an RTX A6000, native WebGPU and the WebGL2 layer, within 8.4e-4 of the CPU mirror `fogBelowLight` (fog-below-check.mjs). | One closed form per fogged pixel and one uniform vec4 give a fully hazed far ground the in-scatter of its own ray; the default 0 draws exactly as before. | The phase angle to the sun is the horizon's in the ray's azimuth, not the ray's own; shadows in the air (cloud and smoke-column shadows) do not reach the haze; the fires' haze (`fireSpots`) is not darkened below the eye. | `WeatherDrive` writes `lightDecay` under dust, smoke, ash and spray; set it by hand for a fixed-colour haze that absorbs (k = sqrt(g1^2 - g2^2) of its albedo and asymmetry, `hazeLightDecay` in `@margoengine/weather`). |
+| Sky fog airlight (`fog.airlight`, `asymmetry`, `albedo`, `ambient` on `Sky`, `@margoengine/sky/fog`, 2026-11-30) | Enforced: `airlight` 'haze' or 'horizon', `asymmetry` -0.99 to 0.99, `albedo` and `ambient` 0 to 1 (RangeError). By method: the aerosol share of a sky-coloured haze takes its own light, never above the horizon sky's: toward the sun a haze is no brighter than the horizon behind it, though a real forward-scattering haze can be (the sky above the horizon is not hazed, so a brighter lobe would draw a band). The linear source rise, D = e^(-density H) with H the `scaleHeight` or 1,200 m, and the 0.45 ambient are Margo's closures, judged on frames (KB-FILMS-TREELINESTILLS1). Measured on an RTX A6000 within 1.9e-3 of `fogHazeLight` (fog-airlight-check.mjs). | One closed form per fogged pixel and one uniform vec4; a thick fog (density times H of several) draws as before. | The fog does not see `VolumetricClouds`, so haze under a deck takes the clear sky's horizon (KB-SKY-HAZEUNDERDECK1); on the WebGL2 layer the fog's distance runs long (KB-COMPAT-FOGDEPTH1). | `airlight: 'horizon'` keeps the old law; a smoke haze lowers `albedo`. |
 | Plugins in probe captures (`LightProbes.addCapture`, 2026-11-09) | Enforced: a plugin with `registerPasses`; `passes`, when given, names passes it registers; at least one pass to replay. By method: the passes replay into every probe face with the face's context, and those ordered before the capture run again with the frame's context; on an Apple M6 (Metal) terrain and a sky show in a baked probe (LIM-644). | Terrain, sky and any plugin that draws from the context's camera show in reflections and the bounce light with no capture code of their own. | Water throws in a probe face (it reads the frame's viewport-sized scene depth); VFX particles would draw the frame's view (their camera is uploaded by the simulation pass); replayed passes draw their own fog; a pass that advances a simulation must not be named. Errors: `TypeError: LightProbes addCapture needs a plugin with registerPasses()`, `RangeError: LightProbes addCapture: <name> has no pass '<pass>'`. | Draw water and particles into probes once their packages draw from the context's camera; until then leave them out of the capture (the environment fills in). |
 | Tiled EXR (`parseTiledEXR`, `@margoengine/environment/exr-tiled`, 2026-11-09) | Enforced: single-part tiled files with NONE, RLE, ZIPS, ZIP or PIZ, one level, mipmaps or ripmaps, either rounding mode; every tile is placed by its own chunk header, so any tile order reads; a tile decodes to at most 256 MiB and the requested levels to at most 2 x 2^26 pixels; scanline files go to `parseEXR`. By method: a tile is decoded as a scanline block as wide as the tile (LIM-647). | Studio tools' tiled and mipmapped EXR textures load, with every level when asked. | PXR24, B44, B44A, DWAA and DWAB are refused here (no byte-level description to build a clean-room decoder from); `decodeEXR` in `/exr-codecs` reads them and the full-resolution level of tiled files through the prebuilt OpenEXR worker. Deep, multi-part and subsampled files are refused as by `parseEXR`. Errors: `MargoError unsupported: Unsupported EXR compression <name>: OpenEXR publishes no byte-level description of it ...`, `MargoError failed: Invalid EXR: tile <i> has bad coordinates`, `RangeError: Invalid EXR: tiles are too small for the image size`. | Read PXR24, B44, B44A, DWAA and DWAB files, and the full-resolution level of any tiled file, with `decodeEXR` from `@margoengine/environment/exr-codecs`; save deep or multi-part images as single-part EXR. |
 | Writing EXR (`encodeEXR`, `@margoengine/environment/exr-write`) | Enforced ([exr-write.test.js](../packages/environment/tests/exr-write.test.js)): single-part scanline files, 16,384 pixels a side, 2^26 pixels, 64 channels, `maxBytes` (default 256 MiB, at most 512 MiB; a compressed file is checked as chunks are written); compression NONE (default), ZIPS or ZIP, the last two through `CompressionStream` with a chunk that does not shrink stored raw. | ZIPS and ZIP are zlib streams, which `CompressionStream` writes with no codec in the bundle; the limits keep one file inside a browser tab's memory. | By method: no RLE, PIZ, PXR24, B44 or DWA writer, no tiles, mipmaps or multi-part files (three.js r186's EXRExporter writes NONE, ZIPS and ZIP). A size or a file past a limit throws a RangeError. | Raise `maxBytes` (at most 512 MiB), choose ZIP for a smaller file, or write channels to separate files. |
@@ -6674,7 +6690,7 @@ only: no timings.
 | Limit | Starts at | Why | What you see | Escape hatch |
 | --- | --- | --- | --- | --- |
 | Physics kernel download (`@margoengine/physics`, `Physics.load()`, 2026-11-24) | By size: the kernel is a deflated Wasm blueprint inside the entry's JavaScript, inflated and compiled by the first `Physics.load()`, once per app; no Wasm file, bundler plugin or peer install. Before 2026-11-24 the solver was Rapier, a 3,082,103 byte Wasm (1,176,707 gzip) with a 270,338 byte lazy chunk. | One file less for every app, and a solver that is Margo's own. | `Physics.load()` rejects with a `MargoError` (`failed`) when the blueprint cannot be compiled (a Content Security Policy without `'wasm-unsafe-eval'` among them); the next call tries again. | Allow `'wasm-unsafe-eval'` as `docs/csp.md` says. |
-| Floating origin (`KernelWorld.shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29) | By size: stage 1 (the kernel shift) grew each raw kernel build by about 2.5 kB, simd 1,009,066 to 1,011,538 B (+2,472), scalar 835,467 to 837,939 B (+2,472), threads 856,854 to 859,343 B (+2,489), deflated inside the entry by about 1.2 kB each (simd 367,624 to 368,802 B), against the plan's 0.7 to 1.2 kB raw. The reason: the shift is not one subtraction a column but a two-sum in doubles with its exact error per word, to tell an exact shift from a rounded one and round box ends outward (`shifted`, `step_toward`), plus the walk of rounded box ends through the sweep's lists and the tree (`walk`, `tree_meet` made reachable), the couplings' world points and six header words; none of it runs in a step. Stage 2 (scene coordinates at `KernelWorld`) grew the physics root entry from 1,789,739 to 1,791,277 B raw and 1,178,606 to 1,179,051 B gzip (+445 B, vite minified as `measure-size` bundles it); `./soft` and `./world` did not change. Stage 3 (`Physics.shiftOrigin`, `origin`, `'originshift'`, the `origin` option) added the API over it, the root entry 1,792,265 to 1,793,382 B raw and 1,179,374 to 1,179,731 B gzip (+357 B). By method, the band beyond the zero: the shift keeps only what lies near the zero in the fine binades, so a part of a scene far from it keeps the rounding of its distance. A ball's resting depth in the 2e-4 m contact slop is 2.171e-4 m at the zero, 1.831e-4 m at 100 m and 0 deep at 1 km (the depth rounds to a whole last place of the pose); with the zero under it, 2.171e-4 m again in each case, bit for bit. A scene wider or taller than the distance kept (a ball 100 m up a tower while the zero follows the ground) stays at its distance's figure, inside the slop. Its full fix is the 64-bit build (rapier-parity B-02). Stage 4 (`recenter`, off by default; the root entry 1,796,172 to 1,797,897 B raw and 1,180,505 to 1,180,990 B gzip, +485 B) moves the zero by whole grains (default 8 m, a power of two) once the middle of the awake moving bodies (or one body followed) is more than the radius (default 16 m) from it along an axis, so a scene keeps within the radius plus one step's travel of its zero; a part of it farther out than that keeps its distance's band. `recenter` is opt-in because one zero cannot keep the locality rule: a shift can change the bits of a far part of the scene that never touches the shift, so two scenes that never touch can diverge by a last place (KB-PHYS-POSEROUND1, KB-PHYS-ISLANDZERO1; per-island zeros or the 64-bit build would fix it). | A far scene steps in the binades near zero instead of 6.1e-5 m grains 1 km out. | `shiftOrigin` refuses an offset that is not three finite numbers or an origin past 1e15 m, and a call inside a step. Raw `columns` are frame local: a reader adds `KernelWorld.origin` itself. | Read poses through the methods, or add `origin` to raw column reads. |
+| Floating origin (`KernelWorld.shiftOrigin`, physics kernel `origin.rs`, KB-PHYS-POSEROUND1, 2026-11-29) | By size: stage 1 (the kernel shift) grew each raw kernel build by about 2.5 kB, simd 1,009,066 to 1,011,538 B (+2,472), scalar 835,467 to 837,939 B (+2,472), threads 856,854 to 859,343 B (+2,489), deflated inside the entry by about 1.2 kB each (simd 367,624 to 368,802 B), against the plan's 0.7 to 1.2 kB raw. The reason: the shift is not one subtraction a column but a two-sum in doubles with its exact error per word, to tell an exact shift from a rounded one and round box ends outward (`shifted`, `step_toward`), plus the walk of rounded box ends through the sweep's lists and the tree (`walk`, `tree_meet` made reachable), the couplings' world points and six header words; none of it runs in a step. Stage 2 (scene coordinates at `KernelWorld`) grew the physics root entry from 1,789,739 to 1,791,277 B raw and 1,178,606 to 1,179,051 B gzip (+445 B, vite minified as `measure-size` bundles it); `./soft` and `./world` did not change. Stage 3 (`Physics.shiftOrigin`, `origin`, `'originshift'`, the `origin` option) added the API over it, the root entry 1,792,265 to 1,793,382 B raw and 1,179,374 to 1,179,731 B gzip (+357 B). By method, the band beyond the zero: the shift keeps only what lies near the zero in the fine binades, so a part of a scene far from it keeps the rounding of its distance. A ball's resting depth in the 2e-4 m contact slop is 2.171e-4 m at the zero, 1.831e-4 m at 100 m and 0 deep at 1 km (the depth rounds to a whole last place of the pose); with the zero under it, 2.171e-4 m again in each case, bit for bit. A scene wider or taller than the distance kept (a ball 100 m up a tower while the zero follows the ground) stays at its distance's figure, inside the slop. A joint's lock far out reads closed under 4 eps |x| of the anchors' coordinates (KB-PHYS-LOCKGRIDSLOW1's band): 1 km out a ball joint between two bodies at 300 m/s holds at 0.37 to 0.66 mm at any step length (KB-PHYS-JOINTDRIFT1), within 1e-6 m with the zero under it. Its full fix is the 64-bit build (rapier-parity B-02). Stage 4 (`recenter`, off by default; the root entry 1,796,172 to 1,797,897 B raw and 1,180,505 to 1,180,990 B gzip, +485 B) moves the zero by whole grains (default 8 m, a power of two) once the middle of the awake moving bodies (or one body followed) is more than the radius (default 16 m) from it along an axis, so a scene keeps within the radius plus one step's travel of its zero; a part of it farther out than that keeps its distance's band. `recenter` is opt-in because one zero cannot keep the locality rule: a shift can change the bits of a far part of the scene that never touches the shift, so two scenes that never touch can diverge by a last place (KB-PHYS-POSEROUND1, KB-PHYS-ISLANDZERO1; per-island zeros or the 64-bit build would fix it). | A far scene steps in the binades near zero instead of 6.1e-5 m grains 1 km out. | `shiftOrigin` refuses an offset that is not three finite numbers or an origin past 1e15 m, and a call inside a step. Raw `columns` are frame local: a reader adds `KernelWorld.origin` itself. | Read poses through the methods, or add `origin` to raw column reads. |
 | Boundary-layer wind and Mann turbulence (ATMO-01) | Dyer–Paulson stability is a surface-layer closure for fixed roughness above flat ground. Positive L is stable, negative L is unstable and positive infinity is neutral. The finite Mann box advects with the sampled mean layer, tapers within one vertical cell at the boundaries and tiles horizontally. Shear and taper are algebraic, without projection. | Pinned scalar Weather and native Physics agree on the same grid and continuous queries. Multiple native threads require shared world memory and a Worker outside the browser Window. | Terrain speed-up and shelter, stability-dependent spectral intensity, top-of-boundary-layer entrainment and two-way feedback remain open. | Use the original Mann model entry for periodic turbulence synthesis, and matching finite cells for a registered wind grid. |
 | Mann spectral synthesis and placed gusts (ATMO-02) | Default 512 × 32 × 32 grid over 4,096 × 256 × 256 m. Axis lengths use factors of 2, 3 and 5 up to the FFT's 2²⁴ limit. Retain transverse or vertical modes for along-wind variance. The scalar path uses one 32-bit random index per cell. The spectral grid is periodic and finite-band. | `MannBox.create()` runs the Rust Wasm SIMD transforms in one to three threads, with private FFT plans for concurrent components. It retains the pinned TypeScript noise and spectral factors, with equal tile bytes across routes. The Wasm path also needs a representable wasm32 allocation for each private plan. Its lazy Wasm asset is 25,652 B raw and 10,306 B gzip. The helper script is 1,599 B raw and 832 B gzip. A one-cosine slab advances on the world clock and preserves the base field's cell and thermodynamics. | The gust taper is prescribed. The uniform shear model and finite domain overpredict near-neutral vertical co-coherence in the Vindeby holdout (refined RMSE 0.409). Ground blocking, stability-dependent spectra, terrain response and two-way coupling remain open. | Choose box lengths of several integral scales and a repeat outside the shot. Set gust position, speed and extent in SI units and match the world cell size. |
 | Precipitation (`@margoengine/weather/precipitation`, 2026-11-25, ATMO-04) | By method: raindrop fall speeds from the Loftus and Wordsworth drag balance run up to 7 percent under Gunn and Kinzer's measurements (6.6 percent at 1 mm, 3.5 percent at 2 to 4 mm, 0.3 percent at 5.8 mm); snow aggregates take the Brown and Francis mass law with maximum dimension (its authors used a mean dimension, which makes flakes heavier and up to about a third faster than measured below 2 mm); graupel's speeds follow Heymsfield and Wright's fit within 2 percent from 2 to 5 mm but fall to half of their power law at 0.5 mm; no evaporation below cloud base, no aggregation or breakup on the way down, hail and graupel do not melt, 192 size-resolved midpoint rays carry the shaft sideways, a raindrop takes the air's temperature, and the snow share uses air temperature alone (no humidity). Each active species uses 64 bulk-moment nodes. Enforced: rates 0 or more, sizes, heights, temperatures and gravity finite and above 0, graupel and hail fractions in [0, 1] with a sum of at most 1, hail density at most solid ice's 917 kg/m^3. | Fall speeds from each particle's physics follow the air with height, and one rate sets the sizes, counts and energy of what lands. | No below-cloud evaporation, no melting of hail, no humidity in the snow line. | Take rain cells from the cloud solver (ATMO-03). Sample a grid and use the native falling path for individual particles. |
@@ -11582,7 +11598,7 @@ Core plus stage is 24,209 B from `npm run measure:size` after `npm run build:pac
 Job 3 min+gzip: new legacy entry 6,394 B, ceiling 6,650 B. Classic FBX worker grows from 98,163 B to 100,787 B; ceiling 100,703 B to 103,811 B. It shares the ordinary parser/layers evaluator, retaining one worker protocol instead of a second generation-specific importer. Core plus stage stays 24,209 B.
 ## Textured scatter (batch 231 job 1)
 
-@margoengine/scatter/textured exports TexturedScatter.attach(engine, model, transforms), plus validated setMatrixAt/getMatrixAt and disposal. Supply Float32Array affine, nonsingular column-major placements in model-root space. Empty placements draw nothing. Maximum 1,000,000 placements and 1,000,000 expanded instances per primitive including embedded glTF instances; GPU buffer limits also apply. Placement storage is 64 bytes per plant, plus 96 bytes per expanded PBR instance per primitive. Node pose is captured at attachment; reattach after changing the authored node layout. Moving the model root afterwards moves the whole stand. The model remains caller-owned; dispose the attachment before replacing its instances. Disposing the engine disposes both through their plugins. Distance LOD (options.lod, opt-in, needs @margoengine/lod): rows only for grid cells (about 8 copies each, at most 256 x 256 cells) whose box lies within band end of the main view; 64 bytes a slot for the near placement rows and 64 bytes a copy for the far rows on the GPU; the imposter atlas is lod's (about 39 MB for a foliage bake); off below minCount (256). Far copies draw as imposters lit by the scene's lit shader, are not pickable, and an export of the model while the LOD is on writes the near rows only. A moved copy changes cell on the next frame (the grid is rebuilt then).
+@margoengine/scatter/textured exports TexturedScatter.attach(engine, model, transforms), plus validated setMatrixAt/getMatrixAt and disposal. Supply Float32Array affine, nonsingular column-major placements in model-root space. Empty placements draw nothing. Maximum 1,000,000 placements and 1,000,000 expanded instances per primitive including embedded glTF instances; GPU buffer limits also apply. Placement storage is 64 bytes per plant, plus 96 bytes per expanded PBR instance per primitive. Node pose is captured at attachment; reattach after changing the authored node layout. Moving the model root afterwards moves the whole stand. The model remains caller-owned; dispose the attachment before replacing its instances. Disposing the engine disposes both through their plugins. Distance LOD (options.lod, on by default from minCount copies, needs @margoengine/lod; false or a missing package draws every copy whole): rows only for grid cells (about 8 copies each, at most 256 x 256 cells) whose box lies within band end of the main view; 64 bytes a slot for the near placement rows and 64 bytes a copy for the far rows on the GPU; the imposter atlas is lod's (about 39 MB for a foliage bake, about 10.5 MB more when the plant's materials use KHR_materials_diffuse_transmission); off below minCount (256). Far copies draw as imposters lit by the scene's lit shader, are not pickable, and an export of the model while the LOD is on writes the near rows only. A moved copy changes cell on the next frame (the grid is rebuilt then).
 
 The glTF PBR renderer supplies base colour, tangent-space normals and MASK alpha from the authored base map, with normal glTF samplers/UV transforms and material extensions. MASK uses alpha-to-coverage on multisampled beauty targets and the authored binary cutoff on single-sample colour and shadow maps. Use shadows.add(scatter.model). Device restoration reuploads retained rows. This fixed-placement path does not change heightmap Scatter or ScatterTiles, and needs the optional gltf/pbr peer. Root/core/stage imports do not load this entry. Entry gzip 0 to 1463 bytes, ceiling 1719 bytes; core plus stage remains 24209 bytes.
 
@@ -14388,8 +14404,11 @@ T1 in penumbras (2026-11-26, KB-LOOK-TV-PENUMBRA2): `penumbra` reads the ground 
 bound 1), because Immerkaer's estimator reads foliage texture detail as grain. Both need `PENUMBRA_MIN_PIXELS`, 2,055
 interior pixels (5 percent relative standard error), and report the check as missing below it. A shot without a
 `plants` mask reads the whole penumbra and does not run `penumbraPlants`; the plant check compares plants to plants, so
-a frame whose plants are all in the penumbra, or that holds plants of very different detail in and out of it, cannot
-be judged by it.
+a frame whose plants are all in the penumbra cannot be judged by it. Since 2026-11-30 (KB-LOOK-TV-PENUMBRAPLANTS2) the
+two sides are compared within each block of each frame (a tenth of the shorter side), so plants of different detail
+in different parts of the frame no longer bias it; plants of different detail within one block still can. Its bound of
+1 has no allowance for sampling error: a penumbra that adds no grain reads above 1 about half the time, by up to a few
+standard errors (`detail.se`, about 0.006 to 0.009 over a 15-frame pool of the valley-aerial shot).
 
 
 T4 `shimmerMoving` fits a local brightness gain only under a water surface mask (`waterSurface`, the shot pages'
@@ -19407,6 +19426,58 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: `catalog:build` restated a copied sentence in site/llms-full.txt that is no package count (KB-PT-LLMSCOPY1, scripts)
+
+- **Repro:** on main fafdf64385, `node scripts/support/public-truth.mjs` failed ("site/llms-full.txt: states 35
+  packages, the catalog has 109"), and `npm run build:packages` (which runs the catalog build) rewrote that line to "all
+  109 packages the scene loads", so llms-full.txt no longer matched docs/known-bugs.md, which it copies.
+- **Cause:** `COUNT_FILES` listed site/llms.txt and site/llms-full.txt, generated copies of README.md, docs/ and api/.
+  The count phrases matched a known-bugs sentence copied there ("all 35 packages the scene loads"), which counts a
+  scene's packages, not the engine's.
+- **Fix:** the llms files leave `COUNT_FILES`; their counts are the sources' (README.md is checked), and
+  `catalog:build` regenerates them from the restated sources (scripts/build-llms.mjs `generate`), so they cannot
+  differ. Regression: tests/public-truth.test.js (no llms file in `packageCountFiles`, and the catalog build regenerates
+  them).
+
+### Fixed 2026-11-30: margoengine/game was 4.2 percent over its stated size (KB-FILM-MAIN1, docs)
+
+- **Repro:** `node --test tests/umbrella.test.js` after `npm run build:packages` on main fafdf64385: "margoengine/game:
+  416023 B, docs/guides/kits.md says 399110 B" (3 percent allowed). main's CI had not reached the test (its root
+  tests hung in packages/biomes/tests/view-attach-abort.test.js).
+- **Cause:** member growth since f1ed195fc2, measured one package at a time against that build: sky 5,856 B, animator
+  4,864 B, vfx 3,033 B, animation 1,456 B, gltf 976 B and smaller rows, listed by commit in
+  [guides/kits.md](guides/kits.md).
+- **Fix:** kits.md states 416,023 B and names the growth. Regression: tests/umbrella.test.js.
+
+### Fixed 2026-11-30: biomes threw plain errors with no help link, and two messages were missing from the errors page (KB-ERR-BIOMES2, biomes, errors)
+
+- **Repro:** `node --test tests/errors-page.test.js` on main d88f7dece0 failed twice: packages/biomes/src/horizon.ts
+  threw 'horizonTerrainMeans needs a 2 x 2 or larger world, ...' with no entry under #biomes, and
+  packages/biomes/src/blast-damage.ts, objects.ts (`setFate`) and view.ts (`setObjectGround`, `setBlastFate`) threw
+  `new RangeError` / `new TypeError`, so the messages carried no link to margoengine.com/errors.
+- **Cause:** 0786bfaef4 (KB-FILMS-TREELINESTILLS1) and 5814b212ed (blast fates) added throws without their errors-page
+  entries; the same class as KB-C34a and KB-C34b, which `npm run hygiene` catches on the next fast gate.
+- **Fix:** the seven throws go through `rangeError` / `typeError(message, 'biomes')`, their four literal messages are
+  listed under #biomes in scripts/errors/entries.js and site/errors.html is regenerated. Regression:
+  tests/errors-page.test.js and packages/biomes/tests/blast-damage.test.js ('a bad blast or stem throws a coded
+  RangeError that links to its help').
+
+### Fixed 2026-11-30: four flame.test.js cases failed on main after KB-VFX-FLAMELOOK1 (KB-VFX-FLAMETESTS1, vfx)
+
+- Repro: `node --test packages/vfx/test/flame.test.js` at d88f7dece0: Flame lights 47.59 against 47.94, Fire flame rows
+  134.4607 against 134.4567, hearth core 2.65 (bound 0.5 to 2), and the McCaffrey heat line.
+- Cause, three cases: 38c5181983 (emission per metre of soot) made `peakRadiance` the gas's radiance, the surface's over
+  the flame's emissivity, while the lights kept the surface's, as it intended. The three tests still read
+  `peakRadiance` as the surface: the lights' silhouette (off by the emissivity, 0.9926), the rows' ratio (the
+  animated-feature look changes the emissivity) and KB-VFX-FLAMEHEAT1's hearth bound, set for the heat release's surface
+  radiance (a 0.25 m hearth's emissivity is about 0.4, so its gas reads 2.65). Bisected: 38c5181983~1 passes, 38c5181983
+  fails.
+- Cause, the fourth: 993a078318 (skin spread) added the skin term to the shader's heat line and left the text check on
+  the old line.
+- Fix: `Flame.surfaceRadiance`, the surface's radiance the lights take (`lightTotal` reads the same value); the three
+  tests read it, bounds unchanged, and the hearth test also checks `peakRadiance` is the surface over the emissivity.
+  The heat check matches the current line. 30 of 30 pass.
+
 ### Fixed 2026-11-30: an imposter bake framed a gltf/pbr model by its nodes only, missing its own instances (KB-LOD-BAKEINSTANCES1, lod)
 
 - **Repro:** `Imposter.bake(engine, model)` of a model whose primitive carries its own instances (glTF
@@ -19430,6 +19501,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fixed:** the pose gives each part the model's own instances (none: the part once) and drops the fade; after the
   bake the near rows (or, before the LOD starts, the full rows) go back.
 - **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
+
+### Fixed 2026-11-30: every cosmetic re-export of the Fitzgerald model threw away her ride bakes (KB-RIDE-FITTINGKEY1, examples, physics)
+
+- **Repro**: re-export the ship GLB with only a new anchor or transom material: the page's ride key moved (fz001
+  f6e0ee25cb546322 to a6b790081108cfb2) and every shot failed "No ride bake" until a 52 minute rebake.
+- **Cause**: the ride key hashes the ride's inputs only (hull offsets, mass, centre, gyradii, sea, solver), but the
+  page read her hull from every node of the model, so fittings were hull: her bow steering pole made her 227.8 m long
+  (she is 222.2 m) and moved her origin 1.8 m, the ensign staff and the rudder and anchor part added volume, and hatch
+  covers widened the upper sections. Any change to a fitting changed the hull and so the key.
+- **Fix**: `examples/fitzgerald/ride.js` reads her hull from the shell alone (`parts: /^Hull 301\b/`); the physics
+  README names the trap. Test: `packages/physics/tests/ship-ride.test.js` (KB-RIDE-FITTINGKEY1: a changed fitting keeps
+  the key with `parts`, a wider hull, deeper draft or another GM breaks it).
 
 ### Fixed 2026-11-30: a shot's measure never carried its ships record (KB-SHOT-KEELSTATIONS1, tools/shot)
 
@@ -19464,6 +19547,28 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the sun's beam on level ground), DUSK_STOPS (-2) under as day-for-night practice does, with one settled reading before
   the first shot frame. Test: `tests/fitzgerald-page.test.js` (dusk is metered on the drawn scene light by the package
   meter).
+
+### Open 2026-11-30: on the WebGL2 layer the sky fog's distance runs long, 0.75 percent at 3 km to 7.8 percent at 27 km (KB-COMPAT-FOGDEPTH1, webgl2-compat or sky fog)
+
+- **Repro:** `MARGO_COMPAT=1 node scripts/run-with-timeout.mjs -- node packages/sky/test/fog-airlight-check.mjs` (RTX
+  A6000, ANGLE D3D11): a black ground 300 m under an eye 3,870 m up, camera near 1 m and far 80 km, fog 6e-5 per m
+  ('exp', from 145 m). A white fog colour's frame gives each pixel's opacity as the shader drew it; its optical depth
+  against density times (distance - 145) is 0.1745 for 0.1732 at 3 km, 0.7835 for 0.7576 at 12 km and 1.736 for
+  1.611 at 27 km, the check's `optical depth off` 7.9e-2. Native WebGPU on the same GPU: 2.3e-3 (the far edge).
+- **Cause (not yet found):** the excess grows about as distance squared, as a constant offset of about 2.8e-6 in the
+  stored depth would (dz = z^2 dd / near). The airlight itself matches its CPU mirror there (1.6e-3), so the fault is
+  in the distance the fog reconstructs from the WebGL2 layer's scene depth: its depth format, the resolve of a 4x
+  depth, or the inverse projection under EXT_clip_control. A GPU hunt; the check's extinction line fails on the layer
+  until it is fixed.
+
+### Open 2026-11-30: the sky fog does not see the volumetric clouds, so haze under a deck is lit as under a clear sky (KB-SKY-HAZEUNDERDECK1, sky)
+
+- **Repro:** the Above the Treeline `credit` still: a 47 percent `VolumetricClouds` deck over the ranges, while the
+  sky fog's haze below the horizon takes the clear sky's horizon light and the sun's, unshaded.
+- **Cause:** the fog shades its haze by the sky's own cloud sheet (`clouds`, `cloudHaze`) but knows nothing of
+  `@margoengine/sky/volumetric-clouds`, which draws after it. Found by the planner of KB-FILMS-TREELINESTILLS1; not part
+  of that fix. Next: research how a deck's cover and transmittance should reach a haze under it, then give the fog the
+  deck's mean cover and shadow.
 
 ### Fixed 2026-11-30: push:main let a commit with an empty committer email reach main (KB-OPS-EMPTYEMAIL1, scripts)
 
@@ -19505,7 +19610,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   set no sky `lighting` and do not change. Between 4.6 and 10 degrees down the hold keeps the scene at the dusk's
   level while the Preetham dome has faded: the-night-city's dome reads 0.006 at 7.5 degrees down against 0.045 at full
   night (its night colours are about 270 times the measured dark sky), a dip a meter evens out; windy-meadow's ground
-  at night is mostly its own `ambient.night` floor (0.09 lux blue).
+  at night is mostly its own `ambient.night` floor (0.09 lux blue); see KB-SKY-NIGHTFLOOR1 and KB-SKY-CLOUDFLOOR1.
+
+### Fixed 2026-11-30: night clouds on a sky at the lux scale drew and lit about 5,000 times the dark night (KB-SKY-CLOUDFLOOR1, sky)
+
+- **Repro (before):** windy-meadow (`intensity: 'auto'`, clouds 0.38) at 23 h with the moon taken away: its ground
+  read 0.17, 0.28, 0.56 against 0.17, 0.29, 0.57 with the moon, and the clear sky's irradiance without the clouds was
+  2.6e-4. The moon did not light the meadow; the cloud sheet did.
+- **Cause:** the cloud sheet, the overcast deck and the fog under a night overcast added (0.006, 0.01, 0.02), half the
+  fallback night's horizon, in the sky's units at every hour. A sky on the lux scale draws its night at `lightScale`,
+  so that constant read as about 0.3 lux of blue light and lit the scene through the environment.
+- **Fix:** the constant takes the scale the fallback horizon takes into the sky's units (the measured horizon's share
+  times `nightScale`), written in the Frame's free `twilight.w`. It is 1 on a sky not on the lux scale, so those
+  draw as before. GPU (night-check `auto-night`, 1x): windy-meadow's ground at 23 h 0.0042, 0.0050, 0.0084 with the
+  moon against 3.8e-5, 6.0e-5, 1.6e-4 without. Regression: `packages/sky/test/sky.test.js` (KB-SKY-CLOUDFLOOR1) and
+  night-check `auto-night` (the moon lights windy-meadow's ground over 10 times its moonless floor).
+  defaults-fingerprint re-recorded: every configuration with clouds or fog changed text, none on the lux scale changed
+  a figure.
+
+### Fixed 2026-11-30: windy-meadow's night floor was a blue set by eye over its moon (KB-SKY-NIGHTFLOOR1, sky)
+
+- **Repro (before):** windy-meadow's `ambient.night` [0.02, 0.04, 0.09] is about 0.28 lux of blue on the lux scale,
+  brighter than its full moon's light on the meadow, and its exposure was a slider set by eye.
+- **Fix:** `lighting.ambient.night: 'measured'` is the dark sky's zenith luminance (Krisciunas and Schaefer 1991, eq.
+  2, 2.5147e-4 cd/m2) in the hue [0.01, 0.015, 0.03] at the sky's lux scale. windy-meadow takes it, a Tonemap (AgX)
+  after its bloom, and sky/scenes `ExposureMeter` with `NIGHT_COMPENSATION`; its exposure slider is stops from the
+  meter's reading. Regression: `packages/sky/test/sky.test.js` (KB-SKY-NIGHTFLOOR1).
 
 ### Fixed 2026-11-30: the dusk dome drew the dark night alone while twilight lit the scene from a direction (KB-SKY-DUSKDOME1, sky)
 
@@ -19837,6 +19967,23 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   draw a `Fire`), and any page with a `Fire`, `FireFront` or `Gunfire` smoke column. The Fauld blast fires (fr057,
   fr060) already set 1/8 and do not change. Test: "an unconfigured Smoke spreads its puffs an eighth to the eddy" in
   `packages/vfx/test/smoke.test.js`. Still open: fr057's flat black interior (column shading) and `Clouds`' spread.
+
+### Fixed 2026-11-30: penumbraPlants compared plants across the whole frame, so plant detail read as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS2, headless)
+
+- **Repro:** the timber-valley valley-aerial shot rendered at 1467ee185d, `penumbraPlants` early 1.022 and mid 1.013
+  against bound 1 (29,641 and 31,192 plant pixels in the penumbra over 15 frames).
+- **Cause:** the penumbra plants sit in some parts of the frame only (depth bands 4 to 6 of 8, none nearer), where the
+  canopy's own detail per pixel is higher (the near plants read 1.81 to 2.04 mean response, the far 2.08 to 2.14), and
+  the check compared them with every plant out of the penumbra. Within depth bands the ratio is 1.004 / 0.997; within
+  frame blocks and 16-level albedo (T6's strata) 1.008 / 0.991, frame-to-frame standard errors 0.007 / 0.009. Ruled out:
+  the effect coverage (`over` already left out), lit or shadowed state (the plants carry neither AOV), firelight
+  (stratifying by the `flame` AOV changes nothing).
+- **Fix:** `penumbraPlantsSample` keeps each side's sums per block of the frame (`GROUND_BLOCK`); `penumbraPlants`
+  weights the outside's grain to the inside's blocks, each frame's blocks its own, and reports the batch-means `se`.
+  Same frames: 1.0033 (se 0.0062) and 0.9971 (se 0.0069). Regression: `packages/headless/tests/look-clean.test.js`
+  'regression KB-LOOK-TV-PENUMBRAPLANTS2'.
+- **Still open:** early fails bound 1 by half a standard error. The bound has no allowance for sampling error, so a
+  penumbra that adds no grain fails it about half the time; how it should treat `se` needs a ruling (bound unchanged).
 
 ### Fixed 2026-11-30: penumbraPlants read a fire drawn over the street plants as penumbra grain (KB-LOOK-TV-PENUMBRAPLANTS1, headless)
 
@@ -20657,16 +20804,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   the strip above 8 lit pixels against 5 (the taller silhouettes gone). The strip is now shaded as LODSystem shades
   a gltf/pbr source's imposters (lod's gltf shading, `imposterLighting` with the effects of `shadows.add(scatter)`)
   in place of core's lit shader: mean 1.23, strip 12.2.
-- **Still open, why it is not the default:** the imposter rows still read greener (green 58.0 against 51.0, red
-  58.5 against 64.6 in the horizon strip). The red is the plant's terracotta pots (DiffuseTransmissionPlant). Ruled
-  out, each measured on the same field: shading (with the sun at 0, ambient only, the strip still reads red 25.1
-  against 29.9, green 24.3 against 22.0), shadows (none on either side: the same gap), the pot's emission (an
-  `emissive` bake: no change), the diffuse transmission (factor 0.1 on the leaves), and the bake's resolution (32
-  frames, 128-texel frames or one sample: within 0.1 of the default). Every copy drawn as an imposter shows the big
-  leaves smeared over the pot rims and soil, so the far rows cover more of the pot than the whole plants do. Next:
-  find why the imposter's coverage spreads at grazing views (the parallax reprojection of the nearest views, or the
-  soft coverage) and bound the difference in the browser test from a match, then make the LOD the default. Owner:
-  `@margoengine/lod` (the imposter), `@margoengine/scatter`.
+- **The look gap found and fixed (2026-11-30), the LOD now the default:** the imposter rows read greener (green 58.0
+  against 51.0, red 58.5 against 64.6 in the horizon strip). Cause: the leaves' KHR_materials_diffuse_transmission,
+  which gltf/pbr draws as base x (1 - factor) reflected plus the red transmission colour x factor lit from behind; the
+  bake kept the base colour alone. The earlier note that ruled it out went by its factor (0.1); measured, setting it to
+  0 on the whole field moves the strip's red from 64.6 to 55.0, against the sun behind the far rows. Fix in
+  `@margoengine/lod`: the bake writes the reflected share as albedo and a fifth pass keeps the transmission colour x
+  factor in an RGBA8 sRGB atlas (coverage premultiplied, its own resolve), which the draw lights from behind (max(-n.l,
+  0); a foliage texel's lobe mean of it, lod_leaf toward -l) and in the sky fill from below, as gltf/pbr does. The rest
+  of the gap is the whole copies' own error: drawn 3 x 3 times larger and box-filtered down, the whole field's horizon
+  strip reads green 59.6 (far MASK leaves thin out at 1x), so the imposters' fuller rows are nearer the truth. Against
+  that truth: the horizon strip 9.83 with LOD against 10.08 whole, rows 120 to 180 7.74 against 7.92; the old bake
+  scored 11.64 on the strip. The browser test now asserts the LOD is at least as close to the supersampled field as
+  whole copies are, and `TexturedScatter` draws with LOD by default from `minCount` (256) copies (`lod: false` keeps
+  every copy whole). Tests: packages/lod/test/imposter-transmit.test.js, packages/scatter/test/textured.browser.mjs,
+  packages/scatter/test/textured-lod.test.js ("LOD is the default"). Left: the Solar Field back at 959 a hectare with
+  its work count before and after (this row closes then). Owner: `@margoengine/lod` (the imposter), `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
@@ -20832,6 +20985,32 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   that haze, not the grazing ray above it. Next: research and fix the fog's below-horizon airlight in `fog.ts` (a test:
   a ray down to ground at distance d under a given sky takes no more than the horizon sky's light at T(d)), then judge
   `credit` again.
+- **Corrected 2026-11-30, the comparison above:** the pixels 1.6 to 2.4 degrees up in the plain's columns are the
+  volumetric cloud bank, not clear sky (lit cloud at 3 degrees). Clear sky in the same columns 3.5 to 4.5 degrees up is
+  0.45, 0.81, 1.13, so the airlight was about 1.1 times the clear sky, not twice: the grazing ray is not the fault.
+  The fault is the source: the fog gave all its extinction the horizon sky's light (Koschmieder's law, exact for the
+  air that makes the horizon), but at 6e-5 per m and 3,870 m only 14 percent of it is clear air (Rayleigh green); 86
+  percent is aerosol, which sends little light back away from a 21 degree sun (cosine -0.93 here).
+- **Fixed in the package, the haze's airlight (2026-11-30):** `@margoengine/sky`'s fog gives the aerosol share its own
+  light by default (`fog.airlight` 'haze'): the sun times `albedo` times its Cornette-Shanks phase at `asymmetry`, plus
+  `ambient` times `albedo` of the horizon's light, weighed against a thick fog by D = e^(-density H), rising along the
+  ray to the horizon sky at full opacity, never above it (`fogHazeLight`; Duntley 1948, Hoffman and Preetham 2002,
+  Bruneton and Neyret 2008, Hillaire 2020). 'horizon' keeps the old law; the extinction is untouched. `credit`
+  re-rendered in linear light (lane E `.lane/clouds/hdr2-lin` and `hdr2-lin-nofog`, `.lane/horizon/hdr2.mjs`): fog
+  off L0 0.157, 0.138, 0.098 as before; fog on L 0.229, 0.302, 0.365 (0.288, 0.413, 0.529 before); airlight A 0.35,
+  0.58, 0.82 (0.51, 0.88, 1.26), 0.72 to 0.78 of the clear sky above, and the plain now under the cloud bank above the
+  ridge in every channel; luma contrast 0.75 of the fog-off frame (0.63 by T alone). By eye (graded still, A/B in
+  `.lane/clouds/credit-plain-ab.png`): the far ranges and the plain stand darker than the sky between them and step
+  lighter toward the horizon; the plain still reads as a broad, low-relief slope, and the haze under the deck is lit as
+  under a clear sky (KB-SKY-HAZEUNDERDECK1). Regression: `packages/sky/test/fog-airlight.test.js` (the credit geometry
+  at or under 0.75 of the horizon; the closed form against a 200,000-step integral) and
+  `packages/sky/test/fog-airlight-check.mjs` (the plain's haze 0.66 to 0.72 of the clear sky 2 degrees up on an RTX
+  A6000, 0.98 to 1.10 with the old law; every pixel within 1.9e-3 of the CPU mirror). Films and scenes whose thin
+  sky-coloured haze changes, to rejudge: above-the-treeline, the-solar-field (1.18e-4 per m), horse-at-the-ridge
+  (1.1e-3, D 0.27), `@margoengine/scenes` timber-valley (9.8e-5), dune-coast (3.912 / visibility), fauld-world (the
+  weather's 3.5e-4 to 6.4e-4, partly under its own overcast) and fauld-tunnels (1.3e-3), the sky's `scenes.ts`
+  presets and every `WeatherDrive` haze (the Fitzgerald storm). A fixed `fog.color` and a thick fog (density 0.01) draw
+  as before.
 - **Fixed in the package, the foreground tile grid (2026-11-30):** `treeline` and `alpine` showed a regular lattice on
   near turf and rock. Cause: `BiomeView` draws each ground material as a 256-texel texture repeating every 4 m
   (`repeat`), and the terrain read it once a spot with nothing to break the period, so wherever tens of metres of
@@ -28610,23 +28789,87 @@ both registry mirrors and the snapshot fingerprint.
   it fails, 49.71 against 53.59) and `a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step` (the four bullets'
   pair within 5 percent at 8 substeps, the zero following the bar).
 
-### Open 2026-11-30: a ball joint between two bodies flying at 300 m/s opens by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
+### Fixed 2026-11-30: a ball joint between two bodies flying at 300 m/s opened by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
 
 - **Repro:** `kernel/tests/strike.rs` `tailed` with the ball 0.1 m behind the bar and no zero following it (bullet 64 of seed
   9, before the strike, no contact): at 1 substep of 1/(60 x 32,768) s the joint's gap holds within 3.2e-6 m to x = 6 m,
   then grows 0.3 mm a millisecond, 3.5 mm by x = 9.7 m; at 1/(60 x 65,536) s it opens from x = 3.4 m, 6.6 mm by 9.7 m; at
   1/(60 x 16,384) s and longer it stays within 5e-6 m. With the scene moved 1 km from the origin the default 8 substeps
   leave 0.37 mm at 16.7 ms, and a fine step of 1/(60 x 4,096) s opens it 4 mm by the strike.
-- **Cause, in part:** the bodies' speeds agree at the anchor (the relative speed is 0 to one unit of the last place of
-  300 m/s), but their poses part. By count, from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of the last place
-  and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls up to 0.3 units
-  (1.5e-7 m) behind a step, about 0.3 m/s against the 0.33 mm a millisecond measured. A probe of `shed_locks`
-  and `project_locks` at step 40,000 (gap 0.5 mm to 0.6 mm on each axis) shows the leave stage (`project_to` with
-  `JOINT_LEAVE_0`) asked to close 2.6e-6 m, `h (joint_max_push + arms)`, and moving nothing (`moved false`), so the old gap is
-  never taken back. Why that stage does not step (the anchors' resolution test, the line search or a stalled path) is not
-  traced: `joints.rs` holds the KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work, and lane P does not edit it without a ruling.
-- **Until then:** keep a fast jointed scene near the origin (`PhysicsOptions.recenter`, KB-PHYS-POSEROUND1); with the zero
-  following the bar the joint stays within 1e-6 m at every step length.
+- **Cause (traced 2026-11-30, lane P, on the manager's ruling to fix it in the lock projection):** two parts. (1) The
+  bodies' speeds agree at the anchor, but their poses part: from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of
+  the last place and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls
+  up to 0.3 units (1.5e-7 m) behind a step. That is f32 pose rounding (KB-PHYS-POSEROUND1) and the projection's stage that
+  closes old gaps exists to take it back. (2) That stage never stepped. `shed_locks` gives each lock a leave target
+  (`JOINT_LEAVE_0`): the gap less its share, the share capped at h (joint_max_push + what the turning carries the
+  anchors), 2.6e-6 m at 1/(60 x 32,768) s. `project_to` then steps a path only while `widest_lock_to` reads a lock open by
+  more than LOCK_CLOSED against that target, with a sliding lock's gap counted in units of what its anchors resolve, 4 eps
+  |x| (KB-PHYS-LOCKGRIDSLOW1's band, so rounding never reads open). The gap to the target is the capped share itself, and
+  2.6e-6 m reads below 4 eps |x| from 5.5 m out (2.9e-6 m at 6 m, 4.6e-6 m at 9.7 m), so the stage read closed whatever
+  the gap, 0.5 mm included, and the gap was never taken back. The cap shrinks with h, so the finer the step the nearer the
+  origin this begins: the share's size was tested where the gap's belonged. The 1 km case at 8 substeps is the band
+  itself: there the share is the whole gap (the cap, 6 mm a substep, does not bind), and 0.37 mm is under 4 eps x 1,000 m,
+  0.48 mm (7.8 units of the last place, 6.1e-5 m each), so it reads as rounding.
+- **Fix (lane P, 2026-11-30, `kernel/src/joints.rs` `project_to` and `widest_lock_to` only):** the stage that closes old
+  gaps decides on its first iterate from each lock's whole gap (`widest_lock_to` with `whole`), read against the same
+  resolution band, and steps such a path to its leave target, its share; its later iterates read the gap to the target as
+  before, so a path stepped once stops there. A step the poses cannot make (a share under a unit of the last place) moves
+  nothing and gives nothing, and the path stops at the fixed point (KB-PHYS-LOCKSTALL1). No threshold changed. With
+  joint_share 1 (the default) and the cap not binding the target is 0 and both reads are the same number, so only a path
+  whose capped share reads under the band while its gap does not, or a jointShare under 1, steps where it did not. Gaps,
+  base against fix (the `tailed` rows sampled every 4 ms):
+
+  | scene | base | fix |
+  |---|---|---|
+  | pair from x = 6 m for 12 ms, 1/(60 x 16,384) s | 6.2e-6 m | 6.2e-6 m, the same bits |
+  | the same, 1/(60 x 32,768) s | 2.19 mm | 5.5e-6 m |
+  | the same, 1/(60 x 65,536) s | 2.95 mm | 6.4e-6 m |
+  | `tailed`, 1/(60 x 32,768) s, to the strike (x = 9.7 m) | 3.5 mm | at most 5.4e-6 m |
+  | `tailed`, 1/(60 x 65,536) s, to the strike | 6.6 mm | at most 4.1e-6 m (5.0e-6 m after it) |
+  | `tailed` 1 km out, 8 substeps, at 16.7 ms | 0.37 mm | 0.37 mm, the same bits |
+  | `tailed` 1 km out, 1/(60 x 4,096) s, to the strike | 4.0 mm, 13 mm after it | 0.16 to 0.50 mm, at most 0.46 mm after it |
+  | `tailed` 1 km out, 1/(60 x 32,768) s | 4.6 mm, then 0.16 m | 0.25 to 0.66 mm |
+
+  1 km out the gap now holds at the band (4 eps |x|, 0.48 mm) at every step length; under it a gap reads as rounding, and
+  a pose there moves in 6.1e-5 m units. The remedy for that band is the floating origin (`PhysicsOptions.recenter`,
+  `physics.shiftOrigin`, KB-PHYS-POSEROUND1; docs/limits.md, floating origin), with which the joint holds within 1e-6 m.
+- **Tried and ruled out:** reading the gap in a body relative frame (the centres' difference first, exact by Sterbenz's
+  lemma for bodies within a factor of two of each other, then the arms) sharpens the read from units of the last place of
+  |x| to units of the arm, but a pose still moves only in units of the last place of |x|, so the band stays for the moves
+  (KB-PHYS-LOCKGRIDSLOW1's 29 m grid chased rounding without it), and the stage would still have tested the capped share;
+  it also changes `joint_view`, which every joint row reads, outside the projection. Lowering LOCK_CLOSED or the band is a
+  changed tolerance and was not tried. Compensated summation of the moves (Kahan 1965) was refused for KB-PHYS-POSEROUND1.
+- **Sources** (checked against the publishers' records 2026-11-30, papers only, no engine's code):
+  - Baumgarte, J., "Stabilization of constraints and integrals of motion in dynamical systems", Computer Methods in
+    Applied Mechanics and Engineering 1(1), 1-16, 1972, https://doi.org/10.1016/0045-7825(72)90018-7 (the constraint
+    error is fed back into the accelerations with a gain, so a share of the error closes each step: the error decides,
+    the share sets the rate).
+  - Cline, M. B. and Pai, D. K., "Post-stabilization for rigid body simulation with contact and constraints", IEEE
+    International Conference on Robotics and Automation (ICRA) 2003, vol. 3, pp. 3744 onward, ISBN 0-7803-7736-2,
+    record at https://www.sciweavers.org/node/140256, thesis version "Rigid body simulation with contact and
+    constraints", University of British Columbia 2002, https://open.library.ubc.ca/collections/831/items/1.0051676
+    (the drift is projected out after the step, at the pose reached, on the whole constraint error; the paper compares it
+    with Baumgarte stabilization).
+  - Macklin, M., Muller, M. and Chentanez, N., "XPBD: position-based simulation of compliant constrained dynamics",
+    Motion in Games (MIG) 2016, pp. 49-54, https://doi.org/10.1145/2994258.2994272.
+  - Macklin, M., Storey, K., Lu, M., Terdiman, P., Chentanez, N., Jeschke, S. and Muller, M., "Small steps in physics
+    simulation", ACM SIGGRAPH / Eurographics Symposium on Computer Animation (SCA) 2019,
+    https://doi.org/10.1145/3309486.3340247 (many short substeps, each correcting the position error, which is what lets
+    the step shrink).
+  - Muller, M., Macklin, M., Chentanez, N., Jeschke, S. and Kim, T.-Y., "Detailed rigid body simulation with extended
+    position based dynamics", SCA 2020, Computer Graphics Forum 39(8), 101-112, https://doi.org/10.1111/cgf.14105
+    (joint corrections on the positional error each substep).
+  - Goldberg, D., "What every computer scientist should know about floating-point arithmetic", ACM Computing Surveys
+    23(1), 5-48, 1991, https://doi.org/10.1145/103162.103163 (rounding error, units of the last place).
+  - Higham, N. J., "Accuracy and stability of numerical algorithms", 2nd edition, SIAM 2002,
+    https://doi.org/10.1137/1.9780898718027, sections 2.1 to 2.4 (units of the last place, Sterbenz's lemma).
+- **Bits:** the native replay (`kernel/tests/replay.rs`) and the Wasm goldens hold, as no lock in the replay scene has a
+  capped share under the band; `replay-hash.json` moves only `kernelSource`. The ragdoll figures' bone hashes (plan6
+  harness, speeds 1 and 1.5, seed 1, frozen copies of the base and the fix) are the same for all seven figures, so the
+  63-cell floor needs no new table.
+- **Regression:** `packages/physics/kernel/tests/strike.rs` `a_fast_ball_joint_far_from_the_origin_holds_closed_at_fine_steps`
+  (the pair from x = 6 m for 12 ms at 1/(60 x 32,768) and 1/(60 x 65,536) s within 2e-5 m; on the base kernel it opens
+  2.19 mm and fails).
 
 ### Fixed 2026-11-29: a tree's first walk of a step could pass the tree by on the stamp its own last walk left (KB-PHYS-MBSTAMP1, physics kernel, multibody)
 

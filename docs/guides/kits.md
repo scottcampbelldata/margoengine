@@ -156,9 +156,24 @@ shadows 593 B (as in the web row), post 386 B (no light rim on a transparent can
 approved changes and bug fixes through multi-draw, c04ed9040d) and bvh 345 B (the posed raycasts above). The other
 packages together fell by 2,657 B, most of it text, environment and controls.
 
+The game row rose again from 399,110 B on 2026-11-30, after it passed the 3 percent check (416,023 B, 4.2 percent).
+Taking one package at a time back to its build at f1ed195fc2 (2026-11-27) gives 16,961 B against the 16,913 B
+measured: sky 5,856 B (the measured night and twilight sky on a lit dome, ff56af6064, b519b1645b, 6d93d33e21,
+d642d7f53a and b367ac4ab5; 'auto' intensity following twilight, ba6ef71608; one sky light at every turbidity,
+b9d0a8689b; the fog haze's own aerosol light, fafdf64385), animator 4,864 B (IK that obeys a fitted body's anatomy,
+c17577b174 and 68f7e4f1b5; root motion from the bone the walk moves, ecfb38746c; biped stepping, a20b94c768), vfx 3,033 B
+(flame feet at the measured wavelength and per-pixel shutter time, 8285e40f13, 8b0dea0184 and 66d0c3f23c; smoke puffs
+over the billow sizes, df711e872b and f986ac9402; spoil clods and rubble, 581af5e2e7 and 5be96f29d6), animation 1,456 B
+(skinning about optimized centres of rotation, 03ce94e31b; sparse morph deltas on the GPU, fad1bba287), gltf 976 B
+(scene environment lighting without `lighting.add`, 91c62a7966; loads attaching in call order, eb7aadfd42; glTF
+extras for clipping and strokes, ee25097126), materials 906 B (skin and eye, 0053ff4a16 and 49619c741d; macroVariation,
+f73018431a), clustered 654 B (`intensityScale`, aad87a31dc; snow under lamps, 6269da79db; the sphere light's cap,
+71a26fc87a), tonemap 217 B, shadows 116 B and core 42 B. Environment fell by 1,044 B (lighting no longer ships
+ImageBackground's shader, 993b014c8a) and post by 115 B.
+
 | Kit | For | Everything in it, at startup |
 | --- | --- | --- |
-| `margoengine/game` | Games | 399,110 B |
+| `margoengine/game` | Games | 416,023 B |
 | `margoengine/viz` | Visualization | 284,907 B |
 | `margoengine/web` | Web scenes | 106,118 B |
 

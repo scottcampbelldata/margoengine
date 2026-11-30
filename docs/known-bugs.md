@@ -6,6 +6,29 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: `catalog:build` restated a copied sentence in site/llms-full.txt that is no package count (KB-PT-LLMSCOPY1, scripts)
+
+- **Repro:** on main fafdf64385, `node scripts/support/public-truth.mjs` failed ("site/llms-full.txt: states 35
+  packages, the catalog has 109"), and `npm run build:packages` (which runs the catalog build) rewrote that line to "all
+  109 packages the scene loads", so llms-full.txt no longer matched docs/known-bugs.md, which it copies.
+- **Cause:** `COUNT_FILES` listed site/llms.txt and site/llms-full.txt, generated copies of README.md, docs/ and api/.
+  The count phrases matched a known-bugs sentence copied there ("all 35 packages the scene loads"), which counts a
+  scene's packages, not the engine's.
+- **Fix:** the llms files leave `COUNT_FILES`; their counts are the sources' (README.md is checked), and
+  `catalog:build` regenerates them from the restated sources (scripts/build-llms.mjs `generate`), so they cannot
+  differ. Regression: tests/public-truth.test.js (no llms file in `packageCountFiles`, and the catalog build regenerates
+  them).
+
+### Fixed 2026-11-30: margoengine/game was 4.2 percent over its stated size (KB-FILM-MAIN1, docs)
+
+- **Repro:** `node --test tests/umbrella.test.js` after `npm run build:packages` on main fafdf64385: "margoengine/game:
+  416023 B, docs/guides/kits.md says 399110 B" (3 percent allowed). main's CI had not reached the test (its root
+  tests hung in packages/biomes/tests/view-attach-abort.test.js).
+- **Cause:** member growth since f1ed195fc2, measured one package at a time against that build: sky 5,856 B, animator
+  4,864 B, vfx 3,033 B, animation 1,456 B, gltf 976 B and smaller rows, listed by commit in
+  [guides/kits.md](guides/kits.md).
+- **Fix:** kits.md states 416,023 B and names the growth. Regression: tests/umbrella.test.js.
+
 ### Fixed 2026-11-30: biomes threw plain errors with no help link, and two messages were missing from the errors page (KB-ERR-BIOMES2, biomes, errors)
 
 - **Repro:** `node --test tests/errors-page.test.js` on main d88f7dece0 failed twice: packages/biomes/src/horizon.ts

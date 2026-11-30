@@ -98,6 +98,10 @@ test('restating sets every package count to the catalog, and leaves partial coun
   assert.equal(restated['d.md'], '1,105 packages, 312 entries');
   const read = packageCountFiles(fileURLToPath(new URL('..', import.meta.url)));
   assert.ok(read.includes('site/whitepaper/engine.html') && read.includes('docs/releasing.md'), read.join(', '));
+  // KB-PT-LLMSCOPY1: the llms files are generated copies of README.md and docs/, so restating them alone rewrote a
+  // copied sentence that is no count ("all 35 packages the scene loads") and left them unlike their sources.
+  assert.ok(!read.some((path) => path.startsWith('site/llms')), read.join(', '));
+  assert.match(readFileSync(new URL('../scripts/build-catalog.js', import.meta.url), 'utf8'), /generateLlms\(\)/);
 });
 
 // Bug 63 (audit E-09) and E-07: the white paper said nothing in the engine needs 'unsafe-eval' although the optional
