@@ -446,3 +446,71 @@ fn a_cylinder_part_weighs_what_a_cylinder_collider_weighs() {
     let center = w.v(LOCAL_CENTER_X, two as usize);
     assert!(center.x > 0.0 && center.y > 0.0, "{center:?}");
 }
+
+/// A cylinder or a cone rolled down a slope `theta` on its side: the deepest the surface goes into the slope from step 30 to
+/// step 180, and the acceleration along it over the last two seconds.
+fn roll(kind: u32, theta: f32) -> (f32, f32) {
+    let mut w = World::new(4, 4).unwrap();
+    let ground = w.add_body(FIXED).unwrap();
+    let tilt = Q::from_rotation_vector(v3(theta, 0.0, 0.0));
+    w.add_collider(ground, SHAPE_BOX, [10.0, 0.5, 60.0], [0.0; 3], [tilt.x, tilt.y, tilt.z, tilt.w], 0.0).unwrap();
+    let (n, down) = (tilt.rotate(v3(0.0, 1.0, 0.0)), tilt.rotate(v3(0.0, 0.0, -1.0)));
+    let down = if down.y < 0.0 { down } else { down.scale(-1.0) };
+    let body = w.add_body(DYNAMIC).unwrap();
+    // The cylinder's axis along X, square to the fall line; the cone's side line along the slope's X, its apex at -X.
+    let r = 0.5;
+    let start = n.scale(0.5 + r).sub(down.scale(50.0));
+    let (rotation, rest) = if kind == SHAPE_CYLINDER {
+        (ON_SIDE, r)
+    } else {
+        // Lying on its side line, as in `cylinders_and_cones_come_to_rest_where_their_shape_says`; a cone rolls round its apex.
+        let lean = Q::from_rotation_vector(v3(0.0, 0.0, HALF_PI + atan2(0.5, 2.0)));
+        ([lean.x, lean.y, lean.z, lean.w], -lean.rotate(v3(0.0, 1.0, 0.0)).y)
+    };
+    w.add_collider(body, kind, [r, 1.0, 0.0], [0.0; 3], rotation, 1.0).unwrap();
+    let start = if kind == SHAPE_CYLINDER { start } else { n.scale(0.5 + rest).sub(down.scale(50.0)) };
+    w.set_pose(body, start, Q::IDENTITY, false);
+    w.set_u(FLAGS, body as usize, w.flags(body as usize) & !CAN_SLEEP);
+    let at = body as usize;
+    // The lowest point of the shape against the slope's surface: support of the turned shape along -n.
+    let depth = |w: &World| {
+        let (p, q) = (w.v(POSITION_X, at), w.q(ROTATION_X, at));
+        let c = q.mul(Q { x: rotation[0], y: rotation[1], z: rotation[2], w: rotation[3] });
+        let axis = c.rotate(v3(0.0, 1.0, 0.0));
+        // Support of a cylinder (or a cone) along -n: the end (or base) circles' lowest points.
+        let side = n.sub(axis.scale(n.dot(axis)));
+        let side = side.scale(1.0 / sqrt(side.dot(side)));
+        let low = if kind == SHAPE_CYLINDER {
+            [p.add(axis.scale(1.0)).sub(side.scale(r)), p.sub(axis.scale(1.0)).sub(side.scale(r))]
+        } else {
+            [p.add(axis.scale(1.0)), p.sub(axis.scale(1.0)).sub(side.scale(r))]
+        };
+        low.iter().map(|q| q.dot(n) - 0.5).fold(f32::MAX, f32::min)
+    };
+    for _ in 0..30 {
+        w.step(DT);
+    }
+    let before = w.v(LINEAR_X, at).dot(down);
+    let mut deepest = 0.0f32;
+    for _ in 0..150 {
+        w.step(DT);
+        deepest = deepest.min(depth(&w));
+    }
+    (deepest, (w.v(LINEAR_X, at).dot(down) - before) / (150.0 * DT))
+}
+
+#[test]
+fn a_cylinder_rolling_down_a_slope_rides_on_it() {
+    // A point on a round side meets the slope where the side's circle reaches along the normal, whatever the body has turned:
+    // turned with the body, the point rose r (1 - cos) of each substep's turn off the slope, and the gap read that much too
+    // wide, so a rolling cylinder sank 0.77 mm into a 0.1 rad slope where it rests 0.23 mm in, and rolled 8e-4 fast. Rolling,
+    // it keeps the depth it rests at on a level floor, to a fortieth of it, and rolls at (2/3) g sin(theta). (A cone rolls
+    // round its apex, and the load it moves onto its base as it spins sinks the base: the depth is not a rest depth there.)
+    let (rest, _) = roll(SHAPE_CYLINDER, 1e-6);
+    for theta in [0.1f32, PI / 6.0] {
+        let (deepest, acceleration) = roll(SHAPE_CYLINDER, theta);
+        let exact = (2.0 / 3.0) * 9.81 * (theta as f64).sin() as f32;
+        assert!(deepest > rest * 1.025, "the cylinder sank to {deepest} m on the {theta} rad slope, resting at {rest} m");
+        assert!((acceleration / exact - 1.0).abs() < 2e-4, "the cylinder rolls at {acceleration}, not {exact}");
+    }
+}

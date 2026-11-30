@@ -40,6 +40,7 @@ use crate::integrate::apply_inverse_inertia;
 use crate::joints::HELD_BODIES;
 use crate::layout::*;
 use crate::math::*;
+use crate::revolve::PARALLEL;
 use crate::world::World;
 
 /// 2 pi as the nearest f32.
@@ -730,11 +731,11 @@ impl World {
             let at = row * MANIFOLD + k;
             let (anchor_a, anchor_b) = (self.v(CONTACT_ANCHOR_A_X, at), self.v(CONTACT_ANCHOR_B_X, at));
             let on_a = match round_a {
-                Some(core) => center_a.add(rotation_a.rotate(core.nearest(anchor_a))).add(normal.scale(core.radius)),
+                Some(core) => core.on_surface(center_a, anchor_a, rotation_a, normal),
                 None => center_a.add(rotation_a.rotate(anchor_a)),
             };
             let on_b = match round_b {
-                Some(core) => center_b.add(rotation_b.rotate(core.nearest(anchor_b))).sub(normal.scale(core.radius)),
+                Some(core) => core.on_surface(center_b, anchor_b, rotation_b, normal.scale(-1.0)),
                 None => center_b.add(rotation_b.rotate(anchor_b)),
             };
             *gap = on_b.sub(on_a).dot(normal) - surface_normal * h * (turn as f32);
@@ -1048,17 +1049,17 @@ impl World {
             // A ball or a capsule touches where its core's nearest point plus its radius along the normal is, as the normal
             // rows read it, not at a point fixed in it: a point fixed in a rolling ball rolls up off the floor over the step, and
             // its move would be a slide no contact made (a capsule rolling across two meshes ended 2 mm off where it ends
-            // on one, `next-mesh-seam.test.js`).
+            // on one, `next-mesh-seam.test.js`). A cylinder's or a cone's round side touches the same way (`RoundCore::on_surface`).
             let (round_a, round_b) = (self.round_core(self.uu(PAIR_A, row) as usize), self.round_core(self.uu(PAIR_B, row) as usize));
             for k in 0..self.uu(PAIR_CONTACTS, row) as usize {
                 let at = row * MANIFOLD + k;
                 let (anchor_a, anchor_b) = (self.v(CONTACT_ANCHOR_A_X, at), self.v(CONTACT_ANCHOR_B_X, at));
                 let arm_a = match round_a {
-                    Some(core) => rotation_a.rotate(core.nearest(anchor_a)).add(normal.scale(core.radius)),
+                    Some(core) => core.arm(anchor_a, rotation_a, normal),
                     None => rotation_a.rotate(anchor_a),
                 };
                 let arm_b = match round_b {
-                    Some(core) => rotation_b.rotate(core.nearest(anchor_b)).sub(normal.scale(core.radius)),
+                    Some(core) => core.arm(anchor_b, rotation_b, normal.scale(-1.0)),
                     None => rotation_b.rotate(anchor_b),
                 };
                 let moved_a = linear_a.scale(h).add(chord(turn_a, arm_a));
@@ -1454,21 +1455,27 @@ impl World {
     }
 
     /// A ball's or a capsule's core in its body's frame, from the centre of mass: the segment from `middle - half` to
-    /// `middle + half` (a point for a ball), and the radius around it. None for any other shape.
+    /// `middle + half` (a point for a ball), and the radius around it. For a cylinder or a cone, its axis: `middle` a point
+    /// on it and `half` its unit direction (`revolved`). None for any other shape.
     pub(crate) fn round_core(&self, collider: usize) -> Option<RoundCore> {
         let shape = self.uu(COLLIDER_SHAPE, collider);
-        if shape != SHAPE_BALL && shape != SHAPE_CAPSULE {
+        let revolved = shape == SHAPE_CYLINDER || shape == SHAPE_CONE;
+        if shape != SHAPE_BALL && shape != SHAPE_CAPSULE && !revolved {
             return None;
         }
         let body = self.uu(COLLIDER_BODY, collider) as usize;
         let middle = self.v(COLLIDER_X, collider).sub(self.v(LOCAL_CENTER_X, body));
+        if revolved {
+            let axis = self.q(COLLIDER_ROTATION_X, collider).rotate(v3(0.0, 1.0, 0.0));
+            return Some(RoundCore { middle, half: axis, radius: 0.0, revolved: true });
+        }
         let half = if shape == SHAPE_CAPSULE {
             self.q(COLLIDER_ROTATION_X, collider).rotate(v3(0.0, self.s(COLLIDER_B, collider), 0.0))
         } else {
             v3(0.0, 0.0, 0.0)
         };
         // A skin is part of the radius: the surface the contact is solved against is a skin further out.
-        Some(RoundCore { middle, half, radius: self.s(COLLIDER_A, collider) + self.s(COLLIDER_SKIN, collider) })
+        Some(RoundCore { middle, half, radius: self.s(COLLIDER_A, collider) + self.s(COLLIDER_SKIN, collider), revolved: false })
     }
 
     /// Gravity's acceleration of b against a: none on a body the solve does not move.
@@ -1567,12 +1574,14 @@ impl Shifts {
     }
 }
 
-/// A round shape's core: a segment in its body's frame and the radius around it.
+/// A round shape's core: a segment in its body's frame and the radius around it; or a cylinder's or a cone's axis
+/// (`revolved`), a point on it and its unit direction.
 #[derive(Clone, Copy)]
 pub(crate) struct RoundCore {
     pub(crate) middle: V3,
     pub(crate) half: V3,
     pub(crate) radius: f32,
+    pub(crate) revolved: bool,
 }
 
 impl RoundCore {
@@ -1586,6 +1595,57 @@ impl RoundCore {
         let t = point.sub(self.middle).dot(self.half) / length;
         let t = if t < -1.0 { -1.0 } else if t > 1.0 { 1.0 } else { t };
         self.middle.add(self.half.scale(t))
+    }
+
+    /// Where a contact's anchor on this shape touches with the body turned to `rotation`, from `base` (the body's centre of
+    /// mass in the world), on the side facing `toward` (the pair's normal for A, its reverse for B). A ball or a capsule
+    /// touches at its core's point nearest the anchor plus its radius along `toward`. A point on a cylinder's or a cone's
+    /// round side (or on a cap's rim, touching alone) lies on the circle about the axis at the anchor's height, and touches
+    /// where that circle reaches farthest along `toward`: the anchor's point on the axis turned, plus the anchor's distance
+    /// from the axis along `toward` taken square to the axis. A point fixed in the side rose r (1 - cos) of each substep's
+    /// turn off what it rolled on, so the gap read that too wide and a rolling cylinder sank (0.77 mm on a 0.1 rad slope,
+    /// where it rests 0.23 mm in). A cap's points (`toward` within the narrow phase's `PARALLEL` of the axis, where it clips
+    /// a cap disk) and points on the axis are fixed in the body and turn with it. The sums keep the order the ball's had,
+    /// base then core point then radius, so a ball's or a capsule's gap rounds as before.
+    #[inline(always)]
+    pub(crate) fn on_surface(&self, base: V3, anchor: V3, rotation: Q, toward: V3) -> V3 {
+        if !self.revolved {
+            return base.add(rotation.rotate(self.nearest(anchor))).add(toward.scale(self.radius));
+        }
+        match self.round_side(anchor, rotation, toward) {
+            Some((axis_point, out)) => base.add(rotation.rotate(axis_point)).add(out),
+            None => base.add(rotation.rotate(anchor)),
+        }
+    }
+
+    /// `on_surface` from the centre of mass: the contact's arm.
+    #[inline(always)]
+    pub(crate) fn arm(&self, anchor: V3, rotation: Q, toward: V3) -> V3 {
+        if !self.revolved {
+            return rotation.rotate(self.nearest(anchor)).add(toward.scale(self.radius));
+        }
+        match self.round_side(anchor, rotation, toward) {
+            Some((axis_point, out)) => rotation.rotate(axis_point).add(out),
+            None => rotation.rotate(anchor),
+        }
+    }
+
+    /// For an anchor on a cylinder's or a cone's round side: its point on the axis (body frame) and, in the world, its
+    /// distance from the axis along `toward` square to the axis. None on a cap or on the axis.
+    #[inline(always)]
+    fn round_side(&self, anchor: V3, rotation: Q, toward: V3) -> Option<(V3, V3)> {
+        let axis = rotation.rotate(self.half);
+        let along = toward.dot(axis);
+        let from = anchor.sub(self.middle);
+        let height = from.dot(self.half);
+        let out = from.sub(self.half.scale(height));
+        let reach = sqrt(out.dot(out));
+        let side = toward.sub(axis.scale(along));
+        let width = sqrt(side.dot(side));
+        if along >= PARALLEL || along <= -PARALLEL || reach == 0.0 || width == 0.0 {
+            return None;
+        }
+        Some((self.middle.add(self.half.scale(height)), side.scale(reach / width)))
     }
 }
 

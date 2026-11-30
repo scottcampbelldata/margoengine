@@ -363,7 +363,8 @@ impl World {
             laters[i] = self.uu(PAIR_FLAGS, row) & PAIR_STRIKE_LATER != 0;
             surfaces[i] = self.v(PAIR_SURFACE_X, row).dot(self.v(PAIR_NORMAL_X, row));
             // The gap from where the bodies are now. A ball or a capsule meets the other surface at its core plus its radius
-            // along the normal, wherever it has turned to; a point fixed in it would rise off the floor as it rolls.
+            // along the normal, wherever it has turned to, and a cylinder's or a cone's round side where its circle reaches
+            // along it (`RoundCore::on_surface`); a point fixed in it would rise off the floor as it rolls.
             let (center_a, center_b) = (self.pose_center(a), self.pose_center(b));
             let (rotation_a, rotation_b) = (self.pose_rotation(a), self.pose_rotation(b));
             let pair_normal = self.v(PAIR_NORMAL_X, row);
@@ -372,11 +373,11 @@ impl World {
                 let at = row * MANIFOLD + k;
                 let (anchor_a, anchor_b) = (self.v(CONTACT_ANCHOR_A_X, at), self.v(CONTACT_ANCHOR_B_X, at));
                 let on_a = match round_a {
-                    Some(core) => center_a.add(rotation_a.rotate(core.nearest(anchor_a))).add(pair_normal.scale(core.radius)),
+                    Some(core) => core.on_surface(center_a, anchor_a, rotation_a, pair_normal),
                     None => center_a.add(rotation_a.rotate(anchor_a)),
                 };
                 let on_b = match round_b {
-                    Some(core) => center_b.add(rotation_b.rotate(core.nearest(anchor_b))).sub(pair_normal.scale(core.radius)),
+                    Some(core) => core.on_surface(center_b, anchor_b, rotation_b, pair_normal.scale(-1.0)),
                     None => center_b.add(rotation_b.rotate(anchor_b)),
                 };
                 // A moving surface has come on by what it made since the step began: the gap closes by that, and the speed counts it.
