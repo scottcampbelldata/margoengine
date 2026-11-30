@@ -42,7 +42,10 @@ try {
   );
   const h = await page.evaluate(() => window.check.hull());
   assert.deepEqual(h.errors, []);
-  assert.ok(h.flames >= 30 && h.dark >= 200, `a burning hull draws flames and dark smoke: ${JSON.stringify(h)}`);
+  // The dark floor keeps the margin it had (200 of 331 dark pixels, 0.6) on the picture of eddy-sized puffs
+  // (KB-VFX-SMOKEROD1, 7463836841): its parent drew each port's smoke as smooth puffs the column's full width, 331 dark
+  // pixels; puffs half that width, with clear air between them, draw 186 (KB-VFX-SMOKEGPU1, both judged on frames).
+  assert.ok(h.flames >= 30 && h.dark >= 112, `a burning hull draws flames and dark smoke: ${JSON.stringify(h)}`);
   console.log(
     `ok gunfire hull: ${h.flames} flame pixels, ${h.dark} dark smoke pixels above, ${(h.heat / 1e6).toFixed(1)} MW`,
   );

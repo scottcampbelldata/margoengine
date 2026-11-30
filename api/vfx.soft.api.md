@@ -204,7 +204,7 @@ interface VFXMeshParticles {
 interface VFXNode {
     op: 'const' | 'attribute' | 'add' | 'mul' | 'sub' | 'mix' | 'min' | 'max' | 'scale' | 'normalize' | 'length' | 'force' | 'drag';
     inputs?: readonly number[];
-    value?: number | readonly [number, number, number] | 'position' | 'velocity' | 'size' | 'color' | 'life' | 'age';
+    value?: number | readonly [number, number, number] | 'position' | 'velocity' | 'size' | 'color' | 'life' | 'age' | 'random';
 }
 
 interface VFXNodes {

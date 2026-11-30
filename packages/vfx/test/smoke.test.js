@@ -578,6 +578,12 @@ test('a ceiling stops the column at the roof and spreads it there (Alpert 1972)'
     speed.every((v) => v === 1),
     'the speed curve holds still from the roof on, so it pulls no puff down',
   );
+  // KB-VFX-SMOKEGPU1: the rise follows the column's only up to the roof; held on, follow pulled every settled puff
+  // toward the speed it met the roof with, against the roof and out of the layer. In the layer a puff churns at the
+  // ceiling jet's turbulence (its speed over the source's), not the plume's.
+  const { follow, turbulence } = o.overLife;
+  assert.deepEqual([follow[0], ...new Set(follow.slice(1))], [4, 0], 'follow stops at the roof');
+  near(turbulence[1], ceilingJetSpeed(2e5 / 0.7, 2.2) / smoke.effect.options.velocity[1], 1e-6, 'the jet churns the layer');
   const [box] = o.obstacles;
   near(box.center[1] - box.halfSize[1], 3.2, 1e-9, 'the roof box starts at the ceiling');
   assert.equal(o.bounce, 0);
@@ -638,7 +644,7 @@ test('a gallery turns the layer along its two walls and keeps it between them (D
   near(o.emissionExtent[0], 0.2, 1e-12, 'along the gallery');
   near(o.emissionExtent[2], 0.2, 1e-12, 'and across it');
   near(o.emissionExtent[0] * Math.max(...o.overLife.size), layer / 2, 1e-12, 'half the layer at the roof');
-  const at = (x, z) =>
+  const at = (x, z, random = 0.5) =>
       evaluateNodes(o.nodes.graph, {
         position: [x, 3.2 - layer, z],
         velocity: [0, 0, 0],
@@ -646,13 +652,20 @@ test('a gallery turns the layer along its two walls and keeps it between them (D
         color: [1, 1, 1],
         life: 30,
         age: 30,
+        random,
       }),
     // The jet leaves along the gallery at the speed it has where it meets the walls, half the 3.2 m width out.
     push = 4 * ceilingJetSpeed(2e5 / 0.7, 2.2, 1.6),
     off = at(7, -1);
   near(Math.hypot(off[0], off[2]), push, 1e-9, 'the jet speed times the drag');
+  // A puff whose own number is 1/2 leaves by its offset alone.
   near(off[2] / off[0], (0.35 * 1) / 3, 1e-9, 'mostly along the gallery');
   assert.ok(at(1, -2)[0] < 0, 'and the other way on the other side');
+  // KB-VFX-SMOKEGPU1: the side is the puff's own, reaching the gallery's width (3.2 m) each way past its offset, so a
+  // meander that leans the column a metre one way does not send every puff of those seconds that way.
+  assert.ok(o.nodes.graph.some((n) => n.op === 'attribute' && n.value === 'random'), 'reads its own number');
+  assert.ok(at(5, -1, 0.2)[0] < 0 && at(3, -1, 0.8)[0] > 0, 'a puff a metre off the axis leaves by its own side');
+  near(at(4 + 3.2 * 0.6, -1, 0.2)[0], 0, 1e-9, 'its own side reaches the gallery width: (0.2 - 1/2) x 2 x 3.2 m');
   // The walls are read each frame; a narrow gallery caps the puffs.
   smoke.options.gallery = { axis: 'z', walls: [3.6, 4.5] };
   h.frame();

@@ -22,10 +22,12 @@ export interface VFXOverLife {
    * Per second, 0..1000: the velocity's component along the birth velocity relaxes toward the speed curve's (birth
    * velocity x `speed(age)`) at this rate, so forces and noise along the launch leave a bounded wobble about the curve
    * instead of adding up over the life; across the launch they act freely (wind, drag). For a rising smoke puff it keeps
-   * the curl churn from walking it hundreds of metres above or below the plume's rise (KB-VFX-SMOKEROD1). Needs
-   * `speed`. Read at attach. Default 0 (off).
+   * the curl churn from walking it hundreds of metres above or below the plume's rise (KB-VFX-SMOKEROD1). A curve of
+   * 2..32 samples over life sets the rate by age, so it can stop where other forces take the particle over: under a
+   * roof the smoke layer's own drag and buoyancy hold a puff, and a rate held on would pull it on toward the speed it
+   * reached the roof with (KB-VFX-SMOKEGPU1). Needs `speed`. Read at attach. Default 0 (off).
    */
-  follow?: number;
+  follow?: number | readonly number[];
   /**
    * Multiplier of the curl churn (`VFXOptions.turbulence`) over life, 2..32 samples, each 0..1000: a churn that follows
    * the flow it rides on, such as a plume's turbulence, which is a share of its rise speed and so falls as the puff
@@ -78,7 +80,7 @@ const once = (code: string, from: string, to: string): string => {
   return code.replace(from, to);
 };
 /** The curves uniform at `binding` and the piecewise-linear sample of a channel at normalized life t. */
-const curves = (binding: number) => `struct OverLife {counts:vec4u,more:vec4u,values:array<vec4f,48>}
+const curves = (binding: number) => `struct OverLife {counts:vec4u,more:vec4u,values:array<vec4f,56>}
 @group(0) @binding(${binding}) var<uniform> lifeCurves:OverLife;
 fn lifeWarp()->f32 {let w=bitcast<f32>(lifeCurves.more.w);return select(1.0,w,w>0.0);}
 fn lifeValue(channel:u32,t:f32)->f32 {
@@ -92,8 +94,8 @@ ${curves(27)}`;
 /** A WGSL float literal of a finite number. */
 const wgslFloat = (n: number): string => (Number.isInteger(n) ? n.toFixed(1) : String(n));
 /** With `expand` each slot keeps two vec4s: its birth velocity and size, then its birth offset from the emitter. */
-/** The six curves in the uniform's channel order. */
-const CHANNELS = ['spin', 'speed', 'size', 'velocityLimit', 'turbulence', 'frequency'] as const;
+/** The seven curves in the uniform's channel order. */
+const CHANNELS = ['spin', 'speed', 'size', 'velocityLimit', 'turbulence', 'frequency', 'follow'] as const;
 const BIRTH = 'lifeBirth[i]',
   BIRTH_EXPAND = 'lifeBirth[2u*i]';
 /**
@@ -124,9 +126,10 @@ export const overLife: VFXExtension<VFXOverLife> = {
     if (value.spacing !== undefined && (typeof value.spacing !== 'number' || !(value.spacing >= 1 && value.spacing <= 8)))
       throw new RangeError('VFX overLife spacing must be 1..8; pass 2 to crowd the samples toward birth');
     if (value.follow !== undefined) {
-      if (typeof value.follow !== 'number' || !(value.follow >= 0 && value.follow <= 1000))
-        throw new RangeError('VFX overLife follow must be 0..1000 per second');
-      if (value.follow > 0 && !value.speed)
+      if (typeof value.follow === 'number' ? !(value.follow >= 0 && value.follow <= 1000) : !Array.isArray(value.follow))
+        throw new RangeError('VFX overLife follow must be 0..1000 per second, or a curve of such rates');
+      const rates: readonly number[] = typeof value.follow === 'number' ? [value.follow] : value.follow;
+      if (rates.some((r) => r > 0) && !value.speed)
         throw new TypeError('VFX overLife follow needs a speed curve; pass {speed, follow}');
     }
     for (const key of CHANNELS) {
@@ -134,7 +137,7 @@ export const overLife: VFXExtension<VFXOverLife> = {
       if (v === undefined) continue;
       const min = key === 'spin' ? -1000 : 0,
         max = key === 'velocityLimit' ? 1e6 : 1000;
-      const list = key === 'velocityLimit' && typeof v === 'number' ? [v, v] : v;
+      const list = (key === 'velocityLimit' || key === 'follow') && typeof v === 'number' ? [v, v] : v;
       if (!Array.isArray(list) || list.length < 2 || list.length > 32)
         throw new TypeError(`VFX overLife ${key} needs 2..32 samples; pass a sampled curve`);
       if (!list.every((n) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max))
@@ -184,7 +187,7 @@ fn churnAt(age:f32,birth:vec3f,life:f32){churnAge=age;${
 fn curlNoise(`,
       );
     }
-    const follow = value.follow ?? 0,
+    const follow = typeof value.follow === 'number' ? value.follow : value.follow ? 1 : 0,
       expand = value.expand === true,
       at = expand ? BIRTH_EXPAND : BIRTH;
     // The slot's stored life and birth velocity are read once, before this slot stores anything: a kernel that reads a
@@ -232,7 +235,9 @@ fn curlNoise(`,
   var velocity=p.velocitySize.xyz+birth.xyz*(lifeValue(1u,age)-lifeValue(1u,previousAge));${
     follow > 0
       ? `
-  let launch=length(birth.xyz);if(launch>0.0){let along=birth.xyz/launch;velocity-=along*dot(velocity-birth.xyz*lifeValue(1u,age),along)*(1.0-exp(-${wgslFloat(follow)}*dt));}`
+  let launch=length(birth.xyz);if(launch>0.0){let along=birth.xyz/launch;velocity-=along*dot(velocity-birth.xyz*lifeValue(1u,age),along)*(1.0-exp(-${
+        typeof value.follow === 'number' ? wgslFloat(follow) : 'lifeValue(6u,age)'
+      }*dt));}`
       : ''
   }
   let cap=lifeValue(3u,age);let speed=length(velocity);
@@ -253,9 +258,9 @@ fn curlNoise(`,
   create(state, value, owned) {
     const birth = state.device.createBuffer({ size: state.capacity * (value.expand ? 32 : 16), usage: 0x88 });
     owned.push(birth);
-    const buffer = state.device.createBuffer({ size: 800, usage: 0x48 });
+    const buffer = state.device.createBuffer({ size: 928, usage: 0x48 });
     owned.push(buffer);
-    const values = new Float32Array(200),
+    const values = new Float32Array(232),
       counts = new Uint32Array(values.buffer, 0, 8);
     const entry = { binding: SPIN_BINDING, resource: { buffer } };
     state.spin = { code: drawnSpin, entry };

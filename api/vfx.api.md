@@ -206,7 +206,7 @@ export interface VFXMeshParticles {
 export interface VFXNode {
     op: 'const' | 'attribute' | 'add' | 'mul' | 'sub' | 'mix' | 'min' | 'max' | 'scale' | 'normalize' | 'length' | 'force' | 'drag';
     inputs?: readonly number[];
-    value?: number | readonly [number, number, number] | 'position' | 'velocity' | 'size' | 'color' | 'life' | 'age';
+    value?: number | readonly [number, number, number] | 'position' | 'velocity' | 'size' | 'color' | 'life' | 'age' | 'random';
 }
 
 export interface VFXNodeSample {
@@ -216,6 +216,7 @@ export interface VFXNodeSample {
     color: readonly [number, number, number];
     life: number;
     age: number;
+    random?: number;
 }
 
 export interface VFXNodes {
@@ -285,7 +286,7 @@ export interface VFXOverLife {
     size?: readonly number[];
     velocityLimit?: number | readonly number[];
     expand?: boolean;
-    follow?: number;
+    follow?: number | readonly number[];
     turbulence?: readonly number[];
     frequency?: readonly number[];
     spacing?: number;

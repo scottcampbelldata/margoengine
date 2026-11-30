@@ -52,7 +52,8 @@
 // The churn (`turbulence`, curl noise) is an acceleration. Across the column the wind's 0.25 s drag bounds it; along the
 // rise nothing did, so over a minute's life it walked puffs up to 1,000 m above or below the column's rise at the
 // Fauld crater fires' 2.5 m/s^2 (and about 200 m at the default 0.4), standing a white rod four times the plume's
-// height over them. A puff's rise speed now relaxes toward the column's with the same 0.25 s (`overLife.follow`), so
+// height over them. A puff's rise speed now relaxes toward the column's with the same 0.25 s (`overLife.follow`, to the
+// roof under a `ceiling`, where the layer's drag and buoyancy take over), so
 // the churn is a wobble of about turbulence / 4 m/s about the rise: at the plume's centreline the measured turbulence
 // intensity is about 0.3 of the mean rise speed (George, Alpert and Tamanini, "Turbulence measurements in an
 // axisymmetric buoyant plume", Int. J. Heat Mass Transfer 20(11), 1145-1154, 1977,
@@ -194,6 +195,11 @@ const LAYER_STIFFNESS = (STILL_AIR_DRAG * STILL_AIR_DRAG) / 4;
  * wall to wall within a few widths, and run along it.
  */
 const GALLERY_SPREAD = 0.35;
+/**
+ * How far along a gallery a puff's own side reaches, in gallery half widths (two: the gallery's width, past a meander's
+ * sway of about a puff's width), so the share that leaves each way is the column's halves', not where it leans.
+ */
+const GALLERY_SIDE = 2;
 /** Seconds over which the roof's forces come on after a puff arrives. */
 const ARRIVE_RAMP = 0.5;
 /** Samples of the speed and size curves over a puff's life (the most `overLife` takes). */
@@ -558,8 +564,10 @@ interface Roof {
   readonly walls: readonly [Slab, Slab] | undefined;
   /** The jet's direction mask: [1, 0, 1] radial, or mostly along the gallery. */
   readonly spread: [number, number, number];
-  /** Minus the layer's centre over the source. */
+  /** Minus the layer's centre over the source, and half the side reach along a gallery. */
   readonly from: [number, number, number];
+  /** Along a gallery its axis times the side reach ({@link GALLERY_SIDE}); 0 under an open roof. */
+  readonly side: [number, number, number];
   /** Minus the age at which a puff arrives in the layer, seconds. */
   readonly arrive: { op: 'const'; value: number };
   /** The jet's acceleration against the still-air drag, on x and z. */
@@ -569,10 +577,13 @@ interface Roof {
 /**
  * The layer under a roof as node operators after the still-air drag's four: a gate from 0 to 1 as a puff's age passes
  * its arrival, times the jet's push outward from the plume's axis, the drag on the rise speed and the buoyancy that
- * holds the puff at the layer's height.
+ * holds the puff at the layer's height. In a gallery the side a puff leaves by is its own (`random`), as each part of an
+ * impinging column turns away from where the column meets the roof: by its offset from the source's axis alone, a
+ * meander that carried the column a metre to one side sent every puff of those seconds that way, and the layer ran
+ * out one way at a time with gaps of several metres along it (KB-VFX-SMOKEGPU1).
  */
 const layerNodes = (roof: Roof): VFXNodes['graph'] => [
-  // 4..6: the puff from the layer's centre over the source
+  // 4..6: the puff from the layer's centre over the source, less half the side reach along a gallery
   { op: 'attribute', value: 'position' },
   { op: 'const', value: roof.from },
   { op: 'add', inputs: [4, 5] },
@@ -586,22 +597,26 @@ const layerNodes = (roof: Roof): VFXNodes['graph'] => [
   { op: 'max', inputs: [11, 12] },
   { op: 'const', value: 1 },
   { op: 'min', inputs: [13, 14] },
-  // 16..20: outward from the axis, mostly along the gallery between two walls
+  // 16..19: along a gallery, the puff's own side: its offset plus (random - 1/2) of the side reach
+  { op: 'attribute', value: 'random' },
+  { op: 'const', value: roof.side },
+  { op: 'mul', inputs: [16, 17] },
+  { op: 'add', inputs: [6, 18] },
+  // 20..24: outward, mostly along the gallery between two walls
   { op: 'const', value: roof.spread },
-  { op: 'mul', inputs: [6, 16] },
-  { op: 'normalize', inputs: [17] },
+  { op: 'mul', inputs: [19, 20] },
+  { op: 'normalize', inputs: [21] },
   { op: 'const', value: roof.push },
-  { op: 'mul', inputs: [18, 19] },
-  // 21..26: with the drag on the rise speed and the return to the layer
-  { op: 'const', value: [0, -STILL_AIR_DRAG, 0] },
-  { op: 'mul', inputs: [0, 21] },
-  { op: 'add', inputs: [20, 22] },
+  { op: 'mul', inputs: [22, 23] },
+  // 25..29: the drag on the rise speed and the return to the layer, -k (dy + vy drag / k)
+  { op: 'scale', inputs: [0], value: STILL_AIR_DRAG / LAYER_STIFFNESS },
+  { op: 'add', inputs: [6, 25] },
   { op: 'const', value: [0, -LAYER_STIFFNESS, 0] },
-  { op: 'mul', inputs: [6, 24] },
-  { op: 'add', inputs: [23, 25] },
-  // 27, 28: through the gate
-  { op: 'mul', inputs: [26, 15] },
-  { op: 'force', inputs: [27] },
+  { op: 'mul', inputs: [26, 27] },
+  { op: 'add', inputs: [24, 28] },
+  // 30, 31: through the gate
+  { op: 'mul', inputs: [29, 15] },
+  { op: 'force', inputs: [30] },
 ];
 
 /** Where the smoke comes from: a `Fire` of `@margoengine/vfx/fire` (its flames' position and wind). */
@@ -827,6 +842,8 @@ export class Smoke implements EnginePlugin {
   /** The churn's strength over life (the rise speed's share of the source's) and its eddies' frequency (1 / size). */
   private readonly churn: number[] = new Array(SAMPLES).fill(1);
   private readonly eddies: number[] = new Array(SAMPLES).fill(1);
+  /** The rate the rise follows the column's at, per second over life: 0 from the roof on (see `write`). */
+  private readonly follow: number[] = new Array(SAMPLES).fill(STILL_AIR_DRAG);
   /** The life's fade ({@link smokeAlphaCurve}) and the curve drawn: the fade times each age's dilution. */
   private readonly fade: number[];
   private readonly alpha: number[];
@@ -861,6 +878,7 @@ export class Smoke implements EnginePlugin {
             walls: options.gallery === undefined ? undefined : [slab(), slab()],
             spread: [1, 0, 1],
             from: [0, 0, 0],
+            side: [0, 0, 0],
             arrive: { op: 'const', value: 0 },
             push: [0, 0, 0],
           };
@@ -924,7 +942,7 @@ export class Smoke implements EnginePlugin {
         speed: this.speed,
         size: this.size,
         expand: true,
-        follow: STILL_AIR_DRAG,
+        follow: this.follow,
         turbulence: this.churn,
         frequency: this.eddies,
         spacing: smokeSpacing(this.lifetime),
@@ -1078,9 +1096,9 @@ export class Smoke implements EnginePlugin {
     roof.box.center[0] = this.at[0];
     roof.box.center[1] = ceiling + ROOF_HALF;
     roof.box.center[2] = this.at[2];
-    roof.from[0] = -this.at[0];
+    roof.from[0] = -this.at[0] - roof.side[0] / 2;
     roof.from[1] = -(ceiling - layer.radius);
-    roof.from[2] = -this.at[2];
+    roof.from[2] = -this.at[2] - roof.side[2] / 2;
     // The age at which the calm plume has risen to the layer (plumeRise turned round); a fire that is out never does.
     roof.arrive.value = W > 0 ? -(((z0 + layer.rise) ** (4 / 3) - z0 ** (4 / 3)) * 3) / (4 * W) : -3600;
     // The jet's speed a ceiling height out, or where it meets a gallery's walls; against the horizontal drag the push
@@ -1107,7 +1125,11 @@ export class Smoke implements EnginePlugin {
     }
     roof.spread[0] = roof.spread[2] = 1;
     roof.spread[across] = GALLERY_SPREAD;
-    return (walls[1] - walls[0]) / 2;
+    const half = (walls[1] - walls[0]) / 2,
+      along = 2 - across;
+    roof.side[0] = roof.side[1] = roof.side[2] = 0;
+    roof.side[along] = 2 * GALLERY_SIDE * half;
+    return half;
   }
   /** Half the gallery's width, metres; Infinity without one. */
   private halfWidth(): number {
@@ -1172,16 +1194,35 @@ export class Smoke implements EnginePlugin {
       breakup = roof ? Infinity : breakupAge(flux, wind, radius, ambient),
       spacing = smokeSpacing(this.lifetime),
       // Puffs that fill a stretch of column as long as it is wide (see the module notes).
-      fill = 1.5 / (eddy * eddy * eddy);
+      fill = 1.5 / (eddy * eddy * eddy),
+      // In the layer a puff rides the ceiling jet, so it churns at the jet's turbulence, the same 0.24 share of the
+      // jet's speed (Alpert 1972, as the push uses it) as the plume's of its rise: a model choice, the jet's outer
+      // part being a free shear flow like the plume (B. E. Launder and W. Rodi, "The turbulent wall jet: measurements
+      // and modeling", Annu. Rev. Fluid Mech. 15, 429-459, 1983, https://doi.org/10.1146/annurev.fl.15.010183.002241).
+      // The plume's own churn, held from the roof on, swung puffs out of the layer: the layer's buoyancy holds a puff
+      // to about sigma_w / N, its buoyancy length (G. Brethouwer, P. Billant, E. Lindborg and J.-M. Chomaz, "Scaling
+      // analysis and simulation of strongly stratified turbulent flows", J. Fluid Mech. 585, 343-368, 2007,
+      // https://doi.org/10.1017/S0022112007006854), and the plume's sigma_w is about three times the jet's
+      // (KB-VFX-SMOKEGPU1).
+      jet = roof
+        ? ceilingJetSpeed(this.heat() / 0.7, Math.max(headroom, radius), half === Infinity ? Math.max(headroom, radius) : Math.max(half, radius))
+        : 0;
     for (let k = 0; k < SAMPLES; k++) {
       plumeRise((k / (SAMPLES - 1)) ** spacing * this.lifetime, flux, wind, radius, stability, p, ambient, breakup);
       // From the roof on the speed curve holds still: its changes add to a puff's velocity, and one that went on
       // slowing would pull the puffs the roof stopped back down.
       const stopped = roof !== undefined && k > 0 && p.rise >= roof.rise;
       this.speed[k] = stopped ? this.speed[k - 1]! : w0 > 0 ? Math.min(1000, p.speed / w0) : 0;
+      // There the layer's drag and buoyancy hold the puff, and `follow` stops: held on, it pulled every settled puff
+      // toward the speed it reached the roof with, up against the roof and out of the layer (KB-VFX-SMOKEGPU1).
+      this.follow[k] = stopped ? 0 : STILL_AIR_DRAG;
       this.size[k] = Math.min(1000, (roof ? Math.min(p.radius, roof.radius) : p.radius) / radius);
       // Past breakup the air's eddies churn the puffs at its sigma_w, in place of the plume's own 0.24 w.
-      this.churn[k] = p.broken
+      this.churn[k] = stopped
+        ? w0 > 0
+          ? Math.min(1000, jet / w0)
+          : 0
+        : p.broken
         ? w0 > 0
           ? Math.min(1000, ambient / (PLUME_TURBULENCE * w0))
           : 0

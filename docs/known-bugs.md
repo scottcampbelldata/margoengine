@@ -1303,7 +1303,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check's rise columns attach with `ambient: 0` too. All four winds pass (law 0.03 to 0.54 %).
 - **Regression:** packages/vfx/test/smoke-check.mjs (the rise step).
 
-### Open 2026-11-30: four vfx GPU assertions fail on main since this morning's smoke changes (KB-VFX-SMOKEGPU1, vfx; found by lane D)
+### Fixed 2026-11-30: four vfx GPU assertions fail on main since this morning's smoke changes (KB-VFX-SMOKEGPU1, vfx; found by lane D)
 
 - **Repro:** packages built, RTX A6000, Edge 158; native Firefox 161.0 fails the same three scripts. Each commit named
   was found by building packages/vfx from older commits and running the check.
@@ -1316,7 +1316,24 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **gunfire-check, hull:** "a burning hull draws flames and dark smoke": 52 dark pixels against 200 at 7463836841,
   331 at its parent (a puff as one large eddy); 58 to 60 on main. Flame pixels also read 29 against 30 at that parent;
   af80be08d8 passes the whole check (36 flame, 322 dark pixels).
-- **Cause:** the commits above are known; whether each look change or its check is wrong is not established.
+- **Cause and fix (lane A):** each traced on frames and node values from the GPU run (Edge 158, RTX A6000).
+  - roof: under a roof the speed curve holds the speed the column met the roof with (2.9 m/s here), and `follow`
+    (fd6b5e425c) relaxed every settled puff toward it, so the layer sat against the roof. `overLife.follow` now takes a
+    curve of rates and Smoke stops it at the roof, where the layer's drag and buoyancy hold the puff. That uncovered a
+    second fault: the layer churned at the plume's turbulence (f0b369aa44), about three times the ceiling jet's, which
+    swung puffs 0.95 m in a layer 0.85 m deep; a layer puff now churns at the jet's (0.24 of Alpert's jet speed).
+    0.381 m off the layer against its 0.426 m bound.
+  - gallery: a puff left along the gallery by the sign of its offset from the source's axis, so a meander that leaned
+    the column sent every puff of those seconds one way (7.5 m gaps). A puff now leaves by its own side (the new node
+    attribute `random`, reaching the gallery's width past its offset), as each part of an impinging column turns away
+    from where it meets the roof: widest gap 1.01 m against 1.70 m.
+  - flame-check order: fixed by KB-VFX-SMOKEORDER1 (28a0ad810b), 1129 flame pixels behind the column against 1555.
+  - gunfire hull: a stale reference. 7463836841's parent drew each port's smoke as two smooth puffs the column's full
+    width (331 dark pixels); eddy-sized puffs with clear air between them draw 186 (frames of both builds judged). The
+    floor keeps its old 0.6 margin: 112.
+- **Regression:** packages/vfx/test/smoke.test.js ("a ceiling stops the column", "a gallery turns the layer"),
+  packages/vfx/test/over-life.test.js ("follow takes a curve"), packages/vfx/test/nodes.test.js ("random attribute"),
+  smoke-check roof and gallery on the GPU.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 

@@ -766,7 +766,7 @@ The light list is packed with a workgroup prefix sum, so the same slots give the
 
 ### Particle update nodes
 
-`nodes` compiles a graph into the simulation. Each operator is `const`, `attribute` (`position`, `velocity`, `size`, `color`, `life`, `age`), `add`, `mul`, `sub`, `mix`, `min`, `max`, `scale`, `normalize`, `length`, `force` or `drag`. `force` adds a vector to the acceleration. `drag` subtracts a number times the velocity. `normalize` divides by the largest absolute component and then by that vector's length, on the CPU and in the shader. The GPU checks cover (1e-21, 0, 0), (1e20, 0, 0), mixed-component vectors and zero on WebGPU and WebGL2. An operator runs after the ones it reads. A cycle, a self input, an unknown operator or a bad width is a `TypeError`. At most 32 operators, and at most 16 numeric literals. Const and scale numbers are read every frame, and each one must be a finite f32. A finite double that overflows f32 is a RangeError (https://margoengine.com/errors#vfx-float). The operators and the wires are fixed at attach. The acceleration is added after gravity, curl and fields. Velocity moves by that acceleration times the step, then position moves by the new velocity times the step.
+`nodes` compiles a graph into the simulation. Each operator is `const`, `attribute` (`position`, `velocity`, `size`, `color`, `life`, `age`, or `random`: the particle's own number on [0, 1), its birth angle over a turn, the same all its life), `add`, `mul`, `sub`, `mix`, `min`, `max`, `scale`, `normalize`, `length`, `force` or `drag`. `force` adds a vector to the acceleration. `drag` subtracts a number times the velocity. `normalize` divides by the largest absolute component and then by that vector's length, on the CPU and in the shader. The GPU checks cover (1e-21, 0, 0), (1e20, 0, 0), mixed-component vectors and zero on WebGPU and WebGL2. An operator runs after the ones it reads. A cycle, a self input, an unknown operator or a bad width is a `TypeError`. At most 32 operators, and at most 16 numeric literals. Const and scale numbers are read every frame, and each one must be a finite f32. A finite double that overflows f32 is a RangeError (https://margoengine.com/errors#vfx-float). The operators and the wires are fixed at attach. The acceleration is added after gravity, curl and fields. Velocity moves by that acceleration times the step, then position moves by the new velocity times the step.
 
 ```ts
 import {EngineKernel} from 'margoengine/core';
@@ -800,7 +800,9 @@ each birth out from the emitter with the size curve: a particle born `o` from th
 `emissionExtent` widens with its particles (a plume's cross-section; `Smoke` uses it). `follow` (per second, 0..1000, read at attach,
 needs `speed`, default 0) relaxes the velocity's component along the birth velocity toward the speed curve's (birth
 velocity x `speed(age)`) at that rate, so forces and turbulence along the launch leave a bounded wobble about the curve
-instead of adding up over the life, while across it they act in full (`followStep` is its CPU twin). `turbulence`
+instead of adding up over the life, while across it they act in full (`followStep` is its CPU twin); a curve of 2..32
+rates sets it by age, so it can stop where other forces take over (`Smoke` stops it at a roof, where the layer's own drag
+and buoyancy hold a puff). `turbulence`
 multiplies the curl churn over the life and `frequency` its spatial frequency (each 0..1000, default 1), for a churn
 that rides on the flow, as a plume's turbulence falls with its rise speed and its eddies grow with its width: across
 the launch the noise is sampled at the particle's offset from the emitter times the frequency, along it at the phase
@@ -1225,7 +1227,8 @@ console.log(Object.keys(SMOKE_LOOKS).join(', ')); // campfire, houseFire, wildfi
   z^(-2/3) across it in the pure plume (`dilution`, default 1; 0 holds each puff at its birth opacity);
   and its rise speed relaxes toward the column's with the parcel's 0.25 s (`overLife` `follow`), so the curl churn is a
   wobble of about turbulence / 4 m/s about the rise (George, Alpert and Tamanini 1977 measured about 0.3 of the mean at
-  a plume's centreline) instead of a walk that, at 2.5 m/s^2, carried puffs up to a kilometre above or below it; prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
+  a plume's centreline) instead of a walk that, at 2.5 m/s^2, carried puffs up to a kilometre above or below it (under a
+  `ceiling` it stops at the roof, where the layer holds the puffs); prewarmed so the column is whole on the first frame, or with `prewarm` a number of seconds the
   source has burned, so a still or a seek partway up its rise shows only what has grown: `prewarm: 12`). The puffs' wind pulls their horizontal speed
   toward U (see Wind above), so the column leans atan(U / w); in calm air the same 0.25 s drag pulls it toward rest,
   so the curl-noise churn stirs the column and never adds up over a puff's minute of life into a walk that lays the

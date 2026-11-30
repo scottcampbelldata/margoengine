@@ -284,3 +284,24 @@ test('nodes that read the particle age attach together with over-life curves', (
   assert.ok(simulation.includes('var birthNow=lifeBirth[i];'), 'over-life keeps its locals');
   effect.dispose();
 });
+
+// KB-VFX-SMOKEGPU1: a smoke puff under a roof picks the side of a gallery it leaves by from its own number, so the
+// graph needs a per-particle constant: its birth angle over a turn.
+test('the random attribute is the particle birth angle over a turn, the same all its life', () => {
+  const graph = [
+    { op: 'attribute', value: 'random' },
+    { op: 'const', value: [0, 2, 0] },
+    { op: 'mul', inputs: [0, 1] },
+    { op: 'force', inputs: [2] },
+  ];
+  const sample = { position: [0, 0, 0], velocity: [0, 0, 0], size: 1, color: [1, 1, 1], life: 1, age: 0 };
+  assert.deepEqual(evaluateNodes(graph, { ...sample, random: 0.25 }), [0, 0.5, 0]);
+  assert.deepEqual(evaluateNodes(graph, sample), [0, 0, 0], 'default 0');
+  const { h, effect } = attach({ capacity: 4, nodes: { graph } }, { nodes });
+  h.frame();
+  const simulation = h.pipelines.map(codeOf).find((code) => code.includes('fn update('));
+  assert.ok(simulation.includes('fract(p.rotation.x*0.15915494)'), 'read from the birth angle');
+  assert.ok(simulation.includes('particles[cold],particles[cold+1]);'), 'which needs the cold half');
+  effect.dispose();
+  assert.throws(() => attach({ capacity: 4, nodes: { graph: [{ op: 'attribute', value: 'seed' }] } }, { nodes }), /random/);
+});

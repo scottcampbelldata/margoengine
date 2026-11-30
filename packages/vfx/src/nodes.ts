@@ -23,7 +23,7 @@ const OPS = new Set([
   'force',
   'drag',
 ]);
-const ATTRIBUTES = new Set(['position', 'velocity', 'size', 'color', 'life', 'age']);
+const ATTRIBUTES = new Set(['position', 'velocity', 'size', 'color', 'life', 'age', 'random']);
 const BINARY = new Set(['add', 'mul', 'sub', 'min', 'max']);
 
 /**
@@ -45,6 +45,8 @@ const attrExpr = (name: string): string =>
     color: 'p.color.rgb',
     life: 'p.positionLife.w',
     age: '(p.rotation.z-p.positionLife.w)',
+    // The birth angle over a turn: uniform on [0, 1), the same all life.
+    random: 'fract(p.rotation.x*0.15915494)',
   })[name]!;
 
 interface Prepared {
@@ -94,7 +96,7 @@ const prepare = (graph: readonly VFXNode[]): Prepared => {
     else if (node.op === 'mix') need(index, 3);
     else need(index, 1);
     if (node.op === 'attribute' && (typeof node.value !== 'string' || !ATTRIBUTES.has(node.value)))
-      fail('VFX nodes attribute needs position, velocity, size, color, life or age');
+      fail('VFX nodes attribute needs position, velocity, size, color, life, age or random');
     if (node.op === 'const') {
       const literal = node.value;
       if (Array.isArray(literal)) {
@@ -238,7 +240,7 @@ const prepare = (graph: readonly VFXNode[]): Prepared => {
     (index) =>
       live.has(index) &&
       graph[index].op === 'attribute' &&
-      (graph[index].value === 'color' || graph[index].value === 'age'),
+      (graph[index].value === 'color' || graph[index].value === 'age' || graph[index].value === 'random'),
   );
   const signature = graph
     .map((node, index) => {
@@ -303,6 +305,7 @@ export const evaluateNodes = (graph: readonly VFXNode[], sample: VFXNodeSample):
     if (name === 'color') return { kind: 3 as const, v: [...sample.color] as [number, number, number] };
     if (name === 'size') return { kind: 1 as const, n: sample.size };
     if (name === 'life') return { kind: 1 as const, n: sample.life };
+    if (name === 'random') return { kind: 1 as const, n: sample.random ?? 0 };
     return { kind: 1 as const, n: sample.age };
   };
   for (const index of order) {

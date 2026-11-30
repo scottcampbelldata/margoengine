@@ -22,7 +22,7 @@ test('over-life validates growth, signed spin, zero speed and animated limits', 
   );
   h.engine.use(effect);
   h.frame();
-  const curve = h.resources.find((r) => r.size === 800),
+  const curve = h.resources.find((r) => r.size === 928),
     counts = new Uint32Array(curve.data, 0, 8),
     values = new Float32Array(curve.data);
   assert.deepEqual([...counts], [2, 2, 2, 2, 0, 0, 0, 0]);
@@ -133,6 +133,29 @@ test('overLife follow holds the velocity along the launch to the speed curve, an
   assert.deepEqual(followStep([1, 2, 3], [0, 0, 0], 1, 4, 0.1), [1, 2, 3], 'no launch, nothing to follow');
 });
 
+// KB-VFX-SMOKEGPU1: a rate held over the whole life pulled smoke puffs under a roof toward the speed they met it with,
+// against the roof and out of the layer; a curve of rates lets it stop where other forces take over.
+test('overLife follow takes a curve of rates over life: channel 6, read by age (KB-VFX-SMOKEGPU1)', () => {
+  for (const v of [{ speed: [1, 1], follow: [4] }, { speed: [1, 1], follow: [4, -1] }, { size: [1, 2], follow: [4, 0] }])
+    assert.throws(() => new VFX({ overLife: v }, { overLife }), /overLife/);
+  assert.doesNotThrow(() => new VFX({ overLife: { size: [1, 2], follow: [0, 0] } }, { overLife }), 'all 0 needs no speed');
+  const h = optionalGPU();
+  h.engine.stats = { drawCalls: 0 };
+  const effect = new VFX({ capacity: 32, overLife: { speed: [1, 0.5], follow: [4, 4, 0] } }, { overLife });
+  h.engine.use(effect);
+  h.frame();
+  const code = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('|'),
+    curve = h.resources.find((r) => r.size === 928),
+    counts = new Uint32Array(curve.data, 0, 8),
+    values = new Float32Array(curve.data);
+  assert.ok(code.includes('struct OverLife {counts:vec4u,more:vec4u,values:array<vec4f,56>}'), 'room for seven curves');
+  assert.ok(code.includes('*(1.0-exp(-lifeValue(6u,age)*dt));'), 'the rate is read by age');
+  assert.equal(counts[6], 3, 'its count rides in more.z');
+  assert.deepEqual([...values.slice(200, 203)], [4, 4, 0], 'channel 6');
+  effect.dispose();
+  h.cleanup();
+});
+
 test('overLife turbulence and frequency scale the curl churn over life, along the launch by the phase crossed (KB-VFX-SMOKEMEANDER1)', async () => {
   const { nodes } = await import('../dist/nodes.js');
   assert.throws(() => new VFX({ overLife: { turbulence: [1] } }, { overLife }), /overLife/);
@@ -152,7 +175,7 @@ test('overLife turbulence and frequency scale the curl churn over life, along th
     h.engine.use(effect);
     h.frame();
     const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
-      curve = h.resources.find((r) => r.size === 800);
+      curve = h.resources.find((r) => r.size === 928);
     const out = { simulation, counts: [...new Uint32Array(curve.data, 0, 8)], values: new Float32Array(curve.data) };
     effect.dispose();
     h.cleanup();
@@ -191,7 +214,7 @@ test('overLife spacing crowds the samples toward birth: the uniform carries it, 
     h.engine.use(effect);
     h.frame();
     const simulation = h.pipelines.filter((p) => p.compute).map((p) => p.compute.module.code).join('\n'),
-      curve = h.resources.find((r) => r.size === 800);
+      curve = h.resources.find((r) => r.size === 928);
     const out = { simulation, values: new Float32Array(curve.data.slice(0)) };
     effect.dispose();
     h.cleanup();

@@ -12316,6 +12316,21 @@ https://doi.org/10.1016/0017-9310(77)90123-9 (abstract read): the axial turbulen
 0.3 of the mean. Chosen here: the puff's rise speed relaxes toward the column's at the parcel drag's 4 per second
 (Crowe et al. 2011, eq. 1.5, already used across the column), which holds the curl churn to about turbulence / 4 m/s.
 
+The smoke layer under a roof (KB-VFX-SMOKEGPU1, 2026-11-30), read as text (abstracts and summaries; no code): the rise
+follows the column's only up to the roof (`overLife.follow` takes a curve of rates), since past it the layer's drag and
+buoyancy hold the puff. In the layer a puff churns at the ceiling jet's turbulence, the same 0.24 share of the jet's
+speed (R. L. Alpert, Fire Technology 8(3), 181-195, 1972, already cited) as the plume's of its rise: a model choice, the
+jet's outer part being a free shear flow (B. E. Launder and W. Rodi, "The turbulent wall jet: measurements and
+modeling", Annu. Rev. Fluid Mech. 15, 429-459, 1983, https://doi.org/10.1146/annurev.fl.15.010183.002241; no measured
+wall-normal intensity over the jet's peak speed was found in the open pages searched, the ERCOFTAC wall-jet case UFR
+3-10 gives its intensities over the friction velocity). A stably stratified layer holds a stirred parcel to about
+sigma_w / N, its buoyancy length (G. Brethouwer, P. Billant, E. Lindborg and J.-M. Chomaz, "Scaling analysis and
+simulation of strongly stratified turbulent flows", J. Fluid Mech. 585, 343-368, 2007,
+https://doi.org/10.1017/S0022112007006854): with the plume's sigma_w, about three times the jet's here, the layer's N of
+2 per second let puffs swing out of it. Along a gallery a puff leaves by its own side, as each part of an impinging
+column turns away from where it meets the roof (M. A. Delichatsios, Combustion and Flame 43, 1-10, 1981, already cited),
+reaching the gallery's width past its offset, so a column's meander does not choose the side.
+
 vfx/detail (2026-11-30, KB-VFX-SMOKEROD1 part 3): the noise of vfx/clouds `detail` (moved to one shared module,
 detail-noise.ts) applied to every soft billboard. Written from the texts only, no other engine's code read: K. Perlin,
 "An image synthesizer", SIGGRAPH 1985, https://doi.org/10.1145/325165.325247 (a sum of noise octaves, each half the

@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25563978,
+  "total": 25564275,
   "history": [
     {
       "date": "2026-10-24",
@@ -17608,6 +17608,12 @@
       "commit": "pending",
       "reason": "BREAK-02: @margoengine/physics/structure grows from 13,227 B to 14,784 B gzip (Mac build) for its room (FIRE-04's interior fill): the enclosure, the envelopes and vents fields, the inner face rows, glass panes that break at their pressure and breaches as envelope elements go. The room's rows are written from the solver's own interfaces and bodies each step, so a separate entry would have to reach into StructureSolver's private state. Ceiling measured + max(3%, 256 B).",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "pending",
+      "reason": "vfx/smoke 5,889 to 6,007 B gzip (ceiling 5,966 to 6,263): KB-VFX-SMOKEGPU1, the smoke layer under a roof: the rise stops following the column at the roof (a follow curve), the layer churns at the ceiling jet's turbulence and a gallery puff leaves by its own side (three node operators). vfx/over-life 2,951 to 3,014 B (inside its 3,079 ceiling): follow takes a curve of rates, a seventh channel; vfx/nodes 3,238 to 3,290 B (inside its 3,349): the random attribute; the vfx root 42,327 to 42,427 B (inside its 43,401). All are option and WGSL code on the synchronous attach of the entry that uses them; a split would only add an import() to it. Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -19262,7 +19268,7 @@
     "@margoengine/vfx/shadows": 3061,
     "@margoengine/vfx/shapes": 3848,
     "@margoengine/vfx/skinned": 2314,
-    "@margoengine/vfx/smoke": 5966,
+    "@margoengine/vfx/smoke": 6263,
     "@margoengine/vfx/soft": 1493,
     "@margoengine/vfx/solid": 3969,
     "@margoengine/vfx/sort": 1280,

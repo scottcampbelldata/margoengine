@@ -299,8 +299,20 @@ export interface VFXNode {
     | 'drag';
   /** Indices of other operators. A cycle, a self input or an unknown index is a TypeError. */
   inputs?: readonly number[];
-  /** `const`: a finite number or three. `attribute`: the name. `scale`: a finite number. */
-  value?: number | readonly [number, number, number] | 'position' | 'velocity' | 'size' | 'color' | 'life' | 'age';
+  /**
+   * `const`: a finite number or three. `attribute`: the name (`random` is the particle's own number on [0, 1), drawn at
+   * birth and the same all its life). `scale`: a finite number.
+   */
+  value?:
+    | number
+    | readonly [number, number, number]
+    | 'position'
+    | 'velocity'
+    | 'size'
+    | 'color'
+    | 'life'
+    | 'age'
+    | 'random';
 }
 /** Operators compiled into the simulation. The wires are fixed at attach; const and scale numbers are read every frame. */
 export interface VFXNodes {
@@ -314,6 +326,8 @@ export interface VFXNodeSample {
   color: readonly [number, number, number];
   life: number;
   age: number;
+  /** The particle's own number on [0, 1) (the `random` attribute). Default 0. */
+  random?: number;
 }
 /** A point that pulls particles towards it (or pushes them away with a negative strength). */
 export interface VFXAttractor {
