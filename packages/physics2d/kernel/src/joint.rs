@@ -32,7 +32,9 @@
 // e = x - target, which is the soft row form with mass scale s / (m + s) and impulse scale m / (m + s), clamped to the
 // motor's most force times h. A spring joint is the same with no target. A row with stiffness up to omega h = 1 (a spring
 // joint, the distance joint's spring, a wheel's suspension, a spring motor) instead takes the exact map of its linear
-// oscillator once a substep, in the biased pass (`spring_step`), so an undamped spring keeps its amplitude and period. Angles come from the bodies' rotation pairs by
+// oscillator once a substep, in the biased pass (`spring_step`), so an undamped spring keeps its amplitude and period;
+// a stiffer one is soft in the biased pass, held to a quarter of the substep rate, and rigid in the relaxing pass
+// (`stiff_spring`). Angles come from the bodies' rotation pairs by
 // the kernel's own arc tangent (math.rs), built from + - * / and sqrt only, so the step stays deterministic; a revolute
 // limit reads the relative angle from -pi to pi, so limits lie within that range.
 use alloc::vec::Vec;
@@ -545,9 +547,10 @@ fn equality(pair: &mut Pair, row: &Coupled, error: f32, impulse: &mut f32, lock:
 
 /// A motor or spring row: x is the row's coordinate (angle or length), `m` its aims. A row with stiffness is a spring:
 /// it acts once a substep, in the biased pass, by `spring_step`'s exact map, and the relaxing pass leaves it alone, since
-/// solving it again at the moved coordinate would kick it a second time; a spring stiffer than the exact range is solved
-/// in both passes, as before. A row with damping only (a velocity motor) is
-/// the implicit damper of the soft row form in every pass, as before.
+/// solving it again at the moved coordinate would kick it a second time. A spring stiffer than the exact range is a soft
+/// row as the soft step makes every stiff row (`stiff_spring`): its spring, held to a quarter of the substep rate, in the
+/// biased pass, and rigid with no bias in the relaxing pass. A row with damping only (a velocity motor) is the implicit
+/// damper of the soft row form in every pass, as before.
 #[inline]
 fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f32, lock: &mut [f32; 3], pass: &Pass) {
     let k = row.k;
@@ -568,6 +571,19 @@ fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f3
         // cancelled by its own warm start, so solving it again at the same coordinate changes nothing.
         let pull = step.pull / h * (x - m.target_position) - step.lead * m.target_velocity;
         crate::math::clamp(step.ms * *impulse - step.ms * mass * v - mass * pull, -most, most)
+    } else if stiffness > 0.0 {
+        if !pass.biased {
+            // Rigid, no bias: the row's speed brought to its target speed, as the relaxing pass does for every stiff row.
+            crate::math::clamp(*impulse - mass * (v - m.target_velocity), -most, most)
+        } else {
+            let (stiffness, damping) = stiff_spring(stiffness, damping, k, h);
+            let Some((ms, is, per_error)) = force_spring(stiffness, damping, mass, h) else {
+                return;
+            };
+            let s = h * (h * stiffness + damping);
+            let bias = per_error * (x - m.target_position) - h * damping * m.target_velocity / s;
+            crate::math::clamp(*impulse - ms * mass * (v + bias) - is * *impulse, -most, most)
+        }
     } else {
         let Some((ms, is, per_error)) = force_spring(stiffness, damping, mass, h) else {
             return;
@@ -579,6 +595,37 @@ fn motor_row(pair: &mut Pair, row: &Coupled, x: f32, m: &Motor, impulse: &mut f3
     let delta = total - *impulse;
     *impulse = total;
     row.push(pair, delta, lock);
+}
+
+/// The spring a row stiffer than the exact range takes in the biased pass: its own, or past a quarter of the substep
+/// rate that rate with the same damping ratio (stiffness and damping in the row's units, `k` its inverse effective mass).
+///
+/// Past `EXACT_UNTIL` the row used to keep the soft step's implicit row at the spring's own stiffness in both passes
+/// (KB-PHYS2D-STIFFCHAIN1). As omega h grows, that row's mass scale goes to 1 and its bias rate to 1 / h: each pass
+/// takes out the row's whole stretch within the substep. One Gauss-Seidel pass leaves a stretch along a chain under a
+/// heavy end, since a load moves one joint a pass and more slowly the larger the mass ratio (Tonge, Benevolenski and
+/// Voroshilov, "Mass splitting for jitter-free parallel rigid body simulation", SIGGRAPH 2012), and the relaxing pass
+/// solved the row again at the moved length, so that leftover stretch came back each substep as speed: a 20-ball chain
+/// with a 100:1 end, 1000 Hz springs at 4 substeps, gained energy from its 18th step on in a transverse zigzag of the
+/// links at the fixed end and reached 1e8 m/s, where the end ball can reach 14 m/s falling. Solving the stiff row in the
+/// biased pass only still gained 1.6e6 J, and a rigid relaxing pass after the full-stiffness row 3.1e5 J. The soft step
+/// keeps every stiff row's spring within what the substep follows, a quarter of its rate, and lets the relaxing pass
+/// take out with no bias the speed the spring's push left (Catto, "Solver2D", 2024; "Soft Constraints", GDC 2011; the
+/// rigid joints' `joint_spring` here); Macklin et al., "Small Steps in Physics Simulation" (SCA 2019), for why the
+/// substep, not more passes, sets what a step resolves, and Tamis and Andrews, "Visualizing the stability of mass-spring
+/// systems" (2015), for the stiffness past which an explicit step of the spring diverges. Taken the same way, the chain
+/// never gains energy at 80 and 1000 Hz at 1 substep or 1000 Hz at 4 (tests/spring_energy.rs). A spring past a quarter
+/// of the substep rate stretches under a load as a quarter-rate spring does, as a rigid joint's row does
+/// (docs/limits.md); within it the spring keeps its stiffness, and within `EXACT_UNTIL` the exact map is unchanged.
+pub fn stiff_spring(stiffness: f32, damping: f32, k: f32, h: f32) -> (f32, f32) {
+    let omega = crate::math::sqrt(stiffness * k);
+    let most = core::f32::consts::FRAC_PI_2 / h;
+    if omega > most {
+        let r = most / omega;
+        (stiffness * r * r, damping * r)
+    } else {
+        (stiffness, damping)
+    }
 }
 
 /// One substep of a spring row, x'' = -k e - c (x' - v_t) per unit of the row's effective mass, e the coordinate less its
@@ -613,7 +660,7 @@ pub const EXACT_UNTIL: f64 = 1.0;
 /// exp(-zeta omega t) and rings at omega_d exactly. One row alone is stable for any stiffness (|trace| <= 1 + det; Tamis
 /// and Andrews, "Visualizing the stability of mass-spring systems", 2015, for the explicit step's bound), but rows
 /// coupled through shared bodies are not (a 20-ball chain with a 100:1 end mass diverged at omega h 1.05), and a spring
-/// near the substep rate would alias, so past `EXACT_UNTIL` the row keeps the implicit form, solved in both passes,
+/// near the substep rate would alias, so past `EXACT_UNTIL` the row is the soft step's soft row (`stiff_spring`),
 /// which turns a stiff spring into a nearly rigid row as the soft step means it to. The map is worked in f64 with the
 /// kernel's pinned exp and sin, so the bits are the same on every build.
 pub fn spring_step(k: f32, c: f32, h: f32) -> Option<SpringStep> {

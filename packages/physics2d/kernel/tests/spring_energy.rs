@@ -123,3 +123,40 @@ fn a_spring_chain_with_a_heavy_end_stays_bounded_up_to_the_exact_range() {
         assert!(fastest.is_finite() && fastest < 100.0, "omega h {omega_h}: a ball reached {fastest} m/s");
     }
 }
+
+#[test]
+fn a_spring_chain_stiffer_than_the_substep_never_gains_energy() {
+    // KB-PHYS2D-STIFFCHAIN1: the same chain with springs far past the exact range, at 80 and 1000 Hz at 1 substep and
+    // 1000 Hz at 4. It starts at rest, so its kinetic and gravitational energy can never pass 0 (the springs' energy is
+    // never negative). Before the fix the stiff rows' implicit form in both passes ran it to 1e8 m/s within 10 s.
+    for (hertz, substeps) in [(80.0f32, 1u32), (1000.0, 1), (1000.0, 4)] {
+        let mut world = World::new(Settings { gravity: v2(0.0, -9.81), substeps, ..Default::default() });
+        let mut prev = world.create_body(&BodyDef { kind: Kind::Static, ..Default::default() }).unwrap();
+        let mut balls = vec![];
+        for i in 0..20 {
+            let mass = if i == 19 { 100.0 } else { 1.0 };
+            let b = world.create_body(&BodyDef { position: v2(0.5 * (i + 1) as f32, 0.0), can_sleep: false, ..Default::default() }).unwrap();
+            world.create_shape(b, Core::circle(V2::ZERO, 0.05).unwrap(), &ShapeDef { density: mass / (std::f32::consts::PI * 0.0025), ..Default::default() }).unwrap();
+            let kind = JointKind::Distance { length: 0.5, spring: Some((hertz, 0.0)), limits: None, motor: None };
+            world.create_joint(&JointDef { kind, a: prev, b, anchor_a: V2::ZERO, anchor_b: V2::ZERO, collide: false }).unwrap();
+            prev = b;
+            balls.push((b, mass as f64));
+        }
+        let (mut most, mut fastest) = (f64::NEG_INFINITY, 0.0f32);
+        for _ in 0..600 {
+            world.step(DT).unwrap();
+            let mut energy = 0.0f64;
+            for &(b, mass) in &balls {
+                let body = &world.bodies[b as usize];
+                let v = body.linear_velocity;
+                energy += 0.5 * mass * ((v.x as f64).powi(2) + (v.y as f64).powi(2)) + mass * 9.81 * body.xf.p.y as f64;
+                fastest = fastest.max(v.length());
+            }
+            most = most.max(energy);
+        }
+        println!("{hertz} Hz, {substeps} substeps: kinetic and gravitational energy at most {most:.4} J, fastest {fastest:.2} m/s");
+        // 1 J against the 9.8 kJ the end ball gives up falling the chain's 10 m.
+        assert!(most.is_finite() && most < 1.0, "{hertz} Hz, {substeps} substeps: energy rose to {most} J");
+        assert!(fastest < 30.0, "{hertz} Hz, {substeps} substeps: a ball reached {fastest} m/s");
+    }
+}

@@ -22,16 +22,25 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   keep the implicit row in both passes. Regression: `packages/physics2d/kernel/tests/spring_energy.rs` and
   `packages/physics2d/tests/kernel-closed-form.test.js` (at the default substeps now; kept 0.781 a cycle on the old Wasm).
 
-### Open 2026-11-30: a stiff 2D spring chain with a 100:1 end mass diverges (KB-PHYS2D-STIFFCHAIN1, physics2d kernel)
+### Fixed 2026-11-30: a stiff 2D spring chain with a 100:1 end mass diverged (KB-PHYS2D-STIFFCHAIN1, physics2d kernel)
 
 - **Repro:** 20 balls of 1 kg joined by distance joints' springs of 0.5 m, a 100 kg ball on the end, hung from a fixed
-  body and let fall from level, no damping: at 1 substep the speeds run to 1e10 m/s within 10 s at 80 Hz and 1000 Hz,
-  at 4 substeps to infinity at 1000 Hz (`chain` in the measurement kept with KB-PHYS2D-SPRINGLOSS1; the same before
-  and after that fix, since springs past omega h = 1 keep the implicit row). Rigid distance joints hold the same chain.
-- **Cause:** not yet found. Measured: solving these stiff rows in the biased pass only bounds them (172 and 720 m/s
-  peaks, still wrong), so the relaxing pass's second solve at the moved length feeds it; the rows are per unit of
-  effective mass, so the light links carry stiffness far above the substep rate with no cap, where the joint spring
-  (`joint_spring`) is held to a quarter of it.
+  body and let fall from level, no damping: at 1 substep the speeds ran to 1e10 m/s within 10 s at 80 Hz and 1000 Hz,
+  at 4 substeps to infinity at 1000 Hz.
+- **Cause:** a spring past the exact range (omega h > 1) kept the soft step's implicit row at its own stiffness in both
+  passes. Its mass scale goes to 1 and its bias rate to 1 / h, so each pass took out the row's whole stretch within the
+  substep; one Gauss-Seidel pass leaves a stretch along a light chain under a heavy end, and the relaxing pass solved
+  the row again at the moved length, so that stretch came back as speed every substep. Measured at 1000 Hz and 4
+  substeps: the chain's kinetic and gravitational energy first rose at step 18, in a transverse zigzag of the links at
+  the fixed end, to 4.4e16 J; solving the row in the biased pass only still rose to 1.6e6 J, and a rigid relaxing pass
+  after the full-stiffness row to 3.1e5 J.
+- **Fix:** `joint.rs` `stiff_spring`: past the exact range the row is the soft step's soft row, as every stiff row is:
+  its spring in the biased pass, held to a quarter of the substep rate with its own damping ratio, and rigid with no
+  bias in the relaxing pass (Catto, "Solver2D", 2024). The chain's energy never passes its start (at most -1.59 / -1.59
+  / -0.40 J, fastest ball 15 / 15 / 18 m/s); within the exact range nothing changed. Regression:
+  `packages/physics2d/kernel/tests/spring_energy.rs` (`a_spring_chain_stiffer_than_the_substep_never_gains_energy`)
+  and `packages/physics2d/tests/kernel-closed-form.test.js` (both Wasm builds).
+
 ### Fixed 2026-11-30: a choppy sea drew as round linear swell (KB-WATER-SEACHOP1, water; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** a `SpectralSea` made with `choppiness: 1` drawn by `Water` (`sea`): `water.sample(x, z, t).height` differs

@@ -94,6 +94,37 @@ const script = (simd) => `
     return all;
   });
 
+  // A chain of 20 balls of 1 kg on distance springs of 0.5 m, a 100 kg ball on the end, hung from a fixed point and let
+  // fall from level (y down), springs far stiffer than the substep follows (KB-PHYS2D-STIFFCHAIN1): the most kinetic and
+  // gravitational energy it ever has, from 0 at rest, and its fastest ball.
+  const chain = (hertz, substeps) => {
+    const physics = world([0, 9.81]);
+    physics.setSolver({ substeps });
+    let prev = physics.addBody(null, { type: 'fixed', position: [0, 0], colliders: [] });
+    const balls = [];
+    for (let i = 0; i < 20; i++) {
+      const mass = i === 19 ? 100 : 1;
+      const ball = physics.addBody(null, { position: [0.5 * (i + 1), 0], canSleep: false, colliders: { shape: 'circle', radius: 0.05, mass, sensor: true } });
+      physics.addJoint(prev, ball, { type: 'distance', length: 0.5, spring: { hertz, damping: 0 } });
+      balls.push([ball, mass]);
+      prev = ball;
+    }
+    let most = -Infinity, fastest = 0;
+    for (let i = 0; i < 600; i++) {
+      physics.step();
+      let energy = 0;
+      for (const [ball, mass] of balls) {
+        const [vx, vy] = ball.linearVelocity;
+        energy += 0.5 * mass * (vx * vx + vy * vy) - mass * 9.81 * ball.position[1];
+        fastest = Math.max(fastest, Math.hypot(vx, vy));
+      }
+      most = Math.max(most, energy);
+    }
+    physics.dispose();
+    return { hertz, substeps, most, fastest };
+  };
+  attempt('stiffChain', () => [[80, 1], [1000, 1], [1000, 4]].map(([hertz, substeps]) => chain(hertz, substeps)));
+
   // Rolling resistance: a disc rolling on a floor, 5 m/s and no slip, with and without it.
   const roll = (coefficient) => {
     const physics = world([0, 9.81]);
@@ -189,6 +220,16 @@ for (const [name] of builds) {
       const factor = Math.exp((-2 * Math.PI * zeta) / Math.sqrt(1 - zeta * zeta));
       for (let i = 1; i < p.length; i++)
         near(p[i].height / p[i - 1].height / (undamped[i].height / undamped[i - 1].height), factor, 0.02, `${kind}: peak ${i} over the one before`);
+    }
+  });
+
+  test(`${name}: a spring chain far stiffer than the substep with a 100:1 end never gains energy (KB-PHYS2D-STIFFCHAIN1)`, () => {
+    assert.equal(m().stiffChain.error, undefined, 'the stiff chain ran');
+    for (const c of m().stiffChain) {
+      // From rest its kinetic and gravitational energy can never pass 0 (the springs' own is never negative): 1 J against
+      // the 9.8 kJ the end ball gives up falling 10 m. Before the fix it ran to 1e8 m/s.
+      assert.ok(Number.isFinite(c.most) && c.most < 1, `${c.hertz} Hz, ${c.substeps} substeps: energy rose to ${c.most} J`);
+      assert.ok(c.fastest < 30, `${c.hertz} Hz, ${c.substeps} substeps: a ball reached ${c.fastest} m/s`);
     }
   });
 
