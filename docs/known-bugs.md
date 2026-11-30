@@ -474,9 +474,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   scattered from x 15 to 1769 and y 101 to 909 (sky, hull and water); `stern` is identical. Foam state, wetness and
   camera were equal, so the inputs the proof checks match and the difference is a rounding-level one in drawing, not
   a different scene. Lead: KB-TEST-SHOTREPEAT1 (the same frame drawn twice differs in a few pixels on WebGPU).
-- **Cause:** not traced. First step: run the compat proof beside a loaded GPU several times, log each restored
-  frame's foam hash and water time, and find which input differs (a wall-clock read, an async upload finishing late,
-  or a WebGL2 query result).
+- **Narrowed 2026-11-30: deterministic, not load.** Two full proof runs back to back (`MARGO_KEEP_FIRST_WAKE_FRAMES=1`,
+  two stills renders on the GPU): both failed on `bow`; the two `accepted` frames are identical to each other, the two
+  `replay` frames are identical to each other, and `accepted` against `replay` differs in the same 8 pixels by 1 level
+  each time (first at x 1511 y 101, 1500 107, 1769 268, 1063 304). So the rewind path draws from state that differs from
+  the played-through path by a rounding step, the same every run: a value accumulated frame by frame in one path and
+  set directly in the other (a float time summed from deltas, a temporal history), not an async result arriving late.
+- **Cause:** not traced. Next: log every per-frame uniform the page sets (water, foam, sky, clouds, post history) at
+  the bow capture in both modes and diff them; the first that differs by an ulp is the cause.
 
 ### Open 2026-11-30: First Wake's stern reads as floating: a pale foam slab and a broken reflection hide the waterline (KB-FILMS-WAKESTERN1, water, post, first-wake)
 
