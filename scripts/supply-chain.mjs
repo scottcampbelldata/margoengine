@@ -157,6 +157,10 @@ export const BUNDLED = [
 /** Credits for the assets the site, demos and examples use. None of these files is in an npm tarball. */
 const ASSETS = [
   [
+    'examples/demo-audio/README.md',
+    "First Wake's soundtrack: seven Freesound recordings (clif_creates, Alex_hears_things, edfrederick, Pfannkuchn twice, Suhuy, blaukreuz), each CC0 1.0. `examples/demo-audio/sources.json` records the source page and preview URL of each. The previews are fetched into the git-ignored `examples/demo-audio/recordings/` on first use, then trimmed, filtered and faded; they are never committed or shipped.",
+  ],
+  [
     'packages/ifc/tests/fixtures/bcf/NOTICE.md',
     'buildingSMART BCF-XML test cases for the ifc /bcf tests: ten .bcf archives (BCF 3.0 and 2.1 visualization and markup cases) and the Architectural.ifc they were made on, from https://github.com/buildingSMART/BCF-XML (release_3_0, Test Cases), (c) buildingSMART International Ltd., CC BY-ND 4.0, redistributed verbatim (renamed only) with the SHA-256 of each file in NOTICE.md, checked by packages/ifc/tests/fixtures-verbatim.test.js. Standard test data only, no BCF source code read or copied; never shipped.',
   ],
@@ -231,6 +235,14 @@ const ASSETS = [
   [
     'packages/sprites/tests/fixtures/trees/SOURCE.txt',
     'Animated tree JSON/atlas/PNG test assets by Pawel Wojciechowicz (Cat-astrophe Games), uploaded by michalis on 2018-08-29: https://opengameart.org/content/cge-trees-in-spine ; downloaded unchanged from https://opengameart.org/sites/default/files/trees_2.zip . GNU GPL version 2 or later, as the original SOURCE.txt states; full GPL 2 text is COPYING.txt beside the fixtures, from the standard SPDX license-list-data text/GPL-2.0-or-later.txt (https://raw.githubusercontent.com/spdx/license-list-data/main/text/GPL-2.0-or-later.txt). Isolated standard test assets under the AGENTS.md exception, never runtime code or packaged library contents. Spine is a trademark of Esoteric Software LLC; format compatibility implies no affiliation or endorsement. Independent reader, no Spine Runtimes source used; user artwork retains its own rights.',
+  ],
+  [
+    'packages/physics/tests/fixtures/cdip-100-storms.json',
+    "Coastal Data Information Program (CDIP), Scripps Institution of Oceanography, station 100 Torrey Pines Outer, deployment 100p1_d17 (Datawell Waverider), https://thredds.cdip.ucsd.edu/thredds/dodsC/cdip/archive/100p1/100p1_d17.nc , retrieved 2026-11-29. Two 3 hour records (from 2021-01-26 06:30 and 2020-11-09 02:30 UTC): 13,824 vertical displacements each at 1.28 Hz in whole centimetres (the archive's 0.01 m resolution), and the mean of the six half-hour band energy densities, bandwidths and a1, b1, a2, b2 moments over each record, with the reported Hs and Tz. CDIP data are freely available; data furnished by the Coastal Data Information Program, funded by the U.S. Army Corps of Engineers and the California Division of Boating and Waterways. Measured data only; test data, never shipped in a package tarball.",
+  ],
+  [
+    'packages/physics/tests/sea-slopes.test.js',
+    'C.-A. Guerin, V. Capelle and J.-M. Hartmann, "Revisiting the Cox and Munk wave-slope statistics using IASI observations of the sea surface", 2023, https://arxiv.org/abs/2210.05456 , licence CC BY 4.0, retrieved 2026-11-29. Taken: Table 1\'s mean square slopes up and across the wind (100 mu, 100 mc) at 25 wind speeds from 3 to 15 m/s, and the 16 % to 10 % spread of one observation\'s slopes stated in section 6.3. Measured data only; test data, never shipped in a package tarball.',
   ],
   [
     'packages/water/test/data/README.md',
