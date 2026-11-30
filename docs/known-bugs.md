@@ -2788,12 +2788,18 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Open:** the check needs an exact oracle for this conversion (as `derivativeBranch` has), holding the layer to the
   rounded value everywhere and reporting native; the cases after `bitmapCopies` are unrun on Firefox until then.
 
-### Open 2026-11-29: the rapier parity count refuses a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
+### Fixed 2026-11-30: the rapier parity count refused a "NOT BUILT" row (KB-PARITY-STATUS1, physics; found by lane D)
 
 - **Repro:** main 85756c98c9, `node scripts/check-rapier-parity.mjs`: row X-52 of docs/rapier-parity.md has a Status that
   starts with none of DONE, PARTIAL, BUILDING, PLANNED, MISSING, N/A. `tests/process-exit-check.test.js` ("the fixed
   check scripts end by their event loop") fails with it.
 - **Cause:** 646cdcc0a4 wrote "NOT BUILT, by decision" as the row's status.
+- **Fix:** X-52's status is MISSING, which is what the code proves: no discrete elastic rods solver exists in
+  `packages/physics` (the rods are Kugelstadt and Schömer's Cosserat model, X-51), and the status key gives MISSING
+  for "not built". The decision text stays after it. The check is right and is unchanged. While it threw, the Summary
+  table drifted from rows other landings set, so it is recounted from the rows (Part 1 DONE 239, PARTIAL 7; Part 2
+  85 rows, DONE 50, PARTIAL 20, MISSING 15). Regression: `tests/rapier-parity-summary.test.js` ("the parity file
+  summary equals the count of its rows") and `tests/process-exit-check.test.js` fail before and pass after.
 
 ### Fixed 2026-11-30: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
 
