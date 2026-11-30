@@ -30,9 +30,10 @@ test('KB-SKY-AGXSAND1: each preset exposure is the incident reading of its own l
   assert.equal(meteredExposure([1, 1, 1]), 0);
   assert.ok(Math.abs(meteredExposure([0.25, 0.25, 0.25]) - 2) < 1e-12);
   assert.ok(Math.abs(meteredExposure([0, 1 / 0.7152, 0])) < 1e-12, 'Rec. 709 luminance weights');
-  // The level-ground light each preset's sky and sun gave on a real GPU (night-check scenes, 2026-11-29): the
-  // presets store that reading. Overcast was +2.3, set by eye on Neutral: 1.1 stops over it, the grey-white sand.
-  const level = { noon: 1.776, goldenHour: 0.245, overcast: 0.429, dawn: 0.194 };
+  // The level-ground light each preset's sky and sun gave on a real GPU (night-check scenes, read again 2026-11-30
+  // after KB-SKY-LOWSUNLEVEL1 lowered the low sun's sky light; KB-SCENES-METERSTALE1): the presets store that reading.
+  // Overcast was +2.3, set by eye on Neutral: 1.1 stops over it, the grey-white sand.
+  const level = { noon: 1.776, goldenHour: 0.1293, overcast: 0.3737, dawn: 0.0557 };
   for (const name of scenePresetNames) {
     const want = meteredExposure([level[name], level[name], level[name]]);
     assert.ok(Math.abs(SCENE_PRESETS[name].tonemap.exposure - want) < 0.02, `${name}: ${want}`);

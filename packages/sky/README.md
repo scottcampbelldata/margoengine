@@ -2677,9 +2677,9 @@ throw `RangeError` before anything is attached; `set` after `dispose` throws `Ma
 | Preset | Fog (visibility) | Bloom strength, threshold | Exposure | Contrast | White balance | Vignette |
 | --- | --- | --- | --- | --- | --- | --- |
 | `noon` | 20 km | 0.03, 1.5 | -0.83 | 1 | 6500 K | 0 |
-| `goldenHour` | 10 km | 0.08, 1 | +2.03 | 1.05 | 7200 K (warmer) | 0.15 |
-| `overcast` | 2 km | 0.02, 1.5 | +1.22 | 0.95 | 6500 K | 0 |
-| `dawn` | 600 m (mist) | 0.06, 1 | +2.36 | 1 | 6000 K (cooler) | 0.15 |
+| `goldenHour` | 10 km | 0.08, 1 | +2.95 | 1.05 | 7200 K (warmer) | 0.15 |
+| `overcast` | 2 km | 0.02, 1.5 | +1.42 | 0.95 | 6500 K | 0 |
+| `dawn` | 600 m (mist) | 0.06, 1 | +4.17 | 1 | 6000 K (cooler) | 0.15 |
 
 Each exposure is metered, as an incident-light meter sets a camera: the light on level open ground (the sun's beam
 and the sky's diffuse light) is read, and the exposure puts an 18% grey card under it on 0.18, the middle grey AgX's

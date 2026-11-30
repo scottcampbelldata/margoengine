@@ -66,7 +66,7 @@ const checks = {
         `  scenes ${samples}x ${name}: ground on screen ${r[name].ground}, fog transmittance ${r[name].transmittance.toFixed(4)} (exp(-density x d) ${Math.exp(-expected[name] * 1403).toFixed(4)})`,
       );
     // On screen (8-bit, after bloom and the grade) every scene's lit grey ground is within 10% of noon's, though the
-    // presets light it 0.1 to 0.25 times as much in HDR: the metered exposure brings it back (130, 129, 132 and 133
+    // presets light it 0.03 to 0.2 times as much in HDR: the metered exposure brings it back (130, 129, 132 and 133
     // measured, 2026-11-29; the white balance, contrast and the 0.04 stop rounding of the stored readings make the rest).
     for (const name of names) {
       const k = mean(r[name].ground) / mean(r.noon.ground);
