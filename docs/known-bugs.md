@@ -5585,7 +5585,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Fix:** the check moves the real mouse first and builds its events with that pointer's id.
 - **Regression:** packages/sciviz/tests/link-browser.mjs (`sciviz test:browser:2`).
 
-### Open 2026-11-30: the WebGL2 layer takes 7 times native Firefox's time for the composition scenes, nearly all in shader compiles (KB-FF-COMPOSETIME1, webgl2-compat; found by lane D)
+### Accepted 2026-11-30: the WebGL2 layer takes several times native Firefox's time for the composition scenes, nearly all in shader compiles (KB-FF-COMPOSETIME1, webgl2-compat; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, `node scripts/gpu-package-tests.mjs --no-build
   --select=root/test:composition:browser`: "HUNG ... no result after 600 s" at run 100 of 136, no assertion failed.
@@ -5645,6 +5645,22 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression (runner):** tests/composition-run.test.js "the scenes run on several browsers at once, the slowest first, and
   every one once", "a failed scene stops the lanes, closes every browser and fails the run with its own error" and "a
   browser whose close fails (a WGSL error) fails the run".
+- **Accepted (2026-11-30, lane D):** measured again after KB-VPT-COLDWASTE1, native Firefox 161.0, RTX A6000, main
+  69742975ab, `.lane/ff85/prof.mjs c2-013 <compat|native> 4` in lane D: the layer 42.6 s with 52 links (60 before),
+  native WebGPU 9.7 s, 4.4 times. Of the layer's 42.6 s, 36.4 s are inside WebGL2 calls that wait for the driver's
+  compiles: `clientWaitSync` 20.6 s over 1,197 calls (the programs' first draws), one `getError` 8.5 s and one
+  `checkFramebufferStatus` 4.9 s (each the first synchronous call after a batch of compiles), program links 2.1 s.
+  What is left is the browser compiling the programs the layer must give it, and the layer cannot remove it:
+  - WebGL 2.0 is OpenGL ES 3.0, which has no compute stage (Khronos, "WebGL 2.0 Specification", 2017, section 1,
+    https://registry.khronos.org/webgl/specs/latest/2.0/), so each WebGPU compute kernel runs as fragment programs,
+    one per page of at most 7 targets plus the constant (`MAX_DRAW_BUFFERS` is 8 here; Cause 2 above);
+  - Firefox 161 exposes no KHR_parallel_shader_compile (measured: false; Khronos WebGL extension registry,
+    https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/), so every compile runs on its one GPU
+    thread before the next call that needs it returns;
+  - WebGL has no program binaries (the WebGL 2.0 specification leaves out `getProgramBinary` and `programParameteri`,
+    section "Differences between WebGL and OpenGL ES 3.0"), so a new device compiles every program again.
+  The composition step passes inside its 600 s limit on native Firefox with the lanes runner (436 s under load
+  above). Speed beyond this belongs to the browser.
 
 ### Fixed 2026-11-30: a loop whose `continuing` read a body declaration did not compile on the WebGL2 layer (KB-COMPAT-CONTINUINGSCOPE1, webgl2-compat; found by lane D)
 
@@ -24469,6 +24485,13 @@ Repro: `node scripts/reference-rendering/environment.mjs --decompose`, then with
   layer read "diffuse 0.5 env map" 0.4605 (sd 0.0077) against 0.5 once, every other case right. On 2026-11-28
   (main 45c9810960, RTX A6000) 6 of 6 `--compat analytic` runs read 0.4998 (sd 0.0056), some beside another GPU
   suite. Not reproduced.
+- **Rechecked 2026-11-30, not reproduced, still open (lane D, KB0069):** the 6 loaded runs of KB-C34h's recheck below
+  (two layer pages at once beside a WebGPU page tracing The Voxel Night Shop at 3840 x 2160) all read clear glass
+  1.0000 (sd 0), diffuse 0.5 env map 0.4998 (sd 0.0056) and emissive media sigma 0.125 10.1120 (sd 0.1841), with no
+  `out-of-memory` or validation line. All four sightings read low, as paths cut short would; the census that ends a
+  path (`packages/voxel-pathtracer/src/compat.ts`, an occlusion query per window, read only once
+  `QUERY_RESULT_AVAILABLE`, packages/webgl2-compat/src/device/render.ts `resolveQueries`) was read again and holds
+  its queries until they are read.
 
 ### Path tracer viewport: the converged image after a device restore differed once on the WebGL2 layer under GPU load (KB-C34h, 2026-11-11, open, not reproduced)
 
@@ -24501,6 +24524,13 @@ Repro: `node scripts/reference-rendering/environment.mjs --decompose`, then with
 - **Rechecked under load 2026-11-27, not reproduced:** the same six loaded rounds as the
   furnace entry above (12 layer runs of `--compat analytic viewport` under load): every `restored` read 0 differing
   pixels, max 0.
+- **Rechecked 2026-11-30, not reproduced, still open (lane D, main dfadf14eec, webgl2-compat built at 42404a9ef8):**
+  three rounds of two layer runs (ANGLE Vulkan) of `--compat analytic viewport` at once beside a WebGPU page tracing
+  The Voxel Night Shop at 3840 x 2160 (about 0.67 s of trace kernel a frame; the layer's viewport frame read 5.0 to
+  5.2 s against 2.7 to 4.4 s on 2026-11-27): 6 of 6 `restored` 0 differing pixels (`.lane/vstill/loaded.sh` in lane
+  D, logs kept). A lead not proven: KB-FF-QUIVERRESTORE1's fix (42404a9ef8) changed what the layer does in the first
+  frame after a device replacement, the frame this case compares; that failure was one-level pixels on Firefox, and
+  this one 5,723 pixels by up to 91 levels.
 
 ### SSGI multiBounce off does not return the one-bounce frame exactly under MARGO_COMPAT=1 (found 2026-11-11, open)
 
