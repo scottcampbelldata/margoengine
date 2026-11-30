@@ -2166,6 +2166,50 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   These checks still stop elsewhere, so not every changed step has run end to end: KB-FF-TOUCH1,
   KB-DEMO-STREAMCHECKS1 and KB-EXTDEMO-FACE1. Context options are a separate hole: KB-FF-MEDIA2.
 
+### Open 2026-11-29: GPU steps that fail on native Firefox 161 after the KB5076 fixes (KB-FF-RERUN1, scripts and the packages named; found by KB5076)
+
+- **Repro:** main e7f823a588, packages built, native Firefox 161.0 on the RTX A6000
+  (`BROWSER_EXECUTABLE=<firefox 161>`, `MARGO_BROWSER=firefox-native`, `node scripts/gpu-package-tests.mjs --serial
+  --keep-going --no-build --select=<step>`). One run each; none has been compared with Edge unless stated. The chunk of
+  shader, shadows, terrain, tonemap and water steps passed 69 of 73; the others failed 15 of 26.
+- **post test:gpu:** rt-reflections-browser.mjs:165, assertion "webgpu".
+- **procedural test:gpu:** "In-flight lost bake did not fail with a code".
+- **react test:browser:extras:** "the lowercase tag hint prints, got Error" (wrap console.error to read the text).
+- **sciviz test:browser:** "a small budget holds: coarser bricks cover the box, no holes against the whole draw".
+- **sciviz test:browser:2:** "Cinematic accumulation timed out".
+- **sciviz test:browser:chart-polish:** strict equality, true where false is expected.
+- **sciviz test:browser:export-media:** "mp4 dimensions and deterministic duration".
+- **webgl2-compat test:gpu:** features-browser.mjs:131, "msaaAspects (compat) threw": this Firefox's WebGL2 has no
+  WEBGL_stencil_texturing, so sampling a stencil aspect is refused with the coded compatibility error.
+- **root test:pages:browser:** eruption page (5 rows: stepping draws another column than a seek, a column of 0 m,
+  "Invalid ground ash event"), tornado page (the camera's weather is not the tornado's), "Render recursion"; the
+  earlier run also saw the cloth page stall and a WGSL guard module (KB-WEATHER-ERUPTIONCONSTLET1).
+- **root test:composition:browser:** "Expected 5 scene draws, got 6".
+- **root test:shot:** tools/shot/test/determinism-check.mjs:400, two frames' PNG bytes differ ("start").
+- **shader test:gpu:** WGSL guard: `let nd0` / `let nd2 = (vec3f(...) * 2.0) - 1.0` read by component in a module with
+  overrides (the KB-FF-CONSTLET1 class, from the shader package's normal decoding; not yet traced to its line).
+- **shader test:gpu:glsl-material:** velocity at pixel (41, 17), WGSL 0.0071754 against GLSL 0.0071869.
+- **shadows test:gpu:virtual-filters:** lit-faces-browser.mjs:235, the sphere's shadow edge is speckled, RMS 0.083.
+- **water test:gpu:swell-film:** swell-film.browser.mjs:71, an assertion is false.
+- **scenes test:gpu:** no result after 600 s; its last lines are aerial views that each build in 41 to 46 s.
+- **sky test:gpu:** "fog.rayleigh = [...] changes the frame: {changed: 0, max: 1}", in a run during which the Windows
+  event log shows GPU driver resets (nvlddmkm event 13), so it proves nothing until run again.
+- **vfx test:gpu:** "shutdown did not finish within 30000 ms; still open: browser". Candidate cause, not yet proven:
+  `withBoundedClose` in scripts/lib/browser.mjs kills the process tree only for a hosted Chromium.
+- **Not rerun here:** physics volumetric-solids (the physics owner's).
+- **Passed since the earlier run:** sky night and planet, stats, transitions, vfx parity, the three voxel steps and
+  sciviz export-vector, fallback and limits.
+
+### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
+
+- **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
+  fog grey brown: {clear: null, black: null}". With that assertion replaced, the next block fails: "the ash fog is a
+  neutral grey" (fog colour unset; far haze means 22, 18, 3).
+- **Cause:** 2e2a10a637 (KB-SKY-HAZEHORIZON1) made `WeatherDrive.tintFog` delete `fog.color` under a sky that draws
+  the load itself; the check still reads the colour. Open question for the fix: whether ash under such a sky should
+  read neutral grey in the frame (it reads brown), or only its sun colour should be grey. Reading the frame's red over
+  blue alone proves nothing, because the clear frame is brown too.
+
 ### Open 2026-11-29: the extension demo check fails before its end on Edge and Firefox (KB-EXTDEMO-FACE1, scripts; found by lane D)
 
 - **Repro:** main 1da619dbec, built, `node scripts/modern-extension-tests.js` (in `modern:test:extensions`): Edge 158
