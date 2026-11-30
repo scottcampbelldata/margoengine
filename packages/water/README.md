@@ -215,7 +215,13 @@ Water.attach(engine, {size: [200, 200], horizon: true, foamDistance: 0.16, conta
 
 `whitecaps` (0 to 1, default 0) breaks steep crests into white foam: where the summed slope of a crest's
 components passes a threshold that falls as the amount rises, read a little ahead of the crest where spilling foam
-runs down the face, broken into patches by gradient noise, with long foam streaks down-wind toward 1. With
+runs down the face, broken into patches by gradient noise, with long foam streaks down-wind toward 1. Behind a
+crest that broke, its foam thins into the water over a band that widens with the amount and is torn into fingers
+down the wind, and the dimmer foam it leaves lies in streaks along the wind, so a gale sea reads as streaked foam
+rather than flat white floes (Monahan 1971, "Oceanic whitecaps", J. Phys. Oceanogr. 1(2), 139-144, stage A and B
+foam; Koepke 1984, "Effective reflectance of oceanic whitecaps", Applied Optics 23(11), 1816-1824, aged foam darker
+than fresh; Dupuy and Bruneton 2012, "Real-time animation and rendering of ocean whitecaps", SIGGRAPH Asia Technical
+Briefs, foam as a footprint-filtered breaking statistic; WMO Beaufort scale, WMO-No. 8: at force 8 to 10 foam is blown in dense streaks along the wind). With
 `terrain`, foam lines ring the land (ground near the sea in a few taps round each point) and drift with the
 backwash, breaker foam grows, and with `spray` more and larger droplets fly from the breakers. `chop` (0 to 1,
 default 0) roughens the normals: the ripple layers grow, a short wind-sea layer joins them, and five octaves of

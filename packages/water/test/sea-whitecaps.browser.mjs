@@ -20,9 +20,11 @@ page.on('pageerror', (e) => errors.push(e.message));
 page.on('console', (m) => {
   if (m.type() === 'error') errors.push(m.text());
 });
-const shoot = async (name, whitecaps) => {
-  await page.evaluate(async (whitecaps) => {
+const shoot = async (name, whitecaps, view = null) => {
+  await page.evaluate(async ({ whitecaps, view }) => {
     const { engine } = window.seaCaps;
+    engine.camera.position = view ? view.position : [0, 14, 40];
+    engine.camera.target = view ? view.target : [0, 0, -10];
     window.seaCaps.water?.dispose();
     const { Water } = await import('/packages/water/dist/index.js');
     // A steep short-crested wind sea: 32 components spread 60 degrees about -X, 20 to 90 m long, each a k up to 0.1
@@ -57,7 +59,7 @@ const shoot = async (name, whitecaps) => {
       engine.render({ delta: 0 });
       await engine.gpu.queue.onSubmittedWorkDone();
     });
-  }, whitecaps);
+  }, { whitecaps, view });
   const png = await decodePNG(
     await page
       .locator('canvas')
@@ -69,6 +71,38 @@ const shoot = async (name, whitecaps) => {
   return luma;
 };
 const SEA = Math.round(HEIGHT / 3);
+// Measured 2026-11-30 (RTX A6000): before the fix 11.4% fading and alignment 1.24; after it 18.6% and 2.26.
+const FADE_MIN = 0.16,
+  ALIGN_MIN = 1.8;
+// Straight down from 90 m, so a metre is the same number of pixels both ways and the wind (-X) runs along the rows.
+const TOP = { position: [0, 90, 0.001], target: [0, 0, 0] };
+// The whitened pixels of a top-down pair: their lifts (foam over the clear sea) and the 95th percentile of those lifts.
+const lifted = (a, b) => {
+  const lift = new Float64Array(WIDTH * HEIGHT);
+  const all = [];
+  for (let i = 0; i < lift.length; i++) {
+    lift[i] = Math.max(0, b[i] - a[i]);
+    if (lift[i] > 25) all.push(lift[i]);
+  }
+  all.sort((p, q) => p - q);
+  return { lift, all, top: all[Math.floor(all.length * 0.95)] ?? 1 };
+};
+// Ice floes jump from water to white: few whitened pixels sit between a fifth and three fifths of the brightest foam.
+// Real whitecaps fade into the sea through thinning bubbles and streaks (Monahan's stage B foam).
+const fading = ({ all, top }) => all.filter((l) => l >= top * 0.2 && l < top * 0.6).length / Math.max(1, all.length);
+// Foam that follows the wind is long down-wind and thin across it: the mean absolute change of the lift from one pixel
+// to the next across the wind (between rows) over the same down the wind (between columns). Round patches score 1.
+const alignment = ({ lift }) => {
+  let along = 0,
+    across = 0;
+  for (let y = 1; y < HEIGHT; y++)
+    for (let x = 1; x < WIDTH; x++) {
+      const i = y * WIDTH + x;
+      along += Math.abs(lift[i] - lift[i - 1]);
+      across += Math.abs(lift[i] - lift[i - WIDTH]);
+    }
+  return across / Math.max(1e-9, along);
+};
 const whiter = (a, b) => {
   let n = 0,
     total = 0;
@@ -99,6 +133,15 @@ try {
   const h = whiter(clear, half),
     f = whiter(clear, full);
   console.log(`sea whitecaps: ${(h * 100).toFixed(1)}% of the sea whiter at 0.5, ${(f * 100).toFixed(1)}% at 1`);
+  // The look (KB-WATER-FLOECAPS1): seen from above, a gale's whitecaps fade into the sea and streak down the wind.
+  // Before the fix they were flat white patches with hard edges, round as ice floes.
+  const top = lifted(await shoot('top-zero', 0, TOP), await shoot('top-full', 1, TOP));
+  const fade = fading(top),
+    align = alignment(top);
+  console.log(`sea whitecaps from above: ${(fade * 100).toFixed(1)}% of the foam fading, alignment ${align.toFixed(2)}`);
+  assert.ok(top.all.length > WIDTH * HEIGHT * 0.02, `from above only ${top.all.length} pixels whiten`);
+  assert.ok(fade > FADE_MIN, `whitecaps have hard edges: only ${(fade * 100).toFixed(1)}% of the foam fades into the sea`);
+  assert.ok(align > ALIGN_MIN, `whitecaps do not follow the wind: alignment ${align.toFixed(2)}`);
   assert.ok(f > 0.03, `whitecaps 1 on a sea whitens only ${(f * 100).toFixed(2)}% of it`);
   assert.ok(h > 0.002 && h < f, `sea whitecaps do not grow with the amount: ${h} at 0.5, ${f} at 1`);
   const error = await page.evaluate(async () => (await window.seaCaps.engine.gpu.popErrorScope())?.message ?? null);

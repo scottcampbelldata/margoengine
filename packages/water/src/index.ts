@@ -855,18 +855,33 @@ fn whitecap(xz:vec2f,footprint:f32)->f32 {
  for(var k=0u;k<waterLoops(6u);k++){layers[k]=noise(at[k]).x;}
  let patches=layers[0]+layers[1]*0.5*detail;
  let threshold=select(mix(0.42,0.16,amount),sqrt(variance)*frame.foam.x,frame.foam.x>0.0);
- // Smoothstep grows quadratically from onset. Its 5/4 power gives a 5/2-power onset for foam production,
- // using Romero et al. (2012) breaking-strength scaling as an optical approximation.
- let over=crest+patches*0.08-threshold;let core=pow(smoothstep(-0.02,0.07,over),1.25);
- let bubbles=layers[2]+layers[3]*0.5;
- let streak=layers[4];
- let broken=smoothstep(-0.55,0.3,bubbles*0.8+streak*0.7+core*0.8-0.3);
- let caps=core*mix(0.85+0.15*core,broken*(0.55+0.45*core),detail);
  // Retain a streak only where a crest in the trailing quarter wave could have broken. The maximum of
  // crest*cos(a) + trail*sin(a) for a in [0, pi/2] is at an endpoint unless both coefficients are positive.
  let earlier=select(max(crest,trail),length(vec2f(crest,trail)),min(crest,trail)>0.0);
  let wake=smoothstep(-0.02,0.07,earlier+patches*0.08-threshold);
- let streaks=sqrt(wake)*amount*amount*smoothstep(0.25,0.55,layers[5])*0.25*detail;
+ let broke=smoothstep(0.0,0.07,earlier+patches*0.08-threshold);
+ // The cap's edge (KB-WATER-FLOECAPS1): behind a crest that broke, its foam thins into the water over a band that
+ // widens with the wind and is torn into fingers down the wind by the long streak noise (Monahan 1971 stage A foam
+ // decaying to stage B; WMO Beaufort 8 to 10: streaks of foam along the wind). A crest that has not clearly broken
+ // (broke 0) keeps the old 0.09 band and no fraying, so a nonbreaking swell stays clear. Until then a sea's caps were flat white
+ // floes with clean edges.
+ let widen=0.16*amount*broke;
+ let over=crest+patches*0.08-threshold+(layers[5]+layers[4]*0.5)*(0.045+widen)*1.4*broke;
+ // Smoothstep grows quadratically from onset. Its 5/4 power gives a 5/2-power onset for foam production,
+ // using Romero et al. (2012) breaking-strength scaling as an optical approximation.
+ let core=pow(smoothstep(-0.02-widen,0.07,over),1.25);
+ let bubbles=layers[2]+layers[3]*0.5;
+ let streak=layers[4];
+ let broken=smoothstep(-0.55,0.3,bubbles*0.8+streak*0.7+core*0.8-0.3);
+ // Toward its edge the foam is marbled with darker water where the bubble layer thins (Kokhanovsky 2004: the
+ // reflectance follows the layer's depth); the breaking crest itself stays white.
+ let marble=1.0-0.45*amount*(1.0-core*core)*smoothstep(-0.15,0.5,layers[2]*0.7+layers[5]*0.6);
+ let caps=core*mix(0.85+0.15*core,broken*(0.55+0.45*core),detail)*marble;
+ // Stage B foam: what the crest left behind lies in streaks down the wind, wider as the wind rises (Beaufort 8:
+ // well-marked streaks; 10: dense white streaks over much of the sea), and dimmer than the breaking crest: aged foam is
+ // a thinning layer (Koepke 1984 measured its reflectance well under fresh foam's).
+ let streaks=max(sqrt(wake)*amount*amount*smoothstep(0.25,0.55,layers[5])*0.25,
+  broke*amount*amount*amount*smoothstep(-0.05,0.55,layers[5]+layers[4]*0.3)*0.4)*detail;
  return caps+(1.0-caps)*streaks;
 }
 // The sea's glint lobe for light arriving from unit direction l: GGX D with alpha = rough^2 widened by the waves' unresolved
