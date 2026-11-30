@@ -225,7 +225,8 @@ try {
     height: 0,
     anisotropy: 0.2,
     color: [0.66, 0.71, 0.78],
-    ambient: isNight ? [0.0016, 0.002, 0.003] : [0.014, 0.017, 0.022],
+    // No fixed `ambient`: the fog takes the sky's light in each view direction (its default with a sky), so at night it
+    // glows with the moonlit deck over it and not a constant navy.
     noise: 0.5,
     noiseScale: 60,
     wind: [toward[0] * 20, 0, toward[2] * 20],
