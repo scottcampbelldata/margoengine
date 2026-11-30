@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25569746,
+  "total": 25578829,
   "history": [
     {
       "date": "2026-10-24",
@@ -17632,6 +17632,12 @@
       "commit": "HEAD",
       "reason": "physics/explosive 40,623 to 41,873 B gzip budget: the BlastSolver's ground-load field (BlastOptions.ground, its refill when a charge goes off, groundLoadAt; 517 B) on top of the groundLoad module landed before it, which main already measured at 41,356 B (budgets measured on the rebased tree, this Mac). The wiring belongs to the solver that owns the charges; a split would put a few hundred bytes behind an import() the blast needs at once. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-30",
+      "commit": "HEAD",
+      "reason": "scatter/textured 1,719 to 10,802 B gzip budget (measured 10,487 B with its lazy chunk, 1,463 B before): opt-in distance LOD (KB-SCATTER-TEXTUREDLOD1). The entry itself grows by its options, ready, bands and two passes (about 2.2 kB gzip unminified); the rest is textured-lod, loaded by import() only when options.lod is given, holding the cell selection, the near fade rows, the far rows strip and caster, and the imposter ring it shares with scatter/imposter (which drops from 5,710 to 5,439 B after the rows shader moved out of the shared ring). It is already split at the lazy boundary; a further split would load the ring separately on the same first frame.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18862,7 +18868,7 @@
     "@margoengine/scatter/simplify": 1643,
     "@margoengine/scatter/states": 8223,
     "@margoengine/scatter/surface": 1515,
-    "@margoengine/scatter/textured": 1719,
+    "@margoengine/scatter/textured": 10802,
     "@margoengine/scatter/tiles": 3886,
     "@margoengine/scatter/velocity": 4217,
     "@margoengine/scene": 1974,

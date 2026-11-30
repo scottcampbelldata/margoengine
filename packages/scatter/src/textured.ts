@@ -1,10 +1,25 @@
 /// <reference lib="esnext.disposable" preserve="true" />
 import type { EngineKernel } from '@margoengine/core';
-import { engineRuntime, type Engine, type EnginePlugin } from '@margoengine/core/extension';
+import { engineRuntime, type Engine, type EnginePlugin, type FrameGraph, type PassContext } from '@margoengine/core/extension';
 import type { PBRModel, PBRPrimitive, PBRRenderState } from '@margoengine/gltf/pbr-model';
 import { PBRInstances } from '@margoengine/gltf/pbr-instancing';
 import { invertMatrix, multiplyMatrices } from '@margoengine/math/mat4';
 import { MargoError } from '@margoengine/math/errors';
+import type { TexturedLod, TexturedLodOptions } from './textured-lod.js';
+export type { TexturedLodOptions } from './textured-lod.js';
+
+type Context = Extract<PassContext, { backend: 'webgpu' }>;
+
+/** Options of a {@link TexturedScatter}. */
+export interface TexturedScatterOptions {
+  /**
+   * Distance LOD: copies near the camera draw whole, then cross-fade over a screen-size band into an octahedral imposter
+   * of the whole plant (needs `@margoengine/lod`), which every farther copy draws instead, casting shadows through
+   * `shadows.add(scatter)`. Off by default (and with `false`): every copy draws whole, as it does below `minCount`
+   * (256) copies.
+   */
+  lod?: false | TexturedLodOptions;
+}
 
 interface Part {
   primitive: PBRPrimitive;
@@ -32,13 +47,19 @@ export class TexturedScatter implements EnginePlugin {
   private readonly parts: Part[] = [];
   private readonly matrices: Float32Array;
   private readonly states = new Map<PBRPrimitive['material'], { before?: PBRRenderState; after: PBRRenderState }>();
+  private lod?: TexturedLod;
+  /**
+   * Settles once the distance LOD draws (its imposter baked), at once without LOD. Until then every copy draws whole.
+   * Rejects with MargoError `'unsupported'` when `@margoengine/lod` cannot be loaded; every copy then stays whole.
+   */
+  readonly ready: Promise<void>;
 
   /**
    * Attach with {@link TexturedScatter.attach}; matrices are affine column-major placements relative to model.root.
    * @throws RangeError for malformed, singular, non-f32 matrices or more than 1,000,000 expanded instances per node.
    * @throws MargoError for a disposed model or one already owned by another TexturedScatter.
    */
-  constructor(engine: EngineKernel, model: PBRModel, transforms: Float32Array) {
+  constructor(engine: EngineKernel, model: PBRModel, transforms: Float32Array, options: TexturedScatterOptions = {}) {
     this.engine = engineRuntime(engine);
     this.model = model;
     if (model.root.engine !== this.engine)
@@ -85,11 +106,37 @@ export class TexturedScatter implements EnginePlugin {
       for (const part of this.parts) part.rows.dispose();
       throw error;
     }
+    const lod = options.lod;
+    if (lod && (lod.minCount ?? 256) <= this.count) {
+      this.ready = import('./textured-lod.js').then(
+        ({ TexturedLod }) => {
+          if (this.disposed) return;
+          const { engine, model, matrices, parts } = this;
+          this.lod = new TexturedLod(
+            { engine, model, matrices, parts, writeCopy: (i, p, rows, at) => this.writeCopy(i, p as Part, rows, at) },
+            lod,
+          );
+          return this.lod.ready;
+        },
+        () => {
+          throw new MargoError(
+            'unsupported',
+            'TexturedScatter lod needs @margoengine/lod; install it or pass lod: false. See https://margoengine.com/errors#unsupported',
+          );
+        },
+      );
+      this.ready.catch(() => {});
+    } else this.ready = Promise.resolve();
   }
 
   /** Installs the attachment in the engine so engine disposal also releases its instance buffers. */
-  static attach(engine: EngineKernel, model: PBRModel, transforms: Float32Array): TexturedScatter {
-    const scatter = new TexturedScatter(engine, model, transforms);
+  static attach(
+    engine: EngineKernel,
+    model: PBRModel,
+    transforms: Float32Array,
+    options?: TexturedScatterOptions,
+  ): TexturedScatter {
+    const scatter = new TexturedScatter(engine, model, transforms, options);
     engineRuntime(engine).use(scatter);
     return scatter;
   }
@@ -101,6 +148,47 @@ export class TexturedScatter implements EnginePlugin {
         'failed',
         'Use the original live engine for textured scatter; see https://margoengine.com/errors#failed',
       );
+  }
+
+  /** The LOD's two passes: selection before every draw, the far imposters after the colour pass. */
+  registerPasses(graph: FrameGraph): void {
+    graph.add({
+      name: this.name + ':lod-select',
+      order: -1e6,
+      execute: (c) => {
+        if (c.backend === 'webgpu') this.lod?.prepare(c);
+      },
+    });
+    graph.add({
+      name: this.name + ':lod-far',
+      order: 1.5,
+      execute: (c) => {
+        if (c.backend === 'webgpu') this.lod?.draw(c);
+      },
+    });
+  }
+
+  /** Far copies cast with their imposters (`shadows.add(scatter)`); near ones cast through the model. */
+  drawShadow(context: { context: Context; pass: GPURenderPassEncoder; matrix: Float32Array; cascade: number }): void {
+    this.lod?.drawShadow(context);
+  }
+
+  /**
+   * How many copies the last main view drew whole (`near`), cross-fading (`fade`) and as imposters only (`far`), from
+   * the band on the CPU. All near without LOD or before it draws.
+   */
+  bands(): { near: number; fade: number; far: number } {
+    const out = { near: this.count, fade: 0, far: 0 },
+      lod = this.lod;
+    if (!lod?.active) return out;
+    out.near = 0;
+    for (let i = 0; i < this.count; i++) {
+      const t = lod.bandOf(i);
+      if (t <= 0) out.near++;
+      else if (t >= 1) out.far++;
+      else out.fade++;
+    }
+    return out;
   }
 
   private validate(index: number, matrix: ArrayLike<number>, check = new PBRInstances(1)): void {
@@ -120,6 +208,7 @@ export class TexturedScatter implements EnginePlugin {
     this.validate(index, matrix);
     this.matrices.set(Array.from(matrix), index * 16);
     this.write(index);
+    this.lod?.moved(index);
     return this;
   }
 
@@ -131,19 +220,21 @@ export class TexturedScatter implements EnginePlugin {
   }
 
   private write(index: number): void {
+    for (const p of this.parts) this.writeCopy(index, p, p.rows, index * p.copies);
+  }
+
+  /** Writes placement `index` of part `p` (all its embedded copies) into `rows` from row `at`. */
+  private writeCopy(index: number, p: Part, rows: PBRInstances, at: number): void {
     const placement = this.matrices.subarray(index * 16, index * 16 + 16);
-    for (const p of this.parts) {
-      // N * (S^-1 * T * S) = root * T * S. A multi-node plant keeps its authored offsets under every placement.
-      const left = multiplyMatrices(p.inverse, placement),
-        local = multiplyMatrices(left, p.relative);
-      // Affine conjugation has the exact last row (0,0,0,1). General 4x4 inversion can round its 1 a few ulps away.
-      local[3] = local[7] = local[11] = 0;
-      local[15] = 1;
-      for (let j = 0; j < p.copies; j++) {
-        const at = index * p.copies + j;
-        p.rows.setMatrixAt(at, p.original ? multiplyMatrices(local, p.original.getMatrixAt(j)) : local);
-        if (p.original) p.rows.data.set(p.original.data.subarray(j * 24 + 16, j * 24 + 24), at * 24 + 16);
-      }
+    // N * (S^-1 * T * S) = root * T * S. A multi-node plant keeps its authored offsets under every placement.
+    const left = multiplyMatrices(p.inverse, placement),
+      local = multiplyMatrices(left, p.relative);
+    // Affine conjugation has the exact last row (0,0,0,1). General 4x4 inversion can round its 1 a few ulps away.
+    local[3] = local[7] = local[11] = 0;
+    local[15] = 1;
+    for (let j = 0; j < p.copies; j++) {
+      rows.setMatrixAt(at + j, p.original ? multiplyMatrices(local, p.original.getMatrixAt(j)) : local);
+      if (p.original) rows.data.set(p.original.data.subarray(j * 24 + 16, j * 24 + 24), (at + j) * 24 + 16);
     }
   }
 
@@ -151,6 +242,8 @@ export class TexturedScatter implements EnginePlugin {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.lod?.dispose();
+    this.lod = undefined;
     // The scene this attachment was attached to, not whichever scene is active now.
     this.engine.sceneOf(this)?.removePlugin(this.name);
     for (const p of this.parts) {

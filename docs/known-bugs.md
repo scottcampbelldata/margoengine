@@ -1143,9 +1143,20 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** `TexturedScatter` (packages/scatter/src/textured.ts) writes one instance row per copy into the model's
   own primitives and has no distance or screen-size selection: a bush 1 km out, a few pixels wide, draws every alpha
   leaf card. The scans' leaf cards do not survive decimation (build_ground_cover.py), so a lower-detail mesh is no fix.
-- **To do:** distance or screen-size LOD in `@margoengine/scatter/textured`: full copies near the eye, an imposter of
-  the same model (as `ImposterScatter` does for procedural plants) beyond, with a cross-fade, per frame, and a test of
-  the copies drawn at each band. Owner: `@margoengine/scatter`.
+- **Built, opt-in (2026-11-30):** `TexturedScatter.attach(..., {lod: {}})` (packages/scatter/src/textured-lod.ts,
+  loaded lazily): rows only for grid cells near the camera, a screen-size band with complementary Bayer masks on one
+  WGSL band function, every copy's imposter quad from 64-byte placement rows (collapsed while whole), imposter shadows
+  through `shadows.add(scatter)`, the bake on first need. Tests: packages/scatter/test/textured-lod.test.js (mock
+  device: stable slots, bands against the closed form, one `draw(4, copies)` strip, valid WGSL, dispose restores) and
+  the field in textured.browser.mjs (26 x 26 Khronos plants: 119 whole, 87 fading, 470 imposters, 341 rows a part in
+  place of 676, no GPU errors, whole copies unchanged at mean 0.076, imposter shadows 1,278 changed pixels).
+- **Still open, why it is not the default:** the imposters are lit by core's lit shader, the whole plants by gltf/pbr
+  (with the plant's diffuse transmission), so the imposter rows read greener: mean difference 3.28 over the whole
+  picture, 27.8 in the 20-row strip at the horizon (green 60.2 against 51.0), and the far silhouettes reach about a
+  pixel higher (331 lit pixels against 5 in the strip above). Next: light the strip through the model's own pbr
+  hooks (as LODSystem's lightingCode does), check the silhouette height, then make it the default, take the Solar
+  Field's draws and texels before and after as a work count, and put the film back at 959 a hectare with
+  `await scatter.ready`. Owner: `@margoengine/scatter`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 

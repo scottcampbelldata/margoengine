@@ -13,17 +13,17 @@ const url='/examples/assets/khronos-samples/DiffuseTransmissionPlant.glb';
 let engine,canvas,scatter,models,shadows;
 const errors=[];
 window.check={
- async show({reference=false,normal=true,mask=true,cast=true,samples=4,restore=false,surface=false}={}){
+ async show({reference=false,normal=true,mask=true,cast=true,samples=4,restore=false,surface=false,field=0,lod,farCast=true}={}){
   engine?.dispose();canvas?.remove();
   globalThis.margoLow=samples===1?1:undefined;
   canvas=document.body.appendChild(document.createElement('canvas'));
-  engine=await Engine.create(canvas,{backend:'webgpu',preserveDrawingBuffer:true,camera:{position:[0.9,0.9,1.8],target:[0,0.3,0],near:0.01,far:20}});
+  engine=await Engine.create(canvas,{backend:'webgpu',preserveDrawingBuffer:true,camera:field?{position:[0,2.2,-2],target:[0,0,9],near:0.05,far:60}:{position:[0.9,0.9,1.8],target:[0,0.3,0],near:0.01,far:20}});
   engine.gpu.addEventListener('uncapturederror',e=>errors.push(e.error.message));
   engine.onError=e=>errors.push(String(e));
   engine.lighting.direction.set([-0.7,1,0.2,3]);
-  const floor=engine.createMesh().setGeometry(box(4,0.01,4)).setMaterial(new PbrMaterial({color:'#888888',roughness:1}));
+  const floor=engine.createMesh().setGeometry(box(field?40:4,0.01,field?40:4)).setMaterial(new PbrMaterial({color:'#888888',roughness:1}));
   floor.setPosition([0,-0.02,0]);
-  shadows=Shadows.attach(engine,{resolution:512,cascades:1,distance:6});
+  shadows=Shadows.attach(engine,{resolution:512,cascades:1,distance:field?24:6});
   models=[];let masks=0,normals=0,placements;
   if(surface){
    const {scatterSurface}=await import('/packages/scatter/dist/surface.js');
@@ -31,6 +31,8 @@ window.check={
    const data=teapotGeometry(0.4,6,{bottom:false}),weights=Array.from({length:data.positions.length/3},(_,i)=>Math.max(0,data.normals[i*3+1]));
    placements=scatterSurface(data,2,{weights,seed:48,scale:[0.8,0.8],offset:0.03}).transforms;
   }
+  // A field of copies 0.8 m apart, every third a little larger, from 2 m to 22 m in front of the camera.
+  if(field){placements=new Float32Array(field*field*16);for(let k=0;k<field*field;k++){const s=k%3?1:1.3,x=(k%field-(field-1)/2)*0.8,z=Math.floor(k/field)*0.8;placements.set([s,0,0,0,0,s,0,0,0,0,s,0,x,0,z,1],k*16);}}
   for(let j=0;j<(reference?2:1);j++){
    const model=await loadGLTF(engine,url,{materials:extendedMaterials});models.push(model);
    for(const p of model.primitives){
@@ -47,13 +49,15 @@ window.check={
    else {
     const matrices=new Float32Array(32);
     for(let i=0;i<2;i++){matrices.set([1,0,0,0,0,1,0,0,0,0,1,0,i===0?-0.4:0.4,0,0,1],i*16);}
-    scatter=TexturedScatter.attach(engine,model,placements??matrices);
+    scatter=TexturedScatter.attach(engine,model,placements??matrices,field?{lod}:undefined);
    }
-   if(cast)shadows.add(model);
+   if(cast){shadows.add(model);if(field&&!reference&&farCast)shadows.add(scatter);}
   }
+  // The LOD settles on a frame once its chunk has loaded and its imposter baked: render until then, as a render loop does.
+  if(field&&lod!==false){let done=false;scatter.ready.then(()=>done=true);for(let k=0;k<600&&!done;k++){engine.render({delta:0});await new Promise(r=>setTimeout(r,10));}await scatter.ready;}
   if(restore)await engine.rebootDevice();
   await waitForPipelines(async()=>{engine.render({delta:0});await engine.gpu.queue.onSubmittedWorkDone();});
-  return {errors:errors.splice(0),masks,normals,instances:models[0].primitives.map(p=>p.instances?.count??1)};
+  return {errors:errors.splice(0),masks,normals,instances:models[0].primitives.map(p=>p.instances?.count??1),bands:field?scatter.bands():undefined};
  }
 };
 window.ready=true;

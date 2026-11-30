@@ -28,6 +28,7 @@ export {
   leafShade,
   cubicWeights,
   imposterShader,
+  imposterShadowShader,
   type ImposterData,
   type ImposterFramesOptions,
   type ImposterOptions,

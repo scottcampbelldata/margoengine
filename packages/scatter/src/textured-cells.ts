@@ -36,6 +36,17 @@ fn texturedBand(distance:f32,scale:f32,lod:vec4f)->f32 {
 }
 `;
 
+/**
+ * WGSL `fn scatterBand(m, eye, lod)`: {@link lodBand} of the copy placed by column-major row `m` (origin and largest axis
+ * scale, as {@link placementOf}), for an eye in the same space. The near copy and its imposter both call it on the same
+ * row, so their Bayer masks stay exact complements. Needs {@link lodBandCode}.
+ */
+export const rowBandCode = /* wgsl */ `
+fn scatterBand(m:mat4x4f,eye:vec3f,lod:vec4f)->f32 {
+ return texturedBand(distance(m[3].xyz,eye),max(length(m[0].xyz),max(length(m[1].xyz),length(m[2].xyz))),lod);
+}
+`;
+
 /** The distance at which a copy of `scale` leaves its band ({@link lodBand} reaches 1). */
 export function bandEnd(scale: number, radius: number, footprint: number, pixels: number, band: number): number {
   return footprint > 0 ? ((1 + band) * 2 * radius * scale) / (footprint * pixels) : Infinity;

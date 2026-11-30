@@ -4,20 +4,51 @@
 
 ```ts
 import { EngineKernel } from "@margoengine/core";
-import { Engine, EnginePlugin } from "@margoengine/core/extension";
+import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 import { PBRModel } from "@margoengine/gltf/pbr";
+import { Imposter, ImposterOptions } from "@margoengine/lod";
+
+export interface TexturedLodOptions {
+    pixels?: number;
+    band?: number;
+    minCount?: number;
+    imposter?: Imposter | ImposterOptions;
+}
 
 export class TexturedScatter implements EnginePlugin {
     readonly name: string;
     readonly model: PBRModel;
     readonly count: number;
     disposed: boolean;
-    constructor(engine: EngineKernel, model: PBRModel, transforms: Float32Array);
-    static attach(engine: EngineKernel, model: PBRModel, transforms: Float32Array): TexturedScatter;
+    readonly ready: Promise<void>;
+    constructor(engine: EngineKernel, model: PBRModel, transforms: Float32Array, options?: TexturedScatterOptions);
+    static attach(engine: EngineKernel, model: PBRModel, transforms: Float32Array, options?: TexturedScatterOptions): TexturedScatter;
     setup(engine: Engine): void;
+    registerPasses(graph: FrameGraph): void;
+    drawShadow(context: {
+        context: Context;
+        pass: GPURenderPassEncoder;
+        matrix: Float32Array;
+        cascade: number;
+    }): void;
+    bands(): {
+        near: number;
+        fade: number;
+        far: number;
+    };
     setMatrixAt(index: number, matrix: ArrayLike<number>): this;
     getMatrixAt(index: number): Float32Array;
     dispose(): void;
     [Symbol.dispose]: () => void;
 }
+
+export interface TexturedScatterOptions {
+    lod?: false | TexturedLodOptions;
+}
+
+// Not exported from this entry, but used by the exports above:
+
+type Context = Extract<PassContext, {
+    backend: 'webgpu';
+}>;
 ```

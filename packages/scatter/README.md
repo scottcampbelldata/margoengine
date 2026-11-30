@@ -999,6 +999,36 @@ console.log(scatter.count, scatter.getMatrixAt(0)[12]); // 50 -5
   authored `alphaCutoff`. Textures, normal maps and extensions are the model's own, unchanged. The PBR renderer owns
   every draw and rebuilds after a device restore.
 - Shadows: pass `scatter.model` to the shadows plugin, as for any glTF model.
+- Distance LOD (opt-in, needs `@margoengine/lod`): `TexturedScatter.attach(engine, plant, placements, {lod: {}})` keeps
+  instance rows only for grid cells near the camera. A copy draws whole until it is `pixels` rows tall on screen
+  (default: its imposter's frame size, 64 for a MASK plant), cross-fades over `band` (default 0.25) of that size ratio
+  with complementary dither masks, and past that draws only as an octahedral imposter of the whole plant, baked from the
+  model on first need (or pass `imposter`). Add `shadows.add(scatter)` so the imposters cast too. `await scatter.ready`
+  settles on the first frame the LOD draws (it rejects with `'unsupported'` when `@margoengine/lod` cannot load; every copy
+  then stays whole); `scatter.bands()` counts the copies drawn whole, fading and as imposters for the last main view.
+  Below `minCount` (default 256) copies there is no LOD. The imposters are lit by the scene's lit shader rather than the
+  plant's own PBR shading, so they can read slightly greener than the whole copies (open as KB-SCATTER-TEXTUREDLOD1);
+  far copies are not pickable.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {loadGLTF} from 'margoengine/gltf/pbr';
+import {Shadows} from 'margoengine/shadows';
+import {TexturedScatter} from 'margoengine/scatter/textured';
+const engine = await Engine.create(document.querySelector('canvas')!, {camera: {position: [0, 2, -2], target: [0, 0, 9]}});
+const shadows = Shadows.attach(engine);
+const plant = await loadGLTF(engine, '/DiffuseTransmissionPlant.glb');
+const placements = new Float32Array(26 * 26 * 16);
+for (let k = 0; k < 26 * 26; k++)
+  placements.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, ((k % 26) - 12.5) * 0.8, 0, Math.floor(k / 26) * 0.8, 1], k * 16);
+const field = TexturedScatter.attach(engine, plant, placements, {lod: {}});
+shadows.add(field.model); // the copies drawn whole
+shadows.add(field); // the imposters
+engine.start();
+await field.ready;
+console.log(field.bands()); // {near, fade, far}
+```
+
 - Limits: at most 1,000,000 placements, and a node's placements times its glTF instances at most 1,000,000. A
   placement that is not a finite, invertible affine matrix throws a `RangeError` (all are checked before the model
   changes). A model loaded into another engine throws a `TypeError`; a disposed model or one another
