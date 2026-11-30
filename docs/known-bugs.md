@@ -1694,6 +1694,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   pattern advects up the leaning axis at w (1 + lean^2)^(1/2). Next: measure the pattern's screen travel per sub-frame
   against the ridge spacing, and look for a fix in vfx (the flame's own time spread across its sub-frame slice), not
   in the shot.
+- **Frame 20's left foot measured with the shot camera's rays (2026-11-30, lane B, open: needs a ruling).** The lot
+  alone on the GPU (`Flame` 8.4 m square, L 10.2 m, eye 1.4 m up, 24 m off, fov 45, 960 x 540, no scene; a lane B
+  page script) reproduces it. Seen along x the foot shows notches of about 60 px (foot rows 264 to 328); seen at 45
+  degrees, with or without a 7.5 m/s cross wind, it is the footprint's V (320 at the corners, 337 at the near corner)
+  with 5 px of modulation and no notch. Mechanism: the lift is `max` of the x and z trough sets, so the ground left
+  unlifted is a grid of posts one half wavelength square, 4.5 m apart, and a diagonal ray through 12 m of footprint meets
+  two or three of them; the skirt under the foot (density ramping over 0.08 L) adds up to opaque along that path. The
+  CPU twin's rays (density over 0.5, no accumulation) read the 45 degree foot ragged (flat run 0.12 to 0.19 of the
+  width) and so missed it: a twin measure must integrate opacity as the shader does. Whether a fully burning square lot
+  should show ground under its foot from a diagonal is the open question: the troughs Finney et al. 2015 measured are
+  along a spreading front's edge; behind a near-edge trough of an area fire stands more burning fuel, whose own foot
+  is only a few pixels higher at this depression (4 m deeper is 12 px at 1080 lines). Options: (a) accept the V as the
+  area fire's foot; (b) key the troughs to the nearest perimeter point, decaying inward, so a near-edge notch shows the
+  interior flame's base rather than ground. Not changed until ruled.
+- **Right front's stepped copies: fixed in vfx (2026-11-30, lane B, KB-VFX-FLAMESMEAR1).** Every pixel of a flame was
+  drawn at its sub-frame's one time, so tongues rising faster than a pixel a slice left one copy per sub-frame. `Flame`
+  `shutter` spreads each pixel's time over the slice of the shutter its draw stands for (`shutter` times the time since
+  the draw before, centred on the clock; distributed ray tracing's time samples, R. L. Cook, T. Porter and L. Carpenter,
+  "Distributed ray tracing", SIGGRAPH 1984, https://doi.org/10.1145/964965.808590), and the timber-valley shot page's
+  shutter hook gives the flames the share it gives the motion blur (`FireFront.setFlameShutter`). On an RTX A6000, 8
+  sub-frames 0.05 s apart of an 8 m flame in a 6 m/s wind show eight stepped copies with `shutter` 0 and one grainy blur
+  with 1 (a lane B page script; the shot's slices are 1/480 s). Regression: `packages/vfx/test/flame.test.js` ("each
+  pixel draws the flame at its own time in the shutter slice"). Not yet judged on a town-street re-render; the
+  see-through lower part of that front is still open (it may be the tongues' partial cover over the shutter, which a
+  blur keeps by design).
 
 ### Fixed 2026-11-30: sky settings.test and defaults-unchanged.test fail on main (KB-SKY-SETTINGSTEST1, sky; manager's row)
 

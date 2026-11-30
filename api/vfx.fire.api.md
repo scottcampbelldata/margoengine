@@ -120,6 +120,7 @@ interface FlameOptions extends FlameRampOptions {
     fog?: FogLike | null;
     depth?: () => GPUTexture | undefined;
     reactive?: boolean;
+    shutter?: number;
 }
 
 interface FlamePlume {

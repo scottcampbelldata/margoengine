@@ -2170,8 +2170,23 @@ export class FireFront implements EnginePlugin {
     if (front && o.flameEmbers !== false) await this.makeEmbers(engine, front);
     if (this.disposed) return;
     if (this.flameLook) for (const f of [...this.frontFlames, ...this.houseFlames]) f.setFlameLook(this.flameLook);
+    if (this.flameShutter !== undefined) this.setFlameShutter(this.flameShutter);
     this.syncFlames();
   }
+  /**
+   * Sets every flame volume's `shutter` (`FlameOptions.shutter` of `@margoengine/vfx/flame`), now and on the volumes made
+   * later: the share of the time since the draw before that each pixel's flame spreads over, as a shot tool's shutter
+   * hook sets a post motion blur's `shutter` for each sub-frame, so the sub-frames blur the tongues instead of stepping
+   * them (KB-VFX-FLAMESMEAR1). 0 to 1.
+   */
+  setFlameShutter(share: number): this {
+    if (!(typeof share === 'number' && share >= 0 && share <= 1))
+      throw new RangeError('FireFront flame shutter must be a share from 0 to 1');
+    this.flameShutter = share;
+    for (const f of [...this.frontFlames, ...this.houseFlames]) f.options.shutter = share;
+    return this;
+  }
+  private flameShutter?: number;
   /** One ember effect per front flame volume: the hearth kit's embers scaled to {@link EMBER_LENGTH}, idle until placed. */
   private async makeEmbers(engine: Engine, count: number): Promise<void> {
     const [

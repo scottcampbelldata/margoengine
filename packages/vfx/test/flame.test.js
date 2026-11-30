@@ -1148,3 +1148,51 @@ test("KB-VFX-FLAMECHECK1: torching trees stand apart as wide as their crowns and
   assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 22, footprint: [44, 10], crowns: 8, crownWidth: 9 }), RangeError);
   for (const f of [crown, wide, surface]) f.dispose();
 });
+
+// KB-VFX-FLAMESMEAR1. A shot drawn in sub-frames drew every pixel of a flame at its sub-frame's one time, so a pattern
+// rising tens of pixels within the shutter showed as stepped copies (parallel ridges on the town-street right front).
+// Each pixel now draws the flame at its own time in the sub-frame's slice: `shutter` of the time since the draw before.
+test('regression KB-VFX-FLAMESMEAR1: each pixel draws the flame at its own time in the shutter slice', async () => {
+  const h = optionalGPU(),
+    time = 48 + 16 * 4 + 20, // the time vec4 after the relief span
+    plain = Flame.attach(h.engine, { position: [0, 0, 0], length: 4 }),
+    shut = Flame.attach(h.engine, { position: [0, 0, 0], length: 4, shutter: 0.5 });
+  h.frame();
+  assert.equal(shut.values[time], 0, 'no draw before the first: no spread');
+  const at = shut.time;
+  h.frame();
+  near(shut.values[time], 0.5 * (shut.time - at), 1e-6, 'half the time since the draw before');
+  assert.equal(plain.values[time], 0, 'default 0: every pixel draws the clock');
+  shut.options.shutter = 1;
+  const before = shut.time;
+  h.frame();
+  near(shut.values[time], shut.time - before, 1e-6, 'changeable between frames');
+  shut.resetTime();
+  h.frame();
+  assert.equal(shut.values[time], 0, 'a reset starts again with no draw before');
+  assert.throws(() => Flame.attach(h.engine, { position: [0, 0, 0], length: 4, shutter: 2 }), RangeError);
+  // The shader's zone reads the pixel's time, never the clock alone; march sets it from the spread.
+  const { readFileSync } = await import('node:fs'),
+    source = readFileSync(new URL('../src/flame.ts', import.meta.url), 'utf8'),
+    zone = source.slice(source.indexOf('fn zone(q:vec3f)'), source.indexOf('fn encodeSrgb'));
+  assert.ok(!zone.includes('u.eye.w') && zone.includes('now'), "zone() runs on the pixel's time");
+  assert.match(source, /now=u\.eye\.w\+\(hash3\([^;]*\)-0\.5\)\*u\.time\.x;/);
+  // A FireFront hands its shutter to every flame volume, as the shot page's shutter hook does.
+  const front = FireFront.attach(optionalGPU().engine, {
+    size: [200, 100],
+    cell: 4,
+    fuel: 'FM4',
+    wind: [8, 0],
+    spotting: 0,
+    columns: 0,
+    flames: 2,
+    buildingFlames: 0,
+    ignitions: [{ at: [-50, 0], radius: 10 }],
+  });
+  assert.equal(front.setFlameShutter(0.25), front, 'set before the volumes are made');
+  await front.ready;
+  assert.deepEqual(front.flameVolumes.map((f) => f.options.shutter), [0.25, 0.25], 'volumes made later take it');
+  front.setFlameShutter(0.5);
+  assert.deepEqual(front.flameVolumes.map((f) => f.options.shutter), [0.5, 0.5]);
+  assert.throws(() => front.setFlameShutter(-1), RangeError);
+});

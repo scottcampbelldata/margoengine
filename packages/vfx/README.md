@@ -1585,6 +1585,29 @@ console.log(coverage.texture?.format); // 'r8unorm'
   default true; `front.flameEmbers` lists the effects): the hearth kit's embers scaled to a 20 m flame, born over the
   footprint a third of the flame up, their rate and launch speed growing as sqrt(L / 20) (embers loft with the plume,
   Sardoy et al. 2007), carried ahead of the front by the open wind; the ember rows of `FLAME_SETTINGS` scale them.
+- A frame drawn as motion-blur sub-frames (a film shot accumulating 8 sub-frames over a 180 degree shutter) draws each
+  flame at its sub-frame's time, so tongues rising faster than a pixel a sub-frame show as stepped copies. `shutter`
+  (0 to 1, default 0, changeable between frames) spreads each pixel's time over that share of the time since the draw
+  before, centred on the flame's clock: give it the share a shot's shutter hook gives a post motion blur
+  (`blur.options.shutter`), and the sub-frames join into one blur of the tongues (KB-VFX-FLAMESMEAR1). Each pixel's time
+  is its own, so a slice wider than the tongues' motion leaves grain that the sub-frames and TAA average out.
+  `front.setFlameShutter(share)` sets it on every volume of a `FireFront`.
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Flame} from 'margoengine/vfx/flame';
+
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+const flame = Flame.attach(engine, {position: [0, 0, 0], length: 8, footprint: [8, 4], wind: [6, 0]});
+engine.render({delta: 1 / 30});
+// Eight sub-frames over a 180 degree shutter at 30 fps: each blurs over its own slice (all the time since the last).
+for (let k = 0; k < 8; k++) {
+  flame.options.shutter = k ? 1 : 0;
+  engine.render({delta: k ? 1 / 60 / 8 : 1 / 30});
+}
+console.log(flame.options.shutter); // 1
+```
+
 - Pass the scene `depth` (`DepthTexture` of `@margoengine/post/depth`) so the march stops at a house inside its own
   flames and the camera may stand in the fire; without it the volume's box is depth-tested against the scene. It may be
   the capture the flame draws into (`depth: () => stack.depthTexture` of a `PostStack`): the colour passes read it and

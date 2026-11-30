@@ -116,6 +116,7 @@ export class FireFront implements EnginePlugin {
     setWind(wind: Vec2 | undefined): this;
     setup(engine: Engine): void;
     get ready(): Promise<void>;
+    setFlameShutter(share: number): this;
     setFlameLook(values: Readonly<Record<string, unknown>>): this;
     setSmokeLook(write: (column: Smoke) => void): this;
     onPreUpdate(delta: number): void;
@@ -308,6 +309,7 @@ interface FlameOptions extends FlameRampOptions {
     fog?: FogLike | null;
     depth?: () => GPUTexture | undefined;
     reactive?: boolean;
+    shutter?: number;
 }
 
 interface FlamePlume {

@@ -647,6 +647,14 @@ export interface FlameOptions extends FlameRampOptions {
    * runs, off otherwise; `true` draws it every frame, `false` never. Changeable between frames.
    */
   reactive?: boolean;
+  /**
+   * The share of the time since the draw before that each pixel's flame is spread over, centred on the flame's clock:
+   * each pixel draws the flame at its own time in that slice, so frames drawn as motion-blur sub-frames (each with its
+   * slice of the shutter, as a shot tool's shutter hook sets a post motion blur's `shutter`) join into one smooth blur
+   * of the rising tongues, where one time a sub-frame left stepped copies of them (KB-VFX-FLAMESMEAR1). 0 to 1;
+   * changeable between frames. Default 0: every pixel draws the clock.
+   */
+  shutter?: number;
 }
 
 const clamp01 = (v: number): number => Math.min(Math.max(v, 0), 1);
@@ -676,7 +684,7 @@ export function flameReliefAt(relief: ArrayLike<number> | undefined, u: number, 
     at = (x: number, z: number) => relief[z * FLAME_RELIEF + x]!;
   return (1 - b) * ((1 - a) * at(i, j) + a * at(i + 1, j)) + b * ((1 - a) * at(i, j + 1) + a * at(i + 1, j + 1));
 }
-const UNIFORM_FLOATS = 48 + TABLE * 4 + 16 + 4 + FLAME_RELIEF * FLAME_RELIEF;
+const UNIFORM_FLOATS = 48 + TABLE * 4 + 16 + 8 + FLAME_RELIEF * FLAME_RELIEF;
 /** Where the extra vec4 starts: x the frame's dither shift, y the crown spacing, z the glow radius (m), w the glow sources. */
 const EXTRA = 48 + TABLE * 4;
 /** The ground vec4: x, z slope in the footprint's axes, z the ground albedo, w the haze. */
@@ -687,8 +695,10 @@ const GLOW = EXTRA + 8;
 const OUTER = EXTRA + 12;
 /** The relief vec4: x, y the lowest and highest ground over the plane, z, w the footprint's half sizes the grid spans. */
 const RELIEF_SPAN = EXTRA + 16;
+/** The time vec4: x the seconds a pixel's time spreads over, centred on the clock ({@link FlameOptions.shutter}). */
+const TIME = EXTRA + 20;
 /** The relief grid's heights, {@link FLAME_RELIEF} squared, four to a vec4. */
-const RELIEF = EXTRA + 20;
+const RELIEF = EXTRA + 24;
 /** The flame pipelines of each device, by target format, depth format, samples, fog and depth. */
 const PIPELINES = new WeakMap<GPUDevice, Map<string, GPURenderPipeline[]>>();
 let nextId = 0;
@@ -829,7 +839,7 @@ const shader = (
   clip = depth,
   display = encode,
 ): string => /* wgsl */ `
-struct F {camera:mat4x4f,eye:vec4f,base:vec4f,shape:vec4f,turn:vec4f,motion:vec4f,look:vec4f,box:vec4f,forward:vec4f,ramp:array<vec4f,${TABLE}>,extra:vec4f,ground:vec4f,glow:vec4f,outer:vec4f,relief:vec4f,grid:array<vec4f,${(FLAME_RELIEF * FLAME_RELIEF) / 4}>}
+struct F {camera:mat4x4f,eye:vec4f,base:vec4f,shape:vec4f,turn:vec4f,motion:vec4f,look:vec4f,box:vec4f,forward:vec4f,ramp:array<vec4f,${TABLE}>,extra:vec4f,ground:vec4f,glow:vec4f,outer:vec4f,relief:vec4f,time:vec4f,grid:array<vec4f,${(FLAME_RELIEF * FLAME_RELIEF) / 4}>}
 @group(0) @binding(0) var<uniform> u:F;
 ${fogged ? fogWgsl(0, 5) : ''}
 ${clip ? softDepthWgsl(samples) : ''}
@@ -908,6 +918,8 @@ fn flowFrame(q:vec3f,rise:f32)->vec3f {
   let w=vec3f(q.x+u.shape.z*q.y,q.y,q.z+u.shape.w*q.y);
   return vec3f(dot(w,b1),dot(w,a)-length(l)*rise,dot(w,b2));
 }
+// The flame's time at the pixel being marched (march sets it): the clock, spread over the shutter's slice.
+var<private> now:f32;
 fn zone(q:vec3f)->vec2f {
   let L=u.base.w;var h=q.y/L;
   if(h<u.box.z/L||h>${BOX_TOP.toFixed(2)}){return vec2f(0.0);}
@@ -915,14 +927,14 @@ fn zone(q:vec3f)->vec2f {
   // Tongues of varied height along a line of fire (Albini 1981): the local flame length swings 0.7 to 1.3 times the
   // mean along the line, drifting slowly, so the crest is ragged instead of one even edge (a crown fire's trees vary
   // on their own).
-  h/=1.0+select(0.6,0.0,u.extra.y>0.0)*smoothstep(0.5*L,2.0*L,max(u.shape.x,u.shape.y))*(vnoise1(along/(0.8*L)+3.7*u.look.w+0.15*u.turn.z*u.eye.w)-0.5);
+  h/=1.0+select(0.6,0.0,u.extra.y>0.0)*smoothstep(0.5*L,2.0*L,max(u.shape.x,u.shape.y))*(vnoise1(along/(0.8*L)+3.7*u.look.w+0.15*u.turn.z*now)-0.5);
   // A crown fire: each tree's column starts down in its crown and tapers at its own height.
   var column=0.0;
   if(u.extra.y>0.0){
     let t=trees(q,h);column=t.x;h=max(t.y,0.0);
     if(column<-1.2){return vec2f(0.0);}
   }
-  let puff=sin(6.2831853*(u.turn.z*u.eye.w-q.y/u.turn.w+vnoise1(along/u.look.z+u.look.w)));
+  let puff=sin(6.2831853*(u.turn.z*now-q.y/u.turn.w+vnoise1(along/u.look.z+u.look.w)));
   let taper=pow(clamp(1.0-h/${TOP.toFixed(2)},0.0,1.0),0.6);
   let narrow=min(u.shape.x,u.shape.y)+0.12*L;
   let ext=max(vec2f(u.shape.x,u.shape.y)+0.12*L-narrow*(1.0-taper)-0.2*L*smoothstep(0.0,1.3,h),vec2f(0.0));
@@ -931,7 +943,7 @@ fn zone(q:vec3f)->vec2f {
   if(u.extra.y>0.0){inner=min(inner+0.6,column);}
   inner+=0.3*u.motion.z*puff*smoothstep(0.1,0.9,h);
   if(inner<-1.2){return vec2f(0.0);}
-  let s=u.motion.y;let rise=u.motion.x*u.eye.w;
+  let s=u.motion.y;let rise=u.motion.x*now;
   // The tongues are drawn in the flow's own frame: metres across, along and across the leaning flame's axis (an upright
   // flame's frame is its local one). Drawn in the local frame before the lean, a leaning flame's tongues were sheared:
   // (1 + lean^2) times longer than wide, 15 to 1 at a lean of 2.5 against 1.8 upright, so a wind-driven front read as
@@ -953,7 +965,7 @@ fn zone(q:vec3f)->vec2f {
   // A ragged foot (KB-VFX-FLAMELOOK1): a front's base breaks into peaks and troughs a wavelength 0.43 L + 0.16 m apart
   // (Finney et al. 2015, Fig. 1I), meandering sideways; troughs lift the flame off the fuel through its whole depth, up
   // to ${FOOT_LIFT} L, so the ground shows. A compact fire is seen from both sides, so it has troughs along each axis.
-  let drift=0.5*u.turn.z*u.eye.w+4.1*u.look.w;
+  let drift=0.5*u.turn.z*now+4.1*u.look.w;
   let lam=0.43*L+0.16;let gx=0.5+0.5*cos(6.2832*(q.x/lam+0.5*vnoise3(vec3f(q.x/lam*0.5+11.3,drift,27.9))));let gz=0.5+0.5*cos(6.2832*(q.z/lam+0.5*vnoise3(vec3f(q.z/lam*0.5+11.3,drift,61.7))));
   let trough=max(max(smoothstep(0.4,0.8,u.shape.x/u.shape.y)*(2.0*gx-1.0),smoothstep(0.4,0.8,u.shape.y/u.shape.x)*(2.0*gz-1.0)),0.0);
   let density=smoothstep(0.0,0.03,v)*smoothstep(0.0,0.08,h+0.3*(n-0.5)-${FOOT_LIFT}*trough);
@@ -1014,6 +1026,10 @@ fn rayOf(i:Out,margin:f32,top:f32,glow:bool)->Ray {
 struct March {glow:vec3f,trans:f32,middle:f32,surface:f32}
 fn march(o:vec3f,d:vec3f,t0:f32,t1:f32,pixel:vec2f,stopAt:f32)->March {
   var m:March;m.glow=vec3f(0.0);m.trans=1.0;m.middle=t0;m.surface=-1.0;
+  // Each pixel draws the flame at its own time in the slice of the shutter this draw stands for (u.time.x seconds,
+  // centred on the clock): sub-frames then join into one blur of the moving tongues, not stepped copies of them
+  // (distributed ray tracing's time samples, Cook, Porter and Carpenter 1984; KB-VFX-FLAMESMEAR1). 0 draws the clock.
+  now=u.eye.w+(hash3(vec3i(vec2i(pixel),i32(u.extra.x)+7919))-0.5)*u.time.x;
   // Steps no longer than STEP_LENGTH flame lengths (at least STEPS a ray), so a grazing ray shows no layers; the
   // march strides two steps through empty air and stops once the flame is opaque (MAX_STEPS at most).
   let dt=min((t1-t0)/${STEPS}.0,${STEP_LENGTH}*u.base.w);
@@ -1167,6 +1183,9 @@ export class Flame implements EnginePlugin {
   private look: Record<string, unknown> | undefined;
   private readonly key: number[] = [];
   private readonly values = new Float32Array(UNIFORM_FLOATS);
+  /** The clock at the last draw, and the seconds from the draw before it to it (`shutter`'s span). */
+  private drawnAt?: number;
+  private since = 0;
   private readonly view = new Float32Array(16);
   private readonly heat = {
     position: [0, 0, 0] as [number, number, number],
@@ -1256,6 +1275,7 @@ export class Flame implements EnginePlugin {
       throw new TypeError('Flame castShadow must be true or false; pass a boolean');
     if (o.reactive !== undefined && typeof o.reactive !== 'boolean')
       throw new TypeError('Flame reactive must be true or false; pass a boolean');
+    rampIn(o.shutter ?? 0, 'shutter', 0, 1);
     rampIn(o.haze ?? DEFAULT_HAZE, 'haze', 0, 1);
     rampIn(o.groundAlbedo ?? 0, 'groundAlbedo', 0, 1);
     rampIn(o.glowRadius ?? GLOW_RADIUS, 'glowRadius', 0.5, 10);
@@ -1462,10 +1482,15 @@ export class Flame implements EnginePlugin {
    */
   resetTime(): void {
     this.clock = this.current = 0;
+    this.drawnAt = undefined;
+    this.since = 0;
   }
   onPreUpdate(delta: number): void {
     if (this.disposed) return;
     this.advanceTime(delta);
+    // The time since the draw before, seeks included; none before the first draw or after a reset.
+    this.since = this.drawnAt === undefined ? 0 : Math.max(this.clock - this.drawnAt, 0);
+    this.drawnAt = this.clock;
     this.check();
     this.write();
     const o = this.options,
@@ -1526,6 +1551,8 @@ export class Flame implements EnginePlugin {
     // or motion-blur sub-frame moves it, and a frame drawn again at the same time draws the same picture.
     u[EXTRA] = Math.floor(this.clock * 240) % 4096;
     u[EXTRA + 1] = o.crowns ?? 0;
+    // The seconds each pixel's time spreads over: `shutter` of the time since the draw before (KB-VFX-FLAMESMEAR1).
+    u[TIME] = (o.shutter ?? 0) * this.since;
     // A crown fire's trees: the column's radius at its base (the crown's, in spacings, less the 0.096 spacing the
     // luminous surface stands outside the column value's zero) and the height it merges at, metres.
     const spacing = o.crowns ?? 0,
