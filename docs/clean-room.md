@@ -22231,6 +22231,11 @@ through its standard statement), laid into a `Clouds` as `Debris` lays its landi
   20 t of nitromethane 13.7 m down in Bearpaw clay shale, its apparent radius 22 m and depth 8.5 m, depth over radius
   0.38, the wet soft rock's `slump`; and Table I's final slopes of the nuclear craters (31 to 38 degrees), which no dry
   crater exceeds.
+- K. R. Housen and K. A. Holsapple, "Ejecta from impact craters", Icarus 211, 856-875, 2011, as Table B1 and eqs 1 and 2
+  of arXiv 2205.06607 (2022, ejecta on Ryugu) reprint it (read): the gravity-regime launch speed C1 (H1 (4 pi / 3)^(1/3))^(-(2 +
+  mu) / (2 mu)) sqrt(g R) (x / R)^(-1 / mu) (1 - x / (n2 R))^p, the volume k x^3 launched from inside x, and the dry sand
+  set C4 (mu 0.41, k 0.3, C1 0.55, H1 0.59, n2 1.3, p 0.3): the published scaling the solver's Sedan blanket is compared
+  with (crater.test.js), not used in the solver.
 No cratering or hydrocode code was read. Fitting the burial curves, the rim's (R / r)^3 profile, the shells' exact volume
 on the bed's vertex areas, and the launch speed's calibration to Sedan are this package's own. A research agent gathered
 the documents; every value used was checked on its page before it was used.
