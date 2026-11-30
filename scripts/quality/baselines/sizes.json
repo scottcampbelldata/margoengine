@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25376330,
+  "total": 25378535,
   "history": [
     {
       "date": "2026-10-24",
@@ -17182,6 +17182,12 @@
       "commit": "HEAD",
       "reason": "terrain/ground-change 17,351 to 17,380 B gzip: the crater event blocks option. Core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "b52fd51324",
+      "reason": "KB-PROCEDURAL-CROWNGAP1: procedural/conifers solves each live crown's sprays against its own Beer-Lambert gap (conifer-gap.ts, a side raster of the crown cone), takes each tree's needle area from Brown 1978's foliage weight tables and its species' measured area (conifer-foliage.ts), derives the shoot density cap from the cut-out's texel, and gives the near ring's end as the sky between its shoots (shoot). Measured gzip against origin/main's source: 7,704 to 9,861 B, ceiling 7,952 to 10,157 B (measured + 3 percent). coniferLevels needs the fit synchronously to build the rings it returns, so a lazy entry would need an await there, and a second static entry would load the same bytes. Core and stage receive no changes.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18250,7 +18256,7 @@
     "@margoengine/procedural/city": 42230,
     "@margoengine/procedural/conifer-settings": 2447,
     "@margoengine/procedural/conifer-species": 2249,
-    "@margoengine/procedural/conifers": 7952,
+    "@margoengine/procedural/conifers": 10157,
     "@margoengine/procedural/coral": 4810,
     "@margoengine/procedural/dungeon": 1479,
     "@margoengine/procedural/expression": 4718,
@@ -18803,6 +18809,7 @@
     "@margoengine/vfx/curves": 1816,
     "@margoengine/vfx/debris": 3160,
     "@margoengine/vfx/depth-collide": 2195,
+    "@margoengine/vfx/dust-current": 1276,
     "@margoengine/vfx/emitter": 2656,
     "@margoengine/vfx/events": 2601,
     "@margoengine/vfx/fields": 2079,
@@ -19271,7 +19278,6 @@
     "margoengine": 308,
     "margoengine/game": 946,
     "margoengine/viz": 800,
-    "margoengine/web": 577,
-    "@margoengine/vfx/dust-current": 1276
+    "margoengine/web": 577
   }
 }

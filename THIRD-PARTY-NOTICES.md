@@ -440,10 +440,18 @@ the files again.
   (2017), https://doi.org/10.14214/sf.7753. Only the means are copied (the source files' SHA-256 are in the fixture);
   the values derived from them ship as `@margoengine/procedural` `CONIFER_SPECIES[...].transmittance`. Retrieved
   2026-11-29.
-- `packages/procedural/src/conifers.ts` `MASSMAN_CROWNS` (shipped as `CONIFER_NEEDLE_DENSITY`): needle surface area
-  index and crown length (tree height less the height at the crown base) of eight old-growth Douglas-firs, Table 1 of
-  W. J. Massman, "Foliage distribution in old-growth coniferous tree canopies", Canadian Journal of Forest Research
-  12(1), 1982, 10-17, https://doi.org/10.1139/x82-002 (measured data, 16 numbers). Retrieved 2026-11-29.
+- `packages/procedural/src/conifer-foliage.ts` (shipped as `coniferFoliageWeight`, `coniferNeedleArea` and
+  `coniferNeedleSurface`): the live crown weight, foliage share and small-tree crown weight equations of western white
+  pine, western larch, western redcedar, Douglas-fir and grand fir dominants, Tables 1, 3, 15 and 16 of J. K. Brown,
+  "Weight and density of crowns of Rocky Mountain conifers", USDA Forest Service Research Paper INT-197, 1978,
+  https://research.fs.usda.gov/treesearch/40118 (a work of the US Government, public domain; measured data, 35
+  coefficients and ranges); the species mean specific leaf areas of Douglas-fir and western white pine, J. D. Marshall
+  and R. A. Monserud, "Foliage height influences specific leaf area of three conifer species", Canadian Journal of
+  Forest Research 33(1), 2003, 164-170, https://doi.org/10.1139/x02-158 (measured data, 2 numbers); and the specific
+  leaf area, leaf carbon and projected-to-hemi-surface coefficients of Larix occidentalis, Thuja plicata, Abies grandis,
+  Pseudotsuga menziesii and Pinus from Table 2 and Table 4 of B. Berner and B. E. Law, "Plant traits, productivity,
+  biomass and soil properties from forest sites in the Pacific Northwest, 1999-2014", Scientific Data 3, 160002,
+  2016, https://doi.org/10.1038/sdata.2016.2, CC BY 4.0 (measured data, 8 numbers). Retrieved 2026-11-29.
 - `packages/procedural/src/conifer-species.ts` `shootClumping`: needle-to-shoot area ratios (gamma E) of Pseudotsuga
   menziesii, Abies alba, amabilis and balsamea and Pinus strobus as compiled in ICP Forests, Manual on methods and
   criteria for harmonized sampling, assessment, monitoring and analysis of the effects of air pollution on forests,

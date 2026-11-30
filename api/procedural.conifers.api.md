@@ -7,8 +7,6 @@ import { GeometryData } from "@margoengine/geometry";
 
 export const CONIFER_AGES: Readonly<Record<ConiferAge, number>>;
 
-export const CONIFER_NEEDLE_DENSITY: number;
-
 export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData>>;
 
 export const CONIFER_SPECIES_IDS: readonly ConiferSpecies[];
@@ -22,6 +20,7 @@ export interface ConiferCrownLight {
     readonly radius: readonly [number, number];
     readonly tip: number;
     readonly extinction: number;
+    readonly density: number;
     readonly shape: 'cone';
     readonly clump: number;
 }
@@ -67,6 +66,7 @@ export interface ConiferImposterOptions {
     readonly cards?: number;
     readonly normals?: boolean;
     readonly cutout?: boolean;
+    readonly density?: number;
 }
 
 export interface ConiferKey {
@@ -86,8 +86,9 @@ export interface ConiferLevels {
         readonly normal?: ConiferImage;
         readonly alphaCutoff: number;
         readonly alphaCoverage?: readonly [boolean, boolean, boolean];
-        readonly coverageFar?: readonly [number | undefined, number | undefined, number | undefined];
     };
+    readonly sprays?: ConiferSprays;
+    readonly shoot?: number;
 }
 
 export interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
@@ -126,6 +127,7 @@ export interface ConiferSpeciesData {
     readonly profile: number;
     readonly oldTop: number;
     readonly fill: number;
+    readonly upright?: number;
     readonly flare: number;
     readonly ridges: number;
     readonly twist: number;
@@ -136,7 +138,12 @@ export interface ConiferSpeciesData {
     readonly noddingLeader: boolean;
 }
 
-export const SPRAY_FAR_SHARE = 1;
+export interface ConiferSprays {
+    readonly beer: number;
+    readonly gap: readonly [number, number];
+    readonly density: number;
+    readonly breadth: readonly [number, number];
+}
 
 export function coniferAgeAt(species: ConiferSpecies, height: number): number;
 
@@ -144,7 +151,11 @@ export function coniferCrownRatio(species: ConiferSpecies, age: number): number;
 
 export function coniferCrownWidth(species: ConiferSpecies, dbh: number, height: number, crownLength: number, basalArea?: number): number;
 
+export function coniferDensityCap(size?: number): number;
+
 export function coniferDiameter(species: ConiferSpecies, height: number): number;
+
+export function coniferFoliageWeight(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number;
 
 export function coniferForm(species: ConiferSpecies, options?: ConiferFormOptions): ConiferForm;
 
@@ -155,6 +166,10 @@ export function coniferHeightAt(species: ConiferSpecies, age: number): number;
 export function coniferHeightGrowth(species: ConiferSpecies, age: number): number;
 
 export function coniferLevels(species: ConiferSpecies, options?: ConiferLevelsOptions): ConiferLevels;
+
+export function coniferNeedleArea(form: Pick<ConiferForm, 'species' | 'dbh' | 'height'>): number;
+
+export function coniferNeedleSurface(species: ConiferSpecies): number;
 
 export function coniferStemRadius(z: number, height: number, dbh: number, flare: number): number;
 

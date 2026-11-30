@@ -1541,7 +1541,9 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   1,000) or 0 (crown tiers). `condition` `'live'`, `'snag'` (broken top, branch stubs, no needles) or `'burnt'`
   (bare limbs, a fire scar at the butt). A whorled species' sprays start at the stem and close round it: each one's
   inner rows cover the angle to the next spray (half the spacing plus the yaw jitter), so no sky shows between the
-  bases of a whorl beside the trunk (KB-LOOK-TV-SPECKLE).
+  bases of a whorl beside the trunk (KB-LOOK-TV-SPECKLE). Each spray has an upright band across it so a branch has
+  depth from the side, `CONIFER_SPECIES[id].upright` times the spray's width: 0.45 (the default) for the flat sprays of
+  Douglas-fir, grand fir and cedar, 1 for larch, whose needles grow in tufts on short shoots all round the twig.
 - `generateConiferImposter(mesh, {size, needles, bark, cards, normals, cutout})`: three crossed cards and an RGBA
   image of the tree's silhouette baked side on (needles and bark, darker deeper in the crown, alpha the coverage). The
   right half of the image holds the needle colour: with `cutout` (default true for a `generateConiferMesh` result) a
@@ -1553,27 +1555,58 @@ pine; Siberian, Dahurian and tamarack larch for western larch; balsam and Siberi
   side on (glTF, green up), flat over the right half.
 - `coniferLevels(species, options)`: the three scatter LOD rings, near, middle and imposter, with the canopy's
   `textures` (draw the canopy white: its colour is in the image) and, for a live tree, its `crown` (pass it as Scatter
-  `crownLight`). Dead trees draw their stem at detail 0 far out. With `cutout` (default true) the near and middle
-  sprays map flat onto the cut-out (along the spray, across it by its own offset from the axis) and draw it as coverage
-  (`textures.alphaCoverage: [true, true, false]`), so a branch beside the camera shows shoots and sky rather than one
-  flat blade (KB-PROCEDURAL-SPRAYBLADES1); a whorl's hub stays whole. The cut-out draws 0.49 of each outer spray, the
-  share that leaves a mature Douglas-fir's cone 0.558 open from the side where Beer-Lambert with its STAR and needle
-  density gives 0.556 (solid sprays 0.349). Far away the sprays draw their whole outline: `textures.coverageFar` is
-  `SPRAY_FAR_SHARE` on both rings, derived as ln g_B / ln g_s (the crown's Beer-Lambert gap over the middle ring's gap
-  with solid sprays, Poisson stacking) and clamped to 1, since the middle ring is more open than its crown even solid
-  (mature Douglas-fir 0.832 against 0.556), so far crowns read dark rather than as a pale veil. `cutout: false` draws
-  solid sprays.
-- A live mesh's `crown` is `{height, radius, tip, extinction, shape: 'cone', clump}`, so the sun reaches a spray through
-  its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its radius up the
-  crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02 to 0.28), and
-  the beam's extinction per metre, STAR x the needle area density. STAR is 0.25 over the genus's needle-to-shoot area
-  ratio gamma E (Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; values from the ICP Forests Manual Part
-  XVII Annex II): Douglas-fir 1.65 (Chen et al. 2006), the true firs' mean 2.07 (Abies alba, amabilis, balsamea),
-  Pinus strobus' 1.65 for the white pine, larch 1.56 from the 0.16 STAR of Therezien et al. 2007 (no larch measured)
-  and 1 for the cedar's flat sprays (`CONIFER_SPECIES[id].shootClumping`). The needle density, `CONIFER_NEEDLE_DENSITY`
-  0.979 m2 of needle surface per m3, is the median of eight old-growth Douglas-fir crowns of Massman 1982 (Canadian
-  Journal of Forest Research 12, 10-17, Table 1) taken as cones over their ground projection, 3 x needle area index /
-  crown length. `clump` is the whorl spacing, the size of the crown's sunflecks.
+  `crownLight`). Dead trees draw their stem at detail 0 far out. With `cutout` (default true) the near sprays map flat
+  onto the cut-out (along the spray, across it by its own offset from the axis) and draw it as coverage
+  (`textures.alphaCoverage: [true, false, false]`), so a branch beside the camera shows shoots and sky rather than one
+  flat blade (KB-PROCEDURAL-SPRAYBLADES1); a whorl's hub stays whole. The middle ring draws whole sprays: at its
+  distances the cut-out is finer than a pixel and drew the crown's gap as an even veil. A live tree's sprays are solved
+  against its own crown (KB-PROCEDURAL-CROWNGAP1) and reported in `sprays`, `{beer, gap: [near, middle], density,
+  breadth: [near, middle]}`: the cut-out's shoot `density` is the one at which the near ring's side gap (level, inside
+  the crown's cone) meets `beer`, the gap Beer-Lambert gives through the cone with the crown's `extinction`; it is held
+  at `coniferDensityCap(size)` at most, and where that leaves the crown too open the near sprays widen (`breadth`, up to
+  6). The middle ring's whole sprays widen or narrow until it draws the near ring's gap. All twenty species and ages meet
+  their gap within 0.006 in both rings. Far off nothing changes: box-filtered mips keep each spray's share, so a far
+  crown keeps the gap its rings draw near. `cutout: false` draws solid sprays.
+- `coniferLevels(...).shoot`: the sky between neighbouring shoots on the near sprays, in metres at the mesh's size (the
+  median over the sprays by area), about 1 to 1.4 cm on a pole tree and 3 to 4 cm on an old one. The near ring's shoots
+  show as shoots only while this holds a pixel, so it is the near ring's end in scatter's screen-space rings (`lodSize`
+  `[shoot, ...]`, `lodPixels` 1); `@margoengine/biomes` sets it for every live conifer.
+- `coniferDensityCap(size = 256)`: the most shoot density the cut-out draws in an imposter image `size` square, the
+  density at which the sky between neighbouring shoots (their spacing across them, 0.09 x sin 52 degrees of a branch
+  length, less a shoot's width, twice its needles' reach x the density x its mean taper along the drawn shoots)
+  narrows to one texel's extent across the shoots. 1.138 at 256 (the cap judged by eye on the cut-out was 1.15: 1.3
+  read as a filled leaf with slits, 1.5 as a blade), 0.99 at 128 and 1.21 at 512.
+- A lower detail level merges annual whorls (at most 24 near, 12 middle): each merged whorl's sprays stand at its own
+  height. Spread over the annual whorls it replaced, they left single-pixel sky between them near the horizon (rail
+  stills 36.3 / 24.2 ppm speckle early / mid against 29.0 / 10.2). So a larch's or white pine's middle ring, whose
+  sprays are widened to keep the crown's gap, reads as stacked flat plates nearer than about 50 m
+  (KB-PROCEDURAL-MIDPLATES1).
+- A live mesh's `crown` is `{height, radius, tip, extinction, density, shape: 'cone', clump}`, so the sun reaches a
+  spray through its own crown (KB-SCATTER-CONIFERBACKLIT1): a cone about the stem from the lowest spray to the top, its
+  radius up the crown the least-squares line through the crown profile (pointed young, a frustum when old: `tip` 0.02
+  to 0.28), and the beam's extinction per metre, STAR x the needle area `density`. STAR is 0.25 over the genus's
+  needle-to-shoot area ratio gamma E (Stenberg 1996, Agricultural and Forest Meteorology 79, 1-8; values from the ICP
+  Forests Manual Part XVII Annex II): Douglas-fir 1.65 (Chen et al. 2006), the true firs' mean 2.07 (Abies alba,
+  amabilis, balsamea), Pinus strobus' 1.65 for the white pine, larch 1.56 from the 0.16 STAR of Therezien et al. 2007
+  (no larch measured) and 1 for the cedar's flat sprays (`CONIFER_SPECIES[id].shootClumping`). `density` is the tree's
+  own total needle area over the cone's volume, 0.7 (old white pine) to 6.0 (larch sapling) m2 a m3. `clump` is the
+  whorl spacing, the size of the crown's sunflecks.
+- `coniferNeedleArea(form)`: a live dominant tree's total (all-sided) needle area in m2, its foliage weight
+  (`coniferFoliageWeight(form)`, kg dry) times its needles' area a kilogram (`coniferNeedleSurface(species)`). The
+  weight is J. K. Brown's measured crowns of these species in western Montana and northern Idaho (1978, USDA Forest
+  Service Research Paper INT-197): live crown weight from d.b.h. (Table 1) times its foliage share (Table 16), and for
+  trees under 1 inch d.b.h. from height (Table 3) times Table 15's share; past each equation's sample range the tree
+  takes the range's end. Needle area a kilogram is from the population nearest Brown's: Marshall and Monserud 2003
+  (Canadian Journal of Forest Research 33, 164-170; northern Idaho) for Douglas-fir 8.2 and white pine 9.8, Berner and
+  Law 2016 (Scientific Data 3, 160002, Table 2) for larch 28.5, cedar 9.7 and grand fir 8.9.
+
+```js
+import { coniferForm, coniferNeedleArea } from '@margoengine/procedural/conifers';
+
+const form = coniferForm('douglas-fir', { age: 'mature' });
+coniferNeedleArea(form); // about 520 m2 of needle surface
+```
+
 - `parseConiferKey(key)`: what a biome mesh key names. `@margoengine/biomes` draws `procedural:<species>`,
   `procedural:<species>/<age>`, `procedural:<species>/snag`, `procedural:<species>/burnt`, `procedural:conifer-snag`
   and `procedural:burnt-trunk` with these levels; the rockies presets use the `/pole` keys. Each part takes the wind and

@@ -304,6 +304,14 @@ speckle 19.8 to 25.1 ppm early and 47.4 to 48.4 ppm mid (2026-11-28). A full-siz
 one rendered pixel only at about 970 m on a 2160-row, 45 degree frame, past the 800 m ring, so few rings move, and the
 ones that do hand over sooner to a coarser mesh.
 
+A conifer of `@margoengine/procedural/conifers` ends its near ring by its shoots whatever `lodPixels` says: where the
+sky between neighbouring shoots, `ConiferLevels.shoot` (about 1 to 1.4 cm on a pole tree, times the tree's scale),
+projects under one pixel (or `lodPixels`), from the camera's pixel footprint each frame. Past that its needle cut-out
+is finer than a pixel and draws the crown's gap as an even veil of partial coverage, pale and see-through, where the
+middle ring's whole sprays draw it as branches with sky between (KB-PROCEDURAL-CROWNGAP1). On a 2160-row, 45 degree
+frame that is 25 to 35 m for a pole tree and up to about 100 m for an old grand fir; the distance rings still apply
+when nearer.
+
 A species mesh is the reference size its plant's reverse-J `size` scales, from about a third of it to `size.max` (2.4
 in a forest preset), so presets name a species at pole age (`procedural:douglas-fir/pole`), and the generic
 `procedural:broadleaf` is the pole English oak, 9.9 m tall (KB-BIOMES-BROADLEAFSIZE1: a mature oak there grew a

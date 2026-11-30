@@ -572,18 +572,26 @@ test('with lodPixels, trees with foliage rings switch ring by their sprays proje
       { heightmap: () => undefined, bounds: [0, 0, 512, 512], ...options },
     );
   };
-  const plain = await make();
+  // KB-PROCEDURAL-CROWNGAP1: a live conifer ends its near ring where the sky between its shoots falls under a pixel,
+  // lodPixels or not (past that its cut-out veils the crown); its middle ring keeps its distance (1,000 m never binds).
+  const fir = conifers.coniferLevels('douglas-fir'),
+    plain = await make();
+  assert.ok(fir.shoot > 0.005 && fir.shoot < 0.05, `shoot ${fir.shoot}`);
+  assert.deepEqual(plain.casters[0].options.lodSize, [fir.shoot, 1000], 'a conifer rings by its shoots');
+  assert.deepEqual(plain.casters[1].options.lodSize, [fir.shoot, 1000]);
+  assert.equal(plain.casters[0].options.lodPixels, 1);
   assert.ok(
-    plain.casters.every((c) => c.options.lodSize === undefined),
+    plain.casters.slice(2).every((c) => c.options.lodSize === undefined),
     'distance rings without lodPixels',
   );
   plain.dispose();
   const objects = await make({ lodPixels: 1 }),
     [firBark, firNeedles, deadBark, rock] = objects.casters,
-    fir = conifers.coniferLevels('douglas-fir'),
-    widths = fir.canopy.slice(0, 2).map((d) => foliageWidth(new Geometry(d.positions, d.normals, d.indices)));
-  assert.deepEqual(firBark.options.lodSize, widths, 'the head of the shared rings carries the sprays widths');
-  assert.deepEqual(firNeedles.options.lodSize, widths);
+    widths = fir.canopy.slice(0, 2).map((d) => foliageWidth(new Geometry(d.positions, d.normals, d.indices))),
+    // The smaller of the shoots and the sprays binds each ring.
+    rings = [Math.min(fir.shoot, widths[0]), Math.min(1000, widths[1])];
+  assert.deepEqual(firBark.options.lodSize, rings, 'the head of the shared rings carries the ring sizes');
+  assert.deepEqual(firNeedles.options.lodSize, rings);
   assert.ok(widths[0] > 0.1 && widths[0] < widths[1] && widths[1] < 1, widths.join());
   assert.equal(firBark.options.lodPixels, 1);
   assert.equal(deadBark.options.lodSize, undefined, 'a bare stem keeps distance rings');

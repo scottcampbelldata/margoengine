@@ -74,6 +74,11 @@ export interface ConiferSpeciesData {
   readonly oldTop: number;
   /** Foliage fill of a branch spray, 0 to 1 (larch tufts sparse, grand fir dense). */
   readonly fill: number;
+  /**
+   * The upright band across a branch over its flat spray's width: 0.45 for the flat sprays of Douglas-fir, grand fir and
+   * cedar; 1 for larch, whose needles grow in tufts on short shoots that radiate all round the twig. Default 0.45.
+   */
+  readonly upright?: number;
   /** Butt flare: diameter at the ground over diameter at breast height. */
   readonly flare: number;
   /** Bark ridges round the stem (plates, furrows or fibrous strips). */
@@ -146,6 +151,7 @@ export const CONIFER_SPECIES: Readonly<Record<ConiferSpecies, ConiferSpeciesData
     profile: 1,
     oldTop: 1.4,
     fill: 0.45,
+    upright: 1,
     flare: 1.3,
     ridges: 11,
     twist: 0,

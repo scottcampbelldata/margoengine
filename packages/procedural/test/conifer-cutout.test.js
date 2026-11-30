@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import {
   CONIFER_SPECIES,
   CONIFER_SPECIES_IDS,
-  SPRAY_FAR_SHARE,
+  coniferDensityCap,
   coniferLevels,
   generateConiferImposter,
   generateConiferMesh,
@@ -19,13 +19,11 @@ const alphaAt = (image, u, v) => {
 };
 // Each canopy triangle as its area, the share of it the image draws at the cut-off, and where along its branch it lies
 // (the mesh's own u), sampled at the centres of 400 equal sub-triangles.
-function triangles(levels, mesh, ring) {
+function triangles(levels, mesh, ring, cut = levels.textures.alphaCutoff * 255, uv = levels.textures.uvs[ring]) {
   const g = levels.canopy[ring],
-    uv = levels.textures.uvs[ring],
     p = g.positions,
     out = [],
-    N = 20,
-    cut = levels.textures.alphaCutoff * 255;
+    N = 20;
   for (let t = 0; t < g.indices.length; t += 3) {
     const [a, b, c] = [g.indices[t], g.indices[t + 1], g.indices[t + 2]],
       e = [0, 1, 2].map((k) => p[b * 3 + k] - p[a * 3 + k]),
@@ -49,30 +47,73 @@ function triangles(levels, mesh, ring) {
   return out;
 }
 
-test('a near and a middle conifer spray drawn with its image is needle shoots, not a solid blade', () => {
-  const shares = [];
+// The share of the cut-out's outline past t = 0.3 (where a branch stands alone) its image draws at `density`, from two
+// images of `mesh`: the outline is what a density no layout reaches draws.
+function outlineShare(mesh, density) {
+  const full = generateConiferImposter(mesh, { density: 1e6, normals: false }),
+    at = generateConiferImposter(mesh, { density, normals: false }),
+    [u0, v0, u1, v1] = full.sprayRegion,
+    W = full.image.width,
+    H = full.image.height;
+  let outline = 0,
+    drawn = 0;
+  for (let y = Math.ceil(v0 * H); y < Math.floor(v1 * H); y++) {
+    if ((y + 0.5 - v0 * H) / ((v1 - v0) * H) <= 0.3) continue;
+    for (let x = Math.ceil(u0 * W); x < Math.floor(u1 * W); x++) {
+      const k = (y * W + x) * 4 + 3;
+      if (full.image.data[k] >= 128) {
+        outline++;
+        if (at.image.data[k] >= 128) drawn++;
+      }
+    }
+  }
+  return drawn / outline;
+}
+
+// The outer sprays' drawn share, by area, through the image at alpha `cut` (or `uv` in place of the levels').
+const outerShare = (levels, mesh, cut, uv) => {
+  const out = triangles(levels, mesh, 0, cut, uv).filter((t) => t.from > 0.3),
+    area = out.reduce((s, t) => s + t.area, 0);
+  return { out, drawn: out.reduce((s, t) => s + t.area * t.share, 0) / area };
+};
+
+test('the density cap is where the sky between shoots closes to one texel: 1.138 at 256, near the 1.15 judged by eye', () => {
+  // KB-PROCEDURAL-CROWNGAP1: the cap was 1.15 by eye on the cut-out (1.3 a filled leaf with slits, 1.5 a blade). Derived
+  // from the cut-out's own shoots and texels it is 1.138; a finer image holds denser shoots apart.
+  assert.ok(Math.abs(coniferDensityCap() - 1.15) < 0.02, `cap ${coniferDensityCap()}`);
+  assert.ok(coniferDensityCap(128) < coniferDensityCap() && coniferDensityCap() < coniferDensityCap(512));
+  assert.throws(() => coniferDensityCap(300), RangeError);
+});
+
+test('a near conifer spray drawn with its image is needle shoots, not a solid blade nor a thinned cut-out', () => {
+  // The middle ring draws whole sprays by design (KB-PROCEDURAL-CROWNGAP1: its cut-out was finer than a pixel and veiled
+  // the crown), so this is the near ring's. Its outer sprays draw what the cut-out draws at the crown's solved density,
+  // at most the cap's share: the mesh samples sit 0.02 below the image's texels (the mesh's uvs stretch the cut-out
+  // unevenly), so a drawn share within 0.04 under the image's is the cut-out as built. Solid sprays draw all of it and
+  // the thinned cut-out (texels at least 15 of 16 samples covered) 0.08 or more under it, outside both bounds.
+  const cap = coniferDensityCap();
   for (const species of CONIFER_SPECIES_IDS) {
-    const levels = coniferLevels(species, { age: 'mature' });
+    const levels = coniferLevels(species, { age: 'mature' }),
+      mesh = generateConiferMesh(species, { age: 'mature', detail: 2 }),
+      density = levels.sprays.density,
+      most = outlineShare(mesh, cap),
+      least = outlineShare(mesh, density) - 0.04,
+      { out, drawn } = outerShare(levels, mesh),
+      largest = Math.max(...out.map((t) => t.area)),
+      solid = out.filter((t) => t.area > largest / 4 && t.share > 0.93);
+    assert.ok(density <= cap + 1e-12, `${species}: density ${density} over the cap ${cap}`);
+    assert.ok(drawn <= most && drawn >= least, `${species}: ${drawn.toFixed(3)} drawn, ${least.toFixed(3)} to ${most.toFixed(3)}`);
+    assert.equal(solid.length, 0, `${species}: ${solid.length} large spray triangles drawn solid`);
+    // The guard fails what it is for: whole sprays over the cap's share, the thinned cut-out under the crown's.
+    const whole = new Float32Array(levels.textures.uvs[0].length);
+    for (let k = 0; k < whole.length; k += 2) [whole[k], whole[k + 1]] = [0.75, 15 / 16];
+    assert.ok(outerShare(levels, mesh, undefined, whole).drawn > most, `${species}: solid sprays pass`);
+    assert.ok(outerShare(levels, mesh, 240).drawn < least, `${species}: a thinned cut-out passes`);
+    // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole, in both rings.
     for (const ring of [0, 1]) {
-      const mesh = generateConiferMesh(species, { age: 'mature', detail: ring === 0 ? 2 : 1 }),
-        all = triangles(levels, mesh, ring),
-        // Past the whorl's closed hub, where the branch stands alone.
-        out = all.filter((t) => t.from > 0.3),
-        area = out.reduce((s, t) => s + t.area, 0),
-        drawn = out.reduce((s, t) => s + t.area * t.share, 0) / area,
-        largest = Math.max(...out.map((t) => t.area)),
-        solid = out.filter((t) => t.area > largest / 4 && t.share > 0.93);
-      // One cut-out serves every species, so every species draws the same share; how low it may go is the crown gap's
-      // test below, not a bound of its own.
-      assert.ok(drawn < 0.85, `${species} ring ${ring}: ${drawn.toFixed(3)} of the outer sprays drawn`);
-      shares[ring] ??= drawn;
-      assert.ok(
-        Math.abs(drawn - shares[ring]) < 0.005,
-        `${species} ring ${ring}: ${drawn.toFixed(3)} against ${shares[ring]}`,
+      const hub = triangles(levels, generateConiferMesh(species, { age: 'mature', detail: ring === 0 ? 2 : 1 }), ring).filter(
+        (t) => t.to <= 0.13,
       );
-      assert.equal(solid.length, 0, `${species} ring ${ring}: ${solid.length} large spray triangles drawn solid`);
-      // KB-LOOK-TV-SPECKLE: a whorl's sprays still meet round the stem, so the hub stays whole.
-      const hub = all.filter((t) => t.to <= 0.13);
       // A spiralled species (the cedar) builds no hub: its sprays start out along the branch.
       assert.equal(hub.length > 0, CONIFER_SPECIES[species].whorled, `${species} ring ${ring}: hub triangles`);
       for (const t of hub) assert.equal(t.share, 1, `${species} ring ${ring}: the hub is closed`);
@@ -108,7 +149,7 @@ test('the imposter is baked from the same shoots, and the cut-out can be turned 
 // The side gap of a crown's cone as its near ring draws it: the share of 5 cm cells inside the cone that no drawn spray
 // covers, seen level from 8 azimuths, a cell drawn where its centre falls on a triangle and the image's alpha there is
 // at least `cut`. Beside it the gap Beer-Lambert gives through the same cone with the crown's own extinction (STAR x
-// Massman's needle area density, ConiferCrownLight.extinction), shoots placed at random.
+// the tree's own needle area density, ConiferCrownLight.extinction), shoots placed at random.
 function crownGap(levels, uvs = levels.textures.uvs[0], cut = 128, ring = 0) {
   const cr = levels.crown,
     img = levels.textures.baseColor,
@@ -163,41 +204,91 @@ function crownGap(levels, uvs = levels.textures.uvs[0], cut = 128, ring = 0) {
   return { gap: 1 - covered / cells, beer: beer / cells };
 }
 
-test('the cut-out leaves a mature Douglas-fir crown the gap its needle density gives', () => {
-  // The share the cut-out draws is set by the crown it stands for: a mature Douglas-fir's near ring, solid sprays, leaves
-  // 0.349 of its cone open where Beer-Lambert with Massman's needle density gives 0.556; with the shoots cut out it
-  // leaves 0.558. A cut-out drawing more than about half of each spray (the 0.5 the first test asked) would close the
-  // crown past what the needles cover.
+test('every live crown, near and middle, leaves the gap its needle density gives (KB-PROCEDURAL-CROWNGAP1)', () => {
+  // The rings are solved on a coarser raster (4 azimuths, 300 cells up the crown); measured here on 8 azimuths in 5 cm
+  // cells. Before the solve a mature white pine drew 0.762 against 0.661 and a larch 0.767 against 0.545, and the middle
+  // ring of a mature Douglas-fir 0.882 against 0.556.
+  for (const species of CONIFER_SPECIES_IDS)
+    for (const age of ['pole', 'mature', 'old']) {
+      const levels = coniferLevels(species, { age });
+      for (const ring of [0, 1]) {
+        const { gap, beer } = crownGap(levels, levels.textures.uvs[ring], 128, ring);
+        assert.ok(Math.abs(gap - beer) < 0.03, `${species} ${age} ring ${ring}: gap ${gap.toFixed(3)}, Beer ${beer.toFixed(3)}`);
+      }
+    }
+});
+
+test('the crown gap guard still fails the defects it is for', () => {
+  // Solid blades (the bug of KB-PROCEDURAL-SPRAYBLADES1) close the crown, and a thinned cut-out (the texels at least 15
+  // of 16 samples covered) opens it, each further from Beer than the 0.03 the gap check above allows. The bound is the
+  // check's own: the old 0.15 was set against the gap drawn before the needle density was measured (Brown 1978).
   const levels = coniferLevels('douglas-fir', { age: 'mature' }),
-    { gap, beer } = crownGap(levels);
-  assert.ok(Math.abs(beer - 0.556) < 0.005, `Beer-Lambert gap ${beer.toFixed(3)}`);
-  assert.ok(Math.abs(gap - beer) < 0.03, `cut-out gap ${gap.toFixed(3)} against ${beer.toFixed(3)}`);
-  // The guard still fails the defects it is for: solid blades (the bug) close the crown, and a thinned cut-out (the
-  // texels at least 15 of 16 samples covered) opens it.
-  const solid = new Float32Array(levels.textures.uvs[0].length);
+    { beer } = crownGap(levels),
+    solid = new Float32Array(levels.textures.uvs[0].length);
   for (let k = 0; k < solid.length; k += 2) [solid[k], solid[k + 1]] = [0.75, 15 / 16];
   const blades = crownGap(levels, solid).gap,
     thin = crownGap(levels, undefined, 240).gap;
-  assert.ok(Math.abs(blades - beer) > 0.15, `solid sprays ${blades.toFixed(3)}`);
-  assert.ok(Math.abs(thin - beer) > 0.03, `thinned cut-out ${thin.toFixed(3)}`);
+  assert.ok(Math.abs(blades - beer) > 0.03, `solid sprays ${blades.toFixed(3)}, Beer ${beer.toFixed(3)}`);
+  assert.ok(Math.abs(thin - beer) > 0.03, `thinned cut-out ${thin.toFixed(3)}, Beer ${beer.toFixed(3)}`);
 });
 
-test('far sprays draw their whole outline: the middle ring is more open than its crown even solid', () => {
-  // SPRAY_FAR_SHARE is ln g_B / ln g_s clamped to 1, g_B the crown's Beer-Lambert gap and g_s the middle ring's gap with
-  // solid sprays. While the middle ring stays this sparse the share is 1; once it is denser, derive it again.
-  assert.equal(SPRAY_FAR_SHARE, 1);
-  for (const species of CONIFER_SPECIES_IDS)
-    for (const age of ['pole', 'mature']) {
-      const levels = coniferLevels(species, { age }),
-        solid = new Float32Array(levels.textures.uvs[1].length);
-      for (let k = 0; k < solid.length; k += 2) [solid[k], solid[k + 1]] = [0.75, 15 / 16];
-      const { gap, beer } = crownGap(levels, solid, 128, 1),
-        share = Math.log(beer) / Math.log(gap);
-      assert.ok(
-        share >= 1,
-        `${species} ${age}: middle ring solid gap ${gap.toFixed(3)}, Beer ${beer.toFixed(3)}, share ${share.toFixed(2)}`,
-      );
-      assert.deepEqual(levels.textures.coverageFar, [1, 1, undefined]);
+// Spray layers over each cell of the crown's side view (8 azimuths, 5 cm cells, in the cone): the far crown's stacking.
+function layers(levels, ring) {
+  const cr = levels.crown,
+    g = levels.canopy[ring],
+    P = g.positions,
+    I = g.indices,
+    C = 0.05,
+    y0 = cr.height - cr.radius[1],
+    y1 = cr.height + cr.radius[1],
+    rb = cr.radius[0],
+    rad = (y) => rb + (rb * cr.tip - rb) * ((y - y0) / (y1 - y0)),
+    out = [];
+  for (let a = 0; a < 8; a++) {
+    const c = Math.cos((a * Math.PI) / 4),
+      s = Math.sin((a * Math.PI) / 4),
+      W = Math.ceil((2 * rb) / C) + 2,
+      H = Math.ceil((y1 - y0) / C),
+      n = new Uint16Array(W * H);
+    for (let t = 0; t < I.length; t += 3) {
+      const v = [I[t], I[t + 1], I[t + 2]],
+        x = v.map((i) => W / 2 + (P[i * 3] * c + P[i * 3 + 2] * s) / C),
+        y = v.map((i) => (y1 - P[i * 3 + 1]) / C),
+        area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+      if (Math.abs(area) < 1e-12) continue;
+      for (let yy = Math.max(0, Math.floor(Math.min(...y))); yy <= Math.min(H - 1, Math.ceil(Math.max(...y))); yy++)
+        for (let xx = Math.max(0, Math.floor(Math.min(...x))); xx <= Math.min(W - 1, Math.ceil(Math.max(...x))); xx++) {
+          const qx = xx + 0.5,
+            qy = yy + 0.5,
+            w1 = ((qx - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (qy - y[0])) / area,
+            w2 = ((x[1] - x[0]) * (qy - y[0]) - (qx - x[0]) * (y[1] - y[0])) / area;
+          if (w1 >= 0 && w2 >= 0 && 1 - w1 - w2 >= 0) n[yy * W + xx]++;
+        }
     }
-  assert.equal(coniferLevels('douglas-fir', { age: 'mature', cutout: false }).textures.coverageFar, undefined);
+    for (let yy = 0; yy < H; yy++)
+      for (let xx = 0; xx < W; xx++)
+        if (Math.abs((xx + 0.5 - W / 2) * C) < rad(y1 - (yy + 0.5) * C)) out.push(n[yy * W + xx]);
+  }
+  return out;
+}
+
+test('far crowns keep the gap: each spray layer passes 1 - c of a pixel, c its level-0 share, which box mips keep', () => {
+  // Far off a spray's texels blend to their mean, its share c of the outline, and alpha to coverage (or the hashed test)
+  // passes a share 1 - c of a pixel through each layer independently, so a cell under n layers stays open by (1 - c)^n.
+  // With the middle ring's own layer counts this meets the needles' gap: no far share is needed (coverageFar unset).
+  // The Poisson guess ln g_B / ln g_s from whole sprays (whorls clump them, so it is not Poisson) asked 0.56 for a
+  // mature Douglas-fir and drew far crowns denser than near ones on frames.
+  for (const species of CONIFER_SPECIES_IDS) {
+    const levels = coniferLevels(species, { age: 'mature' }),
+      mesh = generateConiferMesh(species, { age: 'mature', detail: 1 }),
+      all = triangles(levels, mesh, 1),
+      share = all.reduce((s, t) => s + t.area * t.share, 0) / all.reduce((s, t) => s + t.area, 0),
+      n = layers(levels, 1),
+      open = n.reduce((s, k) => s + (1 - share) ** k, 0) / n.length;
+    assert.equal(levels.textures.coverageFar, undefined);
+    assert.ok(
+      Math.abs(open - levels.sprays.beer) < 0.03,
+      `${species}: far gap ${open.toFixed(3)} at share ${share.toFixed(3)}, Beer ${levels.sprays.beer.toFixed(3)}`,
+    );
+  }
 });

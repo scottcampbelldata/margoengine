@@ -50,32 +50,96 @@ const hash = (n: number) => {
 };
 
 /**
- * Whether the spray holds needles at `t` along it (0 the stem, 1 the tip) and `p` across it flat (0 and 1 the two edges
- * where the spray is widest, 0.5 its axis).
+ * The shoot density at which the spray first holds needles at `t` along it (0 the stem, 1 the tip) and `p` across it flat
+ * (0 and 1 the two edges where the spray is widest, 0.5 its axis): 0 on the hub and the twig axis, Infinity outside the
+ * outline. At density d a shoot reaches d times its needles' reach to a side and its solid core, its strokes fill d times
+ * their share, and it ends d times as far towards the edge (at most at the edge), so the drawn set only grows with d; at
+ * d = 1 it is the layout drawn before densities were derived (KB-PROCEDURAL-CROWNGAP1).
  */
-export function sprayCovers(t: number, p: number): boolean {
-  if (t <= HUB) return true;
+export function sprayThreshold(t: number, p: number): number {
+  if (t <= HUB) return 0;
   const y = (2 * p - 1) * HALF,
     side = y < 0 ? 0 : 1,
     ay = Math.abs(y),
     outline = sprayEdge(t) * HALF;
-  if (ay <= AXIS) return true;
+  if (ay <= AXIS) return 0;
+  if (ay > outline) return Infinity;
+  let best = Infinity;
   for (let k = 0; ; k++) {
     // The two ranks alternate: half a spacing apart.
     const start = 0.06 + (k + side / 2) * SPACING;
-    if (start > t) return false;
+    if (start > t) return best;
     const dx = t - start,
       along = dx * COS + ay * SIN,
       off = Math.abs(ay * COS - dx * SIN),
       // Nearer the tip the shoot is younger and narrower.
-      reach = REACH * (1 - 0.45 * Math.min(1, along / 0.4));
-    // Each shoot ends between 0.7 and 0.97 of the way to the edge, so the spray's side is ragged.
-    if (off > reach || ay > (0.7 + 0.27 * hash(2 * k + side)) * outline) continue;
-    if (off <= CORE) return true;
-    const phase = (along - SWEEP * off) / STROKE;
-    if (phase - Math.floor(phase) < FILL) return true;
+      reach = REACH * (1 - 0.45 * Math.min(1, along / 0.4)),
+      // Each shoot ends between 0.7 and 0.97 of the way to the edge at density 1, so the spray's side is ragged.
+      end = ay / ((0.7 + 0.27 * hash(2 * k + side)) * outline),
+      phase = (along - SWEEP * off) / STROKE,
+      stroke = Math.min(off / CORE, (phase - Math.floor(phase)) / FILL);
+    best = Math.min(best, Math.max(off / reach, end, stroke));
   }
 }
+
+// The mean of a shoot's taper (its needles' reach over the reach at its base) along the shoot axes the cut-out draws at
+// a density, each shoot walked from its twig to where it ends (`end` above, at most the outline) in steps of 1/400.
+function shootTaper(density: number): number {
+  let sum = 0,
+    length = 0;
+  for (let side = 0; side < 2; side++)
+    for (let k = 0; ; k++) {
+      const start = 0.06 + (k + side / 2) * SPACING;
+      if (start > 1) break;
+      const reachOut = 0.7 + 0.27 * hash(2 * k + side);
+      for (let s = 0.5 / 400; ; s += 1 / 400) {
+        const t = start + s * COS,
+          ay = s * SIN;
+        if (t > 1 || ay > Math.min(1, density * reachOut) * sprayEdge(t) * HALF) break;
+        if (t <= HUB) continue;
+        sum += 1 - 0.45 * Math.min(1, s / 0.4);
+        length++;
+      }
+    }
+  return length ? sum / length : 1;
+}
+
+/**
+ * The sky between neighbouring shoots of one rank at shoot `density`, across them, in branch lengths of the cut-out: the
+ * shoots' spacing across their own direction less a shoot's width (2 x its needles' reach x density x its mean taper).
+ * Below 0 the shoots overlap. A conifer's shoots show as shoots while this gap holds a pixel (KB-PROCEDURAL-CROWNGAP1).
+ */
+export function sprayShootGap(density: number): number {
+  return SPACING * SIN - 2 * REACH * density * shootTaper(density);
+}
+
+/**
+ * The metres a cut-out branch length spans across a shoot on a spray `length` long whose widest half width is `half`:
+ * the cut-out maps a branch length along to `length` and across to `half` over its own widest half width, so a strip
+ * across the shoots (normal (-sin a, cos a) in the cut-out, a the shoots' angle off the twig) is 1 / |(-sin a / length,
+ * cos a x HALF / half)| metres wide per branch length.
+ */
+export function sprayShootScale(length: number, half: number): number {
+  return 1 / Math.hypot(SIN / length, (COS * HALF) / half);
+}
+
+/**
+ * The most shoot density the cut-out `width` texels across by `rows` along draws with sky between its shoots: the density
+ * at which the gap between neighbouring shoots ({@link sprayShootGap}) narrows to one texel's extent across it (a texel
+ * a / (width - 1) across and 1 / (rows - 1) along, a = the spray's widest width, extends sin x along + cos x across
+ * over the shoots' normal), so no texel lies wholly in the sky between them. Denser shoots close the gaps into a filled
+ * leaf (KB-PROCEDURAL-CROWNGAP1).
+ */
+export function sprayDensityCap(width: number, rows: number): number {
+  const texel = SIN / (rows - 1) + (COS * 2 * HALF) / (width - 1);
+  let d = 1;
+  // A fixed point: the drawn shoots lengthen with the density, which moves their mean taper a little.
+  for (let i = 0; i < 4; i++) d = (SPACING * SIN - texel) / (2 * REACH * shootTaper(d));
+  return d;
+}
+
+/** Whether the spray holds needles at `t` along it and `p` across it at shoot density 1. */
+export const sprayCovers = (t: number, p: number): boolean => sprayThreshold(t, p) <= 1;
 
 /**
  * A mesh vertex's place across the flat cut-out, from its mesh uv (`along` the spray, `across` its local width). Linear
@@ -84,27 +148,60 @@ export function sprayCovers(t: number, p: number): boolean {
  */
 export const sprayAcross = (along: number, across: number): number => 0.5 + (across - 0.5) * sprayProfile(along);
 
-const images = new Map<string, Uint8Array>();
+const fields = new Map<string, Float32Array>();
 /**
- * The cut-out's alpha, `width` across by `rows` along (texel (x, y) at across x / (width - 1), along y / (rows - 1)):
- * the share of 4 x 4 samples of each texel that hold needles. One image serves every species; built once a size.
+ * Every texel's 4 x 4 sample densities (`sprayThreshold`), `width` across by `rows` along, sorted within the texel: the
+ * field every density's image is read from. Built once a size.
  */
-export function sprayImage(width: number, rows: number): Uint8Array {
+function sprayField(width: number, rows: number): Float32Array {
   const key = `${width} ${rows}`;
-  let alpha = images.get(key);
-  if (alpha) return alpha;
-  alpha = new Uint8Array(width * rows);
+  let field = fields.get(key);
+  if (field) return field;
+  field = new Float32Array(width * rows * 16);
+  const one = new Float32Array(16);
   for (let y = 0; y < rows; y++)
     for (let x = 0; x < width; x++) {
-      let n = 0;
       for (let j = 0; j < 4; j++)
         for (let i = 0; i < 4; i++) {
           const along = (y + (j + 0.5) / 4 - 0.5) / (rows - 1),
             across = (x + (i + 0.5) / 4 - 0.5) / (width - 1);
-          if (sprayCovers(Math.min(1, Math.max(0, along)), Math.min(1, Math.max(0, across)))) n++;
+          one[j * 4 + i] = sprayThreshold(Math.min(1, Math.max(0, along)), Math.min(1, Math.max(0, across)));
         }
-      alpha[y * width + x] = Math.round((255 * n) / 16);
+      one.sort();
+      field.set(one, (y * width + x) * 16);
     }
+  fields.set(key, field);
+  return field;
+}
+
+/**
+ * The density at which each texel of the cut-out is drawn at the alpha cut (8 of its 16 samples held), `width` across by
+ * `rows` along: Infinity where it never is.
+ */
+export function sprayTexelThresholds(width: number, rows: number): Float32Array {
+  const field = sprayField(width, rows),
+    out = new Float32Array(width * rows);
+  for (let k = 0; k < out.length; k++) out[k] = field[k * 16 + 7];
+  return out;
+}
+
+const images = new Map<string, Uint8Array>();
+/**
+ * The cut-out's alpha at shoot `density` (default 1), `width` across by `rows` along (texel (x, y) at across
+ * x / (width - 1), along y / (rows - 1)): the share of 4 x 4 samples of each texel that hold needles. One image a size
+ * and density.
+ */
+export function sprayImage(width: number, rows: number, density = 1): Uint8Array {
+  const key = `${width} ${rows} ${density}`;
+  let alpha = images.get(key);
+  if (alpha) return alpha;
+  const field = sprayField(width, rows);
+  alpha = new Uint8Array(width * rows);
+  for (let k = 0; k < alpha.length; k++) {
+    let n = 0;
+    while (n < 16 && field[k * 16 + n] <= density) n++;
+    alpha[k] = Math.round((255 * n) / 16);
+  }
   images.set(key, alpha);
   return alpha;
 }

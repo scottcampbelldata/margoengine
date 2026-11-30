@@ -23273,14 +23273,35 @@ KB-SCATTER-SUNFLECKSPECKLE1); no engine source or companion code was read.
   XVII "Leaf Area Measurements" (2020-2), Annex II, https://icp-forests.net/manual.
 - W. J. Massman, "Foliage distribution in old-growth coniferous tree canopies", Canadian Journal of Forest Research
   12(1), 1982, 10-17, https://doi.org/10.1139/x82-002 (Table 1: needle surface area index and crown base of nine
-  Douglas-firs; credited in THIRD-PARTY-NOTICES.md).
+  Douglas-firs; it gave one density for every tree until KB-PROCEDURAL-CROWNGAP1 and is now a cross-check only: its
+  old-growth crowns as cones hold 0.98 m2 a m3, our old Douglas-fir 1.65 in a crown a third as long).
+- KB-PROCEDURAL-CROWNGAP1, each tree's own needle area (conifer-foliage.ts; data credited in THIRD-PARTY-NOTICES.md):
+  J. K. Brown, "Weight and density of crowns of Rocky Mountain conifers", USDA Forest Service Research Paper INT-197,
+  1978 (Tables 1, 3, 15 and 16, printed equations; Fig. 13, foliage bulk density by species, read off its bar chart for
+  a cross-check only: 0.019 to 0.047 lb a cubic foot); J. D. Marshall and R. A. Monserud, Canadian Journal of Forest
+  Research 33(1), 2003, 164-170 (species mean SLA, northern Idaho); B. Berner and B. E. Law, Scientific Data 3, 160002,
+  2016 (Table 2 SLA and leaf carbon, Table 4 projected-to-hemi-surface coefficients); a second source for larch's
+  needle area, European larch at 117 cm2 projected a gram (Larix decidua, https://pmc.ncbi.nlm.nih.gov/articles/
+  PMC4945685) against western larch's 110 here.
 - W. L. Webb and M. J. Ungs, "Three dimensional distribution of needle and stem surface area in a Douglas-fir", Tree
   Physiology 13(2), 1993, 203-212, https://doi.org/10.1093/treephys/13.2.203 (abstract only: needle area density in a
   Douglas-fir crown rises toward the top; its values were not available, so not used).
+- Read for the middle ring's plates (KB-PROCEDURAL-MIDPLATES1), a coarser "lobe" cut-out built, measured on the rail
+  stills and not landed: C. Remolar, M. Chover, O. Belmonte, J. Ribelles and C. Rebollo, "Geometric simplification of
+  foliage", Eurographics 2002 short presentations, https://doi.org/10.2312/egs.20021034 (leaf collapse: two leaves into
+  one of their area); R. L. Cook, J. Halstead, M. Planck and D. Ryu, "Stochastic simplification of aggregate detail",
+  ACM TOG 26(3), 2007, https://graphics.pixar.com/library/StochasticSimplification; J. M. Chen and J. Cihlar,
+  "Quantifying the effect of canopy architecture on optical measurements of leaf area index using two gap size
+  analysis methods", IEEE TGRS 33(3), 1995, 777-787, https://doi.org/10.1109/36.387593, and A. Cescatti, "Effects of
+  needle clumping in shoots and crowns on the radiative regime of a Norway spruce canopy", Annales des Sciences
+  Forestieres 55, 1998, https://doi.org/10.1051/forest:19980106 (shoots clumped into branchlets and whorls); D. E.
+  Kloeppel, S. T. Gower, J. G. Vogel and P. B. Reich, "Leaf-level resource use for evergreen and deciduous conifers
+  along a resource availability gradient", Functional Ecology 14, 2000, Table 2 (western larch needle area a kilogram).
 
 Margo's own: the frustum test (the ray's interval in the slab clipped by the quadratic's, one interval below the apex),
-the crowns of Massman's table taken as cones over their ground projection (density 3 x index / length, median of
-eight), the least-squares line through the crown profile for the cone, the whorl spacing as a conifer's clump, the
+each tree's needle area over its own crown cone's volume (Brown's equations held at their sample range's ends, the
+height table under 1 inch d.b.h.), the shoot density cap where the sky between the cut-out's shoots closes to one texel (1.138 at 256; 1.15 by eye before) and the larch's upright
+band as wide as its spray, each whorl's sprays at its own height, the least-squares line through the crown profile for the cone, the whorl spacing as a conifer's clump, the
 clump cells in the instance's frame and the 8 to 2 pixel fade from all-or-nothing to the probability (a pixel's
 expected value over many clumps is the probability).
 

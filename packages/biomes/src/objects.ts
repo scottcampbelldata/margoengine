@@ -47,7 +47,9 @@ export interface BiomeObjectsOptions {
    * this many viewport pixels through the camera's field of view, or at its ring distance, whichever comes first, so no
    * spray draws thinner than this before the imposter takes over (scatter `lodSize`). Default none: rings by distance
    * alone. On the timber-valley blowup (2160 rendered rows, 45 degrees) 1 px moved few rings and raised speckle in the
-   * smoke band from 19.8 to 25.1 ppm early (47.4 to 48.4 mid), so it is not on by default.
+   * smoke band from 19.8 to 25.1 ppm early (47.4 to 48.4 mid), so it is not on by default. A conifer of
+   * `@margoengine/procedural/conifers` always ends its near ring where the sky between its shoots (`ConiferLevels.shoot`)
+   * projects under this many pixels, default 1: past that its cut-out draws an even veil (KB-PROCEDURAL-CROWNGAP1).
    */
   readonly lodPixels?: number;
   /** Metres per detail density texel. Default 2. */
@@ -489,6 +491,11 @@ type Part = {
    * the rough default 0.85.
    */
   roughness?: number;
+  /**
+   * Scatter `lodSize` the form's rings take whatever `lodPixels` says: a conifer's near ring ends where its shoots no
+   * longer hold a pixel (`ConiferLevels.shoot`), its middle ring at its distance.
+   */
+  lodSize?: readonly [number, number];
 };
 type Modules = {
   tiles: typeof import('@margoengine/scatter/tiles');
@@ -601,6 +608,10 @@ function partsOf(
               // The crown's own shoots between the sun and a spray: without them every backlit spray glowed and the
               // crown flattened (KB-SCATTER-CONIFERBACKLIT1).
               ...(levels.crown ? { crownLight: levels.crown } : {}),
+              // Its near ring hands over where the sky between its shoots falls under a pixel: nearer, the cut-out
+              // draws shoots; past it, an even veil of partial coverage the middle ring's whole sprays draw better
+              // (KB-PROCEDURAL-CROWNGAP1). Scatter's limit on a ring size is 1,000 m: the middle ring ends at its distance.
+              ...(levels.shoot ? { lodSize: [levels.shoot, 1000] as const } : {}),
             },
           ]
         : []),
@@ -1062,7 +1073,11 @@ export class BiomeObjects implements Disposable {
           feet: (Foot | undefined)[] = [];
         let formIndex = 0;
         for (const form of formsOf(key, this.#modules.procedural, this.#make, this.#options.meshes, this.#modules)) {
-          const screen = this.#options.lodPixels ? screenLod(form) : undefined,
+          const own = form.find((part) => part.lodSize)?.lodSize,
+            measured = this.#options.lodPixels ? screenLod(form) : undefined,
+            // The form's own ring sizes (a conifer's shoots) and, with `lodPixels`, its finest foliage: the smaller binds.
+            screen: readonly [number, number] | undefined =
+              own && measured ? [Math.min(own[0], measured[0]), Math.min(own[1], measured[1])] : (own ?? measured),
             list: ScatterTiles[] = [],
             // The form's height at scale 1, over all its parts, so a trunk and its crown shade as one tree.
             height = Math.max(0, ...form.map((part) => meshTop(part.geometry))),
@@ -1089,7 +1104,7 @@ export class BiomeObjects implements Disposable {
                 : [r * 0.15, r * 0.4, r],
               lodFade: 0,
               // Foliage with detail levels switches ring by its sprays' projected width as well (KB-BIOMES-SCREENLOD1).
-              ...(screen && this.#options.lodPixels ? { lodSize: screen, lodPixels: this.#options.lodPixels } : {}),
+              ...(screen ? { lodSize: screen, lodPixels: this.#options.lodPixels ?? 1 } : {}),
               // Lit by the engine's sun and sky and shadowed by an attached Shadows, like the terrain under it.
               material: this.#material(part.color, seasonal && part.kind === 'foliage', part.mean, part.roughness),
               // Each object its own tint; leaves shade as clusters (a few vertex operations, shadows unchanged).

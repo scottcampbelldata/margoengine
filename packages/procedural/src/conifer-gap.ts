@@ -1,0 +1,135 @@
+// The side gap of a conifer crown as a ring of sprays draws it, against the gap its needles give (KB-PROCEDURAL-CROWNGAP1).
+// The crown is the cone of its `ConiferCrownLight`; seen level from 4 azimuths over half a turn in square cells, a cell inside the cone is
+// open where no spray covers its centre. Beer-Lambert through the same cone with the crown's extinction (STAR x the needle
+// area density) gives the gap the needles leave when the shoots lie at random (Nilson 1971, "A theoretical analysis of the
+// frequency of gaps in plant stands", Agricultural Meteorology 8, 25-38; Oker-Blom and Kellomaki 1983 for the shoot as
+// the unit). One raster records, per cell, the least shoot density at which a spray covers it, so the gap at every
+// density is a count, and the density that meets the needles' gap is a quantile.
+import type { GeometryData } from '@margoengine/geometry/utils';
+import { sprayAcross, sprayTexelThresholds } from './conifer-cutout.js';
+
+/** The cone a crown's gap is measured in: `ConiferCrownLight`'s fields. */
+export interface GapCone {
+  readonly height: number;
+  readonly radius: readonly [number, number];
+  readonly tip: number;
+  readonly extinction: number;
+}
+
+/** A ring's side gap at every shoot density and the needles' own gap through the same cone. */
+export interface CrownGap {
+  /** Beer-Lambert's gap through the cone: the mean of exp(-extinction x chord) over its cells. */
+  readonly beer: number;
+  /** The gap with every spray drawn whole. */
+  readonly solid: number;
+  /** The gap at a shoot density (`sprayThreshold`). */
+  at(density: number): number;
+  /** The least density whose gap is at most `gap`, Infinity when even whole sprays leave more open. */
+  densityFor(gap: number): number;
+}
+
+/** Cells along the crown's height (at least 5 cm a cell): about 160,000 point samples a ring whatever its size. */
+const CELLS = 300;
+// Azimuths over half a turn: a view and its opposite see one silhouette, mirrored.
+const AZIMUTHS = 4;
+
+/**
+ * The side gap of `canopy` (a `generateConiferMesh` canopy, its uvs along and across each spray) in `cone`. With
+ * `rows` and `width`, the size of the spray cut-out, each covered cell takes the density at which the cut-out's texel
+ * under it is drawn; without, every spray is whole.
+ */
+export function crownGap(canopy: GeometryData, cone: GapCone, width = 0, rows = 0): CrownGap {
+  const P = canopy.positions,
+    I = canopy.indices,
+    U = canopy.uvs,
+    texel = width > 0 ? sprayTexelThresholds(width, rows) : undefined,
+    y0 = cone.height - cone.radius[1],
+    y1 = cone.height + cone.radius[1],
+    rb = cone.radius[0],
+    rad = (y: number) => rb + (rb * cone.tip - rb) * ((y - y0) / (y1 - y0)),
+    CELL = Math.max(0.05, (y1 - y0) / CELLS),
+    W = Math.ceil((2 * rb) / CELL) + 2,
+    H = Math.ceil((y1 - y0) / CELL),
+    least = new Float32Array(W * H),
+    found: number[] = [];
+  let cells = 0,
+    beer = 0,
+    open = 0;
+  for (let a = 0; a < AZIMUTHS; a++) {
+    const c = Math.cos((a * Math.PI) / AZIMUTHS),
+      s = Math.sin((a * Math.PI) / AZIMUTHS);
+    least.fill(-1);
+    for (let t = 0; t < I.length; t += 3) {
+      const i0 = I[t],
+        i1 = I[t + 1],
+        i2 = I[t + 2],
+        x0 = W / 2 + (P[i0 * 3] * c + P[i0 * 3 + 2] * s) / CELL,
+        x1 = W / 2 + (P[i1 * 3] * c + P[i1 * 3 + 2] * s) / CELL,
+        x2 = W / 2 + (P[i2 * 3] * c + P[i2 * 3 + 2] * s) / CELL,
+        z0 = (y1 - P[i0 * 3 + 1]) / CELL,
+        z1 = (y1 - P[i1 * 3 + 1]) / CELL,
+        z2 = (y1 - P[i2 * 3 + 1]) / CELL,
+        area = (x1 - x0) * (z2 - z0) - (x2 - x0) * (z1 - z0);
+      if (Math.abs(area) < 1e-12) continue;
+      const ya = Math.max(0, Math.floor(Math.min(z0, z1, z2))),
+        yb = Math.min(H - 1, Math.ceil(Math.max(z0, z1, z2))),
+        xa = Math.max(0, Math.floor(Math.min(x0, x1, x2))),
+        xb = Math.min(W - 1, Math.ceil(Math.max(x0, x1, x2)));
+      for (let yy = ya; yy <= yb; yy++)
+        for (let xx = xa; xx <= xb; xx++) {
+          const o = yy * W + xx;
+          if (least[o] === 0) continue;
+          const qx = xx + 0.5,
+            qz = yy + 0.5,
+            w1 = ((qx - x0) * (z2 - z0) - (x2 - x0) * (qz - z0)) / area,
+            w2 = ((x1 - x0) * (qz - z0) - (qx - x0) * (z1 - z0)) / area,
+            w0 = 1 - w1 - w2;
+          if (w0 < 0 || w1 < 0 || w2 < 0) continue;
+          let d = 0;
+          if (texel) {
+            const along = w0 * U[i0 * 2] + w1 * U[i1 * 2] + w2 * U[i2 * 2],
+              across =
+                w0 * sprayAcross(U[i0 * 2], U[i0 * 2 + 1]) +
+                w1 * sprayAcross(U[i1 * 2], U[i1 * 2 + 1]) +
+                w2 * sprayAcross(U[i2 * 2], U[i2 * 2 + 1]),
+              sx = Math.round(Math.min(1, Math.max(0, across)) * (width - 1)),
+              sy = Math.round(Math.min(1, Math.max(0, along)) * (rows - 1));
+            d = texel[sy * width + sx];
+          }
+          if (least[o] < 0 || d < least[o]) least[o] = d;
+        }
+    }
+    for (let yy = 0; yy < H; yy++)
+      for (let xx = 0; xx < W; xx++) {
+        const off = Math.abs((xx + 0.5 - W / 2) * CELL),
+          r = rad(y1 - (yy + 0.5) * CELL);
+        if (off >= r) continue;
+        cells++;
+        beer += Math.exp(-cone.extinction * 2 * Math.sqrt(r * r - off * off));
+        const d = least[yy * W + xx];
+        if (d < 0) open++;
+        else found.push(d);
+      }
+  }
+  const sorted = Float64Array.from(found).sort(),
+    n = Math.max(1, cells);
+  return {
+    beer: beer / n,
+    solid: open / n,
+    at(density: number) {
+      let lo = 0,
+        hi = sorted.length;
+      while (lo < hi) {
+        const mid = (lo + hi) >> 1;
+        if (sorted[mid] <= density) lo = mid + 1;
+        else hi = mid;
+      }
+      return 1 - lo / n;
+    },
+    densityFor(gap: number) {
+      const need = Math.ceil((1 - gap) * n);
+      if (need <= 0) return 0;
+      return need <= sorted.length ? sorted[need - 1] : Infinity;
+    },
+  };
+}

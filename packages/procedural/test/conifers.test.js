@@ -5,11 +5,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CONIFER_NEEDLE_DENSITY,
   CONIFER_SPECIES_IDS,
+  coniferFoliageWeight,
   coniferForm,
   coniferHeightGrowth,
   coniferLevels,
+  coniferNeedleArea,
+  coniferNeedleSurface,
   generateConiferImposter,
   generateConiferMesh,
   parseConiferKey,
@@ -270,23 +272,64 @@ test('a conifer passes the sunlight its genus measured through needles, the ceda
 
 // KB-SCATTER-CONIFERBACKLIT1: a backlit conifer took no crownLight, so every spray on a crown's near side passed the
 // whole beam and the crown flattened. A live tree now gives its cone and the measured extinction: STAR (0.25 over the
-// genus's needle-to-shoot area ratio, ICP Forests Manual XVII Annex II) times the needle area density of Massman's
-// (1982) old-growth Douglas-fir crowns, Table 1, as cones: 3 x needle surface area index / crown length.
-test("a live conifer's cone holds its sprays and dims the sun by its genus's shoots and the measured needle density", () => {
-  const sorted = [
-    [8.3, 38],
-    [11.7, 33],
-    [14.3, 48],
-    [14.8, 56],
-    [16.1, 62],
-    [19.2, 40],
-    [18.2, 47],
-    [23.3, 50],
-  ]
-    .map(([index, length]) => (3 * index) / length)
-    .sort((a, b) => a - b);
-  assert.ok(Math.abs(CONIFER_NEEDLE_DENSITY - (sorted[3] + sorted[4]) / 2) < 1e-12);
-  assert.ok(Math.abs(CONIFER_NEEDLE_DENSITY - 0.9787) < 1e-3, `${CONIFER_NEEDLE_DENSITY}`);
+// genus's needle-to-shoot area ratio, ICP Forests Manual XVII Annex II) times its needle area density.
+// KB-PROCEDURAL-CROWNGAP1: that density was one number for every species and size, the median of Massman's (1982)
+// old-growth Douglas-firs. It is now each tree's own needle area over its cone: Brown's (1978, INT-197) foliage weight
+// of dominants, written out here from his Tables 1, 3, 15 and 16, times the needles' total area a kilogram (Marshall and
+// Monserud 2003 for the inland Douglas-fir and white pine, Berner and Law 2016 Table 2 for the rest).
+const LB = 0.45359237;
+const BROWN = {
+  // Table 1 live crown weight (lb, d.b.h. in), its range top; Table 16 P1; Table 3 (height ft) and its range top;
+  // Table 15 foliage share.
+  'western-white-pine': [(d) => Math.exp(0.7276 + 1.5497 * Math.log(d)), 43, (d) => 0.55 * Math.exp(-0.0345 * d), (h) => 0.3292 * h, 11.5, 0.52],
+  'western-larch': [(d) => Math.exp(0.4373 + 1.6786 * Math.log(d)), 35, (d) => 0.347 * Math.exp(-0.0434 * d), (h) => 0.1128 * h + 0.00813 * h * h, 18, 0.4],
+  'western-red-cedar': [(d) => Math.exp(0.8815 + 1.6389 * Math.log(d)), 37, (d) => 0.617 * Math.exp(-0.0233 * d), (h) => 0.04833 * h * h, 10.1, 0.62],
+  'douglas-fir': [(d) => (d < 17 ? Math.exp(1.1368 + 1.5819 * Math.log(d)) : 1.0237 * d * d - 20.74), 34, (d) => (d > 36 ? 0.227 : 0.484 * Math.exp(-0.021 * d)), (h) => Math.exp(-4.212 + 2.7168 * Math.log(h)), 11.4, 0.52],
+  'grand-fir': [(d) => Math.exp(1.3094 + 1.6076 * Math.log(d)), 40, (d) => (d > 36 ? 0.286 : 1 / (1.592 + 0.0529 * d)), (h) => 0.4284 * h, 14, 0.62],
+};
+// Total needle area a kilogram: projected x hemi-surface coefficient x 2 (Marshall and Monserud), or hemi-surface a gram
+// of carbon x carbon share x 2 (Berner and Law).
+const SURFACE = {
+  'western-white-pine': 41.4 * 1.18 * 0.2,
+  'western-larch': 309 * 0.4613 * 0.2,
+  'western-red-cedar': 95 * 0.5103 * 0.2,
+  'douglas-fir': 34.3 * 1.19 * 0.2,
+  'grand-fir': 91 * 0.4887 * 0.2,
+};
+
+test("a tree's needle area is its species' measured foliage weight at its size times its needles' area", () => {
+  for (const id of CONIFER_SPECIES_IDS) {
+    const [crown, top, share, small, smallTop, smallShare] = BROWN[id];
+    assert.ok(Math.abs(coniferNeedleSurface(id) - SURFACE[id]) < 1e-9, `${id}: ${coniferNeedleSurface(id)} m2/kg`);
+    for (const d of [1, 2.8, 7.5, 17, 25, top]) {
+      const kg = coniferFoliageWeight({ species: id, dbh: d * IN, height: 10 });
+      assert.ok(Math.abs(kg - crown(d) * share(d) * LB) < 1e-9 * kg, `${id} ${d} in: ${kg} kg`);
+    }
+    // Past the sample's range the tree takes its end: no extrapolation of Brown's curves.
+    const edge = coniferFoliageWeight({ species: id, dbh: top * IN, height: 30 });
+    assert.equal(coniferFoliageWeight({ species: id, dbh: (top + 20) * IN, height: 45 }), edge, `${id}: past ${top} in`);
+    // Under 1 inch the height table and the small crowns' foliage share; past its range its end.
+    for (const h of [5, 8]) {
+      const kg = coniferFoliageWeight({ species: id, dbh: 0.5 * IN, height: h * FT });
+      assert.ok(Math.abs(kg - small(h) * smallShare * LB) < 1e-9, `${id} ${h} ft: ${kg} kg`);
+    }
+    assert.equal(
+      coniferFoliageWeight({ species: id, dbh: 0.9 * IN, height: (smallTop + 4) * FT }),
+      small(smallTop) * smallShare * LB,
+    );
+    const area = coniferNeedleArea({ species: id, dbh: 10 * IN, height: 15 });
+    assert.ok(Math.abs(area - crown(10) * share(10) * LB * SURFACE[id]) < 1e-9 * area);
+  }
+  // The thin deciduous larch carries less needle weight than Douglas-fir but more area (Brown sampled after the new
+  // foliage, the larch in leaf; Berner and Law measured its fully expanded needles).
+  const fir = { species: 'douglas-fir', dbh: 10 * IN, height: 15 },
+    larch = { species: 'western-larch', dbh: 10 * IN, height: 15 };
+  assert.ok(coniferFoliageWeight(larch) < 0.5 * coniferFoliageWeight(fir));
+  assert.ok(coniferNeedleArea(larch) > coniferNeedleArea(fir));
+});
+
+test("a live conifer's cone holds its sprays and dims the sun by its genus's shoots and its own needle density", () => {
+  const densities = new Set();
   const gamma = {
     'western-white-pine': 1.65,
     'western-larch': 0.25 / 0.16,
@@ -298,12 +341,17 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
     assert.ok(Math.abs(species.CONIFER_SPECIES[id].shootClumping - gamma[id]) < 1e-4, `${id} gamma E`);
     for (const age of ['sapling', 'pole', 'mature', 'old']) {
       const m = generateConiferMesh(id, { age }),
-        { height, radius, extinction, shape, clump, tip } = m.crown,
+        { height, radius, extinction, density, shape, clump, tip } = m.crown,
         [R, V] = radius,
         p = m.canopy.positions;
       assert.equal(shape, 'cone');
-      const star = 0.25 / species.CONIFER_SPECIES[id].shootClumping;
-      assert.ok(Math.abs(extinction - star * CONIFER_NEEDLE_DENSITY) < 1e-12, `${id} ${age}: extinction ${extinction}`);
+      const star = 0.25 / species.CONIFER_SPECIES[id].shootClumping,
+        volume = ((2 * Math.PI * V) / 3) * R * R * (1 + tip + tip * tip);
+      assert.ok(Math.abs(density - coniferNeedleArea(m.form) / volume) < 1e-9 * density, `${id} ${age}: ${density}`);
+      assert.ok(Math.abs(extinction - star * density) < 1e-12, `${id} ${age}: extinction ${extinction}`);
+      // Between the open old crowns and a dense sapling's (m2 of needle surface a m3).
+      assert.ok(density > 0.5 && density < 8, `${id} ${age}: density ${density}`);
+      densities.add(density.toFixed(3));
       // The frustum's radius over its base's at y (-1 the base, 1 the top) is 1 - k (1 + y), k = (1 - tip) / 2.
       const k = (1 - tip) / 2;
       let inside = 0,
@@ -328,6 +376,8 @@ test("a live conifer's cone holds its sprays and dims the sun by its genus's sho
       assert.equal(clump, Math.max(0.05, m.form.whorlSpacing), `${id} ${age}: clump ${clump}`);
     }
   }
+  // One density for every species and size was the bug: each of the twenty crowns now has its own.
+  assert.equal(densities.size, CONIFER_SPECIES_IDS.length * 4);
   const levels = coniferLevels('douglas-fir', { age: 'pole' });
   assert.deepEqual(levels.crown, generateConiferMesh('douglas-fir', { age: 'pole' }).crown, 'the near mesh gives it');
   for (const condition of ['snag', 'burnt']) {
@@ -360,4 +410,49 @@ test("a near conifer's sprays face a side camera as often on the crown's left as
       const gap = Math.abs(front[0] / all[0] - front[1] / all[1]);
       assert.ok(gap < 0.06, `${id} seed ${seed}: front share left ${front[0] / all[0]}, right ${front[1] / all[1]}`);
     }
+});
+
+// KB-PROCEDURAL-CROWNGAP1: a lower detail merges several annual whorls into one. Spreading a merged whorl's sprays over
+// the annual whorls it replaced (each at a random one's height) left single-pixel sky between them near the horizon:
+// rail-still speckle 36.3 / 24.2 ppm early / mid against 29.0 / 10.2 with every spray at its whorl's height, the only
+// form at or under main's 29.5 / 12.1. Each whorl's sprays start at its own height, merged or not.
+test("a merged whorl's sprays stand at its own height, not spread over the whorls it replaced", () => {
+  // The whorled species, whose sprays each start with a hub row on the stem (the cedar's spiral takes the same path).
+  for (const id of ['douglas-fir', 'western-larch', 'grand-fir', 'western-white-pine']) {
+    const middle = generateConiferMesh(id, { age: 'pole', detail: 1 }),
+      near = generateConiferMesh(id, { age: 'old', detail: 2 }),
+      // The hub rows (u = 0, from the stem's axis) stand at their spray's base, their edges cupped at most 0.3 of the
+      // hub's half width (under 20 cm here) below it: each hub vertex lies at most 20 cm under one of the mesh's whorls.
+      // Spread, a merged whorl put its sprays up to half its span of annual whorls away (tens of centimetres to metres).
+      strays = (mesh) => {
+        const p = mesh.canopy.positions,
+          uv = mesh.canopy.uvs;
+        let n = 0,
+          off = 0;
+        for (let k = 0; k < uv.length; k += 2) {
+          if (uv[k] !== 0) continue;
+          const y = p[(k / 2) * 3 + 1];
+          n++;
+          // Positions are float32: about 4 micrometres a step at 30 m.
+          if (!mesh.whorls.some((h) => y <= h + 1e-3 && y >= h - 0.2)) off++;
+        }
+        assert.ok(n > 0, `${id}: no hub rows`);
+        return off;
+      },
+      annual = Math.round(middle.form.age) - 1;
+    assert.ok(annual > 2 * middle.whorls.length, `${id}: ${annual} annual whorls over ${middle.whorls.length}`);
+    assert.equal(strays(middle), 0, `${id}: middle hub vertices off their whorls`);
+    assert.equal(strays(near), 0, `${id} old near: hub vertices off their whorls`);
+  }
+});
+
+test("a live conifer's levels carry its shoots' size, the near ring's end on screen", () => {
+  // The sky between neighbouring shoots on the near sprays, in metres: about a centimetre on a pole tree, wider on an
+  // older tree's longer sprays; none on a dead tree or without the cut-out.
+  const pole = coniferLevels('douglas-fir', { age: 'pole' }),
+    old = coniferLevels('douglas-fir', { age: 'old' });
+  assert.ok(pole.shoot > 0.008 && pole.shoot < 0.02, `pole ${pole.shoot}`);
+  assert.ok(old.shoot > pole.shoot, `old ${old.shoot}`);
+  assert.equal(coniferLevels('douglas-fir', { age: 'pole', condition: 'snag' }).shoot, undefined);
+  assert.equal(coniferLevels('douglas-fir', { age: 'pole', cutout: false }).shoot, undefined);
 });

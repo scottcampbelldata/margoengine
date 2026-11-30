@@ -6,6 +6,54 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: a larch's or white pine's middle ring reads as stacked flat plates nearer than about 50 m (KB-PROCEDURAL-MIDPLATES1, procedural)
+
+- **Repro:** `node tools/shot/cli.mjs tools/shot/shots/timber-valley-rail-line.json --stills --out <dir>` with
+  `MARGO_ASSET_LIBRARY` set (RTX A6000, 1920 x 1080); the larch and white pine crowns at about 25 to 50 m on the left
+  of the `mid` still, against main's.
+- **Seen:** those crowns are on the middle ring: 12 whorls of whole sprays, widened until the ring draws the near
+  ring's gap (larch pole breadth about 4, white pine about 3), so each whorl is one flat, faceted plate. Main drew them
+  thin and feathery (its crowns missed their own gap, KB-PROCEDURAL-CROWNGAP1). The rest of the frame holds: mid
+  crowns dark and full, speckle 29.0 / 10.2 ppm early / mid against main's 31.0 / 11.6.
+- **Cause:** one cut-out at a capped shoot density serves every species, so a dense crown's needles go into wider
+  sprays; the middle ring's sprays are drawn whole (its cut-out's shoot gaps are under a pixel there) and stand on half
+  the near ring's whorls.
+- **Tried, ruled out (2026-11-29, measured on the rail stills, speckle early / mid ppm):**
+  - Spreading a merged whorl's sprays over the annual whorls it replaced: 36.3 / 24.2 (single-pixel sky between them
+    near the horizon). Removed; `test/conifers.test.js` guards it.
+  - The near ring's 24 whorls on the middle ring, or every annual whorl, or 2 to 3 times the sprays a whorl: plates at
+    half the size remain, 33.9 to 39.2 / 11.1 to 20.3, up to 2,050 (24 whorls) or 14,672 (every whorl) triangles.
+  - A coarser "lobe" cut-out on the middle ring (the shoots' spacing, reach and core 3 times as large, strokes filled,
+    a 56 by 24 texel region of the imposter image, on the near ring's 24 whorls, the ring ending while its lobe gaps
+    are 2 pixels, `lodSize[1]` = lobe / 2). Every crown met its Beer gap within 0.006 and the middle ring held 682 to
+    2,050 triangles, but: alpha cut 92.4 / 43.0, alpha to coverage 59.0 / 30.0, the ring kept to its distance 165.4 /
+    55.1; overlapping coarse lobes of neighbouring sprays leave one-pixel slivers of sky, and at the ring's start the
+    56 by 24 image is magnified about 2.5 times, so near crowns read as leafy blobs. Leaf collapse (Remolar, Chover,
+    Belmonte, Ribelles and Rebollo 2002, "Geometric simplification of foliage", Eurographics short papers,
+    https://doi.org/10.2312/egs.20021034) and stochastic simplification (Cook, Halstead, Planck and Ryu 2007, ACM
+    TOG 26(3), https://graphics.pixar.com/library/StochasticSimplification) keep the area but not the sliver-free edge.
+  - A lower larch STAR: no measured larch STAR was found; Kloeppel, Gower, Vogel and Reich 2000 (Functional Ecology 14,
+    Table 2) measured more needle area a kilogram, not less.
+- **Next:** a middle-ring form whose gaps are wider than a pixel and whose sprays do not overlap into slivers, judged on
+  the rail stills against main before anything lands.
+
+### Fixed 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
+
+- **Repro:** the side gap of each crown's cone (level, 4 azimuths over half a turn, at least 5 cm cells,
+  `packages/procedural/src/conifer-gap.ts`) against Beer-Lambert with the crown's `extinction`.
+- **Seen (before, mature, near ring, Beer gap / solid sprays / cut-out):** white pine 0.661 / 0.633 / 0.762, larch
+  0.545 / 0.631 / 0.767, cedar 0.429 / 0.241 / 0.445, Douglas-fir 0.556 / 0.349 / 0.558, grand fir 0.590 / 0.313 /
+  0.511; the middle ring more open still (Douglas-fir 0.832 solid, 0.882 cut).
+- **Cause:** one cut-out at one density, set by the Douglas-fir, served every species and age, and one needle density
+  (Massman 1982) every tree.
+- **Fix:** each tree's needle area from Brown's 1978 foliage weight of its species and size and its species' measured
+  needle area (`conifer-foliage.ts`); `coniferLevels` solves the cut-out's shoot density so the near ring meets its
+  Beer gap, at most `coniferDensityCap(size)` (where the sky between shoots closes to a texel, 1.138 at 256), widens
+  the sprays where that cannot, and widens the middle ring's whole sprays to the near ring's gap. All 20 crowns meet
+  Beer within 0.006 in both rings. The near ring ends where the sky between its shoots falls under a pixel
+  (`ConiferLevels.shoot`, biomes `lodSize[0]`). Tests: `test/conifer-cutout.test.js`, `test/conifers.test.js`,
+  biomes `tests/objects.test.js`. The middle ring's look on larch and white pine is still open as
+  KB-PROCEDURAL-MIDPLATES1.
 ### Open 2026-11-29: the broadleaf far-ring bake still flips a leaf card seen from behind, and mirroring the near fix lights grey sky sheen on far boards (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
 
 - **Repro:** `generateBroadleafImposter` bakes each board texel's normal as the near tree shows it, a back face with
@@ -2399,20 +2447,6 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   each of the three frames' median from its own region; with the cut-out sprays the median region was bare ground and
   the guard read the crown as doing nothing. It now pairs the same pixels (solid sprays 0.807 of the crownless leaf
   light, cut-out 0.768, bound 0.85).
-
-### Open 2026-11-29: procedural conifer crowns miss their own Beer-Lambert gap (KB-PROCEDURAL-CROWNGAP1, procedural)
-
-- **Repro:** the side gap of each crown's cone (level, 8 azimuths, 5 cm cells, the guard in
-  `packages/procedural/test/conifer-cutout.test.js`) against Beer-Lambert with the crown's `extinction`.
-- **Seen (mature, near ring, Beer gap / solid sprays / cut-out):** white pine 0.661 / 0.633 / 0.762, larch 0.545 /
-  0.631 / 0.767, cedar 0.429 / 0.241 / 0.445, Douglas-fir 0.556 / 0.349 / 0.558, grand fir 0.590 / 0.313 / 0.511. Pole
-  trees alike (white pine 0.802 / 0.791 / 0.855, larch 0.760 / 0.836 / 0.897). The middle ring is far more open still
-  (Douglas-fir 0.832 solid, 0.882 cut): crowns thin as they leave the near ring.
-- **Cause:** one cut-out serves every species, set by the Douglas-fir; white pine and larch sprays are too few or too
-  narrow for their needle density (larch is too open even solid), and the middle ring keeps half the whorls with no
-  cross bands.
-- **Next:** a per-species shoot density from ln g_B / ln g_s per ring, and a middle ring whose solid gap is at most its
-  crown's; then derive `SPRAY_FAR_SHARE` again.
 
 ### Open 2026-11-29: Above the Treeline firs do not read apart from their neighbours (KB-TREELINE-TREESEP1, biomes/scatter look)
 

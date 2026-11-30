@@ -33,9 +33,19 @@ import {
   type ConiferFormOptions,
   type ConiferSpecies,
 } from './conifer-species.js';
-import { sprayAcross, sprayImage, sprayProfile } from './conifer-cutout.js';
+import {
+  sprayAcross,
+  sprayDensityCap,
+  sprayImage,
+  sprayProfile,
+  sprayShootGap,
+  sprayShootScale,
+} from './conifer-cutout.js';
+import { crownGap, type CrownGap } from './conifer-gap.js';
+import { coniferNeedleArea } from './conifer-foliage.js';
 
 export * from './conifer-species.js';
+export { coniferFoliageWeight, coniferNeedleArea, coniferNeedleSurface } from './conifer-foliage.js';
 
 /** What stands: a live tree, a snag (dead, bark sloughing, top broken, branch stubs) or a fire-killed burnt tree. */
 export type ConiferCondition = 'live' | 'snag' | 'burnt';
@@ -75,33 +85,17 @@ export interface ConiferCrownLight {
   readonly radius: readonly [number, number];
   /** Its radius at the top over the base's: a blunt old crown is a frustum. */
   readonly tip: number;
-  /** Extinction per metre of path inside the cone: STAR x the needle area density (total needle area). */
+  /** Extinction per metre of path inside the cone: STAR x the needle area density. */
   readonly extinction: number;
+  /**
+   * Total (all-sided) needle area per cubic metre of the cone: the tree's needle area ({@link coniferNeedleArea}, from
+   * its species and size) over the cone's volume.
+   */
+  readonly density: number;
   readonly shape: 'cone';
   /** The size of the crown's sunflecks: the whorl spacing, a conifer's foliage lying in its annual whorls' tiers. */
   readonly clump: number;
 }
-
-// Needle surface (total) area index over the crown's ground projection and the crown's length (tree height less the
-// height at its base, metres) of eight old-growth Douglas-firs, W. J. Massman, "Foliage distribution in old-growth
-// coniferous tree canopies", Canadian Journal of Forest Research 12(1), 1982, 10-17, https://doi.org/10.1139/x82-002,
-// Table 1 ('Galadriel' left out: its ground projection was unusually small, the paper says). As cones over that
-// projection a crown's volume is A L / 3, so its needle area density is 3 x index / L.
-const MASSMAN_CROWNS: readonly (readonly [number, number])[] = [
-  [8.3, 38],
-  [11.7, 33],
-  [14.3, 48],
-  [14.8, 56],
-  [16.1, 62],
-  [19.2, 40],
-  [18.2, 47],
-  [23.3, 50],
-];
-/** Total needle area per cubic metre of crown: the median of Massman's crowns, about 0.98. */
-export const CONIFER_NEEDLE_DENSITY = (() => {
-  const d = MASSMAN_CROWNS.map(([index, length]) => (3 * index) / length).sort((a, b) => a - b);
-  return (d[3] + d[4]) / 2;
-})();
 
 /**
  * The crown's cone and extinction. The beam dies by Beer-Lambert's law in a crown of shoots placed at random (the
@@ -110,9 +104,12 @@ export const CONIFER_NEEDLE_DENSITY = (() => {
  * 143-155, https://doi.org/10.1016/0002-1571(83)90004-3): per metre STAR x the total needle area density, STAR =
  * 0.25 / gamma E being the shoot's mean silhouette over its needle area (Stenberg 1996). The cone (Kuuluvainen and
  * Pukkala 1987) runs from the canopy's lowest point to the tree's top; its radius up the crown is the least-squares line
- * through the crown profile's reach, so a young crown is a pointed cone and an old blunt one a frustum.
+ * through the crown profile's reach, so a young crown is a pointed cone and an old blunt one a frustum. The density is
+ * the tree's own needle area (Brown 1978's foliage weight of its species and size, Berner and Law 2016's needle area per
+ * weight; conifer-foliage.ts) over the cone's volume.
  */
 function crownLightOf(
+  form: ConiferForm,
   canopy: GeometryData,
   height: number,
   halfWidth: number,
@@ -141,17 +138,24 @@ function crownLightOf(
     a = (sr - b * sz) / 64,
     half = (height - bottom) / 2;
   if (!(half > 0 && a > 0)) return undefined;
+  const rb = halfWidth * a,
+    tip = Math.min(1, Math.max(0, (a + b) / a)),
+    density = coniferNeedleArea(form) / (((2 * Math.PI * half) / 3) * rb * rb * (1 + tip + tip * tip));
   return {
     height: bottom + half,
-    radius: [halfWidth * a, half],
-    tip: Math.min(1, Math.max(0, (a + b) / a)),
-    extinction: (0.25 / clumping) * CONIFER_NEEDLE_DENSITY,
+    radius: [rb, half],
+    tip,
+    extinction: (0.25 / clumping) * density,
+    density,
     shape: 'cone',
     clump: Math.max(0.05, spacing),
   };
 }
 
 const BREAST = 1.37;
+
+// Each live mesh's sprays as built, [length, widest half width] in metres: the scale its cut-out's shoots draw at.
+const spraysOf = new WeakMap<ConiferMesh, [number, number][]>();
 
 function random(seed: number): () => number {
   let s = seed >>> 0 || 1;
@@ -354,6 +358,7 @@ function spray(
   // from one direction the left of the crown showed fronts and the right backs, whose flipped normals turn inward
   // (KB-PROCEDURAL-SPRAYFACING1); callers alternate it from spray to spray.
   flip = false,
+  upright = 0.45,
 ): void {
   const rows = detail === 2 ? 4 : 3,
     band = (upright: boolean, width: number) => {
@@ -389,7 +394,7 @@ function spray(
         }
     };
   band(false, half);
-  if (detail === 2) band(true, half * 0.45);
+  if (detail >= 1) band(true, half * upright);
   void length;
 }
 
@@ -402,6 +407,11 @@ function spray(
  * fir.form.height; // about 30 m
  */
 export function generateConiferMesh(species: ConiferSpecies, options: ConiferMeshOptions = {}): ConiferMesh {
+  return conifer(species, options, 1);
+}
+
+// The mesh, its branch sprays `breadth` times as wide as the species' (coniferLevels solves it per ring).
+function conifer(species: ConiferSpecies, options: ConiferMeshOptions, breadth: number): ConiferMesh {
   const s = CONIFER_SPECIES[species];
   if (!s || !Object.hasOwn(CONIFER_SPECIES, species))
     throw new RangeError(`Unknown conifer species '${String(species)}'; pass one of CONIFER_SPECIES_IDS.`);
@@ -432,14 +442,18 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
   if (!annual.length || annual[0] - form.crownBase > 0.02) annual.unshift(form.crownBase);
   // Fewer whorls at lower detail: an even pick by index keeps the pattern of growth (wide low, close at the top).
   const most = [6, 12, 24][detail],
-    whorls =
+    picks =
       annual.length <= most
-        ? annual
-        : Array.from({ length: most }, (_, k) => annual[Math.round((k * (annual.length - 1)) / (most - 1))]),
+        ? annual.map((_, k) => k)
+        : Array.from({ length: most }, (_, k) => Math.round((k * (annual.length - 1)) / (most - 1))),
+    whorls = picks.map((i) => annual[i]),
     merged = annual.length / Math.max(1, whorls.length),
+    // The near ring's merge, against which a lower detail's sprays widen (KB-PROCEDURAL-CROWNGAP1).
+    nearMerged = annual.length / Math.max(1, Math.min(annual.length, 24)),
     golden = Math.PI * (3 - Math.sqrt(5)),
     halfWidth = form.crownWidth / 2,
-    live = condition === 'live';
+    live = condition === 'live',
+    built: [number, number][] = [];
   if (detail === 0 && live) {
     // Far trees: a cone skirt per whorl tier from the next tier's height down to its own reach.
     const sides = 7;
@@ -459,13 +473,19 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
     }
   } else if (live || detail === 2 || condition === 'burnt') {
     for (let k = 0; k < whorls.length; k++) {
-      const h = whorls[k];
-      if (h > top) break;
-      const z = (h - form.crownBase) / form.crownLength,
-        count = s.whorled ? s.branchesPerWhorl : Math.min(6, Math.max(1, Math.round(s.branchesPerWhorl * merged))),
+      if (whorls[k] > top) break;
+      // A merged whorl's sprays stand at its own height. Spread over the annual whorls it replaced, each at a random one's
+      // height, they left single-pixel sky between them near the horizon: speckle 36.3 / 24.2 ppm on the rail stills
+      // against 29.0 / 10.2 standing together (KB-PROCEDURAL-CROWNGAP1).
+      const perWhorl = (m: number) => (s.whorled ? s.branchesPerWhorl : Math.min(6, Math.max(1, Math.round(s.branchesPerWhorl * m)))),
+        count = perWhorl(merged),
+        // A lower detail's sprays widen by the foliage its merge and count leave out against the near ring's.
+        widen = (merged * perWhorl(nearMerged)) / (nearMerged * count),
         phase = s.whorled ? k * golden + rand() * 0.6 : 0;
       for (let b = 0; b < count; b++) {
-        const yaw = s.whorled
+        const h = whorls[k],
+          z = (h - form.crownBase) / form.crownLength,
+          yaw = s.whorled
             ? phase + (b / count) * Math.PI * 2 + (rand() - 0.5) * 0.4
             : (k * count + b) * golden + rand() * 0.3,
           dx = Math.cos(yaw),
@@ -482,7 +502,8 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
             return [dx * out, h + length * t * Math.cos(angle) - sag, dz * out];
           };
         if (live) {
-          const half = length * 0.34 * s.fill * Math.min(2.2, Math.sqrt(merged));
+          const half = length * 0.34 * s.fill * Math.min(2.2, Math.sqrt(nearMerged)) * widen * breadth;
+          built.push([length, half]);
           spray(
             canopy,
             at,
@@ -496,6 +517,7 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
             0,
             s.whorled ? count : 0,
             ((k + b) & 1) === 1,
+            s.upright,
           );
         }
         if (detail === 2 || condition === 'burnt') {
@@ -524,7 +546,8 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
           dz,
           len,
           Math.min(0.25, len * 0.12) + 0.04,
-          detail === 2 ? 1 : detail,
+          // Two crossed blades: no upright band of their own (detail 0 draws a spray as detail 1 without it).
+          0,
           0,
           h0,
           0,
@@ -535,14 +558,16 @@ export function generateConiferMesh(species: ConiferSpecies, options: ConiferMes
     }
   }
   const needles = canopy.finish(0.5),
-    crown = live ? crownLightOf(needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing) : undefined;
-  return {
+    crown = live ? crownLightOf(form, needles, H, halfWidth, reach, s.shootClumping, form.whorlSpacing) : undefined;
+  const mesh: ConiferMesh = {
     trunk: trunk.finish(),
     canopy: needles,
     form,
     whorls: Object.freeze([...whorls]),
     ...(crown ? { crown } : {}),
   };
+  if (built.length) spraysOf.set(mesh, built);
+  return mesh;
 }
 
 /** An RGBA8 image, rows top to bottom. */
@@ -574,6 +599,11 @@ export interface ConiferImposterOptions {
    * `generateConiferMesh` result (a mesh with a `form`), else false: solid sprays and a solid right half.
    */
   readonly cutout?: boolean;
+  /**
+   * With `cutout`: the shoots' density (`sprayThreshold` of the cut-out; 1 the reference layout, higher longer and fuller
+   * shoots). `coniferLevels` derives it per tree from the crown's gap. Default 1.
+   */
+  readonly density?: number;
 }
 
 /** The far level of a conifer: crossed cards, their uvs and the cut-out image they sample. */
@@ -624,6 +654,8 @@ export function generateConiferImposter(
   if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
     throw new RangeError('size must be a power of two from 32 to 1024.');
   if (!(Number.isInteger(cards) && cards >= 2 && cards <= 6)) throw new RangeError('cards must be 2 to 6.');
+  if (!(options.density === undefined || options.density > 0))
+    throw new RangeError('density must be above 0.');
   const species = mesh.form ? CONIFER_SPECIES[mesh.form.species] : undefined,
     needles = options.needles ?? species?.needles ?? [0.04, 0.13, 0.06],
     bark = options.bark ?? species?.bark ?? [0.2, 0.15, 0.1];
@@ -642,7 +674,7 @@ export function generateConiferImposter(
     // empty sixteenth, so no mip joins the sprays' tips to the solid strip below it.
     sprayRows = Math.floor((size * 13) / 16),
     solidRow = (size * 14) / 16,
-    spray = cut ? sprayImage(W, sprayRows) : undefined,
+    spray = cut ? sprayImage(W, sprayRows, options.density ?? 1) : undefined,
     // Samples a texel's side: through the cut-out a texel is covered by the majority of 2 x 2 samples, so the strokes
     // finer than a texel leave their share of it and no speckle.
     S = cut ? 2 : 1,
@@ -843,16 +875,6 @@ function resolveSamples(
     }
 }
 
-/**
- * The share of its outline a spray covers far away (scatter `textures.coverageFar` of the near and middle rings, which
- * share the cut-out's texels). Derived from the crown, not chosen: under Poisson stacking a ring whose solid sprays
- * leave a gap g_s draws a crown gap g_s^c with share c, so the crown's Beer-Lambert gap g_B (STAR x Massman's needle
- * density through the cone) asks c = ln g_B / ln g_s. The far mips are read by the middle ring, whose solid sprays
- * already leave more open than g_B for every species and age (mature Douglas-fir 0.832 against 0.556), so c clamps to
- * 1: far sprays draw their whole outline (KB-PROCEDURAL-SPRAYBLADES1; test/conifer-cutout.test.js holds the premise).
- */
-export const SPRAY_FAR_SHARE = 1;
-
 /** Options of {@link coniferLevels}. */
 export interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'> {
   /** Imposter image side. Default 256. */
@@ -862,6 +884,24 @@ export interface ConiferLevelsOptions extends Omit<ConiferMeshOptions, 'detail'>
    * {@link ConiferImposterOptions.cutout}). Default true; false draws solid sprays.
    */
   readonly cutout?: boolean;
+}
+
+/**
+ * How a live tree's sprays meet its crown (KB-PROCEDURAL-CROWNGAP1): the side gap of its cone, seen level, against the gap
+ * Beer-Lambert gives with its STAR and needle density (`crown.extinction`).
+ */
+export interface ConiferSprays {
+  /** Beer-Lambert's gap through the crown's cone. */
+  readonly beer: number;
+  /** The near ring's gap as drawn, and the middle ring's. */
+  readonly gap: readonly [number, number];
+  /**
+   * The cut-out's shoot density, solved so the near ring's gap meets `beer`; at most 1.15, past which a spray reads as
+   * a filled leaf and then a blade (1 is the layout drawn before densities were solved).
+   */
+  readonly density: number;
+  /** The near and middle sprays' width over the species', solved where density 1.15 alone leaves the crown too open. */
+  readonly breadth: readonly [number, number];
 }
 
 /** The three LOD rings of a conifer for scatter: near and middle meshes and the imposter (live trees). */
@@ -886,9 +926,17 @@ export interface ConiferLevels {
      * into partial coverage with distance instead of breaking into single pixels; the imposter stays cut.
      */
     readonly alphaCoverage?: readonly [boolean, boolean, boolean];
-    /** With the cut-out, scatter's `textures.coverageFar`: {@link SPRAY_FAR_SHARE} on the near and middle rings. */
-    readonly coverageFar?: readonly [number | undefined, number | undefined, number | undefined];
   };
+  /** A live tree's crown gap and the spray density and width solved for it. */
+  readonly sprays?: ConiferSprays;
+  /**
+   * A live tree's shoots as its near ring draws them, in metres at the mesh's size: the sky between neighbouring shoots
+   * (`sprayShootGap` at the solved density, on each spray's own scale), the median over the near sprays by area. Its
+   * shoots show as shoots only while this holds a pixel, so it is the near ring's end in scatter's screen-space rings
+   * (`lodSize[0]` with `lodPixels` 1: past it a spray's cut-out is finer than a pixel and draws as an even veil, the
+   * crown's gap spread over the spray instead of between its branches). Undefined on dead trees and without the cut-out.
+   */
+  readonly shoot?: number;
 }
 
 /**
@@ -897,8 +945,8 @@ export interface ConiferLevels {
  * draw their stem at detail 0 in the far ring.
  */
 export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOptions = {}): ConiferLevels {
-  const { imposterSize, cutout, ...rest } = options,
-    near = generateConiferMesh(species, { ...rest, detail: 2 }),
+  const { imposterSize, cutout, ...rest } = options;
+  let near = generateConiferMesh(species, { ...rest, detail: 2 }),
     middle = generateConiferMesh(species, { ...rest, detail: 1 });
   if (near.canopy.indices.length === 0) {
     const far = generateConiferMesh(species, { ...rest, detail: 0 });
@@ -908,9 +956,16 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       canopy: [near.canopy, middle.canopy, far.canopy],
     };
   }
+  const size = imposterSize ?? 256,
+    cut = cutout ?? true,
+    // The crown the sprays are solved in: the species mesh's own cone, kept as the widened sprays' crown.
+    crown = near.crown,
+    fit = crown && fitSprays(species, rest, near, size, cut);
+  if (fit) [near, middle] = [fit.near, fit.middle];
   const imp = generateConiferImposter(near, {
       ...(imposterSize === undefined ? {} : { size: imposterSize }),
       ...(cutout === undefined ? {} : { cutout }),
+      ...(fit ? { density: fit.sprays.density } : {}),
     }),
     // A nearer ring's uvs in the shared image: its mesh uvs (along, across) on the spray cut-out, or all solid.
     sprays = (g: GeometryData) => {
@@ -923,6 +978,11 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
       }
       return u;
     },
+    solid = (g: GeometryData) => {
+      const u = new Float32Array((g.positions.length / 3) * 2);
+      for (let k = 0; k < u.length; k += 2) [u[k], u[k + 1]] = [imp.solidUv[0], imp.solidUv[1]];
+      return u;
+    },
     none = geometryData(
       [0, 0, 0, 0, 0.001, 0, 0.001, 0, 0],
       [0, 1, 0, 0, 1, 0, 0, 1, 0],
@@ -933,18 +993,117 @@ export function coniferLevels(species: ConiferSpecies, options: ConiferLevelsOpt
     form: near.form,
     trunk: [near.trunk, middle.trunk, none],
     canopy: [near.canopy, middle.canopy, imp.geometry],
-    ...(near.crown ? { crown: near.crown } : {}),
+    ...(crown ? { crown } : {}),
     textures: {
-      uvs: [sprays(near.canopy), sprays(middle.canopy), imp.geometry.uvs],
+      uvs: [sprays(near.canopy), MIDDLE_SOLID ? solid(middle.canopy) : sprays(middle.canopy), imp.geometry.uvs],
       baseColor: imp.image,
       ...(imp.normal ? { normal: imp.normal } : {}),
       alphaCutoff: 0.5,
       ...(imp.sprayRegion
         ? {
-            alphaCoverage: [true, true, false] as const,
-            coverageFar: [SPRAY_FAR_SHARE, SPRAY_FAR_SHARE, undefined] as const,
+            alphaCoverage: [true, !MIDDLE_SOLID, false] as const,
           }
         : {}),
     },
+    ...(fit ? { sprays: fit.sprays } : {}),
+    ...(fit && imp.sprayRegion ? { shoot: shootSize(near, fit.sprays.density) } : {}),
+  };
+}
+
+// The near ring's shoot gap in metres (ConiferLevels.shoot): each spray's cut-out gap on its own scale, the median by
+// spray area (length x widest half width), so half the crown's needles still show their shoots where it holds a pixel.
+function shootSize(mesh: ConiferMesh, density: number): number {
+  const gap = Math.max(0, sprayShootGap(density)),
+    rows = (spraysOf.get(mesh) ?? []).map(([length, half]) => [gap * sprayShootScale(length, half), length * half]);
+  rows.sort((a, b) => a[0] - b[0]);
+  const total = rows.reduce((sum, r) => sum + r[1], 0);
+  let sum = 0;
+  for (const [size, area] of rows) if ((sum += area) >= total / 2) return size;
+  return 0;
+}
+
+/**
+ * The most shoot density a conifer's needle cut-out draws in an imposter image `size` texels square (default 256): where
+ * the sky between neighbouring shoots narrows to one texel's extent across it, so denser shoots would close into a filled
+ * leaf (KB-PROCEDURAL-CROWNGAP1). 1.138 at 256, 0.99 at 128, 1.21 at 512. A crown whose needles need more widens its
+ * sprays instead (`ConiferSprays.breadth`).
+ * @throws RangeError for a size that is not a power of two from 32 to 1024.
+ */
+export function coniferDensityCap(size = 256): number {
+  if (!(Number.isInteger(Math.log2(size)) && size >= 32 && size <= 1024))
+    throw new RangeError('size must be a power of two from 32 to 1024.');
+  return sprayDensityCap(size / 2, Math.floor((size * 13) / 16));
+}
+
+// Crowns denser than the cut-out's cap (sprayDensityCap: its shoots' gaps close to a texel) widen their sprays, up to
+// BREADTH_MAX times (a larch sapling's measured needles need 5.3).
+const BREADTH_MAX = 6,
+  MIDDLE_SOLID = true;
+
+// The breadth b at which a ring's gap g(b) meets `target`: g falls as b grows, and ln(-ln g) is near linear in ln b
+// (Beer-Lambert in the sprays' projected area), so a secant on those finds it in a few meshes. Within [0.25, 6].
+function solveBreadth(gapOf: (b: number) => number, target: number, start = 1): [number, number] {
+  const f = (g: number) => Math.log(-Math.log(Math.min(1 - 1e-9, Math.max(1e-9, g)))),
+    goal = f(target);
+  let b0 = start,
+    g0 = gapOf(b0);
+  if (Math.abs(g0 - target) < 0.004) return [b0, g0];
+  let b1 = b0 * (g0 > target ? 1.25 : 0.8),
+    g1 = gapOf(b1);
+  for (let i = 0; i < 6 && Math.abs(g1 - target) >= 0.004; i++) {
+    const slope = (f(g1) - f(g0)) / (Math.log(b1) - Math.log(b0)),
+      next = slope > 0 ? Math.exp(Math.log(b1) + (goal - f(g1)) / slope) : b1 * (g1 > target ? 1.25 : 0.8),
+      b = Math.min(BREADTH_MAX, Math.max(0.25, next));
+    [b0, g0] = [b1, g1];
+    b1 = b;
+    g1 = gapOf(b1);
+    if (b1 === b0) break;
+  }
+  return [b1, g1];
+}
+
+// Solves a live tree's sprays against its crown's gap (KB-PROCEDURAL-CROWNGAP1): the shoot density that leaves the near
+// ring's cone the gap its needles give, at most 1.15; the near sprays widened only where that cannot; and the middle
+// ring's sprays widened until it draws the near ring's gap at that density. Far off, box-filtered mips keep each spray's
+// level-0 share, and a pixel's coverage passes light independently from layer to layer (alpha to coverage, hashed
+// test), so a far crown keeps the gap its rings draw near: no far share of its own.
+function fitSprays(
+  species: ConiferSpecies,
+  options: Omit<ConiferMeshOptions, 'detail'>,
+  first: ConiferMesh,
+  size: number,
+  cut: boolean,
+): { near: ConiferMesh; middle: ConiferMesh; sprays: ConiferSprays } {
+  const cone = first.crown!,
+    rows = Math.floor((size * 13) / 16),
+    texels = cut ? size / 2 : 0,
+    built = new Map<string, { mesh: ConiferMesh; gap: CrownGap }>(),
+    ring = (detail: 1 | 2, b: number) => {
+      const key = `${detail} ${b}`;
+      let r = built.get(key);
+      if (!r) {
+        const mesh = b === 1 && detail === 2 ? first : conifer(species, { ...options, detail }, b);
+        r = { mesh, gap: crownGap(mesh.canopy, cone, texels, rows) };
+        built.set(key, r);
+      }
+      return r;
+    };
+  const beer = ring(2, 1).gap.beer,
+    cap = cut ? coniferDensityCap(size) : 1;
+  let density = cut ? ring(2, 1).gap.densityFor(beer) : 1,
+    nearBreadth = 1;
+  if (density > cap) {
+    density = cap;
+    [nearBreadth] = solveBreadth((b) => ring(2, b).gap.at(density), beer, 1.25);
+  }
+  const near = ring(2, nearBreadth),
+    nearGap = near.gap.at(density),
+    midGap = (r: { gap: CrownGap }) => (MIDDLE_SOLID && cut ? r.gap.solid : r.gap.at(density)),
+    [midBreadth] = solveBreadth((b) => midGap(ring(1, b)), nearGap, MIDDLE_SOLID && cut ? 0.6 : nearBreadth),
+    middle = ring(1, midBreadth);
+  return {
+    near: near.mesh,
+    middle: middle.mesh,
+    sprays: { beer, gap: [nearGap, midGap(middle)], density, breadth: [nearBreadth, midBreadth] },
   };
 }
