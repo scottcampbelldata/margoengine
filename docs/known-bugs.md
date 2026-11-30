@@ -9617,6 +9617,27 @@ checks the retained stations of a sheer hull and exact agreement of the native a
   fefe0bad71, whose BiomeView `relief` default (TerrainReliefLighting) shades both the look and the mask and so lifts
   the ratio's spread (0.070 with `relief: false`). It passes again after ba2399ec11 (rock faces keep their texture):
   0.095 on WebGPU, 0.094 on the layer. The Arc rows still wait for that laptop.
+- **Rerun 2026-11-29 on the Intel Arc 140V (adapter intel xe-2lpg, Windows, origin/main ab69016a2d, packages built
+  with `build-modern.js --precompiled --only=...`), each under `run-with-timeout.mjs --max=5`:**
+  - `node scripts/clustered-sphere-light-gpu-check.js`: passes, no failures (the diffuse rows' worst 2.6e-6 at radius
+    0.02, distance 0.2): the `clusterAtan2` fix holds on the Arc.
+  - `node scripts/ssao-gpu-check.js`: passes, eye move worst 1 with 0 over 2, perspective 0 differing bytes. Its baseline
+    was recorded with `--baseline` on this build and stamped as the base 9f888d46e0, which differs from it only in this
+    file: recording on a fresh checkout of the base (`ensureBaseline`) does not finish inside 5 minutes on the laptop.
+  - `node packages/sky/test/features-check.mjs astro hillaire`: both pass at 4x and 1x.
+  - `... features-check.mjs sleet`: **fails at 4x**, "sleet under a faint particle off by more than one step",
+    worstFaint 0.001079 against 2^-10 (673 rain-under-flake pixels, 1 over). The pixel (25209, blue): bare 0.0715942,
+    snow alone 0.0715942 (unmoved), rain alone 0.1131592, sleet 0.1130371, two half-float steps (2^-14 each) darker.
+    **Cause, in the check:** sleet draws its snow after its rain through the particle overlay's straight alpha blend, so
+    a flake of alpha a and colour c leaves sleet = rain + a (c - rain), while alone it moves the bare frame by
+    a (c - bare) only. A flake coloured near the background does not move the bare frame at all however large a is, yet
+    darkens a bright streak behind it by a (rain - bare). The "faint" class (covered, but not moving the frame alone)
+    therefore bounds nothing, and the one-step rule held on the RTX A6000 and AMD by the scene's luck. Not fixed: the
+    check needs each such pixel's flake alpha to bound a (rain - bare), and the coverage frames at brightness 1e6 give a c,
+    not a. Next: classify by alpha (draw the snow's coverage with a fixed white colour) and bound
+    |sleet - rain| by a (rain - bare) plus one step, or draw a reference of the snow over the rain frame.
+  - `node packages/biomes/tests/browser-check.mjs`: no device loss, but it runs past the 5-minute cap (only its adapter
+    line printed), where the RTX A6000 takes 1 min 18 s; not yet known whether it is slow or stalled on the Arc.
 
 ### Fixed 2026-11-27: flame-check `graded` failed on main on both backends (KB-FLAME-GRADEDBG1, vfx)
 
