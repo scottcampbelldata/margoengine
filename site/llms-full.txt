@@ -5937,6 +5937,7 @@ in `packages/cad/test/cad-limits.test.js`).
 | Aerial perspective (`@margoengine/sky/aerial`, 2026-11-07) | By method: one 32 x 32 x 32 volume over the view, so the air varies smoothly across 32 screen columns and is read with the first sample of multisampled depth; beyond `maxDistance` (64 km) it holds the last slice; the planet's centre is under the camera, so a camera far from the origin sees the same air; no shadows in the air (no light shafts). Proved on one GPU, a Radeon 680M: transmittance within 0.006 of Beer-Lambert on the CPU at 1, 10 and 40 km. | The air is held in one coarse volume over the view. | On a display target the in-scattered light is blended after the display transform, an approximation. | Use it with Bloom, tonemapping or another HDR scene capture, where the blend is exact; `maxDistance` (default 64,000 m) sets how far the 32 slices reach. |
 | Hillaire sky (`@margoengine/sky/hillaire`, 2026-11-07) | By method: single scattering plus Hillaire 2020's multiple scattering table, no clouds or shadows in the air; the 192 x 108 sky-view table is read bilinearly, so the horizon row blends sky and ground over one texel; the planet's centre is under the camera, and the eye is kept at least 1 m and 2^-22 of the planet's radius above the ground (two Float32 steps, so the shaders never put it on the ground sphere); the sun's disc has no limb darkening and is held at 65,504 (half-float range) against its true radiance of about 300,000 at illuminance 20. It does not light the scene (no engine sun, ambient or reflection map). Above 100 km each pixel marches 32 steps. An atmosphere so thick that almost no light escapes (KB3454's case: 2 /km extinction, no absorption, white ground) gives a finite table, but Hillaire's one transfer for every order over-brightens it (table values up to 455 measured, against the true radiance of order one). Proved on one GPU, a Radeon 680M, by the colours physics gives (blue noon, orange sunset, ozone's twilight), not against a reference renderer. | The sky is single scattering plus a multiple scattering table read at a fixed size, with the sun disc held at the half-float range. | The horizon row blends sky and ground over one texel, and the sky does not light the scene. | Set core's sun from `sky.sun` and `sky.sunTransmittance` to light the scene, or use the root `Sky` with its `lighting` option, which drives the engine's sun and ambient. |
 | Ground albedo feedback (`groundAlbedo` on the Bruneton `Sky`, 2026-11-07) | Enforced: one number or linear RGB from 0 to 1, Bruneton model only (Preetham ignores it). By method: one Lambertian albedo for the whole ground, no texture, no snow sparkle or other directional reflection; the ground's light is gathered at 32 directions per scattering density texel and a 64-entry irradiance table over the sun's elevation, as coarse as the rest of the table; the ground lit by order n - 2 feeds order n (Bruneton and Neyret 2008), and light past the fourth order, from the ground or the air, is left out as before. Proved on a Radeon 680M (LIM-375); no reference sky compared. | The Bruneton tables hold the air only; the ground is a boundary term. | A ground of mixed snow and forest takes one mean value; the brightening does not follow where the snow lies. | Use the mean albedo of the ground the view sees; `HillaireSky`'s `atmosphere.groundAlbedo` takes every order (Hillaire 2020's multiple scattering table), also as one value. |
+| Sky turbidity haze (`turbidity` on `Sky`, `hazeScattering` from `@margoengine/sky`, KB-SKY-BRUNETONAEROSOL1, 2026-11-30) | Enforced: `turbidity` 1 to 10 (default 2). By method: one mapping for every model, aerosol optical depth at 550 nm (T - 1) x 0.108 (Preetham et al. 1999's definition with the model's Rayleigh depth), grey (Angstrom alpha 0), 1.2 km scale height, single-scattering albedo 0.9, floor 0.000999 /km Mie scattering (T 1.0123 and below). The sun's beam is within 15 percent in optical depth of measured clear-sky illuminance (Navvab et al. 1984) at T 2 to 6 for suns 10 to 60 degrees up, 8 to 12 percent deeper throughout (the model's Rayleigh depth 0.108 against Navvab's luminous 0.1); below 10 degrees it is not checked (Navvab's fit holds above 5). Transmittance marches 256 steps (haze within 0.5 percent), Bruneton single scattering 128 (within 2 percent straight up). | Measured: the old factor gave a fortieth of this haze and a low sun 1.5 to 9 times too bright. | Grey haze: a real continental aerosol (alpha about 1.3) reddens a low sun a little more than this does; the Preetham dome is its own fit and does not follow the haze. | Set `turbidity` from the day's visibility (Preetham et al. 1999 fig. 3) or aerosol optical depth: T = 1 + AOD550 / 0.108; 1.5 to 1.6 matches the Kider et al. 2014 clear days. |
 | Sky look and atmosphere (`look`, `atmosphere` on `Sky`, `@margoengine/sky/look`, 2026-11-16) | Enforced: `atmosphere` `sunIntensity` 0 to 100, `sunColor` and `rayleighColor` RGB 0 to 4, `rayleigh` 0 to 20, `mie` 0 to 50, `mieColor` RGB 0 to 1, `mieAnisotropy` -0.95 to 0.95, `ozone` 0 to 20; `look` strengths 0 to 1, tint colours RGB 0 to 1, `gradient` 2 to 8 stops at rising elevations -90 to 90 degrees, `gradientIntensity` 0 to 1000, `sunDiscSize` 0.1 to 20, `sunDiscColor` and `cloudColor` RGB 0 to 4, `sunDiscIntensity` and `glowStrength` 0 to 100, `glowWidth` 0.5 to 90 degrees, `glowSunward` 0 to 1, `cloudDensity` 0 to 4. By method: compiled only while either option is set (the sky's uniform is then 544 bytes, not 256, and setting or clearing them compiles the sky, transmittance and Bruneton passes once); under `preetham` the dome is a turbidity fit, so the air changes its sun and scene light, not its scattering; `VolumetricClouds` and `LightShafts` take sunlight from `turbidity` alone; the ground tint does not reach the reflection map or the scene light (their rays stop at the horizon). Proved on one GPU, an RTX A6000, native WebGPU and the WebGL2 layer, by direction (features-check.mjs `look`), with `look: {}` and `atmosphere: {}` 0 differing values from the plain sky. | Compiling the controls only while they are set keeps every existing sky's program and uploads byte-identical (test/defaults-unchanged.test.js). | The first change of either option costs one recompile; under `preetham` a green Rayleigh does not turn the dome green. | Use `model: 'bruneton'` for a sky whose colour follows the air; the `look` tints and gradient work on both models. |
 | Sky settings table (`@margoengine/sky/settings`, 2026-11-17) | Enforced by `applySkySettings`: each value within its row's `min` to `max` (colours per channel, gradients 2 to 8 stops rising), a `choice` one of its `choices`, `fog.color` RGB or null; an unknown name throws `TypeError`, a bad value `RangeError`. By design: 171 rows, 11 looks, every look on `bruneton` with the clock held; `fog.*` only while the sky has `fog`; `fog.start` stops at 10,000 m and `fog.height` at 1 in the table though the option has no upper limit; each call writes `hours`. Proved on one GPU, an RTX A6000, native WebGPU and the WebGL2 layer (features-check.mjs `settings`): the defaults written leave the displayed frame exact, every row moves it. | A table every panel reads keeps sliders, ranges and defaults in one place; defaults left unset keep the sky's programs byte-identical. | A panel that lets the clock run must read `hours` back before it applies. | Read `sky.options.hours` into the values first, or hold the clock (`timeScale` 0) as the looks do. |
 | Sky settings `live` rows (2026-11-17) | `live` is true for every row but `model`; between two values away from its default a live row makes no pipeline, buffer or texture (counted over 60 frames on native WebGPU and the WebGL2 layer). By design: a `look.*`, `atmosphere.*`, `groundAlbedo`, `tonemap.temperature`, `tonemap.tint`, `tonemap.contrast`, `grade.saturation`, `grade.lift`, `grade.gamma` or `grade.gain` row compiles one program when it leaves its default and again when it returns. | Defaults keep the plain programs (frame exact, no extra shader work for users of none of these). | A slider key that crosses a default compiles once, a hitch of a frame. | Key those rows over a range that stays off the default. |
@@ -19388,6 +19389,22 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: the Fitzgerald page ran a mirrored world, so "to starboard" filmed her port side (KB-FITZ-HANDED1, examples)
+
+- **Repro (before):** a camera the page placed to her starboard (fz002's starboard rail, fz003 and fz006 abeam) saw her
+  red port sidelight; the GLB is right (red at +Z, her port, with her bow at -X).
+- **Cause:** `examples/fitzgerald/course.js` took +Z as north with +X east and Y up, a left-handed map in the engine's
+  right-handed world, so `starboard()` (heading + 90) pointed to her port side, the sun stood in the mirrored quarter
+  and the seas came at her port quarter. The page also passed true compass headings to ShipRide and Floater, whose
+  `heading` is measured from +Z (south in the sky's frame), which made the mirror self-consistent and hid it.
+- **Fix:** the course frame is the sky's (`@margoengine/sky/astro`: east +X, north -Z): `forward(h)` is
+  [sin h, 0, -cos h], `starboard(h)` is forward x up, and the engine's ship angle is `shipAngle(h)`, 180 - h. The
+  ShipRide, Floater and physics README docs now state their angle's frame and the conversion from a compass heading.
+  Every ride bake changes key and is baked again. Regression: `tests/fitzgerald-page.test.js`.
+- **Checked, not a bug:** the hull red that read salmon in daylight previews is the GLB's own baked paint: its "Oxide red
+  upper shell" texture averages sRGB (133, 59, 66) and the lit hull renders (129, 61, 56), so the colour path decodes it
+  as sRGB. A deeper 1975 red is an asset change in the model, not an engine one.
+
 ### Fixed 2026-11-30: night vision drew a one-pixel rim beside every strong edge (KB-TONEMAP-NIGHTHALO1, tonemap)
 
 - **Repro (before):** `packages/tonemap/tests/night-halo-browser.mjs`: a scotopic field (0.04 cd/m2 a unit, fov 10
@@ -20314,18 +20331,66 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
-### Open 2026-11-30: Bruneton's `turbidity` reaches only a tenth of a real clear day's aerosol (KB-SKY-BRUNETONAEROSOL1, sky)
+### Closed 2026-11-30: Bruneton's `turbidity` reaches only a tenth of a real clear day's aerosol (KB-SKY-BRUNETONAEROSOL1, sky)
 
 - **Repro:** `docs/sky-model-comparison.md` (tools/sky-compare, Kider et al. 2014 captures): `Sky` with
-  `model: 'bruneton'` at `turbidity` 2 has an aerosol optical depth of 0.0027 at 550 nm and at 10 (the top of its
-  range) only 0.024, where Bruneton (2016) inverted 0.063 from the same clear Cornell days. The default Bruneton sky is
-  so 31 percent too blue in shape and 0.80 of the measured brightness.
-- **Cause:** the turbidity-to-aerosol mapping in `@margoengine/sky`'s Bruneton atmosphere (bruneton.ts /
-  atmosphere-luts.ts), not the model: drawn in the measured air through `atmosphere`, Bruneton scores 17.7 percent and
-  xy 0.020 over seven skies, and 7.7 percent and xy 0.012 at a 9 degree sun.
-- **To do:** map `turbidity` to aerosol optical depth by a cited relation (Linke or Angstrom turbidity against AOD),
-  so the default turbidity gives about 0.05 to 0.07, with a regression test against the Kider fixture
-  (`packages/sky/test/fixtures/kider2014/`). Owner: `@margoengine/sky`.
+  `model: 'bruneton'` at `turbidity` 2 had an aerosol optical depth of 0.0027 at 550 nm and at 10 only 0.024, where
+  Bruneton (2016) inverted 0.063 from the same clear Cornell days: the default Bruneton sky was 31 percent too blue.
+  The same factor, max(0.25, (T - 1) / 2) x 0.003996 /km, coloured the sun (`sunlight()`) for every model, so the low
+  sun of every film was 1.5 to 9 times too bright at 10 degrees against measured clear skies.
+- **Cause:** Margo's own turbidity-to-Mie factor (atmosphere.ts `mie()` and its three CPU copies, look.ts, aerial.ts),
+  not from any source. Under it the transmittance's 64-step march, whose steps are 1.3 haze scale heights tall,
+  undercounted the haze by 6.7 percent, and the Bruneton single scattering's 32 steps by up to 24 percent; neither
+  showed while the haze was so thin.
+- **Fix (manager ruling A):** one cited mapping, `hazeScattering(T)` in `packages/sky/src/atmosphere.ts`, shared by the
+  dome, `sunlight()`, `zenithTransmittance()` and AerialPerspective: turbidity as Preetham, Shirley and Smits (1999)
+  define it at 550 nm, AOD550 = (T - 1) x 0.108 (the model's Rayleigh depth), Angstrom alpha 0 (grey, the model's one
+  Mie number), 0.9 scattered: (T - 1) x 0.081 /km, floor 0.000999 /km (T 1.0123 and below unchanged). Preetham's dome
+  keeps its fit. The transmittance march (GPU table, CPU twin, the deck's `deckUnits`) takes 256 steps, the Bruneton
+  single-scattering march 128. The sky look presets overcast, sunset, storm and haze drop the `atmosphere.mie`
+  multipliers (2 to 8) that made up for the old haze.
+- **Proof:** `packages/sky/test/haze-measured.test.js` against Navvab, Karayel, Ne'eman and Selkowitz (1984), measured
+  direct normal illuminance against turbidity: optical depth below the zenith within 15 percent at T 2 to 6, sun 10 to
+  60 degrees up (the new sky is 8 to 12 percent deeper; the old one 47 to 81 percent shallower at 10 degrees, failing
+  every case); the Navvab relation itself gives AOD550 = (T - 1) x 0.1008, within 7 percent of this mapping. Rerun of
+  tools/sky-compare: Bruneton default lum RMS 28.6 to 23.6 percent, xy RMS 0.040 to 0.023, blue bias +31 to -4
+  percent; its fitted turbidity is 1.5 at every capture against 1.58 for the inverted 0.063. Regression tests that
+  fail on the old factor: haze-measured.test.js, aerial.test.js, sky.test.js (plane-parallel sun, engine sun strength,
+  light units), overcast.test.js (deck units), and features-check.mjs `aerial` and `overcast` on the GPU. GPU checks
+  that measured a part as the whole while the air held no haze, now measuring the part: `look`'s red disc and cloud
+  tint read the disc's and the sheet's own light (the frame less one with the disc off or the sheet black), since the
+  haze's forward glow and the sky between the clouds take no tint; `overcast` reads the clear sky's sunward node
+  straight on with the disc off, where it read two views 0.1 rad aside (the forward peak falls by a quarter there at
+  g 0.8); `look`'s Rayleigh shots run in pure air beside the same three in the default haze. sky-light-units-check
+  holds Bruneton to the measured clear-sky band 0.1 to 0.2 (Erbs, Klein and Duffie 1982), which the old air failed at
+  0.064 (now 0.150).
+- **Light changes (stills to rejudge).** Every `Sky` user: `sunlight()` dims and warms the sun for every model, and
+  Bruneton, AerialPerspective, the overcast deck and the sky light map change with it. Showcase films:
+  above-the-treeline, city-to-street, horse-at-the-ridge, lantern-courier, last-tram, opening-night, panorama,
+  the-observatory-dome, the-solar-field, the-voxel-night-shop (examples/showcase-films, all through film.js). Examples:
+  kitty-hawk, fitzgerald, cabin-hearth, storm-light, whiteout-pass, cyprus-raft, floating, ocean, windy-meadow,
+  water-ripples, gameplay-sandbox, weather, biomes, orrery, voxel-sandbox, all-entries. Test pages: air-load,
+  baked-lighting-room, eruption, hurricane, procedural-island, tornado. Demos: cloudscape, earth-from-orbit,
+  golden-hour, height-streaming, long-shadows, mountain-day, night-storm-sky, ten-thousand-trees, the-aurora,
+  the-colour-grader, the-eclipse, the-heat-haze, the-meadow, the-million-stars, the-murmuration, the-night-city,
+  the-shadow-calendar, the-sky-clock; bench/scenes; tools/shot (every channel film shot through it).
+
+### Open 2026-11-30: the overcast deck's top light jumps when the sun crosses 45 degrees in haze (KB-SKY-DECKAUREOLE1, sky)
+
+- **Repro:** `clearSkyLevel` (packages/sky/src/clouds.ts, and the WGSL `clearSkyLevel` the deck and fog compile) takes
+  the clear sky's light on the deck's top from `CLEAR_SKY_RULE`, 15 point evaluations of `daySky`. The rule's middle
+  ring is 45 degrees up and one of its nodes lies in the sun's vertical, so with the sun 45 degrees up that node sits on
+  the sun and reads the haze's forward peak (Cornette-Shanks, g 0.8) with the weight of a 1/18 cell of the hemisphere.
+  `features-check.mjs overcast` (turbidity 6, sun 45 degrees up) shows the node on the peak; the cell's mean is
+  estimated about 2.7 times lower than its peak, so the deck's top light, and the deck and fog under it, brighten as
+  the sun passes 45 degrees (likewise 19.6 and 70.4 degrees, the other rings) and more so in thicker haze.
+- **Cause:** a point quadrature over an integrand with a sharp peak: the rule is exact for a smooth sky (within 5
+  percent of a 400 x 400 midpoint integral of Preetham, overcast.test.js) but the haze of KB-SKY-BRUNETONAEROSOL1 puts
+  a forward lobe narrower than a cell into the sky it integrates.
+- **Fix to build:** integrate the aureole apart from the smooth sky: the rule over the sky with the single-scattered
+  forward lobe taken out, plus that lobe's own integral over the hemisphere (the phase function's closed form against
+  the sun's elevation), with a regression test that sweeps the sun through 45 degrees and requires the CPU level to
+  change smoothly and to match a fine midpoint integral of the same sky.
 
 ### Closed 2026-11-30: the default day sky model is chosen without a measured comparison (KB-SKY-DEFAULTMODEL1, sky)
 
@@ -20336,7 +20401,8 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   times. At a 9 degree sun Preetham's horizon is 33 percent too red (xy 0.049 against Bruneton's 0.016). Hosek-Wilkie
   is not compared: Margo has no such model and no paper prints its values per direction.
 - **Recommendation:** keep `preetham` for now; switch to `bruneton` once KB-SKY-BRUNETONAEROSOL1 is fixed and the
-  tool, rerun, shows it ahead at every sun band. The switch is a separate decision for Scott.
+  tool, rerun, shows it ahead at every sun band. The switch is a separate decision for Scott. (KB-SKY-BRUNETONAEROSOL1
+  closed 2026-11-30: Bruneton's default is now 23.6 percent and xy 0.023 against Preetham's 16.8 percent and 0.019.)
 
 ### Closed 2026-11-30: the Preetham sky draws a clear horizon warm grey at every azimuth (KB-SKY-PREETHAMHORIZON1, sky)
 
@@ -20492,6 +20558,31 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   even orange (its brightest channel at 1), where the old per-channel clip showed yellow-white cores. That is the
   check's rule (the yellow-white path belongs to the frame's curve); a scene with `Tonemap` draws to a float target and
   is unchanged.
+
+### Fixed 2026-11-30: the smoke check held a broken-up column to the plain plume law (KB-VFX-SMOKERISECHECK1, vfx test; found by lane D)
+
+- **Repro:** `node packages/vfx/test/smoke-check.mjs` (RTX A6000), Edge 158 and native Firefox 161.0: "15 m/s: heights
+  against the plume law 0.957".
+- **Cause:** since KB-VFX-SMOKELIFE1 a `Smoke` takes the wind's turbulence as its default `ambient`, and at 15 m/s that
+  breaks a 5 MW column up at its source (`breakupAge` 0): it stops rising, as designed. The check still compared it
+  with `plumeRise` without breakup; the Node test had been given `ambient: 0`.
+- **Fix:** the check's rise columns attach with `ambient: 0` too. All four winds pass (law 0.03 to 0.54 %).
+- **Regression:** packages/vfx/test/smoke-check.mjs (the rise step).
+
+### Open 2026-11-30: four vfx GPU assertions fail on main since this morning's smoke changes (KB-VFX-SMOKEGPU1, vfx; found by lane D)
+
+- **Repro:** packages built, RTX A6000, Edge 158; native Firefox 161.0 fails the same three scripts. Each commit named
+  was found by building packages/vfx from older commits and running the check.
+- **smoke-check, roof:** "a settled puff left its layer", 0.4296 m off against half the layer, 0.4257 m. 0.254 m at
+  7463836841, 0.4296 m from fd6b5e425c on (a puff's rise relaxing toward the column's).
+- **smoke-check, gallery:** "the layer broke into separate puffs" at 7463836841, widest gap 2.30 m against 1.70 m. Not
+  reached on main, since the roof step fails first.
+- **flame-check, order:** "a dark column in front of the flame covers it": 1811 of 2371 flame pixels still show, where
+  13ddc0d762 leaves 1331. Fails from 5e683da2df on (smoke breakup and survivors).
+- **gunfire-check, hull:** "a burning hull draws flames and dark smoke": 52 dark pixels against 200 at 7463836841,
+  331 at its parent (a puff as one large eddy); 58 to 60 on main. Flame pixels also read 29 against 30 at that parent;
+  af80be08d8 passes the whole check (36 flame, 322 dark pixels).
+- **Cause:** the commits above are known; whether each look change or its check is wrong is not established.
 
 ### Open 2026-11-30: the wildfire flames read as flat orange sheets with a hard cut along their foot (KB-VFX-FLAMELOOK1, vfx)
 
