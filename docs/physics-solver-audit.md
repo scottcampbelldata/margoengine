@@ -5095,6 +5095,36 @@ This is a complete sweep at the row's first verification, by the eight points an
 3. **Sedan's blanket beyond 2 radii has a hand-set bound.** The launch speed is calibrated to half within 2 radii. The held-out shares, 73% within 3 radii against 80, and 92% within 10 against 97, are held to `< 0.1`. Derive that bound from Nordyke and Williamson's (1965) measurement of the blanket. Or compare against Housen and Holsapple's (2011) published ejecta scaling for Sedan and hold the solver at least as close.
 4. **The largest block's record.** The largest block, 3.9% of the primary against Roberts's 4 to 11.5%, is recorded as "a measured miss". If it is Lee et al.'s law's own prediction, say so in `docs/limits.md` as at the state of the art, naming the law and its published accuracy. If not, hold it to the measured range.
 
+#### HYDRO-07 four-point pass
+
+Four of the eight points, 2026-11-30, at f0943016c3 (with d358b09664). Points 2, 3, 6 and 7 stay open.
+
+- **Point 1, the strongest model.** `pipeTransient` is the method of characteristics on a staggered grid with a
+  discrete gas cavity at every section and Vardy-Brown unsteady friction, the model the column-separation literature
+  compares against (Bergant et al. 2005). Quasi-steady friction and `cavitation: 'none'` are the faster tiers of the
+  same call, and the lumped `HydraulicRam` stays the ram's fast model.
+  - Tests: `tests/hydraulics-transient.test.js` checks Joukowsky's jump and the 4L/a period exactly, the cavity's
+    volume balance, the weighting function within 1.2%, and convergence with the reaches.
+- **Point 4, fully coupled.** No film in production uses the entry, so there is no film neighbour to couple.
+- **Point 5, robust.** Every refusal is a coded error with a help link (d358b09664). The transient refuses its range
+  with codes and stops a diverging run with a coded `'failed'`. It runs finite and bit for bit repeatable from
+  0.005 m to 3 m pipes, 2 m to 20 km lines and up to 10 m/s ("a run is finite and bit for bit repeatable across its
+  range...").
+- **Point 8, honest.** The limits entry states the transient's scope and the measured shortfall below.
+
+**Open for the full pass.**
+- **Point 2.** On the Adelaide apparatus, with nothing fitted
+  (`packages/physics/scripts/hydro07-column-separation-measured.mjs`):
+  - the 0.30 m/s collapse peak is 98.54 m against 95.6 m measured and 95.1 m for the authors' model;
+  - the 1.40 m/s first cavity lasts 0.308 s against 0.318 s and 0.325 s;
+  - the unsteady friction lowers the peak by 1.5 m where theirs lowers it by 4.5 m, a cause not yet found.
+  - Every other regime still has only exact-solution checks: friction, ram, jump, meters, Pelton and the Hele-Shaw
+    cell.
+- **Point 3.** The EPANET breadth: extended-period runs, tanks, controls, the valve set, water quality and large
+  networks.
+- **Point 6.** A sparse solver, Wasm for the characteristic loop, and work counts.
+- **Point 7.** Placed events stepped in a `PhysicsWorld`.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
