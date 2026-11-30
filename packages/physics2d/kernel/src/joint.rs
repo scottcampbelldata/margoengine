@@ -88,10 +88,11 @@ pub enum JointKind {
     /// A rope over two pulleys fixed in the world at `ground_a` and `ground_b` (Planck.js's pulley joint): A's anchor's
     /// distance from `ground_a` plus `ratio` times B's from `ground_b` is held at `length`. Its impulse is `motor`.
     Pulley { ground_a: V2, ground_b: V2, length: f32, ratio: f32 },
-    /// Gears two joints on fixed carriers (Planck.js's gear joint): A's coordinate plus `ratio` times B's is held at
-    /// `constant`. A side's coordinate is its body's turn (`axis` zero, a revolute joint, wound past a full turn in
-    /// `wound`) or its anchor's travel along `axis` (world axes) from `ground` (a prismatic joint). Its impulse is `motor`.
-    Gear { ratio: f32, axis_a: V2, axis_b: V2, ground_a: V2, ground_b: V2, constant: f32, wound_a: f32, wound_b: f32 },
+    /// Gears two joints (Planck.js's gear joint): A's coordinate plus `ratio` times B's is held at `constant`. A side's
+    /// coordinate is between its body and its carrier (`carrier_a`, `carrier_b`, which may move): the turn between them
+    /// (`axis` zero, a revolute joint, wound past each full turn in `wound`) or the travel of the body's anchor from the
+    /// carrier's (`anchor_ca`, `anchor_cb`) along `axis` in the carrier's frame (a prismatic joint). Its impulse is `motor`.
+    Gear { ratio: f32, carrier_a: u32, carrier_b: u32, anchor_ca: V2, anchor_cb: V2, axis_a: V2, axis_b: V2, constant: f32, wound_a: f32, wound_b: f32 },
     /// A soft weld (Box2D's weld joint): B held to A at `reference` (B's turn relative to A's) by a spring of
     /// `linear_hertz` on the point and `angular_hertz` on the angle, each with its damping ratio; a hertz of 0 holds that
     /// part with the joints' own stiffness. The point's impulse is `lower`, `upper`; the angle's `motor`.
@@ -145,6 +146,9 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
     let def = &joint.def;
     if !(joint.h > 0.0) {
         return (V2::ZERO, 0.0);
+    }
+    if let JointKind::Gear { .. } = def.kind {
+        return gear_reaction(world, joint);
     }
     let (ba, bb) = (&world.bodies[def.a as usize], &world.bodies[def.b as usize]);
     let pair = Pair {
@@ -200,11 +204,7 @@ pub fn reaction(world: &World, index: usize) -> (V2, f32) {
                 add(pair.along(u), joint.lock[0] + joint.lower - joint.upper + joint.motor);
             }
         }
-        JointKind::Gear { ratio, axis_b, ground_b, wound_b, .. } => {
-            let (lb, ab, _) = gear_side(&pair.b, pair.centre_b, axis_b, ground_b, wound_b);
-            force = force.add(lb.scale(ratio * joint.motor));
-            torque += ab * ratio * joint.motor;
-        }
+        JointKind::Gear { .. } => {}
     }
     (force.scale(1.0 / joint.h), torque / joint.h)
 }
@@ -601,11 +601,8 @@ fn warm_start_rows(joint: &Joint, pair: &mut Pair) {
                 pulley_push(pair, ua, ub, ratio, -joint.motor);
             }
         }
-        JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, wound_a, wound_b, .. } => {
-            let (la, aa, _) = gear_side(&pair.a, pair.centre_a, axis_a, ground_a, wound_a);
-            let (lb, ab, _) = gear_side(&pair.b, pair.centre_b, axis_b, ground_b, wound_b);
-            gear_push(pair, (la, aa), (lb, ab), ratio, joint.motor);
-        }
+        // Solved apart (gear_warm_start): it has up to four bodies.
+        JointKind::Gear { .. } => {}
         JointKind::Distance { .. } => {
             let (u, distance) = pair.separation().normalize();
             if distance > 0.0 {
@@ -657,57 +654,117 @@ fn pulley_rows(joint: &mut Joint, pair: &mut Pair, ground_a: V2, ground_b: V2, l
     pulley_push(pair, ua, ub, ratio, -impulse);
 }
 
-/// One side of a gear: its coordinate's row (the speed is lin . v + ang w) and its coordinate.
-fn gear_side(side: &Side, centre: [f64; 2], axis: V2, ground: V2, wound: f32) -> (V2, f32, f32) {
+/// One side of a gear, `body` on its `carrier` through a revolute joint (`axis` zero: its coordinate the turn between
+/// them, wound past each full turn in `wound`) or a prismatic one (`axis` in the carrier's frame: its coordinate the
+/// travel of the body's `anchor` from the carrier's `anchor_c` along it). Returns the coordinate's row on each of the
+/// two bodies (the speed is the sum of lin . v + ang w over them), carrier first, and the coordinate.
+fn gear_side(world: &World, body: u32, anchor: V2, carrier: u32, anchor_c: V2, axis: V2, wound: f32) -> ([(u32, V2, f32); 2], f32) {
     if axis.length_squared() == 0.0 {
-        return (V2::ZERO, 1.0, wound);
+        return ([(carrier, V2::ZERO, -1.0), (body, V2::ZERO, 1.0)], wound);
     }
-    let d = v2((centre[0] - ground.x as f64) as f32 + side.r.x, (centre[1] - ground.y as f64) as f32 + side.r.y);
-    (axis, side.r.cross(axis), axis.dot(d))
+    let (bb, bc) = (&world.bodies[body as usize], &world.bodies[carrier as usize]);
+    let u = bc.xf.q.apply(axis);
+    let rb = bb.xf.q.apply(anchor.sub(bb.local_center));
+    let rc = bc.xf.q.apply(anchor_c.sub(bc.local_center));
+    let d = v2((bb.exact_center[0] - bc.exact_center[0]) as f32, (bb.exact_center[1] - bc.exact_center[1]) as f32).add(rb).sub(rc);
+    // d/dt (u . d) = u . (vb + wb x rb - vc - wc x rc) + (wc x u) . d: the carrier turns the axis as well as its anchor.
+    ([(carrier, u.neg(), -rc.add(d).cross(u)), (body, u, rb.cross(u))], u.dot(d))
 }
 
-/// `wound` carried on to the body's turn `q`: the turn since, within half a turn, added.
+/// `wound` carried on to the turn `q`: the turn since, within half a turn, added.
 fn wind(wound: f32, q: Rot) -> f32 {
-    let r = q.mul(Rot { c: Rot::from_angle(wound).c, s: -Rot::from_angle(wound).s });
+    let back = Rot::from_angle(wound);
+    let r = q.mul(Rot { c: back.c, s: -back.s });
     wound + atan2(r.s, r.c)
 }
 
-/// Pushes a gear's impulse: A along its row, B along its row times `ratio`.
-fn gear_push(pair: &mut Pair, a: (V2, f32), b: (V2, f32), ratio: f32, impulse: f32) {
-    pair.a.v = pair.a.v.add(a.0.scale(impulse * pair.a.inv_mass));
-    pair.a.w += a.1 * impulse * pair.a.inv_i;
-    pair.b.v = pair.b.v.add(b.0.scale(ratio * impulse * pair.b.inv_mass));
-    pair.b.w += b.1 * ratio * impulse * pair.b.inv_i;
+/// The turn of `body` relative to `carrier` now.
+fn relative_turn(world: &World, body: u32, carrier: u32) -> Rot {
+    world.bodies[carrier as usize].xf.q.inverse_mul(world.bodies[body as usize].xf.q)
 }
 
-/// The gear's rows at the pair's pose, winding its revolute sides on: (A's row, B's row, its error).
-fn gear_rows(kind: &mut JointKind, pair: &Pair) -> Option<((V2, f32), (V2, f32), f32)> {
-    let JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } = kind else {
-        return None;
+/// A gear's row over its up to four bodies (each body's parts summed, so a shared carrier counts once) and its error,
+/// A's coordinate plus `ratio` times B's less the constant.
+fn gear_rows(world: &World, def: &JointDef) -> ([(u32, V2, f32); 4], usize, f32) {
+    let JointKind::Gear { ratio, carrier_a, carrier_b, anchor_ca, anchor_cb, axis_a, axis_b, constant, wound_a, wound_b } = def.kind else {
+        return ([(0, V2::ZERO, 0.0); 4], 0, 0.0);
     };
-    if axis_a.length_squared() == 0.0 {
-        *wound_a = wind(*wound_a, pair.a.q);
+    let (a, ca) = gear_side(world, def.a, def.anchor_a, carrier_a, anchor_ca, axis_a, wound_a);
+    let (b, cb) = gear_side(world, def.b, def.anchor_b, carrier_b, anchor_cb, axis_b, wound_b);
+    let mut rows = [(0u32, V2::ZERO, 0.0f32); 4];
+    let mut n = 0;
+    for (id, lin, ang) in [a[0], a[1], (b[0].0, b[0].1.scale(ratio), b[0].2 * ratio), (b[1].0, b[1].1.scale(ratio), b[1].2 * ratio)] {
+        if let Some(row) = rows[..n].iter_mut().find(|row| row.0 == id) {
+            (row.1, row.2) = (row.1.add(lin), row.2 + ang);
+        } else {
+            rows[n] = (id, lin, ang);
+            n += 1;
+        }
     }
-    if axis_b.length_squared() == 0.0 {
-        *wound_b = wind(*wound_b, pair.b.q);
-    }
-    let (la, aa, ca) = gear_side(&pair.a, pair.centre_a, *axis_a, *ground_a, *wound_a);
-    let (lb, ab, cb) = gear_side(&pair.b, pair.centre_b, *axis_b, *ground_b, *wound_b);
-    Some(((la, aa), (lb, ab), ca + *ratio * cb - *constant))
+    (rows, n, ca + ratio * cb - constant)
 }
 
-/// A gear's pass: one row, soft in the biased pass (the joint spring) and rigid relaxing.
-fn gear_pass(joint: &mut Joint, pair: &mut Pair, ratio: f32, pass: &Pass) {
-    let Some((a, b, error)) = gear_rows(&mut joint.def.kind, pair) else {
+/// A body's inverse mass and inertia as a joint sees it: none unless dynamic.
+fn inverse_of(world: &World, inv_i: &[f32], id: u32) -> (f32, f32) {
+    let body = &world.bodies[id as usize];
+    if body.is_dynamic() { (body.inv_mass, inv_i[id as usize]) } else { (0.0, 0.0) }
+}
+
+/// Pushes a gear's impulse along its rows.
+fn gear_push(world: &mut World, inv_i: &[f32], rows: &[(u32, V2, f32)], impulse: f32) {
+    for &(id, lin, ang) in rows {
+        let (im, ii) = inverse_of(world, inv_i, id);
+        let body = &mut world.bodies[id as usize];
+        body.linear_velocity = body.linear_velocity.add(lin.scale(im * impulse));
+        body.angular_velocity += ii * ang * impulse;
+    }
+}
+
+/// A gear's carriers and bodies are all there.
+fn gear_live(world: &World, def: &JointDef) -> bool {
+    let JointKind::Gear { carrier_a, carrier_b, .. } = def.kind else { return false };
+    [carrier_a, carrier_b].iter().all(|&c| world.bodies.get(c as usize).is_some_and(|b| !b.dead))
+}
+
+/// A gear's warm start: last substep's impulse along its rows now.
+fn gear_warm_start(world: &mut World, inv_i: &[f32], joint: &Joint) {
+    if !gear_live(world, &joint.def) {
         return;
+    }
+    let (rows, n, _) = gear_rows(world, &joint.def);
+    gear_push(world, inv_i, &rows[..n], joint.motor);
+}
+
+/// A gear's pass (Planck.js's gear joint, carriers free to move): one row over its bodies and their carriers, soft in
+/// the biased pass (the joint spring) and rigid relaxing. Its revolute sides wind on first.
+fn gear_solve(world: &mut World, inv_i: &[f32], joint: &mut Joint, pass: &Pass) {
+    if !gear_live(world, &joint.def) {
+        return;
+    }
+    let (a, b) = (joint.def.a, joint.def.b);
+    let turns = match joint.def.kind {
+        JointKind::Gear { carrier_a, carrier_b, .. } => (relative_turn(world, a, carrier_a), relative_turn(world, b, carrier_b)),
+        _ => return,
     };
-    let k = pair.a.inv_mass * a.0.length_squared()
-        + pair.a.inv_i * a.1 * a.1
-        + ratio * ratio * (pair.b.inv_mass * b.0.length_squared() + pair.b.inv_i * b.1 * b.1);
+    if let JointKind::Gear { axis_a, axis_b, wound_a, wound_b, .. } = &mut joint.def.kind {
+        if axis_a.length_squared() == 0.0 {
+            *wound_a = wind(*wound_a, turns.0);
+        }
+        if axis_b.length_squared() == 0.0 {
+            *wound_b = wind(*wound_b, turns.1);
+        }
+    }
+    let (rows, n, error) = gear_rows(world, &joint.def);
+    let (mut k, mut speed) = (0.0f32, 0.0f32);
+    for &(id, lin, ang) in &rows[..n] {
+        let (im, ii) = inverse_of(world, inv_i, id);
+        let body = &world.bodies[id as usize];
+        k += im * lin.length_squared() + ii * ang * ang;
+        speed += lin.dot(body.linear_velocity) + ang * body.angular_velocity;
+    }
     if !(k > 0.0) {
         return;
     }
-    let speed = a.0.dot(pair.a.v) + a.1 * pair.a.w + ratio * (b.0.dot(pair.b.v) + b.1 * pair.b.w);
     let (bias, ms, is) = if pass.biased {
         (pass.spring.bias_rate * error, pass.spring.mass_scale, pass.spring.impulse_scale)
     } else {
@@ -715,22 +772,38 @@ fn gear_pass(joint: &mut Joint, pair: &mut Pair, ratio: f32, pass: &Pass) {
     };
     let impulse = -ms * (speed + bias) / k - is * joint.motor;
     joint.motor += impulse;
-    gear_push(pair, a, b, ratio, impulse);
+    gear_push(world, inv_i, &rows[..n], impulse);
 }
 
-/// Sets a new gear's turns and constant from the bodies' poses now. A joint between bodies that do not exist is left for
-/// the world to refuse.
-pub fn gear_start(world: &World, def: &mut JointDef) {
-    let (Some(ba), Some(bb)) = (world.bodies.get(def.a as usize), world.bodies.get(def.b as usize)) else {
-        return;
+/// The force and torque a gear puts on its body B: its impulse along B's own part of the row, over the substep.
+fn gear_reaction(world: &World, joint: &Joint) -> (V2, f32) {
+    let JointKind::Gear { ratio, carrier_b, anchor_cb, axis_b, wound_b, .. } = joint.def.kind else {
+        return (V2::ZERO, 0.0);
     };
-    if let JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, wound_a, wound_b } = &mut def.kind {
-        *wound_a = atan2(ba.xf.q.s, ba.xf.q.c);
-        *wound_b = atan2(bb.xf.q.s, bb.xf.q.c);
-        let (sa, sb) = (Side::of(ba, ba.inv_inertia, def.anchor_a), Side::of(bb, bb.inv_inertia, def.anchor_b));
-        let ca = gear_side(&sa, ba.exact_center, *axis_a, *ground_a, *wound_a).2;
-        let cb = gear_side(&sb, bb.exact_center, *axis_b, *ground_b, *wound_b).2;
-        *constant = ca + *ratio * cb;
+    if !gear_live(world, &joint.def) {
+        return (V2::ZERO, 0.0);
+    }
+    let (rows, _) = gear_side(world, joint.def.b, joint.def.anchor_b, carrier_b, anchor_cb, axis_b, wound_b);
+    let (_, lin, ang) = rows[1];
+    let impulse = ratio * joint.motor / joint.h;
+    (lin.scale(impulse), ang * impulse)
+}
+
+/// Sets a new gear's turns and constant from its bodies' and carriers' poses now. A gear whose bodies or carriers do not
+/// exist is left for the world to refuse.
+pub fn gear_start(world: &World, def: &mut JointDef) {
+    let JointKind::Gear { carrier_a, carrier_b, .. } = def.kind else { return };
+    if [def.a, def.b, carrier_a, carrier_b].iter().any(|&id| world.bodies.get(id as usize).is_none()) {
+        return;
+    }
+    let turns = (relative_turn(world, def.a, carrier_a), relative_turn(world, def.b, carrier_b));
+    if let JointKind::Gear { wound_a, wound_b, .. } = &mut def.kind {
+        *wound_a = atan2(turns.0.s, turns.0.c);
+        *wound_b = atan2(turns.1.s, turns.1.c);
+    }
+    let (_, _, error) = gear_rows(world, def);
+    if let JointKind::Gear { constant, .. } = &mut def.kind {
+        *constant = error;
     }
 }
 
@@ -917,7 +990,8 @@ fn solve_rows(joint: &mut Joint, pair: &mut Pair, pass: &Pass) {
             }
         }
         JointKind::Pulley { ground_a, ground_b, length, ratio } => pulley_rows(joint, pair, ground_a, ground_b, length, ratio, pass),
-        JointKind::Gear { ratio, .. } => gear_pass(joint, pair, ratio, pass),
+        // Solved apart (gear_solve): it has up to four bodies.
+        JointKind::Gear { .. } => {}
         JointKind::Distance { length, spring, limits, motor } => {
             let (u, distance) = pair.separation().normalize();
             if distance > 0.0 {
@@ -1295,6 +1369,11 @@ pub(crate) fn warm_start(world: &mut World, paths: &mut Paths, h: f32, geometric
         if !active(world, &def) {
             continue;
         }
+        if let JointKind::Gear { .. } = def.kind {
+            let joint = world.joints[i];
+            gear_warm_start(world, &paths.inv_i, &joint);
+            continue;
+        }
         let mut pair = Pair::of(world, &paths.inv_i, &def);
         warm_start_rows(&world.joints[i], &mut pair);
         pair.store(world, &def);
@@ -1349,6 +1428,13 @@ pub(crate) fn solve(world: &mut World, paths: &mut Paths, pass: &Pass) {
     for i in 0..world.joints.len() {
         let def = world.joints[i].def;
         if !active(world, &def) || !paths.works(i) {
+            continue;
+        }
+        if let JointKind::Gear { .. } = def.kind {
+            let mut joint = world.joints[i];
+            joint.h = pass.h;
+            gear_solve(world, &paths.inv_i, &mut joint, pass);
+            world.joints[i] = joint;
             continue;
         }
         let mut pair = Pair::of(world, &paths.inv_i, &def);

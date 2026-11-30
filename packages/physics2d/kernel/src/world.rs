@@ -1052,6 +1052,10 @@ impl World {
         validate_joint_def(def)?;
         validate_body_state(&self.bodies[def.a as usize])?;
         validate_body_state(&self.bodies[def.b as usize])?;
+        // A gear's carriers are bodies of this world.
+        if let crate::joint::JointKind::Gear { carrier_a, carrier_b, .. } = def.kind {
+            if [carrier_a, carrier_b].iter().any(|&c| self.bodies.get(c as usize).is_none_or(|b| b.dead)) { return Err(PhysicsError::InvalidHandle); }
+        }
         self.joints.push(Joint::new(*def));
         let id = self.joint_slot.len() as u32;
         self.joint_ids.push(id);
@@ -2103,8 +2107,9 @@ fn validate_joint_def(def: &JointDef) -> Result<(), PhysicsError> {
             if ![reference.c, reference.s, linear_hertz, linear_damping, angular_hertz, angular_damping].iter().all(|x| x.is_finite()) { return Err(PhysicsError::NotFinite); }
             if linear_hertz < 0.0 || linear_damping < 0.0 || angular_hertz < 0.0 || angular_damping < 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
         }
-        JointKind::Gear { ratio, axis_a, axis_b, ground_a, ground_b, constant, .. } => {
-            if ![axis_a, axis_b, ground_a, ground_b].iter().all(|&p| finite_vector(p)) || !ratio.is_finite() || !constant.is_finite() { return Err(PhysicsError::NotFinite); }
+        JointKind::Gear { ratio, carrier_a, carrier_b, anchor_ca, anchor_cb, axis_a, axis_b, constant, .. } => {
+            if ![anchor_ca, anchor_cb, axis_a, axis_b].iter().all(|&p| finite_vector(p)) || !ratio.is_finite() || !constant.is_finite() { return Err(PhysicsError::NotFinite); }
+            let _ = (carrier_a, carrier_b);
             if ratio == 0.0 { Err(PhysicsError::InvalidParameter) } else { Ok(()) }
         }
         JointKind::Pulley { ground_a, ground_b, length, ratio } => {

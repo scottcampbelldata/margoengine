@@ -159,10 +159,10 @@ export type JointOptions2D = {
       /**
        * Gears two joints together (Planck.js's gear joint): `jointA`'s coordinate plus `ratio` (default 1, below 0 to turn
        * the same way) times `jointB`'s stays as it was when the gear was made. Each is a revolute joint (its coordinate
-       * the turn, radians, past any number of turns) or a prismatic joint (its travel, world units) from a fixed body to
-       * this joint's body: `jointA` holds body A, `jointB` body B. Two gears of radii rA and rB mesh at ratio rB / rA; a
-       * pinion of radius r on a rack at ratio 1 / r or -1 / r, the sign setting which way the
-       * rack runs. Removing either joint removes the gear. The anchors are not used.
+       * the turn, radians, past any number of turns) or a prismatic joint (its travel, world units) from its carrier (its
+       * body A, which may move: gears on a car's body) to this joint's body: `jointA` holds body A, `jointB` body B. Two
+       * gears of radii rA and rB mesh at ratio rB / rA; a pinion of radius r on a rack at ratio 1 / r or -1 / r, the sign
+       * setting which way the rack runs. Removing either joint removes the gear. The anchors are not used.
        */
       type: 'gear';
       jointA: Joint2D;
