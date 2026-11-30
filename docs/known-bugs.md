@@ -9011,7 +9011,7 @@ both registry mirrors and the snapshot fingerprint.
   the 24 broke in step 2 or 3 or held), `kernel/tests/threads.rs` (bars striking a hinged plate and a multibody plate, the
   same bits on 1, 2, 4 and 8 threads).
 
-### Open 2026-11-29: a CCD bar with a joint on it is knocked 13 percent under the fine step at 8 substeps, and with the joint off its centre no fine step settles (KB-PHYS-CCDKNOCK3, physics kernel, contacts and joints)
+### Fixed 2026-11-30: a CCD bar with a joint on it is knocked 13 percent under the fine step at 8 substeps, and with the joint off its centre no fine step settles (KB-PHYS-CCDKNOCK3, physics kernel, contacts and joints)
 
 - **Repro:** the KB-PHYS-CCDKNOCK1 scene (`kernel/tests/strike.rs`, seed 9, 3 steps of 1/60 s, no gravity) with a 2 cm steel
   ball on a ball joint to the striking bar itself (the KB-PHYS-CCDKNOCK2 planner's probe, `tail` variant). With the joint at the
@@ -9020,11 +9020,59 @@ both registry mirrors and the snapshot fingerprint.
   percent under at 8; bullets 10, 100 and 150 are within 3.2 percent at every count (67.07 against 67.00, 72.08 against 74.41,
   67.28 against 65.44 at 8). With the ball 0.1 m behind the bar the fine step does not settle (bullet 64 44.56, 42.21, 42.12,
   42.32, 51.47 and 46.33 m/s from 4,096 to 131,072 parts; bullet 10 59.82 to 46.48; bullet 150 47.64 to 65.67; the ball as a
-  sensor, so only the bar strikes, 42.21, 49.82 and 46.97), so no 10 percent bar can be set there.
-- **Cause:** not found. The unsettled reference likely comes from KB-PHYS-SPINBIAS1 (the bar spins at 400 to 3,900 rad/s on the
-  joint; not proven). At the centre of mass, a joint's push limited per piece is suspected (not proven). Both need `joints.rs`,
-  which holds the KB-PHYS-SARRUSLOOP1, KB-PHYS-SPINBIAS1 and KB-PHYS-LOCKSTALL1 work, so this waits for DYN-03.
-- **First step when that lands:** trace the joint's gap across the pieces of the centre-joint scene at 8 substeps.
+  sensor, so only the bar strikes, 42.21, 49.82 and 46.97), so no 10 percent bar can be set there. Those figures are the
+  planner's probe kernel; the landed stage 2a kernel (0d9a2f3291) knocked bullet 64 at 49.71, 51.37, 53.04 and 52.87 m/s at
+  the centre against 53.59: 7.2 percent under at 8.
+- **Cause, at the centre of mass (traced 2026-11-30, lane P):** KB-PHYS-LIGHTPLATE1's. Building the probe on each kernel
+  commit since stage 2a, bullet 64 at 8 substeps reads 49.71 m/s up to 43d5987314 and 53.20 from d18cb8fa97 on, a one line
+  change to `batch.rs` `normal_lanes`: the relaxing pass read the striking corner, which the speculative row had closed, as
+  one unit of the last place apart and held it at its speculative impulse to the next piece. Not the joint: the `joints.rs`
+  commits between them (KB-PHYS-LOCKSTALL1, KB-RAGDOLL-STANDCREEP1) leave the knock at 49.71, and the planner's probe found the
+  joint's carried impulses scaled with the pieces or not move it by under 0.05 m/s.
+- **Cause, off the centre (traced 2026-11-30, lane P):** two, neither in the strike. (1) The bar's own sideways speed is no
+  constant after the strike: it rides 15 mm off the pair's centre of mass (0.1 m x 0.26 / 1.76 kg), so at the 200 to 650 rad/s
+  the pair turns at it swings by 3 to 10 m/s with the turn's phase at the end of the third step. The pair's centre of mass
+  moves at a constant speed once the strike is over, and is the knock to compare. (2) At fine steps of 1/(60 x 32,768) s and
+  shorter the joint opens before the strike, from 1e-6 m to 3.5 mm by x = 9.7 m (6.6 mm at 65,536 parts), by pose
+  rounding: KB-PHYS-JOINTDRIFT1. Its whip then throws the pair back off the plate at 37.7 m/s, a branch the substeps never
+  take. With the world's zero following the bar (`World::shift_origin` whenever it strays 0.125 m), the joint stays within
+  1e-6 m at every fine step and the pair's knock settles.
+- **Fixed:** at the centre by d18cb8fa97 (KB-PHYS-LIGHTPLATE1); off the centre nothing was wrong with the strike. Knock in m/s
+  at 8, 16, 32 and 64 substeps (`kernel/tests/strike.rs`; fine = 1 substep at 1/(60 x 32,768) s):
+
+  | joint | bullet | measure | fine | before (43d5987314) | now |
+  |---|---|---|---|---|---|
+  | at the centre | 64 | bar | 53.59 | 49.71, 51.37, 53.04, 52.87 | 53.20, 53.19, 52.80, 52.79 |
+  | | 10, 100, 150 | bar | 67.01, 74.41, 65.54 | 68.66, 72.76, 63.68 at 8 | 68.65, 72.92, 63.69 at 8 |
+  | 0.1 m behind, zero follows the bar | 64 | pair | 41.30 (40.77 to 41.76 at 8,192 to 65,536 parts) | | 40.40 at 8 |
+  | | 10 | pair | 60.25 (59.82 to 60.25) | | 60.89, 60.66, 60.35, 60.16 |
+  | | 100 | pair | 56.50 (55.56 to 56.59) | | 55.23, 55.53, 55.53, 54.86 |
+  | | 150 | pair | 61.66 (59.21 to 61.74) | | 60.16, 60.94, 61.15, 61.42 |
+
+  The zero following the bar moves the 8 substep knocks of bullets 64, 10 and 150 by under 0.13 m/s (bullet 64's bar 41.61
+  against 41.62, its pair 40.52 against 40.40).
+- **Regression:** `packages/physics/kernel/tests/strike.rs` `a_bar_with_a_ball_joint_at_its_centre_is_knocked_as_on_a_fine_step`
+  (bullets 64, 10, 100 and 150 within 5 percent of the fine step at 8 substeps, bullet 64 at 8 to 64; on 43d5987314's kernel
+  it fails, 49.71 against 53.59) and `a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step` (the four bullets'
+  pair within 5 percent at 8 substeps, the zero following the bar).
+
+### Open 2026-11-30: a ball joint between two bodies flying at 300 m/s opens by millimetres at fine steps 6 m and more from the origin (KB-PHYS-JOINTDRIFT1, physics kernel, joints)
+
+- **Repro:** `kernel/tests/strike.rs` `tailed` with the ball 0.1 m behind the bar and no zero following it (bullet 64 of seed
+  9, before the strike, no contact): at 1 substep of 1/(60 x 32,768) s the joint's gap holds within 3.2e-6 m to x = 6 m,
+  then grows 0.3 mm a millisecond, 3.5 mm by x = 9.7 m; at 1/(60 x 65,536) s it opens from x = 3.4 m, 6.6 mm by 9.7 m; at
+  1/(60 x 16,384) s and longer it stays within 5e-6 m. With the scene moved 1 km from the origin the default 8 substeps
+  leave 0.37 mm at 16.7 ms, and a fine step of 1/(60 x 4,096) s opens it 4 mm by the strike.
+- **Cause, in part:** the bodies' speeds agree at the anchor (the relative speed is 0 to one unit of the last place of
+  300 m/s), but their poses part. By count, from 4 to 8 m a step of 300 m/s moves a pose 320.0 units of the last place
+  and the ball's 300.17 to 300.29 m/s 320.18 to 320.31, and both round to 320 every step, so the ball falls up to 0.3 units
+  (1.5e-7 m) behind a step, about 0.3 m/s against the 0.33 mm a millisecond measured. A probe of `shed_locks`
+  and `project_locks` at step 40,000 (gap 0.5 mm to 0.6 mm on each axis) shows the leave stage (`project_to` with
+  `JOINT_LEAVE_0`) asked to close 2.6e-6 m, `h (joint_max_push + arms)`, and moving nothing (`moved false`), so the old gap is
+  never taken back. Why that stage does not step (the anchors' resolution test, the line search or a stalled path) is not
+  traced: `joints.rs` holds the KB-PHYS-SARRUSLOOP1 and KB-PHYS-SPINBIAS1 work, and lane P does not edit it without a ruling.
+- **Until then:** keep a fast jointed scene near the origin (`PhysicsOptions.recenter`, KB-PHYS-POSEROUND1); with the zero
+  following the bar the joint stays within 1e-6 m at every step length.
 
 ### Fixed 2026-11-29: a tree's first walk of a step could pass the tree by on the stamp its own last walk left (KB-PHYS-MBSTAMP1, physics kernel, multibody)
 

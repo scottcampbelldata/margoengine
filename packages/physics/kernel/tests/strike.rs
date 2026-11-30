@@ -646,6 +646,65 @@ fn a_rolling_ccd_cylinder_takes_no_strike_piece() {
     assert!(end > -20.0, "the wheel rolled to x = {end}");
 }
 
+/// The bar of bullet `index` dragging a 2 cm steel ball on a ball joint `off` metres behind its centre (along x, the way it
+/// flies), struck at the free plate over `steps` steps of `dt` at `substeps`: the sideways speed of the bar and ball's centre
+/// of mass at the end. With `follow` the world's zero follows the bar (`shift_origin`) whenever it strays 0.125 m from it.
+fn tailed(index: usize, off: f32, dt: f32, steps: usize, substeps: u32, adaptive: bool, follow: bool) -> f32 {
+    let (mut w, _, body) = world(index, substeps, adaptive, Plate::Free);
+    let tail = w.add_body(DYNAMIC).unwrap();
+    w.add_collider(tail, SHAPE_BALL, [0.02, 0.0, 0.0], [0.0; 3], IDENTITY, 7800.0).unwrap();
+    w.update_mass(tail);
+    w.set_pose(tail, bullet(index).0.sub(v3(off, 0.0, 0.0)), Q::IDENTITY, true);
+    w.set_v(LINEAR_X, tail as usize, v3(300.0, 0.0, 0.0));
+    let joint = w.add_joint(body, tail, JOINT_LOCK * 7).unwrap();
+    w.set_v(JOINT_ANCHOR_A_X, joint as usize, v3(-off, 0.0, 0.0));
+    for _ in 0..steps {
+        w.step(dt);
+        let at = w.pose_position(body as usize);
+        if follow && at.x.abs().max(at.y.abs()).max(at.z.abs()) > 0.125 {
+            w.shift_origin([at.x as f64, at.y as f64, at.z as f64]);
+        }
+    }
+    let (a, b) = (1.0 / w.s(INVERSE_MASS, body as usize), 1.0 / w.s(INVERSE_MASS, tail as usize));
+    let v = w.v(LINEAR_X, body as usize).scale(a).add(w.v(LINEAR_X, tail as usize).scale(b)).scale(1.0 / (a + b));
+    sqrt(v.y * v.y + v.z * v.z)
+}
+
+/// Within 5 percent of `reference`.
+fn close(knock: f32, reference: f32) -> bool {
+    (knock - reference).abs() <= 0.05 * reference
+}
+
+#[test]
+fn a_bar_with_a_ball_joint_at_its_centre_is_knocked_as_on_a_fine_step() {
+    // KB-PHYS-CCDKNOCK3: with the ball at the bar's centre of mass, bullet 64 was knocked 49.71, 51.37, 53.04 and 52.87 m/s at
+    // 8, 16, 32 and 64 substeps against 53.59 on the fine step, 7.2 percent under at 8, as the relaxing pass read the striking
+    // corner one unit of the last place apart where the speculative row had closed it (KB-PHYS-LIGHTPLATE1, d18cb8fa97). Now
+    // 53.20, 53.19, 52.80 and 52.79; bullets 10, 100 and 150 within 2.8 percent at 8.
+    for index in [64, 10, 100, 150] {
+        let reference = tailed(index, 0.0, DT / 32_768.0, 3 * 32_768, 1, false, false);
+        let counts: &[u32] = if index == 64 { &[8, 16, 32, 64] } else { &[8] };
+        for &substeps in counts {
+            let knock = tailed(index, 0.0, DT, 3, substeps, true, false);
+            assert!(close(knock, reference), "bullet {index}, {substeps} substeps: knocked at {knock} m/s against {reference}");
+        }
+    }
+}
+
+#[test]
+fn a_bar_dragging_a_ball_on_a_joint_moves_its_pair_as_on_a_fine_step() {
+    // KB-PHYS-CCDKNOCK3: with the ball 0.1 m behind the bar, the bar's own sideways speed swings with the pair's turn (the bar
+    // rides 15 mm off the pair's centre of mass, so at 200 to 650 rad/s it swings by 3 to 10 m/s), and a fine step 10 m from
+    // the origin opens the joint by pose rounding before the strike (3.5 mm at 1/(60 x 32,768) s, KB-PHYS-JOINTDRIFT1), so the
+    // reference never settled. The pair's centre of mass, with the world's zero following the bar, settles: 40.77, 41.76,
+    // 41.30 and 41.01 m/s for bullet 64 at 8,192 to 65,536 parts.
+    for index in [64, 10, 100, 150] {
+        let reference = tailed(index, 0.1, DT / 32_768.0, 3 * 32_768, 1, false, true);
+        let knock = tailed(index, 0.1, DT, 3, 8, true, true);
+        assert!(close(knock, reference), "bullet {index}: the pair knocked at {knock} m/s against {reference}");
+    }
+}
+
 #[test]
 #[ignore]
 fn print_the_knocks() {
