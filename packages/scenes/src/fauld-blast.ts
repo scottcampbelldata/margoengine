@@ -395,7 +395,8 @@ export async function attach(engine: EngineKernel, settings: FauldBlastSettings 
     // unit size and then to the piece's own), coloured as the mudstone and its gypsum beds.
     const model = await loadGLTF(
         engine,
-        `${settings.library ?? '/asset-library/'}big-burn-1910/rocks/rock_07/rock_07_2k.gltf`,
+        // The rough mudstone variant of rock_07 (examples/assets/blender-library/fauld/rough_rock.py): the scan alone is glossy.
+        `${settings.library ?? '/asset-library/'}big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf`,
         settings.signal ? { signal: settings.signal } : {},
       ),
       pieces = settings.rocks ?? 600,

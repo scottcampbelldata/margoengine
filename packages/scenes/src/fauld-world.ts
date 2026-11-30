@@ -753,7 +753,8 @@ export async function attachFauldWorld(engine: EngineKernel, settings: FauldWorl
         ]),
         open = (file: string) => loadPBR(engine, join(library, file), signal ? { signal } : {}),
         [rock, ...gypsums] = await Promise.all([
-          open('big-burn-1910/rocks/rock_07/rock_07_2k.gltf'),
+          // rock_07's rough mudstone variant (examples/assets/blender-library/fauld/rough_rock.py): the scan alone is glossy.
+          open('big-burn-1910/rocks/rock_07/rock_07_mudstone.gltf'),
           ...[1, 2, 3, 4].map((n) => open(`margo-library/fauld/crater/crater_gypsum_${n}_textured.gltf`)),
         ]),
         white = dig.landed.flatMap((block, i) => (fauldGypsum(i) ? [{ block, i }] : [])),

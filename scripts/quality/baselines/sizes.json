@@ -1,7 +1,7 @@
 {
   "gate": "sizes",
   "about": "gzip budget per entry/worker (measured + max(3%, 256 B)); leak items: static loads of another package heavy entry",
-  "total": 25558376,
+  "total": 25558502,
   "history": [
     {
       "date": "2026-10-24",
@@ -17518,6 +17518,24 @@
       "commit": "HEAD",
       "reason": "physics/explosive 40,028 to 40,623 B gzip budget: the shock through a room's openings, coupled with the room's fill (shockThroughOpenings). Part of the blast solver's rooms; core and stage unchanged.",
       "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-blast 20,348 to 20,402 B gzip budget: the rough mudstone variant of rock_07 for the thrown blocks, and the crater lane's spoil clods landed since the last row (budgets measured on the rebased tree). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-countryside 13,235 to 13,271 B gzip budget: the rough mudstone variant of rock_07 for the thrown blocks, and the crater lane's spoil clods landed since the last row (budgets measured on the rebased tree). Core and stage unchanged.",
+      "grew": 1
+    },
+    {
+      "date": "2026-11-29",
+      "commit": "HEAD",
+      "reason": "scenes/fauld-crater 13,168 to 13,204 B gzip budget: the rough mudstone variant of rock_07 for the thrown blocks, and the crater lane's spoil clods landed since the last row (budgets measured on the rebased tree). Core and stage unchanged.",
+      "grew": 1
     }
   ],
   "items": {
@@ -18764,9 +18782,9 @@
     "@margoengine/scene/tags": 2932,
     "@margoengine/scenes": 4642,
     "@margoengine/scenes/dune-coast": 7618,
-    "@margoengine/scenes/fauld-blast": 20348,
-    "@margoengine/scenes/fauld-countryside": 13235,
-    "@margoengine/scenes/fauld-crater": 13168,
+    "@margoengine/scenes/fauld-blast": 20402,
+    "@margoengine/scenes/fauld-countryside": 13271,
+    "@margoengine/scenes/fauld-crater": 13204,
     "@margoengine/scenes/fauld-tunnels": 14896,
     "@margoengine/scenes/library": 5040,
     "@margoengine/scenes/look-family": 1100,
