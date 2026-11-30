@@ -5060,7 +5060,51 @@ Height is NaN off the deck. It returns undefined before a live deck update or wh
 - **Optional volume kernel:** `loadFloodVolumeKernel({threads, signal})` lazily loads a disposable Wasm kernel. Assign it to `HullParams.floodVolumeKernel` or pass it as the third argument to `new Flooding`. It clips each compartment at its 47 non-empty levels after an attitude change. The default is one participant. Multiple participants use real workers in a runtime with shared Wasm memory. Heights reuse the existing table at the same attitude, including vertical movement. Keep the kernel open while the world uses it.
 - **Flooding evidence:** analytical checks cover Torricelli, the weir law, trapped air and the lost-buoyancy equilibrium. The cutaway and the independent measured shortfall are described in the [flooding limits](../../docs/limits.md#progressive-flooding-evidence-and-limits-sea-10).
 - **Form drag:** each wet piece facing the way the hull moves through the water takes the stagnation pressure 1/2 rho C (v . n)^2 (Newton's impact law of drag; `dragCoefficient` C, default 1.05, Hoerner's cube face-on), v each piece's velocity relative to the water at the centre of mass (the body's speed and spin, so it damps all six axes), the roll's part left to the roll damping while the hull pierces the surface and handed to the form drag as it goes under (the surface fade below). It is taken in the share the hull has gone under past the displacement it floats at (0 floating, 1 with all of it under): a floating hull's resistance is its surface models' (the waves it makes, its roll's eddies, a manoeuvring model's resistance). It sets the speed a hull that has lost its buoyancy sinks at and how it turns going down. `drag: false` leaves it out. Measured: a box falling flat under the sea comes to the speed where its drag holds its weight less its buoyancy (to 0.1 percent).
-- **Not yet:** deck structures and bulwarks in the green water, sloshing of the floodwater.
+- **Deck structures (SEA-11, J1):** `hull.deck` sets what stands on the deck: hatch `coamings` (raised cells; the
+  hydrostatic reconstruction holds a sheet shallower than a coaming behind it and floods a deeper one over it), a
+  `bulwark` height over every edge (the sea and the deck water pass over its top as over a weir) and freeing `ports` in
+  its sides (an open share of the bulwark's length down to the deck). Water leaving over a bulwark or through a port into
+  the air goes at the critical flow of its energy head, the broad-crested weir's sqrt(g) (2H/3)^1.5 a metre (Henderson,
+  *Open Channel Flow*, 1966); water coming over from the sea comes as a dam breaks (Ritter 1892; Stoker, *Water Waves*,
+  1957; the green-water design method of [Buchner, *Green Water on Ship-type Offshore Structures*, PhD thesis, TU Delft,
+  2002](https://www.marin.nl/en/publications/green-water-on-ship-type-offshore-structures) and [Ogawa et al., "Effect of
+  ship type on green water load", J. Soc. Nav. Archit. Japan 192, 2002](https://doi.org/10.2534/jjasnaoe1968.2002.181)).
+  `stepDeck` takes a `DeckLedger` that counts the water that came aboard and went overboard. The deck water's load is
+  held with the hull's motion in one solve (`heldDeckLoad`), so its water rides as added mass along the deck's normal:
+  taken from the last step's acceleration, as before, it fed the motion back a step late with the gain of the water's
+  mass over the hull's, the added-mass instability of [Causin, Gerbeau and Nobile 2005](https://doi.org/10.1016/j.cma.2004.12.005),
+  and a light hull diving bow first ran away to 10^5 m/s in 18 steps, a deck 50 m down to 10^4 m/s in four. A hull
+  wholly under the sea keeps its deck out of the Froude-Krylov pressure when a liquid solver owns its on-deck load, so
+  the water there is counted once. Measured (`tests/deck-structures.test.js`): a dam's front at 1 percent depth runs at
+  Ritter's speed within 2.8 percent at 1600 cells (first-order convergence: 11.7, 6.7 and 2.8 percent at 400, 800 and
+  1600 cells); a deck drains through ports a tenth open in the weir's time within 2.1 percent; the edges' ledger closes to
+  1e-9; a 120 m hull diving with its bow 50 m down floods its deck to within 6 percent of the sea's head along the
+  deck's normal and stays under its buoyancy's free rise; with coamings, bulwark and ports it seeks and replays bit for
+  bit.
+
+  ```js
+  import { deckWith, stepDeck } from '@margoengine/physics/seakeeping';
+
+  // A 20 m by 6 m deck at height 0 with a 0.4 m hatch coaming, a 1 m bulwark and freeing ports amidships.
+  const deck = deckWith(
+    { nx: 40, nz: 12, x0: -10, z0: -3, dx: 0.5, dz: 0.5, height: new Float64Array(480) },
+    {
+      coamings: [{ x: [-4, 4], z: [-1.5, 1.5], height: 0.4 }],
+      bulwark: 1,
+      ports: [{ x: [-6, 6], open: 0.25 }],
+    },
+  );
+  const water = new Float64Array(3 * 480);
+  const ledger = { aboard: 0, overboard: 0 };
+  // The sea 1.5 m over the bow edge for a second, then gone below the deck.
+  for (let step = 0; step < 240; step++)
+    stepDeck(deck, water, [0, -9.81, 0], (x) => (x > 9.9 && step < 120 ? [1.5, -2, 0] : [0, 0, 0]), 1 / 120, undefined, ledger);
+  console.log(ledger.aboard.toFixed(2), 'm^3 came aboard,', ledger.overboard.toFixed(2), 'went overboard');
+  ```
+
+  On a hull: `hulls: [{ row, mesh, deck: { coamings, bulwark, ports } }]`.
+- **Not yet:** sloshing of the floodwater; a deck under deep water counts the whole column over it as riding water,
+  more than a submerged plate's added mass.
 - **Surface fade (SEA-10):** the free-surface models (strip radiation, Ikeda roll damping, wave drift) take their full share while any of the hull is at or above the sea's surface, and exp(-2 d / T) of it once the hull is wholly under, d the depth of its highest point and T its still-water draft: a submerged body's radiated wave energy falls off as exp(-2 K h) ([Ogilvie 1963, JFM 16](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/abs/first-and-secondorder-forces-on-a-cylinder-submerged-under-a-free-surface/FF712D39A79D4F8D8844045051B6446A); [Newman, *Marine Hydrodynamics*, 1977](https://library.oapen.org/handle/20.500.12657/26039)). A hull wholly under the sea has no green water; its deck takes the sea's pressure. Measured (`tests/coupling/seakeeping-sinking.test.js`): a box with every default sinks within 4e-5 of its form-drag terminal speed at 5 s (12 percent slow before the fade); air trapped in a holed compartment 161 m down holds the sea's 16.9 atmospheres within 3e-4; a submerged box's speed along and spin about each of its three axes decays as Newton's drag says within 1.6e-3.
 
 ```ts

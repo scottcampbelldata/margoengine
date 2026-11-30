@@ -4,7 +4,7 @@ import type { SeaSurface } from '@margoengine/math/fields';
 import type { FieldDescriptor, RateLevel } from '../world/solver.js';
 import type { HullBilgeKeel } from './bilge-keel.js';
 import type { HullCourse } from './course.js';
-import type { Deck } from './deck.js';
+import type { Deck, DeckStructures } from './deck.js';
 import type { FloodVolumeKernel } from './flood-volume-kernel.js';
 import type { Compartment, Opening } from './flooding.js';
 import type { HullPanelResponse } from './panels.js';
@@ -20,6 +20,11 @@ import type { HullMesh, SeaQuery, Vec3 } from './wetted.js';
 export interface Hull {
   readonly row: number;
   readonly mesh: HullMesh;
+  /**
+   * What stands on the deck in the green water (default none): hatch coamings, the bulwark and its freeing ports
+   * (`deckWith`, deck.ts). The deck grid is the mesh's upward-facing top as before; these raise its cells and wall its edges.
+   */
+  readonly deck?: DeckStructures;
   /** Enable forward-speed strip loads in heave and pitch and the bare-hull roll corrections. */
   readonly course?: HullCourse;
   /** Thin bilateral or single-side plates that add normal viscous roll damping when wet. */

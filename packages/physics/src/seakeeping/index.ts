@@ -33,7 +33,18 @@ export {
 } from './panels.js';
 export type { HullBilgeKeel } from './bilge-keel.js';
 export type { HullCourse } from './course.js';
-export { type Deck, deckOf, stepDeck } from './deck.js';
+export {
+  type Deck,
+  type DeckCarry,
+  type DeckCoaming,
+  type DeckFreeingPort,
+  type DeckLedger,
+  type DeckStructures,
+  deckOf,
+  deckWith,
+  heldDeckLoad,
+  stepDeck,
+} from './deck.js';
 export { type SlamStation, slamSlope, slamStations } from './slamming.js';
 export {
   bakeHullSlamming,

@@ -17,6 +17,7 @@
 // The deck is the hull mesh's upward-facing top, found by casting down from a grid over the body's plan.
 
 import { hypot } from '@margoengine/math/pinned';
+import { solve6 } from './hull-math.js';
 
 /** A deck: its grid over the body's plan (x along the hull, z across), each cell's deck height (NaN off the deck). */
 export interface Deck {
@@ -30,6 +31,160 @@ export interface Deck {
   readonly dz: number;
   /** The deck's height in the body frame at each cell's centre (x fastest), NaN where there is no deck. */
   readonly height: Float64Array;
+  /**
+   * The deck's edge structures (from {@link deckWith}), four words a cell, its faces +x, -x, +z, -z: `wall`, the bulwark's
+   * height over the deck at that face (m, 0 for none), and `open`, the share of the face's length a freeing port leaves
+   * open down to the deck (0 to 1). Absent, every edge is open to its full depth.
+   */
+  readonly edges?: { readonly wall: Float64Array; readonly open: Float64Array };
+}
+
+/** A raised rectangle on a deck (a hatch coaming with its cover): body-frame x and z ranges and its height over the deck. */
+export interface DeckCoaming {
+  readonly x: readonly [number, number];
+  readonly z: readonly [number, number];
+  /** Its height over the deck, m. */
+  readonly height: number;
+}
+
+/** A freeing port: an opening in the bulwark down to the deck, over a body-frame x range on a side. */
+export interface DeckFreeingPort {
+  readonly x: readonly [number, number];
+  /** The side, +1 (+z), -1 (-z), or 0 for both (default 0). */
+  readonly side?: 1 | -1 | 0;
+  /** The share of the bulwark's length over that range the ports leave open (default 1). */
+  readonly open?: number;
+}
+
+/** What stands on a deck and turns its water: hatch coamings, the bulwark round its edges, the freeing ports in it. */
+export interface DeckStructures {
+  /** Hatch coamings (with their covers): each cell whose centre lies inside one stands its height higher. */
+  readonly coamings?: readonly DeckCoaming[];
+  /** The bulwark's height over the deck at every edge face (m, default 0, none); water passes over its top. */
+  readonly bulwark?: number;
+  /** Freeing ports in the bulwark along the sides (the faces across the hull). */
+  readonly ports?: readonly DeckFreeingPort[];
+}
+
+/**
+ * A deck with its structures: the coamings raise their cells (the scheme's hydrostatic reconstruction then holds water
+ * shallower than the step behind it and lets deeper water over, as a weir), and the bulwark and its freeing ports become
+ * the edge faces' `edges`. A deck without structures comes back as it is.
+ * @throws RangeError for a negative or non-finite height, an empty range, or an open share outside 0 to 1.
+ */
+export function deckWith(deck: Deck, structures: DeckStructures | undefined): Deck {
+  if (!structures) return deck;
+  const { coamings = [], bulwark = 0, ports = [] } = structures,
+    { nx, nz, x0, z0, dx, dz } = deck,
+    range = (r: readonly [number, number], what: string) => {
+      if (!(r.length === 2 && Number.isFinite(r[0]) && Number.isFinite(r[1]) && r[1] > r[0]))
+        throw new RangeError(`A deck ${what}'s range is two finite numbers, the lower first; pass [from, to] in metres.`);
+    };
+  if (!(Number.isFinite(bulwark) && bulwark >= 0))
+    throw new RangeError(`A deck's bulwark is a height of 0 or more in metres (got ${bulwark}).`);
+  const height = deck.height.slice();
+  for (const c of coamings) {
+    range(c.x, 'coaming');
+    range(c.z, 'coaming');
+    if (!(Number.isFinite(c.height) && c.height >= 0))
+      throw new RangeError(`A coaming's height is 0 or more in metres (got ${c.height}).`);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = x0 + (i + 0.5) * dx,
+          z = z0 + (j + 0.5) * dz,
+          at = j * nx + i;
+        if (x >= c.x[0] && x <= c.x[1] && z >= c.z[0] && z <= c.z[1] && !Number.isNaN(height[at]!))
+          height[at] = height[at]! + c.height;
+      }
+  }
+  if (!(bulwark > 0) && ports.length === 0) return { ...deck, height };
+  const wall = new Float64Array(4 * nx * nz).fill(bulwark),
+    open = new Float64Array(4 * nx * nz);
+  for (const port of ports) {
+    range(port.x, 'freeing port');
+    const share = port.open ?? 1,
+      side = port.side ?? 0;
+    if (!(share >= 0 && share <= 1)) throw new RangeError(`A freeing port's open share is 0 to 1 (got ${share}).`);
+    for (let j = 0; j < nz; j++)
+      for (let i = 0; i < nx; i++) {
+        const x = x0 + (i + 0.5) * dx,
+          at = 4 * (j * nx + i);
+        if (!(x >= port.x[0] && x <= port.x[1])) continue;
+        // Faces +z (word 2) and -z (word 3): the sides.
+        if (side >= 0) open[at + 2] = Math.max(open[at + 2]!, share);
+        if (side <= 0) open[at + 3] = Math.max(open[at + 3]!, share);
+      }
+  }
+  return { ...deck, height, edges: { wall, open } };
+}
+
+/** What {@link heldDeckLoad} takes: the hull, its deck water as point masses along the deck's normal, and its other loads. */
+export interface DeckCarry {
+  /** The hull's mass (Infinity for one that does not move) and its world inertia about its centre, row-major 3 by 3. */
+  readonly mass: number;
+  readonly inertia: ArrayLike<number>;
+  /** The deck's upward normal, world axes. */
+  readonly normal: readonly [number, number, number];
+  /** World gravity. */
+  readonly gravity: readonly [number, number, number];
+  /** Each wet cell's water mass (kg) and its place from the hull's centre (world axes, three words a cell). */
+  readonly masses: ArrayLike<number>;
+  readonly arms: ArrayLike<number>;
+  /**
+   * Every other load on the hull this step besides its weight and the deck water's (force, then torque about the centre,
+   * world): the hull solver's own loads so far, and the rest (contacts, joints, other solvers), seen in what moved the hull
+   * over its last step.
+   */
+  readonly others: readonly number[];
+}
+
+/**
+ * The deck water's load on its hull, taken with the hull's motion in one solve so the water rides as added mass. The
+ * sheet's pressure is hydrostatic in the deck's frame, rho G h with G = (g - a) . n at each cell (Zhang and Reed 2024),
+ * and a is the hull's own acceleration there, a + alpha x r. Taken from the last step's acceleration, as it was, the load
+ * feeds the hull's motion back a step late with the gain M_w / M (the water's mass over the hull's): above 1 it grows each
+ * step, the added-mass instability of Causin, Gerbeau and Nobile ("Added-mass effect in the design of partitioned
+ * algorithms for fluid-structure problems", Comput. Methods Appl. Mech. Eng. 194, 2005). A light hull diving bow first
+ * with three metres of sea over its fore deck ran away to 10^5 m/s in 18 steps; a deck 50 m down to 5459 m/s in a
+ * second. Here, with J_c = [n, r_c x n] and A = sum m_c J_c^T J_c, b = sum m_c (g . n) J_c^T, the hull's (M + A) x =
+ * others + M g + b gives its acceleration x, and the load is b - A x: the same as before at rest, and never late.
+ * Returns six words, force then torque about the centre, world axes.
+ */
+export function heldDeckLoad(carry: DeckCarry): number[] {
+  const { mass, inertia, normal: n, gravity: g, masses, arms, others } = carry,
+    a = new Float64Array(36),
+    b = new Float64Array(6),
+    gn = g[0] * n[0] + g[1] * n[1] + g[2] * n[2];
+  for (let c = 0; c < masses.length; c++) {
+    const m = masses[c]!,
+      rx = arms[3 * c]!,
+      ry = arms[3 * c + 1]!,
+      rz = arms[3 * c + 2]!,
+      j = [n[0], n[1], n[2], ry * n[2] - rz * n[1], rz * n[0] - rx * n[2], rx * n[1] - ry * n[0]];
+    for (let r = 0; r < 6; r++) {
+      b[r]! += m * gn * j[r]!;
+      for (let k = 0; k < 6; k++) a[6 * r + k]! += m * j[r]! * j[k]!;
+    }
+  }
+  if (!(mass < Infinity)) return Array.from(b);
+  const system = a.slice(),
+    rhs = new Float64Array(6);
+  for (let r = 0; r < 3; r++) {
+    system[6 * r + r]! += mass;
+    for (let k = 0; k < 3; k++) system[6 * (r + 3) + k + 3]! += inertia[3 * r + k]!;
+    rhs[r] = others[r]! + mass * g[r]! + b[r]!;
+    rhs[r + 3] = others[r + 3]! + b[r + 3]!;
+  }
+  const x = solve6(system, rhs),
+    out = Array.from(b);
+  for (let r = 0; r < 6; r++) for (let k = 0; k < 6; k++) out[r]! -= a[6 * r + k]! * x[k]!;
+  return out;
+}
+
+/** The water that crossed a deck's edges over steps: aboard from the sea, overboard into the sea or the air (m^3). */
+export interface DeckLedger {
+  aboard: number;
+  overboard: number;
 }
 
 /**
@@ -100,7 +255,10 @@ export function deckOf(
  * `gravity` the effective gravity in the body frame (the world's less the deck's acceleration), and `outside(x, z)` the sea
  * beyond an edge point (body frame x, z and the deck's height there): the height of its surface over the deck there (0 or less where it stands below; NaN for a wall)
  * and the water's velocity relative to the deck (body frame, x and z). Returns the water that came aboard over the step (m^3), and fills
- * `inflow` (if given) per edge face with what came in: [x, z of the face's middle, nx, nz inward, h, u, w, q m^3/s].
+ * `inflow` (if given) per edge face with what came in: [x, z of the face's middle, nx, nz inward, h, u, w, q m^3/s], and
+ * adds to `ledger` (if given) the volume that came aboard and the volume that went overboard. A bulwark (`deck.edges`)
+ * stands its height over an edge: water passes over its top as over a weir (both sides' depths less its height, the face
+ * below its top a wall the deck water presses on), and through a freeing port's open share at full depth.
  */
 export function stepDeck(
   deck: Deck,
@@ -109,6 +267,7 @@ export function stepDeck(
   outside: (x: number, z: number, deckHeight: number) => readonly [number, number, number],
   dt: number,
   inflow?: number[],
+  ledger?: DeckLedger,
 ): number {
   const { nx, nz, dx, dz, height, x0, z0 } = deck,
     n = nx * nz,
@@ -119,8 +278,17 @@ export function stepDeck(
   if (!(G > 0)) return 0;
   const on = (i: number, j: number) => i >= 0 && i < nx && j >= 0 && j < nz && !Number.isNaN(height[j * nx + i]!),
     // The edge faces: each deck cell's faces onto no deck, with the sea's state found once a step at their middles.
-    edges: { cell: number; axis: 0 | 1; side: 1 | -1; x: number; z: number; sea: readonly [number, number, number] }[] =
-      [];
+    edges: {
+      cell: number;
+      axis: 0 | 1;
+      side: 1 | -1;
+      x: number;
+      z: number;
+      sea: readonly [number, number, number];
+      wall: number;
+      open: number;
+    }[] = [],
+    structure = deck.edges;
   for (let j = 0; j < nz; j++)
     for (let i = 0; i < nx; i++) {
       if (!on(i, j)) continue;
@@ -135,7 +303,17 @@ export function stepDeck(
         if (!on(i + di, j + dj)) {
           const x = cx + (axis === 0 ? (side * dx) / 2 : 0),
             z = cz + (axis === 1 ? (side * dz) / 2 : 0);
-          edges.push({ cell: j * nx + i, axis, side, x, z, sea: outside(x, z, height[j * nx + i]!) });
+          const word = 4 * (j * nx + i) + (axis === 0 ? (side === 1 ? 0 : 1) : side === 1 ? 2 : 3);
+          edges.push({
+            cell: j * nx + i,
+            axis,
+            side,
+            x,
+            z,
+            sea: outside(x, z, height[j * nx + i]!),
+            wall: structure ? structure.wall[word]! : 0,
+            open: structure ? structure.open[word]! : 1,
+          });
         }
     }
   let aboard = 0,
@@ -205,21 +383,35 @@ export function stepDeck(
         const s = e.side,
           normal = (u: number, w: number) => s * (e.axis === 0 ? u : w),
           along = (u: number, w: number) => (e.axis === 0 ? w : u),
-          [fh, fn, ft] = edgeFlux(
-            hc,
-            normal(uc, wc),
-            along(uc, wc),
-            Math.max(0, e.sea[0]),
-            normal(e.sea[1], e.sea[2]),
-            along(e.sea[1], e.sea[2]),
-            G,
-          );
+          he = Math.max(0, e.sea[0]),
+          full = edgeFlux(hc, normal(uc, wc), along(uc, wc), he, normal(e.sea[1], e.sea[2]), along(e.sea[1], e.sea[2]), G);
+        let [fh, fn, ft] = full;
+        if (e.wall > 0 && e.open < 1) {
+          // Over the bulwark's top: the depths above it, and the face below its top a wall the deck water presses on.
+          // Where the sea stands below the opening, the water leaves by the critical flow of its own energy head (a weir
+          // or a port too small for the grid to see the water speed up through it); where it stands above, as a dam.
+          const top = Math.max(0, hc - e.wall),
+            nn = normal(uc, wc),
+            tt = along(uc, wc),
+            seaTop = he - e.wall,
+            over =
+              seaTop > 0
+                ? edgeFlux(top, nn, tt, seaTop, normal(e.sea[1], e.sea[2]), along(e.sea[1], e.sea[2]), G)
+                : overfall(top, nn, tt, G),
+            port = he > 0 ? full : overfall(hc, nn, tt, G),
+            blocked = 1 - e.open;
+          fh = e.open * port[0] + blocked * over[0];
+          fn = e.open * port[1] + blocked * (over[1] + 0.5 * G * (hc * hc - top * top));
+          ft = e.open * port[2] + blocked * over[2];
+        }
         // Back to the deck's axes: the flux out through the face.
         out = e.axis === 0 ? [fh, s * fn, ft] : [fh, ft, s * fn];
       }
       for (let k = 0; k < 3; k++) flux[k * n + c]! -= out[k]! * length;
       const q = -out[0]! * length;
+      if (ledger && q < 0) ledger.overboard += -q * h;
       if (q > 0 && !Number.isNaN(e.sea[0])) {
+        if (ledger) ledger.aboard += q * h;
         aboard += q * h;
         record[4 * index]! += q * h;
         record[4 * index + 1]! += Math.max(0, e.sea[0]) * h;
@@ -322,6 +514,20 @@ function edgeFlux(
     t = te;
   }
   return [h * n, h * n * n + 0.5 * G * h * h, h * n * t];
+}
+
+/**
+ * The flux out of a deck over a weir or through a port into the air, the deck's water (depth h, its speed n outward and t
+ * along the face): critical flow from its energy head E = h + n^2 / 2G, depth 2E/3 at speed sqrt(G 2E/3), the
+ * broad-crested weir's sqrt(G) (2E/3)^1.5 a metre (Henderson, *Open Channel Flow*, Macmillan, 1966, ch. 6); water already
+ * faster than its waves leaves as it is. [the flux of h, of the outward momentum, of the momentum along the face].
+ */
+function overfall(h: number, n: number, t: number, G: number): [number, number, number] {
+  if (!(h > 1e-9)) return [0, 0, 0];
+  if (n > Math.sqrt(G * h)) return [h * n, h * n * n + 0.5 * G * h * h, h * n * t];
+  const critical = (2 * (h + (n > 0 ? (n * n) / (2 * G) : 0))) / 3,
+    u = Math.sqrt(G * critical);
+  return [critical * u, critical * u * u + 0.5 * G * critical * critical, critical * u * t];
 }
 
 /**

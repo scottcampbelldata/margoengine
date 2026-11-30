@@ -13,11 +13,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Cause:** a missing capability. `Floater` and `ShipWakes` know the hull's relative motion and freeboard, but no
   package models overtopping water on a deck: no relative-wave exceedance at the bulwark, no shallow-water sheet on the
   deck, no runoff through the freeing ports.
-- **Plan:** `@margoengine/water/deck-water`: green-water inflow where the relative wave height at the deck edge passes
-  the freeboard (the dam-break inflow of Ogawa et al. 2002, "A study on the effect of green water on a ship"; Buchner
-  2002 thesis, TU Delft), a depth-averaged sheet on the deck grid moved with the hull's accelerations (the flood
-  package's solver on a moving frame), drained by freeing ports, drawn with Water's surface and foam shading. Until it
-  lands the Fitzgerald's deck shots are framed not to depend on it.
+- **Plan:** draw the physics solver that already exists; build no second solver in water (Scott, 2026-11-30). The
+  sheet is `HullSolver` green water (`deckSurface(row)`, physics `seakeeping/deck.ts`, Zhang and Reed 2024) or a
+  `DeckWaterSolver` (physics `flip/deck-water.ts`); `@margoengine/water/deck-water` turns its accepted depth grid into a
+  surface mesh with Water's thin-sheet shading and front foam, and hands the runoff over the side to the spray. Hatch
+  coamings, bulwarks and freeing ports go into the physics deck (`Hull.deck`). Seeking is the world's snapshots, so a
+  still at any time is exact. Until it lands the Fitzgerald's deck shots are framed not to depend on it.
 
 ### Open 2026-11-30: ShipSplash spray depends on the frame cadence (KB-WATER-SPLASHCADENCE1, water/ships, Fitzgerald film gap 4)
 

@@ -42,6 +42,43 @@ export interface Deck {
     readonly dx: number;
     readonly dz: number;
     readonly height: Float64Array;
+    readonly edges?: {
+        readonly wall: Float64Array;
+        readonly open: Float64Array;
+    };
+}
+
+export interface DeckCarry {
+    readonly mass: number;
+    readonly inertia: ArrayLike<number>;
+    readonly normal: readonly [number, number, number];
+    readonly gravity: readonly [number, number, number];
+    readonly masses: ArrayLike<number>;
+    readonly arms: ArrayLike<number>;
+    readonly others: readonly number[];
+}
+
+export interface DeckCoaming {
+    readonly x: readonly [number, number];
+    readonly z: readonly [number, number];
+    readonly height: number;
+}
+
+export interface DeckFreeingPort {
+    readonly x: readonly [number, number];
+    readonly side?: 1 | -1 | 0;
+    readonly open?: number;
+}
+
+export interface DeckLedger {
+    aboard: number;
+    overboard: number;
+}
+
+export interface DeckStructures {
+    readonly coamings?: readonly DeckCoaming[];
+    readonly bulwark?: number;
+    readonly ports?: readonly DeckFreeingPort[];
 }
 
 export const FORM_DRAG = 1.05;
@@ -117,6 +154,7 @@ export interface HeaveSection {
 export interface Hull {
     readonly row: number;
     readonly mesh: HullMesh;
+    readonly deck?: DeckStructures;
     readonly course?: HullCourse;
     readonly bilgeKeels?: readonly HullBilgeKeel[];
     readonly surgeAddedMass?: boolean;
@@ -522,6 +560,8 @@ export function deckOf(mesh: {
     readonly indices: ArrayLike<number>;
 }, waterline: number, nx?: number, nz?: number): Deck;
 
+export function deckWith(deck: Deck, structures: DeckStructures | undefined): Deck;
+
 export function eddyRollCoefficient(form: LewisForm, breadth: number, draft: number, pivot: number): number;
 
 export function frictionGirth(form: LewisForm, pivot: number, points?: number): number;
@@ -529,6 +569,8 @@ export function frictionGirth(form: LewisForm, pivot: number, points?: number): 
 export function heaveAddedMassInfinite(breadth: number, form: LewisForm, density: number): number;
 
 export function heaveSection(form: LewisForm, omega: number, density: number, gravity?: number, terms?: number, points?: number): HeaveSection;
+
+export function heldDeckLoad(carry: DeckCarry): number[];
 
 export function hullMemory(mesh: HullMesh, mass: number, centre: readonly [number, number, number], density: number, dt: number, { stations, count, window }?: {
     count?: number | undefined;
@@ -562,7 +604,7 @@ export function slamStations(mesh: HullMesh, density: number, stations?: number,
 
 export function splitHull(hull: Hull, body: HullSplitBody, contents: readonly HullFloodedCompartment[], pieces: readonly HullPiece[]): HullSplit;
 
-export function stepDeck(deck: Deck, water: Float64Array, gravity: readonly [number, number, number], outside: (x: number, z: number, deckHeight: number) => readonly [number, number, number], dt: number, inflow?: number[]): number;
+export function stepDeck(deck: Deck, water: Float64Array, gravity: readonly [number, number, number], outside: (x: number, z: number, deckHeight: number) => readonly [number, number, number], dt: number, inflow?: number[], ledger?: DeckLedger): number;
 
 export function stillWaterline(mesh: HullMesh, mass: number, density: number): number;
 

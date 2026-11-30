@@ -63,7 +63,7 @@ import { DECK_CLAIMS_FIELD, DECK_INFLOW_FIELD, DECK_INFLOW_WORDS } from '../worl
 import { addBilgeKeelInertia, bilgeKeelDamping, type RollKeel, rollKeelsOf, validateBilgeKeels } from './bilge-keel.js';
 import { courseLoad, courseSpeedLimit, courseWords, lateralCourseLoad } from './course.js';
 import { CLAIM_ADDED_MASS, CLAIM_DAMPING, MANOEUVRING_CLAIMS_FIELD } from '../world/manoeuvring.js';
-import { type Deck, deckOf, stepDeck } from './deck.js';
+import { type Deck, deckOf, deckWith, heldDeckLoad, stepDeck } from './deck.js';
 import { courseWaveCorrection } from './excitation.js';
 import { hullError } from './errors.js';
 import { type SlamStation, slamSlope, slamStations } from './slamming.js';
@@ -123,6 +123,9 @@ import {
 } from './hull-math.js';
 
 import type { Hull, HullWake, HullDeckSurface, HullFloodedCompartment, HullParams } from './hull-params.js';
+
+/** Words after a hull's deck water: a flag, the velocity and spin a step ago, the loads held then (J1, SEA-11). */
+const DECK_LAST = 13;
 export type { Hull, HullWake, HullDeckSurface, HullFloodedCompartment, HullParams } from './hull-params.js';
 export type { HullWakeReaction } from './wake-reaction.js';
 
@@ -826,7 +829,7 @@ export class HullSolver implements Solver<HullParams> {
       HULL_LAYOUT,
     );
     if (this.greenWater)
-      this.deckWater = host.allocate('deckWater', hulls.length * (3 * cx * cz + 4) * 8, 'f64', HULL_LAYOUT);
+      this.deckWater = host.allocate('deckWater', hulls.length * (3 * cx * cz + DECK_LAST) * 8, 'f64', HULL_LAYOUT);
     if (this.diffraction)
       this.waves = host.allocate(
         'waves',
@@ -1212,8 +1215,10 @@ export class HullSolver implements Solver<HullParams> {
           rotation: turned,
         },
         fade = (this.fade = this.surfaceFade(hull, bodies[at + 16]!, pose, t)),
-        // A hull wholly under the sea has no green water: its deck takes the sea's pressure like the rest of it.
-        onDeck = this.greenWater && fade === 1,
+        // A hull wholly under the sea has no green water: its deck takes the sea's pressure like the rest of it, unless a
+        // liquid solver owns its on-deck load (`deckClaims`): then the deck's faces stay out, or the water is counted twice
+        // (J1, SEA-11).
+        onDeck = this.greenWater && (fade === 1 || this.deckClaimed(context, hull.row)),
         loads = wettedLoads(
           onDeck ? this.deckFor(hull, bodies, at, pose, centre, 1 / rateOf(context.level)).wet : hull.mesh,
           pose,
@@ -2051,7 +2056,8 @@ export class HullSolver implements Solver<HullParams> {
       for (let i = 1; i < v.length; i += 3) waterline = Math.min(waterline, v[i]!);
     }
     const [nx, nz] = this.deckCells,
-      deck = deckOf(hull.mesh, waterline, nx, nz),
+      // J1 (SEA-11): the deck's coamings, bulwark and freeing ports.
+      deck = deckWith(deckOf(hull.mesh, waterline, nx, nz), hull.deck),
       kept: number[] = [];
     for (let k = 0; k + 2 < indices.length; k += 3) {
       const a = 3 * indices[k]!,
@@ -2072,6 +2078,18 @@ export class HullSolver implements Solver<HullParams> {
     found = { deck, wet: { vertices: v, indices: Uint32Array.from(kept) } };
     this.decks.set(hull, found);
     return found;
+  }
+
+  /** Whether a liquid solver owns the on-deck load of the hull on `row` (the `deckClaims` port). */
+  private deckClaimed(context: StepContext, row: number): boolean {
+    const claims = context.inputs.get(DECK_CLAIMS_FIELD.name);
+    if (!claims) return false;
+    const owned = new Float64Array(
+      claims.region.memory?.buffer ?? this.host!.memory.buffer,
+      claims.region.byteOffset,
+      claims.region.byteLength / 8,
+    );
+    return owned[row] === 1;
   }
 
   /**
@@ -2096,10 +2114,11 @@ export class HullSolver implements Solver<HullParams> {
       [nx, nz] = this.deckCells,
       cells = nx * nz,
       index = this.hulls.indexOf(hull),
-      words = 3 * cells + 4,
+      words = 3 * cells + DECK_LAST,
       memory = this.host!.memory.buffer,
       water = new Float64Array(memory, this.deckWater!.byteOffset + index * words * 8, 3 * cells),
-      last = new Float64Array(memory, this.deckWater!.byteOffset + (index * words + 3 * cells) * 8, 4),
+      // A flag, the velocity and spin a step ago, and the hull's loads then besides its weight (heldDeckLoad).
+      last = new Float64Array(memory, this.deckWater!.byteOffset + (index * words + 3 * cells) * 8, DECK_LAST),
       q = pose.rotation,
       conjugate = [-q[0], -q[1], -q[2], q[3]] as const,
       v: Vec3 = [bodies[at + 10]!, bodies[at + 11]!, bodies[at + 12]!],
@@ -2129,7 +2148,10 @@ export class HullSolver implements Solver<HullParams> {
       },
       came: number[] = [];
     stepDeck(deck, water, gravity, outside, dt, came);
-    last.set([1, v[0], v[1], v[2]]);
+    const had = last[0] === 1,
+      alpha: Vec3 = had ? [(spin[0] - last[4]!) / dt, (spin[1] - last[5]!) / dt, (spin[2] - last[6]!) / dt] : [0, 0, 0],
+      lastLoads = Array.from(last.subarray(7, 13));
+    last.set([1, v[0], v[1], v[2], spin[0], spin[1], spin[2]]);
     // The inflow records: each edge face that took water in, as a segment across the face.
     const records = new Float64Array(memory, this.inflow!.byteOffset, this.inflow!.byteLength / 8),
       room = (records.length - 1) / DECK_INFLOW_WORDS;
@@ -2158,17 +2180,10 @@ export class HullSolver implements Solver<HullParams> {
       records[0]! += 1;
     }
     // The deck's load, unless a liquid solver owns it.
-    const claims = context.inputs.get(DECK_CLAIMS_FIELD.name);
-    if (claims) {
-      const owned = new Float64Array(
-        claims.region.memory?.buffer ?? memory,
-        claims.region.byteOffset,
-        claims.region.byteLength / 8,
-      );
-      if (owned[hull.row] === 1) return;
-    }
-    const G = -gravity[1];
-    if (!(G > 0)) return;
+    if (this.deckClaimed(context, hull.row)) return;
+    const G = -gravity[1],
+      inverseMass = bodies[at + 16]!;
+    if (!(G > 0) && !(inverseMass > 0)) return;
     const local = rotate(conjugate, [
         centre[0] - pose.position[0],
         centre[1] - pose.position[1],
@@ -2176,28 +2191,55 @@ export class HullSolver implements Solver<HullParams> {
       ]),
       density = sea.density ?? SEA_WATER,
       area = deck.dx * deck.dz,
-      body = [0, 0, 0, 0, 0, 0];
+      masses: number[] = [],
+      arms: number[] = [];
     for (let j = 0; j < nz; j++)
       for (let i = 0; i < nx; i++) {
         const c = j * nx + i,
           h = water[c]!;
         if (!(h > 0)) continue;
-        const f = -density * G * h * area,
-          rx = deck.x0 + (i + 0.5) * deck.dx - local[0],
-          ry = deck.height[c]! - local[1],
-          rz = deck.z0 + (j + 0.5) * deck.dz - local[2];
-        body[1]! += f;
-        // r x (0, f, 0).
-        body[3]! += -rz * f;
-        body[5]! += rx * f;
-        void ry;
+        masses.push(density * h * area);
+        arms.push(
+          ...rotate(q, [
+            deck.x0 + (i + 0.5) * deck.dx - local[0],
+            deck.height[c]! - local[1],
+            deck.z0 + (j + 0.5) * deck.dz - local[2],
+          ]),
+        );
       }
-    const force = rotate(q, [body[0]!, body[1]!, body[2]!]),
-      moment = rotate(q, [body[3]!, body[4]!, body[5]!]);
+    // The hull's loads so far this step, and the rest seen in its last step's motion: M a less what this solver held then.
+    const mass = inverseMass > 0 ? 1 / inverseMass : Infinity,
+      inertia = invertSymmetric([
+        bodies[at + 17]!,
+        bodies[at + 18]!,
+        bodies[at + 19]!,
+        bodies[at + 20]!,
+        bodies[at + 21]!,
+        bodies[at + 22]!,
+      ]),
+      own = [...loads.force, ...loads.torque],
+      others = [...own];
+    if (had && mass < Infinity)
+      for (let k = 0; k < 3; k++) {
+        let t = 0;
+        for (let l = 0; l < 3; l++) t += inertia[3 * k + l]! * alpha[l]!;
+        others[k]! += mass * a[k]! - lastLoads[k]! - mass * g[k]!;
+        others[k + 3]! += t - lastLoads[k + 3]!;
+      }
+    const held = heldDeckLoad({
+      mass,
+      inertia,
+      normal: rotate(q, [0, 1, 0]),
+      gravity: g,
+      masses,
+      arms,
+      others,
+    });
     for (let k = 0; k < 3; k++) {
-      loads.force[k]! += force[k]!;
-      loads.torque[k]! += moment[k]!;
+      loads.force[k]! += held[k]!;
+      loads.torque[k]! += held[k + 3]!;
     }
+    for (let k = 0; k < 6; k++) last[7 + k] = own[k]! + held[k]!;
   }
 
   /**
@@ -2919,8 +2961,8 @@ export class HullSolver implements Solver<HullParams> {
     if (!geometry) return undefined;
     const { deck } = geometry;
     const cells = deck.nx * deck.nz;
-    const start = this.deckWater.byteOffset + index * (3 * cells + 4) * Float64Array.BYTES_PER_ELEMENT;
-    const words = new Float64Array(this.host.memory.buffer, start, 3 * cells + 4);
+    const start = this.deckWater.byteOffset + index * (3 * cells + DECK_LAST) * Float64Array.BYTES_PER_ELEMENT;
+    const words = new Float64Array(this.host.memory.buffer, start, 3 * cells + DECK_LAST);
     if (words[3 * cells] !== 1) return undefined;
     return { ...deck, height: deck.height.slice(), depth: words.slice(0, cells) };
   }

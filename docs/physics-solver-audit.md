@@ -52,6 +52,10 @@ them; the rest is a record of what a stronger solver would need.
 
 ### SEA-11 four-point pass
 
+- J1 deck water (2026-11-30, Fitzgerald film lane). Hatch coamings, a bulwark and freeing ports in the deck
+  (`deckWith`, `hull.deck`); the deck load held with the hull's motion (`heldDeckLoad`), which ends the added-mass
+  runaway of a diving or deep deck. Evidence: `packages/physics/tests/deck-structures.test.js` (Ritter front, coaming,
+  ledger, weir drain, runaways, seek). Not yet against a measured green-water event.
 - Point 5 (debcbf19fd). `packages/physics/tests/coupling/seakeeping-accepted.test.js` refuses an open
   mesh, invalid density and oversized dimensions with fixes. A native table must match the hull mesh,
   sea density and station count, and its inputs are copied. The tapered deck test checks the receiving
