@@ -90,50 +90,25 @@ impl Shape {
         if self.kind == 3.0 {
             return self.hull_contact(position, local, velocity, mass, skin, faces);
         }
+        if self.kind == 1.0 {
+            // The box's faces in a hull loader's order, so a box and the hull of its corners agree to the bit.
+            let box_faces: [Face; 6] = core::array::from_fn(|k| {
+                let mut normal = ZERO;
+                normal[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 };
+                Face { normal, offset: self.half[k / 2] }
+            });
+            return self.faces_contact(position, local, velocity, mass, skin, &box_faces);
+        }
         let (distance, normal) = self.distance(local);
         if distance.is_nan() {
             return None;
         }
         if distance > 0.0 {
-            let (distance, normal) = if self.kind == 1.0 {
-                // The box's faces in a hull loader's order, so a box and the hull of its corners agree to the bit.
-                let box_faces: [Face; 6] = core::array::from_fn(|k| {
-                    let mut normal = ZERO;
-                    normal[k / 2] = if k % 2 == 0 { 1.0 } else { -1.0 };
-                    Face { normal, offset: self.half[k / 2] }
-                });
-                nearest_outside(local, &box_faces, skin)?
-            } else {
-                (distance, normal)
-            };
             return self.outside(position, velocity, mass, skin, distance, normal);
         }
         let arm = sub(position, self.pivot);
         let surface = add(self.velocity, cross(self.spin, arm));
-        let mut relative = sub(velocity, surface);
-        let mut touched = false;
-        for axis in 0..3 {
-            let (local_normal, held) = if self.kind == 1.0 {
-                let held = inner_share(local[axis].abs() - self.half[axis], distance, skin);
-                if !(held > 0.0) {
-                    continue;
-                }
-                let mut n = ZERO;
-                n[axis] = if local[axis] < 0.0 { -1.0 } else { 1.0 };
-                (n, held)
-            } else if axis == 0 {
-                (normal, 1.0)
-            } else {
-                break;
-            };
-            if let Some(next) = self.hold(relative, apply(self.axes, local_normal), held) {
-                relative = next;
-                touched = true;
-            }
-        }
-        if !touched {
-            return None;
-        }
+        let relative = self.hold(sub(velocity, surface), apply(self.axes, normal), 1.0)?;
         let next = add(surface, relative);
         Some((next, scale(sub(velocity, next), mass)))
     }
@@ -173,24 +148,40 @@ impl Shape {
         })
     }
 
-    /// The box rule on a convex hull's faces: inside, the nearest face holds the node, and every other face holds it by
-    /// its `inner_share` when the node lies on that face's side of the hull centre (n . p > 0), as a box node by an
-    /// edge is held by both faces it is near and never by the opposite one; outside, the hull holds the node as a
-    /// box does, by its nearest surface point. Faces run in their stored order, which the loader sorts by the normal's
-    /// main axis, so a hull of a box's eight corners projects exactly as the box does.
+    /// The box rule on a convex hull's faces (`faces_contact`). Faces run in their stored order, which the loader sorts
+    /// by the normal's main axis, so a hull of a box's eight corners projects exactly as the box does.
     fn hull_contact(&self, position: V, local: V, velocity: V, mass: f64, skin: f64, faces: &[Face]) -> Option<(V, V)> {
-        // Every point of the hull lies within its bounding radius, so a node within a skin of it lies within both.
-        let reach = self.half[2] + skin.max(0.0);
-        if !(dot(local, local) <= reach * reach) {
-            return None;
-        }
         let first = self.half[0] as usize;
         let faces = faces.get(first..first + self.half[1] as usize)?;
+        self.faces_contact(position, local, velocity, mass, skin, faces)
+    }
+
+    /// The hold of a convex polytope {x : n_k . x <= offset_k} on a node at local point `local`, face by face: each face
+    /// holds the node by its normal share times its cover.
+    ///
+    /// The normal share is whole on the nearest face of a node inside, `inner_share` on the others, and 1 - g / skin a
+    /// gap g outside a face, so the grid's boundary sits on the real face between the nodes. A face the node lies
+    /// behind while it is outside another face holds it by its `inner_share` from that face's plane, so the share does
+    /// not step as the node crosses a plane by an edge; a face whose plane the node lies behind holds it only when the
+    /// node is on that face's side of the centre (n . p > 0), as a box node by an edge is held by both faces it is
+    /// near and never by the opposite one.
+    ///
+    /// The cover is the share of the node's cell (a spacing wide, centred on the node) that lies over the face across
+    /// each of its edges (`cover` of the node's distance inside the neighbouring plane, measured in the face): the
+    /// share of the node's material that the face bears on. A node on a footing's edge line takes half its material
+    /// from the clay beside the footing, which heaves up past the face. Holding it whole pinned that clay to the
+    /// footing: the edge column bore about twice its share, more as the push and the clay's shear stiffness grew, and
+    /// the bearing depended on whether the edge fell on a node line or between two (KB-EARTH01-FOOTING). Contact on the
+    /// grid acts on the material a body meets, not on every node its surface reaches (Bardenhagen, Brackbill and
+    /// Sulsky 2000; Nairn, Bardenhagen and Smith 2018), and a boundary that cuts the grid's cells is weighted by the
+    /// part of each cell on its side (the implicit boundary method of Cortis et al. 2018; Bing et al. 2019).
+    fn faces_contact(&self, position: V, local: V, velocity: V, mass: f64, skin: f64, faces: &[Face]) -> Option<(V, V)> {
         let mut nearest = 0;
         let mut distance = f64::NEG_INFINITY;
         for (k, face) in faces.iter().enumerate() {
             let gap = dot(face.normal, local) - face.offset;
-            if gap.is_nan() || (gap > 0.0 && !(gap < skin)) {
+            // A node a spacing out from a face is free of it and lies beyond its neighbours' cover.
+            if gap.is_nan() || !(gap < skin) {
                 return None;
             }
             if gap > distance {
@@ -201,24 +192,37 @@ impl Shape {
         if faces.is_empty() {
             return None;
         }
-        if distance > 0.0 {
-            let (distance, normal) = nearest_outside(local, faces, skin)?;
-            return self.outside(position, velocity, mass, skin, distance, normal);
-        }
+        let depth = distance.min(0.0);
         let arm = sub(position, self.pivot);
         let surface = add(self.velocity, cross(self.spin, arm));
         let mut relative = sub(velocity, surface);
         let mut touched = false;
         for (k, face) in faces.iter().enumerate() {
-            let held = if k == nearest {
+            let gap = dot(face.normal, local) - face.offset;
+            let mut held = if gap > 0.0 {
+                1.0 - gap / skin
+            } else if k == nearest {
                 1.0
+            } else if dot(face.normal, local) > 0.0 {
+                inner_share(gap, depth, skin)
             } else {
-                let held = inner_share(dot(face.normal, local) - face.offset, distance, skin);
-                if !(held > 0.0) || !(dot(face.normal, local) > 0.0) {
-                    continue;
-                }
-                held
+                continue;
             };
+            // The node's foot on the face's plane, and its distance inside each neighbouring plane, measured in the face.
+            let foot = sub(local, scale(face.normal, gap));
+            for (j, edge) in faces.iter().enumerate() {
+                let c = dot(edge.normal, face.normal);
+                let sine_squared = 1.0 - c * c;
+                if !(held > 0.0) {
+                    break;
+                }
+                if j != k && sine_squared > 1e-12 {
+                    held *= cover((edge.offset - dot(edge.normal, foot)) / sqrt(sine_squared), skin);
+                }
+            }
+            if !(held > 0.0) {
+                continue;
+            }
             if let Some(next) = self.hold(relative, apply(self.axes, face.normal), held) {
                 relative = next;
                 touched = true;
@@ -232,12 +236,6 @@ impl Shape {
     }
 }
 
-/// The distance from a point outside a convex polytope {x : n_k . x <= offset_k} to it, and the outward unit normal
-/// from its nearest point, when that distance is below `skin`. The nearest point is the projection onto the face
-/// planes of its active set, which in three dimensions is one face, two (an edge line) or three (a vertex): of those
-/// projections that lie in the polytope, the closest is the nearest point (the Karush-Kuhn-Tucker conditions of the
-/// projection; Boyd and Vandenberghe 2004, "Convex Optimization", section 8.1). An active face's plane passes within
-/// the distance of the point, so only faces whose gap exceeds -skin can be active, which keeps the search local.
 /// The share by which a face holds a node inside the body, `gap` below its plane where the nearest face's is
 /// `distance`: whole on the nearest face, falling to nothing a `skin` deeper, as a node outside is held. A node by an
 /// edge is held by both faces and cannot slip past the one it pushes on along the other; one deep along a side face
@@ -246,63 +244,19 @@ fn inner_share(gap: f64, distance: f64, skin: f64) -> f64 {
     if gap >= distance { 1.0 } else { 1.0 - (distance - gap) / skin }
 }
 
-pub(crate) fn nearest_outside(p: V, faces: &[Face], skin: f64) -> Option<(f64, V)> {
-    let gap = |face: &Face, x: V| dot(face.normal, x) - face.offset;
-    let near = |face: &Face| gap(face, p) > -skin;
-    // A projection lies in the polytope up to the rounding of a plane test at this scale.
-    let tolerance = 1e-9 * skin;
-    let inside = |x: V| faces.iter().all(|face| !(gap(face, x) > tolerance));
-    let mut best = f64::INFINITY;
-    let mut point = p;
-    let mut consider = |x: V| {
-        let d = sub(p, x);
-        let squared = dot(d, d);
-        if squared < best && inside(x) {
-            best = squared;
-            point = x;
-        }
-    };
-    for (i, a) in faces.iter().enumerate() {
-        if !near(a) {
-            continue;
-        }
-        let ga = gap(a, p);
-        consider(sub(p, scale(a.normal, ga)));
-        for (j, b) in faces.iter().enumerate().skip(i + 1) {
-            if !near(b) {
-                continue;
-            }
-            let c = dot(a.normal, b.normal);
-            let determinant = 1.0 - c * c;
-            if !(determinant > 1e-12) {
-                continue;
-            }
-            let gb = gap(b, p);
-            let s = (ga - c * gb) / determinant;
-            let t = (gb - c * ga) / determinant;
-            consider(sub(p, add(scale(a.normal, s), scale(b.normal, t))));
-            for e in faces.iter().skip(j + 1) {
-                if !near(e) {
-                    continue;
-                }
-                let bc = cross(b.normal, e.normal);
-                let volume = dot(a.normal, bc);
-                if !(volume.abs() > 1e-12) {
-                    continue;
-                }
-                let x = add(
-                    add(scale(bc, a.offset), scale(cross(e.normal, a.normal), b.offset)),
-                    scale(cross(a.normal, b.normal), e.offset),
-                );
-                consider(scale(x, 1.0 / volume));
-            }
-        }
+/// The share of a node's cell, a `skin` (one spacing) wide and centred on the node, that lies on the inner side of a
+/// line `inside` metres from the node, negative when the node is beyond it: 0 from half a spacing out, 1/2 on the
+/// line, 1 from half a spacing in. The node's quadratic B-spline would reach 1.5 spacings out and hold a sixth of a
+/// node half a spacing beyond a footing's edge, which pinned the heaving clay there: the bearing at B / 15, where the
+/// edge falls between node lines, rose from 5.11 to 5.20 (KB-EARTH01-FOOTING).
+pub(crate) fn cover(inside: f64, skin: f64) -> f64 {
+    if !(inside < 0.5 * skin) {
+        return 1.0;
     }
-    let distance = sqrt(best);
-    if !(distance > 0.0 && distance < skin) {
-        return None;
+    if !(inside > -0.5 * skin) {
+        return 0.0;
     }
-    Some((distance, scale(sub(p, point), 1.0 / distance)))
+    0.5 + inside / skin
 }
 
 pub(crate) fn cross(a: V, b: V) -> V {
@@ -374,6 +328,43 @@ mod tests {
     }
 
     #[test]
+    fn the_cover_is_the_share_of_the_node_cell_inside_a_line() {
+        let skin = 0.1;
+        for (inside, share) in [(-0.2, 0.0), (-0.05, 0.0), (-0.025, 0.25), (0.0, 0.5), (0.025, 0.75), (0.05, 1.0)] {
+            assert!((cover(inside, skin) - share).abs() < 1e-15, "{inside}: {}", cover(inside, skin));
+        }
+        // With no skin it is a step: whole inside, nothing outside.
+        assert_eq!((cover(0.01, 0.0), cover(-0.01, 0.0)), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_node_on_a_footing_edge_line_is_held_by_half() {
+        // KB-EARTH01-FOOTING: a node on the edge line of a footing's face takes half its material from the clay beside
+        // the footing, which heaves up past the face. Holding it whole pinned that clay to the footing: the edge column
+        // bore about twice its share of the bearing, and more as the push and the clay's stiffness grew.
+        let body = Shape {
+            velocity: [0.0, -1.0, 0.0],
+            spin: ZERO,
+            friction: 0.0,
+            ..shape(1.0, [0.5, 0.5, 1.0])
+        };
+        let skin = 0.1;
+        let rising = [0.0, 1.0, 0.0];
+        // On the face, on its edge line: half the approach (relative speed 2) goes.
+        let (next, _) = body.contact([0.5, -0.5, 0.0], rising, 1.0, skin, &[]).unwrap();
+        assert!((next[1] - 0.0).abs() < 1e-15, "{next:?}");
+        // A quarter spacing beside it, a quarter; half a spacing beside it, the face no longer bears on the node.
+        let (next, _) = body.contact([0.525, -0.5, 0.0], rising, 1.0, skin, &[]).unwrap();
+        assert!((next[1] - (1.0 - 2.0 * 0.25)).abs() < 1e-12, "{next:?}");
+        assert!(body.contact([0.55, -0.5, 0.0], rising, 1.0, skin, &[]).is_none());
+        // A quarter spacing in from the edge, three quarters; half a spacing in, the whole approach.
+        let (next, _) = body.contact([0.475, -0.5, 0.0], rising, 1.0, skin, &[]).unwrap();
+        assert!((next[1] - (1.0 - 2.0 * 0.75)).abs() < 1e-12, "{next:?}");
+        let (next, _) = body.contact([0.45, -0.5, 0.0], rising, 1.0, skin, &[]).unwrap();
+        assert!((next[1] - -1.0).abs() < 1e-15, "{next:?}");
+    }
+
+    #[test]
     fn the_hold_falls_smoothly_over_a_spacing_outside_the_face_and_round_the_edge() {
         // KB-EARTH01-FOOTING: only nodes inside a body were held, so the grid's boundary sat on the next node row
         // inside it and a footing's bearing jumped with where its face and edges fell on the grid.
@@ -399,9 +390,12 @@ mod tests {
         for i in 0..3 {
             assert!((below[i] - beside[i]).abs() < 1e-6, "{below:?} {beside:?}");
         }
-        // Inside, a face the node lies a quarter spacing deeper below than the nearest one holds it by three quarters.
+        // Inside, a face the node lies a quarter spacing deeper below than the nearest one holds it by three quarters,
+        // times its cover: the bottom by 3/4 more, the node lying a quarter spacing in from the side's plane; the side
+        // face holds it whole, the node lying half a spacing above the bottom's plane.
         let (next, _) = body.contact([0.475, -0.45, 0.0], [-1.0, 1.0, 0.0], 1.0, skin, &[]).unwrap();
-        assert!((next[0] - 0.0).abs() < 1e-12 && (next[1] - (1.0 - 0.75 * 2.0)).abs() < 1e-12, "{next:?}");
+        assert!((next[0] - 0.0).abs() < 1e-12, "{next:?}");
+        assert!((next[1] - (-1.0 + 2.0 * (1.0 - 0.75 * 0.75))).abs() < 1e-12, "{next:?}");
     }
 
     fn box_faces(half: V) -> [Face; 6] {

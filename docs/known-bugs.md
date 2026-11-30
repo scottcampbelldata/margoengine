@@ -282,7 +282,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** packages/headless/tests/video.test.js "chunks an encoder stamps late are timed from the first key
   frame, which went in at 0".
 
-### Open 2026-11-30: the clay strip footing does not converge to Nc = 2 + pi under grid refinement (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
+### Open 2026-11-30: the clay strip footing converges to Nc = 2 + pi at E = 300 su but cannot be refined at E = 1000 su (KB-EARTH01-FOOTING, physics/granular-mpm, EARTH-01)
 
 - **Repro:** `node packages/physics/scripts/measure-granular-footing.mjs <h> 16 apic <E/su> <poisson> <from> <to>`
   (a 1 m footing, 0.3 m of plane strain, a 1 m layer on a rough base, walls at 1.6 m; mean pressure over the push
@@ -304,16 +304,33 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   Also fixed: `mpm_grid` built slices from null pointers at length 0 (undefined behaviour the kernel's debug test hit).
 - **Not the cause:** the push being short of the plateau (the coordinator's suspect 0). On the old smooth box the
   E = 100 su curve is flat at 4.6 from 0.1 m to 0.5 m of push, so the low reading was a plateau, set by the base.
-- **Still open:** the plateau still rises with the clay's shear stiffness at a given grid, not with its bulk modulus:
-  h = 0.1, rough base, 5.1, 5.37 and 5.64 at E = 100, 300 and 1000 su, alike at Poisson 0.3 and 0.45. At E = 100 su
-  the test window (0.05 to 0.08 m) reads 5.139, 5.113 and 5.402 at h = 0.1, 0.0667 and 0.05 (before the fixes on this
-  geometry 5.199, 5.262, 5.496), and where a plateau forms it is 5.36 (h = 0.0667) and 5.36 to 5.45 (h = 0.05), with a
-  rise of up to 13% as the footing face nears the next node row at h = 0.1. The test keeps its 10% bar; nothing was
-  loosened. E = 300 su, Poisson 0.3: a shoulder at 5.1 then 5.38 (h = 0.0667), and 5.55 (h = 0.05), so the excess
-  does not shrink with h. In every curve the rise starts once the footing's face has moved about one spacing, past the
-  first node row under the starting surface, and the reading settles 5 to 13% higher after it. Next: the hold of nodes
-  that the moving face passes, at the footing's corners (the inner share of the side faces, an O(h) corner leak), with
-  a footing whose face starts between rows as a check.
+- **Fixed, round 3 (the shear-stiffness rise):** a grid node on the footing's edge line was held whole, though half
+  its material is the clay beside the footing, which heaves up past the face; that pinned the heave, and the pinned
+  share grew with the push and with E. A per-column impulse count at h = 0.1, E = 300 su showed the edge column
+  carrying 0.40 of the corner's load against an ideal 0.257 (up to 2.2 times near a row crossing), while the central
+  columns read 5.16. A face now holds a node by its normal share times the share of the node's cell (a linear hat one
+  spacing wide) over the face, measured in the face across each neighbouring face's plane, so an edge node is held by
+  half (the cell-share boundary of Bardenhagen, Brackbill and Sulsky 2000 CMAME 187; Nairn, Bardenhagen and Smith 2018
+  Comput Part Mech 5; the implicit boundary of Cortis et al. 2018 IJNME 113 and Bing et al. 2019 Comput Struct 212).
+  A B-spline cell share was tried first and rejected: it held heave half a spacing past the edge (h = 0.0667 read
+  5.20). Nc at E = 300 su, Poisson 0.3, push 0.025 to 0.045 m:
+
+  | h | before | after |
+  | --- | --- | --- |
+  | 0.1 | 5.39 | 5.03 |
+  | 0.0667 | 5.11 | 5.11 |
+  | 0.05 | 5.22 to 5.32 | 5.07 |
+
+  E dependence at h = 0.1: 4.78, 5.03 and 5.31 at E = 100, 300 and 1000 su (5.36 before at 1000). The test at
+  E = 100 su (window 0.05 to 0.08 m, 10% bar unchanged) reads 4.784, still short of collapse. Regression: the
+  refinement test in `tests/coupling/granular-clay.test.js` (B/10 and B/15 within 3%, the finer closer) and the
+  kernel tests on edge nodes in `granular-mpm-kernel/src/body.rs`. Not the cause: points trapped inside the box
+  (projecting them out changed nothing).
+- **Still open:** (1) E = 1000 su reads 5.31 (+3.3%) at h = 0.1 and cannot be refined: the elastic CFL bound refuses
+  h < 0.1 at the highest rate level (7). (2) The reading steps up each time the face crosses a node row (about +0.45
+  at h = 0.1, +0.25 at h = 0.05), an O(h) staircase on top of a rise with push (about 5.47 at 0.1 m for both h) that
+  matches the depth factor of an embedded footing with heave (dc = 1 + 0.27 sqrt(D / B), Salgado et al. 2004
+  Geotechnique 54(5)), so it is physics, not the contact.
 
 ### Open 2026-11-30: no green water on a ship's deck (KB-WATER-GREENWATER1, water/ships, Fitzgerald film gap 3)
 

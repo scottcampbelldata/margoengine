@@ -13908,7 +13908,10 @@ script](scripts/measure-granular-bow-impact.mjs).
 `shape: 'hull'` takes `points` (x, y, z after x, y, z, in the shape's frame) and contacts through their convex hull:
 the nearest face always holds a node, and every other face within one grid spacing of it holds it too when the node
 lies on that face's side of the hull centre, which is the box rule on any convex shape, so a hull of a box's corners
-gives the box's bits. A concave part is a convex set: several hull contacts on one body. `convexSlices(positions,
+gives the box's bits. Each face's hold is also scaled by the share of the node's cell (one spacing wide, centred on
+the node) that lies over that face, measured in the face across each neighbouring face's plane: a node on a footing's
+edge line is held by half, since the other half of its material is the clay beside the footing (the cell-share
+boundary of Bardenhagen, Brackbill and Sulsky 2000 and Bing et al. 2019). A concave part is a convex set: several hull contacts on one body. `convexSlices(positions,
 indices, count, axis)` cuts a triangle mesh (a ship's collision or render mesh) into slabs along an axis whose hulls
 meet on the cuts; `hullPlanes(points)` returns a hull's face planes, centre and radius.
 

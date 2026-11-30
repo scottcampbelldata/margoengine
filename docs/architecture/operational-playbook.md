@@ -5545,8 +5545,12 @@ held-out glass-bead collapse still needs a converged pile-height comparison.
 Its undrained clay averages each step's volume change over the grid (incremental F-bar
 with the grid transfer, against volumetric locking), and its bodies hold the nodes within
 a spacing outside their faces. A kernel test checks the average against an independent sum
-and the strip footing reads 2 + pi within 10% at B/10 on a rough base. Convergence under
-refinement is still open (KB-EARTH01-FOOTING): the plateau rises with shear stiffness.
+and the strip footing reads 2 + pi within 10% at B/10 on a rough base. A body's face holds a
+node by the share of the node's cell over the face, so a node on a footing's edge line is held
+by half, not whole (KB-EARTH01-FOOTING). Evidence: at E = 300 su, just past collapse, B/10
+reads 5.03 and B/15 5.11 against 5.142 (before, 5.39 and 5.11), checked by a refinement test
+on four threads. Still missing: refinement at E = 1000 su, which the elastic CFL bound stops
+past the highest rate level, and a staircase of about 0.45 su (B/10) as the face crosses node rows.
 
 The optional SOFT-03 strand solver runs its rod and follow-the-leader constraints in a
 Rust SIMD module that imports the world's memory. Centreline and material-frame rows use
