@@ -118,6 +118,8 @@ test('the part 3 scripts end by their event loop with the code they set', (t) =>
     ['scripts/check-dev-servers.mjs', ['--run=0', '--list'], '--run=0', 0],
     ['tools/library-index.mjs', [], 'undefined', 2],
     ['scripts/mutation.mjs', ['--run=2'], '--run=2', 1],
+    // KB-OWN-EXIT3: the usage line of the Direct3D 11 compile timer (no output folder) opens no browser.
+    ['packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs', ['--run=3'], '--run=3', 2],
   ];
   for (const [script, args, verb, code] of runs) {
     const ran = spawnSync(process.execPath, [join(root, script), ...args], {

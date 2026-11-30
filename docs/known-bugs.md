@@ -2795,11 +2795,15 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   check scripts end by their event loop") fails with it.
 - **Cause:** 646cdcc0a4 wrote "NOT BUILT, by decision" as the row's status.
 
-### Open 2026-11-29: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
+### Fixed 2026-11-30: a compile-time script calls process.exit (KB-OWN-EXIT3, webgl2-compat; found by lane D)
 
 - **Repro:** main 85756c98c9, `node --test tests/process-exit-check.test.js`: "the repository matches
   scripts/support/exit-owed.json exactly" fails on packages/webgl2-compat/scripts/d3d11-compile-seconds.mjs.
 - **Cause:** line 19 ends a usage error with `process.exit(2)` (KB-OWN-EXIT2).
+- **Fix:** the usage error sets `process.exitCode = 2` and the script ends by its event loop; its work is in a function
+  the usage path does not call.
+- **Regression:** tests/process-exit-check.test.js (the owed-list case, and the usage run in "the part 3 scripts end by
+  their event loop with the code they set").
 ### Open 2026-11-29: the weather settings check expects a fog colour the drive no longer sets (KB-WEATHER-SETTINGSFOG1, weather; found by KB5076)
 
 - **Repro:** `node packages/weather/tests/settings-check.mjs` on Edge and native Firefox 161: "a black day tints the
