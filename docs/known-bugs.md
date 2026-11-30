@@ -3097,19 +3097,55 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   M. J.-Y. Chiang, B. Bitterli, C. Tappan and B. Burley, "A Practical and Controllable Hair and Fur Model for
   Production Path Tracing", Computer Graphics Forum 35(2), 2016.
 
-### Open 2026-11-30: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, no owner yet)
+### Closed 2026-11-30 by trace: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, physics lane P)
 
+- **Owner:** physics lane P (DYN-01, Claude (laptop) claim), taken 2026-11-30 as it comes from lane P's recenter work
+  (f8a127c4cc) and `recenter` is the documented remedy for KB-PHYS-JOINTDRIFT1's far case.
 - **Repro:** `packages/physics/tests/locality.test.js` geometry (boxes A and B on a floor, A pushed in one run and not in
   the other, B never touched), both runs with `recenter: true`, 60 steps: the run where A is not pushed shifts the zero by
   [16, 0, 0] at step 53, the pushed run never shifts, and B ends at x 19.704694747924805 in one and 19.70469641685486 in
   the other (1.67e-6 m apart; z differs by 1.04e-7 after 90 steps). With `recenter` off the pairs are bit equal.
-- **Cause:** the kernel has one world zero. A recentre reads the awake bodies' box (A's sleep changes it), and a shift moves
-  every body into another float32 binade, where its later steps round on another grid. The shift is exact; the integration
-  after it is not the same bits (KB-PHYS-POSEROUND1, "Recenter and locality"). No single-zero design keeps the rule.
-- **Fix direction:** a zero per island, chosen from that island's own state (sector frames, Kaufmann et al., GRAPP 2021),
-  which needs seams, re-expressing an island in the other's frame when two meet, and every narrow phase, joint and broad
-  phase reading two frames; or the 64-bit build (rapier-parity B-02), which has no shift at all. Until then `recenter` stays
-  opt-in and `locality.test.js` passes with it off. Filing only: no owner has taken it.
+  Reproduced on c512835c89.
+- **Trace (c512835c89, word by word, 90 steps, probes in the lane's `.lane/iz-trace`):** four runs, R+ pushed and R- still
+  with `recenter: true`, H+ pushed with `recenter` off and the zero moved by hand by [16, 0, 0] before step 54 (R-'s
+  history), O- still with `recenter` off (R+'s history: none). At step 53 A sleeps in R- and is awake in R+, so R-'s awake
+  box is B alone (middle x 19.7 > 16) and its zero moves before step 54. R+ against R-: first different word at step 54,
+  B's `positionX` (frame x 19.70489501953125 in R+, 3.7048988342285156 in R-, scene 19.704898834228516); B's speeds are
+  equal at steps 54 and 55 and first differ at 56 (vx -1.0055e-4 against -1.0123e-4), when the contact with the floor
+  reads the moved pose. H+ against R-, and R+ against O-: B's pose, rotation and speeds bit equal at every one of the 90
+  steps. So nothing else carries A to B: the shift itself is exact, pair order, islands, sleep and warm starts are left as
+  they were (origin.rs), and the whole coupling is the zero's history, which the recentre rule reads from A's sleep. The
+  kernel twin gives the same: `kernel/tests/origin.rs` builds the pair in Rust, the rule's histories are [(53, 16)] still
+  and none pushed, B's 16 words first differ at step 54 under the rule and are equal at all 90 steps under either history.
+- **Cause:** the kernel has one world zero, and after a shift a body's later steps round on the grid of the binade its
+  frame word now sits in (B's x from [16, 32), last place 2^-19, to [2, 4), last place 2^-22): fl(fl(x - 16) + d) + 16 is
+  not fl(x + d) for a move d under half a last place of x. That finer grid is the precision a floating origin exists to
+  give (Thorne 2005). A recentre must read some part of the scene to follow it, and any island it reads can then change
+  every other island's bits through the history; a rule that reads no island's state is a fixed zero or a schedule by
+  time, which is `PhysicsOptions.origin` or `shiftOrigin` by hand, not a recentre (the case by case argument, awake box,
+  all bodies, whole box past the radius, one island awake, a grain that keeps the binade, is in KB-PHYS-POSEROUND1,
+  "Recenter and locality").
+- **Closed by trace, no kernel change:** the coupling is required by one zero that follows the scene. `recenter: true`
+  stays exact and repeatable for a given scene (same scene, same bits, through snapshot and threads) and opt-in; the
+  locality rule holds under any one zero history, the guard below. Keeping locality with a following zero needs a frame
+  per body or island chosen from its own state, as the sectors of Kaufmann et al. (2021): each object is stored against
+  the centre of the grid cell its centre lies in, each sector stepped by its own instance, and objects in two sectors
+  meeting only through clones, never re-expressed in a shared frame. In this kernel that is a new frame per body row read
+  by every narrow phase, joint, coupling, CCD piece, query and the broad phase's lists, a new capability and not a fix of
+  `recenter`; or the 64-bit build (rapier-parity B-02), which needs no shift. Recorded in `docs/limits.md` (floating
+  origin row) as an accepted difference of `recenter`.
+- **Guard:** `kernel/tests/origin.rs` `a_box_keeps_its_bits_when_a_box_it_never_touches_moves_under_the_same_zero_history`
+  (the rule's two histories differ and under each one B's pose, speed and centre words match at every step); fails if any
+  other path from A to B appears with the zero moved.
+- **Side finding, fixed in the same push:** `Physics.shiftOrigin`'s doc comment and the README said the shift returns how
+  many words rounded; it returns the Physics, and `physics.kernel.shiftOrigin` returns the count. Both now say so.
+- **Sources:** C. G. Thorne, "Using a Floating Origin to Improve Fidelity and Performance of Large, Distributed Virtual
+  Worlds", 4th International Conference on Cyberworlds (CW 2005), Singapore, 2005
+  (https://researchr.org/publication/Thorne05); L. Kaufmann, F. Franzin, R. Menegais and C. Pozzer, "Accurate Real-time
+  Physics Simulation for Large Worlds", GRAPP 2021 (VISIGRAPP), pp. 135 to 142, DOI 10.5220/0010194501350142
+  (https://www.scitepress.org/Papers/2021/101945); D. Goldberg, "What Every Computer Scientist Should Know About
+  Floating-Point Arithmetic", ACM Computing Surveys 23(1), pp. 5 to 48, 1991
+  (https://docs.oracle.com/cd/E19957-01/816-2464/ncg_goldberg.html), on the grid of each binade and exact subtraction.
 
 ### Fixed 2026-11-29: Last Tram's rain at 4x MSAA drew other bits from render to render (KB-WEATHER-RAINREPEAT1, sky weather)
 
@@ -14885,7 +14921,7 @@ The low camera check isolates the original band mechanism. The original film sti
   shift at all) would keep the rule. `recenter: true` is exact and deterministic for a given scene (same scene, same
   bits, through snapshot and threads); it is just not local across islands, so opting in is right for a scene that drives
   far (a ship, a vehicle course). Scott ruled it opt-in (2026-11-30); the per-island zeros are filed as
-  KB-PHYS-ISLANDZERO1.
+  KB-PHYS-ISLANDZERO1 (traced and closed 2026-11-30: the whole coupling is the zero's history).
 - **For B-02 (the 64-bit build):** compensated summation was refused here because removing the rounding deadband let
   resting bodies' residual speeds move them, and the 210-cube pyramid slept at step 420 where it sleeps by 300. A 64-bit
   world removes the same deadband, so the same late sleep is likely to come back there: run

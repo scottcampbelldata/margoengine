@@ -860,7 +860,8 @@ near its zero steps as it would at home. Everything you touch stays in scene coo
 joints and pulley grounds, rays, casts and other queries, contact points, events and meshes. Nothing wakes, moves or fires
 but `'originshift'` (`{shift, origin}`, as `FloatingOrigin.onRebase` of `@margoengine/cameras` reports a render
 origin). A shift by a whole multiple of a power of two at least as coarse as the poses' last place (8 m is, from 1 km to 64 km
-out) is exact and returns 0 words rounded. `new Physics(engine, {origin})` starts a world there, so a far scene never steps
+out) is exact: no stored pose rounds (`physics.shiftOrigin` returns the Physics; `physics.kernel.shiftOrigin`, the same
+shift with no event, returns how many stored words rounded). `new Physics(engine, {origin})` starts a world there, so a far scene never steps
 far from its zero, and a snapshot carries the origin.
 
 ```js

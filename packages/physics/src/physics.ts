@@ -864,8 +864,9 @@ export class Physics implements EnginePlugin, BodyOwner {
    * only in 6.1e-5 m grains, and a box riding a deck there at 17 m/s slips 0.47 m a minute, against 1.6 mm with the zero
    * kept under it (KB-PHYS-POSEROUND1). Bodies, colliders, joints, queries, contact points and events stay in scene
    * coordinates, and meshes do not move; nothing wakes, sleeps or fires but `originshift`. A whole multiple of a power of two
-   * at least as coarse as the poses' last place (8 m from 1 km to 64 km out) shifts every pose exactly; the shift returns
-   * how many stored words rounded instead. Call it between steps (a `beforestep` or `afterstep` listener is fine).
+   * at least as coarse as the poses' last place (8 m from 1 km to 64 km out) shifts every pose exactly. It returns this
+   * Physics; `physics.kernel.shiftOrigin` is the same shift with no event and returns how many stored words rounded instead.
+   * Call it between steps (a `beforestep` or `afterstep` listener is fine).
    * @example physics.shiftOrigin([1024, 0, 0]); // the zero now lies 1024 m along x
    * @throws MargoError (code `unsupported`) for an offset that is not three finite numbers, or on a Physics stepped by a
    * physics world (`RigidSolver`), whose bodies' cells do not follow a shift yet.

@@ -555,3 +555,76 @@ fn every_f32_column_is_classed_for_the_shift() {
     assert_eq!(names.len(), SHIFTED.len());
     assert!(count > 300);
 }
+
+/// The locality pair of `packages/physics/tests/locality.test.js` (KB-PHYS-ISLANDZERO1): a floor, box A at the zero, pushed
+/// along x before every step or left to rest and sleep, and box B tumbling down 20 m away, never touching A. The zero moves
+/// as `recenter: true` moves it (the middle of the awake bodies' box, 16 m radius, 8 m grains) when `history` is None, or
+/// at the steps and by the offsets `history` gives. B's pose, speeds and centre words after every step, the shifts made and
+/// how far A got.
+fn apart(push: bool, steps: u32, history: Option<&[(u32, f64)]>) -> (Vec<[u32; 16]>, Vec<(u32, f64)>, f32) {
+    let mut w = World::new(4, 4).unwrap();
+    let floor = w.add_body(FIXED).unwrap();
+    w.add_collider(floor, SHAPE_BOX, [40.0, 0.5, 10.0], [0.0; 3], IDENTITY, 0.0).unwrap();
+    w.set_pose(floor, v3(0.0, -0.5, 0.0), Q::IDENTITY, false);
+    let a = w.add_body(DYNAMIC).unwrap();
+    w.add_collider(a, SHAPE_BOX, [0.3, 0.3, 0.3], [0.0; 3], IDENTITY, 1000.0).unwrap();
+    w.set_pose(a, v3(0.0, 1.0, 0.0), Q::IDENTITY, false);
+    let b = w.add_body(DYNAMIC).unwrap();
+    w.add_collider(b, SHAPE_BOX, [0.2, 0.4, 0.2], [0.0; 3], IDENTITY, 1000.0).unwrap();
+    w.set_pose(b, v3(20.0, 2.0, 0.0), Q::IDENTITY, false);
+    w.set_v(ANGULAR_X, b as usize, v3(0.0, 1.0, 2.0));
+    let (mut words, mut shifts, mut reach) = (Vec::new(), Vec::new(), 0f32);
+    for step in 0..steps {
+        if push {
+            w.wake(a);
+            let v = w.v(LINEAR_X, a as usize);
+            w.set_v(LINEAR_X, a as usize, v3(v.x + 0.25, v.y, v.z));
+        }
+        let shift = match history {
+            Some(given) => given.iter().find(|s| s.0 == step).map_or(0.0, |s| s.1),
+            None => {
+                let awake = w.header().awake as usize;
+                let (mut low, mut high) = (f32::INFINITY, f32::NEG_INFINITY);
+                for i in 0..awake {
+                    let x = w.s(POSITION_X, w.uu(AWAKE, i) as usize);
+                    low = low.min(x);
+                    high = high.max(x);
+                }
+                let middle = (low as f64 + high as f64) / 2.0;
+                if awake > 0 && middle.abs() > RADIUS { (middle / GRAIN).round() * GRAIN } else { 0.0 }
+            }
+        };
+        if shift != 0.0 {
+            // The floor's far box end moves outward and rounds once (outward); every pose shifts exactly.
+            w.shift_origin([shift, 0.0, 0.0]);
+            shifts.push((step, shift));
+        }
+        w.step(DT);
+        reach = reach.max(w.s(POSITION_X, a as usize) + w.origin()[0] as f32);
+        let mut row = [0u32; 16];
+        for (k, column) in (POSITION_X..=ROTATION_W).chain(LINEAR_X..=ANGULAR_Z).chain(CENTER_X..=CENTER_Z).enumerate() {
+            row[k] = w.s(column, b as usize).to_bits();
+        }
+        words.push(row);
+    }
+    (words, shifts, reach)
+}
+
+#[test]
+fn a_box_keeps_its_bits_when_a_box_it_never_touches_moves_under_the_same_zero_history() {
+    let steps = 90;
+    // With the zero moved by the recentre rule, the history reads A: at rest A sleeps, the awake box is B alone, its middle
+    // 19.7 m out, and the zero moves 16 m; pushed, A stays awake and pulls the middle in (KB-PHYS-ISLANDZERO1).
+    let (_, still, _) = apart(false, steps, None);
+    let (_, pushed, reach) = apart(true, steps, None);
+    assert!(reach + 0.3 < 20.0 - 0.4 - 1.0, "A reached x {reach}");
+    assert!(!still.is_empty() && still != pushed, "the recentre histories: still {still:?}, pushed {pushed:?}");
+    // The whole coupling is that history: under either one, pushing A leaves every one of B's words as it was, step by step.
+    for history in [&still, &pushed] {
+        let (rest, _, _) = apart(false, steps, Some(history));
+        let (moved, _, _) = apart(true, steps, Some(history));
+        for (step, (x, y)) in rest.iter().zip(&moved).enumerate() {
+            assert_eq!(x, y, "B after step {} under the history {history:?}", step + 1);
+        }
+    }
+}
