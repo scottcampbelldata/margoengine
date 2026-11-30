@@ -4888,6 +4888,134 @@ Dugout's merged row now reaches about 276 m against its actual 320 m, still near
 - held-out field surges against the reports' own predictions;
 - coded errors, work counts, and replay.
 
+## Pass 32, 2026-11-30 (`main` at af034a800e)
+
+REOPENED 2. SEA-15 answers most of its six-item list, but four of the eight points still fail. HYDRO-07 has its
+first verification: its tests are exact solutions only.
+
+### SEA-15 Tracers and slicks in water (`@margoengine/physics/tracers`, landed b8dc55c2ce), owner Codex: REOPENED (verification of `b8dc55c2ce`, 2026-11-30, 4 of 8)
+
+#### SEA-15 verification 2026-11-30
+
+**Checked.** The catalog row, the "SEA-15 evidence for verification" section above and its mapping of the original
+list, the limits entry "Accepted parcels and independent jet scour (SEA-15)", KB-TRACER-CRATERFLOW1, and
+`packages/physics/src/tracers.ts` with its `tracer-*` modules. Under `scripts/run-with-timeout.mjs` on a build of
+af034a800e: `tests/tracers.test.js`, `tests/coupling/tracers.test.js`, `tests/coupling/breaches.test.js`,
+`tests/coupling/swim.test.js` and `tests/coupling/tracer-random-workers.test.js`, 112 tests, 112 pass.
+
+**Passes.**
+- Point 4. Every film neighbour is coupled both ways where state feeds back: BB-7's swimmer, water and TerrainBed;
+  EF-11's breached hull, which loses the released cargo's mass.
+- Point 5. The failed-step rollback, the shared-grid mismatch refusal and the breaker sweep refusal are tested, with
+  coded errors and fix links.
+- Point 6. The parcel update samples the caller's water, bed and wind functions for each parcel, which cannot run in
+  Wasm. Its random walk is native, on 1, 2 and 4 participants, matches bit for bit, and its work is counted.
+- Point 7. Authored swimmer poses, the rebuilt EF-11 timeline and both renderer proofs are in place.
+- Measured comparisons at the state of the art:
+  - propeller dry loading: 1,105.2 kg against 1,166 ± 503 kg, the Navy model 1,422 kg;
+  - fin-gap radial flow: the published disk model's error on 75 PIV velocities;
+  - Johansen drop medians: the published model's error;
+  - the plunge entrainment volume;
+  - Wax Lake settling;
+  - the coherent wax radii;
+  - the Payne stirred-chamber dissolution;
+  - isolated ring convection;
+  - the McFarlin October biodegradation and the Fingas field evaporation, each more accurate than the published comparator.
+
+**Fails points** 1, 2, 3 and 8. Every remaining item, each for the owner as written:
+
+1. **Close KB-TRACER-CRATERFLOW1.**
+   - Symptom: a jet standing over a sand bed (a thruster or fin jet close to the bed, in the row's scope) predicts a
+     final crater deficit of 1.29 and 1.00 cm³ against the Leeds tank's 57.49 and 116.47 cm³. With the radial wall
+     flow it gives 135.42 and 173.28 cm³.
+   - Do: build the missing return current and evolving wall shear over the deepening crater.
+   - Pass: `packages/physics/scripts/sea15-jet-scour-measured.mjs` falls inside the measurement intervals, or
+     matches a published crater model's error on the same two held-out profiles (Rajaratnam's or Amin et al.'s
+     scaling), named in limits.
+   - Close the known-bugs entry.
+2. **Open-tank dissolution has no matched comparator.** The Kasitsna through-flow and volatilisation tiers give
+   3.03 µg/L at 4 h against 21.3 ± 7.6 µg/L, and 3.48 µg/L at day 12 against 0.111 ± 0.14 µg/L. Either:
+   - reach the triplicate scatter, or
+   - run a published open-water dissolution model (Payne's own tank model, or the OSCAR or ADIOS dissolution
+     module) on the same eight held-out means, and match its error;
+   - or, if neither is possible, refuse the open-tank regime with a coded error and state it in limits.
+3. **Early emulsification.** Troll uptake is 36.74 percentage points low at 1 h against 2.38 points of sample scatter.
+   - Do: fix the onset (for example the Mackay–Zagorski or Fingas stability-class onset).
+   - Pass: the early samples fall inside their scatter, or the published model's error on those samples is matched.
+4. **The Li and Delvigne–Sweeney entrainment options have only equation checks.** Each selectable tier needs its own
+   held-out measured case (point 1 asks that each tier be validated):
+   - dispersed mass from a breaking-wave tank, such as the Bedford flow-through tank already cited, or Li et al.
+     2017's wave-tank data;
+   - compared against the published model's error.
+5. **The three-dimensional tail wake.** It underpredicts both of Epps and Techet's measured C-start ring speeds, and
+   limits lists independent dimensional validation as open.
+   - Pass: match the published model's error on those rings, or reach their scatter.
+   - Or: state the regime the circular-ring model covers, and refuse or document C-start inputs outside it.
+6. **Breadth against OpenDrift (OpenOil).** Tracers have no coastline interaction: a parcel reaching the shore can
+   neither strand nor return to its previous position.
+   - Do: add stranding on a supplied land mask or shoreline, with a mass ledger and coded input checks.
+   - Test: with a real coastline case.
+7. **Point 8, after items 1 to 6.** Remove every "remains open" statement that names a missing piece from the limits
+   entry and from the evidence section, or turn it into an item above, so nothing open is left in a LANDED row.
+
+### HYDRO-07 Pipe flow, hydraulic structures and hydraulic machines (`@margoengine/physics/hydraulics`, landed 2f00385a41), owner Claude: REOPENED (verification of `2f00385a41`, 2026-11-30, 2 of 8)
+
+#### HYDRO-07 verification 2026-11-30
+
+**Checked.** The catalog row, the limits entry "Pipe flow, hydraulic structures and machines (HYDRO-07)",
+`packages/physics/src/hydraulics/` (fluid, conduits, network, ram, machines, channel) and
+`packages/physics/src/groundwater/confined.ts`, `tests/hydraulics.test.js` and `tests/groundwater-confined.test.js`:
+19 tests, 19 pass.
+
+**Validation found.**
+- Measured tables: water density, viscosity, vapour pressure and bulk modulus against Kell, Kestin et al. and
+  IAPWS-95.
+- Exact or self-consistent, everything else:
+  - Colebrook against its own fixed point; the "Moody chart" readings are the Colebrook formula;
+  - Hagen-Poiseuille, Torricelli, Bernoulli for the Venturi, Belanger and Manning closed forms;
+  - the lumped surge against its own linear oscillator;
+  - the network against bisection;
+  - the Pelton momentum theory, the ruled bellows volume and the Hele-Shaw closed forms.
+- No held-out measurement of any flow.
+
+**Passes.**
+- Point 4. No film in production uses the entry (its users are the eight web demos), so there is no film neighbour
+  to couple.
+- Point 8. The limits entry states every missing piece.
+
+**Fails points** 1, 2, 3, 5, 6 and 7. Every item:
+
+1. **Transient pipe flow.**
+   - The water hammer is a lumped line. Build the method of characteristics (Wylie and Streeter 1993) for pipes and
+     networks, with column separation and cavitation (the discrete vapour cavity model, Bergant and Simpson 1999).
+   - Keep the lumped model as the fast tier behind one option, with a documented default.
+   - The siphon models its broken column.
+2. **Measured, held-out validation for each regime the API offers**, each with its source and a bound from its
+   scatter:
+   - smooth- and rough-pipe friction against the Princeton Superpipe (McKeon et al. 2004) and Nikuradse (1933);
+   - water hammer with and without column separation against Bergant and Simpson's laboratory traces;
+   - the hydraulic ram against measured rams (Lansford and Dugan 1941);
+   - hydraulic jump sequent depths and roller lengths against measured jumps (Hager and Bremen 1989, or Hager,
+     Bremen and Kawagoshi 1990, held out from the fit the solver uses);
+   - Venturi and orifice discharge against measured coefficients;
+   - Pelton efficiency against a measured runner;
+   - the Hele-Shaw cell against an experiment.
+3. **Breadth against epanet-js / EPANET.** Add:
+   - extended-period simulation with tanks, demand patterns and simple and rule-based controls;
+   - the full valve set: PRV, PSV, FCV, TCV and GPV;
+   - pump efficiency and energy;
+   - pressure-driven demand;
+   - water quality: age, source trace and first-order decay;
+   - networks of thousands of nodes.
+   Validate against EPANET's published example networks.
+4. **Coded errors.** Every refusal throws a plain `RangeError`. Use coded errors with a help link that names the fix.
+5. **Scale.** `solveNetwork` uses a dense Cholesky step for tens of nodes.
+   - Use a sparse ordered factor (the Todini–Pilati global gradient as EPANET runs it) for large networks.
+   - Move the transient hot loop to Rust/Wasm with SIMD.
+   - Record work counts.
+6. **Direction.** Add placed events (valve and pump schedules, pipe bursts) to the extended-period and transient
+   solvers. Step them in a `PhysicsWorld`, so their state lives in world regions and seeks bit for bit.
+
 ## Catalog gaps found
 
 - **Soft bodies cut or torn into separate bodies.** SOFT-06 (landed in `a82ff99eb`) does not cover this. What exists:
