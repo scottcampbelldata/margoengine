@@ -13982,6 +13982,13 @@ exercise the same public bake as imported and procedural hulls.
     J. Phys. Oceanogr. 28, 1998, quotes them).
   - DNV-RP-C205 3.5.8.4 (cos^n) and G. Lygre and H. E. Krogstad, "Maximum entropy estimation of the directional
     distribution in ocean wave spectra", J. Phys. Oceanogr. 16, 1986 (the Poisson kernel for swell).
+  - D. E. Hasselmann, M. Dunckel and J. A. Ewing, "Directional wave spectra observed during JONSWAP 1973", J. Phys.
+    Oceanogr. 10, 1980 (https://doi.org/10.1175/1520-0485(1980)010<1264:DWSODJ>2.0.CO;2): the cos-2s s(f) and its
+    wave-age exponent. The blend toward every direction is C. J. Horvath, "Empirical directional wave spectra for
+    computer graphics", DigiPro 2015 (https://doi.org/10.1145/2791261.2791267), its "spread blend" as a share.
+  - J. Tessendorf, "Simulating Ocean Water", SIGGRAPH 2001 course notes: the Phillips spectrum A exp(-1 / (k L)^2) k^-4
+    |k^ . w^|^2 with the exp(-k^2 l^2) cut, written as E(f, theta) = P k dk/df; its PM identity and peak derived here.
+  - DNV-RP-C205 3.5.7.2 (moments of uncorrelated systems add) for `sumSpectra`.
   The moments of each are checked against closed forms derived here (Gamma integrals, the incomplete gamma tails) and
   DNV-RP-C205's published PM periods T1 = 0.7718 Tp and Tz = 0.7104 Tp.
 - The native sea (`SpectralSea.load`, `sampleMany`, the sea-surface-kernel crate, 2026-11-29, P10 point 6 piece 1,

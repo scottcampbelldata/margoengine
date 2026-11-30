@@ -368,7 +368,7 @@
     </section>
     <section id="wave-spectrum">
       <h2><a href="#wave-spectrum">@margoengine/physics/waves directional spectrum, forcing and transport</a></h2>
-      <p><strong>Cause.</strong> A grid, spectrum, depth, signed input coordinate, wind sample, clock interval, or transport sweep could not produce a finite wave update, or a spectrum family (jonswap, tma, ochiHubble, torsethaugen) got a sea out of range: a negative height, a period, shape or depth not above 0, a Torsethaugen height of 54.3 m or more, or a spread other than cos2, donelan, {s} (0 or more), {n} (above 0) or {poisson} (0 to below 1), or one narrower than the direction grid.</p>
+      <p><strong>Cause.</strong> A grid, spectrum, depth, signed input coordinate, wind sample, clock interval, or transport sweep could not produce a finite wave update, or a spectrum family (jonswap, tma, ochiHubble, torsethaugen, phillips) got a sea out of range: a negative height, a period, shape, wind or depth not above 0, a Torsethaugen height of 54.3 m or more, a blend outside 0 to 1, or a spread other than cos2, donelan, {s} (0 or more), {n} (above 0), {poisson} (0 to below 1) or {hasselmann} (0.5 to 10), or one narrower than the direction grid; or sumSpectra got no parts, a part on another grid or depth, or a negative or infinite energy.</p>
       <p><strong>Fix.</strong> Use an energetic resolved spectrum, finite local wind and bed data, and the scene cell size. Reduce extreme inputs or shorten the step when fluxes cannot be represented. Add a fresh solver to each world and use one native participant on the browser main thread.</p>
     </section>
     <section id="nonlinear-sea">

@@ -17,7 +17,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SpectralSea } from '../dist/sea.js';
-import { bandWidth, jonswap, ochiHubble, tma, torsethaugen, wavenumber } from '../dist/waves.js';
+import {
+  bandWidth,
+  groupVelocity,
+  jonswap,
+  ochiHubble,
+  phillips,
+  sumSpectra,
+  tma,
+  torsethaugen,
+  wavenumber,
+} from '../dist/waves.js';
 
 const G = 9.81;
 const EPS = 2 ** -52;
@@ -433,8 +443,10 @@ test('spectrum families: the native kernel sums them to the TypeScript bits', as
       ],
       make(fs, dirs(10, 0.1)),
     ),
-    shallow = tma({ height: 1.2, period: 8, direction: 0.5, spread: { s: 10 } }, make(fs, dirs(10, 0.1), 15), G);
-  for (const waves of [two, six, shallow])
+    shallow = tma({ height: 1.2, period: 8, direction: 0.5, spread: { s: 10 } }, make(fs, dirs(10, 0.1), 15), G),
+    wind = phillips({ wind: 11, direction: -0.3, height: 2, small: 0.05, blend: 0.2 }, make(fs, dirs(10, 0.1)), G),
+    summed = sumSpectra(make(fs, dirs(10, 0.1)), wind, two, six);
+  for (const waves of [two, six, shallow, wind, summed])
     for (const threads of [1, 2]) {
       const options = { waves, gravity: G },
         ts = new SpectralSea(options);
@@ -469,4 +481,126 @@ test('spectrum families: out-of-range seas, spreads and grids are refused with c
   kept.energy.fill(7);
   assert.throws(() => ochiHubble([{ height: 1, period: 8, shape: 1, direction: 0 }, { height: 1, period: 8, shape: -1, direction: 0 }], kept), coded);
   assert.ok(kept.energy.every((v) => v === 7));
+});
+
+test("Hasselmann's s(f) and the blend toward every direction give their closed-form r1", () => {
+  const fs = logGrid(0.05, 0.4, 60),
+    base = { height: 2, period: 10, direction: 0 },
+    jon = oneD(jonswap(base, make(fs, dirs(36)), G));
+  // Hasselmann, Dunckel and Ewing (1980): s = 6.97 r^4.06 below 1.05 f_p, 9.77 r^(-2.33 - 1.45 (U / c_p - 1.17)) above;
+  // r1 = s / (s + 1) where the 360-point grid resolves cos^(2 s)(theta / 2) (s >= 3: under 1e-9, as for Mitsuyasu's).
+  for (const age of [0.83, 1.5, 3]) {
+    const out = jonswap({ ...base, spread: { hasselmann: age } }, make(fs, dirs(360)), G);
+    let checked = 0;
+    for (let i = 0; i < fs.length; i++) {
+      const r = fs[i] * 10,
+        s = r < 1.05 ? 6.97 * r ** 4.06 : 9.77 * r ** (-2.33 - 1.45 * (age - 1.17));
+      if (s >= 3) {
+        assert.ok(Math.abs(resultant(out, i) - s / (s + 1)) < 1e-9, `U/cp ${age}, s ${s}`);
+        checked++;
+      }
+    }
+    assert.ok(checked > 10);
+  }
+  // The blend: (1 - b) D + b / (2 pi) has r1 (1 - b) times D's (the uniform part has none), the frequency spectrum kept.
+  for (const spread of ['cos2', 'donelan', { s: 10, constant: true }])
+    for (const blend of [0.25, 0.6, 1]) {
+      const plain = jonswap({ ...base, spread }, make(fs, dirs(36)), G),
+        mixed = jonswap({ ...base, spread, blend }, make(fs, dirs(36)), G),
+        e = oneD(mixed);
+      for (let i = 0; i < fs.length; i += 4) {
+        assert.ok(Math.abs(resultant(mixed, i) - (1 - blend) * resultant(plain, i)) < 64 * EPS, `${JSON.stringify(spread)} ${blend}`);
+        assert.ok(Math.abs(e[i] / jon[i] - 1) < 256 * EPS);
+      }
+    }
+});
+
+test("Phillips: Tessendorf's spectrum is Pierson-Moskowitz in frequency, peaks at sqrt(2/3) / L, and spreads both ways", () => {
+  const wind = 12,
+    big = (wind * wind) / G,
+    fp = (0.8 ** 0.25 * G) / (2 * Math.PI * wind),
+    fs = logGrid(fp / 5, 40 * fp, 2000),
+    nd = 36,
+    s = phillips({ wind, direction: 0.4, height: 3 }, make(fs, dirs(nd)), G),
+    e = oneD(s),
+    // In deep water 1 / (k L)^2 = (g / ((2 pi f)^2 L))^2 = 1.25 (fp / f)^4 and k^-3 dk/df is f^-5 up to a constant: the
+    // JONSWAP of peakedness 1 at fp = 0.8^(1/4) g / (2 pi V), point for point.
+    pm = oneD(jonswap({ height: 3, period: 1 / fp, direction: 0.4, peakedness: 1 }, make(fs, dirs(nd)), G));
+  for (let i = 0; i < fs.length; i++) {
+    const tol = (64 + 8 * (1.25 * (fp / fs[i]) ** 4 + 5 * Math.abs(Math.log(fs[i]))) + 4 * fs.length) * EPS;
+    assert.ok(Math.abs(e[i] - pm[i]) <= tol * pm[i] + 1e-300, `f ${fs[i]}`);
+  }
+  // The wavenumber spectrum F(k) = E(f) df/dk peaks at k = sqrt(2/3) / L, between the grid's neighbours.
+  const fk = Float64Array.from(fs, (f, i) => (e[i] * groupVelocity(f, Infinity, G)) / (2 * Math.PI)),
+    at = argmax(fk),
+    kOf = (i) => wavenumber(fs[i], Infinity, G),
+    kp = Math.sqrt(2 / 3) / big;
+  assert.ok(kOf(at - 1) < kp && kp < kOf(at + 1));
+  // |k^ . w^|^2 over the whole circle: no mean direction (r1 0) and the second moment cos 2(theta - theta_w) 1/2, exactly
+  // on a grid of more than 3 directions (a trigonometric polynomial of degree 2).
+  // (from fp / 2 up: below it the energies underflow to 0)
+  for (let i = 460; i < fs.length; i += 97) {
+    let c1 = 0,
+      c2 = 0,
+      t = 0;
+    for (let j = 0; j < nd; j++) {
+      const v = s.energy[i * nd + j],
+        d = s.directions[j] - 0.4;
+      c1 += v * Math.cos(d);
+      c2 += v * Math.cos(2 * d);
+      t += v;
+    }
+    assert.ok(Math.abs(c1 / t) < 64 * EPS && Math.abs(c2 / t - 0.5) < 64 * EPS);
+  }
+  // The small-wave cut multiplies by exp(-k^2 l^2), and over a bottom E = P k dk/df with dk/df = 2 pi / c_g.
+  for (const depth of [Infinity, 9]) {
+    const l = 0.4,
+      a = oneD(phillips({ wind, direction: 0.4, height: 3 }, make(fs, dirs(nd), depth), G)),
+      b = oneD(phillips({ wind, direction: 0.4, height: 3, small: l }, make(fs, dirs(nd), depth), G)),
+      ref = argmax(a),
+      cut = (i) => Math.exp(-((wavenumber(fs[i], depth, G) * l) ** 2)),
+      p = (i) => {
+        const k = wavenumber(fs[i], depth, G);
+        return (Math.exp(-1 / (k * big) ** 2) * k ** -3 * 2 * Math.PI) / groupVelocity(fs[i], depth, G);
+      };
+    for (let i = 0; i < fs.length; i += 11) {
+      if (!(p(i) > 1e-250 && cut(i) > 1e-250)) continue;
+      assert.ok(Math.abs(b[i] / a[i] / (b[ref] / a[ref]) / (cut(i) / cut(ref)) - 1) < 1e-12, `cut at ${fs[i]}`);
+      assert.ok(Math.abs(a[i] / p(i) / (a[ref] / p(ref)) - 1) < 1e-12, `P k dk/df at ${fs[i]}, depth ${depth}`);
+    }
+  }
+});
+
+test('sumSpectra: a wind sea and swells sum into one sea, the moments adding', () => {
+  const fs = logGrid(0.03, 0.6, 50),
+    grid = () => make(fs, dirs(24)),
+    parts = [
+      jonswap({ height: 2.2, period: 7, direction: 0, spread: 'donelan' }, grid(), G),
+      jonswap({ height: 1.4, period: 14, direction: 1.2, peakedness: 6, spread: { s: 75 } }, grid(), G),
+      ochiHubble([{ height: 0.9, period: 18, shape: 4, direction: -2, spread: { poisson: 0.8 } }], grid()),
+    ],
+    sea = sumSpectra(grid(), ...parts);
+  for (let k = 0; k < sea.energy.length; k++) assert.equal(sea.energy[k], parts[0].energy[k] + parts[1].energy[k] + parts[2].energy[k]);
+  const m0 = (s) => moments(fs, oneD(s))[0];
+  assert.ok(Math.abs(m0(sea) / (m0(parts[0]) + m0(parts[1]) + m0(parts[2])) - 1) < 64 * EPS);
+  assert.ok(Math.abs(4 * Math.sqrt(m0(sea)) / Math.hypot(2.2, 1.4, 0.9) - 1) < 64 * EPS);
+  // The output may be one of the parts.
+  const into = jonswap({ height: 2.2, period: 7, direction: 0, spread: 'donelan' }, grid(), G);
+  assert.deepEqual(sumSpectra(into, into, parts[1], parts[2]).energy, sea.energy);
+  // Parts on another grid, depth or with bad energies are refused, the output untouched.
+  const kept = grid();
+  kept.energy.fill(3);
+  const other = make(logGrid(0.03, 0.6, 50), dirs(24), 20),
+    shifted = make(logGrid(0.031, 0.6, 50), dirs(24)),
+    bad = grid();
+  bad.energy[5] = -1;
+  for (const part of [other, shifted, bad, make(fs, dirs(12)), null]) assert.throws(() => sumSpectra(kept, parts[0], part), coded);
+  assert.throws(() => sumSpectra(kept), coded);
+  assert.ok(kept.energy.every((v) => v === 3));
+  assert.throws(() => phillips({ wind: 0, direction: 0, height: 1 }, grid()), coded);
+  assert.throws(() => phillips({ wind: 10, direction: 0, height: 1, small: -1 }, grid()), coded);
+  assert.throws(() => phillips({ wind: 10, direction: 0, height: 1 }, make(fs, dirs(24), 0)), coded);
+  assert.throws(() => jonswap({ height: 1, period: 8, direction: 0, blend: 1.5 }, grid()), coded);
+  assert.throws(() => jonswap({ height: 1, period: 8, direction: 0, spread: { hasselmann: 0.1 } }, grid()), coded);
+  assert.throws(() => ochiHubble([{ height: 1, period: 8, shape: 1, direction: 0, blend: -0.1 }], grid()), coded);
 });

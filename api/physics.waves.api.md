@@ -13,6 +13,16 @@ export interface OchiHubbleSystem {
     shape: number;
     direction: number;
     spread?: WaveSpread;
+    blend?: number;
+}
+
+export interface PhillipsSea {
+    wind: number;
+    direction: number;
+    height: number;
+    small?: number;
+    spread?: WaveSpread;
+    blend?: number;
 }
 
 export const SEA_SURFACE_TENSION = 0.0735;
@@ -25,6 +35,7 @@ export interface SeaState {
     direction: number;
     peakedness?: number;
     spread?: WaveSpread;
+    blend?: number;
 }
 
 export interface TorsethaugenSea {
@@ -34,6 +45,7 @@ export interface TorsethaugenSea {
     swellDirection?: number;
     spread?: WaveSpread;
     swellSpread?: WaveSpread;
+    blend?: number;
 }
 
 export const WAVE_LAYOUT = 1;
@@ -116,6 +128,8 @@ export type WaveSpread = 'cos2' | 'donelan' | {
     readonly n: number;
 } | {
     readonly poisson: number;
+} | {
+    readonly hasselmann: number;
 };
 
 export interface WaveTransportWorkCounts extends WaveTransportWorkerWork {
@@ -151,7 +165,11 @@ export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectr
 
 export function peakFrequency(spectrum: WaveSpectrumSample): number;
 
+export function phillips(sea: PhillipsSea, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
+
 export function significantHeight(spectrum: WaveSpectrumSample): number;
+
+export function sumSpectra(out: WaveSpectrumSample, ...parts: readonly WaveSpectrumSample[]): WaveSpectrumSample;
 
 export function tma(state: SeaState, out: WaveSpectrumSample, g?: number): WaveSpectrumSample;
 

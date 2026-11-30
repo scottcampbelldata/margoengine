@@ -4418,13 +4418,18 @@ grid, so any of them feeds `SpectralSea` (and its native kernel, with the same b
   (two systems: a swell and a wind sea, each its own direction and spread).
 - `torsethaugen(sea, spectrum)`: the two-peak wind sea plus swell of Torsethaugen and Haver (2004, DNV-RP-C205
   Appendix A.2) from the height and peak period alone; `swellDirection` and `swellSpread` steer the swell.
+- `phillips({wind, direction, height, small?}, spectrum)`: Tessendorf's (2001) FFT-ocean spectrum, scaled to a height in
+  place of its constant A (`small` is its exp(-k^2 l^2) cut); its own spread is cos^2 over the whole circle.
+- `sumSpectra(out, ...parts)`: a wind sea and any number of swells, each written on the same grid by any family, summed
+  into one sea (the moments add).
 - `spread` on each: `'cos2'` (default), `{n}` (cos^n), `{s}` (cos-2s with Mitsuyasu's s(f), `s` the peak's s_max; `constant:
-  true` holds it), `'donelan'` (Donelan, Hamilton and Hui 1985 with Banner 1990 above 1.6 f_p) or `{poisson}` (Lygre and
-  Krogstad's swell kernel).
+  true` holds it), `{hasselmann}` (cos-2s with Hasselmann et al.'s 1980 s(f), the number U10 / c_p), `'donelan'` (Donelan,
+  Hamilton and Hui 1985 with Banner 1990 above 1.6 f_p) or `{poisson}` (Lygre and Krogstad's swell kernel); `blend` (0 to
+  1, default 0) moves that share of each system's energy to every direction alike.
 
 ```ts
 import {SpectralSea} from 'margoengine/physics/sea';
-import {torsethaugen, tma} from 'margoengine/physics/waves';
+import {jonswap, phillips, sumSpectra, torsethaugen, tma} from 'margoengine/physics/waves';
 
 const grid = (depth) => ({
   frequencies: Float64Array.from({length: 40}, (_, i) => 0.03 * 20 ** (i / 39)),
@@ -4435,8 +4440,14 @@ const grid = (depth) => ({
 });
 const open = torsethaugen({height: 4, period: 14, direction: 0, swellDirection: 0.6, spread: 'donelan', swellSpread: {s: 75}}, grid(Infinity));
 const beach = tma({height: 1.2, period: 9, direction: 0, spread: {s: 10}}, grid(6));
+const mixed = sumSpectra(
+  grid(Infinity),
+  phillips({wind: 12, direction: 0, height: 2, blend: 0.1}, grid(Infinity)),
+  jonswap({height: 1.5, period: 15, direction: 1, peakedness: 7, spread: {hasselmann: 1}}, grid(Infinity)),
+);
 console.log(Number.isFinite(new SpectralSea({waves: open}).sample(0, 0, 2).height)); // true
 console.log(Number.isFinite(new SpectralSea({waves: beach}).sample(0, 0, 2).height)); // true
+console.log(Number.isFinite(new SpectralSea({waves: mixed}).sample(0, 0, 2).height)); // true
 ```
 
 **Slopes and ripples: a wind sea to the centimetre.** `elfouhaily(windSea, spectrum)` writes the unified spectrum of

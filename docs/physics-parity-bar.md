@@ -496,8 +496,61 @@ the scatter of Cross's five measured bounces (2002), and a solid ball rolls down
   1985), `ochiHubble` (1976) and `torsethaugen` (Torsethaugen and Haver 2004, DNV-RP-C205 A.2), Pierson-Moskowitz and
   Bretschneider as JONSWAP at peakedness 1 (an identity test), and the spreads cos^n, cos-2s with Mitsuyasu's s(f),
   Donelan-Banner sech^2 and Poisson beside cos^2, each to its closed-form moments, mean resultant lengths and DNV's
-  published PM periods, and summed natively with the TypeScript bits (`tests/sea-spectra.test.js`). Open: the
-  row-by-row rival check.
+  published PM periods, and summed natively with the TypeScript bits (`tests/sea-spectra.test.js`). Piece 4
+  (2026-11-30): `phillips` (Tessendorf 2001), `sumSpectra` (a wind sea and any swells, moments adding), Hasselmann's s(f)
+  and `blend` toward every direction, from the rival check below.
+- **Point 3, the row-by-row rival check (2026-11-30, Claude laptop, from public docs, API pages, live example GUIs and
+  papers only, no source):** rivals three.js `Water`, `WaterMesh`, `Water2` and the ocean examples (T-W, T-WM, T-W2),
+  Babylon `WaterMaterial` (B-WM) and its WebGPU OceanDemo (B-OD, Horvath 2015's spectra), PlayCanvas (PC, no ocean
+  example), luma.gl's spectral ocean (LU), web-ocean (WO), Three.js Water Pro (WP), WebTide (WT) and `webgl-fft-ocean`
+  (NPM). SS = `SpectralSea` and the `physics/waves` writers, FO = `FFTOcean`, W = `Water`.
+
+  | Capability | Rival (public docs) | Margo |
+  |---|---|---|
+  | JONSWAP spectrum, fetch-limited | WO, B-OD, FO-class | met: `jonswap` (physics/waves); W `wind {speed, fetch}`; FO `spectrum: 'jonswap'` |
+  | Pierson-Moskowitz | Horvath / B-OD | met: `jonswap` `peakedness: 1` |
+  | Phillips spectrum | LU, WT, NPM, Tessendorf 2001 | met: SS `phillips` (Tessendorf's PM identity, peak sqrt(2/3) / L, `tests/sea-spectra.test.js`); FO `'phillips'` |
+  | TMA finite-depth spectrum | B-OD "Ocean depth", Horvath | met: SS `tma` (Kitaigorodskii's factor to its definition); FO deep only (W and SS carry shallow water) |
+  | Unified short-wave spectrum (Elfouhaily) | none (WO capillary term only) | met beyond rivals: `elfouhaily`, `tests/sea-slopes.test.js` |
+  | Bretschneider, Ochi-Hubble, Torsethaugen | none on the web | met beyond rivals: `jonswap` peakedness 1, `ochiHubble`, `torsethaugen` (`tests/sea-spectra.test.js`) |
+  | Directional spread width on the wind sea | B-OD "spread blend", Horvath | met: `spread` on every family (cos^2, cos^n, cos-2s, Donelan-Banner, Poisson, Hasselmann) |
+  | Donelan-Banner spread | WO, Horvath | met: `spread: 'donelan'` (r1 to the circle integral) |
+  | Mitsuyasu / Hasselmann frequency-dependent s(f) | Horvath (B-OD's method) | met: `{s}` (Mitsuyasu) and `{hasselmann}` (r1 = s / (s + 1)) |
+  | Spread blend toward isotropic | B-OD "spread blend" | met: `blend` (r1 times 1 - blend exactly) |
+  | Swell, long-crested, own period/direction/spread | WO, B-OD "Swell" | met: SS `look.swell` (share, period, direction, spread s 1-100, peakedness), `tests/sea-look.test.js`; WaveSolver open-edge swell |
+  | Two full spectra summed (local + swell, each own wind, fetch, spread, peak, fade) | B-OD | met: `sumSpectra` (any families, moments add); SS `look.swell` too |
+  | Short-wave fade / band cut | B-OD "short waves fade", FO cascades | met: frequency grid, FO `minWavelength`, W footprint fade |
+  | Wind speed + direction live | all | met: W/FO `setWind`, SS `refresh()` from WaveSolver, `setLook` |
+  | Wave height / length controls | T-W, B-WM (waveHeight, waveLength) | met: W `waves`, `setWaveHeight`; SS `jonswap` height/period |
+  | Choppiness (horizontal displacement) | LU, WO, WT, B-OD lambda | met: SS `choppiness` (`tests/sea-choppy.test.js`), FO `setChoppiness` |
+  | Second-order bound waves | none | met beyond rivals: SS `order: 2` (`tests/sea-order2*.test.js`, CDIP crests) |
+  | Capillary dispersion | WO | met: SS `surfaceTension` |
+  | Fold / Jacobian at a query place | LU, WO (foam source), FO.sample `jacobian` | in progress in a separate lane (SS choppy `sample`); FO.sample `jacobian` met |
+  | Whitecaps / foam from crests | LU, WO, WP, B-OD | met: FO Jacobian foam + lifetime; W `whitecaps` (Callaghan 2008); `FoamSolver` + `SeaFoamSurface` (physics) |
+  | Foam drift / streaks / persistent crest foam | WO, WP | met: W residual foam streaks along flow (Dupuy-Bruneton) |
+  | Contact foam round objects | B-OD "foam contact" | met: W `contactFoam`, `foamDistance` |
+  | Shallow water, depth | B-OD depth | met: SS finite-depth dispersion, Miche/McCowan caps, Ursell refusal; W terrain flow |
+  | Shore / surf / run-up | none of the FFT rivals (WP unconfirmed) | met: W surf (eikonal refraction, shoaling, breaking), `breakerLine` |
+  | Spectrum varying across the scene | none | met beyond rivals: SS `across` (`tests/sea-across.test.js`) |
+  | Currents (Doppler, refraction, blocking) | none (T-W2 flow map is texture scroll) | met: SS `ride` uniform and varying (`tests/sea-ride*.test.js`) |
+  | Flow map / flow direction (river look) | T-W2 | met: W terrain flow / rivers (`./flow`), SS `current` |
+  | LOD / cascades | WO CDLOD, B-OD clipmap, FO-class cascades, WP | met: FO 1-4 cascades, `followCamera`, `lodRings` debug; W `horizon` to 10,000 km |
+  | Tiling / repetition avoidance | WO 6 cascades | met: SS is a non-periodic sum (no tile); FO disjoint bands |
+  | Curved-Earth / sphere ocean | WT, Babylon forum ocean | **gap** (rendering, `packages/water`: W horizon is a flat plane; not built here) |
+  | Planar reflection, render list | T-W, T-WM, B-WM, PC | met: W `WaterReflection` + Reflector (FO reflects the sky only; W is the reflecting path) |
+  | Refraction | T-W2, B-WM | met: W `sceneColor` Snell ray |
+  | Normal-map input (waterNormals, bumpTexture) | T-W, T-WM, B-WM | met by procedural ripples (W `chop`); no texture input (not needed) |
+  | Glitter / roughness at distance (LEAN) | WO | met: W Toksvig footprint + Cox-Munk lobe (`test/glitter.browser.mjs`) |
+  | Subsurface scattering on crests | WO, B-OD SSS | met: `@margoengine/water/scatter` (W only; not FO: **water**) |
+  | Underwater, caustics | WP, PC fog | met: `water/underwater`, `water/caustics`, W fog |
+  | Buoyancy | WP, B-OD, PC tutorial | met: `floating` + `seaSurface` (SEA-12 DONE) |
+  | Height query on CPU | B-OD (readback), WP | met: SS/W/FO `sample` on CPU, no readback |
+  | GPU readback | B-OD | met: FO `readFrame({signal})` |
+  | Kelvin / ship wakes | LU (hook only) | met: `WakeSolver`, `steadyShipWaves`, `water/ships`, `WaterWake` (SEA-04 DONE) |
+  | Determinism, seed, absolute time | LU seed + time, WP multiplayer | met: SS `seed`, pure bits, native same bits; FO `seed`, `setTime`, `settle` |
+  | Presets / artist controls | WP 8 presets, B-OD GUI | met: `water/settings` 13 live rows + 11 looks; SS `look`, `waveHit` |
+  | Spray, rain | WP | met (W `spray`, rain ripples; SEA-13) |
+  | Wind-gust ripple patches | WO | met: W `chop` travelling wind patches |
 - **Point 6, scales (2026-11-29, Claude laptop):** first piece landed. `SpectralSea.load(options, {threads})` sums the
   sea in Rust/Wasm SIMD (the sea-surface-kernel crate, plain and shared builds in `scripts/wasm-blueprints.mjs`): the
   linear waves, a choppy sea's particle search and the order-2 pair sum two pairs to an f64x2 lane, with the TypeScript

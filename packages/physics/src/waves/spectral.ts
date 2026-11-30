@@ -216,6 +216,11 @@ export interface SeaState {
   peakedness?: number;
   /** How the energy spreads over direction (default `'cos2'`). See {@link WaveSpread}. */
   spread?: WaveSpread;
+  /**
+   * A share of the energy spread over every direction alike, 0 to 1 (default 0): the spread becomes (1 - blend) D +
+   * blend / (2 pi), so its mean resultant length is (1 - blend) times the spread's (the "spread blend" of artists' oceans).
+   */
+  blend?: number;
 }
 
 /**
@@ -230,7 +235,10 @@ export interface SeaState {
  *   and 2.28 r^-1.3 for 0.95 <= r < 1.6, their 1.24 below 0.56, and Banner's (1990) 10^(-0.4 + 0.8393 exp(-0.567 ln r^2))
  *   from 1.6 up (1.24 at 1.6, broadening to 0.40 far above the peak);
  * - `{poisson}`: the Poisson kernel of Lygre and Krogstad (1986) for a swell, (1 - x^2) / (2 pi (1 + x^2 - 2 x
- *   cos(theta - theta0))), 0 <= x < 1 (0 is every direction alike; its mean resultant length is x).
+ *   cos(theta - theta0))), 0 <= x < 1 (0 is every direction alike; its mean resultant length is x);
+ * - `{hasselmann}`: cos-2s with Hasselmann, Dunckel and Ewing's (1980) s(f) from the JONSWAP buoys, 6.97 r^4.06 below
+ *   1.05 f_p and 9.77 r^(-2.33 - 1.45 (U / c_p - 1.17)) above, the number being U / c_p, the wind speed at 10 m over the
+ *   peak's phase speed (0.83 for a fully developed sea, larger for a young one; 0.5 to 10 here).
  * Each but `'cos2'` is normalised on the direction grid at each frequency, so the frequency spectrum is kept exactly.
  */
 export type WaveSpread =
@@ -238,7 +246,8 @@ export type WaveSpread =
   | 'donelan'
   | { readonly s: number; readonly constant?: boolean }
   | { readonly n: number }
-  | { readonly poisson: number };
+  | { readonly poisson: number }
+  | { readonly hasselmann: number };
 
 /**
  * The JONSWAP spectrum E(f) shape, alpha g^2 (2 pi)^-4 f^-5 exp(-5/4 (f_p / f)^4) gamma^r with r = exp(-(f - f_p)^2 /
@@ -279,19 +288,21 @@ function jonswapFamily(
   g: number,
   shallow: boolean,
 ): WaveSpectrumSample {
-  const { height, period, direction, peakedness = 3.3, spread } = state ?? {};
+  const { height, period, direction, peakedness = 3.3, spread, blend = 0 } = state ?? {};
   if (
     !(
       height >= 0 &&
       period > 0 &&
       peakedness > 0 &&
+      blend >= 0 &&
+      blend <= 1 &&
       [height, period, direction, peakedness, g].every(Number.isFinite) &&
       g > 0
     )
   )
     throw waveError(
       'unsupported',
-      `${name} needs nonnegative height, positive period, peak enhancement and gravity, and finite direction; pass a resolved sea state in SI units.`,
+      `${name} needs nonnegative height, positive period, peak enhancement and gravity, finite direction and a blend of 0 to 1; pass a resolved sea state in SI units.`,
     );
   checkSpectrumGrid(name, out);
   const depth = out.depth;
@@ -309,7 +320,7 @@ function jonswapFamily(
     shape[i] = shallow && depth < Infinity ? ef * depthFactor(f, depth, g) : ef;
   }
   const energy = new Float64Array(out.energy.length);
-  addSeaSystem(name, out, shape, fp, height, direction, spread, energy);
+  addSeaSystem(name, out, shape, fp, height, direction, spread, energy, blend);
   out.energy.set(energy);
   return out;
 }
@@ -345,17 +356,18 @@ function checkSpectrumGrid(name: string, out: WaveSpectrumSample): void {
 /** Refuses a spread that is not one of {@link WaveSpread}'s forms with its number in range. */
 function checkSpread(name: string, spread: WaveSpread | undefined): void {
   if (spread === undefined || spread === 'cos2' || spread === 'donelan') return;
-  const o = spread as { s?: unknown; n?: unknown; poisson?: unknown; constant?: unknown };
+  const o = spread as { s?: unknown; n?: unknown; poisson?: unknown; hasselmann?: unknown; constant?: unknown };
   const ok =
     typeof o === 'object' &&
     o !== null &&
     (('s' in o && typeof o.s === 'number' && o.s >= 0 && o.s < Infinity && (o.constant === undefined || typeof o.constant === 'boolean')) ||
       ('n' in o && typeof o.n === 'number' && o.n > 0 && o.n < Infinity) ||
-      ('poisson' in o && typeof o.poisson === 'number' && o.poisson >= 0 && o.poisson < 1));
+      ('poisson' in o && typeof o.poisson === 'number' && o.poisson >= 0 && o.poisson < 1) ||
+      ('hasselmann' in o && typeof o.hasselmann === 'number' && o.hasselmann >= 0.5 && o.hasselmann <= 10));
   if (!ok)
     throw waveError(
       'unsupported',
-      `${name}'s spread is 'cos2', 'donelan', {s} (s 0 or more), {n} (n above 0) or {poisson} (0 to below 1); pass one of them.`,
+      `${name}'s spread is 'cos2', 'donelan', {s} (s 0 or more), {n} (n above 0), {poisson} (0 to below 1) or {hasselmann} (U / c_p 0.5 to 10); pass one of them.`,
     );
 }
 
@@ -373,8 +385,11 @@ function addSeaSystem(
   direction: number,
   spread: WaveSpread | undefined,
   into: Float64Array,
+  blend = 0,
 ): void {
   checkSpread(name, spread);
+  if (!(blend >= 0 && blend <= 1))
+    throw waveError('unsupported', `${name}'s blend toward every direction is 0 to 1 (got ${blend}); pass one in range.`);
   if (height === 0) return;
   const { frequencies: fs, directions: ds } = out,
     nf = fs.length,
@@ -386,7 +401,7 @@ function addSeaSystem(
   for (let i = 0; i < nf; i++) {
     const ef = shape[i]!,
       df = bandWidth(fs, i);
-    spreadWeights(name, spread, ds, direction, fs[i]! / fp, weight);
+    spreadWeights(name, spread, ds, direction, fs[i]! / fp, weight, blend);
     for (let j = 0; j < nd; j++) {
       const e = ef * weight[j]!;
       candidate[i * nd + j] = e;
@@ -418,9 +433,10 @@ function spreadWeights(
   direction: number,
   r: number,
   weight: Float64Array,
+  blend = 0,
 ): void {
   const nd = ds.length;
-  if (spread === undefined || spread === 'cos2') {
+  if ((spread === undefined || spread === 'cos2') && blend === 0) {
     for (let j = 0; j < nd; j++) {
       const c = cos(ds[j]! - direction);
       weight[j] = c > 0 ? (2 / PI) * c * c : 0;
@@ -432,7 +448,13 @@ function spreadWeights(
     let d = ds[j]! - direction;
     d -= TWO_PI * Math.round(d / TWO_PI);
     let w: number;
-    if (spread === 'donelan') {
+    if (spread === undefined || spread === 'cos2') {
+      const c = cos(d);
+      w = c > 0 ? c * c : 0;
+    } else if (spread === PHILLIPS_SPREAD) {
+      const c = cos(d);
+      w = c * c;
+    } else if (spread === 'donelan') {
       const beta =
           r > 0.56 && r < 0.95
             ? 2.61 * pow(r, 1.3)
@@ -445,6 +467,9 @@ function spreadWeights(
       w = (4 * e) / ((1 + e) * (1 + e));
     } else if ('s' in spread) {
       const s = spread.constant ? spread.s : spread.s * (r <= 1 ? pow(r, 5) : pow(r, -2.5));
+      w = pow((1 + cos(d)) / 2, s);
+    } else if ('hasselmann' in spread) {
+      const s = r < 1.05 ? 6.97 * pow(r, 4.06) : 9.77 * pow(r, -2.33 - 1.45 * (spread.hasselmann - 1.17));
       w = pow((1 + cos(d)) / 2, s);
     } else if ('n' in spread) {
       const c = cos(d);
@@ -461,8 +486,112 @@ function spreadWeights(
       'unsupported',
       `${name}'s spread is narrower than the direction grid resolves; use more directions or a wider spread.`,
     );
-  const unit = 1 / (sum * (TWO_PI / nd));
-  for (let j = 0; j < nd; j++) weight[j]! *= unit;
+  const unit = (1 - blend) / (sum * (TWO_PI / nd)),
+    even = blend / TWO_PI;
+  for (let j = 0; j < nd; j++) weight[j] = weight[j]! * unit + even;
+}
+
+/** Tessendorf's |k^ . w^|^2, cos^2 over the whole circle: the {@link phillips} spectrum's own spread. */
+const PHILLIPS_SPREAD = { n: 2 } as const satisfies WaveSpread;
+
+/** A wind sea for {@link phillips}. */
+export interface PhillipsSea {
+  /** Wind speed, m/s, above 0: the largest waves' length L = V^2 / g. */
+  wind: number;
+  /** Direction the wind blows toward, radians from +x toward +z. */
+  direction: number;
+  /** Significant wave height the spectrum is scaled to, m (the role of Tessendorf's constant A). */
+  height: number;
+  /** Tessendorf's small-wave cut l, m: the spectrum times exp(-k^2 l^2) (default 0, none). */
+  small?: number;
+  /** How the energy spreads over direction (default Tessendorf's cos^2 over the whole circle, waves both ways). */
+  spread?: WaveSpread;
+  /** A share spread over every direction alike, 0 to 1 (default 0). */
+  blend?: number;
+}
+
+/**
+ * The Phillips spectrum of J. Tessendorf, "Simulating Ocean Water" (SIGGRAPH 2001 course notes), the FFT ocean's
+ * spectrum: P(k) = A exp(-1 / (k L)^2) / k^4 |k^ . w^|^2 exp(-k^2 l^2), L = V^2 / g, written as E(f, theta) = P k dk/df on
+ * the grid of `out` (its depth's dispersion relation) and scaled to `height` in place of A. In deep water its frequency
+ * shape is Pierson-Moskowitz's with f_p = 0.8^(1/4) g / (2 pi V) and its wavenumber spectrum peaks at sqrt(2/3) / L.
+ *
+ * @example
+ * phillips({ wind: 12, direction: 0, height: 2.5 }, spectrum);
+ */
+export function phillips(
+  sea: PhillipsSea,
+  out: WaveSpectrumSample,
+  g = gravityMagnitude(DEFAULT_GRAVITY),
+): WaveSpectrumSample {
+  const { wind, direction, height, small = 0, spread = PHILLIPS_SPREAD, blend = 0 } = sea ?? {};
+  if (
+    !(
+      wind > 0 &&
+      height >= 0 &&
+      small >= 0 &&
+      g > 0 &&
+      [wind, direction, height, small, g].every(Number.isFinite)
+    )
+  )
+    throw waveError(
+      'unsupported',
+      'Phillips needs a wind speed and gravity above 0, a nonnegative height and small-wave cut, and a finite direction; pass them in SI units.',
+    );
+  checkSpectrumGrid('Phillips', out);
+  const depth = out.depth;
+  if (!(depth > 0))
+    throw waveError('unsupported', `Phillips needs a depth above 0 m (Infinity for deep water; got ${depth}); set the spectrum's depth.`);
+  const fs = out.frequencies,
+    big = (wind * wind) / g,
+    shape = new Float64Array(fs.length);
+  for (let i = 0; i < fs.length; i++) {
+    const k = wavenumber(fs[i]!, depth, g),
+      kl = k * big;
+    // P k dk/df with dk/df = 2 pi / c_g; k^-3 / c_g scaled by L^3 and the peak's c_g out so it never overflows.
+    shape[i] = (exp(-1 / (kl * kl) - k * k * small * small) * pow(kl, -3)) / groupVelocity(fs[i]!, depth, g);
+  }
+  const energy = new Float64Array(out.energy.length);
+  addSeaSystem('Phillips', out, shape, (pow(0.8, 0.25) * g) / (TWO_PI * wind), height, direction, spread, energy, blend);
+  out.energy.set(energy);
+  return out;
+}
+
+/**
+ * Sums spectra on one grid into `out` (which may be one of them): a wind sea and any number of swells, each made by
+ * its own family, spread and direction, as one sea. The moments add, so the height is the root sum of squares
+ * (DNV-RP-C205 3.5.7.2). Every part must share `out`'s frequencies, directions and depth.
+ *
+ * @example
+ * sumSpectra(sea, jonswap(wind, grid()), jonswap(swell, grid()), tma(groundSwell, grid()));
+ */
+export function sumSpectra(out: WaveSpectrumSample, ...parts: readonly WaveSpectrumSample[]): WaveSpectrumSample {
+  checkSpectrumGrid('sumSpectra', out);
+  const { frequencies: fs, directions: ds } = out,
+    energy = new Float64Array(out.energy.length);
+  if (parts.length === 0) throw waveError('unsupported', 'sumSpectra needs at least one spectrum to sum; pass the parts.');
+  for (const part of parts) {
+    const same =
+      part?.frequencies?.length === fs.length &&
+      part.directions?.length === ds.length &&
+      part.energy?.length === energy.length &&
+      (part.depth === out.depth || (Number.isNaN(part.depth) && Number.isNaN(out.depth))) &&
+      fs.every((f, i) => f === part.frequencies[i]) &&
+      ds.every((d, j) => d === part.directions[j]);
+    if (!same)
+      throw waveError(
+        'unsupported',
+        "sumSpectra's parts share the output's frequencies, directions and depth; write each part on the same grid.",
+      );
+    for (let k = 0; k < energy.length; k++) {
+      const e = part.energy[k]!;
+      if (!(e >= 0 && e < Infinity))
+        throw waveError('unsupported', `sumSpectra's energies are finite and at least 0 (got ${e}); pass resolved spectra.`);
+      energy[k]! += e;
+    }
+  }
+  out.energy.set(energy);
+  return out;
 }
 
 /** One sea system of an {@link ochiHubble} spectrum. */
@@ -477,6 +606,8 @@ export interface OchiHubbleSystem {
   direction: number;
   /** How its energy spreads over direction (default `'cos2'`). */
   spread?: WaveSpread;
+  /** A share spread over every direction alike, 0 to 1 (default 0). */
+  blend?: number;
 }
 
 /**
@@ -500,7 +631,7 @@ export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectr
     energy = new Float64Array(out.energy.length),
     shape = new Float64Array(fs.length);
   for (const system of systems) {
-    const { height, period, shape: lambda, direction, spread } = system ?? {};
+    const { height, period, shape: lambda, direction, spread, blend = 0 } = system ?? {};
     if (!(height >= 0 && period > 0 && lambda > 0 && [height, period, lambda, direction].every(Number.isFinite)))
       throw waveError(
         'unsupported',
@@ -513,7 +644,7 @@ export function ochiHubble(systems: readonly OchiHubbleSystem[], out: WaveSpectr
       const x = fs[i]! / fm;
       shape[i] = exp(-q * (ln(x) + (pow(x, -4) - 1) / 4));
     }
-    addSeaSystem('Ochi-Hubble', out, shape, fm, height, direction, spread, energy);
+    addSeaSystem('Ochi-Hubble', out, shape, fm, height, direction, spread, energy, blend);
   }
   out.energy.set(energy);
   return out;
@@ -533,6 +664,8 @@ export interface TorsethaugenSea {
   spread?: WaveSpread;
   /** How the swell spreads over direction (default `spread`). */
   swellSpread?: WaveSpread;
+  /** A share of each system spread over every direction alike, 0 to 1 (default 0). */
+  blend?: number;
 }
 
 /**
@@ -601,7 +734,7 @@ export function torsethaugen(
           u = pow(fn, -4);
         shape[i] = u * exp(-u) * pow(gamma, exp(-((fn - 1) * (fn - 1)) / (2 * s * s)));
       }
-      addSeaSystem('Torsethaugen', out, shape, 1 / t, h, dir, spr, energy);
+      addSeaSystem('Torsethaugen', out, shape, 1 / t, h, dir, spr, energy, sea.blend ?? 0);
     }
   }
   out.energy.set(energy);
