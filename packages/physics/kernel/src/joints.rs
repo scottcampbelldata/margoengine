@@ -2375,6 +2375,12 @@ impl World {
         let (low, high) = (self.s(JOINT_MIN_0 + k, row), self.s(JOINT_MAX_0 + k, row));
         // +1 pushes up from the lower end, -1 down from the upper one.
         let (side, gap) = if at - low < high - at { (1.0, at - low) } else { (-1.0, high - at) };
+        // Past its edge a limit of its own softness is a real spring, as a motor is: the pushing passes solve it, and a relaxing
+        // pass, which solves every row rigid on its speed, would take the spring's speed away each substep, so the limit crept
+        // to its depth at the pose move of one substep's load (KB-PHYS-SOFTLIMITAPPROACH1). Motors skip it the same way.
+        if own > 0.0 && gap <= 0.0 && pass == Pass::Relax {
+            return;
+        }
         let carried = self.s(JOINT_IMPULSE_0 + k, row) * side;
         let pressed = if carried > 0.0 { carried } else { 0.0 };
         let (m, axes) = lock_rows(self.uu(JOINT_FLAGS, row));

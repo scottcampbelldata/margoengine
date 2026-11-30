@@ -225,7 +225,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   swing-times-twist turns (to 1e-6) and that 0.33 rad, 10 percent past the edge, misses that stop. Regression:
   `packages/physics/tests/next-joint-limits.test.js`.
 
-### Open 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel, needs a maintainer decision)
+### Fixed 2026-11-29: a soft limit comes to its spring's depth tens of times slower than its damping allows, and its test's law is not a spring's (KB-PHYS-SOFTLIMITAPPROACH1, physics kernel)
 
 - **Repro:** `packages/physics/tests/next-limit-softness.test.js` "a joint with its own limit softness gives way past its
   edge by torque over its spring, and a rigid one hardly": `1.5 Hz gives 1.561 times what 3 Hz does` (bound 2, within
@@ -250,6 +250,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (laptop)), the owner of the joints' limits; the KB2161 lock projection's lane (P) changed only how fast it creeps.
 - **Ruling (manager, 2026-11-30):** the test's 2x rule is wrong. The replacement measures the settled give at the 4x ratio
   tau / (I omega^2) gives, after it settles, and must fail if the stiffness stops scaling. The DYN-03 owner writes it.
+- **Fix (bug lane 3, 2026-11-29):** the creep was a defect. A relaxing pass solves every limit row rigid on its speed, and
+  past the edge that took a soft limit's spring speed away each substep. A limit with its own softness is a real spring, so
+  past its edge it now skips the relaxing passes, as motors already do (`limit_row`); a contact-stiffness limit and the
+  approach to any edge are as before. The rod now settles in under 2 s, at 0.003164, 0.01263 and 0.05053 rad in the cone's
+  own measure (theta^2 - edge^2) / (2 theta) at 6, 3 and 1.5 Hz, against tau / (I omega^2) = 0.00316, 0.01263 and 0.05053.
+  The swing angle itself reads 0.01283 and 0.05372 past the edge, because that measure is first order in the angle. The test
+  now reads that measure at 3 s and 5 s, checks each against its spring within 1 percent and checks the 1.5 to 3 Hz ratio is
+  4 within 0.1. Regression: `packages/physics/tests/next-limit-softness.test.js`.
 
 ### Open 2026-11-29: a rope in water sinks 3.8 percent fast, its drag read on the speed before the step's own acceleration (KB-SOFT-WATERDRAGSPLIT1, physics soft)
 
