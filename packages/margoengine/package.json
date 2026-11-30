@@ -5475,6 +5475,10 @@
       "types": "./dist/sky/fog.d.ts",
       "import": "./dist/sky/fog.js"
     },
+    "./sky/aov": {
+      "types": "./dist/sky/aov.d.ts",
+      "import": "./dist/sky/aov.js"
+    },
     "./sky/reflection": {
       "types": "./dist/sky/reflection.d.ts",
       "import": "./dist/sky/reflection.js"
