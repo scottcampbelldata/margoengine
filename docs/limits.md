@@ -11095,7 +11095,10 @@ within 1e-9 m. Limits by method:
   outside the fit, and below F1 of about 1.50 in a wide channel, where the fit is negative, the length is NaN, with
   `rollerFitted` false. The paper's own Froude range was found in no open source (the 1990 paper and the textbooks that
   restate it are paywalled), so none is claimed. Held out, Hu and Chanson's (2024) roller of about 0.675 m at F1 2.6
-  (y1 0.072 m, a 0.5 m flume): the fit gives 0.61 m, 9 percent short.
+  (y1 0.072 m, a 0.5 m flume): the fit gives 0.612 m, 9.3 percent short, inside a bound of 9.9 percent. The bound is
+  derived: Malik's (1972) roller-end error, "about 8%" as Simoes et al. quote it, is not said to be a standard error
+  (k = 2, about 95 percent coverage, would give 16 percent) or a maximum, so the stricter reading is used, 8 percent as a
+  maximum plus the flume's reading, +-0.0125 m (Hu and Chanson give lengths to 0.025 m), 1.9 percent.
 - Water properties are valid from 0 to 100 degrees Celsius at atmospheric pressure.
 - The confined solve's stream function (`solveConfinedFlow`, `traceStreamlines`) exists only for a divergence-free
   flow. With sources, or fixed cells that take in or give out water inside the grid, it is NaN and tracing is refused.

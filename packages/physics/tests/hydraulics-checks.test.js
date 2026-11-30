@@ -43,10 +43,12 @@ test("the roller fit holds only where Hager, Bremen and Kawagoshi fitted it: alp
   const past = jump(6, y1 / 0.71);
   assert.ok(Number.isNaN(past.rollerLength) && past.rollerFitted === false && past.downstreamDepth > y1);
   // Held out: Hu and Chanson (AFMC 2024), F1 2.6, y1 0.072 m in a 0.5 m flume, a roller of about 0.675 m. The fit gives
-  // 0.61 m, 9 percent short, within twice the 8 percent error of locating a roller's end (Malik 1972, as Simoes et al.
-  // give it).
+  // 0.612 m, 9.3 percent short. The bound is derived, the stricter of two readings: Simoes et al. quote Malik's (1972)
+  // roller-end error as "about 8%" without saying whether it is a standard error (k = 2, about 95 percent coverage, would
+  // give 16 percent) or a maximum, so it is taken as a maximum, plus the flume's reading: Hu and Chanson give their
+  // lengths to 0.025 m (0.45, 0.5, 0.675), so +-0.0125 m, 1.9 percent of 0.675. 8 + 1.9 = 9.9 percent.
   const hu = hydraulicJump({ upstreamDepth: 0.072, upstreamSpeed: 2.6 * Math.sqrt(g * 0.072), width: 0.5, gravity: g });
-  assert.ok(Math.abs(hu.rollerLength / 0.675 - 1) < 0.16, `${hu.rollerLength} m against 0.675 m`);
+  assert.ok(Math.abs(hu.rollerLength / 0.675 - 1) < 0.08 + 0.0125 / 0.675, `${hu.rollerLength} m against 0.675 m`);
 });
 
 test("the network's Newton step is the same whether Churchill's law is named or left as the default", () => {
