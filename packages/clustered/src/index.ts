@@ -6,7 +6,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { viewMatrix } from '../../shared/view.js';
 import { orthographic } from '../../shared/projection.js';
 import { coreReceives, unshadowedCore } from '../../shared/shadow-source.js';
-import { cullingShader, clusteredSampling, sizedCullingShader } from './shader.js';
+import { cullingShader, clusteredLamps, clusteredSampling, sizedCullingShader } from './shader.js';
 import { shadowCamera } from './local-shadow-math.js';
 import { viewRect, viewSize } from '../../shared/view-rect.js';
 import {
@@ -653,6 +653,22 @@ export class Clustered implements EnginePlugin {
     for (let i = 0; same && i < count; i++) same = joined![i] === parts[i];
     if (!same) this.joined[+shadows] = joined = [...parts, parts.flatMap((part) => part ?? [])];
     return joined![count]!;
+  }
+  /**
+   * The lamps for a particle shader that scatters light instead of shading a surface (falling snow, spray): `declarations`
+   * hold the light list at bindings 4 to 7 of `group` and `lampScatter(pixel, p, v, q)` (see `shared/lamp-scatter.js`),
+   * `bindings()` the buffers for those four. No shadows. Read the declarations after `setLights`, as a light with a
+   * `decay`, `angle` or `radius` changes them.
+   */
+  lamps(group = 0): { declarations: string; bindings(): GPUBindGroupEntry[] } {
+    return {
+      declarations: clusteredLamps(group, this.sized, this.decay),
+      bindings: () => {
+        if (!this.uniform || this.disposed)
+          throw new MargoError('state', 'Clustered lighting is not attached; attach it to an engine first');
+        return this.lightEntries;
+      },
+    };
   }
   /** gltf\/pbr lighting hooks in bind group `group`; `shadows: false` leaves out local-light shadows (see `add`). */
   pbr(group: number, shadows = true): { declarations: string; light: string; finish?: (code: string) => string } {

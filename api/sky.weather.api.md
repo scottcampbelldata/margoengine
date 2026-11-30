@@ -120,10 +120,18 @@ export class Weather implements EnginePlugin {
     [Symbol.dispose]: () => void;
 }
 
+export interface WeatherLamps {
+    lamps(group: number): {
+        declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
+}
+
 export interface WeatherLensOptions {
     focalDistance?: number;
     aperture?: number;
     filmGauge?: number;
+    maxBlur?: number;
 }
 
 export interface WeatherLightningCloudOptions {
@@ -196,6 +204,13 @@ export interface WeatherOptions {
     reactive?: boolean;
     exposure?: number;
     lens?: WeatherLensOptions | false;
+    lamps?: WeatherLamps;
+    lampAlbedo?: number;
+    lampPhase?: {
+        forward?: number;
+        back?: number;
+        backWeight?: number;
+    };
     nearFade?: readonly [number, number];
     dropSizes?: readonly [number, number];
     rainVariation?: number;

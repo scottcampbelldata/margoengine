@@ -11,6 +11,7 @@ import { MargoError } from '@margoengine/math/errors';
 import { finiteVector } from '@margoengine/math/validate';
 import type { Vec3 } from '@margoengine/math';
 import { cloudLayerFor, isCloudLayerName, type MutableCloudLayer } from './cloud-types.js';
+import { SNOW_PHASE } from '../../shared/lamp-scatter.js';
 import { ParticleOverlay } from '../../shared/particle-overlay.js';
 import { sceneTarget } from '../../shared/msaa.js';
 import { fullscreen } from '../../shared/gpu.js';
@@ -314,6 +315,19 @@ export interface WeatherOptions {
    */
   lens?: WeatherLensOptions | false;
   /**
+   * The scene's point and spot lamps: pass the `Clustered` (`@margoengine/clustered`) the scene is lit by. Each snow flake
+   * then takes the light the lamps scatter from it toward the camera, `albedo * colour * intensity * falloff * cone *
+   * phase`, with the lamps' own falloff and cones and a forward-peaked two-lobe Henyey-Greenstein phase
+   * ({@link WeatherOptions.lampPhase}), so flakes glow round each lamp at night and brightest looking toward it. The
+   * glow is a function of the flake's position, so it seeks and replays with the snow. Lamp shadows are not read. Snow
+   * only (rain streaks keep their colour). Needs the lamps set (`setLights`) before the first frame. Default off.
+   */
+  lamps?: WeatherLamps;
+  /** Albedo of a snow flake to the lamps' light, 0 to 1. Default 0.9 (fresh snow, Warren 1982, Rev. Geophys. 20(1):67-89). */
+  lampAlbedo?: number;
+  /** The snow's phase: forward and back Henyey-Greenstein g (-0.99 to 0.99) and the back lobe's share (0 to 1). Default {forward: 0.85, back: -0.3, backWeight: 0.15}. */
+  lampPhase?: { forward?: number; back?: number; backWeight?: number };
+  /**
    * Metres from the camera over which particles fade in: none nearer than the first, all from the second. The first is
    * never taken nearer than the camera's near plane. Default [0.4, 2].
    */
@@ -353,6 +367,19 @@ export interface WeatherLensOptions {
    * focal length, as a real lens on that sensor would have it (36 full frame, 24.9 Super 35). Default 36.
    */
   filmGauge?: number;
+  /**
+   * Most a flake's circle of confusion may grow, pixels of radius, 1 to 1,000. A flake right in front of the lens has a
+   * blur radius that grows as 1 over its depth (the thin lens law, without bound), so with a far focus the flakes
+   * nearest the camera drew as the widest discs, however small the flake. The disc is held at this radius and keeps
+   * the flake's light (the alpha follows the drawn size), so near snow is a bright soft speck, not a wide disc.
+   * Default 1.2 percent of the frame's longer side (23 px at 1920).
+   */
+  maxBlur?: number;
+}
+
+/** What `WeatherOptions.lamps` takes: `Clustered.lamps` of `@margoengine/clustered`. */
+export interface WeatherLamps {
+  lamps(group: number): { declarations: string; bindings(): GPUBindGroupEntry[] };
 }
 
 /**
@@ -579,10 +606,10 @@ interface Active {
 // RAIN_GUST_PERIOD): the drop moves by the gust velocity's time integral and streaks along wind plus gust.
 const shader = `
 struct Weather {
- camera:mat4x4f, eye:vec4f, volume:vec4f, drift:vec4f, colour:vec4f, screen:vec4f, params:vec4f, extra:vec4f, lens:vec4f, rain:vec4f, look:vec4f,
+ camera:mat4x4f, eye:vec4f, volume:vec4f, drift:vec4f, colour:vec4f, screen:vec4f, params:vec4f, extra:vec4f, lens:vec4f, rain:vec4f, look:vec4f, lamp:vec4f, blur:vec4f,
 }
 @group(0) @binding(0) var<uniform> w:Weather;
-struct Out {@builtin(position) position:vec4f,@location(0) @interpolate(perspective,centroid) uv:vec2f,@location(1) @interpolate(perspective,centroid) alpha:f32,@location(2) @interpolate(perspective,centroid) sweep:f32}
+struct Out {@builtin(position) position:vec4f,@location(0) @interpolate(perspective,centroid) uv:vec2f,@location(1) @interpolate(perspective,centroid) alpha:f32,@location(2) @interpolate(perspective,centroid) sweep:f32,@location(3) @interpolate(flat) lit:vec3f}
 fn pcg(v:u32)->u32 {let s=v*747796405u+2891336453u;let x=((s>>((s>>28u)+4u))^s)*277803737u;return (x>>22u)^x;}
 fn rnd(i:u32,k:u32)->f32 {return f32(pcg(i*4u+k+bitcast<u32>(w.params.z))>>8u)*5.9604645e-8;}
 fn flakeSize(ii:u32)->f32 {
@@ -593,7 +620,7 @@ fn flakeSize(ii:u32)->f32 {
 fn dropSize(ii:u32)->f32 {return w.rain.z-log(1.0-rnd(ii,3u)*w.rain.y)/w.rain.x;}
 fn dropFall(d:f32)->f32 {return max(0.1,9.65-10.3*exp(-0.6*d))*w.rain.w;}
 const corners=array<vec2f,6>(vec2f(-1,-1),vec2f(1,-1),vec2f(-1,1),vec2f(-1,1),vec2f(1,-1),vec2f(1,1));
-const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0);
+const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0,vec3f(0));
 @vertex fn vertex(@builtin(vertex_index) vi:u32,@builtin(instance_index) ii:u32)->Out {
  let corner=corners[vi];
  let size=w.volume.xyz;
@@ -631,7 +658,7 @@ const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0);
   let c=w.camera*vec4f(q,1);
   if(c.w<0.1){return culled;}
   let sharp=sizeMeters*w.screen.z/c.w;
-  let coc=w.lens.x*abs(c.w-w.lens.y)/(c.w*w.eye.w);
+  let coc=min(w.lens.x*abs(c.w-w.lens.y)/(c.w*w.eye.w),w.blur.x);
   let px=max(sqrt(sharp*sharp+coc*coc),1.0);
   let sway=vec3f(cos(w.drift.w+phase.x)*1.3,0.0,-sin(w.drift.w*0.8+phase.y)*1.04)*0.35;
   let velocity=vec3f(w.extra.x,-fall,w.extra.z)+sway;
@@ -650,6 +677,7 @@ const culled=Out(vec4f(2,2,2,1),vec2f(0),0.0,0.0);
   out.uv=vec2f(corner.x,along/px);
   out.sweep=sweep/px;
   out.alpha=fade*sharp*sharp/(px*px);
+//lamp
   return out;
  }
  let velocity=vec3f(w.extra.x*(1.0+gust),-fall,w.extra.z*(1.0+gust));
@@ -697,8 +725,18 @@ fn flake(uv:vec2f,sweep:f32)->f32 {
  var a=i.alpha*w.colour.w;
  if(w.params.x>0.5){a*=flake(i.uv,i.sweep);}
  else{a*=max(0.0,1.0-i.uv.x*i.uv.x)*mix(0.15,1.0,clamp(i.uv.y,0.0,1.0));}
- return vec4f(w.colour.rgb*(1.0+w.params.w*6.0),a);
+ return vec4f(w.colour.rgb*(1.0+w.params.w*6.0)+i.lit,a);
 }`;
+// The snow lit by lamps: each flake's centre takes the radiance the clusterer's lamps scatter to the eye
+// (`shared/lamp-scatter.js`: albedo * lamp irradiance * two-lobe Henyey-Greenstein phase), evaluated once per flake in the
+// vertex stage and added to the flake's colour, so the glow is a function of the flake's world position alone (it seeks
+// and replays with the flakes). `declarations` come from `Clustered.lamps(0)`.
+const lampShader = (code: string, declarations: string): string =>
+  declarations +
+  code.replace(
+    '//lamp',
+    ' let lampNdc=c.xy/c.w; out.lit=lampScatter(vec2f(lampNdc.x*0.5+0.5,0.5-lampNdc.y*0.5)*vp,q,normalize(w.eye.xyz-q),w.lamp);',
+  );
 // `reactive`: the same particles' coverage for TAA's mask, by shape alone (not the faint opacity), so a streak's core
 // keeps no history and its fringe a little. Added to the shader only for the mask pipeline.
 const reactiveEntry = `
@@ -911,6 +949,17 @@ function validate(o: WeatherOptions): void {
     if (o.lens.focalDistance !== undefined) number(o.lens.focalDistance, 'lens.focalDistance', 0.3, 1e6);
     if (o.lens.aperture !== undefined) number(o.lens.aperture, 'lens.aperture', 0.5, 64);
     if (o.lens.filmGauge !== undefined) number(o.lens.filmGauge, 'lens.filmGauge', 1, 100);
+    if (o.lens.maxBlur !== undefined) number(o.lens.maxBlur, 'lens.maxBlur', 1, 1000);
+  }
+  if (o.lamps !== undefined && (typeof o.lamps !== 'object' || o.lamps === null || typeof o.lamps.lamps !== 'function'))
+    throw new TypeError('Weather lamps must be a Clustered (@margoengine/clustered); pass the lights the scene uses');
+  if (o.lampAlbedo !== undefined) number(o.lampAlbedo, 'lampAlbedo', 0, 1);
+  if (o.lampPhase !== undefined) {
+    if (typeof o.lampPhase !== 'object' || o.lampPhase === null)
+      throw new TypeError('Weather lampPhase must be {forward, back, backWeight}');
+    if (o.lampPhase.forward !== undefined) number(o.lampPhase.forward, 'lampPhase.forward', -0.99, 0.99);
+    if (o.lampPhase.back !== undefined) number(o.lampPhase.back, 'lampPhase.back', -0.99, 0.99);
+    if (o.lampPhase.backWeight !== undefined) number(o.lampPhase.backWeight, 'lampPhase.backWeight', 0, 1);
   }
   if (o.nearFade !== undefined) {
     if (!Array.isArray(o.nearFade) || o.nearFade.length !== 2)
@@ -1061,7 +1110,7 @@ export class Weather implements EnginePlugin {
   // Sleet draws its snow as a second overlay with its own uniform: one uploaded buffer holds one draw's values.
   private readonly snowOverlay = new ParticleOverlay();
   private snowUniform?: GPUBuffer;
-  private readonly snowValues = new Float32Array(56);
+  private readonly snowValues = new Float32Array(64);
   private engine?: Engine;
   private uniform?: GPUBuffer;
   private flashUniform?: GPUBuffer;
@@ -1078,7 +1127,7 @@ export class Weather implements EnginePlugin {
     GPUBuffer,
     { code: string; key: string; pipeline: GPURenderPipeline; bind?: GPUBindGroup; extra?: GPUBindGroupEntry[] }
   >();
-  private readonly values = new Float32Array(56);
+  private readonly values = new Float32Array(64);
   private readonly flashValues = new Float32Array(4);
   private disposed = false;
   private seconds = 0;
@@ -1694,6 +1743,13 @@ export class Weather implements EnginePlugin {
     v[45] = lens.focus;
     v[46] = fadeIn;
     v[47] = Math.max(nearFull, fadeIn + 1e-3);
+    // lamp: the snow's phase (forward g, back g, back share) and albedo (0 without lamps); blur: the circle of confusion's cap.
+    const phase = o.lampPhase;
+    v[56] = phase?.forward ?? SNOW_PHASE.forward;
+    v[57] = phase?.back ?? SNOW_PHASE.back;
+    v[58] = phase?.backWeight ?? SNOW_PHASE.backWeight;
+    v[59] = snow && o.lamps ? (o.lampAlbedo ?? 0.9) : 0;
+    v[60] = (o.lens !== false && o.lens?.maxBlur) || 0.012 * Math.max(width, tall);
     v[20] = radius * 2;
     v[21] = height;
     v[22] = radius * 2;
@@ -1745,6 +1801,8 @@ export class Weather implements EnginePlugin {
     v[54] = snow ? 1 : 1 / rainStreakMean(lawRate, drops);
     v[55] = this.seconds % RAIN_GUST_PERIOD;
     // The mask is drawn while TAA reads masks, so a scene wires nothing (KB-TAA-PARTICLEMASK1).
+    const lamps = snow && o.lamps ? o.lamps.lamps(0) : undefined,
+      base = lamps ? this.lampCode(lamps.declarations) : shader;
     const masked = o.reactive ?? reactiveMaskWanted(c, this),
       cover = this.occlusion;
     if (cover?.buffer && cover.view) {
@@ -1754,13 +1812,40 @@ export class Weather implements EnginePlugin {
           { binding: 1, resource: { buffer: cover.buffer } },
           { binding: 2, resource: cover.view },
         ];
-      const code = cover.shader(shader);
-      overlay.draw(c, code, uniform, v as Float32Array<ArrayBuffer>, count, this.coverEntries, layerDepth(c));
-      if (masked) this.drawMask(c, code, uniform, count, this.coverEntries);
+      const code = cover.shader(base);
+      const entries = this.entriesWith(this.coverEntries, lamps);
+      overlay.draw(c, code, uniform, v as Float32Array<ArrayBuffer>, count, entries, layerDepth(c));
+      if (masked) this.drawMask(c, code, uniform, count, entries);
     } else {
-      overlay.draw(c, shader, uniform, v as Float32Array<ArrayBuffer>, count, undefined, layerDepth(c));
-      if (masked) this.drawMask(c, shader, uniform, count);
+      const entries = this.entriesWith(undefined, lamps);
+      overlay.draw(c, base, uniform, v as Float32Array<ArrayBuffer>, count, entries, layerDepth(c));
+      if (masked) this.drawMask(c, base, uniform, count, entries);
     }
+  }
+
+  private lampSource = '';
+  private lampText = '';
+  private lampJoined?: { cover?: GPUBindGroupEntry[]; lamps: GPUBindGroupEntry[]; entries: GPUBindGroupEntry[] };
+  /** The snow shader with the lamps' declarations, rebuilt only when they change. */
+  private lampCode(declarations: string): string {
+    if (this.lampSource !== declarations) {
+      this.lampSource = declarations;
+      this.lampText = lampShader(shader, declarations);
+    }
+    return this.lampText;
+  }
+  /** The bind entries of the cover map and the lamps, the same array while neither changes. */
+  private entriesWith(
+    cover: GPUBindGroupEntry[] | undefined,
+    lamps: { bindings(): GPUBindGroupEntry[] } | undefined,
+  ): GPUBindGroupEntry[] | undefined {
+    if (!lamps) return cover;
+    const own = lamps.bindings(),
+      held = this.lampJoined;
+    if (held && held.cover === cover && held.lamps === own) return held.entries;
+    const entries = [...(cover ?? []), ...own];
+    this.lampJoined = { cover, lamps: own, entries };
+    return entries;
   }
 
   /**

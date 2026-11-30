@@ -352,10 +352,18 @@ interface SkyOptions {
 
 type Vec3 = readonly [number, number, number];
 
+interface WeatherLamps {
+    lamps(group: number): {
+        declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
+}
+
 interface WeatherLensOptions {
     focalDistance?: number;
     aperture?: number;
     filmGauge?: number;
+    maxBlur?: number;
 }
 
 interface WeatherLightningCloudOptions {
@@ -422,6 +430,13 @@ interface WeatherOptions {
     reactive?: boolean;
     exposure?: number;
     lens?: WeatherLensOptions | false;
+    lamps?: WeatherLamps;
+    lampAlbedo?: number;
+    lampPhase?: {
+        forward?: number;
+        back?: number;
+        backWeight?: number;
+    };
     nearFade?: readonly [number, number];
     dropSizes?: readonly [number, number];
     rainVariation?: number;

@@ -8,6 +8,7 @@ import {
   legacyTerms,
   smithGCorrelated,
 } from '../../shared/light-terms.js';
+import { lampScatterWgsl } from '../../shared/lamp-scatter.js';
 // While some light has a `radius` (sized), each light record carries one more vec4f, `size` (x: the radius).
 const declarations = (group: number, sized = false) => /* wgsl */ `
 struct ClusterFrame {view:mat4x4f,grid:vec4u,screen:vec4f,depth:vec4f,intensity:vec4f}
@@ -51,6 +52,15 @@ const culling = (sized: boolean) =>
   }
   clusterCounts[id]=count;
 }`;
+/**
+ * What a particle shader needs to take the clusterer's lamps (`lampScatter`, shared/lamp-scatter.js): the light list and
+ * cell lookups at bindings 4 to 7 of `group`, no shadows, no BRDF.
+ */
+export const clusteredLamps = (group: number, sized: boolean, decay: boolean): string =>
+  declarations(group, sized) +
+  `@group(${group}) @binding(6) var<storage,read> clusterCounts:array<u32>;
+@group(${group}) @binding(7) var<storage,read> clusterIndices:array<u32>;` +
+  lampScatterWgsl(decay);
 export const cullingShader = culling(false);
 /** {@link cullingShader} over light records with their `size` (some light has a radius). */
 export const sizedCullingShader = culling(true);

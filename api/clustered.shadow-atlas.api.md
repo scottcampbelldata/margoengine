@@ -103,6 +103,10 @@ class Clustered implements EnginePlugin {
     }): () => void;
     addShadowCaster(source: MeshHandle | LocalShadowSource): () => void;
     bindings(shadows?: boolean): GPUBindGroupEntry[];
+    lamps(group?: number): {
+        declarations: string;
+        bindings(): GPUBindGroupEntry[];
+    };
     pbr(group: number, shadows?: boolean): {
         declarations: string;
         light: string;

@@ -59,7 +59,7 @@ function rig(options) {
   h.engine.use(weather);
   return { h, weather, passes };
 }
-const uniform = (h) => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 224).data);
+const uniform = (h) => new Float32Array(h.resources.find((r) => !r.destroyed && r.size === 256).data);
 
 test('amount eases to the intensity over fadeSeconds and holds', () => {
   const w = new Weather({ intensity: 1, fadeSeconds: 4 });
@@ -541,7 +541,7 @@ test('precipitation is brightened by the flash through the uniform', () => {
 test('dispose frees the GPU, is idempotent and blocks later use', () => {
   const { h, weather } = rig({ intensity: 1 });
   h.frame();
-  const buffers = h.resources.filter((r) => r.size === 224 || r.size === 16);
+  const buffers = h.resources.filter((r) => r.size === 256 || r.size === 16);
   assert.ok(buffers.length >= 1);
   weather.dispose();
   weather.dispose();
@@ -560,12 +560,12 @@ test('dispose frees the GPU, is idempotent and blocks later use', () => {
 test('device restoration rebuilds the buffers and pipelines', () => {
   const { h, weather, passes } = rig({ intensity: 1, fadeSeconds: 0, particles: 10 });
   h.frame();
-  const old = h.resources.filter((r) => r.size === 224);
+  const old = h.resources.filter((r) => r.size === 256);
   weather.onDeviceRestored(h.engine);
   assert.ok(old.every((b) => b.destroyed));
   h.frame();
   assert.deepEqual(passes.at(-1).draws, [[6, 10]]);
-  assert.ok(h.resources.some((r) => r.size === 224 && !r.destroyed));
+  assert.ok(h.resources.some((r) => r.size === 256 && !r.destroyed));
 });
 
 test('a strike lights the scene: a point light of a measured first stroke, at the strike, through the flash', () => {
@@ -694,7 +694,7 @@ test('flakes off the focal plane draw as the lens blurs them, their light spread
     fadeSeconds: 0,
     lens: { focalDistance: 14.9, aperture: 1.4 },
   });
-  assert.ok(code.includes('let coc=w.lens.x*abs(c.w-w.lens.y)/(c.w*w.eye.w);'));
+  assert.ok(code.includes('let coc=min(w.lens.x*abs(c.w-w.lens.y)/(c.w*w.eye.w),w.blur.x);'));
   assert.ok(code.includes('let px=max(sqrt(sharp*sharp+coc*coc),1.0);'));
   assert.ok(code.includes(' out.alpha=fade*sharp*sharp/(px*px);'), 'Light over the disc: true area over drawn area');
   assert.ok(code.includes('smoothstep(w.lens.z,w.lens.w,nearDistance)'));
