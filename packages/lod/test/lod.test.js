@@ -9,6 +9,7 @@ import {
   PbrMaterial,
 } from "../../core/dist/extension.js";
 import { GLTFAsset, PBRModel } from "../../gltf/dist/pbr.js";
+import { PBRInstances } from "../../gltf/dist/pbr-instancing.js";
 import {
   LODSystem,
   Imposter,
@@ -1071,4 +1072,44 @@ test("cubicWeights: Catmull-Rom interpolates and adds no blur; a soft imposter's
     /cover\+=weights\[k\]\*cv;/,
     "each view adds its weighted cubic coverage",
   );
+});
+
+test("mock GPU: a gltf/pbr bake bounds every one of a primitive's own instances, not only its node (KB-LOD-BAKEINSTANCES1)", async () => {
+  const s = await gpu(),
+    { engine } = s;
+  try {
+    const doc = {
+      asset: { version: "2.0" },
+      nodes: [{ mesh: 0, translation: [1, 0, 0] }],
+      meshes: [{ primitives: [{ material: 0 }] }],
+      materials: [{}],
+    };
+    const v = new Float32Array(60);
+    for (const [k, p] of [
+      [0, [0, 0, 0]],
+      [1, [1, 0, 0]],
+      [2, [0, 1, 0]],
+    ]) {
+      v.set(p, k * 20);
+      v[k * 20 + 3] = 1;
+      v[k * 20 + 6] = 1;
+      v.fill(1, k * 20 + 16, k * 20 + 20);
+    }
+    const model = new PBRModel(engine, new GLTFAsset(doc, []), [], [[{ vertices: v, indices: new Uint32Array([0, 1, 2]) }]]);
+    engine.use(model);
+    // Two copies in the node's space: at its origin and 10 along x (scaled by 2).
+    const copies = new PBRInstances(2);
+    copies.setMatrixAt(1, [2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 2, 0, 10, 0, 0, 1]);
+    model.primitives[0].instances = copies;
+    const imposter = Imposter.bake(engine, model, { frames: 4, frameSize: 16 });
+    // x spans node 1 + [0, 1] and node 1 + 10 + [0, 2]: 1 to 13, so the centre is 7; y spans 0 to 2.
+    assert.ok(Math.abs(imposter.center[0] - 7) < 1e-6, `centre x ${imposter.center[0]}`);
+    assert.ok(Math.abs(imposter.center[1] - 1) < 1e-6, `centre y ${imposter.center[1]}`);
+    // The farthest point from (7, 1, 0) is the first copy's (1, 0, 0) or the second's (13, 0, 0) corner: hypot(6, 1).
+    assert.ok(Math.abs(imposter.radius - Math.hypot(6, 1) * 1.01) < 1e-5, `radius ${imposter.radius}`);
+    assert.equal(model.primitives[0].instances, copies, "the model keeps its instances");
+    imposter.dispose();
+  } finally {
+    s.close();
+  }
 });

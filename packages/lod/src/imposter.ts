@@ -872,20 +872,38 @@ export class Imposter {
       const min = [Infinity, Infinity, Infinity],
         max = [-Infinity, -Infinity, -Infinity],
         points: number[] = [];
+      // Every drawn copy counts: a primitive's own instances (EXT_mesh_gpu_instancing) place it at node x instance
+      // (KB-LOD-BAKEINSTANCES1).
+      const m = new Float64Array(16);
       for (const p of model.primitives) {
-        const m = p.node.matrix,
-          v = p.vertices;
-        for (let i = 0; i < v.length; i += 20)
-          for (let r = 0; r < 3; r++) {
-            const x =
-              m[r] * v[i] +
-              m[4 + r] * v[i + 1] +
-              m[8 + r] * v[i + 2] +
-              m[12 + r];
-            points.push(x);
-            min[r] = Math.min(min[r], x);
-            max[r] = Math.max(max[r], x);
-          }
+        const n = p.node.matrix,
+          v = p.vertices,
+          inst = p.instances,
+          copies = inst ? inst.count : 1;
+        for (let j = 0; j < copies; j++) {
+          if (inst) {
+            const d = inst.data,
+              o = j * 24;
+            for (let col = 0; col < 4; col++)
+              for (let r = 0; r < 4; r++)
+                m[col * 4 + r] =
+                  n[r] * d[o + col * 4] +
+                  n[4 + r] * d[o + col * 4 + 1] +
+                  n[8 + r] * d[o + col * 4 + 2] +
+                  n[12 + r] * d[o + col * 4 + 3];
+          } else m.set(n);
+          for (let i = 0; i < v.length; i += 20)
+            for (let r = 0; r < 3; r++) {
+              const x =
+                m[r] * v[i] +
+                m[4 + r] * v[i + 1] +
+                m[8 + r] * v[i + 2] +
+                m[12 + r];
+              points.push(x);
+              min[r] = Math.min(min[r], x);
+              max[r] = Math.max(max[r], x);
+            }
+        }
       }
       const c = this.center;
       for (let r = 0; r < 3; r++) c[r] = (min[r] + max[r]) / 2;

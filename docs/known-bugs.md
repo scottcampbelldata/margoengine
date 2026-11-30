@@ -6,6 +6,30 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: an imposter bake framed a gltf/pbr model by its nodes only, missing its own instances (KB-LOD-BAKEINSTANCES1, lod)
+
+- **Repro:** `Imposter.bake(engine, model)` of a model whose primitive carries its own instances (glTF
+  `EXT_mesh_gpu_instancing`, or `primitive.instances` set in code), one copy at the node and one 10 m along x: the
+  bake's centre and radius came from the vertices under the node alone (centre x 1.5 instead of 7), so every view cut
+  the second copy off.
+- **Cause:** the bounds loop in `Imposter.bake` (packages/lod/src/imposter.ts) placed each vertex by `p.node.matrix`
+  and never read `p.instances`, though the bake draws every instance (world = node x instance).
+- **Fixed:** the loop places each vertex under node x instance for every one of the primitive's instances.
+- **Regression:** `packages/lod/test/lod.test.js` ("a gltf/pbr bake bounds every one of a primitive's own instances").
+
+### Fixed 2026-11-30: the textured scatter's imposter baked with every copy of the field in its pose (KB-SCATTER-LODBAKEPOSE1, scatter)
+
+- **Repro:** `TexturedScatter.attach(engine, model, placements, {lod: {}})` with no imposter given: the bake's `pose`
+  handed the model the scatter's rows (every placement), so each view drew all the field's plants that fell inside
+  the plant's bounding sphere at the root, and with KB-LOD-BAKEINSTANCES1 fixed the bake would have framed the
+  whole field. `packages/scatter/test/textured-lod.test.js` on the parent commit: the pose showed 800 rows instead of
+  the model's own two.
+- **Cause:** `TexturedLod.bake` (packages/scatter/src/textured-lod.ts) posed by `detach()`, which restores the full
+  rows the scatter draws, not the plant as authored.
+- **Fixed:** the pose gives each part the model's own instances (none: the part once) and drops the fade; after the
+  bake the near rows (or, before the LOD starts, the full rows) go back.
+- **Regression:** `packages/scatter/test/textured-lod.test.js` ("the imposter bakes one plant").
+
 ### Fixed 2026-11-30: a shot's measure never carried its ships record (KB-SHOT-KEELSTATIONS1, tools/shot)
 
 - **Repro**: any shot file with `page.ships`: the measure failed with "KEEL_STATIONS is not defined".
