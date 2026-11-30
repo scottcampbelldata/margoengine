@@ -1,0 +1,51 @@
+{
+  "harbor": {
+    "title": "Harbor Ambience 1",
+    "creator": "clif_creates",
+    "source": "https://freesound.org/people/clif_creates/sounds/254125/",
+    "url": "https://cdn.freesound.org/previews/254/254125_3530854-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "boardwalk": {
+    "title": "Small Boat Wake on River lapping under Wooden Boardwalk",
+    "creator": "Alex_hears_things",
+    "source": "https://freesound.org/people/Alex_hears_things/sounds/758858/",
+    "url": "https://cdn.freesound.org/previews/758/758858_2309965-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "cargo-hull": {
+    "title": "Amazon River Cargo Boat- Water against Hull",
+    "creator": "edfrederick",
+    "source": "https://freesound.org/people/edfrederick/sounds/871472/",
+    "url": "https://cdn.freesound.org/previews/871/871472_16331892-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "bow-close": {
+    "title": "Sailing boat, bow wave (close perspective)",
+    "creator": "Pfannkuchn",
+    "source": "https://freesound.org/people/Pfannkuchn/sounds/360631/",
+    "url": "https://cdn.freesound.org/previews/360/360631_627541-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "bow-distant": {
+    "title": "Sailing boat, bow wave (distant perspective)",
+    "creator": "Pfannkuchn",
+    "source": "https://freesound.org/people/Pfannkuchn/sounds/360630/",
+    "url": "https://cdn.freesound.org/previews/360/360630_627541-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "engine": {
+    "title": "Large Ship Engine Idle",
+    "creator": "Suhuy",
+    "source": "https://freesound.org/people/Suhuy/sounds/715171/",
+    "url": "https://cdn.freesound.org/previews/715/715171_11084783-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "submerged": {
+    "title": "140816_Brela_HarborSub2.wav",
+    "creator": "blaukreuz",
+    "source": "https://freesound.org/people/blaukreuz/sounds/249755/",
+    "url": "https://cdn.freesound.org/previews/249/249755_623488-hq.mp3",
+    "license": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

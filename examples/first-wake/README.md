@@ -28,8 +28,10 @@ node examples/first-wake/sound.mjs test-results/first-wake.wav
 sails the same voyage itself on a level sea, with no heave, pitch or roll, which takes a few seconds. Add
 `?voyage=scripted` to the page to see the scripted ship at the physics ship's pace instead.
 
-The sound cues keep their authored lengths and start where the physics ship is. The harbour bed still ends at the
-authored 47 s, so it leaves a gap before the underwater pass until it is cued again against the recordings.
+The sound cues (`sound-cues.js`) start where the physics ship is. The harbour bed runs from the dock to the underwater
+pass, 92 s. The harbour recording has 60 s, so the boardwalk recording's unused tail takes over at the same filtered
+loudness. The cold open's hull water lasts its 6.4 s. The recordings are CC0 and are credited in
+[`../demo-audio/README.md`](../demo-audio/README.md).
 
 The scene uses the public Margo packages for camera, glTF PBR, materials, geometry, environment lighting, fog, screen-space reflection, filtered water, Kelvin wakes, underwater optics, tonemapping, and titles. The picture is rendered entirely in the engine. The soundtrack uses [CC0 harbor, engine, water and hydrophone recordings](../demo-audio/README.md) cued to the shot timeline.
 
