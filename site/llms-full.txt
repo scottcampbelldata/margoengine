@@ -1379,7 +1379,7 @@ console.log(meshes.length);
 ## No bundler: an import map from a CDN
 
 Every entry is a plain ES module, so a page can load Margo straight from a CDN with an import map.
-`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,623 of them) to jsDelivr;
+`margoengine/dist/importmap.json` maps every `margoengine` and `@margoengine/*` entry (3,625 of them) to jsDelivr;
 copy it into the page, or only the lines your imports reach:
 
 ```html
@@ -6880,6 +6880,7 @@ only: no timings.
 | Own 2D physics solver (`packages/physics2d/kernel`, native only until `@margoengine/physics2d/next`, 2026-11-08) (LIM-527) | Enforced: polygons of up to 8 corners; by default 4 substeps a step, each one biased and one relaxing pass. | Contacts are soft constraints with substeps (Catto, Solver2D, 2024): springs that push an overlap out at no more than 3 m/s, so stacks do not hop, held to a quarter of the substep rate (60 Hz), or an eighth (30 Hz) for an unloaded pair of dynamic bodies at one pass, which lets a deep pile settle and sleep. | By method: a pile sits lower than its boxes add up to, by its load over the springs: a two-point contact carrying load L sinks L g k / (2 omega^2), k the point's inverse effective mass. The 20-row pyramid's top drops 28.26 mm, 28.35 mm when built top down (Box2D v3 29.11, Rapier 2D 29.56 on the same scene), and a heavy box on three light ones at 1:100 drops 52.29 mm, 0.6 percent from the closed form; nothing moves once resting. The contacts are solved colour by colour, coloured from the top of the scene down along gravity, so a pile rests the same whatever order its bodies were made in. The 100-row pyramid's top drops 684 mm by 10 s (Box2D v3 726, Rapier 2D 735) and its row 30 spreads 48 mm (70, 64): a pair keeps last step's reference face while the two faces' separations lie within one slop (5 mm), and a clipped point keeps the id of the end it replaces, so resting points keep their warm start. Positions move in doubles and contacts are worked out relative to a pair's first body, so a pile 10 km out rests as the same pile at the origin. | More substeps or passes stiffen the springs: 8 substeps of 2 passes at `contact_hertz` 120 drop the pyramid's top 2.09 mm. Rapier's other integration parameters are settings too (2026-11-26): `warm_start` (0 to 1, default 1), `allowed_penetration` (default 0, kept on top of the 5 mm slop), `prediction_distance` (default 2 cm, the reach at which pairs get contact points) and a contact spring of its own for pairs with a fixed or kinematic body (`static_contact_hertz`, `static_contact_damping`, unset by default: the contact spring); at their defaults every step is the step before they existed (the pinned scenes in `kernel/tests/bits.rs`). |
 | Own 2D physics polylines (`packages/physics2d/kernel`, native only until `@margoengine/physics2d/next`, 2026-11-08) (LIM-529) | Enforced: a chain needs 2 points (3 when closed) after points closer than 2.5 mm to the one before are dropped. | Each segment knows its neighbours' far vertices (ghosts), so a shape crossing a join meets one surface, not the next segment's end edge on (Catto, Ghost Collisions, 2020). | By method: a contact's normal tilted toward a join is kept only at a corner that turns away from the shape, and only up to the neighbour's face; at a flat or concave join the contact is the face's. A box and a ball slide at 5 m/s across 50 joins keeping vx at 5 within 1e-4 (Box2D v3's chain: the same; Rapier 2D's polyline catches, vx down to -0.17). Separate segments or tile boxes still catch at their seams, as they do in both references. | Build floors and tile outlines as one chain; `create_chain` with `closed` for a loop. |
 | Own 2D physics joints (`packages/physics2d/kernel`, native only until `@margoengine/physics2d/next`, 2026-11-08) (LIM-534) | Enforced: revolute, prismatic, fixed (rigid or a soft weld), rope, spring, distance, target, motor, friction, wheel and pulley joints between two bodies, and a gear over its two bodies and their carriers (2026-11-30); a revolute limit reads the relative angle from -pi to pi, so its limits lie within that range. | Joints are soft constraints on the substeps as contacts are, at `joint_hertz` 60 (held to a quarter of the substep rate) and damping ratio 2, pulling error out at no more than 3 m/s. Runs of joints (a chain, a limb) are solved exactly in one sweep (Baraff 1996); joints at a body with three or more, and the joint that would close a ring, one joint at a time. A taut joint stiffens its bodies' turning by its pull (geometric stiffness, Andrews, Teichmann and Kry 2017), taken implicitly, so a heavily loaded chain holds at 4 substeps. | By method: the stiffness damps only the stiff zigzag a heavy load sets up in a chain; it moves a pendulum's period by 0.007 percent. A 50-link chain under a 1000:1 end mass stretches at most 0.55 percent (Box2D v3 29.88 times, Rapier 2D 22.18 times on the same scene); with `joint_geometric_stiffness` off it flies to 69 times. | `joint_geometric_stiffness: false` gives the plain inertia. |
+| 2D springs (`@margoengine/physics2d`, `packages/physics2d/kernel` `spring_step`, DYN-02, 2026-11-30) | By method: a spring row (the spring joint, the distance joint's spring, a wheel's suspension, a motor with stiffness) up to omega h = 1 a substep takes the exact map of its linear oscillator (Gautschi 1961; Hairer, Lubich and Wanner 2006, ch. XIII) once a substep, in the biased pass: an undamped spring keeps its amplitude and period to float rounding and a damped one decays by exp(-zeta omega t) at omega_d. A stiffer spring (past omega h = 1, 38 Hz per unit of effective mass at the default 4 substeps of 60 Hz) keeps the soft step's implicit row in both passes (Catto 2011, 2024), which loses about 1 - (1 + (omega h)^2)^(-pi / (omega h)) of its amplitude a cycle and turns it into a nearly rigid row. | The exact map is stable for one row at any stiffness but rows coupled through shared bodies are not, and a spring near the substep rate would alias; the implicit row is unconditionally damped. | Measured (`kernel/tests/spring_energy.rs`, `tests/kernel-closed-form.test.js`, both Wasm builds): amplitude lost a cycle at 4 substeps went from 7.9 / 21.9 / 56.1 percent (0.5 / 1.5 / 5 Hz) to under 0.001 percent, at 1 substep from 28.0 / 62.7 / 96.1 percent to under 0.001 percent; the period within 0.01 percent; zeta 0.05 / 0.1 / 0.25 decay within 0.01 percent of the closed form; a 20-ball spring chain with a 100:1 end mass stays bounded up to omega h 0.95. Bytes: `physics2d.wasm` 504,740 to 507,088 B raw (181,167 to 182,021 gzip), `physics2d-scalar.wasm` 587,021 to 589,365 B (200,153 to 200,933 gzip), the pinned exp and sin and the map; both load on their own, so no entry grows. | More substeps bring a stiff spring into the exact range. |
 | 2D rigid body behaviour (`@margoengine/physics2d`, DYN-02, 2026-11-30) | By method: the soft step (Catto 2024, as Box2D v3) bounces a contact at the approach speed it had when the step began, so a ball that lands late in a step leaves at e times that, between e (v - g dt) and e v (`tests/validation2d.test.js`), at the state of the art: Box2D v3 and Rapier 2D bounce the same way. Contacts in series are springs in series, so a stack of 10 boxes settles 32 mm lower than rigid boxes would. A motor joint capped below the force that stopping needs overshoots and comes back, as Box2D's does. Touching balls struck together (a Newton's cradle with no gap) share the blow in one step, as in Box2D and Rapier; `newtonsCradle` hangs them 3 cm apart, past the 2 cm contact margin, so each strike is one ball on the next, and the last ball leaves at the first's speed less the arms' lift and the step's slowing, g gap dt / L a strike. Rolling resistance acts at the larger of the two shapes' core radii. An explosion pushes what it reaches with no shadowing by what lies between, as Box2D's. A disc rolls within 3e-4 of (2/3) g sin(theta) and rides within the soft contact's resting compression, 2 g / (2 pi 60 Hz)^2, of what it rolls on. | The soft step trades a step's exact contact order for stability at large mass ratios and few iterations; event-ordered collisions would need a time of impact for every pair. | Measured: bounce within 1e-4 of e times the step-start speed; stack sag 32 mm at 10 boxes; cradle last ball within 0.6 percent of the derived speed at 60 Hz. | More substeps (`setSolver({ substeps })`) shrink the step-start error and the sag; space touching balls past 2 cm. |
 | Stage model viewer (`@margoengine/stage/viewer`, 2026-11-05) | A failed `addViewer` puts back what it changed; it does not freeze the camera while it loads, so a visitor who moves it meanwhile keeps that move. WebGPU only, as gltf/pbr. One model per viewer; the model must have geometry. A 'cascaded' floor is a plain box 40 model sizes wide, so its far edge shows as a horizon line against the backdrop; 'contact' has no such line. Lamp, shadow and floor values were picked by eye on one model (flight helmet), not measured against a reference. | One call has to fit any model, so sizes come from `model.bounds` at load. An animated model does not resize them, and the contact shadow is cached (`static`) unless `shadow: {static: false}`. | A model that grows or moves keeps its first shadow and framing; a horizon line with 'cascaded'. | Pass `environment`, `background`, `shadow` and `tonemap` to override, `false` to remove a part. Real-GPU check: `npm run test:gpu --workspace packages/stage`. |
 | Headless readback (`@margoengine/headless`, `/frames`, 2026-11-24) | `createFrameReader` holds 1 to 16 frames (default 3), one buffer of `height` rows of `width * 4` bytes rounded up to 256 for each; `readPixels` keeps one such buffer on the canvas between reads of one size. Work counts on a recording device (tests/readback.test.js): 12 frames at depth 3 make 3 buffers, 12 copies and 12 maps, and a push waits only for the oldest frame. No wall-clock speed claim until the speed phase. | Creating a buffer and waiting for the frame just drawn on every frame holds back a film render. | A frame reader hands each frame out `depth - 1` pushes later. After a lost device its held frames reject. Pixels are converted as 32-bit words, which assumes a little-endian CPU, as every WebGPU platform is. | `readPixels` for one frame at a time, or `depth: 1`. |
@@ -12075,6 +12076,8 @@ Batch 270 job 2 min+gzip: vfx/over-life 0 -> 1,575 B (new ceiling 1,831 B), root
 
 2026-11-30 (KB-VFX-SMOKEROD1) min+gzip: vfx/over-life 1,833 -> 2,327 B, ceiling 2,089 -> 2,583 B. Why the bytes are worth it: `expand` carries a puff's birth offset out with the size curve, so a smoke column keeps its width as it rises instead of every puff growing about the axis, and `follow` relaxes the velocity along the launch toward the speed curve, so curl churn wobbles a puff instead of walking it 1,000 to 1,500 m off a 210 to 285 m plume (Fauld fr058). Split cost: both are WGSL added only when set and both edit the same slot load and store as the rest of the entry (the slot grows to 2 vec4 with `expand`), so a second entry would have to duplicate or export those edits and hook into the same synchronous attach; an effect that sets neither pays nothing at run time. Core and stage unchanged.
 
+2026-11-30 (KB-VFX-SMOKEROD1, part 3) min+gzip: vfx/detail 0 -> 1,454 B (new entry, ceiling 1,710 B); vfx/smoke 4,572 -> 4,604 B, ceiling 4,599 -> 4,860 B (it imports detail and passes 0.6 by default); vfx/clouds 9,548 -> 9,552 B inside its 9,804 B ceiling (the noise moved to a module both share). vfx/detail is a billboard patch only: no buffer, no uniform and no extra pass; it adds a flat u32 varying (location 14) and six noise octaves a fragment while a particle is drawn large enough to show them. Billboards only (refused with `mesh`); read at attach, and a change after attach throws.
+
 ## Batch 193 job 1: hue grading
 The optional @margoengine/tonemap/hue entry is 2,165 B min+gzip (new entry, previously absent). Grade stays 1,552 B; tonemap root stays 12,553 B and core + stage stays 24,209 B. HueGrade replaces Grade in extensions, adding hueShift in degrees (-360..360, default 0) and hueHue circular [input degrees, signed offset degrees] points (1..64, inputs strictly increasing in [0,360), offsets -360..360, default absent). It preserves HSV saturation/value, rather than luminance, after Grade's wheels, tone curves and hue saturation. Display-linear 0..1 is rotated; HDR excess passes through as in Grade. Offsets interpolate linearly including last-to-first. One uniform binding, 1,648 bytes, no extra draw or texture. Default hue controls preserve pixels. Options validate at construction and every frame.
 
@@ -13832,7 +13835,7 @@ The same holds for glTF models with BLEND parts (KB1824, 2026-11-11): Khronos Gl
 
 GrassScatter no longer hits it (KB-SCATTER-COVERREPEAT1, 2026-11-29): its covered rings blended a field of blades that overlap within one draw, so every 4x meadow shot differed from render to render on NVIDIA (Above the Treeline: 14 to 75 pixels, one level, all in the grass). On a multisampled target they now take alpha to coverage, unblended, and repeat bit for bit (`packages/scatter/test/grass-repeat.browser.mjs`, 4x and 1x).
 
-Weather's rain and snow no longer hit it where a post capture is attached (KB-WEATHER-RAINREPEAT1, 2026-11-29): their streaks and flakes overlap one another in one draw, so Last Tram's roof still at 4x drew 52 pixels one level apart between two renders on the RTX A6000. On a multisampled frame with a 4x scene capture (Tonemap, Bloom, PostStack, SSAO, TAA) they now blend at one sample into an rgba16float layer of the frame's size, test depth in the shader against each of the capture's four samples (alpha scaled by the share in front), and the layer is laid over the frame by one full-screen draw; two renders of that still are the same bytes (`tests/last-tram-rain-repeat.browser.mjs`), and a raw-API page shows the method repeats where the straight blend does not (`scripts/reference-rendering/overlay-layer-repeat.html`: 17 of 23 frames differ blended into 4x, 0 of 23 through the layer). Against the straight blend the still keeps its mean luma (47.930 both) and 2,284 of 2,073,600 pixels move by more than 2 levels (215 by more than 8, at most 23), on streak edges, which the layer rasterizes at one sample. A canvas-only 4x frame with no capture has no readable depth, so its particles still blend straight in; capture at one sample there for byte-exact frames. Hail, the rain effects (`WeatherFX`) and star fields (`/astro`) draw through the same overlay and do not pass the depth yet.
+Weather's rain and snow no longer hit it where a post capture is attached (KB-WEATHER-RAINREPEAT1, 2026-11-29): their streaks and flakes overlap one another in one draw, so Last Tram's roof still at 4x drew 52 pixels one level apart between two renders on the RTX A6000. On a multisampled frame with a 4x scene capture (Tonemap, Bloom, PostStack, SSAO, TAA) they now blend at one sample into an rgba16float layer of the frame's size, test depth in the shader against each of the capture's four samples (alpha scaled by the share in front), and the layer is laid over the frame by one full-screen draw; two renders of that still are the same bytes (`tests/last-tram-rain-repeat.browser.mjs`), and a raw-API page shows the method repeats where the straight blend does not (`scripts/reference-rendering/overlay-layer-repeat.html`: 17 of 23 frames differ blended into 4x, 0 of 23 through the layer). Against the straight blend the still keeps its mean luma (47.930 both) and 2,284 of 2,073,600 pixels move by more than 2 levels (215 by more than 8, at most 23), on streak edges, which the layer rasterizes at one sample. On a normalized (8 or 10-bit) frame the layer clamps each fragment to 0 to 1, as the straight blend does there (KB-SKY-LAYERCLAMP1, 2026-11-30); the TAA rain check's streaks at 4x read 0.54 plain and 1.12 masked through the layer against 0.41 and 0.94 blended straight in. A canvas-only 4x frame with no capture has no readable depth, so its particles still blend straight in; capture at one sample there for byte-exact frames. Hail, the rain effects (`WeatherFX`) and star fields (`/astro`) draw through the same overlay and do not pass the depth yet.
 
 ## Shot tool masks (tools/shot, 2026-11-14)
 
@@ -19303,6 +19306,33 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Fixed 2026-11-30: an undamped 2D spring lost a fifth of its amplitude a cycle at the default substeps (KB-PHYS2D-SPRINGLOSS1, physics2d kernel, DYN-02)
+
+- **Repro:** a 1 kg ball on a distance joint's spring of 1.5 Hz and no damping, pulled 1 m and let go at the default 4
+  substeps of 60 Hz: each peak was 0.781 of the last (21.9 percent lost a cycle; 56 percent at 5 Hz, 0.8 percent at 128
+  substeps). The spring joint and a wheel's suspension did the same. The period was right.
+- **Cause:** two losses in `motor_row` (`packages/physics2d/kernel/src/joint.rs`). The soft step's row is backward Euler
+  in the spring, determinant 1 / (1 + (omega h)^2) a substep, about 2 pi^2 f h of the amplitude a cycle (11.6 percent
+  here); and the relaxing pass, after the poses moved, solved the spring row again at the new length, a second implicit
+  kick that doubled the loss.
+- **Fix:** a row with stiffness up to omega h = 1 takes the exact map of its linear oscillator (`spring_step`: the one
+  map with the pose update x + h v whose eigenvalues are exp((-zeta +- i sqrt(1 - zeta^2)) omega h); Gautschi 1961,
+  Hairer, Lubich and Wanner 2006) once a substep, in the biased pass only. Loss a cycle is now under 0.001 percent at
+  any substep count, the damped decay matches exp(-2 pi zeta / sqrt(1 - zeta^2)) within 0.01 percent. Stiffer springs
+  keep the implicit row in both passes. Regression: `packages/physics2d/kernel/tests/spring_energy.rs` and
+  `packages/physics2d/tests/kernel-closed-form.test.js` (at the default substeps now; kept 0.781 a cycle on the old Wasm).
+
+### Open 2026-11-30: a stiff 2D spring chain with a 100:1 end mass diverges (KB-PHYS2D-STIFFCHAIN1, physics2d kernel)
+
+- **Repro:** 20 balls of 1 kg joined by distance joints' springs of 0.5 m, a 100 kg ball on the end, hung from a fixed
+  body and let fall from level, no damping: at 1 substep the speeds run to 1e10 m/s within 10 s at 80 Hz and 1000 Hz,
+  at 4 substeps to infinity at 1000 Hz (`chain` in the measurement kept with KB-PHYS2D-SPRINGLOSS1; the same before
+  and after that fix, since springs past omega h = 1 keep the implicit row). Rigid distance joints hold the same chain.
+- **Cause:** not yet found. Measured: solving these stiff rows in the biased pass only bounds them (172 and 720 m/s
+  peaks, still wrong), so the relaxing pass's second solve at the moved length feeds it; the rows are per unit of
+  effective mass, so the light links carry stiffness far above the substep rate with no cap, where the joint spring
+  (`joint_spring`) is held to a quarter of it.
+
 ### Fixed 2026-11-30: every shot of a storm opened dry and filled with snow over its first seconds (KB-SKY-WEATHERSTART1, sky/weather; found by the Fitzgerald film lane, fz007)
 
 - **Repro:** `examples/fitzgerald` fz007 (`Weather` snow at intensity 0.55, no lamps): the open still had no flake in
@@ -19368,6 +19398,30 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   uniform) and `packages/water/test/whitecap-coverage.browser.mjs` (drawn cover at 25, 30 and 36 m/s, streaks alone and
   caps alone, within a factor 1.5: 35.9% against 32.7% at 30 m/s). On the Fitzgerald's night frames the streaks are
   drawn but read weakly: foam lit by a dark overcast at night in snow is little brighter than the veiled water.
+
+### Fixed 2026-11-30: the hull girder's loads did not close, so a heaving hull carried a spurious bending moment (KB-PHYS-GIRDERBALANCE1, physics/hull-girder; found by the Fitzgerald film lane, theory runs)
+
+- **Repro:** the Fitzgerald theory runs (channel-films `Scripts/fitzgerald/theory_runs.mjs`, H_s 7.62 m, 10 s) broke
+  the girder in bending at 128 s in all three load cases (NTSB, USCG low and high), over hatches 8 to 10, at
+  utilisation 0.998, 1.001 and 1.005. In `tests/coupling/hull-girder-balance.test.js` a 100 m box barge heaving and
+  pitching freely in calm water leaves 3.3e8 N m at its girder's far end and 2.1e7 N m at mid-span, where strip theory
+  gives the even barge only the end faces' 1.4e6 N m.
+- **Cause (measured by splitting the Fitzgerald girder's sections into still water, pressure, wave, inertia, flooding
+  and deck parts, 100 to 131 s):** `HullSolver` moves the hull under more than the girder's load function gives it:
+  the water's added mass (its solve takes M (M + A)^-1 of the load), radiation memory, diffraction, slamming and roll
+  damping. The girder took the weight with the hull's true inertia (`addWeight` with motion) and the Froude-Krylov
+  pressure (`addSea`), so its loads summed to about minus A a, which stood at the far end. On the Fitzgerald the bow
+  edge swung between -2.4 and +1.1 GN m with nothing there to hold it, and the section over hatches 8 to 10 read
+  -1.40 GN m at 128 s where the closed loads give -0.90 GN m.
+- **Fix:** `HullGirderSolver` puts each step's loads in balance before it integrates them (`balance`, default
+  `'mass'`): `addReaction` adds the force and moment that close the loads, shared among the stations by a weight,
+  linear along x, as the radiation load of a rigid motion is linear in x times the sectional added mass by strip theory
+  (Salvesen, Tuck and Faltinsen 1970; Journee and Massie 2001, ch. 6; Jensen 2001, ch. 4). `stationAddedMass` gives
+  those weights from each station's Lewis section (heave and sway added mass); `'mass'` uses the stations' mass;
+  `'none'` keeps the old raw loads. `reaction()` reads what was added.
+- **Regression:** `packages/physics/tests/coupling/hull-girder-balance.test.js`: unbalanced the barge's far end carries
+  over 0.3 M a L; balanced by `stationAddedMass` or the default, the far end closes to 1e-9 of that and mid-span stays
+  within 5 percent of the end faces' push; `addReaction` closes any load set with a share linear along x.
 
 ### Fixed 2026-11-30: the hull girder's sea load asked the sea the same heights about five times over (KB-PHYS-ADDSEACOST1, physics/hull-girder; found by the Fitzgerald film lane, J6)
 
@@ -19489,6 +19543,21 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   own double-click detection is not. `chart-polish` passes on native Firefox 161.0.
 - **Regression:** tests/typed-fill.test.js "on that route a double click ends in one dblclick event".
 
+### Fixed 2026-11-30: rain on an 8-bit 4x frame drew nearly 3 times too bright (KB-SKY-LAYERCLAMP1, shared particle overlay; found by lane D)
+
+- **Repro:** `node packages/sky/test/features-check.mjs weather`, Edge 158 and native Firefox 161.0, RTX A6000: "the
+  mask keeps the streaks TAA averages away", plain 1.36, masked 2.45 (rain of brightness 3 under TAA on a bgra8unorm
+  4x frame). The parent of KB-WEATHER-RAINREPEAT1's fix gives 0.41 and 0.94.
+- **Cause:** that fix's layer is rgba16float, so a fragment's colour above 1 was blended and laid over the frame as it
+  was. A blend into a normalized target clamps its source to 0 to 1 first (W3C WebGPU, "Color Target State",
+  https://www.w3.org/TR/webgpu/#color-target-state), so the straight draw never added that light.
+- **Fix:** for a normalized frame format `layeredShader` saturates the fragment's colour and alpha before the layer's
+  blend (packages/shared/particle-overlay.js). Float frames are unchanged. The check then gives 0.54 and 1.12 at 4x
+  (the 1x draw: 0.54 and 1.19); what is left against the straight 4x draw is the layer's one-sample streak edges
+  (docs/limits.md).
+- **Regression:** packages/sky/test/particle-layer.test.js "a layer for a normalized frame clamps each fragment to 0
+  to 1, as the direct blend does", and the check above (`sky test:gpu`).
+
 ### Open 2026-11-30: steps that fail on native Firefox 161 and pass on Edge (KB-FF-ROW3, sciviz and vfx; found by lane D)
 
 - **Repro:** native Firefox 161.0, RTX A6000, packages built, `node scripts/gpu-package-tests.mjs --serial --keep-going
@@ -19497,8 +19566,6 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   whole draw": 39 of 39 bricks resident, 21,663 of 172,800 pixels differ, max 139 (bricks-browser.js:432).
 - **vfx test:gpu** (not yet run on Edge in this pass): "big: no pixel over the core's radiance at peak 0.5 (channel
   188): the brightest is 255", and the step passed its 600 s limit.
-- **sky test:gpu** (not yet run on Edge in this pass): "the mask keeps the streaks TAA averages away": plain
-  1.36, masked 2.45.
 - **Cause:** not established.
 
 ### Fixed 2026-11-30: on native Firefox an MP4 from `encodeVideo` played a frame too long (KB-FF-LATESTAMP1, headless; found by lane D)
@@ -19689,8 +19756,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   about 25 bushes inside the fence, and its placement sank each model by a fraction of its scale in world metres,
   burying the 7 cm stones. Judged on the ten stills: stones and rock clusters read in `hook`, `rows-east` and
   `rows-level`, the tracks read down the hero aisle, and `drive` shows the slew ring and flanges on the post. Still
-  open: the scrub barely reads at film distance, and the controller box is on the post's far face from the `drive`
-  camera.
+  open: the scrub barely reads at film distance (outside the fence about one bush every 470 m2, where creosote flats run one
+  every 10 to 40 m2, and the Shrub 02 scan is open twigs, so in the aerials it is a sparse speckle).
+- **Fixed, the drive head facing (2026-11-30):** the film placed every hero drive unturned, so the controller box (the
+  model's +x face) sat on the post's far face from the `drive` camera. Each drive head is now turned half a turn about
+  the vertical, which keeps the slew ring on the tube's axis: the `drive` still shows the labelled box, the finned motor
+  and the conduit in front of the post. Regression: `tests/showcase-film-stills.test.js`.
 
 ### Fixed 2026-11-30: the timber-valley blowup's mid bounce read over 100 percent: airlight taken out, then the albedo masks coded as T6 decodes them (KB-LOOK-TV-HAZEBOUNCE1, headless, sky, post, tools/shot)
 
@@ -19774,7 +19845,10 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   ground filled the view the repeat drew as a grid. `@margoengine/terrain` now hex-tiles every layer by default
   (`TerrainLayer.tiling`, three reads at per-cell offsets; Heitz and Neyret 2018, Mikkelsen 2022), colour, bump relief
   and `TerrainMaterials` maps alike. Regression: `packages/terrain/test/hex.browser.mjs` (correlation one repeat over
-  0.997 on the grid, 0.033 hex). The Treeline stills are not re-rendered yet: check `treeline` and `alpine` first.
+  0.997 on the grid, 0.033 hex). Re-rendered all ten probes with hex (2026-11-30, lane E `.lane/tl/hex`, not
+  approved): on `treeline` the near turf's diagonal weave is gone (79 percent of the foreground pixels change, mean 22
+  levels; the turf reads random at a little less contrast, as the hex blend averages three reads); on `alpine` the
+  near rock shows no lattice before or after, only the gravel texture's own fine even speckle, which stays.
 - **Not yet traced:** the blob clouds (`@margoengine/sky/volumetric-clouds`, 14 km scale, 54 steps) and the flat
   far plain in `credit` (`@margoengine/biomes`' horizon ring).
 
@@ -20177,6 +20251,16 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   under the 0.3 w the plume measurements give, so the column has no meanders; (3) no fine detail (a vfx `detail`
   feature for billboards is in progress). In fr057 the dump's 60 m flame front stands clear of the trees; its smoke
   reads as soft glow-lit billows with no fine lumps.
+- **Fixed 2026-11-30, smoke puffs drawn as smooth discs (KB-VFX-SMOKEROD1, part 3; fr057):** each smoke puff was a
+  plain soft disc, (1 - r^2)^2, so a column seen close (fr057's dump fire) read as smooth blurred billows with no fine
+  lumps. Root cause: vfx billboards had no detail below the particle's own size; only vfx/clouds had band-limited
+  edge noise. New vfx/detail moves any billboard's soft edge by the same noise (moved to one shared module): six
+  value-noise octaves from 8 cycles across, each kept only while a pixel can show it (Perlin 1985; Ebert et al. 2003),
+  seeded by the particle's birth angle, applied to the shape's own coverage a by detail x noise x 4 a (1 - a). Smoke
+  passes 0.6 by default. New fr057 (`.lane/rod/c-fr057`): the billows have fine lumps; high-pass over the smoke
+  (box 600,0,1900,430) r8 1.56 -> 1.66, r32 2.56 -> 3.21, r64 5.22 -> 5.88. fr058's columns, 2 km off, change little (a
+  puff a few dozen pixels across keeps only the coarse octaves, as designed). Still open: items (1) and (2) above.
+  Test: `packages/vfx/test/detail.test.js`.
 - **Fixed 2026-11-30, the white fields and the grey bowl (fr005, fr062, fr065, fr086):** the fields downwind of the
   crater drew white-grey and the bowl a grey disc. Root cause: terrain's `fall` event laid every deposit as the ash
   cover (0.36 grey), and Fauld's crater earth fell thickest in the bowl, over the crater's fresh soil. A fall now takes
@@ -20554,7 +20638,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Regression:** `packages/procedural/test/conifers.test.js` ("a conifer's needle albedo is its genus's measured
   reflectance ..."), `packages/procedural/test/conifer-near.test.js` ("the needle colour follows the measured ...").
 
-### Open 2026-11-29: far broadleaf boards mirror about 1.3 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
+### Open 2026-11-29: far broadleaf boards mirror about 1.1 times the near crown's sky (KB-PROCEDURAL-BOARDSPEC1, procedural, scatter)
 
 - **Repro:** the tele3 frames of KB-PROCEDURAL-BAKEBACK1 below: the specular sky term over the far alder (radius 250)
   is 0.00208 undimmed against the near tree's 0.00159, 0.00158 dimmed against 0.00128.
@@ -20601,9 +20685,26 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   0.00122, 1.62 times. Regression: `packages/scatter/test/leaf-transmission.test.js` ("a ring whose normal map is
   baked about its boards ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas
   size ...").
-- **Still open:** the boards mirror 1.19 times the near crown's sky with n . v now matched; the rest is not yet
-  traced (the radiance each reflects and the facet roughness are the next debug outputs to compare). Repro tools:
-  lane C `.lane/oak/bs3.sh` (sx, n . v and one frames) and the masked means in its notes.
+- **Second fixed part (2026-11-30, the texels' spread):** with n . v matched (0.99 times) and the facet roughness
+  matched (0.529 against 0.536), the 1.19 split as the sky radiance each pixel mirrors 1.09 times the near's, the
+  environment BRDF 1.016 times, and their correlation the rest. Binned by n . v and by the reflected ray's height, each
+  bin reads as the near's; the boards differ in where their reflections fall: n_y spread 0.33 against the near cards'
+  0.43, and 41 percent of reflected rays in the bright band 0 to 0.4 above the horizon against 31. A board texel
+  stored its 16 samples' mean normal at unit length, so the spread of the leaves under it (mean resultant length 0.91
+  on the alder, p5 0.71) never reached the draw. The bake now keeps that length (`generateBroadleafImposter`) and a
+  `textures.bakedNormals` ring, with or without `crownLight`, reads Sky's reflection through the lobe it widens
+  (`scatterSkyLobe`: a von Mises-Fisher lobe adds 2 / k to alpha^2, Han et al. 2007, as `@margoengine/lod`'s foliage
+  imposters do) while the environment BRDF keeps the texel's roughness: leaves facing apart each keep their own
+  Fresnel and masking. Widening the whole roughness (0.53 to 0.66) took the BRDF down 30 percent and the boards to
+  0.78 times the near sky; the split reads 1.096 (0.00139 against 0.00127, p50 0.00100 against 0.00085). Regression:
+  `packages/scatter/test/leaf-transmission.test.js` ("a baked ring reads Sky's reflection through its texels'
+  spread ..."), `packages/procedural/test/broadleaf-lod.test.js` ("the far normal map is the atlas size ...", texel
+  length). The earlier "ruled out" line above tested the same lobe while n . v was still the larger cause.
+- **Still open:** the boards mirror 1.10 times the near crown's sky. With the lobe the radiance they mirror is 1.04
+  times the near's (0.02199 against 0.02118); the sky map's blur, mip level roughness times 3, is not checked against
+  the GGX lobe width it stands for, which sets how far the widening reaches. The sun's direct specular on the boards
+  keeps the texel's roughness (core's direct GGX is not widened by the spread). Repro tools: lane C `.lane/oak/bs8.sh`
+  (`DBG=sz`, the specular sky term as drawn) and `.lane/oak/mm.py` (masked means over a frame drawing 1).
 
 ### Fixed 2026-11-29: the valley's conifers read as sparse fern fronds, not dense crowns (KB-PROCEDURAL-SHOOTSCALE1, procedural)
 
@@ -52294,7 +52395,7 @@ A row marks an alias that forwards another package's entry with that entry in br
 (`margoengine/physics/liquid` and the rest) live in the water, vfx and ragdoll packages.
 
 <!-- entries:start -->
-1,811 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
+1,812 entries, generated by `node scripts/umbrella.mjs` from the packages' exports.
 
 [README continues: https://margoengine.com/llms/packages/margoengine.md]
 
