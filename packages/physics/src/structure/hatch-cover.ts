@@ -231,16 +231,16 @@ export function stiffenedSection(
     area = ap + ab,
     // Elastic neutral axis below the top, and the second moment about the horizontal axis (bending about v).
     y = (ap * (t / 2) + ab * (t + h / 2)) / area,
-    iv = (b * t * t * t) / 12 + ap * (y - t / 2) ** 2 + (n * tw * h * h * h) / 12 + ab * (t + h / 2 - y) ** 2,
+    iv = (b * t * t * t) / 12 + ap * (y - t / 2) * (y - t / 2) + (n * tw * h * h * h) / 12 + ab * (t + h / 2 - y) * (t + h / 2 - y),
     sv = iv / Math.max(y, t + h - y);
   // Plastic neutral axis: half the area each side.
   let yp: number, zv: number;
   if (ap >= area / 2) {
     yp = area / 2 / b;
-    zv = (b * yp * yp) / 2 + (b * (t - yp) ** 2) / 2 + ab * (t + h / 2 - yp);
+    zv = (b * yp * yp) / 2 + (b * (t - yp) * (t - yp)) / 2 + ab * (t + h / 2 - yp);
   } else {
     yp = t + (area / 2 - ap) / (n * tw);
-    zv = ap * (yp - t / 2) + (n * tw * (yp - t) ** 2) / 2 + (n * tw * (t + h - yp) ** 2) / 2;
+    zv = ap * (yp - t / 2) + (n * tw * (yp - t) * (yp - t)) / 2 + (n * tw * (t + h - yp) * (t + h - yp)) / 2;
   }
   // About the vertical axis (in-plane bending): the plate and the bars at their offsets.
   let iu = (t * b * b * b) / 12,
@@ -371,11 +371,11 @@ export function hatchCover(options: HatchCoverOptions, centre: Vec3 = [0, 0, 0])
         if (n === 0) return;
         const section: StructuralSection = {
           area: n * bolt,
-          inertia: [(n * Math.PI * d ** 4) / 64, (n * Math.PI * d ** 4) / 64],
-          elastic: [(n * Math.PI * d ** 3) / 32, (n * Math.PI * d ** 3) / 32],
-          plastic: [(n * d ** 3) / 6, (n * d ** 3) / 6],
+          inertia: [(n * Math.PI * d * d * d * d) / 64, (n * Math.PI * d * d * d * d) / 64],
+          elastic: [(n * Math.PI * d * d * d) / 32, (n * Math.PI * d * d * d) / 32],
+          plastic: [(n * d * d * d) / 6, (n * d * d * d) / 6],
           shearArea: n * bolt,
-          torsion: (n * Math.PI * d ** 3) / 16,
+          torsion: (n * Math.PI * d * d * d) / 16,
         };
         for (const [side, element] of [
           [0, row[0]!],
@@ -437,9 +437,10 @@ export function hatchCoverCapacity(options: HatchCoverOptions, gravity = 9.80665
       .reduce((sum, j) => sum + fy * Math.min(...model.connections[j]!.section!.plastic), 0),
     area = o.length * o.width,
     weight = (o.mass * gravity) / area,
-    resting = (8 * plasticMoment) / ((o.edges === 'fixed' ? o.length : o.opening + o.bearing) ** 2 * o.width) - weight,
+    span = o.edges === 'fixed' ? o.length : o.opening + o.bearing,
+    resting = (8 * plasticMoment) / (span * span * o.width) - weight,
     builtIn = (16 * plasticMoment) / (o.length * o.length * o.width) - weight,
-    panel = o.stiffener ? (16 * fy * o.plate * o.plate) / 4 / o.stiffener.spacing ** 2 : Infinity,
+    panel = o.stiffener ? (16 * fy * o.plate * o.plate) / 4 / (o.stiffener.spacing * o.stiffener.spacing) : Infinity,
     head = (p: number) => p / (water * gravity);
   return {
     plasticMoment,

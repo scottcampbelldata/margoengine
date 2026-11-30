@@ -19,6 +19,7 @@ import {
   uniformPressure,
 } from '../../dist/structure.js';
 import { PhysicsWorld, regionWords, RigidSolver, worldMemory } from '../../dist/world.js';
+import { energyNeverRises, frameRateIndependent, seekEqualsContinuous } from './harness.js';
 
 await Physics.load({ threads: false });
 
@@ -301,5 +302,48 @@ test('a thin steel plate cantilever stands still under its own weight at the def
     assert.ok(late < 0.75 * early, `the tip swings ${early} m, then ${late} m`);
   } finally {
     physics.dispose();
+  }
+});
+
+// The coupling harness (docs/physics-framework.md, section 10): a cover steps at the world's fixed 1/120 s whatever the
+// presentation clock, so the same cover gives the same state at 24, 30 and 60 frames a second, replays from a snapshot bit
+// for bit, and, with no pressure on it, its kinetic plus potential energy only falls as it settles (its steel and bearings dissipate).
+test('a hatch cover meets the coupling harness', () => {
+  const step = 1 / 120,
+    worlds = [],
+    model = (rate = { num: 24, den: 1 }, pressure = rampPressure(20000, { from: 0.25 })) => {
+      const physics = new Physics(null, { gravity: G, fixedTimestep: step, substeps: 8 }),
+        solver = new HatchCoverSolver('covers'),
+        world = new PhysicsWorld({ rate, gravity: G }).add(new RigidSolver(), { physics });
+      world.add(solver, {
+        physics,
+        covers: [{ cover: { ...strip, edges: 'resting' }, centre: [0, 1, 0], pressure }],
+        settle: SETTLE,
+      });
+      world.cover = solver;
+      world.physics = physics;
+      worlds.push(world);
+      return world;
+    };
+  try {
+    frameRateIndependent((rate) => model(rate));
+    seekEqualsContinuous(() => model(), { at: 6, frames: 24 });
+    energyNeverRises(
+      () => model(undefined, () => 0),
+      (world) => {
+        let e = 0;
+        for (const b of world.cover.structure.bodies) {
+          const v = b.linearVelocity,
+            m = b.mass ?? 1;
+          e += 0.5 * m * (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]) + m * 9.81 * b.position[1];
+        }
+        return e;
+      },
+      // The cover settles onto its bearings over its first frames, its energy falling each one; at rest it holds still to
+      // the rounding of its f32 poses, which a zero-slack check cannot tell from a rise.
+      { frames: 3 },
+    );
+  } finally {
+    for (const w of worlds) w.physics.dispose();
   }
 });
