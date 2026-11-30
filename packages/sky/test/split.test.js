@@ -46,6 +46,11 @@ const pick = (names) => Object.fromEntries(names.map((name) => [name, entries[na
 // night-fog, afterlight and preetham-clouds-fog recorded again with KB-SKY-HAZETINT1 (2582a438c1, 2026-11-28): the fog
 // WGSL gained the clear air's blue share of a sky-coloured haze and its uniform floats 10 and 11; night-fog's fixed
 // colour writes them 0 (WGSL text only), the other two upload their share; the same commands in every trace.
+// night-fog, stage-sky, afterlight, meadow, preetham and preetham-clouds-fog recorded again with KB-SKY-LEVELNIGHT1
+// (2026-11-30): 0bedd1500d (KB-SKY-LOWSUNLEVEL1) gave the Preetham WGSL its level in clouds.w and wrote it without
+// recording these, and wrote it at full night too, where a sky without the Preetham feature writes 1 (the second test
+// failed on night-fog's frame); at full night the level is now 1, never read there. WGSL text and uploads, the same
+// commands in every trace.
 test('the full Sky records exactly the GPU work, WGSL and uploads of the recorded traces', () => {
   for (const name of Object.keys(configs)) {
     const h = trace(Sky, name);

@@ -71,6 +71,10 @@
 // at T 2), and the transmittance and Bruneton single-scattering marches take 256 and 128 steps so they count that haze;
 // every configuration changed text and every sky with turbidity above 1.0123 draws differently, an intended change of
 // light proven against measured clear skies (haze-measured.test.js).
+// Recorded again with KB-SKY-LEVELNIGHT1 (2026-11-30): the Preetham level in clouds.w (KB-SKY-LOWSUNLEVEL1) is 1 at full
+// night, as a sky without the Preetham feature writes, so the eight Preetham configurations whose dusk reaches full
+// night (default, turbid, clouds, fog, fogColour, lighting, environment, night) upload 1 there in their night frames;
+// every program weights the day sky by 0 at full night, so none draws differently. The others are unchanged.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

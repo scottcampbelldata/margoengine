@@ -16,6 +16,17 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   (`sideJetSpeed`, `sideImpactThreshold`; Faltinsen 1990, Wagner 1932, Zhao and Faltinsen 1993, Peregrine 2003). The
   Fitzgerald page gives it the drawn sea. Regression: `packages/water/test/ship-side-spray.test.js`.
 
+### Fixed 2026-11-30: a full Sky and one built from only its scene's features uploaded different night frames (KB-SKY-LEVELNIGHT1, sky)
+
+- **Repro (before):** `node --test packages/sky/test/split.test.js` on main from 0bedd1500d: night-fog's frame
+  uniform differs between the full Sky and the night + fog build, and the full Sky's six recorded traces fail.
+- **Cause:** 0bedd1500d (KB-SKY-LOWSUNLEVEL1) writes the Preetham level into clouds.w every frame, also at full night,
+  where a sky without the Preetham feature writes 1; it did not record the traces its WGSL and uploads moved.
+- **Fix:** at full night (sun.w 1), where every program weights the day sky by 0, the level is 1; the six traces and
+  the eight Preetham fingerprints whose dusk reaches full night recorded again. Regression:
+  `packages/sky/test/split.test.js` ("a sky built from only the features a scene uses uploads and encodes the same
+  commands").
+
 ### Fixed 2026-11-30: a low sun's Preetham sky lit the scene about five times too bright (KB-SKY-LOWSUNLEVEL1, sky)
 
 - **Repro (before):** integrate the Preetham sky's luminance over the hemisphere at turbidity 2 in the scene's lux
