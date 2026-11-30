@@ -7446,8 +7446,13 @@ both registry mirrors and the snapshot fingerprint.
   shots this row named, valley-aerial was not rendered again; the blowup has the two mid failures below.
 - **Blowup on 17adc8388f (2026-11-30, open):** speckle 0 / 1.45 ppm and shimmerMoving 0.084 / 0.091 percent pass; mid
   fails penumbraPlants 1.0011 (inside 0.6046, outside 0.6039 codes, 6,633 pixels) and bounce 100.56 percent (se 0.55,
-  the light's diffuse share 0.991, 890 matched pixels in 7 strata). A lane B render at 05:41 the same day read 0.918 and
-  99.9; 40 commits landed between, not bisected yet.
+  the light's diffuse share 0.991, 890 matched pixels in 7 strata). penumbraPlants is fixed by pooling (c72220585b):
+  0.933 over 15 frames, 0.943 on a fresh render of 8285e40f13. Bounce, traced so far: a fresh render of current main
+  reads 100.56, one with packages/sky/src at 63b7b8e6be (05:40) 100.57, so sky is not the cause; vfx at that commit did
+  not build, so that render (100.58) proves nothing. Lane B renders at 04:47 already read 100.08 (the 05:41 99.9 was an
+  experiment, not main), so the mid probe has sat at about 100 since the T6 haze change (e52c9f8b86, 4caf1f716d). The
+  light predicts 99.1 (diffuse share 0.991); 100.56 is 2.6 standard errors over that. Next: find what lights the
+  shadowed strata 1.5 percent over the prediction (the fire glow on the haze in the radiance capture, per stratum).
 - **Town-street shimmerMoving (traced 2026-11-29; part 1 fixed in vfx flame, headless look and the shot tool, part 2
   open):** two causes. (1) The flames themselves: on early (1.605
   percent with velocity reprojection) 25,288 of the 30,177 off pixels lie under the fire's drawn cover (12,022 thin,
