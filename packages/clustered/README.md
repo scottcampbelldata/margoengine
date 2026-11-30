@@ -961,6 +961,19 @@ normal incidence), `nitsToLumens`/`lumensToNits` (π L A per side of a rectangle
 the point light it matches face on), `ev100(aperture, shutter, iso)` and `exposureFromEV100(ev)` (1 / (1.2 × 2^ev),
 saturation-based) complete the set.
 
+A scene lit in physical units is exposed as an incident-light meter sets a camera: `ev100FromIlluminance(lux, iso,
+calibration)` is log2(E S / C) with C 250 for a flat receptor (ISO 2720), and `exposureStopsFromEV100(ev)`
+(-log2(1.2) - ev) is that exposure in stops for `Tonemap`. `groundIlluminance` from `@margoengine/sky/base` gives the
+lux on level ground for a sun elevation and cloud cover:
+
+```ts
+import {ev100FromIlluminance, exposureStopsFromEV100} from 'margoengine/clustered/units';
+import {groundIlluminance} from 'margoengine/sky/base';
+// An overcast dusk, the sun 2.1 degrees up: about 480 lux under the deck, an exposure of about -7.8 stops.
+const lux = groundIlluminance((2.1 * Math.PI) / 180, {cloudCover: 1});
+console.log(exposureStopsFromEV100(ev100FromIlluminance(lux)).toFixed(1));
+```
+
 ## Point and spot shadows
 
 Opt into bounded local shadow maps when creating the effect, enable shadows on

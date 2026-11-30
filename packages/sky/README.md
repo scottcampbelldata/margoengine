@@ -1268,6 +1268,19 @@ setSun(engine, {azimuth: sun.azimuth, elevation: sun.elevation});
 console.log(sun.elevation.degrees, sun.equationOfTime);
 ```
 
+- **Compass bearings.** A chart or a ship's compass gives a bearing, degrees clockwise from north; this module's
+  azimuth, and the `heading` of ShipRide, Floater and ShipWakes, runs from +Z (south) toward +X (east). Giving a bearing
+  where an azimuth is asked mirrors the world east to west. `compassDirection(b)` is the bearing's horizontal unit vector
+  ([sin b, 0, -cos b]: north -Z, east +X), `compassRight(b)` the right hand facing along it (a ship's starboard, forward
+  x up) and `compassToAzimuth(b)` the engine azimuth, 180 - b in 0 to 360. Each throws RangeError for a non-finite
+  bearing.
+
+```ts
+import {compassDirection, compassRight, compassToAzimuth} from 'margoengine/sky/sun';
+// A ship steaming SE by S (141 degrees): where she heads, her starboard side, and her engine heading (39).
+console.log(compassDirection(141), compassRight(141), compassToAzimuth(141));
+```
+
 - **Exposure.** Core has no exposure setting. Scene exposure is `exposure` (stops, default 0) on `Tonemap` from
   `@margoengine/tonemap`, read every frame: `Tonemap.attach(engine, {exposure: 1})`, then
   `tonemap.options.exposure = 0.5`. The sky's own `exposure` option brightens the sky: its backdrop, fog, reflections
@@ -1580,6 +1593,25 @@ console.log(twilightIlluminance((-6 * Math.PI) / 180).toFixed(2), 'lux at the en
 | `brightness` | 1 | Scales it, 0 to 10,000. |
 | `cloudCover` | the `clouds` sheet's `coverage`, else 0 | Share of the sky under cloud, 0 to 1: dims it by `cloudTransmittance`. |
 | `color` | derived | Linear RGB; set, it replaces the colour and keeps the lux. |
+
+`groundIlluminance(elevation, {cloudCover, turbidity, altitude})` is the light an incident meter laid on level open
+ground reads, in lux: the USNO clear sky (`twilightIlluminance`) plus the sun's beam, `SUN_ILLUMINANCE` times the largest
+channel the air passes (`sunlight`) on the ground's cosine, both scaled under cloud by Kasten and Czeplak's global share
+(`cloudTransmittance`, a quarter under 8 oktas; Kasten and Czeplak, Solar Energy 24(2), 1980). Defaults: `cloudCover` 0,
+`turbidity` 2, `altitude` 0.001 km. An overcast dusk with the sun 2.1 degrees up reads about 480 lux; `ev100FromIlluminance`
+and `exposureStopsFromEV100` of `@margoengine/clustered/units` turn it into a `Tonemap` exposure, as a metered camera.
+
+A scene whose lamps are in candela (`@margoengine/clustered`) is lit in lux only when the sky's sun is too:
+`lighting.intensity: SUN_ILLUMINANCE`. A sky at the default intensity 1 against lamps at `intensityScale` 1 leaves each
+lamp 100,000 times too strong against the daylight, so the sky warns once (`console.warn`) when it lights a scene whose
+Clustered lamps are more than 100 times off its sun's scale. `lightUnitsMismatch(skyIntensity, lampScale)` gives that
+distance in powers of ten (0 when they agree within 100 times).
+
+```ts
+import {SUN_ILLUMINANCE, groundIlluminance, lightUnitsMismatch} from 'margoengine/sky';
+console.log(groundIlluminance((2.1 * Math.PI) / 180, {cloudCover: 1}).toFixed(0), 'lux at an overcast dusk');
+console.log(lightUnitsMismatch(1, 1), lightUnitsMismatch(SUN_ILLUMINANCE, 1)); // -5 0
+```
 
 `SUN_ANGULAR_RADIUS` is the sun's mean angular radius in radians, 0.2666 degrees: the disc the sky draws.
 `@margoengine/shadows` takes its tangent as its default `lightSize`, so the sun's shadows have the real sun's penumbra.

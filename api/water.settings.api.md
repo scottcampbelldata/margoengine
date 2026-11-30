@@ -893,6 +893,7 @@ class ShipWakes implements EnginePlugin {
     readonly look: ShipWakeLook;
     readonly trailLengths: number;
     lamps: readonly ShipLamp[];
+    readonly clock: 'own' | 'surface';
     constructor(options: ShipWakesOptions);
     static attach(engine: EngineKernel, options: ShipWakesOptions): ShipWakes;
     add(options: ShipOptions): WakeShip;
@@ -918,6 +919,7 @@ interface ShipWakesOptions {
     lamps?: readonly ShipLamp[];
     trail?: number;
     look?: Partial<ShipWakeLook>;
+    clock?: 'own' | 'surface';
 }
 
 interface SplashParticles {

@@ -1,7 +1,16 @@
 // Twilight (KB-TWILIGHT1): the sky lights the scene after sunset by the USNO's measured sky illuminance.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Sky, SUN_ILLUMINANCE, twilightIlluminance, twilightColor, cloudTransmittance } from '../dist/index.js';
+import {
+  Sky,
+  SUN_ILLUMINANCE,
+  twilightIlluminance,
+  twilightColor,
+  cloudTransmittance,
+  groundIlluminance,
+  lightUnitsMismatch,
+  sunlight,
+} from '../dist/index.js';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
 
 const r = Math.PI / 180,
@@ -111,4 +120,56 @@ test('twilight grows in with the night blend, so sky light is handed over, never
   }
   assert.ok(steps > 100, 'the blend is crossed gradually');
   assert.ok(Math.abs(sky.nightFactor - 1) < 0.02);
+});
+
+// KB-FITZ-DUSKEV1: the light on level ground an incident meter reads, moved from the Fitzgerald page into the sky.
+test('ground illuminance is the USNO sky plus the beam on the ground, times Kasten and Czeplak under cloud', () => {
+  const h = (2.1 * Math.PI) / 180,
+    up = Math.sin(h),
+    clear = twilightIlluminance(h) + SUN_ILLUMINANCE * Math.max(...sunlight(up, 0.001, 2)) * up;
+  assert.equal(groundIlluminance(h), clear);
+  assert.equal(groundIlluminance(h, { cloudCover: 1 }), cloudTransmittance(1) * clear);
+  const dusk = groundIlluminance(h, { cloudCover: 1 });
+  assert.ok(Math.abs(dusk - 480) < 40, `overcast dusk ${dusk}`);
+  // Noon: about the sun's 108 klux on the ground plus the sky; past sunset the sky alone.
+  const noon = groundIlluminance(Math.PI / 2);
+  assert.ok(noon > SUN_ILLUMINANCE * 0.8 && noon < SUN_ILLUMINANCE * 1.3, `noon ${noon}`);
+  assert.equal(groundIlluminance((-6 * Math.PI) / 180), twilightIlluminance((-6 * Math.PI) / 180));
+  assert.ok(groundIlluminance(h, { turbidity: 6 }) < groundIlluminance(h), 'haze dims the low beam');
+  assert.throws(() => groundIlluminance(NaN), RangeError);
+  assert.throws(() => groundIlluminance(h, { cloudCover: 2 }), RangeError);
+});
+
+// KB-FITZ-LUXUNITS1: a sky lit with its sun at 1 against lamps in candela left every lamp 100,000 times too strong.
+test('light units: a unitless sky against candela lamps is 5 powers of ten apart; lux against candela agrees', () => {
+  assert.equal(lightUnitsMismatch(1, 1), -5);
+  assert.equal(lightUnitsMismatch(SUN_ILLUMINANCE, 1), 0);
+  assert.equal(lightUnitsMismatch(1, 1 / SUN_ILLUMINANCE), 0, 'lamps scaled to the sky units');
+  assert.equal(lightUnitsMismatch(SUN_ILLUMINANCE * 50, 1), 0, 'within a factor of 100');
+  assert.equal(lightUnitsMismatch(0, 1), 0, 'no sun, nothing to compare');
+  assert.throws(() => lightUnitsMismatch(-1, 1), RangeError);
+});
+
+test('the sky warns once when it lights a scene whose Clustered lamps are in other units', () => {
+  const warnings = [],
+    warn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  try {
+    for (const [intensity, expected] of [
+      [1, 1],
+      [SUN_ILLUMINANCE, 0],
+    ]) {
+      warnings.length = 0;
+      const clustered = { name: 'clustered', list: [{ intensity: 2500 }], intensityScale: 1 },
+        scene = { plugins: new Map([['clustered', clustered]]) },
+        sky = new Sky({ lighting: { intensity } });
+      sky.engine = { sceneOf: () => scene };
+      sky.checkUnits(intensity);
+      sky.checkUnits(intensity);
+      assert.equal(warnings.length, expected, `intensity ${intensity}`);
+      if (expected) assert.match(warnings[0], /SUN_ILLUMINANCE/);
+    }
+  } finally {
+    console.warn = warn;
+  }
 });

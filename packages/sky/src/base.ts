@@ -28,7 +28,7 @@ import {
   type MoonLook,
   type MoonPhase,
 } from './moonlight.js';
-import { SUN_ILLUMINANCE, twilightIlluminance, twilightLightColor } from './twilight.js';
+import { SUN_ILLUMINANCE, lightUnitsMismatch, twilightIlluminance, twilightLightColor } from './twilight.js';
 import { head, mid, transmittance, sunlight, zenithTransmittance } from './atmosphere.js';
 import { displayShader } from '../../shared/display.js';
 import { applyView, viewLoadOp } from '../../shared/view-rect.js';
@@ -48,7 +48,11 @@ type SkyPassContext = Extract<PassContext, { backend: 'webgpu' }>;
  * moon and, with `ambient`, lights PBR meshes from the sky. Colours are linear RGB. Invalid values throw RangeError.
  */
 export interface SkyLightingOptions {
-  /** Direct sun strength with the sun overhead (default 1); the atmosphere's transmittance dims and warms it lower down. */
+  /**
+   * Direct sun strength with the sun overhead (default 1); the atmosphere's transmittance dims and warms it lower down.
+   * In lux this is {@link SUN_ILLUMINANCE}: give that when the scene's lamps are in candela (`@margoengine/clustered`),
+   * or the sky warns once that its sun and the lamps disagree on units ({@link lightUnitsMismatch}).
+   */
   intensity?: number;
   /** Floor for the engine light's strength (default 0). */
   minimum?: number;
@@ -449,7 +453,8 @@ export const skyEnvironmentFloor: { readonly day: Vec3; readonly night: Vec3 } =
   night: [0.01, 0.015, 0.03],
 };
 export { sunDirection } from './clock.js';
-export { SUN_ILLUMINANCE, twilightColor, twilightIlluminance, twilightLightColor } from './twilight.js';
+export { SUN_ILLUMINANCE, groundIlluminance, lightUnitsMismatch, twilightColor, twilightIlluminance, twilightLightColor } from './twilight.js';
+export type { GroundIlluminanceOptions } from './twilight.js';
 export {
   cloudTransmittance,
   moonAirmass,
@@ -778,6 +783,7 @@ export class Sky implements EnginePlugin {
   private readonly aboveColor: [number, number, number] = [0, 0, 0];
   private readonly belowColor: [number, number, number] = [0, 0, 0];
   private disposed = false;
+  private unitsWarned = false;
   private cloudTime = 0;
   // The `hours` given at construction: advanceTime moves options.hours on, and resetTime puts it back.
   private readonly startHours: number | undefined;
@@ -1269,6 +1275,28 @@ export class Sky implements EnginePlugin {
         : 1;
     if (lights)
       this.lit!.update(this.engine!.lighting, this, l, this.ambient(), night, this.lightScale / this.pictureScale);
+    if (l) this.checkUnits(l.intensity ?? 1);
+  }
+  // A sky lighting a scene in one unit while its lamps are in another: the lamps of every Clustered on this sky's scene
+  // (photometric, candela) against the sun's lux scale. Warns once (KB-FITZ-LUXUNITS1).
+  private checkUnits(intensity: number): void {
+    const scene = this.unitsWarned ? undefined : this.engine?.sceneOf(this);
+    if (!scene) return;
+    for (const plugin of scene.plugins.values()) {
+      const lamps = plugin as { list?: readonly unknown[]; intensityScale?: number | (() => number) };
+      if (plugin.name !== 'clustered' || !lamps.list?.length) continue;
+      const scale = typeof lamps.intensityScale === 'function' ? lamps.intensityScale() : (lamps.intensityScale ?? 1),
+        apart = Number.isFinite(scale) && scale >= 0 ? lightUnitsMismatch(intensity, scale) : 0;
+      if (!apart) continue;
+      this.unitsWarned = true;
+      console.warn(
+        `Sky lighting.intensity ${intensity} and the scene's Clustered lamps (candela at intensityScale ${scale}) are ` +
+          `about 1e${Math.abs(apart)} apart: the lamps stand ${apart < 0 ? 'that much too strong' : 'that much too weak'} ` +
+          `against the daylight. Light the sky in lux (lighting.intensity: SUN_ILLUMINANCE) or scale the lamps to the ` +
+          `sky's units (KB-FITZ-LUXUNITS1).`,
+      );
+      return;
+    }
   }
   /** Uploads this frame's uniform and refreshes the tables; idempotent within a frame (lighting runs it earlier). */
   private prepare(c: SkyPassContext): void {

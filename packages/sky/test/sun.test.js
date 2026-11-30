@@ -13,6 +13,9 @@ import {
   getAmbient,
   sunlitSky,
   sunPath,
+  compassToAzimuth,
+  compassDirection,
+  compassRight,
 } from '@margoengine/sky/sun';
 import { Sky, sunDirectionFromAngles, skyEnvironmentFloor } from '@margoengine/sky';
 import { optionalGPU } from '../../../tests/support/optional-gpu.js';
@@ -209,4 +212,27 @@ test('sunPath: Spencer 1971 declination, solstice noon elevation and the compass
   assert.throws(() => sunPath({ latitude: degrees(45), dayOfYear: 1, hour: Number.NaN }), RangeError);
   assert.throws(() => sunPath({ latitude: degrees(45), dayOfYear: '1', hour: 12 }), TypeError);
   assert.doesNotThrow(() => sunPath({ latitude: degrees(45), dayOfYear: 366, hour: 24 }));
+});
+
+// KB-FITZ-HANDED1: a page took +Z as north, mirroring the world, and gave true compass headings where the engine's ship
+// heading (0 toward +Z) was asked. The compass conversions live here, with the frame they belong to.
+test('compass bearings in the right-handed world: north -Z, east +X, starboard forward x up, azimuth 180 - bearing', () => {
+  const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-12);
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  assert.ok(near(compassDirection(0), [0, 0, -1]), 'north is -Z');
+  assert.ok(near(compassDirection(90), [1, 0, 0]), 'east is +X');
+  for (const b of [0, 39, 141, 225, 300]) {
+    assert.ok(near(compassRight(b), cross(compassDirection(b), [0, 1, 0])), `starboard at ${b}`);
+    // The engine azimuth turns from +Z toward +X: the same world direction as the bearing.
+    const a = (compassToAzimuth(b) * Math.PI) / 180;
+    assert.ok(near([Math.sin(a), 0, Math.cos(a)], compassDirection(b)), `azimuth of ${b}`);
+    const s = sunDirectionFrom(degrees(compassToAzimuth(b)), degrees(0)),
+      k = Math.hypot(...s);
+    assert.ok(near(s.map((v) => v / k), compassDirection(b)), `sun frame at ${b}`);
+  }
+  assert.equal(compassToAzimuth(141), 39);
+  assert.equal(compassToAzimuth(270), 270);
+  assert.equal(compassToAzimuth(0), 180);
+  assert.throws(() => compassDirection(NaN), RangeError);
+  assert.throws(() => compassToAzimuth(Infinity), RangeError);
 });

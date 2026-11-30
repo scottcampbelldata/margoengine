@@ -310,6 +310,15 @@ export interface ShipWakesOptions {
   trail?: number;
   /** The look; read every frame. */
   look?: Partial<ShipWakeLook>;
+  /**
+   * The wake clock, the time each ship's `path` is read at. `'own'` (the default): the wakes keep their own clock, moved
+   * by frame deltas and set by `setTime`. `'surface'`: the wake clock is the `surface` Water's wave clock (`Water.time`),
+   * so a seek of the sea (`water.setTime`) seeks the wakes with it and a path written on the wave clock cannot be read
+   * at another time; `setTime` then throws. Until 2026-11-30 a page that set its sea to film time plus an offset and
+   * stepped its wakes from 0 drew every wake an hour behind its ship, with nothing to show the two clocks differed
+   * (KB-FITZ-WAKECLOCK1).
+   */
+  clock?: 'own' | 'surface';
 }
 /** What the wake adds to the sea at a point: the height in metres and the foam 0..1. */
 export interface ShipWakeSample {
@@ -655,6 +664,8 @@ export class ShipWakes implements EnginePlugin {
   /** Trail length in hull lengths. */
   readonly trailLengths: number;
   lamps: readonly ShipLamp[];
+  /** Which clock the wakes read (see {@link ShipWakesOptions.clock}). */
+  readonly clock: 'own' | 'surface';
   private seconds = 0;
   private engine?: Engine;
   private uniform?: GPUBuffer;
@@ -675,6 +686,9 @@ export class ShipWakes implements EnginePlugin {
     this.look = { ...SHIP_LOOK_DEFAULTS };
     this.setLook(options.look ?? {});
     this.lamps = checkLamps(options.lamps ?? [], 'fixed lamps');
+    const clock = options.clock ?? 'own';
+    if (clock !== 'own' && clock !== 'surface') throw typeError("ShipWakes clock must be 'own' or 'surface'", 'geometry');
+    this.clock = clock;
     for (const ship of options.ships ?? []) this.add(ship);
   }
   /** Same as `engine.use(new ShipWakes(options))`; attach after the Water. */
@@ -711,12 +725,17 @@ export class ShipWakes implements EnginePlugin {
     this.builtAt = NaN;
     return this;
   }
-  /** Seconds on the wake clock (frame deltas and `setTime`). */
+  /** Seconds on the wake clock (frame deltas and `setTime`; the surface's wave clock with `clock: 'surface'`). */
   get time(): number {
-    return this.seconds;
+    return this.clock === 'surface' ? this.surface.time : this.seconds;
   }
-  /** Seeks the wake clock; ships with a path draw the wake they have at that time. */
+  /**
+   * Seeks the wake clock; ships with a path draw the wake they have at that time. Throws MargoError `'state'` with
+   * `clock: 'surface'`: the surface's clock is the wakes', so seek the Water.
+   */
   setTime(seconds: number): this {
+    if (this.clock === 'surface')
+      throw fault('state', "These ShipWakes read their surface's clock (clock: 'surface'); seek the Water with setTime");
     this.seconds = finite(seconds, -1e9, 1e9, 'time');
     this.builtAt = NaN;
     return this;
@@ -749,7 +768,8 @@ export class ShipWakes implements EnginePlugin {
   /** Fills the uniform and the trails for the current clock (the frame does it; call it to read `sample` between frames). */
   build(): void {
     this.live();
-    if (this.builtAt === this.seconds) return;
+    const now = this.time;
+    if (this.builtAt === now) return;
     const v = this.values,
       look = this.look;
     v.fill(0);
@@ -758,7 +778,7 @@ export class ShipWakes implements EnginePlugin {
     this.ships.forEach((ship, i) => {
       const h = ship.hull,
         span = this.trailLengths * h.length;
-      const trail = ship.trail(this.seconds, span);
+      const trail = ship.trail(now, span);
       const pose = ship.pose,
         f = ship.forward(pose.heading),
         bw = bowWave(pose.speed, h),
@@ -776,7 +796,7 @@ export class ShipWakes implements EnginePlugin {
           sternDistance += Math.hypot(p.sternX - previous.sternX, p.sternZ - previous.sternZ);
         }
         this.trails.set(
-          [p.x, p.z, s, Math.max(0, this.seconds - p.t), p.u, p.sternX, p.sternZ, sternDistance],
+          [p.x, p.z, s, Math.max(0, now - p.t), p.u, p.sternX, p.sternZ, sternDistance],
           (i * TRAIL_POINTS + j) * 8,
         );
       });
@@ -810,7 +830,7 @@ export class ShipWakes implements EnginePlugin {
     v.set([look.wakeHeight, look.sternWaves, look.wakeLife, look.bowWave], 4);
     v.set([look.waterlineFoam, look.foamLife, look.turbulentWake, look.lampIntensity], 8);
     lamps.forEach((l, i) => v.set([...l.p, l.i, ...l.c, 0], 12 + MAX_SHIPS * SHIP_FLOATS + i * 8));
-    this.builtAt = this.seconds;
+    this.builtAt = now;
   }
   /** World positions of every lamp as drawn this frame, ships' first then fixed ones' after them. */
   lampPositions(): [number, number, number][] {

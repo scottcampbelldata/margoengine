@@ -8,6 +8,12 @@ import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core
 
 export const FOG_RAYLEIGH: readonly [number, number, number];
 
+export interface GroundIlluminanceOptions {
+    readonly cloudCover?: number;
+    readonly turbidity?: number;
+    readonly altitude?: number;
+}
+
 export const MOON_EXTINCTION = 0.172;
 
 export const MOON_PHASES: Readonly<Record<MoonPhaseName, {
@@ -268,7 +274,11 @@ export function fogOpticalDepth(fog: {
     base?: number;
 }, distance: number, eyeY: number, pointY: number): number;
 
+export function groundIlluminance(elevation: number, options?: GroundIlluminanceOptions): number;
+
 export function hazeScattering(turbidity: number): number;
+
+export function lightUnitsMismatch(skyIntensity: number, lampScale: number): number;
 
 export function moonAirmass(up: number): number;
 

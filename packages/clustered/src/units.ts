@@ -116,3 +116,30 @@ export function exposureFromEV100(ev: number): number {
   if (typeof ev !== 'number' || !Number.isFinite(ev)) throw new RangeError('EV100 must be a finite number');
   return 1 / (1.2 * 2 ** ev);
 }
+/**
+ * Exposure value at ISO 100 an incident-light meter reads for `lux` falling on its flat receptor: EV = log2(E S / C),
+ * E the illuminance, S the film speed `iso` and C the meter's calibration constant, 250 for a flat (cosine) receptor
+ * (ISO 2720:1974, photographic exposure meters; a hemispherical receptor reads about 320 to 340). Pass the result to
+ * {@link exposureFromEV100} for the factor on lights, or {@link exposureStopsFromEV100} for a tonemap's exposure in
+ * stops, so a scene lit in physical units (lamps in candela, a sun or sky in lux) is exposed as a metered camera would.
+ * @throws RangeError for a `lux`, `iso` or `calibration` that is not a finite number above 0.
+ * @example
+ * ev100FromIlluminance(100000); // about 15.3: the sunny-16 rule's EV 15 for clear noon
+ */
+export function ev100FromIlluminance(lux: number, iso = 100, calibration = 250): number {
+  if (![lux, iso, calibration].every((v) => typeof v === 'number' && Number.isFinite(v) && v > 0))
+    throw new RangeError('Illuminance (lux), ISO and calibration must be finite numbers above 0');
+  return Math.log2((lux * iso) / calibration);
+}
+/**
+ * {@link exposureFromEV100} in stops, the unit of `Tonemap` `exposure` (`@margoengine/tonemap`): -log2(1.2) - ev. The
+ * renderer's output is luminance in nits when its lights are in physical units, and this exposure maps the luminance
+ * that saturates an ISO 100 sensor at `ev` (ISO 12232's saturation-based speed) to 1.
+ * @throws RangeError for an `ev` that is not a finite number.
+ * @example
+ * new Tonemap({ exposure: exposureStopsFromEV100(ev100FromIlluminance(480)) }); // about -7.8: an overcast dusk
+ */
+export function exposureStopsFromEV100(ev: number): number {
+  if (typeof ev !== 'number' || !Number.isFinite(ev)) throw new RangeError('EV100 must be a finite number');
+  return -Math.log2(1.2) - ev;
+}

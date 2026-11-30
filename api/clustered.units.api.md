@@ -21,7 +21,11 @@ export function candelaToLux(candela: number, distance: number): number;
 
 export function ev100(aperture: number, shutter: number, iso?: number): number;
 
+export function ev100FromIlluminance(lux: number, iso?: number, calibration?: number): number;
+
 export function exposureFromEV100(ev: number): number;
+
+export function exposureStopsFromEV100(ev: number): number;
 
 export function lightSolidAngle(cone?: SpotCone): number;
 

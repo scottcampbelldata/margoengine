@@ -357,3 +357,47 @@ export function sunlitSky(options: SunlitSkyOptions = {}): SkyOptions & { lighti
   if (options.skyAmbient ?? true) lighting.ambient = { day: [0.04, 0.04, 0.04], night: [0.01, 0.015, 0.03] };
   return { sunDirection: [x, y, z], lighting };
 }
+
+// Compass bearings in the engine's world: east +X, up +Y, north -Z (right-handed, as `sunPath`, `@margoengine/sky/astro`
+// and `@margoengine/biomes` have it). A bearing is degrees clockwise from north seen from above, as a chart and a
+// ship's compass give it; this module's azimuth, and the `heading` of ShipRide (`@margoengine/physics/ship-ride`),
+// Floater and ShipWakes (`@margoengine/water`) and Water's `windDirection`, is degrees from +Z (south) toward +X
+// (east). A bearing given where an azimuth is asked for mirrors the world east to west: a ship's starboard side lands
+// where her port side should be (KB-FITZ-HANDED1).
+const bearingRadians = (bearing: number): number => {
+  if (typeof bearing !== 'number' || !Number.isFinite(bearing))
+    throw new RangeError('Invalid compass bearing; give finite degrees clockwise from north.');
+  return (bearing * Math.PI) / 180;
+};
+/**
+ * The engine azimuth (degrees from +Z toward +X, 0 to 360: this module's `azimuth` and the ships' `heading`) of a
+ * compass bearing (degrees clockwise from north): 180 minus the bearing, turned into 0 to 360.
+ * @throws RangeError for a bearing that is not a finite number.
+ * @example
+ * new Floater({ hull, heading: compassToAzimuth(141) }); // steaming SE by S: heading 39
+ */
+export function compassToAzimuth(bearing: number): number {
+  bearingRadians(bearing);
+  return (((180 - bearing) % 360) + 360) % 360;
+}
+/**
+ * The horizontal unit world vector along a compass bearing: [sin b, 0, -cos b], so 0 (north) is -Z and 90 (east) +X.
+ * @throws RangeError for a bearing that is not a finite number.
+ * @example
+ * compassDirection(90); // [1, 0, -6e-17]: east
+ */
+export function compassDirection(bearing: number): Vec3 {
+  const b = bearingRadians(bearing);
+  return [Math.sin(b), 0, -Math.cos(b)];
+}
+/**
+ * The right hand of someone facing along a compass bearing (a ship's starboard): the bearing a quarter turn clockwise,
+ * {@link compassDirection} of `bearing + 90`, which is forward x up in the right-handed world.
+ * @throws RangeError for a bearing that is not a finite number.
+ * @example
+ * compassRight(0); // [1, 0, 0]: facing north, east is to the right
+ */
+export function compassRight(bearing: number): Vec3 {
+  bearingRadians(bearing);
+  return compassDirection(bearing + 90);
+}

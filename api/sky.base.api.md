@@ -6,6 +6,12 @@
 import { EngineKernel, Vec3 } from "@margoengine/core";
 import { Engine, EnginePlugin, FrameGraph, PassContext } from "@margoengine/core/extension";
 
+export interface GroundIlluminanceOptions {
+    readonly cloudCover?: number;
+    readonly turbidity?: number;
+    readonly altitude?: number;
+}
+
 export const MOON_EXTINCTION = 0.172;
 
 export const MOON_PHASES: Readonly<Record<MoonPhaseName, {
@@ -312,7 +318,11 @@ export interface SkyTables {
 
 export function cloudTransmittance(cover: number): number;
 
+export function groundIlluminance(elevation: number, options?: GroundIlluminanceOptions): number;
+
 export function hazeScattering(turbidity: number): number;
+
+export function lightUnitsMismatch(skyIntensity: number, lampScale: number): number;
 
 export function moonAirmass(up: number): number;
 

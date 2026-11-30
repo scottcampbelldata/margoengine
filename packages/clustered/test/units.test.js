@@ -11,6 +11,8 @@ import {
   nitsToCandela,
   ev100,
   exposureFromEV100,
+  ev100FromIlluminance,
+  exposureStopsFromEV100,
 } from '../dist/units.js';
 import { parseIES } from '../dist/ies.js';
 import { applyGLTFLights, GLTFAsset, PBRModel } from '../../gltf/dist/pbr.js';
@@ -122,4 +124,17 @@ test("gltf/pbr's applyGLTFLights passes KHR_lights_punctual units through: cande
     model.dispose();
     engine.dispose();
   }
+});
+
+// KB-FITZ-DUSKEV1: an incident meter's exposure, moved from the Fitzgerald page into the package that holds the units.
+test('an incident meter reads EV = log2(E S / C) with C 250 (ISO 2720); its tonemap exposure is -log2(1.2) - EV', () => {
+  near(ev100FromIlluminance(250), Math.log2(100), 1e-12, '250 lux at ISO 100');
+  near(ev100FromIlluminance(100000), Math.log2(40000), 1e-12, 'clear noon: the sunny-16 rule');
+  near(ev100FromIlluminance(250, 200), ev100FromIlluminance(250) + 1, 1e-12, 'twice the speed, one stop more');
+  near(ev100FromIlluminance(320, 100, 320), Math.log2(100), 1e-12, 'a hemispherical receptor constant');
+  assert.equal(exposureStopsFromEV100(5), -Math.log2(1.2) - 5);
+  near(2 ** exposureStopsFromEV100(7.5), exposureFromEV100(7.5), 1e-12, 'the factor on lights, in stops');
+  for (const bad of [0, -1, NaN, Infinity]) assert.throws(() => ev100FromIlluminance(bad), RangeError);
+  assert.throws(() => ev100FromIlluminance(100, 0), RangeError);
+  assert.throws(() => exposureStopsFromEV100(NaN), RangeError);
 });

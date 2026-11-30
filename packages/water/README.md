@@ -2403,7 +2403,11 @@ console.log(fronts.length, fronts[0].count, geometry.positions.length / 3, mater
   move with the current. `aground` is true when fewer than three points find water. Sinking stays a Blender bake.
   `advanceTime(delta)` rides on the water last given to `update`, so a film seek (`@margoengine/cutscene` `seek`, the
   floater in its `extra`) lands the drift and the ride where a played film has them; `ShipWakes.advanceTime` moves the
-  wake clock the same way.
+  wake clock the same way. Each ship's `path` is read on the wake clock. With `clock: 'surface'` (default `'own'`) the
+  wake clock is the surface Water's wave clock (`Water.time`), so `water.setTime(t)` seeks the wakes too and a path
+  written on the wave clock cannot be read at another time; `ShipWakes.setTime` then throws MargoError `'state'`. A page
+  that set its sea to film time plus an offset and stepped its own-clock wakes from 0 drew every wake an hour behind its
+  ship (KB-FITZ-WAKECLOCK1).
 - `ShipWakes` adds each ship's wake to the surface the Water draws and that `WaveQuery` reads, so other floaters ride it.
   It draws up to 8 ships and 16 lamps:
   - The Kelvin wake has bow and stern wave systems. Its brightest ray sits at 19.47 degrees up to a hull Froude number of
@@ -2489,6 +2493,23 @@ for (let i = 0; i < 30; i++) {
   splash.update(3);
 }
 console.log(boat.matrix(), wakes.sample(10, -60), (wakeAngle(hullFroude(6, 40)) * 180) / Math.PI); // 19.47 degrees
+```
+
+A film that seeks its sea seeks the wakes with it when they read the sea's clock:
+
+```ts
+import {Engine} from 'margoengine/core';
+import {Water} from 'margoengine/water';
+import {ShipWakes} from 'margoengine/water/ships';
+const engine = await Engine.create(document.querySelector('canvas')!, {backend: 'webgpu'});
+const sea = Water.attach(engine, {size: [400, 400], segments: 256, wind: {speed: 6}});
+const wakes = ShipWakes.attach(engine, {
+  surface: sea,
+  clock: 'surface', // the wake clock is sea.time
+  ships: [{hull: {length: 40, beam: 8, draft: 3}, path: (t) => [0, -150 + 6 * t]}],
+});
+sea.setTime(3600); // an hour into the film: her wake is drawn where she is then
+console.log(wakes.time); // 3600
 ```
 
 On a Flood, ride `floodSurface(await flood.read(), {origin, size})` (the Water's terrain extent), or `WaveQuery.capture`

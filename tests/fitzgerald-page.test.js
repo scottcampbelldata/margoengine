@@ -1,7 +1,8 @@
 // The Fitzgerald storm page (examples/fitzgerald/main.js), round 13 of the film's look (2026-11-30):
 // - KB-FITZ-WAKECLOCK1: the page stepped ShipWakes' clock by film deltas from 0 (`advanceTime`), while each ship's path
 //   reads that clock as the wave clock (film time plus SEA0), so the paths were read an hour before the shot and her
-//   wake, waterline foam and turbulent trail were drawn where she had been, not under her. The page now seeks it.
+//   wake, waterline foam and turbulent trail were drawn where she had been, not under her. The wakes now read the
+//   sea's own clock (ShipWakes `clock: 'surface'`, packages/water/test/ships.test.js).
 // - KB-FITZ-LUXUNITS1: the sky lit the scene with its sun at 1 while her lamps are in candela and the moon in lux, so at
 //   dusk the 2,500 cd deck lamps stood about 100,000 times too strong against the daylight (hard, blown pools on the
 //   hatch covers, lamp-lit spray veils). The sky now lights in lux (`intensity: SUN_ILLUMINANCE`).
@@ -11,10 +12,11 @@ import { readFileSync } from 'node:fs';
 
 const page = readFileSync(new URL('../examples/fitzgerald/main.js', import.meta.url), 'utf8');
 
-test('the Fitzgerald page seeks the wakes to the wave clock their paths read', () => {
+test('the Fitzgerald page reads the wakes on the wave clock their paths are written on', () => {
   assert.match(page, /path: \(\(track\) => \(t\) => track\(t - SEA0\)\)/, 'her wake path reads the wave clock');
-  assert.match(page, /wakes\.setTime\(T \+ SEA0\);/, 'the wakes are set to the wave clock at each frame');
-  assert.doesNotMatch(page, /wakes\.advanceTime/, 'not stepped by film deltas from 0');
+  assert.match(page, /surface: water,\s*clock: 'surface',/, "the wakes read the water's clock");
+  assert.match(page, /water\.setTime\(T \+ SEA0\);/, 'the water is set to the wave clock at each frame');
+  assert.doesNotMatch(page, /wakes\.(advanceTime|setTime)/, 'no separate wake clock to drift');
 });
 
 test('the Fitzgerald page lights its sky in lux, the units of its lamps and moon', () => {
@@ -27,7 +29,7 @@ test('the Fitzgerald page lights its sky in lux, the units of its lamps and moon
 // sun stood in the wrong quarter and the seas came at her port quarter. North is -Z, as @margoengine/sky/astro has it.
 import { forward, starboard, shipAngle } from '../examples/fitzgerald/course.js';
 import { sunPosition } from '@margoengine/sky/astro';
-import { degrees } from '@margoengine/sky/sun';
+import { degrees, compassDirection, compassRight, compassToAzimuth } from '@margoengine/sky/sun';
 
 const near = (a, b) => a.every((x, i) => Math.abs(x - b[i]) < 1e-12);
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -51,16 +53,23 @@ test('starboard is her right hand: forward x up, and the engine ship angle turns
   }
 });
 
+test("the course's compass helpers are the sky's, so the page cannot map a heading its own way", () => {
+  assert.equal(forward, compassDirection);
+  assert.equal(starboard, compassRight);
+  assert.equal(shipAngle, compassToAzimuth);
+});
+
 test('the page takes the sun and moon in astro\'s frame, unturned, now that its course frame is the same', () => {
   assert.doesNotMatch(page, /-b\.direction\[2\]/, 'no z turned over');
   assert.match(page, /sun = sunPosition\(when, observer\),/);
 });
 
 // KB-FITZ-DUSKEV1: dusk was exposed at 0.6, set by eye while the sun was 1 and not lux, so after the lux switch every
-// dusk frame stood about 13 stops over. Dusk is now exposed by an incident meter's reading of the light under the deck.
+// dusk frame stood about 13 stops over. Dusk is now exposed by an incident meter's reading of the light under the deck,
+// from the packages (sky/base groundIlluminance, clustered/units ev100FromIlluminance and exposureStopsFromEV100).
 test('dusk is exposed by the incident meter formula from the light under the deck', () => {
-  assert.match(page, /duskEv = -Math\.log2\(1\.2\) - Math\.log2\(\(duskLux \* 100\) \/ 250\)/);
-  assert.match(page, /cloudTransmittance\(1\) \*\s*\(twilightIlluminance\(sun\.elevation\.radians\)/);
+  assert.match(page, /duskLux = groundIlluminance\(sun\.elevation\.radians, \{ cloudCover: 1 \}\)/);
+  assert.match(page, /duskEv = exposureStopsFromEV100\(ev100FromIlluminance\(duskLux\)\)/);
   assert.match(page, /exposure: Number\(q\.get\('ev'\) \?\? \(isNight \? 1\.5 : duskEv\)\)/);
   assert.doesNotMatch(page, /isNight \? 1\.5 : 0\.6/);
 });

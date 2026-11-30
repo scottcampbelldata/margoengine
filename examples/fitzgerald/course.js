@@ -1,14 +1,16 @@
 // The Edmund Fitzgerald film, storm lake place: the course, the ships and the cold open's shots (fz001 to fz008 of
-// channel-films Docs/fitzgerald-shot-list.csv). Plain numbers only, no engine: the page (main.js) and the shot file
-// writer (shots.mjs) both read it, so a camera key and the ship it frames come from one place.
+// channel-films Docs/fitzgerald-shot-list.csv). Plain numbers and the sky's compass functions only (no GPU): the page
+// (main.js) and the shot file writer (shots.mjs) both read it, so a camera key and the ship it frames come from one place.
 //
 // World frame: metres, Y up, +X east, -Z north, +Z south: the right-handed frame of @margoengine/sky/astro's sun and
-// moon directions, so a compass heading h (from north, clockwise) points along [sin h, 0, -cos h] and her starboard
-// side, a quarter turn clockwise, along [cos h, 0, sin h]. The engine's ship angles (ShipRide and Floater `heading`,
-// 0 toward +Z, 90 toward +X) are measured from south, so a compass heading h is the engine's 180 - h (`shipAngle`).
+// moon directions. The compass conversions are @margoengine/sky/sun's: a compass heading h (from north, clockwise)
+// points along compassDirection(h), [sin h, 0, -cos h], her starboard side along compassRight(h), and the engine's ship
+// angle (ShipRide and Floater `heading`, 0 toward +Z, 90 toward +X, measured from south) is compassToAzimuth(h), 180 - h.
 // Until round 14 this file took +Z as north, a mirrored frame: the sun stood in the wrong quarter, the seas came at her
 // port side, and every camera placed "to starboard" filmed her port side and its red sidelight (KB-FITZ-HANDED1).
 // Film time T is the shot list's start_s plus the time into the shot.
+
+import { compassDirection, compassRight, compassToAzimuth } from '@margoengine/sky/sun';
 
 /** The night of 10 November 1975 off Whitefish Bay (about 47.0 N, 85.1 W), in UTC. */
 export const PLACE = { latitude: 47.0, longitude: -85.1 };
@@ -78,13 +80,12 @@ export const ANDERSON = {
   starboard: 400,
 };
 
-const rad = (d) => (d * Math.PI) / 180;
 /** The unit vector of a compass heading, degrees from north clockwise. */
-export const forward = (heading) => [Math.sin(rad(heading)), 0, -Math.cos(rad(heading))];
+export const forward = compassDirection;
 /** Her right hand looking along a compass heading: a quarter turn clockwise, forward x up in a right-handed frame. */
-export const starboard = (heading) => forward(heading + 90);
+export const starboard = compassRight;
 /** A compass heading as the engine's ship angle (ShipRide, Floater: 0 toward +Z, south; 90 toward +X, east). */
-export const shipAngle = (heading) => 180 - heading;
+export const shipAngle = compassToAzimuth;
 
 /** Where a ship's waterline amidships is at film time T (before the sea lifts it). */
 export function shipAt(ship, T) {

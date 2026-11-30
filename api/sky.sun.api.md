@@ -68,6 +68,12 @@ export interface SunlitSkyOptions {
     skyAmbient?: boolean;
 }
 
+export function compassDirection(bearing: number): Vec3;
+
+export function compassRight(bearing: number): Vec3;
+
+export function compassToAzimuth(bearing: number): number;
+
 export function degrees(value: number): Angle;
 
 export function getAmbient(target: LightingTarget): AmbientLight;

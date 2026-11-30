@@ -11,8 +11,7 @@ import { DOF } from '@margoengine/dof';
 import { Tonemap } from '@margoengine/tonemap';
 import { NightVision } from '@margoengine/tonemap/night';
 import { TAA } from '@margoengine/taa';
-import { Sky, SUN_ILLUMINANCE, sunlight, twilightIlluminance } from '@margoengine/sky/base';
-import { cloudTransmittance } from '@margoengine/sky/moonlight';
+import { Sky, SUN_ILLUMINANCE, groundIlluminance } from '@margoengine/sky/base';
 import { preetham } from '@margoengine/sky/preetham';
 import { night } from '@margoengine/sky/night';
 import { reflection } from '@margoengine/sky/reflection';
@@ -22,6 +21,7 @@ import { VolumetricClouds } from '@margoengine/sky/volumetric-clouds';
 import { sunPosition, moonPosition } from '@margoengine/sky/astro';
 import { degrees } from '@margoengine/sky/sun';
 import { Clustered } from '@margoengine/clustered';
+import { ev100FromIlluminance, exposureStopsFromEV100 } from '@margoengine/clustered/units';
 import { VolumetricFog } from '@margoengine/environment/volumetric';
 import { Water } from '@margoengine/water';
 import { streakCoverage } from '@margoengine/water/sea-state';
@@ -70,16 +70,12 @@ const when = new Date(state.date),
   moon = moonPosition(when, observer);
 const isNight = sun.elevation.degrees < -6;
 // Dusk is exposed as a camera metered by an incident meter would expose it (KB-FITZ-DUSKEV1): the light on level ground
-// under the deck is the clear sky's measured light at this sun (USNO Circular 171's sky term, twilightIlluminance, plus
-// the beam the air passes, sunlight) times Kasten and Czeplak's share under 8 oktas (cloudTransmittance(1), 0.25;
-// Kasten and Czeplak 1980), about 480 lux at 2.1 degrees. EV100 = log2(E S / C) with S 100 and the flat receptor's
-// C 250 (ISO 2720), and the tonemap's exposure is -log2(1.2) - EV100 (the saturation-based sensor, ISO 12232; Lagarde
-// and de Rousiers 2014). Until round 14 dusk took 0.6, set by eye when the sun was 1, not lux: 13 stops over.
-const duskLux =
-    cloudTransmittance(1) *
-    (twilightIlluminance(sun.elevation.radians) +
-      SUN_ILLUMINANCE * Math.max(...sunlight(Math.max(0, sun.direction[1]), 0.001, 2)) * Math.max(0, sun.direction[1])),
-  duskEv = -Math.log2(1.2) - Math.log2((duskLux * 100) / 250);
+// under the deck (sky/base groundIlluminance: the USNO clear sky and the beam the air passes at this sun, times Kasten
+// and Czeplak's share under 8 oktas), about 480 lux at 2.1 degrees, read as EV100 = log2(E S / C) with S 100 and the
+// flat receptor's C 250 (ISO 2720), and the tonemap's exposure -log2(1.2) - EV100 (clustered/units: the
+// saturation-based sensor, ISO 12232). Until round 14 dusk took 0.6, set by eye when the sun was 1, not lux: 13 stops over.
+const duskLux = groundIlluminance(sun.elevation.radians, { cloudCover: 1 }),
+  duskEv = exposureStopsFromEV100(ev100FromIlluminance(duskLux));
 const lampScale = Number(q.get('lamps') ?? 1);
 // Stage marks on the console (`fitz stage <name>`): the shot driver holds the page's clock still, so whoever reads the
 // console stamps them with the wall clock (where a slow load spends its time).
@@ -351,8 +347,12 @@ try {
   const deckWater = DeckWater.attach(engine);
 
   // Wakes and bow seas on the water for both ships.
+  // The wakes read the sea's wave clock (clock 'surface'), the time their paths are written on (film time plus SEA0), so
+  // a seek of the water seeks them: until round 13 the page stepped their own clock by film deltas from 0 and her wake,
+  // waterline foam and turbulent trail were drawn an hour behind her (KB-FITZ-WAKECLOCK1).
   const wakes = ShipWakes.attach(engine, {
     surface: water,
+    clock: 'surface',
     ships: [
       ...(bake ? [{ hull: FITZ.hull, path: ((track) => (t) => track(t - SEA0))(bake.path(0)) }] : []),
       { hull: ANDERSON.hull, path: (t) => { const p = inShip(ANDERSON, t - SEA0, 0, 0, 0); return [p[0], p[2]]; } },
@@ -443,10 +443,6 @@ try {
   const place = async (T, camera) => {
     water.setTime(T + SEA0);
     spindrift.setTime(T + SEA0);
-    // The wakes' clock is the wave clock their paths read (film time plus SEA0), set, not stepped: until round 13 the
-    // page stepped it by film deltas from 0, so each path was read an hour before the shot and her wake, waterline foam
-    // and turbulent trail were drawn where she had been, not under her.
-    wakes.setTime(T + SEA0);
     ride(anderson, ANDERSON, T);
     const pose = bake?.modelPose(0, T),
       hull = bake?.hullAt(0, T);

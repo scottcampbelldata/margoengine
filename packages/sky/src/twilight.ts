@@ -1,6 +1,7 @@
 // Twilight: the light the sky still gives after the sun has set, from the U.S. Naval Observatory's measured
 // illuminance against the sun's altitude and the colour of sunlight scattered down from the air above the shadow.
-import { moonlightColor } from './moonlight.js';
+import { cloudTransmittance, moonlightColor } from './moonlight.js';
+import { sunlight } from './atmosphere.js';
 
 /**
  * The sun's illuminance in lux on a surface facing it, the sun at the zenith under a clear sky: 133,775 lux above the
@@ -27,6 +28,58 @@ export function twilightIlluminance(elevation: number): number {
     c = Math.cos(Math.asin((x * Math.cos(h)) / (x + 1))),
     m = x * (c - u) + c;
   return 133775 * 0.0289 * Math.exp(-0.042 * m) * (1 + (((h * 180) / Math.PI + 90) * u) / 57.29578);
+}
+
+/**
+ * How far a sky's sun and a scene's lamps disagree on light units, in powers of ten, or 0 when they agree within a
+ * factor of 100. The sky's `lighting.intensity` is the zenith sun on level ground in the scene's units, so
+ * `skyIntensity / SUN_ILLUMINANCE` is that scene's units per lux; lamps in photometric units (`@margoengine/clustered`
+ * point and spot lights in candela) are drawn at `lampScale` (`Clustered.intensityScale`) units per candela. A sky at
+ * the default intensity 1 with lamps at scale 1 is 5 powers of ten apart: each lamp stands 100,000 times too strong
+ * against the daylight (KB-FITZ-LUXUNITS1). `Sky` warns once when it lights a scene whose Clustered lamps disagree.
+ * @throws RangeError for a sky intensity or lamp scale that is not a finite number of 0 or more.
+ * @example
+ * lightUnitsMismatch(1, 1); // 5: a unitless sun against lamps in candela
+ * lightUnitsMismatch(SUN_ILLUMINANCE, 1); // 0: both in lux and candela
+ */
+export function lightUnitsMismatch(skyIntensity: number, lampScale: number): number {
+  if (![skyIntensity, lampScale].every((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0))
+    throw new RangeError('Invalid light units check; give a sky intensity and a lamp scale of finite numbers 0 or more.');
+  if (skyIntensity === 0 || lampScale === 0) return 0;
+  const apart = Math.log10(skyIntensity / SUN_ILLUMINANCE / lampScale);
+  return Math.abs(apart) > 2 ? Math.round(apart) : 0;
+}
+
+/** Options of {@link groundIlluminance}. */
+export interface GroundIlluminanceOptions {
+  /** Fraction of the sky the cloud hides, 0 clear to 1 overcast (Kasten and Czeplak's N/8). Default 0. */
+  readonly cloudCover?: number;
+  /** Haze of the air the sun's beam crosses, as the sky's `turbidity`. Default 2. */
+  readonly turbidity?: number;
+  /** Height of the ground above sea level in km, as {@link sunlight} takes it. Default 0.001 (1 m). */
+  readonly altitude?: number;
+}
+const beam = new Float32Array(3);
+/**
+ * Horizontal illuminance in lux on level open ground for the sun `elevation` radians above the horizon (negative
+ * below): what an incident-light meter laid flat reads, to expose a scene lit in lux (`lighting.intensity:
+ * SUN_ILLUMINANCE`; `ev100FromIlluminance` of `@margoengine/clustered/units` turns it into a camera exposure). The
+ * clear sky's light is the USNO measurement ({@link twilightIlluminance}), the sun's beam is {@link SUN_ILLUMINANCE}
+ * times the largest channel the air passes ({@link sunlight}) on the ground's cosine, and under cloud the sum is
+ * scaled by Kasten and Czeplak's global share ({@link cloudTransmittance}: a quarter under 8 oktas; F. Kasten and
+ * G. Czeplak, Solar Energy 24(2):177-189, 1980). An overcast dusk with the sun 2.1 degrees up reads about 480 lux.
+ * @throws RangeError for a non-finite elevation, turbidity or altitude, or a cloud cover outside 0 to 1.
+ * @example
+ * groundIlluminance((2.1 * Math.PI) / 180, { cloudCover: 1 }); // about 480 lux
+ */
+export function groundIlluminance(elevation: number, options: GroundIlluminanceOptions = {}): number {
+  const { cloudCover = 0, turbidity = 2, altitude = 0.001 } = options;
+  if (!Number.isFinite(turbidity) || !Number.isFinite(altitude))
+    throw new RangeError('Invalid ground illuminance options; give a finite turbidity and altitude (km).');
+  const up = Math.max(0, Math.sin(Math.max(-Math.PI / 2, Math.min(Math.PI / 2, elevation)))),
+    sky = twilightIlluminance(elevation),
+    sun = SUN_ILLUMINANCE * Math.max(...sunlight(up, altitude, turbidity, beam)) * up;
+  return cloudTransmittance(cloudCover) * (sky + sun);
 }
 
 // The sky's air (Hillaire 2020 Table 1, the ozone tent of Bruneton 2017, as atmosphere-luts.ts): Rayleigh per km at sea

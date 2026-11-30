@@ -653,3 +653,28 @@ test('ShipSplash with hullAt places the spray per film-clock tick, the same at 2
   assert.equal(slams.length, 1, `slam ticks ${slams}`);
   assert.deepEqual(a.splash.tick(slams[0] / 120), a.splash.tick(slams[0] / 120), 'a tick is a pure function of time');
 });
+
+// KB-FITZ-WAKECLOCK1: a page set its sea to film time plus an offset (water.setTime(T + SEA0)) and stepped its wakes
+// from 0, so each ship's path, written on the wave clock, was read an hour early and her wake drawn where she had been.
+// `clock: 'surface'` makes the wake clock the Water's, so the two cannot differ.
+test("clock: 'surface' reads the Water's wave clock, so a seek of the sea seeks the wakes (KB-FITZ-WAKECLOCK1)", () => {
+  const sea = { time: 0, onDispose: () => () => {} },
+    ship = { hull: { length: 20, beam: 4, draft: 1 }, path: (t) => [0, 5 * t] },
+    look = { wakeLife: 3600 };
+  const follow = new ShipWakes({ surface: sea, clock: 'surface', ships: [ship], look }),
+    own = new ShipWakes({ surface: sea, ships: [ship], look });
+  assert.equal(own.clock, 'own', 'the default keeps the wakes their own clock');
+  sea.time = 3600;
+  own.setTime(3600);
+  assert.equal(follow.time, 3600, 'the wake clock is the surface time');
+  // The wake behind the bow at the sea's time, as the own-clock wakes seeked to the same time draw it.
+  const x = 3,
+    z = 5 * 3600 - 20;
+  assert.ok(Math.abs(follow.sample(x, z).height) > 0, 'a wake behind her at the sea time');
+  assert.deepEqual(follow.sample(x, z), own.sample(x, z));
+  // Frame deltas do not move it away from the sea, and a seek of the wakes themselves is refused.
+  follow.advanceTime(1);
+  assert.equal(follow.time, 3600);
+  assert.throws(() => follow.setTime(0), (e) => e.name === 'MargoError' && e.code === 'state');
+  assert.throws(() => new ShipWakes({ surface: sea, clock: 'film' }), TypeError);
+});

@@ -35,9 +35,14 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 - **Repro (before):** fz001 to fz006 opened with no `ev` drew white: the page's dusk exposure 0.6 was set by eye while
   the sun was 1, not lux.
 - **Fix:** dusk is exposed as an incident meter reads the light under the deck: the measured clear sky at the shot's
-  sun plus the beam, times Kasten and Czeplak's 0.25 under 8 oktas (about 870 lux at 2.1 degrees), EV100 log2(E S / C)
-  with C 250 (ISO 2720), exposure -log2(1.2) - EV100 (-8.7). The page also stopped turning the sun's and moon's z over,
-  since its course frame is now astro's. Regression: `tests/fitzgerald-page.test.js`.
+  sun plus the beam, times Kasten and Czeplak's 0.25 under 8 oktas (about 480 lux at 2.1 degrees), EV100 log2(E S / C)
+  with C 250 (ISO 2720), exposure -log2(1.2) - EV100 (-7.85 at the dusk state's sun; the figures 870 lux and -8.7 first
+  written here were wrong, the page computed -7.85 throughout). The page also stopped turning the sun's and moon's z
+  over, since its course frame is now astro's. Regression: `tests/fitzgerald-page.test.js`.
+- **Moved into packages (2026-11-30, rule 3):** the light on level ground is `groundIlluminance(elevation,
+  {cloudCover})` of `@margoengine/sky/base`, the meter's EV100 `ev100FromIlluminance(lux, iso, calibration)` and the
+  tonemap exposure `exposureStopsFromEV100(ev)` of `@margoengine/clustered/units`; the page calls them and gets the
+  same exposure bit for bit. Regression: `packages/sky/test/twilight.test.js`, `packages/clustered/test/units.test.js`.
 
 ### Fixed 2026-11-30: the Fitzgerald page ran a mirrored world, so "to starboard" filmed her port side (KB-FITZ-HANDED1, examples)
 
@@ -51,6 +56,11 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   [sin h, 0, -cos h], `starboard(h)` is forward x up, and the engine's ship angle is `shipAngle(h)`, 180 - h. The
   ShipRide, Floater and physics README docs now state their angle's frame and the conversion from a compass heading.
   Every ride bake changes key and is baked again. Regression: `tests/fitzgerald-page.test.js`.
+- **Moved into a package (2026-11-30, rule 3):** `@margoengine/sky/sun` owns the compass conversions with the frame they
+  belong to: `compassDirection(b)` ([sin b, 0, -cos b]), `compassRight(b)` (starboard, forward x up) and
+  `compassToAzimuth(b)` (180 - b, turned into 0 to 360: the engine azimuth and ShipRide, Floater and ShipWakes
+  `heading`). course.js's `forward`, `starboard` and `shipAngle` are those functions. Regression:
+  `packages/sky/test/sun.test.js`.
 - **Checked, not a bug:** the hull red that read salmon in daylight previews is the GLB's own baked paint: its "Oxide red
   upper shell" texture averages sRGB (133, 59, 66) and the lit hull renders (129, 61, 56), so the colour path decodes it
   as sRGB. A deeper 1975 red is an asset change in the model, not an engine one.
@@ -109,6 +119,12 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   and the moon in lux, so at dusk the deck lamps stood about 100,000 times too strong (KB-FITZ-LUXUNITS1): blown hatch
   pools and lamp-lit spray. It lights in lux now (`intensity: SUN_ILLUMINANCE`).
   Regression: `tests/fitzgerald-page.test.js`.
+- **Guards in the packages (2026-11-30, rule 3):** the wake clock was coherent and the page fed it the wrong time, but
+  ShipWakes had no way to tie its clock to the sea it draws on, so a one-hour offset went unseen. `ShipWakes`
+  `clock: 'surface'` reads the Water's wave clock (and refuses `setTime`), and the page uses it in place of seeking the
+  wakes by hand (`packages/water/test/ships.test.js`). For the units, `Sky` now warns once when it lights a scene whose
+  Clustered lamps (candela) are more than 100 times off its sun's lux scale (`lightUnitsMismatch` of
+  `@margoengine/sky/base`; `packages/sky/test/twilight.test.js`).
 
 ### Fixed 2026-11-30: a gale sea's whitecaps drew as flat, hard-edged discs near the camera (KB-WATER-FOAMDISCS1, water)
 
