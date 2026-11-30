@@ -18960,6 +18960,35 @@ an entry gives the **Repro**, the **Cause** and, once fixed, the commit and the 
 "Needs a maintainer decision" marks a fix that would change what a check accepts or touch the frozen core. Report a
 new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
 
+### Open 2026-11-29: the broadleaf far-ring bake still flips a leaf card seen from behind, and mirroring the near fix lights grey sky sheen on far boards (KB-PROCEDURAL-BAKEBACK1, procedural, scatter)
+
+- **Repro:** `generateBroadleafImposter` bakes each board texel's normal as the near tree shows it, a back face with
+  its normal flipped. Since KB-SCATTER-CROWNBACK1 the near crown shades a card seen from behind with its seen face
+  blended with its way out. Mirroring that in `drawTriangle` (the stored normal mirrored about the card's face) raised
+  the oak boards' mean baked normal z from 0.583 to 0.608 (alder 0.589 to 0.618), but on the temperate meadow's tele3
+  shot at radius 250 the far crowns' p90 over the sky went from 0.183 to 0.226 against the near crowns' 0.157, and
+  grey patches of sky reflection grew on the far oak.
+- **Cause:** a far board's `crownOut` is its plane, so `scatterCrownSees` takes the board's face as the way out and
+  dims a texel's sky reflection along the board, not along the texel's own cards; texels whose baked normals lean out
+  and up then mirror the open sky. The bake change is held until the far ring's sky dimming reads each texel's way out.
+
+### Fixed 2026-11-29: a crown's leaf card seen from behind shaded as if it faced into its mass (KB-SCATTER-CROWNBACK1, scatter)
+
+- **Repro:** the temperate meadow's 5 degree telephoto of open-grown English oaks (`.lane/oak/frames.mjs`, sun behind
+  the camera): the near crown's median leaf pixel was 0.0218 of the grey ball's sunlit pole, p90 over the sky 0.147.
+- **Cause:** a procedural broadleaf card stores the even blend of its face and the way out of its mass. Scatter's lit
+  shader flips a back face's normal, so a card seen from behind shaded with -(face + out), which always leans into the
+  mass, and an outer card seen from its other side missed the sun lighting its side of the crown.
+- **Fix:** with `crownLight` the shading normal is the blend of the seen face and the way out (`scatterCrownSide`).
+- **Measured after:** median 0.0242 of the ball's pole, p90 over the sky 0.157 (near and far gap 1.29 to 1.16).
+  The rest of the crown's darkness on display is not this: in scene-linear light (Tonemap `curve: 'linear'`) the crown's
+  median is 0.028 of a sunlit white Lambertian, about 0.6 of the leaf's measured reflectance near the hot spot, and its
+  p90 over the sky 0.30. Khronos PBR Neutral, the default curve, subtracts the darkest channel's toe (x - 6.25 x^2 below
+  0.08) from every channel, which halves dark saturated greens (p90 over the sky 0.30 to 0.147). That is the curve's
+  specification, built for product base colours under studio light (E. Lalish, "Neutral Tone Mapping for PBR Color
+  Accuracy", SIGGRAPH 2024 Talks), not a defect; a film's curve choice is the look's.
+- **Regression:** `packages/scatter/test/leaf-transmission.test.js` ("a crown card seen from behind ...").
+
 ### Open 2026-11-29: hair cards cast a fully opaque cut-out shadow, so light hair darkens the skin at the hairline (KB-HUMANS-HAIRSHADOW1, humans, materials, shadows)
 
 - **Repro:** `addPerson` on the CC old man (`civ_old_man.fbx` converted with `@margoengine/fbx`) with white
@@ -18982,6 +19011,7 @@ new bug as [CONTRIBUTING.md](../CONTRIBUTING.md#reporting-bugs) describes.
   M. J.-Y. Chiang, B. Bitterli, C. Tappan and B. Burley, "A Practical and Controllable Hair and Fur Model for
   Production Path Tracing", Computer Graphics Forum 35(2), 2016.
 - **State:** Scott accepted the face as rendered on 2026-11-29; the band stays until this fix lands.
+
 
 ### Open 2026-11-30: with `recenter` on, a shift reads one island's motion and changes the bits of another island that never touches it (KB-PHYS-ISLANDZERO1, physics kernel, no owner yet)
 

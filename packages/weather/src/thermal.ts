@@ -790,18 +790,27 @@ export class BlastCloud {
             el = ((30 + 50 * rnd(j, 41)) * Math.PI) / 180,
             v0 = 250 + 200 * rnd(j, 42),
             d: Vec = [Math.cos(el) * Math.cos(az), Math.sin(el), Math.cos(el) * Math.sin(az)];
-          for (let k = 0; k < trail; k++) {
-            // Puff k marks where the clod was a share k / trail of its age ago; older dust has spread wider.
-            const back = (k / trail) * th.age,
-              a = th.age - back,
+          // Where the clod was a share k / trail of its age ago, puff k; the trail is one wake, so each puff's radius is at
+          // least the step to the next (a soft puff's visible core is well inside its radius: at touching radii the trail
+          // still drew as a string of separate beads, which read as no dust trail at all).
+          const at = (k: number): Vec => {
+            const a = th.age - (k / trail) * th.age,
               reach = v0 * TAU * (1 - Math.exp(-a / TAU)),
-              drop = 0.5 * G * a * a * 0.25,
-              r = tr.b0 * (0.035 + 0.05 * back + 0.02 * rnd(j * 31 + k, 43)) * (0.4 + 0.6 * fade),
+              drop = 0.5 * G * a * a * 0.25;
+            return [gx + d[0] * reach, gy + d[1] * reach - drop, gz + d[2] * reach];
+          };
+          for (let k = 0; k < trail; k++) {
+            // Older dust has spread wider.
+            const back = (k / trail) * th.age,
+              here = at(k),
+              next = at(k + 1),
+              step = Math.hypot(next[0] - here[0], next[1] - here[1], next[2] - here[2]),
+              r = Math.max(tr.b0 * (0.035 + 0.05 * back + 0.02 * rnd(j * 31 + k, 43)) * (0.4 + 0.6 * fade), 1.1 * step),
               shade = 0.55 + 0.15 * rnd(j * 31 + k, 44);
             smoke.push([
-              gx + d[0] * reach,
-              Math.max(gy + d[1] * reach - drop, gy + r),
-              gz + d[2] * reach,
+              here[0],
+              Math.max(here[1], gy + r),
+              here[2],
               r,
               stemColour[0] * shade,
               stemColour[1] * shade,

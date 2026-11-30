@@ -332,3 +332,35 @@ test('dark jets of thrown earth shoot out past the fireball in the first second 
   assert.throws(() => new BlastCloud({ jets: 100 }), RangeError);
   assert.throws(() => new BlastCloud({ jets: 2.5 }), RangeError);
 });
+
+test('regression: a jet is one dust trail, not a string of beads: no jet puff stands apart from the trail or the cloud', () => {
+  // The jet puffs: the dark ones out past the fireball, as the jets test above finds them.
+  const c = new BlastCloud({ sources: [{ tnt: 2e6, speed: 100 }], seed: 3 }),
+    first = c.thermals(0.05)[0],
+    cap = c.options.color ?? [0.16, 0.16, 0.165];
+  for (const t of [1, 1.5, 2]) {
+    c.seek(t);
+    const [th] = c.thermals(),
+      all = drawn(c).smoke,
+      jets = all.filter(
+        (p) =>
+          p.at[1] > 0.6 * first.radius &&
+          Math.hypot(
+            (p.at[0] - th.centre[0]) / th.spread,
+            (p.at[1] - th.centre[1]) / th.thickness,
+            (p.at[2] - th.centre[2]) / th.spread,
+          ) > 1.15 &&
+          p.color[1] < cap[1],
+      );
+    assert.ok(jets.length >= 10, `${jets.length} jet puffs at ${t} s`);
+    let apart = 0;
+    for (const p of jets) {
+      // Touching the next puff along its trail, or the cloud it leaves from (whose puffs the filter leaves out).
+      const touching = all.some(
+        (q) => q !== p && Math.hypot(q.at[0] - p.at[0], q.at[1] - p.at[1], q.at[2] - p.at[2]) <= p.r + q.r,
+      );
+      if (!touching) apart++;
+    }
+    assert.equal(apart, 0, `${apart} of ${jets.length} jet puffs stand apart at ${t} s`);
+  }
+});

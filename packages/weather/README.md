@@ -743,7 +743,7 @@ atmosphere; a value holds N^2), `wind` (0 m/s at 10 m) and `windDirection` (0 de
 solved), `fireDuration` (4 s), `fireballTemperature` (3,000 K, the fireball's light at the release, 1,000 to
 5,000), `fireGlow` (6, the glow's brightness at that temperature), `color` (soot grey-black [0.16, 0.16, 0.165]: TNT's
 oxygen balance of -74 percent leaves free carbon), `stemColor` ([0.12, 0.117, 0.113]), `fireColor` (null: a
-blackbody at each puff's temperature), `jets` (16 dark trails of thrown earth out of the fireball, 0 to 64) and
+blackbody at each puff's temperature), `jets` (16 dark trails of thrown earth out of the fireball, 0 to 64; each one continuous wake, every puff at least as wide as the step to the next) and
 `jetLife` (6 s, 1 to 30), and `seed`. The fire's outline shrinks as it burns down and its temperature carries only
 the rest of the power drop (power ~ area T^4), so a fresh fireball draws white-hot, far over display white.
 `draw`'s third argument sets the puff counts (`cap` 2,040, `stem` 1,020, `fire` 60 per source); while the jets show
