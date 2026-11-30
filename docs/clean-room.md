@@ -19626,6 +19626,9 @@ Clean room from papers, written from their equations. No other engine's or paper
 ### SEA-08 wet bilge keel virtual inertia
 
 Read Turgut Sarpkaya and James L. O’Keefe, [*Oscillating Flow about Two and Three-Dimensional Bilge Keels*, 1996](https://hdl.handle.net/10945/61972), equations 1–2 and Figures 1–2. The reference volume per metre is `πb²/4` and their `K = U_m T / b` is twice the convention used in the drag fit. The wall-bounded plate’s first-harmonic inertia coefficient varies with excursion. The specimen spans 0.91 m, projects 0.102 m and was measured at frequency parameter β = 1845.
+When the reference potential-flow mesh explicitly includes a plate, subtract the low-excursion endpoint of
+this empirical fit from its inertia contribution. This leaves the amplitude-dependent increment on top of the
+linear response that the panel method already solves.
 
 Calibrate a bounded Hill curve to 17 filled-circle observations in Figure 2. With `s = (K/10.1969)^2.1764` the coefficient is `1.1200 + 3.3528 s/(1+s)`. Digitization to about 0.03 in coefficient gives a largest absolute fit residual near 0.115. The normalized observed pairs, with K and coefficient rounded to 0.01, are (0.57, 1.12), (0.77, 1.15), (1.84, 1.17), (1.96, 1.24), (2.52, 1.27), (3.34, 1.42), (3.85, 1.48), (5.34, 1.72), (6.15, 1.93), (7.54, 2.19), (8.16, 2.51), (9.10, 2.65), (11.34, 2.99), (14.56, 3.39), (18.71, 3.71), (25.20, 4.05), (29.01, 4.21). Outside those observations use the low-end limit and hold the upper endpoint at K=30. Each wet plate contributes a positive normal rank-one inertia about the hull centre using its wet centroid. The carried-force solve rotates the resulting whole matrix into world coordinates.
 

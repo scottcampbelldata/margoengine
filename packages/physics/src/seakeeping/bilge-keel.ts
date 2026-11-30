@@ -15,6 +15,8 @@ export interface HullBilgeKeel {
   readonly length: number;
   /** Roll frequency in rad/s when imposed externally. Default the hull's natural small-amplitude roll frequency. */
   readonly rollFrequency?: number;
+  /** Set when this plate is part of the geometry baked into Hull.panels. Default false. */
+  readonly includedInPanels?: boolean;
 }
 
 export interface RollKeel extends HullBilgeKeel {
@@ -24,10 +26,10 @@ export interface RollKeel extends HullBilgeKeel {
   readonly pressure: readonly (BilgePressureSection | null)[];
 }
 
-export function validateBilgeKeels(keels: readonly HullBilgeKeel[]): void {
+export function validateBilgeKeels(keels: readonly HullBilgeKeel[], hasPanels: boolean): void {
   if (!Array.isArray(keels)) throw new MargoError('state', 'Use an array of bilge keel plates on the hull.');
   for (const keel of keels) {
-    const { root, span, length, rollFrequency } = keel ?? ({} as HullBilgeKeel);
+    const { root, span, length, rollFrequency, includedInPanels } = keel ?? ({} as HullBilgeKeel);
     const breadth = span?.length === 2 ? hypot(span[0], span[1]) : 0;
     if (
       root?.length !== 3 ||
@@ -41,6 +43,11 @@ export function validateBilgeKeels(keels: readonly HullBilgeKeel[]): void {
       throw new MargoError(
         'state',
         'A bilge keel has invalid dimensions or roll frequency. Use a finite root, a nonzero finite span, a positive length and an optional positive frequency.',
+      );
+    if (includedInPanels !== undefined && (typeof includedInPanels !== 'boolean' || (includedInPanels && !hasPanels)))
+      throw new MargoError(
+        'state',
+        'Set includedInPanels to true only with a Hull.panels response baked from geometry that includes this bilge keel.',
       );
   }
 }
@@ -172,7 +179,9 @@ export function addBilgeKeelInertia(
       if (width === 0) continue;
       // Sarpkaya and O'Keefe (1996), Figure 2. K = Um T / b, twice the drag model's KC.
       const samples = pow(Math.min(30, travel / width) / 10.1969, 2.1764);
-      const cm = 1.12 + (3.3528 * samples) / (1 + samples);
+      // A plate resolved by the potential-flow panels already contributes linear inertia.
+      // Its viscous first-harmonic increment still grows with the roll excursion.
+      const cm = (keel.includedInPanels ? 0 : 1.12) + (3.3528 * samples) / (1 + samples);
       const mass = (Math.PI * density * width * width * length * cm) / 8;
       const middle = (start + finish) / 2;
       const rx = x - centre[0];

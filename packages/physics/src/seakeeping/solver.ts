@@ -503,7 +503,7 @@ export class HullSolver implements Solver<HullParams> {
           `Hull body row ${hull?.row} is invalid or repeated. Supply one hull per rigid row.`,
         );
       seen.add(hull.row);
-      if (hull.bilgeKeels !== undefined) validateBilgeKeels(hull.bilgeKeels);
+      if (hull.bilgeKeels !== undefined) validateBilgeKeels(hull.bilgeKeels, Boolean(hull.panels));
       for (const { crushPatch, girderJoint, shellSeam, to } of hull.openings ?? []) {
         if (crushPatch !== undefined) {
           if (!this.crushDamage || !Number.isSafeInteger(crushPatch) || crushPatch < 0)

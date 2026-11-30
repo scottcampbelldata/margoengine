@@ -139,6 +139,7 @@ export interface HullBilgeKeel {
     readonly span: readonly [number, number];
     readonly length: number;
     readonly rollFrequency?: number;
+    readonly includedInPanels?: boolean;
 }
 
 export interface HullCourse {

@@ -8,6 +8,7 @@ import { hostMath } from '../../../../scripts/check-pinned-math.mjs';
 import { Physics } from '../../dist/index.js';
 import { finiteQuayPointSource, FiniteQuayWake } from '../../dist/loads.js';
 import {
+  bakeHullPanels,
   bakeWakeAdvancePoints,
   bakeWakeWaterplane,
   GRAVITY,
@@ -894,7 +895,7 @@ test('HullSolver bilge keel damping follows measured-range drag, wet span and fo
   assert.throws(() => run(D / 2 - T, 0.125, [{ root: [0, -0.4, 0.7], span: [0, 0], length }]), /nonzero finite span/);
 });
 
-test('HullSolver bilge keel inertia opposes acceleration only on its wet normal', () => {
+test('HullSolver bilge keel inertia opposes wet normal acceleration and counts baked geometry once', async () => {
   const mass = SEA_WATER * L * B * T;
   const representedMass = 1 / Math.fround(1 / mass);
   const mesh = boxMesh([L, D, B]);
@@ -905,17 +906,18 @@ test('HullSolver bilge keel inertia opposes acceleration only on its wet normal'
     span: [0, side * breadth],
     length,
   }));
-  const heldForce = (y, bilgeKeels, addedMass = true) => {
+  const heldForce = (y, bilgeKeels, addedMass = true, panels, rollRate = 0) => {
     using physics = new Physics(null, { fixedTimestep: 1 / 60, substeps: 1 });
     const body = physics.addBody(null, {
       position: [0, y, 0],
+      angularVelocity: [rollRate, 0, 0],
       colliders: { shape: 'box', halfExtents: [L / 2, D / 2, B / 2], mass },
     });
     const hull = new HullSolver();
     const world = new PhysicsWorld({ rate: { num: 60, den: 1 }, gravity: [0, -GRAVITY, 0] })
       .add(new RigidSolver(), { physics })
       .add(hull, {
-        hulls: [{ row: body.row, mesh, bilgeKeels }],
+        hulls: [{ row: body.row, mesh, bilgeKeels, panels }],
         sea: { elevation: () => 0 },
         addedMass,
         radiation: false,
@@ -944,6 +946,20 @@ test('HullSolver bilge keel inertia opposes acceleration only on its wet normal'
     assert.ok(Math.abs(measured - (fold(plates) - fold(0))) < 1e-7, JSON.stringify({ y, measured }));
     assert.ok(Math.abs(heldForce(y, keels, false) - hydro) < 1e-7);
   }
+
+  const y = 0.3;
+  const panels = await bakeHullPanels(mesh, { waterline: -y, frequencies: [0.4, 0.8], headings: 0 });
+  const resolved = keels.map((keel) => ({ ...keel, includedInPanels: true }));
+  assert.throws(() => heldForce(y, resolved), /only with a Hull.panels response/);
+  const bakedOnly = heldForce(y, undefined, true, panels);
+  const resolvedAtRest = heldForce(y, resolved, true, panels);
+  const separatelyModelled = heldForce(y, keels, true, panels);
+  assert.equal(resolvedAtRest, bakedOnly, 'the table already carries the wet plate linear inertia');
+  assert.ok(separatelyModelled !== bakedOnly, 'a plate omitted from the bake still adds its linear inertia');
+  const rollRate = 0.5;
+  const rolling = heldForce(y, undefined, true, panels, rollRate);
+  const rollingWithPlate = heldForce(y, resolved, true, panels, rollRate);
+  assert.ok(rollingWithPlate !== rolling, 'the baked plate retains the excursion-dependent contribution');
 });
 
 test('HullSolver reproduces held-out Irkal BK10 roll damping at two step sizes', () => {
@@ -1734,7 +1750,8 @@ test('HullSolver wake reaction takes from the hull what its rows give the wake (
         for (let x = 0; x < half; x++) {
           const k = Math.hypot((2 * Math.PI * x) / (cells[0] * cellSize), kz);
           const at = 2 * (z * half + x);
-          kinetic += (x === 0 || x === cells[0] / 2 ? 1 : 2) * k * Math.tanh(k * depth) * (phi[at] ** 2 + phi[at + 1] ** 2);
+          kinetic +=
+            (x === 0 || x === cells[0] / 2 ? 1 : 2) * k * Math.tanh(k * depth) * (phi[at] ** 2 + phi[at + 1] ** 2);
         }
       }
       sum += kinetic / (cells[0] * cells[1]);
